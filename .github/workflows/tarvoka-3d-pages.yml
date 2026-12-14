@@ -6273,6 +6273,7 @@ jobs:
           trap 'kill "$server" 2>/dev/null || true' EXIT
           for attempt in $(seq 1 20); do curl -fsS http://127.0.0.1:8142/studio-version.json >/dev/null && break; sleep 1; done
           curl -fsS http://127.0.0.1:8142/studio-version.json >/dev/null
+          node /tmp/tarvoka-m02-browser/check_m02_studio.cjs --self-test
           node /tmp/tarvoka-m02-browser/check_m02_studio.cjs | tee build/qa/m02-browser/browser.log
           grep -F 'PASS M02 REAL SHARED WEBGL' build/qa/m02-browser/browser.log
           test -s build/qa/m02-browser/receipt.json

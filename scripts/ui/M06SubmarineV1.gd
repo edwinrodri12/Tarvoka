@@ -1,7 +1,7 @@
 extends RefCounted
 ## Original fictional M06 art candidate, not a tactical unit implementation.
 ## All dimensions are art-space units, with no real vessel specifications.
-const REVISION: String = "1.5.3"
+const REVISION: String = "1.5.8"
 const FLAG: String = "m06_art_revision"
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 static var _meshes: Dictionary = {}
@@ -29,37 +29,58 @@ static func _soft_fx(kind: String,seed: float,opacity: float) -> ShaderMaterial:
 render_mode unshaded, cull_back, depth_draw_never, blend_mix;
 uniform float seed=0.0;
 uniform float opacity=0.75;
+uniform float phase=0.0;
 varying vec3 art_point;
-void vertex(){ art_point=VERTEX; }
+void vertex(){
+    art_point=VERTEX;
+    float rise=smoothstep(-0.48,0.42,VERTEX.z);
+    VERTEX.x+=0.048*rise*sin(6.2831853*phase+seed+7.0*VERTEX.z);
+    VERTEX.y+=0.038*rise*cos(6.2831853*phase+seed-6.0*VERTEX.z);
+}
 void fragment(){
-    float edge=smoothstep(0.02,0.84,abs(dot(normalize(NORMAL),normalize(VIEW))));
-    float cap=smoothstep(-0.52,-0.25,art_point.z)*(1.0-smoothstep(0.26,0.53,art_point.z));
-    float n=0.5+0.5*sin(15.0*art_point.x+seed+3.0*cos(12.0*art_point.z))*cos(13.0*art_point.y-9.0*art_point.z+seed);
-    float broad=0.5+0.5*cos(7.0*art_point.x-6.0*art_point.y+5.0*art_point.z+seed);
-    ALBEDO=mix(vec3(0.17,0.20,0.23),vec3(0.44,0.47,0.49),clamp(0.30*n+0.65*broad,0.0,1.0));
-    ALPHA=opacity*edge*cap*(0.62+0.38*n);
+    float edge=smoothstep(0.02,0.88,abs(dot(normalize(NORMAL),normalize(VIEW))));
+    float cap=smoothstep(-0.52,-0.28,art_point.z)*(1.0-smoothstep(0.20,0.53,art_point.z));
+    float tick=6.2831853*phase;
+    float n=0.5+0.5*sin(14.0*art_point.x+seed+2.3*cos(11.0*art_point.z-tick))*cos(13.0*art_point.y-9.0*art_point.z+seed+tick);
+    float broad=0.5+0.5*cos(7.0*art_point.x-6.0*art_point.y+5.0*art_point.z+seed-tick);
+    float fine=0.5+0.5*cos(29.0*art_point.x+18.0*art_point.y-23.0*art_point.z+seed+tick);
+    float density=clamp(0.38*n+0.52*broad+0.10*fine,0.0,1.0);
+    ALBEDO=mix(vec3(0.12,0.145,0.17),vec3(0.45,0.47,0.49),density);
+    ALPHA=opacity*edge*cap*(0.43+0.57*density);
 }"""
         else:
             shader.code="""shader_type spatial;
 render_mode unshaded, cull_back, depth_draw_never, blend_mix;
 uniform float seed=0.0;
 uniform float opacity=0.95;
+uniform float phase=0.0;
 varying vec3 art_point;
-void vertex(){ art_point=VERTEX; }
+void vertex(){
+    art_point=VERTEX;
+    float tip=smoothstep(-0.32,0.50,VERTEX.z);
+    VERTEX.x+=0.075*tip*sin(6.2831853*phase+seed*3.0+8.0*VERTEX.z);
+    VERTEX.y+=0.055*tip*cos(6.2831853*phase-seed*2.0+6.0*VERTEX.z);
+}
 void fragment(){
     float height=clamp(art_point.z+0.5,0.0,1.0);
-    float edge=smoothstep(0.03,0.70,abs(dot(normalize(NORMAL),normalize(VIEW))));
-    float bands=0.5+0.5*sin(12.0*art_point.x+9.0*art_point.y-18.0*height+seed);
-    vec3 base=mix(vec3(1.0,0.56,0.09),vec3(1.0,0.88,0.37),0.25+0.48*seed+0.18*bands);
-    vec3 tip=vec3(0.93,0.22,0.035);
-    ALBEDO=mix(base,tip,smoothstep(0.25,0.96,height));
-    ALPHA=opacity*edge*(1.0-smoothstep(0.77,1.0,height))*(0.85+0.15*bands);
+    float edge=smoothstep(0.025,0.67,abs(dot(normalize(NORMAL),normalize(VIEW))));
+    float tick=6.2831853*phase;
+    float bands=0.5+0.5*sin(13.0*art_point.x+9.0*art_point.y-20.0*height+seed*3.0+tick);
+    float swirl=0.5+0.5*cos(17.0*art_point.x-11.0*art_point.y+15.0*height+seed*2.0-tick);
+    float heat=clamp(0.72*(1.0-height)+0.24*bands+0.12*swirl,0.0,1.0);
+    vec3 red=vec3(0.88,0.16,0.025);
+    vec3 amber=vec3(1.0,0.49,0.065);
+    vec3 yellow=vec3(1.0,0.94,0.54);
+    ALBEDO=mix(mix(red,amber,smoothstep(0.12,0.60,heat)),yellow,smoothstep(0.56,0.98,heat));
+    float flicker=0.67+0.33*smoothstep(0.12,0.76,0.60*bands+0.40*swirl);
+    ALPHA=opacity*edge*(1.0-smoothstep(0.70,1.0,height))*flicker;
 }"""
         _fx_shaders[kind]=shader
     var material:=ShaderMaterial.new()
     material.shader=_fx_shaders[kind] as Shader
     material.set_shader_parameter("seed",seed)
     material.set_shader_parameter("opacity",opacity)
+    material.set_shader_parameter("phase",0.0)
     return material
 
 # Low-contrast periodic opaque textures. The three treatments are shared
@@ -73,13 +94,13 @@ static func _texture(kind: String) -> ImageTexture:
                 var v: float=float(y)/64.0
                 var fine: float=0.5+0.5*sin(TAU*(11.0*u+5.0*v))*cos(TAU*(7.0*u-9.0*v))
                 var broad: float=0.5+0.5*cos(TAU*2.0*u)*cos(TAU*2.0*v)
-                var value: float=0.88+0.05*fine+0.07*broad
+                var speck:float=0.5+0.5*sin(TAU*(23.0*u+17.0*v))*cos(TAU*(19.0*u-13.0*v))
+                var value: float=0.91+0.035*fine+0.025*broad+0.015*speck
                 if kind=="steel":
-                    var brush: float=0.5+0.5*cos(TAU*(20.0*v+0.10*sin(TAU*2.0*u)))
-                    value=0.83+0.11*brush+0.04*broad+0.02*fine
+                    var brush: float=0.5+0.5*cos(TAU*(23.0*v+0.035*sin(TAU*2.0*u)))
+                    value=0.89+0.065*brush+0.022*broad+0.018*speck
                 elif kind=="dark":
-                    var rib: float=0.5+0.5*cos(TAU*8.0*u)*cos(TAU*8.0*v)
-                    value=0.83+0.09*rib+0.05*broad+0.03*fine
+                    value=0.91+0.032*fine+0.024*broad+0.024*speck
                 image.set_pixel(x,y,Color(value,value,value))
         image.generate_mipmaps()
         _textures[kind]=ImageTexture.create_from_image(image)
@@ -88,35 +109,40 @@ static func _texture(kind: String) -> ImageTexture:
 # Original decorative tonal pattern in normalized artwork coordinates.
 # This is a cosmetic paint map, not functional hull construction.
 static func _hull_art_texture() -> ImageTexture:
-    if not _textures.has("hull-art-v146"):
-        var image:=Image.create(256,128,false,Image.FORMAT_RGB8)
-        for y in range(128):
-            for x in range(256):
-                var u: float=float(x)/256.0
-                var v: float=float(y)/128.0
-                var upper: float=smoothstep(0.02,0.12,v)*(1.0-smoothstep(0.39,0.49,v))
-                var grain: float=0.5+0.5*sin(TAU*(11.0*u+7.0*v))*cos(TAU*(13.0*u-9.0*v))
-                var tone: float=0.87+0.04*grain+0.03*cos(TAU*3.0*u)*cos(TAU*2.0*v)
-                var accent: float=0.0
+    const KEY:String="hull-art-v157"
+    if not _textures.has(KEY):
+        var image:=Image.create(512,256,false,Image.FORMAT_RGB8)
+        for y in range(256):
+            for x in range(512):
+                var u:float=(float(x)+0.5)/512.0
+                var v:float=(float(y)+0.5)/256.0
+                var upper:float=smoothstep(0.015,0.10,v)*(1.0-smoothstep(0.41,0.495,v))
+                var fine:float=sin(TAU*(23.0*u+17.0*v))*cos(TAU*(19.0*u-13.0*v))
+                var grain:float=sin(TAU*(47.0*u+29.0*v))*cos(TAU*(37.0*u-23.0*v))
+                var tone:float=0.912+0.013*fine+0.008*grain
+                # Cosmetic paint panels: crisp restrained edges, broad smooth
+                # surfaces and no repeating wavy distortion of the hull.
+                var section:int=0
                 for line in [0.23,0.42,0.63,0.79]:
-                    var delta: float=u-float(line)
-                    accent=maxf(accent,1.0-smoothstep(0.002,0.012,absf(delta)))
-                var panel: float=0.5+0.5*cos(TAU*(2.0*u+0.08*sin(TAU*v)))
-                tone+=0.065*panel*upper
-                tone-=0.19*accent*upper
-                # Sparse broken decorative seams and restrained finish wear.
-                var seam:float=0.0
+                    if u>float(line):
+                        section+=1
+                    var d:float=u-float(line)
+                    var seam:float=1.0-smoothstep(0.0018,0.0055,absf(d))
+                    var lip:float=1.0-smoothstep(0.0015,0.005,absf(d-0.009))
+                    tone-=0.20*seam*upper
+                    tone+=0.055*lip*upper
+                var section_values:Array[float]=[0.012,-0.010,0.006,-0.009,0.014]
+                tone+=section_values[section]*upper
+                var dash:float=smoothstep(0.14,0.25,fposmod(u*9.0,1.0))*(1.0-smoothstep(0.82,0.94,fposmod(u*9.0,1.0)))
                 for band in [0.16,0.35]:
-                    seam=maxf(seam,1.0-smoothstep(0.002,0.012,absf(v-float(band))))
-                var dashed:float=smoothstep(0.20,0.36,fposmod(u*7.0,1.0))*(1.0-smoothstep(0.76,0.90,fposmod(u*7.0,1.0)))
-                var wear:float=0.5+0.5*sin(TAU*(27.0*u+9.0*v))*cos(TAU*(19.0*u-11.0*v))
-                tone-=0.12*seam*dashed*upper
-                tone+=0.035*(wear-0.5)*upper
-                tone=clampf(tone,0.55,1.0)
+                    var d:float=v-float(band)
+                    tone-=0.105*(1.0-smoothstep(0.0018,0.0055,absf(d)))*dash*upper
+                    tone+=0.035*(1.0-smoothstep(0.0015,0.006,absf(d-0.009)))*dash*upper
+                tone=clampf(tone,0.58,1.0)
                 image.set_pixel(x,y,Color(tone,tone,tone))
         image.generate_mipmaps()
-        _textures["hull-art-v146"]=ImageTexture.create_from_image(image)
-    return _textures["hull-art-v146"] as ImageTexture
+        _textures[KEY]=ImageTexture.create_from_image(image)
+    return _textures[KEY] as ImageTexture
 
 static func _hull_uv(point: Vector3) -> Vector2:
     var angle: float=fposmod(atan2(point.y-0.32,point.x),TAU)
@@ -126,48 +152,61 @@ static func _hull_uv(point: Vector3) -> Vector2:
 static func _relief_height(kind:String,u:float,v:float)->float:
     u=fposmod(u,1.0)
     v=fposmod(v,1.0)
-    var grain:float=0.024*sin(TAU*(13.0*u+7.0*v))*cos(TAU*(11.0*u-9.0*v))
+    var grain:float=0.019*sin(TAU*(13.0*u+7.0*v))*cos(TAU*(11.0*u-9.0*v))
     if kind=="hull":
         var seam:float=0.0
         for stripe in [0.23,0.42,0.63,0.79]:
-            seam=maxf(seam,1.0-smoothstep(0.002,0.018,absf(u-float(stripe))))
+            seam=maxf(seam,1.0-smoothstep(0.0018,0.008,absf(u-float(stripe))))
         var band:float=0.0
         for stripe in [0.16,0.35]:
-            band=maxf(band,1.0-smoothstep(0.002,0.013,absf(v-float(stripe))))
-        var dashed:float=smoothstep(0.20,0.36,fposmod(u*7.0,1.0))*(1.0-smoothstep(0.76,0.90,fposmod(u*7.0,1.0)))
-        var upper:float=smoothstep(0.02,0.12,v)*(1.0-smoothstep(0.39,0.49,v))
-        return grain-0.13*seam*upper-0.08*band*dashed*upper
+            band=maxf(band,1.0-smoothstep(0.0018,0.008,absf(v-float(stripe))))
+        var dash:float=smoothstep(0.14,0.25,fposmod(u*9.0,1.0))*(1.0-smoothstep(0.82,0.94,fposmod(u*9.0,1.0)))
+        var upper:float=smoothstep(0.015,0.10,v)*(1.0-smoothstep(0.41,0.495,v))
+        var micro:float=0.006*sin(TAU*(39.0*u+21.0*v))*cos(TAU*(31.0*u-17.0*v))
+        return micro-0.075*seam*upper-0.036*band*dash*upper
     if kind=="steel":
-        return grain*0.4+0.025*sin(TAU*(18.0*v+0.1*sin(TAU*u)))
+        return grain*0.82+0.020*sin(TAU*(19.0*v+0.035*sin(TAU*u)))
     if kind=="dark":
-        return grain*0.55+0.024*cos(TAU*8.0*u)*cos(TAU*8.0*v)
-    return grain*0.75
+        return grain*0.8+0.010*sin(TAU*(19.0*u+13.0*v))*cos(TAU*(17.0*u-11.0*v))
+    return grain*0.65
 
+# Bake both maps together, sampling the procedural height only once per
+# texel. Wrapped central differences retain the same periodic relief.
+# The temporary height array is discarded; only shared mipmapped textures
+# persist. Tactical actors never enter this function.
 static func _surface_map(kind:String,normal:bool)->ImageTexture:
-    var key:String="finish-v153:"+kind+(":normal" if normal else ":roughness")
+    var prefix:String="finish-v158:"+kind
+    var key:String=prefix+(":normal" if normal else ":roughness")
     if not _textures.has(key):
-        var width:int=256 if kind=="hull" else 64
-        var height:int=128 if kind=="hull" else 64
-        var image:=Image.create(width,height,false,Image.FORMAT_RGB8)
+        var width:int=512 if kind=="hull" else 64
+        var height:int=256 if kind=="hull" else 64
+        var field:=PackedFloat32Array()
+        field.resize(width*height)
         var du:float=1.0/float(width)
         var dv:float=1.0/float(height)
         for y in range(height):
             for x in range(width):
+                field[y*width+x]=_relief_height(kind,float(x)*du,float(y)*dv)
+        var normals:=Image.create(width,height,false,Image.FORMAT_RGB8)
+        var roughness:=Image.create(width,height,false,Image.FORMAT_RGB8)
+        var gain:float=6.0 if kind=="hull" else 3.4
+        var base:float=0.52 if kind=="steel" else (0.77 if kind=="dark" else 0.64)
+        for y in range(height):
+            for x in range(width):
+                var dx:float=(field[y*width+(x+1)%width]-field[y*width+(x+width-1)%width])*gain
+                var dy:float=(field[((y+1)%height)*width+x]-field[((y+height-1)%height)*width+x])*gain
+                var n:Vector3=Vector3(-dx,-dy,1.0).normalized()*0.5+Vector3.ONE*0.5
+                normals.set_pixel(x,y,Color(n.x,n.y,n.z))
                 var u:float=float(x)*du
                 var v:float=float(y)*dv
-                if normal:
-                    var dx:float=(_relief_height(kind,u+du,v)-_relief_height(kind,u-du,v))*3.4
-                    var dy:float=(_relief_height(kind,u,v+dv)-_relief_height(kind,u,v-dv))*3.4
-                    var n:Vector3=Vector3(-dx,-dy,1.0).normalized()*0.5+Vector3.ONE*0.5
-                    image.set_pixel(x,y,Color(n.x,n.y,n.z))
-                else:
-                    var base:float=0.52 if kind=="steel" else (0.77 if kind=="dark" else 0.64)
-                    var pattern:float=0.065*sin(TAU*(5.0*u+3.0*v))*cos(TAU*(7.0*u-4.0*v))
-                    var wear:float=0.055*cos(TAU*(11.0*u+9.0*v))
-                    var rough:float=clampf(base+pattern+wear-0.30*_relief_height(kind,u,v),0.38,0.92)
-                    image.set_pixel(x,y,Color(rough,rough,rough))
-        image.generate_mipmaps()
-        _textures[key]=ImageTexture.create_from_image(image)
+                var pattern:float=0.033*sin(TAU*(5.0*u+3.0*v))*cos(TAU*(7.0*u-4.0*v))
+                var wear:float=0.023*cos(TAU*(11.0*u+9.0*v))
+                var rough:float=clampf(base+pattern+wear-0.30*field[y*width+x],0.38,0.92)
+                roughness.set_pixel(x,y,Color(rough,rough,rough))
+        normals.generate_mipmaps()
+        roughness.generate_mipmaps()
+        _textures[prefix+":normal"]=ImageTexture.create_from_image(normals)
+        _textures[prefix+":roughness"]=ImageTexture.create_from_image(roughness)
     return _textures[key] as ImageTexture
 
 static func _pbr_finish(material:StandardMaterial3D,kind:String)->void:
@@ -176,7 +215,7 @@ static func _pbr_finish(material:StandardMaterial3D,kind:String)->void:
     material.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED
     material.normal_enabled=true
     material.normal_texture=_surface_map(kind,true)
-    material.normal_scale=0.42 if kind=="hull" else 0.28
+    material.normal_scale=0.34 if kind=="hull" else 0.22
 
 static func _finish(material: StandardMaterial3D,kind: String,scale: float) -> void:
     material.albedo_texture=_texture(kind)
@@ -257,6 +296,31 @@ static func _triangle(surface: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,na: 
     surface.add_vertex(b)
     surface.set_normal(nc)
     surface.add_vertex(c)
+
+# Inspection-only interpolated sculpture. Monotone Hermite slopes preserve
+# the artist's silhouette extrema and the exact longitudinal endpoints.
+static func _profile_slope(a: Array,b: Array,c: Array,column: int)->float:
+    var p:float=(float(b[column])-float(a[column]))/(float(b[0])-float(a[0]))
+    var q:float=(float(c[column])-float(b[column]))/(float(c[0])-float(b[0]))
+    return 0.0 if p*q<=0.0 else 2.0*p*q/(p+q)
+
+static func _inspection_profile(rows: Array)->Array:
+    var result:Array=[]
+    for i in range(rows.size()-1):
+        var a:Array=rows[i]
+        var b:Array=rows[i+1]
+        var span:float=float(b[0])-float(a[0])
+        result.append(a)
+        var midpoint:Array=[lerpf(float(a[0]),float(b[0]),0.5)]
+        for col in range(1,4):
+            var secant:float=(float(b[col])-float(a[col]))/span
+            var left:float=secant if i==0 else _profile_slope(rows[i-1],a,b,col)
+            var right:float=secant if i==rows.size()-2 else _profile_slope(a,b,rows[i+2],col)
+            var v:float=(float(a[col])+float(b[col]))*0.5+span*(left-right)*0.125
+            midpoint.append(clampf(v,minf(float(a[col]),float(b[col])),maxf(float(a[col]),float(b[col]))))
+        result.append(midpoint)
+    result.append(rows[-1])
+    return result
 
 # Each row: z, half width, half height, center y.
 static func _loft(key: String,rows: Array,sides: int,tinted: bool=false) -> ArrayMesh:
@@ -368,6 +432,51 @@ static func _damage_uv(uv: Vector2) -> Vector2:
 
 # Original fictional unit label. One small opaque shared bitmap, no font
 # dependency and no real-world insignia. UVs follow the fitted art surface.
+# High-resolution local artwork UVs for surface panels and burn marks.
+# All surfaces are opaque and bounded; no transparent overlaid geometry.
+static func _panel_texture(kind:String)->ImageTexture:
+    var key:String="panel-v154:"+kind
+    if not _textures.has(key):
+        var image:=Image.create(128,64,false,Image.FORMAT_RGB8)
+        for y in range(64):
+            for x in range(128):
+                var u:float=(float(x)+0.5)/128.0
+                var v:float=(float(y)+0.5)/64.0
+                var border:float=minf(minf(u,1.0-u),minf(v,1.0-v))
+                var grain:float=0.5+0.5*sin(TAU*(17.0*u+9.0*v))*cos(TAU*(13.0*u-11.0*v))
+                var brush:float=0.5+0.5*cos(TAU*(24.0*v+0.08*sin(TAU*2.0*u)))
+                var color:Color=Color("#aab5be")
+                if kind=="burn":
+                    var ragged:float=0.08*sin(TAU*(3.0*u+0.15*cos(TAU*2.0*v)))+0.035*cos(TAU*(7.0*u-5.0*v))
+                    var heat:float=1.0-smoothstep(0.03,0.25,border+ragged)
+                    color=Color("#1e2428").lerp(Color("#81503c"),heat*0.75)
+                    color=color.lerp(Color("#495057"),0.23*grain)
+                elif kind=="heat":
+                    color=Color("#39312b").lerp(Color("#bd7042"),(1.0-smoothstep(0.04,0.28,border))*0.7)
+                    color=color.lerp(Color("#7c604b"),grain*0.25)
+                else:
+                    var value:float=0.70+0.12*brush+0.06*grain
+                    if border<0.045:
+                        value*=0.52
+                    elif border<0.095:
+                        value=minf(1.0,value+0.19)
+                    if kind=="service":
+                        var groove:float=absf(v-0.50)
+                        if u>0.16 and u<0.84 and groove<0.11:
+                            value*=0.38
+                        if u>0.19 and u<0.81 and groove<0.035:
+                            value*=0.65
+                    color=Color(value,value,value)
+                image.set_pixel(x,y,color)
+        image.generate_mipmaps()
+        _textures[key]=ImageTexture.create_from_image(image)
+    return _textures[key] as ImageTexture
+
+static func _panel_material(kind:String,color:Color,metal:float,rough:float)->StandardMaterial3D:
+    var material:=_mat(color,metal,rough)
+    material.albedo_texture=_panel_texture(kind)
+    return material
+
 static func _identity_texture() -> ImageTexture:
     if not _textures.has("identity-v145"):
         var image:=Image.create(128,48,false,Image.FORMAT_RGB8)
@@ -415,7 +524,7 @@ static func _relief_face(surface: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,o
         surface.set_normal(normal)
         surface.add_vertex(p)
 
-static func _relief(parent: Node3D,label: String,hull: MeshInstance3D,side: int,bounds: Rect2,columns: int,rows: int,lod: int,material: Material,raised: float=0.023,buried: float=0.032,irregular: bool=false,graphic: bool=false) -> void:
+static func _relief(parent: Node3D,label: String,hull: MeshInstance3D,side: int,bounds: Rect2,columns: int,rows: int,lod: int,material: Material,raised: float=0.023,buried: float=0.032,irregular: bool=false,graphic: bool=false,smooth_front: bool=false) -> void:
     var key: String="relief:%d:%s"%[lod,label]
     if not _meshes.has(key):
         var outward:=Vector3.UP if side==2 else Vector3(side,0,0)
@@ -433,6 +542,18 @@ static func _relief(parent: Node3D,label: String,hull: MeshInstance3D,side: int,
                     return
                 front.append(p+outward*raised)
                 back.append(p-outward*buried)
+        var smooth_normals:Array[Vector3]=[]
+        if smooth_front:
+            # Same geometric grid and opaque rim, but continuous front
+            # normals at shared vertices instead of planar shading bands.
+            for y in range(rows+1):
+                for x in range(columns+1):
+                    var dx:Vector3=front[y*(columns+1)+mini(columns,x+1)]-front[y*(columns+1)+maxi(0,x-1)]
+                    var dy:Vector3=front[mini(rows,y+1)*(columns+1)+x]-front[maxi(0,y-1)*(columns+1)+x]
+                    var n:Vector3=dx.cross(dy).normalized()
+                    if n.dot(outward)<0.0:
+                        n=-n
+                    smooth_normals.append(n if n.length_squared()>0.99 else outward)
         var s:=SurfaceTool.new()
         s.begin(Mesh.PRIMITIVE_TRIANGLES)
         for y in range(rows):
@@ -441,8 +562,12 @@ static func _relief(parent: Node3D,label: String,hull: MeshInstance3D,side: int,
                 var b: int=a+1
                 var d: int=a+columns+1
                 var c: int=d+1
-                _relief_face(s,front[a],front[b],front[c],outward,side,bounds,graphic)
-                _relief_face(s,front[a],front[c],front[d],outward,side,bounds,graphic)
+                if smooth_front:
+                    _triangle(s,front[a],front[b],front[c],smooth_normals[a],smooth_normals[b],smooth_normals[c],outward)
+                    _triangle(s,front[a],front[c],front[d],smooth_normals[a],smooth_normals[c],smooth_normals[d],outward)
+                else:
+                    _relief_face(s,front[a],front[b],front[c],outward,side,bounds,graphic)
+                    _relief_face(s,front[a],front[c],front[d],outward,side,bounds,graphic)
                 _relief_face(s,back[a],back[c],back[b],-outward,side,bounds,graphic)
                 _relief_face(s,back[a],back[d],back[c],-outward,side,bounds,graphic)
         var border: Array[int]=[]
@@ -704,12 +829,13 @@ static func _build_damage_ambient(fx: Node3D,lod: int) -> void:
     core.emission_enabled=true
     core.emission=Color("#ffd077")
     core.emission_energy_multiplier=0.55
-    for i in range(3 if lod==13 else 2):
-        var surface: Material=_soft_fx("smoke",float(i)*1.81,0.90-0.12*i) if lod==13 else (soot if i==0 else ash)
+    for i in range(4 if lod==13 else 2):
+        var surface: Material=_soft_fx("smoke",float(i)*1.81,0.93-0.14*i) if lod==13 else (soot if i==0 else ash)
         _part(smoke,"Puff_%d"%i,smoke_mesh,surface)
     _part(fire,"Outer",flame_mesh,_soft_fx("flame",0.0,0.98) if lod==13 else ember)
     if lod==13:
         _part(fire,"Inner",flame_mesh,_soft_fx("flame",1.0,0.96))
+        _part(fire,"SideLick",flame_mesh,_soft_fx("flame",0.57,0.88))
 
 static func _pose_damage_ambient(fx: Node3D,action: String,t: float,d: int) -> void:
     var smoke:=fx.get_node("Smoke") as Node3D
@@ -721,6 +847,8 @@ static func _pose_damage_ambient(fx: Node3D,action: String,t: float,d: int) -> v
     for group in [smoke,fire]:
         for part in group.get_children():
             part.transform=Transform3D.IDENTITY
+            if part.material_override is ShaderMaterial:
+                part.material_override.set_shader_parameter("phase",t if group.visible else 0.0)
     if not smoke.visible:
         return
     var hero: bool=int(fx.get_parent().get_parent().get_meta("m06_lod",0))==13
@@ -735,10 +863,10 @@ static func _pose_damage_ambient(fx: Node3D,action: String,t: float,d: int) -> v
         if hero:
             # Slight overlap and a continuous rising plume, rather than
             # detached spheres. Source is on the aft deck, away from the sail.
-            size=(0.45+0.15*i)*(1.0+0.085*sin(phase))
-            part.position=Vector3(0.07+0.095*i+0.045*sin(phase),base_height+0.22*i+0.035*cos(phase),0.94+0.10*i)
+            size=(0.41+0.17*i)*(1.0+0.085*sin(phase))
+            part.position=Vector3(0.07+0.085*i+0.045*sin(phase),base_height+0.21*i+0.035*cos(phase),0.94+0.11*i)
             part.rotation=Vector3(-PI*0.5+0.12*cos(phase),0.28*i,0.12*sin(phase))
-            part.scale=Vector3(size,size*0.95,size*1.30)
+            part.scale=Vector3(size,size*0.95,size*1.23)
     if fire.visible:
         for i in range(fire.get_child_count()):
             var part:=fire.get_child(i) as Node3D
@@ -749,9 +877,9 @@ static func _pose_damage_ambient(fx: Node3D,action: String,t: float,d: int) -> v
             if hero:
                 # Overlapping curved licks share a base; fade near the
                 # tips and vary gradient without independent time clocks.
-                part.position=Vector3(-0.08+0.15*i,1.08-0.10*i,0.96+0.08*i)
+                part.position=Vector3(-0.13+0.14*i,1.08-0.07*i,0.96+0.08*i)
                 part.rotation=Vector3(-PI*0.5,0.40+2.1*i,0.16*sin(TAU*t+float(i)))
-                part.scale=Vector3(0.87-0.22*i,0.78-0.20*i,(1.13-0.26*i)*pulse)
+                part.scale=Vector3(0.82-0.16*i,0.75-0.14*i,(1.15-0.20*i)*pulse)
 
 static func build(faction: int=-1,detail: int=13) -> Node3D:
     if faction< -1 or faction>=Style.FACTIONS.size():
@@ -783,10 +911,21 @@ static func build(faction: int=-1,detail: int=13) -> Node3D:
         rows.insert(1,[-2.54,0.25,0.23,0.32])
         rows.insert(3,[-1.93,0.62,0.53,0.32])
         rows.insert(rows.size()-1,[2.34,0.21,0.19,0.32])
-    var hull:=_part(body,"Hull",_loft("hull:%d"%lod,rows,sides,lod==13),hull_paint)
+        rows=_inspection_profile(rows)
+    var hull:=_part(body,"Hull",_loft("hull:%d"%lod,rows,24 if lod==13 else sides,lod==13),hull_paint)
     # The raised sail intersects the upper hull, with a sculpted taper.
-    var sail:=_part(body,"Sail",_loft("sail:%d"%lod,[[-0.96,0.12,0.13,0.91],[-0.62,0.28,0.42,1.14],[0.19,0.29,0.43,1.14],[0.67,0.13,0.18,0.94]],sides),dark)
-    var cap:=_part(body,"SailCap",_loft("cap:%d"%lod,[[-0.65,0.12,0.028,1.51],[-0.45,0.23,0.065,1.55],[0.10,0.23,0.065,1.55],[0.26,0.12,0.028,1.51]],sides),steel)
+    var sail_rows:Array=[[-0.96,0.12,0.13,0.91],[-0.62,0.28,0.42,1.14],[0.19,0.29,0.43,1.14],[0.67,0.13,0.18,0.94]]
+    if lod==13:
+        sail_rows=_inspection_profile(sail_rows)
+    var sail:=_part(body,"Sail",_loft("sail:%d"%lod,sail_rows,24 if lod==13 else sides),dark)
+    var cap:MeshInstance3D
+    if lod==13:
+        # Follow the true crown of the sculpted sail instead of crossing it
+        # with a second independent loft. Both the top and perimeter are closed.
+        _relief(body,"SailCap",sail,2,Rect2(-0.21,-0.55,0.42,0.73),12,10,lod,steel,0.034,0.026,true,false,true)
+        cap=body.get_node("SailCap") as MeshInstance3D
+    else:
+        cap=_part(body,"SailCap",_loft("cap:%d"%lod,[[-0.65,0.12,0.028,1.51],[-0.45,0.23,0.065,1.55],[0.10,0.23,0.065,1.55],[0.26,0.12,0.028,1.51]],sides),steel)
     var mast:=_node(body,"Mast",Vector3(0,1.59,-0.22))
     _rod(mast,"Stem",Vector3(0,0.15,0),0.045,0.34,sides,steel)
     if lod==13:
@@ -817,7 +956,9 @@ static func build(faction: int=-1,detail: int=13) -> Node3D:
                 _box(body,"SailMark_%d"%side,Vector3(side*0.272,1.20,-0.12),Vector3(0.035,0.13,0.27),paint)
         _rod(mast,"Secondary",Vector3(0.11,0.10,0.12),0.028,0.24,sides,steel)
     if lod==13:
-        var hardware:=_mat(Color("#adb8c0"),0.42,0.55)
+        var hardware:=_mat(Color("#bbc6cc"),0.56,0.43)
+        var panel:=_panel_material("plate",Color("#8999a7"),0.48,0.51)
+        var service:=_panel_material("service",Color("#758592"),0.42,0.56)
         var identity_color: Color=Style.faction_color(faction) if faction>=0 else Color("#8da6b8")
         var identity:=_mat(identity_color.lerp(Color.WHITE,0.06),0.08,0.82)
         identity.albedo_texture=_identity_texture()
@@ -832,17 +973,19 @@ static func build(faction: int=-1,detail: int=13) -> Node3D:
         _studs(body,"DeckStuds",hull,2,fasteners,0.015,0.014,0.040,hardware)
         for i in range(3):
             var z: float=-1.87+i*0.32
-            _relief(body,"DeckPlate_%d"%i,hull,2,Rect2(-0.14,z,0.28,0.22),4,4,lod,steel)
+            _relief(body,"DeckPlate_%d"%i,hull,2,Rect2(-0.14,z,0.28,0.22),4,4,lod,panel,0.023,0.032,false,true)
         for side in [-1,1]:
             _relief(body,"FlankBand_%d"%side,hull,side,Rect2(-1.32,0.16,2.02,0.10),10,2,lod,dark)
-            _relief(body,"AftPlate_%d"%side,hull,side,Rect2(0.78,0.45,0.43,0.13),4,4,lod,steel)
+            _relief(body,"AftPlate_%d"%side,hull,side,Rect2(0.78,0.45,0.43,0.13),4,4,lod,panel,0.023,0.032,false,true)
+            _relief(body,"ServiceInset_%d"%side,hull,side,Rect2(0.01,0.65,0.20,0.105),5,3,lod,service,0.012,0.026,true,true)
             _relief(body,"Identity_%d"%side,hull,side,Rect2(-1.30,0.65,0.66,0.10),6,3,lod,identity,0.013,0.024,true,true)
             _relief(body,"AftTrim_%d"%side,hull,side,Rect2(0.98,0.64,0.42,0.085),5,3,lod,trim,0.014,0.024,true)
-        _box(body,"SailAccent",Vector3(0,1.60,-0.40),Vector3(0.24,0.045,0.10),accent)
+        _relief(body,"SailAccent",cap,2,Rect2(-0.085,-0.49,0.17,0.12),4,3,lod,accent,0.015,0.018,true,false,true)
         for side in [-1,1]:
             _relief(body,"SailTrim_%d"%side,sail,side,Rect2(-0.40,1.025,0.52,0.065),5,2,lod,steel,0.012,0.022)
             _relief(body,"SailAft_%d"%side,sail,side,Rect2(0.19,1.11,0.12,0.12),3,3,lod,steel,0.012,0.022)
-            _relief(body,"BowShoulder_%d"%side,hull,side,Rect2(-2.10,0.37,0.47,0.17),5,3,lod,steel,0.014,0.025)
+            _relief(body,"BowShoulder_%d"%side,hull,side,Rect2(-2.10,0.37,0.47,0.17),5,3,lod,panel,0.014,0.025,true,true)
+            _studs(body,"BowStuds_%d"%side,hull,side,[Vector2(-2.02,0.41),Vector2(-1.71,0.41),Vector2(-2.02,0.50),Vector2(-1.71,0.50)],0.011,0.008,0.030,hardware)
             _studs(body,"SailStuds_%d"%side,sail,side,[Vector2(-0.31,1.19),Vector2(0.01,1.19),Vector2(-0.31,1.26),Vector2(0.01,1.26)],0.012,0.007,0.030,hardware)
             _studs(body,"AftStuds_%d"%side,hull,side,[Vector2(0.85,0.49),Vector2(1.14,0.49),Vector2(0.85,0.54),Vector2(1.14,0.54)],0.013,0.014,0.039,hardware)
         _studs(body,"CapStuds",cap,2,[Vector2(-0.10,-0.35),Vector2(0.10,-0.35),Vector2(-0.10,0.02),Vector2(0.10,0.02)],0.012,-0.012,0.018,hardware)
@@ -852,18 +995,18 @@ static func build(faction: int=-1,detail: int=13) -> Node3D:
     var mark:=_mat(Color("#242a31"),0.03,0.95)
     var heat:=_mat(Color("#b76c35"),0.0,0.86)
     if lod==13:
-        _finish(mark,"dark",7.0)
-        _finish(heat,"steel",6.0)
+        mark=_panel_material("burn",Color.WHITE,0.04,0.94)
+        heat=_panel_material("heat",Color.WHITE,0.03,0.89)
     for side in [-1,1]:
-        _relief(scorch,"Scorch_%d"%side,hull,side,Rect2(-0.38,0.52,0.22,0.12),3,3,lod,mark,0.023,0.032,lod==13)
-        _relief(severe,"Severe_%d"%side,hull,side,Rect2(0.25,0.42,0.44,0.21),5,4,lod,mark,0.023,0.032,lod==13)
+        _relief(scorch,"Scorch_%d"%side,hull,side,Rect2(-0.38,0.52,0.22,0.12),3,3,lod,mark,0.023,0.032,lod==13,lod==13)
+        _relief(severe,"Severe_%d"%side,hull,side,Rect2(0.25,0.42,0.44,0.21),5,4,lod,mark,0.023,0.032,lod==13,lod==13)
     if lod==13:
         var burst_material:=_mat(Color.WHITE,0.0,0.92)
         burst_material.vertex_color_use_as_albedo=true
         _part(fx,"Impact",_impact_mesh(),burst_material,Vector3(0.66,0.70,0.65))
     else:
         _part(fx,"Impact",_loft("impact",[[-0.15,0.10,0.10,0.0],[0,0.24,0.24,0.0],[0.15,0.10,0.10,0.0]],12),_mat(Color("#e9b775"),0.0,0.8),Vector3(0.66,0.70,0.65))
-    _relief(fx,"Critical",hull,2,Rect2(-0.18,0.74,0.36,0.27),4,4,lod,heat,0.023,0.032,lod==13)
+    _relief(fx,"Critical",hull,2,Rect2(-0.18,0.74,0.36,0.27),4,4,lod,heat,0.023,0.032,lod==13,lod==13)
     _build_damage_ambient(fx,lod)
     _build_water(root,lod)
     pose(root,"idle",0.0,0)

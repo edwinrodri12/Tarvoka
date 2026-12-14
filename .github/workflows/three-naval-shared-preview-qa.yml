@@ -1,9 +1,9 @@
-name: TARVOKA M04 M06 M08 isolated shared Studio reconciliation
+name: TARVOKA M06 V158 plus M04 M08 M02 isolated shared Studio QA
 # QA-only assembly derived from the successful M08 preview. Never merge
 # this generated snapshot or deploy Pages. Keep all original assembly checks.
 on:
   push:
-    branches: [qa/m04-m06-m08-studio-reconciliation-20261214]
+    branches: [qa/m06-v158-triple-naval-reconciliation-20261214]
     paths:
       - '.github/workflows/three-naval-shared-preview-qa.yml'
       - 'tools/prepare_m04_studio_overlay.cjs'
@@ -22,7 +22,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: tarvoka-three-naval-isolated-shared-preview
+  group: tarvoka-m06-v158-triple-isolated-shared-preview
   cancel-in-progress: false
 jobs:
   preview:
@@ -141,7 +141,7 @@ jobs:
             sha256sum scripts/ui/M02MissileBoatV1.gd scripts/ui/M02BattleActionsV1.gd > /tmp/tarvoka-m02-browser/source.sha256
           fi
           # Use exact M06 dependency stage from the reconciled publisher.
-          test "$(git -C hq-android-v15 hash-object scripts/ui/M06SubmarineV1.gd)" = 2f4d1a8a1490e369ef96b8d16ece33b87a21cb99
+          test "$(git -C hq-android-v15 hash-object scripts/ui/M06SubmarineV1.gd)" = 44626557b6dc3c0121cad10801ada48ec53f6b82
           bash hq-android-v15/tools/m06_webgl_gate.sh prepare
           test -s /tmp/tarvoka-m06-browser/source.sha256
           # A08 must come from the identical source as its shared factory.
@@ -1985,6 +1985,12 @@ jobs:
           timeout 240s xvfb-run -a -s '-screen 0 1280x800x24' env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m06_shared_studio.gd 2>&1 | tee build/qa/m06-browser/native.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|FAIL M06' build/qa/m06-browser/native.log; then exit 1; fi
           grep -F 'PASS M06 SHARED STUDIO' build/qa/m06-browser/native.log
+          sha256sum -c /tmp/tarvoka-m02-browser/native-test.sha256
+          sha256sum -c /tmp/tarvoka-m02-browser/source.sha256
+          mkdir -p build/qa/m02-browser
+          timeout 240s xvfb-run -a -s '-screen 0 1280x800x24' env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m02_shared_studio.gd 2>&1 | tee build/qa/m02-browser/native.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|FAIL M02' build/qa/m02-browser/native.log; then exit 1; fi
+          grep -F 'PASS M02 SHARED STUDIO' build/qa/m02-browser/native.log
       - name: Export original shared scene to isolated preview only
         run: |
           set -euo pipefail
@@ -2026,13 +2032,23 @@ jobs:
           export EXPECTED_BUNDLE="$(sha256sum build/web/index.pck | cut -d' ' -f1)"
           export M06_STUDIO_BASE=http://127.0.0.1:8127/
           export M06_MANIFEST="$PWD/build/web/studio-version.json"
-          export EXPECTED_M06_REVISION=1.5.3
+          export EXPECTED_M06_REVISION=1.5.8
           export EXPECTED_M06_SOURCE="$(sha256sum scripts/ui/M06SubmarineV1.gd | cut -d' ' -f1)"
           export EXPECTED_M06_COMBAT_SOURCE="$(sha256sum scripts/ui/M06BattleActionsV1.gd | cut -d' ' -f1)"
           node /tmp/tarvoka-m06-browser/check_m06_studio.cjs --self-test
           node /tmp/tarvoka-m06-browser/check_m06_studio.cjs | tee build/qa/m06-browser/browser.log
           grep -F 'PASS M06 REAL SHARED WEBGL' build/qa/m06-browser/browser.log
           test -s build/qa/m06-browser/receipt.json
+          sha256sum -c /tmp/tarvoka-m02-browser/tools.sha256
+          sha256sum -c /tmp/tarvoka-m02-browser/source.sha256
+          export M02_STUDIO_BASE=http://127.0.0.1:8127/
+          export M02_MANIFEST="$PWD/build/web/studio-version.json"
+          export EXPECTED_M02_REVISION=1.4.6
+          export EXPECTED_M02_SOURCE="$(sha256sum scripts/ui/M02MissileBoatV1.gd | cut -d' ' -f1)"
+          node /tmp/tarvoka-m02-browser/check_m02_studio.cjs --self-test
+          node /tmp/tarvoka-m02-browser/check_m02_studio.cjs | tee build/qa/m02-browser/browser.log
+          grep -F 'PASS M02 REAL SHARED WEBGL' build/qa/m02-browser/browser.log
+          test -s build/qa/m02-browser/receipt.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -2043,6 +2059,7 @@ jobs:
             build/qa/m04-shared/
             build/qa/m04-browser/
             build/qa/m06-browser/
+            build/qa/m02-browser/
           if-no-files-found: warn
           retention-days: 14
       - uses: actions/upload-artifact@v4

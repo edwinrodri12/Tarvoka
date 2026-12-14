@@ -86,6 +86,13 @@ async function tapNative(page,cdp,key,touch){
   }
   throw Error('native control never acknowledged: '+key);
 }
+function verifyResumed(held,after){
+  assert(Number.isSafeInteger(held.playback_id)&&held.playback_id>0,'missing playback id');
+  assert.equal(after.playback_id,held.playback_id,'resume restarted playback');
+  assert.equal(after.resumes,held.resumes+1,'resume transition was not recorded');
+  assert.equal(after.paused,false,'native playback remained paused');
+  assert(after.playing===true||after.completed_id===held.playback_id,'resume neither active nor completed');
+}
 function rasterChange(a,b){
   assert(a&&b&&a.width===b.width&&a.height===b.height,'native viewport dimensions changed between captures');
   assert(Number.isSafeInteger(a.width)&&Number.isSafeInteger(a.height)&&a.width>0&&a.height>0,'invalid viewport dimensions');
@@ -157,6 +164,12 @@ function rasterSelfTest(){
   check('touch scroll returns upward',()=>{const p=scrollbarDrag({...bar,value:650},canvas,-1);assert(p.end<p.start);});
   check('scroll end limit rejected',()=>assert.throws(()=>scrollbarDrag({...bar,value:650},canvas,1),/limit/));
   check('invalid native scrollbar rejected',()=>assert.throws(()=>scrollbarDrag({...bar,page:1040},canvas,1),/range/));
+  const held={playback_id:9,resumes:2,paused:true};
+  check('resume still active',()=>verifyResumed(held,{playback_id:9,resumes:3,paused:false,playing:true,completed_id:8}));
+  check('resume already naturally completed',()=>verifyResumed(held,{playback_id:9,resumes:3,paused:false,playing:false,completed_id:9}));
+  check('resume restart rejected',()=>assert.throws(()=>verifyResumed(held,{playback_id:10,resumes:3,paused:false,playing:true}),/restarted/));
+  check('false completion rejected',()=>assert.throws(()=>verifyResumed(held,{playback_id:9,resumes:3,paused:false,playing:false,completed_id:8}),/neither/));
+  check('no resume receipt rejected',()=>assert.throws(()=>verifyResumed(held,{playback_id:9,resumes:2,paused:false,playing:true}),/recorded/));
   console.log('PASS M06 raster and control self-test: '+passed+' cases');
 }
 if(process.argv.includes('--self-test')) rasterSelfTest();
@@ -227,8 +240,11 @@ else (async()=>{
           const proof=rasterChange(rasterEvidence.get(alias+'-idle'),rasterEvidence.get(alias+'-'+key));
           assert(proof.changed_pixels>=35,'insufficient paused actual raster change '+key+' '+JSON.stringify(proof));
           await tapNative(page,cdp,action,touch);
-          await wait(page,()=>window.__tarvokaM06Entry?.playing===true);
-          await wait(page,()=>window.__tarvokaM06Entry?.playing===false&&!window.__tarvokaM06Entry?.paused);
+          const resumed=await state(page);
+          verifyResumed(held,resumed);
+          await page.waitForFunction(id=>{const s=window.__tarvokaM06Entry;return s?.completed_id===id&&s.playback_id===id&&!s.playing&&!s.paused;},held.playback_id,{timeout:15000});
+          heldPhases[key].resumed=resumed;
+          heldPhases[key].completed=await state(page);
         }
         await tapNative(page,cdp,'m06_dive',touch);
         const dive=await wait(page,()=>window.__tarvokaM06Entry?.depth===1&&!window.__tarvokaM06Entry?.playing);
