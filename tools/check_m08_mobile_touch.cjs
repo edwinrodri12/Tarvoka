@@ -8,6 +8,18 @@ const {opaqueRgbSha}=require('./check_m07_studio.cjs');
 const {chromium}=require('playwright-core');
 const {PNG}=require('pngjs');
 const sha=x=>crypto.createHash('sha256').update(x).digest('hex');
+// The approved archived mobile layout has a 530px native left viewport.
+// Exclude the HTML menu and sidebar from the measured region.
+const REGION={left:0,top:45,right:530,bottom:390};
+function viewportDelta(a,b){
+  assert.equal(a.width,844);assert.equal(b.width,844);assert.equal(a.height,390);assert.equal(b.height,390);
+  let changed=0;
+  for(let y=REGION.top;y<REGION.bottom;y++)for(let x=REGION.left;x<REGION.right;x++){
+    const i=(y*a.width+x)*4;
+    if(Math.max(Math.abs(a.data[i]-b.data[i]),Math.abs(a.data[i+1]-b.data[i+1]),Math.abs(a.data[i+2]-b.data[i+2]))>=8)changed++;
+  }
+  return changed;
+}
 async function main(){
  const web=process.argv[2],out=process.argv[3];
  if(!web||!out)throw Error('usage: node check_m08_mobile_touch.cjs WEB_DIR EVIDENCE_DIR');
@@ -82,8 +94,49 @@ async function main(){
   await page.waitForTimeout(500);
   const screenshot=await page.screenshot({path:path.join(out,'m08-mobile-touch-D0.png')});
   const png=PNG.sync.read(screenshot);assert.equal(png.width,844);assert.equal(png.height,390);
+  // These coordinates are from the original trusted mobile evidence for
+  // this exact archived PCK, not a generic mobile layout or synthetic DOM.
+  assert.equal(returned.model.viewport_width,530);
+  assert.equal(returned.model.viewport_height,390);
+  const canvas=await page.locator('canvas').first().boundingBox();
+  assert.ok(canvas&&canvas.width===844&&canvas.height===390,'exact archived canvas layout');
+  async function capture(name){
+    const shot=await page.screenshot({path:path.join(out,name+'.png')});
+    const decoded=PNG.sync.read(shot);
+    assert.equal(decoded.width,844);assert.equal(decoded.height,390);
+    return {image:decoded,png_sha256:sha(shot),rgb_sha256:opaqueRgbSha(decoded)};
+  }
+  async function tapControl(x,y){
+    const n=await page.evaluate(()=>window.__m08ObservedTouch.length);
+    await page.touchscreen.tap(canvas.x+x,canvas.y+y);
+    const events=await page.evaluate(n=>window.__m08ObservedTouch.slice(n),n);
+    assert.ok(events.some(e=>e.trusted&&e.target==='CANVAS'),'no trusted native control touch');
+    return events;
+  }
+  await page.waitForTimeout(500);
+  const idle=await capture('motion-idle');
+  await page.waitForTimeout(350);
+  const idle2=await capture('motion-idle-repeat');
+  const drift=viewportDelta(idle.image,idle2.image);
+  assert.ok(drift<=100,'idle viewport unstable: '+drift);
+  const navigateTouch=await tapControl(612,346);
+  const moving=[];
+  for(let i=0;i<3;i++){
+    await page.waitForTimeout(400);
+    const frame=await capture('motion-move-'+i);
+    moving.push({changed_pixels:viewportDelta(idle.image,frame.image),png_sha256:frame.png_sha256,rgb_sha256:frame.rgb_sha256});
+  }
+  const threshold=Math.max(200,4*drift+100);
+  assert.ok(moving.filter(f=>f.changed_pixels>=threshold).length>=2,'touch Navegar produced insufficient sustained native viewport change: '+JSON.stringify(moving));
+  const stopTouch=await tapControl(763,346);
+  await page.waitForTimeout(650);
+  const stopped=await capture('motion-stopped');
+  const restored=viewportDelta(idle.image,stopped.image);
+  assert.ok(restored<=Math.max(30,drift+20),'touch Detener failed to restore idle viewport: '+restored);
   assert.deepEqual(errors,[]);
-  const report={scope:'archived three-naval WebGL PCK; real touch opens selector and HTML menu; keyboard selects native roles; no device runtime or live deployment',source_commit:manifest.source_commit,bundle_sha256:manifest.bundle_sha256,approved_art_sha256:manifest.m08_sources_sha256['scripts/ui/M08SurfaceDroneV1.gd'],width:844,height:390,route:[first,second],menuTouches,png_sha256:sha(screenshot),rgb_sha256:opaqueRgbSha(png),errors};
+  const motion={region:REGION,channel_delta_threshold:8,idle_drift:drift,motion_threshold:threshold,navigateTouch,stopTouch,moving,restored_pixels:restored,idle_png_sha256:idle.png_sha256,stopped_png_sha256:stopped.png_sha256};
+  console.log('PASS M08 real mobile Navegar/Detener raster:',JSON.stringify({drift,moving:moving.map(f=>f.changed_pixels),restored}));
+  const report={scope:'archived three-naval WebGL PCK; real touch opens selector, HTML menu and native motion controls; keyboard selects native roles; no device runtime or live deployment',source_commit:manifest.source_commit,bundle_sha256:manifest.bundle_sha256,approved_art_sha256:manifest.m08_sources_sha256['scripts/ui/M08SurfaceDroneV1.gd'],width:844,height:390,route:[first,second],menuTouches,motion,png_sha256:sha(screenshot),rgb_sha256:opaqueRgbSha(png),errors};
   fs.writeFileSync(path.join(out,'receipt.json'),JSON.stringify(report,null,2));
   console.log('PASS M08 REAL MOBILE TOUCH: two native selector openings, keyboard roundtrip, two HTML menu taps, same viewport');
  }finally{await browser.close()}
