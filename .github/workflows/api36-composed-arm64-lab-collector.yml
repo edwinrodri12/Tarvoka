@@ -1,0 +1,29 @@
+name: TARVOKA composed API36 ARM64 dedicated lab collector host QA
+on:
+  push:
+    branches: [qa/api36-composed-arm64-lab-collector-20261213]
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test isolated preflight and lifecycle collector without any device
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/release-lab-host"
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/source_commit.txt"
+          python3 tools/test_collect_api36_release_lifecycle.py 2>&1 | tee "$out/tests.log"
+          sha256sum tools/api36_release_lab_device.py tools/collect_api36_release_lifecycle.py tools/test_collect_api36_release_lifecycle.py > "$out/source.sha256"
+          printf '%s\n' 'Mocked host tests only; no device connected, no install, no runtime certificate.' > "$out/limits.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-composed-release-lab-host
+          path: ${{ runner.temp }}/release-lab-host/
+          retention-days: 14
