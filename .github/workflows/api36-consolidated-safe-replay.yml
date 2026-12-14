@@ -1,0 +1,41 @@
+name: TARVOKA consolidated safe HUD actual archive replay and negative probes
+on:
+  push:
+    branches: [qa/api36-consolidated-safe-replay-20261214]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Retrieve pinned exact successful runtime and APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 -m pip install Pillow==11.3.0
+          python3 -m py_compile tools/qa/audit_api36_consolidated_safe_archive.py
+          for pair in '16794374058 build e8f080990e6caeffc29e697d27ae1a862914c0a382f0ea6db49b841e01abc2d0' '16798050292 runtime 4f9aa0bb6700e53c6638bb0fda8c99b0353a2eab081931ab3603e64fb8204d03'; do
+            read -r id name hash <<< "$pair"
+            curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$RUNNER_TEMP/$name.zip"
+            printf '%s  %s\n' "$hash" "$RUNNER_TEMP/$name.zip" | sha256sum -c -
+          done
+      - name: Replay raw successful trial, all save and focus boundaries and decoded game pixels
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python3 tools/qa/audit_api36_consolidated_safe_archive.py --build "$RUNNER_TEMP/build.zip" --runtime "$RUNNER_TEMP/runtime.zip" | tee evidence/independent-runtime.json
+          python3 -m json.tool evidence/independent-runtime.json >/dev/null
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api36-consolidated-safe-independent-runtime
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
