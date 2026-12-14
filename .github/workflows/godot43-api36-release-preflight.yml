@@ -26,7 +26,8 @@ jobs:
           python3 tools/test_prepare_android_api36_release_lab.py 2>&1 | tee evidence/release-preparation.log
           python3 tools/test_audit_android_full_imports.py 2>&1 | tee evidence/full-import-regression.log
           python3 tools/test_audit_android_release_imports.py 2>&1 | tee evidence/release-imports.log
-          sha256sum tools/audit_android_release_imports.py tools/test_audit_android_release_imports.py tools/audit_android_native_symbols.py tools/audit_android_min_api_symbols.py tools/audit_android_full_imports.py tools/test_audit_android_full_imports.py tools/prepare_android_api36_release_lab.py tools/test_prepare_android_api36_release_lab.py .github/workflows/godot43-api36-release-preflight.yml tools/prepare_android_api36_lab.py tools/audit_api36_bundle_payload.py > evidence/source.sha256
+          python3 tools/test_audit_android_release_bundle.py 2>&1 | tee evidence/release-bundle.log
+          sha256sum tools/audit_android_release_bundle.py tools/test_audit_android_release_bundle.py tools/audit_android_release_imports.py tools/test_audit_android_release_imports.py tools/audit_android_native_symbols.py tools/audit_android_min_api_symbols.py tools/audit_android_full_imports.py tools/test_audit_android_full_imports.py tools/prepare_android_api36_release_lab.py tools/test_prepare_android_api36_release_lab.py .github/workflows/godot43-api36-release-preflight.yml tools/prepare_android_api36_lab.py tools/audit_api36_bundle_payload.py > evidence/source.sha256
       - uses: actions/upload-artifact@v4
         if: always()
         with:
