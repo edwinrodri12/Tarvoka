@@ -24,7 +24,14 @@ static func apply(screen: Control, viewport_safe: Rect2) -> bool:
     var inverse: Transform2D = t.affine_inverse()
     var start: Vector2 = inverse * viewport_safe.position
     var finish: Vector2 = inverse * viewport_safe.end
-    var safe: Rect2 = Rect2(Vector2.ZERO,screen.size).intersection(Rect2(start,finish-start))
+    # A PanelContainer may temporarily exceed its anchored viewport while
+    # the new menu's minimum sizes are recomputed. That transient allocation
+    # must never feed back into its own added safe-area margins.
+    var viewport: Rect2 = screen.get_viewport_rect()
+    var local_start: Vector2 = inverse * viewport.position
+    var local_end: Vector2 = inverse * viewport.end
+    var local_viewport := Rect2(local_start,local_end-local_start)
+    var safe: Rect2 = local_viewport.intersection(Rect2(start,finish-start))
     if safe.size.x<560.0 or safe.size.y<280.0:
         return false
     var original: StyleBox = screen.get_meta(BASE_STYLE) if screen.has_meta(BASE_STYLE) else screen.get_theme_stylebox("panel")
@@ -32,8 +39,8 @@ static func apply(screen: Control, viewport_safe: Rect2) -> bool:
         return false
     # Preserve all existing interior padding, colors and borders. Round
     # exclusions outward so fractional logical projection never exposes a sliver.
-    var extra := Vector4(ceilf(safe.position.x),ceilf(safe.position.y),ceilf(screen.size.x-safe.end.x),ceilf(screen.size.y-safe.end.y))
-    var key: Array = [screen.size,safe,extra]
+    var extra := Vector4(ceilf(safe.position.x-local_viewport.position.x),ceilf(safe.position.y-local_viewport.position.y),ceilf(local_viewport.end.x-safe.end.x),ceilf(local_viewport.end.y-safe.end.y))
+    var key: Array = [local_viewport,safe,extra]
     if screen.has_meta(SAFE_KEY) and screen.get_meta(SAFE_KEY)==key:
         return true
     var adjusted: StyleBox = original.duplicate()
