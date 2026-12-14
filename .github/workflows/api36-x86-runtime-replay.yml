@@ -1,0 +1,199 @@
+name: TARVOKA API36 exact APK runtime replay
+on:
+  push:
+    branches: [qa/api36-x86-runtime-replay-20261213]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: api36-x86-runtime-replay
+  cancel-in-progress: true
+jobs:
+  host:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          python3 -m pip install Pillow==11.3.0
+          bash -n tools/qa/android_playable_smoke.sh
+          python3 tools/qa/test_android_playable_host.py
+          python3 tools/qa/test_android_pending_order_host.py
+
+  lifecycle:
+    needs: host
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [normal]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify exact archived APK and separate original source from harness
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          original=ae2f5804530cfbd92da0ed90f985a38c880b6e1b
+          out="$RUNNER_TEMP/api36-replay"
+          mkdir -p "$out" lifecycle-input
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16715530858/zip" -o "$out/build.zip"
+          printf '%s  %s\n' 7e9aa2588815702ce28f23b4a95d2afcec72f4bd89ae5651601b7c5ac825ce14 "$out/build.zip" | sha256sum -c -
+          unzip -tq "$out/build.zip"
+          unzip -q "$out/build.zip" -d lifecycle-input
+          test "$(cat lifecycle-input/source_commit.txt)" = "$original"
+          (cd lifecycle-input && sha256sum -c apk.sha256 && sha256sum -c battle-reference.sha256 && sha256sum -c pending-reference.sha256)
+          printf '%s  %s\n' 0d740a1e47688f71c273ff2403644180a893a341aa4069ab8456350df07c8d70 lifecycle-input/TARVOKA-playable-emulator-qa.apk | sha256sum -c -
+          git worktree add --detach "$out/original" "$original"
+          python3 "$out/original/tools/qa/android_source_manifest.py" verify lifecycle-input/main-source.sha256 --root "$out/original"
+          git diff --name-only "$original" HEAD | sort > "$out/actual-paths.txt"
+          printf '%s\n' '.github/workflows/api36-x86-runtime-replay.yml' tools/qa/android_playable_smoke.sh tools/qa/android_pending_order_trial.py tools/qa/test_android_playable_host.py tools/qa/test_android_pending_order_host.py | sort > "$out/allowed-paths.txt"
+          cmp "$out/allowed-paths.txt" "$out/actual-paths.txt"
+          git rev-parse HEAD > "$out/harness_commit.txt"
+          printf '%s\n' "$original" > "$out/apk_source_commit.txt"
+          sha256sum tools/qa/android_playable_smoke.sh tools/qa/android_pending_order_trial.py tools/qa/test_android_playable_host.py tools/qa/test_android_pending_order_host.py .github/workflows/api36-x86-runtime-replay.yml > "$out/harness.sha256"
+          python3 -m pip install Pillow==11.3.0
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+          mkdir -p build artifacts/android_playable
+          cp lifecycle-input/TARVOKA-playable-emulator-qa.apk build/
+          cp lifecycle-input/{apk.sha256,source_commit.txt,main-source.sha256} artifacts/android_playable/
+      - name: Three same-process resumes with read-only navigation
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          TARVOKA_QA_NETWORK_MODE: ${{ matrix.mode }}
+          TARVOKA_QA_CYCLES: '3'
+          TARVOKA_QA_SETTINGS_LAYOUT: audio-v1
+          TARVOKA_QA_EXPECTED_SDK: '36'
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: |
+            set -e
+            mkdir -p artifacts/api36-device
+            adb shell getprop ro.build.version.sdk | tr -d '\r' | tee artifacts/api36-device/sdk.txt | grep -Fx 36
+            adb shell getprop ro.product.cpu.abilist > artifacts/api36-device/abi.txt
+            adb shell getconf PAGE_SIZE > artifacts/api36-device/page-size.txt
+            adb shell wm size > artifacts/api36-device/display-size.txt
+            adb shell wm density > artifacts/api36-device/display-density.txt
+            adb shell settings get secure navigation_mode > artifacts/api36-device/navigation-mode.txt
+            bash tools/qa/android_playable_smoke.sh
+      - name: Verify identity of final Home and Settings frames
+        run: |
+          set -euo pipefail
+          python3 tools/qa/check_android_menu_identity.py artifacts/android_playable --settings-layout audio-v1 | tee artifacts/android_playable/menu-identity.json
+      - name: Reject historical tactical HUD overlap on opaque screens
+        run: |
+          set -euo pipefail
+          python3 tools/qa/check_android_menu_hud_clear.py artifacts/android_playable --settings-layout audio-v1 | tee artifacts/android_playable/menu-hud-clear.json
+      - name: Replay pre-touch menu identities and focus receipts
+        run: |
+          set -euo pipefail
+          python3 tools/qa/check_android_menu_tap.py artifacts/android_playable --settings-layout audio-v1 > artifacts/android_playable/menu-taps.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playable-lifecycle-evidence-${{ matrix.mode }}
+          path: |
+            artifacts/android_playable/
+            artifacts/api36-device/
+            ${{ runner.temp }}/api36-replay/harness_commit.txt
+            ${{ runner.temp }}/api36-replay/apk_source_commit.txt
+            ${{ runner.temp }}/api36-replay/harness.sha256
+            ${{ runner.temp }}/api36-replay/actual-paths.txt
+          if-no-files-found: warn
+          retention-days: 14
+
+  pending-orders:
+    needs: host
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: native-back
+            artifact: playable-pending-native-back-evidence
+            flag: '--cancel-with-back'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify exact archived APK and separate original source from harness
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          original=ae2f5804530cfbd92da0ed90f985a38c880b6e1b
+          out="$RUNNER_TEMP/api36-replay"
+          mkdir -p "$out" lifecycle-input
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16715530858/zip" -o "$out/build.zip"
+          printf '%s  %s\n' 7e9aa2588815702ce28f23b4a95d2afcec72f4bd89ae5651601b7c5ac825ce14 "$out/build.zip" | sha256sum -c -
+          unzip -tq "$out/build.zip"
+          unzip -q "$out/build.zip" -d lifecycle-input
+          test "$(cat lifecycle-input/source_commit.txt)" = "$original"
+          (cd lifecycle-input && sha256sum -c apk.sha256 && sha256sum -c battle-reference.sha256 && sha256sum -c pending-reference.sha256)
+          printf '%s  %s\n' 0d740a1e47688f71c273ff2403644180a893a341aa4069ab8456350df07c8d70 lifecycle-input/TARVOKA-playable-emulator-qa.apk | sha256sum -c -
+          git worktree add --detach "$out/original" "$original"
+          python3 "$out/original/tools/qa/android_source_manifest.py" verify lifecycle-input/main-source.sha256 --root "$out/original"
+          git diff --name-only "$original" HEAD | sort > "$out/actual-paths.txt"
+          printf '%s\n' '.github/workflows/api36-x86-runtime-replay.yml' tools/qa/android_playable_smoke.sh tools/qa/android_pending_order_trial.py tools/qa/test_android_playable_host.py tools/qa/test_android_pending_order_host.py | sort > "$out/allowed-paths.txt"
+          cmp "$out/allowed-paths.txt" "$out/actual-paths.txt"
+          git rev-parse HEAD > "$out/harness_commit.txt"
+          printf '%s\n' "$original" > "$out/apk_source_commit.txt"
+          sha256sum tools/qa/android_playable_smoke.sh tools/qa/android_pending_order_trial.py tools/qa/test_android_playable_host.py tools/qa/test_android_pending_order_host.py .github/workflows/api36-x86-runtime-replay.yml > "$out/harness.sha256"
+          python3 -m pip install Pillow==11.3.0
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+          mkdir -p artifacts/pending_orders
+          cp lifecycle-input/{source_commit.txt,main-source.sha256,apk.sha256,pending-reference.sha256,pending-reference.json} artifacts/pending_orders/
+      - name: Actual moves, cancel, same PID resume and uncommitted cold discard (${{ matrix.mode }})
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: |
+            set -e
+            mkdir -p artifacts/api36-device
+            adb shell getprop ro.build.version.sdk | tr -d '\r' | tee artifacts/api36-device/sdk.txt | grep -Fx 36
+            adb shell getprop ro.product.cpu.abilist > artifacts/api36-device/abi.txt
+            adb shell getconf PAGE_SIZE > artifacts/api36-device/page-size.txt
+            adb shell settings get secure navigation_mode > artifacts/api36-device/navigation-mode.txt
+            python3 tools/qa/android_pending_order_trial.py lifecycle-input/TARVOKA-playable-emulator-qa.apk lifecycle-input/pending-reference.json artifacts/pending_orders/android --cancel-with-back --expected-sdk 36
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            artifacts/pending_orders/
+            artifacts/api36-device/
+            ${{ runner.temp }}/api36-replay/harness_commit.txt
+            ${{ runner.temp }}/api36-replay/apk_source_commit.txt
+            ${{ runner.temp }}/api36-replay/harness.sha256
+            ${{ runner.temp }}/api36-replay/actual-paths.txt
+          if-no-files-found: warn
+          retention-days: 14

@@ -19,7 +19,7 @@ case "$*" in
   'shell getprop ro.kernel.qemu') [[ "$QA_MODE" != physical ]] && echo 1 || echo 0 ;;
   'shell getprop ro.boot.qemu') echo 0 ;;
   'shell getprop ro.product.cpu.abilist') if [[ "$QA_MODE" == wrong_abi ]]; then echo not_x86_64; else echo x86_64; fi ;;
-  'shell getprop ro.build.version.sdk') if [[ "$QA_MODE" == wrong_sdk ]]; then echo 34; else echo 33; fi ;;
+  'shell getprop ro.build.version.sdk') if [[ "$QA_MODE" == wrong_sdk ]]; then echo 34; elif [[ "$QA_MODE" == api36 ]]; then echo 36; else echo 33; fi ;;
   'shell pm list packages '*) if [[ "$QA_MODE" == preinstalled ]]; then echo "package:$pkg"; fi ;;
   'install '*) echo Success ;;
   'shell cmd package resolve-activity '*)
@@ -136,17 +136,19 @@ exec "$QA_PYTHON" -c 'import runpy, sys, time; time.sleep=lambda seconds: None; 
                         QA_STATE=str(state), QA_IMAGE=str(good), QA_BLANK=str(blank),
                         QA_PYTHON=sys.executable)
 
-    def run_case(self, mode, expected=None):
+    def run_case(self, mode, expected=None, *, expected_sdk="33", success=None):
+        if success is None:
+            success = mode in ("ok", "transient_blank", "transient_focus")
         result = subprocess.run(["bash", str(HERE / "android_playable_smoke.sh")],
-                                cwd=self.root, env=dict(self.env, QA_MODE=mode),
+                                cwd=self.root, env=dict(self.env, QA_MODE=mode,TARVOKA_QA_EXPECTED_SDK=expected_sdk),
                                 capture_output=True, text=True, timeout=30)
         log = result.stdout + result.stderr
-        self.assertEqual(result.returncode == 0, mode in ("ok", "transient_blank", "transient_focus"), log)
+        self.assertEqual(result.returncode == 0, success, log)
         self.assertNotIn("Unexpected mocked ADB command", log)
         if expected:
             self.assertIn(expected, log)
-        self.assertEqual("PASS Android offline lifecycle" in log, mode in ("ok", "transient_blank", "transient_focus"), log)
-        self.assertEqual("PASS Android playable lifecycle" in log, mode in ("ok", "transient_blank", "transient_focus"), log)
+        self.assertEqual("PASS Android offline lifecycle" in log, success, log)
+        self.assertEqual("PASS Android playable lifecycle" in log, success, log)
         return self.trace.read_text()
 
     def test_valid_offline_lifecycle(self):
@@ -173,6 +175,19 @@ exec "$QA_PYTHON" -c 'import runpy, sys, time; time.sleep=lambda seconds: None; 
         self.assertNotIn("install ", trace)
         self.assertNotIn("airplane-mode enable", trace)
         self.assertNotIn("logcat", trace)
+
+    def test_api36_requires_opt_in(self):
+        trace=self.run_case("api36","Refusing non-API-33")
+        self.assertNotIn("install ",trace)
+
+    def test_api36_exact_opt_in(self):
+        trace=self.run_case("api36",expected_sdk="36",success=True)
+        self.assertIn("install ",trace)
+        self.assertEqual((self.out/"device-sdk.txt").read_text().strip(),"36")
+
+    def test_api33_not_accepted_for_api36(self):
+        trace=self.run_case("ok","Refusing non-API-36",expected_sdk="36",success=False)
+        self.assertNotIn("install ",trace)
 
     def test_wrong_abi_refused_before_install(self):
         trace = self.run_case("wrong_abi", "Refusing non-x86_64")

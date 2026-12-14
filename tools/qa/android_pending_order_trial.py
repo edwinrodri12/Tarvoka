@@ -92,14 +92,15 @@ def settle_install(out):
     return startup_proof.settle_install(out,qa.PKG,qa.adb,qa.string,time.sleep)
 
 
-def run(apk,reference,out,*,cancel_with_back=False):
+def run(apk,reference,out,*,cancel_with_back=False,expected_sdk="33"):
+    qa.require(expected_sdk in ("33","36"),"Invalid expected QA SDK")
     action_contract=back_action.contract(len(POINTS),cancel_with_back)
     ref=load_reference(reference)
     out.mkdir(parents=True,exist_ok=False)
     qemu=[qa.string("shell","getprop",p) for p in ("ro.kernel.qemu","ro.boot.qemu")]
     abis=qa.string("shell","getprop","ro.product.cpu.abilist")
     sdk=qa.string("shell","getprop","ro.build.version.sdk")
-    qa.require("1" in qemu and "x86_64" in abis.split(",") and sdk=="33","Refusing non-QA emulator")
+    qa.require("1" in qemu and "x86_64" in abis.split(",") and sdk==expected_sdk,"Refusing non-QA emulator")
     packages=qa.string("shell","pm","list","packages",qa.PKG)
     qa.require("package:"+qa.PKG not in packages.splitlines(),"Refusing existing package")
     (out/"device.json").write_text(json.dumps(dict(qemu=qemu,abis=abis,sdk=sdk,initial_packages=packages)))
@@ -238,9 +239,10 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("apk",type=Path); p.add_argument("reference",type=Path); p.add_argument("out",type=Path)
     p.add_argument("--cancel-with-back",action="store_true",help="Replace only the cancellation touch with KEYCODE_BACK")
+    p.add_argument("--expected-sdk",choices=("33","36"),default="33",help="Exact disposable emulator SDK; default unchanged")
     args=p.parse_args()
     try:
-        run(args.apk,args.reference,args.out,cancel_with_back=args.cancel_with_back)
+        run(args.apk,args.reference,args.out,cancel_with_back=args.cancel_with_back,expected_sdk=args.expected_sdk)
     except (OSError,ValueError,RuntimeError,subprocess.SubprocessError,KeyError,TypeError) as exc:
         p.exit(1,"Pending-order trial failed: "+str(exc)+"\n")
 

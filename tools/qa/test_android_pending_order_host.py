@@ -43,7 +43,7 @@ class Device:
         if a[:2]==("shell","getprop"):
             return {"ro.kernel.qemu":"0" if self.fault=="physical" else "1",
                     "ro.boot.qemu":"0","ro.product.cpu.abilist":"x86_64,x86",
-                    "ro.build.version.sdk":"33", "sys.boot_completed":"0" if self.fault=="boot_unstable" else "1",
+                    "ro.build.version.sdk":"36" if self.fault=="api36" else "33", "sys.boot_completed":"0" if self.fault=="boot_unstable" else "1",
                     "init.svc.bootanim":"stopped"}[a[2]]
         if a[:4]==("shell","pm","list","packages"):
             return "package:"+qa.PKG if self.fault=="installed" else ""
@@ -151,7 +151,7 @@ class Device:
 
 
 class PendingHostTests(unittest.TestCase):
-    def exercise(self,fault=None,message=None,*,cancel_with_back=False):
+    def exercise(self,fault=None,message=None,*,cancel_with_back=False,expected_sdk="33"):
         ref=reference();device=Device(ref,fault);clock=Clock()
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);path=root/"ref.json";apk=root/"test.apk";out=root/"out"
@@ -161,10 +161,10 @@ class PendingHostTests(unittest.TestCase):
                  patch.object(trial.time,"monotonic",clock.monotonic),patch.object(trial.time,"sleep",clock.sleep):
                 if fault:
                     error=subprocess.CalledProcessError if fault=="log_failure" else ValueError
-                    with self.assertRaisesRegex(error,message): trial.run(apk,path,out,cancel_with_back=cancel_with_back)
+                    with self.assertRaisesRegex(error,message): trial.run(apk,path,out,cancel_with_back=cancel_with_back,expected_sdk=expected_sdk)
                     self.assertFalse((out/"pending-order-receipt.json").exists())
                 else:
-                    trial.run(apk,path,out,cancel_with_back=cancel_with_back)
+                    trial.run(apk,path,out,cancel_with_back=cancel_with_back,expected_sdk=expected_sdk)
                     receipt=json.loads((out/"pending-order-receipt.json").read_text())
                     self.assertEqual(receipt["schema"],5 if cancel_with_back else 4)
                     trial.back_action.validate_contract(receipt,len(trial.POINTS),cancel_with_back)
@@ -205,7 +205,7 @@ class PendingHostTests(unittest.TestCase):
             if fault in ("broadcasts_busy","boot_unstable"):
                 self.assertEqual(device.launches,0)
                 self.assertTrue((out/"startup-preflight.json").is_file())
-            if fault in ("physical","installed"):
+            if fault in ("physical","installed") or message=="Refusing non-QA emulator":
                 self.assertFalse(any(a[0]=="install" for a in device.calls))
             self.assertFalse(any(a[:3]==("shell","pm","clear") or a[0]=="uninstall"
                                  or (a[:3]==("shell","run-as",qa.PKG) and a[3]!="ls")
@@ -214,6 +214,9 @@ class PendingHostTests(unittest.TestCase):
     def test_success(self): self.exercise()
     def test_native_back_success(self): self.exercise(cancel_with_back=True)
     def test_native_back_ignored(self): self.exercise("ignored_cancel","Uncommitted order changed autosave: restaged-a",cancel_with_back=True)
+    def test_api36_requires_opt_in(self): self.exercise("api36","Refusing non-QA emulator",cancel_with_back=True)
+    def test_api36_exact_opt_in(self): self.exercise("api36",cancel_with_back=True,expected_sdk="36")
+    def test_api33_rejected_for_api36(self): self.exercise(None,"Refusing non-QA emulator",expected_sdk="36")
     def test_refuses_physical(self): self.exercise("physical","Refusing non-QA emulator")
     def test_refuses_existing(self): self.exercise("installed","Refusing existing package")
     def test_broadcasts_busy(self): self.exercise("broadcasts_busy","Install broadcasts did not settle")

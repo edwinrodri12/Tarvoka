@@ -7,6 +7,8 @@ ROOT="$OUT"
 NETWORK_MODE="$(printenv TARVOKA_QA_NETWORK_MODE || echo offline)"
 CYCLES="$(printenv TARVOKA_QA_CYCLES || echo 1)"
 SETTINGS_LAYOUT="${TARVOKA_QA_SETTINGS_LAYOUT-legacy}"
+EXPECTED_SDK="${TARVOKA_QA_EXPECTED_SDK-33}"
+case "$EXPECTED_SDK" in 33|36) ;; *) echo "Invalid expected QA SDK" >&2; exit 1;; esac
 case "$SETTINGS_LAYOUT" in legacy|audio-v1) ;; *) echo "Invalid Settings layout" >&2; exit 1;; esac
 case "$NETWORK_MODE" in normal|offline) ;; *) echo 'Invalid network mode' >&2; exit 1;; esac
 case "$CYCLES" in 1|3) ;; *) echo 'Invalid lifecycle cycle count' >&2; exit 1;; esac
@@ -33,7 +35,7 @@ grep -Eq '^1[[:space:]]*$' "$OUT/device-qemu.txt"
 adb shell getprop ro.product.cpu.abilist > "$OUT/device-abis.txt"
 grep -Eq '(^|,)x86_64(,|[[:space:]]*$)' "$OUT/device-abis.txt" || { echo 'Refusing non-x86_64 QA emulator' >&2; exit 1; }
 adb shell getprop ro.build.version.sdk > "$OUT/device-sdk.txt"
-grep -Eq '^33[[:space:]]*$' "$OUT/device-sdk.txt" || { echo 'Refusing non-API-33 QA emulator' >&2; exit 1; }
+grep -Eq "^${EXPECTED_SDK}[[:space:]]*$" "$OUT/device-sdk.txt" || { echo "Refusing non-API-${EXPECTED_SDK} QA emulator" >&2; exit 1; }
 trap collect EXIT
 adb shell pm list packages "$PKG" > "$OUT/initial-packages.txt"
 if grep -Fxq "package:$PKG" "$OUT/initial-packages.txt"; then
