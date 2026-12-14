@@ -6,6 +6,8 @@ OUT=artifacts/android_playable
 ROOT="$OUT"
 NETWORK_MODE="$(printenv TARVOKA_QA_NETWORK_MODE || echo offline)"
 CYCLES="$(printenv TARVOKA_QA_CYCLES || echo 1)"
+SETTINGS_LAYOUT="${TARVOKA_QA_SETTINGS_LAYOUT-legacy}"
+case "$SETTINGS_LAYOUT" in legacy|audio-v1) ;; *) echo "Invalid Settings layout" >&2; exit 1;; esac
 case "$NETWORK_MODE" in normal|offline) ;; *) echo 'Invalid network mode' >&2; exit 1;; esac
 case "$CYCLES" in 1|3) ;; *) echo 'Invalid lifecycle cycle count' >&2; exit 1;; esac
 mkdir -p "$OUT"
@@ -17,6 +19,7 @@ if [[ -n "$(find "$OUT" -mindepth 1 -maxdepth 1 ! -name apk.sha256 ! -name sourc
 fi
 printf '%s\n' "$NETWORK_MODE" > "$OUT/network-mode.txt"
 printf '%s\n' "$CYCLES" > "$OUT/requested-cycles.txt"
+if [[ "$SETTINGS_LAYOUT" != legacy ]]; then printf '%s\n' "$SETTINGS_LAYOUT" > "$OUT/settings-layout.txt"; fi
 collect() {
   # Failure diagnostics must not replace already-checked evidence.
   [[ -e "$ROOT/final-logcat.txt" ]] || adb logcat -d -v brief > "$ROOT/final-logcat.txt" 2>/dev/null || true
@@ -226,10 +229,10 @@ for ((cycle=1; cycle<=CYCLES; cycle++)); do
     network_snapshot before-navigation
     # Fixed emulator geometry is checked by the home transition helper.
     # Read-only navigation: never press the setting toggles.
-    python3 tools/qa/check_android_menu_tap.py "$OUT" --target home --pid "$ORIGINAL_PID"
+    python3 tools/qa/check_android_menu_tap.py "$OUT" --target home --pid "$ORIGINAL_PID" --settings-layout "$SETTINGS_LAYOUT"
     python3 "$transition" "$OUT" "$ROOT/launch.png" settings "$PKG" "$ORIGINAL_PID"
     network_snapshot settings
-    python3 tools/qa/check_android_menu_tap.py "$OUT" --target settings --pid "$ORIGINAL_PID"
+    python3 tools/qa/check_android_menu_tap.py "$OUT" --target settings --pid "$ORIGINAL_PID" --settings-layout "$SETTINGS_LAYOUT"
     python3 "$transition" "$OUT" "$ROOT/launch.png" return "$PKG" "$ORIGINAL_PID"
     network_snapshot return
     foreground navigation
@@ -263,12 +266,12 @@ if [[ "$CYCLES" == 3 ]]; then
     grep -E '^[[:space:]]*mCurrentFocus=Window\{' "$OUT/$stage-displays.txt" | grep -F "$PKG/"
   }
   back_identity() {
-    python3 - "$1" "$2" <<'PY'
+    python3 - "$1" "$2" "$SETTINGS_LAYOUT" <<'PY'
 import sys
 from pathlib import Path
 sys.path.insert(0, "tools/qa")
-from check_android_menu_identity import check
-check(Path(sys.argv[1]), sys.argv[2])
+from check_android_menu_identity import check, layout_target
+check(Path(sys.argv[1]), layout_target(sys.argv[2], sys.argv[3]))
 PY
   }
   back_focus before
@@ -277,12 +280,12 @@ PY
   back_identity "$OUT/resume.png" home
   back_focus before
   network_snapshot before-navigation
-  python3 tools/qa/check_android_menu_tap.py "$OUT" --target home --pid "$ORIGINAL_PID"
+  python3 tools/qa/check_android_menu_tap.py "$OUT" --target home --pid "$ORIGINAL_PID" --settings-layout "$SETTINGS_LAYOUT"
   python3 "$transition" "$OUT" "$ROOT/launch.png" settings "$PKG" "$ORIGINAL_PID"
   back_identity "$OUT/settings.png" settings
   back_focus settings
   network_snapshot settings
-  python3 tools/qa/check_android_menu_tap.py "$OUT" --target settings --pid "$ORIGINAL_PID" --system-back
+  python3 tools/qa/check_android_menu_tap.py "$OUT" --target settings --pid "$ORIGINAL_PID" --settings-layout "$SETTINGS_LAYOUT" --system-back
   printf '%s\n' 'KEYCODE_BACK' > "$OUT/return-method.txt"
   python3 "$transition" "$OUT" "$ROOT/launch.png" return "$PKG" "$ORIGINAL_PID"
   back_identity "$OUT/return.png" home

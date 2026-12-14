@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 
 from PIL import Image, ImageChops, ImageStat
-from check_android_menu_identity import check as menu_identity
+from check_android_menu_identity import check as menu_identity, layout_target, SETTINGS_LAYOUTS
 from check_android_menu_tap import replay, replay_system_back
 from android_qa_focus import ACTIVITY, foreground_component
 from android_lifecycle_trace_integrity import verify_attempts
@@ -61,7 +61,7 @@ def delta(a, b):
     return sum(max(p) >= 24 for p in ImageChops.difference(a, b).getdata()) / 14400
 
 
-def trace(directory, stage, pid, reference=None):
+def trace(directory, stage, pid, reference=None, *, settings_layout='legacy'):
     nav = reference is not None
     suffix = '-trace.json' if nav else '-readiness.json'
     data = json.loads(read(directory / (stage + suffix)))
@@ -76,7 +76,7 @@ def trace(directory, stage, pid, reference=None):
     accepted_sha = verify_attempts(directory, stage, pid, rows, frame, delta, reference)
     sha, sample = frame(directory / (stage + '.png'))
     require(sha == accepted_sha, 'Accepted frame differs from trace')
-    target = 'settings' if stage == 'settings' else 'home'
+    target = layout_target('settings' if stage == 'settings' else 'home', settings_layout)
     # A visually different frame is not necessarily Settings. The final two
     # accepted frames must independently contain the expected menu markers.
     for row in rows[-2:]:
@@ -125,7 +125,11 @@ def audit_background(directory, pid):
     require(len(set(components)) == 1, 'Ambiguous background activity')
 
 
-def audit_mode(root, mode, checkout, apk_sha):
+def audit_mode(root, mode, checkout, apk_sha, *, settings_layout='legacy'):
+    layout_target('settings', settings_layout)
+    marker = root / 'settings-layout.txt'
+    require((not marker.exists()) if settings_layout == 'legacy' else marker.is_file() and read(marker) == settings_layout,
+            'Settings layout receipt mismatch')
     require(read(root / 'network-mode.txt') == mode and read(root / 'requested-cycles.txt') == '3', 'Mode/cycles mismatch')
     require(read(root / 'source_commit.txt') == checkout, 'Lifecycle checkout mismatch')
     receipt(root / 'apk.sha256', APK, apk_sha)
@@ -139,7 +143,7 @@ def audit_mode(root, mode, checkout, apk_sha):
     require(all(re.fullmatch(r'[1-9][0-9]*', p) for p in (pid, cold)) and pid != cold, 'Invalid PID transition')
     component = audit_boundary(root, 'launch', ready=True)
     require(audit_boundary(root, 'relaunch', ready=True) == component, 'Cold relaunch changed activity')
-    actions = replay(root, expected_component=component)
+    actions = replay(root, expected_component=component, settings_layout=settings_layout)
     home_sha, home = trace(root, 'launch', pid)
     cold_sha, _ = trace(root, 'relaunch', cold)
     stages = [(root, s) for s in ('before-launch', 'launch', 'launch-after', 'relaunch', 'relaunch-after', 'final')]
@@ -151,7 +155,7 @@ def audit_mode(root, mode, checkout, apk_sha):
         require(audit_boundary(d, 'resume', ready=True) == component, 'Resume changed activity')
         require(audit_boundary(d, 'navigation') == component, 'Navigation changed activity')
         resume_sha, resume = trace(d, 'resume', pid)
-        settings_sha, settings = trace(d, 'settings', pid, home)
+        settings_sha, settings = trace(d, 'settings', pid, home, settings_layout=settings_layout)
         return_sha, returned = trace(d, 'return', pid, home)
         require(delta(home, resume) <= .08, 'Resume does not match initial menu')
         cycles.append(dict(resume=resume_sha, settings=settings_sha, returned=return_sha,
@@ -163,13 +167,13 @@ def audit_mode(root, mode, checkout, apk_sha):
         require(read(back / (stage + '-pid.txt')) == pid, 'System Back changed process')
         require(audit_boundary(back, stage, runtime=stage == 'navigation') == component,
                 'System Back changed activity')
-    back_actions = replay_system_back(back, pid, expected_component=component)
+    back_actions = replay_system_back(back, pid, expected_component=component, settings_layout=settings_layout)
     back_home_sha, back_home = frame(back / 'resume.png')
     require(delta(home, back_home) <= .08, 'System Back precondition is not Home')
-    back_settings_sha, back_settings = trace(back, 'settings', pid, home)
+    back_settings_sha, back_settings = trace(back, 'settings', pid, home, settings_layout=settings_layout)
     back_return_sha, back_return = trace(back, 'return', pid, home)
     for name, target in (('resume','home'),('settings','settings'),('return','home')):
-        menu_identity(back / (name + '.png'), target)
+        menu_identity(back / (name + '.png'), layout_target(target, settings_layout))
     stages.extend((back, s) for s in ('before-navigation','settings','return'))
     back_report = dict(pid=pid, before=back_home_sha, settings=back_settings_sha,
                        returned=back_return_sha, return_delta=delta(home,back_return), actions=back_actions)
@@ -199,7 +203,7 @@ def audit_mode(root, mode, checkout, apk_sha):
                 system_back=back_report, offline_snapshots=len(stages) if mode == 'offline' else 0)
 
 
-def audit(checkout, apk_dir, build, normal, disconnected):
+def audit(checkout, apk_dir, build, normal, disconnected, *, settings_layout='legacy'):
     require(re.fullmatch(r'[0-9a-f]{40}', checkout), 'Expected full checkout SHA')
     sha = digest(apk_dir / APK)
     for d in (apk_dir, build):
@@ -207,8 +211,8 @@ def audit(checkout, apk_dir, build, normal, disconnected):
     receipt(apk_dir / 'apk.sha256', APK, sha)
     receipt(build / 'apk.sha256', 'build/' + APK, sha)
     return dict(status='PASS', checkout=checkout, apk_sha256=sha,
-                normal=audit_mode(normal, 'normal', checkout, sha),
-                offline=audit_mode(disconnected, 'offline', checkout, sha),
+                normal=audit_mode(normal, 'normal', checkout, sha, settings_layout=settings_layout),
+                offline=audit_mode(disconnected, 'offline', checkout, sha, settings_layout=settings_layout),
                 scope='Archived consistency only; inspect Settings visually; not gameplay or physical device certification')
 
 
@@ -217,9 +221,10 @@ def main():
     parser.add_argument('checkout')
     for arg in ('apk_dir', 'build', 'normal', 'offline'):
         parser.add_argument(arg, type=Path)
+    parser.add_argument('--settings-layout', choices=SETTINGS_LAYOUTS, default='legacy')
     args = parser.parse_args()
     try:
-        print(json.dumps(audit(args.checkout, args.apk_dir, args.build, args.normal, args.offline), indent=2))
+        print(json.dumps(audit(args.checkout, args.apk_dir, args.build, args.normal, args.offline, settings_layout=args.settings_layout), indent=2))
     except (ValueError, OSError, KeyError, TypeError, IndexError) as exc:
         parser.exit(1, f'Lifecycle artifact audit failed: {exc}\n')
 
