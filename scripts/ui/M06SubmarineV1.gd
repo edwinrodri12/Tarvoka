@@ -1,7 +1,7 @@
 extends RefCounted
 ## Original fictional M06 art candidate, not a tactical unit implementation.
 ## All dimensions are art-space units, with no real vessel specifications.
-const REVISION: String = "1.5.0"
+const REVISION: String = "1.5.1"
 const FLAG: String = "m06_art_revision"
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 static var _meshes: Dictionary = {}
@@ -578,6 +578,10 @@ static func _build_damage_ambient(fx: Node3D,lod: int) -> void:
     var fire:=_node(fx,"Fire")
     var smoke_mesh:=_loft("ambient-smoke-v150",[[-0.46,0.08,0.08,0.0],[-0.24,0.37,0.32,0.0],[0.10,0.46,0.40,0.0],[0.36,0.27,0.28,0.0],[0.48,0.06,0.06,0.0]],8)
     var flame_mesh:=_loft("ambient-flame-v150",[[-0.5,0.08,0.08,0.0],[-0.25,0.29,0.22,0.0],[0.08,0.20,0.16,0.0],[0.34,0.10,0.08,0.0],[0.50,0.025,0.025,0.0]],8)
+    if lod==13:
+        # Inspection-only soft sculpt, still opaque, closed and shared.
+        smoke_mesh=_loft("ambient-smoke-v151",[[-0.50,0.05,0.05,0.0],[-0.40,0.25,0.23,0.0],[-0.20,0.40,0.35,0.0],[0.05,0.46,0.42,0.0],[0.27,0.40,0.37,0.0],[0.44,0.23,0.22,0.0],[0.52,0.05,0.05,0.0]],14)
+        flame_mesh=_loft("ambient-flame-v151",[[-0.50,0.045,0.045,0.0],[-0.34,0.19,0.15,0.0],[-0.15,0.28,0.21,0.0],[0.08,0.21,0.15,0.0],[0.25,0.12,0.10,0.0],[0.41,0.06,0.05,0.0],[0.50,0.012,0.012,0.0]],12)
     var soot:=_mat(Color("#3b4045"),0.0,0.98)
     var ash:=_mat(Color("#5b6267"),0.0,0.98)
     var ember:=_mat(Color("#de682a"),0.0,0.88)
@@ -606,7 +610,8 @@ static func _pose_damage_ambient(fx: Node3D,action: String,t: float,d: int) -> v
             part.transform=Transform3D.IDENTITY
     if not smoke.visible:
         return
-    var base_height: float=1.20 if d==2 else 1.40
+    var hero: bool=int(fx.get_parent().get_parent().get_meta("m06_lod",0))==13
+    var base_height: float=(1.14 if d==2 else 1.58) if hero else (1.20 if d==2 else 1.40)
     for i in range(smoke.get_child_count()):
         var part:=smoke.get_child(i) as Node3D
         var phase: float=TAU*t+0.92*i
@@ -614,6 +619,12 @@ static func _pose_damage_ambient(fx: Node3D,action: String,t: float,d: int) -> v
         part.position=Vector3(0.05+0.08*i+0.05*sin(phase),base_height+0.24*i+0.04*cos(phase),0.22+0.10*i)
         part.rotation=Vector3(-PI*0.5,0.11*i,0.10*sin(phase))
         part.scale=Vector3(size,size,size*1.18)
+        if hero:
+            # Slight overlap and a continuous rising plume, rather than
+            # detached spheres. Source is on the aft deck, away from the sail.
+            size=(0.40+0.10*i)*(1.0+0.065*sin(phase))
+            part.position=Vector3(0.10+0.07*i+0.035*sin(phase),base_height+0.29*i+0.035*cos(phase),0.93+0.10*i)
+            part.scale=Vector3(size,size*0.90,size*1.25)
     if fire.visible:
         for i in range(fire.get_child_count()):
             var part:=fire.get_child(i) as Node3D
@@ -621,6 +632,12 @@ static func _pose_damage_ambient(fx: Node3D,action: String,t: float,d: int) -> v
             part.position=Vector3(0.06,0.94+0.05*i,0.27)
             part.rotation=Vector3(-PI*0.5,0.0,0.08*sin(TAU*t))
             part.scale=Vector3(0.35-0.14*i,0.28-0.10*i,(0.68-0.24*i)*pulse)
+            if hero:
+                # Two offset licks of warm light; the second remains visible
+                # rather than being completely enclosed by the first.
+                part.position=Vector3(-0.10+0.27*i,1.10-0.06*i,0.88+0.15*i)
+                part.rotation=Vector3(-PI*0.5,0.0,0.10*sin(TAU*t+float(i)))
+                part.scale=Vector3(0.63-0.18*i,0.53-0.12*i,(0.92-0.22*i)*pulse)
 
 static func build(faction: int=-1,detail: int=13) -> Node3D:
     if faction< -1 or faction>=Style.FACTIONS.size():

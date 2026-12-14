@@ -12,6 +12,7 @@ on:
       - "tests/test_m02_shared_studio.gd"
       - "tools/check_m02_studio.cjs"
       - "scripts/ui/M06SubmarineV1.gd"
+      - "scripts/ui/M06BattleActionsV1.gd"
       - "tests/test_m06_shared_studio.gd"
       - "tools/check_m06_studio.cjs"
       - "scripts/ui/A08BomberV1.gd"
@@ -377,6 +378,7 @@ on:
       - "tests/test_m02_shared_studio.gd"
       - "tools/check_m02_studio.cjs"
       - "scripts/ui/M06SubmarineV1.gd"
+      - "scripts/ui/M06BattleActionsV1.gd"
       - "tests/test_m06_shared_studio.gd"
       - "tools/check_m06_studio.cjs"
       - "scripts/ui/A08BomberV1.gd"
@@ -725,7 +727,14 @@ jobs:
             cp hq-android-v15/tools/check_m06_studio.cjs hq-android-v15/tools/check_a08_shared_webgl.cjs /tmp/tarvoka-m06-browser/
             sha256sum tests/test_m06_shared_studio.gd > /tmp/tarvoka-m06-browser/native-test.sha256
             sha256sum /tmp/tarvoka-m06-browser/*.cjs > /tmp/tarvoka-m06-browser/tools.sha256
-            sha256sum scripts/ui/M06SubmarineV1.gd > /tmp/tarvoka-m06-browser/source.sha256
+            if grep -Fq 'res://scripts/ui/M06BattleActionsV1.gd' scripts/ui/BattleTerrain3D.gd; then
+              test -s hq-android-v15/scripts/ui/M06BattleActionsV1.gd
+              cp hq-android-v15/scripts/ui/M06BattleActionsV1.gd scripts/ui/
+              cmp -s hq-android-v15/scripts/ui/M06BattleActionsV1.gd scripts/ui/M06BattleActionsV1.gd
+              sha256sum scripts/ui/M06SubmarineV1.gd scripts/ui/M06BattleActionsV1.gd > /tmp/tarvoka-m06-browser/source.sha256
+            else
+              sha256sum scripts/ui/M06SubmarineV1.gd > /tmp/tarvoka-m06-browser/source.sha256
+            fi
           fi
           # A08 must come from the identical source as its shared factory.
           if grep -Fq "res://scripts/ui/A08BomberV1.gd" scripts/ui/UnitModels3D.gd; then
@@ -4345,7 +4354,15 @@ jobs:
               m06_revision = re.search(r'const REVISION: String = "([0-9.]+)"', m06_source.read_text())
               assert m06_revision and 'func _m06_web_snapshot()' in Path('scripts/ui/BastionStudioAdapter.gd').read_text()
               recorded = Path('/tmp/tarvoka-m06-browser/source.sha256').read_text().splitlines()
-              assert len(recorded) == 1 and recorded[0].split()[0] == hashlib.sha256(m06_source.read_bytes()).hexdigest()
+              combat_source=Path('scripts/ui/M06BattleActionsV1.gd')
+              if 'res://scripts/ui/M06BattleActionsV1.gd' in Path('scripts/ui/BattleTerrain3D.gd').read_text():
+                  assert len(recorded) == 2 and combat_source.is_file()
+                  combat_digest=hashlib.sha256(combat_source.read_bytes()).hexdigest()
+                  assert recorded[1].split()[0] == combat_digest
+                  info['m06_combat_source_sha256'] = combat_digest
+              else:
+                  assert len(recorded) == 1
+              assert recorded[0].split()[0] == hashlib.sha256(m06_source.read_bytes()).hexdigest()
               info['m06_revision'] = m06_revision.group(1)
               info['m06_entry'] = '?unidad=m06'
               info['m06_source_sha256'] = hashlib.sha256(m06_source.read_bytes()).hexdigest()
@@ -6228,6 +6245,7 @@ jobs:
           export M06_MANIFEST="$PWD/build/web/studio-version.json"
           export EXPECTED_M06_REVISION="$(python3 -c 'import json,os; print(json.load(open(os.environ["M06_MANIFEST"]))["m06_revision"])')"
           export EXPECTED_M06_SOURCE="$(sha256sum scripts/ui/M06SubmarineV1.gd | cut -d' ' -f1)"
+          if test -s scripts/ui/M06BattleActionsV1.gd; then export EXPECTED_M06_COMBAT_SOURCE="$(sha256sum scripts/ui/M06BattleActionsV1.gd | cut -d' ' -f1)"; fi
           npm install --no-save playwright-core pngjs
           mkdir -p build/qa/m06-browser
           python3 -m http.server 8146 --bind 127.0.0.1 --directory build/web >/tmp/m06-http.log 2>&1 &
@@ -7193,6 +7211,7 @@ jobs:
           (cd /tmp/m06-tested && sha256sum -c SHA256SUMS)
           export EXPECTED_M06_REVISION="$(python3 -c 'import json,os; print(json.load(open(os.environ["M06_MANIFEST"]))["m06_revision"])')"
           export EXPECTED_M06_SOURCE="$(python3 -c 'import json,os; print(json.load(open(os.environ["M06_MANIFEST"]))["m06_source_sha256"])')"
+          export EXPECTED_M06_COMBAT_SOURCE="$(python3 -c 'import json,os; print(json.load(open(os.environ["M06_MANIFEST"])).get("m06_combat_source_sha256",""))')"
           npm install --no-save playwright-core pngjs
           mkdir -p "$M06_EVIDENCE_DIR"
           node /tmp/m06-tested/check_m06_studio.cjs | tee "$M06_EVIDENCE_DIR/browser.log"

@@ -156,6 +156,11 @@ else (async()=>{
     if(process.env.M06_MANIFEST)assert.equal(manifest[key],JSON.parse(fs.readFileSync(process.env.M06_MANIFEST,'utf8'))[key],'served manifest '+key);
   }
   assert.match(manifest.m06_source_sha256,/^[a-f0-9]{64}$/);
+  if(process.env.EXPECTED_M06_COMBAT_SOURCE||manifest.m06_combat_source_sha256){
+    assert.match(process.env.EXPECTED_M06_COMBAT_SOURCE||'',/^[a-f0-9]{64}$/,'missing exact combat source expectation');
+    assert.equal(manifest.m06_combat_source_sha256,process.env.EXPECTED_M06_COMBAT_SOURCE,'exact M06 combat source');
+    if(process.env.M06_MANIFEST)assert.equal(manifest.m06_combat_source_sha256,JSON.parse(fs.readFileSync(process.env.M06_MANIFEST,'utf8')).m06_combat_source_sha256,'served combat source');
+  }
   const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   const reports=[];
   try{
