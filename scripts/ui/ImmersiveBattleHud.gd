@@ -76,6 +76,8 @@ var pending_order_available := false
 # Explicit safe rectangle supplied by a verified platform adapter. Legacy
 # desktop/mobile layouts remain unchanged until the adapter opts in.
 var _safe_hud_layout := false
+var _safe_requested_viewport := Rect2()
+var _safe_parent_reflow_queued := false
 var _platform_safe_plugin: Object
 var _safe_poll_remaining := 0.0
 var _last_safe_signature := ""
@@ -86,6 +88,9 @@ func _ready() -> void:
     mouse_filter = Control.MOUSE_FILTER_IGNORE
     set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     _build()
+    var safe_parent := get_parent_control()
+    if safe_parent != null:
+        safe_parent.item_rect_changed.connect(_on_safe_parent_rect_changed)
     visibility_changed.connect(_sync_autosave_processing)
     hide()
     _sync_autosave_processing()
@@ -733,16 +738,32 @@ func apply_safe_viewport_rect(safe_viewport: Rect2) -> bool:
     if usable.size.x < 560.0 or usable.size.y < 280.0:
         return false
     _safe_hud_layout = true
-    set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-    offset_left = usable.position.x
-    offset_top = usable.position.y
-    offset_right = usable.end.x-parent_control.size.x
-    offset_bottom = usable.end.y-parent_control.size.y
+    _safe_requested_viewport = safe_viewport
+    # Absolute top-left anchors prevent a growing parent from expanding an
+    # old inset HUD into the system bar before the next platform sample.
+    set_anchors_preset(Control.PRESET_TOP_LEFT)
+    position = usable.position
+    size = usable.size
     reflow_for_size(usable.size)
     return true
 
+func _on_safe_parent_rect_changed() -> void:
+    if not _safe_hud_layout or _safe_parent_reflow_queued:
+        return
+    _safe_parent_reflow_queued = true
+    call_deferred("_reflow_safe_parent_rect")
+
+func _reflow_safe_parent_rect() -> void:
+    _safe_parent_reflow_queued = false
+    if _safe_hud_layout:
+        # Use the actual updated parent rect, but never fabricate platform
+        # insets. If the intersection is below the supported layout minimum,
+        # retain the last accepted allocation until a valid sample arrives.
+        apply_safe_viewport_rect(_safe_requested_viewport)
+
 func clear_safe_viewport_rect() -> void:
     _safe_hud_layout = false
+    _safe_requested_viewport = Rect2()
     _last_safe_signature = ""
     _last_safe_geometry_receipt = ""
     set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
