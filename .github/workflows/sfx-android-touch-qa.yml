@@ -51,7 +51,7 @@ jobs:
           cp lifecycle-input/{source_commit.txt,apk.sha256} reference-evidence/
           cp tests/test_android_sfx_touch_reference.gd candidate/tests/
           cmp tests/test_android_sfx_touch_reference.gd candidate/tests/test_android_sfx_touch_reference.gd
-          sha256sum tests/test_android_sfx_touch_reference.gd tools/qa/android_sound_touch_trial.py > reference-evidence/qa-source.sha256
+          sha256sum tests/test_android_sfx_touch_reference.gd tools/qa/android_sound_touch_trial.py tools/qa/android_battle_startup.py tools/qa/test_android_sound_touch_trial.py > reference-evidence/qa-source.sha256
       - name: Native layout reference
         run: |
           set -euo pipefail
@@ -132,6 +132,17 @@ jobs:
           assert r['apk_sha256']==hashlib.sha256(Path('lifecycle-input/TARVOKA-playable-emulator-qa.apk').read_bytes()).hexdigest()
           assert r['reference_sha256']==hashlib.sha256(Path('reference-evidence/reference.json').read_bytes()).hexdigest()
           assert r['physical_device'] is False and r['audio_output_tested'] is False
+          root=Path('artifacts/android-sfx-touch')
+          startup=root/'startup-preflight.json'
+          assert r['startup_sha256']==hashlib.sha256(startup.read_bytes()).hexdigest()
+          import sys
+          sys.path.insert(0,'tools/qa')
+          from android_battle_startup import validate_startup
+          from android_active_battle_lifecycle import PKG
+          validate_startup(json.loads(startup.read_text()),PKG)
+          waits=json.loads((root/'sound-startup-wait.json').read_text())
+          assert len(waits)==1 and waits[0]['requested_seconds']==60 and waits[0]['actual_seconds']==120
+          assert waits[0]['status']=='returned' and waits[0]['stdout'].splitlines()[-1]=='All broadcast queues are idle!'
           PY
       - uses: actions/upload-artifact@v4
         if: always()
