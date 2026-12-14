@@ -1,7 +1,7 @@
 extends RefCounted
 ## Original fictional M06 art candidate, not a tactical unit implementation.
 ## All dimensions are art-space units, with no real vessel specifications.
-const REVISION: String = "1.4.7"
+const REVISION: String = "1.5.0"
 const FLAG: String = "m06_art_revision"
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 static var _meshes: Dictionary = {}
@@ -508,16 +508,16 @@ static func _pose_water(root: Node3D,action: String,t: float,d: int) -> void:
             part.rotation.y=side*0.48
             part.scale=Vector3(0.25-0.022*i,0.04,0.74-0.04*i)
         return
-    if action not in ["dive","surface","impact","sink"]:
+    if action not in ["dive","surface","impact","sink","attack"]:
         return
     var envelope: float=sin(PI*t)
     if envelope<=0.005:
         return
     disturbance.visible=true
     bubbles.visible=true
-    var center_z: float=0.65 if action=="impact" else 0.1
-    var radius: float=0.76+0.30*t
-    var long_radius: float=1.25+0.48*t
+    var center_z: float=0.65 if action=="impact" else (-2.05-0.65*t if action=="attack" else 0.1)
+    var radius: float=(0.38+0.25*t if action=="attack" else 0.76+0.30*t)
+    var long_radius: float=(0.60+0.30*t if action=="attack" else 1.25+0.48*t)
     var ring:=disturbance.get_node("SurfaceRing") as Node3D
     ring.position=Vector3(0,WATER_Y,center_z)
     ring.rotation.y=0.035*sin(TAU*t)
@@ -527,7 +527,8 @@ static func _pose_water(root: Node3D,action: String,t: float,d: int) -> void:
         var angle: float=TAU*float(i)/bubbles.get_child_count()+0.35*t
         var phase: float=fposmod(t+float(i)*0.13,1.0)
         var size: float=(0.10+0.07*phase)*envelope
-        part.position=Vector3((0.58+0.20*phase)*cos(angle),WATER_Y-0.68+0.69*phase,center_z+0.85*sin(angle))
+        var spread: float=0.50 if action=="attack" else 1.0
+        part.position=Vector3(spread*(0.58+0.20*phase)*cos(angle),WATER_Y-0.68+0.69*phase,center_z+spread*0.85*sin(angle))
         part.scale=Vector3(size,size*1.25,size)
 
 # Closed, batched decorative studs projected directly onto the art surface.
@@ -569,6 +570,57 @@ static func _studs(parent: Node3D,label: String,support: MeshInstance3D,side: in
     part.set_meta("m06_stud_side",side)
     part.set_meta("m06_stud_depths",Vector2(base,top))
     part.set_meta("m06_stud_count",centers.size())
+
+# Purely decorative surface damage, allocated once per actor. No particles,
+# timers, gameplay state, detection changes or weapon simulation.
+static func _build_damage_ambient(fx: Node3D,lod: int) -> void:
+    var smoke:=_node(fx,"Smoke")
+    var fire:=_node(fx,"Fire")
+    var smoke_mesh:=_loft("ambient-smoke-v150",[[-0.46,0.08,0.08,0.0],[-0.24,0.37,0.32,0.0],[0.10,0.46,0.40,0.0],[0.36,0.27,0.28,0.0],[0.48,0.06,0.06,0.0]],8)
+    var flame_mesh:=_loft("ambient-flame-v150",[[-0.5,0.08,0.08,0.0],[-0.25,0.29,0.22,0.0],[0.08,0.20,0.16,0.0],[0.34,0.10,0.08,0.0],[0.50,0.025,0.025,0.0]],8)
+    var soot:=_mat(Color("#3b4045"),0.0,0.98)
+    var ash:=_mat(Color("#5b6267"),0.0,0.98)
+    var ember:=_mat(Color("#de682a"),0.0,0.88)
+    ember.emission_enabled=true
+    ember.emission=Color("#ed671f")
+    ember.emission_energy_multiplier=0.45
+    var core:=_mat(Color("#ffe0a0"),0.0,0.9)
+    core.emission_enabled=true
+    core.emission=Color("#ffd077")
+    core.emission_energy_multiplier=0.55
+    for i in range(3 if lod==13 else 2):
+        _part(smoke,"Puff_%d"%i,smoke_mesh,soot if i==0 else ash)
+    _part(fire,"Outer",flame_mesh,ember)
+    if lod==13:
+        _part(fire,"Inner",flame_mesh,core)
+
+static func _pose_damage_ambient(fx: Node3D,action: String,t: float,d: int) -> void:
+    var smoke:=fx.get_node("Smoke") as Node3D
+    var fire:=fx.get_node("Fire") as Node3D
+    # Do not put surface smoke/fire on a submerged or destroyed actor.
+    var surfaced: bool=action not in ["dive","surface","sink"] or (action=="dive" and t<0.10) or (action=="surface" and t>0.90)
+    smoke.visible=surfaced and d in [2,3]
+    fire.visible=surfaced and d==3
+    for group in [smoke,fire]:
+        for part in group.get_children():
+            part.transform=Transform3D.IDENTITY
+    if not smoke.visible:
+        return
+    var base_height: float=1.20 if d==2 else 1.40
+    for i in range(smoke.get_child_count()):
+        var part:=smoke.get_child(i) as Node3D
+        var phase: float=TAU*t+0.92*i
+        var size: float=(0.32+0.14*i)*(1.0+0.08*sin(phase))
+        part.position=Vector3(0.05+0.08*i+0.05*sin(phase),base_height+0.24*i+0.04*cos(phase),0.22+0.10*i)
+        part.rotation=Vector3(-PI*0.5,0.11*i,0.10*sin(phase))
+        part.scale=Vector3(size,size,size*1.18)
+    if fire.visible:
+        for i in range(fire.get_child_count()):
+            var part:=fire.get_child(i) as Node3D
+            var pulse: float=0.90+0.10*sin(TAU*t+0.5*i)
+            part.position=Vector3(0.06,0.94+0.05*i,0.27)
+            part.rotation=Vector3(-PI*0.5,0.0,0.08*sin(TAU*t))
+            part.scale=Vector3(0.35-0.14*i,0.28-0.10*i,(0.68-0.24*i)*pulse)
 
 static func build(faction: int=-1,detail: int=13) -> Node3D:
     if faction< -1 or faction>=Style.FACTIONS.size():
@@ -680,6 +732,7 @@ static func build(faction: int=-1,detail: int=13) -> Node3D:
     else:
         _part(fx,"Impact",_loft("impact",[[-0.15,0.10,0.10,0.0],[0,0.24,0.24,0.0],[0.15,0.10,0.10,0.0]],12),_mat(Color("#e9b775"),0.0,0.8),Vector3(0.66,0.70,0.65))
     _relief(fx,"Critical",hull,2,Rect2(-0.18,0.74,0.36,0.27),4,4,lod,heat,0.023,0.032,lod==13)
+    _build_damage_ambient(fx,lod)
     _build_water(root,lod)
     pose(root,"idle",0.0,0)
     return root
@@ -690,7 +743,7 @@ static func has_model(root: Node3D) -> bool:
 # Presentation only. Submerged travel/damage does not change detection rules,
 # HP or map occupancy. A dry inspection rig can still display the animation.
 static func pose(root: Node3D,action: String,progress: float,stage: int) -> bool:
-    if not has_model(root) or not is_finite(progress) or action not in ["idle","move","dive","surface","impact","sink"]:
+    if not has_model(root) or not is_finite(progress) or action not in ["idle","move","dive","surface","impact","sink","attack"]:
         return false
     var t:=clampf(progress,0.0,1.0)
     var d:=clampi(stage,0,4)
@@ -720,6 +773,8 @@ static func pose(root: Node3D,action: String,progress: float,stage: int) -> bool
         body.position.y=-1.4*blend
         body.rotation.x=0.10*sin(blend*PI)
         mast.position.y=1.59-0.22*blend
+    elif action=="attack":
+        body.rotation.x=-0.035*sin(t*PI)
     elif action=="impact":
         var pulse: float=sin(t*PI)
         impact.visible=pulse>0.04
@@ -728,6 +783,7 @@ static func pose(root: Node3D,action: String,progress: float,stage: int) -> bool
             impact.scale*=0.70
             impact.rotation=Vector3(0.12,t*TAU,0.18)
         body.rotation.z=0.08*pulse
+    _pose_damage_ambient(fx,action,t,d)
     _pose_water(root,action,t,d)
     root.set_meta("m06_damage",d)
     return true
