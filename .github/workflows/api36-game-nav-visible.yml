@@ -282,7 +282,7 @@ jobs:
             adb shell settings get secure navigation_mode | tr -d '\r' | tee artifacts/api36-device/navigation-mode.txt | grep -Fx 2
             adb shell getprop ro.product.cpu.abilist > artifacts/api36-device/abi.txt
             adb shell getconf PAGE_SIZE > artifacts/api36-device/page-size.txt
-            python3 tools/qa/android_pending_order_trial.py lifecycle-input/TARVOKA-playable-emulator-qa.apk lifecycle-input/pending-reference.json artifacts/pending_orders/android --cancel-with-edge
+            python3 tools/qa/android_pending_order_trial.py lifecycle-input/TARVOKA-playable-emulator-qa.apk lifecycle-input/pending-reference.json artifacts/pending_orders/android --cancel-with-edge --expected-sdk 36
       - name: Independently replay original game contract and 42 live bar observations
         run: |
           set -euo pipefail
