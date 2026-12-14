@@ -77,3 +77,33 @@ jobs:
           export PYTHONPATH=tools/qa TARVOKA_NATIVE_DEBUG_ARCHIVE="$W/debug-native.zip" TARVOKA_NATIVE_DEBUG_EVIDENCE="$W/debug-evidence.zip"
           python -m unittest -v test_verify_godot43_release_native_evidence
           python -O -m unittest -v test_verify_godot43_release_native_evidence
+      - name: Verify release split policy and exact historical debug receipt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          W="$RUNNER_TEMP/dex-replay"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16716498983/zip" > "$W/split-evidence.zip"
+          printf '%s  %s\n' 1afacc27d88b37d606f909397c5547db7750eefa86b90fdcd61e5947ea7eefed "$W/split-evidence.zip" | sha256sum -c
+          export PYTHONPATH=tools/qa TARVOKA_DEBUG_BUNDLE_ARCHIVE="$W/bundle.zip" TARVOKA_DEBUG_SPLIT_ARCHIVE="$W/splits.zip" TARVOKA_DEBUG_SPLIT_EVIDENCE="$W/split-evidence.zip"
+          python -m unittest -v test_api36_release_split_policy test_audit_api36_trial_splits
+          python -O -m unittest -v test_api36_release_split_policy test_audit_api36_trial_splits
+          python - <<'PY'
+          import re,subprocess
+          from pathlib import Path
+          import yaml
+          path=Path('.github/workflows/android-api36-release-selected-splits-trial.yml')
+          source=path.read_text();row=yaml.load(source,Loader=yaml.BaseLoader)
+          if row['on']['push']['paths']!=['tools/qa/godot43_release_bundle_pin.json'] or 'secrets.' in source:
+              raise SystemExit('Unexpected release split trigger or signing mode')
+          shell=python=0
+          for step in row['jobs']['split']['steps']:
+              script=step.get('run')
+              if script is None:continue
+              subprocess.run(['bash','-n'],input=script,text=True,check=True);shell+=1
+              for block in re.findall(r"<<'PY'\n(.*?)^PY$",script,re.M|re.S):
+                  compile(block,str(path),'exec');python+=1
+          if shell!=3 or python!=3 or '--mode release --aab-sha256' not in source:
+              raise SystemExit('Incomplete release split checks')
+          print(f'PASS release split workflow: {shell} shell and {python} embedded Python blocks')
+          PY
