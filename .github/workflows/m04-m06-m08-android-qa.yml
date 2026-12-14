@@ -1,0 +1,229 @@
+name: TARVOKA M04 M06 M08 combined Android package QA
+on:
+  push:
+    branches: [qa/m04-m06-m08-tactical-reconciliation-20261214]
+    paths:
+      - '.github/workflows/m04-m06-m08-android-qa.yml'
+      - 'scripts/ui/M04*.gd'
+      - 'scripts/ui/M06*.gd'
+      - 'scripts/ui/M08*.gd'
+      - 'scripts/ui/UnitModels3D.gd'
+      - 'scripts/ui/BattleTerrain3D.gd'
+      - 'scripts/ui/Battle3DMapView.gd'
+      - 'export_presets.cfg'
+      - 'tools/audit_android_studio_boundary.py'
+      - 'tools/test_audit_android_studio_boundary.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export-android-debug:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    env:
+      GODOT_VERSION: "4.3"
+      GODOT_STATUS: "stable"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Verify public Android identity parser fixtures
+        run: python3 tools/test_verify_android_debug_identity.py
+
+      - name: Verify Android native ELF parser fixtures
+        run: python3 tools/test_verify_android_native_elf.py
+
+      - name: Verify playable resource audit fixtures
+        run: python3 tools/test_audit_android_studio_boundary.py
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Ensure Android SDK tools are present
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "ANDROID_HOME=${ANDROID_HOME}"
+          test -d "${ANDROID_HOME}"
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(command -v sdkmanager)"
+          fi
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          test -f "${ANDROID_HOME}/platforms/android-34/android.jar"
+          test -x "${ANDROID_HOME}/build-tools/34.0.0/apksigner"
+
+      - name: Download official Godot 4.3 and matching export templates
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="https://github.com/godotengine/godot/releases/download/4.3-stable"
+          curl -fL --retry 3 "$BASE/Godot_v4.3-stable_linux.x86_64.zip" -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --version
+          curl -fL --retry 3 "$BASE/Godot_v4.3-stable_export_templates.tpz" -o /tmp/godot-templates.tpz
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.3.stable"
+          mkdir -p /tmp/godot-template-extract
+          unzip -q /tmp/godot-templates.tpz -d /tmp/godot-template-extract
+          cp /tmp/godot-template-extract/templates/android_debug.apk "$HOME/.local/share/godot/export_templates/4.3.stable/"
+          cp /tmp/godot-template-extract/templates/android_release.apk "$HOME/.local/share/godot/export_templates/4.3.stable/"
+          printf '%s\n' '4.3.stable' > "$HOME/.local/share/godot/export_templates/4.3.stable/version.txt"
+
+      - name: Prepare disposable Android debug signing identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          KEYSTORE=/tmp/tarvoka-debug.keystore
+          CERT_DER=/tmp/tarvoka-prepared-cert.der
+          keytool -genkeypair -keystore "$KEYSTORE" -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 1000 -storepass android -keypass android -dname "CN=Android Debug,O=TARVOKA Development,C=US" >/dev/null 2>&1
+          test -s "$KEYSTORE"
+          keytool -exportcert -keystore "$KEYSTORE" -alias androiddebugkey -storepass android -file "$CERT_DER" >/dev/null 2>&1
+          test -s "$CERT_DER"
+          echo "TARVOKA_SIGNING_MODE=ephemeral" >> "$GITHUB_ENV"
+
+      - name: Generate production sprite atlas (32 roles x 4 poses)
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout --signal=TERM --kill-after=5s 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tools/export_unit_atlas.gd
+          test -s assets/generated/tarvoka_units_32x4.png
+          test -s assets/generated/tarvoka_units_32x4.json
+
+      - name: Import and export debug APK with Godot
+        shell: bash
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /tmp/tarvoka-debug.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          git rev-parse HEAD
+          timeout 300s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/tarvoka-android-import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' /tmp/tarvoka-android-import.log; then exit 1; fi
+          timeout 300s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --export-debug Android build/TARVOKA-debug.apk 2>&1 | tee /tmp/tarvoka-android-export.log
+          if grep -E 'ERROR:|Assertion failed|Parse Error:|Failed to convert resized icon' /tmp/tarvoka-android-export.log; then exit 1; fi
+          test -s build/TARVOKA-debug.apk
+          file build/TARVOKA-debug.apk
+          sha256sum build/TARVOKA-debug.apk
+
+      - name: Verify actual APK launcher identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 60s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_android_debug_launcher.gd 2>&1 | tee /tmp/tarvoka-android-icon.log
+          if grep -E 'ERROR:|Assertion failed|Parse Error:|Loaded resource as image file' /tmp/tarvoka-android-icon.log; then exit 1; fi
+          grep -Fxq 'PASS Android debug launcher: 12 packaged PNGs, six densities and exact approved-emblem pixels' /tmp/tarvoka-android-icon.log
+
+      - name: Verify APK is signed
+        shell: bash
+        run: |
+          set -euo pipefail
+          "${ANDROID_HOME}/build-tools/34.0.0/apksigner" verify --verbose build/TARVOKA-debug.apk
+          unzip -tq build/TARVOKA-debug.apk > /dev/null
+          # Fail closed if export silently changes to a non-ARM64 package.
+          unzip -Z1 build/TARVOKA-debug.apk | grep -Eq "^lib/arm64-v8a/[^/]+\\.so$"
+          # Record all APK signer fingerprint rows, never key material or signer names.
+          # The receipt validator rejects extra signers instead of hiding them.
+          "${ANDROID_HOME}/build-tools/34.0.0/apksigner" verify --print-certs build/TARVOKA-debug.apk | grep -E "^Signer #[0-9]+ certificate SHA-256 digest:" | tee /tmp/tarvoka-cert.txt
+          echo "Debug signing identity mode: ${TARVOKA_SIGNING_MODE}"
+
+      - name: Verify real APK native ELF headers
+        run: python3 tools/verify_android_native_elf.py build/TARVOKA-debug.apk
+
+      - name: Audit actual playable APK resource boundary
+        run: python3 tools/audit_android_studio_boundary.py build/TARVOKA-debug.apk --apk --require-m04-motion
+
+      - name: Verify manifest identity and create public build receipt
+        shell: bash
+        run: |
+          set -euo pipefail
+          "${ANDROID_HOME}/build-tools/34.0.0/aapt" dump badging build/TARVOKA-debug.apk > /tmp/tarvoka-badging.txt
+          "${ANDROID_HOME}/build-tools/34.0.0/aapt" dump xmltree build/TARVOKA-debug.apk AndroidManifest.xml > /tmp/tarvoka-xmltree.txt
+          python3 tools/verify_android_debug_identity.py \
+            --apk build/TARVOKA-debug.apk --preset export_presets.cfg \
+            --badging /tmp/tarvoka-badging.txt --xmltree /tmp/tarvoka-xmltree.txt \
+            --certificate /tmp/tarvoka-cert.txt \
+            --expected-certificate-der /tmp/tarvoka-prepared-cert.der --output build/TARVOKA-debug.identity.json
+          test -s build/TARVOKA-debug.identity.json
+
+      - name: Verify exact M04 compiled package and inspection exclusion
+        run: |
+          set -euo pipefail
+          test "$(git hash-object scripts/ui/M04FrigateV1.gd)" = d08edc7c6340da1df503a37d29f2e719d3fa3328
+          test "$(git hash-object scripts/ui/M06SubmarineV1.gd)" = 2f4d1a8a1490e369ef96b8d16ece33b87a21cb99
+          test "$(git hash-object scripts/ui/M08SurfaceDroneV1.gd)" = 56fff4eb2db0370338f29f61388a3694c786d04d
+          python3 - <<'PY'
+          import hashlib,json,os,zipfile
+          from pathlib import Path
+          apk=Path('build/TARVOKA-debug.apk')
+          identity=json.loads(Path('build/TARVOKA-debug.identity.json').read_text())
+          assert identity['source_commit']==os.environ['GITHUB_SHA']
+          assert identity['apk_sha256']==hashlib.sha256(apk.read_bytes()).hexdigest()
+          assert identity['debug_signing_mode']=='ephemeral' and identity['physical_android_validation'] is False
+          modules=['M04FrigateV1','M04BattleMotionV1','M04BattleReceiptsV1','M06SubmarineV1','M06BattleActionsV1','UnitModels3D','BattleTerrain3D','Battle3DMapView','M08SurfaceDroneV1','M08BattleMotionV1','M08BattleReceiptsV1']
+          hashes={}
+          with zipfile.ZipFile(apk) as z:
+              names=z.namelist()
+              assert len(names)==len(set(names)) and z.testzip() is None
+              for stem in modules:
+                  p='scripts/ui/'+stem
+                  b=z.read('assets/'+p+'.gdc')
+                  assert b[:4]==b'GDSC' and len(b)>12,stem
+                  assert z.read('assets/'+p+'.gd.remap')==('[remap]\n\npath="res://'+p+'.gdc"\n').encode(),stem
+                  hashes[p+'.gdc']=hashlib.sha256(b).hexdigest()
+              assert not any(n.startswith('assets/scripts/ui/M04StudioControlsV1.') or n.startswith('assets/scripts/ui/M04StudioFrameV1.') for n in names)
+              assert not any(n.startswith('assets/tests/') for n in names)
+          receipt={'scope':'compiled Android debug package inventory, not device runtime','source_commit':identity['source_commit'],'apk_sha256':identity['apk_sha256'],'model_sources_sha256':{stem:hashlib.sha256(Path('scripts/ui/'+stem+'.gd').read_bytes()).hexdigest() for stem in ['M04FrigateV1','M06SubmarineV1','M08SurfaceDroneV1']},'compiled_sha256':hashes,'inspection_scripts_excluded':True}
+          Path('build/three-naval-android-evidence.json').write_text(json.dumps(receipt,indent=2)+'\n')
+          print('PASS M04/M06/M08 Android: 11 exact compiled module/remap pairs and inspection boundary')
+          PY
+
+      - name: Upload M04 Android package evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-three-naval-android-evidence
+          path: build/three-naval-android-evidence.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TARVOKA-Android-debug-arm64
+          path: build/TARVOKA-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload public APK build identity
+        uses: actions/upload-artifact@v4
+        with:
+          name: TARVOKA-Android-debug-identity
+          path: build/TARVOKA-debug.identity.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload reusable sprite atlas and frame manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: TARVOKA-Sprites-32-units-4-states
+          path: |
+            assets/generated/tarvoka_units_32x4.png
+            assets/generated/tarvoka_units_32x4.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Erase debug keystore from runner
+        if: always()
+        shell: bash
+        run: |
+          rm -f /tmp/tarvoka-debug.keystore /tmp/tarvoka-prepared-cert.der
