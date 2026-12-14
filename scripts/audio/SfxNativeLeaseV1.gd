@@ -23,7 +23,23 @@ func bind(audio: Node, owner: Control) -> bool:
     _owner=weakref(owner)
     _epoch=audio.scope_epoch()
     _effects_generation=Mixer.mute_generation(Mixer.SFX)
+    # A shared mixer can outlive its action panel. Retire the owned loop
+    # even when no controller ever polls live() after hiding or removal.
+    owner.tree_exiting.connect(_on_owner_exiting)
+    owner.visibility_changed.connect(_on_owner_visibility_changed)
+    audio.tree_exiting.connect(_on_player_exiting)
     return true
+
+func _on_owner_exiting() -> void:
+    cancel()
+
+func _on_player_exiting() -> void:
+    cancel()
+
+func _on_owner_visibility_changed() -> void:
+    var owner: Variant=_owner.get_ref() if _owner!=null else null
+    if not is_instance_valid(owner) or not owner.is_visible_in_tree():
+        cancel()
 
 func live() -> bool:
     var audio: Variant=_player.get_ref() if _player!=null else null
@@ -90,8 +106,18 @@ func once_at(progress: float,marker: float,name: String,gain: float) -> void:
 
 func cancel() -> void:
     _revision+=1
+    var owner: Variant=_owner.get_ref() if _owner!=null else null
     var audio: Variant=_player.get_ref() if _player!=null else null
+    # Explicitly disconnect on every cancel/rebind. Old owners must not
+    # cancel a replacement action, and no signal may retain a stale lease.
+    if is_instance_valid(owner):
+        if owner.tree_exiting.is_connected(_on_owner_exiting):
+            owner.tree_exiting.disconnect(_on_owner_exiting)
+        if owner.visibility_changed.is_connected(_on_owner_visibility_changed):
+            owner.visibility_changed.disconnect(_on_owner_visibility_changed)
     if is_instance_valid(audio):
+        if audio.tree_exiting.is_connected(_on_player_exiting):
+            audio.tree_exiting.disconnect(_on_player_exiting)
         audio.stop_cue(_loop)
     _loop={}
     _player=null
