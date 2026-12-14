@@ -114,12 +114,31 @@ def audit(runtime,old):
                          'end_turn':clipping(a,b,(1950,946,2262,1061),964)}
             if name=='cancel_a':
                 clips[name]['unit_card']=clipping(a,b,(10,900,520,1060),1084)
+        # The home screen is also clipped. Bind both accepted frames to
+        # their trace receipts, then compare the exact shared visible area.
+        homes=[]
+        for archive_zip,expected_pid,digest in ((prev,'4135','9e55b3ac5606128eadf61c6186a0d6a3403bc57deb845f758b119c4e6e74130a'),
+                (z,PID,'6850a8a95b251a75fd0790362629f4f16cf324c8c5b01d139592846e14f3dae8')):
+            raw=archive_zip.read(PREFIX+'launch.png')
+            trace=json.loads(archive_zip.read(PREFIX+'launch-trace.json'))
+            last=trace[-1]
+            require(sha(raw)==digest==last['capture_sha256'] and last['pid']==expected_pid and last['status']=='READY','Home trace mismatch')
+            require(archive_zip.read(PREFIX+last['file'])==raw,'Home accepted frame differs')
+            homes.append(image(raw))
+        a,b=homes
+        require(ImageChops.difference(a.crop((0,0,2280,1014)),b.crop((0,0,2280,1014))).getbbox() is None,'Home visible region changed')
+        old_nonblack=sum(p!=(0,0,0) for p in a.crop((0,1014,2280,1080)).getdata())
+        new_nonblack=sum(p!=(0,0,0) for p in b.crop((0,1014,2280,1080)).getdata())
+        require((old_nonblack,new_nonblack)==(150480,2948),'Home lower band mismatch')
+        home={'identical_above_bar':True,'original_nonblack_pixels_under_bar':old_nonblack,
+              'candidate_nonblack_pixels_under_bar':new_nonblack,'clipped':True,
+              'scope':'accepted_home_frames_only'}
         return {'schema':1,'scope':'exact_api36_game_runtime_and_visual_failure',
                 'runtime_sha256':RUNTIME_SHA,'apk_sha256':APK,'source_commit':HEAD,
                 'original_pid':PID,'cold_pid':'5785','accepted_frames':12,'png_verified':len(files),
                 'focus_verified':115,'bar_phases_verified':42,'checkpoints_verified':15,
                 'system_dispatches':1,'committed_callbacks':1,'cancel_rgb_bbox':list(changed),
-                'states':STATES,'clipping':clips,'gesture_cancel_runtime_pass':True,
+                'states':STATES,'clipping':clips,'home_clipping':home,'gesture_cancel_runtime_pass':True,
                 'visual_safe_area_pass':False,'predictive_progress_certified':False,
                 'full_ui_certified':False,'hardware_certified':False,'production_approved':False}
 
