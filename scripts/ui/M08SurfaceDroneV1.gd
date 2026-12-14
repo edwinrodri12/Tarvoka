@@ -327,7 +327,7 @@ static func _wake_mesh(side:int,detail:int=8)->ArrayMesh:
 # the turquoise/white pattern breaks up the solid ribbon at gameplay scale.
 static func _foam_vertex(t:SurfaceTool,p:Vector3,side:int)->void:
     var u:float=clampf((p.z-1.18)/.78,0,1)
-    t.set_uv(Vector2((p.x-float(side)*.23)*4.0+.5,u))
+    t.set_uv(Vector2(clampf((p.x-float(side)*.23)*3.7+.5,0,1),u))
     t.set_color(Color.WHITE.lerp(Color("#83b6c4"),smoothstep(.55,1.0,u)*.65))
     t.add_vertex(p)
 
