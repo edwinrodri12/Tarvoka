@@ -1,0 +1,48 @@
+name: TARVOKA exact cross-ABI serialized resource replay
+on:
+  push:
+    branches: [faro/android-godot43-api36-aab-staged-20261213]
+    paths: ['.github/workflows/android-api36-cross-abi-resource-replay.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Replay exact release resources without game rebuild
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          W="$RUNNER_TEMP/cross-abi"; mkdir "$W"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16719345629/zip" > "$W/arm.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16776961902/zip" > "$W/x86.zip"
+          printf '%s  %s\n' b41f632213fd801ea54fe022dddbfe025a5f0b92f52d6df1c6baefdaadecdc70 "$W/arm.zip" ae567cfc1ff8089edb23635ee25092303b6c95d4e96caa5b05d263ebcb75894a "$W/x86.zip" | sha256sum -c
+          export PYTHONPATH=tools/qa TARVOKA_ARM_RELEASE_ARCHIVE="$W/arm.zip" TARVOKA_X86_RELEASE_ARCHIVE="$W/x86.zip"
+          python -m unittest -v test_audit_godot43_release_cross_abi
+          python -O -m unittest -v test_audit_godot43_release_cross_abi
+          python - "$W" <<'PY'
+          import sys,zipfile
+          from pathlib import Path
+          w=Path(sys.argv[1])
+          for abi in ('arm','x86'):
+              with zipfile.ZipFile(w/(abi+'.zip')) as z:
+                  if z.testzip() is not None or len(z.namelist())!=len(set(z.namelist())):raise ValueError('Invalid archive')
+                  (w/(abi+'.aab')).write_bytes(z.read('TARVOKA-api36-release-qa.aab'))
+          PY
+          python tools/qa/audit_godot43_release_cross_abi.py "$W/arm.aab" "$W/x86.aab" > "$W/cross-abi-receipt.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: api36-cross-abi-resource-receipt
+          path: ${{ runner.temp }}/cross-abi/cross-abi-receipt.json
+          if-no-files-found: error
+          retention-days: 14
