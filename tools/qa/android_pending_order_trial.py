@@ -15,6 +15,7 @@ import android_battle_startup as startup_proof
 import android_battle_focus as focus_proof
 import android_nav_visible_guard as nav_visible
 import android_pending_back_action as back_action
+import android_pending_offline_proof as offline_proof
 
 POINTS = ("home","end_initial","select_a","preview_a","cancel_a","restage_a",
           "confirm_a","select_b","preview_b","home_cold","unselected_b_dest",
@@ -93,7 +94,9 @@ def settle_install(out,expected_sdk='33'):
     return startup_proof.settle_install(out,qa.PKG,qa.adb,qa.string,time.sleep,expected_sdk)
 
 
-def run(apk,reference,out,*,cancel_with_back=False,edge=False,expected_sdk="33"):
+def run(apk,reference,out,*,cancel_with_back=False,edge=False,expected_sdk="33",offline=False):
+    qa.require(type(offline) is bool and (not offline or (edge and cancel_with_back and expected_sdk=="36")),
+               "Offline pending trial requires explicit API36 edge mode")
     qa.require(expected_sdk in ("33","36"),"Invalid expected QA SDK")
     qa.require(not edge or expected_sdk=="36","Edge trial requires exact API36 opt-in")
     action_contract=back_action.contract(len(POINTS),cancel_with_back,edge=edge)
@@ -111,7 +114,11 @@ def run(apk,reference,out,*,cancel_with_back=False,edge=False,expected_sdk="33")
         device["navigation_mode"]=qa.string("shell","settings","get","secure","navigation_mode")
         qa.require(device["navigation_mode"]=="2","Edge trial requires gestural navigation")
     (out/"device.json").write_text(json.dumps(device))
+    network=offline_proof.PendingOffline(out,qa.string,qa.adb,time.sleep) if offline else None
+    def net(stage):
+        if network is not None: network.check(stage)
     try:
+        if network is not None: network.start()
         installed=qa.string("install","--no-incremental","--no-streaming",str(apk))
         qa.require("Success" in installed.splitlines(),"Install failed")
         (out/"install.txt").write_text(installed)
@@ -124,15 +131,19 @@ def run(apk,reference,out,*,cancel_with_back=False,edge=False,expected_sdk="33")
         # Edge candidate must expose real system bars without overriding settings.
         qa.adb("logcat","-c")
         startup=settle_install(out,sdk)
+        net("after-install-startup")
         def launch(stage):
+            net("before-launch-"+stage)
             raw=qa.string("shell","am","start","-W","-n",component)
             (out/(stage+"-launch.txt")).write_text(raw+"\n")
             qa.require("Status: ok" in raw.splitlines(),"Launch failed")
             time.sleep(3)
             result=qa.pid()
             (out/(stage+"-pid.txt")).write_text(result+"\n")
+            net("after-launch-"+stage)
             return result
         def tap(name,pid):
+            net("before-tap-"+name)
             before=qa.focus(pid,out/f"focus-tap-{name}-before.json")
             if cancel_with_back:
                 back_action.require_foreground(before,component)
@@ -166,11 +177,15 @@ def run(apk,reference,out,*,cancel_with_back=False,edge=False,expected_sdk="33")
                 proof=back_action.edge_aftercheck(out,pid,qa.string("logcat","-d","--pid="+pid,"-v","brief"))
                 action["edge_dispatch"]={"region":region,**proof}
                 (out/(name+"-tap.json")).write_text(json.dumps(action))
+            net("after-tap-"+name)
         def frame(stage,pid,reference=None,changed=False):
-            return qa.await_frame(out,stage,pid,reference,changed)
+            result=qa.await_frame(out,stage,pid,reference,changed)
+            net("frame-"+stage)
+            return result
         checkpoints={}
         def guard(name,expected):
             checkpoints[name]=unchanged(out,name,expected)
+            net("checkpoint-"+name)
         original=launch("initial")
         home=frame("launch",original)
         tap("home",original)
@@ -189,6 +204,7 @@ def run(apk,reference,out,*,cancel_with_back=False,edge=False,expected_sdk="33")
         tap("restage_a",original)
         pending=frame("battle-restaged-a",original)
         guard("restaged-a",baseline)
+        net("before-background")
         qa.adb("shell","input","keyevent","KEYCODE_HOME")
         time.sleep(3)
         activity=qa.string("shell","dumpsys","activity","activities")
@@ -196,6 +212,7 @@ def run(apk,reference,out,*,cancel_with_back=False,edge=False,expected_sdk="33")
         back_action.background_component(activity)
         background_pid=qa.pid()
         (out/"background-pid.txt").write_text(background_pid+"\n")
+        net("after-background")
         qa.require(background_pid==original and launch("resume")==original,"Resume restarted game")
         frame("battle-resumed-pending",original,pending)
         guard("resumed-a",baseline)
@@ -210,8 +227,10 @@ def run(apk,reference,out,*,cancel_with_back=False,edge=False,expected_sdk="33")
         tap("preview_b",original)
         frame("battle-preview-b",original)
         guard("preview-b",a)
+        net("before-force-stop")
         qa.adb("shell","am","force-stop",qa.PKG)
         stop_evidence=qa.confirm_stopped(out)
+        net("after-force-stop")
         guard("stopped-pending-b",a)
         cold=launch("cold")
         qa.require(cold!=original,"Cold PID reused")
@@ -248,6 +267,8 @@ def run(apk,reference,out,*,cancel_with_back=False,edge=False,expected_sdk="33")
                      manual_slot_absent=True,stop_evidence=stop_evidence)
         receipt["terminal_evidence"]=back_action.terminal_receipt(out)
         if edge: receipt["edge_callback_count"]=back_action.verify_edge_callback(log,original)
+        if network is not None:
+            receipt["offline_network"]=network.finish()
         (out/"pending-order-receipt.json").write_text(json.dumps(receipt,indent=2))
         print("PASS Android pending orders: cancel, same-PID confirmation, cold discard, two moves")
         if edge:
@@ -269,9 +290,10 @@ def main():
     mode.add_argument("--cancel-with-back",action="store_true",help="Replace only the cancellation touch with KEYCODE_BACK")
     mode.add_argument("--cancel-with-edge",action="store_true",help="One exact system edge swipe on isolated API36 emulator")
     p.add_argument("--expected-sdk",choices=("33","36"),default="33")
+    p.add_argument("--offline",action="store_true",help="Require offline proof at every declared boundary on disposable API36 edge emulator")
     args=p.parse_args()
     try:
-        run(args.apk,args.reference,args.out,cancel_with_back=args.cancel_with_back or args.cancel_with_edge,edge=args.cancel_with_edge,expected_sdk=args.expected_sdk)
+        run(args.apk,args.reference,args.out,cancel_with_back=args.cancel_with_back or args.cancel_with_edge,edge=args.cancel_with_edge,expected_sdk=args.expected_sdk,offline=args.offline)
     except (OSError,ValueError,RuntimeError,subprocess.SubprocessError,KeyError,TypeError) as exc:
         p.exit(1,"Pending-order trial failed: "+str(exc)+"\n")
 
