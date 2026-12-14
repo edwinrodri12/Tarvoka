@@ -13,24 +13,67 @@ const center=(r,b)=>({x:b.x+(r[0]+r[2])*b.width/2,y:b.y+(r[1]+r[3])*b.height/2})
 const inside=r=>valid(r)&&r.every(v=>v>=-0.001&&v<=1.001);
 const clipped=r=>valid(r)?[Math.max(0,r[0]),Math.max(0,r[1]),Math.min(1,r[2]),Math.min(1,r[3])]:[];
 async function state(page){return page.evaluate(()=>window.__tarvokaM02Entry);}
-async function wait(page,predicate){await page.waitForFunction(predicate,null,{timeout:15000});return state(page);}
+async function wait(page,predicate){try{await page.waitForFunction(predicate,null,{timeout:15000});return state(page);}catch(error){await saveFailure(page,'wait',String(predicate));throw error;}}
+// The fixed HTML version badge and catalog links can cover a visible
+// Godot control. Do not hide the overlay or synthesize a native action:
+// only send a real click/touch to a point whose DOM hit is the canvas.
+function candidatePoints(r,b){
+  const p=[];
+  for(const v of [0.5,0.25,0.75,0.12,0.88]){
+    for(const u of [0.5,0.25,0.75]){
+      p.push({x:b.x+(r[0]+(r[2]-r[0])*u)*b.width,y:b.y+(r[1]+(r[3]-r[1])*v)*b.height});
+    }
+  }
+  return p;
+}
+function scrollDirection(full,visible,scroll,blocked){
+  const mid=(scroll[1]+scroll[3])/2;
+  // For an obstructed but geometrically visible button, move it towards
+  // the center of the actual scrolling panel, not further into the badge.
+  const r=blocked&&valid(visible)?visible:full;
+  return (r[1]+r[3])/2>=mid?1:-1;
+}
+async function hitTest(page,points){
+  return page.evaluate(points=>points.map(p=>{
+    const el=document.elementFromPoint(p.x,p.y);
+    return {x:p.x,y:p.y,canvas:el===document.querySelector('#canvas'),
+      hit:el?el.tagName+'#'+el.id:null};
+  }),points);
+}
+let activeAlias='unknown';
+const tapTrace=[];
+async function saveFailure(page,kind,detail){
+  const prefix=path.join(out,activeAlias+'-'+kind+'-failure');
+  try{
+    fs.writeFileSync(prefix+'.json',JSON.stringify({detail,state:await state(page),tapTrace},null,2));
+    await page.screenshot({path:prefix+'.png'});
+  }catch(error){console.error('Could not preserve failure evidence: '+error);}
+}
 async function tapNative(page,cdp,key,touch){
   for(let i=0;i<22;i++){
     const s=await state(page),r=s.buttons[key],b=await page.locator('#canvas').boundingBox();
     assert(r&&valid(r.full)&&b,'missing real control '+key);
+    let blocked=false;
     if(inside(r.visible)&&(r.visible[3]-r.visible[1])*b.height>=12&&(r.visible[2]-r.visible[0])*b.width>=12){
-      const p=center(r.visible,b);
-      if(touch) await page.touchscreen.tap(p.x,p.y); else await page.mouse.click(p.x,p.y);
-      return;
+      const hits=await hitTest(page,candidatePoints(r.visible,b));
+      const p=hits.find(h=>h.canvas);
+      tapTrace.push({alias:activeAlias,key,attempt:i,visible:r.visible,full:r.full,hits,selected:p??null});
+      if(p){
+        if(touch) await page.touchscreen.tap(p.x,p.y); else await page.mouse.click(p.x,p.y);
+        return;
+      }
+      blocked=true;
     }
     const scroll=clipped(s.scroll);
     assert(inside(scroll),'missing native scroll area');
-    const dir=(r.full[1]+r.full[3])>(scroll[1]+scroll[3])?1:-1;
+    const dir=scrollDirection(r.full,r.visible,scroll,blocked);
     const p=center(scroll,b);
     if(touch){
       const half=Math.min(85,(scroll[3]-scroll[1])*b.height*0.35);
       assert(half>=12,'native scroll area too small');
       const startY=p.y+dir*half,endY=p.y-dir*half;
+      const hit=await hitTest(page,[{x:p.x,y:startY}]);
+      assert(hit[0].canvas,'native scroll start obstructed by '+hit[0].hit);
       await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:p.x,y:startY}]});
       for(let j=1;j<=8;j++){
         await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:p.x,y:startY+(endY-startY)*j/8}]});
@@ -38,11 +81,14 @@ async function tapNative(page,cdp,key,touch){
       }
       await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
     }else{
+      const hit=await hitTest(page,[p]);
+      assert(hit[0].canvas,'native scroll center obstructed by '+hit[0].hit);
       await page.mouse.move(p.x,p.y);await page.mouse.wheel(0,dir*170);
     }
     await page.waitForTimeout(350);
   }
-  throw Error('native control never became visible: '+key);
+  await saveFailure(page,'tap',key);
+  throw Error('native control never became accessible: '+key);
 }
 function rasterChange(a,b){
   assert(a&&b&&a.width===b.width&&a.height===b.height,'native viewport dimensions changed between captures');
@@ -103,6 +149,15 @@ function rasterSelfTest(){
   check('wrong crop size',()=>assert.throws(()=>rasterChange({...a,crop:[0,0,9,10]},b),/invalid crop size/));
   check('truncated RGBA',()=>assert.throws(()=>rasterChange(a,{...b,bytes:Buffer.alloc(399)})));
   check('empty viewport',()=>assert.throws(()=>rasterChange(frame(0,10),frame(0,10)),/invalid viewport dimensions/));
+  check('click candidates stay within actual visible bounds',()=>{
+    const r=[.8,.91,.99,1],b={x:0,y:0,width:1280,height:720};
+    const pts=candidatePoints(r,b);
+    assert.equal(pts.length,15);
+    assert(pts.every(p=>p.x>1024&&p.x<1267.2&&p.y>655.2&&p.y<720));
+    assert(pts.some(p=>p.y<678),'unobstructed region above footer is considered');
+  });
+  check('blocked footer control scrolls upward into panel',()=>assert.equal(scrollDirection([.8,.91,.99,1],[.8,.91,.99,1],[.75,0,1,1],true),1));
+  check('blocked upper control scrolls down into panel',()=>assert.equal(scrollDirection([.8,0,.99,.12],[.8,0,.99,.12],[.75,0,1,1],true),-1));
   console.log('PASS M02 raster self-test: '+passed+' cases');
 }
 if(process.argv.includes('--self-test')) rasterSelfTest();
@@ -132,6 +187,7 @@ else (async()=>{
   const reports=[];
   try{
     for(const [alias,width,height,touch] of [['m02',1280,720,false],['lancha_misilera',844,390,true]]){
+      activeAlias=alias;
       const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1,hasTouch:touch});
       const errors=[];
       page.on('pageerror',e=>errors.push(String(e)));
@@ -220,6 +276,6 @@ else (async()=>{
       await cdp.detach();await page.close();
     }
   }finally{await browser.close();}
-  fs.writeFileSync(path.join(out,'receipt.json'),JSON.stringify({manifest,reports},null,2));
+  fs.writeFileSync(path.join(out,'receipt.json'),JSON.stringify({manifest,reports,tapTrace},null,2));
   console.log('PASS M02 REAL SHARED WEBGL: exact bundle, native desktop/touch controls, reversible naval FX');
 })().catch(e=>{console.error(e);process.exitCode=1;});
