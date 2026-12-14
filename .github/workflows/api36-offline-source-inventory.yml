@@ -1,0 +1,34 @@
+name: TARVOKA offline source capability inventory
+on:
+  push:
+    branches: ['qa/api36-manifest-security-20261213']
+    paths:
+      - 'tools/audit_offline_source_capabilities.py'
+      - 'tools/test_audit_offline_source_capabilities.py'
+      - '.github/workflows/api36-offline-source-inventory.yml'
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Collect read-only exact source reference inventory
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/source-inventory"
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/source_commit.txt"
+          sha256sum tools/audit_offline_source_capabilities.py tools/test_audit_offline_source_capabilities.py .github/workflows/api36-offline-source-inventory.yml > "$out/source.sha256"
+          python3 tools/test_audit_offline_source_capabilities.py 2>&1 | tee "$out/tests.log"
+          python3 tools/audit_offline_source_capabilities.py --project "$GITHUB_WORKSPACE" --out "$out/source-inventory.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-offline-source-inventory
+          path: ${{ runner.temp }}/source-inventory/
+          if-no-files-found: error
+          retention-days: 14
