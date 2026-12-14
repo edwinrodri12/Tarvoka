@@ -57,7 +57,7 @@ for(const [name,change] of [
 
 function integralFixture(){
   const {entry,controls}=fixture();
-  entry.visible_meshes=67;entry.visible_triangles=6432;controls.integral_preset={available:true,owned:true};
+  entry.visible_meshes=67;entry.visible_triangles=6432;entry.front_facing_dot=.906;entry.view_yaw=155;controls.integral_preset={available:true,owned:true};
   const names=[['V2_CascoEsferoideCerrado',896],['V3_IdentidadFrenteCascoMapa',176],['CuelloProtegido',264],['V2_BordeFrontalCasco',112],['V2_VisorOpacoPBR',112],['V2_OrejeraMoldeada_-1',160],['V2_OrejeraMoldeada_1',160],['V2_ReflejoCristalFisico',12],['V2_Mejilla_-1',160],['V2_Mejilla_1',160],['V2_ProteccionBarbilla',192]];
   const parts=names.map(([name,triangles],i)=>({name,triangles,visible:i!==7,mesh:String(3000+i),material:String(4000+i)}));
   entry.integral_review={actor:'42',body_mask:4095,body_textures:39,head_textures:11,parts,lower_original_triangles:864,lower_triangles:512,lower_contact:.0062,lower_textures:['5000','5001','5002']};
@@ -82,3 +82,5 @@ for(const [name,change] of [
   ['stale visor resource',e=>e.visor_laminate.mesh_id='9999']
 ])test('reject integral '+name,()=>{const {entry,controls}=integralFixture();change(entry,controls);assert.throws(()=>validate(entry,controls,true));});
 test('ordinary entry cannot silently activate integral',()=>{const {entry,controls}=fixture();entry.integral_review={actor:'42'};assert.throws(()=>validate(entry,controls));});
+
+for(const value of [-1,0,.75,.99,Infinity,NaN,'0.9'])test('reject wrong frontal projection '+String(value),()=>{const {entry,controls}=integralFixture();entry.front_facing_dot=value;assert.throws(()=>validate(entry,controls,true));});

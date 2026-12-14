@@ -1,7 +1,7 @@
 name: TARVOKA Guard integral integrated preview QA
 on:
   push:
-    branches: ['integration/guard-integral-web-preview-20261213']
+    branches: ['integration/guard-integral-web-preview-20261213', 'art/guard-integral-entry-framing-20261213']
     paths: ['scripts/ui/InfantryGuard*.gd', 'scripts/ui/BastionStudioAdapter.gd', 'tools/*guard*', 'tests/test_guard*.gd', '.github/workflows/guard-integral-web-preview-qa.yml']
   workflow_dispatch:
 permissions:
@@ -38,6 +38,15 @@ jobs:
           grep -Fq 'PASS GUARD INTEGRAL FINISH' "$out/native.log"
           sha256sum -c "$out/source.sha256"
           python3 tools/review_guard_integral_finish.py "$out" --source "$GITHUB_SHA" | tee "$out/independent-raster.json"
+      - name: Certify direct launch presentation without manual camera mutation
+        run: |
+          set -euo pipefail
+          export TARVOKA_QA_SOURCE="$GITHUB_SHA"
+          out=build/qa/guard-entry-framing
+          mkdir -p "$out"
+          timeout 300s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_guard_integral_entry_framing.gd 2>&1 | tee "$out/native.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/native.log"; then exit 1; fi
+          grep -Fq 'PASS GUARD INTEGRAL ENTRY FRAMING' "$out/native.log"
       - name: Certify 14-ring crown topology and badge seating
         run: |
           set -euo pipefail
@@ -65,6 +74,7 @@ jobs:
             build/qa/guard-integral-finish/
             build/qa/guard-helmet-shell-review/
             build/qa/guard-helmet-panel-studio/
+            build/qa/guard-entry-framing/
           if-no-files-found: warn
   web:
     runs-on: ubuntu-22.04
@@ -174,6 +184,7 @@ jobs:
               assert row['triangles']==5720 and row['textures']==39 and row['parts']==29
               i=row['integral']
               assert i['triangles']==6432 and i['head_parts']==11 and i['head_textures']==11
+              assert .78<=i['front_facing_dot']<=.98
               for receipt in [*row['packages'].values(),i['package']]:
                   assert receipt['sha256']==report['bundle_sha256'] and receipt['cached'] is False
               for image in (row,i):

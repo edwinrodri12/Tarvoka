@@ -57,6 +57,8 @@ function validate(entry,controls,integral=false){
   }
   const h=entry.integral_review;
   assert.deepEqual(controls.integral_preset,{available:true,owned:true});
+  assert.ok(Number.isFinite(entry.front_facing_dot)&&entry.front_facing_dot>=.78&&entry.front_facing_dot<=.98,'integral launch is not front three quarters');
+  assert.ok(Number.isFinite(entry.view_yaw),'invalid actual yaw');
   assert.equal(h.actor,b.actor);assert.equal(h.body_mask,4095);assert.equal(h.body_textures,39);assert.equal(h.head_textures,11);
   const expected=[
     ['V2_CascoEsferoideCerrado',896],['V3_IdentidadFrenteCascoMapa',176],['CuelloProtegido',264],
@@ -81,7 +83,7 @@ function validate(entry,controls,integral=false){
     assert.equal(panel.mesh_id,h.parts[index].mesh);assert.equal(panel.material_id,h.parts[index].material);
   }
   assert.equal(entry.helmet_panel.normal_map,true);assert.equal(entry.visor_laminate.albedo_map,true);assert.equal(entry.visor_laminate.roughness_map,true);
-  return {...result,head_parts:h.parts.length,head_textures:h.head_textures,lower_contact:h.lower_contact};
+  return {...result,head_parts:h.parts.length,head_textures:h.head_textures,lower_contact:h.lower_contact,front_facing_dot:entry.front_facing_dot,view_yaw:entry.view_yaw};
 }
 // Bind the bytes actually consumed by Chromium to the tested PCK. The
 // manifest check alone cannot detect a stale cached or mismatched package.

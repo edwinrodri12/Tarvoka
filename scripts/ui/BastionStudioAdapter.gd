@@ -575,7 +575,7 @@ func _ready() -> void:
     _display_role(launch_role)
     if OS.has_feature("web") and launch_role=="line":
         var guard_art: Variant=JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('arte') || ''",true)
-        _studio_apply_guard_entry(str(guard_art))
+        _studio_apply_guard_launch_entry(str(guard_art))
         _guard_web_entry_report.call_deferred()
     if OS.has_feature("web") and launch_role=="infantry_medic":
         var medical_view: Variant=JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('vista') || ''",true)
@@ -897,6 +897,7 @@ func _guard_entry_evidence()->Dictionary:
                     "visible":palm.is_visible_in_tree() and forearm.is_visible_in_tree() and grip.is_visible_in_tree()})
     return {"role":_role,"lod":infantry_review_lod,"edition":_infantry_review_edition(),
         "physical":physical,"faction":_faction,"damage_stage":InfantryV1.damage_stage(model_root),
+        "view_yaw":model_root.rotation_degrees.y,"front_facing_dot":_guard_front_facing_dot(),
         "visible_meshes":visible_meshes,"visible_triangles":triangles,"transparent_surfaces":transparent,
         "contacts":contacts,"curved_shoulders":bool(model_root.get_meta(GuardShoulderReview.FLAG,false)),
         "seated_damage":bool(model_root.get_meta("tarvoka_guard_damage_seated",false)),
@@ -1873,6 +1874,30 @@ func _studio_apply_guard_entry(value: String)->bool:
             return _studio_apply_guard_integral_entry()
         _:
             return false
+
+# Only the initial explicit integral URL sets a presentation angle. The
+# shared entry API and the comparison button keep their camera/yaw state.
+func _studio_apply_guard_launch_entry(value:String)->bool:
+    if not _studio_apply_guard_entry(value):return false
+    if value.strip_edges().to_lower()!="acabado-integral":return true
+    if not is_instance_valid(model_root) or not is_instance_valid(camera):return false
+    var toward:Vector3=camera.global_position-model_root.global_position
+    toward.y=0.0
+    if not toward.is_finite() or toward.length_squared()<.000001:return false
+    var frontal:float=rad_to_deg(atan2(-toward.x,-toward.z))
+    _infantry_review_look(fposmod(frontal+25.0,360.0),"frente tres cuartos")
+    return true
+
+func _guard_front_facing_dot()->float:
+    if not is_instance_valid(model_root) or not is_instance_valid(camera):return -2.0
+    var head:Node3D=model_root.find_child("CabezaRig",true,false) as Node3D
+    if not is_instance_valid(head):return -2.0
+    var facing:Vector3=head.global_basis*Vector3.FORWARD
+    var toward:Vector3=camera.global_position-head.global_position
+    facing.y=0.0
+    toward.y=0.0
+    if not facing.is_finite() or not toward.is_finite() or minf(facing.length_squared(),toward.length_squared())<.000001:return -2.0
+    return facing.normalized().dot(toward.normalized())
 
 # Explicit opt-in to the same native LOD8 inspection model. Reopening the
 # entry does not toggle off a full preset, nor overwrite a saved mixed state.
