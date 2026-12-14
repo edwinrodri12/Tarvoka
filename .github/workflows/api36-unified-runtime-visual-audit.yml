@@ -1,0 +1,71 @@
+name: TARVOKA unified APK independent runtime visual audit
+on:
+  push:
+    branches: ['audit/release-readiness-20261213']
+    paths:
+      - 'tools/audit_api36_unified_runtime_visual.py'
+      - '.github/workflows/api36-unified-runtime-visual-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Independently verify the actual unified APK and visual samples
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/unified-runtime-visual"
+          mkdir -p "$out/input" "$out/evidence"
+          git rev-parse HEAD > "$out/evidence/auditor-commit.txt"
+          sha256sum tools/audit_api36_{unified_runtime_visual,home_faction_row,home_footer_outline,safe_content_home_anchor,end_turn_outline,unit_card_outline,battle_marker_calibration}.py .github/workflows/api36-unified-runtime-visual-audit.yml > "$out/evidence/source.sha256"
+          python3 -m pip install Pillow==12.3.0 numpy==2.3.5 opencv-python-headless==4.13.0.92
+          fetch() {
+            curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$1/zip" -o "$out/input/$2.zip"
+            printf '%s  %s\n' "$3" "$out/input/$2.zip" | sha256sum -c -
+            unzip -tq "$out/input/$2.zip"
+          }
+          fetch 16802265852 runtime 343b2bdcf5d31c4c7b2200ee583f7958243a2f101e089cf68f90a55ccd0469c3
+          fetch 16800910305 apk 6a761c620fba7fe41aa50af38d9cee2ffd6b29380d509c54a0bdc44107ce3a2e
+          fetch 16786474973 old 57a0292c86144be83084947ac10dd4c6f0ba156827f9691731110c2b46065053
+          fetch 16719299960 original 15528a938f149f99ebb985dde3fa003a4d70a0cc77fdbe893989e89743664c42
+          python3 -m py_compile tools/audit_api36_unified_runtime_visual.py
+          python3 tools/audit_api36_unified_runtime_visual.py "$out/input/runtime.zip" "$out/input/apk.zip" "$out/input/old.zip" "$out/input/original.zip" > "$out/evidence/unified-visual.json"
+          python3 - "$out" <<'PY' | tee "$out/evidence/negative-tests.txt"
+          import json,sys
+          from pathlib import Path
+          sys.path.insert(0,"tools")
+          import audit_api36_unified_runtime_visual as a
+          p=Path(sys.argv[1]);r=json.loads((p/"evidence/unified-visual.json").read_text())
+          assert len(r["home_frames"])==4 and len(r["end_turn_frames"])==9 and len(r["unit_card_frames"])==10
+          assert r["sampled_same_apk_ui_eligible"] and r["save_checkpoints_identical"]==15
+          assert all(r[k] is False for k in ("full_ui_certified","hardware_certified","production_approved","predictive_progress_certified"))
+          paths=[p/"input"/(n+".zip") for n in ("runtime","apk","old","original")]
+          def reject(name,seq):
+              try:a.audit(seq)
+              except ValueError as e:
+                  assert "Archive SHA mismatch" in str(e)
+                  print("PASS reject",name)
+              else:raise AssertionError(name)
+          reject("historical runtime substitution",[paths[2],paths[1],paths[0],paths[3]])
+          bad=p/"input/mutated.zip";bad.write_bytes(paths[0].read_bytes()+b"x")
+          reject("mutated runtime",[bad,*paths[1:]])
+          print("PASS unified same-APK sampled visual and functional closure; no release approval")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unified-runtime-visual-audit
+          path: ${{ runner.temp }}/unified-runtime-visual/evidence
+          if-no-files-found: error
+          retention-days: 14
