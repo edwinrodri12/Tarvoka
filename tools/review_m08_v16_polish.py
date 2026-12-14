@@ -6,7 +6,7 @@ import json
 import re
 import zipfile
 from pathlib import Path
-from PIL import Image, ImageChops, ImageDraw
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 BASE_ARCHIVE = '665bd343e4d152765e887dddad61df87384636133c99f3a54cfa2a4fc02543dd'
 BASE_ART = '406a575b7578c67d663230bacaa02e517ef2c33576e24faba0b88c59d0a41803'
@@ -92,12 +92,20 @@ def silhouette(im):
     return padded.crop((1,1,im.width+1,im.height+1)).point([0 if x == 128 else 255 for x in range(256)])
 
 
-def visual_contract(before, after):
+def visual_contract(before, after, masks=None):
+    masks = {} if masks is None else masks
+
+    def mask(im):
+        key = id(im)
+        if key not in masks:
+            masks[key] = (im, silhouette(im))
+        return masks[key][1]
+
     report = {'idle':{}, 'bastion_control':{}}
     for name in IDLE:
         a, b = before[name], after[name]
         require(a.getpixel((0,0)) == b.getpixel((0,0)), 'background changed '+name)
-        x, y = silhouette(a), silhouette(b)
+        x, y = mask(a), mask(b)
         intersection = area(ImageChops.darker(x,y))
         union = area(ImageChops.lighter(x,y))
         require(union > 0 and intersection/union >= .96, 'idle silhouette drift '+name)
@@ -112,8 +120,8 @@ def visual_contract(before, after):
         require(count <= 750, 'unmodified Bastion control drift '+name)
         report['bastion_control'][name] = count
     a0, a1, b0, b1 = before[IDLE[0]], before[MOVE], after[IDLE[0]], after[MOVE]
-    old = ImageChops.subtract(silhouette(a1),silhouette(a0))
-    new = ImageChops.subtract(silhouette(b1),silhouette(b0))
+    old = ImageChops.subtract(mask(a1),mask(a0))
+    new = ImageChops.subtract(mask(b1),mask(b0))
     shared = ImageChops.darker(old,new)
     old_count, new_count = area(old), area(new)
     shape_change = area(ImageChops.difference(old,new))
@@ -130,6 +138,17 @@ def visual_contract(before, after):
 def self_test(before):
     # These are deliberate synthetic mutations of verified old screenshots,
     # never evidence that the candidate passed. All must fail closed.
+    # A positive fixture exercises the whole comparator: widen and recolor
+    # only the external wake, leaving every static/control capture untouched.
+    # It is a synthetic fixture, not a preview or real candidate screenshot.
+    hull = silhouette(before[IDLE[0]])
+    moving = silhouette(before[MOVE])
+    masks = {id(before[IDLE[0]]):(before[IDLE[0]],hull),id(before[MOVE]):(before[MOVE],moving)}
+    wake = ImageChops.subtract(moving,hull)
+    expanded = ImageChops.subtract(wake.filter(ImageFilter.MaxFilter(5)),hull)
+    positive = dict(before)
+    positive[MOVE] = Image.composite(Image.new('RGB',before[MOVE].size,(92,148,167)),before[MOVE],expanded)
+    positive_report = visual_contract(before,positive,masks)
     negatives = []
     cases = [('unchanged candidate',dict(before))]
     shifted = dict(before)
@@ -142,14 +161,17 @@ def self_test(before):
     invisible = dict(before)
     invisible[MOVE] = before[IDLE[0]]
     cases.append(('invisible wake',invisible))
+    missing_damage = dict(positive)
+    missing_damage[DAMAGE] = before[IDLE[0]]
+    cases.append(('invisible damage',missing_damage))
     for label, frames in cases:
         try:
-            visual_contract(before,frames)
+            visual_contract(before,frames,masks)
         except ValueError as exc:
             negatives.append({'case':label,'rejected':str(exc)})
         else:
             raise ValueError('negative fixture accepted '+label)
-    return negatives
+    return {'synthetic_positive':positive_report['wake'],'negative_fixtures':negatives}
 
 
 def main():
@@ -164,7 +186,7 @@ def main():
     a = p.parse_args()
     bs, before = audit(a.baseline, BASE_ARCHIVE, BASE_ART, BASE_CHECKOUT)
     if a.self_test:
-        print(json.dumps({'negative_fixtures':self_test(before)}))
+        print(json.dumps(self_test(before)))
     if not a.candidate:
         print(json.dumps({'baseline_verified':len(before),'checkout':BASE_CHECKOUT,'scope':'baseline archive only'}))
         return
