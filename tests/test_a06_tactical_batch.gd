@@ -59,11 +59,11 @@ func same_geometry(before:Dictionary,after:Dictionary)->bool:
     for id in before:
         if not after.has(id) or before[id].size()!=after[id].size():return false
         var buckets:Dictionary={}
-        for tri:PackedVector3Array in after[id]:
+        for tri in after[id]:
             var key:=triangle_key(tri)
             if not buckets.has(key):buckets[key]=[]
             buckets[key].append(tri)
-        for tri:PackedVector3Array in before[id]:
+        for tri in before[id]:
             if not consume_triangle(tri,buckets):return false
         if not buckets.is_empty():return false
     return true
