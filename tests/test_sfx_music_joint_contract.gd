@@ -104,6 +104,7 @@ func _run()->void:
     await _observe("music_and_combat",1.8)
     await _stress_simultaneous_groups()
     await _failed_combined_preferences()
+    await _check_competing_owner()
     sfx.stop_all()
     await _settle()
     check(not sfx.play_cue("engine_wheeled",-12.0,-1.0).is_empty(),"continuous native motor")
@@ -253,4 +254,52 @@ func _failed_combined_preferences() -> void:
     await _observe("profile_retry_silent",0.6,true)
     check(Mixer.managed_voice_count()==0,"successful retry retires streams")
     check(director.set_preferences(full),"restore previous four levels")
+    await _settle()
+
+# A second director must be rejected before any persistent or global change.
+func _check_competing_owner() -> void:
+    var other_legacy: String="user://joint_contender_legacy.cfg"
+    var other_v2: String="user://joint_contender_v2.cfg"
+    check(Legacy.write({"master":0,"music":0,"effects":0},other_legacy),"seed competing legacy profile")
+    var other_bytes: PackedByteArray=FileAccess.get_file_as_bytes(other_legacy)
+    var original: PackedByteArray=FileAccess.get_file_as_bytes(V2_PATH)
+    var prefs: Dictionary=director.preferences()
+    var motor: Dictionary=sfx.play_cue("engine_wheeled",-12.0,-1.0)
+    sfx.set_weather("rain",true,"coastal")
+    await create_timer(1.4,true,false,true).timeout
+    check(not motor.is_empty() and sfx._weather.playing and director.music.playing,"original owner audio active")
+    var generations: Array[int]=[Mixer.mute_generation(Mixer.SFX),Mixer.mute_generation(Mixer.AMBIENCE)]
+    var before: Dictionary={}
+    for i in range(AudioServer.get_bus_count()):
+        before[AudioServer.get_bus_name(i)]=[AudioServer.get_bus_volume_db(i),AudioServer.is_bus_mute(i),AudioServer.get_bus_send(i)]
+    var contender:=Director.new()
+    contender.config_path=other_v2
+    contender.legacy_audio_path=other_legacy
+    root.add_child(contender)
+    check(contender.profile_status=="owner_busy" and contender.music==null and contender.effects.is_empty(),"competing scene is inert")
+    check(not Mixer._combined_owned_by(contender) and Mixer._combined_owned_by(director),"sole original owner")
+    check(not FileAccess.file_exists(other_v2),"competing startup never migrates profile")
+    check(not contender.set_preferences({"master":0,"music":0,"effects":0,"ambience":0}),"competing write denied")
+    check(not contender.set_context("menu") and not contender.play_effect("ui_accept"),"competing playback denied")
+    contender.set_suspended(true)
+    contender.set_suspended(false)
+    check(Mixer.bind_combined_mix(director,"TarvokaMaster"),"same owner bind idempotent")
+    check(not Mixer.bind_combined_mix(director,"QA_unrelated"),"same owner cannot redirect buses")
+    Mixer.unbind_combined_mix(contender)
+    contender.queue_free()
+    await process_frame
+    await process_frame
+    check(not is_instance_valid(contender) and Mixer._combined_owned_by(director),"retiring contender leaves original owner")
+    var after: Dictionary={}
+    for i in range(AudioServer.get_bus_count()):
+        after[AudioServer.get_bus_name(i)]=[AudioServer.get_bus_volume_db(i),AudioServer.is_bus_mute(i),AudioServer.get_bus_send(i)]
+    check(before==after and generations==[Mixer.mute_generation(Mixer.SFX),Mixer.mute_generation(Mixer.AMBIENCE)],"all global bus routes, gains, mute generations unchanged")
+    check(director.preferences()==prefs and FileAccess.get_file_as_bytes(V2_PATH)==original,"original committed four levels intact")
+    check(not FileAccess.file_exists(other_v2) and FileAccess.get_file_as_bytes(other_legacy)==other_bytes,"contender leaves its profile untouched")
+    check(sfx._weather.playing and director.music.playing and not director.music.stream_paused,"original music and ambience still active")
+    if not motor.is_empty():
+        check(sfx._voices[motor["index"]].playing,"original motor still playing")
+    capture.clear_buffer()
+    await _observe("competing_owner_preserves_mix",0.6)
+    sfx.stop_all()
     await _settle()
