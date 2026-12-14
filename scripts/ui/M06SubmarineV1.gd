@@ -1,11 +1,12 @@
 extends RefCounted
 ## Original fictional M06 art candidate, not a tactical unit implementation.
 ## All dimensions are art-space units, with no real vessel specifications.
-const REVISION: String = "1.5.1"
+const REVISION: String = "1.5.2"
 const FLAG: String = "m06_art_revision"
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 static var _meshes: Dictionary = {}
 static var _textures: Dictionary = {}
+static var _fx_shaders: Dictionary = {}
 
 static func lod_for(detail: int) -> int:
     return 13 if detail>=13 else (8 if detail>=8 else 6)
@@ -15,6 +16,50 @@ static func _mat(color: Color, metal: float, rough: float) -> StandardMaterial3D
     material.albedo_color=color
     material.metallic=metal
     material.roughness=rough
+    return material
+
+# The only deliberately translucent surfaces are the inspection smoke and
+# flame volumes. Meshes remain closed, and tactical LODs stay opaque.
+# No TIME uniform: replay and repair are deterministic across renderers.
+static func _soft_fx(kind: String,seed: float,opacity: float) -> ShaderMaterial:
+    if not _fx_shaders.has(kind):
+        var shader:=Shader.new()
+        if kind=="smoke":
+            shader.code="""shader_type spatial;
+render_mode unshaded, cull_back, depth_draw_never, blend_mix;
+uniform float seed=0.0;
+uniform float opacity=0.75;
+varying vec3 art_point;
+void vertex(){ art_point=VERTEX; }
+void fragment(){
+    float edge=smoothstep(0.02,0.84,abs(dot(normalize(NORMAL),normalize(VIEW))));
+    float cap=smoothstep(-0.52,-0.25,art_point.z)*(1.0-smoothstep(0.26,0.53,art_point.z));
+    float n=0.5+0.5*sin(15.0*art_point.x+seed+3.0*cos(12.0*art_point.z))*cos(13.0*art_point.y-9.0*art_point.z+seed);
+    float broad=0.5+0.5*cos(7.0*art_point.x-6.0*art_point.y+5.0*art_point.z+seed);
+    ALBEDO=mix(vec3(0.17,0.20,0.23),vec3(0.44,0.47,0.49),clamp(0.30*n+0.65*broad,0.0,1.0));
+    ALPHA=opacity*edge*cap*(0.62+0.38*n);
+}"""
+        else:
+            shader.code="""shader_type spatial;
+render_mode unshaded, cull_back, depth_draw_never, blend_mix;
+uniform float seed=0.0;
+uniform float opacity=0.95;
+varying vec3 art_point;
+void vertex(){ art_point=VERTEX; }
+void fragment(){
+    float height=clamp(art_point.z+0.5,0.0,1.0);
+    float edge=smoothstep(0.03,0.70,abs(dot(normalize(NORMAL),normalize(VIEW))));
+    float bands=0.5+0.5*sin(12.0*art_point.x+9.0*art_point.y-18.0*height+seed);
+    vec3 base=mix(vec3(1.0,0.56,0.09),vec3(1.0,0.88,0.37),0.25+0.48*seed+0.18*bands);
+    vec3 tip=vec3(0.93,0.22,0.035);
+    ALBEDO=mix(base,tip,smoothstep(0.25,0.96,height));
+    ALPHA=opacity*edge*(1.0-smoothstep(0.77,1.0,height))*(0.85+0.15*bands);
+}"""
+        _fx_shaders[kind]=shader
+    var material:=ShaderMaterial.new()
+    material.shader=_fx_shaders[kind] as Shader
+    material.set_shader_parameter("seed",seed)
+    material.set_shader_parameter("opacity",opacity)
     return material
 
 # Low-contrast periodic opaque textures. The three treatments are shared
@@ -579,9 +624,9 @@ static func _build_damage_ambient(fx: Node3D,lod: int) -> void:
     var smoke_mesh:=_loft("ambient-smoke-v150",[[-0.46,0.08,0.08,0.0],[-0.24,0.37,0.32,0.0],[0.10,0.46,0.40,0.0],[0.36,0.27,0.28,0.0],[0.48,0.06,0.06,0.0]],8)
     var flame_mesh:=_loft("ambient-flame-v150",[[-0.5,0.08,0.08,0.0],[-0.25,0.29,0.22,0.0],[0.08,0.20,0.16,0.0],[0.34,0.10,0.08,0.0],[0.50,0.025,0.025,0.0]],8)
     if lod==13:
-        # Inspection-only soft sculpt, still opaque, closed and shared.
-        smoke_mesh=_loft("ambient-smoke-v151",[[-0.50,0.05,0.05,0.0],[-0.40,0.25,0.23,0.0],[-0.20,0.40,0.35,0.0],[0.05,0.46,0.42,0.0],[0.27,0.40,0.37,0.0],[0.44,0.23,0.22,0.0],[0.52,0.05,0.05,0.0]],14)
-        flame_mesh=_loft("ambient-flame-v151",[[-0.50,0.045,0.045,0.0],[-0.34,0.19,0.15,0.0],[-0.15,0.28,0.21,0.0],[0.08,0.21,0.15,0.0],[0.25,0.12,0.10,0.0],[0.41,0.06,0.05,0.0],[0.50,0.012,0.012,0.0]],12)
+        # Closed shared volumes, with art-directed translucency in inspection only.
+        smoke_mesh=_loft("ambient-smoke-v152",[[-0.52,0.04,0.04,0.0],[-0.40,0.26,0.24,-0.025],[-0.22,0.40,0.36,0.035],[0.03,0.48,0.40,0.08],[0.22,0.41,0.42,0.02],[0.40,0.24,0.26,-0.04],[0.53,0.035,0.035,-0.07]],18)
+        flame_mesh=_loft("ambient-flame-v152",[[-0.50,0.10,0.09,0.0],[-0.36,0.23,0.19,0.015],[-0.15,0.30,0.24,0.065],[0.04,0.22,0.18,0.02],[0.19,0.16,0.14,-0.075],[0.33,0.09,0.075,-0.16],[0.50,0.018,0.018,-0.22]],16)
     var soot:=_mat(Color("#3b4045"),0.0,0.98)
     var ash:=_mat(Color("#5b6267"),0.0,0.98)
     var ember:=_mat(Color("#de682a"),0.0,0.88)
@@ -593,10 +638,11 @@ static func _build_damage_ambient(fx: Node3D,lod: int) -> void:
     core.emission=Color("#ffd077")
     core.emission_energy_multiplier=0.55
     for i in range(3 if lod==13 else 2):
-        _part(smoke,"Puff_%d"%i,smoke_mesh,soot if i==0 else ash)
-    _part(fire,"Outer",flame_mesh,ember)
+        var surface: Material=_soft_fx("smoke",float(i)*1.81,0.90-0.12*i) if lod==13 else (soot if i==0 else ash)
+        _part(smoke,"Puff_%d"%i,smoke_mesh,surface)
+    _part(fire,"Outer",flame_mesh,_soft_fx("flame",0.0,0.98) if lod==13 else ember)
     if lod==13:
-        _part(fire,"Inner",flame_mesh,core)
+        _part(fire,"Inner",flame_mesh,_soft_fx("flame",1.0,0.96))
 
 static func _pose_damage_ambient(fx: Node3D,action: String,t: float,d: int) -> void:
     var smoke:=fx.get_node("Smoke") as Node3D
@@ -622,9 +668,10 @@ static func _pose_damage_ambient(fx: Node3D,action: String,t: float,d: int) -> v
         if hero:
             # Slight overlap and a continuous rising plume, rather than
             # detached spheres. Source is on the aft deck, away from the sail.
-            size=(0.40+0.10*i)*(1.0+0.065*sin(phase))
-            part.position=Vector3(0.10+0.07*i+0.035*sin(phase),base_height+0.29*i+0.035*cos(phase),0.93+0.10*i)
-            part.scale=Vector3(size,size*0.90,size*1.25)
+            size=(0.45+0.15*i)*(1.0+0.085*sin(phase))
+            part.position=Vector3(0.07+0.095*i+0.045*sin(phase),base_height+0.22*i+0.035*cos(phase),0.94+0.10*i)
+            part.rotation=Vector3(-PI*0.5+0.12*cos(phase),0.28*i,0.12*sin(phase))
+            part.scale=Vector3(size,size*0.95,size*1.30)
     if fire.visible:
         for i in range(fire.get_child_count()):
             var part:=fire.get_child(i) as Node3D
@@ -633,11 +680,11 @@ static func _pose_damage_ambient(fx: Node3D,action: String,t: float,d: int) -> v
             part.rotation=Vector3(-PI*0.5,0.0,0.08*sin(TAU*t))
             part.scale=Vector3(0.35-0.14*i,0.28-0.10*i,(0.68-0.24*i)*pulse)
             if hero:
-                # Two offset licks of warm light; the second remains visible
-                # rather than being completely enclosed by the first.
-                part.position=Vector3(-0.10+0.27*i,1.10-0.06*i,0.88+0.15*i)
-                part.rotation=Vector3(-PI*0.5,0.0,0.10*sin(TAU*t+float(i)))
-                part.scale=Vector3(0.63-0.18*i,0.53-0.12*i,(0.92-0.22*i)*pulse)
+                # Overlapping curved licks share a base; fade near the
+                # tips and vary gradient without independent time clocks.
+                part.position=Vector3(-0.08+0.15*i,1.08-0.10*i,0.96+0.08*i)
+                part.rotation=Vector3(-PI*0.5,0.40+2.1*i,0.16*sin(TAU*t+float(i)))
+                part.scale=Vector3(0.87-0.22*i,0.78-0.20*i,(1.13-0.26*i)*pulse)
 
 static func build(faction: int=-1,detail: int=13) -> Node3D:
     if faction< -1 or faction>=Style.FACTIONS.size():

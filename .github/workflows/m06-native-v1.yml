@@ -1,7 +1,7 @@
 name: TARVOKA M06 native submarine candidate
 on:
   push:
-    branches: ['art/m06-submarine-v1-20261213', 'art/m06-surface-v120-20261213', 'art/m06-water-v130-20261213', 'art/m06-consolidated-v140-20261213', 'art/m06-hardware-v141-20261213', 'art/m06-combat-v142-20261213', 'art/m06-consolidated-v143-20261213', 'art/m06-identity-v144-20261213', 'art/m06-label-v145-20261213', 'art/m06-hullpaint-v146-20261213', 'art/m06-consolidated-v147-20261213', 'qa/m06-tactical-readability-20261213', 'art/m06-combat-fx-v150-20261213', 'integration/m06-native-tactical-20261213', 'integration/m06-confirmed-combat-20261213', 'integration/m06-consolidated-v151-20261213']
+    branches: ['art/m06-submarine-v1-20261213', 'art/m06-surface-v120-20261213', 'art/m06-water-v130-20261213', 'art/m06-consolidated-v140-20261213', 'art/m06-hardware-v141-20261213', 'art/m06-combat-v142-20261213', 'art/m06-consolidated-v143-20261213', 'art/m06-identity-v144-20261213', 'art/m06-label-v145-20261213', 'art/m06-hullpaint-v146-20261213', 'art/m06-consolidated-v147-20261213', 'qa/m06-tactical-readability-20261213', 'art/m06-combat-fx-v150-20261213', 'integration/m06-native-tactical-20261213', 'integration/m06-confirmed-combat-20261213', 'integration/m06-consolidated-v151-20261213', 'art/m06-fx-soft-v152-20261214']
     paths: ['scripts/ui/M06SubmarineV1.gd','tests/test_m06_submarine_v1.gd','tests/test_m06_tactical.gd','tests/test_m06_confirmed_combat.gd','scripts/ui/M06BattleActionsV1.gd','scripts/ui/Battle3DMapView.gd','tests/test_m06_shared_studio.gd','scripts/ui/BastionStudioAdapter.gd','scripts/ui/UnitModels3D.gd','scripts/ui/BattleTerrain3D.gd','tools/m06_webgl_gate.sh','tools/check_m06_studio.cjs','.github/workflows/tarvoka-3d-pages.yml','.github/workflows/m06-native-v1.yml']
   workflow_dispatch:
 concurrency:
@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Check shared publisher byte budget and M06 shell/JS gates
-        if: github.ref_name == 'integration/m06-consolidated-v151-20261213'
+        if: github.ref_name == 'integration/m06-consolidated-v151-20261213' || github.ref_name == 'art/m06-fx-soft-v152-20261214'
         run: |
           set -euo pipefail
           test "$(wc -c < .github/workflows/tarvoka-3d-pages.yml)" -le 512000
@@ -51,7 +51,7 @@ jobs:
           p=Path('build/qa/m06-v1')
           r=json.loads((p/'receipt.json').read_text())
           assert r['source_commit']==subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
-          assert r['revision']=='1.5.1' and r['failures']==0
+          assert r['revision']=='1.5.2' and r['failures']==0
           assert len(r['variants'])==27
           assert {(v['lod'],v['faction']) for v in r['variants']}=={(l,f) for l in (6,8,13) for f in range(-1,8)}
           expected={f'faction_{f}.png' for f in range(-1,8)}|{f'view_{v}.png' for v in range(6)}|{f'damage_{d}.png' for d in range(1,5)}|{f'action_{a}.png' for a in ('move','dive','surface','impact','sink','attack')}|{'restored.png'}|{f'reverse_damage_{d}.png' for d in (1,2,3)}|{'macro_sail.png','macro_bow.png','macro_aft.png','macro_end.png','macro_identity_-1.png','macro_identity_1.png','settled_sink.png','water_settled.png'}|{f'water_{a}.png' for a in ('move','dive','surface','impact','sink','attack')}
@@ -136,21 +136,21 @@ jobs:
           (p/'audit.json').write_text(json.dumps({'frames':frames,'changed_pixels':changes,'tactical':tactical_report,'pass':True,'release_approved':False},indent=2))
           PY
       - name: Test shared tactical factory and fleet
-        if: github.ref_name == 'integration/m06-native-tactical-20261213' || github.ref_name == 'integration/m06-confirmed-combat-20261213' || github.ref_name == 'integration/m06-consolidated-v151-20261213'
+        if: github.ref_name == 'integration/m06-native-tactical-20261213' || github.ref_name == 'integration/m06-confirmed-combat-20261213' || github.ref_name == 'integration/m06-consolidated-v151-20261213' || github.ref_name == 'art/m06-fx-soft-v152-20261214'
         run: |
           set -euo pipefail
           timeout 120s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_m06_tactical.gd 2>&1 | tee build/qa/m06-v1/tactical.log
           grep -F 'PASS M06 TACTICAL' build/qa/m06-v1/tactical.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/m06-v1/tactical.log; then exit 1; fi
       - name: Test actual shared native Studio controls
-        if: github.ref_name == 'integration/m06-native-tactical-20261213' || github.ref_name == 'integration/m06-confirmed-combat-20261213' || github.ref_name == 'integration/m06-consolidated-v151-20261213'
+        if: github.ref_name == 'integration/m06-native-tactical-20261213' || github.ref_name == 'integration/m06-confirmed-combat-20261213' || github.ref_name == 'integration/m06-consolidated-v151-20261213' || github.ref_name == 'art/m06-fx-soft-v152-20261214'
         run: |
           set -euo pipefail
           timeout 150s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m06_shared_studio.gd 2>&1 | tee build/qa/m06-v1/studio.log
           grep -F 'PASS M06 SHARED STUDIO' build/qa/m06-v1/studio.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/m06-v1/studio.log; then exit 1; fi
       - name: Test confirmed player and observed AI combat receipts
-        if: github.ref_name == 'integration/m06-confirmed-combat-20261213' || github.ref_name == 'integration/m06-consolidated-v151-20261213'
+        if: github.ref_name == 'integration/m06-confirmed-combat-20261213' || github.ref_name == 'integration/m06-consolidated-v151-20261213' || github.ref_name == 'art/m06-fx-soft-v152-20261214'
         run: |
           set -euo pipefail
           timeout 120s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_m06_confirmed_combat.gd 2>&1 | tee build/qa/m06-v1/combat.log

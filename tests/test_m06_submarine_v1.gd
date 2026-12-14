@@ -280,8 +280,17 @@ func ambient_fx(actor: Node3D,lod: int,baseline: Vector2i) -> void:
         for node in group.get_children():
             var part:=node as MeshInstance3D
             check(part.mesh==mesh,"shared ambient geometry")
-            var material:=part.material_override as StandardMaterial3D
-            check(material.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"opaque ambient material")
+            if lod==13:
+                var material:=part.material_override as ShaderMaterial
+                check(material!=null and material.shader!=null,"intentional inspection-only soft FX")
+                if material!=null and material.shader!=null:
+                    var kind:String="smoke" if group==smoke else "flame"
+                    check(material.shader==Art._fx_shaders[kind] and material.shader.code.contains("ALPHA=") and not material.shader.code.contains("TIME"),"shared deterministic soft shader")
+                    var opacity:float=float(material.get_shader_parameter("opacity"))
+                    check(opacity>0.0 and opacity<=1.0,"bounded intentional FX opacity")
+            else:
+                var material:=part.material_override as StandardMaterial3D
+                check(material!=null and material.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"opaque tactical ambient material")
         closed(mesh)
     for i in range(17):
         var phase: float=float(i)/16.0
