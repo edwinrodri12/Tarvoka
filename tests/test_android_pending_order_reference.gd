@@ -124,6 +124,11 @@ func _run() -> void:
     await _settle()
     assert(root.get_visible_rect().size.is_equal_approx(Vector2(1520,720)))
     var points := {}
+    if OS.get_environment("TARVOKA_QA_SAFE_MENU") == "1":
+        var safe: Rect2=SafeRect.project(Rect2(0,0,2280,1080),Rect2(0,0,2280,1014),root.get_visible_rect())
+        assert(screen.apply_safe_menu_viewport_rect(safe))
+        await _settle()
+        assert(safe.encloses(screen.home_menu.primary_buttons["Continuar"].get_global_rect()))
     _stage("enter-battle")
     points["home"]=_button(screen.home_menu.primary_buttons["Continuar"])
     screen.home_menu.primary_buttons["Continuar"].pressed.emit()
@@ -213,6 +218,11 @@ func _run() -> void:
     await _settle()
     _assert_save(screen,after_a,a_bytes)
     assert(screen.board.selected_id=="" and screen.board.pending_order.is_empty())
+    if OS.get_environment("TARVOKA_QA_SAFE_MENU") == "1":
+        var safe: Rect2=SafeRect.project(Rect2(0,0,2280,1080),Rect2(0,0,2280,1014),root.get_visible_rect())
+        assert(screen.apply_safe_menu_viewport_rect(safe))
+        await _settle()
+        assert(safe.encloses(screen.home_menu.primary_buttons["Continuar"].get_global_rect()))
     _stage("cold-enter")
     points["home_cold"]=_button(screen.home_menu.primary_buttons["Continuar"])
     screen.home_menu.primary_buttons["Continuar"].pressed.emit()
