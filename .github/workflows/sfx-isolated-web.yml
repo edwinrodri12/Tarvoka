@@ -1,7 +1,7 @@
 name: TARVOKA isolated real Web audio mixer
 on:
   push:
-    branches: ['qa/sfx-owner-retirement-20261214']
+    branches: ['qa/sfx-owner-retirement-20261214', 'qa/sfx-mix-headroom-20261214']
     paths:
       - '.github/workflows/sfx-isolated-web.yml'
       - 'tests/sfx_web_mixer_fixture.gd'
@@ -9,7 +9,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: tarvoka-isolated-real-web-mixer
+  group: tarvoka-isolated-real-web-mixer-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   web-core:
