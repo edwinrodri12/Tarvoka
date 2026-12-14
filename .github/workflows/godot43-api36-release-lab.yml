@@ -1,22 +1,25 @@
 name: TARVOKA isolated non-debug API36 release template experiment
 on:
   push:
-    branches: ['qa/godot43-api36-release-packaging-fix-20261213']
+    branches: ['qa/api36-release-manifest-hardening-20261213']
     paths:
       # Do not start a build until the successful release-native artifact has been pinned.
       - 'tools/api36_release_inputs.json'
       - 'tools/audit_android_release_bundle.py'
+      - 'tools/harden_api36_release.py'
+      - 'tools/audit_api36_manifest.py'
+      - 'tools/test_harden_api36_release.py'
       - 'tools/prepare_android_api36_release_lab.py'
       - '.github/workflows/godot43-api36-release-lab.yml'
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: godot43-api36-release-packaging-fix
+  group: api36-release-manifest-hardening
   cancel-in-progress: true
 jobs:
   build:
-    if: github.ref == 'refs/heads/qa/godot43-api36-release-packaging-fix-20261213'
+    if: github.ref == 'refs/heads/qa/api36-release-manifest-hardening-20261213'
     runs-on: ubuntu-22.04
     timeout-minutes: 40
     steps:
@@ -40,6 +43,8 @@ jobs:
           python3 tools/test_audit_android_release_imports.py 2>&1 | tee "$out/release-import-tests.log"
           python3 tools/test_audit_android_release_bundle.py 2>&1 | tee "$out/release-bundle-tests.log"
           python3 tools/test_api36_release_workflow_contract.py
+          python3 tools/test_harden_api36_release.py 2>&1 | tee "$out/hardening-tests.log"
+          sha256sum tools/harden_api36_release.py tools/audit_api36_manifest.py tools/test_harden_api36_release.py > "$out/hardening-source.sha256"
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           if [ ! -x "$sdkmanager" ]; then sdkmanager="$(command -v sdkmanager)"; fi
           yes | "$sdkmanager" --licenses >/dev/null || true
@@ -131,6 +136,9 @@ jobs:
           read -r native_id native_sha receipt_sha < "$input/pins.txt"
           python3 tools/audit_android_release_imports.py --native-dir "$input/native/native/arm64-v8a" --ndk "$ANDROID_HOME/ndk/28.1.13356709" --receipt "$input/native/release-native-contract.json" --receipt-sha "$receipt_sha" --commit-path "$input/native/source_commit.txt" --out "$out/release-imports.json"
           python3 tools/prepare_android_api36_release_lab.py --project "$GITHUB_WORKSPACE" --template "$input/android_source.zip" --native-dir "$input/native/native/arm64-v8a" --receipt "$input/native/release-native-contract.json" --receipt-sha "$receipt_sha" --commit-path "$input/native/source_commit.txt" --out "$out/preparation.json"
+          python3 tools/harden_api36_release.py prepare --build android/build --out "$out/hardening-preparation.json"
+          cp android/build/AndroidManifest.xml "$out/hardened-template-manifest.xml"
+          cp android/build/res/xml/godot_provider_paths.xml "$out/hardened-provider-overlay.xml"
           cp export_presets.cfg "$out/lab-export-presets.cfg"
           cp android/build/config.gradle "$out/lab-config.gradle"
           cp android/build/gradle/wrapper/gradle-wrapper.properties "$out/lab-wrapper.properties"
@@ -214,6 +222,22 @@ jobs:
           git show 82691afe09252122a09bbef7499e191ce16c0209:tools/qa/VerifyAabUploadSignature.java > "$RUNNER_TEMP/VerifyAabUploadSignature.java"
           test "$(git hash-object "$RUNNER_TEMP/VerifyAabUploadSignature.java")" = 2a6d23496989d6867f1a36f63c48572bc7edd7d7
           java "$RUNNER_TEMP/VerifyAabUploadSignature.java" "$aab" "$(sha256sum "$out/lab-public.der" | cut -d' ' -f1)" | tee "$out/aab-signed-entries.json"
+      - name: Verify actual hardened merged manifest and provider overlay
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/api36-release-evidence"
+          input="$RUNNER_TEMP/api36-release-input"
+          apk="$out/TARVOKA-api36-release-qa-universal.apk"
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16716103707/zip" -o "$input/previous-release.zip"
+          printf '%s  %s\n' 791dc85358322a53053fc1f21736c44827e819a37d16e2b83bb093f6709ca073 "$input/previous-release.zip" | sha256sum -c -
+          unzip -p "$input/previous-release.zip" source_commit.txt | grep -Fx 01a197a2d6bd7fb959036d6a7aeee0c135fbf6c9
+          unzip -p "$input/previous-release.zip" bundle-manifest.xml > "$out/previous-bundle-manifest.xml"
+          python3 tools/harden_api36_release.py compare --old "$out/previous-bundle-manifest.xml" --new "$out/bundle-manifest.xml"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump xmltree "$apk" res/xml/godot_provider_paths.xml > "$out/provider-tree.txt"
+          python3 tools/audit_api36_manifest.py --base "$out/bundle-manifest.xml" --pack "$out/install-time-manifest.xml" --apk-tree "$out/apk-manifest.txt" --provider-tree "$out/provider-tree.txt" --profile release_lab --out "$out/hardening-manifest-review.json"
+          sha256sum -c "$out/hardening-source.sha256"
       - name: Replay native alignment and actual packaged campaign/audio checks
         run: |
           set -euo pipefail

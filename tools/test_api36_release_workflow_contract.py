@@ -11,7 +11,7 @@ class ReleaseWorkflowContract(unittest.TestCase):
 
     def test_armed_only_by_exact_native_input(self):
         block=self.s.split("on:\n",1)[1].split("permissions:",1)[0]
-        self.assertIn("branches: ['qa/godot43-api36-release-packaging-fix-20261213']",block)
+        self.assertIn("branches: ['qa/api36-release-manifest-hardening-20261213']",block)
         self.assertIn("- 'tools/api36_release_inputs.json'",block)
         self.assertIn("- 'tools/audit_android_release_bundle.py'",block)
         self.assertNotIn("workflow_dispatch",block)
