@@ -1,0 +1,126 @@
+name: TARVOKA immutable unified APK real runtime replay
+on:
+  push:
+    branches: ['qa/api36-unified-home-runtime-replay-20261214']
+    paths:
+      - '.github/workflows/api36-unified-home-runtime-replay.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  edge-game:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: d1424add7fed7a0fb797458dbc6b39fd85157a3f
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch immutable approved build, no export
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 --version | grep -E '^Python 3\.12\.'
+          mkdir -p lifecycle-input
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16800910305/zip" -o "$RUNNER_TEMP/unified.zip"
+          printf '%s  %s\n' 6a761c620fba7fe41aa50af38d9cee2ffd6b29380d509c54a0bdc44107ce3a2e "$RUNNER_TEMP/unified.zip" | sha256sum -c -
+          unzip -tq "$RUNNER_TEMP/unified.zip"
+          unzip -q "$RUNNER_TEMP/unified.zip" -d lifecycle-input
+          (cd lifecycle-input && sha256sum -c battle-reference.sha256)
+          test "$(cut -d' ' -f1 lifecycle-input/apk.sha256)" = dcd49834c2f9d08790fe3734bb8c5452e7f119ecac915f2b6e1fa9945e406c76
+          test "$(cut -d' ' -f1 lifecycle-input/pending-reference.sha256)" = bb30e04e0f3e6fef0e516b712611f80a79af57e72bda3dbd1cf8e792ba367cc2
+      - name: Verify exact candidate APK, source and reference
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/pending_orders artifacts/api36-device
+          (cd lifecycle-input && sha256sum -c apk.sha256 && sha256sum -c pending-reference.sha256)
+          test "$(cat lifecycle-input/source_commit.txt)" = "$(git rev-parse HEAD)"
+          python3 tools/qa/android_source_manifest.py verify lifecycle-input/main-source.sha256
+          cp lifecycle-input/{source_commit.txt,main-source.sha256,apk.sha256,pending-reference.sha256,pending-reference.json} artifacts/pending_orders/
+          git rev-parse HEAD > artifacts/pending_orders/harness_commit.txt
+          printf "%s\n" "$GITHUB_SHA" > artifacts/pending_orders/workflow_commit.txt
+          python3 --version > artifacts/pending_orders/python-version.txt
+          sha256sum tools/qa/android_pending_back_action.py tools/qa/android_pending_order_trial.py tools/qa/audit_android_pending_order.py tools/qa/android_nav_visible_guard.py tools/qa/android_safe_hud_phase_proof.py tools/qa/audit_android_safe_hud_runtime.py > artifacts/pending_orders/harness.sha256
+          python3 -m pip install Pillow==11.3.0
+          python3 tools/qa/android_nav_visible_guard.py --self-test
+          python3 -m pip install opencv-python-headless==4.13.0.92 numpy==2.3.5
+          python3 -c 'import sys,cv2,numpy; assert sys.version_info[:2]==(3,12) and numpy.__version__=="2.3.5" and cv2.__version__=="4.13.0"; print(sys.version,cv2.__version__,numpy.__version__)'
+          audit="$RUNNER_TEMP/home-visual-audit"
+          mkdir -p "$audit"
+          audit_sha=3831dab3c1f893e712bb749f9abc4770c851240e
+          git fetch --no-tags --depth=1 origin "$audit_sha"
+          for row in 'audit_api36_home_faction_row.py 41f52f39635b93f3486a2ef2f64d5e29fe3aa5b8' 'audit_api36_home_footer_outline.py cfc1bd41abdd36b590f18663f3e32c4eace2d6e1' 'audit_api36_safe_content_home_anchor.py 996edc18ae7c0f93129b5026206a277266e6c840'; do
+            read -r file blob <<< "$row"
+            git show "$audit_sha:tools/$file" > "$audit/$file"
+            test "$(git hash-object "$audit/$file")" = "$blob"
+          done
+          for row in 'original 16719299960 15528a938f149f99ebb985dde3fa003a4d70a0cc77fdbe893989e89743664c42' 'clipped 16786474973 57a0292c86144be83084947ac10dd4c6f0ba156827f9691731110c2b46065053' 'corrected 16792527895 1e0d807ec2217356810719ab1c90c7a6da4f5f9288439762f89d08f16b1f92f1'; do
+            read -r name id hash <<< "$row"
+            curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$audit/$name.zip"
+            printf '%s  %s\n' "$hash" "$audit/$name.zip" | sha256sum -c -
+            unzip -tq "$audit/$name.zip"
+          done
+          printf 'PYTHONPATH=%s\nTARVOKA_QA_HOME_REFERENCE=%s\n' "$audit" "$audit/original.zip" >> "$GITHUB_ENV"
+          PYTHONPATH="$audit:tools/qa" python3 - "$audit" <<'PY' | tee artifacts/pending_orders/home-visual-host-tests.txt
+          import sys,zipfile
+          from pathlib import Path
+          import android_safe_home_visual as a
+          p=Path(sys.argv[1]);ref=a.reference(p/"original.zip")
+          with zipfile.ZipFile(p/"clipped.zip") as z: bad=z.read("pending_orders/android/launch.png")
+          with zipfile.ZipFile(p/"corrected.zip") as z: good=z.read("android/initial.png")
+          assert a.inspect(ref,good,1014,[2096,76])["faction_row"]["faction_row_pass"]
+          for raw,bar,point in ((bad,1014,[2096,76]),(good,1000,[2096,76]),(good,1014,[100,100])):
+              try:a.inspect(ref,raw,bar,point)
+              except ValueError as exc:print("PASS reject",str(exc))
+              else:raise AssertionError("invalid home input accepted")
+          print("PASS actual historical corrected home fixture; no input executed")
+          PY
+          sha256sum "$audit"/*.py tools/qa/android_safe_home_visual.py > artifacts/pending_orders/home-visual-source.sha256
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - name: Real pending order and edge gesture with visible navigation bar
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          TARVOKA_QA_EXPECTED_SDK: '36'
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: |
+            set -e
+            adb shell getprop ro.build.version.sdk | tr -d '\r' | tee artifacts/api36-device/sdk.txt | grep -Fx 36
+            adb shell settings get secure navigation_mode | tr -d '\r' | tee artifacts/api36-device/navigation-mode.txt | grep -Fx 2
+            adb shell getprop ro.product.cpu.abilist > artifacts/api36-device/abi.txt
+            adb shell getconf PAGE_SIZE > artifacts/api36-device/page-size.txt
+            python3 tools/qa/android_pending_order_trial.py lifecycle-input/TARVOKA-playable-emulator-qa.apk lifecycle-input/pending-reference.json artifacts/pending_orders/android --cancel-with-edge --expected-sdk 36 --safe-layout-proof --home-visual-reference "$TARVOKA_QA_HOME_REFERENCE"
+      - name: Independently replay original game contract, 42 bar and 18 tactical geometry phases
+        run: |
+          set -euo pipefail
+          python3 tools/qa/audit_android_pending_order.py lifecycle-input/TARVOKA-playable-emulator-qa.apk lifecycle-input/pending-reference.json artifacts/pending_orders/android --cancel-with-edge --require-trace --expected-sdk 36 | tee artifacts/pending_orders/archive-replay.json
+          python3 tools/qa/android_nav_visible_guard.py --replay artifacts/pending_orders/android | tee artifacts/pending_orders/nav-visible-replay.json
+          python3 tools/qa/audit_android_safe_hud_runtime.py --root artifacts/pending_orders/android --bars artifacts/pending_orders/nav-visible-replay.json | tee artifacts/pending_orders/safe-hud-runtime.json
+          python3 tools/qa/android_safe_hud_phase_proof.py --root artifacts/pending_orders/android | tee artifacts/pending_orders/safe-hud-phase-replay.json
+          python3 tools/qa/android_safe_home_visual.py --root artifacts/pending_orders/android --reference "$TARVOKA_QA_HOME_REFERENCE" | tee artifacts/pending_orders/safe-home-visual-replay.json
+          python3 -c 'import json; from pathlib import Path; r=json.loads(Path("artifacts/pending_orders/safe-home-visual-replay.json").read_text()); assert r["home_visual_pass"] and r["home_frames_checked"]==4 and not r["production_approved"]'
+          python3 -c 'import json; from pathlib import Path; r=json.loads(Path("artifacts/pending_orders/safe-hud-phase-replay.json").read_text()); assert r["status"]=="PASS" and r["phases"]==18 and r["production_approved"] is False'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unified-safe-runtime-replay-evidence
+          path: |
+            artifacts/pending_orders/
+            artifacts/api36-device/
+          retention-days: 14
