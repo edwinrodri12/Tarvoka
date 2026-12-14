@@ -1,0 +1,57 @@
+name: TARVOKA battle marker calibration audit
+on:
+  push:
+    branches: ['audit/release-readiness-20261213']
+    paths:
+      - 'tools/audit_api36_battle_marker_calibration.py'
+      - '.github/workflows/api36-battle-marker-calibration.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Calibrate authenticated historical raster and reject changed marker layouts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/battle-calibration"
+          mkdir -p "$out/evidence"
+          git rev-parse HEAD > "$out/evidence/auditor-commit.txt"
+          sha256sum tools/audit_api36_battle_marker_calibration.py .github/workflows/api36-battle-marker-calibration.yml > "$out/evidence/source.sha256"
+          python3 -m pip install opencv-python-headless==4.13.0.92 numpy==2.3.5 Pillow==12.3.0
+          curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16786474973/zip" -o "$out/reference.zip"
+          printf '%s  %s\n' 57a0292c86144be83084947ac10dd4c6f0ba156827f9691731110c2b46065053 "$out/reference.zip" | sha256sum -c -
+          python3 -m py_compile tools/audit_api36_battle_marker_calibration.py
+          python3 tools/audit_api36_battle_marker_calibration.py "$out/reference.zip" > "$out/evidence/battle-calibration.json"
+          python3 - "$out" <<'PY'
+          import json,sys
+          from pathlib import Path
+          p=Path(sys.argv[1])/'evidence'
+          r=json.loads((p/'battle-calibration.json').read_text())
+          assert r['tests']==6 and len(r['negative_rejections'])==4
+          assert r['original']['scale']==1 and r['original']['max_residual_px']==0
+          assert abs(r['synthetic_fit']['scale']-.94)<.005 and r['synthetic_fit']['max_residual_px']<2
+          assert all(not row[k] for row in (r['original'],r['synthetic_fit']) for k in ('input_authorized','hitbox_certified','battle_state_certified','runtime_certified','production_approved'))
+          print('PASS historical marker identities and synthetic reflow, no runtime certification')
+          PY
+          printf x >> "$out/reference.zip"
+          if python3 tools/audit_api36_battle_marker_calibration.py "$out/reference.zip" > "$out/evidence/negative-archive.txt" 2>&1; then exit 1; fi
+          grep -F 'Reference archive SHA mismatch' "$out/evidence/negative-archive.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: battle-marker-calibration
+          path: ${{ runner.temp }}/battle-calibration/evidence
+          if-no-files-found: error
+          retention-days: 14
