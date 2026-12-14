@@ -81,6 +81,7 @@ jobs:
             backport-4k|backport-16k) V=backport; PIN=7749eef65599ca7f173898cd820f983c7238391b7f83fa9b3471b0248befa5e6 ;;
             *) exit 2 ;;
           esac
+          # Explicit 4096 MiB guest and provisioned launcher barrier; same immutable APK pair.
           bash tools/qa/run_android_x86_page_scenario.sh "$SCENARIO" "$RUNNER_TEMP/x86-pair/$V-experimental.apk" "$RUNNER_TEMP/x86-pair/battle-reference.json" "$PIN" "$RUNNER_TEMP/x86-runtime/scenario"
       - uses: actions/upload-artifact@v4
         if: always()
