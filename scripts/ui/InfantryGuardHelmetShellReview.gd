@@ -10,7 +10,9 @@ const Trim=preload("res://scripts/ui/InfantryGuardHelmetTrim.gd")
 const FLAG: String="tarvoka_guard_helmet_shell_review"
 const BAND: String="V3_IdentidadFrenteCascoMapa"
 const LEGACY: String="V2_FaccionCasco"
-const SEGMENTS: int=20
+const SEGMENTS: int=32
+const TRIANGLES: int=SEGMENTS*16
+const CORNERS: int=TRIANGLES*3
 const PROFILE: Array[Vector3]=[
     Vector3(0.22,0.16,0.21),Vector3(0.272,0.22,0.262),
     Vector3(0.29,0.30,0.287),Vector3(0.29,0.42,0.30),
@@ -84,7 +86,7 @@ static func build(bounds: AABB)->ArrayMesh:
         _emit(st,bottom,points[0][i],points[0][j],Vector3.DOWN,Vector3.DOWN,Vector3.DOWN,Vector3.DOWN)
         _emit(st,top,points[last][i],points[last][j],Vector3.UP,normals[last][i],normals[last][j],Vector3.UP)
     var mesh: ArrayMesh=st.commit()
-    if mesh==null or mesh.get_faces().size()!=960 or not Face._same_bounds(bounds,mesh.get_aabb()):
+    if mesh==null or mesh.get_faces().size()!=CORNERS or not Face._same_bounds(bounds,mesh.get_aabb()):
         return null
     return mesh
 
