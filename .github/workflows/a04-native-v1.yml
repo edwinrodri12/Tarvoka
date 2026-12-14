@@ -164,6 +164,24 @@ jobs:
           sheet(studio_entries,review/'studio.png')
           r['review_png_sha256']={name:hashlib.sha256((review/name).read_bytes()).hexdigest() for name in ['angles.png','actions_damage.png','factions.png','studio.png']}
           r['studio_png_sha256']=studio_frames
+          fall=studio/'fall'
+          fall_frames={}
+          fall_images=[]
+          for phase in (0,50,100):
+              name=f'fall_{phase}.png'
+              file=fall/name
+              with Image.open(file) as im:
+                  assert im.format=='PNG' and im.size==(960,720)
+                  rgb=im.convert('RGB')
+                  assert len(rgb.resize((160,120)).quantize(colors=64).getcolors())>=8
+                  fall_images.append(rgb)
+              fall_frames[name]=hashlib.sha256(file.read_bytes()).hexdigest()
+          assert set(fall_frames)=={x.name for x in fall.glob('*.png')}
+          for a,b in combinations(range(3),2):
+              assert sum(max(v)>=12 for v in ImageChops.difference(fall_images[a],fall_images[b]).getdata())>=35,('fall',a,b)
+          sheet([(f'fall {phase}%',im) for phase,im in zip((0,50,100),fall_images)],review/'fall.png')
+          r['studio_fall_png_sha256']=fall_frames
+          r['review_png_sha256']['fall.png']=hashlib.sha256((review/'fall.png').read_bytes()).hexdigest()
           r['studio_raster_verified']=True
           (p/'receipt.json').write_text(json.dumps(r,indent=2)+'\n')
           print('PASS A04 real raster evidence:',len(frames),'PNG')
