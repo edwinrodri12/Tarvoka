@@ -83,6 +83,8 @@ async function main(){
   const m=JSON.parse(fs.readFileSync(process.env.M08_MANIFEST||'build/web/studio-version.json','utf8'));
   const expected=identity(m,p=>fs.readFileSync(path.join(process.env.M08_SOURCE_ROOT||process.cwd(),p)));
   if(process.env.EXPECTED_SOURCE&&m.source_commit!==process.env.EXPECTED_SOURCE)throw Error('M08 source commit differs');
+  if(process.env.EXPECTED_BUNDLE&&m.bundle_sha256!==process.env.EXPECTED_BUNDLE)throw Error('M08 expected bundle differs');
+  if(process.env.M08_REQUIRE_PUBLIC_MENU==='1'&&m.m08_status!=='EN REVISION')throw Error('M08 production status differs');
   const manifestURL=new URL('studio-version.json',base);manifestURL.searchParams.set('rev',m.source_commit);
   const response=await fetch(manifestURL,{cache:'no-store',signal:AbortSignal.timeout(45000)});
   if(!response.ok||identity(await response.json())!==expected)throw Error('M08 served manifest differs');
@@ -119,6 +121,15 @@ async function main(){
           checkModel(returned.after.model,0);
           if(!returned.after.usv||returned.after.model_id===initial.model_id)throw Error('M08 manual rebuild did not replace actor');
           manual={route:['m08_usv','apc','m08_usv'],viewport_id:initial.viewport_id,initial:initial.model_id,returned:returned.after.model_id,focus:[bastion.focusPath,returned.focusPath],passed:true};
+        }
+        if(process.env.M08_REQUIRE_PUBLIC_MENU==='1'){
+          const menu=page.locator('#tarvoka-a02-compact-nav'),summary=menu.locator('summary');
+          if(await menu.count()!==1||await menu.getAttribute('open')!==null||!(await summary.isVisible()))throw Error('M08 compact navigation missing');
+          await summary.click();
+          const link=menu.locator('#tarvoka-engineer-build a[href="?unidad=m08"]');
+          if(await link.count()!==1||!(await link.isVisible())||(await link.innerText())!=='M08 Dron naval V1.4')throw Error('M08 versioned menu link missing');
+          await summary.click();
+          if(await menu.getAttribute('open')!==null||await link.isVisible())throw Error('M08 compact menu did not close');
         }
         await page.waitForTimeout(500);
         const shot=await page.screenshot({path:path.join(out,'m08-'+width+'-D'+stage+'.png')});
