@@ -1,0 +1,155 @@
+name: TARVOKA root padding exact APK calibrated tactical trial
+on:
+  push:
+    branches: ['qa/api36-root-padding-calibrated-tactical-20261214']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  tactical:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          ref: f6a2745f1fee8a1300eb21067c293535a59fa144
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 8eba019f802b48f0da1a0a11f351af0604b67e7b
+          path: auditor
+          persist-credentials: false
+      - name: Authenticate existing APK, measured calibration and exact historic phase images
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/root_tactical lifecycle-input
+          fetch() {
+            curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$1/zip" -o "$RUNNER_TEMP/$2.zip"
+            printf '%s  %s\n' "$3" "$RUNNER_TEMP/$2.zip" | sha256sum -c -
+            unzip -tq "$RUNNER_TEMP/$2.zip"
+          }
+          fetch 16792945973 root-apk 4d48e1726b64c7b96207e99faa917303649b9f7e35cf884f6d16a8308468447d
+          fetch 16786474973 history 57a0292c86144be83084947ac10dd4c6f0ba156827f9691731110c2b46065053
+          fetch 16798646759 calibration 78a255ee3d949cdce52e7835c09b6885b11e72223fffdbb6726bdffb84790c4d
+          unzip -q "$RUNNER_TEMP/root-apk.zip" -d lifecycle-input
+          (cd lifecycle-input && sha256sum -c apk.sha256 && sha256sum -c pending-reference.sha256 && sha256sum -c battle-reference.sha256)
+          test "$(cat lifecycle-input/source_commit.txt)" = f6a2745f1fee8a1300eb21067c293535a59fa144
+          python3 candidate/tools/qa/android_source_manifest.py verify lifecycle-input/main-source.sha256 --root candidate
+          git diff --name-only 5ba0b4fab73526f6ff5b3bc3c8170b90fb680f10 HEAD > artifacts/root_tactical/harness-delta.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          assert set(Path("artifacts/root_tactical/harness-delta.txt").read_text().splitlines())=={"tools/qa/android_root_padding_tactical.py",".github/workflows/api36-root-padding-calibrated-tactical.yml"}
+          PY
+          cp lifecycle-input/{source_commit.txt,main-source.sha256,apk.sha256,pending-reference.sha256,pending-reference.json} artifacts/root_tactical/
+          git rev-parse HEAD > artifacts/root_tactical/harness-commit.txt
+          git -C auditor rev-parse HEAD > artifacts/root_tactical/auditor-commit.txt
+          sha256sum tools/qa/android_root_padding_tactical.py auditor/tools/audit_api36_{end_turn_outline,unit_card_outline,battle_marker_calibration}.py > artifacts/root_tactical/harness.sha256
+          python3 -m pip install Pillow==12.3.0 numpy==2.3.5 opencv-python-headless==4.13.0.92
+          python3 -m py_compile tools/qa/android_root_padding_tactical.py
+          PYTHONPATH=tools/qa:auditor/tools python3 - "$RUNNER_TEMP" <<'PY' | tee artifacts/root_tactical/host-fixtures.txt
+          import io,sys,zipfile,json
+          from pathlib import Path
+          from PIL import Image
+          import cv2,numpy as np
+          import android_root_padding_tactical as a
+          import audit_api36_end_turn_outline as end
+          import audit_api36_unit_card_outline as unit
+          p=Path(sys.argv[1])
+          def encode(arr):
+              b=io.BytesIO();Image.fromarray(arr).save(b,format="PNG");return b.getvalue()
+          with zipfile.ZipFile(p/"history.zip") as old,zipfile.ZipFile(p/"calibration.zip") as live:
+              actual=live.read("android/battle-calibration.png")
+              home=live.read("android/home.png")
+              assert a.guard_frame("home",home,old.read(a.P+"home-before.png"),a.HOME,end,unit)["home"]["physical"]==a.HOME
+              result=a.guard_frame("end_initial",actual,old.read(a.P+"end_initial-before.png"),a.END,end,unit)
+              assert result["end_turn"]["outline_clearance_px"]==29
+              print("PASS exact actual measured menu and battle controls")
+              for name in a.POINTS:
+                  if name in ("home","home_cold","end_initial"):continue
+                  raw=old.read(a.P+name+"-before.png")
+                  a.map_guard(encode(a.transform(a.rgb(raw))),raw,a.POINTS[name])
+              print("PASS ten synthetic phase raster projections")
+              def reject(name,fn):
+                  try:fn()
+                  except ValueError as exc:print("PASS reject",name,str(exc))
+                  else:raise AssertionError(name)
+              reject("wrong home",lambda:a.guard_frame("home",actual,home,a.HOME,end,unit))
+              reject("wrong initial tap",lambda:a.guard_frame("end_initial",actual,old.read(a.P+"end_initial-before.png"),[2106,1004],end,unit))
+              ref=old.read(a.P+"end_initial-before.png")
+              moved=np.roll(a.rgb(actual),25,axis=1)
+              reject("camera translation",lambda:a.map_guard(encode(moved),ref,a.POINTS["select_a"]))
+              patch=a.rgb(actual);x,y=a.POINTS["select_a"];patch[y-30:y+30,x-30:x+30]=0
+              reject("target removed",lambda:a.map_guard(encode(patch),ref,a.POINTS["select_a"]))
+          ref=a.calibrated_reference(Path("lifecycle-input/pending-reference.json"),p/"calibration.zip",p/"calibrated-fixture.json")
+          assert ref["states_unchanged"]
+          print("PASS original states preserved, only measured physical reference points changed")
+          PY
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - name: Real calibrated pending orders, gesture and save-state contract
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          PYTHONPATH: tools/qa:auditor/tools
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: python3 tools/qa/android_root_padding_tactical.py lifecycle-input/TARVOKA-playable-emulator-qa.apk lifecycle-input/pending-reference.json "$RUNNER_TEMP/history.zip" "$RUNNER_TEMP/calibration.zip" artifacts/root_tactical/trial
+      - name: Independently replay original save contract, bars and all visual pre-dispatch receipts
+        run: |
+          set -euo pipefail
+          dir=artifacts/root_tactical/trial
+          python3 tools/qa/audit_android_pending_order.py lifecycle-input/TARVOKA-playable-emulator-qa.apk "$dir/calibrated-reference.json" "$dir/android" --cancel-with-edge --require-trace --expected-sdk 36 > "$dir/archive-replay.json"
+          python3 tools/qa/android_nav_visible_guard.py --replay "$dir/android" > "$dir/nav-replay.json"
+          PYTHONPATH=tools/qa:auditor/tools python3 - "$dir" "$RUNNER_TEMP/history.zip" <<'PY' | tee "$dir/visual-replay.json"
+          import json,sys,zipfile
+          from pathlib import Path
+          import android_root_padding_tactical as a
+          import audit_api36_end_turn_outline as end
+          import audit_api36_unit_card_outline as unit
+          p=Path(sys.argv[1]);pre=p/"predispatch";root=p/"android"
+          receipt=json.loads((root/"pending-order-receipt.json").read_text())
+          assert receipt["status"]=="PASS" and receipt["edge_callback_count"]==1
+          rows={}
+          with a.checked(Path(sys.argv[2]),a.OLD_ZIP) as z:
+              old=json.loads(z.read(a.P+"pending-order-receipt.json"))
+              assert receipt["states"]==old["states"] and receipt["checkpoints"]==old["checkpoints"]
+              for n in set(receipt["states"])|set(receipt["checkpoints"]):
+                  assert (root/(n+".json")).read_bytes()==z.read(a.P+n+".json")
+              for name in a.trial.POINTS:
+                  action=json.loads((root/(name+"-tap.json")).read_text())
+                  row=json.loads((pre/(name+".json")).read_text())
+                  raw=(pre/(name+".png")).read_bytes()
+                  assert row["name"]==name and row["pid"]==action["pid"] and row["physical"]==action["physical"]
+                  assert row["png_sha256"]==a.sha(raw)
+                  for suffix,key in (("-focus.json","focus_sha256"),("-focus-after.json","focus_after_sha256")):
+                      data=(pre/(name+suffix)).read_bytes();assert a.sha(data)==row[key]
+                      f=json.loads(data);assert f["pid"]==action["pid"]
+                      a.back.require_foreground(f,a.trial.qa.PKG+"/com.godot.game.GodotApp")
+                      a.nav.check(f["windows"],action)
+                  assert row["visual"]==a.guard_frame(name,raw,z.read(a.P+name+"-before.png"),action["physical"],end,unit)
+                  rows[name]=row
+          assert len(rows)==14
+          print(json.dumps({"scope":"sampled root-padding tactical emulator proof","apk_sha256":a.APK,"visual_dispatches":rows,"save_checkpoints_byte_identical":15,"full_ui_certified":False,"hardware_certified":False,"production_approved":False},indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: root-padding-calibrated-tactical-evidence
+          path: artifacts/root_tactical/
+          if-no-files-found: error
+          retention-days: 14
