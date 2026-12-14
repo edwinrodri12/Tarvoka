@@ -1,0 +1,67 @@
+name: TARVOKA same unified APK normal and offline archive parity
+on:
+  push:
+    branches: ['audit/release-readiness-20261213']
+    paths:
+      - 'tools/audit_api36_unified_offline_pair.py'
+      - '.github/workflows/api36-unified-offline-pair.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Independently replay exact unified archives
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          git rev-parse HEAD > evidence/source_commit.txt
+          python3 -m pip install Pillow==12.3.0
+          for row in 'normal 16802265852' 'offline 16801738363'; do
+            read -r name id <<< "$row"
+            curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$RUNNER_TEMP/$name.zip"
+          done
+          python3 -m py_compile tools/audit_api36_unified_offline_pair.py
+          python3 tools/audit_api36_unified_offline_pair.py "$RUNNER_TEMP/normal.zip" "$RUNNER_TEMP/offline.zip" > evidence/unified-offline-pair.json
+          PYTHONPATH=tools python3 - "$RUNNER_TEMP" <<'PY' | tee evidence/negative-tests.txt
+          import json,sys,zipfile
+          from pathlib import Path
+          import audit_api36_unified_offline_pair as a
+          p=Path(sys.argv[1]);r=json.loads(Path("evidence/unified-offline-pair.json").read_text())
+          assert len(r["accepted_frame_hashes_identical"])==12 and len(r["action_frames_identical"])==27
+          assert r["sampled_offline_boundaries"]==68 and r["empty_network_inventory_boundaries"]==67
+          assert r["home_visual_pass"] and not r["continuous_network_attestation"] and not r["production_approved"]
+          def reject(name,fn):
+              try:fn()
+              except ValueError as e:print("PASS reject",name,str(e))
+              else:raise AssertionError(name)
+          reject("swapped archives",lambda:a.audit(p/"offline.zip",p/"normal.zip"))
+          bad=p/"mutated.zip";bad.write_bytes((p/"offline.zip").read_bytes()+b"x")
+          reject("mutated archive",lambda:a.audit(p/"normal.zip",bad))
+          with zipfile.ZipFile(p/"offline.zip") as z:
+              sample=json.loads(z.read(a.P+"offline-network/before-install.json"))
+          for name,altered in (
+              ("wifi enabled",dict(sample,wifi="1")),
+              ("default network",dict(sample,connectivity=sample["connectivity"].replace("Active default network: none","Active default network: 100"))),
+              ("assigned address",dict(sample,connectivity=sample["connectivity"].replace("LinkAddresses: [ ]","LinkAddresses: [ 192.0.2.1/24 ]",1))),
+              ("assigned route",dict(sample,connectivity=sample["connectivity"].replace("Routes: [ ]","Routes: [ 0.0.0.0/0 ]",1))),
+              ("validated agent",dict(sample,connectivity=sample["connectivity"].replace("Capabilities: NOT_METERED","Capabilities: VALIDATED&NOT_METERED",1)))):
+              reject(name,lambda:a.network_sample(json.dumps(altered).encode()))
+          PY
+          sha256sum tools/audit_api36_unified_offline_pair.py .github/workflows/api36-unified-offline-pair.yml > evidence/source.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unified-offline-pair
+          path: evidence/
+          retention-days: 14
