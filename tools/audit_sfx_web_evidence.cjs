@@ -41,6 +41,17 @@ function requireCompositor(r,action,gesture,read){
   assert(trace.frames.every(f=>Number.isFinite(f.ms)&&f.ms>=c.dispatch_ms&&f.ms<=c.completed_ms&&/^[a-f0-9]{64}$/.test(f.frame)&&Number.isSafeInteger(f.changed_pixels)&&f.changed_pixels>=0&&Number.isSafeInteger(f.warm_changed_pixels)&&f.warm_changed_pixels>=0&&f.warm_changed_pixels<=f.changed_pixels),'invalid compositor candidates');
   assert(trace.frames.some(f=>f.frame===frame.frame&&f.ms===c.ms&&f.changed_pixels===r.pixelProof[action].changed_pixels&&f.warm_changed_pixels===r.pixelProof[action].warm_changed_pixels),'selected compositor frame not in gesture trace');
   assert.equal(Math.max(...trace.frames.map(f=>f.changed_pixels)),r.pixelProof[action].changed_pixels,'selected frame not maximal in gesture');
+  const raw=read(r.alias+'-'+action+'-native-history.json');
+  assert.equal(digest(raw),frame.native_history_sha256,'native history digest mismatch');
+  const native=JSON.parse(raw);
+  for(const k of ['dispatch_ms','completed_ms','serial'])assert.equal(native[k],c[k],'native history '+k);
+  assert(native.history&&native.history.overflow===false&&Array.isArray(native.history.rows)&&native.history.rows.length<=4096,'invalid native history inventory');
+  const rows=native.history.rows.filter(s=>s.serial===c.serial&&s.action===gesture.key&&s.ms>=c.dispatch_ms&&s.ms<=c.completed_ms);
+  assert(rows.length&&rows.every((s,i)=>Number.isSafeInteger(s.ms)&&(!i||s.ms>=rows[i-1].ms)&&s.actor===r.entry.actor&&s.stage===gesture.stage&&s.lod===gesture.lod&&['playing','wake','attack','impact','foam'].every(k=>typeof s[k]==='boolean')),'invalid native phase scope');
+  const phase=s=>s.playing===true&&(action==='move'?s.wake===true:action==='attack'?s.attack===true:s.impact===true&&s.foam===true);
+  const first=rows.findIndex(phase);
+  assert(first>=0&&rows.slice(first+1).some(s=>s.playing===false),'native action lacks observed phase and completion');
+  assert.equal(rows.filter(phase).length,frame.native_phase_samples,'native phase sample count differs');
 }
 function audit(receipt,manifest,read){
   assert.equal(receipt.audioOnly,true,'not a focused audio receipt');
@@ -86,7 +97,7 @@ function selfTest(){
   const manifest={source_commit:'a'.repeat(40),bundle_sha256:'b'.repeat(64),m02_source_sha256:'c'.repeat(64),m02_revision:'1.4.6'};
   const files=new Map(),receipt={audioOnly:true,manifest,reports:[],tapTrace:[]};
   for(const [alias,width,height,touch] of views){
-    const r={alias,width,height,touch,entry:{role:'missile_boat',revision:'1.4.6'},audio:{},audio_hashes:{},frames:{},pixelProof:{}};
+    const r={alias,width,height,touch,entry:{role:'missile_boat',revision:'1.4.6',actor:'boat'},audio:{},audio_hashes:{},frames:{},pixelProof:{}};
     for(const action of actions){
       const sound=['move','attack','impact'].includes(action);
       const raw={schema:2,mode:'worklet',taps:1,contexts:[{state:'running',rate:48000}],errors:[],overflow:false,samples:Array.from({length:10},(_,i)=>({ms:i*20,peak:sound?.1:0,rms:sound?.01:0,runningTaps:1}))};
@@ -102,10 +113,14 @@ function selfTest(){
           const proof={changed_pixels:35,warm_changed_pixels:35};r.pixelProof[action]=proof;
           r.frames[action].compositor={ms,dispatch_ms,ack_ms,completed_ms,serial,candidate_count:1};
           files.set(name+'-compositor.json',Buffer.from(JSON.stringify({dispatch_ms,ack_ms,completed_ms,serial,frames:[{ms,frame:digest(frame),...proof}]})));
+          const phase={ms,serial,action:'m02_'+action,actor:'boat',stage:0,lod:13,playing:true,wake:action==='move',attack:action==='attack',impact:action==='impact',foam:action==='impact'};
+          const history=Buffer.from(JSON.stringify({dispatch_ms,completed_ms,serial,history:{overflow:false,rows:[phase,{...phase,ms:completed_ms,playing:false,wake:false,attack:false,impact:false,foam:false}]}}));
+          files.set(name+'-native-history.json',history);
+          r.frames[action].native_history_sha256=digest(history);r.frames[action].native_phase_samples=1;
         }
       }
     }
-    keys.forEach((key,before)=>receipt.tapTrace.push({alias,touch,key,result:'confirmed',before,after:{serial:before+1,action:key},selected:{canvas:true},dispatch_ms:(before+1)*100,ack_ms:(before+1)*100+5}));receipt.reports.push(r);
+    keys.forEach((key,before)=>receipt.tapTrace.push({alias,touch,key,result:'confirmed',before,after:{serial:before+1,action:key},selected:{canvas:true},stage:0,lod:13,dispatch_ms:(before+1)*100,ack_ms:(before+1)*100+5}));receipt.reports.push(r);
   }
   const read=name=>{assert(files.has(name),'missing '+name);return files.get(name);};
   const mutate=(fn,pattern)=>{const copy=structuredClone(receipt);fn(copy);assert.throws(()=>audit(copy,manifest,read),pattern);};
@@ -129,7 +144,19 @@ function selfTest(){
     if(name!=='m02-move-compositor.json')return read(name);
     const t=JSON.parse(read(name));t.frames[0].frame='0'.repeat(64);return Buffer.from(JSON.stringify(t));
   }),/selected compositor frame not in gesture trace/);
-  console.log('PASS focused Web evidence replay: 17 contract cases (synthetic fixtures only)');
+  mutate(r=>r.reports[0].frames.impact.native_phase_samples=2,/sample count/);
+  mutate(r=>r.reports[0].frames.impact.native_history_sha256='0'.repeat(64),/native history digest/);
+  const altered=(edit,pattern)=>{
+    const copy=structuredClone(receipt),name='m02-impact-native-history.json';
+    const v=JSON.parse(read(name));edit(v);
+    const raw=Buffer.from(JSON.stringify(v));copy.reports[0].frames.impact.native_history_sha256=digest(raw);
+    assert.throws(()=>audit(copy,manifest,n=>n===name?raw:read(n)),pattern);
+  };
+  altered(v=>v.history.rows[0].foam=false,/lacks observed phase/);
+  altered(v=>v.history.rows[0].serial=2,/lacks observed phase/);
+  altered(v=>v.history.rows[0].actor='other',/invalid native phase scope/);
+  altered(v=>v.history.rows.pop(),/lacks observed phase/);
+  console.log('PASS focused Web evidence replay: 23 contract cases (synthetic fixtures only)');
 }
 if(require.main===module){
   if(process.argv.includes('--self-test'))selfTest();
