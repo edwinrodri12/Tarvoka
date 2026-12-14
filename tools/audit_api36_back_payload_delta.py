@@ -91,16 +91,19 @@ def verify_audio(data, archived):
          "Unexpected audio runtime certification")
     with zipfile.ZipFile(io.BytesIO(data["unsigned"])) as aab, zipfile.ZipFile(io.BytesIO(data["apk"])) as apk:
         expected=set()
+        serialized={}
         for name,clip in verified["clips"].items():
             for path in (clip["target"],f"assets/assets/audio/v1/{name}.wav.import"):
                 member="installTime/"+path
                 need(aab.read(member)==apk.read(path),"AAB/APK audio bytes differ: "+path)
                 expected.add(member)
+            serialized[name]={"sample":normalized_sample(apk.read(clip["target"])),
+                              "import":normalized_import(apk.read(f"assets/assets/audio/v1/{name}.wav.import"))}
         actual={n for n in aab.namelist() if
                 (n.startswith("installTime/assets/assets/audio/v1/") and n.endswith(".wav.import")) or
                 (n.startswith("installTime/assets/.godot/imported/") and n.endswith(".sample"))}
         need(actual==expected,"Unexpected AAB audio inventory")
-    return verified
+    return verified,serialized
 
 
 def compare_audio(previous,back):
@@ -155,7 +158,10 @@ def inspect(previous,back):
         delta=compare(inventory(old),inventory(new))
     need(delta["paths"]==1439 and delta["game_assets"]==1326 and delta["game_assets_regenerated"]==600,
          "Unexpected exact archived counts")
-    audio=compare_audio(verify_audio(a,old_audio),verify_audio(b,new_audio))
+    previous_audio,previous_serialized=verify_audio(a,old_audio)
+    back_audio,back_serialized=verify_audio(b,new_audio)
+    audio=compare_audio(previous_audio,back_audio)
+    audio["serialized_resource_parity"]=compare_serialization(previous_serialized,back_serialized)
     results={}
     for role,data in (("previous",a),("back",b)):
         streams={k:io.BytesIO(v) for k,v in data.items()}
