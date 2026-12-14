@@ -4402,7 +4402,7 @@ jobs:
           a02_menu = """<script>
           (() => {
             const alias = (new URLSearchParams(location.search).get('unidad') || '').trim().toLowerCase();
-            if (!['m06','submarine','submarino','a02','fpv','destroyer','patrol','a07','fighter','caza','a08','bomber','bombardero','medico','infantry_medic','logistico','infantry_logistic','m01','m07','landing_ship','m08','usv','m04','frigate','fragata','m03','corvette','corbeta','francotirador','sniper','infantry_sniper','g05','ingeniero','infantry_engineer'].includes(alias)) return;
+            if (!['m06','submarine','submarino','a02','fpv','destroyer','patrol','a07','fighter','caza','a08','bomber','bombardero','medico','infantry_medic','logistico','infantry_logistic','m01','m07','landing_ship','m02','missile_boat','lancha_misilera','m08','usv','m04','frigate','fragata','m03','corvette','corbeta','francotirador','sniper','infantry_sniper','g05','ingeniero','infantry_engineer'].includes(alias)) return;
             const navs = [...document.querySelectorAll('nav[aria-label="Navegacion TARVOKA Estudio 3D"]')];
             const badge = document.getElementById('tarvoka-engineer-build');
             if (!badge || !navs.length) return;
@@ -4974,6 +4974,7 @@ jobs:
               if(manifest.m08_revision)aliases.push('m08','usv');
               if(manifest.m04_revision)aliases.push('m04','frigate','fragata');
               if(manifest.m06_revision)aliases.push('m06','submarine','submarino');
+              if(manifest.m02_revision)aliases.push('m02','missile_boat','lancha_misilera');
               for(const alias of aliases){
                 const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1,isMobile:mobile,hasTouch:mobile});
                 try{
