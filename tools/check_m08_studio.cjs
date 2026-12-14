@@ -32,6 +32,63 @@ function checkModel(info,stage){
     Math.max(e.right-e.left,e.bottom-e.top)<.4||e.near<=0||e.min_depth<=e.near||e.max_depth>=e.far||e.max_depth<e.min_depth)
     throw Error('M08 animated envelope clipped');
 }
+function motionPoint(points,label){
+  const p=points?.[label];
+  if(!Array.isArray(p)||p.length!==2||!p.every(x=>Number.isFinite(x)&&x>0&&x<1))throw Error('M08 native motion button unavailable: '+label);
+  return p;
+}
+function viewportDelta(a,b,w,h){
+  if(a.width!==b.width||a.height!==b.height||a.data.length!==a.width*a.height*4||b.data.length!==a.data.length||
+    !Number.isInteger(w)||!Number.isInteger(h)||w<=0||h<=45||w>a.width||h>a.height)throw Error('M08 motion raster bounds');
+  let count=0;
+  for(let y=45;y<h;y++)for(let x=0;x<w;x++){
+    const i=4*(y*a.width+x);
+    if(Math.max(Math.abs(a.data[i]-b.data[i]),Math.abs(a.data[i+1]-b.data[i+1]),Math.abs(a.data[i+2]-b.data[i+2]))>=8)count++;
+  }
+  return count;
+}
+function motionContract(drift,moving,stopped){
+  if(!Number.isInteger(drift)||drift<0||drift>100||moving.length!==3||stopped.length!==2||
+    ![...moving,...stopped].every(n=>Number.isInteger(n)&&n>=0))throw Error('M08 invalid/unstable motion sample');
+  const threshold=Math.max(200,drift*4+100),restore=Math.max(30,drift+20);
+  if(moving.filter(n=>n>=threshold).length<2||stopped.some(n=>n>restore))throw Error('M08 production navigation or stop raster failed: '+JSON.stringify({drift,moving,stopped,threshold,restore}));
+  return {threshold,restore,drift,moving,stopped};
+}
+async function checkProductionMotion(page,info,width,height,out,PNG){
+  // Read-only native geometry plus real canvas input and RGB comparison.
+  // The native signal/phase gate is separate; no JS action API is used.
+  const w=info.viewport_width,h=info.viewport_height;
+  if(!Number.isInteger(w)||!Number.isInteger(h)||w<width*.5||w>width||h!==height)throw Error('M08 production viewport not measurable');
+  const frames=[];
+  async function capture(label){
+    await page.waitForTimeout(300);
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    const bytes=await page.screenshot({path:path.join(out,'m08-'+width+'-motion-'+label+'.png')});
+    const png=PNG.sync.read(bytes);
+    if(png.width!==width||png.height!==height)throw Error('M08 motion screenshot dimensions');
+    frames.push({label,png_sha256:sha(bytes),rgb_sha256:opaqueRgbSha(png)});
+    return png;
+  }
+  async function click(label){
+    const p=motionPoint(info.motion_buttons,label);
+    const box=await page.locator('canvas').first().boundingBox();
+    if(!box||box.width!==width||box.height!==height)throw Error('M08 production motion canvas unavailable');
+    const x=box.x+p[0]*box.width,y=box.y+p[1]*box.height;
+    const n=await page.evaluate(()=>window.__m08ProductionInputs.length);
+    if(width===844)await page.touchscreen.tap(x,y);else await page.mouse.click(x,y);
+    const events=await page.evaluate(n=>window.__m08ProductionInputs.slice(n),n);
+    const type=width===844?'touchstart':'mousedown';
+    if(!events.some(e=>e.type===type&&e.trusted&&e.target==='CANVAS'&&Math.abs(e.x-x)<=3&&Math.abs(e.y-y)<=3))throw Error('M08 production native input not observed: '+label);
+    return {label,x,y,events};
+  }
+  const idle=await capture('idle'),repeat=await capture('idle-repeat');
+  const drift=viewportDelta(idle,repeat,w,h);
+  const moveInput=await click('Navegar'),moving=[];
+  for(let i=0;i<3;i++)moving.push(viewportDelta(idle,await capture('move-'+i),w,h));
+  const stopInput=await click('Detener'),stopped=[];
+  for(let i=0;i<2;i++)stopped.push(viewportDelta(idle,await capture('stop-'+i),w,h));
+  return {scope:'exact production bundle: real canvas input and viewport RGB; native phase separately gated',viewport_width:w,viewport_height:h,moveInput,stopInput,frames,...motionContract(drift,moving,stopped)};
+}
 function selfTest(){
   const assert=require('node:assert/strict');
   const h=Object.fromEntries(PATHS.map(p=>[p,'a'.repeat(64)]));h[PATHS[0]]=EXPECTED_V17_ART_SHA;
@@ -45,7 +102,17 @@ function selfTest(){
   const info={role:'m08_usv',revision:'1.7',lod:13,stage:0,same_selector:true,same_viewport:true,controls_visible:true,controls_in_quick_panel:true,generic_animation_hidden:true,generic_faction_hidden:true,water_visible:true,factions:9,lod_states:3,damage_states:5,smoke_sprites:4,visible_smoke:false,visible_fire:false,unexpected_alpha:0,water_cutout_meshes:0,wake_visible:false,normal_mapped_meshes:21,visible_meshes:40,frame_points:120,visible_actions:9,min_touch_height:44,viewport_width:800,viewport_height:600,envelope:{left:.05,top:.08,right:.95,bottom:.92,min_depth:5,max_depth:9,near:.05,far:20}};
   checkModel(info,0);checkModel({...info,stage:3,visible_smoke:true,visible_fire:true},3);
   for(const bad of [{revision:'1.3'},{role:'m07_landing'},{stage:3},{lod:8},{same_viewport:false},{same_viewport:'true'},{same_selector:1},{controls_visible:false},{controls_in_quick_panel:'true'},{water_visible:1},{viewport_width:Infinity},{viewport_height:'600'},{unexpected_alpha:1},{water_cutout_meshes:2},{wake_visible:true},{water_cutout_meshes:'0'},{normal_mapped_meshes:0},{smoke_sprites:3},{visible_smoke:true},{visible_fire:true},{min_touch_height:30},{frame_points:0},{envelope:{...info.envelope,left:-.01}},{envelope:{...info.envelope,max_depth:20}}])assert.throws(()=>checkModel({...info,...bad},0));
-  console.log('PASS M08 browser identity/geometry fixtures');
+  const pts={Navegar:[.73,.84],Detener:[.9,.84]};
+  assert.deepEqual(motionPoint(pts,'Navegar'),pts.Navegar);
+  for(const p of [undefined,[.7],[0,.4],[1,.4],[NaN,.5],['.4',.5],[.4,Infinity]])assert.throws(()=>motionPoint({Navegar:p},'Navegar'));
+  const img=()=>({width:16,height:64,data:new Uint8Array(16*64*4)});
+  const a=img(),b=img();b.data[4*(46*16+2)]=9;b.data[4*(46*16+12)]=255;b.data[4*(12*16+2)]=255;
+  assert.equal(viewportDelta(a,b,8,64),1,'ignore sidebar and top strip');
+  assert.throws(()=>viewportDelta(a,b,17,64));
+  assert.throws(()=>viewportDelta(a,b,8,45));
+  assert.equal(motionContract(0,[900,850,0],[0,20]).threshold,200);
+  for(const args of [[0,[0,0,0],[0,0]],[0,[900,0,0],[0,0]],[0,[900,900,900],[31,0]],[101,[900,900,900],[0,0]],[0,[900,900],[0,0]],[0,[900,900,NaN],[0,0]]])assert.throws(()=>motionContract(...args));
+  console.log('PASS M08 browser identity/geometry and motion fixtures');
 }
 async function selectNativeRole(page, target, expectedRole){
   const before=await page.evaluate(()=>window.__tarvokaM08Selector);
@@ -106,7 +173,14 @@ async function main(){
   const reports=[];
   try{
     for(const [width,height,alias] of [[1280,720,'m08'],[844,390,'usv']]){
-      const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1});
+      const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1,hasTouch:width===844});
+      await page.addInitScript(()=>{
+        window.__m08ProductionInputs=[];
+        for(const type of ['touchstart','mousedown'])document.addEventListener(type,e=>{
+          const t=e.changedTouches?.[0]||e;
+          window.__m08ProductionInputs.push({type,trusted:e.isTrusted,target:e.target.tagName,x:t.clientX,y:t.clientY});
+        },{capture:true,passive:true});
+      });
       const errors=[];
       page.on('pageerror',e=>errors.push(String(e)));
       page.on('console',msg=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render|Shader compilation failed|Shader error/.test(msg.text()))errors.push(msg.text())});
@@ -117,7 +191,7 @@ async function main(){
         await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:60000});
         await page.waitForFunction(stage=>window.__tarvokaM08Entry?.stage===stage,stage,{timeout:180000});
         const direct=await page.evaluate(()=>window.__tarvokaM08Entry);checkModel(direct,stage);
-        let manual=null;
+        let manual=null,motion=null,motionInfo=null;
         if(stage===0){
           await page.waitForFunction(()=>window.__tarvokaM08Selector?.usv===true,null,{timeout:15000});
           const initial=await page.evaluate(()=>window.__tarvokaM08Selector);
@@ -126,6 +200,7 @@ async function main(){
           if(bastion.after.usv)throw Error('M08 preview not released');
           const returned=await selectNativeRole(page,initial.usv_index,'m08_usv');
           checkModel(returned.after.model,0);
+          motionInfo=returned.after.model;
           if(!returned.after.usv||returned.after.model_id===initial.model_id)throw Error('M08 manual rebuild did not replace actor');
           manual={route:['m08_usv','apc','m08_usv'],viewport_id:initial.viewport_id,initial:initial.model_id,returned:returned.after.model_id,focus:[bastion.focusPath,returned.focusPath],passed:true};
         }
@@ -138,19 +213,20 @@ async function main(){
           await summary.click();
           if(await menu.getAttribute('open')!==null||await link.isVisible())throw Error('M08 compact menu did not close');
         }
+        if(stage===0)motion=await checkProductionMotion(page,motionInfo,width,height,out,PNG);
         await page.waitForTimeout(500);
         const shot=await page.screenshot({path:path.join(out,'m08-'+width+'-D'+stage+'.png')});
         const png=PNG.sync.read(shot);
         if(png.width!==width||png.height!==height||errors.length)throw Error('M08 framebuffer/errors: '+errors.join('\n'));
         const rgb=opaqueRgbSha(png);pixels.push(rgb);
-        reports.push({source_commit:m.source_commit,bundle_sha256:m.bundle_sha256,width,height,stage,direct,manual,png_sha256:sha(shot),rgb_sha256:rgb,url:page.url(),errors:[...errors]});
+        reports.push({source_commit:m.source_commit,bundle_sha256:m.bundle_sha256,width,height,stage,direct,manual,motion,png_sha256:sha(shot),rgb_sha256:rgb,url:page.url(),errors:[...errors]});
       }
       if(pixels.length!==2||pixels[0]===pixels[1])throw Error('M08 D0 and D3 pixels identical');
       await page.close();
     }
     fs.writeFileSync(path.join(out,'report.json'),JSON.stringify(reports,null,2));
-    console.log('PASS M08 REAL WEBGL: same selector, viewport, V1.7 identity and actual D0/D3 frames',m.source_commit);
+    console.log('PASS M08 REAL WEBGL: same selector, viewport, V1.7 identity, native motion input and D0/D3 frames',m.source_commit);
   }finally{await browser.close()}
 }
-module.exports={identity,checkModel,selfTest};
+module.exports={identity,checkModel,selfTest,motionPoint,viewportDelta,motionContract};
 if(require.main===module){if(process.argv.includes('--self-test'))selfTest();else main().catch(e=>{console.error(e);process.exitCode=1})}
