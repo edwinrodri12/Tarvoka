@@ -1,7 +1,7 @@
 extends PanelContainer
+class_name TarvokaLandscapeArsenal
 
 const SafeMenuExtent = preload("res://scripts/ui/MenuSafeLayout.gd")
-class_name TarvokaLandscapeArsenal
 
 signal close_requested
 

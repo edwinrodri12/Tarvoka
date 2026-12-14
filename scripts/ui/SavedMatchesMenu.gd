@@ -1,7 +1,7 @@
 extends PanelContainer
+class_name TarvokaSavedMatchesMenu
 
 const SafeMenuExtent = preload("res://scripts/ui/MenuSafeLayout.gd")
-class_name TarvokaSavedMatchesMenu
 
 signal back_requested
 signal load_requested(path: String)

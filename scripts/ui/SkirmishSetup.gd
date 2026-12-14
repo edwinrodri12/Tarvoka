@@ -1,7 +1,7 @@
 extends PanelContainer
+class_name TarvokaSkirmishSetup
 
 const SafeMenuExtent = preload("res://scripts/ui/MenuSafeLayout.gd")
-class_name TarvokaSkirmishSetup
 
 signal start_requested(options: Dictionary)
 signal back_requested

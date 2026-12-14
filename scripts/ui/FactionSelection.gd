@@ -1,7 +1,7 @@
 extends PanelContainer
+class_name TarvokaFactionSelection
 
 const SafeMenuExtent = preload("res://scripts/ui/MenuSafeLayout.gd")
-class_name TarvokaFactionSelection
 
 signal back_requested
 signal confirmed(values: Dictionary)

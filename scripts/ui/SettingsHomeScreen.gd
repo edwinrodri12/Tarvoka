@@ -1,7 +1,7 @@
 extends PanelContainer
+class_name TarvokaSettingsHomeScreen
 
 const SafeMenuExtent = preload("res://scripts/ui/MenuSafeLayout.gd")
-class_name TarvokaSettingsHomeScreen
 
 # A standalone, read-only-until-tapped settings dashboard for Home.
 # All real changes use Main.gd's original saved preferences handlers.
