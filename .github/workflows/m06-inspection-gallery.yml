@@ -1,0 +1,92 @@
+name: TARVOKA M06 full-frame inspection gallery
+on:
+  push:
+    branches: [main, 'integration/m06-*']
+    paths:
+      - 'scripts/ui/M06SubmarineV1.gd'
+      - 'tests/test_m06_inspection_gallery.gd'
+      - 'tests/test_m06_resource_budget.gd'
+      - '.github/workflows/m06-inspection-gallery.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/ui/M06SubmarineV1.gd'
+      - 'tests/test_m06_inspection_gallery.gd'
+      - 'tests/test_m06_resource_budget.gd'
+      - '.github/workflows/m06-inspection-gallery.yml'
+  workflow_dispatch:
+concurrency:
+  group: m06-inspection-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  gallery:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install exact Godot renderer
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Capture original full-frame native inspection images
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/m06-gallery
+          godot=/tmp/Godot_v4.3-stable_linux.x86_64
+          "$godot" --headless --editor --path . --import --quit 2>&1 | tee build/qa/m06-gallery/import.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Import failed' build/qa/m06-gallery/import.log; then exit 1; fi
+          timeout 240s xvfb-run -a -s '-screen 0 1600x1200x24' env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m06_inspection_gallery.gd 2>&1 | tee build/qa/m06-gallery/gallery.log
+          grep -F 'PASS M06 GALLERY:' build/qa/m06-gallery/gallery.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/m06-gallery/gallery.log; then exit 1; fi
+          python3 - <<'PY'
+          import hashlib,json,os,re
+          from pathlib import Path
+          from PIL import Image,ImageChops
+          p=Path('build/qa/m06-gallery')
+          r=json.loads((p/'receipt.json').read_text())
+          assert r['source_commit']==os.environ['GITHUB_SHA'] and r['revision']==re.search(r'const REVISION: String = "([0-9.]+)"',Path('scripts/ui/M06SubmarineV1.gd').read_text()).group(1) and r['failures']==0
+          expected={n+'.png' for n in ('front_quarter','rear_quarter','starboard','port','above','underside')}|{f'damage_{n}.png' for n in range(4)}|{f'action_{n}.png' for n in ('move','attack','dive','impact')}
+          assert set(r['frames'])==expected=={f.name for f in p.glob('*.png')}
+          for name in expected:
+              with Image.open(p/name) as im:
+                  assert im.format=='PNG' and im.size==(1440,1080)
+                  rgb=im.convert('RGB')
+                  bg=Image.new('RGB',rgb.size,rgb.getpixel((0,0)))
+                  difference=ImageChops.difference(rgb,bg).point(lambda v:255 if v>=12 else 0)
+                  bounds=difference.getbbox()
+                  assert bounds and bounds[0]>30 and bounds[1]>30 and bounds[2]<1410 and bounds[3]<1050,(name,bounds)
+                  assert (bounds[2]-bounds[0])*(bounds[3]-bounds[1])>35000,(name,bounds)
+              r['frames'][name]['sha256']=hashlib.sha256((p/name).read_bytes()).hexdigest()
+              r['frames'][name]['actual_raster_bounds']=bounds
+          assert len({r['frames'][f'damage_{n}.png']['camera_size'] for n in range(4)})==1
+          r['release_approved']=False
+          (p/'receipt.json').write_text(json.dumps(r,indent=2))
+          PY
+      - name: Verify native tactical and inspection resource budgets
+        run: |
+          set -euo pipefail
+          timeout 240s xvfb-run -a -s '-screen 0 1280x800x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m06_resource_budget.gd 2>&1 | tee build/qa/m06-gallery/resources.log
+          grep -F 'PASS M06 RESOURCES:' build/qa/m06-gallery/resources.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/m06-gallery/resources.log; then exit 1; fi
+          python3 - <<'PY'
+          import json,os,re
+          from pathlib import Path
+          r=json.loads(Path('build/qa/m06-gallery/resources.json').read_text())
+          assert r['source_commit']==os.environ['GITHUB_SHA'] and r['revision']==re.search(r'const REVISION: String = "([0-9.]+)"',Path('scripts/ui/M06SubmarineV1.gd').read_text()).group(1) and r['failures']==0
+          assert r['tactical_actors']==32 and r['tactical_visible_triangles']==23936
+          assert r['tactical_texture_count']==r['tactical_shader_count']==0
+          assert r['inspection_image_payload_bytes']<=2621440 and r['physical_android_validation'] is False
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m06-original-gallery-and-resources
+          path: build/qa/m06-gallery/
+          if-no-files-found: error
+          retention-days: 14
