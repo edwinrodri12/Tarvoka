@@ -2702,8 +2702,7 @@ func _studio_run_animation(action: String) -> void:
         "damage_0","damage_1","damage_2","damage_3","damage_4":
             var selected_stage: int=int(action.get_slice("_",1))
             if _role=="uav_recon" and A01DamageV6.has_model(model_root):
-                if _a01_tween!=null and _a01_tween.is_running():
-                    _a01_tween.kill()
+                _a01_retire_tween()
                 A01Recon.restore(model_root)
                 _sfx_preview_cancel()
                 if A01DamageV6.set_stage(model_root,selected_stage):
@@ -2718,9 +2717,9 @@ func _studio_run_animation(action: String) -> void:
                         _a01_tween.tween_method(Callable(self,"_a01_crash_tick").bind(wreck),
                             0.0,1.0,1.65).set_trans(Tween.TRANS_LINEAR)
             elif InfantryV1.supports(_role):
-                if _role=="line" and _infantry_tween!=null and _infantry_tween.is_valid():
-                    _infantry_tween.kill()
-                    _infantry_tween=null
+                _infantry_retire_tween()
+                _engineer_v6_retire_tween()
+                _sfx_preview_cancel()
                 if InfantryV1.set_damage(model_root,selected_stage):
                     if selected_stage==4:
                         P06Models.pose_model(_role,model_root,"idle",1.0)
@@ -2777,8 +2776,7 @@ func _studio_g13_animated_pose(kind: String) -> void:
         return
     if kind not in ["move","scan","aim","aim_air","aim_ground"]:
         return
-    if _g13_v4_tween!=null and _g13_v4_tween.is_running():
-        _g13_v4_tween.kill()
+    _g13_retire_tween()
     var art: Node3D=model_root
     P06Models.restore_model_pose("aa_mobile",art)
     _sfx_preview_begin(_role,kind,1.75 if kind=="scan" else 1.25)
@@ -2921,8 +2919,8 @@ func _a01_review_set_lod(lod:int)->bool:
         candidate.free()
         return false
     # Animated scan and orbit must not retain stale nodes after rebuild.
-    if _a01_tween!=null and _a01_tween.is_running():
-        _a01_tween.kill()
+    _a01_retire_tween()
+    _sfx_preview_cancel()
     if _a01_review_tween!=null and _a01_review_tween.is_running():
         _a01_review_tween.kill()
     var previous:Node3D=model_root
@@ -3340,13 +3338,13 @@ func _a01_play(kind:String)->void:
     if A01DamageV6.has_model(model_root) and A01DamageV6.stage(model_root)==4 and kind in ["move","scan"]:
         status_label.text="A01 V30 · aeronave destruida, selecciona D0 para reparar."
         return
-    if _a01_tween!=null and _a01_tween.is_running():
-        _a01_tween.kill()
+    _a01_retire_tween()
     var art:Node3D=model_root
     A01Recon.restore(art)
     if A01DamageV6.stage(art)==4:
         A01DamageV6.pose_crash(art,1.0)
     if kind=="idle":
+        _sfx_preview_cancel()
         return
     _sfx_preview_begin(_role,kind,2.8 if kind=="scan" else 1.5)
     _a01_tween=create_tween()
@@ -3627,10 +3625,9 @@ func _logistic_compare_v95(enabled: bool)->bool:
 func _infantry_review_rebuild(latest: bool, lod: int) -> bool:
     if model_root==null or preview==null or not InfantryV1.supports(_role):
         return false
-    if _engineer_v6_tween!=null and _engineer_v6_tween.is_running():
-        _engineer_v6_tween.kill()
     if lod not in [8,13]:
         return false
+    _engineer_v6_retire_tween()
     if _role=="infantry_medic":
         _medic_cancel_spin()
         _medic_cancel_service_animation()
@@ -3640,8 +3637,8 @@ func _infantry_review_rebuild(latest: bool, lod: int) -> bool:
         _sniper_cancel_motion()
     elif infantry_360_tween!=null and infantry_360_tween.is_running():
         infantry_360_tween.kill()
-    if _infantry_tween!=null and _infantry_tween.is_running():
-        _infantry_tween.kill()
+    _infantry_retire_tween()
+    _sfx_preview_cancel()
     var candidate: Node3D=null
     if latest:
         candidate=_build_infantry_review(_role,_faction,lod)
@@ -3701,8 +3698,28 @@ func _infantry_review_lod(lod: int) -> void:
         status_label.text=("Infantería · LOD8 · prueba de distancia táctica en el visor 3D"
             if lod==8 else "Infantería · LOD13 · inspección de detalle 3D")
 
+func _infantry_retire_tween() -> void:
+    if _infantry_tween!=null and _infantry_tween.is_valid():
+        _infantry_tween.kill()
+    _infantry_tween=null
+
+func _engineer_v6_retire_tween() -> void:
+    if _engineer_v6_tween!=null and _engineer_v6_tween.is_valid():
+        _engineer_v6_tween.kill()
+    _engineer_v6_tween=null
+
+func _a01_retire_tween() -> void:
+    if _a01_tween!=null and _a01_tween.is_valid():
+        _a01_tween.kill()
+    _a01_tween=null
+
+func _g13_retire_tween() -> void:
+    if _g13_v4_tween!=null and _g13_v4_tween.is_valid():
+        _g13_v4_tween.kill()
+    _g13_v4_tween=null
+
 func _engineer_v6_tick(t: float, art: Node3D) -> void:
-    if is_instance_valid(art) and EngineerFinishV6.has_model(art):
+    if _role=="infantry_engineer" and is_instance_valid(art) and art==model_root and EngineerFinishV6.has_model(art):
         EngineerFinishV6.pose(art,"inspect",t)
         if EngineerFinishV9.has_model(art):
             EngineerFinishV9.sync(art,"idle")
@@ -3711,10 +3728,9 @@ func _engineer_v6_run(opening: bool) -> void:
     if _role!="infantry_engineer" or model_root==null or \
             not EngineerFinishV6.has_model(model_root):
         return
-    if _infantry_tween!=null and _infantry_tween.is_running():
-        _infantry_tween.kill()
-    if _engineer_v6_tween!=null and _engineer_v6_tween.is_running():
-        _engineer_v6_tween.kill()
+    _infantry_retire_tween()
+    _engineer_v6_retire_tween()
+    _sfx_preview_cancel()
     # Preserve the actual hinge position when reversing an interrupted
     # inspection: never snap the engineering barrier between its states.
     var hinge: Node3D=model_root.find_child(
@@ -3727,7 +3743,6 @@ func _engineer_v6_run(opening: bool) -> void:
         _engineer_v6_tick(end,model_root)
     else:
         # Physical hinge moves in either direction, only sound on real travel.
-        _sfx_preview_cancel()
         if is_instance_valid(_studio_sfx_player):
             _studio_sfx_player.play_cue("bay_servo",-21.0)
         _engineer_v6_tween=create_tween()
@@ -3769,6 +3784,10 @@ func _infantry_pose_tick(t: float, kind: String) -> void:
         P06Models.pose_model(_role,model_root,kind,t,Vector2i(0,-1))
         _sfx_preview_tick(t)
 
+func _infantry_owned_pose_tick(t: float,kind: String,art: Node3D,role: String) -> void:
+    if _role==role and is_instance_valid(art) and art==model_root and category_picker!=null and category_picker.selected==0:
+        _infantry_pose_tick(t,kind)
+
 func _infantry_play(kind: String) -> void:
     if not InfantryV1.supports(_role) or model_root==null:
         return
@@ -3780,10 +3799,8 @@ func _infantry_play(kind: String) -> void:
         _logistic_cancel_motion()
     elif _role=="infantry_sniper":
         _sniper_cancel_pose()
-    if _engineer_v6_tween!=null and _engineer_v6_tween.is_running():
-        _engineer_v6_tween.kill()
-    if _infantry_tween!=null and _infantry_tween.is_running():
-        _infantry_tween.kill()
+    _engineer_v6_retire_tween()
+    _infantry_retire_tween()
     _sfx_preview_begin(_role,kind,1.15)
     _infantry_tween=create_tween()
     if _role=="infantry_medic":
@@ -3799,7 +3816,7 @@ func _infantry_play(kind: String) -> void:
         _infantry_tween.tween_method(Callable(self,"_sniper_pose_tick").bind(kind,sniper_art),0.0,1.0,1.15)
         _infantry_tween.tween_callback(Callable(self,"_sniper_pose_done").bind(sniper_art))
     else:
-        _infantry_tween.tween_method(Callable(self,"_infantry_pose_tick").bind(kind),0.0,1.0,1.15)
+        _infantry_tween.tween_method(Callable(self,"_infantry_owned_pose_tick").bind(kind,model_root,_role),0.0,1.0,1.15)
     status_label.text="Infantería · animación %s · modelo %s" % [kind,
         "3D "+_infantry_review_edition()]
 
@@ -4354,8 +4371,7 @@ func _studio_quick_stop() -> void:
     elif _role=="fpv":
         _a02_preview_stop()
     elif _role=="uav_recon":
-        if _a01_tween!=null and _a01_tween.is_running():
-            _a01_tween.kill()
+        _a01_retire_tween()
         if model_root!=null:
             A01Recon.restore(model_root)
             if A01DamageV6.stage(model_root)==4:
@@ -4368,10 +4384,8 @@ func _studio_quick_stop() -> void:
             _logistic_cancel_motion()
         elif _role=="infantry_sniper":
             _sniper_cancel_motion()
-        if _engineer_v6_tween!=null and _engineer_v6_tween.is_running():
-            _engineer_v6_tween.kill()
-        if _infantry_tween!=null and _infantry_tween.is_running():
-            _infantry_tween.kill()
+        _engineer_v6_retire_tween()
+        _infantry_retire_tween()
         if model_root!=null:
             P06Models.restore_model_pose(_role,model_root)
         if _role in ["infantry_medic","infantry_sniper","infantry_logistic"]:
@@ -4390,8 +4404,7 @@ func _studio_quick_stop() -> void:
     elif _role=="mlrs":
         _g11_stop()
     elif _role=="aa_mobile":
-        if _g13_v4_tween!=null and _g13_v4_tween.is_running():
-            _g13_v4_tween.kill()
+        _g13_retire_tween()
         _g13_demo_v1("idle",1.0)
     elif _role=="apc" and _p06_fleet!=null:
         _hide_p06_fleet()
@@ -6270,8 +6283,8 @@ func _g13_v29_fold(folded:bool)->void:
             _g13_preview_lod!=8):
         status_label.text="G13 V29: selecciona primero la vista táctico LOD8."
         return
-    if _g13_v4_tween!=null and _g13_v4_tween.is_running():
-        _g13_v4_tween.kill()
+    _g13_retire_tween()
+    _sfx_preview_cancel()
     P06Models.restore_model_pose("aa_mobile",model_root)
     var ok:bool=G13FoldV29.set_fold(model_root,1.0 if folded else 0.0)
     status_label.text=(
@@ -6285,8 +6298,7 @@ func _g13_v29_rear_attack(kind:String)->void:
             kind not in ["attack_ground","attack_air"]):
         status_label.text="Selecciona G13 en la vista táctica LOD8."
         return
-    if _g13_v4_tween!=null and _g13_v4_tween.is_running():
-        _g13_v4_tween.kill()
+    _g13_retire_tween()
     var art:Node3D=model_root
     P06Models.restore_model_pose("aa_mobile",art)
     _sfx_preview_begin(_role,kind,1.72)
@@ -6384,8 +6396,7 @@ func _g13_attack_v4(kind: String) -> void:
     if _role!="aa_mobile" or model_root==null or (
             kind not in ["attack_ground","attack_air"]):
         return
-    if _g13_v4_tween!=null and _g13_v4_tween.is_running():
-        _g13_v4_tween.kill()
+    _g13_retire_tween()
     var art: Node3D=model_root
     P06Models.restore_model_pose("aa_mobile",art)
     # Apply the first firing pose immediately. Under llvmpipe/WebGL load,
@@ -6411,14 +6422,16 @@ func _g13_v4_tick(progress: float,art: Node3D,kind: String) -> void:
 
 func _g13_v4_done(art: Node3D) -> void:
     if is_instance_valid(art):
+        if art==model_root and _role=="aa_mobile":
+            _sfx_preview_tick(1.0)
         P06Models.restore_model_pose("aa_mobile",art)
 
 func _g13_demo_v1(kind: String,progress: float) -> void:
     if _role!="aa_mobile" or model_root==null or (
             not P06Models.supports("aa_mobile")):
         return
-    if _g13_v4_tween!=null and _g13_v4_tween.is_running():
-        _g13_v4_tween.kill()
+    _g13_retire_tween()
+    _sfx_preview_cancel()
     if kind=="idle":
         P06Models.restore_model_pose("aa_mobile",model_root)
     elif not P06Models.pose_model("aa_mobile",model_root,kind,progress,
@@ -7207,8 +7220,7 @@ func _display_role(role: String) -> void:
     _a02_review_focus="general"
     _a02_preview_stop()
     _infantry_helmet_focus=false
-    if _a01_tween!=null and _a01_tween.is_running():
-        _a01_tween.kill()
+    _a01_retire_tween()
     if _a01_review_tween!=null and _a01_review_tween.is_running():
         _a01_review_tween.kill()
     _a01_review_focus="general"
@@ -7229,14 +7241,11 @@ func _display_role(role: String) -> void:
         _g11_clear_battle_context_v25()
     if _g11_turn_tween!=null and _g11_turn_tween.is_running():
         _g11_turn_tween.kill()
-    if _g13_v4_tween!=null and _g13_v4_tween.is_running():
-        _g13_v4_tween.kill()
+    _g13_retire_tween()
     _g15_retire_tween()
     _g16_retire_tween()
-    if _infantry_tween!=null and _infantry_tween.is_running():
-        _infantry_tween.kill()
-    if _engineer_v6_tween!=null and _engineer_v6_tween.is_running():
-        _engineer_v6_tween.kill()
+    _infantry_retire_tween()
+    _engineer_v6_retire_tween()
     if role!="mlrs":
         _g11_preview_lod_v24=13
     if _p06_fleet!=null:
@@ -7723,6 +7732,17 @@ func _on_damage(index: int) -> void:
 
 func _set_damage(stage: int) -> void:
     _sfx_preview_cancel()
+    if InfantryV1.supports(_role):
+        _infantry_retire_tween()
+        _engineer_v6_retire_tween()
+    elif _role=="uav_recon":
+        _a01_retire_tween()
+    elif _role=="aa_mobile":
+        _g13_retire_tween()
+    elif _role=="ew_mobile":
+        _g15_retire_tween()
+    elif _role=="logistics_mobile":
+        _g16_retire_tween()
     if _role=="missile_boat":
         _m02_stop()
         if M02PreviewArt.pose(model_root,"idle",0.0,stage):
