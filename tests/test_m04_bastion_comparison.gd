@@ -55,10 +55,12 @@ func _run()->void:
         if tag=="bastion":
             check(model.get_meta(Bastion.FLAG,false)==true,"actual Bastion V25")
         else:
-            check(model.get_meta("m04_art_revision","")=="1.1","exact M04 finish revision")
+            check(model.get_meta("m04_art_revision","")=="1.2","exact M04 finish revision")
         view.add_child(model)
         for stage in [0,3]:
             check(bastion_stage(model,stage) if tag=="bastion" else Frigate.set_damage(model,stage),"damage stage "+tag)
+            if tag=="frigate" and stage==3:
+                check(Frigate.animate(model,0.75),"actual animated damage")
             var label:String="%s_D%d"%[tag,stage]
             var points:PackedVector3Array=detail_points(model) if stage==0 else corners(model)
             var m:Dictionary=await capture(view,cam,model,label,folder,points,true)
@@ -69,9 +71,13 @@ func _run()->void:
             check(Frigate.set_damage(model,0),"clean")
             var envelope:PackedVector3Array=corners(model)
             check(Frigate.set_damage(model,3),"critical")
-            envelope.append_array(corners(model))
+            for phase in [0.0,0.75,1.5,2.25,3.0]:
+                check(Frigate.animate(model,phase),"damage envelope")
+                envelope.append_array(corners(model))
             for label in ["healthy","damaged","repaired"]:
                 check(Frigate.set_damage(model,3 if label=="damaged" else 0),"fixed state")
+                if label=="damaged":
+                    check(Frigate.animate(model,0.75),"animated fixed damage")
                 report[label]=await capture(view,cam,model,label,folder,envelope)
             for i in range(3):
                 var healthy:=Image.load_from_file(folder+"/healthy_%d.png"%i)
@@ -89,5 +95,5 @@ func _run()->void:
         f.close()
     view.free()
     if failures==0:
-        print("PASS M04 V1.1 comparison: 21 native frames, actual Bastion, equal projected framing and exact repair")
+        print("PASS M04 V1.2 comparison: 21 native frames, actual Bastion, equal projected framing and exact repair")
     quit(0 if failures==0 else 1)
