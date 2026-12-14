@@ -3,6 +3,9 @@
 import copy
 import json
 import unittest
+import tempfile
+from pathlib import Path
+from PIL import Image
 from unittest.mock import patch
 import android_nav_visible_guard as nav
 import android_safe_menu_runtime as proof
@@ -152,5 +155,97 @@ class ReadinessTests(unittest.TestCase):
         for timeout in (0,-1,121):
             with self.assertRaisesRegex(ValueError,"Invalid menu readiness timeout"):
                 proof.await_row(PID,"home",timeout=timeout)
+
+
+class ArchiveTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
+        self.root=Path(self.tmp.name);self.folder=self.root/"safe-menu";self.folder.mkdir()
+        self.component=proof.qa.PKG+"/com.godot.game.GodotApp"
+        self.write(self.root/"pending-order-receipt.json",{"schema":7,"status":"PASS","physical_phone":False,"original_pid":PID,"cold_pid":"202"})
+        (self.root/"launcher.txt").write_text(self.component+"\n")
+        self.write(self.folder/"slots-before.json",{})
+        self.write(self.folder/"slots-after.json",{})
+        logs=[native(),menu(row())]
+        self.write(self.folder/"ready-focus.json",self.focus(PID))
+        self.log(self.folder/"ready.log",logs)
+        i=0
+        for screen,target,destination in proof.ROUTES:
+            current=row(screen)
+            folder=self.folder/f"{i:02d}";folder.mkdir()
+            self.log(folder/"before.log",logs);self.log(folder/"dispatch.log",logs)
+            for phase in ("before","dispatch","after"):
+                self.write(folder/(phase+"-focus.json"),self.focus(PID))
+            action=proof.next_action(current,nav.fixture(),target)
+            self.write(folder/"action.json",{"screen":screen,"target":target,"destination":destination,**action})
+            Image.new("RGB",(2280,1080),(25,50,75)).save(folder/"before.png")
+            Image.new("RGB",(2280,1080),(75,50,25)).save(folder/"after.png")
+            logs.append(menu(row(destination)))
+            self.log(folder/"after.log",logs)
+            i+=1
+        self.write(self.folder/"routes.json",{"actions":i,"route_taps":len(proof.ROUTES),"pid":PID})
+        cold=[native("202"),menu(row(),"202")]
+        self.log(self.folder/"home-entry.log",logs)
+        self.log(self.folder/"home_cold-entry.log",cold)
+        self.log(self.root/"final-logcat.txt",logs+cold)
+        for name,pid in (("home",PID),("home_cold","202")):
+            self.write(self.root/f"focus-tap-{name}-dispatch.json",self.focus(pid))
+            self.write(self.root/f"{name}-tap.json",{"pid":pid,"physical":proof.next_action(row(),nav.fixture(),"continue")["points"]})
+
+    def focus(self,pid):
+        return {"pid":pid,"activities":"topResumedActivity=ActivityRecord{abc u0 "+self.component+" t1}",
+                "windows":"mCurrentFocus=Window{abc u0 "+self.component+"}\n"+nav.fixture()}
+
+    def write(self,path,value):path.write_text(json.dumps(value))
+    def log(self,path,lines):path.write_text("\n".join(lines)+"\n")
+    def replace(self,path,value,reason):
+        old=path.read_bytes()
+        try:
+            path.write_bytes(value)
+            with self.assertRaisesRegex(ValueError,reason):proof.audit(self.root)
+        finally:path.write_bytes(old)
+
+    def test_full_synthetic_route_archive(self):
+        result=proof.audit(self.root)
+        self.assertEqual(result["route_taps"],14)
+        self.assertEqual(result["verified_focus_phases"],42)
+        self.assertTrue(result["terminal_log_prefixes_verified"])
+        self.assertFalse(result["production_approved"])
+
+    def test_reject_wrong_dispatch_action_and_foreign_focus(self):
+        folder=self.folder/"00"
+        path=folder/"action.json";action=json.loads(path.read_bytes());action["points"][0]+=1
+        self.replace(path,json.dumps(action).encode(),"differs from measured")
+        path=folder/"dispatch-focus.json"
+        self.replace(path,json.dumps(self.focus("999")).encode(),"process identity")
+        f=self.focus(PID);f["windows"]=f["windows"].replace("1014","1000")
+        self.replace(path,json.dumps(f).encode(),"bar geometry changed")
+
+    def test_reject_nonterminal_or_stale_log(self):
+        p=self.folder/"00/after.log"
+        stale=(self.folder/"00/before.log").read_bytes()
+        self.replace(p,stale,"did not change")
+        p=self.folder/"00/dispatch.log"
+        self.replace(p,(self.folder/"00/after.log").read_bytes(),"layout changed")
+        p=self.root/"final-logcat.txt"
+        lines=p.read_text().splitlines()
+        self.replace(p,("\n".join(lines[:-3]+lines[-2:])+"\n").encode(),"prefix")
+
+    def test_reject_repeated_raster_and_missing_evidence(self):
+        d=self.folder/"00"
+        self.replace(d/"after.png",(d/"before.png").read_bytes(),"No decoded menu visual change")
+        p=d/"dispatch.log";original=p.read_bytes()
+        p.unlink()
+        try:
+            with self.assertRaisesRegex(ValueError,"Wrong menu action evidence"):proof.audit(self.root)
+        finally:p.write_bytes(original)
+
+    def test_reject_mutated_slots_and_noncanonical_receipt(self):
+        import base64,hashlib
+        raw=b'{"new":true}'
+        changed={proof.qa.AUTO:{"sha256":hashlib.sha256(raw).hexdigest(),"bytes":base64.b64encode(raw).decode()}}
+        self.replace(self.folder/"slots-after.json",json.dumps(changed).encode(),"slot bytes changed")
+        p=self.root/"pending-order-receipt.json";receipt=json.loads(p.read_bytes());receipt["status"]="FAILED"
+        self.replace(p,json.dumps(receipt).encode(),"not approved")
 
 if __name__=="__main__":unittest.main(verbosity=2)
