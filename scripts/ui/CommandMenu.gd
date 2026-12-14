@@ -1,6 +1,8 @@
 extends PanelContainer
 class_name TarvokaCommandMenu
 
+const SafeMenuExtent = preload("res://scripts/ui/MenuSafeLayout.gd")
+
 signal close_requested
 signal save_requested
 signal load_requested
@@ -1371,7 +1373,7 @@ func _toggle_more_commands() -> void:
         "MENOS OPERACIONES ▴" if _show_extra_commands else "MÁS OPERACIONES ▾")
 
 func _reflow() -> void:
-    reflow_for_size(get_viewport_rect().size)
+    reflow_for_size(SafeMenuExtent.extent(self))
 
 func reflow_for_size(viewport: Vector2) -> void:
     if battle_columns == null:
