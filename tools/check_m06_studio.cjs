@@ -1,0 +1,237 @@
+// Real shared Godot WebGL viewer, never a browser-side model or action API.
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const {createHash}=require('node:crypto');
+// Browser dependencies are lazy-loaded so the pure raster self-test runs on plain Node.
+let chromium,PNG,observeA08Canvas,awaitA08Render,watchA08Packages,requireA08Package;
+const base=process.env.M06_STUDIO_BASE||'http://127.0.0.1:8142/';
+const out=process.env.M06_EVIDENCE_DIR||'build/qa/m06-browser';
+const hash=b=>createHash('sha256').update(b).digest('hex');
+const valid=r=>Array.isArray(r)&&r.length===4&&r.every(Number.isFinite)&&r[2]>r[0]&&r[3]>r[1];
+const center=(r,b)=>({x:b.x+(r[0]+r[2])*b.width/2,y:b.y+(r[1]+r[3])*b.height/2});
+const inside=r=>valid(r)&&r.every(v=>v>=-0.001&&v<=1.001);
+const clipped=r=>valid(r)?[Math.max(0,r[0]),Math.max(0,r[1]),Math.min(1,r[2]),Math.min(1,r[3])]:[];
+async function state(page){return page.evaluate(()=>window.__tarvokaM06Entry);}
+async function wait(page,predicate){await page.waitForFunction(predicate,null,{timeout:15000});return state(page);}
+// A clipped sliver or a moving control is not a reliable click target.
+// Read-only receipts acknowledge actual Godot signals; no JS action API.
+const trace=[];
+function sameRect(a,b){return valid(a)&&valid(b)&&a.every((v,i)=>Math.abs(v-b[i])<0.001);}
+function tappable(r,b){
+  if(!r||!inside(r.visible)||!valid(r.full)||!b)return false;
+  const mid=center(r.full,b),v=r.visible;
+  return (v[3]-v[1])*b.height>=20&&(v[2]-v[0])*b.width>=20&&
+    mid.x>=b.x+v[0]*b.width+6&&mid.x<=b.x+v[2]*b.width-6&&
+    mid.y>=b.y+v[1]*b.height+6&&mid.y<=b.y+v[3]*b.height-6;
+}
+function classifyClick(before,after,key){
+  assert(Number.isSafeInteger(before)&&after&&Number.isSafeInteger(after.serial),'invalid native action receipt');
+  if(after.serial===before)return 'missed';
+  assert.equal(after.serial,before+1,'unexpected number of native actions');
+  assert.equal(after.action,key,'wrong native action');
+  return 'confirmed';
+}
+async function tapNative(page,cdp,key,touch){
+  for(let i=0;i<35;i++){
+    const s=await state(page),r=s?.buttons?.[key],b=await page.locator('#canvas').boundingBox();
+    assert(r&&valid(r.full)&&b&&Number.isSafeInteger(s.last?.serial),'missing real control '+key);
+    if(tappable(r,b)){
+      await page.waitForTimeout(220);
+      const stable=await state(page),r2=stable?.buttons?.[key],b2=await page.locator('#canvas').boundingBox();
+      if(!r2||!tappable(r2,b2)||!sameRect(r.full,r2.full)||!sameRect(r.visible,r2.visible)||stable.last.serial!==s.last.serial)continue;
+      const p=center(r2.full,b2),before=stable.last.serial;
+      const target=await page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.id||'',p);
+      assert.equal(target,'canvas','native control covered by HTML: '+key);
+      if(touch) await page.touchscreen.tap(p.x,p.y); else await page.mouse.click(p.x,p.y);
+      try{await page.waitForFunction(n=>window.__tarvokaM06Entry?.last?.serial>n,before,{timeout:1800});}catch(e){if(e.name!=='TimeoutError')throw e;}
+      const after=await state(page),result=classifyClick(before,after?.last,key);
+      trace.push({key,touch,attempt:i,result,before,after:after.last,stage:after.stage,lod:after.lod,point:p});
+      if(result==='confirmed')return;
+      continue;
+    }
+    const scroll=clipped(s.scroll);
+    assert(inside(scroll),'missing native scroll area');
+    const dir=(r.full[1]+r.full[3])>(scroll[1]+scroll[3])?1:-1;
+    const p=center(scroll,b);
+    if(touch){
+      const half=Math.min(65,(scroll[3]-scroll[1])*b.height*0.28);
+      assert(half>=12,'native scroll area too small');
+      const startY=p.y+dir*half,endY=p.y-dir*half;
+      await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:p.x,y:startY}]});
+      for(let j=1;j<=10;j++){
+        await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:p.x,y:startY+(endY-startY)*j/10}]});
+        await page.waitForTimeout(45);
+      }
+      await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    }else{
+      await page.mouse.move(p.x,p.y);await page.mouse.wheel(0,dir*90);
+    }
+    await page.waitForTimeout(touch?650:400);
+  }
+  throw Error('native control never acknowledged: '+key);
+}
+function rasterChange(a,b){
+  assert(a&&b&&a.width===b.width&&a.height===b.height,'native viewport dimensions changed between captures');
+  assert(Number.isSafeInteger(a.width)&&Number.isSafeInteger(a.height)&&a.width>0&&a.height>0,'invalid viewport dimensions');
+  assert(Array.isArray(a.crop)&&Array.isArray(b.crop)&&a.crop.length===4&&b.crop.length===4&&a.crop.every(Number.isSafeInteger)&&b.crop.every(Number.isSafeInteger),'invalid viewport crop');
+  assert(a.crop[0]>=0&&a.crop[1]>=0&&a.crop[2]-a.crop[0]===a.width&&a.crop[3]-a.crop[1]===a.height,'invalid crop size');
+  assert.deepEqual(a.crop,b.crop,'native viewport moved between captures; raster comparison invalid');
+  assert.equal(a.bytes.length,a.width*a.height*4);
+  assert.equal(b.bytes.length,b.width*b.height*4);
+  let changed=0,warmChanged=0;
+  for(let i=0;i<a.bytes.length;i+=4){
+    const r=b.bytes[i],g=b.bytes[i+1],blue=b.bytes[i+2];
+    if(Math.max(Math.abs(a.bytes[i]-r),Math.abs(a.bytes[i+1]-g),Math.abs(a.bytes[i+2]-blue))>=12){
+      changed++;
+      if(r>130&&r>g+20&&g>blue+10)warmChanged++;
+    }
+  }
+  return {changed_pixels:changed,warm_changed_pixels:warmChanged};
+}
+const rasterEvidence=new Map();
+async function capture(page,name){
+  const s=await state(page),b=await page.locator('#canvas').boundingBox(),bytes=await page.screenshot({path:path.join(out,name+'.png')});
+  assert(valid(s.holder)&&b);
+  const png=PNG.sync.read(bytes),x0=Math.max(0,Math.ceil(b.x+b.width*s.holder[0])),x1=Math.min(png.width,Math.floor(b.x+b.width*s.holder[2])),y0=Math.max(0,Math.ceil(b.y+b.height*s.holder[1])),y1=Math.min(png.height,Math.floor(b.y+b.height*s.holder[3]));
+  assert(x1-x0>=80&&y1-y0>=80);
+  const pixels=[],colors=new Set();let warm=0;
+  for(let y=y0;y<y1;y++){
+    pixels.push(png.data.subarray((y*png.width+x0)*4,(y*png.width+x1)*4));
+    for(let x=x0;x<x1;x++){
+      const i=(y*png.width+x)*4,[r,g,b]=png.data.subarray(i,i+3);
+      if(r>130&&r>g+20&&g>b+10)warm++;
+      if(y%4===0&&x%4===0)colors.add(png.data.readUInt32BE(i));
+    }
+  }
+  assert(colors.size>=12,'native viewport is blank or flat');
+  const crop=Buffer.concat(pixels);
+  rasterEvidence.set(name,{width:x1-x0,height:y1-y0,crop:[x0,y0,x1,y1],bytes:crop});
+  return {frame:hash(bytes),viewport:hash(crop),colors:colors.size,warm,crop:[x0,y0,x1,y1]};
+}
+function rasterSelfTest(){
+  const frame=(width=10,height=10,x=0,y=0)=>({width,height,crop:[x,y,x+width,y+height],bytes:Buffer.alloc(width*height*4)});
+  const a=frame(),b=frame();
+  let passed=0;
+  const check=(label,fn)=>{fn();passed++;console.log('PASS '+label);};
+  check('identical RGB',()=>assert.deepEqual(rasterChange(a,b),{changed_pixels:0,warm_changed_pixels:0}));
+  b.bytes[0]=11;
+  check('delta 11 ignored',()=>assert.equal(rasterChange(a,b).changed_pixels,0));
+  b.bytes[0]=12;
+  check('delta 12 counted',()=>assert.equal(rasterChange(a,b).changed_pixels,1));
+  for(let i=0;i<35;i++){b.bytes[i*4]=200;b.bytes[i*4+1]=100;b.bytes[i*4+2]=60;}
+  check('35 real warm pixels',()=>assert.deepEqual(rasterChange(a,b),{changed_pixels:35,warm_changed_pixels:35}));
+  b.bytes[35*4+3]=255;
+  check('alpha-only difference ignored',()=>assert.equal(rasterChange(a,b).changed_pixels,35));
+  check('dimension mismatch',()=>assert.throws(()=>rasterChange(a,frame(20,5)),/dimensions changed/));
+  check('shifted crop',()=>assert.throws(()=>rasterChange(a,frame(10,10,1,0)),/viewport moved/));
+  check('missing crop',()=>assert.throws(()=>rasterChange(a,{...b,crop:null}),/invalid viewport crop/));
+  check('fractional crop',()=>assert.throws(()=>rasterChange(a,{...b,crop:[0.5,0,10.5,10]}),/invalid viewport crop/));
+  check('wrong crop size',()=>assert.throws(()=>rasterChange({...a,crop:[0,0,9,10]},b),/invalid crop size/));
+  check('truncated RGBA',()=>assert.throws(()=>rasterChange(a,{...b,bytes:Buffer.alloc(399)})));
+  check('empty viewport',()=>assert.throws(()=>rasterChange(frame(0,10),frame(0,10)),/invalid viewport dimensions/));
+  check('full native button center',()=>assert(tappable({full:[.1,.2,.3,.3],visible:[.1,.2,.3,.3]},{x:0,y:0,width:1000,height:600})));
+  check('clipped sliver rejected',()=>assert(!tappable({full:[.1,.2,.3,.3],visible:[.1,.28,.3,.3]},{x:0,y:0,width:1000,height:600})));
+  check('moving rect rejected',()=>assert(!sameRect([.1,.2,.3,.3],[.1,.21,.3,.31])));
+  check('missed click retriable',()=>assert.equal(classifyClick(3,{serial:3,action:'old'},'damage_2'),'missed'));
+  check('actual native receipt',()=>assert.equal(classifyClick(3,{serial:4,action:'damage_2'},'damage_2'),'confirmed'));
+  check('wrong action rejected',()=>assert.throws(()=>classifyClick(3,{serial:4,action:'damage_1'},'damage_2'),/wrong native action/));
+  check('duplicate action rejected',()=>assert.throws(()=>classifyClick(3,{serial:5,action:'damage_2'},'damage_2'),/unexpected number/));
+  console.log('PASS M06 raster and control self-test: '+passed+' cases');
+}
+if(process.argv.includes('--self-test')) rasterSelfTest();
+else (async()=>{
+  ({chromium}=require(process.cwd()+'/node_modules/playwright-core'));
+  ({PNG}=require(process.cwd()+'/node_modules/pngjs'));
+  ({observeA08Canvas,awaitA08Render,watchA08Packages,requireA08Package}=require('./check_a08_shared_webgl.cjs'));
+  fs.mkdirSync(out,{recursive:true});
+  const manifestUrl=new URL('studio-version.json',base);
+  manifestUrl.searchParams.set('rev',process.env.EXPECTED_SOURCE||'');
+  const response=await fetch(manifestUrl,{headers:{'Cache-Control':'no-cache'}});
+  assert(response.ok,'manifest HTTP '+response.status);
+  const manifest=await response.json();
+  for(const [key,value] of Object.entries({source_commit:process.env.EXPECTED_SOURCE,bundle_sha256:process.env.EXPECTED_BUNDLE,m06_revision:process.env.EXPECTED_M06_REVISION,m06_source_sha256:process.env.EXPECTED_M06_SOURCE,m06_entry:'?unidad=m06'})){
+    assert.equal(typeof value,'string','missing expectation '+key);
+    assert.equal(manifest[key],value,key);
+    if(process.env.M06_MANIFEST)assert.equal(manifest[key],JSON.parse(fs.readFileSync(process.env.M06_MANIFEST,'utf8'))[key],'served manifest '+key);
+  }
+  assert.match(manifest.m06_source_sha256,/^[a-f0-9]{64}$/);
+  const browser=await chromium.launch({headless:true,executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--disable-dev-shm-usage','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+  const reports=[];
+  try{
+    for(const [alias,width,height,touch] of [['m06',1280,720,false],['submarino',844,390,true]]){
+      const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1,hasTouch:touch});
+      const errors=[];
+      try{
+        page.on('pageerror',e=>errors.push(String(e)));
+        page.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render|Shader compilation failed/i.test(m.text()))errors.push(m.text());});
+        await page.addInitScript(observeA08Canvas);
+        const cdp=await page.context().newCDPSession(page);
+        const transfers=await watchA08Packages(cdp,manifest.source_commit,manifest.bundle_sha256,base);
+        const url=new URL(base);url.searchParams.set('unidad',alias);
+        assert((await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:60000}))?.ok());
+        const link=page.locator('#tarvoka-engineer-build a[href="?unidad=m06"]');
+        assert.equal(await link.count(),1,'single link in same viewer');
+        assert.equal(await link.evaluate(el=>el.href),new URL(manifest.m06_entry,base).href);
+        const menu=page.locator('#tarvoka-a02-compact-nav');
+        assert.equal(await menu.count(),1);assert.equal(await menu.evaluate(el=>el.open),false);
+        await page.waitForFunction(()=>window.__tarvokaM06Entry?.native_viewport===true,null,{timeout:180000});
+        const render=await awaitA08Render(page),entry=await state(page),transfer=await requireA08Package(transfers,0);
+        assert.equal(entry.role,'submarine');assert.equal(entry.revision,manifest.m06_revision);
+        assert.equal(entry.same_selector,true);assert.equal(entry.lod,13);assert.equal(entry.stage,0);
+        const frames={idle:await capture(page,alias+'-idle')};
+        for(const key of ['move','attack','impact']){
+          await tapNative(page,cdp,'m06_'+key,touch);
+          const flag=key==='move'?'wake':key;
+          await page.waitForFunction(f=>window.__tarvokaM06Entry?.[f]===true,flag,{timeout:15000});
+          frames[key]=await capture(page,alias+'-'+key);
+          await wait(page,()=>window.__tarvokaM06Entry?.playing===false);
+        }
+        await tapNative(page,cdp,'m06_dive',touch);
+        const dive=await wait(page,()=>window.__tarvokaM06Entry?.depth===1&&!window.__tarvokaM06Entry?.playing);
+        assert(dive.sink_y < -1);
+        await tapNative(page,cdp,'m06_lod6',touch);
+        const low=await wait(page,()=>window.__tarvokaM06Entry?.lod===6);
+        assert.notEqual(low.actor,dive.actor);assert.equal(low.depth,1);assert.equal(low.sink_y,dive.sink_y);
+        await tapNative(page,cdp,'m06_lod13',touch);
+        const high=await wait(page,()=>window.__tarvokaM06Entry?.lod===13);
+        assert.notEqual(high.actor,low.actor);assert.equal(high.depth,1);
+        await tapNative(page,cdp,'m06_surface',touch);
+        const surface=await wait(page,()=>window.__tarvokaM06Entry?.depth===0&&!window.__tarvokaM06Entry?.playing);
+        assert.equal(surface.sink_y,0);frames.surface=await capture(page,alias+'-surface');
+        await tapNative(page,cdp,'damage_2',touch);
+        await wait(page,()=>window.__tarvokaM06Entry?.stage===2&&window.__tarvokaM06Entry?.smoke&&!window.__tarvokaM06Entry?.fire);
+        frames.d2=await capture(page,alias+'-d2');
+        await tapNative(page,cdp,'damage_3',touch);
+        await wait(page,()=>window.__tarvokaM06Entry?.stage===3&&window.__tarvokaM06Entry?.fire);
+        frames.d3=await capture(page,alias+'-d3');
+        await tapNative(page,cdp,'damage_4',touch);
+        const settled=await wait(page,()=>window.__tarvokaM06Entry?.stage===4&&window.__tarvokaM06Entry?.sink_phase===1&&!window.__tarvokaM06Entry?.playing);
+        assert(settled.sink_y< -2);
+        await tapNative(page,cdp,'m06_attack',touch);
+        const blocked=await state(page);
+        assert.equal(blocked.sink_y,settled.sink_y);assert.equal(blocked.playing,false);
+        await tapNative(page,cdp,'damage_0',touch);
+        const restored=await wait(page,()=>window.__tarvokaM06Entry?.stage===0&&!window.__tarvokaM06Entry?.playing);
+        assert.equal(restored.sink_y,0);assert.equal(restored.depth,0);assert.equal(restored.smoke,false);assert.equal(restored.fire,false);
+        frames.restored=await capture(page,alias+'-restored');
+        const pixelProof={};
+        for(const [key,a,b] of [['move','idle','move'],['attack','idle','attack'],['impact','attack','impact'],['fire','d2','d3'],['repair','d3','restored']]){
+          const proof=rasterChange(rasterEvidence.get(alias+'-'+a),rasterEvidence.get(alias+'-'+b));
+          assert(proof.changed_pixels>=35,'insufficient actual raster change '+key);pixelProof[key]=proof;
+        }
+        assert(pixelProof.fire.warm_changed_pixels>=10,'D3 needs visible warm pixels');
+        rasterEvidence.clear();assert.deepEqual(errors,[]);
+        reports.push({alias,width,height,touch,entry,render,transfer,dive,low,high,surface,settled,blocked,restored,frames,pixelProof});
+        await cdp.detach();await page.close();
+      }catch(error){
+        const snapshot=await state(page).catch(()=>null);
+        fs.writeFileSync(path.join(out,alias+'-failure.json'),JSON.stringify({error:String(error),snapshot,trace,errors},null,2));
+        await page.screenshot({path:path.join(out,alias+'-failure.png')}).catch(()=>{});
+        throw error;
+      }
+    }
+  }finally{await browser.close();}
+  fs.writeFileSync(path.join(out,'receipt.json'),JSON.stringify({manifest,reports,trace},null,2));
+  console.log('PASS M06 REAL SHARED WEBGL: exact bundle, desktop/touch native controls');
+})().catch(e=>{console.error(e);process.exitCode=1;});
