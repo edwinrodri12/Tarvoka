@@ -1,0 +1,74 @@
+name: TARVOKA scoped audio Settings safe-area composition
+on:
+  push:
+    branches: [qa/audio-settings-safe-area-composition-20261214]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Pin exact audio source and local QA delta and install Godot 4.3
+        run: |
+          set -euo pipefail
+          test "$(git hash-object tests/test_audio_settings_safe_area_composition.gd)" = aa06a8e51b4eb127fea2849536b1b7631efaa98e
+          test "$(git hash-object scripts/ui/Main.gd)" = 491826a9649f7ecd1c96647488267e46c8f66099
+          test "$(git hash-object scripts/ui/SettingsHomeScreen.gd)" = 3044f283838ed4d559de7d8ab018731d1bdc7a64
+          git diff --name-only b30e03c0fb6d9a85ef1bc30c33ca6fc166f22743 HEAD | sort > "$RUNNER_TEMP/paths"
+          printf '%s\n' .github/workflows/audio-settings-safe-area-composition.yml tests/test_audio_settings_safe_area_composition.gd | sort | cmp - "$RUNNER_TEMP/paths"
+          cd "$RUNNER_TEMP"
+          base=https://github.com/godotengine/godot-builds/releases/download/4.3-stable
+          curl -fsSL --retry 3 "$base/SHA512-SUMS.txt" -o SHA512-SUMS.txt
+          name=Godot_v4.3-stable_linux.x86_64.zip
+          curl -fsSL --retry 3 "$base/$name" -o "$name"
+          awk -v n="$name" '$2==n || $2=="*"n {print $1"  "n}' SHA512-SUMS.txt | sha512sum -c -
+          unzip -q "$name"
+          chmod +x Godot_v4.3-stable_linux.x86_64
+          ./Godot_v4.3-stable_linux.x86_64 --headless --version | grep -F 4.3.stable.official.77dcf97d8
+      - name: Compose only the proven Settings preview and exact safe layout, then exercise real Main
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/audio-safe-evidence"
+          mkdir -p "$d"
+          engine="$RUNNER_TEMP/Godot_v4.3-stable_linux.x86_64"
+          p=scripts/ui/SettingsHomeScreen.gd
+          layout=scripts/ui/MenuSafeLayout.gd
+          t=tests/test_audio_settings_safe_area_composition.gd
+          git rev-parse HEAD > "$d/source_commit.txt"
+          test ! -e "$layout"
+          git show 8c29590e41847a8343547256dad73e0f7d129ae4:"$p" > "$RUNNER_TEMP/base.gd"
+          git show 571731d9b510ff972616cd3faa3f224f6c58d314:"$p" > "$RUNNER_TEMP/safe.gd"
+          git merge-file -p "$p" "$RUNNER_TEMP/base.gd" "$RUNNER_TEMP/safe.gd" > "$RUNNER_TEMP/merged.gd"
+          test "$(git hash-object "$RUNNER_TEMP/merged.gd")" = bb5971a4df84eea679d1509904cc518b7d3fbd51
+          trap 'git restore --source=HEAD --worktree -- "$p"; rm -f "$layout" "$layout.uid"' EXIT
+          cp "$RUNNER_TEMP/merged.gd" "$p"
+          git show 571731d9b510ff972616cd3faa3f224f6c58d314:"$layout" > "$layout"
+          test "$(git hash-object "$layout")" = 2db3a210b666395febdf569e0910c542d509d13b
+          sha256sum "$p" "$layout" "$t" scripts/audio/*.gd > "$d/source.sha256"
+          export XDG_DATA_HOME="$RUNNER_TEMP/import-data"
+          mkdir -p "$XDG_DATA_HOME"
+          timeout 240s "$engine" --headless --path . --editor --import --quit 2>&1 | tee "$d/import.log"
+          timeout 180s "$engine" --headless --path . --script res://tools/bake_sfx_bank.gd 2>&1 | tee "$d/bake.log"
+          grep -F 'PASS SFX baked resources:' "$d/bake.log"
+          timeout 120s "$engine" --headless --path . --script res://tools/export_unit_atlas.gd 2>&1 | tee "$d/atlas.log"
+          timeout 240s "$engine" --headless --path . --editor --import --quit 2>&1 | tee "$d/reimport.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$d"/*.log; then exit 1; fi
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 120 --require-receipt "$t" 'PASS 28 audio controls across four safe samples; draft retention, single commit, failed save rollback and unchanged battle' "$t" | tee "$d/settings.log"
+          test "$(grep -c '^AUDIO REACH ' "$d/settings.log")" -eq 29
+          sha256sum -c "$d/source.sha256"
+          git restore --source=HEAD --worktree -- "$p"
+          rm -f "$layout" "$layout.uid"
+          trap - EXIT
+          git diff --exit-code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: audio-settings-safe-area-composition
+          path: ${{ runner.temp }}/audio-safe-evidence/
+          if-no-files-found: error
+          retention-days: 14
