@@ -52,6 +52,7 @@ func _run()->void:
     check(entry.get("same_selector")==true and entry.get("native_viewport")==true and entry.get("lod")==13,"same native viewer")
     for action in ["m06_move","m06_dive","m06_surface","m06_attack","m06_impact","m06_sink","m06_lod6","m06_lod8","m06_lod13","damage_0","damage_1","damage_2","damage_3","damage_4","stop"]:
         check(entry.get("buttons",{}).has(action),"button "+action)
+    check(entry.get("scrollbar",{}).has("rect") and float(entry["scrollbar"]["max"])>float(entry["scrollbar"]["page"]),"native scroll thumb geometry")
     for faction in range(8):
         studio.call("_on_faction",faction)
         check(studio.get("model_root")==actor and actor.get_meta("m06_faction")==faction,"repaint same actor")

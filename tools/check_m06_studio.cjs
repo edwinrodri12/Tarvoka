@@ -32,6 +32,18 @@ function classifyClick(before,after,key){
   assert.equal(after.action,key,'wrong native action');
   return 'confirmed';
 }
+// Touch the actual Godot scroll thumb, rather than dragging dropdowns
+// or buttons in the panel body. Same native mechanism used by A08.
+function scrollbarDrag(bar,b,dir){
+  assert(bar&&inside(bar.rect)&&[bar.value,bar.min,bar.max,bar.page].every(Number.isFinite)&&[-1,1].includes(dir),'missing native M06 scrollbar');
+  const range=bar.max-bar.min,travel=range-bar.page;
+  assert(bar.page>0&&travel>0,'native sidebar has no scrollable range');
+  const h=(bar.rect[3]-bar.rect[1])*b.height,top=b.y+bar.rect[1]*b.height,thumb=h*Math.min(1,bar.page/range);
+  const fraction=Math.max(0,Math.min(1,(bar.value-bar.min)/travel));
+  const start=top+thumb/2+(h-thumb)*fraction,end=Math.max(top+thumb/2,Math.min(top+h-thumb/2,start+dir*Math.max(18,(h-thumb)*0.28)));
+  assert(Math.abs(end-start)>2,'native scroll limit reached');
+  return {x:center(bar.rect,b).x,start,end};
+}
 async function tapNative(page,cdp,key,touch){
   for(let i=0;i<35;i++){
     const s=await state(page),r=s?.buttons?.[key],b=await page.locator('#canvas').boundingBox();
@@ -55,15 +67,18 @@ async function tapNative(page,cdp,key,touch){
     const dir=(r.full[1]+r.full[3])>(scroll[1]+scroll[3])?1:-1;
     const p=center(scroll,b);
     if(touch){
-      const half=Math.min(65,(scroll[3]-scroll[1])*b.height*0.28);
-      assert(half>=12,'native scroll area too small');
-      const startY=p.y+dir*half,endY=p.y-dir*half;
-      await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:p.x,y:startY}]});
-      for(let j=1;j<=10;j++){
-        await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:p.x,y:startY+(endY-startY)*j/10}]});
-        await page.waitForTimeout(45);
-      }
-      await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      const bar=s.scrollbar,{x,start,end}=scrollbarDrag(bar,b,dir),before=bar.value;
+      const hit=await page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.id||'',{x,y:start});
+      assert.equal(hit,'canvas','HTML covers native scrollbar');
+      const gesture=(type,y)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x,y,radiusX:3,radiusY:3,force:1,id:0}]});
+      await gesture('touchStart',start);
+      try{for(let j=1;j<=16;j++){await gesture('touchMove',start+(end-start)*j/16);await page.waitForTimeout(20);}}
+      finally{await gesture('touchEnd',end);}
+      await page.waitForFunction(({before,dir})=>dir*(window.__tarvokaM06Entry?.scrollbar?.value-before)>0.1,{before,dir},{timeout:5000});
+      const after=await state(page);
+      assert(dir*(r.full[1]-after.buttons[key].full[1])>0,'native scrollbar moved without moving control');
+      assert.equal(after.last.serial,s.last.serial,'scroll must not activate any action');
+      trace.push({key,touch,attempt:i,result:'scroll',before,after:after.scrollbar.value,direction:dir});
     }else{
       await page.mouse.move(p.x,p.y);await page.mouse.wheel(0,dir*90);
     }
@@ -137,6 +152,11 @@ function rasterSelfTest(){
   check('actual native receipt',()=>assert.equal(classifyClick(3,{serial:4,action:'damage_2'},'damage_2'),'confirmed'));
   check('wrong action rejected',()=>assert.throws(()=>classifyClick(3,{serial:4,action:'damage_1'},'damage_2'),/wrong native action/));
   check('duplicate action rejected',()=>assert.throws(()=>classifyClick(3,{serial:5,action:'damage_2'},'damage_2'),/unexpected number/));
+  const bar={rect:[.99,0,1,1],value:0,min:0,max:1040,page:390},canvas={x:0,y:0,width:844,height:390};
+  check('touch scroll starts on native thumb',()=>{const p=scrollbarDrag(bar,canvas,1);assert(p.x>835&&p.start>0&&p.end>p.start);});
+  check('touch scroll returns upward',()=>{const p=scrollbarDrag({...bar,value:650},canvas,-1);assert(p.end<p.start);});
+  check('scroll end limit rejected',()=>assert.throws(()=>scrollbarDrag({...bar,value:650},canvas,1),/limit/));
+  check('invalid native scrollbar rejected',()=>assert.throws(()=>scrollbarDrag({...bar,page:1040},canvas,1),/range/));
   console.log('PASS M06 raster and control self-test: '+passed+' cases');
 }
 if(process.argv.includes('--self-test')) rasterSelfTest();

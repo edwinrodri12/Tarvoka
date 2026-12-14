@@ -9705,11 +9705,16 @@ func _m06_web_snapshot() -> Dictionary:
             holder_rect=[first.x,first.y,last.x,last.y]
     var buttons: Dictionary={}
     var scroll_rect: Array[float]=[]
+    var scrollbar: Dictionary={}
     if is_instance_valid(studio_animation_inventory):
         var ancestor: Node=studio_animation_inventory.get_parent()
         while ancestor!=null:
             if ancestor is ScrollContainer:
-                scroll_rect=_guard_control_full_rect(ancestor as ScrollContainer)
+                var scroll:=ancestor as ScrollContainer
+                scroll_rect=_guard_control_full_rect(scroll)
+                var bar:VScrollBar=scroll.get_v_scroll_bar()
+                if is_instance_valid(bar) and bar.is_visible_in_tree():
+                    scrollbar={"rect":_guard_control_full_rect(bar),"value":bar.value,"min":bar.min_value,"max":bar.max_value,"page":bar.page}
                 break
             ancestor=ancestor.get_parent()
         for node in studio_animation_inventory.find_children("*","Button",true,false):
@@ -9733,7 +9738,7 @@ func _m06_web_snapshot() -> Dictionary:
         "impact":impact.is_visible_in_tree(),"sink_y":body.position.y,
         "depth":float(model_root.get_meta("m06_studio_depth",0.0)),"smoke":smoke.is_visible_in_tree(),"fire":fire.is_visible_in_tree(),
         "sink_phase":float(model_root.get_meta("m06_studio_sink_phase",0.0)),
-        "holder":holder_rect,"buttons":buttons,"scroll":scroll_rect,"tab":studio_active_tab,
+        "holder":holder_rect,"buttons":buttons,"scroll":scroll_rect,"scrollbar":scrollbar,"tab":studio_active_tab,
         "last":{"serial":_m06_serial,"action":_m06_last}}
 
 func _m06_web_tick(delta: float) -> void:
