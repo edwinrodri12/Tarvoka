@@ -13,6 +13,7 @@ from PIL import Image
 import android_active_battle_lifecycle as qa
 import android_battle_startup as startup_proof
 import android_battle_focus as focus_proof
+import android_nav_visible_guard as nav_visible
 import android_pending_back_action as back_action
 
 POINTS = ("home","end_initial","select_a","preview_a","cancel_a","restage_a",
@@ -116,7 +117,9 @@ def run(apk,reference,out,*,cancel_with_back=False,edge=False):
                             "android.intent.action.MAIN","-c","android.intent.category.LAUNCHER",qa.PKG).splitlines()[-1]
         qa.require(component.startswith(qa.PKG+"/"),"Launcher mismatch")
         (out/"launcher.txt").write_text(component+"\n")
-        qa.adb("shell","settings","put","secure","immersive_mode_confirmations","confirmed")
+        if not edge:
+            qa.adb("shell","settings","put","secure","immersive_mode_confirmations","confirmed")
+        # Edge candidate must expose real system bars without overriding settings.
         qa.adb("logcat","-c")
         startup=settle_install(out,sdk)
         def launch(stage):
@@ -132,12 +135,17 @@ def run(apk,reference,out,*,cancel_with_back=False,edge=False):
             if cancel_with_back:
                 back_action.require_foreground(before,component)
             action=back_action.action_record(name,ref["points"][name],pid,cancel_with_back,edge=edge)
+            if edge:
+                observed_bars=nav_visible.check(before["windows"],action)
             (out/(name+"-before.png")).write_bytes(qa.adb("exec-out","screencap","-p"))
             with Image.open(out/(name+"-before.png")) as im:
                 qa.require(im.size==(2280,1080),"Unexpected tap viewport")
             if cancel_with_back:
                 dispatch_focus=qa.focus(pid,out/f"focus-tap-{name}-dispatch.json")
                 back_action.require_foreground(dispatch_focus,component)
+                if edge:
+                    qa.require(nav_visible.check(dispatch_focus["windows"],action)==observed_bars,
+                               "Visible bar geometry changed before dispatch")
             if edge and name==back_action.CANCEL:
                 qa.require(qa.string("shell","settings","get","secure","navigation_mode")=="2","Navigation mode changed")
                 region=back_action.edge_precheck(out,pid,dispatch_focus["windows"],qa.string("logcat","-d","--pid="+pid,"-v","brief"))
@@ -145,6 +153,9 @@ def run(apk,reference,out,*,cancel_with_back=False,edge=False):
             time.sleep(2)
             (out/(name+"-after.png")).write_bytes(qa.adb("exec-out","screencap","-p"))
             after=qa.focus(pid,out/f"focus-tap-{name}-after.json")
+            if edge:
+                qa.require(nav_visible.check(after["windows"],action)==observed_bars,
+                           "Visible bar geometry changed after dispatch")
             if cancel_with_back:
                 back_action.require_foreground(after,component)
                 action["captures"]=back_action.capture_receipt(out,name)
