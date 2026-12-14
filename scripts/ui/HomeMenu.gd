@@ -1,4 +1,6 @@
 extends PanelContainer
+
+const SafeMenuExtent = preload("res://scripts/ui/MenuSafeLayout.gd")
 class_name TarvokaHomeMenu
 
 signal continue_requested
@@ -288,7 +290,7 @@ func _menu_option(title_text: String, caption: String, index: String,
 func _reflow() -> void:
     if content_rail == null:
         return
-    var bounds := get_viewport_rect().size
+    var bounds: Vector2 = SafeMenuExtent.extent(self)
     var vertical: bool = bounds.y > bounds.x
     content_rail.vertical = vertical
     var small: bool = bounds.y <= 760.0

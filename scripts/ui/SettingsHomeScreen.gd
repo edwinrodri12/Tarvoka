@@ -1,4 +1,6 @@
 extends PanelContainer
+
+const SafeMenuExtent = preload("res://scripts/ui/MenuSafeLayout.gd")
 class_name TarvokaSettingsHomeScreen
 
 # A standalone, read-only-until-tapped settings dashboard for Home.
@@ -283,7 +285,7 @@ func _refresh() -> void:
     # Never present inactive categories as editable toggles.
 
 func _reflow() -> void:
-    reflow_for_size(get_viewport_rect().size)
+    reflow_for_size(SafeMenuExtent.extent(self))
 
 func reflow_for_size(viewport: Vector2) -> void:
     if content_rail == null:

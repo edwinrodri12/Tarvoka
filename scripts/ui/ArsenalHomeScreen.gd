@@ -1,4 +1,6 @@
 extends PanelContainer
+
+const SafeMenuExtent = preload("res://scripts/ui/MenuSafeLayout.gd")
 class_name TarvokaLandscapeArsenal
 
 signal close_requested
@@ -451,7 +453,7 @@ func _refresh_preview() -> void:
 func _reflow() -> void:
     if content_rail == null:
         return
-    var viewport: Vector2 = get_viewport_rect().size
+    var viewport: Vector2 = SafeMenuExtent.extent(self)
     compact_landscape = viewport.x > viewport.y and viewport.y <= 560.0
     content_rail.vertical = viewport.y > viewport.x * 1.12
     var icon_size: int = 104 if compact_landscape else (150 if viewport.y < 720 else 180)

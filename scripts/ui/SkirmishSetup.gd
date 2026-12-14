@@ -1,4 +1,6 @@
 extends PanelContainer
+
+const SafeMenuExtent = preload("res://scripts/ui/MenuSafeLayout.gd")
 class_name TarvokaSkirmishSetup
 
 signal start_requested(options: Dictionary)
@@ -330,7 +332,7 @@ func _ready() -> void:
 func _reflow() -> void:
     if map_preview == null or preflight_columns == null:
         return
-    var viewport: Vector2 = get_viewport_rect().size
+    var viewport: Vector2 = SafeMenuExtent.extent(self)
     # Android is locked to landscape in project.godot. This fallback only
     # keeps tiny desktop/editor windows usable, never defines a portrait game.
     var narrow: bool = viewport.y > viewport.x * 1.12

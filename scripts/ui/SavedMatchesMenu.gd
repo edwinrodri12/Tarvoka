@@ -1,4 +1,6 @@
 extends PanelContainer
+
+const SafeMenuExtent = preload("res://scripts/ui/MenuSafeLayout.gd")
 class_name TarvokaSavedMatchesMenu
 
 signal back_requested
@@ -138,7 +140,7 @@ func _ready() -> void:
     hide()
 
 func _reflow() -> void:
-    reflow_for_size(get_viewport_rect().size)
+    reflow_for_size(SafeMenuExtent.extent(self))
 
 func reflow_for_size(viewport: Vector2) -> void:
     if slot_cards == null:
