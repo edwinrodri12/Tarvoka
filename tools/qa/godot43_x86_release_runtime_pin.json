@@ -1,0 +1,9 @@
+{
+  "bundle_artifact_id": 16776961902,
+  "bundle_archive_sha256": "ae567cfc1ff8089edb23635ee25092303b6c95d4e96caa5b05d263ebcb75894a",
+  "evidence_artifact_id": 16775193573,
+  "evidence_archive_sha256": "082f1c2d224920042236a5de9eb508b9594fc9a74a55d06ce648570112f97263",
+  "aab_sha256": "fca3a076b55aaabb065e897f4bba6af8f732df2e9e9f0255f5df7246a55bf992",
+  "apk_sha256": "b26abe42bc7877a20ccdcb3bbe9c35bec3db4e5e8c2d688d7f37c88c93836a03",
+  "certificate_sha256": "daf9501900a1e7f189c94930ebfcf834ceab823d556b13db748b2e3673616f38"
+}
