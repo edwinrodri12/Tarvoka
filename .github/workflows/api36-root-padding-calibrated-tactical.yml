@@ -41,6 +41,7 @@ jobs:
           fetch 16792945973 root-apk 4d48e1726b64c7b96207e99faa917303649b9f7e35cf884f6d16a8308468447d
           fetch 16786474973 history 57a0292c86144be83084947ac10dd4c6f0ba156827f9691731110c2b46065053
           fetch 16798646759 calibration 78a255ee3d949cdce52e7835c09b6885b11e72223fffdbb6726bdffb84790c4d
+          fetch 16800907903 scaled-card-failure 7fd66240f21d2f1d48f5d79d4a56384204b8a2f89a46a744722d16a81d44553e
           unzip -q "$RUNNER_TEMP/root-apk.zip" -d lifecycle-input
           (cd lifecycle-input && sha256sum -c apk.sha256 && sha256sum -c pending-reference.sha256 && sha256sum -c battle-reference.sha256)
           test "$(cat lifecycle-input/source_commit.txt)" = f6a2745f1fee8a1300eb21067c293535a59fa144
@@ -90,6 +91,22 @@ jobs:
               reject("camera translation",lambda:a.map_guard(encode(moved),ref,a.POINTS["select_a"]))
               patch=a.rgb(actual);x,y=a.POINTS["select_a"];patch[y-30:y+30,x-30:x+30]=0
               reject("target removed",lambda:a.map_guard(encode(patch),ref,a.POINTS["select_a"]))
+              with zipfile.ZipFile(p/"scaled-card-failure.zip") as fail:
+                  raw=fail.read("trial/predispatch/preview_a.png")
+                  assert fail.read("trial/android/selected-a.json")==old.read(a.P+"selected-a.json")
+                  assert "trial/android/preview_a-tap.json" not in fail.namelist()
+              result=a.scaled_card(raw,unit)
+              assert result["visible_outline_bbox"]==[26,858,479,985] and result["outline_clearance_px"]==29
+              assert min(result["side_coverage"].values())==1.0
+              print("PASS exact actual scaled card with one qualifying bottom row")
+              missing=a.rgb(raw);missing[982:1014,:550]=0
+              reject("scaled card missing lower border",lambda:a.scaled_card(encode(missing),unit))
+              side=a.rgb(raw);side[880:960,24:34]=0
+              reject("scaled card missing side",lambda:a.scaled_card(encode(side),unit))
+              clipped=a.rgb(raw);clipped[965:1014,:550]=0
+              reject("scaled card clipped",lambda:a.scaled_card(encode(clipped),unit))
+              duplicate=a.rgb(raw);duplicate[620:760,15:495]=duplicate[850:990,15:495]
+              reject("duplicate scaled card",lambda:a.scaled_card(encode(duplicate),unit))
           ref=a.calibrated_reference(Path("lifecycle-input/pending-reference.json"),p/"calibration.zip",p/"calibrated-fixture.json")
           assert ref["states_unchanged"]
           print("PASS original states preserved, only measured physical reference points changed")
