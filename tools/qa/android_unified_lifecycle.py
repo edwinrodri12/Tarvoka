@@ -21,7 +21,7 @@ from android_pending_back_action import require_foreground
 APK="dcd49834c2f9d08790fe3734bb8c5452e7f119ecac915f2b6e1fa9945e406c76"
 REF="1f244a0e790bed5bdb35c74e99b5100269e8cba9d89425804efdf92504d290d5"
 HISTORY="343b2bdcf5d31c4c7b2200ee583f7958243a2f101e089cf68f90a55ccd0469c3"
-COMMAND="c2f54229a61c11096df7b9b9d4f0d776570a87d724d2972fbfd80b59b828c689"
+COMMAND="c52e388d0538f452ddf61353b38d7c2367abf5f36acb32a3f995ce33197eb1da"
 P="pending_orders/android/"
 # Rectangles in actual 2280x1080 archived rasters; points strictly inside.
 HOME=([2096,76],(1920,10,2270,145))
@@ -50,9 +50,12 @@ def image(raw):
 
 
 def templates(history,command):
-    with checked(history,HISTORY,304) as h,checked(command,COMMAND,200) as c:
+    with checked(history,HISTORY,304) as h,checked(command,COMMAND,207) as c:
         r=json.loads(h.read(P+"pending-order-receipt.json"))
         qa.require(r["apk_sha256"]==APK and r["status"]=="PASS","Wrong unified reference")
+        proof=json.loads(c.read("android/active-battle-receipt.json"))
+        qa.require(proof["apk_sha256"]==APK and proof["status"]=="PASS" and proof["network"]["mode"]=="normal","Wrong same-APK command reference")
+        qa.require(c.read("source_commit.txt").decode().strip()=="d1424add7fed7a0fb797458dbc6b39fd85157a3f","Wrong command source")
         result={}
         for name,(point,box),raw in (
             ("home",HOME,h.read(P+"launch.png")),
@@ -64,7 +67,7 @@ def templates(history,command):
         result["footer"]=image(h.read(P+"launch.png")).crop(FOOT).tobytes()
         for n in ("save","resume"):
             action=json.loads(c.read("android/"+n+"-tap.json"))
-            qa.require(action["physical"]==result[n][0],"Historical action/template mismatch")
+            qa.require(action["physical"]==result[n][0],"Same-APK action/template mismatch")
         return result
 
 
