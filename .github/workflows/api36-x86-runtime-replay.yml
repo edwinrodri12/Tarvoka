@@ -22,6 +22,7 @@ jobs:
           bash -n tools/qa/android_playable_smoke.sh
           python3 tools/qa/test_android_playable_host.py
           python3 tools/qa/test_android_pending_order_host.py
+          python3 tools/qa/test_check_android_menu_tap.py
 
   lifecycle:
     needs: host
@@ -54,11 +55,11 @@ jobs:
           git worktree add --detach "$out/original" "$original"
           python3 "$out/original/tools/qa/android_source_manifest.py" verify lifecycle-input/main-source.sha256 --root "$out/original"
           git diff --name-only "$original" HEAD | sort > "$out/actual-paths.txt"
-          printf '%s\n' '.github/workflows/api36-x86-runtime-replay.yml' tools/qa/android_playable_smoke.sh tools/qa/android_pending_order_trial.py tools/qa/test_android_playable_host.py tools/qa/test_android_pending_order_host.py | sort > "$out/allowed-paths.txt"
+          printf '%s\n' '.github/workflows/api36-x86-runtime-replay.yml' tools/qa/android_playable_smoke.sh tools/qa/android_pending_order_trial.py tools/qa/test_android_playable_host.py tools/qa/test_android_pending_order_host.py tools/qa/check_android_menu_tap.py tools/qa/test_check_android_menu_tap.py tools/qa/android_battle_startup.py | sort > "$out/allowed-paths.txt"
           cmp "$out/allowed-paths.txt" "$out/actual-paths.txt"
           git rev-parse HEAD > "$out/harness_commit.txt"
           printf '%s\n' "$original" > "$out/apk_source_commit.txt"
-          sha256sum tools/qa/android_playable_smoke.sh tools/qa/android_pending_order_trial.py tools/qa/test_android_playable_host.py tools/qa/test_android_pending_order_host.py .github/workflows/api36-x86-runtime-replay.yml > "$out/harness.sha256"
+          sha256sum tools/qa/android_playable_smoke.sh tools/qa/android_pending_order_trial.py tools/qa/test_android_playable_host.py tools/qa/test_android_pending_order_host.py tools/qa/check_android_menu_tap.py tools/qa/test_check_android_menu_tap.py tools/qa/android_battle_startup.py .github/workflows/api36-x86-runtime-replay.yml > "$out/harness.sha256"
           python3 -m pip install Pillow==11.3.0
           test -e /dev/kvm
           sudo chmod 666 /dev/kvm
@@ -153,11 +154,11 @@ jobs:
           git worktree add --detach "$out/original" "$original"
           python3 "$out/original/tools/qa/android_source_manifest.py" verify lifecycle-input/main-source.sha256 --root "$out/original"
           git diff --name-only "$original" HEAD | sort > "$out/actual-paths.txt"
-          printf '%s\n' '.github/workflows/api36-x86-runtime-replay.yml' tools/qa/android_playable_smoke.sh tools/qa/android_pending_order_trial.py tools/qa/test_android_playable_host.py tools/qa/test_android_pending_order_host.py | sort > "$out/allowed-paths.txt"
+          printf '%s\n' '.github/workflows/api36-x86-runtime-replay.yml' tools/qa/android_playable_smoke.sh tools/qa/android_pending_order_trial.py tools/qa/test_android_playable_host.py tools/qa/test_android_pending_order_host.py tools/qa/check_android_menu_tap.py tools/qa/test_check_android_menu_tap.py tools/qa/android_battle_startup.py | sort > "$out/allowed-paths.txt"
           cmp "$out/allowed-paths.txt" "$out/actual-paths.txt"
           git rev-parse HEAD > "$out/harness_commit.txt"
           printf '%s\n' "$original" > "$out/apk_source_commit.txt"
-          sha256sum tools/qa/android_playable_smoke.sh tools/qa/android_pending_order_trial.py tools/qa/test_android_playable_host.py tools/qa/test_android_pending_order_host.py .github/workflows/api36-x86-runtime-replay.yml > "$out/harness.sha256"
+          sha256sum tools/qa/android_playable_smoke.sh tools/qa/android_pending_order_trial.py tools/qa/test_android_playable_host.py tools/qa/test_android_pending_order_host.py tools/qa/check_android_menu_tap.py tools/qa/test_check_android_menu_tap.py tools/qa/android_battle_startup.py .github/workflows/api36-x86-runtime-replay.yml > "$out/harness.sha256"
           python3 -m pip install Pillow==11.3.0
           test -e /dev/kvm
           sudo chmod 666 /dev/kvm

@@ -231,10 +231,10 @@ for ((cycle=1; cycle<=CYCLES; cycle++)); do
     network_snapshot before-navigation
     # Fixed emulator geometry is checked by the home transition helper.
     # Read-only navigation: never press the setting toggles.
-    python3 tools/qa/check_android_menu_tap.py "$OUT" --target home --pid "$ORIGINAL_PID" --settings-layout "$SETTINGS_LAYOUT"
+    python3 tools/qa/check_android_menu_tap.py "$OUT" --target home --pid "$ORIGINAL_PID" --settings-layout "$SETTINGS_LAYOUT" --expected-sdk "$EXPECTED_SDK"
     python3 "$transition" "$OUT" "$ROOT/launch.png" settings "$PKG" "$ORIGINAL_PID"
     network_snapshot settings
-    python3 tools/qa/check_android_menu_tap.py "$OUT" --target settings --pid "$ORIGINAL_PID" --settings-layout "$SETTINGS_LAYOUT"
+    python3 tools/qa/check_android_menu_tap.py "$OUT" --target settings --pid "$ORIGINAL_PID" --settings-layout "$SETTINGS_LAYOUT" --expected-sdk "$EXPECTED_SDK"
     python3 "$transition" "$OUT" "$ROOT/launch.png" return "$PKG" "$ORIGINAL_PID"
     network_snapshot return
     foreground navigation
@@ -282,12 +282,12 @@ PY
   back_identity "$OUT/resume.png" home
   back_focus before
   network_snapshot before-navigation
-  python3 tools/qa/check_android_menu_tap.py "$OUT" --target home --pid "$ORIGINAL_PID" --settings-layout "$SETTINGS_LAYOUT"
+  python3 tools/qa/check_android_menu_tap.py "$OUT" --target home --pid "$ORIGINAL_PID" --settings-layout "$SETTINGS_LAYOUT" --expected-sdk "$EXPECTED_SDK"
   python3 "$transition" "$OUT" "$ROOT/launch.png" settings "$PKG" "$ORIGINAL_PID"
   back_identity "$OUT/settings.png" settings
   back_focus settings
   network_snapshot settings
-  python3 tools/qa/check_android_menu_tap.py "$OUT" --target settings --pid "$ORIGINAL_PID" --settings-layout "$SETTINGS_LAYOUT" --system-back
+  python3 tools/qa/check_android_menu_tap.py "$OUT" --target settings --pid "$ORIGINAL_PID" --settings-layout "$SETTINGS_LAYOUT" --expected-sdk "$EXPECTED_SDK" --system-back
   printf '%s\n' 'KEYCODE_BACK' > "$OUT/return-method.txt"
   python3 "$transition" "$OUT" "$ROOT/launch.png" return "$PKG" "$ORIGINAL_PID"
   back_identity "$OUT/return.png" home

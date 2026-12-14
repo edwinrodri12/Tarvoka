@@ -43,8 +43,10 @@ class Device:
         if a[:2]==("shell","getprop"):
             return {"ro.kernel.qemu":"0" if self.fault=="physical" else "1",
                     "ro.boot.qemu":"0","ro.product.cpu.abilist":"x86_64,x86",
-                    "ro.build.version.sdk":"36" if self.fault=="api36" else "33", "sys.boot_completed":"0" if self.fault=="boot_unstable" else "1",
-                    "init.svc.bootanim":"stopped"}[a[2]]
+                    "ro.build.version.sdk":"36" if self.fault in ("api36","api36_bootanim_running","api36_no_ps") else "33", "sys.boot_completed":"0" if self.fault=="boot_unstable" else "1",
+                    "init.svc.bootanim":"" if self.fault in ("api36","api36_bootanim_running","api36_no_ps") else "stopped"}[a[2]]
+        if a==("shell","ps","-A","-o","NAME"):
+            return "" if self.fault=="api36_no_ps" else "NAME\ninit\n"+("bootanimation\n" if self.fault=="api36_bootanim_running" else "launcher\n")
         if a[:4]==("shell","pm","list","packages"):
             return "package:"+qa.PKG if self.fault=="installed" else ""
         if a[0]=="install": return "Success"
@@ -179,7 +181,7 @@ class PendingHostTests(unittest.TestCase):
                     self.assertEqual(receipt["terminal_evidence"],trial.back_action.terminal_receipt(out))
                     self.assertEqual(json.loads((out/"focus-final.json").read_text())["pid"],"333")
                     self.assertEqual(receipt["startup_sha256"],trial.sha((out/"startup-preflight.json").read_bytes()))
-                    trial.validate_startup(json.loads((out/"startup-preflight.json").read_text()))
+                    trial.validate_startup(json.loads((out/"startup-preflight.json").read_text()),expected_sdk)
                     self.assertEqual(receipt["original_pid"],"111")
                     self.assertEqual(receipt["cold_pid"],"333")
                     self.assertEqual(receipt["taps"],13 if cancel_with_back else 14)
@@ -202,7 +204,7 @@ class PendingHostTests(unittest.TestCase):
                 self.assertEqual(device.calls.count(("shell","am","wait-for-broadcast-idle")),1)
                 failure=json.loads((out/"startup-broadcast-failure.json").read_text())
                 self.assertEqual(failure,dict(kind="timeout",limit_seconds=180,returncode=None,stdout="Waiting for queue",stderr="partial"))
-            if fault in ("broadcasts_busy","boot_unstable"):
+            if fault in ("broadcasts_busy","boot_unstable","api36_bootanim_running","api36_no_ps"):
                 self.assertEqual(device.launches,0)
                 self.assertTrue((out/"startup-preflight.json").is_file())
             if fault in ("physical","installed") or message=="Refusing non-QA emulator":
@@ -216,6 +218,8 @@ class PendingHostTests(unittest.TestCase):
     def test_native_back_ignored(self): self.exercise("ignored_cancel","Uncommitted order changed autosave: restaged-a",cancel_with_back=True)
     def test_api36_requires_opt_in(self): self.exercise("api36","Refusing non-QA emulator",cancel_with_back=True)
     def test_api36_exact_opt_in(self): self.exercise("api36",cancel_with_back=True,expected_sdk="36")
+    def test_api36_bootanim_process_blocks(self): self.exercise("api36_bootanim_running","Emulator startup did not stabilize",expected_sdk="36")
+    def test_api36_missing_process_inventory_blocks(self): self.exercise("api36_no_ps","Emulator startup did not stabilize",expected_sdk="36")
     def test_api33_rejected_for_api36(self): self.exercise(None,"Refusing non-QA emulator",expected_sdk="36")
     def test_refuses_physical(self): self.exercise("physical","Refusing non-QA emulator")
     def test_refuses_existing(self): self.exercise("installed","Refusing existing package")

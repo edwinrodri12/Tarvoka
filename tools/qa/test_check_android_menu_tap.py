@@ -32,7 +32,7 @@ class Device:
         if args[:2] == ('shell', 'getprop'):
             return {'ro.kernel.qemu': b'0' if self.fault == 'physical' else b'1',
                     'ro.boot.qemu': b'0', 'ro.product.cpu.abilist': b'x86_64,x86',
-                    'ro.build.version.sdk': b'33'}[args[2]]
+                    'ro.build.version.sdk': b'36' if self.fault == 'api36' else b'33'}[args[2]]
         if args[:2] == ('shell','pidof'):
             return b'222' if self.captured and self.fault == 'pid' else b'111'
         if args[:3] == ('shell','dumpsys','activity'):
@@ -73,6 +73,16 @@ class MenuTapTests(unittest.TestCase):
             self.assertEqual(result['physical'],list(point))
             self.assertEqual(device.taps,[('shell','input','tap',*map(str,point))])
             self.assertEqual(device.calls[-1],device.taps[0])
+
+    def test_api36_opt_in_and_wrong_version_denied(self):
+        for device_sdk,expected in (("api36","33"),(None,"36")):
+            device=Device(self.root/"home.png",device_sdk)
+            with self.assertRaisesRegex(ValueError,"Refusing non-QA emulator"):
+                touch(self.root,"home","111",device,expected_sdk=expected)
+            self.assertFalse(device.taps)
+        device=Device(self.root/"home.png","api36")
+        touch(self.root,"home","111",device,expected_sdk="36")
+        self.assertEqual(len(device.taps),1)
 
     def test_wrong_screen_denied(self):
         for target in POINTS:

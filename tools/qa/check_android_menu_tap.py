@@ -69,7 +69,8 @@ def receipt(directory, target, expected, system_back=False, *, expected_componen
     return report
 
 
-def touch(directory, target, expected, run=adb, *, system_back=False, settings_layout='legacy'):
+def touch(directory, target, expected, run=adb, *, system_back=False, settings_layout='legacy', expected_sdk='33'):
+    require(expected_sdk in ('33','36'), 'Invalid expected QA SDK')
     directory = Path(directory)
     require(target in POINTS and valid_pid(expected), 'Invalid navigation target or PID')
     require(not system_back or target == 'settings', 'System Back only permitted from Settings')
@@ -80,7 +81,7 @@ def touch(directory, target, expected, run=adb, *, system_back=False, settings_l
     qemu = [run('shell', 'getprop', key).decode().strip()
             for key in ('ro.kernel.qemu', 'ro.boot.qemu')]
     require('1' in qemu and 'x86_64' in run('shell', 'getprop', 'ro.product.cpu.abilist').decode().strip().split(',')
-            and run('shell', 'getprop', 'ro.build.version.sdk').decode().strip() == '33',
+            and run('shell', 'getprop', 'ro.build.version.sdk').decode().strip() == expected_sdk,
             'Refusing non-QA emulator')
     capture_focus(directory, prefix + '-before', expected, run)
     path = directory / (prefix + '.png')
@@ -133,12 +134,13 @@ def main():
     p.add_argument('--pid')
     p.add_argument('--system-back', action='store_true')
     p.add_argument('--settings-layout', choices=SETTINGS_LAYOUTS, default='legacy')
+    p.add_argument('--expected-sdk', choices=('33','36'), default='33')
     args = p.parse_args()
     try:
         if args.target:
             if not args.pid:
                 p.error('--target requires --pid')
-            touch(args.directory, args.target, args.pid, system_back=args.system_back, settings_layout=args.settings_layout)
+            touch(args.directory, args.target, args.pid, system_back=args.system_back, settings_layout=args.settings_layout, expected_sdk=args.expected_sdk)
         else:
             if args.pid or args.system_back:
                 p.error('--pid and --system-back require --target')
