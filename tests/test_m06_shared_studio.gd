@@ -56,6 +56,16 @@ func _run()->void:
         studio.call("_on_faction",faction)
         check(studio.get("model_root")==actor and actor.get_meta("m06_faction")==faction,"repaint same actor")
     click(studio,"m06_move")
+    await create_timer(0.35).timeout
+    click(studio,"m06_move")
+    var held:Dictionary=studio.call("_m06_web_snapshot")
+    var held_body:Transform3D=actor.get_node("Body").transform
+    check(held.get("paused")==true and held.get("active_kind")=="move" and float(held.get("phase",0.0))>0.0,"native pause by same action")
+    await create_timer(0.25).timeout
+    var after_hold:Dictionary=studio.call("_m06_web_snapshot")
+    check(after_hold.get("phase")==held.get("phase") and actor.get_node("Body").transform.is_equal_approx(held_body),"paused phase truly stationary")
+    click(studio,"m06_move")
+    check((studio.call("_m06_web_snapshot") as Dictionary).get("playing")==true,"native resume by same action")
     step(studio,0.4)
     check(actor.get_node("WaterFX/Wake").visible,"wake")
     click(studio,"stop")

@@ -185,12 +185,30 @@ else (async()=>{
         assert.equal(entry.role,'submarine');assert.equal(entry.revision,manifest.m06_revision);
         assert.equal(entry.same_selector,true);assert.equal(entry.lod,13);assert.equal(entry.stage,0);
         const frames={idle:await capture(page,alias+'-idle')};
+        const heldPhases={};
         for(const key of ['move','attack','impact']){
-          await tapNative(page,cdp,'m06_'+key,touch);
-          const flag=key==='move'?'wake':key;
-          await page.waitForFunction(f=>window.__tarvokaM06Entry?.[f]===true,flag,{timeout:15000});
+          const action='m06_'+key,flag=key==='move'?'wake':key;
+          await tapNative(page,cdp,action,touch);
+          await page.waitForFunction(k=>{
+            const s=window.__tarvokaM06Entry;
+            return s?.playing===true&&s.active_kind===k&&s.phase>=0.22&&s.phase<0.75;
+          },key,{timeout:15000});
+          // Same visible native action toggles pause; no JS action API.
+          await tapNative(page,cdp,action,touch);
+          const held=await wait(page,()=>window.__tarvokaM06Entry?.paused===true);
+          assert.equal(held.active_kind,key);assert.equal(held[flag],true);
+          assert(held.phase>0.1&&held.phase<0.97,'pause missed active interval '+key);
+          const draws=await page.evaluate(()=>window.__a08CanvasAudit.draws);
+          await page.waitForFunction(n=>window.__a08CanvasAudit.draws>=n+64,draws,{timeout:30000});
           frames[key]=await capture(page,alias+'-'+key);
-          await wait(page,()=>window.__tarvokaM06Entry?.playing===false);
+          const frozen=await state(page);
+          assert.equal(frozen.paused,true);assert.equal(frozen.phase,held.phase);assert.equal(frozen[flag],true);
+          heldPhases[key]={phase:held.phase,draws_before:draws,draws_after:await page.evaluate(()=>window.__a08CanvasAudit.draws),receipt:held};
+          const proof=rasterChange(rasterEvidence.get(alias+'-idle'),rasterEvidence.get(alias+'-'+key));
+          assert(proof.changed_pixels>=35,'insufficient paused actual raster change '+key+' '+JSON.stringify(proof));
+          await tapNative(page,cdp,action,touch);
+          await wait(page,()=>window.__tarvokaM06Entry?.playing===true);
+          await wait(page,()=>window.__tarvokaM06Entry?.playing===false&&!window.__tarvokaM06Entry?.paused);
         }
         await tapNative(page,cdp,'m06_dive',touch);
         const dive=await wait(page,()=>window.__tarvokaM06Entry?.depth===1&&!window.__tarvokaM06Entry?.playing);
@@ -227,7 +245,7 @@ else (async()=>{
         }
         assert(pixelProof.fire.warm_changed_pixels>=10,'D3 needs visible warm pixels');
         rasterEvidence.clear();assert.deepEqual(errors,[]);
-        reports.push({alias,width,height,touch,entry,render,transfer,dive,low,high,surface,settled,blocked,restored,frames,pixelProof});
+        reports.push({alias,width,height,touch,entry,render,transfer,dive,low,high,surface,settled,blocked,restored,heldPhases,frames,pixelProof});
         await cdp.detach();await page.close();
       }catch(error){
         const snapshot=await state(page).catch(()=>null);
