@@ -8,17 +8,17 @@ on:
       apk_run:
         description: Successful APK build job run ID
         required: true
-        default: '49219580622'
+        default: '49344102683'
       source_commit:
         description: Exact APK production source SHA
         required: true
-        default: '0a46854578174cbf7cd2fd00f8ea4afcc49f0016'
+        default: '54ba2b2625d8fcf58ecb264585d755ff29df7222'
 permissions:
   contents: read
   actions: read
 env:
-  SOURCE_RUN: ${{ inputs.apk_run || '49219580622' }}
-  SOURCE_COMMIT: ${{ inputs.source_commit || '0a46854578174cbf7cd2fd00f8ea4afcc49f0016' }}
+  SOURCE_RUN: ${{ inputs.apk_run || '49344102683' }}
+  SOURCE_COMMIT: ${{ inputs.source_commit || '54ba2b2625d8fcf58ecb264585d755ff29df7222' }}
 jobs:
   reference:
     runs-on: ubuntu-22.04
