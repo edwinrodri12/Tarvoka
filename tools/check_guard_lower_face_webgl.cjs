@@ -366,7 +366,7 @@ function shellParts(e,active){
   assert.deepEqual(r.parts.map(p=>p.name).sort(),['CuelloProtegido','V2_CascoEsferoideCerrado','V3_IdentidadFrenteCascoMapa']);
   for(const p of r.parts){
     assert.ok(p.visible===true&&p.opaque===true&&bodyResourceId(p.mesh_id)&&bodyResourceId(p.material_id));
-    if(p.name==='V2_CascoEsferoideCerrado')assert.equal(p.triangles,active?320:100);
+    if(p.name==='V2_CascoEsferoideCerrado')assert.equal(p.triangles,active?512:100);
     if(p.name==='V3_IdentidadFrenteCascoMapa')assert.equal(p.triangles,176);
     if(p.name==='CuelloProtegido'){
       assert.ok(Number.isInteger(p.triangles)&&p.triangles>0);
@@ -393,7 +393,7 @@ async function shellProof(page,canvas,client,mobile,width,height){
   const original=await evidence(page,'protection',5508),holder=original.framing.holder_normalized;
   const initialShell=shellParts(original,false),initialHead=headParts(original,false),initialBody=bodyParts(original,false);
   const neck=initialShell.find(p=>p.name==='CuelloProtegido').triangles;
-  const triangleDelta=220+264-neck;
+  const triangleDelta=412+264-neck;
   const capture=async name=>{
     await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
     const file=width+'x'+height+'_'+name+'.png',raw=await canvas.screenshot({path:path.join(shellOut,file)}),png=PNG.sync.read(raw);
@@ -466,7 +466,7 @@ async function maskProof(page,canvas,client,mobile,width,height){
   const original=await evidence(page,'protection',5508),holder=original.framing.holder_normalized;
   assert.ok(bodyCamera?.available&&!bodyCamera.active);
   const initialShell=shellParts(original,false),initialHead=headParts(original,false),initialBody=bodyParts(original,false);
-  const delta=220+264-initialShell.find(p=>p.name==='CuelloProtegido').triangles;
+  const delta=412+264-initialShell.find(p=>p.name==='CuelloProtegido').triangles;
   const capture=async name=>{
     await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
     const file=width+'x'+height+'_'+name+'.png',raw=await canvas.screenshot({path:path.join(maskOut,file)}),png=PNG.sync.read(raw);

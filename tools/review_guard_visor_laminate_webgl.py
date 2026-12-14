@@ -41,7 +41,7 @@ def audit(folder, bundle, source, base=BASES[0]):
         require(original['actor']==coat['actor']==camera['actor'],'wrong visor owner')
         require(original['mesh_id']!=coat['mesh_id'] and original['material_id']!=coat['material_id'],'no new actual optical resource')
         helmet=frames[0]['helmet'];ears=frames[0]['ears'];mask=frames[0]['mask']
-        require(helmet['active'] is True and helmet['normal_map'] is True and helmet['triangles']==320 and ears['active'] is True and mask['mode']=='original','panel prerequisites')
+        require(helmet['active'] is True and helmet['normal_map'] is True and helmet['triangles']==512 and ears['active'] is True and mask['mode']=='original','panel prerequisites')
         for i,f in enumerate(frames):
             active=i%2==1;name=f'{w}x{height}_{i}.png';p=root/name
             require(f['file']==name and name not in files and f['active'] is active and f['camera']==camera and f['triangles']==5496 and type(f['scrolls']) is int and f['scrolls']>=0,'wrong frame state')

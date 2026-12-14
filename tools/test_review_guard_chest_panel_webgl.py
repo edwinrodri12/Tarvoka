@@ -20,9 +20,9 @@ class ChestAuditTests(unittest.TestCase):
             camera=dict(actor='1',viewport='2',active=False,yaw=180,lod=8)
             def parts(counts,offset,hidden=-1):
                 return [dict(name=f'part{offset+j}',mesh_id=str(offset+j),material_id=str(offset+j+100),triangles=n,visible=j!=hidden,opaque=True) for j,n in enumerate(counts)]
-            head=parts([112,112,160,160,12],100,4);shell=parts([320,176,264],120)
+            head=parts([112,112,160,160,12],100,4);shell=parts([512,176,264],120)
             layers={
-                'helmet_panel':dict(actor='1',active=True,mesh_id=shell[0]['mesh_id'],material_id=shell[0]['material_id'],triangles=320,normal_map=True),
+                'helmet_panel':dict(actor='1',active=True,mesh_id=shell[0]['mesh_id'],material_id=shell[0]['material_id'],triangles=512,normal_map=True),
                 'ear_panel':dict(actor='1',active=True,parts=[dict(mesh_id=p['mesh_id'],material_id=p['material_id'],triangles=160,normal_map=True) for p in head[2:4]]),
                 'visor_laminate':dict(actor='1',active=True,mesh_id=head[1]['mesh_id'],material_id=head[1]['material_id'],triangles=112,albedo_map=True,roughness_map=True,reflection_hidden=True)}
             other={**layers,'mask_studio_mode':{'mode':'original'},

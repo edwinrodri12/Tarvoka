@@ -25,7 +25,7 @@ def audit(folder, bundle, source, base=BASES[0]):
         require(original['actor']==coat['actor']==camera['actor'],'wrong ear owner')
         require([x['name'] for x in original['parts']]==[x['name'] for x in coat['parts']]==['V2_OrejeraMoldeada_-1','V2_OrejeraMoldeada_1'],'wrong bilateral scope')
         require(all(o['mesh_id']!=c['mesh_id'] and o['material_id']!=c['material_id'] for o,c in zip(original['parts'],coat['parts'])),'no new actual ear resource')
-        helmet=frames[0]['helmet'];require(helmet['active'] is True and helmet['normal_map'] is True and helmet['triangles']==320,'helmet prerequisite')
+        helmet=frames[0]['helmet'];require(helmet['active'] is True and helmet['normal_map'] is True and helmet['triangles']==512,'helmet prerequisite')
         for i,f in enumerate(frames):
             active=i%2==1;name=f'{w}x{height}_{i}.png';p=root/name
             require(f['file']==name and f['active'] is active and f['camera']==camera and f['triangles']==5496,'wrong frame state')
