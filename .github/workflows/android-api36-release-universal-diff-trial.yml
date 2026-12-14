@@ -1,0 +1,115 @@
+name: TARVOKA release AAB universal asset diagnostic
+on:
+  push:
+    branches: [faro/android-godot43-api36-aab-staged-20261213]
+    paths: ['.github/workflows/android-api36-release-universal-diff-trial.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  diagnostic:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Retrieve exact failed-run AAB for diagnostics only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          W="$RUNNER_TEMP/release-diff"; E="$RUNNER_TEMP/release-diff-evidence"
+          mkdir "$W" "$E"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16719345629/zip" > "$W/aab.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16719310804/zip" > "$W/evidence.zip"
+          printf '%s  %s\n' b41f632213fd801ea54fe022dddbfe025a5f0b92f52d6df1c6baefdaadecdc70 "$W/aab.zip" 04222f1bc076c9eecd1cd15b75e1d70af839d63057f86187b05a61a2efc62d42 "$W/evidence.zip" | sha256sum -c
+          python - "$W" "$E" <<'PY'
+          import hashlib,sys,zipfile
+          from pathlib import Path
+          w,e=map(Path,sys.argv[1:]); name='TARVOKA-api36-release-qa.aab'
+          with zipfile.ZipFile(w/'aab.zip') as z,zipfile.ZipFile(w/'evidence.zip') as a:
+              for archive in (z,a):
+                  if len(archive.namelist())!=len(set(archive.namelist())) or archive.testzip() is not None:
+                      raise SystemExit('Invalid source archive')
+              if z.namelist()!=[name] or a.read('source-commit.txt').decode().strip()!='bbb9f3f1e2249ecdd347947f918170fbe6601302':
+                  raise SystemExit('Wrong diagnostic source')
+              if hashlib.sha256(a.read('bundle-cert.der')).hexdigest()!='3bef31cd29901ee3b547ceb82e76470a097407fbc5a16c132ec4f984fe5af741':
+                  raise SystemExit('Wrong original signing certificate')
+              (w/name).write_bytes(z.read(name))
+          PY
+          AAB="$W/TARVOKA-api36-release-qa.aab"
+          printf '%s  %s\n' 112b9222cbd11dc81450ab5d7e133677e91652fd0b8a8fa03fe63cda2a4a5542 "$AAB" | sha256sum -c
+          java tools/qa/VerifyAabUploadSignature.java "$AAB" 3bef31cd29901ee3b547ceb82e76470a097407fbc5a16c132ec4f984fe5af741 | tee "$E/aab-signature.json"
+          curl -fL --retry 3 https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar -o "$W/bundletool.jar"
+          printf '%s  %s\n' a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29 "$W/bundletool.jar" | sha256sum -c
+          java -jar "$W/bundletool.jar" validate --bundle="$AAB" | tee "$E/bundletool-validate.txt"
+      - name: Regenerate universal and record every asset delta without classifying original failure as PASS
+        run: |
+          set -euo pipefail
+          W="$RUNNER_TEMP/release-diff"; E="$RUNNER_TEMP/release-diff-evidence"
+          KEY="$W/disposable.keystore"; trap 'rm -f "$KEY"' EXIT
+          keytool -genkeypair -keystore "$KEY" -alias trial -keyalg RSA -keysize 2048 -validity 30 -storepass android -keypass android -dname 'CN=TARVOKA release diagnostic QA' >/dev/null 2>&1
+          keytool -exportcert -keystore "$KEY" -alias trial -storepass android -file "$E/diagnostic-cert.der" >/dev/null 2>&1
+          java -jar "$W/bundletool.jar" build-apks --bundle="$W/TARVOKA-api36-release-qa.aab" --output="$W/diagnostic.apks" --mode=universal --ks="$KEY" --ks-key-alias=trial --ks-pass=pass:android --key-pass=pass:android 2>&1 | tee "$E/build-apks.log"
+          unzip -p "$W/diagnostic.apks" universal.apk > "$W/universal.apk"
+          PYTHONPATH=tools/qa python - "$W" "$E" <<'PY'
+          import hashlib,json,sys,zipfile
+          from pathlib import Path
+          from audit_api36_dex_delivery import compare
+          w,e=map(Path,sys.argv[1:]);aab=w/'TARVOKA-api36-release-qa.aab';apk=w/'universal.apk'
+          def sha(raw):return hashlib.sha256(raw).hexdigest()
+          def assets(z,bundle):
+              rows={}
+              if len(z.namelist())!=len(set(z.namelist())) or z.testzip() is not None:raise ValueError('Invalid ZIP')
+              for n in z.namelist():
+                  if n.endswith('/'):continue
+                  if bundle:
+                      p=n.split('/',2)
+                      if len(p)!=3 or p[1]!='assets':continue
+                      if p[0] not in ('base','installTime'):raise ValueError('Wrong module')
+                      key='assets/'+p[2]
+                  else:
+                      if not n.startswith('assets/'):continue
+                      key=n
+                  if key in rows:raise ValueError('Duplicate flattened asset')
+                  raw=z.read(n);rows[key]=dict(sha256=sha(raw),bytes=len(raw))
+              return rows
+          with zipfile.ZipFile(aab) as a,zipfile.ZipFile(apk) as b:
+              old,new=assets(a,True),assets(b,False)
+              extra={n:new[n] for n in sorted(new.keys()-old.keys())}; missing={n:old[n] for n in sorted(old.keys()-new.keys())}; changed={n:dict(aab=old[n],apk=new[n]) for n in sorted(old.keys()&new.keys()) if old[n]!=new[n]}
+              metadata={n:dict(sha256=sha(a.read(n)),bytes=a.getinfo(n).file_size) for n in a.namelist() if n.startswith('BUNDLE-METADATA/') and not n.endswith('/')}
+              profiles={}
+              for n in ('baseline.prof','baseline.profm'):
+                  source='BUNDLE-METADATA/com.android.tools.build.profiles/'+n; target='assets/dexopt/'+n
+                  if source in a.namelist() and target in b.namelist():
+                      profiles[n]=dict(source=metadata[source],target=new[target],equal=a.read(source)==b.read(target))
+              native={n:dict(aab=sha(a.read('base/'+n)),apk=sha(b.read(n))) for n in ('lib/arm64-v8a/libc++_shared.so','lib/arm64-v8a/libgodot_android.so')}
+          result=dict(status='DIAGNOSTIC',source_run=49215651219,aab_sha256=sha(aab.read_bytes()),apk_sha256=sha(apk.read_bytes()),asset_counts=[len(old),len(new)],missing=missing,extra=extra,changed=changed,metadata=metadata,profiles=profiles,native=native,dex=compare(aab,apk),scope='Asset delta evidence only; prior failed workflow remains FAIL')
+          (e/'asset-diff.json').write_text(json.dumps(result,indent=2)+'\n')
+          print(json.dumps(result,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api36-release-universal-asset-diff-evidence
+          path: ${{ runner.temp }}/release-diff-evidence/
+          if-no-files-found: warn
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api36-release-universal-diagnostic-not-for-distribution
+          path: |
+            ${{ runner.temp }}/release-diff/universal.apk
+            ${{ runner.temp }}/release-diff/diagnostic.apks
+          if-no-files-found: warn
+          retention-days: 7
