@@ -142,6 +142,9 @@ func hardware(actor: Node3D,lod: int) -> void:
             var faces:PackedVector3Array=skin.mesh.get_faces()
             var raised:float=skin.get_meta("m06_relief_depths").x
             var surface_faces:int=0
+            var normals:PackedVector3Array=skin.mesh.surface_get_arrays(0)[Mesh.ARRAY_NORMAL]
+            var seen_normals:Dictionary={}
+            check(normals.size()==faces.size(),"crown normal array")
             for i in range(0,faces.size(),3):
                 var top:bool=true
                 for j in range(3):
@@ -151,6 +154,13 @@ func hardware(actor: Node3D,lod: int) -> void:
                 if not top:
                     continue
                 surface_faces+=1
+                for j in range(3):
+                    var n:Vector3=normals[i+j]
+                    var key:String=mesh_key(faces[i+j])
+                    check(n.is_finite() and absf(n.length()-1.0)<0.002 and n.y>0.0,"finite outward smooth crown normal")
+                    if seen_normals.has(key):
+                        check((seen_normals[key] as Vector3).is_equal_approx(n),"same smooth normal at shared crown vertex")
+                    seen_normals[key]=n
                 # A vertex-only fit can miss penetration between adjacent
                 # support triangles. Test interior of the actual visible face.
                 for point in [(faces[i]+faces[i+1]+faces[i+2])/3.0,(faces[i]+faces[i+1])*0.5,(faces[i+1]+faces[i+2])*0.5,(faces[i+2]+faces[i])*0.5]:
@@ -297,6 +307,23 @@ func materials(actor: Node3D,lod: int) -> void:
                     lo=minf(lo,value)
                     hi=maxf(hi,value)
             check(hi-lo>0.035,"actual non-flat PBR texture "+kind)
+            # Independent scalar checks of the optimized shared map bake.
+            var width:int=map_image.get_width()
+            var height:int=map_image.get_height()
+            for pixel in [Vector2i(0,0),Vector2i(width-1,height-1),Vector2i(width/3,height/4),Vector2i(width/2,height/2)]:
+                var u:float=float(pixel.x)/width
+                var v:float=float(pixel.y)/height
+                var actual:Color=map_image.get_pixel(pixel.x,pixel.y)
+                if normal:
+                    var gain:float=6.0 if kind=="hull" else 3.4
+                    var dx:float=(Art._relief_height(kind,u+1.0/width,v)-Art._relief_height(kind,u-1.0/width,v))*gain
+                    var dy:float=(Art._relief_height(kind,u,v+1.0/height)-Art._relief_height(kind,u,v-1.0/height))*gain
+                    var expected:Vector3=Vector3(-dx,-dy,1.0).normalized()*0.5+Vector3.ONE*0.5
+                    check(Vector3(actual.r,actual.g,actual.b).distance_to(expected)<0.012,"periodic cached normal samples")
+                else:
+                    var base:float=0.52 if kind=="steel" else (0.77 if kind=="dark" else 0.64)
+                    var expected:float=clampf(base+0.033*sin(TAU*(5.0*u+3.0*v))*cos(TAU*(7.0*u-4.0*v))+0.023*cos(TAU*(11.0*u+9.0*v))-0.30*Art._relief_height(kind,u,v),0.38,0.92)
+                    check(absf(actual.r-expected)<0.005,"cached roughness scalar sample")
 
 func water_poses(actor: Node3D,lod: int,baseline: Vector2i) -> void:
     var water:=actor.get_node("WaterFX") as Node3D

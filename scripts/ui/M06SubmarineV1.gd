@@ -1,7 +1,7 @@
 extends RefCounted
 ## Original fictional M06 art candidate, not a tactical unit implementation.
 ## All dimensions are art-space units, with no real vessel specifications.
-const REVISION: String = "1.5.7"
+const REVISION: String = "1.5.8"
 const FLAG: String = "m06_art_revision"
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 static var _meshes: Dictionary = {}
@@ -170,32 +170,43 @@ static func _relief_height(kind:String,u:float,v:float)->float:
         return grain*0.8+0.010*sin(TAU*(19.0*u+13.0*v))*cos(TAU*(17.0*u-11.0*v))
     return grain*0.65
 
+# Bake both maps together, sampling the procedural height only once per
+# texel. Wrapped central differences retain the same periodic relief.
+# The temporary height array is discarded; only shared mipmapped textures
+# persist. Tactical actors never enter this function.
 static func _surface_map(kind:String,normal:bool)->ImageTexture:
-    var key:String="finish-v157:"+kind+(":normal" if normal else ":roughness")
+    var prefix:String="finish-v158:"+kind
+    var key:String=prefix+(":normal" if normal else ":roughness")
     if not _textures.has(key):
         var width:int=512 if kind=="hull" else 64
         var height:int=256 if kind=="hull" else 64
-        var image:=Image.create(width,height,false,Image.FORMAT_RGB8)
+        var field:=PackedFloat32Array()
+        field.resize(width*height)
         var du:float=1.0/float(width)
         var dv:float=1.0/float(height)
         for y in range(height):
             for x in range(width):
+                field[y*width+x]=_relief_height(kind,float(x)*du,float(y)*dv)
+        var normals:=Image.create(width,height,false,Image.FORMAT_RGB8)
+        var roughness:=Image.create(width,height,false,Image.FORMAT_RGB8)
+        var gain:float=6.0 if kind=="hull" else 3.4
+        var base:float=0.52 if kind=="steel" else (0.77 if kind=="dark" else 0.64)
+        for y in range(height):
+            for x in range(width):
+                var dx:float=(field[y*width+(x+1)%width]-field[y*width+(x+width-1)%width])*gain
+                var dy:float=(field[((y+1)%height)*width+x]-field[((y+height-1)%height)*width+x])*gain
+                var n:Vector3=Vector3(-dx,-dy,1.0).normalized()*0.5+Vector3.ONE*0.5
+                normals.set_pixel(x,y,Color(n.x,n.y,n.z))
                 var u:float=float(x)*du
                 var v:float=float(y)*dv
-                if normal:
-                    var gain:float=6.0 if kind=="hull" else 3.4
-                    var dx:float=(_relief_height(kind,u+du,v)-_relief_height(kind,u-du,v))*gain
-                    var dy:float=(_relief_height(kind,u,v+dv)-_relief_height(kind,u,v-dv))*gain
-                    var n:Vector3=Vector3(-dx,-dy,1.0).normalized()*0.5+Vector3.ONE*0.5
-                    image.set_pixel(x,y,Color(n.x,n.y,n.z))
-                else:
-                    var base:float=0.52 if kind=="steel" else (0.77 if kind=="dark" else 0.64)
-                    var pattern:float=0.033*sin(TAU*(5.0*u+3.0*v))*cos(TAU*(7.0*u-4.0*v))
-                    var wear:float=0.023*cos(TAU*(11.0*u+9.0*v))
-                    var rough:float=clampf(base+pattern+wear-0.30*_relief_height(kind,u,v),0.38,0.92)
-                    image.set_pixel(x,y,Color(rough,rough,rough))
-        image.generate_mipmaps()
-        _textures[key]=ImageTexture.create_from_image(image)
+                var pattern:float=0.033*sin(TAU*(5.0*u+3.0*v))*cos(TAU*(7.0*u-4.0*v))
+                var wear:float=0.023*cos(TAU*(11.0*u+9.0*v))
+                var rough:float=clampf(base+pattern+wear-0.30*field[y*width+x],0.38,0.92)
+                roughness.set_pixel(x,y,Color(rough,rough,rough))
+        normals.generate_mipmaps()
+        roughness.generate_mipmaps()
+        _textures[prefix+":normal"]=ImageTexture.create_from_image(normals)
+        _textures[prefix+":roughness"]=ImageTexture.create_from_image(roughness)
     return _textures[key] as ImageTexture
 
 static func _pbr_finish(material:StandardMaterial3D,kind:String)->void:
@@ -513,7 +524,7 @@ static func _relief_face(surface: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,o
         surface.set_normal(normal)
         surface.add_vertex(p)
 
-static func _relief(parent: Node3D,label: String,hull: MeshInstance3D,side: int,bounds: Rect2,columns: int,rows: int,lod: int,material: Material,raised: float=0.023,buried: float=0.032,irregular: bool=false,graphic: bool=false) -> void:
+static func _relief(parent: Node3D,label: String,hull: MeshInstance3D,side: int,bounds: Rect2,columns: int,rows: int,lod: int,material: Material,raised: float=0.023,buried: float=0.032,irregular: bool=false,graphic: bool=false,smooth_front: bool=false) -> void:
     var key: String="relief:%d:%s"%[lod,label]
     if not _meshes.has(key):
         var outward:=Vector3.UP if side==2 else Vector3(side,0,0)
@@ -531,6 +542,18 @@ static func _relief(parent: Node3D,label: String,hull: MeshInstance3D,side: int,
                     return
                 front.append(p+outward*raised)
                 back.append(p-outward*buried)
+        var smooth_normals:Array[Vector3]=[]
+        if smooth_front:
+            # Same geometric grid and opaque rim, but continuous front
+            # normals at shared vertices instead of planar shading bands.
+            for y in range(rows+1):
+                for x in range(columns+1):
+                    var dx:Vector3=front[y*(columns+1)+mini(columns,x+1)]-front[y*(columns+1)+maxi(0,x-1)]
+                    var dy:Vector3=front[mini(rows,y+1)*(columns+1)+x]-front[maxi(0,y-1)*(columns+1)+x]
+                    var n:Vector3=dx.cross(dy).normalized()
+                    if n.dot(outward)<0.0:
+                        n=-n
+                    smooth_normals.append(n if n.length_squared()>0.99 else outward)
         var s:=SurfaceTool.new()
         s.begin(Mesh.PRIMITIVE_TRIANGLES)
         for y in range(rows):
@@ -539,8 +562,12 @@ static func _relief(parent: Node3D,label: String,hull: MeshInstance3D,side: int,
                 var b: int=a+1
                 var d: int=a+columns+1
                 var c: int=d+1
-                _relief_face(s,front[a],front[b],front[c],outward,side,bounds,graphic)
-                _relief_face(s,front[a],front[c],front[d],outward,side,bounds,graphic)
+                if smooth_front:
+                    _triangle(s,front[a],front[b],front[c],smooth_normals[a],smooth_normals[b],smooth_normals[c],outward)
+                    _triangle(s,front[a],front[c],front[d],smooth_normals[a],smooth_normals[c],smooth_normals[d],outward)
+                else:
+                    _relief_face(s,front[a],front[b],front[c],outward,side,bounds,graphic)
+                    _relief_face(s,front[a],front[c],front[d],outward,side,bounds,graphic)
                 _relief_face(s,back[a],back[c],back[b],-outward,side,bounds,graphic)
                 _relief_face(s,back[a],back[d],back[c],-outward,side,bounds,graphic)
         var border: Array[int]=[]
@@ -895,7 +922,7 @@ static func build(faction: int=-1,detail: int=13) -> Node3D:
     if lod==13:
         # Follow the true crown of the sculpted sail instead of crossing it
         # with a second independent loft. Both the top and perimeter are closed.
-        _relief(body,"SailCap",sail,2,Rect2(-0.21,-0.55,0.42,0.73),12,10,lod,steel,0.034,0.026,true)
+        _relief(body,"SailCap",sail,2,Rect2(-0.21,-0.55,0.42,0.73),12,10,lod,steel,0.034,0.026,true,false,true)
         cap=body.get_node("SailCap") as MeshInstance3D
     else:
         cap=_part(body,"SailCap",_loft("cap:%d"%lod,[[-0.65,0.12,0.028,1.51],[-0.45,0.23,0.065,1.55],[0.10,0.23,0.065,1.55],[0.26,0.12,0.028,1.51]],sides),steel)
@@ -953,7 +980,7 @@ static func build(faction: int=-1,detail: int=13) -> Node3D:
             _relief(body,"ServiceInset_%d"%side,hull,side,Rect2(0.01,0.65,0.20,0.105),5,3,lod,service,0.012,0.026,true,true)
             _relief(body,"Identity_%d"%side,hull,side,Rect2(-1.30,0.65,0.66,0.10),6,3,lod,identity,0.013,0.024,true,true)
             _relief(body,"AftTrim_%d"%side,hull,side,Rect2(0.98,0.64,0.42,0.085),5,3,lod,trim,0.014,0.024,true)
-        _relief(body,"SailAccent",cap,2,Rect2(-0.085,-0.49,0.17,0.12),4,3,lod,accent,0.015,0.018,true)
+        _relief(body,"SailAccent",cap,2,Rect2(-0.085,-0.49,0.17,0.12),4,3,lod,accent,0.015,0.018,true,false,true)
         for side in [-1,1]:
             _relief(body,"SailTrim_%d"%side,sail,side,Rect2(-0.40,1.025,0.52,0.065),5,2,lod,steel,0.012,0.022)
             _relief(body,"SailAft_%d"%side,sail,side,Rect2(0.19,1.11,0.12,0.12),3,3,lod,steel,0.012,0.022)
