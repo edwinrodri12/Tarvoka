@@ -52,3 +52,16 @@ jobs:
               raise SystemExit('Unexpected signing or export mode')
           print(f'PASS release workflow: {shell} shell blocks, {python} embedded Python blocks; no actual release build')
           PY
+      - name: Independently replay actual debug AAB, universal and selected split DEX
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          W="$RUNNER_TEMP/dex-replay"; mkdir "$W"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16684444490/zip" > "$W/bundle.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16684782599/zip" > "$W/evidence.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16716668132/zip" > "$W/splits.zip"
+          printf '%s  %s\n' d6c17f5a635af3192bb78e73af040d5c0a1007ca8254552a1e8bfd9f6822281a "$W/bundle.zip" 018167b5fb7c5c7b92654ad34c5831b7ec4d56f5b3c33fbcca62e0eb11141692 "$W/evidence.zip" a00436ad710030f0722fe0e4b3092406ace518123775fe610fb2f239ccc4a023 "$W/splits.zip" | sha256sum -c
+          export PYTHONPATH=tools/qa TARVOKA_DEBUG_BUNDLE_ARCHIVE="$W/bundle.zip" TARVOKA_DEBUG_BUNDLE_EVIDENCE="$W/evidence.zip" TARVOKA_DEBUG_SPLIT_ARCHIVE="$W/splits.zip"
+          python -m unittest -v test_audit_api36_dex_delivery
+          python -O -m unittest -v test_audit_api36_dex_delivery
