@@ -33,3 +33,6 @@ curl -fsS http://127.0.0.1:8142/studio-version.json >/dev/null
 node "$p/tools/check_m02_studio.cjs" --audio-only 2>&1 | tee "$M02_EVIDENCE_DIR/browser.log"
 grep -F 'PASS M02 WEB AUDIO:' "$M02_EVIDENCE_DIR/browser.log"
 test -s "$M02_EVIDENCE_DIR/receipt.json"
+node "$p/tools/audit_sfx_web_evidence.cjs" --self-test
+node "$p/tools/audit_sfx_web_evidence.cjs" "$M02_EVIDENCE_DIR" "$M02_MANIFEST" > "$M02_EVIDENCE_DIR/independent-audio-replay.json"
+(cd "$M02_EVIDENCE_DIR" && find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS && sha256sum -c SHA256SUMS)
