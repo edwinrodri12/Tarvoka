@@ -114,6 +114,10 @@ on:
       - "tools/stage_m08_studio_candidate.cjs"
       - "tools/check_m08_studio.cjs"
       - "tests/test_m08_shared_studio_v15.gd"
+      - "scripts/ui/M04*.gd"
+      - "scripts/publishing/M04InspectionV13.enabled"
+      - "tools/*m04*studio*.cjs"
+      - "tests/test_m04_shared_studio_v13.gd"
       - "scripts/ui/M03CorvetteV1.gd"
       - "scripts/ui/M03StudioControlsV1.gd"
       - "scripts/ui/M03StudioFrameV1.gd"
@@ -299,6 +303,10 @@ on:
       - "tools/stage_m08_studio_candidate.cjs"
       - "tools/check_m08_studio.cjs"
       - "tests/test_m08_shared_studio_v15.gd"
+      - "scripts/ui/M04*.gd"
+      - "scripts/publishing/M04InspectionV13.enabled"
+      - "tools/*m04*studio*.cjs"
+      - "tests/test_m04_shared_studio_v13.gd"
       - "scripts/ui/M03CorvetteV1.gd"
       - "scripts/ui/M03StudioControlsV1.gd"
       - "scripts/ui/M03StudioFrameV1.gd"
@@ -378,6 +386,10 @@ on:
       - "tools/stage_m08_studio_candidate.cjs"
       - "tools/check_m08_studio.cjs"
       - "tests/test_m08_shared_studio_v15.gd"
+      - "scripts/ui/M04*.gd"
+      - "scripts/publishing/M04InspectionV13.enabled"
+      - "tools/*m04*studio*.cjs"
+      - "tests/test_m04_shared_studio_v13.gd"
       - "scripts/ui/M03CorvetteV1.gd"
       - "scripts/ui/M03StudioControlsV1.gd"
       - "scripts/ui/M03StudioFrameV1.gd"
@@ -607,6 +619,7 @@ jobs:
       studio_patrol: ${{ steps.studio_identity.outputs.patrol_revision }}
       patrol_source_sha256: ${{ steps.studio_identity.outputs.patrol_source_sha256 }}
       m08_edition: ${{ steps.studio_identity.outputs.m08_edition }}
+      m04_edition: ${{ steps.studio_identity.outputs.m04_edition }}
       m07_edition: ${{ steps.studio_identity.outputs.m07_edition }}
       m07_inspection_profile: ${{ steps.studio_identity.outputs.m07_inspection_profile }}
       m07_source_sha256: ${{ steps.studio_identity.outputs.m07_source_sha256 }}
@@ -1243,6 +1256,15 @@ jobs:
           test -s hq-android-v15/scripts/publishing/CampUnifiedStudioAdapterV1.gd.txt
           cp hq-android-v15/scripts/publishing/CampUnifiedStudioAdapterV1.gd.txt \
             scripts/ui/CampUnifiedStudioAdapterV1.gd
+          if grep -Fq 'res://scripts/ui/M04FrigateV1.gd' scripts/ui/BattleTerrain3D.gd; then
+            test -s hq-android-v15/scripts/ui/M04FrigateV1.gd
+            cp hq-android-v15/scripts/ui/M04FrigateV1.gd scripts/ui/
+            cmp -s hq-android-v15/scripts/ui/M04FrigateV1.gd scripts/ui/M04FrigateV1.gd
+          fi
+          if test -f hq-android-v15/scripts/publishing/M04InspectionV13.enabled; then
+            test "$(cat hq-android-v15/scripts/publishing/M04InspectionV13.enabled)" = "1.3"
+            test -f hq-android-v15/scripts/publishing/M08InspectionV15.enabled
+          fi
           # M08 map factory can be present even when its Studio review is disabled.
           if grep -Fq 'res://scripts/ui/M08SurfaceDroneV1.gd' scripts/ui/BattleTerrain3D.gd; then
             test -s hq-android-v15/scripts/ui/M08SurfaceDroneV1.gd
@@ -1275,6 +1297,18 @@ jobs:
               cp hq-android-v15/tests/test_m08_shared_studio_v15.gd tests/
               mkdir -p /tmp/tarvoka-m08-tools
               cp hq-android-v15/tools/check_m08_studio.cjs hq-android-v15/tools/check_m07_studio.cjs /tmp/tarvoka-m08-tools/
+            fi
+            if test -f hq-android-v15/scripts/publishing/M04InspectionV13.enabled; then
+              (cd hq-android-v15 && node tools/test_m04_studio_overlay.cjs)
+              node hq-android-v15/tools/stage_m04_studio_candidate.cjs hq-android-v15 . /tmp/tarvoka-m08-composed/m08-assembly-receipt.json /tmp/tarvoka-m04-composed "$source_commit"
+              for stem in M04FrigateV1 M04StudioControlsV1 M04StudioFrameV1 CampUnifiedStudioAdapterV1; do
+                cp "/tmp/tarvoka-m04-composed/scripts/ui/$stem.gd" scripts/ui/
+                cmp -s "/tmp/tarvoka-m04-composed/scripts/ui/$stem.gd" "scripts/ui/$stem.gd"
+              done
+              cp /tmp/tarvoka-m04-composed/m04-assembly-receipt.json /tmp/tarvoka-m08-composed/m08-assembly-receipt.json
+              cp hq-android-v15/tests/test_m04_shared_studio_v13.gd tests/
+              mkdir -p /tmp/tarvoka-m04-tools
+              cp hq-android-v15/tools/check_m04_studio.cjs hq-android-v15/tools/check_m07_studio.cjs /tmp/tarvoka-m04-tools/
             fi
             cp hq-android-v15/tools/review_m07_v16_package.py /tmp/tarvoka-m07-v16-package.py
             python3 /tmp/tarvoka-m07-v16-package.py identity . > /tmp/tarvoka-m07-v16-source-identity.json
@@ -2547,6 +2581,12 @@ jobs:
             timeout 240s xvfb-run -a -s '-screen 0 1280x800x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m08_shared_studio_v15.gd 2>&1 | tee build/qa/m08-shared/native.log
             if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/m08-shared/native.log; then exit 1; fi
             grep -F 'PASS M08 SHARED NATIVE:' build/qa/m08-shared/native.log
+          fi
+          if test -s /tmp/tarvoka-m04-composed/m04-assembly-receipt.json; then
+            mkdir -p build/qa/m04-shared
+            timeout 240s xvfb-run -a -s '-screen 0 1280x800x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m04_shared_studio_v13.gd 2>&1 | tee build/qa/m04-shared/native.log
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|FAIL M04' build/qa/m04-shared/native.log; then exit 1; fi
+            grep -F 'PASS M04 SHARED NATIVE:' build/qa/m04-shared/native.log
           fi
           # Test the FINAL assembled shared scene, after historical overlays
           # and all building/naval/weather adapter inheritance changes.
@@ -4329,6 +4369,19 @@ jobs:
               info['m08_status'] = 'EN REVISION'
           else:
               assert 'res://scripts/ui/M08StudioControlsV1.gd' not in landing_adapter, 'Unattested M08 host'
+          m04_receipt = Path('/tmp/tarvoka-m04-composed/m04-assembly-receipt.json')
+          if m04_receipt.is_file():
+              m04 = json.loads(m04_receipt.read_text())
+              assert m04 == m08, 'M04/M08 receipt differs'
+              assert m04['m04_revision'] == 'V1.3' and m04['m04_tactical_revision'] == 'V1.2'
+              assert m04['m04_entry'] == '?unidad=m04'
+              for name,digest in m04['m04_sources_sha256'].items():
+                  assert hashlib.sha256(Path(name).read_bytes()).hexdigest() == digest, 'M04 assembled source changed: ' + name
+              for key in ('m04_revision','m04_tactical_revision','m04_entry','m04_sources_sha256','pre_m04_host_sha256'):
+                  info[key] = m04[key]
+              info['m04_status'] = 'EN REVISION'
+          else:
+              assert 'res://scripts/ui/M04StudioControlsV1.gd' not in landing_adapter, 'Unattested M04 host'
           canteen = Path('scripts/ui/LogisticStudioCanteenReview.gd')
           if canteen.is_file():
               assert 'LogisticStudioCanteenReview.gd' in adapter_text
@@ -4389,6 +4442,7 @@ jobs:
               + ' · <a style="color:inherit" href="?unidad=patrol" aria-label="Revisar patrullero naval en el mismo visor">M01 Patrullero V' + html.escape(patrol_revision) + '</a>'
               + (' · <a style="color:inherit" href="?unidad=m07" aria-label="Revisar M07 buque de desembarco en el mismo visor">M07 Desembarco ' + html.escape(info.get('m07_inspection_revision', info['m07'])) + '</a>' if 'm07' in info else '')
               + (' · <a style="color:inherit" href="?unidad=m08" aria-label="Revisar M08 dron naval en el mismo visor">M08 Dron naval ' + html.escape(info['m08_revision']) + '</a>' if 'm08_revision' in info else '')
+              + (' · <a style="color:inherit" href="?unidad=m04" aria-label="Revisar M04 fragata en el mismo visor">M04 Fragata ' + html.escape(info['m04_revision']) + '</a>' if 'm04_revision' in info else '')
               + (' · <a style="color:inherit" href="?unidad=m02" aria-label="Revisar M02 lancha misilera en el mismo visor">M02 Lancha V' + html.escape(info['m02_revision']) + '</a>' if 'm02_revision' in info else '')
               + (' · <a style="color:inherit" href="?unidad=m03" aria-label="Revisar M03 corbeta en el mismo visor">M03 Corbeta ' + html.escape(info['m03']) + '</a>' if 'm03' in info else '')
               + (' · <a style="color:inherit" href="?unidad=a07" aria-label="Revisar A07 en el mismo visor">A07 ' + html.escape(info['a07']) + '</a>' if 'a07' in info else '')
@@ -4473,7 +4527,7 @@ jobs:
           a02_menu = """<script>
           (() => {
             const alias = (new URLSearchParams(location.search).get('unidad') || '').trim().toLowerCase();
-            if (!['a02','fpv','destroyer','patrol','a07','fighter','caza','a08','bomber','bombardero','medico','infantry_medic','logistico','infantry_logistic','m01','m07','landing_ship','m08','usv','m03','corvette','corbeta','francotirador','sniper','infantry_sniper','g05','ingeniero','infantry_engineer'].includes(alias)) return;
+            if (!['a02','fpv','destroyer','patrol','a07','fighter','caza','a08','bomber','bombardero','medico','infantry_medic','logistico','infantry_logistic','m01','m07','landing_ship','m08','usv','m04','frigate','fragata','m03','corvette','corbeta','francotirador','sniper','infantry_sniper','g05','ingeniero','infantry_engineer'].includes(alias)) return;
             const navs = [...document.querySelectorAll('nav[aria-label="Navegacion TARVOKA Estudio 3D"]')];
             const badge = document.getElementById('tarvoka-engineer-build');
             if (!badge || !navs.length) return;
@@ -4570,6 +4624,7 @@ jobs:
               output.write('patrol_revision=' + info['patrol'] + '\n')
               output.write('patrol_source_sha256=' + info['patrol_source_sha256'] + '\n')
               output.write('m08_edition=' + info.get('m08_revision', '') + '\n')
+              output.write('m04_edition=' + info.get('m04_revision', '') + '\n')
               output.write('m07_edition=' + info.get('m07', '') + '\n')
               output.write('m07_inspection_profile=' + info.get('m07_inspection_profile', '') + '\n')
               output.write('m07_source_sha256=' + info.get('m07_source_sha256', '') + '\n')
@@ -5924,6 +5979,49 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Verify M04 in actual shared WebGL before deployment
+        if: steps.studio_identity.outputs.m04_edition != ''
+        env:
+          EXPECTED_SOURCE: ${{ steps.studio_identity.outputs.source_commit }}
+          EXPECTED_BUNDLE: ${{ steps.studio_identity.outputs.bundle_sha256 }}
+        run: |
+          set -euo pipefail
+          npm install --no-save playwright-core pngjs
+          mkdir -p build/qa/m04-replay/scripts/ui
+          cp /tmp/tarvoka-m04-tools/*.cjs build/qa/m04-replay/
+          cp build/web/studio-version.json build/qa/m04-replay/
+          for stem in M04FrigateV1 M04StudioControlsV1 M04StudioFrameV1 M07StudioFrameV16 CampUnifiedStudioAdapterV1; do
+            cp "scripts/ui/$stem.gd" build/qa/m04-replay/scripts/ui/
+          done
+          cp /tmp/tarvoka-m04-composed/*receipt.json build/qa/m04-replay/
+          python3 -m http.server 8127 --directory build/web > /tmp/m04-browser-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for n in {1..30}; do
+            if curl -fsS http://127.0.0.1:8127/studio-version.json >/dev/null; then break; fi
+            sleep 1
+          done
+          M04_REQUIRE_PUBLIC_MENU=1 node build/qa/m04-replay/check_m04_studio.cjs
+          test -s build/qa/m04-browser/report.json
+      - name: Archive exact M04 replay sources and receipts
+        if: steps.studio_identity.outputs.m04_edition != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-m04-webgl-replay
+          path: build/qa/m04-replay/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Archive M04 shared Studio actual frame evidence
+        if: steps.studio_identity.outputs.m04_edition != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-m04-shared-studio-browser
+          path: |
+            build/qa/m04-shared/
+            build/qa/m04-browser/
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Verify M03 in the actual shared WebGL Studio
         shell: bash
         env:
@@ -6869,6 +6967,35 @@ jobs:
         with:
           name: tarvoka-m08-public-studio-confirmation
           path: /tmp/m08-public-evidence/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Retrieve exact M04 replay sources used before deployment
+        if: needs.build.outputs.m04_edition != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-m04-webgl-replay
+          path: /tmp/m04-tested
+      - name: Confirm actual public M04 desktop and mobile WebGL
+        if: needs.build.outputs.m04_edition != ''
+        env:
+          EXPECTED_SOURCE: ${{ needs.build.outputs.studio_source }}
+          EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
+          M04_STUDIO_BASE: https://edwinrodri12.github.io/Tarvoka/
+          M04_MANIFEST: /tmp/m04-tested/studio-version.json
+          M04_SOURCE_ROOT: /tmp/m04-tested
+          M04_EVIDENCE_DIR: /tmp/m04-public-evidence
+          M04_REQUIRE_PUBLIC_MENU: '1'
+        run: |
+          set -euo pipefail
+          npm install --no-save playwright-core pngjs
+          node /tmp/m04-tested/check_m04_studio.cjs
+      - name: Archive actual PUBLIC M04 desktop and mobile evidence
+        if: always() && needs.build.outputs.m04_edition != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-m04-public-studio-confirmation
+          path: /tmp/m04-public-evidence/
           if-no-files-found: error
           retention-days: 14
 
