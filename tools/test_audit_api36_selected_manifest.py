@@ -12,7 +12,10 @@ def fixture(split=None,extra="",version=1):
               '      A: android:name(0x01010003)="androidx.core.content.FileProvider"\n'
               f'      A: android:authorities(0x01010018)="{PACKAGE}.fileprovider"\n'
               "      A: android:exported(0x01010010)=(type 0x12)0x0\n"
-              "      A: android:grantUriPermissions(0x0101001b)=(type 0x12)0xffffffff\n")
+              "      A: android:grantUriPermissions(0x0101001b)=(type 0x12)0xffffffff\n"
+              "    E: activity (line=7)\n"
+              '      A: android:name(0x01010003)="com.godot.game.GodotApp"\n'
+              "      A: android:enableOnBackInvokedCallback(0x0101066c)=(type 0x12)0xffffffff\n")
     return ("E: manifest (line=1)\n"+f'  A: package="{PACKAGE}"\n'+
             f"  A: android:versionCode(0x0101021b)=(type 0x10)0x{version:x}\n"+
             (f'  A: split="{split}"\n' if split is not None else "")+base+app).encode()
@@ -51,6 +54,19 @@ class Tests(unittest.TestCase):
         self.assertEqual(identify({"base":fixture(),"pack":raw})[0],"base")
         for bad in (raw.replace(b"install-time",b"on-demand"),raw.replace(b"asset-pack",b"feature"),raw.replace(b"installTime",b"config.bad")):
             with self.assertRaises(ValueError):identify({"base":fixture(),"pack":bad})
+
+    def test_modern_back_flag_only_on_launcher(self):
+        base=fixture()
+        good={"base":base,"split":fixture("config.es")}
+        self.assertTrue(identify(good)[1]["base"]["launcher_back_bridge"])
+        self.assertFalse(identify(good)[1]["split"]["launcher_back_bridge"])
+        for bad in (base.replace(b'com.godot.game.GodotApp',b'com.example.Other'),
+                    base.replace(b'android:enableOnBackInvokedCallback',b'android:unknown'),
+                    base.replace(b'0x0101066c)=(type 0x12)0xffffffff',b'0x0101066c)=(type 0x12)0x0'),
+                    base+b'  E: activity (line=8)\n    A: android:enableOnBackInvokedCallback(0x0101066c)=(type 0x12)0xffffffff\n'):
+            with self.subTest(bad=bad),self.assertRaises(ValueError):identify({**good,"base":bad})
+        with self.assertRaises(ValueError):
+            identify({**good,"split":fixture("config.es", "    A: android:enableOnBackInvokedCallback(0x0101066c)=(type 0x12)0xffffffff\n")})
 
     def test_wrong_package(self):
         with self.assertRaises(ValueError):

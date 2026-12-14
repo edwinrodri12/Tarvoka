@@ -1,7 +1,7 @@
-name: TARVOKA API36 hardened Studio composition split audit
+name: TARVOKA API36 modern Back split audit
 on:
   push:
-    branches: [qa/api36-composition-split-audit-20261213]
+    branches: [qa/api36-modern-back-split-audit-20261213]
     paths:
       - 'tools/audit_api36_split_payload.py'
       - 'tools/audit_api36_manifest.py'
@@ -13,7 +13,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: api36-composition-split-audit
+  group: api36-modern-back-split-audit
   cancel-in-progress: true
 jobs:
   audit:
@@ -39,12 +39,12 @@ jobs:
           sha256sum tools/audit_api36_split_payload.py tools/test_audit_api36_split_payload.py tools/audit_api36_manifest.py tools/audit_api36_selected_manifest.py tools/test_audit_api36_selected_manifest.py .github/workflows/api36-device-split-audit.yml > "$out/source.sha256"
           python3 tools/test_audit_api36_split_payload.py 2>&1 | tee "$out/tests.log"
           python3 tools/test_audit_api36_selected_manifest.py 2>&1 | tee "$out/manifest-tests.log"
-          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16717013273/zip" -o "$input/lab.zip"
-          printf '%s  %s\n' 618d95eb0bce2ec3de73898a20d7cab0eee8c7d169958855ccb221d5d0b09862 "$input/lab.zip" | sha256sum -c -
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16718830134/zip" -o "$input/lab.zip"
+          printf '%s  %s\n' b54ce65f8aa4412d9431b4a5bad5c171cdcdda8eee2ccc2574cc732d6b44c93f "$input/lab.zip" | sha256sum -c -
           unzip -tq "$input/lab.zip"
-          unzip -p "$input/lab.zip" source_commit.txt | grep -Fx aca0065234e6157bb7e2f3067e2c7e8b034aed56
+          unzip -p "$input/lab.zip" source_commit.txt | grep -Fx 081de3e744a595692efd05018f44920886e4c38c
           unzip -p "$input/lab.zip" TARVOKA-api36-release-qa.aab > "$input/lab.aab"
-          printf '%s  %s\n' 4ac73d924bdd8288aff5a05fc76c3cb8e6a54a76b30262149a8ed9f7a8944a8e "$input/lab.aab" | sha256sum -c -
+          printf '%s  %s\n' 0096dfc56c36f69c644a3331d8a919f60c78dfd8f12370755f48eb476d26ca86 "$input/lab.aab" | sha256sum -c -
           curl -fsSL --retry 3 https://github.com/google/bundletool/releases/download/1.18.2/bundletool-all-1.18.2.jar -o "$input/bundletool.jar"
           printf '%s  %s\n' 378b5434cd1378bef6b2bc527b8c7f0ff2584b273830335bce54d6d0813c8584 "$input/bundletool.jar" | sha256sum -c -
           if [ ! -x "$ANDROID_HOME/build-tools/36.0.0/aapt" ]; then
@@ -103,7 +103,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: tarvoka-api36-composition-device-split-audit
+          name: tarvoka-api36-modern-back-split-audit
           path: ${{ runner.temp }}/device-split/
           if-no-files-found: error
           retention-days: 14

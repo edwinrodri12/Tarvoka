@@ -9,6 +9,7 @@ import re
 from audit_api36_manifest import aapt_tree, attr, boolean, need, paths, DIST
 
 PACKAGE="com.edwinrodri12.tarvoka.api36releaseqa"
+BACK_KEY="{http://schemas.android.com/apk/res/android}enableOnBackInvokedCallback"
 
 
 def manifest(raw):
@@ -45,7 +46,16 @@ def manifest(raw):
             need({x.tag for x in root}=={DIST+"module","application"},"Unexpected asset pack manifest entries")
         else:
             need(split.startswith("config.") and len(root)==1 and root[0].tag=="application","Unexpected configuration split")
-    return {"split":split,"version_code":int(version),"manifest_sha256":hashlib.sha256(raw).hexdigest()}
+    overrides=[x for x in root.iter() if BACK_KEY in x.attrib]
+    if split is None:
+        need(len(overrides)==1 and overrides[0].tag=="activity"
+             and attr(overrides[0],"name")=="com.godot.game.GodotApp"
+             and boolean(overrides[0],"enableOnBackInvokedCallback") is True,
+             "Missing or unexpected launcher-only modern Back flag")
+        need(overrides[0] in apps[0].findall("activity"),"Back override outside base application")
+    else:need(not overrides,"Unexpected Back flag in non-base split")
+    return {"split":split,"version_code":int(version),"manifest_sha256":hashlib.sha256(raw).hexdigest(),
+            "launcher_back_bridge":split is None}
 
 
 def identify(rows):

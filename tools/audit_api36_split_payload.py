@@ -11,7 +11,7 @@ from collections import Counter
 from audit_api36_bundle_payload import inventory, check_native
 from prepare_android_api36_lab import checked_entries, need, NATIVE, LAB_ID
 
-BUNDLE_SHA = "4ac73d924bdd8288aff5a05fc76c3cb8e6a54a76b30262149a8ed9f7a8944a8e"
+BUNDLE_SHA = "0096dfc56c36f69c644a3331d8a919f60c78dfd8f12370755f48eb476d26ca86"
 RELEASE_ID = "com.edwinrodri12.tarvoka.api36releaseqa"
 RELEASE_NATIVE = {"libgodot_android.so":"c2c8243baf79e1e247c004108f90372317c5e392b9d1414814b58524b3c904d0",
                   "libc++_shared.so":"77a34d3f03b17709f3f6473f37cb7795314e51fa3e5e652b5c37d53cfd05c754"}
