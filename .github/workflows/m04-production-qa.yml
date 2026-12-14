@@ -8,7 +8,7 @@ on:
       - 'tests/test_m04*.gd'
       - 'tools/*m04*studio*.cjs'
       - 'tools/test_m04_staging.cjs'
-      - 'tools/publish_studio_identity.py'
+      - 'tools/m04_pages*'
       - '.github/workflows/tarvoka-3d-pages.yml'
       - 'scripts/publishing/M04InspectionV13.enabled'
       - '.github/workflows/m04-production-qa.yml'
@@ -31,7 +31,8 @@ jobs:
           node tools/test_m04_staging.cjs
           node tools/check_m04_studio.cjs --self-test
           python3 tools/test_audit_android_studio_boundary.py
-          python3 -m py_compile tools/publish_studio_identity.py
+          python3 -m py_compile tools/m04_pages_manifest.py
+          bash -n tools/m04_pages.sh
           python3 - <<'PY'
           from pathlib import Path
           workflow=Path('.github/workflows/tarvoka-3d-pages.yml')
