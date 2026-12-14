@@ -40,8 +40,9 @@ jobs:
           done
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16794675378/zip" > /tmp/m06-main.apk.zip
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16792399174/zip" > /tmp/m06-triple.apk.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16795126785/zip" > /tmp/m06-triple-web.zip
           mkdir -p build/qa/gdsc-parity
-          python -O tools/audit_gdsc_naval_parity.py --first /tmp/m06-main.apk.zip --second /tmp/m06-triple.apk.zip --out build/qa/gdsc-parity/report.json
+          python -O tools/audit_gdsc_naval_parity.py --first /tmp/m06-main.apk.zip --second /tmp/m06-triple.apk.zip --web /tmp/m06-triple-web.zip --out build/qa/gdsc-parity/report.json
       - uses: actions/upload-artifact@v4
         with:
           name: tarvoka-v158-android-tokenizer-parity

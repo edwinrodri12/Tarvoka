@@ -26,6 +26,12 @@ PINS=(
     ("1b118f308cfc4a00e28e57a4353863e2e915e1f962d2c9bc98408c1e18d6105b",
      "c52ba1a4095a1a542c5dbc8e45fdb2b7b341e8145180f8cb8c23f8a990708f42"),
 )
+WEB_ARCHIVE_SHA="c498fc581721937930da0938dae72220cbd4040cafc6a2c6f45d971c3374ba52"
+WEB_PCK_SHA="6196eba0f6e07234424d9b1a77ad99d2a5a97f5b38d3d6c83fcd49f78d0eeaa0"
+WEB_SOURCE="25309be675b0d3ca39c6aa652de25d55cf0ecd13"
+# The web inspection assembly intentionally extends UnitModels3D; compare
+# only shared unit models and combat controllers across platforms.
+WEB_MODULES=MODULES[:-1]
 LIMIT=8*1024*1024
 def require(ok,message):
     if not ok:
@@ -99,6 +105,33 @@ def audit(first,second):
             report[name]=compare(a.read(stem+".gdc"),b.read(stem+".gdc"))
     return {"scope":"Godot 4.3 tokenizer payload parity, not device runtime",
             "archives":[p[0] for p in PINS],"apks":[p[1] for p in PINS],"modules":report}
+def audit_web(web,second):
+    from review_m07_v16_package import inventory,compiled_receipts,unique_json
+    require(web.stat().st_size<=64*1024*1024,"oversize web archive")
+    raw=web.read_bytes()
+    require(sha(raw)==WEB_ARCHIVE_SHA,"web archive SHA256 differs")
+    with ZipFile(io.BytesIO(raw)) as z:
+        entries=z.infolist()
+        require(len(entries)<=32 and len({x.filename for x in entries})==len(entries),"bad web ZIP inventory")
+        require(sum(x.file_size for x in entries)<=256*1024*1024 and z.testzip() is None,"bad web ZIP")
+        manifest=unique_json(z.read("studio-version.json"))
+        pack=z.read("index.pck")
+    require(manifest.get("source_commit")==WEB_SOURCE,"web source differs")
+    require(manifest.get("bundle_sha256")==WEB_PCK_SHA==sha(pack),"web PCK SHA256 differs")
+    require(manifest.get("m06_revision")=="1.5.8" and manifest.get("m02_revision")=="1.4.6","web revision differs")
+    require(manifest.get("m06_source_sha256")=="dac11d0eacbcb610b0ce9b277951f8a16de8e02a44b0e5cba4bf368b7e818ea1","web M06 source differs")
+    require(manifest.get("m02_source_sha256")=="7d81255fb1b295ceae83299aafa8b543d9040aa9301d4aa2b203be16bd76312d","web M02 source differs")
+    index=inventory(pack)
+    compiled_receipts(pack,index,WEB_MODULES)
+    result={}
+    with apk(second,PINS[1]) as android:
+        for name in WEB_MODULES:
+            path="scripts/ui/"+name+".gdc"
+            start,size=index["res://"+path]
+            result[name]=compare(pack[start:start+size],android.read("assets/"+path))
+    return {"source_commit":WEB_SOURCE,"archive_sha256":WEB_ARCHIVE_SHA,
+            "pck_sha256":WEB_PCK_SHA,"pck_resources":len(index),
+            "modules":result,"excluded":"UnitModels3D uses a separate inspection assembly"}
 def self_test():
     def raw(payload):
         return struct.pack("<4sII",b"GDSC",100,0)+payload
@@ -135,6 +168,7 @@ def main():
     p.add_argument("--self-test",action="store_true")
     p.add_argument("--first",type=Path)
     p.add_argument("--second",type=Path)
+    p.add_argument("--web",type=Path)
     p.add_argument("--out",type=Path)
     args=p.parse_args()
     self_test()
@@ -142,6 +176,9 @@ def main():
         return
     require(args.first and args.second and args.out,"two archives and output required")
     report=audit(args.first,args.second)
+    if args.web:
+        report["web_to_android"]=audit_web(args.web,args.second)
+        print("PASS exact WebGL-to-Android tokenizer parity:",len(report["web_to_android"]["modules"]),"modules")
     args.out.write_text(json.dumps(report,indent=2)+"\n")
     print("PASS exact APK tokenizer parity:",len(report["modules"]),"modules")
 if __name__=="__main__":
