@@ -1,11 +1,13 @@
 extends RefCounted
 ## Original fictional A04 reusable combat drone. Art-space geometry only:
 ## no tactical statistics, real engineering dimensions or gameplay authority.
-const REVISION: String = "1.1.0"
+const REVISION: String = "1.2.0"
 const FLAG: String = "a04_art_revision"
 const Style=preload("res://scripts/ui/VisualStyle.gd")
 static var _meshes: Dictionary={}
 static var _shell_atlas: ImageTexture
+static var _roughness_atlas: ImageTexture
+static var _identity_atlas: ImageTexture
 
 # Inspection-only, one small shared opaque surface atlas. No per-actor
 # images and no tactical texture allocation.
@@ -13,6 +15,7 @@ static func _atlas()->ImageTexture:
     if _shell_atlas!=null:
         return _shell_atlas
     var image:=Image.create(256,256,false,Image.FORMAT_RGB8)
+    var roughness:=Image.create(256,256,false,Image.FORMAT_RGB8)
     for y in range(256):
         for x in range(256):
             var grain:float=float((x*73+y*31+x*y*7)%17)/255.0
@@ -28,12 +31,47 @@ static func _atlas()->ImageTexture:
             if v>0.53 and v<0.72 and u>0.10 and u<0.22:
                 tone-=0.08
             image.set_pixel(x,y,Color(tone,tone,tone,1.0))
+            var r:float=clampf(0.58+grain*0.65+0.08*cos(TAU*u)*sin(TAU*v)-0.20*(tone-0.7),0.38,0.85)
+            roughness.set_pixel(x,y,Color(r,r,r,1.0))
     image.generate_mipmaps()
+    roughness.generate_mipmaps()
     _shell_atlas=ImageTexture.create_from_image(image)
+    _roughness_atlas=ImageTexture.create_from_image(roughness)
     return _shell_atlas
 
 static func lod_for(detail:int)->int:
     return 13 if detail>=13 else (8 if detail>=8 else 6)
+
+# Fictional catalog designation. Opaque image, no external font or insignia.
+static func _identity_texture()->ImageTexture:
+    if _identity_atlas!=null:
+        return _identity_atlas
+    var image:=Image.create(128,64,false,Image.FORMAT_RGB8)
+    image.fill(Color("#b5b5b5"))
+    for y in range(64):
+        for x in range(128):
+            var tone:float=0.76+0.055*cos(TAU*float(y)/64.0)
+            if x<4 or x>=124 or y<4 or y>=60:
+                tone=0.23
+            elif x<7 or x>=121 or y<7 or y>=57:
+                tone=0.92
+            elif x<18 and y>10 and y<53:
+                tone=0.37 if (x+y)%12<6 else 0.84
+            image.set_pixel(x,y,Color(tone,tone,tone))
+    var glyphs:Array=[
+        ["01110","10001","10001","11111","10001","10001","10001"],
+        ["01110","10001","10011","10101","11001","10001","01110"],
+        ["00110","01010","10010","11111","00010","00010","00010"]]
+    for letter in range(3):
+        for row in range(7):
+            for column in range(5):
+                if str(glyphs[letter][row]).substr(column,1)=="1":
+                    for dy in range(5):
+                        for dx in range(5):
+                            image.set_pixel(25+letter*31+column*5+dx,14+row*5+dy,Color("#202020"))
+    image.generate_mipmaps()
+    _identity_atlas=ImageTexture.create_from_image(image)
+    return _identity_atlas
 
 static func _mat(color:Color,metal:float,rough:float)->StandardMaterial3D:
     var m:=StandardMaterial3D.new()
@@ -204,6 +242,90 @@ static func _part(parent:Node3D,kind:String,lod:int,material:Material,trim:Mater
     parent.add_child(p)
     return p
 
+# Fit details to the *actual* authored support triangles. The panel's
+# local coordinates are in its support mesh's space and follow its pose.
+static func _surface(mesh:Mesh,x:float,z:float,side:int)->Vector3:
+    var origin:=Vector3(x,3.0 if side==1 else -2.0,z)
+    var direction:=Vector3.DOWN if side==1 else Vector3.UP
+    var best:float=INF
+    var result:=Vector3(INF,INF,INF)
+    var faces:PackedVector3Array=mesh.get_faces()
+    for i in range(0,faces.size(),3):
+        var hit:Variant=Geometry3D.ray_intersects_triangle(origin,direction,faces[i],faces[i+1],faces[i+2])
+        if hit is Vector3:
+            var point:Vector3=hit
+            var distance:float=origin.distance_squared_to(point)
+            if distance<best:
+                best=distance
+                result=point
+    return result
+
+static func _panel_tri(t:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,outward:Vector3,bounds:Rect2)->void:
+    var uv:Array[Vector2]=[]
+    for p in [a,b,c]:
+        uv.append((Vector2(p.x,p.z)-bounds.position)/bounds.size)
+    _tri(t,a,b,c,outward,[],uv)
+
+static func _panel(support:MeshInstance3D,label:String,bounds:Rect2,side:int,columns:int,rows:int,paint:Material,identity:bool=false)->bool:
+    var key:String="panel:"+label
+    const RAISED:float=0.012
+    const BURIED:float=0.018
+    if not _meshes.has(key):
+        var outward:=Vector3.UP*float(side)
+        var front:Array[Vector3]=[]
+        var back:Array[Vector3]=[]
+        for y in range(rows+1):
+            for x in range(columns+1):
+                var uv:=bounds.position+bounds.size*Vector2(float(x)/float(columns),float(y)/float(rows))
+                var point:Vector3=_surface(support.mesh,uv.x,uv.y,side)
+                if not point.is_finite():
+                    push_error("A04 surface projection failed: "+label)
+                    return false
+                front.append(point+outward*RAISED)
+                back.append(point-outward*BURIED)
+        var t:=SurfaceTool.new()
+        t.begin(Mesh.PRIMITIVE_TRIANGLES)
+        for y in range(rows):
+            for x in range(columns):
+                var a:int=y*(columns+1)+x
+                var b:int=a+1
+                var d:int=a+columns+1
+                var c:int=d+1
+                _panel_tri(t,front[a],front[b],front[c],outward,bounds)
+                _panel_tri(t,front[a],front[c],front[d],outward,bounds)
+                _panel_tri(t,back[a],back[c],back[b],-outward,bounds)
+                _panel_tri(t,back[a],back[d],back[c],-outward,bounds)
+        var border:Array[int]=[]
+        for x in range(columns+1):
+            border.append(x)
+        for y in range(1,rows+1):
+            border.append(y*(columns+1)+columns)
+        for x in range(columns-1,-1,-1):
+            border.append(rows*(columns+1)+x)
+        for y in range(rows-1,0,-1):
+            border.append(y*(columns+1))
+        var center:Vector2=bounds.get_center()
+        for i in range(border.size()):
+            var a:int=border[i]
+            var b:int=border[(i+1)%border.size()]
+            var mid:Vector3=(front[a]+front[b])*0.5
+            var edge_normal:=Vector3(mid.x-center.x,0.0,mid.z-center.y).normalized()
+            _panel_tri(t,front[a],back[a],back[b],edge_normal,bounds)
+            _panel_tri(t,front[a],back[b],front[b],edge_normal,bounds)
+        t.index()
+        _meshes[key]=t.commit()
+    var panel:=MeshInstance3D.new()
+    panel.name=label
+    panel.mesh=_meshes[key]
+    panel.set_surface_override_material(0,paint)
+    panel.set_meta("a04_panel",true)
+    panel.set_meta("a04_panel_side",side)
+    panel.set_meta("a04_panel_bounds",bounds)
+    panel.set_meta("a04_identity",identity)
+    panel.set_meta("a04_panel_depth",Vector2(RAISED,BURIED))
+    support.add_child(panel)
+    return true
+
 static func has_model(root:Node3D)->bool:
     return is_instance_valid(root) and root.get_meta(FLAG,"")==REVISION and root.has_node("Airframe/body") and root.has_node("Airframe/left") and root.has_node("Airframe/right")
 
@@ -223,6 +345,9 @@ static func build(faction:int,detail:int)->Node3D:
     var shell:=_mat(Color("#78868f"),0.28,0.60)
     if lod==13:
         shell.albedo_texture=_atlas()
+        shell.roughness=1.0
+        shell.roughness_texture=_roughness_atlas
+        shell.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED
     var accent:=_mat(Style.faction_color(faction) if faction>=0 else Color("#89a8b5"),0.25,0.44)
     var graphite:=_mat(Color("#28353d"),0.15,0.77)
     var optical:=_mat(Color("#355d69"),0.28,0.28)
@@ -232,6 +357,20 @@ static func build(faction:int,detail:int)->Node3D:
     _part(body,"spine",lod,accent)
     _part(body,"sensor",lod,optical)
     _part(body,"aft",lod,graphite)
+    if lod==13:
+        var plates:=_mat(Color("#a6b1b6"),0.47,0.50)
+        var identity:=_mat(Style.faction_color(faction) if faction>=0 else Color("#89a8b5"),0.25,0.49)
+        identity.albedo_texture=_identity_texture()
+        var hull:=body.get_node("body") as MeshInstance3D
+        var left:=body.get_node("left") as MeshInstance3D
+        var right:=body.get_node("right") as MeshInstance3D
+        _panel(left,"IdentityLeft",Rect2(-1.90,0.12,0.62,0.34),1,6,4,identity,true)
+        _panel(right,"IdentityRight",Rect2(1.28,0.12,0.62,0.34),1,6,4,identity,true)
+        _panel(hull,"ShoulderLeft",Rect2(-0.50,-0.66,0.20,0.46),1,4,6,plates)
+        _panel(hull,"ShoulderRight",Rect2(0.30,-0.66,0.20,0.46),1,4,6,plates)
+        _panel(hull,"RearHatch",Rect2(-0.17,0.98,0.34,0.19),1,4,4,plates)
+        _panel(left,"BellyLeft",Rect2(-1.88,0.12,0.50,0.28),-1,6,4,graphite)
+        _panel(right,"BellyRight",Rect2(1.38,0.12,0.50,0.28),-1,6,4,graphite)
     var effects:=Node3D.new()
     effects.name="Effects"
     body.add_child(effects)
@@ -263,6 +402,12 @@ static func repaint(root:Node3D,faction:int)->bool:
         var mat:=part.get_surface_override_material(0 if name=="spine" else 1) as StandardMaterial3D
         mat.set_meta("a04_base_color",color)
         mat.albedo_color=color.lerp(Color("#38302c"),float(stage)*0.16)
+    for node in body.find_children("*","MeshInstance3D",true,false):
+        var part:=node as MeshInstance3D
+        if bool(part.get_meta("a04_identity",false)):
+            var mat:=part.get_surface_override_material(0) as StandardMaterial3D
+            mat.set_meta("a04_base_color",color)
+            mat.albedo_color=color.lerp(Color("#38302c"),float(stage)*0.16)
     root.set_meta("a04_faction",faction)
     return true
 
@@ -280,13 +425,14 @@ static func pose(root:Node3D,kind:String,phase:float,stage:int=0)->bool:
     var wing:=body.get_node("left") as MeshInstance3D
     wing.position=Vector3.ZERO
     wing.rotation=Vector3.ZERO
-    for child in body.get_children():
-        if child is MeshInstance3D:
-            var part:=child as MeshInstance3D
-            for index in range(part.mesh.get_surface_count()):
-                var mat:=part.get_surface_override_material(index) as StandardMaterial3D
-                var original:Color=mat.get_meta("a04_base_color")
-                mat.albedo_color=original.lerp(Color("#38302c"),float(stage)*0.16)
+    for child in body.find_children("*","MeshInstance3D",true,false):
+        var part:=child as MeshInstance3D
+        if part.material_override!=null:
+            continue # FX materials are deliberately independent.
+        for index in range(part.mesh.get_surface_count()):
+            var mat:=part.get_surface_override_material(index) as StandardMaterial3D
+            var original:Color=mat.get_meta("a04_base_color")
+            mat.albedo_color=original.lerp(Color("#38302c"),float(stage)*0.16)
     for child in effects.get_children():
         var effect:=child as MeshInstance3D
         effect.visible=false
