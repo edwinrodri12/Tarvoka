@@ -1,0 +1,63 @@
+name: TARVOKA Android sound immutable replay
+on:
+  push:
+    branches: ['qa/sfx-android-touch-immutable-replay-20261214']
+    paths:
+      - 'tools/qa/audit_android_sound_touch_archive.py'
+      - '.github/workflows/sfx-android-touch-immutable-replay.yml'
+permissions:
+  actions: read
+  contents: read
+jobs:
+  archive:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify three exact archives and original QA source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p replay/{apk,reference,trial} evidence
+          gh api repos/edwinrodri12/Tarvoka/actions/artifacts/16794206777/zip > replay/apk.zip
+          gh api repos/edwinrodri12/Tarvoka/actions/artifacts/16798826078/zip > replay/reference.zip
+          gh api repos/edwinrodri12/Tarvoka/actions/artifacts/16797377857/zip > replay/trial.zip
+          cat > evidence/archive.sha256 <<'EOF'
+          faf7556b6411198bb86f8e463d8ed56d4f9b38e1935e23dbfbef1bc5f592ce89  replay/apk.zip
+          f6eafad603cb785ef06095cc1d6f84473a5471c6f78257d45e63b006acc71f2e  replay/reference.zip
+          2f6763de9a12e12aa69f40583b381f00a2160f384d21b80eee91b0e949402fd8  replay/trial.zip
+          EOF
+          sha256sum -c evidence/archive.sha256
+          python3 - <<'PY'
+          from zipfile import ZipFile
+          from pathlib import PurePosixPath
+          for name in ['apk','reference','trial']:
+              with ZipFile('replay/'+name+'.zip') as z:
+                  paths=z.namelist()
+                  assert len(paths)==len(set(paths))
+                  assert all(not PurePosixPath(p).is_absolute() and '..' not in PurePosixPath(p).parts for p in paths)
+                  assert z.testzip() is None
+                  z.extractall('replay/'+name)
+          PY
+          sha256sum -c replay/reference/qa-source.sha256
+          (cd replay/apk && sha256sum -c apk.sha256)
+          (cd replay/reference && sha256sum -c reference.sha256)
+          python3 -m pip install Pillow==11.3.0
+      - name: Recompute actual Android tap and cold persistence evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/qa/audit_android_sound_touch_archive.py replay/apk replay/reference replay/trial | tee evidence/replay.json
+          git rev-parse HEAD > evidence/auditor-source.txt
+          sha256sum tools/qa/audit_android_sound_touch_archive.py tools/qa/android_battle_focus.py tools/qa/android_battle_startup.py > evidence/auditor-source.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-android-sound-independent-replay
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
