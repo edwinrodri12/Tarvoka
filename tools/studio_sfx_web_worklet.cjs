@@ -34,6 +34,11 @@ function installStudioWorkletProbe(source){
   function monitor(context){
     if(contexts.has(context))return contexts.get(context);
     const m={context,node:null,pending:new Map()};contexts.set(context,m);
+    context.addEventListener('statechange',()=>{
+      if(windowState?.meter!==m)return;
+      if(context.state==='running')windowState.startedRunning=true;
+      else if(windowState.startedRunning)fault('audio context stopped inside observation');
+    });
     m.ready=(async()=>{
       if(!context.audioWorklet)throw Error('secure AudioWorklet unavailable');
       const url=URL.createObjectURL(new Blob([source],{type:'text/javascript'}));
@@ -64,6 +69,7 @@ function installStudioWorkletProbe(source){
       if(!all&&!port&&!dest)continue;
       if(dest&&e.attached){try{disconnect.call(this,contexts.get(e.context).node,e.output,0);}catch(error){fault(error);}}
       edges.splice(i,1);
+      if(windowState?.meter===contexts.get(e.context)&&windowState.startedRunning&&!edges.some(other=>other.context===e.context))fault('destination disconnected inside observation');
     }
     return result;
   };
