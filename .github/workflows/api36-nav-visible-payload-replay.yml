@@ -1,0 +1,66 @@
+name: TARVOKA API36 visible navigation APK payload replay (host only)
+on:
+  push:
+    branches: [qa/api36-nav-visible-payload-replay-20261214]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: api36-nav-visible-payload-replay
+  cancel-in-progress: false
+jobs:
+  replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Compile and exercise independent comparator
+        run: |
+          set -euo pipefail
+          python3 -m py_compile tools/qa/audit_api36_nav_visible_payload.py
+          python3 tools/qa/audit_api36_nav_visible_payload.py --self-test
+      - name: Retrieve pinned baseline, new APK and build evidence
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          for pair in '16717616937 old bb9a37733197ce8b7a228c13d66d9bfc7aac3227fa76beab80dbe2ea2a02f0bf' '16786394066 new a6cead51c1bb781de4283c8681b20e98056203fae2e6cff17de03b222de20172' '16785829769 evidence 1c5f42b58b55d85941d390d1d5b443a1d19f021f51799cd77b7a935ebcad2fe5'; do
+            read -r id name hash <<< "$pair"
+            curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$RUNNER_TEMP/$name.zip"
+            printf '%s  %s\n' "$hash" "$RUNNER_TEMP/$name.zip" | sha256sum -c -
+          done
+      - name: Verify exact source, native and per-member package delta
+        run: |
+          set -euo pipefail
+          python3 tools/qa/audit_api36_nav_visible_payload.py --old "$RUNNER_TEMP/old.zip" --new "$RUNNER_TEMP/new.zip" --evidence "$RUNNER_TEMP/evidence.zip" --out "$RUNNER_TEMP/payload"
+          mkdir -p evidence
+          cp "$RUNNER_TEMP/payload/payload-delta.json" evidence/
+      - name: Verify both signatures, manifests and playable asset boundaries
+        run: |
+          set -euo pipefail
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          if [ ! -x "$bt/apksigner" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;36.0.0'
+          fi
+          for role in old new; do
+            apk="$RUNNER_TEMP/payload/$role.apk"
+            "$bt/apksigner" verify --verbose --print-certs "$apk" > "evidence/$role-signature.txt"
+            "$bt/aapt" dump badging "$apk" > "evidence/$role-badging.txt"
+            "$bt/aapt" dump xmltree "$apk" AndroidManifest.xml > "evidence/$role-manifest.txt"
+            grep -F "package: name='com.edwinrodri12.tarvoka.playableqa'" "evidence/$role-badging.txt"
+            grep -Fx "targetSdkVersion:'36'" "evidence/$role-badging.txt"
+            grep -Fx "sdkVersion:'21'" "evidence/$role-badging.txt"
+            grep -Fx 'application-debuggable' "evidence/$role-badging.txt"
+            if grep -E '^uses-permission' "evidence/$role-badging.txt"; then exit 1; fi
+            python3 tools/audit_android_studio_boundary.py "$apk" --apk
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api36-nav-visible-payload-delta
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
