@@ -93,6 +93,7 @@ func _ready() -> void:
     var safe_parent := get_parent_control()
     if safe_parent != null:
         safe_parent.item_rect_changed.connect(_on_safe_parent_rect_changed)
+    get_viewport().size_changed.connect(_on_safe_parent_rect_changed)
     visibility_changed.connect(_sync_autosave_processing)
     hide()
     _sync_autosave_processing()
