@@ -9,7 +9,9 @@ import zipfile
 
 from prepare_android_api36_lab import NATIVE
 from prepare_android_api36_release_lab import prepare, pinned_release, release_preset, RELEASE_ID, RELEASE_HEAD
-from test_prepare_android_api36_lab import CONFIG, PRESET
+from test_prepare_android_api36_lab import CONFIG, PRESET as DEBUG_PRESET
+
+PRESET = DEBUG_PRESET.replace("[preset.0.options]", 'exclude_filter="tests/*,scenes/*Studio*.tscn"\n[preset.0.options]')
 
 
 class ReleasePreparationTests(unittest.TestCase):
@@ -75,6 +77,15 @@ class ReleasePreparationTests(unittest.TestCase):
         with zipfile.ZipFile(b/"libs/release/godot-lib.template_release.aar") as z:
             for n in NATIVE:self.assertEqual(z.read("jni/arm64-v8a/"+n),(self.native/n).read_bytes())
             self.assertEqual(z.read("classes.jar"),b"preserve")
+
+    def test_exact_ci_receipt_exclusion(self):
+        s=release_preset(PRESET)
+        self.assertIn('exclude_filter="tests/*,scenes/*Studio*.tscn,tools/api36_release_inputs.json"',s)
+        self.assertNotIn('exclude_filter="tools/*"',s)
+        for bad in (DEBUG_PRESET,PRESET.replace("tests/*","tools/api36_release_inputs.json"),
+                    PRESET.replace("tests/*","tests/*,tests/*")):
+            with self.subTest(preset=bad),self.assertRaises(ValueError):
+                release_preset(bad)
 
     def test_receipt_pin_and_commit(self):
         self.receipt.write_text("{}")

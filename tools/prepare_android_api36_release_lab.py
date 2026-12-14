@@ -19,6 +19,7 @@ from prepare_android_api36_lab import (
 RELEASE_ID = "com.edwinrodri12.tarvoka.api36releaseqa"
 RELEASE_HEAD = "45e4134851dabee1576043562e40a959bcb04172"
 NAMES = set(NATIVE)
+CI_RECEIPT = "tools/api36_release_inputs.json"
 
 
 def pinned_release(native_dir, receipt_path, receipt_sha, commit_path):
@@ -68,6 +69,15 @@ def release_preset(text):
                            'package/name="TARVOKA API36 RELEASE QA"')
     patched = replace_once(patched, r'^export_path="build/TARVOKA-api36-lab.aab"$',
                            'export_path="build/TARVOKA-api36-release-qa.aab"')
+    # The receipt is an input to CI, not a Godot resource. Preserve the
+    # existing export exclusions, adding only this exact tracked path.
+    filters = re.findall(r'^exclude_filter="([^"]*)"$', patched, re.M)
+    need(len(filters) == 1, "Expected exactly one release exclusion filter")
+    existing = [p.strip() for p in filters[0].split(",") if p.strip()]
+    need(len(existing) == len(set(existing)) and CI_RECEIPT not in existing,
+         "Unexpected existing CI receipt exclusion")
+    patched = replace_once(patched, r'^exclude_filter="[^"]*"$',
+                           'exclude_filter="' + ",".join(existing+[CI_RECEIPT]) + '"')
     need('package/signed=false' in patched and not re.search(r'^keystore/',patched,re.M),
          "Unexpected signing setup")
     return patched

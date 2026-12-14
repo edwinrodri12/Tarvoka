@@ -12,7 +12,7 @@ import zipfile
 
 from audit_api36_bundle_payload import audit, inventory
 from prepare_android_api36_lab import need, NATIVE
-from prepare_android_api36_release_lab import pinned_release, RELEASE_ID, RELEASE_HEAD
+from prepare_android_api36_release_lab import pinned_release, RELEASE_ID, RELEASE_HEAD, CI_RECEIPT
 
 ANDROID="{http://schemas.android.com/apk/res/android}"
 
@@ -52,6 +52,7 @@ def asset_parity(release_bundle, debug_bundle, expected_debug_sha):
     prefix="installTime/assets/"
     a={k:v for k,v in old.items() if k.startswith(prefix)}
     b={k:v for k,v in new.items() if k.startswith(prefix)}
+    need(prefix+CI_RECEIPT not in a and prefix+CI_RECEIPT not in b,"CI input receipt leaked into game assets")
     need(a and set(a)==set(b),"Release asset inventory differs from debug reference")
     # Release GDScript bytecode and imported resource metadata can differ.
     # Report those differences, but don't presume byte equality of all assets.
@@ -62,27 +63,52 @@ def asset_parity(release_bundle, debug_bundle, expected_debug_sha):
             "changed_paths":changed,"debug_reference_sha256":expected_debug_sha}
 
 
+PROFILE_PREFIX = "BUNDLE-METADATA/com.android.tools.build.profiles/"
+PROFILE_NAMES = ("baseline.prof", "baseline.profm")
+
+
+def universal_asset_parity(unsigned, apk):
+    """Allow only exact bundletool baseline profile relocations.
+
+    The surrounding audit independently verifies that signed AAB bytes
+    equal unsigned payload bytes and verifies both native libraries.
+    """
+    with zipfile.ZipFile(unsigned) as z:
+        original=inventory(z)
+    with zipfile.ZipFile(apk) as z:
+        final=inventory(z)
+    install={n.removeprefix("installTime/"):v for n,v in original.items() if n.startswith("installTime/assets/")}
+    base={n.removeprefix("base/"):v for n,v in original.items() if n.startswith("base/assets/")}
+    actual={n:v for n,v in final.items() if n.startswith("assets/")}
+    need(bool(install) and not (set(install)&set(base)),"Missing or ambiguous install-time/base assets")
+    meta={n:v for n,v in original.items() if n.startswith(PROFILE_PREFIX)}
+    expected_meta={PROFILE_PREFIX+n for n in PROFILE_NAMES}
+    need(not meta or set(meta)==expected_meta,"Unexpected or incomplete baseline profile metadata")
+    profiles={"assets/dexopt/"+n:meta[PROFILE_PREFIX+n] for n in PROFILE_NAMES if meta}
+    game={**base,**install}
+    need(not (set(game)&set(profiles)),"Baseline profile destination collides with game assets")
+    expected={**game,**profiles}
+    missing=sorted(set(expected)-set(actual))
+    extra=sorted(set(actual)-set(expected))
+    changed=sorted(n for n in set(expected)&set(actual) if expected[n]!=actual[n])
+    need(not (missing or extra or changed),"Universal asset inventory or bytes differ from bundle: "+
+         repr({"missing":missing[:10],"extra":extra[:10],"changed":changed[:10]}))
+    return {"universal_assets_verified":len(actual),"game_and_base_assets_verified":len(game),
+            "baseline_profile_relocations":[{"source":PROFILE_PREFIX+n,"destination":"assets/dexopt/"+n,
+              "sha256":profiles["assets/dexopt/"+n]} for n in PROFILE_NAMES if meta],
+            "ci_receipt_present":"assets/"+CI_RECEIPT in game}
+
+
 def inspect(unsigned,signed,apk,debug_bundle,debug_sha,pins,bundle_manifest,apk_badging,bundle_config):
     need(set(pins)==set(NATIVE) and pins["libgodot_android.so"]!=NATIVE["libgodot_android.so"] and
          pins["libc++_shared.so"]==NATIVE["libc++_shared.so"],"Wrong release native pins")
     payload=audit(unsigned,signed,apk,pins)
-    # Unlike the legacy debug audit (subset), require the exact installed
-    # Godot assets in this isolated non-debug universal package.
-    with zipfile.ZipFile(unsigned) as z:
-        a={n.removeprefix("installTime/"):v for n,v in inventory(z).items() if n.startswith("installTime/assets/")}
-    with zipfile.ZipFile(apk) as z:
-        b={n:v for n,v in inventory(z).items() if n.startswith("assets/")}
-    # Android platform assets may legitimately originate from base/assets.
-    # Accept only entries present byte-for-byte in the unsigned bundle,
-    # whether from the base module or the install-time pack.
-    with zipfile.ZipFile(unsigned) as z:
-        base={n.removeprefix("base/"):v for n,v in inventory(z).items() if n.startswith("base/assets/")}
-    need(not (set(a)&set(base)),"Ambiguous base/install-time asset paths")
-    need(b=={**base,**a},"Universal asset inventory or bytes differ from bundle")
+    universal=universal_asset_parity(unsigned,apk)
+    need(not universal["ci_receipt_present"],"CI input receipt leaked into game assets")
     return {"scope":"nondebug_api36_bundle_static_contract_only",
             "native_release_commit":RELEASE_HEAD,"manifest":manifest_contract(bundle_manifest,apk_badging,bundle_config),
             "payload":payload,"debug_asset_parity":asset_parity(unsigned,debug_bundle,debug_sha),
-            "universal_assets_verified":len(b),"runtime_certified":False,"production_approved":False}
+            **universal,"runtime_certified":False,"production_approved":False}
 
 
 def main():

@@ -5,7 +5,7 @@ import tempfile
 import unittest
 import zipfile
 
-from audit_android_release_bundle import manifest_contract, asset_parity, RELEASE_ID
+from audit_android_release_bundle import manifest_contract, asset_parity, universal_asset_parity, PROFILE_PREFIX, PROFILE_NAMES, RELEASE_ID
 
 MANIFEST = '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="'+RELEASE_ID+'"><uses-sdk android:minSdkVersion="21" android:targetSdkVersion="36"/><application android:extractNativeLibs="true"/></manifest>'
 BADGING = "package: name='"+RELEASE_ID+"' versionCode='1'\nsdkVersion:'21'\ntargetSdkVersion:'36'\nnative-code: 'arm64-v8a'\n"
@@ -32,6 +32,43 @@ class ReleaseBundleTests(unittest.TestCase):
             with self.subTest(m=m,b=b),self.assertRaises(ValueError):manifest_contract(m,b,CONFIG)
         c=copy.deepcopy(CONFIG);c["optimizations"]["uncompressNativeLibraries"]["alignment"]="PAGE_ALIGNMENT_4K"
         with self.assertRaises(ValueError):manifest_contract(MANIFEST,BADGING,c)
+
+    def test_exact_profile_relocations_and_mutations(self):
+        with tempfile.TemporaryDirectory() as t:
+            a=Path(t)/"bundle.aab"; b=Path(t)/"universal.apk"
+            def write(p,files):
+                with zipfile.ZipFile(p,"w") as z:
+                    for n,v in files.items():z.writestr(n,v)
+            original={"installTime/assets/game.gdc":b"game","base/assets/android.dat":b"base"}
+            original.update({PROFILE_PREFIX+n:n.encode() for n in PROFILE_NAMES})
+            apk={"assets/game.gdc":b"game","assets/android.dat":b"base"}
+            apk.update({"assets/dexopt/"+n:n.encode() for n in PROFILE_NAMES})
+            write(a,original);write(b,apk)
+            r=universal_asset_parity(a,b)
+            self.assertEqual(r["universal_assets_verified"],4)
+            self.assertEqual(len(r["baseline_profile_relocations"]),2)
+            for bad in ({**apk,"assets/unknown.bin":b"extra"},
+                        {**apk,"assets/dexopt/baseline.prof":b"altered"},
+                        {n:v for n,v in apk.items() if not n.endswith(".profm")},
+                        {**apk,"assets/game.gdc":b"changed"}):
+                write(b,bad)
+                with self.assertRaisesRegex(ValueError,"Universal asset inventory"):universal_asset_parity(a,b)
+            write(b,apk)
+            for bad in ({**original,PROFILE_PREFIX+"unexpected":b"x"},
+                        {n:v for n,v in original.items() if not n.endswith(".profm")},
+                        {**original,"base/assets/dexopt/baseline.prof":b"collision"}):
+                write(a,bad)
+                with self.assertRaises(ValueError):universal_asset_parity(a,b)
+
+    def test_ci_receipt_rejected_even_if_both_bundles_contain_it(self):
+        with tempfile.TemporaryDirectory() as t:
+            a=Path(t)/"debug.aab"; b=Path(t)/"release.aab"
+            for p in (a,b):
+                with zipfile.ZipFile(p,"w") as z:
+                    z.writestr("installTime/assets/game.gdc",b"game")
+                    z.writestr("installTime/assets/tools/api36_release_inputs.json",b"receipt")
+            with self.assertRaisesRegex(ValueError,"CI input receipt leaked"):
+                asset_parity(b,a,hashlib.sha256(a.read_bytes()).hexdigest())
 
     def test_asset_inventory_same_paths_report_changed(self):
         with tempfile.TemporaryDirectory() as t:
