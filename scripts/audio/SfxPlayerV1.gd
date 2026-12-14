@@ -296,10 +296,10 @@ func play_receipt(effect: Dictionary, native_attack: bool=false, impact_delay: f
         if not native_impact:
             enqueue(hit,impact_delay,-12.0)
     if origin.x>=0 and int(effect.get("counter_damage",0))>0:
-        # Only M02 has a separately claimed native counter-launch. Its
+        # M02 and M06 have separately claimed native counter-launches. Their
         # impact animation (0.55s) precedes the counter flash (0.30*0.95s).
         # Keep unclaimed reverse damage audible after the nominal flash.
-        var native_reverse: bool=native_counter_attack and defender=="missile_boat" and not bool(effect.get("destroyed",false)) and not bool(effect.get("consumed",false)) and not bool(effect.get("structure",false))
+        var native_reverse: bool=native_counter_attack and defender in ["missile_boat","submarine"] and not bool(effect.get("destroyed",false)) and not bool(effect.get("consumed",false)) and not bool(effect.get("structure",false))
         var reverse_hit_delay: float=impact_delay+0.30
         if native_reverse:
             reverse_hit_delay=maxf(reverse_hit_delay,1.0)

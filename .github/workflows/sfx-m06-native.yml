@@ -1,0 +1,64 @@
+name: TARVOKA M06 native audio receipt isolation
+on:
+  push:
+    branches: ['qa/sfx-m06-native-20261214']
+    paths:
+      - 'scripts/ui/M06BattleActionsV1.gd'
+      - 'scripts/ui/M06SubmarineV1.gd'
+      - 'scripts/ui/TouchBoard.gd'
+      - 'scripts/audio/**'
+      - 'tests/test_sfx_m06_tactical.gd'
+      - '.github/workflows/sfx-m06-native.yml'
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    env:
+      LIBGL_ALWAYS_SOFTWARE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Source identity and original art/PCM preservation
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence "$RUNNER_TEMP/m06-audio-user"
+          echo "XDG_DATA_HOME=$RUNNER_TEMP/m06-audio-user" >> "$GITHUB_ENV"
+          git rev-parse HEAD > evidence/source-commit.txt
+          test "$(git hash-object scripts/ui/M06SubmarineV1.gd)" = "$(git rev-parse 66acf4a7a2bd46bf085473af66abae6e07bab840:scripts/ui/M06SubmarineV1.gd)"
+          git diff --exit-code b30e03c0fb6d9a85ef1bc30c33ca6fc166f22743 -- scripts/audio/SfxBankV1.gd scripts/audio/SfxProfilesV1.gd docs/sfx_pcm_v32_reference.json assets/audio/v1
+          sha256sum scripts/ui/{M06BattleActionsV1,M06SubmarineV1,TouchBoard}.gd scripts/audio/*.gd tests/test_sfx_m06_tactical.gd > evidence/source.sha256
+      - name: Install Godot 4.3 and real display
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb libgl1-mesa-dri unzip
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Native M06 and unchanged M02 regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          G=/tmp/Godot_v4.3-stable_linux.x86_64
+          timeout 240s "$G" --headless --path . --editor --import --quit 2>&1 | tee evidence/import.log
+          timeout 180s "$G" --headless --path . --script res://tools/bake_sfx_bank.gd 2>&1 | tee evidence/bake.log
+          grep -F 'PASS SFX baked resources: 67 cues, 18 loops, 3352912 PCM bytes' evidence/bake.log
+          timeout 120s "$G" --headless --path . --script res://tests/test_sfx_baked_bank.gd 2>&1 | tee evidence/bank.log
+          grep -E 'SFX baked bank: .*failures=0' evidence/bank.log
+          timeout 180s xvfb-run -a "$G" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_sfx_m06_tactical.gd 2>&1 | tee evidence/m06.log
+          grep -E 'M06 native SFX: checks=[1-9][0-9]* failures=0' evidence/m06.log
+          timeout 180s xvfb-run -a "$G" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_sfx_m02_tactical.gd 2>&1 | tee evidence/m02.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|ObjectDB instances leaked' evidence/*.log; then exit 1; fi
+          sha256sum -c evidence/source.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-m06-native-audio-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
