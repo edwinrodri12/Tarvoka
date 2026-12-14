@@ -169,6 +169,24 @@ func _run()->void:
                 check(other_mat.albedo_color==color,"independent actor materials")
                 check(model.get_node("Airframe/Effects/Smoke").visible==(stage>=2),"smoke stage")
                 check(model.get_node("Airframe/Effects/Flame").visible==(stage>=3),"flame stage")
+                var fx:=model.get_node("Airframe/Effects")
+                var other_fx:=other.get_node("Airframe/Effects")
+                var count:int=0
+                for child in fx.get_children():
+                    var effect:=child as MeshInstance3D
+                    var peer:=other_fx.get_node(str(effect.name)) as MeshInstance3D
+                    check(effect.mesh==peer.mesh and not peer.visible,"shared FX geometry, isolated visibility")
+                    check(effect.position.is_finite() and effect.scale.is_finite(),"finite FX transforms")
+                    if str(effect.name).begins_with("Puff"):
+                        check(effect.visible==(stage>=2),"layered smoke stage")
+                    if str(effect.name).begins_with("WreckDetail"):
+                        check(effect.visible==(stage==4),"wreck detail stage")
+                    if str(effect.name).begins_with("Glint"):
+                        check(not effect.visible,"no stale flash")
+                    if effect.visible:
+                        count+=1
+                check(count<=11 if lod==13 else count<=6,"visible FX budget")
+                check(fx.get_node("FlameCore").visible==(stage>=3),"layered flame stage")
             check(not Art.pose(model,"attack",0.5,4) and model.get_meta("a04_damage")==4,"wreck rejects attack")
             check(not Art.pose(model,"idle",0.5,5) and model.get_meta("a04_damage")==4,"invalid damage does not mutate")
             check(Art.pose(model,"idle",0.0,0),"restore damage")
@@ -199,11 +217,20 @@ func _run()->void:
     for stage in range(1,5):
         check(Art.pose(actor,"idle",0.5,stage),"capture damage")
         await capture("damage_%d"%stage,Vector3(6,4,-7),Vector3.UP)
+    check(Art.pose(actor,"impact",0.8),"late impact")
+    await capture("impact_late",Vector3(6,4,-7),Vector3.UP)
+    check(Art.pose(actor,"idle",0.9,3),"late smoke")
+    await capture("damage_3_late",Vector3(6,4,-7),Vector3.UP)
+    check(Art.pose(actor,"wreck",0.9,4),"late wreck")
+    await capture("wreck_late",Vector3(6,4,-7),Vector3.UP)
     check(not Art.pose(actor,"unknown",0.5),"reject unknown pose")
     check(not Art.pose(actor,"idle",-0.1),"reject phase")
     check(Art.pose(actor,"idle",0.0),"restore pose")
     var body:=actor.get_node("Airframe") as Node3D
     check(body.position==Vector3.ZERO and body.rotation==Vector3.ZERO,"exact restoration")
+    for child in actor.get_node("Airframe/Effects").get_children():
+        var effect:=child as MeshInstance3D
+        check(not effect.visible and effect.position==Vector3.ZERO and effect.rotation==Vector3.ZERO and effect.scale==Vector3.ONE,"all effects exactly reset")
     await capture("restored",Vector3(6,4,-7),Vector3.UP)
     actor.free()
     for faction in range(8):

@@ -1,13 +1,34 @@
 extends RefCounted
 ## Original fictional A04 reusable combat drone. Art-space geometry only:
 ## no tactical statistics, real engineering dimensions or gameplay authority.
-const REVISION: String = "1.2.0"
+const REVISION: String = "1.3.0"
 const FLAG: String = "a04_art_revision"
 const Style=preload("res://scripts/ui/VisualStyle.gd")
 static var _meshes: Dictionary={}
 static var _shell_atlas: ImageTexture
 static var _roughness_atlas: ImageTexture
 static var _identity_atlas: ImageTexture
+static var _puff_meshes: Dictionary={}
+
+# Shared, opaque stylized puff geometry; no particles or per-frame allocation.
+static func _puff(lod:int)->SphereMesh:
+    if not _puff_meshes.has(lod):
+        var mesh:=SphereMesh.new()
+        mesh.radius=0.5
+        mesh.height=1.0
+        mesh.radial_segments=12 if lod==13 else 8
+        mesh.rings=5 if lod==13 else 3
+        _puff_meshes[lod]=mesh
+    return _puff_meshes[lod]
+
+static func _fx(parent:Node3D,label:String,mesh:Mesh,paint:StandardMaterial3D)->void:
+    var instance:=MeshInstance3D.new()
+    instance.name=label
+    instance.mesh=mesh
+    instance.material_override=paint
+    instance.visible=false
+    parent.add_child(instance)
+
 
 # Inspection-only, one small shared opaque surface atlas. No per-actor
 # images and no tactical texture allocation.
@@ -387,6 +408,24 @@ static func build(faction:int,detail:int)->Node3D:
         effect.material_override=paint
         effect.visible=false
         effects.add_child(effect)
+    var puff_count:int=5 if lod==13 else 2
+    for i in range(puff_count):
+        var shade:Color=Color("#343a3e").lerp(Color("#73777a"),float(i)/float(puff_count))
+        _fx(effects,"Puff%d"%i,_puff(lod),_mat(shade,0.0,1.0))
+    var core:=_mat(Color("#ffdc83"),0.0,0.65)
+    core.emission_enabled=true
+    core.emission=Color("#ffb74f")
+    core.emission_energy_multiplier=1.1
+    _fx(effects,"FlameCore",_mesh("effect",6),core)
+    var glint:=_mat(Color("#ffd595"),0.0,0.5)
+    glint.emission_enabled=true
+    glint.emission=Color("#ffaf55")
+    glint.emission_energy_multiplier=1.0
+    for i in range(4 if lod==13 else 2):
+        _fx(effects,"Glint%d"%i,_mesh("effect",6),glint)
+    var debris:=_mat(Color("#424648"),0.15,0.9)
+    for i in range(3 if lod==13 else 1):
+        _fx(effects,"WreckDetail%d"%i,_mesh("effect",6),debris)
     actor.set_meta("a04_damage",0)
     return actor
 
@@ -451,25 +490,55 @@ static func pose(root:Node3D,kind:String,phase:float,stage:int=0)->bool:
     if stage>=2:
         var smoke:=effects.get_node("Smoke") as MeshInstance3D
         smoke.visible=true
-        smoke.position=Vector3(0.18,1.42+0.15*phase,0.79+0.35*phase)
-        smoke.scale=Vector3(0.62,0.68,0.96)*(0.7+0.16*float(stage))
+        smoke.position=Vector3(0.18,1.31,0.85)
+        smoke.scale=Vector3(0.25,0.30,0.40)
         smoke.rotation.x=0.8
+        var count:int=5 if int(root.get_meta("a04_lod"))==13 else 2
+        for i in range(count):
+            var puff:=effects.get_node("Puff%d"%i) as MeshInstance3D
+            var t:float=(float(i)+0.45*phase)/float(count)
+            puff.visible=true
+            puff.position=Vector3(0.18+0.12*sin(TAU*t+phase),1.40+0.95*t,0.85+0.48*t)
+            var size:float=(0.23+0.42*t)*(0.82+0.09*float(stage))
+            puff.scale=Vector3(size*1.15,size*0.90,size)
+            puff.rotation.z=0.7*t+0.4*phase
     if stage>=3:
         var flame:=effects.get_node("Flame") as MeshInstance3D
         flame.visible=true
         flame.position=Vector3(0.12,1.21,0.88)
         flame.scale=Vector3(0.42,0.42,0.61)*(0.82+0.18*pulse)
         flame.rotation.x=0.9
+        var core:=effects.get_node("FlameCore") as MeshInstance3D
+        core.visible=true
+        core.position=flame.position+Vector3(0.0,0.055,0.06)
+        core.scale=flame.scale*Vector3(0.55,0.58,0.72)
+        core.rotation=flame.rotation
     if kind in ["attack","impact"] and pulse>0.05 and stage<4:
         var flash:=effects.get_node("Flash") as MeshInstance3D
         flash.visible=true
         flash.position=Vector3(0.65 if kind=="impact" else 0.0,0.94,-0.78)
         flash.scale=Vector3(0.35,0.32,0.54)*pulse
+        var count:int=4 if int(root.get_meta("a04_lod"))==13 else 2
+        for i in range(count):
+            var glint:=effects.get_node("Glint%d"%i) as MeshInstance3D
+            var angle:float=TAU*float(i)/float(count)+0.4
+            var radial:=Vector3(cos(angle),sin(angle),0.22)
+            glint.visible=true
+            glint.position=flash.position+radial*(0.19+0.47*phase)
+            glint.rotation.z=angle
+            glint.scale=Vector3(0.045,0.045,0.18)*pulse
     if stage==4:
         body.position.y=-0.52-0.12*pulse
         body.rotation.z=0.38
         body.rotation.x=0.18
         wing.position=Vector3(-0.38,-0.26,0.13)
         wing.rotation.z=-0.18
+        var count:int=3 if int(root.get_meta("a04_lod"))==13 else 1
+        for i in range(count):
+            var fragment:=effects.get_node("WreckDetail%d"%i) as MeshInstance3D
+            fragment.visible=true
+            fragment.position=Vector3(-0.75-0.25*float(i),0.38-0.08*phase,0.23+0.18*float(i))
+            fragment.rotation=Vector3(0.4,0.7*float(i),0.4+0.3*phase)
+            fragment.scale=Vector3(0.18,0.07,0.28)
     root.set_meta("a04_damage",stage)
     return true
