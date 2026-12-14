@@ -1,0 +1,94 @@
+package com.godot.game;
+
+import android.app.Activity;
+import android.graphics.Insets;
+import android.os.Build;
+import android.util.Log;
+import android.view.SurfaceView;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowInsets;
+import java.util.ArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.godotengine.godot.Godot;
+import org.godotengine.godot.plugin.GodotPlugin;
+import org.godotengine.godot.plugin.UsedByGodot;
+
+/**
+ * API36 experimental adapter: actual render surface and system safe area in
+ * physical screen coordinates. Reads on Android UI thread, never mutates
+ * system bars, views, game state, or permissions. No Activity is retained.
+ */
+public final class TarvokaSafeInsets extends GodotPlugin {
+    private static final String TAG = "TARVOKA_SAFE_INSETS";
+    private final AtomicBoolean pending = new AtomicBoolean(false);
+    private volatile String snapshot = "";
+
+    public TarvokaSafeInsets(Godot godot) { super(godot); }
+
+    @Override public String getPluginName() { return "TarvokaSafeInsets"; }
+
+    @UsedByGodot
+    public String requestSnapshot() {
+        final Activity activity = getActivity();
+        if (Build.VERSION.SDK_INT < 36 || activity == null || activity.isFinishing() || activity.isDestroyed()) {
+            snapshot = "";
+            return "";
+        }
+        if (pending.compareAndSet(false, true)) {
+            try {
+                activity.runOnUiThread(() -> {
+                    try {
+                        final String next = capture(activity);
+                        if (!next.equals(snapshot)) {
+                            snapshot = next;
+                            if (!next.isEmpty()) Log.i(TAG, next);
+                        }
+                    } finally {
+                        pending.set(false);
+                    }
+                });
+            } catch (RuntimeException e) {
+                snapshot = "";
+                pending.set(false);
+                Log.w(TAG, "snapshot scheduling failed", e);
+            }
+        }
+        return snapshot;
+    }
+
+    private static void surfaces(View view, ArrayList<SurfaceView> found) {
+        if (!view.isShown()) return;
+        if (view instanceof SurfaceView && view.getWidth() > 0 && view.getHeight() > 0) {
+            found.add((SurfaceView) view);
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i=0; i<group.getChildCount(); i++) surfaces(group.getChildAt(i),found);
+        }
+    }
+
+    private static String capture(Activity activity) {
+        if (activity.isFinishing() || activity.isDestroyed() || !activity.hasWindowFocus()) return "";
+        View decor = activity.getWindow().getDecorView();
+        if (decor == null || decor.getWidth() <= 0 || decor.getHeight() <= 0) return "";
+        WindowInsets insets = decor.getRootWindowInsets();
+        if (insets == null || !insets.isVisible(WindowInsets.Type.navigationBars())) return "";
+        Insets excluded = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+        int[] location = new int[2];
+        decor.getLocationOnScreen(location);
+        final int sl = location[0]+excluded.left;
+        final int st = location[1]+excluded.top;
+        final int sr = location[0]+decor.getWidth()-excluded.right;
+        final int sb = location[1]+decor.getHeight()-excluded.bottom;
+        if (sr <= sl || sb <= st) return "";
+        ArrayList<SurfaceView> found = new ArrayList<>();
+        surfaces(decor,found);
+        if (found.size() != 1) return ""; // Ambiguous or not initialized.
+        SurfaceView surface = found.get(0);
+        surface.getLocationOnScreen(location);
+        final int l=location[0], t=location[1], r=l+surface.getWidth(), b=t+surface.getHeight();
+        if (r <= l || b <= t || Math.max(l,sl) >= Math.min(r,sr) || Math.max(t,st) >= Math.min(b,sb)) return "";
+        return "1,"+l+","+t+","+r+","+b+","+sl+","+st+","+sr+","+sb;
+    }
+}

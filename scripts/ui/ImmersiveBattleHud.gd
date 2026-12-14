@@ -31,6 +31,7 @@ const MiniMap = preload("res://scripts/ui/BattleMinimap.gd")
 const ArtIcon = preload("res://scripts/ui/UnitArtIcon.gd")
 const MoveRisk = preload("res://scripts/ui/MoveRiskComparison.gd")
 const CombatQuote = preload("res://scripts/ui/CombatPreviewData.gd")
+const MobileSafeRect = preload("res://scripts/ui/MobileSafeRect.gd")
 
 var board: Control
 var top_bar: PanelContainer
@@ -75,6 +76,9 @@ var pending_order_available := false
 # Explicit safe rectangle supplied by a verified platform adapter. Legacy
 # desktop/mobile layouts remain unchanged until the adapter opts in.
 var _safe_hud_layout := false
+var _platform_safe_plugin: Object
+var _safe_poll_remaining := 0.0
+var _last_safe_signature := ""
 
 func _ready() -> void:
     name = "HUDDeBatallaSinMenus"
@@ -381,9 +385,61 @@ func _sync_autosave_processing() -> void:
     set_process(is_visible_in_tree())
     if is_visible_in_tree():
         _refresh_autosave_notice()
+        _safe_poll_remaining = 0.0
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
     _refresh_autosave_notice()
+    # Android lab plugin only. No JNI access on desktop, Web or ordinary
+    # exports without the explicitly packaged adapter. At most 4 reads/s
+    # while this HUD is visible; never block on the Android UI thread.
+    if not OS.has_feature("android"):
+        return
+    _safe_poll_remaining -= delta
+    if _safe_poll_remaining <= 0.0:
+        _safe_poll_remaining = 0.25
+        _poll_platform_safe_rect()
+
+func _poll_platform_safe_rect() -> void:
+    if not is_instance_valid(_platform_safe_plugin):
+        if not Engine.has_singleton("TarvokaSafeInsets"):
+            return
+        _platform_safe_plugin = Engine.get_singleton("TarvokaSafeInsets")
+    var parent_control := get_parent_control()
+    if parent_control == null:
+        return
+    var raw: String = str(_platform_safe_plugin.call("requestSnapshot"))
+    var logical: Rect2 = get_viewport_rect()
+    var decoded: Dictionary = MobileSafeRect.decode_android_snapshot(raw,logical)
+    if decoded.is_empty():
+        return # Retain last valid geometry through a transient missing sample.
+    var signature: String = raw+"|"+str(logical)+"|"+str(parent_control.get_global_rect())
+    if signature == _last_safe_signature:
+        return
+    var safe: Rect2 = decoded["logical_safe"]
+    if not apply_safe_viewport_rect(safe):
+        return
+    _last_safe_signature = signature
+    call_deferred("_emit_platform_safe_geometry",raw,logical,safe,signature)
+
+func _rect_array(rect: Rect2) -> Array:
+    return [rect.position.x,rect.position.y,rect.size.x,rect.size.y]
+
+func _emit_platform_safe_geometry(raw: String, logical: Rect2, safe: Rect2, signature: String) -> void:
+    if not is_visible_in_tree() or signature != _last_safe_signature:
+        return
+    # A layout receipt, not a gameplay event. Log only when valid geometry
+    # changed. The runtime auditor binds the physical native snapshot, actual
+    # allocated control bounds and the same PID to original focus evidence.
+    var controls := {}
+    for key in ["end_turn_button","menu_button","objective_button","battle_3d_button","supply_button","order_cancel"]:
+        var button: Control = get(key)
+        if is_instance_valid(button) and button.is_visible_in_tree():
+            controls[key] = _rect_array(button.get_global_rect())
+    for index in range(camera_buttons.get_child_count()):
+        var camera_button: Control = camera_buttons.get_child(index)
+        if camera_button.is_visible_in_tree():
+            controls["camera_"+str(index)] = _rect_array(camera_button.get_global_rect())
+    print("TARVOKA_SAFE_HUD "+JSON.stringify({"snapshot":raw,"viewport":_rect_array(logical),"safe":_rect_array(safe),"hud":_rect_array(get_global_rect()),"controls":controls}))
 
 func _refresh_autosave_notice() -> void:
     if autosave_notice == null:

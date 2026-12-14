@@ -6,6 +6,7 @@ const Session = preload("res://scripts/core/BattleSession.gd")
 const SaveStore = preload("res://scripts/core/SaveStore.gd")
 const Iso = preload("res://scripts/ui/IsoProjection.gd")
 const Profile = preload("res://tests/helpers/ExternalQaProfile.gd")
+const SafeRect = preload("res://scripts/ui/MobileSafeRect.gd")
 const AUTO = "user://tarvoka_autosave_v1.json"
 const MANUAL = "user://tarvoka_battle_v1.json"
 const PREFS = "user://tarvoka_display_preferences_v1.cfg"
@@ -127,6 +128,11 @@ func _run() -> void:
     points["home"]=_button(screen.home_menu.primary_buttons["Continuar"])
     screen.home_menu.primary_buttons["Continuar"].pressed.emit()
     await _settle()
+    if OS.get_environment("TARVOKA_QA_SAFE_HUD") == "1":
+        var projected: Rect2 = SafeRect.project(Rect2(0,0,2280,1080),Rect2(0,0,2280,1014),root.get_visible_rect())
+        assert(screen.immersive_battle_hud.apply_safe_viewport_rect(projected))
+        await _settle()
+        assert(projected.encloses(screen.immersive_battle_hud.end_turn_button.get_global_rect()))
     _stage("first-turn")
     points["end_initial"]=_button(screen.immersive_battle_hud.end_turn_button)
     screen.immersive_battle_hud.end_turn_button.pressed.emit()
@@ -211,6 +217,10 @@ func _run() -> void:
     points["home_cold"]=_button(screen.home_menu.primary_buttons["Continuar"])
     screen.home_menu.primary_buttons["Continuar"].pressed.emit()
     await _settle()
+    if OS.get_environment("TARVOKA_QA_SAFE_HUD") == "1":
+        var projected: Rect2 = SafeRect.project(Rect2(0,0,2280,1080),Rect2(0,0,2280,1014),root.get_visible_rect())
+        assert(screen.immersive_battle_hud.apply_safe_viewport_rect(projected))
+        await _settle()
     _stage("cold-unselected")
     points["unselected_b_dest"]=_touch(screen,BD)
     await _settle()

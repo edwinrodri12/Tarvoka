@@ -36,6 +36,12 @@ func _run() -> void:
     var projected: Rect2 = Mapper.project(window,display_safe,logical)
     assert(projected.is_equal_approx(Rect2(0,0,1520,670.6666667)))
     assert(Mapper.project(display_safe,display_safe,logical).is_equal_approx(logical))
+    var decoded: Dictionary = Mapper.decode_android_snapshot("1,0,0,2280,1080,0,0,2280,1014",logical)
+    assert(decoded["logical_safe"].is_equal_approx(projected))
+    decoded=Mapper.decode_android_snapshot("1,0,0,2280,1014,0,0,2280,1014",logical)
+    assert(decoded["logical_safe"].is_equal_approx(logical))
+    for bad in ["","2,0,0,2280,1080,0,0,2280,1014","1,0,0,2280,1080,0,0,2280,","1,0,0,2280,1080,0,0,x,1014","1,0,0,0,1080,0,0,2280,1014","1,0,0,228000,1080,0,0,2280,1014"]:
+        assert(Mapper.decode_android_snapshot(bad,logical).is_empty())
     # Already fitted with nonzero physical origin, asymmetric cutout, rotation.
     assert(Mapper.project(Rect2(120,20,2000,980),Rect2(100,0,2100,1014),logical).is_equal_approx(logical))
     var inset: Rect2 = Mapper.project(window,Rect2(90,24,2130,990),logical)

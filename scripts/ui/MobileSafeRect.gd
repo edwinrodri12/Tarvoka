@@ -35,3 +35,25 @@ static func project(window_physical: Rect2, safe_physical: Rect2, viewport_logic
     var ratio: Vector2 = viewport_logical.size/window_physical.size
     var projected := Rect2(viewport_logical.position+(start-window_physical.position)*ratio,(finish-start)*ratio)
     return projected if _valid(projected) and viewport_logical.grow(0.001).encloses(projected) else Rect2()
+
+
+# Versioned, bounded platform snapshot. Rectangles are physical SCREEN
+# coordinates (left, top, right, bottom), not independent inset distances.
+static func decode_android_snapshot(raw: String, viewport_logical: Rect2) -> Dictionary:
+    var fields: PackedStringArray = raw.split(",",true)
+    if fields.size() != 9 or fields[0] != "1":
+        return {}
+    var values: Array[int] = []
+    for index in range(1,9):
+        if not fields[index].is_valid_int():
+            return {}
+        var value: int = fields[index].to_int()
+        if absi(value) > 100000:
+            return {}
+        values.append(value)
+    var surface := Rect2(values[0],values[1],values[2]-values[0],values[3]-values[1])
+    var physical_safe := Rect2(values[4],values[5],values[6]-values[4],values[7]-values[5])
+    var projected: Rect2 = project(surface,physical_safe,viewport_logical)
+    if not projected.has_area():
+        return {}
+    return {"surface":surface,"physical_safe":physical_safe,"logical_safe":projected}
