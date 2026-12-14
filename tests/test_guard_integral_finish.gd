@@ -66,6 +66,41 @@ func head_region(actor:Node3D,cam:Camera3D,size:Vector2i)->Rect2i:
     var b:=Vector2i(int(ceil(hi.x))+5,int(ceil(hi.y))+5)
     return Rect2i(a,b-a).intersection(Rect2i(Vector2i.ZERO,size))
 
+# Independent topology proof on the final textured arrays: exact welded
+# positions, closed edges, consistent winding and unit tangent basis.
+func cheek_topology(mesh:ArrayMesh)->bool:
+    if mesh==null or mesh.get_surface_count()!=1:return false
+    var faces:PackedVector3Array=mesh.get_faces()
+    if faces.size()!=576:return false
+    var points:Dictionary={}
+    var edges:Dictionary={}
+    var directed:Dictionary={}
+    for i in range(0,faces.size(),3):
+        var a:Vector3=faces[i]
+        var b:Vector3=faces[i+1]
+        var c:Vector3=faces[i+2]
+        if not a.is_finite() or not b.is_finite() or not c.is_finite() or (b-a).cross(c-a).length_squared()<1e-14:return false
+        var indices:Array[int]=[]
+        for p in [a,b,c]:
+            if not points.has(p):points[p]=points.size()
+            indices.append(points[p])
+        for j in range(3):
+            var x:int=indices[j]
+            var y:int=indices[(j+1)%3]
+            if x==y:return false
+            var key:=Vector2i(mini(x,y),maxi(x,y))
+            edges[key]=int(edges.get(key,0))+1
+            directed[key]=int(directed.get(key,0))+(1 if x<y else -1)
+    if points.size()!=98 or edges.size()!=288 or points.size()-edges.size()+192!=2:return false
+    for key in edges:
+        if edges[key]!=2 or directed[key]!=0:return false
+    var arrays:Array=mesh.surface_get_arrays(0)
+    var uv:PackedVector2Array=arrays[Mesh.ARRAY_TEX_UV]
+    if uv.size()!=faces.size():return false
+    for q in uv:
+        if not q.is_finite() or q.x<0.0 or q.x>1.0 or q.y<0.0 or q.y>1.0:return false
+    return Integral.LowerArmor.Relief.Surface._basis_valid(arrays)
+
 func _run()->void:
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT))==OK,"output")
     root.size=Vector2i(1280,720)
@@ -139,6 +174,7 @@ func _run()->void:
         var right:MeshInstance3D=actor.find_child(Integral.LowerArmor.LABELS[1],true,false) as MeshInstance3D
         var chin:MeshInstance3D=actor.find_child(Integral.LowerArmor.LABELS[2],true,false) as MeshInstance3D
         check(left.material_override==right.material_override and left.material_override!=chin.material_override and left.mesh!=right.mesh,"cheek pair shares PBR atlas but not geometry or chin material")
+        check(cheek_topology(left.mesh as ArrayMesh) and cheek_topology(right.mesh as ArrayMesh),"both cheek meshes closed with 192 triangles, 98 welded vertices, 288 edges and valid UV tangent basis")
         var live:Dictionary=state(actor)
         check(studio.call("_studio_apply_guard_entry","acabado-integral") and state(actor)==live and Integral.evidence(actor)==active,"idempotent entry")
         if faction==0:
