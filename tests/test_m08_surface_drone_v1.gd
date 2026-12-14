@@ -60,7 +60,8 @@ func inventory(n:Node)->Vector2i:
             result=Vector2i(1,int(part.mesh.get_faces().size()/3.0))
         if part.material_override is StandardMaterial3D:
             var m:=part.material_override as StandardMaterial3D
-            check(m.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and is_equal_approx(m.albedo_color.a,1.0),"opaque material")
+            var water_fx:bool=part.get_parent().name=="Estela" and str(part.name) in ["Espuma_-1","Espuma_1"] and part.get_meta("m08_water_fx_cutout",false)==true
+            check(is_equal_approx(m.albedo_color.a,1.0) and (m.transparency==BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR if water_fx else m.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED),"opaque physical parts; intentional water cutout only")
     for child in n.get_children():
         result+=inventory(child)
     return result
@@ -84,7 +85,7 @@ func run()->void:
         for lod in [6,8,13]:
             var model:Node3D=Art.build(faction,lod)
             root.add_child(model)
-            check(model.get_meta("m08_polish_candidate","")=="1.6","exact isolated polish candidate")
+            check(model.get_meta("m08_polish_candidate","")=="1.7","exact isolated polish candidate")
             var hull:=model.get_node("Buque/Casco") as MeshInstance3D
             if shared==null:
                 shared=hull.mesh
@@ -102,7 +103,7 @@ func run()->void:
                 mounted(ship,ship.get_node("Dano/Marca") as MeshInstance3D)
                 check(mounted_count==(6 if lod==6 else (14 if lod==8 else 42)),"mounted fixture inventory")
                 var duct:=ship.get_node("Propulsor_1/Carenado") as MeshInstance3D
-                closed(duct.mesh,288 if lod==13 else 144)
+                closed(duct.mesh,480 if lod==13 else 144)
                 var rotor:=ship.get_node("Propulsor_1/Rotor") as Node3D
                 var tip:float=0.0
                 for child in rotor.get_children():
@@ -112,13 +113,21 @@ func run()->void:
                             tip=maxf(tip,Vector2(v.x,v.y).length())
                 check(tip<.125*cos(PI/float(24 if lod==13 else 12)),"visible rotor clears faceted opening")
                 if lod==13:
-                    check(is_equal_approx(rotor.position.z,.027),"recessed inspection rotor")
+                    check(is_equal_approx(rotor.position.z,.032),"recessed inspection rotor")
+                    check(rotor.get_child_count()==6,"spinner and five swept blades")
+                    closed((rotor.get_node("Eje") as MeshInstance3D).mesh,44)
+                    for blade_index in range(5):
+                        var blade:=rotor.get_node("Pala%d"%blade_index) as MeshInstance3D
+                        closed(blade.mesh,12)
+                        check(is_equal_approx(blade.rotation.z,TAU*float(blade_index)/5.0),"even rotor spacing")
+                        check(blade.position.is_zero_approx(),"blade rooted in spinner")
+                    check((rotor.get_node("Pala0") as MeshInstance3D).mesh==(rotor.get_node("Pala4") as MeshInstance3D).mesh,"shared swept mesh")
                     var dm:=duct.material_override as StandardMaterial3D
                     var colors:PackedColorArray=(duct.mesh as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_COLOR]
                     var inner:bool=false
                     var lip:bool=false
                     for c in colors:
-                        inner=inner or c.is_equal_approx(Color("#38464d"))
+                        inner=inner or c.is_equal_approx(Color("#596a73"))
                         lip=lip or c.is_equal_approx(Color("#eef2f3"))
                     check(dm.vertex_color_use_as_albedo and inner and lip,"distinct inner duct and machined lip")
                 var smoke:=ship.get_node("Dano/Humo") as Node3D
@@ -143,6 +152,7 @@ func run()->void:
                                 var delta:float=absf(v.x)-Art.flank_x(ship,v.y,v.z)
                                 check(is_finite(delta) and delta>=-.0031 and delta<=.0231,"flank relief follows actual hull")
                     closed((ship.get_node("Dano/Restos/Quemadura") as MeshInstance3D).mesh,28)
+                    closed((ship.get_node("Dano/Restos/QuemaduraOpuesta") as MeshInstance3D).mesh,28)
                     for i in range(2):
                         closed((flame.get_node("Llama_%d"%i) as MeshInstance3D).mesh,76)
                     for label in ["TapaServicioProa","TapaServicioCentral","TapaServicioPopa_-1","TapaServicioPopa_1"]:
@@ -166,7 +176,7 @@ func run()->void:
                     closed(ribbon.mesh,68 if lod==13 else 36)
                     var foam_mat:=ribbon.material_override as StandardMaterial3D
                     check(foam_mat.albedo_texture!=null and foam_mat.albedo_texture.get_width()==128 and foam_mat.albedo_texture.get_height()==128,"shared textured foam")
-                    check(foam_mat.vertex_color_use_as_albedo and foam_mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"opaque colored foam")
+                    check(ribbon.get_meta("m08_water_fx_cutout",false)==true and foam_mat.vertex_color_use_as_albedo and foam_mat.transparency==BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR and is_equal_approx(foam_mat.alpha_scissor_threshold,.32),"intentional water cutout")
                     var uv:PackedVector2Array=(ribbon.mesh as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_TEX_UV]
                     check(uv.size()==ribbon.mesh.get_faces().size(),"complete foam UVs")
                     for p in uv:
@@ -176,6 +186,8 @@ func run()->void:
                     check(is_equal_approx(bounds.position.y,-.068),"preserve water clearance")
                     var pixels:Image=foam_mat.albedo_texture.get_image()
                     check(pixels.has_mipmaps() and pixels.get_pixel(32,32)!=pixels.get_pixel(86,84),"nonuniform mipmapped foam")
+                    check(pixels.get_pixel(0,50).a<.01 and pixels.get_pixel(127,50).a<.01 and pixels.get_pixel(64,127).a<.01,"water edge and tail cutout")
+                    check(pixels.get_pixel(64,32).a>.32,"foam center visible")
                 var hatch:=ship.get_node("EscotillaPopa") as MeshInstance3D
                 if lod==13:
                     for side in [-1,1]:
@@ -207,7 +219,7 @@ func run()->void:
             check(Art.set_damage(model,0) and snapshot(model)==baseline,"exact pose repair")
             check(not Art.pose(model,"unknown",.5) and not Art.pose(model,"move",NAN) and not Art.set_damage(model,5) and not Art.pose_impact(model,INF),"invalid input rejected")
             model.free()
-    check(counts[6].y==1096 and counts[8].y==1232 and counts[13].y==2744,"preserve validated tactical budgets, bound new inspection")
+    check(counts[6].y==1096 and counts[8].y==1232 and counts[13].y==3228,"preserve validated tactical budgets, bound new inspection")
     var view:=SubViewport.new()
     view.size=Vector2i(1000,750)
     view.own_world_3d=true
@@ -266,11 +278,11 @@ func run()->void:
             hashes[file]=FileAccess.get_sha256(folder+"/"+file)
     var receipt:=FileAccess.open(folder+"/receipt.json",FileAccess.WRITE)
     if receipt!=null:
-        receipt.store_string(JSON.stringify({"revision":"1.5","polish_candidate":"1.6","variants":27,"counts":{"6":counts[6].y,"8":counts[8].y,"13":counts[13].y},"frames":hashes,"failures":failures},"  "))
+        receipt.store_string(JSON.stringify({"revision":"1.5","polish_candidate":"1.7","variants":27,"counts":{"6":counts[6].y,"8":counts[8].y,"13":counts[13].y},"frames":hashes,"failures":failures},"  "))
         receipt.close()
     else:
         check(false,"receipt saved")
     view.free()
     if failures==0:
-        print("PASS M08 V1.6 candidate: 27 variants, ten native frames, closed lofts and reversible visual lifecycle")
+        print("PASS M08 V1.7 candidate: 27 variants, ten native frames, closed lofts and reversible visual lifecycle")
     quit(0 if failures==0 else 1)
