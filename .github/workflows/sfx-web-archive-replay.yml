@@ -1,0 +1,143 @@
+name: TARVOKA archived Web audio bus diagnostic
+on:
+  push:
+    branches: ['qa/sfx-web-observation-contract-20261213']
+    paths:
+      - '.github/workflows/sfx-web-archive-replay.yml'
+      - 'tools/studio_sfx_web_worklet.cjs'
+      - 'tools/test_studio_sfx_web_worklet.cjs'
+      - 'tools/check_m02_studio.cjs'
+      - 'tools/audit_sfx_web_evidence.cjs'
+      - 'tools/test_sfx_web_bus_layout.cjs'
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: tarvoka-exact-sfx-web-archive-replay
+  cancel-in-progress: true
+jobs:
+  replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          repository: edwinrodri12/Tarvoka
+          run-id: '49199876334'
+          name: tarvoka-exact-audio-web-candidate
+          path: build/qa/archived-web
+      - name: Authenticate unchanged candidate and exact test sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          a=build/qa/archived-web
+          (cd "$a" && sha256sum -c SHA256SUMS)
+          test "$(cat "$a/source-commit.txt")" = cc677cfeb5f44d629b3ebfe58885c98630dc6bc7
+          test "$(sha256sum "$a/site/index.pck" | cut -d' ' -f1)" = e5fcdaaf4e4f63dd5892b88806a09816c2893542d3bf11ab316f703e1d75fd94
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          a=Path('build/qa/archived-web')
+          m=json.loads((a/'site/studio-version.json').read_text())
+          assert m['source_commit']=='cc677cfeb5f44d629b3ebfe58885c98630dc6bc7'
+          assert m['bundle_sha256']=='e5fcdaaf4e4f63dd5892b88806a09816c2893542d3bf11ab316f703e1d75fd94'
+          assert m['m02_revision']=='1.4.6'
+          assert m['m02_source_sha256']=='7d81255fb1b295ceae83299aafa8b543d9040aa9301d4aa2b203be16bd76312d'
+          p=json.loads((a/'sfx-web-pack.json').read_text())
+          assert p['count']==67 and p['loops']==18 and p['pcm_bytes']==3352912
+          PY
+          mkdir -p build/qa/web-replay/{tools,evidence}
+          d=build/qa/web-replay
+          cp "$a/tools/check_a08_shared_webgl.cjs" "$d/tools/"
+          for f in check_m02_studio.cjs studio_sfx_web_probe.cjs studio_sfx_web_worklet.cjs test_studio_sfx_web_probe.cjs test_studio_sfx_web_browser.cjs test_studio_sfx_web_worklet.cjs audit_sfx_web_evidence.cjs; do
+            cp "tools/$f" "$d/tools/"
+            cmp "tools/$f" "$d/tools/$f"
+          done
+          git rev-parse HEAD > "$d/evidence/qa-source-commit.txt"
+          (cd "$d" && sha256sum tools/*.cjs > evidence/qa-source.sha256)
+          cp "$a/source-commit.txt" "$a/site/studio-version.json" "$a/sfx-web-pack.json" "$d/evidence/"
+          npm install --no-save playwright-core pngjs
+          test -x /usr/bin/google-chrome
+      - name: Verify audio-thread metering against blocked rendering thread
+        shell: bash
+        run: |
+          set -euo pipefail
+          d=build/qa/web-replay
+          node "$d/tools/check_m02_studio.cjs" --self-test
+          node "$d/tools/audit_sfx_web_evidence.cjs" --self-test
+          TARVOKA_TEST_WORKLET_BROWSER=1 node --test "$d/tools"/test_studio_sfx_web_*.cjs 2>&1 | tee "$d/evidence/probe-regressions.log"
+      - name: Reproduce original bus bug and prepare diagnostic engine-only copy
+        shell: bash
+        run: |
+          set -euo pipefail
+          a=build/qa/archived-web
+          d=build/qa/web-replay
+          node tools/test_sfx_web_bus_layout.cjs "$a/site/index.js" | tee "$d/evidence/bus-routing-contract.log"
+          cp tools/test_sfx_web_bus_layout.cjs "$d/tools/"
+          mkdir -p build/qa/diagnostic-site
+          cp -a "$a/site/." build/qa/diagnostic-site/
+          python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          a=Path('build/qa/archived-web/site')
+          b=Path('build/qa/diagnostic-site')
+          old=b'if(index!==newBus.getId()){GodotAudio.Bus.move(newBus.getId(),index)}'
+          new=b'if(index!==-1&&index!==newBus.getId()){GodotAudio.Bus.move(newBus.getId(),index)}'
+          original=(a/'index.js').read_bytes()
+          assert original.count(old)==1
+          patched=original.replace(old,new)
+          (b/'index.js').write_bytes(patched)
+          sha=lambda raw:hashlib.sha256(raw).hexdigest()
+          for f in a.iterdir():
+              if f.name!='index.js':
+                  assert sha(f.read_bytes())==sha((b/f.name).read_bytes()), f.name
+          result={'diagnostic_only':True,'source_commit':'cc677cfeb5f44d629b3ebfe58885c98630dc6bc7','changed_file':'index.js','original_js_sha256':sha(original),'diagnostic_js_sha256':sha(patched),'pck_sha256':sha((b/'index.pck').read_bytes()),'guard':'skip Bus.move for append sentinel -1'}
+          Path('build/qa/web-replay/evidence/engine-diagnostic.json').write_text(json.dumps(result,indent=2))
+          PY
+          (cd "$a" && sha256sum -c SHA256SUMS)
+      - name: Replay real M02 desktop and touch WebAudio in explicitly labeled diagnostic engine copy
+        shell: bash
+        run: |
+          set -euo pipefail
+          a=build/qa/archived-web
+          d=build/qa/web-replay
+          (cd "$d" && sha256sum -c evidence/qa-source.sha256)
+          export EXPECTED_SOURCE=cc677cfeb5f44d629b3ebfe58885c98630dc6bc7
+          export EXPECTED_BUNDLE=e5fcdaaf4e4f63dd5892b88806a09816c2893542d3bf11ab316f703e1d75fd94
+          export EXPECTED_M02_REVISION=1.4.6
+          export EXPECTED_M02_SOURCE=7d81255fb1b295ceae83299aafa8b543d9040aa9301d4aa2b203be16bd76312d
+          export M02_MANIFEST="$PWD/$a/site/studio-version.json"
+          export M02_STUDIO_BASE=http://127.0.0.1:8142/
+          export M02_EVIDENCE_DIR="$d/evidence"
+          python3 -m http.server 8142 --bind 127.0.0.1 --directory build/qa/diagnostic-site > "$d/evidence/http.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 20); do curl -fsS http://127.0.0.1:8142/studio-version.json >/dev/null && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8142/studio-version.json >/dev/null
+          node "$d/tools/check_m02_studio.cjs" --audio-only 2>&1 | tee "$d/evidence/browser.log"
+          grep -F 'PASS M02 WEB AUDIO:' "$d/evidence/browser.log"
+          node "$d/tools/audit_sfx_web_evidence.cjs" "$M02_EVIDENCE_DIR" "$M02_MANIFEST" > "$d/evidence/independent-audio-replay.json"
+          (cd "$a" && sha256sum -c SHA256SUMS)
+      - name: Preserve exact QA evidence even on failure
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          d=build/qa/web-replay/evidence
+          if test -d "$d"; then
+            (cd "$d" && find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS && sha256sum -c SHA256SUMS)
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-archived-web-audio-bus-diagnostic
+          path: build/qa/web-replay/
+          if-no-files-found: warn
+          retention-days: 14

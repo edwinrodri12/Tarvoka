@@ -61,8 +61,11 @@ static func save_config(values: Dictionary,path: String=PATH) -> bool:
 static func _bus(name: String) -> int:
     var index: int=AudioServer.get_bus_index(name)
     if index<0:
-        AudioServer.add_bus()
-        index=AudioServer.get_bus_count()-1
+        # Godot 4.3 Web sample backend forwards add_bus(-1) to a broken
+        # JS Bus.addAt append path, which can reorder/disconnect Master.
+        # Growing the count appends in order on both native and Web.
+        index=AudioServer.get_bus_count()
+        AudioServer.set_bus_count(index+1)
         AudioServer.set_bus_name(index,name)
         AudioServer.set_bus_send(index,"Master")
     return index

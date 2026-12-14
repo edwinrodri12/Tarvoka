@@ -31,6 +31,7 @@ func _run() -> void:
         push_error("SFX isolated requires actual display and Dummy audio")
         quit(1)
         return
+    _check_bus_append()
     var owner:=Control.new()
     root.add_child(owner)
     var audio:=Player.new()
@@ -131,6 +132,26 @@ func _run() -> void:
     await _check_active_owner_removal()
     print("SFX isolated core: %d cues; failures=%d" % [count,failures])
     quit(1 if failures else 0)
+
+func _check_bus_append() -> void:
+    var initial: int=AudioServer.get_bus_count()
+    var master_db: float=AudioServer.get_bus_volume_db(0)
+    var master_mute: bool=AudioServer.is_bus_mute(0)
+    check(AudioServer.get_bus_index(Mixer.SFX)<0 and AudioServer.get_bus_index(Mixer.AMBIENCE)<0,"fresh isolated mixer")
+    AudioServer.set_bus_count(initial+1)
+    AudioServer.set_bus_name(initial,"QA_existing_bus")
+    AudioServer.set_bus_send(initial,"Master")
+    AudioServer.set_bus_volume_db(initial,-17.0)
+    AudioServer.set_bus_mute(initial,true)
+    Mixer.ensure()
+    var fx: int=AudioServer.get_bus_index(Mixer.SFX)
+    var env: int=AudioServer.get_bus_index(Mixer.AMBIENCE)
+    check(fx==initial+1 and env==initial+2 and AudioServer.get_bus_count()==initial+3,"ordered appended SFX and ambience buses")
+    check(AudioServer.get_bus_send(fx)=="Master" and AudioServer.get_bus_send(env)=="Master","both buses route to Master")
+    check(AudioServer.get_bus_index("QA_existing_bus")==initial and AudioServer.get_bus_send(initial)=="Master" and is_equal_approx(AudioServer.get_bus_volume_db(initial),-17.0) and AudioServer.is_bus_mute(initial),"existing bus routing, level and mute preserved")
+    check(AudioServer.get_bus_index("Master")==0 and is_equal_approx(AudioServer.get_bus_volume_db(0),master_db) and AudioServer.is_bus_mute(0)==master_mute,"Master unchanged")
+    Mixer.ensure()
+    check(AudioServer.get_bus_count()==initial+3 and AudioServer.get_bus_index(Mixer.SFX)==fx and AudioServer.get_bus_index(Mixer.AMBIENCE)==env,"idempotent bus creation")
 
 func _check_counter_receipts(audio: Player) -> void:
     var reverse: Dictionary={"origin":Vector2i(1,1),"target":Vector2i(2,1),"attacker_role":"tank","defender_role":"missile_boat","damage":2,"counter_damage":3}

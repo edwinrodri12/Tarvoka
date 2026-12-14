@@ -21,6 +21,7 @@ export M02_STUDIO_BASE=http://127.0.0.1:8142/
 export M02_EVIDENCE_DIR="$p/evidence"
 npm install --no-save playwright-core pngjs
 node "$p/tools/check_m02_studio.cjs" --self-test
+TARVOKA_TEST_WORKLET_BROWSER=1 node --test "$p/tools/test_studio_sfx_web_probe.cjs" "$p/tools/test_studio_sfx_web_browser.cjs" "$p/tools/test_studio_sfx_web_worklet.cjs" 2>&1 | tee "$M02_EVIDENCE_DIR/probe-regressions.log"
 python3 -m http.server 8142 --bind 127.0.0.1 --directory "$p/site" >/tmp/sfx-web-http.log 2>&1 &
 server=$!
 trap 'kill "$server" 2>/dev/null || true' EXIT
@@ -32,3 +33,6 @@ curl -fsS http://127.0.0.1:8142/studio-version.json >/dev/null
 node "$p/tools/check_m02_studio.cjs" --audio-only 2>&1 | tee "$M02_EVIDENCE_DIR/browser.log"
 grep -F 'PASS M02 WEB AUDIO:' "$M02_EVIDENCE_DIR/browser.log"
 test -s "$M02_EVIDENCE_DIR/receipt.json"
+node "$p/tools/audit_sfx_web_evidence.cjs" --self-test
+node "$p/tools/audit_sfx_web_evidence.cjs" "$M02_EVIDENCE_DIR" "$M02_MANIFEST" > "$M02_EVIDENCE_DIR/independent-audio-replay.json"
+(cd "$M02_EVIDENCE_DIR" && find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS && sha256sum -c SHA256SUMS)
