@@ -5041,7 +5041,10 @@ jobs:
             html=html.replace(loader,'').replace(config,'');
             const proof=[];
             for(const [width,height,mobile] of [[1280,720,false],[844,390,true]]){
-              for(const alias of ['francotirador','sniper','a08','medico','logistico','g05','m07','m08','usv','g01','guardia']){
+              const aliases=['francotirador','sniper','a08','medico','logistico','g05','m07','g01','guardia'];
+              if(manifest.m08_revision)aliases.push('m08','usv');
+              if(manifest.m04_revision)aliases.push('m04','frigate','fragata');
+              for(const alias of aliases){
                 const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1,isMobile:mobile,hasTouch:mobile});
                 try{
                   await page.goto('about:blank?unidad='+alias);
