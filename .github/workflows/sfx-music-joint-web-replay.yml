@@ -1,0 +1,56 @@
+name: TARVOKA joint Web evidence replay
+on:
+  push:
+    branches: ['qa/sfx-music-mixer-compatibility-20261214']
+    paths:
+      - '.github/workflows/sfx-music-joint-web-replay.yml'
+      - 'tools/audit_sfx_music_joint_web_archive.cjs'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  immutable-replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Download immutable reference archive and verify transport
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p replay evidence
+          gh api repos/edwinrodri12/Tarvoka/actions/artifacts/16788383716/zip > replay.zip
+          echo 'de1a15e22037aa7269464c2f267a5edc7a2c8259e61d2df2e7bfd90ef24ef06b  replay.zip' | sha256sum -c -
+          python3 - <<'PY'
+          from zipfile import ZipFile
+          from pathlib import PurePosixPath
+          with ZipFile('replay.zip') as z:
+              names = z.namelist()
+              assert len(names) == len(set(names)), 'duplicate ZIP entries'
+              assert all(not PurePosixPath(n).is_absolute() and '..' not in PurePosixPath(n).parts for n in names), 'unsafe ZIP path'
+              assert z.testzip() is None, 'ZIP CRC failed'
+              z.extractall('replay')
+          PY
+          (cd replay && sha256sum -c evidence/site.sha256)
+          git show b9b546bcf1221b4580e8741451c9d66583112ac3:tools/studio_sfx_web_probe.cjs > /tmp/reference-probe.cjs
+          cmp /tmp/reference-probe.cjs tools/studio_sfx_web_probe.cjs
+      - name: Independently verify 44 windows and reject nine mutations
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --check tools/audit_sfx_music_joint_web_archive.cjs
+          node tools/audit_sfx_music_joint_web_archive.cjs replay | tee evidence/replay.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: joint-reference-independent-replay
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
