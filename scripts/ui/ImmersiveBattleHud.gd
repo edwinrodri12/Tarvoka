@@ -72,6 +72,9 @@ var last_viewer := 0
 # Shared authorization projection; legacy panels must not display a
 # forecast or enable confirmation when this public quote is unavailable.
 var pending_order_available := false
+# Explicit safe rectangle supplied by a verified platform adapter. Legacy
+# desktop/mobile layouts remain unchanged until the adapter opts in.
+var _safe_hud_layout := false
 
 func _ready() -> void:
     name = "HUDDeBatallaSinMenus"
@@ -646,9 +649,45 @@ func refresh_from_board() -> void:
     supply_button.visible = has_unit and winner == -1 and not control_locked and bool(board.can_resupply_selected())
     supply_button.disabled = not supply_button.visible
 
+func apply_safe_viewport_rect(safe_viewport: Rect2) -> bool:
+    # Coordinates are in logical viewport space, not physical Android pixels.
+    # The board stays full-size: only the floating HUD is inset.
+    var parent_control := get_parent_control()
+    if parent_control == null or not safe_viewport.position.is_finite() or not safe_viewport.size.is_finite() or not safe_viewport.has_area():
+        return false
+    var parent_transform: Transform2D = parent_control.get_global_transform_with_canvas()
+    # Actual battle HUD parents are axis-aligned. Do not guess a rotated or
+    # reflected transform or move controls into an invalid tiny rectangle.
+    if not parent_transform.x.is_finite() or not parent_transform.y.is_finite() or not parent_transform.origin.is_finite():
+        return false
+    if absf(parent_transform.x.y) > 0.001 or absf(parent_transform.y.x) > 0.001 or parent_transform.x.x <= 0.0 or parent_transform.y.y <= 0.0:
+        return false
+    var inverse: Transform2D = parent_transform.affine_inverse()
+    var local_start: Vector2 = inverse * safe_viewport.position
+    var local_end: Vector2 = inverse * safe_viewport.end
+    var available := Rect2(Vector2.ZERO,parent_control.size)
+    var usable: Rect2 = available.intersection(Rect2(local_start,local_end-local_start))
+    if usable.size.x < 560.0 or usable.size.y < 280.0:
+        return false
+    _safe_hud_layout = true
+    set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    offset_left = usable.position.x
+    offset_top = usable.position.y
+    offset_right = usable.end.x-parent_control.size.x
+    offset_bottom = usable.end.y-parent_control.size.y
+    reflow_for_size(usable.size)
+    return true
+
+func clear_safe_viewport_rect() -> void:
+    _safe_hud_layout = false
+    set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    reflow_for_size(size)
+
 func reflow_for_size(viewport: Vector2) -> void:
     if top_bar == null:
         return
+    if _safe_hud_layout:
+        viewport = size
     compact_phone = viewport.x < 1000.0 or viewport.y < 530.0
     game_label.visible = not compact_phone
     weather_label.add_theme_font_size_override("font_size",11 if compact_phone else 14)
