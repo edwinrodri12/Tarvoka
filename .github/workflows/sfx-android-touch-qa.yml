@@ -1,24 +1,24 @@
 name: TARVOKA Android audio touch on immutable APK
 on:
   push:
-    branches: ['audio/sfx-m02-integration-20261213']
+    branches: ['audio/sfx-m02-integration-20261213', 'qa/sfx-owner-retirement-20261214']
     paths: ['.github/workflows/sfx-android-touch-qa.yml']
   workflow_dispatch:
     inputs:
       apk_run:
         description: Successful APK build job run ID
         required: true
-        default: '49181034904'
+        default: '49218666286'
       source_commit:
         description: Exact APK production source SHA
         required: true
-        default: '45ac7a4d94cdafb684b2b8038474883caf711986'
+        default: 'a9909a8c7fa7cdf4196c0c3b7c4d63d4a8db35cc'
 permissions:
   contents: read
   actions: read
 env:
-  SOURCE_RUN: ${{ inputs.apk_run || '49181034904' }}
-  SOURCE_COMMIT: ${{ inputs.source_commit || '45ac7a4d94cdafb684b2b8038474883caf711986' }}
+  SOURCE_RUN: ${{ inputs.apk_run || '49218666286' }}
+  SOURCE_COMMIT: ${{ inputs.source_commit || 'a9909a8c7fa7cdf4196c0c3b7c4d63d4a8db35cc' }}
 jobs:
   reference:
     runs-on: ubuntu-22.04
