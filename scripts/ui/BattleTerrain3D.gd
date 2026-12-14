@@ -43,6 +43,7 @@ const M02Actions = preload("res://scripts/ui/M02BattleActionsV1.gd")
 const M02Art = preload("res://scripts/ui/M02MissileBoatV1.gd")
 const LandingArt = preload("res://scripts/ui/M07LandingShipV1.gd")
 const CorvetteArt = preload("res://scripts/ui/M03CorvetteV1.gd")
+const FrigateArt = preload("res://scripts/ui/M04FrigateV1.gd")
 const FactionIdentity = preload("res://scripts/ui/FactionIdentity.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
 const Biomes = preload("res://scripts/ui/WinterBattleBiome.gd")
@@ -1750,6 +1751,8 @@ static func _make_units(parent: Node3D,state: Dictionary,
     var landing_lod8 := 0
     var corvette_visible := 0
     var corvette_lod8 := 0
+    var frigate_visible := 0
+    var frigate_lod8 := 0
     var patrol_primitives: Dictionary={}
     # Same exact typed primitive key already proven for M01. Keep the
     # Guard pool separate and local to this single public map build.
@@ -1886,6 +1889,24 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 var hp: int=int(unit.get("hp",0))
                 var stage: int=0 if hp>=9 else (1 if hp>=6 else (2 if hp>=3 else 3))
                 CorvetteArt.set_damage(model,stage)
+        elif role=="frigate":
+            # Existing playable M04; fog filtering precedes model creation.
+            var frigate_faction:int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
+            if frigate_faction<0:
+                frigate_faction=faction
+            var frigate_level:int=8 if frigate_lod8<MAX_DETAILED_UNITS else 6
+            model=FrigateArt.build(frigate_faction,frigate_level)
+            if model!=null:
+                frigate_visible+=1
+                if frigate_level==8:
+                    frigate_lod8+=1
+                model.set_meta("tarvoka_m04_game_role","frigate")
+                model.set_meta("tarvoka_m04_visual_faction",frigate_faction)
+                # 3.52-unit hull fits inside the 2.40-unit tactical cell.
+                model.scale=Vector3.ONE*0.56
+                var hp_m04:int=int(unit.get("hp",0))
+                var stage_m04:int=0 if hp_m04>=13 else (1 if hp_m04>=9 else (2 if hp_m04>=5 else 3))
+                FrigateArt.set_damage(model,stage_m04)
         elif role=="landing_ship":
             # Existing M07 game role, not a new unit or a cargo implementation.
             # Preserve the same authored ship at both tactical detail levels.
@@ -2003,6 +2024,8 @@ static func _make_units(parent: Node3D,state: Dictionary,
         var altitude: float = 2.45 if Domains.layer(unit) == "air" else (-0.07 if role == "patrol" and model.has_meta("patrol_art_revision") else 0.43)
         if (role=="landing_ship" and model.has_meta("m07_art_revision")) or (role=="corvette" and model.has_meta("m03_art_revision")):
             altitude=-0.04
+        if role=="frigate" and model.has_meta("m04_art_revision"):
+            altitude=0.0
         if role=="missile_boat" and M02Art.has_model(model):
             altitude=-0.02
         model.position = world_at(cell)+Vector3(0,height_at(cells,cell)+altitude,0)
@@ -2034,6 +2057,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
         "m02_visible":m02_visible,"m02_lod8":m02_lod8,
         "m07_visible":landing_visible,"m07_lod8":landing_lod8,
         "m03_visible":corvette_visible,"m03_lod8":corvette_lod8,
+        "m04_visible":frigate_visible,"m04_lod8":frigate_lod8,
         "patrol_primitive_instances":patrol_primitive_instances,
         "patrol_primitive_unique":patrol_primitives.size(),
         "patrol_primitive_reused":patrol_primitive_reused,
