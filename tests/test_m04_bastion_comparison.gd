@@ -4,6 +4,19 @@ extends "res://tests/test_m03_bastion_comparison.gd"
 const Frigate=preload("res://scripts/ui/M04FrigateV1.gd")
 const FOLDER:="res://build/qa/m04-bastion"
 
+func damage_points(model:Node3D)->PackedVector3Array:
+    var points:PackedVector3Array=corners(model)
+    for item in model.find_children("*","Sprite3D",true,false):
+        var sprite:=item as Sprite3D
+        if not sprite.is_visible_in_tree() or sprite.texture==null:
+            continue
+        var size:Vector2=Vector2(sprite.texture.get_size())*sprite.pixel_size
+        var basis:Basis=sprite.global_transform.basis
+        var radius:float=size.length()*0.5*maxf(basis.x.length(),maxf(basis.y.length(),basis.z.length()))
+        for i in range(8):
+            points.append(sprite.global_position+Vector3(1 if (i & 1)!=0 else -1,1 if (i & 2)!=0 else -1,1 if (i & 4)!=0 else -1)*radius)
+    return points
+
 func finish_metrics(model:Node3D)->Dictionary:
     var normal_mapped:int=0
     for item in model.find_children("*","MeshInstance3D",true,false):
@@ -13,7 +26,11 @@ func finish_metrics(model:Node3D)->Dictionary:
         var mat:=part.get_active_material(0) as StandardMaterial3D
         if mat!=null and mat.normal_enabled and mat.normal_texture!=null:
             normal_mapped+=1
-    return {"normal_mapped_meshes":normal_mapped}
+    var sprites:int=0
+    for item in model.find_children("*","Sprite3D",true,false):
+        if (item as Sprite3D).is_visible_in_tree():
+            sprites+=1
+    return {"normal_mapped_meshes":normal_mapped,"visible_sprite_quads":sprites}
 
 func _run()->void:
     var folder:String=ProjectSettings.globalize_path(FOLDER)
@@ -55,25 +72,26 @@ func _run()->void:
         if tag=="bastion":
             check(model.get_meta(Bastion.FLAG,false)==true,"actual Bastion V25")
         else:
-            check(model.get_meta("m04_art_revision","")=="1.2","exact M04 finish revision")
+            check(model.get_meta("m04_art_revision","")=="1.3","exact M04 finish revision")
         view.add_child(model)
         for stage in [0,3]:
             check(bastion_stage(model,stage) if tag=="bastion" else Frigate.set_damage(model,stage),"damage stage "+tag)
             if tag=="frigate" and stage==3:
                 check(Frigate.animate(model,0.75),"actual animated damage")
             var label:String="%s_D%d"%[tag,stage]
-            var points:PackedVector3Array=detail_points(model) if stage==0 else corners(model)
+            var points:PackedVector3Array=detail_points(model) if stage==0 else damage_points(model)
             var m:Dictionary=await capture(view,cam,model,label,folder,points,true)
             m.merge(finish_metrics(model),true)
             report[label]=m
         if tag=="frigate":
-            check(int(report["frigate_D0"].get("normal_mapped_meshes",0))>=15,"actual mapped finish")
+            check(int(report["frigate_D0"].get("normal_mapped_meshes",0))>=75,"actual mapped finish")
+            check(report["frigate_D0"]["visible_sprite_quads"]==0 and report["frigate_D3"]["visible_sprite_quads"]==4,"only intentional smoke alpha")
             check(Frigate.set_damage(model,0),"clean")
             var envelope:PackedVector3Array=corners(model)
             check(Frigate.set_damage(model,3),"critical")
             for phase in [0.0,0.75,1.5,2.25,3.0]:
                 check(Frigate.animate(model,phase),"damage envelope")
-                envelope.append_array(corners(model))
+                envelope.append_array(damage_points(model))
             for label in ["healthy","damaged","repaired"]:
                 check(Frigate.set_damage(model,3 if label=="damaged" else 0),"fixed state")
                 if label=="damaged":
@@ -95,5 +113,5 @@ func _run()->void:
         f.close()
     view.free()
     if failures==0:
-        print("PASS M04 V1.2 comparison: 21 native frames, actual Bastion, equal projected framing and exact repair")
+        print("PASS M04 V1.3 comparison: 21 native frames, actual Bastion, equal projected framing and exact repair")
     quit(0 if failures==0 else 1)
