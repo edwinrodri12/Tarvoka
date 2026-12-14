@@ -54,7 +54,9 @@ def inspect(reference,frame,bar_top):
         top=bar_top-270
         search=frame[top:bar_top-MARGIN,left:right]
         best=None
-        for size in range(60,97,2):
+        # Include odd pixel sizes: the actual 1014/1080 fit produces 75px.
+        # Keep the original score, bottom-quarter and clearance thresholds.
+        for size in range(60,97):
             resized=cv2.resize(template,(size,size),interpolation=cv2.INTER_AREA if size<80 else cv2.INTER_LINEAR)
             scores=cv2.matchTemplate(search,resized,cv2.TM_CCOEFF_NORMED)
             _,score,_,(sx,sy)=cv2.minMaxLoc(scores)
