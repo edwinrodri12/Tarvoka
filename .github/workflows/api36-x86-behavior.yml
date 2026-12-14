@@ -258,8 +258,7 @@ jobs:
             adb shell wm density > artifacts/api36-device/display-density.txt
             adb shell settings get secure navigation_mode > artifacts/api36-device/navigation-mode.txt
             bash tools/qa/android_playable_smoke.sh
-            pid="$(cat artifacts/android_playable/launch-pid.txt)"
-            test "$(grep -Ec "^I/TARVOKA_BACK_BRIDGE[[:space:]]*\([[:space:]]*${pid}\): committed$" artifacts/android_playable/pre-stop-process-logcat.txt)" = 1
+            pid="$(cat artifacts/android_playable/launch-pid.txt)" && test "$(grep -Ec "^I/TARVOKA_BACK_BRIDGE[[:space:]]*\([[:space:]]*${pid}\): committed$" artifacts/android_playable/pre-stop-process-logcat.txt)" = 1
       - name: Verify identity of final Home and Settings frames
         run: |
           set -euo pipefail
@@ -333,8 +332,7 @@ jobs:
             adb shell getconf PAGE_SIZE > artifacts/api36-device/page-size.txt
             adb shell settings get secure navigation_mode > artifacts/api36-device/navigation-mode.txt
             python3 tools/qa/android_pending_order_trial.py lifecycle-input/TARVOKA-playable-emulator-qa.apk lifecycle-input/pending-reference.json artifacts/pending_orders/android --cancel-with-back --expected-sdk 36
-            pid="$(cat artifacts/pending_orders/android/initial-pid.txt)"
-            test "$(grep -Ec "^I/TARVOKA_BACK_BRIDGE[[:space:]]*\([[:space:]]*${pid}\): committed$" artifacts/pending_orders/android/final-logcat.txt)" = 1
+            pid="$(cat artifacts/pending_orders/android/initial-pid.txt)" && test "$(grep -Ec "^I/TARVOKA_BACK_BRIDGE[[:space:]]*\([[:space:]]*${pid}\): committed$" artifacts/pending_orders/android/final-logcat.txt)" = 1
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -1,0 +1,53 @@
+name: TARVOKA API36 Back immutable dual-variant replay
+on:
+  push:
+    branches: [qa/api36-back-dispatcher-evidence-replay-20261213]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Recheck both real archived APK experiments using pinned host auditors
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/back-replay"
+          input="$RUNNER_TEMP/back-input"
+          mkdir -p "$out" "$input"
+          git rev-parse HEAD > "$out/source_commit.txt"
+          python3 -m pip install Pillow==11.3.0
+          python3 tools/test_audit_api36_back_variants.py 2>&1 | tee "$out/tests.log"
+          git fetch --no-tags --depth=1 origin 71b47cc33a4a512bb7e758c75873d16a1ec5f516
+          git worktree add --detach "$RUNNER_TEMP/auditors" 71b47cc33a4a512bb7e758c75873d16a1ec5f516
+          test "$(git -C "$RUNNER_TEMP/auditors" rev-parse HEAD)" = 71b47cc33a4a512bb7e758c75873d16a1ec5f516
+          for row in \
+            'legacy apk 16717243221 f6d98352c04dd073b8d35b127f188bb3686cc47cd3c6968ee96a384af5c4e122' \
+            'legacy build 16717442367 e906b2fce63372f22f2073c64a04ced0a4f0b8114b36113f8cc3538c15f13f94' \
+            'legacy menu 16717512477 112e27342c9bfc97b10310f5aa5472ed4730c0b1f7c008bd19b2c49f94d5c677' \
+            'legacy pending 16717841286 baf1423b73c97504c87dce14bd51e34ff7106c3bd2083ce646694bd4d6fcc858' \
+            'modern apk 16717616937 bb9a37733197ce8b7a228c13d66d9bfc7aac3227fa76beab80dbe2ea2a02f0bf' \
+            'modern build 16717756356 a4a5f4b60493bc76b48c850350106cd9d31b330e7348a597292d4a5072254433' \
+            'modern menu 16717074320 3bb14291a2cea24a143d9dc77ba6fb8c32efdbe1fda5094495ee437db45ae161' \
+            'modern pending 16718230067 86bf38ba3ddf5930a1c1eef33e008689e18b56c2587895cb715beb8cba377b91'; do
+            read -r variant name id digest <<< "$row"
+            path="$input/$variant-$name.zip"
+            curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$path"
+            printf '%s  %s\n' "$digest" "$path" | sha256sum -c -
+            unzip -tq "$path"
+            unzip -q "$path" -d "$input/$variant/$name"
+          done
+          PYTHONPATH="$RUNNER_TEMP/auditors/tools/qa" python3 tools/audit_api36_back_variants.py --root "$input" --out "$out/back-replay.json"
+          printf '%s\n' 'Independent archived replay, not a rerun or physical-device/gesture/store certification. Original modern workflow failed its shell postcheck.' > "$out/limits.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-api36-back-variant-replay
+          path: ${{ runner.temp }}/back-replay/
+          retention-days: 14
