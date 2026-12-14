@@ -17,7 +17,7 @@ def write(path, value):
     path.write_text(str(value) + '\n', encoding='utf-8')
 
 
-def fixture(root):
+def fixture(root, settings_layout='legacy'):
     dirs = [root / n for n in ('apk', 'build', 'normal', 'offline')]
     for d in dirs:
         d.mkdir()
@@ -32,7 +32,7 @@ def fixture(root):
         im.putdata([((x*19+y*13+offset)%256, (x*3+y*29+offset)%256, (x*31+y*7+offset)%256) for y in range(45) for x in range(80)])
         p = root / f'img-{offset}.png'
         im = im.resize((2280, 1080), Image.Resampling.NEAREST)
-        target = 'home' if offset == 0 else 'settings'
+        target = 'home' if offset == 0 else ('settings_audio_v1' if settings_layout == 'audio-v1' else 'settings')
         for _, box, color, size, encoded in TEMPLATES[target]:
             im.paste((10,20,32),box)
             mask = Image.new('L',size)
@@ -78,11 +78,13 @@ def fixture(root):
                 write(directory/(prefix+'-'+boundary+'-pid.txt'),'100')
                 write(directory/(prefix+'-'+boundary+'-activities.txt'),'topResumedActivity: '+PACKAGE+'/.Main')
                 write(directory/(prefix+'-'+boundary+'-displays.txt'),'mCurrentFocus=Window{1 '+PACKAGE+'/.Main}')
-            write(directory/(prefix+'.json'),json.dumps(action_receipt(directory,target,'100',system_back and target=='settings')))
+            write(directory/(prefix+'.json'),json.dumps(action_receipt(directory,target,'100',system_back and target=='settings',settings_layout=settings_layout)))
     def network(d, s):
         for suffix, v in [('airplane', 'enabled'), ('wifi', '0'), ('connectivity', 'Active default network: none')]:
             write(d / f'{s}-{suffix}.txt', v)
     for d in dirs[2:]:
+        if settings_layout != 'legacy':
+            write(d/'settings-layout.txt', settings_layout)
         for name, value in [('network-mode', d.name), ('requested-cycles', '3'), ('device-qemu', '1'), ('device-abis','x86_64,x86'), ('device-sdk','33'), ('install','Success'), ('initial-packages',''), ('immersive-confirmation','confirmed'), ('launcher',PACKAGE+'/.Main'), ('launch-pid','100'), ('relaunch-pid','200'), ('events',''), ('resume-last-cycle','cycle-03/resume.png')]:
             write(d / (name + '.txt'), value)
         stage(d, 'launch', '100', home)
@@ -151,6 +153,27 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(len(out['normal']['cycles']), 3)
         self.assertEqual(len(out['normal']['touches']), 6)
         self.assertEqual(len(out['offline']['touches']), 6)
+
+    def test_full_audio_profile_receipts_and_cross_profile_denial(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dirs = fixture(Path(tmp), 'audio-v1')
+            out = audit(CHECKOUT, *dirs, settings_layout='audio-v1')
+            for mode in ('normal','offline'):
+                self.assertEqual(len(out[mode]['touches']), 6)
+                self.assertEqual(out[mode]['system_back']['actions']['settings']['settings_layout'], 'audio-v1')
+            with self.assertRaisesRegex(ValueError, 'Settings layout receipt mismatch'):
+                audit(CHECKOUT, *dirs)
+            marker = dirs[2]/'settings-layout.txt'
+            marker.unlink()
+            with self.assertRaisesRegex(ValueError, 'Settings layout receipt mismatch'):
+                audit(CHECKOUT, *dirs, settings_layout='audio-v1')
+            write(marker, 'audio-v1')
+            receipt = dirs[2]/'cycle-01/pre-tap-settings.json'
+            row = json.loads(receipt.read_text())
+            row.pop('settings_layout')
+            write(receipt, json.dumps(row))
+            with self.assertRaisesRegex(ValueError, 'Pre-touch receipt mismatch'):
+                audit(CHECKOUT, *dirs, settings_layout='audio-v1')
 
     def check_mutation(self, path, data):
         old = path.read_bytes() if path.exists() else None
