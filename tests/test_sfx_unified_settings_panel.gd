@@ -105,6 +105,8 @@ func _run() -> void:
     d.queue_free()
     await process_frame
     await process_frame
+    await create_timer(0.35,true,false,true).timeout
+    check(not is_instance_valid(panel) and not is_instance_valid(d),"previous panel and audio owner retired")
     d=_director()
     panel=_panel(host,d)
     await process_frame
@@ -118,5 +120,9 @@ func _run() -> void:
     d.queue_free()
     await process_frame
     await process_frame
+    # Allow the audio server to retire stopped playback after node teardown.
+    await create_timer(0.35,true,false,true).timeout
+    check(not is_instance_valid(host) and not is_instance_valid(d),"all fixture owners retired")
+    check(Mixer.managed_voice_count()==0,"no managed audio reservations after teardown")
     print("Unified audio panel: checks=%d failures=%d"%[checks,failures])
     quit(1 if failures else 0)
