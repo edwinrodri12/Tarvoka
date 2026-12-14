@@ -1,0 +1,120 @@
+name: TARVOKA immutable API36 AAB and APK independent replay
+on:
+  push:
+    branches: ['qa/godot43-api36-artifact-replay-20261213']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    if: github.ref == 'refs/heads/qa/godot43-api36-artifact-replay-20261213'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Download and verify immutable successful lab artifact
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/api36-replay"
+          input="$RUNNER_TEMP/api36-original"
+          mkdir "$out" "$input"
+          git rev-parse HEAD > "$out/source_commit.txt"
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16713500972/zip" -o "$RUNNER_TEMP/api36-original.zip"
+          printf '%s  %s\n' 01be53e6613bd83b33b4ef9eff657bab42ce6adb2c80553376e7ae27c0be9181 "$RUNNER_TEMP/api36-original.zip" | sha256sum -c -
+          PYTHONPATH=tools python3 - "$RUNNER_TEMP/api36-original.zip" "$input" "$out" <<'PY'
+          import hashlib,json,sys,zipfile
+          from pathlib import Path
+          from prepare_android_api36_lab import checked_entries
+          archive,root,out=map(Path,sys.argv[1:])
+          expected={"TARVOKA-api36-lab-universal.apk":"1a2d8d7baa9a00ee0ff07fd2f1a5e89607f5fbd76cad30fa6792c8c77245f7ca","TARVOKA-api36-lab.aab":"a0c22b173504f851f736fd141ba412224b450417dcd9ddc6f1660e28e7439a89","TARVOKA-api36-lab-unsigned.aab":"c3aee35b43eff7c37fb9516658d4342c837aec01f76b0220a0900613b5cf15cd","lab-public.der":"d75981dc6b3d75028f019c01ca0cc847b0f95bf46d759ad1bc8492ae607fdd43"}
+          with zipfile.ZipFile(archive) as z:
+              entries=checked_entries(z)
+              assert len(entries)==40 and all('/' not in i.filename and not i.is_dir() for i in entries)
+              assert z.read("source_commit.txt").strip()==b"3511a6809193cc6b8f57a8337776ef6498859328"
+              assert z.testzip() is None
+              for name,value in expected.items():
+                  assert hashlib.sha256(z.read(name)).hexdigest()==value,name
+              for item in entries:
+                  (root/item.filename).write_bytes(z.read(item))
+          (out/"artifact-identity.json").write_text(json.dumps({"artifact_id":16713500972,"original_commit":"3511a6809193cc6b8f57a8337776ef6498859328","entries":40,"hashes":expected},indent=2)+"\n")
+          PY
+      - name: Reuse exact independent signature verifier and pinned package auditors
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/api36-replay"
+          input="$RUNNER_TEMP/api36-original"
+          t="$RUNNER_TEMP/api36-replay-tools"
+          mkdir "$t"
+          git fetch --no-tags --depth=1 origin 82691afe09252122a09bbef7499e191ce16c0209
+          git show 82691afe09252122a09bbef7499e191ce16c0209:tools/qa/VerifyAabUploadSignature.java > "$t/VerifyAabUploadSignature.java"
+          test "$(git hash-object "$t/VerifyAabUploadSignature.java")" = 2a6d23496989d6867f1a36f63c48572bc7edd7d7
+          java "$t/VerifyAabUploadSignature.java" "$input/TARVOKA-api36-lab.aab" d75981dc6b3d75028f019c01ca0cc847b0f95bf46d759ad1bc8492ae607fdd43 | tee "$out/aab-signed-entries.json"
+          if java "$t/VerifyAabUploadSignature.java" "$input/TARVOKA-api36-lab.aab" "$(printf '%064d' 0)"; then exit 1; fi
+          if java "$t/VerifyAabUploadSignature.java" "$input/TARVOKA-api36-lab-unsigned.aab" d75981dc6b3d75028f019c01ca0cc847b0f95bf46d759ad1bc8492ae607fdd43; then exit 1; fi
+          python3 tools/audit_api36_bundle_payload.py --unsigned "$input/TARVOKA-api36-lab-unsigned.aab" --signed "$input/TARVOKA-api36-lab.aab" --apk "$input/TARVOKA-api36-lab-universal.apk" --out "$out/universal-payload.json"
+          cmp "$out/universal-payload.json" "$input/universal-payload.json"
+          git fetch --no-tags --depth=1 origin d49eddb381545e4180361ba8c93fc1935f833cef
+          for name in verify_android_native_elf.py audit_android_audio_package.py audit_android_campaign_package.py; do
+            git show "d49eddb381545e4180361ba8c93fc1935f833cef:tools/$name" > "$t/$name"
+          done
+          sha256sum "$t/"* > "$out/replay-tools.sha256"
+          apk="$input/TARVOKA-api36-lab-universal.apk"
+          python3 "$t/verify_android_native_elf.py" "$apk" --page-size 16384 --out "$out/native-alignment.json"
+          python3 "$t/audit_android_audio_package.py" "$apk" --require-credits --out "$out/audio.json"
+          python3 "$t/audit_android_campaign_package.py" "$apk" --out "$out/campaign.json"
+          for name in native-alignment audio campaign; do cmp "$out/$name.json" "$input/$name.json"; done
+      - name: Independently verify APK signature, SDK and bundle metadata
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/api36-replay"
+          input="$RUNNER_TEMP/api36-original"
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$sdkmanager" ]; then sdkmanager="$(command -v sdkmanager)"; fi
+          yes | "$sdkmanager" --licenses >/dev/null || true
+          "$sdkmanager" --install 'build-tools;36.0.0'
+          sdk="$ANDROID_HOME/build-tools/36.0.0"
+          apk="$input/TARVOKA-api36-lab-universal.apk"
+          "$sdk/apksigner" verify --verbose --print-certs "$apk" > "$out/apk-signature.txt"
+          "$sdk/zipalign" -c -P 16 -v 4 "$apk" > "$out/apk-zipalign.txt"
+          "$sdk/aapt" dump badging "$apk" > "$out/apk-badging.txt"
+          cmp "$out/apk-badging.txt" "$input/apk-badging.txt"
+          curl -fsSL --retry 3 https://github.com/google/bundletool/releases/download/1.18.2/bundletool-all-1.18.2.jar -o "$RUNNER_TEMP/bundletool.jar"
+          printf '%s  %s\n' 378b5434cd1378bef6b2bc527b8c7f0ff2584b273830335bce54d6d0813c8584 "$RUNNER_TEMP/bundletool.jar" | sha256sum -c -
+          java -jar "$RUNNER_TEMP/bundletool.jar" validate --bundle="$input/TARVOKA-api36-lab.aab" > "$out/bundle-validation.txt"
+          java -jar "$RUNNER_TEMP/bundletool.jar" dump manifest --bundle="$input/TARVOKA-api36-lab.aab" --module=base > "$out/bundle-manifest.xml"
+          java -jar "$RUNNER_TEMP/bundletool.jar" dump config --bundle="$input/TARVOKA-api36-lab.aab" > "$out/bundle-config.json"
+          cmp "$out/bundle-manifest.xml" "$input/bundle-manifest.xml"
+          cmp "$out/bundle-config.json" "$input/bundle-config.json"
+          python3 - "$out" <<'PY'
+          import json,re,sys
+          from pathlib import Path
+          root=Path(sys.argv[1])
+          cert="d75981dc6b3d75028f019c01ca0cc847b0f95bf46d759ad1bc8492ae607fdd43"
+          s=(root/"apk-signature.txt").read_text()
+          assert re.findall(r"(?m)^Signer #\d+ certificate SHA-256 digest: ([0-9a-f]{64})$",s)==[cert]
+          assert "Number of signers: 1" in s
+          assert "Verified using v2 scheme (APK Signature Scheme v2): true" in s
+          assert "Verified using v3 scheme (APK Signature Scheme v3): true" in s
+          b=(root/"apk-badging.txt").read_text().splitlines()
+          assert "targetSdkVersion:'36'" in b and "sdkVersion:'21'" in b
+          assert any(x.startswith("package: name='com.edwinrodri12.tarvoka.api36lab' ") for x in b)
+          c=json.loads((root/"bundle-config.json").read_text())
+          assert c["optimizations"]["uncompressNativeLibraries"]["alignment"]=="PAGE_ALIGNMENT_16K"
+          j=json.loads((root/"aab-signed-entries.json").read_text())
+          assert j["signed_entries"]==1447 and j["upload_certificate_sha256"]==cert
+          print("PASS independent API36 laboratory artifact replay; no runtime or release claim")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-api36-immutable-artifact-replay
+          path: ${{ runner.temp }}/api36-replay/
+          retention-days: 14
