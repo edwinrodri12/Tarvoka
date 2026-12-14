@@ -190,6 +190,11 @@ func _run()->void:
                     check(effect.position.is_finite() and effect.scale.is_finite(),"finite FX transforms")
                     if str(effect.name).begins_with("Puff"):
                         check(effect.visible==(stage>=2),"layered smoke stage")
+                        if effect.visible:
+                            check(effect.scale.x>effect.scale.y and effect.scale.y>0.0 and effect.scale.z>0.0,"non-spherical opaque puff")
+                            check(effect.position.y>=1.40 and effect.position.y<=2.22,"bounded smoke rise")
+                            var paint:=effect.material_override as StandardMaterial3D
+                            check(paint!=null and paint.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and paint.albedo_color.a==1.0,"opaque smoke material")
                     if str(effect.name).begins_with("WreckDetail"):
                         check(effect.visible==(stage==4),"wreck detail stage")
                     if str(effect.name).begins_with("Glint"):
