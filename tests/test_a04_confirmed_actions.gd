@@ -3,6 +3,7 @@ const Art=preload("res://scripts/ui/A04CombatDroneV1.gd")
 const Actions=preload("res://scripts/ui/A04BattleActionsV1.gd")
 const Terrain=preload("res://scripts/ui/BattleTerrain3D.gd")
 const Session=preload("res://scripts/core/BattleSession.gd")
+const Rules=preload("res://scripts/core/Rules.gd")
 const Roles=preload("res://scripts/core/UnitRoles.gd")
 const Board=preload("res://scripts/ui/TouchBoard.gd")
 const BasicAI=preload("res://scripts/core/BasicAI.gd")
@@ -16,16 +17,21 @@ func check(ok:bool,label:String)->void:
         push_error("A04 COMMITTED: "+label)
 func plain()->Array:
     var rows:Array=[]
-    for y in range(10):
+    for y in range(Rules.HEIGHT):
         var row:Array=[]
-        for x in range(12):
+        for x in range(Rules.WIDTH):
             row.append("plain")
         rows.append(row)
+    check(Rules.valid_terrain(rows),"fixture uses supported authoritative map size")
     return rows
 func scene_of(view:Control)->Node3D:
     return view.get("_scene") as Node3D
 func driver(view:Control)->Node:
-    var d:Node=scene_of(view).get_node_or_null(Actions.DRIVER)
+    var scene:Node3D=scene_of(view)
+    if not is_instance_valid(scene):
+        check(false,"native scene present")
+        return null
+    var d:Node=scene.get_node_or_null(Actions.DRIVER)
     check(d!=null,"native driver present")
     if d!=null:
         d.set_process(false)
@@ -113,11 +119,11 @@ func _ai_turn_regression()->void:
 
 func _run()->void:
     var cells:Dictionary={}
-    for x in range(12):
-        for y in range(10):
+    for x in range(Rules.WIDTH):
+        for y in range(Rules.HEIGHT):
             cells[Vector2i(x,y)]={"kind":"plain","seen":true,"visible":true}
-    cells[Vector2i(11,9)]={"kind":"plain","seen":true,"visible":false}
-    var before:=Session.start([Roles.make_unit("a",0,Vector2i(2,2),"ucav"),Roles.make_unit("target",1,Vector2i(4,2),"tank"),Roles.make_unit("hidden",1,Vector2i(11,9),"ucav")],plain(),0)
+    cells[Vector2i(Rules.WIDTH-1,Rules.HEIGHT-1)]={"kind":"plain","seen":true,"visible":false}
+    var before:=Session.start([Roles.make_unit("a",0,Vector2i(2,2),"ucav"),Roles.make_unit("target",1,Vector2i(4,2),"tank"),Roles.make_unit("hidden",1,Vector2i(Rules.WIDTH-1,Rules.HEIGHT-1),"ucav")],plain(),0)
     var old:=fixture(before,cells)
     check(Actions.public_actor(old,"hidden")==null,"hidden not captured")
     var order:Dictionary={"kind":"move","unit_id":"a","cell":Vector2i(3,2)}
@@ -212,11 +218,16 @@ func _run()->void:
     board.require_order_confirmation=true
     var view:Control=View.new()
     root.add_child(view)
-    var baseline:=Session.start([Roles.make_unit("a",0,Vector2i(2,2),"ucav"),Roles.make_unit("target",1,Vector2i(4,2),"tank"),Roles.make_unit("remote",1,Vector2i(11,9),"line")],plain(),0,true)
+    var baseline:=Session.start([Roles.make_unit("a",0,Vector2i(2,2),"ucav"),Roles.make_unit("target",1,Vector2i(4,2),"tank"),Roles.make_unit("remote",1,Vector2i(Rules.WIDTH-1,Rules.HEIGHT-1),"line")],plain(),0,true)
     board.state=baseline.duplicate(true)
     board.selected_id=""
     await process_frame
-    check(view.open_from_board(board),"real live map")
+    if not view.open_from_board(board):
+        check(false,"real live map")
+        view.free()
+        board.free()
+        quit(1)
+        return
     var live:Node=driver(view)
     if live==null:
         view.free()
