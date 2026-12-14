@@ -1,7 +1,7 @@
 extends RefCounted
 ## Original fictional M06 art candidate, not a tactical unit implementation.
 ## All dimensions are art-space units, with no real vessel specifications.
-const REVISION: String = "1.5.3"
+const REVISION: String = "1.5.4"
 const FLAG: String = "m06_art_revision"
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 static var _meshes: Dictionary = {}
@@ -258,6 +258,31 @@ static func _triangle(surface: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,na: 
     surface.set_normal(nc)
     surface.add_vertex(c)
 
+# Inspection-only interpolated sculpture. Monotone Hermite slopes preserve
+# the artist's silhouette extrema and the exact longitudinal endpoints.
+static func _profile_slope(a: Array,b: Array,c: Array,column: int)->float:
+    var p:float=(float(b[column])-float(a[column]))/(float(b[0])-float(a[0]))
+    var q:float=(float(c[column])-float(b[column]))/(float(c[0])-float(b[0]))
+    return 0.0 if p*q<=0.0 else 2.0*p*q/(p+q)
+
+static func _inspection_profile(rows: Array)->Array:
+    var result:Array=[]
+    for i in range(rows.size()-1):
+        var a:Array=rows[i]
+        var b:Array=rows[i+1]
+        var span:float=float(b[0])-float(a[0])
+        result.append(a)
+        var midpoint:Array=[lerpf(float(a[0]),float(b[0]),0.5)]
+        for col in range(1,4):
+            var secant:float=(float(b[col])-float(a[col]))/span
+            var left:float=secant if i==0 else _profile_slope(rows[i-1],a,b,col)
+            var right:float=secant if i==rows.size()-2 else _profile_slope(a,b,rows[i+2],col)
+            var v:float=(float(a[col])+float(b[col]))*0.5+span*(left-right)*0.125
+            midpoint.append(clampf(v,minf(float(a[col]),float(b[col])),maxf(float(a[col]),float(b[col]))))
+        result.append(midpoint)
+    result.append(rows[-1])
+    return result
+
 # Each row: z, half width, half height, center y.
 static func _loft(key: String,rows: Array,sides: int,tinted: bool=false) -> ArrayMesh:
     if _meshes.has(key):
@@ -368,6 +393,51 @@ static func _damage_uv(uv: Vector2) -> Vector2:
 
 # Original fictional unit label. One small opaque shared bitmap, no font
 # dependency and no real-world insignia. UVs follow the fitted art surface.
+# High-resolution local artwork UVs for surface panels and burn marks.
+# All surfaces are opaque and bounded; no transparent overlaid geometry.
+static func _panel_texture(kind:String)->ImageTexture:
+    var key:String="panel-v154:"+kind
+    if not _textures.has(key):
+        var image:=Image.create(128,64,false,Image.FORMAT_RGB8)
+        for y in range(64):
+            for x in range(128):
+                var u:float=(float(x)+0.5)/128.0
+                var v:float=(float(y)+0.5)/64.0
+                var border:float=minf(minf(u,1.0-u),minf(v,1.0-v))
+                var grain:float=0.5+0.5*sin(TAU*(17.0*u+9.0*v))*cos(TAU*(13.0*u-11.0*v))
+                var brush:float=0.5+0.5*cos(TAU*(24.0*v+0.08*sin(TAU*2.0*u)))
+                var color:Color=Color("#aab5be")
+                if kind=="burn":
+                    var ragged:float=0.08*sin(TAU*(3.0*u+0.15*cos(TAU*2.0*v)))+0.035*cos(TAU*(7.0*u-5.0*v))
+                    var heat:float=1.0-smoothstep(0.03,0.25,border+ragged)
+                    color=Color("#1e2428").lerp(Color("#81503c"),heat*0.75)
+                    color=color.lerp(Color("#495057"),0.23*grain)
+                elif kind=="heat":
+                    color=Color("#39312b").lerp(Color("#bd7042"),(1.0-smoothstep(0.04,0.28,border))*0.7)
+                    color=color.lerp(Color("#7c604b"),grain*0.25)
+                else:
+                    var value:float=0.70+0.12*brush+0.06*grain
+                    if border<0.045:
+                        value*=0.52
+                    elif border<0.095:
+                        value=minf(1.0,value+0.19)
+                    if kind=="service":
+                        var groove:float=absf(v-0.50)
+                        if u>0.16 and u<0.84 and groove<0.11:
+                            value*=0.38
+                        if u>0.19 and u<0.81 and groove<0.035:
+                            value*=0.65
+                    color=Color(value,value,value)
+                image.set_pixel(x,y,color)
+        image.generate_mipmaps()
+        _textures[key]=ImageTexture.create_from_image(image)
+    return _textures[key] as ImageTexture
+
+static func _panel_material(kind:String,color:Color,metal:float,rough:float)->StandardMaterial3D:
+    var material:=_mat(color,metal,rough)
+    material.albedo_texture=_panel_texture(kind)
+    return material
+
 static func _identity_texture() -> ImageTexture:
     if not _textures.has("identity-v145"):
         var image:=Image.create(128,48,false,Image.FORMAT_RGB8)
@@ -783,7 +853,8 @@ static func build(faction: int=-1,detail: int=13) -> Node3D:
         rows.insert(1,[-2.54,0.25,0.23,0.32])
         rows.insert(3,[-1.93,0.62,0.53,0.32])
         rows.insert(rows.size()-1,[2.34,0.21,0.19,0.32])
-    var hull:=_part(body,"Hull",_loft("hull:%d"%lod,rows,sides,lod==13),hull_paint)
+        rows=_inspection_profile(rows)
+    var hull:=_part(body,"Hull",_loft("hull:%d"%lod,rows,24 if lod==13 else sides,lod==13),hull_paint)
     # The raised sail intersects the upper hull, with a sculpted taper.
     var sail:=_part(body,"Sail",_loft("sail:%d"%lod,[[-0.96,0.12,0.13,0.91],[-0.62,0.28,0.42,1.14],[0.19,0.29,0.43,1.14],[0.67,0.13,0.18,0.94]],sides),dark)
     var cap:=_part(body,"SailCap",_loft("cap:%d"%lod,[[-0.65,0.12,0.028,1.51],[-0.45,0.23,0.065,1.55],[0.10,0.23,0.065,1.55],[0.26,0.12,0.028,1.51]],sides),steel)
@@ -817,7 +888,9 @@ static func build(faction: int=-1,detail: int=13) -> Node3D:
                 _box(body,"SailMark_%d"%side,Vector3(side*0.272,1.20,-0.12),Vector3(0.035,0.13,0.27),paint)
         _rod(mast,"Secondary",Vector3(0.11,0.10,0.12),0.028,0.24,sides,steel)
     if lod==13:
-        var hardware:=_mat(Color("#adb8c0"),0.42,0.55)
+        var hardware:=_mat(Color("#bbc6cc"),0.56,0.43)
+        var panel:=_panel_material("plate",Color("#8999a7"),0.48,0.51)
+        var service:=_panel_material("service",Color("#758592"),0.42,0.56)
         var identity_color: Color=Style.faction_color(faction) if faction>=0 else Color("#8da6b8")
         var identity:=_mat(identity_color.lerp(Color.WHITE,0.06),0.08,0.82)
         identity.albedo_texture=_identity_texture()
@@ -832,17 +905,19 @@ static func build(faction: int=-1,detail: int=13) -> Node3D:
         _studs(body,"DeckStuds",hull,2,fasteners,0.015,0.014,0.040,hardware)
         for i in range(3):
             var z: float=-1.87+i*0.32
-            _relief(body,"DeckPlate_%d"%i,hull,2,Rect2(-0.14,z,0.28,0.22),4,4,lod,steel)
+            _relief(body,"DeckPlate_%d"%i,hull,2,Rect2(-0.14,z,0.28,0.22),4,4,lod,panel,0.023,0.032,false,true)
         for side in [-1,1]:
             _relief(body,"FlankBand_%d"%side,hull,side,Rect2(-1.32,0.16,2.02,0.10),10,2,lod,dark)
-            _relief(body,"AftPlate_%d"%side,hull,side,Rect2(0.78,0.45,0.43,0.13),4,4,lod,steel)
+            _relief(body,"AftPlate_%d"%side,hull,side,Rect2(0.78,0.45,0.43,0.13),4,4,lod,panel,0.023,0.032,false,true)
+            _relief(body,"ServiceInset_%d"%side,hull,side,Rect2(0.01,0.65,0.20,0.105),5,3,lod,service,0.012,0.026,true,true)
             _relief(body,"Identity_%d"%side,hull,side,Rect2(-1.30,0.65,0.66,0.10),6,3,lod,identity,0.013,0.024,true,true)
             _relief(body,"AftTrim_%d"%side,hull,side,Rect2(0.98,0.64,0.42,0.085),5,3,lod,trim,0.014,0.024,true)
         _box(body,"SailAccent",Vector3(0,1.60,-0.40),Vector3(0.24,0.045,0.10),accent)
         for side in [-1,1]:
             _relief(body,"SailTrim_%d"%side,sail,side,Rect2(-0.40,1.025,0.52,0.065),5,2,lod,steel,0.012,0.022)
             _relief(body,"SailAft_%d"%side,sail,side,Rect2(0.19,1.11,0.12,0.12),3,3,lod,steel,0.012,0.022)
-            _relief(body,"BowShoulder_%d"%side,hull,side,Rect2(-2.10,0.37,0.47,0.17),5,3,lod,steel,0.014,0.025)
+            _relief(body,"BowShoulder_%d"%side,hull,side,Rect2(-2.10,0.37,0.47,0.17),5,3,lod,panel,0.014,0.025,true,true)
+            _studs(body,"BowStuds_%d"%side,hull,side,[Vector2(-2.02,0.41),Vector2(-1.71,0.41),Vector2(-2.02,0.50),Vector2(-1.71,0.50)],0.011,0.008,0.030,hardware)
             _studs(body,"SailStuds_%d"%side,sail,side,[Vector2(-0.31,1.19),Vector2(0.01,1.19),Vector2(-0.31,1.26),Vector2(0.01,1.26)],0.012,0.007,0.030,hardware)
             _studs(body,"AftStuds_%d"%side,hull,side,[Vector2(0.85,0.49),Vector2(1.14,0.49),Vector2(0.85,0.54),Vector2(1.14,0.54)],0.013,0.014,0.039,hardware)
         _studs(body,"CapStuds",cap,2,[Vector2(-0.10,-0.35),Vector2(0.10,-0.35),Vector2(-0.10,0.02),Vector2(0.10,0.02)],0.012,-0.012,0.018,hardware)
@@ -852,18 +927,18 @@ static func build(faction: int=-1,detail: int=13) -> Node3D:
     var mark:=_mat(Color("#242a31"),0.03,0.95)
     var heat:=_mat(Color("#b76c35"),0.0,0.86)
     if lod==13:
-        _finish(mark,"dark",7.0)
-        _finish(heat,"steel",6.0)
+        mark=_panel_material("burn",Color.WHITE,0.04,0.94)
+        heat=_panel_material("heat",Color.WHITE,0.03,0.89)
     for side in [-1,1]:
-        _relief(scorch,"Scorch_%d"%side,hull,side,Rect2(-0.38,0.52,0.22,0.12),3,3,lod,mark,0.023,0.032,lod==13)
-        _relief(severe,"Severe_%d"%side,hull,side,Rect2(0.25,0.42,0.44,0.21),5,4,lod,mark,0.023,0.032,lod==13)
+        _relief(scorch,"Scorch_%d"%side,hull,side,Rect2(-0.38,0.52,0.22,0.12),3,3,lod,mark,0.023,0.032,lod==13,lod==13)
+        _relief(severe,"Severe_%d"%side,hull,side,Rect2(0.25,0.42,0.44,0.21),5,4,lod,mark,0.023,0.032,lod==13,lod==13)
     if lod==13:
         var burst_material:=_mat(Color.WHITE,0.0,0.92)
         burst_material.vertex_color_use_as_albedo=true
         _part(fx,"Impact",_impact_mesh(),burst_material,Vector3(0.66,0.70,0.65))
     else:
         _part(fx,"Impact",_loft("impact",[[-0.15,0.10,0.10,0.0],[0,0.24,0.24,0.0],[0.15,0.10,0.10,0.0]],12),_mat(Color("#e9b775"),0.0,0.8),Vector3(0.66,0.70,0.65))
-    _relief(fx,"Critical",hull,2,Rect2(-0.18,0.74,0.36,0.27),4,4,lod,heat,0.023,0.032,lod==13)
+    _relief(fx,"Critical",hull,2,Rect2(-0.18,0.74,0.36,0.27),4,4,lod,heat,0.023,0.032,lod==13,lod==13)
     _build_damage_ambient(fx,lod)
     _build_water(root,lod)
     pose(root,"idle",0.0,0)

@@ -129,7 +129,7 @@ func hardware(actor: Node3D,lod: int) -> void:
             var point:=Art._surface(support.mesh,uv.x,uv.y,side)
             var depth: float=(vertex-point).dot(outward)
             check(point.is_finite() and (absf(depth-depths.x)<0.0002 or absf(depth-depths.y)<0.0002),"actual fitted stud vertex")
-    check(batches==(6 if lod==13 else 0) and count==(32 if lod==13 else 0),"inspection-only stud allocations")
+    check(batches==(8 if lod==13 else 0) and count==(40 if lod==13 else 0),"inspection-only stud allocations")
     if lod==13:
         var mast:=actor.get_node("Body/Mast") as Node3D
         var head:=mast.get_node("Head") as MeshInstance3D
@@ -226,7 +226,20 @@ func materials(actor: Node3D,lod: int) -> void:
         var low_v: float=minf(uv[i].y,minf(uv[i+1].y,uv[i+2].y))
         var high_v: float=maxf(uv[i].y,maxf(uv[i+1].y,uv[i+2].y))
         check(high_v-low_v<0.126,"no texture interpolation across wrap")
-    check(hull.mesh.get_faces().size()==864,"original hull topology preserved")
+    check(hull.mesh.get_faces().size()==2448,"inspection-only subdivided closed hull topology")
+    for side in [-1,1]:
+        var service:=actor.get_node("Body/ServiceInset_%d"%side) as MeshInstance3D
+        var plate:=actor.get_node("Body/BowShoulder_%d"%side) as MeshInstance3D
+        var burn:=actor.get_node("Body/Damage/Scorch/Scorch_%d"%side) as MeshInstance3D
+        for pair in [[service,"service"],[plate,"plate"],[burn,"burn"]]:
+            var part:MeshInstance3D=pair[0]
+            var mat:=part.material_override as StandardMaterial3D
+            check(mat.albedo_texture==Art._panel_texture(pair[1]) and mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and not mat.uv1_triplanar,"local opaque panel art "+str(pair[1]))
+            var arrays:Array=part.mesh.surface_get_arrays(0)
+            var panel_uv:PackedVector2Array=arrays[Mesh.ARRAY_TEX_UV]
+            check(panel_uv.size()==part.mesh.get_faces().size(),"complete decorative UVs")
+            var tex_image:Image=mat.albedo_texture.get_image()
+            check(tex_image.get_size()==Vector2i(128,64) and tex_image.has_mipmaps(),"bounded shared decorative bitmap")
     var tangents:PackedFloat32Array=data[Mesh.ARRAY_TANGENT]
     check(tangents.size()==points.size()*4,"hull has tangent basis")
     for value in tangents:
@@ -418,7 +431,7 @@ func _run() -> void:
             identity_finish(actor,lod)
             if faction==-1:
                 hardware(actor,lod)
-            check(budget==(Vector2i(10,572) if lod==6 else (Vector2i(13,924) if lod==8 else Vector2i(40,4168))),"exact consolidated D0 budget")
+            check(budget==(Vector2i(10,572) if lod==6 else (Vector2i(13,924) if lod==8 else Vector2i(44,5072))),"exact consolidated D0 budget")
             if faction==-1:
                 baseline=budget
                 check(budget.x>0 and budget.y>previous.y,"LOD progression")
