@@ -51,18 +51,44 @@ async function saveFailure(page,kind,detail){
     await page.screenshot({path:prefix+'.png'});
   }catch(error){console.error('Could not preserve failure evidence: '+error);}
 }
+function sameRect(a,b){return valid(a)&&valid(b)&&a.every((v,i)=>Math.abs(v-b[i])<0.001);}
+function tappable(r,b){
+  if(!r||!inside(r.visible)||!valid(r.full)||!b)return false;
+  const mid=center(r.full,b),v=r.visible;
+  return (v[3]-v[1])*b.height>=20&&(v[2]-v[0])*b.width>=20&&
+    mid.x>=b.x+v[0]*b.width+6&&mid.x<=b.x+v[2]*b.width-6&&
+    mid.y>=b.y+v[1]*b.height+6&&mid.y<=b.y+v[3]*b.height-6;
+}
+function classifyClick(before,after,key){
+  assert(Number.isSafeInteger(before)&&after&&Number.isSafeInteger(after.serial),'invalid native action receipt');
+  if(after.serial===before)return 'missed';
+  assert.equal(after.serial,before+1,'unexpected number of native actions');
+  assert.equal(after.action,key,'wrong native action');
+  return 'confirmed';
+}
 async function tapNative(page,cdp,key,touch){
-  for(let i=0;i<22;i++){
-    const s=await state(page),r=s.buttons[key],b=await page.locator('#canvas').boundingBox();
-    assert(r&&valid(r.full)&&b,'missing real control '+key);
+  for(let i=0;i<35;i++){
+    const s=await state(page),r=s?.buttons?.[key],b=await page.locator('#canvas').boundingBox();
+    assert(r&&valid(r.full)&&b&&Number.isSafeInteger(s.last?.serial),'missing real control '+key);
     let blocked=false;
-    if(inside(r.visible)&&(r.visible[3]-r.visible[1])*b.height>=12&&(r.visible[2]-r.visible[0])*b.width>=12){
-      const hits=await hitTest(page,candidatePoints(r.visible,b));
+    if(tappable(r,b)){
+      await page.waitForTimeout(220);
+      const stable=await state(page),r2=stable?.buttons?.[key],b2=await page.locator('#canvas').boundingBox();
+      if(!r2||!tappable(r2,b2)||!sameRect(r.full,r2.full)||!sameRect(r.visible,r2.visible)||stable.last.serial!==s.last.serial)continue;
+      const hits=await hitTest(page,[center(r2.full,b2),...candidatePoints(r2.visible,b2)]);
       const p=hits.find(h=>h.canvas);
-      tapTrace.push({alias:activeAlias,key,attempt:i,visible:r.visible,full:r.full,hits,selected:p??null});
+      const row={alias:activeAlias,key,touch,attempt:i,visible:r2.visible,full:r2.full,hits,selected:p??null};
+      tapTrace.push(row);
       if(p){
+        const before=stable.last.serial;
         if(touch) await page.touchscreen.tap(p.x,p.y); else await page.mouse.click(p.x,p.y);
-        return;
+        try{await page.waitForFunction(n=>window.__tarvokaM02Entry?.last?.serial>n,before,{timeout:1800});}
+        catch(e){if(e.name!=='TimeoutError')throw e;}
+        const after=await state(page);
+        const result=classifyClick(before,after?.last,key);
+        Object.assign(row,{result,before,after:after.last,stage:after.stage,lod:after.lod});
+        if(result==='confirmed')return;
+        continue;
       }
       blocked=true;
     }
@@ -71,26 +97,26 @@ async function tapNative(page,cdp,key,touch){
     const dir=scrollDirection(r.full,r.visible,scroll,blocked);
     const p=center(scroll,b);
     if(touch){
-      const half=Math.min(85,(scroll[3]-scroll[1])*b.height*0.35);
+      const half=Math.min(65,(scroll[3]-scroll[1])*b.height*0.28);
       assert(half>=12,'native scroll area too small');
       const startY=p.y+dir*half,endY=p.y-dir*half;
       const hit=await hitTest(page,[{x:p.x,y:startY}]);
       assert(hit[0].canvas,'native scroll start obstructed by '+hit[0].hit);
       await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:p.x,y:startY}]});
-      for(let j=1;j<=8;j++){
-        await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:p.x,y:startY+(endY-startY)*j/8}]});
-        await page.waitForTimeout(35);
+      for(let j=1;j<=10;j++){
+        await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:p.x,y:startY+(endY-startY)*j/10}]});
+        await page.waitForTimeout(45);
       }
       await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
     }else{
       const hit=await hitTest(page,[p]);
       assert(hit[0].canvas,'native scroll center obstructed by '+hit[0].hit);
-      await page.mouse.move(p.x,p.y);await page.mouse.wheel(0,dir*170);
+      await page.mouse.move(p.x,p.y);await page.mouse.wheel(0,dir*90);
     }
-    await page.waitForTimeout(350);
+    await page.waitForTimeout(touch?650:400);
   }
   await saveFailure(page,'tap',key);
-  throw Error('native control never became accessible: '+key);
+  throw Error('native control never acknowledged: '+key);
 }
 function rasterChange(a,b){
   assert(a&&b&&a.width===b.width&&a.height===b.height,'native viewport dimensions changed between captures');
@@ -160,7 +186,14 @@ function rasterSelfTest(){
   });
   check('blocked footer control scrolls upward into panel',()=>assert.equal(scrollDirection([.8,.91,.99,1],[.8,.91,.99,1],[.75,0,1,1],true),1));
   check('blocked upper control scrolls down into panel',()=>assert.equal(scrollDirection([.8,0,.99,.12],[.8,0,.99,.12],[.75,0,1,1],true),-1));
-  console.log('PASS M02 raster self-test: '+passed+' cases');
+  check('full native button center',()=>assert(tappable({full:[.1,.2,.3,.3],visible:[.1,.2,.3,.3]},{x:0,y:0,width:1000,height:600})));
+  check('clipped sliver rejected',()=>assert(!tappable({full:[.1,.2,.3,.3],visible:[.1,.28,.3,.3]},{x:0,y:0,width:1000,height:600})));
+  check('moving rect rejected',()=>assert(!sameRect([.1,.2,.3,.3],[.1,.21,.3,.31])));
+  check('missed click retriable',()=>assert.equal(classifyClick(3,{serial:3,action:'old'},'damage_2'),'missed'));
+  check('actual native receipt',()=>assert.equal(classifyClick(3,{serial:4,action:'damage_2'},'damage_2'),'confirmed'));
+  check('wrong action rejected',()=>assert.throws(()=>classifyClick(3,{serial:4,action:'damage_1'},'damage_2'),/wrong native action/));
+  check('duplicate action rejected',()=>assert.throws(()=>classifyClick(3,{serial:5,action:'damage_2'},'damage_2'),/unexpected number/));
+  console.log('PASS M02 raster and control self-test: '+passed+' cases');
 }
 if(process.argv.includes('--self-test')) rasterSelfTest();
 else (async()=>{
@@ -192,6 +225,7 @@ else (async()=>{
       activeAlias=alias;
       const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1,hasTouch:touch});
       const errors=[];
+      try{
       page.on('pageerror',e=>errors.push(String(e)));
       page.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render/.test(m.text()))errors.push(m.text());});
       await page.addInitScript(observeA08Canvas);
@@ -308,6 +342,10 @@ else (async()=>{
       assert.deepEqual(errors,[]);
       reports.push({alias,width,height,touch,entry,render,transfer,low,high,sink,settled,stopped,blocked,wreckLow,wreckHigh,repaired,frames,pixelProof,audio,catalog_link:target});
       await cdp.detach();await page.close();
+      }catch(error){
+        await saveFailure(page,'assertion',JSON.stringify({error:String(error),errors}));
+        throw error;
+      }
     }
   }finally{await browser.close();}
   fs.writeFileSync(path.join(out,'receipt.json'),JSON.stringify({manifest,reports,tapTrace,audioOnly},null,2));
