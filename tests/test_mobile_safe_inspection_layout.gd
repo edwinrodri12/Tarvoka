@@ -3,7 +3,7 @@ extends SceneTree
 # required in this native geometry test; battle and camera authority preserved.
 const Storage = preload("res://tests/qa_isolated_user_data.gd")
 const SiteData = preload("res://scripts/ui/SiteInteractionData.gd")
-const UnitData = preload("res://scripts/ui/UnitDossierData.gd")
+const UnitData = preload("res://scripts/ui/UnitDetailData.gd")
 const Mapper = preload("res://scripts/ui/MobileSafeRect.gd")
 
 func _initialize() -> void:
