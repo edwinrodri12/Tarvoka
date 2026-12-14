@@ -135,11 +135,26 @@ SCOPED_OPTIONAL_LINKS = {
 }
 
 
+NAVAL_OPTIONAL_LINKS = {'m08_revision':'?unidad=m08', 'm04_revision':'?unidad=m04', 'm02_revision':'?unidad=m02', 'm06_revision':'?unidad=m06'}
+NAVAL_SCOPE_ALIASES = {'m08_revision':('m08','usv'), 'm04_revision':('m04','frigate','fragata')}
+
+
+def audit_scope_matrix(manifest, matrix):
+    aliases = ('francotirador','sniper','a08','medico','logistico','g05','m07','g01','guardia')
+    for key, extra in NAVAL_SCOPE_ALIASES.items():
+        if key in manifest:
+            require(isinstance(manifest[key],str) and bool(manifest[key]), 'invalid naval scope capability')
+            aliases += extra
+    expected = {(alias,w,h) for alias in aliases for w,h in ((1280,720),(844,390))}
+    require(isinstance(matrix,list) and len(matrix)==len(expected) and all(isinstance(x,dict) for x in matrix),'incomplete navigation scope matrix')
+    require({(x.get('alias'),x.get('width'),x.get('height')) for x in matrix}==expected and all(x.get('sniper_links')==1 and x.get('roundtrips')==2 and type(x.get('destinations')) is int and x['destinations']>=3 for x in matrix),'invalid navigation scope matrix')
+
+
 def audit_scope_destinations(manifest, matrix, rows):
-    # Cross-check the 18 separate HTML role/device probes against the actual
+    # Cross-check all exact manifest-enabled HTML role/device probes against the actual
     # WebGL captures. A self-consistent but truncated catalogue must also fail.
     required = SCOPED_REQUIRED_LINKS | {
-        href for key, href in SCOPED_OPTIONAL_LINKS.items() if key in manifest
+        href for key, href in (SCOPED_OPTIONAL_LINKS | NAVAL_OPTIONAL_LINKS).items() if key in manifest
     }
     reference = None
     for row in rows:
@@ -197,9 +212,7 @@ def audit(source, commit, bundle=None, legacy=False):
     if bundle is not None: require(digest(bundle.read_bytes())==manifest['bundle_sha256'],'actual bundle mismatch')
     if manifest.get('guard_navigation_version')==3:
         matrix=report.get('scope_matrix',[])
-        expected={(alias,w,h) for alias in ('francotirador','sniper','a08','medico','logistico','g05','m07','g01','guardia') for w,h in ((1280,720),(844,390))}
-        require(isinstance(matrix,list) and len(matrix)==len(expected) and all(isinstance(x,dict) for x in matrix),'incomplete navigation scope matrix')
-        require({(x.get('alias'),x.get('width'),x.get('height')) for x in matrix}==expected and all(x.get('sniper_links')==1 and x.get('roundtrips')==2 and type(x.get('destinations')) is int and x['destinations']>=3 for x in matrix),'invalid navigation scope matrix')
+        audit_scope_matrix(manifest, matrix)
     rows=report.get('rows',[])
     require(isinstance(rows,list) and len(rows)==len(cases) and {r.get('name') for r in rows}==set(cases),'incorrect case coverage')
     images={}; projected={}; summaries={}

@@ -1,0 +1,121 @@
+extends SceneTree
+# Only run on the actual assembled shared Studio. No alternate scene or stubs.
+var failures:int=0
+func _initialize()->void:
+    call_deferred("run")
+func check(ok:bool,label:String)->void:
+    if not ok:
+        failures+=1
+        printerr("FAIL M08 shared host: "+label)
+
+func index_for(picker:OptionButton,key:String)->int:
+    for i in range(picker.item_count):
+        if str(picker.get_item_metadata(i))==key:
+            return i
+    return -1
+
+func select_role(picker:OptionButton,index:int)->void:
+    picker.select(index)
+    picker.item_selected.emit(index)
+
+func run()->void:
+    root.size=Vector2i(1280,720)
+    var packed:=load("res://scenes/UnitArtStudioWeb.tscn") as PackedScene
+    if packed==null:
+        quit(1)
+        return
+    var studio:=packed.instantiate() as Control
+    root.add_child(studio)
+    await process_frame
+    await process_frame
+    var selector:=studio.get("role_picker") as OptionButton
+    var preview:=studio.get("preview") as SubViewport
+    var camera:=studio.get("camera") as Camera3D
+    var panel:=studio.get("m08_controls") as Control
+    check(selector!=null and preview!=null and camera!=null and panel!=null,"actual host has existing UI and viewport")
+    if failures>0:
+        studio.free()
+        quit(1)
+        return
+    var m08:int=index_for(selector,"m08_usv")
+    var m07:int=index_for(selector,"m07_landing")
+    var m03:int=index_for(selector,"m03_corvette")
+    var bastion:int=-1
+    for i in range(selector.item_count):
+        if selector.get_item_text(i).begins_with("Bastión P06"):
+            bastion=i
+    check(mini(mini(m08,m07),mini(m03,bastion))>=0 and m08!=m07 and m08!=m03,"preserved catalogue and additive M08")
+    if failures>0:
+        studio.free()
+        quit(1)
+        return
+    select_role(selector,m08)
+    await process_frame
+    await process_frame
+    var info:Dictionary=studio.call("_m08_entry_evidence")
+    check(info.get("role")=="m08_usv" and info.get("revision")=="1.5" and info.get("lod")==13 and info.get("stage")==0,"actual V1.5 D0 entry")
+    check(info.get("same_selector")==true and info.get("same_viewport")==true and info.get("controls_in_quick_panel")==true,"same native host")
+    check(info.get("normal_mapped_meshes",0)>=21 and info.get("unexpected_alpha")==0,"authored materials, opaque physical parts")
+    check(info.get("visible_actions",0)>=9 and info.get("min_touch_height",0)>=44,"native touch targets")
+    check(info.get("generic_animation_hidden")==true and info.get("generic_faction_hidden")==true,"no duplicate controls")
+    var first:=studio.get("model_root") as Node3D
+    var first_id:int=first.get_instance_id()
+    panel.call("select_damage",3)
+    panel.call("play_action","move")
+    panel.call("advance_preview",.25)
+    var faction:=panel.get("faction_picker") as OptionButton
+    faction.select(8)
+    faction.item_selected.emit(8)
+    await process_frame
+    await process_frame
+    var actor:=studio.get("model_root") as Node3D
+    check(actor.get_instance_id()!=first_id and actor.get_meta("m08_studio_faction")==7 and actor.get_meta("m08_damage")==3,"faction rebuild retains damage")
+    check(actor.get_node("Estela").visible,"faction rebuild retains navigation")
+    var lod:=panel.get("lod_picker") as OptionButton
+    for i in [0,1,2]:
+        lod.select(i)
+        lod.item_selected.emit(i)
+        await process_frame
+        await process_frame
+        actor=studio.get("model_root")
+        check(int(actor.get_meta("m08_lod"))==[6,8,13][i] and actor.get_meta("m08_damage")==3,"LOD state preserved")
+        check(str(actor.get_meta("m08_art_revision"))==("1.5" if i==2 else "1.2"),"exact LOD identity")
+        check(studio.get("preview")==preview and studio.get("camera")==camera,"same camera and viewport")
+    panel.call("select_damage",0)
+    check(not actor.get_node("Buque/Dano/Humo").visible and not actor.get_node("Estela").visible,"repair clears effects")
+    var folder:String="res://build/qa/m08-shared"
+    DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(folder))
+    for dims in [Vector2i(1280,720),Vector2i(844,390)]:
+        root.size=dims
+        await process_frame
+        await process_frame
+        for stage in [0,3]:
+            panel.call("select_damage",stage)
+            await process_frame
+            await RenderingServer.frame_post_draw
+            var data:Dictionary=studio.call("_m08_entry_evidence")
+            var bounds:Dictionary=data.get("envelope",{})
+            check(data.get("stage")==stage and data.get("visible_smoke")== (stage==3) and data.get("visible_fire")== (stage==3),"native state evidence")
+            check(float(bounds.get("left",-1))>=0 and float(bounds.get("top",-1))>=0 and float(bounds.get("right",2))<=1 and float(bounds.get("bottom",2))<=1,"complete envelope fits")
+            check(float(bounds.get("min_depth",0))>float(bounds.get("near",1)) and float(bounds.get("max_depth",INF))<float(bounds.get("far",0)),"depth envelope fits")
+            var shot:Image=preview.get_texture().get_image()
+            check(shot!=null and not shot.is_empty(),"actual shared framebuffer")
+            if shot!=null and not shot.is_empty():
+                check(shot.save_png(folder+"/m08-%d-D%d.png"%[dims.x,stage])==OK,"shared capture")
+    for index in [m07,m03,bastion,m08]:
+        select_role(selector,index)
+        await process_frame
+        await process_frame
+        actor=studio.get("model_root")
+        check(studio.get("preview")==preview and studio.get("camera")==camera,"role roundtrip retains native viewport")
+        check(panel.visible==(index==m08),"M08 controls do not leak")
+        if index==m07:
+            check(actor.has_meta("m07_art_revision") and actor.get_meta("m07_uv_finish_candidate","")=="1.6","M07 approved inspection survives")
+        elif index==m03:
+            check(actor.has_meta("m03_art_revision"),"M03 survives")
+        elif index==m08:
+            check(actor.get_meta("m08_art_revision","")=="1.5" and actor.get_meta("m08_damage",-1)==0,"M08 healthy return")
+    studio.free()
+    if failures==0:
+        print("PASS M08 SHARED NATIVE: original host, desktop/mobile framing, role roundtrip, exact LOD and damage preservation")
+    quit(0 if failures==0 else 1)
