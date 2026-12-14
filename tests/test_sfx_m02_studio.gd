@@ -71,7 +71,7 @@ func _run() -> void:
         check(not voice.playing,"stop clears movement")
     tween=play("move")
     if tween!=null:
-        tween.custom_step(1.20)
+        tween.custom_step(3.70)
         check(started==["boat_light"] and not actor.get_node("WaterFX/Wake").is_visible_in_tree(),"actual motion completed once")
         for voice in audio.get("_voices"):
             if voice.get_meta("cue","")=="boat_light":
@@ -80,27 +80,27 @@ func _run() -> void:
     if tween!=null:
         tween.custom_step(0.20)
         check(started.is_empty(),"no early missile")
-        tween.custom_step(0.16)
+        tween.custom_step(0.78)
         check(started==["missile"] and actor.get_node("Body/Damage/ActionFlash").is_visible_in_tree(),"missile at visible flash")
-        tween.custom_step(1.20)
+        tween.custom_step(4.0)
         check(started==["missile"],"no duplicate on natural completion")
     tween=play("attack")
     check(Mixer.set_level("effects",0) and Mixer.set_level("effects",80),"quick mute before Studio flash")
     if tween!=null:
-        tween.custom_step(0.36)
+        tween.custom_step(0.98)
         check(started.is_empty() and actor.get_node("Body/Damage/ActionFlash").is_visible_in_tree(),"visual flash survives without stale audio")
     studio.call("_studio_quick_stop")
     check(Mixer.set_level("effects",0),"start Studio action while muted")
     tween=play("attack")
     check(Mixer.set_level("effects",80),"unmute before Studio marker")
     if tween!=null:
-        tween.custom_step(0.36)
+        tween.custom_step(0.98)
         check(started.is_empty(),"muted-start Studio clock never resurrects")
     studio.call("_studio_quick_stop")
     tween=play("attack")
     check(Mixer.set_level("ambience",0) and Mixer.set_level("ambience",65),"separate ambient preference")
     if tween!=null:
-        tween.custom_step(0.36)
+        tween.custom_step(0.98)
         check(started==["missile"],"ambient change preserves fresh Studio effect")
     studio.call("_studio_quick_stop")
     studio.call("_set_damage",3)
@@ -108,9 +108,9 @@ func _run() -> void:
     if tween!=null:
         tween.custom_step(0.10)
         check(started.is_empty(),"no early surviving hit or fire")
-        tween.custom_step(0.15)
+        tween.custom_step(0.87)
         check(started==["impact_metal","fire_loop"] and actor.get_node("Body/Damage/ImpactFlash").is_visible_in_tree(),"actual D3 hit and fire")
-        tween.custom_step(1.20)
+        tween.custom_step(4.0)
         check(started==["impact_metal","fire_loop"],"surviving impact emitted once")
         for voice in audio.get("_voices"):
             if voice.get_meta("cue","")=="fire_loop":

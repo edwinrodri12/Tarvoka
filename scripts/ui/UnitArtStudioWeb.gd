@@ -17,6 +17,7 @@ var _studio_sfx_player: Node
 var _studio_sfx_clock := StudioSfxClock.new()
 var _studio_sfx_epoch: int=-1
 var _studio_sfx_generation: int=-1
+var _studio_sfx_paused: bool=false
 var _studio_preview_loops: Array[Dictionary]=[]
 var _studio_fire_lease:=StudioSfxLease.new()
 var _studio_fire_path:=NodePath()
@@ -55,6 +56,7 @@ func _ready() -> void:
     _display_role("tank")
 
 func _sfx_preview_begin(role: String, kind: String, seconds: float) -> void:
+    _studio_sfx_paused=false
     if not is_instance_valid(_studio_sfx_player):
         return
     _sfx_preview_clear_fire()
@@ -70,7 +72,7 @@ func _sfx_preview_begin(role: String, kind: String, seconds: float) -> void:
     _sfx_preview_tick(0.0)
 
 func _sfx_preview_tick(progress: float) -> void:
-    if not is_instance_valid(_studio_sfx_player):
+    if _studio_sfx_paused or not is_instance_valid(_studio_sfx_player):
         return
     if not _sfx_preview_scope_current():
         _studio_sfx_clock.cancel()
@@ -134,7 +136,49 @@ func _sfx_preview_clear_fire() -> void:
     _studio_fire_path=NodePath()
     _studio_fire_phase=1.0
 
+# The native naval pause button must silence actual voices without resetting
+# the event cursor. Resume restarts only continuous movement/fire, never
+# replays a crossed one-shot or resurrects an old mute generation.
+func _sfx_preview_pause() -> void:
+    if _studio_sfx_paused:
+        return
+    if not _sfx_preview_scope_current():
+        _sfx_preview_cancel()
+        return
+    _studio_sfx_paused=true
+    _studio_fire_lease.cancel()
+    _sfx_preview_clear_loops()
+    _studio_sfx_player.stop_all()
+    _studio_sfx_epoch=_studio_sfx_player.scope_epoch()
+
+func _sfx_preview_resume(role: String,kind: String,progress: float) -> void:
+    if not _studio_sfx_paused:
+        return
+    if not _sfx_preview_scope_current() or not is_finite(progress):
+        _sfx_preview_cancel()
+        return
+    _studio_sfx_paused=false
+    var phase: float=clampf(progress,0.0,1.0)
+    var epoch: int=_studio_sfx_epoch
+    var generation: int=_studio_sfx_generation
+    if phase<1.0:
+        for event in StudioSfxClock.markers(role,kind):
+            if not bool(event.get("loop",false)) or float(event["at"])>phase:
+                continue
+            var player: Node=_studio_sfx_player
+            var handle: Dictionary=player.play_cue(str(event["cue"]),float(event["gain"]),maxf(0.05,_studio_sfx_clock.duration*(1.0-phase)))
+            if _studio_sfx_paused or _studio_sfx_epoch!=epoch or _studio_sfx_generation!=generation or not _sfx_preview_scope_current():
+                if is_instance_valid(player):
+                    player.stop_cue(handle)
+                return
+            if not handle.is_empty():
+                _studio_preview_loops.append(handle)
+        if _studio_fire_model!=null and _studio_fire_model.get_ref()==model_root:
+            if _studio_fire_lease.bind(_studio_sfx_player,self):
+                _sfx_preview_fire_tick(phase)
+
 func _sfx_preview_cancel() -> void:
+    _studio_sfx_paused=false
     _sfx_preview_clear_fire()
     _sfx_preview_clear_loops()
     _studio_sfx_epoch=-1

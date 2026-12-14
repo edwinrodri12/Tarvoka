@@ -109,6 +109,15 @@ static func markers(role: String, action: String) -> Array[Dictionary]:
             "attack": out=[{"at":0.30,"cue":"missile","gain":-13.0}]
             "impact": out=[{"at":0.20,"cue":"impact_metal","gain":-12.0}]
             "sink": out=[{"at":0.50,"cue":"sinking_hull","gain":-15.0}]
+    elif role=="submarine":
+        # M06 uses surface disturbance and the real damage pose as markers.
+        # Dive/surface use the existing propulsion sound, not a fictitious sonar pulse.
+        match action:
+            "move": out=[{"at":0.0,"cue":"submarine","gain":-20.0,"loop":true}]
+            "dive","surface": out=[{"at":0.02,"cue":"submarine","gain":-24.0,"loop":true}]
+            "attack": out=[{"at":0.30,"cue":"torpedo","gain":-13.0}]
+            "impact": out=[{"at":0.20,"cue":"impact_water","gain":-12.0}]
+            "sink": out=[{"at":0.50,"cue":"sinking_hull","gain":-15.0}]
     elif role in ["patrol","destroyer"]:
         # Exact visible windows in UnitModels3D.pose_patrol/pose_destroyer.
         # Aiming/radar idle are not weapon reports.
