@@ -1,0 +1,54 @@
+'use strict';
+// Fast structural regression of the actual production menu generator.
+// Does not replace the native/WebGL gate or claim a browser render.
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const path=require('node:path');
+function menuSource(workflow){
+  const match=workflow.match(/a02_menu = """<script>\s*([\s\S]*?)<\/script>"""/g);
+  assert.equal(match?.length,1,'exact compact menu script');
+  return match[0].replace(/^a02_menu = """<script>/,'').replace(/<\/script>"""$/,'');
+}
+class Element {
+  constructor(tag,id=''){this.tag=tag;this.id=id;this.children=[];this.style={};this.parent=null;this.hidden=false;this.open=false;}
+  append(child){if(child.parent){const p=child.parent;p.children=p.children.filter(x=>x!==child)}this.children.push(child);child.parent=this;}
+  querySelector(selector){return selector==='a'?this.children.find(x=>x.tag==='a')||null:null;}
+}
+function exercise(script,alias,{badgePresent=true,navCount=2}={}){
+  const body=new Element('body'),badge=new Element('div','tarvoka-engineer-build');
+  const navs=Array.from({length:navCount},()=>new Element('nav'));
+  const link=new Element('a');
+  link.href='?unidad=m08';link.textContent='M08 Dron naval V1.5';
+  badge.append(link);
+  for(const n of navs){n.append(new Element('a'));body.append(n)}
+  if(badgePresent)body.append(badge);
+  const document={body,querySelectorAll:q=>q==='nav[aria-label="Navegacion TARVOKA Estudio 3D"]'?navs:[],
+    getElementById:id=>id===badge.id&&badgePresent?badge:null,createElement:tag=>new Element(tag)};
+  vm.runInNewContext(script,{document,location:{search:'?unidad='+encodeURIComponent(alias)+'&dano=3'},URLSearchParams},{timeout:1000});
+  return {body,badge,navs,link,menu:body.children.find(x=>x.id==='tarvoka-a02-compact-nav')};
+}
+function check(workflow){
+  const script=menuSource(workflow);
+  const aliases=['a02','fpv','destroyer','patrol','a07','fighter','caza','a08','bomber','bombardero','medico','infantry_medic','logistico','infantry_logistic','m01','m07','landing_ship','m08','usv','m03','corvette','corbeta','francotirador','sniper','infantry_sniper','g05','ingeniero','infantry_engineer',' M08 ','USV'];
+  for(const alias of aliases){
+    const {body,badge,navs,link,menu}=exercise(script,alias);
+    assert.ok(menu,'compact menu for '+alias);
+    assert.equal(menu.tag,'details');assert.equal(menu.open,false);
+    assert.equal(menu.children[0].tag,'summary');
+    const panel=menu.children[1];
+    assert.deepEqual(panel.children,[...navs,badge]);
+    assert.equal(badge.parent,panel);assert.equal(link.parent,badge);
+    assert.equal(link.href,'?unidad=m08');assert.equal(link.textContent,'M08 Dron naval V1.5');
+    assert.equal(body.children.filter(x=>x.id===menu.id).length,1);
+  }
+  for(const alias of ['', 'guardia', 'm09','usv-other','m08x'])assert.equal(exercise(script,alias).menu,undefined,'out of scope '+alias);
+  assert.equal(exercise(script,'m08',{badgePresent:false}).menu,undefined);
+  assert.equal(exercise(script,'usv',{navCount:0}).menu,undefined);
+  const marker=workflow.split('\n').filter(l=>l.includes('M08 Dron naval ')&&l.includes('html.escape(info'));
+  assert.equal(marker.length,1);
+  assert.ok(marker[0].includes('href="?unidad=m08"')&&marker[0].includes("html.escape(info['m08_revision'])")&&marker[0].includes("if 'm08_revision' in info else ''"),'manifest-bound link');
+  assert.ok(workflow.includes("['francotirador','sniper','a08','medico','logistico','g05','m07','m08','usv','g01','guardia']"),'real browser scope matrix');
+  assert.ok(workflow.includes('Confirm actual public M08 desktop and mobile WebGL'),'public gate intact');
+  return {aliases:aliases.length,negativeCases:7,source:'actual publisher compact menu JS',scope:'structural DOM fixture, not browser'};
+}
+if(require.main===module)console.log(JSON.stringify(check(fs.readFileSync(process.argv[2]||path.join(__dirname,'../.github/workflows/tarvoka-3d-pages.yml'),'utf8'))));
+module.exports={check};
