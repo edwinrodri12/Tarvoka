@@ -1,7 +1,7 @@
 name: TARVOKA tactical audio view retirement
 on:
   push:
-    branches: ['qa/sfx-view-retirement-20261214', 'qa/sfx-studio-service-retirement-20261214' , 'qa/sfx-studio-preview-retirement-20261214', 'qa/sfx-p06-managed-burst-20261214']
+    branches: ['qa/sfx-view-retirement-20261214', 'qa/sfx-studio-service-retirement-20261214' , 'qa/sfx-studio-preview-retirement-20261214', 'qa/sfx-p06-managed-burst-20261214', 'qa/sfx-p06-studio-visibility-20261214']
     paths:
       - 'scripts/ui/TouchBoard.gd'
       - 'tests/test_sfx_live_battle.gd'
