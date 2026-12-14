@@ -34,9 +34,9 @@ jobs:
           if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$RUNNER_TEMP/safe-evidence/import.log"; then exit 1; fi
           t=tests/test_mobile_safe_hud_geometry.gd
           python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 100 \
-            --require-receipt "$t" 'PASS safe HUD physical mapping:' \
-            --require-receipt "$t" 'PASS safe HUD actual allocated controls:' \
-            --require-receipt "$t" 'PASS Main real compact HUD safe rectangle' \
+            --require-receipt "$t" 'PASS safe HUD physical mapping: exact bottom bar, asymmetric cutouts, portrait, nonzero origin and no double subtraction' \
+            --require-receipt "$t" 'PASS safe HUD actual allocated controls: end turn, cancellation, camera, supply, radar, unit and order panels; reversible, no rule or state change' \
+            --require-receipt "$t" 'PASS Main real compact HUD safe rectangle with board margins and unchanged battle' \
             "$t" 2>&1 | tee "$RUNNER_TEMP/safe-evidence/safe-hud.log"
           t=tests/test_p008_compact_hud.gd
           python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 100 \
@@ -44,7 +44,7 @@ jobs:
             "$t" 2>&1 | tee "$RUNNER_TEMP/safe-evidence/legacy-hud.log"
           t=tests/test_mobile_menu_polish.gd
           python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 100 \
-            --require-receipt "$t" 'PASS mobile menu polish:' \
+            --require-receipt "$t" 'PASS mobile menu polish: compact home, authentic commander cards and adaptive faction dossier' \
             "$t" 2>&1 | tee "$RUNNER_TEMP/safe-evidence/mobile-menu.log"
           git rev-parse HEAD > "$RUNNER_TEMP/safe-evidence/source_commit.txt"
           sha256sum scripts/ui/MobileSafeRect.gd scripts/ui/ImmersiveBattleHud.gd tests/test_mobile_safe_hud_geometry.gd .github/workflows/api36-safe-area-hud-geometry.yml > "$RUNNER_TEMP/safe-evidence/source.sha256"
