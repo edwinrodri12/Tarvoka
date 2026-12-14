@@ -1,0 +1,90 @@
+name: TARVOKA API36 matched 4 KiB EGL pause-dwell probe
+on:
+  push:
+    branches: [faro/android-16k-x86-runtime-staged-20261213]
+    paths:
+      - '.github/workflows/android-x86-resume-dwell-trial.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  battle:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        dwell: ['3', '15']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Test host contracts and retrieve exact signed pair
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python -m pip install Pillow==11.3.0 cryptography==46.0.4
+          PYTHONPATH=tools/qa python -m unittest -v test_prepare_android_x86_16k_pair test_android_x86_page_device test_run_android_x86_page_scenario test_android_page_resume_probe
+          PYTHONPATH=tools/qa python -O -m unittest -v test_android_page_resume_probe
+          mkdir -p "$RUNNER_TEMP/x86-pair" "$RUNNER_TEMP/x86-pair-evidence" "$RUNNER_TEMP/x86-runtime"
+          gh run download 49090110178 --repo "$GITHUB_REPOSITORY" --name godot43-x86-16k-experimental-not-for-distribution --dir "$RUNNER_TEMP/x86-pair"
+          gh run download 49090110178 --repo "$GITHUB_REPOSITORY" --name godot43-x86-16k-pair-evidence --dir "$RUNNER_TEMP/x86-pair-evidence"
+          cd "$RUNNER_TEMP/x86-pair"
+          printf '%s\n' \
+            '320b55ce7d52dd7809ecf1784af56418931c9abae27b5f3e60160f39f490be3d  control-experimental.apk' \
+            '7749eef65599ca7f173898cd820f983c7238391b7f83fa9b3471b0248befa5e6  backport-experimental.apk' \
+            '1f244a0e790bed5bdb35c74e99b5100269e8cba9d89425804efdf92504d290d5  battle-reference.json' | sha256sum --check
+          cd "$GITHUB_WORKSPACE"
+          PYTHONPATH=tools/qa python - <<'PY'
+          import hashlib,json,os
+          from pathlib import Path
+          from audit_qa_apk_signatures import audit_apk
+          r=Path(os.environ['RUNNER_TEMP'])
+          row=json.loads((r/'x86-pair-evidence/signed-pair.json').read_text())
+          pin='d3160a4bc1d65451a43f6c8a2facc7d5f994695d38e7c97a1ddbe397d89904c3'
+          if row.get('status')!='PASS':raise SystemExit('Missing signed pair PASS')
+          for variant in ('control','backport'):
+              raw=(r/'x86-pair'/f'{variant}-experimental.apk').read_bytes()
+              actual=json.loads(json.dumps(audit_apk(raw)))
+              if actual!=row['variants'][variant]['signature'] or actual['v2']['certificate_sha256']!=pin or actual['v3']['certificate_sha256']!=pin:
+                  raise SystemExit('Unexpected APK signature '+variant)
+          (r/'x86-runtime/source-commit.txt').write_text(os.environ['GITHUB_SHA']+'\n')
+          (r/'x86-runtime/verified-signatures.json').write_text(json.dumps({v:row['variants'][v]['signature'] for v in ('control','backport')},indent=2)+'\n')
+          PY
+      - name: Enable KVM and install emulator tools on disposable runner
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" --install 'platform-tools' 'emulator'
+          # All three prior scenarios failed at emulator -version: libpulse.so.0 absent.
+          # Install only the observed missing runtime dependency on this disposable runner.
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libpulse0
+          ldconfig -p > "$RUNNER_TEMP/x86-runtime/host-library-cache.txt"
+          grep -F 'libpulse.so.0' "$RUNNER_TEMP/x86-runtime/host-library-cache.txt"
+          "$ANDROID_HOME/emulator/emulator" -version 2>&1 | tee "$RUNNER_TEMP/x86-runtime/host-emulator-version.txt"
+      - name: Run matched exact backport 4 KiB candidate with explicit background dwell
+        env:
+          TARVOKA_QA_BACKGROUND_DWELL: ${{ matrix.dwell }}
+        run: |
+          set -euo pipefail
+          case "$TARVOKA_QA_BACKGROUND_DWELL" in 3|15) ;; *) exit 2 ;; esac
+          # Same APK, API36 image, memory, renderer and visual gates in both jobs.
+          # Only requested background dwell differs; actual elapsed time archived.
+          bash tools/qa/run_android_x86_page_scenario.sh backport-4k "$RUNNER_TEMP/x86-pair/backport-experimental.apk" "$RUNNER_TEMP/x86-pair/battle-reference.json" 7749eef65599ca7f173898cd820f983c7238391b7f83fa9b3471b0248befa5e6 "$RUNNER_TEMP/x86-runtime/scenario"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: x86-resume-dwell-${{ matrix.dwell }}-evidence
+          path: ${{ runner.temp }}/x86-runtime/
+          if-no-files-found: warn
+          retention-days: 14
