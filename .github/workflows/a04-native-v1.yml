@@ -33,6 +33,12 @@ jobs:
           timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a04_combat_drone_v1.gd 2>&1 | tee build/qa/a04-v1/native.log
           grep -F 'PASS A04 NATIVE V1' build/qa/a04-v1/native.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/a04-v1/native.log; then exit 1; fi
+      - name: Verify inspection playback identity and isolated repaint
+        run: |
+          set -euo pipefail
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a04_inspection_playback_v1.gd 2>&1 | tee build/qa/a04-v1/playback.log
+          grep -F 'PASS A04 INSPECTION PLAYBACK' build/qa/a04-v1/playback.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/a04-v1/playback.log; then exit 1; fi
       - name: Verify frame identities, real visible motion and exact restoration
         run: |
           set -euo pipefail

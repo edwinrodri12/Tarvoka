@@ -208,6 +208,8 @@ static func has_model(root:Node3D)->bool:
     return is_instance_valid(root) and root.get_meta(FLAG,"")==REVISION and root.has_node("Airframe/body") and root.has_node("Airframe/left") and root.has_node("Airframe/right")
 
 static func build(faction:int,detail:int)->Node3D:
+    if faction< -1 or faction>=Style.FACTIONS.size():
+        return null
     var actor:=Node3D.new()
     actor.name="A04_UCAV"
     var lod:int=lod_for(detail)
@@ -248,6 +250,21 @@ static func build(faction:int,detail:int)->Node3D:
         effects.add_child(effect)
     actor.set_meta("a04_damage",0)
     return actor
+
+# Instance-local paint; preserve damage and any active pose.
+static func repaint(root:Node3D,faction:int)->bool:
+    if not has_model(root) or faction< -1 or faction>=Style.FACTIONS.size():
+        return false
+    var body:=root.get_node("Airframe") as Node3D
+    var color:Color=Style.faction_color(faction) if faction>=0 else Color("#89a8b5")
+    var stage:int=int(root.get_meta("a04_damage",0))
+    for name in ["left","right","spine"]:
+        var part:=body.get_node(name) as MeshInstance3D
+        var mat:=part.get_surface_override_material(0 if name=="spine" else 1) as StandardMaterial3D
+        mat.set_meta("a04_base_color",color)
+        mat.albedo_color=color.lerp(Color("#38302c"),float(stage)*0.16)
+    root.set_meta("a04_faction",faction)
+    return true
 
 # Reversible visual-only poses. No gameplay authority or real weapon simulation.
 # All transforms/materials are reset from immutable base state each call.
