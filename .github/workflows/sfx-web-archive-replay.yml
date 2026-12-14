@@ -1,4 +1,4 @@
-name: TARVOKA exact archived Web audio replay
+name: TARVOKA archived Web audio bus diagnostic
 on:
   push:
     branches: ['qa/sfx-web-observation-contract-20261213']
@@ -8,6 +8,7 @@ on:
       - 'tools/test_studio_sfx_web_worklet.cjs'
       - 'tools/check_m02_studio.cjs'
       - 'tools/audit_sfx_web_evidence.cjs'
+      - 'tools/test_sfx_web_bus_layout.cjs'
 permissions:
   actions: read
   contents: read
@@ -72,7 +73,36 @@ jobs:
           node "$d/tools/check_m02_studio.cjs" --self-test
           node "$d/tools/audit_sfx_web_evidence.cjs" --self-test
           TARVOKA_TEST_WORKLET_BROWSER=1 node --test "$d/tools"/test_studio_sfx_web_*.cjs 2>&1 | tee "$d/evidence/probe-regressions.log"
-      - name: Replay real M02 desktop and touch WebAudio from unchanged WebGL package
+      - name: Reproduce original bus bug and prepare diagnostic engine-only copy
+        shell: bash
+        run: |
+          set -euo pipefail
+          a=build/qa/archived-web
+          d=build/qa/web-replay
+          node tools/test_sfx_web_bus_layout.cjs "$a/site/index.js" | tee "$d/evidence/bus-routing-contract.log"
+          cp tools/test_sfx_web_bus_layout.cjs "$d/tools/"
+          mkdir -p build/qa/diagnostic-site
+          cp -a "$a/site/." build/qa/diagnostic-site/
+          python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          a=Path('build/qa/archived-web/site')
+          b=Path('build/qa/diagnostic-site')
+          old=b'if(index!==newBus.getId()){GodotAudio.Bus.move(newBus.getId(),index)}'
+          new=b'if(index!==-1&&index!==newBus.getId()){GodotAudio.Bus.move(newBus.getId(),index)}'
+          original=(a/'index.js').read_bytes()
+          assert original.count(old)==1
+          patched=original.replace(old,new)
+          (b/'index.js').write_bytes(patched)
+          sha=lambda raw:hashlib.sha256(raw).hexdigest()
+          for f in a.iterdir():
+              if f.name!='index.js':
+                  assert sha(f.read_bytes())==sha((b/f.name).read_bytes()), f.name
+          result={'diagnostic_only':True,'source_commit':'cc677cfeb5f44d629b3ebfe58885c98630dc6bc7','changed_file':'index.js','original_js_sha256':sha(original),'diagnostic_js_sha256':sha(patched),'pck_sha256':sha((b/'index.pck').read_bytes()),'guard':'skip Bus.move for append sentinel -1'}
+          Path('build/qa/web-replay/evidence/engine-diagnostic.json').write_text(json.dumps(result,indent=2))
+          PY
+          (cd "$a" && sha256sum -c SHA256SUMS)
+      - name: Replay real M02 desktop and touch WebAudio in explicitly labeled diagnostic engine copy
         shell: bash
         run: |
           set -euo pipefail
@@ -86,7 +116,7 @@ jobs:
           export M02_MANIFEST="$PWD/$a/site/studio-version.json"
           export M02_STUDIO_BASE=http://127.0.0.1:8142/
           export M02_EVIDENCE_DIR="$d/evidence"
-          python3 -m http.server 8142 --bind 127.0.0.1 --directory "$a/site" > "$d/evidence/http.log" 2>&1 &
+          python3 -m http.server 8142 --bind 127.0.0.1 --directory build/qa/diagnostic-site > "$d/evidence/http.log" 2>&1 &
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
           for attempt in $(seq 1 20); do curl -fsS http://127.0.0.1:8142/studio-version.json >/dev/null && break; sleep 1; done
@@ -107,7 +137,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: tarvoka-archived-web-audio-replay
+          name: tarvoka-archived-web-audio-bus-diagnostic
           path: build/qa/web-replay/
           if-no-files-found: warn
           retention-days: 14
