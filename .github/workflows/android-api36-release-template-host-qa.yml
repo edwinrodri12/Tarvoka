@@ -65,3 +65,15 @@ jobs:
           export PYTHONPATH=tools/qa TARVOKA_DEBUG_BUNDLE_ARCHIVE="$W/bundle.zip" TARVOKA_DEBUG_BUNDLE_EVIDENCE="$W/evidence.zip" TARVOKA_DEBUG_SPLIT_ARCHIVE="$W/splits.zip"
           python -m unittest -v test_audit_api36_dex_delivery
           python -O -m unittest -v test_audit_api36_dex_delivery
+      - name: Test exact release native provenance and replay historical real ARM64 ELF
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          W="$RUNNER_TEMP/native-provenance"; mkdir "$W"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16664693809/zip" > "$W/debug-native.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16664867938/zip" > "$W/debug-evidence.zip"
+          printf '%s  %s\n' caa1a42b5d26470c4ed990fe955318beff7b160bd0ba245297243f00b9d950c4 "$W/debug-native.zip" 958e4d86037e6dd21de5cdd4c1c8d00dbe4e07b24b06f8a6c3116ca7f7fea2dc "$W/debug-evidence.zip" | sha256sum -c
+          export PYTHONPATH=tools/qa TARVOKA_NATIVE_DEBUG_ARCHIVE="$W/debug-native.zip" TARVOKA_NATIVE_DEBUG_EVIDENCE="$W/debug-evidence.zip"
+          python -m unittest -v test_verify_godot43_release_native_evidence
+          python -O -m unittest -v test_verify_godot43_release_native_evidence
