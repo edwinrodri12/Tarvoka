@@ -5,6 +5,7 @@ on:
     paths:
       - 'tools/audit_api36_home_faction_row.py'
       - 'tools/audit_api36_safe_content_geometry.py'
+      - 'tools/audit_api36_safe_content_home_anchor.py'
       - 'tools/test_audit_api36_safe_content_geometry.py'
       - '.github/workflows/api36-home-faction-row-audit.yml'
   workflow_dispatch:
@@ -30,7 +31,7 @@ jobs:
           out="$RUNNER_TEMP/home-faction-row"
           mkdir -p "$out/input" "$out/evidence"
           git rev-parse HEAD > "$out/evidence/auditor-commit.txt"
-          sha256sum tools/audit_api36_home_faction_row.py tools/audit_api36_safe_content_geometry.py tools/test_audit_api36_safe_content_geometry.py .github/workflows/api36-home-faction-row-audit.yml > "$out/evidence/source.sha256"
+          sha256sum tools/audit_api36_home_faction_row.py tools/audit_api36_safe_content_geometry.py tools/test_audit_api36_safe_content_geometry.py tools/audit_api36_safe_content_home_anchor.py tools/audit_api36_home_footer_outline.py .github/workflows/api36-home-faction-row-audit.yml > "$out/evidence/source.sha256"
           python3 -m pip install opencv-python-headless==4.13.0.92 numpy==2.3.5 Pillow==12.3.0
           fetch() {
             curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$1/zip" -o "$out/input/$2.zip"
@@ -53,6 +54,23 @@ jobs:
           if python3 tools/audit_api36_home_faction_row.py "$out/input/clipped.zip" --clipped "$out/input/original.zip" > "$out/evidence/negative-swap.txt" 2>&1; then exit 1; fi
           grep -F 'Archive SHA mismatch' "$out/evidence/negative-swap.txt"
           python3 tools/test_audit_api36_safe_content_geometry.py "$out/input/original.zip" | tee "$out/evidence/geometry-host-fixtures.json"
+          fetch 16792527895 safe-geometry 1e0d807ec2217356810719ab1c90c7a6da4f5f9288439762f89d08f16b1f92f1
+          fetch 16792945973 safe-apk 4d48e1726b64c7b96207e99faa917303649b9f7e35cf884f6d16a8308468447d
+          unzip -q "$out/input/safe-geometry.zip" -d "$out/geometry"
+          python3 tools/audit_api36_safe_content_geometry.py "$out/input/safe-geometry.zip" "$out/input/safe-apk.zip" "$out/input/original.zip" --runtime-sha 1e0d807ec2217356810719ab1c90c7a6da4f5f9288439762f89d08f16b1f92f1 --apk-archive-sha 4d48e1726b64c7b96207e99faa917303649b9f7e35cf884f6d16a8308468447d > "$out/evidence/real-safe-geometry.json"
+          python3 tools/audit_api36_safe_content_home_anchor.py "$out/input/safe-geometry.zip" "$out/input/clipped.zip" "$out/geometry/android" > "$out/evidence/real-home-anchor.json"
+          python3 - "$out" <<'PY'
+          import json,sys
+          from pathlib import Path
+          p=Path(sys.argv[1])/'evidence'
+          g=json.loads((p/'real-safe-geometry.json').read_text())
+          a=json.loads((p/'real-home-anchor.json').read_text())
+          assert g['geometry_pass'] and g['home_faction_row_pass'] and g['visible_rgb_changed_fraction']==0
+          assert a['proposed_visual_center']==[2107,72] and a['negative_fixtures']==2
+          assert all(r['footer_clearance_px']==18 for r in a['candidate'].values())
+          assert not g['battle_certified'] and not a['hitbox_certified'] and not a['production_approved']
+          print('PASS real home reflow and eight emblems; no tactical input or battle certification')
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
