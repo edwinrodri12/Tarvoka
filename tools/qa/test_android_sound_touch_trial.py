@@ -1,9 +1,12 @@
 import json
 from pathlib import Path
 import tempfile
+import subprocess
+import hashlib
 import unittest
 from PIL import Image, ImageDraw
-from android_sound_touch_trial import load_reference, point, parse_config, crop_delta
+from android_sound_touch_trial import load_reference, point, parse_config, crop_delta, settle_sound_install
+from android_battle_startup import settle_install
 
 
 class SoundTouchContract(unittest.TestCase):
@@ -63,6 +66,46 @@ class SoundTouchContract(unittest.TestCase):
         Image.new('RGB',(1140,540)).save(c)
         with self.assertRaises(ValueError):
             crop_delta(b,c,box)
+
+
+    def test_sound_startup_preserves_original_gate(self):
+        calls = []
+        def adb(*args, **kw):
+            calls.append((args, kw))
+            return b'All broadcast queues are idle!'
+        def string(*args):
+            return {('shell','pidof','test.game'):'',
+                    ('shell','getprop','sys.boot_completed'):'1',
+                    ('shell','getprop','init.svc.bootanim'):'stopped',
+                    ('shell','dumpsys','window','displays'):'mCurrentFocus=Window{home}'}[args]
+        digest = settle_sound_install(self.root,'test.game',adb,string,lambda _:None,settle_install)
+        self.assertEqual(calls, [(('shell','am','wait-for-broadcast-idle'),{'timeout':120})])
+        self.assertEqual(digest,hashlib.sha256((self.root/'startup-preflight.json').read_bytes()).hexdigest())
+        self.assertEqual(len(json.loads((self.root/'startup-preflight.json').read_text())['samples']),3)
+        self.assertEqual(json.loads((self.root/'sound-startup-wait.json').read_text())[0]['status'],'returned')
+
+    def test_sound_startup_timeout_still_fails(self):
+        calls = []
+        def adb(*args, **kw):
+            calls.append((args, kw))
+            raise subprocess.TimeoutExpired(args,kw['timeout'])
+        with self.assertRaises(subprocess.TimeoutExpired):
+            settle_sound_install(self.root,'test.game',adb,lambda *_:self.fail('sample after timeout'),lambda _:None,settle_install)
+        self.assertEqual(len(calls),1)
+        self.assertEqual(json.loads((self.root/'sound-startup-wait.json').read_text())[0]['status'],'timeout')
+        self.assertEqual(json.loads((self.root/'startup-preflight.json').read_text())['samples'],[])
+
+    def test_sound_startup_invalid_idle_or_focus_still_fails(self):
+        with self.assertRaisesRegex(ValueError,'broadcasts did not settle'):
+            settle_sound_install(self.root,'test.game',lambda *a,**k:b'Not idle',lambda *_:self.fail('sample before idle'),lambda _:None,settle_install)
+        def string(*args):
+            return {('shell','pidof','test.game'):'1234',
+                    ('shell','getprop','sys.boot_completed'):'1',
+                    ('shell','getprop','init.svc.bootanim'):'stopped',
+                    ('shell','dumpsys','window','displays'):'mCurrentFocus=Window{test.game}'}[args]
+        with self.assertRaisesRegex(ValueError,'did not stabilize'):
+            settle_sound_install(self.root,'test.game',lambda *a,**k:b'All broadcast queues are idle!',string,lambda _:None,settle_install)
+        self.assertEqual(len(json.loads((self.root/'startup-preflight.json').read_text())['samples']),12)
 
 
 if __name__ == '__main__':
