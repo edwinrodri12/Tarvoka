@@ -31,6 +31,13 @@ class BackCompatibilityTests(unittest.TestCase):
         self.assertIn(b"getOnBackPressedDispatcher().addCallback(this,",patched)
         self.assertEqual(patched.count(b"GodotApp.super.onBackPressed();"),1)
         self.assertEqual(patched.count(b"super.onCreate(savedInstanceState);"),1)
+        self.assertEqual(patched.count(b"public void onWindowFocusChanged(boolean hasFocus)"),1)
+        self.assertEqual(patched.count(b"super.onWindowFocusChanged(hasFocus);"),1)
+        self.assertIn(b"hasFocus && Build.VERSION.SDK_INT >= 36",patched)
+        self.assertIn(b"!hasWindowFocus() || isFinishing() || isDestroyed()",patched)
+        self.assertEqual(patched.count(b"controller.hide(android.view.WindowInsets.Type.statusBars());"),1)
+        self.assertEqual(patched.count(b"controller.show(android.view.WindowInsets.Type.navigationBars());"),1)
+        self.assertNotIn(b"postDelayed",patched)
         for bad in (patched,original.replace(b"super.onCreate(savedInstanceState);",b"other();")):
             with self.assertRaises(ValueError):bridge_activity(bad)
     def test_packaged_tree(self):
