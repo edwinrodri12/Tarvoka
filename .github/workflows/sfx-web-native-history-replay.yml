@@ -1,0 +1,105 @@
+name: TARVOKA immutable shared Web native phase replay
+on:
+  push:
+    branches: ['qa/sfx-web-native-history-20261214']
+    paths:
+      - '.github/workflows/sfx-web-native-history-replay.yml'
+      - 'tools/check_m02_studio.cjs'
+      - 'tools/audit_sfx_web_evidence.cjs'
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: tarvoka-sfx-native-history-replay
+  cancel-in-progress: false
+jobs:
+  exact-replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          repository: edwinrodri12/Tarvoka
+          run-id: '49215915698'
+          name: tarvoka-exact-audio-web-candidate
+          path: build/qa/archived-web
+      - name: Authenticate immutable export and retain original failure
+        shell: bash
+        run: |
+          set -euo pipefail
+          a=build/qa/archived-web
+          d=build/qa/native-history
+          mkdir -p "$d"/{tools,evidence}
+          (cd "$a" && sha256sum -c SHA256SUMS)
+          test "$(cat "$a/source-commit.txt")" = 6e5966394881074c77cd374d7beb1428c6036a34
+          test "$(sha256sum "$a/site/index.pck" | cut -d' ' -f1)" = f4980294a336292c085bdaee6701e9951458f5cc8cee6d6b90326cef063847b0
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          a=Path('build/qa/archived-web')
+          m=json.loads((a/'site/studio-version.json').read_text())
+          assert m['source_commit']=='6e5966394881074c77cd374d7beb1428c6036a34'
+          assert m['bundle_sha256']=='f4980294a336292c085bdaee6701e9951458f5cc8cee6d6b90326cef063847b0'
+          assert m['m02_revision']=='1.4.6'
+          assert m['m02_source_sha256']=='7d81255fb1b295ceae83299aafa8b543d9040aa9301d4aa2b203be16bd76312d'
+          p=json.loads((a/'sfx-web-pack.json').read_text())
+          assert p['count']==67 and p['loops']==18 and p['pcm_bytes']==3352912
+          PY
+          cp "$a/tools/check_a08_shared_webgl.cjs" "$d/tools/"
+          for f in check_m02_studio.cjs audit_sfx_web_evidence.cjs studio_sfx_web_probe.cjs studio_sfx_web_worklet.cjs; do
+            cp "tools/$f" "$d/tools/$f"
+            cmp "tools/$f" "$d/tools/$f"
+          done
+          cp "$a/source-commit.txt" "$a/site/studio-version.json" "$a/sfx-web-pack.json" "$d/evidence/"
+          cp "$a/evidence/m02-impact-gate-failure.json" "$d/evidence/original-failure.json"
+          git rev-parse HEAD > "$d/evidence/qa-source-commit.txt"
+          (cd "$d" && sha256sum tools/*.cjs > evidence/qa-source.sha256)
+          npm install --no-save playwright-core pngjs
+          test -x /usr/bin/google-chrome
+          node "$d/tools/check_m02_studio.cjs" --self-test
+          node "$d/tools/audit_sfx_web_evidence.cjs" --self-test
+      - name: Real native desktop and touch phase and audio evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          a=build/qa/archived-web
+          d=build/qa/native-history
+          export EXPECTED_SOURCE=6e5966394881074c77cd374d7beb1428c6036a34
+          export EXPECTED_BUNDLE=f4980294a336292c085bdaee6701e9951458f5cc8cee6d6b90326cef063847b0
+          export EXPECTED_M02_REVISION=1.4.6
+          export EXPECTED_M02_SOURCE=7d81255fb1b295ceae83299aafa8b543d9040aa9301d4aa2b203be16bd76312d
+          export M02_MANIFEST="$PWD/$a/site/studio-version.json"
+          export M02_STUDIO_BASE=http://127.0.0.1:8142/
+          export M02_EVIDENCE_DIR="$d/evidence"
+          python3 -m http.server 8142 --bind 127.0.0.1 --directory "$a/site" > "$d/evidence/http.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 20); do curl -fsS "$M02_STUDIO_BASE/studio-version.json" >/dev/null && break; sleep 1; done
+          node "$d/tools/check_m02_studio.cjs" --audio-only 2>&1 | tee "$d/evidence/browser.log"
+          grep -F 'PASS M02 WEB AUDIO:' "$d/evidence/browser.log"
+          node "$d/tools/audit_sfx_web_evidence.cjs" "$M02_EVIDENCE_DIR" "$M02_MANIFEST" > "$d/evidence/independent-audio-replay.json"
+          (cd "$a" && sha256sum -c SHA256SUMS)
+          (cd "$d" && sha256sum -c evidence/qa-source.sha256)
+      - name: Preserve evidence even on failure
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          d=build/qa/native-history/evidence
+          if test -d "$d"; then
+            (cd "$d" && find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS && sha256sum -c SHA256SUMS)
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-immutable-web-native-history
+          path: build/qa/native-history/
+          if-no-files-found: warn
+          retention-days: 14
