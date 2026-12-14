@@ -48,6 +48,33 @@ func _verify_menu(menu: Control,safe: Rect2,viewport: Rect2) -> void:
             assert(safe.grow(0.05).encloses(bounds),"Unsafe fixed menu control "+str(menu.name)+" "+str(button.name)+" "+str(bounds))
     print("SAFE_MENU "+str(menu.name)+" controls="+str(buttons.size())+" area="+str(safe))
 
+func _verify_no_margin_feedback(safe: Rect2, viewport: Rect2) -> void:
+    # Actual Godot control deliberately receives the oversize allocations
+    # observed in the failed API36 Factions route. The inset is always
+    # calculated from the stable viewport, never the panel's current size.
+    var panel := PanelContainer.new()
+    root.add_child(panel)
+    var style := StyleBoxFlat.new()
+    style.set_content_margin_all(12.0)
+    panel.add_theme_stylebox_override("panel",style)
+    panel.position=Vector2.ZERO
+    var expected: float=12.0+ceilf(viewport.end.y-safe.end.y)
+    var shared: StyleBox=null
+    for height in [2035.0,1624.0,1213.0,802.0,720.0,2035.0]:
+        panel.size=Vector2(1520.0,height)
+        assert(SafeLayout.apply(panel,safe))
+        var current: StyleBox=panel.get_theme_stylebox("panel")
+        assert(is_equal_approx(current.get_margin(SIDE_BOTTOM),expected),
+            "Transient root size inflated safe margin: "+str(height))
+        if shared!=null:
+            assert(shared==current,"Transient allocation rebuilt safe style")
+        shared=current
+        assert(SafeLayout.extent(panel).is_equal_approx(safe.size))
+    SafeLayout.clear(panel)
+    assert(panel.get_theme_stylebox("panel")==style)
+    panel.queue_free()
+    print("PASS stable viewport margins ignore all six transient root allocations")
+
 func _run() -> void:
     create_timer(90.0).timeout.connect(_watchdog)
     if not Storage.begin("safe_menu_content"):
@@ -66,6 +93,8 @@ func _run() -> void:
     var viewport:=Rect2(0,0,1520,720)
     var safe_bottom: Rect2=Mapper.project(Rect2(0,0,2280,1080),Rect2(0,0,2280,1014),viewport)
     var safe_cutout: Rect2=Mapper.project(Rect2(0,0,2280,1080),Rect2(60,24,2190,1014),viewport)
+    _verify_no_margin_feedback(safe_bottom,viewport)
+    await _settle()
     for menu in menus:
         for other in menus:
             other.hide()
@@ -90,6 +119,32 @@ func _run() -> void:
         assert(SafeLayout.extent(menu).is_equal_approx(viewport.size))
         assert(main.board.state==baseline)
     print("PASS eight opaque menus retain full viewport and safe fixed/scroll control geometry at bottom and asymmetric cutouts")
+    # Exercise the actual navigation path that exposed transient oversized
+    # roots on Android, applying the same viewport at every transition frame.
+    main._show_home_menu()
+    await _settle()
+    assert(main.apply_safe_menu_viewport_rect(safe_bottom))
+    main._prepare_skirmish()
+    for i in range(10):
+        main.apply_safe_menu_viewport_rect(safe_bottom)
+        await process_frame
+    _verify_menu(main.skirmish_setup,safe_bottom,viewport)
+    main._open_faction_selection()
+    for i in range(10):
+        main.apply_safe_menu_viewport_rect(safe_bottom)
+        await process_frame
+    _verify_menu(main.faction_selector,safe_bottom,viewport)
+    main._cancel_faction_selection()
+    for i in range(10):
+        main.apply_safe_menu_viewport_rect(safe_bottom)
+        await process_frame
+    _verify_menu(main.skirmish_setup,safe_bottom,viewport)
+    main._back_from_skirmish()
+    await _settle()
+    _verify_menu(main.home_menu,safe_bottom,viewport)
+    assert(main.board.state==baseline)
+    print("PASS actual Home Skirmish Factions transition retains stable safe viewport")
+    main.clear_safe_menu_viewport_rect()
     for menu in menus:
         menu.hide()
     await _settle()

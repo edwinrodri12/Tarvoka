@@ -187,9 +187,12 @@ def run(apk,reference,out,*,cancel_with_back=False,edge=False,expected_sdk="33",
         def guard(name,expected):
             checkpoints[name]=unchanged(out,name,expected)
         original=launch("initial")
+        # Use the existing strict two-frame gate before reading menus.
+        # In the failed run the engine was still starting when menu wait
+        # expired, and the pre-route slot inventory was empty.
+        home=frame("launch",original)
         if safe_menu_proof:
             menu_proof.run_routes(out,original,component)
-        home=frame("launch",original)
         tap("home",original)
         frame("battle-initial",original,home,True)
         tap("end_initial",original)
