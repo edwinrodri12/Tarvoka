@@ -1,0 +1,114 @@
+name: TARVOKA exact unified APK multi-turn lifecycle and manual slot
+on:
+  push:
+    branches: ['qa/api36-unified-lifecycle-20261214']
+    paths:
+      - 'tools/qa/android_unified_lifecycle.py'
+      - '.github/workflows/api36-unified-lifecycle.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  lifecycle:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Authenticate immutable APK, source and actual control templates
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p lifecycle-input evidence
+          fetch() {
+            curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$1/zip" -o "$RUNNER_TEMP/$2.zip"
+            printf '%s  %s\n' "$3" "$RUNNER_TEMP/$2.zip" | sha256sum -c -
+            unzip -tq "$RUNNER_TEMP/$2.zip"
+          }
+          fetch 16800910305 apk 6a761c620fba7fe41aa50af38d9cee2ffd6b29380d509c54a0bdc44107ce3a2e
+          fetch 16802265852 history 343b2bdcf5d31c4c7b2200ee583f7958243a2f101e089cf68f90a55ccd0469c3
+          fetch 16712353406 command c2f54229a61c11096df7b9b9d4f0d776570a87d724d2972fbfd80b59b828c689
+          unzip -q "$RUNNER_TEMP/apk.zip" -d lifecycle-input
+          (cd lifecycle-input && sha256sum -c apk.sha256 && sha256sum -c battle-reference.sha256 && sha256sum -c pending-reference.sha256)
+          test "$(cat lifecycle-input/source_commit.txt)" = d1424add7fed7a0fb797458dbc6b39fd85157a3f
+          git worktree add --detach "$RUNNER_TEMP/original" d1424add7fed7a0fb797458dbc6b39fd85157a3f
+          python3 "$RUNNER_TEMP/original/tools/qa/android_source_manifest.py" verify lifecycle-input/main-source.sha256 --root "$RUNNER_TEMP/original"
+          git diff --name-only d1424add7fed7a0fb797458dbc6b39fd85157a3f HEAD > evidence/harness-delta.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          assert set(Path("evidence/harness-delta.txt").read_text().splitlines())=={"tools/qa/android_unified_lifecycle.py",".github/workflows/api36-unified-lifecycle.yml"}
+          PY
+          cp lifecycle-input/{source_commit.txt,main-source.sha256,apk.sha256,battle-reference.sha256} evidence/
+          git rev-parse HEAD > evidence/harness-commit.txt
+          sha256sum tools/qa/android_unified_lifecycle.py tools/qa/android_active_battle_lifecycle.py tools/qa/android_nav_visible_guard.py > evidence/harness.sha256
+          python3 -m pip install Pillow==11.3.0
+          python3 -m py_compile tools/qa/android_unified_lifecycle.py
+          python3 tools/qa/android_nav_visible_guard.py --self-test
+          PYTHONPATH=tools/qa python3 - "$RUNNER_TEMP" <<'PY' | tee evidence/control-template-tests.txt
+          import io,sys,zipfile
+          from pathlib import Path
+          from PIL import Image
+          import android_unified_lifecycle as a
+          p=Path(sys.argv[1]);t=a.templates(p/"history.zip",p/"command.zip")
+          with zipfile.ZipFile(p/"history.zip") as h,zipfile.ZipFile(p/"command.zip") as c:
+              home=h.read(a.P+"launch.png");battle=h.read(a.P+"battle-baseline.png")
+              pairs=[("home",home),("end_initial",h.read(a.P+"end_initial-before.png")),("menu_after_first",battle),("save",c.read("android/save-before-tap.png")),("resume",c.read("android/resume-before-tap.png"))]
+              for name,raw in pairs:
+                  assert a.guard_frame(raw,name,t,1014)["exact_template"]
+                  print("PASS exact archived control",name)
+              def reject(name,fn):
+                  try:fn()
+                  except ValueError as exc:print("PASS reject",name,str(exc))
+                  else:raise AssertionError(name)
+              reject("wrong screen",lambda:a.guard_frame(battle,"home",t,1014))
+              reject("wrong bar",lambda:a.guard_frame(home,"home",t,1000))
+              im=a.image(home);im.putpixel((2000,50),(0,0,0))
+              buf=io.BytesIO();im.save(buf,format="PNG")
+              reject("changed control",lambda:a.guard_frame(buf.getvalue(),"home",t,1014))
+              reject("home instead of save",lambda:a.guard_frame(home,"save",t,1014))
+          PY
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - name: Actual three turns, manual save and repeated hot recovery
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: python3 tools/qa/android_unified_lifecycle.py lifecycle-input/TARVOKA-playable-emulator-qa.apk lifecycle-input/battle-reference.json "$RUNNER_TEMP/history.zip" "$RUNNER_TEMP/command.zip" evidence/android
+      - name: Check exact manual and automatic slot receipts
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          p=Path("evidence/android")
+          r=json.loads((p/"unified-lifecycle-receipt.json").read_text())
+          assert r["status"]=="PASS" and len(r["actions"])==8 and all(a["completed"] for a in r["actions"].values())
+          assert r["original_pid"]!=r["cold_pid"] and [c["background_seconds"] for c in r["cycles"]]==[3,15,45]
+          assert all(c["status"]=="PASS" and c["pid"]==r["original_pid"] for c in r["cycles"])
+          assert len(r["checkpoints"])==10 and len(r["saves"])==4
+          for name,digest in {**r["checkpoints"],**r["saves"]}.items():
+              assert hashlib.sha256((p/(name+".json")).read_bytes()).hexdigest()==digest
+          assert r["hardware_certified"] is False and r["production_approved"] is False
+          print("PASS three legal turns and repeated manual/auto slot preservation")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unified-lifecycle-evidence
+          path: evidence/
+          retention-days: 14
