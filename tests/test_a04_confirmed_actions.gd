@@ -121,6 +121,56 @@ func _ai_turn_regression()->void:
         view.free()
         board.free()
 
+# Use a real authoritative movement with controlled public projection.
+# Only an adjacent enemy move with BOTH endpoints public may animate.
+func _fog_regression()->void:
+    var origin:=Vector2i(3,2)
+    var target:=Vector2i(4,2)
+    var baseline:Dictionary=Session.start([Roles.make_unit("enemy_a04",1,origin,"ucav"),Roles.make_unit("observer",0,Vector2i(1,2),"line")],plain(),1)
+    var moved:Dictionary=Session.move(baseline,"enemy_a04",target)
+    check(moved.get("valid",false),"fog fixture actual authoritative move")
+    if not moved.get("valid",false):
+        return
+    moved["action"]="move"
+    moved["unit_id"]="enemy_a04"
+    moved["destination"]=target
+    var current:Dictionary=moved["state"]
+    var original:Dictionary=current.duplicate(true)
+    for mask in range(4):
+        var cells:Dictionary={}
+        for x in range(Rules.WIDTH):
+            for y in range(Rules.HEIGHT):
+                cells[Vector2i(x,y)]={"kind":"plain","seen":true,"visible":true}
+        cells[origin]["visible"]=(mask&1)!=0
+        cells[target]["visible"]=(mask&2)!=0
+        var old:=fixture(baseline,cells)
+        var captured:=Actions.capture(old,baseline,{"kind":"move","unit_id":"enemy_a04","cell":target},0,true)
+        var receipt:=Actions.seal_ai(captured,{"kind":"move","unit_id":"enemy_a04","result":moved},current)
+        var effects:=Actions.consume_ai(receipt,current,old,true)
+        var entries:Array=effects.get("actions",[])
+        check(entries.size()==(1 if mask==3 else 0),"public movement mask %d"%mask)
+        check(receipt.is_empty(),"fog receipt retired")
+        old.free()
+        if mask!=3 or entries.size()!=1:
+            continue
+        var fresh:=fixture(current,cells)
+        var d:=fresh.get_node(Actions.DRIVER) as Actions
+        var actor:=Actions.public_actor(fresh,"enemy_a04")
+        check(actor!=null,"public destination has model")
+        if actor!=null:
+            var rest:Vector3=actor.position
+            check(d.play(entries[0]),"both endpoints public: playback accepted")
+            d.advance(0.2)
+            check(actor.position.x<rest.x,"public movement interpolates")
+            d.advance(1.0)
+            check(actor.position.is_equal_approx(rest),"public movement restores")
+            # Reusing the same event after the origin falls into fog must
+            # not reveal its stored coordinates.
+            cells[origin]["visible"]=false
+            check(not d.play(entries[0]),"origin hidden at refresh: playback refused")
+        fresh.free()
+    check(current==original,"public presentation does not alter state")
+
 func _run()->void:
     var cells:Dictionary={}
     for x in range(Rules.WIDTH):
@@ -264,6 +314,7 @@ func _run()->void:
     check(not board.is_connected("tactical_action_committed",view._record_a04_ai_action),"signal disconnected")
     view.free()
     board.free()
+    _fog_regression()
     await _ai_turn_regression()
     if failures==0:
         print("PASS A04 CONFIRMED PUBLIC ACTIONS AND LIVE MAP")
