@@ -99,7 +99,7 @@ def run(apk,reference,out,*,cancel_with_back=False):
     qemu=[qa.string("shell","getprop",p) for p in ("ro.kernel.qemu","ro.boot.qemu")]
     abis=qa.string("shell","getprop","ro.product.cpu.abilist")
     sdk=qa.string("shell","getprop","ro.build.version.sdk")
-    qa.require("1" in qemu and "x86_64" in abis.split(",") and sdk=="33","Refusing non-QA emulator")
+    qa.require("1" in qemu and "x86_64" in abis.split(",") and sdk==qa.expected_qa_sdk(),"Refusing non-QA emulator")
     packages=qa.string("shell","pm","list","packages",qa.PKG)
     qa.require("package:"+qa.PKG not in packages.splitlines(),"Refusing existing package")
     (out/"device.json").write_text(json.dumps(dict(qemu=qemu,abis=abis,sdk=sdk,initial_packages=packages)))

@@ -12,7 +12,7 @@ import subprocess
 from pathlib import Path
 
 from check_android_menu_identity import check, layout_target, SETTINGS_LAYOUTS
-from android_qa_focus import foreground_component
+from android_qa_focus import foreground_component, expected_qa_sdk
 
 PACKAGE = 'com.edwinrodri12.tarvoka.playableqa'
 POINTS = {'home': (456, 750), 'settings': (2160, 60)}
@@ -80,7 +80,7 @@ def touch(directory, target, expected, run=adb, *, system_back=False, settings_l
     qemu = [run('shell', 'getprop', key).decode().strip()
             for key in ('ro.kernel.qemu', 'ro.boot.qemu')]
     require('1' in qemu and 'x86_64' in run('shell', 'getprop', 'ro.product.cpu.abilist').decode().strip().split(',')
-            and run('shell', 'getprop', 'ro.build.version.sdk').decode().strip() == '33',
+            and run('shell', 'getprop', 'ro.build.version.sdk').decode().strip() == expected_qa_sdk(),
             'Refusing non-QA emulator')
     capture_focus(directory, prefix + '-before', expected, run)
     path = directory / (prefix + '.png')

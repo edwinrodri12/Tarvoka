@@ -1,8 +1,9 @@
-"""Strict foreground identity for TARVOKA's disposable API 33 QA emulator.
+"""Strict foreground identity for TARVOKA's disposable API 33 or explicitly selected API 36 QA emulator.
 
 Do not treat a package substring in an ANR, stale activity or second display
 as proof that the game is receiving input. This does not operate ADB.
 """
+import os
 import re
 
 PACKAGE = 'com.edwinrodri12.tarvoka.playableqa'
@@ -10,6 +11,15 @@ ACTIVITY = re.compile(r'^\s*(?:mResumedActivity|topResumedActivity|ResumedActivi
 WINDOW = re.compile(r'^\s*mCurrentFocus\s*=\s*(.*)$')
 COMPONENT = re.compile(r'(?<![\w.])' + re.escape(PACKAGE) + r'/([\w.$]+)(?![\w.$])')
 BLOCKED = re.compile(r'Application Not Responding|Application Error|ImmersiveModeConfirmation|Splash Screen|Starting Window|Keyguard', re.I)
+
+
+def expected_qa_sdk(value=None):
+    """Default historical profile remains API 33; API 36 must be explicit."""
+    if value is None:
+        value = os.environ.get("TARVOKA_QA_EXPECTED_SDK", "33")
+    if value not in ("33", "36"):
+        raise ValueError("Invalid QA SDK profile")
+    return value
 
 
 def foreground_component(activities, displays):

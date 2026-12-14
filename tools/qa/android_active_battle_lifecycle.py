@@ -19,7 +19,7 @@ from check_android_menu_transition import difference_fraction
 from android_battle_network import NetworkProof
 import android_battle_focus as focus_proof
 import android_battle_startup as startup_proof
-from android_qa_focus import background_component, foreground_component
+from android_qa_focus import background_component, foreground_component, expected_qa_sdk
 
 PKG = "com.edwinrodri12.tarvoka.playableqa"
 AUTO = "tarvoka_autosave_v1.json"
@@ -249,7 +249,7 @@ def run(apk, reference, out, network_mode="normal"):
     (out / "device-qemu.txt").write_text("\n".join(qemu))
     (out / "device-abis.txt").write_text(abis)
     (out / "device-sdk.txt").write_text(sdk)
-    require("1" in qemu and "x86_64" in abis.split(",") and sdk == "33", "Refusing non-QA emulator")
+    require("1" in qemu and "x86_64" in abis.split(",") and sdk == expected_qa_sdk(), "Refusing non-QA emulator")
     initial_packages = string("shell", "pm", "list", "packages", PKG)
     (out / "initial-packages.txt").write_text(initial_packages)
     require("package:" + PKG not in initial_packages.splitlines(), "Refusing existing package")
