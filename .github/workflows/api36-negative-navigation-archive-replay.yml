@@ -6,6 +6,7 @@ on:
       - 'tools/audit_api36_failed_edge_archive.py'
       - 'tools/audit_api36_platform_control_archive.py'
       - 'tools/audit_api36_bar_matrix_archive.py'
+      - 'tools/audit_api36_bar_matrix_v2_archive.py'
       - 'tools/audit_api36_systemui_gesture_evidence.py'
       - '.github/workflows/api36-negative-navigation-archive-replay.yml'
   workflow_dispatch:
@@ -33,7 +34,7 @@ jobs:
           out="$RUNNER_TEMP/api36-navigation-replay"
           mkdir -p "$out/input" "$out/evidence"
           git rev-parse HEAD > "$out/evidence/auditor-commit.txt"
-          sha256sum tools/audit_api36_failed_edge_archive.py tools/audit_api36_platform_control_archive.py tools/audit_api36_bar_matrix_archive.py tools/audit_api36_systemui_gesture_evidence.py .github/workflows/api36-negative-navigation-archive-replay.yml > "$out/evidence/source.sha256"
+          sha256sum tools/audit_api36_failed_edge_archive.py tools/audit_api36_platform_control_archive.py tools/audit_api36_bar_matrix_archive.py tools/audit_api36_bar_matrix_v2_archive.py tools/audit_api36_systemui_gesture_evidence.py .github/workflows/api36-negative-navigation-archive-replay.yml > "$out/evidence/source.sha256"
           fetch() {
             local id="$1" name="$2" sha="$3"
             curl --fail --silent --show-error --location --retry 2 \
@@ -49,6 +50,7 @@ jobs:
           fetch 16776806688 platform-normal eeffa210a9bf549da3265575e5d199f04b209b3e4c240e9df624aa29b40fb64f
           fetch 16781820726 platform-pair 689fa7f11d101139d774053cf2590698e5d34a7b245a132a73a5d3f5fdeea755
           fetch 16779718615 bar-matrix 36c4fd661c70486028ad1de21c9cbde6d6d0d8cd3c3c99a5c3440ae4fe6bab3a
+          fetch 16782752032 bar-matrix-v2 da07ee2fa199611ec5ce58267fd639a38856110886abe2290d6e71965cc2cbbd
           fetch 16782039974 counterbalanced 3a3c7ec01612d51a2d8276a733f458eb81e101d8e32140df0a8b384e90548987
           python3 tools/audit_api36_systemui_gesture_evidence.py "$out/input/counterbalanced.zip" > "$out/evidence/systemui-gesture.json"
           python3 tools/audit_api36_failed_edge_archive.py "$out/input/left.zip" "$out/input/right.zip" > "$out/evidence/game-failed.json"
@@ -56,6 +58,7 @@ jobs:
           python3 tools/audit_api36_platform_control_archive.py "$out/input/platform-normal.zip" > "$out/evidence/platform-normal.json"
           python3 tools/audit_api36_platform_control_archive.py "$out/input/platform-pair.zip" > "$out/evidence/platform-pair.json"
           python3 tools/audit_api36_bar_matrix_archive.py "$out/input/bar-matrix.zip" > "$out/evidence/bar-matrix.json"
+          python3 tools/audit_api36_bar_matrix_v2_archive.py "$out/input/bar-matrix-v2.zip" > "$out/evidence/bar-matrix-v2.json"
           python3 - "$out" <<'PY'
           import json, sys
           from pathlib import Path
@@ -80,14 +83,18 @@ jobs:
           modes = ['normal','status-hidden','navigation-hidden','immersive']
           assert [matrix['observations'][m]['dispatches'] for m in modes] == [0,1,0,0]
           assert [matrix['observations'][m]['relaunches'] for m in modes] == [1,0,0,0]
-          for receipt in (platform, normal, pair, matrix):
+          v2 = json.loads((root/'evidence/bar-matrix-v2.json').read_text())
+          assert v2['matrix_valid'] is True and v2['valid_trials'] == 8
+          assert v2['visible_deliveries'] == 4 and v2['hidden_deliveries'] == 0
+          assert v2['universal_platform_causality_proven'] is False
+          for receipt in (platform, normal, pair, matrix, v2):
               assert receipt['game_certified'] is False and receipt['hardware_certified'] is False
           sysui = json.loads((root/'evidence/systemui-gesture.json').read_text())
           assert len(sysui['trials']) == 8
           assert [r['system_dispatches'] for r in sysui['trials']] == [1,1,0,0,0,0,1,1]
           assert [r['gesture']['disabled'] for r in sysui['trials']] == [False,False,True,True,True,True,False,False]
           assert sysui['game_certified'] is False and sysui['hardware_certified'] is False
-          print('PASS seven exact archives; four SystemUI-disabled gestures, four delivered; game remains uncertified')
+          print('PASS eight exact archives; two independent valid native matrices agree; historical failure retained; game remains uncertified')
           PY
           # Negatives must be rejected, never treated as successful navigation.
           if python3 tools/audit_api36_failed_edge_archive.py "$out/input/right.zip" "$out/input/left.zip" > "$out/evidence/negative-swap.txt" 2>&1; then exit 1; fi
@@ -102,6 +109,12 @@ jobs:
           if python3 tools/audit_api36_bar_matrix_archive.py "$out/input/matrix-mutated.zip" > "$out/evidence/negative-matrix-mutation.txt" 2>&1; then exit 1; fi
           grep -F 'Archive SHA mismatch' "$out/evidence/negative-matrix-foreign.txt"
           grep -F 'Archive SHA mismatch' "$out/evidence/negative-matrix-mutation.txt"
+          if python3 tools/audit_api36_bar_matrix_v2_archive.py "$out/input/bar-matrix.zip" > "$out/evidence/negative-v2-foreign.txt" 2>&1; then exit 1; fi
+          cp "$out/input/bar-matrix-v2.zip" "$out/input/v2-mutated.zip"
+          printf x >> "$out/input/v2-mutated.zip"
+          if python3 tools/audit_api36_bar_matrix_v2_archive.py "$out/input/v2-mutated.zip" > "$out/evidence/negative-v2-mutation.txt" 2>&1; then exit 1; fi
+          grep -F 'Archive SHA mismatch' "$out/evidence/negative-v2-foreign.txt"
+          grep -F 'Archive SHA mismatch' "$out/evidence/negative-v2-mutation.txt"
           python3 - "$out" <<'PY' | tee "$out/evidence/systemui-negatives.txt"
           import sys, zipfile
           from pathlib import Path
