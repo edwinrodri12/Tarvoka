@@ -30,6 +30,17 @@ jobs:
             curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$RUNNER_TEMP/$name.zip"
           done
           python3 tools/audit_api36_back_payload_delta.py --previous "$RUNNER_TEMP/previous.zip" --back "$RUNNER_TEMP/back.zip" --out evidence/payload-delta.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          result=json.loads(Path("evidence/payload-delta.json").read_text())
+          audio=result["audio_pcm"]
+          assert audio["clips_verified"]==12 and audio["pcm_identical"] is True
+          assert audio["serialized_resource_parity"]["resources_normalized_identical"]==12
+          assert audio["serialized_resource_parity"]["remaps_normalized_identical"]==12
+          assert result["runtime_certified"] is False and result["production_approved"] is False
+          print("PASS decoded PCM and exact identifier-only serialization parity in final receipt")
+          PY
           sha256sum tools/audit_api36_back_payload_delta.py tools/test_audit_api36_back_payload_delta.py tools/audit_android_audio_package.py .github/workflows/api36-back-payload-replay.yml tools/audit_api36_bundle_payload.py tools/audit_android_release_bundle.py tools/prepare_api36_release_back.py tools/prepare_android_api36_x86.py tools/prepare_android_api36_lab.py > evidence/source.sha256
       - uses: actions/upload-artifact@v4
         if: always()
