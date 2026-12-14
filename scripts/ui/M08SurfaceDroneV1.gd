@@ -173,6 +173,7 @@ static func _duct(sides:int)->ArrayMesh:
     var t:=SurfaceTool.new()
     t.begin(Mesh.PRIMITIVE_TRIANGLES)
     t.set_smooth_group(-1)
+    var inspection:bool=sides==24
     var section:PackedVector2Array=PackedVector2Array([
         Vector2(.125,-.10),Vector2(.149,-.10),Vector2(.155,-.094),
         Vector2(.155,.094),Vector2(.149,.10),Vector2(.125,.10)])
@@ -191,6 +192,9 @@ static func _duct(sides:int)->ArrayMesh:
             var v3:=Vector3(cos(a)*q.x,sin(a)*q.x,q.y)
             var delta:Vector2=q-p
             var out:=Vector3(cos(mid)*delta.y,sin(mid)*delta.y,-delta.x)
+            if inspection:
+                # Smooth circumference, retain the edges of each ring band.
+                t.set_smooth_group(j)
             _face(t,v0,v1,v2,out,false)
             _face(t,v0,v2,v3,out,false)
     t.generate_normals()
@@ -205,11 +209,15 @@ static func _effect_mesh(kind:String,sides:int)->ArrayMesh:
     if _meshes.has(key):
         return _meshes[key] as ArrayMesh
     var smoke:bool=kind=="smoke"
+    var inspection_fire:bool=kind=="inspection_fire"
     var heights:Array[float]=[0.0,.10,.24,.40,.54]
     var radii:Array[float]=[.035,.105,.14,.105,.045]
     if not smoke:
         heights.assign([0.0,.045,.12,.22])
         radii.assign([.055,.082,.048,.006])
+    if inspection_fire:
+        heights.assign([0.0,.038,.085,.145,.22])
+        radii.assign([.040,.069,.058,.031,.004])
     var rings:Array[PackedVector3Array]=[]
     for j in range(heights.size()):
         var ring:PackedVector3Array=PackedVector3Array()
@@ -217,11 +225,14 @@ static func _effect_mesh(kind:String,sides:int)->ArrayMesh:
             var a:float=TAU*float(i)/float(sides)
             var radius:float=radii[j]*(1.0+.12*cos(3.0*a+float(j)*.8))
             var drift:float=.075*heights[j]/heights.back() if smoke else .025*heights[j]/heights.back()
+            if inspection_fire:
+                drift=.043*pow(heights[j]/heights.back(),1.35)
+                radius*=1.0+.10*sin(2*a+float(j)*1.1)
             ring.append(Vector3(cos(a)*radius+drift,heights[j],sin(a)*radius))
         rings.append(ring)
     var t:=SurfaceTool.new()
     t.begin(Mesh.PRIMITIVE_TRIANGLES)
-    t.set_smooth_group(0 if smoke else -1)
+    t.set_smooth_group(0 if smoke or inspection_fire else -1)
     for j in range(rings.size()-1):
         for i in range(sides):
             var k:int=(i+1)%sides
@@ -516,6 +527,37 @@ static func _inspection_finish(ship:Node3D,faction:int)->void:
     lens.material_override=optical
     _box(sensor,"LenteAuxiliar",Vector3(.064,.091,-.065),Vector3(.038,.039,.018),optical)
     _box(sensor,"Visera",Vector3(0,.138,-.04),Vector3(.17,.018,.075),steel)
+    # Inspection-only trim and fasteners are seated on existing surfaces.
+    # Keep the same approved overall dimensions and moving pivots.
+    for side in [-1,1]:
+        var sign_side:float=float(side)
+        var prop:=ship.get_node("Propulsor_%d"%side) as Node3D
+        var casing:=prop.get_node("Carenado") as MeshInstance3D
+        casing.material_override=steel
+        # Thin contrasting lip is a material accent on the existing ring,
+        # not a change to the aperture or rotor.
+        var rotor:=prop.get_node("Rotor") as Node3D
+        (rotor.get_node("Eje") as MeshInstance3D).material_override=graphite
+        for i in range(3):
+            (rotor.get_node("Pala%d"%i) as MeshInstance3D).material_override=steel
+        _mount_box(ship,"TiraCubierta_%d"%side,sign_side*.315,-.16,.022,.23,.009,graphite)
+        _mount_box(ship,"TapaLateral_%d"%side,sign_side*.215,.57,.065,.075,.011,steel)
+        # Small contrasting mounts at the existing sensor head.
+        _box(sensor,"MarcoOptico_%d"%side,Vector3(sign_side*.061,.09,-.066),Vector3(.014,.045,.018),steel)
+    # Caps are chamfered without changing their support footprint.
+    for label in ["TapaServicioProa","TapaServicioCentral","TapaServicioPopa_-1","TapaServicioPopa_1"]:
+        var cover:=ship.get_node(label) as MeshInstance3D
+        var size:Vector3=(cover.mesh as BoxMesh).size
+        var h:float=size.y*.5
+        var w:float=size.x*.5
+        var z:float=size.z*.5
+        var bevel:float=minf(.006,h*.4)
+        var cap_rings:Array[PackedVector3Array]=[
+            _ring(-z,w*.85,-h+bevel,h-bevel),
+            _ring(-z+bevel,w,-h,h),
+            _ring(z-bevel,w,-h,h),
+            _ring(z,w*.85,-h+bevel,h-bevel)]
+        cover.mesh=_loft("inspection-cover:"+label,cap_rings)
     var damage:=ship.get_node("Dano") as Node3D
     var smoke:=damage.get_node("Humo") as Node3D
     var flame:=damage.get_node("Fuego") as Node3D
@@ -557,9 +599,10 @@ static func _inspection_finish(ship:Node3D,faction:int)->void:
     var ember:StandardMaterial3D=(flame.get_node("Lengua") as MeshInstance3D).material_override
     ember.emission_enabled=true
     ember.emission=Color("#f5a33a")
-    ember.emission_energy_multiplier=.35
+    ember.emission_energy_multiplier=.20
+    (flame.get_node("Lengua") as MeshInstance3D).mesh=_effect_mesh("inspection_fire",12)
     for i in range(2):
-        var tongue:=_part(flame,"Llama_%d"%i,_effect_mesh("flame",8),ember,Vector3(.055*float(i*2-1),0,.035))
+        var tongue:=_part(flame,"Llama_%d"%i,_effect_mesh("inspection_fire",8),ember,Vector3(.055*float(i*2-1),0,.035))
         tongue.scale=Vector3(.62,.70 if i==0 else .52,.62)
         tongue.rotation.y=.8*float(i+1)
     var wreck:Node3D=_group(damage,"Restos")
@@ -574,13 +617,13 @@ static func _inspection_finish(ship:Node3D,faction:int)->void:
     for i in range(2):
         var piece:=_box(wreck,"Fragmento_%d"%i,Vector3(-.04+.07*i,hatch_y+.016,.56+.045*i),Vector3(.047,.035,.058),exposed)
         piece.rotation.y=.35*float(i*2-1)
-    ship.set_meta("m08_inspection_finish","1.4")
+    ship.set_meta("m08_inspection_finish","1.5")
 
 static func build(faction:int=-1,detail:int=8)->Node3D:
     var lod:int=6 if detail<8 else (8 if detail<13 else 13)
     var root:=Node3D.new()
     root.name="Modelo3D_M08"
-    root.set_meta("m08_art_revision","1.4" if lod==13 else "1.2")
+    root.set_meta("m08_art_revision","1.5" if lod==13 else "1.2")
     root.set_meta("m08_lod",lod)
     var ship:Node3D=_group(root,"Buque")
     var hull_mat:=_mat(Color.WHITE,.79,.28)
@@ -617,7 +660,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
         _mount_box(ship,"Luz_%d"%side,s*.27,.31,.05,.06,.025,amber)
         _box(ship,"Protector_%d"%side,Vector3(s*.475,.13,.17),Vector3(.045,.08,.68),dark)
         var prop:Node3D=_group(ship,"Propulsor_%d"%side,Vector3(s*.23,.055,1.09))
-        _part(prop,"Carenado",_duct(16 if lod==13 else 12),steel)
+        _part(prop,"Carenado",_duct(24 if lod==13 else 12),steel)
         var rotor:Node3D=_group(prop,"Rotor",Vector3(0,0,.045))
         var hub:MeshInstance3D=_cyl(rotor,"Eje",Vector3.ZERO,.035,.045,8,dark)
         hub.rotation.x=PI*.5
