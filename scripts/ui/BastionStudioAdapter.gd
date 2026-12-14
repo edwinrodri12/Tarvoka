@@ -7008,7 +7008,10 @@ func _update_camera() -> void:
     super._update_camera()
     if _role=="ucav" and is_instance_valid(camera) and is_instance_valid(preview):
         var aspect_a04:float=float(preview.size.x)/maxf(1.0,float(preview.size.y))
-        var height_a04:float=maxf(5.5,6.7/maxf(0.1,aspect_a04))
+        # Portrait wreck at yaw 200 reached x=346.84/350 in native CI.
+        # Reserve additional width on narrow viewports without shrinking landscape.
+        var envelope_a04:float=lerpf(7.1,6.7,smoothstep(0.60,1.0,aspect_a04))
+        var height_a04:float=maxf(5.5,envelope_a04/maxf(0.1,aspect_a04))
         camera.size=height_a04*(aspect_a04 if camera.keep_aspect==Camera3D.KEEP_WIDTH else 1.0)/maxf(0.65,_zoom)
     if _role=="submarine" and is_instance_valid(camera) and is_instance_valid(preview):
         var aspect_m06 := float(preview.size.x)/maxf(1.0,float(preview.size.y))
