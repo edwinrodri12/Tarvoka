@@ -45,7 +45,9 @@ class Device:
             return {"ro.kernel.qemu":"0" if self.fault=="physical" else "1",
                     "ro.boot.qemu":"0","ro.product.cpu.abilist":"x86_64,x86",
                     "ro.build.version.sdk":self.sdk, "sys.boot_completed":"0" if self.fault=="boot_unstable" else "1",
-                    "init.svc.bootanim":"stopped"}[a[2]]
+                    "init.svc.bootanim":"" if self.sdk=="36" else "stopped"}[a[2]]
+        if a==("shell","ps","-A","-o","NAME"):
+            return "NAME\ninit\nlauncher\n"
         if a[:4]==("shell","pm","list","packages"):
             return "package:"+qa.PKG if self.fault=="installed" else ""
         if a[0]=="install": return "Success"
@@ -273,8 +275,16 @@ class PendingHostTests(unittest.TestCase):
                         trial.run(apk,path,out,cancel_with_back=back)
                     result=audit.audit(apk,path,out,cancel_with_back=back,require_trace=True,expected_sdk=sdk)
                     if sdk=="36":
+                        startup=json.loads((out/"startup-preflight.json").read_text())
+                        self.assertEqual(startup["expected_sdk"],"36")
+                        self.assertTrue(all("process_names" in row for row in startup["samples"]))
                         with self.assertRaisesRegex(ValueError,"Invalid emulator isolation"):
                             audit.audit(apk,path,out,cancel_with_back=back,require_trace=True)
+                        for bad in ("", "NAME\ninit\nbootanimation\n"):
+                            changed=copy.deepcopy(startup)
+                            for row in changed["samples"]:row["process_names"]=bad
+                            with self.assertRaisesRegex(ValueError,"Emulator startup did not stabilize"):
+                                trial.validate_startup(changed,"36")
                     self.assertEqual(result["checkpoints"],15)
                     self.assertEqual(len(result["frames"]),12)
                     self.assertEqual(result["focus_samples"],103 if back else 89)

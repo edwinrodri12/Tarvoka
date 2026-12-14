@@ -1,0 +1,39 @@
+name: TARVOKA API36 consolidated SDK and startup host contracts
+on:
+  push:
+    branches: ['qa/api36-x86-behavior-20261213']
+    paths:
+      - '.github/workflows/api36-sdk-profile-host.yml'
+      - 'tools/qa/**'
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify producer, historical archive and explicit API36 startup profiles
+        run: |
+          set -euo pipefail
+          unset TARVOKA_QA_EXPECTED_SDK
+          python -m pip install Pillow==11.3.0
+          mkdir evidence
+          git rev-parse HEAD > evidence/source_commit.txt
+          bash -n tools/qa/android_playable_smoke.sh
+          for n in test_android_playable_host test_android_repeated_host test_android_qa_focus test_check_android_menu_tap test_audit_android_lifecycle_artifacts test_android_active_battle_host test_audit_android_active_battle test_android_pending_order_host test_android_pending_order_audit test_android_source_manifest; do
+            python3 "tools/qa/$n.py" 2>&1 | tee "evidence/$n.log"
+          done
+          python3 tools/qa/android_source_manifest.py write evidence/sources.sha256
+          python3 tools/qa/android_source_manifest.py verify evidence/sources.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api36-consolidated-host-contracts
+          path: evidence/
+          retention-days: 14
