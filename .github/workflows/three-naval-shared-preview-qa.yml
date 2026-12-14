@@ -663,7 +663,7 @@ jobs:
             node hq-android-v15/tools/prepare_m07_v16_studio_overlay.cjs scripts/ui/CampUnifiedStudioAdapterV1.gd /tmp/tarvoka-m07-v16-host.gd.txt
             cp /tmp/tarvoka-m07-v16-host.gd.txt scripts/ui/CampUnifiedStudioAdapterV1.gd
             # Pin the isolated polish art and the previously approved waterline adapters.
-            test "$(git -C hq-android-v15 hash-object scripts/ui/M08SurfaceDroneV1.gd)" = b301753080f1b0a599dd99ece92fdc4f90f6e9c5
+            test "$(git -C hq-android-v15 hash-object scripts/ui/M08SurfaceDroneV1.gd)" = ce6e193a32744dfbf51637dcce1d1d2bae138076
             # Waterline fix exactly matches the reconciled production candidate.
             test "$(git -C hq-android-v15 hash-object scripts/ui/M08StudioFrameV1.gd)" = 6fded5aac4a0e1a31b44ff798f5cb0bd88a76074
             test "$(git -C hq-android-v15 hash-object tools/prepare_m08_studio_overlay.cjs)" = 82ec2a7baa191d387ef33019cff556a280444628
@@ -2058,7 +2058,7 @@ jobs:
             if curl -fsS http://127.0.0.1:8127/studio-version.json >/dev/null; then break; fi
             sleep 1
           done
-          test "$(git hash-object scripts/ui/M08SurfaceDroneV1.gd)" = b301753080f1b0a599dd99ece92fdc4f90f6e9c5
+          test "$(git hash-object scripts/ui/M08SurfaceDroneV1.gd)" = ce6e193a32744dfbf51637dcce1d1d2bae138076
           EXPECTED_ART_SHA="$(sha256sum scripts/ui/M08SurfaceDroneV1.gd | cut -d' ' -f1)" EXPECTED_SOURCE="$GITHUB_SHA" node /tmp/tarvoka-m08-tools/check_m08_motion_observer.cjs build/web "$out" 2>&1 | tee "$out/browser.log"
           test -s "$out/receipt.json"
       - uses: actions/upload-artifact@v4
