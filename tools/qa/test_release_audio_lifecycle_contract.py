@@ -21,6 +21,7 @@ EXACT = {
     "scripts/ui/EngineLegalNotices.gd",
     "tests/test_audio_foundation_v1.gd", "tests/test_campaign_audio_v2.gd",
     "tests/test_engine_legal_notices.gd",
+    "tests/test_android_audio_back_integration.gd",
     "tools/qa/check_android_menu_identity.py",
     "tools/qa/test_check_android_menu_identity.py",
     "tools/qa/check_android_menu_hud_clear.py",
@@ -80,6 +81,13 @@ class IntegrationContract(unittest.TestCase):
         for path in paths:
             with self.subTest(path=path):
                 self.assertTrue(any(fnmatch.fnmatchcase(path, p) for p in patterns))
+
+    def test_native_active_main_gate_is_required_before_apk_export(self):
+        assignment = "AUDIO_BACK_TEST=tests/test_android_audio_back_integration.gd"
+        receipt = '--require-receipt "$AUDIO_BACK_TEST" \'PASS Android audio Back integration: active Main, draft discard, save parity, single committed cue and pause/resume\' \\'
+        self.assertEqual(self.lines.count(assignment), 1)
+        self.assertIn(receipt, self.lines)
+        self.assertLess(self.source.index(assignment), self.source.index("--export-debug Android"))
 
     def test_fixture_runs_before_apk_export(self):
         check = "python3 tools/qa/test_release_audio_lifecycle_contract.py"

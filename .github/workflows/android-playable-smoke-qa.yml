@@ -71,6 +71,7 @@ on:
       - 'scripts/ui/DisplayPreferences.gd'
       - 'scripts/core/SaveStore.gd'
       - 'tests/test_official_brand_menus.gd'
+      - 'tests/test_android_audio_back_integration.gd'
       - 'tests/helpers/**'
       - 'assets/audio/v1/attack.wav'
       - 'assets/audio/v1/battle_loop.wav'
@@ -101,6 +102,19 @@ on:
       - 'project.godot'
       - 'export_presets.cfg'
   workflow_dispatch:
+  push:
+    branches: ['qa/release-android-audio-contract-20261213']
+    paths:
+      - '.github/workflows/android-playable-smoke-qa.yml'
+      - 'tools/qa/**'
+      - 'tests/test_android_audio_back_integration.gd'
+      - 'scripts/audio/**'
+      - 'assets/audio/v1/**'
+      - 'scripts/ui/Main.gd'
+      - 'scripts/ui/SettingsHomeScreen.gd'
+      - 'scripts/ui/TouchBoard.gd'
+      - 'scenes/Main.tscn'
+      - 'project.godot'
 permissions:
   contents: read
 jobs:
@@ -197,6 +211,11 @@ jobs:
             --require-receipt "$MENU_TEST" 'PASS official brand home and save selection: fictional planet icon, functional routes, live scenario preview and safe slots' \
             --require-receipt "$MENU_TEST" 'PASS Android Back routing: one deferred navigation, cancel-only modals, unchanged battle and save bytes' \
             "$MENU_TEST" 2>&1 | tee artifacts/android_playable/opaque-navigation-headless.log
+          # Exercise the active five-tab Main, not only detached menu fixtures.
+          AUDIO_BACK_TEST=tests/test_android_audio_back_integration.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$ENGINE" --timeout 150 \
+            --require-receipt "$AUDIO_BACK_TEST" 'PASS Android audio Back integration: active Main, draft discard, save parity, single committed cue and pause/resume' \
+            "$AUDIO_BACK_TEST" 2>&1 | tee artifacts/android_playable/audio-back-headless.log
           # Generate reference with real Main and isolated user data after
           # importing the exact checkout; no instrumentation in the APK.
           # Godot all_resources includes JSON in the project directory.
