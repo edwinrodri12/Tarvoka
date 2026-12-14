@@ -4,13 +4,29 @@ name: TARVOKA independent V158 four-naval artifact audit
 on:
   push:
     branches: [qa/m06-v158-triple-naval-reconciliation-20261214]
-    paths: ['docs/M06_SUBMARINE_ART_V1.md']
+    paths: ['docs/M06_SUBMARINE_ART_V1.md', 'tools/review_three_naval_evidence.py', '.github/workflows/three-naval-evidence-qa.yml']
   workflow_dispatch:
 permissions:
   contents: read
   actions: read
 jobs:
+  fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m pip install Pillow==11.3.0
+          python -m py_compile tools/review_three_naval_evidence.py
+          python -O tools/review_three_naval_evidence.py --self-test
   audit:
+    needs: fixture
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.modified, 'docs/M06_SUBMARINE_ART_V1.md')
     runs-on: ubuntu-latest
     timeout-minutes: 12
     env:

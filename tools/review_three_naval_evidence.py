@@ -29,10 +29,80 @@ CASES={
              ("damage3","damage2","damage3"),("sink","damage3","sink"),("restoration","sink","restored")),"damage3",20)
 }
 ROUND_FRAMES={"m04-D3","m06-D0","m08-return","m04-D0"}
+# Immutable source identity from the independently verified native/Android
+# and isolated browser artifacts. The earlier V153 preview does not qualify.
+SOURCE_PINS={
+    "m02_source_sha256":"7d81255fb1b295ceae83299aafa8b543d9040aa9301d4aa2b203be16bd76312d",
+    "m06_source_sha256":"dac11d0eacbcb610b0ce9b277951f8a16de8e02a44b0e5cba4bf368b7e818ea1",
+    "m06_combat_source_sha256":"3417ff29a3dcd68919f000e9137e920ede622c21fe4d1cafc287af63ba7af16a",
+}
+ROLE_PINS={
+    "m04_sources_sha256":{
+        "scripts/ui/M04FrigateV1.gd":"5e3c178a1c2b7f4d6e2910af405bbfc53cd219d7dd3fdbacf153a324721cb740",
+        "scripts/ui/M04StudioControlsV1.gd":"3db0e1c803c4ce94469792fbb508bd9518222cb6526b33912873e72625912a26",
+        "scripts/ui/M04StudioFrameV1.gd":"6619d4a581fb2351d0cb91d548cf0455b8feb81caf2fea8fabd9c8f701ec7f6d",
+    },
+    "m08_sources_sha256":{
+        "scripts/ui/M08SurfaceDroneV1.gd":"406a575b7578c67d663230bacaa02e517ef2c33576e24faba0b88c59d0a41803",
+        "scripts/ui/M08StudioControlsV1.gd":"6b1f59f4b655ad4ceb3bc89664064d19d94267bb5a5bcf3f027841bdc6711961",
+        "scripts/ui/M08StudioFrameV1.gd":"122e9043e2053843924f7e249d82fa1378dc8b52d489cc4d647413b658cb04db",
+    },
+}
+REVISIONS={"m02":"1.4.6","m04":"V1.3","m06":"1.5.8","m08":"V1.5"}
 
 def require(ok,message):
     if not ok:
         raise ValueError(message)
+
+def verify_source_manifest(m):
+    for role,revision in REVISIONS.items():
+        require(m.get(role+"_revision")==revision,"model revision differs "+role)
+        require(m.get(role+"_entry")=="?unidad="+role,"catalog entry differs "+role)
+    for key,digest in SOURCE_PINS.items():
+        require(m.get(key)==digest,"exact source differs "+key)
+    for role,expected in ROLE_PINS.items():
+        actual=m.get(role)
+        require(isinstance(actual,dict),"missing role source inventory "+role)
+        for name,digest in expected.items():
+            require(actual.get(name)==digest,"exact staged source differs "+name)
+
+def source_self_test():
+    import copy
+    baseline={**SOURCE_PINS,**copy.deepcopy(ROLE_PINS)}
+    for role,revision in REVISIONS.items():
+        baseline[role+"_revision"]=revision
+        baseline[role+"_entry"]="?unidad="+role
+    verify_source_manifest(baseline)
+    failures=[]
+    for key in SOURCE_PINS:
+        changed=copy.deepcopy(baseline)
+        changed[key]="0"*64
+        failures.append(changed)
+    for key,files in ROLE_PINS.items():
+        for name in files:
+            changed=copy.deepcopy(baseline)
+            changed[key][name]="0"*64
+            failures.append(changed)
+    for role in REVISIONS:
+        changed=copy.deepcopy(baseline)
+        changed[role+"_revision"]="0.0.0"
+        failures.append(changed)
+        changed=copy.deepcopy(baseline)
+        changed[role+"_entry"]="/standalone"
+        failures.append(changed)
+    changed=copy.deepcopy(baseline)
+    changed["m06_source_sha256"]="73dc2c6968541e8951b0a1903dc1124498353b777473bc71f0a85aafe0381cc4"
+    failures.append(changed)
+    changed=copy.deepcopy(baseline)
+    del changed["m08_sources_sha256"]
+    failures.append(changed)
+    for bad in failures:
+        try:
+            verify_source_manifest(bad)
+        except ValueError:
+            continue
+        raise ValueError("accepted forged source/entry identity")
+    print("PASS source manifest:",len(failures),"negative fixtures under optimized Python")
 
 def sha(data):
     return hashlib.sha256(data).hexdigest()
@@ -78,8 +148,7 @@ def verify(web,evidence,roundtrip,source):
     m=unique_json(web.read("studio-version.json"))
     require(m==unique_json(evidence.read("m08-shared/studio-version.json"))==unique_json(roundtrip.read("studio-version.json")),"manifest mismatch across artifacts")
     require(m["source_commit"]==source and m["status"]=="isolated-preview-not-deployed","unexpected checkout or publication scope")
-    require((m["m04_revision"],m["m06_revision"],m["m08_revision"])==("V1.3","1.5.8","V1.5"),"model revision mismatch")
-    require(m["m02_revision"]=="1.4.6","M02 revision mismatch")
+    verify_source_manifest(m)
     pack=web.read("index.pck")
     require(sha(pack)==m["bundle_sha256"],"PCK SHA256 differs")
     entries=inventory(pack)
@@ -189,4 +258,8 @@ def main():
     args.out.write_text(json.dumps(result,indent=2)+"\n")
     print("PASS exact four-naval artifact audit:",json.dumps(result))
 if __name__=="__main__":
-    main()
+    import sys
+    if sys.argv[1:]==["--self-test"]:
+        source_self_test()
+    else:
+        main()
