@@ -1,0 +1,79 @@
+name: M08 plus A08 adapter isolation cross-check (no deployment)
+on:
+  push:
+    branches: [qa/m08-a08-isolation-20261213]
+    paths:
+      - '.github/workflows/m08-a08-isolation-preview.yml'
+      - 'tests/test_a08_production.gd'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolation:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify exact candidate and download Godot 4.3
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/m08-a08-qa
+          git rev-parse HEAD > /tmp/m08-a08-qa/checkout.txt
+          test "$(git hash-object tests/test_a08_production.gd)" = 5c29ab586ccf348ec66b50317d9978bceebadc52
+          test "$(git hash-object scripts/ui/M08SurfaceDroneV1.gd)" = 56fff4eb2db0370338f29f61388a3694c786d04d
+          git diff --name-only 88e802b9bf75392b61ed01d51a5c7764af944804 HEAD > /tmp/m08-a08-qa/diff.txt
+          printf '%s\n' .github/workflows/m08-a08-isolation-preview.yml tests/test_a08_production.gd > /tmp/m08-a08-qa/expected.txt
+          diff -u /tmp/m08-a08-qa/expected.txt /tmp/m08-a08-qa/diff.txt
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Complete Studio test with the required adapter present
+        run: |
+          set -euo pipefail
+          godot=/tmp/Godot_v4.3-stable_linux.x86_64
+          out=/tmp/m08-a08-qa
+          test -s scripts/ui/BastionStudioAdapter.gd
+          "$godot" --headless --editor --path . --import --quit 2>&1 | tee "$out/full-import.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Import failed' "$out/full-import.log"; then exit 1; fi
+          timeout 360s xvfb-run -a -s '-screen 0 1280x960x24' env LIBGL_ALWAYS_SOFTWARE=1 TARVOKA_QA_SOURCE="$(git rev-parse HEAD)" "$godot" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_production.gd 2>&1 | tee "$out/a08-full.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/a08-full.log"; then exit 1; fi
+          grep -F 'PASS A08 PRODUCTION DEFAULT, 27 VARIANTS AND LIVE CATALOG' "$out/a08-full.log"
+      - name: Replay exact Android adapter exclusion and HQ V15 test
+        run: |
+          set -euo pipefail
+          godot=/tmp/Godot_v4.3-stable_linux.x86_64
+          out=/tmp/m08-a08-qa
+          rm -rf .godot
+          rm -f scripts/ui/BastionStudioAdapter.gd scripts/ui/CivilianCityStudioAdapter.gd
+          test ! -e scripts/ui/BastionStudioAdapter.gd
+          test ! -e scripts/ui/CivilianCityStudioAdapter.gd
+          timeout 130s "$godot" --headless --editor --path . --import --quit 2>&1 | tee "$out/android-import.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Import failed' "$out/android-import.log"; then exit 1; fi
+          timeout 110s "$godot" --headless --path . --script res://tests/test_hq_v15_baked_mobile.gd 2>&1 | tee "$out/hq-v15.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$out/hq-v15.log"; then exit 1; fi
+          grep -F 'PASS HQ V15: 9 real 3D alpha sprites' "$out/hq-v15.log"
+          timeout 180s xvfb-run -a -s '-screen 0 1280x960x24' env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m08_live_map_v1.gd 2>&1 | tee "$out/m08-live.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' "$out/m08-live.log"; then exit 1; fi
+          grep -F 'PASS M08 live map:' "$out/m08-live.log"
+      - name: Verify full Studio test fails closed without adapter
+        run: |
+          set -euo pipefail
+          godot=/tmp/Godot_v4.3-stable_linux.x86_64
+          out=/tmp/m08-a08-qa
+          set +e
+          timeout 90s xvfb-run -a -s '-screen 0 1280x960x24' env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_production.gd > "$out/expected-failure.log" 2>&1
+          status=$?
+          set -e
+          test "$status" -eq 1
+          grep -F 'production Studio adapter is required for this test' "$out/expected-failure.log"
+          if grep -E 'Parse Error:|PASS A08 PRODUCTION DEFAULT' "$out/expected-failure.log"; then exit 1; fi
+          echo 'PASS: missing adapter blocks only the explicit Studio test, not Android import'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m08-a08-isolation-crosscheck
+          path: /tmp/m08-a08-qa/
+          if-no-files-found: error
+          retention-days: 14
