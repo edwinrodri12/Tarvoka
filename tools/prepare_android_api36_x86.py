@@ -25,7 +25,9 @@ def x86_preset(original):
     ):
         import re
         s = replace_once(s, "^" + re.escape(old) + "$", new)
-    return s
+    # Explicitly disable immersive mode for this disposable QA preset.
+    need("screen/immersive_mode=" not in s, "Unexpected explicit immersive preset")
+    return s.rstrip() + '\nscreen/immersive_mode=false\n'
 
 
 def bridge_manifest(raw):
@@ -68,6 +70,33 @@ def bridge_activity(raw):
 		}''')
     need(text.count("GodotApp.super.onBackPressed();")==1 and
          text.count("super.onCreate(savedInstanceState);")==1,"Unexpected bridge dispatch count")
+    # Focus-bound Android 16 policy. The runtime guard checks actual insets,
+    # not this request. Do not change dispatch or layout, and never poll.
+    need(text.rstrip().endswith("}") and "onWindowFocusChanged(" not in text,
+         "Unexpected activity focus implementation")
+    focus_override = '''
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && Build.VERSION.SDK_INT >= 36) {
+            getWindow().getDecorView().post(new Runnable() {
+                @Override public void run() {
+                    if (!hasWindowFocus() || isFinishing() || isDestroyed()) return;
+                    android.view.WindowInsetsController controller = getWindow().getInsetsController();
+                    if (controller == null) return;
+                    controller.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_DEFAULT);
+                    controller.hide(android.view.WindowInsets.Type.statusBars());
+                    controller.show(android.view.WindowInsets.Type.navigationBars());
+                    Log.i("TARVOKA_NAV_VISIBLE_LAB", "requested status-hidden navigation-visible");
+                }
+            });
+        }
+    }
+'''
+    text = text.rstrip()[:-1] + focus_override + "}\n"
+    need(text.count("GodotApp.super.onBackPressed();")==1 and
+         text.count("controller.show(android.view.WindowInsets.Type.navigationBars());")==1,
+         "Unexpected navigation bridge count")
     return text.encode("utf-8")
 
 
@@ -123,12 +152,14 @@ def prepare(project, template):
     p.write_text(s)
     return {"scope": "api36_x86_behavior_only", "package": PACKAGE, "target_sdk": 36,
             "native": native, "activity_back_dispatcher_bridge": True,
+            "navigation_visibility_experiment": "api36_status_hidden_navigation_visible",
             "activity_original_sha256":sha(raw_activity),"activity_patched_sha256":sha(activity.read_bytes()), "arm64_certified": False, "production_approved": False}
 
 
 def verify(apk, receipt):
     r = json.loads(receipt.read_text())
-    need(r.get("package") == PACKAGE and r.get("target_sdk") == 36, "Wrong experiment receipt")
+    need(r.get("package") == PACKAGE and r.get("target_sdk") == 36 and
+         r.get("navigation_visibility_experiment") == "api36_status_hidden_navigation_visible", "Wrong experiment receipt")
     expected = r["native"]
     need(set(expected) == {"lib/x86_64/libgodot_android.so", "lib/x86_64/libc++_shared.so"},
          "Wrong native receipt")
