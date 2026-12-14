@@ -1,0 +1,35 @@
+name: TARVOKA release process-loss recovery archive contract
+on:
+  push:
+    branches: [faro/android-16k-x86-runtime-staged-20261213]
+    paths: ['.github/workflows/android-release-recovery-host-qa.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  host:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Test process-loss safety and independent archive proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python -m pip install Pillow==11.3.0
+          W="$RUNNER_TEMP/recovery-tests"; mkdir "$W"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16778871208/zip" > "$W/4k.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16778105839/zip" > "$W/16k.zip"
+          printf '%s  %s\n' e535e4e308af3e1a2c07bdde6b224f5316e8703068a4b32d2d989a503e0651ed "$W/4k.zip" 215682baa1d410673b1eb7515fd8a4290f5eb572cda75bb1a309c7c47234cca4 "$W/16k.zip" | sha256sum -c
+          export PYTHONPATH=tools/qa TARVOKA_RELEASE_4K_ARCHIVE="$W/4k.zip" TARVOKA_RELEASE_16K_ARCHIVE="$W/16k.zip"
+          python -m py_compile tools/qa/android_active_battle_lifecycle.py tools/qa/android_release_process_recovery.py tools/qa/audit_release_recovery_archive.py
+          bash -n tools/qa/run_android_x86_page_scenario.sh
+          python -m unittest -v test_android_release_process_recovery.RecoveryTests test_audit_release_recovery_archive
+          python -O -m unittest -v test_android_release_process_recovery.RecoveryTests test_audit_release_recovery_archive
