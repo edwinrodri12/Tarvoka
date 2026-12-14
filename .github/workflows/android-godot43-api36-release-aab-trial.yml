@@ -258,29 +258,14 @@ jobs:
           alignment=json.loads((e/'universal-alignment.json').read_text())
           if alignment['status']!='PASS' or not all(x['zip_storage']=='stored' and x['zip_aligned'] is True for x in alignment['libraries'].values()):
               raise SystemExit('Universal native mapping rejected')
-          def assets(z,bundle):
-              rows={}
-              names=z.namelist()
-              if len(names)!=len(set(names)) or z.testzip() is not None:raise SystemExit('Invalid ZIP')
-              for n in names:
-                  if n.endswith('/'):continue
-                  if bundle:
-                      p=n.split('/',2)
-                      if len(p)!=3 or p[1]!='assets':continue
-                      if p[0] not in ('base','installTime'):raise SystemExit('Unexpected asset module')
-                      key='assets/'+p[2]
-                  else:
-                      if not n.startswith('assets/'):continue
-                      key=n
-                  if key in rows:raise SystemExit('Ambiguous merged asset '+key)
-                  rows[key]=sha(z.read(n))
-              return rows
+          import sys
+          sys.path.insert(0,'tools/qa')
+          from audit_api36_profile_delivery import compare_release_assets
+          assets=compare_release_assets(r/'TARVOKA-api36-release-qa.aab',r/'universal.apk')
           with zipfile.ZipFile(r/'TARVOKA-api36-release-qa.aab') as a,zipfile.ZipFile(r/'universal.apk') as b:
-              old,new=assets(a,True),assets(b,False)
-              if not old or old!=new:raise SystemExit('Universal lost or changed AAB assets')
               for n in alignment['libraries']:
                   if sha(a.read('base/'+n))!=sha(b.read(n)):raise SystemExit('Universal native bytes differ '+n)
-          (e/'universal-asset-receipt.json').write_text(json.dumps({'status':'PASS','asset_entries':len(old),'asset_sha256':old,'apk_sha256':sha((r/'universal.apk').read_bytes()),'scope':'Disposable API36 ARM64 release QA bundle and local universal APK; no device, production signer or Play certification'},indent=2)+'\n')
+          (e/'universal-asset-receipt.json').write_text(json.dumps(assets,indent=2)+'\n')
           PY
           git -C game diff --quiet -- project.godot scripts scenes export_presets.cfg
       - uses: actions/upload-artifact@v4
