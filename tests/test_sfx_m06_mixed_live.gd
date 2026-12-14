@@ -226,6 +226,10 @@ func _run()->void:
             check(board.state==expected["state"] and signals.size()==1,"visual-only playback "+label)
             cases.append({"case":label,"attacker_hp":a_hp,"defender_hp":b_hp,"counter":counter,"commits":signals.size()})
             view.close_view()
+            check(board.get("_sfx_3d_owner")==null and board.get("_sfx_3d_receipts").is_empty(),"audio view scope retired "+label)
+            check(audio.get("_pending").is_empty(),"pending combat audio retired "+label)
+            for voice in audio.get("_voices"):
+                check(not voice.playing and voice.stream==null,"closed view retires voice and stream "+label)
             check(not board.is_connected("tactical_action_committed",view._record_m02_ai_action) and not board.is_connected("tactical_action_committed",view._record_m06_ai_action),"both listeners released "+label)
     check(counter_seen,"at least one living cross-role counterattack")
     check(cases.size()==4,"all four exchanges exercised")
@@ -242,8 +246,11 @@ func _run()->void:
     audio.cue_requested.disconnect(_requested)
     audio.cue_started.disconnect(_started)
     await create_timer(0.35,true,false,true).timeout
-    view.free()
-    board.free()
+    view.queue_free()
+    board.queue_free()
+    await process_frame
+    await process_frame
+    check(not is_instance_valid(view) and not is_instance_valid(board) and not is_instance_valid(audio),"actual audio and scene owners freed")
     if failures==0:
         print("PASS MIXED NAVAL AUDIO: actual confirmed orders, native leases, one primary cue and read-only state")
     quit(0 if failures==0 else 1)

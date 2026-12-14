@@ -1,13 +1,14 @@
 name: TARVOKA M06 native audio receipt isolation
 on:
   push:
-    branches: ['qa/sfx-m06-native-20261214']
+    branches: ['qa/sfx-m06-native-20261214', 'qa/sfx-web-reconcile-20261214']
     paths:
       - 'scripts/ui/M06BattleActionsV1.gd'
       - 'scripts/ui/M06SubmarineV1.gd'
       - 'scripts/ui/TouchBoard.gd'
       - 'scripts/audio/**'
       - 'tests/test_sfx_m06*.gd'
+      - 'tests/test_m06_mixed_naval.gd'
       - 'scripts/ui/Battle3DMapView.gd'
       - 'scripts/ui/BattleTerrain3D.gd'
       - 'scripts/ui/UnitModels3D.gd'
@@ -57,7 +58,9 @@ jobs:
           grep -E 'M06 native SFX: checks=[1-9][0-9]* failures=0' evidence/m06.log
           timeout 180s xvfb-run -a "$G" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_sfx_m02_tactical.gd 2>&1 | tee evidence/m02.log
           for test in test_m06_tactical test_m06_confirmed_combat test_m06_live_board test_m06_mixed_naval test_sfx_m06_mixed_live; do
-            timeout 240s xvfb-run -a "$G" --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/$test.gd" 2>&1 | tee "evidence/$test.log"
+            args=()
+            if [[ "$test" == test_m06_mixed_naval || "$test" == test_sfx_m06_mixed_live ]]; then args=(--verbose); fi
+            timeout 240s xvfb-run -a "$G" "${args[@]}" --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/$test.gd" 2>&1 | tee "evidence/$test.log"
           done
           grep -F 'PASS MIXED NAVAL AUDIO:' evidence/test_sfx_m06_mixed_live.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|ObjectDB instances leaked' evidence/*.log; then exit 1; fi

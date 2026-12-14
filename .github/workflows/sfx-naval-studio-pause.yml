@@ -1,13 +1,14 @@
 name: TARVOKA naval native Studio audio pause and exact art regression
 on:
   push:
-    branches: ['qa/sfx-naval-studio-pause-20261214']
+    branches: ['qa/sfx-naval-studio-pause-20261214', 'qa/sfx-web-reconcile-20261214']
     paths:
       - 'scripts/audio/**'
       - 'scripts/ui/BastionStudioAdapter.gd'
       - 'scripts/ui/UnitArtStudioWeb.gd'
       - 'tests/test_sfx_naval_studio_pause.gd'
       - 'tests/test_sfx_m02_studio.gd'
+      - 'tests/test_m06_mixed_naval.gd'
       - '.github/workflows/sfx-naval-studio-pause.yml'
 permissions:
   contents: read
