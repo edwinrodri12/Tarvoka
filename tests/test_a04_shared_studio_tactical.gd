@@ -173,6 +173,16 @@ func fleet_budget()->void:
         if puff.position!=initial[entry.get_instance_id()]:
             changed+=1
     check(changed==16,"round-robin reaches all damaged public actors")
+    var enemy:=board.get_node_or_null("Unidad3D_stress_3") as Node3D
+    var friendly:=board.get_node_or_null("Unidad3D_stress_2") as Node3D
+    check(enemy!=null and friendly!=null,"ambient visibility fixture")
+    if enemy!=null and friendly!=null:
+        cells[Vector2i(3,0)]["visible"]=false
+        cells[Vector2i(2,0)]["visible"]=false
+        actions.advance_ambient(0.125)
+        actions.advance_ambient(0.125)
+        check(not enemy.visible and friendly.visible,"ambient hides only enemy on projection loss")
+        check((actions.get("_ambient") as Array).size()==14,"nonpublic smoke actors retired")
     check(state==prior,"stress factory and ambient leave authoritative state untouched")
     board.free()
 
