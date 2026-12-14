@@ -99,9 +99,9 @@ func run()->void:
                         mounted(ship,child)
                         mounted_count+=1
                 mounted(ship,ship.get_node("Dano/Marca") as MeshInstance3D)
-                check(mounted_count==(6 if lod==6 else (14 if lod==8 else 38)),"mounted fixture inventory")
+                check(mounted_count==(6 if lod==6 else (14 if lod==8 else 42)),"mounted fixture inventory")
                 var duct:=ship.get_node("Propulsor_1/Carenado") as MeshInstance3D
-                closed(duct.mesh,192 if lod==13 else 144)
+                closed(duct.mesh,288 if lod==13 else 144)
                 var rotor:=ship.get_node("Propulsor_1/Rotor") as Node3D
                 var tip:float=0.0
                 for child in rotor.get_children():
@@ -109,12 +109,12 @@ func run()->void:
                         for point in child.mesh.get_faces():
                             var v:Vector3=child.transform*point
                             tip=maxf(tip,Vector2(v.x,v.y).length())
-                check(tip<.125*cos(PI/float(16 if lod==13 else 12)),"visible rotor clears faceted opening")
+                check(tip<.125*cos(PI/float(24 if lod==13 else 12)),"visible rotor clears faceted opening")
                 var smoke:=ship.get_node("Dano/Humo") as Node3D
                 var flame:=ship.get_node("Dano/Fuego") as Node3D
                 if lod!=13:
                     closed((smoke.get_node("Penacho") as MeshInstance3D).mesh,76)
-                closed((flame.get_node("Lengua") as MeshInstance3D).mesh,92 if lod==13 else 60)
+                closed((flame.get_node("Lengua") as MeshInstance3D).mesh,116 if lod==13 else 60)
                 for effect in [smoke,flame]:
                     check(absf(effect.position.y-Art.surface_height(ship,effect.position.x,effect.position.z)+.006)<.00001,"anchored damage pivot")
                 if lod==13:
@@ -133,7 +133,13 @@ func run()->void:
                                 check(is_finite(delta) and delta>=-.0031 and delta<=.0231,"flank relief follows actual hull")
                     closed((ship.get_node("Dano/Restos/Quemadura") as MeshInstance3D).mesh,28)
                     for i in range(2):
-                        closed((flame.get_node("Llama_%d"%i) as MeshInstance3D).mesh,60)
+                        closed((flame.get_node("Llama_%d"%i) as MeshInstance3D).mesh,76)
+                    for label in ["TapaServicioProa","TapaServicioCentral","TapaServicioPopa_-1","TapaServicioPopa_1"]:
+                        closed((ship.get_node(label) as MeshInstance3D).mesh,60)
+                    var normals:PackedVector3Array=(duct.mesh as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_NORMAL]
+                    check(not normals.is_empty(),"inspection duct normals")
+                    for n in normals:
+                        check(n.is_finite() and absf(n.length()-1.0)<.001,"finite unit duct normal")
                     closed((ship.get_node("SensorGiratorio/Cabezal") as MeshInstance3D).mesh,60)
                     for label in ["Casco","CubiertaCarenada","ModuloSensores"]:
                         var part:=ship.get_node(label) as MeshInstance3D
@@ -177,7 +183,7 @@ func run()->void:
             check(Art.set_damage(model,0) and snapshot(model)==baseline,"exact pose repair")
             check(not Art.pose(model,"unknown",.5) and not Art.pose(model,"move",NAN) and not Art.set_damage(model,5) and not Art.pose_impact(model,INF),"invalid input rejected")
             model.free()
-    check(counts[6].y==1096 and counts[8].y==1232 and counts[13].y==2168,"preserve validated tactical budgets, bound new inspection")
+    check(counts[6].y==1096 and counts[8].y==1232 and counts[13].y==2680,"preserve validated tactical budgets, bound new inspection")
     var view:=SubViewport.new()
     view.size=Vector2i(1000,750)
     view.own_world_3d=true
@@ -236,11 +242,11 @@ func run()->void:
             hashes[file]=FileAccess.get_sha256(folder+"/"+file)
     var receipt:=FileAccess.open(folder+"/receipt.json",FileAccess.WRITE)
     if receipt!=null:
-        receipt.store_string(JSON.stringify({"revision":"1.4","variants":27,"counts":{"6":counts[6].y,"8":counts[8].y,"13":counts[13].y},"frames":hashes,"failures":failures},"  "))
+        receipt.store_string(JSON.stringify({"revision":"1.5","variants":27,"counts":{"6":counts[6].y,"8":counts[8].y,"13":counts[13].y},"frames":hashes,"failures":failures},"  "))
         receipt.close()
     else:
         check(false,"receipt saved")
     view.free()
     if failures==0:
-        print("PASS M08 V1.4: 27 variants, ten native frames, closed lofts and reversible visual lifecycle")
+        print("PASS M08 V1.5: 27 variants, ten native frames, closed lofts and reversible visual lifecycle")
     quit(0 if failures==0 else 1)
