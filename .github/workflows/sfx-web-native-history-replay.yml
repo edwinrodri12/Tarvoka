@@ -1,7 +1,7 @@
 name: TARVOKA immutable shared Web native phase replay
 on:
   push:
-    branches: ['qa/sfx-web-native-history-20261214']
+    branches: ['qa/sfx-web-native-history-20261214', 'qa/sfx-full-web-evidence-20261214']
     paths:
       - '.github/workflows/sfx-web-native-history-replay.yml'
       - 'tools/check_m02_studio.cjs'
@@ -82,9 +82,15 @@ jobs:
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
           for attempt in $(seq 1 20); do curl -fsS "$M02_STUDIO_BASE/studio-version.json" >/dev/null && break; sleep 1; done
-          node "$d/tools/check_m02_studio.cjs" --audio-only 2>&1 | tee "$d/evidence/browser.log"
-          grep -F 'PASS M02 WEB AUDIO:' "$d/evidence/browser.log"
-          node "$d/tools/audit_sfx_web_evidence.cjs" "$M02_EVIDENCE_DIR" "$M02_MANIFEST" > "$d/evidence/independent-audio-replay.json"
+          if test "$GITHUB_REF_NAME" = qa/sfx-full-web-evidence-20261214; then
+            node "$d/tools/check_m02_studio.cjs" 2>&1 | tee "$d/evidence/browser.log"
+            grep -F 'PASS M02 REAL SHARED WEBGL:' "$d/evidence/browser.log"
+            node "$d/tools/audit_sfx_web_evidence.cjs" "$M02_EVIDENCE_DIR" "$M02_MANIFEST" --full > "$d/evidence/independent-full-replay.json"
+          else
+            node "$d/tools/check_m02_studio.cjs" --audio-only 2>&1 | tee "$d/evidence/browser.log"
+            grep -F 'PASS M02 WEB AUDIO:' "$d/evidence/browser.log"
+            node "$d/tools/audit_sfx_web_evidence.cjs" "$M02_EVIDENCE_DIR" "$M02_MANIFEST" > "$d/evidence/independent-audio-replay.json"
+          fi
           (cd "$a" && sha256sum -c SHA256SUMS)
           (cd "$d" && sha256sum -c evidence/qa-source.sha256)
       - name: Preserve evidence even on failure
