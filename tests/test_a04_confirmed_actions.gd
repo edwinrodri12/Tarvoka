@@ -168,6 +168,13 @@ func _fog_regression()->void:
             # not reveal its stored coordinates.
             cells[origin]["visible"]=false
             check(not d.play(entries[0]),"origin hidden at refresh: playback refused")
+            cells[origin]["visible"]=true
+            check(d.play(entries[0]),"public motion starts before visibility changes")
+            d.advance(0.2)
+            check(actor.position.x<rest.x,"visible interior phase")
+            cells[origin]["visible"]=false
+            d.advance(0.1)
+            check(count(d,"move")==0 and actor.position.is_equal_approx(rest) and not actor.has_meta(Actions.FLAG),"origin hidden during playback: path retired and actor restored")
         fresh.free()
     check(current==original,"public presentation does not alter state")
 
