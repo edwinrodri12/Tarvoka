@@ -1,0 +1,62 @@
+name: TARVOKA mixed M04 M08 live board and dual retirement
+on:
+  push:
+    branches: [qa/m04-naval-publication-20261214]
+    paths:
+      - 'tests/test_m04_m08_mixed_live.gd'
+      - '.github/workflows/m04-mixed-naval-qa.yml'
+      - 'scripts/ui/M04Battle*.gd'
+      - 'scripts/ui/M08Battle*.gd'
+      - 'scripts/ui/Battle3DMapView.gd'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mixed:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Godot 4.3
+        run: |
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Confirm actual mixed naval battles
+        run: |
+          set -euo pipefail
+          out=build/qa/m04-mixed
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/checkout.txt"
+          sha256sum scripts/ui/M04*.gd scripts/ui/M08*.gd scripts/ui/Battle3DMapView.gd scripts/ui/BattleTerrain3D.gd tests/test_m04_m08_mixed_live.gd > "$out/source-sha256.txt"
+          godot=/tmp/Godot_v4.3-stable_linux.x86_64
+          "$godot" --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          timeout 240s xvfb-run -a -s '-screen 0 1280x960x24' env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m04_m08_mixed_live.gd 2>&1 | tee "$out/native.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/native.log"; then exit 1; fi
+          grep -F 'PASS M04/M08 mixed live combat:' "$out/native.log"
+          PYTHONPATH=tools python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          from review_m07_cross_proof import opaque_rgb_sha
+          from review_m01_evidence import png_size
+          p=Path('build/qa/m04-mixed')
+          expected={'mixed-double_retire.png','mixed-survivor.png','mixed-return_fire.png'}
+          assert {f.name for f in p.glob('*.png')}==expected
+          result={}
+          for name in sorted(expected):
+              data=(p/name).read_bytes()
+              assert png_size(data)==(900,650)
+              result[name]={'png':hashlib.sha256(data).hexdigest(),'rgb':opaque_rgb_sha(data)}
+          assert len({v['rgb'] for v in result.values()})==3
+          (p/'rgb-audit.json').write_text(json.dumps(result,indent=2)+'\n')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-m04-m08-mixed-live
+          path: build/qa/m04-mixed/
+          if-no-files-found: error
+          retention-days: 14
