@@ -1,7 +1,7 @@
-name: TARVOKA unified four-field live audio reference
+name: TARVOKA unified audio competing owner guard
 on:
   push:
-    branches: ['qa/sfx-unified-live-mix-20261214']
+    branches: ['qa/sfx-unified-owner-guard-20261214']
     paths:
       - 'tests/test_sfx_music_joint_contract.gd'
       - 'tools/patch_joint_audio_contract.py'
@@ -10,7 +10,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: tarvoka-unified-live-mix
+  group: tarvoka-unified-owner-guard
   cancel-in-progress: false
 jobs:
   joint:
@@ -95,7 +95,7 @@ jobs:
           p=Path(os.environ['RUNNER_TEMP'])/'joint-audio/receipts'
           m=json.loads((p/'joint.json').read_text())
           assert m['failures']==0
-          expected=['idle','music_only','music_and_combat','stress_menu','stress_battle','stress_campaign','failed_profile_retains_mix','profile_retry_silent','candidate_master_zero','music_effects_zero','candidate_effects_zero','ambience_independent','ambience_master_zero','restore_no_stale','fresh_after_restore','both_systems_muted','unified_recreated_silent']
+          expected=['idle','music_only','music_and_combat','stress_menu','stress_battle','stress_campaign','failed_profile_retains_mix','profile_retry_silent','competing_owner_preserves_mix','candidate_master_zero','music_effects_zero','candidate_effects_zero','ambience_independent','ambience_master_zero','restore_no_stale','fresh_after_restore','both_systems_muted','unified_recreated_silent']
           assert [x['name'] for x in m['windows']]==expected
           defects=[]
           for row in m['windows']:
