@@ -1,0 +1,467 @@
+extends RefCounted
+## Original fictional M06 art candidate, not a tactical unit implementation.
+## All dimensions are art-space units, with no real vessel specifications.
+const REVISION: String = "1.4.0"
+const FLAG: String = "m06_art_revision"
+const Style = preload("res://scripts/ui/VisualStyle.gd")
+static var _meshes: Dictionary = {}
+static var _textures: Dictionary = {}
+
+static func lod_for(detail: int) -> int:
+    return 13 if detail>=13 else (8 if detail>=8 else 6)
+
+static func _mat(color: Color, metal: float, rough: float) -> StandardMaterial3D:
+    var material:=StandardMaterial3D.new()
+    material.albedo_color=color
+    material.metallic=metal
+    material.roughness=rough
+    return material
+
+# Low-contrast periodic opaque textures. The three treatments are shared
+# across all inspection actors, never allocated for the tactical LODs.
+static func _texture(kind: String) -> ImageTexture:
+    if not _textures.has(kind):
+        var image:=Image.create(64,64,false,Image.FORMAT_RGB8)
+        for y in range(64):
+            for x in range(64):
+                var u: float=float(x)/64.0
+                var v: float=float(y)/64.0
+                var fine: float=0.5+0.5*sin(TAU*(11.0*u+5.0*v))*cos(TAU*(7.0*u-9.0*v))
+                var broad: float=0.5+0.5*cos(TAU*2.0*u)*cos(TAU*2.0*v)
+                var value: float=0.88+0.05*fine+0.07*broad
+                if kind=="steel":
+                    var brush: float=0.5+0.5*cos(TAU*(20.0*v+0.10*sin(TAU*2.0*u)))
+                    value=0.83+0.11*brush+0.04*broad+0.02*fine
+                elif kind=="dark":
+                    var rib: float=0.5+0.5*cos(TAU*8.0*u)*cos(TAU*8.0*v)
+                    value=0.83+0.09*rib+0.05*broad+0.03*fine
+                image.set_pixel(x,y,Color(value,value,value))
+        image.generate_mipmaps()
+        _textures[kind]=ImageTexture.create_from_image(image)
+    return _textures[kind] as ImageTexture
+
+static func _finish(material: StandardMaterial3D,kind: String,scale: float) -> void:
+    material.albedo_texture=_texture(kind)
+    material.uv1_triplanar=true
+    material.uv1_scale=Vector3.ONE*scale
+
+# Broad two-tone sculptural treatment, not physical vessel specifications.
+# Continuous across the hull rings and independent of faction paint.
+static func _hull_tint(point: Vector3) -> Color:
+    var upper: float=smoothstep(0.08,0.50,point.y)
+    var value: float=lerpf(0.36,1.0,upper)
+    return Color(value,value,value,1.0)
+
+static func _paint(faction: int) -> Color:
+    return Color("#455767").lerp(Style.faction_color(faction),0.72) if faction>=0 else Color("#455767")
+
+static func _node(parent: Node3D,label: String,position: Vector3=Vector3.ZERO) -> Node3D:
+    var node:=Node3D.new()
+    node.name=label
+    node.position=position
+    parent.add_child(node)
+    return node
+
+static func _part(parent: Node3D,label: String,mesh: Mesh,material: Material,position: Vector3=Vector3.ZERO) -> MeshInstance3D:
+    var node:=MeshInstance3D.new()
+    node.name=label
+    node.mesh=mesh
+    node.material_override=material
+    node.position=position
+    parent.add_child(node)
+    return node
+
+# Closed elliptical sections, with analytic smooth normals on the shell.
+# End caps are independently shaded; no zero-width rings or open ends.
+static func _triangle(surface: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,na: Vector3,nb: Vector3,nc: Vector3,outward: Vector3,tinted: bool=false) -> void:
+    if (c-a).cross(b-a).dot(outward)<0.0:
+        var swap:=b
+        b=c
+        c=swap
+        swap=nb
+        nb=nc
+        nc=swap
+    if tinted:
+        surface.set_color(_hull_tint(a))
+    surface.set_normal(na)
+    surface.add_vertex(a)
+    if tinted:
+        surface.set_color(_hull_tint(b))
+    surface.set_normal(nb)
+    surface.add_vertex(b)
+    if tinted:
+        surface.set_color(_hull_tint(c))
+    surface.set_normal(nc)
+    surface.add_vertex(c)
+
+# Each row: z, half width, half height, center y.
+static func _loft(key: String,rows: Array,sides: int,tinted: bool=false) -> ArrayMesh:
+    if _meshes.has(key):
+        return _meshes[key] as ArrayMesh
+    var rings: Array=[]
+    var normals: Array=[]
+    for i in range(rows.size()):
+        var row: Array=rows[i]
+        var previous: Array=rows[maxi(0,i-1)]
+        var next: Array=rows[mini(rows.size()-1,i+1)]
+        var dz: float=float(next[0])-float(previous[0])
+        var dw: float=(float(next[1])-float(previous[1]))/dz
+        var dh: float=(float(next[2])-float(previous[2]))/dz
+        var dy: float=(float(next[3])-float(previous[3]))/dz
+        var ring: Array[Vector3]=[]
+        var bank: Array[Vector3]=[]
+        for j in range(sides):
+            var angle: float=TAU*float(j)/sides
+            var x: float=cos(angle)
+            var y: float=sin(angle)
+            var nx: float=x/float(row[1])
+            var ny: float=y/float(row[2])
+            ring.append(Vector3(float(row[1])*x,float(row[3])+float(row[2])*y,float(row[0])))
+            bank.append(Vector3(nx,ny,-nx*dw*x-ny*(dh*y+dy)).normalized())
+        rings.append(ring)
+        normals.append(bank)
+    var surface:=SurfaceTool.new()
+    surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+    for i in range(rings.size()-1):
+        for j in range(sides):
+            var k: int=(j+1)%sides
+            var a: Vector3=rings[i][j]
+            var b: Vector3=rings[i][k]
+            var c: Vector3=rings[i+1][k]
+            var d: Vector3=rings[i+1][j]
+            var na: Vector3=normals[i][j]
+            var nb: Vector3=normals[i][k]
+            var nc: Vector3=normals[i+1][k]
+            var nd: Vector3=normals[i+1][j]
+            var out: Vector3=(na+nb+nc+nd).normalized()
+            _triangle(surface,a,b,c,na,nb,nc,out,tinted)
+            _triangle(surface,a,c,d,na,nc,nd,out,tinted)
+    for i in [0,rings.size()-1]:
+        var pole:=Vector3(0,float(rows[i][3]),float(rows[i][0]))
+        var out:=Vector3.FORWARD if i==0 else Vector3.BACK
+        for j in range(sides):
+            _triangle(surface,pole,rings[i][j],rings[i][(j+1)%sides],out,out,out,out,tinted)
+    var result:=surface.commit()
+    _meshes[key]=result
+    return result
+
+static func _box(parent: Node3D,label: String,position: Vector3,size: Vector3,material: Material) -> MeshInstance3D:
+    var key: String="box:"+str(size)
+    if not _meshes.has(key):
+        var mesh:=BoxMesh.new()
+        mesh.size=size
+        _meshes[key]=mesh
+    return _part(parent,label,_meshes[key],material,position)
+
+static func _rod(parent: Node3D,label: String,position: Vector3,radius: float,height: float,sides: int,material: Material) -> MeshInstance3D:
+    var key: String="rod:%s:%s:%d"%[radius,height,sides]
+    if not _meshes.has(key):
+        var mesh:=CylinderMesh.new()
+        mesh.top_radius=radius
+        mesh.bottom_radius=radius
+        mesh.height=height
+        mesh.radial_segments=sides
+        mesh.rings=0
+        _meshes[key]=mesh
+    return _part(parent,label,_meshes[key],material,position)
+
+# Art relief skins are projected onto actual triangles of the closed hull.
+# Each skin is opaque, with a buried back and closed perimeter.
+static func _surface(mesh: Mesh,u: float,v: float,side: int) -> Vector3:
+    var origin:=Vector3(u,3.0,v) if side==2 else Vector3(side*2.0,v,u)
+    var direction:=Vector3.DOWN if side==2 else Vector3(-side,0,0)
+    var best: float=INF
+    var result:=Vector3(INF,INF,INF)
+    var faces: PackedVector3Array=mesh.get_faces()
+    for i in range(0,faces.size(),3):
+        var hit: Variant=Geometry3D.ray_intersects_triangle(origin,direction,faces[i],faces[i+1],faces[i+2])
+        if hit is Vector3:
+            var point: Vector3=hit
+            var distance: float=origin.distance_squared_to(point)
+            if distance<best:
+                best=distance
+                result=point
+    return result
+
+static func _flat(surface: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,out: Vector3) -> void:
+    var n: Vector3=(c-a).cross(b-a).normalized()
+    if n.dot(out)<0.0:
+        n=-n
+    _triangle(surface,a,b,c,n,n,n,out)
+
+static func _relief(parent: Node3D,label: String,hull: MeshInstance3D,side: int,bounds: Rect2,columns: int,rows: int,lod: int,material: Material,raised: float=0.023,buried: float=0.032) -> void:
+    var key: String="relief:%d:%s"%[lod,label]
+    if not _meshes.has(key):
+        var outward:=Vector3.UP if side==2 else Vector3(side,0,0)
+        var front: Array[Vector3]=[]
+        var back: Array[Vector3]=[]
+        for y in range(rows+1):
+            for x in range(columns+1):
+                var uv:=bounds.position+bounds.size*Vector2(float(x)/columns,float(y)/rows)
+                var p:=_surface(hull.mesh,uv.x,uv.y,side)
+                if not p.is_finite():
+                    push_error("M06 relief projection failed: "+label)
+                    return
+                front.append(p+outward*raised)
+                back.append(p-outward*buried)
+        var s:=SurfaceTool.new()
+        s.begin(Mesh.PRIMITIVE_TRIANGLES)
+        for y in range(rows):
+            for x in range(columns):
+                var a: int=y*(columns+1)+x
+                var b: int=a+1
+                var d: int=a+columns+1
+                var c: int=d+1
+                _flat(s,front[a],front[b],front[c],outward)
+                _flat(s,front[a],front[c],front[d],outward)
+                _flat(s,back[a],back[c],back[b],-outward)
+                _flat(s,back[a],back[d],back[c],-outward)
+        var border: Array[int]=[]
+        for x in range(columns+1):
+            border.append(x)
+        for y in range(1,rows+1):
+            border.append(y*(columns+1)+columns)
+        for x in range(columns-1,-1,-1):
+            border.append(rows*(columns+1)+x)
+        for y in range(rows-1,0,-1):
+            border.append(y*(columns+1))
+        var center:=Vector3.ZERO
+        for p in front:
+            center+=p
+        center/=float(front.size())
+        for i in range(border.size()):
+            var a: int=border[i]
+            var b: int=border[(i+1)%border.size()]
+            var direction: Vector3=(front[a]+front[b])*0.5-center
+            direction-=outward*direction.dot(outward)
+            _flat(s,front[a],back[a],back[b],direction)
+            _flat(s,front[a],back[b],front[b],direction)
+        _meshes[key]=s.commit()
+    var part:=_part(parent,label,_meshes[key],material)
+    part.set_meta("m06_relief_side",side)
+    part.set_meta("m06_relief_bounds",bounds)
+    part.set_meta("m06_relief_support",str(hull.name))
+    part.set_meta("m06_relief_depths",Vector2(raised,buried))
+
+# Closed stylized foam shapes with a fixed art-space water level.
+# This is presentation only: no water simulation, detection or movement rules.
+const WATER_Y: float=0.44
+
+# Continuous closed surface ripple; eight triangles per angular segment.
+# Variable band width and height break the regular mechanical ring silhouette.
+static func _ripple_mesh(segments: int) -> ArrayMesh:
+    var key: String="ripple:%d"%segments
+    if _meshes.has(key):
+        return _meshes[key] as ArrayMesh
+    var rings: Array=[]
+    for i in range(segments):
+        var angle: float=TAU*float(i)/segments
+        var wave: float=0.5+0.5*sin(5.0*angle+0.6)*cos(3.0*angle)
+        var middle: float=1.0+0.018*sin(3.0*angle)
+        var half: float=0.018+0.024*wave
+        var inner: float=middle-half
+        var outer: float=middle+half
+        var top: float=0.014+0.009*wave
+        var x: float=cos(angle)
+        var z: float=sin(angle)
+        rings.append([Vector3(inner*x,-0.014,inner*z),Vector3(outer*x,-0.014,outer*z),Vector3(outer*x,top,outer*z),Vector3(inner*x,top,inner*z)])
+    var surface:=SurfaceTool.new()
+    surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+    for i in range(segments):
+        var next: int=(i+1)%segments
+        var angle: float=TAU*(float(i)+0.5)/segments
+        var radial:=Vector3(cos(angle),0,sin(angle))
+        for side in range(4):
+            var k: int=(side+1)%4
+            var a: Vector3=rings[i][side]
+            var b: Vector3=rings[i][k]
+            var c: Vector3=rings[next][k]
+            var d: Vector3=rings[next][side]
+            var outward: Vector3=Vector3.DOWN if side==0 else (radial if side==1 else (Vector3.UP if side==2 else -radial))
+            _flat(surface,a,b,c,outward)
+            _flat(surface,a,c,d,outward)
+    var mesh:=surface.commit()
+    _meshes[key]=mesh
+    return mesh
+
+static func _build_water(root: Node3D,lod: int) -> void:
+    var water:=_node(root,"WaterFX")
+    var wake:=_node(water,"Wake")
+    var disturbance:=_node(water,"Disturbance")
+    var bubbles:=_node(water,"Bubbles")
+    var pale:=_mat(Color("#bfd4dc"),0.0,0.88)
+    var blue:=_mat(Color("#799caa"),0.0,0.85)
+    var foam_mesh:=_loft("foam",[[ -0.5,0.045,0.035,0.0],[-0.25,0.40,0.28,0.0],[0.16,0.31,0.23,0.0],[0.5,0.04,0.025,0.0]],8)
+    var bubble_mesh:=_loft("bubble",[[-0.5,0.055,0.055,0.0],[-0.26,0.31,0.31,0.0],[0.0,0.46,0.46,0.0],[0.27,0.31,0.31,0.0],[0.5,0.055,0.055,0.0]],8)
+    var trails: int=3 if lod==13 else 2
+    for side in [-1,1]:
+        for i in range(trails):
+            _part(wake,"Trail_%d_%d"%[side,i],foam_mesh,pale if i==0 else blue)
+    _part(disturbance,"SurfaceRing",_ripple_mesh(64 if lod==13 else 32),pale)
+    for i in range(8 if lod==13 else 4):
+        _part(bubbles,"Bubble_%d"%i,bubble_mesh,pale if i%2==0 else blue)
+
+static func _pose_water(root: Node3D,action: String,t: float,d: int) -> void:
+    var water:=root.get_node("WaterFX") as Node3D
+    var wake:=water.get_node("Wake") as Node3D
+    var disturbance:=water.get_node("Disturbance") as Node3D
+    var bubbles:=water.get_node("Bubbles") as Node3D
+    wake.visible=false
+    disturbance.visible=false
+    bubbles.visible=false
+    for group in [wake,disturbance,bubbles]:
+        for part in group.get_children():
+            part.transform=Transform3D.IDENTITY
+    if d==4 and (action!="sink" or t>=1.0):
+        return
+    if action=="move" and d<4:
+        wake.visible=true
+        for part in wake.get_children():
+            var side: int=int(str(part.name).get_slice("_",1))
+            var i: int=int(str(part.name).get_slice("_",2))
+            var wave: float=sin(TAU*t+float(i)*0.45)
+            part.position=Vector3(side*(0.31+0.20*i+0.025*wave),WATER_Y,2.43+0.37*i+0.04*wave)
+            part.rotation.y=side*0.48
+            part.scale=Vector3(0.25-0.022*i,0.04,0.74-0.04*i)
+        return
+    if action not in ["dive","surface","impact","sink"]:
+        return
+    var envelope: float=sin(PI*t)
+    if envelope<=0.005:
+        return
+    disturbance.visible=true
+    bubbles.visible=true
+    var center_z: float=0.65 if action=="impact" else 0.1
+    var radius: float=0.76+0.30*t
+    var long_radius: float=1.25+0.48*t
+    var ring:=disturbance.get_node("SurfaceRing") as Node3D
+    ring.position=Vector3(0,WATER_Y,center_z)
+    ring.rotation.y=0.035*sin(TAU*t)
+    ring.scale=Vector3(radius,envelope,long_radius)
+    for i in range(bubbles.get_child_count()):
+        var part:=bubbles.get_child(i) as Node3D
+        var angle: float=TAU*float(i)/bubbles.get_child_count()+0.35*t
+        var phase: float=fposmod(t+float(i)*0.13,1.0)
+        var size: float=(0.10+0.07*phase)*envelope
+        part.position=Vector3((0.58+0.20*phase)*cos(angle),WATER_Y-0.68+0.69*phase,center_z+0.85*sin(angle))
+        part.scale=Vector3(size,size*1.25,size)
+
+static func build(faction: int=-1,detail: int=13) -> Node3D:
+    if faction< -1 or faction>=Style.FACTIONS.size():
+        return null
+    var lod:=lod_for(detail)
+    var sides: int=16 if lod==13 else (12 if lod==8 else 8)
+    var root:=Node3D.new()
+    root.name="M06Submarino"
+    root.set_meta(FLAG,REVISION)
+    root.set_meta("m06_lod",lod)
+    root.set_meta("m06_faction",faction)
+    var paint:=_mat(_paint(faction),0.34,0.63)
+    var dark:=_mat(Color("#222e39"),0.28,0.78)
+    var steel:=_mat(Color("#677681"),0.50,0.52)
+    var accent:=_mat(Color("#c0b293"),0.15,0.68)
+    var hull_paint: StandardMaterial3D=paint
+    if lod==13:
+        hull_paint=paint.duplicate() as StandardMaterial3D
+        hull_paint.vertex_color_use_as_albedo=true
+        _finish(hull_paint,"paint",1.9)
+        _finish(paint,"paint",1.9)
+        _finish(dark,"dark",3.1)
+        _finish(steel,"steel",3.5)
+    var body:=_node(root,"Body")
+    var rows: Array=[[-2.72,0.07,0.07,0.32],[-2.30,0.48,0.43,0.32],[-1.48,0.72,0.59,0.32],[0.95,0.72,0.59,0.32],[2.08,0.37,0.32,0.32],[2.55,0.10,0.10,0.32]]
+    if lod==13:
+        rows.insert(1,[-2.54,0.25,0.23,0.32])
+        rows.insert(3,[-1.93,0.62,0.53,0.32])
+        rows.insert(rows.size()-1,[2.34,0.21,0.19,0.32])
+    var hull:=_part(body,"Hull",_loft("hull:%d"%lod,rows,sides,lod==13),hull_paint)
+    # The raised sail intersects the upper hull, with a sculpted taper.
+    var sail:=_part(body,"Sail",_loft("sail:%d"%lod,[[-0.96,0.12,0.13,0.91],[-0.62,0.28,0.42,1.14],[0.19,0.29,0.43,1.14],[0.67,0.13,0.18,0.94]],sides),dark)
+    _part(body,"SailCap",_loft("cap:%d"%lod,[[-0.65,0.12,0.028,1.51],[-0.45,0.23,0.065,1.55],[0.10,0.23,0.065,1.55],[0.26,0.12,0.028,1.51]],sides),steel)
+    var mast:=_node(body,"Mast",Vector3(0,1.59,-0.22))
+    _rod(mast,"Stem",Vector3(0,0.15,0),0.045,0.34,sides,steel)
+    _box(mast,"Head",Vector3(0,0.32,-0.045),Vector3(0.13,0.09,0.19),dark)
+    # Fictional fins, integrated into hull for a readable silhouette.
+    for side in [-1,1]:
+        var plane:=_part(body,"SideFin_%d"%side,_loft("sidefin:%d"%lod,[[-0.48,0.10,0.035,0.34],[-0.23,0.49,0.075,0.34],[0.34,0.37,0.055,0.34],[0.55,0.07,0.022,0.34]],sides),dark,Vector3(side*0.65,0,1.28))
+        plane.rotation.y=side*0.13
+    _part(body,"TailFin",_loft("tailfin:%d"%lod,[[1.28,0.07,0.15,0.55],[1.68,0.09,0.36,0.65],[2.15,0.07,0.29,0.58],[2.35,0.045,0.13,0.42]],sides),dark)
+    _part(body,"LowerFin",_loft("lowerfin:%d"%lod,[[1.45,0.07,0.12,0.17],[1.76,0.085,0.28,0.03],[2.16,0.07,0.20,0.08],[2.34,0.04,0.09,0.23]],sides),dark)
+    var drive:=_node(body,"Drive",Vector3(0,0.32,2.43))
+    _part(drive,"Fairing",_loft("drive:%d"%lod,[[-0.08,0.14,0.14,0.0],[0.09,0.19,0.19,0.0],[0.23,0.12,0.12,0.0]],sides),steel)
+    if lod>=8:
+        for side in [-1,1]:
+            if lod==13:
+                _relief(body,"SailMark_%d"%side,sail,side,Rect2(-0.36,1.15,0.42,0.15),5,3,lod,paint,0.014,0.021)
+            else:
+                _box(body,"SailMark_%d"%side,Vector3(side*0.272,1.20,-0.12),Vector3(0.035,0.13,0.27),paint)
+        _rod(mast,"Secondary",Vector3(0.11,0.10,0.12),0.028,0.24,sides,steel)
+    if lod==13:
+        for i in range(3):
+            var z: float=-1.87+i*0.32
+            _relief(body,"DeckPlate_%d"%i,hull,2,Rect2(-0.14,z,0.28,0.22),4,4,lod,steel)
+        for side in [-1,1]:
+            _relief(body,"FlankBand_%d"%side,hull,side,Rect2(-1.32,0.16,2.02,0.10),10,2,lod,dark)
+            _relief(body,"AftPlate_%d"%side,hull,side,Rect2(0.78,0.45,0.43,0.13),4,4,lod,steel)
+        _box(body,"SailAccent",Vector3(0,1.60,-0.40),Vector3(0.24,0.045,0.10),accent)
+        for side in [-1,1]:
+            _relief(body,"SailTrim_%d"%side,sail,side,Rect2(-0.40,1.025,0.52,0.065),5,2,lod,steel,0.012,0.022)
+            _relief(body,"SailAft_%d"%side,sail,side,Rect2(0.19,1.11,0.12,0.12),3,3,lod,steel,0.012,0.022)
+            _relief(body,"BowShoulder_%d"%side,hull,side,Rect2(-2.10,0.37,0.47,0.17),5,3,lod,steel,0.014,0.025)
+    var fx:=_node(body,"Damage")
+    var scorch:=_node(fx,"Scorch")
+    var severe:=_node(fx,"Severe")
+    var mark:=_mat(Color("#242a31"),0.03,0.95)
+    var heat:=_mat(Color("#b76c35"),0.0,0.86)
+    for side in [-1,1]:
+        _relief(scorch,"Scorch_%d"%side,hull,side,Rect2(-0.38,0.52,0.22,0.12),3,3,lod,mark)
+        _relief(severe,"Severe_%d"%side,hull,side,Rect2(0.25,0.42,0.44,0.21),5,4,lod,mark)
+    _part(fx,"Impact",_loft("impact",[[-0.15,0.10,0.10,0.0],[0,0.24,0.24,0.0],[0.15,0.10,0.10,0.0]],12),_mat(Color("#e9b775"),0.0,0.8),Vector3(0.66,0.70,0.65))
+    _relief(fx,"Critical",hull,2,Rect2(-0.18,0.74,0.36,0.27),4,4,lod,heat)
+    _build_water(root,lod)
+    pose(root,"idle",0.0,0)
+    return root
+
+static func has_model(root: Node3D) -> bool:
+    return is_instance_valid(root) and root.get_meta(FLAG,"")==REVISION
+
+# Presentation only. Submerged travel/damage does not change detection rules,
+# HP or map occupancy. A dry inspection rig can still display the animation.
+static func pose(root: Node3D,action: String,progress: float,stage: int) -> bool:
+    if not has_model(root) or not is_finite(progress) or action not in ["idle","move","dive","surface","impact","sink"]:
+        return false
+    var t:=clampf(progress,0.0,1.0)
+    var d:=clampi(stage,0,4)
+    var body:=root.get_node("Body") as Node3D
+    var mast:=body.get_node("Mast") as Node3D
+    var fx:=body.get_node("Damage") as Node3D
+    body.transform=Transform3D.IDENTITY
+    mast.position=Vector3(0,1.59,-0.22)
+    fx.get_node("Scorch").visible=d>=1
+    fx.get_node("Severe").visible=d>=2
+    fx.get_node("Critical").visible=d>=3
+    var impact:=fx.get_node("Impact") as MeshInstance3D
+    impact.visible=false
+    impact.scale=Vector3.ONE
+    var phase: float=sin(t*TAU)
+    if d==4:
+        body.position.y=-2.8*(t if action=="sink" else 1.0)
+        body.rotation.z=0.24*(t if action=="sink" else 1.0)
+    elif action=="move":
+        body.position.y=0.035*phase
+        body.rotation.z=0.028*phase
+    elif action in ["dive","surface"]:
+        var blend: float=smoothstep(0.0,1.0,t)
+        if action=="surface":
+            blend=1.0-blend
+        body.position.y=-1.4*blend
+        body.rotation.x=0.10*sin(blend*PI)
+        mast.position.y=1.59-0.22*blend
+    elif action=="impact":
+        var pulse: float=sin(t*PI)
+        impact.visible=pulse>0.04
+        impact.scale=Vector3.ONE*(0.5+pulse)
+        body.rotation.z=0.08*pulse
+    _pose_water(root,action,t,d)
+    root.set_meta("m06_damage",d)
+    return true

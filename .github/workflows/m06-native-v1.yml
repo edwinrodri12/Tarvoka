@@ -1,0 +1,83 @@
+name: TARVOKA M06 native submarine candidate
+on:
+  push:
+    branches: ['art/m06-submarine-v1-20261213', 'art/m06-surface-v120-20261213', 'art/m06-water-v130-20261213', 'art/m06-consolidated-v140-20261213']
+    paths: ['scripts/ui/M06SubmarineV1.gd','tests/test_m06_submarine_v1.gd','.github/workflows/m06-native-v1.yml']
+  workflow_dispatch:
+concurrency:
+  group: m06-native-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot 4.3 and Mesa
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Native import and actual candidate capture
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/m06-v1
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/m06-v1/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/m06-v1/import.log; then exit 1; fi
+          timeout 360s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m06_submarine_v1.gd 2>&1 | tee build/qa/m06-v1/native.log
+          grep -F 'PASS M06 NATIVE V1' build/qa/m06-v1/native.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/m06-v1/native.log; then exit 1; fi
+      - name: Audit actual frame evidence
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib,json,subprocess
+          from pathlib import Path
+          from PIL import Image,ImageChops
+          p=Path('build/qa/m06-v1')
+          r=json.loads((p/'receipt.json').read_text())
+          assert r['source_commit']==subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
+          assert r['revision']=='1.4.0' and r['failures']==0
+          assert len(r['variants'])==27
+          assert {(v['lod'],v['faction']) for v in r['variants']}=={(l,f) for l in (6,8,13) for f in range(-1,8)}
+          expected={f'faction_{f}.png' for f in range(-1,8)}|{f'view_{v}.png' for v in range(6)}|{f'damage_{d}.png' for d in range(1,5)}|{f'action_{a}.png' for a in ('move','dive','surface','impact','sink')}|{'restored.png'}|{f'reverse_damage_{d}.png' for d in (1,2,3)}|{'macro_sail.png','macro_bow.png','macro_aft.png','settled_sink.png','water_settled.png'}|{f'water_{a}.png' for a in ('move','dive','surface','impact','sink')}
+          assert {f.name for f in p.glob('*.png')}==expected
+          frames={}
+          for name in sorted(expected):
+              path=p/name
+              with Image.open(path) as im:
+                  assert im.format=='PNG' and im.size==(960,720)
+                  assert len(im.convert('RGB').resize((160,120)).quantize(colors=64).getcolors())>=8
+              frames[name]=hashlib.sha256(path.read_bytes()).hexdigest()
+          with Image.open(p/'restored.png') as im:
+              rest=im.convert('RGB')
+          changes={}
+          for name in ['action_move.png','action_dive.png','action_surface.png','action_impact.png','action_sink.png','damage_3.png']:
+              with Image.open(p/name) as im:
+                  changed=sum(max(px)>=12 for px in ImageChops.difference(rest,im.convert('RGB')).getdata())
+              assert changed>=35,(name,changed)
+              changes[name]=changed
+          for first,second in [('restored.png','damage_1.png'),('damage_1.png','damage_2.png'),('damage_2.png','damage_3.png'),('reverse_damage_1.png','reverse_damage_2.png'),('reverse_damage_2.png','reverse_damage_3.png')]:
+              with Image.open(p/first) as a,Image.open(p/second) as b:
+                  count=sum(max(px)>=12 for px in ImageChops.difference(a.convert('RGB'),b.convert('RGB')).getdata())
+                  assert count>=35,(first,second,count)
+                  changes[first+' -> '+second]=count
+          for name in ['water_dive.png','water_surface.png','water_impact.png','water_sink.png','water_settled.png']:
+              with Image.open(p/'water_move.png') as a,Image.open(p/name) as b:
+                  count=sum(max(px)>=12 for px in ImageChops.difference(a.convert('RGB'),b.convert('RGB')).getdata())
+              assert count>=35,(name,count)
+              changes['water_move -> '+name]=count
+          (p/'audit.json').write_text(json.dumps({'frames':frames,'changed_pixels':changes,'pass':True,'release_approved':False},indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m06-native-v1
+          path: build/qa/m06-v1/
+          retention-days: 14
