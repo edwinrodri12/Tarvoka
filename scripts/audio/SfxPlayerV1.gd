@@ -168,9 +168,15 @@ func play_cue(cue: String, gain: float=-12.0, seconds: float=0.0) -> Dictionary:
     if not tree_accepts_audio(self):
         stop_all()
         return {}
-    if _scope_epoch!=epoch:
+    var handle: Dictionary={"index":index,"generation":generation}
+    # A cue_started listener can mute/unmute the group or synchronously
+    # reuse this slot. Retire only this handle; never stop the replacement.
+    if _scope_epoch!=epoch or not _active or not enabled or _suspended or Mixer.bus_muted(bus) or Mixer.mute_generation(bus)!=mute_generation:
+        stop_cue(handle)
         return {}
-    return {"index":index,"generation":generation}
+    if not is_instance_valid(voice) or not voice.playing or int(voice.get_meta("generation",-1))!=generation:
+        return {}
+    return handle
 
 func stop_cue(handle: Dictionary) -> void:
     var index: int=int(handle.get("index",-1))
