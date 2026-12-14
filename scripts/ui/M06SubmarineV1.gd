@@ -1,7 +1,7 @@
 extends RefCounted
 ## Original fictional M06 art candidate, not a tactical unit implementation.
 ## All dimensions are art-space units, with no real vessel specifications.
-const REVISION: String = "1.4.1"
+const REVISION: String = "1.4.3"
 const FLAG: String = "m06_art_revision"
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 static var _meshes: Dictionary = {}
@@ -189,7 +189,18 @@ static func _flat(surface: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,out: Vec
         n=-n
     _triangle(surface,a,b,c,n,n,n,out)
 
-static func _relief(parent: Node3D,label: String,hull: MeshInstance3D,side: int,bounds: Rect2,columns: int,rows: int,lod: int,material: Material,raised: float=0.023,buried: float=0.032) -> void:
+# A small chamfered and staggered outline, still inside the validated
+# bounding rectangle. The fitted front/back skin remains fully opaque.
+static func _damage_uv(uv: Vector2) -> Vector2:
+    var q:=uv
+    var taper: float=0.13*pow(absf(2.0*uv.y-1.0),3.0)
+    q.x=lerpf(taper,1.0-taper,uv.x)
+    var notch: float=0.07*pow(absf(2.0*uv.x-1.0),3.0)
+    q.y=lerpf(notch,1.0-notch,uv.y)
+    q.y+=0.025*sin(TAU*uv.x)*sin(PI*uv.y)
+    return q
+
+static func _relief(parent: Node3D,label: String,hull: MeshInstance3D,side: int,bounds: Rect2,columns: int,rows: int,lod: int,material: Material,raised: float=0.023,buried: float=0.032,irregular: bool=false) -> void:
     var key: String="relief:%d:%s"%[lod,label]
     if not _meshes.has(key):
         var outward:=Vector3.UP if side==2 else Vector3(side,0,0)
@@ -197,7 +208,10 @@ static func _relief(parent: Node3D,label: String,hull: MeshInstance3D,side: int,
         var back: Array[Vector3]=[]
         for y in range(rows+1):
             for x in range(columns+1):
-                var uv:=bounds.position+bounds.size*Vector2(float(x)/columns,float(y)/rows)
+                var coord:=Vector2(float(x)/columns,float(y)/rows)
+                if irregular:
+                    coord=_damage_uv(coord)
+                var uv:=bounds.position+bounds.size*coord
                 var p:=_surface(hull.mesh,uv.x,uv.y,side)
                 if not p.is_finite():
                     push_error("M06 relief projection failed: "+label)
@@ -242,6 +256,7 @@ static func _relief(parent: Node3D,label: String,hull: MeshInstance3D,side: int,
     part.set_meta("m06_relief_bounds",bounds)
     part.set_meta("m06_relief_support",str(hull.name))
     part.set_meta("m06_relief_depths",Vector2(raised,buried))
+    part.set_meta("m06_damage_outline",irregular)
 
 # Closed stylized foam shapes with a fixed art-space water level.
 # This is presentation only: no water simulation, detection or movement rules.
@@ -249,6 +264,64 @@ const WATER_Y: float=0.44
 
 # Continuous closed surface ripple; eight triangles per angular segment.
 # Variable band width and height break the regular mechanical ring silhouette.
+# Local cosmetic color varies continuously around the inspection ripple.
+static func _ripple_tint(p: Vector3) -> Color:
+    var angle: float=atan2(p.z,p.x)
+    var crest: float=0.5+0.5*sin(7.0*angle+0.8)*cos(3.0*angle)
+    var value: float=0.52+0.48*crest
+    return Color(value*0.91,value*0.98,value,1.0)
+
+static func _colored_face(surface: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,out: Vector3,kind: String) -> void:
+    var normal: Vector3=(c-a).cross(b-a).normalized()
+    if normal.dot(out)<0.0:
+        var swap:=b
+        b=c
+        c=swap
+        normal=-normal
+    for p in [a,b,c]:
+        surface.set_normal(normal)
+        if kind=="ripple":
+            surface.set_color(_ripple_tint(p))
+        else:
+            var radial: float=sqrt(p.x*p.x+p.z*p.z)
+            var warmth: float=smoothstep(0.13,0.48,radial)
+            surface.set_color(Color("#fff2c1").lerp(Color("#d78043"),warmth))
+        surface.add_vertex(p)
+
+# A closed decorative impact flash, with alternating radial points and
+# warm vertex colors. Uses the same triangle count as the old hero orb.
+static func _impact_mesh() -> ArrayMesh:
+    if _meshes.has("impact-v142"):
+        return _meshes["impact-v142"] as ArrayMesh
+    var rings: Array=[]
+    for i in range(3):
+        var ring: Array[Vector3]=[]
+        for j in range(12):
+            var a: float=TAU*float(j)/12.0
+            var radius: float=(0.46 if j%2==0 else 0.25) if i==1 else (0.22 if j%2==0 else 0.18)
+            ring.append(Vector3(radius*cos(a),-0.25+0.25*i,radius*sin(a)))
+        rings.append(ring)
+    var surface:=SurfaceTool.new()
+    surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+    for i in range(2):
+        for j in range(12):
+            var k: int=(j+1)%12
+            var a: Vector3=rings[i][j]
+            var b: Vector3=rings[i][k]
+            var c: Vector3=rings[i+1][k]
+            var d: Vector3=rings[i+1][j]
+            var outward: Vector3=(a+b+c+d)*0.25
+            outward.y=0.0
+            _colored_face(surface,a,b,c,outward,"impact")
+            _colored_face(surface,a,c,d,outward,"impact")
+    for i in [0,2]:
+        var pole:=Vector3(0,-0.42 if i==0 else 0.42,0)
+        for j in range(12):
+            _colored_face(surface,pole,rings[i][j],rings[i][(j+1)%12],Vector3.DOWN if i==0 else Vector3.UP,"impact")
+    var mesh:=surface.commit()
+    _meshes["impact-v142"]=mesh
+    return mesh
+
 static func _ripple_mesh(segments: int) -> ArrayMesh:
     var key: String="ripple:%d"%segments
     if _meshes.has(key):
@@ -278,8 +351,12 @@ static func _ripple_mesh(segments: int) -> ArrayMesh:
             var c: Vector3=rings[next][k]
             var d: Vector3=rings[next][side]
             var outward: Vector3=Vector3.DOWN if side==0 else (radial if side==1 else (Vector3.UP if side==2 else -radial))
-            _flat(surface,a,b,c,outward)
-            _flat(surface,a,c,d,outward)
+            if segments==64:
+                _colored_face(surface,a,b,c,outward,"ripple")
+                _colored_face(surface,a,c,d,outward,"ripple")
+            else:
+                _flat(surface,a,b,c,outward)
+                _flat(surface,a,c,d,outward)
     var mesh:=surface.commit()
     _meshes[key]=mesh
     return mesh
@@ -297,7 +374,11 @@ static func _build_water(root: Node3D,lod: int) -> void:
     for side in [-1,1]:
         for i in range(trails):
             _part(wake,"Trail_%d_%d"%[side,i],foam_mesh,pale if i==0 else blue)
-    _part(disturbance,"SurfaceRing",_ripple_mesh(64 if lod==13 else 32),pale)
+    var ring_material: StandardMaterial3D=pale
+    if lod==13:
+        ring_material=_mat(Color("#b7c8cb"),0.0,0.92)
+        ring_material.vertex_color_use_as_albedo=true
+    _part(disturbance,"SurfaceRing",_ripple_mesh(64 if lod==13 else 32),ring_material)
     for i in range(8 if lod==13 else 4):
         _part(bubbles,"Bubble_%d"%i,bubble_mesh,pale if i%2==0 else blue)
 
@@ -469,11 +550,19 @@ static func build(faction: int=-1,detail: int=13) -> Node3D:
     var severe:=_node(fx,"Severe")
     var mark:=_mat(Color("#242a31"),0.03,0.95)
     var heat:=_mat(Color("#b76c35"),0.0,0.86)
+    if lod==13:
+        _finish(mark,"dark",7.0)
+        _finish(heat,"steel",6.0)
     for side in [-1,1]:
-        _relief(scorch,"Scorch_%d"%side,hull,side,Rect2(-0.38,0.52,0.22,0.12),3,3,lod,mark)
-        _relief(severe,"Severe_%d"%side,hull,side,Rect2(0.25,0.42,0.44,0.21),5,4,lod,mark)
-    _part(fx,"Impact",_loft("impact",[[-0.15,0.10,0.10,0.0],[0,0.24,0.24,0.0],[0.15,0.10,0.10,0.0]],12),_mat(Color("#e9b775"),0.0,0.8),Vector3(0.66,0.70,0.65))
-    _relief(fx,"Critical",hull,2,Rect2(-0.18,0.74,0.36,0.27),4,4,lod,heat)
+        _relief(scorch,"Scorch_%d"%side,hull,side,Rect2(-0.38,0.52,0.22,0.12),3,3,lod,mark,0.023,0.032,lod==13)
+        _relief(severe,"Severe_%d"%side,hull,side,Rect2(0.25,0.42,0.44,0.21),5,4,lod,mark,0.023,0.032,lod==13)
+    if lod==13:
+        var burst_material:=_mat(Color.WHITE,0.0,0.92)
+        burst_material.vertex_color_use_as_albedo=true
+        _part(fx,"Impact",_impact_mesh(),burst_material,Vector3(0.66,0.70,0.65))
+    else:
+        _part(fx,"Impact",_loft("impact",[[-0.15,0.10,0.10,0.0],[0,0.24,0.24,0.0],[0.15,0.10,0.10,0.0]],12),_mat(Color("#e9b775"),0.0,0.8),Vector3(0.66,0.70,0.65))
+    _relief(fx,"Critical",hull,2,Rect2(-0.18,0.74,0.36,0.27),4,4,lod,heat,0.023,0.032,lod==13)
     _build_water(root,lod)
     pose(root,"idle",0.0,0)
     return root
@@ -499,6 +588,7 @@ static func pose(root: Node3D,action: String,progress: float,stage: int) -> bool
     var impact:=fx.get_node("Impact") as MeshInstance3D
     impact.visible=false
     impact.scale=Vector3.ONE
+    impact.rotation=Vector3.ZERO
     var phase: float=sin(t*TAU)
     if d==4:
         body.position.y=-2.8*(t if action=="sink" else 1.0)
@@ -517,6 +607,9 @@ static func pose(root: Node3D,action: String,progress: float,stage: int) -> bool
         var pulse: float=sin(t*PI)
         impact.visible=pulse>0.04
         impact.scale=Vector3.ONE*(0.5+pulse)
+        if int(root.get_meta("m06_lod"))==13:
+            impact.scale*=0.70
+            impact.rotation=Vector3(0.12,t*TAU,0.18)
         body.rotation.z=0.08*pulse
     _pose_water(root,action,t,d)
     root.set_meta("m06_damage",d)

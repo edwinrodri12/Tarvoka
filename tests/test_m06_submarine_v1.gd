@@ -92,6 +92,42 @@ func hardware(actor: Node3D,lod: int) -> void:
         closed(head.mesh)
         check(mast.has_node("Collar") and mast.has_node("HeadAccent"),"sculpted mast detail")
 
+func combat_finish(actor: Node3D,lod: int) -> void:
+    var impact:=actor.get_node("Body/Damage/Impact") as MeshInstance3D
+    var ring:=actor.get_node("WaterFX/Disturbance/SurfaceRing") as MeshInstance3D
+    var hero: bool=lod==13
+    var outlines: int=0
+    for node in actor.find_children("*","MeshInstance3D",true,false):
+        var part:=node as MeshInstance3D
+        if part.get_meta("m06_damage_outline",false):
+            outlines+=1
+            check(part.get_parent().name in ["Scorch","Severe","Damage"],"damage-only irregular skins")
+    check(outlines==(5 if hero else 0),"tactical damage geometry preserved")
+    check(impact.mesh.get_faces().size()==216,"same impact triangle budget")
+    check((impact.material_override as StandardMaterial3D).vertex_color_use_as_albedo==hero,"hero-only burst color")
+    check((ring.material_override as StandardMaterial3D).vertex_color_use_as_albedo==hero,"hero-only ripple color")
+    if hero:
+        closed(impact.mesh)
+        for part in [impact,ring]:
+            var data: Array=part.mesh.surface_get_arrays(0)
+            var colors: PackedColorArray=data[Mesh.ARRAY_COLOR]
+            var points: PackedVector3Array=data[Mesh.ARRAY_VERTEX]
+            check(colors.size()==points.size(),"every FX vertex colored")
+            var low: float=1.0
+            var high: float=0.0
+            for color in colors:
+                low=minf(low,color.b)
+                high=maxf(high,color.b)
+                check(is_equal_approx(color.a,1.0),"opaque FX")
+            check(high-low>0.12,"visible color variation")
+        Art.pose(actor,"impact",0.45,2)
+        var saved:=impact.transform
+        Art.pose(actor,"move",0.15,0)
+        Art.pose(actor,"impact",0.45,2)
+        check(impact.transform.is_equal_approx(saved),"deterministic burst")
+    Art.pose(actor,"idle",0.0,0)
+    check(not impact.visible and impact.rotation.is_equal_approx(Vector3.ZERO),"impact restored")
+
 func materials(actor: Node3D,lod: int) -> void:
     var hull:=actor.get_node("Body/Hull") as MeshInstance3D
     var sail:=actor.get_node("Body/Sail") as MeshInstance3D
@@ -228,6 +264,7 @@ func _run() -> void:
                 check(budget.x>0 and budget.y>previous.y,"LOD progression")
                 previous=budget
                 fitted(actor)
+                combat_finish(actor,lod)
                 water_poses(actor,lod,baseline)
                 for part in actor.find_children("*","MeshInstance3D",true,false):
                     if (part as MeshInstance3D).mesh is ArrayMesh:
