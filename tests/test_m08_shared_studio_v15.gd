@@ -53,7 +53,7 @@ func run()->void:
     await process_frame
     await process_frame
     var info:Dictionary=studio.call("_m08_entry_evidence")
-    check(info.get("role")=="m08_usv" and info.get("revision")=="1.4" and info.get("lod")==13 and info.get("stage")==0,"actual V1.4 D0 entry")
+    check(info.get("role")=="m08_usv" and info.get("revision")=="1.5" and info.get("lod")==13 and info.get("stage")==0,"actual V1.5 D0 entry")
     check(info.get("same_selector")==true and info.get("same_viewport")==true and info.get("controls_in_quick_panel")==true,"same native host")
     check(info.get("normal_mapped_meshes",0)>=21 and info.get("unexpected_alpha")==0,"authored materials, opaque physical parts")
     check(info.get("visible_actions",0)>=9 and info.get("min_touch_height",0)>=44,"native touch targets")
@@ -79,7 +79,7 @@ func run()->void:
         await process_frame
         actor=studio.get("model_root")
         check(int(actor.get_meta("m08_lod"))==[6,8,13][i] and actor.get_meta("m08_damage")==3,"LOD state preserved")
-        check(str(actor.get_meta("m08_art_revision"))==("1.4" if i==2 else "1.2"),"exact LOD identity")
+        check(str(actor.get_meta("m08_art_revision"))==("1.5" if i==2 else "1.2"),"exact LOD identity")
         check(studio.get("preview")==preview and studio.get("camera")==camera,"same camera and viewport")
     panel.call("select_damage",0)
     check(not actor.get_node("Buque/Dano/Humo").visible and not actor.get_node("Estela").visible,"repair clears effects")
@@ -114,7 +114,7 @@ func run()->void:
         elif index==m03:
             check(actor.has_meta("m03_art_revision"),"M03 survives")
         elif index==m08:
-            check(actor.get_meta("m08_art_revision","")=="1.4" and actor.get_meta("m08_damage",-1)==0,"M08 healthy return")
+            check(actor.get_meta("m08_art_revision","")=="1.5" and actor.get_meta("m08_damage",-1)==0,"M08 healthy return")
     studio.free()
     if failures==0:
         print("PASS M08 SHARED NATIVE: original host, desktop/mobile framing, role roundtrip, exact LOD and damage preservation")

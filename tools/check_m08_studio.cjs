@@ -4,7 +4,7 @@ const sha=data=>crypto.createHash('sha256').update(data).digest('hex');
 const {opaqueRgbSha}=require('./check_m07_studio.cjs');
 const PATHS=['M08SurfaceDroneV1','M08StudioControlsV1','M08StudioFrameV1','M07StudioFrameV16','CampUnifiedStudioAdapterV1'].map(x=>'scripts/ui/'+x+'.gd');
 function identity(m,readSource){
-  if(!m||!(/^[a-f0-9]{40}$/.test(m.source_commit))||!(/^[a-f0-9]{64}$/.test(m.bundle_sha256))||m.m08_revision!=='V1.4'||m.m08_tactical_revision!=='V1.2'||m.m08_entry!=='?unidad=m08')throw Error('M08 manifest identity');
+  if(!m||!(/^[a-f0-9]{40}$/.test(m.source_commit))||!(/^[a-f0-9]{64}$/.test(m.bundle_sha256))||m.m08_revision!=='V1.5'||m.m08_tactical_revision!=='V1.2'||m.m08_entry!=='?unidad=m08')throw Error('M08 manifest identity');
   const h=m.m08_sources_sha256;
   if(!h||Object.keys(h).length!==PATHS.length||!PATHS.every(p=>Object.hasOwn(h,p)&&/^[a-f0-9]{64}$/.test(h[p])))throw Error('M08 exact source inventory');
   if(readSource&&!PATHS.every(p=>sha(readSource(p))===h[p]))throw Error('M08 source bytes differ');
@@ -12,7 +12,7 @@ function identity(m,readSource){
   return JSON.stringify([m.source_commit,m.bundle_sha256,m.m08_revision,m.m08_tactical_revision,m.m08_entry,...PATHS.map(p=>h[p])]);
 }
 function checkModel(info,stage){
-  if(!info||info.role!=='m08_usv'||info.revision!=='1.4'||info.lod!==13||info.stage!==stage||
+  if(!info||info.role!=='m08_usv'||info.revision!=='1.5'||info.lod!==13||info.stage!==stage||
     !info.same_selector||!info.same_viewport||!info.controls_visible||!info.controls_in_quick_panel||
     !info.generic_animation_hidden||!info.generic_faction_hidden||!info.water_visible||
     info.factions!==9||info.lod_states!==3||info.damage_states!==5||info.smoke_sprites!==4||
@@ -32,10 +32,10 @@ function checkModel(info,stage){
 function selfTest(){
   const assert=require('node:assert/strict');
   const h=Object.fromEntries(PATHS.map(p=>[p,'a'.repeat(64)]));
-  const m={source_commit:'b'.repeat(40),bundle_sha256:'c'.repeat(64),m08_revision:'V1.4',m08_tactical_revision:'V1.2',m08_entry:'?unidad=m08',m08_sources_sha256:h,m07_inspection_sources_sha256:{[PATHS[3]]:h[PATHS[3]],[PATHS[4]]:h[PATHS[4]]}};
+  const m={source_commit:'b'.repeat(40),bundle_sha256:'c'.repeat(64),m08_revision:'V1.5',m08_tactical_revision:'V1.2',m08_entry:'?unidad=m08',m08_sources_sha256:h,m07_inspection_sources_sha256:{[PATHS[3]]:h[PATHS[3]],[PATHS[4]]:h[PATHS[4]]}};
   identity(m);
-  for(const bad of [{source_commit:'x'},{bundle_sha256:''},{m08_revision:'V1.3'},{m08_tactical_revision:'V1.4'},{m08_entry:'?unidad=m07'},{m08_sources_sha256:{}},{m07_inspection_sources_sha256:{}}])assert.throws(()=>identity({...m,...bad}));
-  const info={role:'m08_usv',revision:'1.4',lod:13,stage:0,same_selector:true,same_viewport:true,controls_visible:true,controls_in_quick_panel:true,generic_animation_hidden:true,generic_faction_hidden:true,water_visible:true,factions:9,lod_states:3,damage_states:5,smoke_sprites:4,visible_smoke:false,visible_fire:false,unexpected_alpha:0,normal_mapped_meshes:21,visible_meshes:40,frame_points:120,visible_actions:9,min_touch_height:44,viewport_width:800,viewport_height:600,envelope:{left:.05,top:.08,right:.95,bottom:.92,min_depth:5,max_depth:9,near:.05,far:20}};
+  for(const bad of [{source_commit:'x'},{bundle_sha256:''},{m08_revision:'V1.3'},{m08_tactical_revision:'V1.5'},{m08_entry:'?unidad=m07'},{m08_sources_sha256:{}},{m07_inspection_sources_sha256:{}}])assert.throws(()=>identity({...m,...bad}));
+  const info={role:'m08_usv',revision:'1.5',lod:13,stage:0,same_selector:true,same_viewport:true,controls_visible:true,controls_in_quick_panel:true,generic_animation_hidden:true,generic_faction_hidden:true,water_visible:true,factions:9,lod_states:3,damage_states:5,smoke_sprites:4,visible_smoke:false,visible_fire:false,unexpected_alpha:0,normal_mapped_meshes:21,visible_meshes:40,frame_points:120,visible_actions:9,min_touch_height:44,viewport_width:800,viewport_height:600,envelope:{left:.05,top:.08,right:.95,bottom:.92,min_depth:5,max_depth:9,near:.05,far:20}};
   checkModel(info,0);checkModel({...info,stage:3,visible_smoke:true,visible_fire:true},3);
   for(const bad of [{revision:'1.3'},{role:'m07_landing'},{stage:3},{lod:8},{same_viewport:false},{controls_visible:false},{unexpected_alpha:1},{normal_mapped_meshes:0},{smoke_sprites:3},{visible_smoke:true},{visible_fire:true},{min_touch_height:30},{frame_points:0},{envelope:{...info.envelope,left:-.01}},{envelope:{...info.envelope,max_depth:20}}])assert.throws(()=>checkModel({...info,...bad},0));
   console.log('PASS M08 browser identity/geometry fixtures');
@@ -127,7 +127,7 @@ async function main(){
           if(await menu.count()!==1||await menu.getAttribute('open')!==null||!(await summary.isVisible()))throw Error('M08 compact navigation missing');
           await summary.click();
           const link=menu.locator('#tarvoka-engineer-build a[href="?unidad=m08"]');
-          if(await link.count()!==1||!(await link.isVisible())||(await link.innerText())!=='M08 Dron naval V1.4')throw Error('M08 versioned menu link missing');
+          if(await link.count()!==1||!(await link.isVisible())||(await link.innerText())!=='M08 Dron naval V1.5')throw Error('M08 versioned menu link missing');
           await summary.click();
           if(await menu.getAttribute('open')!==null||await link.isVisible())throw Error('M08 compact menu did not close');
         }
@@ -142,7 +142,7 @@ async function main(){
       await page.close();
     }
     fs.writeFileSync(path.join(out,'report.json'),JSON.stringify(reports,null,2));
-    console.log('PASS M08 REAL WEBGL: same selector, viewport, V1.4 identity and actual D0/D3 frames',m.source_commit);
+    console.log('PASS M08 REAL WEBGL: same selector, viewport, V1.5 identity and actual D0/D3 frames',m.source_commit);
   }finally{await browser.close()}
 }
 module.exports={identity,checkModel,selfTest};
