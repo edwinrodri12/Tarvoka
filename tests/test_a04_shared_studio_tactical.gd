@@ -250,6 +250,10 @@ func _run()->void:
         quit(1)
         return
     check(actor.get_meta("a04_lod")==13,"hero default")
+    var web:Dictionary=studio.call("_a04_web_snapshot")
+    check(web.get("role")=="ucav" and web.get("native_viewport")==true and web.get("same_selector")==true and web.get("revision")==Art.REVISION and web.get("actor")==str(actor.get_instance_id()),"read-only Web receipt identifies native viewport")
+    check(web.get("holder",[]).size()==4 and web.get("buttons",{}).size()>=12,"Web receipt includes actual control geometry")
+    check(JSON.stringify(web).length()>0,"Web receipt serializable")
     await framing(studio,actor)
     studio.call("_rotate",75.0)
     studio.call("_change_zoom",1)
@@ -275,11 +279,15 @@ func _run()->void:
         check(before.get("paused")==true and float(before.get("progress"))>0.0,"paused actual pose")
         await process_frame
         check(controller.snapshot()==before,"paused frame stays stationary")
+        var paused_web:Dictionary=studio.call("_a04_web_snapshot")
+        check(paused_web.get("playback",{}).get("paused")==true and paused_web.get("playback",{}).get("progress")==before.get("progress"),"Web receipt tracks real pause")
         click(studio,"a04_lod6")
         actor=studio.get("model_root")
         var swapped:Dictionary=controller.snapshot()
         check(swapped.get("playback_id")==before.get("playback_id") and swapped.get("progress")==before.get("progress") and swapped.get("paused")==true,"LOD keeps identity and phase")
         check((actor.get_node("Airframe") as Node3D).transform.is_equal_approx(transform),"LOD keeps pose")
+        var swapped_web:Dictionary=studio.call("_a04_web_snapshot")
+        check(swapped_web.get("actor")==str(actor.get_instance_id()) and swapped_web.get("lod")==6 and swapped_web.get("pose")==paused_web.get("pose") and swapped_web.get("playback",{}).get("playback_id")==before.get("playback_id"),"Web receipt tracks actual LOD and preserves pose")
         studio.call("_on_faction",3)
         check(controller.snapshot()==swapped,"repaint keeps playback")
         click(studio,action)
@@ -291,6 +299,8 @@ func _run()->void:
     for stage in range(5):
         click(studio,"damage_%d"%stage)
         check(actor.get_meta("a04_damage")==stage,"studio damage")
+        var damage_web:Dictionary=studio.call("_a04_web_snapshot")
+        check(damage_web.get("playback",{}).get("damage")==stage and damage_web.get("smoke")== (5 if stage>=2 else 0) and damage_web.get("flame")== (stage>=3),"Web receipt reflects actual visible damage")
     click(studio,"a04_attack")
     check(not controller.snapshot().get("playing"),"wreck cannot attack")
     click(studio,"damage_0")
@@ -303,6 +313,7 @@ func _run()->void:
     await process_frame
     check(controller.snapshot().get("actor_id")==0,"role change releases control")
     check(studio.get("_role")=="submarine","old selector still works")
+    check((studio.call("_a04_web_snapshot") as Dictionary).is_empty(),"Web receipt absent for other roles")
     studio.free()
     if failures==0:
         print("PASS A04 SHARED STUDIO AND TACTICAL FACTORY")
