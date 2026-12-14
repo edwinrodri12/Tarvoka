@@ -6,6 +6,7 @@ const Models = preload("res://scripts/ui/UnitModels3D.gd")
 const Burst = preload("res://scripts/ui/APCMachineGunV7.gd")
 const Audio = preload("res://scripts/ui/APCWeaponAudioV8.gd")
 const Mixer = preload("res://scripts/audio/SfxMixerV1.gd")
+const Player = preload("res://scripts/audio/SfxPlayerV1.gd")
 var failures: int=0
 
 func _check(ok: bool,label: String) -> void:
@@ -42,6 +43,9 @@ func _run() -> void:
     var old_mute: bool=AudioServer.is_bus_mute(bus)
     AudioServer.set_bus_mute(bus,false)
     var first: AudioStreamWAV=null
+    var shared:=Player.new()
+    shared.prewarm_enabled=false
+    root.add_child(shared)
     for faction in range(8):
         var model: Node3D=Models.build("apc",faction,true,14)
         root.add_child(model)
@@ -62,8 +66,25 @@ func _run() -> void:
             # though it does not constitute a physical listening test.
             _check(Audio.play(model),
                 "studio attack can trigger burst %d" % faction)
+            _check(Mixer.managed_voice_count()==1,"original burst has one managed reservation")
+            _check(is_equal_approx(source.volume_db,Audio.BURST_GAIN_DB),"isolated burst keeps original gain")
             Audio.stop(model)
+            _check(Mixer.managed_voice_count()==0,"explicit burst stop releases reservation")
             if faction==0:
+                for i in range(Player.MAX_VOICES):
+                    _check(not shared.play_cue("tank_cannon",-6.0).is_empty(),"shared pool fills")
+                _check(Audio.play(model),"original burst joins concurrent shared effects")
+                _check(Mixer.managed_voice_count()==9,"one shared budget across original and central voices")
+                var sum_gain:float=db_to_linear(source.volume_db)
+                for voice in shared._voices:
+                    if voice.playing:
+                        sum_gain+=db_to_linear(voice.volume_db)
+                _check(sum_gain<=Mixer.MIX_GAIN_BUDGET+0.00001,"combined nominal gain remains bounded")
+                _check(source.volume_db<Audio.BURST_GAIN_DB,"overlap attenuates original burst")
+                shared.stop_all()
+                _check(Mixer.managed_voice_count()==1 and is_equal_approx(source.volume_db,Audio.BURST_GAIN_DB),"original level restored when pool retires")
+                Audio.stop(model)
+                _check(Mixer.managed_voice_count()==0,"no old reservation after combined stop")
                 _check(Audio.play(model),"fresh burst for lifecycle")
                 AudioServer.set_bus_mute(bus,true)
                 _check(Mixer.bus_muted(Mixer.SFX),"mute observed")
@@ -90,13 +111,18 @@ func _run() -> void:
             _check(active_playback!=null,"actual native burst playback exists")
             await create_timer(0.08,true,false,true).timeout
         model.queue_free()
+        _check(not Audio.play(model),"queued model cannot restart original burst")
+        _check(Mixer.managed_voice_count()==0,"queued model retains no gain")
         await process_frame
         await process_frame
         _check(not is_instance_valid(model) and not is_instance_valid(source),"model and burst node freed")
         if active_playback!=null:
             await create_timer(0.35,true,false,true).timeout
             _check(active_playback.get_ref()==null,"native original burst retired")
+    shared.queue_free()
+    await process_frame
     await create_timer(0.35,true,false,true).timeout
+    _check(Mixer.managed_voice_count()==0,"no retained reservation after all owners exit")
     AudioServer.set_bus_mute(bus,old_mute)
     if failures>0:
         push_error("P06 V8 audio: %d failures" % failures)
