@@ -32,6 +32,7 @@ jobs:
           }
           fetch 16792945973 safe-apk 4d48e1726b64c7b96207e99faa917303649b9f7e35cf884f6d16a8308468447d
           fetch 16792527895 safe-geometry 1e0d807ec2217356810719ab1c90c7a6da4f5f9288439762f89d08f16b1f92f1
+          fetch 16793433973 splash-failure c1d789158083d4f60dc57fb8c3d81000fe475ea4c70a7a226b1ab73224c92c82
           unzip -q "$RUNNER_TEMP/safe-apk.zip" -d lifecycle-input
           (cd lifecycle-input && sha256sum -c apk.sha256 && sha256sum -c battle-reference.sha256 && sha256sum -c pending-reference.sha256)
           test "$(cat lifecycle-input/source_commit.txt)" = f6a2745f1fee8a1300eb21067c293535a59fa144
@@ -47,7 +48,7 @@ jobs:
           sha256sum tools/qa/android_safe_content_battle_entry.py > artifacts/safe_battle/harness.sha256
           python3 -m pip install Pillow==11.3.0
           python3 -m py_compile tools/qa/android_safe_content_battle_entry.py
-          PYTHONPATH=tools/qa python3 - "$RUNNER_TEMP/safe-geometry.zip" <<'PY' | tee artifacts/safe_battle/anchor-tests.txt
+          PYTHONPATH=tools/qa python3 - "$RUNNER_TEMP/safe-geometry.zip" "$RUNNER_TEMP/splash-failure.zip" <<'PY' | tee artifacts/safe_battle/anchor-tests.txt
           import io,sys,zipfile
           from PIL import Image
           import android_safe_content_battle_entry as a
@@ -65,6 +66,32 @@ jobs:
           im.putpixel((2107,72),(0,0,0))
           buf=io.BytesIO();im.save(buf,format="PNG")
           reject("changed home",lambda:a.home_anchor(buf.getvalue(),1014,[2107,72]))
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+          from unittest.mock import patch
+          with zipfile.ZipFile(sys.argv[2]) as z:
+              splash=z.read("android/home.png")
+          reject("actual Godot splash",lambda:a.home_anchor(splash,1014,[2107,72]))
+          def exercise(sequence,expected):
+              samples=iter(sequence)
+              observed=[]
+              def capture(out,name,pid,component):
+                  data=next(samples);observed.append(name)
+                  for suffix in (".png","-focus.json","-focus-after.json","-process-log.txt"):
+                      (out/(name+suffix)).write_bytes(data if suffix==".png" else b"fixture")
+                  return dict(pid=pid,png_sha256=a.sha(data),bars={"navigationBars":{"rect":[0,1014,2280,1080]}})
+              with TemporaryDirectory() as d:
+                  p=Path(d)
+                  if expected:
+                      a.wait_home(p,"123","fixture",capture=capture,clock=lambda:0,sleep=lambda _:None)
+                      assert (p/"home.png").read_bytes()==raw
+                      assert len(observed)==expected
+                  else:
+                      reject("persistent splash",lambda:a.wait_home(p,"123","fixture",capture=capture,clock=lambda:0,sleep=lambda _:None))
+                      assert len(observed)==25 and not (p/"home.png").exists()
+          exercise([splash,raw,splash,raw,raw],5)
+          exercise([splash]*25,0)
+          print("PASS splash readiness regression and streak reset")
           print("PASS exact corrected home anchor; no tactical coordinates")
           PY
           test -e /dev/kvm
