@@ -5,7 +5,11 @@ on:
     paths:
       - 'tools/audit_api36_prolonged_lifecycle_archive.py'
       - 'tools/audit_api36_prolonged_focus.py'
+      - 'tools/audit_api36_prolonged_surface_timeline.py'
       - '.github/workflows/api36-prolonged-lifecycle-replay.yml'
+concurrency:
+  group: prolonged-lifecycle-replay-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
   actions: read
@@ -32,15 +36,17 @@ jobs:
             read -r name id <<< "$row"
             curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$RUNNER_TEMP/$name.zip"
           done
-          python3 -m py_compile tools/audit_api36_prolonged_lifecycle_archive.py tools/audit_api36_prolonged_focus.py
+          python3 -m py_compile tools/audit_api36_prolonged_lifecycle_archive.py tools/audit_api36_prolonged_focus.py tools/audit_api36_prolonged_surface_timeline.py
           python3 tools/audit_api36_prolonged_lifecycle_archive.py "$RUNNER_TEMP/prolonged.zip" "$RUNNER_TEMP/normal.zip" > evidence/replay.json
-          cat evidence/replay.json
+          python3 tools/audit_api36_prolonged_surface_timeline.py "$RUNNER_TEMP/prolonged.zip" > evidence/surface-timeline.json
+          cat evidence/replay.json evidence/surface-timeline.json
           PYTHONPATH=tools python3 - "$RUNNER_TEMP" <<'PY' | tee evidence/negative-tests.txt
           import copy,sys
           from pathlib import Path
           import audit_api36_prolonged_lifecycle_archive as a
           import audit_api36_prolonged_focus as f
-          import json
+          import json,zipfile
+          import audit_api36_prolonged_surface_timeline as t
           p=Path(sys.argv[1])
           def reject(name,fn):
               try: fn()
@@ -74,9 +80,21 @@ jobs:
                   reject(label,lambda:f.focus(changed,r["original_pid"],[2096,76]))
               changed=copy.deepcopy(r);changed["actions"]["save"]["reference_frame_sha256"]="0"*64
               reject("wrong external template digest",lambda:f.audit_focus(z,n,h,changed))
+          with zipfile.ZipFile(p/"prolonged.zip") as z:
+              r=json.loads(z.read(t.P+"unified-lifecycle-receipt.json"))
+              log=z.read(t.P+"final-threadtime.txt").decode()
+              reject("timeline wrong PID",lambda:t.timeline(z,dict(r,original_pid="1"),log))
+              reject("timeline missing EGL",lambda:t.timeline(z,r,log.replace("eglSwapBuffers failed: EGL_BAD_SURFACE","removed",1)))
+              reject("timeline invalid launch",lambda:t.launch(z.read(t.P+"cold-launch.txt").decode(),"HOT"))
+              reject("timeline wrong layer owner",lambda:t.layers(z.read(t.P+"cycle-1-before-surface.txt").decode(),"1"))
+              reject("timeline missing output layer",lambda:t.layers(z.read(t.P+"cycle-1-before-surface.txt").decode().replace("Output Layer","Removed Layer"),"3888"))
+              reject("timeline swapped archive",lambda:t.audit(p/"normal.zip"))
+              measured=t.audit(p/"prolonged.zip")
+              assert [c["pause_to_resume_seconds"] for c in measured["cycles"]]==[2.902,15.014,45.077]
+              assert [c["layers"]["after"]["blast"] for c in measured["cycles"]]==[175,206,238]
           PY
           cat evidence/focus-replay.json
-          sha256sum tools/audit_api36_prolonged_lifecycle_archive.py tools/audit_api36_prolonged_focus.py .github/workflows/api36-prolonged-lifecycle-replay.yml > evidence/source.sha256
+          sha256sum tools/audit_api36_prolonged_lifecycle_archive.py tools/audit_api36_prolonged_focus.py tools/audit_api36_prolonged_surface_timeline.py .github/workflows/api36-prolonged-lifecycle-replay.yml > evidence/source.sha256
       - uses: actions/upload-artifact@v4
         if: always()
         with:
