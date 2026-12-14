@@ -106,6 +106,7 @@ var home_menu: Control
 var _menu_safe_viewport := Rect2()
 var _menu_safe_poll_remaining := 0.0
 var _menu_safe_plugin: Object
+var _menu_safe_last_receipt := ""
 var home_credits_menu: Control
 var home_settings_menu: Control
 var story_chapter_menu: Control
@@ -2737,8 +2738,53 @@ func _poll_menu_safe_area() -> void:
         _menu_safe_plugin = Engine.get_singleton("TarvokaSafeInsets")
     var raw: String = str(_menu_safe_plugin.call("requestSnapshot"))
     var decoded: Dictionary = MenuSafeRect.decode_android_snapshot(raw,get_viewport_rect())
-    if not decoded.is_empty():
-        apply_safe_menu_viewport_rect(decoded["logical_safe"])
+    if not decoded.is_empty() and apply_safe_menu_viewport_rect(decoded["logical_safe"]):
+        call_deferred("_emit_safe_menu_geometry",raw)
+
+func _emit_safe_menu_geometry(raw: String) -> void:
+    if not _menu_safe_viewport.has_area() or main_layout.visible:
+        return
+    var ids: Array[String] = ["home","settings","credits","story","saves","skirmish","factions","arsenal"]
+    var screens: Array = _opaque_navigation_screens()
+    var active: Array[int] = []
+    for index in range(screens.size()):
+        if is_instance_valid(screens[index]) and screens[index].is_visible_in_tree():
+            active.append(index)
+    if active.size()!=1:
+        return
+    var screen: Control = screens[active[0]]
+    var id: String = ids[active[0]]
+    var targets := {}
+    match id:
+        "home":
+            for pair in [["story","Modo historia"],["skirmish","Escaramuza"],["arsenal","Arsenal"],["saves","Partidas guardadas"],["settings","Ajustes"],["credits","Créditos"],["continue","Continuar"]]:
+                targets[pair[0]]=home_menu.primary_buttons.get(pair[1])
+        "settings","credits","saves","arsenal":
+            targets["back"]=screen.get("back_button")
+        "factions":
+            targets["back"]=faction_selector.header_back_button
+        "story","skirmish":
+            var text: String = "‹ VOLVER" if id=="story" else "Volver"
+            for button in screen.find_children("*","Button",true,false):
+                if button.is_visible_in_tree() and button.text==text:
+                    targets["back"]=button
+            if id=="skirmish":
+                targets["factions"]=skirmish_setup.footer_faction_button
+    var controls := {}
+    for key in targets:
+        var geometry: Dictionary = MenuSafeLayout.target_geometry(targets[key],screen)
+        if not geometry.is_empty():
+            controls[key]=geometry
+    var row := {"screen":id,"snapshot":raw,"viewport":MenuSafeLayout.rect_array(get_viewport_rect()),
+        "safe":MenuSafeLayout.rect_array(_menu_safe_viewport),"root":MenuSafeLayout.rect_array(screen.get_global_rect()),
+        "controls":controls}
+    if id=="home":
+        row["scroll_y"]=home_menu.home_scroll.scroll_vertical
+        row["scroll_rect"]=MenuSafeLayout.rect_array(home_menu.home_scroll.get_global_rect())
+    var encoded: String = JSON.stringify(row)
+    if encoded!=_menu_safe_last_receipt:
+        _menu_safe_last_receipt=encoded
+        print("TARVOKA_SAFE_MENU "+encoded)
 
 func apply_safe_menu_viewport_rect(safe: Rect2) -> bool:
     if not safe.position.is_finite() or not safe.size.is_finite() or not safe.has_area():
@@ -2853,6 +2899,8 @@ func _sync_tactical_layout_visibility() -> void:
             opaque_visible = true
             break
     main_layout.visible = not opaque_visible
+    if not opaque_visible:
+        _menu_safe_last_receipt = ""
     if opaque_visible and _menu_safe_viewport.has_area():
         call_deferred("_apply_cached_safe_menus")
     if opaque_visible:
