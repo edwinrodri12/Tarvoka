@@ -3,7 +3,7 @@ extends "res://tests/test_m03_bastion_comparison.gd"
 # checks. M08 candidate and Bastion are independently centered at
 # the same projected coverage. This is evidence for visual review, not a score.
 const Drone=preload("res://scripts/ui/M08SurfaceDroneV1.gd")
-const FOLDER:="res://build/qa/m08-v14-bastion"
+const FOLDER:="res://build/qa/m08-v15-bastion"
 
 func damage_points(model:Node3D)->PackedVector3Array:
     var points:PackedVector3Array=corners(model)
@@ -75,7 +75,7 @@ func _run()->void:
             check(model!=null and model.get_meta(Bastion.FLAG,false)==true,"actual Bastion V25")
         else:
             model=Drone.build(0,13)
-            check(model.get_meta("m08_art_revision","")=="1.4" and model.get_node("Buque").get_meta("m08_inspection_finish","")=="1.4","exact M08 inspection candidate")
+            check(model.get_meta("m08_art_revision","")=="1.5" and model.get_node("Buque").get_meta("m08_inspection_finish","")=="1.5","exact M08 inspection candidate")
         if model==null:
             continue
         view.add_child(model)
