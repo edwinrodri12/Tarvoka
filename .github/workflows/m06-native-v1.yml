@@ -19,6 +19,8 @@ on:
       - 'project.godot'
       - 'tools/m06_webgl_gate.sh'
       - 'tools/check_m06_studio.cjs'
+      - 'tools/check_m02_studio.cjs'
+      - 'tests/test_m02_shared_studio.gd'
       - 'tools/shared_studio_navigation.sh'
       - '.github/workflows/tarvoka-3d-pages.yml'
       - '.github/workflows/m06-native-v1.yml'
@@ -41,6 +43,8 @@ on:
       - 'project.godot'
       - 'tools/m06_webgl_gate.sh'
       - 'tools/check_m06_studio.cjs'
+      - 'tools/check_m02_studio.cjs'
+      - 'tests/test_m02_shared_studio.gd'
       - 'tools/shared_studio_navigation.sh'
       - '.github/workflows/tarvoka-3d-pages.yml'
       - '.github/workflows/m06-native-v1.yml'
@@ -64,6 +68,8 @@ jobs:
           bash -n tools/shared_studio_navigation.sh
           node --check tools/check_m06_studio.cjs
           node tools/check_m06_studio.cjs --self-test
+          node --check tools/check_m02_studio.cjs
+          node tools/check_m02_studio.cjs --self-test
       - name: Install Godot 4.3 and Mesa
         run: |
           set -euo pipefail
@@ -190,6 +196,12 @@ jobs:
           timeout 150s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m06_shared_studio.gd 2>&1 | tee build/qa/m06-v1/studio.log
           grep -F 'PASS M06 SHARED STUDIO' build/qa/m06-v1/studio.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/m06-v1/studio.log; then exit 1; fi
+      - name: Test M02 shared inspection controls alongside M06
+        run: |
+          set -euo pipefail
+          timeout 150s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m02_shared_studio.gd 2>&1 | tee build/qa/m06-v1/m02-studio.log
+          grep -F 'PASS M02 SHARED STUDIO' build/qa/m06-v1/m02-studio.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/m06-v1/m02-studio.log; then exit 1; fi
       - name: Test confirmed player and observed AI combat receipts
         run: |
           set -euo pipefail

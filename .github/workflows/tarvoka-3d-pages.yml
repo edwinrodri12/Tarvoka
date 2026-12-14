@@ -6139,6 +6139,7 @@ jobs:
           sha256sum -c /tmp/tarvoka-m02-browser/tools.sha256
           sha256sum -c /tmp/tarvoka-m02-browser/source.sha256
           node --check /tmp/tarvoka-m02-browser/check_m02_studio.cjs
+          node /tmp/tarvoka-m02-browser/check_m02_studio.cjs --self-test
           export M02_MANIFEST="$PWD/build/web/studio-version.json"
           export EXPECTED_M02_REVISION="$(python3 -c 'import json,os; print(json.load(open(os.environ["M02_MANIFEST"]))["m02_revision"])')"
           export EXPECTED_M02_SOURCE="$(sha256sum scripts/ui/M02MissileBoatV1.gd | cut -d' ' -f1)"
