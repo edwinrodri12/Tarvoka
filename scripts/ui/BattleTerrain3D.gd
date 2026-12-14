@@ -40,7 +40,9 @@ const G11ActionsV29 = preload("res://scripts/ui/G11BattleActionsV29.gd")
 const G13ActionsV70 = preload("res://scripts/ui/G13BattleActionsV70.gd")
 const PatrolActions = preload("res://scripts/ui/PatrolBattleActionsV1.gd")
 const M02Actions = preload("res://scripts/ui/M02BattleActionsV1.gd")
+const M06Actions = preload("res://scripts/ui/M06BattleActionsV1.gd")
 const M02Art = preload("res://scripts/ui/M02MissileBoatV1.gd")
+const M06Art = preload("res://scripts/ui/M06SubmarineV1.gd")
 const LandingArt = preload("res://scripts/ui/M07LandingShipV1.gd")
 const CorvetteArt = preload("res://scripts/ui/M03CorvetteV1.gd")
 const FactionIdentity = preload("res://scripts/ui/FactionIdentity.gd")
@@ -1927,6 +1929,8 @@ static func _make_units(parent: Node3D,state: Dictionary,
     var patrol_lod8 := 0
     var m02_visible := 0
     var m02_lod8 := 0
+    var m06_visible := 0
+    var m06_lod8 := 0
     var landing_visible := 0
     var landing_lod8 := 0
     var corvette_visible := 0
@@ -2025,6 +2029,24 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 # Keep the stylized surface FX above the water plane.
                 var fx := model.get_node("WaterFX") as Node3D
                 fx.position.y=0.08
+        elif role=="submarine":
+            var art_faction: int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
+            if art_faction<0:
+                art_faction=faction
+            var level: int=8 if m06_lod8<MAX_DETAILED_UNITS else 6
+            model=Models.build(role,art_faction,true,level)
+            if M06Art.has_model(model):
+                m06_visible+=1
+                if level==8:
+                    m06_lod8+=1
+                # Surface-visible naval role; no new concealment or gameplay mechanics.
+                model.scale=Vector3.ONE*0.39
+                model.set_meta("tarvoka_m06_visual_faction",art_faction)
+                var hp: int=int(unit.get("hp",0))
+                var stage: int=0 if hp>=10 else (1 if hp>=7 else (2 if hp>=4 else 3))
+                M06Art.pose(model,"idle",0.0,stage)
+                var fx:=model.get_node("WaterFX") as Node3D
+                fx.position.y=-M06Art.WATER_Y+0.06/0.39
         elif role=="patrol":
             var patrol_faction: int = FactionIdentity.index_for(
                 FactionIdentity.key_for(state,faction))
@@ -2186,9 +2208,13 @@ static func _make_units(parent: Node3D,state: Dictionary,
             altitude=-0.04
         if role=="missile_boat" and M02Art.has_model(model):
             altitude=-0.02
+        if role=="submarine" and M06Art.has_model(model):
+            altitude=-0.04
         model.position = world_at(cell)+Vector3(0,height_at(cells,cell)+altitude,0)
         if role=="missile_boat" and M02Art.has_model(model):
             model.set_meta("m02_rest_position",model.position)
+        if role=="submarine" and M06Art.has_model(model):
+            model.set_meta("m06_rest_position",model.position)
         # Infantry boots are not centered vehicle proxies. Keep their
         # approved geometry and rig, but align the actual sole triangles
         # to this public terrain fan. Fallbacks and water stay unchanged.
@@ -2213,6 +2239,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
         "g13_visible":g13_visible,"g13_lod8":g13_lod8,
         "patrol_visible":patrol_visible,"patrol_lod8":patrol_lod8,
         "m02_visible":m02_visible,"m02_lod8":m02_lod8,
+        "m06_visible":m06_visible,"m06_lod8":m06_lod8,
         "m07_visible":landing_visible,"m07_lod8":landing_lod8,
         "m03_visible":corvette_visible,"m03_lod8":corvette_lod8,
         "patrol_primitive_instances":patrol_primitive_instances,
@@ -2531,6 +2558,13 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
         counters["m02_visual_actions"]=true
     else:
         counters["m02_visual_actions"]=false
+    if int(counters["units"].get("m06_visible",0))>0:
+        var m06_actions := M06Actions.new()
+        m06_actions.name="M06_AccionesBatalla"
+        scene.add_child(m06_actions)
+        counters["m06_visual_actions"]=true
+    else:
+        counters["m06_visual_actions"]=false
     if int(counters["units"].get("patrol_visible",0))>0:
         var patrol_actions: Node=PatrolActions.new()
         patrol_actions.name="M01_AccionesBatalla"

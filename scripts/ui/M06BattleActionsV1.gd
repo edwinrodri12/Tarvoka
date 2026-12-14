@@ -458,19 +458,15 @@ func resume_wreck(entry: Dictionary) -> bool:
     var scene := get_parent() as Node3D
     var reference: Variant=entry.get("actor")
     if not is_instance_valid(reference) or not is_instance_valid(scene) or _count(true)>=MAX_WRECKS:
-        SfxLease.cancel_record(entry)
         return false
     var actor := reference as Node3D
     var elapsed := float(entry.get("elapsed",-1.0))
     var id := str(entry.get("unit_id",""))
     if not Art.has_model(actor) or actor.is_queued_for_deletion() or actor.get_parent()!=null or not bool(actor.get_meta(WRECK,false)) or int(actor.get_meta("m06_damage",0))!=4:
-        SfxLease.cancel_record(entry)
         return false
     if id.is_empty() or str(actor.name)!="EfectoHundimientoM06_"+id or scene.has_node(NodePath(str(actor.name))) or scene.has_node(NodePath("Unidad3D_"+id)):
-        SfxLease.cancel_record(entry)
         return false
     if not is_finite(elapsed) or elapsed<0.0 or elapsed>=1.75 or int(scene.get_meta("viewer",-1))!=int(entry.get("viewer",-2)) or not public_cell(scene,entry.get("cell")):
-        SfxLease.cancel_record(entry)
         return false
     scene.add_child(actor)
     _effects.append(entry)
