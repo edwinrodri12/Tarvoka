@@ -92,8 +92,8 @@ def settle_install(out,expected_sdk='33'):
     return startup_proof.settle_install(out,qa.PKG,qa.adb,qa.string,time.sleep,qa.expected_qa_sdk(expected_sdk))
 
 
-def run(apk,reference,out,*,cancel_with_back=False):
-    action_contract=back_action.contract(len(POINTS),cancel_with_back)
+def run(apk,reference,out,*,cancel_with_back=False,edge=False):
+    action_contract=back_action.contract(len(POINTS),cancel_with_back,edge=edge)
     ref=load_reference(reference)
     out.mkdir(parents=True,exist_ok=False)
     qemu=[qa.string("shell","getprop",p) for p in ("ro.kernel.qemu","ro.boot.qemu")]
@@ -102,7 +102,12 @@ def run(apk,reference,out,*,cancel_with_back=False):
     qa.require("1" in qemu and "x86_64" in abis.split(",") and sdk==qa.expected_qa_sdk(),"Refusing non-QA emulator")
     packages=qa.string("shell","pm","list","packages",qa.PKG)
     qa.require("package:"+qa.PKG not in packages.splitlines(),"Refusing existing package")
-    (out/"device.json").write_text(json.dumps(dict(qemu=qemu,abis=abis,sdk=sdk,initial_packages=packages)))
+    device=dict(qemu=qemu,abis=abis,sdk=sdk,initial_packages=packages)
+    if edge:
+        qa.require(sdk=="36","Edge trial requires exact API36")
+        device["navigation_mode"]=qa.string("shell","settings","get","secure","navigation_mode")
+        qa.require(device["navigation_mode"]=="2","Edge trial requires gestural navigation")
+    (out/"device.json").write_text(json.dumps(device))
     try:
         installed=qa.string("install","--no-incremental","--no-streaming",str(apk))
         qa.require("Success" in installed.splitlines(),"Install failed")
@@ -126,13 +131,15 @@ def run(apk,reference,out,*,cancel_with_back=False):
             before=qa.focus(pid,out/f"focus-tap-{name}-before.json")
             if cancel_with_back:
                 back_action.require_foreground(before,component)
-            action=back_action.action_record(name,ref["points"][name],pid,cancel_with_back)
+            action=back_action.action_record(name,ref["points"][name],pid,cancel_with_back,edge=edge)
             (out/(name+"-before.png")).write_bytes(qa.adb("exec-out","screencap","-p"))
             with Image.open(out/(name+"-before.png")) as im:
                 qa.require(im.size==(2280,1080),"Unexpected tap viewport")
             if cancel_with_back:
                 dispatch_focus=qa.focus(pid,out/f"focus-tap-{name}-dispatch.json")
                 back_action.require_foreground(dispatch_focus,component)
+            if edge and name==back_action.CANCEL:
+                qa.require(qa.string("shell","settings","get","secure","navigation_mode")=="2","Navigation mode changed")
             back_action.dispatch(action,qa.adb,qa.pid)
             time.sleep(2)
             (out/(name+"-after.png")).write_bytes(qa.adb("exec-out","screencap","-p"))
@@ -222,9 +229,12 @@ def run(apk,reference,out,*,cancel_with_back=False):
                      states={k:sha(v) for k,v in zip(STATES,(baseline,a,b))},checkpoints=checkpoints,
                      manual_slot_absent=True,stop_evidence=stop_evidence)
         receipt["terminal_evidence"]=back_action.terminal_receipt(out)
+        if edge: receipt["edge_callback_count"]=back_action.verify_edge_callback(log,original)
         (out/"pending-order-receipt.json").write_text(json.dumps(receipt,indent=2))
         print("PASS Android pending orders: cancel, same-PID confirmation, cold discard, two moves")
-        if cancel_with_back:
+        if edge:
+            print("PASS Android pending orders edge swipe: 13 taps, one system edge swipe and one original-PID callback")
+        elif cancel_with_back:
             print("PASS Android pending orders native Back: 13 taps and one KEYCODE_BACK")
     finally:
         if not (out/"final-logcat.txt").exists():
@@ -237,10 +247,12 @@ def run(apk,reference,out,*,cancel_with_back=False):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("apk",type=Path); p.add_argument("reference",type=Path); p.add_argument("out",type=Path)
-    p.add_argument("--cancel-with-back",action="store_true",help="Replace only the cancellation touch with KEYCODE_BACK")
+    mode=p.add_mutually_exclusive_group()
+    mode.add_argument("--cancel-with-back",action="store_true",help="Replace only the cancellation touch with KEYCODE_BACK")
+    mode.add_argument("--cancel-with-edge",action="store_true",help="One exact system edge swipe on isolated API36 emulator")
     args=p.parse_args()
     try:
-        run(args.apk,args.reference,args.out,cancel_with_back=args.cancel_with_back)
+        run(args.apk,args.reference,args.out,cancel_with_back=args.cancel_with_back or args.cancel_with_edge,edge=args.cancel_with_edge)
     except (OSError,ValueError,RuntimeError,subprocess.SubprocessError,KeyError,TypeError) as exc:
         p.exit(1,"Pending-order trial failed: "+str(exc)+"\n")
 

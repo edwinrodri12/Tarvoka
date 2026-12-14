@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import Mock
 
-from android_pending_back_action import BACK, action_record, contract, dispatch, validate_contract
+from android_pending_back_action import BACK, EDGE, SWIPE, action_record, contract, dispatch, validate_contract, verify_edge_callback
 
 
 class BackActionTests(unittest.TestCase):
@@ -30,6 +30,25 @@ class BackActionTests(unittest.TestCase):
                               (dict(old, back_events=0), False)]:
             with self.subTest(receipt=receipt, mode=mode), self.assertRaises(ValueError):
                 validate_contract(receipt, 14, mode)
+
+    def test_exact_edge_action(self):
+        a=action_record("cancel_a",[.5,.5],"111",True,edge=True)
+        self.assertEqual(a,dict(name="cancel_a",physical=None,pid="111",method=EDGE,swipe=list(SWIPE)))
+        adb=Mock();dispatch(a,adb,lambda:"111")
+        adb.assert_called_once_with("shell","input","touchscreen","swipe","1","540","340","540","450")
+        self.assertEqual(contract(14,True,edge=True),dict(schema=6,taps=13,back_events=1,cancel_method=EDGE))
+        for bad in (dict(a,swipe=[1,540,340,540,451]),dict(a,name="confirm_a"),dict(a,method=BACK)):
+            adb=Mock()
+            with self.assertRaises(ValueError):dispatch(bad,adb,lambda:"111")
+            adb.assert_not_called()
+        with self.assertRaises(ValueError):validate_contract(contract(14,True),14,True,edge=True)
+        with self.assertRaises(ValueError):contract(14,False,edge=True)
+
+    def test_edge_callback_exact(self):
+        row="I/TARVOKA_BACK_BRIDGE( 111): committed"
+        self.assertEqual(verify_edge_callback(row,"111"),1)
+        for bad in ("",row+"\n"+row,row.replace("111","222"),row.replace("committed","cancelled")):
+            with self.assertRaises(ValueError):verify_edge_callback(bad,"111")
 
     def test_wrong_pid_prevents_dispatch(self):
         for mode in (False, True):
