@@ -176,6 +176,12 @@ static func set_level(key: String,value: int) -> bool:
     if not DEFAULTS.has(key):
         return false
     ensure()
-    _levels[key]=clampi(value,0,100)
+    # Commit the profile before changing live buses or mute generations.
+    # A failed save must not stop a valid action or alter the previous mix.
+    var proposed: Dictionary=_levels.duplicate()
+    proposed[key]=clampi(value,0,100)
+    if not save_config(proposed):
+        return false
+    _levels=proposed
     _apply()
-    return save_config(_levels)
+    return true
