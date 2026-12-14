@@ -441,7 +441,7 @@ static func build(faction:int,detail:int)->Node3D:
         effects.add_child(effect)
     var puff_count:int=5 if lod==13 else 2
     for i in range(puff_count):
-        var shade:Color=Color("#343a3e").lerp(Color("#73777a"),float(i)/float(puff_count))
+        var shade:Color=Color("#292f34").lerp(Color("#575e64"),float(i)/float(puff_count))
         _fx(effects,"Puff%d"%i,_puff(lod),_mat(shade,0.0,1.0))
     var core:=_mat(Color("#ffdc83"),0.0,0.65)
     core.emission_enabled=true
@@ -529,10 +529,14 @@ static func pose(root:Node3D,kind:String,phase:float,stage:int=0)->bool:
             var puff:=effects.get_node("Puff%d"%i) as MeshInstance3D
             var t:float=(float(i)+0.45*phase)/float(count)
             puff.visible=true
-            puff.position=Vector3(0.18+0.12*sin(TAU*t+phase),1.40+0.95*t,0.85+0.48*t)
-            var size:float=(0.23+0.42*t)*(0.82+0.09*float(stage))
-            puff.scale=Vector3(size*1.15,size*0.90,size)
-            puff.rotation.z=0.7*t+0.4*phase
+            # Stagger and overlap the same cached opaque puffs; break the
+            # spherical stack without adding meshes, particles or materials.
+            var swirl:float=TAU*t+phase
+            var rise:float=0.82 if count==5 else 0.59
+            puff.position=Vector3(0.18+0.14*sin(swirl)+0.08*t,1.40+rise*t,0.85+0.46*t)
+            var size:float=(0.25+0.38*t)*(0.82+0.09*float(stage))
+            puff.scale=Vector3(size*(1.08+0.10*cos(swirl)),size*(0.78+0.08*sin(swirl)),size*(0.91+0.08*cos(swirl+1.2)))
+            puff.rotation=Vector3(0.28*sin(swirl),0.35*t,0.7*t+0.4*phase)
     if stage>=3:
         var flame:=effects.get_node("Flame") as MeshInstance3D
         flame.visible=true
