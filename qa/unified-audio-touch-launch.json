@@ -1,0 +1,15 @@
+{
+  "source_commit": "b30e03c0fb6d9a85ef1bc30c33ca6fc166f22743",
+  "apk": {
+    "run_id": 49385854308,
+    "artifact_id": 16809656539,
+    "head_sha": "b30e03c0fb6d9a85ef1bc30c33ca6fc166f22743",
+    "zip_sha256": "eb2d3de4e8181e1490dc8ccd71e48678cf3653d8703d04aedba1520b32c8b8c8"
+  },
+  "reference": {
+    "run_id": 49391976711,
+    "artifact_id": 16817851639,
+    "head_sha": "354240a841eeba5839f833f83bfb3d7eec86792a",
+    "zip_sha256": "f4f6c470b40fcfe47f8dd29867df9d0cc866c70d3651b0006d15f9a7c8104fde"
+  }
+}
