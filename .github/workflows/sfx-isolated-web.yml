@@ -1,0 +1,134 @@
+name: TARVOKA isolated real Web audio mixer
+on:
+  push:
+    branches: ['qa/sfx-owner-retirement-20261214']
+    paths:
+      - '.github/workflows/sfx-isolated-web.yml'
+      - 'tests/sfx_web_mixer_fixture.gd'
+      - 'tools/check_sfx_isolated_web.cjs'
+permissions:
+  contents: read
+concurrency:
+  group: tarvoka-isolated-real-web-mixer
+  cancel-in-progress: false
+jobs:
+  web-core:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare minimal project with exact production modules
+        shell: bash
+        run: |
+          set -euo pipefail
+          p="$RUNNER_TEMP/sfx-web-core"
+          mkdir -p "$p"/{scripts/audio,tests,tools} build/qa/sfx-web-core/{site,evidence}
+          for f in SfxBankV1 SfxProfilesV1 SfxMixerV1 SfxPlayerV1 SfxNativeLeaseV1; do
+            cp "scripts/audio/$f.gd" "$p/scripts/audio/$f.gd"
+            cmp "scripts/audio/$f.gd" "$p/scripts/audio/$f.gd"
+          done
+          cp tests/sfx_web_mixer_fixture.gd "$p/tests/"
+          cp tools/bake_sfx_bank.gd "$p/tools/"
+          cmp tests/sfx_web_mixer_fixture.gd "$p/tests/sfx_web_mixer_fixture.gd"
+          cat > "$p/project.godot" <<'EOF'
+          config_version=5
+          [application]
+          config/name="TARVOKA isolated Web audio QA"
+          run/main_scene="res://fixture.tscn"
+          [display]
+          window/size/viewport_width=640
+          window/size/viewport_height=480
+          window/stretch/mode="canvas_items"
+          [rendering]
+          renderer/rendering_method="gl_compatibility"
+          [input_devices]
+          pointing/emulate_mouse_from_touch=true
+          EOF
+          cat > "$p/fixture.tscn" <<'EOF'
+          [gd_scene load_steps=2 format=3]
+          [ext_resource type="Script" path="res://tests/sfx_web_mixer_fixture.gd" id="1"]
+          [node name="Fixture" type="Control"]
+          layout_mode=3
+          anchors_preset=15
+          anchor_right=1.0
+          anchor_bottom=1.0
+          script=ExtResource("1")
+          EOF
+          cat > "$p/export_presets.cfg" <<'EOF'
+          [preset.0]
+          name="Web"
+          platform="Web"
+          runnable=true
+          export_filter="all_resources"
+          include_filter=""
+          exclude_filter="tools/*"
+          export_path=""
+          encrypt_pck=false
+          encrypt_directory=false
+          script_export_mode=2
+          [preset.0.options]
+          variant/thread_support=false
+          vram_texture_compression/for_desktop=true
+          vram_texture_compression/for_mobile=false
+          html/canvas_resize_policy=2
+          html/focus_canvas_on_start=true
+          progressive_web_app/enabled=false
+          EOF
+          git rev-parse HEAD > build/qa/sfx-web-core/evidence/source-commit.txt
+          sha256sum scripts/audio/*.gd tests/sfx_web_mixer_fixture.gd tools/{bake_sfx_bank.gd,check_sfx_isolated_web.cjs,studio_sfx_web_probe.cjs,studio_sfx_web_worklet.cjs,audit_sfx_pack.py} docs/sfx_pcm_v32_reference.json > build/qa/sfx-web-core/evidence/source.sha256
+          cp "$p"/{project.godot,fixture.tscn,export_presets.cfg} build/qa/sfx-web-core/evidence/
+      - name: Build exact PCM and unmodified official Godot 4.3 Web export
+        shell: bash
+        run: |
+          set -euo pipefail
+          p="$RUNNER_TEMP/sfx-web-core"
+          d="$PWD/build/qa/sfx-web-core"
+          url=https://github.com/godotengine/godot/releases/download/4.3-stable
+          curl -fL --retry 3 "$url/Godot_v4.3-stable_linux.x86_64.zip" -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          g=/tmp/Godot_v4.3-stable_linux.x86_64
+          chmod +x "$g"
+          curl -fL --retry 3 "$url/Godot_v4.3-stable_export_templates.tpz" -o /tmp/templates.tpz
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.3.stable"
+          unzip -q /tmp/templates.tpz 'templates/web*' -d /tmp/sfx-templates
+          cp /tmp/sfx-templates/templates/web* "$HOME/.local/share/godot/export_templates/4.3.stable/"
+          printf '%s\n' 4.3.stable > "$HOME/.local/share/godot/export_templates/4.3.stable/version.txt"
+          timeout 90s "$g" --headless --path "$p" --editor --import --quit 2>&1 | tee "$d/evidence/import.log"
+          timeout 180s "$g" --headless --path "$p" --script res://tools/bake_sfx_bank.gd 2>&1 | tee "$d/evidence/bake.log"
+          grep -F 'PASS SFX baked resources:' "$d/evidence/bake.log"
+          timeout 120s "$g" --headless --path "$p" --export-release Web "$d/site/index.html" 2>&1 | tee "$d/evidence/export.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Export failed' "$d/evidence/"*.log; then exit 1; fi
+          python3 tools/audit_sfx_pack.py --generated "$p/assets/generated/sfx_pcm_v32" --pck "$d/site/index.pck" --reference docs/sfx_pcm_v32_reference.json --output "$d/evidence/pack.json"
+          cp "$p/assets/generated/sfx_pcm_v32/manifest.json" "$d/evidence/"
+          (cd "$d" && find site -type f -print0 | sort -z | xargs -0 sha256sum > evidence/site.sha256 && sha256sum -c evidence/site.sha256)
+      - name: Observe real native gestures and destination samples
+        shell: bash
+        run: |
+          set -euo pipefail
+          d="$PWD/build/qa/sfx-web-core"
+          npm install --no-save playwright-core
+          test -x /usr/bin/google-chrome
+          export CORE_WEB_BASE=http://127.0.0.1:8143/
+          export CORE_WEB_OUT="$d/evidence"
+          export EXPECTED_SOURCE="$(cat "$d/evidence/source-commit.txt")"
+          export EXPECTED_BUNDLE="$(sha256sum "$d/site/index.pck" | cut -d' ' -f1)"
+          python3 -m http.server 8143 --bind 127.0.0.1 --directory "$d/site" > "$d/evidence/http.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 20); do curl -fsS "$CORE_WEB_BASE" >/dev/null && break; sleep 1; done
+          node tools/check_sfx_isolated_web.cjs 2>&1 | tee "$d/evidence/browser.log"
+          grep -F 'PASS isolated Web native mixer:' "$d/evidence/browser.log"
+          (cd "$d" && sha256sum -c evidence/site.sha256)
+          sha256sum -c "$d/evidence/source.sha256"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-isolated-real-web-audio
+          path: build/qa/sfx-web-core/
+          if-no-files-found: warn
+          retention-days: 14
