@@ -86,7 +86,23 @@ jobs:
             done < <(find "$profile/selected" -type f -name '*.apk' -print0)
             # Base split must retain the hardened provider policy, not merely
             # share an application id with the universal APK.
-            base="$profile/selected/base-master.apk"
+            # Bundletool selects different base master variants on newer APIs.
+            # Derive the unique unsplit package from aapt, never a filename.
+            base="$(python3 - "$profile" <<'PY'
+          from pathlib import Path
+          import sys
+          p=Path(sys.argv[1])
+          candidates=[]
+          for apk in sorted((p/"selected").rglob("*.apk")):
+              lines=(p/(apk.name+"-badging.txt")).read_text().splitlines()
+              rows=[l for l in lines if l.startswith("package: name=")]
+              assert len(rows)==1
+              if " split='" not in rows[0]:
+                  candidates.append(apk)
+          assert len(candidates)==1,candidates
+          print(candidates[0])
+          PY
+            )"
             test -f "$base"
             "$sdk/aapt" dump xmltree "$base" AndroidManifest.xml > "$profile/base-manifest.txt"
             "$sdk/aapt" dump xmltree "$base" res/xml/godot_provider_paths.xml > "$profile/provider-tree.txt"
