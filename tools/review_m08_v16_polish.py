@@ -1,4 +1,4 @@
-"""Audit actual native M08 before/after captures; no aesthetic score."""
+"""Audit actual native M08 V1.6/V1.7 before/after captures; no aesthetic score."""
 import argparse
 import hashlib
 import io
@@ -8,12 +8,12 @@ import zipfile
 from pathlib import Path
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
-BASE_ARCHIVE = '665bd343e4d152765e887dddad61df87384636133c99f3a54cfa2a4fc02543dd'
-BASE_ART = '406a575b7578c67d663230bacaa02e517ef2c33576e24faba0b88c59d0a41803'
-BASE_CHECKOUT = '984d0fcf259d8e6eb2f01bda5f34c5ce3c1d1046'
-CANDIDATE_CHECKOUT = '662822a979f6bd6afb283043b5572bbbfe19c058'
-CANDIDATE_ART = '5e705097d657b70fa86bf82bacd1ef8e8b892b550449d48f7f06d727f4d69615'
-CANDIDATE_TEST = '14a45779c8711892ca9b854f70c2687681904d886efbaf82c75d65e716497252'
+BASE_ARCHIVE = '116c0df2c634ef3695e7fd11536f959de96ea650030c652f63156276afb733e5'
+BASE_ART = '5e705097d657b70fa86bf82bacd1ef8e8b892b550449d48f7f06d727f4d69615'
+BASE_CHECKOUT = '662822a979f6bd6afb283043b5572bbbfe19c058'
+CANDIDATE_CHECKOUT = '5e8ca07bc2f4abdc7a942540886ae5a89f3a743d'
+CANDIDATE_ART = '902cefdeb2c3ad604c34b404b6ebb1bb86bca00e0d8ac564a5a593c12a9bb716'
+CANDIDATE_TEST = '44f2b678f0c6cc3252bbd9f2ccab3dd40bfc7a7b6122e6c6829bc1ab12d1ed7b'
 ART = 'scripts/ui/M08SurfaceDroneV1.gd'
 TEST = 'tests/test_m08_surface_drone_v1.gd'
 NAMES = [f'm08-native/m08-{i}.png' for i in range(10)]
@@ -31,7 +31,7 @@ def sha(data):
 
 
 def candidate_identity(art, checkout, source=None):
-    require(art == CANDIDATE_ART, 'not the UV-corrected candidate art')
+    require(art == CANDIDATE_ART, 'not the exact V1.7 candidate art')
     require(checkout == CANDIDATE_CHECKOUT, 'not the exact native QA checkout')
     if source is not None:
         require(source.get(ART) == CANDIDATE_ART and source.get(TEST) == CANDIDATE_TEST,
@@ -57,8 +57,8 @@ def audit(path, archive_digest, art_digest, checkout, revised=False):
             candidate_identity(art_digest, checkout, source)
         r = json.loads(z.read('m08-native/receipt.json'))
         require(r['revision'] == '1.5' and r['variants'] == 27 and r['failures'] == 0, 'native receipt')
-        require(r.get('polish_candidate') == ('1.6' if revised else None), 'candidate identity')
-        require(r['counts'] == {'6':1096,'8':1232,'13':2744 if revised else 2680}, 'triangle budgets')
+        require(r.get('polish_candidate') == ('1.7' if revised else '1.6'), 'candidate identity')
+        require(r['counts'] == {'6':1096,'8':1232,'13':3228 if revised else 2744}, 'triangle budgets')
         require(set(r['frames']) == {Path(n).name for n in NAMES[:10]}, 'native frame inventory')
         hashes = json.loads(z.read('m08-combined/rgb-audit.json'))
         require(set(hashes) == set(NAMES), 'RGB audit inventory')
@@ -224,6 +224,15 @@ def main():
     cs, after = audit(a.candidate,a.candidate_archive_sha,a.candidate_art_sha,a.candidate_checkout,True)
     require(set(bs)==set(cs) and {k for k in bs if bs[k]!=cs[k]}=={ART,TEST}, 'unexpected source differences')
     contract=visual_contract(before,after)
+    propulsors=(180,345,530,665)
+    prop_frame='m08-native/m08-7.png'
+    prop_delta=area(binary_delta(before[prop_frame].crop(propulsors),after[prop_frame].crop(propulsors)))
+    require(prop_delta>=1000, 'propulsor detail did not visibly change')
+    contract['propulsor_closeup_changed_rgb']=prop_delta
+    contract['damage_changed_rgb']={
+        tag:area(binary_delta(frames[IDLE[0]],frames[DAMAGE]))
+        for tag,frames in [('baseline',before),('candidate',after)]
+    }
     results={}
     for n in NAMES:
         d=ImageChops.difference(before[n],after[n])
@@ -234,7 +243,7 @@ def main():
         selected=[NAMES[i] for i in [0,2,3,4,5,6,7,9]]
         sheet=Image.new('RGB',(1040,48+len(selected)*416),'#17232b')
         draw=ImageDraw.Draw(sheet)
-        draw.text((16,14),'V1.5 baseline',fill='white');draw.text((536,14),'V1.6 candidate',fill='white')
+        draw.text((16,14),'V1.6 baseline',fill='white');draw.text((536,14),'V1.7 candidate',fill='white')
         for i,n in enumerate(selected):
             y=48+i*416
             for j,frames in enumerate([before,after]):
