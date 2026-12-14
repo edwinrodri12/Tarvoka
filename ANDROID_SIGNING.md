@@ -586,3 +586,11 @@ La compatibilidad de metadatos, el éxito del pipeline y la verificación de
 firma no prueban por sí solos que Android acepte la actualización ni que
 se conserven los datos. No marcar estos requisitos como aprobados hasta
 contar con evidencia física.
+
+### 14 diciembre 2026 — Candidato limpio de integración de interfaz móvil
+
+Main verificado en `66acf4a7a2bd46bf085473af66abae6e07bab840`. Candidato limpio `qa/mobile-safe-ui-clean-m06-20261214`, commit `c0c0811cc5f4b7cab3e60a9affaf8a56aac35f51`, árbol `36c6d2fc1b691fa4116bb25c56aa0e14b6b6c7d8`: un commit directamente sobre main, 35 archivos, cero commits detrás. Se seleccionaron blobs exactos de 19 clases UI, 11 pruebas del candidato consolidado, 4 archivos del adaptador/instalador y sus pruebas, y la prueba de transiciones cacheadas de `dbeda830fd618b9dfbefd5e4fff7b88d8ae1e5b3` (run 49388877255 SUCCESS). No se trasladaron workflows experimentales, documentos de QA, cambios de motor/exportación, modelos, sonido ni recursos de juego. El adaptador sigue siendo opt-in; la rama no constituye activación comercial ni se integra aún en main.
+
+Validación separada `qa/mobile-safe-ui-clean-validation-20261214`: prueba nueva `tests/test_mobile_safe_no_adapter.gd` en ad3edf5a9863ccef20d4d3159b037cb2f6d68415, workflow 790f1ecc953169e02b963b23b6c5fbc533574386, run 49422138582 en cola. Comprueba equivalencia de los 35 archivos con sus fuentes, ausencia de cambios a project.godot/export_presets.cfg/exportación ordinaria, pruebas Java/instalador y 14 suites Godot (incluida ausencia del singleton, transiciones cacheadas y preservación de partidas). La nueva prueba no ha sido ejecutada todavía; no se afirma compatibilidad final de escritorio, Web o Android. El candidato limpio permanece separado de este workflow.
+
+Coordinación: se revisó `qa/safe-ui-audio-reconciliation-20261214` (22672e50acd31f817907d697ec24f7fb7e752abe) y no se alteró su código ni rama; tampoco la rama naval. Los runs 49420904712 y 49421071238 seguían en cola en el último control. Siguiente paso: comprobar esos resultados y 49422138582; solo después decidir integración con la rama principal y preparar la combinación comercial de API36/ARM64/16KiB. No hay nuevo APK construido ni prueba física en esta ejecución.
