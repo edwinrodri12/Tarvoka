@@ -7,6 +7,8 @@ on:
       - 'tools/test_android_16k_device_preflight.py'
       - 'tools/collect_android_16k_lifecycle.py'
       - 'tools/test_collect_android_16k_lifecycle.py'
+      - 'tools/audit_android_16k_lifecycle_receipt.py'
+      - 'tools/test_audit_android_16k_lifecycle_receipt.py'
       - '.github/workflows/godot43-16k-lab-collector.yml'
 permissions:
   contents: read
@@ -27,9 +29,10 @@ jobs:
           out="$RUNNER_TEMP/lab-collector"
           mkdir -p "$out"
           git rev-parse HEAD > "$out/source_commit.txt"
-          sha256sum tools/audit_android_native_symbols.py tools/android_16k_device_preflight.py tools/test_android_16k_device_preflight.py tools/collect_android_16k_lifecycle.py tools/test_collect_android_16k_lifecycle.py .github/workflows/godot43-16k-lab-collector.yml > "$out/source.sha256"
+          sha256sum tools/audit_android_native_symbols.py tools/android_16k_device_preflight.py tools/test_android_16k_device_preflight.py tools/collect_android_16k_lifecycle.py tools/test_collect_android_16k_lifecycle.py tools/audit_android_16k_lifecycle_receipt.py tools/test_audit_android_16k_lifecycle_receipt.py .github/workflows/godot43-16k-lab-collector.yml > "$out/source.sha256"
           python3 tools/test_android_16k_device_preflight.py 2>&1 | tee "$out/preflight.log"
           python3 tools/test_collect_android_16k_lifecycle.py 2>&1 | tee "$out/collector.log"
+          python3 tools/test_audit_android_16k_lifecycle_receipt.py 2>&1 | tee "$out/replay.log"
           sha256sum -c "$out/source.sha256"
           printf '%s\n' 'Mocked ADB only: no Android device, installation or runtime certification.' > "$out/limits.txt"
       - uses: actions/upload-artifact@v4
