@@ -82,13 +82,14 @@ async function tapNative(page,cdp,key,touch){
       tapTrace.push(row);
       if(p){
         const before=stable.last.serial;
+        row.dispatch_ms=Date.now();
         if(touch) await page.touchscreen.tap(p.x,p.y); else await page.mouse.click(p.x,p.y);
         try{await page.waitForFunction(n=>window.__tarvokaM02Entry?.last?.serial>n,before,{timeout:1800});}
         catch(e){if(e.name!=='TimeoutError')throw e;}
         const after=await state(page);
         const result=classifyClick(before,after?.last,key);
-        Object.assign(row,{result,before,after:after.last,stage:after.stage,lod:after.lod});
-        if(result==='confirmed')return;
+        Object.assign(row,{result,before,after:after.last,stage:after.stage,lod:after.lod,ack_ms:Date.now()});
+        if(result==='confirmed')return row;
         continue;
       }
       blocked=true;
@@ -138,8 +139,7 @@ function rasterChange(a,b){
   return {changed_pixels:changed,warm_changed_pixels:warmChanged};
 }
 const rasterEvidence=new Map();
-async function capture(page,name){
-  const s=await state(page),b=await page.locator('#canvas').boundingBox(),bytes=await page.screenshot({path:path.join(out,name+'.png')});
+function decodeFrame(bytes,s,b){
   assert(valid(s.holder)&&b);
   const png=PNG.sync.read(bytes),x0=Math.max(0,Math.ceil(b.x+b.width*s.holder[0])),x1=Math.min(png.width,Math.floor(b.x+b.width*s.holder[2])),y0=Math.max(0,Math.ceil(b.y+b.height*s.holder[1])),y1=Math.min(png.height,Math.floor(b.y+b.height*s.holder[3]));
   assert(x1-x0>=80&&y1-y0>=80);
@@ -154,8 +154,52 @@ async function capture(page,name){
   }
   assert(colors.size>=12,'native viewport is blank or flat');
   const crop=Buffer.concat(pixels);
-  rasterEvidence.set(name,{width:x1-x0,height:y1-y0,crop:[x0,y0,x1,y1],bytes:crop});
-  return {frame:hash(bytes),viewport:hash(crop),colors:colors.size,warm,crop:[x0,y0,x1,y1]};
+  return {raster:{width:x1-x0,height:y1-y0,crop:[x0,y0,x1,y1],bytes:crop},receipt:{frame:hash(bytes),viewport:hash(crop),colors:colors.size,warm,crop:[x0,y0,x1,y1]}};
+}
+async function capture(page,name){
+  const s=await state(page),b=await page.locator('#canvas').boundingBox(),bytes=await page.screenshot({path:path.join(out,name+'.png')});
+  const frame=decodeFrame(bytes,s,b);rasterEvidence.set(name,frame.raster);return frame.receipt;
+}
+function selectActionFrame(candidates,baseline,dispatch,completed){
+  assert(Number.isFinite(dispatch)&&Number.isFinite(completed)&&completed>=dispatch,'invalid gesture interval');
+  const eligible=candidates.filter(f=>Number.isFinite(f.ms)&&f.ms>=dispatch&&f.ms<=completed);
+  assert(eligible.length>0,'no compositor frames inside confirmed native action');
+  let best=null;
+  for(const f of eligible){const proof=rasterChange(baseline,f.raster);if(!best||proof.changed_pixels>best.proof.changed_pixels)best={...f,proof};}
+  assert(best.proof.changed_pixels>=35,'no real rendered action frame reached 35 changed pixels');
+  return {...best,candidate_count:eligible.length};
+}
+// Observe browser compositor frames before a real gesture; never pause or
+// change game animation speed. The native acknowledgement binds the time
+// window and only a frame actually emitted inside that window can qualify.
+async function captureAction(page,cdp,alias,action,key,touch,predicate){
+  const baseline=rasterEvidence.get(alias+'-idle');assert(baseline,'missing idle raster');
+  const s=await state(page),b=await page.locator('#canvas').boundingBox();
+  const candidates=[];const faults=[];let overflow=false;
+  const receive=event=>{
+    cdp.send('Page.screencastFrameAck',{sessionId:event.sessionId}).catch(e=>faults.push(String(e)));
+    if(candidates.length>=120){overflow=true;return;}
+    candidates.push({ms:event.metadata.timestamp*1000,bytes:Buffer.from(event.data,'base64')});
+  };
+  cdp.on('Page.screencastFrame',receive);
+  let tap,completed;
+  try{
+    await cdp.send('Page.startScreencast',{format:'png',everyNthFrame:1});
+    tap=await tapNative(page,cdp,key,touch);
+    await wait(page,predicate);
+    await wait(page,()=>window.__tarvokaM02Entry?.playing===false);
+    completed=Date.now();
+  }finally{
+    await cdp.send('Page.stopScreencast');cdp.off('Page.screencastFrame',receive);
+  }
+  assert.deepEqual(faults,[],'compositor frame capture failed');assert.equal(overflow,false,'compositor capture budget exceeded');
+  const eligible=candidates.filter(f=>Number.isFinite(f.ms)&&f.ms>=tap.dispatch_ms&&f.ms<=completed);
+  const decoded=eligible.map(f=>({...f,...decodeFrame(f.bytes,s,b)}));
+  const name=alias+'-'+action;
+  fs.writeFileSync(path.join(out,name+'-compositor.json'),JSON.stringify({dispatch_ms:tap.dispatch_ms,ack_ms:tap.ack_ms,completed_ms:completed,serial:tap.after.serial,frames:decoded.map(f=>({ms:f.ms,frame:f.receipt.frame,...rasterChange(baseline,f.raster)}))},null,2));
+  const selected=selectActionFrame(decoded,baseline,tap.dispatch_ms,completed);
+  fs.writeFileSync(path.join(out,name+'.png'),selected.bytes);rasterEvidence.set(name,selected.raster);
+  return {...selected.receipt,compositor:{ms:selected.ms,dispatch_ms:tap.dispatch_ms,ack_ms:tap.ack_ms,completed_ms:completed,serial:tap.after.serial,candidate_count:selected.candidate_count}};
 }
 function rasterSelfTest(){
   const frame=(width=10,height=10,x=0,y=0)=>({width,height,crop:[x,y,x+width,y+height],bytes:Buffer.alloc(width*height*4)});
@@ -194,6 +238,15 @@ function rasterSelfTest(){
   check('actual native receipt',()=>assert.equal(classifyClick(3,{serial:4,action:'damage_2'},'damage_2'),'confirmed'));
   check('wrong action rejected',()=>assert.throws(()=>classifyClick(3,{serial:4,action:'damage_1'},'damage_2'),/wrong native action/));
   check('duplicate action rejected',()=>assert.throws(()=>classifyClick(3,{serial:5,action:'damage_2'},'damage_2'),/unexpected number/));
+  check('compositor selects actual changed frame within native action',()=>{
+    const base=frame(),changed=frame();for(let i=0;i<35;i++)changed.bytes[i*4]=200;
+    assert.equal(selectActionFrame([{ms:99,raster:changed},{ms:110,raster:base},{ms:120,raster:changed}],base,100,130).ms,120);
+  });
+  check('compositor rejects changed frames outside native gesture',()=>{
+    const base=frame(),changed=frame();changed.bytes.fill(255);
+    assert.throws(()=>selectActionFrame([{ms:99,raster:changed},{ms:110,raster:base},{ms:131,raster:changed}],base,100,130),/35 changed/);
+  });
+  check('compositor rejects empty native action capture',()=>assert.throws(()=>selectActionFrame([],frame(),100,130),/no compositor frames/));
   console.log('PASS M02 raster and control self-test: '+passed+' cases');
 }
 if(process.argv.includes('--self-test')) rasterSelfTest();
@@ -265,23 +318,14 @@ else (async()=>{
       }
       await audioBegin();await page.waitForTimeout(450);await audioEnd('idle',false);
       await audioBegin();
-      await tapNative(page,cdp,'m02_move',touch);
-      await wait(page,()=>window.__tarvokaM02Entry?.wake===true);
-      frames.move=await capture(page,alias+'-move');
-      await wait(page,()=>window.__tarvokaM02Entry?.playing===false);
+      frames.move=await captureAction(page,cdp,alias,'move','m02_move',touch,()=>window.__tarvokaM02Entry?.wake===true);
       await page.waitForTimeout(250);await audioEnd('move',true);
       await page.waitForTimeout(400);await audioBegin();await page.waitForTimeout(450);await audioEnd('move-completed',false);
       await audioBegin();
-      await tapNative(page,cdp,'m02_attack',touch);
-      await wait(page,()=>window.__tarvokaM02Entry?.attack===true);
-      frames.attack=await capture(page,alias+'-attack');
-      await wait(page,()=>window.__tarvokaM02Entry?.playing===false);
+      frames.attack=await captureAction(page,cdp,alias,'attack','m02_attack',touch,()=>window.__tarvokaM02Entry?.attack===true);
       await page.waitForTimeout(250);await audioEnd('attack',true);
       await audioBegin();
-      await tapNative(page,cdp,'m02_impact',touch);
-      await wait(page,()=>window.__tarvokaM02Entry?.foam===true&&window.__tarvokaM02Entry?.impact===true);
-      frames.impact=await capture(page,alias+'-impact');
-      await wait(page,()=>window.__tarvokaM02Entry?.playing===false);
+      frames.impact=await captureAction(page,cdp,alias,'impact','m02_impact',touch,()=>window.__tarvokaM02Entry?.foam===true&&window.__tarvokaM02Entry?.impact===true);
       await page.waitForTimeout(250);await audioEnd('impact',true);
       if(audioOnly){
         // Certify the same native rendered actions and exact bundle before
