@@ -67,6 +67,38 @@ function scrollDirection(full,visible,scroll,blocked){
   const r=blocked&&valid(visible)?visible:full;
   return (r[1]+r[3])/2>=mid?1:-1;
 }
+// The native scrollbar is eight pixels wide in the archived compact
+// viewer. Observe its actual rendered neutral thumb, not an invented
+// scroll offset or JavaScript scroll/action API. Drag the visible thumb
+// instead of starting a swipe on an interactive tab/dropdown.
+function renderedThumb(png,b,scroll){
+  assert(inside(scroll)&&b&&png&&png.data.length===png.width*png.height*4,'invalid scrollbar raster');
+  const x=Math.floor(b.x+b.width*scroll[2])-4;
+  const top=Math.max(0,Math.ceil(b.y+b.height*scroll[1])),bottom=Math.min(png.height,Math.floor(b.y+b.height*scroll[3]));
+  assert(x-1>=0&&x+1<png.width&&bottom-top>=40,'invalid scrollbar bounds');
+  const runs=[];let run=null;
+  for(let y=top;y<bottom;y++){
+    const bright=[x-1,x,x+1].every(xx=>{
+      const i=(y*png.width+xx)*4,v=[png.data[i],png.data[i+1],png.data[i+2]];
+      return Math.min(...v)>=75&&Math.max(...v)-Math.min(...v)<=18;
+    });
+    if(bright){if(!run)run=[y,y+1];else run[1]=y+1;}
+    else if(run){runs.push(run);run=null;}
+  }
+  if(run)runs.push(run);
+  runs.sort((a,b)=>(b[1]-b[0])-(a[1]-a[0]));
+  assert(runs.length&&runs[0][1]-runs[0][0]>=20&&runs[0][1]-runs[0][0]<=bottom-top-10,'visible scrollbar thumb missing or non-scrollable');
+  assert(runs.length===1||runs[1][1]-runs[1][0]<20,'ambiguous scrollbar thumb');
+  return {x,top,bottom,lo:runs[0][0],hi:runs[0][1]};
+}
+function thumbDrag(thumb,dir){
+  assert([-1,1].includes(dir));
+  const start=(thumb.lo+thumb.hi-1)/2;
+  const room=dir>0?thumb.bottom-thumb.hi-2:thumb.lo-thumb.top-2;
+  const distance=Math.min((thumb.bottom-thumb.top)*.18,room);
+  assert(distance>=8,'scrollbar thumb has insufficient travel in requested direction');
+  return {x:thumb.x,start,end:start+dir*distance};
+}
 async function hitTest(page,points){
   return page.evaluate(points=>points.map(p=>{
     const el=document.elementFromPoint(p.x,p.y);
@@ -131,17 +163,30 @@ async function tapNative(page,cdp,key,touch,beforeDispatch=()=>{}){
     const dir=scrollDirection(r.full,r.visible,scroll,blocked);
     const p=center(scroll,b);
     if(touch){
-      const half=Math.min(65,(scroll[3]-scroll[1])*b.height*0.28);
-      assert(half>=12,'native scroll area too small');
-      const startY=p.y+dir*half,endY=p.y-dir*half;
-      const hit=await hitTest(page,[{x:p.x,y:startY}]);
-      assert(hit[0].canvas,'native scroll start obstructed by '+hit[0].hit);
-      await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:p.x,y:startY}]});
-      for(let j=1;j<=10;j++){
-        await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:p.x,y:startY+(endY-startY)*j/10}]});
-        await page.waitForTimeout(45);
-      }
-      await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      const bytes=await page.screenshot();
+      const thumb=renderedThumb(PNG.sync.read(bytes),b,scroll),drag=thumbDrag(thumb,dir);
+      const hits=await hitTest(page,[{x:drag.x,y:drag.start},{x:drag.x,y:drag.end}]);
+      assert(hits.every(h=>h.canvas),'native scrollbar drag obstructed by HTML overlay');
+      const filename=activeAlias+'-scroll-'+tapTrace.length+'.png';
+      fs.writeFileSync(path.join(out,filename),bytes);
+      const row={alias:activeAlias,key,touch:true,attempt:i,result:'scroll-pending',dir,thumb,drag,hits,scroll,canvas:b,filename,frame:hash(bytes),before:r.full,before_serial:s.last.serial};
+      tapTrace.push(row);
+      const event=(type,y)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x:drag.x,y,radiusX:3,radiusY:3,force:1,id:0}]});
+      await event('touchStart',drag.start);
+      try{
+        for(let j=1;j<=16;j++){
+          await event('touchMove',drag.start+(drag.end-drag.start)*j/16);
+          await page.waitForTimeout(20);
+        }
+      }finally{await event('touchEnd',drag.end);}
+      await page.waitForFunction(({key,y,dir})=>{
+        const q=window.__tarvokaM02Entry?.buttons?.[key]?.full;
+        return q&&dir*(y-q[1])>.002;
+      },{key,y:r.full[1],dir},{timeout:5000});
+      const after=await state(page);
+      assert.equal(after.last.serial,s.last.serial,'scroll accidentally activated a native action');
+      assert(dir*(r.full[1]-after.buttons[key].full[1])>.002,'native scrollbar did not move target control');
+      Object.assign(row,{result:'scroll',after:after.buttons[key].full,after_serial:after.last.serial});
     }else{
       const hit=await hitTest(page,[p]);
       assert(hit[0].canvas,'native scroll center obstructed by '+hit[0].hit);
@@ -262,6 +307,16 @@ function rasterSelfTest(){
   check('native phase must be followed by actual completion',()=>assert.throws(()=>nativeActionHistory({...history,rows:[phase]},tap,600,'impact','boat'),/did not complete/));
   check('native phase from wrong actor rejected',()=>assert.throws(()=>nativeActionHistory({...history,rows:[{...phase,actor:'other'},rest]},tap,600,'impact','boat'),/invalid native/));
   check('overflowed native history rejected',()=>assert.throws(()=>nativeActionHistory({...history,overflow:true},tap,600,'impact','boat'),/overflow/));
+  const screen={width:100,height:100,data:Buffer.alloc(40000)};
+  for(let y=0;y<100;y++)for(let x=0;x<100;x++){
+    const i=(y*100+x)*4,v=x>=92&&y>=8&&y<42?116:23;
+    screen.data[i]=v;screen.data[i+1]=v;screen.data[i+2]=v;screen.data[i+3]=255;
+  }
+  const canvas={x:0,y:0,width:100,height:100},scroll=[.6,0,1,1];
+  check('real neutral scrollbar thumb bounds',()=>assert.deepEqual(renderedThumb(screen,canvas,scroll),{x:96,top:0,bottom:100,lo:8,hi:42}));
+  check('thumb drag travels downward without leaving track',()=>assert.deepEqual(thumbDrag(renderedThumb(screen,canvas,scroll),1),{x:96,start:24.5,end:42.5}));
+  check('thumb drag rejects insufficient travel',()=>assert.throws(()=>thumbDrag(renderedThumb(screen,canvas,scroll),-1),/insufficient travel/));
+  check('missing thumb cannot invent scroll coordinate',()=>assert.throws(()=>renderedThumb({...screen,data:Buffer.alloc(40000)},canvas,scroll),/missing/));
   check('identical RGB',()=>assert.deepEqual(rasterChange(a,b),{changed_pixels:0,warm_changed_pixels:0}));
   b.bytes[0]=11;
   check('delta 11 ignored',()=>assert.equal(rasterChange(a,b).changed_pixels,0));
