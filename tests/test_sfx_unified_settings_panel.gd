@@ -1,6 +1,6 @@
 extends SceneTree
 const Director=preload("res://scripts/audio/AudioDirector.gd")
-const Panel=preload("res://scripts/audio/AudioSettingsPanel.gd")
+const SoundPanel=preload("res://scripts/audio/AudioSettingsPanel.gd")
 const Prefs=preload("res://scripts/audio/AudioPreferencesV2.gd")
 const Legacy=preload("res://scripts/audio/AudioPreferences.gd")
 const Mixer=preload("res://scripts/audio/SfxMixerV1.gd")
@@ -25,19 +25,19 @@ func _director() -> Director:
     root.add_child(d)
     return d
 
-func _panel(host: Control,director: Director) -> Panel:
-    var panel:=Panel.new()
+func _panel(host: Control,director: Director) -> SoundPanel:
+    var panel:=SoundPanel.new()
     panel.bind_audio(director)
     panel.position=Vector2(10,10)
     panel.size=Vector2(620,440)
     host.add_child(panel)
     return panel
 
-func _draft(panel: Panel,values: Dictionary) -> void:
+func _draft(panel: SoundPanel,values: Dictionary) -> void:
     for key in Prefs.FIELDS:
         panel.sliders[key].value=values[key]
 
-func _shown(panel: Panel,values: Dictionary) -> bool:
+func _shown(panel: SoundPanel,values: Dictionary) -> bool:
     if panel._draft()!=values:
         return false
     for key in Prefs.FIELDS:
@@ -55,7 +55,7 @@ func _run() -> void:
     var host:=Control.new()
     host.size=Vector2(640,480)
     root.add_child(host)
-    var panel: Panel=_panel(host,d)
+    var panel: SoundPanel=_panel(host,d)
     await process_frame
     await process_frame
     var initial: Dictionary={"master":65,"music":40,"effects":78,"ambience":55}
