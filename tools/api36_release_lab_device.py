@@ -15,7 +15,9 @@ SOURCE="081de3e744a595692efd05018f44920886e4c38c"
 
 def registered(run):
     current=run("shell","am","get-current-user")
-    users=re.findall(r"UserInfo\{(\d+):",run("shell","pm","list","users"))
+    inventory=run("shell","pm","list","users")
+    users=re.findall(r"(?m)^\s*UserInfo\{(\d+):",inventory)
+    require(inventory.startswith("Users:") and len([l for l in inventory.splitlines()[1:] if l.strip()])==len(users),"Unexpected user inventory row")
     require(current.isdecimal() and users and current in users and len(users)==len(set(users)),
             "Cannot establish Android user inventory")
     matches={p:[] for p in (PACKAGE,PRODUCTION)}
@@ -26,6 +28,7 @@ def registered(run):
                 "Unexpected package listing")
         for p in matches:
             if "package:"+p in raw.splitlines():matches[p].append(user)
+    require(run("shell","pm","list","users")==inventory and run("shell","am","get-current-user")==current,"Android user state changed")
     return current,len(users),matches
 
 def capability(run):
@@ -37,6 +40,7 @@ def capability(run):
     require(run("shell","getprop","ro.build.version.sdk")=="36","Exact API36 lab required")
     flags=[run("shell","getprop",p) for p in ("ro.kernel.qemu","ro.boot.qemu")]
     require(all(v in ("","0","1") for v in flags),"Unknown emulator flags")
+    require("1" not in flags,"Emulator flag present; dedicated native lab only")
     return {"sdk":36,"shell_page_size":16384,"machine":"aarch64","abis":abis,"emulator_flag_reported":"1" in flags}
 
 def isolated(run,installed=False):
@@ -52,12 +56,13 @@ def main():
     a=p.parse_args()
     try:
         require(not a.out.exists() and not a.out.is_symlink(),"Receipt must be new")
+        require(a.apk.is_file() and not a.apk.is_symlink() and a.apk.stat().st_size==35272244,"Wrong exact composed laboratory APK size or path")
         require(hashlib.sha256(a.apk.read_bytes()).hexdigest()==CANDIDATE,"Wrong composed release lab APK")
         r=isolated(adb_reader(a.serial))
         r.update(apk_sha256=CANDIDATE,serial_sha256=hashlib.sha256(a.serial.encode()).hexdigest(),
                  runtime_certified=False,device_modified=False,
                  limits=["No device launch or installation.","Shell page size is not proof of app linker mode.",
-                         "Emulator flag is informational, not proof of physical hardware."])
+                         "Absence of emulator flag is not proof of physical hardware."])
         with a.out.open("x",encoding="utf-8") as f:json.dump(r,f,indent=2);f.write("\n")
         print("PASS exact API36 ARM64 laboratory preflight; no device changes")
     except (OSError,ValueError,subprocess.SubprocessError) as e:p.exit(1,"Preflight blocked: "+str(e)+"\n")

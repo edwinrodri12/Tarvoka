@@ -45,17 +45,44 @@ def verify_device(run):
     return {**caps, "component": component[0], "apk_sha256": digest}
 
 
-def wait_state(run, expected_foreground, expected_pid, pause=time.sleep, attempts=30):
+def focus_sample(run, expected_foreground, expected_pid, component, user):
+    """Fail closed on ambiguous multi-display, stale, or foreign focus.
+
+    Require one resumed record and one focused window, both with an
+    explicit user and the same component. Do not retain raw foreign
+    activity names in the receipt.
+    """
+    require(pid(run)==expected_pid,"Application process changed during lifecycle")
+    require(run("shell","am","get-current-user")==user,"Android user changed")
+    activities=run("shell","dumpsys","activity","activities")
+    windows=run("shell","dumpsys","window","displays")
+    def extract(raw,pattern):
+        rows=[l for l in raw.splitlines() if re.search(pattern,l)]
+        if len(rows)!=1:return None
+        matches=re.findall(r"\bu(\d+)\s+([A-Za-z0-9_.$]+/[A-Za-z0-9_.$]+)",rows[0])
+        if len(matches)!=1:return None
+        u,c=matches[0]
+        package,activity=c.split("/",1)
+        return u,package+"/"+(package+activity if activity.startswith(".") else activity)
+    resumed=extract(activities,r"\b(?:topResumedActivity|mResumedActivity|ResumedActivity)\s*[:=]")
+    focused=extract(windows,r"\bmCurrentFocus\s*=\s*Window\{")
+    package,activity=component.split("/",1)
+    canonical=package+"/"+(package+activity if activity.startswith(".") else activity)
+    if not resumed or resumed!=focused or resumed[0]!=user:return None
+    if expected_foreground:
+        if resumed[1]!=canonical:return None
+    elif resumed[1].split("/",1)[0]==PACKAGE:
+        return None
+    require(pid(run)==expected_pid,"Application process changed during focus sample")
+    require(run("shell","am","get-current-user")==user,"Android user changed")
+    return {"pid":expected_pid,"user":user,"foreground":expected_foreground,
+            "matching_resumed_and_focused_component":True}
+
+
+def wait_state(run, expected_foreground, expected_pid, pause=time.sleep, attempts=30, *, component=PACKAGE+"/com.godot.game.GodotApp",user="0"):
     for _ in range(attempts):
-        require(pid(run) == expected_pid, "Application process changed during lifecycle")
-        lines = run("shell", "dumpsys", "activity", "activities").splitlines()
-        resumed = [line for line in lines if re.search(r"\b(?:topResumedActivity|mResumedActivity|ResumedActivity)\s*[:=]", line)]
-        focus = [line for line in run("shell", "dumpsys", "window", "displays").splitlines()
-                 if re.search(r"\bmCurrentFocus\s*=\s*Window\{", line)]
-        if (resumed and focus and
-                any(PACKAGE + "/" in line for line in resumed) == expected_foreground and
-                any(PACKAGE + "/" in line for line in focus) == expected_foreground):
-            return
+        sample=focus_sample(run,expected_foreground,expected_pid,component,user)
+        if sample:return sample
         pause(1)
     raise ValueError("Lifecycle foreground state did not settle")
 
@@ -92,7 +119,9 @@ def png_dimensions(data):
     raise ValueError("Missing screenshot IEND")
 
 
-def capture(run, screencap, out, stage, expected_pid):
+def capture(run, screencap, out, stage, expected_pid, device):
+    before=focus_sample(run,True,expected_pid,device["component"],device["user"])
+    require(before is not None,"Foreground changed before capture")
     require(pid(run) == expected_pid, "Application process changed before capture")
     data = screencap()
     dimensions = png_dimensions(data)
@@ -101,11 +130,14 @@ def capture(run, screencap, out, stage, expected_pid):
         f.write(data)
     log = run("logcat", "-d", "--pid=" + expected_pid, "-v", "threadtime")
     require(pid(run)==expected_pid,"Application process changed during capture")
+    after=focus_sample(run,True,expected_pid,device["component"],device["user"])
+    require(after is not None,"Foreground changed during capture")
     with (out / (stage + "-process.log")).open("x", encoding="utf-8") as f:
         f.write(log + "\n")
     fatal = bool(re.search(r"FATAL EXCEPTION|Fatal signal|CANNOT LINK EXECUTABLE|dlopen failed|UnsatisfiedLinkError|SCRIPT ERROR:|Parse Error:", log, re.I))
     return {"stage": stage, "pid": expected_pid, "png_sha256": hashlib.sha256(data).hexdigest(), "png_dimensions": list(dimensions),
-            "fatal_pattern_observed": fatal}
+            "fatal_pattern_observed": fatal,"focus_before":before,"focus_after":after,
+            "process_log_sha256":hashlib.sha256((log+"\n").encode()).hexdigest()}
 
 
 def collect(run, screencap, out, pause=time.sleep):
@@ -117,19 +149,22 @@ def collect(run, screencap, out, pause=time.sleep):
             "Laboratory app already running; fresh isolated launch required")
     launch(run, device)
     initial = pid(run)
-    wait_state(run, True, initial, pause)
-    stages = [capture(run, screencap, out, "cold-launch", initial)]
+    wait_state(run, True, initial, pause,component=device["component"],user=device["user"])
+    stages = [capture(run, screencap, out, "cold-launch", initial,device)]
+    background=[]
     for i in range(1, 4):
         require(isolated(run,installed=True)["user"]==device["user"], "Android user changed")
+        require(installed_identity(run,device["user"])==device["apk_sha256"],"APK identity changed before HOME")
+        require(focus_sample(run,True,initial,device["component"],device["user"]) is not None,"Foreground changed before HOME")
         run("shell", "input", "keyevent", "KEYCODE_HOME")
-        wait_state(run, False, initial, pause)
+        background.append(wait_state(run, False, initial, pause,component=device["component"],user=device["user"]))
         pause(2)
         launch(run, device)
-        wait_state(run, True, initial, pause)
-        stages.append(capture(run, screencap, out, "resume-" + str(i), initial))
+        wait_state(run, True, initial, pause,component=device["component"],user=device["user"])
+        stages.append(capture(run, screencap, out, "resume-" + str(i), initial,device))
     require(installed_identity(run, device["user"]) == device["apk_sha256"], "Final installed APK changed")
     require(isolated(run,installed=True)["user"]==device["user"],"Final device identity changed")
-    return {"scope": "lab_start_resume_evidence_only", "device": device, "stages": stages,
+    return {"scope": "lab_start_resume_evidence_only", "device": device, "stages": stages,"background_focus":background,
             "source_commit":SOURCE,"same_pid_three_resumes": True, "no_fatal_patterns_observed": not any(x["fatal_pattern_observed"] for x in stages),
             "visual_review_required": True, "linker_mode_certified": False, "runtime_certified": False}
 

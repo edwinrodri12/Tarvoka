@@ -34,6 +34,12 @@ class FakeDevice:
         self.secondary=False
         self.registered=True
         self.sdk="36"
+        self.emulator="0"
+        self.bad_inventory=False
+        self.changing_users=False
+        self.user_reads=0
+        self.ambiguous_focus=False
+        self.foreign_user=False
 
     def run(self,*args):
         if args==("get-state",): return "device"
@@ -41,8 +47,10 @@ class FakeDevice:
         if args==("shell","uname","-m"): return "aarch64"
         if args==("shell","getprop","ro.product.cpu.abilist"): return "arm64-v8a"
         if args==("shell","getprop","ro.build.version.sdk"): return self.sdk
-        if args[:2]==("shell","getprop") and args[2] in ("ro.kernel.qemu","ro.boot.qemu"): return "0"
-        if args==("shell","pm","list","users"): return "UserInfo{0:Owner:13}\nUserInfo{10:Lab:10}"
+        if args[:2]==("shell","getprop") and args[2] in ("ro.kernel.qemu","ro.boot.qemu"): return self.emulator
+        if args==("shell","pm","list","users"):
+            self.user_reads+=1
+            return "Users:\n UserInfo{0:Owner:13}\n UserInfo{10:Lab:10}"+("\n malformed" if self.bad_inventory else "")+("\n UserInfo{11:Other:10}" if self.changing_users and self.user_reads>1 else "")
         if args[:4]==("shell","pm","list","packages"):
             user=args[5];rows=[]
             if self.production and user=="10":rows.append("package:"+PRODUCTION)
@@ -61,10 +69,11 @@ class FakeDevice:
         if args==("shell","pidof",PACKAGE): return self.process
         if args==("shell","dumpsys","activity","activities"):
             component=self.component if self.foreground else "com.android.launcher/.Launcher"
-            return "topResumedActivity=ActivityRecord{"+component+"}"
+            return "topResumedActivity=ActivityRecord{abc u0 "+component+" t1}"
         if args==("shell","dumpsys","window","displays"):
             component=self.component if self.foreground and not self.foreign_focus else "com.android.launcher/.Launcher"
-            return "mCurrentFocus=Window{123 u0 "+component+"}"
+            user="10" if self.foreign_user else "0"
+            return "mCurrentFocus=Window{123 u"+user+" "+component+"}"+("\n mCurrentFocus=Window{456 u0 com.android.launcher/.Launcher}" if self.ambiguous_focus else "")
         if args==("shell","input","keyevent","KEYCODE_HOME"):
             self.homes+=1
             self.foreground=False
@@ -86,6 +95,9 @@ class LifecycleCollectionTests(unittest.TestCase):
         self.assertEqual((d.starts,d.homes),(4,3))
         self.assertEqual([x["pid"] for x in r["stages"]],["99"]*4)
         self.assertTrue(r["same_pid_three_resumes"])
+        self.assertEqual(len(r["background_focus"]),3)
+        self.assertTrue(all(not x["foreground"] for x in r["background_focus"]))
+        self.assertTrue(all(x["focus_before"]["foreground"] and x["focus_after"]["foreground"] for x in r["stages"]))
         self.assertTrue(r["visual_review_required"])
         self.assertFalse(r["runtime_certified"])
 
@@ -116,6 +128,25 @@ class LifecycleCollectionTests(unittest.TestCase):
         d.registered=False
         r=isolated(d.run)
         self.assertFalse(r["lab_registered"]);self.assertEqual(d.starts,0)
+    def test_emulator_or_incomplete_or_changing_users_block(self):
+        for name,value in (("emulator","1"),("bad_inventory",True),("changing_users",True)):
+            d=FakeDevice();setattr(d,name,value)
+            with self.subTest(name=name),self.assertRaises(ValueError):self.run_collection(d)
+            self.assertEqual(d.starts,0)
+    def test_ambiguous_display_or_foreign_user_blocks(self):
+        for name in ("ambiguous_focus","foreign_user"):
+            d=FakeDevice();d.process="99";d.foreground=True;setattr(d,name,True)
+            with self.subTest(name=name),self.assertRaisesRegex(ValueError,"did not settle"):
+                wait_state(d.run,True,"99",pause=lambda _:None,attempts=2,component=d.component)
+    def test_capture_rechecks_focus_before_home(self):
+        d=FakeDevice()
+        def capture():
+            d.foreign_focus=True
+            return d.png
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaisesRegex(ValueError,"Foreground changed during capture"):
+                collect(d.run,capture,Path(tmp),pause=lambda _:None)
+        self.assertEqual(d.homes,0)
     def test_existing_process_blocks(self):
         d=FakeDevice(); d.process="99"
         with self.assertRaisesRegex(ValueError,"already running"):
