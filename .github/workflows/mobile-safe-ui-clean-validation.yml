@@ -1,0 +1,106 @@
+name: TARVOKA clean safe UI transfer and optional adapter compatibility
+on:
+  push:
+    branches: ['qa/mobile-safe-ui-clean-validation-20261214']
+    paths:
+      - '.github/workflows/mobile-safe-ui-clean-validation.yml'
+      - 'tests/test_mobile_safe_no_adapter.gd'
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify exact clean transfer without experimental export changes
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/clean-evidence"
+          python3 - <<'PY'
+          import subprocess as sp
+          from pathlib import Path
+          base='66acf4a7a2bd46bf085473af66abae6e07bab840'
+          donor='b586922241f78d5beed61c018620b7ef369f1d31'
+          clean='c0c0811cc5f4b7cab3e60a9affaf8a56aac35f51'
+          cached='dbeda830fd618b9dfbefd5e4fff7b88d8ae1e5b3'
+          def git(*args): return sp.check_output(['git',*args])
+          def paths(a,b): return set(git('diff','--name-only',a,b).decode().splitlines())
+          support={'tools/android/TarvokaSafeInsets.java','tools/install_android_safe_insets_lab.py','tools/qa/test_install_android_safe_insets_lab.py','tools/qa/test_safe_insets_java.py'}
+          expected={p for p in paths(base,donor) if p.startswith(('scripts/ui/','tests/')) or p in support}
+          extra='tests/test_mobile_safe_cached_transitions.gd'
+          assert len(expected)==34 and paths(base,clean)==expected|{extra}
+          assert git('rev-parse',clean+'^').decode().strip()==base
+          for p in expected:
+              assert git('show',clean+':'+p)==git('show',donor+':'+p), p
+          assert git('show',clean+':'+extra)==git('show',cached+':'+extra)
+          assert paths(clean,'HEAD')=={'.github/workflows/mobile-safe-ui-clean-validation.yml','tests/test_mobile_safe_no_adapter.gd'}
+          for p in ['project.godot','export_presets.cfg','.github/workflows/android-debug-apk.yml']:
+              assert git('show',base+':'+p)==Path(p).read_bytes(), p
+          print('PASS exact 35-file clean transfer; existing export settings and workflows unchanged')
+          PY
+          git diff --name-only 66acf4a7a2bd46bf085473af66abae6e07bab840 c0c0811cc5f4b7cab3e60a9affaf8a56aac35f51 > "$RUNNER_TEMP/clean-evidence/paths.txt"
+          git rev-parse HEAD > "$RUNNER_TEMP/clean-evidence/validation-commit.txt"
+      - name: Recheck optional adapter and installer
+        run: |
+          set -euo pipefail
+          python3 tools/qa/test_safe_insets_java.py | tee "$RUNNER_TEMP/clean-evidence/java.log"
+          python3 tools/qa/test_install_android_safe_insets_lab.py 2>&1 | tee "$RUNNER_TEMP/clean-evidence/installer.log"
+          python3 -O tools/qa/test_install_android_safe_insets_lab.py 2>&1 | tee "$RUNNER_TEMP/clean-evidence/installer-optimized.log"
+      - name: Download and import exact Godot 4.3
+        run: |
+          set -euo pipefail
+          base=https://github.com/godotengine/godot-builds/releases/download/4.3-stable
+          mkdir -p "$RUNNER_TEMP/godot"
+          cd "$RUNNER_TEMP/godot"
+          curl -fsSL --retry 3 "$base/SHA512-SUMS.txt" -o SHA512-SUMS.txt
+          name=Godot_v4.3-stable_linux.x86_64.zip
+          curl -fsSL --retry 3 "$base/$name" -o "$name"
+          awk -v n="$name" '$2==n || $2=="*"n {print $1"  "n}' SHA512-SUMS.txt | sha512sum -c -
+          unzip -q "$name"
+          chmod +x Godot_v4.3-stable_linux.x86_64
+          ./Godot_v4.3-stable_linux.x86_64 --headless --version | grep -F '4.3.stable.official.77dcf97d8'
+          cd "$GITHUB_WORKSPACE"
+          timeout 600s "$RUNNER_TEMP/godot/Godot_v4.3-stable_linux.x86_64" --headless --path . --editor --import --quit 2>&1 | tee "$RUNNER_TEMP/clean-evidence/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$RUNNER_TEMP/clean-evidence/import.log"; then exit 1; fi
+      - name: Verify complete native interface and no-adapter regression
+        run: |
+          set -euo pipefail
+          g="$RUNNER_TEMP/godot/Godot_v4.3-stable_linux.x86_64"
+          d="$RUNNER_TEMP/clean-evidence"
+          check() {
+            local t="tests/$1.gd"
+            shift
+            local -a args=()
+            for receipt in "$@"; do args+=(--require-receipt "$t" "$receipt"); done
+            python3 tools/run_isolated_godot_qa.py --godot "$g" --timeout 150 "${args[@]}" "$t" 2>&1 | tee "$d/$(basename "$t").log"
+          }
+          check test_mobile_safe_no_adapter 'PASS absent native adapter preserves original Home Command and HUD geometry, Back and battle authority'
+          check test_mobile_safe_cached_transitions 'PASS cached safe bounds transfer across Home Command and both exit dialogs; Back cancels stale consent and preserves battle'
+          check test_mobile_safe_viewport_rebase 'PASS proportional logical resize, orientation and stale surface aspect rejection' 'PASS real HUD viewport resize recovers native measurements without changing battle or saves'
+          check test_mobile_safe_hud_resize 'PASS safe HUD parent growth shrink translation and recovery retain bounded actual allocation' 'PASS safe HUD invalid resize rejection and explicit clear cancel stale deferred layout'
+          check test_mobile_safe_hud_geometry 'PASS Main real compact HUD safe rectangle with board margins and unchanged battle'
+          check test_mobile_safe_menu_content 'PASS real safe menu transitions retain exactly one opaque screen' 'PASS stable viewport margins ignore all six transient root allocations'
+          check test_mobile_safe_menu_command_composition 'PASS composed Home and Command safe areas retain separate style owners, exclusive routes and unchanged battle' 'PASS composed command and Home dialogs consume Back before navigation across three inset transitions'
+          check test_mobile_safe_command_content 'PASS safe command center four live tabs fit bottom and asymmetric cutout without changing battle or pending authority'
+          check test_mobile_safe_embedded_dialogs 'PASS fifth embedded Home exit dialog fits safe area and system Back cancels without quitting'
+          check test_mobile_safe_tactical_overlays 'PASS safe radar three tabs and scrim preserve map authority and restore legacy anchors' 'PASS safe results panel retains terminal state, full scrim, idempotent remap and original geometry'
+          check test_mobile_safe_inspection_layout 'PASS live 3D inspection cards and camera shortcuts fit safe rect without resizing map or changing battle'
+          check test_official_brand_menus 'PASS Android Back routing: one deferred navigation, cancel-only modals, unchanged battle and save bytes'
+          check test_road_command_menu 'PASS system Back cancels actual production quote only; stale confirmation denied'
+          check test_mobile_menu_polish 'PASS mobile menu polish: compact home, authentic commander cards and adaptive faction dossier'
+          printf '%s\n' 'Native headless validation only; does not activate adapter or certify Android runtime.' > "$d/limits.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mobile-safe-ui-clean-validation
+          path: ${{ runner.temp }}/clean-evidence/
+          if-no-files-found: warn
+          retention-days: 14
