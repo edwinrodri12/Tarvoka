@@ -1,0 +1,79 @@
+name: TARVOKA exact API36 navigation archive replay
+on:
+  push:
+    branches: ['audit/release-readiness-20261213']
+    paths:
+      - 'tools/audit_api36_failed_edge_archive.py'
+      - 'tools/audit_api36_platform_control_archive.py'
+      - '.github/workflows/api36-negative-navigation-archive-replay.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    if: github.ref == 'refs/heads/audit/release-readiness-20261213'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify and replay immutable diagnostic archives
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/api36-navigation-replay"
+          mkdir -p "$out/input" "$out/evidence"
+          git rev-parse HEAD > "$out/evidence/auditor-commit.txt"
+          sha256sum tools/audit_api36_failed_edge_archive.py tools/audit_api36_platform_control_archive.py .github/workflows/api36-negative-navigation-archive-replay.yml > "$out/evidence/source.sha256"
+          fetch() {
+            local id="$1" name="$2" sha="$3"
+            curl --fail --silent --show-error --location --retry 2 \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H 'Accept: application/vnd.github+json' \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$out/input/$name.zip"
+            printf '%s  %s\n' "$sha" "$out/input/$name.zip" | sha256sum -c -
+            unzip -tq "$out/input/$name.zip"
+          }
+          fetch 16719396309 left 3f27757a8d855548d7f7f42616bf0cd3b468c881ea60c6d79314b47f4d94c2a9
+          fetch 16719299960 right 15528a938f149f99ebb985dde3fa003a4d70a0cc77fdbe893989e89743664c42
+          fetch 16776326405 platform 6062b0c895d82ce2cf74ece9ac653bdc533f43035bb14f410c1e8aa68152611b
+          fetch 16776806688 platform-normal eeffa210a9bf549da3265575e5d199f04b209b3e4c240e9df624aa29b40fb64f
+          python3 tools/audit_api36_failed_edge_archive.py "$out/input/left.zip" "$out/input/right.zip" > "$out/evidence/game-failed.json"
+          python3 tools/audit_api36_platform_control_archive.py "$out/input/platform.zip" > "$out/evidence/platform-invalid.json"
+          python3 tools/audit_api36_platform_control_archive.py "$out/input/platform-normal.zip" > "$out/evidence/platform-normal.json"
+          python3 - "$out" <<'PY'
+          import json, sys
+          from pathlib import Path
+          root = Path(sys.argv[1])
+          game = json.loads((root/'evidence/game-failed.json').read_text())
+          platform = json.loads((root/'evidence/platform-invalid.json').read_text())
+          normal = json.loads((root/'evidence/platform-normal.json').read_text())
+          assert game['navigation_certified'] is False
+          assert [r['callback_records'] for r in game['trials']] == [0, 0]
+          assert [r['restage_observed'] for r in game['trials']] == [True, False]
+          assert [r['screenshot_bytes_changed'] for r in game['trials']] == [False, True]
+          assert platform['control_valid'] is False and platform['immersive_callback_records'] == 0
+          assert normal['normal_control_valid'] is True
+          assert normal['normal_platform_callbacks'] == ['started edge=1','progress','committed']
+          assert normal['immersive_swipe_observed'] is False and normal['control_valid'] is False
+          for receipt in (platform, normal):
+              assert receipt['game_certified'] is False and receipt['hardware_certified'] is False
+          print('PASS four exact archive receipts; normal native control only; game navigation remains uncertified')
+          PY
+          # Negatives must be rejected, never treated as successful navigation.
+          if python3 tools/audit_api36_failed_edge_archive.py "$out/input/right.zip" "$out/input/left.zip" > "$out/evidence/negative-swap.txt" 2>&1; then exit 1; fi
+          cp "$out/input/platform-normal.zip" "$out/input/mutated.zip"
+          printf x >> "$out/input/mutated.zip"
+          if python3 tools/audit_api36_platform_control_archive.py "$out/input/mutated.zip" > "$out/evidence/negative-mutation.txt" 2>&1; then exit 1; fi
+          grep -F 'Archive SHA mismatch' "$out/evidence/negative-swap.txt"
+          grep -F 'Archive SHA mismatch' "$out/evidence/negative-mutation.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api36-navigation-archive-replay
+          path: ${{ runner.temp }}/api36-navigation-replay/evidence
+          if-no-files-found: error
+          retention-days: 14
