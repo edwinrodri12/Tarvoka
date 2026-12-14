@@ -970,3 +970,8 @@ crypto checks retained; no device/runtime proof yet. Corrected
 matrix 49131178881 queued; old third scenario still queued at check
 and has same known preflight error; no cancel action available in
 current connector. No repeated native build.
+
+
+### Runtime matrix loader failure and targeted repair — 13 December 2026
+
+All three jobs of run 49131178881 failed before emulator boot/install with exit 127. Independently downloaded and verified the three actual archives: control-4k 16685050699 SHA bc1fa39293a77bf1b5061259e3c5f51f86c98598570e45ffda318e01ad6cd804; backport-4k 16684474245 SHA 0c31ef88d1b0dbe9f3341b62602f2f8ba0dfbc44f75304b9bc246d04270229cc; backport-16k 16684960329 SHA 89a6a017ac19586f77a345d2ee755620e4baedf55cf492b4aaf44c361cc7f382. Seven unique entries and intact CRC per archive. Every emulator-version.txt states qemu-system-x86_64 cannot load libpulse.so.0. Both API36 image classes installed; signed-pair proof retained. No gameplay, page-size runtime or application failure was observed. Workflow-only commit 079ccdf6655884261d2ba7c0cdadbab40d552d59 installs libpulse0 on the disposable Ubuntu runner, archives ldconfig and verifies actual emulator -version before the same three scenarios. Published workflow text read back exactly (blob f2e7565607f24ac9fe99a90c5098cf02f920957c). Original APKs, digests, compatibility flags and semantic gates unchanged. No native rebuild. New CI required; no runtime certification. Preserve the three historical FAILs and inspect new first actual blocker. The correction does not establish that no other host library is missing.
