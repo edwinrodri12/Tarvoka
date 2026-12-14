@@ -245,11 +245,13 @@ else (async()=>{
       assert.equal(entry.lod,13);assert.equal(entry.stage,0);assert.equal(entry.same_selector,true);
       const transfer=await requireA08Package(transfers,0);
       const frames={idle:await capture(page,alias+'-idle')};
-      const audio={};
+      const audio={},audio_hashes={};
       async function audioBegin(){await page.evaluate(()=>window.__tarvokaAudioProbe.begin());}
       async function audioEnd(label,audible){
         const report=await page.evaluate(()=>window.__tarvokaAudioProbe.report());
-        fs.writeFileSync(path.join(out,alias+'-audio-'+label+'.json'),JSON.stringify(report,null,2));
+        const raw=JSON.stringify(report,null,2);
+        fs.writeFileSync(path.join(out,alias+'-audio-'+label+'.json'),raw);
+        audio_hashes[label]=hash(raw);
         audio[label]=audible?AudioProbe.requireSignal(report):AudioProbe.requireQuiet(report,{requireActive:label==='move-completed'});
       }
       await audioBegin();await page.waitForTimeout(450);await audioEnd('idle',false);
@@ -283,7 +285,7 @@ else (async()=>{
           pixelProof[action]=proof;
         }
         assert.deepEqual(errors,[]);
-        reports.push({alias,width,height,touch,entry,render,transfer,frames,pixelProof,audio,catalog_link:target});
+        reports.push({alias,width,height,touch,entry,render,transfer,frames,pixelProof,audio,audio_hashes,catalog_link:target});
         rasterEvidence.clear();
         await cdp.detach();await page.close();
         continue;
@@ -340,7 +342,7 @@ else (async()=>{
       }
       rasterEvidence.clear();
       assert.deepEqual(errors,[]);
-      reports.push({alias,width,height,touch,entry,render,transfer,low,high,sink,settled,stopped,blocked,wreckLow,wreckHigh,repaired,frames,pixelProof,audio,catalog_link:target});
+      reports.push({alias,width,height,touch,entry,render,transfer,low,high,sink,settled,stopped,blocked,wreckLow,wreckHigh,repaired,frames,pixelProof,audio,audio_hashes,catalog_link:target});
       await cdp.detach();await page.close();
       }catch(error){
         await saveFailure(page,'assertion',JSON.stringify({error:String(error),errors}));
