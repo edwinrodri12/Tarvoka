@@ -1,6 +1,7 @@
 // Real shared Godot WebGL viewer, never a browser-side model or action API.
 const assert=require('node:assert/strict');
 const AudioProbe=require('./studio_sfx_web_probe.cjs');
+const WorkletProbe=require('./studio_sfx_web_worklet.cjs');
 const fs=require('node:fs');
 const path=require('node:path');
 const {createHash}=require('node:crypto');
@@ -229,7 +230,7 @@ else (async()=>{
       page.on('pageerror',e=>errors.push(String(e)));
       page.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render/.test(m.text()))errors.push(m.text());});
       await page.addInitScript(observeA08Canvas);
-      await page.addInitScript(AudioProbe.installStudioAudioProbe);
+      await page.addInitScript(WorkletProbe.installStudioWorkletProbe,WorkletProbe.meterSource());
       const cdp=await page.context().newCDPSession(page);
       const transfers=await watchA08Packages(cdp,manifest.source_commit,manifest.bundle_sha256,base);
       const url=new URL(base);url.searchParams.set('unidad',alias);
@@ -248,10 +249,18 @@ else (async()=>{
       const audio={},audio_hashes={};
       async function audioBegin(){await page.evaluate(()=>window.__tarvokaAudioProbe.begin());}
       async function audioEnd(label,audible){
-        const report=await page.evaluate(()=>window.__tarvokaAudioProbe.report());
+        const deadline=Date.now()+12000;
+        let report;
+        do{
+          report=await page.evaluate(()=>window.__tarvokaAudioProbe.report());
+          if(report.errors.length||report.overflow||report.samples.length>=8&&report.samples.at(-1).ms-report.samples[0].ms>=100)break;
+          if(Date.now()>=deadline)break;
+          await page.waitForTimeout(250);
+        }while(true);
         const raw=JSON.stringify(report,null,2);
         fs.writeFileSync(path.join(out,alias+'-audio-'+label+'.json'),raw);
         audio_hashes[label]=hash(raw);
+        if(label!=='idle')assert.equal(report.mode,'worklet','game action requires actual audio-thread observation');
         audio[label]=audible?AudioProbe.requireSignal(report):AudioProbe.requireQuiet(report,{requireActive:label==='move-completed'});
       }
       await audioBegin();await page.waitForTimeout(450);await audioEnd('idle',false);
