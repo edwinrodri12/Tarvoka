@@ -13,6 +13,7 @@ signal site_production_requested(site_pos: Vector2i)
 const Terrain = preload("res://scripts/ui/BattleTerrain3D.gd")
 const EngineerIndexController = preload("res://scripts/ui/InfantryEngineerBattleIndexController.gd")
 const CorvetteReceipts = preload("res://scripts/ui/M03BattleReceiptsV1.gd")
+const TransportReceipts = preload("res://scripts/ui/A06BattleReceipts.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
 const Picker = preload("res://scripts/ui/BattleTerrainPicker3D.gd")
 const Ranges = preload("res://scripts/ui/BattleRanges3D.gd")
@@ -82,6 +83,7 @@ var _mouse_dragged: bool = false
 var _live_board: Control = null
 var _m07_ai_receipt: Dictionary = {}
 var _m03_ai_receipt: Dictionary = {}
+var _a06_ai_receipt: Dictionary = {}
 var _m02_ai_receipt: Dictionary = {}
 var _m06_ai_receipt: Dictionary = {}
 var _a08_ai_receipt: Dictionary = {}
@@ -487,6 +489,35 @@ func _disconnect_m03_ai_events() -> void:
     if is_instance_valid(_live_board) and _live_board.has_signal("tactical_action_committed") and _live_board.is_connected("tactical_action_committed",_record_m03_ai_action):
         _live_board.disconnect("tactical_action_committed",_record_m03_ai_action)
 
+func _disconnect_a06_ai_events()->void:
+    _a06_ai_receipt.clear()
+    if is_instance_valid(_live_board) and _live_board.has_signal("tactical_action_committed") and _live_board.is_connected("tactical_action_committed",_record_a06_ai_action):
+        _live_board.disconnect("tactical_action_committed",_record_a06_ai_action)
+
+func _record_a06_ai_action(event:Dictionary)->void:
+    _a06_ai_receipt.clear()
+    if not _m07_detailed_ai_active():return
+    var kind:Variant=event.get("kind")
+    var result:Variant=event.get("result")
+    var actor:Variant=event.get("unit_id")
+    if kind not in ["move","attack"] or not result is Dictionary or not actor is String or actor.is_empty():return
+    var order:Dictionary={"kind":kind,"unit_id":actor}
+    if kind=="move":order["cell"]=result.get("destination")
+    else:order["target_id"]=result.get("defender_id")
+    var captured:Dictionary=TransportReceipts.capture(_scene,_state_snapshot,order,_viewing_side,Terrain.CELL,true)
+    _a06_ai_receipt=TransportReceipts.seal(captured,event,_current_state())
+
+func _play_a06_effects(effects:Dictionary)->void:
+    var ids:Array[String]=[]
+    for entry in effects.get("wrecks",[]):
+        if entry.get("cell")==_selected_cell:ids.append(str(entry.get("id","")))
+    TransportReceipts.play(effects,_scene,_current_state(),Terrain.CELL)
+    if is_instance_valid(_scene) and is_instance_valid(_cursor):
+        for id in ids:
+            if _scene.has_node("EfectoCaidaA06_"+id):
+                _cursor.hide()
+                break
+
 func _record_m03_ai_action(event:Dictionary)->void:
     _m03_ai_receipt={}
     if not _m07_detailed_ai_active():
@@ -744,6 +775,7 @@ func sync_live_battle(sync_key: int) -> void:
             _a08_move_receipt.clear()
             _m07_ai_receipt={}
             _m03_ai_receipt={}
+            _a06_ai_receipt.clear()
             _m02_ai_receipt.clear()
             _m06_ai_receipt.clear()
             return
@@ -761,6 +793,7 @@ func sync_live_battle(sync_key: int) -> void:
             a08_pre_hp[id]=a08_ai[id]["hp"]
         var a08_wrecks:Array[Dictionary]=_take_a08_confirmed_wrecks(a08_ai,a08_pre_hp)
         var m03_effects:Dictionary=CorvetteReceipts.collect(_m03_ai_receipt,_scene,current,Terrain.CELL,_m07_detailed_ai_active())
+        var a06_effects:Dictionary=TransportReceipts.collect(_a06_ai_receipt,_scene,current,Terrain.CELL,_m07_detailed_ai_active())
         var m02_effects:Dictionary=M02Actions.consume_ai(_m02_ai_receipt,current,_scene,_m07_detailed_ai_active())
         var m06_effects:Dictionary=M06Actions.consume_ai(_m06_ai_receipt,current,_scene,_m07_detailed_ai_active())
         var m07_ai: Dictionary=_consume_m07_ai_attack(current)
@@ -775,6 +808,7 @@ func sync_live_battle(sync_key: int) -> void:
         if not m07_ai.is_empty():
             _play_m07_results(m07_ai,effects)
         _play_m03_effects(m03_effects)
+        _play_a06_effects(a06_effects)
         _play_m02_effects(m02_effects)
         _play_m06_effects(m06_effects)
         CampPlayback.play(_live_board,_scene,_viewing_side,camp_receipt)
@@ -785,6 +819,7 @@ func sync_live_battle(sync_key: int) -> void:
     _m07_ai_receipt={}
     _m03_ai_receipt={}
     _m02_ai_receipt.clear()
+    _a06_ai_receipt.clear()
     _m06_ai_receipt.clear()
     if refresh_controls:
         _update_order_ui()
@@ -1010,6 +1045,7 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     _disconnect_a08_ai_events()
     _disconnect_m07_ai_events()
     _disconnect_m03_ai_events()
+    _disconnect_a06_ai_events()
     _disconnect_m02_ai_events()
     _disconnect_m06_ai_events()
     _disconnect_camp_ai()
@@ -1125,6 +1161,8 @@ func open_from_board(board: Control, show_ranges: bool = true) -> bool:
         board.connect("tactical_action_committed",_record_m07_ai_attack)
     if board.has_signal("tactical_action_committed") and not board.is_connected("tactical_action_committed",_record_m03_ai_action):
         board.connect("tactical_action_committed",_record_m03_ai_action)
+    if board.has_signal("tactical_action_committed") and not board.is_connected("tactical_action_committed",_record_a06_ai_action):
+        board.connect("tactical_action_committed",_record_a06_ai_action)
     if board.has_signal("tactical_action_committed") and not board.is_connected("tactical_action_committed",_record_m02_ai_action):
         board.connect("tactical_action_committed",_record_m02_ai_action)
     if board.has_signal("tactical_action_committed") and not board.is_connected("tactical_action_committed",_record_m06_ai_action):
@@ -1604,6 +1642,7 @@ func _confirm_3d_order() -> void:
     var m06_effects: Dictionary={"actions":[],"wrecks":[]}
     var m07_captured: Dictionary=_capture_m07_order(order,_order_quote.get("state",{}))
     var m03_captured:Dictionary=CorvetteReceipts.capture(_scene,_order_quote.get("state",{}),order,_viewing_side,Terrain.CELL)
+    var a06_captured:Dictionary=TransportReceipts.capture(_scene,_order_quote.get("state",{}),order,_viewing_side,Terrain.CELL)
     var a07_pre_hp: Dictionary={}
     var a07_public_models: Dictionary={}
     var a08_pre_hp: Dictionary={}
@@ -1697,8 +1736,16 @@ func _confirm_3d_order() -> void:
     var m03_listening:bool=false
     if not m03_captured.is_empty() and _live_board.has_signal("tactical_action_committed"):
         m03_listening=_live_board.connect("tactical_action_committed",m03_listener)==OK
+    var a06_receipts:Array[Dictionary]=[]
+    var a06_listener:Callable=func(event:Dictionary):
+        a06_receipts.append(TransportReceipts.seal(a06_captured,event,_current_state()))
+    var a06_listening:bool=false
+    if not a06_captured.is_empty() and _live_board.has_signal("tactical_action_committed"):
+        a06_listening=_live_board.connect("tactical_action_committed",a06_listener)==OK
     # Confirm exactly once; the camp bridge only captures public visual data.
     var confirmation:Dictionary=CampPlayback.confirm(_live_board,_order_quote,before_scene,_viewing_side)
+    if a06_listening and is_instance_valid(_live_board) and _live_board.is_connected("tactical_action_committed",a06_listener):
+        _live_board.disconnect("tactical_action_committed",a06_listener)
     if m02_listening and is_instance_valid(_live_board) and _live_board.is_connected("tactical_action_committed",m02_listener):
         _live_board.disconnect("tactical_action_committed",m02_listener)
     if m06_listening and is_instance_valid(_live_board) and _live_board.is_connected("tactical_action_committed",m06_listener):
@@ -1721,6 +1768,7 @@ func _confirm_3d_order() -> void:
     var a08_wrecks: Array[Dictionary]=[]
     var m07_effects: Dictionary={"hits":[],"wrecks":[]}
     var m03_effects:Dictionary={}
+    var a06_effects:Dictionary={}
     # Existing A08 wrecks are transferred exactly once by the ordinary
     # refresh bridge; only newly confirmed defeats are appended here.
     if committed:
@@ -1734,6 +1782,8 @@ func _confirm_3d_order() -> void:
         m07_effects=_collect_m07_results(m07_captured,before_scene,after)
         if m03_listening and m03_receipts.size()==1:
             m03_effects=CorvetteReceipts.collect(m03_receipts[0],before_scene,after,Terrain.CELL)
+        if a06_listening and a06_receipts.size()==1:
+            a06_effects=TransportReceipts.collect(a06_receipts[0],before_scene,after,Terrain.CELL)
         patrol_hits=_confirmed_patrol_hits(order,before_scene,_order_quote.get("state",{}),after)
         patrol_wrecks=_take_defeated_patrols(order,before_scene,after)
         if is_instance_valid(before_scene):
@@ -1748,6 +1798,7 @@ func _confirm_3d_order() -> void:
     _resume_patrol_wrecks(carried_patrol_wrecks)
     _adopt_m07_wrecks(m07_effects["wrecks"])
     _play_m03_effects(m03_effects)
+    _play_a06_effects(a06_effects)
     _play_m02_effects(m02_effects)
     _play_m06_effects(m06_effects)
     if _live_board == null:
@@ -2031,6 +2082,7 @@ func _refresh_from_board(preserve_camera_gesture: bool = false) -> void:
             carried_m06=m06_controller.take_wrecks(_state_snapshot,_current_state())
     var carried_m07: Array[Dictionary]=_carry_m07_refresh_wrecks(_current_state())
     var carried_m03:Array[Dictionary]=CorvetteReceipts.carry(_scene,_state_snapshot,_current_state())
+    var carried_a06:Array[Dictionary]=TransportReceipts.carry(_scene,_state_snapshot,_current_state())
     var carried_a08: Array[Dictionary]=_carry_a08_refresh_wrecks(_current_state())
     var focus: Vector3 = _look_at
     var azimuth: float = _yaw
@@ -2049,6 +2101,7 @@ func _refresh_from_board(preserve_camera_gesture: bool = false) -> void:
         _resume_m06_wrecks(carried_m06)
         _adopt_m07_wrecks(carried_m07)
         CorvetteReceipts.adopt(null,carried_m03,Terrain.CELL)
+        TransportReceipts.adopt(null,carried_a06,Terrain.CELL)
         _adopt_a08_public_wrecks(carried_a08)
         return
     _look_at = focus
@@ -2072,6 +2125,7 @@ func _refresh_from_board(preserve_camera_gesture: bool = false) -> void:
     _resume_m06_wrecks(carried_m06)
     _adopt_m07_wrecks(carried_m07)
     CorvetteReceipts.adopt(_scene,carried_m03,Terrain.CELL)
+    TransportReceipts.adopt(_scene,carried_a06,Terrain.CELL)
     _adopt_a08_public_wrecks(carried_a08)
     _update_order_ui()
 
@@ -2320,6 +2374,7 @@ func close_view(restore_map_focus: bool = true) -> void:
     _disconnect_a08_ai_events()
     _disconnect_m07_ai_events()
     _disconnect_m03_ai_events()
+    _disconnect_a06_ai_events()
     _disconnect_m02_ai_events()
     _disconnect_m06_ai_events()
     _disconnect_camp_ai()
