@@ -16,8 +16,8 @@ func _ready()->void:
     var scene:=get_parent() as Node3D
     if is_instance_valid(scene):
         for node in scene.get_children():
-            if node is Node3D and Art.has_model(node) and int(node.get_meta("a04_damage",0)) in [2,3] and public_cell(scene,node.get_meta("cell",null)):
-                _ambient.append(node)
+            if node is Node3D and Art.has_model(node as Node3D) and int(node.get_meta("a04_damage",0)) in [2,3] and public_cell(scene,node.get_meta("cell",null)):
+                _ambient.append(node as Node3D)
     _sync_processing()
 func _sync_processing()->void:
     set_process(not _effects.is_empty() or not _ambient.is_empty())
@@ -255,12 +255,12 @@ func play(action:Dictionary)->bool:
     if kind=="move" and action.get("translate",false):
         var origin:Variant=action.get("origin")
         var target:Vector2i=actor.get_meta("cell")
-        var from:Variant=action.get("start")
-        if origin is Vector2i and from is Vector3 and from.is_finite() and public_cell(scene,origin):
+        var origin_position:Variant=action.get("start")
+        if origin is Vector2i and origin_position is Vector3 and origin_position.is_finite() and public_cell(scene,origin):
             var offset:Vector2i=origin-target
             var expected:Vector3=end+Vector3(float(offset.x)*2.40,0.0,float(offset.y)*2.40)
-            if absi(offset.x)+absi(offset.y)==1 and Vector2(from.x-expected.x,from.z-expected.z).length()<0.001 and absf(from.y-end.y)<3.0:
-                start=from
+            if absi(offset.x)+absi(offset.y)==1 and Vector2(origin_position.x-expected.x,origin_position.z-expected.z).length()<0.001 and absf(origin_position.y-end.y)<3.0:
+                start=origin_position
     if kind=="move" and action.get("observed",false) and start==end:
         return false
     _effects.append({"actor":actor,"kind":kind,"stage":stage,"elapsed":0.0,"duration":0.80 if kind=="move" else (0.95 if kind=="attack" else 0.55),"start":start,"end":end,"cell":action["cell"],"shown":false})
@@ -287,7 +287,55 @@ func play_wreck(entry:Dictionary)->bool:
     actor.set_meta(WRECK,true)
     scene.add_child(actor)
     Art.pose(actor,"wreck",0.0,4)
-    _effects.append({"actor":actor,"kind":"wreck","stage":4,"elapsed":0.0,"duration":1.45,"start":actor.position,"cell":entry["cell"],"shown":false})
+    _effects.append({"actor":actor,"kind":"wreck","stage":4,"elapsed":0.0,"duration":1.45,"start":actor.position,"cell":entry["cell"],"shown":false,"id":id,"faction":entry["faction"],"viewer":entry["viewer"]})
+    _sync_processing()
+    return true
+
+# Preserve the exact detached visual instance only in the same confirmed match.
+static func _defeated(state:Dictionary,entry:Dictionary)->bool:
+    var unit:Dictionary=_unique(state,str(entry.get("id","")))
+    return not unit.is_empty() and unit.get("role")=="ucav" and unit.get("hp")==0 and unit.get("pos")==entry.get("cell") and unit.get("faction")==entry.get("faction")
+
+func take_wrecks(prior:Dictionary,current:Dictionary)->Array[Dictionary]:
+    var carried:Array[Dictionary]=[]
+    var kept:Array[Dictionary]=[]
+    var scene:=get_parent() as Node3D
+    for entry in _effects:
+        if entry["kind"]!="wreck":
+            kept.append(entry)
+            continue
+        var reference:Variant=entry.get("actor")
+        if not is_instance_valid(reference):
+            continue
+        var actor:=reference as Node3D
+        if actor.is_queued_for_deletion() or actor.get_parent()!=scene:
+            continue
+        if prior.get("terrain")!=current.get("terrain") or not _defeated(prior,entry) or not _defeated(current,entry) or not public_cell(scene,entry.get("cell")):
+            scene.remove_child(actor)
+            actor.queue_free()
+            continue
+        scene.remove_child(actor)
+        carried.append(entry)
+    _effects=kept
+    _sync_processing()
+    return carried
+
+func resume_wreck(entry:Dictionary)->bool:
+    var scene:=get_parent() as Node3D
+    var reference:Variant=entry.get("actor")
+    if not is_instance_valid(scene) or not is_instance_valid(reference) or _count(true)>=MAX_WRECKS:
+        return false
+    var actor:=reference as Node3D
+    var elapsed:float=float(entry.get("elapsed",-1.0))
+    var id:String=str(entry.get("id",""))
+    if not Art.has_model(actor) or actor.is_queued_for_deletion() or actor.get_parent()!=null or not actor.get_meta(WRECK,false) or actor.get_meta("a04_damage",0)!=4:
+        return false
+    if entry.get("kind")!="wreck" or id.is_empty() or str(actor.name)!="EfectoCaidaA04_"+id or scene.has_node(NodePath(str(actor.name))) or scene.has_node(NodePath("Unidad3D_"+id)):
+        return false
+    if not is_finite(elapsed) or elapsed<0.0 or elapsed>=1.45 or entry.get("viewer",-2)!=scene.get_meta("viewer",-1) or not public_cell(scene,entry.get("cell")):
+        return false
+    scene.add_child(actor)
+    _effects.append(entry)
     _sync_processing()
     return true
 
@@ -312,7 +360,8 @@ func advance(delta:float)->void:
             else:
                 actor.position=entry["end"]
                 Art.pose(actor,"idle",0.0,entry["stage"])
-                actor.remove_meta(FLAG)
+                if actor.has_meta(FLAG):
+                    actor.remove_meta(FLAG)
             continue
         var instance:int=actor.get_instance_id()
         if busy.has(instance):
@@ -331,7 +380,8 @@ func advance(delta:float)->void:
             else:
                 actor.position=entry["end"]
                 Art.pose(actor,"idle",0.0,entry["stage"])
-                actor.remove_meta(FLAG)
+                if actor.has_meta(FLAG):
+                    actor.remove_meta(FLAG)
             continue
         var phase:float=elapsed/duration
         if kind=="wreck":

@@ -72,6 +72,7 @@ func _run()->void:
     var d:=fresh.get_node(Actions.DRIVER) as Actions
     var actor:=Actions.public_actor(fresh,"a")
     var rest:Vector3=actor.position
+    var snapshot:Dictionary=after.duplicate(true)
     if effects.get("actions",[]).size()==1:
         check(d.play(effects["actions"][0]),"confirmed movement plays")
         check(not d.play(effects["actions"][0]),"duplicate action denied")
@@ -81,7 +82,6 @@ func _run()->void:
         check(actor.position.x<rest.x,"actual interpolation")
         d.advance(1.0)
         check(actor.position.is_equal_approx(rest) and not actor.has_meta(Actions.FLAG),"restored location")
-    var snapshot:Dictionary=after.duplicate(true)
     check(after==snapshot,"visual-only playback")
     var attack:Dictionary={"kind":"attack","unit_id":"a","target_id":"target"}
     var combat:Dictionary=Session.attack(after,"a","target")
@@ -121,8 +121,22 @@ func _run()->void:
         check(wreck.has_meta(Actions.WRECK) and not wreck.has_meta("cell"),"not selectable")
         d.advance(0.5)
         check(wreck.position.y<start.y and wreck.get_node("Airframe/Effects/Flame").visible,"native fall and damage")
-        d.advance(2.0)
-        check(not fresh.has_node("EfectoCaidaA04_drone"),"wreck expires")
+        var position:Vector3=wreck.position
+        var body_pose:Transform3D=wreck.get_node("Airframe").transform
+        var wreck_id:int=wreck.get_instance_id()
+        var carried:=d.take_wrecks(killed["state"],killed["state"])
+        check(carried.size()==1 and wreck.get_parent()==null,"same match carry")
+        fresh.free()
+        fresh=fixture(killed["state"],cells)
+        d=fresh.get_node(Actions.DRIVER) as Actions
+        if carried.size()==1:
+            check(d.resume_wreck(carried[0]),"rebuild resumes real wreck")
+            check(wreck.get_instance_id()==wreck_id and wreck.position==position and wreck.get_node("Airframe").transform==body_pose,"exact retained phase")
+            check(not d.resume_wreck(carried[0]),"duplicate adoption denied")
+            d.advance(2.0)
+            check(not fresh.has_node("EfectoCaidaA04_drone"),"wreck expires")
+        elif is_instance_valid(wreck) and wreck.get_parent()==null:
+            wreck.free()
     fresh.free()
     # Real player TouchBoard and shared map, not a synthetic order emitter.
     var board:Control=Board.new()

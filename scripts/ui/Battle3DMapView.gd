@@ -2079,6 +2079,21 @@ func _resume_m06_wrecks(entries: Array[Dictionary]) -> void:
         if is_instance_valid(actor) and (actions==null or not bool(actions.call("resume_wreck",entry))):
             actor.free()
 
+func _resume_a04_wrecks(entries: Array[Dictionary]) -> void:
+    if entries.is_empty():
+        return
+    var actions: Node=null
+    if is_instance_valid(_scene) and is_instance_valid(_live_board):
+        actions=_scene.get_node_or_null("A04_AccionesBatalla")
+        if actions==null:
+            actions=A04Actions.new()
+            actions.name="A04_AccionesBatalla"
+            _scene.add_child(actions)
+    for entry in entries:
+        var actor: Variant=entry.get("actor")
+        if is_instance_valid(actor) and (actions==null or not bool(actions.call("resume_wreck",entry))):
+            actor.free()
+
 func _refresh_from_board(preserve_camera_gesture: bool = false) -> void:
     if _live_board == null:
         return
@@ -2093,6 +2108,11 @@ func _refresh_from_board(preserve_camera_gesture: bool = false) -> void:
         var m06_controller:=_scene.get_node_or_null("M06_AccionesBatalla") as M06Actions
         if m06_controller!=null:
             carried_m06=m06_controller.take_wrecks(_state_snapshot,_current_state())
+    var carried_a04:Array[Dictionary]=[]
+    if is_instance_valid(_scene):
+        var a04_controller:=_scene.get_node_or_null(A04Actions.DRIVER) as A04Actions
+        if a04_controller!=null:
+            carried_a04=a04_controller.take_wrecks(_state_snapshot,_current_state())
     var carried_m07: Array[Dictionary]=_carry_m07_refresh_wrecks(_current_state())
     var carried_m03:Array[Dictionary]=CorvetteReceipts.carry(_scene,_state_snapshot,_current_state())
     var carried_a08: Array[Dictionary]=_carry_a08_refresh_wrecks(_current_state())
@@ -2111,6 +2131,7 @@ func _refresh_from_board(preserve_camera_gesture: bool = false) -> void:
         close_view()
         _resume_m02_wrecks(carried_m02)
         _resume_m06_wrecks(carried_m06)
+        _resume_a04_wrecks(carried_a04)
         _adopt_m07_wrecks(carried_m07)
         CorvetteReceipts.adopt(null,carried_m03,Terrain.CELL)
         _adopt_a08_public_wrecks(carried_a08)
@@ -2134,6 +2155,7 @@ func _refresh_from_board(preserve_camera_gesture: bool = false) -> void:
         inspect_cell(selected_cell,false)
     _resume_m02_wrecks(carried_m02)
     _resume_m06_wrecks(carried_m06)
+    _resume_a04_wrecks(carried_a04)
     _adopt_m07_wrecks(carried_m07)
     CorvetteReceipts.adopt(_scene,carried_m03,Terrain.CELL)
     _adopt_a08_public_wrecks(carried_a08)
