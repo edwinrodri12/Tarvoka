@@ -41,6 +41,39 @@ def home_anchor(raw,bar_top,point):
             "outline_clearance_px":min(x-l,r-x,y-t,b-y)}
 
 
+
+def wait_home(out,pid,component,*,capture=probe.shot,clock=time.monotonic,sleep=time.sleep):
+    """Two consecutive exact menu frames; splash is not ready, no input here."""
+    deadline=clock()+120
+    trace=[];streak=0
+    for attempt in range(1,26):
+        if clock()>=deadline:break
+        name=f"home-attempt-{attempt:02d}"
+        sample=capture(out,name,pid,component)
+        raw=(out/(name+".png")).read_bytes()
+        qa.require(sample["pid"]==pid and sample["png_sha256"]==sha(raw),"Home capture receipt mismatch")
+        top=sample["bars"]["navigationBars"]["rect"][1]
+        qa.require(top==1014,"Home bar geometry changed")
+        try:
+            anchor=home_anchor(raw,top,POINT)
+        except ValueError as exc:
+            if str(exc)!="Home pixels differ from exact corrected reference; no input":raise
+            streak=0
+            row=dict(name=name,pid=pid,png_sha256=sha(raw),status="REJECT",reason=str(exc))
+        else:
+            streak+=1
+            row=dict(name=name,pid=pid,png_sha256=sha(raw),status="READY",anchor=anchor)
+        trace.append(row)
+        (out/"home-readiness-trace.json").write_text(json.dumps(trace,indent=2)+"\n")
+        if streak==2:
+            # Preserve the exact source capture and all its corresponding receipts.
+            for suffix in (".png","-focus.json","-focus-after.json","-process-log.txt"):
+                (out/("home"+suffix)).write_bytes((out/(name+suffix)).read_bytes())
+            return sample
+        sleep(3)
+    raise ValueError("Exact corrected home never ready twice; no input")
+
+
 def saves(out,name):
     listing=qa.string("shell","run-as",qa.PKG,"ls","-1","files")
     (out/(name+"-files.txt")).write_text(listing+"\n")
@@ -101,7 +134,7 @@ def run(apk,reference,out):
             time.sleep(12)
             return qa.pid()
         pid=launch("initial");result["pid"]=pid
-        home=probe.shot(out,"home",pid,component)
+        home=wait_home(out,pid,component)
         raw=(out/"home.png").read_bytes()
         action=home_anchor(raw,home["bars"]["navigationBars"]["rect"][1],POINT)
         result["home"]=home;result["anchor"]=action
