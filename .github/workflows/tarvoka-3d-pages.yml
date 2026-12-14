@@ -4692,7 +4692,7 @@ jobs:
         env:
           EXPECTED_SOURCE: ${{ steps.studio_identity.outputs.source_commit }}
           EXPECTED_BUNDLE: ${{ steps.studio_identity.outputs.bundle_sha256 }}
-        run: bash /tmp/tarvoka-m02-browser/run_sfx_web_preview.sh
+        run: bash /tmp/tarvoka-m02-browser/run_sfx_web_preview.sh # exact managed mix
       - uses: actions/upload-artifact@v4
         if: always() && github.ref == 'refs/heads/audio/sfx-m02-integration-20261213'
         with:
