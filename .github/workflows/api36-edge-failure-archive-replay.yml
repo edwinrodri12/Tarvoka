@@ -39,6 +39,19 @@ jobs:
           set -euo pipefail
           mkdir -p evidence
           python3 tools/qa/audit_api36_historical_edge_failure.py --runtime "$RUNNER_TEMP/runtime.zip" --build "$RUNNER_TEMP/build.zip" --original "$RUNNER_TEMP/edge-original" --checkout . | tee evidence/historical-edge-failure.json
+          python3 -m json.tool evidence/historical-edge-failure.json >/dev/null
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          r=json.loads(Path("evidence/historical-edge-failure.json").read_text())
+          assert r["audit_status"]=="PASS" and r["runtime_status"]=="FAILED_EARLY_CALLBACK_GUARD"
+          assert r["game_certified"] is False and r["hardware_certified"] is False
+          assert r["post_swipe_save_certified"] is False and r["cause_proven"] is False
+          assert r["callback"]["classification"]=="NO_BRIDGE_RECORD"
+          assert all(not b["navigationBars"] and not b["statusBars"] for b in r["bars_by_phase"].values())
+          assert r["terminal_system_observation"]["exact_window_dispatch_records"]==0
+          print("PASS machine-readable historical failure receipt; no promotion")
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:

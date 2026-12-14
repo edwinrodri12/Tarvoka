@@ -11,6 +11,7 @@ import io
 import json
 import re
 import stat
+import sys
 import tempfile
 import zipfile
 from pathlib import Path, PurePosixPath
@@ -190,7 +191,7 @@ def audit(runtime,build,checkout,original):
     # Compare against a fresh computation on the original exact Git checkout.
     import subprocess
     subprocess.run(["python3",str(original/"tools/qa/android_source_manifest.py"),
-                    "verify",str(build/"main-source.sha256"),"--root",str(original)],check=True)
+                    "verify",str(build/"main-source.sha256"),"--root",str(original)],check=True,stdout=sys.stderr)
     ref=trial.load_reference(evidence/"pending-reference.json")
     require(read(device_dir/"sdk.txt")=="36" and read(device_dir/"navigation-mode.txt")=="2" and
             "x86_64" in read(device_dir/"abi.txt").split(",") and
