@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "qa_branch": "qa/sfx-web-reconcile-20261214",
+  "main": "66acf4a7a2bd46bf085473af66abae6e07bab840",
+  "merge_commit": "5f777b0f64359ee89769864cbcf7f7fba458cbcd",
+  "validated_runtime": "74b2173f0a6d82f4b90a959332774e24617c2721",
+  "validated_web": "b157e474a28eb544152631ec823ded54dff0a81e",
+  "source_objects": {
+    "scripts": "4f10ca08dc8df5c2f85d58b43f3048715d854162",
+    "assets": "971dcc969192ce0c006dba0234f2fb121684cf62",
+    "scenes": "8eec8813483808d4a52c5b1357ef6dfd865459bf",
+    "tests": "3ce2195f82168b5ba4b83a9f2d96e02421904037",
+    "project.godot": "2c953e7d450583cd0b57ca9ba5a76ef5895a3764",
+    "export_presets.cfg": "3e0a5fcc7028ba4f7c533f70bee907b6aee30bae",
+    "tools/check_m02_studio.cjs": "eff0c9290678c1626d46d8e92619efa18935e67d",
+    "tools/check_m02_studio_pause.cjs": "ffb6644f75e1e0679c01c28cfe414933c3c5140c",
+    "tools/check_m06_studio.cjs": "59fd729910d70de8bad489f73214bd6ba52d0630",
+    "tools/naval_pause_audio.cjs": "a08b2990b264ee19a26524c3735f5e41fd93d164",
+    "tools/studio_sfx_web_probe.cjs": "5b60724f83a5f032a7d3ecbd91f4d0e93dbd9409",
+    "tools/studio_sfx_web_worklet.cjs": "6bc56f44713686b6d8c9364464d80336ab5e68f0",
+    "tools/m06_webgl_gate.sh": "7c89cf63d5f12d646bb5a187ddd5d33d286ee4f6",
+    "tools/shared_audio_pages_gate.sh": "b2d9ef5ff53ab002d90a00e9ff472fb00af6472f",
+    "tools/patch_studio_sfx_overlay.py": "b9ccc2553dad6ff70d8274746aff17daf09beac1",
+    "tools/shared_studio_navigation.sh": "7d7d6e7eee3b7a8cda1cabe4e1fe6e7e716afbe4",
+    "tools/audit_sfx_web_evidence.cjs": "6f88b200ae01f3c98227dbb95960638393d2b28d"
+  },
+  "runs": [
+    {
+      "id": 49420544643,
+      "head_sha": "74b2173f0a6d82f4b90a959332774e24617c2721",
+      "name": "TARVOKA M06 native audio receipt isolation"
+    },
+    {
+      "id": 49420544622,
+      "head_sha": "74b2173f0a6d82f4b90a959332774e24617c2721",
+      "name": "TARVOKA naval native Studio audio pause and exact art regression"
+    },
+    {
+      "id": 49397387639,
+      "head_sha": "b157e474a28eb544152631ec823ded54dff0a81e",
+      "name": "TARVOKA Web naval pause audio contract self-tests"
+    }
+  ],
+  "public_deploy": false
+}
