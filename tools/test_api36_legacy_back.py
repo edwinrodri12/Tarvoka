@@ -38,6 +38,16 @@ class BackCompatibilityTests(unittest.TestCase):
         self.assertEqual(patched.count(b"controller.hide(android.view.WindowInsets.Type.statusBars());"),1)
         self.assertEqual(patched.count(b"controller.show(android.view.WindowInsets.Type.navigationBars());"),1)
         self.assertNotIn(b"postDelayed",patched)
+        self.assertEqual(patched.count(b"addOnGlobalLayoutListener(labLayout)"),1)
+        self.assertEqual(patched.count(b"removeOnGlobalLayoutListener(labLayout)"),1)
+        self.assertEqual(patched.count(b"super.onDestroy();"),1)
+        self.assertIn(b"getRootWindowInsets()",patched)
+        self.assertIn(b"getCurrentWindowMetrics().getBounds()",patched)
+        self.assertIn(b"Type.systemBars() | android.view.WindowInsets.Type.displayCutout()",patched)
+        self.assertIn(b"labRoot.setPadding(left,top,right,bottom)",patched)
+        self.assertIn(b"Math.max(labBottom,",patched)
+        self.assertNotIn(b"setOnApplyWindowInsetsListener",patched)
+        self.assertNotIn(b"CONSUMED",patched)
         for bad in (patched,original.replace(b"super.onCreate(savedInstanceState);",b"other();")):
             with self.assertRaises(ValueError):bridge_activity(bad)
     def test_packaged_tree(self):
