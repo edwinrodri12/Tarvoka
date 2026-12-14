@@ -1,6 +1,9 @@
 name: TARVOKA Android debug APK
 
 on:
+  push:
+    branches: ['qa/m06-v158-android-20261214']
+    paths: ['.github/workflows/android-debug-apk.yml']
   pull_request:
     paths:
       - "export_presets.cfg"
