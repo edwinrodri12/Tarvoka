@@ -1,0 +1,70 @@
+name: TARVOKA M02 actual active-frame timing diagnostic
+on:
+  push:
+    branches: [qa/m04-m06-m08-studio-reconciliation-20261214]
+    paths:
+      - 'tools/prepare_m02_timing_diagnostic.py'
+      - '.github/workflows/m02-naval-timing-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  dependency:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 12
+          persist-credentials: false
+      - name: Verify source and successful export identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh run view 49346343295 --repo "$GITHUB_REPOSITORY" --json headSha --jq .headSha)" = c5f2e742b235210ac3ba2639ccec06016767b3f3
+          test "$(gh run view 49346343295 --repo "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)" = success
+          test "$(git hash-object tools/check_m02_studio.cjs)" = f61501a0be8aaa67ac36a9d83a562970a9d34e75
+          test "$(git hash-object tools/check_a08_shared_webgl.cjs)" = 936af37e12d29ba9bb460bf3a07642889341080d
+      - uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-three-naval-isolated-web-preview
+          path: build/web
+          repository: ${{ github.repository }}
+          run-id: 49346343295
+          github-token: ${{ github.token }}
+      - name: Exercise real M02 desktop and touch control sequence
+        run: |
+          set -euo pipefail
+          python3 tools/prepare_m02_naval_dependency.py
+          npm install --no-save playwright-core pngjs
+          mkdir -p build/qa/m02-browser
+          python3 -m http.server 8142 --bind 127.0.0.1 --directory build/web >/tmp/m02-dependency-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for n in {1..30}; do
+            if curl -fsS http://127.0.0.1:8142/studio-version.json >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8142/studio-version.json >/dev/null
+          export EXPECTED_SOURCE=c5f2e742b235210ac3ba2639ccec06016767b3f3
+          export EXPECTED_BUNDLE=fa0bcd3165898e2820356da29d4638791abc0c7663ba8dad3267d265b4fa16f1
+          export EXPECTED_M02_REVISION=1.4.6
+          export EXPECTED_M02_SOURCE="$(sha256sum scripts/ui/M02MissileBoatV1.gd | cut -d' ' -f1)"
+          export M02_MANIFEST="$PWD/build/web/studio-version.json"
+          python3 tools/prepare_m02_timing_diagnostic.py
+          node --check tools/.m02_timing_diagnostic.cjs
+          node tools/.m02_timing_diagnostic.cjs | tee build/qa/m02-browser/browser.log
+          grep -F 'PASS M02 REAL SHARED WEBGL' build/qa/m02-browser/browser.log
+          test -s build/qa/m02-browser/receipt.json
+          cp build/web/studio-version.json build/qa/m02-dependency/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-m02-active-frame-timing-evidence
+          path: |
+            build/qa/m02-browser/
+            build/qa/m02-dependency/
+          if-no-files-found: warn
+          retention-days: 14
