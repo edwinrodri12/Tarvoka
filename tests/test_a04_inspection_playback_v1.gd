@@ -59,6 +59,36 @@ func _run()->void:
                 control.clear()
                 cases+=1
     check(cases==36,"coverage")
+    for lod in [6,8,13]:
+        var actor:=Art.build(0,lod)
+        var replacement:=Art.build(1,13 if lod!=13 else 6)
+        root.add_child(actor)
+        root.add_child(replacement)
+        check(control.bind(actor) and control.trigger("wreck"),"destruction begins from intact model")
+        var body:=actor.get_node("Airframe") as Node3D
+        var start:Transform3D=body.transform
+        var first:Dictionary=control.snapshot()
+        check(first.damage==4 and first.playing and first.action=="wreck","destruction owns inspection D4 only")
+        check(control.advance(1.1) and body.position.y<start.origin.y,"real fall descends")
+        check(control.trigger("wreck"),"fall pauses")
+        var held:Dictionary=control.snapshot()
+        var held_pose:Transform3D=body.transform
+        check(held.paused and held.progress>0.0 and not control.advance(10.0),"fall phase remains held")
+        check(control.bind(replacement),"paused destruction LOD replacement")
+        var new_body:=replacement.get_node("Airframe") as Node3D
+        check(new_body.transform.is_equal_approx(held_pose) and control.snapshot().playback_id==first.playback_id,"fall phase and identity preserved")
+        check(not control.trigger("attack") and not control.trigger("move"),"destroyed cannot fight")
+        check(control.trigger("wreck") and control.advance(10.0),"fall resumes and completes")
+        var complete:Dictionary=control.snapshot()
+        var settled:Transform3D=new_body.transform
+        check(complete.completed_id==first.playback_id and not complete.playing and complete.damage==4,"D4 remains after completion")
+        check(control.set_damage(4) and new_body.transform.is_equal_approx(settled),"static D4 equals completed fall")
+        check(control.trigger("wreck") and control.advance(0.2) and control.stop(),"explicit stop settles wreck")
+        check(new_body.transform.is_equal_approx(settled) and control.snapshot().completed_id==complete.completed_id,"stop does not fabricate completion")
+        check(control.set_damage(0) and new_body.transform.is_equal_approx(Transform3D.IDENTITY),"D0 restores intact pose")
+        replacement.free()
+        actor.free()
+        control.clear()
     if failures==0:
-        print("PASS A04 INSPECTION PLAYBACK: 36 cases, pause/resume, LOD transfer, paint, wreck and cancellation")
+        print("PASS A04 INSPECTION PLAYBACK: 36 cases plus 3 destruction replays, pause/resume, LOD transfer, paint, wreck and cancellation")
     quit(0 if failures==0 else 1)
