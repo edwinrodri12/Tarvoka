@@ -38,7 +38,7 @@ def focus(name):
     w = adb("shell", "dumpsys", "window", "windows")
     save(name, w)
     rows = [x for x in w.splitlines() if "mCurrentFocus=" in x]
-    require(len(rows) == 1 and COMPONENT in rows[0], "Control not focused")
+    require(len(rows) == 1 and any(x in rows[0] for x in (COMPONENT, PACKAGE + "/" + PACKAGE + ".ControlActivity")), "Control not focused")
     return w
 
 def right_region(w):
@@ -112,8 +112,11 @@ def main():
             "Gesture navigation required")
     save("device.txt", adb("shell", "getprop", "ro.product.cpu.abilist") +
          adb("shell", "getconf", "PAGE_SIZE"))
-    require(not adb("shell", "pm", "path", PACKAGE).strip(), "Lab package already present")
-    save("install.txt", adb("install", "lab/control.apk"))
+    packages = adb("shell", "pm", "list", "packages", PACKAGE).splitlines()
+    require("package:" + PACKAGE not in packages, "Lab package already present")
+    installed = adb("install", "lab/control.apk")
+    save("install.txt", installed)
+    require("Success" in installed.splitlines(), "Lab install failed")
     normal = trial(False)
     immersive = trial(True)
     # Classification is diagnostic only; never promote this to game approval.
