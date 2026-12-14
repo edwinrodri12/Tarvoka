@@ -3,18 +3,21 @@ const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypt
 const sha=data=>crypto.createHash('sha256').update(data).digest('hex');
 const {opaqueRgbSha}=require('./check_m07_studio.cjs');
 const PATHS=['M08SurfaceDroneV1','M08StudioControlsV1','M08StudioFrameV1','M07StudioFrameV16','CampUnifiedStudioAdapterV1'].map(x=>'scripts/ui/'+x+'.gd');
+const APPROVED_V15_ART_SHA='406a575b7578c67d663230bacaa02e517ef2c33576e24faba0b88c59d0a41803';
 function identity(m,readSource){
-  if(!m||!(/^[a-f0-9]{40}$/.test(m.source_commit))||!(/^[a-f0-9]{64}$/.test(m.bundle_sha256))||m.m08_revision!=='V1.5'||m.m08_tactical_revision!=='V1.2'||m.m08_entry!=='?unidad=m08')throw Error('M08 manifest identity');
+  if(!m||typeof m.source_commit!=='string'||!(/^[a-f0-9]{40}$/.test(m.source_commit))||typeof m.bundle_sha256!=='string'||!(/^[a-f0-9]{64}$/.test(m.bundle_sha256))||m.m08_revision!=='V1.5'||m.m08_tactical_revision!=='V1.2'||m.m08_entry!=='?unidad=m08')throw Error('M08 manifest identity');
   const h=m.m08_sources_sha256;
-  if(!h||Object.keys(h).length!==PATHS.length||!PATHS.every(p=>Object.hasOwn(h,p)&&/^[a-f0-9]{64}$/.test(h[p])))throw Error('M08 exact source inventory');
+  if(!h||Object.keys(h).length!==PATHS.length||!PATHS.every(p=>Object.hasOwn(h,p)&&typeof h[p]==='string'&&/^[a-f0-9]{64}$/.test(h[p])))throw Error('M08 exact source inventory');
+  if(h[PATHS[0]]!==APPROVED_V15_ART_SHA)throw Error('M08 approved V1.5 art digest differs');
+  if(Object.hasOwn(m,'m08_status')&&(typeof m.m08_status!=='string'||!m.m08_status||m.m08_status.trim()!==m.m08_status))throw Error('M08 invalid publication status');
   if(readSource&&!PATHS.every(p=>sha(readSource(p))===h[p]))throw Error('M08 source bytes differ');
   if(!m.m07_inspection_sources_sha256||m.m07_inspection_sources_sha256[PATHS[4]]!==h[PATHS[4]]||m.m07_inspection_sources_sha256[PATHS[3]]!==h[PATHS[3]])throw Error('M07 shared host or frame identity differs');
-  return JSON.stringify([m.source_commit,m.bundle_sha256,m.m08_revision,m.m08_tactical_revision,m.m08_entry,...PATHS.map(p=>h[p])]);
+  return JSON.stringify([m.source_commit,m.bundle_sha256,m.m08_revision,m.m08_tactical_revision,m.m08_entry,m.m08_status??null,...PATHS.map(p=>h[p])]);
 }
 function checkModel(info,stage){
   if(!info||info.role!=='m08_usv'||info.revision!=='1.5'||info.lod!==13||info.stage!==stage||
-    !info.same_selector||!info.same_viewport||!info.controls_visible||!info.controls_in_quick_panel||
-    !info.generic_animation_hidden||!info.generic_faction_hidden||!info.water_visible||
+    info.same_selector!==true||info.same_viewport!==true||info.controls_visible!==true||info.controls_in_quick_panel!==true||
+    info.generic_animation_hidden!==true||info.generic_faction_hidden!==true||info.water_visible!==true||
     info.factions!==9||info.lod_states!==3||info.damage_states!==5||info.smoke_sprites!==4||
     info.visible_smoke!==(stage===3)||info.visible_fire!==(stage===3)||
     info.unexpected_alpha!==0||!Number.isInteger(info.normal_mapped_meshes)||info.normal_mapped_meshes<21||
@@ -22,7 +25,7 @@ function checkModel(info,stage){
     !Number.isInteger(info.frame_points)||info.frame_points<100||
     !Number.isInteger(info.visible_actions)||info.visible_actions<9||
     !Number.isFinite(info.min_touch_height)||info.min_touch_height<44||
-    !(info.viewport_width>0&&info.viewport_height>0))throw Error('M08 model or control identity: '+JSON.stringify(info));
+    !Number.isFinite(info.viewport_width)||!Number.isFinite(info.viewport_height)||!(info.viewport_width>0&&info.viewport_height>0))throw Error('M08 model or control identity: '+JSON.stringify(info));
   const e=info.envelope;
   if(!e||![e.left,e.top,e.right,e.bottom,e.min_depth,e.max_depth,e.near,e.far].every(Number.isFinite)||
     e.left<0||e.top<0||e.right>1||e.bottom>1||e.left>=e.right||e.top>=e.bottom||
@@ -31,13 +34,17 @@ function checkModel(info,stage){
 }
 function selfTest(){
   const assert=require('node:assert/strict');
-  const h=Object.fromEntries(PATHS.map(p=>[p,'a'.repeat(64)]));
+  const h=Object.fromEntries(PATHS.map(p=>[p,'a'.repeat(64)]));h[PATHS[0]]=APPROVED_V15_ART_SHA;
   const m={source_commit:'b'.repeat(40),bundle_sha256:'c'.repeat(64),m08_revision:'V1.5',m08_tactical_revision:'V1.2',m08_entry:'?unidad=m08',m08_sources_sha256:h,m07_inspection_sources_sha256:{[PATHS[3]]:h[PATHS[3]],[PATHS[4]]:h[PATHS[4]]}};
   identity(m);
-  for(const bad of [{source_commit:'x'},{bundle_sha256:''},{m08_revision:'V1.3'},{m08_tactical_revision:'V1.5'},{m08_entry:'?unidad=m07'},{m08_sources_sha256:{}},{m07_inspection_sources_sha256:{}}])assert.throws(()=>identity({...m,...bad}));
+  const published={...m,m08_status:'EN REVISION'};
+  assert.notEqual(identity(published),identity(m),'served publication status missing');
+  assert.notEqual(identity(published),identity({...published,m08_status:'OTRO'}),'served publication status changed');
+  assert.throws(()=>identity({...m,m08_sources_sha256:{...h,[PATHS[0]]:'d'.repeat(64)}}),'self-consistent but unapproved art');
+  for(const bad of [{source_commit:'x'},{source_commit:['b'.repeat(40)]},{bundle_sha256:''},{bundle_sha256:['c'.repeat(64)]},{m08_status:''},{m08_status:' EN REVISION'},{m08_status:null},{m08_status:['EN REVISION']},{m08_sources_sha256:{...h,[PATHS[1]]:['a'.repeat(64)]}},{m08_revision:'V1.3'},{m08_tactical_revision:'V1.5'},{m08_entry:'?unidad=m07'},{m08_sources_sha256:{}},{m07_inspection_sources_sha256:{}}])assert.throws(()=>identity({...m,...bad}));
   const info={role:'m08_usv',revision:'1.5',lod:13,stage:0,same_selector:true,same_viewport:true,controls_visible:true,controls_in_quick_panel:true,generic_animation_hidden:true,generic_faction_hidden:true,water_visible:true,factions:9,lod_states:3,damage_states:5,smoke_sprites:4,visible_smoke:false,visible_fire:false,unexpected_alpha:0,normal_mapped_meshes:21,visible_meshes:40,frame_points:120,visible_actions:9,min_touch_height:44,viewport_width:800,viewport_height:600,envelope:{left:.05,top:.08,right:.95,bottom:.92,min_depth:5,max_depth:9,near:.05,far:20}};
   checkModel(info,0);checkModel({...info,stage:3,visible_smoke:true,visible_fire:true},3);
-  for(const bad of [{revision:'1.3'},{role:'m07_landing'},{stage:3},{lod:8},{same_viewport:false},{controls_visible:false},{unexpected_alpha:1},{normal_mapped_meshes:0},{smoke_sprites:3},{visible_smoke:true},{visible_fire:true},{min_touch_height:30},{frame_points:0},{envelope:{...info.envelope,left:-.01}},{envelope:{...info.envelope,max_depth:20}}])assert.throws(()=>checkModel({...info,...bad},0));
+  for(const bad of [{revision:'1.3'},{role:'m07_landing'},{stage:3},{lod:8},{same_viewport:false},{same_viewport:'true'},{same_selector:1},{controls_visible:false},{controls_in_quick_panel:'true'},{water_visible:1},{viewport_width:Infinity},{viewport_height:'600'},{unexpected_alpha:1},{normal_mapped_meshes:0},{smoke_sprites:3},{visible_smoke:true},{visible_fire:true},{min_touch_height:30},{frame_points:0},{envelope:{...info.envelope,left:-.01}},{envelope:{...info.envelope,max_depth:20}}])assert.throws(()=>checkModel({...info,...bad},0));
   console.log('PASS M08 browser identity/geometry fixtures');
 }
 async function selectNativeRole(page, target, expectedRole){
