@@ -1,0 +1,46 @@
+name: TARVOKA API36 archived pause/resume independent replay
+on:
+  push:
+    branches: [faro/android-16k-x86-runtime-staged-20261213]
+    paths: ['.github/workflows/android-api36-page-probe-archive-replay.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Retrieve immutable original dwell evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          W="$RUNNER_TEMP/page-replay"; mkdir "$W"
+          python -m pip install Pillow==11.3.0
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16717103602/zip" > "$W/dwell-3.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16717231635/zip" > "$W/dwell-15.zip"
+          printf '%s  %s\n' 9dde944a521e2b2484f60601c89e1b3f8dc42a7576ce76e54521dd4373c126d1 "$W/dwell-3.zip" b133b7061e40ee23bfdfb7a955a79a2678f0d915e94b586a9ef2780117e3db96 "$W/dwell-15.zip" | sha256sum -c
+      - name: Test actual evidence and independently replay both original recoveries
+        run: |
+          set -euo pipefail
+          W="$RUNNER_TEMP/page-replay"
+          export TARVOKA_PROBE_ARCHIVE="$W/dwell-3.zip" PYTHONPATH=tools/qa
+          python -m unittest -v test_audit_android_page_probe_archive
+          python -O -m unittest -v test_audit_android_page_probe_archive
+          PIN=7749eef65599ca7f173898cd820f983c7238391b7f83fa9b3471b0248befa5e6
+          python tools/qa/audit_android_page_probe_archive.py "$W/dwell-3.zip" --archive-sha256 9dde944a521e2b2484f60601c89e1b3f8dc42a7576ce76e54521dd4373c126d1 --apk-sha256 "$PIN" --dwell 3 | tee "$W/dwell-3-replay.json"
+          python -O tools/qa/audit_android_page_probe_archive.py "$W/dwell-15.zip" --archive-sha256 b133b7061e40ee23bfdfb7a955a79a2678f0d915e94b586a9ef2780117e3db96 --apk-sha256 "$PIN" --dwell 15 | tee "$W/dwell-15-replay.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: api36-page-probe-independent-replay
+          path: ${{ runner.temp }}/page-replay/*-replay.json
+          retention-days: 14
+          if-no-files-found: error
