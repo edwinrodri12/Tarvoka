@@ -1,0 +1,57 @@
+name: TARVOKA exact unified APK intended script delta
+on:
+  push:
+    branches: ['audit/api36-unified-payload-parity-20261214']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compare exact archived APK payloads and reject unexpected changes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          git rev-parse HEAD > evidence/source_commit.txt
+          python3 -m py_compile tools/audit_api36_unified_payload.py
+          python3 tools/test_audit_api36_back_payload_delta.py 2>&1 | tee evidence/audio-tests.log
+          python3 tools/test_audit_api36_godot_export_equivalence.py 2>&1 | tee evidence/export-tests.log
+          for row in 'old 16794374058' 'old-build 16795638281' 'new 16800910305' 'new-build 16800200655'; do
+            read -r name id <<< "$row"
+            curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$RUNNER_TEMP/$name.zip"
+          done
+          python3 tools/audit_api36_unified_payload.py --old "$RUNNER_TEMP/old.zip" --old-build "$RUNNER_TEMP/old-build.zip" --new "$RUNNER_TEMP/new.zip" --new-build "$RUNNER_TEMP/new-build.zip" --out evidence/unified-payload.json
+          PYTHONPATH=tools python3 - "$RUNNER_TEMP" <<'PY' | tee evidence/negative-tests.txt
+          import json,sys
+          from pathlib import Path
+          import audit_api36_unified_payload as a
+          p=Path(sys.argv[1]);r=json.loads(Path("evidence/unified-payload.json").read_text())
+          assert (r["apk_entries"],r["changed_entries"],r["normalized_identical"])==(1447,607,678)
+          assert r["intended_code_change"]=="assets/scripts/ui/HomeMenu.gdc" and r["gdc_normalized_identical"]==588
+          assert r["unclassified_asset_changes"]==0 and not r["runtime_certified"] and not r["production_approved"]
+          def reject(name,fn):
+              try:fn()
+              except ValueError as e:print("PASS reject",name,str(e))
+              else:raise AssertionError(name)
+          reject("swapped APK",lambda:a.load(p/"new.zip",p/"old-build.zip","old"))
+          reject("wrong build",lambda:a.load(p/"new.zip",p/"old-build.zip","new"))
+          bad=p/"mutated.zip";bad.write_bytes((p/"new.zip").read_bytes()+b"x")
+          reject("mutated archive",lambda:a.load(bad,p/"new-build.zip","new"))
+          PY
+          sha256sum tools/audit_api36_unified_payload.py tools/audit_api36_safe_content_payload.py tools/audit_api36_godot_export_equivalence.py tools/audit_api36_back_payload_delta.py .github/workflows/api36-unified-payload.yml > evidence/source.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unified-payload
+          path: evidence/
+          retention-days: 14
