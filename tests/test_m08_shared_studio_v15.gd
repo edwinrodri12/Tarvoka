@@ -18,6 +18,26 @@ func select_role(picker:OptionButton,index:int)->void:
     picker.select(index)
     picker.item_selected.emit(index)
 
+# RGB-only difference on the actual SubViewport, excluding every UI control.
+func changed_pixels(a:Image,b:Image)->int:
+    if a==null or b==null or a.is_empty() or b.is_empty() or a.get_size()!=b.get_size():
+        return -1
+    a.convert(Image.FORMAT_RGBA8)
+    b.convert(Image.FORMAT_RGBA8)
+    var aa:PackedByteArray=a.get_data()
+    var bb:PackedByteArray=b.get_data()
+    var count:int=0
+    for i in range(0,aa.size(),4):
+        if maxi(absi(int(aa[i])-int(bb[i])),maxi(absi(int(aa[i+1])-int(bb[i+1])),absi(int(aa[i+2])-int(bb[i+2]))))>=8:
+            count+=1
+    return count
+
+func draw_frame(view:SubViewport)->Image:
+    await process_frame
+    await process_frame
+    await RenderingServer.frame_post_draw
+    return view.get_texture().get_image()
+
 func run()->void:
     root.size=Vector2i(1280,720)
     var packed:=load("res://scenes/UnitArtStudioWeb.tscn") as PackedScene
@@ -89,6 +109,30 @@ func run()->void:
         root.size=dims
         await process_frame
         await process_frame
+        panel.call("select_damage",0)
+        var sea:=studio.get("_destroyer_water") as MeshInstance3D
+        check(is_instance_valid(sea) and sea.visible,"actual shared sea")
+        var wake:Node3D=actor.get_node("Estela")
+        for item in wake.get_children():
+            var foam:=item as MeshInstance3D
+            check(foam!=null and foam.mesh!=null and foam.to_global(foam.get_aabb().position).y>sea.global_position.y+.010,"foam clears actual sea")
+        var idle:Image=await draw_frame(preview)
+        var idle_repeat:Image=await draw_frame(preview)
+        var drift:int=changed_pixels(idle,idle_repeat)
+        check(drift>=0 and drift<=100,"stable idle framebuffer")
+        panel.call("play_action","move")
+        panel.call("advance_preview",.31)
+        var moving:Image=await draw_frame(preview)
+        var delta:int=changed_pixels(idle,moving)
+        check(wake.visible and delta>=maxi(80,drift*4+40),"actual navigation raster, not sidebar")
+        panel.call("stop")
+        var stopped:Image=await draw_frame(preview)
+        var restored:int=changed_pixels(idle,stopped)
+        check(not wake.visible and restored>=0 and restored<=maxi(30,drift+20),"actual stop restores idle raster")
+        for shot in [["idle",idle],["move",moving],["stop",stopped]]:
+            var motion_image:Image=shot[1]
+            check(motion_image!=null and not motion_image.is_empty() and motion_image.save_png(folder+"/m08-%d-%s.png"%[dims.x,shot[0]])==OK,"motion raster archive")
+        print("M08_SHARED_MOTION ",JSON.stringify({"width":dims.x,"idle_drift":drift,"move_changed":delta,"stop_changed":restored}))
         for stage in [0,3]:
             panel.call("select_damage",stage)
             await process_frame

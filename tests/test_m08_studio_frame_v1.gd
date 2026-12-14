@@ -60,6 +60,15 @@ func run()->void:
     for lod in [6,8,13]:
         var model:Node3D=Art.build(0,lod)
         view.add_child(model)
+        var wake:Node3D=model.get_node("Estela")
+        var foam:MeshInstance3D=wake.get_node("Espuma_1") as MeshInstance3D
+        var mesh:Mesh=foam.mesh
+        var before:AABB=mesh.get_aabb()
+        check(not Frame.align_wake_to_water(model,NAN),"reject invalid water height")
+        check(Frame.align_wake_to_water(model,.035),"align foam to shared water")
+        check(Frame.align_wake_to_water(model,.035),"idempotent alignment")
+        check(foam.mesh==mesh and mesh.get_aabb()==before and wake.transform.is_equal_approx(Transform3D.IDENTITY),"mesh and wake pivot preserved")
+        check(is_equal_approx(foam.position.y+before.position.y,.047),"foam clears studio sea")
         var envelope:PackedVector3Array=Frame.capture_new_model(model)
         check(envelope.size()>100,"physical envelope "+str(lod))
         check(int(model.get_meta("m08_damage"))==0 and not model.get_node("Estela").visible and not model.get_node("Buque/Impacto").visible,"capture is nonmutating")
@@ -78,6 +87,7 @@ func run()->void:
                     for phase in [.13,.37,.63,.87]:
                         Art.set_damage(model,0)
                         Art.pose(model,"move",phase)
+                        check(is_equal_approx(foam.position.y+before.position.y,.047),"aligned foam survives motion/reset")
                         check_inside(cam,model,view,visible_points(model),"navigation")
                         Art.pose(model,"scan",phase)
                         check_inside(cam,model,view,visible_points(model),"sensor")

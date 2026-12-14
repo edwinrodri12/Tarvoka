@@ -68,7 +68,22 @@ func run()->void:
         check(hull.get_aabb().size.z*model.scale.z<Terrain.CELL and hull.get_aabb().size.x*model.scale.x<Terrain.CELL,"fits tactical cell")
         var band:=model.get_node("Buque/Pigmento_1") as MeshInstance3D
         check((band.material_override as StandardMaterial3D).albedo_color.is_equal_approx(Style.faction_color(Identity.index_for("dominio_turquesa"))),"authored faction pigment")
-        check(not model.get_node("Estela").visible and not model.get_node("Buque/Impacto").visible,"no unconfirmed order effects")
+        var wake:Node3D=model.get_node("Estela")
+        check(not wake.visible and not model.get_node("Buque/Impacto").visible,"no unconfirmed order effects")
+        for item in wake.get_children():
+            var foam:=item as MeshInstance3D
+            check(foam!=null and foam.mesh!=null,"actual foam geometry")
+            if foam!=null and foam.mesh!=null:
+                var bottom:float=foam.to_global(foam.get_aabb().position).y
+                check(is_equal_approx(bottom,Terrain.WATER_LEVEL+.025),"foam above public water")
+        if i==0:
+            Art.pose(model,"move",.37)
+            check(wake.visible,"actual navigation shows aligned foam")
+            for item in wake.get_children():
+                var foam:=item as MeshInstance3D
+                check(is_equal_approx(foam.to_global(foam.get_aabb().position).y,Terrain.WATER_LEVEL+.025),"motion preserves surface alignment")
+            Art.pose(model,"idle",0.0)
+            check(not wake.visible,"stop hides foam")
         check(model.get_node("Buque/Dano/Fuego").visible==(expected_stage==3),"damage visual")
     var enemy:=scene.get_node_or_null("Unidad3D_enemy-visible") as Node3D
     check(enemy!=null and enemy.has_meta("m08_art_revision") and int(enemy.get_meta("m08_lod",-1))==6 and int(enemy.get_meta("tarvoka_m08_visual_faction",-1))==Identity.index_for("confederacion_solar"),"visible opposing faction")

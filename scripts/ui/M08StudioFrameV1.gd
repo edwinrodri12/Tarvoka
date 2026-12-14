@@ -7,6 +7,25 @@ const Art=preload("res://scripts/ui/M08SurfaceDroneV1.gd")
 const CameraMath=preload("res://scripts/ui/M07StudioFrameV16.gd")
 const PIVOTS:Array[String]=["Buque/SensorGiratorio","Buque/Propulsor_-1/Rotor","Buque/Propulsor_1/Rotor"]
 
+# Keep the approved foam geometry and shared mesh immutable. The studio
+# water plane is higher than the canonical effect; lift only its two
+# instance transforms before measuring the full animation envelope.
+static func align_wake_to_water(model:Node3D,local_water_y:float)->bool:
+    if not is_instance_valid(model) or not is_finite(local_water_y) or absf(local_water_y)>1.0 or int(model.get_meta("m08_damage",-1))!=0:
+        return false
+    var wake:=model.get_node_or_null("Estela") as Node3D
+    if wake==null or wake.visible or not wake.transform.is_equal_approx(Transform3D.IDENTITY) or wake.get_child_count()!=2:
+        return false
+    var foam_parts:Array[MeshInstance3D]=[]
+    for side in [-1,1]:
+        var foam:=wake.get_node_or_null("Espuma_%d"%side) as MeshInstance3D
+        if foam==null or foam.mesh==null or not foam.transform.basis.is_equal_approx(Basis.IDENTITY) or not foam.get_aabb().is_finite():
+            return false
+        foam_parts.append(foam)
+    for foam in foam_parts:
+        foam.position.y=local_water_y+.012-foam.get_aabb().position.y
+    return true
+
 static func _remember(points:PackedVector3Array,seen:Dictionary,p:Vector3)->void:
     if p.is_finite() and not seen.has(p):
         seen[p]=true

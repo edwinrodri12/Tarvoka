@@ -1929,6 +1929,13 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 model.scale=Vector3.ONE*.72
                 var drone_hp:int=int(unit.get("hp",0))
                 SurfaceDroneArt.set_damage(model,0 if drone_hp>=3 else (1 if drone_hp==2 else 3))
+                # The root is on WATER_LEVEL; raise only the foam meshes.
+                # Art.pose changes the wake parent Z/scale, so child Y must
+                # own the offset to survive navigation and damage resets.
+                for item in model.get_node("Estela").get_children():
+                    var foam:=item as MeshInstance3D
+                    if foam!=null and foam.mesh!=null:
+                        foam.position.y=.025/model.scale.y-foam.get_aabb().position.y
         elif role=="landing_ship":
             # Existing M07 game role, not a new unit or a cargo implementation.
             # Preserve the same authored ship at both tactical detail levels.
