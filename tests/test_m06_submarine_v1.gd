@@ -205,11 +205,26 @@ func materials(actor: Node3D,lod: int) -> void:
         print("M06 RGBA8 max tint error: ",maximum_error)
     check(low<0.4 and high>0.99,"distinct upper and lower hull")
     check(paint.albedo_texture!=dark.albedo_texture and dark.albedo_texture!=steel.albedo_texture and steel.albedo_texture!=paint.albedo_texture,"different material treatments")
-    for material in [paint,dark,steel]:
+    for material in [dark,steel]:
         check(material.albedo_texture!=null and material.uv1_triplanar,"real triplanar texture")
         var image: Image=material.albedo_texture.get_image()
         check(image.get_size()==Vector2i(64,64) and image.has_mipmaps() and image.get_format()==Image.FORMAT_RGB8,"opaque mipmapped texture")
-    check(paint.albedo_texture==Art._texture("paint") and dark.albedo_texture==Art._texture("dark") and steel.albedo_texture==Art._texture("steel"),"cached shared texture")
+    check(paint.albedo_texture==Art._hull_art_texture() and not paint.uv1_triplanar and dark.albedo_texture==Art._texture("dark") and steel.albedo_texture==Art._texture("steel"),"cached shared texture")
+    var image:=paint.albedo_texture.get_image()
+    check(image.get_size()==Vector2i(256,128) and image.has_mipmaps() and image.get_format()==Image.FORMAT_RGB8,"bounded opaque hull texture")
+    var uv: PackedVector2Array=data[Mesh.ARRAY_TEX_UV]
+    check(uv.size()==points.size(),"full hull UV array")
+    for i in range(points.size()):
+        var target:=Art._hull_uv(points[i])
+        check(uv[i].is_finite() and absf(uv[i].x-target.x)<0.0001,"longitudinal UV")
+        if absf(points[i].x)>0.00001 or absf(points[i].y-0.32)>0.00001:
+            var delta: float=absf(uv[i].y-target.y)
+            check(delta<0.0001 or absf(delta-1.0)<0.0001,"periodic azimuth UV")
+    for i in range(0,uv.size(),3):
+        var low_v: float=minf(uv[i].y,minf(uv[i+1].y,uv[i+2].y))
+        var high_v: float=maxf(uv[i].y,maxf(uv[i+1].y,uv[i+2].y))
+        check(high_v-low_v<0.126,"no texture interpolation across wrap")
+    check(hull.mesh.get_faces().size()==864,"original hull topology preserved")
 
 func water_poses(actor: Node3D,lod: int,baseline: Vector2i) -> void:
     var water:=actor.get_node("WaterFX") as Node3D
