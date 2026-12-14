@@ -52,7 +52,7 @@ on:
       - '.github/workflows/sfx-foundation-v1.yml'
   # Dedicated owner-lifecycle candidate; do not merge or publish from this preview.
   push:
-    branches: ['qa/sfx-owner-retirement-20261214']
+    branches: ['qa/sfx-owner-retirement-20261214', 'audio/sfx-m02-integration-20261213']
     paths:
       - '.github/workflows/sfx-foundation-v1.yml'
   workflow_dispatch:
