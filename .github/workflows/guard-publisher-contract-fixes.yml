@@ -1,0 +1,46 @@
+name: TARVOKA Guard publisher contract compatibility
+on:
+  push:
+    branches: ['fix/guard-publisher-contracts-20261213']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: guard-publisher-contract-fixes-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  contracts:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Execute actual publisher and evidence contracts
+        env:
+          TARVOKA_VERIFY_GATE_HISTORY: '1'
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check --only-binary=:all: Pillow==11.3.0 PyYAML==6.0.2
+          out=build/qa/guard-publisher-contract-fixes
+          mkdir -p "$out"
+          failures=0
+          for pattern in test_a08_export_finish_identity.py test_studio_ground_contact_overlay.py test_review_guard_pointer_evidence.py test_review_guard_visor_laminate_webgl.py test_review_guard_chest_panel_webgl.py test_review_guard_pack_textile_webgl.py test_review_guard_shoulder_panel_webgl.py test_guard_independent_gate_programs.py test_guard_chest_shared_export_contract.py test_guard_pack_shared_export_contract.py test_guard_shoulder_shared_export_contract.py; do
+            if ! python -m unittest discover -s tools -p "$pattern" -v 2>&1 | tee "$out/$pattern.log"; then failures=$((failures+1)); fi
+          done
+          node --test tools/test_guard_preset_entry_webgl.cjs 2>&1 | tee "$out/entry.log" || failures=$((failures+1))
+          echo "$failures suites failed"
+          test "$failures" -eq 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guard-publisher-contract-fixes
+          path: build/qa/guard-publisher-contract-fixes/
+          if-no-files-found: error

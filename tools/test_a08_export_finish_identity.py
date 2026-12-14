@@ -24,7 +24,14 @@ def section(source,start,end):
     return textwrap.dedent(source[a:b])
 
 
-BUILD=section(WORKFLOW,"          bomber_source = Path(","          landing_adapter = Path(")
+# Run the actual sealed publisher source; do not duplicate its checks in fixtures.
+IDENTITY=ROOT/'tools/studio_shared_browser/studio-identity.py'
+if IDENTITY.is_file():
+    assert WORKFLOW.count('          python3 /tmp/tarvoka-studio-browser-helpers/studio-identity.py')==1
+    assert '          sha256sum -c /tmp/tarvoka-studio-identity.sha256\n          python3 /tmp/tarvoka-studio-browser-helpers/studio-identity.py' in WORKFLOW
+    BUILD=section(IDENTITY.read_text(),"bomber_source = Path(","landing_adapter = Path(")
+else:
+    BUILD=section(WORKFLOW,"          bomber_source = Path(","          landing_adapter = Path(")
 PUBLIC=section(WORKFLOW,"                  if a08:\n","                  with fetch('index.pck', attempt) as response:")
 JS_LOCAL=section(BROWSER,'  const finish=manifest.a08_finish_source_sha256;','  const revision=manifest.a08.split(')
 JS_SERVED=section(BROWSER,"  for(const key of ['source_commit','bundle_sha256','a08','a08_source_sha256','a08_finish_source_sha256','a08_exhaust_source_sha256'])",'  const browser=await chromium.launch(')

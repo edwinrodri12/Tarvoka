@@ -22,7 +22,7 @@ class OpticalAuditTests(unittest.TestCase):
         self.report={**self.manifest,'studio_base':BASES[0],'rows':[]}
         for w,h,mobile in ((1280,720,False),(844,390,True)):
             camera=dict(actor='1',viewport='2',active=True,yaw=90,lod=8)
-            helmet=dict(actor='1',mesh_id='31',material_id='32',active=True,normal_map=True,triangles=320)
+            helmet=dict(actor='1',mesh_id='31',material_id='32',active=True,normal_map=True,triangles=896)
             ears=dict(actor='1',active=True,parts=[dict(mesh_id=str(41+j),material_id=str(51+j),triangles=160,normal_map=True) for j in range(2)])
             other=[dict(mesh_id='61',material_id='62',triangles=112,visible=True,opaque=True),
                    *[dict(mesh_id=p['mesh_id'],material_id=p['material_id'],triangles=160,visible=True,opaque=True) for p in ears['parts']],

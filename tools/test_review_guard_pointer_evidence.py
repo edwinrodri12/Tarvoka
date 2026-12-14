@@ -395,7 +395,7 @@ class ShellPointerAuditTest(unittest.TestCase):
                 active=bool(i%2)
                 frame["parts"]=shell(active)
                 frame["head_parts"]=head(True)
-                frame["triangles"]=5792+(364 if active else 0)
+                frame["triangles"]=5792+(940 if active else 0)
                 frame["meshes"]=67
             row["input"] += [{"kind":"touchstart" if row["mobile"] else "pointerdown","trusted":True,"target":"CANVAS"} for _ in range(2)]
         self.trace["key"]="shell_compare"
@@ -415,7 +415,7 @@ class ShellPointerAuditTest(unittest.TestCase):
     def test_shell_strict(self):
         result=self.check()
         self.assertTrue(result["strict"])
-        self.assertTrue(all(r["three_independent_controls"] and r["triangle_delta"]==364 for r in result["views"]))
+        self.assertTrue(all(r["three_independent_controls"] and r["triangle_delta"]==940 for r in result["views"]))
         self.assertEqual([r["changed_pixels"] for r in result["views"]],[[0,400,0,400,0]]*2)
         self.assertFalse(q.audit_shell(self.evidence,COMMIT)["strict"])
 
@@ -511,7 +511,7 @@ class MaskPointerAuditTest(unittest.TestCase):
             row["shell_on"]=click(5,True); row["shell_off"]=click(6,False)
             for i,frame in enumerate(row["frames"]):
                 frame["parts"]=mask(bool(i%2)); frame["shell_parts"]=copy.deepcopy(row["active_shell"])
-                frame["triangles"]=4848+160+124+364
+                frame["triangles"]=4848+160+124+940
             row["input"] += [{"kind":"touchstart" if row["mobile"] else "pointerdown","trusted":True,"target":"CANVAS"} for _ in range(4)]
         self.trace["key"]="mask_surface"
         self.put("studio-version.json",self.manifest); self.put("mobile-scroll.jsonl",self.trace); self.put("report.json",self.report)
