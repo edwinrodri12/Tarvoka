@@ -85,6 +85,7 @@ func _run()->void:
     for cue in ["ui_accept","turn","victory","impact"]:
         check(director.play_effect(cue),"music candidate effect "+cue)
     await _observe("music_and_combat",1.8)
+    await _stress_simultaneous_groups()
     sfx.stop_all()
     await _settle()
     check(not sfx.play_cue("engine_wheeled",-12.0,-1.0).is_empty(),"continuous native motor")
@@ -143,3 +144,45 @@ func _run()->void:
         out.close()
     print("Joint audio capture: failures=%d"%failures)
     quit(1 if failures else 0)
+
+# Deliberately stress the exact reference mix at full user gains; this is
+# stronger than a typical tactical turn and not a synthetic oscillator.
+# Two actual eight-slot SFX owners, an ambient bed, all four music-director
+# effects and each original music loop play concurrently.
+func _stress_simultaneous_groups() -> void:
+    var secondary:=Player.new()
+    secondary.prewarm_enabled=false
+    root.add_child(secondary)
+    for context_name in ["menu","battle","campaign"]:
+        sfx.stop_all()
+        secondary.stop_all()
+        director._stop_effects()
+        check(director.set_context(context_name),"stress original loop "+context_name)
+        check(director.set_preferences({"master":100,"music":100,"effects":100}),"stress all gains "+context_name)
+        check(Mixer.set_level("ambience",100),"stress environment gain")
+        sfx.set_weather("rain",true,"coastal")
+        await create_timer(1.4,true,false,true).timeout
+        check(sfx._weather.playing and director.music.playing,"stress weather and music active "+context_name)
+        capture.clear_buffer()
+        for i in range(Player.MAX_VOICES):
+            check(not sfx.play_cue("explosion_heavy",-6.0).is_empty(),"stress first owner "+context_name)
+            check(not secondary.play_cue("tank_cannon",-6.0).is_empty(),"stress second owner "+context_name)
+        for cue in ["ui_accept","ui_cancel","turn","victory"]:
+            check(director.play_effect(cue),"stress director voice "+cue)
+        check(Mixer.managed_voice_count()==2*Player.MAX_VOICES+1,"stress exact managed inventory "+context_name)
+        var director_count: int=0
+        for voice in director.effects:
+            if voice.playing:
+                director_count+=1
+        check(director_count==4,"stress four independent director effects")
+        await _observe("stress_"+context_name,1.8)
+    sfx.stop_all()
+    secondary.stop_all()
+    director._stop_effects()
+    secondary.queue_free()
+    await process_frame
+    await process_frame
+    check(not is_instance_valid(secondary),"stress second owner retired")
+    check(Mixer.managed_voice_count()==0,"stress all managed reservations released")
+    check(director.set_context("battle"),"restore original compatibility context")
+    await _settle()
