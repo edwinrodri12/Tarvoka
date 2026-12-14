@@ -307,8 +307,8 @@ static func _inspection_details(body:Node3D,sections:Array,steel:StandardMateria
     _box(body,"AftServiceDoor",Vector3(0,0.46,1.087),Vector3(0.42,0.20,0.025),dark)
     for i in range(5):
         _box(body,"ServiceDoorRib",Vector3(0,0.383+i*0.036,1.103),Vector3(0.37,0.015,0.018),edge)
-    _box(body,"BridgeRoofHatch",Vector3(0.17,0.846,-0.34),Vector3(0.17,0.039,0.19),steel)
-    _box(body,"BridgeRoofHatchInset",Vector3(0.17,0.867,-0.34),Vector3(0.13,0.009,0.15),dark)
+    _box(body,"BridgeRoofHatch",Vector3(0.17,0.842,-0.36),Vector3(0.17,0.035,0.10),steel)
+    _box(body,"BridgeRoofHatchInset",Vector3(0.17,0.859,-0.36),Vector3(0.13,0.009,0.076),dark)
     var sensor:=body.get_node("Sensor") as Node3D
     for i in range(4):
         _box(sensor,"ArrayDivision",Vector3(-0.132+i*0.088,0,-0.054),Vector3(0.012,0.055,0.012),edge)
@@ -379,7 +379,8 @@ static func build(faction:int,lod:int=8)->Node3D:
     _box(sensor,"Array",Vector3.ZERO,Vector3(0.43,0.085,0.075),steel)
     _box(sensor,"ArrayFace",Vector3(0,0,-0.042),Vector3(0.37,0.06,0.018),dark)
     _round(body,"ForwardFixture",Vector3(0,0.39,-1.13),0.13,0.13,8,dark,0.85)
-    _box(body,"ForwardHousing",Vector3(0,0.48,-1.15),Vector3(0.20,0.10,0.23),steel)
+    if lod!=13:
+        _box(body,"ForwardHousing",Vector3(0,0.48,-1.15),Vector3(0.20,0.10,0.23),steel)
     _box(body,"AftDeckMark",Vector3(0,0.308,1.33),Vector3(0.44,0.020,0.36),light)
     _box(body,"AftDeckInset",Vector3(0,0.319,1.33),Vector3(0.39,0.008,0.31),deck)
     _box(body,"AftDeckStripe",Vector3(0,0.325,1.33),Vector3(0.035,0.008,0.28),team_mat)
