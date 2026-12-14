@@ -129,7 +129,8 @@ def expect_frame_focus(expected, root, stage, samples, pid, *, require_after=Fal
     expected[f"focus-{stage}-accepted.json"] = pid
 
 
-def audit(checkout, apk_dir, active, network_mode="normal", *, require_terminal=False):
+def audit(checkout, apk_dir, active, network_mode="normal", *, require_terminal=False, expected_sdk="33"):
+    expected_sdk=qa.expected_qa_sdk(expected_sdk)
     require(re.fullmatch(r"[0-9a-f]{40}",checkout), "Full checkout SHA required")
     for name in ("source_commit.txt","main-source.sha256","apk.sha256",
                  "battle-reference.sha256","battle-reference.json"):
@@ -156,7 +157,7 @@ def audit(checkout, apk_dir, active, network_mode="normal", *, require_terminal=
             and original != cold, "Invalid process transition")
     require("1" in read(root / "device-qemu.txt").splitlines()
             and "x86_64" in read(root / "device-abis.txt").split(",")
-            and read(root / "device-sdk.txt") == "33", "Not expected emulator")
+            and read(root / "device-sdk.txt") == expected_sdk, "Not expected emulator")
     require("package:" + qa.PKG not in read(root / "initial-packages.txt").splitlines()
             and "Success" in read(root / "install.txt").splitlines()
             and read(root / "launcher.txt").startswith(qa.PKG + "/"), "Install/launcher evidence mismatch")
@@ -231,10 +232,11 @@ def main():
     parser.add_argument("active",type=Path)
     parser.add_argument("--network-mode", choices=("normal", "offline"), default="normal")
     parser.add_argument("--require-terminal", action="store_true", help="Require new schema 6; reject historical receipts")
+    parser.add_argument('--expected-sdk', choices=('33','36'), default='33')
     args = parser.parse_args()
     try:
         print(json.dumps(audit(args.checkout,args.apk_dir,args.active,args.network_mode,
-                               require_terminal=args.require_terminal),indent=2))
+                               require_terminal=args.require_terminal,expected_sdk=args.expected_sdk),indent=2))
     except (ValueError,OSError,KeyError,TypeError,IndexError) as exc:
         parser.exit(1,"Active battle evidence audit failed: " + str(exc) + "\n")
 

@@ -125,7 +125,9 @@ def audit_background(directory, pid):
     require(len(set(components)) == 1, 'Ambiguous background activity')
 
 
-def audit_mode(root, mode, checkout, apk_sha, *, settings_layout='legacy'):
+def audit_mode(root, mode, checkout, apk_sha, *, settings_layout='legacy', expected_sdk='33'):
+    from android_qa_focus import expected_qa_sdk
+    expected_sdk = expected_qa_sdk(expected_sdk)
     layout_target('settings', settings_layout)
     marker = root / 'settings-layout.txt'
     require((not marker.exists()) if settings_layout == 'legacy' else marker.is_file() and read(marker) == settings_layout,
@@ -134,7 +136,7 @@ def audit_mode(root, mode, checkout, apk_sha, *, settings_layout='legacy'):
     require(read(root / 'source_commit.txt') == checkout, 'Lifecycle checkout mismatch')
     receipt(root / 'apk.sha256', APK, apk_sha)
     require('1' in read(root / 'device-qemu.txt').splitlines() and 'x86_64' in read(root / 'device-abis.txt').split(',')
-            and read(root / 'device-sdk.txt') == '33', 'Not expected emulator')
+            and read(root / 'device-sdk.txt') == expected_sdk, 'Not expected emulator')
     require('package:' + PACKAGE not in read(root / 'initial-packages.txt').splitlines(), 'QA package already installed')
     require(read(root / 'immersive-confirmation.txt') == 'confirmed', 'Immersive confirmation not recorded')
     require(read(root / 'install.txt') == 'Success' or 'Success' in read(root / 'install.txt').splitlines(), 'Install missing')
@@ -203,7 +205,7 @@ def audit_mode(root, mode, checkout, apk_sha, *, settings_layout='legacy'):
                 system_back=back_report, offline_snapshots=len(stages) if mode == 'offline' else 0)
 
 
-def audit(checkout, apk_dir, build, normal, disconnected, *, settings_layout='legacy'):
+def audit(checkout, apk_dir, build, normal, disconnected, *, settings_layout='legacy', expected_sdk='33'):
     require(re.fullmatch(r'[0-9a-f]{40}', checkout), 'Expected full checkout SHA')
     sha = digest(apk_dir / APK)
     for d in (apk_dir, build):
@@ -211,8 +213,8 @@ def audit(checkout, apk_dir, build, normal, disconnected, *, settings_layout='le
     receipt(apk_dir / 'apk.sha256', APK, sha)
     receipt(build / 'apk.sha256', 'build/' + APK, sha)
     return dict(status='PASS', checkout=checkout, apk_sha256=sha,
-                normal=audit_mode(normal, 'normal', checkout, sha, settings_layout=settings_layout),
-                offline=audit_mode(disconnected, 'offline', checkout, sha, settings_layout=settings_layout),
+                normal=audit_mode(normal, 'normal', checkout, sha, settings_layout=settings_layout, expected_sdk=expected_sdk),
+                offline=audit_mode(disconnected, 'offline', checkout, sha, settings_layout=settings_layout, expected_sdk=expected_sdk),
                 scope='Archived consistency only; inspect Settings visually; not gameplay or physical device certification')
 
 
@@ -222,9 +224,10 @@ def main():
     for arg in ('apk_dir', 'build', 'normal', 'offline'):
         parser.add_argument(arg, type=Path)
     parser.add_argument('--settings-layout', choices=SETTINGS_LAYOUTS, default='legacy')
+    parser.add_argument('--expected-sdk', choices=('33','36'), default='33')
     args = parser.parse_args()
     try:
-        print(json.dumps(audit(args.checkout, args.apk_dir, args.build, args.normal, args.offline, settings_layout=args.settings_layout), indent=2))
+        print(json.dumps(audit(args.checkout, args.apk_dir, args.build, args.normal, args.offline, settings_layout=args.settings_layout, expected_sdk=args.expected_sdk), indent=2))
     except (ValueError, OSError, KeyError, TypeError, IndexError) as exc:
         parser.exit(1, f'Lifecycle artifact audit failed: {exc}\n')
 

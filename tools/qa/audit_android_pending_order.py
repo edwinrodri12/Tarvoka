@@ -51,7 +51,8 @@ def digest(path):
 
 
 
-def audit(apk,reference,root,*,cancel_with_back=False,require_trace=False):
+def audit(apk,reference,root,*,cancel_with_back=False,require_trace=False,expected_sdk='33'):
+    expected_sdk=qa.expected_qa_sdk(expected_sdk)
     reference=Path(reference); root=Path(root)
     ref=trial.load_reference(reference)
     receipt=load(root/"pending-order-receipt.json")
@@ -65,7 +66,7 @@ def audit(apk,reference,root,*,cancel_with_back=False,require_trace=False):
     require(all(isinstance(p,str) and re.fullmatch(r"[1-9][0-9]*",p) for p in (original,cold))
             and original!=cold,"Invalid process transition")
     device=load(root/"device.json")
-    require("1" in device["qemu"] and "x86_64" in device["abis"].split(",") and device["sdk"]=="33"
+    require("1" in device["qemu"] and "x86_64" in device["abis"].split(",") and device["sdk"]==expected_sdk
             and "package:"+qa.PKG not in device["initial_packages"].splitlines(),
             "Invalid emulator isolation")
     require("Success" in read(root/"install.txt").splitlines(),"Install evidence missing")
@@ -145,9 +146,10 @@ def main():
     p.add_argument("apk",type=Path);p.add_argument("reference",type=Path);p.add_argument("root",type=Path)
     p.add_argument("--cancel-with-back",action="store_true",help="Require native Back cancellation evidence, not legacy touch evidence")
     p.add_argument("--require-trace",action="store_true",help="Require per-attempt capture hashes in new runs")
+    p.add_argument('--expected-sdk',choices=('33','36'),default='33')
     args=p.parse_args()
     try:
-        print(json.dumps(audit(args.apk,args.reference,args.root,cancel_with_back=args.cancel_with_back,require_trace=args.require_trace),indent=2))
+        print(json.dumps(audit(args.apk,args.reference,args.root,cancel_with_back=args.cancel_with_back,require_trace=args.require_trace,expected_sdk=args.expected_sdk),indent=2))
     except (OSError,ValueError,KeyError,TypeError,IndexError) as exc:
         p.exit(1,"Pending-order evidence audit failed: "+str(exc)+"\n")
 
