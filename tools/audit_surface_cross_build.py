@@ -63,7 +63,8 @@ def binary(path, build):
             names = package.namelist()
             need(len(names) == len(set(names)) and package.testzip() is None, 'APK ZIP invalid')
             need('AndroidManifest.xml' in names and 'lib/x86_64/libgodot_android.so' in names, 'Wrong native QA package')
-        return receipts, dict(source=source, apk_sha256=apk, apk_bytes=size, apk_zip_entries=len(names), archive_sha256=digest, source_manifest_sha256=manifest, reference_sha256=REF)
+            payload = {name: sha(package.read(name)) for name in names}
+        return receipts, dict(source=source, apk_sha256=apk, apk_bytes=size, apk_zip_entries=len(names), archive_sha256=digest, source_manifest_sha256=manifest, reference_sha256=REF), payload
 
 
 def png(data, black):
@@ -138,10 +139,26 @@ def trial(path, label, receipts):
         return out
 
 
+def payload_delta(prior, combined):
+    common = set(prior) & set(combined)
+    changed = {name for name in common if prior[name] != combined[name]}
+    added, removed = set(combined) - set(prior), set(prior) - set(combined)
+    core = {'AndroidManifest.xml','resources.arsc','classes.dex','classes2.dex','classes3.dex','classes4.dex',
+            'lib/x86_64/libc++_shared.so','lib/x86_64/libgodot_android.so','assets/scripts/ui/Main.gdc'}
+    signatures = {'META-INF/ANDROIDD.RSA','META-INF/ANDROIDD.SF','META-INF/MANIFEST.MF'}
+    need(core <= common and not core & changed, 'Android engine/core payload changed')
+    need((len(common),len(common-changed),len(changed),len(added),len(removed)) == (1320,760,560,100,0), 'Unexpected payload inventory delta')
+    need({n for n in changed if not n.startswith('assets/')} == signatures and all(n.startswith('assets/') for n in added), 'Unexpected non-asset delta')
+    return dict(common_paths=len(common), unchanged_paths=len(common-changed), changed_paths=len(changed), added_paths=len(added), removed_paths=len(removed),
+                identical_core_sha256={n:prior[n] for n in sorted(core)}, changed_non_asset_paths=sorted(signatures),
+                native_engine_same=True, android_dex_same=True, main_bytecode_same=True,
+                full_payload_equal=False, runtime_equivalence_proven=False)
+
+
 def compare(prior_apk, combined_apk, prior_failure, normal, offline):
-    pa, p = binary(prior_apk, 'prior')
-    ca, c = binary(combined_apk, 'combined')
-    return dict(schema=1, scope='two exact builds, three historical emulator trials; no new runtime', builds=[p,c], trials=[trial(prior_failure,'prior-failure',pa),trial(normal,'combined-normal',ca),trial(offline,'combined-offline',ca)], network_causality_proven=False, root_cause_proven=False, release_certified=False, physical_certified=False)
+    pa, p, pp = binary(prior_apk, 'prior')
+    ca, c, cp = binary(combined_apk, 'combined')
+    return dict(schema=1, scope='two exact builds, three historical emulator trials; no new runtime', builds=[p,c], payload_delta=payload_delta(pp,cp), trials=[trial(prior_failure,'prior-failure',pa),trial(normal,'combined-normal',ca),trial(offline,'combined-offline',ca)], network_causality_proven=False, root_cause_proven=False, release_certified=False, physical_certified=False)
 
 
 if __name__ == '__main__':
