@@ -1,9 +1,9 @@
-name: TARVOKA M08 shared motion observer QA
+name: TARVOKA M08 waterline corrected shared motion QA
 # QA-only assembly derived from the successful M08 preview. Never merge
 # this generated snapshot or deploy Pages. Keep all original assembly checks.
 on:
   push:
-    branches: [qa/m08-shared-motion-observer-20261214]
+    branches: [qa/m08-waterline-browser-20261214]
     paths:
       - '.github/workflows/three-naval-shared-preview-qa.yml'
       - 'tools/prepare_m08_motion_observer.cjs'
@@ -12,7 +12,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: tarvoka-m08-shared-motion-observer-20261214
+  group: tarvoka-m08-waterline-browser-20261214
   cancel-in-progress: true
 jobs:
   preview:
@@ -662,6 +662,10 @@ jobs:
             done
             node hq-android-v15/tools/prepare_m07_v16_studio_overlay.cjs scripts/ui/CampUnifiedStudioAdapterV1.gd /tmp/tarvoka-m07-v16-host.gd.txt
             cp /tmp/tarvoka-m07-v16-host.gd.txt scripts/ui/CampUnifiedStudioAdapterV1.gd
+            # Waterline fix exactly matches the reconciled production candidate.
+            test "$(git -C hq-android-v15 hash-object scripts/ui/M08StudioFrameV1.gd)" = 6fded5aac4a0e1a31b44ff798f5cb0bd88a76074
+            test "$(git -C hq-android-v15 hash-object tools/prepare_m08_studio_overlay.cjs)" = 82ec2a7baa191d387ef33019cff556a280444628
+            test "$(git -C hq-android-v15 hash-object tests/test_m08_shared_studio_v15.gd)" = d563d373d46e29f8d315c46bd2cb05b742b64cd1
             # M08 review only: stage the exact composed host before the
             # existing M07 source identity is recorded. Preserve all old sources.
             node hq-android-v15/tools/stage_m08_studio_candidate.cjs hq-android-v15 . /tmp/tarvoka-m08-composed "$GITHUB_SHA"
@@ -1971,6 +1975,10 @@ jobs:
           grep -F 'PASS M08 SHARED NATIVE:' "$out/native.log"
           test -s "$out/m08-1280-D0.png"
           test -s "$out/m08-844-D3.png"
+          test "$(grep -c '^M08_SHARED_MOTION ' "$out/native.log")" = 2
+          for width in 1280 844; do
+            for pose in idle move stop; do test -s "$out/m08-${width}-${pose}.png"; done
+          done
           mkdir -p build/qa/m04-shared
           timeout 240s xvfb-run -a -s '-screen 0 1280x800x24' env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m04_shared_studio_v13.gd 2>&1 | tee build/qa/m04-shared/native.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|FAIL M04' build/qa/m04-shared/native.log; then exit 1; fi
@@ -1988,7 +1996,7 @@ jobs:
           set -euo pipefail
           out=build/qa/m08-shared
           host=scripts/ui/CampUnifiedStudioAdapterV1.gd
-          original=aabb46ca66f8ea3b10b53d4721f2242ccd2d97215c860c7a4e875d6a5c3651d3
+          original=f0d90e3aee95caf924c4ccadd905d70ba3380d718974da86d8b2d7f6680cfe76
           echo "$original  $host" | sha256sum -c -
           temp=$(mktemp -d)
           cp "$host" "$temp/original.gd"
@@ -2012,7 +2020,7 @@ jobs:
           host='scripts/ui/CampUnifiedStudioAdapterV1.gd'
           sha=lambda p:hashlib.sha256(Path(p).read_bytes()).hexdigest()
           assert sha(host)==observer['instrumented_sha256']
-          assert observer['original_sha256']=='aabb46ca66f8ea3b10b53d4721f2242ccd2d97215c860c7a4e875d6a5c3651d3'
+          assert observer['original_sha256']=='f0d90e3aee95caf924c4ccadd905d70ba3380d718974da86d8b2d7f6680cfe76'
           assert observer['negative_cases']==7
           maps=[]
           for k,v in r.items():
@@ -2052,7 +2060,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: tarvoka-m08-shared-motion-observer-evidence
+          name: tarvoka-m08-waterline-motion-evidence
           path: |
             build/qa/m08-shared/
             build/qa/m08-motion-observer/
@@ -2064,7 +2072,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: tarvoka-m08-shared-motion-observer-preview
+          name: tarvoka-m08-waterline-motion-preview
           path: build/web/
           if-no-files-found: warn
           retention-days: 7
