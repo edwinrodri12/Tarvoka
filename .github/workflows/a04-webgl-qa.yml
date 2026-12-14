@@ -6,6 +6,10 @@ on:
     paths:
       - '.github/workflows/a04-webgl-qa.yml'
       - 'tests/a04_webgl_smoke.mjs'
+      - 'scripts/ui/A04*.gd'
+      - 'scripts/ui/BastionStudioAdapter.gd'
+      - 'scripts/ui/UnitModels3D.gd'
+      - 'scenes/UnitArtStudioWeb.tscn'
   workflow_dispatch:
 
 permissions:
@@ -13,7 +17,8 @@ permissions:
 
 concurrency:
   group: a04-webgl-qa-${{ github.ref }}
-  cancel-in-progress: false
+  # Never spend runners certifying an obsolete A04 Web candidate.
+  cancel-in-progress: true
 
 jobs:
   browser:
