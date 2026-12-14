@@ -1,7 +1,7 @@
-name: TARVOKA API36 non-debug release device split audit
+name: TARVOKA API36 hardened non-debug device split audit
 on:
   push:
-    branches: [qa/api36-release-device-split-audit-20261213]
+    branches: [qa/api36-hardened-device-split-audit-20261213]
     paths:
       - 'tools/audit_api36_split_payload.py'
       - 'tools/test_audit_api36_split_payload.py'
@@ -10,7 +10,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: api36-release-device-split-audit
+  group: api36-hardened-device-split-audit
   cancel-in-progress: true
 jobs:
   audit:
@@ -35,12 +35,12 @@ jobs:
           git rev-parse HEAD > "$out/source_commit.txt"
           sha256sum tools/audit_api36_split_payload.py tools/test_audit_api36_split_payload.py .github/workflows/api36-device-split-audit.yml > "$out/source.sha256"
           python3 tools/test_audit_api36_split_payload.py 2>&1 | tee "$out/tests.log"
-          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16716103707/zip" -o "$input/lab.zip"
-          printf '%s  %s\n' 791dc85358322a53053fc1f21736c44827e819a37d16e2b83bb093f6709ca073 "$input/lab.zip" | sha256sum -c -
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16717640501/zip" -o "$input/lab.zip"
+          printf '%s  %s\n' 54208a5b8c93c7f1428970dc6bd007bcc143458b90cc9ee7b957fe03d32db232 "$input/lab.zip" | sha256sum -c -
           unzip -tq "$input/lab.zip"
-          unzip -p "$input/lab.zip" source_commit.txt | grep -Fx 01a197a2d6bd7fb959036d6a7aeee0c135fbf6c9
+          unzip -p "$input/lab.zip" source_commit.txt | grep -Fx 3191e6b3f9ae4b86aafefaed584ce5640741bb32
           unzip -p "$input/lab.zip" TARVOKA-api36-release-qa.aab > "$input/lab.aab"
-          printf '%s  %s\n' d15f06f7e8953507f73468bfd56d5cde5779ec04cb2bbb89a556ce991f1bf1da "$input/lab.aab" | sha256sum -c -
+          printf '%s  %s\n' ba9603399965176fad46b5e990db26de0d28635a51d7ae0df1c280111936c46d "$input/lab.aab" | sha256sum -c -
           curl -fsSL --retry 3 https://github.com/google/bundletool/releases/download/1.18.2/bundletool-all-1.18.2.jar -o "$input/bundletool.jar"
           printf '%s  %s\n' 378b5434cd1378bef6b2bc527b8c7f0ff2584b273830335bce54d6d0813c8584 "$input/bundletool.jar" | sha256sum -c -
           if [ ! -x "$ANDROID_HOME/build-tools/36.0.0/aapt" ]; then
@@ -84,6 +84,25 @@ jobs:
               if grep -Eq '^application-debuggable|^application-testOnly' "$profile/$name-badging.txt"; then exit 1; fi
               "$sdk/zipalign" -c -P 16 4 "$apk" > "$profile/$name-zipalign.txt"
             done < <(find "$profile/selected" -type f -name '*.apk' -print0)
+            # Base split must retain the hardened provider policy, not merely
+            # share an application id with the universal APK.
+            base="$profile/selected/base-master.apk"
+            test -f "$base"
+            "$sdk/aapt" dump xmltree "$base" AndroidManifest.xml > "$profile/base-manifest.txt"
+            "$sdk/aapt" dump xmltree "$base" res/xml/godot_provider_paths.xml > "$profile/provider-tree.txt"
+            python3 - "$profile" <<'PY'
+          from pathlib import Path
+          import re,sys
+          p=Path(sys.argv[1])
+          manifest=(p/"base-manifest.txt").read_text()
+          tree=(p/"provider-tree.txt").read_text().splitlines()
+          assert not re.search(r"^\s*E: profileable\b",manifest,re.M)
+          assert not re.search(r"^\s*E: uses-permission",manifest,re.M)
+          elements=[re.search(r"E: ([\w-]+)",l)[1] for l in tree if re.search(r"E: ([\w-]+)",l)]
+          assert elements==["paths","files-path"],elements
+          attrs=[l.strip() for l in tree if l.strip().startswith("A:")]
+          assert attrs==['A: name="exports" (Raw: "exports")','A: path="exports/" (Raw: "exports/")'],attrs
+          PY
             java -jar "$input/bundletool.jar" get-size total --apks="$out/lab.apks" --device-spec="$profile/device.json" > "$profile/size-estimate.csv"
             rm -rf "$profile/selected"
           done
@@ -95,7 +114,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: tarvoka-api36-release-device-split-audit
+          name: tarvoka-api36-hardened-device-split-audit
           path: ${{ runner.temp }}/device-split/
           if-no-files-found: error
           retention-days: 14
