@@ -67,7 +67,7 @@ jobs:
           done
           python3 "$inputs/tools/audit_android_audio_package.py" "$inputs/candidate.apk" --require-credits --out evidence/audio.json
           python3 "$inputs/tools/audit_android_campaign_package.py" "$inputs/candidate.apk" --out evidence/campaign.json
-          python3 "$inputs/tools/verify_android_native_elf.py" "$inputs/candidate.apk" --out evidence/native-elf.json
+          python3 "$inputs/tools/verify_android_native_elf.py" "$inputs/candidate.apk" --page-size 4096 --out evidence/native-elf.json
           sha256sum tools/audit_android_studio_delta.py tools/test_audit_android_studio_delta.py .github/workflows/android-studio-boundary-replay.yml > evidence/source.sha256
           echo 'PASS archived studio boundary, audio, campaign; stock debug APK, no runtime or 16KiB certification'
       - uses: actions/upload-artifact@v4
