@@ -8,6 +8,7 @@ on:
       - 'tools/audit_api36_bar_matrix_archive.py'
       - 'tools/audit_api36_bar_matrix_v2_archive.py'
       - 'tools/audit_api36_systemui_gesture_evidence.py'
+      - 'tools/audit_api36_nav_reference_margin.py'
       - '.github/workflows/api36-negative-navigation-archive-replay.yml'
   workflow_dispatch:
 permissions:
@@ -34,7 +35,7 @@ jobs:
           out="$RUNNER_TEMP/api36-navigation-replay"
           mkdir -p "$out/input" "$out/evidence"
           git rev-parse HEAD > "$out/evidence/auditor-commit.txt"
-          sha256sum tools/audit_api36_failed_edge_archive.py tools/audit_api36_platform_control_archive.py tools/audit_api36_bar_matrix_archive.py tools/audit_api36_bar_matrix_v2_archive.py tools/audit_api36_systemui_gesture_evidence.py .github/workflows/api36-negative-navigation-archive-replay.yml > "$out/evidence/source.sha256"
+          sha256sum tools/audit_api36_failed_edge_archive.py tools/audit_api36_platform_control_archive.py tools/audit_api36_bar_matrix_archive.py tools/audit_api36_bar_matrix_v2_archive.py tools/audit_api36_systemui_gesture_evidence.py tools/audit_api36_nav_reference_margin.py .github/workflows/api36-negative-navigation-archive-replay.yml > "$out/evidence/source.sha256"
           fetch() {
             local id="$1" name="$2" sha="$3"
             curl --fail --silent --show-error --location --retry 2 \
@@ -52,6 +53,8 @@ jobs:
           fetch 16779718615 bar-matrix 36c4fd661c70486028ad1de21c9cbde6d6d0d8cd3c3c99a5c3440ae4fe6bab3a
           fetch 16782752032 bar-matrix-v2 da07ee2fa199611ec5ce58267fd639a38856110886abe2290d6e71965cc2cbbd
           fetch 16782039974 counterbalanced 3a3c7ec01612d51a2d8276a733f458eb81e101d8e32140df0a8b384e90548987
+          fetch 16717616937 original-game bb9a37733197ce8b7a228c13d66d9bfc7aac3227fa76beab80dbe2ea2a02f0bf
+          python3 tools/audit_api36_nav_reference_margin.py "$out/input/bar-matrix-v2.zip" "$out/input/original-game.zip" > "$out/evidence/nav-reference-margin.json"
           python3 tools/audit_api36_systemui_gesture_evidence.py "$out/input/counterbalanced.zip" > "$out/evidence/systemui-gesture.json"
           python3 tools/audit_api36_failed_edge_archive.py "$out/input/left.zip" "$out/input/right.zip" > "$out/evidence/game-failed.json"
           python3 tools/audit_api36_platform_control_archive.py "$out/input/platform.zip" > "$out/evidence/platform-invalid.json"
@@ -94,9 +97,20 @@ jobs:
           assert [r['system_dispatches'] for r in sysui['trials']] == [1,1,0,0,0,0,1,1]
           assert [r['gesture']['disabled'] for r in sysui['trials']] == [False,False,True,True,True,True,False,False]
           assert sysui['game_certified'] is False and sysui['hardware_certified'] is False
-          print('PASS eight exact archives; two independent valid native matrices agree; historical failure retained; game remains uncertified')
+          margin = json.loads((root/'evidence/nav-reference-margin.json').read_text())
+          assert margin['bar_snapshots_verified'] == 24 and margin['reference_action_count'] == 14
+          assert margin['minimum_margin_px'] == 10 and margin['minimum_margin_action'] == 'end_initial'
+          assert margin['candidate_live_layout_verified'] is False and margin['full_ui_safe_area_certified'] is False
+          assert margin['game_certified'] is False and margin['hardware_certified'] is False
+          print('PASS nine exact archives; historical reference margin checked; live game remains uncertified')
           PY
           # Negatives must be rejected, never treated as successful navigation.
+          cp "$out/input/original-game.zip" "$out/input/game-mutated.zip"
+          printf x >> "$out/input/game-mutated.zip"
+          if python3 tools/audit_api36_nav_reference_margin.py "$out/input/original-game.zip" "$out/input/bar-matrix-v2.zip" > "$out/evidence/negative-reference-swap.txt" 2>&1; then exit 1; fi
+          if python3 tools/audit_api36_nav_reference_margin.py "$out/input/bar-matrix-v2.zip" "$out/input/game-mutated.zip" > "$out/evidence/negative-reference-mutation.txt" 2>&1; then exit 1; fi
+          grep -F 'Archive SHA mismatch' "$out/evidence/negative-reference-swap.txt"
+          grep -F 'Archive SHA mismatch' "$out/evidence/negative-reference-mutation.txt"
           if python3 tools/audit_api36_failed_edge_archive.py "$out/input/right.zip" "$out/input/left.zip" > "$out/evidence/negative-swap.txt" 2>&1; then exit 1; fi
           cp "$out/input/platform-pair.zip" "$out/input/mutated.zip"
           printf x >> "$out/input/mutated.zip"
