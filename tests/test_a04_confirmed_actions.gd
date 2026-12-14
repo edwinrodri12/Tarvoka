@@ -5,6 +5,7 @@ const Terrain=preload("res://scripts/ui/BattleTerrain3D.gd")
 const Session=preload("res://scripts/core/BattleSession.gd")
 const Roles=preload("res://scripts/core/UnitRoles.gd")
 const Board=preload("res://scripts/ui/TouchBoard.gd")
+const BasicAI=preload("res://scripts/core/BasicAI.gd")
 const View=preload("res://scripts/ui/Battle3DMapView.gd")
 var failures:int=0
 func _initialize()->void:
@@ -46,6 +47,70 @@ func fixture(state:Dictionary,cells:Dictionary)->Node3D:
     root.add_child(scene)
     d.set_process(false)
     return scene
+# Real detailed and fast AI schedulers; never inject a receipt.
+func _ai_turn_regression()->void:
+    var drone:Dictionary=Roles.make_unit("ai_victim",0,Vector2i(3,2),"ucav")
+    drone["hp"]=1
+    var baseline:Dictionary=Session.start([drone,Roles.make_unit("ai_aa",1,Vector2i(2,2),"mobile_aa"),Roles.make_unit("ai_spare",0,Vector2i(1,5),"line")],plain(),1)
+    var expected:Dictionary=BasicAI.step(baseline)
+    var lethal:bool=expected.get("valid",false) and expected.get("action")=="attack" and expected.get("defender_id")=="ai_victim"
+    check(lethal,"real BasicAI chooses lethal fixture")
+    if not lethal:
+        return
+    var detailed_final:Dictionary={}
+    for mode in [true,false]:
+        var board:Control=Board.new()
+        root.add_child(board)
+        board.set_process(false)
+        board.ai_enabled=true
+        board.ai_detailed=mode
+        board.autosave_enabled=false
+        board.state=baseline.duplicate(true)
+        board.selected_id=""
+        var view:Control=View.new()
+        root.add_child(view)
+        await process_frame
+        if not view.open_from_board(board):
+            check(false,"AI live view opens")
+            view.free()
+            board.free()
+            return
+        if mode:
+            check(board.call("_begin_ai_turn"),"real detailed AI starts")
+            var ticks:int=0
+            var saw_wreck:bool=false
+            while bool(board.get("_ai_running")) and ticks<32:
+                ticks+=1
+                board.call("_process",2.0)
+                if ticks==1:
+                    check(board.state==expected["state"],"scheduler first step equals BasicAI")
+                    check(not (view.get("_a04_ai_receipt") as Dictionary).is_empty(),"live signal captured real AI receipt")
+                view.sync_live_battle(ticks)
+                if view.visible:
+                    var live:Node=driver(view)
+                    if live!=null and count(live,"wreck")>0:
+                        var wreck:Node3D=scene_of(view).get_node_or_null("EfectoCaidaA04_ai_victim") as Node3D
+                        check(wreck!=null and not wreck.has_meta("cell") and not scene_of(view).has_node("Unidad3D_ai_victim"),"real AI nonselectable native wreck")
+                        if wreck!=null:
+                            saw_wreck=true
+                            live.advance(2.0)
+                            check(count(live,"wreck")==0,"real AI wreck expires")
+                check((view.get("_a04_ai_receipt") as Dictionary).is_empty(),"receipt consumed once by live sync")
+            check(ticks<32 and not bool(board.get("_ai_running")),"bounded detailed turn completes")
+            check(saw_wreck,"observable AI destruction rendered")
+            detailed_final=board.state.duplicate(true)
+        else:
+            board.call("_play_ai_turn")
+            check(board.state==detailed_final,"presentation cannot change authoritative turn outcome")
+            check((view.get("_a04_ai_receipt") as Dictionary).is_empty(),"fast AI allocates no receipt")
+            view.sync_live_battle(1)
+            if view.visible:
+                var live:Node=driver(view)
+                check(live!=null and count(live,"wreck")==0 and count(live,"attack")==0 and count(live,"impact")==0,"fast AI creates no A04 playback")
+        view.close_view()
+        view.free()
+        board.free()
+
 func _run()->void:
     var cells:Dictionary={}
     for x in range(12):
@@ -184,6 +249,7 @@ func _run()->void:
     check(not board.is_connected("tactical_action_committed",view._record_a04_ai_action),"signal disconnected")
     view.free()
     board.free()
+    await _ai_turn_regression()
     if failures==0:
         print("PASS A04 CONFIRMED PUBLIC ACTIONS AND LIVE MAP")
     quit(0 if failures==0 else 1)
