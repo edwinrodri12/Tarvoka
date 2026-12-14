@@ -124,6 +124,11 @@ func _run() -> void:
     effects=Actions.consume(player_receipt,damaged,scene)
     check(effects.get("actions",[]).size()==4 and effects.get("wrecks",[]).is_empty(),"two confirmed shots and two damage reactions")
     check(effects.get("actions",[]).filter(func(e: Dictionary)->bool: return bool(e.get("counter",false))).size()==1,"one confirmed counterfire")
+    var aim_receipts: Dictionary={}
+    for visual in effects["actions"]:
+        if visual["kind"]=="attack":
+            aim_receipts[visual["id"]]=visual.get("heading",Vector2i.ZERO)
+    check(aim_receipts=={"a":Vector2i(1,0),"b":Vector2i(-1,0)},"opposed public target headings")
     scene.free()
     scene=make_scene(damaged["units"],cells)
     controller=scene.get_node("M06_AccionesBatalla") as Actions
@@ -131,13 +136,18 @@ func _run() -> void:
         check(controller.play(action),"play confirmed participant")
     actor=Actions.public_actor(scene,"a")
     var enemy:=Actions.public_actor(scene,"b")
+    var original_yaw: float=actor.rotation.y
+    var enemy_yaw: float=enemy.rotation.y
     controller.advance(5.0)
+    check(is_equal_approx(actor.rotation.y,-PI*0.5),"attack points at verified public enemy")
     check(actor.get_meta(Actions.FLAG,"")=="attack" and actor.get_node("WaterFX/Disturbance").visible and enemy.get_node("Body/Damage/Impact").visible,"slow frame preserves attack and impact")
     controller.advance(5.0)
     controller.advance(5.0)
+    check(is_equal_approx(enemy.rotation.y,PI*0.5),"counterattack points at verified public attacker")
     check(actor.get_node("Body/Damage/Impact").visible and enemy.get_meta(Actions.FLAG,"")=="attack" and enemy.get_node("WaterFX/Disturbance").visible,"counterfire follows initial impact")
     controller.advance(5.0)
     check(int(actor.get_meta("m06_damage"))==2 and int(enemy.get_meta("m06_damage"))==3,"damage survives restoration")
+    check(is_equal_approx(actor.rotation.y,original_yaw) and is_equal_approx(enemy.rotation.y,enemy_yaw),"canonical yaw restored after exchange")
 
     captured=Actions.capture(scene,damaged,attack,0)
     var defeated: Dictionary={"faction":0,"units":[unit("a",Vector2i(1,0),6),unit("b",Vector2i(2,0),0,1)]}
@@ -179,6 +189,7 @@ func _run() -> void:
     var hidden_prior: Dictionary={"units":[unit("a",Vector2i(1,0),6),unit("hidden",Vector2i(13,1),8,1)]}
     captured=Actions.capture(scene,hidden_prior,hidden_order,0)
     check(captured.get("participants",{}).has("a") and not captured["participants"].has("hidden"),"visible attacker but no hidden target receipt")
+    check(captured.get("headings",{}).is_empty(),"hidden target never leaks through aim")
     scene.free()
 
     var ai_before: Dictionary={"faction":1,"units":[unit("a",Vector2i(1,0),8),unit("b",Vector2i(3,0),8,1)]}
@@ -228,6 +239,7 @@ func _run() -> void:
     var mixed_order: Dictionary={"kind":"attack","unit_id":"drone","target_id":"target"}
     captured=Actions.capture(scene,mixed_before,mixed_order,0,true)
     check(captured.get("participants",{}).size()==1 and captured["participants"].has("target"),"only public target becomes receipt")
+    check(captured.get("headings",{}).is_empty(),"hidden attacker never leaks through aim")
     var dead_source: Dictionary=hidden_source.duplicate(true)
     dead_source["hp"]=0
     var hurt_target: Dictionary=visible_target.duplicate(true)

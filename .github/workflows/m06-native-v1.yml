@@ -2,7 +2,7 @@ name: TARVOKA M06 native submarine candidate
 on:
   push:
     branches: ['art/m06-submarine-v1-20261213', 'art/m06-surface-v120-20261213', 'art/m06-water-v130-20261213', 'art/m06-consolidated-v140-20261213', 'art/m06-hardware-v141-20261213', 'art/m06-combat-v142-20261213', 'art/m06-consolidated-v143-20261213', 'art/m06-identity-v144-20261213', 'art/m06-label-v145-20261213', 'art/m06-hullpaint-v146-20261213', 'art/m06-consolidated-v147-20261213', 'qa/m06-tactical-readability-20261213', 'art/m06-combat-fx-v150-20261213', 'integration/m06-native-tactical-20261213', 'integration/m06-confirmed-combat-20261213', 'integration/m06-consolidated-v151-20261213']
-    paths: ['scripts/ui/M06SubmarineV1.gd','tests/test_m06_submarine_v1.gd','tests/test_m06_tactical.gd','tests/test_m06_confirmed_combat.gd','scripts/ui/M06BattleActionsV1.gd','scripts/ui/Battle3DMapView.gd','tests/test_m06_shared_studio.gd','scripts/ui/BastionStudioAdapter.gd','scripts/ui/UnitModels3D.gd','scripts/ui/BattleTerrain3D.gd','.github/workflows/m06-native-v1.yml']
+    paths: ['scripts/ui/M06SubmarineV1.gd','tests/test_m06_submarine_v1.gd','tests/test_m06_tactical.gd','tests/test_m06_confirmed_combat.gd','scripts/ui/M06BattleActionsV1.gd','scripts/ui/Battle3DMapView.gd','tests/test_m06_shared_studio.gd','scripts/ui/BastionStudioAdapter.gd','scripts/ui/UnitModels3D.gd','scripts/ui/BattleTerrain3D.gd','tools/m06_webgl_gate.sh','tools/check_m06_studio.cjs','.github/workflows/tarvoka-3d-pages.yml','.github/workflows/m06-native-v1.yml']
   workflow_dispatch:
 concurrency:
   group: m06-native-${{ github.ref }}
