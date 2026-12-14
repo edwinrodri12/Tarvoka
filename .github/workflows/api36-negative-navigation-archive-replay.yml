@@ -9,6 +9,7 @@ on:
       - 'tools/audit_api36_bar_matrix_v2_archive.py'
       - 'tools/audit_api36_systemui_gesture_evidence.py'
       - 'tools/audit_api36_nav_reference_margin.py'
+      - 'tools/audit_api36_end_turn_outline.py'
       - '.github/workflows/api36-negative-navigation-archive-replay.yml'
   workflow_dispatch:
 permissions:
@@ -35,7 +36,7 @@ jobs:
           out="$RUNNER_TEMP/api36-navigation-replay"
           mkdir -p "$out/input" "$out/evidence"
           git rev-parse HEAD > "$out/evidence/auditor-commit.txt"
-          sha256sum tools/audit_api36_failed_edge_archive.py tools/audit_api36_platform_control_archive.py tools/audit_api36_bar_matrix_archive.py tools/audit_api36_bar_matrix_v2_archive.py tools/audit_api36_systemui_gesture_evidence.py tools/audit_api36_nav_reference_margin.py .github/workflows/api36-negative-navigation-archive-replay.yml > "$out/evidence/source.sha256"
+          sha256sum tools/audit_api36_failed_edge_archive.py tools/audit_api36_platform_control_archive.py tools/audit_api36_bar_matrix_archive.py tools/audit_api36_bar_matrix_v2_archive.py tools/audit_api36_systemui_gesture_evidence.py tools/audit_api36_nav_reference_margin.py tools/audit_api36_end_turn_outline.py .github/workflows/api36-negative-navigation-archive-replay.yml > "$out/evidence/source.sha256"
           fetch() {
             local id="$1" name="$2" sha="$3"
             curl --fail --silent --show-error --location --retry 2 \
@@ -55,6 +56,7 @@ jobs:
           fetch 16782039974 counterbalanced 3a3c7ec01612d51a2d8276a733f458eb81e101d8e32140df0a8b384e90548987
           fetch 16717616937 original-game bb9a37733197ce8b7a228c13d66d9bfc7aac3227fa76beab80dbe2ea2a02f0bf
           python3 tools/audit_api36_nav_reference_margin.py "$out/input/bar-matrix-v2.zip" "$out/input/original-game.zip" "$out/input/right.zip" > "$out/evidence/nav-reference-margin.json"
+          python3 tools/audit_api36_end_turn_outline.py --self-test "$out/input/right.zip" > "$out/evidence/end-turn-outline-fixtures.json"
           python3 tools/audit_api36_systemui_gesture_evidence.py "$out/input/counterbalanced.zip" > "$out/evidence/systemui-gesture.json"
           python3 tools/audit_api36_failed_edge_archive.py "$out/input/left.zip" "$out/input/right.zip" > "$out/evidence/game-failed.json"
           python3 tools/audit_api36_platform_control_archive.py "$out/input/platform.zip" > "$out/evidence/platform-invalid.json"
@@ -103,6 +105,10 @@ jobs:
           visual=margin['original_button_visual']
           assert visual['hypothetical_vertical_overlap_px']==36 and visual['gold_pixels_in_hypothetical_bar']==964
           assert visual['live_candidate_obstruction_proven'] is False and visual['is_hitbox_measurement'] is False
+          outline = json.loads((root/'evidence/end-turn-outline-fixtures.json').read_text())
+          assert outline['tests']==6 and outline['synthetic_shifted_clearance_px']==28
+          assert outline['original']['visible_outline_bbox']==visual['visible_gold_bbox']
+          assert all(outline[k] is False for k in ('live_candidate_visual_checked','hitbox_certified','full_ui_certified','game_certified','hardware_certified'))
           assert margin['candidate_live_layout_verified'] is False and margin['full_ui_safe_area_certified'] is False
           assert margin['game_certified'] is False and margin['hardware_certified'] is False
           print('PASS nine exact archives; historical reference margin checked; live game remains uncertified')
