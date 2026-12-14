@@ -1,0 +1,185 @@
+name: TARVOKA release AAB corrected delivery replay
+on:
+  push:
+    branches: [faro/android-godot43-api36-aab-staged-20261213]
+    paths: ['.github/workflows/android-api36-release-recovered-delivery.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  split:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Test exact split audit and retrieve immutable experimental AAB
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools/qa python -m unittest -v test_audit_api36_trial_splits
+          PYTHONPATH=tools/qa python -O -m unittest -v test_audit_api36_trial_splits
+          mkdir -p "$RUNNER_TEMP/split-input" "$RUNNER_TEMP/split-evidence"
+          W="$RUNNER_TEMP/split-input"; E="$RUNNER_TEMP/split-evidence"
+          python -m pip install cryptography==46.0.4
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49215651219" > "$E/original-run.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49216719175" > "$E/diagnostic-run.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16719345629/zip" > "$W/source.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16719310804/zip" > "$W/original-evidence.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16719590168/zip" > "$W/universal.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16718059924/zip" > "$W/diagnostic-evidence.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16715240036/zip" > "$W/lifecycle-reference.zip"
+          printf '%s  %s\n' b41f632213fd801ea54fe022dddbfe025a5f0b92f52d6df1c6baefdaadecdc70 "$W/source.zip" 04222f1bc076c9eecd1cd15b75e1d70af839d63057f86187b05a61a2efc62d42 "$W/original-evidence.zip" 32f9e4f737ffe933b3292382d290c898e8ce2ded3e2ba4976fb296ebc2563d3b "$W/universal.zip" a6e7f5a0f164fb0a53ce52bf6a0cbf103b1fe12ca8791add41a6d3e39c066b52 "$W/diagnostic-evidence.zip" d072e8b2e9db7c671a793ce41206ea2a5c312fcb40f6992a3ea1077529f65b45 "$W/lifecycle-reference.zip" | sha256sum -c
+          python - "$W" "$E" <<'PY'
+          import hashlib,json,sys,zipfile,io
+          from pathlib import Path
+          w,e=map(Path,sys.argv[1:]);name='TARVOKA-api36-release-qa.aab'
+          for file,id,head,result in [('original-run.json',49215651219,'6a32390f082ad1ddbc9c6d3776cac443a7469847','failure'),('diagnostic-run.json',49216719175,'c3306c8f227889a92d4539838c0a5598ad7234a9','success')]:
+              row=json.loads((e/file).read_text())
+              if row['id']!=id or row['head_sha']!=head or row['conclusion']!=result or row['status']!='completed' or row['repository']['id']!=1450879714 or row['head_repository']['id']!=1450879714:
+                  raise SystemExit('Wrong original or diagnostic provenance')
+          def sha(raw):return hashlib.sha256(raw).hexdigest()
+          with zipfile.ZipFile(w/'source.zip') as a,zipfile.ZipFile(w/'original-evidence.zip') as b,zipfile.ZipFile(w/'universal.zip') as u,zipfile.ZipFile(w/'diagnostic-evidence.zip') as d:
+              for z in (a,b,u,d):
+                  if len(z.namelist())!=len(set(z.namelist())) or z.testzip() is not None:raise SystemExit('Invalid input archive')
+              raw=a.read(name);apk=u.read('universal.apk');cert=b.read('bundle-cert.der');qa=d.read('diagnostic-cert.der')
+              pin={'aab_sha256':sha(raw),'certificate_sha256':sha(cert)}
+              if pin!={'aab_sha256':'112b9222cbd11dc81450ab5d7e133677e91652fd0b8a8fa03fe63cda2a4a5542','certificate_sha256':'3bef31cd29901ee3b547ceb82e76470a097407fbc5a16c132ec4f984fe5af741'} or sha(apk)!='6461e7f5b3de02924c25cd24a550e1c2ed0bce46a1d6532f3d1b3c30a2a19e5e' or sha(qa)!='d9f7bce71757eac1682c2b3e54317cf33a4c0161fde5774c089571dadb64dd94':
+                  raise SystemExit('Wrong exact release bytes or certificate')
+              if b.read('source-commit.txt').decode().strip()!='bbb9f3f1e2249ecdd347947f918170fbe6601302':raise SystemExit('Wrong game source')
+              with zipfile.ZipFile(io.BytesIO(u.read('diagnostic.apks'))) as z:
+                  if z.testzip() is not None or z.read('universal.apk')!=apk:raise SystemExit('Wrong universal set member')
+              (w/name).write_bytes(raw);(w/'universal.apk').write_bytes(apk);(e/'bundle-pin.json').write_text(json.dumps(pin,indent=2)+'\n')
+              (e/'universal-cert.der').write_bytes(qa)
+          PY
+          AAB="$W/TARVOKA-api36-release-qa.aab"
+          PIN=112b9222cbd11dc81450ab5d7e133677e91652fd0b8a8fa03fe63cda2a4a5542
+          CERT=3bef31cd29901ee3b547ceb82e76470a097407fbc5a16c132ec4f984fe5af741
+          java tools/qa/VerifyAabUploadSignature.java "$AAB" "$CERT" | tee "$E/source-signature.json"
+          gh api "repos/$GITHUB_REPOSITORY/git/commits/bbb9f3f1e2249ecdd347947f918170fbe6601302" > "$E/release-source-tree.json"
+          gh api "repos/$GITHUB_REPOSITORY/git/commits/9a6e76a4b98d5a7b5d55e8291d9cf5bc6e15bbe1" > "$E/lifecycle-source-tree.json"
+          SOURCE_TREE="$(python -c 'import json,sys; a,b=(json.load(open(p)) for p in sys.argv[1:]); print(a["tree"]["sha"] if a["tree"]["sha"]==b["tree"]["sha"] else "MISMATCH")' "$E/release-source-tree.json" "$E/lifecycle-source-tree.json")"
+          python tools/qa/audit_release_game_inventory.py "$W/lifecycle-reference.zip" "$AAB" --aab-sha256 "$PIN" --source-tree "$SOURCE_TREE" | tee "$E/game-inventory-receipt.json"
+          export TARVOKA_RELEASE_AAB_ARCHIVE="$W/source.zip" TARVOKA_RELEASE_UNIVERSAL_ARCHIVE="$W/universal.zip" TARVOKA_LIFECYCLE_APK_ARCHIVE="$W/lifecycle-reference.zip" PYTHONPATH=tools/qa
+          python -m unittest -v test_audit_api36_profile_delivery test_audit_release_game_inventory test_api36_release_split_policy.ReleaseTests
+          python -O -m unittest -v test_audit_api36_profile_delivery test_audit_release_game_inventory test_api36_release_split_policy.ReleaseTests
+          curl -fL --retry 3 https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar -o "$W/bundletool.jar"
+          printf '%s  %s\n' a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29 "$W/bundletool.jar" | sha256sum -c
+          java -jar "$W/bundletool.jar" validate --bundle="$AAB" | tee "$E/bundletool-validate.txt"
+          printf '%s\n' "$GITHUB_SHA" > "$E/source-commit.txt"
+      - name: Install trusted SDK verification tools
+        run: |
+          set -euo pipefail
+          SDK="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDK" --licenses >/dev/null || true
+          "$SDK" --install 'build-tools;35.0.0' 'platforms;android-36'
+          test -x "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+      - name: Independently certify corrected universal payload and native alignment
+        run: |
+          set -euo pipefail
+          W="$RUNNER_TEMP/split-input"; E="$RUNNER_TEMP/split-evidence"
+          TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          "$TOOLS/apksigner" verify --verbose --print-certs "$W/universal.apk" > "$E/universal-signature.txt"
+          grep -Fx 'Signer #1 certificate SHA-256 digest: d9f7bce71757eac1682c2b3e54317cf33a4c0161fde5774c089571dadb64dd94' "$E/universal-signature.txt"
+          "$TOOLS/zipalign" -c -P 16 -v 4 "$W/universal.apk" > "$E/universal-zipalign.txt"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print "$W/universal.apk" > "$E/universal-manifest.xml"
+          python tools/qa/audit_android_16k_pages.py "$W/universal.apk" > "$E/universal-alignment.json"
+          java -jar "$W/bundletool.jar" dump manifest --bundle="$W/TARVOKA-api36-release-qa.aab" --module=base > "$E/base-manifest.xml"
+          java -jar "$W/bundletool.jar" dump manifest --bundle="$W/TARVOKA-api36-release-qa.aab" --module=installTime > "$E/installTime-manifest.xml"
+          java -jar "$W/bundletool.jar" dump config --bundle="$W/TARVOKA-api36-release-qa.aab" > "$E/bundle-config.json"
+          python tools/qa/audit_api36_dex_delivery.py "$W/TARVOKA-api36-release-qa.aab" "$W/universal.apk" --mode release --base-manifest "$E/base-manifest.xml" --apk-manifest "$E/universal-manifest.xml" --pack-manifest "$E/installTime-manifest.xml" --config "$E/bundle-config.json" > "$E/universal-dex.json"
+          PYTHONPATH=tools/qa python - "$W" "$E" <<'PY'
+          import json,sys,zipfile,hashlib
+          from pathlib import Path
+          from audit_api36_profile_delivery import compare_release_assets
+          from audit_qa_apk_verity import audit_apk_verity
+          w,e=map(Path,sys.argv[1:]);a=w/'TARVOKA-api36-release-qa.aab';b=w/'universal.apk'
+          row=compare_release_assets(a,b);crypto=audit_apk_verity(b.read_bytes())
+          cert=hashlib.sha256((e/'universal-cert.der').read_bytes()).hexdigest()
+          if row['asset_entries']!=1302 or row['generated_profile_entries']!=2 or crypto['v2']['certificate_sha256']!=cert or crypto['v3']['certificate_sha256']!=cert:
+              raise SystemExit('Wrong exact universal asset or crypto proof')
+          expected={'lib/arm64-v8a/libgodot_android.so':'c2c8243baf79e1e247c004108f90372317c5e392b9d1414814b58524b3c904d0','lib/arm64-v8a/libc++_shared.so':'77a34d3f03b17709f3f6473f37cb7795314e51fa3e5e652b5c37d53cfd05c754'}
+          alignment=json.loads((e/'universal-alignment.json').read_text())
+          if alignment['status']!='PASS' or set(alignment['libraries'])!=set(expected):raise SystemExit('Wrong universal alignment')
+          with zipfile.ZipFile(a) as source,zipfile.ZipFile(b) as apk:
+              for n,pin in expected.items():
+                  if hashlib.sha256(source.read('base/'+n)).hexdigest()!=pin or hashlib.sha256(apk.read(n)).hexdigest()!=pin:raise SystemExit('Native bytes differ')
+          (e/'corrected-universal-receipt.json').write_text(json.dumps(dict(status='PASS',original_run='FAIL retained',assets=row,crypto=crypto,native=expected),indent=2)+'\n')
+          PY
+      - name: Generate and select real ARM64 split APKs without rebuilding the game
+        run: |
+          set -euo pipefail
+          W="$RUNNER_TEMP/split-input"; E="$RUNNER_TEMP/split-evidence"
+          KEY="$W/split.keystore"
+          trap 'rm -f "$KEY"' EXIT
+          keytool -genkeypair -keystore "$KEY" -alias trial -keyalg RSA -keysize 2048 -validity 30 -storepass android -keypass android -dname 'CN=TARVOKA split QA' >/dev/null 2>&1
+          keytool -exportcert -keystore "$KEY" -alias trial -storepass android -file "$E/split-cert.der" >/dev/null 2>&1
+          CERT="$(sha256sum "$E/split-cert.der" | cut -d' ' -f1)"
+          test "$CERT" != "$(python -c 'import json,sys;print(json.load(open(sys.argv[1]))["certificate_sha256"])' "$E/bundle-pin.json")"
+          printf '%s\n' '{"supportedAbis":["arm64-v8a"],"supportedLocales":["en","es"],"screenDensity":420,"sdkVersion":36}' > "$E/device-spec.json"
+          java -jar "$W/bundletool.jar" build-apks --bundle="$W/TARVOKA-api36-release-qa.aab" --output="$W/trial.apks" --device-spec="$E/device-spec.json" --ks="$KEY" --ks-key-alias=trial --ks-pass=pass:android --key-pass=pass:android 2>&1 | tee "$E/build-apks.log"
+          mkdir "$W/selected" "$E/manifests" "$E/signatures" "$E/alignment"
+          java -jar "$W/bundletool.jar" extract-apks --apks="$W/trial.apks" --output-dir="$W/selected" --device-spec="$E/device-spec.json" 2>&1 | tee "$E/extract-apks.log"
+          TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          ANALYZER="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          (cd "$W/selected" && sha256sum *.apk) > "$E/selected.sha256"
+          for apk in "$W/selected/"*.apk; do
+            test -f "$apk"; name="$(basename "$apk")"
+            "$ANALYZER" manifest print "$apk" > "$E/manifests/$name.xml"
+            "$TOOLS/apksigner" verify --verbose --print-certs "$apk" > "$E/signatures/$name.txt"
+            grep -Fx 'Number of signers: 1' "$E/signatures/$name.txt"
+            grep -Fx 'Verified using v2 scheme (APK Signature Scheme v2): true' "$E/signatures/$name.txt"
+            grep -Fx "Signer #1 certificate SHA-256 digest: $CERT" "$E/signatures/$name.txt"
+            "$TOOLS/zipalign" -c -P 16 -v 4 "$apk" > "$E/alignment/$name.txt"
+          done
+          PIN="$(python -c 'import json,sys;print(json.load(open(sys.argv[1]))["aab_sha256"])' "$E/bundle-pin.json")"
+          java -jar "$W/bundletool.jar" dump manifest --bundle="$W/TARVOKA-api36-release-qa.aab" --module=base > "$E/base-manifest.xml"
+          java -jar "$W/bundletool.jar" dump manifest --bundle="$W/TARVOKA-api36-release-qa.aab" --module=installTime > "$E/installTime-manifest.xml"
+          java -jar "$W/bundletool.jar" dump config --bundle="$W/TARVOKA-api36-release-qa.aab" > "$E/bundle-config.json"
+          python tools/qa/audit_api36_trial_splits.py "$W/TARVOKA-api36-release-qa.aab" "$W/trial.apks" "$W/selected" "$E/manifests" --mode release --aab-sha256 "$PIN" | tee "$E/split-payload.json"
+          PYTHONPATH=tools/qa python - "$E" "$W" <<'PY'
+          import json,sys,hashlib
+          from pathlib import Path
+          from audit_api36_dex_delivery import identity,delivery,need
+          from audit_qa_apk_verity import audit_apk_verity
+          e,w=map(Path,sys.argv[1:])
+          receipt=json.loads((e/'split-payload.json').read_text())
+          need(identity((e/'base-manifest.xml').read_bytes(),'release')==identity((e/'manifests'/(receipt['splits']['']['file']+'.xml')).read_bytes(),'release'),'Base identity differs')
+          result=delivery((e/'installTime-manifest.xml').read_bytes(),json.loads((e/'bundle-config.json').read_text()),'release')
+          cert=hashlib.sha256((e/'split-cert.der').read_bytes()).hexdigest(); rows={}
+          for split in receipt['splits'].values():
+              raw=(w/'selected'/split['file']).read_bytes();row=audit_apk_verity(raw)
+              need(row['apk_sha256']==split['sha256'] and row['v2']['certificate_sha256']==row['v3']['certificate_sha256']==cert,'Independent split crypto mismatch')
+              rows[split['file']]=row
+          (e/'release-split-crypto.json').write_text(json.dumps(dict(status='PASS',delivery=result,certificate_sha256=cert,apks=rows),indent=2)+'\n')
+          PY
+          (cd "$W/selected" && sha256sum -c "$E/selected.sha256")
+          sha256sum "$W/trial.apks" > "$E/apks.sha256"
+          printf '%s  %s\n' "$PIN" "$W/TARVOKA-api36-release-qa.aab" | sha256sum -c
+          printf '%s  %s\n' a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29 "$W/bundletool.jar" | sha256sum -c
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api36-release-corrected-delivery-evidence
+          path: ${{ runner.temp }}/split-evidence/
+          retention-days: 14
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api36-release-recovered-split-apks-not-for-distribution
+          path: |
+            ${{ runner.temp }}/split-input/trial.apks
+            ${{ runner.temp }}/split-input/selected/*.apk
+          retention-days: 7
+          if-no-files-found: warn
