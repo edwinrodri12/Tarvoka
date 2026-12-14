@@ -82,6 +82,7 @@ jobs:
             *) exit 2 ;;
           esac
           # Explicit 4096 MiB guest and provisioned launcher barrier; same immutable APK pair.
+          # API36 no-boot-anim requires positive disable property and live process evidence.
           bash tools/qa/run_android_x86_page_scenario.sh "$SCENARIO" "$RUNNER_TEMP/x86-pair/$V-experimental.apk" "$RUNNER_TEMP/x86-pair/battle-reference.json" "$PIN" "$RUNNER_TEMP/x86-runtime/scenario"
       - uses: actions/upload-artifact@v4
         if: always()
