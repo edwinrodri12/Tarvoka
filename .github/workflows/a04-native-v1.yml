@@ -17,7 +17,7 @@ jobs:
   native:
     runs-on: ubuntu-22.04
     # Independent gates can each reach their script timeout; leave room for import and upload.
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Install Godot 4.3 and Mesa
@@ -185,6 +185,63 @@ jobs:
           r['studio_raster_verified']=True
           (p/'receipt.json').write_text(json.dumps(r,indent=2)+'\n')
           print('PASS A04 real raster evidence:',len(frames),'PNG')
+          PY
+      - name: Compare actual A04 and Bastion V25 at matched inspection framing
+        if: ${{ !cancelled() && steps.project_import.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          out=build/qa/a04-v1/bastion
+          mkdir -p "$out"
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          sha256sum scripts/ui/A04CombatDroneV1.gd scripts/ui/UnitModels3D.gd scripts/ui/APC*.gd tests/test_m03_bastion_comparison.gd tests/a04_bastion_art_review.gd > "$out/source.sha256"
+          timeout 240s xvfb-run -a -s '-screen 0 1280x900x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/a04_bastion_art_review.gd 2>&1 | tee "$out/comparison.log"
+          grep -F 'PASS A04 BASTION COMPARISON:' "$out/comparison.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/comparison.log"; then exit 1; fi
+          python3 - <<'PY'
+          import hashlib,json,subprocess
+          from pathlib import Path
+          from PIL import Image,ImageChops,ImageDraw
+          p=Path('build/qa/a04-v1/bastion')
+          receipt=json.loads((p/'comparison.json').read_text())
+          assert receipt['source_commit']==subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
+          assert receipt['a04_revision']=='1.4.0' and receipt['failures']==0 and receipt['artistic_approval'] is False
+          tags=['bastion_D0','bastion_D3','a04_D0','a04_D3']
+          assert set(receipt['models'])==set(tags)
+          expected={f'{tag}_{i}.png' for tag in tags for i in range(3)}
+          assert {f.name for f in p.glob('*.png')}==expected
+          images={}
+          hashes={}
+          for tag in tags:
+              row=receipt['models'][tag]
+              assert row['triangles']>0 and row['visible_meshes']>0
+              assert {f['angle'] for f in row['detail_frame']}=={0,1,2}
+              assert all(abs(f['coverage']-.8)<.001 for f in row['detail_frame'])
+              for i in range(3):
+                  name=f'{tag}_{i}.png'
+                  data=(p/name).read_bytes()
+                  with Image.open(p/name) as im:
+                      assert im.format=='PNG' and im.size==(1000,750)
+                      rgb=im.convert('RGB')
+                      assert len(rgb.resize((160,120)).quantize(colors=64).getcolors())>=8
+                      images[name]=rgb
+                  hashes[name]=hashlib.sha256(data).hexdigest()
+          assert len(set(hashes.values()))==12
+          canvas=Image.new('RGB',(1200,1280),(25,32,40))
+          draw=ImageDraw.Draw(canvas)
+          for row,tag in enumerate(tags):
+              for i in range(3):
+                  im=images[f'{tag}_{i}.png'].copy()
+                  im.thumbnail((400,300),getattr(Image,'Resampling',Image).LANCZOS)
+                  x=i*400
+                  y=row*320
+                  canvas.paste(im,(x,y))
+                  draw.text((x+8,y+304),f'{tag} / angle {i}',fill=(240,240,240))
+          (p/'review').mkdir(exist_ok=True)
+          canvas.save(p/'review'/'comparison.png')
+          receipt['png_sha256']=hashes
+          receipt['comparison_sha256']=hashlib.sha256((p/'review'/'comparison.png').read_bytes()).hexdigest()
+          (p/'comparison.json').write_text(json.dumps(receipt,indent=2)+'\n')
+          print('PASS A04 matched native comparison raster evidence; human artistic review still required')
           PY
       - uses: actions/upload-artifact@v4
         if: always()
