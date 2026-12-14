@@ -18,6 +18,56 @@ static var _observed_mute: Dictionary={}
 # Do not apply this budget to legacy/music players that are not registered.
 const MIX_GAIN_BUDGET: float=1.0
 static var _mix_voices: Dictionary={}
+# Reference-only combined session. Standalone local values remain persisted
+# independently until the release owner migrates a single four-field profile.
+static var _combined_owner: WeakRef
+static var _combined_bus: String=""
+static var _combined_effects: int=80
+static var _combined_ambience: int=65
+static var _combined_master_muted: bool=false
+
+static func _combined_owned_by(owner: Node) -> bool:
+    return _combined_owner!=null and is_instance_valid(owner) and _combined_owner.get_ref()==owner
+
+static func bind_combined_mix(owner: Node,parent_bus: String) -> bool:
+    if not is_instance_valid(owner) or not owner.is_inside_tree() or parent_bus in ["Master",SFX,AMBIENCE]:
+        return false
+    var index:int=AudioServer.get_bus_index(parent_bus)
+    if index<=0 or AudioServer.get_bus_send(index)!="Master":
+        return false
+    if _combined_owner!=null and is_instance_valid(_combined_owner.get_ref()) and not _combined_owned_by(owner):
+        return false
+    ensure()
+    _combined_owner=weakref(owner)
+    _combined_bus=parent_bus
+    _combined_effects=int(_levels["effects"])
+    _combined_ambience=int(_levels["ambience"])
+    _combined_master_muted=false
+    _apply()
+    return true
+
+static func update_combined_mix(owner: Node,effects: int,ambience: int,master_muted: bool) -> bool:
+    if not _combined_owned_by(owner) or effects<0 or effects>100 or ambience<0 or ambience>100:
+        return false
+    _combined_effects=effects
+    _combined_ambience=ambience
+    _combined_master_muted=master_muted
+    _apply()
+    return true
+
+static func unbind_combined_mix(owner: Node) -> void:
+    if not _combined_owned_by(owner):
+        return
+    # Retire old receipts even if the fallback profile is immediately audible.
+    for name in [SFX,AMBIENCE]:
+        var index:int=AudioServer.get_bus_index(name)
+        if index>=0:
+            AudioServer.set_bus_mute(index,true)
+            _observe_mute(name,true)
+    _combined_owner=null
+    _combined_bus=""
+    _combined_master_muted=false
+    _apply()
 
 static func _prune_mix_voices() -> void:
     for id in _mix_voices.keys():
@@ -129,7 +179,7 @@ static func _bus(name: String) -> int:
         index=AudioServer.get_bus_count()
         AudioServer.set_bus_count(index+1)
         AudioServer.set_bus_name(index,name)
-        AudioServer.set_bus_send(index,"Master")
+    AudioServer.set_bus_send(index,_combined_bus if not _combined_bus.is_empty() else "Master")
     return index
 
 static func ensure() -> void:
@@ -143,10 +193,11 @@ static func ensure() -> void:
 static func _apply() -> void:
     for key in DEFAULTS:
         var index: int=_bus(SFX if key=="effects" else AMBIENCE)
-        var volume: float=float(_levels[key])/100.0
-        AudioServer.set_bus_mute(index,volume<=0.0)
+        var volume: float=float((_combined_effects if key=="effects" else _combined_ambience) if not _combined_bus.is_empty() else _levels[key])/100.0
+        var muted:bool=volume<=0.0 or _combined_master_muted
+        AudioServer.set_bus_mute(index,muted)
         AudioServer.set_bus_volume_db(index,linear_to_db(maxf(volume,0.001)))
-        _observe_mute(SFX if key=="effects" else AMBIENCE,volume<=0.0)
+        _observe_mute(SFX if key=="effects" else AMBIENCE,muted)
 
 # Query the actual audio bus: Movie Maker may deliberately override
 # preferences for capture, and 0% must not allocate silent playback.
@@ -170,10 +221,12 @@ static func mute_generation(name: String) -> int:
 
 static func level(key: String) -> int:
     ensure()
-    return int(_levels.get(key,0))
+    if not DEFAULTS.has(key):
+        return 0
+    return (_combined_effects if key=="effects" else _combined_ambience) if not _combined_bus.is_empty() else int(_levels[key])
 
 static func set_level(key: String,value: int) -> bool:
-    if not DEFAULTS.has(key):
+    if not DEFAULTS.has(key) or not _combined_bus.is_empty():
         return false
     ensure()
     # Commit the profile before changing live buses or mute generations.

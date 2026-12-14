@@ -11,6 +11,9 @@ const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Backdrop = preload("res://scripts/ui/GameUiBackdrop.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const SfxMixer = preload("res://scripts/audio/SfxMixerV1.gd")
+const UnifiedPanel=preload("res://scripts/audio/AudioSettingsPanel.gd")
+const Director=preload("res://scripts/audio/AudioDirector.gd")
+var audio_panel: UnifiedPanel
 
 const TAB_NAMES := ["PANTALLA","RENDIMIENTO","CONTROLES","INFORMACIÓN","SONIDO"]
 const COMPACT_TAB_NAMES := ["PANTALLA","REND.","CONTROL","INFO","SONIDO"]
@@ -194,6 +197,8 @@ func _label(parent: Node, value: String, font_size: int, tint: Color) -> Label:
 
 func open_for(board: Control, minimap_preference: bool) -> void:
     sync_from(board,minimap_preference)
+    if is_instance_valid(audio_panel):
+        audio_panel.reload()
     _change_category(0)
     show()
     _reflow()
@@ -207,7 +212,23 @@ func sync_from(board: Control, minimap_preference: bool) -> void:
     _current["minimap_enabled"] = minimap_preference
     _refresh()
 
+# Detached fixtures and standalone SFX remain unchanged. Only the active
+# scene director switches the existing fifth category to the unified panel.
+func bind_audio(director: Director) -> void:
+    if not is_instance_valid(director) or is_instance_valid(audio_panel) or primary==null:
+        return
+    audio_panel=UnifiedPanel.new()
+    audio_panel.bind_audio(director)
+    primary.add_child(audio_panel)
+    sound_panel.hide()
+    for slider in sound_levels.values():
+        slider.editable=false
+    _refresh()
+    _reflow()
+
 func _sound_level_changed(value: float,key: String) -> void:
+    if is_instance_valid(audio_panel):
+        return
     var saved: bool=SfxMixer.set_level(key,int(value))
     sound_save_notice.visible=not saved
     if not saved:
@@ -225,6 +246,8 @@ func _press_setting(key: String) -> void:
 func _change_category(index: int) -> void:
     if index < 0 or index >= TAB_NAMES.size():
         return
+    if index==4 and category_index!=4 and is_instance_valid(audio_panel):
+        audio_panel.reload()
     category_index = index
     for i in range(category_buttons.size()):
         Chrome.emphasize(category_buttons[i],"primary" if i == index else "secondary")
@@ -252,7 +275,14 @@ func _refresh() -> void:
     setting_buttons["minimap_enabled"].visible = display
     setting_buttons["battery_saver"].visible = power
     setting_buttons["ai_detailed"].visible = power
-    sound_panel.visible=category_index==4
+    var combined: bool=is_instance_valid(audio_panel)
+    sound_panel.visible=category_index==4 and not combined
+    if combined:
+        audio_panel.visible=category_index==4
+        if category_index==4:
+            section_heading.text="MEZCLA DE AUDIO"
+            section_caption.text="General, música, efectos y ambiente."
+    footer_note.text="PULSA APLICAR PARA GUARDAR" if combined and category_index==4 else "LOS CAMBIOS SE GUARDAN AUTOMÁTICAMENTE"
     for key in sound_levels:
         sound_levels[key].set_value_no_signal(SfxMixer.level(key))
         sound_labels[key].text=("%s · %d%%" % ["EFECTOS" if key=="effects" else "AMBIENTE",SfxMixer.level(key)])
@@ -288,6 +318,9 @@ func _refresh() -> void:
         detail_heading.text="MEZCLA DE AUDIO"
         detail_copy.text="Efectos: unidades, disparos, impactos y acciones. Ambiente: lluvia, nieve y truenos.\n\n0% silencia el grupo correspondiente."
         secondary_badges.text="Preferencias independientes de las partidas y de la música."
+        if combined:
+            detail_copy.text="Cuatro niveles independientes. General controla toda la mezcla. La prueba utiliza el volumen guardado. Pulsa APLICAR para confirmar."
+            secondary_badges.text="Un perfil de sonido · sin cambios en las partidas."
     else:
         detail_heading.text = "TARVOKA · DESARROLLO"
         detail_copy.text = ("Juego original de estrategia militar por turnos.\n"
