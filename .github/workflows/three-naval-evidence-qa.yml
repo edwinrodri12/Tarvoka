@@ -26,6 +26,8 @@ jobs:
           python -O tools/review_three_naval_evidence.py --self-test
           python -O tools/audit_gdsc_naval_parity.py --self-test
       - name: Independently verify exact source blobs and actual Android tokenizer buffers
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           first=906ddb6242a3c9cdc4e5eff1b305d11afd47a800
