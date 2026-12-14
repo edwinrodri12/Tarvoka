@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Recognize the certified Home and Settings headers at the fixed QA viewport.
+"""Recognize the certified Home, Settings and Command headers at the fixed QA viewport.
 
 Masks are downsampled text-color silhouettes from run 49048222073, offline
 artifact 16648442957, cycle-01/resume.png and cycle-01/settings.png.
+Command markers: run 49059251980, artifact 16652728937, android/command.png.
 This is a visual regression gate, not OCR, gameplay or device certification.
 An intentional branding/layout change requires reviewed replacement masks.
 Audio V1 is an explicit opt-in profile, not automatic fallback. Its reviewed
@@ -30,6 +31,11 @@ TEMPLATES = {
         ('title', (14, 39, 389, 75), 'gold', (94, 9), '+IcjOJmAEBiRO+875z7N8sYAwGbF773jHMtsazwCA9sWCMQMW+2xuPAYD2xeI9wz7xzG48BgfbEcjBjPtnMy34EB/swyMDNjzMfJ5gwEefeI94AAAAAAAAAAYAAAAAAAAAAAAAADgAAAAA=='),
         ('screen_tab', (229, 128, 354, 153), 'white', (31, 6), 'YkcAAOz+2RHd6bJzO9fk5N2p72AAAAAA'),
     ),
+    'command': (
+        ('title', (18, 32, 615, 70), 'gold', (149, 10), 'AAAAAAAAAAAAAAAAAAAAAAAAA+Y9icZEAIDnsf/Dg8eGMYieHB8x7N82cAQPvZ//Ph88MYzm+fAhzabN44BgYQ7M2xDNgZznNkzBHn2sbhQCBg9WZ9jGbw7lvbPGCPPPY3nwMDBy8zzGM3h3fb2eME/eORtPgYCCE5m2MZsC++3s0YJm2Y+bRggH3JzNnw+eFtHnfPgSFEw4zjBAHPRmZHB48LKNE8OAAAAAAAAAAAAAAAAAAAAAAAAAAA=='),
+        ('save_label', (73, 598, 350, 644), 'white', (69, 12), 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADw/be9vPb/vYeEbfUtp/elLjwvb+n/O7kpceHv/3/5n+l/jwc066VImUumAAAAAAAAAAAAAAAAAAAAAAAA='),
+        ('resume_label', (73, 342, 375, 383), 'white', (76, 10), 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAYDubcvZz2+kxh4Ljvyl1NcnTOHw7uvKXc9ydM4cCvu/v1T9Lf6xAJ8ZM6VGgo95AAAAAAAAAAAAAAAAAAAAAAAAAA='),
+    ),
 }
 # Same original PANTALLA mask, shifted 57 physical pixels for five equal tabs.
 _title, _screen = TEMPLATES['settings']
@@ -42,6 +48,12 @@ TEMPLATES['settings_audio_v1'] = (
     ('audio_tab', (1998, 128, 2090, 153), 'white', (23, 6), 'EBggJfrw69dh167G+9cAAAAA'),
 )
 SETTINGS_LAYOUTS = {'legacy': 'settings', 'audio-v1': 'settings_audio_v1'}
+
+
+def layout_target(target, settings_layout='legacy'):
+    if settings_layout not in SETTINGS_LAYOUTS:
+        raise ValueError(f'Unknown Settings layout: {settings_layout}')
+    return SETTINGS_LAYOUTS[settings_layout] if target == 'settings' else target
 
 
 def unpack_mask(encoded, size):

@@ -34,37 +34,27 @@ class MenuIdentityTests(unittest.TestCase):
                 self.assertGreaterEqual(min(check(self.save(self.render(target)), target).values()), .82)
 
     def test_swapped_headers(self):
-        for source, target in [('home', 'settings'), ('settings', 'home')]:
-            with self.subTest(source=source), self.assertRaises(ValueError):
-                check(self.save(self.render(source)), target)
+        for source in TEMPLATES:
+            for target in TEMPLATES:
+                if source != target:
+                    with self.subTest(source=source, target=target), self.assertRaises(ValueError):
+                        check(self.save(self.render(source)), target)
 
     def test_blank_solid_and_wrong_viewport(self):
-        for image in [Image.new('RGB', VIEWPORT, 'black'), Image.new('RGB', VIEWPORT, 'white'),
-                      Image.new('RGB', VIEWPORT, (240, 195, 40)), self.render('home').resize((1140, 540))]:
-            with self.assertRaises(ValueError):
-                check(self.save(image), 'home')
-
-    def test_missing_second_marker(self):
         for target in TEMPLATES:
-            image = self.render(target)
-            image.paste((10, 20, 32), TEMPLATES[target][1][1])
-            with self.subTest(target=target), self.assertRaises(ValueError):
-                check(self.save(image), target)
+            for image in [Image.new('RGB', VIEWPORT, 'black'), Image.new('RGB', VIEWPORT, 'white'),
+                          Image.new('RGB', VIEWPORT, (240, 195, 40)), self.render(target).resize((1140, 540))]:
+                with self.subTest(target=target), self.assertRaises(ValueError):
+                    check(self.save(image), target)
 
-    def test_layouts_are_not_interchangeable(self):
-        for source, target in [('settings', 'settings_audio_v1'),
-                               ('settings_audio_v1', 'settings'),
-                               ('home', 'settings_audio_v1'),
-                               ('settings_audio_v1', 'home')]:
-            with self.subTest(source=source, target=target), self.assertRaises(ValueError):
-                check(self.save(self.render(source)), target)
+    def test_missing_each_marker(self):
+        for target in TEMPLATES:
+            for name, box, *_ in TEMPLATES[target]:
+                image = self.render(target)
+                image.paste((10, 20, 32), box)
+                with self.subTest(target=target, marker=name), self.assertRaises(ValueError):
+                    check(self.save(image), target)
 
-    def test_all_audio_tabs_are_required(self):
-        for name, box, *_ in TEMPLATES['settings_audio_v1']:
-            image = self.render('settings_audio_v1')
-            image.paste((10, 20, 32), box)
-            with self.subTest(marker=name), self.assertRaises(ValueError):
-                check(self.save(image), 'settings_audio_v1')
 
     def test_explicit_layout_and_legacy_default(self):
         for name in ('launch.png', 'relaunch.png'):

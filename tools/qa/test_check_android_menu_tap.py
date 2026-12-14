@@ -142,6 +142,35 @@ class MenuTapTests(unittest.TestCase):
                 path.write_bytes(original)
         self.assertEqual(replay(self.root)['status'],'PASS')
 
+    def test_audio_profile_back_and_cross_profile_denial(self):
+        touch(self.root,'home','111',Device(self.root/'home.png'),settings_layout='audio-v1')
+        device = Device(self.root/'settings_audio_v1.png')
+        result = touch(self.root,'settings','111',device,system_back=True,settings_layout='audio-v1')
+        self.assertEqual(result['settings_layout'],'audio-v1')
+        self.assertEqual(result['method'],'KEYCODE_BACK')
+        self.assertEqual(replay_system_back(self.root,'111',settings_layout='audio-v1')['settings'],result)
+        with self.assertRaises(ValueError):
+            replay_system_back(self.root,'111')
+        for frame,profile in [('settings.png','audio-v1'),('settings_audio_v1.png','legacy')]:
+            device = Device(self.root/frame)
+            with self.assertRaises(ValueError):
+                touch(self.root,'settings','111',device,system_back=True,settings_layout=profile)
+            self.assertNotIn(('shell','input','keyevent','KEYCODE_BACK'),device.calls)
+            self.assertFalse((self.root/'pre-tap-settings.json').exists())
+
+    def test_audio_profile_six_receipts(self):
+        (self.root/'launch-pid.txt').write_text('111')
+        for i in range(1,4):
+            cycle = self.root/f'cycle-{i:02d}'
+            cycle.mkdir()
+            (cycle/'resume-pid.txt').write_text('111')
+            for target in POINTS:
+                frame = 'settings_audio_v1' if target == 'settings' else target
+                touch(cycle,target,'111',Device(self.root/(frame+'.png')),settings_layout='audio-v1')
+        self.assertEqual(len(replay(self.root,settings_layout='audio-v1')['touches']),6)
+        with self.assertRaises(ValueError):
+            replay(self.root)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)
