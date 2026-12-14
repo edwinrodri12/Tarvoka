@@ -66,6 +66,9 @@ static func capture(scene:Node3D,prior:Dictionary,order:Dictionary,viewer:int,sp
         var scalar:Dictionary=source if id==actor else other
         if scalar["role"]!="usv" or scalar["pos"]!=model.get_meta("cell") or scalar["faction"]!=model.get_meta("faction"):
             continue
+        var hp:int=scalar["hp"]
+        if model.get_meta("m08_damage")!=(0 if hp>=3 else (1 if hp==2 else 3)):
+            continue
         var record:Dictionary=scalar.duplicate()
         if kind=="move":
             var destination:Variant=order.get("cell")
@@ -186,6 +189,11 @@ static func play(effects:Dictionary,scene:Node3D,current:Dictionary,span:float)-
     entries.clear()
     for id in saved["expected"]:
         var item:Dictionary=saved["expected"][id]
+        var model:Node3D=Motion.public_model(scene,id)
+        if item["kind"] in ["move","hit"]:
+            var hp:int=item["hp"]
+            if model==null or model.get_meta("cell")!=item["cell"] or model.get_meta("faction")!=item["faction"] or model.get_meta("m08_damage")!=(0 if hp>=3 else (1 if hp==2 else 3)):
+                continue
         if item["kind"]=="move":
             played=driver.play_move(id,item["origin"],item["world"],saved["observed"]) or played
         elif item["kind"]=="hit":
