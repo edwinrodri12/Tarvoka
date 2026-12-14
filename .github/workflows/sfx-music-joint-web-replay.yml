@@ -39,8 +39,25 @@ jobs:
               z.extractall('replay')
           PY
           (cd replay && sha256sum -c evidence/site.sha256)
-          git show b9b546bcf1221b4580e8741451c9d66583112ac3:tools/studio_sfx_web_probe.cjs > /tmp/reference-probe.cjs
-          cmp /tmp/reference-probe.cjs tools/studio_sfx_web_probe.cjs
+          # Exact Git blob pinned independently from the archived source commit.
+          test "$(git hash-object tools/studio_sfx_web_probe.cjs)" = 5b60724f83a5f032a7d3ecbd91f4d0e93dbd9409
+          grep -E '  tools/studio_sfx_web_probe.cjs
+      - name: Independently verify 44 windows and reject nine mutations
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --check tools/audit_sfx_music_joint_web_archive.cjs
+          node tools/audit_sfx_music_joint_web_archive.cjs replay | tee evidence/replay.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: joint-reference-independent-replay
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
+ replay/evidence/source.sha256 | sha256sum -c -
+          cp replay/evidence/site.sha256 evidence/verified-site.sha256
+          printf '%s\n' '5b60724f83a5f032a7d3ecbd91f4d0e93dbd9409' > evidence/verified-probe-blob.txt
       - name: Independently verify 44 windows and reject nine mutations
         shell: bash
         run: |
