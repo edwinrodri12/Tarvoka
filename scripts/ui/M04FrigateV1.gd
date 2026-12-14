@@ -89,7 +89,10 @@ static func _round(parent:Node3D,label:String,pos:Vector3,r:float,h:float,sides:
 
 static func _face(t:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,out:Vector3)->void:
     # Godot triangle front faces wind clockwise.
-    var order:Array[Vector3]=[a,b,c] if (c-a).cross(b-a).dot(out)>0.0 else [a,c,b]
+    var order:=PackedVector3Array([a,b,c])
+    if (c-a).cross(b-a).dot(out)<=0.0:
+        order[1]=c
+        order[2]=b
     var axis:Vector3=out.abs()
     for p in order:
         var uv:Vector2
