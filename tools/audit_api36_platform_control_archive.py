@@ -235,13 +235,7 @@ def audit_valid_pair(path):
             require(window == focus(after) and re.fullmatch(r'Window\{\w+ u0 '+re.escape(COMPONENT)+r'\}',window),
                     'Focus not retained')
             for dump in (before, after):
-                require(re.findall(r'(?m)^\s*mSystemGestureExclusion=(.*)
-    if len(sys.argv) != 2:
-        raise SystemExit('Usage: audit_api36_platform_control_archive.py CONTROL.zip')
-    digest = sha(Path(sys.argv[1]).read_bytes())
-    fn = {ACK_SHA:audit_acknowledged,PAIR_SHA:audit_valid_pair}.get(digest,audit)
-    print(json.dumps(fn(sys.argv[1]), indent=2))
-,dump) == ['SkRegion()'],
+                require(re.findall(r'(?m)^\s*mSystemGestureExclusion=(.*)$',dump) == ['SkRegion()'],
                         'Gesture exclusion mismatch')
                 require(set(re.findall(r'type=systemGestures frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\] visible=true[^\n]*sideHint=RIGHT\b',dump))
                         == {('2198','0','2280','1080')}, 'Right inset mismatch')
@@ -270,5 +264,6 @@ def audit_valid_pair(path):
 if __name__ == '__main__':
     if len(sys.argv) != 2:
         raise SystemExit('Usage: audit_api36_platform_control_archive.py CONTROL.zip')
-    fn = audit_acknowledged if sha(Path(sys.argv[1]).read_bytes()) == ACK_SHA else audit
+    digest = sha(Path(sys.argv[1]).read_bytes())
+    fn = {ACK_SHA:audit_acknowledged,PAIR_SHA:audit_valid_pair}.get(digest,audit)
     print(json.dumps(fn(sys.argv[1]), indent=2))
