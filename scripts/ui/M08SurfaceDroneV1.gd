@@ -15,6 +15,7 @@ static var _deck_texture:ImageTexture
 static var _mounts:Dictionary={}
 static var _inspection_maps:Dictionary={}
 static var _smoke_texture:ImageTexture
+static var _foam_texture:ImageTexture
 
 static func _mat(color:Color,rough:float,metal:float=0.15)->StandardMaterial3D:
     var m:=StandardMaterial3D.new()
@@ -195,12 +196,28 @@ static func _duct(sides:int)->ArrayMesh:
             if inspection:
                 # Smooth circumference, retain the edges of each ring band.
                 t.set_smooth_group(j)
-            _face(t,v0,v1,v2,out,false)
-            _face(t,v0,v2,v3,out,false)
+            if inspection:
+                # Dark inner wall, machined lip and distinct outer bands.
+                var tint:Color=[Color("#b8c5cc"),Color("#e1e6e8"),Color("#8f9da4"),Color("#d1dbe0"),Color("#eef2f3"),Color("#38464d")][j]
+                _colored_face(t,v0,v1,v2,out,tint)
+                _colored_face(t,v0,v2,v3,out,tint)
+            else:
+                _face(t,v0,v1,v2,out,false)
+                _face(t,v0,v2,v3,out,false)
     t.generate_normals()
     var mesh:ArrayMesh=t.commit()
     _meshes[key]=mesh
     return mesh
+
+static func _colored_face(t:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,out:Vector3,tint:Color)->void:
+    t.set_color(tint)
+    t.add_vertex(a)
+    if (b-a).cross(c-a).dot(out)>0.0:
+        t.add_vertex(c)
+        t.add_vertex(b)
+    else:
+        t.add_vertex(b)
+        t.add_vertex(c)
 
 # Stylized closed FX meshes. All coordinates are visual only. Keep the
 # animated scale pivot at the point of contact with the hull.
@@ -269,21 +286,25 @@ static func _effect_face(t:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,out:Vector3
 
 # Closed tapered foam ribbons: the visible outline narrows and curves
 # towards the far end instead of rendering a rectangular bar.
-static func _wake_mesh(side:int)->ArrayMesh:
-    var key:String="wake:%d"%side
+static func _wake_mesh(side:int,detail:int=8)->ArrayMesh:
+    var segments:int=8 if detail==13 else 4
+    var key:String="wake-polish:%d:%d"%[side,segments]
     if _meshes.has(key):
         return _meshes[key] as ArrayMesh
     var t:=SurfaceTool.new()
     t.begin(Mesh.PRIMITIVE_TRIANGLES)
     t.set_smooth_group(-1)
     var rings:Array[PackedVector3Array]=[]
-    for i in range(5):
-        var u:float=float(i)/4.0
-        var x:float=float(side)*(.23+.10*u*u)
-        var w:float=.018+.045*sin(PI*u)
+    for i in range(segments+1):
+        var u:float=float(i)/float(segments)
+        var x:float=float(side)*(.23+.10*u*u+.027*sin(TAU*u)*sin(PI*u))
+        var w:float=.009+.079*sin(PI*pow(u,.72))*(1.0+.17*sin(TAU*2*u+side))
         var z:float=1.18+.78*u
-        rings.append(PackedVector3Array([Vector3(x-w,-.068,z),Vector3(x+w,-.068,z),Vector3(x+w,-.054,z),Vector3(x-w,-.054,z)]))
-    for i in range(4):
+        var left:float=x-w*(1.0+.12*sin(TAU*u+side))
+        var right:float=x+w*(1.0-.12*sin(TAU*u+side))
+        var top:float=-.057+.009*sin(PI*u)*(.5+.5*cos(TAU*2*u+side))
+        rings.append(PackedVector3Array([Vector3(left,-.068,z),Vector3(right,-.068,z),Vector3(right,top,z),Vector3(left,top,z)]))
+    for i in range(segments):
         for j in range(4):
             var k:int=(j+1)%4
             var a:Vector3=rings[i][j]
@@ -291,16 +312,51 @@ static func _wake_mesh(side:int)->ArrayMesh:
             var c:Vector3=rings[i+1][k]
             var d:Vector3=rings[i+1][j]
             var n:=Vector3((b-a).y,-(b-a).x,0)
-            _face(t,a,b,c,n,false)
-            _face(t,a,c,d,n,false)
-    for i in [0,4]:
+            _foam_face(t,a,b,c,n,side)
+            _foam_face(t,a,c,d,n,side)
+    for i in [0,segments]:
         var n:=Vector3(0,0,-1 if i==0 else 1)
-        _face(t,rings[i][0],rings[i][1],rings[i][2],n,false)
-        _face(t,rings[i][0],rings[i][2],rings[i][3],n,false)
+        _foam_face(t,rings[i][0],rings[i][1],rings[i][2],n,side)
+        _foam_face(t,rings[i][0],rings[i][2],rings[i][3],n,side)
     t.generate_normals()
     var mesh:ArrayMesh=t.commit()
     _meshes[key]=mesh
     return mesh
+
+# Deterministic, shared 128x128 foam texture. Opaque physical FX mesh;
+# the turquoise/white pattern breaks up the solid ribbon at gameplay scale.
+static func _foam_vertex(t:SurfaceTool,p:Vector3,side:int)->void:
+    var u:float=clampf((p.z-1.18)/.78,0,1)
+    t.set_uv(Vector2((p.x-float(side)*.23)*4.0+.5,u))
+    t.set_color(Color.WHITE.lerp(Color("#83b6c4"),smoothstep(.55,1.0,u)*.65))
+    t.add_vertex(p)
+
+static func _foam_face(t:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,out:Vector3,side:int)->void:
+    _foam_vertex(t,a,side)
+    if (b-a).cross(c-a).dot(out)>0.0:
+        _foam_vertex(t,c,side)
+        _foam_vertex(t,b,side)
+    else:
+        _foam_vertex(t,b,side)
+        _foam_vertex(t,c,side)
+
+static func _foam_map()->ImageTexture:
+    if _foam_texture!=null:
+        return _foam_texture
+    var image:=Image.create(128,128,false,Image.FORMAT_RGB8)
+    for y in range(128):
+        for x in range(128):
+            var p:=Vector2(float(x)/127.0,float(y)/127.0)
+            var n:float=_turbulence(p*2.8,137)
+            var strands:float=.5+.5*sin(TAU*(p.x*6.0+p.y*2.0+n*.8))
+            var fine:float=_noise(p*Vector2(26,42),169)
+            var density:float=smoothstep(.30,.72,n*.57+strands*.24+fine*.19)
+            var edge:float=smoothstep(0.0,.14,p.x)*(1.0-smoothstep(.86,1.0,p.x))
+            var c:=Color("#72a4b4").lerp(Color("#edf9f6"),density*(.70+.30*edge))
+            image.set_pixel(x,y,c)
+    image.generate_mipmaps()
+    _foam_texture=ImageTexture.create_from_image(image)
+    return _foam_texture
 
 static func _deck_mat(detail:int)->StandardMaterial3D:
     var m:=_mat(DECK,.9,.12)
@@ -330,22 +386,25 @@ static func _finish_height(kind:String,u:float,v:float)->float:
     u=fposmod(u,1.0)
     v=fposmod(v,1.0)
     var grain:float=.5+.25*sin(TAU*(13*u+7*v))+.25*cos(TAU*(29*u-19*v))
+    # Fine periodic scratches; all channels share the same relief function.
+    var scratch:float=pow(maxf(0.0,sin(TAU*(23*u+3*v))),18.0)*pow(maxf(0.0,cos(TAU*(2*u-5*v))),6.0)
+    var wear:float=.5+.25*sin(TAU*(7*u+3*v))+.25*cos(TAU*(11*u-7*v))
     var joint:float=0.0
     if kind=="deck":
         var a:float=absf(sin(TAU*2*u))
         var b:float=absf(sin(TAU*2*v))
         joint=maxf(1.0-smoothstep(.025,.16,a),1.0-smoothstep(.025,.16,b))
         var tread:float=pow(maxf(0.0,cos(TAU*12*u)*cos(TAU*9*v)),8.0)
-        return .48+.18*tread-.24*joint+.035*grain
+        return .48+.18*tread-.24*joint+.050*grain-.032*scratch+.023*wear
     if kind=="hull":
         joint=1.0-smoothstep(.025,.15,absf(sin(TAU*2*u)))
         var strake:float=1.0-smoothstep(.03,.16,absf(sin(TAU*v)))
-        return .54-.20*joint-.085*strake+.04*grain
+        return .54-.24*joint-.10*strake+.055*grain-.042*scratch+.028*wear
     if kind=="metal":
         var brush:float=.5+.5*sin(TAU*(39*u+2*v))
-        return .5+.04*brush+.025*grain
+        return .5+.065*brush+.032*grain-.035*scratch
     joint=1.0-smoothstep(.02,.14,absf(sin(TAU*v)))
-    return .54-.16*joint+.03*grain
+    return .54-.18*joint+.043*grain-.024*scratch+.018*wear
 
 static func _inspection_map(kind:String,channel:String="albedo")->ImageTexture:
     var key:String=kind+":"+channel
@@ -364,13 +423,13 @@ static func _inspection_map(kind:String,channel:String="albedo")->ImageTexture:
                 var n:Vector3=Vector3(-dx*1.8,-dy*1.8,1.0).normalized()
                 image.set_pixel(x,y,Color(.5+.5*n.x,.5+.5*n.y,.5+.5*n.z))
             elif channel=="roughness":
-                var rough:float=clampf(.90-.32*h+.045*cos(TAU*(5*u+3*v)),.52,.95)
+                var rough:float=clampf(.87-.38*h+.07*cos(TAU*(5*u+3*v)),.43,.95)
                 if kind=="metal":
-                    rough=clampf(rough-.12,.4,.85)
+                    rough=clampf(rough-.17,.32,.82)
                 image.set_pixel(x,y,Color(rough,rough,rough))
             else:
                 var patina:float=.025*sin(TAU*(3*u+2*v))+.018*cos(TAU*(7*u-5*v))
-                var value:float=clampf(.68+.52*h+patina,.48,.99)
+                var value:float=clampf(.59+.69*h+patina,.40,.99)
                 image.set_pixel(x,y,Color(value,value,value))
     image.generate_mipmaps()
     var texture:=ImageTexture.create_from_image(image)
@@ -381,7 +440,7 @@ static func _inspection_coating(mat:StandardMaterial3D,kind:String,scale:Vector3
     mat.albedo_texture=_inspection_map(kind)
     mat.normal_enabled=true
     mat.normal_texture=_inspection_map(kind,"normal")
-    mat.normal_scale=.75 if kind=="deck" else .42
+    mat.normal_scale=.85 if kind=="deck" else .58
     mat.roughness_texture=_inspection_map(kind,"roughness")
     mat.uv1_triplanar=true
     mat.uv1_scale=scale
@@ -427,7 +486,7 @@ static func _smoke()->ImageTexture:
                 density=1.0-(1.0-density)*(1.0-local*0.82)
             var edge:float=1.0-smoothstep(0.73,0.99,maxf(absf(p.x),absf(p.y)))
             var alpha:float=clampf(density*(0.73+grain*0.22)*edge,0.0,0.88)
-            var c:float=0.66+0.13*grain+0.11*(1.0-density)
+            var c:float=0.45+0.27*grain+0.16*(1.0-density)
             image.set_pixel(x,y,Color(c,c*0.98,c*0.96,alpha))
     image.generate_mipmaps()
     _smoke_texture=ImageTexture.create_from_image(image)
@@ -486,13 +545,16 @@ static func _inspection_finish(ship:Node3D,faction:int)->void:
     var hull:=ship.get_node("Casco") as MeshInstance3D
     var deck:=ship.get_node("CubiertaCarenada") as MeshInstance3D
     var hood:=ship.get_node("ModuloSensores") as MeshInstance3D
-    _inspection_coating(hull.material_override as StandardMaterial3D,"hull",Vector3(1.0,1.0,1.0))
+    var hull_material:=hull.material_override as StandardMaterial3D
+    hull_material.metallic=.43
+    hull_material.roughness=.64
+    _inspection_coating(hull_material,"hull",Vector3(1.0,1.0,1.0))
     _inspection_coating(deck.material_override as StandardMaterial3D,"deck",Vector3(2.0,2.0,2.0))
     var coated:=_mat(Style.faction_color(faction).lerp(STEEL,.43),.68,.28)
     _inspection_coating(coated,"hood",Vector3(2,2,2))
     hood.material_override=coated
-    var steel:=_mat(Color("#73828a"),.69,.3)
-    var graphite:=_mat(Color("#24343d"),.85,.12)
+    var steel:=_mat(Color("#82919a"),.53,.48)
+    var graphite:=_mat(Color("#26363d"),.80,.16)
     _inspection_coating(steel,"metal",Vector3(2,2,2))
     _inspection_coating(graphite,"hood",Vector3(3,3,3))
     var optical:=_mat(Color("#326781"),.24,.38)
@@ -533,10 +595,15 @@ static func _inspection_finish(ship:Node3D,faction:int)->void:
         var sign_side:float=float(side)
         var prop:=ship.get_node("Propulsor_%d"%side) as Node3D
         var casing:=prop.get_node("Carenado") as MeshInstance3D
-        casing.material_override=steel
+        var machined:=steel.duplicate() as StandardMaterial3D
+        machined.vertex_color_use_as_albedo=true
+        casing.material_override=machined
         # Thin contrasting lip is a material accent on the existing ring,
         # not a change to the aperture or rotor.
         var rotor:=prop.get_node("Rotor") as Node3D
+        # The existing rotor remains inside the same clearance envelope.
+        # Move it 0.018 units inward to make the duct depth readable.
+        rotor.position.z=.027
         (rotor.get_node("Eje") as MeshInstance3D).material_override=graphite
         for i in range(3):
             (rotor.get_node("Pala%d"%i) as MeshInstance3D).material_override=steel
@@ -592,21 +659,22 @@ static func _inspection_finish(ship:Node3D,faction:int)->void:
         puff.shaded=false
         puff.pixel_size=sizes[i]/128.0
         puff.position=Vector3(.027*float(i),.09+.105*float(i),.024*float(i*i))
-        puff.modulate=Color("#454b4e").lerp(Color("#879095"),float(i)/3.0)
+        puff.modulate=Color("#363c40").lerp(Color("#777f83"),float(i)/3.0)
         puff.no_depth_test=false
         puff.render_priority=i
         smoke.add_child(puff)
     var ember:StandardMaterial3D=(flame.get_node("Lengua") as MeshInstance3D).material_override
     ember.emission_enabled=true
     ember.emission=Color("#f5a33a")
-    ember.emission_energy_multiplier=.20
+    ember.emission_energy_multiplier=.38
     (flame.get_node("Lengua") as MeshInstance3D).mesh=_effect_mesh("inspection_fire",12)
     for i in range(2):
         var tongue:=_part(flame,"Llama_%d"%i,_effect_mesh("inspection_fire",8),ember,Vector3(.055*float(i*2-1),0,.035))
         tongue.scale=Vector3(.62,.70 if i==0 else .52,.62)
         tongue.rotation.y=.8*float(i+1)
     var wreck:Node3D=_group(damage,"Restos")
-    var charred:=_mat(Color("#36312e"),.98,.02)
+    var charred:=_mat(Color("#302924"),.96,.04)
+    _inspection_coating(charred,"hood",Vector3(5,5,5))
     var exposed:=_mat(Color("#817d73"),.89,.34)
     var scar:=_flank_plate(ship,"Quemadura",1,.60,.84,.145,.215,.028,charred)
     ship.remove_child(scar)
@@ -625,6 +693,7 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     root.name="Modelo3D_M08"
     root.set_meta("m08_art_revision","1.5" if lod==13 else "1.2")
     root.set_meta("m08_lod",lod)
+    root.set_meta("m08_polish_candidate","1.6")
     var ship:Node3D=_group(root,"Buque")
     var hull_mat:=_mat(Color.WHITE,.79,.28)
     hull_mat.vertex_color_use_as_albedo=true
@@ -682,9 +751,12 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     _mount_cyl(ship,"Antena",.13,.32,.012,.25,8,dark)
     _mount_cyl(ship,"AntenaCorta",-.14,.30,.013,.12,8,dark)
     var wake:Node3D=_group(root,"Estela")
-    var foam:=_mat(Color("#b0d2d3"),.94,0)
+    var foam:=_mat(Color.WHITE,.90,0)
+    foam.albedo_texture=_foam_map()
+    foam.vertex_color_use_as_albedo=true
+    foam.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
     for side in [-1,1]:
-        _part(wake,"Espuma_%d"%side,_wake_mesh(side),foam)
+        _part(wake,"Espuma_%d"%side,_wake_mesh(side,lod),foam)
     var damage:Node3D=_group(ship,"Dano")
     var mark:MeshInstance3D=_mount_box(ship,"Marca",0,-.35,.19,.18,.006,_mat(Color("#392f2c"),.97,0))
     ship.remove_child(mark)
