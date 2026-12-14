@@ -1,0 +1,29 @@
+name: TARVOKA nondebuggable release emulator observer contract
+on:
+  push:
+    branches: [faro/android-16k-x86-runtime-staged-20261213]
+    paths: ['.github/workflows/android-release-emulator-host-qa.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Validate observer guard and unchanged default host tests
+        run: |
+          set -euo pipefail
+          python -m pip install Pillow==11.3.0
+          export PYTHONPATH=tools/qa
+          python -m py_compile tools/qa/android_active_battle_lifecycle.py tools/qa/android_release_save_observer.py tools/qa/android_x86_page_device.py
+          bash -n tools/qa/run_android_x86_page_scenario.sh
+          python -m unittest -v test_android_x86_page_device test_run_android_x86_page_scenario test_android_page_resume_probe test_android_release_save_observer.ReleaseObserverTests
+          python -O -m unittest -v test_android_x86_page_device test_run_android_x86_page_scenario test_android_page_resume_probe test_android_release_save_observer.ReleaseObserverTests
+          python tools/qa/android_active_battle_lifecycle.py --help
