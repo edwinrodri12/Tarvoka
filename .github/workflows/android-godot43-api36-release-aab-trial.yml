@@ -74,46 +74,34 @@ jobs:
           sha256sum official-android-source.zip > "$E/official-android-source.sha256"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/49213770156" > "$E/native-run.json"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/49213770156/artifacts" > "$E/native-artifacts.json"
-          python - "$E" "$W" <<'PY'
-          import json,re,sys
+          PYTHONPATH="$GITHUB_WORKSPACE/tools/qa" python - "$E" "$W" <<'PY'
+          import json,sys
           from pathlib import Path
+          from verify_godot43_release_native_evidence import metadata,need
           e,w=map(Path,sys.argv[1:])
           pin=json.loads((e/'native-pin.json').read_text())
-          if set(pin)!={'native_artifact_id','native_archive_sha256','evidence_artifact_id','evidence_archive_sha256','godot_sha256'}:
-              raise SystemExit('Unexpected native pin schema')
-          if not all(type(pin[k]) is int and pin[k]>0 for k in ('native_artifact_id','evidence_artifact_id')) or not all(isinstance(pin[k],str) and re.fullmatch(r'[0-9a-f]{64}',pin[k]) for k in ('native_archive_sha256','evidence_archive_sha256','godot_sha256')):
-              raise SystemExit('Invalid native pin')
-          run=json.loads((e/'native-run.json').read_text())
-          if run['id']!=49213770156 or run['head_sha']!='f00e16a8d9d999358bb78fa7dd1e731fae0c4278' or run['conclusion']!='success':
-              raise SystemExit('Uncertified release native run')
-          artifacts=json.loads((e/'native-artifacts.json').read_text())['artifacts']
-          for role,name in [('native','godot43-native-16k-arm64-release-experimental'),('evidence','godot43-native-16k-release-trial-evidence')]:
-              rows=[r for r in artifacts if r['id']==pin[role+'_artifact_id'] and r['name']==name and r['digest']=='sha256:'+pin[role+'_archive_sha256'] and r['expired'] is False]
-              if len(rows)!=1:raise SystemExit('Unexpected native artifact '+role)
-              (w/(role+'-artifact-id.txt')).write_text(str(rows[0]['id'])+'\n')
+          expected=metadata(json.loads((e/'native-run.json').read_text()),json.loads((e/'native-artifacts.json').read_text()))
+          need(set(pin)==set(expected)|{'godot_sha256'} and all(pin[k]==v for k,v in expected.items()),'Native pin differs from authenticated metadata')
+          for role in ('native','evidence'):
+              (w/(role+'-artifact-id.txt')).write_text(str(expected[role+'_artifact_id'])+'\n')
           PY
           for role in native evidence; do
             gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$(cat "$W/$role-artifact-id.txt")/zip" > "$W/$role.zip"
           done
-          python - "$E" "$W" <<'PY'
-          import hashlib,json,sys,zipfile
+          python "$GITHUB_WORKSPACE/tools/qa/verify_godot43_release_native_evidence.py" "$E/native-run.json" "$E/native-artifacts.json" "$W/native.zip" "$W/evidence.zip" | tee "$E/native-provenance-receipt.json"
+          PYTHONPATH="$GITHUB_WORKSPACE/tools/qa" python - "$E" "$W" <<'PY'
+          import json,sys,zipfile
           from pathlib import Path
-          e,w=map(Path,sys.argv[1:]);p=json.loads((e/'native-pin.json').read_text())
-          def sha(raw):return hashlib.sha256(raw).hexdigest()
-          for role in ('native','evidence'):
-              if sha((w/(role+'.zip')).read_bytes())!=p[role+'_archive_sha256']:raise SystemExit('Wrong native archive digest')
-          libs={'libgodot_android.so':p['godot_sha256'],'libc++_shared.so':'77a34d3f03b17709f3f6473f37cb7795314e51fa3e5e652b5c37d53cfd05c754'}
-          with zipfile.ZipFile(w/'native.zip') as z,zipfile.ZipFile(w/'evidence.zip') as a:
-              for archive in (z,a):
-                  if len(archive.namelist())!=len(set(archive.namelist())) or archive.testzip() is not None:raise SystemExit('Invalid native archive')
-              if set(z.namelist())!=set(libs):raise SystemExit('Unexpected release library inventory')
-              if a.read('native-build-command.txt').decode().strip()!='scons platform=android target=template_release arch=arm64 production=yes debug_symbols=no generate_apk=no -j2':raise SystemExit('Wrong native build mode')
-              if a.read('tarvoka-qa-commit.txt').decode().strip()!='f00e16a8d9d999358bb78fa7dd1e731fae0c4278':raise SystemExit('Wrong native source')
-              receipt=json.loads(a.read('native-alignment.json'))
-              if receipt['status']!='PASS' or set(receipt['libraries'])!=set(libs):raise SystemExit('Missing native release alignment PASS')
+          from verify_godot43_release_native_evidence import file_sha,sha,need
+          e,w=map(Path,sys.argv[1:]);pin=json.loads((e/'native-pin.json').read_text())
+          receipt=json.loads((e/'native-provenance-receipt.json').read_text())
+          need(receipt['status']=='PASS' and receipt['pin']==pin,'Independent native release pin mismatch')
+          need(file_sha(w/'native.zip')==pin['native_archive_sha256'] and file_sha(w/'evidence.zip')==pin['evidence_archive_sha256'],'Native inputs changed after verification')
+          libs={name:row['sha256'] for name,row in receipt['libraries'].items()}
+          with zipfile.ZipFile(w/'native.zip') as z:
               for name,digest in libs.items():
                   raw=z.read(name)
-                  if sha(raw)!=digest or receipt['libraries'][name]['sha256']!=digest or receipt['libraries'][name]['passed'] is not True:raise SystemExit('Release library evidence mismatch '+name)
+                  need(sha(raw)==digest,'Native input changed before extraction')
                   (w/'native'/name).write_bytes(raw)
           (e/'verified-native-inputs.json').write_text(json.dumps(libs,indent=2)+'\n')
           PY
