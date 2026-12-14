@@ -204,6 +204,8 @@ def load_reference(path):
 
 
 def run(apk, reference, out, *, page_trial=None):
+    from android_page_resume_probe import dwell_value, capture
+    probe_dwell = dwell_value(os.environ.get("TARVOKA_QA_BACKGROUND_DWELL"), experimental=page_trial is not None)
     ref = load_reference(reference)
     out.mkdir(parents=True, exist_ok=True)
     qemu = [string("shell", "getprop", p) for p in ("ro.kernel.qemu","ro.boot.qemu")]
@@ -279,15 +281,42 @@ def run(apk, reference, out, *, page_trial=None):
         battle = await_frame(out, "battle-saved", original, home, changed=True)
         # No restart or write/injection by the harness. Background the active
         # game and demand same-process surface plus unchanged save files.
+        if probe_dwell is not None:
+            capture(out, "before_home", string)
         adb("shell", "input", "keyevent", "KEYCODE_HOME")
-        time.sleep(3)
+        background_started = time.monotonic()
+        time.sleep(3 if probe_dwell is None else probe_dwell)
         activity = string("shell", "dumpsys", "activity", "activities")
         (out / "background-activities.txt").write_text(activity)
         require(not any(PKG + "/" in l and re.search(r"mResumedActivity|topResumedActivity|ResumedActivity:", l)
                         for l in activity.splitlines()), "Game never backgrounded")
         require(pid() == original, "Background killed process")
+        if probe_dwell is not None:
+            capture(out, "before_resume", string)
+            elapsed = time.monotonic() - background_started
+            require(elapsed >= probe_dwell, "Background dwell shorter than requested")
+            (out / "probe-dwell.json").write_text(json.dumps(dict(requested_seconds=probe_dwell,
+                observed_minimum_seconds=round(elapsed,3),original_pid=original),indent=2))
         require(launch() == original, "Resume restarted game")
-        await_frame(out, "battle-resumed", original, battle)
+        if probe_dwell is not None:
+            capture(out, "after_resume", string)
+        try:
+            await_frame(out, "battle-resumed", original, battle)
+        except Exception:
+            if probe_dwell is not None:
+                # Evidence only: preserve actual post-failure save bytes without writing to the device.
+                for label,slot,expected in (("auto",AUTO,first),("manual",MANUAL,manual)):
+                    try:
+                        raw = snapshot(slot)
+                        (out / ("probe-failure-"+label+".json")).write_bytes(raw)
+                        (out / ("probe-failure-"+label+"-receipt.json")).write_text(json.dumps(dict(
+                            sha256=hashlib.sha256(raw).hexdigest(),unchanged=raw==expected)))
+                    except (ValueError, OSError, subprocess.SubprocessError) as exc:
+                        (out / ("probe-failure-"+label+".error")).write_text(str(exc))
+            raise
+        finally:
+            if probe_dwell is not None:
+                capture(out, "after_frame", string)
         preserve("resume-auto", AUTO, first, "Background/resume changed saved data")
         preserve("resume-manual", MANUAL, manual, "Background/resume changed saved data")
         tap("end_after_first", original)
@@ -318,6 +347,8 @@ def run(apk, reference, out, *, page_trial=None):
                       saves={k: hashlib.sha256(v).hexdigest() for k,v in
                              (("first",first),("manual",manual),("second",second),("third",third))},
                       physical_phone=False, scope="actual touch turns, active-battle resume and cold restore")
+        if probe_dwell is not None:
+            result["background_probe"] = json.loads((out / "probe-dwell.json").read_text())
         if page_trial is not None:
             device_after = page_trial.inspect(string)
             installed_after = page_trial.verify_installed(string, result["apk_sha256"])
