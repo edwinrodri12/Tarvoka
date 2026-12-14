@@ -90,6 +90,61 @@ func framing(studio:Control,actor:Node3D)->void:
 
 func unit(id:String,cell:Vector2i,hp:int,faction:int=0)->Dictionary:
     return {"id":id,"role":"ucav","domain":"air","target_domains":["ground","naval"],"pos":cell,"hp":hp,"faction":faction}
+# Allocation regression on the public tactical factory, not an FPS benchmark.
+func fleet_budget()->void:
+    var cells:Dictionary={}
+    for y in range(8):
+        for x in range(10):
+            cells[Vector2i(x,y)]={"kind":"plain","seen":true,"visible":true}
+    var fleet:Array=[]
+    for i in range(32):
+        var cell:=Vector2i(i%8,floori(float(i)/8.0))
+        fleet.append(unit("stress_%d"%i,cell,[8,6,3,1][i%4],i%2))
+    for i in range(8):
+        var cell:=Vector2i(i,7)
+        cells[cell]={"kind":"plain","seen":true,"visible":false}
+        fleet.append(unit("hidden_stress_%d"%i,cell,8,1))
+        fleet.append(unit("dead_stress_%d"%i,Vector2i(i,6),0,0))
+    var state:Dictionary={"units":fleet}
+    var prior:Dictionary=state.duplicate(true)
+    var board:=Node3D.new()
+    root.add_child(board)
+    var counts:Dictionary=Terrain._make_units(board,state,cells,"",0)
+    check(counts.get("a04_visible")==32 and counts.get("a04_lod8")==8,"32 public drones, eight detailed slots")
+    var meshes:Dictionary={}
+    var materials:Dictionary={}
+    var triangles:int=0
+    for i in range(32):
+        var actor:=board.get_node_or_null("Unidad3D_stress_%d"%i) as Node3D
+        check(Art.has_model(actor),"stress actor %d"%i)
+        if not Art.has_model(actor):
+            continue
+        var lod:int=int(actor.get_meta("a04_lod"))
+        check(lod==(8 if i<8 else 6),"stress tactical LOD")
+        var model_triangles:int=0
+        var shell:StandardMaterial3D
+        for node in actor.get_node("Airframe").get_children():
+            if not node is MeshInstance3D:
+                continue
+            var part:=node as MeshInstance3D
+            meshes[part.mesh]=true
+            model_triangles+=int(part.mesh.get_faces().size()/3)
+            if str(part.name)=="body":
+                shell=part.get_surface_override_material(0) as StandardMaterial3D
+        check(model_triangles==(640 if lod==8 else 520),"stress per-actor geometry budget")
+        check(shell!=null and shell.albedo_texture==null and shell.roughness_texture==null,"no hero textures in tactical fleet")
+        if shell!=null:
+            check(not materials.has(shell),"actor-local damage material")
+            materials[shell]=true
+        triangles+=model_triangles
+        check(actor.find_children("Identity*","MeshInstance3D",true,false).is_empty(),"no inspection decals in tactical fleet")
+    for i in range(8):
+        check(not board.has_node("Unidad3D_hidden_stress_%d"%i) and not board.has_node("Unidad3D_dead_stress_%d"%i),"stress fog and dead actors not allocated")
+    check(meshes.size()==12 and materials.size()==32,"12 shared tactical meshes and 32 independent shell materials")
+    check(triangles==17600,"32 drone main-mesh triangle budget")
+    check(state==prior,"stress factory leaves authoritative state untouched")
+    board.free()
+
 func _run()->void:
     check(Models.ROLES.find("missile_boat")==24 and Models.ROLES.find("submarine")==25 and Models.supports("ucav"),"old picker indices unchanged")
     for lod in [6,8,13]:
@@ -132,6 +187,7 @@ func _run()->void:
     check(not board.has_node("Unidad3D_hidden") and not board.has_node("Unidad3D_dead"),"fog/dead allocation forbidden")
     check(state==prior,"no tactical state mutation")
     board.free()
+    fleet_budget()
     root.size=Vector2i(1280,720)
     var studio:Control=(load("res://scenes/UnitArtStudioWeb.tscn") as PackedScene).instantiate()
     root.add_child(studio)
