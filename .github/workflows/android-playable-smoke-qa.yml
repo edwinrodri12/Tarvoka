@@ -38,6 +38,9 @@ on:
       - 'scripts/ui/Main.gd'
       - 'scripts/ui/HomeMenu.gd'
       - 'scripts/ui/SettingsHomeScreen.gd'
+      - 'tests/test_display_preferences.gd'
+      - 'tools/qa/android_sound_touch_trial.py'
+      - 'tools/qa/test_android_sound_touch_trial.py'
       - 'scripts/audio/**'
       - 'tools/bake_sfx_bank.gd'
       - 'tools/audit_sfx_pack.py'
@@ -122,6 +125,7 @@ jobs:
           python3 tools/test_audit_android_studio_boundary.py
           python3 tools/test_audit_sfx_pack.py
           python3 tools/test_audit_sfx_apk_receipt.py
+          python3 tools/qa/test_android_sound_touch_trial.py
       - name: Export actual playable Main scene to isolated x86_64 package
         shell: bash
         env:
