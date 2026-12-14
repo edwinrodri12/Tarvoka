@@ -28,7 +28,7 @@ static func public_model(scene:Node3D,id:String)->Node3D:
         if not child is Node3D or str(child.name)!="Unidad3D_"+id:
             continue
         var model:Node3D=child
-        if model.is_queued_for_deletion() or not model.visible or model.get_meta("faction",-1) not in [0,1] or model.get_meta("tarvoka_m08_game_role","")!="usv" or model.get_meta("m08_art_revision","")!="1.2" or model.get_meta("m08_lod",-1) not in [6,8] or model.get_meta("m08_damage",-1) not in [0,1,2,3] or not visible_water(scene,model.get_meta("cell")):
+        if model.is_queued_for_deletion() or not model.visible or model.get_meta("faction",-1) not in [0,1] or model.get_meta("tarvoka_m08_game_role","")!="usv" or model.get_meta("m08_art_revision","")!="1.2" or model.get_meta("m08_lod",-1) not in [6,8] or model.get_meta("m08_damage",-1) not in [0,1,2,3] or not model.has_meta("cell") or not visible_water(scene,model.get_meta("cell")):
             return null
         for p in ["Buque","Buque/Impacto","Buque/SensorGiratorio","Buque/Propulsor_-1/Rotor","Buque/Propulsor_1/Rotor","Buque/Dano/Humo","Buque/Dano/Fuego","Estela"]:
             if not model.get_node_or_null(p) is Node3D:
