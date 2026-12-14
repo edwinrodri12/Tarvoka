@@ -50,6 +50,11 @@ on:
       - 'scripts/ui/BastionStudioAdapter.gd'
       - 'scripts/publishing/CampUnifiedStudioAdapterV1.gd.txt'
       - '.github/workflows/sfx-foundation-v1.yml'
+  # Dedicated owner-lifecycle candidate; do not merge or publish from this preview.
+  push:
+    branches: ['qa/sfx-owner-retirement-20261214']
+    paths:
+      - '.github/workflows/sfx-foundation-v1.yml'
   workflow_dispatch:
 concurrency:
   group: sfx-native-${{ github.event.pull_request.number || github.ref }}
