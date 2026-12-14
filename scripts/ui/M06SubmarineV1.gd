@@ -740,6 +740,22 @@ static func build(faction: int=-1,detail: int=13) -> Node3D:
 static func has_model(root: Node3D) -> bool:
     return is_instance_valid(root) and root.get_meta(FLAG,"")==REVISION
 
+# Change only instance-local paint, preserving material textures and damage state.
+static func repaint(root: Node3D,faction: int) -> bool:
+    if not has_model(root) or faction < -1 or faction >= Style.FACTIONS.size():
+        return false
+    var body:=root.get_node("Body")
+    var identity_color: Color=Style.faction_color(faction) if faction>=0 else Color("#8da6b8")
+    for part_name in ["Hull","SailMark_-1","SailMark_1","Identity_-1","Identity_1"]:
+        var part:=body.get_node_or_null(part_name) as MeshInstance3D
+        if part==null:
+            continue
+        var mat:=part.material_override as StandardMaterial3D
+        if mat!=null:
+            mat.albedo_color=identity_color.lerp(Color.WHITE,0.06) if part_name.begins_with("Identity_") else _paint(faction)
+    root.set_meta("m06_faction",faction)
+    return true
+
 # Presentation only. Submerged travel/damage does not change detection rules,
 # HP or map occupancy. A dry inspection rig can still display the animation.
 static func pose(root: Node3D,action: String,progress: float,stage: int) -> bool:

@@ -1,8 +1,8 @@
 name: TARVOKA M06 native submarine candidate
 on:
   push:
-    branches: ['art/m06-submarine-v1-20261213', 'art/m06-surface-v120-20261213', 'art/m06-water-v130-20261213', 'art/m06-consolidated-v140-20261213', 'art/m06-hardware-v141-20261213', 'art/m06-combat-v142-20261213', 'art/m06-consolidated-v143-20261213', 'art/m06-identity-v144-20261213', 'art/m06-label-v145-20261213', 'art/m06-hullpaint-v146-20261213', 'art/m06-consolidated-v147-20261213', 'qa/m06-tactical-readability-20261213', 'art/m06-combat-fx-v150-20261213']
-    paths: ['scripts/ui/M06SubmarineV1.gd','tests/test_m06_submarine_v1.gd','.github/workflows/m06-native-v1.yml']
+    branches: ['art/m06-submarine-v1-20261213', 'art/m06-surface-v120-20261213', 'art/m06-water-v130-20261213', 'art/m06-consolidated-v140-20261213', 'art/m06-hardware-v141-20261213', 'art/m06-combat-v142-20261213', 'art/m06-consolidated-v143-20261213', 'art/m06-identity-v144-20261213', 'art/m06-label-v145-20261213', 'art/m06-hullpaint-v146-20261213', 'art/m06-consolidated-v147-20261213', 'qa/m06-tactical-readability-20261213', 'art/m06-combat-fx-v150-20261213', 'integration/m06-native-tactical-20261213']
+    paths: ['scripts/ui/M06SubmarineV1.gd','tests/test_m06_submarine_v1.gd','tests/test_m06_tactical.gd','scripts/ui/UnitModels3D.gd','scripts/ui/BattleTerrain3D.gd','.github/workflows/m06-native-v1.yml']
   workflow_dispatch:
 concurrency:
   group: m06-native-${{ github.ref }}
@@ -120,6 +120,13 @@ jobs:
           changes['attack_vs_impact']=n
           (p/'audit.json').write_text(json.dumps({'frames':frames,'changed_pixels':changes,'tactical':tactical_report,'pass':True,'release_approved':False},indent=2))
           PY
+      - name: Test shared tactical factory and fleet
+        if: github.ref_name == 'integration/m06-native-tactical-20261213'
+        run: |
+          set -euo pipefail
+          timeout 120s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_m06_tactical.gd 2>&1 | tee build/qa/m06-v1/tactical.log
+          grep -F 'PASS M06 TACTICAL' build/qa/m06-v1/tactical.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/m06-v1/tactical.log; then exit 1; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
