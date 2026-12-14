@@ -1,0 +1,108 @@
+name: TARVOKA unified audio actual Main and campaign candidate
+on:
+  push:
+    branches: ['qa/sfx-unified-actual-main-20261214']
+    paths:
+      - 'tools/assemble_unified_main_audio.py'
+      - 'tests/test_sfx_unified_actual_main.gd'
+      - '.github/workflows/sfx-unified-actual-main.yml'
+permissions:
+  contents: read
+concurrency:
+  group: tarvoka-unified-actual-main
+  cancel-in-progress: false
+jobs:
+  actual-main:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 18
+    env:
+      SFX_SOURCE: '7ffb0a35668de6134fe6293e08c97af65d6cbc40'
+      MUSIC_SOURCE: '178135f3d583a4ee2fd8af66cc1629b800cc222e'
+      REFERENCE_SOURCE: 'a25feea19ccf9b7a119036c82c86d93fe8b4f0a4'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SFX_SOURCE }}
+          path: sfx-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.MUSIC_SOURCE }}
+          path: music-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REFERENCE_SOURCE }}
+          path: reference-source
+          persist-credentials: false
+      - name: Assemble exact actual scene with limited audio changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          p="$RUNNER_TEMP/unified-main"
+          mkdir -p "$p/receipts"
+          test "$(git -C sfx-source rev-parse HEAD)" = "$SFX_SOURCE"
+          git -C sfx-source archive HEAD | tar -xf - -C "$p"
+          # Hash all original tracked file bytes, including board/rig assets.
+          (cd "$p" && find . -type f ! -path './receipts/*' -print0 | sort -z | xargs -0 sha256sum > receipts/original.sha256)
+          python3 tools/assemble_unified_main_audio.py "$p" music-source reference-source | tee "$p/receipts/assembly.log"
+          cp tests/test_sfx_unified_actual_main.gd "$p/tests/"
+          cp tools/assemble_unified_main_audio.py "$p/receipts/"
+          git rev-parse HEAD > "$p/receipts/qa-source.txt"
+          printf '%s\n' "$SFX_SOURCE" "$MUSIC_SOURCE" "$REFERENCE_SOURCE" > "$p/receipts/input-commits.txt"
+          python3 - <<'PY'
+          import hashlib,os
+          from pathlib import Path
+          p=Path(os.environ['RUNNER_TEMP'])/'unified-main'
+          original={line.split('  ',1)[1].removeprefix('./'):line.split('  ',1)[0] for line in (p/'receipts/original.sha256').read_text().splitlines()}
+          current={str(f.relative_to(p)):hashlib.sha256(f.read_bytes()).hexdigest() for f in p.rglob('*') if f.is_file() and not str(f.relative_to(p)).startswith('receipts/')}
+          allowed=set((p/'receipts/assembled-paths.txt').read_text().splitlines())|{'tests/test_sfx_unified_actual_main.gd'}
+          changes={name for name in original.keys()|current.keys() if original.get(name)!=current.get(name)}
+          assert changes==allowed,(changes-allowed,allowed-changes)
+          assert not original.keys()-current.keys()
+          (p/'receipts/assembled.sha256').write_text(''.join(current[n]+'  '+n+'\n' for n in sorted(allowed)))
+          print('PASS exact assembly change boundary:',len(changes),'paths; unchanged:',len(current)-len(changes))
+          PY
+          (cd "$p" && sha256sum -c receipts/assembled.sha256)
+      - name: Native actual Main settings, tactical receipts and campaign transitions
+        shell: bash
+        run: |
+          set -euo pipefail
+          p="$RUNNER_TEMP/unified-main"
+          curl -fL --retry 3 -o /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          g=/tmp/Godot_v4.3-stable_linux.x86_64
+          chmod +x "$g"
+          export XDG_DATA_HOME="$RUNNER_TEMP/unified-main-user"
+          mkdir -p "$XDG_DATA_HOME"
+          timeout 240s "$g" --headless --path "$p" --editor --import --quit 2>&1 | tee "$p/receipts/import.log"
+          timeout 180s "$g" --headless --path "$p" --script res://tools/bake_sfx_bank.gd 2>&1 | tee "$p/receipts/bake.log"
+          grep -F 'PASS SFX baked resources:' "$p/receipts/bake.log"
+          timeout 150s "$g" --headless --path "$p" --script res://tests/test_sfx_unified_actual_main.gd 2>&1 | tee "$p/receipts/main.log"
+          grep -E 'Unified actual Main: checks=[1-9][0-9]* failures=0' "$p/receipts/main.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|ObjectDB instances leaked' "$p"/receipts/*.log; then exit 1; fi
+          # Original detached Main test remains exactly the same source and
+          # must pass independently with its own isolated user data.
+          export XDG_DATA_HOME="$RUNNER_TEMP/unified-detached-user"
+          mkdir -p "$XDG_DATA_HOME"
+          timeout 150s "$g" --headless --path "$p" --script res://tests/test_display_preferences.gd 2>&1 | tee "$p/receipts/detached.log"
+          grep -F 'PASS persistent audio preferences:' "$p/receipts/detached.log"
+          grep -F 'PASS persistent display preferences:' "$p/receipts/detached.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|ObjectDB instances leaked' "$p/receipts/detached.log"; then exit 1; fi
+          (cd "$p" && sha256sum -c receipts/assembled.sha256)
+          # Persist exact portable source changes, not the generated game.
+          mkdir -p "$p/receipts/source-port"
+          while IFS= read -r name; do
+            mkdir -p "$p/receipts/source-port/$(dirname "$name")"
+            cp "$p/$name" "$p/receipts/source-port/$name"
+          done < "$p/receipts/assembled-paths.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-unified-actual-main-source-and-evidence
+          path: ${{ runner.temp }}/unified-main/receipts/
+          if-no-files-found: warn
+          retention-days: 14
