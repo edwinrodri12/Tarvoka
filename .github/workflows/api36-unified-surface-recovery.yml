@@ -1,0 +1,61 @@
+name: TARVOKA archived unified Surface recovery versus historic black frames
+on:
+  push:
+    branches: ['audit/release-readiness-20261213']
+    paths:
+      - 'tools/audit_api36_unified_surface_recovery.py'
+      - '.github/workflows/api36-unified-surface-recovery.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compare four exact archived resume outcomes and textual chronology
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          git rev-parse HEAD > evidence/source_commit.txt
+          python3 -m pip install Pillow==12.3.0
+          for row in 'old 16664537984' 'combined 16713030913' 'normal 16803009875' 'offline 16806035006'; do
+            read -r name id <<< "$row"
+            curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$RUNNER_TEMP/$name.zip"
+          done
+          python3 -m py_compile tools/audit_api36_unified_surface_recovery.py
+          python3 tools/audit_api36_unified_surface_recovery.py "$RUNNER_TEMP/old.zip" "$RUNNER_TEMP/combined.zip" "$RUNNER_TEMP/normal.zip" "$RUNNER_TEMP/offline.zip" > evidence/unified-surface-recovery.json
+          PYTHONPATH=tools python3 - "$RUNNER_TEMP" <<'PY' | tee evidence/negative-tests.txt
+          import json,sys,zipfile
+          from pathlib import Path
+          import audit_api36_unified_surface_recovery as a
+          p=Path(sys.argv[1]);r=json.loads(Path("evidence/unified-surface-recovery.json").read_text())
+          assert [x["phase"] for x in r["trials"]]==["after_resume","after_resume","pause_to_stop","stop_to_resume"]
+          assert [x["recovered"] for x in r["trials"]]==[False,False,True,True]
+          assert not r["causal_inference"] and not r["production_approved"]
+          def reject(name,fn):
+              try:fn()
+              except ValueError as e:print("PASS reject",name,str(e))
+              else:raise AssertionError(name)
+          reject("swapped archive",lambda:a.inspect(p/"offline.zip",a.PINS[2]))
+          bad=p/"mutated.zip";bad.write_bytes((p/"normal.zip").read_bytes()+b"x")
+          reject("mutated archive",lambda:a.inspect(bad,a.PINS[2]))
+          with zipfile.ZipFile(p/"normal.zip") as z:log=z.read("android/final-logcat.txt").decode()
+          reject("wrong PID",lambda:a.timeline(log,"1"))
+          reject("removed queue abandonment",lambda:a.timeline(log.replace("BufferQueue has been abandoned","removed"),"3858"))
+          PY
+          sha256sum tools/audit_api36_unified_surface_recovery.py .github/workflows/api36-unified-surface-recovery.yml > evidence/source.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unified-surface-recovery
+          path: evidence/
+          retention-days: 14
