@@ -586,3 +586,18 @@ La compatibilidad de metadatos, el éxito del pipeline y la verificación de
 firma no prueban por sí solos que Android acepte la actualización ni que
 se conserven los datos. No marcar estos requisitos como aprobados hasta
 contar con evidencia física.
+
+### 14 diciembre 2026 — Android API36 / M06: auditoría estática del APK exacto
+
+Punto de partida: main `66acf4a7a2bd46bf085473af66abae6e07bab840`, sin modificaciones en main. Candidato de interfaz y Back `12089d35dac479dfd7ccda359397281dc0862682`, árbol `cc698a9f216222c613ca6cb9d3bf7f634ea9dcd0`, build de 49388964536 completado correctamente. Runtime de esa misma ejecución todavía en cola en el último control; no se declara aprobado.
+
+Revisión local independiente de tres archivos reales de Actions, SHA256 exterior exacto, entradas únicas, CRC completo:
+- 16809955760: 7 entradas, `6b4f662ad091333dbf1bb5bc327c9eac2adfcc7da6134188e1ba66e4c4a473d6`.
+- 16809291285: 19 entradas, `a8d40b1bb8baf96cc5cf3e3bed01ff816a9f135072c495f3daf60093854939e2`.
+- Baseline de menús estables 16807760198: 8 entradas, `f1d6a5c03b706e3c870fc2cc6f3e30584dca84a75f45b3a5657b422a321c7feb`.
+
+APK M06 exacto 37.552.015 bytes, 1421 entradas ZIP, SHA256 `7409aba0e034245fd0168ef7bafc4bc31ec1a08a5c1874aff383772d40c3a643`. Recalculadas las firmas RSA v2 y v3 y el digest de contenido por bloques SHA256 `19713e01b7baff39a7b3ad4c3ca75778abd4df3554e40288f3d0f9ff3a356570`; certificado desechable `eb394b2031bf3e8fc2a9c71b5e6a2b1b687abe27b521fdd03f8f6980844d3df1`. No se afirma confianza comercial, actualización compatible ni aprobación de firma de producción. Dos bibliotecas x86_64 idénticas byte a byte al baseline; tres DEX con SHA1 y Adler32 internos válidos. Clase única TarvokaSafeInsets en classes3.dex, SHA256 `bcba89d6204e6735e746f31abc5dcd7f180bb05d4fdbdeaf31d4b8cfaf924f2a`, constructor público y métodos getPluginName/requestSnapshot ejecutables, anotación runtime UsedByGodot presente. Sin fuente Java ni assets/tests. Referencias battle/pending: todos los estados y todos los puntos idénticos al baseline.
+
+Nuevo auditor de manifiesto AXML real sin SDK `tools/qa/audit_api36_manifest.py` (commit 6f8f177830b10e3dfdfd1fa4a5173acbfa0c8e08, blob bffcc277372c4bc0c938fc6095cdb68d756b11ec). Manifiesto binario SHA256 `d15e90fa32c5b47a19e38bf83b3dc42afec183e34cca7dcf4cc8fb073e0defa0`: paquete .playableqa, target36, debug, cero permisos, actividad y registro de adaptador correctos. Pruebas `tools/qa/test_audit_api36_manifest.py` (0ef24bd17cad8c6b6b6c7769bf5dd964b1dcc638, blob 324de2018a812c8b4aba8a59c8577e665ebdaee6): ocho métodos en Python normal y optimizado, 16 ejecuciones PASS sobre APK real y mutaciones; dos casos de política usan nodos simulados (permiso y registro duplicado), no APK instalado. Ambos blobs cotejados con los archivos locales efectivamente ejecutados. Reproducción CI sin recompilar en 85d6f36398974368cafaf5e42156a42d2468bb33, aún sin resultado al publicar esta entrada.
+
+Ramas concurrentes propias preservadas: 49389859404 (lease Java), 49390504197 (APK con rutas reales y lease), 49391492905 (instalador transaccional), 49391951648 (composición Home/Command/Back). Todas en cola al último control. El fallo histórico 49388143271 queda registrado: exigía un recibo Back de una rama sin esa prueba. No se modifica ni se relabela el resultado. Próximo paso: obtener y comprobar los resultados exactos, diagnosticar fallos si aparecen y certificar comportamiento en emulador antes de integrar cambios. No hay certificación física ARM64 ni de Google Play.
