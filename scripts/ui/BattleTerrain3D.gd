@@ -42,6 +42,7 @@ const PatrolActions = preload("res://scripts/ui/PatrolBattleActionsV1.gd")
 const M02Actions = preload("res://scripts/ui/M02BattleActionsV1.gd")
 const M02Art = preload("res://scripts/ui/M02MissileBoatV1.gd")
 const LandingArt = preload("res://scripts/ui/M07LandingShipV1.gd")
+const SurfaceDroneArt = preload("res://scripts/ui/M08SurfaceDroneV1.gd")
 const CorvetteArt = preload("res://scripts/ui/M03CorvetteV1.gd")
 const FactionIdentity = preload("res://scripts/ui/FactionIdentity.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
@@ -1748,6 +1749,8 @@ static func _make_units(parent: Node3D,state: Dictionary,
     var m02_lod8 := 0
     var landing_visible := 0
     var landing_lod8 := 0
+    var usv_visible := 0
+    var usv_lod8 := 0
     var corvette_visible := 0
     var corvette_lod8 := 0
     var patrol_primitives: Dictionary={}
@@ -1886,6 +1889,24 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 var hp: int=int(unit.get("hp",0))
                 var stage: int=0 if hp>=9 else (1 if hp>=6 else (2 if hp>=3 else 3))
                 CorvetteArt.set_damage(model,stage)
+        elif role=="usv":
+            # Visual-only replacement for the existing USV fallback disc.
+            # Visibility and positive HP are checked before model allocation.
+            var drone_faction:int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
+            if drone_faction<0:
+                drone_faction=faction
+            var drone_level:int=8 if usv_lod8<MAX_DETAILED_UNITS else 6
+            model=SurfaceDroneArt.build(drone_faction,drone_level)
+            if model!=null:
+                usv_visible+=1
+                if drone_level==8:
+                    usv_lod8+=1
+                model.set_meta("tarvoka_m08_game_role","usv")
+                model.set_meta("tarvoka_m08_visual_faction",drone_faction)
+                # Compact silhouette is smaller than the patrol/landing ships.
+                model.scale=Vector3.ONE*.72
+                var drone_hp:int=int(unit.get("hp",0))
+                SurfaceDroneArt.set_damage(model,0 if drone_hp>=3 else (1 if drone_hp==2 else 3))
         elif role=="landing_ship":
             # Existing M07 game role, not a new unit or a cargo implementation.
             # Preserve the same authored ship at both tactical detail levels.
@@ -2005,6 +2026,8 @@ static func _make_units(parent: Node3D,state: Dictionary,
             altitude=-0.04
         if role=="missile_boat" and M02Art.has_model(model):
             altitude=-0.02
+        if role=="usv" and model.has_meta("m08_art_revision"):
+            altitude=0.0
         model.position = world_at(cell)+Vector3(0,height_at(cells,cell)+altitude,0)
         if role=="missile_boat" and M02Art.has_model(model):
             model.set_meta("m02_rest_position",model.position)
@@ -2033,6 +2056,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
         "patrol_visible":patrol_visible,"patrol_lod8":patrol_lod8,
         "m02_visible":m02_visible,"m02_lod8":m02_lod8,
         "m07_visible":landing_visible,"m07_lod8":landing_lod8,
+        "m08_visible":usv_visible,"m08_lod8":usv_lod8,
         "m03_visible":corvette_visible,"m03_lod8":corvette_lod8,
         "patrol_primitive_instances":patrol_primitive_instances,
         "patrol_primitive_unique":patrol_primitives.size(),
