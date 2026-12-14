@@ -1,0 +1,8 @@
+# M06 — submarino original TARVOKA V1.0.0
+Fecha 2026-12-13. Nueva unidad seleccionada del catálogo y UnitFamilies.ACTIVE: M06 se conserva como familia diferenciada, M04 queda como variante propuesta de M03; M08 y A06 tienen PR activos. No se encontró rama M06 ni modelo en el catálogo actual del Studio. Candidato exclusivamente artístico, basado en main 30b281e6d0069adcd54ec9e3dc5df831d3518bb2. M02 V1.4.6 cerrado artísticamente con aprobación condicional del usuario, PR 1781 aún pendiente de WebGL corregido (run 49198233018); publicación anterior 49175335763 falló en D2, mismo punto que V1.4.6 antes de corrección. No se sustituye main ni se omiten gates.
+
+## Primera implementación
+Casco elíptico cerrado con normales analíticas y perfiles curvos, vela con tapa, mástil, aletas integradas y carenado de popa; geometría compartida por LOD6/8/13, ocho facciones y neutro, materiales opacos, placas de inspección. Poses deterministas movimiento, inmersión, emersión, impacto, hundimiento y D0–D4. Solo representación; no implementar detección, movimiento naval, estadísticas, sonar, ataque o mecánica nueva desde un documento de diseño. No se afirma integración en factory, juego o visor.
+
+## Evidencia y reanudación
+Prueba nativa verifica mallas ArrayMesh cerradas sin degenerados, paridad de 27 variantes, poses finitas, restauración y capturas reales de seis vistas, nueve variantes, cinco acciones, cuatro daños y restauración (25 PNG). Auditor raster comprueba cambios reales y SHA. Aún no ejecutado al crear el candidato. Revisar primer resultado, corregir defectos, contrastar con Bastion y continuar integración únicamente cuando estén aprobadas las especificaciones reales. M02 PR1781 mantiene sus propios gates.
