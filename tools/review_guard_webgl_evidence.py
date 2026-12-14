@@ -135,8 +135,8 @@ SCOPED_OPTIONAL_LINKS = {
 }
 
 
-NAVAL_OPTIONAL_LINKS = {'m08_revision':'?unidad=m08', 'm04_revision':'?unidad=m04'}
-NAVAL_SCOPE_ALIASES = {'m08_revision':('m08','usv'), 'm04_revision':('m04','frigate','fragata')}
+NAVAL_OPTIONAL_LINKS = {'m08_revision':'?unidad=m08', 'm04_revision':'?unidad=m04', 'm06_revision':'?unidad=m06'}
+NAVAL_SCOPE_ALIASES = {'m08_revision':('m08','usv'), 'm04_revision':('m04','frigate','fragata'), 'm06_revision':('m06','submarine','submarino')}
 
 
 def audit_scope_matrix(manifest, matrix):

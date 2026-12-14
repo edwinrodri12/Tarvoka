@@ -198,8 +198,13 @@ class EvidenceTest(unittest.TestCase):
         def matrix(aliases):
             return [{'alias':alias,'width':w,'height':h,'destinations':19,'roundtrips':2,'sniper_links':1}
                     for alias in aliases for w,h in ((1280,720),(844,390))]
-        for manifest, aliases in (({},base),({'m08_revision':'V1.5'},base+('m08','usv')),
-                                   ({'m08_revision':'V1.5','m04_revision':'V1.3'},base+('m08','usv','m04','frigate','fragata'))):
+        from itertools import product
+        capabilities = [('m08_revision','V1.5',('m08','usv')),
+                        ('m04_revision','V1.3',('m04','frigate','fragata')),
+                        ('m06_revision','1.5.3',('m06','submarine','submarino'))]
+        for enabled in product((False,True), repeat=len(capabilities)):
+            manifest = {key:revision for (key,revision,_),on in zip(capabilities,enabled) if on}
+            aliases = base + tuple(alias for (_,_,items),on in zip(capabilities,enabled) if on for alias in items)
             proof=matrix(aliases)
             audit.audit_scope_matrix(manifest,proof)
             self.assertRaisesRegex(ValueError,'incomplete navigation scope matrix',audit.audit_scope_matrix,manifest,proof[:-1])
@@ -209,7 +214,7 @@ class EvidenceTest(unittest.TestCase):
         self.assertRaisesRegex(ValueError,'invalid naval scope capability',audit.audit_scope_matrix,{'m08_revision':''},matrix(base))
     def test_naval_advertised_links_are_required(self):
         manifest,matrix,rows=self.scope_fixture()
-        for key,revision,href in (('m08_revision','V1.5','?unidad=m08'),('m04_revision','V1.3','?unidad=m04')):
+        for key,revision,href in (('m08_revision','V1.5','?unidad=m08'),('m04_revision','V1.3','?unidad=m04'),('m06_revision','1.5.3','?unidad=m06')):
             manifest[key]=revision
             self.assertRaisesRegex(ValueError,'missing required',audit.audit_scope_destinations,manifest,matrix,rows)
             for row in rows:

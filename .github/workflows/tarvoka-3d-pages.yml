@@ -11,6 +11,10 @@ on:
       - "scripts/ui/M02BattleActionsV1.gd"
       - "tests/test_m02_shared_studio.gd"
       - "tools/check_m02_studio.cjs"
+      - "scripts/ui/M06SubmarineV1.gd"
+      - "scripts/ui/M06BattleActionsV1.gd"
+      - "tests/test_m06_shared_studio.gd"
+      - "tools/check_m06_studio.cjs"
       - "scripts/ui/A08BomberV1.gd"
       - "scripts/ui/A08InspectionFinishV110.gd"
       - "scripts/ui/A08ExhaustInspectionReview.gd"
@@ -397,6 +401,10 @@ on:
       - "scripts/ui/M02BattleActionsV1.gd"
       - "tests/test_m02_shared_studio.gd"
       - "tools/check_m02_studio.cjs"
+      - "scripts/ui/M06SubmarineV1.gd"
+      - "scripts/ui/M06BattleActionsV1.gd"
+      - "tests/test_m06_shared_studio.gd"
+      - "tools/check_m06_studio.cjs"
       - "scripts/ui/A08BomberV1.gd"
       - "scripts/ui/A08InspectionFinishV110.gd"
       - "scripts/ui/A08ExhaustInspectionReview.gd"
@@ -563,6 +571,7 @@ jobs:
       studio_source: ${{ steps.studio_identity.outputs.source_commit }}
       studio_bundle: ${{ steps.studio_identity.outputs.bundle_sha256 }}
       m02_replay_sha256: ${{ steps.m02_browser.outputs.replay_sha256 }}
+      m06_replay_sha256: ${{ steps.m06_browser.outputs.replay_sha256 }}
       guard_navigation_sha256: ${{ steps.studio_identity.outputs.guard_navigation_sha256 }}
       a07_edition: ${{ steps.studio_identity.outputs.a07_edition }}
       a08_edition: ${{ steps.studio_identity.outputs.a08_edition }}
@@ -732,6 +741,9 @@ jobs:
             cp hq-android-v15/tools/check_m02_studio.cjs hq-android-v15/tools/check_a08_shared_webgl.cjs /tmp/tarvoka-m02-browser/
             sha256sum /tmp/tarvoka-m02-browser/*.cjs > /tmp/tarvoka-m02-browser/tools.sha256
             sha256sum scripts/ui/M02MissileBoatV1.gd scripts/ui/M02BattleActionsV1.gd > /tmp/tarvoka-m02-browser/source.sha256
+          fi
+          if grep -Fq 'res://scripts/ui/M06SubmarineV1.gd' scripts/ui/UnitModels3D.gd; then
+            bash hq-android-v15/tools/m06_webgl_gate.sh prepare
           fi
           # A08 must come from the identical source as its shared factory.
           if grep -Fq "res://scripts/ui/A08BomberV1.gd" scripts/ui/UnitModels3D.gd; then
@@ -1957,7 +1969,9 @@ jobs:
         with:
           ref: ${{ github.workflow_sha }}
           path: retired-slot-source
-          sparse-checkout: scripts/publishing/RetiredBuildingSlotStudioAdapter.gd.txt
+          sparse-checkout: |
+            scripts/publishing/RetiredBuildingSlotStudioAdapter.gd.txt
+            tools/shared_studio_navigation.sh
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: Exclude cancelled power plant and integrate approved drone center at stable index
@@ -1967,6 +1981,11 @@ jobs:
           # Policy follows the workflow revision, even for a historical art PR.
           test -s retired-slot-source/scripts/publishing/RetiredBuildingSlotStudioAdapter.gd.txt
           cp retired-slot-source/scripts/publishing/RetiredBuildingSlotStudioAdapter.gd.txt scripts/ui/PowerPlantStudioAdapterV1.gd
+          test -s retired-slot-source/tools/shared_studio_navigation.sh
+          cp retired-slot-source/tools/shared_studio_navigation.sh /tmp/tarvoka-shared-navigation.sh
+          cmp -s retired-slot-source/tools/shared_studio_navigation.sh /tmp/tarvoka-shared-navigation.sh
+          sha256sum /tmp/tarvoka-shared-navigation.sh > /tmp/tarvoka-shared-navigation.sha256
+          bash -n /tmp/tarvoka-shared-navigation.sh
           rm -rf retired-slot-source
           grep -F 'extends "res://scripts/ui/CivilianCityStudioAdapter.gd"' scripts/ui/PowerPlantStudioAdapterV1.gd
           grep -F 'res://scripts/ui/CivilianCityStudioAdapter.gd' scenes/UnitArtStudioWeb.tscn
@@ -2564,6 +2583,13 @@ jobs:
             timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m02_shared_studio.gd 2>&1 | tee build/qa/m02-browser/assembled-native-studio.log
             if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/m02-browser/assembled-native-studio.log; then exit 1; fi
             grep -F 'PASS M02 SHARED STUDIO:' build/qa/m02-browser/assembled-native-studio.log
+          fi
+          if grep -Fq 'res://scripts/ui/M06SubmarineV1.gd' scripts/ui/UnitModels3D.gd; then
+            sha256sum -c /tmp/tarvoka-m06-browser/native-test.sha256
+            mkdir -p build/qa/m06-browser
+            timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m06_shared_studio.gd 2>&1 | tee build/qa/m06-browser/assembled-native-studio.log
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/m06-browser/assembled-native-studio.log; then exit 1; fi
+            grep -F 'PASS M06 SHARED STUDIO' build/qa/m06-browser/assembled-native-studio.log
           fi
           if [ -s scripts/ui/A08BomberV1.gd ]; then
             timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_shared_studio.gd 2>&1 | tee /tmp/a08-studio-pages.log
@@ -3762,134 +3788,8 @@ jobs:
       - name: Add visible navigation among HQ V12, Battle V8 and G09 V32 studios
         shell: bash
         run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-
-          def add_link(filepath, href, label, tooltip, top=16):
-              html = filepath.read_text(encoding='utf-8')
-              assert html.count('</body>') == 1, filepath
-              link = (
-                  '<nav aria-label="Navegacion TARVOKA Estudio 3D" '
-                  f'style="position:fixed;left:16px;top:{top}px;z-index:1000;'
-                  'font:700 14px system-ui,Arial,sans-serif">'
-                  f'<a href="{href}" title="{tooltip}" '
-                  'style="display:inline-block;padding:12px 16px;'
-                  'border:2px solid #e1c275;border-radius:9px;'
-                  'background:#111d2e;color:#ffe5a0;'
-                  'box-shadow:0 4px 15px #0009;text-decoration:none">'
-                  f'{label}</a></nav>'
-              )
-              filepath.write_text(
-                  html.replace('</body>', link + '\n</body>'),
-                  encoding='utf-8'
-              )
-
-          add_link(Path('build/web/index.html'),
-                   'batalla/', 'BATALLA 3D · MAPAS Y COMBATE',
-                   'Abre el mapa 3D interactivo, terreno y ordenes confirmadas')
-          # G09 V32 now loads natively from the main catalogue and the same
-          # Godot SubViewport as all buildings; /tanque/ stays as archival QA.
-          add_link(Path('build/web/batalla/index.html'),
-                   '../', 'VOLVER AL ESTUDIO · UNIDADES Y EDIFICIOS',
-                   'Volver al Estudio principal con Cuartel General V11')
-          add_link(Path('build/web/batalla/index.html'),
-                   '../tanque/', 'TANQUE G09 V32 · MODELO REAL',
-                   'G09 V32 · revisar movimiento, torreta, disparos, daños e impactos sin APK', 76)
-          add_link(Path('build/web/tanque/index.html'),
-                   '../', 'VOLVER AL ESTUDIO · UNIDADES Y EDIFICIOS',
-                   'Abrir Cuartel General y facciones')
-          add_link(Path('build/web/tanque/index.html'),
-                   '../batalla/', 'BATALLA 3D · MAPAS Y COMBATE',
-                   'Ver terreno y combate en 3D', 76)
-          add_link(Path('build/web/index.html'),
-                   'batalla-g09/', 'BATALLA G09 V32 · JUGABLE',
-                   'Prueba G09 V25 final con LOD invisible: sin cambios de silueta entre distancias', 136)
-          add_link(Path('build/web/batalla/index.html'),
-                   '../batalla-g09/', 'PROBAR G09 V32 EN BATALLA',
-                   'Comprobar mismo diseño V25 al acercar, alejar y activar ECO', 136)
-          add_link(Path('build/web/tanque/index.html'),
-                   '../batalla-g09/', 'G09 V32 · PARTIDA REAL',
-                   'Abrir G09 V25 uniforme en batalla real, incluso en modo ECO', 136)
-          add_link(Path('build/web/batalla-g09/index.html'),
-                   '../', 'ESTUDIO · EDIFICIOS Y UNIDADES',
-                   'Regresar al Estudio TARVOKA')
-          add_link(Path('build/web/batalla-g09/index.html'),
-                   '../batalla/', 'MAPA 3D ACTUAL',
-                   'Volver al visor de terreno avanzado', 76)
-          add_link(Path('build/web/batalla-g09/index.html'),
-                   '../tanque/', 'G09 · REVISIÓN ARTÍSTICA',
-                   'Inspeccionar materiales de tanque V25 y escenarios V26', 136)
-          add_link(Path('build/web/index.html'),
-                   'apc/', 'BASTIÓN P06 V25 · MODELO ACTUAL',
-                   'Bastión V25 con las seis carcasas cerradas y controles de inspección', 196)
-          # Review link opens G16 inside THIS EXACT Godot scene, with a
-          # URL-selected native role, not a second copy of the 3D viewer.
-          add_link(Path('build/web/index.html'),
-                   '?unidad=g16', 'G16 V6 · REVISAR LOGÍSTICA 3D',
-                   'Ver manguera, rueda, facción y animaciones de G16 V6', 256)
-          add_link(Path('build/web/index.html'),
-                   '?unidad=a01', 'A01 V30 FINAL · DRON DE RECONOCIMIENTO',
-                   'Revisar nuevo dron sin armas, sensores y ocho facciones', 316)
-          fighter_source = Path('scripts/ui/UnitModels3D.gd').read_text()
-          if 'fighter_fx_revision' in fighter_source:
-              version = re.search(r'const FIGHTER_CANDIDATE_REVISION: String\s*=\s*"([0-9.]+)"', fighter_source)
-              assert version, 'A07 candidate revision is missing'
-              add_link(Path('build/web/index.html'),
-                       '?unidad=a07', f'A07 V{version.group(1)} · CAZA EN REVISIÓN',
-                       'Inspeccionar el candidato, vuelo, facciones y daños', 376)
-          add_link(Path('build/web/tanque/index.html'),
-                   '../apc/', 'BASTIÓN P06 V25 · ACTUAL',
-                   'Inspeccionar Bastión V25 sin alterar G09 V32', 196)
-          add_link(Path('build/web/batalla/index.html'),
-                   '../apc/', 'BASTIÓN P06 V25 · MODELO ACTUAL',
-                   'Revisar los seis neumáticos completos y sus daños', 196)
-          add_link(Path('build/web/apc/index.html'),
-                   '../', 'ESTUDIO CENTRAL · BASTIÓN P06 V25',
-                   'Volver al Estudio TARVOKA con Bastión V25')
-          add_link(Path('build/web/apc/index.html'),
-                   '../tanque/', 'TANQUE G09 V32 · FINAL',
-                   'Inspeccionar el tanque terminado', 76)
-          add_link(Path('build/web/apc/index.html'),
-                   '../batalla/', 'MAPA Y BATALLA 3D',
-                   'Abrir el entorno y mapa de batalla', 136)
-          PY
-          if test -s /tmp/tarvoka-guard-navigation.py; then
-            python3 /tmp/tarvoka-guard-navigation.py build/web/index.html
-          fi
-          grep -q 'BATALLA 3D' build/web/index.html
-          grep -q 'VOLVER AL ESTUDIO' build/web/batalla/index.html
-          # The G09 V32 is now selected natively inside the main Godot
-          # catalogue; no standalone-tank link is required on the homepage.
-          grep -q 'PASS UNIFIED STUDIO NAVIGATION:' /tmp/unified-menu-smoke.log
-          grep -q 'TankTrackAlignmentV31.apply' scripts/ui/UnitModels3D.gd
-          grep -q 'VOLVER AL ESTUDIO' build/web/tanque/index.html
-          grep -q 'BATALLA 3D' build/web/tanque/index.html
-          grep -q 'BATALLA G09 V32' build/web/index.html
-          grep -q 'G09 V32' build/web/batalla/index.html
-          grep -q 'G09 V32' build/web/tanque/index.html
-          grep -q 'ESTUDIO' build/web/batalla-g09/index.html
-          grep -q 'MAPA 3D ACTUAL' build/web/batalla-g09/index.html
-          grep -q 'BASTIÓN P06 V25 · MODELO ACTUAL' build/web/index.html
-          grep -Fq 'href="?unidad=g16"' build/web/index.html
-          grep -Fq 'href="?unidad=a01"' build/web/index.html
-          grep -Fq 'A01 V30 FINAL · DRON DE RECONOCIMIENTO' build/web/index.html
-          if grep -Fq 'fighter_fx_revision' scripts/ui/UnitModels3D.gd; then
-            grep -Fq 'href="?unidad=a07"' build/web/index.html
-            grep -Eq 'A07 V[0-9.]+ · CAZA EN REVISIÓN' build/web/index.html
-          fi
-          grep -Fq 'G16 V6 · REVISAR LOGÍSTICA 3D' build/web/index.html
-          grep -Fq "URLSearchParams(window.location.search)" scripts/ui/BastionStudioAdapter.gd
-          grep -Fq 'G16ServiceV6.has_model(model_root)' scripts/ui/BastionStudioAdapter.gd
-          grep -q 'BASTIÓN P06 V25 · ACTUAL' build/web/tanque/index.html
-          grep -q 'TANQUE G09 V32' build/web/apc/index.html
-          grep -q 'ESTUDIO CENTRAL · BASTIÓN P06 V25' build/web/apc/index.html
-          grep -q 'tarvoka-apc-build' build/web/apc/index.html
-          cmp -s build/web/index.pck build/web/apc/index.pck
-          cmp -s build/web/index.js build/web/apc/index.js
-          cmp -s build/web/index.wasm build/web/apc/index.wasm
-          touch build/web/.nojekyll
+          sha256sum -c /tmp/tarvoka-shared-navigation.sha256
+          bash /tmp/tarvoka-shared-navigation.sh
 
       - name: Upload downloadable native TARVOKA Studio preview for infantry review
         if: github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'feat/infantry-v2-in-one-studio-20261120' || github.event.pull_request.head.ref == 'feat/infantry-v3-tactical-color-lod-studio-20261120' || github.event.pull_request.head.ref == 'feat/infantry-six-core-camps-20261120')
@@ -4384,6 +4284,23 @@ jobs:
               info['m02_revision'] = m02_revision.group(1)
               info['m02_entry'] = '?unidad=m02'
               info['m02_source_sha256'] = hashlib.sha256(m02_source.read_bytes()).hexdigest()
+          m06_source = Path('scripts/ui/M06SubmarineV1.gd')
+          if m06_source.is_file() and 'res://scripts/ui/M06SubmarineV1.gd' in Path('scripts/ui/UnitModels3D.gd').read_text():
+              m06_revision = re.search(r'const REVISION: String = "([0-9.]+)"', m06_source.read_text())
+              assert m06_revision and 'func _m06_web_snapshot()' in Path('scripts/ui/BastionStudioAdapter.gd').read_text()
+              recorded = Path('/tmp/tarvoka-m06-browser/source.sha256').read_text().splitlines()
+              combat_source=Path('scripts/ui/M06BattleActionsV1.gd')
+              if 'res://scripts/ui/M06BattleActionsV1.gd' in Path('scripts/ui/BattleTerrain3D.gd').read_text():
+                  assert len(recorded) == 2 and combat_source.is_file()
+                  combat_digest=hashlib.sha256(combat_source.read_bytes()).hexdigest()
+                  assert recorded[1].split()[0] == combat_digest
+                  info['m06_combat_source_sha256'] = combat_digest
+              else:
+                  assert len(recorded) == 1
+              assert recorded[0].split()[0] == hashlib.sha256(m06_source.read_bytes()).hexdigest()
+              info['m06_revision'] = m06_revision.group(1)
+              info['m06_entry'] = '?unidad=m06'
+              info['m06_source_sha256'] = hashlib.sha256(m06_source.read_bytes()).hexdigest()
           (root / 'studio-version.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
           viewer = root / 'index.html'
           page = viewer.read_text(encoding='utf-8')
@@ -4401,6 +4318,7 @@ jobs:
               + (' · <a style="color:inherit" href="?unidad=m08" aria-label="Revisar M08 dron naval en el mismo visor">M08 Dron naval ' + html.escape(info['m08_revision']) + '</a>' if 'm08_revision' in info else '')
               + (' · <a style="color:inherit" href="?unidad=m04">M04 Fragata V1.3</a>' if 'm04_revision' in info else '')
               + (' · <a style="color:inherit" href="?unidad=m02" aria-label="Revisar M02 lancha misilera en el mismo visor">M02 Lancha V' + html.escape(info['m02_revision']) + '</a>' if 'm02_revision' in info else '')
+              + (' · <a style="color:inherit" href="?unidad=m06" aria-label="Revisar M06 submarino en el mismo visor">M06 Submarino V' + html.escape(info['m06_revision']) + '</a>' if 'm06_revision' in info else '')
               + (' · <a style="color:inherit" href="?unidad=m03" aria-label="Revisar M03 corbeta en el mismo visor">M03 Corbeta ' + html.escape(info['m03']) + '</a>' if 'm03' in info else '')
               + (' · <a style="color:inherit" href="?unidad=a07" aria-label="Revisar A07 en el mismo visor">A07 ' + html.escape(info['a07']) + '</a>' if 'a07' in info else '')
               + (' · <a style="color:inherit" href="?unidad=a08" aria-label="Revisar A08 en el mismo visor">A08 ' + html.escape(info['a08']) + '</a>' if 'a08' in info else '')
@@ -4484,7 +4402,7 @@ jobs:
           a02_menu = """<script>
           (() => {
             const alias = (new URLSearchParams(location.search).get('unidad') || '').trim().toLowerCase();
-            if (!['a02','fpv','destroyer','patrol','a07','fighter','caza','a08','bomber','bombardero','medico','infantry_medic','logistico','infantry_logistic','m01','m07','landing_ship','m08','usv','m04','frigate','fragata','m03','corvette','corbeta','francotirador','sniper','infantry_sniper','g05','ingeniero','infantry_engineer'].includes(alias)) return;
+            if (!['m06','submarine','submarino','a02','fpv','destroyer','patrol','a07','fighter','caza','a08','bomber','bombardero','medico','infantry_medic','logistico','infantry_logistic','m01','m07','landing_ship','m08','usv','m04','frigate','fragata','m03','corvette','corbeta','francotirador','sniper','infantry_sniper','g05','ingeniero','infantry_engineer'].includes(alias)) return;
             const navs = [...document.querySelectorAll('nav[aria-label="Navegacion TARVOKA Estudio 3D"]')];
             const badge = document.getElementById('tarvoka-engineer-build');
             if (!badge || !navs.length) return;
@@ -5055,6 +4973,7 @@ jobs:
               const aliases=['francotirador','sniper','a08','medico','logistico','g05','m07','g01','guardia'];
               if(manifest.m08_revision)aliases.push('m08','usv');
               if(manifest.m04_revision)aliases.push('m04','frigate','fragata');
+              if(manifest.m06_revision)aliases.push('m06','submarine','submarino');
               for(const alias of aliases){
                 const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1,isMobile:mobile,hasTouch:mobile});
                 try{
@@ -6295,6 +6214,38 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+      - name: Verify M06 in the exact shared WebGL package before publication
+        id: m06_browser
+        shell: bash
+        env:
+          EXPECTED_SOURCE: ${{ steps.studio_identity.outputs.source_commit }}
+          EXPECTED_BUNDLE: ${{ steps.studio_identity.outputs.bundle_sha256 }}
+          M06_STUDIO_BASE: http://127.0.0.1:8146/
+        run: |
+          if grep -Fq 'res://scripts/ui/M06SubmarineV1.gd' scripts/ui/UnitModels3D.gd; then
+            test -s /tmp/tarvoka-m06-browser/m06_webgl_gate.sh
+            sha256sum -c /tmp/tarvoka-m06-browser/tools.sha256
+            bash /tmp/tarvoka-m06-browser/m06_webgl_gate.sh pre
+          elif grep -Fq '"m06_revision"' build/web/studio-version.json; then
+            exit 1
+          fi
+      - name: Archive exact M06 browser auditor for public replay
+        if: steps.m06_browser.outputs.replay_sha256 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-m06-webgl-replay
+          path: build/qa/m06-replay/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Archive M06 real shared viewer evidence
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-m06-shared-webgl
+          path: build/qa/m06-browser/
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Verify M02 in the exact shared WebGL package before publication
         id: m02_browser
         shell: bash
@@ -7231,5 +7182,36 @@ jobs:
         with:
           name: tarvoka-m02-public-studio-confirmation
           path: /tmp/m02-public-evidence/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Retrieve exact tested M06 auditor and manifest
+        if: needs.build.outputs.m06_replay_sha256 != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-m06-webgl-replay
+          path: /tmp/m06-tested
+      - name: Confirm M06 in actual PUBLIC shared Godot Studio
+        id: m06_public
+        if: needs.build.outputs.m06_replay_sha256 != ''
+        shell: bash
+        env:
+          EXPECTED_SOURCE: ${{ needs.build.outputs.studio_source }}
+          EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
+          EXPECTED_REPLAY: ${{ needs.build.outputs.m06_replay_sha256 }}
+          M06_STUDIO_BASE: https://edwinrodri12.github.io/Tarvoka/
+          M06_MANIFEST: /tmp/m06-tested/studio-version.json
+          M06_EVIDENCE_DIR: /tmp/m06-public-evidence
+        run: |
+          set -euo pipefail
+          test "$(sha256sum /tmp/m06-tested/SHA256SUMS | cut -d' ' -f1)" = "$EXPECTED_REPLAY"
+          (cd /tmp/m06-tested && sha256sum -c SHA256SUMS)
+          bash /tmp/m06-tested/m06_webgl_gate.sh public
+      - name: Archive actual PUBLIC M06 desktop and touch evidence
+        if: always() && steps.m06_public.outcome != 'skipped' && needs.build.outputs.m06_replay_sha256 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-m06-public-studio-confirmation
+          path: /tmp/m06-public-evidence/
           if-no-files-found: error
           retention-days: 14
