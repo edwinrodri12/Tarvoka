@@ -60,7 +60,8 @@ func framing(studio:Control,actor:Node3D)->void:
         await process_frame
         # Resize signal owns the update; do not call a private camera fix.
         var aspect:float=float(dimensions.x)/float(dimensions.y)
-        var expected:float=maxf(5.5,6.7/maxf(0.1,aspect))*(aspect if cam.keep_aspect==Camera3D.KEEP_WIDTH else 1.0)
+        var envelope:float=lerpf(7.1,6.7,smoothstep(0.60,1.0,aspect))
+        var expected:float=maxf(5.5,envelope/maxf(0.1,aspect))*(aspect if cam.keep_aspect==Camera3D.KEEP_WIDTH else 1.0)
         check(is_equal_approx(cam.size,expected),"actual resize reframe")
         var fixed_size:float=cam.size
         for yaw in [old_yaw,-32.0,0.0,45.0,90.0,135.0,180.0,225.0,270.0,315.0]:
