@@ -2005,6 +2005,7 @@ func _refresh_from_board(preserve_camera_gesture: bool = false) -> void:
             carried_m02=m02_controller.take_wrecks(_state_snapshot,_current_state())
     var carried_m07: Array[Dictionary]=_carry_m07_refresh_wrecks(_current_state())
     var carried_m03:Array[Dictionary]=CorvetteReceipts.carry(_scene,_state_snapshot,_current_state())
+    var carried_m08:Array[Dictionary]=SurfaceDroneReceipts.carry(_scene,_state_snapshot,_current_state())
     var carried_a08: Array[Dictionary]=_carry_a08_refresh_wrecks(_current_state())
     var focus: Vector3 = _look_at
     var azimuth: float = _yaw
@@ -2022,6 +2023,7 @@ func _refresh_from_board(preserve_camera_gesture: bool = false) -> void:
         _resume_m02_wrecks(carried_m02)
         _adopt_m07_wrecks(carried_m07)
         CorvetteReceipts.adopt(null,carried_m03,Terrain.CELL)
+        SurfaceDroneReceipts.adopt_carried(null,carried_m08,Terrain.CELL)
         _adopt_a08_public_wrecks(carried_a08)
         return
     _look_at = focus
@@ -2044,6 +2046,7 @@ func _refresh_from_board(preserve_camera_gesture: bool = false) -> void:
     _resume_m02_wrecks(carried_m02)
     _adopt_m07_wrecks(carried_m07)
     CorvetteReceipts.adopt(_scene,carried_m03,Terrain.CELL)
+    SurfaceDroneReceipts.adopt_carried(_scene,carried_m08,Terrain.CELL)
     _adopt_a08_public_wrecks(carried_a08)
     _update_order_ui()
 
