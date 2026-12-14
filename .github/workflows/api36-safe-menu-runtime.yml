@@ -1,0 +1,350 @@
+name: TARVOKA actual safe menu routes and consolidated tactical API36 proof
+on:
+  push:
+    branches: ['qa/api36-safe-menu-runtime-20261214']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: api36-safe-menu-runtime
+  cancel-in-progress: false
+jobs:
+  build-once:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Pin original game source and exact baseline archive
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          origin_sha=de497a6266027be60e29aaee766c40cb16189fda
+          mkdir -p "$RUNNER_TEMP/nav-baseline" artifacts/android_playable
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16717616937/zip" -o "$RUNNER_TEMP/nav-baseline.zip"
+          printf '%s  %s\n' bb9a37733197ce8b7a228c13d66d9bfc7aac3227fa76beab80dbe2ea2a02f0bf "$RUNNER_TEMP/nav-baseline.zip" | sha256sum -c -
+          unzip -tq "$RUNNER_TEMP/nav-baseline.zip"
+          unzip -q "$RUNNER_TEMP/nav-baseline.zip" -d "$RUNNER_TEMP/nav-baseline"
+          test "$(cat "$RUNNER_TEMP/nav-baseline/source_commit.txt")" = "$origin_sha"
+          (cd "$RUNNER_TEMP/nav-baseline" && sha256sum -c apk.sha256 && sha256sum -c pending-reference.sha256 && sha256sum -c battle-reference.sha256)
+          git worktree add --detach "$RUNNER_TEMP/nav-original" "$origin_sha"
+          python3 "$RUNNER_TEMP/nav-original/tools/qa/android_source_manifest.py" verify "$RUNNER_TEMP/nav-baseline/main-source.sha256" --root "$RUNNER_TEMP/nav-original"
+          git diff --name-only 276513c049cc69fc052e287a032145b5cfaacff4 HEAD > artifacts/android_playable/nav-source-delta.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          allowed = set([".github/workflows/api36-safe-menu-content.yml",".github/workflows/api36-safe-menu-runtime.yml","scripts/ui/ArsenalHomeScreen.gd","scripts/ui/CreditsHomeScreen.gd","scripts/ui/FactionSelection.gd","scripts/ui/HomeMenu.gd","scripts/ui/Main.gd","scripts/ui/MenuSafeLayout.gd","scripts/ui/SavedMatchesMenu.gd","scripts/ui/SettingsHomeScreen.gd","scripts/ui/SkirmishSetup.gd","tests/test_android_pending_order_reference.gd","tests/test_mobile_safe_menu_content.gd","tools/qa/android_pending_order_trial.py","tools/qa/android_safe_menu_runtime.py"])
+          actual = set(Path('artifacts/android_playable/nav-source-delta.txt').read_text().splitlines())
+          if actual != allowed:
+              raise SystemExit('Unexpected consolidated delta: '+str(actual ^ allowed))
+          print('PASS exact 15-path menu runtime delta')
+          PY
+          test "$(git hash-object tools/android/TarvokaSafeInsets.java)" = 767135744075240ba8fb858164dd9ecba5699ca1
+          test "$(git hash-object tools/qa/test_safe_insets_java.py)" = 47c17f157e20784401e7ad226a19ca8cd41615c4
+          cp "$RUNNER_TEMP/nav-baseline/source_commit.txt" artifacts/android_playable/nav-original-commit.txt
+      - name: Install Godot 4.3 and Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER="$(command -v sdkmanager)"; fi
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;28.1.13356709"
+          BASE=https://github.com/godotengine/godot-builds/releases/download/4.3-stable
+          mkdir -p /tmp/api36-x86-input
+          cd /tmp/api36-x86-input
+          curl -fsSL --retry 3 "$BASE/SHA512-SUMS.txt" -o SHA512-SUMS.txt
+          for name in Godot_v4.3-stable_linux.x86_64.zip Godot_v4.3-stable_export_templates.tpz; do
+            curl -fsSL --retry 3 "$BASE/$name" -o "$name"
+            line="$(awk -v n="$name" '$2==n || $2=="*"n {print $1"  "n}' SHA512-SUMS.txt)"
+            printf '%s\n' "$line" | sha512sum -c -
+          done
+          unzip -q Godot_v4.3-stable_linux.x86_64.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --version | grep -F '4.3.stable.official.77dcf97d8'
+          unzip -p Godot_v4.3-stable_export_templates.tpz templates/android_source.zip > android_source.zip
+          test -s android_source.zip
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.3.stable" "$HOME/.config/godot"
+          cp android_source.zip "$HOME/.local/share/godot/export_templates/4.3.stable/"
+          printf '%s\n' 4.3.stable > "$HOME/.local/share/godot/export_templates/4.3.stable/version.txt"
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          p=Path.home()/'.config/godot/editor_settings-4.3.tres'
+          p.write_text('[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/java_sdk_path = '+json.dumps(os.environ['JAVA_HOME'])+'\nexport/android/android_sdk_path = '+json.dumps(os.environ['ANDROID_HOME'])+'\n')
+          PY
+          cd "$GITHUB_WORKSPACE"
+          git fetch --no-tags --depth=1 origin 3511a6809193cc6b8f57a8337776ef6498859328
+          git show 3511a6809193cc6b8f57a8337776ef6498859328:tools/prepare_android_api36_lab.py > /tmp/api36-x86-input/prepare_android_api36_lab.py
+          test "$(git hash-object /tmp/api36-x86-input/prepare_android_api36_lab.py)" = b8af77ecd2534c5a32784dd51ceb2840effcdfd2
+      - name: Verify frame evidence fixtures
+        run: |
+          python3 -m pip install Pillow==11.3.0
+          python3 tools/qa/test_check_android_playable_frames.py
+          bash -n tools/qa/android_playable_smoke.sh
+          python3 tools/qa/test_android_playable_host.py
+          python3 tools/qa/test_check_android_menu_transition.py
+          python3 tools/qa/test_android_repeated_host.py
+          python3 tools/qa/test_audit_android_lifecycle_artifacts.py
+          python3 tools/qa/test_android_lifecycle_trace_integrity.py
+          python3 tools/qa/test_android_source_manifest.py
+          python3 tools/qa/test_android_qa_focus.py
+          python3 tools/qa/test_check_android_menu_tap.py
+          python3 tools/qa/test_check_android_menu_identity.py
+          python3 tools/qa/test_check_android_menu_hud_clear.py
+          python3 tools/qa/test_release_audio_lifecycle_contract.py
+          python3 tools/qa/test_android_active_battle_host.py
+          python3 tools/qa/test_audit_android_active_battle.py
+          python3 tools/qa/test_android_battle_network.py
+          python3 tools/qa/test_android_battle_focus.py
+          python3 tools/qa/test_android_pending_back_action.py
+          python3 tools/qa/android_nav_visible_guard.py --self-test
+          python3 tools/qa/test_android_pending_order_host.py
+          python3 tools/qa/test_android_pending_order_audit.py
+          python3 tools/qa/test_android_safe_hud_adapter.py
+          python3 tools/qa/test_android_safe_hud_phase_proof.py
+          python3 tools/qa/test_safe_insets_java.py
+          python3 tools/test_audit_android_studio_boundary.py
+      - name: Export actual playable Main scene to isolated x86_64 package
+        shell: bash
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /tmp/tarvoka-playable-qa.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+        run: |
+          set -euo pipefail
+          mkdir -p build artifacts/android_playable
+          git rev-parse HEAD > artifacts/android_playable/source_commit.txt
+          python3 tools/qa/android_source_manifest.py write artifacts/android_playable/main-source.sha256
+          sha256sum tools/prepare_android_api36_x86.py tools/qa/android_nav_visible_guard.py /tmp/api36-x86-input/prepare_android_api36_lab.py .github/workflows/api36-safe-area-adapter-fixtures.yml .github/workflows/api36-safe-area-consolidated.yml .github/workflows/api36-safe-area-hud-geometry.yml .github/workflows/api36-safe-area-native-adapter.yml .github/workflows/api36-safe-hud-phase-proof.yml .github/workflows/api36-safe-hud-resize.yml .github/workflows/api36-safe-inspection-layout.yml scripts/ui/Battle3DMapView.gd scripts/ui/ImmersiveBattleHud.gd scripts/ui/InspectionCardLayout.gd scripts/ui/Main.gd scripts/ui/MobileSafeRect.gd tests/test_android_pending_order_reference.gd tests/test_mobile_safe_hud_geometry.gd tests/test_mobile_safe_hud_resize.gd tests/test_mobile_safe_inspection_layout.gd tools/android/TarvokaSafeInsets.java tools/install_android_safe_insets_lab.py tools/qa/android_pending_order_trial.py tools/qa/android_safe_hud_phase_proof.py tools/qa/audit_android_safe_hud_runtime.py tools/qa/test_android_safe_hud_adapter.py tools/qa/test_android_safe_hud_phase_proof.py tools/qa/test_safe_insets_java.py .github/workflows/api36-safe-menu-content.yml .github/workflows/api36-safe-menu-runtime.yml scripts/ui/ArsenalHomeScreen.gd scripts/ui/CreditsHomeScreen.gd scripts/ui/FactionSelection.gd scripts/ui/HomeMenu.gd scripts/ui/Main.gd scripts/ui/MenuSafeLayout.gd scripts/ui/SavedMatchesMenu.gd scripts/ui/SettingsHomeScreen.gd scripts/ui/SkirmishSetup.gd tests/test_android_pending_order_reference.gd tests/test_mobile_safe_menu_content.gd tools/qa/android_pending_order_trial.py tools/qa/android_safe_menu_runtime.py > "$RUNNER_TEMP/api36-lab-source.sha256"
+          PYTHONPATH=/tmp/api36-x86-input python3 tools/test_api36_legacy_back.py
+          PYTHONPATH=/tmp/api36-x86-input python3 tools/prepare_android_api36_x86.py prepare --project "$GITHUB_WORKSPACE" --template /tmp/api36-x86-input/android_source.zip --out "$RUNNER_TEMP/api36-preparation.json"
+          python3 tools/install_android_safe_insets_lab.py --project "$GITHUB_WORKSPACE" --out "$RUNNER_TEMP/api36-safe-insets-preparation.json"
+          cp export_presets.cfg "$RUNNER_TEMP/api36-export-presets.cfg"
+          cp android/build/config.gradle "$RUNNER_TEMP/api36-config.gradle"
+          cp android/build/src/com/godot/game/GodotApp.java "$RUNNER_TEMP/api36-back-bridge.java"
+          grep -Fx 'run/main_scene="res://scenes/Main.tscn"' project.godot
+          keytool -genkeypair -keystore /tmp/tarvoka-playable-qa.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 30 -storepass android -keypass android -dname "CN=TARVOKA Playable QA" >/dev/null 2>&1
+          ENGINE=/tmp/Godot_v4.3-stable_linux.x86_64
+          timeout 120s "$ENGINE" --headless --path . --script res://tools/export_unit_atlas.gd
+          timeout 300s "$ENGINE" --headless --editor --path . --import --quit 2>&1 | tee artifacts/android_playable/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' artifacts/android_playable/import.log; then exit 1; fi
+          t=tests/test_mobile_safe_hud_geometry.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$ENGINE" --timeout 100 \
+            --require-receipt "$t" 'PASS safe HUD physical mapping: exact bottom bar, asymmetric cutouts, portrait, nonzero origin and no double subtraction' \
+            --require-receipt "$t" 'PASS safe HUD actual allocated controls: end turn, cancellation, camera, supply, radar, unit and order panels; reversible, no rule or state change' \
+            --require-receipt "$t" 'PASS Main real compact HUD safe rectangle with board margins and unchanged battle' \
+            --require-receipt "$t" 'PASS safe HUD receipt follows visible cancel control without inset changes or rule mutations' \
+            "$t" 2>&1 | tee artifacts/android_playable/safe-hud-headless.log
+          t=tests/test_mobile_safe_hud_resize.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$ENGINE" --timeout 100 \
+            --require-receipt "$t" 'PASS safe HUD parent growth shrink translation and recovery retain bounded actual allocation' \
+            --require-receipt "$t" 'PASS seven compact inset allocations preserve 44px controls and nonoverlap' \
+            --require-receipt "$t" 'PASS safe HUD invalid resize rejection and explicit clear cancel stale deferred layout' \
+            "$t" 2>&1 | tee artifacts/android_playable/safe-resize-headless.log
+          t=tests/test_mobile_safe_inspection_layout.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$ENGINE" --timeout 150 \
+            --require-receipt "$t" 'PASS Main 2D inspection cards use shared safe rect, reachable close and production, restored legacy layout' \
+            --require-receipt "$t" 'PASS live 3D inspection cards and camera shortcuts fit safe rect without resizing map or changing battle' \
+            "$t" 2>&1 | tee artifacts/android_playable/safe-inspection-headless.log
+          t=tests/test_p008_compact_hud.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$ENGINE" --timeout 100 \
+            --require-receipt "$t" 'PASS P0-08 compact HUD accessibility geometry' \
+            "$t" 2>&1 | tee artifacts/android_playable/compact-hud-headless.log
+          t=tests/test_building_info_menu.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$ENGINE" --timeout 100 \
+            --require-receipt "$t" 'PASS BUILDING INFO MENU: city income, allied shop, Android HUD, enemy, close, turn and no automatic purchases' \
+            "$t" 2>&1 | tee artifacts/android_playable/building-menu-headless.log
+          t=tests/test_mobile_safe_menu_content.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$ENGINE" --timeout 120 \
+            --require-receipt "$t" 'PASS eight opaque menus retain full viewport and safe fixed/scroll control geometry at bottom and asymmetric cutouts' \
+            --require-receipt "$t" 'PASS safe menu geometry is idempotent, rejects invalid bounds, restores styles and leaves battle authority unchanged' \
+            "$t" 2>&1 | tee artifacts/android_playable/safe-menu-headless.log
+          python3 -m py_compile tools/qa/android_safe_menu_runtime.py
+          # The native menu suite requires a disposable profile and exact stdout receipts.
+          MENU_TEST=tests/test_official_brand_menus.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$ENGINE" --timeout 150 \
+            --require-receipt "$MENU_TEST" 'PASS opaque navigation visibility: eight full-screen menus suppress tactical layout, overlapping visibility and battle command routes preserved' \
+            --require-receipt "$MENU_TEST" 'PASS command center layering: tactical controls behind command, battle state/process preserved' \
+            --require-receipt "$MENU_TEST" 'PASS official menus profile isolation: production slots confined to temporary player data' \
+            --require-receipt "$MENU_TEST" 'PASS official brand home and save selection: fictional planet icon, functional routes, live scenario preview and safe slots' \
+            --require-receipt "$MENU_TEST" 'PASS Android Back routing: one deferred navigation, cancel-only modals, unchanged battle and save bytes' \
+            "$MENU_TEST" 2>&1 | tee artifacts/android_playable/opaque-navigation-headless.log
+          # Exercise the active five-tab Main, not only detached menu fixtures.
+          AUDIO_BACK_TEST=tests/test_android_audio_back_integration.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$ENGINE" --timeout 150 \
+            --require-receipt "$AUDIO_BACK_TEST" 'PASS Android audio Back integration: active Main, draft discard, save parity, single committed cue and pause/resume' \
+            "$AUDIO_BACK_TEST" 2>&1 | tee artifacts/android_playable/audio-back-headless.log
+          # Generate reference with real Main and isolated user data after
+          # importing the exact checkout; no instrumentation in the APK.
+          # Godot all_resources includes JSON in the project directory.
+          # Keep the generated reference entirely outside res:// until
+          # AFTER export, and explicitly audit the final APK boundary.
+          BATTLE_REFERENCE_DIR=$(mktemp -d "$RUNNER_TEMP/tarvoka-battle-reference.XXXXXX")
+          export TARVOKA_BATTLE_REFERENCE="$BATTLE_REFERENCE_DIR/battle-reference.json"
+          python3 tools/run_isolated_godot_qa.py --godot "$ENGINE" \
+            --timeout 120 --require-receipt tests/test_android_active_battle_reference.gd \
+            'PASS active battle reference: real controls, three legal turns, manual and automatic save parity' \
+            tests/test_android_active_battle_reference.gd | tee artifacts/android_playable/battle-reference.log
+          test -s "$TARVOKA_BATTLE_REFERENCE"
+          export TARVOKA_PENDING_REFERENCE="$BATTLE_REFERENCE_DIR/pending-reference.json"
+          export TARVOKA_QA_SAFE_HUD=1
+          export TARVOKA_QA_SAFE_MENU=1
+          python3 tools/run_isolated_godot_qa.py --godot "$ENGINE" --timeout 100 \
+            --require-receipt tests/test_android_pending_order_reference.gd \
+            'PASS pending order reference: cancellation, two real moves, uncommitted cold reset and save parity' \
+            --require-receipt tests/test_android_pending_order_reference.gd \
+            'PASS native Back legal order: single cancel, selection preserved, all save bytes unchanged' \
+            tests/test_android_pending_order_reference.gd | tee artifacts/android_playable/pending-reference.log
+          test -s "$TARVOKA_PENDING_REFERENCE"
+          cmp "$TARVOKA_BATTLE_REFERENCE" "$RUNNER_TEMP/nav-baseline/battle-reference.json"
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          before=json.loads((Path(os.environ["RUNNER_TEMP"])/"nav-baseline/pending-reference.json").read_text())
+          after=json.loads(Path(os.environ["TARVOKA_PENDING_REFERENCE"]).read_text())
+          assert {k:v for k,v in before.items() if k!="points"}=={k:v for k,v in after.items() if k!="points"}
+          changed={k for k in before["points"] if before["points"][k]!=after["points"][k]}
+          assert "end_initial" in changed and changed<={"end_initial","cancel_a","home","home_cold"},changed
+          assert after["points"]["end_initial"][1]<before["points"]["end_initial"][1]
+          print("PASS original game states and map points; only safe HUD/menu button geometry changed")
+          PY
+          python3 -c 'import sys; from pathlib import Path; sys.path.insert(0,"tools/qa"); import android_pending_order_trial as qa; qa.load_reference(Path(sys.argv[1]))' "$TARVOKA_PENDING_REFERENCE"
+          APK=build/TARVOKA-playable-emulator-qa.apk
+          UNSIGNED=build/TARVOKA-playable-emulator-qa-unsigned.apk
+          timeout 900s "$ENGINE" --headless --path . --export-debug Android "$UNSIGNED" 2>&1 | tee artifacts/android_playable/export.log
+          test -s "$UNSIGNED"
+          SDK="$ANDROID_HOME/build-tools/36.0.0"
+          "$SDK/zipalign" -f 4 "$UNSIGNED" "$RUNNER_TEMP/api36-aligned.apk"
+          "$SDK/apksigner" sign --ks /tmp/tarvoka-playable-qa.keystore --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out "$APK" "$RUNNER_TEMP/api36-aligned.apk"
+          "$SDK/apksigner" verify --verbose --print-certs "$APK" > artifacts/android_playable/api36-signature.txt
+          "$SDK/zipalign" -c 4 "$APK"
+          PYTHONPATH=/tmp/api36-x86-input python3 tools/prepare_android_api36_x86.py verify --apk "$APK" --receipt "$RUNNER_TEMP/api36-preparation.json"
+          if grep -E 'ERROR:|Assertion failed|Parse Error:' artifacts/android_playable/export.log; then exit 1; fi
+          # Godot all_resources can include JSON receipts: move all lab prep evidence
+          # into the checkout only after the APK has been produced and verified.
+          cp "$RUNNER_TEMP"/api36-{lab-source.sha256,preparation.json,export-presets.cfg,config.gradle,back-bridge.java,safe-insets-preparation.json} artifacts/android_playable/
+          # Restore the tracked preset after the isolated x86_64 export.
+          git restore --source=HEAD --worktree -- export_presets.cfg
+          python3 tools/qa/android_source_manifest.py verify artifacts/android_playable/main-source.sha256
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$APK"
+          grep -Fx 'screen/immersive_mode=false' artifacts/android_playable/api36-export-presets.cfg
+          grep -F 'controller.show(android.view.WindowInsets.Type.navigationBars());' artifacts/android_playable/api36-back-bridge.java
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" > artifacts/android_playable/badging.txt
+          grep -F "package: name='com.edwinrodri12.tarvoka.playableqa'" artifacts/android_playable/badging.txt
+          grep -Fx "targetSdkVersion:'36'" artifacts/android_playable/badging.txt
+          grep -Fx "sdkVersion:'21'" artifacts/android_playable/badging.txt
+          grep -Fx 'application-debuggable' artifacts/android_playable/badging.txt
+          if grep -E '^uses-permission' artifacts/android_playable/badging.txt; then exit 1; fi
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump xmltree "$APK" AndroidManifest.xml > artifacts/android_playable/api36-manifest.txt
+          PYTHONPATH=/tmp/api36-x86-input python3 tools/prepare_android_api36_x86.py verify-back-tree --manifest artifacts/android_playable/api36-manifest.txt
+          grep -F "org.godotengine.plugin.v2.TarvokaSafeInsets" artifacts/android_playable/api36-manifest.txt
+          grep -F "com.godot.game.TarvokaSafeInsets" artifacts/android_playable/api36-manifest.txt
+          printf '%s\n' 'x86_64 stock native, API36 behavior only; no ARM64/16KiB or release certification' > artifacts/android_playable/api36-limits.txt
+          unzip -Z1 "$APK" > artifacts/android_playable/entries.txt
+          if grep -F "assets/tools/android/TarvokaSafeInsets.java" artifacts/android_playable/entries.txt; then exit 1; fi
+          grep -Fx 'lib/x86_64/libgodot_android.so' artifacts/android_playable/entries.txt
+          if grep -E '^lib/(arm64-v8a|armeabi-v7a|x86)/' artifacts/android_playable/entries.txt; then exit 1; fi
+          python3 tools/audit_android_studio_boundary.py "$APK" --apk
+          mkdir -p lifecycle-input
+          cp "$TARVOKA_BATTLE_REFERENCE" lifecycle-input/battle-reference.json
+          cp "$TARVOKA_PENDING_REFERENCE" lifecycle-input/pending-reference.json
+          (cd lifecycle-input && sha256sum battle-reference.json > battle-reference.sha256 && sha256sum pending-reference.json > pending-reference.sha256)
+          rm -f "$TARVOKA_BATTLE_REFERENCE" "$TARVOKA_PENDING_REFERENCE"
+          rmdir "$BATTLE_REFERENCE_DIR"
+          sha256sum "$APK" > artifacts/android_playable/apk.sha256
+      - name: Archive one immutable QA APK for actual phase tests
+        run: |
+          set -euo pipefail
+          mkdir -p lifecycle-input
+          cp build/TARVOKA-playable-emulator-qa.apk lifecycle-input/
+          cp artifacts/android_playable/{source_commit.txt,main-source.sha256} lifecycle-input/
+          (cd lifecycle-input && sha256sum TARVOKA-playable-emulator-qa.apk > apk.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: safe-menu-runtime-apk
+          path: lifecycle-input/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: safe-menu-build-evidence
+          path: artifacts/android_playable/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Erase disposable QA key
+        if: always()
+        run: rm -f /tmp/tarvoka-playable-qa.keystore
+
+  edge-game:
+    needs: build-once
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: safe-menu-runtime-apk
+          path: lifecycle-input
+      - name: Verify exact candidate APK, source and reference
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/pending_orders artifacts/api36-device
+          (cd lifecycle-input && sha256sum -c apk.sha256 && sha256sum -c pending-reference.sha256)
+          test "$(cat lifecycle-input/source_commit.txt)" = "$(git rev-parse HEAD)"
+          python3 tools/qa/android_source_manifest.py verify lifecycle-input/main-source.sha256
+          cp lifecycle-input/{source_commit.txt,main-source.sha256,apk.sha256,pending-reference.sha256,pending-reference.json} artifacts/pending_orders/
+          git rev-parse HEAD > artifacts/pending_orders/harness_commit.txt
+          sha256sum tools/qa/android_pending_back_action.py tools/qa/android_pending_order_trial.py tools/qa/audit_android_pending_order.py tools/qa/android_nav_visible_guard.py tools/qa/android_safe_hud_phase_proof.py tools/qa/audit_android_safe_hud_runtime.py tools/qa/android_safe_menu_runtime.py > artifacts/pending_orders/harness.sha256
+          python3 -m pip install Pillow==11.3.0
+          python3 tools/qa/android_nav_visible_guard.py --self-test
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - name: Real pending order and edge gesture with visible navigation bar
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          TARVOKA_QA_EXPECTED_SDK: '36'
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: |
+            set -e
+            adb shell getprop ro.build.version.sdk | tr -d '\r' | tee artifacts/api36-device/sdk.txt | grep -Fx 36
+            adb shell settings get secure navigation_mode | tr -d '\r' | tee artifacts/api36-device/navigation-mode.txt | grep -Fx 2
+            adb shell getprop ro.product.cpu.abilist > artifacts/api36-device/abi.txt
+            adb shell getconf PAGE_SIZE > artifacts/api36-device/page-size.txt
+            python3 tools/qa/android_pending_order_trial.py lifecycle-input/TARVOKA-playable-emulator-qa.apk lifecycle-input/pending-reference.json artifacts/pending_orders/android --cancel-with-edge --expected-sdk 36 --safe-layout-proof --safe-menu-proof
+      - name: Independently replay original game contract, 42 bar and 18 tactical geometry phases
+        run: |
+          set -euo pipefail
+          python3 tools/qa/audit_android_pending_order.py lifecycle-input/TARVOKA-playable-emulator-qa.apk lifecycle-input/pending-reference.json artifacts/pending_orders/android --cancel-with-edge --require-trace --expected-sdk 36 | tee artifacts/pending_orders/archive-replay.json
+          python3 tools/qa/android_nav_visible_guard.py --replay artifacts/pending_orders/android | tee artifacts/pending_orders/nav-visible-replay.json
+          python3 tools/qa/audit_android_safe_hud_runtime.py --root artifacts/pending_orders/android --bars artifacts/pending_orders/nav-visible-replay.json | tee artifacts/pending_orders/safe-hud-runtime.json
+          python3 tools/qa/android_safe_hud_phase_proof.py --root artifacts/pending_orders/android | tee artifacts/pending_orders/safe-hud-phase-replay.json
+          python3 tools/qa/android_safe_menu_runtime.py --root artifacts/pending_orders/android | tee artifacts/pending_orders/safe-menu-replay.json
+          python3 -c 'import json; from pathlib import Path; r=json.loads(Path("artifacts/pending_orders/safe-hud-phase-replay.json").read_text()); assert r["status"]=="PASS" and r["phases"]==18 and r["production_approved"] is False'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: safe-menu-runtime-evidence
+          path: |
+            artifacts/pending_orders/
+            artifacts/api36-device/
+          retention-days: 14

@@ -16,6 +16,7 @@ import android_battle_focus as focus_proof
 import android_nav_visible_guard as nav_visible
 import android_pending_back_action as back_action
 import android_safe_hud_phase_proof as safe_phase
+import android_safe_menu_runtime as menu_proof
 
 POINTS = ("home","end_initial","select_a","preview_a","cancel_a","restage_a",
           "confirm_a","select_b","preview_b","home_cold","unselected_b_dest",
@@ -94,7 +95,8 @@ def settle_install(out,expected_sdk='33'):
     return startup_proof.settle_install(out,qa.PKG,qa.adb,qa.string,time.sleep,expected_sdk)
 
 
-def run(apk,reference,out,*,cancel_with_back=False,edge=False,expected_sdk="33",safe_layout_proof=False):
+def run(apk,reference,out,*,cancel_with_back=False,edge=False,expected_sdk="33",safe_layout_proof=False,safe_menu_proof=False):
+    qa.require(not safe_menu_proof or safe_layout_proof,"Menu proof requires explicit safe API36 trial")
     qa.require(not safe_layout_proof or (edge and cancel_with_back and expected_sdk=="36"),"Safe layout proof requires explicit API36 edge mode")
     qa.require(expected_sdk in ("33","36"),"Invalid expected QA SDK")
     qa.require(not edge or expected_sdk=="36","Edge trial requires exact API36 opt-in")
@@ -160,6 +162,8 @@ def run(apk,reference,out,*,cancel_with_back=False,edge=False,expected_sdk="33",
                 region=back_action.edge_precheck(out,pid,dispatch_focus["windows"],qa.string("logcat","-d","--pid="+pid,"-v","brief"))
             if safe_layout_proof:
                 capture_safe_phase(name,"dispatch",pid,dispatch_focus,action)
+            if safe_menu_proof and name in ("home","home_cold"):
+                menu_proof.capture_entry(out,name,pid,dispatch_focus,action)
             back_action.dispatch(action,qa.adb,qa.pid)
             time.sleep(2)
             (out/(name+"-after.png")).write_bytes(qa.adb("exec-out","screencap","-p"))
@@ -183,6 +187,8 @@ def run(apk,reference,out,*,cancel_with_back=False,edge=False,expected_sdk="33",
         def guard(name,expected):
             checkpoints[name]=unchanged(out,name,expected)
         original=launch("initial")
+        if safe_menu_proof:
+            menu_proof.run_routes(out,original,component)
         home=frame("launch",original)
         tap("home",original)
         frame("battle-initial",original,home,True)
@@ -281,9 +287,10 @@ def main():
     mode.add_argument("--cancel-with-edge",action="store_true",help="One exact system edge swipe on isolated API36 emulator")
     p.add_argument("--expected-sdk",choices=("33","36"),default="33")
     p.add_argument("--safe-layout-proof",action="store_true",help="Require sampled real HUD geometry at tactical action boundaries")
+    p.add_argument("--safe-menu-proof",action="store_true",help="Exercise all eight native opaque menus before the real battle")
     args=p.parse_args()
     try:
-        run(args.apk,args.reference,args.out,cancel_with_back=args.cancel_with_back or args.cancel_with_edge,edge=args.cancel_with_edge,expected_sdk=args.expected_sdk,safe_layout_proof=args.safe_layout_proof)
+        run(args.apk,args.reference,args.out,cancel_with_back=args.cancel_with_back or args.cancel_with_edge,edge=args.cancel_with_edge,expected_sdk=args.expected_sdk,safe_layout_proof=args.safe_layout_proof,safe_menu_proof=args.safe_menu_proof)
     except (OSError,ValueError,RuntimeError,subprocess.SubprocessError,KeyError,TypeError) as exc:
         p.exit(1,"Pending-order trial failed: "+str(exc)+"\n")
 

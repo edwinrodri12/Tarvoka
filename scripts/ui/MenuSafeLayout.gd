@@ -60,3 +60,25 @@ static func clear(screen: Control) -> void:
     if screen.has_method("_reflow"):
         screen.call("_reflow")
     screen.queue_sort()
+
+
+# Read-only actual Control bounds for an opt-in Android QA navigation proof.
+# Offscreen scroll children keep their full allocation but expose their actual
+# clipping rectangle separately; never call a clipped center a valid touch.
+static func rect_array(rect: Rect2) -> Array:
+    return [rect.position.x,rect.position.y,rect.size.x,rect.size.y]
+
+static func target_geometry(button: Variant, screen: Control) -> Dictionary:
+    if not is_instance_valid(button) or not button is BaseButton or not button.is_visible_in_tree():
+        return {}
+    var clip: Rect2 = screen.get_global_rect()
+    var parent: Node = button.get_parent()
+    var scroll := false
+    while parent != null and parent != screen:
+        if parent is ScrollContainer and parent.clip_contents:
+            clip=clip.intersection(parent.get_global_rect())
+            scroll=true
+        parent=parent.get_parent()
+    if parent!=screen or not clip.has_area():
+        return {}
+    return {"rect":rect_array(button.get_global_rect()),"clip":rect_array(clip),"scroll":scroll,"disabled":button.disabled}
