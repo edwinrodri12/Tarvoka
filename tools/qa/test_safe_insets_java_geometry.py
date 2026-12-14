@@ -98,6 +98,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--source',type=Path,required=True)
     p.add_argument('--baseline',type=Path,required=True)
+    p.add_argument('--negative-tests',action='store_true')
     a=p.parse_args()
     raw=a.source.read_bytes(); baseline=a.baseline.read_bytes()
     if blob(raw)!=SOURCE or blob(baseline)!=BASE:
@@ -123,6 +124,23 @@ def main():
         subprocess.run(['javac','--release','8','-d',str(classes),*map(str,sorted(root.rglob('*.java')))],check=True)
         for name in ('SafeInsetsHostTest','SafeInsetsGeometryTest'):
             subprocess.run(['java','-cp',str(classes),'com.godot.game.'+name],check=True)
+        if a.negative_tests:
+            variants=(
+                ('omit decor offset','location[0]+excluded.left','excluded.left','nonzero physical window origin'),
+                ('ignore top cutout','location[1]+excluded.top','location[1]','asymmetric cutouts and bottom bar'),
+                ('ignore hidden views','if (!view.isShown()) return;','// injected fault: hidden views included','hidden nested second surface ignored'),
+                ('accept touching surface','Math.max(l,sl) >= Math.min(r,sr)','Math.max(l,sl) > Math.min(r,sr)','touching but nonoverlapping safe rectangle rejected'),
+                ('collapse geometry into decor','surface.getLocationOnScreen(location);','decor.getLocationOnScreen(location);','already fitted physical surface'),
+            )
+            # The exact input is authenticated above; mutate only copies in
+            # the disposable compilation directory, never the supplied source.
+            for label,old,new,expected in variants:
+                (package/'TarvokaSafeInsets.java').write_text(replace_once(raw.decode('utf-8'),old,new),encoding='utf-8')
+                subprocess.run(['javac','--release','8','-d',str(classes),*map(str,sorted(root.rglob('*.java')))],check=True)
+                result=subprocess.run(['java','-cp',str(classes),'com.godot.game.SafeInsetsGeometryTest'],capture_output=True,text=True)
+                if result.returncode==0 or 'java.lang.AssertionError: '+expected+':' not in result.stderr:
+                    raise AssertionError('Mutation was not rejected by intended fixture: '+label+' '+result.stderr)
+                print('PASS reject '+label)
     print('PASS exact Java and baseline blobs; host doubles only; Android runtime not certified')
 
 
