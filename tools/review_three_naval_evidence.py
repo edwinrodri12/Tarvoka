@@ -4,7 +4,6 @@ artifacts together. Independent of Godot and browser execution. Not a
 certificate of public deployment or source/bytecode equivalence.
 """
 import argparse
-from collections import Counter
 import hashlib
 import io
 import json
@@ -44,6 +43,17 @@ def archive(path,digest):
         z.close()
         raise
 
+def array_json(data):
+    def unique(pairs):
+        result={}
+        for key,value in pairs:
+            require(key not in result,"duplicate JSON key")
+            result[key]=value
+        return result
+    result=json.loads(data,object_pairs_hook=unique)
+    require(isinstance(result,list),"expected JSON report array")
+    return result
+
 def frame(z,name,dimensions=None):
     raw=z.read(name)
     with Image.open(io.BytesIO(raw)) as image:
@@ -68,7 +78,7 @@ def verify(web,evidence,roundtrip,source):
     expected=set()
     matched=0
     for role in ("m04","m08"):
-        rows=unique_json(evidence.read(role+"-browser/report.json"))
+        rows=array_json(evidence.read(role+"-browser/report.json"))
         cases={(x["width"],x["height"],x["stage"]) for x in rows}
         require(len(rows)==4 and cases=={(*d,s) for d in SIZES for s in (0,3)},"incomplete browser matrix "+role)
         for x in rows:
@@ -100,7 +110,7 @@ def verify(web,evidence,roundtrip,source):
             require(sha(raw)==f["frame"] and sha(im.crop((x0,y0,x1,y1)).tobytes())==f["viewport"],"M06 raster hash differs "+name)
             matched+=1
     require({n for n in evidence.namelist() if n.endswith(".png")}==expected,"unexpected/missing native or browser frames")
-    rows=unique_json(roundtrip.read("report.json"))
+    rows=array_json(roundtrip.read("report.json"))
     require(len(rows)==2 and {(r["width"],r["height"]) for r in rows}==SIZES,"roundtrip coverage differs")
     transition_count=0
     expected_round=set()
