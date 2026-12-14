@@ -62,3 +62,68 @@ class DeviceContract:
         digest=query('shell','sha256sum',path).split()
         require(digest==[apk_sha256,path], 'Installed APK bytes differ from candidate')
         return dict(package=PACKAGE,primary_abi='x86_64',installed_apk_path=path,installed_apk_sha256=apk_sha256)
+
+
+def normalize_component(value):
+    if not re.fullmatch(r'[\w.]+/[\w.$]+', value):
+        return None
+    package, activity = value.split('/', 1)
+    return package + '/' + (package + activity if activity.startswith('.') else activity)
+
+
+def home_sample_valid(row, home):
+    """A real provisioned launcher, no setup overlays, and a 4 GiB-class guest."""
+    if not isinstance(row, dict) or not home:
+        return False
+    focus = re.findall(r'^\s*mCurrentFocus=(Window\{[^}\n]+\})\s*$', row.get('windows',''), re.M)
+    if len(focus) != 1 or re.search(r'Application Not Responding|Application Error|Keyguard|Starting Window|Splash Screen', focus[0], re.I):
+        return False
+    components = re.findall(r'(?<![\w.])([\w.]+/[\w.$]+)(?![\w.$])', focus[0])
+    memory = re.findall(r'^MemTotal:\s+([0-9]+)\s+kB\s*$', row.get('meminfo',''), re.M)
+    return (len(components) == 1 and normalize_component(components[0]) == home
+            and row.get('bootanim') == 'stopped' and row.get('provisioned') == '1'
+            and row.get('user_setup') == '1' and len(memory) == 1
+            and int(memory[0]) >= 3 * 1024 * 1024)
+
+
+def settle_after_install(query, wait_idle, out, sleep):
+    """No dialog dismissal, package disabling, relaunch or input.
+    Preserve original synchronization output and all samples on failure.
+    """
+    import json
+    from pathlib import Path
+    path = Path(out) / 'page-startup-preflight.json'
+    receipt = dict(status='FAIL', broadcast_idle='', home=None, samples=[])
+    def save():
+        path.write_text(json.dumps(receipt, indent=2)+'\n')
+    save()
+    try:
+        receipt['broadcast_idle'] = wait_idle()
+        save()
+        require(receipt['broadcast_idle'].splitlines()[-1:] == ['All broadcast queues are idle!'],
+                'Experimental install broadcasts did not settle')
+        resolved = query('shell','cmd','package','resolve-activity','--brief','-a',
+                         'android.intent.action.MAIN','-c','android.intent.category.HOME').splitlines()
+        home = normalize_component(resolved[-1]) if resolved else None
+        require(home is not None, 'Unresolved home launcher')
+        receipt['home'] = home
+        stable = 0
+        for _ in range(30):
+            row = dict(windows=query('shell','dumpsys','window','displays'),
+                       bootanim=query('shell','getprop','init.svc.bootanim'),
+                       provisioned=query('shell','settings','get','global','device_provisioned'),
+                       user_setup=query('shell','settings','get','secure','user_setup_complete'),
+                       meminfo=query('shell','cat','/proc/meminfo'))
+            receipt['samples'].append(row)
+            stable = stable+1 if home_sample_valid(row,home) else 0
+            if stable >= 3:
+                receipt['status'] = 'PASS'
+                save()
+                return
+            save()
+            sleep(3)
+        raise ValueError('Experimental launcher/setup/memory did not stabilize')
+    except Exception as exc:
+        receipt['error'] = str(exc)
+        save()
+        raise
