@@ -1,0 +1,98 @@
+name: TARVOKA API36 matched native EGL surface recovery
+on:
+  push:
+    branches: [faro/android-16k-x86-runtime-staged-20261213]
+    paths: ['.github/workflows/android-api36-egl-native-matched-trial.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  battle:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [control, patched]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c4968edc20cb62dcf5ef51f6c991ef40960e0dd4
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Retrieve exact prior matched surface-generation APKs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = c4968edc20cb62dcf5ef51f6c991ef40960e0dd4
+          python -m pip install Pillow==11.3.0 cryptography==46.0.4
+          PYTHONPATH=tools/qa python -m unittest -v test_android_x86_page_device test_run_android_x86_page_scenario test_android_page_resume_probe
+          W="$RUNNER_TEMP/egl-native-pair"; E="$RUNNER_TEMP/egl-native-evidence"
+          mkdir -p "$W" "$E"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16700786949/zip" > "$W/matched.zip"
+          printf '%s  %s\n' 4cda41168bff240b861c72c170e73be38c6ca4994e7ae5ea365864670a292999 "$W/matched.zip" | sha256sum -c
+          python - "$W" <<'PY'
+          import sys,zipfile
+          from pathlib import Path
+          w=Path(sys.argv[1])
+          names=('source_commit.txt','main-source.sha256','apk.sha256','battle-reference.json','battle-reference.sha256','apks.sha256','class-splice.json','variant-comparison.json','control.apk','patched.apk')
+          with zipfile.ZipFile(w/'matched.zip') as z:
+              if len(z.namelist())!=len(set(z.namelist())) or z.testzip() is not None:
+                  raise ValueError('Invalid prior matched archive')
+              for n in names:
+                  (w/n).write_bytes(z.read(n))
+          PY
+          (cd "$W" && sha256sum -c apks.sha256 && sha256sum -c battle-reference.sha256)
+          (cd "$W" && printf '%s\n' '787e3138c249ba7b8997fdb1426ed1d36358409c4e330f5623432a69645d5fbf  control.apk' '80d5973dfaee4786d6807549d303367314b14a13b00fa8bf1525e0c4bcf744a4  patched.apk' '1f244a0e790bed5bdb35c74e99b5100269e8cba9d89425804efdf92504d290d5  battle-reference.json' 'e37ba994986fadc092ed96ccfd8bd3259957e98bb9acb82d34d7d89f9edb4cfc  main-source.sha256' | sha256sum -c)
+          test "$(cat "$W/source_commit.txt")" = f15e9b37d29f455e79b2dee6d50f13db14926a7a
+          cp "$W"/{source_commit.txt,main-source.sha256,apk.sha256,battle-reference.json,battle-reference.sha256,apks.sha256,class-splice.json,variant-comparison.json} "$E/"
+          git rev-parse HEAD > "$E/harness-commit.txt"
+          printf '%s\n' "$GITHUB_SHA" > "$E/workflow-commit.txt"
+      - name: Install verifier and same disposable emulator dependencies
+        run: |
+          set -euo pipefail
+          W="$RUNNER_TEMP/egl-native-pair"; E="$RUNNER_TEMP/egl-native-evidence"
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          SDK="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDK" --licenses >/dev/null || true
+          "$SDK" --install platform-tools emulator 'build-tools;35.0.0'
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libpulse0
+          ldconfig -p > "$E/host-library-cache.txt"
+          grep -F libpulse.so.0 "$E/host-library-cache.txt"
+          "$ANDROID_HOME/emulator/emulator" -version 2>&1 | tee "$E/host-emulator-version.txt"
+          for v in control patched; do
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$W/$v.apk" > "$E/$v-signature.txt"
+            grep -Fx 'Number of signers: 1' "$E/$v-signature.txt"
+            grep -Fx 'Verified using v2 scheme (APK Signature Scheme v2): true' "$E/$v-signature.txt"
+            grep -E '^Signer #1 certificate SHA-256 digest: [0-9a-f]{64}$' "$E/$v-signature.txt" > "$E/$v-cert.txt"
+            test "$(wc -l < "$E/$v-cert.txt")" = 1
+          done
+          cmp "$E/control-cert.txt" "$E/patched-cert.txt"
+      - name: Run matched native candidate on genuine API36 4KiB with phase receipts
+        env:
+          VARIANT: ${{ matrix.variant }}
+          TARVOKA_QA_BACKGROUND_DWELL: '3'
+        run: |
+          set -euo pipefail
+          W="$RUNNER_TEMP/egl-native-pair"; E="$RUNNER_TEMP/egl-native-evidence"
+          case "$VARIANT" in
+            control) PIN=787e3138c249ba7b8997fdb1426ed1d36358409c4e330f5623432a69645d5fbf ;;
+            patched) PIN=80d5973dfaee4786d6807549d303367314b14a13b00fa8bf1525e0c4bcf744a4 ;;
+            *) exit 2 ;;
+          esac
+          printf '%s\n' "$VARIANT" > "$E/variant.txt"
+          # Scenario label only selects the 4KiB image; exact APK digest is separate.
+          bash tools/qa/run_android_x86_page_scenario.sh control-4k "$W/$VARIANT.apk" "$W/battle-reference.json" "$PIN" "$E/scenario"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api36-native-egl-${{ matrix.variant }}-evidence
+          path: ${{ runner.temp }}/egl-native-evidence/
+          if-no-files-found: warn
+          retention-days: 14
