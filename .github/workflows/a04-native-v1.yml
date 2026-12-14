@@ -107,7 +107,7 @@ jobs:
               draw=ImageDraw.Draw(canvas)
               for i,(label,im) in enumerate(entries):
                   tile=im.copy()
-                  tile.thumbnail((tw,th),Image.Resampling.LANCZOS)
+                  tile.thumbnail((tw,th),getattr(Image,'Resampling',Image).LANCZOS)
                   x,y=(i%cols)*tw,(i//cols)*(th+label_h)
                   canvas.paste(tile,(x+(tw-tile.width)//2,y+(th-tile.height)//2))
                   draw.text((x+8,y+th+4),label,fill=(240,240,240))
