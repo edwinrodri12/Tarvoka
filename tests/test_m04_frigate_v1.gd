@@ -67,27 +67,49 @@ func _run()->void:
             var count:=inventory(model)
             if faction==-1:
                 budgets[lod]=count
-                for label in ["ClosedHull","ContinuousDeck","Bridge","AftServiceBlock"]:
+                for label in ["Buque/ClosedHull","Buque/ContinuousDeck","Buque/Bridge","Buque/AftServiceBlock","Buque/Damage/Flame/Outer","Buque/Damage/Smoke/Lower","Wake/Trail"]:
                     closed((model.get_node(label) as MeshInstance3D).mesh,label)
             else:
                 check(count==budgets[lod],"faction budget parity")
-            var current:Mesh=(model.get_node("ClosedHull") as MeshInstance3D).mesh
+            var current:Mesh=(model.get_node("Buque/ClosedHull") as MeshInstance3D).mesh
             if hull==null:
                 hull=current
             check(current==hull,"cached hull")
-            var team:StandardMaterial3D=(model.get_node("FactionBridge") as MeshInstance3D).material_override
+            var team:StandardMaterial3D=(model.get_node("Buque/FactionBridge") as MeshInstance3D).material_override
             check(team.albedo_color.is_equal_approx(Style.faction_color(faction) if faction>=0 else Color("#9da7ad")),"faction pigment")
+            var body:=model.get_node("Buque") as Node3D
+            var damage:=body.get_node("Damage") as Node3D
+            var wake:=model.get_node("Wake") as Node3D
+            var impact:=body.get_node("Impact") as Node3D
+            model.position=Vector3(2.5,0.7,-3.0)
+            model.rotation.y=0.82
+            var placement:Transform3D=model.transform
+            var child_count:int=model.find_children("*","MeshInstance3D",true,false).size()
             check(Art.animate(model,1.4),"sensor motion")
+            check((body.get_node("Sensor") as Node3D).rotation.y>0.0,"sensor moved")
             for stage in range(5):
                 check(Art.set_damage(model,stage) and model.get_meta("m04_damage")==stage,"damage stage")
-                check((model.get_node("Damage") as Node3D).visible==(stage>=2),"damage visibility")
-            check(Art.set_damage(model,0) and model.position==Vector3.ZERO and model.rotation==Vector3.ZERO,"exact repair")
-            check(not Art.set_damage(model,5),"reject damage")
+                check(damage.visible==(stage>=1),"damage visibility")
+                check((damage.get_node("Fragments") as Node3D).visible==(stage>=2),"fragments visibility")
+                check((damage.get_node("Flame") as Node3D).visible==(stage>=3),"flame visibility")
+                check((damage.get_node("Smoke") as Node3D).visible==(stage>=3),"smoke visibility")
+                check(model.transform==placement,"authoritative root transform")
+                check(Art.animate(model,0.75),"damage animation")
+                check(Art.animate_motion(model,0.6,true) and wake.visible==(stage<4),"wake policy")
+                check(Art.animate_impact(model,0.2,true) and impact.visible==(stage<4),"impact policy")
+                check(Art.animate_impact(model,1.0,false) and not impact.visible,"impact expiry")
+                check(model.transform==placement,"FX preserve placement")
+            check(body.position.y<0.0 and body.rotation.z>0.0,"local sinking")
+            check(Art.set_damage(model,0) and model.transform==placement and body.transform==Transform3D.IDENTITY,"exact repair")
+            check(not wake.visible and not impact.visible and not damage.visible,"clean repair effects")
+            check((damage.get_node("Flame") as Node3D).scale==Vector3.ONE and (damage.get_node("Smoke") as Node3D).scale==Vector3.ONE,"repair FX scale")
+            check(not Art.set_damage(model,5) and not Art.animate_motion(model,NAN,true) and not Art.animate_impact(model,-0.1,true),"reject invalid inputs")
+            check(model.find_children("*","MeshInstance3D",true,false).size()==child_count,"no new FX nodes")
             model.free()
     check(variants==27,"variant count")
     check(budgets.get(6,0)>0 and budgets.get(6,0)<budgets.get(8,0) and budgets.get(8,0)<budgets.get(13,0) and budgets.get(13,99999)<2200,"LOD budget")
     check(Art.build(-2,8)==null and Art.build(8,8)==null and Art.build(0,7)==null,"invalid inputs")
     print("M04 initial budgets: ",budgets)
     if failures==0:
-        print("PASS M04 V1.0: 27 variants, closed lofts, LOD, faction and reversible damage")
+        print("PASS M04 V1.2: 27 variants, closed lofts, LOD, faction and isolated reversible lifecycle")
     quit(0 if failures==0 else 1)
