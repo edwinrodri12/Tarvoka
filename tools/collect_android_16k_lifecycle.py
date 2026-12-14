@@ -52,19 +52,63 @@ def verify_device(run):
     return {"sdk": int(sdk), "user": user, "component": component[0], "apk_sha256": digest, "shell_page_size": 16384}
 
 
-def wait_state(run, expected_foreground, expected_pid, pause=time.sleep, attempts=30):
+COMPONENT = re.compile(r"(?<![\w.])([A-Za-z0-9_.]+)/([A-Za-z0-9_.$]+)(?![\w.$])")
+FATAL_PATTERN = re.compile(r"FATAL EXCEPTION|Fatal signal|CANNOT LINK EXECUTABLE|dlopen failed|UnsatisfiedLinkError", re.I)
+BAD_FOCUS = re.compile(r"Application Not Responding|ImmersiveModeConfirmation|PermissionController|Application Error", re.I)
+
+
+def canonical_component(value):
+    package, activity = value.split("/", 1)
+    return package + "/" + (package + activity if activity.startswith(".") else activity)
+
+
+def foreground_component(activities, displays):
+    rows = [
+        [x for x in activities.splitlines() if re.search(r"\b(?:topResumedActivity|mResumedActivity|ResumedActivity)\s*[:=]", x)],
+        [x for x in displays.splitlines() if re.search(r"\bmCurrentFocus\s*=", x)],
+    ]
+    selected = []
+    for group in rows:
+        require(bool(group), "Missing activity or focus boundary")
+        components = []
+        for line in group:
+            found = COMPONENT.findall(line)
+            require(not BAD_FOCUS.search(line) and len(found) == 1, "Ambiguous or obstructed activity/focus")
+            components.append(canonical_component("/".join(found[0])))
+        require(len(set(components)) == 1, "Conflicting activity/focus components")
+        selected.append(components[0])
+    require(selected[0] == selected[1], "Activity and window focus disagree")
+    return selected[0]
+
+
+def wait_state(run, expected_foreground, expected_pid, pause=time.sleep, attempts=30, component=None):
     for _ in range(attempts):
         require(pid(run) == expected_pid, "Application process changed during lifecycle")
-        lines = run("shell", "dumpsys", "activity", "activities").splitlines()
-        resumed = [line for line in lines if re.search(r"\b(?:topResumedActivity|mResumedActivity|ResumedActivity)\s*[:=]", line)]
-        focus = [line for line in run("shell", "dumpsys", "window", "displays").splitlines()
-                 if re.search(r"\bmCurrentFocus\s*=\s*Window\{", line)]
-        if (resumed and focus and
-                any(PACKAGE + "/" in line for line in resumed) == expected_foreground and
-                any(PACKAGE + "/" in line for line in focus) == expected_foreground):
-            return
-        pause(1)
+        activities = run("shell", "dumpsys", "activity", "activities")
+        displays = run("shell", "dumpsys", "window", "displays")
+        try:
+            observed = foreground_component(activities, displays)
+            is_app = observed.split("/", 1)[0] == PACKAGE
+            require(is_app == expected_foreground, "Unexpected foreground package")
+            if expected_foreground and component is not None:
+                require(observed == canonical_component(component), "Unexpected foreground activity")
+        except ValueError:
+            pause(1)
+            continue
+        require(pid(run) == expected_pid, "Application process changed during focus capture")
+        return {"pid": expected_pid, "activities": activities, "displays": displays, "component": observed}
     raise ValueError("Lifecycle foreground state did not settle")
+
+
+def write_boundary(out, label, evidence):
+    files = {}
+    for kind in ("pid", "activities", "displays"):
+        data = (evidence[kind] + "\n").encode("utf-8")
+        name = label + "-" + kind + ".txt"
+        with (out / name).open("xb") as stream:
+            stream.write(data)
+        files[kind] = hashlib.sha256(data).hexdigest()
+    return {"component": evidence["component"], "files": files}
 
 
 def launch(run, device):
@@ -99,18 +143,21 @@ def png_dimensions(data):
     raise ValueError("Missing screenshot IEND")
 
 
-def capture(run, screencap, out, stage, expected_pid):
-    require(pid(run) == expected_pid, "Application process changed before capture")
+def capture(run, screencap, out, stage, expected_pid, component):
+    before = write_boundary(out, stage + '-before', wait_state(run, True, expected_pid, attempts=1, component=component))
     data = screencap()
     dimensions = png_dimensions(data)
     target = out / (stage + ".png")
     with target.open("xb") as f:
         f.write(data)
+    after = write_boundary(out, stage + '-after', wait_state(run, True, expected_pid, attempts=1, component=component))
     log = run("logcat", "-d", "--pid=" + expected_pid, "-v", "threadtime")
     with (out / (stage + "-process.log")).open("x", encoding="utf-8") as f:
         f.write(log + "\n")
-    fatal = bool(re.search(r"FATAL EXCEPTION|Fatal signal|CANNOT LINK EXECUTABLE|dlopen failed|UnsatisfiedLinkError", log, re.I))
+    require(pid(run) == expected_pid, "Application process changed after log capture")
+    fatal = bool(FATAL_PATTERN.search(log))
     return {"stage": stage, "pid": expected_pid, "png_sha256": hashlib.sha256(data).hexdigest(), "png_dimensions": list(dimensions),
+            "before": before, "after": after, "log_sha256": hashlib.sha256((log + "\n").encode("utf-8")).hexdigest(),
             "fatal_pattern_observed": fatal}
 
 
@@ -123,19 +170,21 @@ def collect(run, screencap, out, pause=time.sleep):
             "Laboratory app already running; fresh isolated launch required")
     launch(run, device)
     initial = pid(run)
-    wait_state(run, True, initial, pause)
-    stages = [capture(run, screencap, out, "cold-launch", initial)]
+    wait_state(run, True, initial, pause, component=device["component"])
+    stages = [capture(run, screencap, out, "cold-launch", initial, device["component"])]
+    backgrounds = []
     for i in range(1, 4):
         require(run("shell", "am", "get-current-user") == device["user"], "Android user changed")
         run("shell", "input", "keyevent", "KEYCODE_HOME")
-        wait_state(run, False, initial, pause)
+        backgrounds.append(write_boundary(out, "background-" + str(i), wait_state(run, False, initial, pause)))
         pause(2)
         launch(run, device)
-        wait_state(run, True, initial, pause)
-        stages.append(capture(run, screencap, out, "resume-" + str(i), initial))
+        wait_state(run, True, initial, pause, component=device["component"])
+        stages.append(capture(run, screencap, out, "resume-" + str(i), initial, device["component"]))
     require(installed_identity(run, device["user"]) == device["apk_sha256"], "Final installed APK changed")
     require(run("shell", "getconf", "PAGE_SIZE") == "16384", "Final page size changed")
-    return {"scope": "lab_start_resume_evidence_only", "device": device, "stages": stages,
+    require(run("shell", "am", "get-current-user") == device["user"], "Final Android user changed")
+    return {"scope": "lab_start_resume_evidence_only", "schema": 2, "device": device, "stages": stages, "backgrounds": backgrounds,
             "same_pid_three_resumes": True, "no_fatal_patterns_observed": not any(x["fatal_pattern_observed"] for x in stages),
             "visual_review_required": True, "linker_mode_certified": False, "runtime_certified": False}
 
