@@ -4,7 +4,7 @@ name: TARVOKA independent V158 four-naval artifact audit
 on:
   push:
     branches: [qa/m06-v158-triple-naval-reconciliation-20261214]
-    paths: ['docs/M06_SUBMARINE_ART_V1.md', 'tools/review_three_naval_evidence.py', '.github/workflows/three-naval-evidence-qa.yml']
+    paths: ['docs/M06_SUBMARINE_ART_V1.md', 'tools/review_three_naval_evidence.py', '.github/workflows/three-naval-evidence-qa.yml', 'tools/audit_gdsc_naval_parity.py']
   workflow_dispatch:
 permissions:
   contents: read
@@ -24,6 +24,30 @@ jobs:
           python -m pip install Pillow==11.3.0
           python -m py_compile tools/review_three_naval_evidence.py
           python -O tools/review_three_naval_evidence.py --self-test
+          python -O tools/audit_gdsc_naval_parity.py --self-test
+      - name: Independently verify exact source blobs and actual Android tokenizer buffers
+        run: |
+          set -euo pipefail
+          first=906ddb6242a3c9cdc4e5eff1b305d11afd47a800
+          second=07c32a7c8e92b594f9e7e3bd42a49af22beea0b9
+          for item in M06SubmarineV1:44626557b6dc3c0121cad10801ada48ec53f6b82 M06BattleActionsV1:7dc8d6f7344eb2198d30244ceca35b654f141003 M02MissileBoatV1:95d0023145f021e6b1ea85a64f15dae5dc79d0cf M02BattleActionsV1:00d2d997d3774dccaa9e7618b01423a87b38a583 UnitModels3D:81b21715586e24a0da42dd6b04d8948fbd322c07; do
+            name="${item%%:*}"
+            expected="${item#*:}"
+            for source in "$first" "$second"; do
+              actual="$(gh api "repos/$GITHUB_REPOSITORY/contents/scripts/ui/$name.gd?ref=$source" --jq .sha)"
+              test "$actual" = "$expected"
+            done
+          done
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16794675378/zip" > /tmp/m06-main.apk.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16792399174/zip" > /tmp/m06-triple.apk.zip
+          mkdir -p build/qa/gdsc-parity
+          python -O tools/audit_gdsc_naval_parity.py --first /tmp/m06-main.apk.zip --second /tmp/m06-triple.apk.zip --out build/qa/gdsc-parity/report.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-v158-android-tokenizer-parity
+          path: build/qa/gdsc-parity/
+          if-no-files-found: error
+          retention-days: 14
   audit:
     needs: fixture
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.modified, 'docs/M06_SUBMARINE_ART_V1.md')
