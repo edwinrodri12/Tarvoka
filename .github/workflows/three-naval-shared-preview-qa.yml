@@ -1,28 +1,17 @@
-name: TARVOKA M04 M06 M08 isolated shared Studio reconciliation
+name: TARVOKA clean Web Studio native export QA
 # QA-only assembly derived from the successful M08 preview. Never merge
 # this generated snapshot or deploy Pages. Keep all original assembly checks.
 on:
   push:
-    branches: [qa/m04-m06-m08-studio-reconciliation-20261214]
+    branches: [qa/web-studio-clean-export-20261214]
     paths:
       - '.github/workflows/three-naval-shared-preview-qa.yml'
-      - 'tools/prepare_m04_studio_overlay.cjs'
-      - 'tools/check_m04_studio.cjs'
-      - 'tests/test_m04_shared_studio_v13.gd'
-      - 'scripts/ui/M04*.gd'
-      - 'scripts/ui/M06*.gd'
-      - 'scripts/ui/M08*.gd'
-      - 'scripts/ui/BastionStudioAdapter.gd'
-      - 'scripts/ui/UnitModels3D.gd'
-      - 'tools/*m06*'
-      - 'tools/*guard_webgl_evidence.py'
-      - 'tools/test_m08_production_menu.cjs'
-      - '.github/workflows/tarvoka-3d-pages.yml'
+      - 'tools/compare_web_clean_export.py'
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: tarvoka-three-naval-isolated-shared-preview
+  group: tarvoka-web-studio-clean-export-20261214
   cancel-in-progress: false
 jobs:
   preview:
@@ -32,7 +21,7 @@ jobs:
       - name: Check out native HQ V21 complete rear geometry and staged hit animation studio with nine original Android HQ V15 sprites
         uses: actions/checkout@v4
         with:
-          ref: feat/infantry-barracks-v5-final-corner-clearance-20261116
+          ref: b38d723922ebcb6f044eab3d1e9ac39066631fb5
           persist-credentials: false
       - name: Retrieve the exact nine V15 sprites shipped by Android
         uses: actions/checkout@v4
@@ -1075,6 +1064,11 @@ jobs:
           cp hq-android-v15/tools/test_m08_production_menu.cjs /tmp/tarvoka-three-naval-menu-test.cjs
           node /tmp/tarvoka-three-naval-menu-test.cjs /tmp/tarvoka-three-naval-publisher.yml
           cp hq-android-v15/tools/prepare_three_naval_preview.py /tmp/tarvoka-three-naval-preview.py
+          mkdir -p /tmp/tarvoka-clean-export-tools
+          for tool in review_m08_isolated.py review_m08_pck_tokens.py check_web_pck_hygiene.py compare_web_clean_export.py; do
+            cp "hq-android-v15/tools/$tool" /tmp/tarvoka-clean-export-tools/
+            cmp "hq-android-v15/tools/$tool" "/tmp/tarvoka-clean-export-tools/$tool"
+          done
           rm -rf hq-android-v15
           test "$(find assets/buildings/hq_v15 -maxdepth 1 -name '*.png' | wc -l)" -eq 9
       # The main terrain visualizer already imports civilian city V5 types,
@@ -1107,7 +1101,7 @@ jobs:
       - name: Check out approved G09 V32 for unified studio
         uses: actions/checkout@v4
         with:
-          ref: feat/g09-v32-studio-final-animation-20261114
+          ref: 339d23a642310c4f9173deae6842fb16c71e36cb
           path: g09-unified-source
           persist-credentials: false
       - name: Integrate G09 V32 native model and controls in central engine
@@ -1301,7 +1295,7 @@ jobs:
       - name: Check out editable V43 civilian city sculpture for unified buildings panel
         uses: actions/checkout@v4
         with:
-          ref: art/cities-v8-rear-facades-rooftops-20261117
+          ref: e9ba2c19971561f978415edab218dbdf15518420
           path: city-v43-unified-source
           persist-credentials: false
       - name: Add V43 native city to the existing unified EDIFICIOS picker
@@ -1396,7 +1390,7 @@ jobs:
       - name: Check out native V2 armored workshop art
         uses: actions/checkout@v4
         with:
-          ref: art/armored-workshop-v1-20261119
+          ref: 6f86f5ed9e08a8dad6bfa4de4124d816bfd58c65
           path: workshop-v1-source
           persist-credentials: false
       - name: Add armored workshop to the SAME shared native EDIFICIOS viewer
@@ -1985,11 +1979,41 @@ jobs:
           timeout 240s xvfb-run -a -s '-screen 0 1280x800x24' env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m06_shared_studio.gd 2>&1 | tee build/qa/m06-browser/native.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|FAIL M06' build/qa/m06-browser/native.log; then exit 1; fi
           grep -F 'PASS M06 SHARED STUDIO' build/qa/m06-browser/native.log
-      - name: Export original shared scene to isolated preview only
+      - name: Export baseline and clean candidate with native Godot (no publication)
         run: |
           set -euo pipefail
+          mkdir -p build/qa/m08-shared
+          python3 -m pip install Pillow==11.3.0
+          helper=/tmp/tarvoka-clean-export-tools/compare_web_clean_export.py
+          python3 "$helper" self-test
+          baseline=$(mktemp -d)
+          cp export_presets.cfg "$baseline/original.cfg"
+          trap 'cp "$baseline/original.cfg" export_presets.cfg' EXIT
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --export-release "Web Studio" build/web/index.html 2>&1 | tee build/qa/m08-shared/export-baseline.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Export failed' build/qa/m08-shared/export-baseline.log; then exit 1; fi
+          test -s build/web/index.pck
+          mv build/web "$baseline/web"
+          mkdir -p build/web
+          python3 "$helper" filter export_presets.cfg | tee build/qa/m08-shared/clean-filter.json
           /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --export-release "Web Studio" build/web/index.html 2>&1 | tee build/qa/m08-shared/export.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Export failed' build/qa/m08-shared/export.log; then exit 1; fi
+          cp "$baseline/original.cfg" export_presets.cfg
+          cmp "$baseline/original.cfg" export_presets.cfg
+          python3 "$helper" compare "$baseline/web/index.pck" build/web/index.pck 2>&1 | tee build/qa/m08-shared/clean-export-comparison.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p=Path('build/qa/m08-shared/m08-assembly-receipt.json')
+          r=json.loads(p.read_text())
+          expected={
+              'scripts/ui/M08SurfaceDroneV1.gd':'406a575b7578c67d663230bacaa02e517ef2c33576e24faba0b88c59d0a41803',
+              'scripts/ui/M08StudioControlsV1.gd':'6b1f59f4b655ad4ceb3bc89664064d19d94267bb5a5bcf3f027841bdc6711961',
+              'scripts/ui/M08StudioFrameV1.gd':'122e9043e2053843924f7e249d82fa1378dc8b52d489cc4d647413b658cb04db',
+              'scripts/ui/M07StudioFrameV16.gd':'a2398c1cab2d6c06ee2bea8a53d9e162c9d9d2325b7b448c04ea0afecede6502',
+              'scripts/ui/CampUnifiedStudioAdapterV1.gd':'aabb46ca66f8ea3b10b53d4721f2242ccd2d97215c860c7a4e875d6a5c3651d3'}
+          assert r['m08_sources_sha256']==expected, 'staged naval composition differs from original verified export'
+          print('PASS exact original M08 sources and shared host')
+          PY
           for f in index.html index.js index.pck index.wasm; do test -s "build/web/$f"; done
           python3 - <<'PY'
           import hashlib,json
@@ -2036,7 +2060,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: tarvoka-three-naval-isolated-shared-evidence
+          name: tarvoka-clean-web-studio-evidence
           path: |
             build/qa/m08-shared/
             build/qa/m08-browser/
@@ -2048,7 +2072,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: tarvoka-three-naval-isolated-web-preview
+          name: tarvoka-clean-web-studio-preview
           path: build/web/
           if-no-files-found: error
           retention-days: 7
