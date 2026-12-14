@@ -1,0 +1,64 @@
+name: TARVOKA safe-area radar and results actual geometry
+on:
+  push:
+    branches: [qa/api36-safe-tactical-overlays-20261214]
+permissions:
+  contents: read
+jobs:
+  geometry:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify focused command-only source delta
+        run: |
+          set -euo pipefail
+          git diff --name-only c0a0b8ce6233d5e57a571915c88fbc44e1907609 HEAD | sort > "$RUNNER_TEMP/actual"
+          printf '%s\n' scripts/ui/Main.gd scripts/ui/ObjectivesRadarPanel.gd scripts/ui/ResultsPanel.gd scripts/ui/OverlaySafeLayout.gd tests/test_mobile_safe_tactical_overlays.gd .github/workflows/api36-safe-tactical-overlays.yml | sort > "$RUNNER_TEMP/expected"
+          cmp "$RUNNER_TEMP/actual" "$RUNNER_TEMP/expected"
+      - name: Download exact Godot 4.3
+        run: |
+          set -euo pipefail
+          base=https://github.com/godotengine/godot-builds/releases/download/4.3-stable
+          mkdir -p "$RUNNER_TEMP/godot"
+          cd "$RUNNER_TEMP/godot"
+          curl -fsSL --retry 3 "$base/SHA512-SUMS.txt" -o SHA512-SUMS.txt
+          name=Godot_v4.3-stable_linux.x86_64.zip
+          curl -fsSL --retry 3 "$base/$name" -o "$name"
+          awk -v n="$name" '$2==n || $2=="*"n {print $1"  "n}' SHA512-SUMS.txt | sha512sum -c -
+          unzip -q "$name"
+          chmod +x Godot_v4.3-stable_linux.x86_64
+          ./Godot_v4.3-stable_linux.x86_64 --headless --version | grep -F '4.3.stable.official.77dcf97d8'
+      - name: Native actual menu geometry and original routing regressions
+        run: |
+          set -euo pipefail
+          engine="$RUNNER_TEMP/godot/Godot_v4.3-stable_linux.x86_64"
+          mkdir -p "$RUNNER_TEMP/menu-evidence"
+          timeout 600s "$engine" --headless --path . --editor --import --quit 2>&1 | tee "$RUNNER_TEMP/menu-evidence/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$RUNNER_TEMP/menu-evidence/import.log"; then exit 1; fi
+          t=tests/test_mobile_safe_tactical_overlays.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 120 \
+            --require-receipt "$t" 'PASS safe radar three tabs and scrim preserve map authority and restore legacy anchors' \
+            --require-receipt "$t" 'PASS safe results panel retains terminal state, full scrim, idempotent remap and original geometry' \
+            "$t" 2>&1 | tee "$RUNNER_TEMP/menu-evidence/overlays-safe.log"
+          t=tests/test_objectives_radar.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 150 \
+            --require-receipt "$t" 'PASS objectives radar: real win modes, no fog leaks, allied warnings, tabs, safe map navigation and no battle mutation' \
+            --require-receipt "$t" 'PASS HUD navigation authority: 25 locked signals, 2 invalid targets, 13 exact recoveries, unchanged selection and battle on denial' \
+            "$t" 2>&1 | tee "$RUNNER_TEMP/menu-evidence/radar-original.log"
+          t=tests/test_postbattle_results.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 150 \
+            --require-receipt "$t" 'PASS postbattle results: truthful end metrics, both factions, radar-safe modal, preserve finished match, confirm new battle' \
+            --require-receipt "$t" 'PASS terminal modal authority: two live perspectives, invalid record clears native metrics, 24 stable denials, seven invalid viewers and recovery' \
+            "$t" 2>&1 | tee "$RUNNER_TEMP/menu-evidence/results-original.log"
+          git rev-parse HEAD > "$RUNNER_TEMP/menu-evidence/source_commit.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api36-safe-tactical-overlays
+          path: ${{ runner.temp }}/menu-evidence/
+          if-no-files-found: warn
+          retention-days: 14
