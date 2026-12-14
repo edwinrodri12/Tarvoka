@@ -1,0 +1,175 @@
+name: TARVOKA M06 safe area plus full command geometry
+on:
+  push:
+    branches: [qa/api36-safe-area-main-m06-home-command-20261214]
+permissions:
+  contents: read
+jobs:
+  geometry:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify selective source transfer and Java recovery
+        run: |
+          set -euo pipefail
+          git diff --name-only 66acf4a7a2bd46bf085473af66abae6e07bab840 HEAD | sort > "$RUNNER_TEMP/actual"
+          printf '%s\n' .github/workflows/api36-safe-area-main-m06-home.yml scripts/ui/HomeMenu.gd tests/test_mobile_safe_home_layout.gd .github/workflows/api36-safe-area-main-m06.yml scripts/ui/Battle3DMapView.gd scripts/ui/ImmersiveBattleHud.gd scripts/ui/InspectionCardLayout.gd scripts/ui/Main.gd scripts/ui/MobileSafeRect.gd tests/test_mobile_safe_hud_geometry.gd tests/test_mobile_safe_hud_resize.gd tests/test_mobile_safe_inspection_layout.gd tools/android/TarvokaSafeInsets.java tools/install_android_safe_insets_lab.py tools/qa/test_safe_insets_java.py | sort > "$RUNNER_TEMP/expected"
+          printf '%s\n' .github/workflows/api36-safe-area-main-m06-home-command.yml scripts/ui/CommandMenu.gd tests/test_mobile_safe_command_layout.gd >> "$RUNNER_TEMP/expected"
+          sort -o "$RUNNER_TEMP/expected" "$RUNNER_TEMP/expected"
+          cmp "$RUNNER_TEMP/actual" "$RUNNER_TEMP/expected"
+          test "$(git hash-object scripts/ui/CommandMenu.gd)" = cb571eec5fcf6d60df9d6cbd069b7d2dc898c9da
+          test "$(git hash-object tests/test_mobile_safe_command_layout.gd)" = 81947a082346e87199a6a8623edded0f5b353e0a
+          git diff --name-only 938009d02be91195040f4314841fca066d2daba9 HEAD | sort > "$RUNNER_TEMP/command-delta"
+          printf '%s\n' .github/workflows/api36-safe-area-main-m06-home-command.yml scripts/ui/CommandMenu.gd tests/test_mobile_safe_command_layout.gd | sort | cmp - "$RUNNER_TEMP/command-delta"
+          test "$(git hash-object scripts/ui/ImmersiveBattleHud.gd)" = 554ecf9407e2be79a0d8fa5a70ac285b05e4e577
+          python3 - <<'PY'
+          import subprocess
+          from pathlib import Path
+          path='scripts/ui/Battle3DMapView.gd'
+          def get(commit):
+              return subprocess.check_output(['git','show',commit+':'+path]).decode()
+          def segment(text):
+              start='    unit_detail_panel.name = "FichaDetalladaDeUnidad3D"'
+              end='# Reuse the Main summary hash, but invalidate it per live view opening.'
+              assert text.count(start)==text.count(end)==1
+              return text[text.index(start):text.index(end)]
+          old,port,main=map(get,('8c29590e41847a8343547256dad73e0f7d129ae4','40f9addc8af2ba754fbeb4d864f3daf5048ca3e7','66acf4a7a2bd46bf085473af66abae6e07bab840'))
+          a,b=segment(old),segment(port)
+          actual=Path(path).read_text()
+          assert old.replace(a,b)==port and segment(main)==a
+          assert main.replace(a,b)==actual and actual.replace(b,a)==main
+          print('PASS exact reversible 3D layout transplant; all 87 concurrent M06 lines retained')
+          PY
+          test "$(git hash-object scripts/ui/InspectionCardLayout.gd)" = 009ca222a6391d22097555fc064195349bc6af94
+          test "$(git hash-object scripts/ui/MobileSafeRect.gd)" = 4702e09e34196ccd0295d6300bc0a3fccc3cccbf
+          test "$(git hash-object tests/test_mobile_safe_hud_geometry.gd)" = 4ab558d2b4780333df303b9132c3c9b32644312a
+          test "$(git hash-object tests/test_mobile_safe_hud_resize.gd)" = 0c906d022498ee386f93af44baba63118a69a3ff
+          test "$(git hash-object tests/test_mobile_safe_inspection_layout.gd)" = aacf6020c900b7240bc3a9cc980e4c9072c88c40
+          test "$(git hash-object tools/android/TarvokaSafeInsets.java)" = 767135744075240ba8fb858164dd9ecba5699ca1
+          test "$(git hash-object tools/install_android_safe_insets_lab.py)" = 4d705d3979a19b9b9a1699555539c82c6ea24c70
+          test "$(git hash-object tools/qa/test_safe_insets_java.py)" = 47c17f157e20784401e7ad226a19ca8cd41615c4
+          git diff --numstat 66acf4a7a2bd46bf085473af66abae6e07bab840 HEAD -- scripts/ui/Main.gd | grep -E '^11[[:space:]]+0[[:space:]]+scripts/ui/Main.gd$'
+          test "$(git hash-object scripts/ui/HomeMenu.gd)" = 74293f433d2e945ce67eb32c96541e6fab1e8ecf
+          test "$(git hash-object tests/test_mobile_safe_home_layout.gd)" = 19118b5271f0b6eee52be18482ec1edc02b652bf
+          python3 - <<'PY'
+          import subprocess
+          from pathlib import Path
+          path="scripts/ui/HomeMenu.gd"
+          def get(ref):return subprocess.check_output(["git","show",ref+":"+path]).decode()
+          main=get("66acf4a7a2bd46bf085473af66abae6e07bab840")
+          actual=Path(path).read_text()
+          # Undo only the measured safe-area additions, not other menu logic.
+          a=actual.index("# The existing Android adapter is the only source of physical safe bounds.")
+          b=actual.index("func _ask_exit() -> void:",a)
+          restored=actual[:a]+actual[b:]
+          # The safe block was inserted with a leading blank line; remove it
+          # exactly once alongside the layout fields and wiring.
+          restored=restored.replace('\n\n\nfunc _ask_exit()', '\n\nfunc _ask_exit()',1)
+          restored=restored.replace('const MobileSafeRect = preload("res://scripts/ui/MobileSafeRect.gd")\nconst BASE_MARGIN := 13\n','',1)
+          restored=restored.replace('\nvar _safe_area: MarginContainer\nvar _platform_safe_plugin: Object\nvar _safe_poll_remaining := 0.0\nvar _last_safe_signature := ""\nvar _requested_safe_rect := Rect2()','',1)
+          restored=restored.replace('    _safe_area = MarginContainer.new()','    var safe_area := MarginContainer.new()',1)
+          restored=restored.replace('_safe_area.set_anchors_and_offsets_preset','safe_area.set_anchors_and_offsets_preset',1)
+          restored=restored.replace('_safe_area.add_theme_constant_override(edge, BASE_MARGIN)','safe_area.add_theme_constant_override(edge, 13)',1)
+          restored=restored.replace('add_child(_safe_area)','add_child(safe_area)',1)
+          restored=restored.replace('_safe_area.add_child(_root)','safe_area.add_child(_root)',1)
+          restored=restored.replace('    visibility_changed.connect(_sync_safe_processing)\n    resized.connect(_on_safe_menu_resize)\n','',1)
+          restored=restored.replace('    _sync_safe_processing()\n','',1)
+          assert restored==main, "HomeMenu transfer is not exactly reversible"
+          print("PASS HomeMenu exact reversible layout-only transplant; current main exit behavior retained")
+          PY
+          python3 tools/qa/test_safe_insets_java.py
+          echo 'PASS exact safe-area-only source transplant; no audio, rules, assets or export preset changes'
+      - name: Download exact Godot 4.3 native engine
+        run: |
+          set -euo pipefail
+          base=https://github.com/godotengine/godot-builds/releases/download/4.3-stable
+          mkdir -p "$RUNNER_TEMP/godot"
+          cd "$RUNNER_TEMP/godot"
+          curl -fsSL --retry 3 "$base/SHA512-SUMS.txt" -o SHA512-SUMS.txt
+          name=Godot_v4.3-stable_linux.x86_64.zip
+          curl -fsSL --retry 3 "$base/$name" -o "$name"
+          awk -v n="$name" '$2==n || $2=="*"n {print $1"  "n}' SHA512-SUMS.txt | sha512sum -c -
+          unzip -q "$name"
+          chmod +x Godot_v4.3-stable_linux.x86_64
+          ./Godot_v4.3-stable_linux.x86_64 --headless --version | grep -F '4.3.stable.official.77dcf97d8'
+      - name: Import current main with only safe-area changes and run native regressions
+        run: |
+          set -euo pipefail
+          engine="$RUNNER_TEMP/godot/Godot_v4.3-stable_linux.x86_64"
+          mkdir -p "$RUNNER_TEMP/safe-evidence"
+          timeout 600s "$engine" --headless --path . --editor --import --quit 2>&1 | tee "$RUNNER_TEMP/safe-evidence/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$RUNNER_TEMP/safe-evidence/import.log"; then exit 1; fi
+          t=tests/test_mobile_safe_command_layout.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 150 --require-receipt "$t" 'PASS command safe content and all four tab viewports; expanded last action reachable' --require-receipt "$t" 'PASS command safe layout reversible and no double inset; existing resume route preserves board' "$t" 2>&1 | tee "$RUNNER_TEMP/safe-evidence/test_mobile_safe_command_layout.gd.log"
+          t=tests/test_mobile_safe_home_layout.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 150 --require-receipt "$t" 'PASS home safe margins: eight emblems, Continue, asymmetric cutout, exact reversible layout and no double inset' --require-receipt "$t" 'PASS Main home safe layout preserves viewport, board, navigation and battle state' "$t" 2>&1 | tee "$RUNNER_TEMP/safe-evidence/test_mobile_safe_home_layout.gd.log"
+          t=tests/test_mobile_safe_hud_geometry.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 150 --require-receipt "$t" 'PASS safe HUD physical mapping: exact bottom bar, asymmetric cutouts, portrait, nonzero origin and no double subtraction' --require-receipt "$t" 'PASS safe HUD actual allocated controls: end turn, cancellation, camera, supply, radar, unit and order panels; reversible, no rule or state change' --require-receipt "$t" 'PASS Main real compact HUD safe rectangle with board margins and unchanged battle' --require-receipt "$t" 'PASS safe HUD receipt follows visible cancel control without inset changes or rule mutations' "$t" 2>&1 | tee "$RUNNER_TEMP/safe-evidence/test_mobile_safe_hud_geometry.gd.log"
+          t=tests/test_mobile_safe_hud_resize.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 150 --require-receipt "$t" 'PASS safe HUD parent growth shrink translation and recovery retain bounded actual allocation' --require-receipt "$t" 'PASS seven compact inset allocations preserve 44px controls and nonoverlap' --require-receipt "$t" 'PASS safe HUD invalid resize rejection and explicit clear cancel stale deferred layout' "$t" 2>&1 | tee "$RUNNER_TEMP/safe-evidence/test_mobile_safe_hud_resize.gd.log"
+          t=tests/test_mobile_safe_inspection_layout.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 150 --require-receipt "$t" 'PASS Main 2D inspection cards use shared safe rect, reachable close and production, restored legacy layout' --require-receipt "$t" 'PASS live 3D inspection cards and camera shortcuts fit safe rect without resizing map or changing battle' "$t" 2>&1 | tee "$RUNNER_TEMP/safe-evidence/test_mobile_safe_inspection_layout.gd.log"
+          t=tests/test_building_info_menu.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 150 --require-receipt "$t" 'PASS BUILDING INFO MENU: city income, allied shop, Android HUD, enemy, close, turn and no automatic purchases' "$t" 2>&1 | tee "$RUNNER_TEMP/safe-evidence/test_building_info_menu.gd.log"
+          t=tests/test_p008_compact_hud.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 150 --require-receipt "$t" 'PASS P0-08 compact HUD accessibility geometry' "$t" 2>&1 | tee "$RUNNER_TEMP/safe-evidence/test_p008_compact_hud.gd.log"
+          t=tests/test_mobile_menu_polish.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 150 --require-receipt "$t" 'PASS mobile menu polish: compact home, authentic commander cards and adaptive faction dossier' "$t" 2>&1 | tee "$RUNNER_TEMP/safe-evidence/test_mobile_menu_polish.gd.log"
+          git rev-parse HEAD > "$RUNNER_TEMP/safe-evidence/source_commit.txt"
+          sha256sum .github/workflows/api36-safe-area-main-m06-home-command.yml scripts/ui/CommandMenu.gd tests/test_mobile_safe_command_layout.gd .github/workflows/api36-safe-area-main-m06-home.yml scripts/ui/HomeMenu.gd tests/test_mobile_safe_home_layout.gd .github/workflows/api36-safe-area-main-m06.yml scripts/ui/Battle3DMapView.gd scripts/ui/ImmersiveBattleHud.gd scripts/ui/InspectionCardLayout.gd scripts/ui/Main.gd scripts/ui/MobileSafeRect.gd tests/test_mobile_safe_hud_geometry.gd tests/test_mobile_safe_hud_resize.gd tests/test_mobile_safe_inspection_layout.gd tools/android/TarvokaSafeInsets.java tools/install_android_safe_insets_lab.py tools/qa/test_safe_insets_java.py > "$RUNNER_TEMP/safe-evidence/source.sha256"
+      - name: Preserve actual M06 live board and M02/M06 mixed naval rendering
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri python3-pil
+          godot="$RUNNER_TEMP/godot/Godot_v4.3-stable_linux.x86_64"
+          mkdir -p build/qa/m06-battle build/qa/mixed-naval
+          timeout 240s xvfb-run -a -s '-screen 0 1280x800x24' env LIBGL_ALWAYS_SOFTWARE=1 XDG_DATA_HOME="$RUNNER_TEMP/m06-data" "$godot" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m06_live_board.gd 2>&1 | tee build/qa/m06-battle/live.log
+          grep -F 'PASS M06 live map:' build/qa/m06-battle/live.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/m06-battle/live.log; then exit 1; fi
+          timeout 240s xvfb-run -a -s '-screen 0 1280x800x24' env LIBGL_ALWAYS_SOFTWARE=1 XDG_DATA_HOME="$RUNNER_TEMP/mixed-data" "$godot" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m06_mixed_naval.gd 2>&1 | tee build/qa/mixed-naval/live.log
+          grep -F 'PASS MIXED NAVAL:' build/qa/mixed-naval/live.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/mixed-naval/live.log; then exit 1; fi
+          python3 - <<'PY'
+          import hashlib,json,os
+          from pathlib import Path
+          from PIL import Image
+          live=Path('build/qa/m06-battle')
+          mixed=Path('build/qa/mixed-naval')
+          a={'live-move.png','live-settled.png','live-fire.png','live-sinking.png','live-ai-impact.png'}
+          b={f'{code}_{kind}.png' for code in ('M02','M06') for kind in ('normal','fatal')}
+          receipt=json.loads((mixed/'receipt.json').read_text())
+          assert receipt['source_commit']==os.environ['GITHUB_SHA'] and receipt['failures']==0
+          assert len(receipt['cases'])==4 and all(c['commits']==1 for c in receipt['cases'])
+          frames={}
+          for folder,expected in ((live,a),(mixed,b)):
+              assert {p.name for p in folder.glob('*.png')}==expected
+              for name in sorted(expected):
+                  path=folder/name
+                  with Image.open(path) as im:
+                      assert im.size==(900,650) and im.format=='PNG'
+                      if folder==live:
+                          assert len(im.convert('RGB').resize((120,90)).quantize(colors=64).getcolors())>=12
+                  frames[str(path)]=hashlib.sha256(path.read_bytes()).hexdigest()
+          result={'source_commit':os.environ['GITHUB_SHA'],'frames':frames,'mixed_cases':4,'production_approved':False}
+          (Path(os.environ['RUNNER_TEMP'])/'safe-evidence/naval-regression.json').write_text(json.dumps(result,indent=2))
+          print('PASS M06 live and four mixed naval cases; nine real framebuffer hashes')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api36-safe-area-main-m06-home-command
+          path: |
+            ${{ runner.temp }}/safe-evidence/
+            build/qa/m06-battle/
+            build/qa/mixed-naval/
+          if-no-files-found: warn
+          retention-days: 14
