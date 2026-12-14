@@ -1,0 +1,108 @@
+name: TARVOKA isolated Godot 4.3 x86_64 release native 16 KiB trial
+on:
+  push:
+    branches: [faro/android-16k-x86-runtime-staged-20261213]
+    paths:
+      - '.github/workflows/android-godot43-native-x86-release-trial.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-x86-release:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    env:
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Local contract tests
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python -m pip install 'cryptography==46.0.4' 'scons==4.8.1'
+          PYTHONPATH=tools/qa python -m unittest -v test_prepare_godot43_android16k test_prepare_android_x86_16k_pair test_audit_qa_apk_signatures 2>&1 | tee evidence/host-tests.log
+      - name: Prepare pinned official 4.3 source before installing NDK
+        run: |
+          set -euo pipefail
+          ENGINE="$RUNNER_TEMP/godot43"
+          git clone --depth 1 --branch 4.3-stable https://github.com/godotengine/godot.git "$ENGINE"
+          test "$(git -C "$ENGINE" rev-parse HEAD)" = 77dcf97d82cbfe4e4615475fa52ca03da645dbd8
+          python tools/qa/prepare_godot43_android16k.py "$ENGINE" > evidence/source-dry-run.json
+          python tools/qa/prepare_godot43_android16k.py "$ENGINE" --apply > evidence/source-applied.json
+          git -C "$ENGINE" diff --check
+          git -C "$ENGINE" diff > evidence/native-backport.patch
+          printf '%s  %s\n' 257b2e875c4905338d8f48668285ef34a07ad4751bb1d48b93f347aedadd20fd evidence/native-backport.patch | sha256sum -c
+          git -C "$ENGINE" diff --name-only > evidence/changed-source-files.txt
+          test "$(wc -l < evidence/changed-source-files.txt)" -eq 3
+          git rev-parse HEAD > evidence/tarvoka-qa-commit.txt
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install NDK r28b only
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER="$(command -v sdkmanager)"; fi
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" --install 'ndk;28.1.13356709' 2>&1 | tee evidence/ndk-install.log
+          NDK="$ANDROID_HOME/ndk/28.1.13356709"
+          cp "$NDK/source.properties" evidence/ndk-source.properties
+          grep -E '^Pkg.Revision[[:space:]]*=[[:space:]]*28[.]1[.]13356709$' evidence/ndk-source.properties
+          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++" --version > evidence/clang-version.txt
+          scons --version > evidence/scons-version.txt
+          test -s "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/libc++_shared.so"
+      - name: Build actual x86_64 release template libraries, no Gradle or APK
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/godot43"
+          printf '%s\n' 'scons platform=android target=template_release arch=x86_64 production=yes debug_symbols=no generate_apk=no -j2' > "$GITHUB_WORKSPACE/evidence/native-build-command.txt"
+          scons platform=android target=template_release arch=x86_64 production=yes debug_symbols=no generate_apk=no -j2 2>&1 | tee "$GITHUB_WORKSPACE/evidence/native-build.log"
+      - name: Verify both real ELF binaries and preserve exact outputs
+        run: |
+          set -euo pipefail
+          LIBS="$RUNNER_TEMP/godot43/platform/android/java/lib/libs/release/x86_64"
+          for library in libgodot_android.so libc++_shared.so; do
+            readelf -lW "$LIBS/$library" > "evidence/$library.readelf.txt"
+          done
+          PYTHONPATH=tools/qa python - "$LIBS" <<'PY' | tee evidence/native-alignment.json
+          import hashlib,json,sys
+          from pathlib import Path
+          from prepare_android_x86_16k_pair import elf_alignments
+          from prepare_android_16k_apk_pair import elf_contract
+          root=Path(sys.argv[1]); rows={}
+          if {p.name for p in root.glob('*.so')}!={'libgodot_android.so','libc++_shared.so'}:raise SystemExit('Unexpected x86_64 release native inventory')
+          for name in ('libgodot_android.so','libc++_shared.so'):
+              p=root/name;raw=p.read_bytes();align=elf_alignments(raw);contract=elf_contract(p)
+              if not all(n>=16384 for n in align) or contract['soname']!=[name]:raise SystemExit('Invalid release ELF contract '+name)
+              rows[name]=dict(sha256=hashlib.sha256(raw).hexdigest(),bytes=len(raw),alignments=align,contract=contract)
+          print(json.dumps(dict(status='PASS',abi='x86_64',libraries=rows,scope='Static release ELF only, not Android runtime or ARM64'),indent=2))
+          PY
+          # The release Godot library must not be the prior debug build.
+          test "$(sha256sum "$LIBS/libgodot_android.so" | cut -d' ' -f1)" != d928fa5955905fb2b1cf865e1a17d6e1fbb15c4a78c1582eac557118c72c291d
+          printf '%s  %s\n' d5446923ff5c999142173c72ce4e3ac685d7cd41c63bf7341f44e8ca679ab10f "$LIBS/libc++_shared.so" | sha256sum -c
+          git -C "$RUNNER_TEMP/godot43" diff --check
+          git -C "$RUNNER_TEMP/godot43" diff > evidence/native-backport-after-build.patch
+          cmp evidence/native-backport.patch evidence/native-backport-after-build.patch
+          mkdir -p native
+          cp "$LIBS/libgodot_android.so" "$LIBS/libc++_shared.so" native/
+          (cd native && sha256sum *.so) > evidence/native-libraries.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: godot43-native-x86-release-trial-evidence
+          path: evidence/
+          retention-days: 14
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: godot43-native-x86-release-experimental
+          path: native/
+          retention-days: 14
+          if-no-files-found: error
