@@ -1,0 +1,53 @@
+name: TARVOKA isolated unified audio profile migration
+on:
+  push:
+    branches: ['qa/sfx-unified-profile-migration-20261214']
+    paths:
+      - 'scripts/audio/AudioPreferencesV2.gd'
+      - 'tests/test_audio_preferences_v2_migration.gd'
+      - '.github/workflows/sfx-unified-profile-migration.yml'
+permissions:
+  contents: read
+jobs:
+  native-profile:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Copy exact reference into isolated Godot project
+        shell: bash
+        run: |
+          set -euo pipefail
+          p="$RUNNER_TEMP/unified-audio-profile"
+          mkdir -p "$p"/{scripts/audio,tests} evidence
+          cp scripts/audio/AudioPreferencesV2.gd "$p/scripts/audio/"
+          cp tests/test_audio_preferences_v2_migration.gd "$p/tests/"
+          cmp scripts/audio/AudioPreferencesV2.gd "$p/scripts/audio/AudioPreferencesV2.gd"
+          cmp tests/test_audio_preferences_v2_migration.gd "$p/tests/test_audio_preferences_v2_migration.gd"
+          printf '%s\n' 'config_version=5' '[application]' 'config/name="TARVOKA isolated unified profile QA"' '[rendering]' 'renderer/rendering_method="gl_compatibility"' > "$p/project.godot"
+          git rev-parse HEAD > evidence/source-commit.txt
+          sha256sum scripts/audio/AudioPreferencesV2.gd tests/test_audio_preferences_v2_migration.gd > evidence/source.sha256
+      - name: Real Godot 4.3 ConfigFile and filesystem migration contract
+        shell: bash
+        run: |
+          set -euo pipefail
+          p="$RUNNER_TEMP/unified-audio-profile"
+          export XDG_DATA_HOME="$RUNNER_TEMP/unified-audio-user"
+          mkdir -p "$XDG_DATA_HOME"
+          curl -fL --retry 3 -o /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          g=/tmp/Godot_v4.3-stable_linux.x86_64
+          chmod +x "$g"
+          timeout 60s "$g" --headless --path "$p" --script res://tests/test_audio_preferences_v2_migration.gd 2>&1 | tee evidence/migration.log
+          grep -E 'Unified audio migration: checks=[1-9][0-9]* failures=0' evidence/migration.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' evidence/migration.log; then exit 1; fi
+          sha256sum -c evidence/source.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-unified-profile-migration-reference
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
