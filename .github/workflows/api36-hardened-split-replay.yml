@@ -1,0 +1,83 @@
+name: TARVOKA exact hardened split replay
+on:
+  push:
+    branches: ['qa/api36-hardened-split-replay-20261213']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Fetch immutable failed audit and original hardened AAB
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir evidence "$RUNNER_TEMP/split-replay"
+          input="$RUNNER_TEMP/split-replay"
+          git rev-parse HEAD > evidence/source_commit.txt
+          python3 tools/test_audit_api36_selected_manifest.py 2>&1 | tee evidence/tests.log
+          while read -r name id sha; do
+            curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$input/$name.zip"
+            printf '%s  %s\n' "$sha" "$input/$name.zip" | sha256sum -c -
+            unzip -tq "$input/$name.zip"
+          done <<'INPUT'
+          splits 16717506321 f916d4855033f0dc368bffccdd3defdf93238d5fcedb210343415a611f1f35a9
+          bundle 16717640501 54208a5b8c93c7f1428970dc6bd007bcc143458b90cc9ee7b957fe03d32db232
+          INPUT
+          unzip -p "$input/splits.zip" source_commit.txt | grep -Fx c5c09f0aec390ee3b4e59ab18c95c725f28e29fe
+          unzip -p "$input/bundle.zip" source_commit.txt | grep -Fx 3191e6b3f9ae4b86aafefaed584ce5640741bb32
+          unzip -p "$input/bundle.zip" TARVOKA-api36-release-qa.aab > "$input/lab.aab"
+          unzip -p "$input/splits.zip" lab.apks > "$input/lab.apks"
+          unzip -p "$input/splits.zip" lab-public.der > evidence/lab-public.der
+          printf '%s  %s\n' ba9603399965176fad46b5e990db26de0d28635a51d7ae0df1c280111936c46d "$input/lab.aab" 5134f70759dc6c314e49f5bf95da2ba5d2724386ad89608f6cbe16de5e216062 "$input/lab.apks" 38ee024b73458d1360e79e411636a3068643326e60c3a2eda6a1bd10a8f3b992 evidence/lab-public.der | sha256sum -c -
+          curl -fsSL --retry 3 https://github.com/google/bundletool/releases/download/1.18.2/bundletool-all-1.18.2.jar -o "$input/bundletool.jar"
+          printf '%s  %s\n' 378b5434cd1378bef6b2bc527b8c7f0ff2584b273830335bce54d6d0813c8584 "$input/bundletool.jar" | sha256sum -c -
+          if [ ! -x "$ANDROID_HOME/build-tools/36.0.0/aapt" ]; then
+            sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+            if [ ! -x "$sdkmanager" ]; then sdkmanager="$(command -v sdkmanager)"; fi
+            yes | "$sdkmanager" --licenses >/dev/null || true
+            "$sdkmanager" --install 'build-tools;36.0.0'
+          fi
+      - name: Replay all three original device selections without signing or rebuilding
+        run: |
+          set -euo pipefail
+          input="$RUNNER_TEMP/split-replay"
+          sdk="$ANDROID_HOME/build-tools/36.0.0"
+          for api in 21 23 36; do
+            profile="evidence/api$api"
+            mkdir "$profile"
+            unzip -p "$input/splits.zip" "api$api/device.json" > "$profile/device.json"
+            unzip -p "$input/splits.zip" "api$api/payload.json" > "$profile/original-payload.json"
+            java -jar "$input/bundletool.jar" extract-apks --apks="$input/lab.apks" --output-dir="$profile/selected" --device-spec="$profile/device.json"
+            python3 tools/audit_api36_split_payload.py --bundle "$input/lab.aab" --apks "$input/lab.apks" --selection "$profile/selected" --out "$profile/payload.json"
+            cmp "$profile/payload.json" "$profile/original-payload.json"
+            while IFS= read -r -d '' apk; do
+              name="$(basename "$apk")"
+              "$sdk/apksigner" verify --min-sdk-version "$api" --verbose --print-certs "$apk" > "$profile/$name-signature.txt"
+              test "$(grep -E '^Signer #[0-9]+ certificate SHA-256 digest:' "$profile/$name-signature.txt" | awk '{print $NF}')" = 38ee024b73458d1360e79e411636a3068643326e60c3a2eda6a1bd10a8f3b992
+              "$sdk/zipalign" -c -P 16 4 "$apk"
+              "$sdk/aapt" dump xmltree "$apk" AndroidManifest.xml > "$profile/$name-manifest.txt"
+            done < <(find "$profile/selected" -type f -name '*.apk' -print0)
+            base="$(python3 tools/audit_api36_selected_manifest.py --directory "$profile")"
+            "$sdk/aapt" dump xmltree "$profile/selected/$base" res/xml/godot_provider_paths.xml > "$profile/provider-tree.txt"
+            python3 tools/audit_api36_selected_manifest.py --directory "$profile" --provider "$profile/provider-tree.txt" --out "$profile/security.json"
+            java -jar "$input/bundletool.jar" get-size total --apks="$input/lab.apks" --device-spec="$profile/device.json" > "$profile/size-estimate.csv"
+            rm -rf "$profile/selected"
+          done
+          sha256sum tools/audit_api36_selected_manifest.py tools/test_audit_api36_selected_manifest.py .github/workflows/api36-hardened-split-replay.yml tools/audit_api36_manifest.py tools/audit_api36_split_payload.py > evidence/source.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hardened-split-replay
+          path: evidence/
+          retention-days: 14
