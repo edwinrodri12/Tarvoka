@@ -1,0 +1,59 @@
+name: TARVOKA isolated 16KiB APK dynamic symbol audit
+on:
+  push:
+    branches: ['qa/godot43-16k-symbol-audit-20261213']
+    paths:
+      - 'tools/audit_android_native_symbols.py'
+      - 'tools/test_audit_android_native_symbols.py'
+      - '.github/workflows/godot43-16k-symbol-audit.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: godot43-16k-symbol-audit
+  cancel-in-progress: true
+jobs:
+  compare:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Regression tests and immutable signed APK comparison
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/symbol-audit"
+          input="$RUNNER_TEMP/symbol-input"
+          mkdir -p "$out" "$input"
+          git rev-parse HEAD > "$out/source_commit.txt"
+          sha256sum tools/audit_android_native_symbols.py tools/test_audit_android_native_symbols.py .github/workflows/godot43-16k-symbol-audit.yml > "$out/source.sha256"
+          readelf --version > "$out/readelf-version.txt"
+          python3 tools/test_audit_android_native_symbols.py 2>&1 | tee "$out/tests.log"
+          fetch() {
+            curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$1/zip" -o "$input/$2.zip"
+            printf '%s  %s\n' "$3" "$input/$2.zip" | sha256sum -c -
+          }
+          fetch 16703703324 original a311a07f3f1f3fa6045a46d8f927d85d245d1d456cb227aab9d016265dd30477
+          fetch 16703968203 candidate e72f01dff654b35e3529d36e946c32235e6eb32c5dc6457ee3d4b8db4d74e8b2
+          python3 - "$input" <<'PY'
+          from pathlib import Path, PurePosixPath
+          import sys, zipfile
+          root = Path(sys.argv[1])
+          for key, leaf in [('original', 'TARVOKA-debug.apk'), ('candidate', 'TARVOKA-16KiB-lab-debug.apk')]:
+              with zipfile.ZipFile(root/(key+'.zip')) as z:
+                  matches = [i for i in z.infolist() if PurePosixPath(i.filename).name == leaf]
+                  assert len(matches) == 1 and 0 < matches[0].file_size <= 128*1024*1024
+                  (root/(key+'.apk')).write_bytes(z.read(matches[0]))
+          PY
+          sha256sum -c "$out/source.sha256"
+          python3 tools/audit_android_native_symbols.py --original "$input/original.apk" --candidate "$input/candidate.apk" --out "$out/differential.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-16k-symbol-audit
+          path: ${{ runner.temp }}/symbol-audit/
+          if-no-files-found: error
+          retention-days: 14
