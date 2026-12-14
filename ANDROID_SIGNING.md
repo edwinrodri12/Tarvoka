@@ -586,3 +586,8 @@ La compatibilidad de metadatos, el éxito del pipeline y la verificación de
 firma no prueban por sí solos que Android acepte la actualización ni que
 se conserven los datos. No marcar estos requisitos como aprobados hasta
 contar con evidencia física.
+
+
+### Native ARM64 release-template build checkpoint
+
+Release-specific workflow .github/workflows/android-godot43-native-16k-release-trial.yml f00e16a8 (blob8a33676a7b6d587b606d1b57c72c9ed7c64dc681) active run49213770156/job151399327061. Actual host tests, pinned official source preparation and SDK/NDK setup completed; SCons template_release build in progress. Same exact NDK r28b and verified original three-file adaptation, explicit actual command receipt. Independent native alignment audit, must differ from debug Godot digest87909a92..., same libc++77a34d3f..., exact before/after engine source patch comparison; separate release artifact names. No actual compiled release result yet. Next verify both actual artifact ZIPs and library SHA/ELF/loader data; then provide independently pinned input file to gated release QA AAB workflow in faro/android-godot43-api36-aab-staged-20261213. Do not claim production signing or store readiness. No main edits.
