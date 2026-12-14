@@ -19,6 +19,7 @@ jobs:
       - name: Compile and exercise independent replay guards
         run: |
           set -euo pipefail
+          python3 -m pip install Pillow==11.3.0
           python3 -m py_compile tools/qa/audit_api36_counterbalanced_archive.py
           python3 tools/qa/audit_api36_counterbalanced_archive.py --self-test
       - name: Retrieve the exact historical native diagnostic ZIP
@@ -32,7 +33,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p evidence
-          python3 tools/qa/audit_api36_counterbalanced_archive.py --archive "$RUNNER_TEMP/edge-matrix.zip" --checkout . | tee evidence/archive-replay.json
+          python3 tools/qa/audit_api36_counterbalanced_archive.py --archive "$RUNNER_TEMP/edge-matrix.zip" --checkout . --mutation-test | tee evidence/archive-replay.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:

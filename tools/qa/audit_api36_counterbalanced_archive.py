@@ -5,6 +5,7 @@ Host only: no emulator, installation, game modification or release promotion.
 """
 import argparse
 import hashlib
+import io
 import json
 import re
 import stat
@@ -12,6 +13,8 @@ import struct
 import zipfile
 import zlib
 from pathlib import Path, PurePosixPath
+
+from PIL import Image, PngImagePlugin
 
 import api36_platform_edge_control as platform
 import api36_platform_counterbalanced_edge as matrix
@@ -63,7 +66,7 @@ def load_archive(path):
     files = {}
     seen = set()
     total = 0
-    with zipfile.ZipFile(path) as z:
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
         for row in z.infolist():
             safe_name(row.filename)
             require(row.filename not in seen, "Duplicate ZIP entry")
@@ -144,6 +147,46 @@ def png_digest(data):
     return digest(data)
 
 
+def pixel_digest(data):
+    # Decoded RGBA bytes, not container metadata or compressed byte changes.
+    with Image.open(io.BytesIO(data)) as im:
+        require(im.format == "PNG" and im.size == (2280, 1080), "Invalid decoded capture")
+        im.load()
+        return digest(im.convert("RGBA").tobytes())
+
+
+def exact_inventory(files, rows):
+    expected = {"control.apk", "AndroidManifest.xml", "ControlActivity.java",
+                "source.sha256", "harness_commit.txt", "harness.sha256",
+                "device.txt", "install.txt", "result.json"}
+    suffixes = {"launch.txt", "stable1-displays.txt", "stable1-activities.txt",
+                "stable1-log.txt", "stable2-displays.txt", "stable2-activities.txt",
+                "stable2-log.txt", "before-core.txt", "before.png",
+                "dispatch-displays.txt", "dispatch-activities.txt", "after-log.txt",
+                "after.png", "after-displays.txt", "after-activities.txt",
+                "after-core.txt", "receipt.json"}
+    education = {"education-before-displays.txt", "education-before.png", "education-xml",
+                 "education-action.json", "education-after-activities.txt",
+                 "education-after-displays.txt", "education-after.png"}
+    diagnostic_errors = []
+    for row in rows:
+        prefix = f"b{row['block']}-t{row['ordinal']}-{row['mode']}-"
+        expected.update(prefix + suffix for suffix in suffixes)
+        if row.get("education", {}).get("observed") is True:
+            expected.update(prefix + suffix for suffix in education)
+        for phase in ("before", "after"):
+            for kind in ("input", "systemui"):
+                alternatives = {prefix + phase + "-" + kind + ".txt",
+                                prefix + phase + "-" + kind + "-error.txt"}
+                found = alternatives & files.keys()
+                require(len(found) == 1, "Missing or ambiguous supplemental diagnostic")
+                expected.update(found)
+                diagnostic_errors.extend(name for name in found if name.endswith("-error.txt"))
+    require(set(files) == expected, "Unexpected exact archive inventory: " +
+            str(sorted(set(files) ^ expected)))
+    return diagnostic_errors
+
+
 def derive_delivery(events, dispatches, before_sha, after_sha):
     if events == CALLBACK and type(dispatches) is int and dispatches == 1 and before_sha != after_sha:
         return "DELIVERED"
@@ -205,9 +248,17 @@ def check_row(files, row, block, ordinal, mode):
                     "Education point not derived from system UI")
             png_digest(data("education-before.png"))
             png_digest(data("education-after.png"))
-    delivery = derive_delivery(messages[1:], post["dispatches"], images["before"], images["after"])
+            post_education = txt("education-after-displays.txt")
+            platform.verify_focus(txt("education-after-activities.txt"), post_education)
+            require(matrix.window_id(post_education) == row["window"], "Education changed control window")
+            require(platform.verify_bars(post_education, status_hidden, navigation_hidden) == row["bars"],
+                    "Education did not restore requested bars")
+    pixels = {phase: pixel_digest(data(phase + ".png")) for phase in ("before", "after")}
+    delivery = derive_delivery(messages[1:], post["dispatches"], pixels["before"], pixels["after"])
     require(row["delivery"] == delivery, "Gesture classification mismatch")
-    return delivery
+    return delivery, {"encoded_changed": images["before"] != images["after"],
+                      "decoded_changed": pixels["before"] != pixels["after"],
+                      "pixel_sha256": pixels}
 
 
 def replay(files, checkout):
@@ -220,17 +271,104 @@ def replay(files, checkout):
     require(len(rows) == 8 and len({row["pid"] for row in rows}) == 8 and
             len({row["window"] for row in rows}) == 8, "Repeated or missing trial process/window")
     states = {mode: [] for mode in EXPECTED}
+    rasters = {}
+    diagnostic_errors = exact_inventory(files, rows)
     for block, modes in enumerate(ORDERS, 1):
         for ordinal, mode in enumerate(modes, 1):
             row = rows[(block - 1)*4 + ordinal - 1]
-            states[mode].append(check_row(files, row, block, ordinal, mode))
+            state, raster = check_row(files, row, block, ordinal, mode)
+            states[mode].append(state)
+            rasters[f"b{block}-t{ordinal}-{mode}"] = raster
     require(states == result["delivery_by_mode"] == EXPECTED and result["complete"] is True and
             result["normal_reproducible"] is True and set(result["repeatable_modes"]) == set(EXPECTED),
             "Matrix summary differs from raw replay")
     return {"status":"PASS", "artifact":ARTIFACT, "archive_sha256":ARCHIVE_SHA,
             "source_commit":SOURCE, "files":len(files), "trials":len(rows),
             "source_hashes":len(source), "harness_hashes":len(harness),
-            "delivery_by_mode":states, "game_certified":False, "hardware_certified":False}
+            "delivery_by_mode":states, "raster_evidence":rasters,
+            "supplemental_diagnostic_errors":diagnostic_errors,
+            "game_certified":False, "hardware_certified":False}
+
+
+def mutation_test(files, checkout):
+    """Attack copies of the actual pinned archive after its external digest check."""
+    import copy
+    result = unique_json(files["result.json"])
+    rows = result["trials"]
+    prefix = "b1-t1-normal-"
+    original = rows[0]
+    passed = []
+    def encode(value):
+        return json.dumps(value).encode()
+    def rejected(name, fn, reason):
+        try:
+            fn()
+        except (ValueError, RuntimeError, KeyError) as exc:
+            require(reason in str(exc), name + " failed for unexpected reason: " + str(exc))
+            passed.append(name)
+        else:
+            raise ValueError("Mutation was accepted: " + name)
+
+    def changed_summary(fn):
+        altered = dict(files)
+        obj = copy.deepcopy(result)
+        fn(obj)
+        altered["result.json"] = encode(obj)
+        return altered
+
+    altered = dict(files)
+    del altered[prefix+"after-core.txt"]
+    rejected("missing core evidence", lambda: replay(altered, checkout), "Unexpected exact archive inventory")
+    altered = dict(files, **{"unexpected.txt":b"extra"})
+    rejected("extra archive member", lambda: replay(altered, checkout), "Unexpected exact archive inventory")
+    altered = dict(files, **{"ControlActivity.java":files["ControlActivity.java"]+b"\n// mutation"})
+    rejected("changed native source", lambda: replay(altered, checkout), "Lab source mismatch")
+    altered = changed_summary(lambda obj: obj.update(game_certified=True))
+    rejected("scope escalation", lambda: replay(altered, checkout), "Scope escalation")
+    altered = changed_summary(lambda obj: obj["trials"][1].update(pid=original["pid"]))
+    rejected("repeated process", lambda: replay(altered, checkout), "Repeated or missing trial process")
+    altered = changed_summary(lambda obj: obj["trials"][0].update(ready_records=2))
+    rejected("summary receipt disagreement", lambda: replay(altered, checkout), "Summary/individual receipt mismatch")
+
+    def row_case(name, suffix, data, reason, row=None):
+        altered = dict(files)
+        altered[prefix+suffix] = data
+        current = copy.deepcopy(original) if row is None else row
+        altered[prefix+"receipt.json"] = encode(current)
+        rejected(name, lambda: check_row(altered,current,1,1,"normal"), reason)
+
+    raw = files[prefix+"after-log.txt"].decode()
+    no_commit = "\n".join(line for line in raw.splitlines() if not line.endswith(": committed"))
+    require(no_commit != raw.strip(), "Fixture lacks committed callback")
+    row_case("missing app callback", "after-log.txt", no_commit.encode(), "App callback mismatch")
+    row_case("missing system dispatch", "after-core.txt", files[prefix+"before-core.txt"], "System dispatch count mismatch")
+    row_case("foreign focused window", "stable1-displays.txt",
+             files["b2-t4-normal-stable1-displays.txt"], "Window identity changed")
+    row_case("wrong bar visibility", "dispatch-displays.txt",
+             files[prefix+"dispatch-displays.txt"].replace(b"type=navigationBars",b"type=unknownBars"),
+             "system bar visibility")
+    row_case("corrupt PNG payload", "after.png", files[prefix+"after.png"][:-1], "Truncated PNG")
+    row = copy.deepcopy(original)
+    # Make a new valid PNG with identical rendered pixels and new metadata.
+    # Even after recomputing all affected encoded hashes it must not certify delivery.
+    with Image.open(io.BytesIO(files[prefix+"before.png"])) as im:
+        buf = io.BytesIO()
+        meta = PngImagePlugin.PngInfo()
+        meta.add_text("qa-mutation", "metadata only")
+        im.save(buf, format="PNG", pnginfo=meta)
+    fake = buf.getvalue()
+    require(digest(fake) != digest(files[prefix+"before.png"]) and
+            pixel_digest(fake) == pixel_digest(files[prefix+"before.png"]), "Bad metadata-only mutation")
+    row["screenshots"]["after"] = digest(fake)
+    row_case("metadata-only visual change", "after.png", fake,
+             "Partial, contradictory or unproven gesture", row)
+    edu = "b1-t3-immersive-"
+    altered = dict(files)
+    altered[edu+"education-xml"] = files[edu+"education-xml"].replace(b"Got it",b"Other")
+    rejected("foreign education action", lambda: check_row(altered,rows[2],1,3,"immersive"),
+             "Exact system education controls")
+    return {"mutations_rejected":len(passed), "cases":passed,
+            "scope":"in-memory mutations of pinned real archive; no new runtime"}
 
 
 def self_test():
@@ -275,11 +413,18 @@ def main():
     parser.add_argument("--archive",type=Path)
     parser.add_argument("--checkout",type=Path,default=Path("."))
     parser.add_argument("--self-test",action="store_true")
+    parser.add_argument("--mutation-test",action="store_true")
     args = parser.parse_args()
     if args.self_test:
         self_test()
     if args.archive:
-        print(json.dumps(replay(load_archive(args.archive),args.checkout),indent=2))
+        files = load_archive(args.archive)
+        report = replay(files,args.checkout)
+        if args.mutation_test:
+            report["mutation_tests"] = mutation_test(files,args.checkout)
+        print(json.dumps(report,indent=2))
+    elif args.mutation_test:
+        parser.error("--mutation-test requires --archive")
     if not args.self_test and not args.archive:
         parser.error("specify --self-test and/or --archive")
 
