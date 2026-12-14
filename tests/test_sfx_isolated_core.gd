@@ -131,6 +131,7 @@ func _run() -> void:
     check(not is_instance_valid(owner) and not is_instance_valid(audio),"all owner nodes freed")
     await _check_active_owner_removal()
     await _check_queued_owner_retirement()
+    await _check_owner_signal_retirement()
     print("SFX isolated core: %d cues; failures=%d" % [count,failures])
     quit(1 if failures else 0)
 
@@ -367,6 +368,65 @@ func _check_queued_owner_retirement() -> void:
     await create_timer(0.35,true,false,true).timeout
     requested.clear()
     started.clear()
+
+# Real CanvasItem visibility and Node exit signals must stop an owned
+# loop without any further controller call to live() or cancel().
+func _check_owner_signal_retirement() -> void:
+    var board:=Control.new()
+    root.add_child(board)
+    var shared:=Player.new()
+    board.add_child(shared)
+    shared.set_process(false)
+    shared.prewarm_enabled=false
+    var holder:=Control.new()
+    board.add_child(holder)
+    var first:=Control.new()
+    holder.add_child(first)
+    var second:=Control.new()
+    board.add_child(second)
+    var lease:=Lease.new()
+    var other: Dictionary=shared.play_cue("engine_tracked",-20.0,-1.0)
+    check(not other.is_empty(),"independent signal fixture voice")
+    check(lease.bind(shared,first),"owner signal fixture bind")
+    lease.loop("boat_light",-20.0,-1.0)
+    var hidden_handle: Dictionary=lease._loop.duplicate()
+    check(not hidden_handle.is_empty(),"owner signal fixture loop")
+    holder.hide()
+    check(lease._loop.is_empty() and lease._player==null and lease._owner==null,"ancestor visibility cancels without polling")
+    if not hidden_handle.is_empty():
+        check(not shared._voices[hidden_handle["index"]].playing,"hidden owner loop stopped immediately")
+    holder.show()
+    check(lease._loop.is_empty(),"showing old owner cannot resurrect loop")
+    check(lease.bind(shared,first) and lease.bind(shared,second),"rebind replaces old signal connections")
+    lease.loop("boat_light",-20.0,-1.0)
+    var replacement: Dictionary=lease._loop.duplicate()
+    check(not replacement.is_empty(),"replacement loop started")
+    holder.hide()
+    holder.queue_free()
+    await process_frame
+    await process_frame
+    check(lease._loop==replacement and lease._owner.get_ref()==second,"old hidden/deleted owner cannot cancel replacement")
+    second.queue_free()
+    await process_frame
+    await process_frame
+    check(lease._loop.is_empty() and lease._owner==null and lease._player==null,"owner tree exit cancels without polling")
+    if not replacement.is_empty():
+        check(not shared._voices[replacement["index"]].playing,"exiting owner loop stopped")
+    if not other.is_empty():
+        check(shared._voices[other["index"]].playing,"unrelated shared voice survives owner hide and exit")
+    var surviving:=Control.new()
+    board.add_child(surviving)
+    check(lease.bind(shared,surviving),"mixer exit fixture bind")
+    lease.loop("boat_light",-20.0,-1.0)
+    check(not lease._loop.is_empty(),"mixer exit fixture loop")
+    shared.queue_free()
+    await process_frame
+    await process_frame
+    check(lease._loop.is_empty() and lease._owner==null and lease._player==null and is_instance_valid(surviving),"mixer exit cancels lease with surviving owner")
+    surviving.hide()
+    board.queue_free()
+    await process_frame
+    await create_timer(0.35,true,false,true).timeout
 
 func _check_config_schema() -> void:
     const path: String="user://sfx_schema_fixture.cfg"
