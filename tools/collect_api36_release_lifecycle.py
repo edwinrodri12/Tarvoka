@@ -48,23 +48,31 @@ def verify_device(run):
 def focus_sample(run, expected_foreground, expected_pid, component, user):
     """Fail closed on ambiguous multi-display, stale, or foreign focus.
 
-    Require one resumed record and one focused window, both with an
-    explicit user and the same component. Do not retain raw foreign
+    Accept the API36 topResumedActivity/ResumedActivity pair only when
+    both explicitly identify the same user and component. Require one
+    focused window. Do not retain raw foreign
     activity names in the receipt.
     """
     require(pid(run)==expected_pid,"Application process changed during lifecycle")
     require(run("shell","am","get-current-user")==user,"Android user changed")
     activities=run("shell","dumpsys","activity","activities")
     windows=run("shell","dumpsys","window","displays")
-    def extract(raw,pattern):
-        rows=[l for l in raw.splitlines() if re.search(pattern,l)]
-        if len(rows)!=1:return None
-        matches=re.findall(r"\bu(\d+)\s+([A-Za-z0-9_.$]+/[A-Za-z0-9_.$]+)",rows[0])
-        if len(matches)!=1:return None
-        u,c=matches[0]
-        package,activity=c.split("/",1)
-        return u,package+"/"+(package+activity if activity.startswith(".") else activity)
-    resumed=extract(activities,r"\b(?:topResumedActivity|mResumedActivity|ResumedActivity)\s*[:=]")
+    def extract(raw,pattern,allow_resume_pair=False):
+        rows=[(re.search(pattern,l),l) for l in raw.splitlines() if re.search(pattern,l)]
+        if not rows or len(rows)>(2 if allow_resume_pair else 1):return None
+        if len(rows)==2:
+            # Real API36 dumpsys reports the same record in two sections.
+            # Duplicate record types or different components remain invalid.
+            if {m[1] for m,_ in rows} not in ({"topResumedActivity","ResumedActivity"},{"topResumedActivity","mResumedActivity"}):return None
+        values=[]
+        for _,row in rows:
+            matches=re.findall(r"\bu(\d+)\s+([A-Za-z0-9_.$]+/[A-Za-z0-9_.$]+)",row)
+            if len(matches)!=1:return None
+            u,c=matches[0]
+            package,activity=c.split("/",1)
+            values.append((u,package+"/"+(package+activity if activity.startswith(".") else activity)))
+        return values[0] if len(set(values))==1 else None
+    resumed=extract(activities,r"\b(topResumedActivity|mResumedActivity|ResumedActivity)\s*[:=]",True)
     focused=extract(windows,r"\bmCurrentFocus\s*=\s*Window\{")
     package,activity=component.split("/",1)
     canonical=package+"/"+(package+activity if activity.startswith(".") else activity)

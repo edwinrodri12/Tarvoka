@@ -40,6 +40,9 @@ class FakeDevice:
         self.user_reads=0
         self.ambiguous_focus=False
         self.foreign_user=False
+        self.resumed_pair=True
+        self.resume_conflict=False
+        self.resume_duplicate=False
 
     def run(self,*args):
         if args==("get-state",): return "device"
@@ -69,7 +72,10 @@ class FakeDevice:
         if args==("shell","pidof",PACKAGE): return self.process
         if args==("shell","dumpsys","activity","activities"):
             component=self.component if self.foreground else "com.android.launcher/.Launcher"
-            return "topResumedActivity=ActivityRecord{abc u0 "+component+" t1}"
+            first="topResumedActivity=ActivityRecord{abc u0 "+component+" t1}"
+            second="ResumedActivity: ActivityRecord{abc u0 "+("com.android.launcher/.Launcher" if self.resume_conflict else component)+" t1}"
+            if self.resume_duplicate:second=first
+            return first+("\n"+second if self.resumed_pair else "")
         if args==("shell","dumpsys","window","displays"):
             component=self.component if self.foreground and not self.foreign_focus else "com.android.launcher/.Launcher"
             user="10" if self.foreign_user else "0"
@@ -138,6 +144,23 @@ class LifecycleCollectionTests(unittest.TestCase):
             d=FakeDevice();d.process="99";d.foreground=True;setattr(d,name,True)
             with self.subTest(name=name),self.assertRaisesRegex(ValueError,"did not settle"):
                 wait_state(d.run,True,"99",pause=lambda _:None,attempts=2,component=d.component)
+    def test_real_api36_paired_resumed_records(self):
+        d=FakeDevice();d.process="99";d.foreground=True
+        d.component=PACKAGE+"/com.godot.game.GodotApp"
+        # Format from the actual API36 x86 pending-order artifact16718230067;
+        # package ID replaced by the exact isolated release ID.
+        def run(*args):
+            if args==("shell","dumpsys","activity","activities"):
+                return ("  topResumedActivity=ActivityRecord{225405037 u0 "+d.component+" t8}\n"
+                        "  ResumedActivity: ActivityRecord{225405037 u0 "+d.component+" t8}")
+            if args==("shell","dumpsys","window","displays"):
+                return "  mCurrentFocus=Window{284aad9 u0 "+d.component+"}"
+            return d.run(*args)
+        self.assertTrue(wait_state(run,True,"99",pause=lambda _:None,attempts=1,component=d.component)["foreground"])
+        for flag in ("resume_conflict","resume_duplicate"):
+            e=FakeDevice();e.process="99";e.foreground=True;setattr(e,flag,True)
+            with self.subTest(flag=flag),self.assertRaisesRegex(ValueError,"did not settle"):
+                wait_state(e.run,True,"99",pause=lambda _:None,attempts=1,component=e.component)
     def test_capture_rechecks_focus_before_home(self):
         d=FakeDevice()
         def capture():
