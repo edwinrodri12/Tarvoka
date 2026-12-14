@@ -174,7 +174,7 @@ func play_cue(cue: String, gain: float=-12.0, seconds: float=0.0) -> Dictionary:
     if _scope_epoch!=epoch or not _active or not enabled or _suspended or Mixer.bus_muted(bus) or Mixer.mute_generation(bus)!=mute_generation:
         stop_cue(handle)
         return {}
-    if not voice.playing or int(voice.get_meta("generation",-1))!=generation:
+    if not is_instance_valid(voice) or not voice.playing or int(voice.get_meta("generation",-1))!=generation:
         return {}
     return handle
 
