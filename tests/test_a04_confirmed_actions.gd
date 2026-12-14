@@ -1,0 +1,175 @@
+extends SceneTree
+const Art=preload("res://scripts/ui/A04CombatDroneV1.gd")
+const Actions=preload("res://scripts/ui/A04BattleActionsV1.gd")
+const Terrain=preload("res://scripts/ui/BattleTerrain3D.gd")
+const Session=preload("res://scripts/core/BattleSession.gd")
+const Roles=preload("res://scripts/core/UnitRoles.gd")
+const Board=preload("res://scripts/ui/TouchBoard.gd")
+const View=preload("res://scripts/ui/Battle3DMapView.gd")
+var failures:int=0
+func _initialize()->void:
+    call_deferred("_run")
+func check(ok:bool,label:String)->void:
+    if not ok:
+        failures+=1
+        push_error("A04 COMMITTED: "+label)
+func plain()->Array:
+    var rows:Array=[]
+    for y in range(10):
+        var row:Array=[]
+        for x in range(12):
+            row.append("plain")
+        rows.append(row)
+    return rows
+func scene_of(view:Control)->Node3D:
+    return view.get("_scene") as Node3D
+func driver(view:Control)->Node:
+    var d:Node=scene_of(view).get_node_or_null(Actions.DRIVER)
+    check(d!=null,"native driver present")
+    if d!=null:
+        d.set_process(false)
+    return d
+func count(d:Node,kind:String)->int:
+    if d==null:
+        return 0
+    var entries:Array=d.get("_effects")
+    return entries.filter(func(e:Dictionary)->bool: return e.get("kind")==kind).size()
+func fixture(state:Dictionary,cells:Dictionary)->Node3D:
+    var scene:=Node3D.new()
+    scene.set_meta("visual_only",true)
+    scene.set_meta("public_cells",cells)
+    scene.set_meta("viewer",0)
+    Terrain._make_units(scene,state,cells,"",0)
+    var d:=Actions.new()
+    d.name=Actions.DRIVER
+    scene.add_child(d)
+    root.add_child(scene)
+    d.set_process(false)
+    return scene
+func _run()->void:
+    var cells:Dictionary={}
+    for x in range(12):
+        for y in range(10):
+            cells[Vector2i(x,y)]={"kind":"plain","seen":true,"visible":true}
+    cells[Vector2i(11,9)]={"kind":"plain","seen":true,"visible":false}
+    var before:=Session.start([Roles.make_unit("a",0,Vector2i(2,2),"ucav"),Roles.make_unit("target",1,Vector2i(4,2),"tank"),Roles.make_unit("hidden",1,Vector2i(11,9),"ucav")],plain(),0)
+    var old:=fixture(before,cells)
+    check(Actions.public_actor(old,"hidden")==null,"hidden not captured")
+    var order:Dictionary={"kind":"move","unit_id":"a","cell":Vector2i(3,2)}
+    var result:Dictionary=Session.move(before,"a",Vector2i(3,2))
+    check(result.get("valid",false),"real rule movement")
+    var after:Dictionary=result["state"]
+    var captured:=Actions.capture(old,before,order,0)
+    var event:Dictionary={"kind":"move","unit_id":"a","result":result}
+    var receipt:=Actions.seal(captured,event,after)
+    check(not receipt.is_empty(),"real rule receipt")
+    check(Actions.consume(receipt.duplicate(false),after.duplicate(true),old).is_empty(),"stale state denied")
+    var effects:=Actions.consume(receipt,after,old)
+    check(receipt.is_empty() and effects.get("actions",[]).size()==1,"single use movement")
+    check(Actions.consume(receipt,after,old).is_empty(),"replay denied")
+    old.free()
+    var fresh:=fixture(after,cells)
+    var d:=fresh.get_node(Actions.DRIVER) as Actions
+    var actor:=Actions.public_actor(fresh,"a")
+    var rest:Vector3=actor.position
+    if effects.get("actions",[]).size()==1:
+        check(d.play(effects["actions"][0]),"confirmed movement plays")
+        check(not d.play(effects["actions"][0]),"duplicate action denied")
+        d.advance(0.0)
+        check(is_equal_approx(actor.position.x,rest.x-Terrain.CELL),"canonical visible origin")
+        d.advance(0.35)
+        check(actor.position.x<rest.x,"actual interpolation")
+        d.advance(1.0)
+        check(actor.position.is_equal_approx(rest) and not actor.has_meta(Actions.FLAG),"restored location")
+    var snapshot:Dictionary=after.duplicate(true)
+    check(after==snapshot,"visual-only playback")
+    var attack:Dictionary={"kind":"attack","unit_id":"a","target_id":"target"}
+    var combat:Dictionary=Session.attack(after,"a","target")
+    check(combat.get("valid",false),"real attack")
+    captured=Actions.capture(fresh,after,attack,0)
+    var attack_event:Dictionary={"kind":"attack","unit_id":"a","result":combat}
+    receipt=Actions.seal(captured,attack_event,combat["state"])
+    check(not receipt.is_empty(),"real attack sealed")
+    var forged:Dictionary=combat.duplicate(false)
+    forged["defender_id"]="hidden"
+    check(Actions.seal(captured,{"kind":"attack","unit_id":"a","result":forged},combat["state"]).is_empty(),"incorrect target denied")
+    effects=Actions.consume(receipt,combat["state"],fresh)
+    check(effects.get("actions",[]).size()==1 and effects["actions"][0]["kind"]=="attack","only actual public A04 shooter")
+    fresh.free()
+    var ai_drone:Dictionary=Roles.make_unit("drone",0,Vector2i(3,2),"ucav")
+    ai_drone["hp"]=1
+    var aa:Dictionary=Roles.make_unit("aa",1,Vector2i(2,2),"mobile_aa")
+    var defeat_before:=Session.start([ai_drone,aa,Roles.make_unit("spare",0,Vector2i(1,5),"line")],plain(),1)
+    old=fixture(defeat_before,cells)
+    var killed:Dictionary=Session.attack(defeat_before,"aa","drone")
+    check(killed.get("valid",false),"real lethal exchange")
+    var ai_result:Dictionary=killed.duplicate(false)
+    ai_result["action"]="attack"
+    captured=Actions.capture(old,defeat_before,{"kind":"attack","unit_id":"aa","target_id":"drone"},0,true)
+    receipt=Actions.seal_ai(captured,{"kind":"attack","unit_id":"aa","result":ai_result},killed["state"])
+    check(not receipt.is_empty(),"public AI confirmed")
+    check(Actions.consume_ai(receipt.duplicate(false),killed["state"],old,false).is_empty(),"disabled presentation denied")
+    effects=Actions.consume_ai(receipt,killed["state"],old,true)
+    check(effects.get("wrecks",[]).size()==1 and not old.has_node("Unidad3D_drone"),"defeated model detached")
+    old.free()
+    fresh=fixture(killed["state"],cells)
+    d=fresh.get_node(Actions.DRIVER) as Actions
+    if effects.get("wrecks",[]).size()==1:
+        var wreck:Node3D=effects["wrecks"][0]["actor"]
+        var start:Vector3=wreck.position
+        check(d.play_wreck(effects["wrecks"][0]),"public wreck adopted")
+        check(wreck.has_meta(Actions.WRECK) and not wreck.has_meta("cell"),"not selectable")
+        d.advance(0.5)
+        check(wreck.position.y<start.y and wreck.get_node("Airframe/Effects/Flame").visible,"native fall and damage")
+        d.advance(2.0)
+        check(not fresh.has_node("EfectoCaidaA04_drone"),"wreck expires")
+    fresh.free()
+    # Real player TouchBoard and shared map, not a synthetic order emitter.
+    var board:Control=Board.new()
+    root.add_child(board)
+    board.set_process(false)
+    board.ai_enabled=false
+    board.autosave_enabled=false
+    board.require_order_confirmation=true
+    var view:Control=View.new()
+    root.add_child(view)
+    var baseline:=Session.start([Roles.make_unit("a",0,Vector2i(2,2),"ucav"),Roles.make_unit("target",1,Vector2i(4,2),"tank"),Roles.make_unit("remote",1,Vector2i(11,9),"line")],plain(),0,true)
+    board.state=baseline.duplicate(true)
+    board.selected_id=""
+    await process_frame
+    check(view.open_from_board(board),"real live map")
+    var live:Node=driver(view)
+    if live==null:
+        view.free()
+        board.free()
+        quit(1)
+        return
+    check(not scene_of(view).has_node("Unidad3D_remote"),"live fog")
+    check(view.tap_battle_cell(Vector2i(2,2)) and view.tap_battle_cell(Vector2i(3,2)),"live preview")
+    check(count(live,"move")==0 and board.state==baseline,"preview no animation")
+    view.call("_cancel_3d_order")
+    check(count(live,"move")==0 and board.state==baseline,"cancel no animation")
+    var expected:Dictionary=Session.move(baseline,"a",Vector2i(3,2))
+    check(view.tap_battle_cell(Vector2i(2,2)) and view.tap_battle_cell(Vector2i(3,2)) and view.tap_battle_cell(Vector2i(3,2)),"live move confirmation")
+    live=driver(view)
+    check(board.state==expected["state"] and count(live,"move")==1,"one real confirmed move")
+    if live!=null:
+        live.advance(0.3)
+        live.advance(1.0)
+    expected=Session.attack(board.state,"a","target")
+    check(expected.get("valid",false),"independent attack reference")
+    check(view.tap_battle_cell(Vector2i(4,2)) and view.tap_battle_cell(Vector2i(4,2)),"live attack confirmation")
+    live=driver(view)
+    check(board.state==expected["state"] and count(live,"attack")==1,"one real confirmed attack")
+    if live!=null:
+        live.advance(0.3)
+        actor=Actions.public_actor(scene_of(view),"a")
+        check(actor!=null and actor.get_node("Airframe/Effects/Flash").visible,"actual native flash")
+        live.advance(2.0)
+    view.close_view()
+    check(not board.is_connected("tactical_action_committed",view._record_a04_ai_action),"signal disconnected")
+    view.free()
+    board.free()
+    if failures==0:
+        print("PASS A04 CONFIRMED PUBLIC ACTIONS AND LIVE MAP")
+    quit(0 if failures==0 else 1)

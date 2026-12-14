@@ -44,6 +44,7 @@ const M06Actions = preload("res://scripts/ui/M06BattleActionsV1.gd")
 const M02Art = preload("res://scripts/ui/M02MissileBoatV1.gd")
 const M06Art = preload("res://scripts/ui/M06SubmarineV1.gd")
 const A04Art = preload("res://scripts/ui/A04CombatDroneV1.gd")
+const A04Actions = preload("res://scripts/ui/A04BattleActionsV1.gd")
 const LandingArt = preload("res://scripts/ui/M07LandingShipV1.gd")
 const CorvetteArt = preload("res://scripts/ui/M03CorvetteV1.gd")
 const FactionIdentity = preload("res://scripts/ui/FactionIdentity.gd")
@@ -2049,6 +2050,8 @@ static func _make_units(parent: Node3D,state: Dictionary,
         if role=="submarine" and M06Art.has_model(model):
             altitude=-0.04
         model.position = world_at(cell)+Vector3(0,height_at(cells,cell)+altitude,0)
+        if role=="ucav" and A04Art.has_model(model):
+            model.set_meta("a04_rest_position",model.position)
         if role=="missile_boat" and M02Art.has_model(model):
             model.set_meta("m02_rest_position",model.position)
         if role=="submarine" and M06Art.has_model(model):
@@ -2375,6 +2378,13 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
         counters["g13_v70_visual_actions"] = true
     else:
         counters["g13_v70_visual_actions"] = false
+    if int(counters["units"].get("a04_visible",0))>0:
+        var a04_actions:=A04Actions.new()
+        a04_actions.name=A04Actions.DRIVER
+        scene.add_child(a04_actions)
+        counters["a04_visual_actions"]=true
+    else:
+        counters["a04_visual_actions"]=false
     if int(counters["units"].get("bomber_visible",0))>0:
         var bomber_actions:=BomberActions.new()
         bomber_actions.cell_span=CELL

@@ -7,6 +7,7 @@ on:
       - 'scripts/ui/UnitModels3D.gd'
       - 'scripts/ui/BastionStudioAdapter.gd'
       - 'scripts/ui/BattleTerrain3D.gd'
+      - 'scripts/ui/Battle3DMapView.gd'
       - 'tests/test_a04*.gd'
       - '.github/workflows/a04-native-v1.yml'
   workflow_dispatch:
@@ -48,6 +49,12 @@ jobs:
           timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a04_shared_studio_tactical.gd 2>&1 | tee build/qa/a04-v1/shared.log
           grep -F 'PASS A04 SHARED STUDIO AND TACTICAL FACTORY' build/qa/a04-v1/shared.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/a04-v1/shared.log; then exit 1; fi
+      - name: Verify confirmed public A04 actions and live map
+        run: |
+          set -euo pipefail
+          timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a04_confirmed_actions.gd 2>&1 | tee build/qa/a04-v1/confirmed.log
+          grep -F 'PASS A04 CONFIRMED PUBLIC ACTIONS AND LIVE MAP' build/qa/a04-v1/confirmed.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/a04-v1/confirmed.log; then exit 1; fi
       - name: Verify frame identities, real visible motion and exact restoration
         run: |
           set -euo pipefail
