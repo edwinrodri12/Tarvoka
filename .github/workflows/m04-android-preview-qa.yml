@@ -138,7 +138,7 @@ jobs:
         run: python3 tools/verify_android_native_elf.py build/TARVOKA-debug.apk
 
       - name: Audit actual playable APK resource boundary
-        run: python3 tools/audit_android_studio_boundary.py build/TARVOKA-debug.apk --apk
+        run: python3 tools/audit_android_studio_boundary.py build/TARVOKA-debug.apk --apk --require-m04-motion
 
       - name: Verify manifest identity and create public build receipt
         shell: bash

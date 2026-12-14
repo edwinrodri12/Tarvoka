@@ -8,6 +8,7 @@ on:
       - 'tools/*m04*'
       - 'tools/test_m08_production_menu.cjs'
       - 'tools/*guard_webgl_evidence.py'
+      - 'tools/*audit_android_studio_boundary.py'
       - 'scripts/ui/M04*.gd'
       - 'scripts/ui/M08*.gd'
   workflow_dispatch:
@@ -28,6 +29,7 @@ jobs:
       - run: |
           set -euo pipefail
           bash -n tools/m04_pages.sh
+          python3 tools/test_audit_android_studio_boundary.py
           python -m py_compile tools/m04_pages_manifest.py tools/test_m04_pages_manifest.py
           test "$(git hash-object scripts/ui/M04FrigateV1.gd)" = d08edc7c6340da1df503a37d29f2e719d3fa3328
           test "$(git hash-object scripts/ui/M08SurfaceDroneV1.gd)" = 56fff4eb2db0370338f29f61388a3694c786d04d
