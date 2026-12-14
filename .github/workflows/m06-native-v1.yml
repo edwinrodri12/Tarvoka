@@ -15,6 +15,14 @@ jobs:
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
+      - name: Check shared publisher byte budget and M06 shell/JS gates
+        if: github.ref_name == 'integration/m06-consolidated-v151-20261213'
+        run: |
+          set -euo pipefail
+          test "$(wc -c < .github/workflows/tarvoka-3d-pages.yml)" -le 512000
+          bash -n tools/m06_webgl_gate.sh
+          node --check tools/check_m06_studio.cjs
+          node tools/check_m06_studio.cjs --self-test
       - name: Install Godot 4.3 and Mesa
         run: |
           set -euo pipefail
