@@ -1,0 +1,71 @@
+name: TARVOKA same-APK connected and offline raster parity audit
+on:
+  push:
+    branches: ['audit/release-readiness-20261213']
+    paths:
+      - 'tools/audit_api36_consolidated_offline_pair.py'
+      - '.github/workflows/api36-consolidated-offline-pair-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compare immutable connected and offline evidence
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/offline-pair-audit"
+          mkdir -p "$out/input" "$out/evidence"
+          git rev-parse HEAD > "$out/evidence/auditor-commit.txt"
+          sha256sum tools/audit_api36_consolidated_offline_pair.py .github/workflows/api36-consolidated-offline-pair-audit.yml > "$out/evidence/source.sha256"
+          python3 -m pip install Pillow==11.3.0
+          fetch() {
+            curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$1/zip" -o "$out/input/$2.zip"
+            printf '%s  %s\n' "$3" "$out/input/$2.zip" | sha256sum -c -
+            unzip -tq "$out/input/$2.zip"
+          }
+          fetch 16798050292 connected 4f9aa0bb6700e53c6638bb0fda8c99b0353a2eab081931ab3603e64fb8204d03
+          fetch 16798626976 offline 954aaa16a68e42f52f000140943fad8f4f304abbc9aece0c5252bd2e43815a51
+          python3 -m py_compile tools/audit_api36_consolidated_offline_pair.py
+          python3 tools/audit_api36_consolidated_offline_pair.py "$out/input/connected.zip" "$out/input/offline.zip" > "$out/evidence/offline-pair.json"
+          python3 - "$out" <<'PY' | tee "$out/evidence/negative-tests.txt"
+          import json,sys
+          from pathlib import Path
+          sys.path.insert(0,"tools")
+          import audit_api36_consolidated_offline_pair as a
+          p=Path(sys.argv[1]);r=json.loads((p/"evidence/offline-pair.json").read_text())
+          assert r["canonical_save_checkpoints_identical"]==15 and r["sampled_offline_boundaries"]==68
+          assert len(r["accepted_frame_hashes_identical"])==12 and len(r["tactical_geometry_phases_identical"])==18
+          assert len(r["action_frames_identical"])==26 and len(r["transient_action_frame_differences"])==2
+          assert all(r[k] is False for k in ("continuous_network_attestation","network_causality_certified","home_visual_pass","full_ui_certified","production_approved"))
+          def reject(name,fn):
+              try:fn()
+              except ValueError as e:print("PASS reject",name,str(e))
+              else:raise AssertionError(name)
+          reject("archive swap",lambda:a.audit(p/"input/offline.zip",p/"input/connected.zip"))
+          bad=p/"input/mutated.zip";bad.write_bytes((p/"input/offline.zip").read_bytes()+b"x")
+          reject("archive mutation",lambda:a.audit(p/"input/connected.zip",bad))
+          base=dict(airplane="enabled",wifi="0",connectivity="Active default network: none")
+          a.network_sample(json.dumps(base))
+          for k,v in (("wifi","1"),("airplane","disabled"),("connectivity","Active default network: 100"),("connectivity","Active default network: none\nActive default network: 100")):
+              reject("network "+k,lambda k=k,v=v:a.network_sample(json.dumps(dict(base,**{k:v}))))
+          print("PASS same APK: 12 stable frames, 15 saves, 18 geometry phases, 68 sampled offline boundaries; two transient differences preserved")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: consolidated-offline-pair-audit
+          path: ${{ runner.temp }}/offline-pair-audit/evidence
+          if-no-files-found: error
+          retention-days: 14
