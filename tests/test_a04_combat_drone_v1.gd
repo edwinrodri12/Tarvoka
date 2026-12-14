@@ -1,0 +1,136 @@
+extends SceneTree
+const Art=preload("res://scripts/ui/A04CombatDroneV1.gd")
+const Arsenal=preload("res://scripts/core/ModernArsenal.gd")
+const OUT="res://build/qa/a04-v1/"
+var failures:int=0
+var view:SubViewport
+var scene:Node3D
+var camera:Camera3D
+var actor:Node3D
+var variants:Array=[]
+var frames:Array[String]=[]
+func _initialize()->void:
+    call_deferred("_run")
+func check(ok:bool,label:String)->void:
+    if not ok:
+        failures+=1
+        push_error("A04 QA: "+label)
+func key(p:Vector3)->String:
+    return "%d,%d,%d"%[roundi(p.x*100000),roundi(p.y*100000),roundi(p.z*100000)]
+func closed(mesh:Mesh)->void:
+    var edges:Dictionary={}
+    var faces:PackedVector3Array=mesh.get_faces()
+    check(faces.size()>0 and faces.size()%3==0,"actual triangles")
+    for i in range(0,faces.size(),3):
+        var a:=faces[i]
+        var b:=faces[i+1]
+        var c:=faces[i+2]
+        check(a.is_finite() and b.is_finite() and c.is_finite() and (b-a).cross(c-a).length()>0.0000001,"finite nondegenerate triangles")
+        for pair in [[a,b],[b,c],[c,a]]:
+            var k:Array[String]=[key(pair[0]),key(pair[1])]
+            k.sort()
+            var edge:String=k[0]+"|"+k[1]
+            edges[edge]=int(edges.get(edge,0))+1
+    for edge in edges:
+        check(edges[edge]==2,"closed edge")
+func capture(label:String,direction:Vector3,up:Vector3)->void:
+    var focus:=Vector3(0,1,0)
+    camera.position=focus+direction.normalized()*12.0
+    camera.look_at(focus,up)
+    camera.size=5.1
+    await process_frame
+    await process_frame
+    await RenderingServer.frame_post_draw
+    var image:=view.get_texture().get_image()
+    check(image!=null and not image.is_empty() and image.get_size()==view.size,"actual GL frame")
+    if image!=null and not image.is_empty():
+        check(image.save_png(OUT+label+".png")==OK,"PNG saved")
+        frames.append(label+".png")
+func _run()->void:
+    check(Arsenal.valid("ucav") and Arsenal.profile("ucav").get("code")=="A04","existing A04 profile")
+    check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT))==OK,"output directory")
+    view=SubViewport.new()
+    view.size=Vector2i(960,720)
+    view.own_world_3d=true
+    view.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+    root.add_child(view)
+    scene=Node3D.new()
+    view.add_child(scene)
+    var env:=WorldEnvironment.new()
+    env.environment=Environment.new()
+    env.environment.background_mode=Environment.BG_COLOR
+    env.environment.background_color=Color("#293541")
+    env.environment.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
+    env.environment.ambient_light_color=Color.WHITE
+    env.environment.ambient_light_energy=0.65
+    scene.add_child(env)
+    for angle in [Vector3(-45,-35,0),Vector3(-35,145,0)]:
+        var light:=DirectionalLight3D.new()
+        light.rotation_degrees=angle
+        light.light_energy=0.85
+        scene.add_child(light)
+    camera=Camera3D.new()
+    camera.projection=Camera3D.PROJECTION_ORTHOGONAL
+    scene.add_child(camera)
+    camera.current=true
+    var seen:Dictionary={}
+    var totals:Dictionary={}
+    for lod in [6,8,13]:
+        for faction in range(-1,8):
+            var model:=Art.build(faction,lod)
+            check(Art.has_model(model),"actual dedicated role")
+            check(model.get_meta("a04_lod")==lod and model.get_meta("a04_faction")==faction,"LOD/faction identity")
+            var triangles:int=0
+            var parts:int=0
+            for node in model.find_children("*","MeshInstance3D",true,false):
+                var part:=node as MeshInstance3D
+                check(part.mesh!=null,"mesh present")
+                if not seen.has(part.mesh):
+                    closed(part.mesh)
+                    seen[part.mesh]=true
+                for i in range(part.mesh.get_surface_count()):
+                    var mat:=part.get_surface_override_material(i) as StandardMaterial3D
+                    check(mat!=null and mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and mat.albedo_color.a==1.0,"opaque material")
+                triangles+=int(part.mesh.get_faces().size()/3)
+                parts+=1
+            check(parts==6 and triangles>0 and triangles<2500,"bounded initial model")
+            totals[lod]=triangles
+            variants.append({"lod":lod,"faction":faction,"triangles":triangles,"parts":parts})
+            model.free()
+    check(totals[6]<totals[8] and totals[8]<totals[13],"increasing real LOD budgets")
+    check(seen.size()==18,"shared meshes across all factions")
+    actor=Art.build(-1,13)
+    scene.add_child(actor)
+    for item in [
+        ["front_quarter",Vector3(6,4,-7),Vector3.UP],
+        ["rear_quarter",Vector3(-6,4,7),Vector3.UP],
+        ["port",Vector3(-8,0.5,0),Vector3.UP],
+        ["starboard",Vector3(8,0.5,0),Vector3.UP],
+        ["top",Vector3(0,8,0),Vector3.FORWARD],
+        ["bottom",Vector3(0,-8,0),Vector3.FORWARD]
+    ]:
+        await capture(item[0],item[1],item[2])
+    check(Art.pose(actor,"move",0.25),"move pose")
+    await capture("move",Vector3(6,4,-7),Vector3.UP)
+    check(Art.pose(actor,"impact",0.5),"impact pose")
+    await capture("impact",Vector3(6,4,-7),Vector3.UP)
+    check(not Art.pose(actor,"unknown",0.5),"reject unknown pose")
+    check(not Art.pose(actor,"idle",-0.1),"reject phase")
+    check(Art.pose(actor,"idle",0.0),"restore pose")
+    var body:=actor.get_node("Airframe") as Node3D
+    check(body.position==Vector3.ZERO and body.rotation==Vector3.ZERO,"exact restoration")
+    await capture("restored",Vector3(6,4,-7),Vector3.UP)
+    actor.free()
+    for faction in range(8):
+        actor=Art.build(faction,13)
+        scene.add_child(actor)
+        await capture("faction_%d"%faction,Vector3(6,4,-7),Vector3.UP)
+        actor.free()
+    var file:=FileAccess.open(OUT+"receipt.json",FileAccess.WRITE)
+    check(file!=null,"receipt")
+    if file!=null:
+        file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"revision":Art.REVISION,"variants":variants,"frames":frames,"failures":failures}, "  "))
+        file.close()
+    if failures==0:
+        print("PASS A04 NATIVE V1: 27 variants, closed native geometry, reversible poses")
+    quit(0 if failures==0 else 1)
