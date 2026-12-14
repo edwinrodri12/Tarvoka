@@ -53,6 +53,18 @@ class ReleaseTests(unittest.TestCase):
         self.base['classes.dex']=dex(b'different valid DEX');self.repack()
         with self.assertRaisesRegex(ValueError,'DEX bytes differ'):self.collect()
 
+    def test_signed_profiles_only_in_base_master(self):
+        from audit_api36_profile_delivery import PREFIX,TARGET,MAGIC
+        with zipfile.ZipFile(self.aab,'a') as z:
+            for name,magic in MAGIC.items():
+                raw=magic+b'profile fixture';z.writestr(PREFIX+name,raw);self.base[TARGET+name]=raw
+        self.repack();row=self.collect();self.assertEqual(row['generated_profile_entries'],2)
+        self.assertEqual(row['asset_entries'],2)
+        for name in MAGIC:
+            self.pack[TARGET+name]=self.base.pop(TARGET+name)
+        self.repack()
+        with self.assertRaisesRegex(ValueError,'outside base master'):self.collect()
+
     def test_nonbase_dex_refused(self):
         self.pack['classes.dex']=dex();self.repack()
         with self.assertRaisesRegex(ValueError,'Non-base split'):self.collect()
