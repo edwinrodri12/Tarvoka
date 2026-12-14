@@ -3,7 +3,7 @@
 // Usage: A04_STUDIO_URL=http://127.0.0.1:8080/index.html node tests/a04_webgl_smoke.mjs
 import assert from 'node:assert/strict';
 import {mkdir, writeFile} from 'node:fs/promises';
-import {chromium} from 'playwright';
+import {chromium} from 'playwright-core';
 
 const base=process.env.A04_STUDIO_URL;
 assert(base,'A04_STUDIO_URL must point to the actual candidate Studio export');
@@ -13,7 +13,7 @@ url.searchParams.set('unidad','a04');
 const revision=process.env.A04_EXPECTED_REVISION || '1.4.0';
 const out=process.env.A04_WEB_QA_OUT || 'build/qa/a04-webgl';
 await mkdir(out,{recursive:true});
-const browser=await chromium.launch({headless:true,args:['--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+const browser=await chromium.launch({headless:true,executablePath:process.env.A04_CHROME || '/usr/bin/google-chrome',args:['--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 const results=[];
 try {
   for(const [width,height] of [[1280,720],[390,844]]) {
@@ -55,7 +55,16 @@ try {
       throw new Error('could not reach '+action);
     }
     try {
+      const packLoaded=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/index.pck')&&r.ok(),{timeout:60000});
       await page.goto(url.href,{waitUntil:'domcontentloaded'});
+      await packLoaded;
+      if(process.env.A04_EXPECTED_SOURCE) {
+        const manifest=await page.request.get(new URL('a04-qa-identity.json',url).href);
+        assert(manifest.ok(),'candidate manifest');
+        const identity=await manifest.json();
+        assert.equal(identity.source_commit,process.env.A04_EXPECTED_SOURCE);
+        assert.equal(identity.bundle_sha256,process.env.A04_EXPECTED_BUNDLE);
+      }
       const initial=await wait(()=>window.__tarvokaA04Entry?.native_viewport===true,'native Studio',60000);
       assert.equal(initial.revision,revision);
       assert.equal(initial.role,'ucav');
