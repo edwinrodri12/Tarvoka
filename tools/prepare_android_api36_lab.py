@@ -62,6 +62,11 @@ def config(text):
     ):
         text = replace_once(text, r"^[ \t]*" + key + r"\s*:\s*" + re.escape(old) + r",\s*$",
                             "    " + key + ": " + new + ",")
+    # Preserve the exact audited native inputs, rather than asking AGP to
+    # strip them again. Scope is the disposable debug laboratory only.
+    text = replace_once(text,
+                        r"(?m)^ext\.shouldNotStrip\s*=\s*\{\s*->\s*\n[ \t]*return isAndroidStudio\(\) \|\| project\.hasProperty\(\"doNotStrip\"\)\s*\n\}",
+                        "ext.shouldNotStrip = { ->\n    return true\n}")
     return text
 
 
@@ -79,6 +84,9 @@ def preset(text):
         ("gradle_build/use_gradle_build", "false", "true"),
         ("gradle_build/export_format", "0", "1"),
         ("gradle_build/compress_native_libraries", "false", "true"),
+        # AAB signing is an explicit separate JAR step, not assumed from
+        # Godot/Gradle package signing (the first real export was unsigned).
+        ("package/signed", "true", "false"),
         ("package/unique_name", '"com.edwinrodri12.tarvoka"', '"' + LAB_ID + '"'),
         ("package/name", '"TARVOKA"', '"TARVOKA API36 LAB"'),
         ("export_path", '"build/TARVOKA-debug.apk"', '"build/TARVOKA-api36-lab.aab"'),
@@ -142,7 +150,8 @@ def prepare(project, template, native_dir):
     p.write_text(patched)
     return {"scope": "debug_aab_api36_lab_not_release", "package": LAB_ID, "min_sdk": 21,
             "target_sdk": 36, "agp": "8.10.1", "kotlin": "2.2.20", "gradle": "8.11.1", "ndk": "28.1.13356709",
-            "aar": evidence, "native_sha256": NATIVE, "production_approved": False}
+            "aar": evidence, "native_sha256": NATIVE, "native_strip_disabled": True,
+            "bundle_signing": "explicit_disposable_jar_signature_after_export", "production_approved": False}
 
 
 def main():

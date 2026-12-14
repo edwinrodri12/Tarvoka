@@ -15,6 +15,9 @@ CONFIG = """ext.versions = [
     ndkVersion         : '23.2.8568313',
     javaVersion        : JavaVersion.VERSION_17
 ]
+ext.shouldNotStrip = { ->
+    return isAndroidStudio() || project.hasProperty("doNotStrip")
+}
 """
 PRESET = """[preset.0]
 name="Android"
@@ -25,6 +28,7 @@ gradle_build/export_format=0
 gradle_build/compress_native_libraries=false
 package/unique_name="com.edwinrodri12.tarvoka"
 package/name="TARVOKA"
+package/signed=true
 architectures/arm64-v8a=true
 architectures/armeabi-v7a=false
 architectures/x86=false
@@ -37,6 +41,9 @@ class Api36LabTests(unittest.TestCase):
         for token in ("'8.10.1'", "'2.2.20'", "compileSdk: 36", "targetSdk: 36", "'36.0.0'", "'28.1.13356709'"):
             self.assertIn(token, s)
         self.assertIn("minSdk             : 21", s)
+        self.assertIn("ext.shouldNotStrip = { ->\n    return true\n}", s)
+        with self.assertRaises(ValueError):
+            config(CONFIG.replace('project.hasProperty("doNotStrip")', "false"))
         with self.assertRaises(ValueError):
             config(CONFIG.replace("8.2.0", "8.3.0"))
         with self.assertRaises(ValueError):
@@ -53,6 +60,7 @@ class Api36LabTests(unittest.TestCase):
         self.assertIn('gradle_build/target_sdk="36"', s)
         self.assertIn("gradle_build/export_format=1", s)
         self.assertIn("gradle_build/compress_native_libraries=true", s)
+        self.assertIn("package/signed=false", s)
         self.assertNotIn('package/unique_name="com.edwinrodri12.tarvoka"', s)
     def test_preset_drift_rejected(self):
         for s in (PRESET.replace("arm64-v8a=true","arm64-v8a=false"),
