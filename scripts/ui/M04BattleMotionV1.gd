@@ -7,11 +7,21 @@ const Art=preload("res://scripts/ui/M04FrigateV1.gd")
 const MOVE_TIME:=.85
 const HIT_TIME:=.65
 const RETIRE_TIME:=1.70
+const FIRE_TIME:=0.55
+const AMBIENT_INTERVAL:=0.125
+const AMBIENT_BATCH:=8
 const MAX_ACTIVE:=4
 const MAX_RETIRED:=2
 var cell_span:float=0.0
 var _active:Dictionary={}
 var _retired:Array[Dictionary]=[]
+var _fires:Dictionary={}
+var _ambient:Array[Node3D]=[]
+var _ambient_elapsed:float=0.0
+var _ambient_cursor:int=0
+var _clock:float=0.0
+static var _flash_mesh:SphereMesh
+static var _flash_mat:StandardMaterial3D
 
 static func damage_stage(hp:int)->int:
     return 0 if hp>=13 else (1 if hp>=9 else (2 if hp>=5 else 3))
@@ -43,10 +53,15 @@ func _scene()->Node3D:
     return get_parent() as Node3D
 
 func _ready()->void:
+    var scene:=_scene()
+    if scene!=null:
+        for child in scene.get_children():
+            if child is Node3D and child.get_meta("tarvoka_m04_game_role","")=="frigate" and child.get_meta("m04_damage",-1)==3 and public_model(scene,str(child.name).trim_prefix("Unidad3D_"))==child:
+                _ambient.append(child)
     _refresh()
 
 func _refresh()->void:
-    set_process(not _active.is_empty() or not _retired.is_empty())
+    set_process(not _active.is_empty() or not _retired.is_empty() or not _fires.is_empty() or not _ambient.is_empty())
 
 func _owned(model:Variant)->bool:
     return is_instance_valid(model) and model is Node3D and model.get_parent()==_scene() and not model.is_queued_for_deletion()
@@ -54,7 +69,7 @@ func _owned(model:Variant)->bool:
 func play_move(id:String,origin:Vector2i,from_position:Vector3,observed_enemy:bool)->bool:
     var scene:Node3D=_scene()
     var model:Node3D=public_model(scene,id)
-    if model==null or _active.has(id) or _active.size()>=MAX_ACTIVE or not is_finite(cell_span) or cell_span<=0.0 or not from_position.is_finite() or not visible_water(scene,origin):
+    if model==null or _active.has(id) or _fires.has(id) or _active.size()>=MAX_ACTIVE or not is_finite(cell_span) or cell_span<=0.0 or not from_position.is_finite() or not visible_water(scene,origin):
         return false
     var viewer:int=scene.get_meta("viewer")
     if model.get_meta("faction")!=(1-viewer if observed_enemy else viewer):
@@ -85,6 +100,42 @@ func play_hit(id:String,heavy:bool)->bool:
     _refresh()
     return true
 
+# Local stylized pulse only; no projectile or hidden target trajectory.
+func play_fire(id:String)->bool:
+    var model:Node3D=public_model(_scene(),id)
+    if model==null or _fires.has(id) or _fires.size()>=MAX_ACTIVE or (_active.has(id) and _active[id]["kind"]=="move"):
+        return false
+    var body:=model.get_node("Buque") as Node3D
+    if body.has_node("M04_DestelloConfirmado"):
+        return false
+    if _flash_mesh==null:
+        _flash_mesh=SphereMesh.new()
+        _flash_mesh.radius=0.13
+        _flash_mesh.height=0.26
+        _flash_mesh.radial_segments=6
+        _flash_mesh.rings=3
+        _flash_mat=StandardMaterial3D.new()
+        _flash_mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+        _flash_mat.albedo_color=Color("#ffcb64")
+    var flash:=MeshInstance3D.new()
+    flash.name="M04_DestelloConfirmado"
+    flash.mesh=_flash_mesh
+    flash.material_override=_flash_mat
+    flash.position=Vector3(0,0.50,-1.32)
+    flash.scale=Vector3.ONE*0.55
+    body.add_child(flash)
+    _fires[id]={"model":model,"flash":flash,"elapsed":0.0}
+    _refresh()
+    return true
+
+func _stop_fire(id:String)->void:
+    if not _fires.has(id):
+        return
+    var flash:Variant=_fires[id]["flash"]
+    if is_instance_valid(flash):
+        flash.free()
+    _fires.erase(id)
+
 func _stop(id:String)->void:
     if not _active.has(id):
         return
@@ -111,6 +162,8 @@ func take_retired(id:String)->Dictionary:
     var faction:int=model.get_meta("faction")
     var viewer:int=scene.get_meta("viewer")
     _stop(id)
+    _stop_fire(id)
+    _ambient.erase(model)
     scene.remove_child(model)
     model.name="EfectoHundimientoM04_"+id
     for key in ["cell","faction","selected","visual_layer","tarvoka_m04_game_role","tarvoka_m04_visual_faction"]:
@@ -170,6 +223,9 @@ func take_retired_for_refresh()->Array[Dictionary]:
 func cancel_all()->void:
     for id in _active.keys():
         _stop(id)
+    for id in _fires.keys():
+        _stop_fire(id)
+    _ambient.clear()
     for entry in _retired:
         if _owned(entry["model"]):
             entry["model"].queue_free()
@@ -190,6 +246,7 @@ static func _sink(model:Node3D,phase:float)->void:
 func _process(delta:float)->void:
     if not is_finite(delta) or delta<=0.0:
         return
+    _clock=fposmod(_clock+fposmod(delta,TAU),TAU)
     for id in _active.keys():
         var e:Dictionary=_active[id]
         if public_model(_scene(),id)!=e["model"] or (e["kind"]=="move" and not visible_water(_scene(),e["origin"])):
@@ -210,6 +267,21 @@ func _process(delta:float)->void:
             Art.animate_impact(model,t,e["heavy"])
         if t>=1.0:
             _stop(id)
+    for id in _fires.keys():
+        var e:Dictionary=_fires[id]
+        if public_model(_scene(),id)!=e["model"] or not is_instance_valid(e["flash"]):
+            _stop_fire(id)
+            continue
+        var elapsed:float=minf(FIRE_TIME,float(e["elapsed"])+delta)
+        if float(e["elapsed"])==0.0 and elapsed>=FIRE_TIME:
+            elapsed=FIRE_TIME*0.25
+        e["elapsed"]=elapsed
+        var phase:float=elapsed/FIRE_TIME
+        var flash:MeshInstance3D=e["flash"]
+        flash.visible=phase<0.65
+        flash.scale=Vector3.ONE*(0.55+sin(PI*phase)*0.85)
+        if phase>=1.0:
+            _stop_fire(id)
     for i in range(_retired.size()-1,-1,-1):
         var e:Dictionary=_retired[i]
         var model:Variant=e["model"]
@@ -229,4 +301,17 @@ func _process(delta:float)->void:
         if t>=1.0:
             model.queue_free()
             _retired.remove_at(i)
+    _ambient_elapsed=minf(AMBIENT_INTERVAL,_ambient_elapsed+delta)
+    if _ambient_elapsed>=AMBIENT_INTERVAL:
+        _ambient_elapsed=0.0
+        for i in range(mini(AMBIENT_BATCH,_ambient.size())):
+            if _ambient.is_empty():
+                break
+            _ambient_cursor=posmod(_ambient_cursor,_ambient.size())
+            var model:Node3D=_ambient[_ambient_cursor]
+            if not is_instance_valid(model) or not _owned(model) or public_model(_scene(),str(model.name).trim_prefix("Unidad3D_"))!=model:
+                _ambient.remove_at(_ambient_cursor)
+                continue
+            Art.animate(model,_clock)
+            _ambient_cursor+=1
     _refresh()
