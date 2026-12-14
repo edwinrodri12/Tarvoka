@@ -71,6 +71,27 @@ def normalize_component(value):
     return package + '/' + (package + activity if activity.startswith('.') else activity)
 
 
+def boot_animation_finished(row):
+    if row.get('boot_completed') != '1':
+        return False
+    if row.get('bootanim') == 'stopped':
+        return True
+    if row.get('bootanim') != '':
+        return False
+    # With -no-boot-anim, API36 can omit init.svc.bootanim entirely.
+    # Do not interpret missing data as stopped. Require a positive disable
+    # property and a nonempty, recognizable live process inventory.
+    flags = row.get('bootanim_disabled')
+    if not isinstance(flags,list) or len(flags)!=2 or '1' not in flags or any(v not in ('','1') for v in flags):
+        return False
+    processes = row.get('process_names','').splitlines()
+    if not processes or processes[0].strip() != 'NAME':
+        return False
+    names = {p.strip().rsplit('/',1)[-1] for p in processes[1:] if p.strip()}
+    return ('system_server' in names and 'surfaceflinger' in names
+            and not {'bootanimation','bootanim'} & names)
+
+
 def home_sample_valid(row, home):
     """A real provisioned launcher, no setup overlays, and a 4 GiB-class guest."""
     if not isinstance(row, dict) or not home:
@@ -81,7 +102,7 @@ def home_sample_valid(row, home):
     components = re.findall(r'(?<![\w.])([\w.]+/[\w.$]+)(?![\w.$])', focus[0])
     memory = re.findall(r'^MemTotal:\s+([0-9]+)\s+kB\s*$', row.get('meminfo',''), re.M)
     return (len(components) == 1 and normalize_component(components[0]) == home
-            and row.get('bootanim') == 'stopped' and row.get('provisioned') == '1'
+            and boot_animation_finished(row) and row.get('provisioned') == '1'
             and row.get('user_setup') == '1' and len(memory) == 1
             and int(memory[0]) >= 3 * 1024 * 1024)
 
@@ -111,9 +132,14 @@ def settle_after_install(query, wait_idle, out, sleep):
         for _ in range(30):
             row = dict(windows=query('shell','dumpsys','window','displays'),
                        bootanim=query('shell','getprop','init.svc.bootanim'),
+                       boot_completed=query('shell','getprop','sys.boot_completed'),
                        provisioned=query('shell','settings','get','global','device_provisioned'),
                        user_setup=query('shell','settings','get','secure','user_setup_complete'),
                        meminfo=query('shell','cat','/proc/meminfo'))
+            if row['bootanim'] == '':
+                row['bootanim_disabled'] = [query('shell','getprop',p) for p in
+                    ('ro.boot.debug.sf.nobootanimation','debug.sf.nobootanimation')]
+                row['process_names'] = query('shell','ps','-A','-o','NAME')
             receipt['samples'].append(row)
             stable = stable+1 if home_sample_valid(row,home) else 0
             if stable >= 3:
