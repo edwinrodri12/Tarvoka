@@ -1,0 +1,78 @@
+name: TARVOKA imported atlas parity and stale texture denial
+on:
+  push:
+    branches: [qa/atlas-prebuilt-parity-20261214]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify exact source and install Godot 4.3
+        run: |
+          set -euo pipefail
+          test "$(git hash-object tests/test_atlas_prebuilt_parity.gd)" = ccfde2d76a9e7bbc3d5a50140244501a42b998ee
+          test "$(git hash-object scripts/ui/UnitSpriteAtlas.gd)" = 4a476b9e2c36409543aab8ce413303bbbac9b573
+          git diff --name-only ad67ff1a3e2c00b84b7cc4475ad4e30f6f3b67cb HEAD | sort > "$RUNNER_TEMP/paths"
+          printf '%s\n' .github/workflows/atlas-prebuilt-parity.yml tests/test_atlas_prebuilt_parity.gd | sort | cmp - "$RUNNER_TEMP/paths"
+          cd "$RUNNER_TEMP"
+          base=https://github.com/godotengine/godot-builds/releases/download/4.3-stable
+          curl -fsSL --retry 3 "$base/SHA512-SUMS.txt" -o SHA512-SUMS.txt
+          name=Godot_v4.3-stable_linux.x86_64.zip
+          curl -fsSL --retry 3 "$base/$name" -o "$name"
+          awk -v n="$name" '$2==n || $2=="*"n {print $1"  "n}' SHA512-SUMS.txt | sha512sum -c -
+          unzip -q "$name"
+          chmod +x Godot_v4.3-stable_linux.x86_64
+          ./Godot_v4.3-stable_linux.x86_64 --headless --version | grep -F 4.3.stable.official.77dcf97d8
+      - name: Test generated and imported resource and reject stale valid atlas
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/atlas-prebuilt-evidence"
+          mkdir -p "$d"
+          engine="$RUNNER_TEMP/Godot_v4.3-stable_linux.x86_64"
+          t=tests/test_atlas_prebuilt_parity.gd
+          raster=assets/generated/tarvoka_units_32x4.png
+          manifest=assets/generated/tarvoka_units_32x4.json
+          git rev-parse HEAD > "$d/source_commit.txt"
+          import_project() {
+            timeout 300 "$engine" --headless --editor --path . --import --quit 2>&1 | tee "$d/$1.log"
+            if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$d/$1.log"; then exit 1; fi
+          }
+          import_project initial-import
+          timeout 120 "$engine" --headless --path . --script res://tools/export_unit_atlas.gd | tee "$d/export.log"
+          import_project corrected-import
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 120 --require-receipt "$t" 'PASS imported prebuilt atlas matches all 128 source frames and manifest regions exactly' "$t" | tee "$d/positive.log"
+          cp "$raster" "$d/corrected.png"
+          cp "$manifest" "$d/manifest.json"
+          trap 'git restore --source=HEAD --worktree -- scripts/ui/UnitSpriteAtlas.gd' EXIT
+          git show 66acf4a7a2bd46bf085473af66abae6e07bab840:scripts/ui/UnitSpriteAtlas.gd > scripts/ui/UnitSpriteAtlas.gd
+          timeout 120 "$engine" --headless --path . --script res://tools/export_unit_atlas.gd | tee "$d/stale-export.log"
+          git restore --source=HEAD --worktree -- scripts/ui/UnitSpriteAtlas.gd
+          trap - EXIT
+          cp "$raster" "$d/stale.png"
+          if cmp -s "$d/stale.png" "$d/corrected.png"; then echo 'Stale negative fixture unexpectedly equal'; exit 1; fi
+          import_project stale-import
+          set +e
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 120 "$t" 2>&1 | tee "$d/negative.log"
+          code=${PIPESTATUS[0]}
+          set -e
+          test "$code" -ne 0
+          grep -F 'Prebuilt atlas pixels differ from source raster' "$d/negative.log"
+          cp "$d/corrected.png" "$raster"
+          cp "$d/manifest.json" "$manifest"
+          import_project restored-import
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 120 --require-receipt "$t" 'PASS imported prebuilt atlas matches all 128 source frames and manifest regions exactly' "$t" | tee "$d/restored.log"
+          sha256sum "$d"/{corrected.png,stale.png,manifest.json} > "$d/asset.sha256"
+          git diff --exit-code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: atlas-prebuilt-parity
+          path: ${{ runner.temp }}/atlas-prebuilt-evidence/
+          if-no-files-found: error
+          retention-days: 14
