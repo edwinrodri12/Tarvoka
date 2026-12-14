@@ -253,6 +253,7 @@ jobs:
           python tools/qa/audit_android_16k_pages.py "$R/universal.apk" > "$E/universal-alignment.json"
           python game/tools/audit_android_studio_boundary.py "$R/universal.apk" --apk | tee "$E/universal-boundary.log"
           "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print "$R/universal.apk" > "$E/universal-manifest.xml"
+          python tools/qa/audit_api36_dex_delivery.py "$R/TARVOKA-api36-release-qa.aab" "$R/universal.apk" --mode release --base-manifest "$E/base-manifest.xml" --apk-manifest "$E/universal-manifest.xml" --pack-manifest "$E/installTime-manifest.xml" --config "$E/bundle-config.json" | tee "$E/dex-delivery-receipt.json"
           python - <<'PY'
           import hashlib,json,os,re,zipfile,xml.etree.ElementTree as ET
           from pathlib import Path
