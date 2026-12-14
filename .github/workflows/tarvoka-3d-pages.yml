@@ -710,8 +710,6 @@ jobs:
           copy_infantry_dependency InfantryGuardShoulderReview.gd InfantryGuardGripReview.gd
           copy_infantry_dependency Battle3DMapView.gd InfantryEngineerBattleIndexController.gd
           copy_infantry_dependency InfantryEngineerBattleIndexController.gd InfantryEngineerLod8IndexReview.gd
-          # M02 must be copied with the same source as the shared factory and
-          # tactical terrain adapter; older snapshots have no M02 dependency.
           if grep -Fq 'res://scripts/ui/M02MissileBoatV1.gd' scripts/ui/UnitModels3D.gd; then
             for item in M02MissileBoatV1.gd M02BattleActionsV1.gd; do
               test -s "hq-android-v15/scripts/ui/$item"
@@ -727,9 +725,12 @@ jobs:
             mkdir -p /tmp/tarvoka-m02-browser
             sha256sum tests/test_m02_shared_studio.gd > /tmp/tarvoka-m02-browser/native-test.sha256
             cp hq-android-v15/tools/check_m02_studio.cjs hq-android-v15/tools/check_a08_shared_webgl.cjs /tmp/tarvoka-m02-browser/
-            if test -f hq-android-v15/tools/studio_sfx_web_probe.cjs; then
-              cp hq-android-v15/tools/studio_sfx_web_probe.cjs /tmp/tarvoka-m02-browser/
-            fi
+            for helper in studio_sfx_web_probe.cjs run_sfx_web_preview.sh; do
+              if test -f "hq-android-v15/tools/$helper"; then
+                cp "hq-android-v15/tools/$helper" /tmp/tarvoka-m02-browser/
+                cmp "hq-android-v15/tools/$helper" "/tmp/tarvoka-m02-browser/$helper"
+              fi
+            done
             sha256sum /tmp/tarvoka-m02-browser/*.cjs > /tmp/tarvoka-m02-browser/tools.sha256
             sha256sum scripts/ui/M02MissileBoatV1.gd scripts/ui/M02BattleActionsV1.gd > /tmp/tarvoka-m02-browser/source.sha256
           fi
@@ -1653,7 +1654,6 @@ jobs:
               cp "hq-android-v15/scripts/audio/$part.gd" "scripts/audio/$part.gd"
               cmp -s "hq-android-v15/scripts/audio/$part.gd" "scripts/audio/$part.gd"
             done
-            # Preserve source identity through every later art overlay.
             mkdir -p /tmp/tarvoka-sfx-evidence
             git -C hq-android-v15 rev-parse HEAD > /tmp/tarvoka-sfx-evidence/source-commit.txt
             (cd hq-android-v15 && sha256sum scripts/audio/Sfx{Bank,Profiles,Player,Mixer,RigClock,NativeLease}V1.gd) > /tmp/tarvoka-sfx-evidence/source-sha256.txt
@@ -1661,7 +1661,6 @@ jobs:
             test -s hq-android-v15/tools/patch_studio_sfx_overlay.py
             cp hq-android-v15/tools/patch_studio_sfx_overlay.py /tmp/tarvoka-patch-studio-sfx.py
             cp hq-android-v15/scripts/ui/UnitArtStudioWeb.gd /tmp/tarvoka-sfx-source-inspector.gd
-            # Optional shared-host audio contract from this same source snapshot.
             if test -s hq-android-v15/tests/test_sfx_shared_naval_studio.gd; then
               cp hq-android-v15/tests/test_sfx_shared_naval_studio.gd /tmp/tarvoka-sfx-shared-naval.gd
             fi
@@ -1670,14 +1669,12 @@ jobs:
               cp hq-android-v15/tests/test_sfx_m02_studio.gd /tmp/tarvoka-sfx-m02-studio.gd
               sha256sum /tmp/tarvoka-sfx-m02-studio.gd > /tmp/tarvoka-sfx-evidence/m02-test-sha256.txt
             fi
-            # Only candidates carrying the new baked-bank contract need these.
             if test -s hq-android-v15/tools/bake_sfx_bank.gd; then
               mkdir -p /tmp/tarvoka-sfx-bake
               for part in tools/bake_sfx_bank.gd tools/audit_sfx_pack.py tools/test_audit_sfx_pack.py tests/test_sfx_baked_bank.gd; do
                 test -s "hq-android-v15/$part"
                 cp "hq-android-v15/$part" "/tmp/tarvoka-sfx-bake/$(basename "$part")"
               done
-              # Historical candidates predate this independent PCM baseline.
               if test -e hq-android-v15/docs/sfx_pcm_v32_reference.json; then
                 test -s hq-android-v15/docs/sfx_pcm_v32_reference.json
                 cp hq-android-v15/docs/sfx_pcm_v32_reference.json /tmp/tarvoka-sfx-bake/
@@ -2602,8 +2599,6 @@ jobs:
             grep -F 'SFX shared naval Studio: failures=0' /tmp/studio-pages-sfx-naval.log
             if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|ObjectDB instances leaked' /tmp/studio-pages-sfx-naval.log; then exit 1; fi
           fi
-          # Test the FINAL assembled shared scene, after historical overlays
-          # and all building/naval/weather adapter inheritance changes.
           if grep -Fq 'res://scripts/ui/M02MissileBoatV1.gd' scripts/ui/UnitModels3D.gd; then
             sha256sum -c /tmp/tarvoka-m02-browser/native-test.sha256
             mkdir -p build/qa/m02-browser
@@ -3483,7 +3478,6 @@ jobs:
             sha256sum build/web/index.pck > /tmp/tarvoka-sfx-evidence/web-pck-sha256.txt
           fi
           touch build/web/.nojekyll
-
       - name: Archive selected audio source, native logs and exact Web PCK evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -3495,7 +3489,6 @@ jobs:
             assets/generated/sfx_pcm_v32/*.json
           if-no-files-found: warn
           retention-days: 14
-
       - name: Upload G13 V52 real Godot 360 inspection frames
         if: always()
         uses: actions/upload-artifact@v4
@@ -3506,7 +3499,6 @@ jobs:
             build/qa/g13-v52/g13-v52-manifest.json
           if-no-files-found: warn
           retention-days: 14
-
       - name: Save actual landscape UI screenshot for visual review
         if: always()
         uses: actions/upload-artifact@v4
@@ -3518,7 +3510,6 @@ jobs:
             build/qa/city-v43-visible-main-studio.png
           if-no-files-found: warn
           retention-days: 14
-
       - name: Save screenshot of the real unified 3D viewer with G16 V3 selected
         if: always()
         uses: actions/upload-artifact@v4
@@ -3527,7 +3518,6 @@ jobs:
           path: build/qa/g16-v3/g16-v3-actual-unified-studio-1280x720.png
           if-no-files-found: warn
           retention-days: 14
-
       - name: Save G16 V4 rendered 360 and live unified Studio screenshot
         if: always()
         uses: actions/upload-artifact@v4
@@ -3536,7 +3526,6 @@ jobs:
           path: build/qa/g16-v4/*.png
           if-no-files-found: warn
           retention-days: 14
-
       - name: Save real G16 V5 360 surface and live unified Studio native PNGs
         if: always()
         uses: actions/upload-artifact@v4
@@ -3545,7 +3534,6 @@ jobs:
           path: build/qa/g16-v5/*.png
           if-no-files-found: warn
           retention-days: 14
-
       - name: Save G16 V6 native hose animation and unified Studio screenshot
         if: always()
         uses: actions/upload-artifact@v4
@@ -3976,7 +3964,6 @@ jobs:
           cmp -s build/web/index.js build/web/apc/index.js
           cmp -s build/web/index.wasm build/web/apc/index.wasm
           touch build/web/.nojekyll
-
       - name: Upload downloadable native TARVOKA Studio preview for infantry review
         if: github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'feat/infantry-v2-in-one-studio-20261120' || github.event.pull_request.head.ref == 'feat/infantry-v3-tactical-color-lod-studio-20261120' || github.event.pull_request.head.ref == 'feat/infantry-six-core-camps-20261120')
         uses: actions/upload-artifact@v4
@@ -3985,7 +3972,6 @@ jobs:
           path: build/web/
           if-no-files-found: error
           retention-days: 14
-
       - name: Upload actual A01 V1 Godot 3D art and shared viewer captures
         uses: actions/upload-artifact@v4
         if: always()
@@ -4007,7 +3993,6 @@ jobs:
             build/qa/a01-v28/*.png
           if-no-files-found: warn
           retention-days: 14
-
       - name: Archive V24 actual shared Godot model screenshots
         if: always()
         uses: actions/upload-artifact@v4
@@ -4036,7 +4021,6 @@ jobs:
           path: build/qa/camps-shared-studio/*.png
           if-no-files-found: warn
           retention-days: 14
-
       - name: Archive actual approved drone center in unified studio
         if: always()
         uses: actions/upload-artifact@v4
@@ -4045,7 +4029,6 @@ jobs:
           path: build/qa/drone-center-shared-studio/*.png
           if-no-files-found: warn
           retention-days: 14
-
       - name: Save destroyer screenshot from the same native shared Studio
         if: always()
         uses: actions/upload-artifact@v4
@@ -4053,7 +4036,6 @@ jobs:
           name: tarvoka-destroyer-v136-shared-studio
           path: build/qa/destroyer-shared-studio/*.png
           if-no-files-found: warn
-
       - name: Save patrol from the original native shared Studio
         if: always()
         uses: actions/upload-artifact@v4
@@ -4061,7 +4043,6 @@ jobs:
           name: tarvoka-m01-v121-shared-studio
           path: build/qa/patrol-shared-studio/*.png
           if-no-files-found: warn
-
       - name: Downloadable shared TARVOKA Web Studio preview for camp review
         if: (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/campamentos-visor-integrado-20261123') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feat/campamentos-visor-integrado-20261123') || (github.event_name == 'push' && github.ref == 'refs/heads/feat/campamentos-visor-integrado-20261123') || (github.event_name == 'push' && github.ref == 'refs/heads/art/camp-supply-v4-20261124') || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'art/camp-supply-v4-20261124')
         uses: actions/upload-artifact@v4
@@ -4070,7 +4051,6 @@ jobs:
           path: build/web/
           if-no-files-found: error
           retention-days: 14
-
       - name: Archive the weather branch Web preview without deploying
         if: github.ref == 'refs/heads/feat/weather-biomes-v21-20261202'
         uses: actions/upload-artifact@v4
@@ -4079,7 +4059,6 @@ jobs:
           path: build/web/
           if-no-files-found: error
           retention-days: 14
-
       - name: Verify and expose exact Engineer web build identity
         id: studio_identity
         shell: bash
@@ -4704,67 +4683,19 @@ jobs:
               output.write('sniper_kit_sha=' + info['sniper_preview_kit_sha256'] + '\n')
           print('Verified shared Studio export source:', info['engineer'], commit, 'A07:', info.get('a07', 'not included'))
           PY
-
-      - name: Preserve immutable audio preview inputs before unrelated browser gates
+      - name: Early exact Web audio gate
         if: github.ref == 'refs/heads/audio/sfx-m02-integration-20261213'
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p build/qa/sfx-web-candidate/site build/qa/sfx-web-candidate/tools
-          find build/web -maxdepth 1 -type f -exec cp -p {} build/qa/sfx-web-candidate/site/ \;
-          for f in index.html index.js index.wasm index.pck studio-version.json; do
-            test -s "build/qa/sfx-web-candidate/site/$f"
-            cmp "build/web/$f" "build/qa/sfx-web-candidate/site/$f"
-          done
-          sha256sum -c /tmp/tarvoka-m02-browser/tools.sha256
-          sha256sum -c /tmp/tarvoka-m02-browser/source.sha256
-          cp /tmp/tarvoka-m02-browser/*.cjs build/qa/sfx-web-candidate/tools/
-          cp /tmp/tarvoka-sfx-evidence/source-commit.txt build/qa/sfx-web-candidate/
-          cp build/qa/sfx-web-pack.json build/qa/sfx-web-candidate/
-          (cd build/qa/sfx-web-candidate && find site tools -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS && sha256sum -c SHA256SUMS)
-      - name: Archive exact audio preview before browser certification
-        if: github.ref == 'refs/heads/audio/sfx-m02-integration-20261213'
-        uses: actions/upload-artifact@v4
-        with:
-          name: tarvoka-exact-audio-web-candidate
-          path: build/qa/sfx-web-candidate/
-          if-no-files-found: error
-          retention-days: 7
-      - name: Certify Web Audio signal on actual shared native M02 controls
-        if: github.ref == 'refs/heads/audio/sfx-m02-integration-20261213'
-        shell: bash
         env:
           EXPECTED_SOURCE: ${{ steps.studio_identity.outputs.source_commit }}
           EXPECTED_BUNDLE: ${{ steps.studio_identity.outputs.bundle_sha256 }}
-          M02_STUDIO_BASE: http://127.0.0.1:8142/
-          M02_EVIDENCE_DIR: build/qa/sfx-web-audio
-        run: |
-          set -euo pipefail
-          (cd build/qa/sfx-web-candidate && sha256sum -c SHA256SUMS)
-          test -s build/qa/sfx-web-candidate/tools/studio_sfx_web_probe.cjs
-          export M02_MANIFEST="$PWD/build/qa/sfx-web-candidate/site/studio-version.json"
-          export EXPECTED_M02_REVISION="$(python3 -c 'import json,os; print(json.load(open(os.environ["M02_MANIFEST"]))["m02_revision"])')"
-          export EXPECTED_M02_SOURCE="$(sha256sum scripts/ui/M02MissileBoatV1.gd | cut -d' ' -f1)"
-          npm install --no-save playwright-core pngjs
-          node build/qa/sfx-web-candidate/tools/check_m02_studio.cjs --self-test
-          mkdir -p "$M02_EVIDENCE_DIR"
-          python3 -m http.server 8142 --bind 127.0.0.1 --directory build/qa/sfx-web-candidate/site >/tmp/sfx-web-http.log 2>&1 &
-          server=$!
-          trap 'kill "$server" 2>/dev/null || true' EXIT
-          for attempt in $(seq 1 20); do curl -fsS http://127.0.0.1:8142/studio-version.json >/dev/null && break; sleep 1; done
-          curl -fsS http://127.0.0.1:8142/studio-version.json >/dev/null
-          node build/qa/sfx-web-candidate/tools/check_m02_studio.cjs --audio-only 2>&1 | tee "$M02_EVIDENCE_DIR/browser.log"
-          grep -F 'PASS M02 WEB AUDIO:' "$M02_EVIDENCE_DIR/browser.log"
-          test -s "$M02_EVIDENCE_DIR/receipt.json"
-      - name: Archive focused Web Audio signal and real action evidence
+        run: bash /tmp/tarvoka-m02-browser/run_sfx_web_preview.sh
+      - uses: actions/upload-artifact@v4
         if: always() && github.ref == 'refs/heads/audio/sfx-m02-integration-20261213'
-        uses: actions/upload-artifact@v4
         with:
-          name: tarvoka-real-web-audio-evidence
-          path: build/qa/sfx-web-audio/
+          name: tarvoka-exact-audio-web-candidate
+          path: build/qa/sfx-web-candidate/
           if-no-files-found: warn
-          retention-days: 14
-
+          retention-days: 7
       - name: Verify A08 in the same native WebGL Studio
         id: a08_browser
         shell: bash
@@ -5038,7 +4969,6 @@ jobs:
           path: build/web/
           if-no-files-found: error
           retention-days: 14
-
       - name: Capture real Engineer WebGL canvas in Chromium
         shell: bash
         run: |
@@ -5456,7 +5386,6 @@ jobs:
           path: build/qa/guard-browser/
           if-no-files-found: ignore
           retention-days: 14
-
       - name: Verify actual medical model on desktop and landscape mobile
         shell: bash
         run: |
@@ -5794,7 +5723,6 @@ jobs:
           path: build/qa/engineer-browser/
           if-no-files-found: warn
           retention-days: 14
-
       - name: Verify A02 direct links in the real shared WebGL studio
         shell: bash
         run: |
@@ -5972,7 +5900,6 @@ jobs:
           path: build/qa/m01-replay/
           if-no-files-found: error
           retention-days: 14
-
       - name: Verify M07 in the actual shared WebGL Studio
         shell: bash
         env:
@@ -6009,7 +5936,6 @@ jobs:
           path: build/qa/m07-browser/
           if-no-files-found: ignore
           retention-days: 14
-
       - name: Archive verified M07 review bundle without public deployment
         if: (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'integration/m07-v13-studio-20261202') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/integration/m07-v13-studio-20261202') || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'integration/m07-v16-unified-studio-20261213')
         uses: actions/upload-artifact@v4
@@ -6018,7 +5944,6 @@ jobs:
           path: build/web/
           if-no-files-found: error
           retention-days: 14
-
       - name: Verify M03 in the actual shared WebGL Studio
         shell: bash
         env:
@@ -6047,7 +5972,6 @@ jobs:
           path: build/qa/m03-browser/
           if-no-files-found: ignore
           retention-days: 14
-
       - name: Preserve exact M03 review package and run independent mobile touch on it
         if: github.event_name == 'pull_request' && startsWith(github.event.pull_request.head.ref, 'integration/m03-')
         shell: bash
@@ -6113,7 +6037,6 @@ jobs:
           path: build/qa/m03-mobile-touch/
           if-no-files-found: error
           retention-days: 14
-
       - name: Verify A07 is the actual native fighter in unified WebGL
         shell: bash
         run: |
@@ -6335,7 +6258,6 @@ jobs:
           path: build/qa/a07-browser/
           if-no-files-found: warn
           retention-days: 14
-
       - name: Archive A02 shared native selector and controls evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -6354,7 +6276,6 @@ jobs:
           path: build/qa/a02-browser/
           if-no-files-found: warn
           retention-days: 14
-
       - name: Archive native destroyer WebGL evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -6363,7 +6284,6 @@ jobs:
           path: build/qa/destroyer-browser/
           if-no-files-found: warn
           retention-days: 14
-
       - name: Archive M01 native WebGL evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -6372,7 +6292,6 @@ jobs:
           path: build/qa/patrol-browser/
           if-no-files-found: warn
           retention-days: 14
-
       - name: Verify M02 in the exact shared WebGL package before publication
         id: m02_browser
         shell: bash
@@ -6382,35 +6301,34 @@ jobs:
           M02_STUDIO_BASE: http://127.0.0.1:8142/
         run: |
           set -euo pipefail
+          d=/tmp/tarvoka-m02-browser
+          o=build/qa/m02-browser
+          p=build/qa/m02-replay
           if ! grep -Fq '"m02_revision"' build/web/studio-version.json; then
             if grep -Fq 'res://scripts/ui/M02MissileBoatV1.gd' scripts/ui/UnitModels3D.gd; then exit 1; fi
             exit 0
           fi
-          sha256sum -c /tmp/tarvoka-m02-browser/tools.sha256
-          sha256sum -c /tmp/tarvoka-m02-browser/source.sha256
-          node --check /tmp/tarvoka-m02-browser/check_m02_studio.cjs
-          node /tmp/tarvoka-m02-browser/check_m02_studio.cjs --self-test
-          if test -f /tmp/tarvoka-m02-browser/studio_sfx_web_probe.cjs; then node --check /tmp/tarvoka-m02-browser/studio_sfx_web_probe.cjs; fi
+          sha256sum -c "$d/tools.sha256" -c "$d/source.sha256"
+          node --check "$d/check_m02_studio.cjs"
+          node "$d/check_m02_studio.cjs" --self-test
+          if test -f "$d/studio_sfx_web_probe.cjs"; then node --check "$d/studio_sfx_web_probe.cjs"; fi
           export M02_MANIFEST="$PWD/build/web/studio-version.json"
           export EXPECTED_M02_REVISION="$(python3 -c 'import json,os; print(json.load(open(os.environ["M02_MANIFEST"]))["m02_revision"])')"
           export EXPECTED_M02_SOURCE="$(sha256sum scripts/ui/M02MissileBoatV1.gd | cut -d' ' -f1)"
           npm install --no-save playwright-core pngjs
-          mkdir -p build/qa/m02-browser
+          mkdir -p "$o"
           python3 -m http.server 8142 --bind 127.0.0.1 --directory build/web >/tmp/m02-http.log 2>&1 &
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
           for attempt in $(seq 1 20); do curl -fsS http://127.0.0.1:8142/studio-version.json >/dev/null && break; sleep 1; done
           curl -fsS http://127.0.0.1:8142/studio-version.json >/dev/null
-          node /tmp/tarvoka-m02-browser/check_m02_studio.cjs | tee build/qa/m02-browser/browser.log
-          grep -F 'PASS M02 REAL SHARED WEBGL' build/qa/m02-browser/browser.log
-          test -s build/qa/m02-browser/receipt.json
-          mkdir -p build/qa/m02-replay
-          cp /tmp/tarvoka-m02-browser/check_m02_studio.cjs /tmp/tarvoka-m02-browser/check_a08_shared_webgl.cjs build/qa/m02-replay/
-          if test -f /tmp/tarvoka-m02-browser/studio_sfx_web_probe.cjs; then cp /tmp/tarvoka-m02-browser/studio_sfx_web_probe.cjs build/qa/m02-replay/; fi
-          cp build/web/studio-version.json build/qa/m02-replay/
-          cp build/qa/m02-browser/receipt.json build/qa/m02-replay/
-          (cd build/qa/m02-replay && sha256sum *.cjs studio-version.json receipt.json > SHA256SUMS)
-          echo "replay_sha256=$(sha256sum build/qa/m02-replay/SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          node "$d/check_m02_studio.cjs" 2>&1 | tee "$o/browser.log"
+          grep -F 'PASS M02 REAL SHARED WEBGL' "$o/browser.log"
+          test -s "$o/receipt.json"
+          mkdir -p "$p"
+          cp "$d"/*.cjs build/web/studio-version.json "$o/receipt.json" "$p/"
+          (cd "$p" && sha256sum *.cjs studio-version.json receipt.json > SHA256SUMS)
+          echo "replay_sha256=$(sha256sum "$p/SHA256SUMS" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Archive exact M02 browser auditor for public replay
         if: steps.m02_browser.outputs.replay_sha256 != ''
         uses: actions/upload-artifact@v4
@@ -6427,7 +6345,6 @@ jobs:
           path: build/qa/m02-browser/
           if-no-files-found: ignore
           retention-days: 14
-
       - name: Upload GitHub Pages web site
         uses: actions/upload-pages-artifact@v3
         with:
@@ -6435,7 +6352,6 @@ jobs:
           retention-days: 7
 
   deploy:
-    # Preview branch builds never update the public site.
     if: github.event_name != 'pull_request' && github.ref != 'refs/heads/audio/sfx-m02-integration-20261213' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_run')
     needs: build
     runs-on: ubuntu-22.04
@@ -6668,7 +6584,6 @@ jobs:
                       raise
                   time.sleep(10)
           PY
-
       - name: Retrieve exact tested Guard browser replay
         if: needs.build.outputs.guard_navigation_sha256 != ''
         uses: actions/download-artifact@v4
@@ -6731,7 +6646,6 @@ jobs:
           path: /tmp/guard-public-evidence/
           if-no-files-found: error
           retention-days: 14
-
       - name: Retrieve the exact medical WebGL test used before deployment
         uses: actions/download-artifact@v4
         with:
@@ -6788,7 +6702,6 @@ jobs:
           path: /tmp/medic-public-evidence/
           if-no-files-found: error
           retention-days: 14
-
       - name: Retrieve exact V97 sniper browser test from verified build
         uses: actions/download-artifact@v4
         with:
@@ -6823,7 +6736,6 @@ jobs:
           path: /tmp/sniper-public-evidence/
           if-no-files-found: error
           retention-days: 14
-
       - name: Retrieve exact logistic WebGL proof used before deployment
         uses: actions/download-artifact@v4
         with:
@@ -6863,7 +6775,6 @@ jobs:
           path: /tmp/logistic-public-evidence/
           if-no-files-found: error
           retention-days: 14
-
       - name: Archive actual public V95 comparison evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -6872,7 +6783,6 @@ jobs:
           path: /tmp/logistic-v95-public-evidence/
           if-no-files-found: ignore
           retention-days: 14
-
       - name: Retrieve the exact A07 WebGL test used before deployment
         if: needs.build.outputs.a07_edition != ''
         uses: actions/download-artifact@v4
@@ -6901,7 +6811,6 @@ jobs:
           path: /tmp/a07-public-evidence/
           if-no-files-found: error
           retention-days: 14
-
       - name: Retrieve exact M07 WebGL test and model sources used before deployment
         if: needs.build.outputs.m07_edition != ''
         uses: actions/download-artifact@v4
@@ -6940,7 +6849,6 @@ jobs:
           path: /tmp/m07-public-evidence/
           if-no-files-found: error
           retention-days: 14
-
       - name: Retrieve exact M03 WebGL test and model sources used before deployment
         if: needs.build.outputs.m03_edition != ''
         uses: actions/download-artifact@v4
@@ -6976,7 +6884,6 @@ jobs:
           path: /tmp/m03-public-evidence/
           if-no-files-found: error
           retention-days: 14
-
       - name: Retrieve exact A08 WebGL test used before deployment
         if: needs.build.outputs.a08_edition != ''
         uses: actions/download-artifact@v4
@@ -7202,7 +7109,6 @@ jobs:
           path: /tmp/a08-public-evidence/
           if-no-files-found: error
           retention-days: 14
-
       - name: Retrieve exact M01 WebGL test used before deployment
         uses: actions/download-artifact@v4
         with:
@@ -7247,7 +7153,6 @@ jobs:
           path: /tmp/m01-public-evidence/
           if-no-files-found: error
           retention-days: 14
-
       - name: Retrieve exact tested M02 auditor and manifest
         if: needs.build.outputs.m02_replay_sha256 != ''
         uses: actions/download-artifact@v4
