@@ -44,6 +44,13 @@ async function main(){
     const t=e.changedTouches[0];
     window.__m08ObservedTouch.push({trusted:e.isTrusted,target:e.target.tagName,x:t.clientX,y:t.clientY});
    },{capture:true,passive:true});
+   window.__m08InputTrace=[];
+   for(const type of ['touchstart','touchend','touchcancel','pointerdown','pointerup','pointercancel','mousedown','mouseup','click','keydown','keyup']){
+    document.addEventListener(type,e=>{
+     const t=e.changedTouches?.[0]||e;
+     window.__m08InputTrace.push({type, trusted:e.isTrusted,target:e.target.tagName,x:t.clientX??null,y:t.clientY??null,key:e.key??null,pointerType:e.pointerType??null,at:performance.now()});
+    },{capture:true,passive:true});
+   }
   });
   const url=new URL(base);
   for(const [k,v] of Object.entries({unidad:'usv',rev:manifest.source_commit,dano:'0',m08_qa:'1'}))url.searchParams.set(k,v);
@@ -127,7 +134,50 @@ async function main(){
     moving.push({changed_pixels:viewportDelta(idle.image,frame.image),png_sha256:frame.png_sha256,rgb_sha256:frame.rgb_sha256});
   }
   const threshold=Math.max(200,4*drift+100);
-  assert.ok(moving.filter(f=>f.changed_pixels>=threshold).length>=2,'touch Navegar produced insufficient sustained native viewport change: '+JSON.stringify(moving));
+  const navigatePassed=moving.filter(f=>f.changed_pixels>=threshold).length>=2;
+  if(!navigatePassed){
+    // Diagnostics cannot turn the failed original touch contract into PASS.
+    // Fresh direct entry avoids a selector roundtrip as a confounding variable.
+    const diag={scope:'archived PCK input diagnosis only',original:{moving,drift,threshold,trace:await page.evaluate(()=>window.__m08InputTrace)},variants:[]};
+    const cdp=await page.context().newCDPSession(page);
+    for(const mode of ['direct-touch','held-touch','mouse','keyboard']){
+      try{
+        await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:60000});
+        await page.waitForFunction(()=>window.__tarvokaM08Entry?.stage===0&&window.__tarvokaM08Selector?.usv===true,null,{timeout:180000});
+        checkModel(await page.evaluate(()=>window.__tarvokaM08Entry),0);
+        await page.waitForTimeout(600);
+        const start=await capture('diag-'+mode+'-idle');
+        const box=await page.locator('canvas').first().boundingBox();
+        assert.ok(box&&box.width===844&&box.height===390);
+        const x=box.x+612,y=box.y+346;
+        const at=await page.evaluate(()=>window.__m08InputTrace.length);
+        if(mode==='direct-touch')await page.touchscreen.tap(x,y);
+        else if(mode==='held-touch'){
+          await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y,id:0,radiusX:3,radiusY:3,force:1}]});
+          try{await page.waitForTimeout(350)}finally{await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})}
+        }else if(mode==='mouse')await page.mouse.click(x,y);
+        else {
+          // Native UI focus via touch; keyboard activation is a distinct input.
+          await page.touchscreen.tap(x,y);
+          await page.waitForTimeout(250);
+          await page.keyboard.press('Space');
+          await page.keyboard.press('Enter');
+        }
+        const samples=[];
+        for(let i=0;i<3;i++){
+          await page.waitForTimeout(500);
+          const frame=await capture('diag-'+mode+'-'+i);
+          samples.push({changed_pixels:viewportDelta(start.image,frame.image),png_sha256:frame.png_sha256,rgb_sha256:frame.rgb_sha256});
+        }
+        const entry=await page.evaluate(()=>window.__tarvokaM08Entry);
+        const trace=await page.evaluate(at=>window.__m08InputTrace.slice(at),at);
+        diag.variants.push({mode,samples,trace,entry});
+      }catch(err){diag.variants.push({mode,error:String(err)})}
+      fs.writeFileSync(path.join(out,'diagnostic.json'),JSON.stringify(diag,null,2));
+    }
+    console.log('M08 motion diagnostic:',JSON.stringify(diag.variants.map(v=>({mode:v.mode,changes:v.samples?.map(f=>f.changed_pixels),error:v.error}))));
+    throw Error('Original touch Navegar failed; diagnostic variants archived without relaxing gate');
+  }
   const stopTouch=await tapControl(763,346);
   await page.waitForTimeout(650);
   const stopped=await capture('motion-stopped');
