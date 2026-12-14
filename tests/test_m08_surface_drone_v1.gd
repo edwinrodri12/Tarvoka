@@ -119,7 +119,7 @@ func run()->void:
                     for blade_index in range(5):
                         var blade:=rotor.get_node("Pala%d"%blade_index) as MeshInstance3D
                         closed(blade.mesh,12)
-                        check(is_equal_approx(blade.rotation.z,TAU*float(blade_index)/5.0),"even rotor spacing")
+                        check(absf(angle_difference(blade.rotation.z,TAU*float(blade_index)/5.0))<.00001,"even rotor spacing")
                         check(blade.position.is_zero_approx(),"blade rooted in spinner")
                     check((rotor.get_node("Pala0") as MeshInstance3D).mesh==(rotor.get_node("Pala4") as MeshInstance3D).mesh,"shared swept mesh")
                     var dm:=duct.material_override as StandardMaterial3D
