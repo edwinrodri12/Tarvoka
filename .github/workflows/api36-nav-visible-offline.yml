@@ -1,0 +1,83 @@
+name: TARVOKA API36 exact visible navigation offline repeat
+on:
+  push:
+    branches: [qa/api36-nav-visible-offline-20261214]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: api36-nav-visible-offline
+  cancel-in-progress: false
+jobs:
+  offline:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Validate offline boundary proof and unchanged legacy fixtures
+        run: |
+          set -euo pipefail
+          python3 -m pip install Pillow==11.3.0
+          python3 -m py_compile tools/qa/android_pending_offline_proof.py tools/qa/android_pending_order_trial.py
+          python3 tools/qa/android_pending_offline_proof.py --self-test
+          python3 tools/qa/android_nav_visible_guard.py --self-test
+          python3 tools/qa/test_android_pending_back_action.py
+          python3 tools/qa/test_android_pending_order_host.py
+          python3 tools/qa/test_android_pending_order_audit.py
+      - name: Retrieve exact previously successful APK and original source
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p lifecycle-input artifacts/pending_orders artifacts/api36-device
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16786394066/zip" -o "$RUNNER_TEMP/nav.zip"
+          printf '%s  %s\n' a6cead51c1bb781de4283c8681b20e98056203fae2e6cff17de03b222de20172 "$RUNNER_TEMP/nav.zip" | sha256sum -c -
+          unzip -tq "$RUNNER_TEMP/nav.zip"
+          unzip -q "$RUNNER_TEMP/nav.zip" -d lifecycle-input
+          test "$(cat lifecycle-input/source_commit.txt)" = a39d334f05751d4851506e8470b582a8e8795e47
+          (cd lifecycle-input && sha256sum -c apk.sha256 && sha256sum -c pending-reference.sha256)
+          printf '%s  %s\n' e6d7768d70cddf7e50b027612f061204ab1ddd3cdcdf4ca7a696f3081e618eb7 lifecycle-input/TARVOKA-playable-emulator-qa.apk | sha256sum -c -
+          git worktree add --detach "$RUNNER_TEMP/original" a39d334f05751d4851506e8470b582a8e8795e47
+          python3 "$RUNNER_TEMP/original/tools/qa/android_source_manifest.py" verify lifecycle-input/main-source.sha256 --root "$RUNNER_TEMP/original"
+          cp lifecycle-input/{source_commit.txt,main-source.sha256,apk.sha256,pending-reference.sha256,pending-reference.json} artifacts/pending_orders/
+          git rev-parse HEAD > artifacts/pending_orders/harness_commit.txt
+          sha256sum tools/qa/android_pending_offline_proof.py tools/qa/android_pending_order_trial.py tools/qa/android_pending_back_action.py tools/qa/audit_android_pending_order.py tools/qa/android_nav_visible_guard.py > artifacts/pending_orders/harness.sha256
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - name: Repeat real edge cancellation, same-process resume and cold recovery fully offline
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: |
+            set -e
+            adb shell getprop ro.build.version.sdk | tr -d '\r' | tee artifacts/api36-device/sdk.txt | grep -Fx 36
+            adb shell settings get secure navigation_mode | tr -d '\r' | tee artifacts/api36-device/navigation-mode.txt | grep -Fx 2
+            adb shell getprop ro.product.cpu.abilist > artifacts/api36-device/abi.txt
+            adb shell getconf PAGE_SIZE > artifacts/api36-device/page-size.txt
+            python3 tools/qa/android_pending_order_trial.py lifecycle-input/TARVOKA-playable-emulator-qa.apk lifecycle-input/pending-reference.json artifacts/pending_orders/android --cancel-with-edge --expected-sdk 36 --offline
+      - name: Replay exact original gameplay and independent offline receipts
+        run: |
+          set -euo pipefail
+          python3 "$RUNNER_TEMP/original/tools/qa/audit_android_pending_order.py" lifecycle-input/TARVOKA-playable-emulator-qa.apk lifecycle-input/pending-reference.json artifacts/pending_orders/android --cancel-with-edge --require-trace --expected-sdk 36 | tee artifacts/pending_orders/archive-replay.json
+          python3 "$RUNNER_TEMP/original/tools/qa/android_nav_visible_guard.py" --replay artifacts/pending_orders/android | tee artifacts/pending_orders/nav-visible-replay.json
+          python3 tools/qa/android_pending_offline_proof.py --root artifacts/pending_orders/android | tee artifacts/pending_orders/offline-replay.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nav-visible-game-offline-runtime
+          path: |
+            artifacts/pending_orders/
+            artifacts/api36-device/
+          retention-days: 14
