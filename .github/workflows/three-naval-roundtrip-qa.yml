@@ -1,7 +1,7 @@
 name: TARVOKA three naval selector receipt and backward publisher QA
 on:
   push:
-    branches: [qa/m04-m06-m08-studio-reconciliation-20261214]
+    branches: [qa/m06-v158-triple-naval-reconciliation-20261214]
     paths:
       - 'tools/check_three_naval_roundtrip.cjs'
       - '.github/workflows/three-naval-roundtrip-qa.yml'
@@ -61,20 +61,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(gh run view 49346343295 --repo "$GITHUB_REPOSITORY" --json headSha --jq .headSha)" = c5f2e742b235210ac3ba2639ccec06016767b3f3
-          timeout 1800s gh run watch 49346343295 --repo "$GITHUB_REPOSITORY" --exit-status --interval 20
-          test "$(gh run view 49346343295 --repo "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)" = success
+          test "$(gh run view 49356796764 --repo "$GITHUB_REPOSITORY" --json headSha --jq .headSha)" = 25309be675b0d3ca39c6aa652de25d55cf0ecd13
+          timeout 1800s gh run watch 49356796764 --repo "$GITHUB_REPOSITORY" --exit-status --interval 20
+          test "$(gh run view 49356796764 --repo "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)" = success
       - name: Download only the exact previously exported web package
         uses: actions/download-artifact@v4
         with:
           name: tarvoka-three-naval-isolated-web-preview
           path: build/web
           repository: ${{ github.repository }}
-          run-id: 49346343295
+          run-id: 49356796764
           github-token: ${{ github.token }}
       - name: Switch all three models in one actual native selector
         env:
-          EXPECTED_SOURCE: c5f2e742b235210ac3ba2639ccec06016767b3f3
+          EXPECTED_SOURCE: 25309be675b0d3ca39c6aa652de25d55cf0ecd13
         run: |
           set -euo pipefail
           test -s build/web/index.pck

@@ -1,7 +1,7 @@
 name: TARVOKA M04 M06 M08 combined Android package QA
 on:
   push:
-    branches: [qa/m04-m06-m08-tactical-reconciliation-20261214]
+    branches: [qa/m06-v158-triple-naval-reconciliation-20261214]
     paths:
       - '.github/workflows/m04-m06-m08-android-qa.yml'
       - 'scripts/ui/M04*.gd'
@@ -160,7 +160,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git hash-object scripts/ui/M04FrigateV1.gd)" = d08edc7c6340da1df503a37d29f2e719d3fa3328
-          test "$(git hash-object scripts/ui/M06SubmarineV1.gd)" = 2f4d1a8a1490e369ef96b8d16ece33b87a21cb99
+          test "$(git hash-object scripts/ui/M06SubmarineV1.gd)" = 44626557b6dc3c0121cad10801ada48ec53f6b82
           test "$(git hash-object scripts/ui/M08SurfaceDroneV1.gd)" = 56fff4eb2db0370338f29f61388a3694c786d04d
           python3 - <<'PY'
           import hashlib,json,os,zipfile

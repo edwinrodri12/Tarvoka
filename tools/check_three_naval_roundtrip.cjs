@@ -61,7 +61,7 @@ async function main(){
   const {chromium}=require(process.cwd()+'/node_modules/playwright-core'),{PNG}=require(process.cwd()+'/node_modules/pngjs');
   const m=JSON.parse(fs.readFileSync(manifestPath,'utf8'));
   assert.equal(m.source_commit,process.env.EXPECTED_SOURCE);
-  assert.equal(m.m04_revision,'V1.3');assert.equal(m.m06_revision,'1.5.3');assert.equal(m.m08_revision,'V1.5');
+  assert.equal(m.m04_revision,'V1.3');assert.equal(m.m06_revision,'1.5.8');assert.equal(m.m08_revision,'V1.5');
   assert.equal(m.status,'isolated-preview-not-deployed');
   assert(/^[a-f0-9]{64}$/.test(m.bundle_sha256));
   assert.equal(sha(fs.readFileSync(path.join(path.dirname(manifestPath),'index.pck'))),m.bundle_sha256);
@@ -108,7 +108,7 @@ async function main(){
       const toSub=await choose(page,25,'submarine');
       await page.waitForFunction(()=>window.__tarvokaM06Entry?.native_viewport===true,null,{timeout:30000});
       const sub=await page.evaluate(()=>window.__tarvokaM06Entry);
-      assert.equal(sub.role,'submarine');assert.equal(sub.revision,'1.5.3');assert.equal(sub.selector,25);
+      assert.equal(sub.role,'submarine');assert.equal(sub.revision,'1.5.8');assert.equal(sub.selector,25);
       assert.equal(sub.actor,toSub.after.model_id);assert.equal(sub.same_selector,true);assert.equal(sub.stage,0);
       assert.equal(sub.playing,false);assert.equal(sub.paused,false);assert(sub.buttons.m06_attack);
       await shot('m06-D0');
