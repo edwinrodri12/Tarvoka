@@ -78,6 +78,7 @@ var pending_order_available := false
 # desktop/mobile layouts remain unchanged until the adapter opts in.
 var _safe_hud_layout := false
 var _safe_requested_viewport := Rect2()
+var _safe_requested_canvas := Rect2()
 var _safe_parent_reflow_queued := false
 var _platform_safe_plugin: Object
 var _safe_poll_remaining := 0.0
@@ -417,7 +418,7 @@ func _poll_platform_safe_rect() -> void:
         return
     var raw: String = str(_platform_safe_plugin.call("requestSnapshot"))
     var logical: Rect2 = get_viewport_rect()
-    var decoded: Dictionary = MobileSafeRect.decode_android_snapshot(raw,logical)
+    var decoded: Dictionary = MobileSafeRect.decode_canvas_snapshot(raw,logical)
     if decoded.is_empty():
         return # Retain last valid geometry through a transient missing sample.
     var signature: String = raw+"|"+str(logical)+"|"+str(parent_control.get_global_rect())
@@ -434,7 +435,7 @@ func _rect_array(rect: Rect2) -> Array:
     return [rect.position.x,rect.position.y,rect.size.x,rect.size.y]
 
 func _emit_platform_safe_geometry(raw: String, logical: Rect2, safe: Rect2, signature: String) -> void:
-    if not is_visible_in_tree() or signature != _last_safe_signature:
+    if not is_visible_in_tree() or signature != _last_safe_signature or logical != get_viewport_rect():
         return
     var encoded: String = JSON.stringify(_safe_geometry_payload(raw,logical,safe))
     if encoded != _last_safe_geometry_receipt:
@@ -741,6 +742,7 @@ func apply_safe_viewport_rect(safe_viewport: Rect2) -> bool:
     var previous: Rect2 = safe_parent_rect()
     _safe_hud_layout = true
     _safe_requested_viewport = safe_viewport
+    _safe_requested_canvas = get_viewport_rect()
     # Absolute top-left anchors prevent a growing parent from expanding an
     # old inset HUD into the system bar before the next platform sample.
     set_anchors_preset(Control.PRESET_TOP_LEFT)
@@ -763,15 +765,24 @@ func _on_safe_parent_rect_changed() -> void:
 func _reflow_safe_parent_rect() -> void:
     _safe_parent_reflow_queued = false
     if _safe_hud_layout:
-        # Use the actual updated parent rect, but never fabricate platform
-        # insets. If the intersection is below the supported layout minimum,
-        # retain the last accepted allocation until a valid sample arrives.
-        apply_safe_viewport_rect(_safe_requested_viewport)
+        var logical: Rect2 = get_viewport_rect()
+        if logical != _safe_requested_canvas:
+            # Keep provisional geometry separate from measured receipts.
+            _last_safe_signature = ""
+            _last_safe_geometry_receipt = ""
+            _safe_poll_remaining = 0.0
+            var provisional: Rect2 = MobileSafeRect.rebase_logical(_safe_requested_viewport,_safe_requested_canvas,logical)
+            if provisional.has_area():
+                apply_safe_viewport_rect(provisional)
+        else:
+            # Only the parent allocation changed, not the logical canvas.
+            apply_safe_viewport_rect(_safe_requested_viewport)
 
 func clear_safe_viewport_rect() -> void:
     var was_active: bool = _safe_hud_layout
     _safe_hud_layout = false
     _safe_requested_viewport = Rect2()
+    _safe_requested_canvas = Rect2()
     _last_safe_signature = ""
     _last_safe_geometry_receipt = ""
     set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
