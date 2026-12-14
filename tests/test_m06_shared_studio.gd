@@ -26,6 +26,59 @@ func step(studio:Control,seconds:float)->void:
         tween.pause()
         tween.custom_step(seconds)
 
+# Actual camera projection of visible mesh vertices. No generated image
+# or silhouette proxy. The conservative margin also covers shader offsets.
+func projected_bounds(actor:Node3D,cam:Camera3D)->Rect2:
+    var lo:=Vector2(INF,INF)
+    var hi:=Vector2(-INF,-INF)
+    for child in actor.find_children("*","MeshInstance3D",true,false):
+        var part:=child as MeshInstance3D
+        if not part.is_visible_in_tree():
+            continue
+        for point in part.mesh.get_faces():
+            var pixel:Vector2=cam.unproject_position(part.to_global(point))
+            lo=lo.min(pixel)
+            hi=hi.max(pixel)
+    return Rect2(lo,hi-lo)
+
+func framing(studio:Control,actor:Node3D)->void:
+    var cam:Camera3D=studio.get("camera")
+    var viewport:SubViewport=studio.get("preview")
+    var holder:SubViewportContainer=studio.get("model_holder")
+    var old_stretch:bool=holder.stretch
+    var old_size:Vector2i=viewport.size
+    var old_yaw:float=studio.get("_yaw")
+    var old_zoom:float=studio.get("_zoom")
+    var old_rotation:Vector3=actor.rotation_degrees
+    holder.stretch=false
+    studio.set("_zoom",1.0)
+    await process_frame
+    for dimensions in [Vector2i(965,720),Vector2i(530,390),Vector2i(340,600)]:
+        viewport.size=dimensions
+        await process_frame
+        studio.call("_update_camera")
+        var fixed_size:float=cam.size
+        for yaw in [-32.0,0.0,45.0,90.0,135.0,180.0,225.0,270.0,315.0]:
+            actor.rotation_degrees.y=yaw
+            for pose in [["idle",0.0,0],["idle",0.37,3],["move",0.65,0],["attack",0.65,0],["impact",0.65,0]]:
+                Art.pose(actor,pose[0],pose[1],pose[2])
+                var bounds:Rect2=projected_bounds(actor,cam)
+                var area:=Vector2(dimensions)
+                check(bounds.position.is_finite() and bounds.size.is_finite(),"finite actual camera projection")
+                check(bounds.position.x>=area.x*0.025 and bounds.position.y>=area.y*0.025 and bounds.end.x<=area.x*0.975 and bounds.end.y<=area.y*0.975,"complete inspection frame %s / %s / %s"%[dimensions,yaw,pose[0]])
+                check(is_equal_approx(cam.size,fixed_size),"no camera jitter by action")
+                if yaw==-32.0 and pose[0]=="idle" and pose[2]==0 and dimensions.x>dimensions.y:
+                    check(bounds.size.x>=area.x*0.61,"larger actual landscape model")
+    Art.pose(actor,"idle",0.0,0)
+    actor.rotation_degrees=old_rotation
+    studio.set("_yaw",old_yaw)
+    studio.set("_zoom",old_zoom)
+    holder.stretch=old_stretch
+    if not old_stretch:
+        viewport.size=old_size
+    await process_frame
+    studio.call("_update_camera")
+
 func _run()->void:
     root.size=Vector2i(1280,720)
     var studio:Control=(load("res://scenes/UnitArtStudioWeb.tscn") as PackedScene).instantiate()
@@ -53,6 +106,7 @@ func _run()->void:
     for action in ["m06_move","m06_dive","m06_surface","m06_attack","m06_impact","m06_sink","m06_lod6","m06_lod8","m06_lod13","damage_0","damage_1","damage_2","damage_3","damage_4","stop"]:
         check(entry.get("buttons",{}).has(action),"button "+action)
     check(entry.get("scrollbar",{}).has("rect") and float(entry["scrollbar"]["max"])>float(entry["scrollbar"]["page"]),"native scroll thumb geometry")
+    await framing(studio,actor)
     for faction in range(8):
         studio.call("_on_faction",faction)
         check(studio.get("model_root")==actor and actor.get_meta("m06_faction")==faction,"repaint same actor")

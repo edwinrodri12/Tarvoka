@@ -6939,7 +6939,9 @@ func _update_camera() -> void:
     super._update_camera()
     if _role=="submarine" and is_instance_valid(camera) and is_instance_valid(preview):
         var aspect_m06 := float(preview.size.x)/maxf(1.0,float(preview.size.y))
-        camera.size=6.9/maxf(0.1,minf(1.0,aspect_m06))/maxf(0.65,_zoom)
+        # Stable inspection envelope, independent of active animation.
+        # Keep both dimensions safe on narrow displays; preserve user zoom.
+        camera.size=maxf(5.8,6.8/maxf(0.1,aspect_m06))/maxf(0.65,_zoom)
     if _role=="missile_boat" and is_instance_valid(camera) and is_instance_valid(preview):
         var aspect := float(preview.size.x)/maxf(1.0,float(preview.size.y))
         camera.size=5.9/maxf(0.1,minf(1.0,aspect))/maxf(0.65,_zoom)
