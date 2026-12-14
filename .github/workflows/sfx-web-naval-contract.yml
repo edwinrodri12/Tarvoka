@@ -25,6 +25,8 @@ jobs:
           size=$(wc -c < .github/workflows/tarvoka-3d-pages.yml)
           echo "$size" > evidence/pages-workflow-bytes.txt
           test "$size" -le 505000
+          python3 -m pip install --disable-pip-version-check PyYAML==6.0.2
+          python3 tools/qa/validate_audio_pages_yaml.py | tee evidence/pages-yaml.log
           for script in tools/shared_audio_pages_gate.sh tools/m06_webgl_gate.sh; do bash -n "$script"; done
           sha256sum .github/workflows/tarvoka-3d-pages.yml tools/shared_audio_pages_gate.sh tools/m06_webgl_gate.sh > evidence/pages-gate.sha256
           for script in tools/{check_m02_studio,check_m02_studio_pause,check_m06_studio,naval_pause_audio}.cjs; do

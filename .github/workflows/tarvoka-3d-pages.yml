@@ -574,7 +574,8 @@ concurrency:
 
 jobs:
   build:
-    if: (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')) && (github.ref != 'refs/heads/qa/sfx-web-reconcile-20261214' || github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'qa(audio-pages): launch exact'))
+    if: >-
+      (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')) && (github.ref != 'refs/heads/qa/sfx-web-reconcile-20261214' || github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'qa(audio-pages): launch exact'))
     runs-on: ubuntu-22.04
     # Both exact A08 previews exhausted the old 50-minute all-unit budget.
     # Keep every production check, with a larger shared runner budget.
