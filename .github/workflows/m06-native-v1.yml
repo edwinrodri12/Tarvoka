@@ -1,7 +1,7 @@
 name: TARVOKA M06 native submarine candidate
 on:
   push:
-    branches: ['art/m06-submarine-v1-20261213', 'art/m06-surface-v120-20261213', 'art/m06-water-v130-20261213', 'art/m06-consolidated-v140-20261213', 'art/m06-hardware-v141-20261213', 'art/m06-combat-v142-20261213', 'art/m06-consolidated-v143-20261213', 'art/m06-identity-v144-20261213', 'art/m06-label-v145-20261213', 'art/m06-hullpaint-v146-20261213', 'art/m06-consolidated-v147-20261213', 'qa/m06-tactical-readability-20261213']
+    branches: ['art/m06-submarine-v1-20261213', 'art/m06-surface-v120-20261213', 'art/m06-water-v130-20261213', 'art/m06-consolidated-v140-20261213', 'art/m06-hardware-v141-20261213', 'art/m06-combat-v142-20261213', 'art/m06-consolidated-v143-20261213', 'art/m06-identity-v144-20261213', 'art/m06-label-v145-20261213', 'art/m06-hullpaint-v146-20261213', 'art/m06-consolidated-v147-20261213', 'qa/m06-tactical-readability-20261213', 'art/m06-combat-fx-v150-20261213']
     paths: ['scripts/ui/M06SubmarineV1.gd','tests/test_m06_submarine_v1.gd','.github/workflows/m06-native-v1.yml']
   workflow_dispatch:
 concurrency:
@@ -43,12 +43,12 @@ jobs:
           p=Path('build/qa/m06-v1')
           r=json.loads((p/'receipt.json').read_text())
           assert r['source_commit']==subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
-          assert r['revision']=='1.4.7' and r['failures']==0
+          assert r['revision']=='1.5.0' and r['failures']==0
           assert len(r['variants'])==27
           assert {(v['lod'],v['faction']) for v in r['variants']}=={(l,f) for l in (6,8,13) for f in range(-1,8)}
-          expected={f'faction_{f}.png' for f in range(-1,8)}|{f'view_{v}.png' for v in range(6)}|{f'damage_{d}.png' for d in range(1,5)}|{f'action_{a}.png' for a in ('move','dive','surface','impact','sink')}|{'restored.png'}|{f'reverse_damage_{d}.png' for d in (1,2,3)}|{'macro_sail.png','macro_bow.png','macro_aft.png','macro_end.png','macro_identity_-1.png','macro_identity_1.png','settled_sink.png','water_settled.png'}|{f'water_{a}.png' for a in ('move','dive','surface','impact','sink')}
-          tactical={f'tactical_{l}_f{f}.png' for l in (6,8) for f in range(-1,8)}|{f'tactical_{l}_{a}.png' for l in (6,8) for a in ('d2','move','restored')}|{'tactical_empty.png'}
-          expected|=tactical
+          expected={f'faction_{f}.png' for f in range(-1,8)}|{f'view_{v}.png' for v in range(6)}|{f'damage_{d}.png' for d in range(1,5)}|{f'action_{a}.png' for a in ('move','dive','surface','impact','sink','attack')}|{'restored.png'}|{f'reverse_damage_{d}.png' for d in (1,2,3)}|{'macro_sail.png','macro_bow.png','macro_aft.png','macro_end.png','macro_identity_-1.png','macro_identity_1.png','settled_sink.png','water_settled.png'}|{f'water_{a}.png' for a in ('move','dive','surface','impact','sink','attack')}
+          tactical={f'tactical_{l}_f{f}.png' for l in (6,8) for f in range(-1,8)}|{f'tactical_{l}_{a}.png' for l in (6,8) for a in ('d2','move','attack','restored')}|{'tactical_empty.png'}
+          expected|=tactical|{'damage_2_phase.png','damage_3_phase.png'}
           assert {f.name for f in p.glob('*.png')}==expected
           frames={}
           for name in sorted(expected):
@@ -61,7 +61,7 @@ jobs:
           with Image.open(p/'restored.png') as im:
               rest=im.convert('RGB')
           changes={}
-          for name in ['action_move.png','action_dive.png','action_surface.png','action_impact.png','action_sink.png','damage_3.png']:
+          for name in ['action_move.png','action_dive.png','action_surface.png','action_impact.png','action_sink.png','action_attack.png','damage_3.png']:
               with Image.open(p/name) as im:
                   changed=sum(max(px)>=12 for px in ImageChops.difference(rest,im.convert('RGB')).getdata())
               assert changed>=35,(name,changed)
@@ -71,7 +71,7 @@ jobs:
                   count=sum(max(px)>=12 for px in ImageChops.difference(a.convert('RGB'),b.convert('RGB')).getdata())
                   assert count>=35,(first,second,count)
                   changes[first+' -> '+second]=count
-          for name in ['water_dive.png','water_surface.png','water_impact.png','water_sink.png','water_settled.png']:
+          for name in ['water_dive.png','water_surface.png','water_impact.png','water_sink.png','water_settled.png','water_attack.png']:
               with Image.open(p/'water_move.png') as a,Image.open(p/name) as b:
                   count=sum(max(px)>=12 for px in ImageChops.difference(a.convert('RGB'),b.convert('RGB')).getdata())
               assert count>=35,(name,count)
@@ -105,9 +105,19 @@ jobs:
                       pairs[f'{a}:{b}']=n
               d2=delta(variants[-1],rgb(f'tactical_{lod}_d2.png'))
               move=delta(variants[-1],rgb(f'tactical_{lod}_move.png'))
+              attack=delta(variants[-1],rgb(f'tactical_{lod}_attack.png'))
+              attack_vs_move=delta(rgb(f'tactical_{lod}_attack.png'),rgb(f'tactical_{lod}_move.png'))
               restored=ImageChops.difference(variants[-1],rgb(f'tactical_{lod}_restored.png')).getbbox()
-              assert d2>=4 and move>=35 and restored is None,(lod,d2,move,restored)
-              tactical_report[str(lod)]={'silhouette':silhouette,'faction_pairs':pairs,'d2_pixels':d2,'move_pixels':move,'restored_exact':True}
+              assert d2>=4 and move>=35 and attack>=35 and attack_vs_move>=35 and restored is None,(lod,d2,move,attack,attack_vs_move,restored)
+              tactical_report[str(lod)]={'silhouette':silhouette,'faction_pairs':pairs,'d2_pixels':d2,'move_pixels':move,'attack_pixels':attack,'attack_vs_move_pixels':attack_vs_move,'restored_exact':True}
+          for stage in (2,3):
+              name=f'damage_{stage}_phase.png'
+              n=delta(rgb(f'damage_{stage}.png'),rgb(name))
+              assert n>=35,(name,n)
+              changes[name]=n
+          n=delta(rgb('action_attack.png'),rgb('action_impact.png'))
+          assert n>=35
+          changes['attack_vs_impact']=n
           (p/'audit.json').write_text(json.dumps({'frames':frames,'changed_pixels':changes,'tactical':tactical_report,'pass':True,'release_approved':False},indent=2))
           PY
       - uses: actions/upload-artifact@v4
