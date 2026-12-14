@@ -22,11 +22,21 @@ import org.godotengine.godot.plugin.UsedByGodot;
 public final class TarvokaSafeInsets extends GodotPlugin {
     private static final String TAG = "TARVOKA_SAFE_INSETS";
     private final AtomicBoolean pending = new AtomicBoolean(false);
+    private final AtomicBoolean failureReported = new AtomicBoolean(false);
     private volatile String snapshot = "";
 
     public TarvokaSafeInsets(Godot godot) { super(godot); }
 
     @Override public String getPluginName() { return "TarvokaSafeInsets"; }
+
+    private void invalidateAfterFailure(RuntimeException error) {
+        snapshot = "";
+        // A failing view can be polled four times per second. Log once per
+        // failure episode, and permit the next request to recover normally.
+        if (failureReported.compareAndSet(false, true)) {
+            Log.w(TAG, "snapshot unavailable", error);
+        }
+    }
 
     @UsedByGodot
     public String requestSnapshot() {
@@ -44,14 +54,21 @@ public final class TarvokaSafeInsets extends GodotPlugin {
                             snapshot = next;
                             if (!next.isEmpty()) Log.i(TAG, next);
                         }
+                        if (!next.isEmpty()) failureReported.set(false);
+                    } catch (RuntimeException error) {
+                        // The outer catch cannot intercept an exception from
+                        // a Runnable that runs asynchronously on the UI thread.
+                        invalidateAfterFailure(error);
                     } finally {
                         pending.set(false);
                     }
                 });
-            } catch (RuntimeException e) {
-                snapshot = "";
-                pending.set(false);
-                Log.w(TAG, "snapshot scheduling failed", e);
+            } catch (RuntimeException error) {
+                try {
+                    invalidateAfterFailure(error);
+                } finally {
+                    pending.set(false);
+                }
             }
         }
         return snapshot;
