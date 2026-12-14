@@ -64,6 +64,13 @@ jobs:
           test -x "$SDKMANAGER"
           yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" --install 'platform-tools' 'emulator'
+          # All three prior scenarios failed at emulator -version: libpulse.so.0 absent.
+          # Install only the observed missing runtime dependency on this disposable runner.
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libpulse0
+          ldconfig -p > "$RUNNER_TEMP/x86-runtime/host-library-cache.txt"
+          grep -F 'libpulse.so.0' "$RUNNER_TEMP/x86-runtime/host-library-cache.txt"
+          "$ANDROID_HOME/emulator/emulator" -version 2>&1 | tee "$RUNNER_TEMP/x86-runtime/host-emulator-version.txt"
       - name: Run exact signed candidate on independently provisioned native emulator
         env:
           SCENARIO: ${{ matrix.scenario }}
