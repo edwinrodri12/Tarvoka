@@ -1,0 +1,76 @@
+name: TARVOKA API36 selected split independent cryptographic replay
+on:
+  push:
+    branches: [faro/android-godot43-api36-aab-staged-20261213]
+    paths: ['.github/workflows/android-api36-split-crypto-replay.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Test narrow RSA and Verity verifier
+        run: |
+          set -euo pipefail
+          python -m pip install cryptography==46.0.4
+          PYTHONPATH=tools/qa python -m unittest -v test_audit_qa_apk_verity
+          PYTHONPATH=tools/qa python -O -m unittest -v test_audit_qa_apk_verity
+      - name: Replay actual six signed split APKs with byte mutation rejection
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          W="$RUNNER_TEMP/split-crypto"; mkdir "$W"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16716668132/zip" > "$W/apks.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16716498983/zip" > "$W/evidence.zip"
+          printf '%s  %s\n' a00436ad710030f0722fe0e4b3092406ace518123775fe610fb2f239ccc4a023 "$W/apks.zip" 1afacc27d88b37d606f909397c5547db7750eefa86b90fdcd61e5947ea7eefed "$W/evidence.zip" | sha256sum -c
+          PYTHONPATH=tools/qa python - "$W" <<'PY'
+          import hashlib,json,sys,zipfile
+          from pathlib import Path
+          from audit_qa_apk_verity import audit_apk_verity
+          w=Path(sys.argv[1]); results={}
+          cert_pin='86733b777c475fc0273ab8ab3fe90a2746caa46d5cfa11b8bb8127aa3dba976e'
+          with zipfile.ZipFile(w/'apks.zip') as z,zipfile.ZipFile(w/'evidence.zip') as e:
+              for archive in (z,e):
+                  if len(archive.namelist())!=len(set(archive.namelist())) or archive.testzip() is not None:
+                      raise ValueError('Invalid archive')
+              receipt=json.loads(e.read('split-payload.json'))
+              if receipt['status']!='PASS' or hashlib.sha256(e.read('split-cert.der')).hexdigest()!=cert_pin:
+                  raise ValueError('Wrong previous receipt or certificate')
+              expected={v['file']:v['sha256'] for v in receipt['splits'].values()}
+              names={n for n in z.namelist() if n.endswith('.apk')}
+              if names!={'selected/'+n for n in expected} or len(names)!=6:
+                  raise ValueError('Wrong exact selected APK inventory')
+              for name in sorted(names):
+                  raw=z.read(name); row=audit_apk_verity(raw)
+                  if row['apk_sha256']!=expected[Path(name).name] or row['v2']['certificate_sha256']!=cert_pin or row['v3']['certificate_sha256']!=cert_pin:
+                      raise ValueError('Wrong exact APK or signer')
+                  changed=bytearray(raw); changed[100]^=1
+                  try:
+                      audit_apk_verity(bytes(changed))
+                  except ValueError as exc:
+                      if 'content digest mismatch' not in str(exc):
+                          raise
+                      row['mutated_payload_rejected']=True
+                  else:
+                      raise ValueError('Modified signed APK accepted')
+                  results[name]=row
+          (w/'split-crypto-receipt.json').write_text(json.dumps(dict(status='PASS',source_run=49211058076,
+              certificate_sha256=cert_pin,selected=results,
+              scope='Independent narrow RSA and Verity APK byte verification; not Play signing or device runtime'),indent=2)+'\n')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: api36-selected-split-crypto-receipt
+          path: ${{ runner.temp }}/split-crypto/split-crypto-receipt.json
+          if-no-files-found: error
+          retention-days: 14
