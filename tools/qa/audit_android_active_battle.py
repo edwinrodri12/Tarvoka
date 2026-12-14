@@ -164,7 +164,7 @@ def audit(checkout, apk_dir, active, network_mode="normal", *, require_terminal=
     require(not (root/"startup-broadcast-failure.json").exists(),"Startup broadcast failure evidence present")
     startup=root/"startup-preflight.json"
     require(digest(startup)==receipt["startup_sha256"],"Startup evidence hash mismatch")
-    startup_proof.validate_startup(load(startup),qa.PKG)
+    startup_proof.validate_startup(load(startup),qa.PKG,expected_sdk)
     startup_proof.validate_launches(root,original,cold)
     saved = {}
     for key,(filename,state) in SAVES.items():

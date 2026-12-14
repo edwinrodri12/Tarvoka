@@ -265,7 +265,7 @@ def run(apk, reference, out, network_mode="normal"):
         network = NetworkProof(out, network_mode, string, adb, time.sleep)
         network.start()
         adb("logcat", "-c")
-        startup = startup_proof.settle_install(out,PKG,adb,string,time.sleep)
+        startup = startup_proof.settle_install(out,PKG,adb,string,time.sleep,sdk)
         def launch(stage):
             if stage != "initial": network.check("before-launch-" + stage)
             raw=string("shell", "am", "start", "-W", "-n", component)

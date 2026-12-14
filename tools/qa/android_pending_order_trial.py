@@ -84,12 +84,12 @@ def unchanged(out,name,expected):
     return sha(raw)
 
 
-def validate_startup(evidence):
-    startup_proof.validate_startup(evidence,qa.PKG)
+def validate_startup(evidence,expected_sdk='33'):
+    startup_proof.validate_startup(evidence,qa.PKG,qa.expected_qa_sdk(expected_sdk))
 
 
-def settle_install(out):
-    return startup_proof.settle_install(out,qa.PKG,qa.adb,qa.string,time.sleep)
+def settle_install(out,expected_sdk='33'):
+    return startup_proof.settle_install(out,qa.PKG,qa.adb,qa.string,time.sleep,qa.expected_qa_sdk(expected_sdk))
 
 
 def run(apk,reference,out,*,cancel_with_back=False):
@@ -113,7 +113,7 @@ def run(apk,reference,out,*,cancel_with_back=False):
         (out/"launcher.txt").write_text(component+"\n")
         qa.adb("shell","settings","put","secure","immersive_mode_confirmations","confirmed")
         qa.adb("logcat","-c")
-        startup=settle_install(out)
+        startup=settle_install(out,sdk)
         def launch(stage):
             raw=qa.string("shell","am","start","-W","-n",component)
             (out/(stage+"-launch.txt")).write_text(raw+"\n")

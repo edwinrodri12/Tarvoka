@@ -73,7 +73,7 @@ def audit(apk,reference,root,*,cancel_with_back=False,require_trace=False,expect
     require(not (root/"startup-broadcast-failure.json").exists(),"Startup broadcast failure evidence present")
     startup=root/"startup-preflight.json"
     require(digest(startup)==receipt["startup_sha256"],"Startup evidence hash mismatch")
-    trial.validate_startup(load(startup))
+    trial.validate_startup(load(startup),expected_sdk)
     startup_proof.validate_launches(root,original,cold)
     states={}
     for name in trial.STATES:
