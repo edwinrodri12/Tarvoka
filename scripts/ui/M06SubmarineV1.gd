@@ -1,7 +1,7 @@
 extends RefCounted
 ## Original fictional M06 art candidate, not a tactical unit implementation.
 ## All dimensions are art-space units, with no real vessel specifications.
-const REVISION: String = "1.4.3"
+const REVISION: String = "1.4.4"
 const FLAG: String = "m06_art_revision"
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 static var _meshes: Dictionary = {}
@@ -256,7 +256,7 @@ static func _relief(parent: Node3D,label: String,hull: MeshInstance3D,side: int,
     part.set_meta("m06_relief_bounds",bounds)
     part.set_meta("m06_relief_support",str(hull.name))
     part.set_meta("m06_relief_depths",Vector2(raised,buried))
-    part.set_meta("m06_damage_outline",irregular)
+    part.set_meta("m06_damage_outline",irregular and parent.name in ["Scorch","Severe","Damage"])
 
 # Closed stylized foam shapes with a fixed art-space water level.
 # This is presentation only: no water simulation, detection or movement rules.
@@ -514,7 +514,13 @@ static func build(faction: int=-1,detail: int=13) -> Node3D:
     _part(body,"TailFin",_loft("tailfin:%d"%lod,[[1.28,0.07,0.15,0.55],[1.68,0.09,0.36,0.65],[2.15,0.07,0.29,0.58],[2.35,0.045,0.13,0.42]],sides),dark)
     _part(body,"LowerFin",_loft("lowerfin:%d"%lod,[[1.45,0.07,0.12,0.17],[1.76,0.085,0.28,0.03],[2.16,0.07,0.20,0.08],[2.34,0.04,0.09,0.23]],sides),dark)
     var drive:=_node(body,"Drive",Vector3(0,0.32,2.43))
-    _part(drive,"Fairing",_loft("drive:%d"%lod,[[-0.08,0.14,0.14,0.0],[0.09,0.19,0.19,0.0],[0.23,0.12,0.12,0.0]],sides),steel)
+    if lod==13:
+        # Purely visual sculpted end cap, with a darker decorative seam.
+        # The fictional art piece has no functional drive geometry.
+        _part(drive,"Fairing",_loft("drive:inspection-v144",[[-0.08,0.14,0.14,0.0],[-0.035,0.172,0.172,0.0],[0.045,0.19,0.19,0.0],[0.095,0.19,0.19,0.0],[0.18,0.15,0.15,0.0],[0.23,0.10,0.10,0.0]],sides),steel)
+        _part(drive,"DecorativeBand",_loft("decorative-end-band-v144",[[0.025,0.188,0.188,0.0],[0.035,0.203,0.203,0.0],[0.065,0.203,0.203,0.0],[0.075,0.188,0.188,0.0]],sides),dark)
+    else:
+        _part(drive,"Fairing",_loft("drive:%d"%lod,[[-0.08,0.14,0.14,0.0],[0.09,0.19,0.19,0.0],[0.23,0.12,0.12,0.0]],sides),steel)
     if lod>=8:
         for side in [-1,1]:
             if lod==13:
@@ -524,6 +530,10 @@ static func build(faction: int=-1,detail: int=13) -> Node3D:
         _rod(mast,"Secondary",Vector3(0.11,0.10,0.12),0.028,0.24,sides,steel)
     if lod==13:
         var hardware:=_mat(Color("#adb8c0"),0.42,0.55)
+        var identity_color: Color=Style.faction_color(faction) if faction>=0 else Color("#8da6b8")
+        var identity:=_mat(identity_color.lerp(Color.WHITE,0.18),0.15,0.72)
+        var trim:=_mat(Color("#485864"),0.35,0.66)
+        _finish(trim,"steel",3.8)
         var fasteners: Array=[]
         for i in range(3):
             var z: float=-1.87+i*0.32
@@ -537,6 +547,8 @@ static func build(faction: int=-1,detail: int=13) -> Node3D:
         for side in [-1,1]:
             _relief(body,"FlankBand_%d"%side,hull,side,Rect2(-1.32,0.16,2.02,0.10),10,2,lod,dark)
             _relief(body,"AftPlate_%d"%side,hull,side,Rect2(0.78,0.45,0.43,0.13),4,4,lod,steel)
+            _relief(body,"Identity_%d"%side,hull,side,Rect2(-1.30,0.65,0.66,0.10),6,3,lod,identity,0.013,0.024,true)
+            _relief(body,"AftTrim_%d"%side,hull,side,Rect2(0.98,0.64,0.42,0.085),5,3,lod,trim,0.014,0.024,true)
         _box(body,"SailAccent",Vector3(0,1.60,-0.40),Vector3(0.24,0.045,0.10),accent)
         for side in [-1,1]:
             _relief(body,"SailTrim_%d"%side,sail,side,Rect2(-0.40,1.025,0.52,0.065),5,2,lod,steel,0.012,0.022)

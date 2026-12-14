@@ -64,6 +64,25 @@ func fitted(actor: Node3D) -> void:
             check(support.is_finite() and (absf(depth-depths.x)<0.0002 or absf(depth+depths.y)<0.0002),"relief fitted vertex")
         closed(part.mesh)
 
+func identity_finish(actor: Node3D,lod: int) -> void:
+    var body:=actor.get_node("Body") as Node3D
+    var drive:=body.get_node("Drive") as Node3D
+    if lod!=13:
+        check(not body.has_node("Identity_-1") and not drive.has_node("DecorativeBand"),"no inspection decoration in tactical LOD")
+        return
+    var faction: int=int(actor.get_meta("m06_faction"))
+    var expected: Color=Art.Style.faction_color(faction) if faction>=0 else Color("#8da6b8")
+    for side in [-1,1]:
+        var mark:=body.get_node("Identity_%d"%side) as MeshInstance3D
+        check((mark.material_override as StandardMaterial3D).albedo_color.is_equal_approx(expected.lerp(Color.WHITE,0.18)),"exact faction identity color")
+        check(body.has_node("AftTrim_%d"%side),"fitted aft decoration")
+    var fairing:=drive.get_node("Fairing") as MeshInstance3D
+    var band:=drive.get_node("DecorativeBand") as MeshInstance3D
+    closed(fairing.mesh)
+    closed(band.mesh)
+    check(fairing.mesh.get_faces().size()==576 and band.mesh.get_faces().size()==384,"bounded closed end cap detail")
+    check(fairing.mesh.get_aabb().intersects(band.mesh.get_aabb()),"decorative seam seated")
+
 func hardware(actor: Node3D,lod: int) -> void:
     var count: int=0
     var batches: int=0
@@ -256,9 +275,10 @@ func _run() -> void:
             scene.add_child(actor)
             var budget:=counts(actor)
             materials(actor,lod)
+            identity_finish(actor,lod)
             if faction==-1:
                 hardware(actor,lod)
-            check(budget==(Vector2i(10,572) if lod==6 else (Vector2i(13,924) if lod==8 else Vector2i(35,3544))),"exact consolidated D0 budget")
+            check(budget==(Vector2i(10,572) if lod==6 else (Vector2i(13,924) if lod==8 else Vector2i(40,4168))),"exact consolidated D0 budget")
             if faction==-1:
                 baseline=budget
                 check(budget.x>0 and budget.y>previous.y,"LOD progression")
@@ -292,7 +312,7 @@ func _run() -> void:
         camera.look_at(Vector3(0,0.32,0))
         await capture("view_%d"%i)
     camera.size=3.3
-    for entry in [["macro_sail",Vector3(3,2.6,-3),Vector3(0,1.05,-0.15)],["macro_bow",Vector3(3,2.1,-4.8),Vector3(0,0.45,-1.70)],["macro_aft",Vector3(-3,2.2,4.6),Vector3(0,0.32,1.70)]]:
+    for entry in [["macro_sail",Vector3(3,2.6,-3),Vector3(0,1.05,-0.15)],["macro_bow",Vector3(3,2.1,-4.8),Vector3(0,0.45,-1.70)],["macro_aft",Vector3(-3,2.2,4.6),Vector3(0,0.32,1.70)],["macro_end",Vector3(1.5,1.1,5.2),Vector3(0,0.32,2.30)]]:
         camera.position=entry[1]
         camera.look_at(entry[2])
         await capture(entry[0])
