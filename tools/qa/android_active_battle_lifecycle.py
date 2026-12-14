@@ -42,19 +42,19 @@ def string(*args):
     return adb(*args).decode("utf-8", errors="replace").strip()
 
 
-def pid():
-    p = string("shell", "pidof", PKG)
+def pid(package=PKG):
+    p = string("shell", "pidof", package)
     require(re.fullmatch(r"[1-9][0-9]*", p), "Expected single game PID")
     return p
 
 
-def focus(expected):
-    require(pid() == expected, "Unexpected process identity")
+def focus(expected, package=PKG):
+    require(pid(package) == expected, "Unexpected process identity")
     activities = string("shell", "dumpsys", "activity", "activities")
-    require(any(PKG + "/" in line and re.search(r"mResumedActivity|topResumedActivity|ResumedActivity:", line)
+    require(any(package + "/" in line and re.search(r"mResumedActivity|topResumedActivity|ResumedActivity:", line)
                 for line in activities.splitlines()), "Game not resumed")
     windows = string("shell", "dumpsys", "window", "displays")
-    require(any("mCurrentFocus=Window{" in line and PKG + "/" in line
+    require(any("mCurrentFocus=Window{" in line and package + "/" in line
                 for line in windows.splitlines()), "Game not focused")
 
 
@@ -71,12 +71,12 @@ def matches(data, expected):
     return json.loads(data) == expected
 
 
-def wait_save(name, expected, out, stage, seconds=90):
+def wait_save(name, expected, out, stage, seconds=90, *, reader=snapshot):
     end = time.monotonic() + seconds
     last = None
     while time.monotonic() < end:
         try:
-            data = snapshot(name)
+            data = reader(name)
             last = data
             if matches(data, expected):
                 (out / (stage + ".json")).write_bytes(data)
@@ -149,7 +149,7 @@ def command_hud_clear(battle_path, command_path):
     return result
 
 
-def await_frame(out, stage, expected_pid, reference=None, changed=False):
+def await_frame(out, stage, expected_pid, reference=None, changed=False, *, package=PKG):
     """Require meaningful content twice, with focus/PID and bounded attempts."""
     end = time.monotonic() + 120
     streak = 0
@@ -157,7 +157,7 @@ def await_frame(out, stage, expected_pid, reference=None, changed=False):
     for i in range(1, 26):
         if time.monotonic() >= end:
             break
-        focus(expected_pid)
+        focus(expected_pid, package)
         path = out / f"{stage}-attempt-{i:02d}.png"
         path.write_bytes(adb("exec-out", "screencap", "-p"))
         row = {"file": path.name, "pid": expected_pid}
@@ -181,7 +181,7 @@ def await_frame(out, stage, expected_pid, reference=None, changed=False):
         trace.append(row)
         (out / (stage + "-trace.json")).write_text(json.dumps(trace, indent=2))
         if streak >= 2:
-            focus(expected_pid)
+            focus(expected_pid, package)
             result = out / (stage + ".png")
             result.write_bytes(path.read_bytes())
             print("PASS Android active battle frame: " + stage, flush=True)
@@ -205,6 +205,13 @@ def load_reference(path):
 
 def run(apk, reference, out, *, page_trial=None):
     from android_page_resume_probe import dwell_value, capture
+    from android_x86_page_device import PACKAGE, RELEASE
+    package = page_trial.package if page_trial is not None else PACKAGE
+    release = package == RELEASE
+    reader = snapshot
+    observer = None
+    def frame(*args, **kwargs):
+        return await_frame(*args, **kwargs, package=package)
     probe_dwell = dwell_value(os.environ.get("TARVOKA_QA_BACKGROUND_DWELL"), experimental=page_trial is not None)
     ref = load_reference(reference)
     out.mkdir(parents=True, exist_ok=True)
@@ -218,14 +225,14 @@ def run(apk, reference, out, *, page_trial=None):
     if page_trial is None:
         require("1" in qemu and "x86_64" in abis.split(",") and sdk == "33", "Refusing non-QA emulator")
     else:
-        from android_x86_page_device import DeviceContract, PACKAGE
-        require(isinstance(page_trial, DeviceContract) and PKG == PACKAGE and os.environ.get("ANDROID_SERIAL") == page_trial.serial, "Invalid explicit experimental device contract")
+        from android_x86_page_device import DeviceContract
+        require(isinstance(page_trial, DeviceContract) and package in (PACKAGE, RELEASE) and os.environ.get("ANDROID_SERIAL") == page_trial.serial, "Invalid explicit experimental device contract")
         device_before = page_trial.inspect(string)
         page_trial.ensure_clean(string)
         (out / "page-device-before.json").write_text(json.dumps(device_before, indent=2))
-    initial_packages = string("shell", "pm", "list", "packages", PKG)
+    initial_packages = string("shell", "pm", "list", "packages", package)
     (out / "initial-packages.txt").write_text(initial_packages)
-    require("package:" + PKG not in initial_packages.splitlines(), "Refusing existing package")
+    require("package:" + package not in initial_packages.splitlines(), "Refusing existing package")
     try:
         installed = string("install", "--no-incremental", "--no-streaming", str(apk))
         (out / "install.txt").write_text(installed)
@@ -238,18 +245,23 @@ def run(apk, reference, out, *, page_trial=None):
                 lambda: adb("shell", "am", "wait-for-broadcast-idle", timeout=180).decode("utf-8", errors="replace").strip(),
                 out, time.sleep)
             (out / "page-prelaunch-logcat.txt").write_text(string("logcat", "-d", "-v", "brief"))
+        if release:
+            from android_release_save_observer import ReleaseObserver, run_as_refusal
+            observer = ReleaseObserver(page_trial, string, adb, run_as_refusal)
+            (out / 'release-observer-before.json').write_text(json.dumps(observer.verify(), indent=2))
+            reader = observer.snapshot
         component = string("shell", "cmd", "package", "resolve-activity", "--brief", "-a",
-                           "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", PKG).splitlines()[-1]
+                           "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", package).splitlines()[-1]
         (out / "launcher.txt").write_text(component)
-        require(component.startswith(PKG + "/"), "Launcher mismatch")
+        require(component.startswith(package + "/"), "Launcher mismatch")
         adb("shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed")
         adb("logcat", "-c")
         def launch():
             require("Status: ok" in string("shell", "am", "start", "-W", "-n", component), "Launch failed")
             time.sleep(3)
-            return pid()
+            return pid(package)
         def tap(name, expected):
-            focus(expected)
+            focus(expected, package)
             x,y = ref["points"][name]
             physical = ANDROID_2D_MENU if name == "menu_after_first" else (round(2280*x), round(1080*y))
             # Desktop has an extra camera mode control. The archived real
@@ -262,23 +274,23 @@ def run(apk, reference, out, *, page_trial=None):
             (out / (name + "-after-tap.png")).write_bytes(adb("exec-out", "screencap", "-p"))
         checkpoints = {}
         def preserve(name, slot, expected, failure):
-            raw = snapshot(slot)
+            raw = reader(slot)
             require(raw == expected, failure)
             (out / (name + ".json")).write_bytes(raw)
             checkpoints[name] = hashlib.sha256(raw).hexdigest()
         original = launch()
-        home = await_frame(out, "launch", original)
+        home = frame(out, "launch", original)
         tap("home", original)
-        await_frame(out, "battle-initial", original, home, changed=True)
+        frame(out, "battle-initial", original, home, changed=True)
         tap("end_initial", original)
-        first = wait_save(AUTO, ref["after_first"], out, "first-auto")
-        await_frame(out, "battle-first", original, home, changed=True)
+        first = wait_save(AUTO, ref["after_first"], out, "first-auto", reader=reader)
+        frame(out, "battle-first", original, home, changed=True)
         tap("menu_after_first", original)
-        await_frame(out, "command", original, out / "battle-first.png", changed=True)
+        frame(out, "command", original, out / "battle-first.png", changed=True)
         tap("save", original)
-        manual = wait_save(MANUAL, ref["after_first"], out, "first-manual")
+        manual = wait_save(MANUAL, ref["after_first"], out, "first-manual", reader=reader)
         tap("resume", original)
-        battle = await_frame(out, "battle-saved", original, home, changed=True)
+        battle = frame(out, "battle-saved", original, home, changed=True)
         # No restart or write/injection by the harness. Background the active
         # game and demand same-process surface plus unchanged save files.
         if probe_dwell is not None:
@@ -288,9 +300,9 @@ def run(apk, reference, out, *, page_trial=None):
         time.sleep(3 if probe_dwell is None else probe_dwell)
         activity = string("shell", "dumpsys", "activity", "activities")
         (out / "background-activities.txt").write_text(activity)
-        require(not any(PKG + "/" in l and re.search(r"mResumedActivity|topResumedActivity|ResumedActivity:", l)
+        require(not any(package + "/" in l and re.search(r"mResumedActivity|topResumedActivity|ResumedActivity:", l)
                         for l in activity.splitlines()), "Game never backgrounded")
-        require(pid() == original, "Background killed process")
+        require(pid(package) == original, "Background killed process")
         if probe_dwell is not None:
             capture(out, "before_resume", string)
             elapsed = time.monotonic() - background_started
@@ -301,13 +313,13 @@ def run(apk, reference, out, *, page_trial=None):
         if probe_dwell is not None:
             capture(out, "after_resume", string)
         try:
-            await_frame(out, "battle-resumed", original, battle)
+            frame(out, "battle-resumed", original, battle)
         except Exception:
             if probe_dwell is not None:
                 # Evidence only: preserve actual post-failure save bytes without writing to the device.
                 for label,slot,expected in (("auto",AUTO,first),("manual",MANUAL,manual)):
                     try:
-                        raw = snapshot(slot)
+                        raw = reader(slot)
                         (out / ("probe-failure-"+label+".json")).write_bytes(raw)
                         (out / ("probe-failure-"+label+"-receipt.json")).write_text(json.dumps(dict(
                             sha256=hashlib.sha256(raw).hexdigest(),unchanged=raw==expected)))
@@ -320,25 +332,25 @@ def run(apk, reference, out, *, page_trial=None):
         preserve("resume-auto", AUTO, first, "Background/resume changed saved data")
         preserve("resume-manual", MANUAL, manual, "Background/resume changed saved data")
         tap("end_after_first", original)
-        second = wait_save(AUTO, ref["after_second"], out, "second-auto")
+        second = wait_save(AUTO, ref["after_second"], out, "second-auto", reader=reader)
         preserve("second-manual", MANUAL, manual, "Second turn changed manual slot")
-        await_frame(out, "battle-second", original, home, changed=True)
+        frame(out, "battle-second", original, home, changed=True)
         # Force stop only the disposable QA package, preserving its files.
-        adb("shell", "am", "force-stop", PKG)
+        adb("shell", "am", "force-stop", package)
         cold = launch()
         require(cold != original, "Cold relaunch retained previous PID")
-        cold_home = await_frame(out, "cold-home", cold, home)
+        cold_home = frame(out, "cold-home", cold, home)
         preserve("cold-auto", AUTO, second, "Cold launch changed checkpoint")
         preserve("cold-manual", MANUAL, manual, "Cold launch changed checkpoint")
         tap("home_relaunch", cold)
-        await_frame(out, "battle-cold", cold, cold_home, changed=True)
+        frame(out, "battle-cold", cold, cold_home, changed=True)
         tap("end_relaunch", cold)
-        third = wait_save(AUTO, ref["after_third"], out, "third-auto")
+        third = wait_save(AUTO, ref["after_third"], out, "third-auto", reader=reader)
         preserve("third-manual", MANUAL, manual, "Third turn changed manual slot")
-        await_frame(out, "battle-third", cold, cold_home, changed=True)
+        frame(out, "battle-third", cold, cold_home, changed=True)
         events = string("logcat", "-d", "-b", "events", "-v", "brief")
         (out / "events.txt").write_text(events)
-        require(not any(PKG in l and re.search(r"am_crash|am_anr", l) for l in events.splitlines()), "Crash or ANR")
+        require(not any(package in l and re.search(r"am_crash|am_anr", l) for l in events.splitlines()), "Crash or ANR")
         log = string("logcat", "-d", "-v", "brief")
         require(not re.search(r"SCRIPT ERROR:|Parse Error:|Assertion failed|FATAL EXCEPTION", log), "Runtime error in emulator log")
         result = dict(schema=2, status="PASS", original_pid=original, cold_pid=cold,
@@ -349,6 +361,9 @@ def run(apk, reference, out, *, page_trial=None):
                       physical_phone=False, scope="actual touch turns, active-battle resume and cold restore")
         if probe_dwell is not None:
             result["background_probe"] = json.loads((out / "probe-dwell.json").read_text())
+        if observer is not None:
+            result["release_observer"] = observer.verify()
+            (out / 'release-observer-after.json').write_text(json.dumps(result["release_observer"], indent=2))
         if page_trial is not None:
             device_after = page_trial.inspect(string)
             installed_after = page_trial.verify_installed(string, result["apk_sha256"])
@@ -363,7 +378,7 @@ def run(apk, reference, out, *, page_trial=None):
             for filename, args in (
                 ("page-final-windows.txt", ("shell", "dumpsys", "window", "displays")),
                 ("page-final-activities.txt", ("shell", "dumpsys", "activity", "activities")),
-                ("page-final-exit-info.txt", ("shell", "dumpsys", "activity", "exit-info", PKG)),
+                ("page-final-exit-info.txt", ("shell", "dumpsys", "activity", "exit-info", package)),
                 ("page-final-meminfo.txt", ("shell", "cat", "/proc/meminfo")),
                 ("page-final-events.txt", ("logcat", "-d", "-b", "events", "-v", "brief")),
             ):
@@ -384,13 +399,15 @@ def main():
     p.add_argument("out", type=Path)
     p.add_argument("--experimental-sdk", type=int, choices=(35, 36))
     p.add_argument("--experimental-page-size", type=int, choices=(4096, 16384))
+    p.add_argument('--release-emulator', action='store_true')
     args = p.parse_args()
     try:
+        require(not args.release_emulator or (args.experimental_sdk == 36 and args.experimental_page_size is not None), 'Release mode requires explicit API36 page trial')
         trial = None
         if args.experimental_sdk is not None or args.experimental_page_size is not None:
-            from android_x86_page_device import DeviceContract
+            from android_x86_page_device import DeviceContract, PACKAGE, RELEASE
             require(args.experimental_sdk is not None and args.experimental_page_size is not None, "Both experimental options are required")
-            trial = DeviceContract(os.environ.get("ANDROID_SERIAL"), args.experimental_sdk, args.experimental_page_size)
+            trial = DeviceContract(os.environ.get("ANDROID_SERIAL"), args.experimental_sdk, args.experimental_page_size, RELEASE if args.release_emulator else PACKAGE)
             require(not args.out.exists(), "Experimental evidence directory must be new")
         run(args.apk, args.reference, args.out, page_trial=trial)
     except (ValueError, OSError, RuntimeError, subprocess.SubprocessError, KeyError, TypeError) as exc:
