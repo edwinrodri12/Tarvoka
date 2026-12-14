@@ -1,0 +1,47 @@
+name: TARVOKA independent API36 visible-navigation candidate host audit
+on:
+  push:
+    branches: ['audit/release-readiness-20261213']
+    paths:
+      - 'tools/test_audit_api36_nav_visible_candidate.py'
+      - '.github/workflows/api36-nav-visible-host-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: a39d334f05751d4851506e8470b582a8e8795e47
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run exact candidate synthetic edge path and negative boundaries
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/nav-visible-host"
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/auditor-commit.txt"
+          git -C candidate rev-parse HEAD > "$out/candidate-commit.txt"
+          grep -Fx a39d334f05751d4851506e8470b582a8e8795e47 "$out/candidate-commit.txt"
+          sha256sum tools/test_audit_api36_nav_visible_candidate.py candidate/tools/qa/{android_pending_order_trial.py,audit_android_pending_order.py,android_nav_visible_guard.py,android_pending_back_action.py,test_android_pending_order_host.py} > "$out/source.sha256"
+          python3 -m pip install Pillow==11.3.0
+          python3 -m py_compile tools/test_audit_api36_nav_visible_candidate.py
+          python3 tools/test_audit_api36_nav_visible_candidate.py candidate 2>&1 | tee "$out/edge-host-tests.txt"
+          python3 candidate/tools/qa/test_android_pending_order_host.py 2>&1 | tee "$out/original-host-tests.txt"
+          python3 candidate/tools/qa/test_android_pending_order_audit.py 2>&1 | tee "$out/original-audit-tests.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nav-visible-host-audit
+          path: ${{ runner.temp }}/nav-visible-host
+          if-no-files-found: error
+          retention-days: 14
