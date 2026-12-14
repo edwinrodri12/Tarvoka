@@ -56,7 +56,21 @@ def outline(image):
         if groups and y==groups[-1][-1][0]+1 and abs(l-groups[-1][-1][1])<=16 and abs(r-groups[-1][-1][2])<=16:
             groups[-1].append((y,l,r))
         else:groups.append([(y,l,r)])
-    groups=[g for g in groups if len(g)>=2]
+    # A uniformly rescaled outline can have one saturated scanline with
+    # anti-aliased gold on BOTH adjacent rows. Keep the strict primary mask;
+    # require independent continuous support across the interior span.
+    pixels=list(crop.getdata())
+    def supported(group):
+        if len(group)>=2:return True
+        y,l,r=group[0]
+        if not top<y<bottom-1:return False
+        start,finish=l+12,r-12
+        def warm(p):
+            rr,gg,bb=p
+            return rr>=180 and 140<=gg<=235 and bb<=150 and rr-gg>=10 and gg-bb>=60
+        return all(sum(warm(pixels[(yy-top)*w+x-left]) for x in range(start,finish))/(finish-start)>=.95
+                   for yy in (y-1,y+1))
+    groups=[g for g in groups if supported(g)]
     candidates=[]
     for u in groups:
         for d in groups:
