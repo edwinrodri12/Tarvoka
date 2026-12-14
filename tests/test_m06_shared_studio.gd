@@ -65,7 +65,7 @@ func framing(studio:Control,actor:Node3D)->void:
                 var bounds:Rect2=projected_bounds(actor,cam)
                 var area:=Vector2(dimensions)
                 check(bounds.position.is_finite() and bounds.size.is_finite(),"finite actual camera projection")
-                check(bounds.position.x>=area.x*0.025 and bounds.position.y>=area.y*0.025 and bounds.end.x<=area.x*0.975 and bounds.end.y<=area.y*0.975,"complete inspection frame %s / %s / %s"%[dimensions,yaw,pose[0]])
+                check(bounds.position.x>=area.x*0.025 and bounds.position.y>=area.y*0.025 and bounds.end.x<=area.x*0.975 and bounds.end.y<=area.y*0.975,"complete inspection frame %s / %s / %s bounds=%s"%[dimensions,yaw,pose[0],bounds])
                 check(is_equal_approx(cam.size,fixed_size),"no camera jitter by action")
                 if yaw==-32.0 and pose[0]=="idle" and pose[2]==0 and dimensions.x>dimensions.y:
                     check(bounds.size.x>=area.x*0.61,"larger actual landscape model")
