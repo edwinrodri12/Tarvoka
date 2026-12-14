@@ -115,7 +115,12 @@ func run()->void:
                     check(is_equal_approx(rotor.position.z,.027),"recessed inspection rotor")
                     var dm:=duct.material_override as StandardMaterial3D
                     var colors:PackedColorArray=(duct.mesh as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_COLOR]
-                    check(dm.vertex_color_use_as_albedo and colors.has(Color("#38464d")) and colors.has(Color("#eef2f3")),"distinct inner duct and machined lip")
+                    var inner:bool=false
+                    var lip:bool=false
+                    for c in colors:
+                        inner=inner or c.is_equal_approx(Color("#38464d"))
+                        lip=lip or c.is_equal_approx(Color("#eef2f3"))
+                    check(dm.vertex_color_use_as_albedo and inner and lip,"distinct inner duct and machined lip")
                 var smoke:=ship.get_node("Dano/Humo") as Node3D
                 var flame:=ship.get_node("Dano/Fuego") as Node3D
                 if lod!=13:
@@ -165,7 +170,7 @@ func run()->void:
                     var uv:PackedVector2Array=(ribbon.mesh as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_TEX_UV]
                     check(uv.size()==ribbon.mesh.get_faces().size(),"complete foam UVs")
                     for p in uv:
-                        check(p.is_finite(),"finite foam coordinates")
+                        check(p.is_finite() and p.x>=0.0 and p.x<=1.0 and p.y>=0.0 and p.y<=1.0,"finite in-atlas foam coordinates")
                     var bounds:AABB=ribbon.mesh.get_aabb()
                     check(is_equal_approx(bounds.position.z,1.18) and is_equal_approx(bounds.end.z,1.96),"stable foam attachment and length")
                     check(is_equal_approx(bounds.position.y,-.068),"preserve water clearance")
