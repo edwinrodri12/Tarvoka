@@ -1,0 +1,41 @@
+name: TARVOKA isolated ARM64 lab collector host QA
+on:
+  push:
+    branches: ['qa/godot43-16k-symbol-audit-20261213']
+    paths:
+      - 'tools/android_16k_device_preflight.py'
+      - 'tools/test_android_16k_device_preflight.py'
+      - 'tools/collect_android_16k_lifecycle.py'
+      - 'tools/test_collect_android_16k_lifecycle.py'
+      - '.github/workflows/godot43-16k-lab-collector.yml'
+permissions:
+  contents: read
+concurrency:
+  group: godot43-16k-lab-collector
+  cancel-in-progress: true
+jobs:
+  host:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test safe device guards and mocked lifecycle collection
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/lab-collector"
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/source_commit.txt"
+          sha256sum tools/audit_android_native_symbols.py tools/android_16k_device_preflight.py tools/test_android_16k_device_preflight.py tools/collect_android_16k_lifecycle.py tools/test_collect_android_16k_lifecycle.py .github/workflows/godot43-16k-lab-collector.yml > "$out/source.sha256"
+          python3 tools/test_android_16k_device_preflight.py 2>&1 | tee "$out/preflight.log"
+          python3 tools/test_collect_android_16k_lifecycle.py 2>&1 | tee "$out/collector.log"
+          sha256sum -c "$out/source.sha256"
+          printf '%s\n' 'Mocked ADB only: no Android device, installation or runtime certification.' > "$out/limits.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-16k-lab-collector-host-qa
+          path: ${{ runner.temp }}/lab-collector/
+          if-no-files-found: error
+          retention-days: 14
