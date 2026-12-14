@@ -85,6 +85,32 @@ function buses(s){
           rows.push({action:c.action,expected_signal:c.sound,state,filename,sha256:hash(bytes),summary});
           console.log('PASS isolated Web '+name+' '+i+' '+c.action+' signal='+c.sound);
         }
+        // Start notification reentrancy is observed inside the native button
+        // handler, before the next process tick. Then inspect destination
+        // output independently. Never drive the browser audio controls.
+        for(const replace of [false,true]){
+          const action=replace?'started_replace':'started_mute';
+          const before=state.started.length;
+          await tap(action);
+          assert.equal(state.handle,false,'stale started handle returned');
+          assert.equal(state.started_mute_saved,true);
+          assert.equal(state.nested_handle,replace);
+          assert.deepEqual(state.live_cues,replace?['engine_tracked']:[]);
+          assert.equal(state.managed_count,replace?1:0);
+          assert.deepEqual(state.started.slice(before),replace?['engine_wheeled','engine_tracked']:['engine_wheeled']);
+          assert.equal(state.fx_muted,false);
+          assert.equal(state.env_muted,false);
+          await p.waitForTimeout(350);await begin();await p.waitForTimeout(500);
+          const data=await report(),filename=name+'-'+action+'.json';
+          const bytes=Buffer.from(JSON.stringify(data,null,2));fs.writeFileSync(path.join(root,filename),bytes);
+          assert.equal(data.mode,'worklet');
+          const summary=replace?probe.requireSignal(data):probe.requireQuiet(data,{requireActive:true});
+          if(!replace)assert.equal(summary.peak,0,'retired start left residual mix');
+          rows.push({action,expected_signal:replace,state,filename,sha256:hash(bytes),summary});
+          console.log('PASS isolated Web '+name+' '+action+' signal='+replace);
+          await tap('stop');assert.equal(state.managed_count,0);
+          assert.deepEqual(state.live_cues,[]);
+        }
         // Capture before the native click: an observation starting after
         // acknowledgement could miss an overloaded initial transient.
         for(const [action,voices] of [['burst8',8],['burst16',16],['burst_staggered',8]]){
@@ -118,5 +144,5 @@ function buses(s){
     }
   }finally{await browser.close();}
   fs.writeFileSync(path.join(root,'receipt.json'),JSON.stringify({status:'PASS',scope:'isolated production audio modules, not shared studio',source_commit:process.env.EXPECTED_SOURCE,bundle_sha256:process.env.EXPECTED_BUNDLE,reports},null,2));
-  console.log('PASS isolated Web native mixer: 38 real desktop/touch signal, silence and headroom windows');
+  console.log('PASS isolated Web native mixer: 42 real desktop/touch signal, silence, reentrant retirement and headroom windows');
 })().catch(e=>{console.error(e);process.exitCode=1;});
