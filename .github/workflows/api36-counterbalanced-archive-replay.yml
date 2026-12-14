@@ -1,0 +1,43 @@
+name: TARVOKA API36 counterbalanced archive replay (host only)
+on:
+  push:
+    branches: [qa/api36-counterbalanced-archive-replay-20261214]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: api36-counterbalanced-archive-replay
+  cancel-in-progress: false
+jobs:
+  replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile and exercise independent replay guards
+        run: |
+          set -euo pipefail
+          python3 -m pip install Pillow==11.3.0
+          python3 -m py_compile tools/qa/audit_api36_counterbalanced_archive.py
+          python3 tools/qa/audit_api36_counterbalanced_archive.py --self-test
+      - name: Retrieve the exact historical native diagnostic ZIP
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16782039974/zip" -o "$RUNNER_TEMP/edge-matrix.zip"
+          printf '%s  %s\n' 3a3c7ec01612d51a2d8276a733f458eb81e101d8e32140df0a8b384e90548987 "$RUNNER_TEMP/edge-matrix.zip" | sha256sum -c -
+      - name: Replay raw logs, focus, bars, screenshot hashes and exact trial order
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python3 tools/qa/audit_api36_counterbalanced_archive.py --archive "$RUNNER_TEMP/edge-matrix.zip" --checkout . --mutation-test | tee evidence/archive-replay.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api36-counterbalanced-independent-replay
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
