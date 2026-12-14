@@ -57,10 +57,17 @@ function check(workflow){
     assert.deepEqual(actual,expected,'exact browser alias scope');
     assert.equal(new Set(actual).size,actual.length,'no duplicate aliases');
   }
-  for(const alias of ['m04','frigate','fragata',' M04 ','FRIGATE']){
-    const {menu,badge}=exercise(script,alias);
-    assert.ok(menu,'M04 compact menu for '+alias);
-    assert.equal(badge.parent,menu.children[1]);
+  const m04Marker=workflow.split('\n').filter(l=>l.includes('M04 Fragata V1.3')&&l.includes('href="?unidad=m04"'));
+  assert.ok(m04Marker.length<=1,'unique M04 publication link');
+  if(m04Marker.length){
+    assert.ok(m04Marker[0].includes("if 'm04_revision' in info else ''"),'M04 manifest-bound link');
+    for(const alias of ['m04','frigate','fragata',' M04 ','FRIGATE']){
+      const {menu,badge}=exercise(script,alias);
+      assert.ok(menu,'M04 compact menu for '+alias);
+      assert.equal(badge.parent,menu.children[1]);
+    }
+  }else{
+    for(const alias of ['m04','frigate','fragata'])assert.equal(exercise(script,alias).menu,undefined,'unpublished M04 not advertised');
   }
   assert.ok(workflow.includes('Confirm actual public M08 desktop and mobile WebGL'),'public gate intact');
   return {aliases:aliases.length,negativeCases:7,source:'actual publisher compact menu JS',scope:'structural DOM fixture, not browser'};
