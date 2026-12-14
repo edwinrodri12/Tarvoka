@@ -1,0 +1,83 @@
+name: TARVOKA exact audio and M06 three-way reconciliation evidence
+on:
+  push:
+    branches: ['qa/unified-audio-main-reconciliation-20261214']
+    paths: ['.github/workflows/unified-audio-main-reconciliation.yml']
+permissions:
+  contents: read
+jobs:
+  reconciliation:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    env:
+      AUDIO: b30e03c0fb6d9a85ef1bc30c33ca6fc166f22743
+      MAIN: 66acf4a7a2bd46bf085473af66abae6e07bab840
+      BASE: 8c29590e41847a8343547256dad73e0f7d129ae4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Inventory exact concurrent changes and perform detached three-way merge
+        shell: bash
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/reconciliation-evidence"
+          mkdir -p "$d"
+          test "$(git rev-parse "$AUDIO")" = "$AUDIO"
+          test "$(git rev-parse "$MAIN")" = "$MAIN"
+          test "$(git merge-base "$AUDIO" "$MAIN")" = "$BASE"
+          printf '%s\n' "$AUDIO" "$MAIN" "$BASE" > "$d/pinned-commits.txt"
+          git diff --name-only -z "$BASE" "$AUDIO" > "$d/audio-paths.nul"
+          git diff --name-only -z "$BASE" "$MAIN" > "$d/main-paths.nul"
+          python3 - "$d" <<'PY'
+          import json,sys
+          from pathlib import Path
+          d=Path(sys.argv[1])
+          def paths(name):
+              return set(filter(None,(d/name).read_bytes().decode().split('\0')))
+          a,m=paths('audio-paths.nul'),paths('main-paths.nul')
+          report={'audio_only':sorted(a-m),'main_only':sorted(m-a),'shared':sorted(a&m)}
+          assert len(report['shared'])==6, report['shared']
+          (d/'inventory.json').write_text(json.dumps(report,indent=2))
+          print('Exact shared paths:',*report['shared'],sep='\n')
+          PY
+          git worktree add --detach "$RUNNER_TEMP/reconcile" "$AUDIO"
+          cd "$RUNNER_TEMP/reconcile"
+          set +e
+          git -c user.name='TARVOKA reconciliation QA' -c user.email='qa@example.invalid' merge --no-commit --no-ff "$MAIN" > "$d/merge.log" 2>&1
+          result=$?
+          set -e
+          cat "$d/merge.log"
+          git status --porcelain=v1 > "$d/merge-status.txt"
+          git ls-files -u > "$d/unmerged-index.txt"
+          git diff --cc > "$d/conflict-hunks.diff"
+          git diff --cached --name-status "$AUDIO" > "$d/delta-from-audio.txt"
+          git diff --cached --name-status "$MAIN" > "$d/delta-from-main.txt"
+          python3 - "$d" "$result" <<'PY'
+          import json,sys
+          from pathlib import Path
+          d=Path(sys.argv[1]); rc=int(sys.argv[2])
+          inventory=json.loads((d/'inventory.json').read_text())
+          conflicts=sorted({l.split('\t',1)[1] for l in (d/'unmerged-index.txt').read_text().splitlines() if l})
+          assert set(conflicts)<=set(inventory['shared']), conflicts
+          assert (rc==0 and not conflicts) or (rc==1 and conflicts), (rc,conflicts)
+          report={'merge_exit_code':rc,'conflicted_paths':conflicts,'clean_shared_paths':sorted(set(inventory['shared'])-set(conflicts)),'published':False,'candidate_verified':False}
+          (d/'result.json').write_text(json.dumps(report,indent=2))
+          print(json.dumps(report,indent=2))
+          PY
+          if [ "$result" = 0 ]; then
+            git write-tree > "$d/unvalidated-merged-tree.txt"
+          else
+            echo 'Manual conflict resolution required; do not promote this tree.'
+          fi
+          git merge --abort
+          test -z "$(git status --porcelain)"
+          test "$(git rev-parse HEAD)" = "$AUDIO"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-audio-main-three-way-evidence
+          path: ${{ runner.temp }}/reconciliation-evidence/
+          if-no-files-found: error
+          retention-days: 14
