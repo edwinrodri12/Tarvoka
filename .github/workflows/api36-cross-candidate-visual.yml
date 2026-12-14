@@ -1,0 +1,87 @@
+name: TARVOKA exact same-APK visual evidence matrix
+on:
+  push:
+    branches: ['audit/release-readiness-20261213']
+    paths:
+      - 'tools/audit_api36_cross_candidate_visual.py'
+      - '.github/workflows/api36-cross-candidate-visual.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify sampled visual success and rejection without pooling APKs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/cross-candidate-visual"
+          mkdir -p "$out/input" "$out/evidence"
+          git rev-parse HEAD > "$out/evidence/auditor-commit.txt"
+          sha256sum tools/audit_api36_{cross_candidate_visual,end_turn_outline,unit_card_outline,home_footer_outline,safe_content_home_anchor,battle_marker_calibration}.py .github/workflows/api36-cross-candidate-visual.yml > "$out/evidence/source.sha256"
+          python3 -m pip install Pillow==12.3.0 numpy==2.3.5 opencv-python-headless==4.13.0.92
+          fetch() {
+            curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$1/zip" -o "$out/input/$2.zip"
+            printf '%s  %s\n' "$3" "$out/input/$2.zip" | sha256sum -c -
+            unzip -tq "$out/input/$2.zip"
+          }
+          fetch 16786474973 clipped 57a0292c86144be83084947ac10dd4c6f0ba156827f9691731110c2b46065053
+          fetch 16792527895 root-home 1e0d807ec2217356810719ab1c90c7a6da4f5f9288439762f89d08f16b1f92f1
+          fetch 16793433973 root-startup c1d789158083d4f60dc57fb8c3d81000fe475ea4c70a7a226b1ab73224c92c82
+          fetch 16798050292 consolidated 4f9aa0bb6700e53c6638bb0fda8c99b0353a2eab081931ab3603e64fb8204d03
+          fetch 16794374058 consolidated-apk e8f080990e6caeffc29e697d27ae1a862914c0a382f0ea6db49b841e01abc2d0
+          python3 -m py_compile tools/audit_api36_cross_candidate_visual.py
+          python3 tools/audit_api36_cross_candidate_visual.py "$out/input/clipped.zip" "$out/input/root-home.zip" "$out/input/root-startup.zip" "$out/input/consolidated.zip" "$out/input/consolidated-apk.zip" > "$out/evidence/visual-matrix.json"
+          python3 - "$out" <<'PY' | tee "$out/evidence/negative-tests.txt"
+          import copy,json,sys
+          from pathlib import Path
+          sys.path.insert(0,'tools')
+          import audit_api36_cross_candidate_visual as a
+          p=Path(sys.argv[1]); r=json.loads((p/'evidence/visual-matrix.json').read_text())
+          assert len(r['consolidated']['end_turn_frames'])==9 and len(r['consolidated']['unit_card_frames'])==10
+          assert r['consolidated']['marker_calibration']['max_residual_px']==0
+          assert r['consolidated']['tactical_geometry_phases']==18
+          assert r['root_startup_rejection']['home_actions']==0
+          assert not r['sampled_same_apk_ui_eligible'] and not r['production_approved']
+          rows=r['candidates']
+          # Explicitly exercise the gate: two passing components on different
+          # APKs cannot make either candidate eligible. A true positive needs
+          # all three assertions on the very same row, and still is not release approval.
+          assert a.same_apk_eligible(rows)==[]
+          positive=copy.deepcopy(rows)
+          positive[2]['home_footer_pass']=True
+          assert a.same_apk_eligible(positive)==[positive[2]['apk_sha256']]
+          positive[2]['gesture_cancel_pass']=None
+          assert a.same_apk_eligible(positive)==[]
+          try:a.same_apk_eligible(rows+[dict(rows[2],home_footer_pass=True)])
+          except ValueError as exc:assert 'Ambiguous APK matrix' in str(exc)
+          else:raise AssertionError('Duplicate APK matrix accepted')
+          paths=[p/'input'/(n+'.zip') for n in ('clipped','root-home','root-startup','consolidated','consolidated-apk')]
+          def reject(name,paths):
+              try:a.audit(paths)
+              except ValueError as exc:
+                  assert 'Archive SHA mismatch' in str(exc)
+                  print('PASS reject',name)
+              else:raise AssertionError(name)
+          reject('swapped corrected home and startup failure',[paths[0],paths[2],paths[1],*paths[3:]])
+          bad=p/'input'/'mutated.zip';bad.write_bytes(paths[3].read_bytes()+b'x')
+          reject('mutated consolidated evidence',[*paths[:3],bad,paths[4]])
+          print('PASS same-APK sampled UI rule, unknown and duplicate rejection, actual independent visual matrix')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cross-candidate-visual-audit
+          path: ${{ runner.temp }}/cross-candidate-visual/evidence
+          if-no-files-found: error
+          retention-days: 14
