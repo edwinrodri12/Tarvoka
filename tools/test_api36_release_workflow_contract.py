@@ -11,7 +11,7 @@ class ReleaseWorkflowContract(unittest.TestCase):
 
     def test_armed_only_by_exact_native_input(self):
         block=self.s.split("on:\n",1)[1].split("permissions:",1)[0]
-        self.assertIn("branches: ['qa/api36-release-manifest-hardening-20261213']",block)
+        self.assertIn("branches: ['qa/api36-release-studio-composition-20261213']",block)
         self.assertIn("- 'tools/api36_release_inputs.json'",block)
         self.assertIn("- 'tools/audit_android_release_bundle.py'",block)
         self.assertNotIn("workflow_dispatch",block)
@@ -24,6 +24,13 @@ class ReleaseWorkflowContract(unittest.TestCase):
         self.assertNotIn("--export-debug Android",self.s)
         self.assertNotIn("GODOT_ANDROID_KEYSTORE_RELEASE",self.s)
         self.assertIn("api36releaseqa",self.s)
+
+    def test_exact_studio_cleanup_is_mandatory(self):
+        self.assertIn("--studio-clean --out",self.s)
+        self.assertIn("python3 tools/audit_android_studio_boundary.py",self.s)
+        self.assertIn("python3 tools/test_audit_android_studio_boundary.py",self.s)
+        self.assertIn("python3 tools/harden_api36_release.py prepare",self.s)
+        self.assertIn("--profile release_lab",self.s)
 
     def test_signed_payload_and_actual_package_checks(self):
         for token in ("tools/audit_android_release_bundle.py","VerifyAabUploadSignature.java","zipalign",
