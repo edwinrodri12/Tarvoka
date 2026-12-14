@@ -1,14 +1,23 @@
+import struct
 import tempfile
+import zlib
 import unittest
 from pathlib import Path
 
-from collect_android_16k_lifecycle import PACKAGE, CANDIDATE, collect, installed_identity, wait_state
+from collect_android_16k_lifecycle import PACKAGE, CANDIDATE, collect, installed_identity, wait_state, png_dimensions
+
+
+def tiny_png():
+    def chunk(kind, data):
+        return struct.pack(">I",len(data))+kind+data+struct.pack(">I",zlib.crc32(kind+data))
+    return (b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",1,1,8,2,0,0,0))
+            +chunk(b"IDAT",zlib.compress(b"\x00\xff\x00\x00"))+chunk(b"IEND",b""))
 
 
 class FakeDevice:
     path="/data/app/~~test/com.edwinrodri12.tarvoka-test/base.apk"
     component=PACKAGE+"/.GodotApp"
-    png=b"\x89PNG\r\n\x1a\n"+bytes(32)
+    png=tiny_png()
 
     def __init__(self):
         self.sha=CANDIDATE
@@ -19,6 +28,7 @@ class FakeDevice:
         self.homes=0
         self.fail_resume=False
         self.fatal=False
+        self.foreign_focus=False
 
     def run(self,*args):
         if args==("get-state",): return "device"
@@ -40,6 +50,9 @@ class FakeDevice:
         if args==("shell","dumpsys","activity","activities"):
             component=self.component if self.foreground else "com.android.launcher/.Launcher"
             return "topResumedActivity=ActivityRecord{"+component+"}"
+        if args==("shell","dumpsys","window","displays"):
+            component=self.component if self.foreground and not self.foreign_focus else "com.android.launcher/.Launcher"
+            return "mCurrentFocus=Window{123 u0 "+component+"}"
         if args==("shell","input","keyevent","KEYCODE_HOME"):
             self.homes+=1
             self.foreground=False
@@ -95,6 +108,18 @@ class LifecycleCollectionTests(unittest.TestCase):
         d=FakeDevice(); d.process="99"
         with self.assertRaisesRegex(ValueError,"did not settle"):
             wait_state(d.run,True,"99",pause=lambda _:None,attempts=2)
+
+    def test_foreign_window_focus_blocks(self):
+        d=FakeDevice(); d.process="99"; d.foreground=True; d.foreign_focus=True
+        with self.assertRaisesRegex(ValueError,"did not settle"):
+            wait_state(d.run,True,"99",pause=lambda _:None,attempts=2)
+
+    def test_png_crc_and_end(self):
+        self.assertEqual(png_dimensions(tiny_png()),(1,1))
+        b=bytearray(tiny_png()); b[20]^=1
+        for invalid in (bytes(b),tiny_png()[:-1],tiny_png()+b"x",b"\x89PNG\r\n\x1a\n"+bytes(32)):
+            with self.subTest(length=len(invalid)), self.assertRaises(ValueError):
+                png_dimensions(invalid)
 
     def test_unexpected_split_apk_blocks(self):
         d=FakeDevice()
