@@ -123,7 +123,16 @@ func _run() -> void:
     var blocked: String=ProjectSettings.globalize_path(SfxMixer.PATH+".tmp")
     assert(DirAccess.make_dir_absolute(blocked)==OK)
     settings.sound_levels["effects"].value=45
-    assert(settings.sound_save_notice.visible and not AudioServer.is_bus_mute(fx))
+    assert(settings.sound_save_notice.visible and AudioServer.is_bus_mute(fx))
+    assert(settings.sound_save_notice.text.contains("volumen anterior"))
+    assert(settings.sound_levels["effects"].value==0)
+    assert(settings.sound_labels["effects"].text=="EFECTOS · 0%")
+    assert(SfxMixer.level("effects")==0 and SfxMixer.load_config()=={"effects":0,"ambience":35})
+    settings.sound_levels["ambience"].value=0
+    assert(settings.sound_save_notice.visible and not AudioServer.is_bus_mute(env))
+    assert(settings.sound_levels["ambience"].value==35)
+    assert(settings.sound_labels["ambience"].text=="AMBIENTE · 35%")
+    assert(is_equal_approx(AudioServer.get_bus_volume_db(env),linear_to_db(0.35)))
     assert(FileAccess.get_file_as_bytes(SfxMixer.PATH)==persisted_audio)
     assert(DirAccess.remove_absolute(blocked)==OK)
     settings.sound_levels["effects"].value=50
