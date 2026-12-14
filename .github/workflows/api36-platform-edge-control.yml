@@ -73,14 +73,14 @@ jobs:
                       }
                   };
                   getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback);
-                  view.post(() -> {
+                  view.post(new Runnable() { @Override public void run() {
                       WindowInsetsController c = getWindow().getInsetsController();
                       if (c == null) { Log.e(TAG, "missing controller"); return; }
                       c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
                       if (immersive) c.hide(WindowInsets.Type.systemBars());
                       else c.show(WindowInsets.Type.systemBars());
                       Log.i(TAG, "ready immersive=" + immersive);
-                  });
+                  }});
               }
               @Override protected void onDestroy() {
                   if (callback != null) getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(callback);
