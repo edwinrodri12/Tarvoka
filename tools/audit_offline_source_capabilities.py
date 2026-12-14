@@ -103,6 +103,69 @@ def scope(path, exclusions):
     return "runtime_candidate_path"
 
 
+# Only explicit authoring controls, not models, materials or terrain helpers.
+PREVIEW_CANDIDATES = (
+    "scripts/ui/M03StudioControlsV1.gd",
+    "scripts/ui/M03StudioFrameV1.gd",
+    "scripts/ui/M07StudioControlsV1.gd",
+    "scripts/ui/M07StudioFrameV16.gd",
+    "scripts/ui/G13InspectionStudio.gd",
+    "scripts/ui/AttackHelicopterNightStudioV144.gd",
+)
+
+
+def preview_exclusion_review(root, files, exclusions, candidates=PREVIEW_CANDIDATES):
+    """Conservative textual reference review, not an export/reachability proof.
+
+    A source that is merely labelled a development path is NOT automatically
+    excluded: Godot all_resources can package tools, as a real AAB demonstrated.
+    """
+    require(len(candidates)==len(set(candidates)) and set(candidates)<=set(files),
+            "Missing or duplicate preview candidates")
+    refs={n:[] for n in candidates}
+    tokens={}
+    for n in candidates:
+        source=(root/n).read_text(encoding="utf-8")
+        classes=re.findall(r"(?m)^\s*class_name\s+([A-Za-z_]\w*)",source)
+        require(len(classes)==1,"Expected preview class identity "+n)
+        stem=Path(n).stem
+        tokens[n]=re.compile(r"(?<![A-Za-z0-9_])(?:"+re.escape(stem)+"|"+re.escape(classes[0])+r")(?![A-Za-z0-9_])")
+    binary_sources=[]
+    for name in sorted(files):
+        p=root/name
+        suffix=p.suffix.lower()
+        if suffix in (".scn",".res"):
+            binary_sources.append(name)
+            continue
+        if suffix not in TEXT:
+            continue
+        src=p.read_text(encoding="utf-8")
+        # Ignore only the exclusion-list declaration itself, not other
+        # references in the preset or project. Keep comments conservatively.
+        if name=="export_presets.cfg":
+            src=re.sub(r"(?m)^exclude_filter=[^\n]*",lambda m:" "*len(m[0]),src)
+        existing_exclusion=any(fnmatch.fnmatchcase(name,g) for g in exclusions)
+        label=("candidate_group" if name in candidates else
+               "current_direct_exclusion" if existing_exclusion else "not_directly_excluded")
+        for candidate,rx in tokens.items():
+            if name==candidate:
+                continue
+            for line in sorted({src.count("\n",0,m.start())+1 for m in rx.finditer(src)}):
+                refs[candidate].append({"source":name,"line":line,"classification":label})
+    rows=[]
+    for candidate in candidates:
+        hits=refs[candidate]
+        blocks=[x for x in hits if x["classification"]=="not_directly_excluded"]
+        rows.append({"path":candidate,"references":hits,"blockers":blocks,
+                     "no_unexcluded_text_reference":not blocks})
+    return {"candidates":rows,"unparsed_binary_resource_paths":binary_sources,
+            "all_text_reference_checks_clear":all(x["no_unexcluded_text_reference"] for x in rows),
+            "export_exclusion_approved":False,
+            "limits":["Conservative text token/class scan; dynamic resource paths and binary resources may be missed.",
+                      "Existing filter matches are approximate and must be verified in an actual exported APK.",
+                      "Never exclude a model or shared terrain helper based only on its name."]}
+
+
 def inventory(root):
     git=lambda *args: subprocess.check_output(["git","-C",str(root),*args])
     head=git("rev-parse","HEAD").decode().strip()
@@ -136,6 +199,7 @@ def inventory(root):
             "scanned_text_files":len(manifest),"binary_inventory":binaries,"source_manifest":manifest,
             "findings":hits,"counts":[{"scope":s,"kind":k,"count":n} for (s,k),n in sorted(counts.items())],
             "scan_errors":errors,"complete_scan":not errors,
+            "preview_exclusion_review":preview_exclusion_review(root,files,exclusions),
             "privacy_certified":False,"runtime_certified":False,"production_approved":False,
             "limits":["Token and literal matches do not prove reachability, data transmission or intent.",
                       "Development paths and direct exclusion glob matches are labels, not an exact export inventory.",

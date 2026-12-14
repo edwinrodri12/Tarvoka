@@ -1,5 +1,7 @@
 import unittest
-from audit_offline_source_capabilities import findings, scope, lex
+from audit_offline_source_capabilities import findings, scope, lex, preview_exclusion_review
+from pathlib import Path
+import tempfile
 
 class ScanTests(unittest.TestCase):
     def test_comments_and_literal_urls(self):
@@ -24,4 +26,20 @@ class ScanTests(unittest.TestCase):
         self.assertEqual(scope("scripts/core/SaveStore.gd",[]),"runtime_candidate_path")
     def test_unterminated_fails(self):
         with self.assertRaises(ValueError):lex('var a="unfinished',True)
+    def test_preview_refs_do_not_treat_tools_as_excluded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            names=["scripts/Studio.gd","scripts/Frame.gd","scripts/Host.gd","tools/export.gd","tests/test.gd"]
+            sources=["class_name StudioControl\nconst F=preload(\"res://scripts/Frame.gd\")",
+                     "class_name StudioFrame\n",
+                     "const S=preload(\"res://scripts/Studio.gd\")",
+                     "var thing: StudioFrame",
+                     "var thing: StudioControl"]
+            for n,v in zip(names,sources):
+                p=root/n;p.parent.mkdir(parents=True,exist_ok=True);p.write_text(v)
+            r=preview_exclusion_review(root,names,["scripts/Host.gd","tests/*"],tuple(names[:2]))
+            self.assertTrue(r["candidates"][0]["no_unexcluded_text_reference"])
+            self.assertFalse(r["candidates"][1]["no_unexcluded_text_reference"])
+            self.assertEqual(r["candidates"][1]["blockers"][0]["source"],"tools/export.gd")
+            self.assertFalse(r["export_exclusion_approved"])
 if __name__=="__main__":unittest.main(verbosity=2)
