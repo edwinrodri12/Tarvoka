@@ -1,0 +1,78 @@
+name: TARVOKA exact Android studio boundary artifact replay
+on:
+  push:
+    branches: ['qa/android-studio-boundary-replay-20261213']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Recover immutable AAB and APK without rebuilding
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          git rev-parse HEAD > evidence/source_commit.txt
+          inputs="$RUNNER_TEMP/studio-delta"
+          mkdir "$inputs"
+          while read -r name id sha; do
+            curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$inputs/$name.zip"
+            printf '%s  %s\n' "$sha" "$inputs/$name.zip" | sha256sum -c -
+          done <<'INPUTS'
+          baseline 16713500972 01be53e6613bd83b33b4ef9eff657bab42ce6adb2c80553376e7ae27c0be9181
+          candidate 16714379385 cf13d1fdbbe3fae3bb5f4fa743835c7a809ebef1dca6cab72920caceac6fae69
+          identity 16714424281 7e37b5f28f6137bc1038ce000890201c51407f19753731c14f039c2044f762d0
+          INPUTS
+          python3 - "$inputs" <<'PY'
+          import json,zipfile,sys,hashlib
+          from pathlib import Path
+          p=Path(sys.argv[1])
+          for name,entry,out in (("baseline","TARVOKA-api36-lab.aab","baseline.aab"),
+                                 ("candidate","TARVOKA-debug.apk","candidate.apk"),
+                                 ("identity","TARVOKA-debug.identity.json","identity.json")):
+              with zipfile.ZipFile(p/(name+".zip")) as z:
+                  assert len(z.namelist())==len(set(z.namelist())) and z.testzip() is None
+                  if name=="baseline":
+                      assert z.read("source_commit.txt").strip()==b"3511a6809193cc6b8f57a8337776ef6498859328"
+                  (p/out).write_bytes(z.read(entry))
+          identity=json.loads((p/"identity.json").read_text())
+          apk=(p/"candidate.apk").read_bytes()
+          assert identity["source_commit"]=="49477971efb76c4c6d751f480f80bbb845211ade"
+          assert identity["run_id"]=="49206887931" and identity["apk_bytes"]==len(apk)
+          assert identity["apk_sha256"]==hashlib.sha256(apk).hexdigest()
+          assert identity["physical_android_validation"] is False
+          PY
+          cp "$inputs/identity.json" evidence/identity.json
+      - name: Validate exact inventory delta and replay packaged audio and campaign
+        run: |
+          set -euo pipefail
+          inputs="$RUNNER_TEMP/studio-delta"
+          python3 tools/test_audit_android_studio_delta.py 2>&1 | tee evidence/tests.log
+          python3 tools/audit_android_studio_delta.py --baseline "$inputs/baseline.aab" --apk "$inputs/candidate.apk" --out evidence/delta.json
+          python3 tools/audit_android_studio_boundary.py "$inputs/candidate.apk" --apk
+          git fetch --no-tags --depth=1 origin d49eddb381545e4180361ba8c93fc1935f833cef
+          mkdir "$inputs/tools"
+          for name in audit_android_audio_package.py audit_android_campaign_package.py verify_android_native_elf.py; do
+            git show "d49eddb381545e4180361ba8c93fc1935f833cef:tools/$name" > "$inputs/tools/$name"
+          done
+          python3 "$inputs/tools/audit_android_audio_package.py" "$inputs/candidate.apk" --require-credits --out evidence/audio.json
+          python3 "$inputs/tools/audit_android_campaign_package.py" "$inputs/candidate.apk" --out evidence/campaign.json
+          python3 "$inputs/tools/verify_android_native_elf.py" "$inputs/candidate.apk" --out evidence/native-elf.json
+          sha256sum tools/audit_android_studio_delta.py tools/test_audit_android_studio_delta.py .github/workflows/android-studio-boundary-replay.yml > evidence/source.sha256
+          echo 'PASS archived studio boundary, audio, campaign; stock debug APK, no runtime or 16KiB certification'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: studio-boundary-exact-artifact-replay
+          path: evidence/
+          retention-days: 14
