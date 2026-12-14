@@ -10,7 +10,7 @@ const Relief=preload("res://scripts/ui/InfantryGuardMaskReliefReview.gd")
 const TRIANGLES:int=192
 const PROFILE:Array[Vector4]=[
     Vector4(-1.0,.42,-.17,-.18),Vector4(-.65,.78,-.12,-.10),
-    Vector4(.10,1.0,0.0,0.0),Vector4(.42,.96,.045,.025),
+    Vector4(.10,1.0,0.0,0.0),Vector4(.42,.94,.045,.025),
     Vector4(.72,.81,.08,.06),Vector4(1.0,.50,.08,.12)
 ]
 
@@ -24,6 +24,9 @@ static func _cap(bounds:AABB,side:int,row:int)->Vector3:
     return bounds.get_center()+bounds.size*.5*Vector3(p.z*float(side),p.x,p.w)
 
 static func plate(bounds:AABB,side:int)->ArrayMesh:
+    # Every intermediate ring must remain inside the source envelope.
+    for p in PROFILE:
+        if p.y+absf(p.z)>1.0 or p.y+absf(p.w)>1.0:return null
     var source:ArrayMesh=Mask.plate(bounds,side)
     if source==null:return null
     var faces:=PackedVector3Array()
