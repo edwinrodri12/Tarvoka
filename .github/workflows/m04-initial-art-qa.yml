@@ -5,6 +5,7 @@ on:
     paths:
       - 'scripts/ui/M04FrigateV1.gd'
       - 'tests/test_m04_frigate_v1.gd'
+      - 'tests/test_m04_bastion_comparison.gd'
       - '.github/workflows/m04-initial-art-qa.yml'
   workflow_dispatch:
 permissions:
@@ -28,17 +29,50 @@ jobs:
           out=/tmp/m04-initial
           mkdir -p "$out"
           git rev-parse HEAD > "$out/checkout.txt"
-          sha256sum scripts/ui/M04FrigateV1.gd tests/test_m04_frigate_v1.gd > "$out/source-sha256.txt"
+          sha256sum scripts/ui/M04FrigateV1.gd tests/test_m04_frigate_v1.gd tests/test_m04_bastion_comparison.gd tests/test_m03_bastion_comparison.gd > "$out/source-sha256.txt"
           godot=/tmp/Godot_v4.3-stable_linux.x86_64
           "$godot" --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
           if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
           timeout 180s xvfb-run -a -s '-screen 0 1280x960x24' env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m04_frigate_v1.gd 2>&1 | tee "$out/native.log"
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|FAIL M04' "$out/native.log"; then exit 1; fi
           grep -F 'PASS M04 V1.0: 27 variants, closed lofts, LOD, faction and reversible damage' "$out/native.log"
+      - name: Native M04 and Bastion comparison and raster audit
+        run: |
+          set -euo pipefail
+          godot=/tmp/Godot_v4.3-stable_linux.x86_64
+          out=/tmp/m04-initial
+          timeout 180s xvfb-run -a -s '-screen 0 1280x960x24' env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m04_bastion_comparison.gd 2>&1 | tee "$out/comparison.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|FAIL M04' "$out/comparison.log"; then exit 1; fi
+          grep -F 'PASS M04 V1.1 comparison: 21 native frames' "$out/comparison.log"
+          PYTHONPATH=tools python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          from review_m07_cross_proof import opaque_rgb_sha
+          from review_m01_evidence import png_size
+          root=Path('build/qa/m04-bastion')
+          report=json.loads((root/'comparison.json').read_text())
+          tags={'bastion_D0','bastion_D3','frigate_D0','frigate_D3','healthy','damaged','repaired'}
+          assert report['failures']==0 and set(report['models'])==tags
+          assert report['models']['frigate_D0']['normal_mapped_meshes']>=15
+          names={f'{tag}_{i}.png' for tag in tags for i in range(3)}
+          assert names=={p.name for p in root.glob('*.png')}
+          audit={}
+          for name in sorted(names):
+              data=(root/name).read_bytes()
+              assert png_size(data)==(1000,750)
+              audit[name]={'png':hashlib.sha256(data).hexdigest(),'rgb':opaque_rgb_sha(data)}
+          for i in range(3):
+              assert audit[f'healthy_{i}.png']['rgb']==audit[f'repaired_{i}.png']['rgb']
+              assert audit[f'healthy_{i}.png']['rgb']!=audit[f'damaged_{i}.png']['rgb']
+          (root/'rgb-audit.json').write_text(json.dumps(audit,indent=2)+'\n')
+          print('PASS M04: 21 actual opaque native images, exact RGB repair')
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: tarvoka-m04-initial-native
-          path: /tmp/m04-initial/
+          path: |
+            /tmp/m04-initial/
+            build/qa/m04-bastion/
           if-no-files-found: error
           retention-days: 14
