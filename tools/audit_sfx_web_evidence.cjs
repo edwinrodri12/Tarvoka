@@ -5,10 +5,43 @@ const fs=require('node:fs');
 const path=require('node:path');
 const {createHash}=require('node:crypto');
 const probe=require('./studio_sfx_web_probe.cjs');
+const {PNG}=require(process.cwd()+'/node_modules/pngjs');
 const digest=b=>createHash('sha256').update(b).digest('hex');
 const actions=['idle','move','move-completed','attack','impact'];
 const keys=['m02_move','m02_attack','m02_impact'];
 const views=[['m02',1280,720,false],['lancha_misilera',844,390,true]];
+function pixelProof(rawIdle,rawAction,idle,action,width,height){
+  const a=PNG.sync.read(rawIdle),b=PNG.sync.read(rawAction);
+  assert.equal(a.width,width);assert.equal(a.height,height);
+  assert.equal(b.width,width);assert.equal(b.height,height);
+  assert.deepEqual(idle.crop,action.crop,'moved viewport crop');
+  const [x0,y0,x1,y1]=action.crop;
+  assert(action.crop.every(Number.isSafeInteger)&&x0>=0&&y0>=0&&x1<=width&&y1<=height&&x1-x0>=80&&y1-y0>=80,'invalid viewport crop');
+  const rows=(image)=>{const rows=[];for(let y=y0;y<y1;y++)rows.push(image.data.subarray((y*width+x0)*4,(y*width+x1)*4));return Buffer.concat(rows);};
+  const x=rows(a),y=rows(b);
+  assert.equal(digest(x),idle.viewport,'idle viewport digest mismatch');
+  assert.equal(digest(y),action.viewport,'action viewport digest mismatch');
+  let changed_pixels=0,warm_changed_pixels=0;
+  for(let i=0;i<x.length;i+=4){
+    const r=y[i],g=y[i+1],blue=y[i+2];
+    if(Math.max(Math.abs(x[i]-r),Math.abs(x[i+1]-g),Math.abs(x[i+2]-blue))>=12){
+      changed_pixels++;if(r>130&&r>g+20&&g>blue+10)warm_changed_pixels++;
+    }
+  }
+  return {changed_pixels,warm_changed_pixels};
+}
+function requireCompositor(r,action,gesture,read){
+  const frame=r.frames[action],c=frame.compositor;
+  assert(c&&Number.isFinite(c.ms)&&Number.isSafeInteger(c.dispatch_ms)&&Number.isSafeInteger(c.ack_ms)&&Number.isSafeInteger(c.completed_ms),'missing compositor provenance');
+  assert(c.dispatch_ms<=c.ms&&c.ms<=c.completed_ms&&c.dispatch_ms<=c.ack_ms&&c.ack_ms<=c.completed_ms,'frame outside native gesture');
+  assert.equal(c.dispatch_ms,gesture.dispatch_ms);assert.equal(c.ack_ms,gesture.ack_ms);assert.equal(c.serial,gesture.after.serial);
+  const trace=JSON.parse(read(r.alias+'-'+action+'-compositor.json'));
+  for(const k of ['dispatch_ms','ack_ms','completed_ms','serial'])assert.equal(trace[k],c[k],'compositor trace '+k);
+  assert.equal(trace.frames.length,c.candidate_count);assert(trace.frames.length>=1&&trace.frames.length<=120,'invalid compositor frame count');
+  assert(trace.frames.every(f=>Number.isFinite(f.ms)&&f.ms>=c.dispatch_ms&&f.ms<=c.completed_ms&&/^[a-f0-9]{64}$/.test(f.frame)&&Number.isSafeInteger(f.changed_pixels)&&f.changed_pixels>=0&&Number.isSafeInteger(f.warm_changed_pixels)&&f.warm_changed_pixels>=0&&f.warm_changed_pixels<=f.changed_pixels),'invalid compositor candidates');
+  assert(trace.frames.some(f=>f.frame===frame.frame&&f.ms===c.ms&&f.changed_pixels===r.pixelProof[action].changed_pixels&&f.warm_changed_pixels===r.pixelProof[action].warm_changed_pixels),'selected compositor frame not in gesture trace');
+  assert.equal(Math.max(...trace.frames.map(f=>f.changed_pixels)),r.pixelProof[action].changed_pixels,'selected frame not maximal in gesture');
+}
 function audit(receipt,manifest,read){
   assert.equal(receipt.audioOnly,true,'not a focused audio receipt');
   assert.deepEqual(receipt.manifest,manifest,'manifest differs from exact served candidate');
@@ -37,7 +70,12 @@ function audit(receipt,manifest,read){
       if(action!=='move-completed'){
         const frame=read(alias+'-'+action+'.png');
         assert.equal(digest(frame),r.frames[action].frame,'frame digest mismatch: '+alias+'/'+action);
-        if(action!=='idle')assert(r.pixelProof[action].changed_pixels>=35,'missing rendered change');
+        if(action!=='idle'){
+          assert(r.pixelProof[action].changed_pixels>=35,'missing rendered change');
+          const proof=pixelProof(read(alias+'-idle.png'),frame,r.frames.idle,r.frames[action],width,height);
+          assert.deepEqual(proof,r.pixelProof[action],'independent rendered pixel mismatch');
+          requireCompositor(r,action,confirmed[keys.indexOf('m02_'+action)],read);
+        }
       }
       rows.push({alias,action,sha256:digest(raw),...summary});
     }
@@ -54,9 +92,20 @@ function selfTest(){
       const raw={schema:2,mode:'worklet',taps:1,contexts:[{state:'running',rate:48000}],errors:[],overflow:false,samples:Array.from({length:10},(_,i)=>({ms:i*20,peak:sound?.1:0,rms:sound?.01:0,runningTaps:1}))};
       const bytes=Buffer.from(JSON.stringify(raw));files.set(alias+'-audio-'+action+'.json',bytes);r.audio_hashes[action]=digest(bytes);
       r.audio[action]=sound?probe.requireSignal(raw):probe.requireQuiet(raw,{requireActive:action==='move-completed'});
-      if(action!=='move-completed'){const frame=Buffer.from(alias+action);files.set(alias+'-'+action+'.png',frame);r.frames[action]={frame:digest(frame)};r.pixelProof[action]={changed_pixels:35};}
+      if(action!=='move-completed'){
+        const image=new PNG({width,height});image.data.fill(0);for(let i=3;i<image.data.length;i+=4)image.data[i]=255;
+        if(action!=='idle')for(let i=0;i<35;i++){image.data[i*4]=200;image.data[i*4+1]=100;image.data[i*4+2]=60;}
+        const frame=PNG.sync.write(image),name=alias+'-'+action,crop=[0,0,width,height];
+        files.set(name+'.png',frame);r.frames[action]={frame:digest(frame),viewport:digest(image.data),crop};
+        if(action!=='idle'){
+          const serial=keys.indexOf('m02_'+action)+1,dispatch_ms=serial*100,ack_ms=dispatch_ms+5,completed_ms=dispatch_ms+30,ms=dispatch_ms+10;
+          const proof={changed_pixels:35,warm_changed_pixels:35};r.pixelProof[action]=proof;
+          r.frames[action].compositor={ms,dispatch_ms,ack_ms,completed_ms,serial,candidate_count:1};
+          files.set(name+'-compositor.json',Buffer.from(JSON.stringify({dispatch_ms,ack_ms,completed_ms,serial,frames:[{ms,frame:digest(frame),...proof}]})));
+        }
+      }
     }
-    keys.forEach((key,before)=>receipt.tapTrace.push({alias,touch,key,result:'confirmed',before,after:{serial:before+1,action:key},selected:{canvas:true}}));receipt.reports.push(r);
+    keys.forEach((key,before)=>receipt.tapTrace.push({alias,touch,key,result:'confirmed',before,after:{serial:before+1,action:key},selected:{canvas:true},dispatch_ms:(before+1)*100,ack_ms:(before+1)*100+5}));receipt.reports.push(r);
   }
   const read=name=>{assert(files.has(name),'missing '+name);return files.get(name);};
   const mutate=(fn,pattern)=>{const copy=structuredClone(receipt);fn(copy);assert.throws(()=>audit(copy,manifest,read),pattern);};
@@ -72,7 +121,15 @@ function selfTest(){
   mutate(r=>r.reports[0].pixelProof.move.changed_pixels=34,/rendered change/);
   mutate(r=>delete r.reports[0].audio.impact,/inventory/);
   assert.throws(()=>audit(receipt,manifest,name=>name.includes('move-completed.json')?Buffer.from('{}'):read(name)),/raw audio digest/);
-  console.log('PASS focused Web evidence replay: 12 contract cases (synthetic fixtures only)');
+  mutate(r=>r.reports[0].pixelProof.move.changed_pixels=36,/independent rendered pixel mismatch/);
+  mutate(r=>r.reports[0].frames.move.viewport='0'.repeat(64),/viewport digest mismatch/);
+  mutate(r=>r.reports[0].frames.move.compositor.ms=99,/outside native gesture/);
+  mutate(r=>r.reports[0].frames.move.compositor.serial=2,/2 !== 1/);
+  assert.throws(()=>audit(receipt,manifest,name=>{
+    if(name!=='m02-move-compositor.json')return read(name);
+    const t=JSON.parse(read(name));t.frames[0].frame='0'.repeat(64);return Buffer.from(JSON.stringify(t));
+  }),/selected compositor frame not in gesture trace/);
+  console.log('PASS focused Web evidence replay: 17 contract cases (synthetic fixtures only)');
 }
 if(require.main===module){
   if(process.argv.includes('--self-test'))selfTest();
