@@ -1,0 +1,137 @@
+name: TARVOKA exact M06 API36 runtime recovery without rebuild
+on:
+  push:
+    branches: ['qa/api36-m06-exact-runtime-recovery-20261214']
+    paths:
+      - '.github/workflows/api36-m06-exact-runtime-recovery.yml'
+      - 'tools/qa/run_api36_m06_runtime.sh'
+      - 'tools/qa/test_run_api36_m06_runtime.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  driver:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reproduce original shell defect and test standalone driver
+        run: |
+          set -euo pipefail
+          test "$(git hash-object tools/qa/run_api36_m06_runtime.sh)" = 50a4d69bbd1b932f647418ed1d241a6835c40e24
+          test "$(git hash-object tools/qa/test_run_api36_m06_runtime.py)" = 6c699860098881d9432d27bca95f92e32251b645
+          bash -n tools/qa/run_api36_m06_runtime.sh
+          python3 tools/qa/test_run_api36_m06_runtime.py
+          python3 -O tools/qa/test_run_api36_m06_runtime.py
+  runtime:
+    needs: driver
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: hud
+            source: 12089d35dac479dfd7ccda359397281dc0862682
+            harness: 276513c049cc69fc052e287a032145b5cfaacff4
+            archive: 16809955760
+            digest: 6b4f662ad091333dbf1bb5bc327c9eac2adfcc7da6134188e1ba66e4c4a473d6
+            original: 49388964536
+          - mode: menu
+            source: 8018697ab61ee8b5cc7d11a36e2c2024245f623a
+            harness: 444ce076acd88b087918b6bdac55a3108fcba1e6
+            archive: 16813166205
+            digest: e60643d9365753537f35715f44d72a62dd3b3f5a19575bb19e733c81ea43f875
+            original: 49390504197
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Authenticate original failed runtime, successful build and immutable APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SOURCE: ${{ matrix.source }}
+          HARNESS: ${{ matrix.harness }}
+          ARCHIVE: ${{ matrix.archive }}
+          DIGEST: ${{ matrix.digest }}
+          ORIGINAL: ${{ matrix.original }}
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/m06-safe-runtime"
+          p="$RUNNER_TEMP/m06-safe-apk"
+          mkdir -p "$d/device" "$p"
+          api="https://api.github.com/repos/$GITHUB_REPOSITORY/actions"
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" "$api/runs/$ORIGINAL" -o "$d/original-run.json"
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" "$api/runs/$ORIGINAL/jobs?per_page=100" -o "$d/original-jobs.json"
+          python3 - "$d" "$SOURCE" <<'PY'
+          import json,sys
+          from pathlib import Path
+          d=Path(sys.argv[1])
+          run=json.loads((d/'original-run.json').read_text())
+          jobs=json.loads((d/'original-jobs.json').read_text())['jobs']
+          assert run['head_sha']==sys.argv[2] and run['conclusion']=='failure'
+          for name,conclusion in [('build','success'),('runtime','failure')]:
+              assert len([j for j in jobs if j['name']==name and j['conclusion']==conclusion])==1
+          PY
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "$api/artifacts/$ARCHIVE/zip" -o "$RUNNER_TEMP/m06.zip"
+          printf '%s  %s\n' "$DIGEST" "$RUNNER_TEMP/m06.zip" | sha256sum -c -
+          unzip -tq "$RUNNER_TEMP/m06.zip"
+          unzip -q "$RUNNER_TEMP/m06.zip" -d "$p"
+          (cd "$p" && sha256sum -c payload.sha256)
+          test "$(cat "$p/source_commit.txt")" = "$SOURCE"
+          test "$(cat "$p/source_tree.txt")" = "$(git rev-parse "$SOURCE^{tree}")"
+          git worktree add --detach "$RUNNER_TEMP/certified-harness" "$HARNESS"
+          test "$(git -C "$RUNNER_TEMP/certified-harness" rev-parse HEAD)" = "$HARNESS"
+          cp "$p"/{source_commit.txt,source_tree.txt,payload.sha256,pending-reference.json} "$d/"
+          printf '%s\n' "$HARNESS" > "$d/harness_commit.txt"
+          printf '%s\n' "$ARCHIVE $DIGEST" > "$d/original-artifact.txt"
+          git rev-parse HEAD > "$d/recovery_commit.txt"
+          python3 -m pip install Pillow==11.3.0
+          python3 "$RUNNER_TEMP/certified-harness/tools/qa/android_nav_visible_guard.py" --self-test
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - name: Install exact candidate and execute real tactical and navigation tests
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          TARVOKA_QA_EXPECTED_SDK: '36'
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash tools/qa/run_api36_m06_runtime.sh "$RUNNER_TEMP/m06-safe-apk" "$RUNNER_TEMP/certified-harness/tools/qa" "$RUNNER_TEMP/m06-safe-runtime" "${{ matrix.mode }}"
+      - name: Independently replay unchanged runtime evidence requirements
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/m06-safe-runtime"
+          p="$RUNNER_TEMP/m06-safe-apk"
+          h="$RUNNER_TEMP/certified-harness/tools/qa"
+          test "$(cat "$d/device/driver-exit.txt")" = 0
+          python3 "$h/audit_android_pending_order.py" "$p/TARVOKA-playable-emulator-qa.apk" "$p/pending-reference.json" "$d/android" --cancel-with-edge --require-trace --expected-sdk 36 | tee "$d/archive-replay.json"
+          python3 "$h/android_nav_visible_guard.py" --replay "$d/android" | tee "$d/nav-visible-replay.json"
+          python3 "$h/audit_android_safe_hud_runtime.py" --root "$d/android" --bars "$d/nav-visible-replay.json" | tee "$d/safe-hud-runtime.json"
+          python3 "$h/android_safe_hud_phase_proof.py" --root "$d/android" | tee "$d/safe-hud-phase-replay.json"
+          python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["status"]=="PASS" and r["phases"]==18 and r["production_approved"] is False' "$d/safe-hud-phase-replay.json"
+          if [ "$MODE" = menu ]; then
+            python3 "$h/android_safe_menu_runtime.py" --root "$d/android" | tee "$d/safe-menu-replay.json"
+            python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["status"]=="PASS" and r["route_taps"]==14 and r["home_entries"]==2 and r["unchanged_slots"] is True and r["terminal_log_prefixes_verified"] is True and r["production_approved"] is False' "$d/safe-menu-replay.json"
+          fi
+          (cd "$p" && sha256sum -c payload.sha256)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m06-exact-runtime-recovery-${{ matrix.mode }}
+          path: ${{ runner.temp }}/m06-safe-runtime/
+          if-no-files-found: error
+          retention-days: 14
