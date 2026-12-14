@@ -34,14 +34,32 @@ def screen(name):
             struct.unpack(">II", data[16:24]) == (2280, 1080),
             "Control screen geometry differs from game trial")
 
+def verify_focus(activities, displays):
+    expected = PACKAGE + "/"
+    component = re.compile(r"(?<![\w.])" + re.escape(expected) +
+                           r"(\.ControlActivity|" + re.escape(PACKAGE) + r"\.ControlActivity)(?![\w.$])")
+    resumed = re.findall(r"(?m)^\s*(?:mResumedActivity|topResumedActivity|ResumedActivity)\s*[:=]\s*(.*)$", activities)
+    current = re.findall(r"(?m)^\s*mCurrentFocus\s*=\s*(.*)$", displays)
+    blocked = re.compile(r"Application Not Responding|Application Error|ImmersiveModeConfirmation|Splash Screen|Starting Window|Keyguard", re.I)
+    def valid(row):
+        return len(component.findall(row)) == 1 and not blocked.search(row) and bool(re.search(r"\bu0\b", row))
+    require(resumed and all(valid(row) for row in resumed), "Control not resumed")
+    require(len(current) == 1 and re.fullmatch(r"Window\{[^}]+\}", current[0]) and valid(current[0]),
+            "Control not focused")
+
 def focus(name):
-    w = adb("shell", "dumpsys", "window", "windows")
-    save(name, w)
-    rows = [x for x in w.splitlines() if "mCurrentFocus=" in x]
-    require(len(rows) == 1 and any(x in rows[0] for x in (COMPONENT, PACKAGE + "/" + PACKAGE + ".ControlActivity")), "Control not focused")
-    return w
+    # API36's 'windows' subcommand does not include mCurrentFocus or
+    # InsetsSource frame records. Capture displays and activities separately.
+    activities = adb("shell", "dumpsys", "activity", "activities")
+    displays = adb("shell", "dumpsys", "window", "displays")
+    save(name + "-activities.txt", activities)
+    save(name + "-displays.txt", displays)
+    verify_focus(activities, displays)
+    return displays
 
 def right_region(w):
+    require(re.findall(r"(?m)^\s*mSystemGestureExclusion=(.*)$", w) == ["SkRegion()"],
+            "Missing or nonempty gesture exclusion")
     rects = set(re.findall(r"type=systemGestures frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\] visible=true[^\n]*sideHint=RIGHT\b", w))
     require(len(rects) == 1, "Missing or ambiguous right gesture region")
     l, t, r, b = map(int, next(iter(rects)))
@@ -85,9 +103,8 @@ def trial(immersive):
         expected = "ready immersive=" + str(immersive).lower()
         require(messages(before, p) == [expected], "Unexpected control baseline")
         screen(name + "-before.png")
-        result["right_region"] = right_region(focus(name + "-before-window.txt"))
-        displays = adb("shell", "dumpsys", "window", "displays")
-        save(name + "-before-displays.txt", displays)
+        displays = focus(name + "-before")
+        result["right_region"] = right_region(displays)
         result["bars"] = verify_bars(displays, immersive)
         require(pid() == p, "PID changed before swipe")
         adb("shell", "input", "touchscreen", "swipe", *SWIPE)
@@ -95,7 +112,7 @@ def trial(immersive):
         after = logs(p)
         save(name + "-after-log.txt", after)
         screen(name + "-after.png")
-        focus(name + "-after-window.txt")
+        focus(name + "-after")
         require(pid() == p, "PID changed after swipe")
         all_msgs = messages(after, p)
         require(all_msgs[:1] == [expected], "Baseline log lost")
@@ -117,6 +134,7 @@ def trial(immersive):
     return result
 
 def main():
+    self_test()
     ROOT.mkdir(exist_ok=True)
     require(adb("shell", "getprop", "ro.kernel.qemu").strip() == "1", "Emulator required")
     require(adb("shell", "getprop", "ro.build.version.sdk").strip() == "36", "API36 required")
@@ -146,6 +164,36 @@ def main():
     save("result.json", json.dumps(receipt, indent=2) + "\n")
     print(json.dumps(receipt, indent=2))
     return 0 if verdict == "BOTH_PLATFORM_CALLBACKS_DELIVERED" else 1
+
+def self_test():
+    # Exact structure observed in archived API36 game focus receipts.
+    a = "  topResumedActivity=ActivityRecord{abc u0 " + COMPONENT + " t8}\n"
+    a += "  ResumedActivity: ActivityRecord{abc u0 " + COMPONENT + " t8}\n"
+    w = "  mCurrentFocus=Window{abc u0 " + PACKAGE + "/" + PACKAGE + ".ControlActivity}\n"
+    w += "  mSystemGestureExclusion=SkRegion()\n"
+    w += "  InsetsSource type=systemGestures frame=[2198,0][2280,1080] visible=true sideHint=RIGHT\n"
+    verify_focus(a, w)
+    require(right_region(w) == [2198, 0, 2280, 1080], "Fixture inset")
+    def rejected(fn):
+        try:
+            fn()
+        except RuntimeError:
+            return
+        raise RuntimeError("Negative fixture unexpectedly accepted")
+    rejected(lambda: verify_focus(a, ""))
+    rejected(lambda: verify_focus(a, w + w))
+    rejected(lambda: verify_focus(a.replace("u0", "u10"), w))
+    rejected(lambda: verify_focus(a, w.replace(".ControlActivity}", ".ControlActivityFake}")))
+    rejected(lambda: verify_focus(a, w.replace("Window{abc", "Window{Keyguard abc")))
+    rejected(lambda: right_region(w.replace("SkRegion()", "SkRegion(1,2,3,4)")))
+    rejected(lambda: right_region(w.replace("2198", "2250")))
+    for immersive in (False, True):
+        v = str(not immersive).lower()
+        b = "type=statusBars frame=[0,0][2280,66] visible=" + v + "\n"
+        b += "type=navigationBars frame=[0,1014][2280,1080] visible=" + v + "\n"
+        verify_bars(b, immersive)
+        rejected(lambda: verify_bars(b, not immersive))
+    print("PASS strict focus, inset and bar fixtures")
 
 if __name__ == "__main__":
     raise SystemExit(main())
