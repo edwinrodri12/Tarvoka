@@ -128,8 +128,24 @@ static func capture(scene: Node3D, prior: Dictionary, order: Dictionary, viewer:
         if _unique(prior,id).is_empty() or (id==ids[0] and int(unit.get("faction",-1))!=side):
             continue
         participants[id]={"actor":actor,"hp":int(unit["hp"]),"cell":unit["pos"],"faction":int(unit["faction"])}
+    # A visual heading is allowed only if both participants already have
+    # public models in this exact scene. A hidden attacker or target cannot
+    # leak its location through the orientation of a visible submarine.
+    var headings: Dictionary={}
+    if kind=="attack":
+        for id in participants:
+            var other: String=ids[1] if id==ids[0] else ids[0]
+            var other_record: Dictionary=exchange[other]
+            var other_actor:=scene.get_node_or_null(NodePath("Unidad3D_"+other)) as Node3D
+            if not is_instance_valid(other_actor) or other_actor.is_queued_for_deletion() or not public_cell(scene,other_record["cell"]):
+                continue
+            if other_actor.get_meta("cell",null)!=other_record["cell"] or int(other_actor.get_meta("faction",-1))!=int(other_record["faction"]):
+                continue
+            var direction: Vector2i=other_record["cell"]-participants[id]["cell"]
+            if direction!=Vector2i.ZERO:
+                headings[id]=direction
     if not participants.is_empty():
-        result={"kind":kind,"command":ids[0],"defender":ids[1] if kind=="attack" else "","target":order.get("cell"),"viewer":viewer,"participants":participants,"observed":observed,"side":side,"terrain":prior.get("terrain"),"exchange":exchange}
+        result={"kind":kind,"command":ids[0],"defender":ids[1] if kind=="attack" else "","target":order.get("cell"),"viewer":viewer,"participants":participants,"observed":observed,"side":side,"terrain":prior.get("terrain"),"exchange":exchange,"headings":headings}
     return result
 
 # Seal the exact committed exchange. Both participants are checked as
@@ -250,12 +266,13 @@ static func collect(captured: Dictionary, after: Dictionary, scene: Node3D) -> D
         elif captured["kind"]=="attack" and cell==old["cell"]:
             var counter: bool=id!=captured["command"]
             var fires: bool=bool(captured.get("fires",{}).get(id,not counter))
+            var heading: Vector2i=captured.get("headings",{}).get(id,Vector2i.ZERO)
             if fires and not counter:
-                result["actions"].append({"id":id,"kind":"attack","cell":cell,"faction":old["faction"],"observed":captured.get("observed",false),"viewer":captured["viewer"]})
+                result["actions"].append({"id":id,"kind":"attack","cell":cell,"faction":old["faction"],"observed":captured.get("observed",false),"viewer":captured["viewer"],"heading":heading})
             if hp<int(old["hp"]):
                 result["actions"].append({"id":id,"kind":"impact","cell":cell,"faction":old["faction"]})
             if fires and counter:
-                result["actions"].append({"id":id,"kind":"attack","cell":cell,"faction":old["faction"],"observed":captured.get("observed",false),"viewer":captured["viewer"],"counter":true})
+                result["actions"].append({"id":id,"kind":"attack","cell":cell,"faction":old["faction"],"observed":captured.get("observed",false),"viewer":captured["viewer"],"counter":true,"heading":heading})
     return result
 
 func play(action: Dictionary) -> bool:
@@ -295,6 +312,9 @@ func play(action: Dictionary) -> bool:
             # Derive canonical origin from rebuilt final cell; never reuse a transient old pose.
             start=end+Vector3(float(origin.x-target.x)*cell_span,0.0,float(origin.y-target.y)*cell_span)
     if kind=="move" and bool(action.get("observed",false)) and start==end:
+        return false
+    var direction: Variant=action.get("heading",Vector2i.ZERO)
+    if not direction is Vector2i:
         return false
     var duration := 0.80 if kind=="move" else (0.95 if kind=="attack" else 0.55)
     _effects.append({"actor":actor,"kind":kind,"stage":stage,"elapsed":0.0,"duration":duration,"start":start,"end":end,"yaw":yaw,"heading":action.get("heading",Vector2i.ZERO),"shown":false})
@@ -431,6 +451,10 @@ func advance(delta: float) -> void:
             var heading: Vector2i=entry["heading"]
             if heading!=Vector2i.ZERO:
                 actor.rotation.y=atan2(-float(heading.x),-float(heading.y))
+        elif kind=="attack":
+            var aim: Vector2i=entry["heading"]
+            if aim!=Vector2i.ZERO:
+                actor.rotation.y=atan2(-float(aim.x),-float(aim.y))
         actor.set_meta(FLAG,kind)
         Art.pose(actor,kind,phase,int(entry["stage"]))
         if phase>=1.0:
