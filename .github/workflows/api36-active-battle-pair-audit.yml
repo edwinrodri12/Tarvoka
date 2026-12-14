@@ -1,0 +1,71 @@
+name: TARVOKA exact active-battle pair and command clipping audit
+on:
+  push:
+    branches: ['audit/release-readiness-20261213']
+    paths:
+      - 'tools/audit_api36_active_battle_pair.py'
+      - '.github/workflows/api36-active-battle-pair-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compare exact three-turn trials and retained visual rejection
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/active-battle-pair"
+          mkdir -p "$out/input" "$out/evidence"
+          git rev-parse HEAD > "$out/evidence/auditor-commit.txt"
+          sha256sum tools/audit_api36_active_battle_pair.py .github/workflows/api36-active-battle-pair-audit.yml > "$out/evidence/source.sha256"
+          python3 -m pip install Pillow==12.3.0 numpy==2.3.5 opencv-python-headless==4.13.0.92
+          fetch() {
+            curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$1/zip" -o "$out/input/$2.zip"
+            printf '%s  %s\n' "$3" "$out/input/$2.zip" | sha256sum -c -
+            unzip -tq "$out/input/$2.zip"
+          }
+          fetch 16803009875 normal c52e388d0538f452ddf61353b38d7c2367abf5f36acb32a3f995ce33197eb1da
+          fetch 16806035006 offline 30a502c6b74891bab5a0e0cff81998f2a41b6ba5bf27b927e2a237fc5c7b35f3
+          fetch 16712353406 legacy c2f54229a61c11096df7b9b9d4f0d776570a87d724d2972fbfd80b59b828c689
+          fetch 16804802185 rejected b5df9a9388a0f0da0ff0af36d7b370af92bc353c8f8849a24f791e02b82f5e17
+          fetch 16800910305 apk 6a761c620fba7fe41aa50af38d9cee2ffd6b29380d509c54a0bdc44107ce3a2e
+          python3 -m py_compile tools/audit_api36_active_battle_pair.py
+          python3 tools/audit_api36_active_battle_pair.py "$out/input/normal.zip" "$out/input/offline.zip" "$out/input/legacy.zip" "$out/input/rejected.zip" "$out/input/apk.zip" > "$out/evidence/active-battle-pair.json"
+          python3 - "$out" <<'PY' | tee "$out/evidence/negative-tests.txt"
+          import json,sys
+          from pathlib import Path
+          sys.path.insert(0,"tools")
+          import audit_api36_active_battle_pair as a
+          p=Path(sys.argv[1]);r=json.loads((p/"evidence/active-battle-pair.json").read_text())
+          assert r["three_turns_and_manual_slot_pass_both"] and r["checkpoints_identical"]==6 and r["sampled_offline_boundaries"]==47
+          assert len(r["accepted_frame_deltas"])==10 and len(r["action_frame_deltas"])==16
+          assert r["prolonged_run_save_not_dispatched"] and r["same_apk_command_reference_available"]
+          assert not any(r[k] for k in ("command_full_visual_pass","prolonged_recovery_certified","production_approved","continuous_network_attestation"))
+          paths=[p/"input"/(n+".zip") for n in ("normal","offline","legacy","rejected","apk")]
+          def reject(name,fn):
+              try:fn()
+              except ValueError as e:print("PASS reject",name,str(e))
+              else:raise AssertionError(name)
+          reject("swapped runtimes",lambda:a.audit([paths[1],paths[0],*paths[2:]]))
+          bad=p/"input/mutated.zip";bad.write_bytes(paths[3].read_bytes()+b"x")
+          reject("mutated rejected evidence",lambda:a.audit([*paths[:3],bad,paths[4]]))
+          print("PASS paired actual save bytes, sampled offline evidence and visible command clipping preserved")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: active-battle-pair-audit
+          path: ${{ runner.temp }}/active-battle-pair/evidence
+          if-no-files-found: error
+          retention-days: 14
