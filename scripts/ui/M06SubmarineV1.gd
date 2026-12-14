@@ -1,7 +1,7 @@
 extends RefCounted
 ## Original fictional M06 art candidate, not a tactical unit implementation.
 ## All dimensions are art-space units, with no real vessel specifications.
-const REVISION: String = "1.4.4"
+const REVISION: String = "1.4.5"
 const FLAG: String = "m06_art_revision"
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 static var _meshes: Dictionary = {}
@@ -200,7 +200,56 @@ static func _damage_uv(uv: Vector2) -> Vector2:
     q.y+=0.025*sin(TAU*uv.x)*sin(PI*uv.y)
     return q
 
-static func _relief(parent: Node3D,label: String,hull: MeshInstance3D,side: int,bounds: Rect2,columns: int,rows: int,lod: int,material: Material,raised: float=0.023,buried: float=0.032,irregular: bool=false) -> void:
+# Original fictional unit label. One small opaque shared bitmap, no font
+# dependency and no real-world insignia. UVs follow the fitted art surface.
+static func _identity_texture() -> ImageTexture:
+    if not _textures.has("identity-v145"):
+        var image:=Image.create(128,48,false,Image.FORMAT_RGB8)
+        image.fill(Color("#b9b9b9"))
+        for y in range(48):
+            for x in range(128):
+                var value: float=0.73+0.07*cos(TAU*float(y)/48.0)
+                if x<5 or x>=123 or y<4 or y>=44:
+                    value=0.23
+                elif x<8 or x>=120 or y<7 or y>=41:
+                    value=0.90
+                image.set_pixel(x,y,Color(value,value,value))
+        var glyphs: Array=[
+            ["10001","11011","10101","10101","10001","10001","10001"],
+            ["01110","10001","10011","10101","11001","10001","01110"],
+            ["01110","10000","10000","11110","10001","10001","01110"]]
+        for letter in range(3):
+            for row in range(7):
+                for col in range(5):
+                    if str(glyphs[letter][row]).substr(col,1)=="1":
+                        for dy in range(4):
+                            for dx in range(4):
+                                image.set_pixel(30+letter*24+col*4+dx,10+row*4+dy,Color("#222222"))
+        image.generate_mipmaps()
+        _textures["identity-v145"]=ImageTexture.create_from_image(image)
+    return _textures["identity-v145"] as ImageTexture
+
+static func _relief_face(surface: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,outward: Vector3,side: int,bounds: Rect2,graphic: bool) -> void:
+    if not graphic:
+        _flat(surface,a,b,c,outward)
+        return
+    var normal: Vector3=(c-a).cross(b-a).normalized()
+    if normal.dot(outward)<0.0:
+        var swap:=b
+        b=c
+        c=swap
+        normal=-normal
+    for p in [a,b,c]:
+        var uv: Vector2=(Vector2(p.x,p.z) if side==2 else Vector2(p.z,p.y))
+        uv=(uv-bounds.position)/bounds.size
+        uv.y=1.0-uv.y
+        if side==-1:
+            uv.x=1.0-uv.x
+        surface.set_uv(uv)
+        surface.set_normal(normal)
+        surface.add_vertex(p)
+
+static func _relief(parent: Node3D,label: String,hull: MeshInstance3D,side: int,bounds: Rect2,columns: int,rows: int,lod: int,material: Material,raised: float=0.023,buried: float=0.032,irregular: bool=false,graphic: bool=false) -> void:
     var key: String="relief:%d:%s"%[lod,label]
     if not _meshes.has(key):
         var outward:=Vector3.UP if side==2 else Vector3(side,0,0)
@@ -226,10 +275,10 @@ static func _relief(parent: Node3D,label: String,hull: MeshInstance3D,side: int,
                 var b: int=a+1
                 var d: int=a+columns+1
                 var c: int=d+1
-                _flat(s,front[a],front[b],front[c],outward)
-                _flat(s,front[a],front[c],front[d],outward)
-                _flat(s,back[a],back[c],back[b],-outward)
-                _flat(s,back[a],back[d],back[c],-outward)
+                _relief_face(s,front[a],front[b],front[c],outward,side,bounds,graphic)
+                _relief_face(s,front[a],front[c],front[d],outward,side,bounds,graphic)
+                _relief_face(s,back[a],back[c],back[b],-outward,side,bounds,graphic)
+                _relief_face(s,back[a],back[d],back[c],-outward,side,bounds,graphic)
         var border: Array[int]=[]
         for x in range(columns+1):
             border.append(x)
@@ -248,8 +297,8 @@ static func _relief(parent: Node3D,label: String,hull: MeshInstance3D,side: int,
             var b: int=border[(i+1)%border.size()]
             var direction: Vector3=(front[a]+front[b])*0.5-center
             direction-=outward*direction.dot(outward)
-            _flat(s,front[a],back[a],back[b],direction)
-            _flat(s,front[a],back[b],front[b],direction)
+            _relief_face(s,front[a],back[a],back[b],direction,side,bounds,graphic)
+            _relief_face(s,front[a],back[b],front[b],direction,side,bounds,graphic)
         _meshes[key]=s.commit()
     var part:=_part(parent,label,_meshes[key],material)
     part.set_meta("m06_relief_side",side)
@@ -531,7 +580,8 @@ static func build(faction: int=-1,detail: int=13) -> Node3D:
     if lod==13:
         var hardware:=_mat(Color("#adb8c0"),0.42,0.55)
         var identity_color: Color=Style.faction_color(faction) if faction>=0 else Color("#8da6b8")
-        var identity:=_mat(identity_color.lerp(Color.WHITE,0.18),0.15,0.72)
+        var identity:=_mat(identity_color.lerp(Color.WHITE,0.06),0.08,0.82)
+        identity.albedo_texture=_identity_texture()
         var trim:=_mat(Color("#485864"),0.35,0.66)
         _finish(trim,"steel",3.8)
         var fasteners: Array=[]
@@ -547,7 +597,7 @@ static func build(faction: int=-1,detail: int=13) -> Node3D:
         for side in [-1,1]:
             _relief(body,"FlankBand_%d"%side,hull,side,Rect2(-1.32,0.16,2.02,0.10),10,2,lod,dark)
             _relief(body,"AftPlate_%d"%side,hull,side,Rect2(0.78,0.45,0.43,0.13),4,4,lod,steel)
-            _relief(body,"Identity_%d"%side,hull,side,Rect2(-1.30,0.65,0.66,0.10),6,3,lod,identity,0.013,0.024,true)
+            _relief(body,"Identity_%d"%side,hull,side,Rect2(-1.30,0.65,0.66,0.10),6,3,lod,identity,0.013,0.024,true,true)
             _relief(body,"AftTrim_%d"%side,hull,side,Rect2(0.98,0.64,0.42,0.085),5,3,lod,trim,0.014,0.024,true)
         _box(body,"SailAccent",Vector3(0,1.60,-0.40),Vector3(0.24,0.045,0.10),accent)
         for side in [-1,1]:

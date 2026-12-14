@@ -74,7 +74,23 @@ func identity_finish(actor: Node3D,lod: int) -> void:
     var expected: Color=Art.Style.faction_color(faction) if faction>=0 else Color("#8da6b8")
     for side in [-1,1]:
         var mark:=body.get_node("Identity_%d"%side) as MeshInstance3D
-        check((mark.material_override as StandardMaterial3D).albedo_color.is_equal_approx(expected.lerp(Color.WHITE,0.18)),"exact faction identity color")
+        var material:=mark.material_override as StandardMaterial3D
+        check(material.albedo_color.is_equal_approx(expected.lerp(Color.WHITE,0.06)),"exact faction identity color")
+        check(material.albedo_texture==Art._identity_texture() and not material.uv1_triplanar,"shared actual label texture")
+        var arrays: Array=mark.mesh.surface_get_arrays(0)
+        var uv: PackedVector2Array=arrays[Mesh.ARRAY_TEX_UV]
+        var points: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+        check(uv.size()==points.size(),"complete label UV mapping")
+        var bounds: Rect2=mark.get_meta("m06_relief_bounds")
+        for i in range(uv.size()):
+            var expected_uv: Vector2=(Vector2(points[i].z,points[i].y)-bounds.position)/bounds.size
+            expected_uv.y=1.0-expected_uv.y
+            if side==-1:
+                expected_uv.x=1.0-expected_uv.x
+            check(uv[i].is_equal_approx(expected_uv),"label orientation follows actual mesh")
+        var image:=material.albedo_texture.get_image()
+        check(image.get_size()==Vector2i(128,48) and image.get_format()==Image.FORMAT_RGB8 and image.has_mipmaps(),"bounded opaque unit label")
+        check(image.get_pixel(30,10).r<0.20 and image.get_pixel(14,15).r>0.60,"visible glyph contrast")
         check(body.has_node("AftTrim_%d"%side),"fitted aft decoration")
     var fairing:=drive.get_node("Fairing") as MeshInstance3D
     var band:=drive.get_node("DecorativeBand") as MeshInstance3D
@@ -312,7 +328,7 @@ func _run() -> void:
         camera.look_at(Vector3(0,0.32,0))
         await capture("view_%d"%i)
     camera.size=3.3
-    for entry in [["macro_sail",Vector3(3,2.6,-3),Vector3(0,1.05,-0.15)],["macro_bow",Vector3(3,2.1,-4.8),Vector3(0,0.45,-1.70)],["macro_aft",Vector3(-3,2.2,4.6),Vector3(0,0.32,1.70)],["macro_end",Vector3(1.5,1.1,5.2),Vector3(0,0.32,2.30)]]:
+    for entry in [["macro_sail",Vector3(3,2.6,-3),Vector3(0,1.05,-0.15)],["macro_bow",Vector3(3,2.1,-4.8),Vector3(0,0.45,-1.70)],["macro_aft",Vector3(-3,2.2,4.6),Vector3(0,0.32,1.70)],["macro_end",Vector3(1.5,1.1,5.2),Vector3(0,0.32,2.30)],["macro_identity",Vector3(3,1.6,-1.7),Vector3(0,0.64,-0.97)]]:
         camera.position=entry[1]
         camera.look_at(entry[2])
         await capture(entry[0])
