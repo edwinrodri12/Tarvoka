@@ -1,0 +1,48 @@
+name: TARVOKA three naval selector receipt and backward publisher QA
+on:
+  push:
+    branches: [qa/m04-m06-m08-studio-reconciliation-20261214]
+    paths:
+      - 'tools/check_three_naval_roundtrip.cjs'
+      - '.github/workflows/three-naval-roundtrip-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check exact new script and combined publisher
+        run: |
+          set -euo pipefail
+          node --check tools/check_three_naval_roundtrip.cjs
+          node tools/check_three_naval_roundtrip.cjs --self-test
+          node tools/test_m08_production_menu.cjs
+      - name: Retrieve exact M08-only publisher
+        uses: actions/checkout@v4
+        with:
+          ref: bd44e4aa4aacfb5f0d659682e441755eeb60c350
+          path: m08-only-contract
+          sparse-checkout: .github/workflows/tarvoka-3d-pages.yml
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Retrieve exact M04 and M08 publisher
+        uses: actions/checkout@v4
+        with:
+          ref: 934c2b58f252a5738a6af3f1466d05c6e846b521
+          path: m04-m08-contract
+          sparse-checkout: .github/workflows/tarvoka-3d-pages.yml
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Execute the same fixture on prior publisher versions
+        run: |
+          set -euo pipefail
+          test "$(git -C m08-only-contract rev-parse HEAD)" = bd44e4aa4aacfb5f0d659682e441755eeb60c350
+          test "$(git -C m04-m08-contract rev-parse HEAD)" = 934c2b58f252a5738a6af3f1466d05c6e846b521
+          node tools/test_m08_production_menu.cjs m08-only-contract/.github/workflows/tarvoka-3d-pages.yml
+          node tools/test_m08_production_menu.cjs m04-m08-contract/.github/workflows/tarvoka-3d-pages.yml
+          echo 'PASS actual publisher contracts with M08 only, M04/M08 and all three naval units'
