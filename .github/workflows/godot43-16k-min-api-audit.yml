@@ -1,0 +1,76 @@
+name: TARVOKA isolated Android minimum API symbol audit
+on:
+  push:
+    branches: ['qa/godot43-16k-symbol-audit-20261213']
+    paths:
+      - 'tools/audit_android_min_api_symbols.py'
+      - 'tools/test_audit_android_min_api_symbols.py'
+      - '.github/workflows/godot43-16k-min-api-audit.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: godot43-16k-min-api-audit
+  cancel-in-progress: true
+jobs:
+  compare:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Regression tests and pinned evidence extraction
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/min-api-audit"
+          input="$RUNNER_TEMP/min-api-input"
+          mkdir -p "$out" "$input"
+          git rev-parse HEAD > "$out/source_commit.txt"
+          sha256sum tools/audit_android_native_symbols.py tools/audit_android_min_api_symbols.py tools/test_audit_android_min_api_symbols.py .github/workflows/godot43-16k-min-api-audit.yml > "$out/source.sha256"
+          python3 tools/test_audit_android_min_api_symbols.py 2>&1 | tee "$out/tests.log"
+          fetch() {
+            curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$1/zip" -o "$input/$2.zip"
+            printf '%s  %s\n' "$3" "$input/$2.zip" | sha256sum -c -
+          }
+          fetch 16711691020 differential 57207c6eab8c8dd16b11e8b6afb5ffa8de10a46111c03474fdfa64ddabe9bac0
+          fetch 16703968203 candidate e72f01dff654b35e3529d36e946c32235e6eb32c5dc6457ee3d4b8db4d74e8b2
+          python3 - "$input" <<'PY'
+          from pathlib import Path
+          import sys, zipfile
+          p = Path(sys.argv[1])
+          with zipfile.ZipFile(p/'differential.zip') as z:
+              assert z.read('source_commit.txt').decode().strip() == '78c1cc22c9a635331002e77b096fe6161c315e65'
+              (p/'differential.json').write_bytes(z.read('differential.json'))
+          with zipfile.ZipFile(p/'candidate.zip') as z:
+              assert "sdkVersion:'21'" in z.read('lab-badging.txt').decode().splitlines()
+              (p/'candidate.apk').write_bytes(z.read('TARVOKA-16KiB-lab-debug.apk'))
+          PY
+      - name: Inspect NDK r28b API 21 and 23 stub exports
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/min-api-audit"
+          input="$RUNNER_TEMP/min-api-input"
+          ndk="$ANDROID_HOME/ndk/28.1.13356709"
+          if [ ! -f "$ndk/source.properties" ]; then
+            sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+            if [ ! -x "$sdkmanager" ]; then sdkmanager="$(command -v sdkmanager)"; fi
+            yes | "$sdkmanager" --licenses >/dev/null || true
+            "$sdkmanager" --install 'ndk;28.1.13356709'
+          fi
+          sysroot="$ndk/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android"
+          cp "$ndk/source.properties" "$out/ndk-source.properties"
+          sha256sum "$sysroot/21/libc.so" "$sysroot/23/libc.so" > "$out/stub.sha256"
+          readelf --dyn-syms --wide "$sysroot/21/libc.so" > "$out/api21-libc-dynsym.txt"
+          readelf --dyn-syms --wide "$sysroot/23/libc.so" > "$out/api23-libc-dynsym.txt"
+          sha256sum -c "$out/source.sha256"
+          python3 tools/audit_android_min_api_symbols.py --apk "$input/candidate.apk" --receipt "$input/differential.json" --ndk "$ndk" --out "$out/api-availability.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-16k-min-api-symbol-audit
+          path: ${{ runner.temp }}/min-api-audit/
+          if-no-files-found: error
+          retention-days: 14
