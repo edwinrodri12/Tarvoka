@@ -26,6 +26,7 @@ jobs:
           python3 -m py_compile tools/audit_api36_back_payload_delta.py tools/audit_android_audio_package.py
           python3 tools/test_audit_api36_back_payload_delta.py 2>&1 | tee evidence/tests.log
           python3 tools/test_audit_api36_godot_export_equivalence.py 2>&1 | tee evidence/export-tests.log
+          python3 tools/test_audit_api36_back_profile_symbols.py 2>&1 | tee evidence/profile-tests.log
           for row in 'previous 16717013273' 'back 16718830134'; do
             read -r name id <<< "$row"
             curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$RUNNER_TEMP/$name.zip"
@@ -51,7 +52,16 @@ jobs:
           assert (r["gdc_total"],r["gdc_regenerated"],r["scene_count"],r["imports"],r["uid_cache_entries"],r["sample_count"])==(582,509,52,26,26,12)
           assert r["unclassified_game_asset_changes"]==0 and r["runtime_certified"] is False and r["production_approved"] is False
           PY
-          sha256sum tools/audit_api36_godot_export_equivalence.py tools/test_audit_api36_godot_export_equivalence.py tools/audit_api36_back_payload_delta.py tools/test_audit_api36_back_payload_delta.py tools/audit_android_audio_package.py .github/workflows/api36-back-payload-replay.yml tools/audit_api36_bundle_payload.py tools/audit_android_release_bundle.py tools/prepare_api36_release_back.py tools/prepare_android_api36_x86.py tools/prepare_android_api36_lab.py > evidence/source.sha256
+          python3 tools/audit_api36_back_profile_symbols.py --previous "$RUNNER_TEMP/previous.zip" --back "$RUNNER_TEMP/back.zip" --out evidence/profile-symbols.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p=json.loads(Path("evidence/profile-symbols.json").read_text())
+          assert p["methods_verified"]==535 and p["classes_verified"]==92
+          assert p["same_symbols_and_flags"] is True
+          assert p["profile_installation_certified"] is False and p["production_approved"] is False
+          PY
+          sha256sum tools/audit_api36_back_profile_symbols.py tools/test_audit_api36_back_profile_symbols.py tools/audit_api36_godot_export_equivalence.py tools/test_audit_api36_godot_export_equivalence.py tools/audit_api36_back_payload_delta.py tools/test_audit_api36_back_payload_delta.py tools/audit_android_audio_package.py .github/workflows/api36-back-payload-replay.yml tools/audit_api36_bundle_payload.py tools/audit_android_release_bundle.py tools/prepare_api36_release_back.py tools/prepare_android_api36_x86.py tools/prepare_android_api36_lab.py > evidence/source.sha256
       - uses: actions/upload-artifact@v4
         if: always()
         with:
