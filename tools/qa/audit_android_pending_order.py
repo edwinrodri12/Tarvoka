@@ -52,7 +52,7 @@ def digest(path):
 
 
 def audit(apk,reference,root,*,cancel_with_back=False,require_trace=False,expected_sdk='33',edge=False):
-    expected_sdk=qa.expected_qa_sdk(expected_sdk)
+    require(expected_sdk in ("33","36"),"Invalid expected QA SDK")
     reference=Path(reference); root=Path(root)
     ref=trial.load_reference(reference)
     receipt=load(root/"pending-order-receipt.json")
