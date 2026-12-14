@@ -92,10 +92,10 @@ jobs:
           mkdir -p build artifacts/android_playable
           git rev-parse HEAD > artifacts/android_playable/source_commit.txt
           python3 tools/qa/android_source_manifest.py write artifacts/android_playable/main-source.sha256
-          sha256sum tools/prepare_android_api36_x86.py .github/workflows/api36-x86-behavior.yml /tmp/api36-x86-input/prepare_android_api36_lab.py > artifacts/android_playable/api36-lab-source.sha256
-          PYTHONPATH=/tmp/api36-x86-input python3 tools/prepare_android_api36_x86.py prepare --project "$GITHUB_WORKSPACE" --template /tmp/api36-x86-input/android_source.zip --out artifacts/android_playable/api36-preparation.json
-          cp export_presets.cfg artifacts/android_playable/api36-export-presets.cfg
-          cp android/build/config.gradle artifacts/android_playable/api36-config.gradle
+          sha256sum tools/prepare_android_api36_x86.py .github/workflows/api36-x86-behavior.yml /tmp/api36-x86-input/prepare_android_api36_lab.py > "$RUNNER_TEMP/api36-lab-source.sha256"
+          PYTHONPATH=/tmp/api36-x86-input python3 tools/prepare_android_api36_x86.py prepare --project "$GITHUB_WORKSPACE" --template /tmp/api36-x86-input/android_source.zip --out "$RUNNER_TEMP/api36-preparation.json"
+          cp export_presets.cfg "$RUNNER_TEMP/api36-export-presets.cfg"
+          cp android/build/config.gradle "$RUNNER_TEMP/api36-config.gradle"
           grep -Fx 'run/main_scene="res://scenes/Main.tscn"' project.godot
           keytool -genkeypair -keystore /tmp/tarvoka-playable-qa.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 30 -storepass android -keypass android -dname "CN=TARVOKA Playable QA" >/dev/null 2>&1
           ENGINE=/tmp/Godot_v4.3-stable_linux.x86_64
@@ -146,8 +146,11 @@ jobs:
           "$SDK/apksigner" sign --ks /tmp/tarvoka-playable-qa.keystore --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out "$APK" "$RUNNER_TEMP/api36-aligned.apk"
           "$SDK/apksigner" verify --verbose --print-certs "$APK" > artifacts/android_playable/api36-signature.txt
           "$SDK/zipalign" -c 4 "$APK"
-          PYTHONPATH=/tmp/api36-x86-input python3 tools/prepare_android_api36_x86.py verify --apk "$APK" --receipt artifacts/android_playable/api36-preparation.json
+          PYTHONPATH=/tmp/api36-x86-input python3 tools/prepare_android_api36_x86.py verify --apk "$APK" --receipt "$RUNNER_TEMP/api36-preparation.json"
           if grep -E 'ERROR:|Assertion failed|Parse Error:' artifacts/android_playable/export.log; then exit 1; fi
+          # Godot all_resources can include JSON receipts: move all lab prep evidence
+          # into the checkout only after the APK has been produced and verified.
+          cp "$RUNNER_TEMP"/api36-{lab-source.sha256,preparation.json,export-presets.cfg,config.gradle} artifacts/android_playable/
           # Restore the tracked preset after the isolated x86_64 export.
           git restore --source=HEAD --worktree -- export_presets.cfg
           python3 tools/qa/android_source_manifest.py verify artifacts/android_playable/main-source.sha256
