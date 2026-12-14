@@ -1,0 +1,78 @@
+name: TARVOKA official Godot 4.6.3 API36 page-size comparison
+on:
+  push:
+    branches: [faro/android-godot463-value-parity-staged-20261213]
+    paths: ['.github/workflows/android-godot463-api36-page-trial.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  battle:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        page: [4k, 16k]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: fc45f4ecdf087211bc6801ee66a211dd0d17a280
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Retrieve exact official-engine APK and historical reference
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = fc45f4ecdf087211bc6801ee66a211dd0d17a280
+          python -m pip install Pillow==11.3.0 cryptography==46.0.4
+          PYTHONPATH=tools/qa python -m unittest -v test_prepare_android_x86_16k_pair test_android_x86_page_device test_run_android_x86_page_scenario
+          W="$RUNNER_TEMP/official-engine"; E="$RUNNER_TEMP/official-evidence"
+          mkdir -p "$W" "$E"
+          gh run download 49089569368 --repo "$GITHUB_REPOSITORY" --name godot463-android-experimental-apks-not-for-distribution --dir "$W"
+          gh run download 49076426022 --repo "$GITHUB_REPOSITORY" --name playable-lifecycle-one-apk --dir "$W/reference"
+          printf '%s  %s\n' 53c5f4d2d75da999de6b126393ec50cf03c1b9dff9cca451e6f0e7a858610d57 "$W/x86_64-experimental.apk" 1f244a0e790bed5bdb35c74e99b5100269e8cba9d89425804efdf92504d290d5 "$W/reference/battle-reference.json" | sha256sum -c
+          git rev-parse HEAD > "$E/harness-commit.txt"
+          printf '%s\n' dd90a7a900d479edd3b2b74d5821e925603d869f > "$E/apk-source-commit.txt"
+          printf '%s\n' "$GITHUB_SHA" > "$E/workflow-commit.txt"
+          cp "$W/reference/battle-reference.json" "$E/"
+      - name: Install verification tools and matched emulator dependencies
+        run: |
+          set -euo pipefail
+          E="$RUNNER_TEMP/official-evidence"; W="$RUNNER_TEMP/official-engine"
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          SDK="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDK" --licenses >/dev/null || true
+          "$SDK" --install platform-tools emulator 'build-tools;35.0.0'
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libpulse0
+          ldconfig -p > "$E/host-library-cache.txt"
+          grep -F libpulse.so.0 "$E/host-library-cache.txt"
+          "$ANDROID_HOME/emulator/emulator" -version 2>&1 | tee "$E/host-emulator-version.txt"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$W/x86_64-experimental.apk" > "$E/apk-signature.txt"
+          grep -Fx 'Number of signers: 1' "$E/apk-signature.txt"
+          grep -Fx 'Verified using v2 scheme (APK Signature Scheme v2): true' "$E/apk-signature.txt"
+          grep -Fx 'Signer #1 certificate SHA-256 digest: dee629dcc4d3400ee2707cf3355de63e2f8c1f3483276e1c7717144109d5953d' "$E/apk-signature.txt"
+      - name: Run exact official-engine APK on same genuine page-size harness
+        env:
+          PAGE: ${{ matrix.page }}
+        run: |
+          set -euo pipefail
+          W="$RUNNER_TEMP/official-engine"; E="$RUNNER_TEMP/official-evidence"
+          case "$PAGE" in 4k|16k) ;; *) exit 2 ;; esac
+          # Existing helper's backport label selects only kernel page size; the APK
+          # is the pinned official 4.6.3 export, not a patched 4.3 APK.
+          printf '%s\n' "official-godot-4.6.3-$PAGE" > "$E/variant.txt"
+          bash tools/qa/run_android_x86_page_scenario.sh "backport-$PAGE" "$W/x86_64-experimental.apk" "$W/reference/battle-reference.json" 53c5f4d2d75da999de6b126393ec50cf03c1b9dff9cca451e6f0e7a858610d57 "$E/scenario"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: godot463-api36-${{ matrix.page }}-evidence
+          path: ${{ runner.temp }}/official-evidence/
+          if-no-files-found: warn
+          retention-days: 14
