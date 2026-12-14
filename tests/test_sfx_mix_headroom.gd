@@ -58,6 +58,7 @@ func _capture_window(name:String,voices:int,levels:int,quiet:bool,seconds:float)
 func _reset(level:int)->void:
     a.stop_all()
     b.stop_all()
+    check(Mixer.managed_voice_count()==0,"no retained gain reservations")
     check(Mixer.set_level("effects",level),"set actual effects level")
     check(Mixer.set_level("ambience",100),"set actual ambience level")
     a._local_rng.seed=19731
@@ -71,6 +72,9 @@ func _burst(name:String,cue:String,gain:float,voices:int,level:int)->void:
         var p:Player=a if i<Player.MAX_VOICES else b
         var handle:Dictionary=p.play_cue(cue,gain)
         check(not handle.is_empty(),"accepted native voice "+name)
+        if voices==1 and not handle.is_empty():
+            check(is_equal_approx(p._voices[handle["index"]].volume_db,gain),"solo effect keeps requested gain")
+    check(Mixer.managed_voice_count()==voices,"all active voices registered "+name)
     await _capture_window(name,voices,level,false,1.8)
 
 func _run()->void:
@@ -98,6 +102,11 @@ func _run()->void:
     await _burst("eight_tank_max","tank_cannon",-10.0,8,100)
     await _burst("eight_cannon_max_request","naval_cannon",-6.0,8,100)
     await _burst("two_pools_tank","tank_cannon",-10.0,16,100)
+    await _reset(100)
+    for i in range(8):
+        check(not a.play_cue("explosion_heavy",-10.0).is_empty(),"staggered voice accepted")
+        await create_timer(0.025,true,false,true).timeout
+    await _capture_window("staggered_explosion",8,100,false,1.8)
     await _reset(100)
     a.set_weather("rain",true,"coastal")
     await create_timer(0.7,true,false,true).timeout
