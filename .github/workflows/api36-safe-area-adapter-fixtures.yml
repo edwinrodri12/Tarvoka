@@ -1,0 +1,23 @@
+name: TARVOKA safe HUD adapter negative host fixtures
+on:
+  push:
+    branches: [qa/api36-safe-area-adapter-fixtures-20261214]
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Compile and reject false safe-area approvals
+        run: |
+          set -euo pipefail
+          python3 -m py_compile tools/install_android_safe_insets_lab.py tools/qa/audit_android_safe_hud_runtime.py tools/qa/test_android_safe_hud_adapter.py
+          python3 tools/qa/test_android_safe_hud_adapter.py
+          git diff --name-only 01f90c827d9dbe204e0fccdd55222a4398ad87b5 HEAD | sort > "$RUNNER_TEMP/actual"
+          printf '%s\n' .github/workflows/api36-safe-area-adapter-fixtures.yml tools/qa/test_android_safe_hud_adapter.py | sort > "$RUNNER_TEMP/expected"
+          cmp "$RUNNER_TEMP/actual" "$RUNNER_TEMP/expected"
