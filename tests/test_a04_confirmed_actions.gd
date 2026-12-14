@@ -174,7 +174,13 @@ func _fog_regression()->void:
             check(actor.position.x<rest.x,"visible interior phase")
             cells[origin]["visible"]=false
             d.advance(0.1)
-            check(count(d,"move")==0 and actor.position.is_equal_approx(rest) and not actor.has_meta(Actions.FLAG),"origin hidden during playback: path retired and actor restored")
+            check(count(d,"move")==0 and actor.position.is_equal_approx(rest) and not actor.has_meta(Actions.FLAG) and actor.visible,"origin hidden during playback: path retired and actor restored")
+            cells[origin]["visible"]=true
+            check(d.play(entries[0]),"public move before destination loss")
+            d.advance(0.2)
+            cells[target]["visible"]=false
+            d.advance(0.1)
+            check(count(d,"move")==0 and not actor.visible and not actor.has_meta(Actions.FLAG) and Actions.public_actor(fresh,"enemy_a04")==null,"hidden destination retires and hides enemy")
         fresh.free()
     check(current==original,"public presentation does not alter state")
 
