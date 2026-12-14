@@ -32,6 +32,9 @@ const CommanderStrip = preload("res://scripts/ui/CommanderIdentityStrip.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
 const MiniMap = preload("res://scripts/ui/BattleMinimap.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
+const MobileSafeRect = preload("res://scripts/ui/MobileSafeRect.gd")
+const BASE_COMMAND_X := 14
+const BASE_COMMAND_Y := 10
 
 var board: Control
 var minimap_enabled := false
@@ -102,6 +105,12 @@ var _exit_quote:Dictionary={}
 var command_compact := false
 var _show_extra_commands := false
 var _command_header_title: Label
+var _command_content: VBoxContainer
+var _safe_panel_style: StyleBoxFlat
+var _platform_safe_plugin: Object
+var _safe_poll_remaining := 0.0
+var _last_safe_signature := ""
+var _requested_safe_rect := Rect2()
 
 # Full-screen, legible controller on phone and tablet. Hidden during combat;
 # the map receives all touches until the player explicitly opens the drawer.
@@ -112,15 +121,17 @@ func _ready() -> void:
     background.bg_color = Color("#0A1928")
     background.border_color = Chrome.EDGE_BRIGHT
     background.border_width_top = 3
-    background.content_margin_left = 14
-    background.content_margin_right = 14
-    background.content_margin_top = 10
-    background.content_margin_bottom = 10
+    background.content_margin_left = BASE_COMMAND_X
+    background.content_margin_right = BASE_COMMAND_X
+    background.content_margin_top = BASE_COMMAND_Y
+    background.content_margin_bottom = BASE_COMMAND_Y
+    _safe_panel_style = background
     add_theme_stylebox_override("panel",background)
     var backdrop := Backplate.new()
     backdrop.mode = "command"
     add_child(backdrop)
     var column := VBoxContainer.new()
+    _command_content = column
     column.size_flags_vertical = Control.SIZE_EXPAND_FILL
     column.add_theme_constant_override("separation",9)
     add_child(column)
@@ -185,7 +196,9 @@ func _ready() -> void:
     add_child(production_confirm_dialog)
     visibility_changed.connect(_on_command_visibility_changed)
     get_viewport().size_changed.connect(_reflow)
+    resized.connect(_on_safe_command_resize)
     hide()
+    _sync_safe_processing()
 
 # A restrained 160ms content transition makes navigation feel more fluid,
 # but keeps every button interactive and is skipped in battery-saver mode.
@@ -1227,6 +1240,7 @@ func _apply_production_gate(record:Dictionary,role:String)->void:
             record["reason"]="Producción no disponible"
 
 func _on_command_visibility_changed()->void:
+    _sync_safe_processing()
     if not is_visible_in_tree():
         _discard_exit_quote()
         _discard_production_quote()
@@ -1370,8 +1384,88 @@ func _toggle_more_commands() -> void:
     command_more_button.text = (
         "MENOS OPERACIONES ▴" if _show_extra_commands else "MÁS OPERACIONES ▾")
 
+# Keep the full-screen opaque backdrop and input blocker. Only the panel
+# content margins change, so the tab scroll viewport ends above system UI.
+# Use the same measured physical-to-logical adapter as HomeMenu and HUD.
+func _sync_safe_processing() -> void:
+    set_process(OS.has_feature("android") and is_visible_in_tree())
+    _safe_poll_remaining = 0.0
+
+func _process(delta: float) -> void:
+    _safe_poll_remaining -= delta
+    if _safe_poll_remaining > 0.0:
+        return
+    _safe_poll_remaining = 0.25
+    if not is_instance_valid(_platform_safe_plugin):
+        if not Engine.has_singleton("TarvokaSafeInsets"):
+            return
+        _platform_safe_plugin = Engine.get_singleton("TarvokaSafeInsets")
+    var raw: String = str(_platform_safe_plugin.call("requestSnapshot"))
+    var logical: Rect2 = get_viewport_rect()
+    var decoded: Dictionary = MobileSafeRect.decode_android_snapshot(raw,logical)
+    if decoded.is_empty():
+        return
+    var signature: String = raw+"|"+str(logical)+"|"+str(get_global_rect())
+    if signature != _last_safe_signature and apply_safe_viewport_rect(decoded["logical_safe"]):
+        _last_safe_signature = signature
+
+func _on_safe_command_resize() -> void:
+    _last_safe_signature = ""
+    if _requested_safe_rect.has_area():
+        call_deferred("_reapply_safe_command_rect")
+
+func _reapply_safe_command_rect() -> void:
+    if _requested_safe_rect.has_area():
+        apply_safe_viewport_rect(_requested_safe_rect)
+
+func apply_safe_viewport_rect(safe: Rect2) -> bool:
+    if not is_instance_valid(_safe_panel_style) or not is_instance_valid(_command_content):
+        return false
+    if not safe.position.is_finite() or not safe.size.is_finite() or not safe.has_area():
+        return false
+    var transform: Transform2D = get_global_transform()
+    if not transform.x.is_equal_approx(Vector2.RIGHT) or not transform.y.is_equal_approx(Vector2.DOWN):
+        return false
+    var own: Rect2 = get_global_rect()
+    var clipped: Rect2 = own.intersection(safe)
+    if not clipped.has_area():
+        return false
+    var left: int = BASE_COMMAND_X + ceili(clipped.position.x-own.position.x)
+    var top: int = BASE_COMMAND_Y + ceili(clipped.position.y-own.position.y)
+    var right: int = BASE_COMMAND_X + ceili(own.end.x-clipped.end.x)
+    var bottom: int = BASE_COMMAND_Y + ceili(own.end.y-clipped.end.y)
+    var available: Vector2 = size-Vector2(left+right,top+bottom)
+    var minimum: Vector2 = _command_content.get_combined_minimum_size()
+    if available.x < minimum.x or available.y < minimum.y:
+        return false
+    _requested_safe_rect = safe
+    _set_command_margins(left,top,right,bottom)
+    _reflow()
+    return true
+
+func _set_command_margins(left: int,top: int,right: int,bottom: int) -> void:
+    if _safe_panel_style.content_margin_left == left and _safe_panel_style.content_margin_top == top and _safe_panel_style.content_margin_right == right and _safe_panel_style.content_margin_bottom == bottom:
+        return
+    _safe_panel_style.content_margin_left = left
+    _safe_panel_style.content_margin_top = top
+    _safe_panel_style.content_margin_right = right
+    _safe_panel_style.content_margin_bottom = bottom
+    queue_sort()
+
+func clear_safe_viewport_rect() -> void:
+    _requested_safe_rect = Rect2()
+    _last_safe_signature = ""
+    if is_instance_valid(_safe_panel_style):
+        _set_command_margins(BASE_COMMAND_X,BASE_COMMAND_Y,BASE_COMMAND_X,BASE_COMMAND_Y)
+        _reflow()
+
 func _reflow() -> void:
-    reflow_for_size(get_viewport_rect().size)
+    var bounds: Vector2 = get_viewport_rect().size
+    if _requested_safe_rect.has_area():
+        var clipped: Rect2 = get_global_rect().intersection(_requested_safe_rect)
+        if clipped.has_area():
+            bounds = clipped.size
+    reflow_for_size(bounds)
 
 func reflow_for_size(viewport: Vector2) -> void:
     if battle_columns == null:
