@@ -276,6 +276,29 @@ func capture(label: String) -> void:
     check(not image.is_empty(),"real raster "+label)
     check(image.save_png(OUT+label+".png")==OK,"save "+label)
 
+# Fixed distant camera: identical framing for all tactical LOD/factions.
+# These are native fixture images, not an in-game camera calibration.
+func tactical_captures(camera: Camera3D) -> void:
+    camera.size=18.0
+    camera.position=Vector3(6,9,-7)
+    camera.look_at(Vector3(0,0.32,0))
+    await capture("tactical_empty")
+    for lod in [6,8]:
+        for faction in range(-1,8):
+            var actor:=Art.build(faction,lod)
+            scene.add_child(actor)
+            Art.pose(actor,"idle",0.0,0)
+            await capture("tactical_%d_f%d"%[lod,faction])
+            if faction==-1:
+                Art.pose(actor,"idle",0.0,2)
+                await capture("tactical_%d_d2"%lod)
+                Art.pose(actor,"move",0.65,0)
+                await capture("tactical_%d_move"%lod)
+                Art.pose(actor,"idle",0.0,0)
+                await capture("tactical_%d_restored"%lod)
+            scene.remove_child(actor)
+            actor.free()
+
 func _run() -> void:
     DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT))
     view=SubViewport.new()
@@ -404,11 +427,12 @@ func _run() -> void:
     scene.remove_child(water_plane)
     water_plane.free()
     Art.pose(hero,"idle",0.0,0)
+    scene.remove_child(hero)
+    hero.free()
+    await tactical_captures(camera)
     var receipt:=FileAccess.open(OUT+"receipt.json",FileAccess.WRITE)
     receipt.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"revision":Art.REVISION,"variants":variants,"failures":failures}, "  "))
     receipt.close()
-    scene.remove_child(hero)
-    hero.free()
     view.queue_free()
     if failures==0:
         print("PASS M06 NATIVE V1: closed geometry, factions, LOD, poses and real PNG")
