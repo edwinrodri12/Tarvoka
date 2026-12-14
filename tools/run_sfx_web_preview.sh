@@ -21,6 +21,7 @@ export M02_STUDIO_BASE=http://127.0.0.1:8142/
 export M02_EVIDENCE_DIR="$p/evidence"
 npm install --no-save playwright-core pngjs
 node "$p/tools/check_m02_studio.cjs" --self-test
+node --test "$p/tools/test_studio_sfx_web_probe.cjs" "$p/tools/test_studio_sfx_web_browser.cjs" 2>&1 | tee "$M02_EVIDENCE_DIR/probe-regressions.log"
 python3 -m http.server 8142 --bind 127.0.0.1 --directory "$p/site" >/tmp/sfx-web-http.log 2>&1 &
 server=$!
 trap 'kill "$server" 2>/dev/null || true' EXIT
