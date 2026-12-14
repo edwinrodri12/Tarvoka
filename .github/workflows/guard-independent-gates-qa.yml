@@ -1,0 +1,48 @@
+name: TARVOKA Guard independent publication gate contracts
+on:
+  push:
+    branches: ['integration/guard-independent-gates-20261213', 'integration/guard-integral-web-preview-20261213']
+    paths:
+      - '.github/workflows/guard-independent-gates-qa.yml'
+      - '.github/workflows/tarvoka-3d-pages.yml'
+      - 'tools/studio_shared_browser/**'
+      - 'tools/test_guard*shared_export_contract.py'
+      - 'tools/test_guard_independent_gate_programs.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: guard-independent-gates-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  contracts:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Validate restored gates and original negative controls
+        env:
+          TARVOKA_VERIFY_GATE_HISTORY: '1'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git cat-file -e 2a83203dda428642cea948172c71777c192eaaf4^{commit}
+          git cat-file -e fd422991afde6b43b1967fc5cea9726f5ed5a281^{commit}
+          python -m pip install --disable-pip-version-check --only-binary=:all: PyYAML==6.0.2
+          mkdir -p build/qa/guard-independent-gates
+          for pattern in test_guard_independent_gate_programs.py test_guard_chest_shared_export_contract.py test_guard_pack_shared_export_contract.py test_guard_shoulder_shared_export_contract.py test_a08_assembled_shared_identity.py; do
+            python -m unittest discover -s tools -p "$pattern" -v 2>&1 | tee "build/qa/guard-independent-gates/$pattern.log"
+          done
+          sha256sum .github/workflows/tarvoka-3d-pages.yml tools/studio_shared_browser/*.sh tools/studio_shared_browser/independent-manifest.py tools/studio_shared_browser/studio-identity.py > build/qa/guard-independent-gates/source.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guard-independent-gates-contracts
+          path: build/qa/guard-independent-gates/
+          if-no-files-found: error

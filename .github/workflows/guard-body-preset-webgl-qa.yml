@@ -1,0 +1,126 @@
+name: TARVOKA Guard twelve-layer preset browser QA
+on:
+  push:
+    branches: ['integration/guard-body-arm-20261213', 'integration/guard-selected-battle-20261213']
+    paths:
+      - 'scripts/ui/InfantryGuard*.gd'
+      - 'scripts/ui/BastionStudioAdapter.gd'
+      - 'tools/check_guard_body_preset_webgl.cjs'
+      - 'tools/review_guard_body_preset_webgl.py'
+      - 'tools/test_review_guard_body_preset_webgl.py'
+      - 'tools/check_guard_lower_face_webgl.cjs'
+      - '.github/workflows/guard-body-preset-webgl-qa.yml'
+  workflow_dispatch:
+  workflow_call:
+concurrency:
+  group: guard-body-preset-webgl-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  web:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Preflight exact manifest source inventory
+        run: |
+          set -euo pipefail
+          for piece in BodyPreset ArmTextileReview ShoulderPanelReview LowerBodyReview; do
+            test -s "scripts/ui/InfantryGuard$piece.gd"
+          done
+          node --check tools/check_guard_lower_face_webgl.cjs
+          node --check tools/check_guard_body_preset_webgl.cjs
+          python3 -m py_compile tools/review_guard_body_preset_webgl.py
+          node --check tools/test_guard_scroll_geometry.cjs
+          node tools/test_guard_scroll_geometry.cjs
+      - name: Install Godot 4.3 and single threaded Web templates
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq unzip python3-pil
+          base=https://github.com/godotengine/godot/releases/download/4.3-stable
+          curl -fL --retry 3 "$base/Godot_v4.3-stable_linux.x86_64.zip" -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          curl -fL --retry 3 "$base/Godot_v4.3-stable_export_templates.tpz" -o /tmp/templates.tpz
+          unzip -q /tmp/templates.tpz -d /tmp/godot-templates
+          t="$HOME/.local/share/godot/export_templates/4.3.stable"
+          mkdir -p "$t"
+          cp /tmp/godot-templates/templates/web_*.zip "$t/"
+          test -s "$t/web_nothreads_release.zip"
+          printf '4.3.stable\n' > "$t/version.txt"
+      - name: Export exact branch native shared scene, without production overlay or deployment
+        run: |
+          set -euo pipefail
+          out=build/qa/guard-body-preset-webgl
+          mkdir -p "$out" build/web
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          sha256sum scripts/ui/BastionStudioAdapter.gd scripts/ui/InfantryGuard*.gd tools/check_guard_lower_face_webgl.cjs tools/test_guard_scroll_geometry.cjs tools/check_guard_body_preset_webgl.cjs tools/review_guard_body_preset_webgl.py tools/test_review_guard_body_preset_webgl.py > "$out/source.sha256"
+          sed -i 's|run/main_scene="res://scenes/Main.tscn"|run/main_scene="res://scenes/UnitArtStudioWeb.tscn"|' project.godot
+          grep -F 'run/main_scene="res://scenes/UnitArtStudioWeb.tscn"' project.godot
+          sed -i '/^\[rendering\]$/a limits/spatial_indexer/threaded_cull_minimum_instances=1000000' project.godot
+          cat >> export_presets.cfg <<'PRESET'
+
+          [preset.1]
+          name="Web Studio"
+          platform="Web"
+          runnable=true
+          export_filter="all_resources"
+          include_filter=""
+          exclude_filter="tests/*"
+          export_path="build/web/index.html"
+          script_export_mode=2
+          [preset.1.options]
+          variant/extensions_support=false
+          variant/thread_support=false
+          vram_texture_compression/for_desktop=true
+          vram_texture_compression/for_mobile=true
+          html/export_icon=false
+          html/canvas_resize_policy=2
+          html/focus_canvas_on_start=true
+          progressive_web_app/enabled=false
+          PRESET
+          timeout 240s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          timeout 300s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --export-release "Web Studio" build/web/index.html 2>&1 | tee "$out/export.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Export failed' "$out/export.log"; then exit 1; fi
+          sha256sum -c "$out/source.sha256"
+          python3 - <<'PY'
+          import hashlib,json,os
+          from pathlib import Path
+          def digest(p):return hashlib.sha256(Path(p).read_bytes()).hexdigest()
+          manifest={'source_commit':os.environ['GITHUB_SHA'],'bundle_sha256':digest('build/web/index.pck')}
+          manifest['guard_preset_sha256']=digest('scripts/ui/InfantryGuardBodyPreset.gd')
+          manifest['guard_arm_sha256']=digest('scripts/ui/InfantryGuardArmTextileReview.gd')
+          manifest['guard_preset_replay_sha256']=digest('tools/check_guard_body_preset_webgl.cjs')
+          manifest['guard_preset_audit_sha256']=digest('tools/review_guard_body_preset_webgl.py')
+          manifest['guard_studio_sha256']=digest('scripts/ui/BastionStudioAdapter.gd')
+          manifest['guard_pointer_replay_sha256']=digest('tools/check_guard_lower_face_webgl.cjs')
+          Path('build/web/studio-version.json').write_text(json.dumps(manifest,indent=2))
+          PY
+          cp build/web/studio-version.json build/web/index.pck "$out/"
+      - name: Real desktop and mobile preset pointer replay
+        run: |
+          set -euo pipefail
+          out=build/qa/guard-body-preset-webgl
+          python3 -m unittest discover -s tools -p test_review_guard_body_preset_webgl.py -v 2>&1 | tee "$out/auditor-contract.log"
+          npm install --no-save playwright-core pngjs
+          python3 -m http.server 8139 --bind 127.0.0.1 --directory build/web >/tmp/guard-preset-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8139/studio-version.json -o /dev/null; then break; fi
+            sleep 1
+          done
+          node tools/check_guard_body_preset_webgl.cjs | tee "$out/pointer.log"
+          grep -Fq 'PASS GUARD BODY PRESET REAL WEBGL POINTER' "$out/pointer.log"
+          python3 tools/review_guard_body_preset_webgl.py | tee "$out/audit.log"
+          sha256sum -c "$out/source.sha256"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guard-body-preset-webgl
+          path: build/qa/guard-body-preset-webgl/
+          if-no-files-found: error

@@ -1,0 +1,60 @@
+name: TARVOKA Guard full body seven-layer budget
+on:
+  push:
+    branches: ['qa/guard-full-body-budget-20261212']
+    paths:
+      - 'tests/test_guard_full_body_budget.gd'
+      - 'scripts/ui/InfantryGuard*.gd'
+      - 'scripts/ui/Infantry*Model*.gd'
+      - 'tests/test_guard*'
+      - '.github/workflows/guard-full-body-budget-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  budget:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Measure exact resource identities, payload and lifecycle
+        run: |
+          set -euo pipefail
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          test "$TARVOKA_QA_SOURCE" = "$GITHUB_SHA"
+          out=build/qa/guard-full-body-budget
+          mkdir -p "$out"
+          sha256sum scripts/ui/InfantryGuardShoulderPanelReview.gd scripts/ui/InfantryGuardSoleSurfaceReview.gd scripts/ui/InfantryGuardEquipmentShellReview.gd tests/test_guard_full_body_budget.gd > "$out/source.sha256"
+          timeout 240s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          timeout 300s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_guard_full_body_budget.gd 2>&1 | tee "$out/native.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/native.log"; then exit 1; fi
+          grep -Fq 'PASS GUARD FULL BODY BUDGET' "$out/native.log"
+          sha256sum -c "$out/source.sha256"
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          r=json.loads(Path('build/qa/guard-full-body-budget/receipt.json').read_text())
+          assert r['source_commit']==os.environ['TARVOKA_QA_SOURCE'] and r['failures']==0
+          assert [x['faction'] for x in r['rows']]==list(range(8))
+          for x in r['rows']:
+              assert x['layers']==7 and x['atlases']==10 and x['textures']==30 and x['bytes']==1529150
+              assert x['meshes']==17 and x['switches']==28 and x['retained']==0 and x['triangle_delta']==96
+              assert x['tracked']==x['textures']+x['meshes']+x['materials']
+              print(x)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guard-full-body-budget
+          path: build/qa/guard-full-body-budget/
+          if-no-files-found: error

@@ -1,0 +1,134 @@
+name: TARVOKA Guard reconciled main QA
+on:
+  push:
+    branches: ['integration/guard-reconciled-main-20261213']
+    paths:
+      - '.github/workflows/guard-reconciled-main-qa.yml'
+      - '.github/workflows/tarvoka-3d-pages.yml'
+      - 'scripts/ui/BastionStudioAdapter.gd'
+      - 'scripts/ui/Battle3DMapView.gd'
+      - 'scripts/ui/BattleTerrain3D.gd'
+      - 'scripts/ui/InfantryGuard*.gd'
+      - 'tests/test_guard_m02_isolation.gd'
+      - 'tools/check_guard_preset_entry_webgl.cjs'
+      - 'tools/test_guard_preset_entry_webgl.cjs'
+      - 'tools/studio_shared_browser/*.cjs'
+  workflow_dispatch:
+concurrency:
+  group: guard-reconciled-main-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Preserve exact merged ancestry and unrelated models
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor 30b281e6d0069adcd54ec9e3dc5df831d3518bb2 HEAD
+          git merge-base --is-ancestor a4798a102269172cc1943ab4bc83de95e4bb9a8e HEAD
+          git diff --exit-code 30b281e6d0069adcd54ec9e3dc5df831d3518bb2 -- scripts/ui/UnitModels3D.gd scripts/ui/M02MissileBoatV1.gd scripts/ui/M02BattleActionsV1.gd scripts/ui/M07InspectionSurfaceV16.gd tests/test_m02_shared_studio.gd tests/test_m02_tactical.gd tools/check_m02_studio.cjs tools/test_a08_assembled_shared_identity.py
+      - name: Verify publisher size and exact extraction of infantry browser programs
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import pathlib,subprocess
+          path='.github/workflows/tarvoka-3d-pages.yml'
+          before=subprocess.check_output(['git','show','92272ca83265c857b9ee1ef980525d006f954b92:'+path]).decode('utf-8').splitlines()
+          after=pathlib.Path(path).read_bytes()
+          assert len(after)<480000, ('publisher size',len(after))
+          specs={'guard':'/tmp/guard-browser.cjs','medic':'build/qa/medic-browser/check-medic.cjs','sniper':'build/qa/sniper-browser/check-sniper.cjs'}
+          for name,target in specs.items():
+              marker="          cat > "+target+" <<'JS'"
+              assert before.count(marker)==1
+              start=before.index(marker)+1
+              end=before.index('          JS',start)
+              expected=('\n'.join(line[10:] for line in before[start:end])+'\n').encode('utf-8')
+              file=pathlib.Path('tools/studio_shared_browser',name+'.cjs')
+              assert file.read_bytes()==expected, name+' extracted source differs'
+              subprocess.run(['node','--check',str(file)],check=True)
+          print('PASS exact three browser program extractions; publisher bytes',len(after))
+          PY
+      - name: Exercise provenance and body-entry negative controls
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/guard-reconciled
+          python -m pip install --disable-pip-version-check --only-binary=:all: Pillow==11.3.0 PyYAML==6.0.2
+          node --check tools/check_guard_preset_entry_webgl.cjs
+          node --test tools/test_guard_preset_entry_webgl.cjs 2>&1 | tee build/qa/guard-reconciled/entry-tests.log
+          for pattern in test_a08_assembled_shared_identity.py test_guard_pages_closure.py test_review_guard_body_preset_webgl.py; do
+            python -m unittest discover -s tools -p "$pattern" -v 2>&1 | tee "build/qa/guard-reconciled/$pattern.log"
+          done
+          python - <<'PY'
+          import pathlib,yaml
+          workflow=yaml.load(pathlib.Path('.github/workflows/tarvoka-3d-pages.yml').read_text(),Loader=yaml.BaseLoader)
+          build,deploy=workflow['jobs']['build'],workflow['jobs']['deploy']
+          assert "github.event_name != 'pull_request'" in deploy['if']
+          assert 'guard_preset_entry_sha256' in build['outputs'] and 'm02_replay_sha256' in build['outputs']
+          for job,names in ((build,['Verify all twelve Guard finishes on the exact combined Pages package','Verify M02 in the exact shared WebGL package before publication']),(deploy,['Confirm public Guard full-body menu on desktop and mobile'])):
+              for name in names:
+                  rows=[s for s in job['steps'] if s.get('name')==name]
+                  assert len(rows)==1 and rows[0].get('continue-on-error','false')=='false',name
+          print('PASS exact shared publishing contract and preview isolation')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guard-reconciled-contracts
+          path: build/qa/guard-reconciled/
+          if-no-files-found: error
+  native:
+    needs: contracts
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Godot 4.3 and Mesa
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Test actual Guard body and M02 shared role transitions
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          export TARVOKA_QA_SOURCE="$GITHUB_SHA"
+          out=build/qa/guard-reconciled
+          mkdir -p "$out"
+          sha256sum scripts/ui/InfantryGuard*.gd scripts/ui/BastionStudioAdapter.gd scripts/ui/BattleTerrain3D.gd scripts/ui/Battle3DMapView.gd scripts/ui/UnitModels3D.gd scripts/ui/M02*.gd tests/test_guard_m02_isolation.gd tests/test_guard_body_preset.gd tests/test_m02_shared_studio.gd > "$out/source.sha256"
+          engine=/tmp/Godot_v4.3-stable_linux.x86_64
+          timeout 240s "$engine" --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          for pair in 'test_guard_m02_isolation|PASS GUARD M02 SHARED ROLE ISOLATION' 'test_m02_shared_studio|PASS M02 SHARED STUDIO:' 'test_guard_body_preset|PASS GUARD BODY PRESET'; do
+            name="${pair%%|*}"
+            marker="${pair#*|}"
+            timeout 420s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 "$engine" --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/$name.gd" 2>&1 | tee "$out/$name.log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/$name.log"; then exit 1; fi
+            grep -Fq "$marker" "$out/$name.log"
+          done
+          sha256sum -c "$out/source.sha256"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guard-reconciled-native
+          path: |
+            build/qa/guard-reconciled/
+            build/qa/guard-body-preset/
+          if-no-files-found: error
