@@ -1,0 +1,96 @@
+name: TARVOKA M06 main-compatible stable menu source port
+on:
+  push:
+    branches: [qa/api36-safe-menu-main-m06-20261214]
+permissions:
+  contents: read
+jobs:
+  geometry:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify exact selective menu transfer
+        run: |
+          set -euo pipefail
+          git diff --name-only f0ea9e4c4724a548750cb543a7d72683ad58c298 HEAD | sort > "$RUNNER_TEMP/actual"
+          printf '%s\n' .github/workflows/api36-safe-menu-main-m06.yml scripts/ui/ArsenalHomeScreen.gd scripts/ui/CreditsHomeScreen.gd scripts/ui/FactionSelection.gd scripts/ui/HomeMenu.gd scripts/ui/Main.gd scripts/ui/MenuSafeLayout.gd scripts/ui/SavedMatchesMenu.gd scripts/ui/SettingsHomeScreen.gd scripts/ui/SkirmishSetup.gd tests/test_mobile_safe_menu_content.gd | sort > "$RUNNER_TEMP/expected"
+          cmp "$RUNNER_TEMP/actual" "$RUNNER_TEMP/expected"
+          test "$(git hash-object scripts/ui/MenuSafeLayout.gd)" = 2db3a210b666395febdf569e0910c542d509d13b
+          test "$(git hash-object tests/test_mobile_safe_menu_content.gd)" = e144116dc542c0ce34949242d2b6d4d81a1f24ca
+          python3 - <<'PY'
+          import subprocess
+          from pathlib import Path
+          base="f0ea9e4c4724a548750cb543a7d72683ad58c298"
+          names=["HomeMenu","SettingsHomeScreen","CreditsHomeScreen","SavedMatchesMenu","SkirmishSetup","FactionSelection","ArsenalHomeScreen"]
+          for name in names:
+              path="scripts/ui/"+name+".gd"
+              old=subprocess.check_output(["git","show",base+":"+path]).decode()
+              new=Path(path).read_text()
+              new=new.replace('\n\nconst SafeMenuExtent = preload("res://scripts/ui/MenuSafeLayout.gd")',"")
+              if name=="HomeMenu":
+                  new=new.replace("    var bounds: Vector2 = SafeMenuExtent.extent(self)","    var bounds := get_viewport_rect().size")
+              elif name in ("SkirmishSetup","ArsenalHomeScreen"):
+                  new=new.replace("    var viewport: Vector2 = SafeMenuExtent.extent(self)","    var viewport: Vector2 = get_viewport_rect().size")
+              else:
+                  new=new.replace("    reflow_for_size(SafeMenuExtent.extent(self))","    reflow_for_size(get_viewport_rect().size)")
+              assert old==new,path
+          print("PASS seven reversible menu source ports preserve all current-main content")
+          PY
+      - name: Download exact Godot 4.3
+        run: |
+          set -euo pipefail
+          base=https://github.com/godotengine/godot-builds/releases/download/4.3-stable
+          mkdir -p "$RUNNER_TEMP/godot"
+          cd "$RUNNER_TEMP/godot"
+          curl -fsSL --retry 3 "$base/SHA512-SUMS.txt" -o SHA512-SUMS.txt
+          name=Godot_v4.3-stable_linux.x86_64.zip
+          curl -fsSL --retry 3 "$base/$name" -o "$name"
+          awk -v n="$name" '$2==n || $2=="*"n {print $1"  "n}' SHA512-SUMS.txt | sha512sum -c -
+          unzip -q "$name"
+          chmod +x Godot_v4.3-stable_linux.x86_64
+          ./Godot_v4.3-stable_linux.x86_64 --headless --version | grep -F '4.3.stable.official.77dcf97d8'
+      - name: Native actual menu geometry and original routing regressions
+        run: |
+          set -euo pipefail
+          engine="$RUNNER_TEMP/godot/Godot_v4.3-stable_linux.x86_64"
+          mkdir -p "$RUNNER_TEMP/menu-evidence"
+          timeout 600s "$engine" --headless --path . --editor --import --quit 2>&1 | tee "$RUNNER_TEMP/menu-evidence/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$RUNNER_TEMP/menu-evidence/import.log"; then exit 1; fi
+          t=tests/test_mobile_safe_menu_content.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 120 \
+            --require-receipt "$t" 'PASS eight opaque menus retain full viewport and safe fixed/scroll control geometry at bottom and asymmetric cutouts' \
+            --require-receipt "$t" 'PASS safe menu geometry is idempotent, rejects invalid bounds, restores styles and leaves battle authority unchanged' \
+            --require-receipt "$t" 'PASS stable viewport margins ignore all six transient root allocations' \
+            --require-receipt "$t" 'PASS actual Home Skirmish Factions transition retains stable safe viewport' \
+            --require-receipt "$t" 'PASS real safe menu transitions retain exactly one opaque screen' \
+            "$t" 2>&1 | tee "$RUNNER_TEMP/menu-evidence/safe-menu.log"
+          t=tests/test_official_brand_menus.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 150 \
+            --require-receipt "$t" 'PASS opaque navigation visibility: eight full-screen menus suppress tactical layout, overlapping visibility and battle command routes preserved' \
+            --require-receipt "$t" 'PASS command center layering: tactical controls behind command, battle state/process preserved' \
+            --require-receipt "$t" 'PASS Android Back routing: one deferred navigation, cancel-only modals, unchanged battle and save bytes' \
+            "$t" 2>&1 | tee "$RUNNER_TEMP/menu-evidence/original-menu.log"
+          t=tests/test_mobile_menu_polish.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 120 \
+            --require-receipt "$t" 'PASS mobile menu polish: compact home, authentic commander cards and adaptive faction dossier' \
+            "$t" 2>&1 | tee "$RUNNER_TEMP/menu-evidence/mobile-menu.log"
+          git rev-parse HEAD > "$RUNNER_TEMP/menu-evidence/source_commit.txt"
+      - name: Confirm combined HUD and inspection geometry
+        run: |
+          set -euo pipefail
+          engine="$RUNNER_TEMP/godot/Godot_v4.3-stable_linux.x86_64"
+          t=tests/test_mobile_safe_hud_geometry.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 150 --require-receipt "$t" 'PASS Main real compact HUD safe rectangle with board margins and unchanged battle' "$t" 2>&1 | tee "$RUNNER_TEMP/menu-evidence/hud.log"
+          t=tests/test_mobile_safe_inspection_layout.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 150 --require-receipt "$t" 'PASS Main 2D inspection cards use shared safe rect, reachable close and production, restored legacy layout' --require-receipt "$t" 'PASS live 3D inspection cards and camera shortcuts fit safe rect without resizing map or changing battle' "$t" 2>&1 | tee "$RUNNER_TEMP/menu-evidence/inspection.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api36-safe-menu-main-m06
+          path: ${{ runner.temp }}/menu-evidence/
+          if-no-files-found: warn
+          retention-days: 14
