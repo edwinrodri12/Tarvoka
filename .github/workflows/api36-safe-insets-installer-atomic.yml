@@ -1,0 +1,70 @@
+name: TARVOKA atomic Android safe-insets installer
+on:
+  push:
+    branches: ['qa/api36-safe-insets-installer-atomic-20261214']
+    paths:
+      - 'tools/install_android_safe_insets_lab.py'
+      - 'tools/qa/test_install_android_safe_insets_lab.py'
+      - '.github/workflows/api36-safe-insets-installer-atomic.yml'
+permissions:
+  contents: read
+jobs:
+  filesystem:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify focused delta and reproduce old partial install
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/safe-installer-evidence"
+          mkdir -p "$d"
+          git diff --name-only 8018697ab61ee8b5cc7d11a36e2c2024245f623a HEAD | sort > "$d/actual.txt"
+          printf '%s\n' '.github/workflows/api36-safe-insets-installer-atomic.yml' tools/install_android_safe_insets_lab.py tools/qa/test_install_android_safe_insets_lab.py | sort > "$d/expected.txt"
+          cmp "$d/actual.txt" "$d/expected.txt"
+          git show 8018697ab61ee8b5cc7d11a36e2c2024245f623a:tools/install_android_safe_insets_lab.py > "$d/old.py"
+          python3 - "$d/old.py" <<'PY' | tee "$d/negative.log"
+          import sys, tempfile, subprocess
+          from pathlib import Path
+          sys.path.insert(0, 'tools/qa')
+          from test_install_android_safe_insets_lab import MANIFEST, JAVA
+          with tempfile.TemporaryDirectory() as temp:
+              project=Path(temp)/'project'
+              manifest=project/'android/build/AndroidManifest.xml'
+              dest=project/'android/build/src/com/godot/game/TarvokaSafeInsets.java'
+              source=project/'tools/android/TarvokaSafeInsets.java'
+              dest.parent.mkdir(parents=True)
+              source.parent.mkdir(parents=True)
+              manifest.write_bytes(MANIFEST)
+              source.write_bytes(JAVA)
+              receipt=Path(temp)/'receipt.json'
+              receipt.write_bytes(b'previous receipt')
+              result=subprocess.run([sys.executable,sys.argv[1],'--project',str(project),'--out',str(receipt)],capture_output=True,text=True)
+              assert result.returncode!=0 and 'FileExistsError' in result.stderr
+              assert receipt.read_bytes()==b'previous receipt'
+              assert dest.read_bytes()==JAVA and manifest.read_bytes()!=MANIFEST
+              print('PASS reproduced old partial install despite existing receipt')
+          PY
+      - name: Run exact installer regression in ordinary and optimized Python
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/safe-installer-evidence"
+          python3 tools/qa/test_install_android_safe_insets_lab.py 2>&1 | tee "$d/normal.log"
+          python3 -O tools/qa/test_install_android_safe_insets_lab.py 2>&1 | tee "$d/optimized.log"
+          grep -F 'Ran 11 tests' "$d/normal.log"
+          grep -F 'Ran 11 tests' "$d/optimized.log"
+          grep -Fx 'OK' "$d/normal.log"
+          grep -Fx 'OK' "$d/optimized.log"
+          git rev-parse HEAD > "$d/source_commit.txt"
+          sha256sum tools/install_android_safe_insets_lab.py tools/qa/test_install_android_safe_insets_lab.py > "$d/source.sha256"
+          printf '%s\n' 'Isolated filesystem and manifest preparation only; not an Android device test.' > "$d/limits.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: safe-insets-installer-atomic-evidence
+          path: ${{ runner.temp }}/safe-installer-evidence/
+          if-no-files-found: warn
+          retention-days: 14
