@@ -1,7 +1,7 @@
 extends RefCounted
 ## Original fictional M06 art candidate, not a tactical unit implementation.
 ## All dimensions are art-space units, with no real vessel specifications.
-const REVISION: String = "1.1.0"
+const REVISION: String = "1.3.0"
 const FLAG: String = "m06_art_revision"
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 static var _meshes: Dictionary = {}
@@ -199,6 +199,74 @@ static func _relief(parent: Node3D,label: String,hull: MeshInstance3D,side: int,
     part.set_meta("m06_relief_side",side)
     part.set_meta("m06_relief_bounds",bounds)
 
+# Closed stylized foam shapes with a fixed art-space water level.
+# This is presentation only: no water simulation, detection or movement rules.
+const WATER_Y: float=0.44
+static func _build_water(root: Node3D,lod: int) -> void:
+    var water:=_node(root,"WaterFX")
+    var wake:=_node(water,"Wake")
+    var disturbance:=_node(water,"Disturbance")
+    var bubbles:=_node(water,"Bubbles")
+    var pale:=_mat(Color("#bfd4dc"),0.0,0.88)
+    var blue:=_mat(Color("#799caa"),0.0,0.85)
+    var foam_mesh:=_loft("foam",[[ -0.5,0.045,0.035,0.0],[-0.25,0.40,0.28,0.0],[0.16,0.31,0.23,0.0],[0.5,0.04,0.025,0.0]],8)
+    var bubble_mesh:=_loft("bubble",[[-0.5,0.055,0.055,0.0],[-0.26,0.31,0.31,0.0],[0.0,0.46,0.46,0.0],[0.27,0.31,0.31,0.0],[0.5,0.055,0.055,0.0]],8)
+    var trails: int=3 if lod==13 else 2
+    for side in [-1,1]:
+        for i in range(trails):
+            _part(wake,"Trail_%d_%d"%[side,i],foam_mesh,pale if i==0 else blue)
+    for i in range(8 if lod==13 else 4):
+        _part(disturbance,"Crest_%d"%i,foam_mesh,pale if i%2==0 else blue)
+    for i in range(8 if lod==13 else 4):
+        _part(bubbles,"Bubble_%d"%i,bubble_mesh,pale if i%2==0 else blue)
+
+static func _pose_water(root: Node3D,action: String,t: float,d: int) -> void:
+    var water:=root.get_node("WaterFX") as Node3D
+    var wake:=water.get_node("Wake") as Node3D
+    var disturbance:=water.get_node("Disturbance") as Node3D
+    var bubbles:=water.get_node("Bubbles") as Node3D
+    wake.visible=false
+    disturbance.visible=false
+    bubbles.visible=false
+    for group in [wake,disturbance,bubbles]:
+        for part in group.get_children():
+            part.transform=Transform3D.IDENTITY
+    if d==4 and (action!="sink" or t>=1.0):
+        return
+    if action=="move" and d<4:
+        wake.visible=true
+        for part in wake.get_children():
+            var side: int=int(str(part.name).get_slice("_",1))
+            var i: int=int(str(part.name).get_slice("_",2))
+            var wave: float=sin(TAU*t+float(i)*0.45)
+            part.position=Vector3(side*(0.31+0.20*i+0.025*wave),WATER_Y,2.43+0.37*i+0.04*wave)
+            part.rotation.y=side*0.48
+            part.scale=Vector3(0.25-0.022*i,0.04,0.74-0.04*i)
+        return
+    if action not in ["dive","surface","impact","sink"]:
+        return
+    var envelope: float=sin(PI*t)
+    if envelope<=0.005:
+        return
+    disturbance.visible=true
+    bubbles.visible=true
+    var center_z: float=0.65 if action=="impact" else 0.1
+    var radius: float=0.76+0.30*t
+    var long_radius: float=1.25+0.48*t
+    for i in range(disturbance.get_child_count()):
+        var part:=disturbance.get_child(i) as Node3D
+        var angle: float=TAU*float(i)/disturbance.get_child_count()
+        part.position=Vector3(radius*cos(angle),WATER_Y,center_z+long_radius*sin(angle))
+        part.rotation.y=atan2(-radius*sin(angle),long_radius*cos(angle))
+        part.scale=Vector3(0.19,0.045,0.72)*envelope
+    for i in range(bubbles.get_child_count()):
+        var part:=bubbles.get_child(i) as Node3D
+        var angle: float=TAU*float(i)/bubbles.get_child_count()+0.35*t
+        var phase: float=fposmod(t+float(i)*0.13,1.0)
+        var size: float=(0.10+0.07*phase)*envelope
+        part.position=Vector3((0.58+0.20*phase)*cos(angle),WATER_Y-0.68+0.69*phase,center_z+0.85*sin(angle))
+        part.scale=Vector3(size,size*1.25,size)
+
 static func build(faction: int=-1,detail: int=13) -> Node3D:
     if faction< -1 or faction>=Style.FACTIONS.size():
         return null
@@ -258,6 +326,7 @@ static func build(faction: int=-1,detail: int=13) -> Node3D:
         _relief(severe,"Severe_%d"%side,hull,side,Rect2(0.25,0.42,0.44,0.21),5,4,lod,mark)
     _part(fx,"Impact",_loft("impact",[[-0.15,0.10,0.10,0.0],[0,0.24,0.24,0.0],[0.15,0.10,0.10,0.0]],12),_mat(Color("#e9b775"),0.0,0.8),Vector3(0.66,0.70,0.65))
     _relief(fx,"Critical",hull,2,Rect2(-0.18,0.74,0.36,0.27),4,4,lod,heat)
+    _build_water(root,lod)
     pose(root,"idle",0.0,0)
     return root
 
@@ -301,5 +370,6 @@ static func pose(root: Node3D,action: String,progress: float,stage: int) -> bool
         impact.visible=pulse>0.04
         impact.scale=Vector3.ONE*(0.5+pulse)
         body.rotation.z=0.08*pulse
+    _pose_water(root,action,t,d)
     root.set_meta("m06_damage",d)
     return true

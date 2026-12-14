@@ -63,6 +63,46 @@ func fitted(actor: Node3D) -> void:
             check(support.is_finite() and (absf(depth-0.023)<0.0002 or absf(depth+0.032)<0.0002),"relief fitted vertex")
         closed(part.mesh)
 
+func water_poses(actor: Node3D,lod: int,baseline: Vector2i) -> void:
+    var water:=actor.get_node("WaterFX") as Node3D
+    var wake:=water.get_node("Wake") as Node3D
+    var foam:=water.get_node("Disturbance") as Node3D
+    var bubbles:=water.get_node("Bubbles") as Node3D
+    check(water.get_parent()==actor,"water stays independent of diving body")
+    check(wake.get_child_count()==(6 if lod==13 else 4) and foam.get_child_count()==(8 if lod==13 else 4) and bubbles.get_child_count()==(8 if lod==13 else 4),"bounded FX allocations")
+    var crest_mesh: Mesh=(wake.get_child(0) as MeshInstance3D).mesh
+    for group in [wake,foam]:
+        for node in group.get_children():
+            check((node as MeshInstance3D).mesh==crest_mesh,"shared foam mesh")
+    var bubble_mesh: Mesh=(bubbles.get_child(0) as MeshInstance3D).mesh
+    for node in bubbles.get_children():
+        check((node as MeshInstance3D).mesh==bubble_mesh,"shared bubble mesh")
+    for step in range(33):
+        var phase: float=float(step)/32.0
+        Art.pose(actor,"move",phase,0)
+        check(wake.visible and not foam.visible and not bubbles.visible,"distinct move wake")
+        check(counts(actor)==baseline+Vector2i(wake.get_child_count(),wake.get_child_count()*64),"wake visible budget")
+        for part in wake.get_children():
+            check(is_equal_approx(part.position.y,Art.WATER_Y),"wake fixed surface")
+        for action in ["dive","surface","impact","sink"]:
+            Art.pose(actor,action,phase,4 if action=="sink" else 0)
+            var active: bool=step>0 and step<32
+            check(not wake.visible and foam.visible==active and bubbles.visible==active,"bounded transient surface effects")
+            if active:
+                for part in foam.get_children():
+                    check(part.transform.is_finite() and is_equal_approx(part.position.y,Art.WATER_Y),"foam independent of body depth")
+                for part in bubbles.get_children():
+                    check(part.transform.is_finite() and part.position.y<=Art.WATER_Y+0.011,"bubbles remain below surface")
+    Art.pose(actor,"dive",0.62,0)
+    var saved: Transform3D=foam.get_child(0).transform
+    Art.pose(actor,"impact",0.24,2)
+    Art.pose(actor,"dive",0.62,0)
+    check(foam.get_child(0).transform.is_equal_approx(saved),"deterministic scrub")
+    Art.pose(actor,"sink",1.0,4)
+    check(not wake.visible and not foam.visible and not bubbles.visible,"completed wreck clears FX")
+    Art.pose(actor,"idle",0.0,0)
+    check(counts(actor)==baseline and not wake.visible and not foam.visible and not bubbles.visible,"restored D0 clears water")
+
 func capture(label: String) -> void:
     await process_frame
     await RenderingServer.frame_post_draw
@@ -113,6 +153,7 @@ func _run() -> void:
                 check(budget.x>0 and budget.y>previous.y,"LOD progression")
                 previous=budget
                 fitted(actor)
+                water_poses(actor,lod,baseline)
                 for part in actor.find_children("*","MeshInstance3D",true,false):
                     if (part as MeshInstance3D).mesh is ArrayMesh:
                         closed(part.mesh)
@@ -143,6 +184,8 @@ func _run() -> void:
     for action in ["move","dive","surface","impact","sink"]:
         Art.pose(hero,action,0.65,4 if action=="sink" else 0)
         await capture("action_"+action)
+    Art.pose(hero,"sink",1.0,4)
+    await capture("settled_sink")
     for stage in range(1,5):
         Art.pose(hero,"idle",0.0,stage)
         await capture("damage_%d"%stage)

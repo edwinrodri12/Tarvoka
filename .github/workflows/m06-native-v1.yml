@@ -1,7 +1,7 @@
 name: TARVOKA M06 native submarine candidate
 on:
   push:
-    branches: ['art/m06-submarine-v1-20261213']
+    branches: ['art/m06-submarine-v1-20261213', 'art/m06-water-v130-20261213']
     paths: ['scripts/ui/M06SubmarineV1.gd','tests/test_m06_submarine_v1.gd','.github/workflows/m06-native-v1.yml']
   workflow_dispatch:
 concurrency:
@@ -43,10 +43,10 @@ jobs:
           p=Path('build/qa/m06-v1')
           r=json.loads((p/'receipt.json').read_text())
           assert r['source_commit']==subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
-          assert r['revision']=='1.1.0' and r['failures']==0
+          assert r['revision']=='1.3.0' and r['failures']==0
           assert len(r['variants'])==27
           assert {(v['lod'],v['faction']) for v in r['variants']}=={(l,f) for l in (6,8,13) for f in range(-1,8)}
-          expected={f'faction_{f}.png' for f in range(-1,8)}|{f'view_{v}.png' for v in range(6)}|{f'damage_{d}.png' for d in range(1,5)}|{f'action_{a}.png' for a in ('move','dive','surface','impact','sink')}|{'restored.png'}|{f'reverse_damage_{d}.png' for d in (1,2,3)}
+          expected={f'faction_{f}.png' for f in range(-1,8)}|{f'view_{v}.png' for v in range(6)}|{f'damage_{d}.png' for d in range(1,5)}|{f'action_{a}.png' for a in ('move','dive','surface','impact','sink')}|{'restored.png','settled_sink.png'}|{f'reverse_damage_{d}.png' for d in (1,2,3)}
           assert {f.name for f in p.glob('*.png')}==expected
           frames={}
           for name in sorted(expected):
@@ -58,7 +58,7 @@ jobs:
           with Image.open(p/'restored.png') as im:
               rest=im.convert('RGB')
           changes={}
-          for name in ['action_dive.png','action_impact.png','action_sink.png','damage_3.png']:
+          for name in ['action_move.png','action_dive.png','action_surface.png','action_impact.png','action_sink.png','damage_3.png']:
               with Image.open(p/name) as im:
                   changed=sum(max(px)>=12 for px in ImageChops.difference(rest,im.convert('RGB')).getdata())
               assert changed>=35,(name,changed)
