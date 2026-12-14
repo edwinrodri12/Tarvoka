@@ -1,0 +1,56 @@
+name: TARVOKA isolated native Android audio integration
+on:
+  push:
+    branches: ['qa/release-android-audio-contract-20261213']
+    paths:
+      - 'tests/test_android_audio_back_integration.gd'
+      - '.github/workflows/release-android-audio-native.yml'
+      - 'scripts/audio/**'
+      - 'scripts/ui/Main.gd'
+      - 'scripts/ui/SettingsHomeScreen.gd'
+      - 'scripts/ui/TouchBoard.gd'
+      - 'scripts/ui/CreditsHomeScreen.gd'
+      - 'scripts/ui/EngineLegalNotices.gd'
+      - 'scenes/Main.tscn'
+      - 'project.godot'
+permissions:
+  contents: read
+jobs:
+  native-integration:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install pinned Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Import and exercise native active-scene integration
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          out="$RUNNER_TEMP/native-android-audio"
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/source_commit.txt"
+          git ls-files -z -- project.godot scenes/Main.tscn scripts/audio assets/audio/v1 scripts/ui/Main.gd scripts/ui/TouchBoard.gd scripts/ui/SettingsHomeScreen.gd scripts/ui/HomeMenu.gd scripts/ui/CreditsHomeScreen.gd scripts/ui/EngineLegalNotices.gd scripts/core/SaveCodec.gd scripts/core/BattleSession.gd scripts/core/SaveStore.gd scripts/core/TacticalHints.gd tests/helpers tests/test_android_audio_back_integration.gd tests/test_audio_foundation_v1.gd tests/test_campaign_audio_v2.gd tests/test_official_brand_menus.gd tests/test_engine_legal_notices.gd tools/run_isolated_godot_qa.py .github/workflows/release-android-audio-native.yml | xargs -0 sha256sum > "$out/source.sha256"
+          engine=/tmp/Godot_v4.3-stable_linux.x86_64
+          timeout 300s "$engine" --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 150 \
+            --require-receipt tests/test_android_audio_back_integration.gd 'PASS Android audio Back integration: active Main, draft discard, save parity, single committed cue and pause/resume' \
+            --require-receipt tests/test_audio_foundation_v1.gd 'PASS AUDIO V1: preferences, buses, eleven imported clips, bounded voices, real Main settings and committed human orders' \
+            --require-receipt tests/test_campaign_audio_v2.gd 'PASS CAMPAIGN AUDIO V2: 50 canonical paths, 3 actual chapters, detached isolation, single player, pause and real return to Main' \
+            --require-receipt tests/test_engine_legal_notices.gd 'PASS engine notices: exact embedded licenses, component attribution, lazy offline credits and compact navigation' \
+            --require-receipt tests/test_official_brand_menus.gd 'PASS Android Back routing: one deferred navigation, cancel-only modals, unchanged battle and save bytes' \
+            tests/test_android_audio_back_integration.gd tests/test_audio_foundation_v1.gd tests/test_campaign_audio_v2.gd tests/test_engine_legal_notices.gd tests/test_official_brand_menus.gd 2>&1 | tee "$out/tests.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/tests.log"; then exit 1; fi
+          sha256sum -c "$out/source.sha256"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-native-android-audio-integration
+          path: ${{ runner.temp }}/native-android-audio/
+          retention-days: 14
