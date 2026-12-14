@@ -57,10 +57,52 @@ def launcher_subset(rows):
     return {k:{n:v for n,v in rows[k].items() if owner(n) in (APP,CALLBACK)}
             for k in DECL}
 
+def create_flow(code):
+    """Validate the exact straight-line registration and API33 branch.
+
+    D8 reuses the dead Bundle parameter register in the release build.
+    Track value roles through the observed 26 code units; no general
+    register renaming, opcode substitution, or branch tolerance.
+    """
+    reg,ins,outs,rows,catches=code
+    need(reg in (4,5) and ins==2 and outs==3 and not catches and len(rows)==12,
+         "Unexpected onCreate layout")
+    a,b=reg-2,reg-1
+    sdk,limit,dispatcher,callback,enabled=(0,1,0,1,2) if reg==5 else (3,0,3,0,1)
+    activity=b"Lorg/godotengine/godot/GodotActivity;"
+    splash=(b"Landroidx/core/splashscreen/SplashScreen;",b"installSplashScreen",(b"Landroidx/core/splashscreen/SplashScreen;",(b"Landroid/app/Activity;",)))
+    super_create=(activity,b"onCreate",(b"V",(b"Landroid/os/Bundle;",)))
+    get=(APP,b"getOnBackPressedDispatcher",(b"Landroidx/activity/OnBackPressedDispatcher;",()))
+    add=(b"Landroidx/activity/OnBackPressedDispatcher;",b"addCallback",(b"V",(b"Landroidx/lifecycle/LifecycleOwner;",b"Landroidx/activity/OnBackPressedCallback;")))
+    expected=(
+        (0x1071,("methods",splash),a),
+        (0x206f,("methods",super_create),a|(b<<4)),
+        (0x60|(sdk<<8),("fields",(b"Landroid/os/Build$VERSION;",b"SDK_INT",b"I"))),
+        (0x13|(limit<<8),33),
+        (0x34|(sdk<<8)|(limit<<12),15),
+        (0x106e,("methods",get),a),
+        (0x0c|(dispatcher<<8),),
+        (0x22|(callback<<8),("types",CALLBACK)),
+        (0x1012|(enabled<<8),),
+        (0x3070,("methods",CTOR),callback|(a<<4)|(enabled<<8)),
+        (0x306e,("methods",add),dispatcher|(a<<4)|(callback<<8)),
+        (0x000e,),
+    )
+    need(rows==expected,"Unexpected onCreate control flow, registers, references or constants")
+    return ("super-create","SDK_INT>=33","lifecycle-bound enabled callback","return")
+
+def launcher_matches(a,b,modern):
+    x,y=launcher_subset(a),launcher_subset(b)
+    if modern:
+        x["code"][CREATE]=create_flow(x["code"][CREATE])
+        y["code"][CREATE]=create_flow(y["code"][CREATE])
+    return x==y
+
+
 def compare(old_arm,new_arm,old_x86,new_x86):
     need(set(old_arm)==set(new_arm)==set(old_x86)==set(new_x86)==set(IDS)|set(DECL),"Unexpected parser schema")
-    need(launcher_subset(old_arm)==launcher_subset(old_x86),"Stock launcher differs from x86 control")
-    need(launcher_subset(new_arm)==launcher_subset(new_x86),"ARM64 launcher/callback differs from tested x86 code")
+    need(launcher_matches(old_arm,old_x86,False),"Stock launcher differs from x86 control")
+    need(launcher_matches(new_arm,new_x86,True),"ARM64 launcher/callback differs from tested x86 code")
     report={}
     # The x86 compiler used a separate application DEX. New symbolic IDs
     # already present in the release DEX are not additions.
@@ -78,7 +120,8 @@ def compare(old_arm,new_arm,old_x86,new_x86):
     need(new_arm["method_defs"][HANDLE]==1 and new_arm["method_defs"][ACCESS]==4104,"Unexpected callback method flags")
     return {"scope":"DEX035_reference_normalized_declarations_code_and_catches",
             "inventory":report,"unchanged_existing_code_items":len(old_arm["code"])-1,
-            "launcher_code_exact_x86_reference":True,
+            "callback_code_exact_x86_reference":True,"onCreate_control_flow_exact_reference":True,
+            "onCreate_register_allocation":{"arm64":new_arm["code"][CREATE][0],"x86":new_x86["code"][CREATE][0]},
             "expected_changed_method":"GodotApp.onCreate","new_methods":["GodotApp.access$001","GodotApp$1.<init>","GodotApp$1.handleOnBackPressed"],
             "runtime_certified":False,"production_approved":False,
             "limits":["Annotations, encoded static values and debug metadata not compared.",
@@ -104,6 +147,6 @@ def main():
     try:
         r=inspect(a.old_arm,a.new_arm,a.new_arm_sha256,a.old_x86,a.new_x86)
         with a.out.open("x",encoding="utf-8") as f:json.dump(r,f,indent=2);f.write("\n")
-        print("PASS exact ARM64 launcher/callback instructions match tested x86 and all unrelated DEX code is unchanged")
+        print("PASS exact callback code and validated onCreate flow match tested x86; unrelated DEX code unchanged")
     except (OSError,ValueError,IndexError,KeyError,struct.error,zipfile.BadZipFile) as e:p.exit(1,"Back DEX delta blocked: "+str(e)+"\n")
 if __name__=="__main__":main()

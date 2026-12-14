@@ -1,0 +1,52 @@
+name: TARVOKA exact ARM64 AndroidX Back DEX audit
+on:
+  push:
+    branches: [qa/api36-back-dex-equivalence-20261213]
+    paths:
+      - 'tools/audit_android_back_dex_delta.py'
+      - 'tools/test_audit_android_back_dex_delta.py'
+      - '.github/workflows/api36-back-dex-equivalence.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Compare exact archived code without compiling or signing
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/back-dex-report"
+          input="$RUNNER_TEMP/back-dex-input"
+          mkdir -p "$out" "$input"
+          git rev-parse HEAD > "$out/source_commit.txt"
+          python3 tools/test_audit_android_back_dex_delta.py 2>&1 | tee "$out/tests.log"
+          while read -r role id sha commit member; do
+            curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$input/$role.zip"
+            printf '%s  %s\n' "$sha" "$input/$role.zip" | sha256sum -c -
+            unzip -tq "$input/$role.zip"
+            unzip -p "$input/$role.zip" source_commit.txt | grep -Fx "$commit"
+            unzip -p "$input/$role.zip" "$member" > "$input/$role.package"
+          done <<'INPUT'
+          old-arm 16717013273 618d95eb0bce2ec3de73898a20d7cab0eee8c7d169958855ccb221d5d0b09862 aca0065234e6157bb7e2f3067e2c7e8b034aed56 TARVOKA-api36-release-qa.aab
+          new-arm 16718830134 b54ce65f8aa4412d9431b4a5bad5c171cdcdda8eee2ccc2574cc732d6b44c93f 081de3e744a595692efd05018f44920886e4c38c TARVOKA-api36-release-qa.aab
+          old-x86 16715530858 7e9aa2588815702ce28f23b4a95d2afcec72f4bd89ae5651601b7c5ac825ce14 ae2f5804530cfbd92da0ed90f985a38c880b6e1b TARVOKA-playable-emulator-qa.apk
+          new-x86 16717616937 bb9a37733197ce8b7a228c13d66d9bfc7aac3227fa76beab80dbe2ea2a02f0bf de497a6266027be60e29aaee766c40cb16189fda TARVOKA-playable-emulator-qa.apk
+          INPUT
+          python3 tools/audit_android_back_dex_delta.py --old-arm "$input/old-arm.package" --new-arm "$input/new-arm.package" --new-arm-sha256 0096dfc56c36f69c644a3331d8a919f60c78dfd8f12370755f48eb476d26ca86 --old-x86 "$input/old-x86.package" --new-x86 "$input/new-x86.package" --out "$out/back-dex.json"
+          sha256sum tools/audit_android_dex_delta.py tools/audit_android_back_dex_delta.py tools/test_audit_android_back_dex_delta.py .github/workflows/api36-back-dex-equivalence.yml > "$out/source.sha256"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-api36-back-dex-equivalence
+          path: ${{ runner.temp }}/back-dex-report/
+          retention-days: 14
