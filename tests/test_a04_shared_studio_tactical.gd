@@ -261,7 +261,7 @@ func _run()->void:
     check(is_equal_approx(float(studio.get("_yaw")),200.0) and is_equal_approx(actor.rotation_degrees.y,200.0) and is_equal_approx(float(studio.get("_zoom")),1.0),"A04 reset restores forward-quarter view")
     var controller=studio.get("_a04_control")
     var inventory:Control=studio.get("studio_animation_inventory")
-    for action in ["a04_move","a04_attack","a04_impact","a04_lod6","a04_lod8","a04_lod13","damage_0","damage_1","damage_2","damage_3","damage_4","stop"]:
+    for action in ["a04_move","a04_attack","a04_impact","a04_lod6","a04_lod8","a04_lod13","damage_0","damage_1","damage_2","damage_3","damage_4","a04_wreck","stop"]:
         var found:bool=false
         for node in inventory.find_children("*","Button",true,false):
             if node.get_meta("a04_native_action","")==action:
@@ -303,6 +303,21 @@ func _run()->void:
         check(damage_web.get("playback",{}).get("damage")==stage and damage_web.get("smoke")== (5 if stage>=2 else 0) and damage_web.get("flame")== (stage>=3),"Web receipt reflects actual visible damage")
     click(studio,"a04_attack")
     check(not controller.snapshot().get("playing"),"wreck cannot attack")
+    click(studio,"a04_wreck")
+    check(controller.snapshot().get("playing")==true and controller.snapshot().get("action")=="wreck","Studio destruction replay starts")
+    controller.advance(0.6)
+    click(studio,"a04_wreck")
+    var fall:Dictionary=controller.snapshot()
+    var fall_transform:Transform3D=(actor.get_node("Airframe") as Node3D).transform
+    check(fall.get("paused")==true and fall.get("damage")==4,"Studio destruction pauses")
+    click(studio,"a04_lod8")
+    actor=studio.get("model_root")
+    check((actor.get_node("Airframe") as Node3D).transform.is_equal_approx(fall_transform) and controller.snapshot().get("playback_id")==fall.get("playback_id"),"Studio destruction LOD preserves fall")
+    click(studio,"a04_wreck")
+    controller.advance(10.0)
+    check(controller.snapshot().get("completed_id")==fall.get("playback_id") and actor.get_meta("a04_damage")==4,"Studio fall settles D4")
+    click(studio,"a04_lod13")
+    actor=studio.get("model_root")
     click(studio,"damage_0")
     check(actor.get_meta("a04_damage")==0,"studio repair")
     click(studio,"a04_move")
