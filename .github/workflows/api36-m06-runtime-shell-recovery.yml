@@ -1,0 +1,112 @@
+name: TARVOKA immutable M06 runtime shell recovery
+on:
+  push:
+    branches: [qa/api36-m06-runtime-shell-recovery-20261214]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  runtime:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: tactical
+            menu: 'false'
+            artifact: 16809955760
+            archive: 6b4f662ad091333dbf1bb5bc327c9eac2adfcc7da6134188e1ba66e4c4a473d6
+            source: 12089d35dac479dfd7ccda359397281dc0862682
+            tree: cc698a9f216222c613ca6cb9d3bf7f634ea9dcd0
+            apk: 7409aba0e034245fd0168ef7bafc4bc31ec1a08a5c1874aff383772d40c3a643
+            harness: 276513c049cc69fc052e287a032145b5cfaacff4
+          - mode: menus
+            menu: 'true'
+            artifact: 16813166205
+            archive: e60643d9365753537f35715f44d72a62dd3b3f5a19575bb19e733c81ea43f875
+            source: 8018697ab61ee8b5cc7d11a36e2c2024245f623a
+            tree: 2047e8239b6fac5887e4aba87a63d4a8cc97a232
+            apk: 3b4449c171d69aecaa971478e3547a10ae575b13b1dd2e6c14bc870ac0120ca5
+            harness: 444ce076acd88b087918b6bdac55a3108fcba1e6
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    env:
+      TARVOKA_QA_EXPECTED_SDK: '36'
+      TARVOKA_MENU_PROOF: ${{ matrix.menu }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Download and verify the original immutable APK, no rebuild
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ARTIFACT: ${{ matrix.artifact }}
+          ARCHIVE: ${{ matrix.archive }}
+          SOURCE: ${{ matrix.source }}
+          TREE: ${{ matrix.tree }}
+          APK: ${{ matrix.apk }}
+          HARNESS: ${{ matrix.harness }}
+        run: |
+          set -euo pipefail
+          p="$RUNNER_TEMP/m06-safe-apk"
+          d="$RUNNER_TEMP/m06-safe-runtime"
+          mkdir -p "$p" "$d/device"
+          test "$(git hash-object tools/qa/run_m06_safe_runtime.sh)" = e3a5a60699ea17390246bc86d74d3b32f05522b8
+          bash -n tools/qa/run_m06_safe_runtime.sh
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT/zip" -o "$RUNNER_TEMP/original.zip"
+          printf '%s  %s\n' "$ARCHIVE" "$RUNNER_TEMP/original.zip" | sha256sum -c -
+          unzip -tq "$RUNNER_TEMP/original.zip"
+          unzip -q "$RUNNER_TEMP/original.zip" -d "$p"
+          test "$(cat "$p/source_commit.txt")" = "$SOURCE"
+          test "$(cat "$p/source_tree.txt")" = "$TREE"
+          test "$(git rev-parse "$SOURCE^{tree}")" = "$TREE"
+          (cd "$p" && sha256sum -c payload.sha256)
+          printf '%s  %s\n' "$APK" "$p/TARVOKA-playable-emulator-qa.apk" | sha256sum -c -
+          printf '%s  %s\n' bb30e04e0f3e6fef0e516b712611f80a79af57e72bda3dbd1cf8e792ba367cc2 "$p/pending-reference.json" | sha256sum -c -
+          printf '%s  %s\n' 1f244a0e790bed5bdb35c74e99b5100269e8cba9d89425804efdf92504d290d5 "$p/battle-reference.json" | sha256sum -c -
+          git worktree add --detach "$RUNNER_TEMP/certified-harness" "$HARNESS"
+          test "$(git -C "$RUNNER_TEMP/certified-harness" rev-parse HEAD)" = "$HARNESS"
+          cp "$p"/{source_commit.txt,source_tree.txt,payload.sha256,pending-reference.json} "$d/"
+          printf '%s\n' "$HARNESS" > "$d/harness_commit.txt"
+          printf '%s\n' "$ARTIFACT" > "$d/original_artifact.txt"
+          python3 -m pip install Pillow==11.3.0
+          python3 "$RUNNER_TEMP/certified-harness/tools/qa/android_nav_visible_guard.py" --self-test
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - name: Actual Android proof using one strict Bash process
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash tools/qa/run_m06_safe_runtime.sh
+      - name: Independently replay state, bar, geometry and menu proofs
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/m06-safe-runtime"
+          p="$RUNNER_TEMP/m06-safe-apk"
+          h="$RUNNER_TEMP/certified-harness/tools/qa"
+          python3 "$h/audit_android_pending_order.py" "$p/TARVOKA-playable-emulator-qa.apk" "$p/pending-reference.json" "$d/android" --cancel-with-edge --require-trace --expected-sdk 36 | tee "$d/archive-replay.json"
+          python3 "$h/android_nav_visible_guard.py" --replay "$d/android" | tee "$d/nav-visible-replay.json"
+          python3 "$h/audit_android_safe_hud_runtime.py" --root "$d/android" --bars "$d/nav-visible-replay.json" | tee "$d/safe-hud-runtime.json"
+          python3 "$h/android_safe_hud_phase_proof.py" --root "$d/android" | tee "$d/safe-hud-phase-replay.json"
+          python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["status"]=="PASS" and r["phases"]==18 and r["production_approved"] is False' "$d/safe-hud-phase-replay.json"
+          if test "$TARVOKA_MENU_PROOF" = true; then
+            python3 "$h/android_safe_menu_runtime.py" --root "$d/android" | tee "$d/safe-menu-replay.json"
+            python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["status"]=="PASS" and r["route_taps"]==14 and r["home_entries"]==2 and r["unchanged_slots"] is True and r["terminal_log_prefixes_verified"] is True and r["production_approved"] is False' "$d/safe-menu-replay.json"
+          fi
+          (cd "$p" && sha256sum -c payload.sha256)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m06-runtime-shell-recovery-${{ matrix.mode }}
+          path: ${{ runner.temp }}/m06-safe-runtime/
+          if-no-files-found: error
+          retention-days: 14
