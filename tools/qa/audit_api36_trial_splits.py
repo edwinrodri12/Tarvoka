@@ -58,16 +58,21 @@ def expected_payload(aab):
     return assets, libs
 
 
-def manifest_identity(raw):
-    need(len(raw) <= 2**20 and not re.search(br'<!\s*(DOCTYPE|ENTITY)\b',raw,re.I), 'Invalid manifest XML')
+def manifest_identity(raw, *, mode='debug'):
+    need(mode in ('debug','release'), 'Unexpected split mode')
+    package = PKG if mode == 'debug' else 'com.edwinrodri12.tarvoka.releaseqa'
+    need(len(raw) <= 2**20 and b'\0' not in raw and not re.search(br'<!\s*(DOCTYPE|ENTITY)\b',raw,re.I), 'Invalid manifest XML')
     root = ET.fromstring(raw)
-    need(root.tag == 'manifest' and root.get('package') == PKG and root.get(NS+'versionCode') == '1', 'Wrong trial package/version')
+    need(root.tag == 'manifest' and root.get('package') == package and root.get(NS+'versionCode') == '1', 'Wrong trial package/version')
     split = root.get('split','')
     need(not split or re.fullmatch(r'(?:config\.[A-Za-z0-9_]+|installTime(?:\.config\.[A-Za-z0-9_]+)?)',split), 'Unexpected split identity')
     need(root.get('configForSplit','') == ('installTime' if split.startswith('installTime.config.') else ''), 'Incorrect split attachment')
     if not split:
         sdk, app = root.findall('uses-sdk'), root.findall('application')
-        need(len(sdk) == len(app) == 1 and sdk[0].get(NS+'minSdkVersion') == '23' and sdk[0].get(NS+'targetSdkVersion') == '36' and app[0].get(NS+'debuggable') == 'true' and app[0].get(NS+'extractNativeLibs') == 'false', 'Wrong base trial manifest')
+        need(len(sdk) == len(app) == 1 and sdk[0].get(NS+'minSdkVersion') == '23' and sdk[0].get(NS+'targetSdkVersion') == '36' and app[0].get(NS+'debuggable','false') == ('true' if mode == 'debug' else 'false') and app[0].get(NS+'testOnly','false') == 'false' and app[0].get(NS+'extractNativeLibs') == 'false', 'Wrong base trial manifest')
+    if mode == 'release' and not split:
+        from audit_api36_dex_delivery import identity
+        identity(raw,mode)
     return split
 
 
@@ -91,8 +96,10 @@ def elf_offsets(raw, item, data):
     return dict(zip_data_offset=start,load_segments=segments)
 
 
-def collect(aab, apks, selected, manifests, *, pin=PIN):
+def collect(aab, apks, selected, manifests, *, pin=PIN, mode='debug'):
+    need(mode in ('debug','release') and re.fullmatch(r'[0-9a-f]{64}',pin), 'Invalid split mode or pin')
     need(digest(aab.read_bytes()) == pin, 'Wrong experimental AAB digest')
+    need(mode != 'release' or pin != PIN, 'Debug AAB pin not valid for release')
     expected_assets, expected_libs = expected_payload(aab)
     members = {}
     with zipfile.ZipFile(apks) as z:
@@ -106,10 +113,12 @@ def collect(aab, apks, selected, manifests, *, pin=PIN):
     need(1 < len(paths) <= 64 and all(p.is_file() and not p.is_symlink() and p.suffix == '.apk' for p in paths), 'Invalid selected APK inventory')
     need({p.name+'.xml' for p in paths} == {p.name for p in manifests.iterdir()}, 'Manifest receipt inventory differs')
     assets, libs, splits, native_receipts = {}, {}, {}, {}
+    base_apk = None
     for p in paths:
         raw = p.read_bytes(); h = digest(raw)
         need(members.get((p.name,h)) == 1, 'Selected APK is not unique exact set member')
-        split = manifest_identity((manifests/(p.name+'.xml')).read_bytes())
+        split = manifest_identity((manifests/(p.name+'.xml')).read_bytes(),mode=mode)
+        if not split: base_apk = p
         need(split not in splits, 'Duplicate split identity')
         owner = 'installTime' if split.startswith('installTime') else 'base'
         with zipfile.ZipFile(p) as z:
@@ -129,15 +138,21 @@ def collect(aab, apks, selected, manifests, *, pin=PIN):
     need('' in splits and 'installTime' in splits, 'Missing base/installTime master')
     need(assets == expected_assets, 'Selected asset bytes or module ownership differ')
     need(libs == expected_libs, 'Selected native payload differs')
-    return dict(status='PASS',scope='Static disposable debug split payload; not Play or device certification',aab_sha256=pin,apks_sha256=digest(apks.read_bytes()),splits=splits,asset_entries=len(assets),asset_inventory_sha256=digest(json.dumps(assets,sort_keys=True,separators=(',',':')).encode()),native_sha256=libs,native_alignment=native_receipts)
+    extra = {}
+    if mode == 'release':
+        from audit_api36_dex_delivery import compare
+        extra = compare(aab,base_apk,[p for p in paths if p != base_apk])
+    return dict(status='PASS',scope=f'Static disposable {mode} split payload; not Play or device certification',**extra,aab_sha256=pin,apks_sha256=digest(apks.read_bytes()),splits=splits,asset_entries=len(assets),asset_inventory_sha256=digest(json.dumps(assets,sort_keys=True,separators=(',',':')).encode()),native_sha256=libs,native_alignment=native_receipts)
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     for n in ('aab','apks','selected','manifests'):
         p.add_argument(n,type=Path)
+    p.add_argument('--mode',choices=('debug','release'),default='debug')
+    p.add_argument('--aab-sha256',default=PIN)
     a = p.parse_args()
-    print(json.dumps(collect(a.aab,a.apks,a.selected,a.manifests),indent=2))
+    print(json.dumps(collect(a.aab,a.apks,a.selected,a.manifests,pin=a.aab_sha256,mode=a.mode),indent=2))
 
 
 if __name__ == '__main__':
