@@ -1,0 +1,75 @@
+name: TARVOKA command safe layout native comparison (no APK)
+on:
+  push:
+    branches: ['qa/api36-unified-command-safe-layout-20261214']
+    paths:
+      - 'scripts/ui/CommandMenu.gd'
+      - 'tests/test_mobile_safe_command_layout.gd'
+      - '.github/workflows/api36-unified-command-safe-layout.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  geometry:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Download and verify Godot 4.3
+        run: |
+          set -euo pipefail
+          base=https://github.com/godotengine/godot-builds/releases/download/4.3-stable
+          mkdir -p "$RUNNER_TEMP/godot"
+          cd "$RUNNER_TEMP/godot"
+          curl -fsSL --retry 3 "$base/SHA512-SUMS.txt" -o SHA512-SUMS.txt
+          name=Godot_v4.3-stable_linux.x86_64.zip
+          curl -fsSL --retry 3 "$base/$name" -o "$name"
+          awk -v n="$name" '$2==n || $2=="*"n {print $1"  "n}' SHA512-SUMS.txt | sha512sum -c -
+          unzip -q "$name"
+          chmod +x Godot_v4.3-stable_linux.x86_64
+          ./Godot_v4.3-stable_linux.x86_64 --headless --version | grep -F '4.3.stable.official.77dcf97d8'
+      - name: Reproduce original unsafe allocation and verify candidate with same scene and test
+        run: |
+          set -euo pipefail
+          engine="$RUNNER_TEMP/godot/Godot_v4.3-stable_linux.x86_64"
+          out="$RUNNER_TEMP/command-safe"
+          mkdir -p "$out"
+          base=d1424add7fed7a0fb797458dbc6b39fd85157a3f
+          git rev-parse HEAD > "$out/source_commit.txt"
+          printf '%s\n' "$base" > "$out/baseline_commit.txt"
+          git diff --name-only "$base" HEAD > "$out/delta.txt"
+          python3 - "$out" <<'PY'
+          import sys
+          from pathlib import Path
+          assert set((Path(sys.argv[1])/"delta.txt").read_text().splitlines())=={"scripts/ui/CommandMenu.gd","tests/test_mobile_safe_command_layout.gd",".github/workflows/api36-unified-command-safe-layout.yml"}
+          PY
+          src=scripts/ui/CommandMenu.gd
+          cp "$src" "$RUNNER_TEMP/candidate-command.gd"
+          git show "$base:$src" > "$RUNNER_TEMP/legacy-command.gd"
+          test "$(git hash-object "$RUNNER_TEMP/legacy-command.gd")" = 7cdc43fef23dc4914eba2e3225fd7c3efb341b94
+          sha256sum "$RUNNER_TEMP/legacy-command.gd" "$RUNNER_TEMP/candidate-command.gd" tests/test_mobile_safe_command_layout.gd > "$out/source.sha256"
+          trap 'cp "$RUNNER_TEMP/candidate-command.gd" "$src"' EXIT
+          cp "$RUNNER_TEMP/legacy-command.gd" "$src"
+          timeout 600s "$engine" --headless --path . --editor --import --quit 2>&1 | tee "$out/legacy-import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/legacy-import.log"; then exit 1; fi
+          t=tests/test_mobile_safe_command_layout.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 110             --require-receipt "$t" 'PASS exact legacy command tab viewport extends below measured safe rectangle'             "$t" 2>&1 | tee "$out/legacy-command.log"
+          cp "$RUNNER_TEMP/candidate-command.gd" "$src"
+          timeout 300s "$engine" --headless --path . --editor --import --quit 2>&1 | tee "$out/candidate-import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/candidate-import.log"; then exit 1; fi
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 110             --require-receipt "$t" 'PASS command safe content and all four tab viewports; expanded last action reachable'             --require-receipt "$t" 'PASS command safe layout reversible and no double inset; existing resume route preserves board'             "$t" 2>&1 | tee "$out/safe-command.log"
+          t=tests/test_mobile_safe_home_layout.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 110             --require-receipt "$t" 'PASS Main home safe layout preserves viewport, board, navigation and battle state'             "$t" 2>&1 | tee "$out/home-regression.log"
+          t=tests/test_mobile_menu_polish.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 110             --require-receipt "$t" 'PASS mobile menu polish: compact home, authentic commander cards and adaptive faction dossier'             "$t" 2>&1 | tee "$out/menu-regression.log"
+          git diff --exit-code -- "$src"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unified-command-safe-geometry
+          path: ${{ runner.temp }}/command-safe/
+          if-no-files-found: warn
+          retention-days: 14
