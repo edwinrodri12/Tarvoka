@@ -1,0 +1,73 @@
+name: TARVOKA immutable API36 manifest security review
+on:
+  push:
+    branches: ['qa/api36-manifest-security-20261213']
+    paths:
+      - 'tools/audit_api36_manifest.py'
+      - 'tools/test_audit_api36_manifest.py'
+      - '.github/workflows/api36-manifest-security.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: api36-manifest-security
+  cancel-in-progress: true
+jobs:
+  review:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Retrieve immutable successful lab and verify bytes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/manifest-review"
+          input="$RUNNER_TEMP/manifest-input"
+          mkdir -p "$out" "$input"
+          git rev-parse HEAD > "$out/source_commit.txt"
+          sha256sum tools/audit_api36_manifest.py tools/test_audit_api36_manifest.py .github/workflows/api36-manifest-security.yml > "$out/source.sha256"
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16713500972/zip" -o "$input/lab.zip"
+          printf '%s  %s\n' 01be53e6613bd83b33b4ef9eff657bab42ce6adb2c80553376e7ae27c0be9181 "$input/lab.zip" | sha256sum -c -
+          unzip -tq "$input/lab.zip"
+          unzip -q "$input/lab.zip" -d "$input"
+          test "$(tr -d '\r\n' < "$input/source_commit.txt")" = 3511a6809193cc6b8f57a8337776ef6498859328
+          printf '%s  %s\n' a0c22b173504f851f736fd141ba412224b450417dcd9ddc6f1660e28e7439a89 "$input/TARVOKA-api36-lab.aab" 1a2d8d7baa9a00ee0ff07fd2f1a5e89607f5fbd76cad30fa6792c8c77245f7ca "$input/TARVOKA-api36-lab-universal.apk" | sha256sum -c -
+          curl -fsSL --retry 3 https://github.com/google/bundletool/releases/download/1.18.2/bundletool-all-1.18.2.jar -o "$input/bundletool.jar"
+          printf '%s  %s\n' 378b5434cd1378bef6b2bc527b8c7f0ff2584b273830335bce54d6d0813c8584 "$input/bundletool.jar" | sha256sum -c -
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$sdkmanager" ]; then sdkmanager="$(command -v sdkmanager)"; fi
+          if [ ! -x "$ANDROID_HOME/build-tools/36.0.0/aapt" ]; then
+            yes | "$sdkmanager" --licenses >/dev/null || true
+            "$sdkmanager" --install 'build-tools;36.0.0'
+          fi
+      - name: Decode both exact packaged manifests and FileProvider paths
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/manifest-review"
+          input="$RUNNER_TEMP/manifest-input"
+          sdk="$ANDROID_HOME/build-tools/36.0.0"
+          java -jar "$input/bundletool.jar" dump manifest --bundle="$input/TARVOKA-api36-lab.aab" --module=base > "$out/bundle-manifest.xml"
+          java -jar "$input/bundletool.jar" dump manifest --bundle="$input/TARVOKA-api36-lab.aab" --module=installTime > "$out/install-time-manifest.xml"
+          "$sdk/aapt" dump xmltree "$input/TARVOKA-api36-lab-universal.apk" AndroidManifest.xml > "$out/apk-manifest.txt"
+          "$sdk/aapt" dump xmltree "$input/TARVOKA-api36-lab-universal.apk" res/xml/godot_provider_paths.xml > "$out/provider-tree.txt"
+          for name in bundle-manifest.xml install-time-manifest.xml apk-manifest.txt; do cmp "$input/$name" "$out/$name"; done
+          "$sdk/apksigner" verify --verbose "$input/TARVOKA-api36-lab-universal.apk" > "$out/signature.txt"
+          sha256sum -c "$out/source.sha256"
+          TARVOKA_MANIFEST_FIXTURES="$out" python3 tools/test_audit_api36_manifest.py 2>&1 | tee "$out/tests.log"
+          python3 tools/audit_api36_manifest.py --base "$out/bundle-manifest.xml" --pack "$out/install-time-manifest.xml" --apk-tree "$out/apk-manifest.txt" --provider-tree "$out/provider-tree.txt" --profile lab --out "$out/manifest-review.json"
+          printf '%s\n' 'Static evidence only. No installation, release signing, store upload, runtime/privacy certification.' > "$out/limits.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-api36-manifest-security
+          path: ${{ runner.temp }}/manifest-review/
+          if-no-files-found: error
+          retention-days: 14
