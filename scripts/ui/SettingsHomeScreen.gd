@@ -145,7 +145,7 @@ func _ready() -> void:
         sound_levels[key]=slider
         sound_labels[key]=label
         slider.value_changed.connect(_sound_level_changed.bind(key))
-    sound_save_notice=_label(sound_panel,"Volumen aplicado; no se pudo guardar. Intenta cambiarlo de nuevo.",12,Chrome.GOLD)
+    sound_save_notice=_label(sound_panel,"No se pudo guardar. Se conserva el volumen anterior. Intenta de nuevo.",12,Chrome.GOLD)
     sound_save_notice.hide()
     info_panel = PanelContainer.new()
     info_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
