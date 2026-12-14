@@ -1,0 +1,78 @@
+name: TARVOKA M06 M08 native compatibility (QA only)
+on:
+  push:
+    branches: ['qa/m06-m08-native-compatibility-20261214']
+    paths: ['.github/workflows/m06-m08-native-compatibility.yml','tests/test_m06_m08_coexistence.gd','scripts/ui/Battle3DMapView.gd','scripts/ui/BattleTerrain3D.gd','scripts/ui/M0[68]*.gd']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  coexistence:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify unchanged M08 sources and two additive shared merges
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import subprocess
+          from pathlib import Path
+          def get(sha,path):
+              return subprocess.check_output(['git','show',sha+':'+path])
+          for path in ["scripts/ui/M08BattleMotionV1.gd","scripts/ui/M08BattleReceiptsV1.gd","scripts/ui/M08SurfaceDroneV1.gd","tests/test_m08_confirmed_motion_v1.gd","tests/test_m08_live_map_v1.gd","tests/test_m08_tactical_model_v1.gd"]:
+              assert Path(path).read_bytes()==get('025b8b689c8057c0bafe315647aecfd8bddfb413',path)
+          for path in ['scripts/ui/Battle3DMapView.gd','scripts/ui/BattleTerrain3D.gd']:
+              merged=Path(path).read_bytes().splitlines()
+              for sha in ['5d3812828b2393524d32754dcadf9afe75d6a9ea','025b8b689c8057c0bafe315647aecfd8bddfb413']:
+                  iterator=iter(merged)
+                  assert all(any(x==line for x in iterator) for line in get(sha,path).splitlines())
+          print('PASS exact M08 blobs and preserved additive shared code')
+          PY
+      - name: Install Godot and Mesa
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Native regressions and real mixed exchange
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/m06-m08
+          godot=/tmp/Godot_v4.3-stable_linux.x86_64
+          "$godot" --headless --editor --path . --import --quit 2>&1 | tee build/qa/m06-m08/import.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Import failed' build/qa/m06-m08/import.log; then exit 1; fi
+          for script in test_m06_tactical test_m06_confirmed_combat test_m06_live_board test_m06_mixed_naval test_m08_tactical_model_v1 test_m08_confirmed_motion_v1 test_m08_live_map_v1 test_m06_m08_coexistence; do
+            timeout 240s xvfb-run -a -s '-screen 0 1280x800x24' env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/$script.gd" 2>&1 | tee "build/qa/m06-m08/$script.log"
+            grep -F 'PASS ' "build/qa/m06-m08/$script.log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "build/qa/m06-m08/$script.log"; then exit 1; fi
+          done
+          python3 - <<'PY'
+          import hashlib,json,os
+          from pathlib import Path
+          from PIL import Image
+          p=Path('build/qa/m06-m08')
+          r=json.loads((p/'receipt.json').read_text())
+          assert r['source_commit']==os.environ['GITHUB_SHA'] and r['failures']==0
+          assert len(r['cases'])==4 and all(c['commits']==1 for c in r['cases'])
+          expected={f'{role}_{hp}.png' for role in ('submarine','usv') for hp in ('weak','full')}
+          assert {f.name for f in p.glob('*.png')}==expected
+          for name in expected:
+              with Image.open(p/name) as im:
+                  assert im.size==(900,650) and im.format=='PNG'
+          r['frames']={name:hashlib.sha256((p/name).read_bytes()).hexdigest() for name in sorted(expected)}
+          r['m06_base']='5d3812828b2393524d32754dcadf9afe75d6a9ea'
+          r['m08_source']='025b8b689c8057c0bafe315647aecfd8bddfb413'
+          (p/'receipt.json').write_text(json.dumps(r,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m06-m08-native-compatibility
+          path: build/qa/m06-m08/
+          if-no-files-found: error
+          retention-days: 14
