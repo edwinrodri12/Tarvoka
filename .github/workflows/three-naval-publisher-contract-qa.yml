@@ -1,0 +1,37 @@
+name: TARVOKA three naval publisher contract QA
+on:
+  push:
+    branches: [qa/m04-m06-m08-studio-reconciliation-20261214]
+    paths:
+      - '.github/workflows/tarvoka-3d-pages.yml'
+      - '.github/workflows/three-naval-publisher-contract-qa.yml'
+      - 'tools/*m04*'
+      - 'tools/*m06*'
+      - 'tools/*m08*'
+      - 'tools/*guard_webgl_evidence.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install Pillow==11.3.0
+      - run: |
+          set -euo pipefail
+          python -m py_compile tools/prepare_three_naval_preview.py
+          bash -n tools/m06_webgl_gate.sh
+          bash -n tools/shared_studio_navigation.sh
+          bash -n tools/m04_pages.sh
+          node tools/test_m04_studio_overlay.cjs
+          node tools/test_m04_staging.cjs
+          node tools/test_m08_production_menu.cjs
+          node tools/check_m06_studio.cjs --self-test
+          python -m unittest discover -s tools -p 'test_review_guard_webgl_evidence.py'
+          python -c "from pathlib import Path; p=Path('.github/workflows/tarvoka-3d-pages.yml'); assert p.stat().st_size < 512000; print('PASS combined Pages bytes:',p.stat().st_size)"
