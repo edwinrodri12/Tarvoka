@@ -310,7 +310,7 @@ func ambient_fx(actor: Node3D,lod: int,baseline: Vector2i) -> void:
     var smoke:=damage.get_node("Smoke") as Node3D
     var fire:=damage.get_node("Fire") as Node3D
     var ring:=actor.get_node("WaterFX/Disturbance/SurfaceRing") as MeshInstance3D
-    check(smoke.get_child_count()==(3 if lod==13 else 2) and fire.get_child_count()==(2 if lod==13 else 1),"bounded surface damage allocation")
+    check(smoke.get_child_count()==(4 if lod==13 else 2) and fire.get_child_count()==(3 if lod==13 else 1),"bounded surface damage allocation")
     for group in [smoke,fire]:
         var mesh: Mesh=(group.get_child(0) as MeshInstance3D).mesh
         for node in group.get_children():
@@ -324,6 +324,7 @@ func ambient_fx(actor: Node3D,lod: int,baseline: Vector2i) -> void:
                     check(material.shader==Art._fx_shaders[kind] and material.shader.code.contains("ALPHA=") and not material.shader.code.contains("TIME"),"shared deterministic soft shader")
                     var opacity:float=float(material.get_shader_parameter("opacity"))
                     check(opacity>0.0 and opacity<=1.0,"bounded intentional FX opacity")
+                    check(material.shader.code.contains("uniform float phase") and is_equal_approx(float(material.get_shader_parameter("phase")),0.0),"explicit deterministic initial shader phase")
             else:
                 var material:=part.material_override as StandardMaterial3D
                 check(material!=null and material.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"opaque tactical ambient material")
@@ -336,6 +337,9 @@ func ambient_fx(actor: Node3D,lod: int,baseline: Vector2i) -> void:
             for group in [smoke,fire]:
                 for part in group.get_children():
                     check(part.transform.is_finite(),"finite ambient transform")
+                    if lod==13:
+                        var mat:=part.material_override as ShaderMaterial
+                        check(is_equal_approx(float(mat.get_shader_parameter("phase")),phase if group.visible else 0.0),"exact visible/hidden shader phase")
         Art.pose(actor,"attack",phase,0)
         check(not smoke.visible and not fire.visible,"attack does not invent damage")
         if i>0 and i<16:
@@ -354,6 +358,8 @@ func ambient_fx(actor: Node3D,lod: int,baseline: Vector2i) -> void:
     check(counts(actor)==baseline and not smoke.visible and not fire.visible,"D0 no ambient render budget")
     Art.pose(actor,"idle",0.37,3)
     check(puff.transform.is_equal_approx(puff_pose) and flame.transform.is_equal_approx(flame_pose),"deterministic damage FX scrub")
+    if lod==13:
+        check(is_equal_approx(float(puff.material_override.get_shader_parameter("phase")),0.37) and is_equal_approx(float(flame.material_override.get_shader_parameter("phase")),0.37),"deterministic shader scrub")
     Art.pose(actor,"idle",0.0,0)
     check(counts(actor)==baseline,"ambient restoration exact budget")
 

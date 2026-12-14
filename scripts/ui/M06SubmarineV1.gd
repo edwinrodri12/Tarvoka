@@ -1,7 +1,7 @@
 extends RefCounted
 ## Original fictional M06 art candidate, not a tactical unit implementation.
 ## All dimensions are art-space units, with no real vessel specifications.
-const REVISION: String = "1.5.4"
+const REVISION: String = "1.5.5"
 const FLAG: String = "m06_art_revision"
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 static var _meshes: Dictionary = {}
@@ -29,37 +29,58 @@ static func _soft_fx(kind: String,seed: float,opacity: float) -> ShaderMaterial:
 render_mode unshaded, cull_back, depth_draw_never, blend_mix;
 uniform float seed=0.0;
 uniform float opacity=0.75;
+uniform float phase=0.0;
 varying vec3 art_point;
-void vertex(){ art_point=VERTEX; }
+void vertex(){
+    art_point=VERTEX;
+    float rise=smoothstep(-0.48,0.42,VERTEX.z);
+    VERTEX.x+=0.048*rise*sin(6.2831853*phase+seed+7.0*VERTEX.z);
+    VERTEX.y+=0.038*rise*cos(6.2831853*phase+seed-6.0*VERTEX.z);
+}
 void fragment(){
-    float edge=smoothstep(0.02,0.84,abs(dot(normalize(NORMAL),normalize(VIEW))));
-    float cap=smoothstep(-0.52,-0.25,art_point.z)*(1.0-smoothstep(0.26,0.53,art_point.z));
-    float n=0.5+0.5*sin(15.0*art_point.x+seed+3.0*cos(12.0*art_point.z))*cos(13.0*art_point.y-9.0*art_point.z+seed);
-    float broad=0.5+0.5*cos(7.0*art_point.x-6.0*art_point.y+5.0*art_point.z+seed);
-    ALBEDO=mix(vec3(0.17,0.20,0.23),vec3(0.44,0.47,0.49),clamp(0.30*n+0.65*broad,0.0,1.0));
-    ALPHA=opacity*edge*cap*(0.62+0.38*n);
+    float edge=smoothstep(0.02,0.88,abs(dot(normalize(NORMAL),normalize(VIEW))));
+    float cap=smoothstep(-0.52,-0.28,art_point.z)*(1.0-smoothstep(0.20,0.53,art_point.z));
+    float tick=6.2831853*phase;
+    float n=0.5+0.5*sin(14.0*art_point.x+seed+2.3*cos(11.0*art_point.z-tick))*cos(13.0*art_point.y-9.0*art_point.z+seed+tick);
+    float broad=0.5+0.5*cos(7.0*art_point.x-6.0*art_point.y+5.0*art_point.z+seed-tick);
+    float fine=0.5+0.5*cos(29.0*art_point.x+18.0*art_point.y-23.0*art_point.z+seed+tick);
+    float density=clamp(0.38*n+0.52*broad+0.10*fine,0.0,1.0);
+    ALBEDO=mix(vec3(0.12,0.145,0.17),vec3(0.45,0.47,0.49),density);
+    ALPHA=opacity*edge*cap*(0.43+0.57*density);
 }"""
         else:
             shader.code="""shader_type spatial;
 render_mode unshaded, cull_back, depth_draw_never, blend_mix;
 uniform float seed=0.0;
 uniform float opacity=0.95;
+uniform float phase=0.0;
 varying vec3 art_point;
-void vertex(){ art_point=VERTEX; }
+void vertex(){
+    art_point=VERTEX;
+    float tip=smoothstep(-0.32,0.50,VERTEX.z);
+    VERTEX.x+=0.075*tip*sin(6.2831853*phase+seed*3.0+8.0*VERTEX.z);
+    VERTEX.y+=0.055*tip*cos(6.2831853*phase-seed*2.0+6.0*VERTEX.z);
+}
 void fragment(){
     float height=clamp(art_point.z+0.5,0.0,1.0);
-    float edge=smoothstep(0.03,0.70,abs(dot(normalize(NORMAL),normalize(VIEW))));
-    float bands=0.5+0.5*sin(12.0*art_point.x+9.0*art_point.y-18.0*height+seed);
-    vec3 base=mix(vec3(1.0,0.56,0.09),vec3(1.0,0.88,0.37),0.25+0.48*seed+0.18*bands);
-    vec3 tip=vec3(0.93,0.22,0.035);
-    ALBEDO=mix(base,tip,smoothstep(0.25,0.96,height));
-    ALPHA=opacity*edge*(1.0-smoothstep(0.77,1.0,height))*(0.85+0.15*bands);
+    float edge=smoothstep(0.025,0.67,abs(dot(normalize(NORMAL),normalize(VIEW))));
+    float tick=6.2831853*phase;
+    float bands=0.5+0.5*sin(13.0*art_point.x+9.0*art_point.y-20.0*height+seed*3.0+tick);
+    float swirl=0.5+0.5*cos(17.0*art_point.x-11.0*art_point.y+15.0*height+seed*2.0-tick);
+    float heat=clamp(0.72*(1.0-height)+0.24*bands+0.12*swirl,0.0,1.0);
+    vec3 red=vec3(0.88,0.16,0.025);
+    vec3 amber=vec3(1.0,0.49,0.065);
+    vec3 yellow=vec3(1.0,0.94,0.54);
+    ALBEDO=mix(mix(red,amber,smoothstep(0.12,0.60,heat)),yellow,smoothstep(0.56,0.98,heat));
+    float flicker=0.67+0.33*smoothstep(0.12,0.76,0.60*bands+0.40*swirl);
+    ALPHA=opacity*edge*(1.0-smoothstep(0.70,1.0,height))*flicker;
 }"""
         _fx_shaders[kind]=shader
     var material:=ShaderMaterial.new()
     material.shader=_fx_shaders[kind] as Shader
     material.set_shader_parameter("seed",seed)
     material.set_shader_parameter("opacity",opacity)
+    material.set_shader_parameter("phase",0.0)
     return material
 
 # Low-contrast periodic opaque textures. The three treatments are shared
@@ -774,12 +795,13 @@ static func _build_damage_ambient(fx: Node3D,lod: int) -> void:
     core.emission_enabled=true
     core.emission=Color("#ffd077")
     core.emission_energy_multiplier=0.55
-    for i in range(3 if lod==13 else 2):
-        var surface: Material=_soft_fx("smoke",float(i)*1.81,0.90-0.12*i) if lod==13 else (soot if i==0 else ash)
+    for i in range(4 if lod==13 else 2):
+        var surface: Material=_soft_fx("smoke",float(i)*1.81,0.93-0.14*i) if lod==13 else (soot if i==0 else ash)
         _part(smoke,"Puff_%d"%i,smoke_mesh,surface)
     _part(fire,"Outer",flame_mesh,_soft_fx("flame",0.0,0.98) if lod==13 else ember)
     if lod==13:
         _part(fire,"Inner",flame_mesh,_soft_fx("flame",1.0,0.96))
+        _part(fire,"SideLick",flame_mesh,_soft_fx("flame",0.57,0.88))
 
 static func _pose_damage_ambient(fx: Node3D,action: String,t: float,d: int) -> void:
     var smoke:=fx.get_node("Smoke") as Node3D
@@ -791,6 +813,8 @@ static func _pose_damage_ambient(fx: Node3D,action: String,t: float,d: int) -> v
     for group in [smoke,fire]:
         for part in group.get_children():
             part.transform=Transform3D.IDENTITY
+            if part.material_override is ShaderMaterial:
+                part.material_override.set_shader_parameter("phase",t if group.visible else 0.0)
     if not smoke.visible:
         return
     var hero: bool=int(fx.get_parent().get_parent().get_meta("m06_lod",0))==13
@@ -805,10 +829,10 @@ static func _pose_damage_ambient(fx: Node3D,action: String,t: float,d: int) -> v
         if hero:
             # Slight overlap and a continuous rising plume, rather than
             # detached spheres. Source is on the aft deck, away from the sail.
-            size=(0.45+0.15*i)*(1.0+0.085*sin(phase))
-            part.position=Vector3(0.07+0.095*i+0.045*sin(phase),base_height+0.22*i+0.035*cos(phase),0.94+0.10*i)
+            size=(0.41+0.17*i)*(1.0+0.085*sin(phase))
+            part.position=Vector3(0.07+0.085*i+0.045*sin(phase),base_height+0.21*i+0.035*cos(phase),0.94+0.11*i)
             part.rotation=Vector3(-PI*0.5+0.12*cos(phase),0.28*i,0.12*sin(phase))
-            part.scale=Vector3(size,size*0.95,size*1.30)
+            part.scale=Vector3(size,size*0.95,size*1.23)
     if fire.visible:
         for i in range(fire.get_child_count()):
             var part:=fire.get_child(i) as Node3D
@@ -819,9 +843,9 @@ static func _pose_damage_ambient(fx: Node3D,action: String,t: float,d: int) -> v
             if hero:
                 # Overlapping curved licks share a base; fade near the
                 # tips and vary gradient without independent time clocks.
-                part.position=Vector3(-0.08+0.15*i,1.08-0.10*i,0.96+0.08*i)
+                part.position=Vector3(-0.13+0.14*i,1.08-0.07*i,0.96+0.08*i)
                 part.rotation=Vector3(-PI*0.5,0.40+2.1*i,0.16*sin(TAU*t+float(i)))
-                part.scale=Vector3(0.87-0.22*i,0.78-0.20*i,(1.13-0.26*i)*pulse)
+                part.scale=Vector3(0.82-0.16*i,0.75-0.14*i,(1.15-0.20*i)*pulse)
 
 static func build(faction: int=-1,detail: int=13) -> Node3D:
     if faction< -1 or faction>=Style.FACTIONS.size():
