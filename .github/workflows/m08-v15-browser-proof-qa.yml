@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   contract:
     runs-on: ubuntu-latest
@@ -39,3 +40,31 @@ jobs:
           assert.notEqual(identity(m),identity({...m,m08_status:'OTRO'}));
           console.log('PASS M08 actual art SHA and eight digest/status rejections; synthetic host fixtures only');
           NODE
+      - name: Download and verify original production evidence archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/m08-archive/{replay,evidence}
+          for record in \
+            '16786198385 c1268299d99af7d1dad36c3c192a11855da666781176ad175213a1b4fc0c4437 replay' \
+            '16786118603 04a1f53c001972411f8d6ae2c9d96cddd3fd6ff5ff9b7547f8513d71c423b042 evidence'; do
+            read -r id expected name <<<"$record"
+            zip="build/qa/m08-archive/$name.zip"
+            curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$zip"
+            echo "$expected  $zip" | sha256sum -c -
+            unzip -tq "$zip"
+            unzip -q "$zip" -d "build/qa/m08-archive/$name"
+          done
+      - name: Revalidate archived production sources and four actual WebGL PNGs
+        run: |
+          set -euo pipefail
+          npm install --no-save --ignore-scripts pngjs@7.0.0
+          node --check tools/review_m08_production_replay.cjs
+          node tools/review_m08_production_replay.cjs build/qa/m08-archive/replay build/qa/m08-archive/evidence | tee build/qa/m08-archive/verification.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-m08-production-archive-audit
+          path: build/qa/m08-archive/verification.json
+          if-no-files-found: error
+          retention-days: 14
