@@ -86,21 +86,23 @@ def unchanged(out,name,expected):
 
 
 def validate_startup(evidence,expected_sdk='33'):
-    startup_proof.validate_startup(evidence,qa.PKG,qa.expected_qa_sdk(expected_sdk))
+    startup_proof.validate_startup(evidence,qa.PKG,expected_sdk)
 
 
 def settle_install(out,expected_sdk='33'):
-    return startup_proof.settle_install(out,qa.PKG,qa.adb,qa.string,time.sleep,qa.expected_qa_sdk(expected_sdk))
+    return startup_proof.settle_install(out,qa.PKG,qa.adb,qa.string,time.sleep,expected_sdk)
 
 
-def run(apk,reference,out,*,cancel_with_back=False,edge=False):
+def run(apk,reference,out,*,cancel_with_back=False,edge=False,expected_sdk="33"):
+    qa.require(expected_sdk in ("33","36"),"Invalid expected QA SDK")
+    qa.require(not edge or expected_sdk=="36","Edge trial requires exact API36 opt-in")
     action_contract=back_action.contract(len(POINTS),cancel_with_back,edge=edge)
     ref=load_reference(reference)
     out.mkdir(parents=True,exist_ok=False)
     qemu=[qa.string("shell","getprop",p) for p in ("ro.kernel.qemu","ro.boot.qemu")]
     abis=qa.string("shell","getprop","ro.product.cpu.abilist")
     sdk=qa.string("shell","getprop","ro.build.version.sdk")
-    qa.require("1" in qemu and "x86_64" in abis.split(",") and sdk==qa.expected_qa_sdk(),"Refusing non-QA emulator")
+    qa.require("1" in qemu and "x86_64" in abis.split(",") and sdk==expected_sdk,"Refusing non-QA emulator")
     packages=qa.string("shell","pm","list","packages",qa.PKG)
     qa.require("package:"+qa.PKG not in packages.splitlines(),"Refusing existing package")
     device=dict(qemu=qemu,abis=abis,sdk=sdk,initial_packages=packages)
@@ -266,9 +268,10 @@ def main():
     mode=p.add_mutually_exclusive_group()
     mode.add_argument("--cancel-with-back",action="store_true",help="Replace only the cancellation touch with KEYCODE_BACK")
     mode.add_argument("--cancel-with-edge",action="store_true",help="One exact system edge swipe on isolated API36 emulator")
+    p.add_argument("--expected-sdk",choices=("33","36"),default="33")
     args=p.parse_args()
     try:
-        run(args.apk,args.reference,args.out,cancel_with_back=args.cancel_with_back or args.cancel_with_edge,edge=args.cancel_with_edge)
+        run(args.apk,args.reference,args.out,cancel_with_back=args.cancel_with_back or args.cancel_with_edge,edge=args.cancel_with_edge,expected_sdk=args.expected_sdk)
     except (OSError,ValueError,RuntimeError,subprocess.SubprocessError,KeyError,TypeError) as exc:
         p.exit(1,"Pending-order trial failed: "+str(exc)+"\n")
 
