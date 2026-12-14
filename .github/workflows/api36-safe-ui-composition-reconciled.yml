@@ -1,0 +1,71 @@
+name: TARVOKA M06 reconciled Home Command and Back composition
+on:
+  push:
+    branches: ['qa/api36-safe-insets-installer-atomic-20261214']
+    paths:
+      - 'tests/test_mobile_safe_menu_command_composition.gd'
+      - '.github/workflows/api36-safe-ui-composition-reconciled.yml'
+permissions:
+  contents: read
+jobs:
+  geometry:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify composition-only delta
+        run: |
+          set -euo pipefail
+          git diff --name-only 96bf150813169a1d48a1b3994dd1c6a5125042d4 HEAD | sort > "$RUNNER_TEMP/actual"
+          printf '%s\n' '.github/workflows/api36-safe-ui-composition-reconciled.yml' tests/test_mobile_safe_menu_command_composition.gd | sort | cmp - "$RUNNER_TEMP/actual"
+          test "$(git hash-object scripts/ui/Main.gd)" = b7a042c720e4f7fe283a2bfbf82ec82f62aa46d8
+          test "$(git hash-object scripts/ui/CommandMenu.gd)" = 4503714b38df25b607bbb765450cd2f7d6bd4a1f
+          test "$(git hash-object tools/install_android_safe_insets_lab.py)" = 3861b68342f5d6b526da38550a7804724c86fd0b
+      - name: Download verified Godot 4.3
+        run: |
+          set -euo pipefail
+          base=https://github.com/godotengine/godot-builds/releases/download/4.3-stable
+          mkdir -p "$RUNNER_TEMP/godot"
+          cd "$RUNNER_TEMP/godot"
+          curl -fsSL --retry 3 "$base/SHA512-SUMS.txt" -o SHA512-SUMS.txt
+          name=Godot_v4.3-stable_linux.x86_64.zip
+          curl -fsSL --retry 3 "$base/$name" -o "$name"
+          awk -v n="$name" '$2==n || $2=="*"n {print $1"  "n}' SHA512-SUMS.txt | sha512sum -c -
+          unzip -q "$name"
+          chmod +x Godot_v4.3-stable_linux.x86_64
+          ./Godot_v4.3-stable_linux.x86_64 --headless --version | grep -F '4.3.stable.official.77dcf97d8'
+      - name: Run actual combined native routes and preserve prior regressions
+        run: |
+          set -euo pipefail
+          g="$RUNNER_TEMP/godot/Godot_v4.3-stable_linux.x86_64"
+          d="$RUNNER_TEMP/composition-evidence"
+          mkdir -p "$d"
+          timeout 600s "$g" --headless --path . --editor --import --quit 2>&1 | tee "$d/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$d/import.log"; then exit 1; fi
+          t=tests/test_official_brand_menus.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$g" --timeout 150 --require-receipt "$t" 'PASS Android Back routing: one deferred navigation, cancel-only modals, unchanged battle and save bytes' --require-receipt "$t" 'PASS command center layering: tactical controls behind command, battle state/process preserved' "$t" 2>&1 | tee "$d/back.log"
+          t=tests/test_mobile_safe_menu_command_composition.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$g" --timeout 150 --require-receipt "$t" 'PASS composed Home and Command safe areas retain separate style owners, exclusive routes and unchanged battle' --require-receipt "$t" 'PASS composed command and Home dialogs consume Back before navigation across three inset transitions' "$t" 2>&1 | tee "$d/composition.log"
+          t=tests/test_mobile_safe_menu_content.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$g" --timeout 150 --require-receipt "$t" 'PASS real safe menu transitions retain exactly one opaque screen' --require-receipt "$t" 'PASS stable viewport margins ignore all six transient root allocations' "$t" 2>&1 | tee "$d/menu.log"
+          t=tests/test_mobile_safe_command_content.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$g" --timeout 150 --require-receipt "$t" 'PASS safe command center four live tabs fit bottom and asymmetric cutout without changing battle or pending authority' --require-receipt "$t" 'PASS safe command reopen and clear restore original style and preserve live board authority' "$t" 2>&1 | tee "$d/command.log"
+          t=tests/test_mobile_safe_embedded_dialogs.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$g" --timeout 150 --require-receipt "$t" 'PASS fifth embedded Home exit dialog fits safe area and system Back cancels without quitting' "$t" 2>&1 | tee "$d/dialogs.log"
+          t=tests/test_mobile_safe_hud_geometry.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$g" --timeout 150 --require-receipt "$t" 'PASS Main real compact HUD safe rectangle with board margins and unchanged battle' "$t" 2>&1 | tee "$d/hud.log"
+          t=tests/test_mobile_safe_inspection_layout.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$g" --timeout 150 --require-receipt "$t" 'PASS live 3D inspection cards and camera shortcuts fit safe rect without resizing map or changing battle' "$t" 2>&1 | tee "$d/inspection.log"
+          git rev-parse HEAD > "$d/source_commit.txt"
+          sha256sum scripts/ui/{Main,HomeMenu,CommandMenu,MenuSafeLayout,EmbeddedDialogSafeLayout}.gd tests/test_mobile_safe_menu_command_composition.gd > "$d/source.sha256"
+          printf '%s\n' 'Native Godot only. No emulator or physical Android claim.' > "$d/limits.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api36-safe-ui-composition-reconciled
+          path: ${{ runner.temp }}/composition-evidence/
+          if-no-files-found: warn
+          retention-days: 14
