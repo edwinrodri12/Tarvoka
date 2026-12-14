@@ -1,9 +1,9 @@
-name: TARVOKA M08 waterline corrected shared motion QA
+name: TARVOKA M08 V1.6 isolated shared motion QA
 # QA-only assembly derived from the successful M08 preview. Never merge
 # this generated snapshot or deploy Pages. Keep all original assembly checks.
 on:
   push:
-    branches: [qa/m08-waterline-browser-20261214]
+    branches: [qa/m08-v16-shared-webgl-20261214]
     paths:
       - '.github/workflows/three-naval-shared-preview-qa.yml'
       - 'tools/prepare_m08_motion_observer.cjs'
@@ -12,7 +12,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: tarvoka-m08-waterline-browser-20261214
+  group: tarvoka-m08-v16-shared-webgl-20261214
   cancel-in-progress: true
 jobs:
   preview:
@@ -662,6 +662,8 @@ jobs:
             done
             node hq-android-v15/tools/prepare_m07_v16_studio_overlay.cjs scripts/ui/CampUnifiedStudioAdapterV1.gd /tmp/tarvoka-m07-v16-host.gd.txt
             cp /tmp/tarvoka-m07-v16-host.gd.txt scripts/ui/CampUnifiedStudioAdapterV1.gd
+            # Pin the isolated polish art and the previously approved waterline adapters.
+            test "$(git -C hq-android-v15 hash-object scripts/ui/M08SurfaceDroneV1.gd)" = b301753080f1b0a599dd99ece92fdc4f90f6e9c5
             # Waterline fix exactly matches the reconciled production candidate.
             test "$(git -C hq-android-v15 hash-object scripts/ui/M08StudioFrameV1.gd)" = 6fded5aac4a0e1a31b44ff798f5cb0bd88a76074
             test "$(git -C hq-android-v15 hash-object tools/prepare_m08_studio_overlay.cjs)" = 82ec2a7baa191d387ef33019cff556a280444628
@@ -2029,7 +2031,8 @@ jobs:
                   v[host]=observer['instrumented_sha256']
                   maps.append(k)
           assert {'m08_sources_sha256','m07_inspection_sources_sha256','m04_sources_sha256'}<=set(maps)
-          assert r['m08_sources_sha256']['scripts/ui/M08SurfaceDroneV1.gd']==sha('scripts/ui/M08SurfaceDroneV1.gd')=='406a575b7578c67d663230bacaa02e517ef2c33576e24faba0b88c59d0a41803'
+          assert r['m08_sources_sha256']['scripts/ui/M08SurfaceDroneV1.gd']==sha('scripts/ui/M08SurfaceDroneV1.gd')
+          r['m08_polish_candidate']='1.6'
           assert r['m08_sources_sha256']['scripts/ui/M08StudioControlsV1.gd']==sha('scripts/ui/M08StudioControlsV1.gd')=='6b1f59f4b655ad4ceb3bc89664064d19d94267bb5a5bcf3f027841bdc6711961'
           observer['scope']='isolated-qa-not-deployable'
           r['m08_motion_observer']=observer
@@ -2055,12 +2058,13 @@ jobs:
             if curl -fsS http://127.0.0.1:8127/studio-version.json >/dev/null; then break; fi
             sleep 1
           done
-          EXPECTED_SOURCE="$GITHUB_SHA" node /tmp/tarvoka-m08-tools/check_m08_motion_observer.cjs build/web "$out" 2>&1 | tee "$out/browser.log"
+          test "$(git hash-object scripts/ui/M08SurfaceDroneV1.gd)" = b301753080f1b0a599dd99ece92fdc4f90f6e9c5
+          EXPECTED_ART_SHA="$(sha256sum scripts/ui/M08SurfaceDroneV1.gd | cut -d' ' -f1)" EXPECTED_SOURCE="$GITHUB_SHA" node /tmp/tarvoka-m08-tools/check_m08_motion_observer.cjs build/web "$out" 2>&1 | tee "$out/browser.log"
           test -s "$out/receipt.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: tarvoka-m08-waterline-motion-evidence
+          name: tarvoka-m08-v16-shared-motion-evidence
           path: |
             build/qa/m08-shared/
             build/qa/m08-motion-observer/
@@ -2072,7 +2076,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: tarvoka-m08-waterline-motion-preview
+          name: tarvoka-m08-v16-shared-motion-preview
           path: build/web/
           if-no-files-found: warn
           retention-days: 7
