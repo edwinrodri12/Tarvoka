@@ -33,7 +33,7 @@ static func public_actor(scene: Node3D, id: String) -> Node3D:
     if not is_instance_valid(scene) or id.is_empty():
         return null
     var actor := scene.get_node_or_null(NodePath("Unidad3D_"+id)) as Node3D
-    if not Art.has_model(actor) or actor.is_queued_for_deletion() or not public_cell(scene,actor.get_meta("cell",null)):
+    if not Art.has_model(actor) or actor.is_queued_for_deletion() or not actor.visible or not public_cell(scene,actor.get_meta("cell",null)):
         return null
     return actor
 
