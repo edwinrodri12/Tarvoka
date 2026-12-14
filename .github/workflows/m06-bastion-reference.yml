@@ -1,0 +1,58 @@
+name: TARVOKA M06 equal framing Bastion reference
+on:
+  push:
+    branches: ['qa/m06-bastion-reference-20261214']
+    paths: ['.github/workflows/m06-bastion-reference.yml','tests/test_m06_bastion_reference.gd','scripts/ui/M06SubmarineV1.gd']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot and Mesa
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Compare authored native models in identical lighting
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/m06-bastion
+          godot=/tmp/Godot_v4.3-stable_linux.x86_64
+          "$godot" --headless --editor --path . --import --quit 2>&1 | tee build/qa/m06-bastion/import.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Import failed' build/qa/m06-bastion/import.log; then exit 1; fi
+          timeout 240s xvfb-run -a -s '-screen 0 1280x800x24' env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m06_bastion_reference.gd 2>&1 | tee build/qa/m06-bastion/reference.log
+          grep -F 'PASS M06 Bastion comparison:' build/qa/m06-bastion/reference.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/m06-bastion/reference.log; then exit 1; fi
+          python3 - <<'PY'
+          import hashlib,json,os
+          from pathlib import Path
+          from PIL import Image
+          p=Path('build/qa/m06-bastion')
+          r=json.loads((p/'comparison.json').read_text())
+          assert r['source_commit']==os.environ['GITHUB_SHA'] and r['revision']=='1.5.1' and r['failures']==0
+          expected={f'{role}_D{d}_{i}.png' for role in ('bastion','m06') for d in (0,3) for i in range(3)}
+          assert {x.name for x in p.glob('*.png')}==expected
+          for k,v in r['models'].items():
+              assert v['visible_meshes']>0 and v['triangles']>0
+              assert len(v['detail_frame'])==3 and all(abs(f['coverage']-.8)<.001 for f in v['detail_frame'])
+          for name in expected:
+              with Image.open(p/name) as im:
+                  assert im.format=='PNG' and im.size==(1000,750)
+          r['frames']={n:hashlib.sha256((p/n).read_bytes()).hexdigest() for n in sorted(expected)}
+          r['release_approved']=False
+          (p/'receipt.json').write_text(json.dumps(r,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m06-bastion-reference
+          path: build/qa/m06-bastion/
+          if-no-files-found: error
+          retention-days: 14
