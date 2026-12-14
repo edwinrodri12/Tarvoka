@@ -104,6 +104,7 @@ var compact_compare_panel: Control
 var _destination_comparison_snapshot: Dictionary = {}
 var home_menu: Control
 var _menu_safe_viewport := Rect2()
+var _menu_safe_canvas := Rect2()
 var _menu_safe_poll_remaining := 0.0
 var _menu_safe_plugin: Object
 var _menu_safe_last_receipt := ""
@@ -1939,6 +1940,10 @@ func _on_viewport_resized() -> void:
     # battlefield off screen after rotating Android or resizing a window.
     var previous_center: Vector2i = board.screen_cell(board.size * 0.5) if board != null else Vector2i(-1,-1)
     layout_for_size(get_viewport_rect().size)
+    if _menu_safe_viewport.has_area():
+        _menu_safe_poll_remaining = 0.0
+        _menu_safe_last_receipt = ""
+        call_deferred("_apply_cached_safe_menus")
     if board != null:
         if board.map_dimensions().x <= 12 and board.map_dimensions().y <= 10:
             call_deferred("_frame_camera_after_layout")
@@ -2737,12 +2742,17 @@ func _poll_menu_safe_area() -> void:
             return
         _menu_safe_plugin = Engine.get_singleton("TarvokaSafeInsets")
     var raw: String = str(_menu_safe_plugin.call("requestSnapshot"))
-    var decoded: Dictionary = MenuSafeRect.decode_android_snapshot(raw,get_viewport_rect())
+    var decoded: Dictionary = MenuSafeRect.decode_canvas_snapshot(raw,get_viewport_rect())
     if not decoded.is_empty() and apply_safe_menu_viewport_rect(decoded["logical_safe"]):
         call_deferred("_emit_safe_menu_geometry",raw)
 
 func _emit_safe_menu_geometry(raw: String) -> void:
-    if not _menu_safe_viewport.has_area() or main_layout.visible:
+    if not _menu_safe_viewport.has_area() or main_layout.visible or _menu_safe_canvas != get_viewport_rect():
+        return
+    # A deferred receipt may run after a newer sample or viewport resize.
+    # Never label provisional/rebased or superseded geometry as measured.
+    var measured: Dictionary = MenuSafeRect.decode_canvas_snapshot(raw,get_viewport_rect())
+    if measured.is_empty() or not _menu_safe_viewport.is_equal_approx(measured["logical_safe"]):
         return
     var ids: Array[String] = ["home","settings","credits","story","saves","skirmish","factions","arsenal"]
     var screens: Array = _opaque_navigation_screens()
@@ -2793,6 +2803,7 @@ func apply_safe_menu_viewport_rect(safe: Rect2) -> bool:
     if not viewport.grow(0.01).encloses(safe) or safe.size.x < 560.0 or safe.size.y < 280.0:
         return false
     _menu_safe_viewport = safe
+    _menu_safe_canvas = viewport
     return _apply_cached_safe_menus()
 
 func _on_safe_command_visibility() -> void:
@@ -2856,6 +2867,14 @@ func _safe_content_screens() -> Array:
 func _apply_cached_safe_menus() -> bool:
     if not _menu_safe_viewport.has_area():
         return false
+    var viewport: Rect2 = get_viewport_rect()
+    if _menu_safe_canvas != viewport:
+        var provisional: Rect2 = MenuSafeRect.rebase_logical(_menu_safe_viewport,_menu_safe_canvas,viewport)
+        if provisional.size.x < 560.0 or provisional.size.y < 280.0:
+            return false # Wait for compatible native geometry; do not apply old absolute coordinates.
+        _menu_safe_viewport = provisional
+        _menu_safe_canvas = viewport
+        _menu_safe_last_receipt = ""
     var found := false
     var valid := true
     for screen in _safe_content_screens():
@@ -2878,6 +2897,8 @@ func _apply_cached_safe_menus() -> bool:
 
 func clear_safe_menu_viewport_rect() -> void:
     _menu_safe_viewport = Rect2()
+    _menu_safe_canvas = Rect2()
+    _menu_safe_last_receipt = ""
     for screen in _opaque_navigation_screens():
         if is_instance_valid(screen):
             MenuSafeLayout.clear(screen)
