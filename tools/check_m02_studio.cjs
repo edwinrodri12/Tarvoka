@@ -16,6 +16,37 @@ const center=(r,b)=>({x:b.x+(r[0]+r[2])*b.width/2,y:b.y+(r[1]+r[3])*b.height/2})
 const inside=r=>valid(r)&&r.every(v=>v>=-0.001&&v<=1.001);
 const clipped=r=>valid(r)?[Math.max(0,r[0]),Math.max(0,r[1]),Math.min(1,r[2]),Math.min(1,r[3])]:[];
 async function state(page){return page.evaluate(()=>window.__tarvokaM02Entry);}
+// Record the native publisher's existing snapshots synchronously, including
+// transient poses emitted before Playwright receives the gesture acknowledgement.
+// No game action, additional pose, audio operation or altered timing.
+function observeNativeHistory(){
+  let value,overflow=false;const rows=[];
+  Object.defineProperty(window,'__tarvokaM02Entry',{
+    configurable:true,enumerable:true,get:()=>value,
+    set:s=>{
+      value=s;
+      if(!s||!Number.isSafeInteger(s.last?.serial))return;
+      if(rows.length>=4096){overflow=true;return;}
+      rows.push({ms:Date.now(),serial:s.last.serial,action:s.last.action,
+        actor:s.actor,stage:s.stage,lod:s.lod,playing:s.playing,
+        wake:s.wake,attack:s.attack,impact:s.impact,foam:s.foam});
+    }
+  });
+  window.__tarvokaM02History=()=>({rows:rows.slice(),overflow});
+}
+function phaseMatches(row,action){
+  return row.playing===true&&(action==='move'?row.wake===true:
+    action==='attack'?row.attack===true:action==='impact'?row.foam===true&&row.impact===true:false);
+}
+function nativeActionHistory(history,tap,completed,action,actor){
+  assert(history&&!history.overflow&&Array.isArray(history.rows),'native history unavailable or overflow');
+  const rows=history.rows.filter(r=>r.serial===tap.after.serial&&r.action===tap.key&&r.ms>=tap.dispatch_ms&&r.ms<=completed);
+  assert(rows.length>0&&rows.every((r,i)=>Number.isSafeInteger(r.ms)&&(!i||r.ms>=rows[i-1].ms)&&r.actor===actor&&r.stage===tap.stage&&r.lod===tap.lod&&['playing','wake','attack','impact','foam'].every(k=>typeof r[k]==='boolean')),'invalid native action history');
+  const first=rows.findIndex(r=>phaseMatches(r,action));
+  assert(first>=0,'native transient phase never published for '+action);
+  assert(rows.slice(first+1).some(r=>r.playing===false),'native action did not complete after observed phase');
+  return rows;
+}
 async function wait(page,predicate){try{await page.waitForFunction(predicate,null,{timeout:15000});return state(page);}catch(error){await saveFailure(page,'wait',String(predicate));throw error;}}
 // The fixed HTML version badge and catalog links can cover a visible
 // Godot control. Do not hide the overlay or synthesize a native action:
@@ -173,7 +204,7 @@ function selectActionFrame(candidates,baseline,dispatch,completed){
 // Observe browser compositor frames before a real gesture; never pause or
 // change game animation speed. The native acknowledgement binds the time
 // window and only a frame actually emitted inside that window can qualify.
-async function captureAction(page,cdp,alias,action,key,touch,predicate){
+async function captureAction(page,cdp,alias,action,key,touch){
   const baseline=rasterEvidence.get(alias+'-idle');assert(baseline,'missing idle raster');
   const s=await state(page),b=await page.locator('#canvas').boundingBox();
   const candidates=[];const faults=[];let overflow=false,dispatch=null;
@@ -193,8 +224,12 @@ async function captureAction(page,cdp,alias,action,key,touch,predicate){
     tap=await tapNative(page,cdp,key,touch,ms=>{
       dispatch=ms;candidates.length=0;overflow=false;
     });
-    await wait(page,predicate);
-    await wait(page,()=>window.__tarvokaM02Entry?.playing===false);
+    // The pulse may already have ended before tapNative returns. Wait
+    // for the exact acknowledged serial to finish, not a future live pulse.
+    await page.waitForFunction(({serial,key})=>{
+      const s=window.__tarvokaM02Entry;
+      return s?.last?.serial===serial&&s.last.action===key&&s.playing===false;
+    },{serial:tap.after.serial,key},{timeout:15000});
     completed=Date.now();
   }finally{
     await cdp.send('Page.stopScreencast');cdp.off('Page.screencastFrame',receive);
@@ -204,15 +239,29 @@ async function captureAction(page,cdp,alias,action,key,touch,predicate){
   const decoded=eligible.map(f=>({...f,...decodeFrame(f.bytes,s,b)}));
   const name=alias+'-'+action;
   fs.writeFileSync(path.join(out,name+'-compositor.json'),JSON.stringify({dispatch_ms:tap.dispatch_ms,ack_ms:tap.ack_ms,completed_ms:completed,serial:tap.after.serial,frames:decoded.map(f=>({ms:f.ms,frame:f.receipt.frame,...rasterChange(baseline,f.raster)}))},null,2));
+  const history=await page.evaluate(()=>window.__tarvokaM02History?.());
+  const historyPath=path.join(out,name+'-native-history.json');
+  fs.writeFileSync(historyPath,JSON.stringify({dispatch_ms:tap.dispatch_ms,completed_ms:completed,serial:tap.after.serial,history},null,2));
+  const nativeRows=nativeActionHistory(history,tap,completed,action,s.actor);
   const selected=selectActionFrame(decoded,baseline,tap.dispatch_ms,completed);
   fs.writeFileSync(path.join(out,name+'.png'),selected.bytes);rasterEvidence.set(name,selected.raster);
-  return {...selected.receipt,compositor:{ms:selected.ms,dispatch_ms:tap.dispatch_ms,ack_ms:tap.ack_ms,completed_ms:completed,serial:tap.after.serial,candidate_count:selected.candidate_count}};
+  return {...selected.receipt,native_history_sha256:hash(fs.readFileSync(historyPath)),native_phase_samples:nativeRows.filter(r=>phaseMatches(r,action)).length,compositor:{ms:selected.ms,dispatch_ms:tap.dispatch_ms,ack_ms:tap.ack_ms,completed_ms:completed,serial:tap.after.serial,candidate_count:selected.candidate_count}};
 }
 function rasterSelfTest(){
   const frame=(width=10,height=10,x=0,y=0)=>({width,height,crop:[x,y,x+width,y+height],bytes:Buffer.alloc(width*height*4)});
   const a=frame(),b=frame();
   let passed=0;
   const check=(label,fn)=>{fn();passed++;console.log('PASS '+label);};
+  const tap={dispatch_ms:100,ack_ms:500,after:{serial:3},key:'m02_impact',stage:0,lod:13};
+  const phase={ms:130,serial:3,action:'m02_impact',actor:'boat',stage:0,lod:13,playing:true,wake:false,attack:false,impact:true,foam:true};
+  const rest={...phase,ms:200,playing:false,impact:false,foam:false};
+  const history={overflow:false,rows:[phase,rest]};
+  check('retained native impact before delayed gesture acknowledgement',()=>assert.equal(nativeActionHistory(history,tap,600,'impact','boat').length,2));
+  check('native phase cannot be borrowed from earlier serial',()=>assert.throws(()=>nativeActionHistory({...history,rows:[{...phase,serial:2},rest]},tap,600,'impact','boat'),/never published/));
+  check('native phase requires both impact and foam',()=>assert.throws(()=>nativeActionHistory({...history,rows:[{...phase,foam:false},rest]},tap,600,'impact','boat'),/never published/));
+  check('native phase must be followed by actual completion',()=>assert.throws(()=>nativeActionHistory({...history,rows:[phase]},tap,600,'impact','boat'),/did not complete/));
+  check('native phase from wrong actor rejected',()=>assert.throws(()=>nativeActionHistory({...history,rows:[{...phase,actor:'other'},rest]},tap,600,'impact','boat'),/invalid native/));
+  check('overflowed native history rejected',()=>assert.throws(()=>nativeActionHistory({...history,overflow:true},tap,600,'impact','boat'),/overflow/));
   check('identical RGB',()=>assert.deepEqual(rasterChange(a,b),{changed_pixels:0,warm_changed_pixels:0}));
   b.bytes[0]=11;
   check('delta 11 ignored',()=>assert.equal(rasterChange(a,b).changed_pixels,0));
@@ -290,6 +339,7 @@ else (async()=>{
       page.on('pageerror',e=>errors.push(String(e)));
       page.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render/.test(m.text()))errors.push(m.text());});
       await page.addInitScript(observeA08Canvas);
+      await page.addInitScript(observeNativeHistory);
       await page.addInitScript(WorkletProbe.installStudioWorkletProbe,WorkletProbe.meterSource());
       const cdp=await page.context().newCDPSession(page);
       const transfers=await watchA08Packages(cdp,manifest.source_commit,manifest.bundle_sha256,base);
@@ -326,10 +376,10 @@ else (async()=>{
       await audioBegin();await page.waitForTimeout(450);await audioEnd('idle',false);
       // Keep both independent diagnostics even if one fails. A failed action
       // still fails the gate; partial audio evidence cannot certify the action.
-      async function measureAction(label,key,predicate){
+      async function measureAction(label,key){
         await audioBegin();
         const failures=[];
-        try{frames[label]=await captureAction(page,cdp,alias,label,key,touch,predicate);}
+        try{frames[label]=await captureAction(page,cdp,alias,label,key,touch);}
         catch(error){failures.push('visual: '+String(error));}
         try{await page.waitForTimeout(250);await audioEnd(label,true);}
         catch(error){failures.push('audio: '+String(error));}
@@ -338,10 +388,10 @@ else (async()=>{
           throw Error(label+' evidence gate failed: '+failures.join(' | '));
         }
       }
-      await measureAction('move','m02_move',()=>window.__tarvokaM02Entry?.wake===true);
+      await measureAction('move','m02_move');
       await page.waitForTimeout(400);await audioBegin();await page.waitForTimeout(450);await audioEnd('move-completed',false);
-      await measureAction('attack','m02_attack',()=>window.__tarvokaM02Entry?.attack===true);
-      await measureAction('impact','m02_impact',()=>window.__tarvokaM02Entry?.foam===true&&window.__tarvokaM02Entry?.impact===true);
+      await measureAction('attack','m02_attack');
+      await measureAction('impact','m02_impact');
       if(audioOnly){
         // Certify the same native rendered actions and exact bundle before
         // unrelated long-running art checks. Never substitute this receipt
