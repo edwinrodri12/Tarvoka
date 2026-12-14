@@ -1,0 +1,153 @@
+name: TARVOKA full M06 safe UI Back HUD and naval regression
+on:
+  push:
+    branches: [qa/api36-safe-ui-naval-regression-m06-20261214]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  geometry:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Pin exact approved production parent and naval archive
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          test "$(git diff --name-only 571731d9b510ff972616cd3faa3f224f6c58d314 HEAD)" = .github/workflows/api36-safe-ui-naval-regression-m06.yml
+          git diff --exit-code 571731d9b510ff972616cd3faa3f224f6c58d314 HEAD -- scripts scenes assets tests tools project.godot export_presets.cfg
+          mkdir -p "$RUNNER_TEMP/safe-evidence"
+          printf '%s\n' 571731d9b510ff972616cd3faa3f224f6c58d314 > "$RUNNER_TEMP/safe-evidence/production_parent.txt"
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16806630742/zip" -o "$RUNNER_TEMP/naval-baseline.zip"
+          printf '%s  %s\n' 97cd434986ac5eb7146fdb4f1a36a4771d27c23d44a7ff2a212b4bcfa3b07aa4 "$RUNNER_TEMP/naval-baseline.zip" | sha256sum -c -
+          unzip -tq "$RUNNER_TEMP/naval-baseline.zip"
+      - name: Download exact Godot 4.3 native engine
+        run: |
+          set -euo pipefail
+          base=https://github.com/godotengine/godot-builds/releases/download/4.3-stable
+          mkdir -p "$RUNNER_TEMP/godot"
+          cd "$RUNNER_TEMP/godot"
+          curl -fsSL --retry 3 "$base/SHA512-SUMS.txt" -o SHA512-SUMS.txt
+          name=Godot_v4.3-stable_linux.x86_64.zip
+          curl -fsSL --retry 3 "$base/$name" -o "$name"
+          awk -v n="$name" '$2==n || $2=="*"n {print $1"  "n}' SHA512-SUMS.txt | sha512sum -c -
+          unzip -q "$name"
+          chmod +x Godot_v4.3-stable_linux.x86_64
+          ./Godot_v4.3-stable_linux.x86_64 --headless --version | grep -F '4.3.stable.official.77dcf97d8'
+      - name: Import current main with only safe-area changes and run native regressions
+        run: |
+          set -euo pipefail
+          engine="$RUNNER_TEMP/godot/Godot_v4.3-stable_linux.x86_64"
+          mkdir -p "$RUNNER_TEMP/safe-evidence"
+          timeout 600s "$engine" --headless --path . --editor --import --quit 2>&1 | tee "$RUNNER_TEMP/safe-evidence/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$RUNNER_TEMP/safe-evidence/import.log"; then exit 1; fi
+          t=tests/test_mobile_safe_hud_geometry.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 150 --require-receipt "$t" 'PASS safe HUD physical mapping: exact bottom bar, asymmetric cutouts, portrait, nonzero origin and no double subtraction' --require-receipt "$t" 'PASS safe HUD actual allocated controls: end turn, cancellation, camera, supply, radar, unit and order panels; reversible, no rule or state change' --require-receipt "$t" 'PASS Main real compact HUD safe rectangle with board margins and unchanged battle' --require-receipt "$t" 'PASS safe HUD receipt follows visible cancel control without inset changes or rule mutations' "$t" 2>&1 | tee "$RUNNER_TEMP/safe-evidence/test_mobile_safe_hud_geometry.gd.log"
+          t=tests/test_mobile_safe_hud_resize.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 150 --require-receipt "$t" 'PASS safe HUD parent growth shrink translation and recovery retain bounded actual allocation' --require-receipt "$t" 'PASS seven compact inset allocations preserve 44px controls and nonoverlap' --require-receipt "$t" 'PASS safe HUD invalid resize rejection and explicit clear cancel stale deferred layout' "$t" 2>&1 | tee "$RUNNER_TEMP/safe-evidence/test_mobile_safe_hud_resize.gd.log"
+          t=tests/test_mobile_safe_inspection_layout.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 150 --require-receipt "$t" 'PASS Main 2D inspection cards use shared safe rect, reachable close and production, restored legacy layout' --require-receipt "$t" 'PASS live 3D inspection cards and camera shortcuts fit safe rect without resizing map or changing battle' "$t" 2>&1 | tee "$RUNNER_TEMP/safe-evidence/test_mobile_safe_inspection_layout.gd.log"
+          t=tests/test_building_info_menu.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 150 --require-receipt "$t" 'PASS BUILDING INFO MENU: city income, allied shop, Android HUD, enemy, close, turn and no automatic purchases' "$t" 2>&1 | tee "$RUNNER_TEMP/safe-evidence/test_building_info_menu.gd.log"
+          t=tests/test_p008_compact_hud.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 150 --require-receipt "$t" 'PASS P0-08 compact HUD accessibility geometry' "$t" 2>&1 | tee "$RUNNER_TEMP/safe-evidence/test_p008_compact_hud.gd.log"
+          t=tests/test_mobile_menu_polish.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 150 --require-receipt "$t" 'PASS mobile menu polish: compact home, authentic commander cards and adaptive faction dossier' "$t" 2>&1 | tee "$RUNNER_TEMP/safe-evidence/test_mobile_menu_polish.gd.log"
+          git rev-parse HEAD > "$RUNNER_TEMP/safe-evidence/source_commit.txt"
+          sha256sum scripts/ui/Main.gd scripts/ui/CommandMenu.gd scripts/ui/Battle3DMapView.gd scripts/ui/ImmersiveBattleHud.gd scripts/ui/MobileSafeRect.gd > "$RUNNER_TEMP/safe-evidence/source.sha256"
+      - name: Preserve actual M06 live board and M02/M06 mixed naval rendering
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri python3-pil
+          godot="$RUNNER_TEMP/godot/Godot_v4.3-stable_linux.x86_64"
+          mkdir -p build/qa/m06-battle build/qa/mixed-naval
+          timeout 240s xvfb-run -a -s '-screen 0 1280x800x24' env LIBGL_ALWAYS_SOFTWARE=1 XDG_DATA_HOME="$RUNNER_TEMP/m06-data" "$godot" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m06_live_board.gd 2>&1 | tee build/qa/m06-battle/live.log
+          grep -F 'PASS M06 live map:' build/qa/m06-battle/live.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/m06-battle/live.log; then exit 1; fi
+          timeout 240s xvfb-run -a -s '-screen 0 1280x800x24' env LIBGL_ALWAYS_SOFTWARE=1 XDG_DATA_HOME="$RUNNER_TEMP/mixed-data" "$godot" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m06_mixed_naval.gd 2>&1 | tee build/qa/mixed-naval/live.log
+          grep -F 'PASS MIXED NAVAL:' build/qa/mixed-naval/live.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/mixed-naval/live.log; then exit 1; fi
+          python3 - <<'PY'
+          import hashlib,json,os
+          from pathlib import Path
+          from PIL import Image
+          live=Path('build/qa/m06-battle')
+          mixed=Path('build/qa/mixed-naval')
+          a={'live-move.png','live-settled.png','live-fire.png','live-sinking.png','live-ai-impact.png'}
+          b={f'{code}_{kind}.png' for code in ('M02','M06') for kind in ('normal','fatal')}
+          receipt=json.loads((mixed/'receipt.json').read_text())
+          assert receipt['source_commit']==os.environ['GITHUB_SHA'] and receipt['failures']==0
+          assert len(receipt['cases'])==4 and all(c['commits']==1 for c in receipt['cases'])
+          frames={}
+          for folder,expected in ((live,a),(mixed,b)):
+              assert {p.name for p in folder.glob('*.png')}==expected
+              for name in sorted(expected):
+                  path=folder/name
+                  with Image.open(path) as im:
+                      assert im.size==(900,650) and im.format=='PNG'
+                      if folder==live:
+                          assert len(im.convert('RGB').resize((120,90)).quantize(colors=64).getcolors())>=12
+                  frames[str(path)]=hashlib.sha256(path.read_bytes()).hexdigest()
+          result={'source_commit':os.environ['GITHUB_SHA'],'frames':frames,'mixed_cases':4,'production_approved':False}
+          (Path(os.environ['RUNNER_TEMP'])/'safe-evidence/naval-regression.json').write_text(json.dumps(result,indent=2))
+          print('PASS M06 live and four mixed naval cases; nine real framebuffer hashes')
+          PY
+      - name: Compare nine actual captures with the certified M06 archive
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib,io,json,os,zipfile
+          from pathlib import Path
+          from PIL import Image, ImageChops
+          temp=Path(os.environ['RUNNER_TEMP'])
+          parent='938009d02be91195040f4314841fca066d2daba9'
+          a={'build/qa/m06-battle/'+n for n in ('live-move.png','live-settled.png','live-fire.png','live-sinking.png','live-ai-impact.png')}
+          b={f'build/qa/mixed-naval/{code}_{kind}.png' for code in ('M02','M06') for kind in ('normal','fatal')}
+          expected=a|b
+          def sha(raw): return hashlib.sha256(raw).hexdigest()
+          def check(condition,message):
+              if not condition: raise ValueError(message)
+          def image(raw):
+              with Image.open(io.BytesIO(raw)) as im:
+                  check(im.format=='PNG' and im.size==(900,650),'invalid frame')
+                  im.load()
+                  return im.convert('RGB')
+          with zipfile.ZipFile(temp/'naval-baseline.zip') as z:
+              check(len(z.namelist())==len(set(z.namelist()))==23 and z.testzip() is None,'baseline inventory or CRC')
+              check(z.read('_temp/safe-evidence/source_commit.txt').decode().strip()==parent,'baseline source')
+              old=json.loads(z.read('_temp/safe-evidence/naval-regression.json'))
+              check(old['source_commit']==parent and old['production_approved'] is False and old['mixed_cases']==4,'baseline receipt')
+              current=json.loads((temp/'safe-evidence/naval-regression.json').read_text())
+              check(current['source_commit']==os.environ['GITHUB_SHA'] and current['production_approved'] is False and current['mixed_cases']==4,'current receipt')
+              check(set(old['frames'])==set(current['frames'])==expected,'frame inventory')
+              rows=[]
+              for name in sorted(expected):
+                  before=z.read('Tarvoka/Tarvoka/'+name)
+                  after=Path(name).read_bytes()
+                  check(sha(before)==old['frames'][name] and sha(after)==current['frames'][name],'frame digest '+name)
+                  x,y=image(before),image(after)
+                  delta=ImageChops.difference(x,y)
+                  rgb_bbox=delta.getbbox()
+                  rows.append({'path':name,'baseline_sha256':sha(before),'candidate_sha256':sha(after),'byte_equal':before==after,'rgb_equal':rgb_bbox is None,'rgb_diff_bbox':rgb_bbox})
+              exact=all(r['byte_equal'] and r['rgb_equal'] for r in rows)
+              report={'source_commit':os.environ['GITHUB_SHA'],'production_parent':'571731d9b510ff972616cd3faa3f224f6c58d314','baseline_source':parent,'baseline_artifact':16806630742,'frames':rows,'status':'PASS' if exact else 'FAIL','production_approved':False}
+              (temp/'safe-evidence/naval-exact-comparison.json').write_text(json.dumps(report,indent=2)+'\n')
+              check(exact,'naval frames differ; inspect preserved candidate and comparison, do not weaken gate')
+              print('PASS nine actual native naval captures byte-identical to verified M06 baseline')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api36-safe-ui-naval-regression-m06
+          path: |
+            ${{ runner.temp }}/safe-evidence/
+            build/qa/m06-battle/
+            build/qa/mixed-naval/
+          if-no-files-found: warn
+          retention-days: 14
