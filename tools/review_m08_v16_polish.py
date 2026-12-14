@@ -11,6 +11,9 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter
 BASE_ARCHIVE = '665bd343e4d152765e887dddad61df87384636133c99f3a54cfa2a4fc02543dd'
 BASE_ART = '406a575b7578c67d663230bacaa02e517ef2c33576e24faba0b88c59d0a41803'
 BASE_CHECKOUT = '984d0fcf259d8e6eb2f01bda5f34c5ce3c1d1046'
+CANDIDATE_CHECKOUT = '662822a979f6bd6afb283043b5572bbbfe19c058'
+CANDIDATE_ART = '5e705097d657b70fa86bf82bacd1ef8e8b892b550449d48f7f06d727f4d69615'
+CANDIDATE_TEST = '14a45779c8711892ca9b854f70c2687681904d886efbaf82c75d65e716497252'
 ART = 'scripts/ui/M08SurfaceDroneV1.gd'
 TEST = 'tests/test_m08_surface_drone_v1.gd'
 NAMES = [f'm08-native/m08-{i}.png' for i in range(10)]
@@ -27,7 +30,17 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def candidate_identity(art, checkout, source=None):
+    require(art == CANDIDATE_ART, 'not the UV-corrected candidate art')
+    require(checkout == CANDIDATE_CHECKOUT, 'not the exact native QA checkout')
+    if source is not None:
+        require(source.get(ART) == CANDIDATE_ART and source.get(TEST) == CANDIDATE_TEST,
+                'not the exact candidate source/test pair')
+
+
 def audit(path, archive_digest, art_digest, checkout, revised=False):
+    if revised:
+        candidate_identity(art_digest, checkout)
     require(re.fullmatch(r'[0-9a-f]{64}', archive_digest) is not None, 'archive digest format')
     require(re.fullmatch(r'[0-9a-f]{64}', art_digest) is not None, 'art digest format')
     require(re.fullmatch(r'[0-9a-f]{40}', checkout) is not None, 'checkout format')
@@ -40,6 +53,8 @@ def audit(path, archive_digest, art_digest, checkout, revised=False):
         lines = z.read('m08-combined/source-sha256.txt').decode().splitlines()
         source = {line.split()[1]: line.split()[0] for line in lines}
         require(len(source) == len(lines) and source.get(ART) == art_digest, 'source identity')
+        if revised:
+            candidate_identity(art_digest, checkout, source)
         r = json.loads(z.read('m08-native/receipt.json'))
         require(r['revision'] == '1.5' and r['variants'] == 27 and r['failures'] == 0, 'native receipt')
         require(r.get('polish_candidate') == ('1.6' if revised else None), 'candidate identity')
@@ -171,6 +186,20 @@ def self_test(before):
             negatives.append({'case':label,'rejected':str(exc)})
         else:
             raise ValueError('negative fixture accepted '+label)
+    exact = {ART:CANDIDATE_ART, TEST:CANDIDATE_TEST}
+    candidate_identity(CANDIDATE_ART,CANDIDATE_CHECKOUT,exact)
+    for label, art, commit, source in [
+        ('old art',BASE_ART,CANDIDATE_CHECKOUT,exact),
+        ('stale checkout',CANDIDATE_ART,BASE_CHECKOUT,exact),
+        ('wrong test',CANDIDATE_ART,CANDIDATE_CHECKOUT,{**exact,TEST:'0'*64}),
+        ('missing source',CANDIDATE_ART,CANDIDATE_CHECKOUT,{TEST:CANDIDATE_TEST}),
+    ]:
+        try:
+            candidate_identity(art,commit,source)
+        except ValueError as exc:
+            negatives.append({'case':label,'rejected':str(exc)})
+        else:
+            raise ValueError('identity fixture accepted '+label)
     return {'synthetic_positive':positive_report['wake'],'negative_fixtures':negatives}
 
 
