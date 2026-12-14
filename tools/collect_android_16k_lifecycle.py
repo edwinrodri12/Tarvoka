@@ -11,7 +11,9 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import struct
 import time
+import zlib
 
 from audit_android_native_symbols import CANDIDATE
 from android_16k_device_preflight import PACKAGE, adb_reader, require
@@ -55,7 +57,11 @@ def wait_state(run, expected_foreground, expected_pid, pause=time.sleep, attempt
         require(pid(run) == expected_pid, "Application process changed during lifecycle")
         lines = run("shell", "dumpsys", "activity", "activities").splitlines()
         resumed = [line for line in lines if re.search(r"\b(?:topResumedActivity|mResumedActivity|ResumedActivity)\s*[:=]", line)]
-        if resumed and any(PACKAGE + "/" in line for line in resumed) == expected_foreground:
+        focus = [line for line in run("shell", "dumpsys", "window", "displays").splitlines()
+                 if re.search(r"\bmCurrentFocus\s*=\s*Window\{", line)]
+        if (resumed and focus and
+                any(PACKAGE + "/" in line for line in resumed) == expected_foreground and
+                any(PACKAGE + "/" in line for line in focus) == expected_foreground):
             return
         pause(1)
     raise ValueError("Lifecycle foreground state did not settle")
@@ -69,10 +75,34 @@ def launch(run, device):
     return result
 
 
+def png_dimensions(data):
+    require(33 <= len(data) <= 64 * 1024 * 1024 and data.startswith(b"\x89PNG\r\n\x1a\n"), "Invalid screenshot payload")
+    pos, dimensions, idat = 8, None, False
+    while pos + 12 <= len(data):
+        length = struct.unpack_from(">I", data, pos)[0]
+        end = pos + 12 + length
+        require(end <= len(data), "Truncated screenshot chunk")
+        kind, payload = data[pos+4:pos+8], data[pos+8:end-4]
+        require(zlib.crc32(kind + payload) == struct.unpack_from(">I", data, end-4)[0], "Screenshot CRC mismatch")
+        if dimensions is None:
+            require(kind == b"IHDR" and length == 13, "Missing screenshot IHDR")
+            dimensions = struct.unpack_from(">II", payload)
+            require(all(0 < n <= 8192 for n in dimensions), "Invalid screenshot dimensions")
+        else:
+            require(kind != b"IHDR", "Duplicate screenshot IHDR")
+        if kind == b"IDAT":
+            idat = True
+        if kind == b"IEND":
+            require(length == 0 and idat and end == len(data), "Invalid screenshot end")
+            return dimensions
+        pos = end
+    raise ValueError("Missing screenshot IEND")
+
+
 def capture(run, screencap, out, stage, expected_pid):
     require(pid(run) == expected_pid, "Application process changed before capture")
     data = screencap()
-    require(data.startswith(b"\x89PNG\r\n\x1a\n") and len(data) >= 33, "Invalid screenshot payload")
+    dimensions = png_dimensions(data)
     target = out / (stage + ".png")
     with target.open("xb") as f:
         f.write(data)
@@ -80,7 +110,7 @@ def capture(run, screencap, out, stage, expected_pid):
     with (out / (stage + "-process.log")).open("x", encoding="utf-8") as f:
         f.write(log + "\n")
     fatal = bool(re.search(r"FATAL EXCEPTION|Fatal signal|CANNOT LINK EXECUTABLE|dlopen failed|UnsatisfiedLinkError", log, re.I))
-    return {"stage": stage, "pid": expected_pid, "png_sha256": hashlib.sha256(data).hexdigest(),
+    return {"stage": stage, "pid": expected_pid, "png_sha256": hashlib.sha256(data).hexdigest(), "png_dimensions": list(dimensions),
             "fatal_pattern_observed": fatal}
 
 
@@ -89,7 +119,7 @@ def collect(run, screencap, out, pause=time.sleep):
     # Require a fresh, separately installed app with no running process.
     # pidof commonly returns status 1 for an absent process; use shell ps
     # rather than force-stop an application we did not launch.
-    require(not any(line.split()[-1:] == [PACKAGE] for line in run("shell", "ps", "-A").splitlines()),
+    require(not any(line.split()[-1:] and (line.split()[-1] == PACKAGE or line.split()[-1].startswith(PACKAGE + ":")) for line in run("shell", "ps", "-A").splitlines()),
             "Laboratory app already running; fresh isolated launch required")
     launch(run, device)
     initial = pid(run)
