@@ -1,0 +1,177 @@
+name: TARVOKA isolated Godot 4.3 API36 AAB experiment
+on:
+  push:
+    branches: ['qa/godot43-api36-aab-lab-20261213']
+    paths:
+      - 'tools/prepare_android_api36_lab.py'
+      - 'tools/test_prepare_android_api36_lab.py'
+      - '.github/workflows/godot43-api36-aab-lab.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: godot43-api36-aab-lab
+  cancel-in-progress: true
+jobs:
+  build:
+    if: github.ref == 'refs/heads/qa/godot43-api36-aab-lab-20261213'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Test patch anchors and provision Android 36 SDK
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/api36-evidence"
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/source_commit.txt"
+          sha256sum tools/prepare_android_api36_lab.py tools/test_prepare_android_api36_lab.py .github/workflows/godot43-api36-aab-lab.yml export_presets.cfg > "$out/original-source.sha256"
+          python3 tools/test_prepare_android_api36_lab.py 2>&1 | tee "$out/host-tests.log"
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$sdkmanager" ]; then sdkmanager="$(command -v sdkmanager)"; fi
+          yes | "$sdkmanager" --licenses >/dev/null || true
+          "$sdkmanager" --install 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.1.13356709'
+          test -s "$ANDROID_HOME/platforms/android-36/android.jar"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" version > "$out/apksigner-version.txt"
+      - name: Fetch official Godot and pinned native laboratory inputs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/api36-evidence"
+          input="$RUNNER_TEMP/api36-input"
+          mkdir -p "$input"
+          cd "$input"
+          base=https://github.com/godotengine/godot-builds/releases/download/4.3-stable
+          curl -fsSL --retry 3 "$base/SHA512-SUMS.txt" -o "$out/upstream-sha512.txt"
+          for name in Godot_v4.3-stable_linux.x86_64.zip Godot_v4.3-stable_export_templates.tpz; do
+            curl -fsSL --retry 3 "$base/$name" -o "$name"
+            line="$(awk -v n="$name" '$2==n || $2=="*"n {print $1"  "n}' "$out/upstream-sha512.txt")"
+            test "$(printf '%s\n' "$line" | wc -l)" -eq 1
+            printf '%s\n' "$line" | sha512sum -c -
+          done
+          unzip -q Godot_v4.3-stable_linux.x86_64.zip
+          chmod +x Godot_v4.3-stable_linux.x86_64
+          ./Godot_v4.3-stable_linux.x86_64 --headless --version | tee "$out/godot-version.txt"
+          grep -F '4.3.stable.official.77dcf97d8' "$out/godot-version.txt"
+          unzip -p Godot_v4.3-stable_export_templates.tpz templates/android_source.zip > android_source.zip
+          test -s android_source.zip
+          sha256sum android_source.zip > "$out/android-source-template.sha256"
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16704690254/zip" -o native.zip
+          printf '%s  %s\n' ffc67bec4d8e3433f5b89f404c5c155a2fcceeb735ce771332821b0e17089afb native.zip | sha256sum -c -
+          unzip -q native.zip -d native
+          test "$(tr -d '\r\n' < native/source_commit.txt)" = ed722d465ee83c8ee439925fe3861ca4f8f9cadd
+          curl -fsSL --retry 3 https://github.com/google/bundletool/releases/download/1.18.2/bundletool-all-1.18.2.jar -o bundletool.jar
+          printf '%s  %s\n' 378b5434cd1378bef6b2bc527b8c7f0ff2584b273830335bce54d6d0813c8584 bundletool.jar | sha256sum -c -
+      - name: Prepare disposable Gradle source template and debug signing identity
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/api36-evidence"
+          input="$RUNNER_TEMP/api36-input"
+          sha256sum -c "$out/original-source.sha256"
+          python3 tools/prepare_android_api36_lab.py --project "$GITHUB_WORKSPACE" --template "$input/android_source.zip" --native-dir "$input/native/native/arm64-v8a" --out "$out/preparation.json"
+          cp export_presets.cfg "$out/lab-export-presets.cfg"
+          cp android/build/config.gradle "$out/lab-config.gradle"
+          cp android/build/gradle/wrapper/gradle-wrapper.properties "$out/lab-wrapper.properties"
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.3.stable" "$HOME/.config/godot"
+          cp "$input/android_source.zip" "$HOME/.local/share/godot/export_templates/4.3.stable/android_source.zip"
+          printf '%s\n' '4.3.stable' > "$HOME/.local/share/godot/export_templates/4.3.stable/version.txt"
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          p=Path.home()/'.config/godot/editor_settings-4.3.tres'
+          p.write_text('[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/java_sdk_path = '+json.dumps(os.environ['JAVA_HOME'])+'\nexport/android/android_sdk_path = '+json.dumps(os.environ['ANDROID_HOME'])+'\n')
+          PY
+          keytool -genkeypair -keystore "$RUNNER_TEMP/api36-lab.jks" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 30 -dname 'CN=TARVOKA API36 disposable laboratory' >/dev/null 2>&1
+          keytool -exportcert -keystore "$RUNNER_TEMP/api36-lab.jks" -storepass android -alias androiddebugkey -file "$out/lab-public.der"
+      - name: Import and export real Godot debug AAB
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/api36-evidence"
+          godot="$RUNNER_TEMP/api36-input/Godot_v4.3-stable_linux.x86_64"
+          export GODOT_ANDROID_KEYSTORE_DEBUG_PATH="$RUNNER_TEMP/api36-lab.jks"
+          mkdir -p build
+          timeout 120s "$godot" --headless --path . --script res://tools/export_unit_atlas.gd 2>&1 | tee "$out/atlas.log"
+          test -s assets/generated/tarvoka_units_32x4.png
+          timeout 300s "$godot" --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          timeout 900s "$godot" --headless --path . --export-debug Android build/TARVOKA-api36-lab.aab 2>&1 | tee "$out/export.log"
+          test -s build/TARVOKA-api36-lab.aab
+          if grep -E 'SCRIPT ERROR:|Parse Error:|BUILD FAILED|ERROR:' "$out/export.log"; then exit 1; fi
+          cp build/TARVOKA-api36-lab.aab "$out/"
+          sha256sum "$out/TARVOKA-api36-lab.aab" > "$out/aab.sha256"
+      - name: Validate bundle and generate signed universal APK without installing
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/api36-evidence"
+          jar="$RUNNER_TEMP/api36-input/bundletool.jar"
+          aab="$out/TARVOKA-api36-lab.aab"
+          java -jar "$jar" validate --bundle="$aab" | tee "$out/bundle-validation.txt"
+          java -jar "$jar" dump manifest --bundle="$aab" --module=base > "$out/bundle-manifest.xml"
+          java -jar "$jar" dump config --bundle="$aab" > "$out/bundle-config.json"
+          jarsigner -verify -verbose "$aab" > "$out/aab-signature.txt"
+          grep -F 'jar verified.' "$out/aab-signature.txt"
+          keytool -printcert -jarfile "$aab" > "$out/aab-certificate.txt"
+          java -jar "$jar" build-apks --bundle="$aab" --output="$RUNNER_TEMP/api36-lab.apks" --mode=universal --ks="$RUNNER_TEMP/api36-lab.jks" --ks-pass=pass:android --ks-key-alias=androiddebugkey --key-pass=pass:android
+          apk="$out/TARVOKA-api36-lab-universal.apk"
+          unzip -p "$RUNNER_TEMP/api36-lab.apks" universal.apk > "$apk"
+          sdk="$ANDROID_HOME/build-tools/36.0.0"
+          "$sdk/apksigner" verify --verbose --print-certs "$apk" > "$out/apk-signature.txt"
+          "$sdk/aapt" dump badging "$apk" > "$out/apk-badging.txt"
+          "$sdk/aapt" dump xmltree "$apk" AndroidManifest.xml > "$out/apk-manifest.txt"
+          "$sdk/zipalign" -c -P 16 4 "$apk" > "$out/apk-zipalign.txt"
+          python3 - "$out" <<'PY'
+          from pathlib import Path
+          import hashlib,re,sys,xml.etree.ElementTree as ET
+          p=Path(sys.argv[1])
+          m=ET.parse(p/'bundle-manifest.xml').getroot()
+          a='{http://schemas.android.com/apk/res/android}'
+          assert m.get('package')=='com.edwinrodri12.tarvoka.api36lab'
+          assert m.find('uses-sdk').get(a+'targetSdkVersion')=='36'
+          assert m.find('uses-sdk').get(a+'minSdkVersion')=='21'
+          assert m.find('application').get(a+'debuggable')=='true'
+          b=(p/'apk-badging.txt').read_text().splitlines()
+          assert "targetSdkVersion:'36'" in b and "sdkVersion:'21'" in b and "application-debuggable" in b
+          assert sum(x.startswith("package: name='com.edwinrodri12.tarvoka.api36lab' ") for x in b)==1
+          cert=hashlib.sha256((p/'lab-public.der').read_bytes()).hexdigest()
+          s=(p/'apk-signature.txt').read_text()
+          assert re.findall(r'^Signer #\d+ certificate SHA-256 digest: ([a-f0-9]{64})$',s,re.M)==[cert]
+          aab=(p/'aab-certificate.txt').read_text()
+          assert re.findall(r'(?m)^\s*SHA256:\s*([A-Fa-f0-9:]+)\s*$',aab)==[":".join(cert[i:i+2] for i in range(0,64,2)).upper()]
+          PY
+          sha256sum "$apk" > "$out/apk.sha256"
+      - name: Replay native alignment and actual packaged campaign/audio checks
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/api36-evidence"
+          apk="$out/TARVOKA-api36-lab-universal.apk"
+          git fetch --no-tags --depth=1 origin d49eddb381545e4180361ba8c93fc1935f833cef
+          tools="$RUNNER_TEMP/api36-auditors"
+          mkdir -p "$tools"
+          for name in verify_android_native_elf.py audit_android_audio_package.py audit_android_campaign_package.py; do
+            git show "d49eddb381545e4180361ba8c93fc1935f833cef:tools/$name" > "$tools/$name"
+          done
+          sha256sum "$tools/"*.py > "$out/auditors.sha256"
+          python3 "$tools/verify_android_native_elf.py" "$apk" --page-size 16384 --out "$out/native-alignment.json"
+          python3 "$tools/audit_android_audio_package.py" "$apk" --require-credits --out "$out/audio.json"
+          python3 "$tools/audit_android_campaign_package.py" "$apk" --out "$out/campaign.json"
+          printf '%s\n' 'EXPERIMENTAL DEBUG AAB and local universal APK. Distinct lab package, disposable certificate, no release approval, device test or store upload.' > "$out/limits.txt"
+      - name: Erase disposable signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/api36-lab.jks"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-api36-debug-aab-laboratory
+          path: ${{ runner.temp }}/api36-evidence/
+          if-no-files-found: error
+          retention-days: 14
