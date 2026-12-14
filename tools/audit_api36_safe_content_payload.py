@@ -13,6 +13,7 @@ from zipfile import ZipFile
 from audit_api36_godot_export_equivalence import decoder,gdc,scene,uid_cache,uid_number
 from audit_api36_back_payload_delta import normalized_import,normalized_sample
 from prepare_android_api36_lab import need
+from audit_android_dex_delta import parse as parse_dex
 
 APK_NAME="TARVOKA-playable-emulator-qa.apk"
 PINS={
@@ -83,6 +84,50 @@ def normalized_resources(z,lib):
     return result,cache
 
 
+
+APP=b"Lcom/godot/game/GodotApp;"
+RUNNER=b"Lcom/godot/game/GodotApp$2;"
+LISTENER=b"Lcom/godot/game/GodotApp$3;"
+CALLBACK=b"Lcom/godot/game/GodotApp$1;"
+def method(owner,name,params=()):
+    return (owner,name,(b"V",params))
+
+ADDED_METHODS={method(LISTENER,b"<init>",(APP,)),method(LISTENER,b"onGlobalLayout"),
+               method(APP,b"-$$Nest$mattachSafeContentLab",(APP,)),
+               method(APP,b"-$$Nest$mupdateSafeContentLab",(APP,)),
+               *(method(APP,n) for n in (b"attachSafeContentLab",b"detachSafeContentLab",b"onDestroy",b"updateSafeContentLab"))}
+ADDED_FIELDS={(LISTENER,b"this$0",APP),(APP,b"labLastReceipt",b"Ljava/lang/String;"),
+              (APP,b"labLayout",b"Landroid/view/ViewTreeObserver$OnGlobalLayoutListener;"),
+              (APP,b"labRoot",b"Landroid/view/ViewGroup;"),
+              *((APP,n,b"I") for n in (b"labLeft",b"labTop",b"labRight",b"labBottom"))}
+CHANGED_CODE={method(APP,b"<init>"),method(RUNNER,b"run")}
+
+
+def dex_delta(a,b):
+    x,y=parse_dex(a),parse_dex(b)
+    exact={"classes":{LISTENER},"field_defs":ADDED_FIELDS,"method_defs":ADDED_METHODS,"code":ADDED_METHODS}
+    for k,allowed in exact.items():
+        removed=set(x[k])-set(y[k]);added=set(y[k])-set(x[k])
+        changed={n for n in set(x[k])&set(y[k]) if x[k][n]!=y[k][n]}
+        need(not removed and added==allowed and changed==(CHANGED_CODE if k=="code" else set()),"Unexpected symbolic DEX declaration/code delta: "+k)
+    for k in ("types","protos","fields","methods"):need(set(x[k])<=set(y[k]),"Removed DEX reference")
+    removed=x["strings"]-y["strings"]
+    need(len(removed)==1 and next(iter(removed)).startswith(b"~~~{"),"Unexpected removed DEX string")
+    # Independently check the registration and committed callback bodies survive,
+    # and the focus handler still calls the same posted runnable.
+    unchanged=(method(APP,b"onCreate",(b"Landroid/os/Bundle;",)),
+               method(CALLBACK,b"handleOnBackPressed"),
+               method(APP,b"onWindowFocusChanged",(b"Z",)))
+    need(all(x["code"][k]==y["code"][k] for k in unchanged),"Existing Back/visibility dispatch code changed")
+    return dict(scope="symbolic DEX035 declarations, instructions and catches; not full semantic or verifier approval",
+                existing_code_items=len(x["code"]),unchanged_existing_code_items=len(x["code"])-len(CHANGED_CODE),
+                changed_existing_methods=sorted(k[0].decode()+"->"+k[1].decode() for k in CHANGED_CODE),
+                added_methods=sorted(k[0].decode()+"->"+k[1].decode() for k in ADDED_METHODS),
+                added_fields=len(ADDED_FIELDS),added_classes=1,back_registration_unchanged=True,
+                committed_callback_unchanged=True,focus_override_unchanged=True,
+                metadata_and_runtime_certified=False)
+
+
 def inspect(visible,visible_build,safe,safe_build):
     a,ja,pa,fa=open_pair(visible,visible_build,"visible")
     b,jb,pb,fb=open_pair(safe,safe_build,"safe")
@@ -112,6 +157,7 @@ def inspect(visible,visible_build,safe,safe_build):
                     uid_cache_entries=len(cx),changed_nonassets=sorted(EXTERNAL),stable_binary_hashes=stable,
                     classes3_dex={"visible":sha(x.read("classes3.dex")),"safe":sha(y.read("classes3.dex"))},
                     source_manifest_sha256=SOURCE,references=REFS,unclassified_asset_changes=0,
+                    dex_symbolic_delta=dex_delta(x.read("classes3.dex"),y.read("classes3.dex")),
                     dex_semantics_certified=False,geometry_certified=False,gesture_regression_certified=False,
                     hardware_certified=False,production_approved=False)
 
