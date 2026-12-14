@@ -63,7 +63,7 @@ func _run()->void:
             if model==null:
                 continue
             variants+=1
-            check(model.get_meta("m04_faction")==faction and model.get_meta("m04_lod")==lod,"metadata")
+            check(model.get_meta("m04_faction")==faction and model.get_meta("m04_lod")==lod and model.get_meta("m04_art_revision")==("1.3" if lod==13 else "1.2"),"metadata")
             var count:=inventory(model)
             if faction==-1:
                 budgets[lod]=count
@@ -75,6 +75,19 @@ func _run()->void:
             if hull==null:
                 hull=current
             check(current==hull,"cached hull")
+            if lod==13:
+                var skin_parts:=model.find_children("FactionHullPanel*","MeshInstance3D",true,false)
+                # Node names may be disambiguated by Godot. Use all direct mesh children and prefix/metadata-independent inventory below.
+                check(skin_parts.size()>=1,"hero side panels")
+                closed((skin_parts[0] as MeshInstance3D).mesh,"hero flank panel")
+                var sprites:=model.find_children("*","Sprite3D",true,false)
+                check(sprites.size()==4,"intentional smoke billboards")
+                if sprites.size()==4:
+                    var texture:Texture2D=(sprites[0] as Sprite3D).texture
+                    for sprite in sprites:
+                        check((sprite as Sprite3D).texture==texture,"shared smoke texture")
+            else:
+                check(model.find_children("*","Sprite3D",true,false).is_empty(),"no tactical alpha effects added")
             var team:StandardMaterial3D=(model.get_node("Buque/FactionBridge") as MeshInstance3D).material_override
             check(team.albedo_color.is_equal_approx(Style.faction_color(faction) if faction>=0 else Color("#9da7ad")),"faction pigment")
             var body:=model.get_node("Buque") as Node3D
@@ -107,9 +120,9 @@ func _run()->void:
             check(model.find_children("*","MeshInstance3D",true,false).size()==child_count,"no new FX nodes")
             model.free()
     check(variants==27,"variant count")
-    check(budgets.get(6,0)>0 and budgets.get(6,0)<budgets.get(8,0) and budgets.get(8,0)<budgets.get(13,0) and budgets.get(13,99999)<2200,"LOD budget")
+    check(budgets.get(6,0)==820 and budgets.get(8,0)==1028 and budgets.get(13,0)>1644 and budgets.get(13,99999)<3300,"exact tactical budget and bounded hero")
     check(Art.build(-2,8)==null and Art.build(8,8)==null and Art.build(0,7)==null,"invalid inputs")
     print("M04 initial budgets: ",budgets)
     if failures==0:
-        print("PASS M04 V1.2: 27 variants, closed lofts, LOD, faction and isolated reversible lifecycle")
+        print("PASS M04 V1.3: 27 variants, exact tactical budgets, closed lofts and isolated reversible lifecycle")
     quit(0 if failures==0 else 1)
