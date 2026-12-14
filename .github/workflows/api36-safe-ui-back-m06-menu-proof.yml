@@ -1,0 +1,277 @@
+name: TARVOKA M06 real eight-menu, Back and safe-insets Activity recovery
+on:
+  push:
+    branches: ['qa/api36-safe-ui-back-m06-menu-proof-20261214']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: api36-safe-ui-back-m06-menu-proof
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Pin exact M06 candidate and independently certified harness
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 9f3512cb2338faf6883af0be0de420d87b201e11
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/api36-safe-ui-back-m06-menu-proof.yml
+          test "$(git hash-object scripts/ui/Main.gd)" = b7a042c720e4f7fe283a2bfbf82ec82f62aa46d8
+          test "$(git hash-object tools/android/TarvokaSafeInsets.java)" = 2b3d2dc52af9574c306c51e9a84e090f2f72a1fb
+          test "$(git hash-object tools/qa/test_safe_insets_java.py)" = 08306847f48602dffcafc25dea4ed50d06673203
+          test "$(git hash-object scripts/ui/MenuSafeLayout.gd)" = 2db3a210b666395febdf569e0910c542d509d13b
+          d="$RUNNER_TEMP/m06-safe-evidence"
+          mkdir -p "$d" "$RUNNER_TEMP/m06-safe-baseline"
+          git rev-parse HEAD > "$d/source_commit.txt"
+          git rev-parse HEAD^{tree} > "$d/source_tree.txt"
+          git worktree add --detach "$RUNNER_TEMP/certified-harness" 444ce076acd88b087918b6bdac55a3108fcba1e6
+          test "$(git -C "$RUNNER_TEMP/certified-harness" rev-parse HEAD)" = 444ce076acd88b087918b6bdac55a3108fcba1e6
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16807760198/zip" -o "$RUNNER_TEMP/m06-safe-baseline.zip"
+          printf '%s  %s\n' f1d6a5c03b706e3c870fc2cc6f3e30584dca84a75f45b3a5657b422a321c7feb "$RUNNER_TEMP/m06-safe-baseline.zip" | sha256sum -c -
+          unzip -tq "$RUNNER_TEMP/m06-safe-baseline.zip"
+          unzip -q "$RUNNER_TEMP/m06-safe-baseline.zip" -d "$RUNNER_TEMP/m06-safe-baseline"
+          (cd "$RUNNER_TEMP/m06-safe-baseline" && test "$(cat source_commit.txt)" = 444ce076acd88b087918b6bdac55a3108fcba1e6 && sha256sum -c apk.sha256 && sha256sum -c pending-reference.sha256 && sha256sum -c battle-reference.sha256)
+      - name: Install Godot 4.3 and Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER="$(command -v sdkmanager)"; fi
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;28.1.13356709"
+          BASE=https://github.com/godotengine/godot-builds/releases/download/4.3-stable
+          mkdir -p /tmp/api36-x86-input
+          cd /tmp/api36-x86-input
+          curl -fsSL --retry 3 "$BASE/SHA512-SUMS.txt" -o SHA512-SUMS.txt
+          for name in Godot_v4.3-stable_linux.x86_64.zip Godot_v4.3-stable_export_templates.tpz; do
+            curl -fsSL --retry 3 "$BASE/$name" -o "$name"
+            line="$(awk -v n="$name" '$2==n || $2=="*"n {print $1"  "n}' SHA512-SUMS.txt)"
+            printf '%s\n' "$line" | sha512sum -c -
+          done
+          unzip -q Godot_v4.3-stable_linux.x86_64.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --version | grep -F '4.3.stable.official.77dcf97d8'
+          unzip -p Godot_v4.3-stable_export_templates.tpz templates/android_source.zip > android_source.zip
+          test -s android_source.zip
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.3.stable" "$HOME/.config/godot"
+          cp android_source.zip "$HOME/.local/share/godot/export_templates/4.3.stable/"
+          printf '%s\n' 4.3.stable > "$HOME/.local/share/godot/export_templates/4.3.stable/version.txt"
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          p=Path.home()/'.config/godot/editor_settings-4.3.tres'
+          p.write_text('[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/java_sdk_path = '+json.dumps(os.environ['JAVA_HOME'])+'\nexport/android/android_sdk_path = '+json.dumps(os.environ['ANDROID_HOME'])+'\n')
+          PY
+          cd "$GITHUB_WORKSPACE"
+          git fetch --no-tags --depth=1 origin 3511a6809193cc6b8f57a8337776ef6498859328
+          git show 3511a6809193cc6b8f57a8337776ef6498859328:tools/prepare_android_api36_lab.py > /tmp/api36-x86-input/prepare_android_api36_lab.py
+          test "$(git hash-object /tmp/api36-x86-input/prepare_android_api36_lab.py)" = b8af77ecd2534c5a32784dd51ceb2840effcdfd2
+      - name: Native actual source regressions and reference preservation
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/m06-safe-evidence"
+          h="$RUNNER_TEMP/certified-harness"
+          engine=/tmp/Godot_v4.3-stable_linux.x86_64
+          if python3 tools/qa/test_safe_insets_java.py --source "$h/tools/android/TarvokaSafeInsets.java" > "$d/java-old.log" 2>&1; then exit 1; fi
+          grep -F 'AssertionError: new activity schedules despite orphaned queue' "$d/java-old.log"
+          python3 tools/qa/test_safe_insets_java.py | tee "$d/java.log"
+          grep -Fx 'PASS orphaned UI queue cannot block or release replacement Activity capture' "$d/java.log"
+          grep -Fx 'PASS obsolete capture exception cannot invalidate replacement sample' "$d/java.log"
+          grep -Fx 'PASS inactive query revokes pending capture before same-owner recovery' "$d/java.log"
+          timeout 120s "$engine" --headless --path . --script res://tools/export_unit_atlas.gd
+          timeout 600s "$engine" --headless --editor --path . --import --quit 2>&1 | tee "$d/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$d/import.log"; then exit 1; fi
+          t=tests/test_mobile_safe_embedded_dialogs.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 150 --require-receipt "$t" 'PASS fifth embedded Home exit dialog fits safe area and system Back cancels without quitting' "$t" | tee "$d/dialogs.log"
+          t=tests/test_road_command_menu.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 150 --require-receipt "$t" 'PASS system Back cancels actual production quote only; stale confirmation denied' "$t" | tee "$d/command.log"
+          t=tests/test_official_brand_menus.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 150 --require-receipt "$t" 'PASS Android Back routing: one deferred navigation, cancel-only modals, unchanged battle and save bytes' "$t" | tee "$d/back.log"
+          t=tests/test_mobile_safe_menu_content.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 150 --require-receipt "$t" 'PASS real safe menu transitions retain exactly one opaque screen' "$t" | tee "$d/menus.log"
+          t=tests/test_mobile_safe_command_content.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 150 --require-receipt "$t" 'PASS safe command center four live tabs fit bottom and asymmetric cutout without changing battle or pending authority' "$t" | tee "$d/command-safe.log"
+          mkdir -p "$RUNNER_TEMP/m06-safe-apk"
+          export TARVOKA_BATTLE_REFERENCE="$RUNNER_TEMP/m06-safe-apk/battle-reference.json"
+          export TARVOKA_PENDING_REFERENCE="$RUNNER_TEMP/m06-safe-apk/pending-reference.json"
+          export TARVOKA_QA_SAFE_HUD=1
+          export TARVOKA_QA_SAFE_MENU=1
+          # Use the exact prior reference harness against the current real game.
+          # Restore the tracked candidate test before export; no QA overlay in APK.
+          trap 'git restore --source=HEAD --worktree -- tests/test_android_pending_order_reference.gd' EXIT
+          cp "$h/tests/test_android_pending_order_reference.gd" tests/test_android_pending_order_reference.gd
+          t=tests/test_android_pending_order_reference.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 150 --require-receipt "$t" 'PASS pending order reference: cancellation, two real moves, uncommitted cold reset and save parity' --require-receipt "$t" 'PASS native Back legal order: single cancel, selection preserved, all save bytes unchanged' "$t" | tee "$d/pending-reference.log"
+          git restore --source=HEAD --worktree -- "$t"
+          trap - EXIT
+          t=tests/test_android_active_battle_reference.gd
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 150 --require-receipt "$t" 'PASS active battle reference: real controls, three legal turns, manual and automatic save parity' "$t" | tee "$d/battle-reference.log"
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          root=Path(os.environ['RUNNER_TEMP'])
+          baseline=root/'m06-safe-baseline'
+          candidate=root/'m06-safe-apk'
+          for name in ('pending-reference.json','battle-reference.json'):
+              old=json.loads((baseline/name).read_text())
+              new=json.loads((candidate/name).read_text())
+              assert {k:v for k,v in old.items() if k!='points'} == {k:v for k,v in new.items() if k!='points'}, name
+              assert set(old.get('points',{})) == set(new.get('points',{})), name
+              if name=='pending-reference.json':
+                  map_points={'select_a','preview_a','restage_a','confirm_a','select_b','preview_b','unselected_b_dest','select_b_cold','restage_b','confirm_b'}
+                  assert all(old['points'][key]==new['points'][key] for key in map_points), 'tactical map anchors changed'
+              print('PASS unchanged reference state: '+name)
+          PY
+          python3 -m pip install Pillow==11.3.0
+          python3 "$h/tools/qa/test_android_safe_menu_runtime.py" 2>&1 | tee "$d/menu-host.log"
+          python3 -c 'import sys; from pathlib import Path; sys.path.insert(0,sys.argv[1]); import android_pending_order_trial as q; q.load_reference(Path(sys.argv[2]))' "$h/tools/qa" "$TARVOKA_PENDING_REFERENCE"
+          git diff --exit-code
+      - name: Export one signed disposable x86 API36 APK
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /tmp/tarvoka-m06-safe-qa.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/m06-safe-evidence"
+          h="$RUNNER_TEMP/certified-harness"
+          out="$RUNNER_TEMP/m06-safe-apk"
+          engine=/tmp/Godot_v4.3-stable_linux.x86_64
+          export PYTHONPATH=/tmp/api36-x86-input
+          python3 "$h/tools/test_api36_legacy_back.py"
+          python3 "$h/tools/prepare_android_api36_x86.py" prepare --project "$GITHUB_WORKSPACE" --template /tmp/api36-x86-input/android_source.zip --out "$d/api36-preparation.json"
+          python3 tools/install_android_safe_insets_lab.py --project "$GITHUB_WORKSPACE" --out "$d/api36-safe-insets-preparation.json"
+          cp export_presets.cfg "$d/qa-export-presets.cfg"
+          cp android/build/src/com/godot/game/GodotApp.java "$d/api36-back-bridge.java"
+          grep -Fx 'screen/immersive_mode=false' "$d/qa-export-presets.cfg"
+          grep -F 'controller.show(android.view.WindowInsets.Type.navigationBars());' "$d/api36-back-bridge.java"
+          grep -Fx 'run/main_scene="res://scenes/Main.tscn"' project.godot
+          keytool -genkeypair -keystore /tmp/tarvoka-m06-safe-qa.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 30 -storepass android -keypass android -dname "CN=TARVOKA M06 Safe UI QA" >/dev/null 2>&1
+          timeout 900s "$engine" --headless --path . --export-debug Android "$RUNNER_TEMP/m06-safe-unsigned.apk" 2>&1 | tee "$d/export.log"
+          if grep -E 'ERROR:|Assertion failed|Parse Error:' "$d/export.log"; then exit 1; fi
+          sdk="$ANDROID_HOME/build-tools/36.0.0"
+          apk="$out/TARVOKA-playable-emulator-qa.apk"
+          "$sdk/zipalign" -f 4 "$RUNNER_TEMP/m06-safe-unsigned.apk" "$RUNNER_TEMP/m06-safe-aligned.apk"
+          "$sdk/apksigner" sign --ks /tmp/tarvoka-m06-safe-qa.keystore --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out "$apk" "$RUNNER_TEMP/m06-safe-aligned.apk"
+          "$sdk/apksigner" verify --verbose --print-certs "$apk" > "$d/signature.txt"
+          "$sdk/zipalign" -c 4 "$apk"
+          python3 "$h/tools/prepare_android_api36_x86.py" verify --apk "$apk" --receipt "$d/api36-preparation.json"
+          "$sdk/aapt" dump badging "$apk" > "$d/badging.txt"
+          grep -F "package: name='com.edwinrodri12.tarvoka.playableqa'" "$d/badging.txt"
+          grep -Fx "targetSdkVersion:'36'" "$d/badging.txt"
+          grep -Fx 'application-debuggable' "$d/badging.txt"
+          if grep -E '^uses-permission' "$d/badging.txt"; then exit 1; fi
+          "$sdk/aapt" dump xmltree "$apk" AndroidManifest.xml > "$d/manifest.txt"
+          python3 "$h/tools/prepare_android_api36_x86.py" verify-back-tree --manifest "$d/manifest.txt"
+          grep -F "org.godotengine.plugin.v2.TarvokaSafeInsets" "$d/manifest.txt"
+          unzip -Z1 "$apk" > "$d/entries.txt"
+          grep -Fx 'lib/x86_64/libgodot_android.so' "$d/entries.txt"
+          if grep -E '^lib/(arm64-v8a|armeabi-v7a|x86)/|^assets/tools/android/TarvokaSafeInsets.java$' "$d/entries.txt"; then exit 1; fi
+          python3 tools/audit_android_studio_boundary.py "$apk" --apk
+          git restore --source=HEAD --worktree -- export_presets.cfg
+          git diff --exit-code
+          cp "$d"/{source_commit.txt,source_tree.txt} "$out/"
+          (cd "$out" && sha256sum TARVOKA-playable-emulator-qa.apk battle-reference.json pending-reference.json > payload.sha256)
+          printf '%s\n' 'QA x86 emulator only; no physical ARM64 or production approval' > "$d/limits.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: m06-safe-menu-proof-immutable-apk
+          path: ${{ runner.temp }}/m06-safe-apk/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m06-safe-menu-proof-build-evidence
+          path: ${{ runner.temp }}/m06-safe-evidence/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Remove disposable test key
+        if: always()
+        run: rm -f /tmp/tarvoka-m06-safe-qa.keystore
+  runtime:
+    needs: build
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: m06-safe-menu-proof-immutable-apk
+          path: ${{ runner.temp }}/m06-safe-apk
+      - name: Verify immutable source, reference and harness
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/m06-safe-apk"
+          (cd "$d" && sha256sum -c payload.sha256)
+          test "$(cat "$d/source_commit.txt")" = "$(git rev-parse HEAD)"
+          test "$(cat "$d/source_tree.txt")" = "$(git rev-parse HEAD^{tree})"
+          git worktree add --detach "$RUNNER_TEMP/certified-harness" 444ce076acd88b087918b6bdac55a3108fcba1e6
+          test "$(git -C "$RUNNER_TEMP/certified-harness" rev-parse HEAD)" = 444ce076acd88b087918b6bdac55a3108fcba1e6
+          mkdir -p "$RUNNER_TEMP/m06-safe-runtime/device"
+          python3 -m pip install Pillow==11.3.0
+          python3 "$RUNNER_TEMP/certified-harness/tools/qa/android_nav_visible_guard.py" --self-test
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - name: Actual eight-menu route, edge cancellation and 18 tactical safe-area phases
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          TARVOKA_QA_EXPECTED_SDK: '36'
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: |
+            set -e
+            d="$RUNNER_TEMP/m06-safe-runtime"
+            p="$RUNNER_TEMP/m06-safe-apk"
+            h="$RUNNER_TEMP/certified-harness/tools/qa"
+            adb shell getprop ro.build.version.sdk | tr -d '\r' | tee "$d/device/sdk.txt" | grep -Fx 36
+            adb shell settings get secure navigation_mode | tr -d '\r' | tee "$d/device/navigation-mode.txt" | grep -Fx 2
+            adb shell getprop ro.product.cpu.abilist > "$d/device/abi.txt"
+            adb shell getconf PAGE_SIZE > "$d/device/page-size.txt"
+            python3 "$h/android_pending_order_trial.py" "$p/TARVOKA-playable-emulator-qa.apk" "$p/pending-reference.json" "$d/android" --cancel-with-edge --expected-sdk 36 --safe-layout-proof --safe-menu-proof
+      - name: Independently replay state, bar and geometry proofs
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/m06-safe-runtime"
+          p="$RUNNER_TEMP/m06-safe-apk"
+          h="$RUNNER_TEMP/certified-harness/tools/qa"
+          python3 "$h/audit_android_pending_order.py" "$p/TARVOKA-playable-emulator-qa.apk" "$p/pending-reference.json" "$d/android" --cancel-with-edge --require-trace --expected-sdk 36 | tee "$d/archive-replay.json"
+          python3 "$h/android_nav_visible_guard.py" --replay "$d/android" | tee "$d/nav-visible-replay.json"
+          python3 "$h/audit_android_safe_hud_runtime.py" --root "$d/android" --bars "$d/nav-visible-replay.json" | tee "$d/safe-hud-runtime.json"
+          python3 "$h/android_safe_hud_phase_proof.py" --root "$d/android" | tee "$d/safe-hud-phase-replay.json"
+          python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["status"]=="PASS" and r["phases"]==18 and r["production_approved"] is False' "$d/safe-hud-phase-replay.json"
+          python3 "$h/android_safe_menu_runtime.py" --root "$d/android" | tee "$d/safe-menu-replay.json"
+          python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["status"]=="PASS" and r["route_taps"]==14 and r["home_entries"]==2 and r["unchanged_slots"] is True and r["terminal_log_prefixes_verified"] is True and r["production_approved"] is False' "$d/safe-menu-replay.json"
+          cp "$p"/{source_commit.txt,source_tree.txt,payload.sha256,pending-reference.json} "$d/"
+          git -C "$RUNNER_TEMP/certified-harness" rev-parse HEAD > "$d/harness_commit.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m06-safe-menu-proof-runtime-evidence
+          path: ${{ runner.temp }}/m06-safe-runtime/
+          if-no-files-found: warn
+          retention-days: 14
