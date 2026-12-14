@@ -1,7 +1,7 @@
 extends RefCounted
 ## Original fictional M06 art candidate, not a tactical unit implementation.
 ## All dimensions are art-space units, with no real vessel specifications.
-const REVISION: String = "1.5.6"
+const REVISION: String = "1.5.7"
 const FLAG: String = "m06_art_revision"
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 static var _meshes: Dictionary = {}
@@ -94,13 +94,13 @@ static func _texture(kind: String) -> ImageTexture:
                 var v: float=float(y)/64.0
                 var fine: float=0.5+0.5*sin(TAU*(11.0*u+5.0*v))*cos(TAU*(7.0*u-9.0*v))
                 var broad: float=0.5+0.5*cos(TAU*2.0*u)*cos(TAU*2.0*v)
-                var value: float=0.88+0.05*fine+0.07*broad
+                var speck:float=0.5+0.5*sin(TAU*(23.0*u+17.0*v))*cos(TAU*(19.0*u-13.0*v))
+                var value: float=0.91+0.035*fine+0.025*broad+0.015*speck
                 if kind=="steel":
-                    var brush: float=0.5+0.5*cos(TAU*(20.0*v+0.10*sin(TAU*2.0*u)))
-                    value=0.83+0.11*brush+0.04*broad+0.02*fine
+                    var brush: float=0.5+0.5*cos(TAU*(23.0*v+0.035*sin(TAU*2.0*u)))
+                    value=0.89+0.065*brush+0.022*broad+0.018*speck
                 elif kind=="dark":
-                    var rib: float=0.5+0.5*cos(TAU*8.0*u)*cos(TAU*8.0*v)
-                    value=0.83+0.09*rib+0.05*broad+0.03*fine
+                    value=0.91+0.032*fine+0.024*broad+0.024*speck
                 image.set_pixel(x,y,Color(value,value,value))
         image.generate_mipmaps()
         _textures[kind]=ImageTexture.create_from_image(image)
@@ -109,35 +109,40 @@ static func _texture(kind: String) -> ImageTexture:
 # Original decorative tonal pattern in normalized artwork coordinates.
 # This is a cosmetic paint map, not functional hull construction.
 static func _hull_art_texture() -> ImageTexture:
-    if not _textures.has("hull-art-v146"):
-        var image:=Image.create(256,128,false,Image.FORMAT_RGB8)
-        for y in range(128):
-            for x in range(256):
-                var u: float=float(x)/256.0
-                var v: float=float(y)/128.0
-                var upper: float=smoothstep(0.02,0.12,v)*(1.0-smoothstep(0.39,0.49,v))
-                var grain: float=0.5+0.5*sin(TAU*(11.0*u+7.0*v))*cos(TAU*(13.0*u-9.0*v))
-                var tone: float=0.87+0.04*grain+0.03*cos(TAU*3.0*u)*cos(TAU*2.0*v)
-                var accent: float=0.0
+    const KEY:String="hull-art-v157"
+    if not _textures.has(KEY):
+        var image:=Image.create(512,256,false,Image.FORMAT_RGB8)
+        for y in range(256):
+            for x in range(512):
+                var u:float=(float(x)+0.5)/512.0
+                var v:float=(float(y)+0.5)/256.0
+                var upper:float=smoothstep(0.015,0.10,v)*(1.0-smoothstep(0.41,0.495,v))
+                var fine:float=sin(TAU*(23.0*u+17.0*v))*cos(TAU*(19.0*u-13.0*v))
+                var grain:float=sin(TAU*(47.0*u+29.0*v))*cos(TAU*(37.0*u-23.0*v))
+                var tone:float=0.912+0.013*fine+0.008*grain
+                # Cosmetic paint panels: crisp restrained edges, broad smooth
+                # surfaces and no repeating wavy distortion of the hull.
+                var section:int=0
                 for line in [0.23,0.42,0.63,0.79]:
-                    var delta: float=u-float(line)
-                    accent=maxf(accent,1.0-smoothstep(0.002,0.012,absf(delta)))
-                var panel: float=0.5+0.5*cos(TAU*(2.0*u+0.08*sin(TAU*v)))
-                tone+=0.065*panel*upper
-                tone-=0.19*accent*upper
-                # Sparse broken decorative seams and restrained finish wear.
-                var seam:float=0.0
+                    if u>float(line):
+                        section+=1
+                    var d:float=u-float(line)
+                    var seam:float=1.0-smoothstep(0.0018,0.0055,absf(d))
+                    var lip:float=1.0-smoothstep(0.0015,0.005,absf(d-0.009))
+                    tone-=0.20*seam*upper
+                    tone+=0.055*lip*upper
+                var section_values:Array[float]=[0.012,-0.010,0.006,-0.009,0.014]
+                tone+=section_values[section]*upper
+                var dash:float=smoothstep(0.14,0.25,fposmod(u*9.0,1.0))*(1.0-smoothstep(0.82,0.94,fposmod(u*9.0,1.0)))
                 for band in [0.16,0.35]:
-                    seam=maxf(seam,1.0-smoothstep(0.002,0.012,absf(v-float(band))))
-                var dashed:float=smoothstep(0.20,0.36,fposmod(u*7.0,1.0))*(1.0-smoothstep(0.76,0.90,fposmod(u*7.0,1.0)))
-                var wear:float=0.5+0.5*sin(TAU*(27.0*u+9.0*v))*cos(TAU*(19.0*u-11.0*v))
-                tone-=0.12*seam*dashed*upper
-                tone+=0.035*(wear-0.5)*upper
-                tone=clampf(tone,0.55,1.0)
+                    var d:float=v-float(band)
+                    tone-=0.105*(1.0-smoothstep(0.0018,0.0055,absf(d)))*dash*upper
+                    tone+=0.035*(1.0-smoothstep(0.0015,0.006,absf(d-0.009)))*dash*upper
+                tone=clampf(tone,0.58,1.0)
                 image.set_pixel(x,y,Color(tone,tone,tone))
         image.generate_mipmaps()
-        _textures["hull-art-v146"]=ImageTexture.create_from_image(image)
-    return _textures["hull-art-v146"] as ImageTexture
+        _textures[KEY]=ImageTexture.create_from_image(image)
+    return _textures[KEY] as ImageTexture
 
 static func _hull_uv(point: Vector3) -> Vector2:
     var angle: float=fposmod(atan2(point.y-0.32,point.x),TAU)
@@ -147,28 +152,29 @@ static func _hull_uv(point: Vector3) -> Vector2:
 static func _relief_height(kind:String,u:float,v:float)->float:
     u=fposmod(u,1.0)
     v=fposmod(v,1.0)
-    var grain:float=0.024*sin(TAU*(13.0*u+7.0*v))*cos(TAU*(11.0*u-9.0*v))
+    var grain:float=0.019*sin(TAU*(13.0*u+7.0*v))*cos(TAU*(11.0*u-9.0*v))
     if kind=="hull":
         var seam:float=0.0
         for stripe in [0.23,0.42,0.63,0.79]:
-            seam=maxf(seam,1.0-smoothstep(0.002,0.018,absf(u-float(stripe))))
+            seam=maxf(seam,1.0-smoothstep(0.0018,0.008,absf(u-float(stripe))))
         var band:float=0.0
         for stripe in [0.16,0.35]:
-            band=maxf(band,1.0-smoothstep(0.002,0.013,absf(v-float(stripe))))
-        var dashed:float=smoothstep(0.20,0.36,fposmod(u*7.0,1.0))*(1.0-smoothstep(0.76,0.90,fposmod(u*7.0,1.0)))
-        var upper:float=smoothstep(0.02,0.12,v)*(1.0-smoothstep(0.39,0.49,v))
-        return grain-0.13*seam*upper-0.08*band*dashed*upper
+            band=maxf(band,1.0-smoothstep(0.0018,0.008,absf(v-float(stripe))))
+        var dash:float=smoothstep(0.14,0.25,fposmod(u*9.0,1.0))*(1.0-smoothstep(0.82,0.94,fposmod(u*9.0,1.0)))
+        var upper:float=smoothstep(0.015,0.10,v)*(1.0-smoothstep(0.41,0.495,v))
+        var micro:float=0.006*sin(TAU*(39.0*u+21.0*v))*cos(TAU*(31.0*u-17.0*v))
+        return micro-0.075*seam*upper-0.036*band*dash*upper
     if kind=="steel":
-        return grain*0.4+0.025*sin(TAU*(18.0*v+0.1*sin(TAU*u)))
+        return grain*0.35+0.020*sin(TAU*(19.0*v+0.035*sin(TAU*u)))
     if kind=="dark":
-        return grain*0.55+0.024*cos(TAU*8.0*u)*cos(TAU*8.0*v)
-    return grain*0.75
+        return grain*0.8+0.010*sin(TAU*(19.0*u+13.0*v))*cos(TAU*(17.0*u-11.0*v))
+    return grain*0.65
 
 static func _surface_map(kind:String,normal:bool)->ImageTexture:
-    var key:String="finish-v153:"+kind+(":normal" if normal else ":roughness")
+    var key:String="finish-v157:"+kind+(":normal" if normal else ":roughness")
     if not _textures.has(key):
-        var width:int=256 if kind=="hull" else 64
-        var height:int=128 if kind=="hull" else 64
+        var width:int=512 if kind=="hull" else 64
+        var height:int=256 if kind=="hull" else 64
         var image:=Image.create(width,height,false,Image.FORMAT_RGB8)
         var du:float=1.0/float(width)
         var dv:float=1.0/float(height)
@@ -177,14 +183,15 @@ static func _surface_map(kind:String,normal:bool)->ImageTexture:
                 var u:float=float(x)*du
                 var v:float=float(y)*dv
                 if normal:
-                    var dx:float=(_relief_height(kind,u+du,v)-_relief_height(kind,u-du,v))*3.4
-                    var dy:float=(_relief_height(kind,u,v+dv)-_relief_height(kind,u,v-dv))*3.4
+                    var gain:float=6.0 if kind=="hull" else 3.4
+                    var dx:float=(_relief_height(kind,u+du,v)-_relief_height(kind,u-du,v))*gain
+                    var dy:float=(_relief_height(kind,u,v+dv)-_relief_height(kind,u,v-dv))*gain
                     var n:Vector3=Vector3(-dx,-dy,1.0).normalized()*0.5+Vector3.ONE*0.5
                     image.set_pixel(x,y,Color(n.x,n.y,n.z))
                 else:
                     var base:float=0.52 if kind=="steel" else (0.77 if kind=="dark" else 0.64)
-                    var pattern:float=0.065*sin(TAU*(5.0*u+3.0*v))*cos(TAU*(7.0*u-4.0*v))
-                    var wear:float=0.055*cos(TAU*(11.0*u+9.0*v))
+                    var pattern:float=0.033*sin(TAU*(5.0*u+3.0*v))*cos(TAU*(7.0*u-4.0*v))
+                    var wear:float=0.023*cos(TAU*(11.0*u+9.0*v))
                     var rough:float=clampf(base+pattern+wear-0.30*_relief_height(kind,u,v),0.38,0.92)
                     image.set_pixel(x,y,Color(rough,rough,rough))
         image.generate_mipmaps()
@@ -197,7 +204,7 @@ static func _pbr_finish(material:StandardMaterial3D,kind:String)->void:
     material.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED
     material.normal_enabled=true
     material.normal_texture=_surface_map(kind,true)
-    material.normal_scale=0.42 if kind=="hull" else 0.28
+    material.normal_scale=0.34 if kind=="hull" else 0.22
 
 static func _finish(material: StandardMaterial3D,kind: String,scale: float) -> void:
     material.albedo_texture=_texture(kind)

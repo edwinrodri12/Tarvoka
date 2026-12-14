@@ -243,7 +243,13 @@ func materials(actor: Node3D,lod: int) -> void:
         check(image.get_size()==Vector2i(64,64) and image.has_mipmaps() and image.get_format()==Image.FORMAT_RGB8,"opaque mipmapped texture")
     check(paint.albedo_texture==Art._hull_art_texture() and not paint.uv1_triplanar and dark.albedo_texture==Art._texture("dark") and steel.albedo_texture==Art._texture("steel"),"cached shared texture")
     var image:=paint.albedo_texture.get_image()
-    check(image.get_size()==Vector2i(256,128) and image.has_mipmaps() and image.get_format()==Image.FORMAT_RGB8,"bounded opaque hull texture")
+    check(image.get_size()==Vector2i(512,256) and image.has_mipmaps() and image.get_format()==Image.FORMAT_RGB8,"bounded opaque high-resolution hull texture")
+    for stripe in [0.23,0.42,0.63,0.79]:
+        var seam_x:int=roundi(float(stripe)*512.0-0.5)
+        for row in [51,77]:
+            var seam:float=image.get_pixel(seam_x,row).r
+            var field:float=image.get_pixel(seam_x+10,row).r
+            check(field-seam>0.10,"defined paint joint contrast without broad shading")
     var uv: PackedVector2Array=data[Mesh.ARRAY_TEX_UV]
     check(uv.size()==points.size(),"full hull UV array")
     for i in range(points.size()):
@@ -282,7 +288,7 @@ func materials(actor: Node3D,lod: int) -> void:
         for normal in [false,true]:
             var tex:ImageTexture=Art._surface_map(kind,normal)
             var map_image:Image=tex.get_image()
-            check(map_image.get_size()==(Vector2i(256,128) if kind=="hull" else Vector2i(64,64)) and map_image.has_mipmaps() and map_image.get_format()==Image.FORMAT_RGB8,"bounded opaque PBR texture")
+            check(map_image.get_size()==(Vector2i(512,256) if kind=="hull" else Vector2i(64,64)) and map_image.has_mipmaps() and map_image.get_format()==Image.FORMAT_RGB8,"bounded opaque PBR texture")
             var lo:float=1.0
             var hi:float=0.0
             for y in range(0,map_image.get_height(),4):
