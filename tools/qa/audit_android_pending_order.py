@@ -51,11 +51,12 @@ def digest(path):
 
 
 
-def audit(apk,reference,root,*,cancel_with_back=False,require_trace=False):
+def audit(apk,reference,root,*,cancel_with_back=False,require_trace=False,expected_sdk='33',edge=False):
+    expected_sdk=qa.expected_qa_sdk(expected_sdk)
     reference=Path(reference); root=Path(root)
     ref=trial.load_reference(reference)
     receipt=load(root/"pending-order-receipt.json")
-    action_contract=back_action.validate_contract(receipt,len(trial.POINTS),cancel_with_back)
+    action_contract=back_action.validate_contract(receipt,len(trial.POINTS),cancel_with_back,edge=edge)
     require(receipt["status"]=="PASS"
             and receipt["physical_phone"] is False and receipt["manual_slot_absent"] is True,
             "Invalid pending-order receipt")
@@ -65,14 +66,15 @@ def audit(apk,reference,root,*,cancel_with_back=False,require_trace=False):
     require(all(isinstance(p,str) and re.fullmatch(r"[1-9][0-9]*",p) for p in (original,cold))
             and original!=cold,"Invalid process transition")
     device=load(root/"device.json")
-    require("1" in device["qemu"] and "x86_64" in device["abis"].split(",") and device["sdk"]=="33"
+    require("1" in device["qemu"] and "x86_64" in device["abis"].split(",") and device["sdk"]==expected_sdk
             and "package:"+qa.PKG not in device["initial_packages"].splitlines(),
             "Invalid emulator isolation")
+    if edge: require(expected_sdk=="36" and device.get("navigation_mode")=="2","Missing gestural emulator identity")
     require("Success" in read(root/"install.txt").splitlines(),"Install evidence missing")
     require(not (root/"startup-broadcast-failure.json").exists(),"Startup broadcast failure evidence present")
     startup=root/"startup-preflight.json"
     require(digest(startup)==receipt["startup_sha256"],"Startup evidence hash mismatch")
-    trial.validate_startup(load(startup))
+    trial.validate_startup(load(startup),expected_sdk)
     startup_proof.validate_launches(root,original,cold)
     states={}
     for name in trial.STATES:
@@ -100,9 +102,12 @@ def audit(apk,reference,root,*,cancel_with_back=False,require_trace=False):
     require({p.name for p in root.glob("*-tap.json")}==
             {name+"-tap.json" for name in trial.POINTS},"Tap inventory mismatch")
     for name,point in ref["points"].items():
-        expected=back_action.action_record(name,point,cold if name in COLD_TAPS else original,cancel_with_back)
+        expected=back_action.action_record(name,point,cold if name in COLD_TAPS else original,cancel_with_back,edge=edge)
         if cancel_with_back:
             expected["captures"]=back_action.capture_receipt(root,name)
+            if edge and name==back_action.CANCEL:
+                sample=load(root/f"focus-tap-{name}-dispatch.json")
+                expected["edge_dispatch"]=back_action.replay_edge_dispatch(root,original,sample["windows"])
         require(load(root/(name+"-tap.json"))==expected,"Tap evidence mismatch: "+name)
         if cancel_with_back:
             expected_focus[f"focus-tap-{name}-dispatch.json"]=expected["pid"]
@@ -136,18 +141,26 @@ def audit(apk,reference,root,*,cancel_with_back=False,require_trace=False):
                 states=states,checkpoints=len(CHECKPOINTS),taps=action_contract["taps"],frames=frames,focus_samples=focus_count,
                 scope="Archived pending-order consistency; emulator only")
     if cancel_with_back:
-        report.update(back_events=1,cancel_method=back_action.BACK)
+        report.update(back_events=1,cancel_method=action_contract["cancel_method"])
+    if edge:
+        count=back_action.verify_edge_callback(read(root/"final-logcat.txt"),original)
+        require(type(receipt.get("edge_callback_count")) is int and receipt["edge_callback_count"]==count,"Edge callback receipt mismatch")
+        report["edge_callback_count"]=count
+        report["predictive_progress_certified"]=False
     return report
 
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("apk",type=Path);p.add_argument("reference",type=Path);p.add_argument("root",type=Path)
-    p.add_argument("--cancel-with-back",action="store_true",help="Require native Back cancellation evidence, not legacy touch evidence")
+    mode=p.add_mutually_exclusive_group()
+    mode.add_argument("--cancel-with-back",action="store_true",help="Require native Back cancellation evidence, not legacy touch evidence")
+    mode.add_argument("--cancel-with-edge",action="store_true",help="Require actual edge swipe and callback evidence")
     p.add_argument("--require-trace",action="store_true",help="Require per-attempt capture hashes in new runs")
+    p.add_argument('--expected-sdk',choices=('33','36'),default='33')
     args=p.parse_args()
     try:
-        print(json.dumps(audit(args.apk,args.reference,args.root,cancel_with_back=args.cancel_with_back,require_trace=args.require_trace),indent=2))
+        print(json.dumps(audit(args.apk,args.reference,args.root,cancel_with_back=args.cancel_with_back or args.cancel_with_edge,require_trace=args.require_trace,expected_sdk=args.expected_sdk,edge=args.cancel_with_edge),indent=2))
     except (OSError,ValueError,KeyError,TypeError,IndexError) as exc:
         p.exit(1,"Pending-order evidence audit failed: "+str(exc)+"\n")
 
