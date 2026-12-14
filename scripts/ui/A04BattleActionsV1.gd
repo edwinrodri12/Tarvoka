@@ -356,8 +356,8 @@ func advance(delta:float)->void:
         if actor.is_queued_for_deletion() or actor.get_parent()!=scene:
             continue
         var kind:String=entry["kind"]
-        var origin:Variant=entry.get("public_origin")
-        if not public_cell(scene,entry["cell"]) or (origin!=null and not public_cell(scene,origin)):
+        var visibility_origin:Variant=entry.get("public_origin")
+        if not public_cell(scene,entry["cell"]) or (visibility_origin!=null and not public_cell(scene,visibility_origin)):
             if kind=="wreck":
                 scene.remove_child(actor)
                 actor.queue_free()
