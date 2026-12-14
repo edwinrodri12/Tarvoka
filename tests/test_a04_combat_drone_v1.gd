@@ -75,6 +75,7 @@ func _run()->void:
     camera.current=true
     var seen:Dictionary={}
     var totals:Dictionary={}
+    var atlas:ImageTexture
     for lod in [6,8,13]:
         for faction in range(-1,8):
             var model:=Art.build(faction,lod)
@@ -82,18 +83,53 @@ func _run()->void:
             check(model.get_meta("a04_lod")==lod and model.get_meta("a04_faction")==faction,"LOD/faction identity")
             var triangles:int=0
             var parts:int=0
-            for node in model.find_children("*","MeshInstance3D",true,false):
+            for node in model.get_node("Airframe").get_children():
+                if not node is MeshInstance3D:
+                    continue
                 var part:=node as MeshInstance3D
                 check(part.mesh!=null,"mesh present")
                 if not seen.has(part.mesh):
                     closed(part.mesh)
+                    for index in range(part.mesh.get_surface_count()):
+                        var arrays:Array=part.mesh.surface_get_arrays(index)
+                        var normals:PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
+                        var uv:PackedVector2Array=arrays[Mesh.ARRAY_TEX_UV]
+                        var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+                        check(normals.size()==vertices.size() and uv.size()==vertices.size(),"complete normals and UV")
+                        for n in normals:
+                            check(n.is_finite() and absf(n.length()-1.0)<0.002,"unit finite normal")
+                        for point in uv:
+                            check(point.is_finite() and point.x>=0.0 and point.x<=1.0 and point.y>=0.0 and point.y<=1.0,"bounded UV")
                     seen[part.mesh]=true
                 for i in range(part.mesh.get_surface_count()):
                     var mat:=part.get_surface_override_material(i) as StandardMaterial3D
                     check(mat!=null and mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and mat.albedo_color.a==1.0,"opaque material")
                 triangles+=int(part.mesh.get_faces().size()/3)
                 parts+=1
-            check(parts==6 and triangles>0 and triangles<2500,"bounded initial model")
+            check(parts==6 and triangles>0 and triangles<2500,"bounded main model")
+            var shell:=model.get_node("Airframe/body").get_surface_override_material(0) as StandardMaterial3D
+            if lod==13:
+                check(shell.albedo_texture!=null,"hero atlas")
+                if atlas==null:
+                    atlas=shell.albedo_texture
+                    check(atlas.get_size()==Vector2i(256,256) and atlas.get_image().has_mipmaps(),"bounded mipmapped atlas")
+                check(shell.albedo_texture==atlas,"one shared hero atlas")
+            else:
+                check(shell.albedo_texture==null,"no tactical texture")
+            var other:=Art.build(faction,lod)
+            var other_mat:=other.get_node("Airframe/body").get_surface_override_material(0) as StandardMaterial3D
+            var color:Color=shell.albedo_color
+            for stage in range(5):
+                check(Art.pose(model,"idle",0.5,stage),"damage stage")
+                check(model.get_meta("a04_damage")==stage,"damage receipt")
+                check(other_mat.albedo_color==color,"independent actor materials")
+                check(model.get_node("Airframe/Effects/Smoke").visible==(stage>=2),"smoke stage")
+                check(model.get_node("Airframe/Effects/Flame").visible==(stage>=3),"flame stage")
+            check(not Art.pose(model,"attack",0.5,4) and model.get_meta("a04_damage")==4,"wreck rejects attack")
+            check(not Art.pose(model,"idle",0.5,5) and model.get_meta("a04_damage")==4,"invalid damage does not mutate")
+            check(Art.pose(model,"idle",0.0,0),"restore damage")
+            check(shell.albedo_color==color and model.get_node("Airframe/left").position==Vector3.ZERO,"restore material and wing")
+            other.free()
             totals[lod]=triangles
             variants.append({"lod":lod,"faction":faction,"triangles":triangles,"parts":parts})
             model.free()
@@ -114,6 +150,11 @@ func _run()->void:
     await capture("move",Vector3(6,4,-7),Vector3.UP)
     check(Art.pose(actor,"impact",0.5),"impact pose")
     await capture("impact",Vector3(6,4,-7),Vector3.UP)
+    check(Art.pose(actor,"attack",0.5),"visual attack pose")
+    await capture("attack",Vector3(6,4,-7),Vector3.UP)
+    for stage in range(1,5):
+        check(Art.pose(actor,"idle",0.5,stage),"capture damage")
+        await capture("damage_%d"%stage,Vector3(6,4,-7),Vector3.UP)
     check(not Art.pose(actor,"unknown",0.5),"reject unknown pose")
     check(not Art.pose(actor,"idle",-0.1),"reject phase")
     check(Art.pose(actor,"idle",0.0),"restore pose")
@@ -132,5 +173,5 @@ func _run()->void:
         file.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"revision":Art.REVISION,"variants":variants,"frames":frames,"failures":failures}, "  "))
         file.close()
     if failures==0:
-        print("PASS A04 NATIVE V1: 27 variants, closed native geometry, reversible poses")
+        print("PASS A04 NATIVE V1: 27 variants, closed native geometry, UV, shared atlas and reversible damage")
     quit(0 if failures==0 else 1)

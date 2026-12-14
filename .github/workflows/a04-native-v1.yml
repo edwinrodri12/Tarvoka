@@ -43,10 +43,10 @@ jobs:
           p=Path('build/qa/a04-v1')
           r=json.loads((p/'receipt.json').read_text())
           assert r['source_commit']==subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
-          assert r['revision']=='1.0.0' and r['failures']==0
+          assert r['revision']=='1.1.0' and r['failures']==0
           assert len(r['variants'])==27
           assert {(v['lod'],v['faction']) for v in r['variants']}=={(l,f) for l in (6,8,13) for f in range(-1,8)}
-          expected={'front_quarter','rear_quarter','port','starboard','top','bottom','move','impact','restored'}|{f'faction_{f}' for f in range(8)}
+          expected={'front_quarter','rear_quarter','port','starboard','top','bottom','move','impact','attack','restored'}|{f'damage_{d}' for d in range(1,5)}|{f'faction_{f}' for f in range(8)}
           assert set(r['frames'])=={x+'.png' for x in expected}=={x.name for x in p.glob('*.png')}
           def image(name):
               with Image.open(p/(name+'.png')) as im:
@@ -60,8 +60,10 @@ jobs:
               image(name)
           original=image('front_quarter')
           assert original.tobytes()==image('restored').tobytes(),'pose did not restore exact raster'
-          for name in ('move','impact'):
+          for name in ('move','impact','attack','damage_1','damage_2','damage_3','damage_4'):
               assert sum(max(v)>=12 for v in ImageChops.difference(original,image(name)).getdata())>=35,name
+          for a,b in zip(['front_quarter','damage_1','damage_2','damage_3'],['damage_1','damage_2','damage_3','damage_4']):
+              assert sum(max(v)>=12 for v in ImageChops.difference(image(a),image(b)).getdata())>=35,(a,b)
           assert len({frames[f'faction_{f}'] for f in range(8)})==8
           r['png_sha256']=frames
           (p/'receipt.json').write_text(json.dumps(r,indent=2)+'\n')
