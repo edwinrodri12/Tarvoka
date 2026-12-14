@@ -1,0 +1,46 @@
+name: TARVOKA exact AndroidX DEX metadata delta
+on:
+  push:
+    branches: [qa/api36-back-dex-metadata-20261214]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Compare exact archived metadata and static values
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/dex-metadata"
+          input="$RUNNER_TEMP/dex-metadata-input"
+          mkdir -p "$out" "$input"
+          git rev-parse HEAD > "$out/source_commit.txt"
+          python3 tools/test_audit_android_back_dex_metadata.py 2>&1 | tee "$out/tests.log"
+          while read -r role id sha commit; do
+            curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$input/$role.zip"
+            printf '%s  %s\n' "$sha" "$input/$role.zip" | sha256sum -c -
+            unzip -tq "$input/$role.zip"
+            unzip -p "$input/$role.zip" source_commit.txt | grep -Fx "$commit"
+            unzip -p "$input/$role.zip" TARVOKA-api36-release-qa.aab > "$input/$role.aab"
+          done <<'INPUT'
+          old 16717013273 618d95eb0bce2ec3de73898a20d7cab0eee8c7d169958855ccb221d5d0b09862 aca0065234e6157bb7e2f3067e2c7e8b034aed56
+          new 16718830134 b54ce65f8aa4412d9431b4a5bad5c171cdcdda8eee2ccc2574cc732d6b44c93f 081de3e744a595692efd05018f44920886e4c38c
+          INPUT
+          python3 tools/audit_android_back_dex_metadata.py --old "$input/old.aab" --new "$input/new.aab" --out "$out/metadata.json"
+          sha256sum tools/audit_android_back_dex_metadata.py tools/test_audit_android_back_dex_metadata.py .github/workflows/api36-back-dex-metadata.yml > "$out/source.sha256"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-api36-back-dex-metadata
+          path: ${{ runner.temp }}/dex-metadata/
+          retention-days: 14
