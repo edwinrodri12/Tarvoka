@@ -44,3 +44,51 @@ jobs:
           name: guard-publisher-contract-fixes
           path: build/qa/guard-publisher-contract-fixes/
           if-no-files-found: error
+  native-import:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Godot 4.3 and Mesa
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Verify both gameplay-only and complete Studio imports
+        run: |
+          set -euo pipefail
+          out=build/qa/guard-publisher-native-import
+          mkdir -p "$out" /tmp/guard-excluded-adapters
+          engine=/tmp/Godot_v4.3-stable_linux.x86_64
+          sha256sum tests/test_a08_production.gd scripts/ui/BastionStudioAdapter.gd scripts/ui/ArmoredWorkshopStudioAdapterV1.gd > "$out/source.sha256"
+          # Reproduce the existing gameplay-only workflows' exclusion, on
+          # this CI checkout only. Never skip a parse error.
+          for f in BastionStudioAdapter.gd ArmoredWorkshopStudioAdapterV1.gd; do
+            mv "scripts/ui/$f" /tmp/guard-excluded-adapters/
+          done
+          timeout 240s "$engine" --headless --editor --path . --import --quit 2>&1 | tee "$out/gameplay-import.log"
+          if grep -E 'SCRIPT ERROR:|ERROR: Failed to load script|Parse Error:|Import failed' "$out/gameplay-import.log"; then exit 1; fi
+          for f in BastionStudioAdapter.gd ArmoredWorkshopStudioAdapterV1.gd; do
+            mv "/tmp/guard-excluded-adapters/$f" scripts/ui/
+          done
+          sha256sum -c "$out/source.sha256"
+          timeout 240s "$engine" --headless --editor --path . --import --quit 2>&1 | tee "$out/studio-import.log"
+          if grep -E 'SCRIPT ERROR:|ERROR: Failed to load script|Parse Error:|Import failed' "$out/studio-import.log"; then exit 1; fi
+          export TARVOKA_QA_SOURCE="$GITHUB_SHA"
+          mkdir -p build/qa/a08-production
+          timeout 600s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 "$engine" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a08_production.gd 2>&1 | tee "$out/a08-production.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/a08-production.log"; then exit 1; fi
+          grep -Fq 'PASS A08 PRODUCTION' "$out/a08-production.log"
+          sha256sum -c "$out/source.sha256"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guard-publisher-native-import
+          path: |
+            build/qa/guard-publisher-native-import/
+            build/qa/a08-production/
+          if-no-files-found: error
