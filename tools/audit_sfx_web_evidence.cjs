@@ -31,6 +31,7 @@ function audit(receipt,manifest,read){
       const raw=read(alias+'-audio-'+action+'.json');
       assert.equal(digest(raw),r.audio_hashes[action],'raw audio digest mismatch: '+alias+'/'+action);
       const data=JSON.parse(raw);
+      if(action!=='idle')assert.equal(data.mode,'worklet','game action lacks audio-thread observation');
       const summary=action==='idle'||action==='move-completed'?probe.requireQuiet(data,{requireActive:action==='move-completed'}):probe.requireSignal(data);
       assert.deepEqual(summary,r.audio[action],'audio summary mismatch: '+alias+'/'+action);
       if(action!=='move-completed'){
@@ -50,7 +51,7 @@ function selfTest(){
     const r={alias,width,height,touch,entry:{role:'missile_boat',revision:'1.4.6'},audio:{},audio_hashes:{},frames:{},pixelProof:{}};
     for(const action of actions){
       const sound=['move','attack','impact'].includes(action);
-      const raw={schema:2,taps:1,contexts:[{state:'running',rate:48000}],errors:[],overflow:false,samples:Array.from({length:10},(_,i)=>({ms:i*20,peak:sound?.1:0,rms:sound?.01:0,runningTaps:1}))};
+      const raw={schema:2,mode:'worklet',taps:1,contexts:[{state:'running',rate:48000}],errors:[],overflow:false,samples:Array.from({length:10},(_,i)=>({ms:i*20,peak:sound?.1:0,rms:sound?.01:0,runningTaps:1}))};
       const bytes=Buffer.from(JSON.stringify(raw));files.set(alias+'-audio-'+action+'.json',bytes);r.audio_hashes[action]=digest(bytes);
       r.audio[action]=sound?probe.requireSignal(raw):probe.requireQuiet(raw,{requireActive:action==='move-completed'});
       if(action!=='move-completed'){const frame=Buffer.from(alias+action);files.set(alias+'-'+action+'.png',frame);r.frames[action]={frame:digest(frame)};r.pixelProof[action]={changed_pixels:35};}
