@@ -2,6 +2,7 @@ extends SceneTree
 const Models=preload("res://scripts/ui/UnitModels3D.gd")
 const Art=preload("res://scripts/ui/A04CombatDroneV1.gd")
 const Terrain=preload("res://scripts/ui/BattleTerrain3D.gd")
+const BattleActions=preload("res://scripts/ui/A04BattleActionsV1.gd")
 var failures:int=0
 func _initialize()->void:
     call_deferred("_run")
@@ -142,7 +143,36 @@ func fleet_budget()->void:
         check(not board.has_node("Unidad3D_hidden_stress_%d"%i) and not board.has_node("Unidad3D_dead_stress_%d"%i),"stress fog and dead actors not allocated")
     check(meshes.size()==12 and materials.size()==32,"12 shared tactical meshes and 32 independent shell materials")
     check(triangles==17600,"32 drone main-mesh triangle budget")
-    check(state==prior,"stress factory leaves authoritative state untouched")
+    # Actual damaged actor smoke updates: at most eight per cadence,
+    # then round-robin reaches all sixteen. No new nodes or meshes.
+    board.set_meta("visual_only",true)
+    board.set_meta("viewer",0)
+    board.set_meta("public_cells",cells)
+    var actions:=BattleActions.new()
+    actions.name=BattleActions.DRIVER
+    board.add_child(actions)
+    actions.set_process(false)
+    var ambient:Array=actions.get("_ambient")
+    check(ambient.size()==16,"sixteen damaged public actors enter ambient queue")
+    var initial:Dictionary={}
+    for entry in ambient:
+        var puff:=entry.get_node("Airframe/Effects/Puff0") as MeshInstance3D
+        initial[entry.get_instance_id()]=puff.position
+    actions.advance_ambient(0.125)
+    var first:Dictionary={}
+    for entry in ambient:
+        var puff:=entry.get_node("Airframe/Effects/Puff0") as MeshInstance3D
+        if puff.position!=initial[entry.get_instance_id()]:
+            first[entry.get_instance_id()]=true
+    check(first.size()==8,"first smoke cadence updates eight actors")
+    actions.advance_ambient(0.125)
+    var changed:int=0
+    for entry in ambient:
+        var puff:=entry.get_node("Airframe/Effects/Puff0") as MeshInstance3D
+        if puff.position!=initial[entry.get_instance_id()]:
+            changed+=1
+    check(changed==16,"round-robin reaches all damaged public actors")
+    check(state==prior,"stress factory and ambient leave authoritative state untouched")
     board.free()
 
 func _run()->void:
