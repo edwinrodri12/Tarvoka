@@ -1,0 +1,111 @@
+name: TARVOKA exact M06 APK independent static replay
+on:
+  push:
+    branches: ['qa/api36-m06-binary-manifest-audit-20261214']
+    paths:
+      - '.github/workflows/api36-m06-binary-manifest-audit.yml'
+      - 'tools/qa/audit_api36_manifest.py'
+      - 'tools/qa/test_audit_api36_manifest.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Download exact immutable exports and evidence without rebuilding
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/m06-static"
+          mkdir -p "$d" "$d/evidence"
+          for pair in '16809955760 candidate 6b4f662ad091333dbf1bb5bc327c9eac2adfcc7da6134188e1ba66e4c4a473d6' '16809291285 build a8d40b1bb8baf96cc5cf3e3bed01ff816a9f135072c495f3daf60093854939e2' '16807760198 baseline f1d6a5c03b706e3c870fc2cc6f3e30584dca84a75f45b3a5657b422a321c7feb'; do
+            read -r id role digest <<< "$pair"
+            curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$d/$role.zip"
+            printf '%s  %s\n' "$digest" "$d/$role.zip" | sha256sum -c -
+          done
+          git show 81d9cfd9cbd4603a9f0cef5cd7e96f61db7c422d:tools/qa/audit_api36_safe_insets_dex.py > "$d/dex_audit.py"
+          git show bbf4c214e6bb9dc4a5930b01233a70dc441d0998:tools/qa/audit_qa_apk_signatures.py > "$d/signature_audit.py"
+          test "$(git hash-object "$d/signature_audit.py")" = f9175863d19c3b8924682382953699a702631bce
+          test "$(git hash-object tools/qa/audit_api36_manifest.py)" = bffcc277372c4bc0c938fc6095cdb68d756b11ec
+          test "$(git hash-object tools/qa/test_audit_api36_manifest.py)" = 324de2018a812c8b4aba8a59c8577e665ebdaee6
+      - name: Independently verify actual APK provenance, signatures, DEX and references
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/m06-static"
+          python3 -m pip install 'cryptography==45.0.7'
+          python3 - "$d" <<'PY' | tee "$d/evidence/static-replay.json"
+          import hashlib, json, subprocess, sys
+          from pathlib import Path
+          root=Path(sys.argv[1])
+          sys.path.insert(0,str(root))
+          import dex_audit as dx
+          import signature_audit as sig
+          sha=lambda x:hashlib.sha256(x).hexdigest()
+          candidate=dx.archive((root/'candidate.zip').read_bytes())
+          build=dx.archive((root/'build.zip').read_bytes())
+          baseline=dx.archive((root/'baseline.zip').read_bytes())
+          source='12089d35dac479dfd7ccda359397281dc0862682'
+          def need(ok,why):
+              if not ok: raise ValueError(why)
+          need(candidate['source_commit.txt'].decode().strip()==source and candidate['source_commit.txt']==build['source_commit.txt'],'Source commit mismatch')
+          tree=subprocess.check_output(['git','rev-parse',source+'^{tree}']).strip()
+          need(tree==candidate['source_tree.txt'].strip()==build['source_tree.txt'].strip(),'Source tree mismatch')
+          need(baseline['source_commit.txt'].decode().strip()=='444ce076acd88b087918b6bdac55a3108fcba1e6','Wrong stable baseline')
+          names={dx.APK,'battle-reference.json','pending-reference.json'}
+          verified={}
+          for line in candidate['payload.sha256'].decode().splitlines():
+              digest,name=line.split()
+              need(name in names and name not in verified and sha(candidate[name])==digest,'Invalid payload receipt')
+              verified[name]=digest
+          need(set(verified)==names,'Missing payload digest')
+          raw=candidate[dx.APK]
+          need(sha(raw)=='7409aba0e034245fd0168ef7bafc4bc31ec1a08a5c1874aff383772d40c3a643','Wrong exact APK')
+          crypto=sig.audit_apk(raw)
+          cert=crypto['v2']['certificate_sha256']
+          need(cert=='eb394b2031bf3e8fc2a9c71b5e6a2b1b687abe27b521fdd03f8f6980844d3df1' and cert in build['signature.txt'].decode(),'Unexpected QA signer')
+          apk=dx.archive(raw)
+          old=dx.archive(baseline[dx.APK])
+          native={n:sha(b) for n,b in apk.items() if n.startswith('lib/') and n.endswith('.so')}
+          need(set(native)==dx.NATIVE and native==json.loads(build['api36-preparation.json'])['native'],'Native inventory or hashes changed')
+          need(all(apk[n]==old[n] for n in native),'Native bytes differ from stable baseline')
+          need(not any(n.endswith('TarvokaSafeInsets.java') or n.startswith('assets/tests/') for n in apk),'QA source leaked')
+          prep=json.loads(build['api36-safe-insets-preparation.json'])
+          java=subprocess.check_output(['git','show',source+':tools/android/TarvokaSafeInsets.java'])
+          need(prep['source_sha256']==sha(java) and prep['production_approved'] is False,'Plugin source receipt mismatch')
+          plugin=dx.plugin_inventory(apk,True)
+          need(plugin['member']=='classes3.dex' and plugin['dex_files']==3,'Unexpected exact plugin DEX layout')
+          for name in ('battle','pending'):
+              filename=name+'-reference.json'
+              need(baseline[name+'-reference.sha256'].decode().split()==[sha(baseline[filename]),filename],'Baseline reference digest mismatch')
+              need(json.loads(candidate[filename])==json.loads(baseline[filename]),'Reference state or point changed')
+          (root/'candidate.apk').write_bytes(raw)
+          print(json.dumps({'status':'PASS','source':source,'tree':tree.decode(),'apk_bytes':len(raw),'verified_payload':verified,'signature':crypto,'plugin':plugin,'native_sha256':native,'references_and_points_identical':True,'runtime_certified':False,'physical_arm64_certified':False,'production_approved':False},indent=2))
+          PY
+      - name: Parse compiled manifest and replay actual binary negative tests
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/m06-static"
+          python3 tools/qa/audit_api36_manifest.py "$d/candidate.apk" | tee "$d/evidence/binary-manifest.json"
+          python3 tools/qa/test_audit_api36_manifest.py "$d/candidate.apk" 2>&1 | tee "$d/evidence/normal.log"
+          python3 -O tools/qa/test_audit_api36_manifest.py "$d/candidate.apk" 2>&1 | tee "$d/evidence/optimized.log"
+          grep -F 'Ran 8 tests' "$d/evidence/normal.log"
+          grep -F 'Ran 8 tests' "$d/evidence/optimized.log"
+          grep -Fx 'OK' "$d/evidence/normal.log"
+          grep -Fx 'OK' "$d/evidence/optimized.log"
+          python3 tools/audit_android_studio_boundary.py "$d/candidate.apk" --apk
+          git rev-parse HEAD > "$d/evidence/audit_commit.txt"
+          sha256sum tools/qa/audit_api36_manifest.py tools/qa/test_audit_api36_manifest.py > "$d/evidence/audit-source.sha256"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api36-m06-static-replay-evidence
+          path: ${{ runner.temp }}/m06-static/evidence/
+          if-no-files-found: warn
+          retention-days: 14
