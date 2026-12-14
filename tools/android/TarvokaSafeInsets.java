@@ -8,6 +8,7 @@ import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.godotengine.godot.Godot;
@@ -23,14 +24,27 @@ public final class TarvokaSafeInsets extends GodotPlugin {
     private static final String TAG = "TARVOKA_SAFE_INSETS";
     private final AtomicBoolean pending = new AtomicBoolean(false);
     private final AtomicBoolean failureReported = new AtomicBoolean(false);
-    private volatile String snapshot = "";
+    private static final class Snapshot {
+        final WeakReference<Activity> owner;
+        final String value;
+        Snapshot(Activity activity, String value) {
+            this.owner = new WeakReference<>(activity);
+            this.value = value;
+        }
+    }
+    private volatile Snapshot snapshot = new Snapshot(null, "");
+
+    private String snapshotFor(Activity activity) {
+        final Snapshot current = snapshot;
+        return activity != null && current.owner.get() == activity ? current.value : "";
+    }
 
     public TarvokaSafeInsets(Godot godot) { super(godot); }
 
     @Override public String getPluginName() { return "TarvokaSafeInsets"; }
 
     private void invalidateAfterFailure(RuntimeException error) {
-        snapshot = "";
+        snapshot = new Snapshot(null, "");
         // A failing view can be polled four times per second. Log once per
         // failure episode, and permit the next request to recover normally.
         if (failureReported.compareAndSet(false, true)) {
@@ -42,16 +56,20 @@ public final class TarvokaSafeInsets extends GodotPlugin {
     public String requestSnapshot() {
         final Activity activity = getActivity();
         if (Build.VERSION.SDK_INT < 36 || activity == null || activity.isFinishing() || activity.isDestroyed()) {
-            snapshot = "";
+            snapshot = new Snapshot(null, "");
             return "";
         }
         if (pending.compareAndSet(false, true)) {
             try {
                 activity.runOnUiThread(() -> {
                     try {
+                        if (getActivity() != activity) return;
                         final String next = capture(activity);
-                        if (!next.equals(snapshot)) {
-                            snapshot = next;
+                        // An obsolete queued task cannot publish geometry for
+                        // a recreated Activity, even if the old view is alive.
+                        if (getActivity() != activity || activity.isFinishing() || activity.isDestroyed()) return;
+                        if (!next.equals(snapshotFor(activity))) {
+                            snapshot = new Snapshot(activity, next);
                             if (!next.isEmpty()) Log.i(TAG, next);
                         }
                         if (!next.isEmpty()) failureReported.set(false);
@@ -71,7 +89,7 @@ public final class TarvokaSafeInsets extends GodotPlugin {
                 }
             }
         }
-        return snapshot;
+        return getActivity() == activity ? snapshotFor(activity) : "";
     }
 
     private static void surfaces(View view, ArrayList<SurfaceView> found) {

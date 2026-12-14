@@ -20,9 +20,9 @@ public class Build { public static class VERSION { public static int SDK_INT=36;
 public class Log { public static int infos,warnings; public static int i(String t,String m){return ++infos;} public static int w(String t,String m,Throwable e){return ++warnings;} }""",
     "android/view/WindowInsets.java": """package android.view;
 import android.graphics.Insets;
-public class WindowInsets { public boolean visible=true; public boolean broken=false;
+public class WindowInsets { public boolean visible=true; public boolean broken=false; public Runnable duringRead;
  public boolean isVisible(int t){return visible;}
- public Insets getInsets(int t){if(broken)throw new IllegalStateException("insets unavailable");return new Insets(66);}
+ public Insets getInsets(int t){if(duringRead!=null){Runnable r=duringRead;duringRead=null;r.run();}if(broken)throw new IllegalStateException("insets unavailable");return new Insets(66);}
  public static class Type { public static int navigationBars(){return 2;} public static int systemBars(){return 3;} public static int displayCutout(){return 4;} }
 }""",
     "android/view/View.java": """package android.view;
@@ -103,6 +103,22 @@ public class SafeInsetsHostTest {
         a.window.decor.insets.visible=true; p.requestSnapshot(); a.drain();
         check(p.requestSnapshot().equals(VALID),"valid surface recovers"); a.drain();
         check(Log.warnings==2,"normal transient states are not exceptions");
+        // Old Activity is still alive, but its cached and queued samples
+        // must never be returned after Godot switches to another instance.
+        p.requestSnapshot();
+        Activity next=new Activity(); SurfaceView narrow=new SurfaceView(); narrow.width=2000;
+        next.window.decor.children.add(narrow); godot.activity=next;
+        check(p.requestSnapshot().isEmpty(),"old cached sample leaked after activity swap");
+        a.drain(); check(p.requestSnapshot().isEmpty(),"old queued sample leaked after activity swap");
+        check(next.queue.size()==1,"new activity cannot schedule after stale task");
+        next.drain(); check(p.requestSnapshot().equals("1,0,0,2000,1080,0,0,2280,1014"),"new activity geometry"); next.drain();
+        Activity third=new Activity(); third.window.decor.children.add(new SurfaceView());
+        next.window.decor.insets.duringRead=()->godot.activity=third;
+        p.requestSnapshot(); next.drain();
+        check(p.requestSnapshot().isEmpty(),"activity replaced during capture published stale result");
+        third.drain(); check(p.requestSnapshot().equals(VALID),"third activity recovers"); third.drain();
+        a=third;
+        System.out.println("PASS activity replacement before and during capture does not leak stale geometry");
         Build.VERSION.SDK_INT=35; check(p.requestSnapshot().isEmpty() && a.queue.isEmpty(),"older API no work");
         Build.VERSION.SDK_INT=36; a.destroyed=true; check(p.requestSnapshot().isEmpty() && a.queue.isEmpty(),"destroyed activity no work");
         a.destroyed=false; godot.activity=null; check(p.requestSnapshot().isEmpty(),"missing activity no work");
