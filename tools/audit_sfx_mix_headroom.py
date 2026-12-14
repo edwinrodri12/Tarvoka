@@ -15,6 +15,7 @@ WINDOWS = {
     "eight_tank_max": (8, 100, False),
     "eight_cannon_max_request": (8, 100, False),
     "two_pools_tank": (16, 100, False),
+    "staggered_explosion": (8, 100, False),
     "mixed_with_rain": (8, 100, False),
     "muted": (0, 0, True),
     "restored_idle": (0, 100, True),
@@ -68,11 +69,14 @@ def audit(root):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("root", type=Path)
+    p.add_argument("--require-headroom", action="store_true", help="fail if actual float peak exceeds 0.90 FS")
     args = p.parse_args()
     result = audit(args.root)
     out = args.root / "headroom-independent.json"
     with out.open("x") as f:
         json.dump(result, f, indent=2)
         f.write("\n")
+    if args.require_headroom:
+        require(not result["overrange_scenarios"] and not result["near_fullscale_scenarios"] and all(r["peak"] <= 0.90 for r in result["windows"]), "actual master capture exceeds reserved headroom")
     print("PASS native float capture integrity:", len(result["windows"]), "windows;",
           "overrange:", result["overrange_scenarios"], "near full scale:", result["near_fullscale_scenarios"])
