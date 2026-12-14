@@ -7,7 +7,10 @@ fail() { printf 'Page trial refused: %s\n' "$*" >&2; exit 2; }
 [[ -n ${RUNNER_TEMP:-} && -d $RUNNER_TEMP && -n ${ANDROID_HOME:-} && -d $ANDROID_HOME ]] || fail 'missing runner or SDK directory'
 [[ -z ${ANDROID_SERIAL:-} ]] || fail 'refusing a preselected device'
 scenario=$1; apk=$2; reference=$3; pin=$4; out=$5
+release=0
 case "$scenario" in
+  release-4k) page=4096; tag=google_apis; release=1 ;;
+  release-16k) page=16384; tag=google_apis_ps16k; release=1 ;;
   control-4k|backport-4k) page=4096; tag=google_apis ;;
   backport-16k) page=16384; tag=google_apis_ps16k ;;
   *) fail 'unknown scenario' ;;
@@ -69,11 +72,18 @@ if [[ $page == 16384 ]]; then
   "${A[@]}" unroot | tee "$out/adb-unroot.log"
   timeout 60s "${A[@]}" wait-for-device
 fi
+if [[ $release == 1 ]]; then
+  # The guest is fresh, local, userdebug and contains no user data.
+  [[ $(read_prop ro.debuggable) == 1 ]] || fail 'release observation requires userdebug emulator'
+  "${A[@]}" root | tee "$out/release-adb-root.log"
+  timeout 60s "${A[@]}" wait-for-device
+  [[ $("${A[@]}" shell id -u | tr -d '\r') == 0 && $("${A[@]}" get-serialno) == "$ANDROID_SERIAL" && $(read_prop ro.build.version.sdk) == 36 && $("${A[@]}" shell getconf PAGE_SIZE | tr -d '\r') == "$page" ]] || fail 'wrong disposable release observer identity'
+fi
 # Recheck all device fields and clean package inventory before touching settings.
-PYTHONPATH="$root/tools/qa" python3 - "$page" <<'PY' > "$out/device-preflight.json"
+PYTHONPATH="$root/tools/qa" python3 - "$page" "$release" <<'PY' > "$out/device-preflight.json"
 import json,os,subprocess,sys
-from android_x86_page_device import DeviceContract
-contract=DeviceContract(os.environ['ANDROID_SERIAL'],36,int(sys.argv[1]))
+from android_x86_page_device import DeviceContract, PACKAGE, RELEASE
+contract=DeviceContract(os.environ['ANDROID_SERIAL'],36,int(sys.argv[1]),RELEASE if sys.argv[2]=='1' else PACKAGE)
 def query(*args):
     return subprocess.check_output(['adb','-s',contract.serial,*args],timeout=30,text=True).strip()
 row=contract.inspect(query)
@@ -89,11 +99,15 @@ grep -Fx 'Physical size: 1080x2280' "$out/display-size.txt" || fail 'unexpected 
 "${A[@]}" shell cat /proc/meminfo > "$out/guest-memory-before.txt"
 "${A[@]}" shell input keyevent 82
 # Existing battle harness retains its visual/save checks and verifies installed SHA.
-python3 "$root/tools/qa/android_active_battle_lifecycle.py" "$apk" "$reference" "$out/battle" --experimental-sdk 36 --experimental-page-size "$page" 2>&1 | tee "$out/battle.log"
-python3 - "$out/battle/active-battle-receipt.json" "$pin" "$page" <<'PY'
+extra=()
+if [[ $release == 1 ]]; then extra+=(--release-emulator); fi
+python3 "$root/tools/qa/android_active_battle_lifecycle.py" "$apk" "$reference" "$out/battle" --experimental-sdk 36 --experimental-page-size "$page" "${extra[@]}" 2>&1 | tee "$out/battle.log"
+python3 - "$out/battle/active-battle-receipt.json" "$pin" "$page" "$release" <<'PY'
 import json,sys
 from pathlib import Path
 row=json.loads(Path(sys.argv[1]).read_text())
 if row.get('status')!='PASS' or row.get('apk_sha256')!=sys.argv[2] or row.get('page_size_trial',{}).get('after',{}).get('page_size')!=sys.argv[3]:
     raise SystemExit('Missing exact experimental battle PASS receipt')
+if sys.argv[4]=='1' and row.get('release_observer',{}).get('status')!='PASS':
+    raise SystemExit('Missing genuine nondebuggable release observer proof')
 PY
