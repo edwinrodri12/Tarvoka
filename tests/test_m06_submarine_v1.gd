@@ -250,7 +250,7 @@ func water_poses(actor: Node3D,lod: int,baseline: Vector2i) -> void:
         check(counts(actor)==baseline+Vector2i(wake.get_child_count(),wake.get_child_count()*64),"wake visible budget")
         for part in wake.get_children():
             check(is_equal_approx(part.position.y,Art.WATER_Y),"wake fixed surface")
-        for action in ["dive","surface","impact","sink"]:
+        for action in ["dive","surface","impact","sink","attack"]:
             Art.pose(actor,action,phase,4 if action=="sink" else 0)
             var active: bool=step>0 and step<32
             check(not wake.visible and foam.visible==active and bubbles.visible==active,"bounded transient surface effects")
@@ -268,6 +268,49 @@ func water_poses(actor: Node3D,lod: int,baseline: Vector2i) -> void:
     check(not wake.visible and not foam.visible and not bubbles.visible,"completed wreck clears FX")
     Art.pose(actor,"idle",0.0,0)
     check(counts(actor)==baseline and not wake.visible and not foam.visible and not bubbles.visible,"restored D0 clears water")
+
+func ambient_fx(actor: Node3D,lod: int,baseline: Vector2i) -> void:
+    var damage:=actor.get_node("Body/Damage") as Node3D
+    var smoke:=damage.get_node("Smoke") as Node3D
+    var fire:=damage.get_node("Fire") as Node3D
+    var ring:=actor.get_node("WaterFX/Disturbance/SurfaceRing") as MeshInstance3D
+    check(smoke.get_child_count()==(3 if lod==13 else 2) and fire.get_child_count()==(2 if lod==13 else 1),"bounded surface damage allocation")
+    for group in [smoke,fire]:
+        var mesh: Mesh=(group.get_child(0) as MeshInstance3D).mesh
+        for node in group.get_children():
+            var part:=node as MeshInstance3D
+            check(part.mesh==mesh,"shared ambient geometry")
+            var material:=part.material_override as StandardMaterial3D
+            check(material.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"opaque ambient material")
+        closed(mesh)
+    for i in range(17):
+        var phase: float=float(i)/16.0
+        for stage in range(5):
+            Art.pose(actor,"idle",phase,stage)
+            check(smoke.visible==(stage in [2,3]) and fire.visible==(stage==3),"surface damage stages")
+            for group in [smoke,fire]:
+                for part in group.get_children():
+                    check(part.transform.is_finite(),"finite ambient transform")
+        Art.pose(actor,"attack",phase,0)
+        check(not smoke.visible and not fire.visible,"attack does not invent damage")
+        if i>0 and i<16:
+            check(ring.is_visible_in_tree() and ring.position.z < -2.0,"distinct forward visual pulse")
+        Art.pose(actor,"attack",phase,4)
+        check(not ring.is_visible_in_tree() and not smoke.visible and not fire.visible,"wreck never attacks")
+    for action in ["dive","surface","sink"]:
+        Art.pose(actor,action,0.55,3 if action!="sink" else 4)
+        check(not smoke.visible and not fire.visible,"no smoke/fire during submerged pose")
+    Art.pose(actor,"idle",0.37,3)
+    var puff:=smoke.get_child(0) as Node3D
+    var flame:=fire.get_child(0) as Node3D
+    var puff_pose:=puff.transform
+    var flame_pose:=flame.transform
+    Art.pose(actor,"idle",0.0,0)
+    check(counts(actor)==baseline and not smoke.visible and not fire.visible,"D0 no ambient render budget")
+    Art.pose(actor,"idle",0.37,3)
+    check(puff.transform.is_equal_approx(puff_pose) and flame.transform.is_equal_approx(flame_pose),"deterministic damage FX scrub")
+    Art.pose(actor,"idle",0.0,0)
+    check(counts(actor)==baseline,"ambient restoration exact budget")
 
 func capture(label: String) -> void:
     await process_frame
@@ -294,6 +337,8 @@ func tactical_captures(camera: Camera3D) -> void:
                 await capture("tactical_%d_d2"%lod)
                 Art.pose(actor,"move",0.65,0)
                 await capture("tactical_%d_move"%lod)
+                Art.pose(actor,"attack",0.65,0)
+                await capture("tactical_%d_attack"%lod)
                 Art.pose(actor,"idle",0.0,0)
                 await capture("tactical_%d_restored"%lod)
             scene.remove_child(actor)
@@ -349,13 +394,14 @@ func _run() -> void:
                 fitted(actor)
                 combat_finish(actor,lod)
                 water_poses(actor,lod,baseline)
+                ambient_fx(actor,lod,baseline)
                 for part in actor.find_children("*","MeshInstance3D",true,false):
                     if (part as MeshInstance3D).mesh is ArrayMesh:
                         closed(part.mesh)
             else:
                 check(budget==baseline,"faction topology parity")
             for stage in range(5):
-                for action in ["idle","move","dive","surface","impact","sink"]:
+                for action in ["idle","move","dive","surface","impact","sink","attack"]:
                     for t in [0.0,0.25,0.5,0.75,1.0]:
                         check(Art.pose(actor,action,t,stage),"valid pose")
                         check((actor.get_node("Body") as Node3D).transform.is_finite(),"finite body")
@@ -387,7 +433,7 @@ func _run() -> void:
     camera.size=6.9
     camera.position=angles[0]
     camera.look_at(Vector3(0,0.0,0))
-    for action in ["move","dive","surface","impact","sink"]:
+    for action in ["move","dive","surface","impact","sink","attack"]:
         Art.pose(hero,action,0.65,4 if action=="sink" else 0)
         await capture("action_"+action)
     Art.pose(hero,"sink",1.0,4)
@@ -395,6 +441,9 @@ func _run() -> void:
     for stage in range(1,5):
         Art.pose(hero,"idle",0.0,stage)
         await capture("damage_%d"%stage)
+    for stage in [2,3]:
+        Art.pose(hero,"idle",0.37,stage)
+        await capture("damage_%d_phase"%stage)
     camera.position=angles[1]
     camera.look_at(Vector3(0,0.0,0))
     for stage in [1,2,3]:
@@ -419,7 +468,7 @@ func _run() -> void:
     water_plane.material_override=water_material
     water_plane.position.y=Art.WATER_Y-0.018
     scene.add_child(water_plane)
-    for action in ["move","dive","surface","impact","sink"]:
+    for action in ["move","dive","surface","impact","sink","attack"]:
         Art.pose(hero,action,0.65,4 if action=="sink" else 0)
         await capture("water_"+action)
     Art.pose(hero,"sink",1.0,4)
