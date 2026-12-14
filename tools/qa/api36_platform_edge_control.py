@@ -1,9 +1,11 @@
 """Disposable emulator-only platform Back control. Never installs TARVOKA."""
+import hashlib
 import json
 import re
 import struct
 import subprocess
 import time
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path("evidence")
@@ -33,6 +35,7 @@ def screen(name):
     require(data[:8] == b"\x89PNG\r\n\x1a\n" and
             struct.unpack(">II", data[16:24]) == (2280, 1080),
             "Control screen geometry differs from game trial")
+    return hashlib.sha256(data).hexdigest()
 
 def verify_focus(activities, displays):
     expected = PACKAGE + "/"
@@ -56,6 +59,78 @@ def focus(name):
     save(name + "-displays.txt", displays)
     verify_focus(activities, displays)
     return displays
+
+def overlay_focused(displays):
+    rows = re.findall(r"(?m)^\s*mCurrentFocus\s*=\s*(.*)$", displays)
+    return len(rows) == 1 and bool(re.fullmatch(r"Window\{\w+ u0 ImmersiveModeConfirmation\}", rows[0]))
+
+def education_button(xml):
+    """Only the exact Android full-screen education button, never an app button."""
+    root = ET.fromstring(xml)
+    system = {"android", "com.android.systemui"}
+    titles = [n for n in root.iter("node") if n.get("text") == "Viewing full screen"
+              and n.get("package") in system]
+    buttons = [n for n in root.iter("node") if n.get("text") == "Got it"
+               and n.get("package") in system and n.get("class") == "android.widget.Button"
+               and n.get("enabled") == "true" and n.get("clickable") == "true"]
+    require(len(titles) == len(buttons) == 1, "Exact system education controls not found")
+    require(titles[0].get("package") == buttons[0].get("package"), "Education package mismatch")
+    m = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", buttons[0].get("bounds", ""))
+    require(m is not None, "Invalid education button bounds")
+    l,t,r,b = map(int,m.groups())
+    require(0 < l < r < 2280 and 0 < t < b < 1080 and r-l >= 20 and b-t >= 20,
+            "Education button outside expected screen")
+    return [(l+r)//2,(t+b)//2]
+
+def settle_immersive_education(p):
+    """Acknowledge a visible system education dialog on this disposable emulator.
+    No setting overrides, coordinate guessing, foreign dialogs or Back fallback.
+    """
+    result = {"observed": False, "tap_count": 0}
+    for attempt in range(8):
+        displays = adb("shell", "dumpsys", "window", "displays")
+        if overlay_focused(displays):
+            require(pid() == p, "Control PID changed before education")
+            result["observed"] = True
+            save("education-before-displays.txt", displays)
+            screen("education-before.png")
+            remote = "/data/local/tmp/tarvoka-edge-education.xml"
+            adb("shell", "uiautomator", "dump", remote)
+            xml = adb("shell", "cat", remote)
+            save("education.xml", xml)
+            adb("shell", "rm", "-f", remote)
+            point = education_button(xml)
+            require(overlay_focused(adb("shell", "dumpsys", "window", "displays")) and pid() == p,
+                    "Education focus or PID changed before touch")
+            adb("shell", "input", "tap", *map(str,point))
+            result.update(tap_count=1, point=point)
+            save("education-action.json", json.dumps(result, indent=2) + "\n")
+            break
+        try:
+            verify_focus(adb("shell", "dumpsys", "activity", "activities"), displays)
+            # Require two stable observations to avoid a delayed first-run overlay.
+            time.sleep(1)
+            again = adb("shell", "dumpsys", "window", "displays")
+            if overlay_focused(again):
+                continue
+            verify_focus(adb("shell", "dumpsys", "activity", "activities"), again)
+            verify_bars(again, True)
+            require(pid() == p, "Control PID changed")
+            return result
+        except RuntimeError:
+            time.sleep(1)
+    require(result["tap_count"] == 1, "Immersive education/focus did not settle")
+    for attempt in range(10):
+        time.sleep(1)
+        try:
+            after = focus("education-after")
+            verify_bars(after, True)
+            require(pid() == p, "Control PID changed after education")
+            screen("education-after.png")
+            return result
+        except RuntimeError:
+            continue
+    raise RuntimeError("System education acknowledgement did not restore immersive control focus")
 
 def right_region(w):
     require(re.findall(r"(?m)^\s*mSystemGestureExclusion=(.*)$", w) == ["SkRegion()"],
@@ -98,13 +173,15 @@ def trial(immersive):
         time.sleep(3)
         p = pid()
         result["pid"] = p
+        if immersive:
+            result["education"] = settle_immersive_education(p)
         before = logs(p)
         save(name + "-before-log.txt", before)
         expected = "ready immersive=" + str(immersive).lower()
         baseline = messages(before, p)
         require(baseline and all(x == expected for x in baseline), "Unexpected control baseline")
         result["ready_records"] = len(baseline)
-        screen(name + "-before.png")
+        before_sha = screen(name + "-before.png")
         displays = focus(name + "-before")
         result["right_region"] = right_region(displays)
         result["bars"] = verify_bars(displays, immersive)
@@ -113,7 +190,7 @@ def trial(immersive):
         time.sleep(2)
         after = logs(p)
         save(name + "-after-log.txt", after)
-        screen(name + "-after.png")
+        after_sha = screen(name + "-after.png")
         focus(name + "-after")
         require(pid() == p, "PID changed after swipe")
         all_msgs = messages(after, p)
@@ -121,7 +198,10 @@ def trial(immersive):
         observed = all_msgs[len(baseline):]
         allowed = {"started edge=1", "started edge=0", "progress", "cancelled", "committed"}
         require(all(x in allowed for x in observed), "Unexpected callback message")
-        result.update(valid=True, events=observed,
+        exact = observed == ["started edge=1", "progress", "committed"]
+        require(not exact or before_sha != after_sha, "Committed control has no visual change")
+        result.update(valid=True, events=observed, exact_sequence=exact,
+                      screenshot_sha256={"before": before_sha, "after": after_sha},
                       committed=observed.count("committed"),
                       started=sum(x.startswith("started ") for x in observed),
                       progress=observed.count("progress"),
@@ -150,39 +230,19 @@ def main():
     save("install.txt", installed)
     require("Success" in installed.splitlines(), "Lab install failed")
     normal = trial(False)
-    # A prior archived isolated control showed the first-run Android
-    # ImmersiveModeConfirmation taking focus after the swipe. Test an
-    # explicitly pre-acknowledged condition on this disposable emulator only.
-    key = "immersive_mode_confirmations"
-    original = adb("shell", "settings", "get", "secure", key).strip()
-    require(original in ("null", "", "confirmed"), "Unexpected immersive education setting")
-    save("immersive-education-before.txt", original + "\n")
-    try:
-        adb("shell", "settings", "put", "secure", key, "confirmed")
-        actual = adb("shell", "settings", "get", "secure", key).strip()
-        save("immersive-education-controlled.txt", actual + "\n")
-        require(actual == "confirmed", "Immersive education precondition not established")
-        immersive = trial(True)
-    finally:
-        if original == "confirmed":
-            adb("shell", "settings", "put", "secure", key, original)
-        else:
-            adb("shell", "settings", "delete", "secure", key)
-        restored = adb("shell", "settings", "get", "secure", key).strip()
-        save("immersive-education-restored.txt", restored + "\n")
-        require(restored == original or (original == "" and restored == "null"), "Immersive education setting restoration failed")
+    immersive = trial(True)
     # Classification is diagnostic only; never promote this to game approval.
     if not normal["valid"] or not immersive["valid"]:
         verdict = "INVALID_CONTROL"
-    elif normal["committed"] != 1:
+    elif not normal["exact_sequence"]:
         verdict = "NORMAL_CONTROL_NOT_DELIVERED"
-    elif immersive["committed"] != 1:
+    elif not immersive["exact_sequence"]:
         verdict = "IMMERSIVE_CONTROL_NOT_DELIVERED"
     else:
         verdict = "BOTH_PLATFORM_CALLBACKS_DELIVERED"
     receipt = {"schema": 1, "game_installed": False, "game_certified": False,
                "hardware_certified": False, "verdict": verdict,
-               "immersive_education_preacknowledged": True,
+               "immersive_education_method": "visible_system_dialog_only",
                "normal": normal, "immersive": immersive}
     save("result.json", json.dumps(receipt, indent=2) + "\n")
     print(json.dumps(receipt, indent=2))
@@ -216,7 +276,20 @@ def self_test():
         b += "type=navigationBars frame=[0,1014][2280,1080] visible=" + v + "\n"
         verify_bars(b, immersive)
         rejected(lambda: verify_bars(b, not immersive))
-    print("PASS strict focus, inset and bar fixtures")
+    overlay = "  mCurrentFocus=Window{abc u0 ImmersiveModeConfirmation}\n"
+    require(overlay_focused(overlay), "Education overlay fixture")
+    require(not overlay_focused(overlay + overlay), "Ambiguous education fixture")
+    require(not overlay_focused(overlay.replace("u0", "u10")), "Foreign education user fixture")
+    xml = ('<hierarchy><node text="Viewing full screen" package="com.android.systemui"/>'
+           '<node text="Got it" package="com.android.systemui" class="android.widget.Button" '
+           'enabled="true" clickable="true" bounds="[1566,455][1760,588]"/></hierarchy>')
+    require(education_button(xml) == [1663,521], "Education button fixture")
+    rejected(lambda: education_button(xml.replace("com.android.systemui", PACKAGE)))
+    rejected(lambda: education_button(xml.replace("Got it", "Allow")))
+    rejected(lambda: education_button(xml.replace("clickable=\"true\"", "clickable=\"false\"")))
+    rejected(lambda: education_button(xml.replace("[1566,455][1760,588]", "[0,0][2300,1100]")))
+    rejected(lambda: education_button(xml.replace("</hierarchy>", xml[11:-12] + "</hierarchy>")))
+    print("PASS strict focus, inset, bar and education fixtures")
 
 if __name__ == "__main__":
     raise SystemExit(main())
