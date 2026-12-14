@@ -82,6 +82,7 @@ async function main(){
   fs.mkdirSync(out,{recursive:true});
   const m=JSON.parse(fs.readFileSync(process.env.M04_MANIFEST||'build/web/studio-version.json','utf8'));
   const expected=identity(m,p=>fs.readFileSync(path.join(process.env.M04_SOURCE_ROOT||process.cwd(),p)));
+  if(process.env.M04_REQUIRE_PUBLIC_MENU==='1'&&m.m04_status!=='EN REVISION')throw Error('M04 publication review status differs');
   if(process.env.EXPECTED_SOURCE&&m.source_commit!==process.env.EXPECTED_SOURCE)throw Error('M04 source commit differs');
   if(process.env.EXPECTED_BUNDLE&&m.bundle_sha256!==process.env.EXPECTED_BUNDLE)throw Error('M04 expected bundle differs');
   const manifestURL=new URL('studio-version.json',base);manifestURL.searchParams.set('rev',m.source_commit);
@@ -120,6 +121,15 @@ async function main(){
           checkModel(returned.after.model,0);
           if(!returned.after.frigate||returned.after.model_id===initial.model_id)throw Error('M04 manual rebuild did not replace actor');
           manual={route:['m04_frigate','apc','m04_frigate'],viewport_id:initial.viewport_id,initial:initial.model_id,returned:returned.after.model_id,focus:[bastion.focusPath,returned.focusPath],passed:true};
+        }
+        if(process.env.M04_REQUIRE_PUBLIC_MENU==='1'){
+          const menu=page.locator('#tarvoka-a02-compact-nav'),summary=menu.locator('summary');
+          if(await menu.count()!==1||await menu.getAttribute('open')!==null||!(await summary.isVisible()))throw Error('M04 compact navigation missing');
+          await summary.click();
+          const link=menu.locator('#tarvoka-engineer-build a[href="?unidad=m04"]');
+          if(await link.count()!==1||!(await link.isVisible())||(await link.innerText())!=='M04 Fragata V1.3')throw Error('M04 versioned menu link missing');
+          await summary.click();
+          if(await menu.getAttribute('open')!==null||await link.isVisible())throw Error('M04 compact menu did not close');
         }
         await page.waitForTimeout(500);
         const shot=await page.screenshot({path:path.join(out,'m04-'+width+'-D'+stage+'.png')});
