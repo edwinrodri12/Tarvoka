@@ -1,0 +1,105 @@
+name: TARVOKA experimental API36 selected ARM64 splits
+on:
+  push:
+    branches: [faro/android-godot43-api36-aab-staged-20261213]
+    paths: ['.github/workflows/android-api36-selected-splits-trial.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  split:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Test exact split audit and retrieve immutable experimental AAB
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools/qa python -m unittest -v test_audit_api36_trial_splits
+          PYTHONPATH=tools/qa python -O -m unittest -v test_audit_api36_trial_splits
+          mkdir -p "$RUNNER_TEMP/split-input" "$RUNNER_TEMP/split-evidence"
+          W="$RUNNER_TEMP/split-input"; E="$RUNNER_TEMP/split-evidence"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16684444490/zip" > "$W/source.zip"
+          printf '%s  %s\n' d6c17f5a635af3192bb78e73af040d5c0a1007ca8254552a1e8bfd9f6822281a "$W/source.zip" | sha256sum -c
+          python - "$W" <<'PY'
+          import sys,zipfile
+          from pathlib import Path
+          w=Path(sys.argv[1]);n='TARVOKA-api36-debug-qa.aab'
+          with zipfile.ZipFile(w/'source.zip') as z:
+              if len(z.namelist())!=len(set(z.namelist())) or z.testzip() is not None:
+                  raise SystemExit('Invalid original archive')
+              (w/n).write_bytes(z.read(n))
+          PY
+          AAB="$W/TARVOKA-api36-debug-qa.aab"
+          printf '%s  %s\n' 55b4babb0b5d9dbd09f3cf625e141e78803e007eb7f74d755db895214f3089c3 "$AAB" | sha256sum -c
+          java tools/qa/VerifyAabUploadSignature.java "$AAB" 93667d8e6e8ebfd7025c6e1ec11174ecd9ad5bb4e3ec57470ee918bf7687b5a8 | tee "$E/source-signature.json"
+          curl -fL --retry 3 https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar -o "$W/bundletool.jar"
+          printf '%s  %s\n' a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29 "$W/bundletool.jar" | sha256sum -c
+          java -jar "$W/bundletool.jar" validate --bundle="$AAB" | tee "$E/bundletool-validate.txt"
+          printf '%s\n' "$GITHUB_SHA" > "$E/source-commit.txt"
+      - name: Install trusted SDK verification tools
+        run: |
+          set -euo pipefail
+          SDK="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDK" --licenses >/dev/null || true
+          "$SDK" --install 'build-tools;35.0.0' 'platforms;android-36'
+          test -x "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+      - name: Generate and select real ARM64 split APKs without rebuilding the game
+        run: |
+          set -euo pipefail
+          W="$RUNNER_TEMP/split-input"; E="$RUNNER_TEMP/split-evidence"
+          KEY="$W/split.keystore"
+          trap 'rm -f "$KEY"' EXIT
+          keytool -genkeypair -keystore "$KEY" -alias trial -keyalg RSA -keysize 2048 -validity 30 -storepass android -keypass android -dname 'CN=TARVOKA split QA' >/dev/null 2>&1
+          keytool -exportcert -keystore "$KEY" -alias trial -storepass android -file "$E/split-cert.der" >/dev/null 2>&1
+          CERT="$(sha256sum "$E/split-cert.der" | cut -d' ' -f1)"
+          test "$CERT" != 93667d8e6e8ebfd7025c6e1ec11174ecd9ad5bb4e3ec57470ee918bf7687b5a8
+          printf '%s\n' '{"supportedAbis":["arm64-v8a"],"supportedLocales":["en","es"],"screenDensity":420,"sdkVersion":36}' > "$E/device-spec.json"
+          java -jar "$W/bundletool.jar" build-apks --bundle="$W/TARVOKA-api36-debug-qa.aab" --output="$W/trial.apks" --device-spec="$E/device-spec.json" --ks="$KEY" --ks-key-alias=trial --ks-pass=pass:android --key-pass=pass:android 2>&1 | tee "$E/build-apks.log"
+          mkdir "$W/selected" "$E/manifests" "$E/signatures" "$E/alignment"
+          java -jar "$W/bundletool.jar" extract-apks --apks="$W/trial.apks" --output-dir="$W/selected" --device-spec="$E/device-spec.json" 2>&1 | tee "$E/extract-apks.log"
+          TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          ANALYZER="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          (cd "$W/selected" && sha256sum *.apk) > "$E/selected.sha256"
+          for apk in "$W/selected/"*.apk; do
+            test -f "$apk"; name="$(basename "$apk")"
+            "$ANALYZER" manifest print "$apk" > "$E/manifests/$name.xml"
+            "$TOOLS/apksigner" verify --verbose --print-certs "$apk" > "$E/signatures/$name.txt"
+            grep -Fx 'Number of signers: 1' "$E/signatures/$name.txt"
+            grep -Fx 'Verified using v2 scheme (APK Signature Scheme v2): true' "$E/signatures/$name.txt"
+            grep -Fx "Signer #1 certificate SHA-256 digest: $CERT" "$E/signatures/$name.txt"
+            "$TOOLS/zipalign" -c -P 16 -v 4 "$apk" > "$E/alignment/$name.txt"
+          done
+          python tools/qa/audit_api36_trial_splits.py "$W/TARVOKA-api36-debug-qa.aab" "$W/trial.apks" "$W/selected" "$E/manifests" | tee "$E/split-payload.json"
+          (cd "$W/selected" && sha256sum -c "$E/selected.sha256")
+          sha256sum "$W/trial.apks" > "$E/apks.sha256"
+          printf '%s  %s\n' 55b4babb0b5d9dbd09f3cf625e141e78803e007eb7f74d755db895214f3089c3 "$W/TARVOKA-api36-debug-qa.aab" | sha256sum -c
+          printf '%s  %s\n' a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29 "$W/bundletool.jar" | sha256sum -c
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api36-selected-split-evidence
+          path: ${{ runner.temp }}/split-evidence/
+          retention-days: 14
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api36-experimental-split-apks-not-for-distribution
+          path: |
+            ${{ runner.temp }}/split-input/trial.apks
+            ${{ runner.temp }}/split-input/selected/*.apk
+          retention-days: 7
+          if-no-files-found: warn
