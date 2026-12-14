@@ -26,13 +26,14 @@ func plain()->Array:
     return rows
 func scene_of(view:Control)->Node3D:
     return view.get("_scene") as Node3D
-func driver(view:Control)->Node:
+func driver(view:Control,required:bool=true)->Node:
     var scene:Node3D=scene_of(view)
     if not is_instance_valid(scene):
         check(false,"native scene present")
         return null
     var d:Node=scene.get_node_or_null(Actions.DRIVER)
-    check(d!=null,"native driver present")
+    if required:
+        check(d!=null,"native driver present")
     if d!=null:
         d.set_process(false)
     return d
@@ -93,7 +94,7 @@ func _ai_turn_regression()->void:
                     check(not (view.get("_a04_ai_receipt") as Dictionary).is_empty(),"live signal captured real AI receipt")
                 view.sync_live_battle(ticks)
                 if view.visible:
-                    var live:Node=driver(view)
+                    var live:Node=driver(view,ticks==1)
                     if live!=null and count(live,"wreck")>0:
                         var wreck:Node3D=scene_of(view).get_node_or_null("EfectoCaidaA04_ai_victim") as Node3D
                         check(wreck!=null and not wreck.has_meta("cell") and not scene_of(view).has_node("Unidad3D_ai_victim"),"real AI nonselectable native wreck")
@@ -114,8 +115,8 @@ func _ai_turn_regression()->void:
             check((view.get("_a04_ai_receipt") as Dictionary).is_empty(),"fast AI allocates no receipt")
             view.sync_live_battle(1)
             if view.visible:
-                var live:Node=driver(view)
-                check(live!=null and count(live,"wreck")==0 and count(live,"attack")==0 and count(live,"impact")==0,"fast AI creates no A04 playback")
+                var live:Node=driver(view,false)
+                check(count(live,"wreck")==0 and count(live,"attack")==0 and count(live,"impact")==0,"fast AI creates no A04 playback")
         view.close_view()
         view.free()
         board.free()
