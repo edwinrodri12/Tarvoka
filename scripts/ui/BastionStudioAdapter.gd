@@ -4355,6 +4355,8 @@ func _studio_sfx_on_started(cue: String) -> void:
 func _studio_sfx_visibility_changed() -> void:
     if not is_visible_in_tree():
         _sfx_preview_cancel()
+        if _role=="apc" and is_instance_valid(model_root):
+            P06Audio.stop(model_root)
 
 func _studio_quick_stop() -> void:
     _sfx_preview_cancel()
@@ -7147,6 +7149,8 @@ func _stage_p06() -> int:
 
 func _display_role(role: String) -> void:
     _sfx_preview_cancel()
+    if _role=="apc" and is_instance_valid(model_root):
+        P06Audio.stop(model_root)
     _m02_stop()
     if role!="missile_boat":
         _m02_lod=13
@@ -8231,7 +8235,7 @@ func _play(kind: String) -> void:
     _sfx_preview_begin(_role,kind,seconds)
     P06Visual.pose(model_root,kind,0.0,42.0)
     P06Finish.animate_impact(model_root,kind,0.0)
-    if kind=="attack":
+    if kind=="attack" and is_visible_in_tree():
         P06Audio.play(model_root)
 
 func _stop_animation() -> void:
