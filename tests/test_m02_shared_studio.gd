@@ -89,6 +89,14 @@ func _run() -> void:
         check(old.get_ref()==null and Art.has_model(actor) and actor.get_meta("m02_lod")==lod,"LOD replacement")
         check(actor.get_meta("m02_faction")==7,"LOD faction preserved")
         check(studio.get("preview")==preview and studio.get("camera")==camera,"same native viewport")
+    var last: Dictionary=(studio.call("_m02_web_snapshot") as Dictionary).get("last",{})
+    var serial: int=int(last.get("serial",-1))
+    for stage in [2,3,0]:
+        studio.call("_studio_run_animation","damage_%d"%stage)
+        serial+=1
+        var receipt: Dictionary=studio.call("_m02_web_snapshot")
+        check(receipt.get("stage")==stage and receipt.get("playing")==false,"native D%d after LOD replacement"%stage)
+        check(receipt.get("last",{}).get("serial")==serial and receipt.get("last",{}).get("action")=="damage_%d"%stage,"native action acknowledgement")
     studio.call("_studio_run_animation","damage_4")
     check(actor.get_meta("m02_damage")==4 and studio.get("_m02_tween")!=null,"sinking animation")
     var sink_tween := studio.get("_m02_tween") as Tween
