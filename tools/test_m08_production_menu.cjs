@@ -17,7 +17,7 @@ function exercise(script,alias,{badgePresent=true,navCount=2}={}){
   const body=new Element('body'),badge=new Element('div','tarvoka-engineer-build');
   const navs=Array.from({length:navCount},()=>new Element('nav'));
   const link=new Element('a');
-  link.href='?unidad=m08';link.textContent='M08 Dron naval V1.5';
+  link.href='?unidad=m08';link.textContent='M08 Dron naval V1.7';
   badge.append(link);
   for(const n of navs){n.append(new Element('a'));body.append(n)}
   if(badgePresent)body.append(badge);
@@ -37,7 +37,7 @@ function check(workflow){
     const panel=menu.children[1];
     assert.deepEqual(panel.children,[...navs,badge]);
     assert.equal(badge.parent,panel);assert.equal(link.parent,badge);
-    assert.equal(link.href,'?unidad=m08');assert.equal(link.textContent,'M08 Dron naval V1.5');
+    assert.equal(link.href,'?unidad=m08');assert.equal(link.textContent,'M08 Dron naval V1.7');
     assert.equal(body.children.filter(x=>x.id===menu.id).length,1);
   }
   for(const alias of ['', 'guardia', 'm09','usv-other','m08x'])assert.equal(exercise(script,alias).menu,undefined,'out of scope '+alias);
@@ -52,7 +52,7 @@ function check(workflow){
   assert.equal(match?.length,1,'exact manifest-driven browser scope matrix');
   const scope=match[0].replace(/for\(const alias of aliases\)\{$/,'');
   const base=['francotirador','sniper','a08','medico','logistico','g05','m07','g01','guardia'];
-  for(const [manifest,expected] of [[{},base],[{m08_revision:'V1.5'},[...base,'m08','usv']],[{m04_revision:'V1.3'},[...base,'m04','frigate','fragata']],[{m08_revision:'V1.5',m04_revision:'V1.3'},[...base,'m08','usv','m04','frigate','fragata']]]){
+  for(const [manifest,expected] of [[{},base],[{m08_revision:'V1.7'},[...base,'m08','usv']],[{m04_revision:'V1.3'},[...base,'m04','frigate','fragata']],[{m08_revision:'V1.7',m04_revision:'V1.3'},[...base,'m08','usv','m04','frigate','fragata']]]){
     const actual=Array.from(vm.runInNewContext(scope+'\naliases',{manifest},{timeout:1000}));
     assert.deepEqual(actual,expected,'exact browser alias scope');
     assert.equal(new Set(actual).size,actual.length,'no duplicate aliases');

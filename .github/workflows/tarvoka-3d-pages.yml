@@ -1262,7 +1262,7 @@ jobs:
             cmp -s hq-android-v15/scripts/ui/M08SurfaceDroneV1.gd scripts/ui/M08SurfaceDroneV1.gd
           fi
           if test -f hq-android-v15/scripts/publishing/M08InspectionV15.enabled; then
-            test "$(cat hq-android-v15/scripts/publishing/M08InspectionV15.enabled)" = "1.5"
+            test "$(cat hq-android-v15/scripts/publishing/M08InspectionV15.enabled)" = "1.7"
             test -f hq-android-v15/scripts/publishing/M07InspectionV16.enabled
           fi
           # Explicit candidate activation; legacy snapshots retain the original host.
@@ -4219,7 +4219,7 @@ jobs:
           if m08_receipt.is_file():
               m08 = json.loads(m08_receipt.read_text())
               assert m08['source_commit'] == commit, 'M08 checkout differs'
-              assert m08['m08_revision'] == 'V1.5' and m08['m08_tactical_revision'] == 'V1.2'
+              assert m08['m08_revision'] == 'V1.7' and m08['m08_tactical_revision'] == 'V1.3'
               assert m08['m08_entry'] == '?unidad=m08'
               assert m08['m07_inspection_sources_sha256'] == info['m07_inspection_sources_sha256'], 'M07 composed identity differs'
               for name,digest in m08['m08_sources_sha256'].items():

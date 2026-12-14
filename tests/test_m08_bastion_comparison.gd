@@ -75,7 +75,7 @@ func _run()->void:
             check(model!=null and model.get_meta(Bastion.FLAG,false)==true,"actual Bastion V25")
         else:
             model=Drone.build(0,13)
-            check(model.get_meta("m08_art_revision","")=="1.5" and model.get_node("Buque").get_meta("m08_inspection_finish","")=="1.5","exact M08 inspection candidate")
+            check(model.get_meta("m08_art_revision","")=="1.7" and model.get_node("Buque").get_meta("m08_inspection_finish","")=="1.7","exact M08 inspection candidate")
         if model==null:
             continue
         view.add_child(model)

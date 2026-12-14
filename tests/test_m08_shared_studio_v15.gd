@@ -73,9 +73,9 @@ func run()->void:
     await process_frame
     await process_frame
     var info:Dictionary=studio.call("_m08_entry_evidence")
-    check(info.get("role")=="m08_usv" and info.get("revision")=="1.5" and info.get("lod")==13 and info.get("stage")==0,"actual V1.5 D0 entry")
+    check(info.get("role")=="m08_usv" and info.get("revision")=="1.7" and info.get("lod")==13 and info.get("stage")==0,"actual V1.7 D0 entry")
     check(info.get("same_selector")==true and info.get("same_viewport")==true and info.get("controls_in_quick_panel")==true,"same native host")
-    check(info.get("normal_mapped_meshes",0)>=21 and info.get("unexpected_alpha")==0,"authored materials, opaque physical parts")
+    check(info.get("normal_mapped_meshes",0)>=21 and info.get("unexpected_alpha")==0 and info.get("water_cutout_meshes")==0 and info.get("wake_visible")==false,"authored opaque physical parts; idle foam hidden")
     check(info.get("visible_actions",0)>=9 and info.get("min_touch_height",0)>=44,"native touch targets")
     check(info.get("generic_animation_hidden")==true and info.get("generic_faction_hidden")==true,"no duplicate controls")
     var first:=studio.get("model_root") as Node3D
@@ -99,7 +99,7 @@ func run()->void:
         await process_frame
         actor=studio.get("model_root")
         check(int(actor.get_meta("m08_lod"))==[6,8,13][i] and actor.get_meta("m08_damage")==3,"LOD state preserved")
-        check(str(actor.get_meta("m08_art_revision"))==("1.5" if i==2 else "1.2"),"exact LOD identity")
+        check(str(actor.get_meta("m08_art_revision"))==("1.7" if i==2 else "1.3"),"exact LOD identity")
         check(studio.get("preview")==preview and studio.get("camera")==camera,"same camera and viewport")
     panel.call("select_damage",0)
     check(not actor.get_node("Buque/Dano/Humo").visible and not actor.get_node("Estela").visible,"repair clears effects")
@@ -122,10 +122,25 @@ func run()->void:
         check(drift>=0 and drift<=100,"stable idle framebuffer")
         panel.call("play_action","move")
         panel.call("advance_preview",.31)
+        var moving_info:Dictionary=studio.call("_m08_entry_evidence")
+        check(moving_info.get("water_cutout_meshes")==2 and moving_info.get("unexpected_alpha")==0 and moving_info.get("wake_visible")==true,"only two intentional water cutouts")
+        var hull:=actor.get_node("Buque/Casco") as MeshInstance3D
+        var saved_material:Material=hull.material_override
+        var invalid_material:=saved_material.duplicate() as StandardMaterial3D
+        invalid_material.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+        invalid_material.alpha_scissor_threshold=.32
+        hull.material_override=invalid_material
+        hull.set_meta("m08_water_fx_cutout",true)
+        var invalid_info:Dictionary=studio.call("_m08_entry_evidence")
+        check(invalid_info.get("unexpected_alpha")==1 and invalid_info.get("water_cutout_meshes")==2,"reject cutout spoof on physical hull")
+        hull.material_override=saved_material
+        hull.remove_meta("m08_water_fx_cutout")
         var moving:Image=await draw_frame(preview)
         var delta:int=changed_pixels(idle,moving)
         check(wake.visible and delta>=maxi(80,drift*4+40),"actual navigation raster, not sidebar")
         panel.call("stop")
+        var stopped_info:Dictionary=studio.call("_m08_entry_evidence")
+        check(stopped_info.get("unexpected_alpha")==0 and stopped_info.get("water_cutout_meshes")==0 and stopped_info.get("wake_visible")==false,"stop hides both water cutouts")
         var stopped:Image=await draw_frame(preview)
         var restored:int=changed_pixels(idle,stopped)
         check(not wake.visible and restored>=0 and restored<=maxi(30,drift+20),"actual stop restores idle raster")
@@ -158,7 +173,7 @@ func run()->void:
         elif index==m03:
             check(actor.has_meta("m03_art_revision"),"M03 survives")
         elif index==m08:
-            check(actor.get_meta("m08_art_revision","")=="1.5" and actor.get_meta("m08_damage",-1)==0,"M08 healthy return")
+            check(actor.get_meta("m08_art_revision","")=="1.7" and actor.get_meta("m08_damage",-1)==0,"M08 healthy return")
     studio.free()
     if failures==0:
         print("PASS M08 SHARED NATIVE: original host, desktop/mobile framing, role roundtrip, exact LOD and damage preservation")

@@ -40,7 +40,7 @@ function main(args){
   for(const p of SOURCES.slice(0,3))data.set(p,read(src,p));
   data.set(HOST,Buffer.from(host));
   const identity=paths=>Object.fromEntries(paths.map(p=>[p,sha(data.get(p))]));
-  const receipt={source_commit:commit,m08_revision:'V1.5',m08_tactical_revision:'V1.2',m08_entry:'?unidad=m08',
+  const receipt={source_commit:commit,m08_revision:'V1.7',m08_tactical_revision:'V1.3',m08_entry:'?unidad=m08',
     m08_sources_sha256:identity(SOURCES),m07_inspection_sources_sha256:identity(M07_SOURCES),
     previous_m07_host_sha256:sha(Buffer.from(prior)),status:'offline-candidate-not-exported'};
   fs.mkdirSync(out);

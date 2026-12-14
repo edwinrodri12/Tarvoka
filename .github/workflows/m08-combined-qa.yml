@@ -51,7 +51,7 @@ jobs:
             timeout 180s xvfb-run -a -s '-screen 0 1280x960x24' env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/test_m08_${item}.gd" 2>&1 | tee "$out/${item}.log"
             if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' "$out/${item}.log"; then exit 1; fi
           done
-          grep -F 'PASS M08 V1.5: 27 variants, ten native frames' "$out/surface_drone_v1.log"
+          grep -F 'PASS M08 V1.7: 27 variants, ten native frames' "$out/surface_drone_v1.log"
           grep -F 'PASS M08 studio controls:' "$out/studio_controls_v1.log"
           grep -F 'PASS M08 frame: 72 shared camera fits and 864 actual intermediate poses' "$out/studio_frame_v1.log"
           grep -F 'PASS M08 tactical map:' "$out/tactical_model_v1.log"
@@ -66,8 +66,8 @@ jobs:
           root=Path('build/qa')
           native=root/'m08-native'
           r=json.loads((native/'receipt.json').read_text())
-          assert r['revision']=='1.5' and r['failures']==0 and r['variants']==27
-          assert r['counts']=={'6':1096,'8':1232,'13':2680}
+          assert r['revision']=='1.7' and r['tactical_revision']=='1.3' and r['failures']==0 and r['variants']==27
+          assert r['counts']=={'6':1096,'8':1232,'13':3228}
           names={f'm08-{i}.png' for i in range(10)}
           assert names==set(r['frames'])=={p.name for p in native.glob('*.png')}
           comparison=root/'m08-v15-bastion'
@@ -93,7 +93,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: tarvoka-m08-combined-v15
+          name: tarvoka-m08-combined-v17
           path: |
             build/qa/m08-combined/
             build/qa/m08-native/
