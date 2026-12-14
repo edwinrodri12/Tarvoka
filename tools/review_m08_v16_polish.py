@@ -62,6 +62,96 @@ def audit(path, archive_digest, art_digest, checkout, revised=False):
     return source, frames
 
 
+# Fixed-camera raster checks complement the hash checks. They are not an
+# artistic rating and must not be used to waive a failed native/WebGL gate.
+IDLE = [f'm08-native/m08-{i}.png' for i in range(4)]
+MOVE = 'm08-native/m08-5.png'
+DAMAGE = 'm08-native/m08-4.png'
+
+
+def binary_delta(a, b, threshold=8):
+    require(a.mode == b.mode == 'RGB' and a.size == b.size, 'raster shape')
+    channels = ImageChops.difference(a, b).split()
+    maximum = ImageChops.lighter(ImageChops.lighter(channels[0], channels[1]), channels[2])
+    return maximum.point([0 if x < threshold else 255 for x in range(256)])
+
+
+def area(mask):
+    return mask.histogram()[255]
+
+
+def silhouette(im):
+    # The original four wide cameras and motion capture have flat background.
+    bg = im.getpixel((0, 0))
+    require(all(im.getpixel(p) == bg for p in [(im.width-1,0),(0,im.height-1),(im.width-1,im.height-1)]), 'wide capture background')
+    mask = binary_delta(im, Image.new('RGB', im.size, bg), 12)
+    # Fill enclosed dark hull recesses without expanding the outer outline.
+    padded = Image.new('L', (im.width+2, im.height+2))
+    padded.paste(mask, (1,1))
+    ImageDraw.floodfill(padded, (0,0), 128)
+    return padded.crop((1,1,im.width+1,im.height+1)).point([0 if x == 128 else 255 for x in range(256)])
+
+
+def visual_contract(before, after):
+    report = {'idle':{}, 'bastion_control':{}}
+    for name in IDLE:
+        a, b = before[name], after[name]
+        require(a.getpixel((0,0)) == b.getpixel((0,0)), 'background changed '+name)
+        x, y = silhouette(a), silhouette(b)
+        intersection = area(ImageChops.darker(x,y))
+        union = area(ImageChops.lighter(x,y))
+        require(union > 0 and intersection/union >= .96, 'idle silhouette drift '+name)
+        require(all(abs(p-q) <= 3 for p,q in zip(x.getbbox(),y.getbbox())), 'idle bounds drift '+name)
+        report['idle'][name] = {'iou':intersection/union,'old_bounds':x.getbbox(),'new_bounds':y.getbbox(),'changed_rgb':area(binary_delta(a,b))}
+    for name in NAMES:
+        if not name.startswith('m08-v15-bastion/bastion_'):
+            continue
+        count = area(binary_delta(before[name],after[name]))
+        # The unmodified control is required to remain stable. Small raster
+        # nondeterminism is tolerated, not whole-camera or lighting changes.
+        require(count <= 750, 'unmodified Bastion control drift '+name)
+        report['bastion_control'][name] = count
+    a0, a1, b0, b1 = before[IDLE[0]], before[MOVE], after[IDLE[0]], after[MOVE]
+    old = ImageChops.subtract(silhouette(a1),silhouette(a0))
+    new = ImageChops.subtract(silhouette(b1),silhouette(b0))
+    shared = ImageChops.darker(old,new)
+    old_count, new_count = area(old), area(new)
+    shape_change = area(ImageChops.difference(old,new))
+    texture_change = area(ImageChops.darker(binary_delta(a1,b1),shared))
+    require(old_count >= 500 and new_count >= old_count*.55, 'visible wake regressed')
+    require(shape_change >= max(100,old_count*.05), 'wake silhouette did not change')
+    require(texture_change >= 50, 'wake common-region texture did not change')
+    report['wake'] = {'old_exterior':old_count,'new_exterior':new_count,'shape_change':shape_change,'shared_rgb_change':texture_change}
+    for tag, frames in [('baseline',before),('candidate',after)]:
+        require(area(binary_delta(frames[IDLE[0]],frames[DAMAGE])) >= 500, 'damage raster missing '+tag)
+    return report
+
+
+def self_test(before):
+    # These are deliberate synthetic mutations of verified old screenshots,
+    # never evidence that the candidate passed. All must fail closed.
+    negatives = []
+    cases = [('unchanged candidate',dict(before))]
+    shifted = dict(before)
+    shifted[IDLE[0]] = ImageChops.offset(before[IDLE[0]],15,0)
+    cases.append(('shifted hull',shifted))
+    altered = dict(before)
+    key = next(n for n in NAMES if n.startswith('m08-v15-bastion/bastion_'))
+    altered[key] = ImageChops.invert(before[key])
+    cases.append(('changed control',altered))
+    invisible = dict(before)
+    invisible[MOVE] = before[IDLE[0]]
+    cases.append(('invisible wake',invisible))
+    for label, frames in cases:
+        try:
+            visual_contract(before,frames)
+        except ValueError as exc:
+            negatives.append({'case':label,'rejected':str(exc)})
+        else:
+            raise ValueError('negative fixture accepted '+label)
+    return negatives
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('baseline', type=Path)
@@ -70,8 +160,11 @@ def main():
     p.add_argument('--candidate-art-sha')
     p.add_argument('--candidate-checkout')
     p.add_argument('--sheet', type=Path)
+    p.add_argument('--self-test', action='store_true')
     a = p.parse_args()
     bs, before = audit(a.baseline, BASE_ARCHIVE, BASE_ART, BASE_CHECKOUT)
+    if a.self_test:
+        print(json.dumps({'negative_fixtures':self_test(before)}))
     if not a.candidate:
         print(json.dumps({'baseline_verified':len(before),'checkout':BASE_CHECKOUT,'scope':'baseline archive only'}))
         return
@@ -79,6 +172,7 @@ def main():
     require(a.candidate_art_sha != BASE_ART, 'candidate must differ')
     cs, after = audit(a.candidate,a.candidate_archive_sha,a.candidate_art_sha,a.candidate_checkout,True)
     require(set(bs)==set(cs) and {k for k in bs if bs[k]!=cs[k]}=={ART,TEST}, 'unexpected source differences')
+    contract=visual_contract(before,after)
     results={}
     for n in NAMES:
         d=ImageChops.difference(before[n],after[n])
@@ -97,7 +191,7 @@ def main():
                 sheet.paste(im,(j*520+10,y))
             draw.text((16,y+380),Path(n).name,fill='white')
         sheet.save(a.sheet)
-    print(json.dumps({'scope':'actual Godot captures; no aesthetic certification','frames':results},indent=2))
+    print(json.dumps({'scope':'actual Godot captures; no aesthetic certification','frames':results,'visual_contract':contract},indent=2))
 
 
 if __name__=='__main__':
