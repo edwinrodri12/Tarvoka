@@ -1,13 +1,13 @@
-name: TARVOKA API36 native bar visibility matrix (no game)
+name: TARVOKA API36 counterbalanced native edge diagnostic (no game)
 on:
   push:
-    branches: [qa/api36-platform-bar-visibility-matrix-20261214]
+    branches: [qa/api36-platform-counterbalanced-edge-20261214]
 permissions:
   contents: read
 jobs:
   control:
     runs-on: ubuntu-22.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
@@ -20,7 +20,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 -m py_compile tools/qa/api36_platform_edge_control.py
+          python3 -m py_compile tools/qa/api36_platform_edge_control.py tools/qa/api36_platform_counterbalanced_edge.py
+          PYTHONPATH=tools/qa python3 -c 'import api36_platform_counterbalanced_edge as c; c.self_test()'
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           if [ ! -x "$sdkmanager" ]; then sdkmanager="$(command -v sdkmanager)"; fi
           yes | "$sdkmanager" --licenses >/dev/null || true
@@ -110,10 +111,10 @@ jobs:
           sha256sum lab/control.apk lab/AndroidManifest.xml lab/ControlActivity.java > evidence/source.sha256
           cp lab/AndroidManifest.xml lab/ControlActivity.java lab/control.apk evidence/
           git rev-parse HEAD > evidence/harness_commit.txt
-          sha256sum tools/qa/api36_platform_edge_control.py .github/workflows/api36-platform-edge-control.yml > evidence/harness.sha256
+          sha256sum tools/qa/api36_platform_edge_control.py tools/qa/api36_platform_counterbalanced_edge.py .github/workflows/api36-platform-edge-control.yml > evidence/harness.sha256
           test -e /dev/kvm
           sudo chmod 666 /dev/kvm
-      - name: Compare all four actual bar visibility states using identical input
+      - name: Counterbalance two blocks with stable focus and exact dispatch evidence
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
@@ -126,10 +127,10 @@ jobs:
           disk-size: 4096M
           emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
-          script: python3 tools/qa/api36_platform_edge_control.py
+          script: python3 tools/qa/api36_platform_counterbalanced_edge.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: tarvoka-api36-platform-bar-visibility-matrix
+          name: tarvoka-api36-platform-counterbalanced-edge
           path: evidence/
           retention-days: 14
