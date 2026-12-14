@@ -9,6 +9,47 @@ import sys
 import zipfile
 from pathlib import Path, PurePosixPath
 
+
+APK_NAME="TARVOKA-combined-audio-x86_64.apk"
+
+def read_hashes(path):
+    rows={}
+    for line in path.read_text().splitlines():
+        m=re.fullmatch(r"([0-9a-f]{64})  ([A-Za-z0-9_./-]+)",line)
+        if not m:
+            raise ValueError("invalid checksum line: "+line)
+        digest,name=m.groups()
+        p=PurePosixPath(name)
+        if p.is_absolute() or ".." in p.parts or str(p)!=name or name in rows:
+            raise ValueError("unsafe or duplicate checksum path: "+name)
+        rows[name]=digest
+    if not rows:
+        raise ValueError("empty checksum manifest")
+    return rows
+
+def verify_package_receipt(root):
+    rows=read_hashes(root/"apk.sha256")
+    if set(rows)!={APK_NAME}:
+        raise ValueError("checksum must identify exactly the selected APK")
+    if hashlib.sha256((root/APK_NAME).read_bytes()).hexdigest()!=rows[APK_NAME]:
+        raise ValueError("APK digest mismatch")
+
+def verify_reference_sources(package,reference):
+    apk=read_hashes(package/"source.sha256")
+    native=read_hashes(reference/"main-source.sha256")
+    required={"project.godot","scenes/Main.tscn","scripts/ui/Main.gd",
+              "scripts/ui/TouchBoard.gd","scripts/ui/SettingsHomeScreen.gd",
+              "scripts/ui/M06SubmarineV1.gd","scripts/ui/M06BattleActionsV1.gd",
+              "scripts/audio/AudioPreferencesV2.gd","scripts/audio/AudioDirector.gd",
+              "scripts/audio/SfxMixerV1.gd"}
+    audio={p for p in apk if p.startswith("scripts/audio/") and p.endswith(".gd")}
+    music={p for p in apk if p.startswith("assets/audio/v1/") and p.endswith(".wav")}
+    if len(music)!=12 or not required<=set(native) or not (audio|music)<=set(native):
+        raise ValueError("incomplete exact reference audio/game source coverage")
+    if any(apk.get(p)!=digest for p,digest in native.items()):
+        raise ValueError("native reference differs from APK source manifest")
+    print("PASS exact native/APK source hash parity: "+str(len(native))+" files")
+
 def read_launch(path):
     launch=json.loads(path.read_text())
     assert set(launch)=={"source_commit","apk"}
@@ -44,7 +85,9 @@ def main():
             assert set(names)=={"TARVOKA-combined-audio-x86_64.apk","apk.sha256","source-commit.txt","source.sha256"}, names
             z.extractall(root)
         assert (root/"source-commit.txt").read_text().strip()==source
-        subprocess.run(["sha256sum","-c","apk.sha256"],cwd=root,check=True)
+        verify_package_receipt(root)
+        if "--verify-reference" in sys.argv:
+            verify_reference_sources(root,Path("inputs/reference"))
     if "GITHUB_OUTPUT" in os.environ:
         with open(os.environ["GITHUB_OUTPUT"],"a") as f:
             f.write("source="+source+"\n")

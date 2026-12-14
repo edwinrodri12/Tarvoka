@@ -39,7 +39,7 @@ jobs:
           git rev-parse HEAD > reference-evidence/qa-commit.txt
           cp tests/test_android_unified_audio_reference.gd candidate/tests/
           cmp tests/test_android_unified_audio_reference.gd candidate/tests/test_android_unified_audio_reference.gd
-          sha256sum tests/test_android_unified_audio_reference.gd tools/qa/android_unified_audio_touch.py tools/qa/test_android_unified_audio_touch.py tools/qa/audit_unified_audio_touch.py tools/qa/test_audit_unified_audio_touch.py tools/qa/android_battle_startup.py tools/qa/android_active_battle_lifecycle.py tools/qa/android_battle_focus.py tools/qa/verify_combined_audio_touch_launch.py > reference-evidence/qa-source.sha256
+          sha256sum tests/test_android_unified_audio_reference.gd tools/qa/android_unified_audio_touch.py tools/qa/test_android_unified_audio_touch.py tools/qa/audit_unified_audio_touch.py tools/qa/test_audit_unified_audio_touch.py tools/qa/android_battle_startup.py tools/qa/android_active_battle_lifecycle.py tools/qa/android_battle_focus.py tools/qa/verify_combined_audio_touch_launch.py tools/qa/test_verify_combined_audio_touch_launch.py > reference-evidence/qa-source.sha256
           (cd candidate && sha256sum project.godot scenes/Main.tscn scripts/ui/{Main,TouchBoard,SettingsHomeScreen,M06BattleActionsV1,M06SubmarineV1}.gd scripts/audio/*.gd assets/audio/v1/*.wav) > reference-evidence/main-source.sha256
           curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
           unzip -q /tmp/godot.zip -d /tmp
@@ -84,7 +84,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p evidence
-          python3 tools/qa/verify_combined_audio_touch_launch.py --download
+          python3 tools/qa/verify_combined_audio_touch_launch.py --download --verify-reference
           test "$(cat inputs/apk/source-commit.txt)" = "$SOURCE_COMMIT"
           cmp inputs/apk/source-commit.txt inputs/reference/source-commit.txt
           test "$(cat inputs/reference/qa-commit.txt)" = "$GITHUB_SHA"
@@ -93,6 +93,7 @@ jobs:
           python3 -m pip install Pillow==11.3.0
           python3 tools/qa/test_android_unified_audio_touch.py
           python3 tools/qa/test_audit_unified_audio_touch.py
+          python3 tools/qa/test_verify_combined_audio_touch_launch.py
           python3 tools/qa/android_unified_audio_touch.py inputs/reference/reference.json --validate-reference
           test -e /dev/kvm
           sudo chmod 666 /dev/kvm

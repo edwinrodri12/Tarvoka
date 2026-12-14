@@ -22,6 +22,7 @@ jobs:
           python3 -m py_compile tools/qa/{audit_unified_audio_touch,verify_combined_audio_touch_launch}.py
           python3 tools/qa/test_android_unified_audio_touch.py
           python3 tools/qa/test_audit_unified_audio_touch.py
+          python3 tools/qa/test_verify_combined_audio_touch_launch.py
           python3 - <<'PY'
           import yaml
           from pathlib import Path
