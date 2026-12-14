@@ -232,6 +232,7 @@ jobs:
           TARVOKA_QA_NETWORK_MODE: ${{ matrix.mode }}
           TARVOKA_QA_CYCLES: '3'
           TARVOKA_QA_SETTINGS_LAYOUT: audio-v1
+          TARVOKA_QA_EXPECTED_SDK: '36'
         with:
           api-level: 36
           arch: x86_64
@@ -265,6 +266,18 @@ jobs:
         run: |
           set -euo pipefail
           python3 tools/qa/check_android_menu_tap.py artifacts/android_playable --settings-layout audio-v1 > artifacts/android_playable/menu-taps.json
+      - name: Replay lifecycle archive with explicit API36 identity
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools/qa python3 - <<'PY'
+          import json,hashlib
+          from pathlib import Path
+          from audit_android_lifecycle_artifacts import audit_mode
+          root=Path("artifacts/android_playable")
+          apk=Path("lifecycle-input/TARVOKA-playable-emulator-qa.apk")
+          result=audit_mode(root,"normal",(root/"source_commit.txt").read_text().strip(),hashlib.sha256(apk.read_bytes()).hexdigest(),settings_layout="audio-v1",expected_sdk="36")
+          (root/"archive-replay.json").write_text(json.dumps(result,indent=2)+"\n")
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -307,6 +320,8 @@ jobs:
           sudo chmod 666 /dev/kvm
       - name: Actual moves, cancel, same PID resume and uncommitted cold discard (${{ matrix.mode }})
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          TARVOKA_QA_EXPECTED_SDK: '36'
         with:
           api-level: 36
           arch: x86_64
@@ -326,6 +341,10 @@ jobs:
             adb shell getconf PAGE_SIZE > artifacts/api36-device/page-size.txt
             adb shell settings get secure navigation_mode > artifacts/api36-device/navigation-mode.txt
             python3 tools/qa/android_pending_order_trial.py lifecycle-input/TARVOKA-playable-emulator-qa.apk lifecycle-input/pending-reference.json artifacts/pending_orders/android --cancel-with-back
+      - name: Replay native Back archive with explicit API36 identity
+        run: |
+          set -euo pipefail
+          python3 tools/qa/audit_android_pending_order.py lifecycle-input/TARVOKA-playable-emulator-qa.apk lifecycle-input/pending-reference.json artifacts/pending_orders/android --cancel-with-back --require-trace --expected-sdk 36 | tee artifacts/pending_orders/archive-replay.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
