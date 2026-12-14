@@ -4,6 +4,7 @@ on:
     branches: ['audit/release-readiness-20261213']
     paths:
       - 'tools/audit_combined_surface_pair.py'
+      - 'tools/audit_surface_lifecycle_order.py'
       - '.github/workflows/combined-surface-archive-replay.yml'
   workflow_dispatch:
 permissions:
@@ -30,7 +31,7 @@ jobs:
           out="$RUNNER_TEMP/combined-surface-replay"
           mkdir -p "$out/input" "$out/evidence"
           git rev-parse HEAD > "$out/evidence/auditor-commit.txt"
-          sha256sum tools/audit_combined_surface_pair.py .github/workflows/combined-surface-archive-replay.yml > "$out/evidence/source.sha256"
+          sha256sum tools/audit_combined_surface_pair.py tools/audit_surface_lifecycle_order.py .github/workflows/combined-surface-archive-replay.yml > "$out/evidence/source.sha256"
           fetch() {
             local id="$1" name="$2" sha="$3"
             curl --fail --silent --show-error --location --retry 2 \
@@ -63,6 +64,49 @@ jobs:
           if python tools/audit_combined_surface_pair.py "$out/input/mutated.zip" "$out/input/offline.zip" > "$out/evidence/negative-mutation.txt" 2>&1; then exit 1; fi
           grep -F 'Archive SHA mismatch' "$out/evidence/negative-swap.txt"
           grep -F 'Archive SHA mismatch' "$out/evidence/negative-mutation.txt"
+          python tools/audit_surface_lifecycle_order.py "$out/input/normal.zip" "$out/input/offline.zip" > "$out/evidence/lifecycle-order.json"
+          python - "$out" <<'PY' | tee "$out/evidence/lifecycle-order-fixtures.txt"
+          import json, sys, zipfile, re
+          from pathlib import Path
+          sys.path.insert(0, 'tools')
+          from audit_surface_lifecycle_order import timeline, compare
+          root = Path(sys.argv[1])
+          d = json.loads((root/'evidence/lifecycle-order.json').read_text())
+          assert [r['surface_phase_relative_to_final_resume'] for r in d['trials']] == ['after', 'before']
+          assert [r['egl_stats_after_resume'] for r in d['trials']] == [2, 15]
+          assert [len(r['not_ready_to_draw_after_resume']) for r in d['trials']] == [1, 0]
+          assert all(r['same_fragment'] and len(r['node_outside_tree_before_pause']) == 1 for r in d['trials'])
+          assert d['root_cause_proven'] is False and d['network_causality_proven'] is False and d['release_certified'] is False
+          normal, offline = root/'input/normal.zip', root/'input/offline.zip'
+          with zipfile.ZipFile(normal) as z:
+              log = z.read('android/final-logcat.txt').decode()
+          def rejected(label, fn):
+              try:
+                  fn()
+              except ValueError as e:
+                  print('PASS reject', label, str(e))
+              else:
+                  raise AssertionError('Accepted invalid case: ' + label)
+          bad = [
+              ('missing resume', log.replace('OnResume: GodotFragment{40e4292}', 'OnResume_BAD: GodotFragment{40e4292}', 1)),
+              ('wrong PID', log.replace('E/EGL_emulation( 5126): tid 5197: swapBuffers', 'E/EGL_emulation( 5127): tid 5197: swapBuffers')),
+              ('different fragment', log.replace('OnStop: GodotFragment{40e4292}', 'OnStop: GodotFragment{123abc}')),
+          ]
+          # Move the last GLThread error across the final resume but keep it after OnStop.
+          target = 'W/GLThread( 5126): eglSwapBuffers failed: EGL_BAD_SURFACE'
+          lines = log.splitlines()
+          assert lines.count(target) == 1
+          lines.remove(target)
+          idx = max(i for i,s in enumerate(lines) if 'V/Godot' in s and '( 5126): OnStart:' in s)
+          lines.insert(idx, target)
+          bad.append(('surface phase/order mixed', '\n'.join(lines)))
+          for name, value in bad:
+              assert value != log
+              rejected(name, lambda value=value: timeline(value,'5126'))
+          rejected('swapped archives', lambda: compare(offline, normal))
+          rejected('mutated archive', lambda: compare(root/'input/mutated.zip', offline))
+          print('PASS archived lifecycle differential and 6 rejection fixtures; no causal claim')
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
