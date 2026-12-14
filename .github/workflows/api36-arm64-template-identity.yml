@@ -1,0 +1,104 @@
+name: TARVOKA independent ARM64 template identity regression
+on:
+  push:
+    branches: ['qa/api36-arm64-template-identity-20261214']
+    paths:
+      - '.github/workflows/api36-arm64-template-identity.yml'
+      - 'tools/qa/prepare_arm64_safe_ui_template.py'
+      - 'tools/qa/test_prepare_arm64_safe_ui_template.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  identity:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact scope and run corrected regression twice
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/template-identity"
+          mkdir -p "$d"
+          test "$(git hash-object tools/qa/prepare_arm64_safe_ui_template.py)" = 6ca40b60d2f54848752ba31c3cc8b59e5e78c969
+          test "$(git hash-object tools/qa/test_prepare_arm64_safe_ui_template.py)" = eb496b1c888a4375660e287331cbfd5ad6ee5283
+          test "$(git hash-object tools/prepare_android_api36_lab.py)" = b8af77ecd2534c5a32784dd51ceb2840effcdfd2
+          test "$(git hash-object tools/prepare_android_api36_x86.py)" = b90c00c70e118c52b9889e3f6de6d2c42bc3e55f
+          PYTHONPATH=tools:tools/qa python3 tools/qa/test_prepare_arm64_safe_ui_template.py 2>&1 | tee "$d/normal.log"
+          PYTHONPATH=tools:tools/qa python3 -O tools/qa/test_prepare_arm64_safe_ui_template.py 2>&1 | tee "$d/optimized.log"
+          grep -F 'Ran 11 tests' "$d/normal.log"
+          grep -F 'Ran 11 tests' "$d/optimized.log"
+          grep -Fx 'OK' "$d/normal.log"
+          grep -Fx 'OK' "$d/optimized.log"
+      - name: Prove old implementation accepts both invalid fixture variants
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/template-identity"
+          mkdir "$d/old"
+          for p in prepare_arm64_safe_ui_template test_prepare_arm64_safe_ui_template; do
+            git show 006deb59719250f6e25100ffe66995b0eaa13c93:tools/qa/"$p".py > "$d/old/$p.py"
+          done
+          PYTHONPATH="$d/old:tools" python3 - <<'PY' | tee "$d/old-negative.log"
+          import io,zipfile,warnings
+          from test_prepare_arm64_safe_ui_template import PreparationTests,LIBS,sha,prep
+          for variant in ('forged-libc','duplicate-libc'):
+              t=PreparationTests();t.setUp()
+              try:
+                  b=io.BytesIO()
+                  with zipfile.ZipFile(b,'w') as a:
+                      a.writestr('jni/arm64-v8a/libgodot_android.so',LIBS['libgodot_android.so'])
+                      raw=LIBS['libc++_shared.so'] if variant=='duplicate-libc' else b'foreign libc'
+                      if variant=='duplicate-libc':a.writestr('jni/arm64-v8a/libc++_shared.so',b'shadowed native')
+                      with warnings.catch_warnings():
+                          warnings.simplefilter('ignore',UserWarning);a.writestr('jni/arm64-v8a/libc++_shared.so',raw)
+                  t.members[prep.RELEASE]=b.getvalue();t.rewrite();t.receipt['native_pins']['libc++_shared.so']=sha(raw)
+                  if t.prepare()['status']!='PASS':raise ValueError('Historical defect not reproduced')
+                  print('REPRODUCED old preparer accepted '+variant)
+              finally:t.doCleanups()
+          PY
+          grep -Fx 'REPRODUCED old preparer accepted forged-libc' "$d/old-negative.log"
+          grep -Fx 'REPRODUCED old preparer accepted duplicate-libc' "$d/old-negative.log"
+      - name: Verify both independently built native inputs without rebuilding
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/template-identity"
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16718311941/zip" -o "$RUNNER_TEMP/native.zip"
+          printf '%s  %s\n' 0dc5ef2ab44a3380a4e0a48e636df27f61b99d0a7abcdb575bfcdc1e042326be "$RUNNER_TEMP/native.zip" | sha256sum -c -
+          PYTHONPATH=tools:tools/qa python3 - "$RUNNER_TEMP/native.zip" <<'PY' | tee "$d/native-pins.json"
+          import json,sys,zipfile,hashlib,struct
+          from prepare_arm64_safe_ui_template import GODOT_PIN,LIBC_PIN
+          pins={'libgodot_android.so':GODOT_PIN,'libc++_shared.so':LIBC_PIN}
+          def need(ok,why):
+              if not ok:raise ValueError(why)
+          results={}
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              need(len(z.namelist())==2 and set(z.namelist())==set(pins) and z.testzip() is None,'Unexpected native archive')
+              for n,pin in pins.items():
+                  b=z.read(n)
+                  need(hashlib.sha256(b).hexdigest()==pin,'Native pin mismatch')
+                  need(b[:6]==b'\x7fELF\x02\x01' and struct.unpack_from('<H',b,18)[0]==183,'Not ARM64 ELF64')
+                  off=struct.unpack_from('<Q',b,32)[0]
+                  size,count=struct.unpack_from('<HH',b,54)
+                  need(size==56 and off+size*count<=len(b),'Invalid ELF table')
+                  segments=[]
+                  for i in range(count):
+                      t,flags,o,v,_,filesz,memsz,alignment=struct.unpack_from('<II6Q',b,off+i*size)
+                      if t!=1:continue
+                      need(alignment==16384 and (v-o)%16384==0 and o+filesz<=len(b) and filesz<=memsz,'Bad PT_LOAD')
+                      segments.append({'offset':o,'vaddr':v,'alignment':alignment})
+                  need(len(segments)==4,'Unexpected PT_LOAD count')
+                  results[n]={'sha256':pin,'bytes':len(b),'segments':segments}
+          print(json.dumps({'status':'PASS','inputs':results,'production_approved':False,'runtime_certified':False},indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: arm64-template-identity-evidence
+          path: ${{ runner.temp }}/template-identity/
+          if-no-files-found: error
+          retention-days: 14
