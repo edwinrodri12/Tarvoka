@@ -2,6 +2,7 @@ extends SceneTree
 # Actual source Studio, native G15/G16 actions and production sound player.
 const Models=preload("res://scripts/ui/UnitModels3D.gd")
 const Mixer=preload("res://scripts/audio/SfxMixerV1.gd")
+const P06=preload("res://scripts/ui/APCWeaponAudioV8.gd")
 const Service=preload("res://scripts/ui/G16DeployableSupplyHardwareV6.gd")
 var failures:int=0
 var studio:Control
@@ -188,6 +189,38 @@ func _run()->void:
         check(not voice.playing or voice.get_meta("cue","")=="bay_servo","no gait survives hinge")
     studio.call("_studio_run_animation","stop")
     _quiet("engineer final stop")
+    # Original P06 player must follow the same Studio visibility contract.
+    await _select("apc")
+    var p06_actor:=studio.get("model_root") as Node3D
+    var p06_voice:=P06.player(p06_actor)
+    check(is_instance_valid(p06_voice),"actual original P06 burst player")
+    if is_instance_valid(p06_voice):
+        started.clear()
+        studio.call("_studio_run_animation","attack")
+        check(p06_voice.playing and Mixer.managed_voice_count()==1,"actual P06 attack uses single managed original burst")
+        check(started.is_empty(),"no duplicate generic P06 attack")
+        studio.hide()
+        check(not p06_voice.playing and Mixer.managed_voice_count()==0,"P06 hide stops immediately")
+        studio.call("_studio_run_animation","attack")
+        check(not p06_voice.playing and Mixer.managed_voice_count()==0,"hidden P06 cannot restart")
+        studio.show()
+        await process_frame
+        check(not p06_voice.playing,"show does not replay old P06")
+        studio.call("_studio_run_animation","attack")
+        check(p06_voice.playing,"fresh visible original P06 burst")
+        studio.call("_studio_run_animation","stop")
+        check(not p06_voice.playing and Mixer.managed_voice_count()==0,"native stop clears original P06")
+        studio.call("_studio_run_animation","attack")
+        check(p06_voice.playing,"original burst active before role replacement")
+        var picker:=studio.get("role_picker") as OptionButton
+        var next_index:int=Models.ROLES.find("logistics_mobile")
+        picker.select(next_index)
+        picker.item_selected.emit(next_index)
+        check(not is_instance_valid(p06_voice) or not p06_voice.playing,"role replacement retires original burst immediately")
+        check(Mixer.managed_voice_count()==0,"replacement clears original reservation")
+        await process_frame
+        await process_frame
+        _quiet("original P06 replacement")
     audio.cue_started.disconnect(_on_started)
     studio.queue_free()
     await process_frame
