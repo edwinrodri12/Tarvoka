@@ -1,5 +1,6 @@
 // Real shared Godot WebGL viewer, never a browser-side model or action API.
 const assert=require('node:assert/strict');
+const AudioProbe=require('./studio_sfx_web_probe.cjs');
 const fs=require('node:fs');
 const path=require('node:path');
 const {createHash}=require('node:crypto');
@@ -193,6 +194,7 @@ else (async()=>{
       page.on('pageerror',e=>errors.push(String(e)));
       page.on('console',m=>{if(/SCRIPT ERROR:|Parse Error:|Could not create render/.test(m.text()))errors.push(m.text());});
       await page.addInitScript(observeA08Canvas);
+      await page.addInitScript(AudioProbe.installStudioAudioProbe);
       const cdp=await page.context().newCDPSession(page);
       const transfers=await watchA08Packages(cdp,manifest.source_commit,manifest.bundle_sha256,base);
       const url=new URL(base);url.searchParams.set('unidad',alias);
@@ -208,18 +210,33 @@ else (async()=>{
       assert.equal(entry.lod,13);assert.equal(entry.stage,0);assert.equal(entry.same_selector,true);
       const transfer=await requireA08Package(transfers,0);
       const frames={idle:await capture(page,alias+'-idle')};
+      const audio={};
+      async function audioBegin(){await page.evaluate(()=>window.__tarvokaAudioProbe.begin());}
+      async function audioEnd(label,audible){
+        const report=await page.evaluate(()=>window.__tarvokaAudioProbe.report());
+        fs.writeFileSync(path.join(out,alias+'-audio-'+label+'.json'),JSON.stringify(report,null,2));
+        audio[label]=(audible?AudioProbe.requireSignal:AudioProbe.requireQuiet)(report);
+      }
+      await audioBegin();await page.waitForTimeout(450);await audioEnd('idle',false);
+      await audioBegin();
       await tapNative(page,cdp,'m02_move',touch);
       await wait(page,()=>window.__tarvokaM02Entry?.wake===true);
       frames.move=await capture(page,alias+'-move');
       await wait(page,()=>window.__tarvokaM02Entry?.playing===false);
+      await page.waitForTimeout(250);await audioEnd('move',true);
+      await page.waitForTimeout(400);await audioBegin();await page.waitForTimeout(450);await audioEnd('move-completed',false);
+      await audioBegin();
       await tapNative(page,cdp,'m02_attack',touch);
       await wait(page,()=>window.__tarvokaM02Entry?.attack===true);
       frames.attack=await capture(page,alias+'-attack');
       await wait(page,()=>window.__tarvokaM02Entry?.playing===false);
+      await page.waitForTimeout(250);await audioEnd('attack',true);
+      await audioBegin();
       await tapNative(page,cdp,'m02_impact',touch);
       await wait(page,()=>window.__tarvokaM02Entry?.foam===true&&window.__tarvokaM02Entry?.impact===true);
       frames.impact=await capture(page,alias+'-impact');
       await wait(page,()=>window.__tarvokaM02Entry?.playing===false);
+      await page.waitForTimeout(250);await audioEnd('impact',true);
       await tapNative(page,cdp,'m02_lod6',touch);
       const low=await wait(page,()=>window.__tarvokaM02Entry?.lod===6);
       assert.notEqual(low.actor,entry.actor);
@@ -272,7 +289,7 @@ else (async()=>{
       }
       rasterEvidence.clear();
       assert.deepEqual(errors,[]);
-      reports.push({alias,width,height,touch,entry,render,transfer,low,high,sink,settled,stopped,blocked,wreckLow,wreckHigh,repaired,frames,pixelProof,catalog_link:target});
+      reports.push({alias,width,height,touch,entry,render,transfer,low,high,sink,settled,stopped,blocked,wreckLow,wreckHigh,repaired,frames,pixelProof,audio,catalog_link:target});
       await cdp.detach();await page.close();
     }
   }finally{await browser.close();}

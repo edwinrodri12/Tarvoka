@@ -725,6 +725,9 @@ jobs:
             mkdir -p /tmp/tarvoka-m02-browser
             sha256sum tests/test_m02_shared_studio.gd > /tmp/tarvoka-m02-browser/native-test.sha256
             cp hq-android-v15/tools/check_m02_studio.cjs hq-android-v15/tools/check_a08_shared_webgl.cjs /tmp/tarvoka-m02-browser/
+            if test -f hq-android-v15/tools/studio_sfx_web_probe.cjs; then
+              cp hq-android-v15/tools/studio_sfx_web_probe.cjs /tmp/tarvoka-m02-browser/
+            fi
             sha256sum /tmp/tarvoka-m02-browser/*.cjs > /tmp/tarvoka-m02-browser/tools.sha256
             sha256sum scripts/ui/M02MissileBoatV1.gd scripts/ui/M02BattleActionsV1.gd > /tmp/tarvoka-m02-browser/source.sha256
           fi
@@ -6324,6 +6327,8 @@ jobs:
           sha256sum -c /tmp/tarvoka-m02-browser/tools.sha256
           sha256sum -c /tmp/tarvoka-m02-browser/source.sha256
           node --check /tmp/tarvoka-m02-browser/check_m02_studio.cjs
+          node /tmp/tarvoka-m02-browser/check_m02_studio.cjs --self-test
+          if test -f /tmp/tarvoka-m02-browser/studio_sfx_web_probe.cjs; then node --check /tmp/tarvoka-m02-browser/studio_sfx_web_probe.cjs; fi
           export M02_MANIFEST="$PWD/build/web/studio-version.json"
           export EXPECTED_M02_REVISION="$(python3 -c 'import json,os; print(json.load(open(os.environ["M02_MANIFEST"]))["m02_revision"])')"
           export EXPECTED_M02_SOURCE="$(sha256sum scripts/ui/M02MissileBoatV1.gd | cut -d' ' -f1)"
@@ -6339,9 +6344,10 @@ jobs:
           test -s build/qa/m02-browser/receipt.json
           mkdir -p build/qa/m02-replay
           cp /tmp/tarvoka-m02-browser/check_m02_studio.cjs /tmp/tarvoka-m02-browser/check_a08_shared_webgl.cjs build/qa/m02-replay/
+          if test -f /tmp/tarvoka-m02-browser/studio_sfx_web_probe.cjs; then cp /tmp/tarvoka-m02-browser/studio_sfx_web_probe.cjs build/qa/m02-replay/; fi
           cp build/web/studio-version.json build/qa/m02-replay/
           cp build/qa/m02-browser/receipt.json build/qa/m02-replay/
-          (cd build/qa/m02-replay && sha256sum check_m02_studio.cjs check_a08_shared_webgl.cjs studio-version.json receipt.json > SHA256SUMS)
+          (cd build/qa/m02-replay && sha256sum *.cjs studio-version.json receipt.json > SHA256SUMS)
           echo "replay_sha256=$(sha256sum build/qa/m02-replay/SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Archive exact M02 browser auditor for public replay
         if: steps.m02_browser.outputs.replay_sha256 != ''
