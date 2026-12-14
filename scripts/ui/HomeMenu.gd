@@ -12,6 +12,8 @@ signal credits_requested
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Backdrop = preload("res://scripts/ui/CinematicHomeBackdrop.gd")
+const MobileSafeRect = preload("res://scripts/ui/MobileSafeRect.gd")
+const BASE_MARGIN := 13
 
 # Compatibility surface for the other menu layouts and existing UI checks.
 var primary_buttons: Dictionary = {}
@@ -30,6 +32,11 @@ var _header_title: Label
 var _continue_button: Button
 var _exit_dialog: ConfirmationDialog
 var _all_menu_buttons: Array[Button] = []
+var _safe_area: MarginContainer
+var _platform_safe_plugin: Object
+var _safe_poll_remaining := 0.0
+var _last_safe_signature := ""
+var _requested_safe_rect := Rect2()
 
 const OFFICIAL_ICON_HD := "res://assets/branding/tarvoka_emblem_fictional_planet_512.webp"
 const OFFICIAL_ICON := "res://assets/branding/tarvoka_icon_fictional_planet_64.png"
@@ -64,14 +71,14 @@ func _ready() -> void:
     battlefield.name = "MapaCinematicoOriginal"
     add_child(battlefield)
 
-    var safe_area := MarginContainer.new()
-    safe_area.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    _safe_area = MarginContainer.new()
+    _safe_area.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     for edge in ["margin_left","margin_right","margin_top","margin_bottom"]:
-        safe_area.add_theme_constant_override(edge, 13)
-    add_child(safe_area)
+        _safe_area.add_theme_constant_override(edge, BASE_MARGIN)
+    add_child(_safe_area)
     _root = VBoxContainer.new()
     _root.add_theme_constant_override("separation",8)
-    safe_area.add_child(_root)
+    _safe_area.add_child(_root)
 
     var masthead := HBoxContainer.new()
     masthead.custom_minimum_size.y = 76
@@ -255,8 +262,11 @@ func _ready() -> void:
     _exit_dialog.confirmed.connect(func(): get_tree().quit())
     add_child(_exit_dialog)
     get_viewport().size_changed.connect(_reflow)
+    visibility_changed.connect(_sync_safe_processing)
+    resized.connect(_on_safe_menu_resize)
     call_deferred("_reflow")
     hide()
+    _sync_safe_processing()
 
 func _menu_option(title_text: String, caption: String, index: String,
         callback: Callable, enabled: bool = true, highlight: bool = false) -> void:
@@ -300,6 +310,80 @@ func _reflow() -> void:
     faction_showcase.visible = not vertical
     _hero_subtitle.visible = bounds.y > 600.0
     home_scroll.custom_minimum_size.x = 280 if vertical else 310
+
+
+# The existing Android adapter is the only source of physical safe bounds.
+# This screen applies logical margins to its content, not native window
+# padding or viewport scaling; the battle map keeps its original geometry.
+func _sync_safe_processing() -> void:
+    set_process(OS.has_feature("android") and is_visible_in_tree())
+    _safe_poll_remaining = 0.0
+
+func _process(delta: float) -> void:
+    _safe_poll_remaining -= delta
+    if _safe_poll_remaining > 0.0:
+        return
+    _safe_poll_remaining = 0.25
+    if not is_instance_valid(_platform_safe_plugin):
+        if not Engine.has_singleton("TarvokaSafeInsets"):
+            return
+        _platform_safe_plugin = Engine.get_singleton("TarvokaSafeInsets")
+    var raw: String = str(_platform_safe_plugin.call("requestSnapshot"))
+    var logical: Rect2 = get_viewport_rect()
+    var decoded: Dictionary = MobileSafeRect.decode_android_snapshot(raw,logical)
+    if decoded.is_empty():
+        return
+    var signature: String = raw+"|"+str(logical)+"|"+str(get_global_rect())
+    if signature != _last_safe_signature and apply_safe_viewport_rect(decoded["logical_safe"]):
+        _last_safe_signature = signature
+
+func _on_safe_menu_resize() -> void:
+    _last_safe_signature = ""
+    if _requested_safe_rect.has_area():
+        call_deferred("_reapply_safe_menu_rect")
+
+func _reapply_safe_menu_rect() -> void:
+    if _requested_safe_rect.has_area():
+        apply_safe_viewport_rect(_requested_safe_rect)
+
+func apply_safe_viewport_rect(safe: Rect2) -> bool:
+    if not is_instance_valid(_safe_area) or not is_instance_valid(_root):
+        return false
+    if not safe.position.is_finite() or not safe.size.is_finite() or not safe.has_area():
+        return false
+    # Home is a normal axis-aligned Control, not a scaled/rotated canvas.
+    # Reject unsupported transforms rather than treating screen offsets as local.
+    var transform := get_global_transform()
+    if not transform.x.is_equal_approx(Vector2.RIGHT) or not transform.y.is_equal_approx(Vector2.DOWN):
+        return false
+    var own: Rect2 = get_global_rect()
+    var clipped: Rect2 = own.intersection(safe)
+    if not clipped.has_area():
+        return false
+    var left: int = BASE_MARGIN + ceili(clipped.position.x-own.position.x)
+    var top: int = BASE_MARGIN + ceili(clipped.position.y-own.position.y)
+    var right: int = BASE_MARGIN + ceili(own.end.x-clipped.end.x)
+    var bottom: int = BASE_MARGIN + ceili(own.end.y-clipped.end.y)
+    var available := size-Vector2(left+right,top+bottom)
+    var minimum: Vector2 = _root.get_combined_minimum_size()
+    if available.x < minimum.x or available.y < minimum.y:
+        return false
+    _requested_safe_rect = safe
+    _set_safe_margins(left,top,right,bottom)
+    return true
+
+func _set_safe_margins(left: int, top: int, right: int, bottom: int) -> void:
+    var margins := {"margin_left":left,"margin_top":top,"margin_right":right,"margin_bottom":bottom}
+    for key: String in margins:
+        var value: int = margins[key]
+        if _safe_area.get_theme_constant(key) != value:
+            _safe_area.add_theme_constant_override(key,value)
+
+func clear_safe_viewport_rect() -> void:
+    _requested_safe_rect = Rect2()
+    _last_safe_signature = ""
+    if is_instance_valid(_safe_area):
+        _set_safe_margins(BASE_MARGIN,BASE_MARGIN,BASE_MARGIN,BASE_MARGIN)
 
 func _ask_exit() -> void:
     _exit_dialog.popup_centered()
