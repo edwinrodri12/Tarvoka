@@ -24,15 +24,18 @@ var effects_started: int=0
 
 func _ready() -> void:
     process_mode=Node.PROCESS_MODE_ALWAYS
+    if not Mixer.combined_available_for(self):
+        profile_status="owner_busy"
+        return
     _bus(BUS_MASTER,&"Master")
     _bus(BUS_MUSIC,BUS_MASTER)
     _bus(BUS_EFFECTS,BUS_MASTER)
+    if not Mixer.bind_combined_mix(self,str(BUS_MASTER)):
+        profile_status="owner_busy"
+        return
     var loaded: Dictionary=Prefs.open_or_migrate(config_path,legacy_audio_path,legacy_sfx_path)
     profile_status=str(loaded["status"])
     _values=loaded["values"].duplicate()
-    if not Mixer.bind_combined_mix(self,str(BUS_MASTER)):
-        push_error("Cannot bind combined audio session")
-        return
     music=AudioStreamPlayer.new()
     music.name="Music"
     music.bus=BUS_MUSIC
@@ -76,6 +79,8 @@ func set_preferences(values: Dictionary) -> bool:
     return true
 
 func _apply_mix() -> void:
+    if not Mixer._combined_owned_by(self):
+        return
     _gain(BUS_MASTER,int(_values["master"]))
     _gain(BUS_MUSIC,int(_values["music"]))
     _gain(BUS_EFFECTS,int(_values["effects"]))
@@ -119,7 +124,7 @@ func set_context(next: String) -> bool:
 
 # Bounded voices; never allocate an actor, sound or gameplay event on overflow.
 func play_effect(cue: String) -> bool:
-    if cue not in EFFECTS or _paused or _values["master"]==0 or _values["effects"]==0:
+    if not Mixer._combined_owned_by(self) or cue not in EFFECTS or _paused or _values["master"]==0 or _values["effects"]==0:
         return false
     for voice in effects:
         if not voice.playing:

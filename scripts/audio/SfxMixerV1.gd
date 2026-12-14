@@ -29,7 +29,14 @@ static var _combined_master_muted: bool=false
 static func _combined_owned_by(owner: Node) -> bool:
     return _combined_owner!=null and is_instance_valid(owner) and _combined_owner.get_ref()==owner
 
+static func combined_available_for(owner: Node) -> bool:
+    return is_instance_valid(owner) and owner.is_inside_tree() and (_combined_owner==null or not is_instance_valid(_combined_owner.get_ref()) or _combined_owned_by(owner))
+
 static func bind_combined_mix(owner: Node,parent_bus: String) -> bool:
+    if _combined_owned_by(owner):
+        return _combined_bus==parent_bus
+    if not combined_available_for(owner):
+        return false
     if not is_instance_valid(owner) or not owner.is_inside_tree() or parent_bus in ["Master",SFX,AMBIENCE]:
         return false
     var index:int=AudioServer.get_bus_index(parent_bus)
