@@ -1,73 +1,12 @@
-name: M08 V1.5 browser evidence contract QA
+name: M08 native mobile motion raster QA
 on:
   push:
-    branches: [qa/m08-v15-browser-proof-20261214]
+    branches: [qa/m08-mobile-native-motion-20261214]
   workflow_dispatch:
 permissions:
   contents: read
   actions: read
 jobs:
-  contract:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Confirm exact approved model bytes
-        run: |
-          echo '406a575b7578c67d663230bacaa02e517ef2c33576e24faba0b88c59d0a41803  scripts/ui/M08SurfaceDroneV1.gd' | sha256sum -c -
-      - name: Exercise exact browser verifier fixtures (no browser or publication)
-        run: |
-          node --check tools/check_m08_studio.cjs
-          node tools/check_m08_studio.cjs --self-test
-          node <<'NODE'
-          const fs=require('node:fs'), crypto=require('node:crypto'), assert=require('node:assert/strict');
-          const {identity}=require('./tools/check_m08_studio.cjs');
-          const sha=x=>crypto.createHash('sha256').update(x).digest('hex');
-          const paths=['M08SurfaceDroneV1','M08StudioControlsV1','M08StudioFrameV1','M07StudioFrameV16','CampUnifiedStudioAdapterV1'].map(x=>'scripts/ui/'+x+'.gd');
-          // Only the approved art uses real source bytes; other sources are synthetic
-          // to exercise digest/readSource mechanics, not certify the assembled host.
-          const bytes=Object.fromEntries(paths.map((p,i)=>[p,i===0?fs.readFileSync(p):Buffer.from('fixture:'+p)]));
-          const hashes=Object.fromEntries(paths.map(p=>[p,sha(bytes[p])]));
-          const m={source_commit:'b'.repeat(40),bundle_sha256:'c'.repeat(64),m08_revision:'V1.5',m08_tactical_revision:'V1.2',m08_entry:'?unidad=m08',m08_status:'EN REVISION',m08_sources_sha256:hashes,m07_inspection_sources_sha256:{[paths[3]]:hashes[paths[3]],[paths[4]]:hashes[paths[4]]}};
-          assert.equal(identity(m,p=>bytes[p]),identity(m));
-          for(const p of paths)assert.throws(()=>identity(m,q=>q===p?Buffer.concat([bytes[q],Buffer.from('changed')]):bytes[q]),/source bytes differ/);
-          const alternate=Buffer.concat([bytes[paths[0]],Buffer.from('changed')]);
-          assert.throws(()=>identity({...m,m08_sources_sha256:{...hashes,[paths[0]]:sha(alternate)}},p=>p===paths[0]?alternate:bytes[p]),/approved V1.5 art digest differs/);
-          const {m08_status,...withoutStatus}=m;
-          assert.notEqual(identity(m),identity(withoutStatus));
-          assert.notEqual(identity(m),identity({...m,m08_status:'OTRO'}));
-          console.log('PASS M08 actual art SHA and eight digest/status rejections; synthetic host fixtures only');
-          NODE
-      - name: Download and verify original production evidence archives
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          mkdir -p build/qa/m08-archive/{replay,evidence}
-          for record in \
-            '16786198385 c1268299d99af7d1dad36c3c192a11855da666781176ad175213a1b4fc0c4437 replay' \
-            '16786118603 04a1f53c001972411f8d6ae2c9d96cddd3fd6ff5ff9b7547f8513d71c423b042 evidence'; do
-            read -r id expected name <<<"$record"
-            zip="build/qa/m08-archive/$name.zip"
-            curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$zip"
-            echo "$expected  $zip" | sha256sum -c -
-            unzip -tq "$zip"
-            unzip -q "$zip" -d "build/qa/m08-archive/$name"
-          done
-      - name: Revalidate archived production sources and four actual WebGL PNGs
-        run: |
-          set -euo pipefail
-          npm install --no-save --ignore-scripts pngjs@7.0.0
-          node --check tools/review_m08_production_replay.cjs
-          node tools/review_m08_production_replay.cjs build/qa/m08-archive/replay build/qa/m08-archive/evidence | tee build/qa/m08-archive/verification.json
-      - uses: actions/upload-artifact@v4
-        with:
-          name: tarvoka-m08-production-archive-audit
-          path: build/qa/m08-archive/verification.json
-          if-no-files-found: error
-          retention-days: 14
   mobile-touch:
     runs-on: ubuntu-22.04
     timeout-minutes: 15
@@ -106,7 +45,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: tarvoka-m08-mobile-touch-evidence
+          name: tarvoka-m08-native-mobile-motion-evidence
           path: build/qa/m08-touch/evidence/
           if-no-files-found: warn
           retention-days: 14
