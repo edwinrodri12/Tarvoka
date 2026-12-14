@@ -56,11 +56,19 @@ func _run()->void:
     sfx=Player.new()
     sfx.prewarm_enabled=false
     root.add_child(sfx)
+    check(Mixer.set_level("effects",73) and Mixer.set_level("ambience",100),"standalone SFX settings")
+    var other_index:int=AudioServer.get_bus_count()
+    AudioServer.set_bus_count(other_index+1)
+    AudioServer.set_bus_name(other_index,"QA_unrelated")
+    AudioServer.set_bus_send(other_index,"Master")
+    AudioServer.set_bus_volume_db(other_index,-17.0)
     director=Director.new()
     director.config_path="user://joint_music_qa.cfg"
     root.add_child(director)
-    check(Mixer.set_level("effects",100) and Mixer.set_level("ambience",100),"isolated SFX settings")
-    check(director.set_preferences({"master":100,"music":100,"effects":100}),"isolated music settings")
+    check(director.set_preferences({"master":100,"music":100,"effects":100}),"isolated combined settings")
+    check(Mixer.level("effects")==100 and not Mixer.set_level("effects",50),"one effects authority in combined session")
+    check(Mixer.load_config()["effects"]==73,"standalone persisted value preserved")
+    check(AudioServer.get_bus_send(AudioServer.get_bus_index(Mixer.SFX))=="TarvokaMaster" and AudioServer.get_bus_send(AudioServer.get_bus_index(Mixer.AMBIENCE))=="TarvokaMaster","managed groups route through combined master")
     capture=AudioEffectCapture.new()
     capture.buffer_length=4.0
     AudioServer.set_bus_mute(0,false)
@@ -83,10 +91,31 @@ func _run()->void:
     check(director.set_preferences({"master":0,"music":100,"effects":100}),"set candidate master zero")
     await _settle()
     await _observe("candidate_master_zero",0.6,true)
+    check(sfx.play_cue("engine_wheeled",-12.0,-1.0).is_empty(),"master mute rejects fresh SFX")
+    check(director.set_preferences({"master":100,"music":100,"effects":0}),"effects zero preserves music")
+    await _settle()
+    await _observe("music_effects_zero",0.6)
+    check(Mixer.managed_voice_count()==0,"old motor does not resurrect")
     check(director.set_preferences({"master":100,"music":0,"effects":0}),"set candidate music/effects zero")
     await _settle()
     await _observe("candidate_effects_zero",0.6,true)
-    check(Mixer.set_level("effects",0) and Mixer.set_level("ambience",0),"both native groups muted")
+    check(sfx.play_cue("engine_wheeled",-12.0,-1.0).is_empty(),"effects mute rejects fresh SFX")
+    sfx.set_weather("rain",true,"coastal")
+    await create_timer(1.4,true,false,true).timeout
+    capture.clear_buffer()
+    await _observe("ambience_independent",0.6)
+    check(director.set_preferences({"master":0,"music":0,"effects":0}),"master mutes ambience too")
+    await _settle()
+    await _observe("ambience_master_zero",0.6,true)
+    check(director.set_preferences({"master":100,"music":0,"effects":100}),"restore combined master and effects")
+    await _settle()
+    await _observe("restore_no_stale",0.6,true)
+    check(Mixer.managed_voice_count()==0,"no old weather or motor reservation")
+    check(not sfx.play_cue("engine_wheeled",-12.0,-1.0).is_empty(),"fresh native motor after restore")
+    await _settle()
+    await _observe("fresh_after_restore",0.6)
+    sfx.stop_all()
+    check(director.set_preferences({"master":100,"music":0,"effects":0}) and Mixer.set_level("ambience",0),"all combined groups muted")
     await _settle()
     await _observe("both_systems_muted",0.6,true)
     sfx.stop_all()
@@ -97,15 +126,20 @@ func _run()->void:
         if index>=0:
             routes[name]={"index":index,"send":AudioServer.get_bus_send(index) if index>0 else "output","muted":AudioServer.is_bus_mute(index),"db":AudioServer.get_bus_volume_db(index)}
     AudioServer.remove_bus_effect(0,AudioServer.get_bus_effect_count(0)-1)
-    sfx.queue_free()
     director.queue_free()
+    await process_frame
+    await process_frame
+    check(Mixer.level("effects")==73 and Mixer.load_config()["effects"]==73,"unbind restores original local preference")
+    check(AudioServer.get_bus_send(AudioServer.get_bus_index(Mixer.SFX))=="Master" and AudioServer.get_bus_send(AudioServer.get_bus_index(Mixer.AMBIENCE))=="Master","unbind restores native routes")
+    check(AudioServer.get_bus_index("QA_unrelated")==other_index and AudioServer.get_bus_send(other_index)=="Master" and is_equal_approx(AudioServer.get_bus_volume_db(other_index),-17.0),"unrelated bus unchanged")
+    sfx.queue_free()
     await process_frame
     await process_frame
     await create_timer(0.35,true,false,true).timeout
     var out:=FileAccess.open("res://receipts/joint.json",FileAccess.WRITE)
     check(out!=null,"joint receipt")
     if out!=null:
-        out.store_string(JSON.stringify({"schema":1,"scope":"unmodified pinned native SFX and music candidates; diagnostic only","failures":failures,"windows":rows,"routes":routes},"  "))
+        out.store_string(JSON.stringify({"schema":1,"scope":"isolated reference overlay on exact pinned SFX and music candidates; not final UI or profile migration","failures":failures,"windows":rows,"routes":routes},"  "))
         out.close()
     print("Joint audio capture: failures=%d"%failures)
     quit(1 if failures else 0)
