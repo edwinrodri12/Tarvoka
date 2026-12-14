@@ -1,0 +1,73 @@
+name: TARVOKA release ARM64 import replay against pinned NDK
+on:
+  push:
+    branches: ['qa/godot43-release-abi-replay-20261213']
+    paths:
+      - 'tools/audit_release_android_imports.py'
+      - 'tools/test_audit_release_android_imports.py'
+      - '.github/workflows/godot43-release-abi-replay.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: godot43-release-abi-replay
+  cancel-in-progress: true
+jobs:
+  replay:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch immutable release binary and debug receipt
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/release-abi"
+          input="$RUNNER_TEMP/release-abi-input"
+          mkdir -p "$out" "$input/helpers"
+          git rev-parse HEAD > "$out/source_commit.txt"
+          sha256sum tools/audit_release_android_imports.py tools/test_audit_release_android_imports.py .github/workflows/godot43-release-abi-replay.yml > "$out/source.sha256"
+          for row in '16714606640 dd766ed7856e622c46c222d813de838138c88ae83b6ae72344139d82ada59990 release' '16711488622 dbcdcbee96842fc254e6e07eabef96f262a891e114ed3e67488faa1f4aed433b debug'; do
+            read -r id digest name <<< "$row"
+            curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$input/$name.zip"
+            printf '%s  %s\n' "$digest" "$input/$name.zip" | sha256sum -c -
+            unzip -tq "$input/$name.zip"
+            unzip -q "$input/$name.zip" -d "$input/$name"
+          done
+          test "$(tr -d '\r\n' < "$input/release/source_commit.txt")" = 45e4134851dabee1576043562e40a959bcb04172
+          test "$(tr -d '\r\n' < "$input/debug/source_commit.txt")" = d3923086715330d5adccbbc39148c843a04bd7ea
+          git fetch --no-tags --depth=1 origin f0654f689bc74dce03d99374f9d100115e34bd18
+          for row in 'audit_android_native_symbols.py d9db7b7918f1c73e531533314dee8d222bd79afd' 'audit_android_min_api_symbols.py 453b26208749b7ba029f467ce6d3b0bfea31129c' 'audit_android_full_imports.py 674ee5778ab511ad477c7d48f81b2edbd97fa20d'; do
+            read -r name blob <<< "$row"
+            git show "f0654f689bc74dce03d99374f9d100115e34bd18:tools/$name" > "$input/helpers/$name"
+            test "$(git hash-object "$input/helpers/$name")" = "$blob"
+          done
+          sha256sum "$input/helpers/"*.py > "$out/helpers.sha256"
+      - name: Test and replay actual NDK stub availability
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/release-abi"
+          input="$RUNNER_TEMP/release-abi-input"
+          export PYTHONPATH="$input/helpers"
+          python3 tools/test_audit_release_android_imports.py 2>&1 | tee "$out/tests.log"
+          ndk="$ANDROID_HOME/ndk/28.1.13356709"
+          if [ ! -f "$ndk/source.properties" ]; then
+            sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+            if [ ! -x "$sdkmanager" ]; then sdkmanager="$(command -v sdkmanager)"; fi
+            yes | "$sdkmanager" --licenses >/dev/null || true
+            "$sdkmanager" --install 'ndk;28.1.13356709'
+          fi
+          cp "$ndk/source.properties" "$out/ndk-source.properties"
+          sha256sum -c "$out/source.sha256"
+          sha256sum -c "$out/helpers.sha256"
+          python3 tools/audit_release_android_imports.py --native-dir "$input/release/native/arm64-v8a" --ndk "$ndk" --debug-report "$input/debug/full-imports.json" --out "$out/release-imports.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-release-imports-ndk-replay
+          path: ${{ runner.temp }}/release-abi/
+          if-no-files-found: error
+          retention-days: 14
