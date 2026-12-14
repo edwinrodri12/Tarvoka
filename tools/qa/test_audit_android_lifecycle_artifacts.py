@@ -154,6 +154,18 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(len(out['normal']['touches']), 6)
         self.assertEqual(len(out['offline']['touches']), 6)
 
+    def test_api36_archive_needs_explicit_sdk(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dirs=fixture(Path(tmp),'audio-v1')
+            for d in dirs[2:]:
+                write(d/'device-sdk.txt','36')
+            out=audit(CHECKOUT,*dirs,settings_layout='audio-v1',expected_sdk='36')
+            self.assertEqual(out['status'],'PASS')
+            with self.assertRaisesRegex(ValueError,'Not expected emulator'):
+                audit(CHECKOUT,*dirs,settings_layout='audio-v1')
+            with self.assertRaisesRegex(ValueError,'Invalid QA SDK profile'):
+                audit(CHECKOUT,*dirs,settings_layout='audio-v1',expected_sdk='34')
+
     def test_full_audio_profile_receipts_and_cross_profile_denial(self):
         with tempfile.TemporaryDirectory() as tmp:
             dirs = fixture(Path(tmp), 'audio-v1')

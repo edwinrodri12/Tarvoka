@@ -19,7 +19,7 @@ case "$*" in
   'shell getprop ro.kernel.qemu') [[ "$QA_MODE" != physical ]] && echo 1 || echo 0 ;;
   'shell getprop ro.boot.qemu') echo 0 ;;
   'shell getprop ro.product.cpu.abilist') if [[ "$QA_MODE" == wrong_abi ]]; then echo not_x86_64; else echo x86_64; fi ;;
-  'shell getprop ro.build.version.sdk') if [[ "$QA_MODE" == wrong_sdk ]]; then echo 34; else echo 33; fi ;;
+  'shell getprop ro.build.version.sdk') if [[ "$QA_MODE" == wrong_sdk ]]; then echo 34; else echo "${QA_ACTUAL_SDK-33}"; fi ;;
   'shell pm list packages '*) if [[ "$QA_MODE" == preinstalled ]]; then echo "package:$pkg"; fi ;;
   'install '*) echo Success ;;
   'shell cmd package resolve-activity '*)
@@ -167,6 +167,17 @@ exec "$QA_PYTHON" -c 'import runpy, sys, time; time.sleep=lambda seconds: None; 
         trace = self.run_case("physical")
         self.assertNotIn("airplane-mode enable", trace)
         self.assertNotIn("install ", trace)
+
+    def test_explicit_api36_accepts_exact_sdk(self):
+        self.env.update(TARVOKA_QA_EXPECTED_SDK="36",QA_ACTUAL_SDK="36")
+        self.run_case("ok")
+        self.assertEqual((self.out/"device-sdk.txt").read_text().strip(),"36")
+
+    def test_api36_does_not_accept_api33(self):
+        self.env.update(TARVOKA_QA_EXPECTED_SDK="36")
+        trace=self.run_case("sdk_mismatch","Refusing non-API-36")
+        self.assertNotIn("install ",trace)
+        self.assertNotIn("airplane-mode enable",trace)
 
     def test_wrong_sdk_refused_before_install(self):
         trace = self.run_case("wrong_sdk", "Refusing non-API-33")

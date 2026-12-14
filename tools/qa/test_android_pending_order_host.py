@@ -26,6 +26,7 @@ class Clock:
 class Device:
     def __init__(self,ref,fault=None):
         self.ref,self.fault=ref,fault
+        self.sdk="33"
         self.calls=[]
         self.next_tap=0
         self.selected=None
@@ -43,7 +44,7 @@ class Device:
         if a[:2]==("shell","getprop"):
             return {"ro.kernel.qemu":"0" if self.fault=="physical" else "1",
                     "ro.boot.qemu":"0","ro.product.cpu.abilist":"x86_64,x86",
-                    "ro.build.version.sdk":"33", "sys.boot_completed":"0" if self.fault=="boot_unstable" else "1",
+                    "ro.build.version.sdk":self.sdk, "sys.boot_completed":"0" if self.fault=="boot_unstable" else "1",
                     "init.svc.bootanim":"stopped"}[a[2]]
         if a[:4]==("shell","pm","list","packages"):
             return "package:"+qa.PKG if self.fault=="installed" else ""
@@ -262,14 +263,18 @@ class PendingHostTests(unittest.TestCase):
             images={}
             for mode in ("home","battle"):
                 image=root/(mode+".png");pattern(image,mode);images[mode]=image.read_bytes()
-            for back in (False,True):
-                with self.subTest(cancel_with_back=back):
-                    out=root/("back" if back else "touch")
-                    device=VisualDevice(ref,images);clock=Clock()
-                    with patch.object(qa,"adb",device.adb),patch.object(qa,"string",device.string), \
+            for back,sdk in ((False,"33"),(True,"33"),(True,"36")):
+                with self.subTest(cancel_with_back=back,sdk=sdk):
+                    out=root/(("back" if back else "touch")+sdk)
+                    device=VisualDevice(ref,images);device.sdk=sdk;clock=Clock()
+                    with patch.dict("os.environ",{"TARVOKA_QA_EXPECTED_SDK":sdk}), \
+                         patch.object(qa,"adb",device.adb),patch.object(qa,"string",device.string), \
                          patch.object(trial.time,"monotonic",clock.monotonic),patch.object(trial.time,"sleep",clock.sleep):
                         trial.run(apk,path,out,cancel_with_back=back)
-                    result=audit.audit(apk,path,out,cancel_with_back=back,require_trace=True)
+                    result=audit.audit(apk,path,out,cancel_with_back=back,require_trace=True,expected_sdk=sdk)
+                    if sdk=="36":
+                        with self.assertRaisesRegex(ValueError,"Invalid emulator isolation"):
+                            audit.audit(apk,path,out,cancel_with_back=back,require_trace=True)
                     self.assertEqual(result["checkpoints"],15)
                     self.assertEqual(len(result["frames"]),12)
                     self.assertEqual(result["focus_samples"],103 if back else 89)
