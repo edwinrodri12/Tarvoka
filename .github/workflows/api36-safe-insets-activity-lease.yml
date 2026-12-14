@@ -1,0 +1,65 @@
+name: TARVOKA safe-insets Activity lease regression
+on:
+  push:
+    branches: ['qa/api36-safe-insets-activity-lease-20261214']
+    paths:
+      - 'tools/android/TarvokaSafeInsets.java'
+      - 'tools/qa/test_safe_insets_java.py'
+      - '.github/workflows/api36-safe-insets-activity-lease.yml'
+permissions:
+  contents: read
+jobs:
+  lifecycle:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify focused source delta and reproduce old defect
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/activity-lease"
+          mkdir -p "$d"
+          git diff --name-only 571731d9b510ff972616cd3faa3f224f6c58d314 HEAD | sort > "$d/actual.txt"
+          printf '%s\n' '.github/workflows/api36-safe-insets-activity-lease.yml' tools/android/TarvokaSafeInsets.java tools/qa/test_safe_insets_java.py | sort > "$d/expected.txt"
+          cmp "$d/actual.txt" "$d/expected.txt"
+          git show 571731d9b510ff972616cd3faa3f224f6c58d314:tools/android/TarvokaSafeInsets.java > "$d/old.java"
+          if python3 tools/qa/test_safe_insets_java.py --source "$d/old.java" > "$d/negative.log" 2>&1; then
+            cat "$d/negative.log"
+            exit 1
+          fi
+          cat "$d/negative.log"
+          grep -F 'AssertionError: new activity schedules despite orphaned queue' "$d/negative.log"
+          grep -F 'PASS activity replacement before and during capture does not leak stale geometry' "$d/negative.log"
+      - name: Verify corrected real plugin and all previous lifecycle checks
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/activity-lease"
+          python3 tools/qa/test_safe_insets_java.py | tee "$d/positive.log"
+          for receipt in \
+            'PASS async coalescing and unchanged sample suppression' \
+            'PASS asynchronous capture exception containment and recovery' \
+            'PASS scheduling exception containment and recovery' \
+            'PASS activity replacement before and during capture does not leak stale geometry' \
+            'PASS orphaned UI queue cannot block or release replacement Activity capture' \
+            'PASS obsolete capture exception cannot invalidate replacement sample' \
+            'PASS inactive query revokes pending capture before same-owner recovery' \
+            'PASS focus, ambiguous surface, hidden navigation and inactive activity guards'; do
+            grep -Fx "$receipt" "$d/positive.log"
+          done
+          git rev-parse HEAD > "$d/source_commit.txt"
+          sha256sum tools/android/TarvokaSafeInsets.java tools/qa/test_safe_insets_java.py > "$d/source.sha256"
+          printf '%s\n' 'Host JDK only; requires subsequent real Android APK proof' > "$d/limits.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api36-activity-lease-regression
+          path: ${{ runner.temp }}/activity-lease/
+          if-no-files-found: warn
+          retention-days: 14
