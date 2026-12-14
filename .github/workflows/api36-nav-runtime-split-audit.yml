@@ -1,0 +1,85 @@
+name: TARVOKA exact visible-navigation runtime and visual split audit
+on:
+  push:
+    branches: ['audit/release-readiness-20261213']
+    paths:
+      - 'tools/audit_api36_nav_runtime_split.py'
+      - '.github/workflows/api36-nav-runtime-split-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: a39d334f05751d4851506e8470b582a8e8795e47
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Replay exact runtime independently, retain visual failure
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/nav-runtime-split"
+          mkdir -p "$out/input" "$out/evidence"
+          git rev-parse HEAD > "$out/evidence/auditor-commit.txt"
+          git -C candidate rev-parse HEAD > "$out/evidence/candidate-commit.txt"
+          grep -Fx a39d334f05751d4851506e8470b582a8e8795e47 "$out/evidence/candidate-commit.txt"
+          sha256sum tools/audit_api36_nav_runtime_split.py tools/audit_api36_end_turn_outline.py .github/workflows/api36-nav-runtime-split-audit.yml > "$out/evidence/source.sha256"
+          fetch() {
+            curl -fsSL --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$1/zip" -o "$out/input/$2.zip"
+            printf '%s  %s\n' "$3" "$out/input/$2.zip" | sha256sum -c -
+            unzip -tq "$out/input/$2.zip"
+          }
+          fetch 16786474973 runtime 57a0292c86144be83084947ac10dd4c6f0ba156827f9691731110c2b46065053
+          fetch 16719299960 original 15528a938f149f99ebb985dde3fa003a4d70a0cc77fdbe893989e89743664c42
+          fetch 16786394066 apk a6cead51c1bb781de4283c8681b20e98056203fae2e6cff17de03b222de20172
+          unzip -q "$out/input/runtime.zip" -d "$out/runtime"
+          unzip -q "$out/input/apk.zip" -d "$out/apk"
+          root="$out/runtime/pending_orders/android"
+          python3 -m pip install Pillow==11.3.0
+          python3 candidate/tools/qa/audit_android_pending_order.py "$out/apk/TARVOKA-playable-emulator-qa.apk" "$out/apk/pending-reference.json" "$root" --cancel-with-edge --require-trace --expected-sdk 36 > "$out/evidence/order-replay.json"
+          python3 candidate/tools/qa/android_nav_visible_guard.py --replay "$root" > "$out/evidence/bar-replay.json"
+          cmp "$out/evidence/order-replay.json" "$out/runtime/pending_orders/archive-replay.json"
+          cmp "$out/evidence/bar-replay.json" "$out/runtime/pending_orders/nav-visible-replay.json"
+          python3 tools/audit_api36_nav_runtime_split.py "$out/input/runtime.zip" "$out/input/original.zip" > "$out/evidence/runtime-visual-split.json"
+          if python3 tools/audit_api36_end_turn_outline.py --candidate "$root" > "$out/evidence/outline-rejection.txt" 2>&1; then
+            echo 'Historical clipping unexpectedly passed' >&2
+            exit 1
+          fi
+          grep -F 'Missing or ambiguous complete gold outline' "$out/evidence/outline-rejection.txt"
+          python3 - "$out" <<'PY' | tee "$out/evidence/negative-tests.txt"
+          import json,sys
+          from pathlib import Path
+          sys.path.insert(0,'tools')
+          import audit_api36_nav_runtime_split as a
+          root=Path(sys.argv[1]); p=root/'input'
+          r=json.loads((root/'evidence/runtime-visual-split.json').read_text())
+          assert r['gesture_cancel_runtime_pass'] is True and r['visual_safe_area_pass'] is False
+          assert r['production_approved'] is False and r['hardware_certified'] is False
+          def reject(name,fn):
+              try: fn()
+              except ValueError as exc: print('PASS reject',name,str(exc))
+              else: raise AssertionError(name)
+          reject('swapped archives',lambda:a.audit(p/'original.zip',p/'runtime.zip'))
+          bad=p/'mutated.zip';bad.write_bytes((p/'runtime.zip').read_bytes()+b'x')
+          reject('mutated archive',lambda:a.audit(bad,p/'original.zip'))
+          print('PASS independently replayed functional success; historical visual failure preserved')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nav-runtime-split-audit
+          path: ${{ runner.temp }}/nav-runtime-split/evidence
+          if-no-files-found: error
+          retention-days: 14
