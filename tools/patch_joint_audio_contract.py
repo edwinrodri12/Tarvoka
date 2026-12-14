@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Reference-only joint mixer overlay on two exact pinned modules.
+"""Reference-only unified profile mixer overlay on exact pinned modules.
 Never apply to a production checkout: the final unified settings UI and
-preference migration still belong to the combined release integration.
+production bridge still belong to the combined release integration.
 """
 import hashlib
 from pathlib import Path
@@ -91,6 +91,25 @@ static func unbind_combined_mix(owner: Node) -> void:
     d = replace(d, '        AudioServer.add_bus()\n        index=AudioServer.bus_count-1', '        index=AudioServer.get_bus_count()\n        AudioServer.set_bus_count(index+1)')
     d = replace(d, '    _gain(BUS_EFFECTS,int(_values["effects"]))\n    if music!=null:', '    _gain(BUS_EFFECTS,int(_values["effects"]))\n    if not Mixer.update_combined_mix(self,int(_values["effects"]),_values["master"]==0):\n        push_error("Cannot update combined audio session")\n    if music!=null:')
     d = replace(d, 'func _exit_tree() -> void:\n    if music!=null:\n        music.stop()\n    _stop_effects()', 'func _exit_tree() -> void:\n    if music!=null:\n        music.stop()\n    _stop_effects()\n    Mixer.unbind_combined_mix(self)')
+    # Extend the previously certified reference overlay with the exact V2
+    # profile. No production source or legacy preferences are overwritten.
+    m = replace(m, 'static var _combined_effects: int=80', 'static var _combined_effects: int=80\nstatic var _combined_ambience: int=65')
+    m = replace(m, '    _combined_effects=int(_levels["effects"])', '    _combined_effects=int(_levels["effects"])\n    _combined_ambience=int(_levels["ambience"])')
+    m = replace(m, 'static func update_combined_mix(owner: Node,effects: int,master_muted: bool) -> bool:\n    if not _combined_owned_by(owner) or effects<0 or effects>100:', 'static func update_combined_mix(owner: Node,effects: int,ambience: int,master_muted: bool) -> bool:\n    if not _combined_owned_by(owner) or effects<0 or effects>100 or ambience<0 or ambience>100:')
+    m = replace(m, '    _combined_effects=effects\n    _combined_master_muted=master_muted', '    _combined_effects=effects\n    _combined_ambience=ambience\n    _combined_master_muted=master_muted')
+    m = replace(m, 'float(_combined_effects if key=="effects" and not _combined_bus.is_empty() else _levels[key])', 'float((_combined_effects if key=="effects" else _combined_ambience) if not _combined_bus.is_empty() else _levels[key])')
+    m = replace(m, '    return _combined_effects if key=="effects" and not _combined_bus.is_empty() else int(_levels.get(key,0))', '    if not DEFAULTS.has(key):\n        return 0\n    return (_combined_effects if key=="effects" else _combined_ambience) if not _combined_bus.is_empty() else int(_levels[key])')
+    m = replace(m, 'if not DEFAULTS.has(key) or (key=="effects" and not _combined_bus.is_empty()):', 'if not DEFAULTS.has(key) or not _combined_bus.is_empty():')
+    d = replace(d, 'const Prefs=preload("res://scripts/audio/AudioPreferences.gd")', 'const Prefs=preload("res://scripts/audio/AudioPreferencesV2.gd")')
+    d = replace(d, 'var config_path: String=Prefs.FILE_PATH', 'var config_path: String=Prefs.PATH\nvar legacy_audio_path: String=Prefs.LEGACY_AUDIO\nvar legacy_sfx_path: String=Prefs.LEGACY_SFX\nvar profile_status: String=""')
+    d = replace(d, 'var _values: Dictionary=Prefs.defaults()', 'var _values: Dictionary=Prefs.DEFAULTS.duplicate()')
+    d = replace(d, '    _values=Prefs.read(config_path)', '    var loaded: Dictionary=Prefs.open_or_migrate(config_path,legacy_audio_path,legacy_sfx_path)\n    profile_status=str(loaded["status"])\n    _values=loaded["values"].duplicate()')
+    d = replace(d, '    if not Prefs.valid(values) or not Prefs.write(values,config_path):', '    if not Mixer._combined_owned_by(self) or not Prefs.valid(values) or not Prefs.write(values,config_path):')
+    d = replace(d, '    _values=values.duplicate()\n    _apply_mix()', '    _values=values.duplicate()\n    profile_status="existing"\n    _apply_mix()')
+    d = replace(d, 'Mixer.update_combined_mix(self,int(_values["effects"]),_values["master"]==0)', 'Mixer.update_combined_mix(self,int(_values["effects"]),int(_values["ambience"]),_values["master"]==0)')
+    # Tactical receipts in SfxPlayer remain the only tactical cue authority.
+    # UI and turn/result stingers retain the music director's four voices.
+    d = replace(d, '["ui_accept","ui_cancel","ui_denied","move","attack","impact","turn","victory","defeat"]', '["ui_accept","ui_cancel","ui_denied","turn","victory","defeat"]')
     mp.write_text(m)
     dp.write_text(d)
     print("PASS exact joint reference overlay; original source checkout untouched")
