@@ -17,6 +17,7 @@ var _voice_serial:=0
 var _weather: AudioStreamPlayer
 var _weather_mode := ""
 var _weather_target := -60.0
+var _weather_nominal_db := -60.0
 var _environment_cue := ""
 var _environment_pending := ""
 var _environment_gain := -60.0
@@ -45,12 +46,16 @@ func _ready() -> void:
         # Godot 4.3 pauses players at NOTIFICATION_EXIT_TREE. Stop their
         # actual playback first so a removed owner cannot leave paused audio.
         voice.tree_exiting.connect(voice.stop)
+        voice.tree_exiting.connect(func(): Mixer.release_voice(voice))
+        voice.finished.connect(func(): Mixer.release_voice(voice))
         add_child(voice)
         _voices.append(voice)
     _weather=AudioStreamPlayer.new()
     _weather.volume_db=-60.0
     _weather.bus=Mixer.AMBIENCE
     _weather.tree_exiting.connect(_weather.stop)
+    _weather.tree_exiting.connect(func(): Mixer.release_voice(_weather))
+    _weather.finished.connect(func(): Mixer.release_voice(_weather))
     add_child(_weather)
     # Bounded opportunistic synthesis: one cached cue per idle interval.
     if DisplayServer.get_name()!="headless":
@@ -147,7 +152,7 @@ func play_cue(cue: String, gain: float=-12.0, seconds: float=0.0) -> Dictionary:
     voice.stream=stream
     voice.bus=bus
     voice.set_meta("mute_generation",Mixer.mute_generation(bus))
-    voice.volume_db=clampf(gain,-50.0,-6.0)
+    Mixer.reserve_voice(voice,clampf(gain,-50.0,-6.0))
     voice.pitch_scale=1.0 if Bank.is_loop(cue) else (_weather_rng.randf_range(0.95,1.05) if is_ambient_cue(cue) else _local_rng.randf_range(0.95,1.05))
     voice.play()
     # Generation token prevents a stale controller handle killing a reused voice.
@@ -174,6 +179,7 @@ func stop_cue(handle: Dictionary) -> void:
     var voice: AudioStreamPlayer=_voices[index]
     if is_instance_valid(voice) and int(voice.get_meta("generation",-1))==int(handle.get("generation",-2)):
         voice.stop()
+        Mixer.release_voice(voice)
         voice.set_meta("sfx_remaining",-1.0)
 
 func _advance_voice_lifetimes(delta: float) -> void:
@@ -187,6 +193,7 @@ func _advance_voice_lifetimes(delta: float) -> void:
         var generation: int=fx_generation if voice.bus==Mixer.SFX else env_generation
         if (voice.bus==Mixer.SFX and effects_muted) or (voice.bus==Mixer.AMBIENCE and ambience_muted) or int(voice.get_meta("mute_generation",-1))!=generation:
             voice.stop()
+            Mixer.release_voice(voice)
             voice.set_meta("sfx_remaining",-1.0)
             continue
         var remaining: float=float(voice.get_meta("sfx_remaining",-1.0))
@@ -196,6 +203,7 @@ func _advance_voice_lifetimes(delta: float) -> void:
         voice.set_meta("sfx_remaining",remaining)
         if remaining<=0.0:
             voice.stop()
+            Mixer.release_voice(voice)
             voice.set_meta("sfx_remaining",-1.0)
 
 func enqueue(cue: String, delay: float, gain: float=-14.0) -> void:
@@ -385,6 +393,7 @@ func set_weather(mode: String, active: bool, biome: String="temperate") -> void:
             for voice in _voices:
                 if voice.playing and voice.get_meta("cue","")=="thunder":
                     voice.stop()
+                    Mixer.release_voice(voice)
         _weather_mode=mode
         _thunder_clock=12.0
     var cue: String=ambience_for(mode,biome)
@@ -416,6 +425,9 @@ func _clear_ambience() -> void:
     if is_instance_valid(_weather) and (_weather.playing or _weather.stream!=null):
         _weather.stop()
         _weather.stream=null
+    if is_instance_valid(_weather):
+        Mixer.release_voice(_weather)
+    _weather_nominal_db=-60.0
     _environment_cue=""
     _environment_pending=""
     _environment_transition=false
@@ -425,13 +437,15 @@ func _clear_ambience() -> void:
 
 func _start_pending_ambience() -> void:
     _weather.stop()
+    Mixer.release_voice(_weather)
     _weather.stream=null
+    _weather_nominal_db=-60.0
     _environment_cue=_environment_pending
     _environment_transition=false
     _weather_target=_environment_gain
     if not _environment_cue.is_empty() and not Mixer.bus_muted(Mixer.AMBIENCE):
         _weather.stream=Bank.clip(_environment_cue)
-        _weather.volume_db=-60.0
+        Mixer.reserve_voice(_weather,_weather_nominal_db)
         _environment_generation=Mixer.mute_generation(Mixer.AMBIENCE)
         _weather.play()
 
@@ -484,8 +498,9 @@ func _process(delta: float) -> void:
     if is_instance_valid(_weather) and _weather.playing and (Mixer.bus_muted(Mixer.AMBIENCE) or _environment_generation!=Mixer.mute_generation(Mixer.AMBIENCE)):
         _clear_ambience()
     if is_instance_valid(_weather) and _weather.playing:
-        _weather.volume_db=move_toward(_weather.volume_db,_weather_target,delta*35.0)
-        if _environment_transition and _weather.volume_db<=-59.9:
+        _weather_nominal_db=move_toward(_weather_nominal_db,_weather_target,delta*35.0)
+        Mixer.update_voice_gain(_weather,_weather_nominal_db)
+        if _environment_transition and _weather_nominal_db<=-59.9:
             _start_pending_ambience()
         if _weather_mode=="rain" and _environment_cue=="rain" and not _environment_transition:
             _thunder_clock-=delta
@@ -510,6 +525,7 @@ func stop_all() -> void:
     for voice in _voices:
         if is_instance_valid(voice):
             voice.stop()
+            Mixer.release_voice(voice)
             voice.stream=null
             voice.set_meta("sfx_remaining",-1.0)
     _clear_ambience()
