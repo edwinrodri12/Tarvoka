@@ -84,6 +84,7 @@ func run()->void:
         for lod in [6,8,13]:
             var model:Node3D=Art.build(faction,lod)
             root.add_child(model)
+            check(model.get_meta("m08_polish_candidate","")=="1.6","exact isolated polish candidate")
             var hull:=model.get_node("Buque/Casco") as MeshInstance3D
             if shared==null:
                 shared=hull.mesh
@@ -110,6 +111,11 @@ func run()->void:
                             var v:Vector3=child.transform*point
                             tip=maxf(tip,Vector2(v.x,v.y).length())
                 check(tip<.125*cos(PI/float(24 if lod==13 else 12)),"visible rotor clears faceted opening")
+                if lod==13:
+                    check(is_equal_approx(rotor.position.z,.027),"recessed inspection rotor")
+                    var dm:=duct.material_override as StandardMaterial3D
+                    var colors:PackedColorArray=(duct.mesh as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+                    check(dm.vertex_color_use_as_albedo and colors.has(Color("#38464d")) and colors.has(Color("#eef2f3")),"distinct inner duct and machined lip")
                 var smoke:=ship.get_node("Dano/Humo") as Node3D
                 var flame:=ship.get_node("Dano/Fuego") as Node3D
                 if lod!=13:
@@ -151,7 +157,20 @@ func run()->void:
                 else:
                     check(smoke.position==flame.position and not ship.has_meta("m08_inspection_finish"),"tactical FX unchanged")
                 for side in [-1,1]:
-                    closed((model.get_node("Estela/Espuma_%d"%side) as MeshInstance3D).mesh,36)
+                    var ribbon:=model.get_node("Estela/Espuma_%d"%side) as MeshInstance3D
+                    closed(ribbon.mesh,68 if lod==13 else 36)
+                    var foam_mat:=ribbon.material_override as StandardMaterial3D
+                    check(foam_mat.albedo_texture!=null and foam_mat.albedo_texture.get_width()==128 and foam_mat.albedo_texture.get_height()==128,"shared textured foam")
+                    check(foam_mat.vertex_color_use_as_albedo and foam_mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"opaque colored foam")
+                    var uv:PackedVector2Array=(ribbon.mesh as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_TEX_UV]
+                    check(uv.size()==ribbon.mesh.get_faces().size(),"complete foam UVs")
+                    for p in uv:
+                        check(p.is_finite(),"finite foam coordinates")
+                    var bounds:AABB=ribbon.mesh.get_aabb()
+                    check(is_equal_approx(bounds.position.z,1.18) and is_equal_approx(bounds.end.z,1.96),"stable foam attachment and length")
+                    check(is_equal_approx(bounds.position.y,-.068),"preserve water clearance")
+                    var pixels:Image=foam_mat.albedo_texture.get_image()
+                    check(pixels.has_mipmaps() and pixels.get_pixel(32,32)!=pixels.get_pixel(86,84),"nonuniform mipmapped foam")
                 var hatch:=ship.get_node("EscotillaPopa") as MeshInstance3D
                 if lod==13:
                     for side in [-1,1]:
@@ -183,7 +202,7 @@ func run()->void:
             check(Art.set_damage(model,0) and snapshot(model)==baseline,"exact pose repair")
             check(not Art.pose(model,"unknown",.5) and not Art.pose(model,"move",NAN) and not Art.set_damage(model,5) and not Art.pose_impact(model,INF),"invalid input rejected")
             model.free()
-    check(counts[6].y==1096 and counts[8].y==1232 and counts[13].y==2680,"preserve validated tactical budgets, bound new inspection")
+    check(counts[6].y==1096 and counts[8].y==1232 and counts[13].y==2744,"preserve validated tactical budgets, bound new inspection")
     var view:=SubViewport.new()
     view.size=Vector2i(1000,750)
     view.own_world_3d=true
@@ -242,11 +261,11 @@ func run()->void:
             hashes[file]=FileAccess.get_sha256(folder+"/"+file)
     var receipt:=FileAccess.open(folder+"/receipt.json",FileAccess.WRITE)
     if receipt!=null:
-        receipt.store_string(JSON.stringify({"revision":"1.5","variants":27,"counts":{"6":counts[6].y,"8":counts[8].y,"13":counts[13].y},"frames":hashes,"failures":failures},"  "))
+        receipt.store_string(JSON.stringify({"revision":"1.5","polish_candidate":"1.6","variants":27,"counts":{"6":counts[6].y,"8":counts[8].y,"13":counts[13].y},"frames":hashes,"failures":failures},"  "))
         receipt.close()
     else:
         check(false,"receipt saved")
     view.free()
     if failures==0:
-        print("PASS M08 V1.5: 27 variants, ten native frames, closed lofts and reversible visual lifecycle")
+        print("PASS M08 V1.6 candidate: 27 variants, ten native frames, closed lofts and reversible visual lifecycle")
     quit(0 if failures==0 else 1)
