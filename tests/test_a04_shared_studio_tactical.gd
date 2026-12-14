@@ -42,6 +42,7 @@ func framing(studio:Control,actor:Node3D)->void:
     var cam:Camera3D=studio.get("camera")
     var view:SubViewport=studio.get("preview")
     var holder:SubViewportContainer=studio.get("model_holder")
+    var playback:RefCounted=studio.get("_a04_control")
     var old_stretch:bool=holder.stretch
     var old_size:Vector2i=view.size
     var old_yaw:float=studio.get("_yaw")
@@ -75,11 +76,24 @@ func framing(studio:Control,actor:Node3D)->void:
                 check(is_equal_approx(cam.size,fixed_size),"no zoom jitter")
                 if yaw==old_yaw and pose[0]=="idle" and pose[2]==0 and dimensions.x>dimensions.y:
                     check(bounds.size.x>=area.x*0.48,"readable landscape coverage %s: %.3f"%[dimensions,bounds.size.x/area.x])
+            # Inspection-only fall has a distinct bounded settling transform.
+            for phase in [0.0,0.25,0.50,0.75,1.0]:
+                check(playback.call("_pose",actor,"wreck",phase,4),"destruction inspection pose")
+                var fall_bounds:Rect2=projected(actor,cam)
+                var fall_area:=Vector2(dimensions)
+                check(fall_bounds.position.is_finite() and fall_bounds.size.is_finite() and fall_bounds.position.x>=fall_area.x*0.02 and fall_bounds.position.y>=fall_area.y*0.02 and fall_bounds.end.x<=fall_area.x*0.98 and fall_bounds.end.y<=fall_area.y*0.98,"unclipped inspection fall %s %s %.2f %s"%[dimensions,yaw,phase,fall_bounds])
+                check(is_equal_approx(cam.size,fixed_size),"fall camera stable")
         actor.rotation_degrees.y=old_yaw
         Art.pose(actor,"idle",0.0,0)
         await capture(view,folder+"%dx%d_rest.png"%[dimensions.x,dimensions.y])
         Art.pose(actor,"idle",0.6,3)
         await capture(view,folder+"%dx%d_damage.png"%[dimensions.x,dimensions.y])
+        if dimensions==Vector2i(960,720):
+            var fall_folder:String=folder+"fall/"
+            check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(fall_folder))==OK,"fall raster folder")
+            for phase in [0.0,0.5,1.0]:
+                check(playback.call("_pose",actor,"wreck",phase,4),"fall capture pose")
+                await capture(view,fall_folder+"fall_%d.png"%int(phase*100.0))
     Art.pose(actor,"idle",0.0,0)
     actor.rotation_degrees=old_rotation
     studio.set("_yaw",old_yaw)
