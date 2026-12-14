@@ -128,13 +128,17 @@ func _run()->void:
         check(studio.call("_studio_apply_guard_entry","acabado-integral"),"integral entry")
         var active:Dictionary=Integral.evidence(actor)
         var current:Dictionary=studio.call("_guard_entry_evidence")
-        check(active.get("lower_triangles")==512 and active.get("lower_original_triangles")==864 and current.get("visible_triangles")==6432 and base.get("visible_triangles")==5720,"exact 6432 triangle inspection budget")
+        check(active.get("lower_triangles")==576 and active.get("lower_original_triangles")==864 and current.get("visible_triangles")==6496 and base.get("visible_triangles")==5720,"exact 6496 triangle inspection budget")
         var shell_receipt:Dictionary=current.get("shell_review",{})
         var shell_parts:Array=shell_receipt.get("parts",[])
         check(shell_receipt.get("active")==true and shell_parts.size()==3 and shell_parts[0].get("triangles")==896,"actual public shell evidence matches new topology")
-        check(active.get("lower_contact",0.0)>=.002 and active.get("lower_contact",0.0)<=.009 and active.get("lower_textures",[]).size()==3,"continuous PBR contact and map inventory")
-        check(not active.is_empty() and active.get("head_textures",0)==11 and current.get("visible_meshes")==base.get("visible_meshes")-1 and current.get("transparent_surfaces")==0,"actual integrated geometry and maps")
+        check(active.get("lower_contact",0.0)>=.002 and active.get("lower_contact",0.0)<=.009 and active.get("lower_textures",[]).size()==6,"continuous PBR contact and map inventory")
+        check(not active.is_empty() and active.get("head_textures",0)==14 and current.get("visible_meshes")==base.get("visible_meshes")-1 and current.get("transparent_surfaces")==0,"actual integrated geometry and maps")
         check(studio.model_root==actor and studio.preview==view and camera.global_transform==camera_pose and camera.size==zoom and Body.part_evidence(actor)==body,"same actor camera and twelve body layers")
+        var left:MeshInstance3D=actor.find_child(Integral.LowerArmor.LABELS[0],true,false) as MeshInstance3D
+        var right:MeshInstance3D=actor.find_child(Integral.LowerArmor.LABELS[1],true,false) as MeshInstance3D
+        var chin:MeshInstance3D=actor.find_child(Integral.LowerArmor.LABELS[2],true,false) as MeshInstance3D
+        check(left.material_override==right.material_override and left.material_override!=chin.material_override and left.mesh!=right.mesh,"cheek pair shares PBR atlas but not geometry or chin material")
         var live:Dictionary=state(actor)
         check(studio.call("_studio_apply_guard_entry","acabado-integral") and state(actor)==live and Integral.evidence(actor)==active,"idempotent entry")
         if faction==0:

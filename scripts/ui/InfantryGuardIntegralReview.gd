@@ -67,7 +67,7 @@ static func evidence(actor:Node3D)->Dictionary:
     rows.append_array(lower["parts"])
     for id in lower["textures"]:textures[int(id)]=true
     var body:Dictionary=Body.part_evidence(actor)
-    if body.get("parts",[]).size()!=29 or body.get("unique_textures")!=39 or textures.size() not in [11,14]:return {}
+    if body.get("parts",[]).size()!=29 or body.get("unique_textures")!=39 or textures.size() not in [14,17]:return {}
     for row in body["parts"]:
         if row.get("opaque")!=true:return {}
     return {"actor":str(actor.get_instance_id()),"body_mask":Body.FULL,"body_textures":39,"head_textures":textures.size(),"parts":rows,"lower_original_triangles":lower["original_triangles"],"lower_triangles":lower["triangles"],"lower_contact":lower["contact"],"lower_textures":lower["textures"]}

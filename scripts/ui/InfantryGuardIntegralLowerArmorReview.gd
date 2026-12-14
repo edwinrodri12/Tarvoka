@@ -11,11 +11,12 @@ const Mask=preload("res://scripts/ui/InfantryGuardLowerMaskReview.gd")
 const Rounded=preload("res://scripts/ui/InfantryGuardRoundedMaskReview.gd")
 const Continuous=preload("res://scripts/ui/InfantryGuardContinuousMaskReview.gd")
 const Relief=preload("res://scripts/ui/InfantryGuardMaskReliefReview.gd")
+const Cheek=preload("res://scripts/ui/InfantryGuardIntegralCheekReview.gd")
 const FLAG:String="tarvoka_guard_integral_lower_armor"
 const BANK:String=FLAG+"_bank"
 const LABELS:Array[String]=[Jaw.CHEEK%-1,Jaw.CHEEK%1,Jaw.CHIN]
-const COUNTS:Array[int]=[160,160,192]
-const TRIANGLES:int=512
+const COUNTS:Array[int]=[192,192,192]
+const TRIANGLES:int=576
 
 static func eligible(actor:Node3D)->bool:
     return Head.eligible(actor) and not actor.has_meta(Jaw.FLAG) and not actor.has_meta(Mask.FLAG)
@@ -66,6 +67,13 @@ static func _inspect(actor:Node3D,prepare:bool)->Dictionary:
         coat=rows[2].get("material") as StandardMaterial3D
     elif active:return {}
     if coat==null or coat.normal_enabled:return {}
+    var cheek_coat:StandardMaterial3D=null
+    if stored:
+        if not rows[0] is Dictionary:return {}
+        cheek_coat=rows[0].get("coat") as StandardMaterial3D
+    elif prepare:
+        cheek_coat=Cheek.coat(coat)
+    if (stored or prepare) and (not _pbr_valid(cheek_coat) or cheek_coat==coat):return {}
     var contact:float=0.0
     for i in range(3):
         var part:MeshInstance3D=head.get_node_or_null(NodePath(LABELS[i])) as MeshInstance3D
@@ -87,9 +95,8 @@ static func _inspect(actor:Node3D,prepare:bool)->Dictionary:
                 if not _pbr_valid(next_coat):return {}
             else:
                 var side:int=-1 if i==0 else 1
-                var plate:ArrayMesh=Mask.plate(bounds,side)
-                if plate==null:return {}
-                candidate=Rounded.plate(plate,side)
+                candidate=Cheek.plate(bounds,side)
+                next_coat=cheek_coat
             if not _pair(i,part.mesh,candidate):return {}
             rows.append({"id":part.get_instance_id(),"original":part.mesh,"candidate":candidate,"material":part.material_override,"coat":next_coat,"transform":part.transform})
         var row:Variant=rows[i]
@@ -99,10 +106,10 @@ static func _inspect(actor:Node3D,prepare:bool)->Dictionary:
         if not _pair(i,original,candidate) or not row.get("material") is StandardMaterial3D:return {}
         var next_coat:StandardMaterial3D=row.get("coat") as StandardMaterial3D
         if i==2:
-            if row.get("material")!=coat or next_coat==coat or not _pbr_valid(next_coat):return {}
+            if row.get("material")!=coat or next_coat==coat or next_coat==cheek_coat or not _pbr_valid(next_coat):return {}
             contact=_contact(part,visor,original,candidate)
             if contact<0.0:return {}
-        elif next_coat!=coat:return {}
+        elif next_coat!=cheek_coat:return {}
         if part.mesh!=(candidate if active else original) or part.material_override!=(next_coat if active else row.get("material")):return {}
     return {"active":active,"rows":rows,"live":live,"contact":contact}
 
@@ -133,7 +140,11 @@ static func evidence(actor:Node3D)->Dictionary:
         var original:Mesh=row["original"]
         original_triangles+=int(original.get_faces().size()/3)
         result.append({"name":LABELS[i],"triangles":COUNTS[i],"visible":true,"mesh":str(part.mesh.get_instance_id()),"material":str(part.material_override.get_instance_id())})
-    var mat:StandardMaterial3D=state["rows"][2]["coat"] as StandardMaterial3D
     var textures:Array[String]=[]
-    for tex in [mat.albedo_texture,mat.roughness_texture,mat.normal_texture]:textures.append(str(tex.get_instance_id()))
+    for index in [0,2]:
+        var mat:StandardMaterial3D=state["rows"][index]["coat"] as StandardMaterial3D
+        for tex in [mat.albedo_texture,mat.roughness_texture,mat.normal_texture]:
+            var id:String=str(tex.get_instance_id())
+            if id in textures:return {}
+            textures.append(id)
     return {"parts":result,"original_triangles":original_triangles,"triangles":TRIANGLES,"contact":state["contact"],"textures":textures}

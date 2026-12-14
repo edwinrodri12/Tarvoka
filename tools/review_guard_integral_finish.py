@@ -55,9 +55,9 @@ def audit(root, source):
     hashes, reports = {}, []
     seen = {'body': set(), 'integral': set(), 'closeup': set(), 'front': set()}
     for i, row in enumerate(rows):
-        need(exact_fields(row, {'body_textures': 39, 'parts': 11, 'visible_meshes': 67, 'lower_triangles': 512, 'lower_original_triangles': 864, 'lower_textures': 3, 'head_textures': 11}), 'resource inventory')
+        need(exact_fields(row, {'body_textures': 39, 'parts': 11, 'visible_meshes': 67, 'lower_triangles': 576, 'lower_original_triangles': 864, 'lower_textures': 6, 'head_textures': 14}), 'resource inventory')
         need(exact_fields(row, {'base_triangles': 5720}) and type(row.get('triangles')) is int and 5720 < row['triangles'] <= 6500, 'inspection triangle budget')
-        need(exact_fields(row, {'triangles': 6432}), 'exact lower armor triangle delta')
+        need(exact_fields(row, {'triangles': 6496}), 'exact lower armor triangle delta')
         contact=row.get('lower_contact')
         need(type(contact) in (int,float) and math.isfinite(contact) and .002<=contact<=.009, 'visor contact')
         need(exact_fields(row, {'prior_mask': 0 if i % 2 == 0 else 2048}) and row.get('exact_restore') is True and row.get('warm_exact') is True, 'selection restoration')
