@@ -1,7 +1,7 @@
 name: TARVOKA exact SFX plus music compatibility diagnostic
 on:
   push:
-    branches: ['qa/sfx-music-mixer-compatibility-20261214']
+    branches: ['qa/sfx-joint-peak-stress-20261214']
     paths:
       - 'tests/test_sfx_music_joint_contract.gd'
       - 'tools/patch_joint_audio_contract.py'
@@ -9,7 +9,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: tarvoka-joint-audio-reference-compatibility
+  group: tarvoka-joint-audio-peak-stress
   cancel-in-progress: false
 jobs:
   joint:
@@ -18,7 +18,7 @@ jobs:
     env:
       LIBGL_ALWAYS_SOFTWARE: '1'
       MUSIC_SOURCE: '178135f3d583a4ee2fd8af66cc1629b800cc222e'
-      SFX_SOURCE: 'c8405c50351d66f5401c51c9936565d42bbace8f'
+      SFX_SOURCE: 'bcf9c92211853ab79a9eeb40375c11d45eeb65cf'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -91,7 +91,7 @@ jobs:
           p=Path(os.environ['RUNNER_TEMP'])/'joint-audio/receipts'
           m=json.loads((p/'joint.json').read_text())
           assert m['failures']==0
-          expected=['idle','music_only','music_and_combat','candidate_master_zero','music_effects_zero','candidate_effects_zero','ambience_independent','ambience_master_zero','restore_no_stale','fresh_after_restore','both_systems_muted']
+          expected=['idle','music_only','music_and_combat','stress_menu','stress_battle','stress_campaign','candidate_master_zero','music_effects_zero','candidate_effects_zero','ambience_independent','ambience_master_zero','restore_no_stale','fresh_after_restore','both_systems_muted']
           assert [x['name'] for x in m['windows']]==expected
           defects=[]
           for row in m['windows']:
