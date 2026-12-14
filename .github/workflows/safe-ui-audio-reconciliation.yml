@@ -1,0 +1,36 @@
+name: TARVOKA safe UI and audio targeted three-file merge preview
+on:
+  push:
+    branches: [qa/safe-ui-audio-reconciliation-20261214]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact QA-only delta and local-tested preview tool
+        run: |
+          set -euo pipefail
+          p=tools/qa/preview_safe_audio_ui.py
+          test "$(git hash-object "$p")" = 71c13b920cd549df9c826c106dd5e77e47066cf8
+          git diff --name-only 571731d9b510ff972616cd3faa3f224f6c58d314 HEAD | sort > "$RUNNER_TEMP/actual"
+          printf '%s\n' .github/workflows/safe-ui-audio-reconciliation.yml "$p" | sort | cmp - "$RUNNER_TEMP/actual"
+          python3 "$p" --self-test
+          python3 -O "$p" --self-test
+      - name: Preview exact source merge without editing checkout
+        run: |
+          set -euo pipefail
+          python3 tools/qa/preview_safe_audio_ui.py --out "$RUNNER_TEMP/safe-audio-preview"
+          test -z "$(git status --porcelain)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: safe-ui-audio-three-file-preview
+          path: ${{ runner.temp }}/safe-audio-preview/
+          if-no-files-found: warn
+          retention-days: 14
