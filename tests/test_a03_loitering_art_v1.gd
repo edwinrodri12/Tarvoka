@@ -79,6 +79,9 @@ func _run()->void:
     var trim_atlas:Texture2D
     var roughness_atlas:Texture2D
     var reference:Dictionary={}
+    var effect_materials:Dictionary={}
+    var effect_meshes:Dictionary={}
+    var hero_checked:bool=false
     for lod in [6,8,13]:
         for faction in range(-1,8):
             var model:Node3D=Art.build(faction,lod)
@@ -121,6 +124,50 @@ func _run()->void:
                     check(m.albedo_texture.get_width()==128 and m.albedo_texture.get_height()==128,"bounded hero atlas")
                 elif lod!=13:
                     check(m.albedo_texture==null and m.roughness_texture==null,"no tactical atlas")
+            var fx_root:=model.get_node("Effects") as Node3D
+            check(fx_root.get_child_count()==4,"unchanged effect node budget")
+            for fx_node in fx_root.get_children():
+                var fx:=fx_node as MeshInstance3D
+                var mat:=fx.material_override as StandardMaterial3D
+                var flash:bool=fx.name=="Flash"
+                var material_key:String=("hero" if lod==13 else "tactical")+(":flash" if flash else ":smoke")
+                var mesh_key:String="%d:%s"%[lod,"flash" if flash else "smoke"]
+                check(fx.mesh!=null and mat!=null and not fx.visible,"initially hidden effect")
+                check(fx.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,"no effect shadow draws")
+                check(mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and is_equal_approx(mat.albedo_color.a,1.0),"opaque effect finish")
+                if effect_materials.has(material_key):
+                    check(effect_materials[material_key]==mat,"immutable shared effect material")
+                else:
+                    effect_materials[material_key]=mat
+                if effect_meshes.has(mesh_key):
+                    check(effect_meshes[mesh_key]==fx.mesh,"shared effect mesh")
+                else:
+                    effect_meshes[mesh_key]=fx.mesh
+                if lod==13 and not flash:
+                    check(fx.mesh is ArrayMesh and mat.vertex_color_use_as_albedo,"sculpted hero smoke")
+                    if not hero_checked:
+                        var arrays:Array=fx.mesh.surface_get_arrays(0)
+                        var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+                        var normals:PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
+                        var colors:PackedColorArray=arrays[Mesh.ARRAY_COLOR]
+                        check(vertices.size()>0 and normals.size()==vertices.size() and colors.size()==vertices.size(),"hero smoke vertex channels")
+                        check(fx.mesh.get_faces().size()/3<=192,"bounded hero smoke geometry")
+                        var min_radius:float=INF
+                        var max_radius:float=0.0
+                        for i in range(vertices.size()):
+                            var p:Vector3=vertices[i]
+                            var n:Vector3=normals[i]
+                            var radius:float=p.length()
+                            min_radius=minf(min_radius,radius)
+                            max_radius=maxf(max_radius,radius)
+                            check(p.is_finite() and radius>=0.43 and radius<=0.57,"bounded smoke surface")
+                            check(n.is_finite() and absf(n.length()-1.0)<0.001 and n.dot(p.normalized())>0.95,"finite outward smoke normals")
+                            check(colors[i].a==1.0 and colors[i].r>=0.55 and colors[i].r<=1.0,"opaque bounded vertex tone")
+                        check(max_radius-min_radius>0.07,"non-spherical silhouette")
+                        hero_checked=true
+                else:
+                    check(fx.mesh is SphereMesh and not mat.vertex_color_use_as_albedo,"unchanged tactical primitives and flash")
+                check(mat.emission_enabled==flash,"emission only on flash")
             check(triangles==LIMITS[lod],"exact body budget "+str(lod))
             inventory[str(lod)]={"triangles":triangles,"parts":body.get_child_count()}
             var left:=model.get_node("Airframe/WingL") as MeshInstance3D
@@ -164,6 +211,9 @@ func _run()->void:
             check(body.transform==Transform3D.IDENTITY and body.visible,"invalid pose cannot mutate")
             model.free()
     check(meshes.size()==20,"20 cached structure meshes")
+    check(effect_materials.size()==4 and hero_checked,"four immutable materials for all 27 variants")
+    check(effect_meshes.size()==6,"six LOD/effect keys")
+    check(effect_meshes["6:flash"]==effect_meshes["6:smoke"] and effect_meshes["8:flash"]==effect_meshes["8:smoke"] and effect_meshes["13:flash"]!=effect_meshes["13:smoke"],"four distinct actual effect meshes")
     var finish_maps:Array[Texture2D]=[shell_atlas,wing_atlas,trim_atlas,roughness_atlas]
     var unique_maps:Dictionary={}
     for map in finish_maps:
