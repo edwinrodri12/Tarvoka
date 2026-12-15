@@ -47,13 +47,37 @@ func draft(panel: Control,values: Dictionary) -> void:
         panel.sliders[key].value=values[key]
 
 func _run() -> void:
-    var original_dir:=OS.get_user_data_dir()
-    ProjectSettings.set_setting("application/config/use_custom_user_dir",true)
-    ProjectSettings.set_setting("application/config/custom_user_dir_name","tarvoka-audio-populated-%s-%s"%[OS.get_process_id(),Time.get_ticks_usec()])
-    var isolated_dir:=OS.get_user_data_dir()
-    if not check(isolated_dir!=original_dir and not DirAccess.dir_exists_absolute(isolated_dir),"fresh isolated user directory") or not check(DirAccess.make_dir_absolute(isolated_dir)==OK,"create isolated directory"):
-        quit(1)
-        return
+    # The focused native runner sets a fresh XDG profile before Godot starts.
+    # Never redirect user:// after GLES3 has initialized its shader cache.
+    var profile_root:String=OS.get_environment("TARVOKA_QA_USER_ROOT")
+    if not profile_root.is_empty():
+        var actual_dir:String=OS.get_user_data_dir().simplify_path()
+        var expected_root:String=profile_root.simplify_path().trim_suffix("/")
+        var isolated:bool=expected_root.is_absolute_path() and expected_root!="/" and actual_dir.begins_with(expected_root+"/") and DirAccess.dir_exists_absolute(actual_dir)
+        if isolated:
+            for base in [Display.FILE_PATH,Store.DEFAULT_PATH,AUTO,Prefs.LEGACY_AUDIO,Prefs.LEGACY_SFX,Prefs.PATH,"user://tarvoka_audio_reentry_fixture.cfg"]:
+                for suffix in ["",".bak",".tmp"]:
+                    var candidate:String=base+suffix
+                    var absolute:String=ProjectSettings.globalize_path(candidate)
+                    if FileAccess.file_exists(candidate) or DirAccess.dir_exists_absolute(absolute):
+                        isolated=false
+        if not check(isolated,"fresh isolated user directory") or not check(OS.get_user_data_dir().simplify_path()==actual_dir,"stable startup user directory"):
+            quit(1)
+            return
+    else:
+        # Preserve legacy standalone headless safety. Display tests must use
+        # an isolated process profile supplied before engine initialization.
+        if DisplayServer.get_name()!="headless":
+            push_error("Populated audio state: display requires fresh TARVOKA_QA_USER_ROOT and XDG profile before launch")
+            quit(1)
+            return
+        var original_dir:=OS.get_user_data_dir()
+        ProjectSettings.set_setting("application/config/use_custom_user_dir",true)
+        ProjectSettings.set_setting("application/config/custom_user_dir_name","tarvoka-audio-populated-%s-%s"%[OS.get_process_id(),Time.get_ticks_usec()])
+        var isolated_dir:=OS.get_user_data_dir()
+        if not check(isolated_dir!=original_dir and not DirAccess.dir_exists_absolute(isolated_dir),"fresh isolated user directory") or not check(DirAccess.make_dir_absolute(isolated_dir)==OK,"create isolated directory"):
+            quit(1)
+            return
     root.size=Vector2i(1280,720)
     var display_values={"isometric":false,"battery_saver":true,"minimap_enabled":false,"ai_detailed":false}
     check(Display.save_config(display_values),"real display settings written")
