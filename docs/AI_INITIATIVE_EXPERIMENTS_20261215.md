@@ -35,3 +35,14 @@ Pendientes explícitos: ejecución Godot de los nuevos ensayos, resultados compa
 
 ## Diferencia entre línea histórica y configuración jugable
 TouchBoard.new_game llama a Session.start con balanced_opening=true. La auditoría económica antigua llama al motor sin ese campo (baseline histórico); opening_3 representa la apertura jugable en estas configuraciones de economía/relés. El informe compara ambas líneas de referencia de forma obligatoria. Los brazos opening_3_round y opening_3_reply_* aíslan cada cambio sobre la apertura existente, en vez de confundir supresión del límite con compensación. La configuración moderna opening_3_round es otro control negativo. La selección de facciones/comandantes todavía es identidad visual, no un conjunto de poderes activos: ver FACTION_COMMANDER_SELECTION_IMPLEMENTATION.md. No inventar modificadores. El test_ai_certified_map_league.gd ya cubre mapas certificados de 10×8, 24×18 y 40×30 con clima, niebla y apertura de tres órdenes; reutilizar esa batería en lugar de atribuir su trabajo a esta entrega.
+
+## Rama subordinada: guarded advance
+En ai/guarded-advance-experiment-20261215 se añade una política opcional `guarded_advance` al final de la selección táctica. Mantiene el avance por distancia, toma hasta 12 candidatos de bajo coste de ruta y reordena con AIInfluence.assess sobre la observación pública. No simula el turno enemigo, no impone veto de peligro ni cambia la lógica normal por defecto. Las pruebas de privacidad y paridad verifican ambos bandos, manipulación de munición privada, unidad oculta, replay autoritativo, tamaño máximo de la lista y guardado. Ejecutar primero:
+
+```bash
+python3 tools/run_isolated_godot_qa.py --godot godot --timeout 120 --require-receipt tests/test_ai_guarded_advance.gd 'PASS guarded advance: bounded public-risk ranking, mirrored legal replay, fog privacy and unchanged default' tests/test_ai_guarded_advance.gd
+python3 -m unittest discover -s tools -p test_run_initiative_experiments.py
+python3 tools/run_initiative_experiments.py run --godot godot --ruleset classic modern --cohort fixed --candidate baseline opening_3 opening_3_guarded_both opening_3_guarded_first opening_3_guarded_second --jobs 2 --out /tmp/initiative-guarded-fixed
+```
+
+Tres brazos adicionales hacen 18 candidatos y 1656 partidas posibles en esta rama. El análisis exige hash inicial idéntico al control jugable para brazos guarded y contabiliza motivos de órdenes. No mezclar evidencia con la rama anterior (SHA distinto). Solo evaluar reserva tras escoger con calibración. La política es una candidata táctica, no un nivel de dificultad certificado. No activar globalmente hasta comprobar resultados y p95.

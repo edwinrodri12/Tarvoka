@@ -73,10 +73,11 @@ static func _battle(map_id: int, first: int, fog: bool, symmetric: bool, control
     state["economy"]["credits"][1-first] += reply_credit
     assert(Economy.valid(state["economy"],terrain))
     var policy: String = str(controls.get("policy","baseline"))
-    assert(policy in ["baseline","both","first","second"])
+    assert(policy in ["baseline","both","first","second","guarded_both","guarded_first","guarded_second"])
     var first_round: Dictionary = {}
     var action_counts := {"move":0,"attack":0,"produce":0}
     var decision_us: Array[int] = []
+    var reason_counts: Dictionary = {}
     # Test-only intervention: same two legacy nodes, only scoring changes.
     # Do not use modern mode (which also changes the number of objectives).
     if bool(controls.get("round_scoring",false)):
@@ -105,8 +106,7 @@ static func _battle(map_id: int, first: int, fog: bool, symmetric: bool, control
         for action_index in range(budget+1):
             var old: Dictionary = state.duplicate(true)
             var seen: Dictionary = Visibility.visible_cells(state,phase_side) if fog else {}
-            var urgency: bool = policy == "both" or (policy == "first" and phase_side == first) or (policy == "second" and phase_side != first)
-            var options: Dictionary = {"relay_urgency":true} if urgency else {}
+            var options: Dictionary = _initiative_options(policy,phase_side,first)
             var started_us: int = Time.get_ticks_usec()
             var result: Dictionary = AI.step(state,options)
             decision_us.append(Time.get_ticks_usec()-started_us)
@@ -127,6 +127,8 @@ static func _battle(map_id: int, first: int, fog: bool, symmetric: bool, control
             var action_name: String = str(result.get("action",""))
             assert(action_counts.has(action_name))
             action_counts[action_name] += 1
+            var reason: String = str(result.get("reason",action_name))
+            reason_counts[reason] = int(reason_counts.get(reason,0))+1
             match action_name:
                 "move":
                     replay = Session.move(old,str(result["unit_id"]),result["destination"])
@@ -240,7 +242,7 @@ static func _battle(map_id: int, first: int, fog: bool, symmetric: bool, control
         stop = "relay" if state.has("control") and Relays.score_winner(state["control"]) == winner else "elimination"
     decision_us.sort()
     var p95: int = decision_us[clampi(ceili(decision_us.size()*0.95)-1,0,decision_us.size()-1)] if not decision_us.is_empty() else 0
-    return {"first_round":first_round,"final_snapshot":_initiative_snapshot(state),"action_counts":action_counts,"decision_count":decision_us.size(),"decision_p95_us":p95,"winner":winner,"turns":turns,"purchases":total_purchases,"captured":total_captures,"spent":credits_spent,"replayed":replayed,"restored":restored,"stop":stop,"first_orders":first_orders,"scores":state.get("control",{}).get("scores",[]),"initial_sha256":initial_sha,"final_sha256":encoded_final.sha256_text()}
+    return {"first_round":first_round,"final_snapshot":_initiative_snapshot(state),"action_counts":action_counts,"reason_counts":reason_counts,"decision_count":decision_us.size(),"decision_p95_us":p95,"winner":winner,"turns":turns,"purchases":total_purchases,"captured":total_captures,"spent":credits_spent,"replayed":replayed,"restored":restored,"stop":stop,"first_orders":first_orders,"scores":state.get("control",{}).get("scores",[]),"initial_sha256":initial_sha,"final_sha256":encoded_final.sha256_text()}
 
 # Full-state instrumentation is strictly offline QA; never passed to AI.
 static func _initiative_snapshot(state: Dictionary) -> Dictionary:
@@ -260,3 +262,11 @@ static func _initiative_snapshot(state: Dictionary) -> Dictionary:
         if int(node["owner"]) in [0,1]:
             relays[int(node["owner"])] += 1
     return {"alive":alive,"hp":hp,"cities":cities,"relays":relays,"credits":state["economy"]["credits"].duplicate(),"scores":state.get("control",{}).get("scores",[]).duplicate()}
+
+static func _initiative_options(policy: String, side: int, first: int) -> Dictionary:
+    var options: Dictionary = {}
+    if policy == "both" or (policy == "first" and side == first) or (policy == "second" and side != first):
+        options["relay_urgency"] = true
+    if policy == "guarded_both" or (policy == "guarded_first" and side == first) or (policy == "guarded_second" and side != first):
+        options["guarded_advance"] = true
+    return options

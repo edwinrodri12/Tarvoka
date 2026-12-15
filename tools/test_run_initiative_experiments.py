@@ -18,6 +18,7 @@ def fixture(ruleset="classic", cohort="fixed", candidate="baseline", outcome="fi
                          turns=5, purchases=1, captured=2, spent=150, replayed=3,
                          restored=1, decision_count=5, decision_p95_us=12, first_orders=2,
                          action_counts={"move":1,"attack":1,"produce":1},
+                         reason_counts={"move":1,"attack":1,"produce":1},
                          first_round={"hp":[10,12],"credits":[100,200]}))
     return rows
 
@@ -58,6 +59,12 @@ class TestInitiativeReports(unittest.TestCase):
 
     def test_policy_must_preserve_initial_state(self):
         policy=fixture(candidate="urgency_first")
+        policy[0]["initial_sha256"]="e"*64
+        with self.assertRaises(ValueError):
+            lab.summarize(self.rows+policy)
+
+    def test_guarded_policy_must_preserve_live_initial_state(self):
+        policy=fixture(candidate="opening_3_guarded_first")
         policy[0]["initial_sha256"]="e"*64
         with self.assertRaises(ValueError):
             lab.summarize(self.rows+policy)

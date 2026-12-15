@@ -16,7 +16,8 @@ RECEIPT = "PASS paired initiative experiments"
 CANDIDATES = ("baseline", "round_scoring", "opening_3", "elimination",
               "reply_100", "reply_200", "opening_1", "opening_2",
               "opening_3_round", "opening_3_reply_100", "opening_3_reply_200",
-              "combined", "urgency_both", "urgency_first", "urgency_second")
+              "combined", "urgency_both", "urgency_first", "urgency_second",
+              "opening_3_guarded_both", "opening_3_guarded_first", "opening_3_guarded_second")
 COHORTS = {"fixed": (0, 1, 2), "calibration": (104, 201, 306, 403),
            "holdout": (1104, 2201, 3306, 4403)}
 RULESETS = ("classic", "modern")
@@ -62,6 +63,8 @@ def validate(row):
             raise ValueError("Invalid metric: " + name)
     if sum(row["action_counts"].values()) != row["replayed"]:
         raise ValueError("Action count mismatch")
+    if sum(row["reason_counts"].values()) != row["replayed"]:
+        raise ValueError("Reason count mismatch")
     if row["decision_count"] < row["replayed"]:
         raise ValueError("Decision count mismatch")
     return row
@@ -117,6 +120,9 @@ def summarize(rows):
         if ruleset == "modern" and candidate == "round_scoring":
             if any(row["final_sha256"] != baseline[k]["final_sha256"] for k, row in games.items()):
                 raise ValueError("Modern no-op changed result")
+        if candidate.startswith("opening_3_guarded_"):
+            if any(row["initial_sha256"] != live[k]["initial_sha256"] for k, row in games.items()):
+                raise ValueError("Guarded policy changed initial state")
         if ruleset == "modern" and candidate == "opening_3_round":
             if any(row["initial_sha256"] != live[k]["initial_sha256"] or row["final_sha256"] != live[k]["final_sha256"] for k, row in games.items()):
                 raise ValueError("Modern live-opening no-op changed state")
@@ -135,7 +141,10 @@ def summarize(rows):
         for scenario in scenarios(ruleset, cohort):
             per_map[str(scenario)] = dict(collections.Counter(
                 r["outcome"] for k, r in games.items() if k[0] == scenario))
-        report.append(dict(ruleset=ruleset, cohort=cohort, candidate=candidate,
+        reasons = collections.Counter()
+        for row in games.values():
+            reasons.update(row["reason_counts"])
+        report.append(dict(ruleset=ruleset, cohort=cohort, candidate=candidate, reason_counts=dict(reasons),
                            games=n, first=first, second=second, censored=censored,
                            first_win_bounds=bounds, paired_transitions=dict(transitions),
                            live_opening_transitions=dict(live_transitions), first_round=round_report,

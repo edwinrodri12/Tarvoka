@@ -53,7 +53,7 @@ func _initialize() -> void:
         var changed: Dictionary = state.duplicate(true)
         changed["units"][1]["ammo"] = 0
         changed["units"][1]["reacted"] = true
-        changed["units"][2]["pos"].y = 6
+        changed["units"][2]["pos"] = Vector2i(hidden_cell.x,6)
         assert(Observation.for_faction(changed,side) == known)
         assert(_signature(AI.step(changed,{"guarded_advance":true})) == _signature(action))
     print("PASS guarded advance: bounded public-risk ranking, mirrored legal replay, fog privacy and unchanged default")

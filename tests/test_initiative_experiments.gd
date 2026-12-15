@@ -16,7 +16,10 @@ const CANDIDATES := {
     "combined":{"opening":true,"opening_limit":2,"round_scoring":true,"reply_credit":100},
     "urgency_both":{"policy":"both"},
     "urgency_first":{"policy":"first"},
-    "urgency_second":{"policy":"second"}
+    "urgency_second":{"policy":"second"},
+    "opening_3_guarded_both":{"opening":true,"policy":"guarded_both"},
+    "opening_3_guarded_first":{"opening":true,"policy":"guarded_first"},
+    "opening_3_guarded_second":{"opening":true,"policy":"guarded_second"}
 }
 # Separate calibration and held-out terrain. Seeds fixed before any results.
 const Domains = preload("res://scripts/core/Domains.gd")
@@ -91,6 +94,7 @@ static func _modern_battle(map_id: int, first: int, fog: bool, controls: Diction
     assert(not initial.is_empty() and Codec.decode(initial) == state)
     var action_counts := {"move":0,"attack":0,"produce":0,"resupply":0}
     var purchased_roles: Dictionary = {}
+    var reason_counts: Dictionary = {}
     var domains: Dictionary = {}
     var timings: Array[int] = []
     var first_round: Dictionary = {}
@@ -106,7 +110,7 @@ static func _modern_battle(map_id: int, first: int, fog: bool, controls: Diction
         if int(state["winner"]) != -1:
             break
         var side: int = int(state["faction"])
-        var options: Dictionary = {"relay_urgency":true} if policy == "both" or (policy == "first" and side == first) or (policy == "second" and side != first) else {}
+        var options: Dictionary = _initiative_options(policy,side,first)
         var budget: int = state["units"].size()*2 + state["economy"]["sites"].size()
         var made := 0
         for action_index in range(budget+1):
@@ -147,6 +151,8 @@ static func _modern_battle(map_id: int, first: int, fog: bool, controls: Diction
                 assert(AI.step(Codec.decode(encoded),options) == AI.step(next,options))
                 restored += 1
             action_counts[action] += 1
+            var reason: String = str(choice.get("reason",action))
+            reason_counts[reason] = int(reason_counts.get(reason,0))+1
             made += 1
             assert(made <= budget)
             if phase == 0:
@@ -188,4 +194,4 @@ static func _modern_battle(map_id: int, first: int, fog: bool, controls: Diction
         stop = "relay" if state.has("control") and Relays.score_winner(state["control"]) == winner else "elimination"
     timings.sort()
     var p95: int = timings[clampi(ceili(timings.size()*0.95)-1,0,timings.size()-1)] if not timings.is_empty() else 0
-    return {"winner":winner,"turns":phases,"stop":stop,"first_orders":first_orders,"purchases":action_counts["produce"],"captured":captures,"spent":spent,"replayed":action_counts["move"]+action_counts["attack"]+action_counts["produce"]+action_counts["resupply"],"restored":restored,"scores":state.get("control",{}).get("scores",[]),"initial_sha256":initial.sha256_text(),"final_sha256":final.sha256_text(),"first_round":first_round,"final_snapshot":_initiative_snapshot(state),"decision_count":timings.size(),"decision_p95_us":p95,"action_counts":action_counts,"purchased_roles":purchased_roles,"domains":domains.keys()}
+    return {"winner":winner,"turns":phases,"stop":stop,"first_orders":first_orders,"purchases":action_counts["produce"],"captured":captures,"spent":spent,"replayed":action_counts["move"]+action_counts["attack"]+action_counts["produce"]+action_counts["resupply"],"restored":restored,"scores":state.get("control",{}).get("scores",[]),"initial_sha256":initial.sha256_text(),"final_sha256":final.sha256_text(),"first_round":first_round,"final_snapshot":_initiative_snapshot(state),"decision_count":timings.size(),"decision_p95_us":p95,"action_counts":action_counts,"reason_counts":reason_counts,"purchased_roles":purchased_roles,"domains":domains.keys()}
