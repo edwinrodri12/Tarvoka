@@ -115,7 +115,7 @@ static func build(operation: String, data: Dictionary = {}) -> Dictionary:
             method="POST"
             body=data
         "inbox":
-            if not exact(data,["kind","after"]) or data["kind"] not in ["matches","invitations"]: return {}
+            if not exact(data,["kind","after"]) or data["kind"] not in ["matches","invitations","history"]: return {}
             if data["after"]!=null and not valid_uuid(data["after"]): return {}
             path="/v1/inbox/"+data["kind"]
             if data["after"]!=null: path+="/after/"+data["after"]
