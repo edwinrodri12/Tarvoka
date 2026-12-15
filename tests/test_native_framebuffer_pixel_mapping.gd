@@ -110,6 +110,29 @@ func _run() -> void:
     holder.size=Vector2(800,360)
     renderer.sync(holder,target)
     await verify_pixels(holder,target,camera,renderer,"resized native")
+    # Measure actual old screen pixels, not just the visibility property.
+    var displayed: Image=root.get_texture().get_image()
+    var pixel_scale: Vector2=Vector2(displayed.get_size())/root.get_visible_rect().size
+    var markers: Array[Vector2]=[]
+    for at in [Vector3(-1.4,0.8,0.1),Vector3(1.4,-0.8,0.1)]:
+        var local: Vector2=camera.unproject_position(at)*(holder.size/Vector2(target.size))
+        markers.append((holder.get_global_transform_with_canvas()*local)*pixel_scale)
+    holder.hide()
+    renderer.sync(holder,target)
+    await settle()
+    displayed=root.get_texture().get_image()
+    check(not displayed.is_empty() and not matches(displayed,markers[0],true) and not matches(displayed,markers[1],false),"hidden holder leaves no old marker pixels")
+    holder.show()
+    renderer.sync(holder,target)
+    await verify_pixels(holder,target,camera,renderer,"restored visible native")
+    holder.scale=Vector2(0.0,1.0)
+    renderer.sync(holder,target)
+    await settle()
+    displayed=root.get_texture().get_image()
+    check(not displayed.is_empty() and not matches(displayed,markers[0],true) and not matches(displayed,markers[1],false),"invalid transform leaves no old marker pixels")
+    holder.scale=Vector2.ONE
+    renderer.sync(holder,target)
+    await verify_pixels(holder,target,camera,renderer,"restored transform native")
     renderer.disable(holder,target)
     holder.stretch_shrink=2
     await verify_pixels(holder,target,camera,renderer,"optimized")
