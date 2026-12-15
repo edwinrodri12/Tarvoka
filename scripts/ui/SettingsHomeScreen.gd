@@ -229,6 +229,8 @@ func _sound_level_changed(value: float,key: String) -> void:
             saved=audio_director.set_preferences(prefs)
     else:
         saved=SfxMixer.set_level(key,int(value))
+        if is_instance_valid(audio_director):
+            audio_director.refresh_mix()
     sound_save_notice.visible=not saved
     if not saved:
         footer_note.text="No se pudo guardar el volumen."

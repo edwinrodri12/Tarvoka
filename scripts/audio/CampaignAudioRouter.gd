@@ -46,6 +46,7 @@ func _attach(reference: WeakRef) -> void:
         return
     var player:=Director.new()
     player.name=CHILD
+    player.use_native_effect_settings=true
     scene.add_child(player)
     if not player.set_track(Catalog.chapter(chapter_number(scene.scene_file_path)),"campaign"):
         player.queue_free()

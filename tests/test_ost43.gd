@@ -70,7 +70,7 @@ func _run() -> void:
         host.call("_prepare_skirmish")
         for i in range(4):
             await process_frame
-        check(live.active_track=="mapas_de_meridian","real setup")
+        check(live.active_track=="sala_de_estrategia","real setup planning music")
         host.call("_open_faction_selection")
         for i in range(4):
             await process_frame

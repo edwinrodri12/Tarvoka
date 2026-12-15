@@ -17,6 +17,8 @@ const APPROVED_MUSIC: Dictionary={
 const EFFECTS: Array[String]=["ui_accept","ui_cancel","ui_denied","move","attack","impact","turn","victory","defeat"]
 const VOICES: int=4
 var config_path: String=Prefs.FILE_PATH
+# Live game uses the native effects slider for both SFX and legacy UI/turn cues.
+var use_native_effect_settings: bool=false
 var music: AudioStreamPlayer
 var effects: Array[AudioStreamPlayer]=[]
 var context: String=""
@@ -92,16 +94,22 @@ func set_preferences(values: Dictionary) -> bool:
     _apply_mix()
     return true
 
+func effective_effects() -> int:
+    return NativeMixer.level("effects") if use_native_effect_settings else int(_values["effects"])
+
+func refresh_mix() -> void:
+    _apply_mix()
+
 func _apply_mix() -> void:
     _gain(BUS_MASTER,int(_values["master"]))
     NativeMixer.set_music_master(int(_values["master"]))
     _gain(BUS_MUSIC,int(_values["music"]))
-    _gain(BUS_EFFECTS,int(_values["effects"]))
+    _gain(BUS_EFFECTS,effective_effects())
     if music!=null:
         music.stream_paused=_paused or _values["master"]==0 or _values["music"]==0
     if _outgoing!=null:
         _outgoing.stream_paused=_paused or _values["master"]==0 or _values["music"]==0
-    if _values["master"]==0 or _values["effects"]==0:
+    if _values["master"]==0 or effective_effects()==0:
         _stop_effects()
 
 func _clip(name_: String,loop: bool) -> AudioStreamWAV:
@@ -287,7 +295,7 @@ func _music_finished() -> void:
 
 # Bounded voices; never allocate an actor, sound or gameplay event on overflow.
 func play_effect(cue: String) -> bool:
-    if cue not in EFFECTS or _paused or _values["master"]==0 or _values["effects"]==0:
+    if cue not in EFFECTS or _paused or _values["master"]==0 or effective_effects()==0:
         return false
     for voice in effects:
         if not voice.playing:

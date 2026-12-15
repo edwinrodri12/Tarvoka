@@ -24,6 +24,7 @@ func _attach() -> void:
         return
     director=Director.new()
     director.name="Director"
+    director.use_native_effect_settings=true
     add_child(director)
     settings.call("bind_audio",director)
     layout.visibility_changed.connect(_queue_context)
@@ -47,9 +48,9 @@ func _sync_context() -> void:
             id="seleccion_comandantes"
         elif _visible("home_credits_menu"):
             id="mas_alla_de_meridian"
-        elif _visible("story_chapter_menu") or _visible("saved_matches_menu") or _visible("skirmish_setup"):
+        elif _visible("story_chapter_menu") or _visible("saved_matches_menu"):
             id="mapas_de_meridian"
-        elif _visible("command_menu"):
+        elif _visible("skirmish_setup") or _visible("command_menu"):
             id="sala_de_estrategia"
         director.set_track(id,"menu")
         return

@@ -2,6 +2,7 @@ extends SceneTree
 
 const Prefs=preload("res://scripts/audio/AudioPreferences.gd")
 const Director=preload("res://scripts/audio/AudioDirector.gd")
+const Catalog=preload("res://scripts/audio/SoundtrackCatalog.gd")
 const Mixer=preload("res://scripts/audio/SfxMixerV1.gd")
 const Hints=preload("res://scripts/core/TacticalHints.gd")
 const QA_PATH="user://tarvoka_audio_qa_v1.cfg"
@@ -52,7 +53,7 @@ func _run() -> void:
     check(director.set_context("menu"),"load menu music")
     var menu:=director.music.stream as AudioStreamOggVorbis
     check(menu!=null and menu.get_length()>0.0 and menu.loop and is_zero_approx(menu.loop_offset),"approved V3 imported menu theme")
-    check(is_equal_approx(director.music.volume_db,-9.0),"music headroom")
+    check(is_equal_approx(director.music.volume_db,Catalog.gain("estandarte_de_acero_v3")),"music headroom")
     var legacy: AudioStreamWAV=director._clip("menu_loop",true)
     check(legacy!=null and legacy.mix_rate==22050 and legacy.loop_mode==AudioStreamWAV.LOOP_FORWARD and legacy.loop_end==352800,"preserved legacy fallback")
     check(director.set_context("menu") and director.music.stream==menu,"same context shares resource")
@@ -125,6 +126,11 @@ func _run() -> void:
     sliders["music"].value=0
     check(live.music.stream_paused and not Mixer.bus_muted(Mixer.SFX),"independent music mute")
     sliders["music"].value=25
+    sliders["effects"].value=0
+    check(Mixer.bus_muted(Mixer.SFX) and not Mixer.bus_muted(Mixer.AMBIENCE),"effects mute preserves ambience")
+    check(AudioServer.is_bus_mute(AudioServer.get_bus_index(Director.BUS_EFFECTS)) and not live.play_effect("turn"),"native effects slider also mutes UI and turn")
+    sliders["effects"].value=80
+    check(not AudioServer.is_bus_mute(AudioServer.get_bus_index(Director.BUS_EFFECTS)),"legacy cue bus resumes")
     host.call("_close_settings_from_home")
     host.call("_open_settings_from_home")
     settings.category_buttons[4].pressed.emit()
