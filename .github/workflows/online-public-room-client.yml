@@ -1,7 +1,7 @@
 name: Online public room client
 on:
   push:
-    branches: ['feat/online-public-room-client-20261215','feat/online-room-recovery-20261215']
+    branches: ['feat/online-public-room-client-20261215','feat/online-room-recovery-20261215','feat/online-surrender-20261215']
   workflow_dispatch:
 permissions:
   contents: read
@@ -26,10 +26,11 @@ jobs:
           trap 'rm -rf "$qa"' EXIT
           export XDG_DATA_HOME="$qa/data" XDG_CONFIG_HOME="$qa/config" XDG_CACHE_HOME="$qa/cache"
           mkdir -p "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
-          for test in test_online_room_recovery test_online_public_room_client test_online_navigation test_online_android_client; do
+          for test in test_online_surrender test_online_room_recovery test_online_public_room_client test_online_navigation test_online_android_client; do
             timeout --signal=TERM --kill-after=5s 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/$test.gd 2>&1 | tee /tmp/$test.log
             ! grep -Eq 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/$test.log
           done
+          grep -Fx 'PASS surrender client: off-turn command, exact journal recovery and terminal result' /tmp/test_online_surrender.log
           grep -Fx 'PASS room recovery client: authoritative ticket, retry identity and account isolation' /tmp/test_online_room_recovery.log
           grep -Fx 'PASS public room client: contract, exact retry, privacy, account isolation and opt-in UI' /tmp/test_online_public_room_client.log
           grep -Fx 'PASS Online host: shared session, local Workshop fallback, tactical navigation and private logout' /tmp/test_online_navigation.log
