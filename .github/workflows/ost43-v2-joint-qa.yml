@@ -57,7 +57,7 @@ jobs:
           if ! command -v xvfb-run >/dev/null; then sudo apt-get update -qq; sudo apt-get install -y xvfb libgl1-mesa-dri; fi
           suites="test_sfx_master_bus_order test_campaign_prologue"
           if grep -qx ORIGINALS build/qa/ost43-joint/mode.txt; then
-            suites="$suites test_ost43_masters test_ost43_playback_catalog test_ost43_native_mix test_ost43_lifecycle"
+            suites="$suites test_ost43_masters test_ost43_playback_catalog test_ost43_native_mix test_ost43_lifecycle test_ost43_mix_stress"
           fi
           for suite in $suites; do
             profile="$(mktemp -d)"
