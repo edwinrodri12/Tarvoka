@@ -47,7 +47,8 @@ var _fade_target_db: float=-9.0
 
 func _ready() -> void:
     process_mode=Node.PROCESS_MODE_ALWAYS
-    _bus(BUS_MASTER,&"Master")
+    NativeMixer.ensure_output()
+    _bus(BUS_MASTER,StringName(NativeMixer.OUTPUT))
     _bus(BUS_MUSIC,BUS_MASTER)
     _bus(BUS_EFFECTS,BUS_MASTER)
     _values=Prefs.read(config_path)

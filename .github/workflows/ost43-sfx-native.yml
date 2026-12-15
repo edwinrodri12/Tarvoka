@@ -42,7 +42,7 @@ jobs:
             test_profile="$(mktemp -d)"
             export HOME="$test_profile/home" XDG_DATA_HOME="$test_profile/data" XDG_CONFIG_HOME="$test_profile/config" XDG_CACHE_HOME="$test_profile/cache"
             mkdir -p "$HOME" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
-            timeout 180s "$engine" --headless --audio-driver Dummy --path . --script "res://tests/$suite.gd" 2>&1 | tee "build/qa/ost43/$suite.log"
+            timeout 180s "$engine" --headless --verbose --audio-driver Dummy --path . --script "res://tests/$suite.gd" 2>&1 | tee "build/qa/ost43/$suite.log"
             if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed|ObjectDB instances leaked|resources still in use at exit' "build/qa/ost43/$suite.log"; then exit 1; fi
           done
           # Use the existing SFX suite's real compatibility renderer. Dummy 3D

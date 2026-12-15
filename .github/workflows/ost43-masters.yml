@@ -8,6 +8,8 @@ on:
       - 'tools/music/audit_ost43_loudness.py'
       - 'tests/test_ost43_masters.gd'
       - 'tests/test_ost43_playback_catalog.gd'
+      - 'tests/test_ost43_mix_stress.gd'
+      - 'scripts/audio/**'
       - '.github/workflows/ost43-masters.yml'
   workflow_dispatch:
 permissions:
@@ -53,6 +55,10 @@ jobs:
           timeout 120s xvfb-run -a -s '-screen 0 960x540x24' env LIBGL_ALWAYS_SOFTWARE=1 "$engine" --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 960x540 --script res://tests/test_ost43_native_mix.gd 2>&1 | tee "$out/native_pcm.log"
           grep -F 'PASS OST43 PCM:' "$out/native_pcm.log"
           if grep -E 'SCRIPT ERROR:|ERROR:|ObjectDB instances leaked|resources still in use at exit' "$out/native_pcm.log"; then exit 1; fi
+          export XDG_DATA_HOME="$(mktemp -d)"
+          timeout 120s xvfb-run -a -s '-screen 0 960x540x24' env LIBGL_ALWAYS_SOFTWARE=1 "$engine" --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 960x540 --script res://tests/test_ost43_mix_stress.gd 2>&1 | tee "$out/mix_stress.log"
+          grep -F 'PASS OST43 STRESS:' "$out/mix_stress.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|ObjectDB instances leaked|resources still in use at exit' "$out/mix_stress.log"; then exit 1; fi
           git rev-parse HEAD > "$out/source_commit.txt"
       - name: Verify actual Android-preset resource pack
         run: |

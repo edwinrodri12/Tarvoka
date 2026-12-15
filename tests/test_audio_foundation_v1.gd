@@ -47,7 +47,7 @@ func _run() -> void:
     var music: int=AudioServer.get_bus_index(Director.BUS_MUSIC)
     var effects: int=AudioServer.get_bus_index(Director.BUS_EFFECTS)
     check(master>0 and music>master and effects>master,"dedicated buses")
-    check(AudioServer.get_bus_send(master)==&"Master" and AudioServer.get_bus_send(music)==Director.BUS_MASTER and AudioServer.get_bus_send(effects)==Director.BUS_MASTER,"route")
+    check(AudioServer.get_bus_send(master)==StringName(Mixer.OUTPUT) and AudioServer.get_bus_send(music)==Director.BUS_MASTER and AudioServer.get_bus_send(effects)==Director.BUS_MASTER,"route")
     check(is_equal_approx(AudioServer.get_bus_volume_db(0),global_volume),"engine master unchanged")
     check(is_equal_approx(AudioServer.get_bus_volume_db(music),linear_to_db(0.42)),"linear gain")
     check(director.set_context("menu"),"load menu music")
@@ -81,7 +81,11 @@ func _run() -> void:
     check(director.set_preferences({"master":100,"music":100,"effects":0}),"effects mute")
     check(AudioServer.is_bus_mute(effects) and not AudioServer.is_bus_mute(music) and not director.play_effect("turn"),"independent effects mute")
     check(director.set_preferences(initial),"restore mix")
+    var retired: WeakRef=weakref(director)
     director.free()
+    check(retired.get_ref()==null,"standalone director retired")
+    # Drain asynchronous audio mixer retirement before constructing another owner.
+    await create_timer(0.15).timeout
 
     # The real Main scene attaches only when it is the active scene. Detached
     # native menu/board fixtures keep the four historical settings categories.
@@ -171,13 +175,16 @@ func _run() -> void:
         board.tactical_action_committed.emit({"kind":"attack","result":{"valid":true}})
         board.tactical_phase_completed.emit(1)
         check(live.effects_started==count+1,"AI signals silent")
+    var retired_host: WeakRef=weakref(host)
     current_scene=null
     host.free()
+    check(retired_host.get_ref()==null,"active Main retired")
     menu=null
     battle=null
     legacy=null
     await process_frame
     await process_frame
+    await create_timer(0.20).timeout
     DirAccess.remove_absolute(ProjectSettings.globalize_path(QA_PATH))
     if failures>0:
         quit(1)

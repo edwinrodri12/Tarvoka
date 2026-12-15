@@ -6,6 +6,8 @@ class_name TarvokaSfxMixerV1
 const PATH: String="user://tarvoka_sfx_v1.cfg"
 const SFX: String="TarvokaSFX"
 const AMBIENCE: String="TarvokaAmbience"
+const OUTPUT: String="TarvokaOutput"
+const CEILING_DB: float=-1.0
 const DEFAULTS: Dictionary={"effects":80,"ambience":65}
 static var _levels: Dictionary={}
 static var _ready_mixer:=false
@@ -59,13 +61,40 @@ static func save_config(values: Dictionary,path: String=PATH) -> bool:
         return false
     return true
 
+# Dedicated final game sum. Native buses and the legacy/music master retain
+# their existing volume semantics. Never change the engine's global Master.
+static func ensure_output() -> int:
+    var index: int=AudioServer.get_bus_index(OUTPUT)
+    if index<0:
+        # A send must target an earlier bus; insert immediately after Master.
+        AudioServer.add_bus(1)
+        index=1
+        AudioServer.set_bus_name(index,OUTPUT)
+        AudioServer.set_bus_send(index,"Master")
+        AudioServer.set_bus_volume_db(index,0.0)
+        AudioServer.set_bus_mute(index,false)
+    var limiter: AudioEffectHardLimiter
+    for slot in range(AudioServer.get_bus_effect_count(index)):
+        var effect: AudioEffect=AudioServer.get_bus_effect(index,slot)
+        if effect is AudioEffectHardLimiter:
+            limiter=effect as AudioEffectHardLimiter
+            break
+    if limiter==null:
+        limiter=AudioEffectHardLimiter.new()
+        limiter.pre_gain_db=0.0
+        limiter.ceiling_db=CEILING_DB
+        limiter.release=0.10
+        AudioServer.add_bus_effect(index,limiter)
+    return index
+
 static func _bus(name: String) -> int:
+    ensure_output()
     var index: int=AudioServer.get_bus_index(name)
     if index<0:
         AudioServer.add_bus()
         index=AudioServer.get_bus_count()-1
         AudioServer.set_bus_name(index,name)
-        AudioServer.set_bus_send(index,"Master")
+    AudioServer.set_bus_send(index,OUTPUT)
     return index
 
 static func ensure() -> void:
@@ -73,7 +102,7 @@ static func ensure() -> void:
         _levels=load_config()
         _ready_mixer=true
         _apply()
-    elif AudioServer.get_bus_index(SFX)<0 or AudioServer.get_bus_index(AMBIENCE)<0:
+    elif AudioServer.get_bus_index(SFX)<0 or AudioServer.get_bus_index(AMBIENCE)<0 or AudioServer.get_bus_index(OUTPUT)<0:
         _apply()
 
 static func _apply() -> void:
