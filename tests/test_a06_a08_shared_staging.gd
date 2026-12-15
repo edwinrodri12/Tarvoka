@@ -75,7 +75,7 @@ func _run()->void:
     var viewport:=studio.get("preview") as SubViewport
     var picker:=studio.get("role_picker") as OptionButton
     check(picker.item_count==Models.ROLES.size(),"single shared role selector")
-    check(Models.ROLES.find("transport_heli")==Models.ROLES.size()-1,"A06 appended, old indices preserved")
+    check(Models.ROLES.find("transport_heli")==27 and Models.ROLES.find("loitering")==28,"A06 index preserved alongside appended A03")
     for lod in [6,8,13]:
         actor=await select_role(studio,"bomber")
         studio.call("_studio_run_animation","a08_lod%d"%lod)

@@ -22,6 +22,7 @@ on:
       - "**/*.res"
       - "tests/**"
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -45,7 +46,9 @@ jobs:
         run: python3 tools/test_verify_android_native_elf.py
 
       - name: Verify playable resource audit fixtures
-        run: python3 tools/test_audit_android_studio_boundary.py
+        run: |
+          python3 tools/test_audit_android_studio_boundary.py
+          python3 tools/test_a03_distribution_contract.py
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -203,6 +206,7 @@ jobs:
             args+=(--require-m04-motion)
           fi
           python3 tools/audit_android_studio_boundary.py build/TARVOKA-debug.apk "${args[@]}"
+          python3 tools/a03_distribution_contract.py --apk build/TARVOKA-debug.apk --output build/TARVOKA-debug.a03.json
 
       - name: Verify manifest identity and create public build receipt
         shell: bash
@@ -231,6 +235,7 @@ jobs:
           name: TARVOKA-Android-debug-identity
           path: |
             build/TARVOKA-debug.identity.json
+            build/TARVOKA-debug.a03.json
             build/TARVOKA-debug.sfx.json
           if-no-files-found: error
           retention-days: 14
