@@ -103,11 +103,12 @@ class MatchService:
         directory = {"/v1/profile": "profile" if method == "GET" else "register",
                      "/v1/players/lookup": "lookup"}.get(target) if self.directory is not None else None
         room = ROOM_ROUTE.fullmatch(target) if self.rooms is not None else None
+        recover_room = self.rooms is not None and target == '/v1/rooms/active'
         room_action = None
         if room:
             room_action = ("list" if room[1] else (room[3] or "status") if room[2]
                            else "list" if method == "GET" else "create")
-        if not route and not invitation and not create and not inbox and not directory and not room:
+        if not route and not invitation and not create and not inbox and not directory and not room and not recover_room:
             return failure(404, "not_found")
         try:
             match = canonical_uuid(route[1]) if route else None
@@ -117,7 +118,7 @@ class MatchService:
             room_id = canonical_uuid(room[2]) if room and room[2] else None
         except ValueError:
             return failure(404, "not_found")
-        expected_method = "GET" if inbox or directory == "profile" or room_action in ("list","status") or (route and not route[2]) else "POST"
+        expected_method = "GET" if inbox or recover_room or directory == "profile" or room_action in ("list","status") or (route and not route[2]) else "POST"
         if method != expected_method:
             return failure(405, "method_not_allowed")
         if type(body) is not bytes or len(body) > MAX_BODY:
@@ -141,7 +142,9 @@ class MatchService:
             if method == "GET":
                 if body:
                     return failure(400, "invalid_request")
-                if room:
+                if recover_room:
+                    result = self.rooms.recover(actor)
+                elif room:
                     result = self.rooms.list(actor, room_after) if room_action == "list" else self.rooms.act(actor, room_id, "status", {})
                 elif directory:
                     result = self.directory.request(actor, directory, {})
