@@ -28,14 +28,14 @@ jobs:
           python3 - <<'PY'
           import json
           from pathlib import Path
-          expected = {"schema":1,"status":"ready","source_commit":"320a8beb6497d1d0681464f1e92d898e794ca316","source_tree":"555a07489e4d642148fbbae87fe01f80f86bace9"}
+          expected = {"schema":1,"status":"ready","source_commit":"77e13fab86ced0a23211cf57ba83bb06d9f20bd8","source_tree":"9b409049f6ac9971516a325fdfb730a7283fab61"}
           actual = json.loads(Path("qa/sfx-integrated-native-launch.json").read_text())
           if type(actual.get("schema")) is not int or actual != expected:
               raise SystemExit("Native QA launch receipt invalid or stale")
           PY
       - uses: actions/checkout@v4
         with:
-          ref: 320a8beb6497d1d0681464f1e92d898e794ca316
+          ref: 77e13fab86ced0a23211cf57ba83bb06d9f20bd8
           fetch-depth: 0
           sparse-checkout: ''
           persist-credentials: false
@@ -45,8 +45,8 @@ jobs:
           mkdir -p evidence
           git rev-parse HEAD > evidence/source-commit.txt
           git rev-parse HEAD^{tree} > evidence/source-tree.txt
-          test "$(cat evidence/source-commit.txt)" = "320a8beb6497d1d0681464f1e92d898e794ca316"
-          test "$(cat evidence/source-tree.txt)" = "555a07489e4d642148fbbae87fe01f80f86bace9"
+          test "$(cat evidence/source-commit.txt)" = "77e13fab86ced0a23211cf57ba83bb06d9f20bd8"
+          test "$(cat evidence/source-tree.txt)" = "9b409049f6ac9971516a325fdfb730a7283fab61"
           git merge-base --is-ancestor b24c4c41435103534de470ebf3cb578387591f3c HEAD
           git merge-base --is-ancestor de536492e7fe073f1568b8cc13bfec5853cecf6e HEAD
           git diff --exit-code b24c4c41435103534de470ebf3cb578387591f3c -- scripts/ui/A03LoiteringArtV1.gd scripts/ui/A03InspectionPlaybackV1.gd tests/test_a03_*.gd
@@ -70,6 +70,9 @@ jobs:
           PYTHONPATH=tools python3 -B -m unittest -v test_archive_sfx_web_candidate 2>&1 | tee evidence/web-archive-fixtures.log
           grep -E 'Ran 7 tests in' evidence/web-archive-fixtures.log
           grep -Fx 'OK' evidence/web-archive-fixtures.log
+          PYTHONPATH=tools python3 -B -m unittest -v test_patch_studio_sfx_overlay 2>&1 | tee evidence/visibility-overlay-fixtures.log
+          grep -E 'Ran 7 tests in' evidence/visibility-overlay-fixtures.log
+          grep -Fx 'OK' evidence/visibility-overlay-fixtures.log
           node --check tools/check_m06_studio.cjs
           node --check tools/naval_pause_audio.cjs
           node tools/check_m06_studio.cjs --self-test | tee evidence/m06-dispatch-fixtures.log
