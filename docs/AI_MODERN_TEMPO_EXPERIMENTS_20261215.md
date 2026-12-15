@@ -15,3 +15,22 @@ python3 -m unittest discover -s tools -p test_run_initiative_experiments.py
 python3 tools/run_initiative_experiments.py run --godot godot --ruleset modern --cohort fixed calibration --candidate baseline opening_3 modern_external_3 modern_external_4 modern_external_5 modern_external_6 modern_reply_3 modern_reply_4 modern_reply_5 modern_live_urgency --jobs 2 --out /tmp/modern-tempo
 ```
 A promising candidate requires a native authority implementation and a second full comparison with cap-aware AI, save and UI rules, before any promotion. No such product change is authorized yet. The previous selector excludes these new diagnostics by design; review new candidates in a separate predeclared selection plan after calibration. No Godot validation yet for this branch.
+
+## Fixed cohort complete; execute the predeclared calibration cohort
+CI 49630770824 / job 152850929122 PASS, source 3639637b03cbc19c0d8b8c495879d3f6abd34a47. Downloaded actual ZIP 16922769382: 160 rows, 160 resolved, 11,240 authoritative orders. All ten arms, 16 games each. Compared exact final state hashes with the native opening control. External cap 3 has a different initial state (no native opening field) but all 16 final hashes match native opening 3; this equivalence is observed in these fixed fixtures only.
+| Arm | Starter | Responder | Winner changes from native 3 |
+|---|---:|---:|---:|
+| baseline | 12 | 4 | 8 |
+| opening_3 | 4 | 12 | 0 |
+| external_3 | 4 | 12 | 0 |
+| external_4 | 4 | 12 | 4 |
+| external_5 | 4 | 12 | 8 |
+| external_6 | 10 | 6 | 6 |
+| reply_3 | 10 | 6 | 10 |
+| reply_4 | 4 | 12 | 4 |
+| reply_5 | 6 | 10 | 6 |
+| live_urgency | 4 | 12 | 4 |
+
+No monotonic relationship between first cap and wins. All alternatives need the already planned independent calibration cohort (same code SHA, four generated seeds). Execute all ten arms, no cherry picking; 160 additional games. The frozen reserve of the earlier 900-game experiment is excluded. These are external QA constraints, not native game rules.
+
+Predeclared follow-up decision before looking at this calibration result: compare external_4/5/6 and reply_3/4/5 against native opening_3 separately by cohort; require better overall initiative parity, no increase in censored games, no worsening in either cohort or fog stratum, no increase in fixed-physical-side pairs or worst template skew. Report external_3 and live_urgency as diagnostic controls. If any passes, evaluate native cap-aware implementation in a fresh branch with its own new held-out seeds; do not promote from external caps. If none passes, preserve current rules and record negative result. The strict selection rule follows the earlier selector's criteria; it is not a human balance certification.

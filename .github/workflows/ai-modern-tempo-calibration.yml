@@ -1,0 +1,32 @@
+name: AI modern tempo calibration
+on:
+  push:
+    branches: [ai/modern-tempo-experiments-20261215]
+    paths:
+      - '.github/workflows/ai-modern-tempo-calibration.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  calibration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 3639637b03cbc19c0d8b8c495879d3f6abd34a47
+      - name: Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Execute all ten predeclared generated-map arms
+        run: |
+          python3 tools/run_initiative_experiments.py run --godot /tmp/Godot_v4.3-stable_linux.x86_64 --ruleset modern --cohort calibration --candidate baseline opening_3 modern_external_3 modern_external_4 modern_external_5 modern_external_6 modern_reply_3 modern_reply_4 modern_reply_5 modern_live_urgency --jobs 2 --out /tmp/modern-tempo
+          cat /tmp/modern-tempo/summary.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: modern-tempo-calibration
+          path: /tmp/modern-tempo
