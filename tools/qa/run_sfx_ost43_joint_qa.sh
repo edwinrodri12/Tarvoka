@@ -101,7 +101,9 @@ new_profile() {
   profile=$(mktemp -d "$work/profile.XXXXXX") || return 1
   export HOME="$profile/home" XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$profile/config" XDG_CACHE_HOME="$profile/cache"
   mkdir -p "$HOME" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" || return 1
-  export TARVOKA_QA_USER_ROOT="$XDG_DATA_HOME" TARVOKA_QA_PROFILE="$profile"
+  export TARVOKA_QA_USER_ROOT="$XDG_DATA_HOME"
+  if [[ ${1:-} == test_mobile_safe_command_content ]]; then export TARVOKA_QA_PROFILE="$profile"; fi
+  return 0
 }
 strict_log() {
   local status
@@ -163,7 +165,7 @@ run_suite() {
   fi
   if [[ "$suite" == test_sfx_foundation_v1 ]]; then user_args=(-- --export-sfx); fi
   printf '%s\n' "$suite" >> "$out/attempted_suites.txt"
-  if ! new_profile; then
+  if ! new_profile "$suite"; then
     status=125
     reason=profile
   else
