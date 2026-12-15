@@ -10,6 +10,12 @@ const labels=['idle','move-active','move-paused','move-lod-paused','move-resumed
   'attack-active','attack-paused','attack-resumed','attack-complete',
   'impact-active','impact-paused','impact-resumed','impact-complete','wreck-active','wreck-complete','repair-idle'];
 const audible=new Set(['move-active','move-resumed','attack-active','impact-active','wreck-active']);
+function activePauseWindow(s,g){
+  const p=s?.playback;
+  return !!p&&s.actor===g.actor&&p.playback_id===g.id&&p.action===g.kind&&
+    p.playing===true&&p.paused===false&&Number.isFinite(p.progress)&&
+    p.progress>=g.threshold&&p.progress<.90;
+}
 function checkIdentity(identity,source,bundle){
   assert.match(source,/^[a-f0-9]{40}$/);
   assert.match(bundle,/^[a-f0-9]{64}$/);
@@ -187,6 +193,15 @@ function selfTest(){
   const complete={playback:{paused:false,playing:false,playback_id:2,completed_id:2}};
   const windows=Object.fromEntries(labels.map(l=>[l,{sha256:'c'.repeat(64),sample_count:12,signal_samples:audible.has(l)?3:0}]));
   checkIdentity(identity,source,bundle);checkHold(held,structuredClone(held));checkResume(held,resumed);checkComplete(complete,2);checkWindows(windows);
+  const guard={kind:'attack',id:2,actor:'A',threshold:.3};
+  const live={actor:'A',playback:{playing:true,paused:false,playback_id:2,action:'attack',progress:.4}};
+  assert(activePauseWindow(live,guard));
+  const pauseMutations=[
+    {...live,actor:'B'},...[
+      {playback_id:3},{action:'impact'},{playing:false},{paused:true},{progress:.9},{progress:.1}
+    ].map(p=>({...live,playback:{...live.playback,...p}}))
+  ];
+  for(const bad of pauseMutations)assert(!activePauseWindow(bad,guard));
   const cases=[
     ()=>checkIdentity({...identity,published:true},source,bundle),
     ()=>checkIdentity({...identity,files:{'index.pck':'d'.repeat(64)}},source,bundle),
@@ -198,7 +213,7 @@ function selfTest(){
     ()=>{const x={...windows};delete x['impact-resumed'];checkWindows(x);}
   ];
   for(const fn of cases)assert.throws(fn);
-  return {positive:6,negative:cases.length+traceSelfTest(),windows:labels.length};
+  return {positive:7,negative:cases.length+traceSelfTest()+pauseMutations.length,windows:labels.length};
 }
 async function main(){
   if(process.argv.includes('--self-test')){console.log('PASS A04 browser audio contract self-test',JSON.stringify(selfTest()));return;}
@@ -247,13 +262,19 @@ async function main(){
         const c=await page.locator('canvas').first().boundingBox();assert(c&&c.width&&c.height);
         return {x:c.x+c.width*(rect[0]+rect[2])/2,y:c.y+c.height*(rect[1]+rect[3])/2};
       }
-      async function click(action){
+      async function click(action,pauseGuard=null){
         for(let i=0;i<24;i++){
           const r=await receipt(),b=r?.buttons?.[action];assert(b,'missing real native button '+action);
+          if(pauseGuard)assert(activePauseWindow(r,pauseGuard),'A04 pause window expired before click '+action);
           const v=b.visible;
           if(v?.length===4&&v[2]-v[0]>.005&&v[3]-v[1]>.012){
-            const p=await point(v);await page.mouse.click(p.x,p.y);return;
+            const p=await point(v);
+            const hit=await page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.tagName||'',p);
+            assert.equal(hit,'CANVAS','native action is covered by HTML '+action);
+            if(pauseGuard)assert(activePauseWindow(await receipt(),pauseGuard),'A04 pause window expired during hit test '+action);
+            await page.mouse.click(p.x,p.y);return;
           }
+          assert(!pauseGuard,'A04 time-sensitive pause control no longer visible '+action);
           assert(r.scroll?.length===4&&b.full?.length===4,'unreachable '+action);
           const p=await point(r.scroll);await page.mouse.move(p.x,p.y);
           await page.mouse.wheel(0,b.full[1]<r.scroll[1]?-280:280);await page.waitForTimeout(150);
@@ -299,10 +320,14 @@ async function main(){
           await begin();await click('a04_'+kind);
           const started=await phase(kind,threshold);
           const id=started.playback.playback_id;
+          const guard={kind,id,actor:started.actor,threshold};
+          assert(activePauseWindow(started,guard),'A04 missing active pause window '+kind);
           await end(kind+'-active');
-          await click('a04_'+kind);
+          assert(activePauseWindow(nativeWindows[kind+'-active'].after,guard),'A04 capture exhausted active pause window '+kind);
+          await click('a04_'+kind,guard);
           const held=await wait(()=>window.__tarvokaA04Entry?.playback?.paused===true,'native pause');
           assert.equal(held.playback.playback_id,id);assert.equal(held.playback.action,kind);
+          assert.equal(held.actor,guard.actor);assert(held.playback.progress>=threshold&&held.playback.progress<.97,'A04 pause missed active interval '+kind);
           await quiet(kind+'-paused');checkHold(held,await receipt());
           let resumeFrom=held,lodProof=null;
           if(kind==='move'){
