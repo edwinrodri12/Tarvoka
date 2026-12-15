@@ -1,6 +1,7 @@
 extends SceneTree
 # Real Main and legitimately populated save slots, never a player's profile.
 const Prefs=preload("res://scripts/audio/AudioPreferencesV2.gd")
+const Director=preload("res://scripts/audio/AudioDirector.gd")
 const Legacy=preload("res://scripts/audio/AudioPreferences.gd")
 const Mixer=preload("res://scripts/audio/SfxMixerV1.gd")
 const Display=preload("res://scripts/ui/DisplayPreferences.gd")
@@ -139,7 +140,37 @@ func _run() -> void:
     await settle()
     check(panel!=null and panel._draft()==CHANGED,"recreated actual settings preserve audio")
     check(snapshot()==baseline and FileAccess.get_file_as_bytes(Prefs.PATH)==committed,"recreation preserves populated files byte for byte")
+    var bridge: Node=main.get_node_or_null("AudioBridge")
+    var director: Director=bridge.get("director") as Director if bridge!=null else null
+    if not check(director!=null and director.music!=null and director.music.is_inside_tree(),"actual scene-owned audio director"):
+        quit(1)
+        return
+    var last_context: String=director.context
+    var effects_before: int=director.effects_started
+    var opposite: String="battle" if last_context!="battle" else "menu"
+    # Same-frame retirement must reject new music/UI playback and profile writes.
     main.queue_free()
+    check(not director.set_context(opposite),"queued Main rejects music")
+    check(not director.play_effect("turn") and director.effects_started==effects_before,"queued Main rejects UI cue")
+    check(not director.set_preferences(INITIAL),"queued Main rejects preference write")
+    bridge._sync_context()
+    check(director.context==last_context,"queued bridge cannot change context")
     await settle()
+    # Exercise a genuinely detached, still-valid subtree, not just a freed owner.
+    var owner:=Node.new()
+    root.add_child(owner)
+    var detached:=Director.new()
+    owner.add_child(detached)
+    if not check(detached.music!=null and detached.set_context("menu"),"fresh live replacement owner"):
+        owner.free()
+        quit(1)
+        return
+    root.remove_child(owner)
+    check(is_instance_valid(detached) and not detached.is_inside_tree(),"valid detached director")
+    check(not detached.set_context("battle") and detached.context=="menu","detached owner rejects new music")
+    check(not detached.play_effect("turn"),"detached owner rejects new cue")
+    check(not detached.set_preferences(INITIAL),"detached owner rejects preference write")
+    owner.free()
+    check(snapshot()==baseline and FileAccess.get_file_as_bytes(Prefs.PATH)==committed,"retirement preserves all protected files")
     print("Populated audio state: checks=%d failures=%d populated=%d"%[checks,failures,populated])
     quit(1 if failures else 0)

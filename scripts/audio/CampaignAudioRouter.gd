@@ -31,14 +31,14 @@ func _on_node_added(node: Node) -> void:
 
 func _attach(reference: WeakRef) -> void:
     var scene: Node=reference.get_ref() as Node
-    if not is_instance_valid(scene) or not scene.is_inside_tree():
+    if not is_instance_valid(scene) or not scene.is_inside_tree() or scene.is_queued_for_deletion():
         return
     if get_tree().current_scene!=scene:
         # Actual scene changes may assign current_scene after insertion.
         # Retry once on the next frame; detached previews remain silent.
         await get_tree().process_frame
         scene=reference.get_ref() as Node
-    if not is_instance_valid(scene) or not scene.is_inside_tree() or get_tree().current_scene!=scene or chapter_number(scene.scene_file_path)==0:
+    if not is_instance_valid(scene) or not scene.is_inside_tree() or scene.is_queued_for_deletion() or get_tree().current_scene!=scene or chapter_number(scene.scene_file_path)==0:
         return
     if scene.has_node(NodePath(CHILD)):
         return

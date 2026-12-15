@@ -3,6 +3,7 @@ extends Node
 # Only the actual active Main scene binds; detached QA and the art viewer
 # never start background music or write an audio profile.
 const Director=preload("res://scripts/audio/AudioDirector.gd")
+const SfxPlayer=preload("res://scripts/audio/SfxPlayerV1.gd")
 var director: Director
 var board: Node
 var layout: Control
@@ -11,6 +12,8 @@ func _ready() -> void:
     call_deferred("_attach")
 
 func _attach() -> void:
+    if not SfxPlayer.tree_accepts_audio(self) or is_instance_valid(director):
+        return
     var host: Node=get_parent()
     if host==null or get_tree().current_scene!=host:
         return
@@ -31,15 +34,18 @@ func _attach() -> void:
     _queue_context()
 
 func _queue_context() -> void:
-    call_deferred("_sync_context")
+    if SfxPlayer.tree_accepts_audio(self):
+        call_deferred("_sync_context")
 
 func _sync_context() -> void:
-    if is_instance_valid(director) and is_instance_valid(layout):
+    if not SfxPlayer.tree_accepts_audio(self) or get_tree().current_scene!=get_parent():
+        return
+    if SfxPlayer.tree_accepts_audio(director) and SfxPlayer.tree_accepts_audio(layout):
         director.set_context("battle" if layout.visible else "menu")
 
 # Tactical move/attack/impact receipts belong exclusively to TouchBoard SFX.
 func _on_phase(side: int) -> void:
-    if not is_instance_valid(director) or not is_instance_valid(board) or not is_instance_valid(layout) or not layout.is_visible_in_tree():
+    if not SfxPlayer.tree_accepts_audio(self) or get_tree().current_scene!=get_parent() or not SfxPlayer.tree_accepts_audio(director) or not SfxPlayer.tree_accepts_audio(board) or not SfxPlayer.tree_accepts_audio(layout) or not layout.is_visible_in_tree():
         return
     if side in [0,1] and (not bool(board.get("ai_enabled")) or side==0):
         director.play_effect("turn")

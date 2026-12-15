@@ -3,6 +3,7 @@ class_name TarvokaAudioDirector
 
 const Prefs=preload("res://scripts/audio/AudioPreferencesV2.gd")
 const Mixer=preload("res://scripts/audio/SfxMixerV1.gd")
+const SfxPlayer=preload("res://scripts/audio/SfxPlayerV1.gd")
 const BUS_MASTER: StringName=&"TarvokaMaster"
 const BUS_MUSIC: StringName=&"TarvokaMusic"
 const BUS_EFFECTS: StringName=&"TarvokaEffects"
@@ -40,6 +41,7 @@ func _ready() -> void:
     music.name="Music"
     music.bus=BUS_MUSIC
     music.volume_db=-3.0
+    music.tree_exiting.connect(music.stop)
     add_child(music)
     for index in range(VOICES):
         var voice:=AudioStreamPlayer.new()
@@ -47,6 +49,7 @@ func _ready() -> void:
         voice.bus=BUS_EFFECTS
         voice.max_polyphony=1
         voice.volume_db=-6.0
+        voice.tree_exiting.connect(voice.stop)
         add_child(voice)
         effects.append(voice)
     _apply_mix()
@@ -71,7 +74,7 @@ func preferences() -> Dictionary:
     return _values.duplicate()
 
 func set_preferences(values: Dictionary) -> bool:
-    if not Mixer._combined_owned_by(self) or not Prefs.valid(values) or not Prefs.write(values,config_path):
+    if not SfxPlayer.tree_accepts_audio(self) or not Mixer._combined_owned_by(self) or not Prefs.valid(values) or not Prefs.write(values,config_path):
         return false
     _values=values.duplicate()
     profile_status="existing"
@@ -79,14 +82,14 @@ func set_preferences(values: Dictionary) -> bool:
     return true
 
 func _apply_mix() -> void:
-    if not Mixer._combined_owned_by(self):
+    if not SfxPlayer.tree_accepts_audio(self) or not Mixer._combined_owned_by(self):
         return
     _gain(BUS_MASTER,int(_values["master"]))
     _gain(BUS_MUSIC,int(_values["music"]))
     _gain(BUS_EFFECTS,int(_values["effects"]))
     if not Mixer.update_combined_mix(self,int(_values["effects"]),int(_values["ambience"]),_values["master"]==0):
         push_error("Cannot update combined audio session")
-    if music!=null:
+    if SfxPlayer.tree_accepts_audio(music):
         music.stream_paused=_paused or _values["master"]==0 or _values["music"]==0
     if _values["master"]==0 or _values["effects"]==0:
         _stop_effects()
@@ -108,7 +111,8 @@ func _clip(name_: String,loop: bool) -> AudioStreamWAV:
     return clip
 
 func set_context(next: String) -> bool:
-    if music==null or not MUSIC.has(next):
+    # Deferred visibility callbacks can outlive the scene and its child players.
+    if not SfxPlayer.tree_accepts_audio(self) or not SfxPlayer.tree_accepts_audio(music) or not Mixer._combined_owned_by(self) or not MUSIC.has(next):
         return false
     if context==next and music.playing:
         return true
@@ -124,10 +128,10 @@ func set_context(next: String) -> bool:
 
 # Bounded voices; never allocate an actor, sound or gameplay event on overflow.
 func play_effect(cue: String) -> bool:
-    if not Mixer._combined_owned_by(self) or cue not in EFFECTS or _paused or _values["master"]==0 or _values["effects"]==0:
+    if not SfxPlayer.tree_accepts_audio(self) or not Mixer._combined_owned_by(self) or cue not in EFFECTS or _paused or _values["master"]==0 or _values["effects"]==0:
         return false
     for voice in effects:
-        if not voice.playing:
+        if SfxPlayer.tree_accepts_audio(voice) and not voice.playing:
             var clip: AudioStreamWAV=_clip(cue,false)
             if clip==null:
                 return false
@@ -139,7 +143,8 @@ func play_effect(cue: String) -> bool:
 
 func _stop_effects() -> void:
     for voice in effects:
-        voice.stop()
+        if is_instance_valid(voice):
+            voice.stop()
 
 func set_suspended(value: bool) -> void:
     _paused=value
@@ -154,7 +159,7 @@ func _notification(what: int) -> void:
         set_suspended(false)
 
 func _exit_tree() -> void:
-    if music!=null:
+    if is_instance_valid(music):
         music.stop()
     _stop_effects()
     Mixer.unbind_combined_mix(self)
