@@ -29,6 +29,8 @@ var _crests: Array[TextureRect]=[]
 var _card: VBoxContainer
 var _fade: Tween
 var _scroll: ScrollContainer
+var _body: BoxContainer
+var _emblem_grid: GridContainer
 
 func _ready() -> void:
     theme=Chrome.create_theme()
@@ -51,7 +53,8 @@ func _ready() -> void:
     mark.size_flags_horizontal=Control.SIZE_EXPAND_FILL
     header.add_child(mark)
     _skip=_button(header,"OMITIR",close)
-    _skip.custom_minimum_size.x=90
+    _skip.custom_minimum_size.x=100
+    _skip.size_flags_horizontal=Control.SIZE_SHRINK_END
     _page_label=Label.new()
     _page_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
     _page_label.add_theme_color_override("font_color",Chrome.MUTED)
@@ -79,11 +82,18 @@ func _ready() -> void:
     _heading.add_theme_font_size_override("font_size",25)
     _heading.add_theme_color_override("font_color",Chrome.GOLD)
     _card.add_child(_heading)
+    _body=BoxContainer.new()
+    _body.vertical=true
+    _body.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+    _body.add_theme_constant_override("separation",16)
+    _card.add_child(_body)
     var emblem_grid:=GridContainer.new()
+    _emblem_grid=emblem_grid
+    emblem_grid.size_flags_horizontal=Control.SIZE_EXPAND_FILL
     emblem_grid.columns=4
     emblem_grid.add_theme_constant_override("h_separation",6)
     emblem_grid.add_theme_constant_override("v_separation",6)
-    _card.add_child(emblem_grid)
+    _body.add_child(emblem_grid)
     for i in range(Style.FACTIONS.size()):
         var crest:=TextureRect.new()
         crest.texture=Style.emblem_texture(i)
@@ -100,7 +110,11 @@ func _ready() -> void:
     _copy.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
     _copy.add_theme_font_size_override("font_size",18)
     _copy.add_theme_color_override("font_color",Chrome.TEXT)
-    _card.add_child(_copy)
+    _copy.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+    _copy.size_flags_stretch_ratio=1.2
+    _copy.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+    _body.add_child(_copy)
+    _body.move_child(_copy,0)
     var actions:=HBoxContainer.new()
     actions.add_theme_constant_override("separation",6)
     column.add_child(actions)
@@ -108,8 +122,25 @@ func _ready() -> void:
     _pause=_button(actions,"PAUSAR",toggle_playback)
     _next=_button(actions,"SIGUIENTE",next_page)
     Chrome.emphasize(_next,"primary")
+    resized.connect(_reflow)
+    call_deferred("_reflow")
     hide()
     set_process(false)
+
+func _reflow() -> void:
+    if not is_instance_valid(_body):
+        return
+    var wide: bool=size.x>size.y*1.15
+    var compact: bool=wide and size.y<=480.0
+    _body.vertical=not wide
+    _heading.add_theme_font_size_override("font_size",21 if compact else 29)
+    _copy.add_theme_font_size_override("font_size",16 if compact else (22 if wide else 18))
+    _copy.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT if wide else HORIZONTAL_ALIGNMENT_CENTER
+    _card.add_theme_constant_override("separation",8 if compact else 15)
+    _body.add_theme_constant_override("separation",12 if compact else 22)
+    _emblem_grid.columns=4
+    for crest in _crests:
+        crest.custom_minimum_size=Vector2(38,42 if compact else (100 if wide else 72))
 
 func _button(parent: Node,label: String,callback: Callable) -> Button:
     var button:=Button.new()
@@ -124,6 +155,7 @@ func open() -> void:
     elapsed=0.0
     _playing=true
     show()
+    _reflow()
     _show_page(0,false)
     set_process(true)
     _next.grab_focus()

@@ -48,6 +48,7 @@ func _run() -> void:
                 check(button.size.y>=44.0,"touch target "+str(dimensions))
             check(not panel._copy.text.is_empty() and panel._copy.autowrap_mode!=TextServer.AUTOWRAP_OFF,"readable text")
             check(panel._scroll.size.y>0.0 and panel._scroll.size.x>0.0,"scroll viewport")
+            check(panel._scroll.get_global_rect().grow(1.0).encloses(panel._copy.get_global_rect()),"entire narrative visible without scrolling "+str(dimensions)+" page "+str(i))
     panel.close()
     check(closed_count==1,"close emits once")
     panel.close()
