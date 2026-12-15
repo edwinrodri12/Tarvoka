@@ -1,0 +1,169 @@
+name: TARVOKA converged 3D mobile audio native composition
+on:
+  push:
+    branches: [qa/audit-a03-combined-3d-preview-20261215]
+    paths: [qa/launch-a03-converged-3d.json]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Bind exact combined source and install verified Godot
+        run: |
+          set -euo pipefail
+          source=b92b4843cd7f6274c869a0a66f8b9d440899bd69
+          tree=9501b00672fd19544300e06f73e03a74881f237c
+          test "$(git rev-parse "$source^{tree}")" = "$tree"
+          test "$(git diff --name-only "$source" HEAD)" = "$(printf '%s\n' '.github/workflows/audit-a03-converged-3d.yml' 'qa/launch-a03-converged-3d.json' | sort)"
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p=Path("qa/launch-a03-converged-3d.json")
+          expected={"schema":1,"source_commit":"b92b4843cd7f6274c869a0a66f8b9d440899bd69","source_tree":"9501b00672fd19544300e06f73e03a74881f237c","owner_3d":"dbe695f2a1095522d4b47295b8f22e53398f94ce"}
+          if json.loads(p.read_text())!=expected:
+              raise SystemExit("Invalid convergence launch marker")
+          PY
+          test "$(git hash-object scripts/ui/Battle3DMapView.gd)" = e26f41cb382523f637c0916f77c29e1f7a580855
+          test "$(git hash-object scripts/ui/BattleTerrain3D.gd)" = f696025b9685ab56f8f641348939010f19cb9e01
+          test "$(git hash-object scripts/ui/SettingsHomeScreen.gd)" = 0a6b4ff8832bdaa56e286c89f6d5d68b433f7c4d
+          test "$(git hash-object export_presets.cfg)" = 983035564ac466a034606bbe7bd20c3951f540e9
+          test "$(git hash-object tests/test_a03_loitering_art_v1.gd)" = f1d21903f8dec31178b29b99453ee1fdfd76c89e
+          git merge-base --is-ancestor dbe695f2a1095522d4b47295b8f22e53398f94ce "$source"
+          test "$(git hash-object scripts/ui/Main.gd)" = e672c601050fc3bf82a1321978f618abf449cbff
+          test "$(git hash-object scripts/ui/CommandMenu.gd)" = 8796611502465e6c30cb51c824f8ec07c33c122b
+          test "$(git hash-object tests/test_3d_quality_audio_scope.gd)" = f47732701e450b0d30e7c5065a449d18aeed6c7d
+          test "$(git hash-object tests/test_android_active_battle_reference.gd)" = 99879b0cc533bcb3be4af5356d5e3953131017d8
+          test "$(git hash-object tests/test_android_pending_order_reference.gd)" = 7f179f60f689f2c5d3ace08d57fce1f0070f34c2
+          d="$RUNNER_TEMP/combined-native-evidence"
+          mkdir -p "$d"
+          printf '%s\n' "$source" > "$d/source_commit.txt"
+          printf '%s\n' "$tree" > "$d/source_tree.txt"
+          git rev-parse HEAD > "$d/harness_commit.txt"
+          git ls-tree -r "$source" > "$d/source-tree-inventory.txt"
+          cd "$RUNNER_TEMP"
+          base=https://github.com/godotengine/godot-builds/releases/download/4.3-stable
+          curl -fsSL --retry 3 "$base/SHA512-SUMS.txt" -o SHA512-SUMS.txt
+          name=Godot_v4.3-stable_linux.x86_64.zip
+          curl -fsSL --retry 3 "$base/$name" -o "$name"
+          awk -v n="$name" '$2==n || $2=="*"n {print $1"  "n}' SHA512-SUMS.txt | sha512sum -c -
+          unzip -q "$name"
+          chmod +x Godot_v4.3-stable_linux.x86_64
+          ./Godot_v4.3-stable_linux.x86_64 --headless --version | tee "$d/engine-version.txt" | grep -F 4.3.stable.official.77dcf97d8
+          command -v xvfb-run
+      - name: Import and bake exact combined resources
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/combined-native-evidence"
+          engine="$RUNNER_TEMP/Godot_v4.3-stable_linux.x86_64"
+          export XDG_DATA_HOME="$RUNNER_TEMP/combined-import-data"
+          mkdir -p "$XDG_DATA_HOME"
+          timeout 300 "$engine" --headless --path . --editor --import --quit 2>&1 | tee "$d/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$d/import.log"; then exit 1; fi
+          timeout 180 "$engine" --headless --path . --script res://tools/bake_sfx_bank.gd 2>&1 | tee "$d/bake.log"
+          grep -Fx 'PASS SFX baked resources: 67 cues, 18 loops, 3352912 PCM bytes' "$d/bake.log"
+          timeout 120 "$engine" --headless --path . --script res://tools/export_unit_atlas.gd 2>&1 | tee "$d/atlas.log"
+          grep -E '^PASS TARVOKA atlas 32 x 4 = 128 real raster frames at \(768, 1536\); sha256 [0-9a-f]{64}$' "$d/atlas.log"
+          timeout 300 "$engine" --headless --path . --editor --import --quit 2>&1 | tee "$d/reimport.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$d"/*.log; then exit 1; fi
+          git diff --exit-code
+      - name: Exercise combined native gameplay, audio and mobile UI
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/combined-native-evidence"
+          engine="$RUNNER_TEMP/Godot_v4.3-stable_linux.x86_64"
+          export LIBGL_ALWAYS_SOFTWARE=1
+          export TARVOKA_QA_SOURCE=b92b4843cd7f6274c869a0a66f8b9d440899bd69
+          export TARVOKA_BATTLE_REFERENCE="$d/android-active-3d.json"
+          export TARVOKA_PENDING_REFERENCE="$d/android-pending-3d.json"
+          export TARVOKA_C02_RENDER_DIR="$d/c02-render"
+          mkdir -p "$TARVOKA_C02_RENDER_DIR"
+          failures=0
+          run() {
+            local test="$1" pattern="$2" mode="${3:-headless}"
+            local log="$d/$test.log"
+            local -a prefix=()
+            if [[ "$mode" = gl_compatibility ]]; then prefix=(xvfb-run -a); fi
+            if "${prefix[@]}" python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 180 --renderer "$mode" "tests/$test.gd" 2>&1 | tee "$log" && [[ "$(grep -Exc "$pattern" "$log" || true)" = 1 ]]; then
+              printf 'PASS\t%s\n' "$test" >> "$d/results.tsv"
+            else
+              printf 'FAIL\t%s\n' "$test" >> "$d/results.tsv"
+              failures=$((failures+1))
+            fi
+          }
+          run test_a03_loitering_art_v1 'PASS A03 NATIVE ART: 27 variants, 22 structure meshes, 28 real GL frames' gl_compatibility
+          run test_audio_settings_safe_area_composition 'PASS 28 audio controls across four safe samples; draft retention, single commit, failed save rollback and unchanged battle'
+          run test_sfx_unified_actual_main 'Unified actual Main: checks=[1-9][0-9]* failures=0'
+          run test_sfx_baked_bank 'SFX baked bank: 67 cues, 18 loops, 3352912 PCM bytes, failures=0'
+          run test_sfx_foundation_v1 'SFX bank: 67 cues, [1-9][0-9]* profiles, [1-9][0-9]* PCM bytes, failures=0'
+          run test_sfx_mix_headroom 'SFX headroom: failures=0'
+          run test_sfx_live_battle 'SFX live battle: failures=0'
+          run test_sfx_m02_tactical 'M02 SFX tactical: failures=0'
+          run test_sfx_a08_payload 'A08 SFX payload: failures=0'
+          run test_mobile_safe_viewport_rebase 'PASS real HUD viewport resize recovers native measurements without changing battle or saves'
+          run test_mobile_safe_menu_content 'PASS safe menu geometry is idempotent, rejects invalid bounds, restores styles and leaves battle authority unchanged'
+          run test_mobile_safe_embedded_dialogs 'PASS embedded dialog geometry does not change battle or saved profile authority'
+          run test_mobile_safe_inspection_layout 'PASS live 3D inspection cards and camera shortcuts fit safe rect without resizing map or changing battle'
+          run test_official_brand_menus 'PASS official brand home and save selection: fictional planet icon, functional routes, live scenario preview and safe slots'
+          run test_a03_confirmed_actions 'PASS A03 CONFIRMED PUBLIC ACTIONS AND LIVE MAP'
+          run test_m06_mixed_naval 'PASS MIXED NAVAL: M02/M06 real orders, independent controllers, fog, wreck ownership and cleanup' gl_compatibility
+          run test_3d_quality_audio_scope 'PASS 3D quality switches preserve live audio scope; detached high-quality preview releases authority and tactical state stays unchanged' gl_compatibility
+          run test_live_battle_four_biomes_v20 'PASS TARVOKA_3D_FOUR_BIOMES_V20: 4 true mesh biomes, 10x8/24x18/40x30, fog secrecy, 3D mobile battle controls, main save, bounded GPU resources' gl_compatibility
+          run test_m04_confirmed_motion_v1 'PASS M04 confirmed motion: authoritative moves, incoming/outgoing effects, defeat, forged receipts and fog' gl_compatibility
+          run test_m08_confirmed_motion_v1 'PASS M08 confirmed motion: authoritative moves, one-way consumption, defeat, forged receipts and fog' gl_compatibility
+          run test_campaign_c02_render 'PASS C02 OpenGL render: two landscape sizes, 12 screenshots, fixed controls, unknown-cell privacy and real extraction' gl_compatibility
+          run test_playable_campaign_ui 'Playable Campaign C01: UI, turn bridge, dialogue, victory and isolated save PASS\.'
+          run test_android_active_battle_reference 'PASS active battle reference: real controls, three legal turns, manual and automatic save parity' gl_compatibility
+          run test_android_pending_order_reference 'PASS pending order reference: cancellation, two real moves, uncommitted cold reset and save parity' gl_compatibility
+          cat "$d/results.tsv"
+          test "$(wc -l < "$d/results.tsv")" -eq 24
+          test "$(cut -f2 "$d/results.tsv" | sort -u | wc -l)" -eq 24
+          test -s build/qa/a03-v1/receipt.json
+          python3 - <<'PY'
+          import hashlib,json,os
+          from pathlib import Path
+          root=Path("build/qa/a03-v1");r=json.loads((root/"receipt.json").read_text())
+          if r["source_commit"]!=os.environ["TARVOKA_QA_SOURCE"] or r["failures"]!=0 or r["variants"]!=27 or len(r["frames"])!=28 or r["artistic_approval"] is not False:
+              raise SystemExit("Incomplete corrected A03 evidence")
+          for tag,row in r["frames"].items():
+              if hashlib.sha256((root/(tag+".png")).read_bytes()).hexdigest()!=row["png_sha256"]:
+                  raise SystemExit("A03 capture digest mismatch "+tag)
+          PY
+          python3 - <<'PY'
+          import json,os,math
+          from pathlib import Path
+          for env,states in (("TARVOKA_BATTLE_REFERENCE",("initial","after_first","after_second","after_third")),("TARVOKA_PENDING_REFERENCE",("baseline","after_a","after_b"))):
+              r=json.loads(Path(os.environ[env]).read_text())
+              if r.get("schema")!=1 or r.get("battle_view")!="3d" or r.get("canvas")!=[1520,720] or r.get("physical")!=[2280,1080]:
+                  raise SystemExit("Incorrect 3D Android reference: "+env)
+              points=r.get("points")
+              if not isinstance(points,dict) or not points:
+                  raise SystemExit("Missing controls: "+env)
+              for tag,p in points.items():
+                  if not isinstance(p,list) or len(p)!=2 or any(type(x) not in (int,float) or not math.isfinite(x) or not 0<=x<=1 for x in p):
+                      raise SystemExit("Invalid control "+tag)
+              values=[r.get(k) for k in states]
+              if any(not isinstance(x,dict) or not x for x in values) or len({json.dumps(x,sort_keys=True) for x in values})!=len(values):
+                  raise SystemExit("Missing or repeated battle states: "+env)
+          frames=list(Path(os.environ["TARVOKA_C02_RENDER_DIR"]).glob("*.png"))
+          if len(frames)!=12 or any(x.stat().st_size<=8 or x.open("rb").read(8)!=b"\x89PNG\r\n\x1a\n" for x in frames):
+              raise SystemExit("C02 render evidence missing")
+          PY
+          test -s artifacts/tarvoka_biomes_v20_delta_in_battle.png
+          test "$failures" -eq 0
+          git diff --exit-code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a03-converged-3d-mobile-audio-native-composition
+          path: |
+            ${{ runner.temp }}/combined-native-evidence/
+            build/qa/a03-v1/
+            artifacts/tarvoka_biomes_v20_delta_in_battle.png
+          if-no-files-found: error
+          retention-days: 14
