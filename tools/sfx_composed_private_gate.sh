@@ -22,7 +22,7 @@ case "${1:-}" in
       cp "$src/tests/$f" "/tmp/$f"
       cmp "$src/tests/$f" "/tmp/$f"
     done
-    sha256sum /tmp/test_sfx_naval_studio_pause.gd > /tmp/tarvoka-sfx-evidence/naval-pause-test.sha256
+    sha256sum /tmp/test_sfx_naval_studio_pause.gd /tmp/test_sfx_shared_naval_studio.gd > /tmp/tarvoka-sfx-evidence/naval-pause-test.sha256
     cp "$src/tests/test_sfx_m02_studio.gd" /tmp/tarvoka-sfx-m02-studio.gd
     sha256sum /tmp/tarvoka-sfx-m02-studio.gd > /tmp/tarvoka-sfx-evidence/m02-test-sha256.txt
     for p in tools/bake_sfx_bank.gd tools/audit_sfx_pack.py tools/test_audit_sfx_pack.py tests/test_sfx_baked_bank.gd docs/sfx_pcm_v32_reference.json; do
@@ -66,7 +66,11 @@ case "${1:-}" in
     ;;
   native)
     (cd "$d" && sha256sum -c SHA256SUMS)
+    sha256sum -c /tmp/tarvoka-sfx-evidence/naval-pause-test.sha256
     bash "$d/shared_audio_pages_gate.sh" native
+    sha256sum -c /tmp/tarvoka-sfx-evidence/naval-pause-test.sha256
+    cmp /tmp/test_sfx_shared_naval_studio.gd tests/test_sfx_shared_naval_studio.gd
+    grep -Fx 'Shared Studio unavailable preview: 9 checks, zero failures' /tmp/studio-pages-sfx-shared_naval.log
     # Require the actual assembled host test with audio, not only visual proof.
     sha256sum -c /tmp/tarvoka-sfx-evidence/source-sha256.txt
     grep -Fx 'PASS M08 SHARED AUDIO: exact motor continuity, native tabs and role retirement, desktop/mobile, owner cleanup' build/qa/m08-shared/native.log
@@ -77,6 +81,7 @@ case "${1:-}" in
     mkdir -p "$XDG_DATA_HOME"
     timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_sfx_m08_preview.gd 2>&1 | tee /tmp/studio-pages-sfx-m08-preview.log
     grep -Fx 'M08 preview SFX: checks=53 failures=0' /tmp/studio-pages-sfx-m08-preview.log
+    grep -Fx 'M08 unavailable preview: 9 checks, zero failures' /tmp/studio-pages-sfx-m08-preview.log
     if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed|ObjectDB instances leaked|resources still in use' /tmp/studio-pages-sfx-m08-preview.log; then exit 1; fi
     cp build/qa/m08-shared/native.log /tmp/tarvoka-sfx-evidence/m08-shared-native.log
     EXPECTED_SOURCE="$SFX_QA_SOURCE" bash "$d/sfx_a06_m04_pages_gate.sh" native
