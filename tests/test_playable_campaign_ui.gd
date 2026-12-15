@@ -42,6 +42,37 @@ func _test_native_gestures(screen: Control) -> void:
     var record: Callable = func(value: Vector2i): picks.append(value)
     view.cell_pressed.connect(record)
     var before: Dictionary = screen.board.state.duplicate(true)
+    var start_focus: Vector3 = view.focus
+    var start_zoom: float = view.zoom_factor
+    for value in [NAN,INF,-1.0,0.0]:
+        view.set_zoom_factor(value)
+    view._pan_by(Vector2(NAN,0))
+    var wheel := InputEventMouseButton.new()
+    wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+    wheel.position = point
+    wheel.pressed = true
+    wheel.canceled = true
+    view._on_input(wheel)
+    assert(view.focus==start_focus and view.zoom_factor==start_zoom)
+    _touch_native(view,0,point,true)
+    var substitute := Camera3D.new()
+    view.preview.add_child(substitute)
+    substitute.make_current()
+    assert(view.pick_cell(point)==Vector2i(-1,-1))
+    view.set_zoom_factor(2.0)
+    view._pan_by(Vector2(50,0))
+    _touch_native(view,0,point,false)
+    assert(view._touch_points.is_empty() and picks.is_empty())
+    view.camera.make_current()
+    substitute.free()
+    assert(view.pick_cell(point)==cell)
+    _touch_native(view,0,point,true)
+    assert(view._touch_points.size()==1)
+    view._last_input_extent=Vector2.ZERO
+    view._resize_target()
+    _touch_native(view,0,point,false)
+    assert(view._touch_points.is_empty() and picks.is_empty())
+    assert(view.focus==start_focus and view.zoom_factor==start_zoom)
     _touch_native(view,0,point,true)
     _touch_native(view,0,point,false,true)
     assert(picks.is_empty())
