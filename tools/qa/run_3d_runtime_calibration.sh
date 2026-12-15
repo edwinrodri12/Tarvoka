@@ -8,6 +8,11 @@ if [[ $# != 3 ]]; then
     exit 2
 fi
 mode="$1"
+trial="${TARVOKA_TRIAL:-pending}"
+case "$trial" in
+    pending|active) ;;
+    *) echo "Unknown calibration trial: $trial" >&2; exit 2 ;;
+esac
 d="$(realpath "$2")"
 legacy="$(realpath "$3")"
 h="$(cd "$(dirname "$0")" && pwd)"
@@ -28,10 +33,18 @@ case "$mode" in
         trap 'code=$?; printf "%s\n" "$code" > "$d/device/driver-exit.txt"; if ((code != 0)); then adb logcat -d -t 500 > "$d/device/failure-logcat.txt" 2>&1 || true; fi' EXIT
         adb get-state | tr -d '\r' | tee "$d/device/adb-state.txt" | grep -Fx device
         adb shell getprop sys.boot_completed | tr -d '\r' | tee "$d/device/boot.txt" | grep -Fx 1
-        python3 "$h/collect_android_3d_calibration.py" "${args[@]}" --out "$d/android" 2>&1 | tee "$d/device/calibration.log"
+        if [[ "$trial" == active ]]; then
+            python3 "$h/collect_android_3d_active.py" collect "${args[@]}" --native-archive "$d/native.zip" --out "$d/android" 2>&1 | tee "$d/device/calibration.log"
+        else
+            python3 "$h/collect_android_3d_calibration.py" "${args[@]}" --out "$d/android" 2>&1 | tee "$d/device/calibration.log"
+        fi
         ;;
     replay)
-        python3 "$h/audit_3d_runtime_calibration.py" "${args[@]}" --root "$d/android" | tee "$d/calibration-replay.json"
+        if [[ "$trial" == active ]]; then
+            python3 "$h/collect_android_3d_active.py" replay "${args[@]}" --native-archive "$d/native.zip" --out "$d/android" | tee "$d/calibration-replay.json"
+        else
+            python3 "$h/audit_3d_runtime_calibration.py" "${args[@]}" --root "$d/android" | tee "$d/calibration-replay.json"
+        fi
         ;;
     *) echo "Unknown calibration mode: $mode" >&2; exit 2 ;;
 esac

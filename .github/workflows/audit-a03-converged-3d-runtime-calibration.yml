@@ -1,4 +1,4 @@
-name: TARVOKA 3D API36 pending-order calibration only
+name: TARVOKA 3D API36 pending and active calibration only
 on:
   push:
     branches: [qa/audit-converged-3d-runtime-20261215]
@@ -13,6 +13,13 @@ jobs:
   calibration:
     runs-on: ubuntu-22.04
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        trial: [pending, active]
+    env:
+      TARVOKA_TRIAL: ${{ matrix.trial }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -21,8 +28,8 @@ jobs:
       - name: Verify exact harness and offline tests
         run: |
           set -euo pipefail
-          source=2a27220372c6179440998218b7fa7d70320261d0
-          tree=720a5aecc26d78d54f8d46a33b30783e8f7b4ccb
+          source=545b35ab4ff8cd18870900bd0ac72e43927e4be6
+          tree=83b1f985b9643ff645684f0320d1f74fce3f1c83
           test "$(git rev-parse "$source^{tree}")" = "$tree"
           test "$(git diff --name-only "$source" HEAD | sort)" = "$(printf '%s\n' .github/workflows/audit-a03-converged-3d-runtime-calibration.yml qa/launch-a03-converged-3d-runtime-calibration.json tools/qa/run_3d_runtime_calibration.sh | sort)"
           test "$(git hash-object tools/qa/admit_3d_api36_runtime.py)" = 3121537a61a68e3c51aeea081432868814329c16
@@ -31,11 +38,17 @@ jobs:
           test "$(git hash-object tools/qa/test_collect_android_3d_calibration.py)" = 58967d9be8f446c2cb7b94cdd1b151628652e841
           test "$(git hash-object tools/qa/audit_3d_runtime_calibration.py)" = 574c5ff397d32bba87fa2b952641e041bd46b5fa
           test "$(git hash-object tools/qa/test_audit_3d_runtime_calibration.py)" = bd74e7316a4f0617dfe8d3115c35953473768f76
-          test "$(git hash-object tools/qa/run_3d_runtime_calibration.sh)" = a36e4f99be13e74b26fee1f193f74d67497055e8
+          test "$(git hash-object tools/qa/active_lifecycle_contract.py)" = 9124e9007de76513baa27af6ea1537c23e8f154c
+          test "$(git hash-object tools/qa/test_active_lifecycle_contract.py)" = 590157e35eb31202adb4aa2996c46a93fc31c974
+          test "$(git hash-object tools/qa/active_command_guard.py)" = 43b9cec7d0ef05c9f4e0b655a1241e65e1433258
+          test "$(git hash-object tools/qa/test_active_command_guard.py)" = 414a562eebd387a2da0977cb7fefabcc8dd998bf
+          test "$(git hash-object tools/qa/collect_android_3d_active.py)" = b4334536f582495649c88b37151c5d72a3f72288
+          test "$(git hash-object tools/qa/test_collect_android_3d_active.py)" = 180d15212df3adc5b4951b5e782eda4d2b8d539d
+          test "$(git hash-object tools/qa/run_3d_runtime_calibration.sh)" = 187aaf067241fc3ee2334fa8117d5d5c849933fa
           python3 -m pip install Pillow==11.3.0
           bash -n tools/qa/run_3d_runtime_calibration.sh
-          (cd tools/qa && python3 -m unittest test_admit_3d_api36_runtime test_collect_android_3d_calibration test_audit_3d_runtime_calibration)
-          (cd tools/qa && python3 -O -m unittest test_admit_3d_api36_runtime test_collect_android_3d_calibration test_audit_3d_runtime_calibration)
+          (cd tools/qa && python3 -m unittest test_admit_3d_api36_runtime test_collect_android_3d_calibration test_audit_3d_runtime_calibration test_active_lifecycle_contract test_active_command_guard test_collect_android_3d_active)
+          (cd tools/qa && python3 -O -m unittest test_admit_3d_api36_runtime test_collect_android_3d_calibration test_audit_3d_runtime_calibration test_active_lifecycle_contract test_active_command_guard test_collect_android_3d_active)
           git worktree add --detach "$RUNNER_TEMP/legacy-harness" 444ce076acd88b087918b6bdac55a3108fcba1e6
           test "$(git -C "$RUNNER_TEMP/legacy-harness" rev-parse HEAD)" = 444ce076acd88b087918b6bdac55a3108fcba1e6
           test -z "$(git -C "$RUNNER_TEMP/legacy-harness" status --porcelain --untracked-files=all)"
@@ -86,6 +99,18 @@ jobs:
           result=a.admit(d/'build.zip',archive_sha256=m['archive_sha256'],archive_size=m['archive_size'],build_harness=head)
           (d/'runtime-input.json').write_text(json.dumps(dict(m,build_job=job['id'],build_attempt=r['run_attempt']),indent=2,sort_keys=True)+'\n')
           (d/'admission.json').write_text(json.dumps(result,indent=2,sort_keys=True)+'\n')
+          trial=os.environ['TARVOKA_TRIAL']
+          need(trial in ('pending','active'),'Wrong calibration trial')
+          if trial=='active':
+              n=result['native_upstream']
+              native=gh('runs/'+str(n['run_id']))
+              need(native['id']==a.NATIVE_RUN and native['head_sha']==a.NATIVE_HEAD and native['repository']['id']==r['repository']['id'] and native['status']=='completed' and native['conclusion']=='success','Native capture run not approved')
+              meta=gh('artifacts/'+str(n['artifact_id']))
+              need(meta['id']==n['artifact_id'] and meta['name']=='a03-converged-3d-back-safe-native-composition' and meta['expired'] is False and meta['workflow_run']['id']==a.NATIVE_RUN and meta['workflow_run']['head_sha']==a.NATIVE_HEAD and meta['workflow_run']['repository_id']==r['repository']['id'],'Wrong native capture artifact')
+              need(meta['digest']==n['digest'] and meta['size_in_bytes']==n['size'],'Native capture identity mismatch')
+              with (d/'native.zip').open('xb') as f:
+                  subprocess.check_call(['gh','api','repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/artifacts/'+str(n['artifact_id'])+'/zip'],stdout=f)
+              need((d/'native.zip').stat().st_size==n['size'] and 'sha256:'+a.file_sha(d/'native.zip')==n['digest'],'Native capture bytes mismatch')
           PY
       - name: Collect actual emulator calibration without 2D visual acceptance
         uses: reactivecircus/android-emulator-runner@v2
@@ -106,15 +131,22 @@ jobs:
           set -euo pipefail
           bash tools/qa/run_3d_runtime_calibration.sh replay "$RUNNER_TEMP/converged-runtime" "$RUNNER_TEMP/legacy-harness"
           python3 - "$RUNNER_TEMP/converged-runtime/calibration-replay.json" <<'PY'
-          import json,sys
+          import json,os,sys
           r=json.load(open(sys.argv[1]))
-          if r['status']!='CALIBRATION_REPLAYED_NOT_CERTIFIED' or len(r['actions'])!=14 or any(r[k] is not False for k in ('runtime_approved','visual_approved','physical_device_approved','production_approved')):
+          trial=os.environ['TARVOKA_TRIAL']
+          if trial=='pending':
+              ok=r['status']=='CALIBRATION_REPLAYED_NOT_CERTIFIED' and len(r['actions'])==14
+          elif trial=='active':
+              ok=r['status']=='ACTIVE_CALIBRATION_REPLAYED_NOT_CERTIFIED' and r['actions']==8 and r['captures']==19
+          else:
+              ok=False
+          if not ok or any(r[k] is not False for k in ('runtime_approved','visual_approved','physical_device_approved','production_approved')):
               raise SystemExit('Calibration scope mismatch')
           PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: a03-converged-3d-api36-calibration-evidence-not-certified
+          name: a03-converged-3d-api36-${{ matrix.trial }}-calibration-evidence-not-certified
           path: |
             ${{ runner.temp }}/converged-runtime/runtime-input.json
             ${{ runner.temp }}/converged-runtime/admission.json
