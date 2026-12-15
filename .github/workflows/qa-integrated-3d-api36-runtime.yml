@@ -1,0 +1,122 @@
+name: TARVOKA integrated 3D API36 isolated runtime calibration
+on:
+  push:
+    branches: [qa/3d-sfx-ost43-api36-20261215]
+    paths: [qa/launch-integrated-3d-api36-runtime.json]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: integrated-3d-api36-runtime
+  cancel-in-progress: false
+jobs:
+  calibration:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [active, pending]
+    env:
+      TRIAL: ${{ matrix.trial }}
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: harness
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 444ce076acd88b087918b6bdac55a3108fcba1e6
+          path: legacy
+          persist-credentials: false
+      - name: Offline contracts and immutable runtime input
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd harness
+          python3 -m pip install Pillow==11.3.0
+          for name in test_validate_api36_lab_prerequisite test_admit_integrated_api36_runtime test_command_geometry test_collect_android_3d_active test_active_lifecycle_contract test_active_command_guard test_android_3d_metrics test_collect_android_3d_calibration test_audit_3d_runtime_calibration; do
+            python3 -B "tools/qa/$name.py"
+            python3 -OB "tools/qa/$name.py"
+          done
+          test "$(git -C ../legacy rev-parse HEAD)" = 444ce076acd88b087918b6bdac55a3108fcba1e6
+          test -z "$(git -C ../legacy status --porcelain --untracked-files=all)"
+          d="$RUNNER_TEMP/integrated-runtime"
+          mkdir -p "$d"
+          export INPUT_DIR="$d"
+          python3 - <<'PY'
+          import json,os,subprocess,sys,tempfile
+          from pathlib import Path
+          sys.path.insert(0,'tools/qa')
+          import validate_api36_lab_prerequisite as upstream
+          import admit_integrated_api36_runtime as gate
+          d=Path(os.environ['INPUT_DIR'])
+          launch=upstream.parse(Path('qa/launch-integrated-3d-api36-runtime.json').read_bytes())
+          upstream.need(set(launch)=={'schema','source_commit','source_tree','build_run','build_head','scope'} and launch['schema']==1 and launch['source_commit']==upstream.SOURCE and launch['source_tree']==upstream.TREE and launch['scope']=='disposable_x86_api36_runtime_calibration_only','Wrong runtime launch')
+          run_id,head=launch['build_run'],launch['build_head']
+          def gh(route):
+              return subprocess.check_output(['gh','api','repos/'+upstream.REPO+'/actions/'+route])
+          for key,route in [('run',f'runs/{run_id}'),('jobs',f'runs/{run_id}/jobs?filter=latest&per_page=100'),('artifacts',f'runs/{run_id}/artifacts?per_page=100')]:
+              (d/(key+'.json')).write_bytes(gh(route))
+          args=[upstream.parse((d/(key+'.json')).read_bytes()) for key in ('run','jobs','artifacts')]
+          artifact=gate.metadata(*args,run_id,head)
+          with (d/'lab.zip').open('xb') as f:
+              subprocess.run(['gh','api','repos/'+upstream.REPO+'/actions/artifacts/'+str(artifact['id'])+'/zip'],stdout=f,check=True)
+          with tempfile.TemporaryDirectory(prefix='tarvoka-lab-preflight-') as tmp:
+              admitted=gate.admit(*args,d/'lab.zip',Path(tmp)/'verified',run_id,head)
+          (d/'input-admission.json').write_text(json.dumps(admitted,indent=2,sort_keys=True)+'\n')
+          (d/'build-run.txt').write_text(str(run_id)+'\n')
+          (d/'build-head.txt').write_text(head+'\n')
+          PY
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - name: Collect disposable emulator evidence
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          cores: 2
+          ram-size: 4096M
+          heap-size: 512M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash "$GITHUB_WORKSPACE/harness/tools/qa/run_integrated_api36_trial.sh" collect "$RUNNER_TEMP/integrated-runtime" "$GITHUB_WORKSPACE/legacy"
+      - name: Independently replay recorded input, saves and metrics
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash harness/tools/qa/run_integrated_api36_trial.sh replay "$RUNNER_TEMP/integrated-runtime" "$GITHUB_WORKSPACE/legacy"
+          python3 - "$RUNNER_TEMP/integrated-runtime/replay.json" <<'PY'
+          import json,os,sys
+          r=json.load(open(sys.argv[1]))
+          trial=os.environ['TRIAL']
+          count=8 if trial=='active' else 14
+          if trial=='active':
+              ok=r['status']=='ACTIVE_CALIBRATION_REPLAYED_NOT_CERTIFIED' and r['actions']==8 and r['captures']==19
+          else:
+              ok=r['status']=='CALIBRATION_REPLAYED_NOT_CERTIFIED' and len(r['actions'])==14
+          m=r.get('metrics')
+          if not isinstance(m,dict) or m.get('status')!='SAMPLED_EMULATOR_METRICS_ONLY' or m['sampled']+m['unavailable']!=count or len(m['samples'])!=count or any(m[k] is not False for k in ('first_frame_measured','gpu_frame_time_measured','continuous_peak_measured','physical_device_approved','production_approved')):
+              raise SystemExit('Metric coverage or scope mismatch')
+          if not ok or any(r[k] is not False for k in ('runtime_approved','visual_approved','physical_device_approved','production_approved')):
+              raise SystemExit('Calibration scope mismatch')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: integrated-api36-${{ matrix.trial }}-calibration-not-certified
+          path: |
+            ${{ runner.temp }}/integrated-runtime/input-admission.json
+            ${{ runner.temp }}/integrated-runtime/build-run.txt
+            ${{ runner.temp }}/integrated-runtime/build-head.txt
+            ${{ runner.temp }}/integrated-runtime/android/
+            ${{ runner.temp }}/integrated-runtime/device/
+            ${{ runner.temp }}/integrated-runtime/replay.json
+          if-no-files-found: warn
+          retention-days: 14
