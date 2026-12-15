@@ -155,16 +155,22 @@ def run(binary,root,public_rooms=False):
                     print('PASS signed public rooms: private quick pairing, exact join replay, scoped inbox and real turn')
 
                 maps='/v1/workshop/maps'
+                search='/v1/workshop/search'
+                search_filter={'query':'','width':40,'after':None}
                 submission='/v1/workshop/submissions/'+publication
                 document=canonical_map(raw(sample(40,30)))[0]
                 assert len(document)>4096
                 status,pending=request('POST',submission,owner,document)
                 assert status==200 and pending['status']=='pending',pending
+                assert request('POST',search,stranger,search_filter)==(200,{'ok':True,'items':[],'next':None})
                 assert request('GET',maps+'/'+publication,player)[0]==404
                 assert request('GET','/v1/workshop/submissions',player)[1]['items']==[]
                 assert request('POST',submission+'/approve',owner,{})[0]==404
                 assert reviewer._call('SELECT tarvoka_online.review_workshop_map(%s::uuid,%s)',(publication,'approve'))['status']=='approved'
-                assert request('GET',maps,player)[1]['items'][0]['id']==publication
+                approved_item=request('GET',maps,player)[1]['items'][0]
+                assert approved_item['id']==publication
+                assert request('POST',search,stranger,search_filter)==(200,{'ok':True,'items':[approved_item],'next':None})
+                assert request('POST',search,stranger,dict(search_filter,width=10))==(200,{'ok':True,'items':[],'next':None})
                 assert request('GET',maps+'/'+publication,player)==(200,{'ok':True,'id':publication,'map_id':pending['map_id'],'document':document.decode()})
                 rating=maps+'/'+publication+'/rating'
                 assert request('POST',rating,owner,{'rating':5})[0]==404
@@ -175,6 +181,8 @@ def run(binary,root,public_rooms=False):
                 assert request('POST',maps+'/'+publication+'/report',player,{'reason':'unplayable'})[1]['code']=='reported'
                 assert reviewer._call('SELECT tarvoka_online.inspect_workshop_reports(%s::uuid)',(publication,))['reasons']=={'unplayable':1}
                 assert reviewer._call('SELECT tarvoka_online.review_workshop_map(%s::uuid,%s)',(publication,'revoke'))['status']=='revoked'
+                assert request('POST',search,stranger,search_filter)==(200,{'ok':True,'items':[],'next':None})
+                print('PASS signed workshop search: approved metadata, size and revocation scope')
                 assert request('GET',rating,player)[0]==404
                 assert request('GET',maps+'/'+publication,player)[0]==404
             finally:
