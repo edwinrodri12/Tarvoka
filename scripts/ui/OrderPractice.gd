@@ -5,6 +5,7 @@ extends VBoxContainer
 const Board = preload("res://scripts/ui/TouchBoard.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
+const Hints = preload("res://scripts/core/TacticalHints.gd")
 const Vision = preload("res://scripts/core/Visibility.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const Transport = preload("res://scripts/core/CampaignTransport.gd")
@@ -48,13 +49,13 @@ func _ready() -> void:
     heading = _text(18,Chrome.GOLD)
     instruction = _text(16,Chrome.TEXT)
     action_feedback = _text(14,Chrome.TEXT)
+    _build_coordinate_controls()
     confirm = _action("CONFIRMAR ORDEN",_confirm,"primary")
     cancel = _action("CANCELAR ORDEN",_cancel)
     special = _action("",_special,"primary")
     next_lesson = _action("SIGUIENTE LECCIÓN",_advance,"primary")
     previous_lesson = _action("LECCIÓN ANTERIOR",_previous)
     reset = _action("REINICIAR PRÁCTICA",_reset)
-    _build_coordinate_controls()
 
 func _text(points: int, tint: Color) -> Label:
     var label := Label.new()
@@ -84,8 +85,11 @@ func _build_coordinate_controls() -> void:
     coordinate_panel = VBoxContainer.new()
     coordinate_panel.add_theme_constant_override("separation",6)
     add_child(coordinate_panel)
-    column_picker = _coordinate_picker("Columna",10)
-    row_picker = _coordinate_picker("Fila",8)
+    var axes := HBoxContainer.new()
+    axes.add_theme_constant_override("separation",8)
+    coordinate_panel.add_child(axes)
+    column_picker = _coordinate_picker(axes,"Columna",10)
+    row_picker = _coordinate_picker(axes,"Fila",8)
     coordinate_info = Label.new()
     coordinate_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     coordinate_info.add_theme_font_size_override("font_size",16)
@@ -99,10 +103,13 @@ func _build_coordinate_controls() -> void:
     coordinate_panel.add_child(coordinate_action)
     coordinate_panel.hide()
 
-func _coordinate_picker(title: String, count: int) -> OptionButton:
+func _coordinate_picker(parent: HBoxContainer, title: String, count: int) -> OptionButton:
+    var group := VBoxContainer.new()
+    group.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    parent.add_child(group)
     var label := Label.new()
     label.text = title
-    coordinate_panel.add_child(label)
+    group.add_child(label)
     var picker := OptionButton.new()
     picker.tooltip_text = title
     picker.custom_minimum_size.y = 48
@@ -110,7 +117,7 @@ func _coordinate_picker(title: String, count: int) -> OptionButton:
         picker.add_item(str(i+1),i)
     picker.select(0)
     picker.item_selected.connect(func(_index: int): _refresh_coordinate())
-    coordinate_panel.add_child(picker)
+    group.add_child(picker)
     return picker
 
 func _coordinate_visibility(enabled: bool) -> void:
@@ -170,7 +177,7 @@ func _refresh_coordinate() -> void:
         coordinate_info.text += "\nMarca de la práctica"
 
 func _tap_coordinate() -> void:
-    if not is_instance_valid(board) or completed or coordinate_action.disabled:
+    if not is_instance_valid(board) or completed or coordinate_action.disabled or not coordinate_panel.visible:
         return
     board.tap_tactical_cell(_coordinate_cell())
     _refresh()
@@ -408,36 +415,71 @@ func _refresh() -> void:
                 heading.text = "01   SELECCIONA UNA UNIDAD"
                 instruction.text = "Selecciona una unidad aliada: A (columna 2, fila 3) o B (columna 2, fila 6). Las casillas resaltadas muestran el alcance. Desliza para mover la cámara o usa CONTROL POR CASILLAS."
         COMBAT:
-            heading.text = "ACÉRCATE Y ATACA"
-            instruction.text = "Selecciona A (col. 2, fila 3) y muévelo a col. 3, fila 3. Luego toca al rival X en col. 4, fila 3. Confirma el ataque. La respuesta depende del alcance, arma y munición. Si pierdes el alcance, reinicia."
+            var tank: Dictionary = Field.unit(board.state,"A")
+            if bool(tank.get("moved",false)):
+                var target: Vector2i = Field.unit(board.state,"X")["pos"]
+                var legal: bool = Hints.for_unit(board.state,"A")["attacks"].has(target)
+                if legal:
+                    heading.text = "ATACA AL RIVAL"
+                    var location: Vector2i = tank["pos"]
+                    instruction.text = ("Selecciona A (col. %d, fila %d). " % [location.x+1,location.y+1]) if board.selected_id != "A" else ""
+                    instruction.text += "Toca X (col. 4, fila 3) y confirma. Observa la previsión de daño y posible contraataque."
+                else:
+                    heading.text = "FUERA DE ALCANCE"
+                    instruction.text = "A ya se desplazó, pero X no está a su alcance. Reinicia para practicar el ataque después del movimiento."
+            else:
+                heading.text = "ACÉRCATE Y ATACA"
+                instruction.text = "Selecciona A (col. 2, fila 3) y muévelo a col. 3, fila 3. Después podrás atacar. La respuesta depende del alcance, arma y munición."
         FOG:
             heading.text = "RECONOCE EL TERRENO"
-            instruction.text = "Selecciona A (col. 2, fila 3) y avanza a col. 5, fila 3. La niebla limita los objetivos disponibles. Si no revelas el contacto, reinicia."
+            if bool(Field.unit(board.state,"A").get("moved",false)):
+                instruction.text = "La unidad ya se desplazó sin revelar el contacto. Reinicia y avanza por la ruta indicada."
+            else:
+                instruction.text = "Selecciona A (col. 2, fila 3) y avanza a col. 5, fila 3. La niebla limita los objetivos disponibles."
         CAPTURE:
             heading.text = "ASEGURA LA CIUDAD"
-            instruction.text = "Selecciona A (col. 3, fila 5) y muévela a la ciudad neutral (col. 4, fila 5). Confirma y cierra el turno; los ingresos llegan al comenzar tu siguiente turno."
             special.text = "CERRAR TURNO"
             special.disabled = not _capture_ready()
+            if not special.disabled:
+                heading.text = "CIERRA EL TURNO"
+                instruction.text = "A ocupa la ciudad. Aún es neutral: cierra el turno para capturarla y observa el ingreso al iniciar tu siguiente turno."
+            elif bool(Field.unit(board.state,"A").get("moved",false)):
+                instruction.text = "A ya se movió a otra casilla. Reinicia para ocupar la ciudad marcada."
+            else:
+                instruction.text = "Selecciona A (col. 3, fila 5) y muévela a la ciudad neutral (col. 4, fila 5). Confirma la orden."
         PRODUCTION:
             heading.text = "REFUERZA EL EJÉRCITO"
             instruction.text = "Toca el taller aliado (col. 1, fila 4) y produce un Rastreador por %d créditos. Disponibles: %d. Necesitas fondos y una casilla libre." % [Economy.cost("scout"),int(board.state["economy"]["credits"][0])]
             special.text = "PRODUCIR RASTREADOR"
             special.disabled = not board.can_purchase_selected("scout")
+            if not special.disabled:
+                heading.text = "TALLER SELECCIONADO"
+                instruction.text = "Pulsa PRODUCIR RASTREADOR. Coste: %d créditos; saldo: %d. El recluta no actúa hasta el siguiente turno." % [Economy.cost("scout"),int(board.state["economy"]["credits"][0])]
+            elif board.selected_factory_pos == Vector2i(-1,-1) and bool(Field.unit(board.state,"A").get("moved",false)):
+                instruction.text += " Si ocupaste el taller con A, reinicia para liberarlo."
         SUPPLY:
             heading.text = "REPÓN LOS RECURSOS"
             instruction.text = "Selecciona el tanque A (col. 1, fila 2) en la instalación aliada. Reabastece antes de salir: moverte consume combustible y disparar consume munición."
             special.text = "REABASTECER TANQUE"
             special.disabled = not board.can_resupply_selected()
+            if not special.disabled:
+                heading.text = "SERVICIO DISPONIBLE"
+                instruction.text = "Pulsa REABASTECER TANQUE. Comprueba la munición y el combustible recuperados."
+            elif bool(Field.unit(board.state,"A").get("moved",false)):
+                instruction.text = "El tanque salió de la instalación. Reinicia para practicar el servicio antes de moverte."
         CARGO:
             heading.text = "EMBARQUE Y DESEMBARQUE"
             if cargo.is_empty():
                 instruction.text = "Selecciona G (col. 2, fila 3) junto al transporte A y pulsa EMBARCAR. La infantería debe estar adyacente y disponible."
                 special.text = "EMBARCAR"
             elif Field.unit(board.state,"A").get("pos") != CARRIER_TARGET:
-                instruction.text = "Carga: 1 escuadra. Selecciona A (col. 3, fila 3) y muévelo a col. 5, fila 3. Confirma la orden."
+                if bool(Field.unit(board.state,"A").get("moved",false)):
+                    instruction.text = "La escuadra está a bordo, pero el transporte ya se desplazó a otra casilla. Reinicia y sigue la marca de destino."
+                else:
+                    instruction.text = "Carga: 1 escuadra. Selecciona A (col. 3, fila 3) y muévelo a col. 5, fila 3. Confirma la orden."
                 special.text = "DESEMBARCAR"
             else:
-                instruction.text = "Carga: 1 escuadra. Selecciona A y pulsa DESEMBARCAR. La escuadra ocupará la casilla libre a la derecha."
+                instruction.text = "Carga: 1 escuadra. Selecciona A (col. 5, fila 3) y pulsa DESEMBARCAR. La escuadra ocupará la casilla libre a la derecha."
                 special.text = "DESEMBARCAR"
             special.disabled = _cargo_action().is_empty()
         ELECTRONIC:
