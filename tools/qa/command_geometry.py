@@ -55,8 +55,10 @@ def latest(log, pid):
         if n or g or retired:
             need((n or g or retired)[1] == str(pid), 'Foreign geometry PID')
         if n:
-            if native != n[2]:
-                current = None
+            # The native adapter logs only a new publication, never an
+            # unchanged fresh read. Identical geometry after expiry is a
+            # new lease and must be paired with a fresh command receipt.
+            current = None
             native = n[2]
         elif retired:
             current = None
