@@ -162,6 +162,14 @@ func _test() -> void:
     assert(screen.dialogue_label.text.contains("PACTO ESCARLATA"))
     assert(Store.load(CAMPAIGN_TEST) == screen.mission)
     var original_c01: String = FileAccess.get_file_as_string(CAMPAIGN_TEST)
+    var initial_transcript: String = screen.radio_history.transcript_label.text
+    assert(screen.radio_history.visible and not screen.radio_history.transcript_label.visible)
+    screen.radio_history.toggle.pressed.emit()
+    assert(screen.radio_history.transcript_label.visible and initial_transcript.contains("PACTO ESCARLATA"))
+    assert(not initial_transcript.contains("Nudo Siete"))
+    assert(FileAccess.get_file_as_string(CAMPAIGN_TEST)==original_c01)
+    screen.radio_history.toggle.pressed.emit()
+    assert(not screen.radio_history.transcript_label.visible)
     screen.use_native_3d = true
     screen._sync_native()
     await process_frame
@@ -224,6 +232,7 @@ func _test() -> void:
     assert(resumed.mission["events_seen"] == ["C01_START"])
     assert(resumed.board.state == resumed.mission["battle"])
     assert(resumed.notice_label.text.contains("reanudado"))
+    assert(resumed.radio_history.transcript_label.text==initial_transcript and not resumed.radio_history.transcript_label.visible)
     assert(FileAccess.get_file_as_string(SKIRMISH_TEST) == skirmish_before)
 
     # Exercise actual turn transitions through Session (without AI moving
@@ -247,6 +256,8 @@ func _test() -> void:
     assert(Mission.available_unlocks(resumed.mission) == ["G01"])
     assert(resumed.progress_label.text.contains("VICTORIA"))
     assert(resumed.dialogue_label.text.contains("ALIANZA NORTE"))
+    assert(resumed.radio_history.transcript_label.text.contains("mantengamos abiertas"))
+    var terminal_transcript: String = resumed.radio_history.transcript_label.text
     assert(resumed.end_button.disabled)
     assert(Store.load(CAMPAIGN_TEST) == resumed.mission)
     assert(FileAccess.get_file_as_string(SKIRMISH_TEST) == skirmish_before)
@@ -260,8 +271,12 @@ func _test() -> void:
     assert(finished.mission["status"] == "completed")
     assert(finished.board.campaign_locked)
     assert(finished.progress_label.text.contains("VICTORIA"))
+    assert(finished.radio_history.transcript_label.text==terminal_transcript)
     # Explicit replay does not delete the skirmish checkpoint.
+    finished.radio_history.toggle.pressed.emit()
+    assert(finished.radio_history.transcript_label.visible)
     finished._start_fresh()
+    assert(not finished.radio_history.transcript_label.visible and finished.radio_history.transcript_label.text==initial_transcript)
     assert(finished.mission["status"] == "active")
     assert(finished.mission["events_seen"] == ["C01_START"])
     assert(FileAccess.get_file_as_string(SKIRMISH_TEST) == skirmish_before)
@@ -279,5 +294,6 @@ func _test() -> void:
     await process_frame
     _cleanup(CAMPAIGN_TEST)
     _cleanup(SKIRMISH_TEST)
+    print("PASS C01 radio history: read-only transcript, resume, terminal history and reset")
     print("Playable Campaign C01: UI, turn bridge, dialogue, victory and isolated save PASS.")
     quit()
