@@ -78,8 +78,9 @@ jobs:
           run_suite test_sfx_m08_native_hit_wreck 'M08 native hit/wreck: checks=[1-9][0-9]* failures=0$' verbose
           run_suite test_sfx_native_wrecks 'SFX native wrecks: failures=0$' verbose
           run_suite test_a03_loitering_art_v1 'PASS A03 NATIVE ART:'
+          run_suite test_ost43_all_campaign_routes 'PASS OST43 ALL CAMPAIGN ROUTES:'
           cat "$out/suite-results.tsv"
-          test "$count" -eq 12
+          test "$count" -eq 13
           test "$failed" -eq 0
       - uses: actions/upload-artifact@v4
         if: always()
@@ -88,6 +89,7 @@ jobs:
           path: |
             build/qa/ost43-composed/
             build/qa/a03-v1/
+            build/qa/ost43-campaign-routes/
           if-no-files-found: error
           retention-days: 30
   loudness:
