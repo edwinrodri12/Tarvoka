@@ -1,0 +1,88 @@
+{
+  "status": "locally_rendered_draft_not_approved",
+  "composer_blob": "9c8a4e41d4a27751c0c24fd52f8f54314db83512",
+  "composer_sha256": "ac5aed45b42ba2cb01e8f93f87e5bb649e8f5797eb03926357aec128847e5d23",
+  "local_receipt_sha256": "ef698e6bf102a56015d94f82f3f064e577fe763d7f26719b3427c38955d07069",
+  "numpy": "2.3.5",
+  "scipy": "1.17.0",
+  "ffmpeg": "7.1.5",
+  "sample_rate": 44100,
+  "channels": 2,
+  "tracks": [
+    {
+      "key": "campaign",
+      "bpm": 92,
+      "bars": 40,
+      "loop": true,
+      "seconds": 104.3478231292517,
+      "bytes": 928856,
+      "pcm_sha256": "4cfc7bb0f93331802c6e0806687593247fdbad7aeb2f7a8a13b34d92495404f5",
+      "ogg_sha256": "fc13a3d73716f3c8079ce57334ab1a6ab3bf31d5d0ac54383859163e4892e9a2"
+    },
+    {
+      "key": "intense_battle",
+      "bpm": 146,
+      "bars": 40,
+      "loop": true,
+      "seconds": 65.75342403628117,
+      "bytes": 1056737,
+      "pcm_sha256": "14bccf2e59d2a2e935a0dfe1e3d9ed90f283661b0e0afce8c86e8c7a5e5d9460",
+      "ogg_sha256": "47041fcdb6d302e4093de41e4c384b2534f98c87b3a8c4a51fc9dc93cb75e433"
+    },
+    {
+      "key": "final_battle",
+      "bpm": 132,
+      "bars": 48,
+      "loop": true,
+      "seconds": 87.27272108843538,
+      "bytes": 1402911,
+      "pcm_sha256": "253ea2c42483fd6f2f7f281e7462dfd441e679d1e4b9f9d1869984c4a64d323e",
+      "ogg_sha256": "3be0ce961909c71fefff033da1461ec9a6d2a7c45ff6fe86e5fb08299fe2264f"
+    },
+    {
+      "key": "victory",
+      "bpm": 116,
+      "bars": 8,
+      "loop": false,
+      "seconds": 18.05172335600907,
+      "bytes": 244739,
+      "pcm_sha256": "2c05b80732c03ccc688444989405e3729b7959ff64c0cd332bd7697d0713e29a",
+      "ogg_sha256": "65315d1c54af19e8824f5c69a2bd58bf89b98324cf83d791f3896fc8f31f7142"
+    },
+    {
+      "key": "defeat",
+      "bpm": 76,
+      "bars": 8,
+      "loop": false,
+      "seconds": 26.76315192743764,
+      "bytes": 174899,
+      "pcm_sha256": "409a9f5b3b20246e93fe457ac7666812647af6498ee84bd90b8935feeecd7d8f",
+      "ogg_sha256": "b9f8d315c19b4dd027e375476aabb0ca809b67f3483aa86b3f306ccb1b92ac11"
+    },
+    {
+      "key": "credits",
+      "bpm": 100,
+      "bars": 48,
+      "loop": false,
+      "seconds": 116.7,
+      "bytes": 957438,
+      "pcm_sha256": "b7499fcfe2ed2fa046040d7f0ec89d3019a4c851f641db9ac66076bb4306b016",
+      "ogg_sha256": "e2ee92f9324947119cec1b18fb8b217632f7d2201e3bdff578048b165837f3a7"
+    }
+  ],
+  "total_seconds": 418.88884353741497,
+  "total_ogg_bytes": 4765580,
+  "complete_collection": {
+    "tracks": 14,
+    "loops": 11,
+    "one_shots": 3,
+    "seconds": 949.8224716553289,
+    "ogg_bytes": 12259680,
+    "audit_blob": "0038fbe0c43e489f75930450d4b136097312d866",
+    "audit_json_sha256": "1fcc08b613b3eccab018d0516d601517087ef80ae4d4f13038e3ae4362faf684",
+    "delivered_zip_sha256": "0c57a2bb8fd897d9aeb4bc9fb3055fff9cdea47e6ef9c7d18b0960a06db56093",
+    "delivered_zip_bytes": 11766290,
+    "normal_and_optimized_audit_identical": true
+  },
+  "notes": "Local render hashes; not a promise of identical OGG bytes across FFmpeg versions. No engine integration or artistic approval."
+}
