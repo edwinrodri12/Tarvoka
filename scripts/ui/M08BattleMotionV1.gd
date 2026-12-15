@@ -93,6 +93,55 @@ func play_hit(id:String)->bool:
     _refresh()
     return true
 
+func bind_confirmed_hit_sfx(id:String,audio:Node,owner:Control,cue:String)->void:
+    var entry:Dictionary=_active.get(id,{})
+    if cue.is_empty() or entry.get("kind")!="hit" or entry.has("sfx") or float(entry.get("elapsed",-1.0))!=0.0 or public_model(_scene(),id)!=entry.get("model"):
+        return
+    var lease:=SfxLease.new()
+    if lease.bind(audio,owner):
+        entry["sfx"]=lease
+        entry["sfx_cue"]=cue
+
+func bind_confirmed_wreck_sfx(model:Node3D,audio:Node,owner:Control)->void:
+    for entry in _retired:
+        if entry.get("model")==model and not entry.get("consumed",true) and float(entry.get("elapsed",-1.0))==0.0 and not entry.has("sfx") and _owned(model) and visible_water(_scene(),entry.get("cell")):
+            var lease:=SfxLease.new()
+            if lease.bind(audio,owner):
+                entry["sfx"]=lease
+            return
+
+func _advance_hit_audio(entry:Dictionary,model:Node3D,phase:float,remaining:float)->void:
+    if not entry.has("sfx"):
+        return
+    var lease=entry["sfx"]
+    if not model.is_visible_in_tree():
+        lease.cancel()
+        return
+    if not lease.live() or phase>=1.0:
+        return
+    var flash:=model.get_node_or_null("Buque/Impacto") as Node3D
+    if flash!=null and flash.is_visible_in_tree():
+        lease.once_at(phase,.20,str(entry["sfx_cue"]),-12.0)
+    if phase>=.20:
+        lease.fire_if_visible(model,NodePath("Buque/Dano/Fuego"),remaining)
+
+func _advance_sink_audio(entry:Dictionary,model:Node3D,phase:float,remaining:float)->void:
+    if not entry.has("sfx"):
+        return
+    var lease=entry["sfx"]
+    if not model.is_visible_in_tree():
+        lease.cancel()
+        return
+    if not lease.live() or phase>=1.0:
+        return
+    var ship:=model.get_node_or_null("Buque") as Node3D
+    if ship!=null and ship.is_visible_in_tree():
+        lease.once_at(phase,.20,"sinking_hull",-14.0)
+        if phase<.75:
+            lease.fire_if_visible(model,NodePath("Buque/Dano/Fuego"),minf(remaining,RETIRE_TIME*(.75-phase)))
+        else:
+            lease.stop_fire()
+
 func _stop(id:String)->void:
     if not _active.has(id):
         return
@@ -156,7 +205,10 @@ func adopt_retired(entry:Dictionary)->bool:
     var elapsed:float=float(entry.get("elapsed",0.0))
     if not entry["consumed"]:
         Art.set_damage(model,4,elapsed/RETIRE_TIME)
-    _retired.append({"model":model,"id":id,"cell":cell,"faction":entry["faction"],"viewer":entry["viewer"],"consumed":entry["consumed"],"elapsed":elapsed})
+    var adopted:Dictionary={"model":model,"id":id,"cell":cell,"faction":entry["faction"],"viewer":entry["viewer"],"consumed":entry["consumed"],"elapsed":elapsed}
+    if not entry["consumed"] and entry.has("sfx"):
+        adopted["sfx"]=entry["sfx"]
+    _retired.append(adopted)
     _refresh()
     return true
 
@@ -167,11 +219,13 @@ func take_retired_for_refresh()->Array[Dictionary]:
     for e in _retired:
         var model:Variant=e["model"]
         if not _owned(model):
+            SfxLease.cancel_record(e)
             continue
         _scene().remove_child(model)
         if visible_water(_scene(),e["cell"]):
             result.append(e.duplicate())
         else:
+            SfxLease.cancel_record(e)
             model.free()
     _retired.clear()
     _refresh()
@@ -181,6 +235,7 @@ func cancel_all()->void:
     for id in _active.keys():
         _stop(id)
     for entry in _retired:
+        SfxLease.cancel_record(entry)
         if _owned(entry["model"]):
             entry["model"].queue_free()
     _retired.clear()
@@ -214,15 +269,18 @@ func _process(delta:float)->void:
                     e["sfx"].loop("boat_light",-20.0,maxf(0.0,MOVE_TIME-elapsed))
         else:
             Art.pose_impact(model,t)
+            _advance_hit_audio(e,model,t,maxf(0.0,HIT_TIME-elapsed))
         if t>=1.0:
             _stop(id)
     for i in range(_retired.size()-1,-1,-1):
         var e:Dictionary=_retired[i]
         var model:Variant=e["model"]
         if not _owned(model):
+            SfxLease.cancel_record(e)
             _retired.remove_at(i)
             continue
         if not visible_water(_scene(),e["cell"]):
+            SfxLease.cancel_record(e)
             model.queue_free()
             _retired.remove_at(i)
             continue
@@ -238,7 +296,9 @@ func _process(delta:float)->void:
             ship.scale=Vector3.ONE*(1.0-smoothstep(0.0,1.0,t))
         else:
             Art.set_damage(model,4,t)
+            _advance_sink_audio(e,model,t,maxf(0.0,RETIRE_TIME-elapsed))
         if t>=1.0:
+            SfxLease.cancel_record(e)
             model.queue_free()
             _retired.remove_at(i)
     _refresh()
