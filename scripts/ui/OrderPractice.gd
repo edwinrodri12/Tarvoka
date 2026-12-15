@@ -252,7 +252,10 @@ func _refresh() -> void:
         return
     progress.text = "ACADEMIA · %d / %d · %s" % [lesson+1,LESSONS.size(),LESSONS[lesson]]
     confirm.disabled = completed or board.pending_order.is_empty()
-    cancel.disabled = completed or (board.selected_id.is_empty() and board.pending_order.is_empty())
+    var has_selection: bool = not board.selected_id.is_empty() or not board.pending_order.is_empty()
+    has_selection = has_selection or board.selected_factory_pos != Vector2i(-1,-1)
+    has_selection = has_selection or not board.inspected_enemy_id.is_empty() or board.inspected_cell != Vector2i(-1,-1)
+    cancel.disabled = completed or not has_selection
     special.visible = lesson in [CAPTURE,PRODUCTION,SUPPLY,CARGO,ELECTRONIC] and not completed
     special.disabled = true
     previous_lesson.visible = lesson > MOVE
