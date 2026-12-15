@@ -871,6 +871,12 @@ func _assert_cancelled_3d_tap(board: Control,view: Control,cell: Vector2i,pinch:
     _send_3d_touch(view,23,point,false,true)
     assert(view._touch_points.is_empty() and not view._touch_suppressed)
     _send_3d_touch(view,23,point,false)
+    # Backgrounding does not retire an authorized pending ticket, but the
+    # physical release from before focus loss must never confirm it.
+    _send_3d_touch(view,23,point,true)
+    view.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+    _send_3d_touch(view,23,point,false)
+    assert(view._touch_points.is_empty() and not view._mouse_down)
     if pinch:
         var other := point + Vector2(40,20)
         for cancelled_index in [23,24]:

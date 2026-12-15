@@ -4,6 +4,7 @@ class_name TarvokaCampaignNativeBoard3D
 # Native presentation only. A picked tile is routed to the campaign's
 # original cell handler, never to a parallel BattleSession or a save store.
 signal cell_pressed(cell: Vector2i)
+signal zoom_changed(factor: float)
 const Terrain = preload("res://scripts/ui/BattleTerrain3D.gd")
 const Picker = preload("res://scripts/ui/BattleTerrainPicker3D.gd")
 const Ranges = preload("res://scripts/ui/BattleRanges3D.gd")
@@ -275,12 +276,14 @@ func frame_map() -> void:
     if dimensions.x <= 0:
         return
     focus = Terrain.world_at(Vector2i.ZERO)+Vector3(float(dimensions.x-1)*Terrain.CELL*0.5,0,float(dimensions.y-1)*Terrain.CELL*0.5)
-    zoom_factor = 1.0
-    _update_camera()
+    set_zoom_factor(1.0)
 
 func set_zoom_factor(value: float) -> void:
+    var previous: float = zoom_factor
     zoom_factor = clampf(value,1.0,3.5)
     _update_camera()
+    if not is_equal_approx(previous,zoom_factor):
+        zoom_changed.emit(zoom_factor)
 
 func _update_camera() -> void:
     if not is_instance_valid(camera) or dimensions.x <= 0:
@@ -299,7 +302,7 @@ func pick_cell(point: Vector2) -> Vector2i:
     return hit.get("cell",Vector2i(-1,-1))
 
 func _process(_delta: float) -> void:
-    if not visible or not is_instance_valid(preview):
+    if not is_visible_in_tree() or not is_instance_valid(preview):
         return
     if is_instance_valid(_climate):
         _climate.advance(_delta,_battery_saver)
@@ -318,18 +321,40 @@ func _reset_input() -> void:
     _pinch_distance = 0.0
 
 func _notification(what: int) -> void:
-    if what==NOTIFICATION_APPLICATION_FOCUS_OUT or (what==NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree()):
+    if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_WM_WINDOW_FOCUS_OUT] or (what==NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree()):
         _reset_input()
 
-func _pan_by(relative: Vector2) -> void:
-    if not is_instance_valid(camera) or dimensions.x<=0:
-        return
-    var step: float = camera.size/maxf(1.0,holder.size.y)
-    var right: Vector3 = camera.global_transform.basis.x
-    var forward := Vector3(-right.z,0,right.x)
-    focus -= (right*relative.x+forward*relative.y)*step
+# Use the same camera projection for gestures and cell picking, so
+# neither pinch nor wheel zoom jumps away from the held ground position.
+func _plane_at(point: Vector2) -> Vector3:
+    if not is_instance_valid(camera) or holder.size.x<=0.0 or holder.size.y<=0.0 or preview.size.x<=0 or preview.size.y<=0:
+        return focus
+    var pixel: Vector2 = point*Vector2(preview.size)/holder.size
+    var origin: Vector3 = camera.project_ray_origin(pixel)
+    var direction: Vector3 = camera.project_ray_normal(pixel)
+    if absf(direction.y)<0.000001:
+        return focus
+    return origin+direction*maxf(0.0,(0.16-origin.y)/direction.y)
+
+func _clamp_focus() -> void:
     focus.x = clampf(focus.x,0,float(dimensions.x-1)*Terrain.CELL)
     focus.z = clampf(focus.z,0,float(dimensions.y-1)*Terrain.CELL)
+    focus.y = 0.0
+
+func _pan_between(previous: Vector2, current: Vector2) -> void:
+    if not is_instance_valid(camera) or dimensions.x<=0 or previous.is_equal_approx(current):
+        return
+    focus += _plane_at(previous)-_plane_at(current)
+    _clamp_focus()
+    _update_camera()
+
+func zoom_anchored(factor: float, previous: Vector2, current: Vector2) -> void:
+    if factor<=0.0 or dimensions.x<=0:
+        return
+    var anchor: Vector3 = _plane_at(previous)
+    set_zoom_factor(zoom_factor*factor)
+    focus += anchor-_plane_at(current)
+    _clamp_focus()
     _update_camera()
 
 func _tap_at(point: Vector2) -> void:
@@ -349,7 +374,7 @@ func _begin_pinch() -> void:
     _pinch_midpoint = (points[0]+points[1])*0.5
 
 func _on_input(event: InputEvent) -> void:
-    if not visible or not is_instance_valid(scene):
+    if not is_visible_in_tree() or not is_instance_valid(scene):
         return
     # Real touch owns the gesture; its emulated mouse events are ignored.
     # Once a second finger appears, no release in that gesture can order.
@@ -383,22 +408,21 @@ func _on_input(event: InputEvent) -> void:
             var distance: float = points[0].distance_to(points[1])
             var middle: Vector2 = (points[0]+points[1])*0.5
             if distance>7.0 and _pinch_distance>7.0:
-                _pan_by(middle-_pinch_midpoint)
-                set_zoom_factor(zoom_factor*distance/_pinch_distance)
+                zoom_anchored(distance/_pinch_distance,_pinch_midpoint,middle)
             _pinch_distance = distance
             _pinch_midpoint = middle
         elif _touch_points.size()==1:
             if event.position.distance_to(_touch_origin)>DRAG_LIMIT:
                 _touch_suppressed = true
             if _touch_suppressed:
-                _pan_by(event.position-previous)
+                _pan_between(previous,event.position)
         holder.accept_event()
     elif event is InputEventMouseButton:
         if event.device==InputEvent.DEVICE_ID_EMULATION or not _touch_points.is_empty():
             holder.accept_event()
             return
         if event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
-            set_zoom_factor(zoom_factor*(1.2 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1.0/1.2))
+            zoom_anchored(1.2 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1.0/1.2,event.position,event.position)
             holder.accept_event()
         elif event.button_index==MOUSE_BUTTON_LEFT:
             if event.pressed:
@@ -417,5 +441,5 @@ func _on_input(event: InputEvent) -> void:
         if not _dragged and event.position.distance_to(_press)>DRAG_LIMIT:
             _dragged = true
         if _dragged:
-            _pan_by(event.relative)
+            _pan_between(event.position-event.relative,event.position)
         holder.accept_event()

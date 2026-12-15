@@ -77,8 +77,10 @@ func cell_at(point: Vector2) -> Vector2i:
 
 func toggle_zoom() -> void:
     if is_instance_valid(native_board) and native_board.visible:
-        magnification = 1.0 if magnification > 1.0 else 1.8
-        native_board.set_zoom_factor(magnification)
+        if native_board.zoom_factor>1.001:
+            native_board.frame_map()
+        else:
+            native_board.set_zoom_factor(1.8)
         return
     if magnification > 1.0:
         magnification = 1.0

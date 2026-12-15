@@ -1266,6 +1266,10 @@ func _reset_battle_interaction() -> void:
     _compare_signature = -1
     _ambient_accum = 0.0
 
+func _notification(what: int) -> void:
+    if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_WM_WINDOW_FOCUS_OUT] or (what==NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree()):
+        _reset_touch_gesture()
+
 func _reset_touch_gesture() -> void:
     _touch_points.clear()
     touch_origin = Vector2.ZERO
@@ -1354,7 +1358,7 @@ func _gui_input(event: InputEvent) -> void:
         # Do not let a synthetic press execute an order.
         if event.device == InputEvent.DEVICE_ID_EMULATION:
             accept_event()
-        elif event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+        elif event.pressed and not event.canceled and event.button_index == MOUSE_BUTTON_LEFT:
             _tap(event.position)
             accept_event()
         elif event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:

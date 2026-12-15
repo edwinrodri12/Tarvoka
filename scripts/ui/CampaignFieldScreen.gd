@@ -72,7 +72,10 @@ func _ready() -> void:
     board.size_flags_vertical = Control.SIZE_EXPAND_FILL
     columns.add_child(board)
     board.cell_pressed.connect(_cell_pressed)
-    _button(header,"3D / 2D",board.toggle_native_view)
+    _button(header,"3D / 2D",func():
+        board.toggle_native_view()
+        _refresh_zoom_button())
+    board.native_board.zoom_changed.connect(func(_factor: float): _refresh_zoom_button())
     var side := PanelContainer.new()
     side.custom_minimum_size.x = 320
     columns.add_child(side)
@@ -277,7 +280,11 @@ func _refresh() -> void:
 
 func _zoom() -> void:
     board.toggle_zoom()
-    zoom_button.text = "VISTA GENERAL" if board.magnification > 1.0 else "ACERCAR"
+    _refresh_zoom_button()
+
+func _refresh_zoom_button() -> void:
+    var zoom: float = board.native_board.zoom_factor if board.native_board.visible else board.magnification
+    zoom_button.text = "VISTA GENERAL" if zoom > 1.001 else "ACERCAR"
 
 func _public_view(state: Dictionary) -> Dictionary:
     return briefing["presentation"].call(state) if briefing.has("presentation") else state

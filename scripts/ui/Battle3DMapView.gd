@@ -2575,6 +2575,12 @@ func _zoom_anchored(factor: float, anchor: Vector2) -> void:
     _look_at += old_point-new_point
     _refresh_camera()
 
+func _notification(what: int) -> void:
+    if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_WM_WINDOW_FOCUS_OUT] or (what==NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree()):
+        # Retire the physical gesture only. Keep a valid staged order so
+        # returning to the app can still explicitly confirm or cancel it.
+        _reset_gesture()
+
 func _reset_gesture() -> void:
     _touch_points.clear()
     _touch_suppressed = false
@@ -2631,12 +2637,13 @@ func pick_from_preview(point: Vector2) -> Vector2i:
     return hit.get("cell",Vector2i(-1,-1))
 
 func _on_viewport_input(event: InputEvent) -> void:
-    if not visible:
+    if not is_visible_in_tree() or not is_instance_valid(_scene):
         return
     if event is InputEventScreenTouch:
         # A system-canceled touch retires its finger without authorizing a
         # tactical order, even if its last position matches the press.
         if event.pressed and not event.canceled:
+            _mouse_down = false
             _touch_points[event.index] = event.position
             if _touch_points.size() == 1:
                 _touch_origin = event.position
@@ -2686,7 +2693,7 @@ func _on_viewport_input(event: InputEvent) -> void:
                 _mouse_last = event.position
                 _mouse_dragged = false
             elif _mouse_down:
-                if not _mouse_dragged and \
+                if not event.canceled and not _mouse_dragged and \
                         _mouse_start.distance_to(event.position) <= GESTURE_DRAG_LIMIT:
                     var picked: Vector2i = pick_from_preview(event.position)
                     if picked.x >= 0:
