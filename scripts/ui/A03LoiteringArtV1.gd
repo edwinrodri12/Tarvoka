@@ -308,20 +308,6 @@ static func _finish_atlas(kind:String)->ImageTexture:
                 var p:=Vector2((float(x)+0.5)*0.5,(float(y)+0.5)*0.5)
                 var grain:float=float((x*11+y*17+x*y*3)%13)/255.0
                 image.set_pixel(x,y,_normal_pixel(p) if kind=="normal" else _finish_pixel(p,kind,grain))
-        if kind=="wing":
-            # Original identity glyph, double-resolution pixel layout.
-            var glyphs:Array=[
-                ["01110","10001","10001","11111","10001","10001","10001"],
-                ["01110","10001","10011","10101","11001","10001","01110"],
-                ["11110","00001","00001","01110","00001","00001","11110"]
-            ]
-            for letter in range(3):
-                for row in range(7):
-                    for column in range(5):
-                        if str(glyphs[letter][row]).substr(column,1)=="1":
-                            for dy in range(2):
-                                for dx in range(2):
-                                    image.set_pixel(2*(78+letter*6+column)+dx,2*(59+row)+dy,Color("#252a30"))
         image.generate_mipmaps(kind=="normal")
         _finish_maps[kind]=ImageTexture.create_from_image(image)
     return _finish_maps.get(kind) as ImageTexture
@@ -350,18 +336,30 @@ static func _emblem_map(faction:int)->ImageTexture:
         if crest.is_compressed() and crest.decompress()!=OK:
             return _emblem_map(-1)
         crest.convert(Image.FORMAT_RGBA8)
-        crest.resize(42,42,Image.INTERPOLATE_LANCZOS)
+        crest.resize(36,36,Image.INTERPOLATE_LANCZOS)
     var image:=Image.create(64,64,false,Image.FORMAT_RGB8)
     for y in range(64):
         for x in range(64):
             var grain:float=float((x*7+y*11+x*y)%9)/255.0
             var base:Color=ORNAMENT_COLOR.lightened(0.08-grain)
-            if crest!=null and x>=11 and x<53 and y>=11 and y<53:
-                var ink:Color=crest.get_pixel(x-11,y-11)
+            if crest!=null and x>=14 and x<50 and y>=10 and y<46:
+                var ink:Color=crest.get_pixel(x-14,y-10)
                 var grey:float=(ink.r+ink.g+ink.b)/3.0
                 var muted:Color=ink.lerp(Color(grey,grey,grey,ink.a),0.30)
                 base=base.lerp(muted,0.88*ink.a)
             image.set_pixel(x,y,Color(base.r,base.g,base.b,1.0))
+    # Identity belongs to the upper decorative plaque, not a projected
+    # wing atlas: the underside can no longer show mirrored lettering.
+    var glyphs:Array=[
+        ["01110","10001","10001","11111","10001","10001","10001"],
+        ["01110","10001","10011","10101","11001","10001","01110"],
+        ["11110","00001","00001","01110","00001","00001","11110"]
+    ]
+    for letter in range(3):
+        for row in range(7):
+            for column in range(5):
+                if str(glyphs[letter][row]).substr(column,1)=="1":
+                    image.set_pixel(23+letter*6+column,47+row,Color("#d0d7dc"))
     image.generate_mipmaps()
     var result:=ImageTexture.create_from_image(image)
     _emblem_maps[faction]=result
