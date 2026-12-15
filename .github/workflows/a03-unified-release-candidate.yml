@@ -33,6 +33,8 @@ jobs:
           curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/a03-godot.zip
           unzip -q /tmp/a03-godot.zip -d /tmp
           /tmp/Godot_v4.3-stable_linux.x86_64 --version | grep '^4.3.stable'
+      - name: Test the complete evidence verifier
+        run: /usr/bin/python3 -m unittest discover -s tools -p test_a03_verify_full_native_receipt.py -v
       - name: One import and seven independent native suites
         run: |
           set -euo pipefail
@@ -160,7 +162,7 @@ jobs:
           run_cross test_m08_live_map_v1 'PASS M08 live map:'
           test "$fail" = 0
           git rev-parse HEAD > "$out/concurrent-source.txt"
-          python3 tools/a03_verify_full_native_receipt.py --root . --output "$out/full-native-receipt.json" --commit "$GITHUB_SHA"
+          /usr/bin/python3 tools/a03_verify_full_native_receipt.py --root . --output "$out/full-native-receipt.json" --commit "$GITHUB_SHA"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
