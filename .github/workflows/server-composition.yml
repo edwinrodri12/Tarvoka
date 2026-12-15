@@ -56,9 +56,9 @@ jobs:
       - name: Install isolated schema and QA roles
         run: |
           set -euo pipefail
-          python3 backend/postgres/check_sql_delimiters.py backend/postgres/00[1-9]_*.sql backend/postgres/01[0123456]_*.sql
-          psql -X -v ON_ERROR_STOP=1 -c 'CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS; CREATE ROLE tarvoka_workshop_reviewer NOLOGIN;'
-          for migration in backend/postgres/00[1-9]_*.sql backend/postgres/01[0123456]_*.sql; do
+          python3 backend/postgres/check_sql_delimiters.py backend/postgres/00[1-9]_*.sql backend/postgres/01[01234567]_*.sql
+          psql -X -v ON_ERROR_STOP=1 -c 'CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS; CREATE ROLE tarvoka_workshop_reviewer NOLOGIN; CREATE ROLE tarvoka_online_maintenance NOLOGIN;'
+          for migration in backend/postgres/00[1-9]_*.sql backend/postgres/01[01234567]_*.sql; do
             psql -X -v ON_ERROR_STOP=1 -f "$migration"
           done
       - name: Prepare real Godot and Python runtime
