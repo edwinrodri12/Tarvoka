@@ -5,6 +5,8 @@ import csv
 import hashlib
 import io
 import json
+import os
+import tempfile
 from pathlib import Path
 import zipfile
 from verify_ost43 import verify
@@ -55,7 +57,7 @@ el('seam').onclick=async()=>{const token=generation;try{if(!Number.isFinite(play
 player.onerror=()=>el('status').textContent='El navegador no pudo cargar el OGG. Comprueba que el ZIP está extraído.';
 function save(){capture();el('review_status').textContent='Observación guardada en esta sesión.';}
 el('verdict').onchange=capture;el('notes').oninput=capture;
-el('import').onchange=async()=>{const input=el('import'),file=input.files[0];if(!file)return;try{if(file.size>512*1024)throw Error('Archivo demasiado grande');const incoming=parseReviews(await file.text(),byId);capture();const merged=mergeReviews(reviews,incoming);reviews.clear();for(const [id,row] of merged)reviews.set(id,row);const r=reviews.get(loadedId);el('verdict').value=r?.verdict||'';el('notes').value=r?.notes||'';progress();el('review_status').textContent='Sesión recuperada sin modificar las aprobaciones documentadas.';}catch(e){el('review_status').textContent=e.message;}finally{input.value='';}};
+el('import').onchange=async()=>{const input=el('import'),file=input.files[0];if(!file)return;try{if(file.size>2*1024*1024)throw Error('Archivo demasiado grande');const incoming=parseReviews(await file.text(),byId);capture();const merged=mergeReviews(reviews,incoming);reviews.clear();for(const [id,row] of merged)reviews.set(id,row);const r=reviews.get(loadedId);el('verdict').value=r?.verdict||'';el('notes').value=r?.notes||'';progress();el('review_status').textContent='Sesión recuperada sin modificar las aprobaciones documentadas.';}catch(e){el('review_status').textContent=e.message;}finally{input.value='';}};
 el('save').onclick=save;el('export').onclick=()=>{save();const data={schema:1,scope:'manual listening',reviews:[...reviews.values()]};const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)+'\\n'],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='TARVOKA_OST43_observaciones.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};list();
 </script></html>'''
 
@@ -77,25 +79,45 @@ def build(repo, output):
         playlist.extend([f"#EXTINF:{round(t['seconds'])},{t['title']}", f"music/{t['id']}.ogg"])
         writer.writerow([t['id'], t['title'], t['category'], t['sha256'], '', ''])
     output.parent.mkdir(parents=True, exist_ok=True)
-    if output.exists():
+    if output.exists() or output.is_symlink():
         raise FileExistsError(output)
-    with zipfile.ZipFile(output, 'x', compression=zipfile.ZIP_STORED) as z:
-        for t in tracks:
-            name = t['id'] + '.ogg'
-            data = (repo / 'assets/audio/music' / name).read_bytes()
-            if hashlib.sha256(data).hexdigest() != expected[t['id']]['sha256']:
-                raise ValueError('Original changed: ' + name)
-            z.writestr('music/' + name, data)
-        z.writestr('index.html', page)
-        z.writestr('TARVOKA_OST43.m3u8', '\n'.join(playlist) + '\n')
-        z.writestr('observaciones.tsv', table.getvalue())
-        z.writestr('manifest.json', json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')
-    with zipfile.ZipFile(output) as z:
-        if len(z.namelist()) != 47 or z.testzip() is not None:
-            raise ValueError('Incomplete review archive')
-        for t in tracks:
-            if hashlib.sha256(z.read('music/' + t['id'] + '.ogg')).hexdigest() != t['sha256']:
-                raise ValueError('Review archive identity mismatch')
+    # Stage on the same filesystem; never expose an incomplete review ZIP.
+    fd, temporary = tempfile.mkstemp(prefix='.ost43-review-', suffix='.zip', dir=output.parent)
+    os.close(fd)
+    staged = Path(temporary)
+    try:
+        def put(z, name, data):
+            # Stable metadata plus stored OGG bytes yields repeatable archives.
+            entry = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            entry.create_system = 3
+            entry.external_attr = 0o100644 << 16
+            entry.compress_type = zipfile.ZIP_STORED
+            z.writestr(entry, data)
+
+        with zipfile.ZipFile(staged, 'w', compression=zipfile.ZIP_STORED) as z:
+            for t in tracks:
+                name = t['id'] + '.ogg'
+                data = (repo / 'assets/audio/music' / name).read_bytes()
+                if hashlib.sha256(data).hexdigest() != expected[t['id']]['sha256'] or t['sha256'] != expected[t['id']]['sha256']:
+                    raise ValueError('Original changed: ' + name)
+                put(z, 'music/' + name, data)
+            put(z, 'index.html', page)
+            put(z, 'TARVOKA_OST43.m3u8', '\n'.join(playlist) + '\n')
+            put(z, 'observaciones.tsv', table.getvalue())
+            put(z, 'manifest.json', json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')
+        with zipfile.ZipFile(staged) as z:
+            names = z.namelist()
+            wanted = {'music/' + t['id'] + '.ogg' for t in tracks} | {'index.html', 'TARVOKA_OST43.m3u8', 'observaciones.tsv', 'manifest.json'}
+            if len(names) != 47 or set(names) != wanted or z.testzip() is not None:
+                raise ValueError('Incomplete review archive')
+            for t in tracks:
+                if hashlib.sha256(z.read('music/' + t['id'] + '.ogg')).hexdigest() != t['sha256']:
+                    raise ValueError('Review archive identity mismatch')
+        # A hard link publishes atomically without replacing a concurrent file.
+        # If the destination filesystem does not support hard links, fail safely.
+        os.link(staged, output)
+    finally:
+        staged.unlink(missing_ok=True)
     print(f'PASS OST43 review kit: {len(tracks)} exact masters, {output.stat().st_size} bytes')
 
 
@@ -104,4 +126,4 @@ if __name__ == '__main__':
     p.add_argument('repo', type=Path)
     p.add_argument('output', type=Path)
     args = p.parse_args()
-    build(args.repo.resolve(), args.output.resolve())
+    build(args.repo.resolve(), args.output.absolute())
