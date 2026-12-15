@@ -143,6 +143,13 @@ jobs:
           test -s assets/generated/tarvoka_units_32x4.png
           test -s assets/generated/tarvoka_units_32x4.json
 
+      - name: Bake native sound effects before Godot import
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 120s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tools/bake_sfx_bank.gd
+          test -s assets/generated/sfx_pcm_v32/manifest.json
+
       - name: Import and export debug APK with Godot
         shell: bash
         env:
@@ -195,6 +202,17 @@ jobs:
           python3 tools/audit_android_studio_boundary.py build/TARVOKA-debug.apk "${args[@]}"
           python3 tools/a03_distribution_contract.py --apk build/TARVOKA-debug.apk --output build/TARVOKA-debug.a03.json
 
+      - name: Verify music and sound effects inside the signed APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v ffprobe >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          python3 tools/music/verify_ost43.py --apk build/TARVOKA-debug.apk --receipt build/TARVOKA-debug.music.json
+          python3 tools/audit_sfx_pack.py --generated assets/generated/sfx_pcm_v32 --apk build/TARVOKA-debug.apk --reference docs/sfx_pcm_v32_reference.json --output build/TARVOKA-debug.sfx.json
+
       - name: Verify manifest identity and create public build receipt
         shell: bash
         run: |
@@ -223,6 +241,8 @@ jobs:
           path: |
             build/TARVOKA-debug.identity.json
             build/TARVOKA-debug.a03.json
+            build/TARVOKA-debug.music.json
+            build/TARVOKA-debug.sfx.json
           if-no-files-found: error
           retention-days: 14
 
