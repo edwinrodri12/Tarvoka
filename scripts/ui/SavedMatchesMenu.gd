@@ -38,6 +38,7 @@ var confirmation_label: Label
 var confirm_load_button: Button
 var cancel_load_button: Button
 var _pending_path := ""
+var _status_important := false
 var _available_paths: Dictionary = {}
 var _recovered_paths: Dictionary = {}
 # Independent validated reports displayed in this menu. Do not use the
@@ -86,6 +87,7 @@ func _ready() -> void:
     column.add_child(explain)
 
     slot_scroll = ScrollContainer.new()
+    slot_scroll.follow_focus = true
     slot_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     slot_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
     slot_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -153,7 +155,8 @@ func reflow_for_size(viewport: Vector2) -> void:
         "font_size",17 if compact_landscape else 21)
     back_button.custom_minimum_size = (
         Vector2(90,44) if compact_landscape else Vector2(105,48))
-    status_label.visible = not compact_landscape or confirmation_panel.visible
+    status_label.visible = not compact_landscape or confirmation_panel.visible or _status_important
+    status_label.add_theme_font_size_override("font_size",12 if compact_landscape else 14)
     for key in ["auto","manual"]:
         slot_titles[key].text = (
             ("AUTOMÁTICO" if key == "auto" else "MANUAL") if compact_landscape else
@@ -180,7 +183,7 @@ func reflow_for_size(viewport: Vector2) -> void:
     confirmation_label.add_theme_font_size_override(
         "font_size",12 if compact_landscape else 15)
     if not _pending_path.is_empty() and confirmation_panel.visible:
-        _request_load(_pending_path)
+        _update_confirmation_copy()
 
 func _slot(key: String, title: String, help: String, path: String) -> void:
     var card := PanelContainer.new()
@@ -297,6 +300,7 @@ func refresh_slots() -> void:
     _recovered_paths.clear()
     _preview_reports.clear()
     var any_found := false
+    var any_invalid := false
     for pair in [["auto",AUTO_PATH],["manual",MANUAL_PATH]]:
         var key: String = pair[0]
         var path: String = pair[1]
@@ -322,21 +326,46 @@ func refresh_slots() -> void:
             crests[side].tooltip_text = (
                 Identity.name_for(state,side) if ready else "Sin partida")
         if not ready:
-            badge.text = "SIN PARTIDA"
-            badge.add_theme_color_override("font_color",Chrome.MUTED)
+            # A failed validation is not the same as an unused slot. Avoid
+            # diagnosing corruption when storage permissions may be at fault.
+            var files_present: bool = FileAccess.file_exists(path) or FileAccess.file_exists(path+".bak")
+            any_invalid = any_invalid or files_present
+            badge.text = "NO VÁLIDO" if files_present else "SIN PARTIDA"
+            badge.add_theme_color_override("font_color",Chrome.GOLD if files_present else Chrome.MUTED)
+            if files_present:
+                label.text = "Hay archivos de guardado, pero no se encontró una copia válida que se pueda cargar. No se han eliminado."
             continue
         any_found = true
         badge.text = "RECUPERADO" if _recovered_paths[path] else "DISPONIBLE"
         badge.add_theme_color_override("font_color",Chrome.GOLD if _recovered_paths[path] else Color("#75CDB2"))
         if _recovered_paths[path]:
             label.text += "\nCopia de seguridad válida recuperada."
-    status_label.text = ("Elige una ranura para revisar y confirmar la carga." if any_found
-        else "Aún no existen guardados válidos. Puedes iniciar una escaramuza.")
+    if any_invalid:
+        show_status("Una ranura no contiene una copia válida. Las demás partidas disponibles se pueden cargar." if any_found else "No se encontró una copia válida. Los archivos existentes se conservan.",true)
+    else:
+        show_status("Elige una ranura para revisar y confirmar la carga." if any_found
+            else "Aún no existen guardados válidos. Puedes iniciar una escaramuza.")
+
+# Important failure/cancellation feedback also survives compact reflow.
+func show_status(message: String, important: bool = false) -> void:
+    _status_important = important
+    status_label.text = message
+    status_label.visible = not compact_landscape or confirmation_panel.visible or important
 
 func _request_load(path: String) -> void:
     if path not in [AUTO_PATH,MANUAL_PATH] or not bool(_available_paths.get(path,false)):
         return
     _pending_path = path
+    _update_confirmation_copy()
+    confirmation_panel.show()
+    show_status("La batalla actual permanece intacta hasta confirmar.")
+    if is_visible_in_tree():
+        cancel_load_button.grab_focus()
+
+func _update_confirmation_copy() -> void:
+    if _pending_path.is_empty():
+        return
+    var path: String = _pending_path
     var label := "automático" if path == AUTO_PATH else "manual"
     var recovery := " Se utilizará la copia válida recuperada." if bool(_recovered_paths.get(path,false)) else ""
     confirmation_label.text = (
@@ -344,8 +373,7 @@ func _request_load(path: String) -> void:
     if compact_landscape:
         confirmation_label.text = (
             "Cargar %s · reemplaza la batalla activa.%s" % [label,recovery])
-    confirmation_panel.show()
-    status_label.text = "La batalla actual permanece intacta hasta confirmar."
+
 
 func _clear_pending() -> void:
     _pending_path = ""
@@ -362,8 +390,13 @@ func request_system_back() -> void:
         back_requested.emit()
 
 func _cancel_loading() -> void:
+    var path: String = _pending_path
     _clear_pending()
-    status_label.text = "Carga cancelada. La batalla actual no ha cambiado."
+    show_status("Carga cancelada. La batalla actual no ha cambiado.",true)
+    if is_visible_in_tree() and path in [AUTO_PATH,MANUAL_PATH]:
+        var button: Button = slot_buttons["auto" if path == AUTO_PATH else "manual"]
+        if not button.disabled:
+            button.grab_focus()
 
 func _confirm_loading() -> void:
     if _pending_path not in [AUTO_PATH,MANUAL_PATH]:
@@ -375,7 +408,7 @@ func _confirm_loading() -> void:
     var current: Dictionary = SaveStore.load_report(path)
     if current.get("state",{}).is_empty() or current != _preview_reports.get(path,{}):
         refresh_slots()
-        status_label.text = "El guardado cambió o dejó de ser válido. No se cargó la partida."
+        show_status("El guardado cambió o dejó de ser válido. No se cargó la partida.",true)
         return
     _clear_pending()
     load_requested.emit(path)
