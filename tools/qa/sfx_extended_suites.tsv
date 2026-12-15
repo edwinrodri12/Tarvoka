@@ -1,0 +1,38 @@
+test_m08_confirmed_motion_v1	display	PASS M08 confirmed motion:
+test_m08_live_map_v1	display	PASS M08 live map:
+test_sfx_m08_tactical_move	display	M08 tactical SFX: checks=[1-9][0-9]* failures=0
+test_a04_combat_drone_v1	display	PASS A04 NATIVE V1:
+test_a04_inspection_playback_v1	display	PASS A04 INSPECTION PLAYBACK:
+test_a04_confirmed_actions	display	PASS A04 CONFIRMED PUBLIC ACTIONS AND LIVE MAP
+test_a04_shared_studio_tactical	display	PASS A04 SHARED STUDIO AND TACTICAL FACTORY
+test_sfx_a04_studio	display	A04 native Studio SFX: checks=[1-9][0-9]* failures=0
+test_sfx_a04_tactical	display	A04 tactical SFX: checks=[1-9][0-9]* failures=0
+test_sfx_m02_tactical	display	M02 SFX tactical: failures=0
+test_sfx_m06_tactical	display	M06 native SFX: checks=[1-9][0-9]* failures=0
+test_sfx_m06_mixed_live	display	PASS MIXED NAVAL AUDIO:
+test_sfx_foundation_v1	headless	SFX bank: 67 cues, 43 profiles, 3352912 PCM bytes, failures=0
+test_sfx_native_controls	headless	SFX native controls: failures=0
+test_display_preferences	headless	PASS persistent audio preferences:
+test_bastion_v8_audio	display	PASS P06 V8 AUDIO:
+test_sfx_a08_payload	display	A08 SFX payload: failures=0
+test_sfx_live_battle	display	SFX live battle: failures=0
+test_sfx_m02_studio	display	M02 SFX Studio: failures=0
+test_sfx_naval_studio_pause	display	Naval Studio pause SFX: checks=[1-9][0-9]* failures=0
+test_sfx_service_studio	display	SFX service Studio: failures=0
+test_sfx_a06_m04_preview	display	A06/M04 preview audio: checks=[1-9][0-9]* failures=0
+test_sfx_a06_m04_tactical	display	A06/M04 tactical audio: checks=[1-9][0-9]* failures=0
+test_a06_transport	display	PASS A06 TRANSPORT:
+test_a06_live_map	display	PASS A06 LIVE MAP:
+test_a06_m08_mixed_board	display	PASS A06/M08 MIXED BOARD:
+test_m04_frigate_v1	display	PASS M04 V1.3:
+test_m04_studio_v1	display	PASS M04 studio:
+test_m04_tactical_model_v1	display	PASS M04 tactical map:
+test_m04_confirmed_motion_v1	display	PASS M04 confirmed motion:
+test_m04_live_map_v1	display	PASS M04 live map:
+test_m04_m08_mixed_live	display	PASS M04/M08 mixed live combat:
+test_a03_loitering_art_v1	display	PASS A03 NATIVE ART:
+test_a03_factory_v13	display	PASS A03 FACTORY:
+test_a03_inspection_playback_v1	display	PASS A03 INSPECTION PLAYBACK:
+test_a03_confirmed_actions	display	PASS A03 CONFIRMED PUBLIC ACTIONS AND LIVE MAP
+test_a03_shared_studio_tactical	display	PASS A03 SHARED STUDIO AND TACTICAL:
+test_sfx_mix_headroom	display	SFX headroom: failures=0

@@ -1,19 +1,24 @@
 #!/usr/bin/env bash
 # Private focused native gate, never publishes or modifies the checkout.
-# Usage: bash tools/qa/run_sfx_ost43_joint_qa.sh GODOT MASTER_DIR NEW_EVIDENCE_DIR [--composed]
+# Usage: bash tools/qa/run_sfx_ost43_joint_qa.sh GODOT MASTER_DIR NEW_EVIDENCE_DIR [--composed|--extended]
 # MASTER_DIR must contain the 43 exact OGG files and soundtrack_manifest.json.
 # --composed verifies already tracked originals without copying over them.
 set -euo pipefail
+harness_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 pin=d0d256fe7f9e552c3fdb3f261129eb062622dba1
 mode=focused
 expected_suites=18
 unset TARVOKA_QA_ORIGINAL_OST
-if [[ $# == 4 && ${4} == --composed ]]; then
+if [[ $# == 4 && ( ${4} == --composed || ${4} == --extended ) ]]; then
   mode=composed
   expected_suites=19
+  if [[ ${4} == --extended ]]; then
+    mode=extended
+    expected_suites=38
+  fi
   pin=0c9d1a1b37f9055e43989f9fe7cb95b588abacf9
 elif [[ $# != 3 ]]; then
-  echo 'Usage: run_sfx_ost43_joint_qa.sh GODOT MASTER_DIR NEW_EVIDENCE_DIR [--composed]' >&2
+  echo 'Usage: run_sfx_ost43_joint_qa.sh GODOT MASTER_DIR NEW_EVIDENCE_DIR [--composed|--extended]' >&2
   exit 2
 fi
 for cmd in git realpath tar python3 ffprobe xvfb-run timeout sha256sum find sort xargs mktemp grep tee cmp wc mkdir cp rm; do
@@ -66,7 +71,7 @@ git -C "$repo" archive --format=tar "$pin" > "$out/source.tar"
 tar -xf "$out/source.tar" -C "$project"
 prepare_masters() {
   local destination="$project/assets/audio/music" f target
-  if [[ "$mode" == composed ]]; then
+  if [[ "$mode" != focused ]]; then
     [[ -d "$destination" && ! -L "$destination" ]] || { echo 'Missing tracked music directory' >&2; return 1; }
     local tracked=("$destination"/*.ogg)
     [[ ${#tracked[@]} == 43 ]] || { echo 'Composed source must already contain all 43 originals' >&2; return 1; }
@@ -147,15 +152,17 @@ grep -Fx 'PASS exact V32 PCM identity: d134a4239abe4e5b492a7aff60477e6e217922d1c
 run_suite() {
   local suite=$1 mode=$2 marker=$3 status=0 reason='' extra
   shift 3
+  local user_args=()
+  if [[ "$suite" == test_sfx_foundation_v1 ]]; then user_args=(-- --export-sfx); fi
   printf '%s\n' "$suite" >> "$out/attempted_suites.txt"
   if ! new_profile; then
     status=125
     reason=profile
   else
     if [[ "$mode" == headless ]]; then
-      if timeout 240s "$engine" --verbose --headless --audio-driver Dummy --path "$project" --script "res://tests/$suite.gd" 2>&1 | tee "$out/$suite.log"; then :; else status=$?; fi
+      if timeout 240s "$engine" --verbose --headless --audio-driver Dummy --path "$project" --script "res://tests/$suite.gd" "${user_args[@]}" 2>&1 | tee "$out/$suite.log"; then :; else status=$?; fi
     else
-      if timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 "$engine" --verbose --path "$project" --rendering-method gl_compatibility --audio-driver Dummy --resolution 960x540 --script "res://tests/$suite.gd" 2>&1 | tee "$out/$suite.log"; then :; else status=$?; fi
+      if timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 "$engine" --verbose --path "$project" --rendering-method gl_compatibility --audio-driver Dummy --resolution 960x540 --script "res://tests/$suite.gd" "${user_args[@]}" 2>&1 | tee "$out/$suite.log"; then :; else status=$?; fi
     fi
     if [[ $status != 0 ]]; then reason=process; fi
     if ! strict_log "$out/$suite.log"; then reason="${reason:+$reason,}diagnostics"; fi
@@ -175,6 +182,30 @@ run_suite() {
 : > "$out/attempted_suites.txt"
 : > "$out/completed_suites.txt"
 : > "$out/suite_results.tsv"
+if [[ "$mode" == extended ]]; then
+  export TARVOKA_QA_SOURCE="$pin" TARVOKA_QA_ORIGINAL_OST=1
+  mkdir -p "$project/receipts"
+  cp "$harness_dir/sfx_extended_suites.tsv" "$out/planned_extended.tsv"
+  [[ $(wc -l < "$out/planned_extended.tsv") == 38 ]]
+  while IFS=$'\t' read -r suite kind marker; do
+    [[ "$suite" =~ ^test_[a-z0-9_]+$ && ( "$kind" == display || "$kind" == headless ) && -n "$marker" && -f "$project/tests/$suite.gd" ]]
+    run_suite "$suite" "$kind" "$marker"
+  done < "$out/planned_extended.tsv"
+  audit_failed=0
+  python3 "$project/tools/audit_sfx_baked_pcm.py" --wavs "$project/qa_sfx_wavs" --manifest "$project/assets/generated/sfx_pcm_v32/manifest.json" --reference "$project/docs/sfx_pcm_v32_reference.json" --output "$out/extended-pcm-identity.json" 2>&1 | tee "$out/extended-pcm.log" || audit_failed=1
+  python3 "$project/tools/audit_sfx_mix_headroom.py" "$project/receipts" --require-headroom 2>&1 | tee "$out/extended-headroom.log" || audit_failed=1
+  raw_paths=()
+  for p in receipts qa_sfx_wavs build/qa; do
+    if [[ -d "$project/$p" ]]; then raw_paths+=("$p"); fi
+  done
+  if (( ${#raw_paths[@]} > 0 )); then
+    tar -cf "$out/extended-raw-evidence.tar" -C "$project" "${raw_paths[@]}"
+  fi
+  if [[ $audit_failed != 0 ]]; then
+    echo 'Extended native independent PCM/headroom audit failed; all suite logs retained' >&2
+    exit 1
+  fi
+else
 run_suite test_sfx_ost43_joint_reentry display '^Joint OST/SFX reentry: checks=25 failures=0$'
 run_suite test_sfx_populated_save_state display '^Populated audio state: checks=[0-9]+ failures=0 populated=[0-9]+$' 'Director re-entry isolation: 16 checks, zero failures'
 run_suite test_sfx_baked_bank headless '^SFX baked bank: 67 cues, 18 loops, 3352912 PCM bytes, failures=0$'
@@ -196,6 +227,7 @@ run_suite test_sfx_m08_native_hit_wreck display '^M08 native hit/wreck: checks=[
 if [[ "$mode" == composed ]]; then
   export TARVOKA_QA_ORIGINAL_OST=1
   run_suite test_ost43_director_reentry_isolation display '^OST43_REENTRY_CONTRACT checks=[0-9]+ failures=0 original_masters=true$'
+fi
 fi
 [[ $(wc -l < "$out/attempted_suites.txt") == "$expected_suites" && $(sort -u "$out/attempted_suites.txt" | wc -l) == "$expected_suites" ]]
 [[ $(wc -l < "$out/suite_results.tsv") == "$expected_suites" ]]
