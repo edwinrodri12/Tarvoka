@@ -7,6 +7,10 @@ from pathlib import PurePosixPath
 STUDIO_SOURCES = {
     "CombinedArtStudioWeb", "UnitArtStudioWeb", "BastionStudioAdapter",
     "M04StudioControlsV1", "M04StudioFrameV1",
+    "M03StudioControlsV1", "M03StudioFrameV1",
+    "M07StudioControlsV1", "M07StudioFrameV16",
+    "M08StudioControlsV1", "M08StudioFrameV1",
+    "AttackHelicopterNightStudioV144", "G13InspectionStudio", "LogisticStudioCanteenReview",
     "Headquarters3D", "HeadquartersProductionV13", "HeadquartersSpriteStudioV16",
     "HeadquartersCityBatch3D", "HeadquartersEmblems3D", "HeadquartersFinish3D",
     "HeadquartersDetail3D", "HeadquartersHero4", "HeadquartersArchitectureV7",
@@ -44,6 +48,8 @@ def resource_names(names, apk):
 def forbidden_resource(name):
     parts = PurePosixPath(name).parts
     leaf = parts[-1]
+    if name in ("docs/sfx_pcm_v32_reference.json", "assets/generated/sfx_pcm_v32/bake-timing.json"):
+        return True
     if any(leaf == stem or leaf.startswith(stem + ".") for stem in STUDIO_SOURCES):
         return True
     # Accept both res://tests and an assets/tests project directory. The latter
