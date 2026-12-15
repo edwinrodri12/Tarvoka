@@ -17,6 +17,8 @@ func _run()->void:
     var picker:OptionButton=host.get("role_picker")
     var preview:SubViewport=host.get("preview")
     var old_id:int=0
+    var g13_actions:Array=[]
+    var g13_meshes:int=-1
     for index in range(Models.ROLES.size()):
         var role:String=Models.ROLES[index]
         picker.select(index)
@@ -46,6 +48,23 @@ func _run()->void:
         print("MODEL ",role," ",picker.get_item_text(index)," meshes=",visible," buttons=",buttons," actions=",unique.size())
         _check(visible>0,role+" visible geometry")
         _check(buttons==unique.size(),role+" available actions")
+        if role=="attack_heli":
+            _check(picker.get_item_text(index).begins_with("A05 ·"),"official A05 code survives actual role selection")
+            _check("Helicóptero A05" in str(host.get("detail_label").text),"official A05 details after actual rebuild")
+        if role in ["aa_mobile","mobile_aa"]:
+            _check(current.get_meta("tarvoka_g13_v69_open_muzzle_brake_and_mount_seats",false)==true,role+" V69 finish identity")
+            _check(unique.size()>0,role+" dedicated controls")
+            if role=="aa_mobile":
+                g13_actions=unique.keys()
+                g13_meshes=visible
+            else:
+                _check(unique.keys()==g13_actions,role+" identical action inventory")
+                _check(visible==g13_meshes,role+" same detailed geometry")
+                host.call("_studio_run_animation","g13_scan")
+                await process_frame
+                _check(host.get("_role")==role,role+" animation preserves selection")
+                _check(is_instance_valid(host.get("_g13_v4_tween")),role+" native radar tween")
+                host.call("_studio_run_animation","stop")
     host.free()
     await process_frame
     if failures == 0:

@@ -2213,7 +2213,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
             if visual_faction<0:
                 visual_faction=faction
             var level: int = native_quality_lod(high_quality,corvette_lod8,detail_limit)
-            model=CorvetteArt.build(visual_faction,level)
+            model=CorvetteArt.build_tactical(visual_faction,level)
             if model!=null:
                 corvette_visible+=1
                 if level==8:

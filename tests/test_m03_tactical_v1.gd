@@ -69,6 +69,22 @@ func capture(scene:Node3D,label:String,focus:Vector3)->void:
         check(image.save_png(folder+"/"+label+".png")==OK,"archive battle framebuffer "+label)
     view.free()
 
+func check_tactical_glazing(model:Node3D)->void:
+    if model==null:
+        check(false,"missing actual tactical model for glazing")
+        return
+    check(model.get_meta("m03_tactical_glazing_batched",false)==true,"actual battlefield uses approved glazing batch")
+    var batch:=model.get_node_or_null("Buque/LoteEstatico_0") as MeshInstance3D
+    check(batch!=null and batch.mesh!=null,"actual tactical combined mesh")
+    if batch==null or batch.mesh==null:
+        return
+    check(batch.mesh.get_faces().size()==180 and batch.transform==Transform3D.IDENTITY,"five boxes preserve 60 triangles")
+    var labels:Array=batch.get_meta("m03_static_batch_sources",[])
+    var expected:Array[String]=["Ventana_-1","Ventana_0","Ventana_1","CristalLateral_-1","CristalLateral_1"]
+    check(labels.size()==5,"exact five sources")
+    for name in expected:
+        check(name in labels and not model.has_node("Buque/"+name),"only selected glazing combined "+name)
+
 func _run()->void:
     var map:Array=sea()
     var units:Array=[]
@@ -117,9 +133,11 @@ func _run()->void:
         var band:MeshInstance3D=model.get_node("Buque/PanelFaccion_1") as MeshInstance3D
         check((band.material_override as StandardMaterial3D).albedo_color.is_equal_approx(Style.faction_color(Identity.index_for("dominio_turquesa"))),"actual faction paint")
         check((model.get_node("Buque/Dano/Humo") as Node3D).visible==(stage(health[i])>=2),"damage smoke follows public HP")
+        check_tactical_glazing(model)
     check(hulls.size()==1,"shared immutable hull across tactical LODs")
     var enemy:Node3D=read_model(scene,"enemy")
     check(enemy!=null and int(enemy.get_meta("m03_lod"))==6 and int(enemy.get_meta("tarvoka_m03_visual_faction"))==Identity.index_for("confederacion_solar"),"opposing faction beyond slots")
+    check_tactical_glazing(enemy)
     check(read_model(scene,"landing").has_meta("m07_art_revision") and read_model(scene,"patrol").has_meta("patrol_art_revision"),"other naval art preserved")
     check(read_model(scene,"air").position.y>read_model(scene,"C5").position.y+1.0,"air layer separated")
     check(state==before,"fleet renderer is read-only")
@@ -140,6 +158,7 @@ func _run()->void:
             check(read_model(fog_scene,"own")!=null and read_model(fog_scene,"hidden")==null,"no hidden corvette model")
             var fog_stats:Dictionary=fog_scene.get_meta("render_stats",{}).get("units",{})
             check(fog_stats.get("m03_visible")==1 and fog_stats.get("m03_lod8")==1,"hidden actor uses no detailed slot")
+            check_tactical_glazing(read_model(fog_scene,"own"))
             check(fog==frozen,"fog state unchanged")
             fog_scene.free()
 
@@ -165,6 +184,7 @@ func _run()->void:
                     var model:Node3D=read_model(battle,str(u["id"]))
                     if int(u["hp"])>0:
                         check(model!=null and model.get_meta("cell")==u["pos"] and int(model.get_meta("m03_damage"))==stage(int(u["hp"])),"confirmed position and HP reproduced")
+                        check_tactical_glazing(model)
                     else:
                         check(model==null,"defeated unit omitted")
                 await capture(battle,"combat",Terrain.world_at(Vector2i(3,2)))
