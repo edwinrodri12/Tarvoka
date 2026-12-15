@@ -142,7 +142,7 @@ function audit(source){
    'var groove:float=1.0-smoothstep(0.18,0.72,absf(panel))',
    'v+=0.09*inset-0.29*groove+0.19*rim-0.24*weather',
    'return Color(clampf(0.84-0.30*inset+0.15*groove+grain,0.0,1.0),clampf(0.42+0.44*rim+0.19*inset-weather,0.0,1.0),1.0,1.0)',
-   'image.set_pixel(x,y,_normal_pixel(p) if kind=="normal" else _finish_pixel(p,kind,grain))'
+   'image.set_pixel(x,y,_finish_pixel(p,kind,grain))', 'if kind=="normal":\n            _fill_normal_atlas(image)'
  ])check(source.includes(snippet),'Decorative finish source contract: '+snippet);
  const clamp=x=>Math.min(1,Math.max(0,x)),smooth=(a,b,x)=>{let t=clamp((x-a)/(b-a));return t*t*(3-2*t)};
  const pd=(x,y,cx,cy,hx,hy,ch)=>{let qx=Math.abs(x-cx)-hx,qy=Math.abs(y-cy)-hy;return Math.max(qx,qy,(qx+qy+ch)*.70710678)};
@@ -180,16 +180,27 @@ function audit(source){
    '_tri(st,a,c,d,outward,na,nc,nd,true)',
    '_tri(st,center,ring[j],ring[(j+1)%segments],outward,Vector3.ZERO,Vector3.ZERO,Vector3.ZERO,smooth)',
    'return 0.13*inset-0.16*groove+0.09*rim+0.008*sin(p.x*1.7)*sin(p.y*1.3)',
-   'var dx:float=_finish_height(p+Vector2(0.5,0))-_finish_height(p-Vector2(0.5,0))',
-   'var dy:float=_finish_height(p+Vector2(0,0.5))-_finish_height(p-Vector2(0,0.5))',
+   'const STRIDE:int=258','var heights:=PackedFloat64Array()','heights.resize(STRIDE*STRIDE)',
+   'heights[y*STRIDE+x]=_finish_height(Vector2((float(x)-0.5)*0.5,(float(y)-0.5)*0.5))',
+   'var center:int=(y+1)*STRIDE+x+1',
+   'var dx:float=heights[center+1]-heights[center-1]',
+   'var dy:float=heights[center+STRIDE]-heights[center-STRIDE]',
+   'image.set_pixel(x,y,_normal_pixel(dx,dy))',
    'var normal:=Vector3(-dx,-dy,1.0).normalized()',
    'return Color(normal.x*0.5+0.5,normal.y*0.5+0.5,normal.z*0.5+0.5,1.0)',
    'finish.normal_enabled=true','finish.normal_texture=_finish_atlas("normal")','finish.normal_scale=0.55'
  ])check(source.includes(snippet),'Surface normal detail contract: '+snippet);
  const ht=(x,y)=>{let d=Math.min(mask(x,y,'shell'),mask(x,y,'wing'),mask(x,y,'trim'));return .13*(1-smooth(-.65,.15,d))-.16*(1-smooth(.18,.72,Math.abs(d)))+.09*(1-smooth(.1,.8,Math.abs(d+1.3)))+.008*Math.sin(x*1.7)*Math.sin(y*1.3)};
+ const stride=258,heights=new Float64Array(stride*stride);
+ let cachedHeightCalls=0,referenceHeightCalls=0,normalExact=0;
+ for(let y=0;y<stride;y++)for(let x=0;x<stride;x++){heights[y*stride+x]=ht((x-.5)*.5,(y-.5)*.5);cachedHeightCalls++;}
  let normalTexels=0,tiltedTexels=0,minNormalZ=1,maxEncodedLengthError=0;
  for(let y=0;y<256;y++)for(let x=0;x<256;x++){
    let p=(x+.5)*.5,q=(y+.5)*.5,dx=ht(p+.5,q)-ht(p-.5,q),dy=ht(p,q+.5)-ht(p,q-.5),n=[-dx,-dy,1],len=Math.hypot(...n);n=mul(n,1/len);
+   referenceHeightCalls+=4;
+   const i=(y+1)*stride+x+1,cdx=heights[i+1]-heights[i-1],cdy=heights[i+stride]-heights[i-stride];
+   check(cdx===dx&&cdy===dy,'Cached normal gradient differs at '+x+','+y);
+   normalExact++;
    const decoded=n.map(v=>Math.round((v*.5+.5)*255)/255*2-1);
    minNormalZ=Math.min(minNormalZ,n[2]);maxEncodedLengthError=Math.max(maxEncodedLengthError,Math.abs(Math.hypot(...decoded)-1));
    if(n[2]<.995)tiltedTexels++;
@@ -317,7 +328,7 @@ function audit(source){
    const f=smoke([Math.sin(a),Math.cos(a),0]),g=smoke([Math.sin(a)*Math.cos(2*Math.PI),Math.cos(a),Math.sin(a)*Math.sin(2*Math.PI)]);
    check(norm(sub(f.p,g.p))<1e-10&&norm(sub(f.n,g.n))<1e-10&&Math.abs(f.tone-g.tone)<1e-10,'Smoke UV seam continuity');
  }
- return {smoke:{direction_samples:sampleCount,seam_samples:91,min_radius:minRadius,max_radius:maxRadius,min_outward_dot:minOutward,max_normal_tangent_error:maxOrthogonalityError,min_tone:minTone,max_tone:maxTone,shared_materials:4,fx_nodes_per_actor:4},ornaments:{count:2,triangles:ornamentTriangles,cap_samples:reliefSamples,min_embed:minEmbed,min_cap_relief:minRaisedCap},finish:{atlas_dimensions:[256,256],maps:5,approved_crest_cache:{max_maps:9,size:[64,64],source:'VisualStyle.emblem_texture',native_pixels_verified:false},texels:texels+normalTexels,normal_detail:{texels:normalTexels,tilted_texels:tiltedTexels,min_z:minNormalZ,max_encoded_length_error:maxEncodedLengthError,tangent_samples:tangentSamples,max_tangent_dot:maxTangentDot},distinct_material_channel_texels:distinctChannels,panel_ranges:ranges,min_hero_faction_rgb_distance:minHeroFactionDistance,glyph_pixels:glyphPixels,min_glyph_plaque_margin:minGlyphMargin,damage_transitions:damageSamples,min_damage_rgb_distance:minColorDistance,blends:blend},budgets,checked_closed_parts:budgets.reduce((s,b)=>s+b.parts,0),tip_samples:201,min_trim_overlap:minSeat,min_trim_relief:minRaised,dorsal_samples:201,min_dorsal_overlap:dorsalSeat,min_dorsal_relief:dorsalRelief,smooth_normal_samples:normalSamples,min_smooth_normal_dot:minNormalDot,scope:'source reconstruction only'};
+ return {smoke:{direction_samples:sampleCount,seam_samples:91,min_radius:minRadius,max_radius:maxRadius,min_outward_dot:minOutward,max_normal_tangent_error:maxOrthogonalityError,min_tone:minTone,max_tone:maxTone,shared_materials:4,fx_nodes_per_actor:4},ornaments:{count:2,triangles:ornamentTriangles,cap_samples:reliefSamples,min_embed:minEmbed,min_cap_relief:minRaisedCap},finish:{atlas_dimensions:[256,256],maps:5,approved_crest_cache:{max_maps:9,size:[64,64],source:'VisualStyle.emblem_texture',native_pixels_verified:false},texels:texels+normalTexels,normal_detail:{texels:normalTexels,exact_cached_gradients:normalExact,reference_height_calls:referenceHeightCalls,cached_height_calls:cachedHeightCalls,temporary_grid_bytes:heights.byteLength,tilted_texels:tiltedTexels,min_z:minNormalZ,max_encoded_length_error:maxEncodedLengthError,tangent_samples:tangentSamples,max_tangent_dot:maxTangentDot},distinct_material_channel_texels:distinctChannels,panel_ranges:ranges,min_hero_faction_rgb_distance:minHeroFactionDistance,glyph_pixels:glyphPixels,min_glyph_plaque_margin:minGlyphMargin,damage_transitions:damageSamples,min_damage_rgb_distance:minColorDistance,blends:blend},budgets,checked_closed_parts:budgets.reduce((s,b)=>s+b.parts,0),tip_samples:201,min_trim_overlap:minSeat,min_trim_relief:minRaised,dorsal_samples:201,min_dorsal_overlap:dorsalSeat,min_dorsal_relief:dorsalRelief,smooth_normal_samples:normalSamples,min_smooth_normal_dot:minNormalDot,scope:'source reconstruction only'};
 }
 function smokeSelfTest(source){
  const cases=[

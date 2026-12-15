@@ -294,20 +294,40 @@ static func _finish_height(p:Vector2)->float:
     var rim:float=1.0-smoothstep(0.10,0.80,absf(panel+1.30))
     return 0.13*inset-0.16*groove+0.09*rim+0.008*sin(p.x*1.7)*sin(p.y*1.3)
 
-static func _normal_pixel(p:Vector2)->Color:
-    var dx:float=_finish_height(p+Vector2(0.5,0))-_finish_height(p-Vector2(0.5,0))
-    var dy:float=_finish_height(p+Vector2(0,0.5))-_finish_height(p-Vector2(0,0.5))
+static func _normal_pixel(dx:float,dy:float)->Color:
     var normal:=Vector3(-dx,-dy,1.0).normalized()
     return Color(normal.x*0.5+0.5,normal.y*0.5+0.5,normal.z*0.5+0.5,1.0)
+
+# The old central difference evaluated four procedural heights per texel.
+# A one-texel halo preserves the exact edge samples; use 64-bit storage
+# to retain the original float arithmetic before Vector3 normalization.
+# Temporary grid only: no extra persistent GPU texture or actor allocation.
+static func _fill_normal_atlas(image:Image)->void:
+    const SIZE:int=256
+    const STRIDE:int=258
+    var heights:=PackedFloat64Array()
+    heights.resize(STRIDE*STRIDE)
+    for y in range(STRIDE):
+        for x in range(STRIDE):
+            heights[y*STRIDE+x]=_finish_height(Vector2((float(x)-0.5)*0.5,(float(y)-0.5)*0.5))
+    for y in range(SIZE):
+        for x in range(SIZE):
+            var center:int=(y+1)*STRIDE+x+1
+            var dx:float=heights[center+1]-heights[center-1]
+            var dy:float=heights[center+STRIDE]-heights[center-STRIDE]
+            image.set_pixel(x,y,_normal_pixel(dx,dy))
 
 static func _finish_atlas(kind:String)->ImageTexture:
     if not _finish_maps.has(kind):
         var image:=Image.create(256,256,false,Image.FORMAT_RGB8)
-        for y in range(256):
-            for x in range(256):
-                var p:=Vector2((float(x)+0.5)*0.5,(float(y)+0.5)*0.5)
-                var grain:float=float((x*11+y*17+x*y*3)%13)/255.0
-                image.set_pixel(x,y,_normal_pixel(p) if kind=="normal" else _finish_pixel(p,kind,grain))
+        if kind=="normal":
+            _fill_normal_atlas(image)
+        else:
+            for y in range(256):
+                for x in range(256):
+                    var p:=Vector2((float(x)+0.5)*0.5,(float(y)+0.5)*0.5)
+                    var grain:float=float((x*11+y*17+x*y*3)%13)/255.0
+                    image.set_pixel(x,y,_finish_pixel(p,kind,grain))
         image.generate_mipmaps(kind=="normal")
         _finish_maps[kind]=ImageTexture.create_from_image(image)
     return _finish_maps.get(kind) as ImageTexture
