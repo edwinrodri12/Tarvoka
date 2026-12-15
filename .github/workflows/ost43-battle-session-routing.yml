@@ -13,13 +13,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 3
       - name: Verify exact real soundtrack and prepare engine
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           # Second pass: exact terminal-fanfare retirement ordering candidate.
-          test "$(git rev-parse HEAD^)" = c0b98f86063a5121fbbcb9039e68035c467991d1
-          test "$(git diff-tree --no-commit-id --name-only -r HEAD)" = .github/workflows/ost43-battle-session-routing.yml
+          git merge-base --is-ancestor c0b98f86063a5121fbbcb9039e68035c467991d1 HEAD
+          test "$(git diff --name-only c0b98f86063a5121fbbcb9039e68035c467991d1 HEAD)" = .github/workflows/ost43-battle-session-routing.yml
           mkdir -p build/qa/ost43-safe-geometry
           git rev-parse HEAD > build/qa/ost43-safe-geometry/source_commit.txt
           sudo apt-get update -qq
