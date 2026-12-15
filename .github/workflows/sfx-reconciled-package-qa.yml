@@ -209,7 +209,7 @@ jobs:
   web:
     needs: eligibility
     runs-on: ubuntu-22.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       SOURCE: ${{ needs.eligibility.outputs.source }}
     steps:
@@ -310,9 +310,20 @@ jobs:
           if grep -E 'SCRIPT ERROR:|ERROR:|Export failed' "$out/export.log"; then exit 1; fi
           for f in index.html index.js index.pck index.wasm; do test -s "build/web-a04/$f"; done
           sha256sum -c "$out/source.sha256"
-          python3 tools/test_web_pck_audio_identity.py | tee "$out/pck-self-test.log"
           python3 tools/audit_sfx_pack.py --generated assets/generated/sfx_pcm_v32 --pck build/web-a04/index.pck --reference docs/sfx_pcm_v32_reference.json --output "$out/sfx-pack.json"
           python3 tools/audit_web_pck_audio_identity.py --pck build/web-a04/index.pck --reference docs/sfx_pcm_v32_reference.json --build-receipt "$out/sfx-pack.json" --output "$out/direct-pcm.json"
+          python3 tools/test_web_pck_audio_identity.py --pck build/web-a04/index.pck --reference docs/sfx_pcm_v32_reference.json --build-receipt "$out/sfx-pack.json" | tee "$out/pck-negative-tests.log"
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0,'tools')
+          from audit_web_pck_audio_identity import index
+          with Path('build/web-a04/index.pck').open('rb') as f:
+              names=set(index(f))
+          for stem in ('scripts/ui/A04CombatDroneV1','scripts/ui/A04InspectionPlaybackV1','scripts/ui/M08SurfaceDroneV1','scripts/ui/M08StudioFrameV1','scripts/ui/BastionStudioAdapter','scripts/ui/UnitArtStudioWeb','scripts/audio/SfxBankV1','scripts/audio/SfxRigClockV1','scripts/audio/SfxPlayerV1'):
+              assert any('res://'+stem+ext in names for ext in ('.gd','.gdc')),stem
+          print('PASS exact A04/M08 shared Studio and SFX script inventory')
+          PY
           cp "$RUNNER_TEMP/reconciled-project.godot" project.godot
           cp "$RUNNER_TEMP/reconciled-export-presets.cfg" export_presets.cfg
           sha256sum -c "$RUNNER_TEMP/native-proof/native-source.sha256" > "$out/native-source-after-export.log"
@@ -329,6 +340,11 @@ jobs:
           with open(os.environ['GITHUB_ENV'],'a') as env:
               env.write('A04_EXPECTED_SOURCE='+source+'\nA04_EXPECTED_BUNDLE='+files['index.pck']+'\n')
           PY
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: package-control
+          persist-credentials: false
       - name: Exercise native Studio in desktop and portrait Chromium
         run: |
           set -euo pipefail
@@ -347,6 +363,13 @@ jobs:
           timeout 360s node tests/a04_webgl_smoke.mjs | tee "$A04_WEB_QA_OUT/browser.log"
           grep -F 'PASS A04 actual WebGL Studio desktop and portrait controls' "$A04_WEB_QA_OUT/browser.log"
           test -s "$A04_WEB_QA_OUT/receipt.json"
+          node --check package-control/tools/check_a04_reconciled_audio_web.cjs
+          node package-control/tools/check_a04_reconciled_audio_web.cjs --self-test
+          export TARVOKA_A04_AUDIO_OUT="$A04_WEB_QA_OUT/audio"
+          timeout 500s node package-control/tools/check_a04_reconciled_audio_web.cjs | tee "$A04_WEB_QA_OUT/audio-browser.log"
+          grep -F 'PASS A04 actual Web Audio destination: 34 active/quiet windows' "$A04_WEB_QA_OUT/audio-browser.log"
+          test -s "$TARVOKA_A04_AUDIO_OUT/receipt.json"
+          sha256sum -c "$RUNNER_TEMP/native-proof/native-source.sha256" > "$A04_WEB_QA_OUT/native-source-after-browser.log"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
