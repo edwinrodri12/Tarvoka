@@ -87,6 +87,9 @@ func set_preferences(values: Dictionary) -> bool:
     _apply_mix()
     return true
 
+func _owns_live_voice(voice: Variant) -> bool:
+    return is_instance_valid(voice) and voice is AudioStreamPlayer and voice.get_parent()==self and SfxPlayer.tree_accepts_audio(voice)
+
 func _apply_mix() -> void:
     if not SfxPlayer.tree_accepts_audio(self) or not Mixer._combined_owned_by(self):
         return
@@ -95,7 +98,7 @@ func _apply_mix() -> void:
     _gain(BUS_EFFECTS,int(_values["effects"]))
     if not Mixer.update_combined_mix(self,int(_values["effects"]),int(_values["ambience"]),_values["master"]==0):
         push_error("Cannot update combined audio session")
-    if SfxPlayer.tree_accepts_audio(music):
+    if _owns_live_voice(music):
         music.stream_paused=_paused or _values["master"]==0 or _values["music"]==0
     if _values["master"]==0 or _values["effects"]==0:
         _stop_effects()
@@ -118,7 +121,7 @@ func _clip(name_: String,loop: bool) -> AudioStreamWAV:
 
 func set_context(next: String) -> bool:
     # Deferred visibility callbacks can outlive the scene and its child players.
-    if not SfxPlayer.tree_accepts_audio(self) or not SfxPlayer.tree_accepts_audio(music) or not Mixer._combined_owned_by(self) or not MUSIC.has(next):
+    if not SfxPlayer.tree_accepts_audio(self) or not _owns_live_voice(music) or not Mixer._combined_owned_by(self) or not MUSIC.has(next):
         return false
     if context==next and music.playing:
         return true
@@ -137,7 +140,7 @@ func play_effect(cue: String) -> bool:
     if not SfxPlayer.tree_accepts_audio(self) or not Mixer._combined_owned_by(self) or cue not in EFFECTS or _paused or _values["master"]==0 or _values["effects"]==0:
         return false
     for voice in effects:
-        if SfxPlayer.tree_accepts_audio(voice) and not voice.playing:
+        if _owns_live_voice(voice) and not voice.playing:
             var clip: AudioStreamWAV=_clip(cue,false)
             if clip==null:
                 return false
@@ -148,7 +151,7 @@ func play_effect(cue: String) -> bool:
     return false
 
 func _retire_child(voice: AudioStreamPlayer) -> void:
-    if is_instance_valid(voice):
+    if is_instance_valid(voice) and voice.get_parent()==self:
         voice.set_meta(SfxPlayer.RETIRING_META,true)
         _release_stream(voice)
 
@@ -159,7 +162,9 @@ func _activate_child(voice: AudioStreamPlayer) -> void:
 # Release per-player references while the scene tree is still live.
 # The director's clip cache is independent and is cleared on owner exit.
 func _release_stream(voice: AudioStreamPlayer) -> void:
-    if is_instance_valid(voice):
+    # Child exit has already released the original stream; do not interfere
+    # with a transferred player's subsequent independent playback.
+    if is_instance_valid(voice) and voice.get_parent()==self:
         voice.stop()
         if voice.stream!=null:
             voice.stream=null
