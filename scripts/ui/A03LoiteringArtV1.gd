@@ -1,7 +1,7 @@
 extends RefCounted
 ## Original fictional A03 game-art candidate. Coordinates are stylized art
 ## units; no real engineering, combat authority, catalog or stat changes.
-const REVISION:String="1.4.0"
+const REVISION:String="1.5.0"
 const FLAG:String="a03_art_revision"
 const SHELL_COLOR:Color=Color("#56616a")
 const TRIM_COLOR:Color=Color("#202a33")
@@ -52,6 +52,8 @@ const TIP:Array[Vector4]=[
 static var _cache:Dictionary={}
 static var _finish_maps:Dictionary={}
 static var _effect_meshes:Dictionary={}
+static var _effect_materials:Dictionary={}
+static var _hero_smoke_cache:ArrayMesh
 
 static func lod_for(detail:int)->int:
     return 13 if detail>=13 else (8 if detail>=8 else 6)
@@ -241,6 +243,65 @@ static func _part(parent:Node3D,label:String,mesh:Mesh,material:StandardMaterial
     parent.add_child(part)
     return part
 
+# Fixed, shared decorative resources. The hero smoke silhouette uses a
+# bounded radial modulation of a sphere, not particles or per-frame meshes.
+# Tactical actors retain exactly their previous primitive geometry.
+static func _hero_smoke()->ArrayMesh:
+    var source:=SphereMesh.new()
+    source.radius=0.5
+    source.height=1.0
+    source.radial_segments=12
+    source.rings=6
+    var arrays:Array=source.get_mesh_arrays()
+    var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+    var normals:PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
+    var colors:=PackedColorArray()
+    for i in range(vertices.size()):
+        var p:Vector3=vertices[i]
+        var unit:Vector3=p.normalized()
+        # Continuous polynomial on the unit sphere: identical seam positions
+        # and pole values, with broad irregular lobes instead of sharp spikes.
+        var wave:float=unit.x*unit.x-unit.z*unit.z
+        var lobe:float=unit.x*unit.y*unit.z
+        var radial:float=1.0+0.09*wave+0.18*lobe
+        vertices[i]=p*radial
+        # Normal of the radial surface, with the tangential derivative removed.
+        var gradient:=Vector3(0.18*unit.x+0.18*unit.y*unit.z,0.18*unit.x*unit.z,-0.18*unit.z+0.18*unit.x*unit.y)
+        var tangent:Vector3=gradient-unit*gradient.dot(unit)
+        normals[i]=(unit-tangent/radial).normalized()
+        var tone:float=clampf(0.78+0.14*unit.y+0.08*wave+0.07*lobe,0.55,1.0)
+        colors.append(Color(tone,tone,tone,1.0))
+    arrays[Mesh.ARRAY_VERTEX]=vertices
+    arrays[Mesh.ARRAY_NORMAL]=normals
+    arrays[Mesh.ARRAY_COLOR]=colors
+    # No normal map on smoke; stale primitive tangents are unnecessary.
+    arrays[Mesh.ARRAY_TANGENT]=null
+    var result:=ArrayMesh.new()
+    result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+    return result
+
+static func _effect_material(kind:String)->StandardMaterial3D:
+    if not _effect_materials.has(kind):
+        var mat:StandardMaterial3D
+        match kind:
+            "smoke_hero":
+                mat=_material(Color("#68656a"),0.0,1.0)
+                mat.vertex_color_use_as_albedo=true
+                mat.vertex_color_is_srgb=false
+            "glow_hero":
+                mat=_material(Color("#ffcf80"),0.0,0.68)
+                mat.emission_enabled=true
+                mat.emission=Color("#d87e42")
+                mat.emission_energy_multiplier=0.85
+            "glow":
+                mat=_material(Color("#ffc16b"),0.0,0.8)
+                mat.emission_enabled=true
+                mat.emission=Color("#e08337")
+            _:
+                mat=_material(Color("#53535b"),0.0,1.0)
+        _effect_materials[kind]=mat
+    return _effect_materials[kind] as StandardMaterial3D
+
 static func _effects(root:Node3D,lod:int)->void:
     var effects:=Node3D.new()
     effects.name="Effects"
@@ -253,15 +314,20 @@ static func _effects(root:Node3D,lod:int)->void:
         created.rings=4 if lod==13 else 3
         _effect_meshes[lod]=created
     var sphere:=_effect_meshes[lod] as SphereMesh
-    var smoke:=_material(Color("#53535b"),0.0,1.0)
-    var glow:=_material(Color("#ffc16b"),0.0,0.8)
-    glow.emission_enabled=true
-    glow.emission=Color("#e08337")
+    var smoke_mesh:Mesh=sphere
+    if lod==13:
+        if _hero_smoke_cache==null:
+            _hero_smoke_cache=_hero_smoke()
+        smoke_mesh=_hero_smoke_cache
+    var smoke:=_effect_material("smoke_hero" if lod==13 else "smoke")
+    var glow:=_effect_material("glow_hero" if lod==13 else "glow")
     for i in range(3):
-        var puff:=_part(effects,"Puff_%d"%i,sphere,smoke)
+        var puff:=_part(effects,"Puff_%d"%i,smoke_mesh,smoke)
         puff.visible=false
+        puff.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     var flash:=_part(effects,"Flash",sphere,glow)
     flash.visible=false
+    flash.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 static func has_model(root:Node3D)->bool:
     return is_instance_valid(root) and root.get_meta(FLAG,"")==REVISION
