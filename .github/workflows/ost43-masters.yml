@@ -43,6 +43,15 @@ jobs:
             timeout 180s "$engine" --headless --audio-driver Dummy --path . --script "res://tests/$suite.gd" 2>&1 | tee "$out/$suite.log"
             if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed|ObjectDB instances leaked|resources still in use at exit' "$out/$suite.log"; then exit 1; fi
           done
+          # SFX intentionally does not allocate native playback in headless mode.
+          if ! command -v xvfb-run >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y xvfb libgl1-mesa-dri
+          fi
+          export XDG_DATA_HOME="$(mktemp -d)"
+          timeout 120s xvfb-run -a -s '-screen 0 960x540x24' env LIBGL_ALWAYS_SOFTWARE=1 "$engine" --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 960x540 --script res://tests/test_ost43_native_mix.gd 2>&1 | tee "$out/native_pcm.log"
+          grep -F 'PASS OST43 PCM:' "$out/native_pcm.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|ObjectDB instances leaked|resources still in use at exit' "$out/native_pcm.log"; then exit 1; fi
           git rev-parse HEAD > "$out/source_commit.txt"
       - uses: actions/upload-artifact@v4
         if: always()
