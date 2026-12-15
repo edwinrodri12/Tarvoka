@@ -1,0 +1,43 @@
+name: Native naval catalog candidate
+on:
+  push:
+    branches: [art/native-naval-catalog-codex-20261215]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  naval:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Godot 4.3
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Native catalog and original inventory
+        shell: bash
+        run: |
+          set -euo pipefail
+          out=build/qa/native-naval
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/checkout.txt"
+          GODOT=/tmp/Godot_v4.3-stable_linux.x86_64
+          timeout 300s "$GODOT" --headless --path . --editor --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          for test in test_native_naval_catalog test_studio_model_inventory; do
+            timeout 300s xvfb-run -a -s '-screen 0 1280x1280x24' env LIBGL_ALWAYS_SOFTWARE=1 "$GODOT" --path . --rendering-method gl_compatibility --audio-driver Dummy --script "res://tests/$test.gd" 2>&1 | tee "$out/$test.log"
+            if grep -E 'SCRIPT ERROR:|Parse Error:|FAIL' "$out/$test.log"; then exit 1; fi
+          done
+          grep -F 'PASS native naval catalog:' "$out/test_native_naval_catalog.log"
+          grep -F 'PASS Studio inventory:' "$out/test_studio_model_inventory.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-naval-evidence
+          path: build/qa/native-naval/

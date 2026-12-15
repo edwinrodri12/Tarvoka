@@ -552,6 +552,7 @@ func _ready() -> void:
     var tank_index: int = P06Models.ROLES.find("tank")
     if tank_index >= 0:
         role_picker.set_item_text(tank_index,"Tanque G09 · V32 FINAL")
+    _native_naval_install()
     # A review link targets the SAME native Godot Web Studio and selector.
     # Other navigation and all Android/non-Web launches keep P06 as default.
     var launch_role: String=_studio_web_entry_role()
@@ -4851,6 +4852,7 @@ func _refresh_unified_studio_navigation() -> void:
     if studio_animation_panel!=null:
         studio_animation_panel.visible=not building and studio_active_tab==0
     _studio_rebuild_animation_catalog()
+    _native_naval_sync()
 
 func _install_heli_controls() -> void:
     var column: VBoxContainer=role_picker.get_parent() as VBoxContainer
@@ -7321,6 +7323,9 @@ func _reset_camera() -> void:
     _update_camera()
 
 func _update_camera() -> void:
+    if _native_naval_camera_owned:
+        _native_naval_fit()
+        return
     super._update_camera()
     if _role=="loitering" and is_instance_valid(camera) and is_instance_valid(preview):
         var aspect_a03:float=float(preview.size.x)/maxf(1.0,float(preview.size.y))
@@ -7546,6 +7551,7 @@ func _stage_p06() -> int:
         "tarvoka_apc_v3_damage_stage",0)),0,4)
 
 func _display_role(role: String) -> void:
+    _native_naval_leave()
     _sfx_preview_cancel()
     if _role=="apc" and is_instance_valid(model_root):
         P06Audio.stop(model_root)
@@ -7941,6 +7947,7 @@ func _display_role(role: String) -> void:
     _fighter_queue_web_report()
 
 func _switch_category(index: int) -> void:
+    _native_naval_leave()
     _sfx_preview_cancel()
     if is_instance_valid(_studio_sfx_readout):
         _studio_sfx_readout.text="SFX · sin reproducción del banco"
@@ -8937,6 +8944,10 @@ func _process(delta: float) -> void:
         _update_details()
 
 func _update_details() -> void:
+    if _native_naval_camera_owned and is_instance_valid(model_root):
+        detail_label.text="%s · LOD%d · %d mallas"%[_native_naval_caption(_role,model_root),int(model_root.get_meta("native_naval_lod",13)),P06Models.inspect_meshes(model_root)]
+        status_label.text="Inspección naval · acciones y daños exclusivamente visuales"
+        return
     if _role=="loitering" and A03PreviewArt.has_model(model_root) and detail_label!=null and status_label!=null:
         var state_a03:Dictionary=_a03_control.snapshot()
         _a03_sync_action_buttons()
@@ -10779,3 +10790,196 @@ func _a03_sync_action_buttons()->void:
         button.disabled=blocked
         button.text=str(names[3] if paused and current==names[0] else (names[2] if playing and current==names[0] else names[1]))
         button.tooltip_text="Restaura D0 para volver a reproducir esta acción" if blocked else str(button.text)+" · Pulsa para reproducir, pausar o continuar"
+
+
+# Native standalone Studio only. The published Camp/Weather host already
+# owns these four selectors: do not append duplicates or change tactical roles.
+const NATIVE_NAVAL_ENTRIES: Dictionary = {
+    "m03_corvette":["M03 · Corbeta","M03CorvetteV1","M03StudioControlsV1","M03StudioFrameV1","m03"],
+    "m04_frigate":["M04 · Fragata","M04FrigateV1","M04StudioControlsV1","M04StudioFrameV1","m04"],
+    "m07_landing":["M07 · Buque de desembarco","M07InspectionFinishV16","M07StudioControlsV1","M07StudioFrameV16","m07"],
+    "m08_usv":["M08 · Dron naval","M08SurfaceDroneV1","M08StudioControlsV1","M08StudioFrameV1","m08"]
+}
+var _native_naval_indices:Dictionary={}
+var _native_naval_panels:Dictionary={}
+var _native_naval_water:MeshInstance3D
+var _native_naval_camera_owned:bool=false
+var _native_naval_saved_camera:Transform3D
+var _native_naval_saved_projection:int
+var _native_naval_saved_size:float
+var _native_naval_points:PackedVector3Array
+
+func _native_naval_install()->void:
+    if OS.has_feature("web") or get_script().resource_path!="res://scripts/ui/BastionStudioAdapter.gd":
+        return
+    if role_picker==null or studio_quick_panel==null or preview==null:
+        return
+    for role in NATIVE_NAVAL_ENTRIES:
+        var spec:Array=NATIVE_NAVAL_ENTRIES[role]
+        var panel_script:Variant=load("res://scripts/ui/%s.gd"%spec[2])
+        if panel_script==null:
+            push_error("Native naval controls missing: "+str(role))
+            continue
+        var panel:Control=panel_script.new()
+        panel.hide()
+        studio_quick_panel.add_child(panel)
+        panel.connect("rebuild_requested",Callable(self,"_native_naval_rebuild_requested").bind(str(role)))
+        _native_naval_panels[role]=panel
+        var index:int=role_picker.item_count
+        role_picker.add_item(str(spec[0]))
+        role_picker.set_item_metadata(index,role)
+        _native_naval_indices[index]=role
+    _native_naval_water=MeshInstance3D.new()
+    _native_naval_water.name="NativeNavalWater"
+    var plane:=PlaneMesh.new()
+    plane.size=Vector2(20,20)
+    _native_naval_water.mesh=plane
+    var material:=StandardMaterial3D.new()
+    material.albedo_color=Color("#315D72")
+    material.roughness=0.68
+    _native_naval_water.material_override=material
+    _native_naval_water.position.y=0.035
+    _native_naval_water.hide()
+    preview.add_child(_native_naval_water)
+    preview.size_changed.connect(_native_naval_fit)
+
+func _on_role(index:int)->void:
+    if _native_naval_indices.has(index):
+        _native_naval_open(str(_native_naval_indices[index]),index)
+        return
+    super._on_role(index)
+
+func _native_naval_open(role:String,index:int)->void:
+    if category_picker.selected!=0 or not _native_naval_panels.has(role):
+        return
+    _display_role("line")
+    _native_naval_saved_camera=camera.global_transform
+    _native_naval_saved_projection=camera.projection
+    _native_naval_saved_size=camera.size
+    _native_naval_camera_owned=true
+    _role=role
+    var panel:Control=_native_naval_panels[role]
+    panel.call("select_damage",0)
+    var fp:OptionButton=panel.get("faction_picker")
+    var lp:OptionButton=panel.get("lod_picker")
+    if not _native_naval_rebuild(role,fp.selected-1,[6,8,13][lp.selected]):
+        _display_role("line")
+        role_picker.select(P06Models.ROLES.find("line"))
+        return
+    role_picker.select(index)
+    _refresh_unified_studio_navigation()
+
+func _native_naval_revision_ok(role:String,model:Node3D,lod:int)->bool:
+    if not is_instance_valid(model):
+        return false
+    var prefix:String=NATIVE_NAVAL_ENTRIES[role][4]
+    if int(model.get_meta(prefix+"_lod",-1))!=lod:
+        return false
+    var revision:String=str(model.get_meta(prefix+"_art_revision",""))
+    match role:
+        "m03_corvette":return revision=="1.39"
+        "m04_frigate":return revision==("1.3" if lod==13 else "1.2")
+        "m07_landing":
+            return revision=="1.5" and (lod!=13 or (model.get_meta("m07_uv_finish_candidate","")=="1.6" and model.get_meta("m07_damage_finish_candidate","")=="1.6" and model.get_meta("m07_mechanism_finish_candidate","")=="1.6"))
+        "m08_usv":return revision==("1.7" if lod==13 else "1.3")
+    return false
+
+func _native_naval_caption(role:String,model:Node3D)->String:
+    var spec:Array=NATIVE_NAVAL_ENTRIES[role]
+    var revision:String=str(model.get_meta(str(spec[4])+"_art_revision","?"))
+    if role=="m07_landing" and model.get_meta("m07_uv_finish_candidate","")=="1.6":
+        revision="1.6 inspección (base 1.5)"
+    return "%s · V%s"%[spec[0],revision]
+
+func _native_naval_rebuild_requested(faction:int,lod:int,role:String)->void:
+    if not _native_naval_camera_owned or _role!=role:
+        return
+    if not _native_naval_rebuild(role,faction,lod) and is_instance_valid(model_root):
+        var panel:Control=_native_naval_panels[role]
+        var fp:OptionButton=panel.get("faction_picker")
+        var lp:OptionButton=panel.get("lod_picker")
+        fp.select(int(model_root.get_meta("native_naval_faction",-1))+1)
+        lp.select([6,8,13].find(int(model_root.get_meta("native_naval_lod",13))))
+        status_label.text="No se pudo reconstruir la variante; se conserva la anterior."
+
+func _native_naval_rebuild(role:String,faction:int,lod:int)->bool:
+    if faction< -1 or faction>=Factions.FACTIONS.size() or lod not in [6,8,13]:
+        return false
+    var spec:Array=NATIVE_NAVAL_ENTRIES[role]
+    var factory:Variant=load("res://scripts/ui/%s.gd"%spec[1])
+    var frame:Variant=load("res://scripts/ui/%s.gd"%spec[3])
+    if factory==null or frame==null:
+        return false
+    var candidate:Node3D=factory.build(faction,lod,true) if role=="m03_corvette" else factory.build(faction,lod)
+    if not _native_naval_revision_ok(role,candidate,lod):
+        if is_instance_valid(candidate):candidate.free()
+        return false
+    candidate.set_meta("native_naval_lod",lod)
+    candidate.set_meta("native_naval_faction",faction)
+    preview.add_child(candidate)
+    candidate.rotation_degrees.y=_yaw
+    var original:Transform3D=camera.global_transform
+    var projection:int=camera.projection
+    var camera_size:float=camera.size
+    var aligned:bool=true
+    if role=="m08_usv":
+        aligned=frame.align_wake_to_water(candidate,candidate.to_local(_native_naval_water.global_position).y)
+    var points:PackedVector3Array=frame.capture_new_model(candidate)
+    var fitted:bool=aligned and not points.is_empty() and frame.fit(camera,candidate,preview,points,_zoom)
+    var panel:Control=_native_naval_panels[role]
+    var attached:bool=false
+    if fitted:
+        attached=bool(panel.call("attach_model",candidate,faction)) if role in ["m04_frigate","m08_usv"] else bool(panel.call("attach_model",candidate))
+    if not attached:
+        candidate.free()
+        camera.global_transform=original
+        camera.projection=projection
+        camera.size=camera_size
+        return false
+    if is_instance_valid(model_root):
+        preview.remove_child(model_root)
+        model_root.queue_free()
+    model_root=candidate
+    _native_naval_points=points
+    _update_details()
+    _native_naval_sync()
+    return true
+
+func _native_naval_fit()->void:
+    if not _native_naval_camera_owned or not is_instance_valid(model_root) or _native_naval_points.is_empty():
+        return
+    var spec:Array=NATIVE_NAVAL_ENTRIES[_role]
+    var frame:Variant=load("res://scripts/ui/%s.gd"%spec[3])
+    if frame!=null:
+        frame.fit(camera,model_root,preview,_native_naval_points,_zoom)
+
+func _native_naval_sync()->void:
+    if _native_naval_panels.is_empty():
+        return
+    var active:bool=_native_naval_camera_owned and category_picker.selected==0 and _native_naval_panels.has(_role)
+    for role in _native_naval_panels:
+        var panel:Control=_native_naval_panels[role]
+        var show_panel:bool=active and role==_role and studio_active_tab==0
+        if panel.visible and not show_panel:
+            panel.call("stop")
+        panel.visible=show_panel
+    _native_naval_water.visible=active
+    if active:
+        studio_animation_panel.hide()
+        faction_picker.hide()
+        damage_picker.hide()
+        studio_overview_label.text=_native_naval_caption(_role,model_root)
+
+func _native_naval_leave()->void:
+    if not _native_naval_camera_owned:
+        return
+    if _native_naval_panels.has(_role):
+        var panel:Control=_native_naval_panels[_role]
+        panel.call("detach_model")
+        panel.hide()
+    _native_naval_water.hide()
+    camera.global_transform=_native_naval_saved_camera
+    camera.projection=_native_naval_saved_projection
+    camera.size=_native_naval_saved_size
+    _native_naval_points=PackedVector3Array()
+    _native_naval_camera_owned=false
