@@ -1,0 +1,60 @@
+name: TARVOKA Android 15 and 16 safe-insets compatibility
+on:
+  push:
+    branches: ['qa/mobile-safe-insets-api35-compat-20261214']
+    paths:
+      - '.github/workflows/mobile-safe-insets-api35-compat.yml'
+      - 'tools/android/TarvokaSafeInsets.java'
+      - 'tools/qa/test_safe_insets_java.py'
+permissions:
+  contents: read
+jobs:
+  jdk:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Authenticate scope and reproduce old API35 exclusion
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/api35-evidence"
+          mkdir -p "$d"
+          test "$(git hash-object tools/android/TarvokaSafeInsets.java)" = cf1ef8568317f6e78dba92ebe45f2f2fcf10ba56
+          test "$(git hash-object tools/qa/test_safe_insets_java.py)" = 65072b3c8ece32fd4d63c0995e71353240e88616
+          git diff --name-only c0c0811cc5f4b7cab3e60a9affaf8a56aac35f51 HEAD | sort > "$d/paths.txt"
+          printf '%s\n' '.github/workflows/mobile-safe-insets-api35-compat.yml' tools/android/TarvokaSafeInsets.java tools/qa/test_safe_insets_java.py | sort > "$d/expected-paths.txt"
+          cmp "$d/paths.txt" "$d/expected-paths.txt"
+          git show c0c0811cc5f4b7cab3e60a9affaf8a56aac35f51:tools/android/TarvokaSafeInsets.java > "$RUNNER_TEMP/old.java"
+          test "$(git hash-object "$RUNNER_TEMP/old.java")" = 2b3d2dc52af9574c306c51e9a84e090f2f72a1fb
+          if python3 tools/qa/test_safe_insets_java.py --source "$RUNNER_TEMP/old.java" > "$d/old.log" 2>&1; then
+            echo 'Unexpected success of previous API36-only adapter' >&2
+            exit 1
+          fi
+          grep -F 'AssertionError: API35 schedules after unsupported API' "$d/old.log"
+      - name: Compile exact plugin and replay all nine host behavior groups
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/api35-evidence"
+          python3 tools/qa/test_safe_insets_java.py | tee "$d/normal.log"
+          python3 -O tools/qa/test_safe_insets_java.py | tee "$d/optimized.log"
+          cmp "$d/normal.log" "$d/optimized.log"
+          test "$(grep -c '^PASS ' "$d/normal.log")" = 10
+          grep -Fx 'PASS API35 measured asymmetric insets, visibility recovery, API34 refusal and API36 parity' "$d/normal.log"
+          grep -Fx 'PASS real plugin source SHA256 dd74916ebed2580ab1c16d930f085286424bd43573be70ab01c97e3300caf607' "$d/normal.log"
+          printf '%s  %s\n' 7eb7cfeab14e0fa1a500ae6eaf49205b621cfe16de46463105ac5c31e07753d8 "$d/normal.log" | sha256sum -c -
+          git rev-parse HEAD > "$d/commit.txt"
+          echo 'JDK host doubles only; actual API35/36 Android device runtime and packaging remain separate.' > "$d/limits.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android35-safe-insets-host-evidence
+          path: ${{ runner.temp }}/api35-evidence/
+          if-no-files-found: warn
+          retention-days: 14
