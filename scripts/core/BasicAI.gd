@@ -18,6 +18,7 @@ const SupplyStrategy = preload("res://scripts/core/SupplyStrategy.gd")
 const Influence = preload("res://scripts/core/AIInfluence.gd")
 const CampPlanner = preload("res://scripts/core/CampPlanner.gd")
 const Roster = preload("res://scripts/core/UnitRosterContract.gd")
+const CounterProduction = preload("res://scripts/core/AICounterProduction.gd")
 
 # Tactical AI v2: bounded, deterministic, scene-independent and rule-compliant.
 # Never changes the input state. One legal action at most per call.
@@ -71,7 +72,7 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
         else:
             enemies.append(unit)
     if friends.is_empty():
-        var only_recruits: Dictionary = _produce_reinforcements(state, knowledge, enemies)
+        var only_recruits: Dictionary = _produce_reinforcements(state, knowledge, enemies, bool(options.get("adaptive_production",false)))
         return only_recruits if only_recruits.get("valid",false) else _idle_snapshot(state)
     # Compare equivalent unit roles and side-normalized positions, not the
     # artificial A..F vs U..Z names assigned to mirrored starting rosters.
@@ -110,7 +111,7 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
     # Recruit first when that platform is our only survivor. A recruit that
     # has already acted still keeps the faction alive on the next decision.
     if living_allies == 1 and not best_hit.is_empty() and friends[0].get("role","") in BattleActions.ONE_WAY_ROLES:
-        var reserve: Dictionary = _produce_reinforcements(state,knowledge,enemies)
+        var reserve: Dictionary = _produce_reinforcements(state,knowledge,enemies,bool(options.get("adaptive_production",false)))
         if reserve.get("valid",false):
             return reserve
         # Mutual elimination has no winner. Never inspect the hidden roster
@@ -273,7 +274,7 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
         if camp_order.get("valid",false):
             return camp_order
         CampPlanner.hold_service_occupants(knowledge,friends,faction)
-    var reinforcement: Dictionary = _produce_reinforcements(state, knowledge, enemies)
+    var reinforcement: Dictionary = _produce_reinforcements(state, knowledge, enemies, bool(options.get("adaptive_production",false)))
     if reinforcement.get("valid", false):
         return reinforcement
 
@@ -440,7 +441,7 @@ static func _ground_occupied(knowledge: Dictionary, cell: Vector2i) -> bool:
 
 # Economic strategy with only side-owned credits, observed enemies and
 # explored urban locations. Decisions are deterministic and bounded.
-static func _produce_reinforcements(state: Dictionary, knowledge: Dictionary, enemies: Array) -> Dictionary:
+static func _produce_reinforcements(state: Dictionary, knowledge: Dictionary, enemies: Array, adaptive: bool = false) -> Dictionary:
     var idle := {"valid":false}
     if not knowledge.has("economy") or not knowledge.get("economy") is Dictionary:
         return idle
@@ -452,7 +453,7 @@ static func _produce_reinforcements(state: Dictionary, knowledge: Dictionary, en
         var role: String = str(unit.get("role",""))
         counts[role] = int(counts.get(role,0)) + 1
     if bool(knowledge["economy"].get("modern", false)):
-        return _produce_modern_reinforcements(state, knowledge, enemies, counts)
+        return _produce_modern_reinforcements(state, knowledge, enemies, counts, adaptive)
     var priorities: Array[String] = []
     var seen_enemy_artillery := false
     var seen_enemy_armor := false
@@ -503,7 +504,7 @@ static func _produce_reinforcements(state: Dictionary, knowledge: Dictionary, en
 # still checked by the identical budget, terrain, layer and ownership rules
 # used for touchscreen purchases. Only OBSERVED air/naval threats affect
 # counter-unit ordering, never hidden opponents or opponent money.
-static func _produce_modern_reinforcements(state: Dictionary, knowledge: Dictionary, enemies: Array, counts: Dictionary) -> Dictionary:
+static func _produce_modern_reinforcements(state: Dictionary, knowledge: Dictionary, enemies: Array, counts: Dictionary, adaptive: bool = false) -> Dictionary:
     var none := {"valid":false}
     var faction: int = int(state.get("faction",-1))
     var observed_air := false
@@ -531,6 +532,12 @@ static func _produce_modern_reinforcements(state: Dictionary, knowledge: Diction
     if observed_armor:
         priorities["armor_plant"] = ["piercer","tank","ifv","bulwark","apc"]
         priorities["drone_center"] = ["fpv","loitering","uav_recon"]
+    # Optional across-facility ordering: an urgent counter may need the
+    # sole remaining production slot. Keep emergency logistics ahead.
+    if adaptive and not bool(strategy.get("need_truck",false)):
+        var counter: Dictionary = _produce_domain_counter(state,knowledge,priorities,strategy,reserved)
+        if counter.get("valid",false):
+            return counter
     for site in knowledge["economy"]["sites"]:
         if int(site.get("owner",-1)) != faction:
             continue
@@ -558,6 +565,46 @@ static func _produce_modern_reinforcements(state: Dictionary, knowledge: Diction
                 order["reason"] = "modern_reinforce"
                 return order
     return none
+
+# Score only the redacted observation; authoritative checks below are
+# the same eligibility/reserve constraints as ordinary reinforcement.
+static func _produce_domain_counter(state: Dictionary, knowledge: Dictionary, priorities: Dictionary, strategy: Dictionary, reserved: int) -> Dictionary:
+    var side: int = int(knowledge["faction"])
+    var deficits: Dictionary = CounterProduction.deficits(knowledge,side)
+    if int(deficits.get(Domains.AIR,0))+int(deficits.get(Domains.NAVAL,0)) == 0:
+        return {"valid":false}
+    var best_role := ""
+    var best_score := 0
+    var best_site := Vector2i(-1,-1)
+    var scores: Dictionary = {}
+    for site in knowledge["economy"]["sites"]:
+        var kind: String = str(site["kind"])
+        if int(site.get("owner",-1)) != side or not priorities.has(kind):
+            continue
+        for role in priorities[kind]:
+            if not scores.has(role):
+                scores[role] = CounterProduction.score(str(role),deficits)
+            var score: int = scores[role]
+            if score <= best_score:
+                continue
+            var price: int = Economy.cost(str(role))
+            if reserved > 0 and int(knowledge["economy"]["credits"][side])-price < reserved:
+                continue
+            if not SupplyStrategy.can_spend_on_recruitment(state,side,str(role),price,strategy):
+                continue
+            if not Economy.can_purchase(state,site["pos"],str(role)):
+                continue
+            best_role = str(role)
+            best_score = score
+            best_site = site["pos"]
+    if best_role.is_empty():
+        return {"valid":false}
+    var order: Dictionary = Session.purchase(state,best_site,best_role)
+    if order.get("valid",false):
+        order["action"] = "produce"
+        order["factory"] = best_site
+        order["reason"] = "domain_counter"
+    return order
 
 static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friends: Array, occupied: Array[Vector2i], sight: Dictionary = {}) -> Dictionary:
     var idle := {"valid":false}
