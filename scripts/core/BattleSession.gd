@@ -118,7 +118,11 @@ static func resupply(state: Dictionary, unit_id: String) -> Dictionary:
         Opening.record(action["state"])
     return action
 
-static func end_turn(state: Dictionary, camp_service_policy: Dictionary = {}) -> Dictionary:
+static func end_turn(state: Dictionary, camp_service_policy: Dictionary = {}, service_receipt: Variant=null) -> Dictionary:
+    # A caller may collect a private presentation aggregate. Rejected turns
+    # always leave an empty receipt; state, return keys and rules are unchanged.
+    if service_receipt is Dictionary:
+        service_receipt.clear()
     # Configured camp phases and explicit legacy service requests are
     # atomic: validate before any upkeep or end-turn side effect.
     if state.has(Camps.RULES_FIELD):
@@ -137,7 +141,7 @@ static func end_turn(state: Dictionary, camp_service_policy: Dictionary = {}) ->
         return {"valid":false,"state":state.duplicate(true)}
     var next: Dictionary = Logistics.apply_turn_upkeep(state)
     if next.has("camps") and CampServices.valid_policy(camp_service_policy):
-        next=CampServices.apply_end_turn(next,camp_service_policy)
+        next=CampServices.apply_end_turn(next,camp_service_policy,service_receipt)
     # Fuel attrition can destroy the last platform of a faction.
     next["winner"] = Turns.winner(next["units"])
     if int(next["winner"]) != -1:

@@ -252,7 +252,20 @@ static func _collect_plan(state:Dictionary,side:int,policy:Dictionary) -> Dictio
 # Exactly one service per friendly occupied camp per completed turn.
 # Apply against the evolving detached state so credits cannot be overspent.
 # No surrounding units, aircraft overhead, enemies, income or production.
-static func apply_end_turn(state: Dictionary, policy: Dictionary) -> Dictionary:
+# Optional presentation-only aggregate. No unit identities, cells or bills
+# escape, and callers without a receipt take the identical gameplay path.
+static func _record_paid_service(receipt: Variant,side: int,service: Dictionary) -> void:
+    if not receipt is Dictionary:
+        return
+    receipt["side"]=side
+    if int(service["ammo"])>0 or int(service["fuel"])>0:
+        receipt["supplied"]=true
+    if int(service["hp"])>0:
+        receipt["treated"]=true
+
+static func apply_end_turn(state: Dictionary, policy: Dictionary, service_receipt: Variant=null) -> Dictionary:
+    if service_receipt is Dictionary:
+        service_receipt.clear()
     if not state.has("camps") or not _valid_authority(state,policy):
         return state
     var side:int=int(state.get("faction",-1))
@@ -277,6 +290,7 @@ static func apply_end_turn(state: Dictionary, policy: Dictionary) -> Dictionary:
                     unit["ammo"]=int(unit["ammo"])+int(service["ammo"])
                 if unit.has("fuel"):
                     unit["fuel"]=int(unit["fuel"])+int(service["fuel"])
+                _record_paid_service(service_receipt,side,service)
                 break
         return next
     # Preserve the proven indexed path for larger armies. Only the
@@ -295,4 +309,5 @@ static func apply_end_turn(state: Dictionary, policy: Dictionary) -> Dictionary:
             unit["ammo"]=int(unit["ammo"])+int(service["ammo"])
         if unit.has("fuel"):
             unit["fuel"]=int(unit["fuel"])+int(service["fuel"])
+        _record_paid_service(service_receipt,side,service)
     return next

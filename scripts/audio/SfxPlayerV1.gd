@@ -411,6 +411,22 @@ func play_move(role: String, weather: String, terrain: String="", biome: String=
         return
     play_cue(move,-20.0,0.32)
 
+# Only aggregate completed services for the same public viewer. Never play
+# the AI's hidden service or the prior hotseat player's private resources.
+# One sound per category per turn, independent of the number of camps.
+func play_public_services(receipt: Dictionary,viewer: int,next_viewer: int) -> void:
+    if viewer not in [0,1] or viewer!=next_viewer or receipt.get("side",-1)!=viewer:
+        return
+    var epoch: int=_scope_epoch
+    var generation: int=Mixer.mute_generation(Mixer.SFX)
+    if not _effects_scope_current(epoch,generation):
+        return
+    if receipt.get("supplied",false)==true:
+        play_cue("supply",-17.0)
+    # Synchronous listeners can mute, stop, or retire this owner.
+    if receipt.get("treated",false)==true and _effects_scope_current(epoch,generation):
+        play_cue("medical",-17.0)
+
 # A delayed marker may only be armed while this owner accepts playback.
 # Tree membership alone is not sufficient during suspension or inactivity.
 func accepts_scope() -> bool:
