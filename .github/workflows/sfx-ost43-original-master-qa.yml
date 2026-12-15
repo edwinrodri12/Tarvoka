@@ -54,7 +54,7 @@ jobs:
           chmod +x "$RUNNER_TEMP/Godot_v4.3-stable_linux.x86_64"
           "$RUNNER_TEMP/Godot_v4.3-stable_linux.x86_64" --version | tee "$RUNNER_TEMP/joint-audio-preflight/engine-version.txt"
           grep -Fx '4.3.stable.official.77dcf97d8' "$RUNNER_TEMP/joint-audio-preflight/engine-version.txt"
-      - name: Execute all 17 independent original-only focused suites
+      - name: Execute all 18 independent original-only focused suites
         shell: bash
         working-directory: qa-runtime-source
         run: |
