@@ -193,7 +193,7 @@ func _check_unavailable_shared_preview() -> void:
 func _check_hidden_shared_preview() -> void:
     var before:int=failures
     started.clear()
-    check(studio.visibility_changed.is_connected(studio._sfx_preview_visibility_changed),"assembled host owns native visibility signal")
+    check(studio.visibility_changed.is_connected(Callable(studio,"_sfx_preview_visibility_changed")),"assembled host owns native visibility signal")
     studio.call("_patrol_studio_play","move")
     var tween:Tween=studio.get("_patrol_tween") as Tween
     if tween!=null:
