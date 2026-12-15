@@ -176,6 +176,56 @@ func _run() -> void:
     check(not detached.play_effect("turn"),"detached owner rejects new cue")
     check(not detached.set_preferences(INITIAL),"detached owner rejects preference write")
     owner.free()
+    await _check_foreign_director_voice()
     check(snapshot()==baseline and FileAccess.get_file_as_bytes(Prefs.PATH)==committed,"retirement preserves all protected files")
     print("Populated audio state: checks=%d failures=%d populated=%d"%[checks,failures,populated])
     quit(1 if failures else 0)
+
+# Separate assertions keep the original 45 populated-save checks identifiable.
+func _check_foreign_director_voice() -> void:
+    var owner:=Director.new()
+    root.add_child(owner)
+    var foreign:=Node.new()
+    root.add_child(foreign)
+    var result: Array[bool]=[]
+    var ready: bool=owner.music!=null and owner.set_context("menu") and owner.play_effect("turn")
+    result.append(ready)
+    if ready:
+        var music: AudioStreamPlayer=owner.music
+        var voice: AudioStreamPlayer=owner.effects[0]
+        var music_clip: AudioStream=music.stream
+        var effect_clip: AudioStream=voice.stream
+        owner.remove_child(music)
+        owner.remove_child(voice)
+        result.append(music.stream==null and voice.stream==null)
+        foreign.add_child(music)
+        foreign.add_child(voice)
+        music.bus="Master"
+        voice.bus="Master"
+        music.stream=music_clip
+        voice.stream=effect_clip
+        music.play()
+        result.append(not owner.set_context("battle") and owner.context=="menu" and music.stream==music_clip)
+        result.append(owner.play_effect("turn") and not voice.playing and owner.effects[1].playing)
+        owner.set_suspended(true)
+        result.append(music.playing and not music.stream_paused and voice.stream==effect_clip and not owner.effects[1].playing)
+        owner._release_finished_stream(voice)
+        result.append(voice.stream==effect_clip)
+        voice.play()
+        owner.free()
+        result.append(music.playing and voice.playing and music.stream==music_clip and voice.stream==effect_clip)
+        music.stop()
+        voice.stop()
+        music.stream=null
+        voice.stream=null
+    else:
+        owner.free()
+    foreign.queue_free()
+    await settle()
+    await create_timer(.35,true,false,true).timeout
+    result.append(not is_instance_valid(foreign))
+    if result.size()!=8 or not result.all(func(ok:bool):return ok):
+        failures+=1
+        push_error("Foreign director playback isolation: "+str(result))
+    else:
+        print("Foreign director playback isolation: 8 checks, zero failures")
