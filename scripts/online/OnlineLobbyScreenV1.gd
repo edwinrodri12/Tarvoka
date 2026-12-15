@@ -18,6 +18,7 @@ var _room_status: Button
 var _room_cancel: Button
 var _room_retry: Button
 var _room_recover: Button
+var _room_discard: Button
 var _generation := -1
 var _pending: Dictionary={}
 var _invite_retry: Dictionary={}
@@ -147,6 +148,7 @@ func _ready() -> void:
     _room_cancel=_button(_room_bar,"Cancelar",func(): _ask("room_cancel"))
     _room_retry=_button(_room_bar,"Reintentar",_retry_room)
     _room_recover=_button(_room_bar,"Recuperar",func(): _sent(_session.recover_room()))
+    _room_discard=_button(_room_bar,"Descartar reintento",func(): _ask("room_discard"))
     _list=ItemList.new()
     _list.custom_minimum_size.y=190
     _list.add_theme_font_size_override("font_size",20)
@@ -298,6 +300,8 @@ func _render() -> void:
         var receipt: Dictionary=_session.rooms_receipt()
         _summary.text="Sin solicitud de sala." if ticket.is_empty() else "Solicitud "+str(ticket.get("id","")).left(8)+": "+str({"waiting":"esperando rival","matched":"emparejada","cancelled":"cancelada","expired":"vencida"}.get(receipt.get("code"),"sin confirmar"))
         if receipt.get("code")=="matched": _summary.text+=" · Actualiza la pestaña Partidas para jugar."
+        if _session.room_journal_blocked(): _summary.text+="\nDiario de salas bloqueado; no se enviarán cambios."
+        elif not _session.room_mutation().is_empty(): _summary.text+="\nOperación pendiente guardada. Reintenta exactamente o descarta solo el registro local."
     if active and _session.journal_blocked():
         _summary.text+="\nDiario local bloqueado; no se enviarán órdenes nuevas."
 
@@ -324,13 +328,16 @@ func _actions() -> void:
     _room_bar.visible=_rooms_enabled and _kind=="rooms"
     var room_pending: bool=active and _session.rooms_pending()
     var ticket: Dictionary=_session.rooms_ticket() if active else {}
-    _room_new.disabled=not ready or room_pending or _template.selected<0
+    var mutation_pending: bool=active and not _session.room_mutation().is_empty()
+    var room_blocked: bool=active and _session.room_journal_blocked()
+    _room_new.disabled=not ready or room_pending or room_blocked or _template.selected<0
     _room_quick.disabled=_room_new.disabled
-    _room_status.disabled=not ready or not ticket.has("template")
-    _room_cancel.disabled=not ready or not room_pending
-    _room_recover.disabled=not ready
-    _room_retry.disabled=not ready or not room_pending or not ticket.has("template")
-    if _kind=="rooms" and room_pending: _act.disabled=true
+    _room_status.disabled=not ready or mutation_pending or room_blocked or not ticket.has("template")
+    _room_cancel.disabled=not ready or not room_pending or mutation_pending or room_blocked
+    _room_recover.disabled=not ready or mutation_pending or room_blocked
+    _room_retry.disabled=not ready or not mutation_pending or room_blocked
+    _room_discard.disabled=_room_retry.disabled
+    if _kind=="rooms" and (room_pending or room_blocked): _act.disabled=true
     _resume.disabled=not ready or not _session.has_selected_match()
     _retry.disabled=not ready or _session.journal_blocked() or _session.pending_order().is_empty()
 
@@ -376,6 +383,9 @@ func _ask(action: String) -> void:
     elif action=="room_join" and _kind=="rooms" and not _selected.is_empty() and not _session.rooms_pending():
         _pending["id"]=_selected["id"]
         _confirm.dialog_text="Entrar a esta sala pública?"
+    elif action=="room_discard" and not _session.room_mutation().is_empty():
+        _pending["mutation"]=_session.room_mutation()
+        _confirm.dialog_text="¿Descartar el reintento local? No cancela una operación ya aceptada. Recupera la sala y actualiza Partidas después."
     elif action=="room_cancel" and _session.rooms_pending():
         _pending["id"]=_session.rooms_ticket()["id"]
         _confirm.dialog_text="Cancelar la solicitud? Si ya se emparejó, la partida seguirá disponible."
@@ -409,6 +419,9 @@ func _confirmed() -> void:
             _sent(_session.create_room(pending["template"],"room" if pending["action"]=="room_new" else "quick"))
         "room_join":
             if _kind=="rooms" and _selected.get("id")==pending["id"]: _sent(_session.act_room("join",pending["id"]))
+        "room_discard":
+            if _session.discard_room_mutation(pending["mutation"]):
+                _status.text="Registro local descartado. Recupera la sala y actualiza Partidas."
         "room_cancel":
             if _session.rooms_ticket().get("id")==pending["id"]: _sent(_session.act_room("cancel",pending["id"]))
         "invite":
@@ -435,9 +448,8 @@ func _room_action(action: String) -> void:
     if not ticket.is_empty(): _sent(_session.act_room(action,ticket["id"]))
 
 func _retry_room() -> void:
-    if not _idle() or not _rooms_enabled or not _session.rooms_pending(): return
-    var ticket: Dictionary=_session.rooms_ticket()
-    if ticket.has("template"): _sent(_session.create_room(ticket["template"],ticket["mode"]))
+    if not _idle() or not _rooms_enabled or _session.room_mutation().is_empty(): return
+    _sent(_session.retry_room_mutation())
 
 func _sent(ok: bool) -> void:
     _status.text="Consultando servidor…" if ok else "No se pudo iniciar la solicitud."
