@@ -1,5 +1,4 @@
 """Offline synthetic provenance tests; no genuine Android APK is used."""
-import copy
 import json
 import tempfile
 import unittest
@@ -24,7 +23,7 @@ class Prerequisite(unittest.TestCase):
         self.approval['calibration_sha256']=gate.sha(raw)
         self.native['desktop-calibration-receipt.json']=raw
         self.native['identity.txt']=(gate.SOURCE+'\n'+gate.TREE+'\n').encode()
-        self.native.setdefault('results.txt',''.join(f'test_fixture_{i} gl_compatibility exit=0\n' for i in range(29)).encode())
+        self.native.setdefault('results.txt',('\n'.join(sorted(gate.ROSTER))+'\n').encode())
         rows=[]
         for i,(role,entries) in enumerate((('native',self.native),('admission',{'combined.json':json.dumps(self.approval).encode()}))):
             path=self.root/(role+'.zip')
@@ -68,6 +67,16 @@ class Prerequisite(unittest.TestCase):
 
     def test_failed_native(self):
         self.native['results.txt']=self.native['results.txt'].replace(b'exit=0',b'exit=1',1); self.refresh()
+        with self.assertRaisesRegex(ValueError,'native success'): self.admit()
+
+    def test_substituted_suite(self):
+        self.native['results.txt']=self.native['results.txt'].replace(b'test_ost43_masters',b'test_unrelated_suite',1); self.refresh()
+        with self.assertRaisesRegex(ValueError,'native success'): self.admit()
+
+    def test_duplicate_suite(self):
+        rows=self.native['results.txt'].splitlines()
+        rows[0]=rows[1]
+        self.native['results.txt']=b'\n'.join(rows)+b'\n'; self.refresh()
         with self.assertRaisesRegex(ValueError,'native success'): self.admit()
 
     def test_zip_escape(self):
