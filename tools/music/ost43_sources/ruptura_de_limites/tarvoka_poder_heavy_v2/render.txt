@@ -1,0 +1,2 @@
+duration 48.0 peak 0.86 rms 0.23496595039232632 seam 0.0
+intro RMS by instrument {'rhythm': 0.10873890668153763, 'lead': 0.0015022536972537637, 'bass': 0.10329411178827286, 'drums': 0.054790616035461426, 'orchestra': 0.0}
