@@ -1,113 +1,59 @@
-extends SceneTree
+extends "res://tests/test_economy_self_play.gd"
 
-const Session = preload("res://scripts/core/BattleSession.gd")
-const AI = preload("res://scripts/core/BasicAI.gd")
-const Roles = preload("res://scripts/core/UnitRoles.gd")
-const Scenarios = preload("res://scripts/core/Scenarios.gd")
-const Economy = preload("res://scripts/core/UrbanEconomy.gd")
-const Codec = preload("res://scripts/core/SaveCodec.gd")
+# Keep the old 48-game regression intact. These are research-only fixtures.
+const CANDIDATES := {
+    "baseline":{},
+    "round_scoring":{"round_scoring":true},
+    "opening_3":{"opening":true},
+    "elimination":{"relay":false},
+    "reply_100":{"reply_credit":100},
+    "reply_200":{"reply_credit":200},
+    "opening_1":{"opening":true,"opening_limit":1},
+    "opening_2":{"opening":true,"opening_limit":2},
+    "combined":{"opening":true,"opening_limit":2,"round_scoring":true,"reply_credit":100},
+    "urgency_both":{"policy":"both"},
+    "urgency_first":{"policy":"first"},
+    "urgency_second":{"policy":"second"}
+}
+# Separate calibration and held-out terrain. Seeds fixed before any results.
+const COHORTS := {
+    "fixed":[0,1,2],
+    "calibration":[101,202,305,406],
+    "holdout":[1101,2202,3305,4406]
+}
 
-# Experimental research only: no player-facing credits or faction bonuses
-# are changed. Any initiative compensation requires evidence before adoption.
 func _initialize() -> void:
-    var count := 0
-    for bonus in [0, 150, 300, 600]:
-        var starter_wins := 0
-        var responder_wins := 0
-        var unresolved := 0
-        var blue_wins := 0
-        var red_wins := 0
-        var total_turns := 0
-        var total_actions := 0
-        for map_id in [0, 3]:
-            for fog in [false, true]:
-                for first in [0, 1]:
-                    var result: Dictionary = _battle(map_id, fog, first, bonus)
-                    var winner: int = int(result["winner"])
-                    total_turns += int(result["phases"])
-                    total_actions += int(result["actions"])
-                    if winner == -1:
-                        unresolved += 1
-                    elif winner == first:
-                        starter_wins += 1
-                    else:
-                        responder_wins += 1
-                    if winner == 0:
-                        blue_wins += 1
-                    elif winner == 1:
-                        red_wins += 1
-                    count += 1
-        print("INITIATIVE_EXPERIMENT bonus=%d games=8 first_wins=%d responder_wins=%d undecided=%d blue=%d red=%d phases=%d actions=%d" % [
-            bonus,starter_wins,responder_wins,unresolved,blue_wins,red_wins,total_turns,total_actions
-        ])
-        assert(starter_wins+responder_wins+unresolved == 8)
-    # Higher relay victory thresholds may allow meaningful counterattacks
-    # without changing either faction, terrain, army or spending power.
-    for target in [5, 7, 9, 12, 15]:
-        var opener_wins := 0
-        var responder_wins := 0
-        var unsettled := 0
-        var blue_wins := 0
-        var red_wins := 0
-        var aggregate_phases := 0
-        for map_id in [0, 3]:
-            for fog in [false, true]:
-                for first in [0, 1]:
-                    var outcome: Dictionary = _battle(map_id, fog, first, 0, target)
-                    var winner: int = int(outcome["winner"])
-                    if winner == -1:
-                        unsettled += 1
-                    elif winner == first:
-                        opener_wins += 1
-                    else:
-                        responder_wins += 1
-                    if winner == 0:
-                        blue_wins += 1
-                    elif winner == 1:
-                        red_wins += 1
-                    aggregate_phases += int(outcome["phases"])
-                    count += 1
-        print("THRESHOLD_EXPERIMENT target=%d games=8 first_wins=%d responder_wins=%d undecided=%d blue=%d red=%d phases=%d" % [
-            target,opener_wins,responder_wins,unsettled,blue_wins,red_wins,aggregate_phases
-        ])
-        assert(opener_wins+responder_wins+unsettled == 8)
-    assert(count == 72)
-    print("PASS initiative study: 72 simulated modern relay games; no balance changes applied")
+    var candidate: String = OS.get_environment("TARVOKA_BALANCE_CANDIDATE")
+    var cohort: String = OS.get_environment("TARVOKA_BALANCE_COHORT")
+    var source: String = OS.get_environment("TARVOKA_QA_SOURCE")
+    assert(CANDIDATES.has(candidate) and COHORTS.has(cohort) and source.length() == 40)
+    var controls: Dictionary = CANDIDATES[candidate].duplicate(true)
+    controls["phase_limit"] = 60
+    var games := 0
+    for scenario in COHORTS[cohort]:
+        var seed: int = 0 if cohort == "fixed" else int(scenario)
+        var map_id: int = int(scenario) if seed == 0 else Scenarios.seeded_template(seed)
+        controls["seed"] = seed
+        for fog in [false,true]:
+            for first in [0,1]:
+                var result: Dictionary = _battle(map_id,first,fog,true,controls)
+                var winner: int = result["winner"]
+                assert(winner in [-1,0,1])
+                assert(result["initial_sha256"].length() == 64 and result["final_sha256"].length() == 64)
+                if controls.get("opening",false):
+                    assert(result["first_orders"] <= int(controls.get("opening_limit",3)))
+                if not controls.get("relay",true):
+                    assert(result["scores"].is_empty() and result["stop"] != "relay")
+                result["candidate"] = candidate
+                result["cohort"] = cohort
+                result["source"] = source
+                result["map"] = map_id
+                result["seed"] = seed
+                result["fog"] = fog
+                result["first"] = first
+                result["outcome"] = "censored" if winner == -1 else ("first_win" if winner == first else "second_win")
+                print("BALANCE_GAME " + JSON.stringify(result))
+                games += 1
+    assert(games == COHORTS[cohort].size()*4)
+    print("PASS paired initiative experiments")
     quit(0)
-
-static func _battle(map_id: int, fog: bool, first: int, responder_bonus: int, score_target: int = 5) -> Dictionary:
-    var state: Dictionary = Session.start(Roles.modern_armies(true),Scenarios.terrain(map_id),first,fog,true,true,true)
-    assert(state.has("economy") and state["control"].get("fair_round",false))
-    state["control"]["target"] = score_target
-    var responder: int = 1-first
-    state["economy"]["credits"][responder] += responder_bonus
-    assert(Economy.valid(state["economy"],state["terrain"]))
-    assert(Codec.decode(Codec.encode(state)) == state)
-    var actions := 0
-    var phases := 0
-    for phase in range(20):
-        if int(state["winner"]) != -1:
-            break
-        var side: int = int(state["faction"])
-        var limit: int = mini(50,state["units"].size()*2+state["economy"]["sites"].size())
-        for i in range(limit):
-            var before: Dictionary = state.duplicate(true)
-            var action: Dictionary = AI.step(state)
-            assert(before == state)
-            if not action.get("valid",false):
-                break
-            assert(action.get("action","") in ["move","attack","produce","resupply"])
-            state = action["state"]
-            assert(int(state["faction"]) == side)
-            assert(Economy.valid(state["economy"],state["terrain"]))
-            actions += 1
-            if int(state["winner"]) != -1:
-                break
-        if int(state["winner"]) != -1:
-            break
-        var ended: Dictionary = Session.end_turn(state)
-        assert(ended["valid"])
-        state = ended["state"]
-        assert(Codec.decode(Codec.encode(state)) == state)
-        phases += 1
-    return {"winner":int(state["winner"]), "actions":actions, "phases":phases}
