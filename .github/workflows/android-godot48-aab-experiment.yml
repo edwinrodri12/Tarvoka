@@ -12,11 +12,11 @@ permissions:
 
 concurrency:
   group: godot48-aab-experiment
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   experiment:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
@@ -36,7 +36,7 @@ jobs:
           git status --short > "$RUNNER_TEMP/evidence/initial-status.txt"
           test ! -s "$RUNNER_TEMP/evidence/initial-status.txt"
           sha256sum -c docs/OST43_MASTERS.sha256 | tee "$RUNNER_TEMP/evidence/masters.log"
-          (cd tools && python3 -W error::DeprecationWarning -m unittest -v test_verify_android_native_elf test_verify_android_release_bundle test_prepare_android_release_experiment test_verify_android_release_splits test_verify_android_installed_splits) 2>&1 | tee "$RUNNER_TEMP/evidence/fixtures.log"
+          (cd tools && python3 -W error::DeprecationWarning -m unittest -v test_verify_android_native_elf test_verify_android_release_bundle test_prepare_android_release_experiment test_verify_android_release_splits test_verify_android_installed_splits test_audit_android_release_payload) 2>&1 | tee "$RUNNER_TEMP/evidence/fixtures.log"
 
       - name: Retrieve official release assets and verify published digests
         shell: bash
@@ -87,6 +87,16 @@ jobs:
           sha256sum "$templates/android_source.zip" > "$RUNNER_TEMP/evidence/android-source-template.sha256"
           unzip -tq "$templates/android_source.zip"
           rm Godot_v4.8-stable_export_templates.tpz
+
+      - name: Preserve verified public editor archive for offline QA
+        uses: actions/upload-artifact@v4
+        with:
+          name: godot48-verified-public-editor
+          path: |
+            ${{ runner.temp }}/engine48/Godot_v4.8-stable_linux.x86_64.zip
+            ${{ runner.temp }}/engine48/downloads.tsv
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Set up documented Android toolchain
         shell: bash
@@ -164,7 +174,12 @@ jobs:
           test "${#files[@]}" -gt 0
           sdk="$ANDROID_HOME/build-tools/36.1.0"
           python3 tools/verify_android_release_splits.py --bundle build/TARVOKA-experiment.aab --aab-receipt "$evidence/aab-preflight.json" --expected-signer "$signer" --aapt "$sdk/aapt" --apksigner "$sdk/apksigner" --zipalign "$sdk/zipalign" --out "$evidence/split-preflight.json" "${files[@]}"
-          printf '%s\n' 'Lab static checks only; no release approval, physical gameplay, resource audit parity or persistent signature.' > "$evidence/limits.txt"
+          if ! command -v ffprobe >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          python3 tools/audit_android_release_payload.py --project . --bundle build/TARVOKA-experiment.aab --split-receipt "$evidence/split-preflight.json" --out-dir "$evidence/payload-audit" "${files[@]}"
+          printf '%s\n' 'Lab static checks only; no release approval, physical gameplay, or persistent signature. See exact payload audit scope.' > "$evidence/limits.txt"
 
       - name: Selected save and preferences regression tests
         shell: bash
