@@ -1,0 +1,113 @@
+{
+  "candidate_pcm_identity_sha256": "6344011b783f73b41476f7f46f64b3635de8afbb6c4924585816ede61588241b",
+  "candidate_zip_sha256": "fb51a15f5f07c1d91f0681dcdebce14477eeefa5b9bf497916faa1ebea1695c4",
+  "changed_cues": [
+    "boat_light",
+    "drone_rotor",
+    "engine_tracked",
+    "engine_wheeled",
+    "jet_heavy",
+    "jet_light",
+    "rotor_heavy",
+    "rotor_light",
+    "ship_heavy",
+    "submarine"
+  ],
+  "changed_rows": {
+    "boat_light": {
+      "before_pcm_sha256": "1a1c48b3e94c3a599750d515a0d3867bbc8b4cc3ca1106e8a722571c0691459a",
+      "candidate_pcm_sha256": "3af598d2e7b46332441a4d7d5d1b9143a7dd2a665abf56c68edcfd900cb205df",
+      "candidate_peak": 0.622039795,
+      "frames": 39690,
+      "offset_s16": 2316,
+      "original_peak": 0.692718506
+    },
+    "drone_rotor": {
+      "before_pcm_sha256": "dada0af939236354d13c69b27a0fce12c8308d03b22fdc6cd8da7c369a370dd7",
+      "candidate_pcm_sha256": "6ea66003e484a125d2aa2c336d8002c4d158b3ed1f8815a32df25c96894b38a4",
+      "candidate_peak": 0.535095215,
+      "frames": 30869,
+      "offset_s16": 2658,
+      "original_peak": 0.616210938
+    },
+    "engine_tracked": {
+      "before_pcm_sha256": "ab9c3a77644e1fa5eab7e100bcd401f66a222803e725df1164a3dcaf5e2ee5a0",
+      "candidate_pcm_sha256": "38a37d585a9bbd04e5caf5dfa1ee2b1c4a13d177c3255c601a2119be99ed5fa7",
+      "candidate_peak": 0.629364014,
+      "frames": 39690,
+      "offset_s16": 3128,
+      "original_peak": 0.724822998
+    },
+    "engine_wheeled": {
+      "before_pcm_sha256": "126cdf450077f683cea77b416c840013364d3f0bc664ab5c382ec3199e6b947f",
+      "candidate_pcm_sha256": "06415120533d7d2464646bb40ae8d4bff9750c45c84bc88ea58f3df247ab69c4",
+      "candidate_peak": 0.588256836,
+      "frames": 39690,
+      "offset_s16": 2907,
+      "original_peak": 0.676971436
+    },
+    "jet_heavy": {
+      "before_pcm_sha256": "973b5e3c58989f392d16a09d8bd2154849c9f1ba01962725498ae5882ebadd6a",
+      "candidate_pcm_sha256": "7f0f3f6d44f46dc7108dbe05a9f4dccd19642e55666466ab2d01efe05765a91f",
+      "candidate_peak": 0.659912109,
+      "frames": 39690,
+      "offset_s16": 1695,
+      "original_peak": 0.711639404
+    },
+    "jet_light": {
+      "before_pcm_sha256": "2f72c40aec0293115ac5c7508ed2a76dc4f8cfed3f6bb379ebbd1530ed25080a",
+      "candidate_pcm_sha256": "4ea98c72580063cbc8bc4271121214ea8a38a4597f1a6ccfe45bdb731b8c983d",
+      "candidate_peak": 0.634552002,
+      "frames": 39690,
+      "offset_s16": 1108,
+      "original_peak": 0.668365479
+    },
+    "rotor_heavy": {
+      "before_pcm_sha256": "783a270de5c1848f6c10fc4b6491cfe59a1bf8ce8b86e2552efd835b47f996a5",
+      "candidate_pcm_sha256": "46c18241387a2648c3f72b36aa879d366aa65ce464dd426717a8268c52d89740",
+      "candidate_peak": 0.63180542,
+      "frames": 39690,
+      "offset_s16": 3113,
+      "original_peak": 0.726806641
+    },
+    "rotor_light": {
+      "before_pcm_sha256": "407a2ea78774386f9a8f341f2a62f5105fd5802115a5c5e8c5f3f29bd65c7daa",
+      "candidate_pcm_sha256": "124103749aab2e7209be983cdb3b98982564e5c89625df655182babf41e72e06",
+      "candidate_peak": 0.623352051,
+      "frames": 39690,
+      "offset_s16": 2903,
+      "original_peak": 0.71194458
+    },
+    "ship_heavy": {
+      "before_pcm_sha256": "ea68f56b23ec5d78b24461a3353ac613659b55869db84f7e9634e81fca9a7e94",
+      "candidate_pcm_sha256": "155f3b15e03557defb64f7ea6c47d28586ea4538babd80bb5efc75d9799b46e1",
+      "candidate_peak": 0.640319824,
+      "frames": 39690,
+      "offset_s16": 2932,
+      "original_peak": 0.729797363
+    },
+    "submarine": {
+      "before_pcm_sha256": "94f85273f1c14f6fd365b055e13f04860db13f0419a0ec37b6b5e7390082a68d",
+      "candidate_pcm_sha256": "933cd788342911cfd47150f6aad72ae1528a18bbc77d7900edd4baddc97444e0",
+      "candidate_peak": 0.571075439,
+      "frames": 39690,
+      "offset_s16": 2756,
+      "original_peak": 0.655181885
+    }
+  },
+  "cues": 67,
+  "loops": 18,
+  "max_abs_residual_dc": 1.5234953211608717e-05,
+  "maximum_original_peak": 0.77142333984375,
+  "native_candidate_tested": false,
+  "pcm_bytes": 3352912,
+  "release_approved": false,
+  "sample_rate": 22050,
+  "schema": 1,
+  "source_artifact": 16683990314,
+  "source_pcm_identity_sha256": "d134a4239abe4e5b492a7aff60477e6e217922d1cef777346f23a24083ad8661",
+  "source_run": 49129823980,
+  "source_zip_sha256": "57ebd16449c2e353fff4e03f46192db443fe47b756a46d2d35665e5108a771f9",
+  "status": "PASS_OFFLINE_DC_CENTERING_CANDIDATE_ONLY",
+  "unchanged_cues": 57
+}
