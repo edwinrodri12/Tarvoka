@@ -272,6 +272,49 @@ func _check_focus_lost(viewer: Control) -> void:
     touch.pressed = false
     viewer._on_viewport_input(touch)
     assert(viewer._touch_points.is_empty())
+    # A duplicate press cannot revive an order or replace the first origin.
+    touch.position = point
+    touch.pressed = true
+    viewer._on_viewport_input(touch)
+    touch.position = point+Vector2(1,0)
+    viewer._on_viewport_input(touch)
+    assert(viewer._touch_suppressed and viewer._touch_origin==point)
+    touch.pressed = false
+    viewer._on_viewport_input(touch)
+    assert(viewer._touch_points.is_empty())
+    # Mouse cancellation and mouse-to-touch takeover both retire capture.
+    var mouse := InputEventMouseButton.new()
+    mouse.button_index = MOUSE_BUTTON_LEFT
+    mouse.position = point
+    mouse.pressed = true
+    viewer._on_viewport_input(mouse)
+    assert(viewer._mouse_down)
+    mouse.pressed = false
+    mouse.canceled = true
+    viewer._on_viewport_input(mouse)
+    assert(not viewer._mouse_down)
+    mouse.canceled = false
+    mouse.pressed = true
+    viewer._on_viewport_input(mouse)
+    touch.position = point
+    touch.pressed = true
+    viewer._on_viewport_input(touch)
+    assert(not viewer._mouse_down)
+    touch.pressed = false
+    touch.canceled = true
+    viewer._on_viewport_input(touch)
+    mouse.pressed = false
+    viewer._on_viewport_input(mouse)
+    assert(viewer._touch_points.is_empty() and not viewer._mouse_down)
+    # A press from outside cannot become a tap just inside the edge.
+    touch.canceled = false
+    touch.position = Vector2(-0.01,point.y)
+    touch.pressed = true
+    viewer._on_viewport_input(touch)
+    assert(viewer._touch_points.is_empty())
+    touch.position = Vector2(0.01,point.y)
+    touch.pressed = false
+    viewer._on_viewport_input(touch)
     assert(board.state==before and board.selected_id==selected and board.pending_order==quote)
 
 func _check_physical_framebuffer() -> void:
