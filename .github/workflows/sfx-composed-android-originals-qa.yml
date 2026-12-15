@@ -13,6 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 3
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -48,10 +49,12 @@ jobs:
           out=artifacts/ost43_android
           mkdir -p "$out" build
           git rev-parse HEAD > "$out/qa_commit.txt"
-          test "$(git rev-parse HEAD^)" = 0c9d1a1b37f9055e43989f9fe7cb95b588abacf9
+          git cat-file -e '0c9d1a1b37f9055e43989f9fe7cb95b588abacf9^{commit}'
+          git merge-base --is-ancestor '0c9d1a1b37f9055e43989f9fe7cb95b588abacf9' HEAD
           printf '%s\n' '0c9d1a1b37f9055e43989f9fe7cb95b588abacf9' > "$out/source_commit.txt"
-          git diff --name-only HEAD^ HEAD > "$out/qa_paths.txt"
-          if grep -E '^(assets/|scripts/|scenes/|project\.godot$|export_presets\.cfg$)' "$out/qa_paths.txt"; then exit 1; fi
+          git diff --name-only '0c9d1a1b37f9055e43989f9fe7cb95b588abacf9' HEAD > "$out/qa_paths.txt"
+          printf '%s\n' '.github/workflows/sfx-composed-android-originals-qa.yml' 'docs/SFX_DEVELOPMENT_V1.md' 'tests/android_ost43/runner.gd' 'tests/android_ost43/runner.tscn' 'tools/qa/android_ost43_smoke.sh' 'tools/qa/prepare_android_ost43.py' 'tools/qa/test_prepare_android_ost43.py' 'tools/qa/test_verify_android_ost43_receipt.py' 'tools/qa/verify_android_ost43_receipt.py' > "$out/expected_qa_paths.txt"
+          cmp "$out/expected_qa_paths.txt" "$out/qa_paths.txt"
           python3 -B tools/qa/test_verify_android_ost43_receipt.py
           python3 -B tools/qa/test_prepare_android_ost43.py
           bash -n tools/qa/android_ost43_smoke.sh
