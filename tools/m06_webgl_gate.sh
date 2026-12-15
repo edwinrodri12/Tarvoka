@@ -58,7 +58,11 @@ case "${1:-}" in
     test -s build/qa/m06-browser/receipt.json
     if test -s /tmp/tarvoka-m06-browser/naval_pause_audio.cjs; then
       grep -F 'PASS M06 NAVAL PAUSE AUDIO:' build/qa/m06-browser/browser.log
-      node /tmp/tarvoka-m06-browser/naval_pause_audio.cjs build/qa/m06-browser "$M06_MANIFEST" submarine > build/qa/m06-browser/independent-pause-replay.json
+      dispatch_args=()
+      if grep -Fq 'pause_dispatch_schema:1' /tmp/tarvoka-m06-browser/check_m06_studio.cjs; then
+        dispatch_args=(--require-dispatch)
+      fi
+      node /tmp/tarvoka-m06-browser/naval_pause_audio.cjs build/qa/m06-browser "$M06_MANIFEST" submarine "${dispatch_args[@]}" > build/qa/m06-browser/independent-pause-replay.json
     fi
     mkdir -p build/qa/m06-replay
     cp /tmp/tarvoka-m06-browser/*.cjs /tmp/tarvoka-m06-browser/m06_webgl_gate.sh build/qa/m06-replay/
