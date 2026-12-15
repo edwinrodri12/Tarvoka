@@ -67,7 +67,7 @@ func _sync_native() -> void:
     field[NativeBiome.FIELD] = config.get("biome",NativeBiome.TEMPERATE)
     var sight: Dictionary = NativeBoard.public_sight(view) if view.has("visible") or view.has("explored") else {}
     native_board.sync_board(field,selected,pending,reachable,config.get("attacks",{}),
-        config.get("labels",{}),interactive,int(config.get("faction",0)),sight)
+        config.get("labels",{}),interactive,int(config.get("faction",0)),sight,false,config.get("props",[]))
 
 func _tile_size() -> float:
     return maxf(1.0,floorf(minf((size.x-16.0)/10.0,(size.y-16.0)/8.0)))

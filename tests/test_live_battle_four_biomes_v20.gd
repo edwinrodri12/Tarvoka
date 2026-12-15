@@ -26,6 +26,9 @@ func _check_native_presence_and_resolution() -> void:
     assert(Framebuffer.fit_pixels(Vector2(3840,2160))==Vector2i(2560,1440))
     assert(Framebuffer.fit_pixels(Vector2(3000,1000))==Vector2i(2560,853))
     assert(Framebuffer.fit_pixels(Vector2(900,1600))==Vector2i(810,1440))
+    for invalid in [Vector2.ZERO,Vector2(-1,720),Vector2(720,-1),Vector2(NAN,720),Vector2(720,INF)]:
+        assert(Framebuffer.fit_pixels(invalid)==Vector2i(2,2))
+    assert(Framebuffer.fit_pixels(Vector2(1520,720),Vector2i(0,1440))==Vector2i(2,2))
     assert(BattleView.tactical_render_shrink(Vector2(1280,720))==1)
     assert(BattleView.tactical_render_shrink(Vector2(1280,720),true)==2)
     assert(BattleView.tactical_render_shrink(Vector2(2560,1600))==2)
@@ -237,8 +240,101 @@ func _check_biome(value: String,dims: Vector2i,
     model.free()
     return stats
 
+func _check_outside_picks(viewer: Control) -> void:
+    var extent: Vector2 = viewer.holder.size
+    assert(extent.x>0.0 and extent.y>0.0)
+    var center: Vector2 = extent*0.5
+    for point in [Vector2(-0.01,center.y),Vector2(extent.x,center.y),
+            Vector2(center.x,-0.01),Vector2(center.x,extent.y),
+            Vector2(NAN,center.y),Vector2(center.x,INF)]:
+        assert(viewer.pick_hit_from_preview(point).is_empty())
+        assert(viewer.pick_from_preview(point)==Vector2i(-1,-1))
+
+func _check_physical_framebuffer() -> void:
+    # Independent measurement against the window's real pixel size. The
+    # previous assertion used the same helper for actual AND expected,
+    # so could pass even if a 1.5x Android canvas were still undersampled.
+    var previous_size: Vector2i = root.size
+    var previous_content_size: Vector2i = root.content_scale_size
+    var previous_mode := root.content_scale_mode
+    var previous_aspect := root.content_scale_aspect
+    root.content_scale_size = Vector2i(1520,720)
+    root.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+    root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
+    root.size = Vector2i(2280,1080)
+    var layout := Control.new()
+    root.add_child(layout)
+    layout.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    var holder := SubViewportContainer.new()
+    holder.stretch = true
+    layout.add_child(holder)
+    holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    var target := SubViewport.new()
+    target.own_world_3d = true
+    holder.add_child(target)
+    var physical_camera := Camera3D.new()
+    target.add_child(physical_camera)
+    physical_camera.current = true
+    for i in range(4):
+        await process_frame
+    var logical: Vector2 = root.get_visible_rect().size
+    assert(holder.size.is_equal_approx(logical))
+    # Window resize can be constrained by the desktop QA display; compare
+    # with its effective real dimensions rather than assuming the request
+    # was honored. Android itself remains a separate emulator acceptance.
+    var actual: Vector2i = root.size
+    assert(actual.x>0 and actual.y>0)
+    var renderer = Framebuffer.new()
+    renderer.enable(holder,target)
+    assert(target.get_parent()==layout and target.own_world_3d)
+    assert(target.get_camera_3d()==physical_camera)
+    assert(renderer.surface.size.is_equal_approx(holder.size))
+    assert(renderer.surface.mouse_filter==Control.MOUSE_FILTER_IGNORE)
+    assert(target.size==Framebuffer.fit_pixels(Vector2(actual)))
+    if actual==Vector2i(2280,1080):
+        assert(target.size==Vector2i(2280,1080))
+        assert(target.size.x>int(holder.size.x))
+    # Change only the logical rectangle: the physical framebuffer must
+    # follow its actual pixel area and keep the display aligned with input.
+    holder.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+    holder.position = logical*0.125
+    holder.size = logical*0.5
+    await process_frame
+    renderer.sync(holder,target)
+    assert(renderer.surface.position.is_equal_approx(holder.position))
+    assert(renderer.surface.size.is_equal_approx(holder.size))
+    assert(target.size==Framebuffer.fit_pixels(Vector2(actual)*0.5))
+    holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    await process_frame
+    renderer.sync(holder,target)
+    assert(target.size==Framebuffer.fit_pixels(Vector2(actual)))
+    var first_surface: TextureRect = renderer.surface
+    renderer.disable(holder,target)
+    assert(target.get_parent()==holder and not renderer.active)
+    assert(target.own_world_3d and renderer.surface.texture==null)
+    # Repeated switches must reuse the same display node, without adding
+    # another full-screen texture or changing the viewport's world.
+    for i in range(3):
+        renderer.enable(holder,target)
+        assert(renderer.surface==first_surface and target.get_parent()==layout)
+        assert(target.get_camera_3d()==physical_camera)
+        assert(target.size==Framebuffer.fit_pixels(Vector2(actual)))
+        renderer.disable(holder,target)
+        assert(renderer.surface==first_surface and target.get_parent()==holder)
+        assert(target.get_camera_3d()==physical_camera)
+        assert(target.own_world_3d and renderer.surface.texture==null)
+    assert(layout.get_child_count()==2)
+    layout.free()
+    root.content_scale_mode = previous_mode
+    root.content_scale_aspect = previous_aspect
+    root.content_scale_size = previous_content_size
+    root.size = previous_size
+    await process_frame
+    print("V20_FRAMEBUFFER_SCALE physical=",actual," logical=",logical)
+
 func _run() -> void:
     _check_native_presence_and_resolution()
+    await _check_physical_framebuffer()
     root.content_scale_size = Vector2i(1280,800)
     assert(Biomes.CHOICES.size()==6)
     assert(Biomes.from_index(0)==Biomes.TEMPERATE)
@@ -341,12 +437,23 @@ func _run() -> void:
     # The visual profile switch must be reversible without modifying saves
     # or rebuilding a different camera framing. Verify both live backends.
     var quality_state: Dictionary = board.state.duplicate(true)
+    _check_outside_picks(viewer)
     var focus_before: Vector3 = viewer._look_at
     var zoom_before: float = viewer._camera_size
+    # Stage an external order only in its originating view. The profile
+    # must not replace that order, and must take effect when it is cleared
+    # even when a caller reuses the same summary key.
+    var profile_key: int = hash(["performance-profile-test",board.state])
+    var temporary_order: Dictionary = {"kind":"move","unit_id":"profile_test","cell":Vector2i(1,1)}
+    board.pending_order = temporary_order.duplicate(true)
     board.set_battery_saver(true)
-    viewer.sync_live_battle(hash(["performance-profile-test",board.state]))
+    viewer.sync_live_battle(profile_key)
+    assert(viewer.visible and viewer._native_framebuffer.active and board.pending_order==temporary_order)
+    board.pending_order.clear()
+    viewer.sync_live_battle(profile_key)
     assert(viewer.visible and not viewer._native_framebuffer.active)
     assert(viewer.preview.get_parent()==viewer.holder)
+    _check_outside_picks(viewer)
     assert(board.state==quality_state and viewer._look_at==focus_before and viewer._camera_size==zoom_before)
     board.set_battery_saver(false)
     viewer.sync_live_battle(hash(["quality-profile-test",board.state]))

@@ -1622,7 +1622,10 @@ func tap_tactical_cell(cell: Vector2i) -> void:
         return
     if int(state.get("winner",-1)) != -1:
         return
-    if not Rules.inside(cell,state.get("terrain",[])):
+    var terrain: Array = state.get("terrain",[])
+    # Rules.inside intentionally accepts a default 10x8 empty terrain.
+    # A late native input must not index units from an unloaded battle.
+    if not state.has("units") or not Rules.valid_terrain(terrain) or not Rules.inside(cell,terrain):
         return
     if _is_camp_order(pending_order):
         message="Confirma o cancela primero la orden de campamento."

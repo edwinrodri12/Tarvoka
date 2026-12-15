@@ -11,15 +11,18 @@ func set_escort_mode(enabled: bool) -> void:
 
 func _native_configuration() -> Dictionary:
     var labels: Dictionary = {}
+    var props: Array = []
     for cell in view.get("obstructions",[]):
         _append_label(labels,cell,"OBSTRUCCIÓN")
+        props.append({"kind":"rubble","cell":cell})
     for id in view.get("sites",{}):
         _append_label(labels,view["sites"][id],("C1" if id=="truck" else "C2")+(" ✓" if id in view.get("inspected",[]) else ""))
     _append_label(labels,view["exit"],"SALIDA")
     for contact in view.get("contacts",[]):
         _append_label(labels,contact["pos"],"NEUTRAL" if contact["kind"]=="neutral" else "?")
     _append_label(labels,view["convoy"]["pos"],"CONVOY"+(" ✓" if view.get("record",false) else ""))
-    return {"labels":labels,"faction":1}
+    props.append({"kind":"convoy","cell":view["convoy"]["pos"],"id":view["convoy"]["id"]})
+    return {"labels":labels,"faction":1,"props":props}
 
 func _draw() -> void:
     draw_rect(Rect2(Vector2.ZERO,size),Chrome.BACKGROUND)

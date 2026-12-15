@@ -10,16 +10,18 @@ var surface: TextureRect
 var active := false
 
 static func fit_pixels(extent: Vector2, cap: Vector2i = HIGH_CAP) -> Vector2i:
-    if extent.x<=0.0 or extent.y<=0.0:
+    if not extent.is_finite() or extent.x<=0.0 or extent.y<=0.0 or cap.x<2 or cap.y<2:
         return Vector2i(2,2)
     var factor: float = minf(1.0,minf(float(cap.x)/extent.x,float(cap.y)/extent.y))
     return Vector2i(maxi(2,floori(extent.x*factor+0.001)),
         maxi(2,floori(extent.y*factor+0.001)))
 
 static func physical_extent(holder: Control) -> Vector2:
-    # Includes the root window's content scale (e.g. Android's 1520x720
-    # logical canvas on a 2280x1080 display). Translation is irrelevant.
-    var screen: Transform2D = holder.get_screen_transform()
+    # Godot 4.3's documented local->viewport->screen transform chain.
+    # CanvasItem.get_screen_transform() alone has different behavior for
+    # embedded windows, which can omit the content scale. Translation is
+    # irrelevant here; we only need the two physical pixel spans.
+    var screen: Transform2D = holder.get_viewport().get_screen_transform()*holder.get_global_transform_with_canvas()
     return Vector2((screen.x*holder.size.x).length(),
         (screen.y*holder.size.y).length())
 
@@ -52,9 +54,21 @@ func enable(holder: SubViewportContainer, viewport: SubViewport) -> void:
 func sync(holder: SubViewportContainer, viewport: SubViewport) -> void:
     if not active or not is_instance_valid(surface):
         return
-    surface.position = holder.position
-    surface.size = holder.size
-    var wanted: Vector2i = fit_pixels(physical_extent(holder))
+    # Resize only if layout actually changed; the common per-frame path
+    # does not trigger Control's size/position setters or reallocate a GPU
+    # texture while the window is minimized or awaiting its first layout.
+    if holder.size.x<=0.0 or holder.size.y<=0.0:
+        return
+    if surface.position!=holder.position:
+        surface.position = holder.position
+    if surface.size!=holder.size:
+        surface.size = holder.size
+    var extent: Vector2 = physical_extent(holder)
+    # A transient invalid screen transform (e.g. during surface recreation)
+    # must not replace a valid render target with the 2x2 fallback.
+    if not extent.is_finite() or extent.x<=0.0 or extent.y<=0.0:
+        return
+    var wanted: Vector2i = fit_pixels(extent)
     if viewport.size!=wanted:
         viewport.size = wanted
 

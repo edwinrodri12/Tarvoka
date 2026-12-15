@@ -149,6 +149,20 @@ func _run() -> void:
     assert(state==untouched)
     assert(state["economy"]["credits"]==original_credits)
 
+    # High quality starts at the complete city sculpt, rather than freezing
+    # the distant model by removing its adaptive LOD driver.
+    var premium: Node3D=Terrain.build(state,"",0,false,false,false,false,false,true)
+    assert(premium!=null)
+    assert(premium.get_node_or_null("CiudadesCivilesV6_LOD_Camara")==null)
+    assert(int(premium.get_meta("render_stats")["missing_site_models"])==0)
+    for cell in [Vector2i(3,4),Vector2i(6,4)]:
+        var city: Node3D=_site(premium,cell)
+        assert(city!=null and int(city.get_meta("city_lod",-1))==0)
+        var footprint: Vector2=_max_horizontal_radius(city)
+        assert(footprint.x<Terrain.CELL*0.5 and footprint.y<Terrain.CELL*0.5)
+    assert(state==untouched)
+    premium.free()
+
     # Optional sculpt tiers 1/2/3 and all 5 visual damage states fit a
     # single tile without influencing the engine's site ownership.
     for level in [1,2,3]:
@@ -205,6 +219,20 @@ func _run() -> void:
     assert(int(neutral.get_meta("owner_public",-9))==-1)
     assert(int(neutral.get_meta("visual_faction",-9))==-1)
     stale.free()
+    var hidden_city:=Vector2i(6,4)
+    fog["explored"]["0"].append(hidden_city)
+    Economy.site_at(fog["economy"],hidden_city)["visual_level"]=3
+    Economy.site_at(fog["economy"],hidden_city)["visual_damage_stage"]=4
+    var frozen_fog: Dictionary=fog.duplicate(true)
+    for quality in [false,true]:
+        var masked_board: Node3D=Terrain.build(fog,"",0,false,false,false,false,false,quality)
+        var masked_city: Node3D=_site(masked_board,hidden_city)
+        assert(masked_city!=null and masked_city.get_meta("owner_public")==-1)
+        assert(int(masked_city.get_meta("visual_tier",-1))==2)
+        assert(int(masked_city.get_meta("visual_damage",-1))==0)
+        assert(int(masked_city.get_meta("city_lod",-1))==(0 if quality else 2))
+        assert(fog==frozen_fog)
+        masked_board.free()
 
     # An explicitly annotated metropolis remains decorative. The city
     # is not a factory even if it has an elaborate civic center.

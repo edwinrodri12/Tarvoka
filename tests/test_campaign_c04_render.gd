@@ -83,6 +83,26 @@ func _run() -> void:
         assert(screen.mission.is_empty())
         screen.begin_button.pressed.emit()
         var unknown: Image = await _frame(viewport,screen,dims,"unknown")
+        # Exercise the same native mission presentation, retaining the 2D
+        # screenshot and original checkpoint as independent regressions.
+        var frozen: Dictionary = screen.mission.duplicate(true)
+        screen.board.use_native_3d = true
+        screen.board._sync_native()
+        var native: Control = screen.board.native_board
+        assert(native.visible and native.mission_props.get_meta("mission_prop_count")==screen.view["obstructions"].size()+1)
+        for prop in native.mission_props.get_children():
+            if prop.has_meta("mission_prop_kind"):
+                assert(prop.get_meta("visual_only") and not prop.has_meta("faction"))
+                assert(not prop.find_children("*","MeshInstance3D",true,false).is_empty())
+        assert(screen.mission==frozen and Store.load(PATH)==frozen)
+        var same_props: Node3D = native.mission_props
+        var previous_selected: String = screen.board.selected
+        screen.board.selected = str(screen.view["field"]["units"][0]["id"])
+        screen.board._sync_native()
+        assert(native.mission_props==same_props and is_instance_valid(same_props))
+        screen.board.selected = previous_selected
+        screen.board.use_native_3d = false
+        screen.board._sync_native()
         assert(screen.view["contacts"].size() == 2)
         var hostile_pixel := Vector2i(screen.board.get_global_transform_with_canvas()*screen.board._center(Vector2i(6,5)))
         _move(screen,Vector2i(1,3),Vector2i(3,3))
@@ -120,10 +140,24 @@ func _run() -> void:
             assert(screen.pending == route[i][1] and not screen.confirm_button.disabled)
             if i == 0:
                 await _frame(viewport,screen,dims,"escort_staged")
+                screen.board.use_native_3d = true
+                screen.board._sync_native()
             if i == route.size()-1:
                 await _frame(viewport,screen,dims,"extraction")
             screen.confirm_button.pressed.emit()
             assert(screen.mission["convoy"]["pos"] == route[i][1])
+            if i == 0:
+                var convoy: Node3D = null
+                for prop in screen.board.native_board.mission_props.get_children():
+                    if prop.get_meta("mission_prop_kind","")=="convoy":
+                        convoy = prop as Node3D
+                assert(convoy!=null and convoy.get_meta("mission_prop_cell")==route[i][1])
+                assert(convoy.get_meta("mission_motion_active",false))
+                await create_timer(0.45).timeout
+                assert(not convoy.get_meta("mission_motion_active",true))
+                assert(Store.load(PATH)==screen.mission)
+                screen.board.use_native_3d = false
+                screen.board._sync_native()
         await _frame(viewport,screen,dims,"completed")
         assert(screen.mission["status"] == "completed" and Store.load(ARCHIVE) == screen.mission)
         print("C04_RENDER %dx%d tile=%.1f identification_pixels=%d" % [dims.x,dims.y,screen.board._tile_size(),changed])

@@ -140,6 +140,9 @@ func _ready() -> void:
     holder.gui_input.connect(_on_viewport_input)
     add_child(holder)
     preview = SubViewport.new()
+    # The tactical world must stay isolated when the high-quality target
+    # is reparented from the logical holder to its independent texture.
+    preview.own_world_3d = true
     preview.size = Vector2i(1024,640)
     preview.render_target_update_mode = SubViewport.UPDATE_DISABLED
     holder.add_child(preview)
@@ -988,14 +991,18 @@ func sync_live_battle(sync_key: int) -> void:
     if retired_local:
         _drop_3d_quote() # Retire only the local obsolete reference.
     var refresh_controls:bool=ownership_changed or retired_local
-    if _live_sync_key == sync_key:
+    var wanted_quality: bool = _prefer_high_quality and not bool(_live_board.get("battery_saver"))
+    # A profile switch can be deferred while a quote owns a pending order.
+    # Even if the caller's summary key is unchanged on the next frame, the
+    # first safe opportunity must apply it, without discarding that quote.
+    var apply_quality: bool = wanted_quality != _high_quality_live and _order_quote.is_empty() and _live_board.get("pending_order").is_empty()
+    if _live_sync_key == sync_key and not apply_quality:
         if refresh_controls:
             _update_order_ui()
         return
     _live_sync_key = sync_key
     var current: Dictionary = _current_state()
-    var wanted_quality: bool = _prefer_high_quality and not bool(_live_board.get("battery_saver"))
-    if current == _state_snapshot and wanted_quality != _high_quality_live and not _has_external_pending_order() and _order_quote.is_empty():
+    if current == _state_snapshot and apply_quality:
         _refresh_from_board(true)
         return
     if current != _state_snapshot:
@@ -1405,7 +1412,9 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
         % [_dims.x,_dims.y,int(statistics["chunks"]),
             int(units["visible"]),int(units.get("native_models",0))])
     if int(units.get("fallback_markers",0))>0:
-        stats_label.text += " · %d modelos no disponibles" % int(units["fallback_markers"])
+        stats_label.text += " · %d modelos de unidad no disponibles" % int(units["fallback_markers"])
+    if int(statistics.get("missing_site_models",0))>0:
+        stats_label.text += " · %d edificios sin modelo" % int(statistics["missing_site_models"])
     stats_label.text += " · bioma %s · %d laderas, %d bosques · %d mallas extra" % [
         Biomes.label_for(visual_biome),
         int(statistics.get("mountain_ridges",0)),
@@ -2773,7 +2782,11 @@ func _update_pinch() -> void:
     _pinch_previous_angle = angle
 
 func pick_hit_from_preview(point: Vector2) -> Dictionary:
-    if _scene == null or camera == null or preview == null:
+    if _scene == null or camera == null or preview == null or holder == null:
+        return {}
+    # GUI touch capture can deliver a release outside the holder. Never
+    # extrapolate a tactical ray beyond the actually displayed rectangle.
+    if not point.is_finite() or not Rect2(Vector2.ZERO,holder.size).has_point(point):
         return {}
     var at: Vector2 = _preview_point(point)
     return Picker.cast(_cells,camera.project_ray_origin(at),
