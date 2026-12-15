@@ -222,6 +222,57 @@ func ramp_contract(actor:Node3D)->void:
     for side in [-1,1]:
         check(actor.has_node("Airframe/CargoInterior/Bench_%d/Seat"%side) and actor.has_node("Airframe/CargoInterior/Bench_%d/Backrest"%side),"physical interior bench")
 
+# Supplemental hero mechanics: use actual mesh bounds and material instances.
+func mechanical_bounds(part:MeshInstance3D)->AABB:
+    var points:AABB=part.get_aabb()
+    var result:=AABB(part.transform*points.get_endpoint(0),Vector3.ZERO)
+    for corner in range(1,8):
+        result=result.expand(part.transform*points.get_endpoint(corner))
+    return result
+
+func attached(a:MeshInstance3D,b:MeshInstance3D)->bool:
+    var overlap:AABB=mechanical_bounds(a).intersection(mechanical_bounds(b))
+    return overlap.size.x>0.0001 and overlap.size.y>0.0001 and overlap.size.z>0.0001
+
+func premium_mechanics_contract(actor:Node3D,lod:int)->void:
+    var body:=actor.get_node("Airframe") as Node3D
+    var rotor:=body.get_node("MainRotor") as Node3D
+    if lod!=13:
+        for path in ["MainGearSleeve_-1","MainGearSleeve_1","NoseGearSleeve","NoseAxle","NoseHub_-1","NoseHub_1","MainRotor/HubRetainer","MainRotor/Blade_0/GripRetainer"]:
+            check(not body.has_node(path),"no premium mechanics in tactical tier "+path)
+        return
+    var hub:=rotor.get_node("Hub") as MeshInstance3D
+    var cap:=rotor.get_node("HubRetainer") as MeshInstance3D
+    check(hub.mesh is ArrayMesh and attached(hub,cap),"closed bevelled hub and seated cap")
+    check(hub.material_override!=cap.material_override,"hub material contrast")
+    for blade in range(4):
+        var arm:=rotor.get_node("Blade_%d"%blade) as Node3D
+        var grip:=arm.get_node("Grip") as MeshInstance3D
+        var retainer:=arm.get_node("GripRetainer") as MeshInstance3D
+        check(attached(grip,retainer) and grip.material_override!=retainer.material_override,"seated blade root retainer")
+    var nose:=body.get_node("NoseStrut") as MeshInstance3D
+    var sleeve:=body.get_node("NoseGearSleeve") as MeshInstance3D
+    var axle:=body.get_node("NoseAxle") as MeshInstance3D
+    check(attached(nose,sleeve) and attached(nose,axle) and nose.material_override!=sleeve.material_override,"connected nose gear piston and axle")
+    for side in [-1,1]:
+        var piston:=body.get_node("MainGearStrut_%d"%side) as MeshInstance3D
+        var main_sleeve:=body.get_node("MainGearSleeve_%d"%side) as MeshInstance3D
+        var wheel:=body.get_node("MainWheel_%d"%side) as MeshInstance3D
+        var sponson:=body.get_node("WheelSponson_%d"%side) as MeshInstance3D
+        var nose_wheel:=body.get_node("NoseWheel_%d"%side) as MeshInstance3D
+        var nose_hub:=body.get_node("NoseHub_%d"%side) as MeshInstance3D
+        check(attached(piston,main_sleeve) and attached(piston,wheel) and attached(main_sleeve,sponson),"connected main shock assembly")
+        check(piston.material_override!=main_sleeve.material_override,"shock material contrast")
+        check(attached(axle,nose_wheel) and attached(nose_wheel,nose_hub) and attached(axle,nose_hub),"seated nose wheel hardware")
+    var original:=snapshot(actor)
+    check(Art.pose(actor,"destroy",1.0,4),"premium mechanical wreck")
+    check(not (rotor.get_node("Blade_2") as Node3D).visible,"retainer follows detached blade")
+    for label in ["MainGearStrut_-1","MainGearStrut_1","MainGearSleeve_-1","MainGearSleeve_1","NoseStrut","NoseGearSleeve","NoseAxle","NoseHub_-1","NoseHub_1"]:
+        var part:=body.get_node(label) as MeshInstance3D
+        for vertex in part.mesh.get_faces():
+            check((body.transform*(part.transform*vertex)).y>=-0.0002,"wreck gear above ground "+label)
+    check(Art.pose(actor,"idle",0.0,0) and snapshot(actor)==original,"exact premium mechanical repair")
+
 func hero_finish_contract(actor:Node3D,lod:int)->void:
     var body:=actor.get_node("Airframe") as Node3D
     var skin:= (body.get_node("CargoMonocoque") as MeshInstance3D).material_override as StandardMaterial3D
@@ -296,6 +347,7 @@ func matrix()->Array[Dictionary]:
                 panel_contract(actor,lod)
                 ramp_contract(actor)
                 mechanical_contract(actor,lod)
+                premium_mechanics_contract(actor,lod)
                 hero_finish_contract(actor,lod)
             check(stats==baseline,"same geometry budget across factions")
             var saved:=snapshot(actor)

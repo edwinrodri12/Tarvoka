@@ -456,7 +456,13 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
             Vector4(-0.14,0.64,0.08,0.08),Vector4(0.07,0.62,0.22,0.15),
             Vector4(0.65,0.62,0.21,0.14),Vector4(0.83,0.65,0.07,0.07)
         ],sides),skin,Vector3(s*0.58,0,0))
-        _cyl(body,"MainGearStrut_%d"%side,0.055,0.39,Vector3(s*0.76,0.35,0.43),steel,sides)
+        if lod==13:
+            # Two overlapping shock stages: retain the original wheel and
+            # mounting axes, with distinct sleeve and polished piston.
+            _cyl(body,"MainGearStrut_%d"%side,0.045,0.27,Vector3(s*0.76,0.30,0.43),steel,8)
+            _cyl(body,"MainGearSleeve_%d"%side,0.075,0.204,Vector3(s*0.76,0.443,0.43),trim,8)
+        else:
+            _cyl(body,"MainGearStrut_%d"%side,0.055,0.39,Vector3(s*0.76,0.35,0.43),steel,sides)
         _wheel(body,"MainWheel_%d"%side,0.19,0.16,Vector3(s*0.80,0.19,0.43),rubber,lod,sides)
         _cyl(body,"MainHub_%d"%side,0.085,0.025,Vector3(s*0.89,0.19,0.43),steel,sides,Vector3(0,0,90))
         if lod>=8:
@@ -476,20 +482,39 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
             light_mat.emission=light_color
             light_mat.emission_energy_multiplier=0.55
             _box(body,"PositionLight_%d"%side,Vector3(0.055,0.06,0.10),Vector3(s*0.79,0.69,0.52),light_mat)
-    _cyl(body,"NoseStrut",0.06,0.45,Vector3(0,0.36,-1.13),steel,sides)
+    if lod==13:
+        _cyl(body,"NoseStrut",0.044,0.295,Vector3(0,0.2825,-1.13),steel,8)
+        _cyl(body,"NoseGearSleeve",0.078,0.235,Vector3(0,0.4675,-1.13),trim,8)
+        _cyl(body,"NoseAxle",0.046,0.264,Vector3(0,0.15,-1.13),steel,8,Vector3(0,0,90))
+    else:
+        _cyl(body,"NoseStrut",0.06,0.45,Vector3(0,0.36,-1.13),steel,sides)
     for side in [-1,1]:
         _wheel(body,"NoseWheel_%d"%side,0.15,0.105,Vector3(float(side)*0.075,0.15,-1.13),rubber,lod,sides)
+        if lod==13:
+            _cyl(body,"NoseHub_%d"%side,0.070,0.022,Vector3(float(side)*0.133,0.15,-1.13),steel,8,Vector3(0,0,90))
     _part(body,"TransmissionFairing",_loft([
         Vector4(-0.32,1.62,0.12,0.11),Vector4(-0.16,1.68,0.29,0.17),
         Vector4(0.20,1.68,0.28,0.18),Vector4(0.40,1.61,0.16,0.10)
     ],sides),skin)
     _cyl(body,"RotorMast",0.13,0.26,Vector3(0,1.92,-0.03),steel,sides)
     var rotor:=_group(body,"MainRotor",Vector3(0,2.08,-0.03))
-    _cyl(rotor,"Hub",0.25,0.12,Vector3.ZERO,trim,sides)
+    if lod==13:
+        # Bevelled central housing inside the original swept envelope.
+        # The inset steel retaining cap is seated in its top face.
+        _part(rotor,"Hub",_loft([
+            Vector4(-0.06,0.0,0.17,0.17),Vector4(-0.025,0.0,0.25,0.25),
+            Vector4(0.025,0.0,0.25,0.25),Vector4(0.049,0.0,0.17,0.17)
+        ],8,1.0),trim,Vector3.ZERO,Vector3(-90,0,0))
+        _cyl(rotor,"HubRetainer",0.135,0.022,Vector3(0,0.049,0),steel,8)
+    else:
+        _cyl(rotor,"Hub",0.25,0.12,Vector3.ZERO,trim,sides)
     for blade in range(4):
         var arm:=_group(rotor,"Blade_%d"%blade)
         arm.rotation_degrees.y=float(blade)*90.0
         _box(arm,"Grip",Vector3(0.19,0.085,0.47),Vector3(0,0,-0.28),steel)
+        if lod==13:
+            # Each root cap follows its own blade through spin and damage.
+            _box(arm,"GripRetainer",Vector3(0.136,0.026,0.24),Vector3(0,0.040,-0.30),trim)
         _part(arm,"Airfoil",_loft([
             Vector4(-2.12,0.0,0.095,0.018),Vector4(-1.96,0.0,0.15,0.025),
             Vector4(-0.51,0.0,0.15,0.028),Vector4(-0.43,0.0,0.09,0.025)

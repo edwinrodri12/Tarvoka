@@ -122,7 +122,61 @@ function audit(source){
  const dz=Math.max(0,Math.abs(tail[2]-main[2])-Math.sqrt(Math.max(0,tailRadius**2-dy**2)));
  const rotorClearance=Math.hypot(dx,dz)-mainRadius;
  assert(rotorClearance>.04,"conservative rotor swept-volume clearance");
- return {topology,hero_hatch_panels:4,radome_triangles:radome.length,radome_aft_seating:aftSeat,hero_hardware:heroHardware.length,ramp_samples:10001,min_clearance:min,peak_clearance:peak,engine_lip_depth:L[2][0]-L[4][0],rotor_clearance:rotorClearance};
+ // Premium prototype: parse actual hero construction and enforce seating.
+ const readCyl=(label)=>{
+  const lines=source.split('\n').filter(l=>l.includes('"'+label+'"')&&l.includes('_cyl(')&&/,[a-z]+,8(?:,Vector3\(0,0,90\))?\)$/.test(l.trim()));
+  assert(lines.length===1,"unique hero cylinder "+label);
+  const line=lines[0].trim(), args=line.slice(line.indexOf(',',line.indexOf('"'+label+'"'))+1);
+  const found=args.match(/^([0-9.]+),([0-9.]+),Vector3\((.*?)\),([a-z]+),8(?:,Vector3\(0,0,90\))?\)$/);
+  assert(found,"actual hero cylinder "+label);
+  const [,rad,len,raw,mat]=found,pos=raw.replaceAll("float(side)*","").replaceAll("s*","").split(",").map(Number);
+  assert(pos.length===3&&pos.every(Number.isFinite)&&Number(rad)>0&&Number(len)>0,"finite cylinder "+label);
+  return {r:Number(rad),len:Number(len),p:pos,mat};
+ };
+ const gear=readCyl("MainGearStrut_%d"), sleeve=readCyl("MainGearSleeve_%d");
+ const nose=readCyl("NoseStrut"), noseSleeve=readCyl("NoseGearSleeve"), axle=readCyl("NoseAxle"), noseHub=readCyl("NoseHub_%d");
+ const cap=readCyl("HubRetainer");
+ const span=(p,axis)=>[p.p[axis]-p.len/2,p.p[axis]+p.len/2];
+ const overlap=(a,b)=>Math.min(a[1],b[1])-Math.max(a[0],b[0]);
+ const coaxial=(a,b)=>Math.abs(a.p[0]-b.p[0])<1e-8&&Math.abs(a.p[2]-b.p[2])<1e-8;
+ const mainOverlap=overlap(span(gear,1),span(sleeve,1)),noseOverlap=overlap(span(nose,1),span(noseSleeve,1));
+ assert(coaxial(gear,sleeve)&&coaxial(nose,noseSleeve)&&mainOverlap>.03&&noseOverlap>.03,"connected telescopic gear stages");
+ assert(sleeve.r>gear.r&&noseSleeve.r>nose.r&&sleeve.mat!==gear.mat&&noseSleeve.mat!==nose.mat,"distinct sleeve and piston");
+ const mount=source.match(/_part\(body,"WheelSponson_%d"%side,_loft\(\[([\s\S]*?)\],sides\),skin,Vector3\(s\*([0-9.]+),0,0\)\)/);
+ assert(mount,"actual sponson mount");
+ const mountHull=loft(stations(mount[1]),16,.75,0);
+ const mainSeat=hullX(span(sleeve,1)[1],sleeve.p[2],mountHull)-Math.abs(sleeve.p[0]-Number(mount[2]));
+ const noseSeat=hullX(span(noseSleeve,1)[1],noseSleeve.p[2],heroHull)-noseSleeve.r;
+ assert(mainSeat>0&&noseSeat>0,"gear seated in original aircraft shell");
+ const noseWheel=source.match(/_wheel\(body,"NoseWheel_%d"%side,([0-9.]+),([0-9.]+),Vector3\(float\(side\)\*([0-9.]+),([0-9.]+),(-?[0-9.]+)\),rubber,lod,sides\)/);
+ assert(noseWheel,"original nose wheel");
+ const [wr,ww,wx,wy,wz]=noseWheel.slice(1).map(Number),wheelSpan=[wx-ww/2,wx+ww/2];
+ const hubOverlap=overlap(span(noseHub,0),wheelSpan),axleOverlap=overlap(span(axle,0),span(noseHub,0));
+ assert(hubOverlap>0&&axleOverlap>0&&overlap(span(axle,0),wheelSpan)>0&&noseHub.r<wr*.83,"seated axle and wheel hubs");
+ assert(axle.p[1]===wy&&axle.p[2]===wz&&noseHub.p[1]===wy&&noseHub.p[2]===wz&&nose.p[2]===wz&&Math.abs(nose.p[0]-axle.p[0])<1e-8&&overlap(span(nose,1),[wy-axle.r,wy+axle.r])>0,"original wheel axes preserved");
+ const hubMatch=source.match(/_part\(rotor,"Hub",_loft\(\[([\s\S]*?)\],8,1\.0\),trim,Vector3.ZERO,Vector3\(-90,0,0\)\)/);
+ assert(hubMatch,"closed bevelled hub");
+ const hubStations=stations(hubMatch[1]),hubTriangles=loft(hubStations,8,1,0);
+ watertight(hubTriangles);
+ const hubY=hubStations.map(x=>x[0]),hubMax=Math.max(...hubY),hubMin=Math.min(...hubY),hubRadius=Math.max(...hubStations.map(x=>Math.max(x[2],x[3])));
+ const capSpan=span(cap,1),capOverlap=overlap([hubMin,hubMax],capSpan);
+ assert(capOverlap>0&&cap.r<hubStations.at(-1)[2]&&cap.mat==="steel"&&cap.p[0]===0&&cap.p[2]===0,"inset metal hub cap");
+ assert(hubRadius<=.25&&hubMin>=-.06&&capSpan[1]<=.060000001,"original rotor hub swept envelope");
+ const readBox=name=>{
+  const match=source.match(new RegExp('_box\\(arm,"'+name+'",Vector3\\(([^)]+)\\),Vector3\\(([^)]+)\\),([a-z]+)\\)'));
+  assert(match,"blade root "+name);return {dim:vector(match[1]),pos:vector(match[2]),mat:match[3]};
+ };
+ const grip=readBox("Grip"),rootRetainer=readBox("GripRetainer");
+ const boxAxis=(b,i)=>[b.pos[i]-b.dim[i]/2,b.pos[i]+b.dim[i]/2];
+ assert([0,1,2].every(i=>overlap(boxAxis(grip,i),boxAxis(rootRetainer,i))>0)&&grip.mat!==rootRetainer.mat,"four seated root retainers");
+ assert(boxAxis(rootRetainer,1)[1]<=.06&&Math.abs(rootRetainer.pos[2])+rootRetainer.dim[2]/2<.52,"root hardware inside original swept envelope");
+ // Estimated, not a measured Godot inventory. Formula: 4n cylinder,
+ // 12 box, 2*n*rings closed loft. Previous measured hero: 4992.
+ const priorEstimate=4992+96+4*60+9*12+2*48;
+ const added=2*(2*4*8-4*16)+(2*4*8-4*16)+3*4*8+(hubTriangles.length-4*16)+4*8+4*12;
+ assert(added===176&&priorEstimate+added<=5800,"bounded premium estimated inventory");
+ const premium={main_stage_overlap:mainOverlap,nose_stage_overlap:noseOverlap,main_mount_seating:mainSeat,nose_mount_seating:noseSeat,hub_overlap:hubOverlap,axle_overlap:axleOverlap,rotor_cap_overlap:capOverlap,added_triangles_estimate:added,hero_triangles_estimate:priorEstimate+added};
+ return {premium,topology,hero_hatch_panels:4,radome_triangles:radome.length,radome_aft_seating:aftSeat,hero_hardware:heroHardware.length,ramp_samples:10001,min_clearance:min,peak_clearance:peak,engine_lip_depth:L[2][0]-L[4][0],rotor_clearance:rotorClearance};
 }
 if(require.main===module){const fs=require('node:fs');const path=require('node:path');console.log(JSON.stringify(audit(fs.readFileSync(path.resolve(__dirname,'../scripts/ui/A06TransportHelicopterV1.gd'),'utf8')),null,2));}
 module.exports={audit};
