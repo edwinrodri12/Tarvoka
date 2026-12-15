@@ -296,9 +296,9 @@ func play_receipt(effect: Dictionary, native_attack: bool=false, impact_delay: f
         if not native_impact:
             enqueue(hit,impact_delay,-12.0)
     if origin.x>=0 and int(effect.get("counter_damage",0))>0:
-        # M02 and M06 have separately claimed native counter-launches. Their
-        # impact animation (0.55s) precedes the counter flash (0.30*0.95s).
-        # Keep unclaimed reverse damage audible after the nominal flash.
+        # Accepted native M02/M06/UCAV counter launches follow the impact.
+        # UCAV flash is at .12 of .95s, naval flash at .30 of .95s.
+        # Retain generic reverse damage after each nominal visual marker.
         var native_reverse: bool=native_counter_attack and defender in ["missile_boat","submarine","ucav"] and not bool(effect.get("destroyed",false)) and not bool(effect.get("consumed",false)) and not bool(effect.get("structure",false))
         var reverse_hit_delay: float=impact_delay+0.30
         if native_reverse:

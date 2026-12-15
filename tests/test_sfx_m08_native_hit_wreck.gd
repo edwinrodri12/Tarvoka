@@ -100,7 +100,7 @@ func _run()->void:
     board._flush_sfx_receipts()
     ctrl._process(.05)
     check(cues.is_empty(),"before marker silent")
-    ctrl._process(.12)
+    ctrl._process(1.0)
     check(cues==["impact_water","fire_loop"] and m.get_node("Buque/Impacto").is_visible_in_tree(),"one native hit and visible D3 fire")
     cells[cell]["visible"]=false
     ctrl._process(.05)
@@ -133,8 +133,8 @@ func _run()->void:
     board._flush_sfx_receipts()
     ctrl._process(.1)
     check(cues==["fire_loop"] and wreck.get_node("Buque/Dano/Fuego").is_visible_in_tree(),"visible bounded fire before sink marker")
-    ctrl._process(.2)
-    check(cues==["fire_loop","sinking_hull"],"sink cue at actual descending hull")
+    ctrl._process(2.0)
+    check(cues==["fire_loop","sinking_hull"],"long frame preserves actual descending hull marker")
     var carried:Array[Dictionary]=ctrl.take_retired_for_refresh()
     var next_scene:=make_scene()
     var next_ctrl:=controller(next_scene)
@@ -142,7 +142,7 @@ func _run()->void:
     if carried.size()==1:
         check(next_ctrl.adopt_retired(carried[0]),"same wreck and audio lease resume")
         check(not next_ctrl.adopt_retired(carried[0]),"duplicate adoption rejected")
-    next_ctrl._process(.65)
+    next_ctrl._process(.35)
     check(voices("fire_loop")==0 and cues.count("sinking_hull")==1,"fire ends and sink never repeats on refresh")
     next_ctrl._process(1.0)
     audio._process(1.0)

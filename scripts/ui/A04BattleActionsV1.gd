@@ -3,6 +3,7 @@ extends Node
 const Art=preload("res://scripts/ui/A04CombatDroneV1.gd")
 const SfxLease=preload("res://scripts/audio/SfxNativeLeaseV1.gd")
 const CombatActions=preload("res://scripts/core/BattleActions.gd")
+const SFX_MARKERS:Dictionary={"attack":0.12,"impact":0.10,"wreck":0.20}
 const MAX_ACTIONS:int=4
 const MAX_WRECKS:int=2
 const FLAG:String="a04_battle_action"
@@ -342,17 +343,17 @@ func _advance_audio(entry:Dictionary,actor:Node3D,phase:float,remaining:float)->
         "attack":
             var flash:=actor.get_node_or_null("Airframe/Effects/Flash") as Node3D
             if flash!=null and flash.is_visible_in_tree():
-                lease.once_at(phase,.12,"missile",-13.0)
+                lease.once_at(phase,float(SFX_MARKERS["attack"]),"missile",-13.0)
         "impact":
             var flash:=actor.get_node_or_null("Airframe/Effects/Flash") as Node3D
             if flash!=null and flash.is_visible_in_tree():
-                lease.once_at(phase,.10,str(entry["sfx_cue"]),-12.0)
+                lease.once_at(phase,float(SFX_MARKERS["impact"]),str(entry["sfx_cue"]),-12.0)
             if phase>=.10:
                 lease.fire_if_visible(actor,NodePath("Airframe/Effects/Flame"),remaining)
         "wreck":
             var fragment:=actor.get_node_or_null("Airframe/Effects/WreckDetail0") as Node3D
             if fragment!=null and fragment.is_visible_in_tree():
-                lease.once_at(phase,.20,"airframe_crash",-15.0)
+                lease.once_at(phase,float(SFX_MARKERS["wreck"]),"airframe_crash",-15.0)
             if phase<.85:
                 lease.fire_if_visible(actor,NodePath("Airframe/Effects/Flame"),minf(remaining,float(entry["duration"])*(.85-phase)))
             else:
@@ -453,9 +454,12 @@ func advance(delta:float)->void:
         busy[instance]=true
         var duration:float=entry["duration"]
         var elapsed:float=minf(duration,float(entry["elapsed"])+minf(delta,duration))
-        # A slow frame must show an actual interior phase before completion.
-        if elapsed>=duration and not entry["shown"]:
-            elapsed=duration*0.5
+        # Do not skip a not-yet-crossed native audio marker on a long frame.
+        # Preserve the original midpoint rule and never rewind a shown phase.
+        if elapsed>=duration:
+            var pending_marker:bool=SFX_MARKERS.has(kind) and entry.has("sfx") and float(entry["elapsed"])<duration*float(SFX_MARKERS.get(kind,0.0)) and entry["sfx"].live()
+            if not entry["shown"] or pending_marker:
+                elapsed=duration*0.5
         if elapsed>=duration:
             SfxLease.cancel_record(entry)
             if kind=="wreck":

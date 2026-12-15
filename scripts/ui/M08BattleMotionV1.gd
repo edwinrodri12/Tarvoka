@@ -11,6 +11,8 @@ const TACTICAL_REVISION:="1.3"
 const MOVE_TIME:=.85
 const HIT_TIME:=.65
 const RETIRE_TIME:=1.20
+const HIT_SFX_MARKER:=.20
+const SINK_SFX_MARKER:=.20
 const MAX_ACTIVE:=4
 const MAX_RETIRED:=2
 var cell_span:float=0.0
@@ -121,7 +123,7 @@ func _advance_hit_audio(entry:Dictionary,model:Node3D,phase:float,remaining:floa
         return
     var flash:=model.get_node_or_null("Buque/Impacto") as Node3D
     if flash!=null and flash.is_visible_in_tree():
-        lease.once_at(phase,.20,str(entry["sfx_cue"]),-12.0)
+        lease.once_at(phase,HIT_SFX_MARKER,str(entry["sfx_cue"]),-12.0)
     if phase>=.20:
         lease.fire_if_visible(model,NodePath("Buque/Dano/Fuego"),remaining)
 
@@ -136,7 +138,7 @@ func _advance_sink_audio(entry:Dictionary,model:Node3D,phase:float,remaining:flo
         return
     var ship:=model.get_node_or_null("Buque") as Node3D
     if ship!=null and ship.is_visible_in_tree():
-        lease.once_at(phase,.20,"sinking_hull",-14.0)
+        lease.once_at(phase,SINK_SFX_MARKER,"sinking_hull",-14.0)
         if phase<.75:
             lease.fire_if_visible(model,NodePath("Buque/Dano/Fuego"),minf(remaining,RETIRE_TIME*(.75-phase)))
         else:
@@ -254,8 +256,10 @@ func _process(delta:float)->void:
             continue
         var duration:float=MOVE_TIME if e["kind"]=="move" else HIT_TIME
         var elapsed:float=minf(duration,float(e["elapsed"])+delta)
-        if float(e["elapsed"])==0.0 and elapsed>=duration:
-            elapsed=duration*.5
+        if elapsed>=duration:
+            var pending_hit:bool=e["kind"]=="hit" and e.has("sfx") and float(e["elapsed"])<duration*HIT_SFX_MARKER and e["sfx"].live()
+            if float(e["elapsed"])==0.0 or pending_hit:
+                elapsed=duration*.5
         e["elapsed"]=elapsed
         var t:float=elapsed/duration
         var model:Node3D=e["model"]
@@ -285,8 +289,10 @@ func _process(delta:float)->void:
             _retired.remove_at(i)
             continue
         var elapsed:float=minf(RETIRE_TIME,float(e["elapsed"])+delta)
-        if float(e["elapsed"])==0.0 and elapsed>=RETIRE_TIME:
-            elapsed=RETIRE_TIME*.5
+        if elapsed>=RETIRE_TIME:
+            var pending_sink:bool=not e["consumed"] and e.has("sfx") and float(e["elapsed"])<RETIRE_TIME*SINK_SFX_MARKER and e["sfx"].live()
+            if float(e["elapsed"])==0.0 or pending_sink:
+                elapsed=RETIRE_TIME*.5
         e["elapsed"]=elapsed
         var t:float=elapsed/RETIRE_TIME
         if e["consumed"]:
