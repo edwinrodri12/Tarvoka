@@ -5034,6 +5034,7 @@ jobs:
               const aliases=['francotirador','sniper','a08','medico','logistico','g05','m07','g01','guardia'];
               if(manifest.m08_revision)aliases.push('m08','usv');
               if(manifest.m04_revision)aliases.push('m04','frigate','fragata');
+              if(manifest.a06)aliases.push('a06','transport_heli','helicoptero_transporte');
               for(const alias of aliases){
                 const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1,isMobile:mobile,hasTouch:mobile});
                 try{
