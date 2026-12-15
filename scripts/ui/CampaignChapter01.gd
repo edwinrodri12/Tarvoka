@@ -28,6 +28,10 @@ var end_button: Button
 var confirm_button: Button
 var cancel_button: Button
 var restart_dialog: ConfirmationDialog
+var restart_button: Button
+var start_placeholder: Label
+var _entry_report: Dictionary = {}
+var _restart_pending := false
 var minimap: Control
 var _draw_hash: int = -1
 
@@ -64,6 +68,13 @@ func _ready() -> void:
     native_board.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     native_board.cell_pressed.connect(board.tap_tactical_cell)
     native_board.hide()
+    start_placeholder = Label.new()
+    start_placeholder.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    start_placeholder.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    start_placeholder.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    start_placeholder.text = "El ejercicio comenzará cuando exista un guardado válido."
+    start_placeholder.hide()
+    board_holder.add_child(start_placeholder)
 
     var sidebar := PanelContainer.new()
     sidebar.custom_minimum_size.x = 305
@@ -144,7 +155,7 @@ func _ready() -> void:
     var lower := HBoxContainer.new()
     panel.add_child(lower)
     _button(lower,"Guardar",_save_checkpoint)
-    _button(lower,"Reiniciar",_ask_restart)
+    restart_button = _button(lower,"Reiniciar",_ask_restart)
     _button(panel,"Volver a capítulos",_back_to_main)
     notice_label = Label.new()
     notice_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -159,15 +170,19 @@ func _ready() -> void:
     restart_dialog = ConfirmationDialog.new()
     restart_dialog.title = "Reiniciar capítulo 01"
     restart_dialog.dialog_text = "Se reemplazará únicamente el guardado del capítulo 01. Las partidas libres no se tocarán."
-    restart_dialog.confirmed.connect(_start_fresh)
+    restart_dialog.confirmed.connect(_confirm_restart)
+    restart_dialog.canceled.connect(_cancel_restart)
     add_child(restart_dialog)
     get_viewport().size_changed.connect(_layout)
     _layout()
-    var report: Dictionary = Store.load_report(checkpoint_path)
-    if report["state"].is_empty():
-        _start_fresh()
+    _entry_report = _entry_checkpoint_report()
+    if _entry_report["state"].is_empty():
+        if _entry_report["exists"]:
+            _show_start_blocked("No se encontró una copia válida. No se ha reemplazado el guardado.")
+        else:
+            _start_fresh()
     else:
-        _apply_loaded(report["state"],bool(report["recovered"]))
+        _apply_loaded(_entry_report["state"],bool(_entry_report["recovered"]))
     set_process(true)
 
 func _button(parent: Node, title: String, handler: Callable) -> Button:
@@ -187,21 +202,57 @@ func _layout() -> void:
     grid.columns = 1 if tall else 2
     board_holder.custom_minimum_size = Vector2(260,maxf(260.0,bounds.y*0.50)) if tall else Vector2(260,250)
 
+func _entry_checkpoint_report() -> Dictionary:
+    var report: Dictionary = Store.load_report(checkpoint_path)
+    report["exists"] = FileAccess.file_exists(checkpoint_path) or FileAccess.file_exists(checkpoint_path+".bak")
+    return report
+
+func _show_start_blocked(message: String) -> void:
+    board.campaign_locked = true
+    board.hide()
+    native_board.hide_board()
+    minimap.hide()
+    start_placeholder.show()
+    radio_history.sync_state({})
+    progress_label.text = "CAPÍTULO SIN INICIAR"
+    battlefield_label.text = ""
+    dialogue_label.text = "El guardado requiere revisión antes de iniciar."
+    end_button.disabled = true
+    confirm_button.disabled = true
+    cancel_button.disabled = true
+    restart_button.text = "REANUDAR" if not _entry_report.get("state",{}).is_empty() else "INICIAR DE NUEVO"
+    notice_label.text = message
+
+func _review_entry_checkpoint() -> bool:
+    var current: Dictionary = _entry_checkpoint_report()
+    if current == _entry_report:
+        return true
+    _entry_report = current
+    _show_start_blocked("El guardado cambió. Revisa la opción disponible antes de continuar.")
+    return false
+
 func _start_fresh() -> void:
     # Keep a completed chapter earned even when its replay slot is replaced.
     if checkpoint_path == Store.DEFAULT_PATH and Mission.available_unlocks(mission) == ["G01"]:
         if not Access.remember_c01(mission):
             notice_label.text = "No se pudo preservar el progreso. No se reinició el capítulo."
             return
-    radio_history.reset()
-    mission = Mission.start_c01()
-    if mission.is_empty():
-        notice_label.text = "No se pudo iniciar el capítulo."
+    # Stage both the initial field and its opening dialogue. Nothing in
+    # the live board or transcript changes until the store accepts them.
+    var fresh: Dictionary = Mission.start_c01()
+    var opening: Dictionary = Mission.acknowledge_event(fresh,"C01_START")
+    if not opening.get("valid",false) or not Store.save(opening["state"],checkpoint_path):
+        var failure := "No se pudo guardar el inicio. El estado anterior permanece intacto."
+        if mission.is_empty():
+            _entry_report = _entry_checkpoint_report()
+            _show_start_blocked(failure)
+        else:
+            notice_label.text = failure
         return
+    mission = opening["state"]
+    radio_history.reset()
     _set_board(mission)
-    dialogue_label.text = "La Alianza Norte y el Pacto Escarlata realizan un ejercicio conjunto. Munición de simulación; sin bajas reales."
-    _emit_narrative("C01_START")
-    _save_checkpoint()
+    _show_dialogue("C01_START")
     notice_label.text = "Ejercicio iniciado. Las balizas 1 y 2 están marcadas en amarillo."
 
 func _apply_loaded(restored: Dictionary, recovered: bool) -> void:
@@ -215,6 +266,10 @@ func _apply_loaded(restored: Dictionary, recovered: bool) -> void:
     notice_label.text = "Se recuperó un guardado anterior del capítulo." if recovered else "Capítulo reanudado."
 
 func _set_board(data: Dictionary) -> void:
+    start_placeholder.hide()
+    board.show()
+    minimap.show()
+    restart_button.text = "Reiniciar"
     board.state = data["battle"].duplicate(true)
     board.ai_enabled = true
     board.autosave_enabled = false
@@ -294,6 +349,8 @@ func _cancel_order() -> void:
     board.cancel_selection()
 
 func _finish_turn() -> void:
+    if mission.is_empty():
+        return
     if not board.pending_order.is_empty():
         notice_label.text = "Confirma o cancela la orden antes de finalizar el turno."
         return
@@ -301,8 +358,42 @@ func _finish_turn() -> void:
     _refresh()
 
 func _ask_restart() -> void:
+    if _restart_pending:
+        return
+    if mission.is_empty():
+        if not _review_entry_checkpoint():
+            return
+        if not _entry_report["state"].is_empty():
+            _apply_loaded(_entry_report["state"],bool(_entry_report["recovered"]))
+            return
+        if not _entry_report["exists"]:
+            _start_fresh()
+            return
+        restart_dialog.title = "Guardado no recuperable"
+        restart_dialog.dialog_text = "No se encontró una copia válida. Iniciar de nuevo sustituirá únicamente el checkpoint de C01."
+        restart_dialog.ok_button_text = "INICIAR DE NUEVO"
+    else:
+        restart_dialog.title = "Reiniciar capítulo 01"
+        restart_dialog.dialog_text = "Se reemplazará únicamente el guardado del capítulo 01. Las partidas libres no se tocarán."
+        restart_dialog.ok_button_text = "REINICIAR"
+    _restart_pending = true
     if DisplayServer.get_name() != "headless":
         restart_dialog.popup_centered()
+        restart_dialog.get_cancel_button().grab_focus()
+
+func _cancel_restart() -> void:
+    if not _restart_pending:
+        return
+    _restart_pending = false
+    notice_label.text = "Reinicio cancelado. El guardado no ha cambiado."
+
+func _confirm_restart() -> void:
+    if not _restart_pending:
+        return
+    _restart_pending = false
+    if mission.is_empty() and not _review_entry_checkpoint():
+        return
+    _start_fresh()
 
 func _back_to_main() -> void:
     # Return to the chapter selector, not a misleading skirmish screen.
@@ -329,7 +420,7 @@ func _zoom_campaign(direction: int) -> void:
 func _sync_native() -> void:
     if native_board == null:
         return
-    if not use_native_3d:
+    if not use_native_3d or mission.is_empty():
         native_board.hide_board()
         return
     var labels: Dictionary = {}
