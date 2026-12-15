@@ -152,7 +152,7 @@ func _ready() -> void:
     _menu_option("Online","Multijugador en línea  ·  Próximamente","03",Callable(),false)
     _menu_option("Arsenal","Unidades y modelos de TARVOKA","04",func(): arsenal_requested.emit())
     _menu_option("Partidas guardadas","Reanudar o cargar una batalla","05",func(): saves_requested.emit())
-    _menu_option("Ajustes","Pantalla, controles y rendimiento","06",func(): settings_requested.emit())
+    _menu_option("Ajustes","Pantalla, rendimiento y academia táctica","06",func(): settings_requested.emit())
     _menu_option("Créditos","Información del juego y equipo","07",_open_credits)
     _menu_option("Salir","Cerrar TARVOKA","08",_ask_exit)
     # Backward-compatible keys for the existing Godot regression suites.
