@@ -312,7 +312,9 @@ static func _valid_state(state: Dictionary) -> bool:
             return false
         if state["terrain"] != Scenarios.seeded_terrain(int(state["map_seed"]),dimensions):
             return false
-    if not state.get("units") is Array or state["units"].size() > MAX_UNITS:
+    # Casualties keep their records. An empty roster cannot come from
+    # battle play, yet Turns.winner([]) would otherwise look nonterminal.
+    if not state.get("units") is Array or state["units"].is_empty() or state["units"].size() > MAX_UNITS:
         return false
     if not state.get("faction") is int or state["faction"] not in [0, 1]:
         return false

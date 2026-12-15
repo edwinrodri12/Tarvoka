@@ -68,6 +68,7 @@ func _initialize() -> void:
     _check_interrupted_writes(state,root)
     _check_staged_snapshot_identity(state,root)
     _check_recovery_matrix(state,root)
+    _check_missing_roster(state,root)
     _check_binary_corruption(state,root)
     _check_unreadable_checkpoints(state,root)
     for suffix in ["",".bak",".tmp"]:
@@ -264,6 +265,34 @@ func _check_recovery_matrix(initial: Dictionary, root: String) -> void:
             assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix)) == OK)
     assert(checked == 40)
     print("PASS save recovery matrix: 40 primary/backup/staging combinations, read-only recovery")
+
+
+func _check_missing_roster(initial: Dictionary, root: String) -> void:
+    var path := root + "/roster.json"
+    var empty := initial.duplicate(true)
+    empty["units"].clear()
+    assert(Store.save(initial,path))
+    assert(not Store.save(empty,path))
+    assert(not FileAccess.file_exists(path + ".bak"))
+    var terminal := initial.duplicate(true)
+    terminal["units"][1]["hp"] = 0
+    terminal["winner"] = 0
+    assert(Store.save(terminal,path))
+    assert(Store.load(path) == terminal)
+    # Mutual elimination retains both records and the established -1 winner.
+    var mutual := terminal.duplicate(true)
+    mutual["units"][0]["hp"] = 0
+    mutual["winner"] = -1
+    assert(Codec.decode(Codec.encode(mutual)) == mutual)
+    var damaged: Dictionary = JSON.parse_string(Codec.encode(initial))
+    damaged["units"] = []
+    _write_fixture(path,JSON.stringify(damaged))
+    assert(Store.load_report(path) == {"state":initial,"recovered":true})
+    assert(Store.save(terminal,path))
+    assert(Store._load_single(path + ".bak") == initial)
+    for suffix in ["",".bak"]:
+        assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(path + suffix)) == OK)
+    print("PASS missing roster: refused empty army, recovered prior save and preserved terminal casualties")
 
 
 # get_as_text() can discard a BOM or truncate at a NUL. A valid prefix
