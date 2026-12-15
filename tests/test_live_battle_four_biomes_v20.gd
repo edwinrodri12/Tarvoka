@@ -272,6 +272,9 @@ func _check_physical_framebuffer() -> void:
     var target := SubViewport.new()
     target.own_world_3d = true
     holder.add_child(target)
+    var physical_camera := Camera3D.new()
+    target.add_child(physical_camera)
+    physical_camera.current = true
     for i in range(4):
         await process_frame
     var logical: Vector2 = root.get_visible_rect().size
@@ -284,12 +287,27 @@ func _check_physical_framebuffer() -> void:
     var renderer = Framebuffer.new()
     renderer.enable(holder,target)
     assert(target.get_parent()==layout and target.own_world_3d)
+    assert(target.get_camera_3d()==physical_camera)
     assert(renderer.surface.size.is_equal_approx(holder.size))
     assert(renderer.surface.mouse_filter==Control.MOUSE_FILTER_IGNORE)
     assert(target.size==Framebuffer.fit_pixels(Vector2(actual)))
     if actual==Vector2i(2280,1080):
         assert(target.size==Vector2i(2280,1080))
         assert(target.size.x>int(holder.size.x))
+    # Change only the logical rectangle: the physical framebuffer must
+    # follow its actual pixel area and keep the display aligned with input.
+    holder.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+    holder.position = logical*0.125
+    holder.size = logical*0.5
+    await process_frame
+    renderer.sync(holder,target)
+    assert(renderer.surface.position.is_equal_approx(holder.position))
+    assert(renderer.surface.size.is_equal_approx(holder.size))
+    assert(target.size==Framebuffer.fit_pixels(Vector2(actual)*0.5))
+    holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    await process_frame
+    renderer.sync(holder,target)
+    assert(target.size==Framebuffer.fit_pixels(Vector2(actual)))
     var first_surface: TextureRect = renderer.surface
     renderer.disable(holder,target)
     assert(target.get_parent()==holder and not renderer.active)
@@ -299,9 +317,11 @@ func _check_physical_framebuffer() -> void:
     for i in range(3):
         renderer.enable(holder,target)
         assert(renderer.surface==first_surface and target.get_parent()==layout)
+        assert(target.get_camera_3d()==physical_camera)
         assert(target.size==Framebuffer.fit_pixels(Vector2(actual)))
         renderer.disable(holder,target)
         assert(renderer.surface==first_surface and target.get_parent()==holder)
+        assert(target.get_camera_3d()==physical_camera)
         assert(target.own_world_3d and renderer.surface.texture==null)
     assert(layout.get_child_count()==2)
     layout.free()
