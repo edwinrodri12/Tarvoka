@@ -60,6 +60,16 @@ func _play(map_id: int, fog: bool, first: int, adapted: int, controls: Dictionar
     var purchases := [0,0]
     var spend := [0,0]
     var urgent_relays := [0,0]
+    # Optional research telemetry, without changing historical fixture output.
+    var research: String = str(controls.get("experimental_policy",""))
+    var policy_sides: Array = controls.get("policy_sides",[])
+    assert(research in ["","adaptive_production"])
+    assert(research.is_empty() or not bool(controls.get("relay_urgency",true)))
+    var counters := [0,0]
+    var reasons: Array = [{},{}]
+    var recruited: Array = [{},{}]
+    var services := [0,0]
+    var decisions := [0,0]
     for phase in range(int(controls.get("phase_limit",40))):
         if int(state["winner"]) != -1:
             break
@@ -69,7 +79,11 @@ func _play(map_id: int, fog: bool, first: int, adapted: int, controls: Dictionar
         for step in range(budget):
             var immutable: Dictionary = state.duplicate(true)
             var started: int = Time.get_ticks_usec()
-            var action: Dictionary = AI.step(state,{"relay_urgency":bool(controls.get("relay_urgency",true)) and side == adapted})
+            var options := {"relay_urgency":bool(controls.get("relay_urgency",true)) and side == adapted}
+            if not research.is_empty():
+                options[research] = side in policy_sides
+                decisions[side] += 1
+            var action: Dictionary = AI.step(state,options)
             var duration: int = Time.get_ticks_usec()-started
             cpu_us[side] += duration
             max_step_us[side] = maxi(max_step_us[side],duration)
@@ -77,6 +91,19 @@ func _play(map_id: int, fog: bool, first: int, adapted: int, controls: Dictionar
             if not action.get("valid",false):
                 break
             _replay(state,action)
+            if not research.is_empty():
+                var reason: String = str(action.get("reason",action["action"]))
+                reasons[side][reason] = int(reasons[side].get(reason,0))+1
+                if reason == "domain_counter":
+                    assert(side in policy_sides and action["action"] == "produce")
+                    counters[side] += 1
+                if action["action"] == "produce":
+                    var role: String = str(action["role"])
+                    recruited[side][role] = int(recruited[side].get(role,0))+1
+                elif action["action"] == "resupply":
+                    services[side] += 1
+                var serialized: String = Save.encode(action["state"])
+                assert(not serialized.is_empty() and Save.decode(serialized) == action["state"])
             if action.get("reason","") == "urgent_relay":
                 assert(side == adapted)
                 urgent_relays[side] += 1
@@ -124,11 +151,20 @@ func _play(map_id: int, fog: bool, first: int, adapted: int, controls: Dictionar
         stop = "victory"
     var saved: String = Save.encode(state)
     assert(not saved.is_empty() and Save.decode(saved) == state)
-    return {"map":map_id,"dims":"%dx%d" % [dims.x,dims.y],"seed":seed,"weather":weather,"fog":fog,"first":first,"adapted_side":adapted,
+    var result := {"map":map_id,"dims":"%dx%d" % [dims.x,dims.y],"seed":seed,"weather":weather,"fog":fog,"first":first,"adapted_side":adapted,
         "initial_sha256":initial.sha256_text(),"final_sha256":saved.sha256_text(),
         "winner":winner,"outcome":"censored" if winner == -1 else ("adapted_win" if winner == adapted else "baseline_win"),
         "stop":stop,"phases":phases,"actions":actions,"retreats":retreats,
         "attacks":attacks,"cpu_us":cpu_us,"max_step_us":max_step_us,"purchases":purchases,"spend":spend,"urgent_relays":urgent_relays,"opening_trace":opening_trace}
+    if not research.is_empty():
+        result["policy"] = research
+        result["policy_sides"] = policy_sides.duplicate()
+        result["counter_purchases"] = counters
+        result["reason_counts"] = reasons
+        result["purchased_roles"] = recruited
+        result["services"] = services
+        result["decision_counts"] = decisions
+    return result
 
 func _run() -> void:
     var fixture: String = OS.get_environment("TARVOKA_RELAY_FIXTURE")
