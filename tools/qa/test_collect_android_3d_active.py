@@ -9,6 +9,7 @@ from PIL import Image
 import active_lifecycle_contract as contract
 import active_command_guard as command
 import collect_android_3d_active as active
+import command_geometry as measured_command
 import collect_android_3d_calibration as pending
 from test_active_lifecycle_contract import reference
 from test_active_command_guard import native_image, png
@@ -31,6 +32,13 @@ class SimulatedLegacy:
         self.frames={s:png(self.templates[t]) for s,t in [('home','active_home'),('hud','active_battle_first'),('command','active_command')]}
         self.bars={'navigationBars':{'rect':[0,1014,2280,1080]}}
         self.row={'snapshot':'1,0,0,2280,1080,0,0,2280,1014','viewport':[0,0,1520,720], 'safe':[0,0,1520,1006/1.5], 'hud':[0,0,1520,1006/1.5], 'controls':{'end_turn_button':[1300,600,120,44],'menu_button':[1400,20,70,44],'objective_button':[20,20,70,44]}}
+        self.command_row=dict(screen='command',snapshot=measured_command.SNAPSHOT,
+            viewport=[0,0,1520,720],safe=[0,0,1520,1006/1.5],root=[0,0,1520,720],
+            tabs=[12,70,1496,580],tab=0,controls={
+                key:dict(rect=[300,y,400,56],clip=[12,70,1496,580],scroll=True,disabled=False)
+                for key,y in [('save',400),('resume',230)]})
+        self.command_logs=[]
+        self.emit_command=True
     def setup_files(self):
         pending.write_json(self.root/'device.json',dict(qemu=['1'],abis='x86_64',sdk='36',page_size='4096',navigation_mode='2',initial_packages=''))
         (self.root/'install.txt').write_text('Success\n'); (self.root/'launcher.txt').write_text(self.component+'\n')
@@ -47,7 +55,9 @@ class SimulatedLegacy:
             return 'Status: ok'
         if args[:3]==('shell','dumpsys','activity'):return 'background'
         if args[:4]==('shell','run-as',pending.PKG,'ls'):return '\n'.join(self.slots)
-        if args[0]=='logcat':return json.dumps(dict(surface=self.surface,pid=self.current,row=self.row))
+        if args[0]=='logcat':
+            raw=json.dumps(dict(surface=self.surface,pid=self.current,row=self.row))
+            return '\n'.join([raw]+[line for pid,line in self.command_logs if pid==self.current])
         raise ValueError('unexpected command '+repr(args))
     def adb(self,*args):
         if args==('exec-out','screencap','-p'):return self.frames[self.surface]
@@ -59,7 +69,11 @@ class SimulatedLegacy:
         if pid()!=action['pid']:raise ValueError('dispatch PID')
         name=action['name']; self.calls.append(name)
         if name in ('home','home_relaunch','resume'):self.surface='hud'
-        elif name=='menu_after_first':self.surface='command'
+        elif name=='menu_after_first':
+            self.surface='command'
+            if self.emit_command:
+                self.command_logs.extend([(self.current,f'I/TARVOKA_SAFE_INSETS( {self.current}): {measured_command.SNAPSHOT}'),
+                    (self.current,f'I/godot  ( {self.current}): TARVOKA_SAFE_COMMAND '+json.dumps(self.command_row))])
         elif name=='save':self.slots[pending.MANUAL]=self.slots[pending.AUTO]
         else:
             self.turn+=1
@@ -73,11 +87,11 @@ class SimulatedLegacy:
         if not self.stopped:raise ValueError('not stopped')
         for name,text in [('stopped-pid.txt',''),('stopped-pid-status.txt','1\n'),('stopped-pid-stderr.txt','')]: (root/name).write_text(text)
     def latest_hud(self,raw,pid):
-        r=json.loads(raw)
+        r=json.loads(raw.splitlines()[0])
         if r['surface']!='hud' or r['pid']!=pid:raise ValueError('wrong HUD')
         return r['row']
     def latest_menu(self,raw,pid):
-        r=json.loads(raw)
+        r=json.loads(raw.splitlines()[0])
         if r['surface']!='home' or r['pid']!=pid:raise ValueError('wrong menu')
         return {'screen':'home'}
     def menu_stable(self,pid,component,screen,timeout):
@@ -127,6 +141,23 @@ class AdapterTests(unittest.TestCase):
             sample.write_bytes(old)
             path=root/'save-before-layout.log';path.write_text('forged')
             with self.assertRaises(ValueError):active.replay(root,admitted,fake.ref,guard,fake.modules())
+    def test_unmeasured_or_wrong_command_stops_before_save(self):
+        for failure in ('absent','stale','shifted','disabled'):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as tmp, patch('time.sleep'):
+                root=Path(tmp);fake=SimulatedLegacy(root);fake.setup_files()
+                if failure=='absent':fake.emit_command=False
+                if failure=='stale':
+                    fake.emit_command=False
+                    fake.command_logs=[(fake.current,f'I/TARVOKA_SAFE_INSETS( {fake.current}): {measured_command.SNAPSHOT}'),
+                        (fake.current,f'I/godot  ( {fake.current}): TARVOKA_SAFE_COMMAND '+json.dumps(fake.command_row))]
+                if failure=='shifted':fake.command_row['controls']['save']['rect'][0]=800
+                if failure=='disabled':fake.command_row['controls']['save']['disabled']=True
+                guard=command.CommandGuard(fake.templates,fake.ref)
+                dev=active.ActiveDevice(root,root/'fixture.apk',fake.modules(),guard,fake.ref);dev.component=fake.component
+                with self.assertRaises(ValueError):contract.run(dev,fake.ref)
+                self.assertEqual(fake.calls,['home','end_initial','menu_after_first'])
+                self.assertNotIn(pending.MANUAL,fake.slots)
+
     def test_wrong_command_stops_before_save(self):
         with tempfile.TemporaryDirectory() as tmp, patch('time.sleep'):
             root=Path(tmp);fake=SimulatedLegacy(root);fake.setup_files()
