@@ -37,27 +37,16 @@ jobs:
           for version in 4.3 4.8; do
             name="Godot_v$version-stable_linux.x86_64.zip"
             url="https://github.com/godotengine/godot-builds/releases/download/$version-stable/$name"
-            curl -fsSL --retry 2 --max-time 60 "https://api.github.com/repos/godotengine/godot-builds/releases/tags/$version-stable" -o "release-$version.json"
-            python3 - "$version" "$name" "$url" <<'PY' > "expected-$version.txt"
-          import json, re, sys
-          version, name, url = sys.argv[1:]
-          data = json.load(open(f"release-{version}.json"))
-          assert data["tag_name"] == version + "-stable" and not data["draft"] and not data["prerelease"]
-          rows = [x for x in data["assets"] if x["name"] == name]
-          assert len(rows) == 1 and rows[0]["browser_download_url"] == url
-          digest = rows[0].get("digest") or ""
-          if digest:
-              assert re.fullmatch(r"sha256:[0-9a-f]{64}", digest)
-              print(f"{digest[7:]}  {name}")
-          else:
-              assert version == "4.3", "Candidate digest missing"
-          PY
+            # Exact verified archives recovered from previous successful QA:
+            # 4.3 artifact 16842890817; 4.8 artifact 16924626530.
+            # No GitHub API metadata query needed (previous run hit HTTP 403).
+            case "$version" in
+              4.3) digest=7de56444b130b10af84d19c7e0cf63cf9e9937ee4ba94364c3b7dd114253ca21 ;;
+              4.8) digest=df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893 ;;
+              *) exit 1 ;;
+            esac
             curl -fL --retry 2 --max-time 240 "$url" -o "$name"
-            if test -s "expected-$version.txt"; then
-              sha256sum -c "expected-$version.txt"
-            else
-              printf '%s\n' "4.3 historical release: no published digest; verify exact engine version below" >> "$RUNNER_TEMP/evidence/digest-limits.txt"
-            fi
+            printf '%s  %s\n' "$digest" "$name" | sha256sum -c -
             sha256sum "$name" >> "$RUNNER_TEMP/evidence/engine-archive-hashes.txt"
             unzip -q "$name"
             chmod +x "Godot_v$version-stable_linux.x86_64"
