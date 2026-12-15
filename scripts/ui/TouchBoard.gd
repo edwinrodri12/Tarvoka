@@ -893,9 +893,9 @@ func _sfx_receipt_current(receipt: Dictionary) -> bool:
 func claim_native_sfx(owner: Control, unit_id: String, kind: String, role: String, payload_impact: bool=false) -> Node:
     if not _sfx_live_3d() or _sfx_3d_owner.get_ref()!=owner or not is_instance_valid(_sfx):
         return null
-    if role not in ["mlrs","mobile_aa","patrol","fighter","bomber","corvette","landing_ship","missile_boat","submarine","usv","ucav","frigate","transport_heli"] or kind not in ["move","attack"] or unit_id.is_empty():
+    if role not in ["mlrs","mobile_aa","patrol","fighter","bomber","corvette","landing_ship","missile_boat","submarine","usv","ucav","frigate","transport_heli","loitering"] or kind not in ["move","attack"] or unit_id.is_empty():
         return null
-    if (payload_impact and (role!="bomber" or kind!="attack")) or (role=="bomber" and kind=="attack" and not payload_impact) or (role in ["landing_ship","usv","frigate","transport_heli"] and kind=="attack"):
+    if (payload_impact and (role!="bomber" or kind!="attack")) or (role=="bomber" and kind=="attack" and not payload_impact) or (role in ["landing_ship","usv","frigate","transport_heli","loitering"] and kind=="attack"):
         return null
     for i in range(_sfx_3d_receipts.size()-1,-1,-1):
         var receipt: Dictionary=_sfx_3d_receipts[i]
@@ -939,7 +939,7 @@ func claim_native_counter_sfx(owner: Control, unit_id: String, role: String) -> 
 func claim_native_hit(owner: Control, unit_id: String, role: String) -> Dictionary:
     if not _sfx_live_3d() or _sfx_3d_owner.get_ref()!=owner or not is_instance_valid(_sfx):
         return {}
-    if unit_id.is_empty() or role not in ["corvette","landing_ship","patrol","fighter","bomber","missile_boat","submarine","usv","ucav","frigate","transport_heli"]:
+    if unit_id.is_empty() or role not in ["corvette","landing_ship","patrol","fighter","bomber","missile_boat","submarine","usv","ucav","frigate","transport_heli","loitering"]:
         return {}
     for i in range(_sfx_3d_receipts.size()-1,-1,-1):
         var receipt: Dictionary=_sfx_3d_receipts[i]
@@ -964,7 +964,7 @@ func claim_native_hit(owner: Control, unit_id: String, role: String) -> Dictiona
 func claim_native_wreck(owner: Control, unit_id: String, role: String) -> Node:
     if not _sfx_live_3d() or _sfx_3d_owner.get_ref()!=owner or not is_instance_valid(_sfx):
         return null
-    if unit_id.is_empty() or role not in ["corvette","landing_ship","patrol","fighter","bomber","missile_boat","submarine","usv","ucav","frigate","transport_heli"]:
+    if unit_id.is_empty() or role not in ["corvette","landing_ship","patrol","fighter","bomber","missile_boat","submarine","usv","ucav","frigate","transport_heli","loitering"]:
         return null
     for i in range(_sfx_3d_receipts.size()-1,-1,-1):
         var receipt: Dictionary=_sfx_3d_receipts[i]

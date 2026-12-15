@@ -2580,7 +2580,7 @@ func _studio_run_animation(action: String) -> void:
         _m06_last=action
     match action:
         "a03_move","a03_impact","a03_destroy":
-            if _role=="loitering" and _a03_control.trigger(action.trim_prefix("a03_")):
+            if _role=="loitering" and _a03_trigger(action.trim_prefix("a03_")):
                 damage_picker.select(int(model_root.get_meta("a03_stage",0)))
                 _update_details()
         "a03_lod6","a03_lod8","a03_lod13":
@@ -4605,7 +4605,7 @@ func _studio_quick_action(kind: String) -> void:
     match _role:
         "loitering":
             var action:String="impact" if kind in ["hit","hit_bullet","hit_explosive"] else kind
-            if action in ["move","impact"] and _a03_control.trigger(action):
+            if action in ["move","impact"] and _a03_trigger(action):
                 _update_details()
         "ucav":
             var action:String="impact" if kind in ["hit","hit_bullet","hit_explosive"] else ("attack" if kind in ["attack_air","attack_ground","attack_naval"] else kind)
@@ -8730,6 +8730,7 @@ func _play(kind: String) -> void:
 
 func _stop_animation() -> void:
     if _role=="loitering":
+        _sfx_preview_cancel()
         _animation=""
         _animation_time=0.0
         _a03_control.stop()
@@ -8774,11 +8775,22 @@ func _stop_animation() -> void:
 func _process(delta: float) -> void:
     super._process(delta)
     if _role=="loitering" and A03PreviewArt.has_model(model_root):
+        if not model_root.is_visible_in_tree() and _studio_sfx_epoch>=0:
+            _sfx_preview_cancel()
         var before_a03:Dictionary=_a03_control.snapshot()
         if before_a03.get("playing",false):
-            _a03_control.advance(delta)
-            if not _a03_control.snapshot().get("playing",false):
-                _update_details()
+            if _a03_control.advance(delta):
+                var after_a03:Dictionary=_a03_control.snapshot()
+                if after_a03["playing"]:
+                    var visible_path:String="Airframe" if after_a03["action"]=="move" else "Effects/Flash"
+                    var marker:=model_root.get_node_or_null(visible_path) as Node3D
+                    if marker!=null and marker.is_visible_in_tree():
+                        _sfx_preview_tick(float(after_a03["progress"]))
+                else:
+                    # Never manufacture a skipped flash at a completed pose.
+                    _studio_sfx_clock.cancel()
+                    _sfx_preview_clear_loops()
+                    _update_details()
         elif not before_a03.get("paused",false) and int(before_a03.get("damage",0)) in [2,3] and is_finite(delta) and delta>0.0:
             _a03_control.advance_ambient(delta)
     if _role=="ucav" and A04PreviewArt.has_model(model_root):
@@ -10427,6 +10439,22 @@ func _a04_trigger(kind:String)->bool:
         _sfx_preview_begin("ucav",kind,float(A04Playback.DURATIONS[kind]))
         if kind=="wreck" or (kind=="impact" and int(after["damage"])==3):
             _sfx_preview_bind_fire("Flame",.10)
+    return true
+
+# Use the same native action identity for pause/resume, not a parallel timer.
+func _a03_trigger(kind:String)->bool:
+    var before:Dictionary=_a03_control.snapshot()
+    if not _a03_control.trigger(kind):
+        return false
+    var after:Dictionary=_a03_control.snapshot()
+    if not is_instance_valid(model_root) or not model_root.is_visible_in_tree() or not is_visible_in_tree():
+        _sfx_preview_cancel()
+    elif after["paused"]:
+        _sfx_preview_pause()
+    elif before["paused"] and before["playback_id"]==after["playback_id"]:
+        _sfx_preview_resume("loitering",kind,float(after["progress"]))
+    else:
+        _sfx_preview_begin("loitering",kind,float(A03Playback.DURATIONS[kind]))
     return true
 
 func _a03_rebuild(lod:int)->void:

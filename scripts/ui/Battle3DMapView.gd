@@ -1972,10 +1972,23 @@ func _play_a03_effects(effects: Dictionary) -> void:
             _scene.add_child(actions)
     if actions!=null:
         for action in effects.get("actions",[]):
-            actions.call("play",action)
+            if not bool(actions.call("play",action)):
+                continue
+            var id:String=str(action.get("id",""))
+            var kind:String=str(action.get("kind",""))
+            if kind=="impact":
+                _claim_target_audio(actions,id,"loitering")
+            elif kind=="move" and _live_board.has_method("claim_native_sfx"):
+                var audio:Node=_live_board.call("claim_native_sfx",self,id,kind,"loitering") as Node
+                if is_instance_valid(audio):
+                    actions.call("bind_confirmed_sfx",id,kind,audio,self)
     for entry in effects.get("wrecks",[]):
-        var actor: Variant=entry.get("actor")
-        if is_instance_valid(actor) and (actions==null or not bool(actions.call("play_wreck",entry))):
+        var actor:Variant=entry.get("actor")
+        if not is_instance_valid(actor):
+            continue
+        if actions!=null and bool(actions.call("play_wreck",entry)):
+            _claim_wreck_audio(actions,actor,str(entry.get("id","")),"loitering")
+        else:
             actor.free()
 
 func _confirm_3d_order() -> void:
@@ -2532,8 +2545,11 @@ func _resume_a03_wrecks(entries: Array[Dictionary]) -> void:
             _scene.add_child(actions)
     for entry in entries:
         var actor: Variant=entry.get("actor")
-        if is_instance_valid(actor) and (actions==null or not bool(actions.call("resume_wreck",entry))):
-            actor.free()
+        if not is_instance_valid(actor) or actions==null or not bool(actions.call("resume_wreck",entry)):
+            if entry.has("sfx"):
+                entry["sfx"].cancel()
+            if is_instance_valid(actor):
+                actor.free()
 
 func _refresh_from_board(preserve_camera_gesture: bool = false) -> void:
     if _live_board == null:

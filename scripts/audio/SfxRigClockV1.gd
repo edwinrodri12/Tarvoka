@@ -95,6 +95,13 @@ static func markers(role: String, action: String) -> Array[Dictionary]:
             "hit","hit_bullet","damage","damaged": out=[{"at":0.04,"cue":"impact_airframe","gain":-13.0}]
             "hit_explosive": out=[{"at":0.04,"cue":"explosion_heavy","gain":-13.0}]
             "destroy","sink": out=[{"at":0.12,"cue":"airframe_crash","gain":-13.0}]
+    elif role=="loitering":
+        # A03 V1.6: native flight; impact flash; consumed airframe disappears
+        # at CONSUME_AT=.28. No separate firearm, launch or flame is shown.
+        match action:
+            "move": out=[{"at":0.0001,"cue":"drone_rotor","gain":-20.0,"loop":true}]
+            "impact": out=[{"at":0.01,"cue":"impact_airframe","gain":-13.0}]
+            "destroy": out=[{"at":0.281,"cue":"explosion_light","gain":-15.0}]
     elif role in ["uav_recon","fpv"]:
         match action:
             "move","hover": out=[{"at":0.0,"cue":"drone_rotor","gain":-22.0,"loop":true}]
