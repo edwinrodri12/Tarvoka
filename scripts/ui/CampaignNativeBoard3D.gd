@@ -39,6 +39,7 @@ var _overlay_key: Array = []
 var _pressed := false
 var _dragged := false
 var _press := Vector2.ZERO
+var _mouse_last := Vector2.ZERO
 const DRAG_LIMIT := 10.0
 var _touch_points: Dictionary = {}
 var _touch_origin := Vector2.ZERO
@@ -139,6 +140,10 @@ func sync_board(field: Dictionary, selected: String, pending: Vector2i,
         return false
     var old_props: Dictionary = MissionProps.public_positions(mission_props)
     var rebuild: bool = not is_instance_valid(scene) or field != _saved_field or sight != _saved_sight or player_faction != _saved_faction or night != _night
+    if rebuild or interactive!=enabled:
+        # A release from the previous mission state must never issue an
+        # order after a turn, checkpoint, or input-ownership transition.
+        _reset_input()
     if rebuild:
         var visual: Dictionary = field.duplicate(true)
         # Explicit public mask comes from the mission, not from reconstructed
@@ -362,6 +367,14 @@ func _on_input(event: InputEvent) -> void:
     if event is InputEventScreenTouch:
         if event.pressed and not event.canceled:
             _pressed = false
+            _dragged = false
+            if _touch_points.has(event.index):
+                _touch_suppressed = true
+                holder.accept_event()
+                return
+            if _touch_points.is_empty() and not Rect2(Vector2.ZERO,holder.size).has_point(event.position):
+                holder.accept_event()
+                return
             _touch_points[event.index] = event.position
             if _touch_points.size()==1:
                 _touch_origin = event.position
@@ -407,10 +420,18 @@ func _on_input(event: InputEvent) -> void:
             set_zoom_factor(zoom_factor*(1.2 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1.0/1.2))
             holder.accept_event()
         elif event.button_index==MOUSE_BUTTON_LEFT:
-            if event.pressed:
+            if event.pressed and not event.canceled:
+                if _pressed:
+                    _dragged = true
+                    holder.accept_event()
+                    return
+                if not Rect2(Vector2.ZERO,holder.size).has_point(event.position):
+                    holder.accept_event()
+                    return
                 _pressed = true
                 _dragged = false
                 _press = event.position
+                _mouse_last = event.position
             elif _pressed:
                 _pressed = false
                 if not event.canceled and not _dragged and _press.distance_to(event.position)<=DRAG_LIMIT:
@@ -423,5 +444,8 @@ func _on_input(event: InputEvent) -> void:
         if not _dragged and event.position.distance_to(_press)>DRAG_LIMIT:
             _dragged = true
         if _dragged:
-            _pan_by(event.relative)
+            # Use the same validated local coordinates as the touch path;
+            # an invalid OS relative delta cannot poison camera focus.
+            _pan_by(event.position-_mouse_last)
+        _mouse_last = event.position
         holder.accept_event()
