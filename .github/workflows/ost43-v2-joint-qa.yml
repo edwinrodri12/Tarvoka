@@ -1,0 +1,76 @@
+name: OST43 V2 joint candidate QA
+on:
+  push:
+    branches: ['audio/ost43-v2-joint-candidate-20261215']
+permissions:
+  contents: read
+jobs:
+  music:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exact tracked source for local original-master verification
+        run: |
+          mkdir -p build/qa/ost43-joint
+          git archive --format=zip -o build/qa/ost43-joint/source.zip HEAD
+          git rev-parse HEAD > build/qa/ost43-joint/source_commit.txt
+          sha256sum build/qa/ost43-joint/source.zip > build/qa/ost43-joint/source.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ost43-joint-exact-source
+          path: build/qa/ost43-joint/
+          retention-days: 30
+      - name: Exact original gate or explicitly labelled fixture mode
+        run: |
+          set -euo pipefail
+          mkdir -p assets/audio/music
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y ffmpeg
+          fi
+          if test -f assets/audio/music/soundtrack_manifest.json; then
+            python3 tools/music/verify_ost43.py .
+            echo ORIGINALS > build/qa/ost43-joint/mode.txt
+          else
+            if find assets/audio/music -name '*.ogg' -print -quit | grep -q .; then echo 'Partial originals: refusing fixture substitution'; exit 1; fi
+            echo FIXTURES > build/qa/ost43-joint/mode.txt
+            ffmpeg -v error -f lavfi -i 'sine=frequency=330:duration=4' -ac 2 -ar 44100 -c:a libvorbis /tmp/fixture.ogg
+            python3 -c 'import pathlib,re,shutil; s=pathlib.Path("docs/OST43_MASTERS.sha256").read_text(); names=re.findall(r"assets/audio/music/[a-z0-9_]+\.ogg",s); assert len(set(names))==43; [shutil.copyfile("/tmp/fixture.ogg",p) for p in names]'
+          fi
+      - name: Native import and scene routing
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          engine=/tmp/Godot_v4.3-stable_linux.x86_64
+          profile="$(mktemp -d)"
+          export HOME="$profile/home" XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$profile/config" XDG_CACHE_HOME="$profile/cache"
+          mkdir -p "$HOME" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
+          timeout 240s "$engine" --headless --editor --path . --import --quit 2>&1 | tee build/qa/ost43-joint/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/ost43-joint/import.log; then exit 1; fi
+          timeout 180s "$engine" --headless --audio-driver Dummy --path . --script res://tests/test_ost43.gd 2>&1 | tee build/qa/ost43-joint/routes.log
+          grep -F 'PASS OST43:' build/qa/ost43-joint/routes.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed|ObjectDB instances leaked|resources still in use at exit' build/qa/ost43-joint/routes.log; then exit 1; fi
+          if ! command -v xvfb-run >/dev/null; then sudo apt-get update -qq; sudo apt-get install -y xvfb libgl1-mesa-dri; fi
+          suites="test_sfx_master_bus_order test_campaign_prologue"
+          if grep -qx ORIGINALS build/qa/ost43-joint/mode.txt; then
+            suites="$suites test_ost43_masters test_ost43_playback_catalog test_ost43_native_mix test_ost43_lifecycle"
+          fi
+          for suite in $suites; do
+            profile="$(mktemp -d)"
+            export HOME="$profile/home" XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$profile/config" XDG_CACHE_HOME="$profile/cache"
+            mkdir -p "$HOME" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
+            timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 "$engine" --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 960x540 --script "res://tests/$suite.gd" 2>&1 | tee "build/qa/ost43-joint/$suite.log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed|ObjectDB instances leaked|resources still in use at exit' "build/qa/ost43-joint/$suite.log"; then exit 1; fi
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ost43-joint-qa
+          path: |
+            build/qa/ost43-joint/*.log
+            build/qa/ost43-joint/mode.txt
+          retention-days: 30
