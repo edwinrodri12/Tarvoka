@@ -1,0 +1,171 @@
+name: TARVOKA exact M08 safe UI and live battle reconciliation
+on:
+  push:
+    branches: ['qa/mobile-safe-ui-clean-validation-20261214']
+    paths:
+      - 'tools/qa/activate_mobile_safe_m08_validation.json'
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Authenticate activation and checkout exact M08 candidate
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          expected={'source_commit':'4e98ff9e3f38843d6d58993e5727539c96ad82dd','scope':'native_qa_no_export'}
+          if json.loads(Path('tools/qa/activate_mobile_safe_m08_validation.json').read_text()) != expected:
+              raise SystemExit('Invalid or stale M08 validation activation')
+          PY
+          git checkout --detach 4e98ff9e3f38843d6d58993e5727539c96ad82dd
+          test "$(git rev-parse HEAD)" = 4e98ff9e3f38843d6d58993e5727539c96ad82dd
+          git show ad3edf5a9863ccef20d4d3159b037cb2f6d68415:tests/test_mobile_safe_no_adapter.gd > tests/test_mobile_safe_no_adapter.gd
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify exact clean transfer without experimental export changes
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/clean-evidence"
+          python3 - <<'PY'
+          import subprocess as sp
+          from pathlib import Path
+          import re
+          base='66acf4a7a2bd46bf085473af66abae6e07bab840'
+          main='135c3c64c0ebbe2eb23ae12ec701fbb036c66882'
+          donor='e2858ceda8129c1b0d20767278c3e155718f0477'
+          clean='4e98ff9e3f38843d6d58993e5727539c96ad82dd'
+          map_path='scripts/ui/Battle3DMapView.gd'
+          def git(*args): return sp.check_output(['git',*args])
+          def paths(a,b): return set(git('diff','--name-only',a,b).decode().splitlines())
+          def require(ok,msg):
+              if not ok: raise SystemExit(msg)
+          support={'tools/android/TarvokaSafeInsets.java','tools/install_android_safe_insets_lab.py','tools/qa/test_install_android_safe_insets_lab.py','tools/qa/test_safe_insets_java.py'}
+          expected={p for p in paths(base,donor) if p.startswith(('scripts/ui/','tests/')) or p in support}
+          require(len(expected)==35 and paths(main,clean)==expected,'Unexpected candidate delta')
+          require(git('rev-parse',clean+'^').decode().strip()==main,'Wrong candidate parent')
+          for p in expected-{map_path}:
+              require(git('show',clean+':'+p)==git('show',donor+':'+p),'Unexpected blob: '+p)
+          def methods(ref):
+              source=git('show',ref+':'+map_path).decode()
+              found=list(re.finditer(r'^(?:static )?func ([A-Za-z_]\w*)\(',source,re.M))
+              result={}
+              for i,m in enumerate(found):
+                  name=m.group(1)
+                  require(name not in result,'Duplicate method '+name)
+                  body=source[m.start():found[i+1].start() if i+1<len(found) else len(source)].rstrip().splitlines()
+                  while body and (not body[-1].strip() or body[-1].startswith('#')):
+                      body.pop()
+                  result[name]='\n'.join(body)
+              return source[:found[0].start()],result
+          pa,a=methods(base); pb,b=methods(donor); pc,c=methods(main); pd,d=methods(clean)
+          require(pa==pb and pc==pd,'Preamble changed')
+          require(len(d)==107,'Unexpected method inventory')
+          ui=nav=0
+          for k in a.keys()|b.keys()|c.keys()|d.keys():
+              u=a.get(k)!=b.get(k); m=a.get(k)!=c.get(k)
+              ui+=u; nav+=m
+              require(not(u and m and b.get(k)!=c.get(k)),'Conflicting method '+k)
+              require(d.get(k)==(b.get(k) if u else c.get(k)),'Incorrect merged method '+k)
+          require((ui,nav)==(7,9),'Unexpected change inventory')
+          for p in ['project.godot','export_presets.cfg','.github/workflows/android-debug-apk.yml']:
+              require(git('show',main+':'+p)==Path(p).read_bytes(),'Export changed: '+p)
+          print('PASS M08 transfer: 34 exact blobs, 107 methods, 7 UI and 9 M08 changes')
+          PY
+          git diff --name-only 135c3c64c0ebbe2eb23ae12ec701fbb036c66882 4e98ff9e3f38843d6d58993e5727539c96ad82dd > "$RUNNER_TEMP/clean-evidence/paths.txt"
+          git rev-parse HEAD > "$RUNNER_TEMP/clean-evidence/validation-commit.txt"
+      - name: Recheck optional adapter and installer
+        run: |
+          set -euo pipefail
+          python3 tools/qa/test_safe_insets_java.py | tee "$RUNNER_TEMP/clean-evidence/java.log"
+          python3 tools/qa/test_install_android_safe_insets_lab.py 2>&1 | tee "$RUNNER_TEMP/clean-evidence/installer.log"
+          python3 -O tools/qa/test_install_android_safe_insets_lab.py 2>&1 | tee "$RUNNER_TEMP/clean-evidence/installer-optimized.log"
+      - name: Download and import exact Godot 4.3
+        run: |
+          set -euo pipefail
+          base=https://github.com/godotengine/godot-builds/releases/download/4.3-stable
+          mkdir -p "$RUNNER_TEMP/godot"
+          cd "$RUNNER_TEMP/godot"
+          curl -fsSL --retry 3 "$base/SHA512-SUMS.txt" -o SHA512-SUMS.txt
+          name=Godot_v4.3-stable_linux.x86_64.zip
+          curl -fsSL --retry 3 "$base/$name" -o "$name"
+          awk -v n="$name" '$2==n || $2=="*"n {print $1"  "n}' SHA512-SUMS.txt | sha512sum -c -
+          unzip -q "$name"
+          chmod +x Godot_v4.3-stable_linux.x86_64
+          ./Godot_v4.3-stable_linux.x86_64 --headless --version | grep -F '4.3.stable.official.77dcf97d8'
+          cd "$GITHUB_WORKSPACE"
+          timeout 600s "$RUNNER_TEMP/godot/Godot_v4.3-stable_linux.x86_64" --headless --path . --editor --import --quit 2>&1 | tee "$RUNNER_TEMP/clean-evidence/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$RUNNER_TEMP/clean-evidence/import.log"; then exit 1; fi
+      - name: Verify complete native interface and no-adapter regression
+        run: |
+          set -euo pipefail
+          g="$RUNNER_TEMP/godot/Godot_v4.3-stable_linux.x86_64"
+          d="$RUNNER_TEMP/clean-evidence"
+          check() {
+            local t="tests/$1.gd"
+            shift
+            local -a args=()
+            for receipt in "$@"; do args+=(--require-receipt "$t" "$receipt"); done
+            python3 tools/run_isolated_godot_qa.py --godot "$g" --timeout 150 "${args[@]}" "$t" 2>&1 | tee "$d/$(basename "$t").log"
+          }
+          check test_mobile_safe_no_adapter 'PASS absent native adapter preserves original Home Command and HUD geometry, Back and battle authority'
+          check test_mobile_safe_cached_transitions 'PASS cached safe bounds transfer across Home Command and both exit dialogs; Back cancels stale consent and preserves battle'
+          check test_mobile_safe_viewport_rebase 'PASS proportional logical resize, orientation and stale surface aspect rejection' 'PASS real HUD viewport resize recovers native measurements without changing battle or saves'
+          check test_mobile_safe_hud_resize 'PASS safe HUD parent growth shrink translation and recovery retain bounded actual allocation' 'PASS safe HUD invalid resize rejection and explicit clear cancel stale deferred layout'
+          check test_mobile_safe_hud_geometry 'PASS Main real compact HUD safe rectangle with board margins and unchanged battle'
+          check test_mobile_safe_menu_content 'PASS real safe menu transitions retain exactly one opaque screen' 'PASS stable viewport margins ignore all six transient root allocations'
+          check test_mobile_safe_menu_command_composition 'PASS composed Home and Command safe areas retain separate style owners, exclusive routes and unchanged battle' 'PASS composed command and Home dialogs consume Back before navigation across three inset transitions'
+          check test_mobile_safe_command_content 'PASS safe command center four live tabs fit bottom and asymmetric cutout without changing battle or pending authority'
+          check test_mobile_safe_embedded_dialogs 'PASS fifth embedded Home exit dialog fits safe area and system Back cancels without quitting'
+          check test_mobile_safe_tactical_overlays 'PASS safe radar three tabs and scrim preserve map authority and restore legacy anchors' 'PASS safe results panel retains terminal state, full scrim, idempotent remap and original geometry'
+          check test_mobile_safe_inspection_layout 'PASS live 3D inspection cards and camera shortcuts fit safe rect without resizing map or changing battle'
+          check test_official_brand_menus 'PASS Android Back routing: one deferred navigation, cancel-only modals, unchanged battle and save bytes'
+          check test_road_command_menu 'PASS system Back cancels actual production quote only; stale confirmation denied'
+          check test_mobile_menu_polish 'PASS mobile menu polish: compact home, authentic commander cards and adaptive faction dossier'
+          printf '%s\n' 'Native QA only; does not activate adapter or certify Android runtime.' > "$d/limits.txt"
+      - name: M08 live board and confirmed motion on same candidate
+        run: |
+          set -euo pipefail
+          g="$RUNNER_TEMP/godot/Godot_v4.3-stable_linux.x86_64"
+          d="$RUNNER_TEMP/clean-evidence"
+          for item in confirmed_motion_v1 live_map_v1; do
+            timeout 240s xvfb-run -a -s '-screen 0 1280x960x24' env LIBGL_ALWAYS_SOFTWARE=1 "$g" --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/test_m08_${item}.gd" 2>&1 | tee "$d/m08-$item.log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$d/m08-$item.log"; then exit 1; fi
+          done
+          grep -F 'PASS M08 confirmed motion:' "$d/m08-confirmed_motion_v1.log"
+          grep -F 'PASS M08 live map:' "$d/m08-live_map_v1.log"
+          PYTHONPATH=tools python3 - <<'PY'
+          import hashlib,json,os
+          from pathlib import Path
+          from review_m07_cross_proof import opaque_rgb_sha
+          from review_m01_evidence import png_size
+          root=Path('build/qa/m08-live')
+          expected={'live-move.png','live-settled.png','live-consumed.png','live-ai-consumed.png'}
+          if {f.name for f in root.glob('*.png')}!=expected: raise SystemExit('Incorrect live evidence set')
+          result={}
+          for name in sorted(expected):
+              data=(root/name).read_bytes()
+              if png_size(data)!=(900,650): raise SystemExit('Wrong frame size '+name)
+              result[name]={'png':hashlib.sha256(data).hexdigest(),'rgb':opaque_rgb_sha(data)}
+          if len({v['rgb'] for v in result.values()})!=4: raise SystemExit('Repeated or empty frame')
+          (Path(os.environ['RUNNER_TEMP'])/'clean-evidence'/'m08-rgb-audit.json').write_text(json.dumps(result,indent=2)+'\n')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mobile-safe-ui-m08-validation
+          path: |
+            ${{ runner.temp }}/clean-evidence/
+            build/qa/m08-live/
+            build/qa/m08-confirmed-motion/
+          if-no-files-found: warn
+          retention-days: 14
