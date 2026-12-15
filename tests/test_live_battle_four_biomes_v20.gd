@@ -40,6 +40,16 @@ func _check_native_presence_and_resolution() -> void:
         assert(unit!=null and not unit.has_meta("tarvoka_missing_native_model"))
     model.free()
 
+    # Every legacy role previously missing from the art lookup has a real
+    # family representation. Keep the logical ID distinct from the art ID.
+    var aliases: Dictionary = {"assault":"infantry_urban","piercer":"infantry_antitank",
+        "bulwark":"tank","ifv":"apc","artillery":"mlrs","spg":"mlrs",
+        "sam":"mobile_aa","ew":"ew_mobile","logistics":"logistics_mobile"}
+    for role in aliases:
+        assert(Terrain.tactical_art_role(role)==aliases[role])
+    assert(Terrain.tactical_art_role("engineer")=="infantry_engineer")
+    assert(Terrain.tactical_art_role("fighter")=="fighter")
+
 func _check_biome(value: String,dims: Vector2i,
         fog: bool = false) -> Dictionary:
     var map: Array = Scenarios.seeded_terrain(22435,dims)
@@ -214,6 +224,28 @@ func _run() -> void:
     assert(Codec.decode(Codec.encode(board.state))==board.state)
     main._open_battle_3d()
     assert(viewer._scene.get_meta("visual_biome")==Biomes.CANYON)
+    viewer.close_view()
+    # Simulate Android's entry policy on the desktop CI runner. The same
+    # production entrypoints, not the manual 3D button, must open the view.
+    main._default_live_3d = true
+    main._confirm_new_game()
+    for i in range(3):
+        await process_frame
+    assert(viewer.visible and viewer._live_board==board)
+    viewer._open_3d_command_center()
+    assert(not viewer.visible and main.command_menu.visible)
+    main._close_command_menu()
+    for i in range(3):
+        await process_frame
+    assert(viewer.visible and viewer._live_board==board)
+    viewer.close_view()
+    for i in range(3):
+        await process_frame
+    assert(not viewer.visible) # Explicit compatibility exit stays available.
+    main._continue_from_home()
+    for i in range(3):
+        await process_frame
+    assert(viewer.visible and viewer._live_board==board)
     viewer.close_view()
     main.queue_free()
     print("PASS TARVOKA_3D_FOUR_BIOMES_V20: 4 true mesh biomes, 10x8/24x18/40x30, fog secrecy, 3D mobile battle controls, main save, bounded GPU resources")

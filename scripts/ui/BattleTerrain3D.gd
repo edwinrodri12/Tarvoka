@@ -1825,12 +1825,15 @@ static func _make_units(parent: Node3D,state: Dictionary,
         if not cells.has(cell) or not bool(cells[cell].get("seen",false)):
             continue
         var role: String = str(unit.get("role","line"))
+        var default_art_faction: int = FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
+        if default_art_faction < 0:
+            default_art_faction = faction
         var model: Node3D = null
         if role=="apc":
             # Every visible P06 keeps its authentic 6x6 silhouette even
             # beyond the eight high-detail slots. Six tires are two GPU
             # batches and do not expand into hundreds of individual meshes.
-            model = Models.build("apc",faction,false,8)
+            model = Models.build("apc",default_art_faction,false,8)
             if model!=null:
                 apc_lod+=1
         elif role=="fighter":
@@ -2085,7 +2088,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
             # V25: the actual 3D battle camera must use the corrected V24
             # rounded tracks rather than a legacy G11 LOD6 box silhouette.
             # One logical unit, no hero art and never a gameplay mutation.
-            model = Models.build("mlrs",faction,false,8)
+            model = Models.build("mlrs",default_art_faction,false,8)
             if model!=null and bool(model.get_meta(G11Tactical.FLAG,false)):
                 g11_lod+=1
         elif role=="engineer":
@@ -2131,7 +2134,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
                         var array_result: Dictionary=GuardLod8Review.share_arrays(model,guard_arrays)
                         guard_array_selected+=int(array_result.get("selected",0))
             if model==null:
-                model = Models.build(role,faction,false,6)
+                model = Models.build(role,default_art_faction,false,6)
             if model != null:
                 detailed += 1
                 # Only the basic Guard tactical factory: V1 default or explicit V2.
@@ -2146,13 +2149,16 @@ static func _make_units(parent: Node3D,state: Dictionary,
         if model == null:
             var art_role: String = tactical_art_role(role)
             if Models.supports(art_role):
-                var art_faction: int = FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
-                if art_faction < 0:
-                    art_faction = faction
-                model = Models.build(art_role,art_faction,false,6)
-                if model != null and art_role != role:
-                    model.set_meta("tarvoka_visual_family_compatibility",art_role)
-                    family_compatibility_models += 1
+                # Named G15/G16 and infantry art aliases use their approved
+                # tactical finish when a premium slot is available.
+                var alias_finish: bool = art_role != role and art_role in ["infantry_urban","infantry_antitank","logistics_mobile","ew_mobile"] and detailed < MAX_DETAILED_UNITS
+                model = Models.build(art_role,default_art_faction,alias_finish,8 if alias_finish else 6)
+                if model != null:
+                    if alias_finish:
+                        detailed += 1
+                    if art_role != role:
+                        model.set_meta("tarvoka_visual_family_compatibility",art_role)
+                        family_compatibility_models += 1
         if model == null:
             fallback_markers += 1
             model = Node3D.new()

@@ -1281,9 +1281,9 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     _update_order_ui()
     var statistics: Dictionary = model.get_meta("render_stats")
     var units: Dictionary = statistics["units"]
-    stats_label.text = ("%d × %d · %d sectores · %d unidades visibles (%d modelos detallados)"
+    stats_label.text = ("%d × %d · %d sectores · %d unidades visibles (%d modelos 3D)"
         % [_dims.x,_dims.y,int(statistics["chunks"]),
-            int(units["visible"]),int(units["detailed"])])
+            int(units["visible"]),int(units.get("native_models",0))])
     stats_label.text += " · bioma %s · %d laderas, %d bosques · %d mallas extra" % [
         Biomes.label_for(visual_biome),
         int(statistics.get("mountain_ridges",0)),
