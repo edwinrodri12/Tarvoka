@@ -1,11 +1,6 @@
-name: TARVOKA M06 isolated ARM64 16KiB release safe UI and Back bridge
+name: TARVOKA M06 staged ARM64 16KiB release with API35 and API36 safe UI
+# Intentionally manual-only while previous release and device trials are queued.
 on:
-  push:
-    branches: ['qa/api36-arm64-safe-ui-release-bridge-20261214']
-    paths:
-      - '.github/workflows/api36-arm64-safe-ui-release-bridge.yml'
-      - 'tools/qa/prepare_arm64_safe_ui_template.py'
-      - 'tools/qa/test_prepare_arm64_safe_ui_template.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -29,7 +24,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: c0c0811cc5f4b7cab3e60a9affaf8a56aac35f51
+          ref: e2858ceda8129c1b0d20767278c3e155718f0477
           path: game
           persist-credentials: false
       - uses: actions/setup-python@v5
@@ -47,21 +42,31 @@ jobs:
           E="$RUNNER_TEMP/api36-evidence"
           W="$RUNNER_TEMP/api36-inputs"
           mkdir -p "$E" "$W/native"
-          test "$(git -C game rev-parse HEAD)" = c0c0811cc5f4b7cab3e60a9affaf8a56aac35f51
+          test "$(git -C game rev-parse HEAD)" = e2858ceda8129c1b0d20767278c3e155718f0477
           git -C game rev-parse HEAD > "$E/source-commit.txt"
           git rev-parse HEAD > "$E/qa-commit.txt"
           test "$(git -C release-tools rev-parse HEAD)" = bbf4c214e6bb9dc4a5930b01233a70dc441d0998
           git -C release-tools rev-parse HEAD > "$E/release-tools-commit.txt"
           git -C game rev-parse HEAD^{tree} > "$E/game-tree.txt"
           test "$(git -C game hash-object scripts/ui/Main.gd)" = f6b22d4b73418415de45e706064aafef6106086c
-          test "$(git -C game hash-object tools/android/TarvokaSafeInsets.java)" = 2b3d2dc52af9574c306c51e9a84e090f2f72a1fb
+          test "$(git -C game hash-object tools/android/TarvokaSafeInsets.java)" = cf1ef8568317f6e78dba92ebe45f2f2fcf10ba56
           test "$(git -C game hash-object tools/install_android_safe_insets_lab.py)" = 3861b68342f5d6b526da38550a7804724c86fd0b
           test "$(git hash-object tools/prepare_android_api36_lab.py)" = b8af77ecd2534c5a32784dd51ceb2840effcdfd2
           test "$(git hash-object tools/prepare_android_api36_x86.py)" = b90c00c70e118c52b9889e3f6de6d2c42bc3e55f
           test "$(git hash-object tools/qa/audit_api36_safe_insets_dex.py)" = 0d1656f3301f5bf38de1e673f7be923b7182d951
-          test "$(git hash-object tools/qa/prepare_arm64_safe_ui_template.py)" = 4473d769492fc23e35117ddb8835f0f3aa03873b
+          test "$(git hash-object tools/qa/prepare_arm64_safe_ui_template.py)" = 6ca40b60d2f54848752ba31c3cc8b59e5e78c969
+          test "$(git hash-object tools/qa/test_prepare_arm64_safe_ui_template.py)" = eb496b1c888a4375660e287331cbfd5ad6ee5283
+          test "$(git -C game hash-object tools/qa/test_safe_insets_java.py)" = 65072b3c8ece32fd4d63c0995e71353240e88616
+          python3 game/tools/qa/test_safe_insets_java.py | tee "$E/api35-36-adapter.log"
+          python3 -O game/tools/qa/test_safe_insets_java.py | tee "$E/api35-36-adapter-optimized.log"
+          cmp "$E/api35-36-adapter.log" "$E/api35-36-adapter-optimized.log"
+          grep -Fx 'PASS API35 measured asymmetric insets, visibility recovery, API34 refusal and API36 parity' "$E/api35-36-adapter.log"
           PYTHONPATH=tools:tools/qa python3 tools/qa/test_prepare_arm64_safe_ui_template.py 2>&1 | tee "$E/bridge-tests.log"
           PYTHONPATH=tools:tools/qa python3 -O tools/qa/test_prepare_arm64_safe_ui_template.py 2>&1 | tee "$E/bridge-tests-optimized.log"
+          grep -F 'Ran 11 tests' "$E/bridge-tests.log"
+          grep -F 'Ran 11 tests' "$E/bridge-tests-optimized.log"
+          grep -Fx 'OK' "$E/bridge-tests.log"
+          grep -Fx 'OK' "$E/bridge-tests-optimized.log"
           test -f release-tools/tools/qa/godot43_release_native_pin.json
           cp release-tools/tools/qa/godot43_release_native_pin.json "$E/native-pin.json"
           python -m pip install cryptography==46.0.4
@@ -339,7 +344,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: m06-safe-ui-failed-arm64-releaseqa-diagnostic
+          name: m06-api35-safe-ui-failed-arm64-releaseqa-diagnostic
           path: ${{ runner.temp }}/api36-results/TARVOKA-api36-release-qa.aab
           retention-days: 7
           if-no-files-found: warn
@@ -352,14 +357,14 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: m06-safe-ui-arm64-releaseqa-evidence
+          name: m06-api35-safe-ui-arm64-releaseqa-evidence
           path: ${{ runner.temp }}/api36-evidence/
           retention-days: 14
           if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: m06-safe-ui-arm64-releaseqa-not-for-distribution
+          name: m06-api35-safe-ui-arm64-releaseqa-not-for-distribution
           path: ${{ runner.temp }}/api36-results/
           retention-days: 7
           if-no-files-found: error
