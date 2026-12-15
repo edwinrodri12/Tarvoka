@@ -53,6 +53,7 @@ const TIP:Array[Vector4]=[
 ]
 static var _cache:Dictionary={}
 static var _finish_maps:Dictionary={}
+static var _emblem_maps:Dictionary={}
 static var _effect_meshes:Dictionary={}
 static var _effect_materials:Dictionary={}
 static var _hero_smoke_cache:ArrayMesh
@@ -209,7 +210,18 @@ static func _ornament(side:int,wing:ArrayMesh)->ArrayMesh:
         var outward:Vector3=Vector3.DOWN if end==0 else Vector3.UP
         for j in range(8):
             _tri(st,cap,rings[end][j],rings[end][(j+1)%8],outward)
-    return st.commit()
+    # Give the cosmetic plaque a local decal UV, independent of the
+    # common airframe atlas. The same shared mesh serves every faction.
+    var raw:ArrayMesh=st.commit()
+    var arrays:Array=raw.surface_get_arrays(0)
+    var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+    var uv:=PackedVector2Array()
+    for vertex in vertices:
+        uv.append(Vector2(clampf(0.5+(vertex.x-center.x)/0.20,0.0,1.0),clampf(0.5+(vertex.z-center.y)/0.18,0.0,1.0)))
+    arrays[Mesh.ARRAY_TEX_UV]=uv
+    var result:=ArrayMesh.new()
+    result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+    return result
 
 static func _mesh(kind:String,lod:int,side:int=1)->ArrayMesh:
     var key:String="%s:%d:%d"%[kind,lod,side]
@@ -313,6 +325,43 @@ static func _finish_atlas(kind:String)->ImageTexture:
         image.generate_mipmaps(kind=="normal")
         _finish_maps[kind]=ImageTexture.create_from_image(image)
     return _finish_maps.get(kind) as ImageTexture
+
+# Reuse approved faction artwork. Opaque, tiny cached inspection decals;
+# no invented faction crest, no duplicate full-size source atlas.
+static func _emblem_map(faction:int)->ImageTexture:
+    if _emblem_maps.has(faction):
+        return _emblem_maps[faction] as ImageTexture
+    var crest:Image
+    if faction>=0:
+        var texture:Texture2D=Style.emblem_texture(faction)
+        if texture is AtlasTexture:
+            var atlas:=texture as AtlasTexture
+            if atlas.atlas!=null:
+                var sheet:Image=atlas.atlas.get_image()
+                if sheet!=null and not sheet.is_empty():
+                    crest=sheet.get_region(Rect2i(atlas.region))
+        elif texture!=null:
+            crest=texture.get_image()
+        if crest==null or crest.is_empty():
+            # Missing approved asset remains neutral, never fabricated.
+            return _emblem_map(-1)
+        crest.convert(Image.FORMAT_RGBA8)
+        crest.resize(42,42,Image.INTERPOLATE_LANCZOS)
+    var image:=Image.create(64,64,false,Image.FORMAT_RGB8)
+    for y in range(64):
+        for x in range(64):
+            var grain:float=float((x*7+y*11+x*y)%9)/255.0
+            var base:Color=ORNAMENT_COLOR.lightened(0.08-grain)
+            if crest!=null and x>=11 and x<53 and y>=11 and y<53:
+                var ink:Color=crest.get_pixel(x-11,y-11)
+                var grey:float=(ink.r+ink.g+ink.b)/3.0
+                var muted:Color=ink.lerp(Color(grey,grey,grey,ink.a),0.30)
+                base=base.lerp(muted,0.88*ink.a)
+            image.set_pixel(x,y,Color(base.r,base.g,base.b,1.0))
+    image.generate_mipmaps()
+    var result:=ImageTexture.create_from_image(image)
+    _emblem_maps[faction]=result
+    return result
 
 static func _material(color:Color,metal:float,rough:float)->StandardMaterial3D:
     var m:=StandardMaterial3D.new()
@@ -438,7 +487,8 @@ static func build(faction:int,detail:int)->Node3D:
     var trim:=_material(HERO_TRIM_COLOR if lod==13 else TRIM_COLOR,0.14,0.58)
     var ornament:StandardMaterial3D
     if lod==13:
-        ornament=_material(ORNAMENT_COLOR,0.65,0.42)
+        ornament=_material(Color.WHITE,0.28,0.62)
+        ornament.albedo_texture=_emblem_map(faction)
     if lod==13:
         shell.albedo_texture=_finish_atlas("shell")
         faction_paint.albedo_texture=_finish_atlas("wing")
@@ -498,9 +548,10 @@ static func _damage_finish(root:Node3D,stage:int)->void:
         wing.metallic=lerpf(0.32,0.06,blend)
         trim.metallic=lerpf(0.66,0.10,blend)
         var ornament:StandardMaterial3D=(body.get_node("OrnamentL") as MeshInstance3D).material_override as StandardMaterial3D
-        ornament.albedo_color=ORNAMENT_COLOR.lerp(DAMAGE_TONE,blend)
-        ornament.metallic=lerpf(0.65,0.10,blend)
-        ornament.roughness=lerpf(0.42,0.98,blend)
+        ornament.albedo_texture=_emblem_map(int(root.get_meta("a03_faction")))
+        ornament.albedo_color=Color.WHITE.lerp(DAMAGE_TONE,blend)
+        ornament.metallic=lerpf(0.28,0.08,blend)
+        ornament.roughness=lerpf(0.62,0.98,blend)
 
 # Pure presentation; caller owns movement, damage, consumption and combat.
 # No gameplay events are emitted. Identical pose inputs produce same state.
