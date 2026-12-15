@@ -134,6 +134,11 @@ func _v21_weather_changed(index: int) -> void:
         _update_details()
 
 func _v21_rebuild() -> void:
+    var prior_motion:=Vector2.ZERO
+    var prior_weights:=Vector2(-1,-1)
+    if is_instance_valid(_biome_fx):
+        prior_motion=_biome_fx.motion_state()
+        prior_weights=_biome_fx.weights()
     _stop_animation()
     if is_instance_valid(model_root):
         preview.remove_child(model_root)
@@ -170,8 +175,11 @@ func _v21_rebuild() -> void:
         V21Biomes.DESERT: background=Color("#aa967a")
         V21Biomes.URBAN: background=Color("#687782")
     var env: Environment=hq_environment.environment if hq_environment!=null else null
+    var initial_weights:=Vector2(1.0 if mode==V21Weather.RAIN else 0.0,1.0 if mode==V21Weather.SNOW else 0.0)
+    if prior_weights.x>=0.0:initial_weights=prior_weights
     _biome_fx.configure(data["origins"],data["surface"],env,hq_key_light,background,mode,
-        Vector2(1.0 if mode==V21Weather.RAIN else 0.0,1.0 if mode==V21Weather.SNOW else 0.0))
+        initial_weights,false,prior_motion)
+    _biome_fx.advance(0.0,_biome_saver.button_pressed)
     _update_camera()
     _update_details()
 
