@@ -198,6 +198,8 @@ func set_track(id: String, category: String) -> bool:
     if not Catalog.TRACKS.has(id) or not MUSIC.has(category):
         return false
     if base_track==id and _base_category==category:
+        if active_track==id and not Catalog.looped(id):
+            return true
         if not _terminal.is_empty() or not _power.is_empty() or not _critical.is_empty():
             return true
         return _switch(id,category,true)
@@ -220,10 +222,13 @@ func set_critical(id: String) -> bool:
         return true
     if not id.is_empty() and not ResourceLoader.exists(Catalog.ROOT+id+".ogg"):
         return false
-    _critical=id
     if not _power.is_empty():
+        _critical=id
         return true
-    return _switch(base_track if id.is_empty() else id,_base_category,id.is_empty())
+    if not _switch(base_track if id.is_empty() else id,_base_category,id.is_empty()):
+        return false
+    _critical=id
+    return true
 
 func play_power(faction: String, super_power: bool=false) -> bool:
     # Call only from a confirmed gameplay power event, never a UI preview.

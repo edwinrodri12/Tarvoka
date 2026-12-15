@@ -8,3 +8,5 @@ Catálogo de 43 composiciones locales (29 originales + 2 arreglos + 12 nuevas). 
 - Los poderes y cambios críticos necesitan eventos autorizados del motor; no simular poderes ni cambiar reglas. El epílogo, la intro y los créditos requieren sus pantallas/eventos reales. No están certificados todavía.
 - La ejecución nativa anterior 49435361109 pasó generación y prueba de campaña, pero falló por un recurso retenido al cierre; esta rama intenta corregir liberación explícita. No ocultar el error. 
 - QA de rutas usa exclusivamente OGG sintéticos de prueba temporales (no distribuir ni presentar como música). Validación nativa de los 43 maestros, mezcla final con SFX #1776 y Android físico aún pendientes.
+
+Se amplía QA con escenas reales de Main, selector y capítulos 1/23/50 usando fixtures temporales; observación acotada del estado público de misión para victoria/derrota y reinicio. La primera ejecución de la rama falló instalando ffmpeg (índice apt obsoleto, HTTP 404), antes de Godot; se corrige la instalación condicional y actualización de índices. Los fixtures nunca son maestros.
