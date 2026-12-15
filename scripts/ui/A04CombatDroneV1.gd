@@ -11,16 +11,45 @@ static var _identity_atlas: ImageTexture
 static var _panel_atlas: ImageTexture
 static var _puff_meshes: Dictionary={}
 
-# Shared, opaque stylized puff geometry; no particles or per-frame allocation.
-static func _puff(lod:int)->SphereMesh:
-    if not _puff_meshes.has(lod):
-        var mesh:=SphereMesh.new()
-        mesh.radius=0.5
-        mesh.height=1.0
-        mesh.radial_segments=12 if lod==13 else 8
-        mesh.rings=5 if lod==13 else 3
-        _puff_meshes[lod]=mesh
-    return _puff_meshes[lod]
+# Shared closed, irregular smoke volumes; same sphere tessellation budget.
+# Radial deformation is continuous across seams and poles. Analytic normals
+# follow the deformed surface instead of retaining spherical highlights.
+static func _puff(lod:int)->ArrayMesh:
+    var level:int=13 if lod==13 else 6
+    if not _puff_meshes.has(level):
+        var source:=SphereMesh.new()
+        source.radius=0.5
+        source.height=1.0
+        source.radial_segments=12 if level==13 else 8
+        source.rings=5 if level==13 else 3
+        var arrays:Array=source.surface_get_arrays(0)
+        var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+        var normals:PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
+        var colors:=PackedColorArray()
+        var axis_a:=Vector3(4.2,3.1,-2.7)
+        var axis_b:=Vector3(-2.3,5.0,3.7)
+        var axis_c:=Vector3(3.4,-2.6,4.1)
+        for i in range(vertices.size()):
+            var n:Vector3=vertices[i].normalized()
+            var a:float=axis_a.dot(n)
+            var b:float=axis_b.dot(n)
+            var c:float=axis_c.dot(n)
+            var radius:float=1.0+0.085*sin(a)*cos(b)+0.055*sin(c)
+            var gradient:Vector3=0.085*(axis_a*cos(a)*cos(b)-axis_b*sin(a)*sin(b))+0.055*axis_c*cos(c)
+            var tangent_gradient:Vector3=gradient-n*gradient.dot(n)
+            vertices[i]=n*(0.5*radius)
+            normals[i]=(n-tangent_gradient/radius).normalized()
+            var tone:float=clampf(0.83+0.10*sin(a+b)+0.07*cos(c),0.66,1.0)
+            colors.append(Color(tone,tone,tone,1.0))
+        arrays[Mesh.ARRAY_VERTEX]=vertices
+        arrays[Mesh.ARRAY_NORMAL]=normals
+        arrays[Mesh.ARRAY_COLOR]=colors
+        arrays[Mesh.ARRAY_TANGENT]=null
+        var mesh:=ArrayMesh.new()
+        mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+        mesh.set_meta("a04_fx_profile","irregular_smoke")
+        _puff_meshes[level]=mesh
+    return _puff_meshes[level]
 
 static func _fx(parent:Node3D,label:String,mesh:Mesh,paint:StandardMaterial3D)->void:
     var instance:=MeshInstance3D.new()
@@ -260,6 +289,26 @@ static func _mesh(kind:String,lod:int)->ArrayMesh:
             [Vector3(0,0.75,-1.05),Vector2(0.15,0.10)],
             [Vector3(0,0.78,-0.80),Vector2(0.12,0.075)]
         ],8 if lod<13 else 12,2)
+    elif kind=="flame":
+        # Bent, tapering flame, same four stations and triangle count as
+        # the old generic effect. Warm vertex gradient is shared by actors.
+        var shape:=_loft([
+            [Vector3(0,0,-0.50),Vector2(0.04,0.035)],
+            [Vector3(-0.035,0,-0.23),Vector2(0.28,0.23)],
+            [Vector3(0.045,0.025,0.13),Vector2(0.19,0.14)],
+            [Vector3(-0.07,0.045,0.50),Vector2(0.018,0.022)]
+        ],12 if lod==13 else 8,2)
+        var arrays:Array=shape.surface_get_arrays(0)
+        var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+        var colors:=PackedColorArray()
+        for point in vertices:
+            var t:float=clampf(point.z+0.5,0.0,1.0)
+            var color:Color=Color("#fff0ab").lerp(Color("#ff9d35"),smoothstep(0.0,0.48,t)).lerp(Color("#a92b15"),smoothstep(0.48,1.0,t))
+            colors.append(color)
+        arrays[Mesh.ARRAY_COLOR]=colors
+        result=ArrayMesh.new()
+        result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+        result.set_meta("a04_fx_profile","tapered_flame")
     elif kind=="effect":
         result=_loft([
             [Vector3(0,0,-0.5),Vector2(0.03,0.03)],
@@ -435,19 +484,28 @@ static func build(faction:int,detail:int)->Node3D:
             paint.emission_energy_multiplier=1.4
         var effect:=MeshInstance3D.new()
         effect.name=label
-        effect.mesh=_mesh("effect",13 if lod==13 else 6)
+        effect.mesh=_mesh("flame" if label=="Flame" else "effect",13 if lod==13 else 6)
+        if label=="Flame":
+            paint.albedo_color=Color("#ffffff")
+            paint.vertex_color_use_as_albedo=true
+            paint.emission=Color("#b94d16")
+            paint.emission_energy_multiplier=0.55
         effect.material_override=paint
         effect.visible=false
         effects.add_child(effect)
     var puff_count:int=5 if lod==13 else 2
     for i in range(puff_count):
         var shade:Color=Color("#292f34").lerp(Color("#575e64"),float(i)/float(puff_count))
-        _fx(effects,"Puff%d"%i,_puff(lod),_mat(shade,0.0,1.0))
+        var smoke_paint:=_mat(shade,0.0,1.0)
+        smoke_paint.vertex_color_use_as_albedo=true
+        _fx(effects,"Puff%d"%i,_puff(lod),smoke_paint)
     var core:=_mat(Color("#ffdc83"),0.0,0.65)
     core.emission_enabled=true
     core.emission=Color("#ffb74f")
     core.emission_energy_multiplier=1.1
-    _fx(effects,"FlameCore",_mesh("effect",6),core)
+    core.vertex_color_use_as_albedo=true
+    core.emission_energy_multiplier=0.80
+    _fx(effects,"FlameCore",_mesh("flame",6),core)
     var glint:=_mat(Color("#ffd595"),0.0,0.5)
     glint.emission_enabled=true
     glint.emission=Color("#ffaf55")
@@ -503,18 +561,21 @@ static func _damage_fx(root:Node3D,effects:Node3D,phase:float,stage:int,pulse:fl
             var rise:float=0.82 if count==5 else 0.59
             puff.position=Vector3(0.18+0.14*sin(swirl)+0.08*t,1.40+rise*t,0.85+0.46*t)
             var size:float=(0.25+0.38*t)*(0.82+0.09*float(stage))
+            # Small, continuous expansion, not a larger smoke envelope.
+            size*=0.95+0.05*cos(swirl*2.0)
             puff.scale=Vector3(size*(1.08+0.10*cos(swirl)),size*(0.78+0.08*sin(swirl)),size*(0.91+0.08*cos(swirl+1.2)))
             puff.rotation=Vector3(0.28*sin(swirl),0.35*t,0.7*t+0.4*phase)
     if stage>=3:
         var flame:=effects.get_node("Flame") as MeshInstance3D
         flame.visible=true
         flame.position=Vector3(0.12,1.21,0.88)
-        flame.scale=Vector3(0.42,0.42,0.61)*(0.82+0.18*pulse)
-        flame.rotation.x=0.9
+        var flicker:float=0.5+0.5*sin(TAU*phase*3.0)
+        flame.scale=Vector3(0.42*(0.87+0.13*flicker),0.42*(0.95+0.05*pulse),0.61*(0.80+0.20*flicker))
+        flame.rotation=Vector3(0.9,0.0,0.12*sin(TAU*phase*2.0))
         var core:=effects.get_node("FlameCore") as MeshInstance3D
         core.visible=true
         core.position=flame.position+Vector3(0.0,0.055,0.06)
-        core.scale=flame.scale*Vector3(0.55,0.58,0.72)
+        core.scale=flame.scale*Vector3(0.55,0.58,0.64+0.08*pulse)
         core.rotation=flame.rotation
 
 # Only an already committed idle damage pose may use the fast path.

@@ -243,6 +243,44 @@ func _run()->void:
         check(Art.pose(fast,"idle",0.0,0) and not Art.animate_ambient(fast,0.5),"ambient cannot animate intact model")
         fast.free()
         full.free()
+    # Native smoke and flame geometry must stay within the old FX budgets.
+    # The original reference sphere is rebuilt only inside the test.
+    for lod in [6,8,13]:
+        var actor_fx:=Art.build(0,lod)
+        var peer_fx:=Art.build(1,lod)
+        var puff:=actor_fx.get_node("Airframe/Effects/Puff0") as MeshInstance3D
+        var flame:=actor_fx.get_node("Airframe/Effects/Flame") as MeshInstance3D
+        var flame_core:=actor_fx.get_node("Airframe/Effects/FlameCore") as MeshInstance3D
+        var sphere:=SphereMesh.new()
+        sphere.radius=0.5
+        sphere.height=1.0
+        sphere.radial_segments=12 if lod==13 else 8
+        sphere.rings=5 if lod==13 else 3
+        check(puff.mesh.get_faces().size()==sphere.get_faces().size(),"smoke retains original triangle count")
+        check(flame.mesh.get_faces().size()==Art._mesh("effect",13 if lod==13 else 6).get_faces().size() and flame_core.mesh.get_faces().size()==Art._mesh("effect",6).get_faces().size(),"flame retains original triangle count")
+        check(puff.mesh==peer_fx.get_node("Airframe/Effects/Puff0").mesh and flame.mesh==peer_fx.get_node("Airframe/Effects/Flame").mesh,"refined meshes shared between factions")
+        for effect in [puff,flame,flame_core]:
+            var arrays:Array=effect.mesh.surface_get_arrays(0)
+            var verts:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+            var normals:PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
+            var colors:PackedColorArray=arrays[Mesh.ARRAY_COLOR]
+            check(verts.size()>0 and normals.size()==verts.size() and colors.size()==verts.size(),"complete FX vertex attributes")
+            var unique:Dictionary={}
+            for i in range(verts.size()):
+                check(verts[i].is_finite() and normals[i].is_finite() and absf(normals[i].length()-1.0)<0.002,"finite normalized FX mesh")
+                check(colors[i].a==1.0,"opaque vertex color")
+                unique[colors[i]]=true
+                if effect==puff:
+                    check(verts[i].length()>=0.429 and verts[i].length()<=0.571,"bounded radial deformation")
+            check(unique.size()>3,"varied vertex shading")
+            var mat:=effect.material_override as StandardMaterial3D
+            check(mat.vertex_color_use_as_albedo and mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and mat.albedo_texture==null,"opaque textureless FX material")
+        check(Art.pose(actor_fx,"idle",0.0,3),"refined damage pose")
+        var start_flame:Transform3D=flame.transform
+        check(Art.animate_ambient(actor_fx,0.25) and not flame.transform.is_equal_approx(start_flame),"real flicker changes transform")
+        check(Art.pose(actor_fx,"idle",0.0,0) and not puff.visible and not flame.visible and not flame_core.visible,"refined FX fully reset")
+        actor_fx.free()
+        peer_fx.free()
     check(totals[6]<totals[8] and totals[8]<totals[13],"increasing real LOD budgets")
     check(seen.size()==18 and seen_panels.size()==12,"shared main and fitted meshes across all factions")
     actor=Art.build(-1,13)
