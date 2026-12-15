@@ -106,7 +106,9 @@ def select(rows):
             if (p["overall"]["censored"]<=control["overall"]["censored"]
                 and p["overall"]["risk"]<control["overall"]["risk"]
                 and all(v["risk"]<=control["by_cohort"][k]["risk"] for k,v in p["by_cohort"].items())
-                and all(v["risk"]<=control["by_fog"][k]["risk"] for k,v in p["by_fog"].items())):
+                and all(v["risk"]<=control["by_fog"][k]["risk"] for k,v in p["by_fog"].items())
+                and max(v["risk"] for v in p["by_template"].values())<=max(v["risk"] for v in control["by_template"].values())
+                and p["pair_patterns"].get("fixed_side",0)<=control["pair_patterns"].get("fixed_side",0)):
                 shortlist.append(candidate)
         modes[mode]={"shortlist":shortlist[:2],"profiles":profiles,
                      "holdout_candidates":["baseline","opening_3"]+shortlist[:2]}
@@ -116,7 +118,15 @@ def select(rows):
 def assess_holdout(rows, plan):
     if plan.get("schema")!=1 or not all(r["source"]==plan["source"] for r in rows):
         raise ValueError("Holdout must use exact frozen simulation commit")
-    required={mode:plan["modes"][mode]["holdout_candidates"] for mode in lab.RULESETS}
+    required={}
+    for mode in lab.RULESETS:
+        entry=plan["modes"][mode]
+        shortlist=entry["shortlist"]
+        if (not isinstance(shortlist,list) or len(shortlist)>2 or len(set(shortlist))!=len(shortlist)
+            or any(c not in ELIGIBLE or c=="opening_3" for c in shortlist)
+            or entry["holdout_candidates"]!=["baseline","opening_3"]+shortlist):
+            raise ValueError("Invalid frozen shortlist")
+        required[mode]=entry["holdout_candidates"]
     by=grouped(rows,("holdout",),required)
     if set(by)!={(mode,c) for mode in lab.RULESETS for c in required[mode]}:
         raise ValueError("Holdout contains unplanned candidates")
@@ -130,6 +140,7 @@ def assess_holdout(rows, plan):
             checks[c]=dict(improves_parity=p["overall"]["risk"]<control["overall"]["risk"],
                            no_more_censored=p["overall"]["censored"]<=control["overall"]["censored"],
                            no_worse_fog=all(v["risk"]<=control["by_fog"][k]["risk"] for k,v in p["by_fog"].items()),
+                           no_worse_worst_template=max(v["risk"] for v in p["by_template"].values())<=max(v["risk"] for v in control["by_template"].values()),
                            no_more_fixed_side=p["pair_patterns"].get("fixed_side",0)<=control["pair_patterns"].get("fixed_side",0))
         report[mode]={"profiles":profiles,"candidate_checks":checks}
     return {"source":plan["source"],"training_sha256":plan["training_sha256"],

@@ -35,6 +35,16 @@ class SelectionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             selector.select(rows+fixture("classic","holdout"))
 
+    def test_fixed_side_is_not_initiative_balance(self):
+        rows=full_training()
+        for r in rows:
+            if r["candidate"]=="combined":
+                r.update(winner=0,outcome="first_win" if r["first"]==0 else "second_win")
+        plan=selector.select(rows)
+        for mode in selector.lab.RULESETS:
+            self.assertEqual(plan["modes"][mode]["shortlist"],[])
+            self.assertGreater(plan["modes"][mode]["profiles"]["combined"]["pair_patterns"]["fixed_side"],0)
+
     def test_censor_penalty(self):
         rows=fixture()
         rows[0].update(winner=-1,outcome="censored",stop="phase_cap")
@@ -49,6 +59,10 @@ class SelectionTests(unittest.TestCase):
         self.assertFalse(selector.assess_holdout(holdout,plan)["modes"]["classic"]["candidate_checks"]["combined"]["improves_parity"])
         with self.assertRaises(ValueError):
             selector.assess_holdout(holdout+fixture("classic","holdout","opening_1"),plan)
+        tampered=copy.deepcopy(plan)
+        tampered["modes"]["classic"]["shortlist"]=["urgency_first"]
+        with self.assertRaises(ValueError):
+            selector.assess_holdout(holdout,tampered)
         wrong=copy.deepcopy(holdout)
         for row in wrong:
             row["source"]="d"*40
