@@ -229,7 +229,12 @@ func _switch(id: String, category: String, allow_fallback: bool, position: float
             previous_position=music.get_playback_position()
             previous_db=music.volume_db
         if _outgoing.playing and _outgoing.stream!=null and not _outgoing.stream_paused:
-            if resolved==_outgoing_track and Catalog.looped(resolved) and position==0.0:
+            # A legacy fallback is not listed in Catalog.TRACKS, but its
+            # imported WAV is explicitly configured as a looping stream.
+            # Reversal must keep that cursor too, not layer two copies.
+            var old_wav:=_outgoing.stream as AudioStreamWAV
+            var reusable_loop: bool=Catalog.looped(resolved) or (old_wav!=null and old_wav.loop_mode==AudioStreamWAV.LOOP_FORWARD)
+            if resolved==_outgoing_track and reusable_loop and position==0.0:
                 # Reverse an in-progress fade back to the same looping score.
                 # Keep its exact stream, cursor and current level; never
                 # layer a second copy of the same composition over itself.
