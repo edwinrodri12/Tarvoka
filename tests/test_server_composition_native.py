@@ -99,6 +99,20 @@ def run(binary,root,public_rooms=False):
                 assert request('POST',battle+'/orders',owner,command)==receipt
                 assert request('POST',battle+'/orders',owner,command)==receipt
                 assert request('GET',battle,player)[1]['view']['active_seat']==1
+                # The owner is off-turn. A terminal event must not fabricate a combat kill.
+                resignation={'request_id':str(uuid.uuid4()),'order':{'version':1,'revision':1,'kind':'surrender','args':{}}}
+                resigned=(200,{'ok':True,'code':'accepted','revision':2})
+                assert request('POST',battle+'/orders',stranger,resignation)[0]==404
+                assert request('POST',battle+'/orders',owner,resignation)==resigned
+                assert request('POST',battle+'/orders',owner,resignation)==resigned
+                assert request('POST',battle+'/orders',owner,command)==receipt
+                for participant in (owner,player):
+                    v=request('GET',battle,participant)[1]['view']
+                    assert v['winner']==1 and v['revision']==2
+                    assert request('GET','/v1/inbox/matches',participant)[1]['items'][0]['winner']==1
+                blocked={'request_id':str(uuid.uuid4()),'order':{'version':1,'revision':2,'kind':'end_turn','args':{}}}
+                assert request('POST',battle+'/orders',player,blocked)==(409,{'ok':False,'code':'not_available','revision':2})
+                print('PASS signed surrender: off-turn result, exact replay and terminal native projection')
 
                 if public_rooms:
                     room_owner,room_joiner,quick_a,quick_b,room,qa,qb,order2 = [str(uuid.uuid4()) for _ in range(8)]
