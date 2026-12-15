@@ -6,7 +6,7 @@ const Session = preload("res://scripts/core/BattleSession.gd")
 const SaveStore = preload("res://scripts/core/SaveStore.gd")
 const Terrain = preload("res://scripts/ui/BattleTerrain3D.gd")
 const Profile = preload("res://tests/helpers/ExternalQaProfile.gd")
-const SafeRect = preload("res://scripts/ui/MobileSafeRect.gd")
+const Evidence = preload("res://tests/helpers/Android3DReferenceEvidence.gd")
 const AUTO = "user://tarvoka_autosave_v1.json"
 const MANUAL = "user://tarvoka_battle_v1.json"
 const PREFS = "user://tarvoka_display_preferences_v1.cfg"
@@ -34,7 +34,7 @@ func _settle() -> void:
 
 func _normalized(p: Vector2) -> Array:
     var viewport: Rect2 = root.get_visible_rect()
-    assert(viewport.has_point(p))
+    Evidence.require_dispatch_point(root,p)
     var ratio: Vector2 = (p-viewport.position)/viewport.size
     return [ratio.x,ratio.y]
 
@@ -111,17 +111,17 @@ func _slot_bytes() -> Dictionary:
 func _apply_safe_menu(screen: Control) -> void:
     if OS.get_environment("TARVOKA_QA_SAFE_MENU") != "1":
         return
-    var safe: Rect2=SafeRect.project(Rect2(0,0,2280,1080),Rect2(0,0,2280,1014),root.get_visible_rect())
+    var safe: Rect2=Evidence.safe(root)
     assert(screen.apply_safe_menu_viewport_rect(safe))
     await _settle()
     assert(safe.encloses(screen.home_menu.primary_buttons["Continuar"].get_global_rect()))
 
 func _apply_safe_hud(screen: Control) -> void:
+    var view: Control=screen.battle_3d_view
+    assert(view.visible and view._live_board==screen.board and view._native_framebuffer.active)
     if OS.get_environment("TARVOKA_QA_SAFE_HUD") != "1":
         return
-    var safe: Rect2=SafeRect.project(Rect2(0,0,2280,1080),Rect2(0,0,2280,1014),root.get_visible_rect())
-    var view: Control=screen.battle_3d_view
-    assert(view.visible and view._live_board==screen.board)
+    var safe: Rect2=Evidence.safe(root)
     var holder_before: Rect2=view.holder.get_global_rect()
     assert(view.immersive_hud.apply_safe_viewport_rect(safe))
     await _settle()
@@ -172,16 +172,19 @@ func _run() -> void:
     var baseline_bytes: String=FileAccess.get_file_as_string(AUTO)
     _assert_save(screen,baseline,baseline_bytes)
     assert(screen.board.require_order_confirmation and screen.board.selected_id=="")
+    await Evidence.capture(root,"pending_baseline")
     _stage("select-a")
     points["select_a"]=_touch(screen,A)
     await _settle()
     assert(screen.board.selected_id=="A" and screen.board.pending_order.is_empty())
     _assert_save(screen,baseline,baseline_bytes)
+    await Evidence.capture(root,"pending_selected_a")
     _stage("preview-a")
     points["preview_a"]=_touch(screen,AD)
     await _settle()
     _pending(screen,"A",AD)
     _assert_save(screen,baseline,baseline_bytes)
+    await Evidence.capture(root,"pending_prepared_a")
     _stage("cancel-a")
     points["cancel_a"]=_button(screen.battle_3d_view.immersive_hud.order_cancel)
     screen.battle_3d_view.immersive_hud.order_cancel.pressed.emit()
@@ -191,6 +194,7 @@ func _run() -> void:
     # A real owned 3D order must consume a burst of native Back requests
     # without closing the viewer, changing selection, writing saves or
     # transferring authority to the underlying 2D board.
+    await Evidence.capture(root,"pending_cancelled_a")
     _stage("native-back-a")
     var slots_before: Dictionary=_slot_bytes()
     _touch(screen,AD)
@@ -221,6 +225,7 @@ func _run() -> void:
         screen._release_system_back()
     assert(quit_on_go_back==prior_quit)
     print("PASS native Back legal order: single cancel, selection preserved, all save bytes unchanged")
+    await Evidence.capture(root,"pending_native_back_a")
     _stage("restage-a")
     points["restage_a"]=_touch(screen,AD)
     await _settle()
@@ -237,6 +242,7 @@ func _run() -> void:
     assert(after_a!=baseline,"Portable state unchanged after A")
     var a_bytes: String=FileAccess.get_file_as_string(AUTO)
     _assert_save(screen,after_a,a_bytes)
+    await Evidence.capture(root,"pending_committed_a")
     _stage("select-b")
     points["select_b"]=_touch(screen,B)
     await _settle()
@@ -260,6 +266,7 @@ func _run() -> void:
     screen.home_menu.primary_buttons["Continuar"].pressed.emit()
     await _settle()
     await _apply_safe_hud(screen)
+    await Evidence.capture(root,"pending_cold_battle")
     _stage("cold-unselected")
     points["unselected_b_dest"]=_touch(screen,BD)
     await _settle()
@@ -284,6 +291,7 @@ func _run() -> void:
     assert(_unit(after_b,"A")==_unit(after_a,"A"),"B modified unit A")
     _assert_save(screen,after_b,FileAccess.get_file_as_string(AUTO))
     assert(screen.board.pending_order.is_empty())
+    await Evidence.capture(root,"pending_committed_b")
     _stage("receipt")
     var file := FileAccess.open(target,FileAccess.WRITE)
     assert(file!=null)
