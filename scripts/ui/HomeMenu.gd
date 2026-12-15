@@ -340,13 +340,18 @@ func _reflow() -> void:
     var vertical: bool = bounds.y > bounds.x
     content_rail.vertical = vertical
     var small: bool = bounds.y <= 760.0
+    # The extra Android insets reduce the content height even when the
+    # viewport itself stays at 720. Reserve space for all eight targets.
+    var inset := bounds.y < 710.0
+    _navigation.add_theme_constant_override("separation",4 if inset else 6)
     for button in _all_menu_buttons:
-        button.custom_minimum_size.y = 54 if small else 58
-    hero.visible = not vertical
+        button.custom_minimum_size.y = 50 if inset else (54 if small else 58)
+    hero.visible = not vertical and bounds.y >= 560 and bounds.x >= 960
     _header_title.add_theme_font_size_override("font_size",30 if small else 39)
     _continue_button.custom_minimum_size.x = 178 if bounds.x < 1100.0 else 204
-    faction_showcase.visible = not vertical
-    _hero_subtitle.visible = bounds.y > 600.0
+    faction_showcase.visible = not vertical and bounds.y >= 660 and bounds.x >= 780
+    _hero_subtitle.visible = not inset
+    _menu_caption.visible = bounds.y >= 660
     home_scroll.custom_minimum_size.x = 280 if vertical else 310
 
 func is_exit_confirmation_open() -> bool:

@@ -27,7 +27,7 @@ func _run() -> void:
         home.connect(route+"_requested",taps.append.bind(route))
     # The dummy font server reports triple-height lines. Exercise input
     # there too, and measure production landscape fit under GL.
-    var sizes := [Vector2i(1280,720),Vector2i(1600,720),Vector2i(1280,960),Vector2i(1280,720)]
+    var sizes := [Vector2i(1280,720),Vector2i(1600,720),Vector2i(1449,665),Vector2i(1250,620),Vector2i(1280,960),Vector2i(1280,720)]
     for dimensions in sizes:
         if DisplayServer.get_name() == "headless":
             dimensions.y += 300
@@ -66,5 +66,5 @@ func _run() -> void:
         dialog.confirmed.emit()
     viewport.queue_free()
     await process_frame
-    print("PASS home menu: 4 layouts, 36 pointer taps, 8 cancellations and stale exit callbacks")
+    print("PASS home menu: 6 layouts, 54 pointer taps, 12 cancellations and stale exit callbacks")
     quit(0)
