@@ -118,10 +118,10 @@ func _run()->void:
     check(playing(panel)==1,"fresh visible actor motor")
     panel.hide()
     check(playing(panel)==0 and Mixer.managed_voice_count()==0,"hidden inspector retires motor immediately")
+    var hidden_sink_before:int=started.size()
     panel.play_action("sink")
     panel.advance_preview(.4)
-    var hidden_sink_before:int=started.size()
-    check(playing(panel)==0,"hidden inspector cannot start sink or fire")
+    check(started.size()==hidden_sink_before and playing(panel)==0,"hidden inspector cannot start sink or fire")
     panel.show()
     panel.advance_preview(.4)
     check(started.size()==hidden_sink_before and playing(panel)==0,"show cannot resurrect sinking markers")
@@ -155,6 +155,9 @@ func _run()->void:
     panel.select_damage(0)
     panel.play_action("move")
     check(playing(panel)==1,"active audio before deleting panel")
+    # Same actor reattach must not accumulate signal connections.
+    check(panel.attach_model(original,2) and panel.attach_model(original,2),"idempotent attach")
+    check(original.visibility_changed.is_connected(panel._audio_visibility_changed) and original.tree_exiting.is_connected(panel._audio_model_exiting),"live actor owns exactly one signal subscription per event")
     var player:WeakRef=weakref(panel._sfx)
     panel.queue_free()
     await process_frame

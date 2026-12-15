@@ -109,7 +109,7 @@ func _valid(model:Node3D)->bool:
 func attach_model(model:Node3D,faction:int=-1)->bool:
     if not _valid(model) or faction< -1 or faction>=Style.FACTIONS.size():
         return false
-    if _model!=model:
+    if not is_instance_valid(_model) or _model!=model:
         _disconnect_model_audio_signals()
         if is_instance_valid(_model):
             _release(_model)
@@ -138,7 +138,7 @@ func _release(model:Node3D)->void:
 # Audio follows the actual visible actor, not a detached art resource.
 # Model signals are rebound on replacement; old models cannot stop new audio.
 func _audio_actor_current()->bool:
-    return SfxPlayer.tree_accepts_audio(self) and is_visible_in_tree() and SfxPlayer.tree_accepts_audio(_model) and _model.is_visible_in_tree() and SfxPlayer.tree_accepts_audio(_sfx)
+    return is_instance_valid(_model) and is_instance_valid(_sfx) and SfxPlayer.tree_accepts_audio(self) and is_visible_in_tree() and SfxPlayer.tree_accepts_audio(_model) and _model.is_visible_in_tree() and SfxPlayer.tree_accepts_audio(_sfx)
 
 func _disconnect_model_audio_signals()->void:
     if not is_instance_valid(_model):
