@@ -19,7 +19,7 @@ function functions(source) {
   return out;
 }
 const ALLOWED = {
-  "scripts/ui/Battle3DMapView.gd": new Set(["_play_m08_effects","_bind_m08_hit_audio","_bind_m08_wreck_audio"]),
+  "scripts/ui/Battle3DMapView.gd": new Set(["_play_m08_effects","_bind_m08_hit_audio","_bind_m08_wreck_audio","_play_a04_effects","_resume_a04_wrecks"]),
   "scripts/ui/BattleTerrain3D.gd": new Set(),
   "scripts/ui/BastionStudioAdapter.gd": new Set(["_studio_quick_action","_a04_rebuild","_a04_trigger"])
 };
@@ -39,7 +39,7 @@ function audit(path, sources) {
     if (c!==expected) throw new Error(path+": misplaced or unexpected change in "+name);
   }
   if (path.endsWith("Battle3DMapView.gd")) {
-    for (const [name,role] of [["_play_m02_effects","missile_boat"],["_play_m06_effects","submarine"]]) {
+    for (const [name,role] of [["_play_m02_effects","missile_boat"],["_play_m06_effects","submarine"],["_play_a04_effects","ucav"]]) {
       const fn=candidate.get(name);
       for (const fragment of ["_claim_target_audio(actions,id,\""+role+"\")","claim_native_counter_sfx","claim_native_sfx","_claim_wreck_audio(actions,actor"]) {
         if (!fn.includes(fragment)) throw new Error("missing "+name+" route "+fragment);
@@ -48,6 +48,7 @@ function audit(path, sources) {
     const a04=candidate.get("_play_a04_effects");
     if (a04.includes("submarine")||a04.includes("missile_boat")) throw new Error("cross-role A04 route");
     if (!candidate.get("_resume_m06_wrecks").includes('entry["sfx"].cancel()')) throw new Error("M06 lost carried lease cleanup");
+    if (!candidate.get("_resume_a04_wrecks").includes('entry["sfx"].cancel()')||!a04.includes('str(entry.get("id","")),"ucav"')) throw new Error("A04 lost wreck ownership");
   }
   return {functions:candidate.size,conflicts:conflicts.sort()};
 }

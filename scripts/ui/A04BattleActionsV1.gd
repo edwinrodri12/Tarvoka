@@ -1,6 +1,7 @@
 extends Node
 ## Confirmed public A04 visual playback only; no battle authority.
 const Art=preload("res://scripts/ui/A04CombatDroneV1.gd")
+const SfxLease=preload("res://scripts/audio/SfxNativeLeaseV1.gd")
 const CombatActions=preload("res://scripts/core/BattleActions.gd")
 const MAX_ACTIONS:int=4
 const MAX_WRECKS:int=2
@@ -294,6 +295,73 @@ func play_wreck(entry:Dictionary)->bool:
     _sync_processing()
     return true
 
+# Bind only the matching public receipt after successful native acceptance.
+func bind_confirmed_sfx(id:String,kind:String,audio:Node,owner:Control)->void:
+    _bind_action_audio(id,kind,audio,owner,"")
+
+func bind_confirmed_hit_sfx(id:String,audio:Node,owner:Control,cue:String)->void:
+    if not cue.is_empty():
+        _bind_action_audio(id,"impact",audio,owner,cue)
+
+func _bind_action_audio(id:String,kind:String,audio:Node,owner:Control,cue:String)->void:
+    if kind not in ["move","attack","impact"]:
+        return
+    var actor:=public_actor(get_parent() as Node3D,id)
+    if actor==null:
+        return
+    for entry in _effects:
+        if entry.get("actor")==actor and entry.get("kind")==kind and float(entry["elapsed"])==0.0 and not entry.has("sfx"):
+            var lease:=SfxLease.new()
+            if lease.bind(audio,owner):
+                entry["sfx"]=lease
+                entry["sfx_cue"]=cue
+            return
+
+func bind_confirmed_wreck_sfx(model:Node3D,audio:Node,owner:Control)->void:
+    for entry in _effects:
+        if entry.get("kind")=="wreck" and entry.get("actor")==model and float(entry["elapsed"])==0.0 and not entry.has("sfx") and is_instance_valid(model) and model.get_parent()==get_parent() and public_cell(get_parent() as Node3D,entry.get("cell")):
+            var lease:=SfxLease.new()
+            if lease.bind(audio,owner):
+                entry["sfx"]=lease
+            return
+
+func _advance_audio(entry:Dictionary,actor:Node3D,phase:float,remaining:float)->void:
+    if not entry.has("sfx"):
+        return
+    var lease=entry["sfx"]
+    if not actor.is_visible_in_tree():
+        lease.cancel()
+        return
+    if not lease.live() or phase<=0.0 or phase>=1.0:
+        return
+    match str(entry["kind"]):
+        "move":
+            if not bool(entry.get("sfx_move_started",false)):
+                entry["sfx_move_started"]=true
+                lease.loop("jet_light",-20.0,remaining)
+        "attack":
+            var flash:=actor.get_node_or_null("Airframe/Effects/Flash") as Node3D
+            if flash!=null and flash.is_visible_in_tree():
+                lease.once_at(phase,.12,"missile",-13.0)
+        "impact":
+            var flash:=actor.get_node_or_null("Airframe/Effects/Flash") as Node3D
+            if flash!=null and flash.is_visible_in_tree():
+                lease.once_at(phase,.10,str(entry["sfx_cue"]),-12.0)
+            if phase>=.10:
+                lease.fire_if_visible(actor,NodePath("Airframe/Effects/Flame"),remaining)
+        "wreck":
+            var fragment:=actor.get_node_or_null("Airframe/Effects/WreckDetail0") as Node3D
+            if fragment!=null and fragment.is_visible_in_tree():
+                lease.once_at(phase,.20,"airframe_crash",-15.0)
+            if phase<.85:
+                lease.fire_if_visible(actor,NodePath("Airframe/Effects/Flame"),minf(remaining,float(entry["duration"])*(.85-phase)))
+            else:
+                lease.stop_fire()
+
+func _exit_tree()->void:
+    for entry in _effects:
+        SfxLease.cancel_record(entry)
+
 # Preserve the exact detached visual instance only in the same confirmed match.
 static func _defeated(state:Dictionary,entry:Dictionary)->bool:
     var unit:Dictionary=_unique(state,str(entry.get("id","")))
@@ -309,11 +377,14 @@ func take_wrecks(prior:Dictionary,current:Dictionary)->Array[Dictionary]:
             continue
         var reference:Variant=entry.get("actor")
         if not is_instance_valid(reference):
+            SfxLease.cancel_record(entry)
             continue
         var actor:=reference as Node3D
         if actor.is_queued_for_deletion() or actor.get_parent()!=scene:
+            SfxLease.cancel_record(entry)
             continue
         if prior.get("terrain")!=current.get("terrain") or not _defeated(prior,entry) or not _defeated(current,entry) or not public_cell(scene,entry.get("cell")):
+            SfxLease.cancel_record(entry)
             scene.remove_child(actor)
             actor.queue_free()
             continue
@@ -351,14 +422,17 @@ func advance(delta:float)->void:
     for entry in _effects:
         var reference:Variant=entry["actor"]
         if not is_instance_valid(reference):
+            SfxLease.cancel_record(entry)
             continue
         var actor:=reference as Node3D
         if actor.is_queued_for_deletion() or actor.get_parent()!=scene:
+            SfxLease.cancel_record(entry)
             continue
         var kind:String=entry["kind"]
         var visibility_origin:Variant=entry.get("public_origin")
         var destination_public:bool=public_cell(scene,entry["cell"])
         if not destination_public or (visibility_origin!=null and not public_cell(scene,visibility_origin)):
+            SfxLease.cancel_record(entry)
             if kind=="wreck":
                 scene.remove_child(actor)
                 actor.queue_free()
@@ -383,6 +457,7 @@ func advance(delta:float)->void:
         if elapsed>=duration and not entry["shown"]:
             elapsed=duration*0.5
         if elapsed>=duration:
+            SfxLease.cancel_record(entry)
             if kind=="wreck":
                 scene.remove_child(actor)
                 actor.queue_free()
@@ -402,6 +477,7 @@ func advance(delta:float)->void:
         actor.set_meta(FLAG,kind)
         entry["elapsed"]=elapsed
         entry["shown"]=entry["shown"] or phase>0.0
+        _advance_audio(entry,actor,phase,maxf(0.0,duration-elapsed))
         next.append(entry)
     _effects=next
     _sync_processing()

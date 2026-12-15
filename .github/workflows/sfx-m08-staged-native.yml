@@ -25,11 +25,11 @@ jobs:
           mkdir -p evidence
           git rev-parse HEAD > evidence/source-commit.txt
           git merge-base --is-ancestor 38d3fd54b4ca2d6e297fae5eee78ea797f7a7174 HEAD
-          git diff --exit-code debfdd85556b605f05e8ede92ef83d8e881b6b2f -- scripts/ui/A04*.gd tests/test_a04*.gd
+          git diff --exit-code debfdd85556b605f05e8ede92ef83d8e881b6b2f -- scripts/ui/A04CombatDroneV1.gd scripts/ui/A04InspectionPlaybackV1.gd tests/test_a04*.gd
           git diff --exit-code 135c3c64c0ebbe2eb23ae12ec701fbb036c66882 -- scripts/ui/M08SurfaceDroneV1.gd scripts/ui/M08StudioFrameV1.gd tests/test_m08*.gd
           git diff --exit-code b30e03c0fb6d9a85ef1bc30c33ca6fc166f22743 -- scripts/audio/SfxBankV1.gd scripts/audio/SfxProfilesV1.gd docs/sfx_pcm_v32_reference.json assets/audio/v1
           test "$(git hash-object scripts/audio/SfxMixerV1.gd)" = be0c19496bcec99f39772e3eaa792b226c65fde7
-          sha256sum project.godot scenes/Main.tscn scripts/audio/*.gd scripts/ui/{Main,TouchBoard,Battle3DMapView,BattleTerrain3D,UnitModels3D,SettingsHomeScreen}.gd scripts/ui/A04*.gd tests/test_a04*.gd scripts/ui/M08*.gd scripts/ui/M06*.gd scripts/ui/M02*.gd tests/test_m08*.gd tests/test_sfx_*.gd tools/shared_audio_pages_gate.sh .github/workflows/tarvoka-3d-pages.yml > evidence/source.sha256
+          sha256sum project.godot scenes/Main.tscn scripts/audio/*.gd scripts/ui/{Main,TouchBoard,Battle3DMapView,BattleTerrain3D,UnitModels3D,SettingsHomeScreen}.gd scripts/ui/A04*.gd tests/test_a04*.gd scripts/ui/M08*.gd scripts/ui/M06*.gd scripts/ui/M02*.gd tests/test_m08*.gd tests/test_sfx_*.gd tools/shared_audio_pages_gate.sh tools/test_sfx_reconciliation_boundaries.cjs .github/workflows/tarvoka-3d-pages.yml .github/workflows/sfx-m08-staged-native.yml > evidence/source.sha256
           python3 -m pip install --disable-pip-version-check PyYAML==6.0.2
           python3 tools/qa/validate_audio_pages_yaml.py | tee evidence/pages-yaml.log
           bash -n tools/shared_audio_pages_gate.sh
