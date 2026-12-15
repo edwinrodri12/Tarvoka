@@ -83,6 +83,11 @@ class BundleTests(unittest.TestCase):
         self.assertEqual((r['original_tracks'], r['sfx_cues']), (43, 67))
         self.assertEqual(r['apk_sha256'], file_sha(self.apk))
 
+    def test_private_import(self):
+        self.entries['assets/.godot/imported/construction.wav-'+'a'*32+'.sample']=b'RSRC'
+        self.archive()
+        self.reject('Private audio candidate packaged')
+
     def test_source_pin(self):
         self.receipt('source', {'source_commit': self.source, 'source_tree': 'c'*40})
         self.reject('Build source/tree mismatch')

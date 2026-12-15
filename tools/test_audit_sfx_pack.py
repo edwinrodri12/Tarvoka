@@ -60,6 +60,29 @@ class PackAudit(unittest.TestCase):
                 inventory(generated)
 
 
+class PrivateCandidateAudit(unittest.TestCase):
+    def test_private_candidate_exclusion(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            apk, pck = root/'test.apk', root/'test.pck'
+            files = {PREFIX+'one.res': b'RSRCone'}
+            for private in (
+                'tools/audio_candidates/service_v1/construction.wav.import',
+                '.godot/imported/production.wav-'+'a'*32+'.sample',
+                'tests/SfxLoopCenterCandidateV33.gdc',
+                'assets/generated/sfx_pcm_v33/engine_tracked.res',
+            ):
+                with self.subTest(private=private):
+                    with zipfile.ZipFile(apk,'w') as z:
+                        for name,raw in {**files,private:b'candidate'}.items():
+                            z.writestr('assets/'+name,raw)
+                    make_pck(pck,{**files,private:b'candidate'})
+                    with self.assertRaisesRegex(ValueError,'Private audio candidate packaged'):
+                        apk_resources(apk,files)
+                    with self.assertRaisesRegex(ValueError,'Private audio candidate packaged'):
+                        pck_resources(pck,files)
+
+
 class PcmReferenceAudit(unittest.TestCase):
     def test_reference_identity_and_rejection(self):
         cues = {"two": {"bytes": 4, "pcm_sha256": "b" * 64, "loop": True}, "one": {"bytes": 2, "pcm_sha256": "a" * 64, "loop": False}}

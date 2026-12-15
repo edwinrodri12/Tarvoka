@@ -74,6 +74,14 @@ class DeliveryTests(unittest.TestCase):
         path=next(iter(self.sfx));raw=b'x'*len(self.sfx[path]);self.a['installTime/assets/'+path]=raw;self.b['assets/'+path]=raw
         self.reject('differs from imported source')
 
+    def test_private_candidate_aab(self):
+        self.a['installTime/assets/.godot/imported/production.wav-'+'a'*32+'.sample']=b'RSRC'
+        self.reject('Private audio candidate packaged')
+
+    def test_private_candidate_apk(self):
+        self.b['assets/tools/audio_candidates/service_v1/construction.wav.import']=b'private'
+        self.reject('Private audio candidate packaged')
+
     def test_editable_sources(self):
         self.b['assets/tools/music/ost43_sources/score.mid']=b'MThd';self.reject('Editable music sources packaged')
 

@@ -17,6 +17,21 @@ def need(ok, message):
         raise ValueError(message)
 
 
+def reject_private_audio(names):
+    """The V32 delivery must not include experimental PCM or QA helper resources."""
+    for name in names:
+        path = '/' + name.replace('res://', '', 1).lower().lstrip('/')
+        private = (
+            '/tools/audio_candidates/' in path
+            or '/assets/generated/sfx_pcm_v33/' in path
+            or '/assets/generated/sfx_pcm_v34/' in path
+            or bool(re.search(r'/sfxloopcentercandidatev33\.(?:gd|gdc)(?:\.remap)?$', path))
+            # Unique private WAV names in this tree; native import loses parent.
+            or bool(re.search(r'/\.godot/imported/(?:construction|production)\.wav-[0-9a-f]{32}\.[a-z0-9]+$', path))
+        )
+        need(not private, 'Private audio candidate packaged: ' + name)
+
+
 def inventory(folder):
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     cues = manifest["cues"]
@@ -67,6 +82,7 @@ def apk_resources(path, files):
     with zipfile.ZipFile(path) as archive:
         names = archive.namelist()
         need(len(names) == len(set(names)), "duplicate APK entries")
+        reject_private_audio(names)
         expected = {"assets/" + name for name in files}
         actual = {n for n in names if n.startswith("assets/" + PREFIX) and n.endswith(".res")}
         need(actual == expected, "APK SFX resource inventory differs")
@@ -100,6 +116,7 @@ def pck_resources(path, files):
             relative = name[6:]
             if relative.startswith(PREFIX) and relative.endswith(".res"):
                 audio[relative] = (base+offset,length_bytes,checksum,entry_flags)
+        reject_private_audio(seen)
         need(set(audio) == set(files), "PCK SFX resource inventory differs")
         for name, data in files.items():
             offset, length_bytes, checksum, entry_flags = audio[name]

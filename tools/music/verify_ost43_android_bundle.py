@@ -11,7 +11,7 @@ import zipfile
 
 from verify_ost43_apk import mapping
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from audit_sfx_pack import PREFIX, verify_pcm_reference
+from audit_sfx_pack import PREFIX, verify_pcm_reference, reject_private_audio
 
 
 def need(ok, message):
@@ -67,6 +67,7 @@ def verify(repo, apk, folder, source, tree):
     with zipfile.ZipFile(apk) as z:
         names = z.namelist()
         need(len(names) == len(set(names)) and z.testzip() is None, 'Invalid APK ZIP')
+        reject_private_audio(names)
         libs = {n.split('/')[1] for n in names if re.fullmatch(r'lib/[^/]+/[^/]+\.so', n)}
         need(libs == {'arm64-v8a'} and 'lib/arm64-v8a/libgodot_android.so' in names, 'APK ARM64 inventory mismatch')
         def resource(member, row, limit):

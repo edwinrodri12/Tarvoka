@@ -10,7 +10,7 @@ import sys
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from audit_sfx_pack import PREFIX, inventory, verify_pcm_reference, apk_resources
+from audit_sfx_pack import PREFIX, inventory, verify_pcm_reference, apk_resources, reject_private_audio
 from verify_ost43 import verify, verify_apk
 from verify_ost43_apk import mapping
 
@@ -104,6 +104,7 @@ def compare_delivery(aab, apk, music, sfx_files, sfx_manifest):
     wanted = set(expected) | set(remaps)
     with zipfile.ZipFile(aab) as bundle, zipfile.ZipFile(apk) as universal:
         a, b = archive_names(bundle), archive_names(universal)
+        reject_private_audio(a+b)
         actual_a, actual_b = set(), set()
         for path in a:
             parts = path.split('/',2)
