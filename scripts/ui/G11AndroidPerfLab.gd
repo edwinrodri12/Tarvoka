@@ -142,7 +142,8 @@ func _conditions() -> Dictionary:
     var viewport := get_viewport().get_visible_rect().size
     return {
         "engine_version": str(Engine.get_version_info().get("string","unknown")),
-        "rendering_method": RenderingServer.get_current_rendering_method(),
+        "configured_rendering_method": str(ProjectSettings.get_setting("rendering/renderer/rendering_method","unknown")),
+        "runtime_rendering_method": str(RenderingServer.call("get_current_rendering_method")) if RenderingServer.has_method("get_current_rendering_method") else "unavailable",
         "renderer": RenderingServer.get_video_adapter_name(),
         "viewport_pixels": [int(viewport.x),int(viewport.y)],
         "max_fps": Engine.max_fps,
