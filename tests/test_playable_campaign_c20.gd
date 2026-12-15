@@ -60,6 +60,25 @@ func _run() -> void:
     assert(screen.selected == Strait.SHIP)
     screen.zoom_button.pressed.emit()
     assert(board._tile_size() > base_size and board.cell_at(board._center(own)) == own)
+    var taps: Array = []
+    board.cell_pressed.connect(func(cell: Vector2i): taps.append(cell))
+    var point: Vector2 = board._center(own)
+    _click(board,point,true)
+    _click(board,point+Vector2(40,0),false)
+    _click(board,point,true)
+    board.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+    _click(board,point,false)
+    _click(board,point,true)
+    var cancel := InputEventMouseButton.new()
+    cancel.button_index = MOUSE_BUTTON_LEFT
+    cancel.position = point
+    cancel.canceled = true
+    board._gui_input(cancel)
+    _click(board,point,false)
+    assert(taps.is_empty())
+    _click(board,point,true)
+    _click(board,point,false)
+    assert(taps == [own])
     var before: Vector2 = board.pan
     _drag(board,board.size*0.5,Vector2(-100,0))
     assert(board.pan.x < before.x and screen.selected == Strait.SHIP and not screen.confirm.visible)

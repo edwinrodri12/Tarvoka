@@ -57,7 +57,16 @@ func cell_at(point: Vector2) -> Vector2i:
     var cell := Vector2i(floori(local.x),floori(local.y))
     return cell if Rect2i(Vector2i.ZERO,grid()).has_point(cell) else Vector2i(-1,-1)
 
+func _cancel_drag() -> void:
+    _pressed = false
+    _dragged = false
+
+func _notification(what: int) -> void:
+    if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_APPLICATION_PAUSED,NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
+        _cancel_drag()
+
 func toggle_zoom() -> void:
+    _cancel_drag()
     if magnification > 1.0:
         magnification = 1.0
         pan = Vector2.ZERO
@@ -65,7 +74,7 @@ func toggle_zoom() -> void:
         magnification = 1.8
         var focus: Vector2 = Vector2(grid())*0.5
         for unit in view.get("field",{}).get("units",[]):
-            if unit["faction"] == 0 and (unit["id"] == selected or selected.is_empty()):
+            if unit["hp"] > 0 and unit["faction"] == 0 and (unit["id"] == selected or selected.is_empty()):
                 focus = Vector2(unit["pos"])+Vector2.ONE*0.5
                 break
         pan = _bound((Vector2(grid())*0.5-focus)*_tile_size())
@@ -76,15 +85,19 @@ func _gui_input(event: InputEvent) -> void:
         super._gui_input(event)
         return
     if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-        if event.pressed:
+        if event.canceled:
+            _cancel_drag()
+        elif event.pressed:
             _press = event.position
             _pressed = true
             _dragged = false
         elif _pressed:
             var cell: Vector2i = cell_at(event.position)
-            if not _dragged and not event.canceled and interactive and cell.x >= 0:
+            # Motion events can be coalesced before a release on Android.
+            var tapped: bool = not _dragged and event.position.distance_to(_press) < 8.0
+            _cancel_drag()
+            if tapped and interactive and cell.x >= 0 and Rect2(Vector2.ZERO,size).has_point(event.position):
                 cell_pressed.emit(cell)
-            _pressed = false
         accept_event()
     elif event is InputEventMouseMotion and _pressed:
         if not _dragged and event.position.distance_to(_press) >= 8.0:
@@ -147,11 +160,12 @@ func _draw() -> void:
     var terrain: Array = view["field"]["terrain"]
     var climate: String = Weather.from_state(view["field"])
     var viewport := Rect2(Vector2.ZERO,size)
+    var origin := _origin()
     var captions := {}
     for y in range(terrain.size()):
         for x in range(terrain[y].size()):
             var cell := Vector2i(x,y)
-            var tile := Rect2(_origin()+Vector2(cell)*tile_size,Vector2.ONE*(tile_size-1))
+            var tile := Rect2(origin+Vector2(cell)*tile_size,Vector2.ONE*(tile_size-1))
             if not viewport.intersects(tile):
                 continue
             _draw_ground(cell,tile,climate)
