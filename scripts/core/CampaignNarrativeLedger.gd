@@ -128,15 +128,20 @@ static func record_for(chapter: int,current: Dictionary,archive: Dictionary) -> 
 static func from_states(current: Array,archives: Array) -> Dictionary:
     if current.size() != CHAPTER_COUNT or archives.size() != CHAPTER_COUNT:
         return {}
-    var result := {"completed":[],"flags":[],"chapters":{},"evidence":{"meridian_integrity":[],"coalition_trust":[],"transparency":[]}}
+    var records: Array[Dictionary] = []
     for i in range(CHAPTER_COUNT):
         if not current[i] is Dictionary or not archives[i] is Dictionary:
             return {}
-        var record: Dictionary = record_for(i+1,current[i],archives[i])
+        records.append(record_for(i+1,current[i],archives[i]))
+    return _summarize(records)
+
+static func _summarize(records: Array[Dictionary]) -> Dictionary:
+    var result := {"completed":[],"flags":[],"chapters":{},"evidence":{"meridian_integrity":[],"coalition_trust":[],"transparency":[]}}
+    for record in records:
         if record.is_empty():
             continue
-        result["completed"].append(i+1)
-        result["chapters"][i+1] = record
+        result["completed"].append(record["chapter"])
+        result["chapters"][record["chapter"]] = record
         for flag in record["flags"]:
             if flag in result["flags"]:
                 continue
@@ -146,26 +151,32 @@ static func from_states(current: Array,archives: Array) -> Dictionary:
                     result["evidence"][category].append(flag)
     return result
 
-static func snapshot() -> Dictionary:
-    var current: Array = [FirstStore.load(),ReconStore.load(),RescueStore.load(),ConvoyStore.load(),EvacuationStore.load(),SupplyStore.load(),HarborStore.load(),PassStore.load(),DepotStore.load(),CrossingStore.load(),BridgeStore.load(),ValleyStore.load(),RefineryStore.load()]
-    var archives: Array = [FirstStore.load("user://tarvoka_campaign_c01_completed_v1.json"),
-         ReconStore.load("user://tarvoka_campaign_c02_completed_v1.json"),
-         RescueStore.load("user://tarvoka_campaign_c03_completed_v1.json"),
-         ConvoyStore.load("user://tarvoka_campaign_c04_completed_v1.json"),
-         EvacuationStore.load("user://tarvoka_campaign_c05_completed_v1.json"),
-         SupplyStore.load("user://tarvoka_campaign_c06_completed_v1.json"),
-         HarborStore.load("user://tarvoka_campaign_c07_completed_v1.json"),
-         PassStore.load("user://tarvoka_campaign_c08_completed_v1.json"),
-         DepotStore.load("user://tarvoka_campaign_c09_completed_v1.json"),
-         CrossingStore.load("user://tarvoka_campaign_c10_completed_v1.json"),
-         BridgeStore.load("user://tarvoka_campaign_c11_completed_v1.json"),
-         ValleyStore.load("user://tarvoka_campaign_c12_completed_v1.json"),
-         RefineryStore.load("user://tarvoka_campaign_c13_completed_v1.json")]
-    for chapter in range(Catalog.FIRST_CHAPTER,CHAPTER_COUNT+1):
-        var storage := ScenarioStore.new(chapter)
-        current.append(storage.load())
-        archives.append(storage.load(storage.archive_path()))
-    return from_states(current,archives)
+# Stop at the requested chapter. Read the first completion before decoding
+# a live replay. A valid but unfinished archive still needs the live slot.
+static func snapshot(through: int = CHAPTER_COUNT) -> Dictionary:
+    var stores: Array = [FirstStore,ReconStore,RescueStore,ConvoyStore,EvacuationStore,SupplyStore,HarborStore,PassStore,DepotStore,CrossingStore,BridgeStore,ValleyStore,RefineryStore]
+    var paths: Array = ["user://tarvoka_campaign_c01_completed_v1.json",
+         "user://tarvoka_campaign_c02_completed_v1.json",
+         "user://tarvoka_campaign_c03_completed_v1.json",
+         "user://tarvoka_campaign_c04_completed_v1.json",
+         "user://tarvoka_campaign_c05_completed_v1.json",
+         "user://tarvoka_campaign_c06_completed_v1.json",
+         "user://tarvoka_campaign_c07_completed_v1.json",
+         "user://tarvoka_campaign_c08_completed_v1.json",
+         "user://tarvoka_campaign_c09_completed_v1.json",
+         "user://tarvoka_campaign_c10_completed_v1.json",
+         "user://tarvoka_campaign_c11_completed_v1.json",
+         "user://tarvoka_campaign_c12_completed_v1.json",
+         "user://tarvoka_campaign_c13_completed_v1.json"]
+    var records: Array[Dictionary] = []
+    for chapter in range(1,mini(through,CHAPTER_COUNT)+1):
+        var storage: Object = stores[chapter-1] if chapter < Catalog.FIRST_CHAPTER else ScenarioStore.new(chapter)
+        var path: String = paths[chapter-1] if chapter < Catalog.FIRST_CHAPTER else storage.archive_path()
+        var record := record_for(chapter,{},storage.load(path))
+        if record.is_empty():
+            record = record_for(chapter,storage.load(),{})
+        records.append(record)
+    return _summarize(records)
 
 # This factual recap is also usable in isolated scene tests. Optional road
 # preservation changes dialogue, not G16 stats or a new global resource.

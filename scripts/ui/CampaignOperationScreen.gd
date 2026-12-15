@@ -29,10 +29,7 @@ func _ready() -> void:
         "failures":failures,"closing":_closing,"night":spec.get("night",false)
     }
     if (chapter >= 41 or spec.has("context")) and _allowed():
-        history = Ledger.snapshot()["chapters"]
-        for number in history.keys():
-            if number >= chapter:
-                history.erase(number)
+        history = Ledger.snapshot(chapter-1)["chapters"]
     if chapter >= 41 and not history.is_empty():
         briefing["optional"] += "\n"+Outcome.summary(history)
         if chapter == 49:

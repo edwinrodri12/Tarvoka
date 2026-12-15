@@ -106,12 +106,19 @@ func _initialize() -> void:
     var bytes: Array = []
     for path in paths:
         bytes.append(FileAccess.get_file_as_string(path))
+    assert(Ledger.snapshot(0)["completed"].is_empty())
+    assert(Ledger.snapshot(5)["completed"] == [5])
     var persisted: Dictionary = Ledger.snapshot()
     assert(persisted["completed"] == [5,6] and persisted["flags"] == before_flags())
     assert(persisted["chapters"][5]["source"] == "archive" and persisted["chapters"][6]["source"] == "archive")
     for i in range(paths.size()):
         assert(FileAccess.get_file_as_string(paths[i]) == bytes[i])
         DirAccess.remove_absolute(ProjectSettings.globalize_path(paths[i]))
+    # A decodable nonterminal archive must not shadow a completed live slot.
+    assert(EvacStore.save(road) and EvacStore.save(Evac.start(),C05_ARCHIVE))
+    assert(Ledger.snapshot(5)["chapters"][5]["source"] == "current")
+    for path in [EvacStore.DEFAULT_PATH,C05_ARCHIVE]:
+        assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(path)) == OK)
     print("PASS campaign narrative ledger: real archived choices override replay, invalid archives fall back, evidence categories and read-only disk snapshots")
     quit(0)
 
