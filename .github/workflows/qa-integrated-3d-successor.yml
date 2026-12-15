@@ -1,0 +1,291 @@
+name: QA integrated 3D successor and native surface lifecycle
+on:
+  push:
+    branches: [qa/3d-successor-20261215]
+    paths: [qa/launch-integrated-3d-successor.json]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: integrated-3d-successor-exact
+  cancel-in-progress: false
+env:
+  SOURCE: de9549f90407c12fb6bec8a36e123964d9091d95
+  SOURCE_TREE: a251dc8fb7f5ecd64551922e1d5b5414c991ad4c
+jobs:
+  source:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Require reviewed terminal baseline before successor run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,os,subprocess
+          from pathlib import Path
+          launch=json.loads(Path('qa/launch-integrated-3d-successor.json').read_text())
+          expected={'schema':1,'source_commit':os.environ['SOURCE'],'source_tree':os.environ['SOURCE_TREE'],'baseline_run':49499786599,'baseline_head':'7455c54c558d9a94a50b81d1f3d09d59892db813','scope':'successor_native_and_arm64_admission_only'}
+          if launch!=expected: raise SystemExit('Wrong successor launch identity')
+          raw=subprocess.check_output(['gh','api','repos/edwinrodri12/Tarvoka/actions/runs/49499786599'])
+          run=json.loads(raw)
+          if run['id']!=49499786599 or run['head_sha']!=expected['baseline_head'] or run['status']!='completed' or run['repository']['full_name'].lower()!='edwinrodri12/tarvoka':
+              raise SystemExit('Baseline is not terminal; do not duplicate')
+          print('Baseline conclusion:',run['conclusion'])
+          PY
+      - uses: actions/checkout@v4
+        with:
+          ref: de9549f90407c12fb6bec8a36e123964d9091d95
+          persist-credentials: false
+      - name: Archive immutable candidate
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          d="$RUNNER_TEMP/source"
+          mkdir -p "$d"
+          git archive --format=zip "$SOURCE" > "$d/source.zip"
+          git ls-tree -r "$SOURCE" > "$d/tree.txt"
+          printf '%s\n%s\n' "$SOURCE" "$SOURCE_TREE" > "$d/identity.txt"
+          (cd "$d"; sha256sum source.zip tree.txt identity.txt > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-3d-sfx-ost43-source-exact
+          path: ${{ runner.temp }}/source/
+          if-no-files-found: error
+          retention-days: 14
+  native:
+    needs: source
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: de9549f90407c12fb6bec8a36e123964d9091d95
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify exact source and engine
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          d="$RUNNER_TEMP/native"
+          mkdir -p "$d"
+          printf '%s\n%s\n' "$SOURCE" "$SOURCE_TREE" > "$d/identity.txt"
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o "$RUNNER_TEMP/godot.zip"
+          printf '%s  %s\n' 7de56444b130b10af84d19c7e0cf63cf9e9937ee4ba94364c3b7dd114253ca21 "$RUNNER_TEMP/godot.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
+          engine="$RUNNER_TEMP/Godot_v4.3-stable_linux.x86_64"
+          printf '%s  %s\n' 6e100966e49c69a2d4c163673f606eec1bafe54b4c6170eec5a6a2ee50756ddd "$engine" | sha256sum -c -
+          chmod +x "$engine"
+          "$engine" --version | tee "$d/engine.txt"
+          echo "GODOT=$engine" >> "$GITHUB_ENV"
+      - name: Verify actual native adapter source on deterministic host fixtures
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/native"
+          test "$(git hash-object tools/android/TarvokaSafeInsets.java)" = 129c72e768824390e32c41cd1201245f142a6bca
+          test "$(git hash-object tools/qa/test_safe_insets_freshness.py)" = 2b0e5a08619f4b37532a14644fb7f3a9022afdcb
+          test "$(git hash-object tools/qa/test_safe_insets_java.py)" = 6fa4bf6d22770f7e640de94d46b02582859dac8b
+          python3 -B tools/qa/test_safe_insets_freshness.py 2>&1 | tee "$d/insets-freshness.log"
+          grep -Fx 'PASS native safe-insets freshness checks=146' "$d/insets-freshness.log"
+          python3 -B tools/qa/test_safe_insets_java.py 2>&1 | tee "$d/insets-lifecycle.log"
+          test "$(grep -c '^PASS ' "$d/insets-lifecycle.log")" -eq 9
+      - name: Import and bake exact source with original masters
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/native"
+          export XDG_DATA_HOME="$RUNNER_TEMP/bake-data"
+          export XDG_CACHE_HOME="$RUNNER_TEMP/bake-cache"
+          mkdir -p "$XDG_DATA_HOME" "$XDG_CACHE_HOME"
+          if ! command -v ffprobe >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+          python3 tools/music/verify_ost43.py . --receipt "$d/ost43-originals.json" | tee "$d/ost43-originals.log"
+          grep -F 'PASS OST43 exact masters: 43 tracks' "$d/ost43-originals.log"
+          "$GODOT" --headless --editor --path . --import --quit 2>&1 | tee "$d/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Assertion failed' "$d/import.log"; then exit 1; fi
+          "$GODOT" --headless --path . --script res://tools/bake_sfx_bank.gd 2>&1 | tee "$d/bake.log"
+          grep -F 'PASS SFX baked resources: 67 cues, 18 loops, 3352912 PCM bytes' "$d/bake.log"
+          "$GODOT" --headless --path . --script res://tools/export_unit_atlas.gd 2>&1 | tee "$d/atlas.log"
+          "$GODOT" --headless --editor --path . --import --quit 2>&1 | tee "$d/reimport.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Assertion failed' "$d/"*.log; then exit 1; fi
+          git diff --exit-code
+      - name: Native regression with isolated profiles
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/native"
+          status=0
+          export TARVOKA_QA_ORIGINAL_OST=1 TARVOKA_QA_SOURCE="$SOURCE"
+          for chapter in C02 C03 C04 C05; do
+            folder="$d/$chapter-render"
+            mkdir -p "$folder"
+            export "TARVOKA_${chapter}_RENDER_DIR=$folder"
+          done
+          run() {
+            local name="$1" mode="$2" pattern="$3" rc=0
+            local log="$d/${name}-${mode}.log"
+            local seconds=180
+            if [[ "$name" == test_ost43_playback_catalog || "$name" == test_a03_loitering_art_v1 ]]; then seconds=600; fi
+            local -a cmd=(python3 tools/run_isolated_godot_qa.py --godot "$GODOT" --timeout "$seconds" --renderer "$mode" "tests/$name.gd")
+            if [[ "$mode" == gl_compatibility ]]; then
+              LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s '-screen 0 2560x1440x24' "${cmd[@]}" 2>&1 | tee "$log" || rc=$?
+            else
+              "${cmd[@]}" 2>&1 | tee "$log" || rc=$?
+            fi
+            if grep -Eq 'SCRIPT ERROR:|Parse Error:|Assertion failed|ERROR:' "$log"; then rc=1; fi
+            [[ "$(grep -Exc "$pattern" "$log" || true)" == 1 ]] || rc=1
+            printf '%s %s exit=%s\n' "$name" "$mode" "$rc" >> "$d/results.txt"
+            if [[ "$rc" != 0 ]]; then status=1; fi
+          }
+          run test_safe_geometry_receipts headless 'SAFE_GEOMETRY_CONTRACT checks=27 failures=0'
+          run test_safe_geometry_receipts gl_compatibility 'SAFE_GEOMETRY_CONTRACT checks=27 failures=0'
+          run test_native_framebuffer_projection headless 'FRAMEBUFFER_CONTRACT checks=57 failures=0.*'
+          run test_native_framebuffer_projection gl_compatibility 'FRAMEBUFFER_CONTRACT checks=57 failures=0.*'
+          run test_native_framebuffer_pixel_mapping gl_compatibility 'FRAMEBUFFER_PIXEL_CONTRACT checks=37 failures=0 display=X11'
+          run test_ost43_director_reentry_isolation gl_compatibility 'OST43_REENTRY_CONTRACT checks=24 failures=0 original_masters=true'
+          run test_ost43_masters gl_compatibility 'PASS OST43 MASTERS: 43 actual imported Vorbis tracks, durations, loop and gain'
+          run test_ost43_native_mix gl_compatibility 'PASS OST43 PCM: actual music output, native effects, independent mute, master mute and bounded crossfade'
+          run test_ost43_mix_stress gl_compatibility 'PASS OST43 STRESS: seven maximum-voice bursts, transparent normal gain, bounded output, master mute and idempotent bus'
+          run test_ost43_playback_catalog gl_compatibility 'PASS OST43 PLAYBACK: 43 decoded masters, automatic loops/ends, power resume and final credits'
+          run test_ost43_lifecycle gl_compatibility 'PASS OST43 LIFECYCLE: three crossfade suspends, native retirement, intro clock, manual pause and master mute'
+          run test_ost43 gl_compatibility 'PASS OST43: catalog, 50 chapters, route, crossfade, pause, power, priority and release'
+          run test_live_battle_four_biomes_v20 gl_compatibility 'PASS TARVOKA_3D_FOUR_BIOMES_V20: 4 true mesh biomes, 10x8/24x18/40x30, fog secrecy, 3D mobile battle controls, main save, bounded GPU resources'
+          run test_mobile_safe_command_content gl_compatibility 'PASS safe command reopen and clear restore original style and preserve live board authority'
+          run test_3d_quality_audio_scope gl_compatibility 'PASS 3D quality switches preserve live audio scope; detached high-quality preview releases authority and tactical state stays unchanged'
+          run test_sfx_populated_save_state gl_compatibility 'Populated audio state: checks=[1-9][0-9]* failures=0 populated=[1-9][0-9]*'
+          run test_campaign_prologue gl_compatibility 'PASS MERIDIAN PROLOGUE: official crests, four layouts, touch navigation, pause, replay, skip, detached isolation'
+          run test_official_brand_menus gl_compatibility 'PASS official brand home and save selection: fictional planet icon, functional routes, live scenario preview and safe slots'
+          run test_m04_confirmed_motion_v1 gl_compatibility 'PASS M04 confirmed motion: authoritative moves, incoming/outgoing effects, defeat, forged receipts and fog'
+          run test_m08_confirmed_motion_v1 gl_compatibility 'PASS M08 confirmed motion: authoritative moves, one-way consumption, defeat, forged receipts and fog'
+          run test_playable_campaign_ui gl_compatibility 'Playable Campaign C01: UI, turn bridge, dialogue, victory and isolated save PASS\.'
+          run test_campaign_c02_render gl_compatibility 'PASS C02 OpenGL render: two landscape sizes, 12 screenshots, fixed controls, unknown-cell privacy and real extraction'
+          run test_campaign_c03_render gl_compatibility 'PASS C03 OpenGL render: two landscape sizes, 12 screenshots, fixed controls, visible rubble and verified evacuation'
+          run test_campaign_c04_render gl_compatibility 'PASS C04 OpenGL render: two landscape sizes, 12 screenshots, fixed actions, contact identification and escort staging'
+          run test_campaign_c05_render gl_compatibility 'PASS C05 OpenGL render: two landscape sizes, 14 screenshots, fixed controls, visible road closure and two-group evacuation'
+          run test_audio_settings_safe_area_composition gl_compatibility 'PASS 28 audio controls across four safe samples; draft retention, single commit, failed save rollback and unchanged battle'
+          run test_sfx_master_bus_order gl_compatibility 'Master bus order: legacy=false checks=[1-9][0-9]* failures=0'
+          run test_a03_loitering_art_v1 gl_compatibility 'PASS A03 NATIVE ART: 27 variants, 22 structure meshes, 28 real GL frames'
+          # Fresh desktop calibration for this exact combined source.
+          # Never reuse legacy coordinates or claim this is Android proof.
+          export TARVOKA_QA_SAFE_MENU=1 TARVOKA_QA_SAFE_HUD=1
+          export TARVOKA_BATTLE_REFERENCE="$d/battle-reference.json"
+          export TARVOKA_PENDING_REFERENCE="$d/pending-reference.json"
+          export TARVOKA_3D_CALIBRATION_DIR="$d/desktop-3d-calibration"
+          mkdir -p "$TARVOKA_3D_CALIBRATION_DIR"
+          printf '%s\n' '{"schema":1,"battle_view":"3d","physical":[2280,1080],"safe_physical":[0,0,2280,1014],"minimum_dispatch_margin_px":8,"desktop_only":true}' > "$d/reference-layout.json"
+          run test_android_active_battle_reference gl_compatibility 'PASS active battle reference: real controls, three legal turns, manual and automatic save parity'
+          run test_android_pending_order_reference gl_compatibility 'PASS pending order reference: cancellation, two real moves, uncommitted cold reset and save parity'
+          cat "$d/results.txt"
+          test "$(wc -l < "$d/results.txt")" -eq 30
+          test "$(cut -d' ' -f1,2 "$d/results.txt" | sort -u | wc -l)" -eq 30
+          test "$(grep -Fxc 'PASS native Back legal order: single cancel, selection preserved, all save bytes unchanged' "$d/test_android_pending_order_reference-gl_compatibility.log")" -eq 1
+          python3 - <<'PY'
+          import hashlib,json,math,os,struct
+          from pathlib import Path
+          d=Path(os.environ["RUNNER_TEMP"])/"native"
+          def need(ok, msg):
+              if not ok: raise SystemExit(msg)
+          records={}
+          specs={"battle-reference.json":("initial","after_first","after_second","after_third"),
+                 "pending-reference.json":("baseline","after_a","after_b")}
+          for name,states in specs.items():
+              p=d/name
+              r=json.loads(p.read_text())
+              need(r.get("schema")==1 and r.get("battle_view")=="3d" and r.get("canvas")==[1520,720] and r.get("physical")==[2280,1080],"Wrong reference geometry: "+name)
+              points=r.get("points")
+              need(isinstance(points,dict) and points,"Missing controls: "+name)
+              for tag,point in points.items():
+                  need(isinstance(point,list) and len(point)==2 and all(type(v) in (int,float) and math.isfinite(v) for v in point) and 8<=2280*point[0]<2272 and 8<=1080*point[1]<1006,"Unsafe point: "+tag)
+              values=[r.get(k) for k in states]
+              need(all(isinstance(v,dict) and v for v in values) and len({json.dumps(v,sort_keys=True) for v in values})==len(values),"Missing or repeated battle states: "+name)
+              records[name]=hashlib.sha256(p.read_bytes()).hexdigest()
+          expected=set("active_home active_battle_initial active_battle_first active_command active_resumed active_cold_home active_cold_battle active_battle_third pending_baseline pending_selected_a pending_prepared_a pending_cancelled_a pending_native_back_a pending_committed_a pending_cold_battle pending_committed_b".split())
+          captures=list((d/"desktop-3d-calibration").glob("*.png"))
+          need(len(captures)==16 and {p.stem for p in captures}==expected,"Incomplete desktop calibration")
+          for p in captures:
+              raw=p.read_bytes()
+              need(len(raw)>24 and raw[:8]==b"\x89PNG\r\n\x1a\n" and raw[12:16]==b"IHDR" and struct.unpack(">II",raw[16:24])==(1520,720),"Invalid calibration PNG: "+p.name)
+              records["desktop-3d-calibration/"+p.name]=hashlib.sha256(raw).hexdigest()
+          records["reference-layout.json"]=hashlib.sha256((d/"reference-layout.json").read_bytes()).hexdigest()
+          receipt={"schema":1,"source_commit":os.environ["SOURCE"],"source_tree":os.environ["SOURCE_TREE"],"desktop_only":True,"physical_device_approved":False,"production_approved":False,"sha256":records}
+          (d/"desktop-calibration-receipt.json").write_text(json.dumps(receipt,indent=2)+"\n")
+          PY
+          git diff --exit-code
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-3d-sfx-ost43-native-originals
+          path: |
+            ${{ runner.temp }}/native/
+            build/qa/a03-v1/
+            artifacts/tarvoka_biomes_v20_delta_in_battle.png
+          if-no-files-found: warn
+          retention-days: 14
+  android:
+    needs: [source, native]
+    uses: edwinrodri12/Tarvoka/.github/workflows/android-debug-apk.yml@de9549f90407c12fb6bec8a36e123964d9091d95
+    with:
+      source_commit: de9549f90407c12fb6bec8a36e123964d9091d95
+      source_tree: a251dc8fb7f5ecd64551922e1d5b5414c991ad4c
+  admission:
+    needs: [source, native, android]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-3d-sfx-ost43-source-exact
+          path: ${{ runner.temp }}/exact-source
+      - uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-3d-sfx-ost43-native-originals
+          path: ${{ runner.temp }}/native-evidence
+      - uses: actions/download-artifact@v4
+        with:
+          name: TARVOKA-Android-debug-arm64
+          path: ${{ runner.temp }}/apk
+      - uses: actions/download-artifact@v4
+        with:
+          name: TARVOKA-Android-debug-identity
+          path: ${{ runner.temp }}/receipts
+      - name: Run admission tests and pair authenticated same-run artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_dir="$RUNNER_TEMP/exact-source"
+          (cd "$source_dir"; sha256sum -c SHA256SUMS)
+          test "$(sed -n '1p' "$source_dir/identity.txt")" = "$SOURCE"
+          test "$(sed -n '2p' "$source_dir/identity.txt")" = "$SOURCE_TREE"
+          mkdir -p "$RUNNER_TEMP/admission"
+          unzip -p "$source_dir/source.zip" docs/OST43_MASTERS.sha256 > "$RUNNER_TEMP/admission/masters.sha256"
+          cmp "$RUNNER_TEMP/admission/masters.sha256" docs/OST43_MASTERS.sha256
+          python3 -B tools/qa/test_admit_integrated_3d_package.py
+          python3 -OB tools/qa/test_admit_integrated_3d_package.py
+          unique() {
+            local -a found
+            mapfile -t found < <(find "$1" -type f -name "$2")
+            test "${#found[@]}" -eq 1
+            printf '%s\n' "${found[0]}"
+          }
+          apk="$(unique "$RUNNER_TEMP/apk" TARVOKA-debug.apk)"
+          receipts="$(dirname "$(unique "$RUNNER_TEMP/receipts" TARVOKA-debug.source.json)")"
+          native="$(dirname "$(unique "$RUNNER_TEMP/native-evidence" desktop-calibration-receipt.json)")"
+          python3 -B tools/qa/admit_integrated_3d_package.py --apk "$apk" --receipts "$receipts" --native "$native" --masters "$RUNNER_TEMP/admission/masters.sha256" --source-commit "$SOURCE" --source-tree "$SOURCE_TREE" --output "$RUNNER_TEMP/admission/combined.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-3d-combined-package-admission
+          path: ${{ runner.temp }}/admission/combined.json
+          if-no-files-found: error
+          retention-days: 14
