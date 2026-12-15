@@ -2,6 +2,7 @@ extends SceneTree
 
 const ResultsData = preload("res://scripts/ui/ResultsData.gd")
 const Prefs = preload("res://scripts/ui/DisplayPreferences.gd")
+const SfxMixer = preload("res://scripts/audio/SfxMixerV1.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const Report = preload("res://scripts/ui/BattleReport.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
@@ -29,8 +30,10 @@ func _run() -> void:
     var menu: Control = main.command_menu
     assert(settings.visible and not main.home_menu.visible)
     assert(not menu.visible) # In-battle command menu stays isolated.
-    assert(settings.category_buttons.size() == 4)
+    assert(settings.category_buttons.size() == 5)
     assert(settings.setting_buttons.size() == 4)
+    assert(settings.category_buttons[4].text == "SONIDO")
+    _check_sound_settings(settings,main.board,state_before)
     assert(not settings.content_rail.vertical)
     var view: Button = settings.setting_buttons["isometric"]
     var saver: Button = settings.setting_buttons["battery_saver"]
@@ -214,6 +217,75 @@ func _run() -> void:
     main.queue_free()
     print("PASS landscape dashboards: battle commands, live settings toggles, horizontal truth-only results and unchanged battle")
     quit(0)
+
+# The new fifth tab must not remove any of the four original preferences.
+# Change each real slider independently, verify bus/config state, then restore
+# the previous runtime values and exact on-disk profile.
+func _check_sound_settings(settings: Control, board: Control, baseline: Dictionary) -> void:
+    var path: String=SfxMixer.PATH
+    var had_file: bool=FileAccess.file_exists(path)
+    var original_bytes: PackedByteArray=FileAccess.get_file_as_bytes(path) if had_file else PackedByteArray()
+    var effects: int=SfxMixer.level("effects")
+    var ambience: int=SfxMixer.level("ambience")
+    assert(not settings.sound_panel.visible)
+    settings.category_buttons[4].pressed.emit()
+    assert(settings.category_index==4 and settings.sound_panel.visible)
+    assert(settings.sound_levels.size()==2)
+    for key in settings.setting_buttons:
+        assert(not settings.setting_buttons[key].visible)
+    var fx: HSlider=settings.sound_levels["effects"]
+    var env: HSlider=settings.sound_levels["ambience"]
+    assert(fx.is_visible_in_tree() and env.is_visible_in_tree())
+    assert(fx.custom_minimum_size.y>=44 and env.custom_minimum_size.y>=44)
+    assert(fx.min_value==0 and fx.max_value==100 and env.min_value==0 and env.max_value==100)
+    var next_fx: int=35 if effects!=35 else 45
+    fx.value=next_fx
+    assert(SfxMixer.level("effects")==next_fx and SfxMixer.level("ambience")==ambience)
+    assert(SfxMixer.load_config()["effects"]==next_fx)
+    var next_env: int=0 if ambience!=0 else 50
+    env.value=next_env
+    assert(SfxMixer.level("effects")==next_fx and SfxMixer.level("ambience")==next_env)
+    assert(SfxMixer.load_config()=={"effects":next_fx,"ambience":next_env})
+    assert(AudioServer.is_bus_mute(AudioServer.get_bus_index(SfxMixer.AMBIENCE))==(next_env==0))
+    assert(board.state==baseline)
+    # Compact labels remain readable after clicking a category (the theme
+    # helper used to reset the font size). Keep 44px minimum touch heights.
+    settings.reflow_for_size(Vector2(560,280))
+    settings.category_buttons[0].pressed.emit()
+    settings.category_buttons[4].pressed.emit()
+    assert(settings.category_buttons[1].text=="REND.")
+    assert(settings.category_buttons[1].tooltip_text=="RENDIMIENTO")
+    assert(settings.category_buttons[4].text=="SONIDO")
+    for button in settings.category_buttons:
+        assert(button.get_theme_font_size("font_size")==12)
+        assert(button.custom_minimum_size.y>=44)
+    var persisted: PackedByteArray=FileAccess.get_file_as_bytes(path)
+    var blocked: String=ProjectSettings.globalize_path(path+".tmp")
+    assert(DirAccess.make_dir_absolute(blocked)==OK)
+    var failed_value: int=55 if next_fx!=55 else 60
+    fx.value=failed_value
+    assert(SfxMixer.level("effects")==failed_value)
+    assert(settings.sound_save_notice.is_visible_in_tree())
+    assert(FileAccess.get_file_as_bytes(path)==persisted)
+    assert(board.state==baseline)
+    assert(DirAccess.remove_absolute(blocked)==OK)
+    fx.value=next_fx
+    assert(not settings.sound_save_notice.visible)
+    assert(SfxMixer.load_config()["effects"]==next_fx)
+    settings.reflow_for_size(Vector2(1600,900))
+    assert(settings.category_buttons[1].text=="RENDIMIENTO")
+    assert(SfxMixer.set_level("effects",effects))
+    assert(SfxMixer.set_level("ambience",ambience))
+    if had_file:
+        var saved:=FileAccess.open(path,FileAccess.WRITE)
+        assert(saved!=null)
+        saved.store_buffer(original_bytes)
+        saved.close()
+    elif FileAccess.file_exists(path):
+        assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(path))==OK)
+    settings.category_buttons[0].pressed.emit()
+    assert(not settings.sound_panel.visible and settings.setting_buttons["isometric"].visible)
+    assert(board.state==baseline)
 
 # Exercise actual native buttons and stale callbacks without leaving a
 # match until a fresh confirmation is issued for its current state.

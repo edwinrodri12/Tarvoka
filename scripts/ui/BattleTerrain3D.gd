@@ -78,6 +78,8 @@ const COLORS := {
 # renderer and the original M07 art, so no additional export dependency.
 class LandingActions extends Node:
     const Art=preload("res://scripts/ui/M07LandingShipV1.gd")
+    const SfxLease=preload("res://scripts/audio/SfxNativeLeaseV1.gd")
+    var _sfx_lease:=SfxLease.new()
     const MOVE_TIME: float=0.85
     const HIT_TIME: float=0.65
     const SINK_TIME: float=1.7
@@ -216,7 +218,17 @@ class LandingActions extends Node:
         _refresh_processing()
         return true
 
+    func bind_confirmed_sfx(audio: Node, owner: Control) -> void:
+        if moving() and _sfx_lease.bind(audio,owner):
+            _sfx_lease.loop("ship_heavy",-20.0,MOVE_TIME)
+
+    func _exit_tree() -> void:
+        _sfx_lease.cancel()
+        for entry in _hits:
+            SfxLease.cancel_record(entry)
+
     func stop_move() -> void:
+        _sfx_lease.cancel()
         if moving() and _moving.get_parent()==get_parent():
             _moving.position=_end
             _moving.rotation.y=_rest_yaw
@@ -240,6 +252,16 @@ class LandingActions extends Node:
         _hits.append({"model":model,"kind":kind,"side":side,"elapsed":0.0,"started":false})
         _refresh_processing()
         return true
+
+    func bind_confirmed_hit_sfx(id: String,audio: Node,owner: Control,cue: String) -> void:
+        for entry in _hits:
+            var model: Variant=entry.get("model")
+            if is_instance_valid(model) and str(model.name)=="Unidad3D_"+id and not bool(entry["started"]) and not entry.has("sfx"):
+                var lease:=SfxLease.new()
+                if lease.bind(audio,owner):
+                    entry["sfx"]=lease
+                    entry["cue"]=cue
+                return
 
     func _water_is_public(cell: Variant) -> bool:
         var scene: Node=get_parent()
@@ -276,6 +298,7 @@ class LandingActions extends Node:
             stop_move()
         for i in range(_hits.size()-1,-1,-1):
             if _hits[i].get("model")==model:
+                SfxLease.cancel_record(_hits[i])
                 _hits.remove_at(i)
         _ambient.erase(model)
         _cursor=posmod(_cursor,maxi(1,_ambient.size()))
@@ -329,6 +352,14 @@ class LandingActions extends Node:
         _refresh_processing()
         return true
 
+    func bind_confirmed_wreck_sfx(model: Node3D,audio: Node,owner: Control) -> void:
+        for entry in _wrecks:
+            if entry.get("model")==model and not entry.has("sfx_wreck"):
+                var lease:=SfxLease.new()
+                if lease.bind(audio,owner):
+                    entry["sfx_wreck"]=lease
+                return
+
     func take_wrecks_for_refresh() -> Array[Dictionary]:
         var carried: Array[Dictionary]=[]
         for entry in _wrecks:
@@ -371,6 +402,8 @@ class LandingActions extends Node:
                 _wrecks.remove_at(index)
             else:
                 Art.set_damage(wreck,4,phase)
+                if entry.has("sfx_wreck"):
+                    entry["sfx_wreck"].once_at(phase,0.24,"sinking_hull",-15.0)
                 entry["elapsed"]=next
                 _wrecks[index]=entry
         _refresh_processing()
@@ -415,6 +448,7 @@ class LandingActions extends Node:
                 var t: float=_move_elapsed/MOVE_TIME
                 _moving.position=_start.lerp(_end,smoothstep(0.0,1.0,t))
                 Art.pose(_moving,"move",t)
+                _sfx_lease.live()
                 Art.animate_damage(_moving,t)
                 if t>=1.0:
                     stop_move()
@@ -422,6 +456,7 @@ class LandingActions extends Node:
             var entry: Dictionary=_hits[index]
             var reference: Variant=entry["model"]
             if not is_instance_valid(reference):
+                SfxLease.cancel_record(entry)
                 _hits.remove_at(index)
                 continue
             var model: Node3D=reference as Node3D
@@ -430,11 +465,14 @@ class LandingActions extends Node:
             # A delayed first frame must still show a real impact before
             # clearing it. A bullet is visible only in the first 35%.
             if live and not bool(entry.get("started",false)):
+                if entry.has("sfx"):
+                    entry["sfx"].cue(str(entry["cue"]),-12.0)
                 entry["started"]=true
                 if elapsed>=HIT_TIME*0.35:
                     elapsed=HIT_TIME*0.10
             if not live or elapsed>=HIT_TIME:
-                if model.get_parent()==get_parent():
+                SfxLease.cancel_record(entry)
+                if is_instance_valid(model) and model.get_parent()==get_parent():
                     Art.pose_impact(model,str(entry["kind"]),1.0,int(entry["side"]))
                     model.remove_meta(HIT_FLAG)
                 _hits.remove_at(index)
@@ -442,6 +480,8 @@ class LandingActions extends Node:
             entry["elapsed"]=elapsed
             _hits[index]=entry
             Art.pose_impact(model,str(entry["kind"]),elapsed/HIT_TIME,int(entry["side"]))
+            if bool(entry["started"]) and entry.has("sfx"):
+                entry["sfx"].fire_if_visible(model,NodePath("Buque/Dano/Fuego"),HIT_TIME-elapsed)
         advance_wrecks(delta)
         advance_ambient(delta)
         _refresh_processing()
@@ -451,6 +491,8 @@ class LandingActions extends Node:
 
 class BomberActions extends Node:
     const Art=preload("res://scripts/ui/A08BomberV1.gd")
+    const SfxLease=preload("res://scripts/audio/SfxNativeLeaseV1.gd")
+    var _sfx_lease:=SfxLease.new()
     # The board presents observable AI actions every 0.60 s. Keep the
     # existing full-length player poses and fit enemy playback to that
     # fixed window, with slack before the next authoritative refresh.
@@ -556,7 +598,28 @@ class BomberActions extends Node:
         _refresh()
         return true
 
+    func bind_confirmed_hit_sfx(id: String,audio: Node,owner: Control,cue: String) -> void:
+        var actor:=_public(id)
+        if actor==null:
+            return
+        var key: int=actor.get_instance_id()
+        if _hits.has(key) and not _hits[key].has("sfx"):
+            var lease:=SfxLease.new()
+            if lease.bind(audio,owner):
+                _hits[key]["sfx"]=lease
+                _hits[key]["cue"]=cue
+
+    func bind_confirmed_sfx(audio: Node, owner: Control) -> void:
+        if active() and _active.get("kind")=="move" and _sfx_lease.bind(audio,owner):
+            _sfx_lease.loop("jet_heavy",-21.0,float(_active["duration"]))
+
+    func _exit_tree() -> void:
+        _sfx_lease.cancel()
+        for hit in _hits.values():
+            SfxLease.cancel_record(hit)
+
     func _finish() -> void:
+        _sfx_lease.cancel()
         if active():
             var actor: Node3D=_active["actor"]
             actor.position=_active["dest"]
@@ -587,19 +650,25 @@ class BomberActions extends Node:
                     var weight:float=smoothstep(0.0,0.18,t)*(1.0-smoothstep(0.70,1.0,t))
                     actor.rotation.y=lerp_angle(rest.y,float(_active["observed_heading"]),weight)
             Art.pose(actor,kind,t,Art.stage(actor))
+            _sfx_lease.live()
             if t>=1.0:
                 _finish()
         elif not _active.is_empty():
+            _sfx_lease.cancel()
             _active.clear()
         for key in _hits.keys():
             var hit: Dictionary=_hits[key]
             if not is_instance_valid(hit.get("actor")):
+                SfxLease.cancel_record(hit)
                 _hits.erase(key)
                 continue
             var actor: Node3D=hit["actor"]
             if actor.is_queued_for_deletion():
+                SfxLease.cancel_record(hit)
                 _hits.erase(key)
                 continue
+            if not SfxLease.public_actor(actor,get_parent()) or Art.stage(actor)>=4:
+                SfxLease.cancel_record(hit)
             var step: float=delta
             if int(key)==primary_id:
                 if active():
@@ -608,7 +677,12 @@ class BomberActions extends Node:
             hit["time"]=float(hit["time"])+step
             var elapsed: float=hit["time"]
             var hit_duration:float=float(hit["duration"])
+            # Actual native impact pose exposes its flash from the first
+            # nonnegative tick (phase is clamped to at least 0.01 below).
+            if elapsed>=0.0 and hit.has("sfx"):
+                hit["sfx"].once_at(elapsed,0.0,str(hit["cue"]),-15.0)
             if elapsed>=hit_duration:
+                SfxLease.cancel_record(hit)
                 Art.pose(actor,"idle",0.0,Art.stage(actor))
                 actor.remove_meta("tarvoka_a08_live_hit")
                 _hits.erase(key)
@@ -617,6 +691,8 @@ class BomberActions extends Node:
                 var phase:float=maxf(0.01,elapsed/hit_duration)
                 Art.pose(actor,"impact",phase,Art.stage(actor))
                 Art.emphasize_tactical_impact(actor,phase)
+                if hit.has("sfx"):
+                    hit["sfx"].fire_if_visible(actor,NodePath("Effects/Fire"),hit_duration-elapsed)
         _refresh()
 
     func _process(delta: float) -> void:
@@ -637,6 +713,7 @@ class BomberActions extends Node:
 # This root owns its meshes; it has no selectable unit or tactical state.
 class BomberWrecks extends Node3D:
     const Art=preload("res://scripts/ui/A08BomberV1.gd")
+    const SfxLease=preload("res://scripts/audio/SfxNativeLeaseV1.gd")
     const DELAY: float=0.22
     const FALL: float=1.2
     const LIFE: float=2.0
@@ -669,6 +746,14 @@ class BomberWrecks extends Node3D:
         set_process(true)
         return true
 
+    func bind_confirmed_wreck_sfx(model: Node3D,audio: Node,owner: Control) -> void:
+        for entry in _entries:
+            if entry.get("model")==model and not entry.has("sfx_wreck"):
+                var lease:=SfxLease.new()
+                if lease.bind(audio,owner):
+                    entry["sfx_wreck"]=lease
+                return
+
     func _apply(record: Dictionary) -> void:
         var actor: Node3D=record["model"]
         var elapsed: float=record["elapsed"]
@@ -686,6 +771,9 @@ class BomberWrecks extends Node3D:
             return
         Art.pose(actor,"destroy",t,4)
         Art.emphasize_tactical_wreck(actor,t,elapsed)
+        if record.has("sfx_wreck"):
+            record["sfx_wreck"].fire_if_visible(actor,NodePath("Effects/Fire"),maxf(0.0,LIFE-elapsed))
+            record["sfx_wreck"].once_at(t,1.0,"airframe_crash",-14.0)
 
     func advance(delta: float) -> void:
         if not is_finite(delta) or delta<0.0:
@@ -694,10 +782,19 @@ class BomberWrecks extends Node3D:
             var record: Dictionary=_entries[i]
             var actor: Node3D=record["model"]
             if not is_instance_valid(actor):
+                _cancel_wreck_audio(record)
                 _entries.remove_at(i)
                 continue
-            record["elapsed"]=float(record["elapsed"])+delta
+            var before: float=float(record["elapsed"])
+            record["elapsed"]=before+delta
             if float(record["elapsed"])>=LIFE:
+                # Preserve the approved absolute visual lifetime. A late frame
+                # may cross contact and expiry together; finish the contact pose
+                # and its one-shot without keeping an expired wreck or fire.
+                if before<DELAY+FALL and record.has("sfx_wreck") and record["sfx_wreck"].live():
+                    record["elapsed"]=LIFE
+                    _apply(record)
+                _cancel_wreck_audio(record)
                 actor.queue_free()
                 _entries.remove_at(i)
             else:
@@ -713,15 +810,28 @@ class BomberWrecks extends Node3D:
             if is_instance_valid(actor) and actor.get_parent()==self and not actor.is_queued_for_deletion():
                 remove_child(actor)
                 carried.append(record)
+            else:
+                _cancel_wreck_audio(record)
         _entries.clear()
         set_process(false)
         return carried
+
+    func _cancel_wreck_audio(record: Dictionary) -> void:
+        if record.has("sfx_wreck"):
+            record["sfx_wreck"].cancel()
+
+    func _exit_tree() -> void:
+        for record in _entries:
+            _cancel_wreck_audio(record)
 
     func _process(delta: float) -> void:
         advance(delta)
 
 class FighterActions extends Node:
     const Art=preload("res://scripts/ui/UnitModels3D.gd")
+    const SfxLease=preload("res://scripts/audio/SfxNativeLeaseV1.gd")
+    var _sfx_lease:=SfxLease.new()
+    var _sfx_fired:=false
     const MOVE_TIME: float=0.85
     const ATTACK_TIME: float=1.1
     const HIT_TIME: float=0.48
@@ -810,7 +920,31 @@ class FighterActions extends Node:
         _refresh_processing()
         return true
 
+    func bind_confirmed_hit_sfx(id: String,audio: Node,owner: Control,cue: String) -> void:
+        var aircraft:=_public_aircraft(id)
+        if aircraft==null:
+            return
+        var key: int=aircraft.get_instance_id()
+        if _impacts.has(key) and not _impacts[key].has("sfx"):
+            var lease:=SfxLease.new()
+            if lease.bind(audio,owner):
+                _impacts[key]["sfx"]=lease
+                _impacts[key]["cue"]=cue
+
+    func bind_confirmed_sfx(audio: Node, owner: Control) -> void:
+        if active() and _sfx_lease.bind(audio,owner):
+            _sfx_fired=false
+            if _kind=="move":
+                _sfx_lease.loop("jet_light",-20.0,MOVE_TIME)
+
+    func _exit_tree() -> void:
+        _sfx_lease.cancel()
+        for entry in _impacts.values():
+            SfxLease.cancel_record(entry)
+
     func _finish_primary() -> void:
+        _sfx_lease.cancel()
+        _sfx_fired=false
         if active():
             _model.position=_destination
             _model.rotation=_original_rotation
@@ -838,6 +972,10 @@ class FighterActions extends Node:
                 var ease: float=t*t*(3.0-2.0*t)
                 _model.position=_origin.lerp(_destination,ease)+Vector3(0,0.18*sin(PI*t),0)
             Art.pose_model("fighter",_model,_kind,t)
+            _sfx_lease.live()
+            if _kind=="attack" and not _sfx_fired and t>=0.14:
+                _sfx_lease.cue("missile",-12.0)
+                _sfx_fired=true
             if t>=1.0:
                 _finish_primary()
         elif not _kind.is_empty():
@@ -848,12 +986,16 @@ class FighterActions extends Node:
             var entry: Dictionary=_impacts[key]
             var reference: Variant=entry["aircraft"]
             if not is_instance_valid(reference):
+                SfxLease.cancel_record(entry)
                 _impacts.erase(key)
                 continue
             var aircraft:=reference as Node3D
             if aircraft==null or aircraft.is_queued_for_deletion():
+                SfxLease.cancel_record(entry)
                 _impacts.erase(key)
                 continue
+            if not SfxLease.public_actor(aircraft,get_parent()) or Art.fighter_damage_stage(aircraft)>=4:
+                SfxLease.cancel_record(entry)
             var impact_step: float=step
             if int(key)==primary_id:
                 if active():
@@ -863,13 +1005,20 @@ class FighterActions extends Node:
             entry["elapsed"]=elapsed
             if elapsed<0.0:
                 continue
+            # UnitModels3D shows the hit flash only above phase 0.04.
+            # Keep the crossing even when a delayed frame skips the flash.
+            if elapsed/HIT_TIME>0.04 and entry.has("sfx"):
+                entry["sfx"].once_at(elapsed,0.0,str(entry["cue"]),-15.0)
             if elapsed>=HIT_TIME:
+                SfxLease.cancel_record(entry)
                 Art.restore_model_pose("fighter",aircraft)
                 aircraft.remove_meta(HIT_FLAG)
                 _impacts.erase(key)
             else:
                 aircraft.set_meta(HIT_FLAG,entry["kind"])
                 Art.pose_model("fighter",aircraft,str(entry["kind"]),elapsed/HIT_TIME)
+                if elapsed/HIT_TIME>0.04 and entry.has("sfx"):
+                    entry["sfx"].fire_if_visible(aircraft,NodePath("FighterAirframe/FighterDamageFlame"),HIT_TIME-elapsed)
         _refresh_processing()
 
     func advance_ambient(delta: float) -> void:
@@ -902,6 +1051,7 @@ class FighterActions extends Node:
     func stop() -> void:
         _finish_primary()
         for entry in _impacts.values():
+            SfxLease.cancel_record(entry)
             var reference: Variant=entry["aircraft"]
             if not is_instance_valid(reference):
                 continue
@@ -924,6 +1074,7 @@ class FighterWrecks extends Node3D:
     const FALL_TIME: float=1.0
     const HOLD_TIME: float=0.65
     const MAX_WRECKS: int=2
+    const SfxLease=preload("res://scripts/audio/SfxNativeLeaseV1.gd")
     var _entries: Array[Dictionary]=[]
 
     func _ready() -> void:
@@ -957,6 +1108,14 @@ class FighterWrecks extends Node3D:
         set_process(true)
         return true
 
+    func bind_confirmed_wreck_sfx(model: Node3D,audio: Node,owner: Control) -> void:
+        for entry in _entries:
+            if entry.get("model")==model and not entry.has("sfx_wreck"):
+                var lease:=SfxLease.new()
+                if lease.bind(audio,owner):
+                    entry["sfx_wreck"]=lease
+                return
+
     func advance(delta: float) -> void:
         if not is_finite(delta) or delta<0.0:
             return
@@ -964,17 +1123,24 @@ class FighterWrecks extends Node3D:
             var entry: Dictionary=_entries[i]
             var reference: Variant=entry["model"]
             if not is_instance_valid(reference):
+                _cancel_wreck_audio(entry)
                 _entries.remove_at(i)
                 continue
             var aircraft:=reference as Node3D
             if aircraft==null or aircraft.is_queued_for_deletion():
+                _cancel_wreck_audio(entry)
                 _entries.remove_at(i)
                 continue
-            var elapsed: float=float(entry["elapsed"])+delta
+            var before: float=float(entry["elapsed"])
+            var elapsed: float=before+delta
             entry["elapsed"]=elapsed
             if elapsed<0.0:
                 continue
-            if elapsed>=FALL_TIME+HOLD_TIME:
+            var expired: bool=elapsed>=FALL_TIME+HOLD_TIME
+            # Complete a crossed ground-contact marker but never extend the
+            # approved visual lifetime to accommodate the audio callback.
+            if expired and not (before<FALL_TIME and entry.has("sfx_wreck") and entry["sfx_wreck"].live()):
+                _cancel_wreck_audio(entry)
                 aircraft.queue_free()
                 _entries.remove_at(i)
                 continue
@@ -984,10 +1150,25 @@ class FighterWrecks extends Node3D:
             aircraft.position=origin
             aircraft.position.y=lerpf(origin.y,float(entry["ground_y"]),t*t)
             Art.pose_fighter(aircraft,"destroy",t)
+            if entry.has("sfx_wreck"):
+                entry["sfx_wreck"].fire_if_visible(aircraft,NodePath("FighterAirframe/FighterDamageFlame"),maxf(0.0,FALL_TIME+HOLD_TIME-elapsed))
+                entry["sfx_wreck"].once_at(t,1.0,"airframe_crash",-14.0)
             Art.animate_fighter_damage(aircraft,elapsed)
+            if expired:
+                _cancel_wreck_audio(entry)
+                aircraft.queue_free()
+                _entries.remove_at(i)
         if _entries.is_empty():
             set_process(false)
             queue_free()
+
+    func _cancel_wreck_audio(entry: Dictionary) -> void:
+        if entry.has("sfx_wreck"):
+            entry["sfx_wreck"].cancel()
+
+    func _exit_tree() -> void:
+        for entry in _entries:
+            _cancel_wreck_audio(entry)
 
     func _process(delta: float) -> void:
         advance(delta)

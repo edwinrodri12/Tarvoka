@@ -1,0 +1,50 @@
+name: OST43 exact masters native gate
+on:
+  push:
+    branches: ['audio/ost43-sfx-integration-20261214','audio/ost43-main-candidate-20261214']
+    paths:
+      - 'assets/audio/music/**'
+      - 'tools/music/verify_ost43.py'
+      - 'tests/test_ost43_masters.gd'
+      - '.github/workflows/ost43-masters.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  masters:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reject incomplete or altered OST masters
+        run: |
+          set -euo pipefail
+          if ! command -v ffprobe >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y ffmpeg
+          fi
+          python3 tools/music/verify_ost43.py . --receipt build/qa/ost43-masters/masters.json
+      - name: Import and test all real resources
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          engine=/tmp/Godot_v4.3-stable_linux.x86_64
+          out=build/qa/ost43-masters
+          export XDG_DATA_HOME="$(mktemp -d)"
+          timeout 240s "$engine" --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          for suite in test_ost43_masters test_ost43 test_audio_foundation_v1 test_campaign_audio_v2; do
+            export XDG_DATA_HOME="$(mktemp -d)"
+            timeout 180s "$engine" --headless --audio-driver Dummy --path . --script "res://tests/$suite.gd" 2>&1 | tee "$out/$suite.log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/$suite.log"; then exit 1; fi
+          done
+          git rev-parse HEAD > "$out/source_commit.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ost43-actual-masters-evidence
+          path: build/qa/ost43-masters/
+          retention-days: 30

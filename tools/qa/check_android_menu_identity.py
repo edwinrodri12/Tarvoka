@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Recognize the certified Home and Settings headers at the fixed QA viewport.
 
-Masks are downsampled text-color silhouettes from run 49048222073, offline
-artifact 16648442957, cycle-01/resume.png and cycle-01/settings.png.
+Home and Settings title masks are from run 49048222073, offline artifact
+16648442957. Five-tab Settings masks are from run 49174311182, offline
+artifact 16702824791, cycle-01/settings.png (all three cycles agree).
 This is a visual regression gate, not OCR, gameplay or device certification.
 An intentional branding/layout change requires reviewed replacement masks.
 """
@@ -23,7 +24,8 @@ TEMPLATES = {
     ),
     'settings': (
         ('title', (14, 39, 389, 75), 'gold', (94, 9), '+IcjOJmAEBiRO+875z7N8sYAwGbF773jHMtsazwCA9sWCMQMW+2xuPAYD2xeI9wz7xzG48BgfbEcjBjPtnMy34EB/swyMDNjzMfJ5gwEefeI94AAAAAAAAAAYAAAAAAAAAAAAAADgAAAAA=='),
-        ('screen_tab', (229, 128, 354, 153), 'white', (31, 6), 'YkcAAOz+2RHd6bJzO9fk5N2p72AAAAAA'),
+        ('screen_tab', (172, 128, 297, 153), 'white', (31, 6), 'YkcAAOz+2RHd6bJzO9fk5N2p72AAAAAA'),
+        ('sound_tab', (1980, 128, 2106, 153), 'white', (31, 6), 'BEgYgB3b+8A0/9yAHd+7AO6/3AAAAAAA'),
     ),
 }
 
