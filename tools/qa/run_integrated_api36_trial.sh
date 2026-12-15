@@ -12,7 +12,7 @@ h="$(cd "$(dirname "$0")" && pwd)"
 run="$(cat "$d/build-run.txt")"
 head="$(cat "$d/build-head.txt")"
 [[ "$run" =~ ^[1-9][0-9]*$ && "$head" =~ ^[0-9a-f]{40}$ ]]
-args=("$mode" "$trial" --run "$d/run.json" --jobs "$d/jobs.json" --artifacts "$d/artifacts.json" --archive "$d/lab.zip" --build-run "$run" --build-head "$head" --legacy-root "$legacy" --out "$d/android")
+args=("$mode" "$trial" --run "$d/run.json" --jobs "$d/jobs.json" --artifacts "$d/artifacts.json" --archive "$d/lab.zip" --expected-admission "$d/input-admission.json" --build-run "$run" --build-head "$head" --legacy-root "$legacy" --out "$d/android")
 case "$mode" in
   collect)
     mkdir -p "$d/device"
