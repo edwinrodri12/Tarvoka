@@ -7,7 +7,7 @@ import unittest
 import warnings
 import zipfile
 
-from audit_android_studio_boundary import M04_COMPILED, inspect, resource_names
+from audit_android_studio_boundary import M04_COMPILED, export_resource_zip, inspect, resource_names
 
 
 class BoundaryFixtures(unittest.TestCase):
@@ -39,6 +39,20 @@ class BoundaryFixtures(unittest.TestCase):
                 self.assertIn("project.binary", names)
                 self.assertIn("scenes/Main.tscn.remap", names)
                 self.assertNotIn("AndroidManifest.xml", names)
+
+    def test_exact_apk_resource_zip_and_no_overwrite(self):
+        payloads = {"assets/scripts/ui/Main.gdc": b"GDSC\x00\xff", "assets/project.binary": bytes(range(256))}
+        apk = self.archive(self.pack(True), payloads)
+        names = inspect(apk, True)
+        destination = self.path.with_name("resources.zip")
+        export_resource_zip(apk, destination, names)
+        original = destination.read_bytes()
+        with zipfile.ZipFile(apk) as source, zipfile.ZipFile(destination) as result:
+            self.assertEqual(result.namelist(), names)
+            self.assertTrue(all(result.read(n) == source.read("assets/" + n) for n in names))
+        with self.assertRaisesRegex(ValueError, "already exists"):
+            export_resource_zip(apk, destination, names)
+        self.assertEqual(destination.read_bytes(), original)
 
     def test_forbidden_authoring_and_qa_resources(self):
         bad = ("scripts/ui/CombinedArtStudioWeb.gdc",

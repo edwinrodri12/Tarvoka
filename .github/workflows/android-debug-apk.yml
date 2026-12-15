@@ -28,7 +28,7 @@ permissions:
 
 jobs:
   export-android-debug:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
       GODOT_VERSION: "4.3"
@@ -218,6 +218,25 @@ jobs:
           fi
           python3 tools/audit_android_studio_boundary.py build/TARVOKA-debug.apk "${args[@]}"
 
+      - name: Stress compiled audio resources from actual APK on Linux
+        run: |
+          set -euo pipefail
+          if ! command -v xvfb-run >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y xvfb libgl1-mesa-dri
+          fi
+          standalone="$(mktemp -d)"
+          python3 tools/audit_android_studio_boundary.py build/TARVOKA-debug.apk --apk --resource-zip "$standalone/resources.zip"
+          cp tests/test_ost43_mix_stress.gd "$standalone/stress.gd"
+          out="$(realpath build)/TARVOKA-debug.audio-stress.log"
+          (
+            cd "$standalone"
+            export XDG_DATA_HOME="$(mktemp -d)"
+            timeout 120s xvfb-run -a -s '-screen 0 960x540x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --main-pack "$standalone/resources.zip" --rendering-method gl_compatibility --audio-driver Dummy --script "$standalone/stress.gd"
+          ) 2>&1 | tee "$out"
+          grep -F 'PASS OST43 STRESS:' "$out"
+          if grep -E 'SCRIPT ERROR:|ERROR:|ObjectDB instances leaked|resources still in use at exit' "$out"; then exit 1; fi
+
       - name: Verify manifest identity and create public build receipt
         shell: bash
         run: |
@@ -246,6 +265,8 @@ jobs:
           path: |
             build/TARVOKA-debug.identity.json
             build/TARVOKA-debug.sfx.json
+            build/TARVOKA-debug.ost43.json
+            build/TARVOKA-debug.audio-stress.log
           if-no-files-found: error
           retention-days: 14
 
