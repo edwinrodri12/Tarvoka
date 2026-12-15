@@ -7,6 +7,7 @@ on:
       - 'tools/music/verify_ost43.py'
       - 'tools/music/audit_ost43_loudness.py'
       - 'tests/test_ost43_masters.gd'
+      - 'tests/test_ost43_playback_catalog.gd'
       - '.github/workflows/ost43-masters.yml'
   workflow_dispatch:
 permissions:
@@ -38,7 +39,7 @@ jobs:
           export XDG_DATA_HOME="$(mktemp -d)"
           timeout 240s "$engine" --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
-          for suite in test_ost43_masters test_ost43 test_audio_foundation_v1 test_campaign_audio_v2; do
+          for suite in test_ost43_masters test_ost43 test_audio_foundation_v1 test_campaign_audio_v2 test_ost43_playback_catalog; do
             export XDG_DATA_HOME="$(mktemp -d)"
             timeout 180s "$engine" --headless --audio-driver Dummy --path . --script "res://tests/$suite.gd" 2>&1 | tee "$out/$suite.log"
             if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed|ObjectDB instances leaked|resources still in use at exit' "$out/$suite.log"; then exit 1; fi

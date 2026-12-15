@@ -174,6 +174,26 @@ func _run() -> void:
         for i in range(6):
             await process_frame
         check(live.context=="battle" and live.active_track in Catalog.FACTIONS,"real battle faction")
+        # Actual local turn transitions, isolated in the test profile only.
+        var tactical: Node=host.get("board") as Node
+        tactical.set("autosave_enabled",false)
+        tactical.set("ai_enabled",false)
+        var public_state: Dictionary=tactical.get("state")
+        public_state["visual_factions"]={"0":"union_verde","1":"dominio_turquesa"}
+        public_state["faction"]=0
+        tactical.set("state",public_state)
+        bridge.call("_sync_context")
+        check(live.base_track=="union_verde","hotseat first side")
+        tactical.call("finish_turn")
+        for i in range(6):
+            await process_frame
+        check(int(tactical.get("state")["faction"])==1 and live.base_track=="dominio_turquesa","actual hotseat turn selects second faction")
+        tactical.call("finish_turn")
+        for i in range(6):
+            await process_frame
+        check(int(tactical.get("state")["faction"])==0 and live.base_track=="union_verde","actual hotseat return restores first faction")
+        check(bridge.battle_track({"faction":1,"visual_factions":{"0":"union_verde","1":"dominio_turquesa"}},true)=="union_verde","AI turn does not restart player music")
+        check(bridge.battle_track({"faction":"bad"},false)=="alianza_norte","malformed side safe fallback")
     var prior: WeakRef=weakref(host) if host!=null else null
     for chapter in [1,23,31,50]:
         check(change_scene_to_file("res://scenes/CampaignChapter%02d.tscn"%chapter)==OK,"chapter scene")

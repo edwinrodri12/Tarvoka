@@ -9,6 +9,7 @@ var director: Director
 var board: Node
 var layout: Control
 var host_scene: Node
+var _context_queued: bool=false
 
 func _ready() -> void:
     call_deferred("_attach")
@@ -51,9 +52,20 @@ func _on_prologue_replay() -> void:
         director.replay_intro()
 
 func _queue_context() -> void:
+    # Visibility changes often arrive together when switching full-screen menus.
+    if _context_queued:
+        return
+    _context_queued=true
     call_deferred("_sync_context")
 
+static func battle_track(state: Dictionary,ai_enabled: bool) -> String:
+    # AI turns retain the human faction; local two-player turns use the public active side.
+    var side: Variant=state.get("faction",0)
+    var viewer: int=0 if ai_enabled or not side is int or side not in [0,1] else int(side)
+    return Catalog.faction(Identity.key_for(state,viewer))
+
 func _sync_context() -> void:
+    _context_queued=false
     if not is_instance_valid(director) or not is_instance_valid(layout) or not is_instance_valid(host_scene):
         return
     if not layout.visible:
@@ -72,8 +84,9 @@ func _sync_context() -> void:
         director.set_track(id,"menu")
         return
     var state: Dictionary=board.get("state")
-    director.set_track(Catalog.faction(Identity.key_for(state,0)),"battle")
     var winner: int=int(state.get("winner",-1))
+    if winner==-1 or director.context!="battle":
+        director.set_track(battle_track(state,bool(board.get("ai_enabled"))),"battle")
     if winner in [0,1] and _visible("results_panel"):
         var viewer: int=int(host_scene.call("_results_viewer"))
         director.show_result(winner==viewer)
