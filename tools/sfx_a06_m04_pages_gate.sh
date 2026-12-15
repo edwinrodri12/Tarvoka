@@ -60,9 +60,11 @@ case "${1:-}" in
     node "$d/check_a06_m04_audio_web.cjs" --replay | tee "$A06_M04_AUDIO_OUT/replay.log"
     grep -F "PASS independent A06/M04 Web destination replay: 56 raw windows" "$A06_M04_AUDIO_OUT/replay.log"
     cp "$A06_M04_MANIFEST" "$A06_M04_AUDIO_OUT/studio-version.json"
-    cp "$d/SHA256SUMS" "$A06_M04_AUDIO_OUT/checker-SHA256SUMS"
-    cp "$d"/*.cjs "$A06_M04_AUDIO_OUT/"
-    (cd "$A06_M04_AUDIO_OUT" && sha256sum *.json *.cjs *.log checker-SHA256SUMS > EVIDENCE-SHA256SUMS)
+    mkdir "$A06_M04_AUDIO_OUT/checker"
+    cp "$d"/*.cjs "$d"/*.gd "$d/source.txt" "$d/SHA256SUMS" "$A06_M04_AUDIO_OUT/checker/"
+    (cd "$A06_M04_AUDIO_OUT/checker" && sha256sum -c SHA256SUMS)
+    printf "source=%s\nbundle=%s\na06=%s\nm04=%s\n" "$EXPECTED_SOURCE" "$EXPECTED_BUNDLE" "$EXPECTED_A06_ADAPTER" "$EXPECTED_M04_CONTROLS" > "$A06_M04_AUDIO_OUT/expected.txt"
+    (cd "$A06_M04_AUDIO_OUT" && sha256sum *.json *.log expected.txt checker/* > EVIDENCE-SHA256SUMS && sha256sum -c EVIDENCE-SHA256SUMS)
     ;;
   *) echo "usage: bash $0 prepare <exact-source-checkout> | native | browser" >&2; exit 2;;
 esac
