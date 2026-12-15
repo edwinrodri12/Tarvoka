@@ -132,6 +132,9 @@ static func build(operation: String, data: Dictionary = {}) -> Dictionary:
             else:
                 path="/v1/invitations/"+data["id"]+"/"+operation
                 method="POST"
+        "rooms_recover":
+            if not data.is_empty(): return {}
+            path="/v1/rooms/active"
         "rooms_list":
             if not exact(data,["after"]) or (data["after"]!=null and not valid_uuid(data["after"])): return {}
             path="/v1/rooms"
