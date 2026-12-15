@@ -16,6 +16,8 @@ var _next := 0
 var _voice_serial:=0
 var _weather: AudioStreamPlayer
 var _weather_mode := ""
+# Weather has its own revision; changing it must not invalidate combat.
+var _weather_epoch: int=0
 var _weather_target := -60.0
 var _weather_nominal_db := -60.0
 var _environment_cue := ""
@@ -82,6 +84,8 @@ static func choose_voice(slots: Array[Dictionary], incoming: int) -> int:
     var oldest: int=0
     for i in range(slots.size()):
         var slot: Dictionary=slots[i]
+        if not bool(slot.get("available",true)):
+            continue
         if not bool(slot.get("playing",false)):
             return i
         var priority: int=int(slot.get("priority",0))
@@ -101,8 +105,8 @@ static func cue_bus(cue: String) -> String:
 # queue_free() retires a subtree only at frame end. Do not start a new
 # stream or delayed receipt during that interval, including when an
 # ancestor (rather than the mixer itself) is the queued node.
-static func tree_accepts_audio(node: Node) -> bool:
-    if not is_instance_valid(node) or not node.is_inside_tree():
+static func tree_accepts_audio(node: Variant) -> bool:
+    if typeof(node)!=TYPE_OBJECT or not is_instance_valid(node) or not node is Node or not node.is_inside_tree():
         return false
     var cursor: Node=node
     while cursor!=null:
@@ -111,12 +115,18 @@ static func tree_accepts_audio(node: Node) -> bool:
         cursor=cursor.get_parent()
     return true
 
+# The pool is indexed by stable handles. Retired children must not be
+# compacted/reused or treated as idle slots, even if the owner stays live.
+func _owns_live_voice(voice: Variant) -> bool:
+    return is_instance_valid(voice) and voice is AudioStreamPlayer and tree_accepts_audio(voice) and voice.get_parent()==self
+
 func play_cue(cue: String, gain: float=-12.0, seconds: float=0.0) -> Dictionary:
     if not tree_accepts_audio(self) or not enabled or not _active or _suspended or cue.is_empty() or _voices.is_empty():
         return {}
     if not Bank.SPECS.has(cue) or not is_finite(gain) or not is_finite(seconds):
         return {}
     var epoch: int=_scope_epoch
+    var weather_epoch: int=_weather_epoch
     var bus: String=cue_bus(cue)
     var was_muted: bool=Mixer.bus_muted(bus)
     var mute_generation: int=Mixer.mute_generation(bus)
@@ -126,14 +136,17 @@ func play_cue(cue: String, gain: float=-12.0, seconds: float=0.0) -> Dictionary:
         return {}
     if _scope_epoch!=epoch or not _active or not enabled or _suspended or DisplayServer.get_name()=="headless":
         return {}
-    if was_muted or Mixer.bus_muted(bus) or Mixer.mute_generation(bus)!=mute_generation:
+    if was_muted or Mixer.bus_muted(bus) or Mixer.mute_generation(bus)!=mute_generation or (cue=="thunder" and weather_epoch!=_weather_epoch):
         return {}
     # Free invalidated voices before priority selection, including a mute
     # transition between two native action callbacks in the same frame.
     _advance_voice_lifetimes(0.0)
     var slots: Array[Dictionary]=[]
     for voice in _voices:
-        slots.append({"playing":voice.playing,"priority":int(voice.get_meta("priority",0)),"serial":int(voice.get_meta("serial",0))})
+        if not _owns_live_voice(voice):
+            slots.append({"available":false})
+            continue
+        slots.append({"available":true,"playing":voice.playing,"priority":int(voice.get_meta("priority",0)),"serial":int(voice.get_meta("serial",0))})
     var priority: int=cue_priority(cue)
     var index: int=choose_voice(slots,priority)
     if index<0:
@@ -144,6 +157,8 @@ func play_cue(cue: String, gain: float=-12.0, seconds: float=0.0) -> Dictionary:
         return {}
     _next=(index+1)%MAX_VOICES
     var voice: AudioStreamPlayer=_voices[index]
+    if not _owns_live_voice(voice):
+        return {}
     voice.stop()
     _voice_serial+=1
     voice.set_meta("priority",priority)
@@ -171,10 +186,13 @@ func play_cue(cue: String, gain: float=-12.0, seconds: float=0.0) -> Dictionary:
     var handle: Dictionary={"index":index,"generation":generation}
     # A cue_started listener can mute/unmute the group or synchronously
     # reuse this slot. Retire only this handle; never stop the replacement.
-    if _scope_epoch!=epoch or not _active or not enabled or _suspended or Mixer.bus_muted(bus) or Mixer.mute_generation(bus)!=mute_generation:
+    if _scope_epoch!=epoch or not _active or not enabled or _suspended or Mixer.bus_muted(bus) or Mixer.mute_generation(bus)!=mute_generation or (cue=="thunder" and weather_epoch!=_weather_epoch):
         stop_cue(handle)
         return {}
-    if not is_instance_valid(voice) or not voice.playing or int(voice.get_meta("generation",-1))!=generation:
+    if not _owns_live_voice(voice):
+        stop_cue(handle)
+        return {}
+    if not voice.playing or int(voice.get_meta("generation",-1))!=generation:
         return {}
     return handle
 
@@ -194,7 +212,12 @@ func _advance_voice_lifetimes(delta: float) -> void:
     var fx_generation: int=Mixer.mute_generation(Mixer.SFX)
     var env_generation: int=Mixer.mute_generation(Mixer.AMBIENCE)
     for voice in _voices:
-        if not is_instance_valid(voice) or not voice.playing:
+        if not _owns_live_voice(voice):
+            if is_instance_valid(voice) and voice.playing:
+                voice.stop()
+                Mixer.release_voice(voice)
+            continue
+        if not voice.playing:
             continue
         var generation: int=fx_generation if voice.bus==Mixer.SFX else env_generation
         if (voice.bus==Mixer.SFX and effects_muted) or (voice.bus==Mixer.AMBIENCE and ambience_muted) or int(voice.get_meta("mute_generation",-1))!=generation:
@@ -237,11 +260,11 @@ func enqueue(cue: String, delay: float, gain: float=-14.0) -> void:
             return
         _pending.remove_at(victim)
     _pending_serial+=1
-    _pending.append({"cue":cue,"delay":maxf(0.0,delay),"gain":gain,"serial":_pending_serial,"bus":bus,"mute_generation":Mixer.mute_generation(bus)})
+    _pending.append({"cue":cue,"delay":maxf(0.0,delay),"gain":gain,"serial":_pending_serial,"bus":bus,"mute_generation":Mixer.mute_generation(bus),"weather_epoch":_weather_epoch})
 
 func _pending_audible(event: Dictionary) -> bool:
     var bus: String=str(event.get("bus",cue_bus(str(event.get("cue","")))))
-    return not Mixer.bus_muted(bus) and int(event.get("mute_generation",-1))==Mixer.mute_generation(bus)
+    return not Mixer.bus_muted(bus) and int(event.get("mute_generation",-1))==Mixer.mute_generation(bus) and (event.get("cue")!="thunder" or int(event.get("weather_epoch",-1))==_weather_epoch)
 
 func _discard_silenced_pending() -> void:
     for i in range(_pending.size()-1,-1,-1):
@@ -385,23 +408,30 @@ func set_weather(mode: String, active: bool, biome: String="temperate") -> void:
         return
     var was_active: bool=_active
     _active=active
-    if _weather==null:
-        return
     if not active or not enabled or _suspended:
-        if was_active or not _pending.is_empty() or _weather.playing:
+        if was_active or not _pending.is_empty() or (is_instance_valid(_weather) and _weather.playing):
             stop_all()
         _active=false
         return
     if mode!=_weather_mode:
+        _weather_epoch+=1
         # Do not carry an old rain thunder tail into a new climate. Do not
         # interrupt combat voices or fire bound to an actual wreck.
         if _weather_mode=="rain" and mode!="rain":
             for voice in _voices:
-                if voice.playing and voice.get_meta("cue","")=="thunder":
+                if _owns_live_voice(voice) and voice.playing and voice.get_meta("cue","")=="thunder":
                     voice.stop()
                     Mixer.release_voice(voice)
         _weather_mode=mode
         _thunder_clock=12.0
+        # Retire deferred thunder, including events from a previous storm.
+        # The epoch also guards events already extracted into a due batch.
+        for i in range(_pending.size()-1,-1,-1):
+            if _pending[i].get("cue")=="thunder":
+                _pending.remove_at(i)
+    if not _owns_live_voice(_weather):
+        _clear_ambience()
+        return
     var cue: String=ambience_for(mode,biome)
     if DisplayServer.get_name()=="headless":
         return
@@ -442,6 +472,9 @@ func _clear_ambience() -> void:
     _environment_gain=-60.0
 
 func _start_pending_ambience() -> void:
+    if not _owns_live_voice(_weather):
+        _clear_ambience()
+        return
     _weather.stop()
     Mixer.release_voice(_weather)
     _weather.stream=null
@@ -501,9 +534,12 @@ func _process(delta: float) -> void:
                     _warm_queue.remove_at(index)
                     Bank.clip(next_cue)
                     break
-    if is_instance_valid(_weather) and _weather.playing and (Mixer.bus_muted(Mixer.AMBIENCE) or _environment_generation!=Mixer.mute_generation(Mixer.AMBIENCE)):
+    if not _owns_live_voice(_weather):
         _clear_ambience()
-    if is_instance_valid(_weather) and _weather.playing:
+        return
+    if _weather.playing and (Mixer.bus_muted(Mixer.AMBIENCE) or _environment_generation!=Mixer.mute_generation(Mixer.AMBIENCE)):
+        _clear_ambience()
+    if _weather.playing:
         _weather_nominal_db=move_toward(_weather_nominal_db,_weather_target,delta*35.0)
         Mixer.update_voice_gain(_weather,_weather_nominal_db)
         if _environment_transition and _weather_nominal_db<=-59.9:
@@ -511,9 +547,12 @@ func _process(delta: float) -> void:
         if _weather_mode=="rain" and _environment_cue=="rain" and not _environment_transition:
             _thunder_clock-=delta
             if _thunder_clock<=0.0:
+                var storm_epoch: int=_weather_epoch
                 if not Mixer.bus_muted(Mixer.AMBIENCE):
                     play_cue("thunder",-24.0)
-                _thunder_clock=_weather_rng.randf_range(18.0,42.0)
+                # A synchronous listener can change climate or retire this owner.
+                if _weather_epoch==storm_epoch and _weather_mode=="rain":
+                    _thunder_clock=_weather_rng.randf_range(18.0,42.0)
 
 func _notification(what: int) -> void:
     if what==NOTIFICATION_APPLICATION_PAUSED:
@@ -527,6 +566,7 @@ func _notification(what: int) -> void:
 
 func stop_all() -> void:
     _scope_epoch+=1
+    _weather_epoch+=1
     _pending.clear()
     for voice in _voices:
         if is_instance_valid(voice):

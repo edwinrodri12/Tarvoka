@@ -13,8 +13,10 @@ case "${1:-}" in
       cp "$src/scripts/audio/$stem.gd" scripts/audio/
       cmp "$src/scripts/audio/$stem.gd" "scripts/audio/$stem.gd"
     done
-    (cd "$src" && sha256sum scripts/audio/Sfx{Bank,Profiles,Player,Mixer,RigClock,NativeLease}V1.gd) > /tmp/tarvoka-sfx-evidence/source-sha256.txt
+    (cd "$src" && sha256sum scripts/audio/Sfx{Bank,Profiles,Player,Mixer,RigClock,NativeLease}V1.gd scripts/ui/M08StudioControlsV1.gd tests/test_m08_shared_studio_v15.gd) > /tmp/tarvoka-sfx-evidence/source-sha256.txt
     sha256sum -c /tmp/tarvoka-sfx-evidence/source-sha256.txt
+    cp "$src/tests/test_sfx_m08_preview.gd" "$d/"
+    cmp "$src/tests/test_sfx_m08_preview.gd" "$d/test_sfx_m08_preview.gd"
     printf "%s\n" "$SFX_QA_SOURCE" > /tmp/tarvoka-sfx-evidence/source-commit.txt
     for f in test_sfx_shared_naval_studio.gd test_sfx_service_studio.gd test_sfx_naval_studio_pause.gd; do
       cp "$src/tests/$f" "/tmp/$f"
@@ -43,7 +45,7 @@ case "${1:-}" in
     cmp "$src/tools/check_m06_studio.cjs" /tmp/tarvoka-m06-browser/check_m06_studio.cjs
     grep -Fq "function pauseWindow(" /tmp/tarvoka-m06-browser/check_m06_studio.cjs
     sha256sum -c /tmp/tarvoka-m06-browser/tools.sha256
-    (cd "$d" && sha256sum *.cjs *.sh *.py source-inspector.gd > SHA256SUMS)
+    (cd "$d" && sha256sum *.cjs *.sh *.py *.gd > SHA256SUMS)
     EXPECTED_SOURCE="$SFX_QA_SOURCE" bash "$d/sfx_a06_m04_pages_gate.sh" prepare "$src"
     node "$d/check_a04_reconciled_audio_web.cjs" --self-test
     ;;
@@ -56,6 +58,18 @@ case "${1:-}" in
   native)
     (cd "$d" && sha256sum -c SHA256SUMS)
     bash "$d/shared_audio_pages_gate.sh" native
+    # Require the actual assembled host test with audio, not only visual proof.
+    sha256sum -c /tmp/tarvoka-sfx-evidence/source-sha256.txt
+    grep -Fx 'PASS M08 SHARED AUDIO: exact motor continuity, native tabs and role retirement, desktop/mobile, owner cleanup' build/qa/m08-shared/native.log
+    if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed|ObjectDB instances leaked|resources still in use' build/qa/m08-shared/native.log; then exit 1; fi
+    cp "$d/test_sfx_m08_preview.gd" tests/
+    cmp "$d/test_sfx_m08_preview.gd" tests/test_sfx_m08_preview.gd
+    export XDG_DATA_HOME="${RUNNER_TEMP:?private runner temp}/m08-composed-audio"
+    mkdir -p "$XDG_DATA_HOME"
+    timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_sfx_m08_preview.gd 2>&1 | tee /tmp/studio-pages-sfx-m08-preview.log
+    grep -Fx 'M08 preview SFX: checks=53 failures=0' /tmp/studio-pages-sfx-m08-preview.log
+    if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed|ObjectDB instances leaked|resources still in use' /tmp/studio-pages-sfx-m08-preview.log; then exit 1; fi
+    cp build/qa/m08-shared/native.log /tmp/tarvoka-sfx-evidence/m08-shared-native.log
     EXPECTED_SOURCE="$SFX_QA_SOURCE" bash "$d/sfx_a06_m04_pages_gate.sh" native
     ;;
   pack)

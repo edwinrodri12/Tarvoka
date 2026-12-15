@@ -1,6 +1,7 @@
 extends SceneTree
 const Art=preload("res://scripts/ui/M08SurfaceDroneV1.gd")
 const DroneControls=preload("res://scripts/ui/M08StudioControlsV1.gd")
+const Mixer=preload("res://scripts/audio/SfxMixerV1.gd")
 var failures:int=0
 var received:Array[Vector2i]=[]
 
@@ -79,10 +80,19 @@ func run()->void:
     check(panel.attach_model(replacement,7),"reattach after detach")
     panel.play_action("move")
     panel.advance_preview(.2)
+    # Keep the synchronous destruction assertion: changing to a pre-stop
+    # would hide a real owner exit failure. Only settle the actual mixer
+    # after the node is destroyed, as in test_sfx_m08_preview.
+    var retiring_player:WeakRef=weakref(panel._sfx)
     panel.free()
     check(not replacement.get_node("Estela").visible,"panel exit clears preview")
+    check(retiring_player.get_ref()==null,"panel exit frees owned audio player")
     original.free()
     replacement.free()
+    await process_frame
+    await process_frame
+    await create_timer(.35,true,false,true).timeout
+    check(Mixer.managed_voice_count()==0,"panel destruction releases all gain reservations")
     if failures==0:
         print("PASS M08 studio controls: selectors, touch targets, replacement, sink, impact, detach")
     quit(0 if failures==0 else 1)
