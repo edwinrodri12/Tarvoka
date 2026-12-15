@@ -30,11 +30,12 @@ jobs:
           GODOT=/tmp/Godot_v4.3-stable_linux.x86_64
           timeout 300s "$GODOT" --headless --path . --editor --import --quit 2>&1 | tee "$out/import.log"
           if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
-          for test in test_native_naval_catalog test_studio_model_inventory; do
+          for test in test_native_naval_catalog test_native_legacy_naval test_studio_model_inventory; do
             timeout 300s xvfb-run -a -s '-screen 0 1280x1280x24' env LIBGL_ALWAYS_SOFTWARE=1 "$GODOT" --path . --rendering-method gl_compatibility --audio-driver Dummy --script "res://tests/$test.gd" 2>&1 | tee "$out/$test.log"
             if grep -E 'SCRIPT ERROR:|Parse Error:|FAIL' "$out/$test.log"; then exit 1; fi
           done
           grep -F 'PASS native naval catalog:' "$out/test_native_naval_catalog.log"
+          grep -F 'PASS native M01 M05:' "$out/test_native_legacy_naval.log"
           grep -F 'PASS Studio inventory:' "$out/test_studio_model_inventory.log"
       - uses: actions/upload-artifact@v4
         if: always()

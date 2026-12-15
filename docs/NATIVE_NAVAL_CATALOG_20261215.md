@@ -22,3 +22,6 @@ public deployment and physical Android validation are still pending.
 M01/M05 animation controls and remaining infantry variants are separate
 tasks. Do not merge this candidate automatically or replace the public
 Studio composition with it.
+
+## M01 y M05
+Se amplía el catálogo nativo existente de estos dos roles, que registraban cero acciones en el run 49627214525. Se usan las fábricas, poses y daños ya implementados; no se tocan geometría, reglas ni publicador Web. Cada uno dispone de 14 acciones (navegación, radar, ataque, impactos, hundimiento, detener, dos LOD y cinco estados), selector de ocho facciones y estado de hundimiento conservado en reconstrucciones. Los controles web especializados se mantienen separados. Prueba nueva de estados, ciclo de vida y transición al Bastion; pendiente de CI. No sustituye las pruebas históricas de patrullero/destructor ni constituye aprobación artística.

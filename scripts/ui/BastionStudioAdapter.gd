@@ -2135,6 +2135,8 @@ func _studio_jump_details() -> void:
 # supported by the current native rig. Camera angles, LOD, material audits
 # and former revision buttons stay available on the separate Details tab.
 func _studio_animation_specs(role: String) -> Array[Dictionary]:
+    if _legacy_naval_enabled() and role in ["patrol","destroyer"]:
+        return [{"group":"NAVEGACIÓN NAVAL · INSPECCIÓN"},{"title":"Navegar","action":"native_ship_move"},{"title":"Radar y sensores","action":"native_ship_scan"},{"title":"Ataque","action":"native_ship_attack"},{"title":"Impacto ligero","action":"native_ship_hit_bullet"},{"title":"Impacto explosivo","action":"native_ship_hit_blast"},{"title":"Hundimiento","action":"native_ship_sink"},{"title":"Detener","action":"native_ship_stop"},{"group":"CALIDAD Y DAÑO VISUAL"},{"title":"LOD8 · Táctico","action":"native_ship_lod8"},{"title":"LOD13 · Inspección","action":"native_ship_lod13"},{"title":"D0 · Reparar","action":"native_ship_d0"},{"title":"D1 · Impactos","action":"native_ship_d1"},{"title":"D2 · Humo","action":"native_ship_d2"},{"title":"D3 · Incendio","action":"native_ship_d3"},{"title":"D4 · Hundido","action":"native_ship_d4"}]
     if role=="transport_heli":
         return [
             {"group":"A06 · TRANSPORTE AÉREO · ARTE EN REVISIÓN"},
@@ -2563,6 +2565,9 @@ func _studio_run_animation(action: String) -> void:
         return
     if not _studio_animation_specs(_role).any(
             func(entry: Dictionary)->bool: return str(entry.get("action",""))==action):
+        return
+    if _legacy_naval_active() and action.begins_with("native_ship_"):
+        _legacy_naval_action(action.trim_prefix("native_ship_"))
         return
     if _role=="transport_heli":
         _a06_action_serial+=1
@@ -4597,6 +4602,10 @@ func _a06_rebuild(lod:int,stage:int)->void:
     _update_details()
 
 func _studio_quick_action(kind: String) -> void:
+    if _legacy_naval_active():
+        var action:String="hit_blast" if kind=="hit_explosive" else "hit_bullet" if kind in ["hit","hit_bullet"] else "attack" if kind.begins_with("attack") else kind
+        _legacy_naval_action(action)
+        return
     if model_root==null or category_picker==null or category_picker.selected!=0:
         return
     if _role=="transport_heli":
@@ -4691,6 +4700,9 @@ func _studio_sfx_visibility_changed() -> void:
             P06Audio.stop(model_root)
 
 func _studio_quick_stop() -> void:
+    if _legacy_naval_active():
+        _legacy_naval_stop()
+        return
     _sfx_preview_cancel()
     if is_instance_valid(_studio_sfx_readout):
         _studio_sfx_readout.text="SFX · detenido"
@@ -7551,6 +7563,7 @@ func _stage_p06() -> int:
         "tarvoka_apc_v3_damage_stage",0)),0,4)
 
 func _display_role(role: String) -> void:
+    _legacy_naval_stop()
     _native_naval_leave()
     _sfx_preview_cancel()
     if _role=="apc" and is_instance_valid(model_root):
@@ -7682,6 +7695,10 @@ func _display_role(role: String) -> void:
         _g13_v53_set_reflections(false)
     if role=="transport_heli":_a06_acquire_camera()
     super._display_role(role)
+    if _legacy_naval_enabled() and role in ["patrol","destroyer"]:
+        _legacy_naval_phase=0.0
+        _legacy_naval_lod=13
+        _legacy_naval_rebuild(_faction,13,0,0.0)
     if role=="loitering":
         _yaw=A03_DEFAULT_YAW
         _a03_rebuild(_a03_lod)
@@ -7947,6 +7964,7 @@ func _display_role(role: String) -> void:
     _fighter_queue_web_report()
 
 func _switch_category(index: int) -> void:
+    _legacy_naval_stop()
     _native_naval_leave()
     _sfx_preview_cancel()
     if is_instance_valid(_studio_sfx_readout):
@@ -8018,6 +8036,10 @@ func _switch_category(index: int) -> void:
     _fighter_queue_web_report()
 
 func _on_faction(index: int) -> void:
+    if _legacy_naval_active():
+        if index>=0 and index<Factions.FACTIONS.size():
+            _legacy_naval_rebuild(index,_legacy_naval_lod,_legacy_naval_stage(),_legacy_naval_phase)
+        return
     if _role=="loitering":
         if _a03_control.repaint(index):
             _faction=index
@@ -8200,6 +8222,9 @@ func _on_damage(index: int) -> void:
     _set_damage(index)
 
 func _set_damage(stage: int) -> void:
+    if _legacy_naval_active():
+        _legacy_naval_set_stage(stage)
+        return
     _sfx_preview_cancel()
     if InfantryV1.supports(_role):
         _infantry_retire_tween()
@@ -8738,6 +8763,9 @@ func _play(kind: String) -> void:
         P06Audio.play(model_root)
 
 func _stop_animation() -> void:
+    if _legacy_naval_active():
+        _legacy_naval_stop()
+        return
     if _role=="loitering":
         _sfx_preview_cancel()
         _animation=""
@@ -8783,6 +8811,10 @@ func _stop_animation() -> void:
 
 func _process(delta: float) -> void:
     super._process(delta)
+    if _legacy_naval_active() and is_finite(delta) and delta>0.0:
+        _legacy_naval_ambient=fposmod(_legacy_naval_ambient+delta*0.65,1.0)
+        if _role=="patrol":P06Models.animate_patrol_damage(model_root,_legacy_naval_ambient)
+        else:P06Models.animate_destroyer_damage(model_root,_legacy_naval_ambient)
     if _role=="loitering" and A03PreviewArt.has_model(model_root):
         if not model_root.is_visible_in_tree() and _studio_sfx_epoch>=0:
             _sfx_preview_cancel()
@@ -8944,6 +8976,10 @@ func _process(delta: float) -> void:
         _update_details()
 
 func _update_details() -> void:
+    if _legacy_naval_active() and detail_label!=null and status_label!=null:
+        detail_label.text="%s · V%s · LOD%d · D%d/4"%[_legacy_naval_label(),str(model_root.get_meta("patrol_art_revision" if _role=="patrol" else "destroyer_art_revision","?")),_legacy_naval_lod,_legacy_naval_stage()]
+        status_label.text="Inspección naval · acciones exclusivamente visuales"
+        return
     if _native_naval_camera_owned and is_instance_valid(model_root):
         detail_label.text="%s · LOD%d · %d mallas"%[_native_naval_caption(_role,model_root),int(model_root.get_meta("native_naval_lod",13)),P06Models.inspect_meshes(model_root)]
         status_label.text="Inspección naval · acciones y daños exclusivamente visuales"
@@ -10963,7 +10999,11 @@ func _native_naval_sync()->void:
         if panel.visible and not show_panel:
             panel.call("stop")
         panel.visible=show_panel
-    _native_naval_water.visible=active
+    _native_naval_water.visible=active or _legacy_naval_active()
+    if _legacy_naval_active():
+        studio_overview_label.text=_legacy_naval_label()
+        faction_picker.visible=true
+        damage_picker.visible=true
     if active:
         studio_animation_panel.hide()
         faction_picker.hide()
@@ -10983,3 +11023,115 @@ func _native_naval_leave()->void:
     camera.size=_native_naval_saved_size
     _native_naval_points=PackedVector3Array()
     _native_naval_camera_owned=false
+
+
+# Reuse the existing native patrol/destroyer factory and pose APIs. The
+# published derived host retains its more extensive original custom controls.
+var _legacy_naval_tween:Tween
+var _legacy_naval_lod:int=13
+var _legacy_naval_phase:float=0.0
+var _legacy_naval_ambient:float=0.0
+
+func _legacy_naval_enabled()->bool:
+    return not OS.has_feature("web") and get_script().resource_path=="res://scripts/ui/BastionStudioAdapter.gd"
+
+func _legacy_naval_active()->bool:
+    return _legacy_naval_enabled() and _role in ["patrol","destroyer"] and is_instance_valid(model_root) and category_picker!=null and category_picker.selected==0
+
+func _legacy_naval_label()->String:
+    return "M01 · Patrullero" if _role=="patrol" else "M05 · Destructor"
+
+func _legacy_naval_stage()->int:
+    if not is_instance_valid(model_root):return 0
+    return int(model_root.get_meta("patrol_damage" if _role=="patrol" else "destroyer_damage_stage",0))
+
+func _legacy_naval_damage(actor:Node3D,stage:int,phase:float)->bool:
+    return P06Models.set_patrol_damage(actor,stage,phase) if _role=="patrol" else P06Models.set_destroyer_damage(actor,stage,phase)
+
+func _legacy_naval_stop()->void:
+    if _legacy_naval_tween!=null and _legacy_naval_tween.is_valid():_legacy_naval_tween.kill()
+    _legacy_naval_tween=null
+    if not _legacy_naval_active():return
+    _sfx_preview_cancel()
+    if _legacy_naval_stage()<4:P06Models.restore_model_pose(_role,model_root)
+
+func _legacy_naval_rebuild(faction:int,lod:int,stage:int,phase:float)->bool:
+    if not _legacy_naval_active() or faction<0 or faction>=Factions.FACTIONS.size() or lod not in [8,13]:return false
+    var next:Node3D=P06Models.build(_role,faction,true,lod)
+    if not is_instance_valid(next):return false
+    if not _legacy_naval_damage(next,stage,phase):
+        next.free()
+        return false
+    _legacy_naval_stop()
+    preview.add_child(next)
+    next.rotation_degrees.y=_yaw
+    var prior:Node3D=model_root
+    model_root=next
+    if is_instance_valid(prior):
+        preview.remove_child(prior)
+        prior.queue_free()
+    _faction=faction
+    _legacy_naval_lod=lod
+    _legacy_naval_phase=phase
+    _legacy_naval_ambient=0.0
+    faction_picker.select(faction)
+    faction_picker.show()
+    damage_picker.select(stage)
+    damage_picker.show()
+    var index:int=P06Models.ROLES.find(_role)
+    role_picker.set_item_text(index,"%s · V%s"%[_legacy_naval_label(),str(next.get_meta("patrol_art_revision" if _role=="patrol" else "destroyer_art_revision","?"))])
+    _update_camera()
+    _update_details()
+    return true
+
+func _legacy_naval_set_stage(stage:int)->void:
+    if not _legacy_naval_active() or stage<0 or stage>4:return
+    _legacy_naval_stop()
+    _legacy_naval_phase=0.5 if stage==4 else 0.0
+    _legacy_naval_ambient=0.0
+    if _legacy_naval_damage(model_root,stage,_legacy_naval_phase):
+        damage_picker.select(stage)
+        _update_details()
+
+func _legacy_naval_action(action:String)->void:
+    if not _legacy_naval_active():return
+    if action in ["lod8","lod13"]:
+        _legacy_naval_rebuild(_faction,int(action.trim_prefix("lod")),_legacy_naval_stage(),_legacy_naval_phase)
+        return
+    if action in ["d0","d1","d2","d3","d4"]:
+        _legacy_naval_set_stage(int(action.right(1)))
+        return
+    if action=="stop":
+        _legacy_naval_stop()
+        return
+    if action not in ["move","attack","scan","hit_bullet","hit_blast","sink"]:return
+    if action!="sink" and (_legacy_naval_stage()==4 or (_role=="destroyer" and _legacy_naval_stage()>=3)):
+        status_label.text="Repara el modelo antes de iniciar otra animación."
+        return
+    _legacy_naval_stop()
+    var actor:Node3D=model_root
+    if action=="sink":
+        _legacy_naval_phase=0.0
+        _legacy_naval_damage(actor,4,0.0)
+        damage_picker.select(4)
+    var duration:float=2.5 if action=="sink" and _role=="patrol" else 2.7 if action=="sink" else 1.5
+    var pose_kind:String="idle" if action=="scan" else "hit" if _role=="patrol" and action in ["hit_bullet","hit_blast"] else action
+    var audio_kind:String="idle" if action=="scan" else action
+    _sfx_preview_begin(_role,audio_kind,duration)
+    if action=="sink":
+        _sfx_preview_bind_fire("Fuego" if _role=="patrol" else "Fuego_0",0.0)
+        _sfx_preview_fire_tick(0.0)
+    _legacy_naval_tween=create_tween()
+    _legacy_naval_tween.tween_method(func(t:float):
+        if not _legacy_naval_active() or model_root!=actor:return
+        var ok:bool=false
+        if action=="sink":
+            _legacy_naval_phase=t
+            ok=_legacy_naval_damage(actor,4,t)
+            if t>=0.5:_sfx_preview_clear_fire()
+        else:ok=P06Models.pose_model(_role,actor,pose_kind,t)
+        if ok:_sfx_preview_tick(t),0.0,1.0,duration)
+    _legacy_naval_tween.finished.connect(func():
+        if _legacy_naval_active() and model_root==actor:
+            if action!="sink":P06Models.restore_model_pose(_role,actor)
+            _update_details())
