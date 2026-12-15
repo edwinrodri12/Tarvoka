@@ -94,7 +94,17 @@ func _run() -> void:
         screen.board.use_native_3d = true
         screen.board._sync_native()
         var native: Control = screen.board.native_board
-        assert(native.visible and native.mission_props.get_meta("mission_prop_count")==initial["rubble"].size())
+        # Rubble is immutable scenario geometry in the public projection,
+        # not a serialized key in the authoritative mission checkpoint.
+        var expected_rubble: Array = Mission.observed(initial)["rubble"]
+        assert(expected_rubble==[Vector2i(5,3),Vector2i(5,4)])
+        assert(native.visible and is_instance_valid(native.mission_props))
+        assert(native.mission_props.get_meta("mission_prop_count")==expected_rubble.size())
+        var rendered_rubble := 0
+        for prop in native.mission_props.get_children():
+            if prop.get_meta("mission_prop_kind","")=="rubble":
+                rendered_rubble += 1
+        assert(rendered_rubble==expected_rubble.size())
         for prop in native.mission_props.get_children():
             if prop.has_meta("mission_prop_kind"):
                 assert(prop.get_meta("visual_only") and not prop.has_meta("faction"))

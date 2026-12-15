@@ -54,6 +54,7 @@ jobs:
             --renderer gl_compatibility --timeout 120 \
             --require-receipt tests/test_playable_campaign_ui.gd 'PASS C01 save isolation: foreign chapters and invalid namespaces rejected' \
             --require-receipt tests/test_playable_campaign_ui.gd 'PASS C01 radio history: read-only transcript, resume, terminal history and reset' \
+            --require-receipt tests/test_playable_campaign_ui.gd 'PASS C01 guarded restart: failed save, unreadable checkpoint, stale confirmation and safe resume' \
             tests/test_playable_campaign_ui.gd 2>&1 | tee /tmp/c01-playable.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/c01-playable.log; then
             echo 'Playable campaign integration failed'; exit 1
