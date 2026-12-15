@@ -148,7 +148,7 @@ function audit(source){
  const mainSeat=hullX(span(sleeve,1)[1],sleeve.p[2],mountHull)-Math.abs(sleeve.p[0]-Number(mount[2]));
  const noseSeat=hullX(span(noseSleeve,1)[1],noseSleeve.p[2],heroHull)-noseSleeve.r;
  assert(mainSeat>0&&noseSeat>0,"gear seated in original aircraft shell");
- const noseWheel=source.match(/_wheel\(body,"NoseWheel_%d"%side,([0-9.]+),([0-9.]+),Vector3\(float\(side\)\*([0-9.]+),([0-9.]+),(-?[0-9.]+)\),rubber,lod,sides\)/);
+ const noseWheel=source.match(/_wheel\(body,"NoseWheel_%d"%side,([0-9.]+),([0-9.]+),Vector3\(float\(side\)\*([0-9.]+),([0-9.]+),(-?[0-9.]+)\),tire,lod,sides\)/);
  assert(noseWheel,"original nose wheel");
  const [wr,ww,wx,wy,wz]=noseWheel.slice(1).map(Number),wheelSpan=[wx-ww/2,wx+ww/2];
  const hubOverlap=overlap(span(noseHub,0),wheelSpan),axleOverlap=overlap(span(axle,0),span(noseHub,0));
@@ -176,7 +176,51 @@ function audit(source){
  const added=2*(2*4*8-4*16)+(2*4*8-4*16)+3*4*8+(hubTriangles.length-4*16)+4*8+4*12;
  assert(added===176&&priorEstimate+added<=5800,"bounded premium estimated inventory");
  const premium={main_stage_overlap:mainOverlap,nose_stage_overlap:noseOverlap,main_mount_seating:mainSeat,nose_mount_seating:noseSeat,hub_overlap:hubOverlap,axle_overlap:axleOverlap,rotor_cap_overlap:capOverlap,added_triangles_estimate:added,hero_triangles_estimate:priorEstimate+added};
- return {premium,topology,hero_hatch_panels:4,radome_triangles:radome.length,radome_aft_seating:aftSeat,hero_hardware:heroHardware.length,ramp_samples:10001,min_clearance:min,peak_clearance:peak,engine_lip_depth:L[2][0]-L[4][0],rotor_clearance:rotorClearance};
+ // Independently reconstruct the hero tire mapping from the source's exact
+ // profile and UV parameters. Native tests still check the real Mesh arrays.
+ const tireFunction=source.slice(source.indexOf("static func _hero_tire_mesh("),source.indexOf("static func _enamel("));
+ const wheelFunction=source.slice(source.indexOf("static func _wheel("),source.indexOf("static func build("));
+ assert(tireFunction.includes("arrays[Mesh.ARRAY_TEX_UV]=uv")&&tireFunction.includes("result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)")&&!/arrays\[Mesh\.ARRAY_(VERTEX|NORMAL)\]\s*=/.test(tireFunction),"UV-only mesh copy");
+ assert(tireFunction.includes("if hi-lo>0.5 and angle[j]<0.5:angle[j]+=1.0")&&tireFunction.includes("total/float(maxi(1,count))"),"periodic seam unwrap and cap center");
+ assert(wheelFunction.includes("if lod==13:profile=_hero_tire_mesh(profile,radius,width)")&&source.includes("var tire:=rubber\n    if lod==13:")&&source.includes("tire.texture_repeat=true"),"hero-only repeat mapping");
+ const vMatch=tireFunction.match(/var v:float=0\.5\+([\d.]+)\*p\.z\/half/);
+ const capMatch=tireFunction.match(/v=0\.5\+signf\(p\.z\)\*\(([\d.]+)\+([\d.]+)\*\(1\.0-clampf\(radial\[j\]\/\(radius\*([\d.]+)\),0\.0,1\.0\)\)\)/);
+ const profileMatch=wheelFunction.match(/Vector4\(-half,0\.0,radius\*([\d.]+),radius\*[\d.]+\)[\s\S]*?Vector4\(-half\*([\d.]+),0\.0,radius,radius\)/);
+ assert(vMatch&&capMatch&&profileMatch,"source UV and bevel coefficients");
+ const sideScale=Number(vMatch[1]),[capScale,wallScale,capRad]=capMatch.slice(1).map(Number),[bevel,shoulder]=profileMatch.slice(1).map(Number);
+ assert(capScale===sideScale&&capRad===bevel&&wallScale>0&&capScale+wallScale<0.5,"continuous tread to cap mapping");
+ const tireStats=[];
+ for(const [radius,width] of [[.19,.16],[wr,ww]]){
+  const h=width*.5,tri=loft([[-h,0,radius*bevel,radius*bevel],[-h*shoulder,0,radius,radius],[h*shoulder,0,radius,radius],[h,0,radius*bevel,radius*bevel]],12,1,0);
+  watertight(tri);
+  let largest=0,minV=1,maxV=0,wrapped=0,wall=0;
+  for(const points of tri){
+   const rad=points.map(p=>Math.hypot(p[0],p[1]));
+   let angle=points.map((p,i)=>rad[i]>1e-6?((Math.atan2(p[1],p[0])/(2*Math.PI)%1)+1)%1:0);
+   const noncenter=angle.filter((v,i)=>rad[i]>1e-6);
+   if(Math.max(...noncenter)-Math.min(...noncenter)>.5)angle=angle.map((v,i)=>rad[i]>1e-6&&v<.5?v+1:v);
+   const valid=angle.filter((v,i)=>rad[i]>1e-6),average=valid.reduce((x,y)=>x+y,0)/valid.length;
+   angle=angle.map((v,i)=>rad[i]>1e-6?v:average);
+   const cap=points.every(p=>Math.abs(p[2]-points[0][2])<1e-8);
+   const coords=points.map((p,i)=>[angle[i],cap?.5+Math.sign(p[2])*(capScale+wallScale*(1-Math.max(0,Math.min(1,rad[i]/(radius*capRad))))):.5+sideScale*p[2]/h]);
+   const stretch=Math.max(...angle)-Math.min(...angle);
+   assert(stretch<.084,"no seam crossing interpolation");
+   largest=Math.max(largest,stretch);
+   for(let i=0;i<3;i++){
+    const [u,v]=coords[i];assert(Number.isFinite(u)&&Number.isFinite(v)&&v>=.019&&v<=.981,"bounded tire coordinates");
+    if(u>=1)wrapped++;
+    if(rad[i]<=1e-6){wall++;assert(Math.abs(v-(points[i][2]<0?.02:.98))<1e-8,"sidewall center coverage");}
+    minV=Math.min(minV,v);maxV=Math.max(maxV,v);
+   }
+  }
+  assert(wrapped>0&&wall===24&&tri.length===96,"complete original wheel stream");
+  tireStats.push({radius,width,triangles:tri.length,uv_vertices:tri.length*3,wrapped_vertices:wrapped,max_u_span:largest,v_range:[minV,maxV]});
+ }
+ const finish=source.slice(source.indexOf("static func _prepare_tire_finish"),source.indexOf("static func _hero_tire_mesh"));
+ assert((finish.match(/Image.create\(128,64,false,Image.FORMAT_RGB8\)/g)||[]).length===2&&finish.includes("posmod(x+floori(float(distance)*0.5),16)")&&finish.includes("albedo.generate_mipmaps()")&&finish.includes("roughness.generate_mipmaps()"),"opaque periodic finish with mipmaps");
+ assert(finish.includes("tone=0.105")&&finish.includes("rough=0.98")&&finish.includes("tone=0.22")&&finish.includes("rough=0.91"),"separate groove and tread roughness");
+ const tireFinish={profiles:tireStats,added_triangles:0,atlas_dimensions:[128,64],maps:2,source_reconstruction_only:true};
+ return {premium,tireFinish,topology,hero_hatch_panels:4,radome_triangles:radome.length,radome_aft_seating:aftSeat,hero_hardware:heroHardware.length,ramp_samples:10001,min_clearance:min,peak_clearance:peak,engine_lip_depth:L[2][0]-L[4][0],rotor_clearance:rotorClearance};
 }
 function selfTest(source){
  const cases=[
@@ -186,7 +230,11 @@ function selfTest(source){
  ["loose retainer","Vector3(0,0.040,-0.30),trim","Vector3(0,0.20,-0.30),trim"],
  ["missing retainer",'"GripRetainer"','"MissingRetainer"'],
  ["wrong sleeve material","0.443,0.43),trim,8","0.443,0.43),steel,8"],
- ["detached coaxial gear","s*0.76,0.443,0.43),trim,8","s*1.20,0.443,0.43),trim,8"]
+ ["detached coaxial gear","s*0.76,0.443,0.43),trim,8","s*1.20,0.443,0.43),trim,8"],
+ ["broken seam","if hi-lo>0.5 and angle[j]<0.5:angle[j]+=1.0","if hi-lo>0.5 and angle[j]<0.5:angle[j]+=0.0"],
+ ["UV cap discontinuity","0.31+0.17*(1.0-clampf","0.21+0.17*(1.0-clampf"],
+ ["tire leaks into tactical tier","if lod==13:profile=_hero_tire_mesh","if lod>=8:profile=_hero_tire_mesh"],
+ ["wrong atlas dimensions","Image.create(128,64,false,Image.FORMAT_RGB8)\n    var roughness","Image.create(256,64,false,Image.FORMAT_RGB8)\n    var roughness"]
  ];
  const results=[];
  for(const [label,before,after] of cases){
