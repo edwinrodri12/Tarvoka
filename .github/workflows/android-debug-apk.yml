@@ -23,6 +23,17 @@ on:
       - "tests/**"
   workflow_dispatch:
   workflow_call:
+    inputs:
+      source_commit:
+        description: Exact candidate commit; empty uses caller SHA
+        type: string
+        required: false
+        default: ""
+      source_tree:
+        description: Exact tree; required when source_commit is specified
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -37,7 +48,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.source_commit || github.sha }}
           persist-credentials: false
+
+      - name: Bind exact Android build source
+        shell: bash
+        env:
+          EXPECTED_SOURCE: ${{ inputs.source_commit || '' }}
+          EXPECTED_TREE: ${{ inputs.source_tree || '' }}
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          tree="$(git rev-parse HEAD^{tree})"
+          if [[ -n "$EXPECTED_SOURCE" || -n "$EXPECTED_TREE" ]]; then
+            [[ "$EXPECTED_SOURCE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_TREE" =~ ^[0-9a-f]{40}$ ]]
+            test "$actual" = "$EXPECTED_SOURCE"
+            test "$tree" = "$EXPECTED_TREE"
+          fi
+          mkdir -p build
+          printf '{"source_commit":"%s","source_tree":"%s"}\n' "$actual" "$tree" > build/TARVOKA-debug.source.json
+          test -z "$(git status --porcelain --untracked-files=no)"
+          cat build/TARVOKA-debug.source.json
 
       - name: Verify public Android identity parser fixtures
         run: python3 tools/test_verify_android_debug_identity.py
@@ -256,6 +287,7 @@ jobs:
             build/TARVOKA-debug.sfx.json
             build/TARVOKA-debug.ost43-source.json
             build/TARVOKA-debug.ost43.json
+            build/TARVOKA-debug.source.json
           if-no-files-found: error
           retention-days: 14
 
