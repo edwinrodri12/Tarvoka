@@ -1,0 +1,256 @@
+name: TARVOKA A04 native UCAV art candidate
+on:
+  push:
+    branches: ['art/a04-*']
+    paths:
+      - 'scripts/ui/A04*.gd'
+      - 'scripts/ui/UnitModels3D.gd'
+      - 'scripts/ui/BastionStudioAdapter.gd'
+      - 'scripts/ui/BattleTerrain3D.gd'
+      - 'scripts/ui/Battle3DMapView.gd'
+      - 'tests/test_a04*.gd'
+      - '.github/workflows/a04-native-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+# Only supersede runs of this A04 workflow on the same branch.
+concurrency:
+  group: a04-native-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    # Independent gates can each reach their script timeout; leave room for import and upload.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot 4.3 and Mesa
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Import project with Godot 4.3
+        id: project_import
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/a04-v1
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee build/qa/a04-v1/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/a04-v1/import.log; then exit 1; fi
+      - name: Render actual A04 native meshes
+        id: native_meshes
+        if: ${{ !cancelled() && steps.project_import.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a04_combat_drone_v1.gd 2>&1 | tee build/qa/a04-v1/native.log
+          grep -F 'PASS A04 NATIVE V1' build/qa/a04-v1/native.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/a04-v1/native.log; then exit 1; fi
+      - name: Verify inspection playback identity and isolated repaint
+        if: ${{ !cancelled() && steps.project_import.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          timeout 180s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a04_inspection_playback_v1.gd 2>&1 | tee build/qa/a04-v1/playback.log
+          grep -F 'PASS A04 INSPECTION PLAYBACK' build/qa/a04-v1/playback.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/a04-v1/playback.log; then exit 1; fi
+      - name: Verify shared native Studio and tactical map factory
+        id: shared_studio
+        if: ${{ !cancelled() && steps.project_import.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a04_shared_studio_tactical.gd 2>&1 | tee build/qa/a04-v1/shared.log
+          grep -F 'PASS A04 SHARED STUDIO AND TACTICAL FACTORY' build/qa/a04-v1/shared.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/a04-v1/shared.log; then exit 1; fi
+      - name: Verify confirmed public A04 actions and live map
+        if: ${{ !cancelled() && steps.project_import.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a04_confirmed_actions.gd 2>&1 | tee build/qa/a04-v1/confirmed.log
+          grep -F 'PASS A04 CONFIRMED PUBLIC ACTIONS AND LIVE MAP' build/qa/a04-v1/confirmed.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/a04-v1/confirmed.log; then exit 1; fi
+      - name: Verify frame identities, real visible motion and exact restoration
+        if: ${{ !cancelled() && steps.native_meshes.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib,json,subprocess
+          from pathlib import Path
+          from PIL import Image,ImageChops
+          p=Path('build/qa/a04-v1')
+          r=json.loads((p/'receipt.json').read_text())
+          assert r['source_commit']==subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
+          assert r['revision']=='1.4.0' and r['failures']==0
+          assert len(r['variants'])==27
+          assert {(v['lod'],v['faction']) for v in r['variants']}=={(l,f) for l in (6,8,13) for f in range(-1,8)}
+          assert all(v['triangles']=={6:520,8:640,13:888}[v['lod']] and v['detail_triangles']==(1392 if v['lod']==13 else 0) for v in r['variants'])
+          expected={'front_quarter','rear_quarter','port','starboard','top','bottom','move','impact','attack','restored','impact_late','damage_3_late','wreck_late'}|{f'damage_{d}' for d in range(1,5)}|{f'faction_{f}' for f in range(8)}
+          assert set(r['frames'])=={x+'.png' for x in expected}=={x.name for x in p.glob('*.png')}
+          def image(name):
+              with Image.open(p/(name+'.png')) as im:
+                  assert im.format=='PNG' and im.size==(960,720)
+                  rgba=im.convert('RGBA')
+                  assert rgba.getchannel('A').getextrema()==(255,255)
+                  assert len(rgba.convert('RGB').resize((160,120)).quantize(colors=64).getcolors())>=8
+                  return rgba.convert('RGB')
+          frames={name:hashlib.sha256((p/(name+'.png')).read_bytes()).hexdigest() for name in sorted(expected)}
+          for name in expected:
+              image(name)
+          original=image('front_quarter')
+          assert original.tobytes()==image('restored').tobytes(),'pose did not restore exact raster'
+          for name in ('move','impact','attack','damage_1','damage_2','damage_3','damage_4'):
+              assert sum(max(v)>=12 for v in ImageChops.difference(original,image(name)).getdata())>=35,name
+          for a,b in zip(['front_quarter','damage_1','damage_2','damage_3'],['damage_1','damage_2','damage_3','damage_4']):
+              assert sum(max(v)>=12 for v in ImageChops.difference(image(a),image(b)).getdata())>=35,(a,b)
+          for a,b in [('impact','impact_late'),('damage_3','damage_3_late'),('damage_4','wreck_late')]:
+              assert sum(max(v)>=12 for v in ImageChops.difference(image(a),image(b)).getdata())>=35,(a,b)
+          assert len({frames[f'faction_{f}'] for f in range(8)})==8
+          from itertools import combinations
+          from PIL import ImageDraw
+          factions=[image(f'faction_{f}') for f in range(8)]
+          pairs={}
+          for a,b in combinations(range(8),2):
+              count=sum(max(v)>=12 for v in ImageChops.difference(factions[a],factions[b]).getdata())
+              assert count>=35,f'factions {a}/{b}: only {count} visibly different pixels'
+              pairs[f'{a}-{b}']=count
+          r['faction_pair_changed_pixels']=pairs
+          def sheet(entries, output, cols=3):
+              tw,th=320,240
+              label_h=22
+              rows=(len(entries)+cols-1)//cols
+              canvas=Image.new('RGB',(cols*tw,rows*(th+label_h)),(25,32,40))
+              draw=ImageDraw.Draw(canvas)
+              for i,(label,im) in enumerate(entries):
+                  tile=im.copy()
+                  tile.thumbnail((tw,th),getattr(Image,'Resampling',Image).LANCZOS)
+                  x,y=(i%cols)*tw,(i//cols)*(th+label_h)
+                  canvas.paste(tile,(x+(tw-tile.width)//2,y+(th-tile.height)//2))
+                  draw.text((x+8,y+th+4),label,fill=(240,240,240))
+              canvas.save(output)
+          review=p/'review'
+          review.mkdir(exist_ok=True)
+          groups={
+              'angles':['front_quarter','rear_quarter','port','starboard','top','bottom'],
+              'actions_damage':['front_quarter','move','attack','impact','impact_late','damage_1','damage_2','damage_3','damage_3_late','damage_4','wreck_late','restored'],
+              'factions':[f'faction_{f}' for f in range(8)],
+          }
+          for name,labels in groups.items():
+              sheet([(label,image(label)) for label in labels],review/(name+'.png'),4 if name=='factions' else 3)
+          # Persist the verified native evidence BEFORE checking Studio.
+          # Missing Studio frames still fail the job, but do not erase this
+          # independent receipt or label unverified Studio evidence as valid.
+          r['png_sha256']=frames
+          r['native_raster_verified']=True
+          r['studio_raster_verified']=False
+          r['review_png_sha256']={name:hashlib.sha256((review/name).read_bytes()).hexdigest() for name in ['angles.png','actions_damage.png','factions.png']}
+          (p/'receipt.json').write_text(json.dumps(r,indent=2)+'\n')
+          print('PASS A04 native raster evidence:',len(frames),'PNG')
+          studio=p/'studio'
+          studio_frames={}
+          for w,h in [(960,720),(530,390),(350,600)]:
+              rasters=[]
+              for pose in ('rest','damage'):
+                  name=f'{w}x{h}_{pose}.png'
+                  file=studio/name
+                  with Image.open(file) as im:
+                      assert im.format=='PNG' and im.size==(w,h)
+                      rgb=im.convert('RGB')
+                      assert len(rgb.resize((160,120)).quantize(colors=64).getcolors())>=8
+                      rasters.append(rgb)
+                  studio_frames[name]=hashlib.sha256(file.read_bytes()).hexdigest()
+              assert sum(max(v)>=12 for v in ImageChops.difference(*rasters).getdata())>=35,(w,h)
+          assert set(studio_frames)=={x.name for x in studio.glob('*.png')}
+          studio_entries=[]
+          for name in sorted(studio_frames):
+              with Image.open(studio/name) as im:
+                  studio_entries.append((name,im.convert('RGB')))
+          sheet(studio_entries,review/'studio.png')
+          r['review_png_sha256']={name:hashlib.sha256((review/name).read_bytes()).hexdigest() for name in ['angles.png','actions_damage.png','factions.png','studio.png']}
+          r['studio_png_sha256']=studio_frames
+          fall=studio/'fall'
+          fall_frames={}
+          fall_images=[]
+          for phase in (0,50,100):
+              name=f'fall_{phase}.png'
+              file=fall/name
+              with Image.open(file) as im:
+                  assert im.format=='PNG' and im.size==(960,720)
+                  rgb=im.convert('RGB')
+                  assert len(rgb.resize((160,120)).quantize(colors=64).getcolors())>=8
+                  fall_images.append(rgb)
+              fall_frames[name]=hashlib.sha256(file.read_bytes()).hexdigest()
+          assert set(fall_frames)=={x.name for x in fall.glob('*.png')}
+          for a,b in combinations(range(3),2):
+              assert sum(max(v)>=12 for v in ImageChops.difference(fall_images[a],fall_images[b]).getdata())>=35,('fall',a,b)
+          sheet([(f'fall {phase}%',im) for phase,im in zip((0,50,100),fall_images)],review/'fall.png')
+          r['studio_fall_png_sha256']=fall_frames
+          r['review_png_sha256']['fall.png']=hashlib.sha256((review/'fall.png').read_bytes()).hexdigest()
+          r['studio_raster_verified']=True
+          (p/'receipt.json').write_text(json.dumps(r,indent=2)+'\n')
+          print('PASS A04 real raster evidence:',len(frames),'PNG')
+          PY
+      - name: Compare actual A04 and Bastion V25 at matched inspection framing
+        if: ${{ !cancelled() && steps.project_import.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          out=build/qa/a04-v1/bastion
+          mkdir -p "$out"
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          sha256sum scripts/ui/A04CombatDroneV1.gd scripts/ui/UnitModels3D.gd scripts/ui/APC*.gd tests/test_m03_bastion_comparison.gd tests/a04_bastion_art_review.gd > "$out/source.sha256"
+          timeout 240s xvfb-run -a -s '-screen 0 1280x900x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/a04_bastion_art_review.gd 2>&1 | tee "$out/comparison.log"
+          grep -F 'PASS A04 BASTION COMPARISON:' "$out/comparison.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/comparison.log"; then exit 1; fi
+          python3 - <<'PY'
+          import hashlib,json,subprocess
+          from pathlib import Path
+          from PIL import Image,ImageChops,ImageDraw
+          p=Path('build/qa/a04-v1/bastion')
+          receipt=json.loads((p/'comparison.json').read_text())
+          assert receipt['source_commit']==subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
+          assert receipt['a04_revision']=='1.4.0' and receipt['failures']==0 and receipt['artistic_approval'] is False
+          tags=['bastion_D0','bastion_D3','a04_D0','a04_D3']
+          assert set(receipt['models'])==set(tags)
+          expected={f'{tag}_{i}.png' for tag in tags for i in range(3)}
+          assert {f.name for f in p.glob('*.png')}==expected
+          images={}
+          hashes={}
+          for tag in tags:
+              row=receipt['models'][tag]
+              assert row['triangles']>0 and row['visible_meshes']>0
+              assert {f['angle'] for f in row['detail_frame']}=={0,1,2}
+              assert all(abs(f['coverage']-.8)<.001 for f in row['detail_frame'])
+              for i in range(3):
+                  name=f'{tag}_{i}.png'
+                  data=(p/name).read_bytes()
+                  with Image.open(p/name) as im:
+                      assert im.format=='PNG' and im.size==(1000,750)
+                      rgb=im.convert('RGB')
+                      assert len(rgb.resize((160,120)).quantize(colors=64).getcolors())>=8
+                      images[name]=rgb
+                  hashes[name]=hashlib.sha256(data).hexdigest()
+          assert len(set(hashes.values()))==12
+          canvas=Image.new('RGB',(1200,1280),(25,32,40))
+          draw=ImageDraw.Draw(canvas)
+          for row,tag in enumerate(tags):
+              for i in range(3):
+                  im=images[f'{tag}_{i}.png'].copy()
+                  im.thumbnail((400,300),getattr(Image,'Resampling',Image).LANCZOS)
+                  x=i*400
+                  y=row*320
+                  canvas.paste(im,(x,y))
+                  draw.text((x+8,y+304),f'{tag} / angle {i}',fill=(240,240,240))
+          (p/'review').mkdir(exist_ok=True)
+          canvas.save(p/'review'/'comparison.png')
+          receipt['png_sha256']=hashes
+          receipt['comparison_sha256']=hashlib.sha256((p/'review'/'comparison.png').read_bytes()).hexdigest()
+          (p/'comparison.json').write_text(json.dumps(receipt,indent=2)+'\n')
+          print('PASS A04 matched native comparison raster evidence; human artistic review still required')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a04-native-v1-original-evidence
+          path: build/qa/a04-v1/
+          if-no-files-found: error
+          retention-days: 14
