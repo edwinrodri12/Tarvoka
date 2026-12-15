@@ -52,7 +52,30 @@ function session(page,out,alias){
     }
   };
 }
-function audit(receipt,manifest,read,role){
+// New M06 evidence binds the pre-input phase to the actual pause receipt.
+// Historical archives remain replayable, but the new gate demands schema 1.
+function assertDispatch(trace,g,report,kind){
+  const key='m06_'+kind,held=report.heldPhases[kind].receipt;
+  const candidates=trace.filter(t=>t.alias===report.alias&&t.key===key&&t.result==='pause-dispatch');
+  assert.equal(candidates.length,1,'missing or duplicate native pause dispatch '+key);
+  const event=candidates[0],ack=g[1],d=event.dispatch;
+  assert.equal(trace[trace.indexOf(event)+1],ack,'pause dispatch not immediately followed by acknowledgement');
+  assert.equal(event.touch,report.touch,'dispatch input type differs');
+  assert.deepEqual(d,ack.dispatch,'dispatch acknowledgement identity mismatch');
+  assert.equal(d.playback_id,held.playback_id,'dispatch playback identity differs');
+  assert.equal(d.serial,ack.before,'dispatch serial differs');
+  assert([d.first_phase,d.last_phase,d.first_ms,d.last_ms].every(Number.isFinite),'invalid dispatch samples');
+  assert(d.first_phase>=marker(kind)&&d.last_phase>=d.first_phase&&d.last_phase<.90,'dispatch outside active phase');
+  assert(d.first_ms>=0&&d.last_ms>=d.first_ms,'dispatch clock regressed');
+  assert(ack.phase===held.phase&&ack.phase>=d.last_phase&&ack.phase<.97&&ack.paused===true&&ack.playback_id===held.playback_id,'acknowledged pause phase differs');
+  assert(event.point&&[event.point.x,event.point.y].every(Number.isFinite),'invalid dispatch point');
+  assert.deepEqual(event.point,ack.point,'dispatch point differs');
+}
+function audit(receipt,manifest,read,role,{requireDispatch=false}={}){
+  const dispatchSchema=receipt.pause_dispatch_schema;
+  assert(dispatchSchema===undefined||dispatchSchema===1,'unknown pause dispatch schema');
+  if(requireDispatch)assert.equal(dispatchSchema,1,'new M06 pause dispatch schema required');
+  if(dispatchSchema===1)assert.equal(role,'submarine','dispatch schema belongs to M06');
   assert.deepEqual(receipt.manifest,manifest,'pause receipt differs from exact served manifest');
   assert.match(manifest.source_commit,/^[a-f0-9]{40}$/);
   assert.match(manifest.bundle_sha256,/^[a-f0-9]{64}$/);
@@ -83,6 +106,7 @@ function audit(receipt,manifest,read,role){
       assert.equal(g[0].after.serial+1,g[1].after.serial);
       assert.equal(g[1].after.serial,h.receipt.last.serial);
       assert.equal(g[2].after.serial,h.resumed.last.serial);
+      if(dispatchSchema===1)assertDispatch(receipt.trace,g,r,kind);
     }
     for(const label of windows){
       const bytes=read(r.alias+'-pause-audio-'+label+'.json');
@@ -92,7 +116,7 @@ function audit(receipt,manifest,read,role){
       result.push({alias:r.alias,label,sha256:hash(bytes),...summary});
     }
   }
-  return {status:'PASS',role,source_commit:manifest.source_commit,bundle_sha256:manifest.bundle_sha256,windows:result};
+  return {status:'PASS',role,source_commit:manifest.source_commit,bundle_sha256:manifest.bundle_sha256,windows:result,...(dispatchSchema===1?{pause_dispatch_schema:1,verified_dispatches:6}:{})};
 }
 function selfTest(){
   const manifest={source_commit:'a'.repeat(40),bundle_sha256:'b'.repeat(64),m02_source_sha256:'c'.repeat(64),m02_revision:'1.0.0'};
@@ -133,6 +157,28 @@ function selfTest(){
   check(()=>assert.throws(()=>requireWindow(JSON.parse(read('m02-pause-audio-move-paused.json')),'move-resumed'),/nonzero/));
   check(()=>{const raw=JSON.parse(read('m02-pause-audio-move-paused.json'));raw.mode='inactive';assert.throws(()=>requireWindow(raw,'move-paused'),/audio-thread/);});
   check(()=>{const raw=JSON.parse(read('m02-pause-audio-move-paused.json'));raw.samples[0].runningTaps=0;assert.throws(()=>requireWindow(raw,'move-paused'),/interrupted/);});
+  // Direct independent replay of dispatch, not a second input simulation.
+  const held={phase:.5,playback_id:9};
+  const report={alias:'m06',touch:false,heldPhases:{attack:{receipt:held}}};
+  const dispatch={first_phase:.3,last_phase:.4,first_ms:100,last_ms:101,playback_id:9,serial:4};
+  const event={alias:'m06',key:'m06_attack',touch:false,result:'pause-dispatch',dispatch,point:{x:200,y:150}};
+  const ack={alias:'m06',key:'m06_attack',touch:false,result:'confirmed',dispatch:{...dispatch},point:{x:200,y:150},before:4,phase:.5,paused:true,playback_id:9};
+  const auditDispatch=(mutate)=>{const seq=structuredClone([event,ack]);mutate(seq);assertDispatch(seq,[{},seq.find(t=>t.result==='confirmed')],report,'attack');};
+  check(()=>auditDispatch(()=>{}));
+  for(const mutate of [
+    seq=>seq.shift(),
+    seq=>seq.unshift(structuredClone(seq[0])),
+    seq=>seq.splice(1,0,{result:'other'}),
+    seq=>seq[0].touch=true,
+    seq=>seq[0].dispatch.serial=99,
+    seq=>{seq[0].dispatch.playback_id=10;seq[1].dispatch.playback_id=10;},
+    seq=>{seq[0].dispatch.first_phase=.1;seq[1].dispatch.first_phase=.1;},
+    seq=>{seq[0].dispatch.last_ms=99;seq[1].dispatch.last_ms=99;},
+    seq=>seq[1].phase=.3,
+    seq=>seq[1].paused=false,
+    seq=>seq[1].point.x=201
+  ])check(()=>assert.throws(()=>auditDispatch(mutate)));
+  check(()=>assert.throws(()=>audit(receipt,manifest,read,'missile_boat',{requireDispatch:true}),/schema required/));
   console.log('PASS independent naval pause audio audit: '+cases+' cases');
 }
 module.exports={install,session,marker,assertReceipt,audit};
@@ -142,6 +188,6 @@ if(require.main===module){
     const [dir,manifestPath,role]=process.argv.slice(2);
     assert(dir&&manifestPath&&['missile_boat','submarine'].includes(role),'usage: naval_pause_audio.cjs EVIDENCE MANIFEST ROLE');
     const read=name=>fs.readFileSync(path.join(dir,name));
-    console.log(JSON.stringify(audit(JSON.parse(read('receipt.json')),JSON.parse(fs.readFileSync(manifestPath)),read,role),null,2));
+    console.log(JSON.stringify(audit(JSON.parse(read('receipt.json')),JSON.parse(fs.readFileSync(manifestPath)),read,role,{requireDispatch:process.argv.includes('--require-dispatch')}),null,2));
   }
 }
