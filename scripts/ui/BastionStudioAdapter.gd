@@ -11,6 +11,11 @@ const A03Playback = preload("res://scripts/ui/A03InspectionPlaybackV1.gd")
 var _a03_control=A03Playback.new()
 var _a03_lod:int=13
 const A03_DEFAULT_YAW:float=200.0
+var _a03_web_active:bool=false
+var _a03_web_elapsed:float=0.0
+var _a03_web_inventory_actor:String=""
+var _a03_web_parts:int=0
+var _a03_web_triangles:int=0
 const A04PreviewArt = preload("res://scripts/ui/A04CombatDroneV1.gd")
 const A04Playback = preload("res://scripts/ui/A04InspectionPlaybackV1.gd")
 # Show the broad forward quarter instead of the tank-oriented oblique angle.
@@ -8674,6 +8679,7 @@ func _process(delta: float) -> void:
     _m02_web_tick(delta)
     _m06_web_tick(delta)
     _a04_web_tick(delta)
+    _a03_web_tick(delta)
     if _role=="submarine" and _m06_tween==null and M06PreviewArt.has_model(model_root):
         var stage_m06: int=int(model_root.get_meta("m06_damage",0))
         if stage_m06 in [2,3] and float(model_root.get_meta("m06_studio_depth",0.0))<=0.0 and is_finite(delta):
@@ -10437,3 +10443,80 @@ func _a06_web_control_tick(delta:float)->void:
     if encoded!=_a06_control_last:
         JavaScriptBridge.eval("window.__tarvokaA06Controls="+encoded,true)
         _a06_control_last=encoded
+
+# Read-only A03 browser evidence from the actual common Studio viewport.
+func _a03_web_snapshot()->Dictionary:
+    if _role!="loitering" or category_picker==null or category_picker.selected!=0 or not A03PreviewArt.has_model(model_root):
+        return {}
+    if not is_instance_valid(camera) or not is_instance_valid(preview) or not is_instance_valid(role_picker):
+        return {}
+    var body:=model_root.get_node_or_null("Airframe") as Node3D
+    var effects:=model_root.get_node_or_null("Effects") as Node3D
+    if body==null or effects==null:
+        return {}
+    var playback:Dictionary=_a03_control.snapshot()
+    playback["actor_id"]=str(playback["actor_id"])
+    var buttons:Dictionary={}
+    var scroll_rect:Array[float]=[]
+    var scrollbar:Dictionary={}
+    if is_instance_valid(studio_animation_inventory):
+        var ancestor:Node=studio_animation_inventory.get_parent()
+        while ancestor!=null:
+            if ancestor is ScrollContainer:
+                var scroll:=ancestor as ScrollContainer
+                scroll_rect=_guard_control_full_rect(scroll)
+                var bar:=scroll.get_v_scroll_bar()
+                if is_instance_valid(bar) and bar.is_visible_in_tree():
+                    scrollbar={"rect":_guard_control_full_rect(bar),"value":bar.value,"min":bar.min_value,"max":bar.max_value,"page":bar.page}
+                break
+            ancestor=ancestor.get_parent()
+        for node in studio_animation_inventory.find_children("*","Button",true,false):
+            var button:=node as Button
+            var action:String=str(button.get_meta("a03_native_action",""))
+            if not action.is_empty():
+                buttons[action]={"visible":_logistic_control_rect(button),"full":_guard_control_full_rect(button)}
+    var smoke:int=0
+    for child in effects.get_children():
+        if child is Node3D and str(child.name).begins_with("Puff_") and child.is_visible_in_tree():
+            smoke+=1
+    var flash:=effects.get_node_or_null("Flash") as Node3D
+    var actor_id:String=str(model_root.get_instance_id())
+    if actor_id!=_a03_web_inventory_actor:
+        _a03_web_inventory_actor=actor_id
+        _a03_web_triangles=0
+        _a03_web_parts=0
+        for child in body.get_children():
+            var part:=child as MeshInstance3D
+            if part!=null and part.mesh!=null:
+                _a03_web_parts+=1
+                _a03_web_triangles+=int(part.mesh.get_faces().size()/3)
+    return {"role":"loitering","revision":A03PreviewArt.REVISION,"actor":actor_id,
+        "native_viewport":model_root.get_parent()==preview,"selector":role_picker.selected,
+        "same_selector":role_picker.selected==P06Models.ROLES.find("loitering"),
+        "lod":int(model_root.get_meta("a03_lod",0)),"faction":int(model_root.get_meta("a03_faction",-1)),
+        "stage":int(model_root.get_meta("a03_stage",-1)),"playback":playback,
+        "parts":_a03_web_parts,"triangles":_a03_web_triangles,
+        "body_visible":body.is_visible_in_tree(),"flash":flash!=null and flash.is_visible_in_tree(),"smoke":smoke,
+        "pose":[body.position.x,body.position.y,body.position.z,body.rotation.x,body.rotation.y,body.rotation.z],
+        "camera_size":camera.size,"holder":_guard_control_full_rect(model_holder),
+        "tab":studio_active_tab,"animate_tab":_logistic_control_rect(studio_tab_animations),
+        "buttons":buttons,"scroll":scroll_rect,"scrollbar":scrollbar}
+
+func _a03_web_tick(delta:float)->void:
+    if not OS.has_feature("web"):
+        return
+    var active:bool=_role=="loitering" and category_picker!=null and category_picker.selected==0 and A03PreviewArt.has_model(model_root)
+    if not active:
+        if _a03_web_active:
+            JavaScriptBridge.eval("delete window.__tarvokaA03Entry",true)
+        _a03_web_active=false
+        _a03_web_elapsed=0.0
+        _a03_web_inventory_actor=""
+        return
+    if is_finite(delta):
+        _a03_web_elapsed+=maxf(0.0,delta)
+    if _a03_web_active and _a03_web_elapsed<0.10:
+        return
+    _a03_web_active=true
+    _a03_web_elapsed=0.0
+    JavaScriptBridge.eval("window.__tarvokaA03Entry="+JSON.stringify(_a03_web_snapshot()),true)
