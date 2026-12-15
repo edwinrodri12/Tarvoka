@@ -1,7 +1,7 @@
 name: TARVOKA OST43 + SFX native QA
 on:
   push:
-    branches: ['audio/ost43-sfx-integration-20261214','audio/ost43-main-candidate-20261214']
+    branches: ['audio/ost43-sfx-integration-20261214','audio/ost43-main-candidate-20261214','audio/ost43-transition-recovery-20261215']
 permissions:
   contents: read
 jobs:

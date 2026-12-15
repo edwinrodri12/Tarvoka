@@ -58,8 +58,11 @@ func _attach(reference: WeakRef) -> void:
     observer.wait_time=0.25
     observer.process_mode=Node.PROCESS_MODE_PAUSABLE
     player.add_child(observer)
-    var state: Dictionary={"previous":outcome(_status(scene))}
+    # A restored terminal chapter must not silently loop its battle theme.
+    # Apply its public outcome once on attachment; the timer handles changes.
+    var state: Dictionary={"previous":"ongoing"}
     observer.timeout.connect(_observe.bind(weakref(scene),weakref(player),state))
+    _observe(weakref(scene),weakref(player),state)
     observer.start()
 
 static func _status(scene: Node) -> String:
@@ -85,13 +88,18 @@ func _observe(scene_ref: WeakRef, player_ref: WeakRef, state: Dictionary) -> voi
         return
     var next: String=outcome(_status(scene))
     if next!=str(state["previous"]):
-        state["previous"]=next
+        var accepted: bool=false
         if next=="won":
-            player.show_result(true,chapter_number(scene.scene_file_path)==50)
+            accepted=player.show_result(true,chapter_number(scene.scene_file_path)==50)
         elif next=="lost":
-            player.show_result(false)
+            accepted=player.show_result(false)
         else:
-            player.clear_result()
+            accepted=player.clear_result()
+        # A failed resource/player transition is not a delivered outcome.
+        # Keep the previous receipt so the next observation can retry.
+        if not accepted:
+            return
+        state["previous"]=next
     if next!="ongoing":
         return
     var remaining: int=-1

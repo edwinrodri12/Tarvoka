@@ -45,6 +45,27 @@ func _run() -> void:
     d._process(1.0)
     check(d._outgoing.stream==null and not d._outgoing.playing and not d.is_processing(),"old stream released at fade end")
     old=null
+    check(d.set_track("alianza_norte","battle"),"rapid transition base")
+    d._process(1.0)
+    var stable: AudioStream=d.music.stream
+    check(d.set_track("pacto_escarlata","battle"),"rapid intermediate")
+    d._process(0.055)
+    var dominant_level: float=d._outgoing.volume_db
+    check(d.set_track("union_verde","battle"),"rapid third destination")
+    check(d._outgoing.stream==stable and absf(d._outgoing.volume_db-dominant_level)<0.01,"third destination preserves dominant audible stream")
+    d._process(0.11)
+    var prior_sum: float=db_to_linear(d.music.volume_db)+db_to_linear(d._outgoing.volume_db)
+    var prior_position: float=d._outgoing.get_playback_position()
+    check(d.set_track("alianza_norte","battle"),"reverse fade to previous theme")
+    check(d.music.stream==stable and absf(d.music.get_playback_position()-prior_position)<0.10,"reversal reuses original decoder stream and cursor")
+    var reversal_sum: float=db_to_linear(d.music.volume_db)+db_to_linear(d._outgoing.volume_db)
+    check(absf(prior_sum-reversal_sum)<0.001,"reversal preserves combined linear gain")
+    d._process(0.275)
+    var reversal_mid: float=db_to_linear(d.music.volume_db)+db_to_linear(d._outgoing.volume_db)
+    check(reversal_mid<=maxf(prior_sum,db_to_linear(Catalog.gain("alianza_norte")))+0.001,"reversed crossfade stays bounded")
+    d._process(1.0)
+    check(d._outgoing.stream==null and d._outgoing_track.is_empty(),"interrupted fade retires both old references")
+    stable=null
     check(d.set_track("alianza_norte","battle"),"restore test faction")
     check(d.play_power("alianza_norte"),"power")
     check(d.active_track=="poder_alianza_norte" and not d.play_power("alianza_norte"),"power dedupe")
@@ -236,6 +257,29 @@ func _run() -> void:
             router._observe(weakref(host),weakref(audio),observer_state)
             check(audio.active_track==Catalog.chapter(chapter),"chapter retry restores route")
             host.set("mission",original)
+            if chapter==23:
+                # Detached unready director rejects a real outcome request.
+                # The observer must not acknowledge the failed transition.
+                host.set("mission",{"status":"won"})
+                var unavailable:=Director.new()
+                var pending: Dictionary={"previous":"ongoing"}
+                router._observe(weakref(host),weakref(unavailable),pending)
+                check(pending["previous"]=="ongoing","undelivered outcome remains retryable")
+                unavailable.free()
+                router._observe(weakref(host),weakref(audio),pending)
+                check(pending["previous"]=="won" and audio.active_track=="la_bandera_permanece","retry delivers same outcome once")
+                # Recreate scene-owned audio against an already terminal
+                # public state, as when loading a completed checkpoint.
+                audio.free()
+                router._attach(weakref(host))
+                audio=host.get_node_or_null("CampaignAudioDirector") as Director
+                check(audio!=null and audio.active_track=="la_bandera_permanece","terminal checkpoint attachment selects victory")
+                if audio!=null:
+                    var terminal_stream: AudioStream=audio.music.stream
+                    router._observe(weakref(host),weakref(audio),{"previous":"won"})
+                    check(audio.music.stream==terminal_stream,"terminal observation does not restart result")
+                    terminal_stream=null
+                host.set("mission",original)
         prior=weakref(host) if host!=null else null
     if is_instance_valid(current_scene):
         host=current_scene

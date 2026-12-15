@@ -39,6 +39,8 @@ var _after_result: String=""
 var _base_position: float=0.0
 var _resume_track: String=""
 var _outgoing: AudioStreamPlayer
+var _outgoing_track: String=""
+var _fade_new_start_linear: float=0.0
 var _fade_elapsed: float=0.0
 var _fade_duration: float=0.0
 var _fade_old_linear: float=0.0
@@ -152,6 +154,9 @@ func _load_music(id: String) -> AudioStreamOggVorbis:
 func _clear_fade() -> void:
     set_process(false)
     _fade_duration=0.0
+    _fade_old_linear=0.0
+    _fade_new_start_linear=0.0
+    _outgoing_track=""
     if _outgoing!=null:
         _outgoing.stop()
         _outgoing.stream=null
@@ -176,18 +181,48 @@ func _switch(id: String, category: String, allow_fallback: bool, position: float
             clip=_clip(str(MUSIC[category]),true)
     if clip==null:
         return false
+    # Snapshot both audible voices before retiring either. Rapid navigation
+    # can interrupt a fade while the incoming voice is still almost silent.
+    var previous_clip: AudioStream
+    var previous_track: String=""
+    var previous_position: float=0.0
+    var previous_db: float=-80.0
+    var incoming_start: float=0.0
+    if duration>0.0:
+        if music.playing and music.stream!=null and not music.stream_paused:
+            previous_clip=music.stream
+            previous_track=active_track
+            previous_position=music.get_playback_position()
+            previous_db=music.volume_db
+        if _outgoing.playing and _outgoing.stream!=null and not _outgoing.stream_paused:
+            if resolved==_outgoing_track and Catalog.looped(resolved) and position==0.0:
+                # Reverse an in-progress fade back to the same looping score.
+                # Keep its exact stream, cursor and current level; never
+                # layer a second copy of the same composition over itself.
+                clip=_outgoing.stream
+                position=_outgoing.get_playback_position()
+                incoming_start=db_to_linear(_outgoing.volume_db)
+            elif previous_clip==null or _outgoing.volume_db>previous_db:
+                # A third destination is limited to two voices. Preserve
+                # the dominant audible old voice, not a nearly silent one.
+                previous_clip=_outgoing.stream
+                previous_track=_outgoing_track
+                previous_position=_outgoing.get_playback_position()
+                previous_db=_outgoing.volume_db
     _clear_fade()
-    var can_fade: bool=music.playing and music.stream!=null and duration>0.0 and not music.stream_paused
-    if can_fade:
-        _outgoing.stream=music.stream
-        _outgoing.volume_db=music.volume_db
-        _fade_old_linear=db_to_linear(music.volume_db)
-        _outgoing.play(music.get_playback_position())
+    var can_fade: bool=previous_clip!=null or incoming_start>0.0
+    _fade_new_start_linear=incoming_start
+    if previous_clip!=null:
+        _outgoing.stream=previous_clip
+        _outgoing_track=previous_track
+        _outgoing.volume_db=previous_db
+        _fade_old_linear=db_to_linear(previous_db)
+        _outgoing.play(previous_position)
     music.stop()
     music.stream=clip
     active_track=resolved
     _fade_target_db=Catalog.gain(resolved) if clip is AudioStreamOggVorbis else -3.0
-    music.volume_db=-80.0 if can_fade else _fade_target_db
+    music.volume_db=linear_to_db(maxf(0.0001,incoming_start)) if can_fade else _fade_target_db
     music.play(clampf(position,0.0,maxf(0.0,clip.get_length()-0.02)))
     if can_fade:
         _fade_elapsed=0.0
@@ -203,7 +238,7 @@ func _process(delta: float) -> void:
     var x: float=clampf(_fade_elapsed/_fade_duration,0.0,1.0)
     # Linear amplitude crossfade: bounded sum, not two full-volume tracks.
     _outgoing.volume_db=linear_to_db(maxf(0.0001,_fade_old_linear*(1.0-x)))
-    music.volume_db=linear_to_db(maxf(0.0001,db_to_linear(_fade_target_db)*x))
+    music.volume_db=linear_to_db(maxf(0.0001,lerpf(_fade_new_start_linear,db_to_linear(_fade_target_db),x)))
     if x>=1.0:
         music.volume_db=_fade_target_db
         _clear_fade()
@@ -346,12 +381,14 @@ func show_result(won: bool, final_epilogue: bool=false) -> bool:
     _base_position=0.0
     return true
 
-func clear_result() -> void:
+func clear_result() -> bool:
     if _terminal.is_empty():
-        return
+        return true
+    if not _switch(base_track,_base_category,true):
+        return false
     _terminal=""
     _after_result=""
-    _switch(base_track,_base_category,true)
+    return true
 
 func _music_finished() -> void:
     if not _power.is_empty():
