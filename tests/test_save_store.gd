@@ -69,6 +69,7 @@ func _initialize() -> void:
     _check_staged_snapshot_identity(state,root)
     _check_recovery_matrix(state,root)
     _check_binary_corruption(state,root)
+    _check_unreadable_checkpoints(state,root)
     for suffix in ["",".bak",".tmp"]:
         if FileAccess.file_exists(path+suffix):
             assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix)) == OK)
@@ -290,3 +291,47 @@ func _check_binary_corruption(initial: Dictionary, root: String) -> void:
     for suffix in ["",".bak"]:
         assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(slot + suffix)) == OK)
     print("PASS save byte integrity: exact UTF-8 staging, NUL damage recovers backup, legacy BOM readable")
+
+
+# Real permission changes stay in this suite's private fixture directory.
+# A privileged runner may bypass mode 000; do not claim coverage in that case.
+func _check_unreadable_checkpoints(initial: Dictionary, root: String) -> void:
+    if OS.get_name() not in ["Linux","macOS"]:
+        return
+    var path := root + "/access.json"
+    var backup := path + ".bak"
+    var latest := initial.duplicate(true)
+    latest["units"][0]["hp"] = 9
+    var intended := initial.duplicate(true)
+    intended["units"][0]["hp"] = 8
+    var checked := 0
+    for blocked in [path,backup]:
+        for retain in [true,false]:
+            assert(Store.save(initial,path,false) and Store.save(latest,path))
+            var primary_bytes := FileAccess.get_file_as_bytes(path)
+            var backup_bytes := FileAccess.get_file_as_bytes(backup)
+            var absolute := ProjectSettings.globalize_path(blocked)
+            var permissions := FileAccess.get_unix_permissions(absolute)
+            assert(FileAccess.set_unix_permissions(absolute,0) == OK)
+            if FileAccess.open(blocked,FileAccess.READ) != null:
+                assert(FileAccess.set_unix_permissions(absolute,permissions) == OK)
+                print("SKIP unreadable checkpoints: process can read mode 000")
+                break
+            var report: Dictionary = Store.load_report(path)
+            var saved: bool = Store.save(intended,path,retain)
+            assert(FileAccess.set_unix_permissions(absolute,permissions) == OK)
+            assert(report == {"state":initial if blocked == path else latest,"recovered":blocked == path})
+            assert(not saved and not FileAccess.file_exists(path+".tmp"))
+            assert(FileAccess.get_file_as_bytes(path) == primary_bytes)
+            assert(FileAccess.get_file_as_bytes(backup) == backup_bytes)
+            assert(Store.save(intended,path,retain))
+            assert(Store.load(path) == intended)
+            assert(FileAccess.file_exists(backup) == retain)
+            if retain:
+                assert(Store._load_single(backup) == latest)
+            checked += 1
+    for slot in [path,backup]:
+        if FileAccess.file_exists(slot):
+            assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(slot)) == OK)
+    if checked == 4:
+        print("PASS unreadable checkpoints: four refused writes, exact files preserved and retries succeed")

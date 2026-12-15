@@ -31,22 +31,28 @@ static func save(state: Dictionary, path: String = DEFAULT_PATH, retain_previous
         DirAccess.remove_absolute(tmp_abs)
         return false
 
-    var existing := FileAccess.file_exists(path)
-    var existing_valid := existing and not _load_single(path).is_empty()
+    # file_exists() also returns false on access denial. Treat only a
+    # confirmed missing file as absent, never discard an unreadable save.
+    var primary := _read_bounded(path)
+    var existing_valid := not _decode_snapshot(primary).is_empty()
+    var previous := _read_bounded(backup, not retain_previous and not existing_valid)
+    if primary["error"] not in [OK, ERR_FILE_NOT_FOUND] or previous["error"] not in [OK, ERR_FILE_NOT_FOUND]:
+        DirAccess.remove_absolute(tmp_abs)
+        return false
     if not retain_previous:
-        var reset_ok := _promote_reset(path, tmp_abs, main_abs, backup_abs, existing_valid)
+        var reset_ok := _promote_reset(tmp_abs, main_abs, backup_abs, previous)
         if not reset_ok:
             DirAccess.remove_absolute(tmp_abs)
         return reset_ok
     if existing_valid:
         # No old backup should mask a newer valid main file.
-        if FileAccess.file_exists(backup) and DirAccess.remove_absolute(backup_abs) != OK:
+        if previous["error"] == OK and DirAccess.remove_absolute(backup_abs) != OK:
             DirAccess.remove_absolute(tmp_abs)
             return false
         if DirAccess.rename_absolute(main_abs, backup_abs) != OK:
             DirAccess.remove_absolute(tmp_abs)
             return false
-    elif existing:
+    elif primary["error"] == OK:
         # A corrupted primary must never replace a valid backup.
         # If promotion fails, load() still falls back to the previous .bak.
         if DirAccess.remove_absolute(main_abs) != OK:
@@ -69,12 +75,10 @@ static func save(state: Dictionary, path: String = DEFAULT_PATH, retain_previous
 # No new disk format or recovery marker is needed. A failed reset may retire
 # the older backup, but preserves the latest valid checkpoint under normal
 # single-writer filesystem rename semantics.
-static func _promote_reset(path: String, tmp_abs: String, main_abs: String, backup_abs: String, existing_valid: bool) -> bool:
-    var backup := path + ".bak"
-    if DirAccess.dir_exists_absolute(backup_abs):
-        return false # Never remove an unexpected directory as a save file.
-    if FileAccess.file_exists(backup):
-        if not existing_valid and not _load_single(backup).is_empty():
+static func _promote_reset(tmp_abs: String, main_abs: String, backup_abs: String, previous: Dictionary) -> bool:
+    if previous["error"] == OK:
+        # The backup is read in full only when the primary is not valid.
+        if not _decode_snapshot(previous).is_empty():
             if DirAccess.rename_absolute(backup_abs, main_abs) != OK:
                 return false
         elif DirAccess.remove_absolute(backup_abs) != OK:
@@ -113,20 +117,28 @@ static func _valid_path(path: String) -> bool:
 
 # Never normalize staging bytes through get_as_text(). Godot strips a
 # leading BOM and can silently ignore bytes after a NUL.
-static func _read_bounded(path: String) -> PackedByteArray:
+static func _read_bounded(path: String, read_contents: bool = true) -> Dictionary:
     var file := FileAccess.open(path, FileAccess.READ)
     if file == null:
-        return PackedByteArray()
-    var length := file.get_length()
-    if length <= 0 or length > MAX_BYTES:
-        file.close()
-        return PackedByteArray()
-    var bytes := file.get_buffer(length)
+        return {"error": FileAccess.get_open_error()}
+    var bytes := PackedByteArray()
+    if read_contents:
+        var length := file.get_length()
+        if length > 0 and length <= MAX_BYTES:
+            bytes = file.get_buffer(length)
+            if bytes.size() != length or file.get_error() != OK:
+                file.close()
+                return {"error": ERR_FILE_CANT_READ}
     file.close()
-    return bytes if bytes.size() == length else PackedByteArray()
+    return {"error": OK, "bytes": bytes}
 
 static func _load_single(path: String) -> Dictionary:
-    var bytes := _read_bounded(path)
+    return _decode_snapshot(_read_bounded(path))
+
+static func _decode_snapshot(snapshot: Dictionary) -> Dictionary:
+    if snapshot["error"] != OK:
+        return {}
+    var bytes: PackedByteArray = snapshot["bytes"]
     if bytes.is_empty() or bytes.has(0):
         return {}
     return Codec.decode(bytes.get_string_from_utf8())
@@ -136,4 +148,5 @@ static func _load_single(path: String) -> Dictionary:
 static func _verified_temporary(path: String, expected: String) -> bool:
     if expected.is_empty():
         return false
-    return _read_bounded(path) == expected.to_utf8_buffer() and not Codec.decode(expected).is_empty()
+    var staged := _read_bounded(path)
+    return staged["error"] == OK and staged["bytes"] == expected.to_utf8_buffer() and not Codec.decode(expected).is_empty()
