@@ -90,7 +90,7 @@ static func _valid_item(item: Dictionary, kind: String, actor: String) -> bool:
     if not Protocol.exact(item,keys) or not Protocol.valid_uuid(item["id"]) or not Protocol.valid_uuid(item["opponent"]) or item["opponent"]==actor or not item["ruleset"] is String or not Protocol._matches("^[a-z0-9._-]{1,80}$",item["ruleset"]):
         return false
     if kind=="history":
-        return Protocol.whole(item["seat"],0,1) and Protocol.whole(item["revision"],0,Protocol.MAX_REVISION) and Protocol.whole(item["winner"],0,1) and item["reason"] in ["battle","surrender"] and Protocol.whole(item["ended_epoch"],1,253402300799)
+        return Protocol.whole(item["seat"],0,1) and Protocol.whole(item["revision"],0,Protocol.MAX_REVISION) and Protocol.whole(item["winner"],0,1) and item["reason"] in ["battle","surrender","timeout"] and Protocol.whole(item["ended_epoch"],1,253402300799)
     if kind=="matches":
         return Protocol.whole(item["seat"],0,1) and Protocol.whole(item["revision"],0,Protocol.MAX_REVISION) and Protocol.whole(item["active_seat"],0,1) and Protocol.whole(item["winner"],-1,1)
     return item["direction"] in ["incoming","outgoing"] and item["template"] is String and Protocol._matches("^[a-z0-9._-]{1,64}$",item["template"]) and Protocol.whole(item["expires_epoch"],0,253402300799)
