@@ -10,8 +10,8 @@ concurrency:
   group: integrated-3d-successor-exact
   cancel-in-progress: false
 env:
-  SOURCE: de9549f90407c12fb6bec8a36e123964d9091d95
-  SOURCE_TREE: a251dc8fb7f5ecd64551922e1d5b5414c991ad4c
+  SOURCE: 4954ec43698c277501feaed6990834f89b1aa808
+  SOURCE_TREE: ce00092d29857c6f2832ce542cec275313ef44d9
 jobs:
   source:
     runs-on: ubuntu-22.04
@@ -38,7 +38,7 @@ jobs:
           PY
       - uses: actions/checkout@v4
         with:
-          ref: de9549f90407c12fb6bec8a36e123964d9091d95
+          ref: 4954ec43698c277501feaed6990834f89b1aa808
           persist-credentials: false
       - name: Archive immutable candidate
         run: |
@@ -64,7 +64,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: de9549f90407c12fb6bec8a36e123964d9091d95
+          ref: 4954ec43698c277501feaed6990834f89b1aa808
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -147,9 +147,11 @@ jobs:
           }
           run test_safe_geometry_receipts headless 'SAFE_GEOMETRY_CONTRACT checks=27 failures=0'
           run test_safe_geometry_receipts gl_compatibility 'SAFE_GEOMETRY_CONTRACT checks=27 failures=0'
+          run test_native_framebuffer_ownership headless 'FRAMEBUFFER_OWNERSHIP_CONTRACT checks=34 failures=0'
+          run test_native_framebuffer_ownership gl_compatibility 'FRAMEBUFFER_OWNERSHIP_CONTRACT checks=34 failures=0'
           run test_native_framebuffer_projection headless 'FRAMEBUFFER_CONTRACT checks=57 failures=0.*'
           run test_native_framebuffer_projection gl_compatibility 'FRAMEBUFFER_CONTRACT checks=57 failures=0.*'
-          run test_native_framebuffer_pixel_mapping gl_compatibility 'FRAMEBUFFER_PIXEL_CONTRACT checks=37 failures=0 display=X11'
+          run test_native_framebuffer_pixel_mapping gl_compatibility 'FRAMEBUFFER_PIXEL_CONTRACT checks=57 failures=0 display=X11'
           run test_ost43_director_reentry_isolation gl_compatibility 'OST43_REENTRY_CONTRACT checks=24 failures=0 original_masters=true'
           run test_ost43_masters gl_compatibility 'PASS OST43 MASTERS: 43 actual imported Vorbis tracks, durations, loop and gain'
           run test_ost43_native_mix gl_compatibility 'PASS OST43 PCM: actual music output, native effects, independent mute, master mute and bounded crossfade'
@@ -184,8 +186,8 @@ jobs:
           run test_android_active_battle_reference gl_compatibility 'PASS active battle reference: real controls, three legal turns, manual and automatic save parity'
           run test_android_pending_order_reference gl_compatibility 'PASS pending order reference: cancellation, two real moves, uncommitted cold reset and save parity'
           cat "$d/results.txt"
-          test "$(wc -l < "$d/results.txt")" -eq 30
-          test "$(cut -d' ' -f1,2 "$d/results.txt" | sort -u | wc -l)" -eq 30
+          test "$(wc -l < "$d/results.txt")" -eq 32
+          test "$(cut -d' ' -f1,2 "$d/results.txt" | sort -u | wc -l)" -eq 32
           test "$(grep -Fxc 'PASS native Back legal order: single cancel, selection preserved, all save bytes unchanged' "$d/test_android_pending_order_reference-gl_compatibility.log")" -eq 1
           python3 - <<'PY'
           import hashlib,json,math,os,struct
@@ -232,10 +234,10 @@ jobs:
           retention-days: 14
   android:
     needs: [source, native]
-    uses: edwinrodri12/Tarvoka/.github/workflows/android-debug-apk.yml@de9549f90407c12fb6bec8a36e123964d9091d95
+    uses: edwinrodri12/Tarvoka/.github/workflows/android-debug-apk.yml@4954ec43698c277501feaed6990834f89b1aa808
     with:
-      source_commit: de9549f90407c12fb6bec8a36e123964d9091d95
-      source_tree: a251dc8fb7f5ecd64551922e1d5b5414c991ad4c
+      source_commit: 4954ec43698c277501feaed6990834f89b1aa808
+      source_tree: ce00092d29857c6f2832ce542cec275313ef44d9
   admission:
     needs: [source, native, android]
     runs-on: ubuntu-22.04
