@@ -34,6 +34,13 @@ var highest_unlocked := MOVE
 var cargo: Array = []
 var electronic_state: Dictionary = {}
 var electronic_board_baseline: Dictionary = {}
+var coordinate_toggle: CheckButton
+var coordinate_panel: VBoxContainer
+var column_picker: OptionButton
+var row_picker: OptionButton
+var coordinate_info: Label
+var coordinate_action: Button
+var action_feedback: Label
 
 func _ready() -> void:
     add_theme_constant_override("separation",10)
@@ -46,6 +53,8 @@ func _ready() -> void:
     next_lesson = _action("SIGUIENTE LECCIÓN",_advance,"primary")
     previous_lesson = _action("LECCIÓN ANTERIOR",_previous)
     reset = _action("REINICIAR PRÁCTICA",_reset)
+    action_feedback = _text(14,Chrome.TEXT)
+    _build_coordinate_controls()
 
 func _text(points: int, tint: Color) -> Label:
     var label := Label.new()
@@ -64,6 +73,100 @@ func _action(title: String, callback: Callable, style := "secondary") -> Button:
     add_child(button)
     return button
 
+# Optional text-and-button input for small screens, keyboard or switch
+# navigation. It uses exactly the same cell authority as a physical tap.
+func _build_coordinate_controls() -> void:
+    coordinate_toggle = CheckButton.new()
+    coordinate_toggle.text = "CONTROL POR CASILLAS"
+    coordinate_toggle.custom_minimum_size.y = 48
+    coordinate_toggle.toggled.connect(_coordinate_visibility)
+    add_child(coordinate_toggle)
+    coordinate_panel = VBoxContainer.new()
+    coordinate_panel.add_theme_constant_override("separation",6)
+    add_child(coordinate_panel)
+    column_picker = _coordinate_picker("Columna",10)
+    row_picker = _coordinate_picker("Fila",8)
+    coordinate_info = Label.new()
+    coordinate_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    coordinate_info.add_theme_font_size_override("font_size",16)
+    coordinate_info.add_theme_color_override("font_color",Chrome.TEXT)
+    coordinate_panel.add_child(coordinate_info)
+    coordinate_action = Button.new()
+    coordinate_action.text = "TOCAR CASILLA"
+    coordinate_action.custom_minimum_size.y = 48
+    Chrome.emphasize(coordinate_action,"secondary")
+    coordinate_action.pressed.connect(_tap_coordinate)
+    coordinate_panel.add_child(coordinate_action)
+    coordinate_panel.hide()
+
+func _coordinate_picker(title: String, count: int) -> OptionButton:
+    var label := Label.new()
+    label.text = title
+    coordinate_panel.add_child(label)
+    var picker := OptionButton.new()
+    picker.tooltip_text = title
+    picker.custom_minimum_size.y = 48
+    for i in range(count):
+        picker.add_item(str(i+1),i)
+    picker.select(0)
+    picker.item_selected.connect(func(_index: int): _refresh_coordinate())
+    coordinate_panel.add_child(picker)
+    return picker
+
+func _coordinate_visibility(enabled: bool) -> void:
+    coordinate_panel.visible = enabled
+    _refresh_coordinate()
+
+func _coordinate_cell() -> Vector2i:
+    return Vector2i(column_picker.selected,row_picker.selected)
+
+func _refresh_coordinate() -> void:
+    if not is_instance_valid(board) or not is_instance_valid(coordinate_panel):
+        return
+    coordinate_action.disabled = completed
+    if not coordinate_panel.visible:
+        return
+    var cell: Vector2i = _coordinate_cell()
+    var dims: Vector2i = board.map_dimensions()
+    coordinate_info.text = "Columna %d · fila %d" % [cell.x+1,cell.y+1]
+    if cell.x < 0 or cell.y < 0 or cell.x >= dims.x or cell.y >= dims.y:
+        coordinate_action.disabled = true
+        return
+    var viewer: int = board.presentation_viewer()
+    var fog: bool = Vision.enabled(board.state)
+    var visible: bool = not fog or Vision.visible_cells(board.state,viewer).has(cell)
+    var explored: bool = not fog or Vision.explored_cells(board.state,viewer).has(cell)
+    if not visible and not explored:
+        coordinate_info.text += " · Sin explorar"
+        return
+    var terrain: String = str(board.state["terrain"][cell.y][cell.x])
+    var terrain_names := {"plain":"Llanura","road":"Camino","forest":"Bosque","mountain":"Montaña","water":"Agua"}
+    coordinate_info.text += " · " + str(terrain_names.get(terrain,terrain))
+    if not visible:
+        coordinate_info.text += " · Fuera de visión actual"
+        return
+    for unit in board.state.get("units",[]):
+        if unit.get("pos") != cell or int(unit.get("hp",0)) <= 0:
+            continue
+        var friendly: bool = int(unit.get("faction",-1)) == viewer
+        if not friendly and not Vision.is_unit_visible(board.state,viewer,str(unit["id"])) and fog:
+            continue
+        coordinate_info.text += "\n%s %s · %s" % ["Aliado" if friendly else "Rival",str(unit["id"]),Roles.label(str(unit["role"])) if unit.has("role") else "Unidad"]
+    # Public movement and attack hints only. Never enumerate hidden actors.
+    var hints: Dictionary = board.legal_action_hints()
+    if hints.get("moves",{}).has(cell):
+        coordinate_info.text += "\nDestino válido · coste %d" % int(hints["moves"][cell])
+    if hints.get("attacks",{}).has(cell):
+        coordinate_info.text += "\nObjetivo en alcance"
+    if board.campaign_markers.has(cell):
+        coordinate_info.text += "\nMarca de la práctica"
+
+func _tap_coordinate() -> void:
+    if not is_instance_valid(board) or completed or coordinate_action.disabled:
+        return
+    board.tap_tactical_cell(_coordinate_cell())
+    _refresh()
+
 func start(parent: Control, low_power: bool) -> void:
     if is_instance_valid(board):
         return
@@ -80,6 +183,8 @@ func start(parent: Control, low_power: bool) -> void:
     board.tactical_action_committed.connect(_on_commit)
     lesson = MOVE
     highest_unlocked = MOVE
+    coordinate_toggle.set_pressed_no_signal(false)
+    coordinate_panel.hide()
     _reset()
 
 func stop() -> void:
@@ -87,6 +192,9 @@ func stop() -> void:
         board.hide()
         board.queue_free()
         board = null
+    cargo.clear()
+    electronic_state.clear()
+    electronic_board_baseline.clear()
 
 func _fixture() -> void:
     cargo.clear()
@@ -258,6 +366,10 @@ func _refresh() -> void:
     cancel.disabled = completed or not has_selection
     special.visible = lesson in [CAPTURE,PRODUCTION,SUPPLY,CARGO,ELECTRONIC] and not completed
     special.disabled = true
+    var selected_summary: String = board.selected_unit_summary() if not board.selected_id.is_empty() else ""
+    action_feedback.text = ("Selección: "+board.selected_id+" · "+selected_summary) if not selected_summary.is_empty() else ""
+    action_feedback.visible = not completed and not action_feedback.text.is_empty()
+    _refresh_coordinate()
     previous_lesson.visible = lesson > MOVE
     next_lesson.visible = lesson < LESSONS.size()-1
     next_lesson.disabled = lesson >= highest_unlocked
@@ -358,5 +470,7 @@ func _reset() -> void:
     if is_instance_valid(board):
         completed = false
         outcome = ""
+        column_picker.select(0)
+        row_picker.select(0)
         _fixture()
         _refresh()
