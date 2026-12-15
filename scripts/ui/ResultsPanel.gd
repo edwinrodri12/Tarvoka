@@ -121,7 +121,7 @@ func _ready() -> void:
     stats_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     stats_column.add_theme_constant_override("separation",8)
     _scroll_content.add_child(stats_column)
-    hint_label = _label("Balance final de unidades registradas. No incluye un historial de bajas o producción anterior al guardado.",12,Color("#B3CEDD"))
+    hint_label = _label("Balance final de unidades registradas, no un historial completo de bajas y producción.",12,Color("#B3CEDD"))
     statistics_stack.add_child(hint_label)
 
     action_buttons = HBoxContainer.new()
@@ -306,9 +306,9 @@ func open_for(state: Dictionary, viewer: int = 0) -> bool:
     var winner_name: String = Identity.name_for(state,winner).to_upper()
     if not state.has(Identity.STATE_FIELD):
         winner_name = "AZUL" if winner == 0 else "ROJO"
-    title_label.text = ("VICTORIA" if victory else "DERROTA") + " · " + winner_name
+    title_label.text = ("VICTORIA" if victory else "DERROTA") + " · GANA " + winner_name
     title_label.add_theme_color_override("font_color",Color("#8FE3B6") if victory else Color("#FFA19B"))
-    cause_label.text = str(_data["cause"])+"\nGanador: "+winner_name
+    cause_label.text = str(_data["cause"])
     _line("Unidades supervivientes",str(_data["survivors"][0]),str(_data["survivors"][1]))
     _line("Puntos de vida restantes",str(_data["hp"][0]),str(_data["hp"][1]))
     _line("Unidades destruidas registradas",str(_data["recorded_losses"][0]),str(_data["recorded_losses"][1]))
