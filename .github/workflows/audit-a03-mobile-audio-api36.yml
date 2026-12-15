@@ -1,0 +1,288 @@
+name: TARVOKA exact A03 mobile audio API36 packaging and runtime QA
+on:
+  push:
+    branches: ['qa/audit-a03-mobile-audio-api36-20261215']
+    paths: ['.github/workflows/audit-a03-mobile-audio-api36.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: audit-a03-mobile-audio-api36
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Pin actual combined source and independent harnesses
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          source=679469dcbda69d2283c9caacd43c99ef975d5963
+          tree=87e559e15b0ef9bf9f6ddcabefb79c48d3133c3e
+          test "$(git rev-parse HEAD^)" = "$source"
+          test "$(git rev-parse "$source^{tree}")" = "$tree"
+          test "$(git diff --name-only "$source" HEAD)" = .github/workflows/audit-a03-mobile-audio-api36.yml
+          test "$(git hash-object scripts/ui/Main.gd)" = f6b22d4b73418415de45e706064aafef6106086c
+          test "$(git hash-object scripts/ui/Battle3DMapView.gd)" = e620d2c0f8adbacefb8e04bae6db4ec6e8e5df96
+          test "$(git hash-object scripts/ui/SettingsHomeScreen.gd)" = bb5971a4df84eea679d1509904cc518b7d3fbd51
+          test "$(git hash-object scripts/ui/UnitSpriteAtlas.gd)" = 4a476b9e2c36409543aab8ce413303bbbac9b573
+          test "$(git hash-object tools/install_android_safe_insets_lab.py)" = 3861b68342f5d6b526da38550a7804724c86fd0b
+          test "$(git hash-object tools/android/TarvokaSafeInsets.java)" = 2b3d2dc52af9574c306c51e9a84e090f2f72a1fb
+          d="$RUNNER_TEMP/m06-safe-evidence"
+          mkdir -p "$d" "$RUNNER_TEMP/m06-safe-baseline" "$RUNNER_TEMP/pack-auditors"
+          printf '%s\n' "$source" > "$d/source_commit.txt"
+          printf '%s\n' "$tree" > "$d/source_tree.txt"
+          git rev-parse HEAD > "$d/harness_workflow_commit.txt"
+          git ls-tree -r "$source" > "$d/source-tree-inventory.txt"
+          sha256sum project.godot scenes/Main.tscn export_presets.cfg scripts/ui/{Main,Battle3DMapView,BattleTerrain3D,TouchBoard,SettingsHomeScreen,UnitSpriteAtlas,M06SubmarineV1,M06BattleActionsV1,A03LoiteringArtV1,A03BattleActionsV1}.gd scripts/audio/*.gd assets/audio/v1/*.wav tools/bake_sfx_bank.gd > "$d/source.sha256"
+          git worktree add --detach "$RUNNER_TEMP/certified-harness" 444ce076acd88b087918b6bdac55a3108fcba1e6
+          test "$(git -C "$RUNNER_TEMP/certified-harness" rev-parse HEAD)" = 444ce076acd88b087918b6bdac55a3108fcba1e6
+          test "$(git -C "$RUNNER_TEMP/certified-harness" hash-object tools/prepare_android_api36_x86.py)" = b90c00c70e118c52b9889e3f6de6d2c42bc3e55f
+          test "$(git -C "$RUNNER_TEMP/certified-harness" hash-object tests/test_android_pending_order_reference.gd)" = 847762c3a789725939040d507edcf34afb101af5
+          git show 7a7ad67dc21abfbe5dbdb742b3f58a8aaaf5b131:tools/qa/audit_api36_manifest.py > "$RUNNER_TEMP/pack-auditors/audit_api36_manifest.py"
+          git show 7a7ad67dc21abfbe5dbdb742b3f58a8aaaf5b131:tools/qa/test_audit_api36_manifest.py > "$RUNNER_TEMP/pack-auditors/test_audit_api36_manifest.py"
+          git show b0c71a7eb69a47123670ce61b5308ea71723e8d9:tools/audit_sfx_pack.py > "$RUNNER_TEMP/pack-auditors/audit_sfx_pack.py"
+          git show b0c71a7eb69a47123670ce61b5308ea71723e8d9:tools/audit_unified_audio_apk.py > "$RUNNER_TEMP/pack-auditors/audit_unified_audio_apk.py"
+          git show b0c71a7eb69a47123670ce61b5308ea71723e8d9:docs/sfx_pcm_v32_reference.json > "$RUNNER_TEMP/pack-auditors/sfx_pcm_v32_reference.json"
+          test "$(git hash-object "$RUNNER_TEMP/pack-auditors/audit_api36_manifest.py")" = bffcc277372c4bc0c938fc6095cdb68d756b11ec
+          test "$(git hash-object "$RUNNER_TEMP/pack-auditors/test_audit_api36_manifest.py")" = 324de2018a812c8b4aba8a59c8577e665ebdaee6
+          test "$(git hash-object "$RUNNER_TEMP/pack-auditors/audit_sfx_pack.py")" = 815c647915a1d095b8709904044b2e162c3e70d2
+          test "$(git hash-object "$RUNNER_TEMP/pack-auditors/audit_unified_audio_apk.py")" = 49b688d88e55e9852e25f32676c4311d50290593
+          test "$(git hash-object "$RUNNER_TEMP/pack-auditors/sfx_pcm_v32_reference.json")" = ee785cadf9e72ea204b8c30bd4e3ecca44ab0296
+          sha256sum "$RUNNER_TEMP"/pack-auditors/* > "$d/auditors.sha256"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16825620655/zip" > "$RUNNER_TEMP/m06-safe-baseline.zip"
+          printf '%s  %s\n' b5afdde92cf21aee994e9e01536e4f0f7a61a17c1a4766c6892aaffb036fa27c "$RUNNER_TEMP/m06-safe-baseline.zip" | sha256sum -c -
+          unzip -tq "$RUNNER_TEMP/m06-safe-baseline.zip"
+          unzip -q "$RUNNER_TEMP/m06-safe-baseline.zip" -d "$RUNNER_TEMP/m06-safe-baseline"
+          (cd "$RUNNER_TEMP/m06-safe-baseline" && test "$(cat source_commit.txt)" = 7a7ad67dc21abfbe5dbdb742b3f58a8aaaf5b131 && sha256sum -c payload.sha256)
+      - name: Install Godot 4.3 and Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER="$(command -v sdkmanager)"; fi
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;28.1.13356709"
+          BASE=https://github.com/godotengine/godot-builds/releases/download/4.3-stable
+          mkdir -p /tmp/api36-x86-input
+          cd /tmp/api36-x86-input
+          curl -fsSL --retry 3 "$BASE/SHA512-SUMS.txt" -o SHA512-SUMS.txt
+          for name in Godot_v4.3-stable_linux.x86_64.zip Godot_v4.3-stable_export_templates.tpz; do
+            curl -fsSL --retry 3 "$BASE/$name" -o "$name"
+            line="$(awk -v n="$name" '$2==n || $2=="*"n {print $1"  "n}' SHA512-SUMS.txt)"
+            printf '%s\n' "$line" | sha512sum -c -
+          done
+          unzip -q Godot_v4.3-stable_linux.x86_64.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --version | grep -F '4.3.stable.official.77dcf97d8'
+          unzip -p Godot_v4.3-stable_export_templates.tpz templates/android_source.zip > android_source.zip
+          test -s android_source.zip
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.3.stable" "$HOME/.config/godot"
+          cp android_source.zip "$HOME/.local/share/godot/export_templates/4.3.stable/"
+          printf '%s\n' 4.3.stable > "$HOME/.local/share/godot/export_templates/4.3.stable/version.txt"
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          p=Path.home()/'.config/godot/editor_settings-4.3.tres'
+          p.write_text('[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/java_sdk_path = '+json.dumps(os.environ['JAVA_HOME'])+'\nexport/android/android_sdk_path = '+json.dumps(os.environ['ANDROID_HOME'])+'\n')
+          PY
+          cd "$GITHUB_WORKSPACE"
+          git fetch --no-tags --depth=1 origin 3511a6809193cc6b8f57a8337776ef6498859328
+          git show 3511a6809193cc6b8f57a8337776ef6498859328:tools/prepare_android_api36_lab.py > /tmp/api36-x86-input/prepare_android_api36_lab.py
+          test "$(git hash-object /tmp/api36-x86-input/prepare_android_api36_lab.py)" = b8af77ecd2534c5a32784dd51ceb2840effcdfd2
+      - name: Bake combined resources and derive fresh exact native references
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/m06-safe-evidence"
+          h="$RUNNER_TEMP/certified-harness"
+          engine=/tmp/Godot_v4.3-stable_linux.x86_64
+          export XDG_DATA_HOME="$RUNNER_TEMP/combined-import-data"
+          mkdir -p "$XDG_DATA_HOME" "$RUNNER_TEMP/m06-safe-apk"
+          timeout 300s "$engine" --headless --editor --path . --import --quit 2>&1 | tee "$d/import.log"
+          timeout 180s "$engine" --headless --path . --script res://tools/bake_sfx_bank.gd 2>&1 | tee "$d/bake.log"
+          grep -Fx 'PASS SFX baked resources: 67 cues, 18 loops, 3352912 PCM bytes' "$d/bake.log"
+          timeout 120s "$engine" --headless --path . --script res://tools/export_unit_atlas.gd 2>&1 | tee "$d/atlas.log"
+          timeout 300s "$engine" --headless --editor --path . --import --quit 2>&1 | tee "$d/reimport.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$d/"{import,bake,atlas,reimport}.log; then exit 1; fi
+          export TARVOKA_BATTLE_REFERENCE="$RUNNER_TEMP/m06-safe-apk/battle-reference.json"
+          export TARVOKA_PENDING_REFERENCE="$RUNNER_TEMP/m06-safe-apk/pending-reference.json"
+          export TARVOKA_QA_SAFE_HUD=1
+          export TARVOKA_QA_SAFE_MENU=1
+          t=tests/test_android_pending_order_reference.gd
+          trap 'git restore --source=HEAD --worktree -- tests/test_android_pending_order_reference.gd' EXIT
+          cp "$h/$t" "$t"
+          test "$(git hash-object "$t")" = 847762c3a789725939040d507edcf34afb101af5
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 150 --require-receipt "$t" 'PASS pending order reference: cancellation, two real moves, uncommitted cold reset and save parity' --require-receipt "$t" 'PASS native Back legal order: single cancel, selection preserved, all save bytes unchanged' "$t" | tee "$d/pending-reference.log"
+          git restore --source=HEAD --worktree -- "$t"
+          trap - EXIT
+          t=tests/test_android_active_battle_reference.gd
+          test "$(git hash-object "$t")" = 43609a9737ac8cff9f0f388e86003d638aad50e8
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 150 --require-receipt "$t" 'PASS active battle reference: real controls, three legal turns, manual and automatic save parity' "$t" | tee "$d/battle-reference.log"
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          root=Path(os.environ['RUNNER_TEMP'])
+          for name in ('pending-reference.json','battle-reference.json'):
+              old=json.loads((root/'m06-safe-baseline'/name).read_text())
+              new=json.loads((root/'m06-safe-apk'/name).read_text())
+              if {k:v for k,v in old.items() if k!='points'} != {k:v for k,v in new.items() if k!='points'} or set(old['points'])!=set(new['points']):
+                  raise SystemExit('Tactical reference regression: '+name)
+              print('PASS unchanged tactical state with fresh geometry: '+name)
+          PY
+          python3 -m pip install Pillow==11.3.0
+          python3 -c 'import sys; from pathlib import Path; sys.path.insert(0,sys.argv[1]); import android_pending_order_trial as q; q.load_reference(Path(sys.argv[2]))' "$h/tools/qa" "$TARVOKA_PENDING_REFERENCE"
+          sha256sum -c "$d/source.sha256"
+          git diff --exit-code
+      - name: Export one signed disposable x86 API36 APK
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /tmp/tarvoka-m06-safe-qa.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/m06-safe-evidence"
+          h="$RUNNER_TEMP/certified-harness"
+          out="$RUNNER_TEMP/m06-safe-apk"
+          engine=/tmp/Godot_v4.3-stable_linux.x86_64
+          export PYTHONPATH=/tmp/api36-x86-input
+          python3 "$h/tools/test_api36_legacy_back.py"
+          python3 "$h/tools/prepare_android_api36_x86.py" prepare --project "$GITHUB_WORKSPACE" --template /tmp/api36-x86-input/android_source.zip --out "$d/api36-preparation.json"
+          python3 tools/install_android_safe_insets_lab.py --project "$GITHUB_WORKSPACE" --out "$d/api36-safe-insets-preparation.json"
+          cp export_presets.cfg "$d/qa-export-presets.cfg"
+          cp android/build/src/com/godot/game/GodotApp.java "$d/api36-back-bridge.java"
+          grep -Fx 'screen/immersive_mode=false' "$d/qa-export-presets.cfg"
+          grep -F 'controller.show(android.view.WindowInsets.Type.navigationBars());' "$d/api36-back-bridge.java"
+          grep -Fx 'run/main_scene="res://scenes/Main.tscn"' project.godot
+          keytool -genkeypair -keystore /tmp/tarvoka-m06-safe-qa.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 30 -storepass android -keypass android -dname "CN=TARVOKA M06 Safe UI QA" >/dev/null 2>&1
+          timeout 900s "$engine" --headless --path . --export-debug Android "$RUNNER_TEMP/m06-safe-unsigned.apk" 2>&1 | tee "$d/export.log"
+          if grep -E 'ERROR:|Assertion failed|Parse Error:' "$d/export.log"; then exit 1; fi
+          sdk="$ANDROID_HOME/build-tools/36.0.0"
+          apk="$out/TARVOKA-playable-emulator-qa.apk"
+          "$sdk/zipalign" -f 4 "$RUNNER_TEMP/m06-safe-unsigned.apk" "$RUNNER_TEMP/m06-safe-aligned.apk"
+          "$sdk/apksigner" sign --ks /tmp/tarvoka-m06-safe-qa.keystore --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out "$apk" "$RUNNER_TEMP/m06-safe-aligned.apk"
+          "$sdk/apksigner" verify --verbose --print-certs "$apk" > "$d/signature.txt"
+          "$sdk/zipalign" -c 4 "$apk"
+          python3 "$h/tools/prepare_android_api36_x86.py" verify --apk "$apk" --receipt "$d/api36-preparation.json"
+          "$sdk/aapt" dump badging "$apk" > "$d/badging.txt"
+          grep -F "package: name='com.edwinrodri12.tarvoka.playableqa'" "$d/badging.txt"
+          grep -Fx "targetSdkVersion:'36'" "$d/badging.txt"
+          grep -Fx 'application-debuggable' "$d/badging.txt"
+          if grep -E '^uses-permission' "$d/badging.txt"; then exit 1; fi
+          "$sdk/aapt" dump xmltree "$apk" AndroidManifest.xml > "$d/manifest.txt"
+          python3 "$h/tools/prepare_android_api36_x86.py" verify-back-tree --manifest "$d/manifest.txt"
+          grep -F "org.godotengine.plugin.v2.TarvokaSafeInsets" "$d/manifest.txt"
+          unzip -Z1 "$apk" > "$d/entries.txt"
+          grep -Fx 'lib/x86_64/libgodot_android.so' "$d/entries.txt"
+          if grep -E '^lib/(arm64-v8a|armeabi-v7a|x86)/|^assets/tools/android/TarvokaSafeInsets.java$' "$d/entries.txt"; then exit 1; fi
+          python3 tools/audit_android_studio_boundary.py "$apk" --apk --require-m04-motion
+          python3 tools/a03_distribution_contract.py --apk "$apk" --output "$d/a03-distribution.json"
+          a="$RUNNER_TEMP/pack-auditors"
+          sha256sum -c "$d/auditors.sha256"
+          python3 "$a/audit_api36_manifest.py" "$apk" | tee "$d/binary-manifest.json"
+          python3 "$a/test_audit_api36_manifest.py" "$apk" 2>&1 | tee "$d/binary-manifest-tests.log"
+          python3 "$a/audit_sfx_pack.py" --generated assets/generated/sfx_pcm_v32 --apk "$apk" --reference "$a/sfx_pcm_v32_reference.json" --output "$d/sfx-pack.json"
+          python3 "$a/audit_unified_audio_apk.py" --apk "$apk" --output "$d/music-pack.json"
+          git restore --source=HEAD --worktree -- export_presets.cfg
+          git diff --exit-code
+          sha256sum -c "$d/source.sha256"
+          cp "$d"/{source_commit.txt,source_tree.txt,source.sha256,harness_workflow_commit.txt} "$out/"
+          (cd "$out" && sha256sum TARVOKA-playable-emulator-qa.apk battle-reference.json pending-reference.json source_commit.txt source_tree.txt source.sha256 harness_workflow_commit.txt > payload.sha256)
+          printf '%s\n' 'Combined A03/mobile/audio x86 QA; no acoustic output, physical ARM64 or production approval' > "$d/limits.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: a03-mobile-audio-api36-immutable-apk
+          path: ${{ runner.temp }}/m06-safe-apk/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a03-mobile-audio-api36-build-evidence
+          path: ${{ runner.temp }}/m06-safe-evidence/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Remove disposable test key
+        if: always()
+        run: rm -f /tmp/tarvoka-m06-safe-qa.keystore
+  runtime:
+    needs: build
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: a03-mobile-audio-api36-immutable-apk
+          path: ${{ runner.temp }}/m06-safe-apk
+      - name: Verify immutable source, reference and harness
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/m06-safe-apk"
+          (cd "$d" && sha256sum -c payload.sha256)
+          test "$(cat "$d/source_commit.txt")" = 679469dcbda69d2283c9caacd43c99ef975d5963
+          test "$(cat "$d/source_tree.txt")" = 87e559e15b0ef9bf9f6ddcabefb79c48d3133c3e
+          test "$(cat "$d/harness_workflow_commit.txt")" = "$(git rev-parse HEAD)"
+          test "$(git diff --name-only "$(cat "$d/source_commit.txt")" HEAD)" = .github/workflows/audit-a03-mobile-audio-api36.yml
+          sha256sum -c "$d/source.sha256"
+          git show 7a7ad67dc21abfbe5dbdb742b3f58a8aaaf5b131:tools/qa/run_api36_m06_runtime.sh > "$RUNNER_TEMP/combined-runtime-driver.sh"
+          test "$(git hash-object "$RUNNER_TEMP/combined-runtime-driver.sh")" = 50a4d69bbd1b932f647418ed1d241a6835c40e24
+          git worktree add --detach "$RUNNER_TEMP/certified-harness" 444ce076acd88b087918b6bdac55a3108fcba1e6
+          test "$(git -C "$RUNNER_TEMP/certified-harness" rev-parse HEAD)" = 444ce076acd88b087918b6bdac55a3108fcba1e6
+          mkdir -p "$RUNNER_TEMP/m06-safe-runtime/device"
+          python3 -m pip install Pillow==11.3.0
+          cp "$d"/{source_commit.txt,source_tree.txt,payload.sha256,pending-reference.json} "$RUNNER_TEMP/m06-safe-runtime/"
+          git -C "$RUNNER_TEMP/certified-harness" rev-parse HEAD > "$RUNNER_TEMP/m06-safe-runtime/harness_commit.txt"
+          python3 "$RUNNER_TEMP/certified-harness/tools/qa/android_nav_visible_guard.py" --self-test
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - name: Actual eight-menu route, edge cancellation and 18 tactical safe-area phases
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          TARVOKA_QA_EXPECTED_SDK: '36'
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash "$RUNNER_TEMP/combined-runtime-driver.sh" "$RUNNER_TEMP/m06-safe-apk" "$RUNNER_TEMP/certified-harness/tools/qa" "$RUNNER_TEMP/m06-safe-runtime" menu
+      - name: Independently replay state, bar and geometry proofs
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/m06-safe-runtime"
+          p="$RUNNER_TEMP/m06-safe-apk"
+          h="$RUNNER_TEMP/certified-harness/tools/qa"
+          python3 "$h/audit_android_pending_order.py" "$p/TARVOKA-playable-emulator-qa.apk" "$p/pending-reference.json" "$d/android" --cancel-with-edge --require-trace --expected-sdk 36 | tee "$d/archive-replay.json"
+          python3 "$h/android_nav_visible_guard.py" --replay "$d/android" | tee "$d/nav-visible-replay.json"
+          python3 "$h/audit_android_safe_hud_runtime.py" --root "$d/android" --bars "$d/nav-visible-replay.json" | tee "$d/safe-hud-runtime.json"
+          python3 "$h/android_safe_hud_phase_proof.py" --root "$d/android" | tee "$d/safe-hud-phase-replay.json"
+          python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["status"]=="PASS" and r["phases"]==18 and r["production_approved"] is False' "$d/safe-hud-phase-replay.json"
+          python3 "$h/android_safe_menu_runtime.py" --root "$d/android" | tee "$d/safe-menu-replay.json"
+          python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["status"]=="PASS" and r["route_taps"]==14 and r["home_entries"]==2 and r["unchanged_slots"] is True and r["terminal_log_prefixes_verified"] is True and r["production_approved"] is False' "$d/safe-menu-replay.json"
+          cp "$p"/{source_commit.txt,source_tree.txt,payload.sha256,pending-reference.json} "$d/"
+          git -C "$RUNNER_TEMP/certified-harness" rev-parse HEAD > "$d/harness_commit.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a03-mobile-audio-api36-runtime-evidence
+          path: ${{ runner.temp }}/m06-safe-runtime/
+          if-no-files-found: warn
+          retention-days: 14
