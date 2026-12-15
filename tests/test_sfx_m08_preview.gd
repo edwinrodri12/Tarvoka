@@ -152,6 +152,7 @@ func _run()->void:
     await process_frame
     check(not is_instance_valid(replacement),"queued model was freed")
     check(panel.attach_model(original,2),"rebind after freed actor")
+    _check_unavailable_preview(panel)
     panel.select_damage(0)
     panel.play_action("move")
     check(playing(panel)==1,"active audio before deleting panel")
@@ -171,3 +172,32 @@ func _run()->void:
     await process_frame
     print("M08 preview SFX: checks=%d failures=%d"%[checks,failures])
     quit(1 if failures else 0)
+
+# Additional independent assertions preserve the original 53-check receipt.
+func _check_unavailable_preview(panel:Controls)->void:
+    var result:Array[bool]=[]
+    panel.select_damage(0)
+    for mode in ["disabled","suspended","inactive"]:
+        var count:int=started.size()
+        match mode:
+            "disabled": panel._sfx.enabled=false
+            "suspended": panel._sfx.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+            "inactive": panel._sfx.set_weather("clear",false,"")
+        panel.play_impact()
+        result.append(panel._impact_scope.is_empty() and started.size()==count)
+        match mode:
+            "disabled": panel._sfx.enabled=true
+            "suspended": panel._sfx.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+            "inactive": panel._sfx.set_weather("clear",true,"")
+        panel.advance_preview(.1)
+        result.append(panel._model.get_node("Buque/Impacto").visible and playing(panel)==0 and started.size()==count)
+        panel.stop()
+        panel.play_impact()
+        panel.advance_preview(.1)
+        result.append(started.size()==count+1 and started.back()=="impact_water")
+        panel.stop()
+    if result.size()!=9 or not result.all(func(ok:bool):return ok):
+        failures+=1
+        push_error("M08 unavailable preview: "+str(result))
+    else:
+        print("M08 unavailable preview: 9 checks, zero failures")
