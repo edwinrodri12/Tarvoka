@@ -132,9 +132,9 @@ def compare_delivery(aab, apk, music, sfx_files, sfx_manifest):
                 track, target = remaps[path]
                 need(size <= 65536 and mapping(raw.decode('utf-8'),track) == target, 'Delivered remap differs: '+track)
             else:
+                need((size,sha(raw)) == expected[path], 'Delivered resource differs from imported source: '+path)
                 if path != PREFIX+'manifest.json':
                     need(raw[:4] in (b'RSRC', b'RSCC'), 'Delivered audio resource is not native: '+path)
-                need((size,sha(raw)) == expected[path], 'Delivered resource differs from imported source: '+path)
     return {'audio_entries':len(wanted),'original_tracks':43,'native_music_bytes':sum(r['bytes'] for r in music.values()),'sfx_cues':67,'audio_delivery_identical':True}
 
 
