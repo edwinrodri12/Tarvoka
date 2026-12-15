@@ -1,7 +1,7 @@
 name: Online public room client
 on:
   push:
-    branches: ['feat/online-public-room-client-20261215','feat/online-room-recovery-20261215','feat/online-surrender-20261215','feat/online-match-history-20261215','feat/online-room-journal-20261215','feat/workshop-server-search-20261215','feat/online-ranked-pilot-20261215','feat/online-timeout-pilot-20261215','feat/online-ranked-queue-20261215']
+    branches: ['feat/online-public-room-client-20261215','feat/online-room-recovery-20261215','feat/online-surrender-20261215','feat/online-match-history-20261215','feat/online-room-journal-20261215','feat/workshop-server-search-20261215','feat/online-ranked-pilot-20261215','feat/online-timeout-pilot-20261215','feat/online-ranked-queue-20261215','feat/online-storage-maintenance-20261215']
   workflow_dispatch:
 permissions:
   contents: read
