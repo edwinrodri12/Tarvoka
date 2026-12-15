@@ -4472,6 +4472,8 @@ func _a06_fit_camera()->void:
     camera.size=2.0*maxf(3.10/maxf(aspect,0.10),vertical)*1.10/maxf(0.65,_zoom)
 
 func _a06_stop()->void:
+    if _role=="transport_heli":
+        _sfx_preview_cancel()
     if _a06_tween!=null:
         _a06_tween.kill()
         _a06_tween=null
@@ -4480,7 +4482,10 @@ func _a06_stop()->void:
 
 func _a06_tick(t:float,actor:Node3D,kind:String,stage:int)->void:
     if _role=="transport_heli" and is_instance_valid(actor) and actor==model_root:
-        A06PreviewArt.pose(actor,kind,t,stage)
+        if not A06PreviewArt.pose(actor,kind,t,stage):
+            _sfx_preview_cancel()
+            return
+        _sfx_preview_tick(t)
         var ramp:=actor.get_node("Airframe/CargoRamp") as Node3D
         var rotor:=actor.get_node("Airframe/MainRotor") as Node3D
         _a06_peak_ramp=maxf(_a06_peak_ramp,absf(ramp.rotation.x))
@@ -4498,8 +4503,12 @@ func _a06_play(kind:String)->void:
     if stage==4 and kind!="destroy":return
     _a06_stop()
     var actor:Node3D=model_root
+    var seconds:float=1.8 if kind in ["load","unload"] else 1.2
+    _sfx_preview_begin("transport_heli",kind,seconds)
+    if kind=="destroy":
+        _sfx_preview_bind_fire("Fire",0.0001)
     _a06_tween=create_tween()
-    _a06_tween.tween_method(Callable(self,"_a06_tick").bind(actor,kind,stage),0.0,1.0,1.8 if kind in ["load","unload"] else 1.2)
+    _a06_tween.tween_method(Callable(self,"_a06_tick").bind(actor,kind,stage),0.0,1.0,seconds)
     _a06_tween.tween_callback(Callable(self,"_a06_done").bind(actor))
 
 func _a06_rebuild(lod:int,stage:int)->void:

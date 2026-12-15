@@ -32,6 +32,17 @@ static func markers(role: String, action: String) -> Array[Dictionary]:
                 out=[{"at":0.10,"cue":"explosion_heavy","gain":-12.0},{"at":0.24,"cue":"explosion_light","gain":-18.0},{"at":0.68,"cue":"debris","gain":-14.0}]
             "move","hover":
                 out=[{"at":0.0,"cue":"rotor_heavy","gain":-20.0,"loop":true}]
+    elif role=="transport_heli":
+        # A06 is unarmed. Rotor, cargo ramp, visible hit and contact only.
+        match action:
+            "move","hover","land":
+                out=[{"at":0.0001,"cue":"rotor_heavy","gain":-20.0,"loop":true}]
+            "load","unload":
+                out=[{"at":0.03,"cue":"ramp","gain":-19.0},{"at":0.55,"cue":"ramp","gain":-21.0}]
+            "impact":
+                out=[{"at":0.1001,"cue":"impact_airframe","gain":-13.0}]
+            "destroy":
+                out=[{"at":1.0,"cue":"airframe_crash","gain":-15.0}]
     elif role=="tank":
         match action:
             "attack": out=[{"at":0.0,"cue":"tank_cannon","gain":-10.0}]

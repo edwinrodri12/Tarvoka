@@ -4,6 +4,8 @@ class_name TarvokaM04StudioControlsV1
 # Native host-owned inspector; never creates a model, camera or battle order.
 const Art=preload("res://scripts/ui/M04FrigateV1.gd")
 const Style=preload("res://scripts/ui/VisualStyle.gd")
+const SfxPlayer=preload("res://scripts/audio/SfxPlayerV1.gd")
+const SfxMixer=preload("res://scripts/audio/SfxMixerV1.gd")
 const LEVELS:=[6,8,13]
 signal rebuild_requested(faction:int,lod:int)
 var faction_picker:OptionButton
@@ -21,10 +23,22 @@ var _impact:bool=false
 var _impact_started:bool=false
 var _impact_phase:float=0.0
 var _heavy:bool=false
+var _sfx:SfxPlayer
+var _action_scope:Dictionary={}
+var _impact_scope:Dictionary={}
+var _impact_audio:Dictionary={}
+var _sink_fire:Dictionary={}
+var _sink_fired:bool=false
+var _sink_fire_started:bool=false
+var _scan_fired:bool=false
 
 func _ready()->void:
     if faction_picker!=null:
         return
+    _sfx=SfxPlayer.new()
+    _sfx.prewarm_enabled=false
+    add_child(_sfx)
+    visibility_changed.connect(_audio_visibility_changed)
     name="M04ControlesNativos"
     add_theme_constant_override("separation",6)
     faction_picker=OptionButton.new()
@@ -112,7 +126,32 @@ func _release(model:Node3D)->void:
     if _valid(model):
         Art.set_damage(model,int(model.get_meta("m04_damage",0)))
 
+# Independent inspector owner. No tactical cue or static damage is emitted.
+func _audio_scope()->Dictionary:
+    if not SfxPlayer.tree_accepts_audio(_sfx) or not is_visible_in_tree() or SfxMixer.bus_muted(SfxMixer.SFX):
+        return {}
+    return {"epoch":_sfx.scope_epoch(),"generation":SfxMixer.mute_generation(SfxMixer.SFX)}
+
+func _audio_current(scope:Dictionary)->bool:
+    return not scope.is_empty() and SfxPlayer.tree_accepts_audio(_sfx) and is_visible_in_tree() and not SfxMixer.bus_muted(SfxMixer.SFX) and scope["epoch"]==_sfx.scope_epoch() and scope["generation"]==SfxMixer.mute_generation(SfxMixer.SFX)
+
+func _cancel_audio()->void:
+    if is_instance_valid(_sfx):
+        _sfx.stop_all()
+    _action_scope={}
+    _impact_scope={}
+    _impact_audio={}
+    _sink_fire={}
+    _sink_fired=false
+    _sink_fire_started=false
+    _scan_fired=false
+
+func _audio_visibility_changed()->void:
+    if not is_visible_in_tree():
+        _cancel_audio()
+
 func detach_model()->void:
+    _cancel_audio()
     if is_instance_valid(_model):
         _release(_model)
     _model=null
@@ -138,6 +177,7 @@ func _reset(stage:int)->void:
 func select_damage(stage:int)->void:
     if stage<0 or stage>4:
         return
+    _cancel_audio()
     _reset(stage)
     if damage_picker!=null:
         damage_picker.select(stage)
@@ -148,6 +188,7 @@ func select_damage(stage:int)->void:
 func play_action(action:String)->void:
     if not _valid(_model) or action not in ["move","scan","sink"] or (_stage==4 and action!="sink"):
         return
+    _cancel_audio()
     if action=="sink":
         select_damage(4)
     _action=action
@@ -155,8 +196,12 @@ func play_action(action:String)->void:
     _playing=true
     _sink_started=false
     _apply()
+    _action_scope=_audio_scope()
+    if action=="move" and _audio_current(_action_scope) and (_model.get_node("Wake") as Node3D).is_visible_in_tree():
+        _sfx.play_cue("ship_heavy",-20.0,-1.0)
 
 func stop()->void:
+    _cancel_audio()
     _playing=false
     _impact=false
     _impact_phase=1.0
@@ -170,6 +215,10 @@ func stop()->void:
 func play_impact(heavy:bool=false)->void:
     if not _valid(_model) or _stage==4:
         return
+    if is_instance_valid(_sfx):
+        _sfx.stop_cue(_impact_audio)
+    _impact_audio={}
+    _impact_scope=_audio_scope()
     _heavy=heavy
     _impact=true
     _impact_started=false
@@ -191,7 +240,11 @@ func _process(delta:float)->void:
     advance_preview(delta)
 
 func advance_preview(delta:float)->void:
-    if not _valid(_model) or not is_finite(delta) or delta<=0.0:
+    if not _valid(_model):
+        if not _action_scope.is_empty() or not _impact_scope.is_empty():
+            _cancel_audio()
+        return
+    if not is_finite(delta) or delta<=0.0:
         return
     if _playing:
         if _action=="sink":
@@ -206,12 +259,31 @@ func advance_preview(delta:float)->void:
     if _stage<4 and (_playing or _stage>=3):
         _ambient=fposmod(_ambient+minf(delta,1.0)*1.8,TAU)
     _apply()
+    if _action=="scan" and _playing and not _scan_fired and _phase>0.0:
+        _scan_fired=true
+        if _audio_current(_action_scope):
+            _sfx.play_cue("radar",-22.0)
+    if _action=="sink" and is_instance_valid(_sfx):
+        var flame:=_model.get_node("Buque/Damage/Flame") as Node3D
+        if not _sink_fire_started and _playing and _phase>0.0 and _phase<0.75 and flame.is_visible_in_tree() and _audio_current(_action_scope):
+            _sink_fire_started=true
+            _sink_fire=_sfx.play_cue("fire_loop",-30.0,-1.0)
+        if not _sink_fired and _phase>=0.24:
+            _sink_fired=true
+            if _audio_current(_action_scope):
+                _sfx.play_cue("sinking_hull",-15.0)
+        if not _audio_current(_action_scope) or _phase>=0.75 or not _playing or not flame.is_visible_in_tree():
+            _sfx.stop_cue(_sink_fire)
+            _sink_fire={}
     if _impact:
         var next:float=minf(1.0,_impact_phase+minf(delta,2.0)*2.0)
         if not _impact_started and next>=1.0:
             next=0.3
+        var first:bool=not _impact_started
         _impact_started=true
         _impact_phase=next
         Art.animate_impact(_model,_impact_phase,_heavy)
+        if first and (_model.get_node("Buque/Impact") as Node3D).is_visible_in_tree() and _audio_current(_impact_scope):
+            _impact_audio=_sfx.play_cue("explosion_heavy" if _heavy else "impact_metal",-13.0)
         if _impact_phase>=1.0:
             _impact=false
