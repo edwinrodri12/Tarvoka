@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "base": "8926d113d8c377d0e94e1e1857d6d362918de43f",
+  "base_tree": "0984468423c336e866070c9e24fafadd1404dd10",
+  "previous_reconciliation": "a334c3e4696700c57b2ed4bdb316536c11bb1188",
+  "prior_harness": "7455c54c558d9a94a50b81d1f3d09d59892db813",
+  "scope": "Exact pinned source, retain existing command invalidation protocol and strengthen deferred generation, HUD separation and host geometry.",
+  "host_tests": {
+    "normal": "7/7",
+    "optimized": "7/7",
+    "expected_parser_blob": "f8e464baf5b06ac0c2e8b31dd1cd2e7853847fbb",
+    "expected_test_blob": "a58917c5e46ada084497ebe10b8a159f0bdca7d7"
+  },
+  "native_status": "not executed",
+  "production_approved": false
+}

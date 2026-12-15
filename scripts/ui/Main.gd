@@ -110,6 +110,7 @@ var _menu_safe_plugin: Object
 var _menu_safe_last_receipt := ""
 var _menu_safe_native_raw := ""
 var _menu_safe_command_receipt_live := false
+var _menu_safe_receipt_epoch := 0
 var home_credits_menu: Control
 var home_settings_menu: Control
 var story_chapter_menu: Control
@@ -1027,6 +1028,7 @@ func _ready() -> void:
     add_child(command_menu)
     command_menu.close_requested.connect(_close_command_menu)
     command_menu.visibility_changed.connect(_on_safe_command_visibility)
+    command_menu.tabs.tab_changed.connect(_on_safe_command_tab_changed)
     for dialog in [command_menu.command_confirm_exit,command_menu.production_confirm_dialog]:
         dialog.visibility_changed.connect(_on_safe_dialog_visibility.bind(dialog))
     command_menu.save_requested.connect(func(): _save_game(); command_menu.refresh())
@@ -2767,9 +2769,14 @@ func _poll_menu_safe_area() -> void:
     if raw!=_menu_safe_native_raw:
         _invalidate_safe_command_receipt()
     _menu_safe_native_raw = raw
-    call_deferred("_emit_safe_menu_geometry",raw,get_viewport_rect())
+    call_deferred("_emit_current_safe_menu_geometry",raw,get_viewport_rect(),_menu_safe_receipt_epoch)
+
+func _emit_current_safe_menu_geometry(raw: String, measured_canvas: Rect2, epoch: int) -> void:
+    if epoch == _menu_safe_receipt_epoch:
+        _emit_safe_menu_geometry(raw,measured_canvas)
 
 func _invalidate_safe_command_receipt() -> void:
+    _menu_safe_receipt_epoch += 1
     if not _menu_safe_command_receipt_live:
         return
     _menu_safe_command_receipt_live = false
@@ -2892,6 +2899,10 @@ func _on_safe_command_visibility() -> void:
     _menu_safe_poll_remaining = 0.0
     if _menu_safe_viewport.has_area():
         call_deferred("_apply_cached_safe_menus")
+
+func _on_safe_command_tab_changed(_tab: int) -> void:
+    _invalidate_safe_command_receipt()
+    _menu_safe_poll_remaining = 0.0
 
 func _safe_dialogs() -> Array:
     var dialogs: Array=[faction_gallery,new_game_dialog]

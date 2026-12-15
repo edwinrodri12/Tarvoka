@@ -84,6 +84,8 @@ var _platform_safe_plugin: Object
 var _safe_poll_remaining := 0.0
 var _last_safe_signature := ""
 var _last_safe_geometry_receipt := ""
+# Distinguish the live 3D HUD from the 2D HUD behind it. Set before _ready.
+var safe_geometry_is_3d := false
 
 func _ready() -> void:
     name = "HUDDeBatallaSinMenus"
@@ -392,6 +394,10 @@ func _sync_autosave_processing() -> void:
     # Only a visible HUD polls this single presentation string. The battle
     # summary hash deliberately does not include a disk failure.
     set_process(is_visible_in_tree())
+    if safe_geometry_is_3d and not is_visible_in_tree():
+        if not _last_safe_geometry_receipt.is_empty():
+            print("TARVOKA_SAFE_HUD_3D_HIDDEN")
+        _last_safe_signature = "" # Retire deferred samples across a hide/reopen.
     _last_safe_geometry_receipt = ""
     if is_visible_in_tree():
         _refresh_autosave_notice()
@@ -412,19 +418,23 @@ func _process(delta: float) -> void:
 func _poll_platform_safe_rect() -> void:
     if not is_instance_valid(_platform_safe_plugin):
         if not Engine.has_singleton("TarvokaSafeInsets"):
+            _invalidate_3d_safe_geometry()
             return
         _platform_safe_plugin = Engine.get_singleton("TarvokaSafeInsets")
     var parent_control := get_parent_control()
     if parent_control == null:
+        _invalidate_3d_safe_geometry()
         return
     var raw: String = str(_platform_safe_plugin.call("requestSnapshot"))
     var logical: Rect2 = get_viewport_rect()
     var decoded: Dictionary = MobileSafeRect.decode_canvas_snapshot(raw,logical)
     if decoded.is_empty():
-        return # Retain last valid geometry through a transient missing sample.
+        _invalidate_3d_safe_geometry()
+        return # Retain last valid layout, not its measured input authority.
     var signature: String = raw+"|"+str(logical)+"|"+str(parent_control.get_global_rect())
     var safe: Rect2 = decoded["logical_safe"]
     if signature != _last_safe_signature or not _safe_hud_layout:
+        _invalidate_3d_safe_geometry()
         if not apply_safe_viewport_rect(safe):
             return
         _last_safe_signature = signature
@@ -441,7 +451,18 @@ func _emit_platform_safe_geometry(raw: String, logical: Rect2, safe: Rect2, sign
     var encoded: String = JSON.stringify(_safe_geometry_payload(raw,logical,safe))
     if encoded != _last_safe_geometry_receipt:
         _last_safe_geometry_receipt = encoded
-        print("TARVOKA_SAFE_HUD "+encoded)
+        print(_safe_geometry_tag()+" "+encoded)
+
+func _invalidate_3d_safe_geometry() -> void:
+    if not safe_geometry_is_3d:
+        return # Keep the established 2D receipt protocol unchanged.
+    if not _last_safe_geometry_receipt.is_empty():
+        print("TARVOKA_SAFE_HUD_3D_UNAVAILABLE")
+    _last_safe_geometry_receipt = ""
+    _last_safe_signature = "" # A deferred old sample must not be emitted.
+
+func _safe_geometry_tag() -> String:
+    return "TARVOKA_SAFE_HUD_3D" if safe_geometry_is_3d else "TARVOKA_SAFE_HUD"
 
 func _safe_geometry_payload(raw: String, logical: Rect2, safe: Rect2) -> Dictionary:
     # Actual visible Controls; the receipt is read-only, no gameplay authority.
@@ -769,6 +790,7 @@ func _reflow_safe_parent_rect() -> void:
         var logical: Rect2 = get_viewport_rect()
         if logical != _safe_requested_canvas:
             # Keep provisional geometry separate from measured receipts.
+            _invalidate_3d_safe_geometry()
             _last_safe_signature = ""
             _last_safe_geometry_receipt = ""
             _safe_poll_remaining = 0.0
@@ -781,6 +803,7 @@ func _reflow_safe_parent_rect() -> void:
 
 func clear_safe_viewport_rect() -> void:
     var was_active: bool = _safe_hud_layout
+    _invalidate_3d_safe_geometry()
     _safe_hud_layout = false
     _safe_requested_viewport = Rect2()
     _safe_requested_canvas = Rect2()
