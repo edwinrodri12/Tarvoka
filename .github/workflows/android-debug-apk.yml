@@ -93,6 +93,8 @@ jobs:
             sudo apt-get install -y ffmpeg
           fi
           mkdir -p build
+          python3 -B tools/music/test_verify_ost43_apk.py
+          python3 -B -O tools/music/test_verify_ost43_apk.py
           python3 tools/music/verify_ost43.py . --receipt build/TARVOKA-debug.ost43-source.json
           test -s build/TARVOKA-debug.ost43-source.json
 

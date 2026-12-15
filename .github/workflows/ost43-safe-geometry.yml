@@ -1,0 +1,124 @@
+name: OST43 safe geometry integration native and loudness
+on:
+  push:
+    branches: [integration/ost43-safe-geometry-20261215]
+    paths:
+      - '.github/workflows/ost43-safe-geometry.yml'
+      - 'scripts/**'
+      - 'tests/**'
+      - 'assets/audio/**'
+      - 'tools/music/**'
+      - 'project.godot'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify exact real soundtrack and prepare engine
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -p build/qa/ost43-safe-geometry
+          git rev-parse HEAD > build/qa/ost43-safe-geometry/source_commit.txt
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg xvfb libgl1-mesa-dri
+          command -v ffprobe
+          command -v ffmpeg
+          python3 tools/music/verify_ost43.py . --receipt build/qa/ost43-safe-geometry/master-receipt.json
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o "$RUNNER_TEMP/godot.zip"
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
+          engine="$RUNNER_TEMP/Godot_v4.3-stable_linux.x86_64"
+          "$engine" --version | grep -E '^4\.3\.stable\.official'
+      - name: Import and execute independent original-only native suites
+        shell: bash
+        run: |
+          set -euo pipefail
+          engine="$RUNNER_TEMP/Godot_v4.3-stable_linux.x86_64"
+          out="$GITHUB_WORKSPACE/build/qa/ost43-safe-geometry"
+          export TARVOKA_QA_SOURCE="$(git rev-parse HEAD)"
+          test "$TARVOKA_QA_SOURCE" = "$GITHUB_SHA"
+          profile="$(mktemp -d)"
+          export HOME="$profile/home" XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$profile/config" XDG_CACHE_HOME="$profile/cache"
+          mkdir -p "$HOME" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
+          timeout 240s "$engine" --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          negative='SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed|ObjectDB instances leaked|resources still in use at exit'
+          if grep -E "$negative" "$out/import.log"; then exit 1; fi
+          failed=0
+          count=0
+          run_suite() {
+            local suite="$1" marker="$2" mode="${3:-normal}" rc=0 reason=PASS profile
+            local -a flags=()
+            if [[ "$mode" == verbose ]]; then flags+=(--verbose); fi
+            profile="$(mktemp -d)"
+            export HOME="$profile/home" XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$profile/config" XDG_CACHE_HOME="$profile/cache"
+            mkdir -p "$HOME" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
+            export TARVOKA_QA_PROFILE="$profile" TARVOKA_QA_ORIGINAL_OST=1
+            if timeout 240s xvfb-run -a -s '-screen 0 1600x900x24' env LIBGL_ALWAYS_SOFTWARE=1 "$engine" "${flags[@]}" --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 1520x720 --script "res://tests/$suite.gd" 2>&1 | tee "$out/$suite.log"; then
+              if grep -E "$negative" "$out/$suite.log"; then reason=diagnostic; fi
+              if ! grep -Eq "$marker" "$out/$suite.log"; then reason=missing-positive-marker; fi
+            else rc=$?; reason=process; fi
+            if [[ "$reason" != PASS ]]; then failed=$((failed+1)); fi
+            count=$((count+1))
+            printf '%s\t%s\t%s\n' "$suite" "$rc" "$reason" >> "$out/suite-results.tsv"
+          }
+          run_suite test_ost43 'PASS OST43:'
+          run_suite test_sfx_master_bus_order 'Master bus order: legacy=false checks=50 failures=0$'
+          run_suite test_campaign_prologue 'PASS MERIDIAN PROLOGUE:'
+          run_suite test_ost43_masters 'PASS OST43 MASTERS:'
+          run_suite test_ost43_playback_catalog 'PASS OST43 PLAYBACK:'
+          run_suite test_ost43_native_mix 'PASS OST43 PCM:'
+          run_suite test_ost43_lifecycle 'PASS OST43 LIFECYCLE:'
+          run_suite test_ost43_mix_stress 'PASS OST43 STRESS:'
+          run_suite test_sfx_ost43_joint_reentry 'Joint OST/SFX reentry: checks=25 failures=0$'
+          run_suite test_sfx_m08_native_hit_wreck 'M08 native hit/wreck: checks=[1-9][0-9]* failures=0$' verbose
+          run_suite test_sfx_native_wrecks 'SFX native wrecks: failures=0$' verbose
+          run_suite test_a03_loitering_art_v1 'PASS A03 NATIVE ART:'
+          run_suite test_ost43_all_campaign_routes 'PASS OST43 ALL CAMPAIGN ROUTES:'
+          run_suite test_ost43_prologue_route_races 'PASS OST43 PROLOGUE ROUTE:'
+          run_suite test_sfx_unified_actual_main 'Unified actual Main: checks=[1-9][0-9]* failures=0$'
+          run_suite test_ost43_director_reentry_isolation 'OST43_REENTRY_CONTRACT checks=[1-9][0-9]* failures=0 original_masters=true$'
+          run_suite test_audio_settings_safe_area_composition 'PASS 28 audio controls across four safe samples;'
+          run_suite test_3d_quality_audio_scope 'PASS 3D quality switches preserve live audio scope;'
+          cat "$out/suite-results.tsv"
+          test "$count" -eq 18
+          test "$failed" -eq 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ost43-safe-geometry-native
+          path: |
+            build/qa/ost43-safe-geometry/
+            build/qa/a03-v1/
+            build/qa/ost43-campaign-routes/
+          if-no-files-found: error
+          retention-days: 30
+  loudness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Measure all exact masters at runtime gain
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/ost43-loudness
+          git rev-parse HEAD > build/qa/ost43-loudness/source_commit.txt
+          if ! command -v ffprobe >/dev/null || ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y ffmpeg
+          fi
+          python3 tools/music/audit_ost43_loudness.py . --receipt build/qa/ost43-loudness/receipt.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ost43-safe-geometry-loudness
+          path: build/qa/ost43-loudness/
+          if-no-files-found: error
+          retention-days: 30

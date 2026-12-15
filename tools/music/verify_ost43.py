@@ -2,6 +2,7 @@
 """Fail closed: exact OST43 files, metadata and native Vorbis format (no fixtures)."""
 import argparse, hashlib, json, math, re, struct, subprocess, sys, zipfile
 from pathlib import Path
+from verify_ost43_apk import verify_apk
 
 def require(ok, msg):
     if not ok: raise ValueError(msg)
@@ -36,23 +37,6 @@ def verify(repo):
         require(abs(float(t['lufs'])+float(t['gain_db'])+18)<0.06,'Invalid gain metadata '+name)
         receipt.append({'id':name,'sha256':h,'seconds':duration,'bytes':len(raw),'channels':2,'rate':44100})
     return {'count':len(receipt),'duration':sum(t['seconds'] for t in receipt),'bytes':sum(t['bytes'] for t in receipt),'tracks':receipt}
-
-def verify_apk(repo, apk, receipt):
-    repo=repo.resolve(); result={}
-    with zipfile.ZipFile(apk) as z:
-        names=z.namelist(); require(len(names)==len(set(names)),'Duplicate APK entries')
-        expected=set()
-        for t in receipt['tracks']:
-            name=t['id']; sidecar=repo/'assets/audio/music'/(name+'.ogg.import')
-            match=re.search(r'^path="res://(\.godot/imported/[^"/]+\.oggvorbisstr)"$',sidecar.read_text(encoding='utf-8'),re.M)
-            require(match is not None,'Missing imported Vorbis remap '+name)
-            rel=match.group(1); member='assets/'+rel
-            require(member not in expected,'Duplicate import mapping '+name); expected.add(member)
-            data=(repo/rel).read_bytes(); require(len(data)>0 and z.read(member)==data,'APK imported music bytes differ '+name)
-            result[name]={'member':member,'bytes':len(data),'sha256':hashlib.sha256(data).hexdigest()}
-        actual={n for n in names if n.startswith('assets/.godot/imported/') and n.endswith('.oggvorbisstr') and any(n.startswith('assets/.godot/imported/'+t['id']+'.ogg-') for t in receipt['tracks'])}
-        require(actual==expected,'APK soundtrack remap inventory mismatch')
-    return result
 
 def verify_pck(repo, pck, receipt):
     """Verify exact imported Vorbis bytes and remaps in a real Godot 4.3 PCK."""

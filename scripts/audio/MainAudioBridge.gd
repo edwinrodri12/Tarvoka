@@ -11,6 +11,10 @@ var board: Node
 var layout: Control
 var host_scene: Node
 var _context_queued: bool=false
+# The visibility signal is synchronous, but score routing is deferred.
+# Keep the current presentation's intent across coalesced navigation.
+var _intro_restart_pending: bool=false
+var _intro_pause_requested: bool=false
 
 func _ready() -> void:
     call_deferred("_attach")
@@ -41,20 +45,43 @@ func _attach() -> void:
             screen.visibility_changed.connect(_queue_context)
     var story: Node=host.get("story_chapter_menu") as Node
     if is_instance_valid(story) and story.has_signal("prologue_visibility_changed"):
-        story.connect("prologue_visibility_changed",_queue_context)
+        story.connect("prologue_visibility_changed",_on_prologue_visibility)
         story.connect("prologue_pause_changed",_on_prologue_pause)
         story.connect("prologue_replay_requested",_on_prologue_replay)
     board.connect("tactical_action_committed",_on_action)
     board.connect("tactical_phase_completed",_on_phase)
     _queue_context()
 
+func _prologue_open() -> bool:
+    if not is_instance_valid(host_scene):
+        return false
+    var story: Node=host_scene.get("story_chapter_menu") as Node
+    return SfxPlayer.tree_accepts_audio(story) and story.has_method("prologue_is_open") and bool(story.call("prologue_is_open"))
+
+func _on_prologue_visibility() -> void:
+    # An open is a new presentation, even if close/open coalesce before
+    # the next deferred sync and the previous intro stream is still live.
+    _intro_restart_pending=_prologue_open()
+    _intro_pause_requested=false
+    _queue_context()
+
 func _on_prologue_pause(paused: bool) -> void:
-    if is_instance_valid(director):
+    if not _prologue_open():
+        return
+    _intro_pause_requested=paused
+    if not _intro_restart_pending and SfxPlayer.tree_accepts_audio(director) and director.active_track=="introduccion":
         director.set_intro_paused(paused)
+    else:
+        _queue_context()
 
 func _on_prologue_replay() -> void:
-    if is_instance_valid(director):
-        director.replay_intro()
+    if not _prologue_open():
+        return
+    _intro_pause_requested=false
+    if not _intro_restart_pending and SfxPlayer.tree_accepts_audio(director) and director.replay_intro():
+        return
+    _intro_restart_pending=true
+    _queue_context()
 
 func _queue_context() -> void:
     # Visibility changes often arrive together when switching full-screen menus.
@@ -80,13 +107,21 @@ func _sync_context() -> void:
         elif _visible("home_credits_menu"):
             id="mas_alla_de_meridian"
         elif _visible("story_chapter_menu"):
-            var story: Node=host_scene.get("story_chapter_menu") as Node
-            id="introduccion" if story.has_method("prologue_is_open") and bool(story.call("prologue_is_open")) else "mapas_de_meridian"
+            id="introduccion" if _prologue_open() else "mapas_de_meridian"
         elif _visible("saved_matches_menu"):
             id="mapas_de_meridian"
         elif _visible("skirmish_setup") or _visible("command_menu"):
             id="sala_de_estrategia"
-        director.set_track(id,"menu")
+        var previous_intro: bool=director.active_track=="introduccion" and director.base_track=="introduccion"
+        if director.set_track(id,"menu"):
+            if id=="introduccion":
+                if _intro_restart_pending and previous_intro and not director.replay_intro():
+                    return
+                _intro_restart_pending=false
+                director.set_intro_paused(_intro_pause_requested)
+            else:
+                _intro_restart_pending=false
+                _intro_pause_requested=false
         return
     var state: Dictionary=board.get("state")
     var winner: int=int(state.get("winner",-1))
