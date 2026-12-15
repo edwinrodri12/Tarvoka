@@ -1,6 +1,6 @@
 extends SceneTree
-# Engine-level ownership test. Legacy WAV fallback is intentional; this
-# does not certify original OST43 masters, native mix or physical audio.
+# Engine-level ownership test. Require real Vorbis masters when the
+# original-assets gate is enabled; never label WAV fallback as original.
 const Director=preload("res://scripts/audio/AudioDirector.gd")
 const Mixer=preload("res://scripts/audio/SfxMixerV1.gd")
 const Prefs=preload("res://scripts/audio/AudioPreferencesV2.gd")
@@ -33,7 +33,12 @@ func _run() -> void:
     var outgoing: AudioStreamPlayer=owner._outgoing
     var voices: Array[AudioStreamPlayer]=owner.effects.duplicate()
     check(owner.set_context("menu") and owner.play_effect("turn"),"initial playback")
+    var original_required: bool=OS.get_environment("TARVOKA_QA_ORIGINAL_OST")=="1"
+    var original_menu: bool=incoming.stream is AudioStreamOggVorbis and owner.active_track=="estandarte_de_acero_v3"
+    check(not original_required or original_menu,"original menu, not WAV fallback")
     check(owner.set_context("battle") and outgoing.stream!=null and incoming.stream!=null,"two-voice crossfade")
+    var original_battle: bool=incoming.stream is AudioStreamOggVorbis and outgoing.stream is AudioStreamOggVorbis and not owner.active_track.begins_with("legacy:")
+    check(not original_required or original_battle,"both crossfade streams are original Vorbis")
     root.remove_child(owner)
     check(not Mixer._combined_owned_by(owner),"owner released")
     check(incoming.stream==null and outgoing.stream==null and not incoming.playing and not outgoing.playing,"both music streams retired")
@@ -75,5 +80,5 @@ func _run() -> void:
     await create_timer(0.35,true,false,true).timeout
     check(not is_instance_valid(owner),"owner destroyed")
     check(DirAccess.remove_absolute(ProjectSettings.globalize_path(FIXTURE))==OK,"fixture cleaned")
-    print("OST43_REENTRY_CONTRACT checks=",checks," failures=",failures," original_masters=false")
+    print("OST43_REENTRY_CONTRACT checks=",checks," failures=",failures," original_masters=",original_menu and original_battle)
     quit(0 if failures==0 else 1)
