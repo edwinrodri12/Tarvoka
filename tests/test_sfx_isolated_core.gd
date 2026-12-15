@@ -54,7 +54,7 @@ func _run() -> void:
         audio._advance_voice_lifetimes(0.20)
         check(voice.playing,"finite loop before expiry")
         audio._advance_voice_lifetimes(0.13)
-        check(not voice.playing,"finite loop after expiry")
+        check(not voice.playing and voice.stream==null,"finite loop after expiry releases stream")
     audio.stop_all()
     requested.clear()
     started.clear()
@@ -136,6 +136,7 @@ func _run() -> void:
     await _check_owner_signal_retirement()
     await _check_child_playback_ownership()
     await _check_storm_dispatch_retirement()
+    await _check_stream_retirement()
     print("SFX isolated core: %d cues; failures=%d" % [count,failures])
     quit(1 if failures else 0)
 
@@ -654,3 +655,48 @@ func _check_storm_dispatch_retirement() -> void:
     await create_timer(0.35,true,false,true).timeout
     check(Mixer.managed_voice_count()==0,"storm test releases all voices")
     print("SFX storm dispatch retirement: request, started callback, independent combat")
+
+# Stream ownership is distinct from the shared bank cache and from the
+# native mixer playback object's asynchronous fade-out.
+func _check_stream_retirement() -> void:
+    var audio:=Player.new()
+    root.add_child(audio)
+    audio.set_process(false)
+    audio.prewarm_enabled=false
+    var first:Dictionary=audio.play_cue("boat_light",-20.0,-1.0)
+    check(not first.is_empty(),"stream fixture starts motor")
+    if first.is_empty():
+        audio.free()
+        return
+    var voice:AudioStreamPlayer=audio._voices[first["index"]]
+    check(voice.stream!=null and voice.has_stream_playback(),"motor has actual stream/playback")
+    var playbacks:Array[WeakRef]=[]
+    if voice.has_stream_playback():
+        playbacks.append(weakref(voice.get_stream_playback()))
+    audio.stop_cue(first)
+    check(not voice.playing and voice.stream==null and Mixer.managed_voice_count()==0,"explicit stop releases stream and reservation")
+    var replacement:Dictionary=audio.play_cue("engine_tracked",-20.0,-1.0)
+    check(not replacement.is_empty() and replacement.get("index")==first.get("index"),"same slot reused")
+    audio.stop_cue(first)
+    check(voice.playing and voice.stream!=null and Mixer.managed_voice_count()==1,"stale handle cannot clear replacement stream")
+    audio._retire_finished_voice(voice)
+    check(voice.playing and voice.stream!=null,"stale finish callback cannot clear active replacement")
+    audio.remove_child(voice)
+    check(not voice.playing and voice.stream==null and Mixer.managed_voice_count()==0,"child exit releases stream before owner exit")
+    audio.add_child(voice)
+    var shot:Dictionary=audio.play_cue("ui_select",-20.0)
+    check(not shot.is_empty(),"reattached slot starts a finite one-shot")
+    if voice.has_stream_playback():
+        playbacks.append(weakref(voice.get_stream_playback()))
+    # No manual audio tick: the actual native finished signal must clear it.
+    await create_timer(.8,true,false,true).timeout
+    check(not voice.playing and voice.stream==null and Mixer.managed_voice_count()==0,"native finish retires one-shot stream")
+    for playback in playbacks:
+        check(playback.get_ref()==null,"native retired playback released")
+    check(Bank.is_cached("boat_light") and Bank.is_cached("ui_select"),"retirement preserves bounded shared PCM cache")
+    audio.queue_free()
+    await process_frame
+    await process_frame
+    await create_timer(.35,true,false,true).timeout
+    check(not is_instance_valid(audio) and Mixer.managed_voice_count()==0,"stream owner freed without reservations")
+    print("SFX stream retirement: explicit stop, reuse, child exit, natural completion")

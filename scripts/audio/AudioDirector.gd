@@ -41,7 +41,7 @@ func _ready() -> void:
     music.name="Music"
     music.bus=BUS_MUSIC
     music.volume_db=-3.0
-    music.tree_exiting.connect(music.stop)
+    music.tree_exiting.connect(_release_stream.bind(music))
     add_child(music)
     for index in range(VOICES):
         var voice:=AudioStreamPlayer.new()
@@ -49,7 +49,8 @@ func _ready() -> void:
         voice.bus=BUS_EFFECTS
         voice.max_polyphony=1
         voice.volume_db=-6.0
-        voice.tree_exiting.connect(voice.stop)
+        voice.tree_exiting.connect(_release_stream.bind(voice))
+        voice.finished.connect(_release_finished_stream.bind(voice))
         add_child(voice)
         effects.append(voice)
     _apply_mix()
@@ -141,10 +142,21 @@ func play_effect(cue: String) -> bool:
             return true
     return false
 
+# Release per-player references while the scene tree is still live.
+# The director's clip cache is independent and is cleared on owner exit.
+func _release_stream(voice: AudioStreamPlayer) -> void:
+    if is_instance_valid(voice):
+        voice.stop()
+        if voice.stream!=null:
+            voice.stream=null
+
+func _release_finished_stream(voice: AudioStreamPlayer) -> void:
+    if is_instance_valid(voice) and not voice.playing:
+        _release_stream(voice)
+
 func _stop_effects() -> void:
     for voice in effects:
-        if is_instance_valid(voice):
-            voice.stop()
+        _release_stream(voice)
 
 func set_suspended(value: bool) -> void:
     _paused=value
@@ -159,7 +171,7 @@ func _notification(what: int) -> void:
         set_suspended(false)
 
 func _exit_tree() -> void:
-    if is_instance_valid(music):
-        music.stop()
+    _release_stream(music)
     _stop_effects()
+    _clips.clear()
     Mixer.unbind_combined_mix(self)

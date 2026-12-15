@@ -47,17 +47,15 @@ func _ready() -> void:
         voice.bus=Mixer.SFX
         # Godot 4.3 pauses players at NOTIFICATION_EXIT_TREE. Stop their
         # actual playback first so a removed owner cannot leave paused audio.
-        voice.tree_exiting.connect(voice.stop)
-        voice.tree_exiting.connect(func(): Mixer.release_voice(voice))
-        voice.finished.connect(func(): Mixer.release_voice(voice))
+        voice.tree_exiting.connect(_retire_voice.bind(voice))
+        voice.finished.connect(_retire_finished_voice.bind(voice))
         add_child(voice)
         _voices.append(voice)
     _weather=AudioStreamPlayer.new()
     _weather.volume_db=-60.0
     _weather.bus=Mixer.AMBIENCE
-    _weather.tree_exiting.connect(_weather.stop)
-    _weather.tree_exiting.connect(func(): Mixer.release_voice(_weather))
-    _weather.finished.connect(func(): Mixer.release_voice(_weather))
+    _weather.tree_exiting.connect(_retire_voice.bind(_weather))
+    _weather.finished.connect(_retire_finished_voice.bind(_weather))
     add_child(_weather)
     # Bounded opportunistic synthesis: one cached cue per idle interval.
     if DisplayServer.get_name()!="headless":
@@ -196,15 +194,30 @@ func play_cue(cue: String, gain: float=-12.0, seconds: float=0.0) -> Dictionary:
         return {}
     return handle
 
+# Stop and release the player's stream BEFORE the child leaves the tree.
+# The bank retains its bounded shared cache; idle slots need no extra refs.
+# Preserve the generation token so an old handle cannot retire a reused slot.
+func _retire_voice(voice: AudioStreamPlayer) -> void:
+    if not is_instance_valid(voice):
+        return
+    voice.stop()
+    if voice.stream!=null:
+        voice.stream=null
+    Mixer.release_voice(voice)
+    voice.set_meta("sfx_remaining",-1.0)
+
+func _retire_finished_voice(voice: AudioStreamPlayer) -> void:
+    # A completion must not retire a replacement that is already playing.
+    if is_instance_valid(voice) and not voice.playing:
+        _retire_voice(voice)
+
 func stop_cue(handle: Dictionary) -> void:
     var index: int=int(handle.get("index",-1))
     if index<0 or index>=_voices.size():
         return
     var voice: AudioStreamPlayer=_voices[index]
     if is_instance_valid(voice) and int(voice.get_meta("generation",-1))==int(handle.get("generation",-2)):
-        voice.stop()
-        Mixer.release_voice(voice)
-        voice.set_meta("sfx_remaining",-1.0)
+        _retire_voice(voice)
 
 func _advance_voice_lifetimes(delta: float) -> void:
     var effects_muted: bool=Mixer.bus_muted(Mixer.SFX)
@@ -213,17 +226,16 @@ func _advance_voice_lifetimes(delta: float) -> void:
     var env_generation: int=Mixer.mute_generation(Mixer.AMBIENCE)
     for voice in _voices:
         if not _owns_live_voice(voice):
-            if is_instance_valid(voice) and voice.playing:
-                voice.stop()
-                Mixer.release_voice(voice)
+            if is_instance_valid(voice) and (voice.playing or voice.stream!=null):
+                _retire_voice(voice)
             continue
         if not voice.playing:
+            if voice.stream!=null:
+                _retire_voice(voice)
             continue
         var generation: int=fx_generation if voice.bus==Mixer.SFX else env_generation
         if (voice.bus==Mixer.SFX and effects_muted) or (voice.bus==Mixer.AMBIENCE and ambience_muted) or int(voice.get_meta("mute_generation",-1))!=generation:
-            voice.stop()
-            Mixer.release_voice(voice)
-            voice.set_meta("sfx_remaining",-1.0)
+            _retire_voice(voice)
             continue
         var remaining: float=float(voice.get_meta("sfx_remaining",-1.0))
         if remaining<0.0:
@@ -231,9 +243,7 @@ func _advance_voice_lifetimes(delta: float) -> void:
         remaining=maxf(0.0,remaining-delta)
         voice.set_meta("sfx_remaining",remaining)
         if remaining<=0.0:
-            voice.stop()
-            Mixer.release_voice(voice)
-            voice.set_meta("sfx_remaining",-1.0)
+            _retire_voice(voice)
 
 func enqueue(cue: String, delay: float, gain: float=-14.0) -> void:
     if not tree_accepts_audio(self) or not Bank.SPECS.has(cue) or not enabled or not _active or _suspended or not is_finite(delay) or not is_finite(gain):
@@ -420,8 +430,7 @@ func set_weather(mode: String, active: bool, biome: String="temperate") -> void:
         if _weather_mode=="rain" and mode!="rain":
             for voice in _voices:
                 if _owns_live_voice(voice) and voice.playing and voice.get_meta("cue","")=="thunder":
-                    voice.stop()
-                    Mixer.release_voice(voice)
+                    _retire_voice(voice)
         _weather_mode=mode
         _thunder_clock=12.0
         # Retire deferred thunder, including events from a previous storm.
@@ -458,11 +467,8 @@ func set_weather(mode: String, active: bool, biome: String="temperate") -> void:
 # Silence and release only the environmental channel. Combat leases and
 # pending receipts retain their own epoch and lifetime.
 func _clear_ambience() -> void:
-    if is_instance_valid(_weather) and (_weather.playing or _weather.stream!=null):
-        _weather.stop()
-        _weather.stream=null
     if is_instance_valid(_weather):
-        Mixer.release_voice(_weather)
+        _retire_voice(_weather)
     _weather_nominal_db=-60.0
     _environment_cue=""
     _environment_pending=""
@@ -475,9 +481,7 @@ func _start_pending_ambience() -> void:
     if not _owns_live_voice(_weather):
         _clear_ambience()
         return
-    _weather.stop()
-    Mixer.release_voice(_weather)
-    _weather.stream=null
+    _retire_voice(_weather)
     _weather_nominal_db=-60.0
     _environment_cue=_environment_pending
     _environment_transition=false
@@ -570,10 +574,7 @@ func stop_all() -> void:
     _pending.clear()
     for voice in _voices:
         if is_instance_valid(voice):
-            voice.stop()
-            Mixer.release_voice(voice)
-            voice.stream=null
-            voice.set_meta("sfx_remaining",-1.0)
+            _retire_voice(voice)
     _clear_ambience()
     _weather_mode=""
 
