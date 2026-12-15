@@ -117,11 +117,11 @@ function checkNativeTrace(r){
     assert.deepEqual(a.playback,b.playback);
   }
   function quiet(label,expected){
-    const {before,after}=w[label];still(before,after);still(expected,before);
+    const {before,beforeRead,after}=w[label];still(before,beforeRead);still(beforeRead,after);still(expected,before);
   }
   valid(n.initial);
   assert.equal(n.initial.lod,13);assert.equal(n.initial.playback.damage,0);
-  for(const {before,after} of Object.values(w)){valid(before);valid(after);}
+  for(const {before,beforeRead,after} of Object.values(w)){valid(before);valid(beforeRead);valid(after);}
   const idle=w.idle.before;
   assert.equal(idle.playback.damage,0);assert.equal(idle.playback.playing,false);
   assert.equal(idle.playback.paused,false);quiet('idle',idle);
@@ -140,7 +140,9 @@ function checkNativeTrace(r){
     assert.equal(active.after.playback.action,kind);
     assert.equal(active.after.playback.playing,true);
     assert.equal(active.after.actor,k.started.actor);
-    assert(active.after.playback.progress>=k.started.playback.progress);
+    assert(activePauseWindow(active.beforeRead,guard),'audio read began outside active pause window');
+    assert(active.beforeRead.playback.progress>=k.started.playback.progress);
+    assert(active.after.playback.progress>=active.beforeRead.playback.progress);
     assert(activePauseWindow(active.after,guard),'audio capture exhausted active pause window');
     assert.equal(k.held.playback.playback_id,id);
     assert.equal(k.held.playback.action,kind);assert.equal(k.held.playback.last,'pause');
@@ -154,6 +156,14 @@ function checkNativeTrace(r){
     }
     still(held,resume.before);
     checkResume(held,k.resumed);assert.equal(k.resumed.playback.last,'resume');
+    for(const observed of [resume.beforeRead,resume.after]){
+      assert.equal(observed.playback.playback_id,id);
+      assert.equal(observed.playback.resumes,held.playback.resumes+1);
+      assert.equal(observed.actor,held.actor);
+      assert.equal(observed.lod,held.lod);
+      assert.equal(observed.playback.paused,false);
+      assert(observed.playback.playing&&observed.playback.action===kind||!observed.playback.playing&&observed.playback.completed_id===id,'audio read belongs to wrong resumed action');
+    }
     assert.equal(resume.after.playback.playback_id,id);
     assert.equal(resume.after.playback.resumes,held.playback.resumes+1);
     assert.equal(resume.after.actor,held.actor);
@@ -176,6 +186,12 @@ function checkNativeTrace(r){
   assert(wreck.started.playback.progress>=.72);assert.equal(wreck.started.playback.playing,true);
   assert.equal(active.after.playback.playback_id,wreck.started.playback.playback_id);
   assert.equal(active.after.playback.damage,4);
+  for(const observed of [active.beforeRead,active.after]){
+    assert.equal(observed.actor,wreck.started.actor);
+    assert.equal(observed.playback.playback_id,wreck.started.playback.playback_id);
+    assert.equal(observed.playback.damage,4);
+    assert(observed.playback.playing&&observed.playback.action==='wreck'||!observed.playback.playing&&observed.playback.completed_id===wreck.started.playback.playback_id,'wrong wreck read interval');
+  }
   checkComplete(wreck.completed,wreck.started.playback.playback_id);
   quiet('wreck-complete',wreck.completed);
   assert.equal(n.repair.playback.damage,0);assert.equal(n.repair.playback.playing,false);
@@ -216,6 +232,7 @@ function traceSelfTest(){
   native.wreck={started,completed};quiet('wreck-complete',completed);
   const repair=copy(completed);Object.assign(repair.playback,{action:'idle',damage:0,last:'damage:0',serial:++serial});
   native.repair=repair;quiet('repair-idle',repair);
+  for(const item of Object.values(nativeWindows))item.beforeRead=copy(item.after);
   const good={native,nativeWindows};checkNativeTrace(good);
   const mutations=[
     r=>r.nativeWindows['move-paused'].after.playback.progress+=.1,
@@ -229,7 +246,12 @@ function traceSelfTest(){
     r=>r.native.impact.completed.playback.completed_id--,
     r=>r.nativeWindows['wreck-active'].after.playback.damage=0,
     r=>r.nativeWindows['repair-idle'].after.playback.playing=true,
-    r=>delete r.nativeWindows['idle']
+    r=>delete r.nativeWindows['idle'],
+    r=>delete r.nativeWindows['attack-active'].beforeRead,
+    r=>r.nativeWindows['attack-active'].beforeRead.playback.progress=.95,
+    r=>r.nativeWindows['move-paused'].beforeRead.actor='stale',
+    r=>r.nativeWindows['impact-resumed'].beforeRead.playback.action='attack',
+    r=>r.nativeWindows['wreck-active'].beforeRead.playback.playback_id--
   ];
   for(const mutate of mutations){const bad=copy(good);mutate(bad);assert.throws(()=>checkNativeTrace(bad));}
   return mutations.length;
