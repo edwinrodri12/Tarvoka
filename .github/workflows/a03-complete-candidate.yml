@@ -1,27 +1,22 @@
-name: TARVOKA A03 V1.4 complete isolated candidate
+name: TARVOKA A03 V1.6 premium finish candidate
 on:
   push:
-    branches: ['integration/a03-v14-complete-candidate-20261214']
+    branches: ['art/a03-v16-premium-finish-20261214']
     paths:
       - 'scripts/ui/A03*.gd'
-      - 'scripts/ui/UnitModels3D.gd'
       - 'scripts/ui/BastionStudioAdapter.gd'
-      - 'scripts/ui/BattleTerrain3D.gd'
-      - 'scripts/ui/Battle3DMapView.gd'
       - 'tests/test_a03*.gd'
-      - 'tests/test_a04*.gd'
       - 'tools/test_a03*.cjs'
-      - 'tools/run_isolated_godot_qa.py'
       - '.github/workflows/a03-complete-candidate.yml'
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: a03-complete-candidate
+  group: a03-v16-review
   cancel-in-progress: true
 jobs:
   native:
-    if: github.ref == 'refs/heads/integration/a03-v14-complete-candidate-20261214'
+    if: github.ref == 'refs/heads/art/a03-v16-premium-finish-20261214'
     runs-on: ubuntu-22.04
     timeout-minutes: 65
     steps:
@@ -37,7 +32,7 @@ jobs:
           node tools/test_a03_art_geometry.cjs | tee build/qa/a03-complete/topology.json
           node tools/test_a03_playback_envelope.cjs | tee build/qa/a03-complete/playback-envelope.json
           node tools/test_a03_confirmed_bridge.cjs | tee build/qa/a03-complete/bridge.json
-          node -e 'const p=require("./build/qa/a03-complete/topology.json");const b=require("./build/qa/a03-complete/bridge.json");const a=require("./build/qa/a03-complete/playback-envelope.json");if(p.budgets.map(x=>x.triangles).join(",")!=="512,640,1920"||p.finish.maps!==4||b.rejected_mutations!==17||a.mutations.length!==9)process.exit(1)'
+          node -e 'const p=require("./build/qa/a03-complete/topology.json");const b=require("./build/qa/a03-complete/bridge.json");const a=require("./build/qa/a03-complete/playback-envelope.json");if(p.budgets.map(x=>x.triangles).join(",")!=="512,640,2016"||p.finish.maps!==5||p.finish.atlas_dimensions.join(",")!=="256,256"||p.ornaments.count!==2||p.rejected_finish_mutations.length!==12||p.finish.approved_crest_cache.max_maps!==9||p.finish.glyph_pixels!==52||b.rejected_mutations!==17||a.mutations.length!==15||p.rejected_smoke_mutations.length!==5)process.exit(1)'
       - name: Install Godot 4.3 and software GL
         run: |
           set -euo pipefail
@@ -77,7 +72,7 @@ jobs:
             if [[ "$result" != 0 ]]; then fail=1; fi
           }
           : > "$out/outcomes.tsv"
-          run_suite 'test_a03_loitering_art_v1' 'PASS A03 NATIVE ART: 27 variants, 20 structure meshes, 28 real GL frames' exact
+          run_suite 'test_a03_loitering_art_v1' 'PASS A03 NATIVE ART: 27 variants, 22 structure meshes, 28 real GL frames' exact
           run_suite 'test_a03_inspection_playback_v1' 'PASS A03 INSPECTION PLAYBACK: [1-9][0-9]* checks' pattern
           run_suite 'test_a03_factory_v13' 'PASS A03 FACTORY: [1-9][0-9]* checks' pattern
           run_suite 'test_a03_shared_studio_tactical' 'PASS A03 SHARED STUDIO AND TACTICAL: [1-9][0-9]* checks' pattern
@@ -100,7 +95,7 @@ jobs:
           revision=re.search(r'const REVISION:String="([^"]+)"',code).group(1)
           assert receipt['revision']==revision and receipt['variants']==27 and receipt['failures']==0
           assert receipt['artistic_approval'] is False
-          assert receipt['inventory']=={'6':{'triangles':512,'parts':6},'8':{'triangles':640,'parts':6},'13':{'triangles':1920,'parts':8}}
+          assert receipt['inventory']=={'6':{'triangles':512,'parts':6},'8':{'triangles':640,'parts':6},'13':{'triangles':2016,'parts':10}}
           angles=['front','rear','left','right','top','bottom','three_quarter']
           factions=['faction_'+str(n) for n in range(8)]
           poses=['move_d0','impact_d1','idle_d0','idle_d1','idle_d2','idle_d3','destroy_d4','destroy_early','destroy_late']
@@ -144,13 +139,13 @@ jobs:
                  *[Path('scripts/ui')/name for name in ('UnitModels3D.gd','BastionStudioAdapter.gd','BattleTerrain3D.gd','Battle3DMapView.gd')],
                  *[Path('tests')/(name+'.gd') for name in expected]]
           hashes={str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(set(files))}
-          (out/'receipt.json').write_text(json.dumps({'source_commit':os.environ['GITHUB_SHA'],'status':'complete_candidate_native_pass','suites':expected,'source_sha256':hashes,'art_frames':28,'artistic_approval':False,'android_runtime_tested':False,'publication_verified':False},indent=2)+'\n')
+          (out/'receipt.json').write_text(json.dumps({'source_commit':os.environ['GITHUB_SHA'],'status':'v16_review_native_pass','suites':expected,'source_sha256':hashes,'art_frames':28,'artistic_approval':False,'android_runtime_tested':False,'publication_verified':False},indent=2)+'\n')
           print('PASS A03 COMPLETE CANDIDATE: seven native suites and 28 audited captures')
           PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: a03-complete-candidate-evidence
+          name: a03-v16-review-evidence
           path: |
             build/qa/a03-complete/
             build/qa/a03-v1/

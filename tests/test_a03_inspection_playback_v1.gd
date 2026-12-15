@@ -77,6 +77,43 @@ func _run()->void:
     check(p.bind(b) and p.snapshot().damage==0 and p.snapshot().action=="idle","fresh role reset")
     b.free()
     p.clear()
+    # Delayed first frames must present a real intermediate pose; pause,
+    # replacement and natural completion must still work with the same ID.
+    for action in ["move","impact","destroy"]:
+        var first_actor:Node3D=Art.build(0,13)
+        var second_actor:Node3D=Art.build(1,6)
+        check(p.bind(first_actor) and p.set_damage(0),"slow frame fixture")
+        check(p.trigger(action),"slow first frame starts")
+        var id:int=p.snapshot().playback_id
+        var completed:int=p.snapshot().completed_id
+        check(p.advance(100.0) and p.snapshot().playing and p.snapshot().shown and is_equal_approx(float(p.snapshot().progress),0.5),"slow first frame displays interior pose")
+        check(p.snapshot().completed_id==completed,"interior phase is not completion")
+        var middle:Dictionary=frame(first_actor)
+        check(p.trigger(action) and p.bind(second_actor) and frame(second_actor)==middle,"slow frame paused LOD continuity")
+        check(not p.advance(100.0) and p.snapshot().paused,"paused slow frame remains paused")
+        check(p.trigger(action) and p.advance(100.0) and p.snapshot().completed_id==id and not p.snapshot().playing and not p.snapshot().shown,"second slow frame completes")
+        p.clear()
+        first_actor.free()
+        second_actor.free()
+    # The ambient clock belongs to the playback controller, not the UI.
+    var smoke_a:Node3D=Art.build(0,13)
+    var smoke_b:Node3D=Art.build(0,8)
+    check(p.bind(smoke_a) and p.set_damage(3) and p.advance_ambient(0.6),"ambient phase begins")
+    var smoke_frame:Dictionary=frame(smoke_a)
+    check(is_equal_approx(float(p.snapshot().ambient_phase),0.25),"ambient elapsed phase")
+    check(p.bind(smoke_b) and frame(smoke_b)==smoke_frame,"ambient LOD replacement exact phase")
+    var ambient_snapshot:Dictionary=p.snapshot()
+    for invalid in [-1.0,0.0,INF,NAN]:
+        check(not p.advance_ambient(invalid) and p.snapshot()==ambient_snapshot and frame(smoke_b)==smoke_frame,"invalid ambient delta immutable")
+    check(p.advance_ambient(2.4) and is_equal_approx(float(p.snapshot().ambient_phase),0.25),"ambient full cycle")
+    check(p.trigger("impact") and is_zero_approx(float(p.snapshot().ambient_phase)),"active action resets ambient clock")
+    check(not p.advance_ambient(0.6),"ambient cannot override active action")
+    check(p.trigger("impact") and not p.advance_ambient(0.6),"ambient cannot override paused action")
+    check(p.stop() and p.advance_ambient(0.6),"ambient resumes after stop")
+    check(p.set_damage(0) and not p.advance_ambient(0.6) and is_zero_approx(float(p.snapshot().ambient_phase)),"repair clears ambient phase")
+    p.clear()
+    smoke_a.free()
+    smoke_b.free()
     var retired:Node3D=Art.build(0,6)
     check(Art.pose(retired,"idle",0.0,4),"retired fixture")
     var retired_frame:Dictionary=frame(retired)

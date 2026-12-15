@@ -180,7 +180,22 @@ func _run()->void:
     controller.advance(100.0)
     click(studio,"damage_0")
     check((actor.get_node("Airframe") as Node3D).visible and actor.get_meta("a03_stage")==0,"explicit repair")
+    # Actual Studio process callback uses the controller's ambient clock.
+    click(studio,"damage_3")
+    studio.call("_process",0.6)
+    check(is_equal_approx(float(controller.snapshot().ambient_phase),0.25),"Studio drives one ambient clock")
+    var puff:=actor.get_node("Effects/Puff_0") as MeshInstance3D
+    var ambient_pose:Transform3D=puff.transform
     click(studio,"a03_lod13")
+    actor=studio.get("model_root") as Node3D
+    puff=actor.get_node("Effects/Puff_0") as MeshInstance3D
+    check(actor.get_meta("a03_lod")==13 and puff.transform.is_equal_approx(ambient_pose) and is_equal_approx(float(controller.snapshot().ambient_phase),0.25),"actual Studio ambient pose survives LOD")
+    click(studio,"damage_0")
+    click(studio,"a03_move")
+    studio.call("_process",100.0)
+    check(controller.snapshot().playing and is_equal_approx(float(controller.snapshot().progress),0.5),"slow Studio frame cannot skip playback")
+    studio.call("_process",100.0)
+    check(not controller.snapshot().playing,"second Studio frame completes playback")
     picker.select(25)
     picker.item_selected.emit(25)
     await process_frame

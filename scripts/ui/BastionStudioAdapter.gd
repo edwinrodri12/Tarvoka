@@ -10,7 +10,6 @@ const A03PreviewArt = preload("res://scripts/ui/A03LoiteringArtV1.gd")
 const A03Playback = preload("res://scripts/ui/A03InspectionPlaybackV1.gd")
 var _a03_control=A03Playback.new()
 var _a03_lod:int=13
-var _a03_ambient:float=0.0
 const A03_DEFAULT_YAW:float=200.0
 const A04PreviewArt = preload("res://scripts/ui/A04CombatDroneV1.gd")
 const A04Playback = preload("res://scripts/ui/A04InspectionPlaybackV1.gd")
@@ -7288,7 +7287,6 @@ func _stage_p06() -> int:
 
 func _display_role(role: String) -> void:
     _a03_control.clear()
-    _a03_ambient=0.0
     if role!="loitering":
         _a03_lod=13
     _a04_control.clear()
@@ -7680,7 +7678,6 @@ func _display_role(role: String) -> void:
 func _switch_category(index: int) -> void:
     _a03_control.clear()
     _a03_lod=13
-    _a03_ambient=0.0
     _a04_control.clear()
     _a04_lod=13
     _a04_ambient=0.0
@@ -7920,7 +7917,6 @@ func _on_damage(index: int) -> void:
 func _set_damage(stage: int) -> void:
     if _role=="loitering":
         if _a03_control.set_damage(stage):
-            _a03_ambient=0.0
             damage_picker.select(stage)
             _update_details()
         return
@@ -8484,8 +8480,7 @@ func _process(delta: float) -> void:
             if not _a03_control.snapshot().get("playing",false):
                 _update_details()
         elif not before_a03.get("paused",false) and int(before_a03.get("damage",0)) in [2,3] and is_finite(delta) and delta>0.0:
-            _a03_ambient=fposmod(_a03_ambient+minf(delta,1.0),2.4)
-            A03PreviewArt.pose(model_root,"idle",_a03_ambient/2.4,int(before_a03.get("damage",0)))
+            _a03_control.advance_ambient(delta)
     if _role=="ucav" and A04PreviewArt.has_model(model_root):
         var before_a04:Dictionary=_a04_control.snapshot()
         if before_a04.get("playing",false):

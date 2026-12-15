@@ -8,6 +8,8 @@ var _kind:String="idle"
 var _elapsed:float=0.0
 var _active:bool=false
 var _paused:bool=false
+var _shown:bool=false
+var _ambient_phase:float=0.0
 var _playback_id:int=0
 var _completed_id:int=0
 var _resumes:int=0
@@ -25,7 +27,7 @@ func _ack(action:String)->void:
     _last=action
 
 func _apply(actor:Node3D)->bool:
-    return Art.pose(actor,_kind if _active else "idle",_phase(),_stage)
+    return Art.pose(actor,_kind if _active else "idle",_phase() if _active else _ambient_phase,_stage)
 
 # The caller owns actor lifetime. Replacing the visual instance for LOD
 # changes must preserve the playback, including an active pause.
@@ -57,6 +59,8 @@ func trigger(kind:String)->bool:
     _elapsed=0.0
     _active=true
     _paused=false
+    _shown=false
+    _ambient_phase=0.0
     _playback_id+=1
     _resumes=0
     _ack("start:"+kind)
@@ -69,6 +73,8 @@ func stop()->bool:
     _elapsed=0.0
     _active=false
     _paused=false
+    _shown=false
+    _ambient_phase=0.0
     _ack("stop")
     return true
 
@@ -80,6 +86,8 @@ func set_damage(stage:int)->bool:
     _elapsed=0.0
     _active=false
     _paused=false
+    _shown=false
+    _ambient_phase=0.0
     _ack("damage:%d"%stage)
     return true
 
@@ -88,6 +96,9 @@ func advance(delta:float)->bool:
         return false
     var duration:float=float(DURATIONS[_kind])
     var next:float=_elapsed+minf(delta,duration-_elapsed)
+    # A single delayed frame must not skip the entire visible action.
+    if next>=duration and not _shown:
+        next=duration*0.5
     if next>=duration:
         if not Art.pose(_actor,"idle",0.0,_stage):
             return false
@@ -96,11 +107,24 @@ func advance(delta:float)->bool:
         _elapsed=0.0
         _active=false
         _paused=false
+        _shown=false
+        _ambient_phase=0.0
         _ack("complete")
         return true
     if not Art.pose(_actor,_kind,next/duration,_stage):
         return false
     _elapsed=next
+    _shown=_shown or next>0.0
+    return true
+
+# Ambient smoke is part of the same playback state, including LOD changes.
+func advance_ambient(delta:float)->bool:
+    if not _valid() or _active or _stage not in [2,3] or not is_finite(delta) or delta<=0.0:
+        return false
+    var phase:float=fposmod(_ambient_phase+fposmod(delta,2.4)/2.4,1.0)
+    if not Art.pose(_actor,"idle",phase,_stage):
+        return false
+    _ambient_phase=phase
     return true
 
 func repaint(faction:int)->bool:
@@ -117,6 +141,8 @@ func clear()->void:
     _active=false
     _paused=false
     _resumes=0
+    _shown=false
+    _ambient_phase=0.0
     _ack("clear")
 
 func snapshot()->Dictionary:
@@ -125,4 +151,5 @@ func snapshot()->Dictionary:
         "action":_kind,"damage":_stage,"progress":_phase() if valid else 0.0,
         "playing":_active and not _paused and valid,"paused":_active and _paused and valid,
         "playback_id":_playback_id,"completed_id":_completed_id,
-        "resumes":_resumes,"serial":_serial,"last":_last}
+        "resumes":_resumes,"serial":_serial,"last":_last,
+        "shown":_shown and valid,"ambient_phase":_ambient_phase if valid else 0.0}
