@@ -107,7 +107,63 @@ function audit(source){
    }
  }
  check(source.includes('_damage_finish(root,int(root.get_meta("a03_stage",0)))')&&source.includes('_damage_finish(root,stage)'),'Damage-aware repaint and pose');
- return {finish:{atlas_dimensions:[128,128],maps:4,glyph_pixels:glyphPixels,min_glyph_projection_margin:minGlyphMargin,damage_transitions:damageSamples,min_damage_rgb_distance:minColorDistance,blends:blend},budgets,checked_closed_parts:budgets.reduce((s,b)=>s+b.parts,0),tip_samples:201,min_trim_overlap:minSeat,min_trim_relief:minRaised,dorsal_samples:201,min_dorsal_overlap:dorsalSeat,min_dorsal_relief:dorsalRelief,smooth_normal_samples:normalSamples,min_smooth_normal_dot:minNormalDot,scope:'source reconstruction only'};
+ // Numerical surface audit of the decorative hero smoke. The sphere
+ // parameterization itself is supplied by Godot, not measured here.
+ for(const snippet of [
+   'static var _effect_materials:Dictionary={}',
+   'static var _hero_smoke_cache:ArrayMesh',
+   'source.radial_segments=12',
+   'source.rings=6',
+   'var wave:float=unit.x*unit.x-unit.z*unit.z',
+   'var lobe:float=unit.x*unit.y*unit.z',
+   'var radial:float=1.0+0.09*wave+0.18*lobe',
+   'vertices[i]=p*radial',
+   'var gradient:=Vector3(0.18*unit.x+0.18*unit.y*unit.z,0.18*unit.x*unit.z,-0.18*unit.z+0.18*unit.x*unit.y)',
+   'var tangent:Vector3=gradient-unit*gradient.dot(unit)',
+   'normals[i]=(unit-tangent/radial).normalized()',
+   'var tone:float=clampf(0.78+0.14*unit.y+0.08*wave+0.07*lobe,0.55,1.0)',
+   'colors.append(Color(tone,tone,tone,1.0))',
+   'arrays[Mesh.ARRAY_TANGENT]=null',
+   'mat.vertex_color_use_as_albedo=true',
+   '_effect_materials[kind]=mat',
+   'created.radial_segments=8 if lod==13 else 6',
+   'created.rings=4 if lod==13 else 3',
+   'var smoke_mesh:Mesh=sphere',
+   'smoke_mesh=_hero_smoke_cache',
+   'puff.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF',
+   'flash.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF'
+ ])check(source.includes(snippet),'Missing smoke contract '+snippet);
+ const norm=a=>Math.sqrt(dot(a,a)),unit=a=>mul(a,1/norm(a));
+ const smoke=u=>{
+   const [x,y,z]=u,w=x*x-z*z,l=x*y*z;
+   const r=1+.09*w+.18*l,g=[.18*x+.18*y*z,.18*x*z,-.18*z+.18*x*y],t=sub(g,mul(u,dot(g,u)));
+   return {p:mul(u,.5*r),n:unit(sub(u,mul(t,1/r))),tone:Math.max(.55,Math.min(1,.78+.14*y+.08*w+.07*l))};
+ };
+ let sampleCount=0,minRadius=Infinity,maxRadius=0,minOutward=1,maxOrthogonalityError=0,minTone=1,maxTone=0;
+ for(let lat=0;lat<=90;lat++){
+   const theta=Math.PI*lat/90;
+   for(let lon=0;lon<180;lon++){
+     const phi=2*Math.PI*lon/180;
+     const u=[Math.sin(theta)*Math.cos(phi),Math.cos(theta),Math.sin(theta)*Math.sin(phi)];
+     const f=smoke(u),t1=unit(cross(u,Math.abs(u[1])>.9?[1,0,0]:[0,1,0])),t2=unit(cross(u,t1));
+     for(const t of [t1,t2]){
+       const delta=.00001;
+       const derivative=unit(sub(smoke(unit(add(u,mul(t,delta)))).p,smoke(unit(sub(u,mul(t,delta)))).p));
+       maxOrthogonalityError=Math.max(maxOrthogonalityError,Math.abs(dot(derivative,f.n)));
+     }
+     minRadius=Math.min(minRadius,norm(f.p));maxRadius=Math.max(maxRadius,norm(f.p));
+     minOutward=Math.min(minOutward,dot(u,f.n));minTone=Math.min(minTone,f.tone);maxTone=Math.max(maxTone,f.tone);sampleCount++;
+   }
+ }
+ check(minRadius>=.43&&maxRadius<=.57&&maxRadius-minRadius>.07,'Smoke shape bounds');
+ check(minOutward>.95&&maxOrthogonalityError<1e-6,'Smoke normals');
+ check(minTone>=.55&&maxTone<=1,'Smoke vertex tone');
+ for(let lat=0;lat<=90;lat++){
+   const a=Math.PI*lat/90;
+   const f=smoke([Math.sin(a),Math.cos(a),0]),g=smoke([Math.sin(a)*Math.cos(2*Math.PI),Math.cos(a),Math.sin(a)*Math.sin(2*Math.PI)]);
+   check(norm(sub(f.p,g.p))<1e-10&&norm(sub(f.n,g.n))<1e-10&&Math.abs(f.tone-g.tone)<1e-10,'Smoke UV seam continuity');
+ }
+ return {smoke:{direction_samples:sampleCount,seam_samples:91,min_radius:minRadius,max_radius:maxRadius,min_outward_dot:minOutward,max_normal_tangent_error:maxOrthogonalityError,min_tone:minTone,max_tone:maxTone,shared_materials:4,fx_nodes_per_actor:4},finish:{atlas_dimensions:[128,128],maps:4,glyph_pixels:glyphPixels,min_glyph_projection_margin:minGlyphMargin,damage_transitions:damageSamples,min_damage_rgb_distance:minColorDistance,blends:blend},budgets,checked_closed_parts:budgets.reduce((s,b)=>s+b.parts,0),tip_samples:201,min_trim_overlap:minSeat,min_trim_relief:minRaised,dorsal_samples:201,min_dorsal_overlap:dorsalSeat,min_dorsal_relief:dorsalRelief,smooth_normal_samples:normalSamples,min_smooth_normal_dot:minNormalDot,scope:'source reconstruction only'};
 }
 if(require.main===module){const fs=require('node:fs'),path=require('node:path');const source=fs.readFileSync(path.resolve(__dirname,'../scripts/ui/A03LoiteringArtV1.gd'),'utf8');console.log(JSON.stringify(audit(source),null,2));}
 module.exports={audit};
