@@ -90,7 +90,13 @@ def fingerprint(rows):
     return hashlib.sha256(json.dumps(stable,sort_keys=True,separators=(",",":")).encode()).hexdigest()
 
 def select(rows):
-    by=grouped(rows,TRAINING,{r:REQUIRED for r in lab.RULESETS})
+    # The evidence plan promised ALL fifteen arms, including diagnostics.
+    # Do not accept selective omission of arms from a completed cohort.
+    by=grouped(rows,TRAINING,{r:lab.CANDIDATES for r in lab.RULESETS})
+    expected_total=sum(len(lab.expected(mode,cohort))*len(lab.CANDIDATES)
+                       for mode in lab.RULESETS for cohort in TRAINING)
+    if len(rows)!=expected_total:
+        raise ValueError("Incomplete or extraneous training matrix")
     modes={}
     for mode in lab.RULESETS:
         profiles={c:profile(by[(mode,c)]) for c in REQUIRED}

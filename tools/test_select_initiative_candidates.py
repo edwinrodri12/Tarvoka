@@ -7,7 +7,7 @@ def full_training():
     rows=[]
     for mode in selector.lab.RULESETS:
         for cohort in selector.TRAINING:
-            for c in selector.REQUIRED:
+            for c in selector.lab.CANDIDATES:
                 data=fixture(mode,cohort,candidate=c)
                 # Combined balances all strata: change outcomes by fixed
                 # scenario/fog, not by faction, to avoid fixed-side bias.
@@ -34,6 +34,12 @@ class SelectionTests(unittest.TestCase):
             selector.select(rows[1:])
         with self.assertRaises(ValueError):
             selector.select(rows+fixture("classic","holdout"))
+
+    def test_missing_diagnostic_arm_rejected(self):
+        rows=full_training()
+        omitted=[r for r in rows if r["candidate"]!="elimination"]
+        with self.assertRaises(ValueError):
+            selector.select(omitted)
 
     def test_fixed_side_is_not_initiative_balance(self):
         rows=full_training()
