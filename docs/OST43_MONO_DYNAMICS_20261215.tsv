@@ -1,0 +1,44 @@
+id	playback_peak_dbfs	playback_rms_dbfs	left_right_balance_db	stereo_correlation	mono_fold_loss_db	active_rms_spread_db	wrap_jump_dbfs	wrap_ratio	trailing_below_floor_s	approval	flags
+estandarte_de_acero_v3	-12.074	-28.444	-0.592	0.904986	-0.216	8.814	-115.508	0.00084	2.38	documented	escuchar_cola_bucle
+estandarte_de_acero_v3_battle	-12.881	-28.507	-0.152	0.896004	-0.232	3.938	-68.396	0.00833	0.0	documented	
+alianza_norte	-11.135	-28.548	-0.614	0.899979	-0.228	6.29	-82.418	0.01107	0.0	pending	
+pacto_escarlata	-10.943	-28.182	-0.594	0.899849	-0.228	7.12	-70.183	0.03381	0.0	pending	
+union_verde	-12.79	-28.323	-0.698	0.925901	-0.171	5.718	-70.213	0.0625	0.0	pending	
+confederacion_solar	-13.418	-28.822	0.14	0.940776	-0.131	5.837	-70.359	0.04451	0.0	pending	
+sindicato_violeta	-13.862	-28.578	0.053	0.935179	-0.143	4.739	-66.56	0.04956	0.0	pending	
+legion_ambar	-12.861	-28.401	-0.065	0.914285	-0.19	4.401	-76.189	0.02267	0.0	pending	
+dominio_turquesa	-14.62	-29.219	-0.408	0.9301	-0.157	4.573	-69.452	0.05165	0.0	pending	
+orden_onix	-14.044	-28.39	-0.158	0.924289	-0.168	4.886	-65.19	0.10795	0.0	pending	
+punta_de_lanza	-11.467	-28.53	0.235	0.932538	-0.15	4.003	-77.706	0.017	0.0	pending	
+muralla_de_hierro	-13.592	-28.443	-0.237	0.913054	-0.194	5.051	-75.274	0.0211	0.0	pending	
+tormenta_de_acero	-16.265	-28.751	0.173	0.801974	-0.453	2.318	-57.319	0.02953	0.0	pending	
+oceanos_de_guerra	-15.119	-28.556	0.175	0.84008	-0.362	2.273	-62.306	0.09541	0.0	pending	
+ruptura_de_limites	-17.263	-28.747	0.017	0.774749	-0.519	1.538	-56.684	0.03609	0.0	pending	
+abismo_hostil	-13.318	-28.443	0.538	0.964039	-0.083	4.749	-62.399	0.02092	0.0	pending	
+alas_supersonicas	-14.69	-28.742	-0.042	0.90331	-0.215	2.841	-56.314	0.04684	0.0	pending	
+cielo_en_llamas	-15.274	-28.603	0.353	0.882945	-0.264	2.23	-54.948	0.05982	0.0	pending	
+antes_del_primer_disparo	-13.566	-28.133	1.245	0.970081	-0.087	3.052	-60.361	0.02445	0.0	pending	
+fronteras_en_llamas	-14.472	-28.606	-0.161	0.910943	-0.198	3.058	-60.969	0.02801	0.0	pending	
+precio_de_la_victoria	-12.497	-28.191	1.044	0.963962	-0.094	3.818	-76.548	0.02567	0.0	pending	
+expediente_nudo_siete	-13.919	-28.292	0.021	0.958013	-0.092	3.236	-52.228	0.06565	0.0	pending	
+precio_de_la_paz	-13.564	-28.191	0.283	0.973521	-0.059	7.25	-62.406	0.10775	0.0	pending	
+cuenta_regresiva	-15.079	-28.617	-0.03	0.95824	-0.092	2.269	-53.322	0.06233	0.0	pending	
+ultima_linea	-14.317	-28.703	0.39	0.906018	-0.211	4.148	-58.679	0.03454	0.0	pending	
+silencio_de_radar	-13.994	-28.383	0.403	0.963191	-0.083	3.829	-47.683	0.11189	0.0	pending	
+sala_de_estrategia	-15.003	-27.945	-0.823	0.971205	-0.073	6.781	-75.522	0.0448	0.0	pending	
+mapas_de_meridian	-15.905	-28.25	-1.458	0.954534	-0.13	6.322	-69.363	0.06576	0.0	pending	
+la_bandera_permanece	-13.936	-28.917	-0.245	0.975316	-0.055	3.485	-73.162	0.00651	1.98	pending	comprobar_final_intencional
+estandarte_caido	-12.147	-28.217	1.079	0.966339	-0.09	4.312	-78.957	0.02363	1.98	pending	comprobar_final_intencional
+mas_alla_de_meridian	-12.519	-28.205	0.738	0.975394	-0.061	6.012	-71.582	0.09824	2.0	pending	comprobar_final_intencional
+introduccion	-12.331	-28.298	0.812	0.973214	-0.068	7.769	-67.188	0.1321	2.0	pending	comprobar_final_intencional
+jefe_final	-15.035	-28.673	0.336	0.877276	-0.277	3.409	-57.923	0.03597	0.0	pending	
+poder_alianza_norte	-15.584	-29.011	0.111	0.906905	-0.207	1.739	-63.548	0.018	1.94	pending	comprobar_final_intencional
+poder_confederacion_solar	-15.062	-29.042	0.246	0.895428	-0.234	1.38	-49.993	0.0823	1.96	pending	comprobar_final_intencional
+poder_dominio_turquesa	-15.528	-29.078	0.168	0.914275	-0.191	1.798	-60.655	0.02426	1.96	pending	comprobar_final_intencional
+poder_legion_ambar	-14.744	-28.941	0.115	0.885051	-0.257	2.22	-70.113	0.00901	1.92	pending	comprobar_final_intencional
+poder_orden_onix	-15.008	-28.901	0.256	0.845527	-0.35	1.349	-49.945	0.08022	1.96	pending	comprobar_final_intencional
+poder_pacto_escarlata	-14.377	-28.83	0.091	0.865055	-0.303	1.778	-54.041	0.05348	1.96	pending	comprobar_final_intencional
+poder_sindicato_violeta	-14.655	-28.835	0.111	0.949115	-0.112	1.426	-56.457	0.03665	1.94	pending	comprobar_final_intencional
+poder_union_verde	-15.045	-28.98	0.237	0.913878	-0.192	1.897	-53.711	0.05635	1.96	pending	comprobar_final_intencional
+seleccion_comandantes	-15.123	-28.258	-0.037	0.974854	-0.055	5.452	-77.954	0.02542	0.0	pending	
+superpoder	-15.602	-29.111	0.062	0.891695	-0.242	1.819	-62.964	0.02064	1.96	pending	comprobar_final_intencional
