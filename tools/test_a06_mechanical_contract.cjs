@@ -62,7 +62,12 @@ function audit(source){
   assert(trimEmbed>0&&trimVisible>0,"windshield frame embedded and visible");
   const hull=loft(H,n,.60,4);watertight(hull);
   let minOuter=Infinity,maxInner=-Infinity;
-  for(const [y,z,h,w] of [[1,-.08,.26,.69],[1.3,-.34,.19,.26],[1.3,.05,.19,.26],[.79,-.06,.038,.59],[.77,.44,.16,.22]]){
+  const panels=[[1,-.08,.26,.69],[1.3,-.34,.19,.26],[1.3,.05,.19,.26],[.79,-.06,.038,.59],[.77,.44,.16,.22]];
+  if(n===16)for(const label of ['AftServiceHatch_%d','ForwardServiceHatch_%d']){
+   const m=source.match(new RegExp('_part\\(body,"'+label+'"[^,]*,_panel\\(side,([^)]*)\\),service\\)'));
+   assert(m,"actual hero hatch "+label);const p=m[1].split(",");assert(p.pop()==="sides","hatch detail");panels.push(p.map(Number));
+  }
+  for(const [y,z,h,w] of panels){
    const outer=[],inner=[];for(let r=0;r<4;r++)for(let c=0;c<4;c++){const py=y+h*(r/3-.5),pz=z+w*(c/3-.5),x=hullX(py,pz,hull);assert(x>.1,"seated hull sample");outer.push([x+.022,py,pz]);inner.push([x-.05,py,pz]);}
    const tris=[];
    for(let r=0;r<3;r++)for(let c=0;c<3;c++){const i=r*4+c;for(const ids of [[i,i+1,i+5],[i,i+5,i+4]]){
@@ -76,9 +81,31 @@ function audit(source){
   topology.push({sides:n,hull_triangles:hull.length,min_outer:minOuter,max_inner:maxInner,trim_embed:trimEmbed,trim_visible:trimVisible});
  }
  for(const n of [8,12]){watertight(loft(L,n,1,2));assert(L[2][0]-L[4][0]===.055,"recessed engine geometry");}
+ const radomeMatch=source.match(/_part\(body,"NoseRadome",_loft\(\[([\s\S]*?)\],12,0\.78\),trim\)/);
+ assert(radomeMatch,"actual hero radome");
+ const radomeStations=stations(radomeMatch[1]),radome=loft(radomeStations,12,.78,0);
+ watertight(radome);
+ const heroHull=loft(H,16,.60,4);
+ const aft=ring(radomeStations.at(-1),12,.78);
+ let aftSeat=Infinity;
+ for(const [x,y,z] of aft)aftSeat=Math.min(aftSeat,hullX(y,z,heroHull)-Math.abs(x));
+ assert(radomeStations[0][0]<H[0][0]&&aftSeat>0,"radome front extension and aft seating");
  const angle=number("RAMP_ANGLE"),first=number("RAMP_FIRST_TRAVEL"),second=number("RAMP_SECOND_TRAVEL");
  const pivotMatch=source.match(/_group\(body,"CargoRamp",Vector3\(([^)]+)\)\)/);assert(pivotMatch,"actual ramp pivot");const pivot=vector(pivotMatch[1])[1];
- const boxes=["RampShell","ExtensionFirst","ExtensionSecond","Guide_%d"].map(label=>{const escaped=label.replace("%","%");const m=source.match(new RegExp('_box\\(ramp,"'+escaped+'"[^,]*,Vector3\\(([^)]+)\\),Vector3\\(([^\\n]+?)\\),[a-z]+\\)'));if(label==="Guide_%d"){assert(source.includes('Vector3(0.045,0.60,0.065),Vector3(float(side)*0.35,0.31,-0.045)'),'guide geometry');return {label,dim:[.045,.60,.065],pos:[.35,.31,-.045]};}assert(m,"ramp box "+label);return {label,dim:vector(m[1]),pos:vector(m[2])};});
+ const boxes=["RampShell","ExtensionFirst","ExtensionSecond","Guide_%d"].map(label=>{const escaped=label.replace("%","%");const m=source.match(new RegExp('_box\\(ramp,"'+escaped+'"[^,]*,Vector3\\(([^)]+)\\),Vector3\\(([^\\n]+?)\\),[^\\n]+\\)'));if(label==="Guide_%d"){assert(source.includes('Vector3(0.045,0.60,0.065),Vector3(float(side)*0.35,0.31,-0.045)'),'guide geometry');return {label,dim:[.045,.60,.065],pos:[.35,.31,-.045]};}assert(m,"ramp box "+label);return {label,dim:vector(m[1]),pos:vector(m[2])};});
+ // Independently check every new exterior and interior ramp component.
+ // Material expressions are deliberately irrelevant to geometric parsing.
+ const heroHardware=["RampTread","OuterRib_%d","LiveryStrip_%d","LatchHousing","LatchHandle"].map(label=>{
+  const m=source.match(new RegExp('_box\\(ramp,"'+label+'"[^,]*,Vector3\\(([^)]+)\\),Vector3\\(([^)]+)\\),[^\\n]+\\)'));
+  assert(m,"actual hero ramp hardware "+label);
+  const dim=vector(m[1]),p=m[2].split(","),y=Number(p[1]),z=Number(p[2]);
+  assert(dim.length===3&&dim.every(x=>Number.isFinite(x)&&x>0)&&p.length===3&&Number.isFinite(y)&&Number.isFinite(z),"finite actual hardware geometry "+label);
+  return {label,dim,pos:[0,y,z]};
+ });
+ const stop=source.match(/_box\(ramp,"GuideStop_%d"%i,Vector3\(([^)]+)\),Vector3\(0\.35,([\d.]+)\+float\(i\)\*([\d.]+),(-?[\d.]+)\),trim\)/);
+ assert(stop&&source.includes("for i in range(3):"),"actual guide stop geometry");
+ for(let i=0;i<3;i++)heroHardware.push({label:"GuideStop_"+i,dim:vector(stop[1]),pos:[.35,Number(stop[2])+i*Number(stop[3]),Number(stop[4])]});
+ boxes.push(...heroHardware);
  assert(source.includes("smoothstep(0.55,1.0,f)")&&source.includes("first.position.y=0.36+RAMP_FIRST_TRAVEL*travel")&&source.includes("second.position.y=0.36+RAMP_SECOND_TRAVEL*travel"),"actual ramp motion");
  let min=Infinity,peak=Infinity;
  for(let i=0;i<=10000;i++){const f=Math.sin(Math.PI*i/10000),u=Math.max(0,Math.min(1,(f-.55)/.45)),s=u*u*(3-2*u),theta=angle*f;let lo=Infinity;
@@ -95,7 +122,7 @@ function audit(source){
  const dz=Math.max(0,Math.abs(tail[2]-main[2])-Math.sqrt(Math.max(0,tailRadius**2-dy**2)));
  const rotorClearance=Math.hypot(dx,dz)-mainRadius;
  assert(rotorClearance>.04,"conservative rotor swept-volume clearance");
- return {topology,ramp_samples:10001,min_clearance:min,peak_clearance:peak,engine_lip_depth:L[2][0]-L[4][0],rotor_clearance:rotorClearance};
+ return {topology,hero_hatch_panels:4,radome_triangles:radome.length,radome_aft_seating:aftSeat,hero_hardware:heroHardware.length,ramp_samples:10001,min_clearance:min,peak_clearance:peak,engine_lip_depth:L[2][0]-L[4][0],rotor_clearance:rotorClearance};
 }
 if(require.main===module){const fs=require('node:fs');const path=require('node:path');console.log(JSON.stringify(audit(fs.readFileSync(path.resolve(__dirname,'../scripts/ui/A06TransportHelicopterV1.gd'),'utf8')),null,2));}
 module.exports={audit};
