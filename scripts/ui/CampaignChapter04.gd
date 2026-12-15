@@ -1,6 +1,7 @@
 extends Control
 class_name TarvokaChapter04Screen
 
+const RadioLog = preload("res://scripts/ui/CampaignRadioLog.gd")
 const Mission = preload("res://scripts/core/CampaignConvoyMission.gd")
 const Orders = preload("res://scripts/core/CampaignConvoyOrders.gd")
 const Access = preload("res://scripts/core/CampaignAccess.gd")
@@ -27,6 +28,7 @@ var columns: BoxContainer
 var progress_label: Label
 var objective_label: Label
 var dialogue_label: Label
+var radio_history: RadioLog
 var notice_label: Label
 var selection_label: Label
 var begin_button: Button
@@ -94,6 +96,7 @@ func _ready() -> void:
     sidebar_layout.add_theme_constant_override("separation",6)
     sidebar.add_child(sidebar_layout)
     var scroll := ScrollContainer.new()
+    scroll.follow_focus = true
     sidebar_scroll = scroll
     scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
     scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -108,6 +111,10 @@ func _ready() -> void:
     _label(panel,"14 turnos · Combate solo contra blindaje identificado",13)
     selection_label = _label(panel,"",15)
     dialogue_label = _label(panel,"COMANDANCIA: Me pidieron una lista de culpables. Tengo una lista de desaparecidos.",15)
+    radio_history = RadioLog.new()
+    radio_history.name = "HistorialRadio"
+    panel.add_child(radio_history)
+    radio_history.configure("COMANDANCIA: Me pidieron una lista de culpables. Tengo una lista de desaparecidos.",Mission.EVENTS)
     dialogue_label.add_theme_color_override("font_color",Chrome.MUTED)
     notice_label = _label(panel,"",14)
     notice_label.add_theme_color_override("font_color",Chrome.GOLD)
@@ -206,6 +213,7 @@ func _new_mission() -> void:
         notice_label.text = "No se pudo guardar el inicio. Vuelve a intentarlo."
         return
     mission = fresh
+    radio_history.reset()
     selected = ""
     pending = Vector2i(-1,-1)
     pending_attack = false
@@ -332,6 +340,7 @@ func _back() -> void:
     get_tree().change_scene_to_file.call_deferred("res://scenes/Main.tscn")
 
 func _refresh() -> void:
+    radio_history.sync_state(mission)
     var started: bool = not mission.is_empty()
     view = Mission.observed(mission if started else Mission.start())
     if view.is_empty():

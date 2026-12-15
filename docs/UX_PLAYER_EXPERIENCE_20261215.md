@@ -172,3 +172,16 @@ xvfb-run -a python3 tools/run_isolated_godot_qa.py --godot godot \
 ```
 
 Revisar capturas del HUD con munición/fuel, servicio contextual y orden pendiente; radar en tamaños compactos y con niebla; resultados de eliminación y relés para ambos bandos; panel de radio en C08, C21 y una operación final con decisiones distintas. Confirmar que cerrar la bitácora, regresar al mapa y reanudar no cambia el checkpoint. Reconciliar los cambios paralelos en `CampaignFieldScreen.gd` e `ImmersiveBattleHud.gd`, especialmente cámara, gestos y 3D, antes de fusionar. La aprobación artística, lectura de los 50 capítulos, cinemáticas, interfaz online y accesibilidad integral permanecen pendientes.
+
+
+## Cuarta ejecución — continuidad narrativa de los capítulos iniciales
+
+Base: `7febac7e3dee844fcce7ffe96923d2cc18130cff`. Entrega agrupada en un único commit para reducir ejecuciones redundantes de CI.
+
+- C01–C07: historial de radio plegable con los eventos ya registrados en el checkpoint. Reutiliza el mismo proyector de mensajes que C08–C50; el formato de C01 conserva el nombre del interlocutor. Al reiniciar se cierra el historial; al reanudar se deriva del guardado, sin agregar otro archivo ni leer ramas futuras. Los avisos transitorios que no constan en el checkpoint (p. ej. ataques en C06) no se presentan como historial persistente.
+- C01: el contador de balizas verifica también el tipo de infantería aceptado por las reglas existentes.
+- Prólogo: pausar o llegar al final deja el texto a plena opacidad; navegar entre páginas estando pausado no activa una transición. Repetir reactiva el reloj antes de presentar la primera página. No se altera el director musical ni la duración.
+- Pruebas ampliadas: `test_campaign_communications.gd` (C01 con interlocutores y control plegable, C21 real); `test_campaign_prologue.gd` (lectura pausada, ciclo de suspensión y regreso).
+- El job `152850759351` (ejecución `49630723243`, SHA `e1ee9bc`) terminó satisfactoriamente: importación Godot 4.3, HUD/órdenes 3D, hotseat/niebla/cámara y aviso de autoguardado. No certifica cambios posteriores ni pruebas nuevas. En el mismo SHA, la campaña C08+ (job `152850758776`) había superado importación y verificaciones C08–C16, C17 en ejecución. El SHA `7febac7` tenía 25 workflows en cola en la consulta inicial.
+
+Validar el nuevo commit con los tests de esta sección y los de las tres entregas anteriores. Revisar los siete controladores con cambios paralelos antes de integrar. No se cambian decisiones, reglas, desbloqueos, archivos de audio ni cámara.

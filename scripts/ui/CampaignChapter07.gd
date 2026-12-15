@@ -1,5 +1,6 @@
 extends Control
 
+const RadioLog = preload("res://scripts/ui/CampaignRadioLog.gd")
 const Mission = preload("res://scripts/core/CampaignHarborMission.gd")
 const Access = preload("res://scripts/core/CampaignAccess.gd")
 const Store = preload("res://scripts/core/CampaignHarborStore.gd")
@@ -32,6 +33,7 @@ var orders: Array[String] = []
 var board: Control
 var progress: Label
 var dialogue: Label
+var radio_history: RadioLog
 var notice: Label
 var begin_button: Button
 var end_button: Button
@@ -86,6 +88,7 @@ func _ready() -> void:
     panel.add_theme_constant_override("separation",5)
     sidebar.add_child(panel)
     var scroll := ScrollContainer.new()
+    scroll.follow_focus = true
     scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
     scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
     panel.add_child(scroll)
@@ -102,6 +105,10 @@ func _ready() -> void:
         _label(intel,context,14).add_theme_color_override("font_color",Chrome.MUTED)
     progress = _label(intel,"",16)
     dialogue = _label(intel,"COMANDANCIA: Inspeccionamos primero. La orden era proteger nuestra costa, no dejarla sin comida.",15)
+    radio_history = RadioLog.new()
+    radio_history.name = "HistorialRadio"
+    intel.add_child(radio_history)
+    radio_history.configure("COMANDANCIA: Inspeccionamos primero. La orden era proteger nuestra costa, no dejarla sin comida.",Mission.EVENTS)
     notice = _label(panel,"",14)
     notice.add_theme_color_override("font_color",Chrome.GOLD)
     begin_button = _button(panel,"INICIAR PATRULLA",_begin)
@@ -176,6 +183,7 @@ func _restart() -> void:
         notice.text = "No se pudo guardar el inicio. Inténtalo de nuevo."
         return
     mission = fresh
+    radio_history.reset()
     selected = ""
     notice.text = ""
     _cancel()
@@ -237,6 +245,7 @@ func _cancel() -> void:
     _refresh()
 
 func _refresh() -> void:
+    radio_history.sync_state(mission)
     var active: bool = mission.get("status") == "active"
     begin_button.visible = mission.is_empty()
     begin_button.disabled = not Access.can_start_c07(c06_path,c06_archive,checkpoint_path,completion_path) if mission.is_empty() else true

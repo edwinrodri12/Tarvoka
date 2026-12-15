@@ -2,6 +2,7 @@ extends Control
 
 # Ground campaign missions provide their scenario, store and briefings. This
 # controller owns selection, confirmation, save-before-apply and replay UI.
+const RadioLog = preload("res://scripts/ui/CampaignRadioLog.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Board = preload("res://scripts/ui/CampaignFieldBoard.gd")
@@ -148,22 +149,7 @@ func _button(parent: Node, value: String, handler: Callable) -> Button:
 # Read only messages already delivered by the validated checkpoint. The
 # event dictionary contains future branches too: never enumerate its keys.
 static func communication_log(spec: Dictionary, state: Dictionary, ending: String = "") -> String:
-    var messages: Array[String] = []
-    var opening: String = str(spec.get("opening",""))
-    if not opening.is_empty():
-        messages.append(opening)
-    var known: Dictionary = spec.get("events",{})
-    var seen: Variant = state.get("events_seen",[])
-    if seen is Array:
-        for key in seen:
-            if not key is String or not known.get(key) is String:
-                continue
-            var message: String = known[key]
-            if not message.is_empty() and not messages.has(message):
-                messages.append(message)
-    if state.get("status") == "won" and not ending.is_empty() and not messages.has(ending):
-        messages.append(ending)
-    return "\n\n".join(messages)
+    return RadioLog.transcript(spec,state,ending)
 
 func _toggle_radio_log() -> void:
     if mission.is_empty() or not radio_log_toggle.visible:

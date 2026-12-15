@@ -1,5 +1,7 @@
 extends SceneTree
 
+const RadioLog = preload("res://scripts/ui/CampaignRadioLog.gd")
+const C01 = preload("res://scripts/core/CampaignMission.gd")
 const Field = preload("res://scripts/ui/CampaignFieldScreen.gd")
 const Contracts = preload("res://scripts/core/CampaignContractsMission.gd")
 
@@ -24,6 +26,29 @@ func _run() -> void:
     assert(not Field.communication_log(spec,lost,"Final").contains("Final"))
     assert(Field.communication_log(spec,{"events_seen":17})=="Inicio")
 
+    # C01 contains speaker-tagged arrays rather than plain strings.
+    var exercise: Dictionary = C01.start_c01()
+    var acknowledged: Dictionary = C01.acknowledge_event(exercise,"C01_START")
+    assert(acknowledged["valid"])
+    exercise=acknowledged["state"]
+    var first_spec := {"opening":"Ejercicio","events":C01.EVENTS}
+    var c01_text: String = RadioLog.transcript(first_spec,exercise)
+    assert(c01_text.contains("ALIANZA NORTE:") and c01_text.contains("PACTO ESCARLATA:"))
+    assert(not c01_text.contains("Nudo Siete") and not c01_text.contains("mantengamos abiertas"))
+    var panel := RadioLog.new()
+    root.add_child(panel)
+    panel.configure("Ejercicio",C01.EVENTS)
+    panel.sync_state({})
+    assert(not panel.visible)
+    panel.sync_state(exercise)
+    assert(panel.visible and not panel.transcript_label.visible and panel.transcript_label.text==c01_text)
+    panel.toggle.pressed.emit()
+    assert(panel.transcript_label.visible and panel.toggle.text=="OCULTAR HISTORIAL")
+    panel.sync_state(exercise)
+    assert(panel.transcript_label.visible)
+    panel.reset()
+    assert(not panel.transcript_label.visible)
+    panel.queue_free()
     # Real C21 action and replay state, not a second narrative system.
     var briefing := {"opening":"RADIO: comienza la escolta.","events":Contracts.EVENTS}
     var state: Dictionary = Contracts.start()

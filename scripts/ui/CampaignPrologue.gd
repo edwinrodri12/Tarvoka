@@ -187,12 +187,14 @@ func previous_page() -> void:
 func toggle_playback() -> void:
     if elapsed>=float(PAGES.size())*SECONDS_PER_PAGE:
         elapsed=0.0
-        _show_page(0,true)
         _playing=true
+        _show_page(0,true)
         replay_requested.emit()
     else:
         _playing=not _playing
         playback_pause_changed.emit(not _playing)
+    if not _playing:
+        _finish_fade()
     _pause.text="PAUSAR" if _playing else "SEGUIR"
 
 func _process(delta: float) -> void:
@@ -205,6 +207,7 @@ func _process(delta: float) -> void:
         _show_page(next,true)
     if elapsed>=_progress.max_value:
         _playing=false
+        _finish_fade()
         _pause.text="REPETIR"
 
 func _show_page(index: int,animate: bool) -> void:
@@ -222,12 +225,20 @@ func _show_page(index: int,animate: bool) -> void:
     _scroll.scroll_vertical=0
     if _fade!=null and _fade.is_valid():
         _fade.kill()
-    _card.modulate=Color(1,1,1,0.2) if animate else Color.WHITE
-    if animate:
+    var transition: bool = animate and _playing and not _application_suspended
+    _card.modulate=Color(1,1,1,0.2) if transition else Color.WHITE
+    if transition:
         _fade=create_tween()
         _fade.tween_property(_card,"modulate",Color.WHITE,0.35)
         if _application_suspended:
             _fade.pause()
+
+func _finish_fade() -> void:
+    if _fade!=null and _fade.is_valid():
+        _fade.kill()
+    _fade=null
+    if is_instance_valid(_card):
+        _card.modulate=Color.WHITE
 
 # The visual clock must obey the same OS lifecycle as the audio director.
 # Do not overwrite the user's separate manual pause choice.

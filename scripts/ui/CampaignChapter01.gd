@@ -4,6 +4,7 @@ class_name TarvokaChapter01Screen
 # Campaign owns only narrative goals and checkpoint; the real TouchBoard
 # continues resolving moves, attacks, AI turns, fog and camera gestures.
 const BoardScript = preload("res://scripts/ui/TouchBoard.gd")
+const RadioLog = preload("res://scripts/ui/CampaignRadioLog.gd")
 const Mission = preload("res://scripts/core/CampaignMission.gd")
 const Store = preload("res://scripts/core/CampaignStore.gd")
 const Access = preload("res://scripts/core/CampaignAccess.gd")
@@ -20,6 +21,7 @@ var board_holder: MarginContainer
 var objective_label: Label
 var progress_label: Label
 var dialogue_label: Label
+var radio_history: RadioLog
 var battlefield_label: Label
 var notice_label: Label
 var end_button: Button
@@ -76,6 +78,7 @@ func _ready() -> void:
     sidebar.add_theme_stylebox_override("panel", dark)
     grid.add_child(sidebar)
     var scrolling := ScrollContainer.new()
+    scrolling.follow_focus = true
     scrolling.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     scrolling.size_flags_vertical = Control.SIZE_EXPAND_FILL
     scrolling.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -118,6 +121,10 @@ func _ready() -> void:
     dialogue_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     dialogue_label.add_theme_font_size_override("font_size",16)
     panel.add_child(dialogue_label)
+    radio_history = RadioLog.new()
+    radio_history.name = "HistorialRadio"
+    panel.add_child(radio_history)
+    radio_history.configure("Ejercicio conjunto. Munición de simulación; sin bajas reales.",Mission.EVENTS)
     battlefield_label = Label.new()
     battlefield_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     panel.add_child(battlefield_label)
@@ -184,6 +191,7 @@ func _start_fresh() -> void:
         if not Access.remember_c01(mission):
             notice_label.text = "No se pudo preservar el progreso. No se reinició el capítulo."
             return
+    radio_history.reset()
     mission = Mission.start_c01()
     if mission.is_empty():
         notice_label.text = "No se pudo iniciar el capítulo."
@@ -271,6 +279,7 @@ func _show_dialogue(event_id: String) -> void:
     for line in Mission.EVENTS.get(event_id,[]):
         lines.append("%s: %s" % [str(captions.get(str(line.get("speaker","")),"CONTROL")),str(line.get("text",""))])
     dialogue_label.text = "\n".join(lines)
+    radio_history.sync_state(mission)
 
 func _save_checkpoint() -> void:
     if mission.is_empty():
@@ -341,11 +350,12 @@ func _sync_native() -> void:
 func _refresh() -> void:
     if mission.is_empty() or board == null or progress_label == null:
         return
+    radio_history.sync_state(mission)
     var held: int = 0
     for coords in Mission.BEACONS:
         var cell := Vector2i(int(coords[0]),int(coords[1]))
         for u in board.state.get("units",[]):
-            if u is Dictionary and int(u.get("hp",0)) > 0 and int(u.get("faction",-1)) == 0 and u.get("pos") == cell:
+            if u is Dictionary and int(u.get("hp",0)) > 0 and int(u.get("faction",-1)) == 0 and u.get("pos") == cell and str(u.get("role","")) in Mission.INFANTRY_ROLES:
                 held += 1
                 break
     var stage: String = str(mission["status"])
