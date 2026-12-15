@@ -28,14 +28,14 @@ jobs:
           python3 - <<'PY'
           import json
           from pathlib import Path
-          expected = {"schema":1,"status":"ready","source_commit":"820a0555eb34c0e53e564a8227173c5279b3a167","source_tree":"4fa9af0a9354713981dc2c34916653cd5186d064"}
+          expected = {"schema":1,"status":"ready","source_commit":"72ca9dcc7736f873743138836a974fcb5a55845b","source_tree":"305217cb1713295e217c1d0d283f057322e9016f"}
           actual = json.loads(Path("qa/sfx-integrated-native-launch.json").read_text())
           if type(actual.get("schema")) is not int or actual != expected:
               raise SystemExit("Native QA launch receipt invalid or stale")
           PY
       - uses: actions/checkout@v4
         with:
-          ref: 820a0555eb34c0e53e564a8227173c5279b3a167
+          ref: 72ca9dcc7736f873743138836a974fcb5a55845b
           fetch-depth: 0
           sparse-checkout: ''
           persist-credentials: false
@@ -45,8 +45,8 @@ jobs:
           mkdir -p evidence
           git rev-parse HEAD > evidence/source-commit.txt
           git rev-parse HEAD^{tree} > evidence/source-tree.txt
-          test "$(cat evidence/source-commit.txt)" = "820a0555eb34c0e53e564a8227173c5279b3a167"
-          test "$(cat evidence/source-tree.txt)" = "4fa9af0a9354713981dc2c34916653cd5186d064"
+          test "$(cat evidence/source-commit.txt)" = "72ca9dcc7736f873743138836a974fcb5a55845b"
+          test "$(cat evidence/source-tree.txt)" = "305217cb1713295e217c1d0d283f057322e9016f"
           git merge-base --is-ancestor b24c4c41435103534de470ebf3cb578387591f3c HEAD
           git merge-base --is-ancestor de536492e7fe073f1568b8cc13bfec5853cecf6e HEAD
           git diff --exit-code b24c4c41435103534de470ebf3cb578387591f3c -- scripts/ui/A03LoiteringArtV1.gd scripts/ui/A03InspectionPlaybackV1.gd tests/test_a03_*.gd
@@ -124,6 +124,7 @@ jobs:
           native test_sfx_unified_actual_main 'Unified actual Main: checks=47 failures=0' headless
           native test_sfx_populated_save_state 'Populated audio state: checks=45 failures=0 populated=7' headless
           grep -Fx 'Foreign director playback isolation: 8 checks, zero failures' evidence/test_sfx_populated_save_state.log || failed=1
+          grep -Fx 'Director re-entry isolation: 14 checks, zero failures' evidence/test_sfx_populated_save_state.log || failed=1
           export TARVOKA_EXPECT_LEGACY_BUS_ORDER=0
           export TARVOKA_MASTER_BUS_RECEIPT="$GITHUB_WORKSPACE/evidence/master-gain.json"
           native test_sfx_master_bus_order 'Master bus order: legacy=false checks=[1-9][0-9]* failures=0' display
@@ -196,6 +197,7 @@ jobs:
           grep -Fx 'SFX storm dispatch retirement: request, started callback, independent combat' evidence/test_sfx_isolated_core.log || failed=1
           grep -Fx 'SFX stream retirement: explicit stop, reuse, child exit, natural completion' evidence/test_sfx_isolated_core.log || failed=1
           grep -Fx 'SFX transferred voice isolation: stale handles, weather, completion and owner deletion' evidence/test_sfx_isolated_core.log || failed=1
+          grep -Fx 'SFX local disable retirement: 12 checks, no stale audio' evidence/test_sfx_isolated_core.log || failed=1
           native test_sfx_mix_headroom 'SFX headroom: failures=0' display "$P"
           python3 tools/audit_sfx_baked_pcm.py --wavs "$P/qa_sfx_wavs" --manifest "$P/assets/generated/sfx_pcm_v32/manifest.json" --reference docs/sfx_pcm_v32_reference.json --output "$P/receipts/pcm-identity.json" || failed=1
           python3 tools/audit_sfx_mix_headroom.py "$P/receipts" --require-headroom || failed=1
