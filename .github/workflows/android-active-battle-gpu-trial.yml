@@ -1,0 +1,67 @@
+name: TARVOKA Android active battle GPU isolation trial
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/android-active-battle-gpu-trial.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  gpu-comparison:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        gpu: [lavapipe, swiftshader]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Reuse immutable failed-run APK, reference and exact QA source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p archive evidence
+          gh run download 49065028896 --repo "$GITHUB_REPOSITORY" --name playable-lifecycle-one-apk --dir archive
+          (cd archive && sha256sum --check apk.sha256 && sha256sum --check battle-reference.sha256)
+          test "$(cat archive/source_commit.txt)" = 736c7a91875865832514e78eae1b4041c48c688c
+          test "$(cut -d' ' -f1 archive/apk.sha256)" = 3ee524b267bbee94411dd5bb5aeea929d16f2ce726bbdf8e2d67c56cdebd3db5
+          SOURCE=295a8b6b90dfa7fdd65ebf5811ffe93a09a669ee
+          # Synthetic PR checkout and durable head have the same tree.
+          test "$(git rev-parse "$SOURCE^{tree}")" = 6658197d90154e692df57d78dd10ad4bdb8fc470
+          git worktree add --detach "$RUNNER_TEMP/tarvoka-gpu-source" "$SOURCE"
+          cd "$RUNNER_TEMP/tarvoka-gpu-source"
+          sha256sum --check "$GITHUB_WORKSPACE/archive/main-source.sha256"
+          cd "$GITHUB_WORKSPACE"
+          cp archive/{source_commit.txt,apk.sha256,battle-reference.sha256,battle-reference.json,main-source.sha256} evidence/
+          printf '%s\n' "$SOURCE" > evidence/reference-source.txt
+          printf '%s\n' '${{ matrix.gpu }}' > evidence/requested-gpu.txt
+          python3 -m pip install Pillow==11.3.0
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - name: Same offline battle lifecycle under each explicit GPU backend
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          TARVOKA_GPU: ${{ matrix.gpu }}
+        with:
+          api-level: 33
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu ${{ matrix.gpu }} -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash -c 'set -u; emulator -version > evidence/emulator-version.txt 2>&1; adb shell getprop > evidence/device-properties.txt; adb shell dumpsys SurfaceFlinger > evidence/surfaceflinger-before.txt; rc=0; python3 "$RUNNER_TEMP/tarvoka-gpu-source/tools/qa/android_active_battle_lifecycle.py" archive/TARVOKA-playable-emulator-qa.apk archive/battle-reference.json evidence/android --network-mode offline || rc=$?; printf "%s\n" "$rc" > evidence/exit-code.txt; adb shell dumpsys SurfaceFlinger > evidence/surfaceflinger-after.txt || true; adb shell dumpsys window displays > evidence/final-displays.txt || true; adb shell dumpsys activity activities > evidence/final-activities.txt || true; adb shell dumpsys gfxinfo com.edwinrodri12.tarvoka.playableqa > evidence/final-gfxinfo.txt || true; adb logcat -d -b events -v brief > evidence/final-events.txt || true; exit "$rc"'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: active-battle-gpu-${{ matrix.gpu }}
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
