@@ -145,6 +145,62 @@ static func _loft(stations:Array[Vector4],segments:int,axis:int,side:int,base_y:
             _tri(st,center,ring[j],ring[(j+1)%segments],outward)
     return st.commit()
 
+# Generic decorative medallion, seated on the existing art surface.
+# The outline and relief are ornamental only, and do not affect simulation.
+static func _surface_top(faces:PackedVector3Array,p:Vector2)->float:
+    var highest:float=-INF
+    for i in range(0,faces.size(),3):
+        var a:Vector3=faces[i]
+        var b:Vector3=faces[i+1]
+        var c:Vector3=faces[i+2]
+        var e:=Vector2(b.x-a.x,b.z-a.z)
+        var f:=Vector2(c.x-a.x,c.z-a.z)
+        var q:=p-Vector2(a.x,a.z)
+        var determinant:float=e.cross(f)
+        if absf(determinant)<0.0000001:
+            continue
+        var u:float=q.cross(f)/determinant
+        var v:float=e.cross(q)/determinant
+        if u>=-0.000001 and v>=-0.000001 and u+v<=1.000001:
+            highest=maxf(highest,a.y+(b.y-a.y)*u+(c.y-a.y)*v)
+    return highest
+
+static func _ornament(side:int,wing:ArrayMesh)->ArrayMesh:
+    var faces:PackedVector3Array=wing.get_faces()
+    var center:=Vector2(float(side)*1.015,0.42)
+    var outline:Array[Vector2]=[Vector2(-0.10,-0.055),Vector2(-0.065,-0.09),Vector2(0.065,-0.09),Vector2(0.10,-0.055),Vector2(0.10,0.055),Vector2(0.065,0.09),Vector2(-0.065,0.09),Vector2(-0.10,0.055)]
+    var rings:Array[PackedVector3Array]=[]
+    for layer in range(3):
+        var ring:=PackedVector3Array()
+        var scale:float=[1.0,1.0,0.72][layer]
+        var relief:float=[-0.025,0.012,0.026][layer]
+        for offset in outline:
+            var p:Vector2=center+Vector2(offset.x*float(side),offset.y)*scale
+            var top:float=_surface_top(faces,p)
+            if not is_finite(top):
+                return null
+            ring.append(Vector3(p.x,top+relief,p.y))
+        rings.append(ring)
+    var st:=SurfaceTool.new()
+    st.begin(Mesh.PRIMITIVE_TRIANGLES)
+    for layer in range(2):
+        for j in range(8):
+            var k:int=(j+1)%8
+            var a:Vector3=rings[layer][j]
+            var b:Vector3=rings[layer][k]
+            var c:Vector3=rings[layer+1][k]
+            var d:Vector3=rings[layer+1][j]
+            var outward:=Vector3((a.x+b.x+c.x+d.x)*0.25-center.x,0.0,(a.z+b.z+c.z+d.z)*0.25-center.y)
+            _tri(st,a,b,c,outward)
+            _tri(st,a,c,d,outward)
+    var height:float=_surface_top(faces,center)
+    for end in [0,2]:
+        var cap:=Vector3(center.x,height+(-0.025 if end==0 else 0.026),center.y)
+        var outward:Vector3=Vector3.DOWN if end==0 else Vector3.UP
+        for j in range(8):
+            _tri(st,cap,rings[end][j],rings[end][(j+1)%8],outward)
+    return st.commit()
+
 static func _mesh(kind:String,lod:int,side:int=1)->ArrayMesh:
     var key:String="%s:%d:%d"%[kind,lod,side]
     if not _cache.has(key):
@@ -155,6 +211,7 @@ static func _mesh(kind:String,lod:int,side:int=1)->ArrayMesh:
             "trim": _cache[key]=_loft(TRIM,n,2,1,0.0,lod==13)
             "tail": _cache[key]=_loft(TAIL,n,0,side,0.51,lod==13)
             "tip": _cache[key]=_loft(TIP,n,0,side,0.455,lod==13)
+            "ornament": _cache[key]=_ornament(side,_mesh("wing",13,side))
     return _cache.get(key) as ArrayMesh
 
 # Decorative PBR finish, only for the inspection LOD. A common UV-space
@@ -354,6 +411,9 @@ static func build(faction:int,detail:int)->Node3D:
     var shell:=_material(SHELL_COLOR,0.20,0.76)
     var faction_paint:=_material(_faction_color(faction),0.12,0.69)
     var trim:=_material(HERO_TRIM_COLOR if lod==13 else TRIM_COLOR,0.14,0.58)
+    var ornament:StandardMaterial3D
+    if lod==13:
+        ornament=_material(Color("#b2a58c"),0.65,0.42)
     if lod==13:
         shell.albedo_texture=_finish_atlas("shell")
         faction_paint.albedo_texture=_finish_atlas("wing")
@@ -373,6 +433,11 @@ static func build(faction:int,detail:int)->Node3D:
         _part(body,"Tail"+suffix,_mesh("tail",lod,side),shell)
         if lod==13:
             _part(body,"Tip"+suffix,_mesh("tip",lod,side),trim)
+            var relief:=_mesh("ornament",lod,side)
+            if relief==null:
+                root.free()
+                return null
+            _part(body,"Ornament"+suffix,relief,ornament)
     _effects(root,lod)
     pose(root,"idle",0.0,0)
     return root
@@ -401,6 +466,10 @@ static func _damage_finish(root:Node3D,stage:int)->void:
         shell.metallic=lerpf(0.52,0.08,blend)
         wing.metallic=lerpf(0.32,0.06,blend)
         trim.metallic=lerpf(0.66,0.10,blend)
+        var ornament:StandardMaterial3D=(body.get_node("OrnamentL") as MeshInstance3D).material_override as StandardMaterial3D
+        ornament.albedo_color=Color("#b2a58c").lerp(DAMAGE_TONE,blend)
+        ornament.metallic=lerpf(0.65,0.10,blend)
+        ornament.roughness=lerpf(0.42,0.98,blend)
 
 # Pure presentation; caller owns movement, damage, consumption and combat.
 # No gameplay events are emitted. Identical pose inputs produce same state.
