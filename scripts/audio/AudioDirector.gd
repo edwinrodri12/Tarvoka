@@ -472,7 +472,7 @@ func _retire_child(voice: AudioStreamPlayer) -> void:
         _release_stream(voice)
 
 func _activate_child(voice: AudioStreamPlayer) -> void:
-    if is_instance_valid(voice) and voice.get_parent()==self:
+    if is_instance_valid(voice):
         voice.remove_meta(SfxPlayer.RETIRING_META)
 
 # Release per-player references while the scene tree is still live.
@@ -511,9 +511,8 @@ func _exit_tree() -> void:
     _stop_effects()
     _clips.clear()
     Mixer.unbind_combined_mix(self)
-    # A fresh session may acquire the same retained nodes, but must not
-    # implicitly replay a retired score or preserve terminal/power state.
-    context=""
+    # Preserve the last public context for the caller; no implicit replay.
+    # Reset track/terminal ownership so explicit set_context starts clean.
     active_track=""
     base_track=""
     _base_category=""
