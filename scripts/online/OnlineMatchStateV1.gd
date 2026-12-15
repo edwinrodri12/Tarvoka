@@ -43,7 +43,10 @@ func uncertain() -> bool:
     return _uncertain
 
 func can_order() -> bool:
-    return not _match_id.is_empty() and not _refresh_required and _pending.is_empty() and not _view.is_empty() and _view["active_seat"]==_seat and _view["winner"]==-1 and _view["revision"]<Protocol.MAX_REVISION
+    return can_surrender() and _view["active_seat"]==_seat
+
+func can_surrender() -> bool:
+    return not _match_id.is_empty() and not _refresh_required and _pending.is_empty() and not _view.is_empty() and _view["winner"]==-1 and _view["revision"]<Protocol.MAX_REVISION
 
 func accept_view(context: Dictionary, reply: Dictionary) -> bool:
     if context!=view_request() or _match_id.is_empty() or not Protocol.exact(reply,["ok","view"]) or not (reply.get("ok") is bool and reply["ok"]) or not reply["view"] is Dictionary:
@@ -86,7 +89,7 @@ func selected_seat() -> int:
     return _seat
 
 func queue_order(kind: String, args: Dictionary) -> Dictionary:
-    if not can_order():
+    if not (can_surrender() if kind=="surrender" else can_order()):
         return {}
     var checked := Protocol.normalize_args(kind,args)
     if not checked["valid"]:
