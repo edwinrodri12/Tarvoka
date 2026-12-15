@@ -9,13 +9,14 @@ permissions:
 jobs:
   native:
     runs-on: ubuntu-22.04
-    timeout-minutes: 50
+    # 18 independent profiles; each probe and script has its own timeout.
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Authenticate activation and checkout exact M08 candidate
+      - name: Authenticate activation and checkout exact A04/M08 candidate
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -27,7 +28,16 @@ jobs:
           PY
           git checkout --detach b28ef6f2c5bf6a989c3ea519c790dd4d074d170d
           test "$(git rev-parse HEAD)" = b28ef6f2c5bf6a989c3ea519c790dd4d074d170d
+          test ! -e tests/test_mobile_safe_no_adapter.gd
           git show ad3edf5a9863ccef20d4d3159b037cb2f6d68415:tests/test_mobile_safe_no_adapter.gd > tests/test_mobile_safe_no_adapter.gd
+          test "$(git hash-object tests/test_mobile_safe_no_adapter.gd)" = 1c28ac006f9c6d1e3abaa934257c0bf7881896d8
+          mkdir -p "$RUNNER_TEMP/mobile-matrix"
+          for f in run_mobile_native_matrix.py test_run_mobile_native_matrix.py; do
+            git show "${GITHUB_SHA}:tools/qa/$f" > "$RUNNER_TEMP/mobile-matrix/$f"
+          done
+          test "$(git hash-object "$RUNNER_TEMP/mobile-matrix/run_mobile_native_matrix.py")" = 67f78c6de393c24d74cce65c4cf24a66f6346c1b
+          test "$(git hash-object "$RUNNER_TEMP/mobile-matrix/test_run_mobile_native_matrix.py")" = 02cac708dd4c91e8330034377146350866d9ecce
+          git diff --exit-code
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -127,9 +137,16 @@ jobs:
           test "$(grep -c '^PASS API3[56] ' "$RUNNER_TEMP/clean-evidence/publication.log")" = 6
           python3 tools/qa/test_install_android_safe_insets_lab.py 2>&1 | tee "$RUNNER_TEMP/clean-evidence/installer.log"
           python3 -O tools/qa/test_install_android_safe_insets_lab.py 2>&1 | tee "$RUNNER_TEMP/clean-evidence/installer-optimized.log"
+      - name: Verify matrix orchestration on host fixtures
+        run: |
+          set -euo pipefail
+          python3 "$RUNNER_TEMP/mobile-matrix/test_run_mobile_native_matrix.py" 2>&1 | tee "$RUNNER_TEMP/clean-evidence/matrix-fixtures.log"
+          python3 -O "$RUNNER_TEMP/mobile-matrix/test_run_mobile_native_matrix.py" 2>&1 | tee "$RUNNER_TEMP/clean-evidence/matrix-fixtures-optimized.log"
       - name: Download and import exact Godot 4.3
         run: |
           set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb xauth libgl1-mesa-dri python3-pil
           base=https://github.com/godotengine/godot-builds/releases/download/4.3-stable
           mkdir -p "$RUNNER_TEMP/godot"
           cd "$RUNNER_TEMP/godot"
@@ -143,49 +160,35 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           timeout 600s "$RUNNER_TEMP/godot/Godot_v4.3-stable_linux.x86_64" --headless --path . --editor --import --quit 2>&1 | tee "$RUNNER_TEMP/clean-evidence/import.log"
           if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$RUNNER_TEMP/clean-evidence/import.log"; then exit 1; fi
-      - name: Verify complete native interface and no-adapter regression
+      - name: Run all 18 native suites with independent certified profiles
+        id: matrix
         run: |
           set -euo pipefail
           g="$RUNNER_TEMP/godot/Godot_v4.3-stable_linux.x86_64"
           d="$RUNNER_TEMP/clean-evidence"
-          check() {
-            local t="tests/$1.gd"
-            shift
-            local -a args=()
-            for receipt in "$@"; do args+=(--require-receipt "$t" "$receipt"); done
-            python3 tools/run_isolated_godot_qa.py --godot "$g" --timeout 150 "${args[@]}" "$t" 2>&1 | tee "$d/$(basename "$t").log"
-          }
-          check test_mobile_safe_no_adapter 'PASS absent native adapter preserves original Home Command and HUD geometry, Back and battle authority'
-          check test_mobile_safe_cached_transitions 'PASS cached safe bounds transfer across Home Command and both exit dialogs; Back cancels stale consent and preserves battle'
-          check test_mobile_safe_viewport_rebase 'PASS proportional logical resize, orientation and stale surface aspect rejection' 'PASS real HUD viewport resize recovers native measurements without changing battle or saves'
-          check test_mobile_safe_hud_resize 'PASS safe HUD parent growth shrink translation and recovery retain bounded actual allocation' 'PASS safe HUD invalid resize rejection and explicit clear cancel stale deferred layout'
-          check test_mobile_safe_hud_geometry 'PASS Main real compact HUD safe rectangle with board margins and unchanged battle'
-          check test_mobile_safe_menu_content 'PASS real safe menu transitions retain exactly one opaque screen' 'PASS stable viewport margins ignore all six transient root allocations'
-          check test_mobile_safe_menu_command_composition 'PASS composed Home and Command safe areas retain separate style owners, exclusive routes and unchanged battle' 'PASS composed command and Home dialogs consume Back before navigation across three inset transitions'
-          check test_mobile_safe_command_content 'PASS safe command center four live tabs fit bottom and asymmetric cutout without changing battle or pending authority'
-          check test_mobile_safe_embedded_dialogs 'PASS fifth embedded Home exit dialog fits safe area and system Back cancels without quitting'
-          check test_mobile_safe_tactical_overlays 'PASS safe radar three tabs and scrim preserve map authority and restore legacy anchors' 'PASS safe results panel retains terminal state, full scrim, idempotent remap and original geometry'
-          check test_mobile_safe_inspection_layout 'PASS live 3D inspection cards and camera shortcuts fit safe rect without resizing map or changing battle'
-          check test_official_brand_menus 'PASS Android Back routing: one deferred navigation, cancel-only modals, unchanged battle and save bytes'
-          check test_road_command_menu 'PASS system Back cancels actual production quote only; stale confirmation denied'
-          check test_mobile_menu_polish 'PASS mobile menu polish: compact home, authentic commander cards and adaptive faction dossier'
           printf '%s\n' 'Native QA only; does not activate adapter or certify Android runtime.' > "$d/limits.txt"
-      - name: M08 live board and confirmed motion on same candidate
+          for path in build/qa/m08-live build/qa/a04-v1/studio; do
+            if test -d "$path" && test -n "$(find "$path" -type f -name '*.png' -print -quit)"; then
+              echo "Refusing preexisting screenshot evidence: $path" >&2
+              exit 1
+            fi
+          done
+          python3 "$RUNNER_TEMP/mobile-matrix/run_mobile_native_matrix.py" --project "$GITHUB_WORKSPACE" --godot "$g" --out "$d/matrix" | tee "$d/matrix-summary.log"
+      - name: Authenticate actual M08 live board captures
+        if: ${{ !cancelled() && (steps.matrix.outcome == 'success' || steps.matrix.outcome == 'failure') }}
         run: |
           set -euo pipefail
-          g="$RUNNER_TEMP/godot/Godot_v4.3-stable_linux.x86_64"
-          d="$RUNNER_TEMP/clean-evidence"
-          for item in confirmed_motion_v1 live_map_v1; do
-            timeout 240s xvfb-run -a -s '-screen 0 1280x960x24' env LIBGL_ALWAYS_SOFTWARE=1 "$g" --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/test_m08_${item}.gd" 2>&1 | tee "$d/m08-$item.log"
-            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$d/m08-$item.log"; then exit 1; fi
-          done
-          grep -F 'PASS M08 confirmed motion:' "$d/m08-confirmed_motion_v1.log"
-          grep -F 'PASS M08 live map:' "$d/m08-live_map_v1.log"
           PYTHONPATH=tools python3 - <<'PY'
           import hashlib,json,os
           from pathlib import Path
           from review_m07_cross_proof import opaque_rgb_sha
           from review_m01_evidence import png_size
+          receipt=Path(os.environ['RUNNER_TEMP'])/'clean-evidence'/'matrix'/'matrix.json'
+          if not receipt.is_file(): raise SystemExit('No matrix evidence')
+          cases={r['name']:r['status'] for r in json.loads(receipt.read_text())['cases']}
+          if cases.get('test_m08_live_map_v1')!='passed':
+              print('M08 visual audit not certified: live map suite did not pass')
+              raise SystemExit(1)
           root=Path('build/qa/m08-live')
           expected={'live-move.png','live-settled.png','live-consumed.png','live-ai-consumed.png'}
           if {f.name for f in root.glob('*.png')}!=expected: raise SystemExit('Incorrect live evidence set')
@@ -197,20 +200,47 @@ jobs:
           if len({v['rgb'] for v in result.values()})!=4: raise SystemExit('Repeated or empty frame')
           (Path(os.environ['RUNNER_TEMP'])/'clean-evidence'/'m08-rgb-audit.json').write_text(json.dumps(result,indent=2)+'\n')
           PY
-      - name: Verify A04 live tactical integration on reconciled candidate
+      - name: Authenticate actual A04 shared Studio captures
+        if: ${{ !cancelled() && (steps.matrix.outcome == 'success' || steps.matrix.outcome == 'failure') }}
         run: |
           set -euo pipefail
-          g="$RUNNER_TEMP/godot/Godot_v4.3-stable_linux.x86_64"
-          d="$RUNNER_TEMP/clean-evidence"
-          check_a04() {
-            local item="$1" receipt="$2"
-            timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 "$g" --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/test_a04_${item}.gd" 2>&1 | tee "$d/a04-$item.log"
-            grep -F "$receipt" "$d/a04-$item.log"
-            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$d/a04-$item.log"; then exit 1; fi
-          }
-          mkdir -p build/qa/a04-v1
-          check_a04 shared_studio_tactical 'PASS A04 SHARED STUDIO AND TACTICAL FACTORY'
-          check_a04 confirmed_actions 'PASS A04 CONFIRMED PUBLIC ACTIONS AND LIVE MAP'
+          /usr/bin/python3 - <<'PY'
+          import hashlib,json,os
+          from itertools import combinations
+          from pathlib import Path
+          from PIL import Image,ImageChops
+          out=Path(os.environ['RUNNER_TEMP'])/'clean-evidence'
+          receipt=out/'matrix'/'matrix.json'
+          if not receipt.is_file(): raise SystemExit('No matrix evidence')
+          cases={r['name']:r['status'] for r in json.loads(receipt.read_text())['cases']}
+          if cases.get('test_a04_shared_studio_tactical')!='passed':
+              raise SystemExit('A04 visual audit not certified: shared Studio suite did not pass')
+          root=Path('build/qa/a04-v1/studio')
+          def require(ok,msg):
+              if not ok: raise SystemExit(msg)
+          expected={f'{w}x{h}_{pose}.png':(w,h) for w,h in ((960,720),(530,390),(350,600)) for pose in ('rest','damage')}
+          expected.update({f'fall/fall_{phase}.png':(960,720) for phase in (0,50,100)})
+          require({p.relative_to(root).as_posix() for p in root.rglob('*.png')}==set(expected),'Wrong A04 frame inventory')
+          images={}
+          rows={}
+          for name,size in sorted(expected.items()):
+              path=root/name
+              with Image.open(path) as frame:
+                  require(frame.format=='PNG' and frame.size==size,'Wrong A04 frame size '+name)
+                  rgb=frame.convert('RGB')
+                  require(len(rgb.resize((160,120)).quantize(colors=64).getcolors())>=8,'Empty or uniform A04 frame '+name)
+                  images[name]=rgb
+                  rows[name]={'png':hashlib.sha256(path.read_bytes()).hexdigest(),'rgb':hashlib.sha256(rgb.tobytes()).hexdigest()}
+          pairs=[(f'{w}x{h}_rest.png',f'{w}x{h}_damage.png') for w,h in ((960,720),(530,390),(350,600))]
+          pairs+=list(combinations([f'fall/fall_{phase}.png' for phase in (0,50,100)],2))
+          changes={}
+          for a,b in pairs:
+              count=sum(max(v)>=12 for v in ImageChops.difference(images[a],images[b]).getdata())
+              require(count>=35,'A04 raster difference below established threshold: '+a+' / '+b)
+              changes[a+' / '+b]=count
+          (out/'a04-raster-audit.json').write_text(json.dumps({'frames':rows,'changed_pixels':changes},indent=2)+'\n')
+          print('PASS A04 actual Studio evidence: nine frames and six visible pose differences')
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
