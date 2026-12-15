@@ -25,6 +25,7 @@ var _target: Label
 var _submit: Button
 var _refresh: Button
 var _retry: Button
+var _surrender: Button
 var _confirm: ConfirmationDialog
 
 func bind_match(session: Variant, provider: Variant, id: String) -> bool:
@@ -58,6 +59,7 @@ func _ready() -> void:
     _header=_label(header,"TARVOKA / PARTIDA ONLINE",24)
     _header.size_flags_horizontal=Control.SIZE_EXPAND_FILL
     _refresh=_button(header,"Actualizar",_refresh_view)
+    _surrender=_button(header,"Rendirse",_ask_surrender)
     _button(header,"Volver",_back)
     _canvas=Canvas.new()
     _canvas.size_flags_vertical=Control.SIZE_EXPAND_FILL
@@ -162,7 +164,7 @@ func _changed() -> void:
                 _header.text="Proyección no disponible"
             _render_units()
         if not _view.is_empty():
-            _header.text="Revisión %d · %s" % [int(view["revision"]),"Finalizada" if int(view["winner"])>=0 else ("Tu turno" if int(view["active_seat"])==_seat else "Turno rival")]
+            _header.text="Revisión %d · %s" % [int(view["revision"]),("Victoria" if int(view["winner"])==_seat else "Derrota") if int(view["winner"])>=0 else ("Tu turno" if int(view["active_seat"])==_seat else "Turno rival")]
     _actions()
 
 func _intent() -> Dictionary:
@@ -172,6 +174,7 @@ func _actions() -> void:
     var ready:=_idle()
     var can_send: bool=ready and _session.can_order()
     _refresh.disabled=not ready
+    _surrender.disabled=not ready or not _session.can_surrender()
     _submit.disabled=not can_send or _intent().is_empty()
     _retry.disabled=not ready or _session.journal_blocked() or _session.pending_order().is_empty()
     _own.disabled=not can_send or _mode.selected==3
@@ -201,6 +204,13 @@ func _ask_order() -> void:
     _confirm.dialog_text="Enviar la orden al servidor? El resultado solo aparecerá al actualizar la partida."
     _confirm.popup_centered(Vector2i(520,180))
 
+func _ask_surrender() -> void:
+    if _surrender.disabled:
+        return
+    _pending={"surrender":int(_view["revision"])}
+    _confirm.dialog_text="¿Rendirse? El rival ganará la partida. Esta decisión no se puede deshacer."
+    _confirm.popup_centered(Vector2i(520,180))
+
 func _ask_retry() -> void:
     if _retry.disabled:
         return
@@ -216,6 +226,9 @@ func _confirmed() -> void:
     if pending.has("retry"):
         if pending["retry"]==_session.pending_order():
             _sent(_session.retry_order())
+    elif pending.has("surrender"):
+        if _session.can_surrender() and int(_view.get("revision",-1))==pending["surrender"]:
+            _sent(_session.send_order("surrender",{}))
     elif _session.can_order() and int(_view.get("revision",-1))==pending["revision"] and _intent()==pending["intent"]:
         _sent(_session.send_order(pending["intent"]["kind"],pending["intent"]["args"]))
 
