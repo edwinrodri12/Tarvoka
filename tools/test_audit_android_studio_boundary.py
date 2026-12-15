@@ -32,6 +32,33 @@ class BoundaryFixtures(unittest.TestCase):
                     output.writestr(name, (payloads or {}).get(name, b"fixture"))
         return self.path
 
+    def test_compiled_campaign_routes(self):
+        root = Path(self.tmp.name)
+        payloads = {}
+        scripts = ["scripts/ui/Main.gd", "scripts/ui/OrderPractice.gd",
+                   "scripts/audio/CampaignAudioRouter.gd"]
+        for path in scripts:
+            source = root / path
+            source.parent.mkdir(parents=True, exist_ok=True)
+            source.write_text("extends Node\n")
+            payloads["assets/" + path + ".remap"] = f'[remap]\npath="res://{path}c"\n'.encode()
+            payloads["assets/" + path + "c"] = b"GDSC" + bytes(16)
+        (root / "scenes").mkdir()
+        for name in ["Main"] + [f"CampaignChapter{i:02d}" for i in range(1, 51)]:
+            scene = f"scenes/{name}.tscn"
+            (root / scene).write_text('[ext_resource type="Script" path="res://scripts/ui/Main.gd"]')
+            binary = f".godot/exported/1/export-{'a'*32}-{name}.scn"
+            payloads["assets/" + scene + ".remap"] = f'[remap]\npath="res://{binary}"\n'.encode()
+            payloads["assets/" + binary] = b"RSRC" + bytes(16)
+        names = set(self.pack(True)) | set(payloads)
+        inspect(self.archive(names, payloads), apk=True, project=root)
+        for omitted in ["assets/scenes/CampaignChapter50.tscn.remap", "assets/scripts/ui/Main.gdc"]:
+            with self.assertRaisesRegex(ValueError, "Android remap"):
+                inspect(self.archive(names - {omitted}, payloads), apk=True, project=root)
+        (root / scripts[0]).write_text('const HUD = preload("res://scripts/ui/Lost.gd")')
+        with self.assertRaisesRegex(ValueError, "Missing packaged dependencies"):
+            inspect(self.archive(names, payloads), apk=True, project=root)
+
     def test_valid_export_pack_and_apk(self):
         for apk in (False, True):
             with self.subTest(apk=apk):

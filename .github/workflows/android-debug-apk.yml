@@ -195,7 +195,7 @@ jobs:
       - name: Audit actual playable APK resource boundary
         run: |
           set -euo pipefail
-          args=(--apk)
+          args=(--apk --project .)
           if test -f scripts/ui/M04FrigateV1.gd || test -f scripts/ui/M04BattleMotionV1.gd || test -f scripts/ui/M04BattleReceiptsV1.gd || grep -Fq 'res://scripts/ui/M04FrigateV1.gd' scripts/ui/BattleTerrain3D.gd; then
             args+=(--require-m04-motion)
           fi

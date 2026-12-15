@@ -2,7 +2,7 @@
 import argparse
 import re
 import zipfile
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
 STUDIO_SOURCES = {
     "CombinedArtStudioWeb", "UnitArtStudioWeb", "BastionStudioAdapter",
@@ -89,7 +89,49 @@ def require_m04_compiled(archive, names):
                 "Invalid naval remap: " + stem)
 
 
-def inspect(path, apk=False, require_m04_motion=False):
+def verify_playable_routes(archive, names, project):
+    """Cross-check the source checkout against the compiled Android package.
+
+    Verify literal load/preload targets. Computed paths need runtime tests.
+    """
+    scenes = ["Main"] + [f"CampaignChapter{i:02d}" for i in range(1, 51)]
+    required = {"scripts/audio/CampaignAudioRouter.gd", "scripts/ui/OrderPractice.gd"}
+    binaries = set()
+
+    def check_pair(path, expected, magic):
+        sidecar = path + ".remap"
+        require(sidecar in names, "Missing Android remap: " + path)
+        metadata = archive.read("assets/" + sidecar).decode("utf-8")
+        mappings = re.findall(r'^path="res://([^"]+)"$', metadata, re.M)
+        require(len(mappings) == 1 and re.fullmatch(expected, mappings[0]) and mappings[0] in names,
+                "Invalid Android remap: " + path)
+        member = "assets/" + mappings[0]
+        require(member not in binaries, "Duplicate Android target: " + member)
+        binaries.add(member)
+        with archive.open(member) as stream:
+            require(stream.read(4) == magic and archive.getinfo(member).file_size > 12,
+                    "Invalid Android binary: " + member)
+
+    for scene in scenes:
+        path = "scenes/" + scene + ".tscn"
+        check_pair(path, r"\.godot/exported/\d+/export-[0-9a-f]{32}-" + scene + r"\.scn", b"RSRC")
+        source = (project / path).read_text(encoding="utf-8")
+        scripts = re.findall(r'path="res://(scripts/[^"]+\.gd)"', source)
+        require(scripts, "Missing scene script in source: " + path)
+        required.update(scripts)
+
+    scripts = {n.removesuffix(".remap") for n in names
+               if n.startswith("scripts/") and n.endswith(".gd.remap")}
+    for path in sorted(scripts):
+        check_pair(path, re.escape(path + "c"), b"GDSC")
+        source = (project / path).read_text(encoding="utf-8")
+        required.update(re.findall(r"""\b(?:preload|load)\(\s*["']res://(scripts/[\w./-]+\.gd)["']""", source))
+    require(required <= scripts, "Missing packaged dependencies: " + repr(sorted(required - scripts)))
+    print(f"PASS Android routes: Main + 50 chapters, {len(scripts)} compiled script pairs, literal script dependencies")
+
+
+def inspect(path, apk=False, require_m04_motion=False, project=None):
+    require(project is None or apk, "Project route check requires APK")
     require(not require_m04_motion or apk, "M04 compiled check requires APK")
     with zipfile.ZipFile(path) as archive:
         require(archive.testzip() is None, "Corrupted export")
@@ -110,6 +152,8 @@ def inspect(path, apk=False, require_m04_motion=False):
         if apk:
             require("AndroidManifest.xml" in all_names, "Missing APK manifest")
             require("project.binary" in names, "Missing compiled Godot project configuration")
+            if project is not None:
+                verify_playable_routes(archive, set(names), project)
             if require_m04_motion:
                 require_m04_compiled(archive, names)
                 print("PASS Android M04/M08 compiled module boundary: 8 GDSC/remap pairs")
@@ -125,8 +169,9 @@ if __name__ == "__main__":
     parser.add_argument("--apk", action="store_true", help="Audit actual APK assets/ rather than project-data ZIP")
     parser.add_argument("--require-m04-motion", action="store_true",
                         help="Require M04/M08 and map compiled modules in a playable APK")
+    parser.add_argument("--project", type=Path, help="Check compiled routes against this source checkout")
     args = parser.parse_args()
     try:
-        inspect(args.archive, args.apk, args.require_m04_motion)
+        inspect(args.archive, args.apk, args.require_m04_motion, args.project)
     except (OSError, ValueError, RuntimeError, zipfile.BadZipFile) as error:
         parser.exit(1, "Android playable resource audit failed: " + str(error) + "\n")
