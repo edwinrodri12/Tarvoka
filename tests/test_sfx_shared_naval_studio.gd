@@ -126,6 +126,8 @@ func _run() -> void:
         damage.select(0)
         damage.item_selected.emit(0)
     check(damage!=null and is_instance_valid(patrol) and int(patrol.get_meta("patrol_damage",-1))==0,"native selector explicitly repairs the patrol")
+    _check_unavailable_shared_preview()
+    started.clear()
     studio.call("_patrol_studio_play","move")
     var active_tween: Tween=studio.get("_patrol_tween") as Tween
     if active_tween==null:
@@ -150,3 +152,37 @@ func _run() -> void:
         check(playback.get_ref()==null,"native playback retired after shared host deletion")
     print("SFX shared naval Studio: failures=%d"%failures)
     quit(1 if failures else 0)
+
+# Exercise the real assembled attack control before the shot marker.
+func _check_unavailable_shared_preview() -> void:
+    var before:int=failures
+    for mode in ["disabled","suspended","inactive"]:
+        started.clear()
+        match mode:
+            "disabled": audio.enabled=false
+            "suspended": audio.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+            "inactive": audio.set_weather("clear",false,"")
+        studio.call("_patrol_studio_play","attack")
+        var tween:Tween=studio.get("_patrol_tween") as Tween
+        check(tween!=null and int(studio.get("_studio_sfx_generation"))==-1 and started.is_empty(),"unavailable shared attack cannot arm "+mode)
+        if tween!=null:
+            tween.pause()
+        match mode:
+            "disabled": audio.enabled=true
+            "suspended": audio.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+            "inactive": audio.set_weather("clear",true,"")
+        if tween!=null:
+            tween.custom_step(.10)
+        var model:Node3D=studio.get("model_root") as Node3D
+        var flash:Node3D=model.get_node_or_null("ModuloVisualPatrulla/DestelloVisual") as Node3D if is_instance_valid(model) else null
+        check(flash!=null and flash.is_visible_in_tree() and started.is_empty(),"reactivation preserves flash without stale shot "+mode)
+        studio.call("_patrol_studio_stop")
+        studio.call("_patrol_studio_play","attack")
+        tween=studio.get("_patrol_tween") as Tween
+        if tween!=null:
+            tween.pause()
+            tween.custom_step(.10)
+        check(tween!=null and started==["mounted_mg"],"fresh shared attack only "+mode)
+        studio.call("_patrol_studio_stop")
+    if failures==before:
+        print("Shared Studio unavailable preview: 9 checks, zero failures")
