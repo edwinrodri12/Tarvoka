@@ -5,6 +5,7 @@ const Models=preload("res://scripts/ui/UnitModels3D.gd")
 const A06=preload("res://scripts/ui/A06TransportHelicopterV1.gd")
 const A08=preload("res://scripts/ui/A08ProductionArt.gd")
 const Bomber=preload("res://scripts/ui/A08BomberV1.gd")
+const A04=preload("res://scripts/ui/A04CombatDroneV1.gd")
 var failures:int=0
 var transitions:int=0
 
@@ -115,6 +116,33 @@ func _run()->void:
         owners(studio,false,false)
         check(Vector2(camera.near,camera.far).is_equal_approx(baseline),"baseline clipping restored")
         check(studio.get("preview")==viewport and studio.get("role_picker")==picker,"same viewport and selector")
+    # A04 now occupies its released index; A06 must preserve it. Switch
+    # while both inspection controllers own active motion and a camera.
+    check(Models.ROLES.find("ucav")==26 and Models.ROLES.find("transport_heli")==27,"released A04 index and appended A06")
+    actor=await select_role(studio,"ucav")
+    check(A04.has_model(actor),"actual released A04")
+    if A04.has_model(actor):
+        studio.call("_studio_run_animation","a04_move")
+        var controller=studio.get("_a04_control")
+        controller.advance(0.31)
+        check(controller.snapshot().get("playing")==true,"A04 real motion before handoff")
+        var old_a04:WeakRef=weakref(actor)
+        actor=await select_role(studio,"transport_heli")
+        transport_valid(studio,actor,13,0)
+        check(controller.snapshot().get("actor_id")==0 and (studio.call("_a04_web_snapshot") as Dictionary).is_empty(),"A04 playback and native receipt released")
+        await process_frame
+        check(old_a04.get_ref()==null,"old A04 actor retired")
+        studio.call("_studio_run_animation","a06_load")
+        studio.call("_a06_tick",0.5,actor,"load",0)
+        check(studio.get("_a06_tween")!=null,"A06 active ramp before A04 handoff")
+        var old_a06:WeakRef=weakref(actor)
+        actor=await select_role(studio,"ucav")
+        check(A04.has_model(actor) and actor.get_meta("a04_lod")==13 and actor.get_meta("a04_damage")==0,"A04 restored at intact default")
+        owners(studio,false,false)
+        check((studio.call("_a06_entry_evidence") as Dictionary).is_empty() and (studio.call("_a06_web_controls_snapshot") as Dictionary).is_empty(),"no stale transport evidence")
+        check(Vector2(camera.near,camera.far).is_equal_approx(baseline),"A04 receives restored clip range")
+        await process_frame
+        check(old_a06.get_ref()==null,"old A06 actor retired")
     # Category handoff while cargo animation is running.
     actor=await select_role(studio,"transport_heli")
     studio.call("_studio_run_animation","a06_load")
@@ -133,5 +161,6 @@ func _run()->void:
     check(Vector2(camera.near,camera.far).is_equal_approx(baseline),"final shared clipping restored")
     studio.queue_free()
     await process_frame
-    if failures==0:print("PASS A06/A08 SHARED STAGING ",transitions," live selector transitions")
+    check(transitions==20,"all A06/A04/A08 selector transitions executed")
+    if failures==0:print("PASS A06/A08/A04 SHARED STAGING 20 live selector transitions")
     quit(0 if failures==0 else 1)
