@@ -2,7 +2,7 @@
 // Exact public base blob; generation refuses unreviewed source changes.
 const fs=require('node:fs'),crypto=require('node:crypto');
 const BASE_BLOB='23201ad56e5f635e77bca5755b65bd36831fb540';
-const SOURCE='8a787e26326e0fd0468b4f299bdada39c3102e56';
+const SOURCE='193374d5c72dc69d4dfd5b8cae3776bbd63e16ae';
 const PINS={
   "feat/infantry-barracks-v5-final-corner-clearance-20261116": "b38d723922ebcb6f044eab3d1e9ac39066631fb5",
   "feat/g09-v32-studio-final-animation-20261114": "339d23a642310c4f9173deae6842fb16c71e36cb",
@@ -50,7 +50,7 @@ function generate(original,source,pins){
     '          import json, os',
     '          from pathlib import Path',
     '          launch=json.loads(Path("qa/sfx-composed-studio-launch.json").read_text())',
-    '          assert launch=={"schema":1,"status":"ready","source_commit":os.environ["SFX_QA_SOURCE"]}',
+    '          assert type(launch.get("schema")) is int and launch=={"schema":1,"status":"ready","source_commit":os.environ["SFX_QA_SOURCE"]}',
     '          PY',
     ''
   ].join('\n');
@@ -147,7 +147,7 @@ function generate(original,source,pins){
     'name: TARVOKA private composed Studio audio QA',
     'on:',
     '  push:',
-    "    branches: ['qa/sfx-main-reconciled-20261215']",
+    "    branches: ['qa/sfx-unified-candidate-20261215']",
     "    paths: ['qa/sfx-composed-studio-launch.json']",
     'permissions:',
     '  contents: read',
