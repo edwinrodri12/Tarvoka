@@ -1,0 +1,64 @@
+name: OST43 integration review
+on:
+  push:
+    branches: [audio/ost43-integration-review-20261215]
+    paths: ['.github/workflows/ost43-integration-review.yml']
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Legacy PCM and review tools
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/ost43-integration-review
+          python3 -B tools/music/test_audit_legacy_wav.py
+          python3 -B -O tools/music/test_audit_legacy_wav.py
+          python3 -B tools/music/audit_legacy_wav.py . --receipt build/qa/ost43-integration-review/legacy.json --audition build/qa/ost43-integration-review/legacy.zip
+          node tools/music/test_ost43_review_session.cjs
+          python3 -B tools/music/test_build_ost43_review.py
+          python3 -B tools/music/test_verify_ost43_release_delivery.py
+          python3 -B tools/music/test_verify_ost43_android_bundle.py
+          python3 -B tools/test_audit_sfx_acoustics.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ost43-legacy-review
+          path: build/qa/ost43-integration-review
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned engine
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb libgl1-mesa-dri libxcursor1 libxi6 libxinerama1 libxrandr2 libgl1 libasound2t64 ffmpeg
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          sudo install /tmp/Godot_v4.3-stable_linux.x86_64 /usr/local/bin/godot
+          godot --version
+      - name: Import and test with isolated profile
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/ost43-native
+          export XDG_DATA_HOME="$(mktemp -d)"
+          export XDG_CONFIG_HOME="$(mktemp -d)"
+          export XDG_CACHE_HOME="$(mktemp -d)"
+          export TARVOKA_QA_ORIGINAL_OST=1
+          godot --headless --editor --path . --import --quit 2>&1 | tee build/qa/ost43-native/import.log
+          for suite in test_ost43_legacy_fade test_ost43; do
+            xvfb-run -a godot --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 1520x720 --script "res://tests/$suite.gd" 2>&1 | tee "build/qa/ost43-native/$suite.log"
+          done
+          ! grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed|ObjectDB instances leaked|resources still in use at exit' build/qa/ost43-native/*.log
+          grep -E 'OST43_LEGACY_FADE checks=[1-9][0-9]* failures=0' build/qa/ost43-native/test_ost43_legacy_fade.log
+          grep -F 'PASS OST43:' build/qa/ost43-native/test_ost43.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ost43-native-review
+          path: build/qa/ost43-native
