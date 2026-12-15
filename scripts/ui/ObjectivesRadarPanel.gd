@@ -169,6 +169,7 @@ func _label(content: String, size: int = 15, color: Color = Color("#D8E5ED")) ->
 
 func _page(name: String) -> VBoxContainer:
     var scroll := ScrollContainer.new()
+    scroll.follow_focus = true
     scroll.name = name
     scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
     scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -211,7 +212,7 @@ func _location_row(body: VBoxContainer, title: String, subtitle: String, cell: V
     var labels := VBoxContainer.new()
     labels.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     row.add_child(labels)
-    labels.add_child(_label(title,15,Color("#F6E0AF")))
+    labels.add_child(_label(("PRIORIDAD · " if urgency <= 1 else "")+title,15,Color("#F6E0AF")))
     labels.add_child(_label(subtitle,13,Color("#BCD2DF")))
     var action := Button.new()
     action.text = "UBICAR"
@@ -236,7 +237,7 @@ func _unit_row(body: VBoxContainer, item: Dictionary) -> void:
     row.add_child(labels)
     labels.add_child(_label(str(item.get("label","Unidad")),15,Color("#F2D495")))
     var is_critical: bool = int(item.get("urgency",3)) == 0
-    labels.add_child(_label(str(item.get("status","")),13,
+    labels.add_child(_label(("CRÍTICA · " if is_critical else "")+str(item.get("status","")),13,
         Color("#FF9A8D") if is_critical else Color("#D4E1E8")))
     var button := Button.new()
     button.text = "UBICAR"
@@ -305,6 +306,10 @@ func refresh_from_state(state: Dictionary, viewer: int = 0, vs_ai: bool = false,
 func open_with_state(state: Dictionary, viewer: int = 0, vs_ai: bool = false, navigation_allowed: bool = true) -> void:
     refresh_from_state(state,viewer,vs_ai,navigation_allowed)
     tabs.current_tab = 0
+    # A new visit starts at the top; live refreshes preserve the current tab.
+    for child in tabs.get_children():
+        if child is ScrollContainer:
+            child.scroll_vertical = 0
     show()
 
 func open_alerts_with_state(state: Dictionary, viewer: int = 0, vs_ai: bool = false, navigation_allowed: bool = true) -> void:
@@ -344,6 +349,11 @@ func render() -> void:
     mission_column.add_child(mission_label)
     mission_caption = _label(str(_data.get("details","")),12 if radar_compact else 14,Color("#C1D7E1"))
     mission_column.add_child(mission_caption)
+    # Keep the public treasury and readiness context available even when
+    # the compact drawer hides its fixed summary line.
+    var overview_summary := _label(str(_data.get("summary","")),13,GameUiTheme.TEXT)
+    overview_summary.name = "ResumenPublicoRadar"
+    mission_column.add_child(overview_summary)
     var relays: Array = _data.get("relays",[])
     if not relays.is_empty():
         _section(overview_body,"RELÉS DE COMUNICACIONES")
