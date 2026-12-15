@@ -188,6 +188,78 @@ func _fog_regression()->void:
         fresh.free()
     check(current==original,"public presentation does not alter state")
 
+# Use the real camp resolver, including surviving and destroyed structures.
+# Synthetic visibility masks affect presentation only, never engine authority.
+func _camp_consumption_regression()->void:
+    var origin:=Vector2i(2,2)
+    var target:=Vector2i(3,2)
+    for side in [0,1]:
+        for hp in [1,100]:
+            var state:Dictionary=Session.start([
+                Roles.make_unit("camp_a03",side,origin,"loitering"),
+                Roles.make_unit("spare",side,Vector2i(1,5),"line"),
+                Roles.make_unit("other",1-side,Vector2i(7,6),"line")
+            ],plain(),side,false,false,false,true)
+            state["camps"]=[{"kind":"defensivo","pos":target,"owner":1-side,"hp":hp,"max_hp":hp,"vision":0},
+                {"kind":"medico","pos":Vector2i(6,5),"owner":1-side,"hp":5,"max_hp":5,"vision":0}]
+            var original:Dictionary=state.duplicate(true)
+            var result:Dictionary=Session.attack_camp(state,"camp_a03",target)
+            check(result.get("valid",false),"real camp exchange")
+            if not result.get("valid",false):
+                continue
+            check(result.get("consumed_unit_id")=="camp_a03" and result.get("counter_damage")==0 and result.get("destroyed")==(hp==1),"actual camp consumption and result")
+            if side==1:
+                result["action"]="attack_camp"
+            var after:Dictionary=result["state"]
+            var order:Dictionary={"kind":"attack_camp","unit_id":"camp_a03","cell":target}
+            var event:Dictionary={"kind":"attack_camp","unit_id":"camp_a03","result":result}
+            for mask in range(4):
+                var cells:Dictionary={}
+                for x in range(Rules.WIDTH):
+                    for y in range(Rules.HEIGHT):
+                        cells[Vector2i(x,y)]={"kind":"plain","seen":true,"visible":true}
+                cells[origin]["visible"]=(mask&1)!=0
+                cells[target]["visible"]=(mask&2)!=0
+                var old:=fixture(state,cells)
+                var captured:=Actions.capture(old,state,order,0,side==1)
+                check(captured.is_empty()==(mask!=3),"camp source and target visibility mask")
+                if mask!=3 or captured.is_empty():
+                    old.free()
+                    continue
+                var forged:Dictionary=result.duplicate(false)
+                forged["remaining_hp"]=int(result["remaining_hp"])+1
+                check(Actions.seal(captured,{"kind":"attack_camp","unit_id":"camp_a03","result":forged},after).is_empty(),"wrong camp HP rejected")
+                forged=result.duplicate(false)
+                forged["consumed_unit_id"]=""
+                check(Actions.seal(captured,{"kind":"attack_camp","unit_id":"camp_a03","result":forged},after).is_empty(),"missing camp consumption rejected")
+                var receipt:=Actions.seal(captured,event,after)
+                check(not receipt.is_empty(),"actual camp receipt")
+                if receipt.is_empty():
+                    old.free()
+                    continue
+                check(Actions.consume(receipt.duplicate(false),after.duplicate(true),old).is_empty(),"stale camp snapshot rejected")
+                var original_actor:=Actions.public_actor(old,"camp_a03")
+                var effects:=Actions.consume(receipt,after,old)
+                check(receipt.is_empty() and effects.get("actions",[]).is_empty() and effects.get("wrecks",[]).size()==1,"one camp retirement")
+                check(Actions.consume(receipt,after,old).is_empty(),"camp receipt single use")
+                if effects.get("wrecks",[]).size()==1:
+                    var entry:Dictionary=effects["wrecks"][0]
+                    check(entry.get("actor")==original_actor and not entry.has("target") and not old.has_node("Unidad3D_camp_a03"),"original actor only, no camp coordinates in visual effect")
+                    var fresh:=fixture(after,cells)
+                    var d:=fresh.get_node(Actions.DRIVER) as Actions
+                    if d.play_wreck(entry):
+                        d.advance(0.9)
+                        check(not (original_actor.get_node("Airframe") as Node3D).visible,"camp retirement visible")
+                        d.advance(2.0)
+                        check(count(d,"destroy")==0,"camp retirement expires")
+                    else:
+                        check(false,"camp retirement accepted")
+                        if is_instance_valid(original_actor) and original_actor.get_parent()==null:
+                            original_actor.free()
+                    fresh.free()
+                old.free()
+            check(state==original,"camp presentation never changes prior state")
+
 func _run()->void:
     var cells:Dictionary={}
     for x in range(Rules.WIDTH):
@@ -349,6 +421,7 @@ func _run()->void:
     view.free()
     board.free()
     _fog_regression()
+    _camp_consumption_regression()
     await _ai_turn_regression()
     if failures==0:
         print("PASS A03 CONFIRMED PUBLIC ACTIONS AND LIVE MAP")
