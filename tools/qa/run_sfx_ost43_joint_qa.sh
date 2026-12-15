@@ -3,7 +3,7 @@
 # Usage: bash tools/qa/run_sfx_ost43_joint_qa.sh GODOT MASTER_DIR NEW_EVIDENCE_DIR
 # MASTER_DIR must contain the 43 exact OGG files and soundtrack_manifest.json.
 set -euo pipefail
-pin=05227d40ab9c86c2a700e95968594cd69491a140
+pin=d0d256fe7f9e552c3fdb3f261129eb062622dba1
 if [[ $# != 3 ]]; then
   echo 'Usage: run_sfx_ost43_joint_qa.sh GODOT MASTER_DIR NEW_EVIDENCE_DIR' >&2
   exit 2
@@ -66,6 +66,7 @@ new_profile() {
   profile=$(mktemp -d "$work/profile.XXXXXX") || return 1
   export HOME="$profile/home" XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$profile/config" XDG_CACHE_HOME="$profile/cache"
   mkdir -p "$HOME" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
+  export TARVOKA_QA_USER_ROOT="$XDG_DATA_HOME"
 }
 strict_log() {
   local status
