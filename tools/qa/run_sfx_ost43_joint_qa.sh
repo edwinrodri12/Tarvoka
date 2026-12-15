@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Private focused native gate, never publishes or modifies the checkout.
-# Usage: bash tools/qa/run_sfx_ost43_joint_qa.sh GODOT MASTER_DIR NEW_EVIDENCE_DIR [--composed|--extended]
+# Usage: bash tools/qa/run_sfx_ost43_joint_qa.sh GODOT MASTER_DIR NEW_EVIDENCE_DIR [--composed|--extended|--handoff]
 # MASTER_DIR must contain the 43 exact OGG files and soundtrack_manifest.json.
 # --composed verifies already tracked originals without copying over them.
 set -euo pipefail
@@ -17,8 +17,12 @@ if [[ $# == 4 && ( ${4} == --composed || ${4} == --extended ) ]]; then
     expected_suites=38
   fi
   pin=0c9d1a1b37f9055e43989f9fe7cb95b588abacf9
+elif [[ $# == 4 && ${4} == --handoff ]]; then
+  mode=handoff
+  expected_suites=6
+  pin=c2f8241f7c85b1b0de14dd2b0914b91a078a386f
 elif [[ $# != 3 ]]; then
-  echo 'Usage: run_sfx_ost43_joint_qa.sh GODOT MASTER_DIR NEW_EVIDENCE_DIR [--composed|--extended]' >&2
+  echo 'Usage: run_sfx_ost43_joint_qa.sh GODOT MASTER_DIR NEW_EVIDENCE_DIR [--composed|--extended|--handoff]' >&2
   exit 2
 fi
 for cmd in git realpath tar python3 ffprobe xvfb-run timeout sha256sum find sort xargs mktemp grep tee cmp wc mkdir cp rm; do
@@ -93,11 +97,11 @@ grep -F 'PASS OST43 exact masters: 43 tracks' "$out/masters.log"
 # Each invocation has its own data/cache profile; no prior user settings.
 new_profile() {
   local profile
-  unset TARVOKA_QA_USER_ROOT
+  unset TARVOKA_QA_USER_ROOT TARVOKA_QA_PROFILE
   profile=$(mktemp -d "$work/profile.XXXXXX") || return 1
   export HOME="$profile/home" XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$profile/config" XDG_CACHE_HOME="$profile/cache"
   mkdir -p "$HOME" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" || return 1
-  export TARVOKA_QA_USER_ROOT="$XDG_DATA_HOME"
+  export TARVOKA_QA_USER_ROOT="$XDG_DATA_HOME" TARVOKA_QA_PROFILE="$profile"
 }
 strict_log() {
   local status
@@ -152,7 +156,11 @@ grep -Fx 'PASS exact V32 PCM identity: d134a4239abe4e5b492a7aff60477e6e217922d1c
 run_suite() {
   local suite=$1 mode=$2 marker=$3 status=0 reason='' extra
   shift 3
-  local user_args=()
+  local user_args=() screen="-screen 0 1280x720x24" resolution=960x540
+  if [[ "$suite" == test_safe_geometry_receipts || "$suite" == test_mobile_safe_command_content ]]; then
+    screen="-screen 0 1600x900x24"
+    resolution=1520x720
+  fi
   if [[ "$suite" == test_sfx_foundation_v1 ]]; then user_args=(-- --export-sfx); fi
   printf '%s\n' "$suite" >> "$out/attempted_suites.txt"
   if ! new_profile; then
@@ -162,7 +170,7 @@ run_suite() {
     if [[ "$mode" == headless ]]; then
       if timeout 240s "$engine" --verbose --headless --audio-driver Dummy --path "$project" --script "res://tests/$suite.gd" "${user_args[@]}" 2>&1 | tee "$out/$suite.log"; then :; else status=$?; fi
     else
-      if timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 "$engine" --verbose --path "$project" --rendering-method gl_compatibility --audio-driver Dummy --resolution 960x540 --script "res://tests/$suite.gd" "${user_args[@]}" 2>&1 | tee "$out/$suite.log"; then :; else status=$?; fi
+      if timeout 240s xvfb-run -a -s "$screen" env LIBGL_ALWAYS_SOFTWARE=1 "$engine" --verbose --path "$project" --rendering-method gl_compatibility --audio-driver Dummy --resolution "$resolution" --script "res://tests/$suite.gd" "${user_args[@]}" 2>&1 | tee "$out/$suite.log"; then :; else status=$?; fi
     fi
     if [[ $status != 0 ]]; then reason=process; fi
     if ! strict_log "$out/$suite.log"; then reason="${reason:+$reason,}diagnostics"; fi
@@ -205,6 +213,18 @@ if [[ "$mode" == extended ]]; then
     echo 'Extended native independent PCM/headroom audit failed; all suite logs retained' >&2
     exit 1
   fi
+elif [[ "$mode" == handoff ]]; then
+  export TARVOKA_QA_ORIGINAL_OST=1 TARVOKA_QA_SOURCE="$pin"
+  cp "$harness_dir/sfx_safe_geometry_suites.tsv" "$out/planned_handoff.tsv"
+  [[ $(wc -l < "$out/planned_handoff.tsv") == "$expected_suites" ]]
+  while IFS=$'\t' read -r suite kind marker extra; do
+    [[ "$suite" =~ ^test_[a-z0-9_]+$ && "$kind" == display && -n "$marker" && -f "$project/tests/$suite.gd" ]]
+    if [[ -n "$extra" ]]; then
+      run_suite "$suite" "$kind" "$marker" "$extra"
+    else
+      run_suite "$suite" "$kind" "$marker"
+    fi
+  done < "$out/planned_handoff.tsv"
 else
 run_suite test_sfx_ost43_joint_reentry display '^Joint OST/SFX reentry: checks=25 failures=0$'
 run_suite test_sfx_populated_save_state display '^Populated audio state: checks=[0-9]+ failures=0 populated=[0-9]+$' 'Director re-entry isolation: 16 checks, zero failures'

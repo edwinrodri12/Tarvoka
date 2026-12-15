@@ -1,0 +1,6 @@
+test_safe_geometry_receipts	display	^SAFE_GEOMETRY_CONTRACT checks=27 failures=0$
+test_mobile_safe_command_content	display	^PASS safe command center four live tabs fit bottom and asymmetric cutout without changing battle or pending authority$	PASS safe command reopen and clear restore original style and preserve live board authority
+test_sfx_unified_actual_main	display	^Unified actual Main: checks=47 failures=0$
+test_sfx_populated_save_state	display	^Populated audio state: checks=45 failures=0 populated=7$	Director re-entry isolation: 16 checks, zero failures
+test_sfx_ost43_joint_reentry	display	^Joint OST/SFX reentry: checks=25 failures=0$
+test_ost43_director_reentry_isolation	display	^OST43_REENTRY_CONTRACT checks=24 failures=0 original_masters=true$
