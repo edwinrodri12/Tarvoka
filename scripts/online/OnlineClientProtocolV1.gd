@@ -76,7 +76,7 @@ static func normalize_args(kind: String, args: Dictionary) -> Dictionary:
         "attack_camp":
             keys=["attacker","x","y"]
             token_fields=["attacker"]
-        "end_turn", "surrender":
+        "end_turn", "surrender", "claim_timeout":
             pass
         _:
             return {"valid":false}
