@@ -644,14 +644,22 @@ func _record_a03_ai_action(event: Dictionary) -> void:
         return
     var after: Dictionary=result["state"]
     var kind: String=str(event.get("kind",""))
-    if kind not in ["move","attack"] or not is_same(after,_current_state()) or after.get("terrain")!=_state_snapshot.get("terrain") or after.get("faction")!=1 or result.get("action")!=kind:
+    if kind not in ["move","attack","attack_camp"] or not is_same(after,_current_state()) or after.get("terrain")!=_state_snapshot.get("terrain") or after.get("faction")!=1 or result.get("action")!=kind:
         return
     var order: Dictionary={"kind":kind,"unit_id":event.get("unit_id","")}
     if kind=="move":
         order["cell"]=result.get("destination")
+    elif kind=="attack_camp":
+        order["cell"]=result.get("camp_pos")
     else:
         order["target_id"]=result.get("defender_id","")
-    var captured: Dictionary=A03Actions.capture(_scene,_state_snapshot,order,_viewing_side,true)
+    var before:Dictionary=_state_snapshot
+    if kind=="attack_camp":
+        var camp_before:Variant=event.get("camp_visual_before")
+        if not bool(_live_board.get("_ai_last_action_observable")) or not camp_before is Dictionary or camp_before.get("faction")!=1 or camp_before.get("terrain")!=_state_snapshot.get("terrain"):
+            return
+        before=camp_before
+    var captured: Dictionary=A03Actions.capture(_scene,before,order,_viewing_side,true)
     _a03_ai_receipt=A03Actions.seal_ai(captured,event,after)
 
 func _disconnect_m07_ai_events() -> void:
