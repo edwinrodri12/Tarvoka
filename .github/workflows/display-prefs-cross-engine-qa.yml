@@ -15,16 +15,17 @@ permissions:
 
 concurrency:
   group: display-prefs-cross-engine-qa
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   portable-save:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 16
       - name: Obtain official Godot engines and record provenance
         shell: bash
         run: |
@@ -96,6 +97,11 @@ jobs:
         run: |
           set -euo pipefail
           E="$RUNNER_TEMP/evidence"
+          # The old writer/rollback reader must use actual pre-fix code, not
+          # the candidate running on an old engine. Preserve both candidates'
+          # earlier regression results, then substitute only this exact blob.
+          git show 9e48d969a1fb2a6cad1dc5582354b7ca14fb4e3d:scripts/ui/DisplayPreferences.gd > "$RUNNER_TEMP/source-4.3/scripts/ui/DisplayPreferences.gd"
+          test "$(git hash-object "$RUNNER_TEMP/source-4.3/scripts/ui/DisplayPreferences.gd")" = 1b28332b690002a650e2d9cda26fd1e640d6a5e5
           export XDG_DATA_HOME="$RUNNER_TEMP/cross-engine-data"
           export TARVOKA_CROSS_ENGINE_ROOT="$XDG_DATA_HOME"
           test ! -e "$XDG_DATA_HOME"
