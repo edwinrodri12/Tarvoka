@@ -1083,6 +1083,7 @@ func _ready() -> void:
     home_menu.skirmish_requested.connect(_prepare_skirmish)
     home_menu.arsenal_requested.connect(_open_arsenal_from_home)
     home_menu.settings_requested.connect(_open_settings_from_home)
+    home_menu.academy_requested.connect(_open_academy_from_home)
     home_menu.saves_requested.connect(_open_saved_matches_from_home)
     home_menu.credits_requested.connect(_open_credits_from_home)
 
@@ -3157,11 +3158,14 @@ func _close_credits_from_home() -> void:
     home_credits_menu.hide()
     _reveal_screen(home_menu)
 
-func _open_settings_from_home() -> void:
+func _open_academy_from_home() -> void:
+    _open_settings_from_home(2)
+
+func _open_settings_from_home(category: int = 0) -> void:
     home_menu.hide()
     command_menu.hide()
     _command_from_home = false
-    home_settings_menu.open_for(board,_minimap_preference)
+    home_settings_menu.open_for(board,_minimap_preference,category)
     _reveal_screen(home_settings_menu)
 
 func _apply_home_setting(key: String) -> void:
