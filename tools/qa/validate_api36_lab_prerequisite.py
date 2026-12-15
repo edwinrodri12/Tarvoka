@@ -20,6 +20,19 @@ NAMES = {'native': 'tarvoka-3d-sfx-ost43-native-originals',
 CAPTURES = set('active_home active_battle_initial active_battle_first active_command active_resumed active_cold_home active_cold_battle active_battle_third pending_baseline pending_selected_a pending_prepared_a pending_cancelled_a pending_native_back_a pending_committed_a pending_cold_battle pending_committed_b'.split())
 FILES = {'battle-reference.json', 'pending-reference.json', 'reference-layout.json'} | {'desktop-3d-calibration/'+s+'.png' for s in CAPTURES}
 JOBS = {'source', 'native', 'android / export-android-debug', 'admission'}
+ROSTER = {f'test_{name} gl_compatibility exit=0' for name in (
+    'safe_geometry_receipts', 'native_framebuffer_projection',
+    'ost43_director_reentry_isolation', 'ost43_masters', 'ost43_native_mix',
+    'ost43_mix_stress', 'ost43_playback_catalog', 'ost43_lifecycle', 'ost43',
+    'live_battle_four_biomes_v20', 'mobile_safe_command_content',
+    '3d_quality_audio_scope', 'sfx_populated_save_state', 'campaign_prologue',
+    'official_brand_menus', 'm04_confirmed_motion_v1', 'm08_confirmed_motion_v1',
+    'playable_campaign_ui', 'campaign_c02_render', 'campaign_c03_render',
+    'campaign_c04_render', 'campaign_c05_render', 'audio_settings_safe_area_composition',
+    'sfx_master_bus_order', 'a03_loitering_art_v1', 'android_active_battle_reference',
+    'android_pending_order_reference')} | {
+    'test_safe_geometry_receipts headless exit=0',
+    'test_native_framebuffer_projection headless exit=0'}
 
 
 def need(ok, msg):
@@ -119,7 +132,7 @@ def admit(run, jobs, artifacts, native_path, admission_path, output):
         identity = bounded_read(z,prefix+'identity.txt').decode().splitlines()
         need(identity==[SOURCE,TREE], 'Wrong native identity')
         results = bounded_read(z,prefix+'results.txt').decode().splitlines()
-        need(len(results)==29 and len(set(results))==29 and all(re.fullmatch(r'test_[a-z0-9_]+ (headless|gl_compatibility) exit=0',s) for s in results), 'Incomplete native success receipts')
+        need(len(results)==29 and set(results)==ROSTER, 'Incomplete native success receipts')
     output.mkdir(parents=True,exist_ok=False)
     for n,value in data.items():
         p=output/n
