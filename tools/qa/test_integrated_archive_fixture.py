@@ -36,7 +36,7 @@ def main():
         git(candidate, 'commit', '-qm', 'source')
         v.SOURCE = git(candidate, 'rev-parse', 'HEAD')
         v.TREE = git(candidate, 'rev-parse', 'HEAD^{tree}')
-        names = ['test_sfx_%02d' % i for i in range(25)] + ['test_other_%02d' % i for i in range(17)] + ['test_display_preferences']
+        names = ['test_sfx_%02d' % i for i in range(23)] + ['test_sfx_isolated_core'] + ['test_other_%02d' % i for i in range(17)] + ['test_display_preferences']
         workflow = '\n'.join("          native %s 'PASS sample' display" % n for n in names)
         for n, data in [(v.WORKFLOW, workflow), (v.LAUNCH, json.dumps(dict(schema=1,status='ready',source_commit=v.SOURCE,source_tree=v.TREE)))]:
             p = candidate / n
@@ -55,7 +55,10 @@ def main():
         ev['test_display_preferences.log'] += 'PASS persistent display preferences:\n'
         ev['planned-suites.txt'] = ev['executed-suites.txt'] = '\n'.join(sorted(names)) + '\n'
         ev['suite-summary.txt'] = '\n'.join('PASS ' + n for n in names) + '\n'
-        ev['sfx-suite-inventory.txt'] = '\n'.join(sorted(n for n in names if n.startswith('test_sfx_'))) + '\n'
+        ev['deferred-suites.txt'] = v.DEFERRED + '\n'
+        ev['all-required-suites.txt'] = '\n'.join(sorted(names + [v.DEFERRED])) + '\n'
+        ev['sfx-suite-inventory.txt'] = '\n'.join(sorted(n for n in names + [v.DEFERRED] if n.startswith('test_sfx_'))) + '\n'
+        ev['test_sfx_isolated_core.log'] += '\n'.join(v.CORE_MARKERS) + '\n'
         ev['missing-suites.txt'] = ''
         ev['source-commit.txt'] = v.SOURCE + '\n'
         ev['source-tree.txt'] = v.TREE + '\n'
@@ -89,7 +92,8 @@ def main():
         negative = 0
         for prefix in ('evidence/', ''):
             pack(ev,prefix)
-            assert verify()['native_suites']==43
+            result=verify()
+            assert result['native_suites']==42 and result['total_required_suites']==43 and result['deferred_composed_suites']==[v.DEFERRED] and result['composed_host_approved'] is False
             positives+=1
         pack(ev)
         for k,val in [('status','queued'),('conclusion','failure'),('head_sha','0'*40),('head_branch','main'),('event','workflow_dispatch'),('path','elsewhere')]:
@@ -97,6 +101,8 @@ def main():
         for k,val in [('expired',True),('digest','sha256:'+'0'*64),('size_in_bytes',0),('name','wrong'),('workflow_run',{})]:
             bad=dict(artifact,**{k:val});negative+=reject(lambda:verify(a=bad))
         for name,data in [('source-commit.txt','wrong'),('source-tree.txt','wrong'),('source.sha256',ev['source.sha256'].replace('project.godot','missing.godot')),('isolated-pcm/replayed-pcm-identity.json','changed'),('isolated-receipts/headroom-independent.json','changed')]:
+            bad=dict(ev,**{name:data});pack(bad);negative+=reject(verify)
+        for name,data in [('deferred-suites.txt',''),('all-required-suites.txt',ev['planned-suites.txt']),('test_sfx_isolated_core.log',ev['test_sfx_isolated_core.log'].replace(v.CORE_MARKERS[0],''))]:
             bad=dict(ev,**{name:data});pack(bad);negative+=reject(verify)
         pack(ev,manifest='0'*64+'  ./source-commit.txt\n');negative+=reject(verify)
         pack(ev,extra=('../unsafe','x'));negative+=reject(verify)
