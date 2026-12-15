@@ -101,6 +101,19 @@ static func build(operation: String, data: Dictionary = {}) -> Dictionary:
     var body: Dictionary = {}
     var authored_map := ""
     match operation:
+        "ranked_queue_context":
+            if not data.is_empty(): return {}
+            path="/v1/ranked/queue"
+        "ranked_enqueue":
+            if not exact(data,["id","season","template","policy"]) or not valid_uuid(data["id"]) or not data["season"] is String or not _matches("^[a-z0-9_-]{1,32}$",data["season"]) or not data["template"] is String or not _matches("^[a-z0-9._-]{1,64}$",data["template"]) or data["policy"]!="48h_v1": return {}
+            path="/v1/ranked/queue"
+            method="POST"
+            body={"id":data["id"],"season":data["season"],"template":data["template"],"turn_seconds":172800}
+        "ranked_queue_cancel":
+            if not exact(data,["id"]) or not valid_uuid(data["id"]): return {}
+            path="/v1/ranked/queue/cancel"
+            method="POST"
+            body=data
         "ranked_view":
             if not data.is_empty(): return {}
             path="/v1/ranked"
@@ -244,7 +257,7 @@ static func parse_response(status: int, raw: PackedByteArray) -> Dictionary:
             "stale_revision":[409],"not_available":[409],"request_id_conflict":[409],"ruleset_mismatch":[409],
             "invalid_transition":[503],"template_unavailable":[404],"invitation_conflict":[409],
             "invitation_limit":[429],"handle_taken":[409],"handle_immutable":[409],
-            "invalid_map":[422],"submission_conflict":[409],"submission_limit":[429],"feedback_limit":[429],"room_conflict":[409],"room_limit":[429]}
+            "invalid_map":[422],"submission_conflict":[409],"submission_limit":[429],"feedback_limit":[429],"room_conflict":[409],"room_limit":[429],"consent_required":[409]}
         if statuses.has(code) and status in statuses[code]:
             var result := {"ok":false,"code":code}
             if whole(data.get("revision"),0,MAX_REVISION):
