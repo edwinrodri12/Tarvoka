@@ -132,9 +132,51 @@ jobs:
           run test_audio_settings_safe_area_composition gl_compatibility 'PASS 28 audio controls across four safe samples; draft retention, single commit, failed save rollback and unchanged battle'
           run test_sfx_master_bus_order gl_compatibility 'Master bus order: legacy=false checks=[1-9][0-9]* failures=0'
           run test_a03_loitering_art_v1 gl_compatibility 'PASS A03 NATIVE ART: 27 variants, 22 structure meshes, 28 real GL frames'
+          # Fresh desktop calibration for this exact combined source.
+          # Never reuse legacy coordinates or claim this is Android proof.
+          export TARVOKA_QA_SAFE_MENU=1 TARVOKA_QA_SAFE_HUD=1
+          export TARVOKA_BATTLE_REFERENCE="$d/battle-reference.json"
+          export TARVOKA_PENDING_REFERENCE="$d/pending-reference.json"
+          export TARVOKA_3D_CALIBRATION_DIR="$d/desktop-3d-calibration"
+          mkdir -p "$TARVOKA_3D_CALIBRATION_DIR"
+          printf '%s\n' '{"schema":1,"battle_view":"3d","physical":[2280,1080],"safe_physical":[0,0,2280,1014],"minimum_dispatch_margin_px":8,"desktop_only":true}' > "$d/reference-layout.json"
+          run test_android_active_battle_reference gl_compatibility 'PASS active battle reference: real controls, three legal turns, manual and automatic save parity'
+          run test_android_pending_order_reference gl_compatibility 'PASS pending order reference: cancellation, two real moves, uncommitted cold reset and save parity'
           cat "$d/results.txt"
-          test "$(wc -l < "$d/results.txt")" -eq 25
-          test "$(cut -d' ' -f1,2 "$d/results.txt" | sort -u | wc -l)" -eq 25
+          test "$(wc -l < "$d/results.txt")" -eq 27
+          test "$(cut -d' ' -f1,2 "$d/results.txt" | sort -u | wc -l)" -eq 27
+          test "$(grep -Fxc 'PASS native Back legal order: single cancel, selection preserved, all save bytes unchanged' "$d/test_android_pending_order_reference-gl_compatibility.log")" -eq 1
+          python3 - <<'PY'
+          import hashlib,json,math,os,struct
+          from pathlib import Path
+          d=Path(os.environ["RUNNER_TEMP"])/"native"
+          def need(ok, msg):
+              if not ok: raise SystemExit(msg)
+          records={}
+          specs={"battle-reference.json":("initial","after_first","after_second","after_third"),
+                 "pending-reference.json":("baseline","after_a","after_b")}
+          for name,states in specs.items():
+              p=d/name
+              r=json.loads(p.read_text())
+              need(r.get("schema")==1 and r.get("battle_view")=="3d" and r.get("canvas")==[1520,720] and r.get("physical")==[2280,1080],"Wrong reference geometry: "+name)
+              points=r.get("points")
+              need(isinstance(points,dict) and points,"Missing controls: "+name)
+              for tag,point in points.items():
+                  need(isinstance(point,list) and len(point)==2 and all(type(v) in (int,float) and math.isfinite(v) for v in point) and 8<=2280*point[0]<2272 and 8<=1080*point[1]<1006,"Unsafe point: "+tag)
+              values=[r.get(k) for k in states]
+              need(all(isinstance(v,dict) and v for v in values) and len({json.dumps(v,sort_keys=True) for v in values})==len(values),"Missing or repeated battle states: "+name)
+              records[name]=hashlib.sha256(p.read_bytes()).hexdigest()
+          expected=set("active_home active_battle_initial active_battle_first active_command active_resumed active_cold_home active_cold_battle active_battle_third pending_baseline pending_selected_a pending_prepared_a pending_cancelled_a pending_native_back_a pending_committed_a pending_cold_battle pending_committed_b".split())
+          captures=list((d/"desktop-3d-calibration").glob("*.png"))
+          need(len(captures)==16 and {p.stem for p in captures}==expected,"Incomplete desktop calibration")
+          for p in captures:
+              raw=p.read_bytes()
+              need(len(raw)>24 and raw[:8]==b"\x89PNG\r\n\x1a\n" and raw[12:16]==b"IHDR" and struct.unpack(">II",raw[16:24])==(1520,720),"Invalid calibration PNG: "+p.name)
+              records["desktop-3d-calibration/"+p.name]=hashlib.sha256(raw).hexdigest()
+          records["reference-layout.json"]=hashlib.sha256((d/"reference-layout.json").read_bytes()).hexdigest()
+          receipt={"schema":1,"source_commit":os.environ["SOURCE"],"source_tree":os.environ["SOURCE_TREE"],"desktop_only":True,"physical_device_approved":False,"production_approved":False,"sha256":records}
+          (d/"desktop-calibration-receipt.json").write_text(json.dumps(receipt,indent=2)+"\n")
+          PY
           git diff --exit-code
           exit "$status"
       - uses: actions/upload-artifact@v4
