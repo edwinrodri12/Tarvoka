@@ -676,6 +676,17 @@ func _run() -> void:
     for i in range(3):
         await process_frame
     assert(not viewer.visible) # Explicit compatibility exit stays available.
+    # Opening from hidden state must publish a usable native mapping before
+    # returning, not depend on the next process tick.
+    assert(viewer.open_from_board(board))
+    assert(viewer.visible and viewer._native_framebuffer.active)
+    assert(viewer._native_framebuffer.ready_for_input(viewer.holder,viewer.preview,viewer.camera))
+    assert(viewer._native_framebuffer.surface.visible)
+    viewer.close_view()
+    assert(not viewer._native_framebuffer.surface.visible and viewer._native_framebuffer.surface.texture==null)
+    assert(viewer.preview.get_parent()==viewer.holder)
+    assert(viewer.preview.render_target_update_mode==SubViewport.UPDATE_DISABLED)
+    assert(board.state==quality_state)
     main._continue_from_home()
     for i in range(3):
         await process_frame

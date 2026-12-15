@@ -8,6 +8,9 @@ class_name TarvokaNativeFramebuffer3D
 const HIGH_CAP := Vector2i(2560,1440)
 var surface: TextureRect
 var active := false
+var _holder: SubViewportContainer
+var _target: SubViewport
+var _parent: Node
 
 static func fit_pixels(extent: Vector2, cap: Vector2i = HIGH_CAP) -> Vector2i:
     if not extent.is_finite() or extent.x<=0.0 or extent.y<=0.0 or cap.x<2 or cap.y<2:
@@ -23,6 +26,8 @@ static func valid_logical_extent(extent: Vector2) -> bool:
 
 static func projection_ready(holder: Control, viewport: SubViewport, camera: Camera3D) -> bool:
     if not is_instance_valid(holder) or not is_instance_valid(viewport) or not is_instance_valid(camera):
+        return false
+    if holder.is_queued_for_deletion() or viewport.is_queued_for_deletion() or camera.is_queued_for_deletion():
         return false
     if not holder.is_visible_in_tree() or not camera.is_inside_tree() or not viewport.is_inside_tree():
         return false
@@ -60,34 +65,76 @@ func ready_for_input(holder: SubViewportContainer, viewport: SubViewport, camera
         return false
     if not active:
         return viewport.get_parent()==holder
-    if not is_instance_valid(surface) or not surface.is_visible_in_tree():
+    if not _owns(holder,viewport) or not is_instance_valid(_parent) or holder.get_parent()!=_parent:
+        return false
+    if not is_instance_valid(surface) or surface.is_queued_for_deletion() or not surface.is_visible_in_tree():
         return false
     return viewport.get_parent()==holder.get_parent() and surface.get_parent()==holder.get_parent() and \
         surface.texture==viewport.get_texture() and surface.size==holder.size and \
         surface.get_global_transform().is_equal_approx(holder.get_global_transform()) and \
         viewport.size==fit_pixels(physical_extent(holder))
 
+# Bind one exact owner for the entire native session. An unexpected caller
+# cannot repurpose or reparent another board's render target.
+func _owns(holder: SubViewportContainer, viewport: SubViewport) -> bool:
+    return active and is_instance_valid(_holder) and is_instance_valid(_target) and holder==_holder and viewport==_target
+
+func _ensure_surface(holder: SubViewportContainer) -> bool:
+    if is_instance_valid(surface) and not surface.is_queued_for_deletion() and surface.get_parent()==_parent:
+        return false
+    if is_instance_valid(surface):
+        surface.free()
+    surface = TextureRect.new()
+    surface.name = "Framebuffer3DNativo"
+    surface.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    surface.stretch_mode = TextureRect.STRETCH_SCALE
+    surface.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    surface.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+    surface.hide()
+    _parent.add_child(surface)
+    _parent.move_child(surface,holder.get_index())
+    return true
+
+func _hide_surface() -> bool:
+    if is_instance_valid(surface) and surface.visible:
+        surface.hide()
+        return true
+    return false
+
+func _retire_dead_owner() -> bool:
+    if not active or (is_instance_valid(_holder) and is_instance_valid(_target) and is_instance_valid(_parent)):
+        return false
+    # Once a borrowed holder is destroyed, its original child would have
+    # been destroyed too. Release only the target still in our sibling slot.
+    if not is_instance_valid(_holder) and is_instance_valid(_target) and is_instance_valid(_parent) and _target.get_parent()==_parent:
+        _target.free()
+    active = false
+    if is_instance_valid(surface):
+        surface.hide()
+        surface.texture = null
+    _holder = null
+    _target = null
+    _parent = null
+    return true
+
 func enable(holder: SubViewportContainer, viewport: SubViewport) -> bool:
+    _retire_dead_owner()
     if active:
         return sync(holder,viewport)
+    if not is_instance_valid(holder) or not is_instance_valid(viewport) or not holder.is_inside_tree() or viewport.get_parent()!=holder:
+        return false
+    if holder.is_queued_for_deletion() or viewport.is_queued_for_deletion():
+        return false
     var parent: Node = holder.get_parent()
-    if surface==null:
-        surface = TextureRect.new()
-        surface.name = "Framebuffer3DNativo"
-        surface.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-        surface.stretch_mode = TextureRect.STRETCH_SCALE
-        surface.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        surface.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-        parent.add_child(surface)
-        parent.move_child(surface,holder.get_index())
-    # A stretched SubViewportContainer owns its child's size. Move the
-    # render target out of that container before setting physical pixels.
-    # The still-present holder receives exactly the same gestures as before.
+    if not is_instance_valid(parent) or parent.is_queued_for_deletion():
+        return false
+    _holder = holder
+    _target = viewport
+    _parent = parent
+    _ensure_surface(holder)
+    # The container owns the stretched target's size. Only move our child.
     var previous_update := viewport.render_target_update_mode
-    if viewport.get_parent()==holder:
-        viewport.reparent(parent,false)
-    surface.texture = viewport.get_texture()
-    surface.show()
+    viewport.reparent(parent,false)
     active = true
     sync(holder,viewport)
     viewport.render_target_update_mode = previous_update
@@ -96,21 +143,25 @@ func enable(holder: SubViewportContainer, viewport: SubViewport) -> bool:
 # Return true only when the displayed geometry or pixel target changed.
 # The caller retires captured gestures before using that new mapping.
 func sync(holder: SubViewportContainer, viewport: SubViewport) -> bool:
-    if not active or not is_instance_valid(surface):
+    if not active:
         return false
-    # Resize only if layout actually changed; the common per-frame path
-    # does not trigger Control's size/position setters or reallocate a GPU
-    # texture while the window is minimized or awaiting its first layout.
-    if not is_instance_valid(holder) or not is_instance_valid(viewport) or not holder.position.is_finite():
+    if _retire_dead_owner():
+        return true
+    if not _owns(holder,viewport):
         return false
-    if surface.get_parent()!=holder.get_parent() or viewport.get_parent()!=holder.get_parent():
-        return false
+    # Preserve the last allocation while invalid, but never display pixels
+    # from a retired input surface or an externally transferred target.
+    if holder.is_queued_for_deletion() or viewport.is_queued_for_deletion() or _parent.is_queued_for_deletion():
+        return _hide_surface()
+    if not holder.is_visible_in_tree() or not viewport.is_inside_tree() or holder.get_parent()!=_parent or viewport.get_parent()!=_parent or not holder.position.is_finite():
+        return _hide_surface()
     var extent: Vector2 = physical_extent(holder)
-    # A transient invalid screen transform (e.g. during surface recreation)
-    # must not replace a valid render target or move its display rectangle.
     if not valid_logical_extent(extent):
-        return false
-    var changed := false
+        return _hide_surface()
+    var changed: bool = _ensure_surface(holder)
+    if surface.texture!=viewport.get_texture():
+        surface.texture = viewport.get_texture()
+        changed = true
     if surface.position!=holder.position:
         surface.position = holder.position
         changed = true
@@ -132,16 +183,25 @@ func sync(holder: SubViewportContainer, viewport: SubViewport) -> bool:
     if viewport.size!=wanted:
         viewport.size = wanted
         changed = true
+    if not surface.visible:
+        surface.show()
+        changed = true
     return changed
 
 func disable(holder: SubViewportContainer, viewport: SubViewport) -> void:
-    if not active:
+    if not active or _retire_dead_owner():
+        return
+    if is_instance_valid(_holder) and is_instance_valid(_target) and not _owns(holder,viewport):
         return
     active = false
     if is_instance_valid(surface):
         surface.hide()
         surface.texture = null
-    var previous_update := viewport.render_target_update_mode
-    if viewport.get_parent()!=holder:
-        viewport.reparent(holder,false)
-    viewport.render_target_update_mode = previous_update
+    # Never seize a target from an unrelated owner, including after teardown.
+    if is_instance_valid(_holder) and is_instance_valid(_target) and is_instance_valid(_parent) and _target.get_parent()==_parent and not _holder.is_queued_for_deletion():
+        var previous_update := _target.render_target_update_mode
+        _target.reparent(_holder,false)
+        _target.render_target_update_mode = previous_update
+    _holder = null
+    _target = null
+    _parent = null
