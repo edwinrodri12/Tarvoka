@@ -70,6 +70,9 @@ on:
       - "scripts/ui/A06BattleReceipts.gd"
       - "tests/test_a06_transport.gd"
       - "tools/test_a06_mechanical_contract.cjs"
+      - "tools/check_a06_shared_webgl.cjs"
+      - "tools/a06_webgl_contract.cjs"
+      - "tools/test_a06_webgl_contract.cjs"
       - "tests/test_a08_production.gd"
       - "tools/review_a08_production.py"
       - "tools/check_a08_production_webgl.cjs"
@@ -442,6 +445,9 @@ on:
       - "scripts/ui/A06BattleReceipts.gd"
       - "tests/test_a06_transport.gd"
       - "tools/test_a06_mechanical_contract.cjs"
+      - "tools/check_a06_shared_webgl.cjs"
+      - "tools/a06_webgl_contract.cjs"
+      - "tools/test_a06_webgl_contract.cjs"
       - "tests/test_a08_production.gd"
       - "tools/review_a08_production.py"
       - "tools/check_a08_production_webgl.cjs"
@@ -560,6 +566,7 @@ jobs:
       studio_bundle: ${{ steps.studio_identity.outputs.bundle_sha256 }}
       m02_replay_sha256: ${{ steps.m02_browser.outputs.replay_sha256 }}
       m06_replay_sha256: ${{ steps.m06_browser.outputs.replay_sha256 }}
+      a06_replay_sha256: ${{ steps.a06_browser.outputs.replay_sha256 }}
       guard_navigation_sha256: ${{ steps.studio_identity.outputs.guard_navigation_sha256 }}
       a07_edition: ${{ steps.studio_identity.outputs.a07_edition }}
       a08_edition: ${{ steps.studio_identity.outputs.a08_edition }}
@@ -727,6 +734,14 @@ jobs:
             done
             grep -Fq 'A06Transport.build' scripts/ui/UnitModels3D.gd
             grep -Fq 'A06PreviewArt' scripts/ui/BastionStudioAdapter.gd
+            grep -Fq 'func _a06_entry_evidence()' scripts/ui/BastionStudioAdapter.gd
+            mkdir -p /tmp/tarvoka-a06-browser
+            for tool in check_a06_shared_webgl.cjs a06_webgl_contract.cjs test_a06_webgl_contract.cjs check_a08_shared_webgl.cjs; do
+              test -s "hq-android-v15/tools/$tool"
+              cp "hq-android-v15/tools/$tool" "/tmp/tarvoka-a06-browser/$tool"
+              cmp -s "hq-android-v15/tools/$tool" "/tmp/tarvoka-a06-browser/$tool"
+            done
+            sha256sum /tmp/tarvoka-a06-browser/*.cjs > /tmp/tarvoka-a06-browser/tools.sha256
             sha256sum scripts/ui/A06TransportHelicopterV1.gd tests/test_a06_transport.gd tools/test_a06_mechanical_contract.cjs > /tmp/tarvoka-a06-model.sha256
             for file in scripts/ui/A06BattleMotion.gd scripts/ui/A06BattleReceipts.gd scripts/ui/A06TacticalBatch.gd; do
               if test -s "$file"; then
@@ -3984,6 +3999,11 @@ jobs:
               assert b'A06PreviewArt' in Path('scripts/ui/BastionStudioAdapter.gd').read_bytes(), 'Missing A06 shared selector'
               info['a06'] = 'V1.2 EN REVISION'
               info['a06_source_sha256'] = hashlib.sha256(transport_source.read_bytes()).hexdigest()
+              info['a06_factory_sha256'] = hashlib.sha256(model_source).hexdigest()
+              transport_adapter = Path('scripts/ui/BastionStudioAdapter.gd').read_bytes()
+              assert b'func _a06_entry_evidence()' in transport_adapter and b'V1.2 EN REVISI' in transport_adapter
+              info['a06_adapter_sha256'] = hashlib.sha256(transport_adapter).hexdigest()
+              info['a06_entry'] = '?unidad=a06'
           bomber_source = Path('scripts/ui/A08BomberV1.gd')
           if bomber_source.is_file():
               bomber_revision = re.search(rb'const REVISION := "([0-9.]+)"', bomber_source.read_bytes())
@@ -4299,6 +4319,7 @@ jobs:
               + (' · <a style="color:inherit" href="?unidad=m02" aria-label="Revisar M02 lancha misilera en el mismo visor">M02 Lancha V' + html.escape(info['m02_revision']) + '</a>' if 'm02_revision' in info else '')
               + (' · <a style="color:inherit" href="?unidad=m06" aria-label="Revisar M06 submarino en el mismo visor">M06 Submarino V' + html.escape(info['m06_revision']) + '</a>' if 'm06_revision' in info else '')
               + (' · <a style="color:inherit" href="?unidad=m03" aria-label="Revisar M03 corbeta en el mismo visor">M03 Corbeta ' + html.escape(info['m03']) + '</a>' if 'm03' in info else '')
+              + (' · <a style="color:inherit" href="?unidad=a06" aria-label="Revisar A06 transporte en el mismo visor">A06 Transporte ' + html.escape(info['a06']) + '</a>' if 'a06' in info else '')
               + (' · <a style="color:inherit" href="?unidad=a07" aria-label="Revisar A07 en el mismo visor">A07 ' + html.escape(info['a07']) + '</a>' if 'a07' in info else '')
               + (' · <a style="color:inherit" href="?unidad=a08" aria-label="Revisar A08 en el mismo visor">A08 ' + html.escape(info['a08']) + '</a>' if 'a08' in info else '')
               + ' · <a style="color:inherit" href="?unidad=medico" aria-label="Revisar médico V93 en el mismo visor">Médico V93</a>'
@@ -4381,7 +4402,7 @@ jobs:
           a02_menu = """<script>
           (() => {
             const alias = (new URLSearchParams(location.search).get('unidad') || '').trim().toLowerCase();
-            if (!['m06','submarine','submarino'].includes(alias) && !['a02','fpv','destroyer','patrol','a07','fighter','caza','a08','bomber','bombardero','medico','infantry_medic','logistico','infantry_logistic','m01','m07','landing_ship','m02','missile_boat','lancha_misilera','m03','corvette','corbeta','francotirador','sniper','infantry_sniper','g05','ingeniero','infantry_engineer'].includes(alias)) return;
+            if (!['m06','submarine','submarino'].includes(alias) && !['a02','fpv','destroyer','patrol','a07','fighter','caza','a08','bomber','bombardero','medico','infantry_medic','logistico','infantry_logistic','m01','m07','landing_ship','m02','missile_boat','lancha_misilera','m03','corvette','corbeta','a06','transport_heli','helicoptero_transporte','francotirador','sniper','infantry_sniper','g05','ingeniero','infantry_engineer'].includes(alias)) return;
             const navs = [...document.querySelectorAll('nav[aria-label="Navegacion TARVOKA Estudio 3D"]')];
             const badge = document.getElementById('tarvoka-engineer-build');
             if (!badge || !navs.length) return;
@@ -6227,6 +6248,59 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+      - name: Verify A06 in the exact shared WebGL package before publication
+        id: a06_browser
+        shell: bash
+        env:
+          EXPECTED_SOURCE: ${{ steps.studio_identity.outputs.source_commit }}
+          EXPECTED_BUNDLE: ${{ steps.studio_identity.outputs.bundle_sha256 }}
+          A06_STUDIO_BASE: http://127.0.0.1:8148/
+        run: |
+          set -euo pipefail
+          if ! grep -Fq '"a06"' build/web/studio-version.json; then
+            if grep -Fq 'res://scripts/ui/A06TransportHelicopterV1.gd' scripts/ui/UnitModels3D.gd; then exit 1; fi
+            exit 0
+          fi
+          sha256sum -c /tmp/tarvoka-a06-browser/tools.sha256
+          sha256sum -c /tmp/tarvoka-a06-model.sha256
+          node --test /tmp/tarvoka-a06-browser/test_a06_webgl_contract.cjs
+          node --check /tmp/tarvoka-a06-browser/check_a06_shared_webgl.cjs
+          export A06_MANIFEST="$PWD/build/web/studio-version.json"
+          export EXPECTED_A06_MODEL="$(sha256sum scripts/ui/A06TransportHelicopterV1.gd | cut -d' ' -f1)"
+          export EXPECTED_A06_ADAPTER="$(sha256sum scripts/ui/BastionStudioAdapter.gd | cut -d' ' -f1)"
+          export EXPECTED_A06_FACTORY="$(sha256sum scripts/ui/UnitModels3D.gd | cut -d' ' -f1)"
+          npm install --no-save playwright-core pngjs
+          mkdir -p build/qa/a06-browser
+          python3 -m http.server 8148 --bind 127.0.0.1 --directory build/web >build/qa/a06-browser/http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 20); do curl -fsS http://127.0.0.1:8148/studio-version.json >/dev/null && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8148/studio-version.json >/dev/null
+          timeout 700s node /tmp/tarvoka-a06-browser/check_a06_shared_webgl.cjs | tee build/qa/a06-browser/browser.log
+          grep -F 'PASS A06 REAL WEBGL' build/qa/a06-browser/browser.log
+          test -s build/qa/a06-browser/receipt.json
+          mkdir -p build/qa/a06-replay
+          cp /tmp/tarvoka-a06-browser/*.cjs build/qa/a06-replay/
+          cp build/web/studio-version.json build/qa/a06-browser/receipt.json build/qa/a06-replay/
+          (cd build/qa/a06-replay && sha256sum *.cjs studio-version.json receipt.json > SHA256SUMS)
+          echo "replay_sha256=$(sha256sum build/qa/a06-replay/SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Archive exact A06 browser auditor for public replay
+        if: steps.a06_browser.outputs.replay_sha256 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-a06-webgl-replay
+          path: build/qa/a06-replay/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Archive A06 real shared viewer evidence
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-a06-shared-webgl
+          path: build/qa/a06-browser/
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Upload GitHub Pages web site
         uses: actions/upload-pages-artifact@v3
         with:
@@ -7112,5 +7186,43 @@ jobs:
         with:
           name: tarvoka-m06-public-studio-confirmation
           path: /tmp/m06-public-evidence/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Retrieve exact tested A06 auditor and manifest
+        if: needs.build.outputs.a06_replay_sha256 != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-a06-webgl-replay
+          path: /tmp/a06-tested
+      - name: Confirm A06 in actual PUBLIC shared Godot Studio
+        id: a06_public
+        if: needs.build.outputs.a06_replay_sha256 != ''
+        shell: bash
+        env:
+          EXPECTED_SOURCE: ${{ needs.build.outputs.studio_source }}
+          EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
+          EXPECTED_REPLAY: ${{ needs.build.outputs.a06_replay_sha256 }}
+          A06_STUDIO_BASE: https://edwinrodri12.github.io/Tarvoka/
+          A06_MANIFEST: /tmp/a06-tested/studio-version.json
+          A06_EVIDENCE_DIR: /tmp/a06-public-evidence
+        run: |
+          set -euo pipefail
+          test "$(sha256sum /tmp/a06-tested/SHA256SUMS | cut -d' ' -f1)" = "$EXPECTED_REPLAY"
+          (cd /tmp/a06-tested && sha256sum -c SHA256SUMS)
+          export EXPECTED_A06_MODEL="$(python3 -c 'import json,os; print(json.load(open(os.environ["A06_MANIFEST"]))["a06_source_sha256"])')"
+          export EXPECTED_A06_ADAPTER="$(python3 -c 'import json,os; print(json.load(open(os.environ["A06_MANIFEST"]))["a06_adapter_sha256"])')"
+          export EXPECTED_A06_FACTORY="$(python3 -c 'import json,os; print(json.load(open(os.environ["A06_MANIFEST"]))["a06_factory_sha256"])')"
+          npm install --no-save playwright-core pngjs
+          mkdir -p "$A06_EVIDENCE_DIR"
+          timeout 700s node /tmp/a06-tested/check_a06_shared_webgl.cjs | tee "$A06_EVIDENCE_DIR/browser.log"
+          grep -F 'PASS A06 REAL WEBGL' "$A06_EVIDENCE_DIR/browser.log"
+          test -s "$A06_EVIDENCE_DIR/receipt.json"
+      - name: Archive actual PUBLIC A06 desktop and touch evidence
+        if: always() && steps.a06_public.outcome != 'skipped' && needs.build.outputs.a06_replay_sha256 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-a06-public-studio-confirmation
+          path: /tmp/a06-public-evidence/
           if-no-files-found: error
           retention-days: 14
