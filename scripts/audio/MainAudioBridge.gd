@@ -36,9 +36,19 @@ func _attach() -> void:
     var story: Node=host.get("story_chapter_menu") as Node
     if is_instance_valid(story) and story.has_signal("prologue_visibility_changed"):
         story.connect("prologue_visibility_changed",_queue_context)
+        story.connect("prologue_pause_changed",_on_prologue_pause)
+        story.connect("prologue_replay_requested",_on_prologue_replay)
     board.connect("tactical_action_committed",_on_action)
     board.connect("tactical_phase_completed",_on_phase)
     _queue_context()
+
+func _on_prologue_pause(paused: bool) -> void:
+    if is_instance_valid(director):
+        director.set_intro_paused(paused)
+
+func _on_prologue_replay() -> void:
+    if is_instance_valid(director):
+        director.replay_intro()
 
 func _queue_context() -> void:
     call_deferred("_sync_context")

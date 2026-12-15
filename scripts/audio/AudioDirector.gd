@@ -25,6 +25,7 @@ var context: String=""
 var _values: Dictionary=Prefs.defaults()
 var _clips: Dictionary={}
 var _paused: bool=false
+var _intro_paused: bool=false
 var effects_started: int=0
 var active_track: String=""
 var base_track: String=""
@@ -113,9 +114,9 @@ func _apply_mix() -> void:
     _gain(BUS_MUSIC,int(_values["music"]))
     _gain(BUS_EFFECTS,effective_effects())
     if music!=null:
-        music.stream_paused=_paused or _values["master"]==0 or _values["music"]==0
+        music.stream_paused=_paused or _intro_paused or _values["master"]==0 or _values["music"]==0
     if _outgoing!=null:
-        _outgoing.stream_paused=_paused or _values["master"]==0 or _values["music"]==0
+        _outgoing.stream_paused=_paused or _intro_paused or _values["master"]==0 or _values["music"]==0
     if _values["master"]==0 or effective_effects()==0:
         _stop_effects()
 
@@ -226,6 +227,8 @@ func set_track(id: String, category: String) -> bool:
     base_track=id
     _base_category=category
     context=category
+    _intro_paused=false
+    _apply_mix()
     _power=""
     _terminal=""
     _after_result=""
@@ -233,6 +236,24 @@ func set_track(id: String, category: String) -> bool:
     _reset_critical_resume()
     _base_position=0.0
     _resume_track=""
+    return true
+
+# Presentation pause is independent of application suspension and user mute.
+func set_intro_paused(value: bool) -> void:
+    if value and (context!="menu" or base_track!="introduccion"):
+        return
+    _intro_paused=value
+    _apply_mix()
+
+func replay_intro() -> bool:
+    if context!="menu" or base_track!="introduccion" or active_track!="introduccion" or music.stream==null:
+        return false
+    _clear_fade()
+    _intro_paused=false
+    music.stop()
+    music.volume_db=Catalog.gain("introduccion")
+    music.play(0.0)
+    _apply_mix()
     return true
 
 func _reset_critical_resume() -> void:

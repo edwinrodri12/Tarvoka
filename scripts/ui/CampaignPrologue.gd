@@ -2,6 +2,8 @@ extends PanelContainer
 # Optional, spoiler-free animated introduction to the approved Meridian story.
 # Presentation only: no checkpoint, battle, unlock or gameplay dependencies.
 signal closed
+signal playback_pause_changed(paused: bool)
+signal replay_requested
 const Chrome=preload("res://scripts/ui/GameUiTheme.gd")
 const Style=preload("res://scripts/ui/VisualStyle.gd")
 const Backdrop=preload("res://scripts/ui/GameUiBackdrop.gd")
@@ -154,8 +156,10 @@ func toggle_playback() -> void:
         elapsed=0.0
         _show_page(0,true)
         _playing=true
+        replay_requested.emit()
     else:
         _playing=not _playing
+        playback_pause_changed.emit(not _playing)
     _pause.text="PAUSAR" if _playing else "SEGUIR"
 
 func _process(delta: float) -> void:

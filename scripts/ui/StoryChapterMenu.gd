@@ -4,6 +4,8 @@ class_name TarvokaStoryChapterMenu
 signal back_requested
 signal play_chapter_requested(chapter_id: int)
 signal prologue_visibility_changed
+signal prologue_pause_changed(paused: bool)
+signal prologue_replay_requested
 
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
@@ -283,6 +285,8 @@ func _ready() -> void:
     _prologue.name="CampaignPrologue"
     add_child(_prologue)
     _prologue.closed.connect(_close_prologue)
+    _prologue.playback_pause_changed.connect(_forward_prologue_pause)
+    _prologue.replay_requested.connect(_forward_prologue_replay)
     visibility_changed.connect(_prologue_parent_visibility)
     _select_chapter(1)
     hide()
@@ -513,3 +517,11 @@ func _close_prologue() -> void:
 func _prologue_parent_visibility() -> void:
     if not is_visible_in_tree() and is_instance_valid(_prologue) and _prologue.visible:
         _prologue.close()
+
+func _forward_prologue_pause(paused: bool) -> void:
+    if prologue_is_open():
+        prologue_pause_changed.emit(paused)
+
+func _forward_prologue_replay() -> void:
+    if prologue_is_open():
+        prologue_replay_requested.emit()
