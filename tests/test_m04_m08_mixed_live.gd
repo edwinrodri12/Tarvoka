@@ -7,6 +7,9 @@ const View=preload("res://scripts/ui/Battle3DMapView.gd")
 const AI=preload("res://scripts/core/BasicAI.gd")
 const Bridge=preload("res://scripts/ui/M04BattleReceiptsV1.gd")
 const Drone=preload("res://scripts/ui/M08BattleReceiptsV1.gd")
+const Mixer=preload("res://scripts/audio/SfxMixerV1.gd")
+const Retirement=preload("res://tests/helpers/NativePlaybackRetirement.gd")
+var retirement:=Retirement.new()
 var failures:int=0
 func _initialize()->void:
     call_deferred("_run")
@@ -102,10 +105,34 @@ func raster_change(a:Image,b:Image)->int:
                 changed+=1
     return changed
 
+func _remember_board_playbacks(board:Control)->void:
+    var player:Node=board.get("_sfx") as Node
+    check(is_instance_valid(player),"board owns native audio")
+    if not is_instance_valid(player):return
+    retirement.remember(player._weather,str(player.get("_environment_cue")))
+    for voice in player._voices:
+        if is_instance_valid(voice):retirement.remember(voice,str(voice.get_meta("cue","effect")))
+
+func _close_and_track(board:Control,view:Control)->void:
+    _remember_board_playbacks(board)
+    view.close_view()
+    var player:Node=board.get("_sfx") as Node
+    if is_instance_valid(player):
+        check(not player._weather.playing and player._weather.stream==null,"weather stream retired on view close")
+    check(Mixer.managed_voice_count()==0,"view close releases reservations synchronously")
+
+func _settle_board_audio(label:String)->void:
+    var pending:Array[String]=await retirement.drain(self,2000)
+    check(pending.is_empty(),"native board playback retirement "+label+": "+str(pending))
+
 func _run()->void:
     var board:Control=Board.new()
     root.add_child(board)
     board.set_process(false)
+    var player:Node=board.get("_sfx") as Node
+    check(is_instance_valid(player),"native board audio owner exists")
+    if is_instance_valid(player):
+        player.cue_started.connect(func(_cue:String):_remember_board_playbacks(board))
     board.ai_enabled=false
     board.autosave_enabled=false
     board.require_order_confirmation=true
@@ -127,6 +154,7 @@ func _run()->void:
         board.selected_id=""
         await process_frame
         check(view.open_from_board(board),"live mixed map "+mode)
+        _remember_board_playbacks(board)
         var commits:Array[Dictionary]=[]
         var listener:Callable=func(event:Dictionary): commits.append(event)
         board.connect("tactical_action_committed",listener)
@@ -143,7 +171,8 @@ func _run()->void:
         var m08:Node=scene.get_node_or_null(Drone.DRIVER)
         check(m04!=null and m08!=null and m04!=m08,"independent public drivers "+mode)
         if m04==null or m08==null:
-            view.close_view()
+            _close_and_track(board,view)
+            await _settle_board_audio("closed view")
             continue
         m04.set_process(false)
         m08.set_process(false)
@@ -154,7 +183,8 @@ func _run()->void:
         var frigate:Node3D=scene.get_node_or_null(("EfectoHundimientoM04_" if mode=="double_retire" else "Unidad3D_")+frigate_id) as Node3D
         check(frigate!=null and frigate!=drone,"distinct frigate actor "+mode)
         if drone==null or frigate==null:
-            view.close_view()
+            _close_and_track(board,view)
+            await _settle_board_audio("closed view")
             continue
         check(m08.get("_retired").size()==1 and m08.get("_retired")[0]["model"]==drone,"M08 owns only drone "+mode)
         if mode=="double_retire":
@@ -193,9 +223,18 @@ func _run()->void:
             check(not live_scene(view).has_node("EfectoHundimientoM04_"+frigate_id),"frigate retirement expires "+mode)
             check(m04.get("_retired").is_empty() and m08.get("_retired").is_empty(),"both drivers clear retirement "+mode)
         check(board.state==frozen,"mixed cleanup is read-only "+mode)
-        view.close_view()
+        _close_and_track(board,view)
+        await _settle_board_audio("closed view")
+    _remember_board_playbacks(board)
+    var player_ref:WeakRef=weakref(board.get("_sfx"))
     view.free()
     board.free()
+    check(player_ref.get_ref()==null and Mixer.managed_voice_count()==0,"live owner and reservations retired synchronously")
+    await process_frame
+    await process_frame
+    await _settle_board_audio("owner deletion")
+    check(retirement.observed>0 and retirement.observed==retirement.released,"all observed native board playbacks retired")
+    print("M04_M08_NATIVE_RETIREMENT observed=",retirement.observed," released=",retirement.released)
     if failures==0:
         print("PASS M04/M08 mixed live combat: three real orders, independent drivers, double retirement continuity and cleanup")
     quit(0 if failures==0 else 1)
