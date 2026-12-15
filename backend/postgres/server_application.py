@@ -27,6 +27,7 @@ ROLE_QUERY = ("SELECT current_user::text, rolsuper, rolcreaterole, rolcreatedb, 
               "FROM pg_catalog.pg_roles WHERE rolname=current_user")
 CORE_FUNCTIONS = (
     'commit_accepted_order(uuid,uuid,uuid,text,bigint,text,text)',
+    'surrender_match(uuid,uuid,uuid,text,bigint,text)',
     'prepare_order(uuid,uuid,uuid,text,bigint,text)', 'load_match_for_actor(uuid,uuid)',
     'create_invitation(uuid,uuid,uuid,text,text,text)', 'act_invitation(uuid,uuid,text)',
     'list_inbox(uuid,text,uuid)', 'get_profile(uuid)',
