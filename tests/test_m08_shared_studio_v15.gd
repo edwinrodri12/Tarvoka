@@ -1,5 +1,6 @@
 extends SceneTree
 # Only run on the actual assembled shared Studio. No alternate scene or stubs.
+const Mixer=preload("res://scripts/audio/SfxMixerV1.gd")
 var failures:int=0
 func _initialize()->void:
     call_deferred("run")
@@ -38,7 +39,26 @@ func draw_frame(view:SubViewport)->Image:
     await RenderingServer.frame_post_draw
     return view.get_texture().get_image()
 
+# Track the actual voice slot and generation, not a parallel sound counter.
+func motor_handles(panel:Control)->Array[Dictionary]:
+    var result:Array[Dictionary]=[]
+    if not is_instance_valid(panel):
+        return result
+    var audio:Variant=panel.get("_sfx")
+    if not is_instance_valid(audio):
+        return result
+    for voice in audio._voices:
+        if is_instance_valid(voice) and voice.playing and voice.get_meta("cue","")=="boat_light":
+            result.append({"id":voice.get_instance_id(),"generation":int(voice.get_meta("generation",-1))})
+    return result
+
 func run()->void:
+    if DisplayServer.get_name()=="headless":
+        printerr("FAIL M08 shared host: actual display required")
+        quit(1)
+        return
+    Mixer.ensure()
+    check(Mixer.set_level("effects",100),"isolated shared audio profile")
     root.size=Vector2i(1280,720)
     var packed:=load("res://scenes/UnitArtStudioWeb.tscn") as PackedScene
     if packed==null:
@@ -83,6 +103,8 @@ func run()->void:
     panel.call("select_damage",3)
     panel.call("play_action","move")
     panel.call("advance_preview",.25)
+    var motor:Array[Dictionary]=motor_handles(panel)
+    check(motor.size()==1,"actual navigation starts exactly one motor")
     var faction:=panel.get("faction_picker") as OptionButton
     faction.select(8)
     faction.item_selected.emit(8)
@@ -91,6 +113,7 @@ func run()->void:
     var actor:=studio.get("model_root") as Node3D
     check(actor.get_instance_id()!=first_id and actor.get_meta("m08_studio_faction")==7 and actor.get_meta("m08_damage")==3,"faction rebuild retains damage")
     check(actor.get_node("Estela").visible,"faction rebuild retains navigation")
+    check(motor.size()==1 and motor_handles(panel)==motor,"faction rebuild preserves exact audible voice generation")
     var lod:=panel.get("lod_picker") as OptionButton
     for i in [0,1,2]:
         lod.select(i)
@@ -101,8 +124,19 @@ func run()->void:
         check(int(actor.get_meta("m08_lod"))==[6,8,13][i] and actor.get_meta("m08_damage")==3,"LOD state preserved")
         check(str(actor.get_meta("m08_art_revision"))==("1.7" if i==2 else "1.3"),"exact LOD identity")
         check(studio.get("preview")==preview and studio.get("camera")==camera,"same camera and viewport")
+        check(motor.size()==1 and motor_handles(panel)==motor,"LOD rebuild preserves exact audible voice generation")
     panel.call("select_damage",0)
+    check(motor_handles(panel).is_empty(),"repair retires motor")
     check(not actor.get_node("Buque/Dano/Humo").visible and not actor.get_node("Estela").visible,"repair clears effects")
+    # Exercise actual native tab navigation, not an artificial panel.
+    panel.call("play_action","move")
+    check(motor_handles(panel).size()==1,"motor before camera tab")
+    studio.call("_studio_select_tab",1)
+    check(not panel.is_visible_in_tree() and motor_handles(panel).is_empty(),"camera tab immediately retires inspector motor")
+    studio.call("_studio_select_tab",0)
+    await process_frame
+    check(panel.is_visible_in_tree() and motor_handles(panel).is_empty(),"return to animations never resurrects retired motor")
+    panel.call("stop")
     var folder:String="res://build/qa/m08-shared"
     DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(folder))
     for dims in [Vector2i(1280,720),Vector2i(844,390)]:
@@ -138,12 +172,14 @@ func run()->void:
         var moving:Image=await draw_frame(preview)
         var delta:int=changed_pixels(idle,moving)
         check(wake.visible and delta>=maxi(80,drift*4+40),"actual navigation raster, not sidebar")
+        check(motor_handles(panel).size()==1,"actual framebuffer navigation has one motor")
         panel.call("stop")
         var stopped_info:Dictionary=studio.call("_m08_entry_evidence")
         check(stopped_info.get("unexpected_alpha")==0 and stopped_info.get("water_cutout_meshes")==0 and stopped_info.get("wake_visible")==false,"stop hides both water cutouts")
         var stopped:Image=await draw_frame(preview)
         var restored:int=changed_pixels(idle,stopped)
         check(not wake.visible and restored>=0 and restored<=maxi(30,drift+20),"actual stop restores idle raster")
+        check(motor_handles(panel).is_empty(),"actual stop retires motor at both resolutions")
         for shot in [["idle",idle],["move",moving],["stop",stopped]]:
             var motion_image:Image=shot[1]
             check(motion_image!=null and not motion_image.is_empty() and motion_image.save_png(folder+"/m08-%d-%s.png"%[dims.x,shot[0]])==OK,"motion raster archive")
@@ -161,6 +197,9 @@ func run()->void:
             check(shot!=null and not shot.is_empty(),"actual shared framebuffer")
             if shot!=null and not shot.is_empty():
                 check(shot.save_png(folder+"/m08-%d-D%d.png"%[dims.x,stage])==OK,"shared capture")
+    panel.call("select_damage",0)
+    panel.call("play_action","move")
+    check(motor_handles(panel).size()==1,"motor before role navigation")
     for index in [m07,m03,bastion,m08]:
         select_role(selector,index)
         await process_frame
@@ -168,13 +207,23 @@ func run()->void:
         actor=studio.get("model_root")
         check(studio.get("preview")==preview and studio.get("camera")==camera,"role roundtrip retains native viewport")
         check(panel.visible==(index==m08),"M08 controls do not leak")
+        check(motor_handles(panel).is_empty(),"role navigation never retains or restarts M08 motor")
         if index==m07:
             check(actor.has_meta("m07_art_revision") and actor.get_meta("m07_uv_finish_candidate","")=="1.6","M07 approved inspection survives")
         elif index==m03:
             check(actor.has_meta("m03_art_revision"),"M03 survives")
         elif index==m08:
             check(actor.get_meta("m08_art_revision","")=="1.7" and actor.get_meta("m08_damage",-1)==0,"M08 healthy return")
+    panel.call("play_action","move")
+    check(motor_handles(panel).size()==1,"fresh motor before destroying shared host")
+    var audio_ref:WeakRef=weakref(panel.get("_sfx"))
     studio.free()
+    check(audio_ref.get_ref()==null,"shared host frees owned player")
+    await process_frame
+    await process_frame
+    await create_timer(.35,true,false,true).timeout
+    check(Mixer.managed_voice_count()==0,"shared host retirement releases all gain reservations")
     if failures==0:
+        print("PASS M08 SHARED AUDIO: exact motor continuity, native tabs and role retirement, desktop/mobile, owner cleanup")
         print("PASS M08 SHARED NATIVE: original host, desktop/mobile framing, role roundtrip, exact LOD and damage preservation")
     quit(0 if failures==0 else 1)
