@@ -131,6 +131,7 @@ func _ready() -> void:
     _tabs.add_tab("Invitaciones")
     _tabs.add_tab("Partidas")
     if _rooms_enabled: _tabs.add_tab("Salas públicas")
+    _tabs.add_tab("Historial")
     _online.add_child(_tabs)
     _tabs.tab_changed.connect(_tab)
     var tools := HBoxContainer.new()
@@ -268,6 +269,11 @@ func _render() -> void:
         var text_: String
         if _kind=="rooms":
             text_="Sala "+item["id"].left(8)+" · "+item["template"]
+        elif _kind=="history":
+            var result_text: String="Victoria" if int(item["winner"])==int(item["seat"]) else "Derrota"
+            var reason: String="Rendición" if item["reason"]=="surrender" else "Batalla"
+            var date: String=Time.get_datetime_string_from_unix_time(int(item["ended_epoch"]),true)
+            text_=result_text+" · "+reason+" · "+date+" UTC · "+item["id"].left(8)
         elif _kind=="matches":
             text_="Partida "+item["id"].left(8)+" · turno "+str(int(item["revision"]))+" · "+("Finalizada" if int(item["winner"])>=0 else ("Tu turno" if item["seat"]==item["active_seat"] else "Turno rival"))
         else:
@@ -285,6 +291,8 @@ func _render() -> void:
         _summary.text="Partida consultada · revisión %d · %d unidades visibles." % [int(view["revision"]),view["units"].size()]
     if not pending.is_empty():
         _summary.text+="\nOrden pendiente: recupera el recibo original antes de enviar otra."
+    if active and _kind=="history":
+        _summary.text="Resultados confirmados por el servidor · "+str(entries.size())+" cargados. Actualiza para consultar nuevas partidas finalizadas."
     if active and _kind=="rooms":
         var ticket: Dictionary=_session.rooms_ticket()
         var receipt: Dictionary=_session.rooms_receipt()
@@ -310,7 +318,8 @@ func _actions() -> void:
     _invite.disabled=not ready or _template.selected<0 or _session.selected_opponent().is_empty()
     _refresh.disabled=not ready
     _more.disabled=not ready or not (_session.rooms_has_more() if _kind=="rooms" else _session.inbox_has_more(_kind))
-    _act.disabled=not ready or _selected.is_empty() or (_kind=="matches" and (_session.journal_blocked() or not _session.pending_order().is_empty()))
+    _act.visible=_kind!="history"
+    _act.disabled=not ready or _kind=="history" or _selected.is_empty() or (_kind=="matches" and (_session.journal_blocked() or not _session.pending_order().is_empty()))
     _act.text="Entrar a sala" if _kind=="rooms" else ("Consultar partida" if _kind=="matches" else ("Aceptar invitación" if _selected.get("direction")=="incoming" else "Cancelar invitación"))
     _room_bar.visible=_rooms_enabled and _kind=="rooms"
     var room_pending: bool=active and _session.rooms_pending()
@@ -329,7 +338,7 @@ func _tab(index: int) -> void:
     _pending={}
     _confirm.hide()
     _selected={}
-    _kind="invitations" if index==0 else ("matches" if index==1 else "rooms")
+    _kind="invitations" if index==0 else ("matches" if index==1 else ("rooms" if _rooms_enabled and index==2 else "history"))
     _render()
     _actions()
 
@@ -348,7 +357,7 @@ func _find_player() -> void:
         _sent(_session.lookup(_lookup.text))
 
 func _act_selected() -> void:
-    if not _idle() or _selected.is_empty():
+    if not _idle() or _selected.is_empty() or _kind=="history":
         return
     if _kind=="rooms":
         _ask("room_join")
