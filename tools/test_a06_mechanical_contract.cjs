@@ -219,8 +219,45 @@ function audit(source){
  const finish=source.slice(source.indexOf("static func _prepare_tire_finish"),source.indexOf("static func _hero_tire_mesh"));
  assert((finish.match(/Image.create\(128,64,false,Image.FORMAT_RGB8\)/g)||[]).length===2&&finish.includes("posmod(x+floori(float(distance)*0.5),16)")&&finish.includes("albedo.generate_mipmaps()")&&finish.includes("roughness.generate_mipmaps()"),"opaque periodic finish with mipmaps");
  assert(finish.includes("tone=0.105")&&finish.includes("rough=0.98")&&finish.includes("tone=0.22")&&finish.includes("rough=0.91"),"separate groove and tread roughness");
+ // The hero wreck rolls about Z while the actual wheel vertices determine
+ // the vertical offset. Verify every new mechanical cylinder stays above
+ // the ground throughout that exact fall, not just its final pose.
+ assert(source.includes("body.rotation.z=0.34*fall")&&source.includes("maxf(0.24*(1.0-fall),_hero_wheel_ground_offset(body))"),"actual hero wreck trajectory");
+ const mainWheel=source.match(/_wheel\(body,"MainWheel_%d"%side,([0-9.]+),([0-9.]+),Vector3\(s\*([0-9.]+),([0-9.]+),([0-9.]+)\),tire,lod,sides\)/);
+ assert(mainWheel,"actual main wheel location");
+ const mw=mainWheel.slice(1).map(Number),nw=[wr,ww,wx,wy,wz];
+ const wheelPoints=[];
+ for(const [r,w,x,y,z] of [mw,nw]){
+  const h=w*.5,tri=loft([[-h,0,r*bevel,r*bevel],[-h*shoulder,0,r,r],[h*shoulder,0,r,r],[h,0,r*bevel,r*bevel]],12,1,0);
+  for(const sign of [-1,1])for(const p of tri.flat())wheelPoints.push([sign*x+p[2],y+p[1],z-p[0]]);
+ }
+ const gearPoints=[];
+ function cylinderPoints(c,side,axis){
+  for(const end of [-1,1])for(let k=0;k<8;k++){
+   const a=2*Math.PI*k/8,u=c.r*Math.cos(a),v=c.r*Math.sin(a),h=end*c.len/2;
+   const p=axis==="x"?[h,u,v]:[u,h,v];
+   gearPoints.push([side*c.p[0]+p[0],c.p[1]+p[1],c.p[2]+p[2]]);
+  }
+ }
+ for(const side of [-1,1]){
+  cylinderPoints(gear,side,"y");cylinderPoints(sleeve,side,"y");cylinderPoints(noseHub,side,"x");
+ }
+ cylinderPoints(nose,1,"y");cylinderPoints(noseSleeve,1,"y");cylinderPoints(axle,1,"x");
+ let minGear=Infinity,maxGround=0;
+ for(let i=0;i<=1000;i++){
+  const fall=i/1000,a=.34*fall;
+  const y=p=>Math.sin(a)*p[0]+Math.cos(a)*p[1];
+  const support=Math.min(...wheelPoints.map(y));
+  const height=Math.max(.24*(1-fall),Math.max(0,-support));
+  const lowest=Math.min(...gearPoints.map(y))+height;
+  minGear=Math.min(minGear,lowest);
+  maxGround=Math.max(maxGround,Math.max(0,-(support+height)));
+  assert(lowest>=-1e-8,"hero gear penetrates ground during fall");
+ }
+ assert(maxGround<1e-8,"wheel contact never below ground");
+ const wreckGear={samples:1001,minimum_mechanical_ground_clearance:minGear,max_wheel_penetration:maxGround};
  const tireFinish={profiles:tireStats,added_triangles:0,atlas_dimensions:[128,64],maps:2,source_reconstruction_only:true};
- return {premium,tireFinish,topology,hero_hatch_panels:4,radome_triangles:radome.length,radome_aft_seating:aftSeat,hero_hardware:heroHardware.length,ramp_samples:10001,min_clearance:min,peak_clearance:peak,engine_lip_depth:L[2][0]-L[4][0],rotor_clearance:rotorClearance};
+ return {premium,tireFinish,wreckGear,topology,hero_hatch_panels:4,radome_triangles:radome.length,radome_aft_seating:aftSeat,hero_hardware:heroHardware.length,ramp_samples:10001,min_clearance:min,peak_clearance:peak,engine_lip_depth:L[2][0]-L[4][0],rotor_clearance:rotorClearance};
 }
 function selfTest(source){
  const cases=[
@@ -234,7 +271,8 @@ function selfTest(source){
  ["broken seam","if hi-lo>0.5 and angle[j]<0.5:angle[j]+=1.0","if hi-lo>0.5 and angle[j]<0.5:angle[j]+=0.0"],
  ["UV cap discontinuity","0.31+0.17*(1.0-clampf","0.21+0.17*(1.0-clampf"],
  ["tire leaks into tactical tier","if lod==13:profile=_hero_tire_mesh","if lod>=8:profile=_hero_tire_mesh"],
- ["wrong atlas dimensions","Image.create(128,64,false,Image.FORMAT_RGB8)\n    var roughness","Image.create(256,64,false,Image.FORMAT_RGB8)\n    var roughness"]
+ ["wrong atlas dimensions","Image.create(128,64,false,Image.FORMAT_RGB8)\n    var roughness","Image.create(256,64,false,Image.FORMAT_RGB8)\n    var roughness"],
+ ["oversized nose axle","0.046,0.264","0.40,0.264"]
  ];
  const results=[];
  for(const [label,before,after] of cases){

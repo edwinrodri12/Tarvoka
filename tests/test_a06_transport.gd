@@ -265,12 +265,15 @@ func premium_mechanics_contract(actor:Node3D,lod:int)->void:
         check(piston.material_override!=main_sleeve.material_override,"shock material contrast")
         check(attached(axle,nose_wheel) and attached(nose_wheel,nose_hub) and attached(axle,nose_hub),"seated nose wheel hardware")
     var original:=snapshot(actor)
-    check(Art.pose(actor,"destroy",1.0,4),"premium mechanical wreck")
+    var parts:Array[MeshInstance3D]=[]
+    for label in ["MainGearStrut_-1","MainGearStrut_1","MainGearSleeve_-1","MainGearSleeve_1","NoseStrut","NoseGearSleeve","NoseAxle","NoseHub_-1","NoseHub_1","MainWheel_-1","MainWheel_1","NoseWheel_-1","NoseWheel_1"]:
+        parts.append(body.get_node(label) as MeshInstance3D)
+    for i in range(101):
+        check(Art.pose(actor,"destroy",float(i)/100.0,4),"premium mechanical wreck phase")
+        for part in parts:
+            for vertex in part.mesh.get_faces():
+                check((body.transform*(part.transform*vertex)).y>=-0.0002,"wreck gear above ground "+str(part.name))
     check(not (rotor.get_node("Blade_2") as Node3D).visible,"retainer follows detached blade")
-    for label in ["MainGearStrut_-1","MainGearStrut_1","MainGearSleeve_-1","MainGearSleeve_1","NoseStrut","NoseGearSleeve","NoseAxle","NoseHub_-1","NoseHub_1"]:
-        var part:=body.get_node(label) as MeshInstance3D
-        for vertex in part.mesh.get_faces():
-            check((body.transform*(part.transform*vertex)).y>=-0.0002,"wreck gear above ground "+label)
     check(Art.pose(actor,"idle",0.0,0) and snapshot(actor)==original,"exact premium mechanical repair")
 
 func tire_finish_contract(actor:Node3D,lod:int)->void:
