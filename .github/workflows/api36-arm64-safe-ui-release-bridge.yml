@@ -61,6 +61,11 @@ jobs:
           python3 -O game/tools/qa/test_safe_insets_java.py | tee "$E/api35-36-adapter-optimized.log"
           cmp "$E/api35-36-adapter.log" "$E/api35-36-adapter-optimized.log"
           grep -Fx 'PASS API35 measured asymmetric insets, visibility recovery, API34 refusal and API36 parity' "$E/api35-36-adapter.log"
+          test "$(git hash-object tools/qa/test_safe_ui_back_bridge_host.py)" = 22f8cf8ca9a2829933b4c2ed8b4d6da8fe605a40
+          PYTHONPATH=tools:tools/qa python3 tools/qa/test_safe_ui_back_bridge_host.py | tee "$E/back-bridge-host.log"
+          PYTHONPATH=tools:tools/qa python3 -O tools/qa/test_safe_ui_back_bridge_host.py > "$E/back-bridge-host-optimized.log"
+          cmp "$E/back-bridge-host.log" "$E/back-bridge-host-optimized.log"
+          printf '%s  %s\n' 4ee6f8602a447079da8f67ed5be5cb458b1c757447449f6e397b58d4abcf3b60 "$E/back-bridge-host.log" | sha256sum -c -
           PYTHONPATH=tools:tools/qa python3 tools/qa/test_prepare_arm64_safe_ui_template.py 2>&1 | tee "$E/bridge-tests.log"
           PYTHONPATH=tools:tools/qa python3 -O tools/qa/test_prepare_arm64_safe_ui_template.py 2>&1 | tee "$E/bridge-tests-optimized.log"
           grep -F 'Ran 11 tests' "$E/bridge-tests.log"
