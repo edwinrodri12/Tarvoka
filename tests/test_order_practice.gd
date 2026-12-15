@@ -72,6 +72,13 @@ func _run() -> void:
     menu.hide()
     await process_frame
     _check(drill.board==null and live.state==initial,"salida sin modificar la batalla")
+    menu.open_for(live,true,2)
+    await process_frame
+    _check(menu.category_index==2 and is_instance_valid(drill.board),"entrada directa a academia")
+    _check(live.state==initial,"entrada directa conserva partida")
+    menu.hide()
+    await process_frame
+    _check(drill.board==null,"limpieza de entrada directa")
     menu.free()
     live.free()
     await process_frame
