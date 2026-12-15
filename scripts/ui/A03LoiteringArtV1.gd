@@ -5,7 +5,7 @@ const REVISION:String="1.2.0"
 const FLAG:String="a03_art_revision"
 const SHELL_COLOR:Color=Color("#56616a")
 const TRIM_COLOR:Color=Color("#202a33")
-const DAMAGE_TONE:Color=Color("#292725")
+const DAMAGE_TONE:Color=Color("#171719")
 const DAMAGE_BLEND:Array[float]=[0.0,0.12,0.30,0.52,0.72]
 const Style=preload("res://scripts/ui/VisualStyle.gd")
 
