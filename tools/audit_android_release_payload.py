@@ -86,14 +86,54 @@ def identify(receipt, apks):
     return base_path, sorted(reports, key=lambda r: r["split"])
 
 
+def asset_hashes(path, bundle=False):
+    result = {}
+    with zipfile.ZipFile(path) as archive:
+        entries = archive.infolist()
+        require(len(entries) == len({i.filename for i in entries}), "Duplicate ZIP entries")
+        for item in entries:
+            name = item.filename
+            if bundle:
+                parts = name.split("/", 2)
+                if len(parts) < 3 or parts[1] != "assets":
+                    continue
+                require(parts[0] == "base", "Asset module outside base: " + parts[0])
+                name = name.removeprefix("base/")
+            if not name.startswith("assets/") or item.is_dir():
+                continue
+            require("\\" not in name and all(p not in ("", ".", "..") for p in name.split("/")),
+                    "Ambiguous asset path: " + name)
+            digest = hashlib.sha256()
+            with archive.open(item) as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            result[name] = {"sha256": digest.hexdigest(), "bytes": item.file_size}
+    require(bool(result), "No game assets to compare")
+    return result
+
+
+def verify_bundle_assets(bundle, base, expected_digest):
+    require(sha256(bundle) == expected_digest, "AAB differs from split receipt")
+    expected = asset_hashes(bundle, bundle=True)
+    actual = asset_hashes(base)
+    require(expected.keys() == actual.keys(), "AAB and base APK asset inventory differs")
+    for name in expected:
+        require(actual[name] == expected[name], "AAB and base APK asset bytes differ: " + name)
+    require(sha256(bundle) == expected_digest, "AAB changed during asset comparison")
+    canonical = json.dumps(expected, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return {"count": len(expected), "raw_bytes": sum(r["bytes"] for r in expected.values()),
+            "inventory_sha256": hashlib.sha256(canonical).hexdigest()}
+
+
 def run_auditor(project, out, name, args):
     with (out / (name + ".log")).open("x", encoding="utf-8") as log:
         subprocess.run([sys.executable, *map(str, args)], cwd=project, stdout=log,
                        stderr=subprocess.STDOUT, check=True, timeout=300)
 
 
-def audit(project, receipt, apks, out):
+def audit(project, receipt, apks, out, bundle):
     base, reports = identify(receipt, apks)
+    assets = verify_bundle_assets(bundle, base, receipt["aab_sha256"])
     out.mkdir(parents=False, exist_ok=False)
     run_auditor(project, out, "boundary", ["tools/audit_android_studio_boundary.py", base,
                 "--apk", "--project", ".", "--require-m04-motion"])
@@ -115,6 +155,7 @@ def audit(project, receipt, apks, out):
             "Expected 67 pinned SFX resources and 18 loops")
     require({sha256(p) for p in apks} == {r["sha256"] for r in reports},
             "APK set changed during resource audit")
+    require(sha256(bundle) == receipt["aab_sha256"], "AAB changed during resource audit")
     categories = defaultdict(lambda: {"entries": 0, "compressed_bytes": 0, "raw_bytes": 0})
     for row in reports:
         for label, values in row["categories"].items():
@@ -122,6 +163,7 @@ def audit(project, receipt, apks, out):
                 categories[label][k] += v
     return {"scope": "audited_split_payload", "aab_sha256": receipt["aab_sha256"],
             "source_audit_scripts": ["boundary", "a03", "music", "sfx"],
+            "base_asset_bytes_match_aab": True, "asset_inventory": assets,
             "ost_tracks": 43, "sfx_resources": 67, "sfx_loops": 18,
             "apk_total_bytes": sum(r["bytes"] for r in reports),
             "zip_overhead_bytes": sum(r["zip_overhead_bytes"] for r in reports),
@@ -133,13 +175,14 @@ def audit(project, receipt, apks, out):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--project", type=Path, required=True)
+    p.add_argument("--bundle", type=Path, required=True)
     p.add_argument("--split-receipt", type=Path, required=True)
     p.add_argument("--out-dir", type=Path, required=True)
     p.add_argument("apk", nargs="+", type=Path)
     a = p.parse_args()
     try:
         raw = a.split_receipt.read_bytes()
-        report = audit(a.project.resolve(), json.loads(raw), [x.resolve() for x in a.apk], a.out_dir.resolve())
+        report = audit(a.project.resolve(), json.loads(raw), [x.resolve() for x in a.apk], a.out_dir.resolve(), a.bundle.resolve())
         report["split_receipt_sha256"] = hashlib.sha256(raw).hexdigest()
         require(sha256(a.split_receipt) == report["split_receipt_sha256"], "Split receipt changed")
         with (a.out_dir / "payload.json").open("x", encoding="utf-8") as f:
