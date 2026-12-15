@@ -1755,24 +1755,6 @@ func _play_m06_effects(effects: Dictionary) -> void:
             _scene.add_child(actions)
     if actions!=null:
         for action in effects.get("actions",[]):
-            actions.call("play",action)
-    for entry in effects.get("wrecks",[]):
-        var actor: Variant=entry.get("actor")
-        if is_instance_valid(actor) and (actions==null or not bool(actions.call("play_wreck",entry))):
-            actor.free()
-
-# Only confirmed public A04 participants are handed to this visual controller.
-func _play_a04_effects(effects: Dictionary) -> void:
-    var actions: Node=null
-    # A refresh may have closed or switched the live board.
-    if is_instance_valid(_scene) and is_instance_valid(_live_board) and is_same(effects.get("after"),_current_state()):
-        actions=_scene.get_node_or_null("A04_AccionesBatalla")
-        if actions==null and not effects.get("wrecks",[]).is_empty():
-            actions=A04Actions.new()
-            actions.name="A04_AccionesBatalla"
-            _scene.add_child(actions)
-    if actions!=null:
-        for action in effects.get("actions",[]):
             if not bool(actions.call("play",action)):
                 continue
             var id: String=str(action.get("id",""))
@@ -1797,7 +1779,24 @@ func _play_a04_effects(effects: Dictionary) -> void:
         else:
             actor.free()
 
-# Only confirmed public M06 participants are handed to this visual controller.
+# Only confirmed public A04 participants are handed to this visual controller.
+func _play_a04_effects(effects: Dictionary) -> void:
+    var actions: Node=null
+    # A refresh may have closed or switched the live board.
+    if is_instance_valid(_scene) and is_instance_valid(_live_board) and is_same(effects.get("after"),_current_state()):
+        actions=_scene.get_node_or_null("A04_AccionesBatalla")
+        if actions==null and not effects.get("wrecks",[]).is_empty():
+            actions=A04Actions.new()
+            actions.name="A04_AccionesBatalla"
+            _scene.add_child(actions)
+    if actions!=null:
+        for action in effects.get("actions",[]):
+            actions.call("play",action)
+    for entry in effects.get("wrecks",[]):
+        var actor: Variant=entry.get("actor")
+        if is_instance_valid(actor) and (actions==null or not bool(actions.call("play_wreck",entry))):
+            actor.free()
+
 func _confirm_3d_order() -> void:
     if _live_board == null or _order_quote.is_empty():
         return
@@ -2277,8 +2276,11 @@ func _resume_m06_wrecks(entries: Array[Dictionary]) -> void:
             _scene.add_child(actions)
     for entry in entries:
         var actor: Variant=entry.get("actor")
-        if is_instance_valid(actor) and (actions==null or not bool(actions.call("resume_wreck",entry))):
-            actor.free()
+        if not is_instance_valid(actor) or actions==null or not bool(actions.call("resume_wreck",entry)):
+            if entry.has("sfx"):
+                entry["sfx"].cancel()
+            if is_instance_valid(actor):
+                actor.free()
 
 func _resume_a04_wrecks(entries: Array[Dictionary]) -> void:
     if entries.is_empty():
@@ -2292,11 +2294,8 @@ func _resume_a04_wrecks(entries: Array[Dictionary]) -> void:
             _scene.add_child(actions)
     for entry in entries:
         var actor: Variant=entry.get("actor")
-        if not is_instance_valid(actor) or actions==null or not bool(actions.call("resume_wreck",entry)):
-            if entry.has("sfx"):
-                entry["sfx"].cancel()
-            if is_instance_valid(actor):
-                actor.free()
+        if is_instance_valid(actor) and (actions==null or not bool(actions.call("resume_wreck",entry))):
+            actor.free()
 
 func _refresh_from_board(preserve_camera_gesture: bool = false) -> void:
     if _live_board == null:

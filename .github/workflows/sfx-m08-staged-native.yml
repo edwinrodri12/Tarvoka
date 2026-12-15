@@ -35,6 +35,7 @@ jobs:
           bash -n tools/shared_audio_pages_gate.sh
           bash -n tools/m06_webgl_gate.sh
           node tools/test_m08_production_menu.cjs | tee evidence/m08-menu.log
+          node tools/test_sfx_reconciliation_boundaries.cjs | tee evidence/reconciliation-boundaries.log
           python3 tools/test_native_audio_pcm.py
           python3 tools/test_godot43_abi_parity.py
           for script in tools/{check_m02_studio,check_m02_studio_pause,check_m06_studio,naval_pause_audio}.cjs; do
