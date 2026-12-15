@@ -1,6 +1,8 @@
 extends Node
 # One scene-owned player for actual campaign chapters. This autoload only
-# routes scene entry; no polling, campaign state inspection or saved changes.
+# routes scene entry; a bounded timer observes only public mission status.
+# Never reads hidden tactical information or writes gameplay state.
+const Catalog=preload("res://scripts/audio/SoundtrackCatalog.gd")
 const Director=preload("res://scripts/audio/AudioDirector.gd")
 const PREFIX: String="res://scenes/CampaignChapter"
 const SUFFIX: String=".tscn"
@@ -45,5 +47,39 @@ func _attach(reference: WeakRef) -> void:
     var player:=Director.new()
     player.name=CHILD
     scene.add_child(player)
-    if not player.set_context("campaign"):
+    if not player.set_track(Catalog.chapter(chapter_number(scene.scene_file_path)),"campaign"):
         player.queue_free()
+        return
+    # Campaign chapters use different board implementations. The common public
+    # mission status also covers support orders, dialogue choices and retries.
+    var observer:=Timer.new()
+    observer.name="OutcomeObserver"
+    observer.wait_time=0.25
+    observer.process_mode=Node.PROCESS_MODE_PAUSABLE
+    player.add_child(observer)
+    var state: Dictionary={"previous":_status(scene)}
+    observer.timeout.connect(_observe.bind(weakref(scene),weakref(player),state))
+    observer.start()
+
+static func _status(scene: Node) -> String:
+    for info in scene.get_property_list():
+        if str(info.get("name",""))=="mission":
+            var value: Variant=scene.get("mission")
+            return str(value.get("status","")) if value is Dictionary else ""
+    return ""
+
+func _observe(scene_ref: WeakRef, player_ref: WeakRef, state: Dictionary) -> void:
+    var scene: Node=scene_ref.get_ref() as Node
+    var player: Director=player_ref.get_ref() as Director
+    if not is_instance_valid(scene) or not is_instance_valid(player) or get_tree().current_scene!=scene:
+        return
+    var next: String=_status(scene)
+    if next==str(state["previous"]):
+        return
+    state["previous"]=next
+    if next=="completed":
+        player.show_result(true)
+    elif next=="failed":
+        player.show_result(false)
+    else:
+        player.clear_result()
