@@ -27,7 +27,7 @@ case "${1:-}" in
     mkdir -p tests build/qa/a06-m04-audio-native
     cp "$d/test_sfx_a06_m04_preview.gd" tests/
     cmp "$d/test_sfx_a06_m04_preview.gd" tests/test_sfx_a06_m04_preview.gd
-    timeout 240s xvfb-run -a -s "-screen 0 1280x720x24" env LIBGL_ALWAYS_SOFTWARE=1 "${GODOT_BIN:-/tmp/Godot_v4.3-stable_linux.x86_64}" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_sfx_a06_m04_preview.gd 2>&1 | tee build/qa/a06-m04-audio-native/native.log
+    timeout 240s xvfb-run -a -s "-screen 0 1280x720x24" env LIBGL_ALWAYS_SOFTWARE=1 "${GODOT_BIN:-/tmp/Godot_v4.3-stable_linux.x86_64}" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_sfx_a06_m04_preview.gd -- --require-composed 2>&1 | tee build/qa/a06-m04-audio-native/native.log
     grep -E "^A06/M04 preview audio: checks=[1-9][0-9]* failures=0$" build/qa/a06-m04-audio-native/native.log
     if grep -E "SCRIPT ERROR:|ERROR:|Parse Error:|ObjectDB instances leaked" build/qa/a06-m04-audio-native/native.log; then exit 1; fi
     ;;

@@ -209,6 +209,90 @@ func _m04()->void:
     await process_frame
     await process_frame
 
+# The private assembled Studio must exercise its real inherited M04 host,
+# rather than treating the independent panel fixture as host integration.
+func _m04_composed()->void:
+    var packed:=load("res://scenes/UnitArtStudioWeb.tscn") as PackedScene
+    if packed==null:
+        check(false,"composed M04 scene")
+        return
+    var host:=packed.instantiate() as Control
+    root.add_child(host)
+    await process_frame
+    await process_frame
+    var picker:=host.get("role_picker") as OptionButton
+    var panel:=host.get("m04_controls") as Control
+    var preview:=host.get("preview") as SubViewport
+    check(picker!=null and panel!=null and preview!=null,"actual composed M04 panel and viewport")
+    if picker==null or panel==null or preview==null:
+        host.free()
+        return
+    var frigate:int=-1
+    var other:int=-1
+    for i in range(picker.item_count):
+        if str(picker.get_item_metadata(i))=="m04_frigate":
+            frigate=i
+        if picker.get_item_text(i).begins_with("Bastión P06"):
+            other=i
+    check(frigate>=0 and other>=0,"actual M04 and Bastion selectors")
+    if frigate<0 or other<0:
+        host.free()
+        return
+    picker.select(frigate)
+    picker.item_selected.emit(frigate)
+    await process_frame
+    await process_frame
+    var actor:=host.get("model_root") as Node3D
+    var player:=panel.get("_sfx") as Node
+    check(is_instance_valid(actor) and actor.get_parent()==preview and panel.is_visible_in_tree() and player!=null,"M04 actor in actual shared viewport")
+    if not is_instance_valid(actor) or player==null:
+        host.free()
+        return
+    host.set_process(false)
+    panel.set_process(false)
+    player.set_process(false)
+    var move:=panel.find_child("Navegar",true,false) as Button
+    var stop_button:=panel.find_child("Detener",true,false) as Button
+    var repair:=panel.find_child("Reparar",true,false) as Button
+    check(move!=null and stop_button!=null and repair!=null,"real M04 native buttons")
+    if move==null or stop_button==null or repair==null:
+        host.free()
+        return
+    cues.clear()
+    player.cue_started.connect(func(cue:String):cues.append(cue))
+    repair.pressed.emit()
+    move.pressed.emit()
+    check(cues==["ship_heavy"] and voices(player,"ship_heavy")==1 and actor.get_node("Wake").visible,"shared native button starts one motor")
+    var lod:=panel.get("lod_picker") as OptionButton
+    var first_id:int=actor.get_instance_id()
+    lod.select(0)
+    lod.item_selected.emit(0)
+    await process_frame
+    actor=host.get("model_root") as Node3D
+    check(is_instance_valid(actor) and actor.get_instance_id()!=first_id and actor.get_parent()==preview and int(actor.get_meta("m04_lod"))==6,"shared LOD changes actor, not viewport")
+    check(cues==["ship_heavy"] and voices(player,"ship_heavy")==1,"shared LOD preserves one motor")
+    stop_button.pressed.emit()
+    check(voices(player)==0,"shared native stop clears motor")
+    move.pressed.emit()
+    check(cues==["ship_heavy","ship_heavy"] and voices(player,"ship_heavy")==1,"new native action gets one fresh motor")
+    # Role switch exercises CampUnifiedStudioAdapter._m04_leave(), not
+    # direct detach_model() on a test-created panel.
+    picker.select(other)
+    picker.item_selected.emit(other)
+    await process_frame
+    check(not panel.is_visible_in_tree() and voices(player)==0,"leaving shared role retires motor")
+    picker.select(frigate)
+    picker.item_selected.emit(frigate)
+    await process_frame
+    await process_frame
+    check(panel.is_visible_in_tree() and host.get("preview")==preview and voices(player)==0 and cues==["ship_heavy","ship_heavy"],"shared return never resurrects motor")
+    move.pressed.emit()
+    check(cues.count("ship_heavy")==3 and voices(player,"ship_heavy")==1,"fresh motor after role return")
+    host.queue_free()
+    await process_frame
+    await process_frame
+    check(not is_instance_valid(player),"shared host disposal releases audio owner")
+
 func _run()->void:
     if DisplayServer.get_name()=="headless":
         push_error("A06/M04 preview audio requires display")
@@ -219,6 +303,8 @@ func _run()->void:
     check(Mixer.set_level("effects",100),"isolated audio profile")
     await _a06()
     await _m04()
+    if "--require-composed" in OS.get_cmdline_user_args():
+        await _m04_composed()
     await create_timer(.35,true,false,true).timeout
     check(Mixer.managed_voice_count()==0,"all reservations retired")
     print("A06/M04 preview audio: checks=%d failures=%d"%[checks,failures])
