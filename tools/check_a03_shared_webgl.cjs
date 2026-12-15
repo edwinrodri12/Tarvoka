@@ -64,10 +64,12 @@ async function runControls(page,touch,save){
     await save('initial',initial);
     let s=await select('a03_move','start:move');
     assert(s.playback.playing&&s.actor===initial.actor);
+    assert.equal(s.buttons.a03_move.label,'Pausar vuelo');
     const moving=await wait(page,()=>{const p=window.__tarvokaA03Entry?.playback;return p?.playing&&p.progress>.04&&p.progress<.8;});
     assert(moving.pose.some(v=>Math.abs(v)>1e-5),'No visible movement pose');
     const paused=await select('a03_move','pause');
     assert(paused.playback.paused&&paused.playback.progress>0);
+    assert.equal(paused.buttons.a03_move.label,'Continuar vuelo');
     await save('paused',paused);
     await page.waitForTimeout(350);
     const still=await snap(page);
@@ -94,9 +96,12 @@ async function runControls(page,touch,save){
     assert(retiring.stage===4&&retiring.playback.playing);
     const destroyed=verify(await wait(page,id=>{const p=window.__tarvokaA03Entry?.playback;return p&&!p.playing&&!p.paused&&p.completed_id===id;},retiring.playback.playback_id),13,4);
     assert(!destroyed.body_visible&&destroyed.smoke===0&&!destroyed.flash);
+    assert(destroyed.buttons.a03_move.disabled&&destroyed.buttons.a03_impact.disabled&&!destroyed.buttons.a03_destroy.disabled);
     await save('destroyed',destroyed);
     const restored=verify(await select('damage_0','damage:0'),13,0);
     assert(restored.actor===prior&&restored.faction===initial.faction&&restored.smoke===0&&!restored.flash);
+    assert(!restored.buttons.a03_move.disabled&&!restored.buttons.a03_impact.disabled);
+    assert.equal(restored.buttons.a03_move.label,'Vuelo');
     await save('restored',restored);
     return {trace,initial,paused,low,medium,restored};
   }finally{if(client)await client.detach();}

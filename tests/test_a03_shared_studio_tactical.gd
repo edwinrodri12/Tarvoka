@@ -119,6 +119,14 @@ func framing(studio:Control,actor:Node3D)->void:
     await process_frame
     studio.call("_update_camera")
 
+func action_button(studio:Control,key:String)->Button:
+    var inventory:Control=studio.get("studio_animation_inventory")
+    for node in inventory.find_children("*","Button",true,false):
+        var button:=node as Button
+        if str(button.get_meta("a03_native_action",""))==key:
+            return button
+    return null
+
 func _run()->void:
     tactical()
     root.size=Vector2i(1280,720)
@@ -144,16 +152,21 @@ func _run()->void:
     check(actor.get_meta("a03_lod")==13 and is_equal_approx(float(studio.get("_yaw")),200.0),"hero default")
     await framing(studio,actor)
     var controller=studio.get("_a03_control")
+    var original_move:=action_button(studio,"a03_move")
+    check(original_move!=null and not original_move.disabled and original_move.text=="Vuelo","ready flight control")
     click(studio,"a03_move")
+    check(original_move.text=="Pausar vuelo","active flight label")
     controller.advance(0.6)
     click(studio,"a03_move")
     var paused:Dictionary=controller.snapshot()
     var transform:Transform3D=(actor.get_node("Airframe") as Node3D).transform
     check(paused.get("paused")==true and is_equal_approx(float(paused.get("progress")),0.25),"actual button pause")
+    check(original_move.text=="Continuar vuelo","paused flight label")
     click(studio,"a03_lod8")
     actor=studio.get("model_root") as Node3D
     check(actor.get_meta("a03_lod")==8 and controller.snapshot().get("playback_id")==paused.get("playback_id") and controller.snapshot().get("paused")==true,"actual LOD replacement retains phase")
     check((actor.get_node("Airframe") as Node3D).transform.is_equal_approx(transform),"same visual pose")
+    check(action_button(studio,"a03_move")==original_move and original_move.text=="Continuar vuelo","LOD keeps the same paused control")
     for faction in range(8):
         studio.call("_on_faction",faction)
         check(studio.get("model_root")==actor and actor.get_meta("a03_faction")==faction and controller.snapshot().get("paused")==true,"in-place repaint")
@@ -167,8 +180,9 @@ func _run()->void:
     for stage in range(5):
         click(studio,"damage_%d"%stage)
         check(actor.get_meta("a03_stage")==stage,"native damage control")
-    click(studio,"a03_move")
-    check(not controller.snapshot().get("playing"),"retired actor cannot move")
+    var before_blocked:Dictionary=controller.snapshot()
+    check(original_move.disabled and action_button(studio,"a03_impact").disabled and not action_button(studio,"a03_destroy").disabled,"retired actor action availability")
+    check(not controller.trigger("move") and controller.snapshot()==before_blocked,"retired actor cannot move")
     click(studio,"a03_destroy")
     check(controller.snapshot().get("playing")==true and (actor.get_node("Airframe") as Node3D).visible,"destruction replay initial phase")
     controller.advance(0.9)
@@ -180,6 +194,7 @@ func _run()->void:
     controller.advance(100.0)
     click(studio,"damage_0")
     check((actor.get_node("Airframe") as Node3D).visible and actor.get_meta("a03_stage")==0,"explicit repair")
+    check(not original_move.disabled and not action_button(studio,"a03_impact").disabled and original_move.text=="Vuelo","repair restores action availability")
     # Actual Studio process callback uses the controller's ambient clock.
     click(studio,"damage_3")
     studio.call("_process",0.6)
@@ -196,6 +211,7 @@ func _run()->void:
     check(controller.snapshot().playing and is_equal_approx(float(controller.snapshot().progress),0.5),"slow Studio frame cannot skip playback")
     studio.call("_process",100.0)
     check(not controller.snapshot().playing,"second Studio frame completes playback")
+    check(original_move.text=="Vuelo","natural completion restores flight label")
     # Shared selector ownership: A03 -> A06 -> A03 while motion is active.
     click(studio,"a03_move")
     controller.advance(0.3)

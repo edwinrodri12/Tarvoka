@@ -2540,6 +2540,9 @@ func _studio_rebuild_animation_catalog() -> void:
             if action in ["m06_move","m06_attack","m06_impact"]:
                 button.tooltip_text=title+" · Pulsa de nuevo para pausar o continuar"
 
+    if _role=="loitering":
+        _a03_sync_action_buttons()
+
 func _studio_run_animation(action: String) -> void:
     if model_root==null or category_picker==null or category_picker.selected!=0:
         return
@@ -8797,6 +8800,7 @@ func _process(delta: float) -> void:
 func _update_details() -> void:
     if _role=="loitering" and A03PreviewArt.has_model(model_root) and detail_label!=null and status_label!=null:
         var state_a03:Dictionary=_a03_control.snapshot()
+        _a03_sync_action_buttons()
         detail_label.text="A03 V%s EN REVISIÓN · LOD%d · D%d/4"%[A03PreviewArt.REVISION,int(model_root.get_meta("a03_lod")),int(model_root.get_meta("a03_stage",0))]
         if state_a03.get("paused",false):
             status_label.text="A03 · pausa de inspección"
@@ -10474,7 +10478,8 @@ func _a03_web_snapshot()->Dictionary:
             var button:=node as Button
             var action:String=str(button.get_meta("a03_native_action",""))
             if not action.is_empty():
-                buttons[action]={"visible":_logistic_control_rect(button),"full":_guard_control_full_rect(button)}
+                buttons[action]={"visible":_logistic_control_rect(button),"full":_guard_control_full_rect(button),
+                    "disabled":button.disabled,"label":button.text}
     var smoke:int=0
     for child in effects.get_children():
         if child is Node3D and str(child.name).begins_with("Puff_") and child.is_visible_in_tree():
@@ -10520,3 +10525,27 @@ func _a03_web_tick(delta:float)->void:
     _a03_web_active=true
     _a03_web_elapsed=0.0
     JavaScriptBridge.eval("window.__tarvokaA03Entry="+JSON.stringify(_a03_web_snapshot()),true)
+
+# Keep the existing native buttons in place, so a pause/repair never resets
+# the scroll position or requires a second animation catalog.
+func _a03_sync_action_buttons()->void:
+    if _role!="loitering" or not A03PreviewArt.has_model(model_root) or not is_instance_valid(studio_animation_inventory):
+        return
+    var state:Dictionary=_a03_control.snapshot()
+    var stage:int=int(state.get("damage",0))
+    var current:String=str(state.get("action","idle"))
+    var playing:bool=bool(state.get("playing",false))
+    var paused:bool=bool(state.get("paused",false))
+    var labels:Dictionary={"a03_move":["move","Vuelo","Pausar vuelo","Continuar vuelo"],
+        "a03_impact":["impact","Impacto recibido","Pausar impacto","Continuar impacto"],
+        "a03_destroy":["destroy","Destrucción visual","Pausar destrucción","Continuar destrucción"]}
+    for node in studio_animation_inventory.find_children("*","Button",true,false):
+        var button:=node as Button
+        var key:String=str(button.get_meta("a03_native_action",""))
+        if not labels.has(key):
+            continue
+        var names:Array=labels[key]
+        var blocked:bool=stage==4 and key!="a03_destroy"
+        button.disabled=blocked
+        button.text=str(names[3] if paused and current==names[0] else (names[2] if playing and current==names[0] else names[1]))
+        button.tooltip_text="Restaura D0 para volver a reproducir esta acción" if blocked else str(button.text)+" · Pulsa para reproducir, pausar o continuar"
