@@ -66,7 +66,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('mode',choices=('collect','replay'))
     p.add_argument('trial',choices=tuple(REFS))
-    for name in ('run','jobs','artifacts','archive','legacy-root','out'):
+    for name in ('run','jobs','artifacts','archive','legacy-root','out','expected-admission'):
         p.add_argument('--'+name,type=Path,required=True)
     p.add_argument('--build-run',type=int,required=True)
     p.add_argument('--build-head',required=True)
@@ -75,6 +75,7 @@ def main():
         with tempfile.TemporaryDirectory(prefix='tarvoka-integrated-api36-') as tmp:
             folder=Path(tmp)/'verified'
             admitted=gate.admit(upstream.parse(a.run.read_bytes()),upstream.parse(a.jobs.read_bytes()),upstream.parse(a.artifacts.read_bytes()),a.archive,folder,a.build_run,a.build_head)
+            gate.need(admitted==upstream.parse(a.expected_admission.read_bytes()),'Admission changed after authenticated preflight')
             legacy=pending.load_legacy(a.legacy_root)
             result=execute(a.mode,a.trial,folder,a.out,admitted,legacy)
     except (OSError,ValueError,KeyError,TypeError) as error:
