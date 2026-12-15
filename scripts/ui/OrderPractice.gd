@@ -2,7 +2,7 @@ extends VBoxContainer
 
 # Every lesson owns a disposable real TouchBoard and BattleSession.
 # No AI, no save paths, no live session, and no changes to game rules.
-const Board = preload("res://scripts/ui/TouchBoard.gd")
+const Board = preload("res://scripts/ui/PracticeTouchBoard.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Hints = preload("res://scripts/core/TacticalHints.gd")
@@ -141,8 +141,9 @@ func _refresh_coordinate() -> void:
         return
     var viewer: int = board.presentation_viewer()
     var fog: bool = Vision.enabled(board.state)
-    var visible: bool = not fog or Vision.visible_cells(board.state,viewer).has(cell)
-    var explored: bool = not fog or Vision.explored_cells(board.state,viewer).has(cell)
+    var sight: Dictionary = Vision.sight_snapshot(board.state,viewer) if fog else {}
+    var visible: bool = not fog or sight.get("visible",{}).has(cell)
+    var explored: bool = not fog or sight.get("explored",{}).has(cell)
     if not visible and not explored:
         coordinate_info.text += " · Sin explorar"
         return
@@ -215,6 +216,7 @@ func _fixture() -> void:
     cargo.clear()
     electronic_state.clear()
     electronic_board_baseline.clear()
+    board.fixed_support_id = ""
     board.new_game(BRIDGES if lesson == MOVE else 0)
     board.message = "Selecciona una unidad o instalación según la lección."
     if lesson == MOVE:
@@ -297,15 +299,17 @@ func _cargo_action() -> Dictionary:
             return {"state":state,"cargo":carried}
     return {}
 
-# Read and jam on an isolated copy of the actual C21 mission. Normal
-# battle orders are not authority for the special mission; an accidental
-# move leaves this exercise requiring a reset rather than mutating C21.
+# Read and jam on an isolated copy of the actual C21 mission. The local
+# board adapter allows selection but rejects ordinary combat orders, while
+# the mission's actual authority validates each support command.
 func _sync_electronics_board() -> void:
     var field: Dictionary = electronic_state["field"]
     board.state = {"units":field["units"].duplicate(true),
         "terrain":field["terrain"].duplicate(true),"faction":0,"winner":-1}
     electronic_board_baseline = board.state.duplicate(true)
+    board.fixed_support_id = Electronics.EW
     board.cancel_selection()
+    board.message = "Selecciona G15 para utilizar la acción de apoyo."
     board.campaign_markers.clear()
     board.campaign_markers.append(Electronics.STATIONS["north"])
     board.queue_redraw()
