@@ -272,16 +272,16 @@ func _run()->void:
         if normal_image!=null:
             # Compare the entire production atlas (including the edge halo)
             # against the original independent four-height implementation.
-            var reference:=Image.create(256,256,false,Image.FORMAT_RGB8)
+            var normal_reference:=Image.create(256,256,false,Image.FORMAT_RGB8)
             for y in range(256):
                 for x in range(256):
                     var p:=Vector2((float(x)+0.5)*0.5,(float(y)+0.5)*0.5)
                     var dx:float=Art._finish_height(p+Vector2(0.5,0))-Art._finish_height(p-Vector2(0.5,0))
                     var dy:float=Art._finish_height(p+Vector2(0,0.5))-Art._finish_height(p-Vector2(0,0.5))
                     var n:=Vector3(-dx,-dy,1.0).normalized()
-                    reference.set_pixel(x,y,Color(n.x*0.5+0.5,n.y*0.5+0.5,n.z*0.5+0.5,1.0))
-            reference.generate_mipmaps(true)
-            check(reference.get_data()==normal_image.get_data(),"optimized normal atlas and mipmaps match reference bytes")
+                    normal_reference.set_pixel(x,y,Color(n.x*0.5+0.5,n.y*0.5+0.5,n.z*0.5+0.5,1.0))
+            normal_reference.generate_mipmaps(true)
+            check(normal_reference.get_data()==normal_image.get_data(),"optimized normal atlas and mipmaps match reference bytes")
             var tilted:int=0
             for y in range(0,256,4):
                 for x in range(0,256,4):
