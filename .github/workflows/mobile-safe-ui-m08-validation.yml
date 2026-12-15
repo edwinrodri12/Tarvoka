@@ -21,12 +21,12 @@ jobs:
           python3 - <<'PY'
           import json
           from pathlib import Path
-          expected={'source_commit':'4e98ff9e3f38843d6d58993e5727539c96ad82dd','scope':'native_qa_no_export'}
+          expected={'source_commit':'dea50d904bbf49c14bc8eae357848b5a80a7b210','scope':'native_qa_no_export'}
           if json.loads(Path('tools/qa/activate_mobile_safe_m08_validation.json').read_text()) != expected:
               raise SystemExit('Invalid or stale M08 validation activation')
           PY
-          git checkout --detach 4e98ff9e3f38843d6d58993e5727539c96ad82dd
-          test "$(git rev-parse HEAD)" = 4e98ff9e3f38843d6d58993e5727539c96ad82dd
+          git checkout --detach dea50d904bbf49c14bc8eae357848b5a80a7b210
+          test "$(git rev-parse HEAD)" = dea50d904bbf49c14bc8eae357848b5a80a7b210
           git show ad3edf5a9863ccef20d4d3159b037cb2f6d68415:tests/test_mobile_safe_no_adapter.gd > tests/test_mobile_safe_no_adapter.gd
       - uses: actions/setup-java@v4
         with:
@@ -44,6 +44,7 @@ jobs:
           main='135c3c64c0ebbe2eb23ae12ec701fbb036c66882'
           donor='e2858ceda8129c1b0d20767278c3e155718f0477'
           clean='4e98ff9e3f38843d6d58993e5727539c96ad82dd'
+          corrected='dea50d904bbf49c14bc8eae357848b5a80a7b210'
           map_path='scripts/ui/Battle3DMapView.gd'
           def git(*args): return sp.check_output(['git',*args])
           def paths(a,b): return set(git('diff','--name-only',a,b).decode().splitlines())
@@ -77,16 +78,32 @@ jobs:
               require(not(u and m and b.get(k)!=c.get(k)),'Conflicting method '+k)
               require(d.get(k)==(b.get(k) if u else c.get(k)),'Incorrect merged method '+k)
           require((ui,nav)==(7,9),'Unexpected change inventory')
+          java='tools/android/TarvokaSafeInsets.java'
+          test='tools/qa/test_safe_insets_publication.py'
+          require(git('rev-parse','HEAD').decode().strip()==corrected,'Wrong corrected checkout')
+          require(git('merge-base',clean,corrected).decode().strip()==clean,'Wrong correction ancestry')
+          require(paths(clean,corrected)=={java,test},'Unexpected lifecycle fix delta')
+          require(git('rev-parse',corrected+':'+java).decode().strip()=='ece3655ebd70b330f5a0a44eae92f5b8a0249df2','Wrong corrected Java blob')
+          require(git('rev-parse',corrected+':'+test).decode().strip()=='862fac0e78e5f3ad5b983653fbde616d4944a383','Wrong publication test blob')
+          require(git('rev-parse',corrected+':tools/qa/test_safe_insets_java.py').decode().strip()=='65072b3c8ece32fd4d63c0995e71353240e88616','Existing Java test changed')
+          print('PASS exact two-file lifecycle fix over clean M08 candidate')
           for p in ['project.godot','export_presets.cfg','.github/workflows/android-debug-apk.yml']:
               require(git('show',main+':'+p)==Path(p).read_bytes(),'Export changed: '+p)
           print('PASS M08 transfer: 34 exact blobs, 107 methods, 7 UI and 9 M08 changes')
           PY
           git diff --name-only 135c3c64c0ebbe2eb23ae12ec701fbb036c66882 4e98ff9e3f38843d6d58993e5727539c96ad82dd > "$RUNNER_TEMP/clean-evidence/paths.txt"
+          git diff --name-only 4e98ff9e3f38843d6d58993e5727539c96ad82dd dea50d904bbf49c14bc8eae357848b5a80a7b210 > "$RUNNER_TEMP/clean-evidence/lifecycle-fix-paths.txt"
           git rev-parse HEAD > "$RUNNER_TEMP/clean-evidence/validation-commit.txt"
       - name: Recheck optional adapter and installer
         run: |
           set -euo pipefail
           python3 tools/qa/test_safe_insets_java.py | tee "$RUNNER_TEMP/clean-evidence/java.log"
+          python3 -O tools/qa/test_safe_insets_java.py | tee "$RUNNER_TEMP/clean-evidence/java-optimized.log"
+          cmp "$RUNNER_TEMP/clean-evidence/java.log" "$RUNNER_TEMP/clean-evidence/java-optimized.log"
+          python3 tools/qa/test_safe_insets_publication.py | tee "$RUNNER_TEMP/clean-evidence/publication.log"
+          python3 -O tools/qa/test_safe_insets_publication.py | tee "$RUNNER_TEMP/clean-evidence/publication-optimized.log"
+          cmp "$RUNNER_TEMP/clean-evidence/publication.log" "$RUNNER_TEMP/clean-evidence/publication-optimized.log"
+          test "$(grep -c '^PASS API3[56] ' "$RUNNER_TEMP/clean-evidence/publication.log")" = 6
           python3 tools/qa/test_install_android_safe_insets_lab.py 2>&1 | tee "$RUNNER_TEMP/clean-evidence/installer.log"
           python3 -O tools/qa/test_install_android_safe_insets_lab.py 2>&1 | tee "$RUNNER_TEMP/clean-evidence/installer-optimized.log"
       - name: Download and import exact Godot 4.3
