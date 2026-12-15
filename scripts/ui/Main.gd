@@ -3064,7 +3064,7 @@ func _load_saved_match(path: String) -> void:
             _set_compact_hud(true)
     else:
         saved_matches_menu.refresh_slots()
-        saved_matches_menu.status_label.text = "No se pudo cargar este guardado. La partida actual se conserva."
+        saved_matches_menu.show_status("No se pudo cargar este guardado. La partida actual se conserva.",true)
 
 func _continue_from_home() -> void:
     home_menu.hide()
