@@ -1,6 +1,6 @@
 {
   "scope": "Transcription of actual Godot native capture metrics from historical CI job log; not independent replay by this session, not listening or release approval",
-  "source_commit": "41e9a53dbc92fa9b6d4abfc2519777c9829b85eb",
+  "source_commit": "c49d7be4420798329bf25c580b6f095848f5444b",
   "run": 49482933629,
   "job": 152330638854,
   "artifact": 16865149462,
@@ -132,5 +132,7 @@
       "tail_peak_before": 0,
       "tail_peak_after": 0
     }
-  ]
+  ],
+  "workflow_commit": "41e9a53dbc92fa9b6d4abfc2519777c9829b85eb",
+  "source_tree": "79a56e9608c177bb613e86702d12fd0d8055c000"
 }

@@ -1,0 +1,49 @@
+name: TARVOKA V32 V33 listening kit from certified captures
+on:
+  push:
+    branches: [audio/ost43-integration-review-20261215]
+    paths: ['.github/workflows/sfx-v33-listening-kit.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  listening:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test conversion and prior acoustic replay
+        run: |
+          set -euo pipefail
+          python3 -B tools/test_build_sfx_ab_listening.py
+          python3 -B -O tools/test_build_sfx_ab_listening.py
+          PYTHONPATH=tools python3 -B -m unittest -v test_audit_sfx_loop_center test_audit_sfx_loop_mix_ab test_audit_sfx_loop_channels
+      - name: Download immutable successful native evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/v33-input" "$RUNNER_TEMP/v33-listening"
+          gh api repos/edwinrodri12/Tarvoka/actions/runs/49482933629 --jq '.conclusion' | grep -Fx success
+          curl -fL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' https://api.github.com/repos/edwinrodri12/Tarvoka/actions/artifacts/16865149462/zip -o "$RUNNER_TEMP/v33.zip"
+          echo "a6bd53951cbcbb1b7b989029775cf2f08eafd41c4624b7cabc82cf8ddebf1c4a  $RUNNER_TEMP/v33.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/v33.zip" -d "$RUNNER_TEMP/v33-input"
+          cd "$RUNNER_TEMP/v33-input"
+          grep -Fx c49d7be4420798329bf25c580b6f095848f5444b source-commit.txt
+          grep -Fx 79a56e9608c177bb613e86702d12fd0d8055c000 source-tree.txt
+          (cd native-ab && sha256sum -c SHA256SUMS)
+      - name: Convert actual native samples without per-track normalization
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/v33-listening"
+          python3 -B tools/build_sfx_ab_listening.py "$RUNNER_TEMP/v33-input/native-ab" "$out/TARVOKA_SFX_V32_V33.zip" --reference qa/sfx-mechanical-loop-centering.json
+          cp "$RUNNER_TEMP/v33-input/source-commit.txt" "$RUNNER_TEMP/v33-input/source-tree.txt" "$out/"
+          (cd "$out" && sha256sum TARVOKA_SFX_V32_V33.zip > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TARVOKA-SFX-V32-V33-escucha
+          path: ${{ runner.temp }}/v33-listening/
+          if-no-files-found: error
+          retention-days: 30
