@@ -71,6 +71,10 @@ BEGIN
        OR NOT EXISTS(SELECT 1 FROM tarvoka_online.ranked_templates WHERE season=s.id AND digest=sha256(convert_to(m.snapshot,'UTF8'))) THEN
         RETURN jsonb_build_object('ok',false,'code','unavailable');
     END IF;
+    IF EXISTS(SELECT 1 FROM tarvoka_online.public_tickets WHERE match_id=p_match OR id=p_match)
+       OR EXISTS(SELECT 1 FROM tarvoka_online.invitations WHERE id=p_match) THEN
+        RETURN jsonb_build_object('ok',false,'code','casual_match');
+    END IF;
     IF EXISTS(SELECT 1 FROM tarvoka_online.ranked_entries WHERE match_id=p_match) THEN
         RETURN jsonb_build_object('ok',false,'code','already_admitted');
     END IF;
@@ -91,6 +95,31 @@ BEGIN
     RETURN jsonb_build_object('ok',true,'code','admitted');
 END;
 $$;
+
+-- Dedicated owner-only pilot creation; no existing casual room is promoted.
+-- Rejects by rolling back the candidate row, not leaving an orphaned game.
+CREATE FUNCTION tarvoka_online.create_ranked_match(p_match uuid,p_a uuid,p_b uuid,p_season text,p_snapshot text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,tarvoka_online AS $
+DECLARE ruleset_ text; result_ jsonb;
+BEGIN
+    SELECT ruleset INTO ruleset_ FROM tarvoka_online.ranked_seasons WHERE id=p_season;
+    IF NOT FOUND OR p_match IS NULL OR p_a IS NULL OR p_b IS NULL OR p_a=p_b
+       OR p_snapshot IS NULL OR octet_length(p_snapshot) NOT BETWEEN 2 AND 1048576 THEN
+        RETURN jsonb_build_object('ok',false,'code','invalid_request');
+    END IF;
+    BEGIN
+        INSERT INTO tarvoka_online.matches(id,seat0,seat1,ruleset,snapshot)
+          VALUES(p_match,p_a,p_b,ruleset_,p_snapshot);
+        result_:=tarvoka_online.admit_ranked_match(p_match,p_season);
+        IF result_->>'ok'<>'true' THEN RAISE EXCEPTION 'ranked enrollment rejected' USING ERRCODE='P0002'; END IF;
+    EXCEPTION WHEN no_data_found THEN
+        RETURN result_;
+    WHEN unique_violation OR check_violation OR data_exception THEN
+        RETURN jsonb_build_object('ok',false,'code','unavailable');
+    END;
+    RETURN jsonb_build_object('ok',true,'code','admitted','id',p_match);
+END;
+$;
 
 -- Settlement is exactly once in the same transaction as authoritative result.
 -- Serialize season changes only for enrolled games; casual result path is cheap.
@@ -169,14 +198,14 @@ END;
 $$;
 
 REVOKE ALL ON tarvoka_online.ranked_seasons,tarvoka_online.ranked_templates,tarvoka_online.ranked_players,tarvoka_online.ranked_entries,tarvoka_online.ranked_ledger FROM PUBLIC;
-REVOKE ALL ON FUNCTION tarvoka_online.admit_ranked_match(uuid,text),tarvoka_online.settle_ranked_result(),tarvoka_online.ranked_consent(uuid,text,text,boolean),tarvoka_online.ranked_view(uuid,text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION tarvoka_online.create_ranked_match(uuid,uuid,uuid,text,text),tarvoka_online.admit_ranked_match(uuid,text),tarvoka_online.settle_ranked_result(),tarvoka_online.ranked_consent(uuid,text,text,boolean),tarvoka_online.ranked_view(uuid,text) FROM PUBLIC;
 DO $$
 DECLARE role_ text;
 BEGIN
     FOREACH role_ IN ARRAY ARRAY['anon','authenticated','service_role','tarvoka_workshop_reviewer'] LOOP
         IF EXISTS(SELECT 1 FROM pg_roles WHERE rolname=role_) THEN
             EXECUTE format('REVOKE ALL ON tarvoka_online.ranked_seasons,tarvoka_online.ranked_templates,tarvoka_online.ranked_players,tarvoka_online.ranked_entries,tarvoka_online.ranked_ledger FROM %I',role_);
-            EXECUTE format('REVOKE ALL ON FUNCTION tarvoka_online.admit_ranked_match(uuid,text),tarvoka_online.settle_ranked_result(),tarvoka_online.ranked_consent(uuid,text,text,boolean),tarvoka_online.ranked_view(uuid,text) FROM %I',role_);
+            EXECUTE format('REVOKE ALL ON FUNCTION tarvoka_online.create_ranked_match(uuid,uuid,uuid,text,text),tarvoka_online.admit_ranked_match(uuid,text),tarvoka_online.settle_ranked_result(),tarvoka_online.ranked_consent(uuid,text,text,boolean),tarvoka_online.ranked_view(uuid,text) FROM %I',role_);
         END IF;
     END LOOP;
     IF EXISTS(SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN
