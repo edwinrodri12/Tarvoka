@@ -384,7 +384,7 @@ func _select_chapter(chapter: int) -> void:
     elif selected_chapter == 4:
         _rival_name.text = "CONTACTOS SIN IDENTIFICAR"
         _briefing.text = "Pacto Escarlata busca un convoy de rescate desaparecido. Investiga los últimos registros antes de atribuir responsabilidades."
-        _objective.text = "Inspecciona dos contactos, recupera el registro y escolta el convoy hasta la salida. Protege el puesto neutral. Catorce turnos."
+        _objective.text = "Inspecciona ambos contactos, recupera el registro y escolta al convoy hasta la salida. Proteger el puesto neutral es opcional. Catorce turnos."
     elif selected_chapter == 5:
         _rival_name.text = "PAUSA NEGOCIADA · EVACUACIÓN"
         _briefing.text = "Unión Verde abre dos pasos para evacuar a los primeros civiles. El avance rival tiene una pausa anunciada; conserva la carretera o usa el bosque."
@@ -400,27 +400,27 @@ func _select_chapter(chapter: int) -> void:
     elif selected_chapter == 8:
         _rival_name.text = "PASO MONTAÑOSO · ORDEN CONTRADICTORIA"
         _briefing.text = "Legión Ámbar debe proteger la retirada mientras su general exige un avance preventivo hacia el valle."
-        _objective.text = "Sostén ambos accesos durante siete rondas y deja abierta la salida. Responde a la orden al inicio de la tercera ronda."
+        _objective.text = "Controla ambos accesos al cierre de la séptima ronda y deja libre la retirada. Solo la infantería captura accesos. Responde a la orden al inicio de la tercera ronda."
     elif selected_chapter == 9:
         _rival_name.text = "DEPÓSITO FRONTERIZO · CANAL DE RETIRADA"
         _briefing.text = "Alianza Norte coloca un Lanzador para defender el depósito mientras identifica el convoy desaparecido."
-        _objective.text = "Sostén el depósito durante seis rondas. Mantén abierta una salida para el Lanzador y decide si autorizar fuego."
+        _objective.text = "Protege el depósito durante seis rondas y mantén una ruta para el Lanzador. Si eliges replegarte, llévalo a SALIDA. Decide si autorizar fuego."
     elif selected_chapter == 10:
         _rival_name.text = "CORREDOR DISPUTADO · ALIANZA NORTE"
         _briefing.text = "Pacto Escarlata necesita reabrir el cruce para abastecer a sus rescatistas. Norte ha declarado una zona de exclusión."
-        _objective.text = "Toma y sostén el puesto durante una ronda completa. Lleva el transporte al punto de apoyo y protege el puente."
+        _objective.text = "Toma el puesto con infantería y sostenlo al cierre de dos rondas. Lleva el vehículo logístico a APOYO. Ocho rondas; conservar el puente es opcional."
     elif selected_chapter == 11:
         _rival_name.text = "CONTROL ORIENTAL · CRUCE EN DISPUTA"
         _briefing.text = "Alianza Norte necesita abrir la carretera a las ambulancias. El transporte blindado puede desembarcar una escuadra al otro lado."
-        _objective.text = "Desembarca al este. Conserva el puente, o repliega las fuerzas al oeste antes de inutilizarlo."
+        _objective.text = "Embarca una escuadra en el G07 y desembárcala al este. Conserva el control oriental o repliega toda la fuerza al oeste antes de inutilizar el puente. Ocho rondas."
     elif selected_chapter == 12:
         _rival_name.text = "RESERVAS CIVILES · VALLE AGRÍCOLA"
         _briefing.text = "Unión Verde protege el agua y las granjas. El estado del puente determina qué reservas llegan al principio."
-        _objective.text = "Defiende ambos centros y completa cinco envíos de agua y cinco de alimentos antes de que terminen seis rondas."
+        _objective.text = "Defiende ambos centros y entrega cinco cargas de agua y cinco de alimentos en seis rondas. Los envíos de las rondas 3 y 5 requieren una reserva."
     elif selected_chapter == 13:
         _rival_name.text = "REFINERÍA · AMENAZA AÉREA"
         _briefing.text = "Confederación Solar debe recuperar una refinería antes de perder el suministro. Un dron se acerca desde el noreste."
-        _objective.text = "Fabrica el G09, activa la batería antiaérea y toma la planta intacta con infantería."
+        _objective.text = "Reacondiciona un G09 por 750 créditos, activa la batería antiaérea y toma la refinería intacta con infantería. Ocho rondas."
     elif not scenario.is_empty():
         _rival_name.text = scenario["counterpart"]
         _briefing.text = scenario["briefing"]
