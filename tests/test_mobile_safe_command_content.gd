@@ -1,7 +1,8 @@
 extends SceneTree
 const Storage=preload("res://tests/qa_isolated_user_data.gd")
 const External=preload("res://tests/helpers/ExternalQaProfile.gd")
-const SLOTS=["user://tarvoka_autosave_v1.json","user://tarvoka_battle_v1.json","user://tarvoka_display_preferences_v1.cfg","user://tarvoka_audio_preferences_v2.cfg","user://tarvoka_audio_preferences_v1.cfg","user://tarvoka_sfx_preferences_v1.cfg"]
+const Prefs=preload("res://scripts/audio/AudioPreferencesV2.gd")
+const SLOTS=["user://tarvoka_autosave_v1.json","user://tarvoka_battle_v1.json","user://tarvoka_display_preferences_v1.cfg",Prefs.PATH,Prefs.LEGACY_AUDIO,Prefs.LEGACY_SFX]
 const SafeLayout=preload("res://scripts/ui/MenuSafeLayout.gd")
 const Mapper=preload("res://scripts/ui/MobileSafeRect.gd")
 
