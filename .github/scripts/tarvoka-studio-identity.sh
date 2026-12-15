@@ -25,6 +25,10 @@ grep -Fq 'InfantryEngineerV17.apply' scripts/ui/UnitModels3D.gd
 source_sha="$(cat /tmp/tarvoka-studio-source-sha)"
 [[ "$source_sha" =~ ^[0-9a-f]{40}$ ]]
 export STUDIO_SOURCE_SHA="$source_sha"
+if test -s /tmp/tarvoka-a03-overlay.json || grep -Fq 'A03PreviewArt' scripts/ui/BastionStudioAdapter.gd || test -e scripts/ui/A03LoiteringArtV1.gd; then
+  test -s /tmp/tarvoka-a03-overlay.json
+  python3 tools/stage_a03_studio_overlay.py verify --target . --commit "$source_sha" --receipt /tmp/tarvoka-a03-overlay.json
+fi
 python3 - <<'PY'
 from pathlib import Path
 import hashlib
@@ -106,7 +110,7 @@ if (any(Path('scripts/ui/' + stem + '.gd').exists() for stem in
     import sys
     sys.path.insert(0, str(Path('tools').resolve()))
     from a03_distribution_contract import web_identity
-    a03_info = web_identity(Path('.'), (root / 'index.pck').read_bytes())
+    a03_info = web_identity(Path('.'), (root / 'index.pck').read_bytes(), assembled_studio=True)
     if not a03_info:
         raise ValueError('Missing A03 distribution identity')
     info.update(a03_info)

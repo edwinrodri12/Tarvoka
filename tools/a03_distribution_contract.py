@@ -24,7 +24,7 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def source_identity(root):
+def source_identity(root, *, assembled_studio=False):
     ui = Path(root) / UI
     model = (ui / 'UnitModels3D.gd').read_bytes()
     adapter = (ui / 'BastionStudioAdapter.gd').read_bytes()
@@ -40,17 +40,23 @@ def source_identity(root):
     for marker in (b'A03PreviewArt', b'A03Playback', b'"a03","loitering","municion_merodeadora"', b'func _a03_rebuild('):
         need(marker in adapter, 'Missing A03 Studio entry: ' + marker.decode())
     terrain = (ui / 'BattleTerrain3D.gd').read_bytes()
-    battle = (ui / 'Battle3DMapView.gd').read_bytes()
-    need(b'A03Actions' in terrain and b'A03Actions' in battle, 'Missing A03 tactical wiring')
-    return {'a03': 'V' + revisions[0].decode() + ' EN REVISION',
+    need(b'A03Actions' in terrain, 'Missing A03 tactical wiring in terrain')
+    identity = {'a03': 'V' + revisions[0].decode() + ' EN REVISION',
             'a03_entry': '?unidad=a03', 'a03_source_sha256': digest(art),
             'a03_playback_sha256': digest(playback), 'a03_actions_sha256': digest(actions),
             'a03_factory_sha256': digest(model), 'a03_adapter_sha256': digest(adapter),
-            'a03_terrain_sha256': digest(terrain), 'a03_map_sha256': digest(battle)}
+            'a03_terrain_sha256': digest(terrain)}
+    if assembled_studio:
+        identity['a03_source_scope'] = 'assembled_studio'
+    else:
+        battle = (ui / 'Battle3DMapView.gd').read_bytes()
+        need(b'A03Actions' in battle, 'Missing A03 tactical wiring in map')
+        identity['a03_map_sha256'] = digest(battle)
+    return identity
 
 
-def web_identity(root, pack):
-    identity = source_identity(root)
+def web_identity(root, pack, *, assembled_studio=False):
+    identity = source_identity(root, assembled_studio=assembled_studio)
     if not identity:
         return {}
     from review_a08_pck import inspect_pack
