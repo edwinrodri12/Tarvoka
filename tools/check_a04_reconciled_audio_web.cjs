@@ -305,9 +305,10 @@ function selfTest(){
 async function main(){
   if(process.argv.includes('--self-test')){console.log('PASS A04 browser audio contract self-test',JSON.stringify({...selfTest(),async_observation:await observationSelfTest()}));return;}
   const {chromium}=require(path.join(process.cwd(),'node_modules/playwright-core'));
-  const Worklet=require(path.join(process.cwd(),'tools/studio_sfx_web_worklet.cjs'));
-  const Probe=require(path.join(process.cwd(),'tools/studio_sfx_web_probe.cjs'));
-  const {watchA08Packages,requireA08Package}=require(path.join(process.cwd(),'tools/check_a08_shared_webgl.cjs'));
+  const helpers=process.env.TARVOKA_A04_HELPERS||path.join(process.cwd(),'tools');
+  const Worklet=require(path.join(helpers,'studio_sfx_web_worklet.cjs'));
+  const Probe=require(path.join(helpers,'studio_sfx_web_probe.cjs'));
+  const {watchA08Packages,requireA08Package}=require(path.join(helpers,'check_a08_shared_webgl.cjs'));
   const source=process.env.A04_EXPECTED_SOURCE,bundle=process.env.A04_EXPECTED_BUNDLE;
   const url=new URL(process.env.A04_STUDIO_URL);
   assert(['http:','https:'].includes(url.protocol));
