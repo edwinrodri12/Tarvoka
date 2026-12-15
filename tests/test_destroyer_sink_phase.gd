@@ -24,7 +24,10 @@ func _run()->void:
             check(is_equal_approx(float(second.get_meta("destroyer_sink_phase",-1)),phase),"replacement phase")
             var a:Vector3=first.get_node("CascoNaval").position-rest_a
             var b:Vector3=second.get_node("CascoNaval").position-rest_b
-            check(a.is_equal_approx(b) and is_equal_approx(a.y,-2.85*phase),"same descent")
+            var tilt:=Basis(Vector3.BACK,deg_to_rad(22.0*phase))
+            var expected_a:Vector3=tilt*rest_a-rest_a+Vector3(0,-2.85*phase,0)
+            var expected_b:Vector3=tilt*rest_b-rest_b+Vector3(0,-2.85*phase,0)
+            check(a.is_equal_approx(expected_a) and b.is_equal_approx(expected_b),"same exact rigid-body descent")
             check(not Art.pose_destroyer(second,"attack",0.25),"late animation rejected")
             check(is_equal_approx(float(second.get_meta("destroyer_sink_phase",-1)),phase),"late action preserves descent")
             check(Art.set_destroyer_damage(second,0),"explicit repair")
