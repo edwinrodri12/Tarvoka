@@ -70,6 +70,20 @@ class Tests(unittest.TestCase):
             with self.subTest(corruption=corruption),self.assertRaises(ValueError):
                 inspect_pack(fixture(stems,bad=corruption),True,extra)
 
+    def test_a06_focal_exact_compiled_inventory(self):
+        extra = ('A06TransportHelicopterV1', 'UnitModels3D', 'BastionStudioAdapter')
+        stems = (MODEL,) + extra
+        self.assertEqual(len(inspect_pack(fixture(stems), False, extra)['resources']), 8)
+        for missing in stems:
+            with self.subTest(missing=missing), self.assertRaisesRegex(ValueError, 'Missing packaged resource'):
+                inspect_pack(fixture(tuple(s for s in stems if s != missing)), False, extra)
+        for corruption in ('header', 'md5', 'remap', 'bounds', 'encrypted', 'duplicate'):
+            with self.subTest(corruption=corruption), self.assertRaises(ValueError):
+                inspect_pack(fixture(stems, bad=corruption), False, extra)
+        for invalid in (('A06TransportHelicopterV2',), ('../A06TransportHelicopterV1',), (extra[0], extra[0])):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, 'Invalid additional'):
+                inspect_pack(fixture(stems), False, invalid)
+
     def test_corruption(self):
         for mode in ('duplicate', 'remap', 'header', 'encrypted', 'md5', 'bounds'):
             with self.subTest(mode=mode), self.assertRaises(ValueError):
