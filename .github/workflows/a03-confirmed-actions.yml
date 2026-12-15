@@ -14,7 +14,8 @@ permissions:
   contents: read
 concurrency:
   group: a03-confirmed-actions
-  cancel-in-progress: false
+  # This isolated branch supersedes its own obsolete candidate only.
+  cancel-in-progress: true
 jobs:
   native:
     if: github.ref == 'refs/heads/integration/a03-confirmed-visuals-20261214'
@@ -30,6 +31,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           mkdir -p build/qa/a03-confirmed
           node tools/test_a03_confirmed_bridge.cjs | tee build/qa/a03-confirmed/bridge.json
+          node -e 'const r=require("./build/qa/a03-confirmed/bridge.json"); if(r.rejected_mutations!==17 || r.proof.status!=="source_contract_pass") process.exit(1)'
       - name: Install Godot 4.3 and software GL
         run: |
           set -euo pipefail
