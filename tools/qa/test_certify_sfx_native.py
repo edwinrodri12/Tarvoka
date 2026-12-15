@@ -42,8 +42,8 @@ class Admission(unittest.TestCase):
         plan=b'independent plan\n'
         args=dict(sha256='b'*64,source='c'*40,tree='d'*40,harness='a'*40,plan=plan,plan_blob='0'*40 if bad_plan else gate.source_archive.git_hash('blob',plan),run_conclusion=outcome,merged=True)
         source={'verified_evidence_files':80,'pcm_receipt_identity':'x'}
-        capture={'verified_files':79 if mismatch else 80,'pcm_identity':'x','native_pass':native_pass}
-        with patch.object(gate.source_archive,'replay',return_value=source),patch.object(gate.captures,'replay',return_value=capture),patch.object(gate.zipfile,'ZipFile',return_value=self.zip(self.setup_bytes())):
+        capture={'verified_files':79 if mismatch else 80,'pcm_identity':'x','native_pass':native_pass,'capture_frames':10,'capture_peaks':{'one':.2}}
+        with patch.object(gate.source_archive,'replay',return_value=source),patch.object(gate.captures,'replay',return_value=capture),patch.object(gate.stereo,'replay',return_value={'frames':10,'peak':.2}),patch.object(gate.zipfile,'ZipFile',return_value=self.zip(self.setup_bytes())):
             return gate.certify(Path('fixture.zip'),**args)
 
     def test_native_pass_scope(self):

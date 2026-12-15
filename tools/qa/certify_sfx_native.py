@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import zipfile
 
+import audit_sfx_stereo_archive as stereo
 import replay_sfx_extended as captures
 import replay_sfx_source_archive as source_archive
 
@@ -53,10 +54,12 @@ def certify(archive, *, sha256, source, tree, harness, plan, plan_blob, run_conc
     provenance = source_archive.replay(archive,sha256,source,tree)
     native = captures.replay(archive,sha256,source,'final-native',plan)
     require(provenance['verified_evidence_files']==native['verified_files'] and provenance['pcm_receipt_identity']==native['pcm_identity'], 'cross-audit identity mismatch')
+    channels = stereo.replay(archive)
+    require(channels['frames']==native['capture_frames'] and channels['peak']==max(native['capture_peaks'].values()), 'stereo cross-audit differs')
     with zipfile.ZipFile(archive) as z:
         setup = preflight(z,harness,merged)
     require(native['native_pass']==(run_conclusion=='success'), 'CI conclusion contradicts native evidence')
-    return {'schema':1,'status':'PASS_EXACT_LINUX_NATIVE_ONLY' if native['native_pass'] else 'DIAGNOSTIC_FAILED_NATIVE','native_pass':native['native_pass'],'run_conclusion':run_conclusion,'source':provenance,'capture':native,'preflight':setup,'plan_git_blob':plan_blob,'release_approved':False,'physical_audio_approved':False,'android_approved':False,'web_approved':False}
+    return {'schema':1,'status':'PASS_EXACT_LINUX_NATIVE_ONLY' if native['native_pass'] else 'DIAGNOSTIC_FAILED_NATIVE','native_pass':native['native_pass'],'run_conclusion':run_conclusion,'source':provenance,'capture':native,'stereo':channels,'preflight':setup,'plan_git_blob':plan_blob,'release_approved':False,'physical_audio_approved':False,'android_approved':False,'web_approved':False}
 
 
 if __name__ == '__main__':
