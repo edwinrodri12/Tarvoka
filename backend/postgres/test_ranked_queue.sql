@@ -68,6 +68,8 @@ BEGIN
     PERFORM tarvoka_online.ranked_consent(c,'queue-v1','queue_qa',true);
     IF tarvoka_online.enqueue_ranked(later_,c,'queue-v1','queue_qa','plain',172800,snap)->'ticket'->>'status'<>'waiting'
     THEN RAISE EXCEPTION 'fresh request'; END IF;
+    UPDATE tarvoka_online.ranked_tickets SET created_at=statement_timestamp()-interval '40 minutes',
+      expires_at=statement_timestamp()-interval '25 minutes' WHERE id=z;
     UPDATE tarvoka_online.ranked_tickets SET created_at=statement_timestamp()-interval '20 minutes',
       expires_at=statement_timestamp()-interval '5 minutes' WHERE id=later_;
     IF tarvoka_online.ranked_queue_context(c,'queue-v1')->'ticket'->>'status'<>'expired'
