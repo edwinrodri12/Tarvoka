@@ -80,6 +80,9 @@ jobs:
           PYTHONPATH=tools:tools/qa python3 -O tools/qa/test_safe_ui_back_bridge_host.py > "$E/back-bridge-host-optimized.log"
           cmp "$E/back-bridge-host.log" "$E/back-bridge-host-optimized.log"
           printf '%s  %s\n' 4ee6f8602a447079da8f67ed5be5cb458b1c757447449f6e397b58d4abcf3b60 "$E/back-bridge-host.log" | sha256sum -c -
+          test "$(git hash-object tools/qa/test_safe_ui_back_bridge_mutations.py)" = fc9b490293a2dcf7955d15e27e7970ba3999ef9c
+          python3 tools/qa/test_safe_ui_back_bridge_mutations.py | tee "$E/back-bridge-negative.log"
+          printf '%s  %s\n' 9c5c1718b99aa38c8b137764b57b7173f5b27a76292a763ee4359ebdaaabbc36 "$E/back-bridge-negative.log" | sha256sum -c -
           PYTHONPATH=tools:tools/qa python3 tools/qa/test_prepare_arm64_safe_ui_template.py 2>&1 | tee "$E/bridge-tests.log"
           PYTHONPATH=tools:tools/qa python3 -O tools/qa/test_prepare_arm64_safe_ui_template.py 2>&1 | tee "$E/bridge-tests-optimized.log"
           grep -F 'Ran 11 tests' "$E/bridge-tests.log"
