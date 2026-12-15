@@ -26,6 +26,9 @@ func _check_native_presence_and_resolution() -> void:
     assert(Framebuffer.fit_pixels(Vector2(3840,2160))==Vector2i(2560,1440))
     assert(Framebuffer.fit_pixels(Vector2(3000,1000))==Vector2i(2560,853))
     assert(Framebuffer.fit_pixels(Vector2(900,1600))==Vector2i(810,1440))
+    for invalid in [Vector2.ZERO,Vector2(-1,720),Vector2(720,-1),Vector2(NAN,720),Vector2(720,INF)]:
+        assert(Framebuffer.fit_pixels(invalid)==Vector2i(2,2))
+    assert(Framebuffer.fit_pixels(Vector2(1520,720),Vector2i(0,1440))==Vector2i(2,2))
     assert(BattleView.tactical_render_shrink(Vector2(1280,720))==1)
     assert(BattleView.tactical_render_shrink(Vector2(1280,720),true)==2)
     assert(BattleView.tactical_render_shrink(Vector2(2560,1600))==2)
@@ -237,6 +240,16 @@ func _check_biome(value: String,dims: Vector2i,
     model.free()
     return stats
 
+func _check_outside_picks(viewer: Control) -> void:
+    var extent: Vector2 = viewer.holder.size
+    assert(extent.x>0.0 and extent.y>0.0)
+    var center: Vector2 = extent*0.5
+    for point in [Vector2(-0.01,center.y),Vector2(extent.x,center.y),
+            Vector2(center.x,-0.01),Vector2(center.x,extent.y),
+            Vector2(NAN,center.y),Vector2(center.x,INF)]:
+        assert(viewer.pick_hit_from_preview(point).is_empty())
+        assert(viewer.pick_from_preview(point)==Vector2i(-1,-1))
+
 func _check_physical_framebuffer() -> void:
     # Independent measurement against the window's real pixel size. The
     # previous assertion used the same helper for actual AND expected,
@@ -277,9 +290,20 @@ func _check_physical_framebuffer() -> void:
     if actual==Vector2i(2280,1080):
         assert(target.size==Vector2i(2280,1080))
         assert(target.size.x>int(holder.size.x))
+    var first_surface: TextureRect = renderer.surface
     renderer.disable(holder,target)
     assert(target.get_parent()==holder and not renderer.active)
     assert(target.own_world_3d and renderer.surface.texture==null)
+    # Repeated switches must reuse the same display node, without adding
+    # another full-screen texture or changing the viewport's world.
+    for i in range(3):
+        renderer.enable(holder,target)
+        assert(renderer.surface==first_surface and target.get_parent()==layout)
+        assert(target.size==Framebuffer.fit_pixels(Vector2(actual)))
+        renderer.disable(holder,target)
+        assert(renderer.surface==first_surface and target.get_parent()==holder)
+        assert(target.own_world_3d and renderer.surface.texture==null)
+    assert(layout.get_child_count()==2)
     layout.free()
     root.content_scale_mode = previous_mode
     root.content_scale_aspect = previous_aspect
@@ -393,6 +417,7 @@ func _run() -> void:
     # The visual profile switch must be reversible without modifying saves
     # or rebuilding a different camera framing. Verify both live backends.
     var quality_state: Dictionary = board.state.duplicate(true)
+    _check_outside_picks(viewer)
     var focus_before: Vector3 = viewer._look_at
     var zoom_before: float = viewer._camera_size
     # Stage an external order only in its originating view. The profile
@@ -408,6 +433,7 @@ func _run() -> void:
     viewer.sync_live_battle(profile_key)
     assert(viewer.visible and not viewer._native_framebuffer.active)
     assert(viewer.preview.get_parent()==viewer.holder)
+    _check_outside_picks(viewer)
     assert(board.state==quality_state and viewer._look_at==focus_before and viewer._camera_size==zoom_before)
     board.set_battery_saver(false)
     viewer.sync_live_battle(hash(["quality-profile-test",board.state]))
