@@ -1,6 +1,13 @@
-name: TARVOKA A03 V1.6 premium finish review (manual only)
-# Manual-only until the frozen V1.4 candidate has native evidence.
+name: TARVOKA A03 V1.6 premium finish candidate
 on:
+  push:
+    branches: ['art/a03-v16-premium-finish-20261214']
+    paths:
+      - 'scripts/ui/A03*.gd'
+      - 'scripts/ui/BastionStudioAdapter.gd'
+      - 'tests/test_a03*.gd'
+      - 'tools/test_a03*.cjs'
+      - '.github/workflows/a03-complete-candidate.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -25,7 +32,7 @@ jobs:
           node tools/test_a03_art_geometry.cjs | tee build/qa/a03-complete/topology.json
           node tools/test_a03_playback_envelope.cjs | tee build/qa/a03-complete/playback-envelope.json
           node tools/test_a03_confirmed_bridge.cjs | tee build/qa/a03-complete/bridge.json
-          node -e 'const p=require("./build/qa/a03-complete/topology.json");const b=require("./build/qa/a03-complete/bridge.json");const a=require("./build/qa/a03-complete/playback-envelope.json");if(p.budgets.map(x=>x.triangles).join(",")!=="512,640,2016"||p.finish.maps!==5||p.finish.atlas_dimensions.join(",")!=="256,256"||p.ornaments.count!==2||p.rejected_finish_mutations.length!==8||b.rejected_mutations!==17||a.mutations.length!==15||p.rejected_smoke_mutations.length!==5)process.exit(1)'
+          node -e 'const p=require("./build/qa/a03-complete/topology.json");const b=require("./build/qa/a03-complete/bridge.json");const a=require("./build/qa/a03-complete/playback-envelope.json");if(p.budgets.map(x=>x.triangles).join(",")!=="512,640,2016"||p.finish.maps!==5||p.finish.atlas_dimensions.join(",")!=="256,256"||p.ornaments.count!==2||p.rejected_finish_mutations.length!==11||p.finish.approved_crest_cache.max_maps!==9||b.rejected_mutations!==17||a.mutations.length!==15||p.rejected_smoke_mutations.length!==5)process.exit(1)'
       - name: Install Godot 4.3 and software GL
         run: |
           set -euo pipefail
