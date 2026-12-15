@@ -66,12 +66,12 @@ jobs:
           export XDG_CACHE_HOME="$RUNNER_TEMP/bake-cache"
           mkdir -p "$XDG_DATA_HOME" "$XDG_CACHE_HOME"
           "$GODOT" --headless --editor --path . --import --quit 2>&1 | tee "$d/import.log"
-          ! grep -E 'SCRIPT ERROR:|Parse Error:|Assertion failed' "$d/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Assertion failed' "$d/import.log"; then exit 1; fi
           "$GODOT" --headless --path . --script res://tools/bake_sfx_bank.gd 2>&1 | tee "$d/bake.log"
           grep -F 'PASS SFX baked resources: 67 cues, 18 loops, 3352912 PCM bytes' "$d/bake.log"
           "$GODOT" --headless --path . --script res://tools/export_unit_atlas.gd 2>&1 | tee "$d/atlas.log"
           "$GODOT" --headless --editor --path . --import --quit 2>&1 | tee "$d/reimport.log"
-          ! grep -E 'SCRIPT ERROR:|Parse Error:|Assertion failed' "$d/"*.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Assertion failed' "$d/"*.log; then exit 1; fi
           git diff --exit-code
       - name: Native regression with isolated profiles
         run: |
