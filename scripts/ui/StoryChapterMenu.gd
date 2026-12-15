@@ -87,6 +87,8 @@ var _rival_portrait: TextureRect
 var _player_name: Label
 var _rival_name: Label
 var _play: Button
+var _previous: Button
+var _following: Button
 var _page_title: Label
 var _mission_briefing: Control
 var _prologue: Prologue
@@ -191,6 +193,7 @@ func _ready() -> void:
     _title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     detail_column.add_child(_title)
     _status = Label.new()
+    _status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     _status.add_theme_font_size_override("font_size",13)
     detail_column.add_child(_status)
 
@@ -232,12 +235,14 @@ func _ready() -> void:
     next_row.add_theme_constant_override("separation",6)
     detail_column.add_child(next_row)
     var previous := Button.new()
+    _previous = previous
     previous.text = "‹ ANTERIOR"
     previous.custom_minimum_size.y = 46
     previous.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     previous.pressed.connect(func(): _select_chapter(maxi(1,selected_chapter-1)))
     next_row.add_child(previous)
     var following := Button.new()
+    _following = following
     following.text = "SIGUIENTE ›"
     following.custom_minimum_size.y = 46
     following.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -337,6 +342,8 @@ func focus_chapter(chapter: int) -> void:
 func _select_chapter(chapter: int) -> void:
     _dossier.scroll_vertical = 0
     selected_chapter = clampi(chapter,1,50)
+    _previous.disabled = selected_chapter == 1
+    _following.disabled = selected_chapter == 50
     active_act = (selected_chapter-1)/10
     for index in range(_act_buttons.size()):
         Chrome.emphasize(_act_buttons[index],
