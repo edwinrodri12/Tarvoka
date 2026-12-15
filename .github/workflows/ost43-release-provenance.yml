@@ -2,7 +2,10 @@ name: OST43 release provenance QA
 on:
   push:
     branches: [qa/ost43-release-provenance-20261215]
-    paths: ['.github/workflows/ost43-release-provenance.yml']
+    paths: ['.github/workflows/ost43-release-provenance.yml', 'tools/music/verify_ost43_release_delivery.py', 'tools/music/test_verify_ost43_release_delivery.py']
+concurrency:
+  group: ost43-release-provenance-qa
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
