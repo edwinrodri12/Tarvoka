@@ -5,9 +5,6 @@ const Weather = preload("res://scripts/core/Weather.gd")
 
 const Art = preload("res://scripts/ui/WorldArt.gd")
 const Biome = preload("res://scripts/ui/WinterBattleBiome.gd")
-const NativeBoard = preload("res://scripts/ui/CampaignNativeBoard3D.gd")
-var native_board: Control
-var use_native_3d := OS.has_feature("mobile")
 
 var biome := Biome.TEMPERATE
 var night := false
@@ -39,18 +36,6 @@ func set_region(chapter: String) -> void:
 func _ready() -> void:
     super._ready()
     clip_contents = true
-    native_board = NativeBoard.new()
-    add_child(native_board)
-    native_board.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-    native_board.cell_pressed.connect(func(cell: Vector2i):
-        if interactive:
-            cell_pressed.emit(cell))
-    native_board.hide()
-
-func set_snapshot(snapshot: Dictionary, unit_id: String, target: Vector2i,
-        legal: Dictionary, enabled: bool) -> void:
-    super.set_snapshot(snapshot,unit_id,target,legal,enabled)
-    _sync_native()
 
 func _sync_native() -> void:
     if native_board == null:
@@ -64,12 +49,11 @@ func _sync_native() -> void:
     if view.has("visible") or view.has("explored"):
         sight = NativeBoard.public_sight(view)
     var labels: Dictionary = markers.duplicate()
+    for cell in labels:
+        var owner: int = int(view.get("ownership",{}).get(cell,-1))
+        labels[cell] = str(labels[cell])+(" · ALIADO" if owner==0 else (" · RIVAL" if owner==1 else ""))
     native_board.sync_board(field,selected,pending,reachable,attack_tiles,labels,
         interactive,player_faction,sight,night)
-
-func toggle_native_view() -> void:
-    use_native_3d = not use_native_3d
-    _sync_native()
 
 func grid() -> Vector2i:
     var terrain: Array = view.get("field",{}).get("terrain",[])

@@ -1225,6 +1225,7 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
         _scene.free()
     _scene = null
     _high_quality_live = high_quality
+    preview.msaa_3d = Viewport.MSAA_2X if high_quality else Viewport.MSAA_DISABLED
     var model: Node3D = Terrain.build(state,public_selection,_viewing_side,false,false,false,false,false,high_quality)
     if model == null:
         _selected_cell = Vector2i(-1,-1)

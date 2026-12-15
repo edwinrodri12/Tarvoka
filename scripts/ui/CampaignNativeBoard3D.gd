@@ -45,6 +45,7 @@ func _ready() -> void:
     holder.gui_input.connect(_on_input)
     preview = SubViewport.new()
     preview.own_world_3d = true
+    preview.msaa_3d = Viewport.MSAA_DISABLED if _battery_saver else Viewport.MSAA_2X
     preview.render_target_update_mode = SubViewport.UPDATE_DISABLED
     holder.add_child(preview)
     var world := WorldEnvironment.new()
@@ -201,7 +202,7 @@ func _draw_annotations(selected: String, pending: Vector2i, moves: Dictionary, a
         var model: Node3D = scene.find_child("Unidad3D_%s"%str(unit.get("id","")),true,false) as Node3D
         if model == null:
             continue
-        var text: String = "%s · %s" % [unit["id"],unit["hp"]]
+        var text: String = "%s · %s" % [unit["id"],unit["hp"]] if int(unit.get("faction",-1)) == 0 else "RIVAL"
         var tint := Color("#FFD875") if str(unit["id"]) == selected else Color.WHITE
         _label(annotations,model.position+Vector3(0,2.1,0),text,tint,30)
 
