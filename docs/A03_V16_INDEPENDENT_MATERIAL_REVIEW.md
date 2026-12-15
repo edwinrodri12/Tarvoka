@@ -14,3 +14,14 @@ Local user-delivered archive A03_V16_revision_materiales.zip, SHA-256 c84ac0bd41
 
 ## Resume
 Run 49465169377 remains queued; five earlier A03 runs also queued, no artifacts. Preserve release candidate unchanged. Once native artifacts exist, inspect highlights and panel relief against Bastion, actual official crest legibility, D3 color separation, smoke/destruction, LOD6/8 tactical readability, and shared Studio desktop/mobile; then Android package/device validation and public viewer. This record is on the independent visual QA branch only; no deployment or change to main.
+
+## Reproducible source now preserved
+
+Both local preview programs have been saved as `tools/preview_a03_finish.py` and `tools/preview_a03_material.py`, reusing `tools/preview_a03_source.py` without duplication. Use Python 3, NumPy, Pillow and DejaVu Sans fonts. With this QA branch checked out and a separate checkout of the exact reviewed candidate (2166667...), run:
+
+```sh
+python tools/preview_a03_finish.py /path/to/candidate /path/to/finish-evidence
+python tools/preview_a03_material.py /path/to/candidate /path/to/material-evidence
+````
+
+The CLI refuses different art or palette Git blob identities before reconstructing. It is intentionally specific to this reviewed candidate; it must not silently claim applicability to future revisions. Local reproduction using the previously extracted station block produced exactly the eleven PNG SHA-256 digests and two JSON reports from the original independent reviews. The identity guard passed a matching fixture and rejected three cases (changed art, changed palette, and fixture against production identities). The actual candidate blob IDs were confirmed through the repository; the local CLI was not run on a full candidate checkout. Git blobs for the newly saved scripts match the locally tested bytes. No native rendering or art approval.
