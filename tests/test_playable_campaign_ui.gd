@@ -64,6 +64,34 @@ func _test_native_gestures(screen: Control) -> void:
     assert(picks.is_empty())
     view.frame_map()
     _touch_native(view,0,point,true)
+    _touch_native(view,0,point+Vector2(1,0),true)
+    assert(view._touch_suppressed and view._touch_origin==point)
+    _touch_native(view,0,point,false)
+    assert(picks.is_empty())
+    _touch_native(view,0,Vector2(-0.01,point.y),true)
+    assert(view._touch_points.is_empty())
+    _touch_native(view,0,Vector2(0.01,point.y),false)
+    assert(picks.is_empty())
+    var desktop := InputEventMouseButton.new()
+    desktop.button_index = MOUSE_BUTTON_LEFT
+    desktop.position = point
+    desktop.pressed = true
+    view._on_input(desktop)
+    assert(view._pressed)
+    desktop.pressed = false
+    desktop.canceled = true
+    view._on_input(desktop)
+    assert(not view._pressed and picks.is_empty())
+    desktop.canceled = false
+    desktop.pressed = true
+    view._on_input(desktop)
+    _touch_native(view,0,point,true)
+    assert(not view._pressed)
+    _touch_native(view,0,point,false,true)
+    desktop.pressed = false
+    view._on_input(desktop)
+    assert(picks.is_empty())
+    _touch_native(view,0,point,true)
     _touch_native(view,0,point,false)
     assert(picks==[cell])
     var mouse := InputEventMouseButton.new()
@@ -114,7 +142,13 @@ func _test() -> void:
     var weather_field: Dictionary = before_native.duplicate(true)
     weather_field["weather"] = Weather.RAIN
     var native: Control = screen.native_board
+    var old_touch: Vector2 = native.holder.size*0.5
+    _touch_native(native,0,old_touch,true)
+    assert(native._touch_points.size()==1)
     assert(native.sync_board(weather_field,"",Vector2i(-1,-1),{},{},{},false,0,{},true))
+    assert(native._touch_points.is_empty())
+    _touch_native(native,0,old_touch,false)
+    assert(screen.board.state==before_native)
     native._climate.advance(2.0,false)
     assert(native._climate.mode==Weather.RAIN and native._climate.weights().x==1.0)
     assert(native.preview.get_node("CampaignSun").light_energy<0.45)
