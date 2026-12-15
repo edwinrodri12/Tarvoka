@@ -13,6 +13,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Verify weather publication provenance contracts without Godot
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/weather-continuity
+          python3 tools/test_weather_studio_provenance.py | tee build/qa/weather-continuity/publication-contract.log
       - name: Godot 4.3 and software GL
         run: |
           sudo apt-get update -qq
@@ -28,10 +33,10 @@ jobs:
           git rev-parse HEAD > "$out/checkout.txt"
           godot=/tmp/Godot_v4.3-stable_linux.x86_64
           timeout 300s "$godot" --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
-          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          if grep -E 'SCRIPT ERROR:|Parse Error:|^ERROR:|Import failed' "$out/import.log"; then exit 1; fi
           for test in test_weather_presentation_continuity test_weather_3d_v21; do
             timeout 360s xvfb-run -a -s '-screen 0 1280x800x24' env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/$test.gd" 2>&1 | tee "$out/$test.log"
-            if grep -E 'SCRIPT ERROR:|Parse Error:|Assertion failed|FAIL WEATHER' "$out/$test.log"; then exit 1; fi
+            if grep -E 'SCRIPT ERROR:|Parse Error:|^ERROR:|Assertion failed|FAIL WEATHER' "$out/$test.log"; then exit 1; fi
           done
           grep -F 'PASS WEATHER CONTINUITY:' "$out/test_weather_presentation_continuity.log"
           grep -F 'PASS TARVOKA_WEATHER_3D_V21:' "$out/test_weather_3d_v21.log"

@@ -3535,6 +3535,11 @@ jobs:
           grep -F 'PASS INFANTRY BARRACKS V10:' /tmp/infantry-v10-pages-smoke.log
           test -s artifacts/tarvoka_infantry_v10_front_close_v10.png
           test -s artifacts/tarvoka_infantry_v10_compare_v10_front.png
+          # Native tests must not change the exact sources used in the Web package.
+          if test -e scripts/ui/WeatherBiomeStudioAdapter.gd || test -e /tmp/tarvoka-weather-v21-source.sha256; then
+            test -s /tmp/tarvoka-weather-v21-source.sha256
+            sha256sum -c /tmp/tarvoka-weather-v21-source.sha256
+          fi
           /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . \
             --export-release "Web Studio" build/web/index.html 2>&1 | tee /tmp/studio-publish.log
           if grep -E "SCRIPT ERROR:|ERROR:|Export failed" /tmp/studio-publish.log; then
