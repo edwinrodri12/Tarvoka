@@ -34,6 +34,7 @@ var content_rail: BoxContainer
 var primary_panel: PanelContainer
 var info_panel: PanelContainer
 var primary: VBoxContainer
+var controls_scroll: ScrollContainer
 var secondary: VBoxContainer
 var section_heading: Label
 var section_caption: Label
@@ -115,7 +116,7 @@ func _ready() -> void:
     primary_panel.add_theme_stylebox_override("panel",
         Chrome.box_style(Color("#0E293B"),Chrome.EDGE,8,10))
     content_rail.add_child(primary_panel)
-    var controls_scroll := ScrollContainer.new()
+    controls_scroll = ScrollContainer.new()
     controls_scroll.follow_focus = true
     controls_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
     controls_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -183,6 +184,7 @@ func _ready() -> void:
     practice = Practice.new()
     secondary.add_child(practice)
     visibility_changed.connect(_sync_practice)
+    controls_scroll.resized.connect(_fit_practice_board)
     var footer := HBoxContainer.new()
     footer.custom_minimum_size.y = 42
     footer.add_theme_constant_override("separation",8)
@@ -262,8 +264,24 @@ func _sync_practice() -> void:
         return
     if category_index == 2 and is_visible_in_tree():
         practice.start(primary,bool(_current["battery_saver"]))
+        call_deferred("_fit_practice_board")
     else:
         practice.stop()
+
+# Fit the small training map inside the actual allocated scroll viewport.
+# Keep gesture input on the board; avoid requiring a vertical scroll just
+# to reach its bottom rows on compact landscape displays.
+func _fit_practice_board() -> void:
+    if not is_instance_valid(practice) or not is_instance_valid(practice.board) or not is_instance_valid(controls_scroll):
+        return
+    var available: float = controls_scroll.size.y - section_heading.size.y - 13.0
+    if section_caption.visible:
+        available -= section_caption.size.y + 9.0
+    if controls_scroll.size.y <= 0.0:
+        return
+    var target: float = floorf(clampf(available,160.0,384.0))
+    if not is_equal_approx(practice.board.custom_minimum_size.y,target):
+        practice.board.custom_minimum_size.y = target
 
 func _change_category(index: int) -> void:
     if index < 0 or index >= TAB_NAMES.size():
@@ -404,3 +422,4 @@ func reflow_for_size(viewport: Vector2) -> void:
     section_caption.visible = not compact_landscape or category_index == 3
     secondary_badges.visible = not compact_landscape
     footer_note.visible = not compact_landscape
+    call_deferred("_fit_practice_board")
