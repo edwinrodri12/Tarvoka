@@ -3,11 +3,15 @@ class_name TarvokaStoryChapterMenu
 
 signal back_requested
 signal play_chapter_requested(chapter_id: int)
+signal prologue_visibility_changed
+signal prologue_pause_changed(paused: bool)
+signal prologue_replay_requested
 
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Backdrop = preload("res://scripts/ui/GameUiBackdrop.gd")
 const StoryMap = preload("res://scripts/ui/StoryCampaignMap.gd")
+const Prologue=preload("res://scripts/ui/CampaignPrologue.gd")
 const MissionBriefing = preload("res://scripts/ui/StoryMissionBriefing.gd")
 const Access = preload("res://scripts/core/CampaignAccess.gd")
 const Catalog = preload("res://scripts/core/CampaignScenarioCatalog.gd")
@@ -84,6 +88,8 @@ var _rival_name: Label
 var _play: Button
 var _page_title: Label
 var _mission_briefing: Control
+var _prologue: Prologue
+var _chapter_content: MarginContainer
 
 func _ready() -> void:
     mouse_filter = Control.MOUSE_FILTER_STOP
@@ -101,6 +107,7 @@ func _ready() -> void:
     bg.mode = "command"
     add_child(bg)
     var margin := MarginContainer.new()
+    _chapter_content=margin
     margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     for edge in ["margin_left","margin_right","margin_top","margin_bottom"]:
         margin.add_theme_constant_override(edge,12)
@@ -241,6 +248,12 @@ func _ready() -> void:
     _play.pressed.connect(_launch_selected)
     Chrome.emphasize(_play,"primary")
     detail_column.add_child(_play)
+    var prologue_button:=Button.new()
+    prologue_button.name="VerPrologoMeridian"
+    prologue_button.text="VER PRÓLOGO"
+    prologue_button.custom_minimum_size.y=46
+    prologue_button.pressed.connect(open_prologue)
+    detail_column.add_child(prologue_button)
 
     var footer := HBoxContainer.new()
     footer.custom_minimum_size.y = 58
@@ -268,6 +281,13 @@ func _ready() -> void:
     add_child(_mission_briefing)
     _mission_briefing.back_requested.connect(_briefing_to_chapters)
     _mission_briefing.deploy_requested.connect(_briefing_deploy)
+    _prologue=Prologue.new()
+    _prologue.name="CampaignPrologue"
+    add_child(_prologue)
+    _prologue.closed.connect(_close_prologue)
+    _prologue.playback_pause_changed.connect(_forward_prologue_pause)
+    _prologue.replay_requested.connect(_forward_prologue_replay)
+    visibility_changed.connect(_prologue_parent_visibility)
     _select_chapter(1)
     hide()
 
@@ -473,6 +493,9 @@ func _launch_selected() -> void:
 func request_system_back() -> void:
     if not is_visible_in_tree():
         return
+    if prologue_is_open():
+        _prologue.close()
+        return
     if is_instance_valid(_mission_briefing) and _mission_briefing.visible:
         _briefing_to_chapters()
     else:
@@ -487,3 +510,30 @@ func _briefing_deploy(chapter: int) -> void:
         return
     _mission_briefing.hide()
     play_chapter_requested.emit(chapter)
+
+# Optional intro is accessible on replay; opening it never starts a chapter.
+func open_prologue() -> void:
+    if not is_visible_in_tree() or _prologue==null or _prologue.visible or _mission_briefing.visible:
+        return
+    _chapter_content.hide()
+    _prologue.open()
+    prologue_visibility_changed.emit()
+
+func prologue_is_open() -> bool:
+    return is_instance_valid(_prologue) and _prologue.is_visible_in_tree()
+
+func _close_prologue() -> void:
+    _chapter_content.show()
+    prologue_visibility_changed.emit()
+
+func _prologue_parent_visibility() -> void:
+    if not is_visible_in_tree() and is_instance_valid(_prologue) and _prologue.visible:
+        _prologue.close()
+
+func _forward_prologue_pause(paused: bool) -> void:
+    if prologue_is_open():
+        prologue_pause_changed.emit(paused)
+
+func _forward_prologue_replay() -> void:
+    if prologue_is_open():
+        prologue_replay_requested.emit()

@@ -1,0 +1,51 @@
+{
+  "scope": "Godot 4.3 official Linux, Dummy digital audio, Xvfb compatibility renderer. Not physical Android or artistic approval.",
+  "source_commit": "6b078cd37f7ea148f3ba00fc4619c28396bbac75",
+  "source_archive_sha256": "cafad593107153681d4a6a17e287eaffc84e143d8083d295cb3464ef1631f31a",
+  "stress_added_in_commit": "857eb36fe2e198558b899f0d30f4526a5adcefb5",
+  "master_bundle_sha256": "0b5f49f6d2f5ede6c9d90d59b9ccf1ff6083103b695de7deb4cd5ee7d75bb7f6",
+  "source_import_exit": 0,
+  "suites": {
+    "test_ost43": {
+      "exit": 0,
+      "sha256": "a3ac34e3e642d2f858c53d8038d8df1d0c7e7b414ef53bf22a5b671689cf0be5"
+    },
+    "test_ost43_masters": {
+      "exit": 0,
+      "sha256": "55d0419513cd996ac5c1f21bdbd5b0b0789bba7b543a9d43f4b4b1a3215e1301"
+    },
+    "test_ost43_native_mix": {
+      "exit": 0,
+      "sha256": "3cb4d4f4326ca0a2366fcb2f4b8643f7cc7341cb93eecdfb5212f036613d3f43"
+    },
+    "test_ost43_lifecycle": {
+      "exit": 0,
+      "sha256": "7807791219b15b44f02adee761d0d936721b82bde505e52cc45ee2773907d16d"
+    },
+    "test_ost43_playback_catalog": {
+      "exit": 0,
+      "sha256": "3c4cc8e6a9e4bd3522df0bf8fc0cb2ed5bcd1bc807b8ed17f1c91da68f434a3e"
+    },
+    "test_sfx_master_bus_order": {
+      "exit": 0,
+      "sha256": "200d6cfb4f30abbc32ee9285a6ac043882226b6dcc0e97f05b139f0372a303ea"
+    },
+    "test_campaign_prologue": {
+      "exit": 0,
+      "sha256": "e29519edbabd92f8a61e421e431898f7b8dbcdd906226a65e3bb37d0cc266ca9"
+    },
+    "test_ost43_mix_stress": {
+      "exit": 0,
+      "sha256": "a2969057ae6a34f499221e33b0d55f2e31630cca89b66496d5767ff2010faafe"
+    }
+  },
+  "ci_fixture_run": 49485316977,
+  "earlier_fixture_run_with_wreck_object_leak": 49484836979,
+  "remaining": [
+    "binary upload to authenticated GitHub checkout",
+    "reconcile exact main and concurrent SFX",
+    "Android original-master lifecycle and package QA",
+    "artistic listening approval",
+    "authoritative commander power events"
+  ]
+}
