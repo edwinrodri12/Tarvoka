@@ -36,6 +36,10 @@ func _initialize() -> void:
     var scenarios: Array = COHORTS[cohort].duplicate()
     if ruleset == "modern" and cohort == "fixed":
         scenarios.append(3)
+    var shard: String = OS.get_environment("TARVOKA_BALANCE_SCENARIO")
+    if not shard.is_empty():
+        assert(shard.is_valid_int() and int(shard) in scenarios)
+        scenarios = [int(shard)]
     for scenario in scenarios:
         var seed: int = 0 if cohort == "fixed" else int(scenario)
         var map_id: int = int(scenario) if seed == 0 else Scenarios.seeded_template(seed)
