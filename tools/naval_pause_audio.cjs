@@ -82,6 +82,11 @@ function audit(receipt,manifest,read,role,{requireDispatch=false}={}){
   const code=role==='submarine'?'m06':'m02';
   const aliases=role==='submarine'?['m06','submarino']:['m02','lancha_misilera'];
   assert.match(manifest[code+'_source_sha256'],/^[a-f0-9]{64}$/);
+  if(dispatchSchema===1){
+    const actual=receipt.trace.filter(t=>t.result==='pause-dispatch').map(t=>t.alias+'|'+t.key).sort();
+    const expected=aliases.flatMap(alias=>actions.map(kind=>alias+'|m06_'+kind)).sort();
+    assert.deepEqual(actual,expected,'strict dispatch inventory differs');
+  }
   assert.equal(receipt.reports.length,2,'desktop and touch required');
   const result=[];
   for(const [i,r] of receipt.reports.entries()){
@@ -106,7 +111,11 @@ function audit(receipt,manifest,read,role,{requireDispatch=false}={}){
       assert.equal(g[0].after.serial+1,g[1].after.serial);
       assert.equal(g[1].after.serial,h.receipt.last.serial);
       assert.equal(g[2].after.serial,h.resumed.last.serial);
-      if(dispatchSchema===1)assertDispatch(receipt.trace,g,r,kind);
+      if(dispatchSchema===1){
+        assert(h.receipt.stage===0&&h.receipt.role===role,'held actor role or damage differs');
+        assert.equal(h.receipt[kind==='move'?'wake':kind],true,'held native visual marker missing');
+        assertDispatch(receipt.trace,g,r,kind);
+      }
     }
     for(const label of windows){
       const bytes=read(r.alias+'-pause-audio-'+label+'.json');
@@ -180,6 +189,51 @@ function selfTest(){
   ])check(()=>assert.throws(()=>auditDispatch(mutate)));
   check(()=>assert.throws(()=>audit(receipt,manifest,read,'missile_boat',{requireDispatch:true}),/schema required/));
   console.log('PASS independent naval pause audio audit: '+cases+' cases');
+  // Full strict M06 synthetic evidence: two views, all six actual-input
+  // receipts and all 24 audio windows. The fixtures are NOT engine proof.
+  const m06manifest={source_commit:manifest.source_commit,bundle_sha256:manifest.bundle_sha256,m06_source_sha256:'d'.repeat(64),m06_revision:'1.0.0'};
+  const strict={manifest:m06manifest,reports:[],trace:[],pause_dispatch_schema:1};
+  const strictFiles=new Map();
+  for(const [i,alias] of ['m06','submarino'].entries()){
+    const r=structuredClone(receipt.reports[i]);
+    const oldAlias=r.alias;
+    r.alias=alias;
+    r.entry.role='submarine';
+    for(const kind of actions){
+      const h=r.heldPhases[kind],key='m06_'+kind;
+      for(const state of [h.receipt,h.resumed,h.completed]){
+        state.role='submarine';
+        state.last.action=key;
+      }
+      h.receipt[kind==='move'?'wake':kind]=true;
+      const oldKey='m02_'+kind;
+      const g=receipt.trace.filter(t=>t.alias===oldAlias&&t.key===oldKey).map(t=>({...structuredClone(t),alias,key,after:{...t.after,action:key}}));
+      const d={first_phase:marker(kind),last_phase:.35,first_ms:100,last_ms:101,playback_id:h.receipt.playback_id,serial:g[1].before};
+      const point={x:200,y:150};
+      Object.assign(g[1],{dispatch:{...d},point,phase:h.phase,paused:true,playback_id:h.receipt.playback_id});
+      strict.trace.push(g[0],{alias,key,touch:r.touch,result:'pause-dispatch',dispatch:d,point:{...point}},g[1],g[2]);
+    }
+    for(const label of windows)strictFiles.set(alias+'-pause-audio-'+label+'.json',read(oldAlias+'-pause-audio-'+label+'.json'));
+    strict.reports.push(r);
+  }
+  const strictRead=name=>{assert(strictFiles.has(name),'missing strict raw '+name);return strictFiles.get(name);};
+  const full=r=>audit(r,m06manifest,strictRead,'submarine',{requireDispatch:true});
+  let strictCases=0;
+  const strictCheck=fn=>{fn();strictCases++;};
+  const strictReject=(mutate,pattern)=>strictCheck(()=>{const r=structuredClone(strict);mutate(r);assert.throws(()=>full(r),pattern);});
+  strictCheck(()=>{const result=full(strict);assert.equal(result.verified_dispatches,6);assert.equal(result.windows.length,24);});
+  strictReject(r=>delete r.pause_dispatch_schema,/schema required/);
+  strictReject(r=>r.trace.push({...r.trace[1],alias:'unknown'}),/dispatch inventory/);
+  strictReject(r=>r.trace.splice(1,1),/dispatch inventory/);
+  strictReject(r=>r.trace.splice(1,0,structuredClone(r.trace[1])),/dispatch inventory/);
+  strictReject(r=>r.trace[1].key='m06_scan',/dispatch inventory/);
+  strictReject(r=>r.reports[0].heldPhases.attack.receipt.stage=2,/held actor role or damage/);
+  strictReject(r=>r.reports[0].heldPhases.attack.receipt.attack=false,/visual marker missing/);
+  strictReject(r=>r.trace[1].touch=true,/input type differs/);
+  strictReject(r=>r.trace[2].phase=.39,/acknowledged pause phase differs/);
+  strictReject(r=>r.reports[1].pause_audio_hashes['impact-paused']='x',/digest mismatch/);
+  strictReject(r=>r.reports[1].pause_audio['impact-paused'].peak=.1,/summary mismatch/);
+  console.log('PASS strict M06 full receipt admission: '+strictCases+' cases');
 }
 module.exports={install,session,marker,assertReceipt,audit};
 if(require.main===module){
