@@ -1,0 +1,136 @@
+{
+  "scope": "Transcription of actual Godot native capture metrics from historical CI job log; not independent replay by this session, not listening or release approval",
+  "source_commit": "41e9a53dbc92fa9b6d4abfc2519777c9829b85eb",
+  "run": 49482933629,
+  "job": 152330638854,
+  "artifact": 16865149462,
+  "artifact_sha256": "a6bd53951cbcbb1b7b989029775cf2f08eafd41c4624b7cabc82cf8ddebf1c4a",
+  "candidate_pcm_identity": "6344011b783f73b41476f7f46f64b3635de8afbb6c4924585816ede61588241b",
+  "candidate_release_approved": false,
+  "windows": 22,
+  "changed_cues": 10,
+  "unchanged_cues": 57,
+  "pairs": [
+    {
+      "cue": "boat_light",
+      "dc_before": 0.0177514307625508,
+      "dc_after": -0.0000024645236,
+      "ac_rms_before": 0.0655949776513888,
+      "ac_rms_after": 0.0655949563758291,
+      "peak_before": 0.174008324742317,
+      "peak_after": 0.156254082918167,
+      "tail_peak_before": 0,
+      "tail_peak_after": 0
+    },
+    {
+      "cue": "drone_rotor",
+      "dc_before": 0.0203749175708622,
+      "dc_after": -5.5689369e-7,
+      "ac_rms_before": 0.0691513377619414,
+      "ac_rms_after": 0.0691512380540555,
+      "peak_before": 0.154789909720421,
+      "peak_after": 0.134413942694664,
+      "tail_peak_before": 0,
+      "tail_peak_after": 0
+    },
+    {
+      "cue": "engine_tracked",
+      "dc_before": 0.0239752901285408,
+      "dc_after": -0.00000320060939,
+      "ac_rms_before": 0.0874540048489284,
+      "ac_rms_after": 0.0874539362370521,
+      "peak_before": 0.182072848081589,
+      "peak_after": 0.15809391438961,
+      "tail_peak_before": 0,
+      "tail_peak_after": 0
+    },
+    {
+      "cue": "engine_wheeled",
+      "dc_before": 0.0222876999553435,
+      "dc_after": 0.00000334167857202675,
+      "ac_rms_before": 0.0772646844461054,
+      "ac_rms_after": 0.077264616773574,
+      "peak_before": 0.170052722096443,
+      "peak_after": 0.147767946124077,
+      "tail_peak_before": 0,
+      "tail_peak_after": 0
+    },
+    {
+      "cue": "jet_heavy",
+      "dc_before": 0.0129915954651413,
+      "dc_after": -0.0000018641461,
+      "ac_rms_before": 0.0618447118139409,
+      "ac_rms_after": 0.0618447222138171,
+      "peak_before": 0.178761184215546,
+      "peak_after": 0.165767475962639,
+      "tail_peak_before": 0,
+      "tail_peak_after": 0
+    },
+    {
+      "cue": "jet_light",
+      "dc_before": 0.00849319059500375,
+      "dc_after": -4.6916054e-7,
+      "ac_rms_before": 0.0515005611057406,
+      "ac_rms_after": 0.0515005585850803,
+      "peak_before": 0.167890936136246,
+      "peak_after": 0.159397110342979,
+      "tail_peak_before": 0,
+      "tail_peak_after": 0
+    },
+    {
+      "cue": "rotor_heavy",
+      "dc_before": 0.0238618241245063,
+      "dc_after": -0.00000168026388,
+      "ac_rms_before": 0.0881972221701421,
+      "ac_rms_after": 0.0881971237571926,
+      "peak_before": 0.182571142911911,
+      "peak_after": 0.158707171678543,
+      "tail_peak_before": 0,
+      "tail_peak_after": 0
+    },
+    {
+      "cue": "rotor_light",
+      "dc_before": 0.0222543338391696,
+      "dc_after": 6.3870726249149e-7,
+      "ac_rms_before": 0.0804586047344769,
+      "ac_rms_after": 0.0804584945162936,
+      "peak_before": 0.178837850689888,
+      "peak_after": 0.156583726406097,
+      "tail_peak_before": 0,
+      "tail_peak_after": 0
+    },
+    {
+      "cue": "ship_heavy",
+      "dc_before": 0.0224751057823866,
+      "dc_after": -8.9641188e-7,
+      "ac_rms_before": 0.0827383776291335,
+      "ac_rms_after": 0.0827383344295429,
+      "peak_before": 0.18332239985466,
+      "peak_after": 0.16084598004818,
+      "tail_peak_before": 0,
+      "tail_peak_after": 0
+    },
+    {
+      "cue": "submarine",
+      "dc_before": 0.0211293122112846,
+      "dc_after": 0.00000248344910453172,
+      "ac_rms_before": 0.0716934971164788,
+      "ac_rms_after": 0.071693409889645,
+      "peak_before": 0.164579257369041,
+      "peak_after": 0.143452033400536,
+      "tail_peak_before": 0,
+      "tail_peak_after": 0
+    },
+    {
+      "cue": "mixed",
+      "dc_before": 0.0725068521519079,
+      "dc_after": 0.000304884942923313,
+      "ac_rms_before": 0.0869450552698085,
+      "ac_rms_after": 0.0876704235454189,
+      "peak_before": 0.466921865940094,
+      "peak_after": 0.360061347484589,
+      "tail_peak_before": 0,
+      "tail_peak_after": 0
+    }
+  ]
+}
