@@ -84,5 +84,14 @@ function check(workflow){
   assert.ok(workflow.includes('Confirm actual public M08 desktop and mobile WebGL'),'public gate intact');
   return {aliases:aliases.length+5+(m04Marker.length?5:0),negativeCases:10+(m04Marker.length?0:3),manifestScopes:scopeCases.length,source:'actual publisher compact menu JS',scope:'structural DOM fixture, not browser'};
 }
-if(require.main===module)console.log(JSON.stringify(check(fs.readFileSync(process.argv[2]||path.join(__dirname,'../.github/workflows/tarvoka-3d-pages.yml'),'utf8'))));
+if(require.main===module){
+  const workflowPath=process.argv[2]||path.join(__dirname,'../.github/workflows/tarvoka-3d-pages.yml');
+  let workflow=fs.readFileSync(workflowPath,'utf8');
+  if(!workflow.includes('a02_menu = """<script>')){
+    assert.ok(workflow.includes('tarvoka-studio-identity.sh'),'declared extracted identity source');
+    const identityPath=process.argv[3]||path.resolve(path.dirname(workflowPath),'../scripts/tarvoka-studio-identity.sh');
+    workflow+='\n'+fs.readFileSync(identityPath,'utf8');
+  }
+  console.log(JSON.stringify(check(workflow)));
+}
 module.exports={check};

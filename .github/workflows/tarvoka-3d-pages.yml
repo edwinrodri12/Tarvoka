@@ -760,6 +760,10 @@ jobs:
           copy_infantry_dependency Battle3DMapView.gd A06BattleReceipts.gd
           copy_infantry_dependency A06BattleReceipts.gd A06BattleMotion.gd
           copy_infantry_dependency A06BattleMotion.gd A06TransportHelicopterV1.gd
+          copy_infantry_dependency BattleTerrain3D.gd M04FrigateV1.gd
+          copy_infantry_dependency Battle3DMapView.gd M04BattleReceiptsV1.gd
+          copy_infantry_dependency M04BattleReceiptsV1.gd M04BattleMotionV1.gd
+          copy_infantry_dependency M04BattleMotionV1.gd M04FrigateV1.gd
           if grep -Fq 'res://scripts/ui/A06TransportHelicopterV1.gd' scripts/ui/UnitModels3D.gd; then
             for file in scripts/ui/A06TransportHelicopterV1.gd tests/test_a06_transport.gd tools/test_a06_mechanical_contract.cjs; do
               test -s "hq-android-v15/$file"

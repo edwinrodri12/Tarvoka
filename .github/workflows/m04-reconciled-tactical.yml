@@ -48,6 +48,38 @@ jobs:
           grep -F 'PASS M04/M08 mixed live combat:' build/qa/m04-reconciled/m04_m08_mixed_live.log
           grep -F 'PASS M08 tactical map:' build/qa/m04-reconciled/m08_tactical_model_v1.log
           grep -F 'PASS M08 live map:' build/qa/m04-reconciled/m08_live_map_v1.log
+          grep -F 'PASS A06 LIVE MAP:' build/qa/m04-reconciled/a06_live_map.log
+          grep -F 'PASS A06/M08 MIXED BOARD:' build/qa/m04-reconciled/a06_m08_mixed_board.log
+          grep -F 'PASS A04 CONFIRMED PUBLIC ACTIONS AND LIVE MAP' build/qa/m04-reconciled/a04_confirmed_actions.log
+          python3 -m pip install --disable-pip-version-check Pillow==11.3.0
+          mkdir -p build/qa/m04-combined
+          PYTHONPATH=tools python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          from review_m07_cross_proof import opaque_rgb_sha
+          from review_m01_evidence import png_size
+          root=Path('build/qa')
+          audit={}
+          for unit in ['m04','m08']:
+              p=root/(unit+'-tactical')/(unit+'-battle-fleet.png')
+              data=p.read_bytes()
+              assert png_size(data)==(900,650)
+              audit[unit]={'png':hashlib.sha256(data).hexdigest(),'rgb':opaque_rgb_sha(data)}
+          assert audit['m04']['rgb']=='9a7d7019f2e8ec73eccf5e408b1a3e6d3a02513a41ab47c2d1b9afd039c813e4','M04 tactical RGB changed from validated V1.2'
+          for folder, expected in (
+              ('m04-live', {'live-move.png','live-settled.png','live-sinking.png','live-ai-sinking.png'}),
+              ('m04-mixed', {'mixed-double_retire.png','mixed-survivor.png','mixed-return_fire.png'})):
+              assert {p.name for p in (root/folder).glob('*.png')}==expected
+              frames={}
+              for name in sorted(expected):
+                  data=(root/folder/name).read_bytes()
+                  assert png_size(data)==(900,650)
+                  frames[name]={'png':hashlib.sha256(data).hexdigest(),'rgb':opaque_rgb_sha(data)}
+              assert len({v['rgb'] for v in frames.values()})==len(expected)
+              audit[folder]=frames
+          (root/'m04-combined'/'rgb-audit.json').write_text(json.dumps(audit,indent=2)+'\n')
+          print('PASS M04 V1.3 combined: exact V1.2 tactical raster, native camera and preserved M08')
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
