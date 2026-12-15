@@ -10,6 +10,7 @@ import admit_3d_api36_runtime as admission
 import collect_android_3d_calibration as c
 import android_3d_metrics as metrics
 import android_3d_menu_tour as menu_tour
+import android_3d_measured_protocol as measured_protocol
 
 need=admission.need
 CHECKPOINTS={
@@ -52,11 +53,14 @@ def capture(path,expected):
         need(any(lo!=hi for lo,hi in im.convert('RGB').getextrema()),'Uniform physical capture: '+path.name)
 
 
-def replay(root,admitted,ref,legacy,*,require_metrics=False,require_menu_tour=False):
+def replay(root,admitted,ref,legacy,*,require_metrics=False,require_menu_tour=False,measured=False):
     root=Path(root)
+    measured_protocol.require_mode(admitted,measured)
+    if measured:legacy=measured_protocol.bind_legacy(legacy)
     qa,menu,phase,back,nav,startup,focus_proof=legacy
     need(read_json(root/'admission.json')==admitted,'Admission receipt differs from build archive')
     r=read_json(root/'calibration-receipt.json')
+    measured_protocol.require_mode(admitted,measured,r)
     need(r['status']=='CALIBRATION_COLLECTED_NOT_CERTIFIED' and all(r[k] is False for k in ('runtime_approved','visual_approved','physical_device_approved','production_approved')),'Unsupported calibration approval')
     need(r['apk_sha256']==admitted['apk_sha256'] and r['reference_sha256']==admitted['payload_sha256']['pending-reference.json'],'Wrong calibration build identity')
     original,cold=r['original_pid'],r['cold_pid']
@@ -83,6 +87,7 @@ def replay(root,admitted,ref,legacy,*,require_metrics=False,require_menu_tour=Fa
     need({p.name for p in root.glob('*-tap.json')}=={n+'-tap.json' for n in c.ACTIONS},'Wrong action file inventory')
     need({p.name for p in root.glob('*.png')}=={n+'-'+p+'.png' for n in c.ACTIONS for p in ('before','after')},'Wrong calibration capture inventory')
     records={}
+    history=measured_protocol.History((root/'final-logcat.txt').read_text(),menu,(original,cold)) if measured else None
     for i,name in enumerate(c.ACTIONS):
         pid=original if i<9 else cold
         a=read_json(root/(name+'-tap.json'))
@@ -104,6 +109,8 @@ def replay(root,admitted,ref,legacy,*,require_metrics=False,require_menu_tour=Fa
         # Native and Godot logs must remain monotonic within each captured action.
         def relevant(log):
             return [line for line in log.splitlines() if phase.NATIVE.fullmatch(line) or phase.GODOT.fullmatch(line) or menu.MENU.fullmatch(line)]
+        if history is not None:
+            for raw in (before,dispatch,after):history.check(raw,pid)
         b,d,f=map(relevant,(before,dispatch,after))
         need(d[:len(b)]==b and f[:len(d)]==d,'Nonmonotonic geometry evidence: '+name)
         windows=read_json(root/('focus-'+name+'-dispatch.json'))['windows']
@@ -123,19 +130,23 @@ def replay(root,admitted,ref,legacy,*,require_metrics=False,require_menu_tour=Fa
         records[name]={'pid':pid,'captures':a['captures'],'layout_sha256':{k:admission.sha(v.encode()) for k,v in [('before',before),('dispatch',dispatch),('after',after)]}}
     events=(root/'events.txt').read_text();log=(root/'final-logcat.txt').read_text()
     need(not any(c.PKG in line and re.search(r'am_crash|am_anr',line) for line in events.splitlines()) and not c.FAIL.search(log),'Runtime failure in terminal evidence')
-    measured=metrics.replay_receipt(root,r,[(n,original if i<9 else cold) for i,n in enumerate(c.ACTIONS)],required=require_metrics)
+    if measured:measured_protocol.verify_terminal_back(log,original,1)
+    metric_report=metrics.replay_receipt(root,r,[(n,original if i<9 else cold) for i,n in enumerate(c.ACTIONS)],required=require_metrics)
     tour=menu_tour.replay(root,r,legacy,required=require_menu_tour)
-    return {'menu_tour':tour,'metrics':measured,'status':'CALIBRATION_REPLAYED_NOT_CERTIFIED','apk_sha256':admitted['apk_sha256'],'reference_sha256':r['reference_sha256'],'states':states,'actions':records,'runtime_approved':False,'visual_approved':False,'physical_device_approved':False,'production_approved':False}
+    result={'menu_tour':tour,'metrics':metric_report,'status':'CALIBRATION_REPLAYED_NOT_CERTIFIED','apk_sha256':admitted['apk_sha256'],'reference_sha256':r['reference_sha256'],'states':states,'actions':records,'runtime_approved':False,'visual_approved':False,'physical_device_approved':False,'production_approved':False}
+    if measured:result['surface_protocol']=measured_protocol.MODE
+    return result
 
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('archive',type=Path);p.add_argument('--archive-sha256',required=True);p.add_argument('--archive-size',type=int,required=True);p.add_argument('--build-harness',required=True)
     p.add_argument('--legacy-root',type=Path,required=True);p.add_argument('--root',type=Path,required=True)
+    p.add_argument('--measured-surfaces',action='store_true')
     args=p.parse_args()
     admitted=admission.admit(args.archive,archive_sha256=args.archive_sha256,archive_size=args.archive_size,build_harness=args.build_harness)
     with zipfile.ZipFile(args.archive) as z:
         raw=z.read('pending-reference.json')
         need(admission.sha(raw)==admitted['payload_sha256']['pending-reference.json'],'Reference changed after admission')
         ref=admission.unique_json(raw)
-    print(json.dumps(replay(args.root,admitted,ref,c.load_legacy(args.legacy_root),require_metrics=True,require_menu_tour=True),sort_keys=True,indent=2))
+    print(json.dumps(replay(args.root,admitted,ref,c.load_legacy(args.legacy_root),require_metrics=True,require_menu_tour=True,measured=args.measured_surfaces),sort_keys=True,indent=2))

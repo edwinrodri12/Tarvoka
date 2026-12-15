@@ -15,6 +15,7 @@ import zipfile
 import active_lifecycle_contract as contract
 import android_3d_metrics as metrics
 import active_command_guard as command
+import android_3d_measured_protocol as measured_protocol
 import admit_3d_api36_runtime as admission
 import collect_android_3d_calibration as pending
 from audit_3d_runtime_calibration import capture as audit_capture
@@ -29,8 +30,8 @@ need = admission.need
 
 
 class ActiveDevice(pending.Device):
-    def __init__(self, out, apk, legacy, guard, ref):
-        super().__init__(out, apk, legacy)
+    def __init__(self, out, apk, legacy, guard, ref, *, measured=False):
+        super().__init__(out, apk, legacy, measured=measured)
         self.guard = guard
         self.ref = ref
         self.records = {}
@@ -47,6 +48,8 @@ class ActiveDevice(pending.Device):
             raw = self.log(pid)
             row = None
         bars = self.nav.check(focus['windows'], action)
+        if surface == 'command' and self.measured:
+            row, _ = measured_protocol.command(raw,pid,bars,name,action['physical'] if dispatch else None)
         pending.write_json(self.out / ('focus-' + name + '-' + stage + '-layout.json'), focus)
         (self.out / (name + '-' + stage + '-layout.log')).write_text(raw + '\n')
         digest = self.capture(name, stage, pid, action, bars)
@@ -58,7 +61,14 @@ class ActiveDevice(pending.Device):
             need(self.menu.latest(current, pid) == row, 'Home layout changed after capture')
         elif surface == 'hud':
             need(self.phase.latest(current, pid) == row, 'HUD layout changed after capture')
-        proof = self.guard.verify(self.out / (name + '-' + stage + '.png')) if surface == 'command' else None
+        proof = None
+        if surface == 'command':
+            if self.measured:
+                verified, hit = measured_protocol.command(current,pid,bars,name,action['physical'] if dispatch else None)
+                need(verified == row, 'Command geometry changed during capture')
+                proof = {'status':'MEASURED_COMMAND_GEOMETRY_ONLY','hit':hit}
+            else:
+                proof = self.guard.verify(self.out / (name + '-' + stage + '.png'))
         return dict(surface=surface, sha256=digest, bars=bars, command_match=proof,
                     layout_sha256=admission.file_sha(self.out / (name + '-' + stage + '-layout.log')),
                     verified_sha256=admission.file_sha(self.out / (name + '-' + stage + '-verified.log')))
@@ -70,7 +80,7 @@ class ActiveDevice(pending.Device):
         # For command inputs, both the previous and a fresh captured screen
         # must match. Never use legacy 2D coordinates or pixel predicates.
         if BEFORE[name] == 'command':
-            second = self.sample(name, 'confirm', pid, action, 'command')
+            second = self.sample(name, 'confirm', pid, action, 'command', dispatch=self.measured)
             need(second['bars'] == before['bars'], 'Command geometry changed')
         else:
             second = None
@@ -83,6 +93,12 @@ class ActiveDevice(pending.Device):
             need(self.menu.latest(current, pid) == self.menu.latest(previous, pid), 'Home geometry changed at dispatch')
         elif BEFORE[name] == 'hud':
             need(self.phase.latest(current, pid) == self.phase.latest(previous, pid), 'HUD geometry changed at dispatch')
+        elif self.measured:
+            # The confirmed sample, not a stale image, is authority at dispatch.
+            confirmed = (self.out / (name + '-confirm-verified.log')).read_text()
+            a,_ = measured_protocol.command(current,pid,before['bars'],name,action['physical'])
+            b,_ = measured_protocol.command(confirmed,pid,before['bars'],name,action['physical'])
+            need(a == b, 'Command geometry changed immediately before input')
         (self.out / (name + '-dispatch.log')).write_text(current + '\n')
         begin_ns = time.monotonic_ns()
         self.back.dispatch(action, self.qa.adb, self.qa.pid)
@@ -136,11 +152,14 @@ class ActiveDevice(pending.Device):
                     terminal_files=self.back.terminal_receipt(self.out))
 
 
-def replay(root, admitted, ref, guard, legacy, *, require_metrics=False):
+def replay(root, admitted, ref, guard, legacy, *, require_metrics=False, measured=False):
     root = Path(root)
+    measured_protocol.require_mode(admitted,measured)
+    if measured:legacy=measured_protocol.bind_legacy(legacy)
     qa, menu, phase, back, nav, startup, focus = legacy
     need(contract.parse((root / 'admission.json').read_bytes()) == admitted, 'Wrong admitted archive')
     r = contract.parse((root / 'active-calibration-receipt.json').read_bytes())
+    measured_protocol.require_mode(admitted,measured,r)
     need(r['apk_sha256'] == admitted['apk_sha256'] and r['reference_sha256'] == admitted['payload_sha256']['battle-reference.json'], 'Wrong active calibration identity')
     result = contract.replay_saves(root, ref, r)
     original, cold = r['original_pid'], r['cold_pid']
@@ -159,6 +178,7 @@ def replay(root, admitted, ref, guard, legacy, *, require_metrics=False):
     need(component.startswith(pending.PKG + '/'), 'Wrong launcher')
     expected_focus = {'focus-final.json': cold}
     expected_png = set()
+    history=measured_protocol.History((root/'final-logcat.txt').read_text(),menu,(original,cold)) if measured else None
     def sample(name, stage, pid, action, record, surface, dispatch=False):
         need(record['surface'] == surface, 'Wrong sampled surface')
         path = root / (name + '-' + stage + '.png')
@@ -177,6 +197,8 @@ def replay(root, admitted, ref, guard, legacy, *, require_metrics=False):
         current = verified_path.read_text()
         need(not pending.FAIL.search(raw + current), 'Runtime error in sampled log')
         windows = contract.parse((root / ('focus-' + name + '-' + stage + '-verified.json')).read_bytes())['windows']
+        if history is not None:
+            history.check(raw,pid);history.check(current,pid)
         if surface == 'home':
             row = menu.latest(raw, pid)
             need(row == menu.latest(current, pid) and row['screen'] == 'home', 'Home geometry mismatch')
@@ -187,10 +209,18 @@ def replay(root, admitted, ref, guard, legacy, *, require_metrics=False):
             need(row == phase.latest(current, pid), 'HUD geometry mismatch')
             pending.checked_geometry(row, record['bars'], False, action['physical'] if dispatch else None, CONTROLS.get(name) if dispatch else None)
         if surface == 'command':
-            need(guard.verify(path) == record['command_match'], 'Command image proof mismatch')
+            if measured:
+                a,_=measured_protocol.command(raw,pid,record['bars'],name,action['physical'] if dispatch else None)
+                b,hit=measured_protocol.command(current,pid,record['bars'],name,action['physical'] if dispatch else None)
+                need(a==b and record['command_match']=={'status':'MEASURED_COMMAND_GEOMETRY_ONLY','hit':hit}, 'Command measured proof mismatch')
+            else:
+                need(guard.verify(path) == record['command_match'], 'Command image proof mismatch')
         else:
             need(record['command_match'] is None, 'Unexpected command proof')
     for i, name in enumerate(contract.ACTIONS):
+        if name=='end_after_first':
+            resumed_action=back.action_record(name,ref['points'][name],original,False)
+            sample('background-resume','after',original,resumed_action,terminal['resumed'],'hud')
         pid = original if i < 6 else cold
         path = root / (name + '-active-action.json')
         need(admission.file_sha(path) == terminal['actions'][name], 'Action receipt digest mismatch')
@@ -198,6 +228,11 @@ def replay(root, admitted, ref, guard, legacy, *, require_metrics=False):
         action = back.action_record(name, ref['points'][name], pid, False)
         need(row['action'] == action, 'Wrong active action coordinates')
         sample(name, 'before', pid, action, row['before'], BEFORE[name], True)
+        if BEFORE[name] == 'command':
+            sample(name, 'confirm', pid, action, row['confirm'], 'command', measured)
+            need(row['confirm']['bars'] == row['before']['bars'], 'Wrong command confirmation geometry')
+        else:
+            need(row['confirm'] is None, 'Unexpected command confirmation')
         dispatch_name = 'focus-' + name + '-dispatch.json'
         expected_focus[dispatch_name] = pid
         f = contract.parse((root / dispatch_name).read_bytes())
@@ -212,25 +247,26 @@ def replay(root, admitted, ref, guard, legacy, *, require_metrics=False):
             need(menu.latest(current, pid) == menu.latest(previous, pid), 'Home dispatch geometry mismatch')
         elif BEFORE[name] == 'hud':
             need(phase.latest(current, pid) == phase.latest(previous, pid), 'HUD dispatch geometry mismatch')
-        if BEFORE[name] == 'command':
-            sample(name, 'confirm', pid, action, row['confirm'], 'command')
-            need(row['confirm']['bars'] == row['before']['bars'], 'Wrong command confirmation geometry')
-        else:
-            need(row['confirm'] is None, 'Unexpected command confirmation')
+        elif measured:
+            confirmed=(root/(name+'-confirm-verified.log')).read_text()
+            a,_=measured_protocol.command(current,pid,row['before']['bars'],name,action['physical'])
+            b,_=measured_protocol.command(confirmed,pid,row['before']['bars'],name,action['physical'])
+            need(a==b,'Command dispatch geometry mismatch')
+        if history is not None:history.check(current,pid)
         sample(name, 'after', pid, action, row['after'], AFTER[name])
         need(row['after']['bars'] == row['before']['bars'], 'Navigation changed across action')
         if name in ('menu_after_first', 'resume'):
             need(row['before']['sha256'] != row['after']['sha256'], 'No navigation change')
-    action = back.action_record('end_after_first', ref['points']['end_after_first'], original, False)
-    sample('background-resume', 'after', original, action, terminal['resumed'], 'hud')
     need({p.name for p in root.glob('*.png')} == expected_png, 'Wrong active capture inventory')
     need({p.name for p in root.glob('*-active-action.json')} == {n + '-active-action.json' for n in contract.ACTIONS}, 'Wrong active action file inventory')
     focus.audit(root, terminal['focus'], expected_focus, pending.PKG)
     back.require_foreground(contract.parse((root / 'focus-final.json').read_bytes()), component)
     events = (root / 'events.txt').read_text(); log = (root / 'final-logcat.txt').read_text()
     need(not any(pending.PKG in line and re.search(r'am_crash|am_anr', line) for line in events.splitlines()) and not pending.FAIL.search(log), 'Runtime failure in terminal evidence')
+    if measured:measured_protocol.verify_terminal_back(log,original,0)
     result.update(status='ACTIVE_CALIBRATION_REPLAYED_NOT_CERTIFIED', actions=len(contract.ACTIONS), captures=len(expected_png))
     result["metrics"] = metrics.replay_receipt(root,r,[(n,original if i<6 else cold) for i,n in enumerate(contract.ACTIONS)],required=require_metrics)
+    if measured:result['surface_protocol']=measured_protocol.MODE
     return result
 
 
@@ -241,16 +277,18 @@ def main():
     p.add_argument('--archive-sha256', required=True); p.add_argument('--archive-size', type=int, required=True)
     p.add_argument('--build-harness', required=True); p.add_argument('--legacy-root', type=Path, required=True)
     p.add_argument('--out', type=Path, required=True)
+    p.add_argument('--measured-surfaces',action='store_true')
     args = p.parse_args()
     admitted = admission.admit(args.archive, archive_sha256=args.archive_sha256, archive_size=args.archive_size, build_harness=args.build_harness)
     with zipfile.ZipFile(args.archive) as z:
         raw = z.read('battle-reference.json'); proof = z.read('native-archive-content.json')
         need(admission.sha(raw) == admitted['payload_sha256']['battle-reference.json'] and admission.sha(proof) == admitted['payload_sha256']['native-archive-content.json'], 'Build inputs changed after admission')
     ref = contract.parse(raw); contract.check_reference(ref)
-    guard = command.CommandGuard(command.load_templates(args.native_archive, admitted, contract.parse(proof)), ref)
+    measured_protocol.require_mode(admitted,args.measured_surfaces)
+    guard = None if args.measured_surfaces else command.CommandGuard(command.load_templates(args.native_archive, admitted, contract.parse(proof)), ref)
     legacy = pending.load_legacy(args.legacy_root)
     if args.mode == 'replay':
-        print(json.dumps(replay(args.out, admitted, ref, guard, legacy, require_metrics=True), indent=2, sort_keys=True))
+        print(json.dumps(replay(args.out, admitted, ref, guard, legacy, require_metrics=True,measured=args.measured_surfaces), indent=2, sort_keys=True))
         return
     args.out.mkdir(parents=True, exist_ok=False)
     pending.write_json(args.out / 'admission.json', admitted)
@@ -259,10 +297,11 @@ def main():
         with zipfile.ZipFile(args.archive) as z, z.open(admission.APK) as source, apk.open('xb') as dest:
             shutil.copyfileobj(source, dest)
         need(admission.file_sha(apk) == admitted['apk_sha256'], 'APK changed after admission')
-        device = ActiveDevice(args.out, apk, legacy, guard, ref)
+        device = ActiveDevice(args.out, apk, legacy, guard, ref, measured=args.measured_surfaces)
         device.setup()
         device.metrics=metrics.Probe(args.out,device.qa.adb,device.qa.pid)
         result = contract.run(device, ref)
+        if args.measured_surfaces:result["surface_protocol"]=measured_protocol.MODE
         result["metrics_sha256"]=admission.file_sha(args.out/"metrics/samples.json")
         result.update(apk_sha256=admitted['apk_sha256'], reference_sha256=admitted['payload_sha256']['battle-reference.json'])
         pending.write_json(args.out / 'active-calibration-receipt.json', result)

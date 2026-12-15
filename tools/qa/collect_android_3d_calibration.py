@@ -19,6 +19,7 @@ from PIL import Image
 import admit_3d_api36_runtime as admission
 import android_3d_metrics as metrics
 import android_3d_menu_tour as menu_tour
+import android_3d_measured_protocol as measured_protocol
 
 LEGACY='444ce076acd88b087918b6bdac55a3108fcba1e6'
 PKG='com.edwinrodri12.tarvoka.playableqa'
@@ -130,8 +131,10 @@ def load_legacy(root):
 
 
 class Device:
-    def __init__(self,out,apk,legacy):
+    def __init__(self,out,apk,legacy,*,measured=False):
         self.out=Path(out);self.apk=Path(apk)
+        self.measured=measured
+        if measured:legacy=measured_protocol.bind_legacy(legacy)
         self.qa,self.menu,self.phase,self.back,self.nav,self.startup,self.focus_proof=legacy
         self.actions=[];self.component=None
         self.metrics=None
@@ -286,8 +289,10 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('archive',type=Path);p.add_argument('--archive-sha256',required=True);p.add_argument('--archive-size',type=int,required=True);p.add_argument('--build-harness',required=True)
     p.add_argument('--legacy-root',type=Path,required=True);p.add_argument('--out',type=Path,required=True)
+    p.add_argument('--measured-surfaces',action='store_true',help='Requires separately validated receipt-identity candidate')
     args=p.parse_args()
     admitted=admission.admit(args.archive,archive_sha256=args.archive_sha256,archive_size=args.archive_size,build_harness=args.build_harness)
+    measured_protocol.require_mode(admitted,args.measured_surfaces)
     args.out.mkdir(parents=True,exist_ok=False);write_json(args.out/'admission.json',admitted)
     legacy=load_legacy(args.legacy_root)
     with tempfile.TemporaryDirectory(prefix='tarvoka-calibration-') as tmp:
@@ -297,13 +302,14 @@ def main():
                 with z.open(name) as stream,(root/name).open('xb') as dest:shutil.copyfileobj(stream,dest)
                 need(admission.file_sha(root/name)==admitted['payload_sha256'][name],'Input changed after admission')
         ref=admission.unique_json((root/'pending-reference.json').read_bytes())
-        device=Device(args.out,root/admission.APK,legacy)
+        device=Device(args.out,root/admission.APK,legacy,measured=args.measured_surfaces)
         device.setup()
         device.metrics=metrics.Probe(args.out,device.qa.adb,device.qa.pid)
         menu_hashes={}
         def before_home(pid):
             menu_hashes.update(menu_tour.collect(args.out,pid,device.component,legacy))
         result=run_sequence(device,ref,before_home=before_home)
+        if args.measured_surfaces:result["surface_protocol"]=measured_protocol.MODE
         result["menu_tour_sha256"]=menu_hashes
         result["metrics_sha256"]=admission.file_sha(args.out/"metrics/samples.json")
         result.update(apk_sha256=admitted['apk_sha256'],reference_sha256=admitted['payload_sha256']['pending-reference.json'])
