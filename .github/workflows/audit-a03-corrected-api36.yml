@@ -31,12 +31,17 @@ jobs:
           tree=148fc63eb0f0bab6de6d8b7f90761ee02b06caaa
           test "$(git rev-parse "$source^{tree}")" = "$tree"
           git diff --name-only "$source" HEAD | sort > "$RUNNER_TEMP/corrected-x86-delta"
-          printf '%s\n' .github/workflows/audit-a03-corrected-api36.yml qa/launch-a03-corrected-api36.json | sort | cmp - "$RUNNER_TEMP/corrected-x86-delta"
+          printf '%s\n' .github/workflows/audit-a03-corrected-api36.yml qa/launch-a03-corrected-api36.json tools/qa/verify_combined_qa_archive.py tools/qa/test_verify_combined_qa_archive.py | sort | cmp - "$RUNNER_TEMP/corrected-x86-delta"
           test "$(git hash-object tests/test_a03_loitering_art_v1.gd)" = f1d21903f8dec31178b29b99453ee1fdfd76c89e
           mkdir -p "$RUNNER_TEMP/m06-safe-evidence"
+          python3 -m pip install Pillow==11.3.0
+          test "$(git hash-object tools/qa/verify_combined_qa_archive.py)" = 55a91c047aec0ccc7db60fe35f132fcb0b19ea5c
+          test "$(git hash-object tools/qa/test_verify_combined_qa_archive.py)" = 1e1d017152e3d281124f9dba9caf6dbf9d89149a
+          python3 tools/qa/test_verify_combined_qa_archive.py
+          python3 -O tools/qa/test_verify_combined_qa_archive.py
           python3 - <<'PY'
-          import hashlib,io,json,os,subprocess,zipfile
-          from pathlib import Path,PurePosixPath
+          import hashlib,json,os,subprocess
+          from pathlib import Path
           def need(ok,message):
               if not ok: raise SystemExit(message)
           def gh(path):return subprocess.check_output(['gh','api','repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/'+path])
@@ -62,23 +67,11 @@ jobs:
               need(a['expired'] is False and a['workflow_run']['id']==run_id and a['workflow_run']['head_sha']==head and a['workflow_run']['repository_id']==r['repository']['id'],label+' wrong artifact provenance')
               raw=gh('artifacts/'+str(a['id'])+'/zip')
               need(len(raw)==a['size_in_bytes'] and a['digest']=='sha256:'+hashlib.sha256(raw).hexdigest(),label+' artifact digest mismatch')
-              with zipfile.ZipFile(io.BytesIO(raw)) as z:
-                  names=z.namelist()
-                  need(len(names)==len(set(names)) and z.testzip() is None,label+' invalid archive')
-                  def entry(filename):
-                      choices=[n for n in names if PurePosixPath(n).name==filename]
-                      need(len(choices)==1,label+' ambiguous/missing '+filename)
-                      return z.read(choices[0]).decode()
-                  if label=='native':
-                      need(entry('source_commit.txt').strip()==expected['source_commit'] and entry('source_tree.txt').strip()==expected['source_tree'] and entry('harness_commit.txt').strip()==head,'Native source identity mismatch')
-                      results=entry('results.tsv').splitlines()
-                      need(len(results)==16 and set(results)=={'PASS\t'+s for s in suites},'Incomplete native suites')
-                      art=json.loads(entry('receipt.json'))
-                      need(art['source_commit']==expected['source_commit'] and art['failures']==0 and art['variants']==27 and len(art['frames'])==28,'Missing real A03 evidence')
-                  else:
-                      need(entry('source_commit.txt').strip()==head,'Atlas source identity mismatch')
-                      positive='PASS raw atlas and configured import match all 128 source frames and manifest regions exactly'
-                      need(positive in entry('positive.log').splitlines() and positive in entry('restored.log').splitlines() and 'Prebuilt atlas pixels differ from source raster' in entry('negative.log'),'Incomplete atlas positive/negative evidence')
+              archive=e/(label+'-upstream.zip')
+              archive.write_bytes(raw)
+              verified=subprocess.check_output(['python3','tools/qa/verify_combined_qa_archive.py',label,str(archive)])
+              (e/(label+'-archive-content.json')).write_bytes(verified)
+              archive.unlink()
               (e/(label+'-upstream-artifact.json')).write_text(json.dumps(dict(run_id=run_id,head_sha=head,artifact_id=a['id'],digest=a['digest'],size=a['size_in_bytes']),indent=2)+'\n')
           print('PASS exact corrected native and atlas artifact evidence')
           PY
@@ -286,7 +279,7 @@ jobs:
           test "$(cat "$d/source_tree.txt")" = 148fc63eb0f0bab6de6d8b7f90761ee02b06caaa
           test "$(cat "$d/harness_workflow_commit.txt")" = "$(git rev-parse HEAD)"
           git diff --name-only "$(cat "$d/source_commit.txt")" HEAD | sort > "$RUNNER_TEMP/corrected-x86-delta"
-          printf '%s\n' .github/workflows/audit-a03-corrected-api36.yml qa/launch-a03-corrected-api36.json | sort | cmp - "$RUNNER_TEMP/corrected-x86-delta"
+          printf '%s\n' .github/workflows/audit-a03-corrected-api36.yml qa/launch-a03-corrected-api36.json tools/qa/verify_combined_qa_archive.py tools/qa/test_verify_combined_qa_archive.py | sort | cmp - "$RUNNER_TEMP/corrected-x86-delta"
           sha256sum -c "$d/source.sha256"
           git show 7a7ad67dc21abfbe5dbdb742b3f58a8aaaf5b131:tools/qa/run_api36_m06_runtime.sh > "$RUNNER_TEMP/combined-runtime-driver.sh"
           test "$(git hash-object "$RUNNER_TEMP/combined-runtime-driver.sh")" = 50a4d69bbd1b932f647418ed1d241a6835c40e24
