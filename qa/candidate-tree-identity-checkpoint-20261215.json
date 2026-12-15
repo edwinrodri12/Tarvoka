@@ -46,6 +46,12 @@
       "id": 49501033423,
       "status": "completed",
       "conclusion": "failure"
+    },
+    {
+      "id": 49501221977,
+      "status": "completed",
+      "conclusion": "success",
+      "scope": "OST43 safe geometry integration; different tree, not native integrated release approval"
     }
   ],
   "local_tests": {
@@ -53,6 +59,39 @@
     "optimized": "5/5",
     "scope": "temporary Git fixtures only"
   },
-  "resume": "Admit focused 49499155118 only after success and authenticated archive; stage full 25-suite workflow using its existing launch gate; reconcile exact integrated candidate before qualifying Android release. Never reuse older build or music-only QA as integrated release evidence.",
-  "production_approved": false
+  "resume": "Admit focused 49499155118 after success and authenticated archive; launch existing 25-suite gate only on its exact source. Recover measured receipt coverage on the integrated candidate by reconciling the three absent files and corresponding Main/HUD/map changes; do not blindly transplant or assume existing 29 suites cover them. Require new exact integrated evidence before release.",
+  "production_approved": false,
+  "exact_tree_inventory": {
+    "method": "Authenticated recursive Git tree inventories; all three complete, not truncated; compared path+mode+type+object SHA.",
+    "arm64": {
+      "tree": "3f1d77f8e9c9b0fb4d88d88a881a19eac6c6b960",
+      "entries": 2149
+    },
+    "measured": {
+      "tree": "69866b2dcd5c69d63b84687a8e5938a62bd54672",
+      "entries": 2152
+    },
+    "integrated_harness": {
+      "tree": "c60d28b67df734c2c18b706ae2ae17c90c2a0e38",
+      "entries": 2265
+    },
+    "arm64_to_measured": {
+      "changed": 6,
+      "added": 3,
+      "removed": 0,
+      "modified": 3
+    },
+    "measured_to_integrated_harness": {
+      "changed": 182,
+      "added": 116,
+      "removed": 3,
+      "modified": 63,
+      "removed_paths": [
+        "tests/test_android_3d_safe_receipt_identity.gd",
+        "tools/qa/android_3d_surface_receipt.py",
+        "tools/qa/test_android_3d_surface_receipt.py"
+      ],
+      "reconciliation_required": true
+    }
+  }
 }
