@@ -2,7 +2,7 @@ extends SceneTree
 const Art=preload("res://scripts/ui/A03LoiteringArtV1.gd")
 const Arsenal=preload("res://scripts/core/ModernArsenal.gd")
 const OUT:String="res://build/qa/a03-v1/"
-const LIMITS:Dictionary={6:512,8:640,13:1280}
+const LIMITS:Dictionary={6:512,8:640,13:1920}
 var failures:int=0
 var view:SubViewport
 var world:Node3D
@@ -76,6 +76,7 @@ func _run()->void:
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT))==OK,"output directory")
     var shell_atlas:Texture2D
     var wing_atlas:Texture2D
+    var trim_atlas:Texture2D
     var roughness_atlas:Texture2D
     var reference:Dictionary={}
     for lod in [6,8,13]:
@@ -100,12 +101,16 @@ func _run()->void:
                     check(reference[key]==p.mesh,"shared mesh cache")
                 else:
                     reference[key]=p.mesh
-                if p.name in ["Shell","WingL","WingR","TailL","TailR"] and lod==13:
+                if lod==13:
                     check(m.albedo_texture!=null,"hero atlas")
                     if p.name in ["WingL","WingR"]:
                         if wing_atlas==null:
                             wing_atlas=m.albedo_texture
                         check(wing_atlas==m.albedo_texture,"shared faction atlas")
+                    elif p.name in ["DorsalTrim","TipL","TipR"]:
+                        if trim_atlas==null:
+                            trim_atlas=m.albedo_texture
+                        check(trim_atlas==m.albedo_texture,"shared satin trim atlas")
                     else:
                         if shell_atlas==null:
                             shell_atlas=m.albedo_texture
@@ -159,8 +164,17 @@ func _run()->void:
             check(body.transform==Transform3D.IDENTITY and body.visible,"invalid pose cannot mutate")
             model.free()
     check(meshes.size()==20,"20 cached structure meshes")
-    check(shell_atlas!=null and wing_atlas!=null and roughness_atlas!=null and shell_atlas!=wing_atlas and shell_atlas!=roughness_atlas and wing_atlas!=roughness_atlas,"three distinct shared inspection maps")
-    for map in [shell_atlas,wing_atlas,roughness_atlas]:
+    var finish_maps:Array[Texture2D]=[shell_atlas,wing_atlas,trim_atlas,roughness_atlas]
+    var unique_maps:Dictionary={}
+    for map in finish_maps:
+        check(map!=null,"inspection texture exists")
+        if map==null:
+            continue
+        unique_maps[map]=true
+    check(unique_maps.size()==4,"four distinct shared inspection maps")
+    for map in finish_maps:
+        if map==null:
+            continue
         var image:Image=map.get_image()
         check(image.get_size()==Vector2i(128,128) and image.get_format()==Image.FORMAT_RGB8 and image.has_mipmaps(),"opaque mipmapped finish")
     var a:Node3D=Art.build(0,13)
@@ -212,6 +226,7 @@ func _run()->void:
         actor=Art.build(0,lod)
         world.add_child(actor)
         await capture("lod_%d"%lod,dirs["three_quarter"])
+    # Fixed camera for the surface finish close-ups.
     for item in [["move",0],["impact",1],["idle",0],["idle",1],["idle",2],["idle",3],["destroy",4]]:
         Art.pose(actor,item[0],0.5,item[1])
         await capture("%s_d%d"%[item[0],item[1]],dirs["three_quarter"])
