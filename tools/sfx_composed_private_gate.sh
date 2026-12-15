@@ -31,11 +31,11 @@ case "${1:-}" in
     done
     cp "$src/scripts/ui/UnitArtStudioWeb.gd" "$d/source-inspector.gd"
     cp "$src/tools/patch_studio_sfx_overlay.py" "$d/"
-    for f in archive_sfx_web_candidate.py test_archive_sfx_web_candidate.py; do
+    for f in archive_sfx_web_candidate.py test_archive_sfx_web_candidate.py test_patch_studio_sfx_overlay.py; do
       cp "$src/tools/$f" "$d/"
       cmp "$src/tools/$f" "$d/$f"
     done
-    (cd "$d" && python3 -B -m unittest -v test_archive_sfx_web_candidate)
+    (cd "$d" && python3 -B -m unittest -v test_archive_sfx_web_candidate test_patch_studio_sfx_overlay)
     for f in shared_audio_pages_gate.sh sfx_a06_m04_pages_gate.sh sfx_composed_private_gate.sh check_a04_reconciled_audio_web.cjs studio_sfx_web_worklet.cjs studio_sfx_web_probe.cjs check_a08_shared_webgl.cjs; do
       cp "$src/tools/$f" "$d/"
       cmp "$src/tools/$f" "$d/$f"
@@ -62,6 +62,8 @@ case "${1:-}" in
     (cd "$d" && sha256sum -c SHA256SUMS)
     python3 "$d/patch_studio_sfx_overlay.py" --base scripts/ui/UnitArtStudioWeb.gd --source "$d/source-inspector.gd"
     grep -Fq "func _sfx_preview_pause()" scripts/ui/UnitArtStudioWeb.gd
+    test "$(grep -Fc 'visibility_changed.connect(_sfx_preview_visibility_changed)' scripts/ui/UnitArtStudioWeb.gd)" = 1
+    test "$(grep -Fc 'func _sfx_preview_visibility_changed() -> void:' scripts/ui/UnitArtStudioWeb.gd)" = 1
     grep -Fq "_sfx_preview_tick(ratio)" scripts/ui/UnitArtStudioWeb.gd
     ;;
   native)
@@ -71,6 +73,7 @@ case "${1:-}" in
     sha256sum -c /tmp/tarvoka-sfx-evidence/naval-pause-test.sha256
     cmp /tmp/test_sfx_shared_naval_studio.gd tests/test_sfx_shared_naval_studio.gd
     grep -Fx 'Shared Studio unavailable preview: 9 checks, zero failures' /tmp/studio-pages-sfx-shared_naval.log
+    grep -Fx 'Shared Studio hidden preview: 9 checks, zero failures' /tmp/studio-pages-sfx-shared_naval.log
     # Require the actual assembled host test with audio, not only visual proof.
     sha256sum -c /tmp/tarvoka-sfx-evidence/source-sha256.txt
     grep -Fx 'PASS M08 SHARED AUDIO: exact motor continuity, native tabs and role retirement, desktop/mobile, owner cleanup' build/qa/m08-shared/native.log
