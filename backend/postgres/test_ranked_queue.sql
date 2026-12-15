@@ -57,6 +57,7 @@ BEGIN
        OR NOT EXISTS(SELECT 1 FROM tarvoka_online.match_turn_clocks WHERE match_id=m AND turn_seconds=172800)
        OR (SELECT count(*) FROM tarvoka_online.ranked_tickets WHERE match_id=m)<>2
        OR tarvoka_online.ranked_queue_context(a,'queue-v1')->'ticket'->>'match_id'<>m::text
+       OR tarvoka_online.ranked_queue_context(a,'queue-v1')->>'can_enqueue'<>'false'
        OR tarvoka_online.enqueue_ranked(y,b,'queue-v1','queue_qa','plain',172800,snap) IS DISTINCT FROM other_
        OR tarvoka_online.cancel_ranked_ticket(y,b,'queue-v1') IS DISTINCT FROM other_
     THEN RAISE EXCEPTION 'atomic pair, clock or receipt'; END IF;
