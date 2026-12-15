@@ -1,0 +1,55 @@
+name: TARVOKA private service sound audition QA
+on:
+  push:
+    branches: [audio/ost43-integration-review-20261215]
+    paths: ['.github/workflows/sfx-service-candidates.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reproduce exact candidate files
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node tools/audio_candidates/service_v1/test_service_candidates.cjs
+          mkdir -p evidence
+          git rev-parse HEAD > evidence/source-commit.txt
+          sha256sum tools/audio_candidates/service_v1/* scripts/audio/{SfxBankV1,SfxPlayerV1,SfxMixerV1,SfxProfilesV1,AudioDirector,AudioPreferencesV2,SoundtrackCatalog}.gd tests/test_sfx_service_candidates.gd assets/audio/music/estandarte_de_acero_v3.ogg > evidence/source.sha256
+      - name: Prepare minimal actual engine project
+        run: |
+          set -euo pipefail
+          P="$RUNNER_TEMP/service-audio-project"
+          mkdir -p "$P/scripts/audio" "$P/tests" "$P/tools/audio_candidates/service_v1" "$P/assets/audio/music"
+          cp scripts/audio/{SfxBankV1,SfxPlayerV1,SfxMixerV1,SfxProfilesV1,AudioDirector,AudioPreferencesV2,SoundtrackCatalog}.gd "$P/scripts/audio/"
+          cp tests/test_sfx_service_candidates.gd "$P/tests/"
+          cp tools/audio_candidates/service_v1/*.wav "$P/tools/audio_candidates/service_v1/"
+          cp assets/audio/music/estandarte_de_acero_v3.ogg "$P/assets/audio/music/"
+          printf '%s\n' 'config_version=5' '[application]' 'config/name="TARVOKA private service audio QA"' '[rendering]' 'renderer/rendering_method="gl_compatibility"' > "$P/project.godot"
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb libgl1-mesa-dri libxcursor1 libxi6 libxinerama1 libxrandr2 libgl1 libasound2t64
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o "$RUNNER_TEMP/godot-service.zip"
+          unzip -q "$RUNNER_TEMP/godot-service.zip" -d "$RUNNER_TEMP"
+          G="$RUNNER_TEMP/Godot_v4.3-stable_linux.x86_64"
+          "$G" --version | tee evidence/engine-version.txt
+          grep -F '4.3.stable.official.77dcf97d8' evidence/engine-version.txt
+          export XDG_DATA_HOME="$(mktemp -d)" XDG_CONFIG_HOME="$(mktemp -d)" XDG_CACHE_HOME="$(mktemp -d)"
+          "$G" --headless --path "$P" --editor --import --quit 2>&1 | tee evidence/import.log
+          export XDG_DATA_HOME="$(mktemp -d)" XDG_CONFIG_HOME="$(mktemp -d)" XDG_CACHE_HOME="$(mktemp -d)"
+          timeout 120s xvfb-run -a "$G" --path "$P" --rendering-method gl_compatibility --audio-driver Dummy --resolution 640x480 --script res://tests/test_sfx_service_candidates.gd 2>&1 | tee evidence/native.log
+          ! grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed|ObjectDB instances leaked|resources still in use at exit' evidence/{import,native}.log
+          grep -E 'SFX_SERVICE_CANDIDATES checks=[1-9][0-9]* failures=0' evidence/native.log
+          test "$(grep -c '^SFX_SERVICE_CAPTURE ' evidence/native.log)" = 2
+          sha256sum -c evidence/source.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-service-candidates-native
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
