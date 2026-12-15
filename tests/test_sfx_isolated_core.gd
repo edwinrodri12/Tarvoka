@@ -681,9 +681,20 @@ func _check_stream_retirement() -> void:
     check(voice.playing and voice.stream!=null and Mixer.managed_voice_count()==1,"stale handle cannot clear replacement stream")
     audio._retire_finished_voice(voice)
     check(voice.playing and voice.stream!=null,"stale finish callback cannot clear active replacement")
+    var exit_probe:Dictionary={}
+    voice.tree_exiting.connect(func():
+        exit_probe["inside"]=voice.is_inside_tree()
+        exit_probe["accepts"]=Player.tree_accepts_audio(voice)
+        exit_probe["handle"]=audio.play_cue("engine_wheeled",-20.0,-1.0)
+    ,CONNECT_ONE_SHOT)
     audio.remove_child(voice)
+    var during_exit:Dictionary=exit_probe.get("handle",{})
+    check(exit_probe.get("inside",false) and not exit_probe.get("accepts",true),"tree_exiting rejects retiring voice even while inside tree")
+    check(not during_exit.is_empty() and during_exit.get("index")!=first.get("index"),"reentrant request uses another live slot, never the exiting voice")
+    audio.stop_cue(during_exit)
     check(not voice.playing and voice.stream==null and Mixer.managed_voice_count()==0,"child exit releases stream before owner exit")
     audio.add_child(voice)
+    check(Player.tree_accepts_audio(voice),"actual reentry clears retirement marker")
     var shot:Dictionary=audio.play_cue("ui_select",-20.0)
     check(not shot.is_empty(),"reattached slot starts a finite one-shot")
     if voice.has_stream_playback():

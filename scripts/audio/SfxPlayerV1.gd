@@ -6,6 +6,7 @@ const Profiles=preload("res://scripts/audio/SfxProfilesV1.gd")
 const Mixer=preload("res://scripts/audio/SfxMixerV1.gd")
 const MAX_VOICES := 8
 const MAX_PENDING := 24
+const RETIRING_META := &"tarvoka_audio_retiring"
 # Actual playback evidence only; never emitted by the headless no-audio path.
 signal cue_started(cue: String)
 # Accepted request diagnostic also works headless; never means audible output.
@@ -37,6 +38,9 @@ var prewarm_enabled:=true
 var _warm_elapsed:=0.0
 var _warm_queue: Array[String]=[]
 
+func _enter_tree() -> void:
+    remove_meta(RETIRING_META)
+
 func _ready() -> void:
     _local_rng.seed=19731
     _weather_rng.seed=81473
@@ -47,14 +51,16 @@ func _ready() -> void:
         voice.bus=Mixer.SFX
         # Godot 4.3 pauses players at NOTIFICATION_EXIT_TREE. Stop their
         # actual playback first so a removed owner cannot leave paused audio.
-        voice.tree_exiting.connect(_retire_voice.bind(voice))
+        voice.tree_exiting.connect(_retire_child.bind(voice))
+        voice.tree_entered.connect(_activate_child.bind(voice))
         voice.finished.connect(_retire_finished_voice.bind(voice))
         add_child(voice)
         _voices.append(voice)
     _weather=AudioStreamPlayer.new()
     _weather.volume_db=-60.0
     _weather.bus=Mixer.AMBIENCE
-    _weather.tree_exiting.connect(_retire_voice.bind(_weather))
+    _weather.tree_exiting.connect(_retire_child.bind(_weather))
+    _weather.tree_entered.connect(_activate_child.bind(_weather))
     _weather.finished.connect(_retire_finished_voice.bind(_weather))
     add_child(_weather)
     # Bounded opportunistic synthesis: one cached cue per idle interval.
@@ -108,7 +114,7 @@ static func tree_accepts_audio(node: Variant) -> bool:
         return false
     var cursor: Node=node
     while cursor!=null:
-        if cursor.is_queued_for_deletion():
+        if cursor.is_queued_for_deletion() or bool(cursor.get_meta(RETIRING_META,false)):
             return false
         cursor=cursor.get_parent()
     return true
@@ -193,6 +199,17 @@ func play_cue(cue: String, gain: float=-12.0, seconds: float=0.0) -> Dictionary:
     if not voice.playing or int(voice.get_meta("generation",-1))!=generation:
         return {}
     return handle
+
+# Godot 4.3 emits tree_exiting before clearing inside_tree. A later
+# synchronous listener must not restart the very slot being retired.
+func _retire_child(voice: AudioStreamPlayer) -> void:
+    if is_instance_valid(voice):
+        voice.set_meta(RETIRING_META,true)
+        _retire_voice(voice)
+
+func _activate_child(voice: AudioStreamPlayer) -> void:
+    if is_instance_valid(voice):
+        voice.remove_meta(RETIRING_META)
 
 # Stop and release the player's stream BEFORE the child leaves the tree.
 # The bank retains its bounded shared cache; idle slots need no extra refs.
@@ -579,6 +596,7 @@ func stop_all() -> void:
     _weather_mode=""
 
 func _exit_tree() -> void:
+    set_meta(RETIRING_META,true)
     # Child tree_exiting hooks have stopped playbacks before the engine's
     # pause notification. Retire public receipts and remaining stream refs.
     stop_all()

@@ -23,6 +23,9 @@ var _clips: Dictionary={}
 var _paused: bool=false
 var effects_started: int=0
 
+func _enter_tree() -> void:
+    remove_meta(SfxPlayer.RETIRING_META)
+
 func _ready() -> void:
     process_mode=Node.PROCESS_MODE_ALWAYS
     if not Mixer.combined_available_for(self):
@@ -41,7 +44,8 @@ func _ready() -> void:
     music.name="Music"
     music.bus=BUS_MUSIC
     music.volume_db=-3.0
-    music.tree_exiting.connect(_release_stream.bind(music))
+    music.tree_exiting.connect(_retire_child.bind(music))
+    music.tree_entered.connect(_activate_child.bind(music))
     add_child(music)
     for index in range(VOICES):
         var voice:=AudioStreamPlayer.new()
@@ -49,7 +53,8 @@ func _ready() -> void:
         voice.bus=BUS_EFFECTS
         voice.max_polyphony=1
         voice.volume_db=-6.0
-        voice.tree_exiting.connect(_release_stream.bind(voice))
+        voice.tree_exiting.connect(_retire_child.bind(voice))
+        voice.tree_entered.connect(_activate_child.bind(voice))
         voice.finished.connect(_release_finished_stream.bind(voice))
         add_child(voice)
         effects.append(voice)
@@ -142,6 +147,15 @@ func play_effect(cue: String) -> bool:
             return true
     return false
 
+func _retire_child(voice: AudioStreamPlayer) -> void:
+    if is_instance_valid(voice):
+        voice.set_meta(SfxPlayer.RETIRING_META,true)
+        _release_stream(voice)
+
+func _activate_child(voice: AudioStreamPlayer) -> void:
+    if is_instance_valid(voice):
+        voice.remove_meta(SfxPlayer.RETIRING_META)
+
 # Release per-player references while the scene tree is still live.
 # The director's clip cache is independent and is cleared on owner exit.
 func _release_stream(voice: AudioStreamPlayer) -> void:
@@ -171,6 +185,7 @@ func _notification(what: int) -> void:
         set_suspended(false)
 
 func _exit_tree() -> void:
+    set_meta(SfxPlayer.RETIRING_META,true)
     _release_stream(music)
     _stop_effects()
     _clips.clear()

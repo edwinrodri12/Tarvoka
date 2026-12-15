@@ -165,8 +165,13 @@ func _run() -> void:
         owner.free()
         quit(1)
         return
+    var exit_probe:Dictionary={}
+    detached.music.tree_exiting.connect(func():
+        exit_probe["inside"]=detached.music.is_inside_tree()
+        exit_probe["accepted"]=detached.set_context("battle")
+    ,CONNECT_ONE_SHOT)
     root.remove_child(owner)
-    check(is_instance_valid(detached) and not detached.is_inside_tree() and not detached.music.playing and detached.music.stream==null and detached._clips.is_empty() and detached.effects.all(func(voice:AudioStreamPlayer):return not voice.playing and voice.stream==null),"detached director releases every stream and clip cache")
+    check(exit_probe.get("inside",false) and not exit_probe.get("accepted",true) and is_instance_valid(detached) and not detached.is_inside_tree() and not detached.music.playing and detached.music.stream==null and detached._clips.is_empty() and detached.effects.all(func(voice:AudioStreamPlayer):return not voice.playing and voice.stream==null),"music exit callback cannot restart, detached director releases every stream and clip cache")
     check(not detached.set_context("battle") and detached.context=="menu","detached owner rejects new music")
     check(not detached.play_effect("turn"),"detached owner rejects new cue")
     check(not detached.set_preferences(INITIAL),"detached owner rejects preference write")
