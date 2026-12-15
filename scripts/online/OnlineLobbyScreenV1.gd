@@ -286,7 +286,7 @@ func _render() -> void:
     if active and _kind=="rooms":
         var ticket: Dictionary=_session.rooms_ticket()
         var receipt: Dictionary=_session.rooms_receipt()
-        _summary.text="Sin solicitud de sala." if ticket.is_empty() else "Solicitud "+str(ticket.get("id","")).left(8)+": "+str(receipt.get("code","sin confirmar"))
+        _summary.text="Sin solicitud de sala." if ticket.is_empty() else "Solicitud "+str(ticket.get("id","")).left(8)+": "+str({"waiting":"esperando rival","matched":"emparejada","cancelled":"cancelada","expired":"vencida"}.get(receipt.get("code"),"sin confirmar"))
         if receipt.get("code")=="matched": _summary.text+=" · Actualiza la pestaña Partidas para jugar."
     if active and _session.journal_blocked():
         _summary.text+="\nDiario local bloqueado; no se enviarán órdenes nuevas."
@@ -315,7 +315,7 @@ func _actions() -> void:
     var ticket: Dictionary=_session.rooms_ticket() if active else {}
     _room_new.disabled=not ready or room_pending or _template.selected<0
     _room_quick.disabled=_room_new.disabled
-    _room_status.disabled=not ready or ticket.is_empty()
+    _room_status.disabled=not ready or not ticket.has("template")
     _room_cancel.disabled=not ready or not room_pending
     _room_retry.disabled=not ready or not room_pending or not ticket.has("template")
     if _kind=="rooms" and room_pending: _act.disabled=true
