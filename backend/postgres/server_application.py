@@ -34,7 +34,7 @@ CORE_FUNCTIONS = (
 )
 ROOM_FUNCTIONS = (
     "create_public_ticket(uuid,uuid,text,text,text,text)", "act_public_ticket(uuid,uuid,text,text)",
-    "list_public_rooms(uuid,text,uuid)",
+    "list_public_rooms(uuid,text,uuid)", "recover_public_ticket(uuid,text)",
 )
 WORKSHOP_FUNCTIONS = (
     'submit_workshop_map(uuid,uuid,text,text,text)', 'get_workshop_submission(uuid,uuid)',
