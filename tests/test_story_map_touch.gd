@@ -2,6 +2,7 @@ extends SceneTree
 
 const Map = preload("res://scripts/ui/StoryCampaignMap.gd")
 const Menu = preload("res://scripts/ui/StoryChapterMenu.gd")
+const Catalog = preload("res://scripts/core/CampaignScenarioCatalog.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 var failures := 0
 
@@ -55,6 +56,21 @@ func _run() -> void:
             await process_frame
         _check(menu._dossier.scroll_vertical==0,"stale dossier position")
         _check(not menu._objective.text.is_empty() and menu._dossier.get_global_rect().encloses(menu._objective.get_global_rect()) and menu._objective.get_index()==1,"objective not first")
+    # The locked dossier is still informative; inspect every chapter without
+    # modifying saves or bypassing its launch gate.
+    for number in range(1,51):
+        menu.focus_chapter(number)
+        await process_frame
+        _check(not menu._objective.text.strip_edges().is_empty(),"missing objective C%02d" % number)
+        _check(not menu._briefing.text.strip_edges().is_empty(),"missing briefing C%02d" % number)
+        _check(not menu._objective.text.contains("estará disponible"),"placeholder C%02d" % number)
+        if number >= 14:
+            var scenario: Dictionary = Catalog.entry(number)
+            _check(menu._objective.text.begins_with(str(scenario.get("objective",""))),"catalog objective C%02d" % number)
+        if number >= 30:
+            var definition: Dictionary = Catalog.OPERATIONS[number].definition()
+            var limit: int = int(definition["limit"])
+            _check(limit > 0 and menu._objective.text.contains("Plazo máximo: %d rondas." % limit),"deadline C%02d" % number)
     menu.free()
     await process_frame
     if failures==0:
