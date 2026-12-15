@@ -25,14 +25,18 @@ func _sync_processing()->void:
 static func public_cell(scene: Node3D, cell: Variant) -> bool:
     if not is_instance_valid(scene) or not bool(scene.get_meta("visual_only",false)) or not cell is Vector2i:
         return false
-    var cells: Dictionary = scene.get_meta("public_cells",{})
-    var tile: Dictionary = cells.get(cell,{})
-    return bool(tile.get("seen",false)) and bool(tile.get("visible",false))
+    var cells:Variant=scene.get_meta("public_cells",{})
+    if not cells is Dictionary:
+        return false
+    var tile:Variant=cells.get(cell,{})
+    return tile is Dictionary and tile.get("seen",false)==true and tile.get("visible",false)==true
 
 static func public_actor(scene: Node3D, id: String) -> Node3D:
-    if not is_instance_valid(scene) or id.is_empty():
+    if not is_instance_valid(scene) or id.is_empty() or id.contains("/") or id.contains(":") or id.contains("@"):
         return null
     var actor := scene.get_node_or_null(NodePath("Unidad3D_"+id)) as Node3D
+    if actor!=null and (actor.get_parent()!=scene or str(actor.name)!="Unidad3D_"+id):
+        return null
     if not Art.has_model(actor) or actor.is_queued_for_deletion() or not actor.visible or not public_cell(scene,actor.get_meta("cell",null)):
         return null
     return actor
@@ -233,7 +237,10 @@ func play(action:Dictionary)->bool:
     var stage:int=int(actor.get_meta("a03_stage",4))
     if stage<0 or stage>=4:
         return false
-    var end:Vector3=actor.get_meta("a03_rest_position",actor.position)
+    var rest:Variant=actor.get_meta("a03_rest_position",actor.position)
+    if not rest is Vector3 or not rest.is_finite():
+        return false
+    var end:Vector3=rest
     var start:Vector3=end
     if kind=="move" and action.get("translate",false):
         var origin:Variant=action.get("origin")
@@ -246,7 +253,7 @@ func play(action:Dictionary)->bool:
                 start=origin_position
     if kind=="move" and action.get("observed",false) and start==end:
         return false
-    # An observed movement must remain public at BOTH endpoints throughout
+    # Any translated movement must remain public at BOTH endpoints throughout
     # playback, including a visibility update without rebuilding the scene.
     var public_origin:Variant=action.get("origin") if kind=="move" and start!=end else null
     _effects.append({"actor":actor,"kind":kind,"stage":stage,"elapsed":0.0,"duration":0.80 if kind=="move" else 0.55,"start":start,"end":end,"cell":action["cell"],"public_origin":public_origin,"shown":false})
@@ -260,7 +267,7 @@ func play_wreck(entry:Dictionary)->bool:
         return false
     var actor:=reference as Node3D
     var id:String=str(entry.get("id",""))
-    if not Art.has_model(actor) or actor.is_queued_for_deletion() or actor.get_parent()!=null or id.is_empty() or str(actor.name)!="Unidad3D_"+id:
+    if not Art.has_model(actor) or actor.is_queued_for_deletion() or actor.get_parent()!=null or id.is_empty() or id.contains("/") or id.contains(":") or id.contains("@") or str(actor.name)!="Unidad3D_"+id:
         return false
     if scene.get_meta("viewer",-1)!=entry.get("viewer",-2) or actor.get_meta("faction",-1)!=entry.get("faction",-2) or actor.get_meta("cell",null)!=entry.get("cell") or not public_cell(scene,entry.get("cell")):
         return false
