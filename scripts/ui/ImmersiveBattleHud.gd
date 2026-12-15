@@ -477,7 +477,8 @@ func _is_measured_input_control(control: Control) -> bool:
     # Keep the historic 2D geometry contract; 3D receipts represent actionable input only.
     if not safe_geometry_is_3d:
         return true
-    return control is BaseButton and not control.disabled and control.mouse_filter != Control.MOUSE_FILTER_IGNORE
+    var button := control as BaseButton
+    return is_instance_valid(button) and not button.disabled and button.mouse_filter != Control.MOUSE_FILTER_IGNORE
 
 func _safe_geometry_payload(raw: String, logical: Rect2, safe: Rect2) -> Dictionary:
     # Actual visible Controls; the receipt is read-only, no gameplay authority.

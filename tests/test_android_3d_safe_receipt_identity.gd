@@ -38,6 +38,10 @@ func _run() -> void:
     await _settle()
     var view: Control = screen.battle_3d_view
     assert(view.visible and view._live_board==screen.board)
+    screen.board.ai_enabled = false
+    screen.board.autosave_enabled = false
+    screen.board.cancel_selection()
+    await _settle()
     assert(view.immersive_hud._safe_geometry_tag()=="TARVOKA_SAFE_HUD_3D")
     assert(view.immersive_hud.apply_safe_viewport_rect(safe))
     await _settle()
