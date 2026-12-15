@@ -98,6 +98,20 @@ func _run() -> void:
         await _frame(viewport,screen,dims,"briefing")
         screen.begin_button.pressed.emit()
         await _frame(viewport,screen,dims,"initial")
+        # Exercise the same native mission presentation, retaining the 2D
+        # screenshot and original checkpoint as independent regressions.
+        var frozen: Dictionary = screen.mission.duplicate(true)
+        screen.board.use_native_3d = true
+        screen.board._sync_native()
+        var native: Control = screen.board.native_board
+        assert(native.visible and native.mission_props.get_meta("mission_prop_count")==screen.view["obstructions"].size()+2)
+        for prop in native.mission_props.get_children():
+            if prop.has_meta("mission_prop_kind"):
+                assert(prop.get_meta("visual_only") and not prop.has_meta("faction"))
+                assert(not prop.find_children("*","MeshInstance3D",true,false).is_empty())
+        assert(screen.mission==frozen and Store.load(PATH)==frozen)
+        screen.board.use_native_3d = false
+        screen.board._sync_native()
         _move(screen,Vector2i(5,2),M.POSTS["north"])
         _capture(screen,M.POSTS["north"])
         _move(screen,Vector2i(5,6),M.POSTS["south"])
@@ -113,7 +127,20 @@ func _run() -> void:
         _move(screen,Vector2i(2,5),Vector2i(3,6))
         _stage_escort(screen,0,Vector2i(3,2),Vector2i(2,3))
         await _frame(viewport,screen,dims,"escort_staged")
+        screen.board.use_native_3d = true
+        screen.board._sync_native()
         screen.confirm_button.pressed.emit()
+        var escorted: Node3D = null
+        for prop in screen.board.native_board.mission_props.get_children():
+            if prop.get_meta("mission_prop_id","")==Civil.IDS[0]:
+                escorted = prop as Node3D
+        assert(escorted!=null and escorted.get_meta("mission_prop_cell")==screen.mission["groups"][0]["pos"])
+        assert(escorted.get_meta("mission_motion_active",false))
+        await create_timer(0.45).timeout
+        assert(not escorted.get_meta("mission_motion_active",true))
+        assert(Store.load(PATH)==screen.mission)
+        screen.board.use_native_3d = false
+        screen.board._sync_native()
         _escort(screen,1,Vector2i(3,6),Vector2i(2,5))
         screen.end_button.pressed.emit()
         _move(screen,Vector2i(3,2),Vector2i(2,2))

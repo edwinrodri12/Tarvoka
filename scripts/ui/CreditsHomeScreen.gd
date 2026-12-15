@@ -1,6 +1,8 @@
 extends PanelContainer
 class_name TarvokaCreditsHomeScreen
 
+const SafeMenuExtent = preload("res://scripts/ui/MenuSafeLayout.gd")
+
 signal close_requested
 
 # Read-only official credits and project information. This screen does not
@@ -8,6 +10,7 @@ signal close_requested
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Backdrop = preload("res://scripts/ui/GameUiBackdrop.gd")
+const EngineNotices = preload("res://scripts/ui/EngineLegalNotices.gd")
 
 const TABS := ["PROYECTO","FACCIONES","TECNOLOGÍA","AVISOS"]
 const SECTION_TITLES := [
@@ -36,6 +39,13 @@ var facts: GridContainer
 var fact_titles: Array[Label] = []
 var fact_values: Array[Label] = []
 var legal_note: Label
+var notices_button: Button
+var notices_panel: VBoxContainer
+var notices_category: OptionButton
+var notices_page: OptionButton
+var notices_text: Label
+var notices_groups: Array = []
+var notices_scroll: ScrollContainer
 var content_rail: BoxContainer
 var back_button: Button
 var done_button: Button
@@ -101,6 +111,7 @@ func _ready() -> void:
     content_rail.add_child(left_panel)
     var scroll := ScrollContainer.new()
     scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+    notices_scroll = scroll
     scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
     left_panel.add_child(scroll)
     var text_column := VBoxContainer.new()
@@ -128,6 +139,7 @@ func _ready() -> void:
         fact_titles.append(_text(data,"",11,Chrome.MUTED))
         fact_values.append(_text(data,"",15,Chrome.GOLD))
     legal_note = _text(text_column,"",13,Chrome.MUTED)
+    _build_engine_notices(text_column)
 
     var right_panel := PanelContainer.new()
     right_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -214,6 +226,88 @@ func _text(parent: Node, value: String, pts: int, tint: Color) -> Label:
     parent.add_child(label)
     return label
 
+func _build_engine_notices(parent: VBoxContainer) -> void:
+    notices_button = Button.new()
+    notices_button.name = "EngineNoticesButton"
+    notices_button.text = "VER LICENCIAS DEL MOTOR"
+    notices_button.custom_minimum_size.y = 44
+    notices_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    notices_button.pressed.connect(_toggle_engine_notices)
+    Chrome.emphasize(notices_button,"secondary")
+    parent.add_child(notices_button)
+    notices_panel = VBoxContainer.new()
+    notices_panel.name = "EngineNoticesPanel"
+    notices_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    notices_panel.add_theme_constant_override("separation",7)
+    parent.add_child(notices_panel)
+    _text(notices_panel,"Avisos originales del motor instalado. No constituyen las licencias del arte de TARVOKA.",12,Chrome.MUTED)
+    notices_category = OptionButton.new()
+    notices_category.name = "EngineNoticeCategory"
+    notices_category.fit_to_longest_item = false
+    notices_category.clip_text = true
+    notices_category.custom_minimum_size.y = 44
+    notices_category.add_item("Licencia de Godot")
+    notices_category.add_item("Componentes y titulares")
+    notices_category.add_item("Textos de terceros")
+    notices_panel.add_child(notices_category)
+    notices_category.item_selected.connect(_select_notice_category)
+    notices_page = OptionButton.new()
+    notices_page.name = "EngineNoticePage"
+    notices_page.fit_to_longest_item = false
+    notices_page.clip_text = true
+    notices_page.custom_minimum_size.y = 44
+    notices_panel.add_child(notices_page)
+    notices_page.item_selected.connect(_select_notice_page)
+    notices_text = _text(notices_panel,"",14,Chrome.TEXT)
+    notices_text.name = "EngineNoticeText"
+    notices_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    notices_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    notices_panel.hide()
+    notices_button.hide()
+
+func _close_engine_notices() -> void:
+    notices_panel.hide()
+    notices_text.text = ""
+    notices_button.text = "VER LICENCIAS DEL MOTOR"
+
+func _toggle_engine_notices() -> void:
+    if selected_tab != 3:
+        return
+    if notices_panel.visible:
+        _close_engine_notices()
+        return
+    if notices_groups.is_empty():
+        notices_groups = EngineNotices.from_engine()
+    notices_panel.show()
+    notices_button.text = "OCULTAR LICENCIAS DEL MOTOR"
+    notices_category.select(0)
+    _select_notice_category(0)
+
+func _select_notice_category(index: int) -> void:
+    if index < 0 or index >= notices_groups.size():
+        return
+    notices_category.select(index)
+    notices_page.clear()
+    var pages: Array = notices_groups[index]
+    for page: Dictionary in pages:
+        notices_page.add_item(str(page["title"]))
+    notices_page.disabled = pages.size() <= 1
+    if pages.is_empty():
+        notices_text.text = "No hay avisos disponibles en esta compilación."
+        return
+    notices_page.select(0)
+    _select_notice_page(0)
+
+func _select_notice_page(index: int) -> void:
+    var group: int = notices_category.selected
+    if group < 0 or group >= notices_groups.size():
+        return
+    var pages: Array = notices_groups[group]
+    if index < 0 or index >= pages.size():
+        return
+    notices_page.select(index)
+    notices_text.text = str(pages[index]["body"])
+
 func open_for() -> void:
     _change_tab(0)
     show()
@@ -229,6 +323,9 @@ func _change_tab(index: int) -> void:
     if index < 0 or index >= TABS.size():
         return
     selected_tab = index
+    _close_engine_notices()
+    notices_button.visible = index == 3
+    notices_scroll.set_deferred("scroll_vertical",0)
     for n in range(category_buttons.size()):
         Chrome.emphasize(category_buttons[n],"primary" if index == n else "secondary")
     section_tag.text = "%02d / %s" % [index+1,TABS[index]]
@@ -242,7 +339,7 @@ func _change_tab(index: int) -> void:
                 ["ESTADO","EN DESARROLLO"],
                 ["CAMPAÑA","LA RED DE MERIDIAN"],
                 ["FORMATO","POR TURNOS"]]
-            legal_note.text = "Los créditos individuales y el estudio definitivo todavía deben confirmarse. No se atribuye trabajo a personas ficticias."
+            legal_note.text = "Banda sonora de TARVOKA: música original compuesta para su universo, con arreglos de facción, campaña y combate. Los créditos individuales y el estudio definitivo todavía deben confirmarse."
         1:
             pairs = [
                 ["FACCIONES","8 OFICIALES"],
@@ -261,9 +358,9 @@ func _change_tab(index: int) -> void:
             pairs = [
                 ["AUTORES","POR CONFIRMAR"],
                 ["ESTUDIO","POR DEFINIR"],
-                ["LICENCIAS","EN REVISIÓN"],
+                ["LICENCIAS","MOTOR DISPONIBLE"],
                 ["ONLINE","FUTURO"]]
-            legal_note.text = "Este menú no afirma que nombres, logotipos, personajes o derechos estén registrados."
+            legal_note.text = "Consulta los avisos originales del motor sin conexión. La autoría y las licencias propias y de recursos de TARVOKA siguen en revisión; no se afirma ningún registro de derechos."
     for i in range(4):
         fact_titles[i].text = str(pairs[i][0])
         fact_values[i].text = str(pairs[i][1])
@@ -284,7 +381,7 @@ func _change_tab(index: int) -> void:
             "primary" if index == 1 and n == selected_faction else "secondary")
 
 func _reflow() -> void:
-    reflow_for_size(get_viewport_rect().size)
+    reflow_for_size(SafeMenuExtent.extent(self))
 
 func reflow_for_size(viewport: Vector2) -> void:
     if content_rail == null:
@@ -298,6 +395,10 @@ func reflow_for_size(viewport: Vector2) -> void:
     section_label.add_theme_font_size_override("font_size",18 if compact_landscape else 25)
     section_description.add_theme_font_size_override("font_size",11 if compact_landscape else 15)
     legal_note.add_theme_font_size_override("font_size",10 if compact_landscape else 13)
+    notices_button.add_theme_font_size_override("font_size",11 if compact_landscape else 15)
+    notices_category.add_theme_font_size_override("font_size",12 if compact_landscape else 15)
+    notices_page.add_theme_font_size_override("font_size",12 if compact_landscape else 15)
+    notices_text.add_theme_font_size_override("font_size",12 if compact_landscape else 14)
     portrait_title.add_theme_font_size_override("font_size",16 if compact_landscape else 18)
     hero_mark.custom_minimum_size = (Vector2(62,65) if compact_landscape else Vector2(125,125))
     hero_headline.add_theme_font_size_override("font_size",17 if compact_landscape else 26)

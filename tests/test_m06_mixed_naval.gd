@@ -113,6 +113,8 @@ func _run()->void:
     board.ai_enabled=false
     board.autosave_enabled=false
     board.require_order_confirmation=true
+    var audio:Node=board.get("_sfx") as Node
+    check(is_instance_valid(audio),"board-owned audio exists")
     var view:Control=View.new()
     root.add_child(view)
     var signals:Array=[]
@@ -194,8 +196,23 @@ func _run()->void:
     else:
         check(false,"receipt file")
     board.disconnect("tactical_action_committed",listener)
-    view.free()
-    board.free()
+    # With live audio added, closing a native viewport must release its
+    # receipts before the engine shuts down. Do not mute the test itself.
+    check(board.get("_sfx_3d_owner")==null,"audio view owner retired")
+    check(board.get("_sfx_3d_receipts").is_empty(),"no queued view audio")
+    if is_instance_valid(audio):
+        check(audio.get("_pending").is_empty(),"no delayed combat audio")
+        for voice in audio.get("_voices"):
+            check(not voice.playing and voice.stream==null,"closed view releases voice and stream")
+        audio.stop_all()
+        # Allow the audio server to retire playback references while the
+        # SceneTree is still alive; immediate quit used to leak resources.
+        await create_timer(0.35,true,false,true).timeout
+    view.queue_free()
+    board.queue_free()
+    await process_frame
+    await process_frame
+    check(not is_instance_valid(view) and not is_instance_valid(board) and not is_instance_valid(audio),"all test scene/audio owners freed")
     if failures==0:
         print("PASS MIXED NAVAL: M02/M06 real orders, independent controllers, fog, wreck ownership and cleanup")
     quit(0 if failures==0 else 1)

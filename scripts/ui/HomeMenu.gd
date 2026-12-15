@@ -1,6 +1,8 @@
 extends PanelContainer
 class_name TarvokaHomeMenu
 
+const SafeMenuExtent = preload("res://scripts/ui/MenuSafeLayout.gd")
+
 signal continue_requested
 signal story_requested
 signal skirmish_requested
@@ -334,7 +336,7 @@ func _menu_option(title_text: String, caption: String, index: String,
 func _reflow() -> void:
     if content_rail == null:
         return
-    var bounds := get_viewport_rect().size
+    var bounds: Vector2 = SafeMenuExtent.extent(self)
     var vertical: bool = bounds.y > bounds.x
     content_rail.vertical = vertical
     var small: bool = bounds.y <= 760.0
@@ -346,6 +348,16 @@ func _reflow() -> void:
     faction_showcase.visible = not vertical
     _hero_subtitle.visible = bounds.y > 600.0
     home_scroll.custom_minimum_size.x = 280 if vertical else 310
+
+func is_exit_confirmation_open() -> bool:
+    return is_instance_valid(_exit_dialog) and _exit_dialog.visible
+
+func request_system_back() -> void:
+    if is_exit_confirmation_open():
+        _exit_dialog.hide()
+        _cancel_exit()
+    elif is_visible_in_tree():
+        _ask_exit()
 
 func _ask_exit() -> void:
     if not is_visible_in_tree() or _exit_dialog.visible:

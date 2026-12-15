@@ -1,6 +1,8 @@
 extends PanelContainer
 class_name TarvokaSavedMatchesMenu
 
+const SafeMenuExtent = preload("res://scripts/ui/MenuSafeLayout.gd")
+
 signal back_requested
 signal load_requested(path: String)
 
@@ -138,7 +140,7 @@ func _ready() -> void:
     hide()
 
 func _reflow() -> void:
-    reflow_for_size(get_viewport_rect().size)
+    reflow_for_size(SafeMenuExtent.extent(self))
 
 func reflow_for_size(viewport: Vector2) -> void:
     if slot_cards == null:
@@ -349,6 +351,15 @@ func _clear_pending() -> void:
     _pending_path = ""
     if confirmation_panel != null:
         confirmation_panel.hide()
+
+# Keep the load confirmation's own cancellation and status logic.
+func request_system_back() -> void:
+    if not is_visible_in_tree():
+        return
+    if confirmation_panel.visible:
+        _cancel_loading()
+    else:
+        back_requested.emit()
 
 func _cancel_loading() -> void:
     _clear_pending()

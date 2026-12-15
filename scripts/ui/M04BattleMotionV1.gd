@@ -4,6 +4,7 @@ class_name TarvokaM04BattleMotionV1
 # Presentation only. Receipts must be validated against a committed order
 # before calling these methods. The current scene is the only actor source.
 const Art=preload("res://scripts/ui/M04FrigateV1.gd")
+const SfxLease=preload("res://scripts/audio/SfxNativeLeaseV1.gd")
 const MOVE_TIME:=.85
 const HIT_TIME:=.65
 const RETIRE_TIME:=1.70
@@ -33,6 +34,15 @@ static func visible_water(scene:Node3D,cell:Variant)->bool:
     var tile:Dictionary=cells.get(cell,{})
     return tile.get("kind")=="water" and tile.get("seen")==true and tile.get("visible")==true
 
+static func _released_art(scene:Node3D,model:Node3D)->bool:
+    var lod:int=int(model.get_meta("m04_lod",-1))
+    var revision:String=str(model.get_meta("m04_art_revision",""))
+    if lod in [6,8]:
+        return revision==Art.REVISION
+    # Full art is accepted ONLY from the actual high-quality battle factory,
+    # not from detached Studio inspection or mismatched revision metadata.
+    return lod==13 and revision==Art.INSPECTION_REVISION and bool(scene.get_meta("render_stats",{}).get("high_quality",false)) and bool(model.get_meta("tarvoka_high_quality_requested",false))
+
 static func public_model(scene:Node3D,id:String)->Node3D:
     if not is_instance_valid(scene) or id.is_empty():
         return null
@@ -41,7 +51,7 @@ static func public_model(scene:Node3D,id:String)->Node3D:
         if not child is Node3D or str(child.name)!="Unidad3D_"+id:
             continue
         var model:Node3D=child
-        if model.is_queued_for_deletion() or not model.visible or model.get_meta("faction",-1) not in [0,1] or model.get_meta("tarvoka_m04_game_role","")!="frigate" or model.get_meta("m04_art_revision","")!="1.2" or model.get_meta("m04_lod",-1) not in [6,8] or model.get_meta("m04_damage",-1) not in [0,1,2,3] or not model.has_meta("cell") or not visible_water(scene,model.get_meta("cell")):
+        if model.is_queued_for_deletion() or not model.visible or model.get_meta("faction",-1) not in [0,1] or model.get_meta("tarvoka_m04_game_role","")!="frigate" or not _released_art(scene,model) or model.get_meta("m04_damage",-1) not in [0,1,2,3] or not model.has_meta("cell") or not visible_water(scene,model.get_meta("cell")):
             return null
         for p in ["Buque","Buque/Impact","Buque/Sensor","Buque/Damage/Smoke","Buque/Damage/Flame","Wake"]:
             if not model.get_node_or_null(p) is Node3D:
@@ -136,10 +146,34 @@ func _stop_fire(id:String)->void:
         flash.free()
     _fires.erase(id)
 
+func bind_confirmed_move_sfx(id:String,audio:Node,owner:Control)->void:
+    if not _active.has(id):return
+    var e:Dictionary=_active[id]
+    if e["kind"]!="move" or e.has("sfx") or float(e["elapsed"])!=0.0 or public_model(_scene(),id)!=e["model"]:return
+    var lease:=SfxLease.new()
+    if lease.bind(audio,owner):e["sfx"]=lease
+
+func bind_confirmed_hit_sfx(id:String,audio:Node,owner:Control,cue:String)->void:
+    if not _active.has(id) or cue.is_empty():return
+    var e:Dictionary=_active[id]
+    if e["kind"]!="hit" or e.has("sfx") or float(e["elapsed"])!=0.0 or public_model(_scene(),id)!=e["model"]:return
+    var lease:=SfxLease.new()
+    if lease.bind(audio,owner):
+        e["sfx"]=lease
+        e["cue"]=cue
+
+func bind_confirmed_wreck_sfx(model:Node3D,audio:Node,owner:Control)->void:
+    for e in _retired:
+        if e["model"]==model and float(e["elapsed"])==0.0 and not e.has("sfx") and _owned(model) and visible_water(_scene(),e["cell"]):
+            var lease:=SfxLease.new()
+            if lease.bind(audio,owner):e["sfx"]=lease
+            return
+
 func _stop(id:String)->void:
     if not _active.has(id):
         return
     var e:Dictionary=_active[id]
+    SfxLease.cancel_record(e)
     if _owned(e["model"]):
         var model:Node3D=e["model"]
         if e["kind"]=="move":
@@ -199,7 +233,9 @@ func adopt_retired(entry:Dictionary)->bool:
     scene.add_child(model)
     var elapsed:float=float(entry.get("elapsed",0.0))
     _sink(model,elapsed/RETIRE_TIME)
-    _retired.append({"model":model,"id":id,"cell":cell,"faction":entry["faction"],"viewer":entry["viewer"],"elapsed":elapsed})
+    var adopted:Dictionary={"model":model,"id":id,"cell":cell,"faction":entry["faction"],"viewer":entry["viewer"],"elapsed":elapsed}
+    if entry.has("sfx"):adopted["sfx"]=entry["sfx"]
+    _retired.append(adopted)
     _refresh()
     return true
 
@@ -210,11 +246,13 @@ func take_retired_for_refresh()->Array[Dictionary]:
     for e in _retired:
         var model:Variant=e["model"]
         if not _owned(model):
+            SfxLease.cancel_record(e)
             continue
         _scene().remove_child(model)
         if visible_water(_scene(),e["cell"]):
             result.append(e.duplicate())
         else:
+            SfxLease.cancel_record(e)
             model.free()
     _retired.clear()
     _refresh()
@@ -227,6 +265,7 @@ func cancel_all()->void:
         _stop_fire(id)
     _ambient.clear()
     for entry in _retired:
+        SfxLease.cancel_record(entry)
         if _owned(entry["model"]):
             entry["model"].queue_free()
     _retired.clear()
@@ -263,8 +302,15 @@ func _process(delta:float)->void:
             model.position=e["start"].lerp(e["end"],smoothstep(0.0,1.0,t))
             Art.animate_motion(model,t*TAU,true)
             Art.animate(model,t*TAU)
+            if e.has("sfx"):
+                if not bool(e.get("sfx_started",false)) and t<1.0:
+                    e["sfx_started"]=true
+                    e["sfx"].loop("ship_heavy",-20.0,MOVE_TIME-elapsed)
+                e["sfx"].live()
         else:
             Art.animate_impact(model,t,e["heavy"])
+            if e.has("sfx") and t<1.0 and (model.get_node("Buque/Impact") as Node3D).is_visible_in_tree():
+                e["sfx"].once_at(t,0.0001,str(e["cue"]),-13.0)
         if t>=1.0:
             _stop(id)
     for id in _fires.keys():
@@ -286,9 +332,11 @@ func _process(delta:float)->void:
         var e:Dictionary=_retired[i]
         var model:Variant=e["model"]
         if not _owned(model):
+            SfxLease.cancel_record(e)
             _retired.remove_at(i)
             continue
         if not visible_water(_scene(),e["cell"]):
+            SfxLease.cancel_record(e)
             model.queue_free()
             _retired.remove_at(i)
             continue
@@ -298,7 +346,11 @@ func _process(delta:float)->void:
         e["elapsed"]=elapsed
         var t:float=elapsed/RETIRE_TIME
         _sink(model,t)
+        if e.has("sfx"):
+            e["sfx"].fire_if_visible(model,NodePath("Buque/Damage/Flame"),maxf(0.0,RETIRE_TIME-elapsed) if t<0.75 else 0.0)
+            e["sfx"].once_at(t,0.24,"sinking_hull",-15.0)
         if t>=1.0:
+            SfxLease.cancel_record(e)
             model.queue_free()
             _retired.remove_at(i)
     _ambient_elapsed=minf(AMBIENT_INTERVAL,_ambient_elapsed+delta)

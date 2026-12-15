@@ -8,6 +8,9 @@ const Mission = preload("res://scripts/core/CampaignMission.gd")
 const Store = preload("res://scripts/core/CampaignStore.gd")
 const Access = preload("res://scripts/core/CampaignAccess.gd")
 const MinimapScript = preload("res://scripts/ui/BattleMinimap.gd")
+const NativeBoard = preload("res://scripts/ui/CampaignNativeBoard3D.gd")
+var native_board: Control
+var use_native_3d := OS.has_feature("mobile")
 
 var checkpoint_path: String = Store.DEFAULT_PATH
 var mission: Dictionary = {}
@@ -54,6 +57,11 @@ func _ready() -> void:
     board.tactical_phase_completed.connect(_on_tactical_phase)
     board_holder.add_child(board)
     board.set_isometric(true)
+    native_board = NativeBoard.new()
+    board.add_child(native_board)
+    native_board.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    native_board.cell_pressed.connect(board.tap_tactical_cell)
+    native_board.hide()
 
     var sidebar := PanelContainer.new()
     sidebar.custom_minimum_size.x = 305
@@ -121,9 +129,15 @@ func _ready() -> void:
     end_button = _button(panel,"Terminar turno",_finish_turn)
     var zoom_row := HBoxContainer.new()
     panel.add_child(zoom_row)
-    _button(zoom_row,"Zoom −",func(): board.change_view_zoom(-1))
-    _button(zoom_row,"Zoom +",func(): board.change_view_zoom(1))
-    _button(zoom_row,"Centrar",func(): board.frame_player_force())
+    _button(zoom_row,"Zoom −",func(): _zoom_campaign(-1))
+    _button(zoom_row,"Zoom +",func(): _zoom_campaign(1))
+    _button(zoom_row,"Centrar",func():
+        board.frame_player_force()
+        if native_board.visible:
+            native_board.frame_map())
+    _button(panel,"3D / 2D",func():
+        use_native_3d = not use_native_3d
+        _sync_native())
     var lower := HBoxContainer.new()
     panel.add_child(lower)
     _button(lower,"Guardar",_save_checkpoint)
@@ -303,6 +317,27 @@ func _process(_delta: float) -> void:
         if minimap != null:
             minimap.queue_redraw()
 
+func _zoom_campaign(direction: int) -> void:
+    if native_board.visible:
+        native_board.set_zoom_factor(native_board.zoom_factor*pow(1.25,direction))
+    else:
+        board.change_view_zoom(direction)
+
+func _sync_native() -> void:
+    if native_board == null:
+        return
+    if not use_native_3d:
+        native_board.hide_board()
+        return
+    var labels: Dictionary = {}
+    for i in range(board.campaign_markers.size()):
+        labels[board.campaign_markers[i]] = "BALIZA %d" % (i+1)
+    var hints: Dictionary = board.legal_action_hints() if not board.selected_id.is_empty() else {}
+    var target: Vector2i = board.pending_order.get("cell",Vector2i(-1,-1))
+    var active: bool = not board.campaign_locked and not bool(board.get("_ai_running")) and int(board.state.get("winner",-1)) == -1 and int(board.state.get("faction",0)) == 0
+    native_board.sync_board(board.state,board.selected_id,target,hints.get("moves",{}),
+        hints.get("attacks",{}),labels,active,0)
+
 func _refresh() -> void:
     if mission.is_empty() or board == null or progress_label == null:
         return
@@ -324,3 +359,4 @@ func _refresh() -> void:
     end_button.disabled = locked or not board.pending_order.is_empty()
     confirm_button.disabled = locked or board.pending_order.is_empty()
     cancel_button.disabled = board.pending_order.is_empty() and board.selected_id.is_empty()
+    _sync_native()

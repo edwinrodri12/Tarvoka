@@ -5,6 +5,17 @@ class_name TarvokaRescueBoard
 # view receives only the C03 mission's detached public projection.
 const SITE_LABELS := {"substation":"S","hospital":"H","archive":"A","evacuation":"E"}
 
+func _native_configuration() -> Dictionary:
+    var labels: Dictionary = {}
+    var props: Array = []
+    for cell in view.get("rubble",[]):
+        _append_label(labels,cell,"ESCOMBROS")
+        props.append({"kind":"rubble","cell":cell})
+    for id in view.get("sites",{}):
+        var done: bool = id in view.get("repaired",[]) or (id=="archive" and view.get("archive_recovered",false)) or (id=="evacuation" and view.get("status")=="completed")
+        _append_label(labels,view["sites"][id],str(id).to_upper()+(" ✓" if done else ""))
+    return {"labels":labels,"faction":4,"props":props}
+
 func _draw() -> void:
     draw_rect(Rect2(Vector2.ZERO,size),Chrome.BACKGROUND)
     if view.is_empty():

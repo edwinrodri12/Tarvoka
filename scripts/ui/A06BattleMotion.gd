@@ -2,6 +2,11 @@ extends Node
 ## Cosmetic playback on the rebuilt, public battle scene. No access to rules,
 ## orders, hidden units, or cargo state. Never plays an attack.
 const Art=preload("res://scripts/ui/A06TransportHelicopterV1.gd")
+const SfxLease=preload("res://scripts/audio/SfxNativeLeaseV1.gd")
+var _move_sfx:=SfxLease.new()
+var _move_sfx_started:bool=false
+var _move_sfx_bound:bool=false
+var _move_origin_cell:Vector2i=Vector2i(-1,-1)
 const MOVE_TIME:float=0.85
 const AMBIENT_INTERVAL:float=0.125
 const FLAG:String="tarvoka_a06_live_action"
@@ -86,6 +91,7 @@ func _start_move(id:String,origin:Vector3,heading:Vector2i)->bool:
     if not Vector2(actor.position.x,actor.position.z).is_equal_approx(Vector2(target)*cell_span):return false
     if origin.distance_to(actor.position)<0.005:return false
     _actor=actor
+    _move_origin_cell=start
     _origin=origin
     _destination=actor.position
     _rotation=actor.rotation
@@ -97,7 +103,45 @@ func _start_move(id:String,origin:Vector3,heading:Vector2i)->bool:
     _refresh()
     return true
 
+# Only a confirmed public receipt can bind the board-owned player.
+func bind_confirmed_move_sfx(id:String,audio:Node,owner:Control)->void:
+    if active() and _elapsed==0.0 and not _move_sfx_bound and _public(id)==_actor and _visible_cell(_move_origin_cell):
+        # Never rebind a claimed action after mute or a repeated callback.
+        _move_sfx_bound=true
+        _move_sfx_started=false
+        _move_sfx.bind(audio,owner)
+
+func bind_confirmed_hit_sfx(id:String,audio:Node,owner:Control,cue:String)->void:
+    if not _hits.has(id) or cue.is_empty():
+        return
+    var entry:Dictionary=_hits[id]
+    if entry.has("sfx") or float(entry["phase"])!=0.0 or _public(id)!=entry["model"]:
+        return
+    var lease:=SfxLease.new()
+    if lease.bind(audio,owner):
+        entry["sfx"]=lease
+        entry["cue"]=cue
+
+func bind_confirmed_wreck_sfx(model:Node3D,audio:Node,owner:Control)->void:
+    for entry in _wrecks:
+        if entry["model"]==model and float(entry["elapsed"])==0.0 and not entry.has("sfx") and is_instance_valid(model) and model.get_parent()==get_parent() and _visible_cell(entry["cell"]):
+            var lease:=SfxLease.new()
+            if lease.bind(audio,owner):
+                entry["sfx"]=lease
+            return
+
+func _exit_tree()->void:
+    _move_sfx.cancel()
+    for entry in _hits.values():
+        SfxLease.cancel_record(entry)
+    for entry in _wrecks:
+        SfxLease.cancel_record(entry)
+
 func stop()->void:
+    _move_sfx.cancel()
+    _move_sfx_started=false
+    _move_sfx_bound=false
+    _move_origin_cell=Vector2i(-1,-1)
     if active():
         _actor.position=_destination
         _actor.rotation=_rotation
@@ -109,20 +153,32 @@ func stop()->void:
 
 func advance(delta:float)->void:
     if not is_finite(delta) or delta<0.0:return
-    if active() and _public(str(_actor.name).trim_prefix("Unidad3D_"))!=_actor:
+    # Both endpoints belong to the already confirmed public movement.
+    # Losing the origin must not leave a rotor playing along a hidden route.
+    if active() and (_public(str(_actor.name).trim_prefix("Unidad3D_"))!=_actor or not _visible_cell(_move_origin_cell)):
         stop()
     if active():
         _elapsed=minf(_duration,_elapsed+delta)
         var t:float=_elapsed/_duration
         _actor.position=_origin.lerp(_destination,smoothstep(0.0,1.0,t))
         Art.pose(_actor,"move",t,int(_actor.get_meta("a06_damage",0)))
+        if _move_sfx_bound:
+            if not _move_sfx_started and t>0.0 and t<1.0:
+                _move_sfx_started=true
+                _move_sfx.loop("rotor_heavy",-20.0,_duration-_elapsed)
+            _move_sfx.live()
         if t>=1.0:stop()
     elif _actor!=null:
+        _move_sfx.cancel()
+        _move_sfx_started=false
+        _move_sfx_bound=false
+        _move_origin_cell=Vector2i(-1,-1)
         _actor=null
     for id in _hits.keys():
         var entry:Dictionary=_hits[id]
         var target:=_public(id)
         if target==null or target!=entry["model"]:
+            SfxLease.cancel_record(entry)
             _hits.erase(id)
             continue
         var phase:float=minf(1.0,float(entry["phase"])+delta/HIT_TIME)
@@ -132,17 +188,22 @@ func advance(delta:float)->void:
         Art.pose(target,"impact",phase,int(target.get_meta("a06_damage",0)))
         var flash:=target.get_node("Airframe/Effects/Impact") as Node3D
         flash.scale=Vector3.ONE*(1.0+0.65*sin(PI*phase)) if entry["kind"]=="explosive" else Vector3.ONE
+        if entry.has("sfx") and phase>0.10 and phase<0.75 and flash.is_visible_in_tree():
+            entry["sfx"].once_at(phase,0.1001,str(entry["cue"]),-13.0)
         if phase>=1.0:
             flash.scale=Vector3.ONE
             Art.pose(target,"idle",0.0,int(target.get_meta("a06_damage",0)))
+            SfxLease.cancel_record(entry)
             _hits.erase(id)
     for i in range(_wrecks.size()-1,-1,-1):
         var entry:Dictionary=_wrecks[i]
         var wreck:Node3D=entry["model"]
         if not is_instance_valid(wreck) or wreck.get_parent()!=get_parent():
+            SfxLease.cancel_record(entry)
             _wrecks.remove_at(i)
             continue
         if not _visible_cell(entry["cell"]):
+            SfxLease.cancel_record(entry)
             wreck.queue_free()
             _wrecks.remove_at(i)
             continue
@@ -152,7 +213,11 @@ func advance(delta:float)->void:
         var phase:float=elapsed/CRASH_TIME
         wreck.position=entry["start"]+Vector3(0,-2.30*smoothstep(0.0,1.0,phase),0)
         Art.pose(wreck,"destroy",phase,4)
+        if entry.has("sfx"):
+            entry["sfx"].fire_if_visible(wreck,NodePath("Airframe/Effects/Fire"),maxf(0.0,CRASH_TIME-elapsed))
+            entry["sfx"].once_at(phase,1.0,"airframe_crash",-15.0)
         if phase>=1.0:
+            SfxLease.cancel_record(entry)
             wreck.queue_free()
             _wrecks.remove_at(i)
     _pending+=delta
@@ -196,6 +261,8 @@ func take_defeated(id:String,after:Dictionary)->Dictionary:
         if unit.get("role")!="transport_heli" or not unit.get("hp") is int or unit["hp"]!=0 or unit.get("pos")!=cell or unit.get("faction")!=faction:return {}
     if matches!=1:return {}
     if actor==_actor:stop()
+    if _hits.has(id):
+        SfxLease.cancel_record(_hits[id])
     _hits.erase(id)
     _damaged.erase(actor)
     get_parent().remove_child(actor)
@@ -230,10 +297,14 @@ func take_wrecks_for_refresh()->Array[Dictionary]:
     var result:Array[Dictionary]=[]
     for entry in _wrecks:
         var wreck:Node3D=entry["model"]
-        if not is_instance_valid(wreck) or wreck.get_parent()!=get_parent():continue
+        if not is_instance_valid(wreck) or wreck.get_parent()!=get_parent():
+            SfxLease.cancel_record(entry)
+            continue
         get_parent().remove_child(wreck)
         if _visible_cell(entry["cell"]):result.append(entry.duplicate())
-        else:wreck.free()
+        else:
+            SfxLease.cancel_record(entry)
+            wreck.free()
     _wrecks.clear()
     _refresh()
     return result

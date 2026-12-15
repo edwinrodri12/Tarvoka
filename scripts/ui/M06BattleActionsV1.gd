@@ -1,6 +1,7 @@
 extends Node
 ## M06 visual playback; does not own or mutate battle state.
 const Art = preload("res://scripts/ui/M06SubmarineV1.gd")
+const SfxLease=preload("res://scripts/audio/SfxNativeLeaseV1.gd")
 const CombatActions = preload("res://scripts/core/BattleActions.gd")
 const FLAG := "m06_battle_action"
 const WRECK := "m06_battle_wreck"
@@ -347,6 +348,67 @@ func play_wreck(entry: Dictionary) -> bool:
     set_process(true)
     return true
 
+# Called only after the map accepted the public visual action and the board
+# granted the matching audio receipt. No independent gameplay or audio node.
+func bind_confirmed_sfx(id: String,kind: String,audio: Node,owner: Control) -> void:
+    _bind_action_audio(id,kind,audio,owner,"")
+
+func bind_confirmed_hit_sfx(id: String,audio: Node,owner: Control,cue: String) -> void:
+    _bind_action_audio(id,"impact",audio,owner,cue)
+
+func _bind_action_audio(id: String,kind: String,audio: Node,owner: Control,cue: String) -> void:
+    for entry in _effects:
+        var actor: Variant=entry.get("actor")
+        if entry.get("kind")==kind and is_instance_valid(actor) and str(actor.name)=="Unidad3D_"+id and float(entry["elapsed"])==0.0 and not entry.has("sfx"):
+            var lease:=SfxLease.new()
+            if lease.bind(audio,owner):
+                entry["sfx"]=lease
+                entry["sfx_cue"]=cue
+            return
+
+func bind_confirmed_wreck_sfx(model: Node3D,audio: Node,owner: Control) -> void:
+    for entry in _effects:
+        if entry.get("kind")=="sink" and entry.get("actor")==model and float(entry["elapsed"])==0.0 and not entry.has("sfx"):
+            var lease:=SfxLease.new()
+            if lease.bind(audio,owner):
+                entry["sfx"]=lease
+            return
+
+func _advance_audio(entry: Dictionary,actor: Node3D,phase: float,remaining: float) -> void:
+    if not entry.has("sfx"):
+        return
+    var lease=entry["sfx"]
+    if not actor.is_visible_in_tree():
+        lease.cancel()
+        return
+    if not lease.live():
+        return
+    match str(entry["kind"]):
+        "move":
+            if phase<1.0 and not bool(entry.get("sfx_move_started",false)) and actor.get_node("WaterFX/Wake").is_visible_in_tree():
+                entry["sfx_move_started"]=true
+                lease.loop("submarine",-20.0,remaining)
+        "attack":
+            # Native surface disturbance has a guaranteed visible .30 phase.
+            var flash:=actor.get_node_or_null("WaterFX/Disturbance") as Node3D
+            if flash!=null and flash.is_visible_in_tree():
+                lease.once_at(phase,0.30,"torpedo",-13.0)
+        "impact":
+            var flash:=actor.get_node_or_null("Body/Damage/Impact") as Node3D
+            if flash!=null and flash.is_visible_in_tree():
+                lease.once_at(phase,0.20,str(entry["sfx_cue"]),-12.0)
+            if phase>=0.20:
+                lease.fire_if_visible(actor,NodePath("Body/Damage/Fire"),remaining)
+        "sink":
+            # M06 submerges; its art deliberately has no fire during sinking.
+            var wake:=actor.get_node_or_null("WaterFX/Disturbance") as Node3D
+            if wake!=null and wake.is_visible_in_tree():
+                lease.once_at(phase,0.50,"sinking_hull",-15.0)
+
+func _exit_tree() -> void:
+    for entry in _effects:
+        SfxLease.cancel_record(entry)
+
 func _count(wrecks: bool) -> int:
     var total: int=0
     for entry in _effects:
@@ -376,11 +438,14 @@ func take_wrecks(prior: Dictionary, current: Dictionary) -> Array[Dictionary]:
             continue
         var reference: Variant=entry.get("actor")
         if not is_instance_valid(reference):
+            SfxLease.cancel_record(entry)
             continue
         var actor := reference as Node3D
         if actor==null or actor.is_queued_for_deletion() or actor.get_parent()!=scene:
+            SfxLease.cancel_record(entry)
             continue
         if prior.get("terrain")!=current.get("terrain") or not _defeated(prior,entry) or not _defeated(current,entry) or not public_cell(scene,entry.get("cell")):
+            SfxLease.cancel_record(entry)
             actor.queue_free()
             continue
         scene.remove_child(actor)
@@ -417,9 +482,11 @@ func advance(delta: float) -> void:
     for entry in _effects:
         var reference: Variant = entry["actor"]
         if not is_instance_valid(reference):
+            SfxLease.cancel_record(entry)
             continue
         var actor := reference as Node3D
         if actor.is_queued_for_deletion() or actor.get_parent()!=scene:
+            SfxLease.cancel_record(entry)
             continue
         var kind: String = entry["kind"]
         var id := actor.get_instance_id()
@@ -429,6 +496,7 @@ func advance(delta: float) -> void:
         busy[id]=true
         var cell: Variant = entry.get("cell") if kind=="sink" else actor.get_meta("cell",null)
         if not public_cell(scene,cell):
+            SfxLease.cancel_record(entry)
             if kind=="sink":
                 actor.queue_free()
             else:
@@ -456,8 +524,10 @@ func advance(delta: float) -> void:
             if aim!=Vector2i.ZERO:
                 actor.rotation.y=atan2(-float(aim.x),-float(aim.y))
         actor.set_meta(FLAG,kind)
-        Art.pose(actor,kind,phase,int(entry["stage"]))
+        if Art.pose(actor,kind,phase,int(entry["stage"])):
+            _advance_audio(entry,actor,phase,maxf(0.0,duration-elapsed))
         if phase>=1.0:
+            SfxLease.cancel_record(entry)
             if kind=="sink":
                 scene.remove_child(actor)
                 actor.queue_free()

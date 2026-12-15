@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Preferences = preload("res://scripts/ui/DisplayPreferences.gd")
+const SfxMixer = preload("res://scripts/audio/SfxMixerV1.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -102,7 +103,49 @@ func _run() -> void:
     assert(settings.visible and not main.home_menu.visible)
     assert(not main.command_menu.visible)
     assert(settings.setting_buttons.size() == 4)
-    assert(settings.category_buttons.size() == 4)
+    assert(settings.category_buttons.size() == 5)
+    settings.category_buttons[4].pressed.emit()
+    assert(settings.sound_panel.visible and settings.sound_levels.size()==2)
+    var original_display: PackedByteArray=FileAccess.get_file_as_bytes(Preferences.FILE_PATH)
+    var fx: int=AudioServer.get_bus_index(SfxMixer.SFX)
+    var env: int=AudioServer.get_bus_index(SfxMixer.AMBIENCE)
+    var master_db: float=AudioServer.get_bus_volume_db(0)
+    var master_mute: bool=AudioServer.is_bus_mute(0)
+    assert(fx>0 and env>0 and fx!=env)
+    settings.sound_levels["effects"].value=0
+    settings.sound_levels["ambience"].value=35
+    assert(AudioServer.is_bus_mute(fx) and not AudioServer.is_bus_mute(env))
+    assert(is_equal_approx(AudioServer.get_bus_volume_db(env),linear_to_db(0.35)))
+    assert(SfxMixer.load_config()=={"effects":0,"ambience":35})
+    assert(settings.sound_labels["effects"].text=="EFECTOS · 0%")
+    assert(settings.sound_labels["ambience"].text=="AMBIENTE · 35%")
+    var persisted_audio: PackedByteArray=FileAccess.get_file_as_bytes(SfxMixer.PATH)
+    var blocked: String=ProjectSettings.globalize_path(SfxMixer.PATH+".tmp")
+    assert(DirAccess.make_dir_absolute(blocked)==OK)
+    settings.sound_levels["effects"].value=45
+    assert(settings.sound_save_notice.visible and AudioServer.is_bus_mute(fx))
+    assert(settings.sound_save_notice.text.contains("volumen anterior"))
+    assert(settings.sound_levels["effects"].value==0)
+    assert(settings.sound_labels["effects"].text=="EFECTOS · 0%")
+    assert(SfxMixer.level("effects")==0 and SfxMixer.load_config()=={"effects":0,"ambience":35})
+    settings.sound_levels["ambience"].value=0
+    assert(settings.sound_save_notice.visible and not AudioServer.is_bus_mute(env))
+    assert(settings.sound_levels["ambience"].value==35)
+    assert(settings.sound_labels["ambience"].text=="AMBIENTE · 35%")
+    assert(is_equal_approx(AudioServer.get_bus_volume_db(env),linear_to_db(0.35)))
+    assert(FileAccess.get_file_as_bytes(SfxMixer.PATH)==persisted_audio)
+    assert(DirAccess.remove_absolute(blocked)==OK)
+    settings.sound_levels["effects"].value=50
+    assert(not settings.sound_save_notice.visible)
+    assert(SfxMixer.load_config()=={"effects":50,"ambience":35})
+    assert(is_equal_approx(AudioServer.get_bus_volume_db(fx),linear_to_db(0.5)))
+    assert(is_equal_approx(AudioServer.get_bus_volume_db(0),master_db) and AudioServer.is_bus_mute(0)==master_mute)
+    assert(FileAccess.get_file_as_bytes(Preferences.FILE_PATH)==original_display and board.state==before)
+    persisted_audio=FileAccess.get_file_as_bytes(SfxMixer.PATH)
+    settings.category_buttons[0].pressed.emit()
+    settings.category_buttons[4].pressed.emit()
+    assert(FileAccess.get_file_as_bytes(SfxMixer.PATH)==persisted_audio)
+    settings.category_buttons[0].pressed.emit()
     assert(settings.setting_buttons["isometric"].text.contains("ISOMÉTRICA"))
     settings.setting_buttons["isometric"].pressed.emit()
     assert(not board.iso_enabled)
@@ -174,14 +217,23 @@ func _run() -> void:
     assert(not restored.battle_minimap.visible)
     assert(not restored.immersive_battle_hud.radar_panel.visible)
     assert(not Preferences.load_config(false)["minimap_enabled"])
+    restored._show_home_menu()
+    restored.home_menu.primary_buttons["Ajustes"].pressed.emit()
+    restored.home_settings_menu.category_buttons[4].pressed.emit()
+    assert(restored.home_settings_menu.sound_levels["effects"].value==50)
+    assert(restored.home_settings_menu.sound_levels["ambience"].value==35)
+    assert(SfxMixer.load_config()=={"effects":50,"ambience":35})
+    restored.home_settings_menu.close_requested.emit()
     restored.queue_free()
     await process_frame
     _remove(Preferences.FILE_PATH)
+    _remove(SfxMixer.PATH)
     for suffix in ["", ".bak", ".tmp"]:
         _remove("user://tarvoka_autosave_v1.json" + suffix)
     if DirAccess.remove_absolute(test_data_dir) != OK:
         push_error("Display preferences test did not clean its isolated user data directory")
         quit(1)
         return
+    print("PASS persistent audio preferences: real UI sliders, independent buses, failed save recovery and recreated Main")
     print("PASS persistent display preferences: validation, UI toggles, minimized map, restart and save isolation")
     quit(0)

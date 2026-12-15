@@ -9,6 +9,20 @@ const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Factions = preload("res://scripts/ui/VisualStyle.gd")
 const TankDamage = preload("res://scripts/ui/TankDamage3D.gd")
 const TankRig = preload("res://scripts/ui/TankVisualRig3D.gd")
+const StudioSfxPlayer = preload("res://scripts/audio/SfxPlayerV1.gd")
+const StudioSfxClock = preload("res://scripts/audio/SfxRigClockV1.gd")
+const StudioSfxLease = preload("res://scripts/audio/SfxNativeLeaseV1.gd")
+const StudioSfxMixer = preload("res://scripts/audio/SfxMixerV1.gd")
+var _studio_sfx_player: Node
+var _studio_sfx_clock := StudioSfxClock.new()
+var _studio_sfx_epoch: int=-1
+var _studio_sfx_generation: int=-1
+var _studio_sfx_paused: bool=false
+var _studio_preview_loops: Array[Dictionary]=[]
+var _studio_fire_lease:=StudioSfxLease.new()
+var _studio_fire_path:=NodePath()
+var _studio_fire_model: WeakRef
+var _studio_fire_phase:=1.0
 
 var model_root: Node3D
 var preview: SubViewport
@@ -36,8 +50,149 @@ var _touches: Dictionary = {}
 func _ready() -> void:
     name = "TARVOKA_3D_ArtStudio"
     set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    _studio_sfx_player=StudioSfxPlayer.new()
+    add_child(_studio_sfx_player)
+    visibility_changed.connect(_sfx_preview_visibility_changed)
     _construct()
     _display_role("tank")
+
+func _sfx_preview_begin(role: String, kind: String, seconds: float) -> void:
+    _studio_sfx_paused=false
+    if not is_instance_valid(_studio_sfx_player):
+        return
+    _sfx_preview_clear_fire()
+    _sfx_preview_clear_loops()
+    _studio_sfx_player.stop_all()
+    _studio_sfx_epoch=_studio_sfx_player.scope_epoch()
+    _studio_sfx_generation=StudioSfxMixer.mute_generation(StudioSfxMixer.SFX)
+    _studio_sfx_clock.cancel()
+    if not is_visible_in_tree() or not _studio_sfx_player.accepts_scope() or StudioSfxMixer.bus_muted(StudioSfxMixer.SFX):
+        _studio_sfx_generation=-1
+        return
+    _studio_sfx_clock.begin(role,kind,seconds)
+    _sfx_preview_tick(0.0)
+
+func _sfx_preview_tick(progress: float) -> void:
+    if _studio_sfx_paused or not is_instance_valid(_studio_sfx_player):
+        return
+    if not _sfx_preview_scope_current():
+        _studio_sfx_clock.cancel()
+        _sfx_preview_clear_fire()
+        _sfx_preview_clear_loops()
+        return
+    var epoch: int=_studio_sfx_epoch
+    var generation: int=_studio_sfx_generation
+    for event in _studio_sfx_clock.advance(progress):
+        var player: Node=_studio_sfx_player
+        var handle: Dictionary=player.play_cue(str(event["cue"]),float(event["gain"]),float(event.get("seconds",0.0)))
+        if _studio_sfx_epoch!=epoch or _studio_sfx_generation!=generation or not _sfx_preview_scope_current():
+            # A synchronous mixer listener may replace the action. Retire
+            # only this generation-safe handle, never the replacement loop.
+            if is_instance_valid(player):
+                player.stop_cue(handle)
+            return
+        if bool(event.get("loop",false)) and not handle.is_empty():
+            _studio_preview_loops.append(handle)
+    _sfx_preview_fire_tick(progress)
+    if is_finite(progress) and progress>=1.0:
+        _sfx_preview_clear_loops()
+
+# Natural completion must release its actual motor/rotor voice even when
+# a tween completes in a dropped frame, before the mixer's lifetime tick.
+# Do not cut one-shot reports or voices reused by a different action.
+func _sfx_preview_clear_loops() -> void:
+    if is_instance_valid(_studio_sfx_player):
+        for handle in _studio_preview_loops:
+            _studio_sfx_player.stop_cue(handle)
+    _studio_preview_loops.clear()
+
+func _sfx_preview_scope_current() -> bool:
+    return is_instance_valid(_studio_sfx_player) and _studio_sfx_player.accepts_scope() and is_visible_in_tree() and _studio_sfx_player.scope_epoch()==_studio_sfx_epoch and not StudioSfxMixer.bus_muted(StudioSfxMixer.SFX) and StudioSfxMixer.mute_generation(StudioSfxMixer.SFX)==_studio_sfx_generation
+
+# Cache the exact flame node once per action, not a recursive scan per frame.
+# Use the same lease as tactical destruction; role/model changes invalidate it.
+func _sfx_preview_bind_fire(flame_name: String,first_phase: float) -> void:
+    _sfx_preview_clear_fire()
+    if not is_instance_valid(model_root) or not _sfx_preview_scope_current():
+        return
+    var flame:=model_root.find_child(flame_name,true,false) as Node3D
+    if flame==null or not _studio_fire_lease.bind(_studio_sfx_player,self):
+        return
+    _studio_fire_model=weakref(model_root)
+    _studio_fire_path=model_root.get_path_to(flame)
+    _studio_fire_phase=clampf(first_phase,0.0,1.0)
+
+func _sfx_preview_fire_tick(progress: float) -> void:
+    if _studio_fire_model==null:
+        return
+    if not is_finite(progress) or progress>=1.0 or _studio_fire_model.get_ref()!=model_root:
+        _sfx_preview_clear_fire()
+        return
+    if progress>=_studio_fire_phase:
+        _studio_fire_lease.fire_if_visible(model_root,_studio_fire_path,_studio_sfx_clock.duration*(1.0-progress))
+
+func _sfx_preview_clear_fire() -> void:
+    _studio_fire_lease.cancel()
+    _studio_fire_model=null
+    _studio_fire_path=NodePath()
+    _studio_fire_phase=1.0
+
+# The native naval pause button must silence actual voices without resetting
+# the event cursor. Resume restarts only continuous movement/fire, never
+# replays a crossed one-shot or resurrects an old mute generation.
+func _sfx_preview_pause() -> void:
+    if _studio_sfx_paused:
+        return
+    if not _sfx_preview_scope_current():
+        _sfx_preview_cancel()
+        return
+    _studio_sfx_paused=true
+    _studio_fire_lease.cancel()
+    _sfx_preview_clear_loops()
+    _studio_sfx_player.stop_all()
+    _studio_sfx_epoch=_studio_sfx_player.scope_epoch()
+
+func _sfx_preview_resume(role: String,kind: String,progress: float) -> void:
+    if not _studio_sfx_paused:
+        return
+    if not _sfx_preview_scope_current() or not is_finite(progress):
+        _sfx_preview_cancel()
+        return
+    _studio_sfx_paused=false
+    var phase: float=clampf(progress,0.0,1.0)
+    var epoch: int=_studio_sfx_epoch
+    var generation: int=_studio_sfx_generation
+    if phase<1.0:
+        for event in StudioSfxClock.markers(role,kind):
+            if not bool(event.get("loop",false)) or float(event["at"])>phase:
+                continue
+            var player: Node=_studio_sfx_player
+            var handle: Dictionary=player.play_cue(str(event["cue"]),float(event["gain"]),maxf(0.05,_studio_sfx_clock.duration*(1.0-phase)))
+            if _studio_sfx_paused or _studio_sfx_epoch!=epoch or _studio_sfx_generation!=generation or not _sfx_preview_scope_current():
+                if is_instance_valid(player):
+                    player.stop_cue(handle)
+                return
+            if not handle.is_empty():
+                _studio_preview_loops.append(handle)
+        if _studio_fire_model!=null and _studio_fire_model.get_ref()==model_root:
+            if _studio_fire_lease.bind(_studio_sfx_player,self):
+                _sfx_preview_fire_tick(phase)
+
+# A hidden preview must retire actual playback immediately, even when its
+# tween is paused or visibility returns before the next animation tick.
+func _sfx_preview_visibility_changed() -> void:
+    if not is_visible_in_tree():
+        _sfx_preview_cancel()
+
+func _sfx_preview_cancel() -> void:
+    _studio_sfx_paused=false
+    _sfx_preview_clear_fire()
+    _sfx_preview_clear_loops()
+    _studio_sfx_epoch=-1
+    _studio_sfx_generation=-1
+    _studio_sfx_clock.cancel()
+    if is_instance_valid(_studio_sfx_player):
+        _studio_sfx_player.stop_all()
 
 func _title(parent: Node, content: String, font_size: int = 17) -> Label:
     var l := Label.new()
@@ -168,7 +323,9 @@ func _construct() -> void:
     _add_paired(column,"Orugas",func(): _play("move"),
         "Disparo",func(): _play("attack"))
     _add_paired(column,"Recibir impacto",func(): _play("damaged"),
-        "Detener",_stop_animation)
+        "Detener",func():
+            _sfx_preview_cancel()
+            _stop_animation())
 
     _title(column,"CONDICION DEL TANQUE",12)
     damage_picker = OptionButton.new()
@@ -192,6 +349,7 @@ func _version_text() -> String:
     return "Vista técnica local · sin instalar APK"
 
 func _display_role(role: String) -> void:
+    _sfx_preview_cancel()
     if not Models.supports(role):
         return
     _stop_animation()
@@ -270,6 +428,7 @@ func _play(kind: String) -> void:
         return
     _animation = kind
     _animation_time = 0.0
+    _sfx_preview_begin(_role,kind,TankRig.MOVE_DURATION if kind=="move" else TankRig.SHOT_DURATION)
     TankRig.pose(model_root,kind,0.0,Vector2i(1,-1))
     TankDamage.apply_stage(model_root,TankDamage.current_stage(model_root))
 
@@ -293,6 +452,7 @@ func _process(delta: float) -> void:
     var duration: float = TankRig.MOVE_DURATION if _animation == "move" else TankRig.SHOT_DURATION
     var ratio: float = minf(_animation_time/maxf(0.01,duration),1.0)
     TankRig.pose(model_root,_animation,ratio,Vector2i(1,-1))
+    _sfx_preview_tick(ratio)
     TankDamage.apply_stage(model_root,TankDamage.current_stage(model_root))
     if ratio >= 1.0:
         _stop_animation()

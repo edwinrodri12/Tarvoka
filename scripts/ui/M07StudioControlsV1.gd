@@ -23,9 +23,14 @@ var _impact_kind: String=""
 var _impact_phase: float=0.0
 var _impact_started: bool=false
 
+const SfxPlayer=preload("res://scripts/audio/SfxPlayerV1.gd")
+var _sfx: Node
+
 func _ready() -> void:
     if faction_picker!=null:
         return
+    _sfx=SfxPlayer.new()
+    add_child(_sfx)
     name="M07ControlesNativos"
     add_theme_constant_override("separation",6)
     faction_picker=OptionButton.new()
@@ -100,6 +105,8 @@ func attach_model(model: Node3D) -> bool:
     return true
 
 func detach_model() -> void:
+    if is_instance_valid(_sfx):
+        _sfx.stop_all()
     _model=null
     _playing=false
     _action_started=false
@@ -111,6 +118,8 @@ func detach_model() -> void:
 func select_damage(stage: int) -> void:
     if stage<0 or stage>4:
         return
+    if is_instance_valid(_sfx):
+        _sfx.stop_all()
     _stage=stage
     _action="sink" if stage==4 else "idle"
     _phase=0.5 if stage==4 else 0.0
@@ -132,6 +141,8 @@ func play_action(action: String) -> void:
     # Rejected commands must not reset a running sinking transition.
     if _stage==4 and action!="sink":
         return
+    if is_instance_valid(_sfx):
+        _sfx.stop_all()
     _queued_action=""
     _action_started=false
     if action=="sink":
@@ -149,13 +160,24 @@ func play_action(action: String) -> void:
             _phase=1.0-deployed
             _playing=true
             _apply_pose()
+            if is_instance_valid(_sfx):
+                _sfx.play_cue("ramp",-20.0)
             return
         _phase=0.0
     _action=action
     _playing=true
     _apply_pose()
+    if is_instance_valid(_sfx):
+        if action=="move":
+            _sfx.play_cue("ship_heavy",-20.0,-1.0)
+        elif action=="sink":
+            _sfx.play_cue("sinking_hull",-12.0)
+        elif _phase<1.0:
+            _sfx.play_cue("ramp",-20.0)
 
 func stop() -> void:
+    if is_instance_valid(_sfx):
+        _sfx.stop_all()
     _playing=false
     _action_started=false
     _queued_action=""
@@ -211,6 +233,8 @@ func _process(delta: float) -> void:
             _phase=0.0
             _playing=true
             _apply_pose()
+            if is_instance_valid(_sfx):
+                _sfx.play_cue("ship_heavy",-20.0,-1.0)
     if _stage in [2,3]:
         _ambient=fposmod(_ambient+delta*0.65,1.0)
         Art.animate_damage(_model,_ambient)
@@ -221,6 +245,8 @@ func _process(delta: float) -> void:
         # Present one representative phase, then allow ordinary expiration.
         if not _impact_started and next_phase>=end_phase:
             next_phase=0.10 if _impact_kind=="bullet" else 0.25
+        if not _impact_started and is_instance_valid(_sfx):
+            _sfx.play_cue("impact_metal" if _impact_kind=="bullet" else "explosion_heavy",-13.0)
         _impact_started=true
         _impact_phase=next_phase
         Art.pose_impact(_model,_impact_kind,_impact_phase)

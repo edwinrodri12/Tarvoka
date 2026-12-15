@@ -24,15 +24,15 @@ func water()->Array:
         rows.append(row)
     return rows
 
-func scene(state:Dictionary)->Node3D:
-    var s:Node3D=Terrain.build(state,"",0)
+func scene(state:Dictionary,high_quality:bool=false)->Node3D:
+    var s:Node3D=Terrain.build(state,"",0,false,false,false,false,false,high_quality)
     if s!=null:
         root.add_child(s)
     return s
 
-func test_move()->void:
+func test_move(high_quality:bool=false)->void:
     var prior:Dictionary=Session.start([Roles.make_unit("a",0,Vector2i(2,2),"frigate"),Roles.make_unit("b",1,Vector2i(7,6),"corvette")],water())
-    var before:Node3D=scene(prior)
+    var before:Node3D=scene(prior,high_quality)
     check(before!=null,"move public scene")
     if before==null:
         return
@@ -55,7 +55,7 @@ func test_move()->void:
     check(not receipt.is_empty() and captured.is_empty(),"consume exact capture")
     var effects:Dictionary=Bridge.collect(receipt,before,after,Terrain.CELL)
     check(not effects.is_empty() and receipt.is_empty(),"consume exact receipt")
-    var next:Node3D=scene(after)
+    var next:Node3D=scene(after,high_quality)
     check(next!=null,"move refreshed scene")
     if next==null:
         Bridge.discard(effects)
@@ -171,6 +171,7 @@ func test_fog()->void:
 
 func run()->void:
     test_move()
+    test_move(true)
     test_exchange("hit")
     test_exchange("fire")
     test_exchange("sink")

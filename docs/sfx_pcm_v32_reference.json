@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "sample_rate": 22050,
+  "count": 67,
+  "pcm_bytes": 3352912,
+  "identity_sha256": "d134a4239abe4e5b492a7aff60477e6e217922d1cef777346f23a24083ad8661",
+  "source": {
+    "run": 49129823980,
+    "artifact": 16683990314,
+    "artifact_sha256": "57ebd16449c2e353fff4e03f46192db443fe47b756a46d2d35665e5108a771f9",
+    "engine": "Godot 4.3 stable Linux x86_64"
+  },
+  "note": "Identity of sorted cue names, PCM byte lengths and SHA-256 hashes; not commercial audio approval. Exact reference for pinned Linux build. Deliberately regenerate after approved waveform changes; do not silently bless a changed bank.",
+  "loop_cues": [
+    "boat_light",
+    "desert_air",
+    "drone_rotor",
+    "engine_tracked",
+    "engine_wheeled",
+    "fire_loop",
+    "forest_air",
+    "jet_heavy",
+    "jet_light",
+    "rain",
+    "rotor_heavy",
+    "rotor_light",
+    "ship_heavy",
+    "snow_wind",
+    "submarine",
+    "urban_air",
+    "waves",
+    "wind"
+  ],
+  "loop_source": {
+    "commit": "184fb91d5f43385708542976714d261ef83bf8ed",
+    "bank_blob": "d947e627e91647acce772a97c7ce70aaf28120b8",
+    "method": "Exact is_loop cue names from the bank source used by the existing successful V32 native PCM reference run; independently matched current candidate."
+  }
+}

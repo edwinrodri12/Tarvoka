@@ -4,6 +4,7 @@ class_name TarvokaM08BattleReceiptsV1
 # Read-only bridge for committed orders. No pathfinding, damage calculation,
 # unit creation or authoritative mutation. Only public M08 actors are played.
 const Motion=preload("res://scripts/ui/M08BattleMotionV1.gd")
+const SfxLease=preload("res://scripts/audio/SfxNativeLeaseV1.gd")
 const Combat=preload("res://scripts/core/BattleActions.gd")
 const DRIVER:="M08_AccionesBatalla"
 
@@ -161,11 +162,13 @@ static func collect(receipt:Dictionary,before:Node3D,current:Dictionary,span:flo
 static func _dispose(entries:Array)->void:
     for e in entries:
         var model:Variant=e.get("model")
-        if is_instance_valid(model) and model is Node3D and model.get_parent()==null:
-            model.free()
+        if not is_instance_valid(model) or (model is Node3D and model.get_parent()==null):
+            SfxLease.cancel_record(e)
+            if is_instance_valid(model):
+                model.free()
     entries.clear()
 
-static func play(effects:Dictionary,scene:Node3D,current:Dictionary,span:float)->bool:
+static func play(effects:Dictionary,scene:Node3D,current:Dictionary,span:float,on_move:Callable=Callable(),on_hit:Callable=Callable(),on_wreck:Callable=Callable())->bool:
     var saved:Dictionary=effects.duplicate(false)
     effects.clear()
     if saved.is_empty():
@@ -182,10 +185,10 @@ static func play(effects:Dictionary,scene:Node3D,current:Dictionary,span:float)-
     for e in entries:
         if driver.adopt_retired(e):
             played=true
+            if not e["consumed"] and on_wreck.is_valid():
+                on_wreck.call(driver,e["model"],e["id"])
         else:
-            var model:Variant=e.get("model")
-            if is_instance_valid(model) and model is Node3D and model.get_parent()==null:
-                model.free()
+            _dispose([e])
     entries.clear()
     for id in saved["expected"]:
         var item:Dictionary=saved["expected"][id]
@@ -195,9 +198,15 @@ static func play(effects:Dictionary,scene:Node3D,current:Dictionary,span:float)-
             if model==null or model.get_meta("cell")!=item["cell"] or model.get_meta("faction")!=item["faction"] or model.get_meta("m08_damage")!=(0 if hp>=3 else (1 if hp==2 else 3)):
                 continue
         if item["kind"]=="move":
-            played=driver.play_move(id,item["origin"],item["world"],saved["observed"]) or played
+            var moved:bool=driver.play_move(id,item["origin"],item["world"],saved["observed"])
+            if moved and on_move.is_valid():
+                on_move.call(driver,id)
+            played=moved or played
         elif item["kind"]=="hit":
-            played=driver.play_hit(id) or played
+            var hit:bool=driver.play_hit(id)
+            if hit and on_hit.is_valid():
+                on_hit.call(driver,id)
+            played=hit or played
     return played
 
 static func discard(effects:Dictionary)->void:

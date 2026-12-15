@@ -5,6 +5,8 @@ const Mission = preload("res://scripts/core/CampaignReconMission.gd")
 const Store = preload("res://scripts/core/CampaignReconStore.gd")
 const PATH := "user://tarvoka_campaign_c02_test_render.json"
 const ARCHIVE := "user://tarvoka_campaign_c02_test_render_archive.json"
+const NativeBoard = preload("res://scripts/ui/CampaignNativeBoard3D.gd")
+const NativeTerrain = preload("res://scripts/ui/BattleTerrain3D.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -64,7 +66,23 @@ func _difference(a: Image, b: Image, center: Vector2i) -> int:
                 count += 1
     return count
 
+func _check_native_public_fog() -> void:
+    var snapshot: Dictionary = Mission.observed(Mission.start())
+    var sight: Dictionary = NativeBoard.public_sight(snapshot)
+    var scene: Node3D = NativeTerrain.build(snapshot["field"],"",0,false,false,false,false,false,true,sight)
+    assert(scene!=null)
+    var cells: Dictionary = scene.get_meta("public_cells")
+    for cell in cells:
+        if not sight["explored"].has(cell):
+            assert(cells[cell]["kind"]=="unknown")
+            assert(not cells[cell]["seen"])
+    for unit in snapshot["field"]["units"]:
+        if unit["faction"]!=0 and not sight["visible"].has(unit["pos"]):
+            assert(scene.find_child("Unidad3D_"+str(unit["id"]),true,false)==null)
+    scene.free()
+
 func _run() -> void:
+    _check_native_public_fog()
     assert(DisplayServer.get_name() != "headless","Use actual OpenGL/Xvfb renderer")
     for dims in [Vector2i(960,540),Vector2i(1280,720)]:
         _cleanup()

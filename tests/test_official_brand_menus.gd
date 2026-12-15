@@ -38,6 +38,148 @@ func _compact_credits_fit() -> bool:
     viewport.queue_free()
     return true
 
+func _system_back_contract(screen: Control) -> bool:
+    # Exercise the same native notification and deferred routing on an
+    # isolated headless scene, without needing an Android input device.
+    var previous_quit := quit_on_go_back
+    screen._acquire_system_back()
+    if quit_on_go_back:
+        return false
+    screen._show_home_menu()
+    var state_before: Dictionary = screen.board.state.duplicate(true)
+    var saved_before := {}
+    for path in [SavedUI.AUTO_PATH,SavedUI.MANUAL_PATH,SavedUI.AUTO_PATH+".bak",SavedUI.MANUAL_PATH+".bak"]:
+        saved_before[path] = {"exists":FileAccess.file_exists(path),
+            "bytes":FileAccess.get_file_as_bytes(path) if FileAccess.file_exists(path) else PackedByteArray()}
+    if not saved_before[SavedUI.AUTO_PATH]["exists"] or not saved_before[SavedUI.MANUAL_PATH]["exists"]:
+        return false
+    var home = screen.home_menu
+
+    home.primary_buttons["Ajustes"].pressed.emit()
+    screen.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+    screen.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+    for frame in range(3):
+        if not screen._system_back_queued:
+            break
+        await process_frame
+    if screen._system_back_queued or not home.visible or screen.home_settings_menu.visible or home.is_exit_confirmation_open():
+        return false
+
+    home.primary_buttons["Partidas guardadas"].pressed.emit()
+    var slots = screen.saved_matches_menu
+    slots.slot_buttons["manual"].pressed.emit()
+    screen._route_system_back()
+    if not slots.visible or slots.confirmation_panel.visible:
+        return false
+    screen._route_system_back()
+    if not home.visible or slots.visible:
+        return false
+
+    screen._prepare_skirmish()
+    screen._open_faction_selection()
+    screen._route_system_back()
+    if not screen.skirmish_setup.visible or screen.faction_selector.visible:
+        return false
+    # An already-open new-game confirmation takes priority over setup.
+    # Showing the existing Window does not run the new-game action.
+    screen._pending_visual_factions = {"back_contract":true}
+    screen.new_game_dialog.show()
+    screen._route_system_back()
+    if screen.new_game_dialog.visible or not screen._pending_visual_factions.is_empty() or not screen.skirmish_setup.visible:
+        return false
+    screen._route_system_back()
+    if not home.visible:
+        return false
+
+    home.primary_buttons["Modo historia"].pressed.emit()
+    # Android Back closes the prologue before leaving the story menu.
+    # Closing it must not deploy a chapter or modify the live battle.
+    screen.story_chapter_menu.open_prologue()
+    if not screen.story_chapter_menu.prologue_is_open():
+        return false
+    screen._route_system_back()
+    if screen.story_chapter_menu.prologue_is_open() or not screen.story_chapter_menu.visible or home.visible:
+        return false
+    if screen.board.state!=state_before:
+        return false
+    screen.story_chapter_menu._launch_selected()
+    var briefing = screen.story_chapter_menu._mission_briefing
+    if not briefing.visible:
+        return false
+    screen._route_system_back()
+    if briefing.visible or not screen.story_chapter_menu.visible:
+        return false
+    screen._route_system_back()
+    if not home.visible:
+        return false
+
+    home.primary_buttons["Créditos"].pressed.emit()
+    screen._route_system_back()
+    if not home.visible or screen.home_credits_menu.visible:
+        return false
+    home.primary_buttons["Arsenal"].pressed.emit()
+    screen._route_system_back()
+    if not home.visible or screen.unit_art_gallery.visible:
+        return false
+
+    # Back at Home must open the existing confirmation, then cancel it.
+    screen._route_system_back()
+    if not home.is_exit_confirmation_open():
+        return false
+    screen._route_system_back()
+    if home.is_exit_confirmation_open() or not home.visible:
+        return false
+
+    screen._continue_from_home()
+    screen.board.cancel_selection()
+    screen._route_system_back()
+    if not screen.command_menu.visible:
+        return false
+    var menu: Control=screen.command_menu
+    menu.tabs.current_tab=0
+    menu._request_exit()
+    if not menu.command_confirm_exit.visible or menu._exit_quote.is_empty():
+        return false
+    screen._route_system_back()
+    if menu.command_confirm_exit.visible or not menu._exit_quote.is_empty() or not menu.visible:
+        return false
+    menu.command_confirm_exit.confirmed.emit()
+    if not menu.visible or home.visible or screen.board.state!=state_before:
+        return false
+    screen._route_system_back()
+    if screen.command_menu.visible or not screen.main_layout.visible:
+        return false
+    screen._open_objectives_radar()
+    screen._route_system_back()
+    if screen.objectives_panel.visible or screen.objectives_scrim.visible:
+        return false
+    # A UI-only prepared order is deliberately not a valid committed
+    # movement; Back must discard it, never enter the confirm path.
+    screen.board.pending_order = {"kind":"move","unit_id":"back-contract","cell":Vector2i(0,0),"target_id":""}
+    screen._route_system_back()
+    if not screen.board.pending_order.is_empty():
+        return false
+
+    screen._release_system_back()
+    if quit_on_go_back != previous_quit or screen.board.state != state_before:
+        return false
+    for path in saved_before:
+        var existed: bool = FileAccess.file_exists(path)
+        if existed != saved_before[path]["exists"]:
+            return false
+        if existed and FileAccess.get_file_as_bytes(path) != saved_before[path]["bytes"]:
+            return false
+    # Preserve a caller's pre-existing disabled policy as well.
+    quit_on_go_back = false
+    screen._acquire_system_back()
+    screen._release_system_back()
+    if quit_on_go_back:
+        return false
+    quit_on_go_back = previous_quit
+    screen._show_home_menu()
+    print("PASS Android Back routing: one deferred navigation, cancel-only modals, unchanged battle and save bytes")
+    return true
+
 func _run() -> void:
     # Historical direct headless runs remain supported, but cannot read
     # the real player's saved games. GL must be isolated before startup.
@@ -194,7 +336,10 @@ func _run() -> void:
     assert(not screen.main_layout.visible)
     assert(not screen.command_menu.visible)
     assert(preferences.setting_buttons.size() == 4)
-    assert(preferences.category_buttons.size() == 4)
+    assert(preferences.category_buttons.size() == 5)
+    preferences._change_category(4)
+    assert(preferences.sound_panel.visible and preferences.sound_levels.size()==2)
+    preferences._change_category(0)
     assert(preferences.setting_buttons["isometric"].visible)
     assert(preferences.setting_buttons["minimap_enabled"].visible)
     assert(not preferences.setting_buttons["battery_saver"].visible)
@@ -318,6 +463,10 @@ func _run() -> void:
     screen._layout_compact_tactical_shortcuts()
     assert(screen.compact_tactical_shortcuts.is_visible_in_tree())
     print("PASS command center layering: tactical controls behind command, battle state/process preserved")
+    if not await _system_back_contract(screen):
+        push_error("Android Back routing contract failed")
+        quit(1)
+        return
     screen.queue_free()
     await process_frame
     var cleaned: bool = ExternalProfile.finish() if external else LocalProfile.finish(PROFILE_SLOTS)
