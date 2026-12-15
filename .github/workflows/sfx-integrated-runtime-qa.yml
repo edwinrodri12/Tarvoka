@@ -171,11 +171,20 @@ jobs:
           python3 tools/audit_sfx_mix_headroom.py "$P/receipts" --require-headroom || failed=1
           mkdir -p evidence/isolated-receipts
           cp -a "$P/receipts/." evidence/isolated-receipts/
+          # Preserve the original actual PCM inputs for an independent replay.
+          mkdir -p evidence/isolated-pcm/wavs
+          cp -a "$P/qa_sfx_wavs/." evidence/isolated-pcm/wavs/
+          cp "$P/assets/generated/sfx_pcm_v32/manifest.json" evidence/isolated-pcm/baked-manifest.json
+          test "$(find evidence/isolated-pcm/wavs -maxdepth 1 -type f -name '*.wav' | wc -l)" = 67
+          test "$(find evidence/isolated-pcm/wavs -mindepth 1 | wc -l)" = 67
+          python3 tools/audit_sfx_baked_pcm.py --wavs evidence/isolated-pcm/wavs --manifest evidence/isolated-pcm/baked-manifest.json --reference docs/sfx_pcm_v32_reference.json --output evidence/isolated-pcm/replayed-pcm-identity.json || failed=1
+          cmp evidence/isolated-receipts/pcm-identity.json evidence/isolated-pcm/replayed-pcm-identity.json || failed=1
           sha256sum -c evidence/source.sha256
           test "$failed" -eq 0
           test "$(grep -c '^PASS ' evidence/suite-summary.txt)" = 43
           sed -n 's/^PASS //p' evidence/suite-summary.txt | sort > evidence/executed-suites.txt
           diff -u evidence/planned-suites.txt evidence/executed-suites.txt
+          (cd evidence && find . -type f ! -name 'evidence.sha256' -print0 | sort -z | xargs -0 sha256sum > evidence.sha256 && sha256sum -c evidence.sha256)
           echo 'PASS integrated runtime audio regression: 43 suites'
       - uses: actions/upload-artifact@v4
         if: always()
