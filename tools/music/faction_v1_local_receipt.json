@@ -1,0 +1,86 @@
+{
+  "status": "locally_rendered_draft_not_approved",
+  "composer_blob": "c0c7549ba65d0ac524540fb6be464993e6ce0a84",
+  "composer_sha256": "416498dc958a8aa395a53574e5284917006b68040a1e22404a3431fdbf1b5eaf",
+  "local_receipt_sha256": "3ff57de57a373fec6457ad4a9c5efe4824fa9ec6fa6d938122ac0eb579d54fff",
+  "numpy": "2.3.5",
+  "scipy": "1.17.0",
+  "ffmpeg": "7.1.5",
+  "sample_rate": 44100,
+  "channels": 2,
+  "bars": 32,
+  "tracks": [
+    {
+      "key": "alianza_norte",
+      "bpm": 116,
+      "seconds": 66.20689342403628,
+      "bytes": 956081,
+      "pcm_sha256": "9db487155efeb68e63216e684032acb606b7066b1c8f1b6917c793849b8972fb",
+      "ogg_sha256": "751fad6eea31eac8a61c10f1fad295f411188a3996a80cac589dc137ae47529f"
+    },
+    {
+      "key": "pacto_escarlata",
+      "bpm": 138,
+      "seconds": 55.6521768707483,
+      "bytes": 797608,
+      "pcm_sha256": "758ca4cd7bbe39be2c9e74c8605cf2fb3b1b878e67e6f23bd04781e6ebc25ab1",
+      "ogg_sha256": "4c2434693532da32529bf366fffb2552acdbd4842ea01509d128384ae6e9539e"
+    },
+    {
+      "key": "union_verde",
+      "bpm": 104,
+      "seconds": 73.84614512471656,
+      "bytes": 1040861,
+      "pcm_sha256": "a80849ca78b671e3843e6a03b6ad96660ab7769eba2ac19329596bac522dc2bc",
+      "ogg_sha256": "196111045ee5f4ce560f5bb2f3063a7f2e11cbbc86995554b6bb7cb7405fccf0"
+    },
+    {
+      "key": "confederacion_solar",
+      "bpm": 124,
+      "seconds": 61.93548752834467,
+      "bytes": 908170,
+      "pcm_sha256": "7fa3a7ef34e864c90037650bb9ed25ba97534529d2007927eded6c39a49cbd5b",
+      "ogg_sha256": "a4fd57c4f279a49afce169a0537af28ddb5f0cef3b21d3b556fb494c0cd6a182"
+    },
+    {
+      "key": "sindicato_violeta",
+      "bpm": 120,
+      "seconds": 64,
+      "bytes": 935526,
+      "pcm_sha256": "289d53dfe89b127d7cbc57df61218d99d8541d12650cef4928b99d5c4f92c243",
+      "ogg_sha256": "d8c08c881566b93ed4f430b62b593d615916de35454564053a0c602e76ea8520"
+    },
+    {
+      "key": "legion_ambar",
+      "bpm": 132,
+      "seconds": 58.18181405895692,
+      "bytes": 860400,
+      "pcm_sha256": "53c9a78fdb0cae87d7859f8ad96a3a5b016854ea873fdf1dcaca4b651a50f9a2",
+      "ogg_sha256": "1103b35647858c39423331c30c210f3510456432b1e119b1f08b106407f37c66"
+    },
+    {
+      "key": "dominio_turquesa",
+      "bpm": 108,
+      "seconds": 71.11111111111111,
+      "bytes": 954533,
+      "pcm_sha256": "bdd3c4241bda305eee64aa7b8669fa4081bcdab13e3a4864d53d3b69c6708f2a",
+      "ogg_sha256": "ff8c0095e06a72b049d43c836e9b0d15c53a4f11e994936c6aa1ba3e151228e1"
+    },
+    {
+      "key": "orden_onix",
+      "bpm": 96,
+      "seconds": 80,
+      "bytes": 1040921,
+      "pcm_sha256": "b75111007631cf65d68f63be3fe5f0ddb9c88d42f523f0ef890b21b515cd6d3f",
+      "ogg_sha256": "8fc51561971c3b1568cf3a18cf06f1dcfef4113e35a1429c97f6363c3711ef02"
+    }
+  ],
+  "total_seconds": 530.9336281179138,
+  "total_ogg_bytes": 7494100,
+  "decoded_peak_range": [
+    0.8405569,
+    0.8639121
+  ],
+  "max_loop_sample_delta": 0.0221229941,
+  "notes": "PCM and OGG hashes record this local render; independent platform regeneration may differ in floating point rounding or encoder serial. No engine integration or approval."
+}
