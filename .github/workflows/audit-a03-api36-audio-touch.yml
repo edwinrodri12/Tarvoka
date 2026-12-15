@@ -1,0 +1,163 @@
+name: TARVOKA exact A03 API36 safe audio touch QA
+on:
+  push:
+    branches: ['qa/audit-a03-mobile-audio-touch-api36-20261215']
+    paths: ['qa/launch-a03-api36-audio-touch.json']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audio-touch:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 50
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Exact upstream metadata and fail-closed host tests
+        run: |
+          set -euo pipefail
+          mkdir -p evidence inputs/apk
+          test "$(git hash-object tools/qa/verify_a03_combined_release_launch.py)" = 15d79eec571f543d8ab1cc1bd1afa45a17ace17e
+          git diff --name-only b0c71a7eb69a47123670ce61b5308ea71723e8d9 HEAD | sort > "$RUNNER_TEMP/qa-delta"
+          printf '%s\n' .github/workflows/audit-a03-api36-audio-touch.yml qa/launch-a03-api36-audio-touch.json tools/qa/verify_a03_combined_release_launch.py tests/test_android_api36_audio_reference.gd tools/qa/android_api36_audio_safety.py tools/qa/android_api36_audio_touch.py tools/qa/android_nav_visible_guard.py tools/qa/audit_api36_audio_touch.py tools/qa/test_android_api36_audio_touch.py tools/qa/test_audit_api36_audio_touch.py | sort | cmp - "$RUNNER_TEMP/qa-delta"
+          python3 tools/qa/verify_a03_combined_release_launch.py --self-test
+          python3 -O tools/qa/verify_a03_combined_release_launch.py --self-test
+          python3 tools/qa/verify_a03_combined_release_launch.py --launch qa/launch-a03-api36-audio-touch.json --output evidence/upstream-metadata.json
+          python3 -m pip install Pillow==11.3.0
+          python3 tools/qa/android_api36_audio_safety.py | tee evidence/safety-host.log
+          python3 -O tools/qa/android_api36_audio_safety.py | tee evidence/safety-host-optimized.log
+          cmp evidence/safety-host.log evidence/safety-host-optimized.log
+          python3 tools/qa/android_nav_visible_guard.py --self-test
+          python3 tools/qa/test_android_api36_audio_touch.py 2>&1 | tee evidence/touch-host.log
+          python3 tools/qa/test_audit_api36_audio_touch.py 2>&1 | tee evidence/replay-host.log
+          git rev-parse HEAD > evidence/qa-commit.txt
+          sha256sum tests/test_android_api36_audio_reference.gd tools/qa/{android_api36_audio_safety,android_api36_audio_touch,android_nav_visible_guard,audit_api36_audio_touch,test_android_api36_audio_touch,test_audit_api36_audio_touch,verify_a03_combined_release_launch}.py > evidence/qa-source.sha256
+      - uses: actions/checkout@v4
+        with:
+          ref: 679469dcbda69d2283c9caacd43c99ef975d5963
+          path: candidate
+          persist-credentials: false
+      - name: Download exact successful x86 package; no APK rebuild
+        run: |
+          set -euo pipefail
+          test "$(git -C candidate rev-parse HEAD)" = 679469dcbda69d2283c9caacd43c99ef975d5963
+          test "$(git -C candidate rev-parse HEAD^{tree})" = 87e559e15b0ef9bf9f6ddcabefb79c48d3133c3e
+          id="$(python3 -c 'import json; r=json.load(open("evidence/upstream-metadata.json")); print(next(a["id"] for a in r["gates"]["x86"]["artifacts"] if a["name"]=="a03-mobile-audio-api36-immutable-apk"))')"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > inputs/apk.zip
+          python3 - <<'PY'
+          import hashlib,json,re,zipfile
+          from pathlib import Path
+          def need(ok,msg):
+              if not ok: raise SystemExit(msg)
+          def sha(data):return hashlib.sha256(data).hexdigest()
+          receipt=json.loads(Path('evidence/upstream-metadata.json').read_text())
+          row=next(a for a in receipt['gates']['x86']['artifacts'] if a['name']=='a03-mobile-audio-api36-immutable-apk')
+          archive=Path('inputs/apk.zip').read_bytes()
+          need(len(archive)==row['size'] and 'sha256:'+sha(archive)==row['digest'],'Wrong immutable ZIP')
+          apk='TARVOKA-playable-emulator-qa.apk'
+          required={apk,'battle-reference.json','pending-reference.json','source_commit.txt','source_tree.txt','source.sha256','harness_workflow_commit.txt'}
+          root=Path('inputs/apk')
+          with zipfile.ZipFile('inputs/apk.zip') as z:
+              names=z.namelist()
+              expected=required|{'payload.sha256'}
+              need(len(names)==len(set(names)) and expected<=set(names)<=expected|{apk+'.idsig'} and z.testzip() is None,'Wrong payload inventory')
+              hashes={}
+              for line in z.read('payload.sha256').decode().splitlines():
+                  m=re.fullmatch(r'([0-9a-f]{64})  ([A-Za-z0-9_.-]+)',line)
+                  need(m is not None and m[2] not in hashes,'Invalid payload hash row')
+                  hashes[m[2]]=m[1]
+              need(set(hashes)==required,'Incomplete payload hashes')
+              for name,pin in hashes.items():
+                  raw=z.read(name)
+                  need(sha(raw)==pin,'Changed payload '+name)
+                  (root/name).write_bytes(raw)
+              if apk+'.idsig' in names:
+                  side=z.read(apk+'.idsig')
+                  need(4<len(side)<=2*1024*1024 and side[:4]==b'\x02\0\0\0','Unexpected optional V4 sidecar')
+              (root/'payload.sha256').write_bytes(z.read('payload.sha256'))
+          need((root/'source_commit.txt').read_text().strip()==receipt['source_commit'],'Source commit mismatch')
+          need((root/'source_tree.txt').read_text().strip()==receipt['source_tree'],'Source tree mismatch')
+          need((root/'harness_workflow_commit.txt').read_text().strip()==receipt['gates']['x86']['head_sha'],'Harness mismatch')
+          (root/'source-commit.txt').write_bytes((root/'source_commit.txt').read_bytes())
+          (root/'apk.sha256').write_text(hashes[apk]+'  '+apk+'\n')
+          Path('evidence/input-receipt.json').write_text(json.dumps(dict(status='PASS_IMMUTABLE_X86_INPUT',artifact_id=row['id'],zip_sha256=sha(archive),apk_sha256=hashes[apk],source_commit=receipt['source_commit'],source_tree=receipt['source_tree'],production_approved=False),indent=2)+'\n')
+          PY
+          (cd candidate && sha256sum -c ../inputs/apk/source.sha256)
+          cp inputs/apk/{source.sha256,payload.sha256,apk.sha256,source_commit.txt,source_tree.txt,harness_workflow_commit.txt} evidence/
+      - name: Derive native safe audio control geometry from same source
+        run: |
+          set -euo pipefail
+          mkdir -p reference-evidence
+          BASE=https://github.com/godotengine/godot-builds/releases/download/4.3-stable
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 "$BASE/SHA512-SUMS.txt" -o SHA512-SUMS.txt
+          name=Godot_v4.3-stable_linux.x86_64.zip
+          curl -fsSL --retry 3 "$BASE/$name" -o "$name"
+          awk -v n="$name" '$2==n || $2=="*"n {print $1"  "n}' SHA512-SUMS.txt | sha512sum -c -
+          unzip -q "$name"
+          G="$RUNNER_TEMP/Godot_v4.3-stable_linux.x86_64"
+          chmod +x "$G"
+          "$G" --headless --version | grep -F 4.3.stable.official.77dcf97d8
+          cd "$GITHUB_WORKSPACE"
+          cp inputs/apk/source-commit.txt reference-evidence/
+          cp evidence/qa-commit.txt reference-evidence/
+          t=tests/test_android_api36_audio_reference.gd
+          test ! -e "candidate/$t"
+          cp "$t" "candidate/$t"
+          cmp "$t" "candidate/$t"
+          export TARVOKA_SOUND_REFERENCE="$GITHUB_WORKSPACE/reference-evidence/reference.json"
+          export XDG_DATA_HOME="$RUNNER_TEMP/audio-import-data"
+          mkdir -p "$XDG_DATA_HOME"
+          (
+            cd candidate
+            timeout 300 "$G" --headless --editor --path . --import --quit
+            timeout 180 "$G" --headless --path . --script res://tools/bake_sfx_bank.gd
+            timeout 120 "$G" --headless --path . --script res://tools/export_unit_atlas.gd
+            timeout 300 "$G" --headless --editor --path . --import --quit
+            python3 tools/run_isolated_godot_qa.py --godot "$G" --timeout 150 --require-receipt "$t" 'PASS native API36 safe audio reference: four sliders and apply visible without scroll, untouched defaults' "$t"
+            sha256sum -c ../inputs/apk/source.sha256
+            git diff --exit-code
+          ) 2>&1 | tee evidence/native-reference.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed|Assertion failed' evidence/native-reference.log; then exit 1; fi
+          python3 tools/qa/android_api36_audio_touch.py reference-evidence/reference.json --validate-reference
+          (cd reference-evidence && sha256sum reference.json > reference.sha256)
+          cp -r reference-evidence evidence/reference
+          sha256sum -c evidence/qa-source.sha256
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - name: Real API36 audio touch on the same already built immutable APK
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: python3 tools/qa/android_api36_audio_touch.py reference-evidence/reference.json --apk inputs/apk/TARVOKA-playable-emulator-qa.apk --out evidence/trial
+      - name: Independent safe audio replay with mutation denial
+        run: |
+          set -euo pipefail
+          python3 tools/qa/audit_api36_audio_touch.py inputs/apk reference-evidence evidence/trial | tee evidence/replay.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          r=json.loads(Path('evidence/replay.json').read_text())
+          if r['status']!='PASS_IMMUTABLE_API36_SAFE_AUDIO_TOUCH_ONLY' or r['source_commit']!='679469dcbda69d2283c9caacd43c99ef975d5963' or (r['taps'],r['validated_focus_samples'],r['persisted_steps'],r['draft_proofs'],r['protected_paths'],r['rejected_mutations'])!=(23,145,8,8,15,13) or r['safe_navigation'] is not True or any(r[k] is not False for k in ('physical_device','audio_output_tested','scroll_certified')):
+              raise SystemExit('Incomplete API36 safe audio touch receipt')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a03-api36-safe-audio-touch-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
