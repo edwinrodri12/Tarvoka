@@ -242,6 +242,21 @@ func _check_biome(value: String,dims: Vector2i,
             assert(model.find_child(
                 "NieveEnConiferasInstanciadaV20",true,false)==null)
     assert(state==original)
+    # Small-map coverage across every biome: premium rendering must retain
+    # the exact same public cells and native unit presence as optimized.
+    if dims==Vector2i(10,8):
+        var premium: Node3D = Terrain.build(state,"F",0,false,false,false,false,false,true)
+        assert(premium!=null and premium.get_meta("visual_biome")==value)
+        assert(premium.get_meta("public_cells")==public)
+        var high_stats: Dictionary = premium.get_meta("render_stats")
+        assert(high_stats["high_quality"] and high_stats["terrain_texture_pixels"]==256)
+        assert(not stats["high_quality"] and stats["terrain_texture_pixels"]==64)
+        for key in ["land","water","unknown","sites","camps","trees","mountain_ridges","biome_detail_tiles"]:
+            assert(high_stats[key]==stats[key],"Profile changed public geometry count: "+key)
+        assert(high_stats["units"]["native_models"]==stats["units"]["native_models"])
+        assert(high_stats["units"]["fallback_markers"]==0)
+        premium.free()
+        assert(state==original)
     model.free()
     return stats
 
@@ -583,6 +598,10 @@ func _run() -> void:
     # The visual profile switch must be reversible without modifying saves
     # or rebuilding a different camera framing. Verify both live backends.
     var quality_state: Dictionary = board.state.duplicate(true)
+    var high_cells: Dictionary = viewer._cells.duplicate(true)
+    var high_stats: Dictionary = viewer._scene.get_meta("render_stats")
+    assert(high_stats["high_quality"] and high_stats["terrain_texture_pixels"]==256)
+    assert(viewer.preview.msaa_3d==Viewport.MSAA_2X)
     _check_outside_picks(viewer)
     _check_focus_lost(viewer)
     _check_camera_input_guard(viewer)
@@ -601,12 +620,20 @@ func _run() -> void:
     viewer.sync_live_battle(profile_key)
     assert(viewer.visible and not viewer._native_framebuffer.active)
     assert(viewer.preview.get_parent()==viewer.holder)
+    var low_stats: Dictionary = viewer._scene.get_meta("render_stats")
+    assert(not low_stats["high_quality"] and low_stats["terrain_texture_pixels"]==64)
+    assert(viewer.preview.msaa_3d==Viewport.MSAA_DISABLED)
+    assert(viewer._cells==high_cells)
+    assert(low_stats["units"]["native_models"]==high_stats["units"]["native_models"])
+    assert(low_stats["units"]["fallback_markers"]==0)
     _check_outside_picks(viewer)
     _check_camera_input_guard(viewer)
     assert(board.state==quality_state and viewer._look_at==focus_before and viewer._camera_size==zoom_before)
     board.set_battery_saver(false)
     viewer.sync_live_battle(hash(["quality-profile-test",board.state]))
     assert(viewer.visible and viewer._native_framebuffer.active)
+    assert(viewer._scene.get_meta("render_stats")["high_quality"])
+    assert(viewer.preview.msaa_3d==Viewport.MSAA_2X and viewer._cells==high_cells)
     assert(board.state==quality_state and viewer._look_at==focus_before and viewer._camera_size==zoom_before)
     viewer._open_3d_command_center()
     assert(not viewer.visible and main.command_menu.visible)
