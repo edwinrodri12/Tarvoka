@@ -11,6 +11,26 @@ on:
       - 'tests/test_main_buttons.gd'
       - 'tests/test_saved_matches_landscape.gd'
       - 'tests/test_official_brand_menus.gd'
+      - 'tests/test_order_practice.gd'
+      - 'tests/test_tactical_academy.gd'
+      - 'tests/test_saved_menu_status.gd'
+      - 'tests/test_story_map_touch.gd'
+      - 'tests/test_campaign_communications.gd'
+      - 'tests/test_campaign_prologue.gd'
+      - 'tests/test_mobile_safe_menu_content.gd'
+      - 'tests/test_mobile_safe_hud_geometry.gd'
+      - 'scripts/ui/OrderPractice.gd'
+      - 'scripts/ui/SettingsHomeScreen.gd'
+      - 'scripts/ui/HomeMenu.gd'
+      - 'scripts/ui/SavedMatchesMenu.gd'
+      - 'scripts/ui/StoryChapterMenu.gd'
+      - 'scripts/ui/StoryCampaignMap.gd'
+      - 'scripts/ui/CampaignRadioLog.gd'
+      - 'scripts/ui/CampaignChapter*.gd'
+      - 'scripts/ui/CampaignFieldScreen.gd'
+      - 'scripts/ui/CampaignPrologue.gd'
+      - 'scripts/ui/ImmersiveBattleHud.gd'
+      - 'scripts/ui/Main.gd'
       - '.github/workflows/isolated-local-qa.yml'
   push:
     branches: [main]
@@ -24,6 +44,26 @@ on:
       - 'tests/test_main_buttons.gd'
       - 'tests/test_saved_matches_landscape.gd'
       - 'tests/test_official_brand_menus.gd'
+      - 'tests/test_order_practice.gd'
+      - 'tests/test_tactical_academy.gd'
+      - 'tests/test_saved_menu_status.gd'
+      - 'tests/test_story_map_touch.gd'
+      - 'tests/test_campaign_communications.gd'
+      - 'tests/test_campaign_prologue.gd'
+      - 'tests/test_mobile_safe_menu_content.gd'
+      - 'tests/test_mobile_safe_hud_geometry.gd'
+      - 'scripts/ui/OrderPractice.gd'
+      - 'scripts/ui/SettingsHomeScreen.gd'
+      - 'scripts/ui/HomeMenu.gd'
+      - 'scripts/ui/SavedMatchesMenu.gd'
+      - 'scripts/ui/StoryChapterMenu.gd'
+      - 'scripts/ui/StoryCampaignMap.gd'
+      - 'scripts/ui/CampaignRadioLog.gd'
+      - 'scripts/ui/CampaignChapter*.gd'
+      - 'scripts/ui/CampaignFieldScreen.gd'
+      - 'scripts/ui/CampaignPrologue.gd'
+      - 'scripts/ui/ImmersiveBattleHud.gd'
+      - 'scripts/ui/Main.gd'
       - '.github/workflows/isolated-local-qa.yml'
   workflow_dispatch:
 permissions:
@@ -92,3 +132,45 @@ jobs:
           (cd "$slot" && sha256sum -- "${player_files[@]}") > "$original/after.sha256"
           cmp "$original/before.sha256" "$original/after.sha256"
           echo 'PASS isolated runner native: four real Godot suites and seven simulated player files unchanged'
+
+  player-experience:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install official Godot 4.3 and import project
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --output /tmp/godot.zip \
+            https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit
+      - name: Validate native academy, campaign, saved games and safe layouts
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        shell: bash
+        run: |
+          set -euo pipefail
+          engine=/tmp/Godot_v4.3-stable_linux.x86_64
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot "$engine" \
+            --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_order_practice.gd 'PASS practice: touch, interrupt, preview, cancel, confirm, duplicate, reset, retap, cleanup, live state' \
+            --require-receipt tests/test_tactical_academy.gd 'PASS tactical academy: eight real lessons, reaction, fog, capture, income, production, resupply, cargo, support, cancellation, replay and cleanup' \
+            --require-receipt tests/test_saved_menu_status.gd 'PASS saved menu: empty, invalid, recovery, compact feedback, safe focus, stale consent and read-only previews' \
+            --require-receipt tests/test_story_map_touch.gd 'PASS story map: 200 pointer taps, four layouts, five acts, fresh objective after scrolling' \
+            --require-receipt tests/test_campaign_communications.gd 'PASS campaign communications: chronological delivered events, no future branches, terminal ending and real checkpoint replay' \
+            --require-receipt tests/test_campaign_prologue.gd 'PASS MERIDIAN PROLOGUE: official crests, four layouts, touch navigation, pause, replay, skip, detached isolation' \
+            --require-receipt tests/test_mobile_safe_menu_content.gd 'PASS safe menu geometry is idempotent, rejects invalid bounds, restores styles and leaves battle authority unchanged' \
+            --require-receipt tests/test_mobile_safe_hud_geometry.gd 'PASS Main real compact HUD safe rectangle with board margins and unchanged battle' \
+            tests/test_order_practice.gd \
+            tests/test_tactical_academy.gd \
+            tests/test_saved_menu_status.gd \
+            tests/test_story_map_touch.gd \
+            tests/test_campaign_communications.gd \
+            tests/test_campaign_prologue.gd \
+            tests/test_mobile_safe_menu_content.gd \
+            tests/test_mobile_safe_hud_geometry.gd

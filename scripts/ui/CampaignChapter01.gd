@@ -121,10 +121,6 @@ func _ready() -> void:
     dialogue_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     dialogue_label.add_theme_font_size_override("font_size",16)
     panel.add_child(dialogue_label)
-    radio_history = RadioLog.new()
-    radio_history.name = "HistorialRadio"
-    panel.add_child(radio_history)
-    radio_history.configure("Ejercicio conjunto. Munición de simulación; sin bajas reales.",Mission.EVENTS)
     battlefield_label = Label.new()
     battlefield_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     panel.add_child(battlefield_label)
@@ -154,6 +150,12 @@ func _ready() -> void:
     notice_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     notice_label.add_theme_color_override("font_color",Color("#FFD27A"))
     panel.add_child(notice_label)
+    # The transcript is below the controls: expanding it never pushes the
+    # tactical buttons farther down this chapter's original scroll.
+    radio_history = RadioLog.new()
+    radio_history.name = "HistorialRadio"
+    panel.add_child(radio_history)
+    radio_history.configure("Ejercicio conjunto. Munición de simulación; sin bajas reales.",Mission.EVENTS)
     restart_dialog = ConfirmationDialog.new()
     restart_dialog.title = "Reiniciar capítulo 01"
     restart_dialog.dialog_text = "Se reemplazará únicamente el guardado del capítulo 01. Las partidas libres no se tocarán."
@@ -270,15 +272,7 @@ func _emit_narrative(event_id: String, context: Dictionary = {}) -> void:
     _show_dialogue(event_id)
 
 func _show_dialogue(event_id: String) -> void:
-    var captions: Dictionary = {
-        "alianza_norte":"ALIANZA NORTE",
-        "pacto_escarlata":"PACTO ESCARLATA",
-        "control":"CENTRAL DE CONTROL"
-    }
-    var lines: Array[String] = []
-    for line in Mission.EVENTS.get(event_id,[]):
-        lines.append("%s: %s" % [str(captions.get(str(line.get("speaker","")),"CONTROL")),str(line.get("text",""))])
-    dialogue_label.text = "\n".join(lines)
+    dialogue_label.text = RadioLog.event_text(Mission.EVENTS.get(event_id,[]))
     radio_history.sync_state(mission)
 
 func _save_checkpoint() -> void:

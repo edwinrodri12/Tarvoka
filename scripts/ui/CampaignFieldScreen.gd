@@ -25,8 +25,7 @@ var instructions: VBoxContainer
 var return_button: Button
 var status_label: Label
 var radio: Label
-var radio_log_toggle: Button
-var radio_log: Label
+var radio_history: RadioLog
 var notice: Label
 var begin: Button
 var confirm: Button
@@ -96,11 +95,10 @@ func _ready() -> void:
     detail.add_child(instructions)
     _label(instructions,briefing["objective"],16)
     _label(instructions,briefing["optional"],14)
-    radio_log_toggle = _button(detail,"LEER COMUNICACIONES",_toggle_radio_log)
-    radio_log_toggle.custom_minimum_size.y = 48
-    radio_log = _label(detail,"",15)
-    radio_log.hide()
-    radio_log_toggle.hide()
+    radio_history = RadioLog.new()
+    radio_history.name = "HistorialRadio"
+    detail.add_child(radio_history)
+    radio_history.configure(briefing["opening"],briefing["events"])
     notice = _label(panel,"",14)
     notice.add_theme_color_override("font_color",Chrome.GOLD)
     begin = _button(panel,"INICIAR MISIÓN",_begin)
@@ -151,24 +149,9 @@ func _button(parent: Node, value: String, handler: Callable) -> Button:
 static func communication_log(spec: Dictionary, state: Dictionary, ending: String = "") -> String:
     return RadioLog.transcript(spec,state,ending)
 
-func _toggle_radio_log() -> void:
-    if mission.is_empty() or not radio_log_toggle.visible:
-        return
-    radio_log.visible = not radio_log.visible
-    radio_log_toggle.text = "OCULTAR COMUNICACIONES" if radio_log.visible else "LEER COMUNICACIONES"
-
 func _sync_radio_log() -> void:
-    var available: bool = not mission.is_empty()
-    radio_log_toggle.visible = available
-    if not available:
-        radio_log.hide()
-        radio_log_toggle.text = "LEER COMUNICACIONES"
-        radio_log.text = ""
-        return
     var ending: String = radio.text if mission.get("status") == "won" and briefing.has("closing") else ""
-    var transcript: String = communication_log(briefing,mission,ending)
-    if radio_log.text != transcript:
-        radio_log.text = transcript
+    radio_history.sync_state(mission,ending)
 
 func _allowed() -> bool:
     return false
@@ -198,8 +181,7 @@ func _restart() -> void:
         notice.text = "No se pudo guardar el inicio. Inténtalo de nuevo."
         return
     mission = fresh
-    radio_log.hide()
-    radio_log_toggle.text = "LEER COMUNICACIONES"
+    radio_history.reset()
     selected = ""
     notice.text = ""
     _clear()

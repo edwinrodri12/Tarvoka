@@ -64,11 +64,11 @@ func _run() -> void:
     panel.next_page()
     check(panel.page==2 and panel._card.modulate==Color.WHITE and not panel._playing,"manual reading without fade")
     panel.previous_page()
-    panel._notification(NOTIFICATION_APPLICATION_PAUSED)
+    panel._notification(Node.NOTIFICATION_APPLICATION_PAUSED)
     var suspended: float=panel.elapsed
     panel._process(100.0)
     check(panel.elapsed==suspended,"background leaves reading time unchanged")
-    panel._notification(NOTIFICATION_APPLICATION_RESUMED)
+    panel._notification(Node.NOTIFICATION_APPLICATION_RESUMED)
     check(not panel._playing,"OS resume preserves manual pause")
     panel.toggle_playback()
     check(pause_events==[true,false],"resume signal")

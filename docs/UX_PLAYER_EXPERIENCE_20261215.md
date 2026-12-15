@@ -185,3 +185,9 @@ Base: `7febac7e3dee844fcce7ffe96923d2cc18130cff`. Entrega agrupada en un único 
 - El job `152850759351` (ejecución `49630723243`, SHA `e1ee9bc`) terminó satisfactoriamente: importación Godot 4.3, HUD/órdenes 3D, hotseat/niebla/cámara y aviso de autoguardado. No certifica cambios posteriores ni pruebas nuevas. En el mismo SHA, la campaña C08+ (job `152850758776`) había superado importación y verificaciones C08–C16, C17 en ejecución. El SHA `7febac7` tenía 25 workflows en cola en la consulta inicial.
 
 Validar el nuevo commit con los tests de esta sección y los de las tres entregas anteriores. Revisar los siete controladores con cambios paralelos antes de integrar. No se cambian decisiones, reglas, desbloqueos, archivos de audio ni cámara.
+
+### Refuerzo de validación en esta misma ejecución
+
+- El historial se reutiliza como un solo componente visual en los controladores C01–C50. En C01 se sitúa debajo de las acciones del tablero para evitar que desplegarlo desplace los botones tácticos; los demás mantienen sus controles fijos originales.
+- Se añadió el job `player-experience` al workflow **existente** `isolated-local-qa.yml`. Usa el SHA explícito del PR, Godot 4.3, OpenGL bajo Xvfb, un perfil aislado por test y ocho recibos de finalización exactos. No cambia los cuatro tests de aislamiento originales ni sus verificaciones. Esta nueva configuración aún debe ejecutarse; no se ha certificado.
+- En la última consulta, tres workflows del SHA anterior `e1ee9bc` concluyeron correctamente: HUD 3D (`49630723243`), información de edificios/producción (`49630723252`) y campaña C08+ (`49630723278`). No se extrapolan esos resultados al SHA actual.

@@ -60,12 +60,13 @@ func configure(opening: String, events: Dictionary) -> void:
     _spec = {"opening":opening,"events":events}
     reset()
 
-func sync_state(state: Dictionary) -> void:
+func sync_state(state: Dictionary, ending: String = "") -> void:
     visible = not state.is_empty()
     if state.is_empty():
         reset()
+        transcript_label.text = ""
         return
-    var content: String = transcript(_spec,state)
+    var content: String = transcript(_spec,state,ending)
     if transcript_label.text != content:
         transcript_label.text = content
     toggle.disabled = content.is_empty()
