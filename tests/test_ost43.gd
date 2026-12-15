@@ -17,6 +17,10 @@ func _run() -> void:
         check(Router.outcome(status)=="lost","canonical defeat "+status)
     for status in ["","active","holding","unknown"]:
         check(Router.outcome(status)=="ongoing","nonterminal "+status)
+    for remaining in [-1,0,3,10]:
+        check(Router.deadline_track(remaining)=="","normal rounds")
+    for remaining in [1,2]:
+        check(Router.deadline_track(remaining)=="cuenta_regresiva","final rounds")
     for id in range(1,51):
         check(Catalog.TRACKS.has(Catalog.chapter(id)),"chapter %d"%id)
     check(Catalog.chapter(0)=="" and Catalog.chapter(51)=="","invalid chapters")
@@ -44,6 +48,14 @@ func _run() -> void:
     check(d.play_power("pacto_escarlata"),"power over critical")
     d.finish_power()
     check(d.active_track=="ultima_linea","restore critical")
+    check(d.set_critical("") and d.active_track=="alianza_norte" and d._critical_resume_track.is_empty(),"restore base after tension")
+    check(d.play_power("alianza_norte"),"power before deadline")
+    check(d.set_critical("cuenta_regresiva") and d.active_track=="poder_alianza_norte","deadline queues under power")
+    d.finish_power()
+    check(d.active_track=="cuenta_regresiva","deadline resumes after power")
+    check(d.play_power("alianza_norte") and d.set_critical(""),"deadline cleared while power plays")
+    d.finish_power()
+    check(d.active_track=="alianza_norte" and d._critical_resume_track.is_empty(),"restore original base after power and deadline")
     check(d.show_result(true) and d.active_track=="la_bandera_permanece","result preempts")
     check(not d.play_power("alianza_norte"),"terminal blocks power")
     check(d.show_result(true),"result dedupe")
@@ -104,7 +116,7 @@ func _run() -> void:
             await process_frame
         check(live.context=="battle" and live.active_track in Catalog.FACTIONS,"real battle faction")
     var prior: WeakRef=weakref(host) if host!=null else null
-    for chapter in [1,23,50]:
+    for chapter in [1,23,31,50]:
         check(change_scene_to_file("res://scenes/CampaignChapter%02d.tscn"%chapter)==OK,"chapter scene")
         for i in range(8):
             await process_frame
@@ -118,6 +130,20 @@ func _run() -> void:
             var original: Dictionary=host.get("mission")
             var router: Node=root.get_node("CampaignAudioRouter")
             var observer_state: Dictionary={"previous":"ongoing"}
+            if chapter==31:
+                host.set("mission",{"status":"active","turn":6})
+                router._observe(weakref(host),weakref(audio),observer_state)
+                check(audio.active_track==Catalog.chapter(chapter),"normal rounds preserve composition")
+                host.set("mission",{"status":"active","turn":8})
+                router._observe(weakref(host),weakref(audio),observer_state)
+                check(audio.active_track=="cuenta_regresiva","actual public deadline activates tension")
+                var current_stream: AudioStream=audio.music.stream
+                router._observe(weakref(host),weakref(audio),observer_state)
+                check(audio.music.stream==current_stream,"observer does not restart")
+                host.set("mission",{"status":"active","turn":1})
+                router._observe(weakref(host),weakref(audio),observer_state)
+                check(audio.active_track==Catalog.chapter(chapter),"retry restores theme")
+                current_stream=null
             host.set("mission",{"status":"won" if chapter>6 else "completed"})
             router._observe(weakref(host),weakref(audio),observer_state)
             check(audio.active_track=="la_bandera_permanece","chapter victory status route")

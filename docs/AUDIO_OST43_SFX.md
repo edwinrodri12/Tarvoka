@@ -23,3 +23,6 @@ Native QA evidence: run 49456612164 passed OST43, Audio V1, Campaign V2, 67-cue 
 
 ## Verified baseline and outcome routing
 Run 49457874671 on 07a06eca passed all seven suites with temporary OGG fixtures and real GL compatibility renderer for 3D. This follow-up recognizes both campaign status vocabularies (completed/failed and won/lost); plays credits after final chapter victory fanfare only; keeps failure/retry and nonterminal routes separate; commits logical context only after stream load; restores playback on fallback. Production scene adapter tests inject public status fixtures, restore them synchronously and do not claim gameplay completion. No gameplay rules changed. Master assets still offline.
+
+## Dynamic public deadline
+Common operations 30–48 expose their actual already-displayed remaining round count; one or two rounds remaining triggers Cuenta regresiva, no hidden board information or changes to mission logic. Chapters 49/50 retain their authored climax. Critical track and power nesting restore base playback position and deduplicate observer ticks. Tests cover chapter 31 actual screen status fixtures, retries, power precedence and final epilogue. Pending native verification for this commit.

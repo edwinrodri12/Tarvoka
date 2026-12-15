@@ -1,6 +1,6 @@
 extends Node
 # One scene-owned player for actual campaign chapters. This autoload only
-# routes scene entry; a bounded timer observes only public mission status.
+# routes scene entry; a bounded timer observes only public outcome/round counters.
 # Never reads hidden tactical information or writes gameplay state.
 const Catalog=preload("res://scripts/audio/SoundtrackCatalog.gd")
 const Director=preload("res://scripts/audio/AudioDirector.gd")
@@ -84,12 +84,20 @@ func _observe(scene_ref: WeakRef, player_ref: WeakRef, state: Dictionary) -> voi
     if not is_instance_valid(scene) or not is_instance_valid(player) or get_tree().current_scene!=scene:
         return
     var next: String=outcome(_status(scene))
-    if next==str(state["previous"]):
+    if next!=str(state["previous"]):
+        state["previous"]=next
+        if next=="won":
+            player.show_result(true,chapter_number(scene.scene_file_path)==50)
+        elif next=="lost":
+            player.show_result(false)
+        else:
+            player.clear_result()
+    if next!="ongoing":
         return
-    state["previous"]=next
-    if next=="won":
-        player.show_result(true,chapter_number(scene.scene_file_path)==50)
-    elif next=="lost":
-        player.show_result(false)
-    else:
-        player.clear_result()
+    var remaining: int=-1
+    if scene.has_method("audio_rounds_remaining"):
+        remaining=int(scene.call("audio_rounds_remaining"))
+    player.set_critical(deadline_track(remaining))
+
+static func deadline_track(remaining: int) -> String:
+    return "cuenta_regresiva" if remaining>=1 and remaining<=2 else ""

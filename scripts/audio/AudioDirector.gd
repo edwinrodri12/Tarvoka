@@ -30,6 +30,8 @@ var active_track: String=""
 var base_track: String=""
 var _base_category: String=""
 var _critical: String=""
+var _critical_resume_position: float=0.0
+var _critical_resume_track: String=""
 var _power: String=""
 var _terminal: String=""
 var _after_result: String=""
@@ -224,9 +226,17 @@ func set_track(id: String, category: String) -> bool:
     _terminal=""
     _after_result=""
     _critical=""
+    _reset_critical_resume()
     _base_position=0.0
     _resume_track=""
     return true
+
+func _reset_critical_resume() -> void:
+    _critical_resume_position=0.0
+    _critical_resume_track=""
+
+func _base_or_fallback(track: String) -> bool:
+    return track==base_track or track=="legacy:"+_base_category or track==str(Catalog.DEFAULTS.get(_base_category,""))
 
 func set_critical(id: String) -> bool:
     if not id.is_empty() and id not in Catalog.CRITICAL:
@@ -237,12 +247,24 @@ func set_critical(id: String) -> bool:
         return true
     if not id.is_empty() and not ResourceLoader.exists(Catalog.ROOT+id+".ogg"):
         return false
+    var entering: bool=_critical.is_empty() and not id.is_empty()
+    var saved_track: String=active_track if _power.is_empty() else _resume_track
+    var saved_position: float=music.get_playback_position() if _power.is_empty() else _base_position
     if not _power.is_empty():
+        if entering and _base_or_fallback(saved_track) and _critical_resume_track.is_empty():
+            _critical_resume_track=saved_track
+            _critical_resume_position=saved_position
         _critical=id
         return true
-    if not _switch(base_track if id.is_empty() else id,_base_category,id.is_empty()):
+    var position: float=_critical_resume_position if id.is_empty() and _base_or_fallback(_critical_resume_track) else 0.0
+    if not _switch(base_track if id.is_empty() else id,_base_category,id.is_empty(),position):
         return false
+    if entering and _base_or_fallback(saved_track):
+        _critical_resume_track=saved_track
+        _critical_resume_position=saved_position
     _critical=id
+    if id.is_empty():
+        _reset_critical_resume()
     return true
 
 func play_power(faction: String, super_power: bool=false) -> bool:
@@ -273,9 +295,13 @@ func finish_power() -> void:
     var desired: String=base_track if _critical.is_empty() else _critical
     var resume_base_fallback: bool=_critical.is_empty() and (_resume_track=="legacy:"+_base_category or _resume_track==str(Catalog.DEFAULTS.get(_base_category,"")))
     var position: float=_base_position if _resume_track==desired or resume_base_fallback else 0.0
+    if _critical.is_empty() and _base_or_fallback(_critical_resume_track):
+        position=_critical_resume_position
     if not _switch(desired,_base_category,_critical.is_empty(),position):
         _critical=""
-        _switch(base_track,_base_category,true)
+        _switch(base_track,_base_category,true,_critical_resume_position)
+    if _critical.is_empty():
+        _reset_critical_resume()
     _resume_track=""
     _base_position=0.0
 
@@ -289,6 +315,7 @@ func show_result(won: bool, final_epilogue: bool=false) -> bool:
     _after_result="mas_alla_de_meridian" if won and final_epilogue and context=="campaign" else ""
     _power=""
     _critical=""
+    _reset_critical_resume()
     _resume_track=""
     _base_position=0.0
     return true
