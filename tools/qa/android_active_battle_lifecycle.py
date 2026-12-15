@@ -128,7 +128,42 @@ def require_surface(stage, marks):
                 "Home identity missing; command surface is not home")
 
 
-def command_hud_clear(battle_path, command_path):
+def reference_hud_regions(ref):
+    """Map measured normalized 3D HUD bounds to physical QA pixels.
+
+    Archived 2D references retain their original fixed regions. New 3D
+    references must provide every region; a missing region never falls back.
+    """
+    if ref.get("battle_view", "2d") == "2d":
+        return COMMAND_HUD_REGIONS
+    regions = ref.get("hud_regions")
+    require(isinstance(regions, dict) and set(regions) ==
+            {"radar", "camera", "shortcuts", "end_turn"}, "Missing 3D HUD regions")
+    result = {}
+    for name, bounds in regions.items():
+        require(isinstance(bounds, list) and len(bounds) == 4 and
+                all(type(v) in (int, float) and 0 <= v <= 1 for v in bounds),
+                "Invalid 3D HUD bounds: " + name)
+        x0, y0, x1, y1 = bounds
+        require(.025 <= x1-x0 <= .35 and .04 <= y1-y0 <= .35,
+                "Invalid 3D HUD extent: " + name)
+        # Exact regions differ by theme; require the intended corner.
+        if name in ("radar", "camera"):
+            require(x1 <= .30 and y1 <= .65, "Wrong left HUD region: " + name)
+        elif name == "shortcuts":
+            require(x0 >= .65 and y1 <= .30, "Wrong 3D shortcut region")
+        else:
+            require(x0 >= .65 and y0 >= .75, "Wrong end-turn region")
+        box = (round(2280*x0), round(1080*y0), round(2280*x1), round(1080*y1))
+        for other in result.values():
+            require(max(box[0],other[0]) >= min(box[2],other[2]) or
+                    max(box[1],other[1]) >= min(box[3],other[3]),
+                    "Overlapping 3D HUD regions")
+        result[name] = box
+    return result
+
+
+def command_hud_clear(battle_path, command_path, regions=None):
     """Compare the four distinctive HUD regions with the preceding real map.
     Fixed 2280x1080 compact training HUD; no clean reference PNG needed.
     A bright/chromatic mask avoids mistaking matching dark background for
@@ -141,7 +176,7 @@ def command_hud_clear(battle_path, command_path):
         require(im.size == (2280,1080), "Invalid command HUD viewport")
         command = im.convert("RGB")
     result = {}
-    for name,box in COMMAND_HUD_REGIONS.items():
+    for name,box in (COMMAND_HUD_REGIONS if regions is None else regions).items():
         a = list(battle.crop(box).getdata())
         b = list(command.crop(box).getdata())
         mask = [i for i,p in enumerate(a) if max(p) >= 100 and max(p)-min(p) >= 25]
@@ -152,7 +187,7 @@ def command_hud_clear(battle_path, command_path):
     return result
 
 
-def await_frame(out, stage, expected_pid, reference=None, changed=False):
+def await_frame(out, stage, expected_pid, reference=None, changed=False, hud_regions=None):
     """Require meaningful content twice, with focus/PID and bounded attempts."""
     end = time.monotonic() + 120
     streak = 0
@@ -175,7 +210,7 @@ def await_frame(out, stage, expected_pid, reference=None, changed=False):
             if reference and not changed:
                 require(d <= .15, "Returned to a different screen")
             if stage == "command":
-                row["hud_clear"] = command_hud_clear(reference,path)
+                row["hud_clear"] = command_hud_clear(reference,path,hud_regions)
             streak += 1
             row.update(status="READY", evidence=evidence, delta=d)
         except (ValueError, OSError, RuntimeError) as exc:
@@ -197,6 +232,7 @@ def load_reference(path):
     ref = json.loads(path.read_text())
     require(ref["schema"] == 1 and ref["canvas"] == [1520, 720] and ref["physical"] == [2280, 1080], "Reference geometry mismatch")
     require(ref.get("battle_view","2d") in ("2d","3d"), "Unknown reference battle view")
+    reference_hud_regions(ref)
     require(set(ref["points"]) == POINTS, "Missing reference touch controls")
     for name, point in ref["points"].items():
         require(isinstance(point, list) and len(point) == 2 and
@@ -253,7 +289,7 @@ def run(apk, reference, out, network_mode="normal"):
             network.check("after-launch-" + stage)
             return current
         def frame(stage, expected, reference=None, changed=False):
-            image = await_frame(out, stage, expected, reference, changed)
+            image = await_frame(out, stage, expected, reference, changed, hud_regions=reference_hud_regions(ref))
             network.check("frame-" + stage)
             return image
         def saved(slot, state, stage, boundary):

@@ -69,7 +69,7 @@ def load(path):
     return json.loads(read(path))
 
 
-def verified_trace(root, stage, expected_pid, reference, changed):
+def verified_trace(root, stage, expected_pid, reference, changed, hud_regions=None):
     rows = load(root / (stage + "-trace.json"))
     require(isinstance(rows, list) and 2 <= len(rows) <= 25, "Bad trace length: " + stage)
     require(all(row["file"] == f"{stage}-attempt-{i:02d}.png" and row["pid"] == expected_pid
@@ -89,7 +89,7 @@ def verified_trace(root, stage, expected_pid, reference, changed):
         delta = difference_fraction(reference, path) if reference else None
         require(delta == row["delta"], "Image delta mismatch: " + stage)
         if stage == "command":
-            require(qa.command_hud_clear(reference,path) == row["hud_clear"], "Command HUD evidence mismatch")
+            require(qa.command_hud_clear(reference,path,hud_regions) == row["hud_clear"], "Command HUD evidence mismatch")
         if reference:
             require(delta >= .15 if changed else delta <= .15, "Wrong transition: " + stage)
     final = root / (stage + ".png")
@@ -149,7 +149,8 @@ def audit(checkout, apk_dir, active, network_mode="normal"):
     for stage,(reference,changed) in STAGES.items():
         pid = cold if stage in ("cold-home","battle-cold","battle-third") else original
         frames[stage] = verified_trace(root,stage,pid,
-                                        root / (reference + ".png") if reference else None,changed)
+                                        root / (reference + ".png") if reference else None,changed,
+                                        qa.reference_hud_regions(ref))
         for i in range(1,frames[stage]["samples"]+1):
             expected_focus[f"focus-{stage}-attempt-{i:02d}.json"] = pid
         expected_focus[f"focus-{stage}-accepted.json"] = pid

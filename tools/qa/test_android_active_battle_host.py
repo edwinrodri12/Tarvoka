@@ -143,7 +143,7 @@ class FakeDevice:
             return b''
         raise AssertionError('Unexpected adb: '+repr(args))
 
-    def frame(self, out, stage, expected_pid, reference=None, changed=False):
+    def frame(self, out, stage, expected_pid, reference=None, changed=False, hud_regions=None):
         qa.focus(expected_pid)
         expected = ('home' if stage in ('launch','cold-home') else
                     'command' if stage == 'command' else 'battle')
@@ -163,6 +163,38 @@ class ActiveHostTests(unittest.TestCase):
         ref['battle_view'] = '3d'
         self.assertEqual(qa.physical_touch(ref,name),(round(2280*x),round(1080*y)))
         self.assertNotEqual(qa.physical_touch(ref,name),qa.ANDROID_2D_MENU)
+
+    def test_3d_hud_regions_are_measured_and_fail_closed(self):
+        ref = reference()
+        ref["battle_view"] = "3d"
+        with self.assertRaisesRegex(ValueError, "Missing 3D HUD regions"):
+            qa.reference_hud_regions(ref)
+        ref["hud_regions"] = {"radar":[.01,.09,.13,.24],
+                              "camera":[.01,.26,.05,.46],
+                              "shortcuts":[.87,.10,.99,.18],
+                              "end_turn":[.86,.90,.99,.98]}
+        regions = qa.reference_hud_regions(ref)
+        self.assertEqual(regions["radar"],(23,97,296,259))
+        for bad in ([0,0,1,1],[.01,.10,.02,.12],[.8,.1,.9,.2],[True,.1,.13,.24]):
+            mutated = dict(ref, hud_regions=dict(ref["hud_regions"], radar=bad))
+            with self.assertRaises(ValueError):
+                qa.reference_hud_regions(mutated)
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);battle=root/"battle.png";command=root/"command.png"
+            im=Image.new("RGB",(2280,1080),(10,25,40))
+            draw=ImageDraw.Draw(im)
+            for box in regions.values():
+                draw.rectangle(box,fill=(20,130,190))
+            im.save(battle)
+            clean=Image.new("RGB",(2280,1080),(10,25,40))
+            clean.save(command)
+            self.assertEqual(set(qa.command_hud_clear(battle,command,regions)),set(regions))
+            for name, box in regions.items():
+                leaked=clean.copy()
+                ImageDraw.Draw(leaked).rectangle(box,fill=(20,130,190))
+                leaked.save(command)
+                with self.subTest(name=name), self.assertRaisesRegex(ValueError,"Tactical HUD overlaps"):
+                    qa.command_hud_clear(battle,command,regions)
 
     def test_reference_rejects_bad_geometry_points_and_states(self):
         with tempfile.TemporaryDirectory() as temp:

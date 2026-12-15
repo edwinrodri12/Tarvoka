@@ -25,6 +25,15 @@ func _point(button: Button) -> Array:
     var p: Vector2 = (bounds.get_center() - viewport.position) / viewport.size
     return [p.x, p.y]
 
+func _hud_region(control: Control) -> Array:
+    assert(is_instance_valid(control) and control.is_visible_in_tree())
+    var bounds: Rect2 = control.get_global_rect()
+    var viewport: Rect2 = root.get_visible_rect()
+    assert(viewport.encloses(bounds) and bounds.size.x>=44 and bounds.size.y>=44)
+    var start: Vector2 = (bounds.position-viewport.position)/viewport.size
+    var end: Vector2 = (bounds.end-viewport.position)/viewport.size
+    return [start.x,start.y,end.x,end.y]
+
 func _snapshot(screen: Control) -> Dictionary:
     var raw: String = Codec.encode(screen.board.state)
     assert(not raw.is_empty())
@@ -63,6 +72,13 @@ func _run() -> void:
     var after_first: Dictionary = _snapshot(screen)
     assert(first != after_first and SaveStore.load(AUTO) == screen.board.state)
     points["menu_after_first"] = _point(screen.battle_3d_view.immersive_hud.menu_button)
+    var hud: Control = screen.battle_3d_view.immersive_hud
+    # Measure the real 3D-specific HUD, not the four obsolete 2D chips.
+    var hud_regions: Dictionary = {
+        "radar":_hud_region(hud.radar_panel),
+        "camera":_hud_region(hud.camera_buttons),
+        "shortcuts":_hud_region(screen.battle_3d_view._three_d_shortcuts),
+        "end_turn":_hud_region(hud.end_turn_button)}
     screen.battle_3d_view.immersive_hud.menu_button.pressed.emit()
     await _settle()
     assert(screen.command_menu.visible and not screen.battle_3d_view.visible)
@@ -108,7 +124,7 @@ func _run() -> void:
     var file := FileAccess.open(target,FileAccess.WRITE)
     assert(file != null)
     file.store_string(JSON.stringify({"schema":1,"battle_view":"3d","canvas":[1520,720],"physical":[2280,1080],
-        "points":points,"initial":first,"after_first":after_first,"after_second":after_second,"after_third":after_third}))
+        "hud_regions":hud_regions,"points":points,"initial":first,"after_first":after_first,"after_second":after_second,"after_third":after_third}))
     file.close()
     screen.queue_free()
     await process_frame
