@@ -17,9 +17,9 @@ public class Insets { public int left,top,right,bottom=66; }''',
 public class Log { public static int infos,warnings; public static int i(String t,String m){return ++infos;} public static int w(String t,String m,Throwable e){return ++warnings;} }''',
     'android/view/WindowInsets.java': '''package android.view;
 import android.graphics.Insets;
-public class WindowInsets { public boolean visible=true; public Runnable duringRead;
+public class WindowInsets { public boolean visible=true,broken; public Runnable duringRead;
  public boolean isVisible(int t){return visible;}
- public Insets getInsets(int t){if(duringRead!=null){Runnable r=duringRead;duringRead=null;r.run();}return new Insets();}
+ public Insets getInsets(int t){if(duringRead!=null){Runnable r=duringRead;duringRead=null;r.run();}if(broken)throw new IllegalStateException("insets unavailable");return new Insets();}
  public static class Type { public static int navigationBars(){return 2;} public static int systemBars(){return 3;} public static int displayCutout(){return 4;} } }''',
     'android/view/View.java': '''package android.view;
 public class View { public int width=2280,height=1080; public boolean shown=true; public WindowInsets insets=new WindowInsets();
@@ -101,6 +101,32 @@ public class FreshnessTest {
         check(p.requestSnapshot().isEmpty(),"inline recovery must not hide expiry");
         check(p.requestSnapshot().equals(VALID),"inline refresh visible on next poll");
         check(b.queue.isEmpty(),"inline refresh schedules no extra work");
+        b.inline=false; p.requestSnapshot();
+        b.window.decor.insets.duringRead=()->b.focused=false;
+        b.drain(); check(p.requestSnapshot().isEmpty(),"focus loss during capture rejects completed geometry");
+        b.drain(); b.focused=true; p.requestSnapshot(); b.drain();
+        check(p.requestSnapshot().equals(VALID),"valid focus recovers after interrupted capture");
+        b.window.decor.insets.broken=true; b.drain();
+        check(p.requestSnapshot().isEmpty(),"read exception retires live lease"); b.drain();
+        b.window.decor.insets.broken=false; p.requestSnapshot(); b.drain();
+        check(p.requestSnapshot().equals(VALID),"read exception recovery");
+        Activity c=new Activity(); c.window.decor.children.add(new SurfaceView());
+        b.window.decor.insets.broken=true;
+        b.window.decor.insets.duringRead=()->{g.activity=c;p.requestSnapshot();c.drain();};
+        int warnings=Log.warnings; b.drain();
+        check(p.requestSnapshot().equals(VALID),"obsolete failed read cannot erase replacement");
+        check(Log.warnings==warnings,"obsolete failed read cannot emit active warning");
+        c.destroyed=true;
+        check(p.requestSnapshot().isEmpty(),"inactive owner invalidates pending lease");
+        c.destroyed=false;
+        check(p.requestSnapshot().isEmpty() && c.queue.size()==2,"new lease after owner recovers");
+        c.queue.remove().run();
+        check(p.requestSnapshot().isEmpty() && c.queue.size()==1,"retired work cannot release new lease");
+        c.drain(); check(p.requestSnapshot().equals(VALID),"same owner re-entry"); c.drain();
+        android.os.Build.VERSION.SDK_INT=35;
+        check(p.requestSnapshot().isEmpty() && c.queue.isEmpty(),"API35 never schedules native adapter");
+        android.os.Build.VERSION.SDK_INT=36; g.activity=null;
+        check(p.requestSnapshot().isEmpty(),"no activity no sample");
         System.out.println("PASS native safe-insets freshness checks="+checks);
     }
 }
