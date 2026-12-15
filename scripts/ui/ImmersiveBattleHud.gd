@@ -84,6 +84,8 @@ var _platform_safe_plugin: Object
 var _safe_poll_remaining := 0.0
 var _last_safe_signature := ""
 var _last_safe_geometry_receipt := ""
+# Distinguish the live 3D HUD from the 2D HUD behind it. Set before _ready.
+var safe_geometry_is_3d := false
 
 func _ready() -> void:
     name = "HUDDeBatallaSinMenus"
@@ -392,6 +394,8 @@ func _sync_autosave_processing() -> void:
     # Only a visible HUD polls this single presentation string. The battle
     # summary hash deliberately does not include a disk failure.
     set_process(is_visible_in_tree())
+    if safe_geometry_is_3d and not is_visible_in_tree() and not _last_safe_geometry_receipt.is_empty():
+        print("TARVOKA_SAFE_HUD_3D_HIDDEN")
     _last_safe_geometry_receipt = ""
     if is_visible_in_tree():
         _refresh_autosave_notice()
@@ -441,7 +445,10 @@ func _emit_platform_safe_geometry(raw: String, logical: Rect2, safe: Rect2, sign
     var encoded: String = JSON.stringify(_safe_geometry_payload(raw,logical,safe))
     if encoded != _last_safe_geometry_receipt:
         _last_safe_geometry_receipt = encoded
-        print("TARVOKA_SAFE_HUD "+encoded)
+        print(_safe_geometry_tag()+" "+encoded)
+
+func _safe_geometry_tag() -> String:
+    return "TARVOKA_SAFE_HUD_3D" if safe_geometry_is_3d else "TARVOKA_SAFE_HUD"
 
 func _safe_geometry_payload(raw: String, logical: Rect2, safe: Rect2) -> Dictionary:
     # Actual visible Controls; the receipt is read-only, no gameplay authority.

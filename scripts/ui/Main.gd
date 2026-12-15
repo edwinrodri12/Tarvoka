@@ -108,6 +108,7 @@ var _menu_safe_canvas := Rect2()
 var _menu_safe_poll_remaining := 0.0
 var _menu_safe_plugin: Object
 var _menu_safe_last_receipt := ""
+var _command_safe_last_receipt := ""
 var home_credits_menu: Control
 var home_settings_menu: Control
 var story_chapter_menu: Control
@@ -2757,6 +2758,7 @@ func _poll_menu_safe_area() -> void:
         call_deferred("_emit_safe_menu_geometry",raw,get_viewport_rect())
 
 func _emit_safe_menu_geometry(raw: String, measured_canvas: Rect2) -> void:
+    _emit_safe_command_geometry(raw,measured_canvas)
     if not _menu_safe_viewport.has_area() or main_layout.visible or measured_canvas != get_viewport_rect() or _menu_safe_canvas != measured_canvas:
         return
     # A deferred receipt may run after a newer sample or viewport resize.
@@ -2806,6 +2808,43 @@ func _emit_safe_menu_geometry(raw: String, measured_canvas: Rect2) -> void:
         _menu_safe_last_receipt=encoded
         print("TARVOKA_SAFE_MENU "+encoded)
 
+# Command is a live-battle overlay, not one of the eight opaque menus.
+# Its measured controls need a separate receipt. Never report provisional,
+# hidden, clipped-away or modal-covered buttons as current command input.
+func _safe_command_geometry_payload(raw: String, measured_canvas: Rect2) -> Dictionary:
+    if not is_instance_valid(main_layout) or not main_layout.visible or not is_instance_valid(command_menu) or not command_menu.is_visible_in_tree():
+        return {}
+    if _has_visible_safe_dialog() or (is_instance_valid(battle_3d_view) and battle_3d_view.visible):
+        return {}
+    if not _menu_safe_viewport.has_area() or measured_canvas != get_viewport_rect() or _menu_safe_canvas != measured_canvas:
+        return {}
+    var measured: Dictionary = MenuSafeRect.decode_canvas_snapshot(raw,measured_canvas)
+    if measured.is_empty() or not _menu_safe_viewport.is_equal_approx(measured["logical_safe"]):
+        return {}
+    var controls := {}
+    for key in ["save","resume"]:
+        var geometry: Dictionary = MenuSafeLayout.target_geometry(command_menu.command_buttons.get(key),command_menu)
+        if geometry.is_empty():
+            return {}
+        controls[key]=geometry
+    return {"screen":"command","snapshot":raw,"viewport":MenuSafeLayout.rect_array(measured_canvas),
+        "safe":MenuSafeLayout.rect_array(_menu_safe_viewport),"root":MenuSafeLayout.rect_array(command_menu.get_global_rect()),"controls":controls}
+
+func _clear_safe_command_receipt() -> void:
+    if not _command_safe_last_receipt.is_empty():
+        _command_safe_last_receipt = ""
+        print("TARVOKA_SAFE_COMMAND_UNAVAILABLE")
+
+func _emit_safe_command_geometry(raw: String, measured_canvas: Rect2) -> void:
+    var row: Dictionary = _safe_command_geometry_payload(raw,measured_canvas)
+    if row.is_empty():
+        _clear_safe_command_receipt()
+        return
+    var encoded: String = JSON.stringify(row)
+    if encoded != _command_safe_last_receipt:
+        _command_safe_last_receipt = encoded
+        print("TARVOKA_SAFE_COMMAND "+encoded)
+
 func apply_safe_menu_viewport_rect(safe: Rect2) -> bool:
     if not safe.position.is_finite() or not safe.size.is_finite() or not safe.has_area():
         return false
@@ -2818,6 +2857,7 @@ func apply_safe_menu_viewport_rect(safe: Rect2) -> bool:
 
 func _on_safe_command_visibility() -> void:
     if not is_instance_valid(command_menu) or not command_menu.is_visible_in_tree():
+        _clear_safe_command_receipt()
         return
     _menu_safe_poll_remaining = 0.0
     if _menu_safe_viewport.has_area():
@@ -2906,6 +2946,7 @@ func _apply_cached_safe_menus() -> bool:
     return found and valid
 
 func clear_safe_menu_viewport_rect() -> void:
+    _clear_safe_command_receipt()
     _menu_safe_viewport = Rect2()
     _menu_safe_canvas = Rect2()
     _menu_safe_last_receipt = ""

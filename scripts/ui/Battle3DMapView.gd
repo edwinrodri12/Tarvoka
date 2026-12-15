@@ -264,6 +264,7 @@ func _ready() -> void:
     # directly to TouchBoard's state, real emblem, weather and fog-safe radar.
     # Legacy footer/header remain intact for read-only standalone previews.
     immersive_hud = ImmersiveHud.new()
+    immersive_hud.safe_geometry_is_3d = true
     immersive_hud.name = "HUD3DDeBatallaV16"
     add_child(immersive_hud)
     immersive_hud.connect("menu_requested",Callable(self,"_open_3d_command_center"))
