@@ -65,7 +65,7 @@ func _sfx_preview_begin(role: String, kind: String, seconds: float) -> void:
     _studio_sfx_epoch=_studio_sfx_player.scope_epoch()
     _studio_sfx_generation=StudioSfxMixer.mute_generation(StudioSfxMixer.SFX)
     _studio_sfx_clock.cancel()
-    if StudioSfxMixer.bus_muted(StudioSfxMixer.SFX):
+    if not _studio_sfx_player.accepts_scope() or StudioSfxMixer.bus_muted(StudioSfxMixer.SFX):
         _studio_sfx_generation=-1
         return
     _studio_sfx_clock.begin(role,kind,seconds)
@@ -106,7 +106,7 @@ func _sfx_preview_clear_loops() -> void:
     _studio_preview_loops.clear()
 
 func _sfx_preview_scope_current() -> bool:
-    return is_instance_valid(_studio_sfx_player) and is_visible_in_tree() and _studio_sfx_player.scope_epoch()==_studio_sfx_epoch and not StudioSfxMixer.bus_muted(StudioSfxMixer.SFX) and StudioSfxMixer.mute_generation(StudioSfxMixer.SFX)==_studio_sfx_generation
+    return is_instance_valid(_studio_sfx_player) and _studio_sfx_player.accepts_scope() and is_visible_in_tree() and _studio_sfx_player.scope_epoch()==_studio_sfx_epoch and not StudioSfxMixer.bus_muted(StudioSfxMixer.SFX) and StudioSfxMixer.mute_generation(StudioSfxMixer.SFX)==_studio_sfx_generation
 
 # Cache the exact flame node once per action, not a recursive scan per frame.
 # Use the same lease as tactical destruction; role/model changes invalidate it.
