@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
 # Private focused native gate, never publishes or modifies the checkout.
-# Usage: bash tools/qa/run_sfx_ost43_joint_qa.sh GODOT MASTER_DIR NEW_EVIDENCE_DIR
+# Usage: bash tools/qa/run_sfx_ost43_joint_qa.sh GODOT MASTER_DIR NEW_EVIDENCE_DIR [--composed]
 # MASTER_DIR must contain the 43 exact OGG files and soundtrack_manifest.json.
+# --composed verifies already tracked originals without copying over them.
 set -euo pipefail
 pin=d0d256fe7f9e552c3fdb3f261129eb062622dba1
-if [[ $# != 3 ]]; then
-  echo 'Usage: run_sfx_ost43_joint_qa.sh GODOT MASTER_DIR NEW_EVIDENCE_DIR' >&2
+mode=focused
+if [[ $# == 4 && ${4} == --composed ]]; then
+  mode=composed
+  pin=488f6fb0bb226d00225d5eae1a46dc7815b68595
+elif [[ $# != 3 ]]; then
+  echo 'Usage: run_sfx_ost43_joint_qa.sh GODOT MASTER_DIR NEW_EVIDENCE_DIR [--composed]' >&2
   exit 2
 fi
 for cmd in git realpath tar python3 ffprobe xvfb-run timeout sha256sum find sort xargs mktemp grep tee cmp wc mkdir cp rm; do
@@ -53,11 +58,28 @@ mkdir "$project"
 printf '%s\n' "$pin" > "$out/source_commit.txt"
 printf '%s\n' "$version" > "$out/engine_version.txt"
 sha256sum "$engine" > "$out/engine.sha256"
-printf 'ORIGINALS_ONLY; Linux Dummy audio; no Android, Web or release approval\n' > "$out/scope.txt"
+printf 'ORIGINALS_ONLY; mode=%s; Linux Dummy audio; no Android, Web or release approval\n' "$mode" > "$out/scope.txt"
 git -C "$repo" archive --format=tar "$pin" > "$out/source.tar"
 tar -xf "$out/source.tar" -C "$project"
-mkdir -p "$project/assets/audio/music"
-cp -- "${ogg[@]}" "$masters/soundtrack_manifest.json" "$project/assets/audio/music/"
+prepare_masters() {
+  local destination="$project/assets/audio/music" f target
+  if [[ "$mode" == composed ]]; then
+    [[ -d "$destination" && ! -L "$destination" ]] || { echo 'Missing tracked music directory' >&2; return 1; }
+    local tracked=("$destination"/*.ogg)
+    [[ ${#tracked[@]} == 43 ]] || { echo 'Composed source must already contain all 43 originals' >&2; return 1; }
+    for f in "${ogg[@]}" "$masters/soundtrack_manifest.json"; do
+      target="$destination/${f##*/}"
+      [[ -f "$target" && ! -L "$target" ]] || { echo "Missing/nonregular tracked master: $target" >&2; return 1; }
+      cmp -s -- "$f" "$target" || { echo "Tracked original differs: $target" >&2; return 1; }
+    done
+    printf 'PASS composed source: 43 exact tracked originals and manifest, no overlay\n'
+  else
+    mkdir -p "$destination" || return 1
+    cp -- "${ogg[@]}" "$masters/soundtrack_manifest.json" "$destination/" || return 1
+    printf 'Original transport copied into focused source\n'
+  fi
+}
+prepare_masters | tee "$out/source-masters.log"
 python3 "$project/tools/music/verify_ost43.py" "$project" --receipt "$out/masters.json" 2>&1 | tee "$out/masters.log"
 grep -F 'PASS OST43 exact masters: 43 tracks' "$out/masters.log"
 # Each invocation has its own data/cache profile; no prior user settings.

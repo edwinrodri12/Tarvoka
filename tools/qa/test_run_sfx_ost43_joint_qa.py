@@ -38,6 +38,47 @@ class JointRunner(unittest.TestCase):
                     self.assertEqual(run.returncode, 0, run.stderr)
                     self.assertEqual(run.stdout.strip(), "rejected" if fail else "admitted")
 
+    def test_composed_master_admission_without_overlay(self):
+        prepare = "prepare_masters() {" + SOURCE.split("prepare_masters() {", 1)[1].split("\nprepare_masters | tee", 1)[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            masters = root / "masters"
+            masters.mkdir()
+            for i in range(43):
+                (masters / f"track_{i:02}.ogg").write_bytes(f"fixture-{i}".encode())
+            (masters / "soundtrack_manifest.json").write_text("fixture manifest")
+            for mode in ("focused", "composed", "missing", "altered", "extra", "symlink", "manifest"):
+                with self.subTest(mode=mode):
+                    project = root / mode
+                    project.mkdir()
+                    destination = project / "assets/audio/music"
+                    if mode != "focused":
+                        destination.mkdir(parents=True)
+                        for item in masters.iterdir():
+                            (destination / item.name).write_bytes(item.read_bytes())
+                    if mode == "missing":
+                        (destination / "track_00.ogg").unlink()
+                    elif mode == "altered":
+                        (destination / "track_00.ogg").write_bytes(b"changed")
+                    elif mode == "extra":
+                        (destination / "extra.ogg").write_bytes(b"extra")
+                    elif mode == "symlink":
+                        (destination / "track_00.ogg").unlink()
+                        (destination / "track_00.ogg").symlink_to(masters / "track_00.ogg")
+                    elif mode == "manifest":
+                        (destination / "soundtrack_manifest.json").write_text("changed manifest")
+                    before = {p.name: (p.is_symlink(), p.read_bytes()) for p in destination.iterdir()} if destination.exists() else {}
+                    command = ('set -euo pipefail\nshopt -s nullglob\nmasters="$1"\nproject="$2"\nmode="$3"\n'
+                               + 'ogg=("$masters"/*.ogg)\n' + prepare + '\nprepare_masters')
+                    run = subprocess.run(["bash", "-c", command, "fixture", str(masters), str(project),
+                                          "focused" if mode == "focused" else "composed"], capture_output=True, text=True)
+                    self.assertEqual(run.returncode == 0, mode in ("focused", "composed"), run.stderr)
+                    after = {p.name: (p.is_symlink(), p.read_bytes()) for p in destination.iterdir()}
+                    if mode == "focused":
+                        self.assertEqual(after, {p.name: (False, p.read_bytes()) for p in masters.iterdir()})
+                    else:
+                        self.assertEqual(after, before, "composed mode must never overwrite its assets")
+
     def test_invalid_invocations(self):
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / "not-created"
