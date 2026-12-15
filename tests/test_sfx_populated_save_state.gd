@@ -249,11 +249,13 @@ func _check_director_reentry() -> void:
     result.append(ready)
     if ready:
         var old_music: AudioStreamPlayer=owner.music
+        var old_outgoing: AudioStreamPlayer=owner._outgoing
         var old_effects: Array[AudioStreamPlayer]=owner.effects.duplicate()
         var child_count: int=owner.get_child_count()
         result.append(owner.set_context("menu") and owner.play_effect("turn"))
         var started_count: int=owner.effects_started
         root.remove_child(owner)
+        result.append(old_outgoing.stream==null and not old_outgoing.playing and owner.active_track.is_empty() and owner.base_track.is_empty())
         result.append(not Mixer._combined_owned_by(owner) and old_music.stream==null and owner._clips.is_empty() and old_effects.all(func(voice:AudioStreamPlayer):return voice.stream==null and not voice.playing))
         var competitor:=Director.new()
         competitor.config_path=FIXTURE
@@ -267,6 +269,7 @@ func _check_director_reentry() -> void:
         root.add_child(owner)
         result.append(Mixer._combined_owned_by(owner) and owner.preferences()==INITIAL and Mixer.level("effects")==INITIAL["effects"] and Mixer.level("ambience")==INITIAL["ambience"])
         result.append(owner.music==old_music and owner.effects==old_effects and owner.get_child_count()==child_count)
+        result.append(owner._outgoing==old_outgoing and old_outgoing.stream==null and owner.active_track.is_empty() and owner.base_track.is_empty())
         result.append(owner.context=="menu" and not old_music.playing and old_music.stream==null and owner.effects_started==started_count and old_effects.all(func(voice:AudioStreamPlayer):return voice.stream==null and not voice.playing))
         result.append(owner.set_context("menu") and old_music.stream!=null and owner.play_effect("turn") and owner.effects_started==started_count+1)
         # A director whose first admission was blocked must be able to
@@ -278,15 +281,15 @@ func _check_director_reentry() -> void:
         root.remove_child(blocked)
         owner.free()
         root.add_child(blocked)
-        result.append(Mixer._combined_owned_by(blocked) and blocked.music!=null and blocked.effects.size()==Director.VOICES and blocked.get_child_count()==Director.VOICES+1 and blocked.context.is_empty() and blocked.effects_started==0)
+        result.append(Mixer._combined_owned_by(blocked) and blocked.music!=null and blocked.effects.size()==Director.VOICES and blocked.get_child_count()==Director.VOICES+2 and blocked.context.is_empty() and blocked.effects_started==0)
         blocked.free()
     else:
         owner.free()
     await settle()
     await create_timer(.35,true,false,true).timeout
     result.append(not FileAccess.file_exists(FIXTURE+".tmp") and DirAccess.remove_absolute(ProjectSettings.globalize_path(FIXTURE))==OK)
-    if result.size()!=14 or not result.all(func(ok:bool):return ok):
+    if result.size()!=16 or not result.all(func(ok:bool):return ok):
         failures+=1
         push_error("Director re-entry isolation: "+str(result))
     else:
-        print("Director re-entry isolation: 14 checks, zero failures")
+        print("Director re-entry isolation: 16 checks, zero failures")

@@ -1,6 +1,7 @@
 extends Node
 class_name TarvokaAudioDirector
 
+const Catalog=preload("res://scripts/audio/SoundtrackCatalog.gd")
 const Prefs=preload("res://scripts/audio/AudioPreferencesV2.gd")
 const Mixer=preload("res://scripts/audio/SfxMixerV1.gd")
 const SfxPlayer=preload("res://scripts/audio/SfxPlayerV1.gd")
@@ -22,8 +23,26 @@ var _values: Dictionary=Prefs.DEFAULTS.duplicate()
 var _clips: Dictionary={}
 var _paused: bool=false
 var effects_started: int=0
-# _ready runs only once unless explicitly requested. A director can leave
-# and re-enter the tree while its children remain valid.
+var _intro_paused: bool=false
+var active_track: String=""
+var base_track: String=""
+var _base_category: String=""
+var _critical: String=""
+var _critical_resume_position: float=0.0
+var _critical_resume_track: String=""
+var _power: String=""
+var _terminal: String=""
+var _after_result: String=""
+var _base_position: float=0.0
+var _resume_track: String=""
+var _outgoing: AudioStreamPlayer
+var _outgoing_track: String=""
+var _fade_new_start_linear: float=0.0
+var _fade_elapsed: float=0.0
+var _fade_duration: float=0.0
+var _fade_old_linear: float=0.0
+var _fade_target_db: float=-9.0
+# Retained scene children are created once, even after a real tree re-entry.
 var _players_created: bool=false
 
 func _enter_tree() -> void:
@@ -45,6 +64,7 @@ func _activate_session() -> void:
     if not Mixer.bind_combined_mix(self,str(BUS_MASTER)):
         profile_status="owner_busy"
         return
+    _ensure_limiter()
     var loaded: Dictionary=Prefs.open_or_migrate(config_path,legacy_audio_path,legacy_sfx_path)
     profile_status=str(loaded["status"])
     _values=loaded["values"].duplicate()
@@ -56,6 +76,14 @@ func _activate_session() -> void:
         music.tree_exiting.connect(_retire_child.bind(music))
         music.tree_entered.connect(_activate_child.bind(music))
         add_child(music)
+        music.finished.connect(_music_finished)
+        _outgoing=AudioStreamPlayer.new()
+        _outgoing.name="MusicOutgoing"
+        _outgoing.bus=BUS_MUSIC
+        _outgoing.tree_exiting.connect(_retire_child.bind(_outgoing))
+        _outgoing.tree_entered.connect(_activate_child.bind(_outgoing))
+        add_child(_outgoing)
+        set_process(false)
         for index in range(VOICES):
             var voice:=AudioStreamPlayer.new()
             voice.name="Effect%d"%index
@@ -97,20 +125,40 @@ func set_preferences(values: Dictionary) -> bool:
     _apply_mix()
     return true
 
+# Limit the combined game sum, not the engine's global Master. Preserve
+# V2 bus ownership and its existing managed native voice budget.
+func _ensure_limiter() -> void:
+    var index: int=AudioServer.get_bus_index(BUS_MASTER)
+    if index<=0:
+        return
+    for slot in range(AudioServer.get_bus_effect_count(index)):
+        if AudioServer.get_bus_effect(index,slot) is AudioEffectHardLimiter:
+            return
+    var limiter:=AudioEffectHardLimiter.new()
+    limiter.pre_gain_db=0.0
+    limiter.ceiling_db=-1.0
+    limiter.release=0.10
+    AudioServer.add_bus_effect(index,limiter)
+
 func _owns_live_voice(voice: Variant) -> bool:
     return is_instance_valid(voice) and voice is AudioStreamPlayer and voice.get_parent()==self and SfxPlayer.tree_accepts_audio(voice)
+
+func _music_ready() -> bool:
+    return SfxPlayer.tree_accepts_audio(self) and Mixer._combined_owned_by(self) and _owns_live_voice(music) and _owns_live_voice(_outgoing)
 
 func _apply_mix() -> void:
     if not SfxPlayer.tree_accepts_audio(self) or not Mixer._combined_owned_by(self):
         return
-    _gain(BUS_MASTER,int(_values["master"]))
-    _gain(BUS_MUSIC,int(_values["music"]))
+    var live_master: int=0 if _paused else int(_values["master"])
+    _gain(BUS_MASTER,live_master)
+    _gain(BUS_MUSIC,0 if _paused or _intro_paused else int(_values["music"]))
     _gain(BUS_EFFECTS,int(_values["effects"]))
-    if not Mixer.update_combined_mix(self,int(_values["effects"]),int(_values["ambience"]),_values["master"]==0):
+    if not Mixer.update_combined_mix(self,int(_values["effects"]),int(_values["ambience"]),live_master==0):
         push_error("Cannot update combined audio session")
-    if _owns_live_voice(music):
-        music.stream_paused=_paused or _values["master"]==0 or _values["music"]==0
-    if _values["master"]==0 or _values["effects"]==0:
+    for player in [music,_outgoing]:
+        if _owns_live_voice(player):
+            player.stream_paused=_paused or _intro_paused or live_master==0 or _values["music"]==0
+    if live_master==0 or _values["effects"]==0:
         _stop_effects()
 
 func _clip(name_: String,loop: bool) -> AudioStreamWAV:
@@ -129,21 +177,281 @@ func _clip(name_: String,loop: bool) -> AudioStreamWAV:
     _clips[name_]=clip
     return clip
 
-func set_context(next: String) -> bool:
-    # Deferred visibility callbacks can outlive the scene and its child players.
-    if not SfxPlayer.tree_accepts_audio(self) or not _owns_live_voice(music) or not Mixer._combined_owned_by(self) or not MUSIC.has(next):
+func _load_music(id: String) -> AudioStreamOggVorbis:
+    if not Catalog.TRACKS.has(id):
+        return null
+    var path: String=Catalog.ROOT+id+".ogg"
+    if not ResourceLoader.exists(path):
+        return null
+    var clip:=ResourceLoader.load(path,"AudioStreamOggVorbis",ResourceLoader.CACHE_MODE_IGNORE) as AudioStreamOggVorbis
+    if clip!=null:
+        clip.loop=Catalog.looped(id)
+        clip.loop_offset=0.0
+    return clip
+
+func _clear_fade() -> void:
+    set_process(false)
+    _fade_duration=0.0
+    _fade_old_linear=0.0
+    _fade_new_start_linear=0.0
+    _outgoing_track=""
+    _release_stream(_outgoing)
+
+func _switch(id: String, category: String, allow_fallback: bool, position: float=0.0, duration: float=0.55) -> bool:
+    if not _music_ready():
         return false
-    if context==next and music.playing:
+    var resolved: String=id
+    var clip: AudioStream
+    if active_track==id and music.playing:
         return true
-    var clip: AudioStreamWAV=_clip(str(MUSIC[next]),true)
+    clip=_load_music(id)
+    if clip==null and allow_fallback and Catalog.DEFAULTS.has(category):
+        resolved=str(Catalog.DEFAULTS[category])
+        if active_track==resolved and music.playing:
+            return true
+        clip=_load_music(resolved)
+        if clip==null:
+            resolved="legacy:"+category
+            if active_track==resolved and music.playing:
+                return true
+            clip=_clip(str(MUSIC[category]),true)
     if clip==null:
         return false
+    # Snapshot both audible voices before retiring either. Rapid navigation
+    # can interrupt a fade while the incoming voice is still almost silent.
+    var previous_clip: AudioStream
+    var previous_track: String=""
+    var previous_position: float=0.0
+    var previous_db: float=-80.0
+    var incoming_start: float=0.0
+    if duration>0.0:
+        if music.playing and music.stream!=null and not music.stream_paused:
+            previous_clip=music.stream
+            previous_track=active_track
+            previous_position=music.get_playback_position()
+            previous_db=music.volume_db
+        if _outgoing.playing and _outgoing.stream!=null and not _outgoing.stream_paused:
+            if resolved==_outgoing_track and Catalog.looped(resolved) and position==0.0:
+                # Reverse an in-progress fade back to the same looping score.
+                # Keep its exact stream, cursor and current level; never
+                # layer a second copy of the same composition over itself.
+                clip=_outgoing.stream
+                position=_outgoing.get_playback_position()
+                incoming_start=db_to_linear(_outgoing.volume_db)
+            elif previous_clip==null or _outgoing.volume_db>previous_db:
+                # A third destination is limited to two voices. Preserve
+                # the dominant audible old voice, not a nearly silent one.
+                previous_clip=_outgoing.stream
+                previous_track=_outgoing_track
+                previous_position=_outgoing.get_playback_position()
+                previous_db=_outgoing.volume_db
+    _clear_fade()
+    var can_fade: bool=previous_clip!=null or incoming_start>0.0
+    _fade_new_start_linear=incoming_start
+    if previous_clip!=null:
+        _outgoing.stream=previous_clip
+        _outgoing_track=previous_track
+        _outgoing.volume_db=previous_db
+        _fade_old_linear=db_to_linear(previous_db)
+        _outgoing.play(previous_position)
     music.stop()
     music.stream=clip
-    context=next
-    music.play()
+    active_track=resolved
+    _fade_target_db=Catalog.gain(resolved) if clip is AudioStreamOggVorbis else -3.0
+    music.volume_db=linear_to_db(maxf(0.0001,incoming_start)) if can_fade else _fade_target_db
+    music.play(clampf(position,0.0,maxf(0.0,clip.get_length()-0.02)))
+    if can_fade:
+        _fade_elapsed=0.0
+        _fade_duration=duration
+        set_process(true)
     _apply_mix()
     return true
+
+func _process(delta: float) -> void:
+    if _fade_duration<=0.0 or not _music_ready() or music.stream_paused:
+        return
+    _fade_elapsed+=delta
+    var x: float=clampf(_fade_elapsed/_fade_duration,0.0,1.0)
+    # Linear amplitude crossfade: bounded sum, not two full-volume tracks.
+    _outgoing.volume_db=linear_to_db(maxf(0.0001,_fade_old_linear*(1.0-x)))
+    music.volume_db=linear_to_db(maxf(0.0001,lerpf(_fade_new_start_linear,db_to_linear(_fade_target_db),x)))
+    if x>=1.0:
+        music.volume_db=_fade_target_db
+        _clear_fade()
+
+func set_context(next: String) -> bool:
+    if not Catalog.DEFAULTS.has(next):
+        return false
+    return set_track(str(Catalog.DEFAULTS[next]),next)
+
+func set_track(id: String, category: String) -> bool:
+    if not _music_ready():
+        return false
+    if not Catalog.TRACKS.has(id) or not MUSIC.has(category):
+        return false
+    if base_track==id and _base_category==category:
+        if active_track==id and not Catalog.looped(id):
+            return true
+        if not _terminal.is_empty() or not _power.is_empty() or not _critical.is_empty():
+            return true
+        return _switch(id,category,true)
+    # Commit logical state only when a real stream or preserved fallback loads.
+    if not _switch(id,category,true):
+        return false
+    base_track=id
+    _base_category=category
+    context=category
+    _intro_paused=false
+    _apply_mix()
+    _power=""
+    _terminal=""
+    _after_result=""
+    _critical=""
+    _reset_critical_resume()
+    _base_position=0.0
+    _resume_track=""
+    return true
+
+# Presentation pause is independent of application suspension and user mute.
+func set_intro_paused(value: bool) -> void:
+    if not _music_ready():
+        return
+    if value and (context!="menu" or base_track!="introduccion"):
+        return
+    _intro_paused=value
+    _apply_mix()
+
+func replay_intro() -> bool:
+    if not _music_ready():
+        return false
+    if context!="menu" or base_track!="introduccion" or active_track!="introduccion" or music.stream==null:
+        return false
+    _clear_fade()
+    _intro_paused=false
+    music.stop()
+    music.volume_db=Catalog.gain("introduccion")
+    music.play(0.0)
+    _apply_mix()
+    return true
+
+func _reset_critical_resume() -> void:
+    _critical_resume_position=0.0
+    _critical_resume_track=""
+
+func _base_or_fallback(track: String) -> bool:
+    return track==base_track or track=="legacy:"+_base_category or track==str(Catalog.DEFAULTS.get(_base_category,""))
+
+func set_critical(id: String) -> bool:
+    if not _music_ready():
+        return false
+    if not id.is_empty() and id not in Catalog.CRITICAL:
+        return false
+    if not _terminal.is_empty():
+        return false
+    if id==_critical:
+        return true
+    if not id.is_empty() and not ResourceLoader.exists(Catalog.ROOT+id+".ogg"):
+        return false
+    var entering: bool=_critical.is_empty() and not id.is_empty()
+    var saved_track: String=active_track if _power.is_empty() else _resume_track
+    var saved_position: float=music.get_playback_position() if _power.is_empty() else _base_position
+    if not _power.is_empty():
+        if entering and _base_or_fallback(saved_track) and _critical_resume_track.is_empty():
+            _critical_resume_track=saved_track
+            _critical_resume_position=saved_position
+        _critical=id
+        return true
+    var position: float=_critical_resume_position if id.is_empty() and _base_or_fallback(_critical_resume_track) else 0.0
+    if not _switch(base_track if id.is_empty() else id,_base_category,id.is_empty(),position):
+        return false
+    if entering and _base_or_fallback(saved_track):
+        _critical_resume_track=saved_track
+        _critical_resume_position=saved_position
+    _critical=id
+    if id.is_empty():
+        _reset_critical_resume()
+    return true
+
+func play_power(faction: String, super_power: bool=false) -> bool:
+    if not _music_ready():
+        return false
+    # Call only from a confirmed gameplay power event, never a UI preview.
+    if context not in ["battle","campaign"] or not _terminal.is_empty() or _paused:
+        return false
+    if not _power.is_empty() and (not super_power or _power=="superpoder"):
+        return false
+    var id: String=Catalog.power(faction,super_power)
+    if not ResourceLoader.exists(Catalog.ROOT+id+".ogg"):
+        id="ruptura_de_limites"
+    var previous: String=active_track
+    var position: float=music.get_playback_position()
+    if not _switch(id,_base_category,false,0.0,0.12):
+        return false
+    if _power.is_empty():
+        _resume_track=previous
+        _base_position=position
+    _power=id
+    return true
+
+func finish_power() -> void:
+    if not _music_ready():
+        return
+    if _power.is_empty():
+        return
+    _power=""
+    if not _terminal.is_empty():
+        return
+    var desired: String=base_track if _critical.is_empty() else _critical
+    var resume_base_fallback: bool=_critical.is_empty() and (_resume_track=="legacy:"+_base_category or _resume_track==str(Catalog.DEFAULTS.get(_base_category,"")))
+    var position: float=_base_position if _resume_track==desired or resume_base_fallback else 0.0
+    if _critical.is_empty() and _base_or_fallback(_critical_resume_track):
+        position=_critical_resume_position
+    if not _switch(desired,_base_category,_critical.is_empty(),position):
+        _critical=""
+        _switch(base_track,_base_category,true,_critical_resume_position)
+    if _critical.is_empty():
+        _reset_critical_resume()
+    _resume_track=""
+    _base_position=0.0
+
+func show_result(won: bool, final_epilogue: bool=false) -> bool:
+    if not _music_ready():
+        return false
+    var id: String="la_bandera_permanece" if won else "estandarte_caido"
+    if _terminal==id:
+        return true
+    if not _switch(id,_base_category,false,0.0,0.18):
+        return false
+    _terminal=id
+    _after_result="mas_alla_de_meridian" if won and final_epilogue and context=="campaign" else ""
+    _power=""
+    _critical=""
+    _reset_critical_resume()
+    _resume_track=""
+    _base_position=0.0
+    return true
+
+func clear_result() -> bool:
+    if not _music_ready():
+        return false
+    if _terminal.is_empty():
+        return true
+    if not _switch(base_track,_base_category,true):
+        return false
+    _terminal=""
+    _after_result=""
+    return true
+
+func _music_finished() -> void:
+    if not _music_ready():
+        return
+    if not _power.is_empty():
+        finish_power()
+    elif not _terminal.is_empty() and not _after_result.is_empty():
+        var next: String=_after_result
+        _after_result=""
+        _switch(next,_base_category,false,0.0,0.0)
+    # Other terminal/intro/credits remain silent after their authored ending.
 
 # Bounded voices; never allocate an actor, sound or gameplay event on overflow.
 func play_effect(cue: String) -> bool:
@@ -201,11 +509,23 @@ func _notification(what: int) -> void:
 
 func _exit_tree() -> void:
     set_meta(SfxPlayer.RETIRING_META,true)
+    _clear_fade()
     _release_stream(music)
     _stop_effects()
     _clips.clear()
+    # Retain context for diagnostics, not the previous session's musical
+    # override state. Re-entry requires a fresh explicit route.
+    active_track=""
+    base_track=""
+    _base_category=""
+    _critical=""
+    _reset_critical_resume()
+    _power=""
+    _terminal=""
+    _after_result=""
+    _base_position=0.0
+    _resume_track=""
+    _intro_paused=false
+    _fade_elapsed=0.0
     Mixer.unbind_combined_mix(self)
-    # The next actual tree entry runs _ready after all retained child
-    # players are inside the tree. It loads the latest committed profile.
-    # No child ready requests and no implicit replay of the old context.
     request_ready()

@@ -62,3 +62,14 @@ func _refresh() -> void:
     if pending_order.begins_with("task:"):
         var task: Dictionary = mission_rules.spec["tasks"][pending_order.get_slice(":",1)]
         confirm.text = task.get("action","CONFIRMAR · "+task["label"])
+
+# Public round counter already shown in progress_text. No hidden information.
+# Preserve the authored final battle and epilogue score in chapters 49/50.
+func audio_rounds_remaining() -> int:
+    if chapter<30 or chapter>48 or mission.get("status")!="active" or mission_rules==null:
+        return -1
+    var turn: Variant=mission.get("turn")
+    var limit: Variant=mission_rules.spec.get("limit")
+    if not turn is int or not limit is int or turn<1 or limit<turn:
+        return -1
+    return int(limit)-int(turn)+1
