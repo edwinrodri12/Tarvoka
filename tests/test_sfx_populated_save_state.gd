@@ -204,6 +204,10 @@ func _check_foreign_director_voice() -> void:
         voice.bus="Master"
         music.stream=music_clip
         voice.stream=effect_clip
+        # The populated profile intentionally has music at zero. Independent
+        # foreign playback must not inherit the previous owner's pause state.
+        music.stream_paused=false
+        voice.stream_paused=false
         music.play()
         result.append(not owner.set_context("battle") and owner.context=="menu" and music.stream==music_clip)
         result.append(owner.play_effect("turn") and not voice.playing and owner.effects[1].playing)
