@@ -236,7 +236,7 @@ func pick_cell(point: Vector2) -> Vector2i:
 func _process(_delta: float) -> void:
     if not visible or not is_instance_valid(preview):
         return
-    var cap := Vector2i(1280,800) if _battery_saver else Vector2i(2560,1440)
+    var cap := Vector2i(640,400) if _battery_saver else Vector2i(2560,1440)
     if preview.size.x>cap.x or preview.size.y>cap.y:
         holder.stretch_shrink = mini(8,holder.stretch_shrink+1)
 

@@ -31,6 +31,7 @@ def load_reference(path):
     ref=json.loads(path.read_text())
     qa.require(ref["schema"]==1 and ref["canvas"]==[1520,720] and ref["physical"]==[2280,1080],
                "Reference geometry mismatch")
+    qa.require(ref.get("battle_view","2d") in ("2d","3d"),"Unknown reference battle view")
     qa.require(set(ref["points"])==set(POINTS),"Missing touch controls")
     for name,p in ref["points"].items():
         qa.require(isinstance(p,list) and len(p)==2 and

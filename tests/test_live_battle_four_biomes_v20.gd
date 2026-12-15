@@ -14,6 +14,7 @@ const BattleView = preload("res://scripts/ui/Battle3DMapView.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
 const Models = preload("res://scripts/ui/UnitModels3D.gd")
+const Domains = preload("res://scripts/core/Domains.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -76,6 +77,44 @@ func _check_native_presence_and_resolution() -> void:
     assert(alias_stats["native_models"]==4 and alias_stats["fallback_markers"]==0)
     assert(alias_stats["apc_lod"]==1 and alias_stats["g11_lod"]==2 and alias_stats["g13_lod8"]==1)
     alias_map.free()
+
+    # Construct the entire real rules roster on a valid coast in BOTH
+    # profiles. Check actual rendered roots, domain and logical identity,
+    # not just membership in an art-name list.
+    var coast: Array = []
+    for y in range(8):
+        var row: Array = []
+        for x in range(10):
+            row.append("water" if y>=6 else "plain")
+        coast.append(row)
+    var roster: Array = []
+    var ground_index := 0
+    var naval_index := 0
+    for role in Roles.ORDER+Arsenal.ORDER:
+        var unit: Dictionary = Roles.make_unit(role,0,Vector2i.ZERO,role)
+        if Domains.domain(unit)==Domains.NAVAL:
+            unit["pos"] = Vector2i(naval_index,6)
+            naval_index += 1
+        else:
+            unit["pos"] = Vector2i(ground_index%10,ground_index/10)
+            ground_index += 1
+        roster.append(unit)
+    var fleet_state: Dictionary = Session.start(roster,coast,0)
+    var before: Dictionary = fleet_state.duplicate(true)
+    for quality in [false,true]:
+        var rendered: Node3D = Terrain.build(fleet_state,"",0,false,false,false,false,false,quality)
+        assert(rendered!=null)
+        var counts: Dictionary = rendered.get_meta("render_stats")["units"]
+        assert(counts["visible"]==roster.size() and counts["native_models"]==roster.size())
+        assert(counts["fallback_markers"]==0)
+        for unit in roster:
+            var model_root: Node3D = rendered.get_node_or_null("Unidad3D_"+str(unit["id"])) as Node3D
+            assert(model_root!=null and model_root.get_meta("tarvoka_logical_role")==unit["role"])
+            assert(model_root.get_meta("visual_layer")==Domains.layer(unit))
+            assert(not model_root.find_children("*","MeshInstance3D",true,false).is_empty() or
+                not model_root.find_children("*","MultiMeshInstance3D",true,false).is_empty(),str(unit["role"]))
+        assert(fleet_state==before)
+        rendered.free()
 
 func _check_biome(value: String,dims: Vector2i,
         fog: bool = false) -> Dictionary:

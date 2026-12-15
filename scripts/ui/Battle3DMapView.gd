@@ -1090,7 +1090,8 @@ func _process(_delta: float) -> void:
         _engineer_index.step(_engineer_index_interaction_busy())
     if is_instance_valid(_climate):
         _climate.advance(_delta,_live_board != null and bool(_live_board.get("battery_saver")))
-    var cap := Vector2i(2560,1440) if _high_quality_live else Vector2i(1280,800)
+    var saver: bool = is_instance_valid(_live_board) and bool(_live_board.get("battery_saver"))
+    var cap := Vector2i(640,400) if saver else (Vector2i(2560,1440) if _high_quality_live else Vector2i(1280,800))
     if preview.size.x > cap.x or preview.size.y > cap.y:
         holder.stretch_shrink = mini(8,holder.stretch_shrink+1)
 
