@@ -108,11 +108,14 @@ def run(binary,root,public_rooms=False):
                     public=request('GET',rooms,room_joiner)[1]
                     assert len(public['items'])==1 and set(public['items'][0])=={'id','template','expires'}
                     assert public['items'][0]['id']==room and public['next'] is None
+                    assert request('GET',rooms+'/active',room_owner)==(200,{'ok':True,'ticket':ticket})
+                    assert request('GET',rooms+'/active',room_joiner)==(200,{'ok':True,'ticket':None})
                     assert request('GET',rooms+'/'+room,room_joiner)[0]==404
                     paired=(200,{'ok':True,'code':'matched','id':room,'match_id':room})
                     assert request('POST',rooms+'/'+room+'/join',room_joiner,{})==paired
                     assert request('POST',rooms+'/'+room+'/join',room_joiner,{})==paired
                     assert request('GET',rooms+'/'+room,room_owner)==paired
+                    assert request('GET',rooms+'/active',room_owner)==(200,{'ok':True,'ticket':None})
                     assert request('GET','/v1/matches/'+room,stranger)[0]==404
                     assert request('GET','/v1/matches/'+room,room_owner)[1]['view']['revision']==0
                     move={'request_id':order2,'order':{'version':1,'revision':0,'kind':'end_turn','args':{}}}
