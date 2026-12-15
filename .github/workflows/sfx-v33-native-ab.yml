@@ -1,0 +1,155 @@
+name: TARVOKA private V33 mechanical PCM and native stereo A/B
+on:
+  push:
+    branches: ['qa/sfx-mechanical-loop-centering-20261215']
+    paths: ['.github/workflows/sfx-v33-native-ab.yml']
+permissions:
+  contents: read
+concurrency:
+  group: tarvoka-sfx-v33-native-ab
+  cancel-in-progress: false
+jobs:
+  native-ab:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 18
+    env:
+      LIBGL_ALWAYS_SOFTWARE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c49d7be4420798329bf25c580b6f095848f5444b
+          persist-credentials: false
+      - name: Verify immutable source and run independent Python fixtures
+        id: setup
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = c49d7be4420798329bf25c580b6f095848f5444b
+          mkdir -p evidence
+          git rev-parse HEAD > evidence/source-commit.txt
+          git rev-parse 'HEAD^{tree}' > evidence/source-tree.txt
+          sha256sum scripts/audio/{SfxBankV1,SfxMixerV1,SfxPlayerV1,SfxProfilesV1,SfxLoopCenterCandidateV33}.gd tests/test_candidate_sfx_loop_{center,mix_ab}_v33.gd tools/{bake_sfx_bank.gd,audit_sfx_loop_center.py,audit_sfx_loop_mix_ab.py,audit_sfx_loop_channels.py,test_audit_sfx_loop_center.py,test_audit_sfx_loop_mix_ab.py,test_audit_sfx_loop_channels.py} qa/sfx-mechanical-loop-centering.json docs/sfx_pcm_v32_reference.json > evidence/source.sha256
+          for pair in \
+            9863b09f096b12220bc6c205172c622d847c3b27:scripts/audio/SfxBankV1.gd \
+            be0c19496bcec99f39772e3eaa792b226c65fde7:scripts/audio/SfxMixerV1.gd \
+            7862fd698ce0a89322e1fa4bb02b8a92426d15a1:scripts/audio/SfxPlayerV1.gd \
+            118ecc892d6ea5ead80ab407f45b2db405c85b3d:scripts/audio/SfxProfilesV1.gd \
+            68baab7ff0a79c4d89ff5b47fe3bf856aa737a80:scripts/audio/SfxLoopCenterCandidateV33.gd \
+            bae508f4678effc0c0c4a98743f6cf71b246b95c:tests/test_candidate_sfx_loop_center_v33.gd \
+            447466d0e2e52c2c1c7f41c8ec9a8b3692f7f6e7:tests/test_candidate_sfx_loop_mix_ab_v33.gd \
+            7d2fe4dfc49ab3aedb380adf1c61fda6232c9a3f:tools/audit_sfx_loop_mix_ab.py \
+            9fb26a3bb911bccf97165c0fc1921fb5441aa133:tools/audit_sfx_loop_channels.py \
+            770d4c5cec4d7f19525bf974f540bc5c9749cff0:tools/test_audit_sfx_loop_mix_ab.py \
+            7f277879a27b3be4fc6f7f8e69da5593da99885f:tools/test_audit_sfx_loop_channels.py \
+            e23ae6fc43f1ef8999550d078b78b4924ad2b109:qa/sfx-mechanical-loop-centering.json; do
+            test "$(git hash-object "${pair#*:}")" = "${pair%%:*}"
+          done
+          PYTHONPATH=tools python3 -m unittest -v test_audit_sfx_loop_center test_audit_sfx_loop_mix_ab test_audit_sfx_loop_channels 2>&1 | tee evidence/python-tests.log
+          grep -E 'Ran 13 tests in' evidence/python-tests.log
+          grep -Fx 'OK' evidence/python-tests.log
+      - name: Prepare exact isolated Godot 4.3 project and V32 baked bank
+        id: prepare
+        run: |
+          set -euo pipefail
+          P="$RUNNER_TEMP/v33-ab-project"
+          mkdir -p "$P/scripts/audio" "$P/tests" "$P/tools"
+          for stem in SfxBankV1 SfxMixerV1 SfxPlayerV1 SfxProfilesV1 SfxLoopCenterCandidateV33; do
+            cp "scripts/audio/$stem.gd" "$P/scripts/audio/$stem.gd"
+            cmp "scripts/audio/$stem.gd" "$P/scripts/audio/$stem.gd"
+          done
+          for stem in test_candidate_sfx_loop_center_v33 test_candidate_sfx_loop_mix_ab_v33; do
+            cp "tests/$stem.gd" "$P/tests/$stem.gd"
+            cmp "tests/$stem.gd" "$P/tests/$stem.gd"
+          done
+          cp tools/bake_sfx_bank.gd "$P/tools/"
+          cmp tools/bake_sfx_bank.gd "$P/tools/bake_sfx_bank.gd"
+          printf '%s\n' 'config_version=5' '[application]' 'config/name="TARVOKA private mechanical A/B"' '[rendering]' 'renderer/rendering_method="gl_compatibility"' > "$P/project.godot"
+          command -v xvfb-run
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          sha256sum /tmp/godot.zip > evidence/engine-zip.sha256
+          unzip -q /tmp/godot.zip -d /tmp
+          G=/tmp/Godot_v4.3-stable_linux.x86_64
+          chmod +x "$G"
+          "$G" --version | tee evidence/engine-version.txt
+          grep -F '4.3.stable.official.77dcf97d8' evidence/engine-version.txt
+          export XDG_DATA_HOME="$RUNNER_TEMP/v33-prep-user"
+          mkdir -p "$XDG_DATA_HOME"
+          timeout 120s "$G" --headless --path "$P" --editor --import --quit 2>&1 | tee evidence/import.log
+          timeout 180s "$G" --headless --path "$P" --script res://tools/bake_sfx_bank.gd 2>&1 | tee evidence/bake.log
+          grep -Fx 'PASS SFX baked resources: 67 cues, 18 loops, 3352912 PCM bytes' evidence/bake.log
+          cp "$P/assets/generated/sfx_pcm_v32/manifest.json" evidence/baked-v32.json
+          python3 - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          m=json.loads(Path('evidence/baked-v32.json').read_text())
+          rows={k:{'bytes':v['bytes'],'pcm_sha256':v['pcm_sha256']} for k,v in m['cues'].items()}
+          identity=hashlib.sha256(json.dumps(rows,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+          assert len(rows)==67 and m['loops']==18 and m['pcm_bytes']==3352912
+          assert identity=='d134a4239abe4e5b492a7aff60477e6e217922d1cef777346f23a24083ad8661'
+          print('PASS exact V32 baked reference')
+          PY
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|ObjectDB instances leaked|resources still in use|Leaked instance:' evidence/{import,bake}.log; then exit 1; fi
+      - name: Exact 67-cue native candidate parity
+        id: parity
+        if: ${{ always() && steps.prepare.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          G=/tmp/Godot_v4.3-stable_linux.x86_64
+          P="$RUNNER_TEMP/v33-ab-project"
+          export XDG_DATA_HOME="$RUNNER_TEMP/v33-parity-user"
+          mkdir -p "$XDG_DATA_HOME"
+          timeout 180s "$G" --verbose --headless --path "$P" --script res://tests/test_candidate_sfx_loop_center_v33.gd 2>&1 | tee evidence/parity.log
+          grep -Fx 'DC candidate: 67 cues, 18 loops, 10 centered, 57 unchanged; failures=0' evidence/parity.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|ObjectDB instances leaked|resources still in use|Leaked instance:' evidence/parity.log; then exit 1; fi
+      - name: Capture 22 actual Master output windows and independently replay each channel
+        id: ab
+        if: ${{ always() && steps.prepare.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          G=/tmp/Godot_v4.3-stable_linux.x86_64
+          P="$RUNNER_TEMP/v33-ab-project"
+          export XDG_DATA_HOME="$RUNNER_TEMP/v33-mix-user"
+          export TARVOKA_DC_AB_OUT="$PWD/evidence/native-ab"
+          mkdir -p "$XDG_DATA_HOME"
+          test ! -e "$TARVOKA_DC_AB_OUT"
+          timeout 240s xvfb-run -a -s '-screen 0 640x480x24' "$G" --verbose --path "$P" --rendering-method gl_compatibility --audio-driver Dummy --resolution 640x480 --script res://tests/test_candidate_sfx_loop_mix_ab_v33.gd 2>&1 | tee evidence/native-ab.log
+          grep -Fx 'Mechanical A/B: 22 native Master windows; failures=0' evidence/native-ab.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|ObjectDB instances leaked|resources still in use|Leaked instance:' evidence/native-ab.log; then exit 1; fi
+          python3 tools/audit_sfx_loop_mix_ab.py native "$TARVOKA_DC_AB_OUT" evidence/independent-ab.json --require-channel-proof | tee evidence/replay.log
+          grep -Fx PASS_CHANNEL_AND_INPUT_INTEGRITY_ONLY evidence/replay.log
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          proof=json.loads(Path('evidence/independent-ab.json').read_text())
+          baked=json.loads(Path('evidence/baked-v32.json').read_text())['cues']
+          assert proof['schema']==2 and proof['release_approved'] is False
+          assert proof['channel_proof']['single_pairs']==10
+          assert len(proof['channel_proof']['windows'])==22
+          for row in proof['channel_proof']['windows'][-2:]:
+              for cue in ('rain','rifle','explosion_heavy'):
+                  actual=row['inputs'][cue]
+                  assert actual=={k:baked[cue][k] for k in ('bytes','pcm_sha256')}
+          print('PASS unchanged mixed sources match exact V32 baked receipt')
+          PY
+          (cd "$TARVOKA_DC_AB_OUT" && sha256sum *.f32le ab.json > SHA256SUMS && sha256sum -c SHA256SUMS)
+      - name: Verify immutable source and require both native gates
+        if: always()
+        env:
+          SETUP: ${{ steps.setup.outcome }}
+          PREPARE: ${{ steps.prepare.outcome }}
+          PARITY: ${{ steps.parity.outcome }}
+          AB: ${{ steps.ab.outcome }}
+        run: |
+          set -euo pipefail
+          sha256sum -c evidence/source.sha256 > evidence/source-recheck.log
+          printf '%s\n' "python=$SETUP" "prepare=$PREPARE" "parity=$PARITY" "native_ab=$AB" > evidence/summary.txt
+          test "$SETUP" = success
+          test "$PREPARE" = success
+          test "$PARITY" = success
+          test "$AB" = success
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-v33-private-native-ab
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 14
