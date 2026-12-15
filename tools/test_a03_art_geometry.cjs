@@ -71,7 +71,43 @@ function audit(source){
    check((q[0]/h[2])**2+((base-h[1])/h[3])**2<.85,'Detached '+name+' root');
  }
  check(source.includes('static var _effect_meshes:Dictionary={}')&&source.includes('if lod==13:')&&source.includes('root.set_meta("a03_faction",faction)'),'Cache or faction contract absent');
- return {budgets,checked_closed_parts:budgets.reduce((s,b)=>s+b.parts,0),tip_samples:201,min_trim_overlap:minSeat,min_trim_relief:minRaised,dorsal_samples:201,min_dorsal_overlap:dorsalSeat,min_dorsal_relief:dorsalRelief,smooth_normal_samples:normalSamples,min_smooth_normal_dot:minNormalDot,scope:'source reconstruction only'};
+ // Independent finish checks from exact art constants and atlas declaration.
+ const damage=source.match(/const DAMAGE_BLEND:Array\[float\]=\[([^\]]+)\]/);
+ check(damage,'Damage blend constants missing');
+ const blend=damage[1].split(',').map(Number);
+ check(blend.length===5&&blend[0]===0&&blend.every((x,i)=>Number.isFinite(x)&&x>=0&&x<1&&(i===0||x>blend[i-1])),'Five progressive damage blends');
+ const atlas=source.match(/Image\.create\((\d+),(\d+),false,Image\.FORMAT_RGB8\)/);
+ check(atlas&&Number(atlas[1])===128&&Number(atlas[2])===128,'Bounded opaque atlas');
+ check(source.includes('image.generate_mipmaps()')&&source.includes('shell.albedo_texture=_finish_atlas("shell")')&&source.includes('faction_paint.albedo_texture=_finish_atlas("wing")')&&source.includes('shell.roughness_texture=_finish_atlas("roughness")'),'Shared finish map dispatch');
+ const glyphBlock=source.match(/var glyphs:Array=\[([\s\S]*?)\n            \]/);
+ check(glyphBlock,'Identity glyphs absent');
+ const glyphs=[...glyphBlock[1].matchAll(/\[(.*?)\]/g)].map(g=>[...g[1].matchAll(/"([01]{5})"/g)].map(m=>m[1]));
+ check(glyphs.length===3&&glyphs.every(g=>g.length===7),'Three valid pixel glyphs');
+ check(source.includes('image.set_pixel(78+letter*6+column,59+row,Color("#252a30"))'),'Identity atlas layout mismatch');
+ let glyphPixels=0,minGlyphMargin=Infinity;
+ for(let letter=0;letter<3;letter++)for(let row=0;row<7;row++)for(let col=0;col<5;col++)if(glyphs[letter][row][col]==='1'){
+   const x=78+letter*6+col,y=59+row;
+   const wx=((x+.5)/128-.5)/.29,wz=((y+.5)/128-.5)/.35,q=section(S.WING,wx);
+   const margin=q[2]-Math.abs(wz-q[1]);
+   check(margin>.04,'Identity mark outside visible wing projection');
+   glyphPixels++;minGlyphMargin=Math.min(minGlyphMargin,margin);
+ }
+ const materialColors=['56616a','202a33','2375F3','E52932','34C742','F3BE26','A34BEC','ED851D','19BDD3','AEB5C2','8199a8'];
+ const rgb=h=>[0,2,4].map(i=>parseInt(h.slice(i,i+2),16)/255);
+ const damageTone=rgb('171719');
+ let damageSamples=0,minColorDistance=Infinity;
+ check(source.includes('const DAMAGE_TONE:Color=Color("#171719")')&&source.includes('const SHELL_COLOR:Color=Color("#56616a")')&&source.includes('const TRIM_COLOR:Color=Color("#202a33")'),'Actual damage tones');
+ for(const hex of materialColors){
+   const base=rgb(hex),states=blend.map(t=>base.map((v,i)=>v*(1-t)+damageTone[i]*t));
+   check(states[0].every((v,i)=>v===base[i]),'Exact base restoration');
+   for(let i=1;i<states.length;i++){
+     const distance=Math.hypot(...sub(states[i],states[i-1]));
+     check(distance>0.01,'Indistinguishable adjacent damage colors');
+     minColorDistance=Math.min(minColorDistance,distance);damageSamples++;
+   }
+ }
+ check(source.includes('_damage_finish(root,int(root.get_meta("a03_stage",0)))')&&source.includes('_damage_finish(root,stage)'),'Damage-aware repaint and pose');
+ return {finish:{atlas_dimensions:[128,128],maps:3,glyph_pixels:glyphPixels,min_glyph_projection_margin:minGlyphMargin,damage_transitions:damageSamples,min_damage_rgb_distance:minColorDistance,blends:blend},budgets,checked_closed_parts:budgets.reduce((s,b)=>s+b.parts,0),tip_samples:201,min_trim_overlap:minSeat,min_trim_relief:minRaised,dorsal_samples:201,min_dorsal_overlap:dorsalSeat,min_dorsal_relief:dorsalRelief,smooth_normal_samples:normalSamples,min_smooth_normal_dot:minNormalDot,scope:'source reconstruction only'};
 }
 if(require.main===module){const fs=require('node:fs'),path=require('node:path');const source=fs.readFileSync(path.resolve(__dirname,'../scripts/ui/A03LoiteringArtV1.gd'),'utf8');console.log(JSON.stringify(audit(source),null,2));}
 module.exports={audit};
