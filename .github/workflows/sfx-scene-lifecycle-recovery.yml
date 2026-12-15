@@ -1,0 +1,62 @@
+name: TARVOKA focused audio scene retirement regression
+on:
+  push:
+    branches: ['qa/sfx-scene-lifecycle-recovery-20261215']
+    paths: ['.github/workflows/sfx-scene-lifecycle-recovery.yml']
+permissions:
+  contents: read
+concurrency:
+  group: tarvoka-sfx-scene-lifecycle-recovery
+  cancel-in-progress: false
+jobs:
+  lifecycle:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: de536492e7fe073f1568b8cc13bfec5853cecf6e
+          persist-credentials: false
+      - name: Verify exact recovery source and prepare Godot 4.3
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = de536492e7fe073f1568b8cc13bfec5853cecf6e
+          test "$(git rev-parse 'HEAD^{tree}')" = cd18f8dc549d142286f2e051acbf40f0868e4066
+          mkdir -p evidence
+          git rev-parse HEAD > evidence/source-commit.txt
+          sha256sum scripts/audio/{AudioDirector,MainAudioBridge,CampaignAudioRouter,SfxMixerV1,SfxPlayerV1}.gd tests/{test_sfx_populated_save_state,test_sfx_unified_actual_main}.gd > evidence/source.sha256
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          G=/tmp/Godot_v4.3-stable_linux.x86_64
+          chmod +x "$G"
+          export XDG_DATA_HOME="$RUNNER_TEMP/audio-recovery-prep"
+          mkdir -p "$XDG_DATA_HOME"
+          timeout 240s "$G" --headless --path . --editor --import --quit 2>&1 | tee evidence/import.log
+          timeout 180s "$G" --headless --path . --script res://tools/bake_sfx_bank.gd 2>&1 | tee evidence/bake.log
+          grep -F 'PASS SFX baked resources: 67 cues, 18 loops, 3352912 PCM bytes' evidence/bake.log
+          timeout 120s "$G" --headless --path . --script res://tools/export_unit_atlas.gd 2>&1 | tee evidence/atlas.log
+          grep -F 'PASS TARVOKA atlas' evidence/atlas.log
+          timeout 240s "$G" --headless --path . --editor --import --quit 2>&1 | tee evidence/atlas-import.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed|ObjectDB instances leaked|resources still in use' evidence/*.log; then exit 1; fi
+      - name: Run original Main and extended populated-save lifecycle tests
+        run: |
+          set -euo pipefail
+          G=/tmp/Godot_v4.3-stable_linux.x86_64
+          fail=0
+          for suite in test_sfx_populated_save_state test_sfx_unified_actual_main; do
+            export XDG_DATA_HOME="$RUNNER_TEMP/audio-recovery-$suite"
+            mkdir -p "$XDG_DATA_HOME"
+            if ! timeout 240s "$G" --headless --path . --script "res://tests/$suite.gd" 2>&1 | tee "evidence/$suite.log"; then fail=1; fi
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed|ObjectDB instances leaked|resources still in use' "evidence/$suite.log"; then fail=1; fi
+          done
+          grep -E 'Populated audio state: checks=45 failures=0 populated=7' evidence/test_sfx_populated_save_state.log || fail=1
+          grep -E 'Unified actual Main: checks=[1-9][0-9]* failures=0' evidence/test_sfx_unified_actual_main.log || fail=1
+          sha256sum -c evidence/source.sha256
+          test "$fail" = 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-sfx-scene-lifecycle-recovery-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 14
