@@ -5,6 +5,7 @@ on:
     paths:
       - 'scripts/ui/BattleTerrain3D.gd'
       - 'scripts/ui/UnitModels3D.gd'
+      - 'scripts/ui/InfantryFamilyV1.gd'
       - 'scripts/ui/InfantryEngineerDorsalV12.gd'
       - 'scripts/ui/InfantryEngineerContourV14.gd'
       - 'scripts/ui/InfantryEngineerGearV15.gd'
@@ -17,6 +18,7 @@ on:
     paths:
       - 'scripts/ui/BattleTerrain3D.gd'
       - 'scripts/ui/UnitModels3D.gd'
+      - 'scripts/ui/InfantryFamilyV1.gd'
       - 'scripts/ui/InfantryEngineerDorsalV12.gd'
       - 'scripts/ui/InfantryEngineerContourV14.gd'
       - 'scripts/ui/InfantryEngineerGearV15.gd'
@@ -49,7 +51,9 @@ jobs:
         run: |
           set -euo pipefail
           grep -Fq 'role=="engineer"' scripts/ui/BattleTerrain3D.gd
-          grep -Fq 'Models.build("infantry_engineer",engineer_faction,true,8)' scripts/ui/BattleTerrain3D.gd
+          # LOD8 is budgeted; additional troops retain native family geometry.
+          grep -Fq 'var engineer_level: int = 8 if high_quality or detailed < detail_limit else 6' scripts/ui/BattleTerrain3D.gd
+          grep -Fq 'Models.build("infantry_engineer",engineer_faction,true,engineer_level)' scripts/ui/BattleTerrain3D.gd
           grep -Fq 'FactionIdentity.key_for(state,faction)' scripts/ui/BattleTerrain3D.gd
           grep -Fq 'MAX_DETAILED_UNITS' scripts/ui/BattleTerrain3D.gd
           test -s scripts/ui/InfantryEngineerDorsalV12.gd
@@ -57,8 +61,8 @@ jobs:
           test -s scripts/ui/InfantryEngineerSilhouetteV16.gd
           test -s scripts/ui/InfantryEngineerOuterArmorV17.gd
           test -s tests/test_engineer_v12_live_battle.gd
-          # This feature only maps gameplay G05 -> approved 3D art;
-          # it never alters combat stats, production, saves or progression.
+          # Verify the checkout was not modified by setup. The actual test
+          # separately asserts gameplay profile, fog and state immutability.
           git diff --exit-code HEAD -- scripts/core/ModernArsenal.gd scripts/core/UnitRoles.gd scripts/core/Combat.gd
       - name: Import Godot project without publish-only Studio subclass
         shell: bash

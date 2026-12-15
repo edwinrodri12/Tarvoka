@@ -179,8 +179,8 @@ func _run() -> void:
         "enemy engineer is still hidden by original fog of war")
     hidden.free()
 
-    # Crowd safety: never instantiate more than eight costly soldier LOD8
-    # trees. The ninth keeps the preexisting lightweight fallback behavior.
+    # Default-quality crowd safety: cap the premium LOD8 kit at eight.
+    # The ninth retains the animated native family, without the premium kit.
     var crowded: Array=[]
     var crowded_cells: Dictionary={}
     for i in range(9):
@@ -203,8 +203,19 @@ func _run() -> void:
         int(limit.get("visible",0))==9,
         "the original Android budget caps detailed LOD8 troops at eight")
     var ninth: Node3D=group.find_child("Unidad3D_G05-C8",false,false) as Node3D
-    check(ninth!=null and not Engineer.has_model(ninth),
-        "over-budget soldier uses the old fallback rather than heavy art")
+    check(ninth!=null and bool(ninth.get_meta("tarvoka_infantry_family_v1",false))
+        and str(ninth.get_meta("tarvoka_infantry_role",""))=="infantry_engineer"
+        and str(ninth.get_meta("tarvoka_engineer_game_role",""))=="engineer"
+        and int(ninth.get_meta("tarvoka_engineer_visual_faction",-1))==6
+        and not Engineer.has_model(ninth) and not OuterV17.has_model(ninth),
+        "over-budget soldier retains the correct lightweight native family, not a marker or heavy kit")
+    if ninth!=null:
+        var ninth_metrics: Dictionary=_visible_metrics(ninth)
+        check(int(ninth_metrics["triangles"])>0 and int(ninth_metrics["transparent"])==0,
+            "lightweight engineer has visible opaque geometry")
+        check(Models.pose_model("infantry_engineer",ninth,"move",0.5),
+            "lightweight engineer preserves native movement rig")
+        Models.restore_model_pose("infantry_engineer",ninth)
     check(int(limit.get("hidden_enemies",0))==1 and
         group.find_child("Unidad3D_G05-Hidden",false,false)==null,
         "crowded G05 view never instantiates hidden enemy")
