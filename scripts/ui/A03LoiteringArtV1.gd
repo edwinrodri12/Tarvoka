@@ -339,11 +339,15 @@ static func _emblem_map(faction:int)->ImageTexture:
             if atlas.atlas!=null:
                 var sheet:Image=atlas.atlas.get_image()
                 if sheet!=null and not sheet.is_empty():
+                    if sheet.is_compressed() and sheet.decompress()!=OK:
+                        return _emblem_map(-1)
                     crest=sheet.get_region(Rect2i(atlas.region))
         elif texture!=null:
             crest=texture.get_image()
         if crest==null or crest.is_empty():
             # Missing approved asset remains neutral, never fabricated.
+            return _emblem_map(-1)
+        if crest.is_compressed() and crest.decompress()!=OK:
             return _emblem_map(-1)
         crest.convert(Image.FORMAT_RGBA8)
         crest.resize(42,42,Image.INTERPOLATE_LANCZOS)
