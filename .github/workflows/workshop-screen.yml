@@ -1,0 +1,46 @@
+name: Workshop standalone screen
+on:
+  push:
+    branches: ['feat/workshop-screen-20261213']
+    paths:
+      - 'scripts/online/WorkshopScreenV1.gd'
+      - 'scripts/online/OnlineSessionControllerV1.gd'
+      - 'scenes/WorkshopPrototype.tscn'
+      - 'tests/test_workshop_screen.gd'
+      - '.github/workflows/workshop-screen.yml'
+  pull_request:
+    paths:
+      - 'scripts/online/WorkshopScreenV1.gd'
+      - 'scenes/WorkshopPrototype.tscn'
+      - 'tests/test_workshop_screen.gd'
+      - '.github/workflows/workshop-screen.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: workshop-screen-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  screen:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download Godot 4.3
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 -o /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Verify actual Workshop scene controls
+        run: |
+          set -euo pipefail
+          timeout --signal=TERM --kill-after=5s 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_workshop_screen.gd 2>&1 | tee /tmp/workshop-screen.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/workshop-screen.log; then exit 1; fi
+          grep -Fx 'PASS Workshop screen: tabs, filter, preview, offline state, editable copy and session-safe confirmation' /tmp/workshop-screen.log
+      - name: Verify existing offline library
+        run: |
+          set -euo pipefail
+          timeout --signal=TERM --kill-after=5s 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_workshop_offline_library.gd 2>&1 | tee /tmp/workshop-library.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/workshop-library.log; then exit 1; fi
+          grep -Fx 'PASS Workshop offline library: digest, isolation, restart, editable copies and safe removal' /tmp/workshop-library.log

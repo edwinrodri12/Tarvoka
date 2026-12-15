@@ -9,6 +9,7 @@ const Session = preload("res://scripts/core/BattleSession.gd")
 const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const BasicAI = preload("res://scripts/core/BasicAI.gd")
 const SaveStore = preload("res://scripts/core/SaveStore.gd")
+const SaveCodec = preload("res://scripts/core/SaveCodec.gd")
 const TacticalHints = preload("res://scripts/core/TacticalHints.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
@@ -1745,6 +1746,32 @@ func load_game(path: String = SaveStore.DEFAULT_PATH) -> bool:
     # an uncommitted reset. Loading an independent manual slot does not.
     if path == autosave_path:
         _autosave_reset_pending = false
+    _restore_loaded_state(restored,bool(report["recovered"]),false)
+    return true
+
+# Workshop supplies a locally reconstructed, validated authored-map battle.
+# Do not accept network snapshots or replace a running AI phase.
+func start_workshop_battle(initial: Dictionary) -> bool:
+    if _ai_running or campaign_locked:
+        return false
+    var encoded := SaveCodec.encode(initial)
+    if encoded.is_empty():
+        return false
+    var restored := SaveCodec.decode(encoded)
+    if restored.is_empty() or int(restored.get("winner",-2))!=-1 or restored.has("control") or restored.has("economy"):
+        return false
+    var living: Array=[false,false]
+    for unit in restored["units"]:
+        if int(unit["hp"])>0:
+            living[int(unit["faction"])]=true
+    if not living[0] or not living[1]:
+        return false
+    campaign_locked=false
+    campaign_markers.clear()
+    _restore_loaded_state(restored,false,true)
+    return true
+
+func _restore_loaded_state(restored: Dictionary, recovered: bool, reset_history: bool) -> void:
     _reset_ai_presentation()
     _reset_battle_interaction()
     state = restored
@@ -1772,14 +1799,13 @@ func load_game(path: String = SaveStore.DEFAULT_PATH) -> bool:
     last_economy_report = ""
     var loaded_winner := int(state.get("winner", -1))
     message = "Victoria de faccion %d." % (loaded_winner + 1) if loaded_winner != -1 else "Partida cargada."
-    if bool(report["recovered"]):
+    if recovered:
         message = "Se recupero una copia anterior de la partida."
     # A saved computer turn must resume immediately; human input is locked during it.
     if ai_enabled and int(state.get("faction", -1)) == 1 and int(state.get("winner", -1)) == -1:
         _play_ai_turn()
-    _write_autosave()
+    _write_autosave(not reset_history)
     queue_redraw()
-    return true
 
 # Autosave is a separate file; manual "Guardar partida" always remains untouched.
 # The main scene chooses when to restore so unit tests can create fresh boards.

@@ -4,6 +4,7 @@ class_name TarvokaHomeMenu
 signal continue_requested
 signal story_requested
 signal skirmish_requested
+signal workshop_requested
 signal arsenal_requested
 signal settings_requested
 signal saves_requested
@@ -144,6 +145,7 @@ func _ready() -> void:
     _menu_option("Modo historia","Campaña de La Red de Meridian","01",func(): story_requested.emit(),true,true)
     _menu_option("Escaramuza","Batallas y mapas personalizados","02",func(): skirmish_requested.emit())
     _menu_option("Online","Multijugador en línea · próximamente","03",Callable(),false)
+    _menu_option("Workshop","Editor y mapas descargados","09",func(): workshop_requested.emit())
     _menu_option("Arsenal","Unidades y modelos de TARVOKA","04",func(): arsenal_requested.emit())
     _menu_option("Partidas guardadas","Reanudar o cargar una batalla","05",func(): saves_requested.emit())
     _menu_option("Ajustes","Pantalla, controles y rendimiento","06",func(): settings_requested.emit())

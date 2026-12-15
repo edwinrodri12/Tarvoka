@@ -1,0 +1,107 @@
+name: Workshop authored map admission
+on:
+  push:
+    branches: ['feat/workshop-map-admission-20261213']
+    paths:
+      - 'backend/postgres/map_admission.py'
+      - 'backend/postgres/test_map_admission*.py'
+      - 'backend/postgres/006_workshop_submissions.sql'
+      - 'backend/postgres/007_workshop_owner_list.sql'
+      - 'backend/postgres/workshop_http.py'
+      - 'backend/postgres/http_adapter.py'
+      - 'backend/postgres/workshop_service.py'
+      - 'backend/postgres/test_workshop*'
+      - 'scripts/online/TrustedMapAdmissionV1.gd'
+      - '.github/workflows/workshop-map-admission.yml'
+  pull_request:
+    paths:
+      - 'backend/postgres/map_admission.py'
+      - 'backend/postgres/test_map_admission*.py'
+      - 'backend/postgres/006_workshop_submissions.sql'
+      - 'backend/postgres/007_workshop_owner_list.sql'
+      - 'backend/postgres/workshop_http.py'
+      - 'backend/postgres/http_adapter.py'
+      - 'backend/postgres/workshop_service.py'
+      - 'backend/postgres/test_workshop*'
+      - 'scripts/online/TrustedMapAdmissionV1.gd'
+      - '.github/workflows/workshop-map-admission.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: workshop-map-admission-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  map-admission:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Python map and HTTP boundary
+        run: |
+          python3 -m venv /tmp/workshop-http-venv
+          /tmp/workshop-http-venv/bin/pip install -r backend/postgres/requirements-auth-qa.txt
+          cd backend/postgres
+          /tmp/workshop-http-venv/bin/python -m unittest -v test_map_admission test_workshop_service test_workshop_http test_http_adapter test_match_service test_boundary_hardening
+      - name: Download official Godot 4.3
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --output /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Check official role, terrain and occupancy acceptance
+        run: |
+          set -euo pipefail
+          timeout --signal=TERM --kill-after=5s 150s python3 backend/postgres/test_map_admission_native.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --root . | tee /tmp/workshop-admission.log
+          grep -Fx 'PASS Workshop native admission: sizes, roles, terrain and layered occupancy' /tmp/workshop-admission.log
+  moderation:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: local_workshop_qa_only
+          POSTGRES_DB: tarvoka_workshop_qa
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: local_workshop_qa_only
+      PGDATABASE: tarvoka_workshop_qa
+    steps:
+      - uses: actions/checkout@v4
+      - name: Initialize isolated schema and test roles
+        run: |
+          set -euo pipefail
+          psql -X -v ON_ERROR_STOP=1 -c 'CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS; CREATE ROLE tarvoka_workshop_reviewer NOLOGIN;'
+          for migration in backend/postgres/00[1-7]_*.sql; do
+            psql -X -v ON_ERROR_STOP=1 -f "$migration"
+          done
+      - name: Verify moderation and permission contract
+        run: |
+          set -euo pipefail
+          psql -X -At -v ON_ERROR_STOP=1 -f backend/postgres/test_workshop_submissions.sql | tee /tmp/workshop-sql.log
+          grep -Fx 'PASS Workshop SQL: role separation, moderation, immutable downloads, deduplication and quotas' /tmp/workshop-sql.log
+      - name: Prepare isolated native acceptance
+        run: |
+          set -euo pipefail
+          python3 -m venv /tmp/workshop-venv
+          /tmp/workshop-venv/bin/pip install 'psycopg[binary]==3.2.3' -r backend/postgres/requirements-auth-qa.txt
+          curl --fail --location --retry 3 --output /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Verify actual Godot and PostgreSQL lifecycle
+        run: |
+          set -euo pipefail
+          timeout --signal=TERM --kill-after=5s 180s /tmp/workshop-venv/bin/python backend/postgres/test_workshop_joint.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --root . 2>&1 | tee /tmp/workshop-joint.log
+          grep -Fx 'PASS Workshop joint: real Godot admission, PostgreSQL moderation, pagination and concurrent withdrawal' /tmp/workshop-joint.log
+          grep -Fx 'PASS Workshop signed HTTP: large upload, private owner list, approval, download and withdrawal' /tmp/workshop-joint.log

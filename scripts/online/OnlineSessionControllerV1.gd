@@ -1,0 +1,331 @@
+extends Node
+# UI-facing orchestration. The eventual verified authentication provider
+# supplies actor and access token. Never derive identity from an unverified JWT.
+signal changed
+signal operation_result(operation: String, result: Dictionary)
+const Protocol = preload("res://scripts/online/OnlineClientProtocolV1.gd")
+const Api = preload("res://scripts/online/OnlineApiClientV1.gd")
+const MatchState = preload("res://scripts/online/OnlineMatchStateV1.gd")
+const LobbyState = preload("res://scripts/online/OnlineLobbyStateV1.gd")
+const Feedback = preload("res://scripts/online/WorkshopFeedbackV1.gd")
+const Workshop = preload("res://scripts/online/WorkshopClientStateV1.gd")
+const Downloads = preload("res://scripts/online/WorkshopOfflineLibraryV1.gd")
+const Maps = preload("res://scripts/online/CommunityMapV1.gd")
+const Journal = preload("res://scripts/online/OnlinePendingOrderJournalV1.gd")
+var _workshop = Workshop.new()
+var _downloads = Downloads.new()
+var _journal = Journal.new()
+var _journal_blocked := false
+var _api = Api.new()
+var _lobby = LobbyState.new()
+var _match = MatchState.new()
+var _session_generation := 0
+var _actor := ""
+var _origin := ""
+var _opponent: Dictionary = {}
+
+# Trusted QA-only path override, before attaching a session.
+func configure_test_journal(directory: String) -> bool:
+    if not OS.is_debug_build() or not _actor.is_empty() or directory.is_empty():
+        return false
+    _journal=Journal.new(directory)
+    return true
+
+func _ready() -> void:
+    add_child(_api)
+    _api.completed.connect(_completed)
+
+# Android may suspend a request without a reliable delivery result. Keep
+# pending UUID, require a fresh view, and never replay on resume automatically.
+func _notification(what: int) -> void:
+    if not is_node_ready():
+        return
+    if what==NOTIFICATION_APPLICATION_PAUSED:
+        interrupt()
+    elif what==NOTIFICATION_APPLICATION_RESUMED:
+        _match.require_refresh()
+        changed.emit()
+
+func attach_session(origin: String, verified_actor: String, access_token: String, local_qa: bool = false) -> bool:
+    if not Protocol.valid_origin(origin,local_qa) or not Protocol.valid_uuid(verified_actor) or not Protocol.valid_token(access_token):
+        return false
+    if _actor!=verified_actor or _origin!=origin:
+        _workshop.reset()
+        _lobby.reset()
+        _match.reset()
+        _opponent={}
+    else:
+        _match.mark_interrupted()
+        _match.require_refresh()
+    if not _api.configure(origin,local_qa) or not _api.set_access_token(access_token):
+        logout()
+        return false
+    _session_generation+=1
+    _actor=verified_actor
+    _origin=origin
+    _restore_journal()
+    changed.emit()
+    return true
+
+func logout() -> void:
+    _session_generation+=1
+    _api.clear_session()
+    _actor=""
+    _origin=""
+    _journal_blocked=false
+    _workshop.reset()
+    _lobby.reset()
+    _match.reset()
+    _opponent={}
+    changed.emit()
+
+# Opaque session generation for UI confirmation invalidation. No identity/token.
+func session_generation() -> int:
+    return _session_generation
+
+func workshop_has_more(kind: String) -> bool:
+    return has_session() and not _workshop.request_page(kind,true).is_empty()
+
+func busy() -> bool:
+    return _api.busy()
+
+func has_session() -> bool:
+    return _api.has_session()
+
+func profile() -> Dictionary:
+    return _lobby.profile() if has_session() else {}
+
+func inbox(kind: String) -> Array:
+    return _lobby.items(kind) if has_session() else []
+
+func current_view() -> Dictionary:
+    return _match.current_view() if has_session() else {}
+
+func pending_order() -> Dictionary:
+    return _match.pending_order() if has_session() else {}
+
+func journal_blocked() -> bool:
+    return _journal_blocked
+
+func can_order() -> bool:
+    return has_session() and not busy() and not _journal_blocked and _match.can_order()
+
+# Workshop operations share the existing verified transport and one in-flight
+# request. Offline documents contain no account or session data.
+func workshop_items(kind: String) -> Array:
+    return _workshop.items(kind) if has_session() else []
+
+func refresh_workshop(kind: String, more: bool = false) -> bool:
+    var request: Dictionary=_workshop.request_page(kind,more)
+    return not request.is_empty() and _api.send("workshop_catalogue" if kind=="catalogue" else "workshop_own",request)
+
+func submit_workshop_map(id: String, document: Dictionary) -> bool:
+    var raw: String=Maps.encode(document)
+    return not raw.is_empty() and _api.send("workshop_submit",{"id":id,"document":raw})
+
+func workshop_status(id: String) -> bool:
+    return _api.send("workshop_status",{"id":id})
+
+func withdraw_workshop_map(id: String) -> bool:
+    return _api.send("workshop_withdraw",{"id":id})
+
+func download_workshop_map(id: String) -> bool:
+    return _api.send("workshop_download",{"id":id})
+
+func workshop_rating(id: String) -> bool:
+    return _api.send("workshop_rating",{"id":id})
+
+func rate_workshop_map(id: String, rating: int) -> bool:
+    return _api.send("workshop_rate",{"id":id,"rating":rating})
+
+func report_workshop_map(id: String, reason: String) -> bool:
+    return _api.send("workshop_report",{"id":id,"reason":reason})
+
+func offline_maps() -> Array:
+    return _downloads.list_documents()
+
+func offline_map(id: String) -> Dictionary:
+    return _downloads.load_document(id)
+
+func start_offline_map(id: String, starter: int = 0) -> Dictionary:
+    return _downloads.start_offline(id,starter)
+
+func remove_offline_map(id: String) -> bool:
+    return _downloads.remove_document(id)
+
+func copy_offline_map_to_drafts(id: String, drafts: Variant) -> String:
+    return _downloads.copy_to_drafts(id,drafts)
+
+# Debug-only isolated library for native QA. No path is accepted from HTTP.
+func configure_test_downloads(directory: String) -> bool:
+    if not OS.is_debug_build() or not _actor.is_empty() or directory.is_empty():
+        return false
+    _downloads=Downloads.new(directory)
+    return true
+
+func refresh_profile() -> bool:
+    return _api.send("profile")
+
+func register_profile(handle: String, discoverable: bool) -> bool:
+    return _api.send("register",{"handle":handle,"discoverable":discoverable})
+
+func lookup(handle: String) -> bool:
+    if busy():
+        return false
+    _opponent={}
+    return _api.send("lookup",{"handle":handle})
+
+func selected_opponent() -> Dictionary:
+    return _opponent.duplicate(true) if has_session() else {}
+
+func invite_selected(invitation_id: String, template: String) -> bool:
+    if _opponent.is_empty():
+        return false
+    return _api.send("invite",{"invitation_id":invitation_id,"invitee_id":_opponent["player_id"],"template":template})
+
+func act_invitation(id: String, action: String) -> bool:
+    return action in ["join","cancel"] and _api.send(action,{"id":id})
+
+func refresh_inbox(kind: String, more: bool = false) -> bool:
+    var request: Dictionary=_lobby.next_request(kind) if more else _lobby.refresh_request(kind)
+    return not request.is_empty() and _api.send("inbox",request)
+
+func open_match(id: String) -> bool:
+    if busy() or not has_session() or _journal_blocked or not _match.pending_order().is_empty():
+        return false
+    var seat: int=_lobby.match_seat(id)
+    if seat<0 or not _match.select_match(id,seat):
+        return false
+    changed.emit()
+    return refresh_match()
+
+func refresh_match() -> bool:
+    if busy() or not has_session() or _match.view_request().is_empty():
+        return false
+    _match.require_refresh()
+    changed.emit()
+    return _api.send("view",_match.view_request())
+
+func send_order(kind: String, args: Dictionary = {}) -> bool:
+    if not can_order():
+        return false
+    var request: Dictionary=_match.queue_order(kind,args)
+    if request.is_empty():
+        return false
+    var entry: Dictionary=Journal.record(request,_match.selected_seat())
+    if not _journal.save_pending(_origin,_actor,entry):
+        _journal_blocked=true
+        _match.mark_interrupted()
+        changed.emit()
+        return false
+    var sent: bool=_api.send("submit",request)
+    if not sent:
+        _match.mark_interrupted()
+    changed.emit()
+    return sent
+
+func retry_order() -> bool:
+    var request: Dictionary=_match.pending_order()
+    if request.is_empty() or not has_session() or busy() or _journal_blocked:
+        return false
+    if not _journal.save_pending(_origin,_actor,Journal.record(request,_match.selected_seat())):
+        _journal_blocked=true
+        changed.emit()
+        return false
+    return _api.send("submit",request)
+
+func interrupt() -> void:
+    _match.mark_interrupted()
+    _match.require_refresh()
+    _api.cancel()
+    changed.emit()
+
+func abandon_pending() -> bool:
+    if busy() or not has_session() or _journal_blocked or _match.pending_order().is_empty():
+        return false
+    if not _journal.clear_pending(_origin,_actor,Journal.record(_match.pending_order(),_match.selected_seat())):
+        _journal_blocked=true
+        changed.emit()
+        return false
+    _match.abandon_pending()
+    changed.emit()
+    return true
+
+func _restore_journal() -> void:
+    var loaded: Dictionary=_journal.load_pending(_origin,_actor)
+    _journal_blocked=loaded["status"]=="blocked"
+    if loaded["status"]=="empty":
+        if not _match.pending_order().is_empty():
+            _journal_blocked=true
+        return
+    if _journal_blocked:
+        return
+    var entry: Dictionary=loaded["record"]
+    if not _match.pending_order().is_empty():
+        _journal_blocked=Journal.record(_match.pending_order(),_match.selected_seat())!=entry
+        return
+    _journal_blocked=not _match.restore_pending(Journal.request_from(entry),int(entry["seat"]))
+
+func _completed(operation: String, context: Dictionary, result: Dictionary) -> void:
+    var reply := result
+    if operation=="submit":
+        var pending: Dictionary=_match.pending_order()
+        var seat: int=_match.selected_seat()
+        var resolved: bool=_match.accept_receipt(context,result)
+        if resolved and not _journal.clear_pending(_origin,_actor,Journal.record(pending,seat)):
+            _match.restore_pending(pending,seat)
+            _journal_blocked=true
+            reply={"ok":false,"code":"journal_blocked"}
+        elif result.get("ok")==true and not resolved:
+            reply={"ok":false,"code":"invalid_response"}
+    elif result.get("ok")==true:
+        var valid := false
+        match operation:
+            "workshop_catalogue","workshop_own":
+                valid=_workshop.accept_page("catalogue" if operation=="workshop_catalogue" else "own",context,result)
+            "workshop_submit","workshop_status","workshop_withdraw":
+                valid=Workshop.valid_receipt(operation,context,result)
+                if valid and operation!="workshop_status":
+                    _workshop.reset()
+            "workshop_rating","workshop_rate":
+                var checked: Dictionary=Feedback.summary(context,result)
+                valid=not checked.is_empty()
+                if valid:
+                    reply=checked
+            "workshop_report":
+                valid=Feedback.reported(context,result)
+            "workshop_download":
+                var local_id: String=_downloads.import_download(context.get("id",""),result)
+                valid=not local_id.is_empty()
+                if valid:
+                    reply={"ok":true,"id":result["id"],"map_id":local_id}
+            "view":
+                valid=_match.accept_view(context,result)
+            "profile","register":
+                valid=(operation=="profile" or (result.get("handle")==context.get("handle") and result.get("discoverable")==context.get("discoverable"))) and _lobby.accept_profile(result)
+            "inbox":
+                valid=_lobby.accept_page(context,result,_actor)
+            "lookup":
+                valid=Protocol.exact(result,["ok","handle","player_id"]) and result.get("handle")==context.get("handle") and Protocol.valid_uuid(result.get("player_id")) and result["player_id"]!=_actor
+                if valid:
+                    _opponent=result.duplicate(true)
+            "invite","join","cancel":
+                valid=_valid_invitation_receipt(operation,context,result)
+        if not valid:
+            reply={"ok":false,"code":"invalid_response"}
+    if reply.get("code")=="unauthorized":
+        _session_generation+=1
+        _match.mark_interrupted()
+        _match.require_refresh()
+        _workshop.reset()
+    changed.emit()
+    operation_result.emit(operation,reply.duplicate(true))
+
+static func _valid_invitation_receipt(operation: String, context: Dictionary, reply: Dictionary) -> bool:
+    var expected_id: Variant=context.get("invitation_id") if operation=="invite" else context.get("id")
+    if reply.get("invitation_id")!=expected_id:
+        return false
+    var code: Variant=reply.get("code")
+    if code=="joined" and operation in ["invite","join"]:
+        return Protocol.exact(reply,["ok","code","invitation_id","match_id"]) and reply.get("match_id")==expected_id
+    return Protocol.exact(reply,["ok","code","invitation_id"]) and ((operation=="invite" and code=="pending") or (operation=="cancel" and code=="cancelled"))
