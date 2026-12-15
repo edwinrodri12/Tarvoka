@@ -34,9 +34,14 @@ var _qa_serial:int=0
 var _qa_button:String=""
 var _qa_seen:Dictionary={}
 
+const SfxPlayer=preload("res://scripts/audio/SfxPlayerV1.gd")
+var _sfx: Node
+
 func _ready()->void:
     if faction_picker!=null:
         return
+    _sfx=SfxPlayer.new()
+    add_child(_sfx)
     name="M03ControlesNativos"
     if OS.has_feature("web"):
         _qa_enabled=bool(JavaScriptBridge.eval("new URLSearchParams(location.search).get('m03_actions')==='1' && /^[a-f0-9]{40}$/.test(new URLSearchParams(location.search).get('rev') || '')",true))
@@ -215,6 +220,8 @@ func _clear_impact()->void:
 func select_damage(stage:int)->void:
     if stage<0 or stage>4:
         return
+    if is_instance_valid(_sfx):
+        _sfx.stop_all()
     _clear_impact()
     _stage=stage
     _action="sink" if stage==4 else "idle"
@@ -235,6 +242,8 @@ func reset_preview()->void:
 func play_action(action:String)->void:
     if not is_instance_valid(_model) or action not in ["move","attack","sink"] or (_stage==4 and action!="sink"):
         return
+    if is_instance_valid(_sfx):
+        _sfx.stop_all()
     if action=="sink":
         select_damage(4)
     _action=action
@@ -243,6 +252,11 @@ func play_action(action:String)->void:
     _attack_flash_seen=false
     _playing=true
     _apply()
+    if is_instance_valid(_sfx):
+        if action=="move":
+            _sfx.play_cue("ship_heavy",-20.0,-1.0)
+        elif action=="sink":
+            _sfx.play_cue("sinking_hull",-12.0)
 
 func play_impact(kind:String)->void:
     if not is_instance_valid(_model) or _stage==4 or kind not in ["bullet","explosive"]:
@@ -256,6 +270,8 @@ func play_impact(kind:String)->void:
     Art.pose_impact(_model,kind,0.0)
 
 func stop()->void:
+    if is_instance_valid(_sfx):
+        _sfx.stop_all()
     _playing=false
     _started=false
     _clear_impact()
@@ -286,6 +302,8 @@ func _process(delta:float)->void:
             elif _action=="sink" and not _started and next>=1.0:
                 next=0.5
             if _action=="attack" and next>0.12 and next<0.42:
+                if not _attack_flash_seen and is_instance_valid(_sfx):
+                    _sfx.play_cue("naval_cannon",-10.0)
                 _attack_flash_seen=true
             _started=true
             _phase=next
@@ -308,8 +326,12 @@ func _process(delta:float)->void:
         elif _impact=="explosive" and not _impact_wave_seen and next>=1.0:
             next=0.25
         if _impact=="bullet" and next>=0.08 and next<end:
+            if not _impact_bullet_seen and is_instance_valid(_sfx):
+                _sfx.play_cue("impact_metal",-13.0)
             _impact_bullet_seen=true
         if _impact=="explosive" and next>0.05 and next<1.0:
+            if not _impact_wave_seen and is_instance_valid(_sfx):
+                _sfx.play_cue("explosion_heavy",-12.0)
             _impact_wave_seen=true
         _impact_started=true
         _impact_phase=next

@@ -5,6 +5,7 @@ extends SceneTree
 const Models = preload("res://scripts/ui/UnitModels3D.gd")
 const Burst = preload("res://scripts/ui/APCMachineGunV7.gd")
 const Audio = preload("res://scripts/ui/APCWeaponAudioV8.gd")
+const Mixer = preload("res://scripts/audio/SfxMixerV1.gd")
 var failures: int=0
 
 func _check(ok: bool,label: String) -> void:
@@ -36,6 +37,10 @@ func _run() -> void:
             "shot %d actually has a sharp PCM peak" % i)
         _check(Audio.peak_at(moment-0.033,5)<0.002,
             "shot %d has an audible gap before ignition" % i)
+    Mixer.ensure()
+    var bus: int=AudioServer.get_bus_index(Mixer.SFX)
+    var old_mute: bool=AudioServer.is_bus_mute(bus)
+    AudioServer.set_bus_mute(bus,false)
     var first: AudioStreamWAV=null
     for faction in range(8):
         var model: Node3D=Models.build("apc",faction,true,14)
@@ -58,8 +63,41 @@ func _run() -> void:
             _check(Audio.play(model),
                 "studio attack can trigger burst %d" % faction)
             Audio.stop(model)
+            if faction==0:
+                _check(Audio.play(model),"fresh burst for lifecycle")
+                AudioServer.set_bus_mute(bus,true)
+                _check(Mixer.bus_muted(Mixer.SFX),"mute observed")
+                _check(not Audio.play(model) and not source.playing,"muted original burst rejected")
+                AudioServer.set_bus_mute(bus,false)
+                _check(Audio.play(model),"fresh burst after unmute")
+                AudioServer.set_bus_mute(bus,true)
+                Mixer.bus_muted(Mixer.SFX)
+                AudioServer.set_bus_mute(bus,false)
+                source.call("_process",0.0)
+                _check(not source.playing,"quick mute/unmute discards original active burst")
+                _check(Audio.play(model),"fresh burst before pause")
+                source.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+                _check(not source.playing and not Audio.play(model),"pause stops and rejects original burst")
+                source.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+                _check(not source.playing,"resume never replays prior burst")
+                _check(Audio.play(model),"fresh native burst after resume")
+                Audio.stop(model)
+        var active_playback: WeakRef=null
+        if faction==7 and source!=null:
+            _check(Audio.play(model),"active original burst before model removal")
+            if source.has_stream_playback():
+                active_playback=weakref(source.get_stream_playback())
+            _check(active_playback!=null,"actual native burst playback exists")
+            await create_timer(0.08,true,false,true).timeout
         model.queue_free()
         await process_frame
+        await process_frame
+        _check(not is_instance_valid(model) and not is_instance_valid(source),"model and burst node freed")
+        if active_playback!=null:
+            await create_timer(0.35,true,false,true).timeout
+            _check(active_playback.get_ref()==null,"native original burst retired")
+    await create_timer(0.35,true,false,true).timeout
+    AudioServer.set_bus_mute(bus,old_mute)
     if failures>0:
         push_error("P06 V8 audio: %d failures" % failures)
         quit(1)

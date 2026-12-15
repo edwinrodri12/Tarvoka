@@ -9,6 +9,8 @@ const Visibility=preload("res://scripts/core/Visibility.gd")
 const Domains=preload("res://scripts/core/Domains.gd")
 const CONTROLLER:String="A08_ImpactoObjetivo"
 const PULSE_TIME:float=0.20
+const SfxLease=preload("res://scripts/audio/SfxNativeLeaseV1.gd")
+var _sfx_lease:=SfxLease.new()
 const MAX_SURFACE_HEIGHT:float=Terrain.CELL*1.5
 const CLEARANCE:float=0.24
 var _delay:float=0.0
@@ -142,7 +144,15 @@ func _still_public() -> bool:
     var cells:Variant=scene.get_meta("public_cells",{})
     return cells is Dictionary and _public(cells,_origin) and _public(cells,_target)
 
+func bind_confirmed_sfx(audio: Node,owner: Control) -> void:
+    if not _shown and _still_public():
+        _sfx_lease.bind(audio,owner)
+
+func _exit_tree() -> void:
+    _sfx_lease.cancel()
+
 func _retire() -> void:
+    _sfx_lease.cancel()
     visible=false
     set_process(false)
     queue_free()
@@ -165,6 +175,8 @@ func advance(delta:float,preserve_first_visible_frame:bool=false) -> void:
     # but retain real elapsed time and NEVER extend the expiry deadline.
     if preserve_first_visible_frame and not _shown:
         t=minf(t,0.25)
+    if not _shown:
+        _sfx_lease.cue("explosion_light",-11.0)
     _shown=true
     visible=true
     _flash.visible=t<0.55

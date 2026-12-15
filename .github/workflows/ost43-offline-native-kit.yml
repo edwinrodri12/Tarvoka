@@ -1,0 +1,40 @@
+name: OST43 offline actual-master validation kit
+on:
+  push:
+    branches: ['audio/ost43-main-candidate-20261214']
+    paths:
+      - '.github/workflows/ost43-offline-native-kit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  kit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Package exact tracked source and official Godot runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/ost43-offline-kit"
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/source_commit.txt"
+          test "$(cat "$out/source_commit.txt")" = "$GITHUB_SHA"
+          git archive --format=tar.gz --prefix=Tarvoka/ -o "$out/tarvoka_source.tar.gz" HEAD
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o "$out/godot_4.3_linux.zip"
+          unzip -tq "$out/godot_4.3_linux.zip"
+          (
+            cd "$out"
+            sha256sum source_commit.txt tarvoka_source.tar.gz godot_4.3_linux.zip > SHA256SUMS
+          )
+          du -h "$out"/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ost43-offline-native-kit
+          path: ${{ runner.temp }}/ost43-offline-kit/
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: error
