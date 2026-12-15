@@ -1,4 +1,5 @@
 extends SceneTree
+const AudioMixer=preload("res://scripts/audio/SfxMixerV1.gd")
 
 const Art=preload("res://scripts/ui/M04FrigateV1.gd")
 const Controls=preload("res://scripts/ui/M04StudioControlsV1.gd")
@@ -130,6 +131,12 @@ func _run()->void:
     view.free()
     panel.free()
     check(fits==54 and poses==486,"matrix count")
+    # Let the native audio server consume stop commands after synchronous owner disposal.
+    # Keep strict exit-leak diagnostics enabled; this is not a diagnostic filter.
+    await process_frame
+    await process_frame
+    await create_timer(0.35,true,false,true).timeout
+    check(AudioMixer.managed_voice_count()==0,"all managed audio voices retired before engine exit")
     if failures==0:
         print("PASS M04 studio: 54 camera fits, 486 animated poses, touch controls and transactional model replacement")
     quit(0 if failures==0 else 1)
