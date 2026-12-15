@@ -26,12 +26,14 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Verify exact harness and offline tests
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           source=8fcf5769e117af23a83da3bac1ea7530bba8e20c
           tree=127c8e6ee9dcc2dc3efcfae52df397b31dfd962b
           test "$(git rev-parse "$source^{tree}")" = "$tree"
-          test "$(git diff --name-only "$source" HEAD | sort)" = "$(printf '%s\n' .github/workflows/audit-a03-converged-3d-runtime-calibration.yml qa/launch-a03-converged-3d-runtime-calibration.json | sort)"
+          test "$(git diff --name-only "$source" HEAD | sort)" = "$(printf '%s\n' .github/workflows/audit-a03-converged-3d-runtime-calibration.yml qa/launch-a03-converged-3d-runtime-calibration.json tools/qa/ensure_pinned_git_objects.py tools/qa/test_ensure_pinned_git_objects.py | sort)"
           test "$(git hash-object tools/qa/admit_3d_api36_runtime.py)" = 3121537a61a68e3c51aeea081432868814329c16
           test "$(git hash-object tools/qa/test_admit_3d_api36_runtime.py)" = fd7845ec9526e4b92980a68a3f74c0960e48bed6
           test "$(git hash-object tools/qa/collect_android_3d_calibration.py)" = 492aa2844e621f7303aa9179dc1a1453d9d3b1ac
@@ -49,6 +51,12 @@ jobs:
           test "$(git hash-object tools/qa/test_android_3d_metrics.py)" = 96392af51f3ce1e736e90b679621d1e9c17726de
           test "$(git hash-object tools/qa/android_3d_menu_tour.py)" = 20858dd9ce9d4be0294b86fb6b29fcae364a7473
           test "$(git hash-object tools/qa/test_android_3d_menu_tour.py)" = 46a7af59f3793fcb52caddb4a0d631b842ed0b36
+          test "$(git hash-object tools/qa/ensure_pinned_git_objects.py)" = 656a57cae1a6a459a1b96da8640f2ed1ac6aad7c
+          test "$(git hash-object tools/qa/test_ensure_pinned_git_objects.py)" = 8cbf014ef197736b9f47b023ad74b8cba1bd0609
+          python3 tools/qa/test_ensure_pinned_git_objects.py
+          python3 -O tools/qa/test_ensure_pinned_git_objects.py
+          mkdir -p "$RUNNER_TEMP/converged-runtime"
+          python3 tools/qa/ensure_pinned_git_objects.py 444ce076acd88b087918b6bdac55a3108fcba1e6 | tee "$RUNNER_TEMP/converged-runtime/pinned-git-dependencies.json"
           python3 -m pip install Pillow==11.3.0
           bash -n tools/qa/run_3d_runtime_calibration.sh
           (cd tools/qa && python3 -m unittest test_admit_3d_api36_runtime test_collect_android_3d_calibration test_audit_3d_runtime_calibration test_active_lifecycle_contract test_active_command_guard test_collect_android_3d_active test_android_3d_metrics test_android_3d_menu_tour)
@@ -79,7 +87,8 @@ jobs:
           need(type(m['schema']) is int and m['schema']==1 and m['source_commit']==a.SOURCE and m['source_tree']==a.TREE,'Wrong runtime source')
           need(a.digest(m['build_harness'],40) and a.digest(m['archive_sha256']) and all(type(m[k]) is int and m[k]>0 for k in ('build_run','build_artifact','archive_size')) and m['archive_size']<=a.LIMIT,'Wrong marker identity')
           head=m['build_harness'];run=m['build_run'];artifact=m['build_artifact']
-          base='ef4d968d3c98e361ca5485a92689fc64b3769ac1'
+          base='f2d5c788ccb53036369b747f704b6f8fee3156d4'
+          subprocess.check_call(['python3','tools/qa/ensure_pinned_git_objects.py',base,head])
           subprocess.check_call(['git','merge-base','--is-ancestor',base,head])
           marker='qa/launch-a03-converged-3d-api36-build.json'
           need(subprocess.check_output(['git','diff','--name-only',base,head],text=True).splitlines()==[marker],'Unexpected build harness delta')
@@ -161,6 +170,7 @@ jobs:
           path: |
             ${{ runner.temp }}/converged-runtime/runtime-input.json
             ${{ runner.temp }}/converged-runtime/admission.json
+            ${{ runner.temp }}/converged-runtime/pinned-git-dependencies.json
             ${{ runner.temp }}/converged-runtime/android/
             ${{ runner.temp }}/converged-runtime/device/
             ${{ runner.temp }}/converged-runtime/calibration-replay.json
