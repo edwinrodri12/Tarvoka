@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 88552ba01302820d5c326f954e72733506b658b7
+          ref: 1451b670e7b36dbb6ad0ab42df486efde2ac28a8
           fetch-depth: 0
           persist-credentials: false
       - name: Verify exact integrated source, original art and audio identity
@@ -26,8 +26,8 @@ jobs:
           mkdir -p evidence
           git rev-parse HEAD > evidence/source-commit.txt
           git rev-parse HEAD^{tree} > evidence/source-tree.txt
-          test "$(cat evidence/source-commit.txt)" = "88552ba01302820d5c326f954e72733506b658b7"
-          test "$(cat evidence/source-tree.txt)" = "bf6a68122c4b5252713c0928e4c8252a78d3519e"
+          test "$(cat evidence/source-commit.txt)" = "1451b670e7b36dbb6ad0ab42df486efde2ac28a8"
+          test "$(cat evidence/source-tree.txt)" = "f9cb4887076a03a0669902896e3f9ed24821cad6"
           git merge-base --is-ancestor 53394c7464cac771be9ca3c0d4c7c4fe05e6025c HEAD
           git merge-base --is-ancestor de536492e7fe073f1568b8cc13bfec5853cecf6e HEAD
           git diff --exit-code efcff33bdd25d0c6f10c28120d1fac804801835b -- scripts/audio/SfxBankV1.gd scripts/audio/SfxProfilesV1.gd docs/sfx_pcm_v32_reference.json assets/audio/v1 scripts/core
