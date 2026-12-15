@@ -17,6 +17,11 @@ var _drafts = Drafts.new()
 var _tabs: TabBar
 var _list: ItemList
 var _search: LineEdit
+var _remote_tools: VBoxContainer
+var _remote_query: LineEdit
+var _remote_size: OptionButton
+var _remote_search: Button
+var _remote_active: Label
 var _session_label: Label
 var _status: Label
 var _title: Label
@@ -106,6 +111,20 @@ func _ready() -> void:
     left.add_child(tools)
     _refresh_button=_button(tools,"Actualizar",func(): _refresh(false))
     _more=_button(tools,"Más mapas",func(): _refresh(true))
+    _remote_tools=VBoxContainer.new()
+    left.add_child(_remote_tools)
+    _remote_query=LineEdit.new()
+    _remote_query.placeholder_text="Buscar en toda la comunidad"
+    _remote_query.max_length=80
+    _remote_tools.add_child(_remote_query)
+    _remote_size=OptionButton.new()
+    for option in [{"label":"Todos los tamaños","width":0},{"label":"10 × 8","width":10},{"label":"24 × 18","width":24},{"label":"40 × 30","width":40}]:
+        _remote_size.add_item(option["label"],option["width"])
+    _remote_tools.add_child(_remote_size)
+    _remote_search=_button(_remote_tools,"Buscar en servidor",_search_server)
+    _remote_query.text_submitted.connect(func(_value: String): _search_server())
+    _remote_active=_label(_remote_tools,"Catálogo general",16)
+    _remote_active.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
     _search=LineEdit.new()
     _search.placeholder_text="Filtrar mapas cargados"
     _search.max_length=80
@@ -253,7 +272,8 @@ func _session_changed() -> void:
 func _render_list(reload: bool = true) -> void:
     var previous: String=str(_selected.get("map_id" if _kind=="offline" else "id",""))
     if reload:
-        _rows=_session.offline_maps() if _kind=="offline" else _session.workshop_items(_kind)
+        var source: String="search" if _kind=="catalogue" and not _session.workshop_search_context().is_empty() else _kind
+        _rows=_session.offline_maps() if _kind=="offline" else _session.workshop_items(source)
     _list.clear()
     _selected={}
     var filter_text := _search.text.strip_edges().to_lower()
@@ -321,7 +341,11 @@ func _update_actions() -> void:
     var chosen := not _selected.is_empty()
     _refresh_button.disabled=_kind!="offline" and not online
     _more.visible=_kind!="offline"
-    _more.disabled=not online or not _session.workshop_has_more(_kind)
+    var search: Dictionary=_session.workshop_search_context() if _kind=="catalogue" else {}
+    _remote_tools.visible=_kind=="catalogue"
+    _remote_search.disabled=not online
+    _remote_active.text="Catálogo general" if search.is_empty() else "Búsqueda aplicada: "+str(search["query"] if not search["query"].is_empty() else "todos los nombres")+" · "+(str(search["width"])+" columnas" if search["width"]!=0 else "todos los tamaños")
+    _more.disabled=not online or not _session.workshop_has_more("search" if not search.is_empty() else _kind)
     _download.visible=_kind=="catalogue"
     _download.disabled=not online or not chosen
     var show_feedback := _kind=="catalogue" and chosen
@@ -360,7 +384,19 @@ func _refresh(more: bool) -> void:
         _render_list()
         _status.text="Biblioteca actualizada."
         return
-    _sent(_session.refresh_workshop(_kind,more))
+    var applied: Dictionary=_session.workshop_search_context() if _kind=="catalogue" else {}
+    if more and not applied.is_empty():
+        _sent(_session.search_workshop(applied["query"],int(applied["width"]),true))
+    else:
+        _sent(_session.refresh_workshop(_kind,more))
+
+func _search_server() -> void:
+    if _kind!="catalogue" or _remote_search.disabled: return
+    var query: String=_remote_query.text.strip_edges()
+    if query.length()==1:
+        _status.text="Escribe al menos dos caracteres, o deja el nombre vacío."
+        return
+    _sent(_session.search_workshop(query,_remote_size.get_selected_id()))
 
 func _sent(ok: bool) -> void:
     _status.text="Comunicando con el servidor…" if ok else "No se pudo iniciar la solicitud. Comprueba la sesión e inténtalo de nuevo."
