@@ -51,14 +51,20 @@ jobs:
           git merge-base --is-ancestor de536492e7fe073f1568b8cc13bfec5853cecf6e HEAD
           git diff --exit-code efcff33bdd25d0c6f10c28120d1fac804801835b -- scripts/audio/SfxBankV1.gd scripts/audio/SfxProfilesV1.gd docs/sfx_pcm_v32_reference.json assets/audio/v1 scripts/core
           git ls-files -z -- '*.gd' '*.tscn' 'project.godot' 'assets/audio/v1/*' 'docs/sfx_pcm_v32_reference.json' 'tools/*.py' 'tools/*.cjs' 'tools/*.sh' 'scripts/publishing/*' | xargs -0 sha256sum > evidence/source.sha256
-          printf '%s\n' test_sfx_baked_bank test_sfx_unified_actual_main test_sfx_populated_save_state test_sfx_master_bus_order test_m08_studio_controls_v1 test_sfx_m08_preview test_m08_confirmed_motion_v1 test_m08_live_map_v1 test_sfx_m08_tactical_move test_sfx_m08_native_hit_wreck test_a04_combat_drone_v1 test_a04_inspection_playback_v1 test_a04_confirmed_actions test_a04_shared_studio_tactical test_sfx_a04_studio test_sfx_a04_tactical test_sfx_m02_tactical test_sfx_m06_tactical test_sfx_m06_mixed_live test_sfx_foundation_v1 test_sfx_native_controls test_display_preferences test_bastion_v8_audio test_sfx_a08_payload test_sfx_live_battle test_sfx_m02_studio test_sfx_native_wrecks test_sfx_naval_studio_pause test_sfx_service_studio test_sfx_shared_naval_studio test_sfx_a06_m04_preview test_sfx_a06_m04_tactical test_a06_transport test_a06_live_map test_a06_m08_mixed_board test_m04_frigate_v1 test_m04_studio_v1 test_m04_tactical_model_v1 test_m04_confirmed_motion_v1 test_m04_live_map_v1 test_m04_m08_mixed_live test_sfx_isolated_core test_sfx_mix_headroom | sort > evidence/planned-suites.txt
-          test "$(wc -l < evidence/planned-suites.txt)" = 43
-          test "$(sort -u evidence/planned-suites.txt | wc -l)" = 43
+          printf '%s\n' test_sfx_baked_bank test_sfx_unified_actual_main test_sfx_populated_save_state test_sfx_master_bus_order test_m08_studio_controls_v1 test_sfx_m08_preview test_m08_confirmed_motion_v1 test_m08_live_map_v1 test_sfx_m08_tactical_move test_sfx_m08_native_hit_wreck test_a04_combat_drone_v1 test_a04_inspection_playback_v1 test_a04_confirmed_actions test_a04_shared_studio_tactical test_sfx_a04_studio test_sfx_a04_tactical test_sfx_m02_tactical test_sfx_m06_tactical test_sfx_m06_mixed_live test_sfx_foundation_v1 test_sfx_native_controls test_display_preferences test_bastion_v8_audio test_sfx_a08_payload test_sfx_live_battle test_sfx_m02_studio test_sfx_native_wrecks test_sfx_naval_studio_pause test_sfx_service_studio test_sfx_a06_m04_preview test_sfx_a06_m04_tactical test_a06_transport test_a06_live_map test_a06_m08_mixed_board test_m04_frigate_v1 test_m04_studio_v1 test_m04_tactical_model_v1 test_m04_confirmed_motion_v1 test_m04_live_map_v1 test_m04_m08_mixed_live test_sfx_isolated_core test_sfx_mix_headroom | sort > evidence/planned-suites.txt
+          test "$(wc -l < evidence/planned-suites.txt)" = 42
+          test "$(sort -u evidence/planned-suites.txt | wc -l)" = 42
+          # This suite requires the genuine staged CampUnifiedStudioAdapter.
+          # It remains mandatory in the independent private composed gate.
+          printf '%s\n' test_sfx_shared_naval_studio > evidence/deferred-suites.txt
+          cat evidence/planned-suites.txt evidence/deferred-suites.txt | sort > evidence/all-required-suites.txt
+          test "$(sort -u evidence/all-required-suites.txt | wc -l)" = 43
+          test -z "$(comm -12 evidence/planned-suites.txt evidence/deferred-suites.txt)"
           git ls-files 'tests/test_sfx_*.gd' | sed -e 's|^tests/||' -e 's|\.gd$||' | sort > evidence/sfx-suite-inventory.txt
           test "$(wc -l < evidence/sfx-suite-inventory.txt)" = 25
-          comm -23 evidence/sfx-suite-inventory.txt evidence/planned-suites.txt > evidence/missing-suites.txt
+          comm -23 evidence/sfx-suite-inventory.txt evidence/all-required-suites.txt > evidence/missing-suites.txt
           test ! -s evidence/missing-suites.txt
-          while IFS= read -r suite; do test -f "tests/$suite.gd"; done < evidence/planned-suites.txt
+          while IFS= read -r suite; do test -f "tests/$suite.gd"; done < evidence/all-required-suites.txt
           python3 tools/test_native_audio_pcm.py
           python3 tools/test_godot43_abi_parity.py
       - name: Install and prepare one exact Godot 4.3 project
@@ -132,7 +138,6 @@ jobs:
           native test_sfx_native_wrecks 'SFX native wrecks: failures=0' display
           native test_sfx_naval_studio_pause 'Naval Studio pause SFX: checks=[1-9][0-9]* failures=0' display
           native test_sfx_service_studio 'SFX service Studio: failures=0' display
-          native test_sfx_shared_naval_studio 'SFX shared naval Studio: failures=0' display
           native test_sfx_a06_m04_preview 'A06/M04 preview audio: checks=[1-9][0-9]* failures=0' display
           native test_sfx_a06_m04_tactical 'A06/M04 tactical audio: checks=[1-9][0-9]* failures=0' display
           native test_a06_transport 'PASS A06 TRANSPORT:' display
@@ -184,11 +189,11 @@ jobs:
           sha256sum -c evidence/source.sha256
           (cd evidence && find . -type f ! -name 'evidence.sha256' -print0 | sort -z | xargs -0 sha256sum > evidence.sha256 && sha256sum -c evidence.sha256)
           test "$failed" -eq 0
-          test "$(grep -c '^PASS ' evidence/suite-summary.txt)" = 43
+          test "$(grep -c '^PASS ' evidence/suite-summary.txt)" = 42
           sed -n 's/^PASS //p' evidence/suite-summary.txt | sort > evidence/executed-suites.txt
           diff -u evidence/planned-suites.txt evidence/executed-suites.txt
           (cd evidence && find . -type f ! -name 'evidence.sha256' -print0 | sort -z | xargs -0 sha256sum > evidence.sha256 && sha256sum -c evidence.sha256)
-          echo 'PASS integrated runtime audio regression: 43 suites'
+          echo 'PASS integrated game audio regression: 42 suites; 1 mandatory composed-host suite pending separate evidence'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
