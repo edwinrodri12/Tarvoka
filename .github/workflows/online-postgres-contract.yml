@@ -1,0 +1,74 @@
+name: Online PostgreSQL contract
+on:
+  pull_request:
+    paths:
+      - 'backend/postgres/**'
+      - '.github/workflows/online-postgres-contract.yml'
+  workflow_dispatch:
+concurrency:
+  group: online-postgres-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  worker-unit:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cd backend/postgres
+          python3 -m unittest -v test_authority_worker test_godot_process_engine test_invitation_service test_invitation_routes
+  postgres:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: local_qa_only
+          POSTGRES_DB: tarvoka_qa
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: local_qa_only
+      PGDATABASE: tarvoka_qa
+    steps:
+      - uses: actions/checkout@v4
+      - name: Initialize isolated QA roles and schema
+        run: |
+          set -euo pipefail
+          psql -X -v ON_ERROR_STOP=1 -c 'CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS;'
+          psql -X -v ON_ERROR_STOP=1 -f backend/postgres/001_online_match_cas.sql
+          psql -X -v ON_ERROR_STOP=1 -f backend/postgres/002_online_match_preflight.sql
+          psql -X -v ON_ERROR_STOP=1 -f backend/postgres/003_private_invitations.sql
+      - name: Validate permissions and transactions
+        run: |
+          set -euo pipefail
+          psql -X -At -v ON_ERROR_STOP=1 -f backend/postgres/test_online_match_cas.sql | tee /tmp/online-db.log
+          grep -Fx 'PASS online postgres: permissions, CAS, replay, rollback and terminal authority' /tmp/online-db.log
+      - name: Verify races with independent database connections
+        run: |
+          set -euo pipefail
+          python3 -m py_compile backend/postgres/test_online_match_race.py
+          python3 backend/postgres/test_online_match_race.py | tee /tmp/online-race.log
+          grep -Fx 'PASS online postgres race: distinct orders and exact duplicate receipt' /tmp/online-race.log
+      - name: Validate directed invitation lifecycle
+        run: |
+          set -euo pipefail
+          psql -X -At -v ON_ERROR_STOP=1 -f backend/postgres/test_private_invitations.sql | tee /tmp/invites.log
+          grep -Fx 'PASS private invitations: permissions, identity, replay, rollback, cancellation and expiry' /tmp/invites.log
+      - name: Verify concurrent invitation transactions
+        run: |
+          set -euo pipefail
+          python3 backend/postgres/test_invitation_race.py | tee /tmp/invite-race.log
+          grep -Fx 'PASS private invitation races: duplicate join and join versus cancellation' /tmp/invite-race.log

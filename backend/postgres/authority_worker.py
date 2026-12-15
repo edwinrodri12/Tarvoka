@@ -1,0 +1,127 @@
+"""Trusted worker orchestration; not an HTTP endpoint or authentication provider."""
+import hashlib
+import json
+import uuid
+
+MAX_REVISION = 2147483647
+MAX_ORDER_BYTES = 2048
+MAX_SNAPSHOT_BYTES = 1048576
+
+
+def canonical_order(order):
+    if type(order) is not dict or set(order) != {"version", "revision", "kind", "args"}:
+        raise ValueError("order envelope")
+    if type(order["version"]) is not int or order["version"] != 1:
+        raise ValueError("version")
+    if type(order["revision"]) is not int or not 0 <= order["revision"] <= MAX_REVISION:
+        raise ValueError("revision")
+    if type(order["kind"]) is not str or type(order["args"]) is not dict:
+        raise ValueError("order shape")
+    raw = json.dumps(order, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    if len(raw.encode("utf-8")) > MAX_ORDER_BYTES:
+        raise ValueError("order too large")
+    return raw
+
+
+def _uuid(value):
+    return str(uuid.UUID(str(value)))
+
+
+def _failure(code):
+    return {"ok": False, "code": code}
+
+
+def _public_receipt(result, expected):
+    """Whitelist receipts: never forward private data or arbitrary diagnostics."""
+    if type(result) is not dict:
+        return _failure("unavailable")
+    code = result.get("code")
+    revision = result.get("revision")
+    if (result.get("ok") is True and code == "accepted"
+            and type(revision) is int and revision == expected + 1):
+        return {"ok": True, "code": "accepted", "revision": revision}
+    if result.get("ok") is False:
+        if code in ("unavailable", "invalid_request", "ruleset_mismatch", "request_id_conflict", "invalid_transition"):
+            return _failure(code)
+        if code in ("stale_revision", "not_available", "illegal_order", "invalid_order") and type(revision) is int and 0 <= revision <= MAX_REVISION:
+            return {"ok": False, "code": code, "revision": revision}
+    return _failure("unavailable")
+
+
+def submit(store, engine, *, match_id, actor_id, request_id, order, ruleset):
+    """actor_id and ruleset are trusted server context, not client claims.
+
+    Store methods perform committed transactions; engine returns an internal
+    dict {ok, code, revision, snapshot?}. No persistence occurs on rejection.
+    """
+    try:
+        match_id, actor_id, request_id = map(_uuid, (match_id, actor_id, request_id))
+        raw = canonical_order(order)
+        expected = order["revision"]
+        digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    except (ValueError, TypeError, OverflowError, RecursionError):
+        return _failure("invalid_request")
+    args = (match_id, actor_id, request_id, digest, expected, ruleset)
+    try:
+        prepared = store.prepare(*args)
+        if type(prepared) is not dict or prepared.get("ok") is not True or prepared.get("code") != "ready":
+            return _public_receipt(prepared, expected)
+        seat, snapshot = prepared.get("seat"), prepared.get("snapshot")
+        if (type(seat) is not int or seat not in (0, 1) or type(prepared.get("revision")) is not int
+                or prepared["revision"] != expected or type(snapshot) is not str
+                or not 2 <= len(snapshot.encode("utf-8")) <= MAX_SNAPSHOT_BYTES):
+            return _failure("unavailable")
+        result = engine.apply(snapshot, seat, expected, raw)
+        receipt = _public_receipt(result, expected)
+        if not receipt["ok"]:
+            # A competing worker may have accepted this same request after
+            # our preflight; prefer its persisted receipt/conflict if present.
+            refreshed = store.prepare(*args)
+            if type(refreshed) is dict and refreshed.get("code") != "ready":
+                return _public_receipt(refreshed, expected)
+            return receipt
+        candidate = result.get("snapshot")
+        if type(candidate) is not str or not 2 <= len(candidate.encode("utf-8")) <= MAX_SNAPSHOT_BYTES:
+            return _failure("invalid_transition")
+        return _public_receipt(store.commit(*args, candidate), expected)
+    except Exception:
+        # Ambiguous commit errors are safely retryable using the SAME UUID.
+        # Do not disclose exceptions, credentials or private snapshots.
+        return _failure("unavailable")
+
+
+class PostgresStore:
+    """DB-API/psycopg-compatible connection factory; no embedded credentials."""
+    def __init__(self, connect):
+        self.connect = connect
+
+    def _call(self, query, args):
+        connection = self.connect()
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(query, args)
+                row = cursor.fetchone()
+            if not row or type(row[0]) is not dict:
+                raise ValueError("unexpected database response")
+            connection.commit()  # acknowledgement only after COMMIT succeeds
+            return row[0]
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+    def prepare(self, *args):
+        return self._call("SELECT tarvoka_online.prepare_order(%s::uuid,%s::uuid,%s::uuid,%s,%s::bigint,%s)", args)
+
+    def commit(self, *args):
+        return self._call("SELECT tarvoka_online.commit_accepted_order(%s::uuid,%s::uuid,%s::uuid,%s,%s::bigint,%s,%s)", args)
+
+    def load(self, match_id, actor_id):
+        return self._call("SELECT tarvoka_online.load_match_for_actor(%s::uuid,%s::uuid)", (match_id, actor_id))
+
+    def create_invitation(self, *args):
+        return self._call("SELECT tarvoka_online.create_invitation(%s::uuid,%s::uuid,%s::uuid,%s,%s,%s)", args)
+
+    def act_invitation(self, *args):
+        return self._call("SELECT tarvoka_online.act_invitation(%s::uuid,%s::uuid,%s)", args)
