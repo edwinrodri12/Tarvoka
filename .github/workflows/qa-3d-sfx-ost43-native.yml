@@ -1,4 +1,4 @@
-name: QA exact integrated 3D SFX OST43 source
+name: QA exact integrated 3D SFX original OST43
 on:
   push:
     branches: [qa/3d-sfx-ost43-native-20261215]
@@ -6,16 +6,19 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: integrated-3d-ost43-exact
+  cancel-in-progress: true
 env:
-  SOURCE: 1db3562af9960bb15d4cda4941b8a12dde5fbdfa
-  SOURCE_TREE: 8370f3201e593188082fd061452d0519c49e00ec
+  SOURCE: 2f4f0300f93e5271f6d21eedc3ca6f3d4272b695
+  SOURCE_TREE: da04bd32cd150eb4d2f8c9e9c5004822f6293878
 jobs:
   source:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 1db3562af9960bb15d4cda4941b8a12dde5fbdfa
+          ref: 2f4f0300f93e5271f6d21eedc3ca6f3d4272b695
           persist-credentials: false
       - name: Archive immutable candidate
         run: |
@@ -36,11 +39,11 @@ jobs:
           retention-days: 14
   native:
     runs-on: ubuntu-22.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 1db3562af9960bb15d4cda4941b8a12dde5fbdfa
+          ref: 2f4f0300f93e5271f6d21eedc3ca6f3d4272b695
           persist-credentials: false
       - name: Verify exact source and engine
         run: |
@@ -58,13 +61,19 @@ jobs:
           chmod +x "$engine"
           "$engine" --version | tee "$d/engine.txt"
           echo "GODOT=$engine" >> "$GITHUB_ENV"
-      - name: Import and bake exact source (not master OST validation)
+      - name: Import and bake exact source with original masters
         run: |
           set -euo pipefail
           d="$RUNNER_TEMP/native"
           export XDG_DATA_HOME="$RUNNER_TEMP/bake-data"
           export XDG_CACHE_HOME="$RUNNER_TEMP/bake-cache"
           mkdir -p "$XDG_DATA_HOME" "$XDG_CACHE_HOME"
+          if ! command -v ffprobe >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+          python3 tools/music/verify_ost43.py . --receipt "$d/ost43-originals.json" | tee "$d/ost43-originals.log"
+          grep -F 'PASS OST43 exact masters: 43 tracks' "$d/ost43-originals.log"
           "$GODOT" --headless --editor --path . --import --quit 2>&1 | tee "$d/import.log"
           if grep -E 'SCRIPT ERROR:|Parse Error:|Assertion failed' "$d/import.log"; then exit 1; fi
           "$GODOT" --headless --path . --script res://tools/bake_sfx_bank.gd 2>&1 | tee "$d/bake.log"
@@ -78,8 +87,14 @@ jobs:
           set -euo pipefail
           d="$RUNNER_TEMP/native"
           status=0
+          export TARVOKA_QA_ORIGINAL_OST=1 TARVOKA_QA_SOURCE="$SOURCE"
+          for chapter in C02 C03 C04 C05; do
+            folder="$d/$chapter-render"
+            mkdir -p "$folder"
+            export "TARVOKA_${chapter}_RENDER_DIR=$folder"
+          done
           run() {
-            local name="$1" mode="$2" rc=0
+            local name="$1" mode="$2" pattern="$3" rc=0
             local log="$d/${name}-${mode}.log"
             local -a cmd=(python3 tools/run_isolated_godot_qa.py --godot "$GODOT" --timeout 180 --renderer "$mode" "tests/$name.gd")
             if [[ "$mode" == gl_compatibility ]]; then
@@ -88,29 +103,53 @@ jobs:
               "${cmd[@]}" 2>&1 | tee "$log" || rc=$?
             fi
             if grep -Eq 'SCRIPT ERROR:|Parse Error:|Assertion failed|ERROR:' "$log"; then rc=1; fi
-            if [[ "$name" == test_native_framebuffer_projection ]]; then
-              grep -Eq 'checks=38.*failures=0' "$log" || rc=1
-            fi
-            if [[ "$name" == test_ost43_director_reentry_isolation ]]; then
-              grep -Fq 'OST43_REENTRY_CONTRACT checks=22 failures=0 original_masters=false' "$log" || rc=1
-            fi
+            [[ "$(grep -Exc "$pattern" "$log" || true)" == 1 ]] || rc=1
             printf '%s %s exit=%s\n' "$name" "$mode" "$rc" >> "$d/results.txt"
             if [[ "$rc" != 0 ]]; then status=1; fi
           }
-          run test_native_framebuffer_projection headless
-          run test_native_framebuffer_projection gl_compatibility
-          run test_ost43_director_reentry_isolation headless
-          run test_ost43_director_reentry_isolation gl_compatibility
-          for name in test_live_battle_four_biomes_v20 test_mobile_safe_command_content test_3d_quality_audio_scope test_sfx_populated_save_state test_campaign_prologue test_official_brand_menus test_m04_confirmed_motion_v1 test_m08_confirmed_motion_v1; do
-            run "$name" gl_compatibility
-          done
+          run test_native_framebuffer_projection headless 'FRAMEBUFFER_CONTRACT checks=38 failures=0.*'
+          run test_native_framebuffer_projection gl_compatibility 'FRAMEBUFFER_CONTRACT checks=38 failures=0.*'
+          run test_ost43_director_reentry_isolation gl_compatibility 'OST43_REENTRY_CONTRACT checks=24 failures=0 original_masters=true'
+          run test_ost43_masters gl_compatibility 'PASS OST43 MASTERS: 43 actual imported Vorbis tracks, durations, loop and gain'
+          run test_ost43_native_mix gl_compatibility 'PASS OST43 PCM: actual music output, native effects, independent mute, master mute and bounded crossfade'
+          run test_ost43_mix_stress gl_compatibility 'PASS OST43 STRESS: seven maximum-voice bursts, transparent normal gain, bounded output, master mute and idempotent bus'
+          run test_ost43_playback_catalog gl_compatibility 'PASS OST43 PLAYBACK: 43 decoded masters, automatic loops/ends, power resume and final credits'
+          run test_ost43_lifecycle gl_compatibility 'PASS OST43 LIFECYCLE: three crossfade suspends, native retirement, intro clock, manual pause and master mute'
+          run test_ost43 gl_compatibility 'PASS OST43: catalog, 50 chapters, route, crossfade, pause, power, priority and release'
+          run test_live_battle_four_biomes_v20 gl_compatibility 'PASS TARVOKA_3D_FOUR_BIOMES_V20: 4 true mesh biomes, 10x8/24x18/40x30, fog secrecy, 3D mobile battle controls, main save, bounded GPU resources'
+          run test_mobile_safe_command_content gl_compatibility 'PASS safe command reopen and clear restore original style and preserve live board authority'
+          run test_3d_quality_audio_scope gl_compatibility 'PASS 3D quality switches preserve live audio scope; detached high-quality preview releases authority and tactical state stays unchanged'
+          run test_sfx_populated_save_state gl_compatibility 'Populated audio state: checks=[1-9][0-9]* failures=0 populated=[1-9][0-9]*'
+          run test_campaign_prologue gl_compatibility 'PASS MERIDIAN PROLOGUE: official crests, four layouts, touch navigation, pause, replay, skip, detached isolation'
+          run test_official_brand_menus gl_compatibility 'PASS official brand home and save selection: fictional planet icon, functional routes, live scenario preview and safe slots'
+          run test_m04_confirmed_motion_v1 gl_compatibility 'PASS M04 confirmed motion: authoritative moves, incoming/outgoing effects, defeat, forged receipts and fog'
+          run test_m08_confirmed_motion_v1 gl_compatibility 'PASS M08 confirmed motion: authoritative moves, one-way consumption, defeat, forged receipts and fog'
+          run test_playable_campaign_ui gl_compatibility 'Playable Campaign C01: UI, turn bridge, dialogue, victory and isolated save PASS\.'
+          run test_campaign_c02_render gl_compatibility 'PASS C02 OpenGL render: two landscape sizes, 12 screenshots, fixed controls, unknown-cell privacy and real extraction'
+          run test_campaign_c03_render gl_compatibility 'PASS C03 OpenGL render: two landscape sizes, 12 screenshots, fixed controls, visible rubble and verified evacuation'
+          run test_campaign_c04_render gl_compatibility 'PASS C04 OpenGL render: two landscape sizes, 12 screenshots, fixed actions, contact identification and escort staging'
+          run test_campaign_c05_render gl_compatibility 'PASS C05 OpenGL render: two landscape sizes, 14 screenshots, fixed controls, visible road closure and two-group evacuation'
+          run test_audio_settings_safe_area_composition gl_compatibility 'PASS 28 audio controls across four safe samples; draft retention, single commit, failed save rollback and unchanged battle'
+          run test_sfx_master_bus_order gl_compatibility 'Master bus order: legacy=false checks=[1-9][0-9]* failures=0'
+          run test_a03_loitering_art_v1 gl_compatibility 'PASS A03 NATIVE ART: 27 variants, 22 structure meshes, 28 real GL frames'
           cat "$d/results.txt"
+          test "$(wc -l < "$d/results.txt")" -eq 25
+          test "$(cut -d' ' -f1,2 "$d/results.txt" | sort -u | wc -l)" -eq 25
           git diff --exit-code
           exit "$status"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: tarvoka-3d-sfx-ost43-native-source-only
-          path: ${{ runner.temp }}/native/
+          name: tarvoka-3d-sfx-ost43-native-originals
+          path: |
+            ${{ runner.temp }}/native/
+            build/qa/a03-v1/
+            artifacts/tarvoka_biomes_v20_delta_in_battle.png
           if-no-files-found: warn
           retention-days: 14
+  android:
+    needs: [source, native]
+    uses: edwinrodri12/Tarvoka/.github/workflows/android-debug-apk.yml@2f4f0300f93e5271f6d21eedc3ca6f3d4272b695
+    with:
+      source_commit: 2f4f0300f93e5271f6d21eedc3ca6f3d4272b695
+      source_tree: da04bd32cd150eb4d2f8c9e9c5004822f6293878
