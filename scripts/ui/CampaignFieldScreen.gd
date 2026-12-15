@@ -24,6 +24,8 @@ var instructions: VBoxContainer
 var return_button: Button
 var status_label: Label
 var radio: Label
+var radio_log_toggle: Button
+var radio_log: Label
 var notice: Label
 var begin: Button
 var confirm: Button
@@ -79,6 +81,7 @@ func _ready() -> void:
     var panel := VBoxContainer.new()
     side.add_child(panel)
     briefing_scroll = ScrollContainer.new()
+    briefing_scroll.follow_focus = true
     briefing_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
     briefing_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
     panel.add_child(briefing_scroll)
@@ -92,6 +95,11 @@ func _ready() -> void:
     detail.add_child(instructions)
     _label(instructions,briefing["objective"],16)
     _label(instructions,briefing["optional"],14)
+    radio_log_toggle = _button(detail,"LEER COMUNICACIONES",_toggle_radio_log)
+    radio_log_toggle.custom_minimum_size.y = 48
+    radio_log = _label(detail,"",15)
+    radio_log.hide()
+    radio_log_toggle.hide()
     notice = _label(panel,"",14)
     notice.add_theme_color_override("font_color",Chrome.GOLD)
     begin = _button(panel,"INICIAR MISIÓN",_begin)
@@ -137,6 +145,45 @@ func _button(parent: Node, value: String, handler: Callable) -> Button:
     parent.add_child(button)
     return button
 
+# Read only messages already delivered by the validated checkpoint. The
+# event dictionary contains future branches too: never enumerate its keys.
+static func communication_log(spec: Dictionary, state: Dictionary, ending: String = "") -> String:
+    var messages: Array[String] = []
+    var opening: String = str(spec.get("opening",""))
+    if not opening.is_empty():
+        messages.append(opening)
+    var known: Dictionary = spec.get("events",{})
+    var seen: Variant = state.get("events_seen",[])
+    if seen is Array:
+        for key in seen:
+            if not key is String or not known.get(key) is String:
+                continue
+            var message: String = known[key]
+            if not message.is_empty() and not messages.has(message):
+                messages.append(message)
+    if state.get("status") == "won" and not ending.is_empty() and not messages.has(ending):
+        messages.append(ending)
+    return "\n\n".join(messages)
+
+func _toggle_radio_log() -> void:
+    if mission.is_empty() or not radio_log_toggle.visible:
+        return
+    radio_log.visible = not radio_log.visible
+    radio_log_toggle.text = "OCULTAR COMUNICACIONES" if radio_log.visible else "LEER COMUNICACIONES"
+
+func _sync_radio_log() -> void:
+    var available: bool = not mission.is_empty()
+    radio_log_toggle.visible = available
+    if not available:
+        radio_log.hide()
+        radio_log_toggle.text = "LEER COMUNICACIONES"
+        radio_log.text = ""
+        return
+    var ending: String = radio.text if mission.get("status") == "won" and briefing.has("closing") else ""
+    var transcript: String = communication_log(briefing,mission,ending)
+    if radio_log.text != transcript:
+        radio_log.text = transcript
+
 func _allowed() -> bool:
     return false
 
@@ -165,6 +212,8 @@ func _restart() -> void:
         notice.text = "No se pudo guardar el inicio. Inténtalo de nuevo."
         return
     mission = fresh
+    radio_log.hide()
+    radio_log_toggle.text = "LEER COMUNICACIONES"
     selected = ""
     notice.text = ""
     _clear()
@@ -209,6 +258,7 @@ func _commit() -> void:
 func _apply(order: String) -> void:
     var result: Dictionary = mission_rules.act(mission,order)
     if not result["valid"]:
+        notice.text = "La orden no está disponible. Comprueba la selección y el objetivo."
         return
     if not store.save(result["state"],checkpoint_path):
         notice.text = "No se pudo guardar la orden. Puedes volver a intentarlo."
@@ -252,6 +302,7 @@ func _refresh() -> void:
     status_label.visible = not mission.is_empty() or begin.disabled
     if mission.is_empty():
         status_label.text = briefing["locked"] if begin.disabled else ""
+        _sync_radio_log()
         return
     var previous_message := radio.text
     match mission["status"]:
@@ -272,6 +323,7 @@ func _refresh() -> void:
         radio.text = briefing["events"][mission["events_seen"].back()]
     else:
         radio.text = briefing["opening"]
+    _sync_radio_log()
     if previous_message != radio.text:
         briefing_scroll.scroll_vertical = 0
 
