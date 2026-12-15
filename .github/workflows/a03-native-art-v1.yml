@@ -57,7 +57,10 @@ jobs:
           folder=Path('build/qa/a03-v1')
           receipt=json.loads((folder/'receipt.json').read_text())
           assert receipt['source_commit']==os.environ['GITHUB_SHA']
-          assert receipt['revision']=='1.0.0' and receipt['variants']==27 and receipt['failures']==0
+          import re
+          code=Path('scripts/ui/A03LoiteringArtV1.gd').read_text()
+          revision=re.search(r'const REVISION:String="([^"]+)"',code).group(1)
+          assert receipt['revision']==revision and receipt['variants']==27 and receipt['failures']==0
           assert receipt['artistic_approval'] is False
           assert receipt['inventory']=={'6':{'triangles':512,'parts':6},'8':{'triangles':640,'parts':6},'13':{'triangles':1280,'parts':8}}
           angles=['front','rear','left','right','top','bottom','three_quarter']
