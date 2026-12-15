@@ -234,12 +234,13 @@ func _switch(id: String, category: String, allow_fallback: bool, position: float
             # Reversal must keep that cursor too, not layer two copies.
             var old_wav:=_outgoing.stream as AudioStreamWAV
             var reusable_loop: bool=Catalog.looped(resolved) or (old_wav!=null and old_wav.loop_mode==AudioStreamWAV.LOOP_FORWARD)
-            if resolved==_outgoing_track and reusable_loop and position==0.0:
-                # Reverse an in-progress fade back to the same looping score.
-                # Keep its exact stream, cursor and current level; never
-                # layer a second copy of the same composition over itself.
+            if resolved==_outgoing_track and reusable_loop:
+                # Reverse even an explicit resume (power or critical cue).
+                # Keep the existing decoder and gain; a saved nonzero cursor
+                # is authoritative. Never layer a second copy of the score.
                 clip=_outgoing.stream
-                position=_outgoing.get_playback_position()
+                if position==0.0:
+                    position=_outgoing.get_playback_position()
                 incoming_start=db_to_linear(_outgoing.volume_db)
             elif previous_clip==null or _outgoing.volume_db>previous_db:
                 # A third destination is limited to two voices. Preserve
