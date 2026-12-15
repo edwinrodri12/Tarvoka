@@ -5072,7 +5072,7 @@ func _heli_limit_sidebar_width(compact: bool) -> void:
         return
     var role_index: int=P06Models.ROLES.find("attack_heli")
     if role_index>=0:
-        role_picker.set_item_text(role_index,"Helicóptero A01 HAT-29 · V14.15")
+        role_picker.set_item_text(role_index,"A05 · Helicóptero HAT-29 · V14.15")
     # Godot Button.clip_text participates in minimum-size computation.
     # Keep buttons touch-friendly (44px high) instead of truncating canvas.
     for node in column.find_children("*","Button",true,false):
@@ -9067,7 +9067,7 @@ func _update_details() -> void:
         var damage_text: String=""
         if HeliV13.has_model(model_root):
             damage_text=" · daño: %s" % HeliV13.STAGE_LABELS[HeliV13.stage(model_root)]
-        detail_label.text="Helicóptero A01 · %s · %d mallas nativas · rotor y armas 3D%s" % [
+        detail_label.text="Helicóptero A05 · %s · %d mallas nativas · rotor y armas 3D%s" % [
             current_stage,P06Models.inspect_meshes(model_root),damage_text]
         status_label.text="%s · escultura %s cargada%s" % [
             str(Factions.FACTIONS[_faction]["name"]),current_stage,damage_text]

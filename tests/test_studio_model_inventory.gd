@@ -48,6 +48,9 @@ func _run()->void:
         print("MODEL ",role," ",picker.get_item_text(index)," meshes=",visible," buttons=",buttons," actions=",unique.size())
         _check(visible>0,role+" visible geometry")
         _check(buttons==unique.size(),role+" available actions")
+        if role=="attack_heli":
+            _check(picker.get_item_text(index).begins_with("A05 ·"),"official A05 code survives actual role selection")
+            _check("Helicóptero A05" in str(host.get("detail_label").text),"official A05 details after actual rebuild")
         if role in ["aa_mobile","mobile_aa"]:
             _check(current.get_meta("tarvoka_g13_v69_open_muzzle_brake_and_mount_seats",false)==true,role+" V69 finish identity")
             _check(unique.size()>0,role+" dedicated controls")
