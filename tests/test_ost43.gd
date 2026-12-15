@@ -1,4 +1,5 @@
 extends SceneTree
+const Router=preload("res://scripts/audio/CampaignAudioRouter.gd")
 const Catalog=preload("res://scripts/audio/SoundtrackCatalog.gd")
 const Director=preload("res://scripts/audio/AudioDirector.gd")
 var failures: int=0
@@ -10,6 +11,12 @@ func _initialize() -> void:
     call_deferred("_run")
 func _run() -> void:
     check(Catalog.TRACKS.size()==43,"43 entries")
+    for status in ["completed","won"]:
+        check(Router.outcome(status)=="won","canonical victory "+status)
+    for status in ["failed","lost"]:
+        check(Router.outcome(status)=="lost","canonical defeat "+status)
+    for status in ["","active","holding","unknown"]:
+        check(Router.outcome(status)=="ongoing","nonterminal "+status)
     for id in range(1,51):
         check(Catalog.TRACKS.has(Catalog.chapter(id)),"chapter %d"%id)
     check(Catalog.chapter(0)=="" and Catalog.chapter(51)=="","invalid chapters")
@@ -42,6 +49,22 @@ func _run() -> void:
     check(d.show_result(true),"result dedupe")
     d.clear_result()
     check(d.active_track=="alianza_norte","new battle clears result")
+    check(not d.set_track("unknown","battle") and d.base_track=="alianza_norte","invalid track preserves state")
+    check(d.set_track("precio_de_la_paz","campaign"),"final chapter music")
+    check(d.show_result(true,true) and d.active_track=="la_bandera_permanece","final victory fanfare")
+    # Inject the player's actual completion signal, not a fabricated gameplay win.
+    d.music.stop()
+    d.music.finished.emit()
+    check(d.active_track=="mas_alla_de_meridian","final fanfare flows into credits")
+    d.music.stop()
+    d.music.finished.emit()
+    check(not d.music.playing and d.active_track=="mas_alla_de_meridian","credits end once")
+    d.clear_result()
+    check(d.active_track=="precio_de_la_paz","final chapter restart clears credits")
+    check(d.show_result(false,true),"final defeat")
+    d.music.stop()
+    d.music.finished.emit()
+    check(d.active_track=="estandarte_caido" and not d.music.playing,"defeat never triggers credits")
     d.free()
     old=null
     await process_frame
@@ -89,6 +112,25 @@ func _run() -> void:
         host=current_scene
         var audio: Director=host.get_node_or_null("CampaignAudioDirector") as Director if host!=null else null
         check(audio!=null and audio.active_track==Catalog.chapter(chapter),"real campaign route")
+        if audio!=null:
+            # Exercise production adapter with an isolated public status fixture.
+            # Restore synchronously before process/board/save handlers can run.
+            var original: Dictionary=host.get("mission")
+            var router: Node=root.get_node("CampaignAudioRouter")
+            var observer_state: Dictionary={"previous":"ongoing"}
+            host.set("mission",{"status":"won" if chapter>6 else "completed"})
+            router._observe(weakref(host),weakref(audio),observer_state)
+            check(audio.active_track=="la_bandera_permanece","chapter victory status route")
+            audio.music.stop()
+            audio.music.finished.emit()
+            check(audio.active_track==("mas_alla_de_meridian" if chapter==50 else "la_bandera_permanece"),"credits only final chapter")
+            host.set("mission",{"status":"lost" if chapter>6 else "failed"})
+            router._observe(weakref(host),weakref(audio),observer_state)
+            check(audio.active_track=="estandarte_caido","chapter defeat status route")
+            host.set("mission",{"status":"active"})
+            router._observe(weakref(host),weakref(audio),observer_state)
+            check(audio.active_track==Catalog.chapter(chapter),"chapter retry restores route")
+            host.set("mission",original)
         prior=weakref(host) if host!=null else null
     if is_instance_valid(current_scene):
         host=current_scene

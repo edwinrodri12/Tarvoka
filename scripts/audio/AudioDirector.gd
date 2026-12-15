@@ -32,6 +32,7 @@ var _base_category: String=""
 var _critical: String=""
 var _power: String=""
 var _terminal: String=""
+var _after_result: String=""
 var _base_position: float=0.0
 var _resume_track: String=""
 var _outgoing: AudioStreamPlayer
@@ -213,15 +214,19 @@ func set_track(id: String, category: String) -> bool:
         if not _terminal.is_empty() or not _power.is_empty() or not _critical.is_empty():
             return true
         return _switch(id,category,true)
+    # Commit logical state only when a real stream or preserved fallback loads.
+    if not _switch(id,category,true):
+        return false
     base_track=id
     _base_category=category
     context=category
     _power=""
     _terminal=""
+    _after_result=""
     _critical=""
     _base_position=0.0
     _resume_track=""
-    return _switch(id,category,true)
+    return true
 
 func set_critical(id: String) -> bool:
     if not id.is_empty() and id not in Catalog.CRITICAL:
@@ -266,32 +271,43 @@ func finish_power() -> void:
     if not _terminal.is_empty():
         return
     var desired: String=base_track if _critical.is_empty() else _critical
-    var position: float=_base_position if _resume_track==desired else 0.0
-    _switch(desired,_base_category,_critical.is_empty(),position)
+    var resume_base_fallback: bool=_critical.is_empty() and (_resume_track=="legacy:"+_base_category or _resume_track==str(Catalog.DEFAULTS.get(_base_category,"")))
+    var position: float=_base_position if _resume_track==desired or resume_base_fallback else 0.0
+    if not _switch(desired,_base_category,_critical.is_empty(),position):
+        _critical=""
+        _switch(base_track,_base_category,true)
     _resume_track=""
     _base_position=0.0
 
-func show_result(won: bool) -> bool:
+func show_result(won: bool, final_epilogue: bool=false) -> bool:
     var id: String="la_bandera_permanece" if won else "estandarte_caido"
     if _terminal==id:
         return true
     if not _switch(id,_base_category,false,0.0,0.18):
         return false
     _terminal=id
+    _after_result="mas_alla_de_meridian" if won and final_epilogue and context=="campaign" else ""
     _power=""
     _critical=""
+    _resume_track=""
+    _base_position=0.0
     return true
 
 func clear_result() -> void:
     if _terminal.is_empty():
         return
     _terminal=""
+    _after_result=""
     _switch(base_track,_base_category,true)
 
 func _music_finished() -> void:
     if not _power.is_empty():
         finish_power()
-    # Terminal/intro/credits remain silent after their authored ending.
+    elif not _terminal.is_empty() and not _after_result.is_empty():
+        var next: String=_after_result
+        _after_result=""
+        _switch(next,_base_category,false,0.0,0.0)
+    # Other terminal/intro/credits remain silent after their authored ending.
 
 # Bounded voices; never allocate an actor, sound or gameplay event on overflow.
 func play_effect(cue: String) -> bool:

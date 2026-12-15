@@ -2,6 +2,7 @@ extends Node
 # Explicit scene-owned adapter. No edits to Main.gd or TouchBoard.gd.
 # Only the actual active Main scene binds; detached QA and the art viewer
 # never start background music or write an audio profile.
+const Identity=preload("res://scripts/ui/FactionIdentity.gd")
 const Catalog=preload("res://scripts/audio/SoundtrackCatalog.gd")
 const Director=preload("res://scripts/audio/AudioDirector.gd")
 var director: Director
@@ -55,8 +56,7 @@ func _sync_context() -> void:
         director.set_track(id,"menu")
         return
     var state: Dictionary=board.get("state")
-    var factions: Dictionary=state.get("visual_factions",{})
-    director.set_track(Catalog.faction(str(factions.get("0","alianza_norte"))),"battle")
+    director.set_track(Catalog.faction(Identity.key_for(state,0)),"battle")
     var winner: int=int(state.get("winner",-1))
     if winner in [0,1] and _visible("results_panel"):
         var viewer: int=int(host_scene.call("_results_viewer"))

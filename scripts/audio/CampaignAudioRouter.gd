@@ -58,7 +58,7 @@ func _attach(reference: WeakRef) -> void:
     observer.wait_time=0.25
     observer.process_mode=Node.PROCESS_MODE_PAUSABLE
     player.add_child(observer)
-    var state: Dictionary={"previous":_status(scene)}
+    var state: Dictionary={"previous":outcome(_status(scene))}
     observer.timeout.connect(_observe.bind(weakref(scene),weakref(player),state))
     observer.start()
 
@@ -69,18 +69,27 @@ static func _status(scene: Node) -> String:
             return str(value.get("status","")) if value is Dictionary else ""
     return ""
 
+# The first six missions use completed/failed; field missions use won/lost.
+# Both are authoritative public outcomes, not inferred from enemy units.
+static func outcome(status: String) -> String:
+    if status in ["completed","won"]:
+        return "won"
+    if status in ["failed","lost"]:
+        return "lost"
+    return "ongoing"
+
 func _observe(scene_ref: WeakRef, player_ref: WeakRef, state: Dictionary) -> void:
     var scene: Node=scene_ref.get_ref() as Node
     var player: Director=player_ref.get_ref() as Director
     if not is_instance_valid(scene) or not is_instance_valid(player) or get_tree().current_scene!=scene:
         return
-    var next: String=_status(scene)
+    var next: String=outcome(_status(scene))
     if next==str(state["previous"]):
         return
     state["previous"]=next
-    if next=="completed":
-        player.show_result(true)
-    elif next=="failed":
+    if next=="won":
+        player.show_result(true,chapter_number(scene.scene_file_path)==50)
+    elif next=="lost":
         player.show_result(false)
     else:
         player.clear_result()
