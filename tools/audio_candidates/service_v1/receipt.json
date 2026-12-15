@@ -1,0 +1,24 @@
+{
+  "scope": "Original procedural audition candidates only",
+  "release_approved": false,
+  "rows": [
+    {
+      "kind": "construction",
+      "frames": 20727,
+      "rate": 22050,
+      "peak": 0.519989013671875,
+      "rms": 0.05810532189904978,
+      "dc": 1.5312530153905534e-7,
+      "sha256": "cf021d13353294eff66efc1d07f67e283a7690d2f0404b8a8b081cd9fd4cff46"
+    },
+    {
+      "kind": "production",
+      "frames": 23814,
+      "rate": 22050,
+      "peak": 0.519989013671875,
+      "rms": 0.07847994594396596,
+      "dc": 6.023037590807927e-8,
+      "sha256": "738e6fed4aa6f45b34365f3b32f33db9b73e7aaa2d743d24a3a3e2c4b0947550"
+    }
+  ]
+}
