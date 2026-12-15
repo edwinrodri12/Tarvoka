@@ -52,6 +52,9 @@ var _a06_action_serial:int=0
 var _a06_last_action:String=""
 var _a06_peak_ramp:float=0.0
 var _a06_peak_rotor:float=0.0
+var _a06_peak_impact:bool=false
+var _a06_pose_phase:float=0.0
+var _a06_pose_kind:String=""
 const InfantryV1 = preload("res://scripts/ui/InfantryFamilyV1.gd")
 const GuardGripReview = preload("res://scripts/ui/InfantryGuardGripReview.gd")
 const GuardShoulderReview = preload("res://scripts/ui/InfantryGuardShoulderReview.gd")
@@ -2523,6 +2526,7 @@ func _studio_run_animation(action: String) -> void:
         _a06_last_action=action
         _a06_peak_ramp=0.0
         _a06_peak_rotor=0.0
+        _a06_peak_impact=false
     if _role=="bomber":
         _a08_action_serial+=1
         _a08_last_action=action
@@ -4474,6 +4478,8 @@ func _a06_fit_camera()->void:
 func _a06_stop()->void:
     if _role=="transport_heli":
         _sfx_preview_cancel()
+    _a06_pose_kind=""
+    _a06_pose_phase=0.0
     if _a06_tween!=null:
         _a06_tween.kill()
         _a06_tween=null
@@ -4485,6 +4491,9 @@ func _a06_tick(t:float,actor:Node3D,kind:String,stage:int)->void:
         if not A06PreviewArt.pose(actor,kind,t,stage):
             _sfx_preview_cancel()
             return
+        _a06_pose_phase=t
+        _a06_pose_kind=kind
+        _a06_peak_impact=_a06_peak_impact or (actor.get_node("Airframe/Effects/Impact") as Node3D).is_visible_in_tree()
         _sfx_preview_tick(t)
         var ramp:=actor.get_node("Airframe/CargoRamp") as Node3D
         var rotor:=actor.get_node("Airframe/MainRotor") as Node3D
@@ -4502,6 +4511,9 @@ func _a06_play(kind:String)->void:
     var stage:int=int(model_root.get_meta("a06_damage",0))
     if stage==4 and kind!="destroy":return
     _a06_stop()
+    _a06_pose_kind=kind
+    _a06_pose_phase=0.0
+    _a06_peak_impact=false
     var actor:Node3D=model_root
     var seconds:float=1.8 if kind in ["load","unload"] else 1.2
     _sfx_preview_begin("transport_heli",kind,seconds)
@@ -10455,9 +10467,10 @@ func _a06_web_controls_snapshot()->Dictionary:
     result["state"]={"actor":str(model_root.get_instance_id()),"lod":int(model_root.get_meta("a06_lod")),
         "stage":int(model_root.get_meta("a06_damage")),"faction":int(model_root.get_meta("a06_faction")),
         "playing":_a06_tween!=null and _a06_tween.is_running(),"ramp":ramp.rotation.x,"rotor":main.rotation.y,
+        "pose_kind":_a06_pose_kind,"progress":_a06_pose_phase,"impact":(body.get_node("Effects/Impact") as Node3D).is_visible_in_tree(),
         "main_blade":(main.get_node("Blade_2") as Node3D).visible,"tail_blade":(tail.get_node("Blade_1") as Node3D).visible,
         "smoke":(body.get_node("Effects/Smoke") as Node3D).visible,"fire":(body.get_node("Effects/Fire") as Node3D).visible}
-    result["last"]={"serial":_a06_action_serial,"action":_a06_last_action,"peak_ramp":_a06_peak_ramp,"peak_rotor":_a06_peak_rotor}
+    result["last"]={"serial":_a06_action_serial,"action":_a06_last_action,"peak_ramp":_a06_peak_ramp,"peak_rotor":_a06_peak_rotor,"peak_impact":_a06_peak_impact}
     return result
 
 func _a06_clear_web_receipts()->void:
@@ -10466,6 +10479,9 @@ func _a06_clear_web_receipts()->void:
     _a06_last_action=""
     _a06_peak_ramp=0.0
     _a06_peak_rotor=0.0
+    _a06_peak_impact=false
+    _a06_pose_kind=""
+    _a06_pose_phase=0.0
     if OS.has_feature("web"):
         JavaScriptBridge.eval("window.__tarvokaA06Controls={};window.__tarvokaA06Entry={}",true)
 

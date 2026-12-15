@@ -31,6 +31,12 @@ var _sink_fire:Dictionary={}
 var _sink_fired:bool=false
 var _sink_fire_started:bool=false
 var _scan_fired:bool=false
+var _qa_web:bool=false
+var _qa_elapsed:float=0.0
+var _qa_last:String=""
+var _qa_serial:int=0
+var _qa_action:String=""
+var _qa_peak_impact:bool=false
 
 func _ready()->void:
     if faction_picker!=null:
@@ -39,6 +45,8 @@ func _ready()->void:
     _sfx.prewarm_enabled=false
     add_child(_sfx)
     visibility_changed.connect(_audio_visibility_changed)
+    if OS.has_feature("web"):
+        _qa_web=bool(JavaScriptBridge.eval("new URLSearchParams(location.search).get('audio_qa')==='1' && /^[a-f0-9]{40}$/.test(new URLSearchParams(location.search).get('rev') || '')",true))
     name="M04ControlesNativos"
     add_theme_constant_override("separation",6)
     faction_picker=OptionButton.new()
@@ -177,7 +185,7 @@ func _reset(stage:int)->void:
     _impact_phase=0.0
     _heavy=false
 
-func select_damage(stage:int)->void:
+func select_damage(stage:int,record_action:bool=true)->void:
     if stage<0 or stage>4:
         return
     _cancel_audio()
@@ -187,24 +195,27 @@ func select_damage(stage:int)->void:
     if _valid(_model):
         Art.set_damage(_model,stage)
         _apply()
+    if record_action:_qa_note("damage_%d"%stage)
 
 func play_action(action:String)->void:
     if not _valid(_model) or action not in ["move","scan","sink"] or (_stage==4 and action!="sink"):
         return
     _cancel_audio()
     if action=="sink":
-        select_damage(4)
+        select_damage(4,false)
     _action=action
     _phase=0.0
     _playing=true
     _sink_started=false
     _apply()
     _action_scope=_audio_scope()
+    _qa_note(action)
     if action=="move" and _audio_current(_action_scope) and (_model.get_node("Wake") as Node3D).is_visible_in_tree():
         _sfx.play_cue("ship_heavy",-20.0,-1.0)
 
 func stop()->void:
     _cancel_audio()
+    _qa_note("stop")
     _playing=false
     _impact=false
     _impact_phase=1.0
@@ -227,6 +238,7 @@ func play_impact(heavy:bool=false)->void:
     _impact_started=false
     _impact_phase=0.0
     Art.animate_impact(_model,0.0,heavy)
+    _qa_note("impact_heavy" if heavy else "impact_light")
 
 func _apply()->void:
     if not _valid(_model):
@@ -241,6 +253,7 @@ func _apply()->void:
 
 func _process(delta:float)->void:
     advance_preview(delta)
+    _qa_tick(delta)
 
 func advance_preview(delta:float)->void:
     if not _valid(_model):
@@ -291,7 +304,70 @@ func advance_preview(delta:float)->void:
         _impact_started=true
         _impact_phase=next
         Art.animate_impact(_model,_impact_phase,_heavy)
+        if _qa_web:
+            _qa_peak_impact=_qa_peak_impact or (_model.get_node("Buque/Impact/Flash") as Node3D).is_visible_in_tree()
         if first and (_model.get_node("Buque/Impact") as Node3D).is_visible_in_tree() and _audio_current(_impact_scope):
             _impact_audio=_sfx.play_cue("explosion_heavy" if _heavy else "impact_metal",-13.0)
         if _impact_phase>=1.0:
             _impact=false
+
+# Read-only receipt for the real composed Web Studio. Coordinates refer to
+# actual native Control rectangles, including clipping; no browser action API.
+func _qa_note(kind:String)->void:
+    if not _qa_web:return
+    _qa_serial+=1
+    _qa_action=kind
+    _qa_peak_impact=false
+
+func _qa_rect(control:Control,clipped:bool)->Array:
+    if not is_instance_valid(control) or not control.is_visible_in_tree():return []
+    var screen:Rect2=get_viewport().get_visible_rect()
+    var bounds:Rect2=control.get_global_rect()
+    if clipped:
+        bounds=bounds.intersection(screen)
+        var parent:Node=control.get_parent()
+        while parent!=null:
+            if parent is Control and (parent as Control).clip_contents:
+                bounds=bounds.intersection((parent as Control).get_global_rect())
+            parent=parent.get_parent()
+    if not screen.has_area() or not bounds.has_area():return []
+    var a:Vector2=(bounds.position-screen.position)/screen.size
+    var b:Vector2=(bounds.end-screen.position)/screen.size
+    return [a.x,a.y,b.x,b.y]
+
+func _qa_snapshot()->Dictionary:
+    if not is_visible_in_tree() or not _audio_actor_current():return {}
+    var buttons:Dictionary={}
+    var keys:Dictionary={"Navegar":"move","Detener":"stop","Radar":"scan","Impacto ligero":"impact_light","Impacto pesado":"impact_heavy","Hundimiento":"sink","Reparar":"damage_0","Daño crítico":"damage_3"}
+    for node in find_children("*","Button",true,false):
+        var button:=node as Button
+        var key:String=str(keys.get(button.text,""))
+        if not key.is_empty() and not button.disabled:
+            buttons[key]={"full":_qa_rect(button,false),"visible":_qa_rect(button,true),"label_fits":true}
+    var info:Dictionary={"role":"m04_frigate","buttons":buttons,"scroll":[],"scrollbar":{}}
+    var parent:Node=get_parent()
+    while parent!=null:
+        if parent is ScrollContainer:
+            var scroll:=parent as ScrollContainer
+            info["scroll"]=_qa_rect(scroll,true)
+            var bar:VScrollBar=scroll.get_v_scroll_bar()
+            if is_instance_valid(bar) and bar.is_visible_in_tree():
+                info["scrollbar"]={"rect":_qa_rect(bar,true),"value":bar.value,"min":bar.min_value,"max":bar.max_value,"page":bar.page}
+            break
+        parent=parent.get_parent()
+    info["state"]={"actor":str(_model.get_instance_id()),"lod":int(_model.get_meta("m04_lod")),"stage":_stage,
+        "playing":_playing,"pose_kind":_action,"progress":_phase,"impact":_impact,"impact_phase":_impact_phase,
+        "wake":(_model.get_node("Wake") as Node3D).is_visible_in_tree(),
+        "fire":(_model.get_node("Buque/Damage/Flame") as Node3D).is_visible_in_tree()}
+    info["last"]={"serial":_qa_serial,"action":_qa_action,"peak_impact":_qa_peak_impact}
+    return info
+
+func _qa_tick(delta:float)->void:
+    if not _qa_web:return
+    _qa_elapsed+=maxf(delta,0.0)
+    if _qa_elapsed<0.10:return
+    _qa_elapsed=0.0
+    var encoded:String=JSON.stringify(_qa_snapshot())
+    if encoded!=_qa_last:
+        JavaScriptBridge.eval("window.__tarvokaM04Audio="+encoded,true)
+        _qa_last=encoded
