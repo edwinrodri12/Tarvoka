@@ -3,7 +3,7 @@
 # Usage: bash tools/qa/run_sfx_ost43_joint_qa.sh GODOT MASTER_DIR NEW_EVIDENCE_DIR
 # MASTER_DIR must contain the 43 exact OGG files and soundtrack_manifest.json.
 set -euo pipefail
-pin=a8bf710156844931f319c4f695305ba072ad2330
+pin=05227d40ab9c86c2a700e95968594cd69491a140
 if [[ $# != 3 ]]; then
   echo 'Usage: run_sfx_ost43_joint_qa.sh GODOT MASTER_DIR NEW_EVIDENCE_DIR' >&2
   exit 2
