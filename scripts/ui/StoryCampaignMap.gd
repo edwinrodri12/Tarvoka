@@ -14,6 +14,7 @@ const NODES := [
 var current_act := 0
 var selected_chapter := 1
 var _buttons: Array[Button] = []
+const STATUS_MARK := {"completed":"✓","available":"▶","locked":"×","planned":"…"}
 
 func _ready() -> void:
     custom_minimum_size = Vector2(360,240)
@@ -47,10 +48,12 @@ func _update_nodes(statuses: Dictionary = {}) -> void:
     for slot in range(_buttons.size()):
         var chapter := current_act*10+slot+1
         var node: Button = _buttons[slot]
-        node.text = "%02d" % chapter
-        var status: String = statuses[chapter]
+        var status: String = str(statuses.get(chapter,"planned"))
+        if not STATUS_MARK.has(status):
+            status = "planned"
+        node.text = "%02d\n%s" % [chapter,STATUS_MARK[status]]
         var labels := {"completed":"completado","available":"disponible","locked":"completa el capítulo anterior","planned":"en desarrollo"}
-        node.tooltip_text = "Capítulo %02d · %s" % [chapter,labels[status]]
+        node.tooltip_text = "Capítulo %02d · %s%s" % [chapter,labels[status]," · seleccionado" if chapter == selected_chapter else ""]
         node.disabled = false # All dossiers remain readable.
         var colors: Color = Color("#83E3AB") if status == "completed" else (Color("#73C9E3") if status == "available" else Color("#718898"))
         var box := StyleBoxFlat.new()
@@ -131,7 +134,7 @@ func _draw() -> void:
         "RED DE MERIDIAN  /  MAPA ESTRATÉGICO",
         HORIZONTAL_ALIGNMENT_LEFT,-1,14,Color("#E1E8E7"))
     draw_string(ThemeDB.fallback_font,Vector2(13,bounds.y-13),
-        "Verde: completado · Azul: disponible · Gris: pendiente",
+        "✓ Hecho   ▶ Disponible   × Bloqueado   … Pendiente",
         HORIZONTAL_ALIGNMENT_LEFT,-1,12,Color("#C5D3D7"))
 
 func _polygon(points: Array, shade: Color) -> void:
