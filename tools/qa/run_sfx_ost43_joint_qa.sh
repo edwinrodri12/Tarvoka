@@ -195,17 +195,10 @@ run_suite test_m08_studio_controls_v1 display '^PASS M08 studio controls: select
 run_suite test_sfx_m08_native_hit_wreck display '^M08 native hit/wreck: checks=[0-9]+ failures=0$'
 if [[ "$mode" == composed ]]; then
   export TARVOKA_QA_ORIGINAL_OST=1
-  run_suite test_ost43_director_reentry_isolation display '^OST43_REENTRY_CONTRACT checks=[0-9]+ failures=0 original_masters=true
-[[ $(wc -l < "$out/suite_results.tsv") == "$expected_suites" ]]
-if ! cmp -s "$out/attempted_suites.txt" "$out/completed_suites.txt"; then
-  echo 'One or more independent suites failed; inspect suite_results.tsv and retained logs.' >&2
-  exit 1
-fi
-complete=1
-
+  run_suite test_ost43_director_reentry_isolation display '^OST43_REENTRY_CONTRACT checks=[0-9]+ failures=0 original_masters=true$'
 fi
 [[ $(wc -l < "$out/attempted_suites.txt") == "$expected_suites" && $(sort -u "$out/attempted_suites.txt" | wc -l) == "$expected_suites" ]]
-[[ $(wc -l < "$out/suite_results.tsv") == 18 ]]
+[[ $(wc -l < "$out/suite_results.tsv") == "$expected_suites" ]]
 if ! cmp -s "$out/attempted_suites.txt" "$out/completed_suites.txt"; then
   echo 'One or more independent suites failed; inspect suite_results.tsv and retained logs.' >&2
   exit 1
