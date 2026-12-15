@@ -129,7 +129,7 @@ function audit(source){
  const atlas=source.match(/Image\.create\((\d+),(\d+),false,Image\.FORMAT_RGB8\)/);
  check(atlas&&Number(atlas[1])===256&&Number(atlas[2])===256,'Bounded opaque atlas');
  check(source.includes('image.generate_mipmaps(kind=="normal")')&&source.includes('shell.albedo_texture=_finish_atlas("shell")')&&source.includes('faction_paint.albedo_texture=_finish_atlas("wing")')&&source.includes('shell.roughness_texture=_finish_atlas("roughness")')&&source.includes('trim.albedo_texture=_finish_atlas("trim")')&&source.includes('trim.roughness_texture=shell.roughness_texture'),'Shared finish map dispatch');
- for(const snippet of ['finish.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED','finish.metallic_texture=shell.roughness_texture','finish.metallic_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_GREEN','shell.metallic=lerpf(0.52,0.08,blend)','wing.metallic=lerpf(0.32,0.06,blend)','trim.metallic=lerpf(0.66,0.10,blend)','ornament.albedo_color=ORNAMENT_COLOR.lerp(DAMAGE_TONE,blend)'])check(source.includes(snippet),'Missing premium finish '+snippet);
+ for(const snippet of ['finish.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED','finish.metallic_texture=shell.roughness_texture','finish.metallic_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_GREEN','shell.metallic=lerpf(0.52,0.08,blend)','wing.metallic=lerpf(0.32,0.06,blend)','trim.metallic=lerpf(0.66,0.10,blend)','ornament.albedo_color=Color.WHITE.lerp(DAMAGE_TONE,blend)'])check(source.includes(snippet),'Missing premium finish '+snippet);
  for(const snippet of [
    'const HERO_PAINT_NEUTRAL:Color=Color("#687681")',
    'const ORNAMENT_COLOR:Color=Color("#697781")',
@@ -206,6 +206,23 @@ function audit(source){
    maxTangentDot=Math.max(maxTangentDot,Math.abs(dot(n,t)));tangentSamples++;
  }
  check(minTangentLength>0&&maxTangentDot<1e-10,'Tangent perpendicularity');
+ for(const snippet of [
+  'static var _emblem_maps:Dictionary={}',
+  'var texture:Texture2D=Style.emblem_texture(faction)',
+  'crest=sheet.get_region(Rect2i(atlas.region))',
+  'sheet.is_compressed() and sheet.decompress()!=OK',
+  'crest.is_compressed() and crest.decompress()!=OK',
+  'return _emblem_map(-1)',
+  'crest.resize(42,42,Image.INTERPOLATE_LANCZOS)',
+  'Image.create(64,64,false,Image.FORMAT_RGB8)',
+  'base=base.lerp(muted,0.88*ink.a)',
+  'image.set_pixel(x,y,Color(base.r,base.g,base.b,1.0))',
+  '_emblem_maps[faction]=result',
+  'ornament.albedo_texture=_emblem_map(faction)',
+  'ornament.albedo_texture=_emblem_map(int(root.get_meta("a03_faction")))',
+  'ornament=_material(Color.WHITE,0.28,0.62)',
+  'uv.append(Vector2(clampf(0.5+(vertex.x-center.x)/0.20,0.0,1.0),clampf(0.5+(vertex.z-center.y)/0.18,0.0,1.0)))'
+ ])check(source.includes(snippet),'Approved crest contract: '+snippet);
  const glyphBlock=source.match(/var glyphs:Array=\[([\s\S]*?)\n            \]/);
  check(glyphBlock,'Identity glyphs absent');
  const glyphs=[...glyphBlock[1].matchAll(/\[(.*?)\]/g)].map(g=>[...g[1].matchAll(/"([01]{5})"/g)].map(m=>m[1]));
@@ -221,7 +238,7 @@ function audit(source){
      glyphPixels++;minGlyphMargin=Math.min(minGlyphMargin,margin);
    }
  }
- const materialColors=['56616a','202a33','45515d','697781','2375F3','E52932','34C742','F3BE26','A34BEC','ED851D','19BDD3','AEB5C2','8199a8'];
+ const materialColors=['56616a','202a33','45515d','ffffff','2375F3','E52932','34C742','F3BE26','A34BEC','ED851D','19BDD3','AEB5C2','8199a8'];
  const rgb=h=>[0,2,4].map(i=>parseInt(h.slice(i,i+2),16)/255);
  const damageTone=rgb('171719');
  const factionColors=materialColors.slice(4).map(hex=>rgb(hex).map((v,i)=>v*.72+rgb('687681')[i]*.28));
@@ -296,7 +313,7 @@ function audit(source){
    const f=smoke([Math.sin(a),Math.cos(a),0]),g=smoke([Math.sin(a)*Math.cos(2*Math.PI),Math.cos(a),Math.sin(a)*Math.sin(2*Math.PI)]);
    check(norm(sub(f.p,g.p))<1e-10&&norm(sub(f.n,g.n))<1e-10&&Math.abs(f.tone-g.tone)<1e-10,'Smoke UV seam continuity');
  }
- return {smoke:{direction_samples:sampleCount,seam_samples:91,min_radius:minRadius,max_radius:maxRadius,min_outward_dot:minOutward,max_normal_tangent_error:maxOrthogonalityError,min_tone:minTone,max_tone:maxTone,shared_materials:4,fx_nodes_per_actor:4},ornaments:{count:2,triangles:ornamentTriangles,cap_samples:reliefSamples,min_embed:minEmbed,min_cap_relief:minRaisedCap},finish:{atlas_dimensions:[256,256],maps:5,texels:texels+normalTexels,normal_detail:{texels:normalTexels,tilted_texels:tiltedTexels,min_z:minNormalZ,max_encoded_length_error:maxEncodedLengthError,tangent_samples:tangentSamples,max_tangent_dot:maxTangentDot},distinct_material_channel_texels:distinctChannels,panel_ranges:ranges,min_hero_faction_rgb_distance:minHeroFactionDistance,glyph_pixels:glyphPixels,min_glyph_projection_margin:minGlyphMargin,damage_transitions:damageSamples,min_damage_rgb_distance:minColorDistance,blends:blend},budgets,checked_closed_parts:budgets.reduce((s,b)=>s+b.parts,0),tip_samples:201,min_trim_overlap:minSeat,min_trim_relief:minRaised,dorsal_samples:201,min_dorsal_overlap:dorsalSeat,min_dorsal_relief:dorsalRelief,smooth_normal_samples:normalSamples,min_smooth_normal_dot:minNormalDot,scope:'source reconstruction only'};
+ return {smoke:{direction_samples:sampleCount,seam_samples:91,min_radius:minRadius,max_radius:maxRadius,min_outward_dot:minOutward,max_normal_tangent_error:maxOrthogonalityError,min_tone:minTone,max_tone:maxTone,shared_materials:4,fx_nodes_per_actor:4},ornaments:{count:2,triangles:ornamentTriangles,cap_samples:reliefSamples,min_embed:minEmbed,min_cap_relief:minRaisedCap},finish:{atlas_dimensions:[256,256],maps:5,approved_crest_cache:{max_maps:9,size:[64,64],source:'VisualStyle.emblem_texture',native_pixels_verified:false},texels:texels+normalTexels,normal_detail:{texels:normalTexels,tilted_texels:tiltedTexels,min_z:minNormalZ,max_encoded_length_error:maxEncodedLengthError,tangent_samples:tangentSamples,max_tangent_dot:maxTangentDot},distinct_material_channel_texels:distinctChannels,panel_ranges:ranges,min_hero_faction_rgb_distance:minHeroFactionDistance,glyph_pixels:glyphPixels,min_glyph_projection_margin:minGlyphMargin,damage_transitions:damageSamples,min_damage_rgb_distance:minColorDistance,blends:blend},budgets,checked_closed_parts:budgets.reduce((s,b)=>s+b.parts,0),tip_samples:201,min_trim_overlap:minSeat,min_trim_relief:minRaised,dorsal_samples:201,min_dorsal_overlap:dorsalSeat,min_dorsal_relief:dorsalRelief,smooth_normal_samples:normalSamples,min_smooth_normal_dot:minNormalDot,scope:'source reconstruction only'};
 }
 function smokeSelfTest(source){
  const cases=[
@@ -325,7 +342,10 @@ function finishSelfTest(source){
   ['removed hero paint tone','paint_base=paint_base.lerp(HERO_PAINT_NEUTRAL,0.28)','paint_base=HERO_PAINT_NEUTRAL'],
   ['normal map disabled','finish.normal_enabled=true','finish.normal_enabled=false'],
   ['invalid tangent','st.set_tangent(Plane(tangent,handedness))','st.set_tangent(Plane(chosen,handedness))'],
-  ['normal mipmaps disabled','image.generate_mipmaps(kind=="normal")','image.generate_mipmaps(false)']
+  ['normal mipmaps disabled','image.generate_mipmaps(kind=="normal")','image.generate_mipmaps(false)'],
+  ['official crest omitted','var texture:Texture2D=Style.emblem_texture(faction)','var texture:Texture2D=null'],
+  ['crest not repainted','ornament.albedo_texture=_emblem_map(int(root.get_meta("a03_faction")))','ornament.albedo_texture=_emblem_map(-1)'],
+  ['crest transparency','image.set_pixel(x,y,Color(base.r,base.g,base.b,1.0))','image.set_pixel(x,y,Color(base.r,base.g,base.b,0.0))']
  ];
  for(const [name,a,b] of cases){if(!source.includes(a))throw Error('Missing fixture '+name);let denied=false;try{audit(source.replace(a,b))}catch(e){denied=true}if(!denied)throw Error('Accepted faulty finish '+name)}
  return cases.map(c=>c[0]);
