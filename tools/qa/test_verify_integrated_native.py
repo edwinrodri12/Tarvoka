@@ -25,7 +25,7 @@ def main():
     assert v.hashes(d + '  ./a\n', './') == {'a': d}
     for s in ('', 'x  ./a', d + '  a', d + '  ./../a', (d + '  ./a\n') * 2):
         negative += rejects(lambda: v.hashes(s, './'))
-    names = ['test_sfx_%02d' % i for i in range(25)] + ['test_other_%02d' % i for i in range(17)] + ['test_display_preferences']
+    names = ['test_sfx_%02d' % i for i in range(23)] + ['test_sfx_isolated_core'] + ['test_other_%02d' % i for i in range(17)] + ['test_display_preferences']
     workflow = '\n'.join("          native %s 'PASS sample' display" % n for n in names)
     specs = v.suite_specs(workflow)
     for s in (workflow + '\n' + workflow.splitlines()[0], '\n'.join(workflow.splitlines()[:-1]), workflow.replace('test_sfx_00', 'test_other_99')):
@@ -40,12 +40,16 @@ def main():
         files['test_display_preferences.log'] += 'PASS persistent display preferences:\n'
         files['planned-suites.txt'] = files['executed-suites.txt'] = '\n'.join(sorted(names)) + '\n'
         files['suite-summary.txt'] = '\n'.join('PASS ' + n for n in names) + '\n'
-        files['sfx-suite-inventory.txt'] = '\n'.join(sorted(n for n in names if n.startswith('test_sfx_'))) + '\n'
+        files['deferred-suites.txt'] = v.DEFERRED + '\n'
+        files['all-required-suites.txt'] = '\n'.join(sorted(names + [v.DEFERRED])) + '\n'
+        files['sfx-suite-inventory.txt'] = '\n'.join(sorted(n for n in names + [v.DEFERRED] if n.startswith('test_sfx_'))) + '\n'
+        files['test_sfx_isolated_core.log'] += '\n'.join(v.CORE_MARKERS) + '\n'
         files['missing-suites.txt'] = ''
         for n, data in files.items():
             (root / n).write_text(data)
         v.validate_logs(root, specs)
         cases = [('test_sfx_00.log', 'ERROR: playback outside tree\n'), ('test_sfx_00.log', 'ObjectDB instances leaked\n'), ('test_sfx_00.log', 'Godot Engine v4.3.stable\nnot PASS sample\n'), ('test_sfx_00.log', 'Godot Engine v4.4\nPASS sample\n'), ('suite-summary.txt', files['suite-summary.txt'] + 'PASS fake\n'), ('executed-suites.txt', files['executed-suites.txt'].replace('test_sfx_00\n','')), ('missing-suites.txt', 'test_sfx_00\n'), ('atlas.log', 'Godot Engine v4.3.stable\n'), ('bake.log', files['bake.log'].replace('67 cues', '66 cues')), ('test_display_preferences.log', 'Godot Engine v4.3.stable\nPASS sample\n'), ('isolated-import.log', files['isolated-import.log']+'resources still in use\n')]
+        cases += [('deferred-suites.txt', ''), ('deferred-suites.txt', 'test_sfx_00\n'), ('all-required-suites.txt', files['planned-suites.txt']), ('sfx-suite-inventory.txt', files['sfx-suite-inventory.txt'].replace(v.DEFERRED+'\n','')), ('test_sfx_isolated_core.log', files['test_sfx_isolated_core.log'].replace(v.CORE_MARKERS[1],''))]
         for name, data in cases:
             (root / name).write_text(data)
             negative += rejects(lambda: v.validate_logs(root, specs))
@@ -65,7 +69,7 @@ def main():
         row = copy.deepcopy(master)
         change(row)
         negative += rejects(lambda: v.validate_master(row))
-    print('PASS synthetic path, checksum, 43-suite log and 8-window master verifier:', negative, 'invalid fixtures rejected')
+    print('PASS synthetic path, checksum, 42-game-plus-one-composed suite log and 8-window master verifier:', negative, 'invalid fixtures rejected')
 
 
 if __name__ == '__main__':
