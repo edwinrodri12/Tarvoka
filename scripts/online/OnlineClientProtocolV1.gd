@@ -101,6 +101,14 @@ static func build(operation: String, data: Dictionary = {}) -> Dictionary:
     var body: Dictionary = {}
     var authored_map := ""
     match operation:
+        "ranked_view":
+            if not data.is_empty(): return {}
+            path="/v1/ranked"
+        "ranked_consent":
+            if not exact(data,["season","opted_in"]) or not data["season"] is String or not _matches("^[a-z0-9_-]{1,32}$",data["season"]) or not data["opted_in"] is bool: return {}
+            path="/v1/ranked/consent"
+            method="POST"
+            body=data
         "profile":
             if not data.is_empty(): return {}
             path="/v1/profile"
