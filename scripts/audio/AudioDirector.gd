@@ -7,6 +7,11 @@ const BUS_MUSIC: StringName=&"TarvokaMusic"
 const BUS_EFFECTS: StringName=&"TarvokaEffects"
 const ROOT: String="res://assets/audio/v1/"
 const MUSIC: Dictionary={"menu":"menu_loop","battle":"battle_loop","campaign":"campaign_loop"}
+# Owner-approved Estandarte de acero V3. The original WAVs remain fallbacks.
+const APPROVED_MUSIC: Dictionary={
+    "menu":"res://assets/audio/music/estandarte_de_acero_v3.ogg",
+    "battle":"res://assets/audio/music/estandarte_de_acero_v3_battle.ogg"
+}
 const EFFECTS: Array[String]=["ui_accept","ui_cancel","ui_denied","move","attack","impact","turn","victory","defeat"]
 const VOICES: int=4
 var config_path: String=Prefs.FILE_PATH
@@ -90,16 +95,35 @@ func _clip(name_: String,loop: bool) -> AudioStreamWAV:
     _clips[name_]=clip
     return clip
 
+func _music_clip(next: String) -> AudioStream:
+    if APPROVED_MUSIC.has(next):
+        var path: String=str(APPROVED_MUSIC[next])
+        if _clips.has(path):
+            return _clips[path] as AudioStreamOggVorbis
+        if ResourceLoader.exists(path):
+            var imported:=ResourceLoader.load(path) as AudioStreamOggVorbis
+            if imported!=null:
+                var clip:=imported.duplicate() as AudioStreamOggVorbis
+                if clip!=null:
+                    # Main theme repeats after its composed ending; battle is a cyclic score.
+                    clip.loop=true
+                    clip.loop_offset=0.0
+                    _clips[path]=clip
+                    return clip
+    return _clip(str(MUSIC[next]),true)
+
 func set_context(next: String) -> bool:
     if music==null or not MUSIC.has(next):
         return false
     if context==next and music.playing:
         return true
-    var clip: AudioStreamWAV=_clip(str(MUSIC[next]),true)
+    var clip: AudioStream=_music_clip(next)
     if clip==null:
         return false
     music.stop()
     music.stream=clip
+    # Keep headroom for four concurrent legacy effects; do not modify the score.
+    music.volume_db=-9.0 if clip is AudioStreamOggVorbis else -3.0
     context=next
     music.play()
     _apply_mix()

@@ -50,10 +50,16 @@ func _run() -> void:
     check(is_equal_approx(AudioServer.get_bus_volume_db(0),global_volume),"engine master unchanged")
     check(is_equal_approx(AudioServer.get_bus_volume_db(music),linear_to_db(0.42)),"linear gain")
     check(director.set_context("menu"),"load menu music")
-    var menu: AudioStreamWAV=director.music.stream as AudioStreamWAV
-    check(menu!=null and menu.mix_rate==22050 and menu.loop_mode==AudioStreamWAV.LOOP_FORWARD and menu.loop_end==352800,"actual imported menu loop")
+    var menu:=director.music.stream as AudioStreamOggVorbis
+    check(menu!=null and absf(menu.get_length()-198.0)<0.1 and menu.loop and is_zero_approx(menu.loop_offset),"approved V3 imported menu theme")
+    check(is_equal_approx(director.music.volume_db,-9.0),"music headroom")
+    var legacy: AudioStreamWAV=director._clip("menu_loop",true)
+    check(legacy!=null and legacy.mix_rate==22050 and legacy.loop_mode==AudioStreamWAV.LOOP_FORWARD and legacy.loop_end==352800,"preserved legacy fallback")
     check(director.set_context("menu") and director.music.stream==menu,"same context shares resource")
     check(director.set_context("battle") and director.music.stream!=menu,"distinct battle loop")
+    var battle:=director.music.stream as AudioStreamOggVorbis
+    check(battle!=null and absf(battle.get_length()-60.0)<0.1 and battle.loop and is_zero_approx(battle.loop_offset),"approved V3 imported battle loop")
+    check(director.set_context("battle") and director.music.stream==battle,"battle stream not restarted")
     check(not director.set_context("unknown") and director.context=="battle","unknown context rejected")
     for cue in Director.EFFECTS:
         var clip: AudioStreamWAV=director._clip(cue,false)
@@ -93,7 +99,7 @@ func _run() -> void:
         return
     host.call("_show_home_menu")
     await process_frame
-    check(live.context=="menu","home music")
+    check(live.context=="menu" and live.music.stream is AudioStreamOggVorbis,"real home uses approved theme")
     host.call("_open_settings_from_home")
     await process_frame
     var settings: Control=host.get("home_settings_menu") as Control
@@ -123,7 +129,7 @@ func _run() -> void:
     host.call("_continue_from_home")
     await process_frame
     await process_frame
-    check(live.context=="battle","battle music")
+    check(live.context=="battle" and live.music.stream is AudioStreamOggVorbis,"real battle uses approved theme")
     var board: Control=host.get("board") as Control
     board.autosave_enabled=false
     board.ai_enabled=false
