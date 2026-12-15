@@ -1550,6 +1550,14 @@ func _tint_prepared_cursor() -> void:
     material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
     _cursor.material_override = material
 
+# Consume native Back only for this visible live view's exact order ticket.
+# Navigation must not close the 3D view or release its SFX lease on cancel.
+func cancel_owned_order_for_system_back() -> bool:
+    if not is_visible_in_tree() or not Orders.owns_preview(_live_board,_order_quote):
+        return false
+    _cancel_3d_order()
+    return true
+
 func _cancel_3d_order() -> void:
     _drop_3d_quote()
     _update_order_ui()

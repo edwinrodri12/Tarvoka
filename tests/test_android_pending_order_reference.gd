@@ -6,6 +6,7 @@ const Session = preload("res://scripts/core/BattleSession.gd")
 const SaveStore = preload("res://scripts/core/SaveStore.gd")
 const Terrain = preload("res://scripts/ui/BattleTerrain3D.gd")
 const Profile = preload("res://tests/helpers/ExternalQaProfile.gd")
+const SafeRect = preload("res://scripts/ui/MobileSafeRect.gd")
 const AUTO = "user://tarvoka_autosave_v1.json"
 const MANUAL = "user://tarvoka_battle_v1.json"
 const PREFS = "user://tarvoka_display_preferences_v1.cfg"
@@ -100,6 +101,33 @@ func _assert_save(screen: Control, expected: Dictionary, raw: String) -> void:
     assert(FileAccess.get_file_as_string(AUTO)==raw)
     assert(not FileAccess.file_exists(MANUAL))
 
+func _slot_bytes() -> Dictionary:
+    var snapshot := {}
+    for path in [AUTO,AUTO+".bak",AUTO+".tmp",MANUAL,MANUAL+".bak",MANUAL+".tmp",PREFS]:
+        snapshot[path]={"exists":FileAccess.file_exists(path),
+            "bytes":FileAccess.get_file_as_bytes(path) if FileAccess.file_exists(path) else PackedByteArray()}
+    return snapshot
+
+func _apply_safe_menu(screen: Control) -> void:
+    if OS.get_environment("TARVOKA_QA_SAFE_MENU") != "1":
+        return
+    var safe: Rect2=SafeRect.project(Rect2(0,0,2280,1080),Rect2(0,0,2280,1014),root.get_visible_rect())
+    assert(screen.apply_safe_menu_viewport_rect(safe))
+    await _settle()
+    assert(safe.encloses(screen.home_menu.primary_buttons["Continuar"].get_global_rect()))
+
+func _apply_safe_hud(screen: Control) -> void:
+    if OS.get_environment("TARVOKA_QA_SAFE_HUD") != "1":
+        return
+    var safe: Rect2=SafeRect.project(Rect2(0,0,2280,1080),Rect2(0,0,2280,1014),root.get_visible_rect())
+    var view: Control=screen.battle_3d_view
+    assert(view.visible and view._live_board==screen.board)
+    var holder_before: Rect2=view.holder.get_global_rect()
+    assert(view.immersive_hud.apply_safe_viewport_rect(safe))
+    await _settle()
+    assert(view.holder.get_global_rect()==holder_before)
+    assert(safe.encloses(view.immersive_hud.end_turn_button.get_global_rect()))
+
 func _pending(screen: Control, id: String, dest: Vector2i) -> void:
     assert(screen.board.selected_id==id)
     assert(screen.board.pending_order=={"unit_id":id,"cell":dest,"kind":"move","target_id":""})
@@ -130,10 +158,12 @@ func _run() -> void:
     await _settle()
     assert(root.get_visible_rect().size.is_equal_approx(Vector2(1520,720)))
     var points := {}
+    await _apply_safe_menu(screen)
     _stage("enter-battle")
     points["home"]=_button(screen.home_menu.primary_buttons["Continuar"])
     screen.home_menu.primary_buttons["Continuar"].pressed.emit()
     await _settle()
+    await _apply_safe_hud(screen)
     _stage("first-turn")
     points["end_initial"]=_button(screen.battle_3d_view.immersive_hud.end_turn_button)
     screen.battle_3d_view.immersive_hud.end_turn_button.pressed.emit()
@@ -158,6 +188,39 @@ func _run() -> void:
     await _settle()
     assert(screen.board.selected_id=="A" and screen.board.pending_order.is_empty())
     _assert_save(screen,baseline,baseline_bytes)
+    # A real owned 3D order must consume a burst of native Back requests
+    # without closing the viewer, changing selection, writing saves or
+    # transferring authority to the underlying 2D board.
+    _stage("native-back-a")
+    var slots_before: Dictionary=_slot_bytes()
+    _touch(screen,AD)
+    await _settle()
+    _pending(screen,"A",AD)
+    _assert_save(screen,baseline,baseline_bytes)
+    var view: Control=screen.battle_3d_view
+    var prior_scene: Node3D=view._scene
+    var prior_camera: Vector3=view._look_at
+    var prior_zoom: float=view._camera_size
+    var prior_quality: bool=view._native_framebuffer.active
+    var prior_quit: bool=quit_on_go_back
+    var was_owned: bool=screen._system_back_owned
+    screen._acquire_system_back()
+    assert(not quit_on_go_back)
+    screen.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+    screen.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+    await _settle()
+    assert(not screen._system_back_queued)
+    assert(screen.board.selected_id=="A" and screen.board.pending_order.is_empty())
+    assert(view._order_quote.is_empty() and not view.immersive_hud.order_panel.is_visible_in_tree())
+    assert(view.visible and view._live_board==screen.board and not screen.command_menu.visible)
+    assert(view._scene==prior_scene and view._look_at==prior_camera and view._camera_size==prior_zoom)
+    assert(view._native_framebuffer.active==prior_quality)
+    _assert_save(screen,baseline,baseline_bytes)
+    assert(_slot_bytes()==slots_before,"Native Back changed a save or preference file")
+    if not was_owned:
+        screen._release_system_back()
+    assert(quit_on_go_back==prior_quit)
+    print("PASS native Back legal order: single cancel, selection preserved, all save bytes unchanged")
     _stage("restage-a")
     points["restage_a"]=_touch(screen,AD)
     await _settle()
@@ -191,10 +254,12 @@ func _run() -> void:
     await _settle()
     _assert_save(screen,after_a,a_bytes)
     assert(screen.board.selected_id=="" and screen.board.pending_order.is_empty())
+    await _apply_safe_menu(screen)
     _stage("cold-enter")
     points["home_cold"]=_button(screen.home_menu.primary_buttons["Continuar"])
     screen.home_menu.primary_buttons["Continuar"].pressed.emit()
     await _settle()
+    await _apply_safe_hud(screen)
     _stage("cold-unselected")
     points["unselected_b_dest"]=_touch(screen,BD)
     await _settle()

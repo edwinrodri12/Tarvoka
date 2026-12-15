@@ -396,8 +396,10 @@ func _route_system_back() -> void:
     elif command_menu.is_visible_in_tree():
         _close_command_menu()
     elif is_instance_valid(battle_3d_view) and battle_3d_view.is_visible_in_tree():
-        # Existing 3D close discards only the preview it owns.
-        _close_live_3d_for_navigation()
+        # A pending 3D order consumes Back before navigation. A foreign
+        # 2D order remains owned by its originating view.
+        if not battle_3d_view.cancel_owned_order_for_system_back():
+            _close_live_3d_for_navigation()
     elif is_instance_valid(unit_detail_panel) and unit_detail_panel.is_visible_in_tree():
         _close_unit_detail()
     elif is_instance_valid(building_info_panel) and building_info_panel.is_visible_in_tree():
