@@ -1,0 +1,105 @@
+name: TARVOKA distinct 3D and command measured receipts
+on:
+  push:
+    branches: [qa/audit-3d-receipt-identity-20261215]
+    paths: [qa/launch-3d-receipt-identity.json]
+permissions:
+  contents: read
+concurrency:
+  group: audit-3d-receipt-identity
+  cancel-in-progress: false
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify exact candidate and offline receipt contracts
+        run: |
+          set -euo pipefail
+          source=0e987317515f89b6460c8a0ea43274913d74159d
+          tree=69866b2dcd5c69d63b84687a8e5938a62bd54672
+          test "$(git rev-parse "$source^{tree}")" = "$tree"
+          git diff --name-status "$source" HEAD | sort > "$RUNNER_TEMP/delta.txt"
+          printf 'A\t%s\n' .github/workflows/audit-3d-receipt-identity.yml qa/launch-3d-receipt-identity.json | sort | cmp - "$RUNNER_TEMP/delta.txt"
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          expected=dict(schema=1,source_commit='0e987317515f89b6460c8a0ea43274913d74159d',source_tree='69866b2dcd5c69d63b84687a8e5938a62bd54672',baseline='75ef30f14d1b49ad19ebaab19e56e376388fc97c')
+          if json.loads(Path('qa/launch-3d-receipt-identity.json').read_text())!=expected:
+              raise SystemExit('Wrong receipt-identity candidate')
+          PY
+          test "$(git hash-object scripts/ui/ImmersiveBattleHud.gd)" = d265f3567bed3b427f8c8aae5f6ece35fbd0b2d6
+          test "$(git hash-object scripts/ui/Battle3DMapView.gd)" = ad5f4f011c7cc13efe9c104ae80f359c35b6fc69
+          test "$(git hash-object scripts/ui/Main.gd)" = dc87d86487e9fadf4a7f8dd92cc7f821d1b4ba99
+          test "$(git hash-object tests/test_android_3d_safe_receipt_identity.gd)" = 9f5270ebbb0f2bb3f16d8e2188a5e404002b973b
+          test "$(git hash-object tools/qa/android_3d_surface_receipt.py)" = bf33c4094585a6179631a02ece496b6b7758d1fc
+          test "$(git hash-object tools/qa/test_android_3d_surface_receipt.py)" = bce01ddb216a3bc8684ac76e1e758065dd2b5d5c
+          d="$RUNNER_TEMP/receipt-identity-evidence"
+          mkdir -p "$d"
+          printf '%s\n' "$source" > "$d/source_commit.txt"
+          printf '%s\n' "$tree" > "$d/source_tree.txt"
+          git rev-parse HEAD > "$d/harness_commit.txt"
+          python3 tools/qa/test_android_3d_surface_receipt.py -v 2>&1 | tee "$d/host-tests.log"
+          python3 -O tools/qa/test_android_3d_surface_receipt.py -v 2>&1 | tee "$d/host-tests-optimized.log"
+      - name: Install verified Godot 4.3 and import exact resources
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/receipt-identity-evidence"
+          cd "$RUNNER_TEMP"
+          base=https://github.com/godotengine/godot-builds/releases/download/4.3-stable
+          curl -fsSL --retry 3 "$base/SHA512-SUMS.txt" -o SHA512-SUMS.txt
+          name=Godot_v4.3-stable_linux.x86_64.zip
+          curl -fsSL --retry 3 "$base/$name" -o "$name"
+          awk -v n="$name" '$2==n || $2=="*"n {print $1"  "n}' SHA512-SUMS.txt | sha512sum -c -
+          unzip -q "$name"
+          engine="$RUNNER_TEMP/Godot_v4.3-stable_linux.x86_64"
+          chmod +x "$engine"
+          "$engine" --headless --version | tee "$d/engine-version.txt" | grep -Fx '4.3.stable.official.77dcf97d8'
+          cd "$GITHUB_WORKSPACE"
+          export XDG_DATA_HOME="$RUNNER_TEMP/receipt-identity-import-data"
+          mkdir -p "$XDG_DATA_HOME"
+          timeout 300 "$engine" --headless --path . --editor --import --quit 2>&1 | tee "$d/import.log"
+          timeout 180 "$engine" --headless --path . --script res://tools/bake_sfx_bank.gd 2>&1 | tee "$d/bake.log"
+          grep -Fx 'PASS SFX baked resources: 67 cues, 18 loops, 3352912 PCM bytes' "$d/bake.log"
+          timeout 120 "$engine" --headless --path . --script res://tools/export_unit_atlas.gd 2>&1 | tee "$d/atlas.log"
+          timeout 300 "$engine" --headless --path . --editor --import --quit 2>&1 | tee "$d/reimport.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed|Assertion failed' "$d/"{import,bake,atlas,reimport}.log; then exit 1; fi
+          git diff --exit-code
+      - name: Exercise real scene receipt lifecycle and affected safe layouts
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/receipt-identity-evidence"
+          engine="$RUNNER_TEMP/Godot_v4.3-stable_linux.x86_64"
+          export LIBGL_ALWAYS_SOFTWARE=1
+          failures=0
+          run() {
+            local test="$1" expected="$2" mode="${3:-headless}"
+            local -a prefix=()
+            if [[ "$mode" = gl_compatibility ]]; then prefix=(xvfb-run -a -s '-screen 0 2560x1440x24'); fi
+            if "${prefix[@]}" python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 180 --renderer "$mode" "tests/$test.gd" 2>&1 | tee "$d/$test.log" && [[ "$(grep -Fxc "$expected" "$d/$test.log" || true)" = 1 ]] && ! grep -E 'SCRIPT ERROR:|Parse Error:|Assertion failed' "$d/$test.log"; then
+              printf 'PASS\t%s\n' "$test" >> "$d/results.tsv"
+            else
+              printf 'FAIL\t%s\n' "$test" >> "$d/results.tsv"
+              failures=$((failures+1))
+            fi
+          }
+          run test_android_3d_safe_receipt_identity 'PASS distinct 2D/3D safe HUD and measured command overlay lifecycle' gl_compatibility
+          run test_mobile_safe_viewport_rebase 'PASS real HUD viewport resize recovers native measurements without changing battle or saves'
+          run test_mobile_safe_menu_content 'PASS safe menu geometry is idempotent, rejects invalid bounds, restores styles and leaves battle authority unchanged'
+          run test_mobile_safe_embedded_dialogs 'PASS embedded dialog geometry does not change battle or saved profile authority'
+          run test_mobile_safe_inspection_layout 'PASS live 3D inspection cards and camera shortcuts fit safe rect without resizing map or changing battle'
+          cat "$d/results.tsv"
+          test "$(wc -l < "$d/results.tsv")" -eq 5
+          test "$failures" -eq 0
+          printf '%s\n' 'Desktop native receipt regression only; no Android runtime, visual, physical or production approval' > "$d/limits.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 3d-receipt-identity-desktop-regression-only
+          path: ${{ runner.temp }}/receipt-identity-evidence/
+          retention-days: 14
+          if-no-files-found: warn
