@@ -36,6 +36,16 @@ func test_move()->void:
     check(before!=null,"move public scene")
     if before==null:
         return
+    var actor:=before.get_node_or_null("Unidad3D_a") as Node3D
+    check(actor!=null and actor.get_meta("m08_art_revision","")=="1.3","factory supplies released tactical identity")
+    if actor!=null:
+        var revision:Variant=actor.get_meta("m08_art_revision")
+        check(Motion.public_model(before,"a")==actor,"accept released public actor")
+        for invalid in ["1.2","1.7","99.9",""]:
+            actor.set_meta("m08_art_revision",invalid)
+            check(Motion.public_model(before,"a")==null,"reject stale/inspection/unknown revision "+invalid)
+        actor.set_meta("m08_art_revision",revision)
+        check(Motion.public_model(before,"a")==actor,"restore exact released actor")
     var order:Dictionary={"kind":"move","unit_id":"a","cell":Vector2i(3,2)}
     var result:Dictionary=Session.move(prior,"a",order["cell"])
     check(result.get("valid")==true,"authoritative move")

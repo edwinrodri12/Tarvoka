@@ -7,6 +7,7 @@ const Roles=preload("res://scripts/core/UnitRoles.gd")
 const Identity=preload("res://scripts/ui/FactionIdentity.gd")
 const Style=preload("res://scripts/ui/VisualStyle.gd")
 const Art=preload("res://scripts/ui/M08SurfaceDroneV1.gd")
+const Motion=preload("res://scripts/ui/M08BattleMotionV1.gd")
 var failures:int=0
 
 func check(ok:bool,message:String)->void:
@@ -54,6 +55,7 @@ func run()->void:
         check(model!=null and model.has_meta("m08_art_revision"),"dedicated M08 model")
         if model==null or not model.has_meta("m08_art_revision"):
             continue
+        check(model.get_meta("m08_art_revision","")=="1.3" and Motion.public_model(scene,"usv-%d"%i)==model,"released tactical identity accepted for every public LOD")
         var expected_lod:int=8 if i<8 else 6
         var expected_stage:int=[0,1,3][i%3]
         check(int(model.get_meta("m08_lod"))==expected_lod and int(model.get_meta("m08_damage"))==expected_stage,"LOD and HP mapping")
@@ -87,6 +89,7 @@ func run()->void:
         check(model.get_node("Buque/Dano/Fuego").visible==(expected_stage==3),"damage visual")
     var enemy:=scene.get_node_or_null("Unidad3D_enemy-visible") as Node3D
     check(enemy!=null and enemy.has_meta("m08_art_revision") and int(enemy.get_meta("m08_lod",-1))==6 and int(enemy.get_meta("tarvoka_m08_visual_faction",-1))==Identity.index_for("confederacion_solar"),"visible opposing faction")
+    check(enemy!=null and Motion.public_model(scene,"enemy-visible")==enemy and Motion.public_model(scene,"enemy-hidden")==null and Motion.public_model(scene,"dead")==null,"public opponent accepted; hidden and defeated remain excluded")
     check(state==before,"authoritative state untouched")
     var battle_view:=SubViewport.new()
     battle_view.size=Vector2i(900,650)
