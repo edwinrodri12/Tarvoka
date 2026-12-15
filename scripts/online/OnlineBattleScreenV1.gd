@@ -26,6 +26,8 @@ var _submit: Button
 var _refresh: Button
 var _retry: Button
 var _surrender: Button
+var _timeout: Button
+var _deadline: Label
 var _confirm: ConfirmationDialog
 
 func bind_match(session: Variant, provider: Variant, id: String) -> bool:
@@ -61,6 +63,11 @@ func _ready() -> void:
     _refresh=_button(header,"Actualizar",_refresh_view)
     _surrender=_button(header,"Rendirse",_ask_surrender)
     _button(header,"Volver",_back)
+    var clock_row:=HFlowContainer.new()
+    column.add_child(clock_row)
+    _deadline=_label(clock_row,"",18)
+    _deadline.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+    _timeout=_button(clock_row,"Reclamar por inactividad",_ask_timeout)
     _canvas=Canvas.new()
     _canvas.size_flags_vertical=Control.SIZE_EXPAND_FILL
     _canvas.custom_minimum_size.y=230
@@ -175,6 +182,11 @@ func _actions() -> void:
     var can_send: bool=ready and _session.can_order()
     _refresh.disabled=not ready
     _surrender.disabled=not ready or not _session.can_surrender()
+    _timeout.visible=_active() and _view.has("deadline_epoch")
+    _deadline.visible=_timeout.visible
+    _timeout.disabled=not ready or not _session.can_claim_timeout()
+    if _deadline.visible:
+        _deadline.text="Plazo del turno: "+Time.get_datetime_string_from_unix_time(int(_view["deadline_epoch"]),true)+" UTC · Actualiza para verificar."
     _submit.disabled=not can_send or _intent().is_empty()
     _retry.disabled=not ready or _session.journal_blocked() or _session.pending_order().is_empty()
     _own.disabled=not can_send or _mode.selected==3
@@ -204,6 +216,13 @@ func _ask_order() -> void:
     _confirm.dialog_text="Enviar la orden al servidor? El resultado solo aparecerá al actualizar la partida."
     _confirm.popup_centered(Vector2i(520,180))
 
+func _ask_timeout() -> void:
+    if _timeout.disabled:
+        return
+    _pending={"timeout":int(_view["revision"])}
+    _confirm.dialog_text="¿Reclamar victoria por inactividad? El servidor comprueba el plazo y la revisión actual."
+    _confirm.popup_centered(Vector2i(520,180))
+
 func _ask_surrender() -> void:
     if _surrender.disabled:
         return
@@ -226,6 +245,9 @@ func _confirmed() -> void:
     if pending.has("retry"):
         if pending["retry"]==_session.pending_order():
             _sent(_session.retry_order())
+    elif pending.has("timeout"):
+        if _session.can_claim_timeout() and int(_view.get("revision",-1))==pending["timeout"]:
+            _sent(_session.send_order("claim_timeout",{}))
     elif pending.has("surrender"):
         if _session.can_surrender() and int(_view.get("revision",-1))==pending["surrender"]:
             _sent(_session.send_order("surrender",{}))
