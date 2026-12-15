@@ -35,6 +35,24 @@ class GeometryTests(unittest.TestCase):
                     NATIVE+'\n'+line(r).replace('"tab": 0','"tab": NaN')]:
             with self.subTest(bad=bad),self.assertRaises(ValueError): c.latest(bad,PID)
 
+    def test_retired_receipt_cannot_dispatch_or_resurrect(self):
+        log=NATIVE+'\n'+line(fixture())
+        retired=f'I/godot  ( {PID}): TARVOKA_SAFE_COMMAND_INVALID'
+        changed=NATIVE.replace('1014','1000')
+        for stale in (log+'\n'+retired, log+'\n'+retired+'\n'+NATIVE,
+                      log+'\n'+changed+'\n'+NATIVE):
+            with self.subTest(stale=stale), self.assertRaises(ValueError): c.latest(stale,PID)
+        fresh=log+'\n'+retired+'\n'+line(fixture())
+        self.assertEqual(c.count(fresh,PID),2)
+        self.assertEqual(c.latest(fresh,PID)['count'],2)
+        self.assertIn('save',c.checked(c.latest(fresh,PID),BARS,[675,645],'save'))
+        self.assertEqual(c.latest(log+'\n'+NATIVE,PID)['count'],1)
+
+    def test_foreign_retirement_is_not_ignored(self):
+        log=NATIVE+'\n'+line(fixture())+'\nI/godot  ( 999): TARVOKA_SAFE_COMMAND_INVALID'
+        for parser in (c.latest,c.count):
+            with self.assertRaises(ValueError): parser(log,PID)
+
     def test_reject_invalid_dispatch(self):
         for change in ['disabled','clipped','wrong_tab','unsafe','missing','shifted','small','forged_type','bad_root']:
             r=fixture(); v=r['controls']['save']
