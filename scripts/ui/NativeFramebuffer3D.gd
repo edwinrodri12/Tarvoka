@@ -63,7 +63,12 @@ func sync(holder: SubViewportContainer, viewport: SubViewport) -> void:
         surface.position = holder.position
     if surface.size!=holder.size:
         surface.size = holder.size
-    var wanted: Vector2i = fit_pixels(physical_extent(holder))
+    var extent: Vector2 = physical_extent(holder)
+    # A transient invalid screen transform (e.g. during surface recreation)
+    # must not replace a valid render target with the 2x2 fallback.
+    if not extent.is_finite() or extent.x<=0.0 or extent.y<=0.0:
+        return
+    var wanted: Vector2i = fit_pixels(extent)
     if viewport.size!=wanted:
         viewport.size = wanted
 
