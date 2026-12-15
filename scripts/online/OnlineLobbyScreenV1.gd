@@ -17,6 +17,7 @@ var _room_quick: Button
 var _room_status: Button
 var _room_cancel: Button
 var _room_retry: Button
+var _room_recover: Button
 var _generation := -1
 var _pending: Dictionary={}
 var _invite_retry: Dictionary={}
@@ -144,6 +145,7 @@ func _ready() -> void:
     _room_status=_button(_room_bar,"Consultar",func(): _room_action("status"))
     _room_cancel=_button(_room_bar,"Cancelar",func(): _ask("room_cancel"))
     _room_retry=_button(_room_bar,"Reintentar",_retry_room)
+    _room_recover=_button(_room_bar,"Recuperar",func(): _sent(_session.recover_room()))
     _list=ItemList.new()
     _list.custom_minimum_size.y=190
     _list.add_theme_font_size_override("font_size",20)
@@ -317,6 +319,7 @@ func _actions() -> void:
     _room_quick.disabled=_room_new.disabled
     _room_status.disabled=not ready or not ticket.has("template")
     _room_cancel.disabled=not ready or not room_pending
+    _room_recover.disabled=not ready
     _room_retry.disabled=not ready or not room_pending or not ticket.has("template")
     if _kind=="rooms" and room_pending: _act.disabled=true
     _resume.disabled=not ready or not _session.has_selected_match()
@@ -446,6 +449,8 @@ func _result(operation: String, reply: Dictionary) -> void:
         if operation=="invite":
             _invite_retry={}
         _status.text="Información actualizada." if operation not in ["invite","join","cancel"] else "Invitación actualizada. Actualiza los listados."
+        if operation=="rooms_recover":
+            _status.text="Solicitud activa recuperada." if reply.get("ticket")!=null else "No hay sala en espera. Consulta Partidas o reintenta la solicitud pendiente."
         if operation=="view" and _authenticated():
             var id: String=_session.selected_match_id()
             if not id.is_empty():
