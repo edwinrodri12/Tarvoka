@@ -18,4 +18,4 @@ python3 -m unittest discover -s tools -p test_analyze_competitive_matchups.py
 python3 tools/analyze_competitive_matchups.py /tmp/matchups-*.zip --output /tmp/competitive-summary.json
 ```
 
-Los tests del agregador son nuevos y todavía no ejecutados. Se conservan las pruebas originales sin cambios.
+Validación local completada: cinco pruebas Python PASS (test_complete, test_illegal_damage, test_missing_receipt_and_rows, test_mixed_price, test_partial_and_duplicate). Se verificó igualdad exacta de los blobs locales con los del commit 38d0c60: agregador a7e0c195c8fe5836aae3a9e63c8cd74b5512d3f4 y tests 791c9ec9ab1c19f39bcab0fa6a5700fdfd517ec6. Se descargó y procesó el ZIP real 16923890705 (matchups-1, mismo job), con `--allow-partial`; resultado 128 filas, complete=false, 1728 intercambios, 512 legales. Se conservan las pruebas originales sin cambios. Los siete fragmentos restantes siguen pendientes.
