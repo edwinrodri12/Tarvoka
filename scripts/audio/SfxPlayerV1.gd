@@ -378,7 +378,7 @@ func play_receipt(effect: Dictionary, native_attack: bool=false, impact_delay: f
                 enqueue(counter_wreck,reverse_hit_delay+0.12,-17.0)
 
 func _effects_scope_current(epoch: int,generation: int) -> bool:
-    return tree_accepts_audio(self) and _scope_epoch==epoch and not Mixer.bus_muted(Mixer.SFX) and Mixer.mute_generation(Mixer.SFX)==generation
+    return accepts_scope() and _scope_epoch==epoch and not Mixer.bus_muted(Mixer.SFX) and Mixer.mute_generation(Mixer.SFX)==generation
 
 static func movement_cue(role: String, weather: String, terrain: String="", biome: String="temperate") -> String:
     var move: String=Profiles.cue(role,"move")
@@ -410,6 +410,11 @@ func play_move(role: String, weather: String, terrain: String="", biome: String=
             enqueue(move,0.13,-24.0)
         return
     play_cue(move,-20.0,0.32)
+
+# A delayed marker may only be armed while this owner accepts playback.
+# Tree membership alone is not sufficient during suspension or inactivity.
+func accepts_scope() -> bool:
+    return tree_accepts_audio(self) and enabled and _active and not _suspended
 
 func scope_epoch() -> int:
     return _scope_epoch
