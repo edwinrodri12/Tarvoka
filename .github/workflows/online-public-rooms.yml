@@ -1,7 +1,7 @@
 name: Online public rooms and casual pairing
 on:
   push:
-    branches: ['feat/online-public-rooms-20261215','feat/online-room-recovery-20261215','feat/online-surrender-20261215','feat/online-match-history-20261215','feat/workshop-server-search-20261215','feat/online-ranked-pilot-20261215']
+    branches: ['feat/online-public-rooms-20261215','feat/online-room-recovery-20261215','feat/online-surrender-20261215','feat/online-match-history-20261215','feat/workshop-server-search-20261215','feat/online-ranked-pilot-20261215','feat/online-timeout-pilot-20261215']
     paths:
       - 'backend/postgres/**'
       - 'tests/test_server_composition_native.py'
@@ -30,7 +30,7 @@ jobs:
           python3 -m venv /tmp/rooms-venv
           /tmp/rooms-venv/bin/pip install -r backend/postgres/requirements-auth-qa.txt
           cd backend/postgres
-          /tmp/rooms-venv/bin/python -m unittest -v test_public_rooms test_room_recovery test_online_surrender test_match_history test_workshop_search test_ranked_service test_authority_worker test_projection_worker test_order_wire test_match_service test_invitation_service test_invitation_routes test_player_inbox test_player_directory test_http_adapter test_server_application test_boundary_hardening
+          /tmp/rooms-venv/bin/python -m unittest -v test_public_rooms test_room_recovery test_online_surrender test_match_history test_workshop_search test_ranked_service test_timeout_pilot test_authority_worker test_projection_worker test_order_wire test_match_service test_invitation_service test_invitation_routes test_player_inbox test_player_directory test_http_adapter test_server_application test_boundary_hardening
   native:
     runs-on: ubuntu-22.04
     timeout-minutes: 12
@@ -61,9 +61,9 @@ jobs:
       - name: Install isolated schema and roles
         run: |
           set -euo pipefail
-          python3 backend/postgres/check_sql_delimiters.py backend/postgres/00[1-9]_*.sql backend/postgres/01[01234]_*.sql
+          python3 backend/postgres/check_sql_delimiters.py backend/postgres/00[1-9]_*.sql backend/postgres/01[012345]_*.sql
           psql -X -v ON_ERROR_STOP=1 -c 'CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS; CREATE ROLE tarvoka_workshop_reviewer NOLOGIN;'
-          for migration in backend/postgres/00[1-9]_*.sql backend/postgres/01[01234]_*.sql; do
+          for migration in backend/postgres/00[1-9]_*.sql backend/postgres/01[012345]_*.sql; do
             psql -X -v ON_ERROR_STOP=1 -f "$migration"
           done
       - name: Verify public room transactions and concurrent requests
@@ -81,6 +81,8 @@ jobs:
           grep -Fx 'PASS workshop search: approved scope, literal text, size filters, privacy and pagination' /tmp/workshop-search.log
           psql -X -At -v ON_ERROR_STOP=1 -f backend/postgres/test_ranked_pilot.sql | tee /tmp/ranked.log
           grep -Fx 'PASS ranked pilot: explicit consent, dedicated matches, Elo replay, privacy and pair limits' /tmp/ranked.log
+          psql -X -At -v ON_ERROR_STOP=1 -f backend/postgres/test_timeout_pilot.sql | tee /tmp/timeout.log
+          grep -Fx 'PASS timeout pilot: opt-in deadlines, actor scope, turn renewal, CAS replay and distinct history' /tmp/timeout.log
           python3 backend/postgres/test_surrender_race.py | tee /tmp/surrender-race.log
           grep -Fx 'PASS surrender races: simultaneous resignation and in-flight tactical commit' /tmp/surrender-race.log
           python3 backend/postgres/test_public_room_race.py | tee /tmp/room-race.log
