@@ -5,8 +5,8 @@ class_name TarvokaM08BattleMotionV1
 # before calling these methods. The current scene is the only actor source.
 const Art=preload("res://scripts/ui/M08SurfaceDroneV1.gd")
 const SfxLease=preload("res://scripts/audio/SfxNativeLeaseV1.gd")
-# Exact released tactical identity; reject stale/inspection models rather than
-# weakening visibility or receipt validation when art is promoted.
+# Exact released tactical and high-quality battle identities; do not
+# accept an arbitrary inspection model or loosen receipt/fog checks.
 const TACTICAL_REVISION:="1.3"
 const MOVE_TIME:=.85
 const HIT_TIME:=.65
@@ -26,6 +26,15 @@ static func visible_water(scene:Node3D,cell:Variant)->bool:
     var tile:Dictionary=cells.get(cell,{})
     return tile.get("kind")=="water" and tile.get("seen")==true and tile.get("visible")==true
 
+static func _released_art(scene:Node3D,model:Node3D)->bool:
+    var lod:int=int(model.get_meta("m08_lod",-1))
+    var revision:String=str(model.get_meta("m08_art_revision",""))
+    if lod in [6,8]:
+        return revision==TACTICAL_REVISION
+    # Full art is accepted ONLY from the actual high-quality battle factory,
+    # not from detached Studio inspection or mismatched revision metadata.
+    return lod==13 and revision=="1.7" and bool(scene.get_meta("render_stats",{}).get("high_quality",false)) and bool(model.get_meta("tarvoka_high_quality_requested",false))
+
 static func public_model(scene:Node3D,id:String)->Node3D:
     if not is_instance_valid(scene) or id.is_empty():
         return null
@@ -34,7 +43,7 @@ static func public_model(scene:Node3D,id:String)->Node3D:
         if not child is Node3D or str(child.name)!="Unidad3D_"+id:
             continue
         var model:Node3D=child
-        if model.is_queued_for_deletion() or not model.visible or model.get_meta("faction",-1) not in [0,1] or model.get_meta("tarvoka_m08_game_role","")!="usv" or model.get_meta("m08_art_revision","")!=TACTICAL_REVISION or model.get_meta("m08_lod",-1) not in [6,8] or model.get_meta("m08_damage",-1) not in [0,1,2,3] or not model.has_meta("cell") or not visible_water(scene,model.get_meta("cell")):
+        if model.is_queued_for_deletion() or not model.visible or model.get_meta("faction",-1) not in [0,1] or model.get_meta("tarvoka_m08_game_role","")!="usv" or not _released_art(scene,model) or model.get_meta("m08_damage",-1) not in [0,1,2,3] or not model.has_meta("cell") or not visible_water(scene,model.get_meta("cell")):
             return null
         for p in ["Buque","Buque/Impacto","Buque/SensorGiratorio","Buque/Propulsor_-1/Rotor","Buque/Propulsor_1/Rotor","Buque/Dano/Humo","Buque/Dano/Fuego","Estela"]:
             if not model.get_node_or_null(p) is Node3D:

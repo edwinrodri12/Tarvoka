@@ -1,6 +1,8 @@
 extends PanelContainer
 class_name TarvokaSettingsHomeScreen
 
+const SafeMenuExtent = preload("res://scripts/ui/MenuSafeLayout.gd")
+
 # A standalone, read-only-until-tapped settings dashboard for Home.
 # All real changes use Main.gd's original saved preferences handlers.
 # Sound sliders own a separate versioned audio config, never a battle rule or save.
@@ -291,8 +293,9 @@ func _refresh() -> void:
         "ISOMÉTRICA" if bool(_current["isometric"]) else "CLÁSICA")
     setting_buttons["minimap_enabled"].text = "MINIMAPA   ·   %s" % (
         "ACTIVADO" if bool(_current["minimap_enabled"]) else "DESACTIVADO")
-    setting_buttons["battery_saver"].text = "AHORRO DE BATERÍA   ·   %s" % (
-        "ACTIVADO" if bool(_current["battery_saver"]) else "DESACTIVADO")
+    setting_buttons["battery_saver"].text = "GRÁFICOS   ·   %s" % (
+        "RENDIMIENTO" if bool(_current["battery_saver"]) else "CALIDAD ALTA")
+    setting_buttons["battery_saver"].tooltip_text = "Cambiar entre máxima calidad gráfica y ahorro de batería"
     if category_index == 0:
         detail_heading.text = "RESUMEN DE PANTALLA"
         detail_copy.text = ("Vista %s\nMinimapa %s\n\n"
@@ -302,10 +305,10 @@ func _refresh() -> void:
         secondary_badges.text = "Ajustes reales · guardado independiente de las partidas"
     elif category_index == 1:
         detail_heading.text = "RENDIMIENTO ANDROID"
-        detail_copy.text = ("El ahorro de batería reduce la animación ambiental. "
-            + "Las órdenes y ataques conservan sus efectos.\n\n"
-            + "Estado actual: %s.") % (
-            "ACTIVADO" if bool(_current["battery_saver"]) else "DESACTIVADO")
+        detail_copy.text = ("CALIDAD ALTA (predeterminada en Android): mayor resolución y modelos tácticos completos.\n\n"
+            + "RENDIMIENTO: reduce resolución, detalle distante y ambiente sin sustituir unidades por fichas. Las órdenes conservan sus efectos.\n\n"
+            + "Perfil actual: %s.") % (
+            "RENDIMIENTO" if bool(_current["battery_saver"]) else "CALIDAD ALTA")
         detail_copy.text += "\n\nTurno enemigo: %s. Las decisiones son idénticas." % ("detallado" if bool(_current["ai_detailed"]) else "rápido")
         secondary_badges.text = "No altera inteligencia artificial, economía ni turnos"
     elif category_index == 2:
@@ -330,7 +333,7 @@ func _refresh() -> void:
     # Never present inactive categories as editable toggles.
 
 func _reflow() -> void:
-    reflow_for_size(get_viewport_rect().size)
+    reflow_for_size(SafeMenuExtent.extent(self))
 
 func reflow_for_size(viewport: Vector2) -> void:
     if content_rail == null:

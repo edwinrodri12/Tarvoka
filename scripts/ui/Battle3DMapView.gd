@@ -109,6 +109,12 @@ var immersive_hud: Control
 var _three_d_shortcuts: HBoxContainer
 var city_perf_probe
 var _immersive_mode := false
+const NativeFramebuffer = preload("res://scripts/ui/NativeFramebuffer3D.gd")
+var _native_framebuffer = NativeFramebuffer.new()
+var _last_input_extent := Vector2.ZERO
+var _projection_was_ready := false
+var _high_quality_live := false
+var _prefer_high_quality := OS.has_feature("mobile")
 var building_info_panel
 var unit_detail_panel
 var _dismissed_site_cell := Vector2i(-1,-1)
@@ -126,8 +132,9 @@ func _ready() -> void:
     holder = SubViewportContainer.new()
     holder.name = "VisorTactico3D"
     holder.stretch = true
-    # Mobile GPU safe default even before the first resize callback.
-    holder.stretch_shrink = 2
+    # Full-resolution tactical rendering on ordinary landscape screens.
+    # Oversized targets and explicit battery saver still use a bounded budget.
+    holder.stretch_shrink = 1
     holder.mouse_filter = Control.MOUSE_FILTER_STOP
     holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     holder.offset_top = 62
@@ -135,6 +142,9 @@ func _ready() -> void:
     holder.gui_input.connect(_on_viewport_input)
     add_child(holder)
     preview = SubViewport.new()
+    # The tactical world must stay isolated when the high-quality target
+    # is reparented from the logical holder to its independent texture.
+    preview.own_world_3d = true
     preview.size = Vector2i(1024,640)
     preview.render_target_update_mode = SubViewport.UPDATE_DISABLED
     holder.add_child(preview)
@@ -332,6 +342,7 @@ func _ready() -> void:
     unit_detail_panel.minimum_size_changed.connect(_layout_3d_unit_detail)
     unit_detail_panel.hide()
     resized.connect(_reflow_3d_hud)
+    immersive_hud.safe_layout_changed.connect(_relayout_3d_safe_overlays,CONNECT_DEFERRED)
     _layout_3d_building_card()
     _layout_3d_unit_detail()
 
@@ -345,13 +356,50 @@ func _toggle_city_perf() -> void:
 func _reflow_3d_hud() -> void:
     if immersive_hud != null:
         immersive_hud.call("reflow_for_size",size)
-    _layout_3d_building_card()
-    _layout_3d_unit_detail()
+    _relayout_3d_safe_overlays()
     if _immersive_mode:
         call_deferred("_sync_viewport_size")
 
+func _safe_3d_overlay_rect() -> Rect2:
+    if _immersive_mode and is_instance_valid(immersive_hud):
+        return immersive_hud.safe_parent_rect()
+    return Rect2()
+
+func _relayout_3d_safe_overlays() -> void:
+    _layout_3d_building_card()
+    _layout_3d_unit_detail()
+    if _three_d_shortcuts == null or city_perf_probe == null:
+        return
+    var safe: Rect2 = _safe_3d_overlay_rect()
+    if safe.has_area():
+        var shortcuts_min: Vector2 = _three_d_shortcuts.get_combined_minimum_size()
+        var shortcuts_size := Vector2(maxf(168.0,shortcuts_min.x),maxf(44.0,shortcuts_min.y))
+        _three_d_shortcuts.set_anchors_preset(Control.PRESET_TOP_LEFT)
+        _three_d_shortcuts.position = safe.position+Vector2(safe.size.x-shortcuts_size.x-9.0,67.0)
+        _three_d_shortcuts.size = shortcuts_size
+        var probe_min: Vector2 = city_perf_probe.get_combined_minimum_size()
+        var probe_size := Vector2(maxf(280.0,probe_min.x),maxf(129.0,probe_min.y))
+        city_perf_probe.set_anchors_preset(Control.PRESET_TOP_LEFT)
+        city_perf_probe.position=safe.position+Vector2(safe.size.x-probe_size.x-9.0,119.0)
+        city_perf_probe.size=probe_size
+    else:
+        _three_d_shortcuts.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+        _three_d_shortcuts.offset_left=-177
+        _three_d_shortcuts.offset_right=-9
+        _three_d_shortcuts.offset_top=67
+        _three_d_shortcuts.offset_bottom=111
+        city_perf_probe.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+        city_perf_probe.offset_left=-289
+        city_perf_probe.offset_right=-9
+        city_perf_probe.offset_top=119
+        city_perf_probe.offset_bottom=248
+
 func _layout_3d_unit_detail() -> void:
-    InspectionLayout.fit(unit_detail_panel,size,0.45,300.0,420.0,414.0,116.0,86.0,false)
+    var safe: Rect2 = _safe_3d_overlay_rect()
+    if safe.has_area():
+        InspectionLayout.fit_in_rect(unit_detail_panel,safe,0.45,300.0,420.0,414.0,116.0,86.0,false)
+    else:
+        InspectionLayout.fit(unit_detail_panel,size,0.45,300.0,420.0,414.0,116.0,86.0,false)
 
 func _open_3d_unit_detail(unit_id: String) -> void:
     if _live_board==null or not _order_quote.is_empty() or _has_external_pending_order() or unit_id.is_empty():
@@ -367,7 +415,11 @@ func _open_3d_unit_detail(unit_id: String) -> void:
     _layout_3d_unit_detail()
 
 func _layout_3d_building_card() -> void:
-    InspectionLayout.fit(building_info_panel,size,0.43,285.0,406.0,370.0,116.0,86.0,false)
+    var safe: Rect2 = _safe_3d_overlay_rect()
+    if safe.has_area():
+        InspectionLayout.fit_in_rect(building_info_panel,safe,0.43,285.0,406.0,370.0,116.0,86.0,false)
+    else:
+        InspectionLayout.fit(building_info_panel,size,0.43,285.0,406.0,370.0,116.0,86.0,false)
 
 func _close_3d_building_card() -> void:
     if building_info_panel == null:
@@ -419,6 +471,7 @@ func _set_immersive_mode(enabled: bool) -> void:
         (immersive_hud.get("expand_button") as Button).hide()
         immersive_hud.call("reflow_for_size",size)
     _three_d_shortcuts.visible = enabled
+    _relayout_3d_safe_overlays()
     call_deferred("_sync_viewport_size")
 
 # Reuse the Main summary hash, but invalidate it per live view opening.
@@ -953,12 +1006,20 @@ func sync_live_battle(sync_key: int) -> void:
     if retired_local:
         _drop_3d_quote() # Retire only the local obsolete reference.
     var refresh_controls:bool=ownership_changed or retired_local
-    if _live_sync_key == sync_key:
+    var wanted_quality: bool = _prefer_high_quality and not bool(_live_board.get("battery_saver"))
+    # A profile switch can be deferred while a quote owns a pending order.
+    # Even if the caller's summary key is unchanged on the next frame, the
+    # first safe opportunity must apply it, without discarding that quote.
+    var apply_quality: bool = wanted_quality != _high_quality_live and _order_quote.is_empty() and _live_board.get("pending_order").is_empty()
+    if _live_sync_key == sync_key and not apply_quality:
         if refresh_controls:
             _update_order_ui()
         return
     _live_sync_key = sync_key
     var current: Dictionary = _current_state()
+    if current == _state_snapshot and apply_quality:
+        _refresh_from_board(true)
+        return
     if current != _state_snapshot:
         if bool(_live_board.get("_ai_running")) and not bool(_live_board.get("_ai_last_action_observable")):
             _camp_ai_receipt={}
@@ -1112,18 +1173,31 @@ func _resupply_3d() -> void:
     resupply_requested.emit()
     _refresh_from_board()
 
+# Pure sizing contract: normal quality uses the available pixels up to
+# the existing GPU cap; the old 640x400 budget is only for battery saver.
+static func tactical_render_shrink(target: Vector2, battery_saver: bool = false, high_quality: bool = false) -> int:
+    if not NativeFramebuffer.valid_logical_extent(target):
+        return 1
+    var cap := Vector2(640,400) if battery_saver else (Vector2(2560,1440) if high_quality else Vector2(1280,800))
+    return clampi(ceili(maxf(target.x/cap.x,target.y/cap.y)),1,8)
+
 func _sync_viewport_size() -> void:
     # A non-stretched viewport has an explicitly managed pixel size.
     # Deferred layout callbacks must not override that owner's resolution.
-    if preview == null or holder == null or not holder.stretch:
+    if preview == null or holder == null:
         return
-    # Limit GPU texture memory in mobile 8-player-sized maps; upscale via
-    # SubViewportContainer, not a full-resolution 2560x1600 render target.
-    # Stretch containers override a child's size on the next frame.
-    # Set stretch_shrink on the *container*, which is the authoritative
-    # control for both rendered pixel count and the presented texture.
-    var shrink: int = maxi(2,ceili(maxf(
-        holder.size.x/640.0,holder.size.y/400.0)))
+    if holder.size!=_last_input_extent:
+        _last_input_extent=holder.size
+        _reset_gesture()
+    if not NativeFramebuffer.valid_logical_extent(holder.size):
+        return
+    if _native_framebuffer.active:
+        _native_framebuffer.sync(holder,preview)
+        return
+    if not holder.stretch:
+        return
+    var saver: bool = is_instance_valid(_live_board) and bool(_live_board.get("battery_saver"))
+    var shrink: int = tactical_render_shrink(holder.size,saver,_high_quality_live)
     # With stretch enabled Godot owns the SubViewport size; a manual
     # assignment is rejected with a native warning. Keep a single owner.
     holder.stretch_shrink = shrink
@@ -1135,11 +1209,22 @@ func _process(_delta: float) -> void:
         if _engineer_index.pending() or not _engineer_index._session.is_empty():
             _engineer_index.close()
         return
+    var projection_ok: bool = NativeFramebuffer.projection_ready(holder,preview,camera)
+    if projection_ok!=_projection_was_ready:
+        _projection_was_ready=projection_ok
+        _sync_3d_radar_footprint()
+    if not projection_ok:
+        _reset_gesture()
     if _engineer_index_enabled:
         _engineer_index.step(_engineer_index_interaction_busy())
     if is_instance_valid(_climate):
         _climate.advance(_delta,_live_board != null and bool(_live_board.get("battery_saver")))
-    if preview.size.x > 1280 or preview.size.y > 800:
+    if _native_framebuffer.active:
+        _native_framebuffer.sync(holder,preview)
+        return
+    var saver: bool = is_instance_valid(_live_board) and bool(_live_board.get("battery_saver"))
+    var cap := Vector2i(640,400) if saver else (Vector2i(2560,1440) if _high_quality_live else Vector2i(1280,800))
+    if preview.size.x > cap.x or preview.size.y > cap.y:
         holder.stretch_shrink = mini(8,holder.stretch_shrink+1)
 
 func _engineer_index_interaction_busy() -> bool:
@@ -1206,10 +1291,14 @@ func _refresh_camera() -> void:
 # recenter the 2D board, or alter an order. Cell centers are integer x/z
 # in the 3D terrain; add half a cell to express tile-edge coordinates.
 func _sync_3d_radar_footprint() -> void:
-    if not _immersive_mode or immersive_hud == null or camera == null or preview == null:
+    if not _immersive_mode or immersive_hud == null:
         return
     var radar_view: Control = immersive_hud.get("radar") as Control
-    if radar_view == null or not camera.is_inside_tree():
+    if not is_instance_valid(radar_view):
+        return
+    if not NativeFramebuffer.projection_ready(holder,preview,camera):
+        # Do not display a stale camera footprint while the surface is lost.
+        radar_view.call("set_projected_viewport",PackedVector2Array())
         return
     var grid := PackedVector2Array()
     var extent := Vector2(preview.size)
@@ -1217,14 +1306,17 @@ func _sync_3d_radar_footprint() -> void:
         for corner in [Vector2.ZERO,Vector2(extent.x,0),extent,Vector2(0,extent.y)]:
             var origin: Vector3 = camera.project_ray_origin(corner)
             var ray: Vector3 = camera.project_ray_normal(corner)
-            if absf(ray.y) <= 0.000001:
+            if not origin.is_finite() or not ray.is_finite() or absf(ray.y) <= 0.000001:
                 grid.clear()
                 break
             var depth: float = (0.16-origin.y)/ray.y
-            if depth < 0.0:
+            if not is_finite(depth) or depth < 0.0:
                 grid.clear()
                 break
             var ground: Vector3 = origin+ray*depth
+            if not ground.is_finite():
+                grid.clear()
+                break
             grid.append(Vector2(ground.x,ground.z)/Terrain.CELL+Vector2(0.5,0.5))
     radar_view.call("set_projected_viewport",grid)
 
@@ -1258,7 +1350,7 @@ func _focus_for_selected(state: Dictionary, selected_id: String) -> Vector2i:
     return Vector2i(_dims.x/2,_dims.y/2)
 
 func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 0,
-        show_ranges: bool = true, preserve_sfx_owner: bool = false) -> bool:
+        show_ranges: bool = true, high_quality: bool = false, live_layout: bool = false, preserve_sfx_owner: bool = false) -> bool:
     # Reject invalid maps before modifying any displayed scene or pending order.
     var terrain: Variant = state.get("terrain",[])
     if not terrain is Array or not Rules.valid_terrain(terrain) or not state.get("units",[]) is Array:
@@ -1275,10 +1367,12 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
         initial = _climate.weights()
     _viewing_side = viewer if viewer in [0,1] else 0
     var public_selection: String = _friendly_selection(state,selected_id,_viewing_side)
-    # Standalone and browser tests remain read-only.
+    # Preserve the full live rectangle during a turn refresh. Avoid
+    # reallocating the large GPU framebuffer for a transient legacy layout.
+    # Detached viewers remain read-only.
     if not preserve_sfx_owner:
         _release_live_sfx()
-    _set_immersive_mode(false)
+    _set_immersive_mode(live_layout)
     _disconnect_a08_ai_events()
     _disconnect_m07_ai_events()
     _disconnect_m03_ai_events()
@@ -1302,7 +1396,13 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     if is_instance_valid(_scene):
         _scene.free()
     _scene = null
-    var model: Node3D = Terrain.build(state,public_selection,_viewing_side)
+    _high_quality_live = high_quality
+    if high_quality:
+        _native_framebuffer.enable(holder,preview)
+    else:
+        _native_framebuffer.disable(holder,preview)
+    preview.msaa_3d = Viewport.MSAA_2X if high_quality else Viewport.MSAA_DISABLED
+    var model: Node3D = Terrain.build(state,public_selection,_viewing_side,false,false,false,false,false,high_quality)
     if model == null:
         _selected_cell = Vector2i(-1,-1)
         _dims = Vector2i.ZERO
@@ -1366,9 +1466,13 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     _update_order_ui()
     var statistics: Dictionary = model.get_meta("render_stats")
     var units: Dictionary = statistics["units"]
-    stats_label.text = ("%d × %d · %d sectores · %d unidades visibles (%d modelos detallados)"
+    stats_label.text = ("%d × %d · %d sectores · %d unidades visibles (%d modelos 3D)"
         % [_dims.x,_dims.y,int(statistics["chunks"]),
-            int(units["visible"]),int(units["detailed"])])
+            int(units["visible"]),int(units.get("native_models",0))])
+    if int(units.get("fallback_markers",0))>0:
+        stats_label.text += " · %d modelos de unidad no disponibles" % int(units["fallback_markers"])
+    if int(statistics.get("missing_site_models",0))>0:
+        stats_label.text += " · %d edificios sin modelo" % int(statistics["missing_site_models"])
     stats_label.text += " · bioma %s · %d laderas, %d bosques · %d mallas extra" % [
         Biomes.label_for(visual_biome),
         int(statistics.get("mountain_ridges",0)),
@@ -1392,7 +1496,8 @@ func open_from_board(board: Control, show_ranges: bool = true) -> bool:
     if not state is Dictionary:
         return false
     var viewer: int = 0 if bool(board.get("ai_enabled")) else int(state.get("faction",0))
-    if not open_from_state(state,str(board.get("selected_id")),viewer,show_ranges,_live_board==board):
+    var high_quality: bool = _prefer_high_quality and not bool(board.get("battery_saver"))
+    if not open_from_state(state,str(board.get("selected_id")),viewer,show_ranges,high_quality,true,_live_board==board):
         return false
     _live_board = board
     if board.has_method("set_sfx_3d_owner"):
@@ -1425,6 +1530,7 @@ func open_from_board(board: Control, show_ranges: bool = true) -> bool:
     # Fullscreen map-first mode is exclusive to a live game, never to a
     # detached 3D studio preview (where execution must remain impossible).
     _set_immersive_mode(true)
+    _sync_viewport_size()
     immersive_hud.call("attach_board",board)
     var radar_frame: PanelContainer = immersive_hud.get("radar_panel") as PanelContainer
     var radar_view: Control = immersive_hud.get("radar") as Control
@@ -1510,6 +1616,14 @@ func _tint_prepared_cursor() -> void:
     material.albedo_color = color
     material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
     _cursor.material_override = material
+
+# Consume native Back only for this visible live view's exact order ticket.
+# Navigation must not close the 3D view or release its SFX lease on cancel.
+func cancel_owned_order_for_system_back() -> bool:
+    if not is_visible_in_tree() or not Orders.owns_preview(_live_board,_order_quote):
+        return false
+    _cancel_3d_order()
+    return true
 
 func _cancel_3d_order() -> void:
     _drop_3d_quote()
@@ -2708,36 +2822,60 @@ func _toggle_ranges() -> void:
     _refresh_ranges()
 
 func _preview_point(at: Vector2) -> Vector2:
-    if holder.size.x <= 0.0 or holder.size.y <= 0.0:
-        return at
-    return at*Vector2(preview.size)/holder.size
+    if not at.is_finite() or not NativeFramebuffer.projection_ready(holder,preview,camera):
+        return Vector2.INF
+    return at*(Vector2(preview.size)/holder.size)
 
 func _plane_point(at: Vector2, elevation: float = 0.16) -> Vector3:
     var point: Vector2 = _preview_point(at)
+    if not point.is_finite() or not is_finite(elevation):
+        return Vector3.INF
     var start: Vector3 = camera.project_ray_origin(point)
     var direction: Vector3 = camera.project_ray_normal(point)
-    if absf(direction.y) < 0.000001:
-        return _look_at
+    if not start.is_finite() or not direction.is_finite() or absf(direction.y)<0.000001:
+        return Vector3.INF
     var t: float = (elevation-start.y)/direction.y
+    if not is_finite(t):
+        return Vector3.INF
     return start+direction*maxf(0.0,t)
 
 func _pan_between(before: Vector2, after: Vector2) -> void:
-    if before.distance_squared_to(after) < 0.001:
+    if not before.is_finite() or not after.is_finite() or before.distance_squared_to(after)<0.001:
         return
     var previous: Vector3 = _plane_point(before)
     var current: Vector3 = _plane_point(after)
-    _look_at += previous-current
+    var candidate: Vector3 = _look_at+previous-current
+    if not candidate.is_finite():
+        return
+    _look_at = candidate
     _refresh_camera()
 
 func _zoom_anchored(factor: float, anchor: Vector2) -> void:
-    if camera == null or holder == null:
+    if not is_finite(factor) or factor<=0.0 or not anchor.is_finite() or not NativeFramebuffer.projection_ready(holder,preview,camera):
         return
     var old_point: Vector3 = _plane_point(anchor)
-    _camera_size = clampf(_camera_size*factor,7.0,112.0)
+    if not old_point.is_finite():
+        return
+    var old_size: float = _camera_size
+    var next_size: float = clampf(old_size*factor,7.0,112.0)
+    if next_size==old_size:
+        return
+    _camera_size = next_size
     _refresh_camera()
     var new_point: Vector3 = _plane_point(anchor)
-    _look_at += old_point-new_point
+    var candidate: Vector3 = _look_at+old_point-new_point
+    if not candidate.is_finite():
+        _camera_size = old_size
+        _refresh_camera()
+        return
+    _look_at = candidate
     _refresh_camera()
+
+func _notification(what: int) -> void:
+    # Android can lose focus before delivering the release of a captured
+    # gesture. Retire input only; the pending tactical quote stays owned.
+    if what==NOTIFICATION_APPLICATION_FOCUS_OUT or (what==NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree()):
+        _reset_gesture()
 
 func _reset_gesture() -> void:
     _touch_points.clear()
@@ -2768,12 +2906,16 @@ func _update_pinch() -> void:
     if pair.size() < 2:
         return
     var distance: float = pair[0].distance_to(pair[1])
-    if distance < 7.0:
+    if not is_finite(distance) or distance<7.0:
+        _pinch_previous_distance=0.0
         return
     var midpoint: Vector2 = (pair[0]+pair[1])*0.5
     var axis: Vector2 = pair[1]-pair[0]
     var angle: float = atan2(axis.y,axis.x)
-    if _pinch_previous_distance > 7.0:
+    if not midpoint.is_finite() or not is_finite(angle):
+        _pinch_previous_distance=0.0
+        return
+    if is_finite(_pinch_previous_distance) and _pinch_previous_distance>7.0:
         # One gesture can zoom, rotate and pan at the same time.
         _pan_between(_pinch_previous_midpoint,midpoint)
         _zoom_anchored(_pinch_previous_distance/distance,midpoint)
@@ -2784,11 +2926,20 @@ func _update_pinch() -> void:
     _pinch_previous_angle = angle
 
 func pick_hit_from_preview(point: Vector2) -> Dictionary:
-    if _scene == null or camera == null or preview == null:
+    if not is_instance_valid(_scene) or not NativeFramebuffer.projection_ready(holder,preview,camera):
+        return {}
+    # GUI touch capture can deliver a release outside the holder. Never
+    # extrapolate a tactical ray beyond the actually displayed rectangle.
+    if not point.is_finite() or not Rect2(Vector2.ZERO,holder.size).has_point(point):
         return {}
     var at: Vector2 = _preview_point(point)
-    return Picker.cast(_cells,camera.project_ray_origin(at),
-        camera.project_ray_normal(at))
+    if not at.is_finite():
+        return {}
+    var origin: Vector3 = camera.project_ray_origin(at)
+    var direction: Vector3 = camera.project_ray_normal(at)
+    if not origin.is_finite() or not direction.is_finite():
+        return {}
+    return Picker.cast(_cells,origin,direction)
 
 func pick_from_preview(point: Vector2) -> Vector2i:
     var hit: Dictionary = pick_hit_from_preview(point)
@@ -2797,10 +2948,28 @@ func pick_from_preview(point: Vector2) -> Vector2i:
 func _on_viewport_input(event: InputEvent) -> void:
     if not visible:
         return
+    if not NativeFramebuffer.projection_ready(holder,preview,camera):
+        _reset_gesture()
+        return
+    if event is InputEventScreenTouch or event is InputEventScreenDrag or event is InputEventMouse:
+        if not event.position.is_finite():
+            _reset_gesture()
+            return
     if event is InputEventScreenTouch:
         # A system-canceled touch retires its finger without authorizing a
         # tactical order, even if its last position matches the press.
         if event.pressed and not event.canceled:
+            # Real touch takes ownership from any interrupted mouse press.
+            _mouse_down = false
+            _mouse_dragged = false
+            if _touch_points.has(event.index):
+                # A repeated press must not reset the origin or undo a drag.
+                _touch_suppressed = true
+                accept_event()
+                return
+            if _touch_points.is_empty() and not Rect2(Vector2.ZERO,holder.size).has_point(event.position):
+                accept_event()
+                return
             _touch_points[event.index] = event.position
             if _touch_points.size() == 1:
                 _touch_origin = event.position
@@ -2844,23 +3013,30 @@ func _on_viewport_input(event: InputEvent) -> void:
             accept_event()
             return
         if event.button_index == MOUSE_BUTTON_LEFT:
-            if event.pressed:
+            if event.pressed and not event.canceled:
+                if _mouse_down:
+                    _mouse_dragged = true
+                    accept_event()
+                    return
+                if not Rect2(Vector2.ZERO,holder.size).has_point(event.position):
+                    accept_event()
+                    return
                 _mouse_down = true
                 _mouse_start = event.position
                 _mouse_last = event.position
                 _mouse_dragged = false
             elif _mouse_down:
-                if not _mouse_dragged and \
+                if not event.canceled and not _mouse_dragged and \
                         _mouse_start.distance_to(event.position) <= GESTURE_DRAG_LIMIT:
                     var picked: Vector2i = pick_from_preview(event.position)
                     if picked.x >= 0:
                         tap_battle_cell(picked)
                 _mouse_down = false
             accept_event()
-        elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
+        elif event.pressed and not event.canceled and event.button_index == MOUSE_BUTTON_WHEEL_UP:
             _zoom_anchored(1.0/1.16,event.position)
             accept_event()
-        elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+        elif event.pressed and not event.canceled and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
             _zoom_anchored(1.16,event.position)
             accept_event()
     elif event is InputEventMouseMotion and _mouse_down:
@@ -2897,6 +3073,9 @@ func close_view(restore_map_focus: bool = true) -> void:
     _set_immersive_mode(false)
     hide()
     preview.render_target_update_mode = SubViewport.UPDATE_DISABLED
+    _native_framebuffer.disable(holder,preview)
+    _high_quality_live = false
+    _projection_was_ready = false
     city_perf_probe.set_recording(false)
     city_perf_probe.attach_battle(null)
     if _scene != null:
