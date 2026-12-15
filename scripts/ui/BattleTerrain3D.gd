@@ -18,6 +18,8 @@ const GuardEquipmentReview = preload("res://scripts/ui/InfantryGuardEquipmentRev
 const GuardFaceReview = preload("res://scripts/ui/InfantryGuardFaceFinish.gd")
 const RoadShore = preload("res://scripts/ui/TerrainStudioRoadShore3D.gd")
 const Models = preload("res://scripts/ui/UnitModels3D.gd")
+const A06Motion = preload("res://scripts/ui/A06BattleMotion.gd")
+const A06Batch = preload("res://scripts/ui/A06TacticalBatch.gd")
 const InfantryBarracks = preload("res://scripts/ui/InfantryBarracksBattle3D.gd")
 const ArmoredWorkshop = preload("res://scripts/ui/ArmoredWorkshopBattle3D.gd")
 const ArmoredWorkshopLOD = preload("res://scripts/ui/ArmoredWorkshopBattleLOD.gd")
@@ -48,6 +50,7 @@ const A04Actions = preload("res://scripts/ui/A04BattleActionsV1.gd")
 const LandingArt = preload("res://scripts/ui/M07LandingShipV1.gd")
 const SurfaceDroneArt = preload("res://scripts/ui/M08SurfaceDroneV1.gd")
 const CorvetteArt = preload("res://scripts/ui/M03CorvetteV1.gd")
+const FrigateArt = preload("res://scripts/ui/M04FrigateV1.gd")
 const FactionIdentity = preload("res://scripts/ui/FactionIdentity.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
 const Biomes = preload("res://scripts/ui/WinterBattleBiome.gd")
@@ -1942,6 +1945,8 @@ static func _make_units(parent: Node3D,state: Dictionary,
     var usv_lod8 := 0
     var corvette_visible := 0
     var corvette_lod8 := 0
+    var frigate_visible := 0
+    var frigate_lod8 := 0
     var patrol_primitives: Dictionary={}
     # Same exact typed primitive key already proven for M01. Keep the
     # Guard pool separate and local to this single public map build.
@@ -1961,6 +1966,9 @@ static func _make_units(parent: Node3D,state: Dictionary,
     var fighter_lod8 := 0
     var bomber_lod8 := 0
     var bomber_visible := 0
+    var transport_visible := 0
+    var transport_lod8 := 0
+    var transport_batches := 0
     var hidden_enemies := 0
     var player: int = viewer
     for unit in state.get("units",[]):
@@ -2070,6 +2078,27 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 M06Art.pose(model,"idle",0.0,stage)
                 var fx:=model.get_node("WaterFX") as Node3D
                 fx.position.y=-M06Art.WATER_Y+0.06/0.39
+        elif role=="transport_heli":
+            # Existing A06 gameplay role; the authored aircraft must not
+            # consume generic detailed slots or become a fallback disk.
+            var transport_faction:int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
+            if transport_faction<0:
+                transport_faction=faction
+            var transport_level:int=8 if transport_lod8<MAX_DETAILED_UNITS else 6
+            model=Models.build("transport_heli",transport_faction,true,transport_level)
+            if model!=null:
+                transport_visible+=1
+                if transport_level==8:
+                    transport_lod8+=1
+                model.set_meta("tarvoka_a06_game_role","transport_heli")
+                model.set_meta("tarvoka_a06_visual_faction",transport_faction)
+                # The full 3.1-unit radial swept envelope fits half a 2.4
+                # tile at this scale, including arbitrary rotor orientation.
+                model.scale=Vector3.ONE*0.38
+                var transport_hp:int=int(unit.get("hp",0))
+                var transport_stage:int=0 if transport_hp>=7 else (1 if transport_hp>=5 else (2 if transport_hp>=3 else 3))
+                Models.A06Transport.pose(model,"idle",0.0,transport_stage)
+                transport_batches+=A06Batch.apply(model)
         elif role=="patrol":
             var patrol_faction: int = FactionIdentity.index_for(
                 FactionIdentity.key_for(state,faction))
@@ -2137,6 +2166,23 @@ static func _make_units(parent: Node3D,state: Dictionary,
                     var foam:=item as MeshInstance3D
                     if foam!=null and foam.mesh!=null:
                         foam.position.y=.025/model.scale.y-foam.get_aabb().position.y
+        elif role=="frigate":
+            # Existing playable M04; fog filtering precedes model creation.
+            var frigate_faction:int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
+            if frigate_faction<0:
+                frigate_faction=faction
+            var frigate_level:int=8 if frigate_lod8<MAX_DETAILED_UNITS else 6
+            model=FrigateArt.build(frigate_faction,frigate_level)
+            if model!=null:
+                frigate_visible+=1
+                if frigate_level==8:
+                    frigate_lod8+=1
+                model.set_meta("tarvoka_m04_game_role","frigate")
+                model.set_meta("tarvoka_m04_visual_faction",frigate_faction)
+                model.scale=Vector3.ONE*0.56
+                var hp_m04:int=int(unit.get("hp",0))
+                var stage_m04:int=0 if hp_m04>=13 else (1 if hp_m04>=9 else (2 if hp_m04>=5 else 3))
+                FrigateArt.set_damage(model,stage_m04)
         elif role=="landing_ship":
             # Existing M07 game role, not a new unit or a cargo implementation.
             # Preserve the same authored ship at both tactical detail levels.
@@ -2254,6 +2300,8 @@ static func _make_units(parent: Node3D,state: Dictionary,
         var altitude: float = 2.45 if Domains.layer(unit) == "air" else (-0.07 if role == "patrol" and model.has_meta("patrol_art_revision") else 0.43)
         if (role=="landing_ship" and model.has_meta("m07_art_revision")) or (role=="corvette" and model.has_meta("m03_art_revision")):
             altitude=-0.04
+        if role=="frigate" and model.has_meta("m04_art_revision"):
+            altitude=0.0
         if role=="missile_boat" and M02Art.has_model(model):
             altitude=-0.02
         if role=="submarine" and M06Art.has_model(model):
@@ -2296,6 +2344,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
         "m07_visible":landing_visible,"m07_lod8":landing_lod8,
         "m08_visible":usv_visible,"m08_lod8":usv_lod8,
         "m03_visible":corvette_visible,"m03_lod8":corvette_lod8,
+        "m04_visible":frigate_visible,"m04_lod8":frigate_lod8,
         "patrol_primitive_instances":patrol_primitive_instances,
         "patrol_primitive_unique":patrol_primitives.size(),
         "patrol_primitive_reused":patrol_primitive_reused,
@@ -2312,6 +2361,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
         "guard_array_reused":guard_arrays["hits"],
         "fighter_visible":fighter_visible,"fighter_lod8":fighter_lod8,
         "bomber_visible":bomber_visible,"bomber_lod8":bomber_lod8,
+        "a06_visible":transport_visible,"a06_lod8":transport_lod8,"a06_draw_slots_saved":transport_batches,
         "hidden_enemies":hidden_enemies}
 
 # Build only from already-sanitized public cells. One conforming overlay
@@ -2597,6 +2647,14 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
         counters["a04_visual_actions"]=true
     else:
         counters["a04_visual_actions"]=false
+    if int(counters["units"].get("a06_visible",0))>0:
+        var transport_actions:=A06Motion.new()
+        transport_actions.cell_span=CELL
+        transport_actions.name="A06_AccionesBatalla"
+        scene.add_child(transport_actions)
+        counters["a06_visual_actions"]=true
+    else:
+        counters["a06_visual_actions"]=false
     if int(counters["units"].get("bomber_visible",0))>0:
         var bomber_actions:=BomberActions.new()
         bomber_actions.cell_span=CELL

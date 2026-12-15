@@ -196,7 +196,13 @@ jobs:
         run: python3 tools/verify_android_native_elf.py build/TARVOKA-debug.apk
 
       - name: Audit actual playable APK resource boundary
-        run: python3 tools/audit_android_studio_boundary.py build/TARVOKA-debug.apk --apk
+        run: |
+          set -euo pipefail
+          args=(--apk)
+          if test -f scripts/ui/M04FrigateV1.gd || test -f scripts/ui/M04BattleMotionV1.gd || test -f scripts/ui/M04BattleReceiptsV1.gd || grep -Fq 'res://scripts/ui/M04FrigateV1.gd' scripts/ui/BattleTerrain3D.gd; then
+            args+=(--require-m04-motion)
+          fi
+          python3 tools/audit_android_studio_boundary.py build/TARVOKA-debug.apk "${args[@]}"
 
       - name: Verify manifest identity and create public build receipt
         shell: bash

@@ -4,13 +4,14 @@ class_name TarvokaUnitModels3D
 # First actual editable 3D geometry for TARVOKA. These eight models are native
 # Godot MeshInstance3D trees, NOT SVG sprites or AI-rendered concept images.
 # Tuned to existing approved category silhouettes; no tactical stats live here.
-const ROLES := ["line","scout","apc","tank","mlrs","attack_heli","fighter","destroyer","aa_mobile","mobile_aa","ew_mobile","logistics_mobile","infantry_urban","infantry_defense","infantry_antitank","infantry_engineer","infantry_sniper","infantry_logistic","infantry_medic","infantry_commando","uav_recon","fpv","patrol","bomber","missile_boat","submarine","ucav"]
+const ROLES := ["line","scout","apc","tank","mlrs","attack_heli","fighter","destroyer","aa_mobile","mobile_aa","ew_mobile","logistics_mobile","infantry_urban","infantry_defense","infantry_antitank","infantry_engineer","infantry_sniper","infantry_logistic","infantry_medic","infantry_commando","uav_recon","fpv","patrol","bomber","missile_boat","submarine","ucav","transport_heli"]
 const VisualStyle = preload("res://scripts/ui/VisualStyle.gd")
 const A08Art = preload("res://scripts/ui/A08BomberV1.gd")
 const A08Production = preload("res://scripts/ui/A08ProductionArt.gd")
 const M02Art = preload("res://scripts/ui/M02MissileBoatV1.gd")
 const M06Art = preload("res://scripts/ui/M06SubmarineV1.gd")
 const A04Art = preload("res://scripts/ui/A04CombatDroneV1.gd")
+const A06Transport = preload("res://scripts/ui/A06TransportHelicopterV1.gd")
 const TankSurface = preload("res://scripts/ui/TankSurface3D.gd")
 const TankRig = preload("res://scripts/ui/TankVisualRig3D.gd")
 const TankDamage = preload("res://scripts/ui/TankDamage3D.gd")
@@ -214,7 +215,7 @@ const PREVIEW_FRAME := {
     "infantry_commando":3.15,"apc":3.55,"tank":3.75,
     "mlrs":4.05,"attack_heli":4.60,"fighter":4.65,"destroyer":5.10,
     "aa_mobile":3.85,"mobile_aa":3.85,"ew_mobile":4.45,
-    "logistics_mobile":5.0,"uav_recon":3.65,"fpv":2.85,"bomber":5.5,"missile_boat":5.9,"submarine":6.9,"ucav":5.5
+    "logistics_mobile":5.0,"uav_recon":3.65,"fpv":2.85,"bomber":5.5,"missile_boat":5.9,"submarine":6.9,"ucav":5.5,"transport_heli":5.6
 }
 
 # G13 art-only LOD selection. Public to studio/stress harnesses, not combat.
@@ -675,6 +676,8 @@ static func faction_paint_color(faction: int) -> Color:
 static func apply_faction_palette(model: Node3D, faction: int) -> int:
     if A04Art.has_model(model):
         return 1 if A04Art.repaint(model,faction) else 0
+    if is_instance_valid(model) and model.has_meta(A06Transport.FLAG):
+        return 1 if A06Transport.repaint(model,faction) else 0
     if A08Art.has_model(model):
         return 1 if A08Art.repaint(model,faction) else 0
     if M02Art.has_model(model):
@@ -4811,6 +4814,8 @@ static func build(role: String, faction: int = -1, finish_enabled: bool = true, 
         return M06Art.build(faction,art_level)
     if role=="ucav":
         return A04Art.build(faction,art_level)
+    if role=="transport_heli":
+        return A06Transport.build(faction,art_level)
     var imported: Node3D = _imported_model(role)
     if imported != null:
         if role == "tank":
@@ -5428,6 +5433,9 @@ static func build_studio_infantry(role: String,faction: int,lod: int)->Node3D:
 # Old unit roles keep their existing renderer and pose behavior.
 static func pose_model(role: String, model: Node3D, kind: String,
         progress: float, target_heading: Vector2i = Vector2i(0,-1)) -> bool:
+    if role=="transport_heli":
+        if not is_instance_valid(model):return false
+        return A06Transport.pose(model,kind,progress,int(model.get_meta("a06_damage",0)))
     if InfantryFamily.supports(role) and InfantryFamily.has_model(model):
         if role=="infantry_medic" and bool(model.get_meta(MEDIC_STUDIO_PREVIEW,false)):
             var base_kind: String="move" if kind=="run" else kind
@@ -5533,6 +5541,9 @@ static func pose_model(role: String, model: Node3D, kind: String,
     return false
 
 static func restore_model_pose(role: String, model: Node3D) -> void:
+    if role=="transport_heli":
+        if is_instance_valid(model):A06Transport.pose(model,"idle",0.0,int(model.get_meta("a06_damage",0)))
+        return
     if InfantryFamily.supports(role) and InfantryFamily.has_model(model):
         if role=="line" and bool(model.get_meta(GuardGripReview.FLAG,false)):
             GuardGripReview.restore(model)
