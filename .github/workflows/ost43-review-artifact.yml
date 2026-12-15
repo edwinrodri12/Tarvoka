@@ -1,0 +1,77 @@
+name: OST43 original offline review artifact
+on:
+  push:
+    branches: [qa/ost43-review-artifact-20261215]
+    paths: ['.github/workflows/ost43-review-artifact.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ost43-offline-review-artifact
+  cancel-in-progress: false
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test offline review tools and verify exact tracked sources
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          mkdir -p "$RUNNER_TEMP/ost43-review"
+          out="$RUNNER_TEMP/ost43-review"
+          python3 -B tools/music/test_build_ost43_review.py -v 2>&1 | tee "$out/archive-tests.log"
+          python3 -B -O tools/music/test_build_ost43_review.py -v 2>&1 | tee "$out/archive-tests-optimized.log"
+          python3 -B tools/music/test_audit_ost43_artistic_review.py 2>&1 | tee "$out/review-tests.log"
+          node tools/music/test_ost43_review_session.cjs | tee "$out/session-tests.log"
+          python3 -B - <<'PY' | tee "$out/source-check.log"
+          import subprocess,sys
+          from pathlib import Path
+          sys.path.insert(0,'tools/music')
+          from verify_ost43_release_delivery import verify_pinned_audio_sources
+          commit,tree=subprocess.check_output(['git','rev-parse','HEAD','HEAD^{tree}'],text=True).splitlines()
+          print('PASS pinned audio source files:',verify_pinned_audio_sources(Path('.'),commit,tree))
+          PY
+      - name: Build deterministic listening archive with actual OST43 originals
+        run: |
+          set -euo pipefail
+          if ! command -v ffprobe >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y ffmpeg
+          fi
+          out="$RUNNER_TEMP/ost43-review"
+          python3 -B tools/music/build_ost43_review.py . "$out/TARVOKA_OST43_review.zip" | tee "$out/build.log"
+          python3 -B tools/music/audit_ost43_artistic_review.py . --output "$out/artistic-inventory.json" | tee "$out/artistic-inventory.log"
+          python3 -B - "$out" <<'PY'
+          import hashlib,json,sys,zipfile,subprocess
+          from pathlib import Path
+          out=Path(sys.argv[1])
+          archive=out/'TARVOKA_OST43_review.zip'
+          with zipfile.ZipFile(archive) as z:
+              if z.testzip() is not None or len(z.namelist())!=47:
+                  raise ValueError('Invalid archive')
+              rows=json.loads(z.read('manifest.json'))['tracks']
+              if len(rows)!=43 or len({r['id'] for r in rows})!=43:
+                  raise ValueError('Invalid soundtrack inventory')
+              for r in rows:
+                  if hashlib.sha256(z.read('music/'+r['id']+'.ogg')).hexdigest()!=r['sha256']:
+                      raise ValueError('Original mismatch '+r['id'])
+              script=z.read('index.html').decode().split('<script>',1)[1].split('</script>',1)[0]
+              (out/'review-page.js').write_text(script,encoding='utf-8')
+          commit,tree=subprocess.check_output(['git','rev-parse','HEAD','HEAD^{tree}'],text=True).splitlines()
+          receipt={'source_commit':commit,'source_tree':tree,'original_tracks':43,'archive_sha256':hashlib.sha256(archive.read_bytes()).hexdigest(),'archive_bytes':archive.stat().st_size,'scope':'Technical archive validation only; no listening, approval or release authorization'}
+          (out/'archive-receipt.json').write_text(json.dumps(receipt,indent=2)+'\n')
+          print(json.dumps(receipt))
+          PY
+          node --check "$out/review-page.js"
+          rm "$out/review-page.js"
+          (cd "$out" && sha256sum TARVOKA_OST43_review.zip > SHA256SUMS && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TARVOKA-OST43-escucha
+          path: ${{ runner.temp }}/ost43-review/
+          if-no-files-found: error
+          retention-days: 30
