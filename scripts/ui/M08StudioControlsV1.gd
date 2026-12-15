@@ -156,12 +156,12 @@ func _audio_visibility_changed()->void:
         _cancel_preview_audio()
 
 func _preview_audio_scope()->Dictionary:
-    if not _audio_actor_current() or SfxMixer.bus_muted(SfxMixer.SFX):
+    if not _audio_actor_current() or not _sfx.accepts_scope() or SfxMixer.bus_muted(SfxMixer.SFX):
         return {}
     return {"epoch":_sfx.scope_epoch(),"generation":SfxMixer.mute_generation(SfxMixer.SFX)}
 
 func _preview_audio_current(scope:Dictionary)->bool:
-    return not scope.is_empty() and _audio_actor_current() and not SfxMixer.bus_muted(SfxMixer.SFX) and scope["epoch"]==_sfx.scope_epoch() and scope["generation"]==SfxMixer.mute_generation(SfxMixer.SFX)
+    return not scope.is_empty() and _audio_actor_current() and _sfx.accepts_scope() and not SfxMixer.bus_muted(SfxMixer.SFX) and scope["epoch"]==_sfx.scope_epoch() and scope["generation"]==SfxMixer.mute_generation(SfxMixer.SFX)
 
 func _cancel_preview_audio()->void:
     if is_instance_valid(_sfx):
