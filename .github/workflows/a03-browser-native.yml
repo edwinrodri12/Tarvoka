@@ -4,14 +4,15 @@ on:
     branches: ['qa/a03-v16-browser-20261214']
     paths: ['.github/workflows/a03-distribution-web.yml', 'scripts/ui/A03*.gd', 'scripts/ui/BastionStudioAdapter.gd', 'scripts/ui/UnitModels3D.gd', 'tools/a03_distribution_contract.py', 'tools/test_a03_distribution_contract.py', 'tools/review_a08_pck.py', 'tools/*a03*browser*.cjs', 'tools/check_a03_shared_webgl.cjs', '.github/workflows/a03-browser-native.yml']
   workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 concurrency:
-  group: a03-browser-native
+  group: a03-browser-native-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   browser:
-    if: github.ref == 'refs/heads/qa/a03-v16-browser-20261214'
+    if: github.ref == 'refs/heads/qa/a03-v16-browser-20261214' || github.ref == 'refs/heads/integration/a03-v16-release-candidate-20261214'
     runs-on: ubuntu-22.04
     timeout-minutes: 55
     steps:
@@ -24,6 +25,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test -z "$(git status --porcelain --untracked-files=no)"
           python3 -m unittest discover -s tools -p test_a03_distribution_contract.py -v
+          python3 -m unittest discover -s tools -p test_stage_a03_studio_overlay.py -v
           python3 tools/test_review_a08_pck.py -v
           node tools/test_a03_browser_contract.cjs
           node --check tools/check_a03_shared_webgl.cjs

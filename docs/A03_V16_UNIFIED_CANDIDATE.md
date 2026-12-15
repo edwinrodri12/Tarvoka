@@ -7,3 +7,7 @@ Existing runs 49457645270, 49458171812, 49458171683, 49459826717 and 49460686866
 ## Full native evidence gate hardening
 
 The unified verifier now requires the complete primary source inventory, actual PNG dimensions and format, decoded RGBA digest, color diversity, faction/pose distinctions and exact restoration, all fourteen suite outcomes, strict primary pass markers and no runtime errors. It records hashes of all PNGs, logs and source files. Local tests: 14/14 synthetic cases (one positive, thirteen rejection cases); the published Git blobs match the locally tested bytes. The manual workflow runs the tests with system Python/Pillow before Godot import. No native or art approval claimed.
+
+## Exact candidate orchestration
+
+The unified workflow is now triggered only by its own workflow-file changes on the release-candidate branch (or manual dispatch). After native success, it invokes the existing reusable browser and Android workflows on the same commit, then checks all three artifact identities, compares seven A03 source hashes across native/Web/APK receipts, and independently hashes the signed APK artifact. No secrets are inherited, no main update or Pages deployment is triggered. Older queued runs remain untouched. Android job success means export/packaging checks, not device runtime. Artistic approval remains false.

@@ -1,5 +1,8 @@
 name: TARVOKA A03 unified release candidate native evidence
 on:
+  push:
+    branches: ['integration/a03-v16-release-candidate-20261214']
+    paths: ['.github/workflows/a03-unified-release-candidate.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -172,3 +175,80 @@ jobs:
             build/qa/a03-v1/
           retention-days: 14
           if-no-files-found: error
+
+  browser:
+    needs: native
+    uses: ./.github/workflows/a03-browser-native.yml
+    permissions:
+      contents: read
+  android:
+    needs: native
+    uses: ./.github/workflows/android-debug-apk.yml
+    permissions:
+      contents: read
+  evidence:
+    needs: [native, browser, android]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: a03-v16-unified-evidence
+          path: build/qa/a03-native
+      - uses: actions/download-artifact@v4
+        with:
+          name: a03-browser-native-evidence
+          path: build/qa/a03-web
+      - uses: actions/download-artifact@v4
+        with:
+          name: TARVOKA-Android-debug-identity
+          path: build/qa/a03-android
+      - uses: actions/download-artifact@v4
+        with:
+          name: TARVOKA-Android-debug-arm64
+          path: build/qa/a03-android
+      - name: Bind native, Web and Android package evidence to this exact commit
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib,json,os
+          from pathlib import Path
+          def require(ok,message):
+              if not ok: raise ValueError(message)
+          def only(root,name):
+              matches=list(Path(root).rglob(name))
+              require(len(matches)==1,'Missing or ambiguous '+name)
+              return matches[0]
+          def read(root,name):
+              return json.loads(only(root,name).read_text())
+          sha=os.environ['GITHUB_SHA']
+          n=read('build/qa/a03-native','full-native-receipt.json')
+          b=read('build/qa/a03-web','receipt.json')
+          a=read('build/qa/a03-android','TARVOKA-debug.a03.json')
+          identity=read('build/qa/a03-android','TARVOKA-debug.identity.json')
+          require(n['source_commit']==b['source_commit']==identity['source_commit']==sha,'Mixed source commits')
+          require(n['status']=='fourteen_native_suites_verified' and len(n['suites'])==14 and len(set(n['suites']))==14,'Incomplete native suites')
+          require(n['art_frames']==28 and b['browser_runtime_tested'] is True,'Missing native or Web evidence')
+          require(len(b['reports'])==2 and all(len(r['frames'])==7 for r in b['reports']),'Missing browser captures')
+          require(a['status']=='a03_package_pass' and len(a['compiled_resources'])==10,'Incomplete Android package audit')
+          for key,stem in {'a03_source_sha256':'A03LoiteringArtV1','a03_playback_sha256':'A03InspectionPlaybackV1','a03_actions_sha256':'A03BattleActionsV1','a03_factory_sha256':'UnitModels3D','a03_adapter_sha256':'BastionStudioAdapter','a03_terrain_sha256':'BattleTerrain3D','a03_map_sha256':'Battle3DMapView'}.items():
+              require(n['sha256']['scripts/ui/'+stem+'.gd']==b['manifest'][key]==a[key],'Different A03 source: '+stem)
+          require(b['bundle_sha256']==b['manifest']['bundle_sha256']==b['direct']['sha256'],'Wrong Web package')
+          apk=only('build/qa/a03-android','TARVOKA-debug.apk')
+          digest=hashlib.sha256()
+          with apk.open('rb') as file:
+              for chunk in iter(lambda:file.read(1024*1024),b''): digest.update(chunk)
+          require(apk.stat().st_size==identity['apk_bytes'] and digest.hexdigest()==identity['apk_sha256'],'Android artifact differs from signed build receipt')
+          require(all(doc.get('artistic_approval') is False for doc in (n,b,a)),'Unexpected artistic approval')
+          require(a['android_runtime_tested'] is False and n['publication_verified'] is False and b['publication_verified'] is False,'Unexpected runtime or publication approval')
+          out=Path('build/qa/a03-final-evidence.json')
+          out.write_text(json.dumps(dict(source_commit=sha,native_suites=14,native_frames=28,browser_frames=14,web_bundle_sha256=b['bundle_sha256'],apk_sha256=identity['apk_sha256'],artistic_approval=False,android_runtime_tested=False,publication_verified=False),indent=2)+'\n')
+          print('PASS exact candidate native, Web and Android package evidence; visual review, device and publication still pending')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: a03-exact-candidate-evidence
+          path: build/qa/a03-final-evidence.json
+          if-no-files-found: error
+          retention-days: 14

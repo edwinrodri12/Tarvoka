@@ -20,6 +20,7 @@ on:
       - "**/*.res"
       - "tests/**"
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
