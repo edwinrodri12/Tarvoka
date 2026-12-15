@@ -19,6 +19,7 @@ ORDER_FIELDS = {
     "attack_camp": ({"attacker", "x", "y"}, ("attacker",)),
     "end_turn": (set(), ()),
     "surrender": (set(), ()),
+    "claim_timeout": (set(), ()),
 }
 CAMP_KINDS = {"suministros", "reconocimiento", "defensivo", "medico"}
 
@@ -101,6 +102,8 @@ def submit(store, engine, *, match_id, actor_id, request_id, order, ruleset):
         # not modify the native combat snapshot or require the active turn.
         if order["kind"] == "surrender":
             return _public_receipt(store.surrender(*args), expected)
+        if order["kind"] == "claim_timeout":
+            return _public_receipt(store.claim_timeout(*args), expected)
         prepared = store.prepare(*args)
         if type(prepared) is not dict or prepared.get("ok") is not True or prepared.get("code") != "ready":
             return _public_receipt(prepared, expected)
@@ -199,3 +202,6 @@ class PostgresStore:
 
     def ranked_consent(self, actor, ruleset, season, opted_in):
         return self._call("SELECT tarvoka_online.ranked_consent(%s::uuid,%s,%s,%s::boolean)", (actor,ruleset,season,opted_in))
+
+    def claim_timeout(self, *args):
+        return self._call("SELECT tarvoka_online.claim_timeout(%s::uuid,%s::uuid,%s::uuid,%s,%s::bigint,%s)", args)
