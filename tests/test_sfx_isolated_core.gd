@@ -207,6 +207,26 @@ func _check_counter_receipts(audio: Player) -> void:
     audio.stop_all()
     requested.clear()
     started.clear()
+    # Presentation-only receipt: verify UCAV timing without a 3D controller.
+    var ucav: Dictionary=reverse.duplicate()
+    ucav["defender_role"]="ucav"
+    audio.play_receipt(ucav,false,0.16,false,false,false,false,true)
+    check(requested==["tank_cannon"],"UCAV counter claim preserves primary")
+    audio._process(0.17)
+    check(requested==["tank_cannon","explosion_heavy"],"UCAV primary impact retained")
+    audio._process(0.54)
+    check(requested.size()==2,"UCAV reverse impact waits for native counter")
+    audio._process(0.02)
+    check(requested==["tank_cannon","explosion_heavy","explosion_light"],"UCAV unclaimed reverse impact at its own delay")
+    audio.stop_all()
+    requested.clear()
+    started.clear()
+    audio.play_receipt(ucav)
+    audio._process(1.0)
+    check(requested==["tank_cannon","explosion_heavy","missile","explosion_light"],"unclaimed UCAV counter retains generic exchange")
+    audio.stop_all()
+    requested.clear()
+    started.clear()
 
 func _check_native_mute_generation(audio: Player, owner: Control) -> void:
     var lease:=Lease.new()
