@@ -7,6 +7,7 @@ import re
 
 NATIVE = re.compile(r'I/TARVOKA_SAFE_INSETS\s*\(\s*(\d+)\): (1(?:,-?\d+){8})')
 COMMAND = re.compile(r'[VDIWEAF]/godot\s*\(\s*(\d+)\): TARVOKA_SAFE_COMMAND (.+)', re.I)
+INVALID = re.compile(r'[VDIWEAF]/godot\s*\(\s*(\d+)\): TARVOKA_SAFE_COMMAND_INVALID', re.I)
 SNAPSHOT = '1,0,0,2280,1080,0,0,2280,1014'
 KEYS = {'snapshot', 'screen', 'viewport', 'safe', 'root', 'tabs', 'tab', 'controls'}
 FULL = (0, 0, 2280, 1080)
@@ -35,8 +36,10 @@ def count(log, pid):
     total = 0
     for line in log.splitlines():
         match = COMMAND.fullmatch(line)
+        retired = INVALID.fullmatch(line)
+        if match or retired:
+            need((match or retired)[1] == str(pid), 'Foreign command PID')
         if match:
-            need(match[1] == str(pid), 'Foreign command PID')
             total += 1
     return total
 
@@ -48,10 +51,15 @@ def latest(log, pid):
     for line in log.splitlines():
         n = NATIVE.fullmatch(line)
         g = COMMAND.fullmatch(line)
-        if n or g:
-            need((n or g)[1] == str(pid), 'Foreign geometry PID')
+        retired = INVALID.fullmatch(line)
+        if n or g or retired:
+            need((n or g or retired)[1] == str(pid), 'Foreign geometry PID')
         if n:
+            if native != n[2]:
+                current = None
             native = n[2]
+        elif retired:
+            current = None
         elif g:
             row = unique_json(g[2])
             need(isinstance(row, dict) and set(row) == KEYS, 'Wrong command receipt shape')
