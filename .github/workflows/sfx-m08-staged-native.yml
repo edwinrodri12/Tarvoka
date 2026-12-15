@@ -98,13 +98,14 @@ jobs:
           native test_a04_confirmed_actions 'PASS A04 CONFIRMED PUBLIC ACTIONS AND LIVE MAP' display
           native test_a04_shared_studio_tactical 'PASS A04 SHARED STUDIO AND TACTICAL FACTORY' display
           native test_sfx_a04_studio 'A04 native Studio SFX: checks=[1-9][0-9]* failures=0' display
+          native test_sfx_a04_tactical 'A04 tactical SFX: checks=[1-9][0-9]* failures=0' display
           native test_sfx_m02_tactical 'M02 SFX tactical: failures=0' display
           native test_sfx_m06_tactical 'M06 native SFX: checks=[1-9][0-9]* failures=0' display
           native test_sfx_m06_mixed_live 'PASS MIXED NAVAL AUDIO:' display
           sha256sum -c evidence/source.sha256
           test "$failed" -eq 0
-          test "$(grep -c '^PASS ' evidence/suite-summary.txt)" = 18
-          echo 'PASS reconciled A04 M08 and unified audio native regression: 18 suites'
+          test "$(grep -c '^PASS ' evidence/suite-summary.txt)" = 19
+          echo 'PASS reconciled A04 M08 and unified audio native regression: 19 suites'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
