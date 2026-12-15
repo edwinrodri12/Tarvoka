@@ -16,6 +16,7 @@ const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
 const Models = preload("res://scripts/ui/UnitModels3D.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
 const Framebuffer = preload("res://scripts/ui/NativeFramebuffer3D.gd")
+const SurfaceFinish = preload("res://scripts/ui/TerrainSurfaceFinish3D.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -32,6 +33,9 @@ func _check_native_presence_and_resolution() -> void:
     assert(BattleView.tactical_render_shrink(Vector2(2280,1080),true,true)==4)
     assert(Terrain.tactical_quality_level("tank")==10)
     assert(Terrain.tactical_quality_level("fighter")==8)
+    assert(SurfaceFinish.texture("soil").get_size()==Vector2(64,64))
+    assert(SurfaceFinish.texture("soil",true).get_size()==Vector2(256,256))
+    assert(SurfaceFinish.texture("soil",true)==SurfaceFinish.texture("soil",true))
     var terrain: Array = []
     for y in range(8):
         var row: Array = []
@@ -92,6 +96,7 @@ func _check_native_presence_and_resolution() -> void:
         for x in range(10):
             row.append("water" if y>=6 else "plain")
         coast.append(row)
+    coast[4][4] = "forest"
     var roster: Array = []
     var ground_index := 0
     var naval_index := 0
@@ -106,12 +111,22 @@ func _check_native_presence_and_resolution() -> void:
         roster.append(unit)
     var fleet_state: Dictionary = Session.start(roster,coast,0)
     var before: Dictionary = fleet_state.duplicate(true)
+    var low_tree_vertices := 0
     for quality in [false,true]:
         var rendered: Node3D = Terrain.build(fleet_state,"",0,false,false,false,false,false,quality)
         assert(rendered!=null)
         var counts: Dictionary = rendered.get_meta("render_stats")["units"]
         assert(counts["visible"]==roster.size() and counts["native_models"]==roster.size())
         assert(counts["fallback_markers"]==0)
+        var tree: MultiMeshInstance3D = rendered.get_node_or_null("BosqueInstanciado3D") as MultiMeshInstance3D
+        assert(tree!=null and tree.multimesh.instance_count==2)
+        var vertices: int = tree.multimesh.mesh.surface_get_array_len(0)
+        if quality:
+            assert(vertices>low_tree_vertices)
+            assert(rendered.get_meta("render_stats")["terrain_texture_pixels"]==256)
+        else:
+            low_tree_vertices=vertices
+            assert(rendered.get_meta("render_stats")["terrain_texture_pixels"]==64)
         for unit in roster:
             var model_root: Node3D = rendered.get_node_or_null("Unidad3D_"+str(unit["id"])) as Node3D
             assert(model_root!=null and model_root.get_meta("tarvoka_logical_role")==unit["role"])

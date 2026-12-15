@@ -1122,7 +1122,7 @@ static func _panel(tool: SurfaceTool, nw: Vector3,ne: Vector3,
     _tri(tool,ne,sw,se,color)
 
 static func _finish(parent: Node3D, label: String,
-        tool: SurfaceTool, count: int, kind: String) -> void:
+        tool: SurfaceTool, count: int, kind: String, high_quality: bool = false) -> void:
     if count == 0:
         return
     tool.generate_normals()
@@ -1130,7 +1130,7 @@ static func _finish(parent: Node3D, label: String,
     mesh.name = label
     mesh.mesh = tool.commit()
     var mat := StandardMaterial3D.new()
-    SurfaceFinish.apply(mat,kind)
+    SurfaceFinish.apply(mat,kind,high_quality)
     mat.cull_mode = BaseMaterial3D.CULL_DISABLED
     mesh.material_override = mat
     parent.add_child(mesh)
@@ -1159,7 +1159,7 @@ static func _shore_color(biome: String) -> Color:
 
 static func _build_chunk(parent: Node3D, data: Dictionary,
         cells: Dictionary,corner_cache: Dictionary,
-        biome: String = Biomes.TEMPERATE) -> Dictionary:
+        biome: String = Biomes.TEMPERATE, high_quality: bool = false) -> Dictionary:
     var ground := SurfaceTool.new()
     var water := SurfaceTool.new()
     var unknown := SurfaceTool.new()
@@ -1274,8 +1274,8 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
     chunk.name = "Sector3D_%d_%d" % [data["origin"].x,data["origin"].y]
     parent.add_child(chunk)
     var ground_style: String = "sand" if biome==Biomes.DESERT else "pavement" if biome==Biomes.URBAN else "soil"
-    _finish(chunk,"SueloVisible",ground,land_count,ground_style)
-    _finish(chunk,"AguaVisible",water,water_count,"water")
+    _finish(chunk,"SueloVisible",ground,land_count,ground_style,high_quality)
+    _finish(chunk,"AguaVisible",water,water_count,"water",high_quality)
     # Unknown terrain stays an opaque, untextured solid dark surface.
     if hidden_count > 0:
         unknown.generate_normals()
@@ -1288,8 +1288,8 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
         mat.cull_mode = BaseMaterial3D.CULL_DISABLED
         mesh.material_override = mat
         chunk.add_child(mesh)
-    _finish(chunk,"CaminosVisibles",road,roads_count,"soil")
-    _finish(chunk,"OrillasVisibles",shore,shores_count,"soil")
+    _finish(chunk,"CaminosVisibles",road,roads_count,"soil",high_quality)
+    _finish(chunk,"OrillasVisibles",shore,shores_count,"soil",high_quality)
     chunk.set_meta("origin",data["origin"])
     chunk.set_meta("tiles",data["tile_count"])
     return {"land":land_count,"water":water_count,"unknown":hidden_count,
@@ -1299,7 +1299,7 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
 # V20b: use one reusable 21-facet layered fir mesh, NOT hundreds of
 # separate trees. Snow is painted directly into the upper branches.
 static func _make_cone_trees(parent: Node3D,cells: Dictionary,
-        biome: String = Biomes.TEMPERATE) -> int:
+        biome: String = Biomes.TEMPERATE, high_quality: bool = false) -> int:
     var positions: Array[Transform3D] = []
     for cell in cells:
         var tile: Dictionary = cells[cell]
@@ -1327,13 +1327,26 @@ static func _make_cone_trees(parent: Node3D,cells: Dictionary,
         Color("#2e7665") if biome==Biomes.COASTAL else Color("#396b4c"))
     var tree_mesh := SurfaceTool.new()
     tree_mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
+    # Same positions, silhouette and one instanced draw. Higher quality
+    # adds closed rounded trunk/branches instead of three open cones.
+    var segments: int = 12 if high_quality else 7
+    if high_quality:
+        var bark := Color("#625344") if biome!=Biomes.DESERT else Color("#8b7551")
+        for seg in range(8):
+            var aa: float = TAU*float(seg)/8.0
+            var bb: float = TAU*float(seg+1)/8.0
+            var a := Vector3(cos(aa)*0.075,-0.42,sin(aa)*0.075)
+            var b := Vector3(cos(bb)*0.075,-0.42,sin(bb)*0.075)
+            var c := Vector3(cos(bb)*0.045,0.32,sin(bb)*0.045)
+            var d := Vector3(cos(aa)*0.045,0.32,sin(aa)*0.045)
+            _panel(tree_mesh,a,b,c,d,bark.darkened(float(seg%3)*0.06))
     for layer in range(3):
         var radius: float = 0.45-float(layer)*0.10
         var low: float = -0.32+float(layer)*0.29
         var tip: Vector3 = Vector3(0,0.63+float(layer)*0.25,0)
-        for seg in range(7):
-            var angle_a: float = TAU*float(seg)/7.0
-            var angle_b: float = TAU*float(seg+1)/7.0
+        for seg in range(segments):
+            var angle_a: float = TAU*float(seg)/float(segments)
+            var angle_b: float = TAU*float(seg+1)/float(segments)
             var a := Vector3(cos(angle_a)*radius,low,sin(angle_a)*radius)
             var b := Vector3(cos(angle_b)*radius,low,sin(angle_b)*radius)
             var top_tint: Color = (
@@ -1342,6 +1355,8 @@ static func _make_cone_trees(parent: Node3D,cells: Dictionary,
             var side: Color = foliage.darkened(0.065*float(seg%3))
             _tri_tinted(tree_mesh,a,b,tip,side,foliage.lightened(0.055),
                 top_tint)
+            if high_quality:
+                _tri(tree_mesh,b,a,Vector3(0,low-0.025,0),foliage.darkened(0.19))
     tree_mesh.generate_normals()
     var mesh: ArrayMesh = tree_mesh.commit()
     var mat := StandardMaterial3D.new()
@@ -1358,6 +1373,7 @@ static func _make_cone_trees(parent: Node3D,cells: Dictionary,
         group.set_instance_transform(i,positions[i])
     var draw := MultiMeshInstance3D.new()
     draw.name = "BosqueInstanciado3D"
+    draw.set_meta("high_quality",high_quality)
     draw.multimesh = group
     parent.add_child(draw)
     if biome == Biomes.WINTER:
@@ -1365,7 +1381,7 @@ static func _make_cone_trees(parent: Node3D,cells: Dictionary,
         cap.top_radius = 0.0
         cap.bottom_radius = 0.14
         cap.height = 0.22
-        cap.radial_segments = 7
+        cap.radial_segments = segments
         var snow_mat := StandardMaterial3D.new()
         snow_mat.albedo_color = Biomes.SNOW
         snow_mat.roughness = 0.99
@@ -2371,7 +2387,7 @@ static func weather_geometry(cells: Dictionary,biome: String = Biomes.TEMPERATE)
 
 # Ground-level decoration, never new tactical sites or collision. One
 # batch for dunes/ripple crests or street paving, visible tiles only.
-static func _make_new_biome_details(parent: Node3D,cells: Dictionary,biome: String) -> int:
+static func _make_new_biome_details(parent: Node3D,cells: Dictionary,biome: String, high_quality: bool = false) -> int:
     if biome not in [Biomes.DESERT,Biomes.URBAN]:
         return 0
     var tool := SurfaceTool.new()
@@ -2399,7 +2415,7 @@ static func _make_new_biome_details(parent: Node3D,cells: Dictionary,biome: Stri
             var concrete: Color = Biomes.tile_color("plain",cell.x,cell.y,biome).lightened(0.12)
             _panel(tool,points[0],points[1],points[2],points[3],concrete)
         count += 1
-    _finish(parent,"DunasArena3D" if biome==Biomes.DESERT else "PavimentoUrbano3D",tool,count,"sand" if biome==Biomes.DESERT else "pavement")
+    _finish(parent,"DunasArena3D" if biome==Biomes.DESERT else "PavimentoUrbano3D",tool,count,"sand" if biome==Biomes.DESERT else "pavement",high_quality)
     return count
 
 # A final M07 defeat may leave no living landing ships. Attach a
@@ -2453,12 +2469,12 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
     # tiles and across 8x8 sectors. Cache only for this render build.
     var corner_cache: Dictionary = {}
     for chunk in chunks:
-        var stats: Dictionary = _build_chunk(scene,chunk,cells,corner_cache,biome)
+        var stats: Dictionary = _build_chunk(scene,chunk,cells,corner_cache,biome,high_quality)
         for key in counters:
             counters[key] = int(counters[key])+int(stats[key])
-    counters["trees"] = _make_cone_trees(scene,cells,biome)
+    counters["trees"] = _make_cone_trees(scene,cells,biome,high_quality)
     counters["mountain_ridges"] = _make_mountain_ridges(scene,cells,biome)
-    counters["biome_detail_tiles"] = _make_new_biome_details(scene,cells,biome)
+    counters["biome_detail_tiles"] = _make_new_biome_details(scene,cells,biome,high_quality)
     counters["sites"] = _make_sites(scene,state,cells,high_quality)
     counters["camps"] = _make_camps(scene,state,cells,viewer,high_quality)
     # Automatic workshop LOD runs only on already instantiated public sites,
@@ -2518,6 +2534,7 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
     counters["drone_center_lod_models"]=drone_count
     counters["units"] = _make_units(scene,state,cells,selected_id,viewer,true,guard_sculpt,guard_grip,guard_finish,guard_equipment,guard_face,high_quality)
     counters["high_quality"] = high_quality
+    counters["terrain_texture_pixels"] = SurfaceFinish.HIGH_TILE_SIZE if high_quality else SurfaceFinish.TILE_SIZE
     # Android-safe, 4 Hz dynamic LOD: only cities already visible to the
     # public viewer are registered. Model roots and selection cells persist.
     var city_lod: Node=CityDistance.new()

@@ -40,7 +40,7 @@ func enable(holder: SubViewportContainer, viewport: SubViewport) -> void:
     # A stretched SubViewportContainer owns its child's size. Move the
     # render target out of that container before setting physical pixels.
     # The still-present holder receives exactly the same gestures as before.
-    var previous_update: int = viewport.render_target_update_mode
+    var previous_update := viewport.render_target_update_mode
     if viewport.get_parent()==holder:
         viewport.reparent(parent,false)
     surface.texture = viewport.get_texture()
@@ -65,7 +65,7 @@ func disable(holder: SubViewportContainer, viewport: SubViewport) -> void:
     if is_instance_valid(surface):
         surface.hide()
         surface.texture = null
-    var previous_update: int = viewport.render_target_update_mode
+    var previous_update := viewport.render_target_update_mode
     if viewport.get_parent()!=holder:
         viewport.reparent(holder,false)
     viewport.render_target_update_mode = previous_update
