@@ -8,6 +8,7 @@ const Roles=preload("res://scripts/core/UnitRoles.gd")
 const Board=preload("res://scripts/ui/TouchBoard.gd")
 const BasicAI=preload("res://scripts/core/BasicAI.gd")
 const View=preload("res://scripts/ui/Battle3DMapView.gd")
+const Mixer=preload("res://scripts/audio/SfxMixerV1.gd")
 var failures:int=0
 func _initialize()->void:
     call_deferred("_run")
@@ -54,6 +55,16 @@ func fixture(state:Dictionary,cells:Dictionary)->Node3D:
     root.add_child(scene)
     d.set_process(false)
     return scene
+# Assert synchronous node and reservation retirement before mixer drain.
+func _dispose_live_fixture(view:Control,board:Control)->void:
+    var player:Node=board.get("_sfx") as Node
+    check(is_instance_valid(player),"live board owns its audio player")
+    var retiring:WeakRef=weakref(player) if is_instance_valid(player) else null
+    view.free()
+    board.free()
+    check(retiring!=null and retiring.get_ref()==null,"live board frees audio owner")
+    check(Mixer.managed_voice_count()==0,"live fixture releases all gain reservations synchronously")
+
 # Real detailed and fast AI schedulers; never inject a receipt.
 func _ai_turn_regression()->void:
     var drone:Dictionary=Roles.make_unit("ai_victim",0,Vector2i(3,2),"ucav")
@@ -118,8 +129,7 @@ func _ai_turn_regression()->void:
                 var live:Node=driver(view,false)
                 check(count(live,"wreck")==0 and count(live,"attack")==0 and count(live,"impact")==0,"fast AI creates no A04 playback")
         view.close_view()
-        view.free()
-        board.free()
+        _dispose_live_fixture(view,board)
 
 # Use a real authoritative movement with controlled public projection.
 # Only an adjacent enemy move with BOTH endpoints public may animate.
@@ -397,11 +407,16 @@ func _run()->void:
         live.advance(2.0)
     view.close_view()
     check(not board.is_connected("tactical_action_committed",view._record_a04_ai_action),"signal disconnected")
-    view.free()
-    board.free()
+    _dispose_live_fixture(view,board)
     _fog_regression()
     _counter_regression()
     await _ai_turn_regression()
+    # Allow native playback retirement after real synchronous destruction.
+    # The strict runner still rejects every engine shutdown leak.
+    await process_frame
+    await process_frame
+    await create_timer(.35,true,false,true).timeout
+    check(Mixer.managed_voice_count()==0,"no retained mixer reservation after native drain")
     if failures==0:
         print("PASS A04 CONFIRMED PUBLIC ACTIONS AND LIVE MAP")
     quit(0 if failures==0 else 1)

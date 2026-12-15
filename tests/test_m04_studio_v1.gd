@@ -3,6 +3,7 @@ extends SceneTree
 const Art=preload("res://scripts/ui/M04FrigateV1.gd")
 const Controls=preload("res://scripts/ui/M04StudioControlsV1.gd")
 const Frame=preload("res://scripts/ui/M04StudioFrameV1.gd")
+const Mixer=preload("res://scripts/audio/SfxMixerV1.gd")
 var failures:int=0
 var fits:int=0
 var poses:int=0
@@ -125,10 +126,26 @@ func _run()->void:
     check(panel.attach_model(second,2) and second.get_meta("m04_damage")==3,"replacement preserves stage")
     check((second.get_node("Buque/Impact") as Node3D).visible and not (first.get_node("Buque/Impact") as Node3D).visible,"replacement transfers live effect")
     panel.detach_model()
+    check(not (second.get_node("Wake") as Node3D).visible,"replacement detach clears visual motion")
+    # Destroy the real panel while its motor is active; no pre-stop.
+    check(panel.attach_model(second,2),"reattach before live owner destruction")
+    panel.select_damage(0)
+    panel.play_action("move")
+    panel.advance_preview(.2)
+    check((second.get_node("Wake") as Node3D).visible,"active wake before panel exit")
+    check(Mixer.managed_voice_count()>0,"active native audio before panel exit")
+    var retiring_player:WeakRef=weakref(panel._sfx)
+    panel.free()
+    check(retiring_player.get_ref()==null,"panel frees owned audio player synchronously")
+    check(not (second.get_node("Wake") as Node3D).visible,"panel exit clears wake")
+    check(Mixer.managed_voice_count()==0,"panel exit releases all mixer reservations synchronously")
     first.free()
     second.free()
     view.free()
-    panel.free()
+    await process_frame
+    await process_frame
+    await create_timer(.35,true,false,true).timeout
+    check(Mixer.managed_voice_count()==0,"no retained mixer reservation after native drain")
     check(fits==54 and poses==486,"matrix count")
     if failures==0:
         print("PASS M04 studio: 54 camera fits, 486 animated poses, touch controls and transactional model replacement")
