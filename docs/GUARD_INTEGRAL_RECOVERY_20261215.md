@@ -39,3 +39,6 @@ Fuente exacta de los módulos recuperados:
 - scripts/ui/InfantryGuardVisorLaminateReview.gd — 41685ee0f7ec84f4aa185ca0856dd693459e41c0
 
 QA nueva: 8 facciones, dos tamaños de ventana, botones reales, 24 PNG, inventario de materiales, restauración de recursos y raster, separación del ingeniero, liberación de actores. El resultado está pendiente. No afirmar acabado comercial ni publicación. Reanudar comprobando el run de esta rama, comparar las capturas con Bastion y revisar las pruebas de regresión Grip/HelmetTrim/Shoulder. Este PR es sucesor parcial de #1782, no autoriza cerrar o fusionar el histórico completo.
+
+## Validación 15 diciembre
+Run 49628464503 (job 152842659422) SUCCESS sobre 5690e5429571d3bdefc874ee49dfd9189b5584f8: 8 facciones, 24 PNG reales, restauración exacta de geometría y raster, 39 texturas corporales y 11 de cabeza, 0 actores retenidos y recibo verificado por SHA. No equivale a aprobación artística. Se recuperan además los dos tests originales de #1782 que acompañan las revisiones Grip y Shoulder, conservando sus negativos (33 acciones tardías por facción y muestreo denso de contacto de hombrera). Se añade gate de seis pruebas antiguas incluyendo agarre, ciclo de vida, casco, hombreras, cara en tablero y compartición de geometría. Los cuatro tests restantes se mantienen sin cambios. La nueva ejecución está pendiente.

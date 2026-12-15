@@ -51,3 +51,49 @@ jobs:
           name: guard-integral-recovery-native
           path: build/qa/guard-integral-recovery/
           retention-days: 14
+
+  regressions:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Godot 4.3 and software GL
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Existing Guard tactical and geometry regression suite
+        run: |
+          set -euo pipefail
+          out=build/qa/guard-recovery-regressions
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/checkout.txt"
+          godot=/tmp/Godot_v4.3-stable_linux.x86_64
+          timeout 300s "$godot" --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          failed=0
+          while IFS='|' read -r test marker; do
+            if ! timeout 240s xvfb-run -a -s '-screen 0 1280x800x24' env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/$test.gd" > "$out/$test.log" 2>&1; then failed=1; fi
+            if grep -E 'SCRIPT ERROR:|Parse Error:|^ERROR:' "$out/$test.log"; then failed=1; fi
+            if ! grep -F "$marker" "$out/$test.log"; then failed=1; fi
+          done <<'CASES'
+          test_guard_grip_review|PASS GUARD GRIP REVIEW
+          test_guard_grip_lifecycle|PASS GUARD GRIP LIFECYCLE
+          test_guard_helmet_trim|PASS GUARD CONFORMAL HELMET TRIM
+          test_guard_shoulder_review|PASS GUARD CURVED SHOULDER REVIEW
+          test_guard_face_battle|PASS GUARD FACE BATTLE
+          test_guard_tactical_primitive_sharing|PASS GUARD PRIMITIVE SHARING:
+          CASES
+          exit "$failed"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guard-recovery-regression-evidence
+          path: |
+            build/qa/guard-recovery-regressions/
+            build/qa/guard-*/receipt.json
+            build/qa/guard-*/*.png
