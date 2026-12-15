@@ -48,6 +48,8 @@ def resource_names(names, apk):
 def forbidden_resource(name):
     parts = PurePosixPath(name).parts
     leaf = parts[-1]
+    if leaf.startswith("G11AndroidPerfLab.") or re.fullmatch(r"(?:export-[a-f0-9]+-)?G11AndroidStressLab\.(?:tscn(?:\.remap)?|scn)", leaf):
+        return True
     if name in ("docs/sfx_pcm_v32_reference.json", "assets/generated/sfx_pcm_v32/bake-timing.json"):
         return True
     if any(leaf == stem or leaf.startswith(stem + ".") for stem in STUDIO_SOURCES):
