@@ -3,7 +3,7 @@
 name: TARVOKA private composed Studio audio QA
 on:
   push:
-    branches: ['qa/sfx-unified-candidate-20261215']
+    branches: ['qa/sfx-a03-reconciled-20261215']
     paths: ['qa/sfx-composed-studio-launch.json']
 permissions:
   contents: read
@@ -17,7 +17,7 @@ jobs:
     # Keep every production check, with a larger shared runner budget.
     timeout-minutes: 180
     env:
-      SFX_QA_SOURCE: 322a5d80ca85407a063fe22993bec6bb8daf8627
+      SFX_QA_SOURCE: 141bf53a437f3c15488914104b004b03b06944f2
     outputs:
       studio_source: ${{ steps.studio_identity.outputs.source_commit }}
       studio_bundle: ${{ steps.studio_identity.outputs.bundle_sha256 }}
@@ -106,7 +106,7 @@ jobs:
       - name: Retrieve the exact nine V15 sprites shipped by Android
         uses: actions/checkout@v4
         with:
-          ref: 322a5d80ca85407a063fe22993bec6bb8daf8627
+          ref: 141bf53a437f3c15488914104b004b03b06944f2
           path: hq-android-v15
           persist-credentials: false
       - name: Include V15 source PNGs in the HQ 3D showroom before import
@@ -189,6 +189,14 @@ jobs:
           copy_infantry_dependency InfantryGuardShoulderReview.gd InfantryGuardGripReview.gd
           copy_infantry_dependency Battle3DMapView.gd InfantryEngineerBattleIndexController.gd
           copy_infantry_dependency InfantryEngineerBattleIndexController.gd InfantryEngineerLod8IndexReview.gd
+          # A03 must be assembled from the same source as the shared factory.
+          # Keep the historical Studio map separate from the playable battle map.
+          rm -f /tmp/tarvoka-a03-overlay.json
+          if grep -Fq 'res://scripts/ui/A03LoiteringArtV1.gd' scripts/ui/UnitModels3D.gd || grep -Fq 'A03PreviewArt' scripts/ui/BastionStudioAdapter.gd || test -e hq-android-v15/scripts/ui/A03LoiteringArtV1.gd || test -e hq-android-v15/scripts/ui/A03InspectionPlaybackV1.gd || test -e hq-android-v15/scripts/ui/A03BattleActionsV1.gd; then
+            python3 hq-android-v15/tools/test_a03_distribution_contract.py
+            python3 hq-android-v15/tools/test_stage_a03_studio_overlay.py
+            python3 hq-android-v15/tools/stage_a03_studio_overlay.py stage --source hq-android-v15 --target . --commit "$(git -C hq-android-v15 rev-parse HEAD)" --receipt /tmp/tarvoka-a03-overlay.json
+          fi
           # A04 was integrated after the pinned HQ source. Copy its exact
           # direct and transitive art dependencies before importing A06.
           if grep -Fq 'res://scripts/ui/A04CombatDroneV1.gd' scripts/ui/UnitModels3D.gd; then
@@ -1491,7 +1499,7 @@ jobs:
       - name: Read the cancellation policy from the exact workflow revision
         uses: actions/checkout@v4
         with:
-          ref: 322a5d80ca85407a063fe22993bec6bb8daf8627
+          ref: 141bf53a437f3c15488914104b004b03b06944f2
           path: retired-slot-source
           sparse-checkout: |
             scripts/publishing/RetiredBuildingSlotStudioAdapter.gd.txt
@@ -3406,7 +3414,7 @@ jobs:
       - name: Retrieve exact Studio identity workflow script
         uses: actions/checkout@v4
         with:
-          ref: 322a5d80ca85407a063fe22993bec6bb8daf8627
+          ref: 141bf53a437f3c15488914104b004b03b06944f2
           path: .github/workflow-source
           sparse-checkout: .github/scripts/tarvoka-studio-identity.sh
           sparse-checkout-cone-mode: false
@@ -3417,7 +3425,7 @@ jobs:
         id: studio_identity
         shell: bash
         env:
-          STUDIO_WORKFLOW_SHA: 322a5d80ca85407a063fe22993bec6bb8daf8627
+          STUDIO_WORKFLOW_SHA: 141bf53a437f3c15488914104b004b03b06944f2
         run: |
           set -euo pipefail
           test "$(git -C .github/workflow-source rev-parse HEAD)" = "$STUDIO_WORKFLOW_SHA"
@@ -5223,6 +5231,42 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+      - name: Verify A03 in the exact assembled WebGL package before publication
+        id: a03_browser
+        shell: bash
+        env:
+          EXPECTED_SOURCE: ${{ steps.studio_identity.outputs.source_commit }}
+          A03_ASSEMBLED_STUDIO: "1"
+          A03_STUDIO_BASE: http://127.0.0.1:8149/
+        run: |
+          set -euo pipefail
+          if ! test -s /tmp/tarvoka-a03-overlay.json; then
+            if grep -Fq 'A03PreviewArt' scripts/ui/BastionStudioAdapter.gd || grep -Fq '"a03"' build/web/studio-version.json; then exit 1; fi
+            exit 0
+          fi
+          python3 tools/stage_a03_studio_overlay.py verify --target . --commit "$EXPECTED_SOURCE" --receipt /tmp/tarvoka-a03-overlay.json
+          node tools/test_a03_browser_contract.cjs
+          node --check tools/check_a03_shared_webgl.cjs
+          npm install --no-save playwright-core pngjs
+          mkdir -p build/qa/a03-browser
+          cp /tmp/tarvoka-a03-overlay.json build/qa/a03-browser/overlay.json
+          python3 -m http.server 8149 --bind 127.0.0.1 --directory build/web >build/qa/a03-browser/http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 20); do curl -fsS http://127.0.0.1:8149/studio-version.json >/dev/null && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8149/studio-version.json >/dev/null
+          timeout 1000s node tools/check_a03_shared_webgl.cjs 2>&1 | tee build/qa/a03-browser/browser.log
+          grep -F 'PASS A03 REAL WEBGL' build/qa/a03-browser/browser.log
+          test -s build/qa/a03-browser/receipt.json
+      - name: Archive A03 assembled viewer evidence
+        if: always() && steps.a03_browser.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-a03-assembled-webgl
+          path: build/qa/a03-browser/
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Require all independent private audio gates
         if: always()
         env:
@@ -5230,12 +5274,16 @@ jobs:
           A04: ${{ steps.audio_a04.outcome }}
           M06: ${{ steps.m06_browser.outcome }}
           M02: ${{ steps.m02_browser.outcome }}
+          A03: ${{ steps.a03_browser.outcome }}
         run: |
           set -euo pipefail
           test "$A06_M04" = success
           test "$A04" = success
           test "$M06" = success
           test "$M02" = success
+          test "$A03" = success
+          test -s build/qa/a03-browser/receipt.json
+          grep -F "PASS A03 REAL WEBGL" build/qa/a03-browser/browser.log
           test -s /tmp/studio-pages-sfx-shared_naval.log
           grep -Fx "SFX shared naval Studio: failures=0" /tmp/studio-pages-sfx-shared_naval.log
           if grep -E "SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed|ObjectDB instances leaked|resources still in use" /tmp/studio-pages-sfx-shared_naval.log; then exit 1; fi

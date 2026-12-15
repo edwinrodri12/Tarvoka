@@ -1,8 +1,8 @@
 'use strict';
 // Exact public base blob; generation refuses unreviewed source changes.
 const fs=require('node:fs'),crypto=require('node:crypto');
-const BASE_BLOB='23201ad56e5f635e77bca5755b65bd36831fb540';
-const SOURCE='322a5d80ca85407a063fe22993bec6bb8daf8627';
+const BASE_BLOB='b3186a4274576aeb13ab2d6dc0a14ef5ddbde1d7';
+const SOURCE='141bf53a437f3c15488914104b004b03b06944f2';
 const PINS={
   "feat/infantry-barracks-v5-final-corner-clearance-20261116": "b38d723922ebcb6f044eab3d1e9ac39066631fb5",
   "feat/g09-v32-studio-final-animation-20261114": "339d23a642310c4f9173deae6842fb16c71e36cb",
@@ -119,12 +119,16 @@ function generate(original,source,pins){
     '          A04: ${{ steps.audio_a04.outcome }}',
     '          M06: ${{ steps.m06_browser.outcome }}',
     '          M02: ${{ steps.m02_browser.outcome }}',
+    '          A03: ${{ steps.a03_browser.outcome }}',
     '        run: |',
     '          set -euo pipefail',
     '          test "$A06_M04" = success',
     '          test "$A04" = success',
     '          test "$M06" = success',
     '          test "$M02" = success',
+    '          test "$A03" = success',
+    '          test -s build/qa/a03-browser/receipt.json',
+    '          grep -F "PASS A03 REAL WEBGL" build/qa/a03-browser/browser.log',
     '          test -s /tmp/studio-pages-sfx-shared_naval.log',
     '          grep -Fx "SFX shared naval Studio: failures=0" /tmp/studio-pages-sfx-shared_naval.log',
     '          if grep -E "SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed|ObjectDB instances leaked|resources still in use" /tmp/studio-pages-sfx-shared_naval.log; then exit 1; fi',
@@ -150,7 +154,7 @@ function generate(original,source,pins){
     'name: TARVOKA private composed Studio audio QA',
     'on:',
     '  push:',
-    "    branches: ['qa/sfx-unified-candidate-20261215']",
+    "    branches: ['qa/sfx-a03-reconciled-20261215']",
     "    paths: ['qa/sfx-composed-studio-launch.json']",
     'permissions:',
     '  contents: read',
