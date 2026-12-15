@@ -1,0 +1,5 @@
+# OST43 V2 Android original-master QA — 15 December
+
+Isolated QA branch from verified master installation 5cf08e95d21e2b59b881818bed12eb9d5110d2e5. Reuses the earlier emulator harness, but adapts preferences and mixer checks to the V2 director, tests saved preferences and restored music mute gate on real Android OS resume, and disallows generated fixture substitution. The disposable export modifies only the runner checkout (x86_64, distinct com.edwinrodri12.tarvoka.audioqa package). It checks the complete original OGG identity and packaged imported resources, V32 SFX inventory, OS HOME/foreground notifications, PCM, manual pause, and master mute. No runtime source or production settings changed by this branch commit. Android emulator and original package results are pending, not physical-device certification. The source-only QA tests use mocks for the verifier and cannot certify actual music bytes; the workflow additionally runs the real verifier.
+
+Native original-master candidate validation is separate, run 49495380633. Do not merge the older whole music candidate into main; preserve concurrent art and SFX fixes.
