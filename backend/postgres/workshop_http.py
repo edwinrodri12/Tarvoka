@@ -1,6 +1,7 @@
 """Authenticated Workshop routes; no reviewer or public listener surface."""
 import re
-from match_service import Admission, BEARER, MAX_TOKEN, MAX_BODY, canonical_uuid, failure
+import json
+from match_service import Admission, BEARER, MAX_TOKEN, MAX_BODY, canonical_uuid, failure, unique_object, reject_constant
 from map_admission import MAX_BYTES
 from workshop_feedback import MAX_FEEDBACK_BODY
 
@@ -15,6 +16,8 @@ DOWNLOAD = re.compile(r"/v1/workshop/maps/([0-9a-f-]{36})", re.ASCII)
 def route(method, target):
     if type(target) is not str or len(target) > 100:
         return None
+    if target == '/v1/workshop/search':
+        return ('search','POST',None)
     for pattern, operations in ((SUBMISSION, None), (OWN, ("submissions", "GET")), (CATALOGUE, ("catalogue", "GET")),
                                 (DOWNLOAD, ("download", "GET")),
                                 (RATING, ("summary", "GET") if method == "GET" else ("rate", "POST")),
@@ -85,6 +88,12 @@ class WorkshopHTTP:
                 if self.feedback is None:
                     return failure(404, "not_found")
                 result = self.feedback.handle(operation, actor, ident, body)
+            elif operation == "search":
+                try:
+                    data = json.loads(body.decode("utf-8"),object_pairs_hook=unique_object,parse_constant=reject_constant)
+                except (ValueError,TypeError,RecursionError):
+                    return failure(400,"invalid_request")
+                result = self.service.search(data)
             elif operation == "status":
                 result = self.service.status(actor, ident)
             elif operation == "withdraw":
