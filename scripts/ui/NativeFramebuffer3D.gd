@@ -198,7 +198,7 @@ func disable(holder: SubViewportContainer, viewport: SubViewport) -> void:
         surface.hide()
         surface.texture = null
     # Never seize a target from an unrelated owner, including after teardown.
-    if is_instance_valid(_holder) and is_instance_valid(_target) and is_instance_valid(_parent) and _target.get_parent()==_parent and _holder.is_inside_tree():
+    if is_instance_valid(_holder) and is_instance_valid(_target) and is_instance_valid(_parent) and _target.get_parent()==_parent and not _holder.is_queued_for_deletion():
         var previous_update := _target.render_target_update_mode
         _target.reparent(_holder,false)
         _target.render_target_update_mode = previous_update
