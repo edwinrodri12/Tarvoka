@@ -27,21 +27,21 @@ jobs:
           python3 - <<'PY'
           import json
           from pathlib import Path
-          expected={"schema":1,"status":"ready","source_commit":"0de828d6398fb40035ee4ef3a6aa692944e4f738","source_tree":"74884663943398fdee35545ee75663008409d61b"}
+          expected={"schema":1,"status":"ready","source_commit":"e04fe9c5ff1265cbab22b540ea1c915e92c6a0e3","source_tree":"f1d06706826e6bc9e3884f3b9f1260f2a6207d37"}
           actual=json.loads(Path("qa/sfx-child-playback-launch.json").read_text())
           if type(actual.get("schema")) is not int or actual != expected:
               raise SystemExit("Unexpected child playback launch receipt")
           PY
       - uses: actions/checkout@v4
         with:
-          ref: 0de828d6398fb40035ee4ef3a6aa692944e4f738
+          ref: e04fe9c5ff1265cbab22b540ea1c915e92c6a0e3
           sparse-checkout: ''
           persist-credentials: false
       - name: Verify exact source and stage isolated real Godot project
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 0de828d6398fb40035ee4ef3a6aa692944e4f738
-          test "$(git rev-parse 'HEAD^{tree}')" = 74884663943398fdee35545ee75663008409d61b
+          test "$(git rev-parse HEAD)" = e04fe9c5ff1265cbab22b540ea1c915e92c6a0e3
+          test "$(git rev-parse 'HEAD^{tree}')" = f1d06706826e6bc9e3884f3b9f1260f2a6207d37
           mkdir -p evidence
           git rev-parse HEAD > evidence/source-commit.txt
           git rev-parse 'HEAD^{tree}' > evidence/source-tree.txt
