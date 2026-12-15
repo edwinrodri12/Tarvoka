@@ -107,12 +107,24 @@ class AdapterTests(unittest.TestCase):
             dev=active.ActiveDevice(root,root/'fixture.apk',fake.modules(),guard,fake.ref);dev.component=fake.component
             admitted={'apk_sha256':'a'*64,'payload_sha256':{'battle-reference.json':'b'*64}}
             pending.write_json(root/'admission.json',admitted)
-            r=contract.run(dev,fake.ref);r.update(apk_sha256='a'*64,reference_sha256='b'*64)
+            def sample_adb(*args, **kwargs):
+                if args[:3] != ('shell','dumpsys','meminfo') or kwargs != {'timeout':12}:
+                    raise ValueError('unexpected probe command')
+                return (f'** MEMINFO in pid {args[3]} [{pending.PKG}] **\nTOTAL PSS: 140000 TOTAL RSS: 240000\n').encode()
+            dev.metrics=pending.metrics.Probe(root,sample_adb,fake.pid)
+            r=contract.run(dev,fake.ref);r.update(apk_sha256='a'*64,reference_sha256='b'*64,
+                metrics_sha256=active.admission.file_sha(root/'metrics/samples.json'))
             pending.write_json(root/'active-calibration-receipt.json',r)
             self.assertEqual(fake.calls,list(contract.ACTIONS))
-            result=active.replay(root,admitted,fake.ref,guard,fake.modules())
+            result=active.replay(root,admitted,fake.ref,guard,fake.modules(),require_metrics=True)
             self.assertEqual((result['actions'],result['captures']),(8,19))
             self.assertIs(result['visual_approved'],False)
+            self.assertEqual(result['metrics']['sampled'],8)
+            self.assertEqual(result['metrics']['sampled_peak_pss_kib'],140000)
+            self.assertEqual([x['pid'] for x in result['metrics']['samples']],['10']*6+['20']*2)
+            sample=root/'metrics/home.meminfo.txt';old=sample.read_bytes();sample.write_bytes(old+b'forged')
+            with self.assertRaises(ValueError):active.replay(root,admitted,fake.ref,guard,fake.modules(),require_metrics=True)
+            sample.write_bytes(old)
             path=root/'save-before-layout.log';path.write_text('forged')
             with self.assertRaises(ValueError):active.replay(root,admitted,fake.ref,guard,fake.modules())
     def test_wrong_command_stops_before_save(self):
