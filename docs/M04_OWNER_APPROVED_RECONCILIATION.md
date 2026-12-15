@@ -1,5 +1,0 @@
-# M04 — reconciliación de integración aprobada el 14 de diciembre de 2026
-
-El propietario confirma cierre artístico de todas las unidades excepto A03; infantería se reserva para Codex. Base posterior a A06: 3f90133605f9fc393d74c376359e512bf3db1d06. Fuente M04: 934c2b58f252a5738a6af3f1466d05c6e846b521, arte exacto d08edc7c. Se trasladan los módulos, controles aislados y pruebas de M04 sin tocar las reglas ni la geometría de otras unidades. Los dos archivos de tablero se reconcilian exclusivamente mediante inserciones, preservando todas las líneas de A04, A06, M08 y M06. Auditor Android y exclusiones de Studio conservados.
-
-No activar el marcador M04InspectionV13 ni publicar la versión del visor antigua: el compositor original M04 exige M08 V1.5/V1.2 y la revisión actual es V1.7/V1.3. El PR #1787 retarget a main sigue como referencia histórica para terminar la composición web. El nuevo gate nativo comprueba el modelo exacto y combina M04/M08/A06/A04. No se ha ejecutado Godot en esta sesión; no afirmar certificación ni publicación. Mantener A03 y el arte de infantería fuera de alcance.
