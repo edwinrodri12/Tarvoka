@@ -1,0 +1,211 @@
+name: TARVOKA integrated 3D API36 x86 laboratory build
+on:
+  push:
+    branches: [qa/3d-sfx-ost43-api36-20261215]
+    paths: [qa/launch-integrated-3d-api36-lab.json]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: integrated-3d-api36-lab
+  cancel-in-progress: false
+env:
+  SOURCE: 8926d113d8c377d0e94e1e1857d6d362918de43f
+  SOURCE_TREE: 0984468423c336e866070c9e24fafadd1404dd10
+  UPSTREAM_RUN: '49499786599'
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: harness
+          persist-credentials: false
+      - name: Verify launch, upstream run and evidence before spending build time
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd harness
+          python3 -B tools/qa/test_validate_api36_lab_prerequisite.py
+          python3 -OB tools/qa/test_validate_api36_lab_prerequisite.py
+          d="$RUNNER_TEMP/lab-input"
+          mkdir -p "$d"
+          export LAB_INPUT="$d"
+          python3 - <<'PY'
+          import json,os,subprocess,sys
+          from pathlib import Path
+          sys.path.insert(0,'tools/qa')
+          import validate_api36_lab_prerequisite as gate
+          d=Path(os.environ['LAB_INPUT'])
+          launch=gate.parse(Path('qa/launch-integrated-3d-api36-lab.json').read_bytes())
+          gate.need(launch=={'schema':1,'source_commit':gate.SOURCE,'source_tree':gate.TREE,'upstream_run':gate.RUN,'upstream_head':gate.HEAD,'scope':'disposable_x86_api36_build_only'},'Wrong launch identity')
+          def gh(route):
+              return subprocess.check_output(['gh','api','repos/'+gate.REPO+'/actions/'+route])
+          for key,route in [('run',f'runs/{gate.RUN}'),('jobs',f'runs/{gate.RUN}/jobs?filter=latest&per_page=100'),('artifacts',f'runs/{gate.RUN}/artifacts?per_page=100')]:
+              (d/(key+'.json')).write_bytes(gh(route))
+          metadata=gate.validate_metadata(*(gate.parse((d/(k+'.json')).read_bytes()) for k in ('run','jobs','artifacts')))
+          for role,a in metadata.items():
+              p=d/(role+'.zip')
+              with p.open('xb') as f:
+                  subprocess.run(['gh','api','repos/'+gate.REPO+'/actions/artifacts/'+str(a['id'])+'/zip'],stdout=f,check=True)
+          PY
+          python3 -B tools/qa/validate_api36_lab_prerequisite.py --run "$d/run.json" --jobs "$d/jobs.json" --artifacts "$d/artifacts.json" --native "$d/native.zip" --admission "$d/admission.zip" --output "$RUNNER_TEMP/lab-package"
+          test -s "$RUNNER_TEMP/lab-package/lab-prerequisite.json"
+      - uses: actions/checkout@v4
+        with:
+          ref: 8926d113d8c377d0e94e1e1857d6d362918de43f
+          path: project
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Validate unchanged source and exact isolated template helpers
+        shell: bash
+        run: |
+          set -euo pipefail
+          h="$GITHUB_WORKSPACE/harness"
+          p="$GITHUB_WORKSPACE/project"
+          d="$RUNNER_TEMP/lab-evidence"
+          mkdir -p "$d"
+          cd "$p"
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          test "$(git hash-object export_presets.cfg)" = bb786114299e334ba8715a4a8c7553a8233076b8
+          test "$(git hash-object tools/android/TarvokaSafeInsets.java)" = 2b3d2dc52af9574c306c51e9a84e090f2f72a1fb
+          test "$(git hash-object tools/install_android_safe_insets_lab.py)" = 3861b68342f5d6b526da38550a7804724c86fd0b
+          test "$(git hash-object "$h/tools/prepare_android_api36_x86.py")" = b90c00c70e118c52b9889e3f6de6d2c42bc3e55f
+          test "$(git hash-object "$h/tools/prepare_android_api36_lab.py")" = b8af77ecd2534c5a32784dd51ceb2840effcdfd2
+          test "$(git hash-object "$h/tools/qa/audit_api36_manifest.py")" = bffcc277372c4bc0c938fc6095cdb68d756b11ec
+          python3 -B "$h/tools/test_api36_legacy_back.py" 2>&1 | tee "$d/back-host-tests.log"
+          python3 -OB "$h/tools/test_api36_legacy_back.py"
+          python3 -B "$h/tools/qa/test_safe_insets_java.py" --source tools/android/TarvokaSafeInsets.java 2>&1 | tee "$d/java-host-tests.log"
+          PYTHONPATH="$p/tools" python3 -B "$h/tools/qa/test_install_android_safe_insets_lab.py" 2>&1 | tee "$d/installer-host-tests.log"
+          printf '%s\n%s\n' "$SOURCE" "$SOURCE_TREE" > "$d/identity.txt"
+          git -C "$h" rev-parse HEAD > "$d/harness.txt"
+          git ls-tree -r "$SOURCE" > "$d/source-tree.txt"
+          git diff --exit-code
+      - name: Install exact Godot 4.3 and disposable API36 SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$SDKMANAGER" ]]; then SDKMANAGER="$(command -v sdkmanager)"; fi
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;28.1.13356709"
+          if ! command -v ffprobe >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+          base=https://github.com/godotengine/godot-builds/releases/download/4.3-stable
+          kit="$RUNNER_TEMP/godot-kit"
+          mkdir -p "$kit"
+          cd "$kit"
+          curl -fsSL --retry 3 "$base/SHA512-SUMS.txt" -o SHA512-SUMS.txt
+          for name in Godot_v4.3-stable_linux.x86_64.zip Godot_v4.3-stable_export_templates.tpz; do
+            curl -fsSL --retry 3 "$base/$name" -o "$name"
+            line="$(awk -v n="$name" '$2==n || $2=="*"n {print $1"  "n}' SHA512-SUMS.txt)"
+            printf '%s\n' "$line" | sha512sum -c -
+          done
+          unzip -q Godot_v4.3-stable_linux.x86_64.zip
+          engine="$kit/Godot_v4.3-stable_linux.x86_64"
+          printf '%s  %s\n' 6e100966e49c69a2d4c163673f606eec1bafe54b4c6170eec5a6a2ee50756ddd "$engine" | sha256sum -c -
+          chmod +x "$engine"
+          "$engine" --headless --version | grep -F '4.3.stable.official.77dcf97d8'
+          unzip -p Godot_v4.3-stable_export_templates.tpz templates/android_source.zip > android_source.zip
+          test -s android_source.zip
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.3.stable" "$HOME/.config/godot"
+          cp android_source.zip "$HOME/.local/share/godot/export_templates/4.3.stable/"
+          printf '%s\n' 4.3.stable > "$HOME/.local/share/godot/export_templates/4.3.stable/version.txt"
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          p=Path.home()/'.config/godot/editor_settings-4.3.tres'
+          p.write_text('[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/java_sdk_path = '+json.dumps(os.environ['JAVA_HOME'])+'\nexport/android/android_sdk_path = '+json.dumps(os.environ['ANDROID_HOME'])+'\n')
+          PY
+          echo "GODOT=$engine" >> "$GITHUB_ENV"
+          echo "LAB_TEMPLATE=$kit/android_source.zip" >> "$GITHUB_ENV"
+      - name: Import and bake exact original OST, SFX and atlas
+        working-directory: project
+        shell: bash
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/lab-evidence"
+          python3 tools/music/verify_ost43.py . --receipt "$d/ost43-source.json"
+          timeout 300s "$GODOT" --headless --editor --path . --import --quit 2>&1 | tee "$d/import.log"
+          timeout 180s "$GODOT" --headless --path . --script res://tools/bake_sfx_bank.gd 2>&1 | tee "$d/bake.log"
+          grep -Fx 'PASS SFX baked resources: 67 cues, 18 loops, 3352912 PCM bytes' "$d/bake.log"
+          timeout 180s "$GODOT" --headless --path . --script res://tools/export_unit_atlas.gd 2>&1 | tee "$d/atlas.log"
+          timeout 300s "$GODOT" --headless --editor --path . --import --quit 2>&1 | tee "$d/reimport.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Assertion failed|Import failed' "$d/"{import,bake,atlas,reimport}.log; then exit 1; fi
+          git diff --exit-code
+      - name: Build and audit one signed x86-only laboratory APK
+        working-directory: project
+        shell: bash
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /tmp/tarvoka-integrated-lab.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+        run: |
+          set -euo pipefail
+          h="$GITHUB_WORKSPACE/harness"
+          p="$GITHUB_WORKSPACE/project"
+          d="$RUNNER_TEMP/lab-evidence"
+          out="$RUNNER_TEMP/lab-package"
+          key="$GODOT_ANDROID_KEYSTORE_DEBUG_PATH"
+          sdk="$ANDROID_HOME/build-tools/36.0.0"
+          python3 -B "$h/tools/prepare_android_api36_x86.py" prepare --project "$p" --template "$LAB_TEMPLATE" --out "$d/api36-preparation.json"
+          python3 -B tools/install_android_safe_insets_lab.py --project "$p" --out "$d/safe-insets-preparation.json"
+          cp export_presets.cfg "$d/qa-export-presets.cfg"
+          grep -Fx 'screen/immersive_mode=false' export_presets.cfg
+          grep -F 'controller.show(android.view.WindowInsets.Type.navigationBars());' android/build/src/com/godot/game/GodotApp.java
+          grep -Fx 'run/main_scene="res://scenes/Main.tscn"' project.godot
+          keytool -genkeypair -keystore "$key" -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 30 -storepass android -keypass android -dname "CN=TARVOKA Integrated API36 QA" >/dev/null 2>&1
+          timeout 900s "$GODOT" --headless --path . --export-debug Android "$RUNNER_TEMP/lab-unsigned.apk" 2>&1 | tee "$d/export.log"
+          if grep -E 'ERROR:|Assertion failed|Parse Error:' "$d/export.log"; then exit 1; fi
+          apk="$out/TARVOKA-playable-emulator-qa.apk"
+          "$sdk/zipalign" -f 4 "$RUNNER_TEMP/lab-unsigned.apk" "$RUNNER_TEMP/lab-aligned.apk"
+          "$sdk/apksigner" sign --ks "$key" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out "$apk" "$RUNNER_TEMP/lab-aligned.apk"
+          "$sdk/apksigner" verify --verbose --print-certs "$apk" > "$d/signature.txt"
+          "$sdk/zipalign" -c 4 "$apk"
+          python3 -B "$h/tools/prepare_android_api36_x86.py" verify --apk "$apk" --receipt "$d/api36-preparation.json"
+          "$sdk/aapt" dump badging "$apk" > "$d/badging.txt"
+          grep -F "package: name='com.edwinrodri12.tarvoka.playableqa'" "$d/badging.txt"
+          grep -Fx "targetSdkVersion:'36'" "$d/badging.txt"
+          grep -Fx 'application-debuggable' "$d/badging.txt"
+          if grep -E '^uses-permission' "$d/badging.txt"; then exit 1; fi
+          "$sdk/aapt" dump xmltree "$apk" AndroidManifest.xml > "$d/manifest.txt"
+          python3 -B "$h/tools/prepare_android_api36_x86.py" verify-back-tree --manifest "$d/manifest.txt"
+          python3 -B "$h/tools/qa/audit_api36_manifest.py" "$apk" > "$d/binary-manifest.json"
+          python3 -B "$h/tools/qa/test_audit_api36_manifest.py" "$apk" 2>&1 | tee "$d/binary-manifest-tests.log"
+          unzip -Z1 "$apk" > "$d/entries.txt"
+          grep -Fx 'lib/x86_64/libgodot_android.so' "$d/entries.txt"
+          if grep -E '^lib/(arm64-v8a|armeabi-v7a|x86)/|^assets/tools/android/TarvokaSafeInsets.java$' "$d/entries.txt"; then exit 1; fi
+          python3 -B tools/audit_android_studio_boundary.py "$apk" --apk --require-m04-motion
+          python3 -B tools/a03_distribution_contract.py --apk "$apk" --output "$d/a03-distribution.json"
+          python3 -B tools/audit_sfx_pack.py --generated assets/generated/sfx_pcm_v32 --apk "$apk" --reference docs/sfx_pcm_v32_reference.json --output "$d/sfx-pack.json"
+          python3 -B tools/music/verify_ost43.py . --apk "$apk" --receipt "$d/ost43-pack.json"
+          git restore --source=HEAD --worktree -- export_presets.cfg
+          git diff --exit-code
+          cp "$d"/{identity.txt,harness.txt,api36-preparation.json,safe-insets-preparation.json,binary-manifest.json,a03-distribution.json,sfx-pack.json,ost43-pack.json,signature.txt,badging.txt} "$out/"
+          printf '%s\n' 'Build only: disposable x86 API36, no physical ARM64, runtime, artistic or production approval.' > "$out/limits.txt"
+          (cd "$out"; find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-integrated-api36-x86-lab-build-only
+          path: ${{ runner.temp }}/lab-package/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-integrated-api36-lab-evidence
+          path: ${{ runner.temp }}/lab-evidence/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Erase disposable key
+        if: always()
+        run: rm -f /tmp/tarvoka-integrated-lab.keystore
