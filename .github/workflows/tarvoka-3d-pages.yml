@@ -598,6 +598,7 @@ jobs:
     outputs:
       studio_source: ${{ steps.studio_identity.outputs.source_commit }}
       studio_bundle: ${{ steps.studio_identity.outputs.bundle_sha256 }}
+      weather_v21_identity_sha256: ${{ steps.studio_identity.outputs.weather_v21_identity_sha256 }}
       m02_replay_sha256: ${{ steps.m02_browser.outputs.replay_sha256 }}
       m06_replay_sha256: ${{ steps.m06_browser.outputs.replay_sha256 }}
       a06_replay_sha256: ${{ steps.a06_browser.outputs.replay_sha256 }}
@@ -1662,6 +1663,11 @@ jobs:
             cp hq-android-v15/scripts/core/Weather.gd scripts/core/Weather.gd
             cmp -s hq-android-v15/scripts/core/Weather.gd scripts/core/Weather.gd
             cp hq-android-v15/scripts/publishing/TestWeatherBiomeStudio.gd.txt tests/test_weather_biome_studio.gd
+            # Capture exact source bytes before the historical host is composed.
+            cmp -s hq-android-v15/scripts/publishing/WeatherBiomeStudioAdapter.gd.txt scripts/ui/WeatherBiomeStudioAdapter.gd
+            cmp -s hq-android-v15/scripts/ui/BattleWeather3D.gd scripts/ui/BattleWeather3D.gd
+            cmp -s hq-android-v15/scripts/publishing/TestWeatherBiomeStudio.gd.txt tests/test_weather_biome_studio.gd
+            sha256sum scripts/ui/WeatherBiomeStudioAdapter.gd scripts/ui/BattleWeather3D.gd scripts/core/Weather.gd tests/test_weather_biome_studio.gd > /tmp/tarvoka-weather-v21-source.sha256
           fi
           # The current BattleTerrain3D calls the authoritative CampTactics
           # core. The pinned legacy Studio predates this dependency.
@@ -2653,6 +2659,11 @@ jobs:
             ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'ci(studio): ship civilian city V16 unified buildings') }}
         run: |
           set -euo pipefail
+          # Verify the weather snapshot after all host overlays, before import/export.
+          if test -e scripts/ui/WeatherBiomeStudioAdapter.gd || test -e /tmp/tarvoka-weather-v21-source.sha256; then
+            test -s /tmp/tarvoka-weather-v21-source.sha256
+            sha256sum -c /tmp/tarvoka-weather-v21-source.sha256
+          fi
           /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/studio-pages-import.log
           if grep -E "SCRIPT ERROR:|ERROR:|Import failed" /tmp/studio-pages-import.log; then
             echo "Godot HQ V8 atlas import failed" >&2
@@ -3980,15 +3991,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: tarvoka-mismo-estudio-3d-cuatro-campamentos
-          path: build/web/
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Archive the weather branch Web preview without deploying
-        if: github.ref == 'refs/heads/feat/weather-biomes-v21-20261202'
-        uses: actions/upload-artifact@v4
-        with:
-          name: tarvoka-v21-unified-web-preview
           path: build/web/
           if-no-files-found: error
           retention-days: 14
@@ -5850,6 +5852,16 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+      # Archive the identity-bearing preview only after the existing QA gates.
+      - name: Archive verified weather Web preview without deploying
+        if: github.ref == 'refs/heads/feat/weather-biomes-v21-20261202' || github.ref == 'refs/heads/art/weather-presentation-continuity-20261215' || (github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'feat/weather-biomes-v21-20261202' || github.event.pull_request.head.ref == 'art/weather-presentation-continuity-20261215'))
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-v21-unified-web-preview
+          path: build/web/
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Upload GitHub Pages web site
         uses: actions/upload-pages-artifact@v3
         with:
@@ -5872,6 +5884,7 @@ jobs:
         env:
           EXPECTED_SOURCE: ${{ needs.build.outputs.studio_source }}
           EXPECTED_BUNDLE: ${{ needs.build.outputs.studio_bundle }}
+          EXPECTED_WEATHER_IDENTITY: ${{ needs.build.outputs.weather_v21_identity_sha256 }}
           EXPECTED_A07: ${{ needs.build.outputs.a07_edition }}
           EXPECTED_A07_SOURCE: ${{ needs.build.outputs.a07_source_sha256 }}
           EXPECTED_A08: ${{ needs.build.outputs.a08_edition }}
@@ -5938,6 +5951,8 @@ jobs:
           import urllib.request
           source = os.environ['EXPECTED_SOURCE']
           digest = os.environ['EXPECTED_BUNDLE']
+          weather_identity = os.environ['EXPECTED_WEATHER_IDENTITY']
+          assert not weather_identity or re.fullmatch('[a-f0-9]{64}', weather_identity)
           a07 = os.environ['EXPECTED_A07']
           a07_source = os.environ['EXPECTED_A07_SOURCE']
           a08 = os.environ['EXPECTED_A08']
@@ -6011,6 +6026,15 @@ jobs:
                       manifest = json.load(response)
                   assert manifest['source_commit'] == source, 'Wrong deployed source'
                   assert manifest['bundle_sha256'] == digest, 'Wrong deployed manifest hash'
+                  assert manifest.get('weather_v21_identity_sha256','') == weather_identity, 'Public weather identity differs'
+                  if weather_identity:
+                      weather_files = manifest.get('weather_v21_files_sha256',{})
+                      assert set(weather_files) == {'scripts/ui/WeatherBiomeStudioAdapter.gd','scripts/ui/BattleWeather3D.gd','scripts/core/Weather.gd','tests/test_weather_biome_studio.gd'}
+                      assert all(isinstance(value,str) and re.fullmatch('[a-f0-9]{64}',value) for value in weather_files.values())
+                      actual_weather = hashlib.sha256(json.dumps(weather_files,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+                      assert actual_weather == weather_identity, 'Public weather file identities differ'
+                  else:
+                      assert not manifest.get('weather_v21_files_sha256'), 'Unexpected weather file identities'
                   assert manifest['medic_preview_revision'] == medic, 'Public medical revision stale'
                   assert manifest['medic_preview_sculpt_sha256'] == medic_sculpt, 'Public medical sculpt differs'
                   assert manifest['medic_preview_kit_sha256'] == medic_kit, 'Public medical kit differs'

@@ -431,6 +431,23 @@ if m06_source.is_file() and 'res://scripts/ui/M06SubmarineV1.gd' in Path('script
     info['m06_revision'] = m06_revision.group(1)
     info['m06_entry'] = '?unidad=m06'
     info['m06_source_sha256'] = hashlib.sha256(m06_source.read_bytes()).hexdigest()
+# Weather is copied from the same source checkout into a historical host.
+# Fail closed on a missing, duplicate, unknown or changed source entry.
+weather_receipt = Path('/tmp/tarvoka-weather-v21-source.sha256')
+weather_targets = {'scripts/ui/WeatherBiomeStudioAdapter.gd','scripts/ui/BattleWeather3D.gd','scripts/core/Weather.gd','tests/test_weather_biome_studio.gd'}
+if weather_receipt.exists() or Path('scripts/ui/WeatherBiomeStudioAdapter.gd').exists():
+    assert weather_receipt.is_file(), 'Missing weather source receipt'
+    weather_files = {}
+    for line in weather_receipt.read_text(encoding='utf-8').splitlines():
+        match = re.fullmatch(r'([a-f0-9]{64})  (.+)', line)
+        assert match, 'Malformed weather source receipt'
+        digest, name = match.groups()
+        assert name in weather_targets and name not in weather_files, 'Unexpected or repeated weather source'
+        assert hashlib.sha256(Path(name).read_bytes()).hexdigest() == digest, 'Weather source changed: ' + name
+        weather_files[name] = digest
+    assert set(weather_files) == weather_targets, 'Incomplete weather source receipt'
+    info['weather_v21_files_sha256'] = weather_files
+    info['weather_v21_identity_sha256'] = hashlib.sha256(json.dumps(weather_files,sort_keys=True,separators=(',',':')).encode()).hexdigest()
 (root / 'studio-version.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
 viewer = root / 'index.html'
 page = viewer.read_text(encoding='utf-8')
@@ -628,6 +645,7 @@ assert commit[:12] in viewer.read_text(encoding='utf-8')
 with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
     output.write('source_commit=' + commit + '\n')
     output.write('bundle_sha256=' + info['bundle_sha256'] + '\n')
+    output.write('weather_v21_identity_sha256=' + info.get('weather_v21_identity_sha256','') + '\n')
     output.write('patrol_revision=' + info['patrol'] + '\n')
     output.write('patrol_source_sha256=' + info['patrol_source_sha256'] + '\n')
     output.write('m08_edition=' + info.get('m08_revision', '') + '\n')
