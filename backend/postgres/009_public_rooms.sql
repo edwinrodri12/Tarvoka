@@ -10,6 +10,7 @@ CREATE TABLE tarvoka_online.public_tickets (
     digest bytea NOT NULL CHECK (octet_length(digest)=32),
     status text NOT NULL CHECK (status IN ('waiting','matched','cancelled','expired')),
     opponent uuid,
+    matched_at timestamptz,
     match_id uuid REFERENCES tarvoka_online.matches(id),
     created_at timestamptz NOT NULL,
     expires_at timestamptz NOT NULL,
@@ -18,9 +19,11 @@ CREATE TABLE tarvoka_online.public_tickets (
     CHECK (snapshot IS NULL OR octet_length(snapshot) BETWEEN 2 AND 1048576),
     CHECK ((status='matched')=(match_id IS NOT NULL)),
     CHECK ((status='matched')=(opponent IS NOT NULL)),
+    CHECK ((status='matched')=(matched_at IS NOT NULL)),
     CHECK (opponent IS NULL OR actor<>opponent)
 );
 CREATE UNIQUE INDEX public_ticket_waiting_actor ON tarvoka_online.public_tickets(actor) WHERE status='waiting';
+CREATE INDEX public_ticket_join_quota ON tarvoka_online.public_tickets(opponent,matched_at) WHERE status='matched' AND mode='room';
 CREATE INDEX public_ticket_quota ON tarvoka_online.public_tickets(actor,created_at);
 CREATE INDEX public_ticket_pool ON tarvoka_online.public_tickets(ruleset,template,digest,created_at,id) WHERE status='waiting';
 CREATE INDEX public_ticket_list ON tarvoka_online.public_tickets(ruleset,id) WHERE status='waiting' AND mode='room';
@@ -83,6 +86,9 @@ BEGIN
         RETURN jsonb_build_object('ok',false,'code','room_limit');
     END IF;
     IF p_mode='quick' THEN
+        IF (SELECT count(*) FROM tarvoka_online.public_tickets WHERE opponent=p_actor AND mode='room' AND status='matched' AND matched_at>now_-interval '1 day')>=32 THEN
+            RETURN jsonb_build_object('ok',false,'code','room_limit');
+        END IF;
         SELECT * INTO rival FROM tarvoka_online.public_tickets
          WHERE status='waiting' AND actor<>p_actor AND template=p_template AND ruleset=p_ruleset AND digest=d
          ORDER BY created_at,id LIMIT 1 FOR UPDATE;
@@ -93,16 +99,17 @@ BEGIN
             IF NOT FOUND THEN
                 RETURN jsonb_build_object('ok',false,'code','unavailable');
             END IF;
-            UPDATE tarvoka_online.public_tickets SET status='matched',snapshot=NULL,opponent=p_actor,match_id=rival.id
+            UPDATE tarvoka_online.public_tickets SET status='matched',snapshot=NULL,opponent=p_actor,matched_at=now_,match_id=rival.id
               WHERE id=rival.id;
             INSERT INTO tarvoka_online.public_tickets
-                (id,actor,template,ruleset,mode,digest,status,opponent,match_id,created_at,expires_at)
-              VALUES(p_id,p_actor,p_template,p_ruleset,p_mode,d,'matched',rival.actor,rival.id,now_,now_+interval '15 minutes');
+                (id,actor,template,ruleset,mode,digest,status,opponent,matched_at,match_id,created_at,expires_at)
+              VALUES(p_id,p_actor,p_template,p_ruleset,p_mode,d,'matched',rival.actor,now_,rival.id,now_,now_+interval '15 minutes');
             RETURN jsonb_build_object('ok',true,'code','matched','id',p_id,'match_id',rival.id);
         END IF;
     END IF;
     -- Global live queue bound; expiry removes snapshots, not replay tombstones.
-    IF (SELECT count(*) FROM tarvoka_online.public_tickets WHERE status='waiting')>=1024 THEN
+    IF (SELECT count(*) FROM tarvoka_online.public_tickets WHERE status='waiting')>=1024
+       OR (SELECT coalesce(sum(octet_length(snapshot)),0) FROM tarvoka_online.public_tickets WHERE status='waiting')+octet_length(p_snapshot)>67108864 THEN
         RETURN jsonb_build_object('ok',false,'code','room_limit');
     END IF;
     INSERT INTO tarvoka_online.public_tickets
@@ -140,12 +147,15 @@ BEGIN
         IF EXISTS(SELECT 1 FROM tarvoka_online.public_tickets WHERE actor=p_actor AND status='waiting') THEN
             RETURN jsonb_build_object('ok',false,'code','room_conflict');
         END IF;
+        IF (SELECT count(*) FROM tarvoka_online.public_tickets WHERE opponent=p_actor AND mode='room' AND status='matched' AND matched_at>clock_timestamp()-interval '1 day')>=32 THEN
+            RETURN jsonb_build_object('ok',false,'code','room_limit');
+        END IF;
         INSERT INTO tarvoka_online.matches(id,seat0,seat1,ruleset,snapshot)
           VALUES(p_id,entry.actor,p_actor,entry.ruleset,entry.snapshot) ON CONFLICT(id) DO NOTHING;
         IF NOT FOUND THEN
             RETURN jsonb_build_object('ok',false,'code','unavailable');
         END IF;
-        UPDATE tarvoka_online.public_tickets SET status='matched',snapshot=NULL,opponent=p_actor,match_id=p_id WHERE id=p_id;
+        UPDATE tarvoka_online.public_tickets SET status='matched',snapshot=NULL,opponent=p_actor,matched_at=clock_timestamp(),match_id=p_id WHERE id=p_id;
         RETURN jsonb_build_object('ok',true,'code','matched','id',p_id,'match_id',p_id);
     END IF;
     IF entry.actor<>p_actor THEN
