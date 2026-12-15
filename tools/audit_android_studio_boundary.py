@@ -48,7 +48,7 @@ def forbidden_resource(name):
         return True
     # Accept both res://tests and an assets/tests project directory. The latter
     # is distinct from the Android assets/ container prefix.
-    if parts[0] == "tests" or parts[:2] == ("assets", "tests"):
+    if parts[0] in ("tests", "tools") or parts[0].startswith("qa_sfx_") or parts[:2] == ("assets", "tests"):
         return True
     # Disposable lifecycle reference/receipts are never game assets.
     if parts[0] in ("lifecycle-input", "artifacts") or leaf in ("battle-reference.json", "battle-reference.sha256", "pending-reference.json", "pending-reference.sha256"):

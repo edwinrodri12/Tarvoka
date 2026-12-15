@@ -1,0 +1,7 @@
+# Godot 4.3 import cache, generated distribution assets and local exports
+/.godot/
+/assets/generated/sfx_pcm_v32/
+/assets/generated/tarvoka_units_32x4.*
+/build/
+export_credentials.cfg
+__pycache__/
