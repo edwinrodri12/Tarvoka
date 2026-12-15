@@ -35,6 +35,8 @@ CREATE TABLE tarvoka_online.ranked_entries (
     admitted_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     CHECK(pair_lo<pair_hi)
 );
+CREATE INDEX ranked_active_lo ON tarvoka_online.ranked_entries(season,pair_lo);
+CREATE INDEX ranked_active_hi ON tarvoka_online.ranked_entries(season,pair_hi);
 CREATE INDEX ranked_pair_window ON tarvoka_online.ranked_entries(season,pair_lo,pair_hi,admitted_at);
 CREATE TABLE tarvoka_online.ranked_ledger (
     match_id uuid PRIMARY KEY REFERENCES tarvoka_online.ranked_entries(match_id),
@@ -72,7 +74,8 @@ BEGIN
         RETURN jsonb_build_object('ok',false,'code','unavailable');
     END IF;
     IF EXISTS(SELECT 1 FROM tarvoka_online.public_tickets WHERE match_id=p_match OR id=p_match)
-       OR EXISTS(SELECT 1 FROM tarvoka_online.invitations WHERE id=p_match) THEN
+       OR EXISTS(SELECT 1 FROM tarvoka_online.invitations WHERE id=p_match)
+       OR EXISTS(SELECT 1 FROM tarvoka_online.lobby_identifiers WHERE id=p_match) THEN
         RETURN jsonb_build_object('ok',false,'code','casual_match');
     END IF;
     IF EXISTS(SELECT 1 FROM tarvoka_online.ranked_entries WHERE match_id=p_match) THEN
@@ -99,7 +102,7 @@ $$;
 -- Dedicated owner-only pilot creation; no existing casual room is promoted.
 -- Rejects by rolling back the candidate row, not leaving an orphaned game.
 CREATE FUNCTION tarvoka_online.create_ranked_match(p_match uuid,p_a uuid,p_b uuid,p_season text,p_snapshot text)
-RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,tarvoka_online AS $
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,tarvoka_online AS $$
 DECLARE ruleset_ text; result_ jsonb;
 BEGIN
     SELECT ruleset INTO ruleset_ FROM tarvoka_online.ranked_seasons WHERE id=p_season;
@@ -119,7 +122,7 @@ BEGIN
     END;
     RETURN jsonb_build_object('ok',true,'code','admitted','id',p_match);
 END;
-$;
+$$;
 
 -- Settlement is exactly once in the same transaction as authoritative result.
 -- Serialize season changes only for enrolled games; casual result path is cheap.
