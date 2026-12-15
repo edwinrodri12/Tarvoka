@@ -49,7 +49,7 @@ def main():
             (root / n).write_text(data)
         v.validate_logs(root, specs)
         cases = [('test_sfx_00.log', 'ERROR: playback outside tree\n'), ('test_sfx_00.log', 'ObjectDB instances leaked\n'), ('test_sfx_00.log', 'Godot Engine v4.3.stable\nnot PASS sample\n'), ('test_sfx_00.log', 'Godot Engine v4.4\nPASS sample\n'), ('suite-summary.txt', files['suite-summary.txt'] + 'PASS fake\n'), ('executed-suites.txt', files['executed-suites.txt'].replace('test_sfx_00\n','')), ('missing-suites.txt', 'test_sfx_00\n'), ('atlas.log', 'Godot Engine v4.3.stable\n'), ('bake.log', files['bake.log'].replace('67 cues', '66 cues')), ('test_display_preferences.log', 'Godot Engine v4.3.stable\nPASS sample\n'), ('isolated-import.log', files['isolated-import.log']+'resources still in use\n')]
-        cases += [('deferred-suites.txt', ''), ('deferred-suites.txt', 'test_sfx_00\n'), ('all-required-suites.txt', files['planned-suites.txt']), ('sfx-suite-inventory.txt', files['sfx-suite-inventory.txt'].replace(v.DEFERRED+'\n','')), ('test_sfx_isolated_core.log', files['test_sfx_isolated_core.log'].replace(v.CORE_MARKERS[1],''))]
+        cases += [('deferred-suites.txt', ''), ('deferred-suites.txt', 'test_sfx_00\n'), ('all-required-suites.txt', files['planned-suites.txt']), ('sfx-suite-inventory.txt', files['sfx-suite-inventory.txt'].replace(v.DEFERRED+'\n','')), ('test_sfx_isolated_core.log', files['test_sfx_isolated_core.log'].replace(v.CORE_MARKERS[1],'')), ('test_sfx_isolated_core.log', files['test_sfx_isolated_core.log'].replace(v.CORE_MARKERS[2],''))]
         for name, data in cases:
             (root / name).write_text(data)
             negative += rejects(lambda: v.validate_logs(root, specs))
