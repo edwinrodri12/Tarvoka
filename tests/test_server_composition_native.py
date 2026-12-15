@@ -32,15 +32,16 @@ class QuietHandler(WSGIRequestHandler):
         pass
 
 
-def run(binary,root):
-    if os.environ.get('PGHOST')!='127.0.0.1' or os.environ.get('PGDATABASE')!='tarvoka_composition_qa':
+def run(binary,root,public_rooms=False):
+    allowed_db='tarvoka_qa' if public_rooms else 'tarvoka_composition_qa'
+    if os.environ.get('PGHOST')!='127.0.0.1' or os.environ.get('PGDATABASE')!=allowed_db:
         raise RuntimeError('isolated local QA database required')
     snapshot = fixture_snapshot(binary,root)
     key = ec.generate_private_key(ec.SECP256R1())
     pem = key.public_key().public_bytes(serialization.Encoding.PEM,serialization.PublicFormat.SubjectPublicKeyInfo).decode()
     manifest = json.dumps({'version':1,'ruleset':RULESET,'issuer':ISSUER,'audience':'authenticated',
                            'keys':{'qa':{'alg':'ES256','pem':pem}},'templates':{'valley':snapshot},
-                           'workshop_enabled':True}).encode()
+                           'workshop_enabled':True,'public_rooms_enabled':public_rooms}).encode()
     owner,player,stranger,match,publication,order_id = [str(uuid.uuid4()) for _ in range(6)]
     reviewer = PostgresStore(lambda:connection('reviewer'))
 
@@ -99,6 +100,35 @@ def run(binary,root):
                 assert request('POST',battle+'/orders',owner,command)==receipt
                 assert request('GET',battle,player)[1]['view']['active_seat']==1
 
+                if public_rooms:
+                    room_owner,room_joiner,quick_a,quick_b,room,qa,qb,order2 = [str(uuid.uuid4()) for _ in range(8)]
+                    rooms='/v1/rooms'
+                    ticket={'id':room,'template':'valley','mode':'room'}
+                    assert request('POST',rooms,room_owner,ticket)==(200,{'ok':True,'code':'waiting','id':room})
+                    public=request('GET',rooms,room_joiner)[1]
+                    assert len(public['items'])==1 and set(public['items'][0])=={'id','template','expires'}
+                    assert public['items'][0]['id']==room and public['next'] is None
+                    assert request('GET',rooms+'/'+room,room_joiner)[0]==404
+                    paired=(200,{'ok':True,'code':'matched','id':room,'match_id':room})
+                    assert request('POST',rooms+'/'+room+'/join',room_joiner,{})==paired
+                    assert request('POST',rooms+'/'+room+'/join',room_joiner,{})==paired
+                    assert request('GET',rooms+'/'+room,room_owner)==paired
+                    assert request('GET','/v1/matches/'+room,stranger)[0]==404
+                    assert request('GET','/v1/matches/'+room,room_owner)[1]['view']['revision']==0
+                    move={'request_id':order2,'order':{'version':1,'revision':0,'kind':'end_turn','args':{}}}
+                    assert request('POST','/v1/matches/'+room+'/orders',room_owner,move)==receipt
+                    assert request('GET','/v1/matches/'+room,room_joiner)[1]['view']['active_seat']==1
+                    assert request('GET','/v1/inbox/matches',room_joiner)[1]['items'][0]['id']==room
+                    assert request('POST',rooms,quick_a,{'id':qa,'template':'valley','mode':'quick'})[1]['code']=='waiting'
+                    assert request('GET',rooms,quick_b)[1]['items']==[]
+                    qticket={'id':qb,'template':'valley','mode':'quick'}
+                    qreceipt=(200,{'ok':True,'code':'matched','id':qb,'match_id':qa})
+                    assert request('POST',rooms,quick_b,qticket)==qreceipt
+                    assert request('POST',rooms,quick_b,qticket)==qreceipt
+                    assert request('GET',rooms+'/'+qa,quick_a)[1]['match_id']==qa
+                    assert request('GET','/v1/matches/'+qa,quick_b)[1]['view']['revision']==0
+                    print('PASS signed public rooms: private quick pairing, exact join replay, scoped inbox and real turn')
+
                 maps='/v1/workshop/maps'
                 submission='/v1/workshop/submissions/'+publication
                 document=canonical_map(raw(sample(40,30)))[0]
@@ -134,5 +164,6 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--godot',type=Path,required=True)
     parser.add_argument('--root',type=Path,default=ROOT)
+    parser.add_argument('--public-rooms',action='store_true')
     args=parser.parse_args()
-    run(args.godot.resolve(),args.root.resolve())
+    run(args.godot.resolve(),args.root.resolve(),args.public_rooms)
