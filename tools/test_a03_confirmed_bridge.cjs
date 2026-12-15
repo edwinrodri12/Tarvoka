@@ -15,7 +15,12 @@ function audit(actions,map,terrain){
     'receipt.clear()',
     'not is_same(saved.get("after"),current)',
     'actor!=old["actor"]',
-    'hp==0 and captured["kind"]=="attack"',
+    'hp==0 and captured["kind"] in ["attack","attack_camp"]',
+    'source.get("role")!="loitering" or not public_cell(scene,camp_cell)',
+    'result.get("camp_pos")!=captured["target"] or result.get("camp_kind")!=camp["kind"]',
+    'result.get("remaining_hp")!=remaining or result.get("destroyed")!=(remaining==0)',
+    'if current.get("camps")!=camps:',
+    'saved.get("expected_camps")!=null and current.get("camps")!=saved["expected_camps"]',
     'scene.remove_child(actor)',
     'kind not in ["move","impact"]',
     'public_cell(scene,origin) and public_cell(scene,cell)',
@@ -41,7 +46,7 @@ function audit(actions,map,terrain){
   before(player,'A03Actions.capture','A03Actions.seal');
   before(player,'A03Actions.seal','A03Actions.consume');
   before(player,'A03Actions.consume','_play_a03_effects');
-  must(ai,['_a03_ai_receipt.clear()','_m07_detailed_ai_active()','is_same(after,_current_state())','A03Actions.seal_ai(captured,event,after)']);
+  must(ai,['_a03_ai_receipt.clear()','_m07_detailed_ai_active()','is_same(after,_current_state())','A03Actions.seal_ai(captured,event,after)','event.get("camp_visual_before")','_ai_last_action_observable','order["cell"]=result.get("camp_pos")']);
   must(sync,['A03Actions.consume_ai(_a03_ai_receipt,current,_scene,_m07_detailed_ai_active())','_play_a03_effects(a03_effects)']);
   must(func(map,'open_from_board'),['board.connect("tactical_action_committed",_record_a03_ai_action)']);
   must(func(map,'close_view'),['_disconnect_a03_ai_events()']);
@@ -64,7 +69,12 @@ function selfTest(a,m,t){
   [1,'a03_receipts.size()==1','a03_receipts.size()>0'],
   [1,'A03Actions.seal_ai(captured,event,after)','{}'],
   [1,'board.connect("tactical_action_committed",_record_a03_ai_action)','pass'],
-  [2,'a03_actions.name=A03Actions.DRIVER','pass']
+  [2,'a03_actions.name=A03Actions.DRIVER','pass'],
+  [0,'not public_cell(scene,camp_cell)','false'],
+  [0,'result.get("camp_pos")!=captured["target"] or result.get("camp_kind")!=camp["kind"]','false'],
+  [0,'if current.get("camps")!=camps:','if false:'],
+  [0,'saved.get("expected_camps")!=null and current.get("camps")!=saved["expected_camps"]','false'],
+  [1,'event.get("camp_visual_before")','{}']
  ];
  for(const [i,from,to] of cases){const src=[a,m,t];if(!src[i].includes(from))throw Error('Missing mutation fixture '+from);src[i]=src[i].replace(from,to);let rejected=false;try{audit(...src)}catch(e){rejected=true}if(!rejected)throw Error('Accepted mutation '+from)}
  return cases.length;
