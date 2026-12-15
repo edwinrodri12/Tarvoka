@@ -85,3 +85,16 @@ func accept_recovery(reply: Dictionary) -> bool:
     _request=ticket.duplicate(true)
     _receipt={"ok":true,"code":"waiting","id":ticket["id"]}
     return true
+
+# A recovered mutation has no trusted receipt yet. Preserve the original
+# identity, and never synthesize an accepted or matched state.
+func restore_mutation(operation: String,data: Dictionary) -> bool:
+    if operation not in ["rooms_create","rooms_join","rooms_cancel"] or Protocol.build(operation,data).is_empty(): return false
+    if operation=="rooms_join":
+        _request={}
+    elif operation=="rooms_create":
+        _request=data.duplicate(true)
+    elif _request.get("id")!=data["id"]:
+        _request={"id":data["id"]}
+    _receipt={}
+    return true
