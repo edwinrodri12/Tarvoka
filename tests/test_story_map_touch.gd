@@ -22,14 +22,19 @@ func _run() -> void:
     root.add_child(map)
     var statuses := {}
     for chapter in range(1,51):
-        statuses[chapter] = "locked" if chapter > 1 else "available"
+        statuses[chapter] = ["completed","available","locked","planned"][(chapter-1)%4]
     for dimensions in [Vector2(360,240),Vector2(599,329),Vector2(600,330),Vector2(690,460)]:
         map.size = dimensions
         await process_frame
         for act in 5:
             map.configure(act,act*10+1,statuses)
             var seen := []
-            for node in map._buttons:
+            for slot in range(map._buttons.size()):
+                var node: Button = map._buttons[slot]
+                var chapter: int = act*10+slot+1
+                var mark: String = Map.STATUS_MARK[statuses[chapter]]
+                _check(node.text=="%02d\n%s" % [chapter,mark],"explicit status mark")
+                _check(not node.disabled and not node.tooltip_text.is_empty(),"locked dossier still readable")
                 var rect := node.get_global_rect()
                 _check(map.get_global_rect().encloses(rect) and rect.size.x>=48 and rect.size.y>=48,"map bounds")
                 for prior in seen:
