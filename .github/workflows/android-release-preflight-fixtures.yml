@@ -13,6 +13,8 @@ on:
       - "tools/test_verify_android_release_splits.py"
       - "tools/verify_android_installed_splits.py"
       - "tools/test_verify_android_installed_splits.py"
+      - "tools/audit_android_release_payload.py"
+      - "tools/test_audit_android_release_payload.py"
   workflow_dispatch:
 
 permissions:
@@ -30,4 +32,4 @@ jobs:
         run: |
           set -euo pipefail
           cd tools
-          python3 -W error::DeprecationWarning -m unittest -v test_verify_android_native_elf test_verify_android_release_bundle test_prepare_android_release_experiment test_verify_android_release_splits test_verify_android_installed_splits
+          python3 -W error::DeprecationWarning -m unittest -v test_verify_android_native_elf test_verify_android_release_bundle test_prepare_android_release_experiment test_verify_android_release_splits test_verify_android_installed_splits test_audit_android_release_payload
