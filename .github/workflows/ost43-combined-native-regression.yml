@@ -7,6 +7,9 @@ on:
       - 'scripts/audio/**'
       - 'tests/test_ost43*.gd'
       - 'tests/test_sfx*.gd'
+      - 'scripts/core/CampServices.gd'
+      - 'scripts/core/BattleSession.gd'
+      - 'scripts/ui/TouchBoard.gd'
   workflow_dispatch:
 permissions:
   contents: read
@@ -85,69 +88,17 @@ jobs:
           run_suite test_audio_settings_safe_area_composition 'PASS 28 audio controls across four safe samples;'
           run_suite test_3d_quality_audio_scope 'PASS 3D quality switches preserve live audio scope;'
           run_suite test_ost43_battle_session_routing 'PASS OST43 BATTLE SESSION:'
-          run_suite test_ost43_credits_reentry 'OST43_CREDITS_REENTRY checks=12 failures=0
+          run_suite test_ost43_credits_reentry 'OST43_CREDITS_REENTRY checks=12 failures=0$'
+          run_suite test_ost43_legacy_fade 'OST43_LEGACY_FADE checks=33 failures=0$'
+          run_suite test_ost43_resume_fade 'OST43_RESUME_FADE checks=22 failures=0$'
+          run_suite test_ost43_restart_fade 'OST43_RESTART_FADE checks=28 failures=0$'
+          cat "$out/suite-results.tsv"
           test "$count" -eq 23
           test "$failed" -eq 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ost43-combined-native-native
-          path: |
-            build/qa/ost43-combined-native/
-            build/qa/a03-v1/
-            build/qa/ost43-campaign-routes/
-          if-no-files-found: error
-          retention-days: 30
-
-          run_suite test_ost43_legacy_fade 'OST43_LEGACY_FADE checks=33 failures=0
-          test "$count" -eq 18
-          test "$failed" -eq 0
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: ost43-combined-native-native
-          path: |
-            build/qa/ost43-combined-native/
-            build/qa/a03-v1/
-            build/qa/ost43-campaign-routes/
-          if-no-files-found: error
-          retention-days: 30
-
-          run_suite test_ost43_resume_fade 'OST43_RESUME_FADE checks=22 failures=0
-          test "$count" -eq 18
-          test "$failed" -eq 0
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: ost43-combined-native-native
-          path: |
-            build/qa/ost43-combined-native/
-            build/qa/a03-v1/
-            build/qa/ost43-campaign-routes/
-          if-no-files-found: error
-          retention-days: 30
-
-          run_suite test_ost43_restart_fade 'OST43_RESTART_FADE checks=28 failures=0
-          test "$count" -eq 18
-          test "$failed" -eq 0
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: ost43-combined-native-native
-          path: |
-            build/qa/ost43-combined-native/
-            build/qa/a03-v1/
-            build/qa/ost43-campaign-routes/
-          if-no-files-found: error
-          retention-days: 30
-
-          cat "$out/suite-results.tsv"
-          test "$count" -eq 18
-          test "$failed" -eq 0
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: ost43-combined-native-native
+          name: ost43-combined-native
           path: |
             build/qa/ost43-combined-native/
             build/qa/a03-v1/
