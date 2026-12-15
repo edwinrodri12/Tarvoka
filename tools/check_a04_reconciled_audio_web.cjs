@@ -88,16 +88,18 @@ function checkNativeTrace(r){
     const id=k.started.playback.playback_id;
     assert.equal(id,previous.playback.playback_id+1);
     assert.equal(k.started.playback.action,kind);assert.equal(k.started.playback.playing,true);
-    assert(k.started.playback.progress>=threshold);
+    const guard={kind,id,actor:k.started.actor,threshold};
+    assert(activePauseWindow(k.started,guard),'start outside active pause window');
     assert.equal(k.started.playback.last,'start:'+kind);
     assert.equal(active.after.playback.playback_id,id);
     assert.equal(active.after.playback.action,kind);
     assert.equal(active.after.playback.playing,true);
     assert.equal(active.after.actor,k.started.actor);
     assert(active.after.playback.progress>=k.started.playback.progress);
+    assert(activePauseWindow(active.after,guard),'audio capture exhausted active pause window');
     assert.equal(k.held.playback.playback_id,id);
     assert.equal(k.held.playback.action,kind);assert.equal(k.held.playback.last,'pause');
-    assert(k.held.playback.progress>=active.after.playback.progress);
+    assert(k.held.playback.progress>=active.after.playback.progress&&k.held.playback.progress<.97,'invalid paused active interval');
     quiet(kind+'-paused',k.held);
     let held=k.held;
     if(kind==='move'){
@@ -176,6 +178,9 @@ function traceSelfTest(){
     r=>r.native.move.lod.actor=r.native.move.held.actor,
     r=>r.native.attack.started.playback.last='resume',
     r=>r.nativeWindows['attack-active'].after.playback.playback_id++,
+    r=>r.nativeWindows['attack-active'].after.playback.progress=.91,
+    r=>r.native.impact.held.playback.progress=.98,
+    r=>r.native.attack.started.playback.progress=.91,
     r=>r.native.impact.completed.playback.completed_id--,
     r=>r.nativeWindows['wreck-active'].after.playback.damage=0,
     r=>r.nativeWindows['repair-idle'].after.playback.playing=true,
