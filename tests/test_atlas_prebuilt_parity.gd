@@ -27,7 +27,26 @@ func _run() -> void:
         return
     actual.convert(Image.FORMAT_RGBA8)
     expected.convert(Image.FORMAT_RGBA8)
-    if not check(actual.get_size()==expected.get_size() and actual.get_data()==expected.get_data(),"Prebuilt atlas pixels differ from source raster"):
+    # Prove the generated file independently of editor import. The importer
+    # may fill RGB at transparent borders to prevent filtering halos.
+    var raw: Image=Image.load_from_file(Atlas.PREBUILT)
+    if not check(raw!=null and not raw.is_empty(),"Raw generated atlas required"):
+        return
+    raw.convert(Image.FORMAT_RGBA8)
+    if not check(raw.get_size()==expected.get_size() and raw.get_data()==expected.get_data(),"Prebuilt atlas pixels differ from source raster (raw PNG)"):
+        return
+    var config:=ConfigFile.new()
+    if not check(config.load(Atlas.PREBUILT+".import")==OK,"Atlas import settings required"):
+        return
+    var alpha_border: Variant=config.get_value("params","process/fix_alpha_border",null)
+    if not check(alpha_border is bool,"Explicit atlas alpha border setting required"):
+        return
+    # No tolerance or masking: model only the declared Godot import transform.
+    # Any other transformation or stale imported texture must fail byte parity.
+    if alpha_border:
+        expected.fix_alpha_edges()
+    print("ATLAS import alpha_border=%s raw=%s expected=%s imported=%s" % [str(alpha_border),raw.get_data().hex_encode().substr(0,32),str(expected.get_size()),str(actual.get_size())])
+    if not check(actual.get_size()==expected.get_size() and actual.get_data()==expected.get_data(),"Prebuilt atlas pixels differ from source raster (configured import)"):
         return
     var file:=FileAccess.open("res://assets/generated/tarvoka_units_32x4.json",FileAccess.READ)
     if not check(file!=null,"Atlas manifest required"):
@@ -54,5 +73,5 @@ func _run() -> void:
                 return
     if not check(seen.size()==128 and Atlas.frame_texture("invalid","idle")==null and Atlas.frame_texture("line","invalid")==null,"Atlas frame coverage and invalid roles"):
         return
-    print("PASS imported prebuilt atlas matches all 128 source frames and manifest regions exactly")
+    print("PASS raw atlas and configured import match all 128 source frames and manifest regions exactly")
     quit(0)

@@ -16,7 +16,7 @@ jobs:
       - name: Verify exact source and install Godot 4.3
         run: |
           set -euo pipefail
-          test "$(git hash-object tests/test_atlas_prebuilt_parity.gd)" = ccfde2d76a9e7bbc3d5a50140244501a42b998ee
+          test "$(git hash-object tests/test_atlas_prebuilt_parity.gd)" = 4a84f654a1b3a67a5b104826bcb239eccc3921c2
           test "$(git hash-object scripts/ui/UnitSpriteAtlas.gd)" = 4a476b9e2c36409543aab8ce413303bbbac9b573
           git diff --name-only ad67ff1a3e2c00b84b7cc4475ad4e30f6f3b67cb HEAD | sort > "$RUNNER_TEMP/paths"
           printf '%s\n' .github/workflows/atlas-prebuilt-parity.yml tests/test_atlas_prebuilt_parity.gd | sort | cmp - "$RUNNER_TEMP/paths"
@@ -46,7 +46,10 @@ jobs:
           import_project initial-import
           timeout 120 "$engine" --headless --path . --script res://tools/export_unit_atlas.gd | tee "$d/export.log"
           import_project corrected-import
-          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 120 --require-receipt "$t" 'PASS imported prebuilt atlas matches all 128 source frames and manifest regions exactly' "$t" | tee "$d/positive.log"
+          cp "$raster" "$d/corrected.png"
+          cp "$manifest" "$d/manifest.json"
+          cp "$raster.import" "$d/corrected.png.import"
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 120 --require-receipt "$t" 'PASS raw atlas and configured import match all 128 source frames and manifest regions exactly' "$t" | tee "$d/positive.log"
           cp "$raster" "$d/corrected.png"
           cp "$manifest" "$d/manifest.json"
           trap 'git restore --source=HEAD --worktree -- scripts/ui/UnitSpriteAtlas.gd' EXIT
@@ -66,7 +69,7 @@ jobs:
           cp "$d/corrected.png" "$raster"
           cp "$d/manifest.json" "$manifest"
           import_project restored-import
-          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 120 --require-receipt "$t" 'PASS imported prebuilt atlas matches all 128 source frames and manifest regions exactly' "$t" | tee "$d/restored.log"
+          python3 tools/run_isolated_godot_qa.py --godot "$engine" --timeout 120 --require-receipt "$t" 'PASS raw atlas and configured import match all 128 source frames and manifest regions exactly' "$t" | tee "$d/restored.log"
           sha256sum "$d"/{corrected.png,stale.png,manifest.json} > "$d/asset.sha256"
           git diff --exit-code
       - uses: actions/upload-artifact@v4
