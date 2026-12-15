@@ -6,15 +6,36 @@ const Drafts = preload("res://scripts/online/CommunityMapDraftStoreV1.gd")
 const STATES := ["pending","approved","rejected","withdrawn","revoked"]
 const PAGE := 16
 const MAX_ITEMS := 256
-var _pages: Dictionary={"catalogue":[],"own":[]}
-var _cursors: Dictionary={"catalogue":null,"own":null}
-var _loaded: Dictionary={"catalogue":false,"own":false}
+var _pages: Dictionary={"catalogue":[],"own":[],"search":[]}
+var _cursors: Dictionary={"catalogue":null,"own":null,"search":null}
+var _search_context: Dictionary={}
+var _loaded: Dictionary={"catalogue":false,"own":false,"search":false}
 
 func reset() -> void:
-    for kind in ["catalogue","own"]:
+    _search_context={}
+    for kind in ["catalogue","own","search"]:
         _pages[kind]=[]
         _cursors[kind]=null
         _loaded[kind]=false
+
+func search_context() -> Dictionary:
+    return _search_context.duplicate(true)
+
+func request_search(query: String,width: int,more: bool=false) -> Dictionary:
+    if more and (_search_context!={"query":query,"width":width} or request_page("search",true).is_empty()): return {}
+    var data: Dictionary={"query":query,"width":width,"after":_cursors["search"] if more else null}
+    return data if not Protocol.build("workshop_search",data).is_empty() else {}
+
+func accept_search(context: Dictionary,reply: Dictionary) -> bool:
+    if Protocol.build("workshop_search",context).is_empty(): return false
+    var expected: Dictionary={"query":context["query"],"width":context["width"]}
+    if context["after"]!=null and expected!=_search_context: return false
+    if not reply.get("items") is Array: return false
+    for item in reply["items"]:
+        if not item is Dictionary or (context["width"]!=0 and item.get("width")!=context["width"]): return false
+    if not accept_page("search",{"after":context["after"]},reply): return false
+    _search_context=expected
+    return true
 
 func items(kind: String) -> Array:
     return _pages.get(kind,[]).duplicate(true)
@@ -55,6 +76,7 @@ func accept_page(kind: String, context: Dictionary, reply: Dictionary) -> bool:
     _pages[kind]=merged
     _cursors[kind]=cursor
     _loaded[kind]=true
+    if kind=="catalogue": _search_context={}
     return true
 
 static func valid_receipt(operation: String, context: Dictionary, reply: Dictionary) -> bool:
