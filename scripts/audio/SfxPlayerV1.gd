@@ -203,7 +203,7 @@ func play_cue(cue: String, gain: float=-12.0, seconds: float=0.0) -> Dictionary:
 # Godot 4.3 emits tree_exiting before clearing inside_tree. A later
 # synchronous listener must not restart the very slot being retired.
 func _retire_child(voice: AudioStreamPlayer) -> void:
-    if is_instance_valid(voice):
+    if is_instance_valid(voice) and voice.get_parent()==self:
         voice.set_meta(RETIRING_META,true)
         _retire_voice(voice)
 
@@ -215,7 +215,9 @@ func _activate_child(voice: AudioStreamPlayer) -> void:
 # The bank retains its bounded shared cache; idle slots need no extra refs.
 # Preserve the generation token so an old handle cannot retire a reused slot.
 func _retire_voice(voice: AudioStreamPlayer) -> void:
-    if not is_instance_valid(voice):
+    # The original tree exit already released our reservation. If a child
+    # was transferred, its new owner alone may stop or release its stream.
+    if not is_instance_valid(voice) or voice.get_parent()!=self:
         return
     voice.stop()
     if voice.stream!=null:
