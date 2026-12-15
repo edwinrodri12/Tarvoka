@@ -58,7 +58,7 @@ class BundleTests(unittest.TestCase):
             inspect_bundle(self.bundle([(GODOT, elf()), (GODOT, elf()), (CPP, elf())]))
 
     def test_missing_cpp(self):
-        with self.assertRaisesRegex(ValueError, "C\+\+"):
+        with self.assertRaisesRegex(ValueError, r"C\+\+"):
             inspect_bundle(self.bundle([(GODOT, elf())]))
 
     def test_wrong_abi(self):
