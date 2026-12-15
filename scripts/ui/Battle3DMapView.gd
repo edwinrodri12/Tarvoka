@@ -1486,6 +1486,10 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     show()
     move_to_front()
     preview.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+    # Native sessions prepared while hidden must synchronize before the
+    # first live pick or radar footprint, not on a later process tick.
+    _sync_viewport_size()
+    _sync_3d_radar_footprint()
     if _engineer_index_enabled:
         _engineer_index.attach(_scene)
     return true
