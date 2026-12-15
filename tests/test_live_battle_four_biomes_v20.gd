@@ -29,6 +29,11 @@ func _check_native_presence_and_resolution() -> void:
     for invalid in [Vector2.ZERO,Vector2(-1,720),Vector2(720,-1),Vector2(NAN,720),Vector2(720,INF)]:
         assert(Framebuffer.fit_pixels(invalid)==Vector2i(2,2))
     assert(Framebuffer.fit_pixels(Vector2(1520,720),Vector2i(0,1440))==Vector2i(2,2))
+    for invalid in [Vector2.ZERO,Vector2(1,720),Vector2(1280,1),Vector2(NAN,720),Vector2(720,INF)]:
+        assert(not Framebuffer.valid_logical_extent(invalid))
+        assert(BattleView.tactical_render_shrink(invalid,true)==1)
+    assert(Framebuffer.valid_logical_extent(Vector2(2,2)))
+    assert(not Framebuffer.projection_ready(null,null,null))
     assert(BattleView.tactical_render_shrink(Vector2(1280,720))==1)
     assert(BattleView.tactical_render_shrink(Vector2(1280,720),true)==2)
     assert(BattleView.tactical_render_shrink(Vector2(2560,1600))==2)
@@ -317,6 +322,61 @@ func _check_focus_lost(viewer: Control) -> void:
     viewer._on_viewport_input(touch)
     assert(board.state==before and board.selected_id==selected and board.pending_order==quote)
 
+func _check_camera_input_guard(viewer: Control) -> void:
+    var board: Control = viewer._live_board
+    var state: Dictionary = board.state.duplicate(true)
+    var selected: String = board.selected_id
+    var quote: Dictionary = board.pending_order.duplicate(true)
+    var focus: Vector3 = viewer._look_at
+    var zoom: float = viewer._camera_size
+    var yaw: float = viewer._yaw
+    var point: Vector2 = viewer.holder.size*0.5
+    var initial_pick: Vector2i = viewer.pick_from_preview(point)
+    assert(Framebuffer.projection_ready(viewer.holder,viewer.preview,viewer.camera))
+    for factor in [NAN,INF,-1.0,0.0]:
+        viewer._zoom_anchored(factor,point)
+    viewer._zoom_anchored(0.8,Vector2(NAN,point.y))
+    viewer._pan_between(point,Vector2(INF,point.y))
+    var wheel := InputEventMouseButton.new()
+    wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+    wheel.position = point
+    wheel.pressed = true
+    wheel.canceled = true
+    viewer._on_viewport_input(wheel)
+    assert(viewer._look_at==focus and viewer._camera_size==zoom and viewer._yaw==yaw)
+    # Camera ownership may temporarily change during render-target reparenting.
+    var touch := InputEventScreenTouch.new()
+    touch.index = 0
+    touch.position = point
+    touch.pressed = true
+    viewer._on_viewport_input(touch)
+    assert(viewer._touch_points.size()==1)
+    var substitute := Camera3D.new()
+    viewer.preview.add_child(substitute)
+    substitute.make_current()
+    assert(not Framebuffer.projection_ready(viewer.holder,viewer.preview,viewer.camera))
+    assert(viewer.pick_from_preview(point)==Vector2i(-1,-1))
+    viewer._zoom_anchored(0.8,point)
+    viewer._pan_between(point,point+Vector2(50,0))
+    touch.pressed = false
+    viewer._on_viewport_input(touch)
+    assert(viewer._touch_points.is_empty())
+    viewer.camera.make_current()
+    substitute.free()
+    assert(Framebuffer.projection_ready(viewer.holder,viewer.preview,viewer.camera))
+    assert(viewer.pick_from_preview(point)==initial_pick)
+    # Model a size callback arriving after the press, before the release.
+    touch.pressed = true
+    viewer._on_viewport_input(touch)
+    assert(viewer._touch_points.size()==1)
+    viewer._last_input_extent=Vector2.ZERO
+    viewer._sync_viewport_size()
+    touch.pressed = false
+    viewer._on_viewport_input(touch)
+    assert(viewer._touch_points.is_empty())
+    assert(viewer._look_at==focus and viewer._camera_size==zoom and viewer._yaw==yaw)
+    assert(board.state==state and board.selected_id==selected and board.pending_order==quote)
+
 func _check_physical_framebuffer() -> void:
     # Independent measurement against the window's real pixel size. The
     # previous assertion used the same helper for actual AND expected,
@@ -371,6 +431,17 @@ func _check_physical_framebuffer() -> void:
     assert(renderer.surface.position.is_equal_approx(holder.position))
     assert(renderer.surface.size.is_equal_approx(holder.size))
     assert(target.size==Framebuffer.fit_pixels(Vector2(actual)*0.5))
+    # Keep the valid texture AND its display rectangle when a layout
+    # becomes too small during an Android surface transition.
+    var stable_target: Vector2i = target.size
+    var stable_size: Vector2 = renderer.surface.size
+    var stable_position: Vector2 = renderer.surface.position
+    holder.size = Vector2.ONE
+    holder.position = Vector2.ZERO
+    renderer.sync(holder,target)
+    assert(not Framebuffer.projection_ready(holder,target,physical_camera))
+    assert(target.size==stable_target and renderer.surface.size==stable_size)
+    assert(renderer.surface.position==stable_position)
     holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     await process_frame
     renderer.sync(holder,target)
@@ -506,6 +577,7 @@ func _run() -> void:
     var quality_state: Dictionary = board.state.duplicate(true)
     _check_outside_picks(viewer)
     _check_focus_lost(viewer)
+    _check_camera_input_guard(viewer)
     var focus_before: Vector3 = viewer._look_at
     var zoom_before: float = viewer._camera_size
     # Stage an external order only in its originating view. The profile
@@ -522,6 +594,7 @@ func _run() -> void:
     assert(viewer.visible and not viewer._native_framebuffer.active)
     assert(viewer.preview.get_parent()==viewer.holder)
     _check_outside_picks(viewer)
+    _check_camera_input_guard(viewer)
     assert(board.state==quality_state and viewer._look_at==focus_before and viewer._camera_size==zoom_before)
     board.set_battery_saver(false)
     viewer.sync_live_battle(hash(["quality-profile-test",board.state]))
