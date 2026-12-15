@@ -2,6 +2,7 @@ extends Control
 class_name TarvokaChapter02Screen
 
 const RadioLog = preload("res://scripts/ui/CampaignRadioLog.gd")
+const CheckpointReview = preload("res://scripts/ui/CampaignCheckpointReview.gd")
 const Mission = preload("res://scripts/core/CampaignReconMission.gd")
 const Store = preload("res://scripts/core/CampaignReconStore.gd")
 const Access = preload("res://scripts/core/CampaignAccess.gd")
@@ -37,6 +38,7 @@ var end_button: Button
 var extract_button: Button
 var restart_button: Button
 var restart_dialog: ConfirmationDialog
+var recovery_dialog: CheckpointReview
 var action_footer: VBoxContainer
 var sidebar_scroll: ScrollContainer
 
@@ -132,15 +134,14 @@ func _ready() -> void:
     restart_dialog.dialog_text = "Se reemplazará solo el checkpoint de C02. El capítulo 01 y las partidas libres no se modificarán."
     restart_dialog.confirmed.connect(_restart_confirmed)
     add_child(restart_dialog)
+    recovery_dialog = CheckpointReview.new()
+    recovery_dialog.confirmed.connect(_replace_unreadable_checkpoint)
+    recovery_dialog.canceled.connect(_cancel_recovery)
+    add_child(recovery_dialog)
     get_viewport().size_changed.connect(_layout)
     _layout()
     report = Store.load_report(checkpoint_path)
-    if not report["state"].is_empty():
-        begin_button.text = "REVISAR MISIÓN" if report["state"]["status"] != "active" else "REANUDAR RECONOCIMIENTO"
-        notice_label.text = "Copia anterior recuperada; reanuda para continuar." if report["recovered"] else "Checkpoint disponible. Nada se modifica hasta confirmar."
-    elif report["exists"]:
-        begin_button.text = "INICIAR DE NUEVO"
-        notice_label.text = "No se pudo recuperar el checkpoint. Iniciar de nuevo lo reemplazará."
+    _present_checkpoint()
     _refresh()
 
 func _label(parent: Node, value: String, font_size: int) -> Label:
@@ -171,19 +172,52 @@ func _layout() -> void:
 func _allowed() -> bool:
     return Access.can_start_c02(c01_path,checkpoint_path,archive_path,completion_path)
 
+func _present_checkpoint() -> void:
+    CheckpointReview.present(report,begin_button,notice_label,"INICIAR RECONOCIMIENTO","REANUDAR RECONOCIMIENTO","REVISAR MISIÓN")
+
+func _checkpoint_unchanged() -> bool:
+    var current: Dictionary = Store.load_report(checkpoint_path)
+    if current == report:
+        return true
+    report = current
+    _present_checkpoint()
+    notice_label.text = "El guardado cambió. Revisa la opción disponible antes de continuar.\n"+notice_label.text
+    _refresh()
+    return false
+
 func _begin() -> void:
-    if not mission.is_empty() or not _allowed():
+    if not mission.is_empty() or not _allowed() or recovery_dialog.pending:
         return
-    report = Store.load_report(checkpoint_path)
+    if not _checkpoint_unchanged():
+        return
     if not report["state"].is_empty():
         mission = report["state"]
         notice_label.text = "Copia anterior recuperada." if report["recovered"] else "Misión reanudada."
         _restore_dialogue()
         _refresh()
+    elif report.get("exists",false):
+        recovery_dialog.request()
     else:
         _new_mission()
 
-func _new_mission() -> void:
+func _cancel_recovery() -> void:
+    if recovery_dialog.consume():
+        notice_label.text = "Inicio cancelado. El guardado no se ha modificado."
+
+func _replace_unreadable_checkpoint() -> void:
+    if not recovery_dialog.consume():
+        return
+    if not mission.is_empty() or not _allowed() or not _checkpoint_unchanged():
+        return
+    if report["state"].is_empty() and report.get("exists",false):
+        _new_mission(true)
+
+func _new_mission(replace_unreadable: bool = false) -> void:
+    if mission.is_empty():
+        if not _allowed() or not _checkpoint_unchanged():
+            return
+        if not report["state"].is_empty() or (report.get("exists",false) and not replace_unreadable):
+            return
     if not _allowed():
         return
     if Mission.available_unlocks(mission) == ["G03"]:
@@ -195,6 +229,7 @@ func _new_mission() -> void:
         notice_label.text = "No se pudo guardar el inicio. Vuelve a intentarlo."
         return
     mission = fresh
+    recovery_dialog.pending = false
     radio_history.reset()
     selected = ""
     pending = Vector2i(-1,-1)
