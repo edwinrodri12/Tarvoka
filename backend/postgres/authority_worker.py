@@ -193,3 +193,9 @@ class PostgresStore:
 
     def list_match_history(self, actor, after=None):
         return self._call("SELECT tarvoka_online.list_match_history(%s::uuid,%s::uuid)", (actor, after))
+
+    def ranked_view(self, actor, ruleset):
+        return self._call("SELECT tarvoka_online.ranked_view(%s::uuid,%s)", (actor,ruleset))
+
+    def ranked_consent(self, actor, ruleset, season, opted_in):
+        return self._call("SELECT tarvoka_online.ranked_consent(%s::uuid,%s,%s,%s::boolean)", (actor,ruleset,season,opted_in))
