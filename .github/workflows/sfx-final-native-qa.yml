@@ -38,6 +38,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/joint-audio-preflight"
           test "$(git -C qa-runtime-source rev-parse HEAD)" = b24eb0e40f66b810c2daa3097f48065a61953655
           test "$(git -C qa-original-transport rev-parse HEAD)" = 58dd04aebe4a9a7d33b2ce617326a4168139d227
+          bash -n tools/qa/run_sfx_ost43_joint_qa.sh
           python3 tools/qa/test_run_sfx_ost43_joint_qa.py 2>&1 | tee "$RUNNER_TEMP/joint-audio-preflight/harness.log"
           python3 tools/qa/test_sfx_final_native_inventory.py qa-runtime-source 2>&1 | tee "$RUNNER_TEMP/joint-audio-preflight/final-inventory.log"
           python3 qa-runtime-source/tools/test_audit_sfx_pack.py 2>&1 | tee "$RUNNER_TEMP/joint-audio-preflight/pack-audit-test.log"
