@@ -75,8 +75,8 @@ def archive_names(archive):
     names = archive.namelist()
     need(len(names)==len(set(names)), 'Duplicate archive entry')
     for name in names:
-        parts = name.rstrip('/').split('/')
-        need('\\\\' not in name and not any(p in ('','.','..') for p in parts),
+        parts = (name[:-1] if name.endswith('/') else name).split('/')
+        need(chr(92) not in name and not any(p in ('','.','..') for p in parts),
              'Noncanonical archive entry: '+name)
     return names
 
