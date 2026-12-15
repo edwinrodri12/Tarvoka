@@ -52,6 +52,12 @@ def verify_pcm_reference(manifest, reference):
     total = sum(row["bytes"] for row in rows.values())
     require(manifest.get("count") == reference.get("count") == len(rows) and manifest.get("pcm_bytes") == reference.get("pcm_bytes") == total, "PCM reference totals differ")
     require(manifest.get("loops") == loops, "PCM loop total differs")
+    if "loop_cues" in reference:
+        expected = reference["loop_cues"]
+        require(type(expected) is list and all(type(name) is str for name in expected), "invalid reference loop inventory")
+        require(expected == sorted(set(expected)) and set(expected).issubset(rows), "invalid reference loop inventory")
+        actual = sorted(name for name, row in cues.items() if row["loop"])
+        require(actual == expected, "PCM loop identities differ from certified reference")
     digest = hashlib.sha256(json.dumps(rows, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
     require(digest == reference.get("identity_sha256"), "packaged PCM differs from certified reference")
     return digest

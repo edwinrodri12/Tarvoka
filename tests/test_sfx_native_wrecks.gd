@@ -9,6 +9,8 @@ const A08=preload("res://scripts/ui/A08BomberV1.gd")
 const Terrain=preload("res://scripts/ui/BattleTerrain3D.gd")
 const Motion=preload("res://scripts/ui/M03BattleMotionV1.gd")
 const Patrol=preload("res://scripts/ui/PatrolBattleActionsV1.gd")
+const Retirement=preload("res://tests/helpers/NativePlaybackRetirement.gd")
+var retirement:=Retirement.new()
 var failures:=0
 var cues: Array[String]=[]
 var audio: Node
@@ -37,11 +39,26 @@ func actor(model:Node3D,role:String,id:String,s:Node3D)->void:
     s.add_child(model)
 func defeat(id:String,role:String)->Dictionary:
     return {"units":[{"id":id,"role":role,"hp":0,"pos":Vector2i(2,2),"faction":1}]}
+func _remember_active_playbacks()->void:
+    if not is_instance_valid(audio):return
+    retirement.remember(audio._weather,str(audio.get("_environment_cue")))
+    for voice in audio._voices:
+        if is_instance_valid(voice):retirement.remember(voice,str(voice.get_meta("cue","effect")))
+
+func _on_actual_start(_cue:String)->void:
+    _remember_active_playbacks()
+
+func _settle_native_playbacks(label:String)->void:
+    var pending:Array[String]=await retirement.drain(self,2000)
+    check(pending.is_empty(),"native playback retirement "+label+": "+str(pending))
+    check(Mixer.managed_voice_count()==0,"native mixer reservations released "+label)
+
 func _run()->void:
     audio=Player.new()
     root.add_child(audio)
     audio.set_process(false)
     audio.connect("cue_requested",func(cue:String):cues.append(cue))
+    audio.cue_started.connect(_on_actual_start)
     owner=Control.new()
     root.add_child(owner)
     var s:=sea()
@@ -264,19 +281,30 @@ func _run()->void:
     check(cues.is_empty(),"A08 no delayed fire or impact after visibility loss")
     air_scene.free()
     cues.clear()
+    _remember_active_playbacks()
+    audio.stop_all()
+    await _settle_native_playbacks("confirmed wrecks")
     _check_surviving_naval_fire()
+    _remember_active_playbacks()
+    audio.stop_all()
+    await _settle_native_playbacks("naval fire")
     _check_finite_voice_lifetime()
     _check_muted_bus_lifecycle()
     _check_native_pause_resume()
     _check_muted_pending_generation()
     _check_shared_naval_studio_poses()
+    _remember_active_playbacks()
     audio.stop_all()
-    await create_timer(0.35,true,false,true).timeout
+    await _settle_native_playbacks("lifecycle contracts")
+    audio.cue_started.disconnect(_on_actual_start)
     audio.queue_free()
     owner.queue_free()
     await process_frame
     await process_frame
     check(not is_instance_valid(audio) and not is_instance_valid(owner),"wreck suite audio scope released")
+    await _settle_native_playbacks("owner deletion")
+    check(retirement.observed>0 and retirement.observed==retirement.released,"every observed native wreck playback retired")
+    print("WRECK_NATIVE_RETIREMENT observed=",retirement.observed," released=",retirement.released)
     print("SFX native wrecks: failures=%d"%failures)
     quit(1 if failures else 0)
 
@@ -389,9 +417,11 @@ func _check_muted_bus_lifecycle() -> void:
     check(audio.play_cue("rifle").is_empty(),"muted SFX does not allocate a voice")
     check(cues==["rifle"] and actual.is_empty(),"muted request diagnostic not actual playback")
     audio.set_weather("clear",true,"temperate")
+    _remember_active_playbacks()
     check(audio._weather.playing,"independent unmuted ambience still plays")
     AudioServer.set_bus_mute(env,true)
     audio._process(0.1)
+    _remember_active_playbacks()
     check(not audio._weather.playing and audio._weather.stream==null,"muted ambience releases stream")
     check(audio.scope_epoch()==epoch,"environment mute preserves combat receipt epoch")
     AudioServer.set_bus_mute(fx,false)
@@ -401,12 +431,15 @@ func _check_muted_bus_lifecycle() -> void:
         var voice: AudioStreamPlayer=audio.get("_voices")[resumed["index"]]
         AudioServer.set_bus_mute(fx,true)
         audio._process(0.01)
+        _remember_active_playbacks()
         check(not voice.playing,"muting active effects releases finite voice")
         AudioServer.set_bus_mute(fx,false)
         audio._process(0.01)
+        _remember_active_playbacks()
         check(not voice.playing,"unmute does not resurrect stale effect")
     AudioServer.set_bus_mute(env,false)
     audio.set_weather("clear",true,"temperate")
+    _remember_active_playbacks()
     check(audio._weather.playing,"ambience resumes from same public state")
     check(actual==["engine_wheeled"],"only actual unmuted combat cue reported")
     audio.stop_all()
@@ -416,9 +449,11 @@ func _check_muted_bus_lifecycle() -> void:
     AudioServer.set_bus_mute(fx,true)
     AudioServer.set_bus_mute(env,true)
     audio._process(0.25)
+    _remember_active_playbacks()
     check(audio._warm_queue==["desert_air","pistol"],"both muted buses defer prewarm")
     AudioServer.set_bus_mute(fx,false)
     audio._process(0.25)
+    _remember_active_playbacks()
     check(audio._warm_queue==["desert_air"],"one unmuted prewarm does not synthesize muted ambience")
     audio._warm_queue=original_queue
     audio.prewarm_enabled=original_warm
@@ -437,6 +472,7 @@ func _check_native_pause_resume() -> void:
     AudioServer.set_bus_mute(fx,false)
     AudioServer.set_bus_mute(env,false)
     audio.set_weather("rain",true,"coastal")
+    _remember_active_playbacks()
     var owned: Dictionary=audio.play_cue("fire_loop",-30.0,-1.0)
     audio.enqueue("explosion_heavy",0.5)
     check(not owned.is_empty() and audio._weather.playing and audio._pending.size()==1,"actual playback and delayed event before pause")
@@ -450,6 +486,7 @@ func _check_native_pause_resume() -> void:
     audio.play_cue("rifle")
     audio.enqueue("explosion_light",0.0)
     audio._process(5.0)
+    _remember_active_playbacks()
     check(cues.is_empty() and audio._pending.is_empty(),"suspended mixer rejects new audio")
     var suspended: int=audio.scope_epoch()
     audio.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
@@ -458,6 +495,7 @@ func _check_native_pause_resume() -> void:
     audio.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
     check(audio.scope_epoch()==resumed_epoch,"duplicate resume does not reset active scope")
     audio.set_weather("rain",true,"coastal")
+    _remember_active_playbacks()
     check(audio._weather.playing and cues.is_empty(),"resume restores only current public ambience")
     var fresh: Dictionary=audio.play_cue("engine_wheeled",-20.0,0.32)
     check(not fresh.is_empty(),"fresh active movement after resume")
@@ -484,10 +522,12 @@ func _check_muted_pending_generation() -> void:
     AudioServer.set_bus_mute(fx,true)
     audio.enqueue("body_fall",0.4)
     audio._process(0.1)
+    _remember_active_playbacks()
     check(audio._pending.size()==1 and audio._pending[0]["cue"]=="thunder","mute purges only its deferred group")
     AudioServer.set_bus_mute(fx,false)
     cues.clear()
     audio._process(0.5)
+    _remember_active_playbacks()
     check(cues==["thunder"],"unmute cannot replay discarded impacts")
     check(audio.scope_epoch()==epoch,"mute does not reset public receipt epoch")
     audio.stop_all()
@@ -503,6 +543,7 @@ func _check_muted_pending_generation() -> void:
     check(audio._pending.size()==1 and audio._pending[0]["cue"]=="rifle","stale destruction removed before fresh admission")
     cues.clear()
     audio._process(0.6)
+    _remember_active_playbacks()
     check(cues==["rifle"],"only fresh effect after quick mute/unmute")
     audio.stop_all()
     AudioServer.set_bus_mute(fx,false)

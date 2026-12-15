@@ -145,7 +145,9 @@ static func _hero_tire_mesh(source:ArrayMesh,radius:float,width:float)->ArrayMes
     var key:String="tire_uv:"+str([radius,width])
     var cached:=_meshes.get(key) as ArrayMesh
     if cached!=null:return cached
-    var arrays:Array=source.surface_get_arrays(0)
+    # Use the same unencoded SurfaceTool vertices/normals as the plain
+    # wheel. Repacking decoded ArrayMesh normals can alter packed values.
+    var arrays:Array=_loft_surface(_wheel_stations(radius,width),12,1.0,0).commit_to_arrays()
     var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
     var indices:PackedInt32Array=arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX]!=null else PackedInt32Array()
     if not indices.is_empty() or vertices.is_empty() or vertices.size()%3!=0:
@@ -293,12 +295,9 @@ static func _face(st:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,outward:Vector3)-
         _vertex(st,b)
         _vertex(st,c)
 
-static func _loft(stations:Array[Vector4],sides:int,power:float=0.75,cavity:int=0)->ArrayMesh:
+static func _loft_surface(stations:Array[Vector4],sides:int,power:float,cavity:int)->SurfaceTool:
     # Cavity=number of aft inner rings: outer wall, end lip and interior wall
     # are one closed solid; its rear cargo opening is not a missing face.
-    var key:String="loft:"+str(stations)+":"+str([sides,power,cavity])
-    var cached:=_meshes.get(key) as ArrayMesh
-    if cached!=null:return cached
     var rings:Array[PackedVector3Array]=[]
     for s in stations:rings.append(_ring(s.x,s.y,s.z,s.w,sides,power))
     var st:=SurfaceTool.new()
@@ -326,7 +325,13 @@ static func _loft(stations:Array[Vector4],sides:int,power:float=0.75,cavity:int=
         if cavity>0 and end>0:outward=Vector3.BACK
         for j in range(sides):_face(st,center,r[j],r[(j+1)%sides],outward)
     st.generate_normals()
-    var mesh:ArrayMesh=st.commit()
+    return st
+
+static func _loft(stations:Array[Vector4],sides:int,power:float=0.75,cavity:int=0)->ArrayMesh:
+    var key:String="loft:"+str(stations)+":"+str([sides,power,cavity])
+    var cached:=_meshes.get(key) as ArrayMesh
+    if cached!=null:return cached
+    var mesh:ArrayMesh=_loft_surface(stations,sides,power,cavity).commit()
     _meshes[key]=mesh
     return mesh
 
@@ -420,18 +425,21 @@ static func _engine_port(body:Node3D,label:String,pos:Vector3,front:bool,steel:S
     ],ring_sides,1.0,2),steel)
     _cyl(port,"Recess",0.078,0.006,Vector3(0,0,0.012),trim,ring_sides,Vector3(90,0,0))
 
-static func _wheel(body:Node3D,label:String,radius:float,width:float,pos:Vector3,rubber:StandardMaterial3D,lod:int,sides:int)->void:
-    if lod==6:
-        _cyl(body,label,radius,width,pos,rubber,sides,Vector3(0,0,90))
-        return
+static func _wheel_stations(radius:float,width:float)->Array[Vector4]:
     var half:float=width*0.5
-    var ring_sides:int=8 if lod==8 else 12
-    var profile:=_loft([
+    return [
         Vector4(-half,0.0,radius*0.83,radius*0.83),
         Vector4(-half*0.70,0.0,radius,radius),
         Vector4(half*0.70,0.0,radius,radius),
         Vector4(half,0.0,radius*0.83,radius*0.83)
-    ],ring_sides,1.0)
+    ]
+
+static func _wheel(body:Node3D,label:String,radius:float,width:float,pos:Vector3,rubber:StandardMaterial3D,lod:int,sides:int)->void:
+    if lod==6:
+        _cyl(body,label,radius,width,pos,rubber,sides,Vector3(0,0,90))
+        return
+    var ring_sides:int=8 if lod==8 else 12
+    var profile:=_loft(_wheel_stations(radius,width),ring_sides,1.0)
     if lod==13:profile=_hero_tire_mesh(profile,radius,width)
     _part(body,label,profile,rubber,pos,Vector3(0,90,0))
 

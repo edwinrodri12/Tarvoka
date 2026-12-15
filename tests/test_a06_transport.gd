@@ -308,7 +308,18 @@ func tire_finish_contract(actor:Node3D,lod:int)->void:
         check(wheel.mesh.get_faces()==plain.get_faces(),"exact unchanged tire triangle stream")
         var source:Array=plain.surface_get_arrays(0)
         var actual:Array=wheel.mesh.surface_get_arrays(0)
-        check(source[Mesh.ARRAY_VERTEX]==actual[Mesh.ARRAY_VERTEX] and source[Mesh.ARRAY_NORMAL]==actual[Mesh.ARRAY_NORMAL],"exact tire positions and normals")
+        check(source[Mesh.ARRAY_VERTEX]==actual[Mesh.ARRAY_VERTEX],"exact tire positions "+label)
+        var expected_normals:PackedVector3Array=source[Mesh.ARRAY_NORMAL]
+        var actual_normals:PackedVector3Array=actual[Mesh.ARRAY_NORMAL]
+        check(expected_normals==actual_normals,"exact tire normals "+label)
+        if expected_normals!=actual_normals and expected_normals.size()==actual_normals.size():
+            var mismatches:int=0
+            var max_error:float=0.0
+            for i in range(expected_normals.size()):
+                if expected_normals[i]!=actual_normals[i]:
+                    mismatches+=1
+                    max_error=maxf(max_error,expected_normals[i].distance_to(actual_normals[i]))
+            print("A06_TIRE_NORMAL_DIAGNOSTIC ",label," mismatches=",mismatches," max_error=",max_error)
         var coords:PackedVector2Array=actual[Mesh.ARRAY_TEX_UV]
         var vertices:PackedVector3Array=actual[Mesh.ARRAY_VERTEX]
         check(coords.size()==vertices.size(),"complete tire UV stream")
