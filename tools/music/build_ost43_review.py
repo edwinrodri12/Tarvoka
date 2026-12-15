@@ -16,20 +16,46 @@ PAGE = '''<!doctype html>
 </style>
 <h1>TARVOKA · OST43</h1><p>43 composiciones originales · 66 min 33 s. Revisión artística sin alterar los archivos. Extrae todo el ZIP antes de abrir esta página. No requiere Internet.</p>
 <section><label for="category">Categoría</label><select id="category"><option value="">Todas</option></select><label for="track">Composición</label><select id="track"></select><p id="info"></p><audio id="player" controls preload="none"></audio><div class="controls"><button id="prev">Anterior</button><button id="next">Siguiente</button><button id="seam">Escuchar últimos 5 segundos</button><label><input type="checkbox" id="loop"> Repetir</label></div><label><input type="checkbox" id="gain" checked> Aproximar ganancia musical del juego (sin SFX)</label><p class="small">La prueba de bucle usa la función de repetición del navegador, no el motor de Godot. Algunos navegadores móviles ignoran el volumen programático. Si el audio no se reproduce, usa la lista M3U8 con un reproductor compatible con OGG Vorbis.</p><p id="status" role="status"></p></section>
-<section><h2>Observaciones de escucha</h2><label for="verdict">Resultado</label><select id="verdict"><option value="">Sin revisar</option><option value="aprobado">Aprobado</option><option value="revisar">Revisar</option></select><label for="notes">Notas de la pista</label><textarea id="notes" placeholder="Motivo, instrumentación, fatiga, transición, unión del bucle…"></textarea><div class="controls"><button id="save">Guardar observación en esta sesión</button><button id="export">Exportar observaciones JSON</button></div><p class="small">Las notas son temporales hasta exportarlas. Ninguna aprobación se genera automáticamente.</p></section>
+<section><h2>Observaciones de escucha</h2><label for="verdict">Resultado</label><select id="verdict"><option value="">Sin revisar</option><option value="aprobado">Aprobado</option><option value="revisar">Revisar</option></select><label for="notes">Notas de la pista</label><textarea id="notes" maxlength="4000" placeholder="Motivo, instrumentación, fatiga, transición, unión del bucle…"></textarea><div class="controls"><button id="save">Guardar observación en esta sesión</button><button id="export">Exportar observaciones JSON</button></div><label for="import">Recuperar una sesión exportada</label><input id="import" type="file" accept="application/json,.json"><p id="progress" role="status"></p><p id="review_status" role="status"></p><p class="small">Los cambios se conservan al navegar durante esta sesión. Exporta antes de cerrar; importa el JSON al volver. Una observación no constituye aprobación de publicación.</p></section>
 <script>
 const tracks=__TRACKS__, byId=new Map(tracks.map(t=>[t.id,t])), reviews=new Map();
 const el=id=>document.getElementById(id), player=el('player'), select=el('track'), category=el('category');
+let loadedId='', generation=0;
+// REVIEW_CORE_BEGIN
+function parseReviews(raw, catalog){
+    const data=JSON.parse(raw), keys=(obj,want)=>obj!==null&&typeof obj==='object'&&!Array.isArray(obj)&&Object.keys(obj).sort().join('|')===want;
+    if(!keys(data,'reviews|schema|scope')||data.schema!==1||data.scope!=='manual listening'||!Array.isArray(data.reviews)||data.reviews.length>catalog.size)throw Error('Formato de revisión inválido');
+    const incoming=new Map();
+    for(const row of data.reviews){
+        if(!keys(row,'id|notes|sha256|verdict')||typeof row.id!=='string'||!catalog.has(row.id)||incoming.has(row.id)||row.sha256!==catalog.get(row.id).sha256||!['','aprobado','revisar'].includes(row.verdict)||typeof row.notes!=='string'||Array.from(row.notes).length>4000||row.notes.includes(String.fromCharCode(0)))throw Error('Pista, hash o nota inválidos');
+        incoming.set(row.id,{id:row.id,sha256:row.sha256,verdict:row.verdict,notes:row.notes});
+    }
+    return incoming;
+}
+function mergeReviews(current,incoming){
+    const merged=new Map(current);
+    for(const [id,row] of incoming){
+        const old=merged.get(id);
+        if(old&&(old.verdict!==row.verdict||old.notes!==row.notes))throw Error('Conflicto de observaciones: '+id+'. Exporta la sesión actual antes de sustituirla.');
+        merged.set(id,row);
+    }
+    return merged;
+}
+// REVIEW_CORE_END
+function progress(){let marked=0,flagged=0;for(const r of reviews.values()){if(r.verdict)marked++;if(r.verdict==='revisar')flagged++;}el('progress').textContent=`${marked} de ${tracks.length} pistas con resultado · ${flagged} marcadas para revisar`;}
+function capture(){const t=byId.get(loadedId);if(!t)return;const verdict=el('verdict').value,notes=el('notes').value;if(verdict||notes)reviews.set(t.id,{id:t.id,sha256:t.sha256,verdict,notes});else reviews.delete(t.id);progress();}
 const option=(value,label)=>{const o=document.createElement('option');o.value=value;o.textContent=label;return o};
 for(const c of [...new Set(tracks.map(t=>t.category))])category.append(option(c,c));
 function gain(){const t=byId.get(select.value);if(t)player.volume=el('gain').checked?Math.min(1,10**((t.gain_db-8)/20)):1;}
-function load(){const t=byId.get(select.value);if(!t)return;player.pause();player.src='music/'+t.id+'.ogg';player.loop=t.loop;el('loop').checked=t.loop;gain();el('info').textContent=t.title+' · '+t.context+' · '+Math.round(t.seconds)+' s · '+(t.loop?'Bucle':'Una reproducción');const r=reviews.get(t.id);el('verdict').value=r?.verdict||'';el('notes').value=r?.notes||'';el('status').textContent='';}
+function load(){capture();const t=byId.get(select.value);if(!t)return;loadedId=t.id;generation++;player.pause();player.src='music/'+t.id+'.ogg';player.loop=t.loop;el('loop').checked=t.loop;gain();el('info').textContent=t.title+' · '+t.context+' · '+Math.round(t.seconds)+' s · '+(t.loop?'Bucle':'Una reproducción');const r=reviews.get(t.id);el('verdict').value=r?.verdict||'';el('notes').value=r?.notes||'';el('status').textContent='';progress();}
 function list(){const old=select.value;select.replaceChildren();for(const t of tracks.filter(t=>!category.value||t.category===category.value))select.append(option(t.id,t.title));if([...select.options].some(o=>o.value===old))select.value=old;load();}
 function step(n){select.selectedIndex=(select.selectedIndex+n+select.length)%select.length;load();}
 category.onchange=list;select.onchange=load;el('prev').onclick=()=>step(-1);el('next').onclick=()=>step(1);el('loop').onchange=()=>player.loop=el('loop').checked;el('gain').onchange=gain;
-el('seam').onclick=async()=>{try{if(!Number.isFinite(player.duration)){player.load();await new Promise((ok,bad)=>{player.addEventListener('loadedmetadata',ok,{once:true});player.addEventListener('error',bad,{once:true})});}player.currentTime=Math.max(0,player.duration-5);await player.play();}catch(e){el('status').textContent='No se pudo reproducir. Abre la pista en un reproductor OGG.';}};
+el('seam').onclick=async()=>{const token=generation;try{if(!Number.isFinite(player.duration)){await new Promise((ok,bad)=>{let timer;const finish=(error)=>{clearTimeout(timer);player.removeEventListener('loadedmetadata',ready);player.removeEventListener('error',failed);error?bad(error):ok();};const ready=()=>finish(),failed=()=>finish(Error('audio'));player.addEventListener('loadedmetadata',ready);player.addEventListener('error',failed);timer=setTimeout(failed,10000);player.load();});}if(token!==generation)return;player.currentTime=Math.max(0,player.duration-5);await player.play();}catch(e){if(token===generation)el('status').textContent='No se pudo reproducir. Abre la pista en un reproductor OGG.';}};
 player.onerror=()=>el('status').textContent='El navegador no pudo cargar el OGG. Comprueba que el ZIP está extraído.';
-function save(){const t=byId.get(select.value);if(!t)return;reviews.set(t.id,{id:t.id,sha256:t.sha256,verdict:el('verdict').value,notes:el('notes').value});el('status').textContent='Observación guardada en esta sesión.';}
+function save(){capture();el('review_status').textContent='Observación guardada en esta sesión.';}
+el('verdict').onchange=capture;el('notes').oninput=capture;
+el('import').onchange=async()=>{const input=el('import'),file=input.files[0];if(!file)return;try{if(file.size>512*1024)throw Error('Archivo demasiado grande');const incoming=parseReviews(await file.text(),byId);capture();const merged=mergeReviews(reviews,incoming);reviews.clear();for(const [id,row] of merged)reviews.set(id,row);const r=reviews.get(loadedId);el('verdict').value=r?.verdict||'';el('notes').value=r?.notes||'';progress();el('review_status').textContent='Sesión recuperada sin modificar las aprobaciones documentadas.';}catch(e){el('review_status').textContent=e.message;}finally{input.value='';}};
 el('save').onclick=save;el('export').onclick=()=>{save();const data={schema:1,scope:'manual listening',reviews:[...reviews.values()]};const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)+'\\n'],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='TARVOKA_OST43_observaciones.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};list();
 </script></html>'''
 
