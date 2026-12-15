@@ -33,7 +33,7 @@ $$;
 CREATE FUNCTION tarvoka_online.ranked_queue_context(p_actor uuid,p_ruleset text)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,tarvoka_online AS $$
 DECLARE s tarvoka_online.ranked_seasons%ROWTYPE;
-    t jsonb; digests jsonb;
+    t jsonb; digests jsonb; eligible boolean;
 BEGIN
     IF p_actor IS NULL OR p_ruleset IS NULL THEN RETURN jsonb_build_object('ok',false,'code','invalid_request'); END IF;
     SELECT tarvoka_online.ranked_ticket_json(q) INTO t
@@ -42,10 +42,15 @@ BEGIN
     SELECT * INTO s FROM tarvoka_online.ranked_seasons
       WHERE ruleset=p_ruleset AND enabled AND queue_enabled
         AND statement_timestamp()>=opens_at AND statement_timestamp()<closes_at;
-    IF NOT FOUND THEN RETURN jsonb_build_object('ok',true,'season',NULL,'digests','[]'::jsonb,'ticket',t); END IF;
+    IF NOT FOUND THEN RETURN jsonb_build_object('ok',true,'season',NULL,'digests','[]'::jsonb,'ticket',t,'can_enqueue',false); END IF;
     SELECT coalesce(jsonb_agg(encode(digest,'hex') ORDER BY digest),'[]'::jsonb) INTO digests
       FROM (SELECT digest FROM tarvoka_online.ranked_templates WHERE season=s.id ORDER BY digest LIMIT 128) q;
-    RETURN jsonb_build_object('ok',true,'season',s.id,'digests',digests,'ticket',t);
+    eligible:=EXISTS(SELECT 1 FROM tarvoka_online.ranked_players WHERE season=s.id AND actor=p_actor AND opted_in)
+      AND NOT EXISTS(SELECT 1 FROM tarvoka_online.ranked_tickets WHERE season=s.id AND actor=p_actor AND status='waiting' AND expires_at>statement_timestamp())
+      AND NOT EXISTS(SELECT 1 FROM tarvoka_online.ranked_entries e LEFT JOIN tarvoka_online.ranked_ledger l USING(match_id)
+          WHERE e.season=s.id AND l.match_id IS NULL AND p_actor IN(e.pair_lo,e.pair_hi))
+      AND (SELECT count(*) FROM tarvoka_online.ranked_tickets WHERE actor=p_actor AND created_at>statement_timestamp()-interval '1 day')<16;
+    RETURN jsonb_build_object('ok',true,'season',s.id,'digests',digests,'ticket',t,'can_enqueue',eligible);
 END;
 $$;
 
