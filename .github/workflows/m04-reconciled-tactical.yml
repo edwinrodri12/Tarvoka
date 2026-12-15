@@ -1,0 +1,89 @@
+name: TARVOKA M04 reconciled tactical QA
+on:
+  push:
+    branches: [main]
+    paths: ['scripts/ui/M04*.gd','scripts/ui/Battle3DMapView.gd','scripts/ui/BattleTerrain3D.gd','scripts/ui/A06*.gd','scripts/ui/M08*.gd','tests/test_m04*.gd','tools/*audit_android_studio_boundary.py','.github/workflows/m04-reconciled-tactical.yml']
+  pull_request:
+    paths: ['scripts/ui/M04*.gd','scripts/ui/Battle3DMapView.gd','scripts/ui/BattleTerrain3D.gd','scripts/ui/A06*.gd','scripts/ui/M08*.gd','tests/test_m04*.gd','tools/*audit_android_studio_boundary.py','.github/workflows/m04-reconciled-tactical.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Approved source and Android package contract
+        run: |
+          set -euo pipefail
+          test "$(git hash-object scripts/ui/M04FrigateV1.gd)" = d08edc7c6340da1df503a37d29f2e719d3fa3328
+          test "$(git hash-object scripts/ui/M08SurfaceDroneV1.gd)" = d09c5932aa88f443942610b8897c5bae56b2c616
+          python3 tools/test_audit_android_studio_boundary.py
+      - name: Godot 4.3
+        run: |
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Native unit and mixed battle regressions
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/m04-reconciled
+          godot=/tmp/Godot_v4.3-stable_linux.x86_64
+          git rev-parse HEAD > build/qa/m04-reconciled/source.txt
+          sha256sum scripts/ui/M04*.gd scripts/ui/M08*.gd scripts/ui/Battle3DMapView.gd scripts/ui/BattleTerrain3D.gd > build/qa/m04-reconciled/sha256.txt
+          "$godot" --headless --editor --path . --import --quit 2>&1 | tee build/qa/m04-reconciled/import.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Import failed' build/qa/m04-reconciled/import.log; then exit 1; fi
+          for item in m04_frigate_v1 m04_studio_v1 m04_tactical_model_v1 m04_confirmed_motion_v1 m04_live_map_v1 m04_m08_mixed_live m08_tactical_model_v1 m08_live_map_v1 a06_live_map a06_m08_mixed_board a04_confirmed_actions; do
+            timeout 240s xvfb-run -a -s '-screen 0 1280x960x24' env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/test_${item}.gd" 2>&1 | tee "build/qa/m04-reconciled/${item}.log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed|FAIL M0[48]|FAIL A0[46]' "build/qa/m04-reconciled/${item}.log"; then exit 1; fi
+          done
+          grep -F 'PASS M04 V1.3: 27 variants, exact tactical budgets' build/qa/m04-reconciled/m04_frigate_v1.log
+          grep -F 'PASS M04 studio: 54 camera fits, 486 animated poses' build/qa/m04-reconciled/m04_studio_v1.log
+          grep -F 'PASS M04 tactical map:' build/qa/m04-reconciled/m04_tactical_model_v1.log
+          grep -F 'PASS M04 confirmed motion:' build/qa/m04-reconciled/m04_confirmed_motion_v1.log
+          grep -F 'PASS M04 live map:' build/qa/m04-reconciled/m04_live_map_v1.log
+          grep -F 'PASS M04/M08 mixed live combat:' build/qa/m04-reconciled/m04_m08_mixed_live.log
+          grep -F 'PASS M08 tactical map:' build/qa/m04-reconciled/m08_tactical_model_v1.log
+          grep -F 'PASS M08 live map:' build/qa/m04-reconciled/m08_live_map_v1.log
+          grep -F 'PASS A06 LIVE MAP:' build/qa/m04-reconciled/a06_live_map.log
+          grep -F 'PASS A06/M08 MIXED BOARD:' build/qa/m04-reconciled/a06_m08_mixed_board.log
+          grep -F 'PASS A04 CONFIRMED PUBLIC ACTIONS AND LIVE MAP' build/qa/m04-reconciled/a04_confirmed_actions.log
+          python3 -m pip install --disable-pip-version-check Pillow==11.3.0
+          mkdir -p build/qa/m04-combined
+          PYTHONPATH=tools python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          from review_m07_cross_proof import opaque_rgb_sha
+          from review_m01_evidence import png_size
+          root=Path('build/qa')
+          audit={}
+          for unit in ['m04','m08']:
+              p=root/(unit+'-tactical')/(unit+'-battle-fleet.png')
+              data=p.read_bytes()
+              assert png_size(data)==(900,650)
+              audit[unit]={'png':hashlib.sha256(data).hexdigest(),'rgb':opaque_rgb_sha(data)}
+          assert audit['m04']['rgb']=='9a7d7019f2e8ec73eccf5e408b1a3e6d3a02513a41ab47c2d1b9afd039c813e4','M04 tactical RGB changed from validated V1.2'
+          for folder, expected in (
+              ('m04-live', {'live-move.png','live-settled.png','live-sinking.png','live-ai-sinking.png'}),
+              ('m04-mixed', {'mixed-double_retire.png','mixed-survivor.png','mixed-return_fire.png'})):
+              assert {p.name for p in (root/folder).glob('*.png')}==expected
+              frames={}
+              for name in sorted(expected):
+                  data=(root/folder/name).read_bytes()
+                  assert png_size(data)==(900,650)
+                  frames[name]={'png':hashlib.sha256(data).hexdigest(),'rgb':opaque_rgb_sha(data)}
+              assert len({v['rgb'] for v in frames.values()})==len(expected)
+              audit[folder]=frames
+          (root/'m04-combined'/'rgb-audit.json').write_text(json.dumps(audit,indent=2)+'\n')
+          print('PASS M04 V1.3 combined: exact V1.2 tactical raster, native camera and preserved M08')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-m04-reconciled-native
+          path: build/qa/
+          if-no-files-found: error
+          retention-days: 14
