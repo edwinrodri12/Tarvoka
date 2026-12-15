@@ -306,6 +306,8 @@ jobs:
           timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tools/bake_sfx_bank.gd 2>&1 | tee "$out/bake.log"
           grep -F 'PASS SFX baked resources: 67 cues, 18 loops, 3352912 PCM bytes' "$out/bake.log"
           if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' "$out/bake.log"; then exit 1; fi
+          timeout 240s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee "$out/baked-import.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Import failed' "$out/baked-import.log"; then exit 1; fi
           timeout 500s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --export-release "Web Studio" build/web-a04/index.html 2>&1 | tee "$out/export.log"
           if grep -E 'SCRIPT ERROR:|ERROR:|Export failed' "$out/export.log"; then exit 1; fi
           for f in index.html index.js index.pck index.wasm; do test -s "build/web-a04/$f"; done
@@ -383,3 +385,79 @@ jobs:
           name: tarvoka-reconciled-unpublished-webgl
           path: build/web-a04/
           retention-days: 7
+
+  cross-platform:
+    needs: [eligibility, android, web]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    env:
+      SOURCE: ${{ needs.eligibility.outputs.source }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.eligibility.outputs.source }}
+          path: candidate
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-reconciled-native-eligibility
+          path: release-check/native
+      - uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-reconciled-dual-abi-evidence
+          path: release-check/android
+      - uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-reconciled-audio-x86_64-immutable
+          path: release-check/packages/x86_64
+      - uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-reconciled-audio-arm64-immutable
+          path: release-check/packages/arm64-v8a
+      - uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-reconciled-webgl-qa-evidence
+          path: release-check/web
+      - uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-reconciled-unpublished-webgl
+          path: release-check/bundle
+      - name: Replay archived actual package bytes and compare cross-platform identity
+        run: |
+          set -euo pipefail
+          test "$(git -C candidate rev-parse HEAD)" = "$SOURCE"
+          test "$SOURCE" = f1b2c7b2d517916dce1dd0df8f932f67231e72db
+          mkdir -p release-check/replay
+          (cd candidate && sha256sum -c ../release-check/native/native-source.sha256) > release-check/replay/native-source.log
+          node --check tools/verify_reconciled_audio_pair.cjs
+          node tools/verify_reconciled_audio_pair.cjs --self-test
+          python3 candidate/tools/audit_combined_audio_release_pair.py release-check/packages release-check/android --source "$SOURCE" --reference candidate/docs/sfx_pcm_v32_reference.json --project candidate --output release-check/replay/android.json
+          SIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+          test -x "$SIGNER"
+          for abi in x86_64 arm64-v8a; do
+            APK="release-check/packages/$abi/TARVOKA-combined-audio-$abi.apk"
+            "$SIGNER" verify --print-certs "$APK" > "release-check/replay/$abi-signature.txt"
+            grep -Fx "$(grep -E '^Signer #1 certificate SHA-256 digest: [0-9a-f]{64}$' "release-check/android/$abi-signature.txt")" "release-check/replay/$abi-signature.txt"
+            python3 candidate/tools/audit_native_audio_pcm.py --apk "$APK" --sfx-reference candidate/docs/sfx_pcm_v32_reference.json --music-receipt "release-check/android/$abi-music-pack.json" --output "release-check/replay/$abi-direct-pcm.json"
+          done
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p=Path('release-check/replay/android.json')
+          d=json.loads(p.read_text())
+          assert d['status']=='PASS_INDEPENDENT_PACKAGE_REPLAY_ONLY' and d['source_bytes_independently_verified'] is True
+          d['signature_independently_verified']=True
+          p.write_text(json.dumps(d,indent=2,sort_keys=True)+'\n')
+          PY
+          python3 candidate/tools/audit_web_pck_audio_identity.py --pck release-check/bundle/index.pck --reference candidate/docs/sfx_pcm_v32_reference.json --build-receipt release-check/web/sfx-pack.json --output release-check/replay/web.json
+          node tools/verify_reconciled_audio_pair.cjs release-check candidate release-check/replay/cross-platform.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-reconciled-cross-platform-qa-receipt
+          path: release-check/replay/
+          if-no-files-found: warn
+          retention-days: 14
