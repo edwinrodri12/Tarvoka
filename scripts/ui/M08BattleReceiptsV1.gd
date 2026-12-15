@@ -165,7 +165,7 @@ static func _dispose(entries:Array)->void:
             model.free()
     entries.clear()
 
-static func play(effects:Dictionary,scene:Node3D,current:Dictionary,span:float)->bool:
+static func play(effects:Dictionary,scene:Node3D,current:Dictionary,span:float,on_move:Callable=Callable())->bool:
     var saved:Dictionary=effects.duplicate(false)
     effects.clear()
     if saved.is_empty():
@@ -195,7 +195,10 @@ static func play(effects:Dictionary,scene:Node3D,current:Dictionary,span:float)-
             if model==null or model.get_meta("cell")!=item["cell"] or model.get_meta("faction")!=item["faction"] or model.get_meta("m08_damage")!=(0 if hp>=3 else (1 if hp==2 else 3)):
                 continue
         if item["kind"]=="move":
-            played=driver.play_move(id,item["origin"],item["world"],saved["observed"]) or played
+            var moved:bool=driver.play_move(id,item["origin"],item["world"],saved["observed"])
+            if moved and on_move.is_valid():
+                on_move.call(driver,id)
+            played=moved or played
         elif item["kind"]=="hit":
             played=driver.play_hit(id) or played
     return played

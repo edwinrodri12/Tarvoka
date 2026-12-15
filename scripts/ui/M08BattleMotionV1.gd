@@ -4,6 +4,7 @@ class_name TarvokaM08BattleMotionV1
 # Presentation only. Receipts must be validated against a committed order
 # before calling these methods. The current scene is the only actor source.
 const Art=preload("res://scripts/ui/M08SurfaceDroneV1.gd")
+const SfxLease=preload("res://scripts/audio/SfxNativeLeaseV1.gd")
 # Exact released tactical identity; reject stale/inspection models rather than
 # weakening visibility or receipt validation when art is promoted.
 const TACTICAL_REVISION:="1.3"
@@ -75,6 +76,14 @@ func play_move(id:String,origin:Vector2i,from_position:Vector3,observed_enemy:bo
     _refresh()
     return true
 
+func bind_confirmed_move_sfx(id:String,audio:Node,owner:Control)->void:
+    var entry:Dictionary=_active.get(id,{})
+    if entry.get("kind")!="move" or entry.has("sfx") or float(entry.get("elapsed",-1.0))!=0.0 or public_model(_scene(),id)!=entry.get("model"):
+        return
+    var lease:=SfxLease.new()
+    if lease.bind(audio,owner):
+        entry["sfx"]=lease
+
 func play_hit(id:String)->bool:
     var model:Node3D=public_model(_scene(),id)
     if model==null or _active.has(id) or _active.size()>=MAX_ACTIVE:
@@ -88,6 +97,7 @@ func _stop(id:String)->void:
     if not _active.has(id):
         return
     var e:Dictionary=_active[id]
+    SfxLease.cancel_record(e)
     if _owned(e["model"]):
         var model:Node3D=e["model"]
         if e["kind"]=="move":
@@ -197,6 +207,11 @@ func _process(delta:float)->void:
         if e["kind"]=="move":
             model.position=e["start"].lerp(e["end"],smoothstep(0.0,1.0,t))
             Art.pose(model,"move",t)
+            if e.has("sfx") and not bool(e.get("sfx_started",false)) and t<1.0:
+                var wake:=model.get_node_or_null("Estela") as Node3D
+                if wake!=null and wake.is_visible_in_tree():
+                    e["sfx_started"]=true
+                    e["sfx"].loop("boat_light",-20.0,maxf(0.0,MOVE_TIME-elapsed))
         else:
             Art.pose_impact(model,t)
         if t>=1.0:

@@ -5,6 +5,7 @@ class_name TarvokaM08StudioControlsV1
 const Art=preload("res://scripts/ui/M08SurfaceDroneV1.gd")
 const Style=preload("res://scripts/ui/VisualStyle.gd")
 const SfxPlayer=preload("res://scripts/audio/SfxPlayerV1.gd")
+const SfxMixer=preload("res://scripts/audio/SfxMixerV1.gd")
 const LEVELS:=[6,8,13]
 signal rebuild_requested(faction:int,lod:int)
 
@@ -27,6 +28,8 @@ var _impact_audio: Dictionary={}
 var _sink_audio_started: bool=false
 var _sink_fire: Dictionary={}
 var _sink_fire_started: bool=false
+var _sink_scope: Dictionary={}
+var _impact_scope: Dictionary={}
 
 func _ready()->void:
     if faction_picker!=null:
@@ -125,6 +128,14 @@ func _release(model:Node3D)->void:
         Art.pose(model,"idle",0.0)
         Art.pose_impact(model,1.0)
 
+func _preview_audio_scope()->Dictionary:
+    if not SfxPlayer.tree_accepts_audio(_sfx) or SfxMixer.bus_muted(SfxMixer.SFX):
+        return {}
+    return {"epoch":_sfx.scope_epoch(),"generation":SfxMixer.mute_generation(SfxMixer.SFX)}
+
+func _preview_audio_current(scope:Dictionary)->bool:
+    return not scope.is_empty() and SfxPlayer.tree_accepts_audio(_sfx) and not SfxMixer.bus_muted(SfxMixer.SFX) and scope["epoch"]==_sfx.scope_epoch() and scope["generation"]==SfxMixer.mute_generation(SfxMixer.SFX)
+
 func _cancel_preview_audio()->void:
     if is_instance_valid(_sfx):
         _sfx.stop_all()
@@ -132,6 +143,8 @@ func _cancel_preview_audio()->void:
     _sink_audio_started=false
     _sink_fire={}
     _sink_fire_started=false
+    _sink_scope={}
+    _impact_scope={}
 
 func detach_model()->void:
     _cancel_preview_audio()
@@ -184,6 +197,8 @@ func play_action(action:String)->void:
             _sfx.play_cue("boat_light",-20.0,-1.0)
         elif action=="scan":
             _sfx.play_cue("radar",-20.0)
+        elif action=="sink":
+            _sink_scope=_preview_audio_scope()
 
 func stop()->void:
     _cancel_preview_audio()
@@ -204,6 +219,7 @@ func play_impact()->void:
     if is_instance_valid(_sfx):
         _sfx.stop_cue(_impact_audio)
     _impact_audio={}
+    _impact_scope=_preview_audio_scope()
     _impact=true
     _impact_started=false
     _impact_phase=0.0
@@ -222,9 +238,11 @@ func _process(delta:float)->void:
 
 func advance_preview(delta:float)->void:
     if not _valid(_model):
-        if is_instance_valid(_sfx):
-            _sfx.stop_all()
-        _reset(0,0.0)
+        # An unused hidden inspector must not poll or clear all voices every frame.
+        if _playing or _impact or _stage!=0 or _action!="idle":
+            _cancel_preview_audio()
+            _reset(0,0.0)
+        _model=null
         return
     if not is_finite(delta) or delta<=0.0:
         return
@@ -243,13 +261,14 @@ func advance_preview(delta:float)->void:
             # Only an animated, visibly burning hull may start these cues.
             # Static damage selection and a same-phase LOD rebuild stay silent.
             var flame:=_model.get_node_or_null("Buque/Dano/Fuego") as Node3D
-            if not _sink_fire_started and _phase<0.75 and flame!=null and flame.is_visible_in_tree():
+            if not _sink_fire_started and _phase<0.75 and flame!=null and flame.is_visible_in_tree() and _preview_audio_current(_sink_scope):
                 _sink_fire_started=true
                 _sink_fire=_sfx.play_cue("fire_loop",-30.0,-1.0)
             if not _sink_audio_started and _phase>=0.20:
                 _sink_audio_started=true
-                _sfx.play_cue("sinking_hull",-14.0)
-            if _phase>=0.75 or not _playing or flame==null or not flame.is_visible_in_tree():
+                if _preview_audio_current(_sink_scope):
+                    _sfx.play_cue("sinking_hull",-14.0)
+            if not _preview_audio_current(_sink_scope) or _phase>=0.75 or not _playing or flame==null or not flame.is_visible_in_tree():
                 _sfx.stop_cue(_sink_fire)
                 _sink_fire={}
     if _stage in [2,3]:
@@ -262,7 +281,7 @@ func advance_preview(delta:float)->void:
         _impact_phase=next
         Art.pose_impact(_model,_impact_phase)
         # First visible impact frame, never the command or a static pose.
-        if not _impact_started and is_instance_valid(_sfx):
+        if not _impact_started and _preview_audio_current(_impact_scope):
             _impact_audio=_sfx.play_cue("impact_water",-13.0)
         _impact_started=true
         if _impact_phase>=1.0:

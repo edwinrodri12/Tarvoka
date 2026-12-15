@@ -516,12 +516,19 @@ func _play_m08_effects(effects:Dictionary)->void:
     for entry in effects.get("retired",[]):
         if entry.get("cell")==_selected_cell:
             retired_ids.append(str(entry.get("id","")))
-    SurfaceDroneReceipts.play(effects,_scene,_current_state(),Terrain.CELL)
+    SurfaceDroneReceipts.play(effects,_scene,_current_state(),Terrain.CELL,_bind_m08_move_audio)
     if is_instance_valid(_scene) and is_instance_valid(_cursor):
         for id in retired_ids:
             if _scene.get_node_or_null("EfectoRetiroM08_"+id)!=null:
                 _cursor.hide()
                 break
+
+func _bind_m08_move_audio(driver:Node,id:String)->void:
+    if not is_instance_valid(driver) or not driver.has_method("bind_confirmed_move_sfx") or not is_instance_valid(_live_board) or not _live_board.has_method("claim_native_sfx"):
+        return
+    var audio:Node=_live_board.call("claim_native_sfx",self,id,"move","usv") as Node
+    if is_instance_valid(audio):
+        driver.call("bind_confirmed_move_sfx",id,audio,self)
 
 func _disconnect_m03_ai_events() -> void:
     _m03_ai_receipt={}
