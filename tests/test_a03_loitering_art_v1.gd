@@ -2,7 +2,7 @@ extends SceneTree
 const Art=preload("res://scripts/ui/A03LoiteringArtV1.gd")
 const Arsenal=preload("res://scripts/core/ModernArsenal.gd")
 const OUT:String="res://build/qa/a03-v1/"
-const LIMITS:Dictionary={6:512,8:640,13:1920}
+const LIMITS:Dictionary={6:512,8:640,13:2016}
 var failures:int=0
 var view:SubViewport
 var world:Node3D
@@ -104,7 +104,9 @@ func _run()->void:
                     check(reference[key]==p.mesh,"shared mesh cache")
                 else:
                     reference[key]=p.mesh
-                if lod==13:
+                if lod==13 and str(p.name).begins_with("Ornament"):
+                    check(p.mesh.get_faces().size()==144 and m.albedo_texture==null and m.metallic_texture==null,"closed decorative relief and local material")
+                elif lod==13:
                     check(m.albedo_texture!=null,"hero atlas")
                     if p.name in ["WingL","WingR"]:
                         if wing_atlas==null:
@@ -121,9 +123,10 @@ func _run()->void:
                     if roughness_atlas==null:
                         roughness_atlas=m.roughness_texture
                     check(roughness_atlas!=null and roughness_atlas==m.roughness_texture,"shared roughness atlas")
-                    check(m.albedo_texture.get_width()==128 and m.albedo_texture.get_height()==128,"bounded hero atlas")
+                    check(m.albedo_texture.get_width()==256 and m.albedo_texture.get_height()==256,"bounded hero atlas")
+                    check(m.metallic_texture==roughness_atlas and m.roughness_texture_channel==BaseMaterial3D.TEXTURE_CHANNEL_RED and m.metallic_texture_channel==BaseMaterial3D.TEXTURE_CHANNEL_GREEN,"packed shared PBR channels")
                 elif lod!=13:
-                    check(m.albedo_texture==null and m.roughness_texture==null,"no tactical atlas")
+                    check(m.albedo_texture==null and m.roughness_texture==null and m.metallic_texture==null,"no tactical atlas")
             var fx_root:=model.get_node("Effects") as Node3D
             check(fx_root.get_child_count()==4,"unchanged effect node budget")
             for fx_node in fx_root.get_children():
@@ -168,7 +171,7 @@ func _run()->void:
                 else:
                     check(fx.mesh is SphereMesh and not mat.vertex_color_use_as_albedo,"unchanged tactical primitives and flash")
                 check(mat.emission_enabled==flash,"emission only on flash")
-            check(triangles==LIMITS[lod],"exact body budget "+str(lod))
+            check(triangles==LIMITS[lod] and body.get_child_count()==(10 if lod==13 else 6),"exact body budget "+str(lod))
             inventory[str(lod)]={"triangles":triangles,"parts":body.get_child_count()}
             var left:=model.get_node("Airframe/WingL") as MeshInstance3D
             var right:=model.get_node("Airframe/WingR") as MeshInstance3D
@@ -210,7 +213,7 @@ func _run()->void:
             check(not Art.pose(model,"unsupported",0.5,0) and not Art.pose(model,"move",-0.1,0) and not Art.pose(model,"idle",0,5),"invalid pose rejection")
             check(body.transform==Transform3D.IDENTITY and body.visible,"invalid pose cannot mutate")
             model.free()
-    check(meshes.size()==20,"20 cached structure meshes")
+    check(meshes.size()==22,"22 cached structure meshes")
     check(effect_materials.size()==4 and hero_checked,"four immutable materials for all 27 variants")
     check(effect_meshes.size()==6,"six LOD/effect keys")
     check(effect_meshes["6:flash"]==effect_meshes["6:smoke"] and effect_meshes["8:flash"]==effect_meshes["8:smoke"] and effect_meshes["13:flash"]!=effect_meshes["13:smoke"],"four distinct actual effect meshes")
@@ -226,12 +229,18 @@ func _run()->void:
         if map==null:
             continue
         var image:Image=map.get_image()
-        check(image.get_size()==Vector2i(128,128) and image.get_format()==Image.FORMAT_RGB8 and image.has_mipmaps(),"opaque mipmapped finish")
+        check(image.get_size()==Vector2i(256,256) and image.get_format()==Image.FORMAT_RGB8 and image.has_mipmaps(),"opaque mipmapped finish")
     var a:Node3D=Art.build(0,13)
     var b:Node3D=Art.build(0,13)
     var am:= (a.get_node("Airframe/WingL") as MeshInstance3D).material_override as StandardMaterial3D
     var bm:= (b.get_node("Airframe/WingL") as MeshInstance3D).material_override as StandardMaterial3D
     check(am!=bm,"per-actor paint isolation")
+    var ornament_a:StandardMaterial3D=(a.get_node("Airframe/OrnamentL") as MeshInstance3D).material_override as StandardMaterial3D
+    var ornament_b:StandardMaterial3D=(b.get_node("Airframe/OrnamentL") as MeshInstance3D).material_override as StandardMaterial3D
+    check(ornament_a!=ornament_b and ornament_a==(a.get_node("Airframe/OrnamentR") as MeshInstance3D).material_override,"ornament material isolation")
+    var ornament_original:Color=ornament_a.albedo_color
+    check(Art.pose(a,"idle",0.0,3) and ornament_a.albedo_color!=ornament_original and ornament_b.albedo_color==ornament_original,"localized decorative finish follows damage without leaking")
+    check(Art.pose(a,"idle",0.0,0) and ornament_a.albedo_color==ornament_original,"ornament restored exactly")
     check((a.get_node("Effects/Puff_0") as MeshInstance3D).mesh==(b.get_node("Effects/Puff_0") as MeshInstance3D).mesh,"shared effect mesh")
     Art.repaint(a,1)
     check(b.get_meta("a03_faction")==0 and am.albedo_color!=bm.albedo_color,"no other-actor repaint")
@@ -293,5 +302,5 @@ func _run()->void:
     view.queue_free()
     await process_frame
     if failures==0:
-        print("PASS A03 NATIVE ART: 27 variants, 20 structure meshes, 28 real GL frames")
+        print("PASS A03 NATIVE ART: 27 variants, 22 structure meshes, 28 real GL frames")
     quit(0 if failures==0 else 1)
