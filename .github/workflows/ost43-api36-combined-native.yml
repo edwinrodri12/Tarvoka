@@ -1,0 +1,71 @@
+name: OST43 API36 combined native 64-suite gate
+on:
+  push:
+    branches: [qa/ost43-api36-complete-native-20261215]
+    paths: ['.github/workflows/ost43-api36-combined-native.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ost43-api36-combined-native-64
+  cancel-in-progress: false
+jobs:
+  combined:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Checkout exact combined runtime and original assets
+        uses: actions/checkout@v4
+        with:
+          ref: 9ddd8df5aa44e9b1e0b61184b614021f049a6400
+          path: qa-runtime-source
+          persist-credentials: false
+      - name: Verify source and test inventory
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C qa-runtime-source rev-parse HEAD)" = 9ddd8df5aa44e9b1e0b61184b614021f049a6400
+          test "$(git -C qa-runtime-source rev-parse HEAD^{tree})" = 29b23bf7a6f117dbec31eb6a4c31a7a426f4bedd
+          test -z "$(git -C qa-runtime-source status --porcelain)"
+          bash -n tools/qa/run_ost43_api36_combined_qa.sh
+          plan=tools/qa/ost43_api36_combined_suites.tsv
+          test "$(wc -l < "$plan")" = 64
+          test "$(cut -f1 "$plan" | sort -u | wc -l)" = 64
+          while IFS=$'\t' read -r suite kind marker extra; do
+            test -f "qa-runtime-source/tests/$suite.gd"
+            test -n "$marker"
+          done < "$plan"
+          mkdir -p "$RUNNER_TEMP/ost43-combined-preflight"
+          git rev-parse HEAD > "$RUNNER_TEMP/ost43-combined-preflight/harness_commit.txt"
+          git -C qa-runtime-source rev-parse HEAD HEAD^{tree} > "$RUNNER_TEMP/ost43-combined-preflight/runtime.txt"
+          sha256sum tools/qa/run_ost43_api36_combined_qa.sh "$plan" > "$RUNNER_TEMP/ost43-combined-preflight/harness.sha256"
+      - name: Install official Godot 4.3 and native test dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg xvfb xauth libgl1-mesa-dri unzip
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o "$RUNNER_TEMP/godot.zip"
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
+          chmod +x "$RUNNER_TEMP/Godot_v4.3-stable_linux.x86_64"
+          "$RUNNER_TEMP/Godot_v4.3-stable_linux.x86_64" --version | grep -Fx '4.3.stable.official.77dcf97d8'
+      - name: Execute exact combined 64 suites and independent audio evidence audit
+        working-directory: qa-runtime-source
+        run: |
+          set -euo pipefail
+          bash "$GITHUB_WORKSPACE/tools/qa/run_ost43_api36_combined_qa.sh" "$RUNNER_TEMP/Godot_v4.3-stable_linux.x86_64" "$PWD/assets/audio/music" "$RUNNER_TEMP/ost43-combined-evidence"
+          out="$RUNNER_TEMP/ost43-combined-evidence"
+          grep -Fx PASS_FOCUSED_LINUX_NATIVE_ONLY "$out/status.txt"
+          test "$(cat "$out/source_commit.txt")" = 9ddd8df5aa44e9b1e0b61184b614021f049a6400
+          cut -f1 "$GITHUB_WORKSPACE/tools/qa/ost43_api36_combined_suites.tsv" | cmp - "$out/completed_suites.txt"
+          (cd "$out" && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ost43-api36-combined-native-evidence
+          path: |
+            ${{ runner.temp }}/ost43-combined-preflight/
+            ${{ runner.temp }}/ost43-combined-evidence/
+          retention-days: 30
+          if-no-files-found: error
