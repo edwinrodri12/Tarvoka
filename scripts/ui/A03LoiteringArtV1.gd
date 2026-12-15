@@ -311,10 +311,15 @@ static func _damage_finish(root:Node3D,stage:int)->void:
 static func pose(root:Node3D,kind:String,phase:float,stage:int=0)->bool:
     if not has_model(root) or kind not in ["idle","move","impact","destroy"] or not is_finite(phase) or phase<0.0 or phase>1.0 or stage<0 or stage>4:
         return false
+    if (kind=="destroy" and stage!=4) or (stage==4 and kind in ["move","impact"]):
+        return false
     var body:=root.get_node("Airframe") as Node3D
     var effects:=root.get_node("Effects") as Node3D
     body.transform=Transform3D.IDENTITY
-    _damage_finish(root,stage)
+    # Materials are actor-local and only change on damage or explicit repaint.
+    # Ambient/playback frames at the same stage never churn material setters.
+    if int(root.get_meta("a03_stage",-1))!=stage:
+        _damage_finish(root,stage)
     var consuming:bool=kind=="destroy"
     var before_consume:bool=consuming and phase<CONSUME_AT
     body.visible=before_consume or (stage<4 and not consuming)
