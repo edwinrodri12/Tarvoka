@@ -10,6 +10,10 @@ const labels=['idle','move-active','move-paused','move-lod-paused','move-resumed
   'attack-active','attack-paused','attack-resumed','attack-complete',
   'impact-active','impact-paused','impact-resumed','impact-complete','wreck-active','wreck-complete','repair-idle'];
 const audible=new Set(['move-active','move-resumed','attack-active','impact-active','wreck-active']);
+function captureReady(raw){
+  return !!raw&&Array.isArray(raw.samples)&&raw.samples.length>=8&&
+    raw.samples.at(-1).ms-raw.samples[0].ms>=100;
+}
 function activePauseWindow(s,g){
   const p=s?.playback;
   return !!p&&s.actor===g.actor&&p.playback_id===g.id&&p.action===g.kind&&
@@ -198,6 +202,10 @@ function selfTest(){
   const complete={playback:{paused:false,playing:false,playback_id:2,completed_id:2}};
   const windows=Object.fromEntries(labels.map(l=>[l,{sha256:'c'.repeat(64),sample_count:12,signal_samples:audible.has(l)?3:0}]));
   checkIdentity(identity,source,bundle);checkHold(held,structuredClone(held));checkResume(held,resumed);checkComplete(complete,2);checkWindows(windows);
+  const ready={samples:Array.from({length:8},(_,i)=>({ms:i*20}))};
+  assert(captureReady(ready));
+  const invalidCapture=[null,{samples:[]},{samples:ready.samples.slice(0,7)},{samples:ready.samples.map((s,i)=>({ms:i*10}))}];
+  for(const sample of invalidCapture)assert(!captureReady(sample));
   const guard={kind:'attack',id:2,actor:'A',threshold:.3};
   const live={actor:'A',playback:{playing:true,paused:false,playback_id:2,action:'attack',progress:.4}};
   assert(activePauseWindow(live,guard));
@@ -218,7 +226,7 @@ function selfTest(){
     ()=>{const x={...windows};delete x['impact-resumed'];checkWindows(x);}
   ];
   for(const fn of cases)assert.throws(fn);
-  return {positive:7,negative:cases.length+traceSelfTest()+pauseMutations.length,windows:labels.length};
+  return {positive:8,negative:cases.length+traceSelfTest()+pauseMutations.length+invalidCapture.length,windows:labels.length};
 }
 async function main(){
   if(process.argv.includes('--self-test')){console.log('PASS A04 browser audio contract self-test',JSON.stringify(selfTest()));return;}
@@ -246,7 +254,7 @@ async function main(){
     for(const [width,height] of [[1280,720],[390,844]]){
       const view=width+'x'+height, page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1});
       const windows={},native={},nativeWindows={},errors=[];
-      let windowBefore=null;
+      let windowBefore=null,pendingWindow=null;
       page.on('pageerror',e=>errors.push(String(e)));
       await page.addInitScript(Worklet.installStudioWorkletProbe,Worklet.meterSource());
       const receipt=()=>page.evaluate(()=>window.__tarvokaA04Entry||null);
@@ -286,22 +294,44 @@ async function main(){
         }
         throw Error('could not reach '+action);
       }
-      async function begin(){assert.equal(windowBefore,null);windowBefore=await receipt();assert(windowBefore);await page.evaluate(()=>window.__tarvokaAudioProbe.begin());}
-      async function end(label){
-        assert(!Object.hasOwn(windows,label));
-        let raw;const until=Date.now()+12000;
+      async function begin(){
+        assert.equal(windowBefore,null);
+        windowBefore=await page.evaluate(()=>{
+          const before=window.__tarvokaA04Entry;
+          window.__tarvokaAudioProbe.begin();
+          return before;
+        });
+        assert(windowBefore);
+      }
+      async function captureWindow(waitForSamples=true){
+        assert(windowBefore,'audio window not opened');
+        const until=Date.now()+12000;
+        let observed;
         do{
-          raw=await page.evaluate(()=>window.__tarvokaAudioProbe.report());
-          if(raw.errors.length||raw.overflow||(raw.samples.length>=8&&raw.samples.at(-1).ms-raw.samples[0].ms>=100))break;
+          // Read the real destination and native snapshot in one browser turn.
+          observed=await page.evaluate(()=>({
+            raw:window.__tarvokaAudioProbe.report(),
+            after:window.__tarvokaA04Entry
+          }));
+          const raw=observed.raw;
+          if(!waitForSamples||raw.errors.length||raw.overflow||captureReady(raw))break;
           await page.waitForTimeout(120);
         }while(Date.now()<until);
-        assert.equal(raw.mode,'worklet','real audio-thread samples required');
+        return observed;
+      }
+      function recordWindow(label,observed){
+        assert(!Object.hasOwn(windows,label));
+        const {raw,after}=observed;
         const bytes=Buffer.from(JSON.stringify(raw,null,2));
         fs.writeFileSync(path.join(out,view+'-'+label+'.json'),bytes);
+        assert.equal(raw.mode,'worklet','real audio-thread samples required');
+        assert(captureReady(raw),'insufficient bounded audio window '+label);
         const result=audible.has(label)?Probe.requireSignal(raw):Probe.requireQuiet(raw,{requireActive:true});
         windows[label]={sha256:sha(bytes),...result};
-        nativeWindows[label]={before:windowBefore,after:await receipt()};windowBefore=null;
+        nativeWindows[label]={before:windowBefore,after};
+        windowBefore=null;
       }
+      async function end(label){recordWindow(label,await captureWindow());}
       async function quiet(label,settle=250){
         await page.waitForTimeout(settle);await begin();await page.waitForTimeout(320);await end(label);
       }
@@ -327,12 +357,16 @@ async function main(){
           const id=started.playback.playback_id;
           const guard={kind,id,actor:started.actor,threshold};
           assert(activePauseWindow(started,guard),'A04 missing active pause window '+kind);
-          await end(kind+'-active');
-          assert(activePauseWindow(nativeWindows[kind+'-active'].after,guard),'A04 capture exhausted active pause window '+kind);
+          // Freeze the measured evidence before pause; defer disk I/O and sample
+          // validation until the real gesture is acknowledged. Never poll for more
+          // samples while the time-sensitive animation is still running.
+          pendingWindow={label:kind+'-active',observed:await captureWindow(false)};
+          assert(activePauseWindow(pendingWindow.observed.after,guard),'A04 capture exhausted active pause window '+kind);
           await click('a04_'+kind,guard);
           const held=await wait(()=>window.__tarvokaA04Entry?.playback?.paused===true,'native pause');
           assert.equal(held.playback.playback_id,id);assert.equal(held.playback.action,kind);
           assert.equal(held.actor,guard.actor);assert(held.playback.progress>=threshold&&held.playback.progress<.97,'A04 pause missed active interval '+kind);
+          recordWindow(pendingWindow.label,pendingWindow.observed);pendingWindow=null;
           await quiet(kind+'-paused');checkHold(held,await receipt());
           let resumeFrom=held,lodProof=null;
           if(kind==='move'){
@@ -364,6 +398,9 @@ async function main(){
         assert.deepEqual(errors,[],'browser errors');
         const report={width,height,native,nativeWindows,windows,errors};checkNativeTrace(report);reports.push(report);
       }catch(e){
+        if(pendingWindow){
+          fs.writeFileSync(path.join(out,view+'-'+pendingWindow.label+'-unvalidated.json'),JSON.stringify({before:windowBefore,...pendingWindow.observed},null,2));
+        }
         await page.screenshot({path:path.join(out,view+'-failure.png')}).catch(()=>{});
         fs.writeFileSync(path.join(out,view+'-failure.json'),JSON.stringify({error:String(e),receipt:await receipt().catch(()=>null),windows,errors},null,2));
         throw e;
