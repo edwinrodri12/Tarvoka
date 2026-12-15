@@ -16,6 +16,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Verify staged Guard dependency closure
+        run: python3 tools/test_stage_guard_studio_dependencies.py
       - name: Install Godot 4.3 and virtual display
         run: |
           sudo apt-get update -qq
