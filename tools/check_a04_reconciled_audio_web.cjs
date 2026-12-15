@@ -61,6 +61,12 @@ function activePauseWindow(s,g){
     p.playing===true&&p.paused===false&&Number.isFinite(p.progress)&&
     p.progress>=g.threshold&&p.progress<.90;
 }
+function checkBrowserTransfer(transfer,bundle,bytes){
+  assert(transfer&&typeof transfer.url==='string','actual browser PCK receipt missing');
+  assert.equal(transfer.sha256,bundle,'actual browser PCK digest differs');
+  assert(Number.isSafeInteger(bytes)&&bytes>0,'invalid expected PCK size');
+  assert.equal(transfer.bytes,bytes,'actual browser PCK size differs');
+}
 function checkIdentity(identity,source,bundle){
   assert.match(source,/^[a-f0-9]{40}$/);
   assert.match(bundle,/^[a-f0-9]{64}$/);
@@ -264,7 +270,12 @@ function selfTest(){
   const resumed={playback:{paused:false,playing:true,playback_id:2,resumes:1}};
   const complete={playback:{paused:false,playing:false,playback_id:2,completed_id:2}};
   const windows=Object.fromEntries(labels.map(l=>[l,{sha256:'c'.repeat(64),sample_count:12,signal_samples:audible.has(l)?3:0}]));
-  checkIdentity(identity,source,bundle);checkHold(held,structuredClone(held));checkResume(held,resumed);checkComplete(complete,2);checkWindows(windows);
+  checkIdentity(identity,source,bundle);
+  const transfer={url:'http://127.0.0.1:8129/index.pck',sha256:bundle,bytes:123};
+  checkBrowserTransfer(transfer,bundle,123);
+  const invalidTransfers=[null,{...transfer,sha256:'d'.repeat(64)},{...transfer,bytes:124},{...transfer,url:null}];
+  for(const bad of invalidTransfers)assert.throws(()=>checkBrowserTransfer(bad,bundle,123));
+  checkHold(held,structuredClone(held));checkResume(held,resumed);checkComplete(complete,2);checkWindows(windows);
   const ready={samples:Array.from({length:8},(_,i)=>({ms:i*20}))};
   assert(captureReady(ready));
   const invalidCapture=[null,{samples:[]},{samples:ready.samples.slice(0,7)},{samples:ready.samples.map((s,i)=>({ms:i*10}))}];
@@ -289,13 +300,14 @@ function selfTest(){
     ()=>{const x={...windows};delete x['impact-resumed'];checkWindows(x);}
   ];
   for(const fn of cases)assert.throws(fn);
-  return {positive:8,negative:cases.length+traceSelfTest()+pauseMutations.length+invalidCapture.length,windows:labels.length};
+  return {positive:9,negative:cases.length+traceSelfTest()+pauseMutations.length+invalidCapture.length+invalidTransfers.length,windows:labels.length};
 }
 async function main(){
   if(process.argv.includes('--self-test')){console.log('PASS A04 browser audio contract self-test',JSON.stringify({...selfTest(),async_observation:await observationSelfTest()}));return;}
   const {chromium}=require(path.join(process.cwd(),'node_modules/playwright-core'));
   const Worklet=require(path.join(process.cwd(),'tools/studio_sfx_web_worklet.cjs'));
   const Probe=require(path.join(process.cwd(),'tools/studio_sfx_web_probe.cjs'));
+  const {watchA08Packages,requireA08Package}=require(path.join(process.cwd(),'tools/check_a08_shared_webgl.cjs'));
   const source=process.env.A04_EXPECTED_SOURCE,bundle=process.env.A04_EXPECTED_BUNDLE;
   const url=new URL(process.env.A04_STUDIO_URL);
   assert(['http:','https:'].includes(url.protocol));
@@ -306,7 +318,8 @@ async function main(){
   const pckURL=new URL('index.pck',url);
   const response=await fetch(pckURL);assert(response.ok);
   const hash=crypto.createHash('sha256');
-  for await(const chunk of response.body)hash.update(chunk);
+  let packageBytes=0;
+  for await(const chunk of response.body){hash.update(chunk);packageBytes+=chunk.length;}
   assert.equal(hash.digest('hex'),bundle,'actual served PCK bytes');
   const out=process.env.TARVOKA_A04_AUDIO_OUT||'build/qa/a04-webgl/audio';
   fs.mkdirSync(out,{recursive:true});
@@ -317,6 +330,7 @@ async function main(){
     for(const [width,height] of [[1280,720],[390,844]]){
       const view=width+'x'+height, page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1});
       const windows={},native={},nativeWindows={},errors=[];
+      let cdp=null,transfer=null;
       let windowBefore=null,pendingWindow=null;
       page.on('pageerror',e=>errors.push(String(e)));
       await page.addInitScript(Worklet.installStudioWorkletProbe,Worklet.meterSource());
@@ -400,9 +414,12 @@ async function main(){
         const r=await receipt();checkComplete(r,id);return r;
       }
       try{
-        const loaded=page.waitForResponse(r=>new URL(r.url()).pathname===pckURL.pathname&&r.ok(),{timeout:60000});
-        await page.goto(url.href,{waitUntil:'domcontentloaded'});await loaded;
+        cdp=await page.context().newCDPSession(page);
+        const transfers=await watchA08Packages(cdp,source,bundle,url.href);
+        await page.goto(url.href,{waitUntil:'domcontentloaded'});
         native.initial=await wait(()=>window.__tarvokaA04Entry?.native_viewport===true,'actual common Studio',60000);
+        transfer=await requireA08Package(transfers,0);
+        checkBrowserTransfer(transfer,bundle,packageBytes);
         assert.equal(native.initial.role,'ucav');assert.equal(native.initial.same_selector,true);
         assert.equal(native.initial.lod,13);assert.equal(native.initial.playback.damage,0);
         checkIdentity(await (await page.request.get(manifestURL.href)).json(),source,bundle);
@@ -453,7 +470,7 @@ async function main(){
         await click('damage_0');native.repair=await wait(()=>window.__tarvokaA04Entry?.playback?.damage===0,'repair');
         await quiet('repair-idle');checkWindows(windows);
         assert.deepEqual(errors,[],'browser errors');
-        const report={width,height,native,nativeWindows,windows,errors};checkNativeTrace(report);reports.push(report);
+        const report={width,height,transfer,native,nativeWindows,windows,errors};checkNativeTrace(report);reports.push(report);
       }catch(e){
         if(pendingWindow){
           fs.writeFileSync(path.join(out,view+'-'+pendingWindow.label+'-unvalidated.json'),JSON.stringify({before:windowBefore,...pendingWindow.observed},null,2));
@@ -461,7 +478,7 @@ async function main(){
         await page.screenshot({path:path.join(out,view+'-failure.png')}).catch(()=>{});
         fs.writeFileSync(path.join(out,view+'-failure.json'),JSON.stringify({error:String(e),receipt:await receipt().catch(()=>null),windows,errors},null,2));
         throw e;
-      }finally{await page.close();}
+      }finally{if(cdp)await cdp.detach().catch(()=>{});await page.close();}
     }
     assert.equal(reports.length,2);
     fs.writeFileSync(path.join(out,'receipt.json'),JSON.stringify({status:'PASS_A04_REAL_WEB_DESTINATION',source_commit:source,bundle_sha256:bundle,physical_audio_tested:false,published:false,reports},null,2)+'\n');
@@ -469,4 +486,4 @@ async function main(){
   }finally{await browser.close();}
 }
 if(require.main===module)main().catch(e=>{console.error(e);process.exitCode=1;});
-module.exports={checkIdentity,checkHold,checkResume,checkComplete,checkWindows,checkNativeTrace,selfTest,observationSelfTest};
+module.exports={checkBrowserTransfer,checkIdentity,checkHold,checkResume,checkComplete,checkWindows,checkNativeTrace,selfTest,observationSelfTest};
