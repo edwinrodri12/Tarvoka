@@ -15,7 +15,8 @@ permissions:
   contents: read
 concurrency:
   group: a03-native-art-v1
-  cancel-in-progress: false
+  # A new art candidate supersedes only this branch's previous review.
+  cancel-in-progress: true
 jobs:
   native:
     if: github.ref == 'refs/heads/art/a03-loitering-native-v1-20261214'
@@ -74,7 +75,7 @@ jobs:
           revision=re.search(r'const REVISION:String="([^"]+)"',code).group(1)
           assert receipt['revision']==revision and receipt['variants']==27 and receipt['failures']==0
           assert receipt['artistic_approval'] is False
-          assert receipt['inventory']=={'6':{'triangles':512,'parts':6},'8':{'triangles':640,'parts':6},'13':{'triangles':1280,'parts':8}}
+          assert receipt['inventory']=={'6':{'triangles':512,'parts':6},'8':{'triangles':640,'parts':6},'13':{'triangles':1920,'parts':8}}
           angles=['front','rear','left','right','top','bottom','three_quarter']
           factions=['faction_'+str(n) for n in range(8)]
           poses=['move_d0','impact_d1','idle_d0','idle_d1','idle_d2','idle_d3','destroy_d4','destroy_early','destroy_late']
