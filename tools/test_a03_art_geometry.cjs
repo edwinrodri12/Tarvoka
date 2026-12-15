@@ -17,7 +17,7 @@ function audit(source){
    check(source.includes('_loft('+name+','+arg+')'),'Source dispatch mismatch '+name);
  }
  let minNormalDot=1,normalSamples=0;
- function loft(Q,n,axis,side,y){
+ function loft(Q,n,axis,side,y,returnFaces=false){
    const C=Q.map(q=>axis===2?[0,q[1],q[0]]:[side*q[0],y,q[1]]);
    const R=Q.map(q=>Array.from({length:n},(_,j)=>{const a=2*Math.PI*j/n;return axis===2?[Math.cos(a)*q[2],q[1]+Math.sin(a)*q[3],q[0]]:[side*q[0],y+Math.sin(a)*q[3],q[1]+Math.cos(a)*q[2]]}));
    const tris=[];
@@ -30,7 +30,7 @@ function audit(source){
    }
    function tri(a,b,c,o){if(dot(cross(sub(b,a),sub(c,a)),o)>0) [b,c]=[c,b];const v=cross(sub(b,a),sub(c,a));check(dot(v,v)>1e-13,'Degenerate face');check(dot(v,o)<0,'Outward winding');tris.push([a,b,c]);}
    for(let i=0;i<R.length-1;i++)for(let j=0;j<n;j++){const k=(j+1)%n,a=R[i][j],b=R[i][k],c=R[i+1][k],d=R[i+1][j],o=sub(avg([a,b,c,d]),avg([C[i],C[i+1]]));tri(a,b,c,o);tri(a,c,d,o);
-     if(n===24){
+     if(n===24&&!returnFaces){
        for(const [face,normals] of [[[a,b,c],[smooth(i,j),smooth(i,k),smooth(i+1,k)]],[[a,c,d],[smooth(i,j),smooth(i+1,k),smooth(i+1,j)]]]){
          let normal=cross(sub(face[1],face[0]),sub(face[2],face[0]));if(dot(normal,o)<0)normal=mul(normal,-1);normal=mul(normal,1/Math.sqrt(dot(normal,normal)));
          for(const v of normals){minNormalDot=Math.min(minNormalDot,dot(normal,v));normalSamples++;}
@@ -42,13 +42,63 @@ function audit(source){
    for(const t of tris)for(let j=0;j<3;j++){let a=key(t[j]),b=key(t[(j+1)%3]);verts.add(a);let k=a<b?a+'|'+b:b+'|'+a,r=edges.get(k)||[0,0];r[0]++;r[1]+=a<b?1:-1;edges.set(k,r);}
    check([...edges.values()].every(([count,winding])=>count===2&&winding===0),'Open or inconsistently oriented edge');
    check(verts.size-edges.size+tris.length===2,'Invalid closed shell Euler characteristic');
-   return tris.length;
+   return returnFaces?tris:tris.length;
  }
+ // Exact independent reconstruction of closed decorative reliefs.
+ for(const snippet of [
+   'var center:=Vector2(float(side)*1.015,0.42)',
+   'var outline:Array[Vector2]=[Vector2(-0.10,-0.055),Vector2(-0.065,-0.09),Vector2(0.065,-0.09),Vector2(0.10,-0.055),Vector2(0.10,0.055),Vector2(0.065,0.09),Vector2(-0.065,0.09),Vector2(-0.10,0.055)]',
+   'var scale:float=[1.0,1.0,0.72][layer]',
+   'var relief:float=[-0.025,0.012,0.026][layer]',
+   'ring.append(Vector3(p.x,top+relief,p.y))',
+   'var cap:=Vector3(center.x,height+(-0.025 if end==0 else 0.026),center.y)',
+   '_ornament(side,_mesh("wing",13,side))',
+   '_part(body,"Ornament"+suffix,relief,ornament)'
+ ])check(source.includes(snippet),'Ornament source contract: '+snippet);
+ let reliefSamples=0,minEmbed=Infinity,minRaisedCap=Infinity,ornamentTriangles=0;
+ for(const side of [-1,1]){
+   const surface=loft(S.WING,24,0,side,.43,true),center=[side*1.015,.42],outline=[[-.10,-.055],[-.065,-.09],[.065,-.09],[.10,-.055],[.10,.055],[.065,.09],[-.065,.09],[-.10,.055]];
+   const cross2=(a,b)=>a[0]*b[1]-a[1]*b[0],xz=v=>[v[0],v[2]];
+   const top=p=>{
+     let y=-Infinity;
+     for(const [a,b,c] of surface){
+       const e=sub(xz(b),xz(a)),f=sub(xz(c),xz(a)),q=sub(p,xz(a)),det=cross2(e,f);
+       if(Math.abs(det)<1e-7)continue;
+       const u=cross2(q,f)/det,v=cross2(e,q)/det;
+       if(u>=-1e-6&&v>=-1e-6&&u+v<=1.000001)y=Math.max(y,a[1]+(b[1]-a[1])*u+(c[1]-a[1])*v);
+     }
+     check(Number.isFinite(y),'Relief outside surface');
+     return y;
+   };
+   const rings=[1,1,.72].map((scale,l)=>outline.map(o=>{const p=add(center,mul([o[0]*side,o[1]],scale));return [p[0],top(p)+[-.025,.012,.026][l],p[1]]}));
+   const tris=[];
+   const tri=(a,b,c,o)=>{let n=cross(sub(b,a),sub(c,a));if(dot(n,o)>0){[b,c]=[c,b];n=mul(n,-1)}check(dot(n,n)>1e-13&&dot(n,o)<0,'Invalid ornamental face');tris.push([a,b,c]);};
+   for(let l=0;l<2;l++)for(let j=0;j<8;j++){
+     const k=(j+1)%8,a=rings[l][j],b=rings[l][k],c=rings[l+1][k],d=rings[l+1][j],m=avg([a,b,c,d]),o=[m[0]-center[0],0,m[2]-center[1]];
+     tri(a,b,c,o);tri(a,c,d,o);
+   }
+   for(const end of [0,2]){
+     const cap=[center[0],top(center)+(end===0?-.025:.026),center[1]];
+     for(let j=0;j<8;j++){
+       const a=rings[end][j],b=rings[end][(j+1)%8];tri(cap,a,b,[0,end===0?-1:1,0]);
+       for(let i=0;i<=12;i++)for(let k=0;k<=12-i;k++){
+         const p=add(mul(cap,1-(i+k)/12),add(mul(a,i/12),mul(b,k/12))),surfaceY=top(xz(p));
+         if(end===0)minEmbed=Math.min(minEmbed,surfaceY-p[1]);else minRaisedCap=Math.min(minRaisedCap,p[1]-surfaceY);
+         reliefSamples++;
+       }
+     }
+   }
+   const edges=new Map(),verts=new Set(),key=p=>p.map(x=>Math.round(x*1e7)).join(',');
+   for(const t of tris)for(let j=0;j<3;j++){const a=key(t[j]),b=key(t[(j+1)%3]);verts.add(a);const k=a<b?a+'|'+b:b+'|'+a,r=edges.get(k)||[0,0];r[0]++;r[1]+=a<b?1:-1;edges.set(k,r);}
+   check(tris.length===48&&[...edges.values()].every(([n,w])=>n===2&&w===0)&&verts.size-edges.size+tris.length===2,'Closed ornament topology');
+   ornamentTriangles+=tris.length;
+ }
+ check(minEmbed>.004&&minRaisedCap>.004,'Ornamental relief embedded or floating');
  const budgets=[];
  for(const [lod,n] of [[6,8],[8,10],[13,24]]){
-   const parts=pieces.filter(p=>lod===13||p[0]!=='TIP'),triangles=parts.reduce((sum,[kind,axis,side,y])=>sum+loft(S[kind],n,axis,side,y),0);
-   check(triangles<=[512,640,1920][[6,8,13].indexOf(lod)],'Art budget '+lod);
-   budgets.push({lod,parts:parts.length,triangles});
+   const parts=pieces.filter(p=>lod===13||p[0]!=='TIP'),triangles=parts.reduce((sum,[kind,axis,side,y])=>sum+loft(S[kind],n,axis,side,y),0)+(lod===13?ornamentTriangles:0);
+   check(triangles<=[512,640,2016][[6,8,13].indexOf(lod)],'Art budget '+lod);
+   budgets.push({lod,parts:parts.length+(lod===13?2:0),triangles});
  }
  // Cross-section test for physical visual seating, in the model's art units.
  // Use exact polygon intersections in the section plane, including LOD6.
@@ -77,22 +127,25 @@ function audit(source){
  const blend=damage[1].split(',').map(Number);
  check(blend.length===5&&blend[0]===0&&blend.every((x,i)=>Number.isFinite(x)&&x>=0&&x<1&&(i===0||x>blend[i-1])),'Five progressive damage blends');
  const atlas=source.match(/Image\.create\((\d+),(\d+),false,Image\.FORMAT_RGB8\)/);
- check(atlas&&Number(atlas[1])===128&&Number(atlas[2])===128,'Bounded opaque atlas');
+ check(atlas&&Number(atlas[1])===256&&Number(atlas[2])===256,'Bounded opaque atlas');
  check(source.includes('image.generate_mipmaps()')&&source.includes('shell.albedo_texture=_finish_atlas("shell")')&&source.includes('faction_paint.albedo_texture=_finish_atlas("wing")')&&source.includes('shell.roughness_texture=_finish_atlas("roughness")')&&source.includes('trim.albedo_texture=_finish_atlas("trim")')&&source.includes('trim.roughness_texture=shell.roughness_texture'),'Shared finish map dispatch');
+ for(const snippet of ['finish.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED','finish.metallic_texture=shell.roughness_texture','finish.metallic_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_GREEN','shell.metallic=lerpf(0.52,0.08,blend)','wing.metallic=lerpf(0.32,0.06,blend)','trim.metallic=lerpf(0.66,0.10,blend)','ornament.albedo_color=Color("#b2a58c").lerp(DAMAGE_TONE,blend)'])check(source.includes(snippet),'Missing premium finish '+snippet);
  const glyphBlock=source.match(/var glyphs:Array=\[([\s\S]*?)\n            \]/);
  check(glyphBlock,'Identity glyphs absent');
  const glyphs=[...glyphBlock[1].matchAll(/\[(.*?)\]/g)].map(g=>[...g[1].matchAll(/"([01]{5})"/g)].map(m=>m[1]));
  check(glyphs.length===3&&glyphs.every(g=>g.length===7),'Three valid pixel glyphs');
- check(source.includes('image.set_pixel(78+letter*6+column,59+row,Color("#252a30"))'),'Identity atlas layout mismatch');
+ check(source.includes('image.set_pixel(2*(78+letter*6+column)+dx,2*(59+row)+dy,Color("#252a30"))'),'Identity atlas layout mismatch');
  let glyphPixels=0,minGlyphMargin=Infinity;
  for(let letter=0;letter<3;letter++)for(let row=0;row<7;row++)for(let col=0;col<5;col++)if(glyphs[letter][row][col]==='1'){
-   const x=78+letter*6+col,y=59+row;
-   const wx=((x+.5)/128-.5)/.29,wz=((y+.5)/128-.5)/.35,q=section(S.WING,wx);
-   const margin=q[2]-Math.abs(wz-q[1]);
-   check(margin>.04,'Identity mark outside visible wing projection');
-   glyphPixels++;minGlyphMargin=Math.min(minGlyphMargin,margin);
+   for(let dy=0;dy<2;dy++)for(let dx=0;dx<2;dx++){
+     const x=2*(78+letter*6+col)+dx,y=2*(59+row)+dy;
+     const wx=((x+.5)/256-.5)/.29,wz=((y+.5)/256-.5)/.35,q=section(S.WING,wx);
+     const margin=q[2]-Math.abs(wz-q[1]);
+     check(margin>.04,'Identity mark outside visible wing projection');
+     glyphPixels++;minGlyphMargin=Math.min(minGlyphMargin,margin);
+   }
  }
- const materialColors=['56616a','202a33','45515d','2375F3','E52932','34C742','F3BE26','A34BEC','ED851D','19BDD3','AEB5C2','8199a8'];
+ const materialColors=['56616a','202a33','45515d','b2a58c','2375F3','E52932','34C742','F3BE26','A34BEC','ED851D','19BDD3','AEB5C2','8199a8'];
  const rgb=h=>[0,2,4].map(i=>parseInt(h.slice(i,i+2),16)/255);
  const damageTone=rgb('171719');
  let damageSamples=0,minColorDistance=Infinity;
@@ -163,7 +216,7 @@ function audit(source){
    const f=smoke([Math.sin(a),Math.cos(a),0]),g=smoke([Math.sin(a)*Math.cos(2*Math.PI),Math.cos(a),Math.sin(a)*Math.sin(2*Math.PI)]);
    check(norm(sub(f.p,g.p))<1e-10&&norm(sub(f.n,g.n))<1e-10&&Math.abs(f.tone-g.tone)<1e-10,'Smoke UV seam continuity');
  }
- return {smoke:{direction_samples:sampleCount,seam_samples:91,min_radius:minRadius,max_radius:maxRadius,min_outward_dot:minOutward,max_normal_tangent_error:maxOrthogonalityError,min_tone:minTone,max_tone:maxTone,shared_materials:4,fx_nodes_per_actor:4},finish:{atlas_dimensions:[128,128],maps:4,glyph_pixels:glyphPixels,min_glyph_projection_margin:minGlyphMargin,damage_transitions:damageSamples,min_damage_rgb_distance:minColorDistance,blends:blend},budgets,checked_closed_parts:budgets.reduce((s,b)=>s+b.parts,0),tip_samples:201,min_trim_overlap:minSeat,min_trim_relief:minRaised,dorsal_samples:201,min_dorsal_overlap:dorsalSeat,min_dorsal_relief:dorsalRelief,smooth_normal_samples:normalSamples,min_smooth_normal_dot:minNormalDot,scope:'source reconstruction only'};
+ return {smoke:{direction_samples:sampleCount,seam_samples:91,min_radius:minRadius,max_radius:maxRadius,min_outward_dot:minOutward,max_normal_tangent_error:maxOrthogonalityError,min_tone:minTone,max_tone:maxTone,shared_materials:4,fx_nodes_per_actor:4},ornaments:{count:2,triangles:ornamentTriangles,cap_samples:reliefSamples,min_embed:minEmbed,min_cap_relief:minRaisedCap},finish:{atlas_dimensions:[256,256],maps:4,glyph_pixels:glyphPixels,min_glyph_projection_margin:minGlyphMargin,damage_transitions:damageSamples,min_damage_rgb_distance:minColorDistance,blends:blend},budgets,checked_closed_parts:budgets.reduce((s,b)=>s+b.parts,0),tip_samples:201,min_trim_overlap:minSeat,min_trim_relief:minRaised,dorsal_samples:201,min_dorsal_overlap:dorsalSeat,min_dorsal_relief:dorsalRelief,smooth_normal_samples:normalSamples,min_smooth_normal_dot:minNormalDot,scope:'source reconstruction only'};
 }
 function smokeSelfTest(source){
  const cases=[
