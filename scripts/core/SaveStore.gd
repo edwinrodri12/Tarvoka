@@ -111,29 +111,29 @@ static func _valid_path(path: String) -> bool:
             return false
     return true
 
-# Read the same bounded UTF-8 text for normal loads and staged writes.
-static func _read_bounded(path: String) -> String:
-    if not FileAccess.file_exists(path):
-        return ""
+# Never normalize staging bytes through get_as_text(). Godot strips a
+# leading BOM and can silently ignore bytes after a NUL.
+static func _read_bounded(path: String) -> PackedByteArray:
     var file := FileAccess.open(path, FileAccess.READ)
     if file == null:
-        return ""
-    if file.get_length() > MAX_BYTES:
+        return PackedByteArray()
+    var length := file.get_length()
+    if length <= 0 or length > MAX_BYTES:
         file.close()
-        return ""
-    var raw := file.get_as_text()
+        return PackedByteArray()
+    var bytes := file.get_buffer(length)
     file.close()
-    return raw
+    return bytes if bytes.size() == length else PackedByteArray()
 
 static func _load_single(path: String) -> Dictionary:
-    var raw: String = _read_bounded(path)
-    return {} if raw.is_empty() else Codec.decode(raw)
+    var bytes := _read_bounded(path)
+    if bytes.is_empty() or bytes.has(0):
+        return {}
+    return Codec.decode(bytes.get_string_from_utf8())
 
-# A parseable snapshot is not sufficient evidence that the intended
-# save reached disk. Verify identity before rotating any committed file;
-# still decode the staged text to retain the full portable-save authority.
+# Verify the whole byte sequence before rotating either committed file.
+# Decode the verified text too, so the portable-save authority still applies.
 static func _verified_temporary(path: String, expected: String) -> bool:
     if expected.is_empty():
         return false
-    var raw: String = _read_bounded(path)
-    return raw == expected and not Codec.decode(raw).is_empty()
+    return _read_bounded(path) == expected.to_utf8_buffer() and not Codec.decode(expected).is_empty()

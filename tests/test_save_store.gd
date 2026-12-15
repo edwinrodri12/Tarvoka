@@ -68,6 +68,7 @@ func _initialize() -> void:
     _check_interrupted_writes(state,root)
     _check_staged_snapshot_identity(state,root)
     _check_recovery_matrix(state,root)
+    _check_binary_corruption(state,root)
     for suffix in ["",".bak",".tmp"]:
         if FileAccess.file_exists(path+suffix):
             assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix)) == OK)
@@ -262,3 +263,30 @@ func _check_recovery_matrix(initial: Dictionary, root: String) -> void:
             assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix)) == OK)
     assert(checked == 40)
     print("PASS save recovery matrix: 40 primary/backup/staging combinations, read-only recovery")
+
+
+# get_as_text() can discard a BOM or truncate at a NUL. A valid prefix
+# alone must never certify the bytes that are about to replace a save.
+func _check_binary_corruption(initial: Dictionary, root: String) -> void:
+    var slot := root + "/binary.json"
+    var current: Dictionary = initial.duplicate(true)
+    current["units"][0]["id"] = "Águila"
+    var raw: String = Codec.encode(current)
+    var encoded := raw.to_utf8_buffer()
+    var bom := PackedByteArray([0xef,0xbb,0xbf])
+    assert(Store.save(initial,slot) and Store.save(current,slot))
+    assert(Store._verified_temporary(slot,raw))
+    for damaged in [encoded + PackedByteArray([0]),encoded + PackedByteArray([0,65]),bom + encoded]:
+        var file := FileAccess.open(slot,FileAccess.WRITE)
+        assert(file != null)
+        file.store_buffer(damaged)
+        file.close()
+        assert(not Store._verified_temporary(slot,raw))
+        if damaged.has(0):
+            assert(Store.load_report(slot) == {"state":initial,"recovered":true})
+        else:
+            # Existing UTF-8 documents with a leading BOM remain readable.
+            assert(Store.load_report(slot) == {"state":current,"recovered":false})
+    for suffix in ["",".bak"]:
+        assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(slot + suffix)) == OK)
+    print("PASS save byte integrity: exact UTF-8 staging, NUL damage recovers backup, legacy BOM readable")
