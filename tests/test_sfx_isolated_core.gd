@@ -772,6 +772,7 @@ func _toggle_enabled_on_cue(_cue: String,audio: Player) -> void:
     audio.enabled=true
 
 func _check_disable_retirement() -> void:
+    var failures_before: int=failures
     var owner:=Control.new()
     root.add_child(owner)
     var audio:=Player.new()
@@ -816,4 +817,5 @@ func _check_disable_retirement() -> void:
     await process_frame
     await create_timer(.35,true,false,true).timeout
     check(not is_instance_valid(owner) and Mixer.managed_voice_count()==0,"disable fixture releases all reservations")
-    print("SFX local disable retirement: 12 checks, no stale audio")
+    if failures==failures_before:
+        print("SFX local disable retirement: 12 checks, no stale audio")
