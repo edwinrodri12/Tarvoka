@@ -1,0 +1,151 @@
+{
+  "schema": 1,
+  "status": "OFFLINE_SEAM_EXPERIMENT_ONLY",
+  "source_artifact": 16683990314,
+  "source_run": 49129823980,
+  "source_zip_sha256": "57ebd16449c2e353fff4e03f46192db443fe47b756a46d2d35665e5108a771f9",
+  "centered_pcm_identity_sha256": "6344011b783f73b41476f7f46f64b3635de8afbb6c4924585816ede61588241b",
+  "experimental_pcm_identity_sha256": "a1e1c42fa953d049e7c301788c8c907704284c7e43178970143d82512093ef17",
+  "generated_full_report_git_blob": "21dcac929095c7401640af862339e5ea7cfad665",
+  "generated_wav_zip_sha256": "c16c2c6cc37ddefdad6eda9958a00017fad9a4e8164a876c41ffea6dcb3bb99b",
+  "cues": 67,
+  "loops": 18,
+  "pcm_bytes": 3352912,
+  "thresholds": {
+    "interior_rank": 0.995,
+    "min_jump_fs": 0.25,
+    "edge_width_samples": 64
+  },
+  "mechanical_reviewed": 10,
+  "changed_cues_vs_v33": [
+    "rotor_light"
+  ],
+  "unchanged_cues_vs_v33": 66,
+  "native_tested": false,
+  "listening_approved": false,
+  "release_approved": false,
+  "local_tests": {
+    "passed": 7,
+    "failed": 0,
+    "source": "actual Python unittest synthetic fixtures"
+  },
+  "measurement_scope": "Actual immutable WAV archive; PCM-domain experiment, not a Godot sample or speaker audition",
+  "rows": [
+    {
+      "cue": "boat_light",
+      "jump_s16": 3099,
+      "interior_rank": 0.40300839023406987,
+      "interior_max_s16": 20297,
+      "slope_change_s16": 5915,
+      "frames": 39690,
+      "peak": 0.622039794921875,
+      "changed": false
+    },
+    {
+      "cue": "drone_rotor",
+      "jump_s16": 901,
+      "interior_rank": 0.2742646105999741,
+      "interior_max_s16": 9705,
+      "slope_change_s16": 3032,
+      "frames": 30869,
+      "peak": 0.53509521484375,
+      "changed": false
+    },
+    {
+      "cue": "engine_tracked",
+      "jump_s16": 2509,
+      "interior_rank": 0.5303484592708307,
+      "interior_max_s16": 13274,
+      "slope_change_s16": 2827,
+      "frames": 39690,
+      "peak": 0.629364013671875,
+      "changed": false
+    },
+    {
+      "cue": "engine_wheeled",
+      "jump_s16": 815,
+      "interior_rank": 0.29292751140114387,
+      "interior_max_s16": 8300,
+      "slope_change_s16": 2515,
+      "frames": 39690,
+      "peak": 0.5882568359375,
+      "changed": false
+    },
+    {
+      "cue": "jet_heavy",
+      "jump_s16": 18954,
+      "interior_rank": 0.9412179697145304,
+      "interior_max_s16": 30551,
+      "slope_change_s16": 3715,
+      "frames": 39690,
+      "peak": 0.659912109375,
+      "changed": false
+    },
+    {
+      "cue": "jet_light",
+      "jump_s16": 6743,
+      "interior_rank": 0.5286351381995011,
+      "interior_max_s16": 32406,
+      "slope_change_s16": 5435,
+      "frames": 39690,
+      "peak": 0.634552001953125,
+      "changed": false
+    },
+    {
+      "cue": "rotor_heavy",
+      "jump_s16": 6147,
+      "interior_rank": 0.865554687696843,
+      "interior_max_s16": 15119,
+      "slope_change_s16": 738,
+      "frames": 39690,
+      "peak": 0.631805419921875,
+      "changed": false
+    },
+    {
+      "cue": "rotor_light",
+      "jump_s16": 12198,
+      "interior_rank": 0.9977323691702991,
+      "interior_max_s16": 14456,
+      "slope_change_s16": 13,
+      "frames": 39690,
+      "peak": 0.62335205078125,
+      "changed": true
+    },
+    {
+      "cue": "ship_heavy",
+      "jump_s16": 8205,
+      "interior_rank": 0.8984857265237219,
+      "interior_max_s16": 17746,
+      "slope_change_s16": 6114,
+      "frames": 39690,
+      "peak": 0.64031982421875,
+      "changed": false
+    },
+    {
+      "cue": "submarine",
+      "jump_s16": 754,
+      "interior_rank": 0.25246289904003627,
+      "interior_max_s16": 8670,
+      "slope_change_s16": 7675,
+      "frames": 39690,
+      "peak": 0.571075439453125,
+      "changed": false
+    }
+  ],
+  "rotor_light_after": {
+    "jump_s16": 0,
+    "interior_rank": 0.0000503917962155761,
+    "interior_max_s16": 14456,
+    "slope_change_s16": 13,
+    "changed_samples": 126,
+    "frames": 39690,
+    "pcm_sha256": "49b0ff681f39bc420c58ed0e422c07523dc44eafb434e163fccff94a3c36caa3",
+    "peak_before": 0.62335205078125,
+    "peak_after": 0.62335205078125,
+    "rms_error_fs": 0.00645920927621478,
+    "rms_ratio": 0.9998658444975199,
+    "dc_sum_preserved": true,
+    "interior_preserved": true
+  },
+  "reproduce": "PYTHONPATH=tools python tools/audit_sfx_loop_seam.py tarvoka-v32-audition.zip experimental-loop-seam.json --candidate-wavs experimental-loop-seam.zip"
+}
