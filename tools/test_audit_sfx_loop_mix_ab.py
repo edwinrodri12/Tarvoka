@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import audit_sfx_loop_mix_ab as a
+import audit_sfx_loop_channels as channels
 
 
 class CaptureTest(unittest.TestCase):
@@ -58,8 +59,31 @@ class CaptureTest(unittest.TestCase):
                 p.write_text(json.dumps(wrong))
                 with self.assertRaises(ValueError):a.native(root)
             p.write_text(json.dumps(report))
+            with self.assertRaisesRegex(ValueError, 'stereo proof required'):
+                a.native(root, require_channel_proof=True)
+            # Synthetic samples remain synthetic; use the exact recorded PCM
+            # identity fixture only to exercise the strict admission logic.
+            reference = Path(__file__).resolve().parents[1]/'qa/sfx-mechanical-loop-centering.json'
+            pinned = channels.reference_rows(reference.read_bytes())
+            for row in rows:
+                names = channels.CUES + channels.EXTRA if row['name']=='mixed' else (row['name'],)
+                key = 'before_pcm_sha256' if row['mode']=='v32' else 'candidate_pcm_sha256'
+                row['inputs'] = {cue: {'bytes':2*pinned[cue]['frames'], 'pcm_sha256':pinned[cue][key]} if cue in pinned else {'bytes':20,'pcm_sha256':'c'*64} for cue in names}
+            strict = dict(report, schema=2)
+            p.write_text(json.dumps(strict))
+            proof = a.native(root, require_channel_proof=True)
+            self.assertEqual(proof['channel_proof']['single_pairs'],10)
+            self.assertFalse(proof['channel_proof']['native_origin_independently_verified'])
+            self.assertFalse(proof['release_approved'])
+            saved = rows[0]['inputs']
+            rows[0]['inputs'] = {}
+            p.write_text(json.dumps(strict))
+            with self.assertRaisesRegex(ValueError, 'input inventory'):
+                a.native(root, require_channel_proof=True)
+            rows[0]['inputs'] = saved
+            p.write_text(json.dumps(strict))
             (root/'extra.f32le').write_bytes(b'')
-            with self.assertRaises(ValueError):a.native(root)
+            with self.assertRaises(ValueError):a.native(root, require_channel_proof=True)
 
     def test_window_corruption(self):
         with TemporaryDirectory() as tmp:
