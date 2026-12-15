@@ -4,6 +4,7 @@ const Practice = preload("res://scripts/ui/OrderPractice.gd")
 const Vision = preload("res://scripts/core/Visibility.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
+const Field = preload("res://scripts/core/CampaignGroundField.gd")
 var failures := 0
 
 func _initialize() -> void:
@@ -107,13 +108,28 @@ func _run() -> void:
     _check(drill.completed and int(board.state["units"][0]["ammo"])==Logistics.ammo_capacity("tank"),"munición repuesta")
     _check(int(board.state["units"][0]["fuel"])==Logistics.fuel_capacity("tank"),"combustible repuesto")
     _check(int(board.state["economy"]["credits"][0])<balance,"servicio pagado")
+    if not _next(drill,Practice.CARGO):
+        quit(1)
+        return
+    _check(drill.special.disabled and drill.cargo.is_empty(),"embarque exige selección")
+    _tap(drill,Vector2i(1,2))
+    _check(not drill.special.disabled,"escuadra adyacente disponible")
+    drill.special.pressed.emit()
+    _check(not drill.completed and drill.cargo.size()==1 and Field.unit(board.state,"G").is_empty(),"embarque real sin duplicación")
+    _move(drill,Vector2i(2,2),Practice.CARRIER_TARGET)
+    _check(not drill.completed and drill.cargo.size()==1,"mover transporte no completa práctica")
+    if board.selected_id!="A":
+        _tap(drill,Practice.CARRIER_TARGET)
+    _check(not drill.special.disabled,"desembarque disponible")
+    drill.special.pressed.emit()
+    _check(drill.completed and drill.cargo.is_empty() and Field.unit(board.state,"G").get("pos")==Practice.LANDING_TARGET,"desembarque real")
+    _check(bool(Field.unit(board.state,"G").get("acted",false)),"desembarco consume acción")
     _check(not drill.next_lesson.visible,"sin siguiente lección ficticia")
     drill.previous_lesson.pressed.emit()
-    _check(drill.lesson==Practice.PRODUCTION and not drill.completed,"repaso aislado")
-    drill._advance()
-    _check(drill.lesson==Practice.SUPPLY and not drill.completed,"regreso al progreso desbloqueado")
-    drill._reset()
+    _check(drill.lesson==Practice.SUPPLY and not drill.completed,"repaso aislado")
     _check(int(board.state["units"][0]["ammo"])==0 and not board.campaign_locked,"reinicio de escenario")
+    drill._advance()
+    _check(drill.lesson==Practice.CARGO and not drill.completed and drill.cargo.is_empty(),"regreso al progreso desbloqueado")
     drill.stop()
     await process_frame
     _check(drill.board==null and not is_instance_valid(board),"liberación del tablero")
@@ -124,5 +140,5 @@ func _run() -> void:
     drill.free()
     host.free()
     if failures==0:
-        print("PASS tactical academy: six real lessons, reaction, fog, capture, income, production, resupply, cancellation, replay and cleanup")
+        print("PASS tactical academy: seven real lessons, reaction, fog, capture, income, production, resupply, cargo, cancellation, replay and cleanup")
     quit(int(failures>0))
