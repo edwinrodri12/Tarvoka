@@ -1,0 +1,102 @@
+{
+  "abi_assets": {
+    "arm64-v8a": 1426,
+    "x86_64": 1426
+  },
+  "android_device_tested": false,
+  "archives": {
+    "arm64-v8a": {
+      "entries": 5,
+      "id": 16841316997,
+      "zip_bytes": 37836393,
+      "zip_sha256": "04cc3fe2075b6b120325a66fa8201df60c944ad3b2ce7cbf2eb001f54b9dd446"
+    },
+    "evidence": {
+      "entries": 31,
+      "id": 16841716642,
+      "zip_bytes": 272072,
+      "zip_sha256": "d7065eda584a133b5db740086b15f049e4b780dbfb1e1f0498efd86e8a4ac144"
+    },
+    "x86_64": {
+      "entries": 5,
+      "id": 16841955990,
+      "zip_bytes": 40240842,
+      "zip_sha256": "6a6c7221f748450b4aa2c28d7fd54b58fded5e6fbc398bb4fa300155911847b7"
+    }
+  },
+  "auditor_git_blobs": {
+    "audit_godot43_abi_parity.py": "399112554091d4390ab0c22ceda84d0c28aededf",
+    "audit_native_audio_pcm.py": "e453785b5b46c3a134680654c2fd35818f83b7dd",
+    "sfx_pcm_v32_reference.json": "ee785cadf9e72ea204b8c30bd4e3ecca44ab0296"
+  },
+  "byte_identical_recomputed_reports": {
+    "arm64-v8a-direct-pcm.json": "0c235b9a1a0842bfc6065f1edaeb9f169e14150163fefd67c5be655a4852ad4f",
+    "cross-abi-inventory.json": "eedbd8dd3fe4466b61abebdd40436f219a158e3258f3126ecaadf0285cd2903e",
+    "cross-abi.json": "e44f559e4720f7074474ef4490a509330cabdfd833f86a9cc696ab550bd41053",
+    "x86_64-direct-pcm.json": "4c61b85293c4cf6728b60cccfb6e43ffa31b15c33a22d6ee4ca80543c887e73e"
+  },
+  "current_candidate_certified": false,
+  "equivalent_assets": 1426,
+  "identical_assets": 897,
+  "packages": {
+    "arm64-v8a": {
+      "apk_sha256": "ab55debee792b460a6f43f9822d50d6f9d171265123085da84471c9b7aff762a",
+      "loops": 18,
+      "original_audio_count": 12,
+      "original_audio_frames": 1528948,
+      "sfx_count": 67,
+      "sfx_identity_sha256": "d134a4239abe4e5b492a7aff60477e6e217922d1cef777346f23a24083ad8661",
+      "sfx_pcm_bytes": 3352912,
+      "signatures": {
+        "certificate_sha256": "a1a72e57dc2d56c547aa3d6a990c258a5b766562401bc21e7ef18df8f498c3bb",
+        "qa_key_only": true,
+        "schemes": {
+          "v2": {
+            "algorithm": "RSA_PKCS1_SHA256",
+            "content_digest_sha256": "f2ee2b62cfce360d8895b6f3f27b3478fa54592b0ed3f2163c6e01160880bde0",
+            "verified": true
+          },
+          "v3": {
+            "algorithm": "RSA_PKCS1_SHA256",
+            "content_digest_sha256": "f2ee2b62cfce360d8895b6f3f27b3478fa54592b0ed3f2163c6e01160880bde0",
+            "verified": true
+          }
+        }
+      }
+    },
+    "x86_64": {
+      "apk_sha256": "124c8a9776432117055df5900d8225b03793774fa53ded257c3f762d5d1aaa43",
+      "loops": 18,
+      "original_audio_count": 12,
+      "original_audio_frames": 1528948,
+      "sfx_count": 67,
+      "sfx_identity_sha256": "d134a4239abe4e5b492a7aff60477e6e217922d1cef777346f23a24083ad8661",
+      "sfx_pcm_bytes": 3352912,
+      "signatures": {
+        "certificate_sha256": "a1a72e57dc2d56c547aa3d6a990c258a5b766562401bc21e7ef18df8f498c3bb",
+        "qa_key_only": true,
+        "schemes": {
+          "v2": {
+            "algorithm": "RSA_PKCS1_SHA256",
+            "content_digest_sha256": "9007f12b52671bba757fb50eee7ff84ae4e0bce1bb365d1ef6bb3abf69ef5ddc",
+            "verified": true
+          },
+          "v3": {
+            "algorithm": "RSA_PKCS1_SHA256",
+            "content_digest_sha256": "9007f12b52671bba757fb50eee7ff84ae4e0bce1bb365d1ef6bb3abf69ef5ddc",
+            "verified": true
+          }
+        }
+      }
+    }
+  },
+  "physical_audio_tested": false,
+  "public_deploy": false,
+  "release_approved": false,
+  "run_id": 49426463750,
+  "signature_negative_cases": 4,
+  "source_commit": "425e8337cdc00131db9be348b19c553465be4c91",
+  "source_manifest_sha256": "61b2e794059a940da1bb5aede04ef9b17baf7f36df690a55c04eae04fee5bedf",
+  "status": "PASS_HISTORICAL_DUAL_ABI_ARCHIVE_REPLAY_ONLY",
+  "unused_padding_only_assets": 529
+}
