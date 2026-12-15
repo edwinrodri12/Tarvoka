@@ -68,6 +68,17 @@ jobs:
           python3 tools/music/verify_ost43.py . --pck /tmp/ost43-master-pack.pck --receipt "$out/pack_music.json"
           python3 tools/audit_sfx_pack.py --generated assets/generated/sfx_pcm_v32 --pck /tmp/ost43-master-pack.pck --reference docs/sfx_pcm_v32_reference.json --output "$out/pack_sfx.json"
           sha256sum /tmp/ost43-master-pack.pck > "$out/pack.sha256"
+          # Execute the exported pack without access to the source project.
+          standalone="$(mktemp -d)"
+          receipt="$(realpath "$out/pack_playback.log")"
+          cp tests/test_ost43_playback_catalog.gd "$standalone/playback.gd"
+          (
+            cd "$standalone"
+            export XDG_DATA_HOME="$(mktemp -d)"
+            timeout 120s "$engine" --headless --audio-driver Dummy --main-pack /tmp/ost43-master-pack.pck --script "$standalone/playback.gd"
+          ) 2>&1 | tee "$receipt"
+          grep -F 'PASS OST43 PLAYBACK: 43 decoded masters, automatic loops/ends, power resume and final credits' "$receipt"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|ObjectDB instances leaked|resources still in use at exit' "$receipt"; then exit 1; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
