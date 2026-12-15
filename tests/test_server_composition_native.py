@@ -113,6 +113,14 @@ def run(binary,root,public_rooms=False):
                 blocked={'request_id':str(uuid.uuid4()),'order':{'version':1,'revision':2,'kind':'end_turn','args':{}}}
                 assert request('POST',battle+'/orders',player,blocked)==(409,{'ok':False,'code':'not_available','revision':2})
                 print('PASS signed surrender: off-turn result, exact replay and terminal native projection')
+                for participant,seat in ((owner,0),(player,1)):
+                    status,history=request('GET','/v1/inbox/history',participant)
+                    assert status==200 and len(history['items'])==1 and history['next'] is None
+                    item=history['items'][0]
+                    assert item['id']==match and item['seat']==seat and item['winner']==1 and item['reason']=='surrender' and item['revision']==2
+                assert request('GET','/v1/inbox/history',stranger)==(200,{'ok':True,'items':[],'next':None})
+                assert request('GET','/v1/inbox/history/after/'+match,stranger)[0]==404
+                print('PASS signed history: private terminal result and cursor authorization')
 
                 if public_rooms:
                     room_owner,room_joiner,quick_a,quick_b,room,qa,qb,order2 = [str(uuid.uuid4()) for _ in range(8)]
