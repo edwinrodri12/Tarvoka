@@ -173,6 +173,11 @@ static func markers(role: String, action: String) -> Array[Dictionary]:
     return out
 
 func begin(role: String, action: String, seconds: float) -> void:
+    # A malformed animation must invalidate the previous action, not emit
+    # one-shots at zero or manufacture an infinite movement loop.
+    if not is_finite(seconds) or seconds<=0.0:
+        cancel()
+        return
     _events=markers(role,action)
     _next=0
     _last=-1.0
@@ -181,7 +186,7 @@ func begin(role: String, action: String, seconds: float) -> void:
 
 func advance(progress: float) -> Array[Dictionary]:
     var out: Array[Dictionary]=[]
-    if not _running or not is_finite(progress):
+    if not _running or not is_finite(progress) or progress<0.0:
         return out
     var t: float=clampf(progress,0.0,1.0)
     if t<_last:
@@ -205,3 +210,5 @@ func cancel() -> void:
     _running=false
     _events.clear()
     _next=0
+    _last=-1.0
+    duration=0.0

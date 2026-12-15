@@ -135,6 +135,7 @@ func _run() -> void:
     await _check_queued_owner_retirement()
     await _check_owner_signal_retirement()
     await _check_child_playback_ownership()
+    await _check_storm_dispatch_retirement()
     print("SFX isolated core: %d cues; failures=%d" % [count,failures])
     quit(1 if failures else 0)
 
@@ -620,3 +621,36 @@ func _check_child_playback_ownership() -> void:
     await create_timer(0.35,true,false,true).timeout
     check(Mixer.managed_voice_count()==0,"child retirement leaves no reservations")
     print("SFX private child playback ownership: detached, queued, freed, reattached")
+
+# Weather changes during a synchronous start must not leak an old thunder
+# report into clear weather or disturb a separate active combat voice.
+func _clear_weather_on_request(_cue: String,audio: Player) -> void:
+    audio.set_weather("clear",true,"urban")
+
+func _check_storm_dispatch_retirement() -> void:
+    var audio:=Player.new()
+    root.add_child(audio)
+    audio.set_process(false)
+    audio.prewarm_enabled=false
+    audio.set_weather("rain",true,"coastal")
+    var motor: Dictionary=audio.play_cue("engine_tracked",-20.0,-1.0)
+    check(not motor.is_empty(),"independent combat voice before storm")
+    audio.cue_requested.connect(_clear_weather_on_request.bind(audio),CONNECT_ONE_SHOT)
+    check(audio.play_cue("thunder",-24.0).is_empty(),"weather change during request prevents stale playback")
+    check(audio._weather_mode=="clear" and audio._thunder_clock==12.0,"request transition retains new climate cadence")
+    if not motor.is_empty():
+        check(audio._voices[motor["index"]].playing,"weather transition preserves combat voice")
+    audio.set_weather("rain",true,"coastal")
+    audio._thunder_clock=0.001
+    audio.cue_started.connect(_clear_weather_on_request.bind(audio),CONNECT_ONE_SHOT)
+    audio._process(0.01)
+    check(audio._weather_mode=="clear" and audio._thunder_clock==12.0,"started thunder callback cannot overwrite clear-weather reset")
+    for voice in audio._voices:
+        check(not voice.playing or voice.get_meta("cue","")!="thunder","retired storm has no audible thunder")
+    audio.stop_all()
+    audio.queue_free()
+    await process_frame
+    await process_frame
+    await create_timer(0.35,true,false,true).timeout
+    check(Mixer.managed_voice_count()==0,"storm test releases all voices")
+    print("SFX storm dispatch retirement: request, started callback, independent combat")
