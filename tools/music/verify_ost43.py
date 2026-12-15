@@ -84,18 +84,7 @@ def verify_pck(repo, pck, receipt):
         for t in receipt['tracks']:
             name=t['id']; rel='assets/audio/music/'+name+'.ogg.import'
             source=(repo/rel).read_text(encoding='utf-8')
-            pattern=r'^path="res://(\.godot/imported/[^"/]+\.oggvorbisstr)"    p=argparse.ArgumentParser();p.add_argument('repo',nargs='?',type=Path,default=Path('.'));p.add_argument('--receipt',type=Path);kind=p.add_mutually_exclusive_group();kind.add_argument('--apk',type=Path);kind.add_argument('--pck',type=Path);a=p.parse_args()
-    try:
-        result=verify(a.repo)
-        if a.apk: result['apk_resources']=verify_apk(a.repo,a.apk,result)
-        if a.pck: result['pck_resources']=verify_pck(a.repo,a.pck,result)
-    except (ValueError,KeyError,OSError,subprocess.CalledProcessError,zipfile.BadZipFile,struct.error) as e: print('FAIL OST43:',e,file=sys.stderr);return 1
-    if a.receipt:
-        a.receipt.parent.mkdir(parents=True,exist_ok=True);a.receipt.write_text(json.dumps(result,indent=2)+'\n')
-    print(f"PASS OST43 exact masters: {result['count']} tracks, {result['duration']:.3f}s, {result['bytes']} bytes")
-    return 0
-if __name__=='__main__':sys.exit(main())
-
+            pattern=r'^path="res://(\.godot/imported/[^"/]+\.oggvorbisstr)"$'
             match=re.search(pattern,source,re.M)
             require(match is not None,'Missing source Vorbis remap '+name)
             target='res://'+match.group(1)
@@ -111,11 +100,12 @@ if __name__=='__main__':sys.exit(main())
     return result
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('repo',nargs='?',type=Path,default=Path('.'));p.add_argument('--receipt',type=Path);p.add_argument('--apk',type=Path);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('repo',nargs='?',type=Path,default=Path('.'));p.add_argument('--receipt',type=Path);kind=p.add_mutually_exclusive_group();kind.add_argument('--apk',type=Path);kind.add_argument('--pck',type=Path);a=p.parse_args()
     try:
         result=verify(a.repo)
         if a.apk: result['apk_resources']=verify_apk(a.repo,a.apk,result)
-    except (ValueError,KeyError,OSError,subprocess.CalledProcessError,zipfile.BadZipFile) as e: print('FAIL OST43:',e,file=sys.stderr);return 1
+        if a.pck: result['pck_resources']=verify_pck(a.repo,a.pck,result)
+    except (ValueError,KeyError,OSError,subprocess.CalledProcessError,zipfile.BadZipFile,struct.error) as e: print('FAIL OST43:',e,file=sys.stderr);return 1
     if a.receipt:
         a.receipt.parent.mkdir(parents=True,exist_ok=True);a.receipt.write_text(json.dumps(result,indent=2)+'\n')
     print(f"PASS OST43 exact masters: {result['count']} tracks, {result['duration']:.3f}s, {result['bytes']} bytes")
