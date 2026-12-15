@@ -40,6 +40,7 @@ ROOM_FUNCTIONS = (
 WORKSHOP_FUNCTIONS = (
     'submit_workshop_map(uuid,uuid,text,text,text)', 'get_workshop_submission(uuid,uuid)',
     'withdraw_workshop_map(uuid,uuid)', 'list_workshop_maps(text,uuid)',
+    'search_workshop_maps(text,text,integer,uuid)',
     'download_workshop_map(text,uuid)', 'list_own_workshop_submissions(uuid,text,uuid)',
     'get_workshop_rating(uuid,text,uuid)', 'rate_workshop_map(uuid,text,uuid,integer)',
     'report_workshop_map(uuid,text,uuid,text)',
