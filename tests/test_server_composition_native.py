@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'backend/postgres'))
 
 import jwt
+import psycopg
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from authority_worker import PostgresStore
@@ -41,7 +42,7 @@ def run(binary,root,public_rooms=False):
     pem = key.public_key().public_bytes(serialization.Encoding.PEM,serialization.PublicFormat.SubjectPublicKeyInfo).decode()
     manifest = json.dumps({'version':1,'ruleset':RULESET,'issuer':ISSUER,'audience':'authenticated',
                            'keys':{'qa':{'alg':'ES256','pem':pem}},'templates':{'valley':snapshot},
-                           'workshop_enabled':True,'public_rooms_enabled':public_rooms}).encode()
+                           'workshop_enabled':True,'public_rooms_enabled':public_rooms,'ranked_enabled':public_rooms}).encode()
     owner,player,stranger,match,publication,order_id = [str(uuid.uuid4()) for _ in range(6)]
     reviewer = PostgresStore(lambda:connection('reviewer'))
 
@@ -153,6 +154,50 @@ def run(binary,root,public_rooms=False):
                     assert request('GET',rooms+'/'+qa,quick_a)[1]['match_id']==qa
                     assert request('GET','/v1/matches/'+qa,quick_b)[1]['view']['revision']==0
                     print('PASS signed public rooms: private quick pairing, exact join replay, scoped inbox and real turn')
+
+                    # Isolated owner fixture, never available via HTTP.
+                    season='qa_'+uuid.uuid4().hex[:16]
+                    with psycopg.connect() as db:
+                        db.execute("INSERT INTO tarvoka_online.ranked_seasons(id,ruleset,opens_at,closes_at,enabled,queue_enabled) VALUES(%s,%s,clock_timestamp()-interval '1 day',clock_timestamp()+interval '1 day',true,true)",(season,RULESET))
+                        db.execute("INSERT INTO tarvoka_online.ranked_templates(season,digest) VALUES(%s,sha256(convert_to(%s,'UTF8')))",(season,snapshot))
+                    ra,rb,rx,ry,observer=[str(uuid.uuid4()) for _ in range(5)]
+                    queue='/v1/ranked/queue'
+                    for actor in (ra,rb):
+                        profile={'handle':'qa_'+uuid.UUID(actor).hex[:16],'discoverable':True}
+                        assert request('POST','/v1/profile',actor,profile)[0]==200
+                        assert request('POST','/v1/ranked/consent',actor,{'season':season,'opted_in':True})==(200,{'ok':True,'season':season,'opted_in':True})
+                    assert request('GET',queue,ra)==(200,{'ok':True,'season':season,'templates':['valley'],'turn_seconds':172800,'ticket':None})
+                    base={'season':season,'template':'valley','turn_seconds':172800}
+                    first=dict(base,id=rx); second=dict(base,id=ry)
+                    assert request('POST',queue,ra,first)[1]['ticket']['status']=='waiting'
+                    status,matched=request('POST',queue,rb,second)
+                    assert status==200 and matched['ticket']['status']=='matched'
+                    match_id=matched['ticket']['match_id']
+                    assert match_id not in (rx,ry)
+                    assert request('POST',queue,rb,second)==(200,matched)
+                    assert request('GET',queue,ra)[1]['ticket']['match_id']==match_id
+                    assert request('GET',queue,observer)[1]['ticket'] is None
+                    assert request('GET','/v1/matches/'+match_id,observer)[0]==404
+                    seats={actor:request('GET','/v1/inbox/matches',actor)[1]['items'][0]['seat'] for actor in (ra,rb)}
+                    turn_actor=ra if seats[ra]==0 else rb
+                    claimant=rb if turn_actor==ra else ra
+                    view=request('GET','/v1/matches/'+match_id,claimant)[1]['view']
+                    assert view['revision']==0 and view['deadline_epoch']>int(time.time()) and view['timeout_claimable'] is False
+                    assert request('POST','/v1/matches/'+match_id+'/orders',turn_actor,{'request_id':str(uuid.uuid4()),'order':{'version':1,'revision':0,'kind':'end_turn','args':{}}})==(200,{'ok':True,'code':'accepted','revision':1})
+                    # Expire the fixture only in the disposable database.
+                    with psycopg.connect() as db:
+                        db.execute("UPDATE tarvoka_online.match_turn_clocks SET deadline_at=clock_timestamp()-interval '1 second' WHERE match_id=%s",(match_id,))
+                    view=request('GET','/v1/matches/'+match_id,turn_actor)[1]['view']
+                    assert view['revision']==1 and view['timeout_claimable'] is True
+                    claim={'request_id':str(uuid.uuid4()),'order':{'version':1,'revision':1,'kind':'claim_timeout','args':{}}}
+                    accepted=(200,{'ok':True,'code':'accepted','revision':2})
+                    assert request('POST','/v1/matches/'+match_id+'/orders',turn_actor,claim)==accepted
+                    assert request('POST','/v1/matches/'+match_id+'/orders',turn_actor,claim)==accepted
+                    assert request('GET','/v1/matches/'+match_id,claimant)[1]['view']['winner']==0
+                    assert request('GET','/v1/inbox/history',turn_actor)[1]['items'][0]['reason']=='timeout'
+                    assert request('GET','/v1/ranked',turn_actor)[1]['own']['games']==0
+                    print('PASS signed ranked queue: opt-in, exact pairing, real turn, timeout and private history')
+
 
                 maps='/v1/workshop/maps'
                 search='/v1/workshop/search'
