@@ -52,6 +52,7 @@ func _ready() -> void:
     set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     _studio_sfx_player=StudioSfxPlayer.new()
     add_child(_studio_sfx_player)
+    visibility_changed.connect(_sfx_preview_visibility_changed)
     _construct()
     _display_role("tank")
 
@@ -65,7 +66,7 @@ func _sfx_preview_begin(role: String, kind: String, seconds: float) -> void:
     _studio_sfx_epoch=_studio_sfx_player.scope_epoch()
     _studio_sfx_generation=StudioSfxMixer.mute_generation(StudioSfxMixer.SFX)
     _studio_sfx_clock.cancel()
-    if not _studio_sfx_player.accepts_scope() or StudioSfxMixer.bus_muted(StudioSfxMixer.SFX):
+    if not is_visible_in_tree() or not _studio_sfx_player.accepts_scope() or StudioSfxMixer.bus_muted(StudioSfxMixer.SFX):
         _studio_sfx_generation=-1
         return
     _studio_sfx_clock.begin(role,kind,seconds)
@@ -176,6 +177,12 @@ func _sfx_preview_resume(role: String,kind: String,progress: float) -> void:
         if _studio_fire_model!=null and _studio_fire_model.get_ref()==model_root:
             if _studio_fire_lease.bind(_studio_sfx_player,self):
                 _sfx_preview_fire_tick(phase)
+
+# A hidden preview must retire actual playback immediately, even when its
+# tween is paused or visibility returns before the next animation tick.
+func _sfx_preview_visibility_changed() -> void:
+    if not is_visible_in_tree():
+        _sfx_preview_cancel()
 
 func _sfx_preview_cancel() -> void:
     _studio_sfx_paused=false
