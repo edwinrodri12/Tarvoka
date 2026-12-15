@@ -6,6 +6,7 @@ signal operation_result(operation: String, result: Dictionary)
 const Protocol = preload("res://scripts/online/OnlineClientProtocolV1.gd")
 const Api = preload("res://scripts/online/OnlineApiClientV1.gd")
 const MatchState = preload("res://scripts/online/OnlineMatchStateV1.gd")
+const RoomJournal = preload("res://scripts/online/OnlineRoomRequestJournalV1.gd")
 const RoomsState = preload("res://scripts/online/OnlineRoomsStateV1.gd")
 const LobbyState = preload("res://scripts/online/OnlineLobbyStateV1.gd")
 const Feedback = preload("res://scripts/online/WorkshopFeedbackV1.gd")
@@ -20,6 +21,9 @@ var _journal_blocked := false
 var _api = Api.new()
 var _lobby = LobbyState.new()
 var _rooms = RoomsState.new()
+var _room_journal=RoomJournal.new()
+var _room_mutation: Dictionary={}
+var _room_journal_blocked:=false
 var _match = MatchState.new()
 var _session_generation := 0
 var _renewal_generation := -1
@@ -32,6 +36,7 @@ func configure_test_journal(directory: String) -> bool:
     if not OS.is_debug_build() or not _actor.is_empty() or directory.is_empty():
         return false
     _journal=Journal.new(directory)
+    _room_journal=RoomJournal.new(directory.path_join("rooms"))
     return true
 
 func _ready() -> void:
@@ -95,6 +100,7 @@ func _attach_session(origin: String, verified_actor: String, access_token: Strin
     _actor=verified_actor
     _origin=origin
     _restore_journal()
+    _restore_room_journal()
     if not renewing:
         _release_renewal()
     changed.emit()
@@ -107,6 +113,8 @@ func logout() -> void:
     _actor=""
     _origin=""
     _journal_blocked=false
+    _room_mutation={}
+    _room_journal_blocked=false
     _workshop.reset()
     _lobby.reset()
     _rooms.reset()
@@ -214,10 +222,57 @@ func rooms_receipt() -> Dictionary:
     return _rooms.receipt() if has_session() else {}
 
 func rooms_pending() -> bool:
-    return has_session() and _rooms.pending()
+    return has_session() and (_rooms.pending() or not _room_mutation.is_empty())
+
+func room_mutation() -> Dictionary:
+    return _room_mutation.duplicate(true) if has_session() else {}
+
+func room_journal_blocked() -> bool:
+    return has_session() and _room_journal_blocked
+
+func _restore_room_journal() -> void:
+    _room_mutation={}
+    var loaded: Dictionary=_room_journal.load_pending(_origin,_actor)
+    _room_journal_blocked=loaded["status"]=="blocked"
+    if loaded["status"]=="ready":
+        _room_mutation=loaded["record"]
+        _room_journal_blocked=not _rooms.restore_mutation(_room_mutation["operation"],_room_mutation["data"])
+
+func _send_room_mutation(operation: String,data: Dictionary) -> bool:
+    if not has_session() or busy() or _room_journal_blocked or not _room_mutation.is_empty(): return false
+    var entry: Dictionary=RoomJournal.record(operation,data)
+    if entry.is_empty(): return false
+    if not _room_journal.save_pending(_origin,_actor,entry):
+        _room_journal_blocked=true
+        changed.emit()
+        return false
+    _room_mutation=entry
+    var sent: bool=_api.send(operation,data)
+    changed.emit()
+    return sent
+
+func retry_room_mutation() -> bool:
+    if not has_session() or busy() or _room_journal_blocked or _room_mutation.is_empty(): return false
+    if not _room_journal.save_pending(_origin,_actor,_room_mutation):
+        _room_journal_blocked=true
+        changed.emit()
+        return false
+    return _api.send(_room_mutation["operation"],_room_mutation["data"])
+
+# Explicit local discard only, never an assertion of server cancellation.
+func discard_room_mutation(expected: Dictionary) -> bool:
+    if not has_session() or busy() or _room_journal_blocked or expected.is_empty() or expected!=_room_mutation: return false
+    if not _room_journal.clear_pending(_origin,_actor,expected):
+        _room_journal_blocked=true
+        changed.emit()
+        return false
+    _room_mutation={}
+    _rooms.reset()
+    changed.emit()
+    return true
 
 func recover_room() -> bool:
-    return has_session() and not busy() and _api.send("rooms_recover")
+    return has_session() and not busy() and _room_mutation.is_empty() and not _room_journal_blocked and _api.send("rooms_recover")
 
 func refresh_rooms(more: bool=false) -> bool:
     if not has_session() or busy(): return false
@@ -225,15 +280,13 @@ func refresh_rooms(more: bool=false) -> bool:
     return not request.is_empty() and _api.send("rooms_list",request)
 
 func create_room(template: String, mode: String) -> bool:
-    if not has_session() or busy(): return false
+    if not has_session() or busy() or _room_journal_blocked or not _room_mutation.is_empty(): return false
     var request: Dictionary=_rooms.create_request(template,mode)
     if request.is_empty(): return false
-    var sent: bool=_api.send("rooms_create",request)
-    changed.emit()
-    return sent
+    return _send_room_mutation("rooms_create",request)
 
 func act_room(action: String, id: String) -> bool:
-    if not has_session() or busy(): return false
+    if not has_session() or busy() or _room_journal_blocked or not _room_mutation.is_empty(): return false
     if action=="join":
         if _rooms.pending(): return false
         var listed:=false
@@ -243,7 +296,7 @@ func act_room(action: String, id: String) -> bool:
     elif action in ["status","cancel"]:
         if _rooms.ticket().get("id")!=id: return false
     else: return false
-    return _api.send("rooms_"+action,{"id":id})
+    return _api.send("rooms_status",{"id":id}) if action=="status" else _send_room_mutation("rooms_"+action,{"id":id})
 
 func refresh_profile() -> bool:
     return _api.send("profile")
@@ -378,6 +431,12 @@ func _completed(operation: String, context: Dictionary, result: Dictionary) -> v
                 valid=_rooms.accept_page(context,result)
             "rooms_create","rooms_status","rooms_join","rooms_cancel":
                 valid=_rooms.accept_receipt(operation,context,result)
+                if valid and operation!="rooms_status" and not _room_mutation.is_empty():
+                    if _room_mutation!=RoomJournal.record(operation,context) or not _room_journal.clear_pending(_origin,_actor,_room_mutation):
+                        _room_journal_blocked=true
+                        reply={"ok":false,"code":"room_journal_blocked"}
+                    else:
+                        _room_mutation={}
             "workshop_catalogue","workshop_own":
                 valid=_workshop.accept_page("catalogue" if operation=="workshop_catalogue" else "own",context,result)
             "workshop_submit","workshop_status","workshop_withdraw":
