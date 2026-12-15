@@ -42,7 +42,7 @@ BEGIN
     IF NOT (v ? 'deadline_epoch') OR v->>'timeout_claimable'<>'false'
        OR tarvoka_online.claim_timeout(m,b,req,repeat('a',64),0,'timeout-qa')->>'code'<>'not_available'
     THEN RAISE EXCEPTION 'premature claim'; END IF;
-    UPDATE tarvoka_online.match_turn_clocks SET deadline_at=clock_timestamp()-interval '1 second' WHERE match_id=m;
+    UPDATE tarvoka_online.match_turn_clocks SET deadline_at=statement_timestamp()-interval '1 second' WHERE match_id=m;
     SELECT deadline_at INTO before_ FROM tarvoka_online.match_turn_clocks WHERE match_id=m;
     IF tarvoka_online.load_match_for_actor(m,b)->>'timeout_claimable'<>'true'
        OR tarvoka_online.load_match_for_actor(m,a)->>'timeout_claimable'<>'false'
@@ -61,7 +61,7 @@ BEGIN
        OR tarvoka_online.claim_timeout(m,b,req,repeat('a',64),1,'timeout-qa')->>'code'<>'stale_revision'
        OR tarvoka_online.claim_timeout(m,a,req,repeat('a',64),2,'timeout-qa')->>'code'<>'not_available'
     THEN RAISE EXCEPTION 'renewal and stale claim'; END IF;
-    UPDATE tarvoka_online.match_turn_clocks SET deadline_at=clock_timestamp()-interval '1 second' WHERE match_id=m;
+    UPDATE tarvoka_online.match_turn_clocks SET deadline_at=statement_timestamp()-interval '1 second' WHERE match_id=m;
     IF tarvoka_online.claim_timeout(m,a,req,repeat('a',64),2,'timeout-qa')->>'code'<>'accepted'
     THEN RAISE EXCEPTION 'timeout claim'; END IF;
     IF tarvoka_online.claim_timeout(m,a,req,repeat('a',64),2,'timeout-qa') IS DISTINCT FROM '{"ok":true,"code":"accepted","revision":3}'::jsonb
