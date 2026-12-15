@@ -46,14 +46,22 @@ function scrollbarDrag(bar,b,dir){
   assert(Math.abs(end-start)>2,'native scroll limit reached');
   return {x:center(bar.rect,b).x,start,end};
 }
-async function tapNative(page,cdp,key,touch){
+function pauseWindow(s,g){
+  return !!s&&s.playing===true&&s.paused===false&&s.active_kind===g.kind&&
+    s.playback_id===g.id&&s[g.flag]===true&&Number.isFinite(s.phase)&&
+    s.phase>=g.marker&&s.phase<0.90;
+}
+async function tapNative(page,cdp,key,touch,pauseGuard=null){
   for(let i=0;i<35;i++){
     const s=await state(page),r=s?.buttons?.[key],b=await page.locator('#canvas').boundingBox();
     assert(r&&valid(r.full)&&b&&Number.isSafeInteger(s.last?.serial),'missing real control '+key);
+    if(pauseGuard)assert(pauseWindow(s,pauseGuard),'pause window expired before native click '+key);
     if(tappable(r,b)){
-      await page.waitForTimeout(220);
+      // A verified in-flight action is time-sensitive: recheck immediately, never sleep or scroll.
+      if(!pauseGuard)await page.waitForTimeout(220);
       const stable=await state(page),r2=stable?.buttons?.[key],b2=await page.locator('#canvas').boundingBox();
       if(!r2||!tappable(r2,b2)||!sameRect(r.full,r2.full)||!sameRect(r.visible,r2.visible)||stable.last.serial!==s.last.serial)continue;
+      if(pauseGuard)assert(pauseWindow(stable,pauseGuard),'pause window expired during control validation '+key);
       const p=center(r2.full,b2),before=stable.last.serial;
       const target=await page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.id||'',p);
       assert.equal(target,'canvas','native control covered by HTML: '+key);
@@ -61,9 +69,19 @@ async function tapNative(page,cdp,key,touch){
       try{await page.waitForFunction(n=>window.__tarvokaM06Entry?.last?.serial>n,before,{timeout:1800});}catch(e){if(e.name!=='TimeoutError')throw e;}
       const after=await state(page),result=classifyClick(before,after?.last,key);
       trace.push({alias:activeAlias,key,touch,attempt:i,result,before,after:after.last,stage:after.stage,lod:after.lod,point:p});
-      if(result==='confirmed')return;
+      if(result==='confirmed'){
+        if(pauseGuard){
+          assert.equal(after.playback_id,pauseGuard.id,'pause restarted playback');
+          assert.equal(after.paused,true,'pause was not acknowledged by native playback');
+          assert.equal(after.active_kind,pauseGuard.kind,'wrong paused action');
+          assert(after.phase>=pauseGuard.marker&&after.phase<0.97,'pause missed active interval '+pauseGuard.kind);
+        }
+        return;
+      }
+      if(pauseGuard)throw Error('time-sensitive pause click was not acknowledged '+key);
       continue;
     }
+    assert(!pauseGuard,'time-sensitive pause control no longer visible '+key);
     const scroll=clipped(s.scroll);
     assert(inside(scroll),'missing native scroll area');
     const dir=(r.full[1]+r.full[3])>(scroll[1]+scroll[3])?1:-1;
@@ -172,6 +190,11 @@ function rasterSelfTest(){
   check('resume restart rejected',()=>assert.throws(()=>verifyResumed(held,{playback_id:10,resumes:3,paused:false,playing:true}),/restarted/));
   check('false completion rejected',()=>assert.throws(()=>verifyResumed(held,{playback_id:9,resumes:3,paused:false,playing:false,completed_id:8}),/neither/));
   check('no resume receipt rejected',()=>assert.throws(()=>verifyResumed(held,{playback_id:9,resumes:2,paused:false,playing:true}),/recorded/));
+  const g={kind:'attack',flag:'attack',id:9,marker:.22};
+  const live={playing:true,paused:false,active_kind:'attack',playback_id:9,attack:true,phase:.4};
+  check('time-sensitive pause active',()=>assert(pauseWindow(live,g)));
+  for(const [label,patch] of Object.entries({'late phase':{phase:.9},'early phase':{phase:.1},'stale playback':{playback_id:10},'wrong action':{active_kind:'impact'},'completed action':{playing:false},'already paused':{paused:true},'missing visual marker':{attack:false}}))
+    check('time-sensitive pause rejects '+label,()=>assert(!pauseWindow({...live,...patch},g)));
   console.log('PASS M06 raster and control self-test: '+passed+' cases');
 }
 if(process.argv.includes('--self-test')) rasterSelfTest();
@@ -233,8 +256,11 @@ else (async()=>{
             const s=window.__tarvokaM06Entry;
             return s?.playing===true&&s.active_kind===key&&s[flag]===true&&s.phase>=marker&&s.phase<0.75;
           },{key,flag,marker},{timeout:15000});
-          // Same visible native action toggles pause; no JS action API.
-          await tapNative(page,cdp,action,touch);
+          // Same visible native action toggles pause; pin the exact in-flight playback.
+          const active=await state(page);
+          const guard={kind:key,flag,id:active.playback_id,marker};
+          assert(Number.isSafeInteger(guard.id)&&guard.id>0&&pauseWindow(active,guard),'missing active native pause window '+key);
+          await tapNative(page,cdp,action,touch,guard);
           const held=await wait(page,()=>window.__tarvokaM06Entry?.paused===true);
           assert(held.phase>=marker,'pause occurred before audio marker');
           await pauseAudio.end(key+'-active');
