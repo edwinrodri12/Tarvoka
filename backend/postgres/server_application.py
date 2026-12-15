@@ -35,7 +35,8 @@ CORE_FUNCTIONS = (
     'list_inbox(uuid,text,uuid)', 'list_match_history(uuid,uuid)', 'get_profile(uuid)',
     'register_profile(uuid,text,boolean)', 'lookup_profile(uuid,text)',
 )
-RANKED_FUNCTIONS = ('ranked_view(uuid,text)','ranked_consent(uuid,text,text,boolean)')
+RANKED_FUNCTIONS = ('ranked_view(uuid,text)','ranked_consent(uuid,text,text,boolean)',
+    'ranked_queue_context(uuid,text)','enqueue_ranked(uuid,uuid,text,text,text,integer,text)','cancel_ranked_ticket(uuid,uuid,text)')
 ROOM_FUNCTIONS = (
     "create_public_ticket(uuid,uuid,text,text,text,text)", "act_public_ticket(uuid,uuid,text,text)",
     "list_public_rooms(uuid,text,uuid)", "recover_public_ticket(uuid,text)",
@@ -194,7 +195,7 @@ def compose_application(raw, connect, engine, map_validator=None):
                          invitations=Invitations(store,catalogue,ruleset),
                          inbox=PlayerInbox(store),directory=PlayerDirectory(store),
                          rooms=PublicRooms(store,catalogue,ruleset) if rooms_enabled else None,
-                         ranked=RankedService(store,ruleset) if ranked_enabled else None)
+                         ranked=RankedService(store,ruleset,catalogue) if ranked_enabled else None)
     workshop = None
     if enabled:
         workshop = WorkshopHTTP(WorkshopService(WorkshopStore(store._call),map_validator,ruleset),
