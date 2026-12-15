@@ -1,7 +1,7 @@
 extends RefCounted
 ## Original fictional A03 game-art candidate. Coordinates are stylized art
 ## units; no real engineering, combat authority, catalog or stat changes.
-const REVISION:String="1.5.0"
+const REVISION:String="1.6.0"
 const FLAG:String="a03_art_revision"
 const SHELL_COLOR:Color=Color("#56616a")
 const TRIM_COLOR:Color=Color("#202a33")
@@ -157,60 +157,65 @@ static func _mesh(kind:String,lod:int,side:int=1)->ArrayMesh:
             "tip": _cache[key]=_loft(TIP,n,0,side,0.455,lod==13)
     return _cache.get(key) as ArrayMesh
 
-# Shared inspection-only finish. Separate albedo maps keep the faction
-# surfaces distinct from the neutral shell and the satin trim. A single
-# roughness map serves all three. The decoration is fictional.
+# Decorative PBR finish, only for the inspection LOD. A common UV-space
+# paint layout uses chamfered outlines, inlays and localized edge wear.
+# No external insignia, functional parts or changes to game geometry.
+static func _panel_distance(p:Vector2,center:Vector2,half_size:Vector2,chamfer:float)->float:
+    var q:Vector2=(p-center).abs()-half_size
+    return maxf(maxf(q.x,q.y),(q.x+q.y+chamfer)*0.70710678)
+
+static func _panel_mask(p:Vector2,kind:String)->float:
+    var u:=Vector2(absf(p.x-64.0),p.y)
+    if kind=="wing":
+        return minf(_panel_distance(u,Vector2(17,58),Vector2(9,9),3),_panel_distance(u,Vector2(35,73),Vector2(9,8),4))
+    if kind=="trim":
+        return _panel_distance(p,Vector2(64,53),Vector2(4.8,17),2)
+    return minf(_panel_distance(u,Vector2(4.4,24),Vector2(3.2,8),2),minf(_panel_distance(u,Vector2(6.5,59),Vector2(3.2,17),2),_panel_distance(u,Vector2(4.4,94),Vector2(3.0,10),2)))
+
+static func _finish_pixel(p:Vector2,kind:String,grain:float)->Color:
+    var band:float=absf(p.x-64.0)
+    var panel:float=_panel_mask(p,kind)
+    if kind=="roughness":
+        panel=minf(_panel_mask(p,"shell"),minf(_panel_mask(p,"wing"),_panel_mask(p,"trim")))
+    var inset:float=1.0-smoothstep(-0.65,0.15,panel)
+    var groove:float=1.0-smoothstep(0.25,0.90,absf(panel))
+    var rim:float=1.0-smoothstep(0.10,0.80,absf(panel+1.30))
+    var weather:float=grain*rim*3.0
+    if kind=="roughness":
+        # R = roughness, G = metallic mask; B reserved.
+        return Color(clampf(0.84-0.30*inset+0.15*groove+grain,0.0,1.0),clampf(0.42+0.44*rim+0.19*inset-weather,0.0,1.0),1.0,1.0)
+    var v:float=0.92-grain
+    if kind=="wing":
+        # Broad muted color field, contrasted with inset graphite panels
+        # and restrained paired decorative stripes.
+        v=0.80-grain
+        if band>=28.0 and band<=31.5:
+            v=0.31-grain
+        elif band>31.5 and band<=33.5:
+            v=0.99-grain
+        elif band>33.5:
+            v=0.62-grain
+    elif kind=="trim":
+        v=0.92-grain
+        if band>5.0:
+            v=0.62-grain
+    else:
+        v=0.93-grain
+    v+=0.12*inset-0.36*groove+0.23*rim-0.20*weather
+    # Recessed border and narrow warm edge accents read at normal zoom.
+    var value:float=clampf(v,0.0,1.0)
+    return Color(value,clampf(value-0.025*rim,0.0,1.0),clampf(value-0.06*rim,0.0,1.0),1.0)
+
 static func _finish_atlas(kind:String)->ImageTexture:
     if not _finish_maps.has(kind):
-        var image:=Image.create(128,128,false,Image.FORMAT_RGB8)
-        for y in range(128):
-            for x in range(128):
+        var image:=Image.create(256,256,false,Image.FORMAT_RGB8)
+        for y in range(256):
+            for x in range(256):
+                var p:=Vector2((float(x)+0.5)*0.5,(float(y)+0.5)*0.5)
                 var grain:float=float((x*11+y*17+x*y*3)%13)/255.0
-                var seam:bool=y in [32,64,96] or (x in [48,80] and y%32>3 and y%32<29)
-                var fastener:bool=x in [50,78] and y%32 in [5,26]
-                var v:float=0.88-grain
-                if kind=="roughness":
-                    v=0.68+grain
-                    if seam or fastener:
-                        v=0.91
-                elif kind=="trim":
-                    # Decorative inset finish with a satin central stripe.
-                    v=0.78-grain
-                    if absi(x-64)<=3:
-                        v=0.96-grain
-                    elif absi(x-64)<=6:
-                        v=0.48-grain
-                    if y in [42,43,60,61,78,79]:
-                        v*=0.65
-                    if x in [59,69] and y in [48,54,66,72]:
-                        v=0.35
-                elif kind=="wing":
-                    var band:int=absi(x-64)
-                    # Broad painted bands follow the visual span, not geometry.
-                    if band>=28 and band<=31:
-                        v=0.43-grain
-                    elif band>=32 and band<=34:
-                        v=0.98-grain
-                    elif band>=36:
-                        v=0.72-grain
-                    if seam:
-                        v-=0.11
-                    if fastener:
-                        v-=0.20
-                else:
-                    if seam:
-                        v-=0.19
-                    if fastener:
-                        v-=0.29
-                    elif x in [51,79] and y%32 in [5,26]:
-                        v+=0.06
-                    if absi(x-64)<=5 and y>=42 and y<=88:
-                        v-=0.09
-                v=clampf(v,0.0,1.0)
-                image.set_pixel(x,y,Color(v,v,v,1.0))
+                image.set_pixel(x,y,_finish_pixel(p,kind,grain))
         if kind=="wing":
-            # A03 identity on the right wing, readable from above. Pixel art
-            # glyphs are original, no external font or borrowed insignia.
+            # Original identity glyph, double-resolution pixel layout.
             var glyphs:Array=[
                 ["01110","10001","10001","11111","10001","10001","10001"],
                 ["01110","10001","10011","10101","11001","10001","01110"],
@@ -220,7 +225,9 @@ static func _finish_atlas(kind:String)->ImageTexture:
                 for row in range(7):
                     for column in range(5):
                         if str(glyphs[letter][row]).substr(column,1)=="1":
-                            image.set_pixel(78+letter*6+column,59+row,Color("#252a30"))
+                            for dy in range(2):
+                                for dx in range(2):
+                                    image.set_pixel(2*(78+letter*6+column)+dx,2*(59+row)+dy,Color("#252a30"))
         image.generate_mipmaps()
         _finish_maps[kind]=ImageTexture.create_from_image(image)
     return _finish_maps.get(kind) as ImageTexture
@@ -354,6 +361,10 @@ static func build(faction:int,detail:int)->Node3D:
         faction_paint.roughness_texture=shell.roughness_texture
         trim.albedo_texture=_finish_atlas("trim")
         trim.roughness_texture=shell.roughness_texture
+        for finish in [shell,faction_paint,trim]:
+            finish.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED
+            finish.metallic_texture=shell.roughness_texture
+            finish.metallic_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_GREEN
     _part(body,"Shell",_mesh("shell",lod),shell)
     _part(body,"DorsalTrim",_mesh("trim",lod),trim)
     for side in [-1,1]:
@@ -386,6 +397,10 @@ static func _damage_finish(root:Node3D,stage:int)->void:
     shell.roughness=lerpf(0.76,0.98,blend)
     wing.roughness=lerpf(0.69,0.98,blend)
     trim.roughness=lerpf(0.58,0.98,blend)
+    if int(root.get_meta("a03_lod"))==13:
+        shell.metallic=lerpf(0.52,0.08,blend)
+        wing.metallic=lerpf(0.32,0.06,blend)
+        trim.metallic=lerpf(0.66,0.10,blend)
 
 # Pure presentation; caller owns movement, damage, consumption and combat.
 # No gameplay events are emitted. Identical pose inputs produce same state.
