@@ -9,6 +9,8 @@ on:
       - 'scripts/core/CampaignMission.gd'
       - 'scripts/core/CampaignStore.gd'
       - 'scripts/ui/CampaignChapter*.gd'
+      - 'scripts/ui/CampaignRadioLog.gd'
+      - 'scripts/ui/CampaignCheckpointReview.gd'
       - 'scripts/ui/CampaignReconBoard.gd'
       - 'scripts/ui/StoryChapterMenu.gd'
       - 'scripts/ui/StoryCampaignMap.gd'
@@ -42,6 +44,7 @@ jobs:
           XDG_DATA_HOME=/tmp/c02-isolated-profile timeout --signal=TERM --kill-after=5s 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_playable_campaign_c02.gd 2>&1 | tee /tmp/c02-playable/results.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/c02-playable/results.log; then exit 1; fi
           grep -F 'PASS C02 playable UI: gated briefing, real taps, confirm/cancel, 4-turn extraction, resume, recovery and isolated saves' /tmp/c02-playable/results.log
+          grep -Fx 'PASS C02 checkpoint review: stale preview, cancellation, guarded replacement and resume' /tmp/c02-playable/results.log
           grep -F 'PASS C02 completion archive: durable G03 after replay, invalid awards rejected, idempotent save' /tmp/c02-playable/results.log
           grep -F 'PASS C02 selector: locked before C01, unlocked after completion, C03 remains unavailable' /tmp/c02-playable/results.log
       - name: Validate existing C02 checkpoints and shared recovery

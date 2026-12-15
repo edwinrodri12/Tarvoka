@@ -12,6 +12,8 @@ on:
       - 'scripts/core/CampaignMission.gd'
       - 'scripts/core/CampaignStore.gd'
       - 'scripts/ui/CampaignChapter*.gd'
+      - 'scripts/ui/CampaignRadioLog.gd'
+      - 'scripts/ui/CampaignCheckpointReview.gd'
       - 'scripts/ui/CampaignReconBoard.gd'
       - 'scripts/ui/CampaignEvacuationBoard.gd'
       - 'scripts/ui/StoryChapterMenu.gd'
@@ -46,6 +48,7 @@ jobs:
           python3 tools/run_isolated_godot_qa.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --timeout 180 tests/test_playable_campaign_c05.gd 2>&1 | tee /tmp/c05-playable/results.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/c05-playable/results.log; then exit 1; fi
           grep -F 'PASS C05 selector: earned C04 gate, G02 profile separate from families, replay archive, C06 unlocked only after C05 completion' /tmp/c05-playable/results.log
+          grep -Fx 'PASS C05 checkpoint review: stale preview, cancellation, guarded replacement and resume' /tmp/c05-playable/results.log
           grep -F 'PASS C05 native scene: earned C04 access, two captures, forest decision, separate escorts, announced pause, recovery and durable urban profile' /tmp/c05-playable/results.log
       - uses: actions/upload-artifact@v4
         if: always()
