@@ -102,7 +102,7 @@ func _run()->void:
     if receipt==null:
         check(false,"receipt")
     else:
-        receipt.store_string(JSON.stringify({"source_commit":OS.get_environment("GITHUB_SHA"),"cases":receipts,"retained":retained,"failures":failures},"  "))
+        receipt.store_string(JSON.stringify({"source_commit":OS.get_environment("TARVOKA_QA_SOURCE") if not OS.get_environment("TARVOKA_QA_SOURCE").is_empty() else OS.get_environment("GITHUB_SHA"),"cases":receipts,"retained":retained,"failures":failures},"  "))
         receipt.close()
     host.free()
     if failures==0:

@@ -141,6 +141,11 @@ on:
       - "scripts/ui/G15*.gd"
       - "scripts/ui/G16*.gd"
       - "scripts/ui/BastionStudioAdapter.gd"
+      - "scripts/ui/InfantryGuard*.gd"
+      - "tools/stage_guard_studio_dependencies.py"
+      - "tools/test_stage_guard_studio_dependencies.py"
+      - "tests/test_guard_integral_recovery.gd"
+      - "tests/test_guard_integral_camera.gd"
       - "scripts/ui/MedicStudio*Review.gd"
       - "scripts/ui/SniperStudio*Review.gd"
       - "scripts/ui/LogisticStudioPackReview.gd"
@@ -527,6 +532,11 @@ on:
       - "scripts/ui/CampMedicalSculptV3.gd"
       # Independently validate the Engineer's original shared Godot Studio.
       - "scripts/ui/BastionStudioAdapter.gd"
+      - "scripts/ui/InfantryGuard*.gd"
+      - "tools/stage_guard_studio_dependencies.py"
+      - "tools/test_stage_guard_studio_dependencies.py"
+      - "tests/test_guard_integral_recovery.gd"
+      - "tests/test_guard_integral_camera.gd"
       - "scripts/ui/MedicStudio*Review.gd"
       - "scripts/ui/SniperStudio*Review.gd"
       - "scripts/ui/LogisticStudioPackReview.gd"
@@ -749,6 +759,13 @@ jobs:
           copy_infantry_dependency InfantryGuardBootFinish.gd InfantryGuardShoulderReview.gd
           copy_infantry_dependency BastionStudioAdapter.gd InfantryGuardLod8Review.gd
           copy_infantry_dependency InfantryGuardShoulderReview.gd InfantryGuardGripReview.gd
+          # The recovered integral finish adds a transitive dependency graph.
+          # Copy only its exact reachable Guard source, not arbitrary old art.
+          if grep -Fq 'res://scripts/ui/InfantryGuardIntegralReview.gd' scripts/ui/BastionStudioAdapter.gd; then
+            python3 hq-android-v15/tools/stage_guard_studio_dependencies.py hq-android-v15 . --receipt /tmp/tarvoka-guard-closure.json
+            python3 hq-android-v15/tools/stage_guard_studio_dependencies.py hq-android-v15 . --receipt /tmp/tarvoka-guard-closure.json --verify
+            cp hq-android-v15/tests/test_guard_integral_recovery.gd hq-android-v15/tests/test_guard_integral_camera.gd tests/
+          fi
           copy_infantry_dependency Battle3DMapView.gd InfantryEngineerBattleIndexController.gd
           copy_infantry_dependency InfantryEngineerBattleIndexController.gd InfantryEngineerLod8IndexReview.gd
           # A03 must be assembled from the same source as the shared factory.
@@ -2805,6 +2822,25 @@ jobs:
             /tmp/tarvoka-a08-native-audit/bin/python tools/review_a08_wing_latch_geometry.py --self-test
             /tmp/tarvoka-a08-native-audit/bin/python tools/review_a08_wing_latch_geometry.py
             /tmp/tarvoka-a08-native-audit/bin/python tools/review_a08_integral_latches_studio.py
+          fi
+          # Test the exact recovered finish in the FINAL assembled host,
+          # not the standalone scene or a synthetic screenshot substitute.
+          if grep -Fq 'res://scripts/ui/InfantryGuardIntegralReview.gd' scripts/ui/BastionStudioAdapter.gd; then
+            python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          receipt=json.loads(Path('/tmp/tarvoka-guard-closure.json').read_text())
+          assert len(receipt)>=32
+          for path,sha in receipt.items():
+              assert hashlib.sha256(Path(path).read_bytes()).hexdigest()==sha, path
+          PY
+            export TARVOKA_QA_SOURCE="$(cat /tmp/tarvoka-studio-source-sha)"
+            for test in test_guard_integral_recovery test_guard_integral_camera; do
+              timeout 480s xvfb-run -a -s '-screen 0 1280x800x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/$test.gd" 2>&1 | tee "/tmp/$test-pages.log"
+              if grep -E 'SCRIPT ERROR:|Parse Error:|FAIL GUARD|^ERROR:' "/tmp/$test-pages.log"; then exit 1; fi
+            done
+            grep -F 'PASS GUARD RECOVERY:' /tmp/test_guard_integral_recovery-pages.log
+            grep -F 'PASS GUARD CAMERA:' /tmp/test_guard_integral_camera-pages.log
           fi
           # Test V21 after the editor import, before other shared Studio QA.
           if [ -s tests/test_weather_biome_studio.gd ]; then
