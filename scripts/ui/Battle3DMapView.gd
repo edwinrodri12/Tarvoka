@@ -111,6 +111,7 @@ var city_perf_probe
 var _immersive_mode := false
 const NativeFramebuffer = preload("res://scripts/ui/NativeFramebuffer3D.gd")
 var _native_framebuffer = NativeFramebuffer.new()
+var _last_input_extent := Vector2.ZERO
 var _high_quality_live := false
 var _prefer_high_quality := OS.has_feature("mobile")
 var building_info_panel
@@ -1161,6 +1162,8 @@ func _resupply_3d() -> void:
 # Pure sizing contract: normal quality uses the available pixels up to
 # the existing GPU cap; the old 640x400 budget is only for battery saver.
 static func tactical_render_shrink(target: Vector2, battery_saver: bool = false, high_quality: bool = false) -> int:
+    if not NativeFramebuffer.valid_logical_extent(target):
+        return 1
     var cap := Vector2(640,400) if battery_saver else (Vector2(2560,1440) if high_quality else Vector2(1280,800))
     return clampi(ceili(maxf(target.x/cap.x,target.y/cap.y)),1,8)
 
@@ -1168,6 +1171,11 @@ func _sync_viewport_size() -> void:
     # A non-stretched viewport has an explicitly managed pixel size.
     # Deferred layout callbacks must not override that owner's resolution.
     if preview == null or holder == null:
+        return
+    if holder.size!=_last_input_extent:
+        _last_input_extent=holder.size
+        _reset_gesture()
+    if not NativeFramebuffer.valid_logical_extent(holder.size):
         return
     if _native_framebuffer.active:
         _native_framebuffer.sync(holder,preview)
@@ -1187,6 +1195,8 @@ func _process(_delta: float) -> void:
         if _engineer_index.pending() or not _engineer_index._session.is_empty():
             _engineer_index.close()
         return
+    if not NativeFramebuffer.projection_ready(holder,preview,camera):
+        _reset_gesture()
     if _engineer_index_enabled:
         _engineer_index.step(_engineer_index_interaction_busy())
     if is_instance_valid(_climate):
@@ -1240,7 +1250,7 @@ func _refresh_camera() -> void:
 # recenter the 2D board, or alter an order. Cell centers are integer x/z
 # in the 3D terrain; add half a cell to express tile-edge coordinates.
 func _sync_3d_radar_footprint() -> void:
-    if not _immersive_mode or immersive_hud == null or camera == null or preview == null:
+    if not _immersive_mode or immersive_hud == null or not NativeFramebuffer.projection_ready(holder,preview,camera):
         return
     var radar_view: Control = immersive_hud.get("radar") as Control
     if radar_view == null or not camera.is_inside_tree():
@@ -1251,14 +1261,17 @@ func _sync_3d_radar_footprint() -> void:
         for corner in [Vector2.ZERO,Vector2(extent.x,0),extent,Vector2(0,extent.y)]:
             var origin: Vector3 = camera.project_ray_origin(corner)
             var ray: Vector3 = camera.project_ray_normal(corner)
-            if absf(ray.y) <= 0.000001:
+            if not origin.is_finite() or not ray.is_finite() or absf(ray.y) <= 0.000001:
                 grid.clear()
                 break
             var depth: float = (0.16-origin.y)/ray.y
-            if depth < 0.0:
+            if not is_finite(depth) or depth < 0.0:
                 grid.clear()
                 break
             var ground: Vector3 = origin+ray*depth
+            if not ground.is_finite():
+                grid.clear()
+                break
             grid.append(Vector2(ground.x,ground.z)/Terrain.CELL+Vector2(0.5,0.5))
     radar_view.call("set_projected_viewport",grid)
 
@@ -2706,35 +2719,53 @@ func _toggle_ranges() -> void:
     _refresh_ranges()
 
 func _preview_point(at: Vector2) -> Vector2:
-    if holder.size.x <= 0.0 or holder.size.y <= 0.0:
-        return at
-    return at*Vector2(preview.size)/holder.size
+    if not at.is_finite() or not NativeFramebuffer.projection_ready(holder,preview,camera):
+        return Vector2.INF
+    return at*(Vector2(preview.size)/holder.size)
 
 func _plane_point(at: Vector2, elevation: float = 0.16) -> Vector3:
     var point: Vector2 = _preview_point(at)
+    if not point.is_finite() or not is_finite(elevation):
+        return Vector3.INF
     var start: Vector3 = camera.project_ray_origin(point)
     var direction: Vector3 = camera.project_ray_normal(point)
-    if absf(direction.y) < 0.000001:
-        return _look_at
+    if not start.is_finite() or not direction.is_finite() or absf(direction.y)<0.000001:
+        return Vector3.INF
     var t: float = (elevation-start.y)/direction.y
+    if not is_finite(t):
+        return Vector3.INF
     return start+direction*maxf(0.0,t)
 
 func _pan_between(before: Vector2, after: Vector2) -> void:
-    if before.distance_squared_to(after) < 0.001:
+    if not before.is_finite() or not after.is_finite() or before.distance_squared_to(after)<0.001:
         return
     var previous: Vector3 = _plane_point(before)
     var current: Vector3 = _plane_point(after)
-    _look_at += previous-current
+    var candidate: Vector3 = _look_at+previous-current
+    if not candidate.is_finite():
+        return
+    _look_at = candidate
     _refresh_camera()
 
 func _zoom_anchored(factor: float, anchor: Vector2) -> void:
-    if camera == null or holder == null:
+    if not is_finite(factor) or factor<=0.0 or not anchor.is_finite() or not NativeFramebuffer.projection_ready(holder,preview,camera):
         return
     var old_point: Vector3 = _plane_point(anchor)
-    _camera_size = clampf(_camera_size*factor,7.0,112.0)
+    if not old_point.is_finite():
+        return
+    var old_size: float = _camera_size
+    var next_size: float = clampf(old_size*factor,7.0,112.0)
+    if next_size==old_size:
+        return
+    _camera_size = next_size
     _refresh_camera()
     var new_point: Vector3 = _plane_point(anchor)
-    _look_at += old_point-new_point
+    var candidate: Vector3 = _look_at+old_point-new_point
+    if not candidate.is_finite():
+        _camera_size = old_size
+        _refresh_camera()
+        return
+    _look_at = candidate
     _refresh_camera()
 
 func _notification(what: int) -> void:
@@ -2772,12 +2803,16 @@ func _update_pinch() -> void:
     if pair.size() < 2:
         return
     var distance: float = pair[0].distance_to(pair[1])
-    if distance < 7.0:
+    if not is_finite(distance) or distance<7.0:
+        _pinch_previous_distance=0.0
         return
     var midpoint: Vector2 = (pair[0]+pair[1])*0.5
     var axis: Vector2 = pair[1]-pair[0]
     var angle: float = atan2(axis.y,axis.x)
-    if _pinch_previous_distance > 7.0:
+    if not midpoint.is_finite() or not is_finite(angle):
+        _pinch_previous_distance=0.0
+        return
+    if is_finite(_pinch_previous_distance) and _pinch_previous_distance>7.0:
         # One gesture can zoom, rotate and pan at the same time.
         _pan_between(_pinch_previous_midpoint,midpoint)
         _zoom_anchored(_pinch_previous_distance/distance,midpoint)
@@ -2788,15 +2823,20 @@ func _update_pinch() -> void:
     _pinch_previous_angle = angle
 
 func pick_hit_from_preview(point: Vector2) -> Dictionary:
-    if _scene == null or camera == null or preview == null or holder == null:
+    if not is_instance_valid(_scene) or not NativeFramebuffer.projection_ready(holder,preview,camera):
         return {}
     # GUI touch capture can deliver a release outside the holder. Never
     # extrapolate a tactical ray beyond the actually displayed rectangle.
     if not point.is_finite() or not Rect2(Vector2.ZERO,holder.size).has_point(point):
         return {}
     var at: Vector2 = _preview_point(point)
-    return Picker.cast(_cells,camera.project_ray_origin(at),
-        camera.project_ray_normal(at))
+    if not at.is_finite():
+        return {}
+    var origin: Vector3 = camera.project_ray_origin(at)
+    var direction: Vector3 = camera.project_ray_normal(at)
+    if not origin.is_finite() or not direction.is_finite():
+        return {}
+    return Picker.cast(_cells,origin,direction)
 
 func pick_from_preview(point: Vector2) -> Vector2i:
     var hit: Dictionary = pick_hit_from_preview(point)
@@ -2804,6 +2844,9 @@ func pick_from_preview(point: Vector2) -> Vector2i:
 
 func _on_viewport_input(event: InputEvent) -> void:
     if not visible:
+        return
+    if not NativeFramebuffer.projection_ready(holder,preview,camera):
+        _reset_gesture()
         return
     if event is InputEventScreenTouch or event is InputEventScreenDrag or event is InputEventMouse:
         if not event.position.is_finite():
@@ -2887,10 +2930,10 @@ func _on_viewport_input(event: InputEvent) -> void:
                         tap_battle_cell(picked)
                 _mouse_down = false
             accept_event()
-        elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
+        elif event.pressed and not event.canceled and event.button_index == MOUSE_BUTTON_WHEEL_UP:
             _zoom_anchored(1.0/1.16,event.position)
             accept_event()
-        elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+        elif event.pressed and not event.canceled and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
             _zoom_anchored(1.16,event.position)
             accept_event()
     elif event is InputEventMouseMotion and _mouse_down:
