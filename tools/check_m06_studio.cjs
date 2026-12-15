@@ -99,7 +99,7 @@ async function tapPauseNative(page,key,touch,guard){
   assert.equal(after.playback_id,guard.id,'pause restarted playback');
   assert.equal(after.paused,true,'pause was not acknowledged by native playback');
   assert.equal(after.active_kind,guard.kind,'wrong paused action');
-  assert(after.phase>=guard.marker&&after.phase<0.97,'pause missed active interval '+guard.kind);
+  assert(after.phase>=guard.marker&&after.phase>=last.s.phase&&after.phase<0.97,'pause missed active interval '+guard.kind);
 }
 async function tapNative(page,cdp,key,touch,pauseGuard=null){
   if(pauseGuard)return tapPauseNative(page,key,touch,pauseGuard);
@@ -256,7 +256,46 @@ function rasterSelfTest(){
   ])check('private package rejects '+label,()=>assert.throws(()=>checkPrivatePackage(manifest,url)));
   console.log('PASS M06 raster and control self-test: '+passed+' cases');
 }
-if(process.argv.includes('--self-test')) rasterSelfTest();
+// Test the real asynchronous input path with a deterministic page double.
+// This does not certify a physical touch, browser rendering or audio output.
+async function dispatchSelfTest(){
+  const guard={kind:'attack',flag:'attack',id:9,marker:.3};
+  const sample={s:{playing:true,paused:false,active_kind:'attack',attack:true,phase:.4,playback_id:9,last:{serial:4}},r:{full:[.1,.2,.3,.3],visible:[.1,.2,.3,.3]},b:{x:0,y:0,width:1000,height:600},target:'canvas',observed_ms:100};
+  let cases=0;
+  for(const scenario of ['mouse','touch','late','wrong-id','no-ack','overlay','duplicate','regressed-ack']){
+    const calls=[];
+    let reads=0;
+    const after={...sample.s,phase:.5,paused:true,playing:false,last:{serial:5,action:'m06_attack'}};
+    if(scenario==='late')after.phase=.99;
+    if(scenario==='wrong-id')after.playback_id=10;
+    if(scenario==='no-ack')after.last={serial:4,action:'old'};
+    if(scenario==='duplicate')after.last.serial=6;
+    if(scenario==='regressed-ack')after.phase=.35;
+    const page={
+      evaluate:async()=>{calls.push('evaluate');reads++;return reads===1?sample:reads===2?{...sample,observed_ms:101,target:scenario==='overlay'?'overlay':'canvas'}:after;},
+      mouse:{click:async(x,y)=>{assert.deepEqual([x,y],[200,150]);calls.push('mouse');}},
+      touchscreen:{tap:async(x,y)=>{assert.deepEqual([x,y],[200,150]);calls.push('touch');}},
+      waitForFunction:async()=>{calls.push('ack');}
+    };
+    const start=trace.length;
+    let error=null;
+    try{await tapNative(page,null,'m06_attack',scenario==='touch',guard);}catch(e){error=e;}
+    const good=scenario==='mouse'||scenario==='touch';
+    assert.equal(error===null,good,'unexpected async result '+scenario);
+    assert.deepEqual(calls,scenario==='overlay'?['evaluate','evaluate']:['evaluate','evaluate',scenario==='touch'?'touch':'mouse','ack','evaluate']);
+    if(good){
+      assert.equal(trace.length,start+2);
+      assert.equal(trace[start].result,'pause-dispatch');
+      assert.equal(trace[start+1].result,'confirmed');
+      assert.equal(trace[start+1].phase,.5);
+      assert.deepEqual(trace[start].dispatch,trace[start+1].dispatch);
+    }else if(scenario==='overlay')assert.equal(trace.length,start);
+    cases++;
+  }
+  trace.length=0;
+  console.log('PASS M06 asynchronous native pause dispatch self-test: '+cases+' cases');
+}
+if(process.argv.includes('--self-test')){rasterSelfTest();dispatchSelfTest().catch(e=>{console.error(e);process.exitCode=1;});}
 else (async()=>{
   ({chromium}=require(process.cwd()+'/node_modules/playwright-core'));
   ({PNG}=require(process.cwd()+'/node_modules/pngjs'));
@@ -398,7 +437,7 @@ else (async()=>{
       }
     }
   }finally{await browser.close();}
-  fs.writeFileSync(path.join(out,'receipt.json'),JSON.stringify({manifest,reports,trace,private_package:privatePackage},null,2));
+  fs.writeFileSync(path.join(out,'receipt.json'),JSON.stringify({manifest,reports,trace,private_package:privatePackage,pause_dispatch_schema:1},null,2));
   console.log('PASS M06 NAVAL PAUSE AUDIO: 24 raw destination windows on exact native views');
   console.log(privatePackage?'PASS M06 PRIVATE WEBGL: exact bundle, desktop/touch native controls':'PASS M06 REAL SHARED WEBGL: exact bundle, desktop/touch native controls');
 })().catch(e=>{console.error(e);process.exitCode=1;});
