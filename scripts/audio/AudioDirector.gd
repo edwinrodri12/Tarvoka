@@ -54,11 +54,14 @@ func _ready() -> void:
     music.name="Music"
     music.bus=BUS_MUSIC
     music.volume_db=-3.0
+    # Stop before child exit pauses playback (same lifecycle as native SFX).
+    music.tree_exiting.connect(music.stop)
     add_child(music)
     music.finished.connect(_music_finished)
     _outgoing=AudioStreamPlayer.new()
     _outgoing.name="MusicOutgoing"
     _outgoing.bus=BUS_MUSIC
+    _outgoing.tree_exiting.connect(_outgoing.stop)
     add_child(_outgoing)
     set_process(false)
     for index in range(VOICES):
@@ -67,6 +70,7 @@ func _ready() -> void:
         voice.bus=BUS_EFFECTS
         voice.max_polyphony=1
         voice.volume_db=-6.0
+        voice.tree_exiting.connect(voice.stop)
         add_child(voice)
         effects.append(voice)
     _apply_mix()

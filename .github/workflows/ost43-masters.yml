@@ -41,7 +41,7 @@ jobs:
           for suite in test_ost43_masters test_ost43 test_audio_foundation_v1 test_campaign_audio_v2; do
             export XDG_DATA_HOME="$(mktemp -d)"
             timeout 180s "$engine" --headless --audio-driver Dummy --path . --script "res://tests/$suite.gd" 2>&1 | tee "$out/$suite.log"
-            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/$suite.log"; then exit 1; fi
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed|ObjectDB instances leaked|resources still in use at exit' "$out/$suite.log"; then exit 1; fi
           done
           git rev-parse HEAD > "$out/source_commit.txt"
       - uses: actions/upload-artifact@v4

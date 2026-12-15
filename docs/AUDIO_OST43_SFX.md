@@ -32,3 +32,6 @@ Run 49458343523 for ae7a395e passed all seven native suites (fixtures; outcome v
 
 ## Original playback-gain audit
 Re-measured all 43 exact original OGGs locally using FFmpeg EBU R128 true-peak at the actual catalog gain (target -18 LUFS minus fixed 8 dB headroom). Max deviation 0.1 LUFS from -26 LUFS; highest true peak -10.9 dBTP; all pass. This measures the individual music streams before user sliders and SFX, not a perceptual review or a physical Android recording. The exact tested audit script is added to both full-master and Android packaging gates, which reject placeholders. Prior installer SHA verified equal to local tested script (Git blob cb59ec1693049221e34428e34d9d7dd1d62951a1).
+
+## Leak regression gate
+Run 49458917141 passed every assertion including new deadline routes, but emitted an ObjectDB teardown warning in OST43. Do not count that run as leak-free. Follow-up applies the already-proven native SFX child tree_exiting.stop lifecycle to all music/legacy voices, tests teardown with live playback, allows the mixer one normal callback, and treats object/resource leak warnings as failures (verbose OST43 log). Verify on new commit; no error suppression.

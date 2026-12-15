@@ -77,8 +77,13 @@ func _run() -> void:
     d.music.stop()
     d.music.finished.emit()
     check(d.active_track=="estandarte_caido" and not d.music.playing,"defeat never triggers credits")
-    d.free()
+    # Exercise a live outgoing fade during removal, not only stopped streams.
+    check(d.set_track("alianza_norte","battle") and d.music.playing,"live music before teardown")
+    var retired: WeakRef=weakref(d)
     old=null
+    d.free()
+    check(retired.get_ref()==null,"director retired")
+    retired=null
     await process_frame
     await process_frame
     # Actual production scene entry and menu routes, using temporary OGG fixtures.
@@ -162,11 +167,15 @@ func _run() -> void:
         host=current_scene
         current_scene=null
         host.free()
+    check(prior==null or prior.get_ref()==null,"final scene retired")
+    prior=null
     live=null
     bridge=null
     host=null
     for i in range(4):
         await process_frame
+    # Give the audio mixer a normal callback to retire stopped playbacks.
+    await create_timer(0.15).timeout
     DirAccess.remove_absolute(ProjectSettings.globalize_path("user://ost43_qa.cfg"))
     if failures==0:
         print("PASS OST43: catalog, 50 chapters, route, crossfade, pause, power, priority and release")
