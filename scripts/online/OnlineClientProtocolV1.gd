@@ -132,6 +132,22 @@ static func build(operation: String, data: Dictionary = {}) -> Dictionary:
             else:
                 path="/v1/invitations/"+data["id"]+"/"+operation
                 method="POST"
+        "rooms_list":
+            if not exact(data,["after"]) or (data["after"]!=null and not valid_uuid(data["after"])): return {}
+            path="/v1/rooms"
+            if data["after"]!=null: path+="/after/"+data["after"]
+        "rooms_create":
+            if not exact(data,["id","template","mode"]) or not valid_uuid(data["id"]) or data["mode"] not in ["room","quick"]: return {}
+            if not data["template"] is String or not _matches("^[a-z0-9._-]{1,64}$",data["template"]): return {}
+            path="/v1/rooms"
+            method="POST"
+            body=data
+        "rooms_status", "rooms_join", "rooms_cancel":
+            if not exact(data,["id"]) or not valid_uuid(data["id"]): return {}
+            path="/v1/rooms/"+data["id"]
+            if operation!="rooms_status":
+                path+="/"+("join" if operation=="rooms_join" else "cancel")
+                method="POST"
         "workshop_catalogue", "workshop_own":
             if not exact(data,["after"]) or (data["after"]!=null and not valid_uuid(data["after"])): return {}
             path="/v1/workshop/maps" if operation=="workshop_catalogue" else "/v1/workshop/submissions"
@@ -205,7 +221,7 @@ static func parse_response(status: int, raw: PackedByteArray) -> Dictionary:
             "stale_revision":[409],"not_available":[409],"request_id_conflict":[409],"ruleset_mismatch":[409],
             "invalid_transition":[503],"template_unavailable":[404],"invitation_conflict":[409],
             "invitation_limit":[429],"handle_taken":[409],"handle_immutable":[409],
-            "invalid_map":[422],"submission_conflict":[409],"submission_limit":[429],"feedback_limit":[429]}
+            "invalid_map":[422],"submission_conflict":[409],"submission_limit":[429],"feedback_limit":[429],"room_conflict":[409],"room_limit":[429]}
         if statuses.has(code) and status in statuses[code]:
             var result := {"ok":false,"code":code}
             if whole(data.get("revision"),0,MAX_REVISION):
