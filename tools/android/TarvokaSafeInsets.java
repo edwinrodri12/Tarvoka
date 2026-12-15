@@ -84,6 +84,7 @@ public final class TarvokaSafeInsets extends GodotPlugin {
     public String requestSnapshot() {
         final Activity activity = getActivity();
         final Request request;
+        final String before;
         synchronized (publicationLock) {
             if (getActivity() != activity) return "";
             if (Build.VERSION.SDK_INT < 36 || activity == null || activity.isFinishing() || activity.isDestroyed()) {
@@ -91,9 +92,13 @@ public final class TarvokaSafeInsets extends GodotPlugin {
                 snapshot = new Snapshot(null, "", 0L);
                 return "";
             }
+            // Consume expiration before posting. Even if Android executes the
+            // new capture inline, this call must expose the invalidation.
+            before = snapshotFor(activity);
+            if (before.isEmpty()) snapshot = new Snapshot(null, "", 0L);
             final Request current = pending.get();
             if (current != null && current.owner.get() == activity) {
-                return snapshotFor(activity);
+                return before;
             }
             request = new Request(activity);
             pending.set(request);
@@ -107,7 +112,13 @@ public final class TarvokaSafeInsets extends GodotPlugin {
                     synchronized (publicationLock) {
                         if (!owns(request, activity) || activity.isFinishing() || activity.isDestroyed()) return;
                         // A slow read is not fresh just because it completed now.
-                        final String next = fresh(started) && activity.hasWindowFocus() ? measured : "";
+                        final Snapshot previous = snapshot;
+                        // If the UI recovered before Godot observed expiration,
+                        // retire this read. The next poll must see an empty lease
+                        // before a replacement can be delivered.
+                        final boolean missedExpiry = previous.owner.get() == activity &&
+                                !previous.value.isEmpty() && !fresh(previous.capturedAt);
+                        final String next = !missedExpiry && fresh(started) && activity.hasWindowFocus() ? measured : "";
                         final boolean changed = !next.equals(snapshotFor(activity));
                         // Even identical geometry refreshes the lease. Re-log after
                         // expiration so the host can pair a new Godot receipt.
@@ -128,7 +139,9 @@ public final class TarvokaSafeInsets extends GodotPlugin {
                 pending.compareAndSet(request, null);
             }
         }
-        return getActivity() == activity ? snapshotFor(activity) : "";
+        // Never substitute a changed/renewed sample for the one observed
+        // at the start of this call; the following poll acquires it.
+        return getActivity() == activity && before.equals(snapshotFor(activity)) ? before : "";
     }
 
     private static void surfaces(View view, ArrayList<SurfaceView> found) {
