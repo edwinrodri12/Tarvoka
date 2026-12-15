@@ -363,6 +363,8 @@ func _render_ranked_queue() -> void:
         _queue_status.text+=" Cola desactivada."
     elif not context.is_empty() and context["templates"].is_empty():
         _queue_status.text+=" No hay mapas autorizados."
+    if not context.is_empty() and context.get("season")!=null and not context.get("can_enqueue",false):
+        _queue_status.text+="\nNo hay nueva búsqueda disponible: revisa la inscripción, una solicitud o partida activa y el límite diario; consulta la cola tras resolverla."
     if ticket is Dictionary:
         _queue_status.text+="\nSolicitud "+str(ticket["id"]).left(8)+": "+str({"waiting":"buscando rival","matched":"partida creada; consulta Partidas","cancelled":"cancelada","expired":"vencida"}[ticket["status"]])
     if _session.ranked_journal_blocked():
@@ -400,7 +402,7 @@ func _actions() -> void:
     var pending_: bool=active and not _session.ranked_mutation().is_empty()
     var blocked: bool=active and _session.ranked_journal_blocked()
     _queue_refresh.disabled=not ready
-    _queue_enter.disabled=not ready or pending_ or blocked or waiting or _queue_template.selected<0 or queue.get("season")==null or queue.get("season")!=rank_view.get("season") or not (own is Dictionary and own["opted_in"])
+    _queue_enter.disabled=not ready or pending_ or blocked or waiting or _queue_template.selected<0 or not queue.get("can_enqueue",false) or queue.get("season")==null or queue.get("season")!=rank_view.get("season") or not (own is Dictionary and own["opted_in"])
     _queue_cancel.disabled=not ready or pending_ or blocked or not waiting
     _queue_retry.disabled=not ready or blocked or not pending_
     _queue_discard.disabled=_queue_retry.disabled
@@ -583,6 +585,8 @@ func _result(operation: String, reply: Dictionary) -> void:
         return
     if reply.get("ok")!=true:
         _status.text="No se completó la operación: "+str(reply.get("code","unavailable"))
+        if operation.begins_with("ranked_"):
+            _status.text=str({"consent_required":"Primero inscríbete en la temporada piloto.","room_conflict":"Ya existe una solicitud o partida competitiva activa. Consulta la cola y Partidas.","template_unavailable":"El mapa o la temporada ya no están disponibles.","room_limit":"Se alcanzó el límite de solicitudes. Consulta la cola antes de volver a intentar."}.get(reply.get("code"),_status.text))
     else:
         if operation in ["profile","register"]:
             _profile_seen=false
