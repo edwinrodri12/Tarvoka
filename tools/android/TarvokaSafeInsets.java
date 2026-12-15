@@ -5,6 +5,8 @@ import android.graphics.Insets;
 import android.os.Build;
 import android.os.SystemClock;
 import android.util.Log;
+import android.view.Surface;
+import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
@@ -145,7 +147,7 @@ public final class TarvokaSafeInsets extends GodotPlugin {
     }
 
     private static void surfaces(View view, ArrayList<SurfaceView> found) {
-        if (!view.isShown()) return;
+        if (!view.isShown() || !view.isAttachedToWindow()) return;
         if (view instanceof SurfaceView && view.getWidth() > 0 && view.getHeight() > 0) {
             found.add((SurfaceView) view);
         }
@@ -158,7 +160,7 @@ public final class TarvokaSafeInsets extends GodotPlugin {
     private static String capture(Activity activity) {
         if (activity.isFinishing() || activity.isDestroyed() || !activity.hasWindowFocus()) return "";
         View decor = activity.getWindow().getDecorView();
-        if (decor == null || decor.getWidth() <= 0 || decor.getHeight() <= 0) return "";
+        if (decor == null || !decor.isShown() || !decor.isAttachedToWindow() || decor.getWidth() <= 0 || decor.getHeight() <= 0) return "";
         WindowInsets insets = decor.getRootWindowInsets();
         if (insets == null || !insets.isVisible(WindowInsets.Type.navigationBars())) return "";
         Insets excluded = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
@@ -173,8 +175,13 @@ public final class TarvokaSafeInsets extends GodotPlugin {
         surfaces(decor,found);
         if (found.size() != 1) return ""; // Ambiguous or not initialized.
         SurfaceView surface = found.get(0);
+        final SurfaceHolder holder = surface.getHolder();
+        final Surface renderSurface = holder == null ? null : holder.getSurface();
+        if (renderSurface == null || !renderSurface.isValid()) return "";
         surface.getLocationOnScreen(location);
         final int l=location[0], t=location[1], r=l+surface.getWidth(), b=t+surface.getHeight();
+        // The View can survive destruction/recreation of its native surface.
+        if (!surface.isAttachedToWindow() || !surface.isShown() || holder.getSurface() != renderSurface || !renderSurface.isValid()) return "";
         if (r <= l || b <= t || Math.max(l,sl) >= Math.min(r,sr) || Math.max(t,st) >= Math.min(b,sb)) return "";
         return "1,"+l+","+t+","+r+","+b+","+sl+","+st+","+sr+","+sb;
     }
