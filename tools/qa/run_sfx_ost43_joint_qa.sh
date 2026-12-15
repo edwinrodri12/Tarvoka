@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Private focused native gate, never publishes or modifies the checkout.
-# Usage: bash tools/qa/run_sfx_ost43_joint_qa.sh GODOT MASTER_DIR NEW_EVIDENCE_DIR [--composed|--extended|--handoff|--repair|--retirement|--final-native]
+# Usage: bash tools/qa/run_sfx_ost43_joint_qa.sh GODOT MASTER_DIR NEW_EVIDENCE_DIR [--composed|--extended|--handoff|--repair|--retirement|--final-native|--successor-native]
 # MASTER_DIR must contain the 43 exact OGG files and soundtrack_manifest.json.
 # --composed verifies already tracked originals without copying over them.
 set -euo pipefail
@@ -33,8 +33,12 @@ elif [[ $# == 4 && ${4} == --final-native ]]; then
   mode=final-native
   expected_suites=59
   pin=b24eb0e40f66b810c2daa3097f48065a61953655
+elif [[ $# == 4 && ${4} == --successor-native ]]; then
+  mode=successor-native
+  expected_suites=6
+  pin=78fc4dc70ddc8f736c22593c5e9322d61edd2fe3
 elif [[ $# != 3 ]]; then
-  echo 'Usage: run_sfx_ost43_joint_qa.sh GODOT MASTER_DIR NEW_EVIDENCE_DIR [--composed|--extended|--handoff|--repair|--retirement|--final-native]' >&2
+  echo 'Usage: run_sfx_ost43_joint_qa.sh GODOT MASTER_DIR NEW_EVIDENCE_DIR [--composed|--extended|--handoff|--repair|--retirement|--final-native|--successor-native]' >&2
   exit 2
 fi
 for cmd in git realpath tar python3 ffprobe xvfb-run timeout sha256sum find sort xargs mktemp grep tee cmp wc mkdir cp rm; do
@@ -231,7 +235,7 @@ if [[ "$mode" == extended || "$mode" == final-native ]]; then
     echo 'Extended native independent PCM/headroom audit failed; all suite logs retained' >&2
     exit 1
   fi
-elif [[ "$mode" == handoff || "$mode" == repair || "$mode" == retirement ]]; then
+elif [[ "$mode" == handoff || "$mode" == repair || "$mode" == retirement || "$mode" == successor-native ]]; then
   export TARVOKA_QA_ORIGINAL_OST=1 TARVOKA_QA_SOURCE="$pin"
   plan="sfx_safe_geometry_suites.tsv"
   if [[ "$mode" == repair ]]; then plan="sfx_retirement_a06_suites.tsv"; fi
