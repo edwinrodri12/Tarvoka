@@ -1,0 +1,44 @@
+name: TARVOKA OST43 exact focused PCM review
+on:
+  push:
+    branches: [audio/ost43-integration-review-20261215]
+    paths: ['.github/workflows/ost43-focused-pcm-review.yml','tools/music/build_ost43_focus.py','tools/music/test_build_ost43_focus.py']
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install decoder and numerical tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg python3-numpy
+          ffmpeg -version | head -n 1
+          /usr/bin/python3 -c 'import numpy; print(numpy.__version__)'
+      - name: Verify fixtures and decode all original masters
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -p evidence
+          git rev-parse HEAD > evidence/source-commit.txt
+          /usr/bin/python3 -B tools/music/test_build_ost43_focus.py
+          /usr/bin/python3 -B -O tools/music/test_build_ost43_focus.py
+          /usr/bin/python3 -B tools/qa/test_audit_ost43_signal.py
+          sha256sum -c docs/OST43_MASTERS.sha256
+          /usr/bin/python3 -B tools/music/build_ost43_focus.py . evidence/TARVOKA_OST43_focused.zip
+          unzip -p evidence/TARVOKA_OST43_focused.zip receipt.json > evidence/receipt.json
+          unzip -p evidence/TARVOKA_OST43_focused.zip review_focus.tsv > evidence/review_focus.tsv
+          (cd evidence && sha256sum TARVOKA_OST43_focused.zip > SHA256SUMS)
+          sha256sum -c docs/OST43_MASTERS.sha256
+          git diff --exit-code
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TARVOKA-OST43-uniones-y-finales
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
