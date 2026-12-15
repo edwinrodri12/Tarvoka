@@ -213,7 +213,7 @@ function audit(source){
   'sheet.is_compressed() and sheet.decompress()!=OK',
   'crest.is_compressed() and crest.decompress()!=OK',
   'return _emblem_map(-1)',
-  'crest.resize(42,42,Image.INTERPOLATE_LANCZOS)',
+  'crest.resize(36,36,Image.INTERPOLATE_LANCZOS)',
   'Image.create(64,64,false,Image.FORMAT_RGB8)',
   'base=base.lerp(muted,0.88*ink.a)',
   'image.set_pixel(x,y,Color(base.r,base.g,base.b,1.0))',
@@ -223,20 +223,24 @@ function audit(source){
   'ornament=_material(Color.WHITE,0.28,0.62)',
   'uv.append(Vector2(clampf(0.5+(vertex.x-center.x)/0.20,0.0,1.0),clampf(0.5+(vertex.z-center.y)/0.18,0.0,1.0)))'
  ])check(source.includes(snippet),'Approved crest contract: '+snippet);
- const glyphBlock=source.match(/var glyphs:Array=\[([\s\S]*?)\n            \]/);
+ const glyphBlock=source.match(/var glyphs:Array=\[([\s\S]*?)\n\s*\]/);
  check(glyphBlock,'Identity glyphs absent');
  const glyphs=[...glyphBlock[1].matchAll(/\[(.*?)\]/g)].map(g=>[...g[1].matchAll(/"([01]{5})"/g)].map(m=>m[1]));
  check(glyphs.length===3&&glyphs.every(g=>g.length===7),'Three valid pixel glyphs');
- check(source.includes('image.set_pixel(2*(78+letter*6+column)+dx,2*(59+row)+dy,Color("#252a30"))'),'Identity atlas layout mismatch');
+ check(source.includes('image.set_pixel(23+letter*6+column,47+row,Color("#d0d7dc"))'),'Identity plaque layout mismatch');
+ const atlasBlock=source.slice(source.indexOf('static func _finish_atlas('),source.indexOf('static func _emblem_map('));
+ check(!atlasBlock.includes('glyphs')&&!atlasBlock.includes('23+letter*6+column'),'Projected wing atlas must not mirror identity');
+ const plaqueOutline=[[-.10,-.055],[-.065,-.09],[.065,-.09],[.10,-.055],[.10,.055],[.065,.09],[-.065,.09],[-.10,.055]].map(p=>mul(p,.72));
  let glyphPixels=0,minGlyphMargin=Infinity;
  for(let letter=0;letter<3;letter++)for(let row=0;row<7;row++)for(let col=0;col<5;col++)if(glyphs[letter][row][col]==='1'){
-   for(let dy=0;dy<2;dy++)for(let dx=0;dx<2;dx++){
-     const x=2*(78+letter*6+col)+dx,y=2*(59+row)+dy;
-     const wx=((x+.5)/256-.5)/.29,wz=((y+.5)/256-.5)/.35,q=section(S.WING,wx);
-     const margin=q[2]-Math.abs(wz-q[1]);
-     check(margin>.04,'Identity mark outside visible wing projection');
-     glyphPixels++;minGlyphMargin=Math.min(minGlyphMargin,margin);
+   const x=23+letter*6+col,y=47+row,p=[((x+.5)/64-.5)*.20,((y+.5)/64-.5)*.18];
+   for(let j=0;j<8;j++){
+     const a=plaqueOutline[j],b=plaqueOutline[(j+1)%8],e=sub(b,a),q=sub(p,a);
+     const margin=(e[0]*q[1]-e[1]*q[0])/Math.hypot(...e);
+     check(margin>.001,'Identity outside raised plaque cap');
+     minGlyphMargin=Math.min(minGlyphMargin,margin);
    }
+   glyphPixels++;
  }
  const materialColors=['56616a','202a33','45515d','ffffff','2375F3','E52932','34C742','F3BE26','A34BEC','ED851D','19BDD3','AEB5C2','8199a8'];
  const rgb=h=>[0,2,4].map(i=>parseInt(h.slice(i,i+2),16)/255);
@@ -313,7 +317,7 @@ function audit(source){
    const f=smoke([Math.sin(a),Math.cos(a),0]),g=smoke([Math.sin(a)*Math.cos(2*Math.PI),Math.cos(a),Math.sin(a)*Math.sin(2*Math.PI)]);
    check(norm(sub(f.p,g.p))<1e-10&&norm(sub(f.n,g.n))<1e-10&&Math.abs(f.tone-g.tone)<1e-10,'Smoke UV seam continuity');
  }
- return {smoke:{direction_samples:sampleCount,seam_samples:91,min_radius:minRadius,max_radius:maxRadius,min_outward_dot:minOutward,max_normal_tangent_error:maxOrthogonalityError,min_tone:minTone,max_tone:maxTone,shared_materials:4,fx_nodes_per_actor:4},ornaments:{count:2,triangles:ornamentTriangles,cap_samples:reliefSamples,min_embed:minEmbed,min_cap_relief:minRaisedCap},finish:{atlas_dimensions:[256,256],maps:5,approved_crest_cache:{max_maps:9,size:[64,64],source:'VisualStyle.emblem_texture',native_pixels_verified:false},texels:texels+normalTexels,normal_detail:{texels:normalTexels,tilted_texels:tiltedTexels,min_z:minNormalZ,max_encoded_length_error:maxEncodedLengthError,tangent_samples:tangentSamples,max_tangent_dot:maxTangentDot},distinct_material_channel_texels:distinctChannels,panel_ranges:ranges,min_hero_faction_rgb_distance:minHeroFactionDistance,glyph_pixels:glyphPixels,min_glyph_projection_margin:minGlyphMargin,damage_transitions:damageSamples,min_damage_rgb_distance:minColorDistance,blends:blend},budgets,checked_closed_parts:budgets.reduce((s,b)=>s+b.parts,0),tip_samples:201,min_trim_overlap:minSeat,min_trim_relief:minRaised,dorsal_samples:201,min_dorsal_overlap:dorsalSeat,min_dorsal_relief:dorsalRelief,smooth_normal_samples:normalSamples,min_smooth_normal_dot:minNormalDot,scope:'source reconstruction only'};
+ return {smoke:{direction_samples:sampleCount,seam_samples:91,min_radius:minRadius,max_radius:maxRadius,min_outward_dot:minOutward,max_normal_tangent_error:maxOrthogonalityError,min_tone:minTone,max_tone:maxTone,shared_materials:4,fx_nodes_per_actor:4},ornaments:{count:2,triangles:ornamentTriangles,cap_samples:reliefSamples,min_embed:minEmbed,min_cap_relief:minRaisedCap},finish:{atlas_dimensions:[256,256],maps:5,approved_crest_cache:{max_maps:9,size:[64,64],source:'VisualStyle.emblem_texture',native_pixels_verified:false},texels:texels+normalTexels,normal_detail:{texels:normalTexels,tilted_texels:tiltedTexels,min_z:minNormalZ,max_encoded_length_error:maxEncodedLengthError,tangent_samples:tangentSamples,max_tangent_dot:maxTangentDot},distinct_material_channel_texels:distinctChannels,panel_ranges:ranges,min_hero_faction_rgb_distance:minHeroFactionDistance,glyph_pixels:glyphPixels,min_glyph_plaque_margin:minGlyphMargin,damage_transitions:damageSamples,min_damage_rgb_distance:minColorDistance,blends:blend},budgets,checked_closed_parts:budgets.reduce((s,b)=>s+b.parts,0),tip_samples:201,min_trim_overlap:minSeat,min_trim_relief:minRaised,dorsal_samples:201,min_dorsal_overlap:dorsalSeat,min_dorsal_relief:dorsalRelief,smooth_normal_samples:normalSamples,min_smooth_normal_dot:minNormalDot,scope:'source reconstruction only'};
 }
 function smokeSelfTest(source){
  const cases=[
@@ -345,7 +349,8 @@ function finishSelfTest(source){
   ['normal mipmaps disabled','image.generate_mipmaps(kind=="normal")','image.generate_mipmaps(false)'],
   ['official crest omitted','var texture:Texture2D=Style.emblem_texture(faction)','var texture:Texture2D=null'],
   ['crest not repainted','ornament.albedo_texture=_emblem_map(int(root.get_meta("a03_faction")))','ornament.albedo_texture=_emblem_map(-1)'],
-  ['crest transparency','image.set_pixel(x,y,Color(base.r,base.g,base.b,1.0))','image.set_pixel(x,y,Color(base.r,base.g,base.b,0.0))']
+  ['crest transparency','image.set_pixel(x,y,Color(base.r,base.g,base.b,1.0))','image.set_pixel(x,y,Color(base.r,base.g,base.b,0.0))'],
+  ['misplaced plaque identity','image.set_pixel(23+letter*6+column,47+row,Color("#d0d7dc"))','image.set_pixel(0,0,Color("#d0d7dc"))']
  ];
  for(const [name,a,b] of cases){if(!source.includes(a))throw Error('Missing fixture '+name);let denied=false;try{audit(source.replace(a,b))}catch(e){denied=true}if(!denied)throw Error('Accepted faulty finish '+name)}
  return cases.map(c=>c[0]);
