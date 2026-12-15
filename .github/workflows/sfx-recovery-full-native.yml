@@ -32,9 +32,12 @@ jobs:
             ':(exclude).github/workflows/sfx-scene-lifecycle-recovery.yml' \
             ':(exclude).github/workflows/sfx-recovery-full-native.yml' \
             ':(exclude)tools/qa/verify_scene_lifecycle_gate.py' \
+            ':(exclude)tools/qa/test_verify_scene_lifecycle_gate.py' \
             ':(exclude)qa/sfx-recovery-full-launch.json'
           test "$(git hash-object tools/qa/verify_scene_lifecycle_gate.py)" = 5ac234882b6d886bbd567cacf6eb92cdbb95aa18
+          test "$(git hash-object tools/qa/test_verify_scene_lifecycle_gate.py)" = 16e634596875946d5a97da62dfe5efc0a09954ea
           mkdir -p evidence
+          python3 tools/qa/test_verify_scene_lifecycle_gate.py | tee evidence/focused-gate-self-test.log
           p=qa/sfx-recovery-full-launch.json
           id=$(python3 -c 'import json,sys; x=json.load(open(sys.argv[1])); assert x["status"]=="ready" and x["focused_run_id"]==49457645277; i=x["focused_artifact"]["id"]; assert type(i) is int and i>0; print(i)' "$p")
           gh api repos/edwinrodri12/Tarvoka/actions/runs/49457645277 > evidence/focused-run.json
@@ -52,7 +55,7 @@ jobs:
           git diff --exit-code 135c3c64c0ebbe2eb23ae12ec701fbb036c66882 -- scripts/ui/M08SurfaceDroneV1.gd scripts/ui/M08StudioFrameV1.gd tests/test_m08*.gd
           git diff --exit-code b30e03c0fb6d9a85ef1bc30c33ca6fc166f22743 -- scripts/audio/SfxBankV1.gd scripts/audio/SfxProfilesV1.gd docs/sfx_pcm_v32_reference.json assets/audio/v1
           test "$(git hash-object scripts/audio/SfxMixerV1.gd)" = be0c19496bcec99f39772e3eaa792b226c65fde7
-          git ls-files -z -- '*.gd' '*.tscn' 'project.godot' 'assets/audio/v1/*' 'docs/sfx_pcm_v32_reference.json' 'tools/*.py' 'tools/*.cjs' 'tools/*.sh' '.github/workflows/sfx-m08-staged-native.yml' '.github/workflows/tarvoka-3d-pages.yml' '.github/workflows/sfx-scene-lifecycle-recovery.yml' '.github/workflows/sfx-recovery-full-native.yml' 'tools/qa/verify_scene_lifecycle_gate.py' 'qa/sfx-recovery-full-launch.json' | xargs -0 sha256sum > evidence/source.sha256
+          git ls-files -z -- '*.gd' '*.tscn' 'project.godot' 'assets/audio/v1/*' 'docs/sfx_pcm_v32_reference.json' 'tools/*.py' 'tools/*.cjs' 'tools/*.sh' '.github/workflows/sfx-m08-staged-native.yml' '.github/workflows/tarvoka-3d-pages.yml' '.github/workflows/sfx-scene-lifecycle-recovery.yml' '.github/workflows/sfx-recovery-full-native.yml' 'tools/qa/verify_scene_lifecycle_gate.py' 'tools/qa/test_verify_scene_lifecycle_gate.py' 'qa/sfx-recovery-full-launch.json' | xargs -0 sha256sum > evidence/source.sha256
           python3 -m pip install --disable-pip-version-check PyYAML==6.0.2
           python3 tools/qa/validate_audio_pages_yaml.py | tee evidence/pages-yaml.log
           bash -n tools/shared_audio_pages_gate.sh
