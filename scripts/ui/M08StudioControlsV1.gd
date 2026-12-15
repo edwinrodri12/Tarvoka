@@ -4,6 +4,7 @@ class_name TarvokaM08StudioControlsV1
 # Host-owned inspector panel. Does not create a model, viewport or battle order.
 const Art=preload("res://scripts/ui/M08SurfaceDroneV1.gd")
 const Style=preload("res://scripts/ui/VisualStyle.gd")
+const SfxPlayer=preload("res://scripts/audio/SfxPlayerV1.gd")
 const LEVELS:=[6,8,13]
 signal rebuild_requested(faction:int,lod:int)
 
@@ -21,10 +22,18 @@ var _sink_started:bool=false
 var _impact:bool=false
 var _impact_started:bool=false
 var _impact_phase:float=0.0
+var _sfx: SfxPlayer
+var _impact_audio: Dictionary={}
+var _sink_audio_started: bool=false
+var _sink_fire: Dictionary={}
+var _sink_fire_started: bool=false
 
 func _ready()->void:
     if faction_picker!=null:
         return
+    _sfx=SfxPlayer.new()
+    _sfx.prewarm_enabled=false
+    add_child(_sfx)
     name="M08ControlesNativos"
     add_theme_constant_override("separation",6)
     faction_picker=OptionButton.new()
@@ -116,7 +125,16 @@ func _release(model:Node3D)->void:
         Art.pose(model,"idle",0.0)
         Art.pose_impact(model,1.0)
 
+func _cancel_preview_audio()->void:
+    if is_instance_valid(_sfx):
+        _sfx.stop_all()
+    _impact_audio={}
+    _sink_audio_started=false
+    _sink_fire={}
+    _sink_fire_started=false
+
 func detach_model()->void:
+    _cancel_preview_audio()
     if is_instance_valid(_model):
         _release(_model)
     _model=null
@@ -141,6 +159,7 @@ func _reset(stage:int,phase:float)->void:
 func select_damage(stage:int)->void:
     if stage<0 or stage>4:
         return
+    _cancel_preview_audio()
     _reset(stage,.5 if stage==4 else 0.0)
     if damage_picker!=null:
         damage_picker.select(stage)
@@ -152,6 +171,7 @@ func play_action(action:String)->void:
         return
     if _stage==4 and action!="sink":
         return
+    _cancel_preview_audio()
     if action=="sink":
         select_damage(4)
     _action=action
@@ -159,8 +179,14 @@ func play_action(action:String)->void:
     _playing=true
     _sink_started=false
     _apply()
+    if is_instance_valid(_sfx):
+        if action=="move":
+            _sfx.play_cue("boat_light",-20.0,-1.0)
+        elif action=="scan":
+            _sfx.play_cue("radar",-20.0)
 
 func stop()->void:
+    _cancel_preview_audio()
     _playing=false
     _sink_started=false
     _impact=false
@@ -175,6 +201,9 @@ func stop()->void:
 func play_impact()->void:
     if not _valid(_model) or _stage==4:
         return
+    if is_instance_valid(_sfx):
+        _sfx.stop_cue(_impact_audio)
+    _impact_audio={}
     _impact=true
     _impact_started=false
     _impact_phase=0.0
@@ -192,7 +221,12 @@ func _process(delta:float)->void:
     advance_preview(delta)
 
 func advance_preview(delta:float)->void:
-    if not _valid(_model) or not is_finite(delta) or delta<=0.0:
+    if not _valid(_model):
+        if is_instance_valid(_sfx):
+            _sfx.stop_all()
+        _reset(0,0.0)
+        return
+    if not is_finite(delta) or delta<=0.0:
         return
     if _playing:
         if _action=="sink":
@@ -205,6 +239,19 @@ func advance_preview(delta:float)->void:
         else:
             _phase=fposmod(_phase+minf(delta,1.0)*.5,1.0)
         _apply()
+        if _action=="sink" and is_instance_valid(_sfx):
+            # Only an animated, visibly burning hull may start these cues.
+            # Static damage selection and a same-phase LOD rebuild stay silent.
+            var flame:=_model.get_node_or_null("Buque/Dano/Fuego") as Node3D
+            if not _sink_fire_started and _phase<0.75 and flame!=null and flame.is_visible_in_tree():
+                _sink_fire_started=true
+                _sink_fire=_sfx.play_cue("fire_loop",-30.0,-1.0)
+            if not _sink_audio_started and _phase>=0.20:
+                _sink_audio_started=true
+                _sfx.play_cue("sinking_hull",-14.0)
+            if _phase>=0.75 or not _playing or flame==null or not flame.is_visible_in_tree():
+                _sfx.stop_cue(_sink_fire)
+                _sink_fire={}
     if _stage in [2,3]:
         _ambient=fposmod(_ambient+minf(delta,1.0)*.8,1.0)
         Art.animate_damage(_model,_ambient)
@@ -212,8 +259,11 @@ func advance_preview(delta:float)->void:
         var next:float=minf(1.0,_impact_phase+minf(delta,2.0)*2.0)
         if not _impact_started and next>=1.0:
             next=.4
-        _impact_started=true
         _impact_phase=next
         Art.pose_impact(_model,_impact_phase)
+        # First visible impact frame, never the command or a static pose.
+        if not _impact_started and is_instance_valid(_sfx):
+            _impact_audio=_sfx.play_cue("impact_water",-13.0)
+        _impact_started=true
         if _impact_phase>=1.0:
             _impact=false
