@@ -1,0 +1,46 @@
+name: TARVOKA A06 native visual evidence
+on:
+  push:
+    branches: ['qa/a06-native-art-evidence-20261214']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: a06-native-art-evidence-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  evidence:
+    if: github.ref == 'refs/heads/qa/a06-native-art-evidence-20261214'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Godot 4.3 and software OpenGL
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb xauth libgl1 libgl1-mesa-dri unzip python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/a06-godot.zip
+          unzip -q /tmp/a06-godot.zip -d /tmp
+      - name: Render and audit all 38 native frames
+        env:
+          GODOT_BIN: /tmp/Godot_v4.3-stable_linux.x86_64
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          PATH="/usr/bin:$PATH" xvfb-run -a -s '-screen 0 1280x720x24' bash tools/run_a06_art_coverage.sh
+      - name: Preserve exact review evidence and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: a06-native-art-evidence-${{ github.sha }}
+          path: build/qa/a06-art-coverage/
+          retention-days: 14
+          if-no-files-found: error
