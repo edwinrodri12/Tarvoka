@@ -2620,7 +2620,11 @@ func _update_pinch() -> void:
     _pinch_previous_angle = angle
 
 func pick_hit_from_preview(point: Vector2) -> Dictionary:
-    if _scene == null or camera == null or preview == null:
+    if _scene == null or camera == null or preview == null or holder == null:
+        return {}
+    # GUI touch capture can deliver a release outside the holder. Never
+    # extrapolate a tactical ray beyond the actually displayed rectangle.
+    if not point.is_finite() or not Rect2(Vector2.ZERO,holder.size).has_point(point):
         return {}
     var at: Vector2 = _preview_point(point)
     return Picker.cast(_cells,camera.project_ray_origin(at),
