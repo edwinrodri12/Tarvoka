@@ -48,6 +48,9 @@ func can_order() -> bool:
 func can_surrender() -> bool:
     return not _match_id.is_empty() and not _refresh_required and _pending.is_empty() and not _view.is_empty() and _view["winner"]==-1 and _view["revision"]<Protocol.MAX_REVISION
 
+func can_claim_timeout() -> bool:
+    return can_surrender() and _view.get("timeout_claimable",false)==true and _view["active_seat"]!=_seat
+
 func accept_view(context: Dictionary, reply: Dictionary) -> bool:
     if context!=view_request() or _match_id.is_empty() or not Protocol.exact(reply,["ok","view"]) or not (reply.get("ok") is bool and reply["ok"]) or not reply["view"] is Dictionary:
         return false
@@ -60,7 +63,7 @@ func accept_view(context: Dictionary, reply: Dictionary) -> bool:
     # JSON numbers arrive as floats in Godot 4.3. Only convert after strict
     # validation; canonical integer arrays keep native and HTTP projections equal.
     _view=next.duplicate(true)
-    for key in ["version","revision","active_seat","winner","own_credits"]:
+    for key in ["version","revision","active_seat","winner","own_credits","deadline_epoch"]:
         if _view.has(key):
             _view[key]=int(_view[key])
     for unit in _view["units"]:
@@ -89,7 +92,7 @@ func selected_seat() -> int:
     return _seat
 
 func queue_order(kind: String, args: Dictionary) -> Dictionary:
-    if not (can_surrender() if kind=="surrender" else can_order()):
+    if not (can_claim_timeout() if kind=="claim_timeout" else (can_surrender() if kind=="surrender" else can_order())):
         return {}
     var checked := Protocol.normalize_args(kind,args)
     if not checked["valid"]:
@@ -148,6 +151,10 @@ static func validate_view(view: Dictionary, seat: int) -> bool:
     if view.has("own_credits"):
         keys.append("own_credits")
         if not Protocol.whole(view["own_credits"],0,100000):
+            return false
+    if view.has("deadline_epoch") or view.has("timeout_claimable"):
+        keys.append_array(["deadline_epoch","timeout_claimable"])
+        if not Protocol.whole(view.get("deadline_epoch"),1,253402300799) or not view.get("timeout_claimable") is bool or view.get("winner")!=-1 or (view["timeout_claimable"] and view.get("active_seat")==seat):
             return false
     if seat not in [0,1] or not Protocol.exact(view,keys) or not Protocol.whole(view["version"],1,1) or not Protocol.whole(view["revision"],0,Protocol.MAX_REVISION) or not Protocol.whole(view["active_seat"],0,1) or not Protocol.whole(view["winner"],-1,1):
         return false
