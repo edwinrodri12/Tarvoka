@@ -10,6 +10,10 @@ const ACTIONS={
   m04:['move','scan','impact_light','impact_heavy','sink']
 };
 const ROLES={a06:'transport_heli',m04:'m04_frigate'};
+const CUES={
+  a06:{a06_move:['rotor_heavy'],a06_hover:['rotor_heavy'],a06_land:['rotor_heavy'],a06_load:['ramp','ramp'],a06_unload:['ramp','ramp'],a06_impact:['impact_airframe'],damage_4:['fire_loop','airframe_crash']},
+  m04:{move:['ship_heavy'],scan:['radar'],impact_light:['impact_metal'],impact_heavy:['explosion_heavy'],sink:['fire_loop','sinking_hull']}
+};
 const VIEWS=[[1280,720,false],[844,390,true]];
 const sha=b=>crypto.createHash('sha256').update(b).digest('hex');
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -28,11 +32,13 @@ function snapshot(unit,r){
   assert([6,8,13].includes(r.state.lod)&&Number.isInteger(r.state.stage)&&r.state.stage>=0&&r.state.stage<=4);
   assert(typeof r.state.playing==='boolean'&&Number.isFinite(r.state.progress)&&r.state.progress>=0);
   assert(Number.isInteger(r.last.serial)&&r.last.serial>=0&&typeof r.last.action==='string');
+  assert(Array.isArray(r.last.cues)&&r.last.cues.length<=32&&r.last.cues.every(c=>typeof c==='string'));
   return r;
 }
 function compact(r){return {role:r.role,state:r.state,last:r.last};}
 function verifyAction(unit,key,r){
   snapshot(unit,r);assert.equal(r.last.action,key);
+  assert.deepEqual(r.last.cues,CUES[unit][key],'wrong actual cue sequence');
   const s=r.state;
   if(unit==='a06'){
     const kind=key==='damage_4'?'destroy':key.replace('a06_','');
@@ -68,13 +74,15 @@ function checkWindow(unit,w,raw){
   }else{
     assert.equal(a.last.serial,b.last.serial,'action during quiet measurement');
     assert.equal(a.last.action,b.last.action);
+    assert.deepEqual(a.last.cues,b.last.cues,'unexpected cue during quiet measurement');
     assert.equal(a.state.stage,b.state.stage);assert.equal(a.state.playing,false);
     if(unit==='m04')assert.equal(a.state.impact,false);
     if(w.label==='idle'||w.label==='repair'){
-      assert.equal(a.state.stage,0);assert.equal(a.last.action,'damage_0');
+      assert.equal(a.state.stage,0);assert.equal(a.last.action,'damage_0');assert.deepEqual(a.last.cues,[]);
     }else{
       const k=w.label.slice(0,-9);
       assert.equal(a.last.action,needsStop(unit,k)?'stop':k);
+      assert.deepEqual(a.last.cues,needsStop(unit,k)?[]:CUES[unit][k]);
       if(k==='damage_4'||k==='sink')assert.equal(a.state.stage,4);
       else assert.equal(a.state.stage,0);
     }
@@ -109,7 +117,7 @@ function checkReport(receipt,expected,read){
     assert(!seen.has(id));seen.add(id);
     assert.deepEqual(r.errors,[]);
     assert.equal(r.transfer.sha256,expected.bundle);assert.equal(r.transfer.bytes,receipt.direct.bytes);
-    assert(/^http:\/\/(?:127\.0\.0\.1|localhost):[0-9]+\/.*index\.pck(?:\?rev=[a-f0-9]{40})?$/.test(r.transfer.url),'non-loopback package transfer');
+    const u=new URL(r.transfer.url);assert(u.protocol==='http:'&&['127.0.0.1','localhost'].includes(u.hostname)&&u.port&&!u.username&&!u.password&&u.pathname.endsWith('/index.pck')&&(u.search===''||u.search==='?rev='+expected.source)&&!u.hash,'wrong loopback package transfer');
     verifyTimeline(r.unit,r.windows);
     for(const w of r.windows){
       const name=id+'-'+w.label+'.json';assert.equal(w.file,name);assert(SHA.test(w.sha256));
@@ -251,7 +259,7 @@ async function browserRun(expected,base,out,manifest){
 }
 function selfTest(){
   const raw=signal=>({schema:2,mode:'worklet',contexts:[{state:'running',rate:48000}],taps:1,errors:[],overflow:false,samples:Array.from({length:20},(_,i)=>({ms:i*22,peak:signal?.04:0,rms:signal?.004:0,runningTaps:1}))});
-  const r=(unit,serial,action,extra={})=>({role:ROLES[unit],state:{actor:'123',lod:13,stage:0,playing:false,progress:0,pose_kind:'',impact:false,impact_phase:0,...extra},last:{serial,action,peak_rotor:0,peak_ramp:0,peak_impact:false}});
+  const r=(unit,serial,action,extra={})=>({role:ROLES[unit],state:{actor:'123',lod:13,stage:0,playing:false,progress:0,pose_kind:'',impact:false,impact_phase:0,...extra},last:{serial,action,peak_rotor:0,peak_ramp:0,peak_impact:false,cues:[]}});
   const make=(unit,key)=>{const before=r(unit,2,'damage_0'),after=r(unit,3,key);
     if(unit==='a06'){
       const k=key==='damage_4'?'destroy':key.slice(4);
@@ -260,6 +268,7 @@ function selfTest(){
     }else if(needsStop(unit,key))Object.assign(after.state,{pose_kind:key,progress:.4,playing:true,wake:true,sensor:.3});
     else if(key==='sink')Object.assign(after.state,{pose_kind:'sink',stage:4,progress:1,fire:true});
     else{after.state.impact_phase=1;after.last.peak_impact=true;}
+    after.last.cues=[...CUES[unit][key]];
     return {label:key+'-active',audible:true,before,after};};
   let good=0,bad=0;
   for(const unit of ['a06','m04'])for(const key of ACTIONS[unit]){checkWindow(unit,make(unit,key),raw(true));good++;}
@@ -278,6 +287,8 @@ function selfTest(){
     reject(()=>checkWindow(unit,{...active,after:{...active.after,state:{...active.after.state,pose_kind:'wrong'}}},raw(true)));
     reject(()=>checkWindow(unit,{...active,after:{...active.after,state:{...active.after.state,actor:'456'}}},raw(true)));
     reject(()=>checkWindow(unit,active,{...raw(true),errors:['audio error']}));
+    reject(()=>checkWindow(unit,{...active,after:{...active.after,last:{...active.after.last,cues:['ui_click']}}},raw(true)));
+    reject(()=>checkWindow(unit,{...active,after:{...active.after,last:{...active.after.last,cues:[...active.after.last.cues,...active.after.last.cues]}}},raw(true)));
   }
   assert.equal(labels('a06').length+labels('m04').length,28);
   return {positive:good,rejected:bad,planned_windows:56};

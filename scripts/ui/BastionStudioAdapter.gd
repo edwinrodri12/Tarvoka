@@ -55,6 +55,7 @@ var _a06_peak_rotor:float=0.0
 var _a06_peak_impact:bool=false
 var _a06_pose_phase:float=0.0
 var _a06_pose_kind:String=""
+var _a06_audio_cues:Array[String]=[]
 const InfantryV1 = preload("res://scripts/ui/InfantryFamilyV1.gd")
 const GuardGripReview = preload("res://scripts/ui/InfantryGuardGripReview.gd")
 const GuardShoulderReview = preload("res://scripts/ui/InfantryGuardShoulderReview.gd")
@@ -2527,6 +2528,7 @@ func _studio_run_animation(action: String) -> void:
         _a06_peak_ramp=0.0
         _a06_peak_rotor=0.0
         _a06_peak_impact=false
+        _a06_audio_cues.clear()
     if _role=="bomber":
         _a08_action_serial+=1
         _a08_last_action=action
@@ -4623,6 +4625,8 @@ func _studio_quick_action(kind: String) -> void:
             status_label.text="Este modelo no tiene animación propia implementada."
 
 func _studio_sfx_on_started(cue: String) -> void:
+    if _role=="transport_heli" and _a06_audio_cues.size()<32:
+        _a06_audio_cues.append(cue)
     if is_instance_valid(_studio_sfx_readout):
         _studio_sfx_readout.text="SFX · último efecto del banco: "+cue
 
@@ -10471,7 +10475,7 @@ func _a06_web_controls_snapshot()->Dictionary:
         "pose_kind":_a06_pose_kind,"progress":_a06_pose_phase,"impact":(body.get_node("Effects/Impact") as Node3D).is_visible_in_tree(),
         "main_blade":(main.get_node("Blade_2") as Node3D).visible,"tail_blade":(tail.get_node("Blade_1") as Node3D).visible,
         "smoke":(body.get_node("Effects/Smoke") as Node3D).visible,"fire":(body.get_node("Effects/Fire") as Node3D).visible}
-    result["last"]={"serial":_a06_action_serial,"action":_a06_last_action,"peak_ramp":_a06_peak_ramp,"peak_rotor":_a06_peak_rotor,"peak_impact":_a06_peak_impact}
+    result["last"]={"serial":_a06_action_serial,"action":_a06_last_action,"peak_ramp":_a06_peak_ramp,"peak_rotor":_a06_peak_rotor,"peak_impact":_a06_peak_impact,"cues":_a06_audio_cues.duplicate()}
     return result
 
 func _a06_clear_web_receipts()->void:
@@ -10483,6 +10487,7 @@ func _a06_clear_web_receipts()->void:
     _a06_peak_impact=false
     _a06_pose_kind=""
     _a06_pose_phase=0.0
+    _a06_audio_cues.clear()
     if OS.has_feature("web"):
         JavaScriptBridge.eval("window.__tarvokaA06Controls={};window.__tarvokaA06Entry={}",true)
 

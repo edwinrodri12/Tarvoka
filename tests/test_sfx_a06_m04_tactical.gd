@@ -139,7 +139,7 @@ func impact_case(naval:bool)->void:
     if not naval:
         # Real public A06 motion, with target still visible but origin hidden.
         check(bool(driver.call("play_move","hit",ORIGIN,Vector3.ZERO,false)),"A06 confirmed origin fixture")
-        board._route_sfx_receipt({"kind":"move","id":"hit","role":role,"effect":{}})
+        board._route_sfx_receipt({"kind":"move","id":"hit","role":role,"weather":"clear","effect":{}})
         var motor:Node=board.claim_native_sfx(owner,"hit","move",role)
         check(motor==audio,"one rotor grant")
         if motor!=null:driver.call("bind_confirmed_move_sfx","hit",motor,owner)

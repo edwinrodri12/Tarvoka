@@ -37,6 +37,7 @@ var _qa_last:String=""
 var _qa_serial:int=0
 var _qa_action:String=""
 var _qa_peak_impact:bool=false
+var _qa_cues:Array[String]=[]
 
 func _ready()->void:
     if faction_picker!=null:
@@ -47,6 +48,7 @@ func _ready()->void:
     visibility_changed.connect(_audio_visibility_changed)
     if OS.has_feature("web"):
         _qa_web=bool(JavaScriptBridge.eval("new URLSearchParams(location.search).get('audio_qa')==='1' && /^[a-f0-9]{40}$/.test(new URLSearchParams(location.search).get('rev') || '')",true))
+    if _qa_web:_sfx.cue_started.connect(_qa_on_cue)
     name="M04ControlesNativos"
     add_theme_constant_override("separation",6)
     faction_picker=OptionButton.new()
@@ -320,6 +322,10 @@ func _qa_note(kind:String)->void:
     _qa_serial+=1
     _qa_action=kind
     _qa_peak_impact=false
+    _qa_cues.clear()
+
+func _qa_on_cue(cue:String)->void:
+    if _qa_web and _qa_cues.size()<32:_qa_cues.append(cue)
 
 func _qa_rect(control:Control,clipped:bool)->Array:
     if not is_instance_valid(control) or not control.is_visible_in_tree():return []
@@ -364,7 +370,7 @@ func _qa_snapshot()->Dictionary:
         "wake":(_model.get_node("Wake") as Node3D).is_visible_in_tree(),
         "sensor":(_model.get_node("Buque/Sensor") as Node3D).rotation.y,
         "fire":(_model.get_node("Buque/Damage/Flame") as Node3D).is_visible_in_tree()}
-    info["last"]={"serial":_qa_serial,"action":_qa_action,"peak_impact":_qa_peak_impact}
+    info["last"]={"serial":_qa_serial,"action":_qa_action,"peak_impact":_qa_peak_impact,"cues":_qa_cues.duplicate()}
     return info
 
 func _qa_tick(delta:float)->void:
