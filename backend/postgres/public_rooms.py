@@ -93,3 +93,23 @@ class PublicRooms:
             return result
         except Exception:
             return fail("unavailable")
+
+    def recover(self, actor):
+        try:
+            actor = uid(actor)
+        except (ValueError, TypeError, AttributeError):
+            return fail("invalid_request")
+        try:
+            result = self.store.recover_public_ticket(actor, self.ruleset)
+            if type(result) is not dict or set(result) != {"ok", "ticket"} or result["ok"] is not True:
+                return fail("unavailable")
+            ticket = result["ticket"]
+            if ticket is not None:
+                if type(ticket) is not dict or set(ticket) != {"id", "template", "mode"}:
+                    return fail("unavailable")
+                uid(ticket["id"])
+                if type(ticket["template"]) is not str or not TEMPLATE.fullmatch(ticket["template"]) or ticket["mode"] not in ("room", "quick"):
+                    return fail("unavailable")
+            return result
+        except Exception:
+            return fail("unavailable")
