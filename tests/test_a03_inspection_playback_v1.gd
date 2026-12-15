@@ -77,6 +77,11 @@ func _run()->void:
     check(p.bind(b) and p.snapshot().damage==0 and p.snapshot().action=="idle","fresh role reset")
     b.free()
     p.clear()
+    var retired:Node3D=Art.build(0,6)
+    check(Art.pose(retired,"idle",0.0,4),"retired fixture")
+    var retired_frame:Dictionary=frame(retired)
+    check(not Art.pose(retired,"move",0.5,4) and not Art.pose(retired,"impact",0.5,4) and not Art.pose(retired,"destroy",0.5,3) and frame(retired)==retired_frame,"invalid direct stage/action cannot mutate")
+    retired.free()
     # Direct presentation matrix: exact phases across every LOD and faction.
     for lod in [6,8,13]:
         for faction in range(-1,8):
