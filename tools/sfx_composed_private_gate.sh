@@ -31,6 +31,11 @@ case "${1:-}" in
     done
     cp "$src/scripts/ui/UnitArtStudioWeb.gd" "$d/source-inspector.gd"
     cp "$src/tools/patch_studio_sfx_overlay.py" "$d/"
+    for f in archive_sfx_web_candidate.py test_archive_sfx_web_candidate.py; do
+      cp "$src/tools/$f" "$d/"
+      cmp "$src/tools/$f" "$d/$f"
+    done
+    (cd "$d" && python3 -B -m unittest -v test_archive_sfx_web_candidate)
     for f in shared_audio_pages_gate.sh sfx_a06_m04_pages_gate.sh sfx_composed_private_gate.sh check_a04_reconciled_audio_web.cjs studio_sfx_web_worklet.cjs studio_sfx_web_probe.cjs check_a08_shared_webgl.cjs; do
       cp "$src/tools/$f" "$d/"
       cmp "$src/tools/$f" "$d/$f"
@@ -42,8 +47,12 @@ case "${1:-}" in
     done
     sha256sum /tmp/tarvoka-m02-browser/*.cjs > /tmp/tarvoka-m02-browser/tools.sha256
     test -s /tmp/tarvoka-m06-browser/check_m06_studio.cjs
-    cmp "$src/tools/check_m06_studio.cjs" /tmp/tarvoka-m06-browser/check_m06_studio.cjs
-    grep -Fq "function pauseWindow(" /tmp/tarvoka-m06-browser/check_m06_studio.cjs
+    for f in check_m06_studio.cjs check_a08_shared_webgl.cjs naval_pause_audio.cjs studio_sfx_web_probe.cjs studio_sfx_web_worklet.cjs m06_webgl_gate.sh; do
+      cmp "$src/tools/$f" "/tmp/tarvoka-m06-browser/$f"
+    done
+    grep -Fq "pause_dispatch_schema:1" /tmp/tarvoka-m06-browser/check_m06_studio.cjs
+    node /tmp/tarvoka-m06-browser/check_m06_studio.cjs --self-test
+    node /tmp/tarvoka-m06-browser/naval_pause_audio.cjs --self-test
     sha256sum -c /tmp/tarvoka-m06-browser/tools.sha256
     (cd "$d" && sha256sum *.cjs *.sh *.py *.gd > SHA256SUMS)
     EXPECTED_SOURCE="$SFX_QA_SOURCE" bash "$d/sfx_a06_m04_pages_gate.sh" prepare "$src"
@@ -76,6 +85,14 @@ case "${1:-}" in
     (cd "$d" && sha256sum -c SHA256SUMS)
     bash "$d/shared_audio_pages_gate.sh" pack
     test -s build/qa/sfx-web-pack.json
+    ;;
+  archive)
+    (cd "$d" && sha256sum -c SHA256SUMS)
+    test "$EXPECTED_SOURCE" = "$SFX_QA_SOURCE"
+    sha256sum -c /tmp/tarvoka-m06-browser/tools.sha256
+    sha256sum -c /tmp/tarvoka-m06-browser/source.sha256
+    python3 "$d/archive_sfx_web_candidate.py" capture build/web /tmp/tarvoka-m06-browser build/qa/sfx-private-diagnostic --source "$EXPECTED_SOURCE" --bundle "$EXPECTED_BUNDLE"
+    python3 "$d/archive_sfx_web_candidate.py" verify build/qa/sfx-private-diagnostic --source "$EXPECTED_SOURCE" --bundle "$EXPECTED_BUNDLE"
     ;;
   a06-m04)
     (cd "$d" && sha256sum -c SHA256SUMS)
