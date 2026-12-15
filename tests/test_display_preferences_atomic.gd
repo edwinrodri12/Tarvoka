@@ -29,6 +29,24 @@ func _run() -> void:
     assert(Preferences.load_config(false,PATH)==OLD)
     assert(DirAccess.remove_absolute(temp)==OK)
 
+    # A writable parent directory must not let a caller replace an
+    # unreadable committed configuration. Real permission test on POSIX.
+    if OS.get_name() in ["Linux","macOS"]:
+        var permissions := FileAccess.get_unix_permissions(target)
+        assert(FileAccess.set_unix_permissions(target,0)==OK)
+        var readable := FileAccess.open(PATH,FileAccess.READ)
+        if readable == null:
+            var accepted := Preferences.save_config(NEW,PATH)
+            assert(FileAccess.set_unix_permissions(target,permissions)==OK)
+            assert(not accepted)
+            assert(FileAccess.get_file_as_bytes(PATH)==original)
+            assert(not FileAccess.file_exists(PATH+".tmp"))
+            print("PASS unreadable display profile: exact previous bytes preserved")
+        else:
+            readable.close()
+            assert(FileAccess.set_unix_permissions(target,permissions)==OK)
+            print("SKIP unreadable display profile: process can read mode 000")
+
     # An interrupted old staging file is never used by the loader.
     var interrupted := FileAccess.open(PATH+".tmp",FileAccess.WRITE)
     assert(interrupted!=null)
