@@ -128,7 +128,7 @@ func _run()->void:
     await process_frame
     var picker:=studio.get("role_picker") as OptionButton
     var index:int=Models.ROLES.find("loitering")
-    check(index==27 and index<picker.item_count and picker.get_item_text(index).contains("A03"),"appended common selector")
+    check(Models.ROLES.find("ucav")==26 and Models.ROLES.find("transport_heli")==27 and index==28 and index<picker.item_count and picker.get_item_text(index).contains("A03"),"stable A04/A06 indices and appended A03 selector")
     for alias in ["a03","loitering","municion_merodeadora"]:
         check(studio.call("_studio_role_from_link_key",alias)=="loitering","fixed link alias")
     picker.select(index)
@@ -196,6 +196,34 @@ func _run()->void:
     check(controller.snapshot().playing and is_equal_approx(float(controller.snapshot().progress),0.5),"slow Studio frame cannot skip playback")
     studio.call("_process",100.0)
     check(not controller.snapshot().playing,"second Studio frame completes playback")
+    # Shared selector ownership: A03 -> A06 -> A03 while motion is active.
+    click(studio,"a03_move")
+    controller.advance(0.3)
+    check(controller.snapshot().get("playing")==true,"A03 motion before transport handoff")
+    var old_a03:WeakRef=weakref(actor)
+    var shared_viewport:SubViewport=studio.get("preview")
+    var a06_index:int=Models.ROLES.find("transport_heli")
+    picker.select(a06_index)
+    picker.item_selected.emit(a06_index)
+    await process_frame
+    var transport_actor:=studio.get("model_root") as Node3D
+    check(is_instance_valid(transport_actor) and transport_actor.has_meta("tarvoka_a06_transport_v1"),"native transport on common selector")
+    check(controller.snapshot().get("actor_id")==0 and bool(studio.get("_a06_camera_owned")),"A03 playback released; A06 owns camera")
+    await process_frame
+    check(old_a03.get_ref()==null,"old A03 actor retired")
+    studio.call("_studio_run_animation","a06_load")
+    check(studio.get("_a06_tween")!=null,"A06 ramp motion before handoff")
+    var old_a06:WeakRef=weakref(transport_actor)
+    picker.select(index)
+    picker.item_selected.emit(index)
+    await process_frame
+    actor=studio.get("model_root") as Node3D
+    check(Art.has_model(actor) and actor.get_meta("a03_lod")==13 and actor.get_meta("a03_stage")==0,"A03 restored with intact hero defaults")
+    check(not bool(studio.get("_a06_camera_owned")) and studio.get("_a06_tween")==null and (studio.get("_a06_camera_saved") as Dictionary).is_empty(),"A06 camera and motion released")
+    check((studio.call("_a06_entry_evidence") as Dictionary).is_empty() and (studio.call("_a06_web_controls_snapshot") as Dictionary).is_empty(),"no stale transport receipts")
+    check(studio.get("preview")==shared_viewport and studio.get("role_picker")==picker,"single shared selector and viewport")
+    await process_frame
+    check(old_a06.get_ref()==null,"old transport actor retired")
     picker.select(25)
     picker.item_selected.emit(25)
     await process_frame

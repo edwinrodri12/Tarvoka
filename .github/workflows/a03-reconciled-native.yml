@@ -159,6 +159,7 @@ jobs:
             printf '%s\t%s\n' "$suite" "$result" >> "$out/concurrent-outcomes.tsv"
             if [[ "$result" != 0 ]]; then fail=1; fi
           }
+          run_cross test_a06_a08_shared_staging 'PASS A06/A08/A04 SHARED STAGING 20 live selector transitions'
           run_cross test_a06_live_map 'PASS A06 LIVE MAP:'
           run_cross test_a06_m08_mixed_board 'PASS A06/M08 MIXED BOARD:'
           run_cross test_m04_studio_v1 'PASS M04 studio:'
