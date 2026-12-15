@@ -195,6 +195,14 @@ func _clear_fade() -> void:
     _outgoing_track=""
     _release_stream(_outgoing)
 
+# Reuse an already loaded outgoing resource instead of allocating a second
+# compressed OGG during a rapid navigation reversal. A one-shot may reuse
+# its resource but must restart at its requested cursor, not its old cursor.
+func _outgoing_resource(id: String, duration: float) -> AudioStream:
+    if duration>0.0 and id==_outgoing_track and _outgoing.playing and _outgoing.stream!=null and not _outgoing.stream_paused:
+        return _outgoing.stream
+    return null
+
 func _switch(id: String, category: String, allow_fallback: bool, position: float=0.0, duration: float=0.55) -> bool:
     if not _music_ready():
         return false
@@ -202,17 +210,24 @@ func _switch(id: String, category: String, allow_fallback: bool, position: float
     var clip: AudioStream
     if active_track==id and music.playing:
         return true
-    clip=_load_music(id)
+    clip=_outgoing_resource(id,duration)
+    if clip==null:
+        clip=_load_music(id)
     if clip==null and allow_fallback and Catalog.DEFAULTS.has(category):
         resolved=str(Catalog.DEFAULTS[category])
         if active_track==resolved and music.playing:
             return true
-        clip=_load_music(resolved)
+        if resolved!=id:
+            clip=_outgoing_resource(resolved,duration)
+            if clip==null:
+                clip=_load_music(resolved)
         if clip==null:
             resolved="legacy:"+category
             if active_track==resolved and music.playing:
                 return true
-            clip=_clip(str(MUSIC[category]),true)
+            clip=_outgoing_resource(resolved,duration)
+            if clip==null:
+                clip=_clip(str(MUSIC[category]),true)
     if clip==null:
         return false
     # Snapshot both audible voices before retiring either. Rapid navigation
@@ -234,12 +249,11 @@ func _switch(id: String, category: String, allow_fallback: bool, position: float
             # Reversal must keep that cursor too, not layer two copies.
             var old_wav:=_outgoing.stream as AudioStreamWAV
             var reusable_loop: bool=Catalog.looped(resolved) or (old_wav!=null and old_wav.loop_mode==AudioStreamWAV.LOOP_FORWARD)
-            if resolved==_outgoing_track and reusable_loop:
-                # Reverse even an explicit resume (power or critical cue).
-                # Keep the existing decoder and gain; a saved nonzero cursor
-                # is authoritative. Never layer a second copy of the score.
+            if resolved==_outgoing_track:
+                # Never layer a second copy, including a restarted intro or
+                # fanfare. Only loops inherit an implicit outgoing cursor.
                 clip=_outgoing.stream
-                if position==0.0:
+                if reusable_loop and position==0.0:
                     position=_outgoing.get_playback_position()
                 incoming_start=db_to_linear(_outgoing.volume_db)
             elif previous_clip==null or _outgoing.volume_db>previous_db:
