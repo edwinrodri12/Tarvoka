@@ -1,0 +1,27 @@
+name: TARVOKA measured command offline QA
+on:
+  push:
+    branches: [qa/3d-measured-command-20261215]
+    paths: ['.github/workflows/qa-3d-measured-command-offline.yml', 'tools/qa/command_geometry.py', 'tools/qa/test_command_geometry.py', 'tools/qa/collect_android_3d_active.py', 'tools/qa/test_collect_android_3d_active.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: measured-command-offline-qa
+  cancel-in-progress: false
+jobs:
+  offline:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run measured geometry and active lifecycle suites
+        run: |
+          set -euo pipefail
+          python3 -m pip install Pillow==11.3.0
+          cd tools/qa
+          python3 -m unittest -v test_command_geometry test_collect_android_3d_active test_active_lifecycle_contract test_active_command_guard test_android_3d_metrics
+          python3 -O -m unittest -v test_command_geometry test_collect_android_3d_active test_active_lifecycle_contract test_active_command_guard test_android_3d_metrics
+          echo 'OFFLINE SYNTHETIC QA ONLY — no emulator, Godot, physical device or production acceptance.'
