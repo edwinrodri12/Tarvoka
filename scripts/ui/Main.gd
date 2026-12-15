@@ -108,6 +108,8 @@ var _menu_safe_canvas := Rect2()
 var _menu_safe_poll_remaining := 0.0
 var _menu_safe_plugin: Object
 var _menu_safe_last_receipt := ""
+var _menu_safe_native_raw := ""
+var _menu_safe_command_receipt_live := false
 var home_credits_menu: Control
 var home_settings_menu: Control
 var story_chapter_menu: Control
@@ -1942,6 +1944,8 @@ func layout_for_size(view_size: Vector2) -> void:
     _layout_compact_comparison()
 
 func _on_viewport_resized() -> void:
+    _menu_safe_native_raw = ""
+    _invalidate_safe_command_receipt()
     # Camera offsets from the previous orientation can place the entire
     # battlefield off screen after rotating Android or resizing a window.
     var previous_center: Vector2i = board.screen_cell(board.size * 0.5) if board != null else Vector2i(-1,-1)
@@ -2749,12 +2753,28 @@ func _opaque_navigation_screens() -> Array:
 func _poll_menu_safe_area() -> void:
     if not is_instance_valid(_menu_safe_plugin):
         if not Engine.has_singleton("TarvokaSafeInsets"):
+            _menu_safe_native_raw = ""
+            _invalidate_safe_command_receipt()
             return
         _menu_safe_plugin = Engine.get_singleton("TarvokaSafeInsets")
     var raw: String = str(_menu_safe_plugin.call("requestSnapshot"))
     var decoded: Dictionary = MenuSafeRect.decode_canvas_snapshot(raw,get_viewport_rect())
-    if not decoded.is_empty() and apply_safe_menu_viewport_rect(decoded["logical_safe"]):
-        call_deferred("_emit_safe_menu_geometry",raw,get_viewport_rect())
+    if decoded.is_empty() or not apply_safe_menu_viewport_rect(decoded["logical_safe"]):
+        # Keep provisional layout, but never keep touch evidence alive.
+        _menu_safe_native_raw = ""
+        _invalidate_safe_command_receipt()
+        return
+    if raw!=_menu_safe_native_raw:
+        _invalidate_safe_command_receipt()
+    _menu_safe_native_raw = raw
+    call_deferred("_emit_safe_menu_geometry",raw,get_viewport_rect())
+
+func _invalidate_safe_command_receipt() -> void:
+    if not _menu_safe_command_receipt_live:
+        return
+    _menu_safe_command_receipt_live = false
+    _menu_safe_last_receipt = ""
+    print("TARVOKA_SAFE_COMMAND_INVALID")
 
 # Distinct receipt for the live command overlay. Its underlying battle is
 # intentionally still visible, unlike the eight opaque navigation menus.
@@ -2763,6 +2783,11 @@ func _safe_command_geometry(raw: String, measured_canvas: Rect2) -> Dictionary:
         return {}
     if not _menu_safe_viewport.has_area() or measured_canvas!=get_viewport_rect() or _menu_safe_canvas!=measured_canvas:
         return {}
+    # A visible confirmation owns input even when the buttons behind it
+    # are still visible in the scene tree. Do not certify those targets.
+    for dialog in _safe_dialogs():
+        if is_instance_valid(dialog) and dialog.visible:
+            return {}
     var measured: Dictionary = MenuSafeRect.decode_canvas_snapshot(raw,measured_canvas)
     if measured.is_empty() or not _menu_safe_viewport.is_equal_approx(measured["logical_safe"]):
         return {}
@@ -2777,17 +2802,25 @@ func _safe_command_geometry(raw: String, measured_canvas: Rect2) -> Dictionary:
         "controls":controls}
 
 func _emit_safe_menu_geometry(raw: String, measured_canvas: Rect2) -> void:
+    # A queued callback cannot revive a measurement retired by a newer poll.
+    if raw.is_empty() or raw!=_menu_safe_native_raw:
+        return
     if not _menu_safe_viewport.has_area() or measured_canvas != get_viewport_rect() or _menu_safe_canvas != measured_canvas:
+        _invalidate_safe_command_receipt()
         return
     if is_instance_valid(command_menu) and command_menu.is_visible_in_tree():
         var command: Dictionary = _safe_command_geometry(raw,measured_canvas)
-        if not command.is_empty():
+        if command.is_empty():
+            _invalidate_safe_command_receipt()
+        else:
             var command_encoded: String = JSON.stringify(command)
-            if command_encoded!=_menu_safe_last_receipt:
+            if not _menu_safe_command_receipt_live or command_encoded!=_menu_safe_last_receipt:
                 _menu_safe_last_receipt=command_encoded
+                _menu_safe_command_receipt_live=true
                 # A separate tag preserves existing navigation parsers.
                 print("TARVOKA_SAFE_COMMAND "+command_encoded)
         return
+    _invalidate_safe_command_receipt()
     if main_layout.visible:
         return
     # A deferred receipt may run after a newer sample or viewport resize.
@@ -2852,6 +2885,7 @@ func _on_safe_command_visibility() -> void:
         return
     # Each open is a new command lifecycle, even if its layout matches
     # the previous open. Never let deduplication suppress fresh evidence.
+    _invalidate_safe_command_receipt()
     _menu_safe_last_receipt = ""
     if not command_menu.is_visible_in_tree():
         return
@@ -2877,8 +2911,10 @@ func _has_visible_safe_dialog() -> bool:
 func _on_safe_dialog_visibility(dialog: Window) -> void:
     if not is_instance_valid(dialog):
         return
+    _invalidate_safe_command_receipt()
     if not dialog.visible:
         SafeDialogs.clear(dialog)
+        _menu_safe_poll_remaining=0.0
         return
     _menu_safe_poll_remaining=0.0
     if _menu_safe_viewport.has_area():
@@ -2942,6 +2978,8 @@ func _apply_cached_safe_menus() -> bool:
     return found and valid
 
 func clear_safe_menu_viewport_rect() -> void:
+    _menu_safe_native_raw = ""
+    _invalidate_safe_command_receipt()
     _menu_safe_viewport = Rect2()
     _menu_safe_canvas = Rect2()
     _menu_safe_last_receipt = ""
