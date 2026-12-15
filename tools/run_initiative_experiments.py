@@ -15,6 +15,7 @@ SCRIPT = "tests/test_initiative_experiments.gd"
 RECEIPT = "PASS paired initiative experiments"
 CANDIDATES = ("baseline", "round_scoring", "opening_3", "elimination",
               "reply_100", "reply_200", "opening_1", "opening_2",
+              "opening_3_round", "opening_3_reply_100", "opening_3_reply_200",
               "combined", "urgency_both", "urgency_first", "urgency_second")
 COHORTS = {"fixed": (0, 1, 2), "calibration": (104, 201, 306, 403),
            "holdout": (1104, 2201, 3306, 4403)}
@@ -96,6 +97,11 @@ def summarize(rows):
         baseline = grouped.get((ruleset, cohort, "baseline"))
         if baseline is None or set(baseline) != set(games):
             raise ValueError("Missing matched baseline")
+        live = grouped.get((ruleset, cohort, "opening_3"))
+        if live is None or set(live) != set(games):
+            raise ValueError("Missing matched live-opening control")
+        live_transitions = collections.Counter(
+            live[k]["outcome"] + "->" + row["outcome"] for k, row in games.items())
         counts = collections.Counter(r["outcome"] for r in games.values())
         first, second, censored = (counts[x] for x in ("first_win", "second_win", "censored"))
         n = len(games)
@@ -111,6 +117,20 @@ def summarize(rows):
         if ruleset == "modern" and candidate == "round_scoring":
             if any(row["final_sha256"] != baseline[k]["final_sha256"] for k, row in games.items()):
                 raise ValueError("Modern no-op changed result")
+        if ruleset == "modern" and candidate == "opening_3_round":
+            if any(row["initial_sha256"] != live[k]["initial_sha256"] or row["final_sha256"] != live[k]["final_sha256"] for k, row in games.items()):
+                raise ValueError("Modern live-opening no-op changed state")
+        # Compare responder minus starter at the first complete round,
+        # never substitute a zero for a match ending before that snapshot.
+        round_deltas = collections.defaultdict(list)
+        for row in games.values():
+            snapshot = row["first_round"]
+            for metric in ("alive", "hp", "cities", "relays", "credits", "scores"):
+                pair = snapshot.get(metric, [])
+                if len(pair) == 2:
+                    round_deltas[metric].append(pair[1-row["first"]] - pair[row["first"]])
+        round_report = {metric: {"n": len(values), "mean_responder_minus_starter": sum(values)/len(values)}
+                        for metric, values in round_deltas.items()}
         per_map = {}
         for scenario in scenarios(ruleset, cohort):
             per_map[str(scenario)] = dict(collections.Counter(
@@ -118,6 +138,7 @@ def summarize(rows):
         report.append(dict(ruleset=ruleset, cohort=cohort, candidate=candidate,
                            games=n, first=first, second=second, censored=censored,
                            first_win_bounds=bounds, paired_transitions=dict(transitions),
+                           live_opening_transitions=dict(live_transitions), first_round=round_report,
                            per_map=per_map, termination=dict(collections.Counter(r["stop"] for r in games.values())),
                            purchases=sum(r["purchases"] for r in games.values()),
                            captures=sum(r["captured"] for r in games.values()),
@@ -162,8 +183,8 @@ def main():
     analyze.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.command == "run":
-        if not 1 <= args.jobs <= 8 or not 1 <= args.timeout <= 600 or "baseline" not in args.candidate:
-            parser.error("Require baseline, 1–8 jobs and 1–600s per script")
+        if not 1 <= args.jobs <= 8 or not 1 <= args.timeout <= 600 or not {"baseline","opening_3"}.issubset(args.candidate):
+            parser.error("Require baseline and opening_3, 1–8 jobs and 1–600s per script")
         if any(len(v) != len(set(v)) for v in (args.ruleset, args.cohort, args.candidate)):
             parser.error("Duplicate matrix selector")
         source = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
