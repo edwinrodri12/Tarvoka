@@ -46,12 +46,16 @@ func _run() -> void:
     var host=Host.instantiate()
     assert(host.bind_runtime(session,provider,[{"id":"valley","title":"Valle"}],true))
     root.add_child(host)
-    assert(host._lobby._tabs.tab_count==3)
+    assert(host._lobby._tabs.tab_count==4)
     assert(session.attach_session("https://game.example.invalid",A,"qa.token.one"))
     provider._actor=A
     provider._generation=session.session_generation()
     provider._expires_at=Time.get_ticks_msec()+60000
     provider.changed.emit()
+    host._lobby._tabs.current_tab=3
+    session._completed("inbox",{"kind":"history","after":null},{"ok":true,"items":[{"id":M,"opponent":B,"ruleset":"v1","seat":0,"revision":1,"winner":0,"reason":"surrender","ended_epoch":1700000000}],"next":null})
+    assert(host._lobby._list.item_count==1 and not host._lobby._act.visible)
+    assert("Victoria" in host._lobby._list.get_item_text(0))
     host._lobby._tabs.current_tab=2
     session._completed("rooms_list",{"after":null},{"ok":true,"items":[{"id":M,"template":"valley","expires":1799999999}],"next":null})
     assert(host._lobby._room_bar.visible and host._lobby._list.item_count==1)
