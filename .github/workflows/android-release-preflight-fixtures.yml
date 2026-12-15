@@ -15,6 +15,8 @@ on:
       - "tools/test_verify_android_installed_splits.py"
       - "tools/audit_android_release_payload.py"
       - "tools/test_audit_android_release_payload.py"
+      - "tools/VerifyAndroidBundleSigner.java"
+      - "tools/test_verify_android_bundle_signer.py"
   workflow_dispatch:
 
 permissions:
@@ -22,14 +24,18 @@ permissions:
 
 jobs:
   host-fixtures:
-    runs-on: ubuntu-22.04
-    timeout-minutes: 5
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Run static packaging and experiment preset fixtures
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Run static packaging, signer and experiment preset fixtures
         run: |
           set -euo pipefail
           cd tools
-          python3 -W error::DeprecationWarning -m unittest -v test_verify_android_native_elf test_verify_android_release_bundle test_prepare_android_release_experiment test_verify_android_release_splits test_verify_android_installed_splits test_audit_android_release_payload
+          python3 -W error::DeprecationWarning -m unittest -v test_verify_android_native_elf test_verify_android_release_bundle test_prepare_android_release_experiment test_verify_android_release_splits test_verify_android_installed_splits test_audit_android_release_payload test_verify_android_bundle_signer
