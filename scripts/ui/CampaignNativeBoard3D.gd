@@ -131,7 +131,8 @@ func _resize_target() -> void:
     if not NativeFramebuffer.valid_logical_extent(holder.size):
         return
     if not _battery_saver:
-        _native_framebuffer.enable(holder,preview)
+        if _native_framebuffer.enable(holder,preview):
+            _reset_input()
     else:
         _native_framebuffer.disable(holder,preview)
         var cap := Vector2(640,400)
@@ -290,7 +291,7 @@ func frame_map() -> void:
     _update_camera()
 
 func set_zoom_factor(value: float) -> void:
-    if not is_finite(value) or value<=0.0 or not NativeFramebuffer.projection_ready(holder,preview,camera):
+    if not is_finite(value) or value<=0.0 or not _native_framebuffer.ready_for_input(holder,preview,camera):
         return
     zoom_factor = clampf(value,1.0,3.5)
     _update_camera()
@@ -305,7 +306,7 @@ func _update_camera() -> void:
     camera.look_at(focus,Vector3.UP)
 
 func pick_cell(point: Vector2) -> Vector2i:
-    if not is_instance_valid(scene) or not NativeFramebuffer.projection_ready(holder,preview,camera):
+    if not is_instance_valid(scene) or not _native_framebuffer.ready_for_input(holder,preview,camera):
         return Vector2i(-1,-1)
     if not point.is_finite() or not Rect2(Vector2.ZERO,holder.size).has_point(point):
         return Vector2i(-1,-1)
@@ -322,12 +323,13 @@ func pick_cell(point: Vector2) -> Vector2i:
 func _process(_delta: float) -> void:
     if not visible or not is_instance_valid(preview):
         return
-    if not NativeFramebuffer.projection_ready(holder,preview,camera):
+    if _native_framebuffer.active and _native_framebuffer.sync(holder,preview):
+        _reset_input()
+    if not _native_framebuffer.ready_for_input(holder,preview,camera):
         _reset_input()
     if is_instance_valid(_climate):
         _climate.advance(_delta,_battery_saver)
     if _native_framebuffer.active:
-        _native_framebuffer.sync(holder,preview)
         return
     var cap := Vector2i(640,400) if _battery_saver else Vector2i(2560,1440)
     if preview.size.x>cap.x or preview.size.y>cap.y:
@@ -345,7 +347,7 @@ func _notification(what: int) -> void:
         _reset_input()
 
 func _pan_by(relative: Vector2) -> void:
-    if not relative.is_finite() or dimensions.x<=0 or dimensions.y<=0 or not NativeFramebuffer.projection_ready(holder,preview,camera):
+    if not relative.is_finite() or dimensions.x<=0 or dimensions.y<=0 or not _native_framebuffer.ready_for_input(holder,preview,camera):
         return
     var step: float = camera.size/holder.size.y
     var right: Vector3 = camera.global_transform.basis.x
@@ -377,7 +379,7 @@ func _begin_pinch() -> void:
 func _on_input(event: InputEvent) -> void:
     if not visible or not is_instance_valid(scene):
         return
-    if not NativeFramebuffer.projection_ready(holder,preview,camera):
+    if not _native_framebuffer.ready_for_input(holder,preview,camera):
         _reset_input()
         return
     if event is InputEventScreenTouch or event is InputEventScreenDrag or event is InputEventMouse:
