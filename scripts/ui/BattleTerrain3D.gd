@@ -44,6 +44,7 @@ const M06Actions = preload("res://scripts/ui/M06BattleActionsV1.gd")
 const M02Art = preload("res://scripts/ui/M02MissileBoatV1.gd")
 const M06Art = preload("res://scripts/ui/M06SubmarineV1.gd")
 const A04Art = preload("res://scripts/ui/A04CombatDroneV1.gd")
+const A03Art = preload("res://scripts/ui/A03LoiteringArtV1.gd")
 const A04Actions = preload("res://scripts/ui/A04BattleActionsV1.gd")
 const LandingArt = preload("res://scripts/ui/M07LandingShipV1.gd")
 const SurfaceDroneArt = preload("res://scripts/ui/M08SurfaceDroneV1.gd")
@@ -1755,6 +1756,8 @@ static func _make_units(parent: Node3D,state: Dictionary,
     var m06_lod8 := 0
     var a04_visible:=0
     var a04_lod8:=0
+    var a03_visible:=0
+    var a03_lod8:=0
     var landing_visible := 0
     var landing_lod8 := 0
     var usv_visible := 0
@@ -1821,6 +1824,23 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 var hp_a07: int=int(unit.get("hp",0))
                 var damage_a07: int=0 if hp_a07>=8 else (1 if hp_a07>=5 else (2 if hp_a07>=3 else 3))
                 Models.set_fighter_damage(model,damage_a07)
+        elif role=="loitering":
+            var art_faction:int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
+            if art_faction<0:
+                art_faction=faction
+            var level:int=8 if a03_lod8<MAX_DETAILED_UNITS else 6
+            model=Models.build(role,art_faction,true,level)
+            if A03Art.has_model(model):
+                a03_visible+=1
+                if level==8:
+                    a03_lod8+=1
+                # Art-space scale; existing aerial layer and public visibility.
+                model.scale=Vector3.ONE*0.42
+                model.set_meta("tarvoka_a03_visual_faction",art_faction)
+                # A03 has two base HP. Damage never represents consumption
+                # before the authoritative unit has actually left the map.
+                var hp:int=int(unit.get("hp",0))
+                A03Art.pose(model,"idle",0.0,0 if hp>=2 else 3)
         elif role=="ucav":
             var art_faction:int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
             if art_faction<0:
@@ -2080,6 +2100,8 @@ static func _make_units(parent: Node3D,state: Dictionary,
         if role=="usv" and model.has_meta("m08_art_revision"):
             altitude=0.0
         model.position = world_at(cell)+Vector3(0,height_at(cells,cell)+altitude,0)
+        if role=="loitering" and A03Art.has_model(model):
+            model.set_meta("a03_rest_position",model.position)
         if role=="ucav" and A04Art.has_model(model):
             model.set_meta("a04_rest_position",model.position)
         if role=="missile_boat" and M02Art.has_model(model):
@@ -2112,6 +2134,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
         "m02_visible":m02_visible,"m02_lod8":m02_lod8,
         "m06_visible":m06_visible,"m06_lod8":m06_lod8,
         "a04_visible":a04_visible,"a04_lod8":a04_lod8,
+        "a03_visible":a03_visible,"a03_lod8":a03_lod8,
         "m07_visible":landing_visible,"m07_lod8":landing_lod8,
         "m08_visible":usv_visible,"m08_lod8":usv_lod8,
         "m03_visible":corvette_visible,"m03_lod8":corvette_lod8,
