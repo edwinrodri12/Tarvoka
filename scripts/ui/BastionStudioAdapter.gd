@@ -68,6 +68,7 @@ var _a06_pose_kind:String=""
 var _a06_audio_cues:Array[String]=[]
 const InfantryV1 = preload("res://scripts/ui/InfantryFamilyV1.gd")
 const GuardGripReview = preload("res://scripts/ui/InfantryGuardGripReview.gd")
+const GuardIntegralRecovery = preload("res://scripts/ui/InfantryGuardIntegralReview.gd")
 const GuardShoulderReview = preload("res://scripts/ui/InfantryGuardShoulderReview.gd")
 const GuardBootFinish = preload("res://scripts/ui/InfantryGuardBootFinish.gd")
 const GuardHelmetTrim = preload("res://scripts/ui/InfantryGuardHelmetTrim.gd")
@@ -445,6 +446,7 @@ var _a08_last_action:String=""
 var _a08_action_peak:float=0.0
 var _guard_inspection_frame: bool = false
 var _guard_grip_panel: VBoxContainer
+var _guard_integral_recovery_button: Button
 var _logistic_v95_requested: bool = false
 var _logistic_v95_panel: VBoxContainer
 var _engineer_history_panel: VBoxContainer
@@ -1934,6 +1936,8 @@ func _install_unified_studio_navigation() -> void:
     # Full-width controls preserve the explicit experimental label in narrow landscape panels.
     _button(_guard_grip_panel,"Mandíbula · prueba",func(): _guard_face_button(1))
     _button(_guard_grip_panel,"Máscara · prueba",func(): _guard_face_button(2))
+    _guard_integral_recovery_button=_button(_guard_grip_panel,"Acabado integral · aplicar",_guard_toggle_integral_recovery)
+    _guard_integral_recovery_button.tooltip_text="Candidato recuperado: protección, materiales PBR y casco. Pulsar de nuevo restaura el acabado anterior."
     _guard_grip_panel.hide()
     _engineer_history_panel=VBoxContainer.new()
     _engineer_history_panel.name="IngenieroHistorialInspeccion"
@@ -3791,6 +3795,42 @@ func _guard_grip_compare(enabled: bool,finish: bool=false,detail: bool=false,tri
         status_label.text="Guardia · %s · mismo visor 3D"%_infantry_review_edition()
     return true
 
+
+# Isolated opt-in candidate. Never changes the default tactical factory,
+# role identifiers, other infantry or any public Pages package.
+func _guard_sync_integral_recovery()->void:
+    if not is_instance_valid(_guard_integral_recovery_button):
+        return
+    var active:bool=_role=="line" and is_instance_valid(model_root) and model_root.has_meta(GuardIntegralRecovery.FLAG)
+    _guard_integral_recovery_button.text="Integral · restaurar" if active else "Acabado integral · aplicar"
+
+func _guard_toggle_integral_recovery()->void:
+    if _role!="line" or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
+        return
+    if model_root.has_meta(GuardIntegralRecovery.FLAG):
+        if not GuardIntegralRecovery.restore(model_root):
+            status_label.text="Guardia · no se pudo restaurar el acabado; se conserva la selección."
+            return
+        _guard_sync_integral_recovery()
+        _update_details()
+        status_label.text="Guardia · acabado anterior restaurado."
+        return
+    if not GuardIntegralRecovery.eligible(model_root):
+        # Respect a user's explicit alternative facial mode. Only activate
+        # the existing physical base when starting from the ordinary model.
+        if model_root.has_meta(GuardFaceFinish.FLAG):
+            status_label.text="Guardia · selecciona protección facial base antes del acabado integral."
+            return
+        if not _guard_grip_compare(true,true,true,true,true,true):
+            status_label.text="Guardia · no se pudo preparar la protección base."
+            return
+    if not GuardIntegralRecovery.apply(model_root):
+        status_label.text="Guardia · acabado integral rechazado; se conserva el modelo anterior."
+        return
+    _guard_sync_integral_recovery()
+    _update_details()
+    status_label.text="Guardia · acabado integral recuperado (candidato en revisión)."
+
 func _logistic_compare_v95(enabled: bool)->bool:
     if _role!="infantry_logistic" or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
         return false
@@ -4834,6 +4874,7 @@ func _refresh_unified_studio_navigation() -> void:
         infantry_360_panel.visible=not building and InfantryV1.supports(_role)
     if _guard_grip_panel!=null:
         _guard_grip_panel.visible=not building and _role=="line"
+        _guard_sync_integral_recovery()
     if _logistic_v95_panel!=null:
         _logistic_v95_panel.visible=not building and _role=="infantry_logistic"
     if _engineer_history_panel!=null:

@@ -1,0 +1,53 @@
+name: Guard integral recovery candidate
+on:
+  push:
+    branches: [art/guard-integral-recovery-codex-20261215]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Godot 4.3 and software GL
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Native eight-faction reversible preview
+        run: |
+          set -euo pipefail
+          out=build/qa/guard-integral-recovery
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/checkout.txt"
+          sha256sum scripts/ui/InfantryGuard*.gd scripts/ui/BastionStudioAdapter.gd tests/test_guard_integral_recovery.gd > "$out/source.sha256"
+          godot=/tmp/Godot_v4.3-stable_linux.x86_64
+          timeout 300s "$godot" --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          timeout 480s xvfb-run -a -s '-screen 0 1280x800x24' env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_guard_integral_recovery.gd 2>&1 | tee "$out/native.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|GUARD RECOVERY:' "$out/native.log" | grep -v 'PASS GUARD RECOVERY:'; then exit 1; fi
+          grep -F 'PASS GUARD RECOVERY:' "$out/native.log"
+          test "$(find "$out" -name '*.png' | wc -l)" -eq 24
+          sha256sum -c "$out/source.sha256"
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          p=Path("build/qa/guard-integral-recovery")
+          r=json.loads((p/"receipt.json").read_text())
+          assert r["source_commit"]==os.environ["GITHUB_SHA"]
+          assert r["failures"]==0 and r["retained"]==0
+          assert [x["faction"] for x in r["cases"]]==list(range(8))
+          assert all(x["exact_restore"] and x["same_actor"] and x["body_textures"]==39 and x["head_textures"]==11 for x in r["cases"])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guard-integral-recovery-native
+          path: build/qa/guard-integral-recovery/
+          retention-days: 14
