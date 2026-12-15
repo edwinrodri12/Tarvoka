@@ -1,0 +1,62 @@
+extends SceneTree
+
+const Map = preload("res://scripts/ui/StoryCampaignMap.gd")
+const Menu = preload("res://scripts/ui/StoryChapterMenu.gd")
+const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
+var failures := 0
+
+func _initialize() -> void:
+    call_deferred("_run")
+
+func _check(valid: bool, message: String) -> void:
+    if not valid:
+        push_error(message)
+        failures += 1
+
+func _run() -> void:
+    var map := Map.new()
+    map.theme = Chrome.create_theme()
+    var taps := []
+    map.chapter_selected.connect(taps.append)
+    root.add_child(map)
+    var statuses := {}
+    for chapter in range(1,51):
+        statuses[chapter] = "locked" if chapter > 1 else "available"
+    for dimensions in [Vector2(360,240),Vector2(599,329),Vector2(600,330),Vector2(690,460)]:
+        map.size = dimensions
+        await process_frame
+        for act in 5:
+            map.configure(act,act*10+1,statuses)
+            var seen := []
+            for node in map._buttons:
+                var rect := node.get_global_rect()
+                _check(map.get_global_rect().encloses(rect) and rect.size.x>=48 and rect.size.y>=48,"map bounds")
+                for prior in seen:
+                    _check(not rect.grow(2).intersects(prior.grow(2)),"overlap at "+str(dimensions))
+                seen.append(rect)
+                for down in [true,false]:
+                    var event := InputEventMouseButton.new()
+                    event.position = rect.get_center()
+                    event.button_index = MOUSE_BUTTON_LEFT
+                    event.pressed = down
+                    root.push_input(event,true)
+            _check(taps==range(10*act+1,10*act+11),"incorrect dossier")
+            taps.clear()
+    map.free()
+    var menu := Menu.new()
+    root.add_child(menu)
+    menu.show()
+    for frame in 5:
+        await process_frame
+    for number in [1,14,30,50]:
+        menu._dossier.scroll_vertical = 999
+        menu.focus_chapter(number)
+        for frame in 4:
+            await process_frame
+        _check(menu._dossier.scroll_vertical==0,"stale dossier position")
+        _check(not menu._objective.text.is_empty() and menu._dossier.get_global_rect().encloses(menu._objective.get_global_rect()) and menu._objective.get_index()==1,"objective not first")
+    menu.free()
+    await process_frame
+    if failures==0:
+        print("PASS story map: 200 pointer taps, four layouts, five acts, fresh objective after scrolling")
+    quit(int(failures>0))

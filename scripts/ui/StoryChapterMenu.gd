@@ -79,6 +79,7 @@ var _title: Label
 var _status: Label
 var _briefing: Label
 var _objective: Label
+var _dossier: ScrollContainer
 var _player_crest: TextureRect
 var _rival_crest: TextureRect
 var _player_portrait: TextureRect
@@ -193,14 +194,24 @@ func _ready() -> void:
     _status.add_theme_font_size_override("font_size",13)
     detail_column.add_child(_status)
 
-    var scroll := ScrollContainer.new()
-    scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-    scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-    detail_column.add_child(scroll)
+    _dossier = ScrollContainer.new()
+    _dossier.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    _dossier.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+    detail_column.add_child(_dossier)
     var scroll_content := VBoxContainer.new()
     scroll_content.add_theme_constant_override("separation",8)
     scroll_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    scroll.add_child(scroll_content)
+    _dossier.add_child(scroll_content)
+    var objective_header := Label.new()
+    objective_header.text = "OBJETIVO DE MISIÓN"
+    objective_header.add_theme_font_size_override("font_size",13)
+    objective_header.add_theme_color_override("font_color",Chrome.GOLD)
+    scroll_content.add_child(objective_header)
+    _objective = Label.new()
+    _objective.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    _objective.add_theme_font_size_override("font_size",15)
+    scroll_content.add_child(_objective)
+
     var leaders := HBoxContainer.new()
     leaders.add_theme_constant_override("separation",8)
     scroll_content.add_child(leaders)
@@ -217,16 +228,6 @@ func _ready() -> void:
     _briefing.add_theme_font_size_override("font_size",15)
     _briefing.add_theme_color_override("font_color",Chrome.MUTED)
     scroll_content.add_child(_briefing)
-    var objective_header := Label.new()
-    objective_header.text = "OBJETIVO DE MISIÓN"
-    objective_header.add_theme_font_size_override("font_size",13)
-    objective_header.add_theme_color_override("font_color",Chrome.GOLD)
-    scroll_content.add_child(objective_header)
-    _objective = Label.new()
-    _objective.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    _objective.add_theme_font_size_override("font_size",15)
-    scroll_content.add_child(_objective)
-
     var next_row := HBoxContainer.new()
     next_row.add_theme_constant_override("separation",6)
     detail_column.add_child(next_row)
@@ -334,6 +335,7 @@ func focus_chapter(chapter: int) -> void:
     _select_chapter(chapter)
 
 func _select_chapter(chapter: int) -> void:
+    _dossier.scroll_vertical = 0
     selected_chapter = clampi(chapter,1,50)
     active_act = (selected_chapter-1)/10
     for index in range(_act_buttons.size()):

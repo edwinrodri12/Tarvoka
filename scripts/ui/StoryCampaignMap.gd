@@ -20,8 +20,8 @@ func _ready() -> void:
     mouse_filter = Control.MOUSE_FILTER_STOP
     for slot in range(10):
         var node := Button.new()
-        node.custom_minimum_size = Vector2(42,42)
-        node.size = Vector2(42,42)
+        node.custom_minimum_size = Vector2(48,48)
+        node.size = Vector2(48,48)
         node.add_theme_font_size_override("font_size",14)
         node.pressed.connect(_on_node_pressed.bind(slot))
         add_child(node)
@@ -62,19 +62,29 @@ func _update_nodes(statuses: Dictionary = {}) -> void:
         box.set_border_width_all(2)
         box.set_corner_radius_all(8)
         node.add_theme_stylebox_override("normal",box)
-        node.add_theme_stylebox_override("hover",box)
-        node.add_theme_stylebox_override("pressed",box)
+        var hover := box.duplicate() as StyleBoxFlat
+        hover.bg_color = box.bg_color.lightened(0.12)
+        var pressed := box.duplicate() as StyleBoxFlat
+        pressed.bg_color = box.bg_color.lightened(0.25)
+        pressed.set_border_width_all(3)
+        node.add_theme_stylebox_override("hover",hover)
+        node.add_theme_stylebox_override("pressed",pressed)
         node.add_theme_color_override("font_color",Color.WHITE)
 
+# Keep the campaign route and all hit targets on the same centers. At
+# narrow sizes the original diagonal gaps cannot fit a 48 px touch target.
+func _center(slot: int) -> Vector2:
+    if size.x >= 600 and size.y >= 330:
+        return (NODES[slot] * size).round()
+    var column := slot if slot < 5 else 9-slot
+    var row := 0.68 if slot < 5 else 0.35
+    var bend := 0.035 if column % 2 == 0 else -0.035
+    return Vector2((0.12 + 0.19*column)*size.x,(row+bend)*size.y).round()
+
 func _layout_nodes() -> void:
-    if size.x <= 0 or size.y <= 0:
-        return
-    var radius := 23.0
     for slot in range(_buttons.size()):
-        _buttons[slot].position = Vector2(
-            clampf(NODES[slot].x * size.x-radius,0,size.x-46),
-            clampf(NODES[slot].y * size.y-radius,0,size.y-46))
-        _buttons[slot].size = Vector2(46,46)
+        _buttons[slot].position = _center(slot) - Vector2(24,24)
+    queue_redraw()
 
 func _draw() -> void:
     var bounds := size
@@ -114,8 +124,8 @@ func _draw() -> void:
         draw_line(Vector2(0,y),Vector2(bounds.x,y),
             Color(0.6,0.8,0.85,0.055),1.0)
     var chain := PackedVector2Array()
-    for node_position in NODES:
-        chain.append(Vector2(node_position.x*bounds.x,node_position.y*bounds.y))
+    for slot in range(NODES.size()):
+        chain.append(_center(slot))
     draw_polyline(chain,Color("#93C7B8AA"),2.0,true)
     draw_string(ThemeDB.fallback_font,Vector2(13,28),
         "RED DE MERIDIAN  /  MAPA ESTRATÉGICO",
