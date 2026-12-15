@@ -19,5 +19,22 @@
     "3D input receipts exclude disabled or touch-ignored buttons; legacy 2D schema unaffected.",
     "Native regression extended with stale HUD epoch and disabled input checks."
   ],
-  "resume": "Run new exact-source focused native workflow; do not infer release approval from the 29-suite run of the older source. Retain prior independent CI and compare current integrated source before release."
+  "resume": "Find exact native run for harness cfcd20d2; if successful, obtain authenticated metadata and ZIP then verify via verify_exact_measured_native.py. Recheck 29-suite integrated and old focused runs. No Android or production certification until exact final-source regression and Android evidence.",
+  "exact_native": {
+    "source": "5605a1ac588d24e814bd395d91dd0b278434c068",
+    "tree": "de606a0ebdb9fbaaf1e0b63093ce0b7793b81f37",
+    "harness": "cfcd20d2eefa3887f13d4fb7fcf079e3a2d35a75",
+    "run_status": "push trigger published; no run ID returned at check",
+    "suites": 4,
+    "production_approved": false
+  },
+  "admission_tests": {
+    "normal": "2/2",
+    "optimized": "2/2",
+    "scope": "synthetic metadata and ZIP fixtures",
+    "expected_blobs": [
+      "418c6eecf92a849bac9184e1bd484a4a8c986f17",
+      "88f39b78156c9e224d45289ce4b8650c03431be3"
+    ]
+  }
 }
