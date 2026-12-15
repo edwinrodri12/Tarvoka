@@ -106,9 +106,11 @@ def compare_pair(before, after):
     require(old['ac_rms']>0 and abs(new['ac_rms']-old['ac_rms'])<=old['ac_rms']*.05, 'AC level changed '+before['name'])
 
 
-def native(root):
+def native(root, *, require_channel_proof=False, reference=None):
     report=unique_json(root/'ab.json')
-    require(type(report.get('schema')) is int and report['schema']==1 and type(report.get('failures')) is int and report['failures']==0 and report.get('scope')==SCOPE, 'native report not successful')
+    require(type(report.get('schema')) is int and report['schema'] in (1,2) and type(report.get('failures')) is int and report['failures']==0 and report.get('scope')==SCOPE, 'native report not successful')
+    if require_channel_proof:
+        require(report['schema']==2, 'new actual PCM input and stereo proof required')
     rows=report['windows']
     expected=[(mode,cue) for cue in CUES+['mixed'] for mode in ('v32','v33')]
     require([(r['mode'],r['name']) for r in rows]==expected, 'incomplete or reordered A/B inventory')
@@ -117,7 +119,12 @@ def native(root):
     require(len({r['rate'] for r in actual})==1, 'mixer rate changed between windows')
     for i in range(0,20,2):
         compare_pair(actual[i],actual[i+1])
-    return {'schema':1,'status':'PASS_NATIVE_CAPTURE_INTEGRITY_ONLY','source_provenance_verified':False,'release_approved':False,'windows':actual}
+    result = {'schema':report['schema'],'status':'PASS_NATIVE_CAPTURE_INTEGRITY_ONLY','source_provenance_verified':False,'release_approved':False,'windows':actual}
+    if report['schema']==2:
+        from audit_sfx_loop_channels import reference_rows, verify
+        path = reference if reference is not None else Path(__file__).resolve().parents[1]/'qa/sfx-mechanical-loop-centering.json'
+        result['channel_proof'] = verify(root, actual, reference_rows(path.read_bytes()))
+    return result
 
 
 def samples(z, cue):
@@ -166,12 +173,16 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     sub=p.add_subparsers(dest='mode',required=True)
     n=sub.add_parser('native');n.add_argument('root',type=Path);n.add_argument('output',type=Path)
+    n.add_argument('--require-channel-proof',action='store_true')
+    n.add_argument('--reference',type=Path)
     o=sub.add_parser('offline');o.add_argument('reference',type=Path);o.add_argument('candidate',type=Path);o.add_argument('output',type=Path)
     args=p.parse_args()
-    result=native(args.root) if args.mode=='native' else offline(args.reference,args.candidate)
+    result=native(args.root,require_channel_proof=args.require_channel_proof,reference=args.reference) if args.mode=='native' else offline(args.reference,args.candidate)
     with args.output.open('x') as f:
         json.dump(result,f,indent=2,sort_keys=True,allow_nan=False);f.write('\n')
     print(result['status'])
+    if 'channel_proof' in result:
+        print(result['channel_proof']['status'])
 
 if __name__=='__main__':
     main()
