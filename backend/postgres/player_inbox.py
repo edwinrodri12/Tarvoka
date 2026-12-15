@@ -65,7 +65,7 @@ class PlayerInbox:
             return False
         if kind == "history":
             return (integer(item["seat"], 0, 1) and integer(item["revision"], 0, 2147483647)
-                    and integer(item["winner"], 0, 1) and item["reason"] in ("battle", "surrender")
+                    and integer(item["winner"], 0, 1) and item["reason"] in ("battle", "surrender", "timeout")
                     and integer(item["ended_epoch"], 1, 253402300799))
         if kind == "matches":
             return (integer(item["seat"], 0, 1) and integer(item["revision"], 0, 2147483647)
