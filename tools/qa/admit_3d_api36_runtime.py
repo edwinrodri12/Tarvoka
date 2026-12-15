@@ -14,6 +14,7 @@ import stat
 import shutil
 import tempfile
 import zipfile
+import qa_evidence_types as evidence
 
 SOURCE = '75ef30f14d1b49ad19ebaab19e56e376388fc97c'
 TREE = '3f1d77f8e9c9b0fb4d88d88a881a19eac6c6b960'
@@ -61,17 +62,7 @@ def digest(value, size=64):
     return isinstance(value,str) and re.fullmatch('[0-9a-f]{'+str(size)+'}',value) is not None
 
 
-def unique_json(raw):
-    def pairs(rows):
-        out={}
-        for key,value in rows:
-            need(key not in out,'Duplicate JSON key: '+key)
-            out[key]=value
-        return out
-    def bad(value):
-        raise ValueError('Non-finite JSON: '+value)
-    return json.loads(raw,object_pairs_hook=pairs,parse_constant=bad)
-
+unique_json = evidence.parse
 
 def safe_path(name):
     return (isinstance(name,str) and bool(name) and not name.startswith('/') and '\\' not in name

@@ -20,6 +20,7 @@ import admit_3d_api36_runtime as admission
 import android_3d_metrics as metrics
 import android_3d_menu_tour as menu_tour
 import android_3d_measured_protocol as measured_protocol
+import qa_evidence_types as evidence
 
 LEGACY='444ce076acd88b087918b6bdac55a3108fcba1e6'
 PKG='com.edwinrodri12.tarvoka.playableqa'
@@ -201,9 +202,7 @@ class Device:
         with p.open('xb') as f:f.write(self.qa.adb('exec-out','screencap','-p'))
         after=self.focus(pid,name+'-'+phase+'-after-capture')
         need(self.nav.check(after['windows'],action)==bars,'Navigation changed after screenshot')
-        with Image.open(p) as im:
-            need(im.format=='PNG' and im.size==(2280,1080),'Wrong physical capture dimensions')
-            im.load();need(any(lo!=hi for lo,hi in im.convert('RGB').getextrema()),'Uniform physical capture')
+        evidence.capture(p)
         return admission.file_sha(p)
 
     def action(self,name,pid,point):
@@ -253,7 +252,9 @@ class Device:
         self.record_metrics(name,pid,begin_ns)
 
     def wait_save(self,name,state):
-        return self.qa.wait_save(AUTO,state,self.out,name)
+        raw=self.qa.wait_save(AUTO,state,self.out,name)
+        need(evidence.save_matches(raw,state),'Committed save differs in JSON value or type: '+name)
+        return raw
 
     def unchanged(self,name,expected):
         raw=self.qa.snapshot(AUTO);(self.out/('save-'+name+'.json')).write_bytes(raw)

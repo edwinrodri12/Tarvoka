@@ -7,6 +7,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import qa_evidence_types as evidence
 
 ACTIONS = ('home', 'end_initial', 'menu_after_first', 'save', 'resume',
            'end_after_first', 'home_relaunch', 'end_relaunch')
@@ -33,17 +34,7 @@ def sha(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
-def parse(raw):
-    def pairs(items):
-        result = {}
-        for key, value in items:
-            need(key not in result, 'Duplicate JSON key: ' + key)
-            result[key] = value
-        return result
-    def invalid(value):
-        raise ValueError('Non-finite JSON: ' + value)
-    return json.loads(raw, object_pairs_hook=pairs, parse_constant=invalid)
-
+parse = evidence.parse
 
 def check_reference(ref):
     need(isinstance(ref, dict) and set(ref) == {'schema', 'battle_view', 'canvas',
@@ -60,7 +51,7 @@ def check_reference(ref):
              and type(s.get('faction')) is int and s['faction'] == 0
              and type(s.get('winner')) is int and s['winner'] == -1
              and isinstance(s.get('units'), list) and s['units'] for s in states), 'Invalid active state')
-    need(all(a != b for i, a in enumerate(states) for b in states[i+1:]), 'Repeated reference state')
+    need(all(not evidence.same(a, b) for i, a in enumerate(states) for b in states[i+1:]), 'Repeated reference state')
 
 
 def run(device, ref):
@@ -71,7 +62,7 @@ def run(device, ref):
         device.action(name, pid, ref['points'][name])
     def save(name, slot):
         raw = device.wait_save(slot, name, ref[STATES[name]])
-        need(parse(raw) == ref[STATES[name]], 'Wrong actual save: ' + name)
+        need(evidence.save_matches(raw, ref[STATES[name]]), 'Wrong actual save: ' + name)
         states[name] = raw
     def preserve(name, slot):
         expected = states[CHECKPOINTS[name]]
@@ -135,7 +126,7 @@ def replay_saves(root, ref, receipt):
     raws = {}
     for name, state in STATES.items():
         raw = (root / ('state-' + name + '.json')).read_bytes()
-        need(parse(raw) == ref[state] and sha(raw) == receipt['states'][name], 'Wrong committed state: ' + name)
+        need(evidence.save_matches(raw, ref[state]) and sha(raw) == receipt['states'][name], 'Wrong committed state: ' + name)
         raws[name] = raw
     for name, state in CHECKPOINTS.items():
         raw = (root / ('checkpoint-' + name + '.json')).read_bytes()

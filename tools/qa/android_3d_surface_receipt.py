@@ -9,6 +9,7 @@ button allocations, not a screenshot template or a fixed desktop anchor.
 import json
 import math
 import re
+import qa_evidence_types as evidence
 
 NATIVE = re.compile(r'I/TARVOKA_SAFE_INSETS\s*\(\s*([1-9][0-9]*)\): (1(?:,-?\d+){8})')
 GODOT = re.compile(r'[VDIWEAF]/godot\s*\(\s*([1-9][0-9]*)\): (TARVOKA_SAFE_HUD_3D_UNAVAILABLE|TARVOKA_SAFE_HUD_3D_HIDDEN|TARVOKA_SAFE_HUD_3D|TARVOKA_SAFE_COMMAND_UNAVAILABLE|TARVOKA_SAFE_COMMAND|TARVOKA_SAFE_HUD)(?: (.+))?', re.I)
@@ -23,17 +24,7 @@ def need(ok, message):
         raise ValueError(message)
 
 
-def unique_json(raw):
-    def pairs(items):
-        out = {}
-        for key, value in items:
-            need(key not in out, 'Duplicate receipt key: ' + key)
-            out[key] = value
-        return out
-    def invalid(value):
-        raise ValueError('Nonfinite receipt value: ' + value)
-    return json.loads(raw, object_pairs_hook=pairs, parse_constant=invalid)
-
+unique_json = evidence.parse
 
 def latest(log, pid, surface):
     need(isinstance(pid, str) and re.fullmatch(r'[1-9][0-9]*', pid), 'Invalid receipt PID')

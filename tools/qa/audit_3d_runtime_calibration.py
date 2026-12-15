@@ -11,6 +11,7 @@ import collect_android_3d_calibration as c
 import android_3d_metrics as metrics
 import android_3d_menu_tour as menu_tour
 import android_3d_measured_protocol as measured_protocol
+import qa_evidence_types as evidence
 
 need=admission.need
 CHECKPOINTS={
@@ -35,7 +36,7 @@ def verify_states(root,ref,recorded):
     states={}
     for state,names in CHECKPOINTS.items():
         raw=(root/(state+'.json')).read_bytes()
-        need(admission.unique_json(raw)==ref[state] and admission.sha(raw)==recorded[state],'Committed state differs from pinned reference: '+state)
+        need(evidence.save_matches(raw,ref[state]) and admission.sha(raw)==recorded[state],'Committed state differs from pinned reference: '+state)
         states[state]=raw
         for name in names:
             need((root/('save-'+name+'.json')).read_bytes()==raw,'Checkpoint changed: '+name)
@@ -47,11 +48,7 @@ def verify_states(root,ref,recorded):
 
 def capture(path,expected):
     need(admission.file_sha(path)==expected,'Capture digest mismatch: '+path.name)
-    with Image.open(path) as im:
-        need(im.format=='PNG' and im.size==(2280,1080),'Wrong physical capture: '+path.name)
-        im.load()
-        need(any(lo!=hi for lo,hi in im.convert('RGB').getextrema()),'Uniform physical capture: '+path.name)
-
+    evidence.capture(path)
 
 def replay(root,admitted,ref,legacy,*,require_metrics=False,require_menu_tour=False,measured=False):
     root=Path(root)
