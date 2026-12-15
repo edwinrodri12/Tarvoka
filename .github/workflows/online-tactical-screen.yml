@@ -1,8 +1,10 @@
 name: Online tactical projection acceptance
 on:
   push:
-    branches: ['feat/online-provider-session-20261213']
+    branches: ['feat/online-provider-session-20261213', 'fix/online-tactical-wire-normalization-20261215']
     paths:
+      - 'scripts/online/OnlineMatchStateV1.gd'
+      - 'tests/test_online_android_client.gd'
       - 'scripts/online/OnlineTacticalIntentV1.gd'
       - 'scripts/online/OnlineProjectionCanvasV1.gd'
       - 'scripts/online/OnlineBattleScreenV1.gd'
@@ -12,6 +14,8 @@ on:
       - '.github/workflows/online-tactical-screen.yml'
   pull_request:
     paths:
+      - 'scripts/online/OnlineMatchStateV1.gd'
+      - 'tests/test_online_android_client.gd'
       - 'scripts/online/OnlineTacticalIntentV1.gd'
       - 'scripts/online/OnlineProjectionCanvasV1.gd'
       - 'scripts/online/OnlineBattleScreenV1.gd'
@@ -45,5 +49,8 @@ jobs:
           trap 'rm -rf "$qa"' EXIT
           export XDG_DATA_HOME="$qa/data" XDG_CONFIG_HOME="$qa/config" XDG_CACHE_HOME="$qa/cache"
           mkdir -p "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_online_android_client.gd 2>&1 | tee /tmp/online-wire.log
+          grep -Fx 'PASS Android online client: routes, privacy, pagination, revision, retry and session isolation' /tmp/online-wire.log
+          ! grep -Eq 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/online-wire.log
           python3 tests/online_battle_http_acceptance.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --root . | tee /tmp/online-tactical.log
           grep -Fx 'PASS tactical fixture: eleven HTTP exchanges, three unique orders and one exact retry' /tmp/online-tactical.log
