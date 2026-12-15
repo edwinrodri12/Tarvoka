@@ -140,6 +140,7 @@ func _ready() -> void:
     catalog_title.add_theme_font_size_override("font_size",17)
     list_column.add_child(catalog_title)
     catalog_scroll = ScrollContainer.new()
+    catalog_scroll.follow_focus = true
     catalog_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
     catalog_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     catalog_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
