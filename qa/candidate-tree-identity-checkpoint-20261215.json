@@ -1,0 +1,58 @@
+{
+  "schema": 1,
+  "date": "2026-12-15",
+  "scope": "candidate identity only; no release approval",
+  "main_observed": "b24c4c41435103534de470ebf3cb578387591f3c",
+  "arm64_pinned_source": "75ef30f14d1b49ad19ebaab19e56e376388fc97c",
+  "measured_source": "0e987317515f89b6460c8a0ea43274913d74159d",
+  "measured_tree": "69866b2dcd5c69d63b84687a8e5938a62bd54672",
+  "integrated_native_harness": "7455c54c558d9a94a50b81d1f3d09d59892db813",
+  "comparisons": [
+    {
+      "base": "75ef30f14d1b49ad19ebaab19e56e376388fc97c",
+      "head": "0e987317515f89b6460c8a0ea43274913d74159d",
+      "ahead": 4,
+      "behind": 0,
+      "reported_paths": 6
+    },
+    {
+      "base": "0e987317515f89b6460c8a0ea43274913d74159d",
+      "head": "7455c54c558d9a94a50b81d1f3d09d59892db813",
+      "ahead": 432,
+      "behind": 26,
+      "reported_paths": 267,
+      "warning": "Three-dot compare; count is not an exact tree-to-tree diff."
+    }
+  ],
+  "observed_runs": [
+    {
+      "id": 49499155118,
+      "status": "queued"
+    },
+    {
+      "id": 49486877587,
+      "status": "queued"
+    },
+    {
+      "id": 49499786599,
+      "status": "pending"
+    },
+    {
+      "id": 49500654713,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 49501033423,
+      "status": "completed",
+      "conclusion": "failure"
+    }
+  ],
+  "local_tests": {
+    "normal": "5/5",
+    "optimized": "5/5",
+    "scope": "temporary Git fixtures only"
+  },
+  "resume": "Admit focused 49499155118 only after success and authenticated archive; stage full 25-suite workflow using its existing launch gate; reconcile exact integrated candidate before qualifying Android release. Never reuse older build or music-only QA as integrated release evidence.",
+  "production_approved": false
+}
