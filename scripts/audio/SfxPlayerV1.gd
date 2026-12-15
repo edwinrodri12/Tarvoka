@@ -106,7 +106,7 @@ static func cue_bus(cue: String) -> String:
 # stream or delayed receipt during that interval, including when an
 # ancestor (rather than the mixer itself) is the queued node.
 static func tree_accepts_audio(node: Variant) -> bool:
-    if not is_instance_valid(node) or not node is Node or not node.is_inside_tree():
+    if typeof(node)!=TYPE_OBJECT or not is_instance_valid(node) or not node is Node or not node.is_inside_tree():
         return false
     var cursor: Node=node
     while cursor!=null:

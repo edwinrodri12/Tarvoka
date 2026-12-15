@@ -296,7 +296,7 @@ func _run() -> void:
     player.stop_all()
     var invalid_owner: Variant=Node.new()
     invalid_owner.free()
-    check(not Player.tree_accepts_audio(invalid_owner) and not Player.tree_accepts_audio(null) and not Player.tree_accepts_audio(RefCounted.new()),"freed and non-node references rejected")
+    check(not Player.tree_accepts_audio(invalid_owner) and not Player.tree_accepts_audio(null) and not Player.tree_accepts_audio(RefCounted.new()) and not Player.tree_accepts_audio(42),"freed and non-node references rejected")
     requests.clear()
     var counter: Dictionary={"origin":Vector2i(1,1),"attacker_role":"patrol","defender_role":"tank","damage":2,"counter_damage":5,"counter_destroyed":true}
     player.play_receipt(counter)
