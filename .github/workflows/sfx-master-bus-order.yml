@@ -17,7 +17,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          # The legacy mixer is two ancestors behind this exact source.
+          ref: 4b877cc41b1cba6d987535bef44c0c2cb9899ca2
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
@@ -38,10 +40,14 @@ jobs:
           set -euo pipefail
           mkdir -p evidence
           git rev-parse HEAD > evidence/source-commit.txt
+          test "$(cat evidence/source-commit.txt)" = 4b877cc41b1cba6d987535bef44c0c2cb9899ca2
+          test "$(git rev-parse --is-shallow-repository)" = false
+          git merge-base --is-ancestor 51a7bf0c371498045374aa84c6387e5bb3794eec HEAD
           git show 51a7bf0c371498045374aa84c6387e5bb3794eec:scripts/audio/SfxMixerV1.gd > /tmp/legacy-mixer.gd
           test "$(git hash-object /tmp/legacy-mixer.gd)" = 3a91a0826da1eca05072ed851d8a2fce516e86a5
           cp scripts/audio/SfxMixerV1.gd /tmp/fixed-mixer.gd
-          test "$(git hash-object /tmp/fixed-mixer.gd)" != 3a91a0826da1eca05072ed851d8a2fce516e86a5
+          test "$(git hash-object /tmp/fixed-mixer.gd)" = be0c19496bcec99f39772e3eaa792b226c65fde7
+          printf '%s\n' 'legacy 51a7bf0c371498045374aa84c6387e5bb3794eec 3a91a0826da1eca05072ed851d8a2fce516e86a5' 'fixed 4b877cc41b1cba6d987535bef44c0c2cb9899ca2 be0c19496bcec99f39772e3eaa792b226c65fde7' > evidence/mixer-identity.txt
           sha256sum scripts/audio/*.gd scripts/ui/{Main,TouchBoard,SettingsHomeScreen}.gd tests/test_sfx_master_bus_order.gd tools/test_sfx_combined_web_bus_order.cjs > evidence/source.sha256
           curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
           unzip -q /tmp/godot.zip -d /tmp
@@ -54,7 +60,9 @@ jobs:
           trap 'cp /tmp/fixed-mixer.gd scripts/audio/SfxMixerV1.gd' EXIT
           timeout 240s "$G" --headless --path . --editor --import --quit 2>&1 | tee evidence/import.log
           timeout 180s "$G" --headless --path . --script res://tools/bake_sfx_bank.gd 2>&1 | tee evidence/bake.log
-          timeout 120s "$G" --headless --path . --script res://tools/export_unit_atlas.gd
+          timeout 120s "$G" --headless --path . --script res://tools/export_unit_atlas.gd 2>&1 | tee evidence/atlas.log
+          grep -F 'PASS SFX baked resources: 67 cues, 18 loops, 3352912 PCM bytes' evidence/bake.log
+          grep -F 'PASS TARVOKA atlas' evidence/atlas.log
           for mode in legacy fixed; do
             cp "/tmp/$mode-mixer.gd" scripts/audio/SfxMixerV1.gd
             export XDG_DATA_HOME="$RUNNER_TEMP/master-order-$mode"
@@ -65,6 +73,7 @@ jobs:
             timeout 240s "$G" --headless --path . --editor --import --quit 2>&1 | tee "evidence/$mode-import.log"
             timeout 150s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 "$G" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_sfx_master_bus_order.gd 2>&1 | tee "evidence/$mode.log"
             test -s "evidence/$mode.json"
+            grep -Fq 'Godot Engine v4.3.stable' "evidence/$mode.log"
           done
           grep -E 'Master bus order: legacy=true checks=[1-9][0-9]* failures=0' evidence/legacy.log
           grep -E 'Master bus order: legacy=false checks=[1-9][0-9]* failures=0' evidence/fixed.log
