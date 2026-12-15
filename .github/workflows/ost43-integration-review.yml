@@ -25,6 +25,8 @@ jobs:
           python3 -B tools/test_audit_sfx_acoustics.py
           python3 -B tools/test_audit_sfx_pack.py
           python3 -B -O tools/test_audit_sfx_pack.py
+          python3 -B tools/test_verify_sfx_native_pcm.py
+          python3 -B -O tools/test_verify_sfx_native_pcm.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
