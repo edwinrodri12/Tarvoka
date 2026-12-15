@@ -74,7 +74,9 @@ func _run()->void:
     check(source.length()==40,"exact source")
     check(Arsenal.valid("loitering") and Arsenal.profile("loitering").get("code")=="A03","existing catalog")
     check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT))==OK,"output directory")
-    var atlas:Texture2D
+    var shell_atlas:Texture2D
+    var wing_atlas:Texture2D
+    var roughness_atlas:Texture2D
     var reference:Dictionary={}
     for lod in [6,8,13]:
         for faction in range(-1,8):
@@ -100,11 +102,20 @@ func _run()->void:
                     reference[key]=p.mesh
                 if p.name in ["Shell","WingL","WingR","TailL","TailR"] and lod==13:
                     check(m.albedo_texture!=null,"hero atlas")
-                    if atlas==null:
-                        atlas=m.albedo_texture
-                    check(atlas==m.albedo_texture and atlas.get_width()==64 and atlas.get_height()==64,"shared small atlas")
+                    if p.name in ["WingL","WingR"]:
+                        if wing_atlas==null:
+                            wing_atlas=m.albedo_texture
+                        check(wing_atlas==m.albedo_texture,"shared faction atlas")
+                    else:
+                        if shell_atlas==null:
+                            shell_atlas=m.albedo_texture
+                        check(shell_atlas==m.albedo_texture,"shared shell atlas")
+                    if roughness_atlas==null:
+                        roughness_atlas=m.roughness_texture
+                    check(roughness_atlas!=null and roughness_atlas==m.roughness_texture,"shared roughness atlas")
+                    check(m.albedo_texture.get_width()==128 and m.albedo_texture.get_height()==128,"bounded hero atlas")
                 elif lod!=13:
-                    check(m.albedo_texture==null,"no tactical atlas")
+                    check(m.albedo_texture==null and m.roughness_texture==null,"no tactical atlas")
             check(triangles==LIMITS[lod],"exact body budget "+str(lod))
             inventory[str(lod)]={"triangles":triangles,"parts":body.get_child_count()}
             var left:=model.get_node("Airframe/WingL") as MeshInstance3D
@@ -114,18 +125,44 @@ func _run()->void:
             var old_color:Color=paint.albedo_color
             check(Art.repaint(model,(faction+2)%8),"repaint")
             check(Art.repaint(model,faction) and paint.albedo_color==old_color,"exact repaint restore")
+            var damage_colors:Dictionary={}
+            var damage_roughness:float=0.0
             for stage in range(5):
                 check(Art.pose(model,"idle",0.5,stage),"damage stage")
                 check(body.visible==(stage<4),"retired stage visibility")
+                damage_colors[paint.albedo_color]=true
+                check(paint.roughness>damage_roughness,"progressive wear")
+                damage_roughness=paint.roughness
+                var visible_fx:int=0
+                for fx in model.get_node("Effects").get_children():
+                    if (fx as MeshInstance3D).visible:
+                        visible_fx+=1
+                check(visible_fx==([0,0,2,3,0][stage]),"damage smoke and retirement")
+            check(damage_colors.size()==5,"five distinct damage colors")
+            check(Art.pose(model,"idle",0.5,2),"damaged repaint fixture")
+            var damaged_color:Color=paint.albedo_color
+            var next_faction:int=(faction+2)%8
+            check(Art.repaint(model,next_faction),"damaged repaint")
+            check(model.get_meta("a03_stage")==2 and paint.albedo_color!=damaged_color and is_equal_approx(paint.roughness,lerpf(0.69,0.98,0.30)),"repaint preserves damage")
+            check(Art.repaint(model,faction) and paint.albedo_color==damaged_color,"exact damaged repaint restoration")
             check(Art.pose(model,"move",0.5,0) and body.position.y>0.1,"motion")
             check(Art.pose(model,"destroy",0.5,4) and not body.visible and (model.get_node("Effects/Flash") as MeshInstance3D).visible,"destruction presentation")
             check(Art.pose(model,"idle",0.0,0) and body.visible and body.transform==Transform3D.IDENTITY,"restoration")
+            check(paint.albedo_color==old_color and is_equal_approx(paint.roughness,0.69),"exact original paint and wear restored")
+            check(Art.pose(model,"destroy",1.0,4) and not body.visible,"consumed at animation completion")
+            for fx in model.get_node("Effects").get_children():
+                check(not (fx as MeshInstance3D).visible,"no lingering consumed actor effect")
+            check(Art.pose(model,"idle",0.0,0),"restore after consumption")
             for fx in model.get_node("Effects").get_children():
                 check(not (fx as MeshInstance3D).visible,"restored effects hidden")
             check(not Art.pose(model,"unsupported",0.5,0) and not Art.pose(model,"move",-0.1,0) and not Art.pose(model,"idle",0,5),"invalid pose rejection")
             check(body.transform==Transform3D.IDENTITY and body.visible,"invalid pose cannot mutate")
             model.free()
     check(meshes.size()==20,"20 cached structure meshes")
+    check(shell_atlas!=null and wing_atlas!=null and roughness_atlas!=null and shell_atlas!=wing_atlas and shell_atlas!=roughness_atlas and wing_atlas!=roughness_atlas,"three distinct shared inspection maps")
+    for map in [shell_atlas,wing_atlas,roughness_atlas]:
+        var image:Image=map.get_image()
+        check(image.get_size()==Vector2i(128,128) and image.get_format()==Image.FORMAT_RGB8 and image.has_mipmaps(),"opaque mipmapped finish")
     var a:Node3D=Art.build(0,13)
     var b:Node3D=Art.build(0,13)
     var am:= (a.get_node("Airframe/WingL") as MeshInstance3D).material_override as StandardMaterial3D
@@ -175,10 +212,10 @@ func _run()->void:
         actor=Art.build(0,lod)
         world.add_child(actor)
         await capture("lod_%d"%lod,dirs["three_quarter"])
-    for item in [["move",0],["impact",1],["idle",3],["destroy",4]]:
+    for item in [["move",0],["impact",1],["idle",0],["idle",1],["idle",2],["idle",3],["destroy",4]]:
         Art.pose(actor,item[0],0.5,item[1])
         await capture("%s_d%d"%[item[0],item[1]],dirs["three_quarter"])
-    check(frames.size()==23,"complete native capture set")
+    check(frames.size()==26,"complete native capture set")
     var receipt:=FileAccess.open(OUT+"receipt.json",FileAccess.WRITE)
     check(receipt!=null,"write receipt")
     if receipt!=null:
@@ -187,5 +224,5 @@ func _run()->void:
     view.queue_free()
     await process_frame
     if failures==0:
-        print("PASS A03 NATIVE ART: 27 variants, 20 structure meshes, 23 real GL frames")
+        print("PASS A03 NATIVE ART: 27 variants, 20 structure meshes, 26 real GL frames")
     quit(0 if failures==0 else 1)
