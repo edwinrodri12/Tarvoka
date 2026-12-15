@@ -1,0 +1,29 @@
+name: TARVOKA Android release preflight fixtures
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/android-release-preflight-fixtures.yml"
+      - "tools/verify_android_native_elf.py"
+      - "tools/verify_android_release_bundle.py"
+      - "tools/test_verify_android_release_bundle.py"
+      - "tools/prepare_android_release_experiment.py"
+      - "tools/test_prepare_android_release_experiment.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host-fixtures:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run static packaging and experiment preset fixtures
+        run: |
+          set -euo pipefail
+          cd tools
+          python3 -W error::DeprecationWarning -m unittest -v test_verify_android_native_elf test_verify_android_release_bundle test_prepare_android_release_experiment
