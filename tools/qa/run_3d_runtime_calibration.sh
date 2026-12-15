@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Single process for emulator-runner; no changes to Android navigation policy.
 set -euo pipefail
+# Import the pinned worktree read-only; replay must see the same clean checkout.
+export PYTHONDONTWRITEBYTECODE=1
 if [[ $# != 3 ]]; then
     echo "usage: $0 collect|replay EVIDENCE_DIRECTORY LEGACY_CHECKOUT" >&2
     exit 2

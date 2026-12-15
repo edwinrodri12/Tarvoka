@@ -31,7 +31,7 @@ jobs:
           test "$(git hash-object tools/qa/test_collect_android_3d_calibration.py)" = 58967d9be8f446c2cb7b94cdd1b151628652e841
           test "$(git hash-object tools/qa/audit_3d_runtime_calibration.py)" = 574c5ff397d32bba87fa2b952641e041bd46b5fa
           test "$(git hash-object tools/qa/test_audit_3d_runtime_calibration.py)" = bd74e7316a4f0617dfe8d3115c35953473768f76
-          test "$(git hash-object tools/qa/run_3d_runtime_calibration.sh)" = 8bc45264794c8cbc9bed11095a4afb56fbf8ef45
+          test "$(git hash-object tools/qa/run_3d_runtime_calibration.sh)" = a36e4f99be13e74b26fee1f193f74d67497055e8
           python3 -m pip install Pillow==11.3.0
           bash -n tools/qa/run_3d_runtime_calibration.sh
           (cd tools/qa && python3 -m unittest test_admit_3d_api36_runtime test_collect_android_3d_calibration test_audit_3d_runtime_calibration)
