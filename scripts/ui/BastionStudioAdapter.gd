@@ -2491,7 +2491,7 @@ func _studio_run_animation(action: String) -> void:
         _m06_last=action
     match action:
         "a04_move","a04_attack","a04_impact","a04_wreck":
-            if _role=="ucav" and _a04_control.trigger(action.trim_prefix("a04_")):
+            if _role=="ucav" and _a04_trigger(action.trim_prefix("a04_")):
                 damage_picker.select(int(model_root.get_meta("a04_damage",0)))
                 _update_details()
         "a04_lod6","a04_lod8","a04_lod13":
@@ -4394,7 +4394,7 @@ func _studio_quick_action(kind: String) -> void:
     match _role:
         "ucav":
             var action:String="impact" if kind in ["hit","hit_bullet","hit_explosive"] else ("attack" if kind in ["attack_air","attack_ground","attack_naval"] else kind)
-            if _a04_control.trigger(action):
+            if _a04_trigger(action):
                 _update_details()
         "submarine":
             if kind=="move":
@@ -8475,9 +8475,11 @@ func _process(delta: float) -> void:
     if _role=="ucav" and A04PreviewArt.has_model(model_root):
         var before_a04:Dictionary=_a04_control.snapshot()
         if before_a04.get("playing",false):
-            _a04_control.advance(delta)
-            if not _a04_control.snapshot().get("playing",false):
-                _update_details()
+            if _a04_control.advance(delta):
+                var after_a04:Dictionary=_a04_control.snapshot()
+                _sfx_preview_tick(float(after_a04["progress"]) if after_a04["playing"] else 1.0)
+                if not after_a04["playing"]:
+                    _update_details()
         elif not before_a04.get("paused",false) and int(before_a04.get("damage",0)) in [2,3] and is_finite(delta) and delta>0.0:
             _a04_ambient=fposmod(_a04_ambient+minf(delta,1.0),2.4)
             A04PreviewArt.animate_ambient(model_root,_a04_ambient/2.4)
@@ -10078,6 +10080,23 @@ func _m06_web_tick(delta: float) -> void:
 
 # A04 inspection uses the common viewport. Bind before replacing the old
 # actor so LOD changes retain pause, damage, elapsed phase and playback ID.
+# Keep the audio clock tied to the original native playback identity.
+# Static damage, painting, LOD selection and paused frames emit no new reports.
+func _a04_trigger(kind:String)->bool:
+    var before:Dictionary=_a04_control.snapshot()
+    if not _a04_control.trigger(kind):
+        return false
+    var after:Dictionary=_a04_control.snapshot()
+    if after["paused"]:
+        _sfx_preview_pause()
+    elif before["paused"] and before["playback_id"]==after["playback_id"]:
+        _sfx_preview_resume("ucav",kind,float(after["progress"]))
+    else:
+        _sfx_preview_begin("ucav",kind,float(A04Playback.DURATIONS[kind]))
+        if kind=="wreck" or (kind=="impact" and int(after["damage"])==3):
+            _sfx_preview_bind_fire("Flame",.10)
+    return true
+
 func _a04_rebuild(lod:int)->void:
     if _role!="ucav" or lod not in [6,8,13]:
         return
@@ -10089,8 +10108,14 @@ func _a04_rebuild(lod:int)->void:
     if is_instance_valid(model_root):
         preview.remove_child(model_root)
         model_root.queue_free()
+    var transfer_fire:bool=_studio_fire_model!=null and _studio_fire_model.get_ref()==model_root
     model_root=replacement
     preview.add_child(model_root)
+    if transfer_fire:
+        # A04.bind preserved the exact phase; keep the existing finite voice
+        # and marker cursor, but point the visibility gate at the new model.
+        _studio_fire_model=weakref(model_root)
+        _studio_fire_path=NodePath("Airframe/Effects/Flame")
     model_root.rotation_degrees.y=_yaw
     _a04_lod=lod
     faction_picker.visible=true

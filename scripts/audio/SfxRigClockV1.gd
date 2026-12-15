@@ -69,6 +69,14 @@ static func markers(role: String, action: String) -> Array[Dictionary]:
                         out.append({"at":at,"cue":"autocannon_pulse","gain":-19.0})
             "move": out=[{"at":0.0,"cue":"engine_wheeled","gain":-20.0,"loop":true}]
             "scan": out=[{"at":0.12,"cue":"radar","gain":-25.0}]
+    elif role=="ucav":
+        # A04's authored inspection motion, flash and progressive fall.
+        # Native attack is a flash presentation, not an extra projectile.
+        match action:
+            "move": out=[{"at":0.03,"cue":"jet_light","gain":-20.0,"loop":true}]
+            "attack": out=[{"at":0.12,"cue":"missile","gain":-13.0}]
+            "impact": out=[{"at":0.10,"cue":"impact_airframe","gain":-13.0}]
+            "wreck": out=[{"at":0.65,"cue":"airframe_crash","gain":-15.0}]
     elif role=="fighter":
         match action:
             "move","hover": out=[{"at":0.0,"cue":"jet_light","gain":-20.0,"loop":true}]
