@@ -30,6 +30,7 @@ function compare(x){
   need(x.browser.status==="PASS_A04_REAL_WEB_DESTINATION"&&x.browser.source_commit===SOURCE&&x.browser.bundle_sha256===x.bundle&&x.browser.published===false&&x.browser.physical_audio_tested===false&&x.browser.reports.length===2,"actual browser evidence missing");
   for(const [i,r] of x.browser.reports.entries()){
     need(eq([r.width,r.height],i?[390,844]:[1280,720])&&Object.keys(r.windows).length===17&&eq(r.errors,[]),"browser window inventory differs");
+    need(r.transfer?.sha256===x.bundle&&Number.isSafeInteger(r.transfer.bytes)&&r.transfer.bytes>0&&r.transfer.bytes===x.browser.reports[0].transfer.bytes,"A04 actual browser package identity differs");
   }
   checkNavalProof(x.naval,x.bundle);
   need(eq(Object.keys(x.android.packages).sort(),ABIS.slice().sort()),"Android ABI inventory differs");
@@ -43,7 +44,7 @@ function compare(x){
 }
 function selfTest(){
   const apk={x86_64:"a".repeat(64),"arm64-v8a":"b".repeat(64)},bundle="c".repeat(64);
-  const x={eligibility:{status:"PASS_EXACT_NATIVE_PACKAGE_ELIGIBILITY",source_commit:SOURCE,native_run_id:49436172083,suites:32,native_logs:32,native_pcm_identity:SFX,native_headroom_windows:11,native_headroom_replayed:true,native_headroom_sha256:'d'.repeat(64),master_native_corrected:true,public_deploy:false,release_approved:false},android:{status:"PASS_INDEPENDENT_PACKAGE_REPLAY_ONLY",source_commit:SOURCE,source_bytes_independently_verified:true,signature_independently_verified:true,release_approved:false,packages:{}},web:{status:"PASS_ACTUAL_WEB_PCK_PCM_IDENTITY",all_internal_checksums_verified:true,build_receipt_verified:true,count:67,pcm_bytes:3352912,pcm_identity_sha256:SFX,loop_cues:LOOPS,pck_sha256:bundle},browser:{status:"PASS_A04_REAL_WEB_DESTINATION",source_commit:SOURCE,bundle_sha256:bundle,published:false,physical_audio_tested:false,reports:[[1280,720],[390,844]].map(([width,height])=>({width,height,windows:Object.fromEntries(Array.from({length:17},(_,i)=>["w"+i,{}])),errors:[]}))},apk,bundle,direct:{}};
+  const x={eligibility:{status:"PASS_EXACT_NATIVE_PACKAGE_ELIGIBILITY",source_commit:SOURCE,native_run_id:49436172083,suites:32,native_logs:32,native_pcm_identity:SFX,native_headroom_windows:11,native_headroom_replayed:true,native_headroom_sha256:'d'.repeat(64),master_native_corrected:true,public_deploy:false,release_approved:false},android:{status:"PASS_INDEPENDENT_PACKAGE_REPLAY_ONLY",source_commit:SOURCE,source_bytes_independently_verified:true,signature_independently_verified:true,release_approved:false,packages:{}},web:{status:"PASS_ACTUAL_WEB_PCK_PCM_IDENTITY",all_internal_checksums_verified:true,build_receipt_verified:true,count:67,pcm_bytes:3352912,pcm_identity_sha256:SFX,loop_cues:LOOPS,pck_sha256:bundle},browser:{status:"PASS_A04_REAL_WEB_DESTINATION",source_commit:SOURCE,bundle_sha256:bundle,published:false,physical_audio_tested:false,reports:[[1280,720],[390,844]].map(([width,height])=>({width,height,transfer:{sha256:bundle,bytes:123},windows:Object.fromEntries(Array.from({length:17},(_,i)=>["w"+i,{}])),errors:[]}))},apk,bundle,direct:{}};
   for(const abi of ABIS){
     x.android.packages[abi]={apk_sha256:apk[abi],music_identity:MUSIC,sfx_identity:SFX,loop_cues:LOOPS,music_contexts:["battle_loop.wav","campaign_loop.wav","menu_loop.wav"]};
     x.direct[abi]={status:"PASS_ACTUAL_PACKAGED_PCM",apk_sha256:apk[abi],sfx_count:67,sfx_pcm_bytes:3352912,sfx_loops:18,sfx_identity_sha256:SFX,music_count:12,music_pcm_frames:1528948};
@@ -53,7 +54,7 @@ function selfTest(){
   const mutations=[
     v=>v.eligibility.master_native_corrected=false,v=>v.eligibility.native_headroom_replayed=false,v=>v.eligibility.native_logs=31,v=>v.eligibility.native_headroom_sha256='x',v=>v.eligibility.source_commit="x",v=>v.android.signature_independently_verified=false,
     v=>v.web.pcm_identity_sha256="x",v=>v.web.loop_cues=v.web.loop_cues.slice(1),v=>v.web.pck_sha256="x",
-    v=>v.browser.bundle_sha256="x",v=>v.browser.reports.pop(),v=>delete v.browser.reports[0].windows.w1,
+    v=>v.browser.bundle_sha256="x",v=>v.browser.reports.pop(),v=>delete v.browser.reports[0].windows.w1,v=>v.browser.reports[0].transfer.sha256="x",v=>v.browser.reports[1].transfer.bytes++,
     v=>delete v.naval,v=>v.naval.bundle_sha256="x",v=>v.naval.windows.pop(),v=>v.naval.windows[12].alias="m06",v=>v.naval.windows[1].signal_samples=3,v=>v.naval.windows[0].signal_samples=0,v=>v.naval.windows[1].observed_samples=11,
     v=>v.android.packages.x86_64.apk_sha256="x",v=>v.android.packages["arm64-v8a"].music_identity="x",v=>v.direct["arm64-v8a"].sfx_count=66,v=>v.direct.x86_64.music_count=11
   ];
@@ -85,6 +86,7 @@ function main(){
   }
   const browser=json(p('web','audio','receipt.json'));
   for(const r of browser.reports){
+    Browser.checkBrowserTransfer(r.transfer,bundle,fs.statSync(bundlePath).size);
     Browser.checkWindows(r.windows);
     Browser.checkNativeTrace(r);
     for(const [label,record] of Object.entries(r.windows)){
