@@ -1521,6 +1521,8 @@ static func _make_cone_trees(parent: Node3D,cells: Dictionary,
             var c := Vector3(cos(bb)*0.045,0.32,sin(bb)*0.045)
             var d := Vector3(cos(aa)*0.045,0.32,sin(aa)*0.045)
             _panel(tree_mesh,a,b,c,d,bark.darkened(float(seg%3)*0.06))
+            _tri(tree_mesh,b,a,Vector3(0,-0.42,0),bark)
+            _tri(tree_mesh,d,c,Vector3(0,0.32,0),bark)
     for layer in range(3):
         var radius: float = 0.45-float(layer)*0.10
         var low: float = -0.32+float(layer)*0.29
@@ -1949,14 +1951,18 @@ static func _share_patrol_primitives(model: Node3D,pool: Dictionary) -> Vector2i
 # Visual compatibility for old saves and active family variants. This
 # registry does not alter unit IDs, combat stats or production. Shared family
 # geometry is explicitly marked; distinct variant art is a separate gate.
-# Keep tactical-specific rigs (LOD8) rather than replacing them with
-# inspection-only assets. Tank V10 and full helicopter/FPV finishes have
-# dedicated native construction paths; these need device validation.
+# High quality selects the latest native art factory where the existing
+# battle pose/damage rig supports its full LOD13 composition. APC and G11
+# retain their dedicated battle rigs at their maximum near-camera tier.
+# Infantry studio-only replacement sculptures are not silently promoted.
 static func tactical_quality_level(role: String) -> int:
     match role:
-        "tank": return 10
-        "attack_heli", "fpv", "destroyer": return 13
-    return 8
+        "tank", "mlrs": return 10
+        "apc", "line", "scout", "infantry_urban", "infantry_antitank", "infantry_engineer": return 8
+    return 13
+
+static func native_quality_lod(high_quality: bool, used: int, limit: int) -> int:
+    return 13 if high_quality else (8 if used<limit else 6)
 
 static func tactical_art_role(role: String) -> String:
     match role:
@@ -1984,6 +1990,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
     var g11_lod := 0
     var g13_visible := 0
     var g13_lod8 := 0
+    var g13_lod13 := 0
     var patrol_visible := 0
     var patrol_lod8 := 0
     var m02_visible := 0
@@ -2056,7 +2063,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 FactionIdentity.key_for(state,faction))
             if fighter_faction<0:
                 fighter_faction=faction
-            var fighter_level: int=8 if fighter_lod8<detail_limit else 6
+            var fighter_level: int = native_quality_lod(high_quality,fighter_lod8,detail_limit)
             model=Models.build("fighter",fighter_faction,true,fighter_level)
             if model!=null:
                 fighter_visible+=1
@@ -2072,7 +2079,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
             var art_faction:int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
             if art_faction<0:
                 art_faction=faction
-            var level:int=8 if a03_lod8<detail_limit else 6
+            var level: int = native_quality_lod(high_quality,a03_lod8,detail_limit)
             model=Models.build(role,art_faction,true,level)
             if A03Art.has_model(model):
                 a03_visible+=1
@@ -2089,7 +2096,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
             var art_faction:int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
             if art_faction<0:
                 art_faction=faction
-            var level:int=8 if a04_lod8<detail_limit else 6
+            var level: int = native_quality_lod(high_quality,a04_lod8,detail_limit)
             model=Models.build(role,art_faction,true,level)
             if A04Art.has_model(model):
                 a04_visible+=1
@@ -2105,7 +2112,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
             var bomber_faction: int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
             if bomber_faction<0:
                 bomber_faction=faction
-            var bomber_lod: int=8 if bomber_lod8<detail_limit else 6
+            var bomber_lod: int = native_quality_lod(high_quality,bomber_lod8,detail_limit)
             model=Models.build("bomber",bomber_faction,true,bomber_lod)
             if model!=null:
                 bomber_visible+=1
@@ -2115,12 +2122,13 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 var bomber_hp: int=int(unit.get("hp",0))
                 var bomber_stage: int=0 if bomber_hp>=9 else (1 if bomber_hp>=6 else (2 if bomber_hp>=3 else 3))
                 Models.A08Art.pose(model,"idle",0.0,bomber_stage)
-                Models.A08Art.batch_tactical(model)
+                if bomber_lod<13:
+                    Models.A08Art.batch_tactical(model)
         elif role=="missile_boat":
             var art_faction: int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
             if art_faction<0:
                 art_faction=faction
-            var level: int=8 if m02_lod8<detail_limit else 6
+            var level: int = native_quality_lod(high_quality,m02_lod8,detail_limit)
             model=Models.build(role,art_faction,true,level)
             if M02Art.has_model(model):
                 m02_visible+=1
@@ -2139,7 +2147,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
             var art_faction: int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
             if art_faction<0:
                 art_faction=faction
-            var level: int=8 if m06_lod8<detail_limit else 6
+            var level: int = native_quality_lod(high_quality,m06_lod8,detail_limit)
             model=Models.build(role,art_faction,true,level)
             if M06Art.has_model(model):
                 m06_visible+=1
@@ -2159,7 +2167,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
             var transport_faction:int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
             if transport_faction<0:
                 transport_faction=faction
-            var transport_level:int=8 if transport_lod8<detail_limit else 6
+            var transport_level: int = native_quality_lod(high_quality,transport_lod8,detail_limit)
             model=Models.build("transport_heli",transport_faction,true,transport_level)
             if model!=null:
                 transport_visible+=1
@@ -2173,13 +2181,14 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 var transport_hp:int=int(unit.get("hp",0))
                 var transport_stage:int=0 if transport_hp>=7 else (1 if transport_hp>=5 else (2 if transport_hp>=3 else 3))
                 Models.A06Transport.pose(model,"idle",0.0,transport_stage)
-                transport_batches+=A06Batch.apply(model)
+                if transport_level<13:
+                    transport_batches+=A06Batch.apply(model)
         elif role=="patrol":
             var patrol_faction: int = FactionIdentity.index_for(
                 FactionIdentity.key_for(state,faction))
             if patrol_faction < 0:
                 patrol_faction = faction
-            var patrol_level: int = 8 if patrol_lod8 < detail_limit else 6
+            var patrol_level: int = native_quality_lod(high_quality,patrol_lod8,detail_limit)
             model = Models.build("patrol",patrol_faction,true,patrol_level)
             if model != null:
                 patrol_visible += 1
@@ -2200,7 +2209,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
             var visual_faction: int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
             if visual_faction<0:
                 visual_faction=faction
-            var level: int=8 if corvette_lod8<detail_limit else 6
+            var level: int = native_quality_lod(high_quality,corvette_lod8,detail_limit)
             model=CorvetteArt.build(visual_faction,level)
             if model!=null:
                 corvette_visible+=1
@@ -2222,7 +2231,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
             var drone_faction:int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
             if drone_faction<0:
                 drone_faction=faction
-            var drone_level:int=8 if usv_lod8<detail_limit else 6
+            var drone_level: int = native_quality_lod(high_quality,usv_lod8,detail_limit)
             model=SurfaceDroneArt.build(drone_faction,drone_level)
             if model!=null:
                 usv_visible+=1
@@ -2246,7 +2255,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
             var frigate_faction:int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
             if frigate_faction<0:
                 frigate_faction=faction
-            var frigate_level:int=8 if frigate_lod8<detail_limit else 6
+            var frigate_level: int = native_quality_lod(high_quality,frigate_lod8,detail_limit)
             model=FrigateArt.build(frigate_faction,frigate_level)
             if model!=null:
                 frigate_visible+=1
@@ -2265,7 +2274,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 FactionIdentity.key_for(state,faction))
             if landing_faction<0:
                 landing_faction=faction
-            var landing_level: int=8 if landing_lod8<detail_limit else 6
+            var landing_level: int = native_quality_lod(high_quality,landing_lod8,detail_limit)
             model=LandingArt.build(landing_faction,landing_level)
             if model!=null:
                 landing_visible+=1
@@ -2289,7 +2298,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 art_faction = faction
             # Eight premium Android LOD8 models per battle; further G13s
             # retain their authentic four-wheel LOD6 chassis.
-            var g13_level: int = 8 if g13_lod8 < detail_limit else 6
+            var g13_level: int = native_quality_lod(high_quality,g13_lod8,detail_limit)
             model = Models.build(role,art_faction,true,g13_level)
             if model != null:
                 model.set_meta("tarvoka_g13_game_role","mobile_aa")
@@ -2297,6 +2306,8 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 g13_visible += 1
                 if g13_level == 8:
                     g13_lod8 += 1
+                elif g13_level == 13:
+                    g13_lod13 += 1
         elif role=="mlrs":
             # V25: the actual 3D battle camera must use the corrected V24
             # rounded tracks rather than a legacy G11 LOD6 box silhouette.
@@ -2315,7 +2326,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 FactionIdentity.key_for(state,faction))
             if engineer_faction<0:
                 engineer_faction=faction
-            var engineer_level: int = 8 if detailed < detail_limit else 6
+            var engineer_level: int = 8 if high_quality or detailed < detail_limit else 6
             model=Models.build("infantry_engineer",engineer_faction,true,engineer_level)
             if model!=null:
                 model.set_meta("tarvoka_engineer_game_role","engineer")
@@ -2379,11 +2390,13 @@ static func _make_units(parent: Node3D,state: Dictionary,
                         if model!=null and bool(model.get_meta(G11Tactical.FLAG,false)):
                             g11_lod += 1
                     "mobile_aa":
-                        model = Models.build("mobile_aa",default_art_faction,true,8 if high_quality else 6)
+                        model = Models.build("mobile_aa",default_art_faction,true,13 if high_quality else 6)
                         if model!=null:
+                            model.set_meta("tarvoka_g13_game_role","mobile_aa")
+                            model.set_meta("tarvoka_g13_visual_faction",default_art_faction)
                             g13_visible += 1
                             if high_quality:
-                                g13_lod8 += 1
+                                g13_lod13 += 1
                     _:
                         model = Models.build(art_role,default_art_faction,use_finish,tactical_quality_level(art_role) if high_quality else (8 if alias_finish else 6))
                 if model != null:
@@ -2410,6 +2423,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
         if not bool(model.get_meta("tarvoka_missing_native_model",false)):
             native_models += 1
         model.set_meta("tarvoka_logical_role",role)
+        model.set_meta("tarvoka_high_quality_requested",high_quality)
         model.name = "Unidad3D_%s" % str(unit["id"])
         # Distinct layers may share exactly one logical grid coordinate.
         # Air models must be visibly ABOVE ground/naval models rather than
@@ -2457,7 +2471,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
         "native_models":native_models,"family_compatibility_models":family_compatibility_models,
         "fallback_markers":fallback_markers,
         "apc_lod":apc_lod,"g11_lod":g11_lod,
-        "g13_visible":g13_visible,"g13_lod8":g13_lod8,
+        "g13_visible":g13_visible,"g13_lod8":g13_lod8,"g13_lod13":g13_lod13,
         "patrol_visible":patrol_visible,"patrol_lod8":patrol_lod8,
         "m02_visible":m02_visible,"m02_lod8":m02_lod8,
         "m06_visible":m06_visible,"m06_lod8":m06_lod8,
@@ -2622,15 +2636,17 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
     scene.name = "MapaTactico3DReal"
     var dims: Vector2i = Rules.map_size(terrain)
     # Match the existing classic/isometric terminal review, without changing fog in the save.
-    var use_fog: bool = ReviewVisibility.fog_active(state)
-    var explored: Dictionary = Visibility.explored_cells(state,viewer) if use_fog else {}
-    var visible: Dictionary = Visibility.visible_cells(state,viewer) if use_fog else {}
-    # Campaign controllers can supply their already-authorized public sight.
-    # Do not reconstruct exploration from a masked (unknown-as-water) field.
+    var use_fog: bool = not public_sight.is_empty() or ReviewVisibility.fog_active(state)
+    var explored: Dictionary = {}
+    var visible: Dictionary = {}
+    # Campaign controllers supply already-authorized public sight. Never
+    # reconstruct it from masked terrain or reintroduce an unseen unit.
     if not public_sight.is_empty():
-        use_fog = true
         explored = public_sight.get("explored",{})
         visible = public_sight.get("visible",{})
+    elif use_fog:
+        explored = Visibility.explored_cells(state,viewer)
+        visible = Visibility.visible_cells(state,viewer)
     var cells: Dictionary = {}
     var chunks: Array[Dictionary] = []
     for y in range(0,dims.y,Adapter.CHUNK_SIDE):
@@ -2755,9 +2771,9 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
         for child in scene.get_children():
             if child is Node3D and bool(child.get_meta(
                     G11Tactical.FLAG,false)):
-                g11_driver.register(child as Node3D)
                 if high_quality:
                     G11Tactical.set_level(child as Node3D,G11Tactical.LOD_NEAR)
+                g11_driver.register(child as Node3D)
         if high_quality:
             g11_driver.process_mode = Node.PROCESS_MODE_DISABLED
         # Visual post-confirmation animation runs on the SAME visible model.

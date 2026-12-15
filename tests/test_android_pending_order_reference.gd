@@ -109,6 +109,7 @@ func _setup(scene: PackedScene) -> Control:
     var screen: Control = scene.instantiate()
     root.add_child(screen)
     screen._default_live_3d = true
+    screen._default_high_quality_3d = true
     screen._set_compact_hud(true)
     screen.board.set_isometric(true)
     screen.board.set_ai_detailed(false)

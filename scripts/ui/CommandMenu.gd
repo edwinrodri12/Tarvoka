@@ -1154,6 +1154,8 @@ func refresh(allow_auto_select:bool=true) -> void:
     _description(switches,"Las preferencias no modifican el combate, las unidades ni la dificultad.")
     settings_buttons["view"] = _action(switches,"Vista: clásica",func(): change_view_requested.emit())
     settings_buttons["battery"] = _action(switches,"Ahorro de batería: desactivado",func(): battery_requested.emit())
+    settings_buttons["battery"].tooltip_text = "Desactivado: calidad alta 3D. Activado: perfil de rendimiento."
+    _description(switches,"Gráficos 3D: desactiva el ahorro para usar la resolución física y los modelos completos; actívalo si prefieres menor consumo.")
     settings_buttons["minimap"] = _action(switches,"Minimapa: visible",func(): minimap_requested.emit())
     settings_buttons["ai_speed"] = _action(switches,"Turno enemigo: rápido",func(): ai_speed_requested.emit())
     refresh_settings_controls()

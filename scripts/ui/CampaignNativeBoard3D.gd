@@ -104,7 +104,7 @@ func hide_board() -> void:
     dimensions = Vector2i.ZERO
 
 func _resize_target() -> void:
-    if holder == null or preview == null or not is_instance_valid(scene):
+    if not visible or holder == null or preview == null or not is_instance_valid(scene):
         return
     if not _battery_saver:
         _native_framebuffer.enable(holder,preview)

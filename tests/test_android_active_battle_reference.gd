@@ -43,6 +43,7 @@ func _run() -> void:
     var screen: Control = scene.instantiate()
     root.add_child(screen)
     screen._default_live_3d = true # Match Android production startup policy.
+    screen._default_high_quality_3d = true
     screen._set_compact_hud(true)
     screen.board.set_isometric(true)
     screen.board.set_ai_detailed(false)
@@ -88,6 +89,7 @@ func _run() -> void:
     screen = scene.instantiate()
     root.add_child(screen)
     screen._default_live_3d = true # Match Android production startup policy.
+    screen._default_high_quality_3d = true
     screen._set_compact_hud(true)
     screen.board.set_isometric(true)
     screen.board.set_ai_detailed(false)

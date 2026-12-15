@@ -1,7 +1,7 @@
 extends RefCounted
 class_name TarvokaTerrainSurfaceFinish3D
 
-# Small, deterministic grayscale albedo tiles: no external assets, no shaders,
+# Deterministic grayscale albedo tiles (64px or 256px): no external assets, no shaders,
 # no mipmap seams. Vertex colors remain the authoritative biome palette.
 const TILE_SIZE := 64
 const HIGH_TILE_SIZE := 256

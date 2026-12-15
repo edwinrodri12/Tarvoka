@@ -1285,7 +1285,7 @@ func _focus_for_selected(state: Dictionary, selected_id: String) -> Vector2i:
     return Vector2i(_dims.x/2,_dims.y/2)
 
 func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 0,
-        show_ranges: bool = true, high_quality: bool = false, preserve_sfx_owner: bool = false) -> bool:
+        show_ranges: bool = true, high_quality: bool = false, live_layout: bool = false, preserve_sfx_owner: bool = false) -> bool:
     # Reject invalid maps before modifying any displayed scene or pending order.
     var terrain: Variant = state.get("terrain",[])
     if not terrain is Array or not Rules.valid_terrain(terrain) or not state.get("units",[]) is Array:
@@ -1302,10 +1302,12 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
         initial = _climate.weights()
     _viewing_side = viewer if viewer in [0,1] else 0
     var public_selection: String = _friendly_selection(state,selected_id,_viewing_side)
-    # Standalone and browser tests remain read-only.
+    # Preserve the full live rectangle during a turn refresh. Avoid
+    # reallocating the large GPU framebuffer for a transient legacy layout.
+    # Detached viewers remain read-only.
     if not preserve_sfx_owner:
         _release_live_sfx()
-    _set_immersive_mode(false)
+    _set_immersive_mode(live_layout)
     _disconnect_a08_ai_events()
     _disconnect_m07_ai_events()
     _disconnect_m03_ai_events()
@@ -1428,7 +1430,7 @@ func open_from_board(board: Control, show_ranges: bool = true) -> bool:
         return false
     var viewer: int = 0 if bool(board.get("ai_enabled")) else int(state.get("faction",0))
     var high_quality: bool = _prefer_high_quality and not bool(board.get("battery_saver"))
-    if not open_from_state(state,str(board.get("selected_id")),viewer,show_ranges,high_quality,_live_board==board):
+    if not open_from_state(state,str(board.get("selected_id")),viewer,show_ranges,high_quality,true,_live_board==board):
         return false
     _live_board = board
     if board.has_method("set_sfx_3d_owner"):

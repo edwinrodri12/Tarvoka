@@ -32,7 +32,9 @@ func _check_native_presence_and_resolution() -> void:
     assert(BattleView.tactical_render_shrink(Vector2(2280,1080),false,true)==1)
     assert(BattleView.tactical_render_shrink(Vector2(2280,1080),true,true)==4)
     assert(Terrain.tactical_quality_level("tank")==10)
-    assert(Terrain.tactical_quality_level("fighter")==8)
+    assert(Terrain.tactical_quality_level("fighter")==13)
+    assert(Terrain.native_quality_lod(true,400,8)==13)
+    assert(Terrain.native_quality_lod(false,8,8)==6)
     assert(SurfaceFinish.texture("soil").get_size()==Vector2(64,64))
     assert(SurfaceFinish.texture("soil",true).get_size()==Vector2(256,256))
     assert(SurfaceFinish.texture("soil",true)==SurfaceFinish.texture("soil",true))
@@ -84,7 +86,7 @@ func _check_native_presence_and_resolution() -> void:
     assert(alias_map!=null)
     var alias_stats: Dictionary = alias_map.get_meta("render_stats")["units"]
     assert(alias_stats["native_models"]==4 and alias_stats["fallback_markers"]==0)
-    assert(alias_stats["apc_lod"]==1 and alias_stats["g11_lod"]==2 and alias_stats["g13_lod8"]==1)
+    assert(alias_stats["apc_lod"]==1 and alias_stats["g11_lod"]==2 and alias_stats["g13_lod13"]==1)
     alias_map.free()
 
     # Construct the entire real rules roster on a valid coast in BOTH
@@ -120,7 +122,9 @@ func _check_native_presence_and_resolution() -> void:
         assert(counts["fallback_markers"]==0)
         var tree: MultiMeshInstance3D = rendered.get_node_or_null("BosqueInstanciado3D") as MultiMeshInstance3D
         assert(tree!=null and tree.multimesh.instance_count==2)
-        var vertices: int = tree.multimesh.mesh.surface_get_array_len(0)
+        var tree_mesh: ArrayMesh = tree.multimesh.mesh as ArrayMesh
+        assert(tree_mesh!=null)
+        var vertices: int = tree_mesh.surface_get_array_len(0)
         if quality:
             assert(vertices>low_tree_vertices)
             assert(rendered.get_meta("render_stats")["terrain_texture_pixels"]==256)
@@ -131,6 +135,17 @@ func _check_native_presence_and_resolution() -> void:
             var model_root: Node3D = rendered.get_node_or_null("Unidad3D_"+str(unit["id"])) as Node3D
             assert(model_root!=null and model_root.get_meta("tarvoka_logical_role")==unit["role"])
             assert(model_root.get_meta("visual_layer")==Domains.layer(unit))
+            if quality:
+                var role: String = unit["role"]
+                var lod_keys: Dictionary = {"loitering":"a03_lod","ucav":"a04_lod","transport_heli":"a06_lod",
+                    "bomber":"a08_lod","missile_boat":"m02_lod","corvette":"m03_lod","frigate":"m04_lod",
+                    "submarine":"m06_lod","landing_ship":"m07_lod","usv":"m08_lod"}
+                if lod_keys.has(role):
+                    assert(int(model_root.get_meta(lod_keys[role],0))==13,role)
+                if role=="bomber":
+                    assert(model_root.has_meta("a08_production_version"))
+                if role=="usv":
+                    assert(model_root.get_meta("m08_art_revision")=="1.7")
             assert(not model_root.find_children("*","MeshInstance3D",true,false).is_empty() or
                 not model_root.find_children("*","MultiMeshInstance3D",true,false).is_empty(),str(unit["role"]))
         assert(fleet_state==before)
@@ -323,6 +338,20 @@ func _run() -> void:
     assert(viewer.preview.get_parent()!=viewer.holder)
     assert(viewer.preview.size==Framebuffer.fit_pixels(Framebuffer.physical_extent(viewer.holder)))
     assert(viewer._native_framebuffer.surface.texture==viewer.preview.get_texture())
+    # The visual profile switch must be reversible without modifying saves
+    # or rebuilding a different camera framing. Verify both live backends.
+    var quality_state: Dictionary = board.state.duplicate(true)
+    var focus_before: Vector3 = viewer._look_at
+    var zoom_before: float = viewer._camera_size
+    board.set_battery_saver(true)
+    viewer.sync_live_battle(hash(["performance-profile-test",board.state]))
+    assert(viewer.visible and not viewer._native_framebuffer.active)
+    assert(viewer.preview.get_parent()==viewer.holder)
+    assert(board.state==quality_state and viewer._look_at==focus_before and viewer._camera_size==zoom_before)
+    board.set_battery_saver(false)
+    viewer.sync_live_battle(hash(["quality-profile-test",board.state]))
+    assert(viewer.visible and viewer._native_framebuffer.active)
+    assert(board.state==quality_state and viewer._look_at==focus_before and viewer._camera_size==zoom_before)
     viewer._open_3d_command_center()
     assert(not viewer.visible and main.command_menu.visible)
     assert(not viewer._native_framebuffer.active and viewer.preview.get_parent()==viewer.holder)

@@ -293,8 +293,9 @@ func _refresh() -> void:
         "ISOMÉTRICA" if bool(_current["isometric"]) else "CLÁSICA")
     setting_buttons["minimap_enabled"].text = "MINIMAPA   ·   %s" % (
         "ACTIVADO" if bool(_current["minimap_enabled"]) else "DESACTIVADO")
-    setting_buttons["battery_saver"].text = "AHORRO DE BATERÍA   ·   %s" % (
-        "ACTIVADO" if bool(_current["battery_saver"]) else "DESACTIVADO")
+    setting_buttons["battery_saver"].text = "GRÁFICOS   ·   %s" % (
+        "RENDIMIENTO" if bool(_current["battery_saver"]) else "CALIDAD ALTA")
+    setting_buttons["battery_saver"].tooltip_text = "Cambiar entre máxima calidad gráfica y ahorro de batería"
     if category_index == 0:
         detail_heading.text = "RESUMEN DE PANTALLA"
         detail_copy.text = ("Vista %s\nMinimapa %s\n\n"
