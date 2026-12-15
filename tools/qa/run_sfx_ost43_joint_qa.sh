@@ -35,8 +35,8 @@ finish() {
   if [[ $rc == 0 && $complete == 1 ]]; then
     printf 'PASS_FOCUSED_LINUX_NATIVE_ONLY\n' > "$out/status.txt"
   else
-    printf 'FAIL_OR_INCOMPLETE exit=%s\n' "$rc" > "$out/status.txt"
     if [[ $rc == 0 ]]; then rc=1; fi
+    printf 'FAIL_OR_INCOMPLETE exit=%s\n' "$rc" > "$out/status.txt"
   fi
   if ! (cd "$out" && find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS); then
     printf 'FAIL_OR_INCOMPLETE evidence hashing failed\n' > "$out/status.txt"
@@ -68,9 +68,14 @@ new_profile() {
   mkdir -p "$HOME" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
 }
 strict_log() {
+  local status
+  [[ -s "$1" && -f "$1" && ! -L "$1" ]] || { echo "Missing or invalid diagnostic log: $1" >&2; return 1; }
   if grep -E 'SCRIPT ERROR:|(^|[[:space:]])ERROR:|Parse Error:|Import failed|Assertion failed|ObjectDB instances leaked|resources still in use at exit' "$1"; then
     echo "Rejected diagnostic in $1" >&2
     return 1
+  else
+    status=$?
+    [[ $status == 1 ]] || { echo "Cannot inspect diagnostic log: $1" >&2; return 1; }
   fi
 }
 new_profile
