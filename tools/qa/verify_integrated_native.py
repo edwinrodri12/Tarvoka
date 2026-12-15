@@ -10,9 +10,9 @@ import subprocess
 import tempfile
 import zipfile
 
-SOURCE = '4d2ec157b5bcde95517769062dab6057e7d18b47'
-TREE = '33ede8499719989c1b85d58088394287f854aa31'
-CONTROL_BLOB = '608b64a92410ca97941287b06679f2c0203055af'
+SOURCE = '322a5d80ca85407a063fe22993bec6bb8daf8627'
+TREE = 'afb3eb00cb2b13485d2d6c5c3de37f831a512309'
+CONTROL_BLOB = '3cff4c4e7dd519d64bdde6a7e0691317b1a4537c'
 BRANCH = 'qa/sfx-unified-candidate-20261215'
 WORKFLOW = '.github/workflows/sfx-integrated-runtime-qa.yml'
 LAUNCH = 'qa/sfx-integrated-native-launch.json'
