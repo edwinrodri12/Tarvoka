@@ -30,13 +30,16 @@ class SurfaceReceipt(unittest.TestCase):
         with self.assertRaises(ValueError):read(rows,'3d')
         rows += [line('TARVOKA_SAFE_COMMAND_UNAVAILABLE'),line('TARVOKA_SAFE_HUD_3D',HUD)]
         self.assertEqual(read(rows,'3d'),HUD)
+        rows += [line('TARVOKA_SAFE_HUD_3D_UNAVAILABLE'),NATIVE]
+        with self.assertRaises(ValueError):read(rows,'3d')
+        self.assertEqual(read(rows+[line('TARVOKA_SAFE_HUD_3D',HUD)],'3d'),HUD)
 
     def test_reject_stale_foreign_conflicting_or_legacy_receipts(self):
         h=line('TARVOKA_SAFE_HUD_3D',HUD)
         c=line('TARVOKA_SAFE_COMMAND',COMMAND)
         old=line('TARVOKA_SAFE_HUD',HUD)
         changed=NATIVE.replace('1014','1000')
-        for rows,surface in [([NATIVE,old],'3d'),([h,NATIVE],'3d'),([NATIVE,h,changed,NATIVE],'3d'),([NATIVE,h,line('TARVOKA_SAFE_HUD_3D_HIDDEN')],'3d'),([NATIVE,h,c],'command'),([NATIVE,c,h],'3d'),([NATIVE,line('TARVOKA_SAFE_HUD_3D',HUD,pid='22')],'3d'),([NATIVE,h,line('TARVOKA_SAFE_HUD_3D_HIDDEN',{})],'3d'),([NATIVE,line('TARVOKA_SAFE_COMMAND',{**COMMAND,'snapshot':'wrong'})],'command'),([NATIVE,line('TARVOKA_SAFE_COMMAND',{**COMMAND,'screen':'home'})],'command'),([NATIVE,c,line('TARVOKA_SAFE_COMMAND_UNAVAILABLE')],'command')]:
+        for rows,surface in [([NATIVE,old],'3d'),([h,NATIVE],'3d'),([NATIVE,h,changed,NATIVE],'3d'),([NATIVE,h,line('TARVOKA_SAFE_HUD_3D_HIDDEN')],'3d'),([NATIVE,h,line('TARVOKA_SAFE_HUD_3D_UNAVAILABLE')],'3d'),([NATIVE,h,c],'command'),([NATIVE,c,h],'3d'),([NATIVE,line('TARVOKA_SAFE_HUD_3D',HUD,pid='22')],'3d'),([NATIVE,h,line('TARVOKA_SAFE_HUD_3D_HIDDEN',{})],'3d'),([NATIVE,line('TARVOKA_SAFE_COMMAND',{**COMMAND,'snapshot':'wrong'})],'command'),([NATIVE,line('TARVOKA_SAFE_COMMAND',{**COMMAND,'screen':'home'})],'command'),([NATIVE,c,line('TARVOKA_SAFE_COMMAND_UNAVAILABLE')],'command')]:
             with self.subTest(rows=rows),self.assertRaises(ValueError):read(rows,surface)
         dup=c.replace('"screen": "command"','"screen": "command", "screen": "command"')
         with self.assertRaises(ValueError):read([NATIVE,dup],'command')

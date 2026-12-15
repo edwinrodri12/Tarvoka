@@ -110,6 +110,7 @@ var _menu_safe_plugin: Object
 var _menu_safe_last_receipt := ""
 var _command_safe_last_receipt := ""
 var _command_safe_last_snapshot := ""
+var _command_safe_poll_snapshot := ""
 var home_credits_menu: Control
 var home_settings_menu: Control
 var story_chapter_menu: Control
@@ -2758,12 +2759,16 @@ func _poll_menu_safe_area() -> void:
     if raw != _command_safe_last_snapshot:
         _clear_safe_command_receipt()
     if not decoded.is_empty() and apply_safe_menu_viewport_rect(decoded["logical_safe"]):
+        _command_safe_poll_snapshot = raw
         call_deferred("_emit_safe_menu_geometry",raw,get_viewport_rect())
     else:
+        _command_safe_poll_snapshot = ""
         _clear_safe_command_receipt()
 
 func _emit_safe_menu_geometry(raw: String, measured_canvas: Rect2) -> void:
-    _emit_safe_command_geometry(raw,measured_canvas)
+    # A deferred sample from a superseded poll cannot authorize command input.
+    if raw == _command_safe_poll_snapshot:
+        _emit_safe_command_geometry(raw,measured_canvas)
     if not _menu_safe_viewport.has_area() or main_layout.visible or measured_canvas != get_viewport_rect() or _menu_safe_canvas != measured_canvas:
         return
     # A deferred receipt may run after a newer sample or viewport resize.
@@ -2953,6 +2958,7 @@ func _apply_cached_safe_menus() -> bool:
     return found and valid
 
 func clear_safe_menu_viewport_rect() -> void:
+    _command_safe_poll_snapshot = ""
     _clear_safe_command_receipt()
     _menu_safe_viewport = Rect2()
     _menu_safe_canvas = Rect2()

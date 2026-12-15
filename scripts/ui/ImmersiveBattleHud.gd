@@ -786,6 +786,7 @@ func _reflow_safe_parent_rect() -> void:
         var logical: Rect2 = get_viewport_rect()
         if logical != _safe_requested_canvas:
             # Keep provisional geometry separate from measured receipts.
+            _invalidate_3d_safe_geometry()
             _last_safe_signature = ""
             _last_safe_geometry_receipt = ""
             _safe_poll_remaining = 0.0
@@ -798,6 +799,7 @@ func _reflow_safe_parent_rect() -> void:
 
 func clear_safe_viewport_rect() -> void:
     var was_active: bool = _safe_hud_layout
+    _invalidate_3d_safe_geometry()
     _safe_hud_layout = false
     _safe_requested_viewport = Rect2()
     _safe_requested_canvas = Rect2()
