@@ -11,6 +11,9 @@ const Codec = preload("res://scripts/core/SaveCodec.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
 
 const BattleView = preload("res://scripts/ui/Battle3DMapView.gd")
+const Roles = preload("res://scripts/core/UnitRoles.gd")
+const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
+const Models = preload("res://scripts/ui/UnitModels3D.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -59,6 +62,20 @@ func _check_native_presence_and_resolution() -> void:
         assert(Terrain.tactical_art_role(role)==aliases[role])
     assert(Terrain.tactical_art_role("engineer")=="infantry_engineer")
     assert(Terrain.tactical_art_role("fighter")=="fighter")
+    # All 32 playable IDs resolve to an authored factory or a dedicated
+    # naval factory; a new unregistered role must fail this contract.
+    for role in Roles.ORDER+Arsenal.ORDER:
+        assert(Models.supports(Terrain.tactical_art_role(role)) or role in ["corvette","frigate","landing_ship","usv"],role)
+    var alias_units: Array = []
+    for role in ["ifv","artillery","spg","sam"]:
+        alias_units.append(Roles.make_unit(role,0,Vector2i(alias_units.size()+1,2),role))
+    var alias_state: Dictionary = Session.start(alias_units,terrain,0,false,true,false,false,false)
+    var alias_map: Node3D = Terrain.build(alias_state,"",0,false,false,false,false,false,true)
+    assert(alias_map!=null)
+    var alias_stats: Dictionary = alias_map.get_meta("render_stats")["units"]
+    assert(alias_stats["native_models"]==4 and alias_stats["fallback_markers"]==0)
+    assert(alias_stats["apc_lod"]==1 and alias_stats["g11_lod"]==2 and alias_stats["g13_lod8"]==1)
+    alias_map.free()
 
 func _check_biome(value: String,dims: Vector2i,
         fog: bool = false) -> Dictionary:

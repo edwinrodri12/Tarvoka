@@ -2169,7 +2169,26 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 # tactical finish when a premium slot is available.
                 var alias_finish: bool = art_role != role and art_role in ["infantry_urban","infantry_antitank","logistics_mobile","ew_mobile"] and detailed < detail_limit
                 var use_finish: bool = high_quality or alias_finish
-                model = Models.build(art_role,default_art_faction,use_finish,tactical_quality_level(art_role) if high_quality else (8 if alias_finish else 6))
+                # Some approved tactical factories use finish=false as a
+                # selector for the real optimized mesh, NOT as a quality
+                # downgrade. Legacy aliases must enter that same factory.
+                match art_role:
+                    "apc":
+                        model = Models.build("apc",default_art_faction,false,8)
+                        if APCTactical.has_model(model):
+                            apc_lod += 1
+                    "mlrs":
+                        model = Models.build("mlrs",default_art_faction,false,8)
+                        if model!=null and bool(model.get_meta(G11Tactical.FLAG,false)):
+                            g11_lod += 1
+                    "mobile_aa":
+                        model = Models.build("mobile_aa",default_art_faction,true,8 if high_quality else 6)
+                        if model!=null:
+                            g13_visible += 1
+                            if high_quality:
+                                g13_lod8 += 1
+                    _:
+                        model = Models.build(art_role,default_art_faction,use_finish,tactical_quality_level(art_role) if high_quality else (8 if alias_finish else 6))
                 if model != null:
                     if use_finish:
                         detailed += 1
@@ -2221,7 +2240,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
         # Infantry boots are not centered vehicle proxies. Keep their
         # approved geometry and rig, but align the actual sole triangles
         # to this public terrain fan. Fallbacks and water stay unchanged.
-        if role in ["line","engineer"] and bool(model.get_meta("tarvoka_infantry_family_v1",false)) and str(cells[cell].get("kind","unknown")) not in ["water","unknown"]:
+        if role in ["line","engineer","scout","assault","piercer"] and bool(model.get_meta("tarvoka_infantry_family_v1",false)) and str(cells[cell].get("kind","unknown")) not in ["water","unknown"]:
             var ground_center: float=_cell_height(cells[cell])
             var ground_corners: PackedFloat32Array=_corners(cells,cell)
             var sampler: Callable=func(x: float,z: float)->float: return SurfaceSampler.height(ground_center,ground_corners,x,z,CELL*0.5)
@@ -2229,7 +2248,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
             if not contact.is_empty():
                 model.set_meta("tarvoka_infantry_ground_contact",true)
                 model.set_meta("tarvoka_infantry_ground_offset",contact["correction"])
-        if role=="apc" and APCTactical.has_model(model):
+        if APCTactical.has_model(model):
             APCTactical.rebase(model)
         model.set_meta("visual_layer",Domains.layer(unit))
         model.set_meta("cell",cell)
@@ -2526,7 +2545,8 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
                 lod_driver.register(child as Node3D)
                 if high_quality:
                     APCTactical.set_detail(child as Node3D,APCTactical.LOD_NEAR)
-        lod_driver.set_process(not high_quality)
+        if high_quality:
+            lod_driver.process_mode = Node.PROCESS_MODE_DISABLED
         counters["apc_distance_lod"]=not high_quality
     else:
         counters["apc_distance_lod"]=false
@@ -2540,7 +2560,8 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
                 g11_driver.register(child as Node3D)
                 if high_quality:
                     G11Tactical.set_level(child as Node3D,G11Tactical.LOD_NEAR)
-        g11_driver.set_process(not high_quality)
+        if high_quality:
+            g11_driver.process_mode = Node.PROCESS_MODE_DISABLED
         # Visual post-confirmation animation runs on the SAME visible model.
         # No extra units, BattleSession calls or changes to fog filtering.
         var g11_actions: Node=G11ActionsV29.new()

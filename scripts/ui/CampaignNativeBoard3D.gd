@@ -227,11 +227,18 @@ func _update_camera() -> void:
     camera.look_at(focus,Vector3.UP)
 
 func pick_cell(point: Vector2) -> Vector2i:
-    if not is_instance_valid(scene) or holder.size.x <= 0.0 or holder.size.y <= 0.0:
+    if not is_instance_valid(scene) or holder.size.x <= 0.0 or holder.size.y <= 0.0 or preview.size.x <= 0 or preview.size.y <= 0:
         return Vector2i(-1,-1)
     var pixel: Vector2 = point*Vector2(preview.size)/holder.size
     var hit: Dictionary = Picker.cast(cells,camera.project_ray_origin(pixel),camera.project_ray_normal(pixel))
     return hit.get("cell",Vector2i(-1,-1))
+
+func _process(_delta: float) -> void:
+    if not visible or not is_instance_valid(preview):
+        return
+    var cap := Vector2i(1280,800) if _battery_saver else Vector2i(2560,1440)
+    if preview.size.x>cap.x or preview.size.y>cap.y:
+        holder.stretch_shrink = mini(8,holder.stretch_shrink+1)
 
 func _on_input(event: InputEvent) -> void:
     # One mouse stream (Android already synthesizes mouse from touch).
