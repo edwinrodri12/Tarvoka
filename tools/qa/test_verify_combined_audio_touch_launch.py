@@ -2,8 +2,9 @@
 """Adversarial identity checks; no API or device needed."""
 import hashlib
 import tempfile
+import zipfile
 from pathlib import Path
-from verify_combined_audio_touch_launch import APK_NAME, verify_package_receipt, verify_reference_sources, read_hashes
+from verify_combined_audio_touch_launch import APK_NAME, verify_package_receipt, verify_reference_sources, read_hashes, extract_immutable_apk
 
 def manifest(path, rows):
     path.write_text("".join(f"{digest}  {name}\n" for name,digest in rows.items()))
@@ -41,7 +42,21 @@ def run():
         reject(lambda:verify_reference_sources(p,r))
         manifest(r/"main-source.sha256",{**rows,"extra.gd":digest})
         reject(lambda:verify_reference_sources(p,r))
-    print("PASS combined APK and native reference identity: 9 cases")
+        archive=Path(tmp)/"package.zip"
+        target=Path(tmp)/"extract"; target.mkdir()
+        baseline={APK_NAME:b"immutable apk","apk.sha256":f"{digest}  {APK_NAME}\n".encode(),"source-commit.txt":b"a"*40,"source.sha256":b"receipt"}
+        def write(rows):
+            with zipfile.ZipFile(archive,"w") as z:
+                for name,raw in rows.items():
+                    z.writestr(name,raw)
+        write(baseline); extract_immutable_apk(archive,target); verify_package_receipt(target)
+        sidecar=APK_NAME+".idsig"
+        write({**baseline,sidecar:b"\x02\0\0\0valid-sidecar"}); extract_immutable_apk(archive,target); verify_package_receipt(target)
+        assert not (target/sidecar).exists()
+        for additions in ({"unrelated.idsig":b"x"},{sidecar:b"bad"},{sidecar:b"\x01\0\0\0wrong-version"},{"../escape":b"x"}):
+            write({**baseline,**additions}); reject(lambda:extract_immutable_apk(archive,target))
+        write({k:v for k,v in baseline.items() if k!=APK_NAME}); reject(lambda:extract_immutable_apk(archive,target))
+    print("PASS combined APK and native reference identity: 16 cases")
 
 if __name__=="__main__":
     run()

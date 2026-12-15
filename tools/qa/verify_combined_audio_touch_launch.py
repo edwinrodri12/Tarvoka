@@ -50,6 +50,24 @@ def verify_reference_sources(package,reference):
         raise ValueError("native reference differs from APK source manifest")
     print("PASS exact native/APK source hash parity: "+str(len(native))+" files")
 
+def extract_immutable_apk(archive,root):
+    """The V4 sidecar belongs to incremental installation, which QA disables.
+    Whole archive hash is verified before this function; preserve the APK bytes.
+    """
+    expected={APK_NAME,"apk.sha256","source-commit.txt","source.sha256"}
+    sidecar=APK_NAME+".idsig"
+    with zipfile.ZipFile(archive) as z:
+        names=z.namelist()
+        if len(names)!=len(set(names)) or not expected<=set(names)<=expected|{sidecar} or z.testzip() is not None:
+            raise ValueError("unexpected immutable APK archive inventory")
+        if sidecar in names:
+            info=z.getinfo(sidecar)
+            if not 4<info.file_size<=2*1024*1024 or z.read(sidecar)[:4]!=b"\x02\0\0\0":
+                raise ValueError("unexpected Android v4 signature sidecar")
+            print("Archived v4 sidecar SHA256:",hashlib.sha256(z.read(sidecar)).hexdigest(),"(not used for nonincremental install)")
+        for name in sorted(expected):
+            (root/name).write_bytes(z.read(name))
+
 def read_launch(path):
     launch=json.loads(path.read_text())
     assert set(launch)=={"source_commit","apk"}
@@ -78,12 +96,7 @@ def main():
         with archive.open("wb") as f:
             subprocess.run(["gh","api",base+"/artifacts/"+str(row["artifact_id"])+"/zip"],stdout=f,check=True)
         assert hashlib.sha256(archive.read_bytes()).hexdigest()==row["zip_sha256"]
-        with zipfile.ZipFile(archive) as z:
-            names=z.namelist()
-            assert len(names)==len(set(names)) and z.testzip() is None
-            assert all(not PurePosixPath(p).is_absolute() and ".." not in PurePosixPath(p).parts for p in names)
-            assert set(names)=={"TARVOKA-combined-audio-x86_64.apk","apk.sha256","source-commit.txt","source.sha256"}, names
-            z.extractall(root)
+        extract_immutable_apk(archive,root)
         assert (root/"source-commit.txt").read_text().strip()==source
         verify_package_receipt(root)
         if "--verify-reference" in sys.argv:
