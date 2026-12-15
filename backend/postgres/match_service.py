@@ -13,6 +13,7 @@ MAX_TOKEN = 8192
 ROUTE = re.compile(r"/v1/matches/([0-9a-f-]{36})(/orders)?", re.ASCII)
 INVITE_ROUTE = re.compile(r"/v1/invitations/([0-9a-f-]{36})/(join|cancel)", re.ASCII)
 INBOX_ROUTE = re.compile(r"/v1/inbox/(matches|invitations)(?:/after/([0-9a-f-]{36}))?", re.ASCII)
+ROOM_ROUTE = re.compile(r"/v1/rooms(?:/after/([0-9a-f-]{36})|/([0-9a-f-]{36})(?:/(join|cancel))?)?", re.ASCII)
 BEARER = re.compile(r"Bearer ([A-Za-z0-9._~+/=-]+)", re.ASCII | re.IGNORECASE)
 
 
@@ -81,7 +82,7 @@ class MatchService:
     Never use decoded-but-unverified claims or a client-provided actor/ruleset.
     A future TLS HTTP adapter must cap headers/body BEFORE calling handle.
     """
-    def __init__(self, store, engine, authenticate, ruleset, admission=None, invitations=None, inbox=None, directory=None):
+    def __init__(self, store, engine, authenticate, ruleset, admission=None, invitations=None, inbox=None, directory=None, rooms=None):
         if not re.fullmatch(r"[a-z0-9._-]{1,80}", ruleset):
             raise ValueError("ruleset configuration")
         self.store, self.engine, self.authenticate = store, engine, authenticate
@@ -89,6 +90,7 @@ class MatchService:
         self.invitations = invitations
         self.inbox = inbox
         self.directory = directory
+        self.rooms = rooms
         self.admission = admission if admission is not None else Admission()
 
     def handle(self, method, target, authorization, body=b""):
@@ -100,15 +102,22 @@ class MatchService:
         inbox = INBOX_ROUTE.fullmatch(target) if self.inbox is not None else None
         directory = {"/v1/profile": "profile" if method == "GET" else "register",
                      "/v1/players/lookup": "lookup"}.get(target) if self.directory is not None else None
-        if not route and not invitation and not create and not inbox and not directory:
+        room = ROOM_ROUTE.fullmatch(target) if self.rooms is not None else None
+        room_action = None
+        if room:
+            room_action = ("list" if room[1] else (room[3] or "status") if room[2]
+                           else "list" if method == "GET" else "create")
+        if not route and not invitation and not create and not inbox and not directory and not room:
             return failure(404, "not_found")
         try:
             match = canonical_uuid(route[1]) if route else None
             invite = canonical_uuid(invitation[1]) if invitation else None
             after = canonical_uuid(inbox[2]) if inbox and inbox[2] else None
+            room_after = canonical_uuid(room[1]) if room and room[1] else None
+            room_id = canonical_uuid(room[2]) if room and room[2] else None
         except ValueError:
             return failure(404, "not_found")
-        expected_method = "GET" if inbox or directory == "profile" or (route and not route[2]) else "POST"
+        expected_method = "GET" if inbox or directory == "profile" or room_action in ("list","status") or (route and not route[2]) else "POST"
         if method != expected_method:
             return failure(405, "method_not_allowed")
         if type(body) is not bytes or len(body) > MAX_BODY:
@@ -132,7 +141,9 @@ class MatchService:
             if method == "GET":
                 if body:
                     return failure(400, "invalid_request")
-                if directory:
+                if room:
+                    result = self.rooms.list(actor, room_after) if room_action == "list" else self.rooms.act(actor, room_id, "status", {})
+                elif directory:
                     result = self.directory.request(actor, directory, {})
                 elif inbox:
                     result = self.inbox.list(actor, inbox[1], after)
@@ -153,7 +164,9 @@ class MatchService:
                         canonical_order(data["order"])
                 except (ValueError, TypeError, OverflowError, RecursionError):
                     return failure(400, "invalid_request")
-                if directory:
+                if room:
+                    result = self.rooms.create(actor, data) if room_action == "create" else self.rooms.act(actor, room_id, room_action, data)
+                elif directory:
                     result = self.directory.request(actor, directory, data)
                 elif create:
                     result = self.invitations.create(actor, data)
@@ -170,7 +183,8 @@ class MatchService:
                       "request_id_conflict": 409, "ruleset_mismatch": 409,
                       "invalid_transition": 503, "template_unavailable": 404,
                       "invitation_conflict": 409, "invitation_limit": 429,
-                      "handle_taken": 409, "handle_immutable": 409}.get(code, 503)
+                      "handle_taken": 409, "handle_immutable": 409,
+                      "room_conflict": 409, "room_limit": 429}.get(code, 503)
             return status, result
         finally:
             self.admission.slots.release()
