@@ -1363,14 +1363,17 @@ func _gui_input(event: InputEvent) -> void:
             accept_event()
 
 func _tap(point: Vector2) -> void:
+    tap_tactical_cell(screen_cell(point))
+
+# Shared authorized input path for the campaign native 3D camera.
+func tap_tactical_cell(cell: Vector2i) -> void:
     if campaign_locked or _ai_running:
         return
     if ai_enabled and int(state.get("faction", -1)) != 0:
         return
     if int(state.get("winner",-1)) != -1:
         return
-    var cell: Vector2i = screen_cell(point)
-    if cell.x < 0 or cell.y < 0:
+    if not Rules.inside(cell,state.get("terrain",[])):
         return
     if _is_camp_order(pending_order):
         message="Confirma o cancela primero la orden de campamento."

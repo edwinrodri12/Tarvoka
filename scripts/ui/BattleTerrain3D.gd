@@ -1122,7 +1122,7 @@ static func _panel(tool: SurfaceTool, nw: Vector3,ne: Vector3,
     _tri(tool,ne,sw,se,color)
 
 static func _finish(parent: Node3D, label: String,
-        tool: SurfaceTool, count: int, kind: String) -> void:
+        tool: SurfaceTool, count: int, kind: String, high_quality: bool = false) -> void:
     if count == 0:
         return
     tool.generate_normals()
@@ -1130,7 +1130,7 @@ static func _finish(parent: Node3D, label: String,
     mesh.name = label
     mesh.mesh = tool.commit()
     var mat := StandardMaterial3D.new()
-    SurfaceFinish.apply(mat,kind)
+    SurfaceFinish.apply(mat,kind,high_quality)
     mat.cull_mode = BaseMaterial3D.CULL_DISABLED
     mesh.material_override = mat
     parent.add_child(mesh)
@@ -1159,7 +1159,7 @@ static func _shore_color(biome: String) -> Color:
 
 static func _build_chunk(parent: Node3D, data: Dictionary,
         cells: Dictionary,corner_cache: Dictionary,
-        biome: String = Biomes.TEMPERATE) -> Dictionary:
+        biome: String = Biomes.TEMPERATE, high_quality: bool = false) -> Dictionary:
     var ground := SurfaceTool.new()
     var water := SurfaceTool.new()
     var unknown := SurfaceTool.new()
@@ -1274,8 +1274,8 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
     chunk.name = "Sector3D_%d_%d" % [data["origin"].x,data["origin"].y]
     parent.add_child(chunk)
     var ground_style: String = "sand" if biome==Biomes.DESERT else "pavement" if biome==Biomes.URBAN else "soil"
-    _finish(chunk,"SueloVisible",ground,land_count,ground_style)
-    _finish(chunk,"AguaVisible",water,water_count,"water")
+    _finish(chunk,"SueloVisible",ground,land_count,ground_style,high_quality)
+    _finish(chunk,"AguaVisible",water,water_count,"water",high_quality)
     # Unknown terrain stays an opaque, untextured solid dark surface.
     if hidden_count > 0:
         unknown.generate_normals()
@@ -1288,8 +1288,8 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
         mat.cull_mode = BaseMaterial3D.CULL_DISABLED
         mesh.material_override = mat
         chunk.add_child(mesh)
-    _finish(chunk,"CaminosVisibles",road,roads_count,"soil")
-    _finish(chunk,"OrillasVisibles",shore,shores_count,"soil")
+    _finish(chunk,"CaminosVisibles",road,roads_count,"soil",high_quality)
+    _finish(chunk,"OrillasVisibles",shore,shores_count,"soil",high_quality)
     chunk.set_meta("origin",data["origin"])
     chunk.set_meta("tiles",data["tile_count"])
     return {"land":land_count,"water":water_count,"unknown":hidden_count,
@@ -1299,7 +1299,7 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
 # V20b: use one reusable 21-facet layered fir mesh, NOT hundreds of
 # separate trees. Snow is painted directly into the upper branches.
 static func _make_cone_trees(parent: Node3D,cells: Dictionary,
-        biome: String = Biomes.TEMPERATE) -> int:
+        biome: String = Biomes.TEMPERATE, high_quality: bool = false) -> int:
     var positions: Array[Transform3D] = []
     for cell in cells:
         var tile: Dictionary = cells[cell]
@@ -1327,13 +1327,28 @@ static func _make_cone_trees(parent: Node3D,cells: Dictionary,
         Color("#2e7665") if biome==Biomes.COASTAL else Color("#396b4c"))
     var tree_mesh := SurfaceTool.new()
     tree_mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
+    # Same positions, silhouette and one instanced draw. Higher quality
+    # adds closed rounded trunk/branches instead of three open cones.
+    var segments: int = 12 if high_quality else 7
+    if high_quality:
+        var bark := Color("#625344") if biome!=Biomes.DESERT else Color("#8b7551")
+        for seg in range(8):
+            var aa: float = TAU*float(seg)/8.0
+            var bb: float = TAU*float(seg+1)/8.0
+            var a := Vector3(cos(aa)*0.075,-0.42,sin(aa)*0.075)
+            var b := Vector3(cos(bb)*0.075,-0.42,sin(bb)*0.075)
+            var c := Vector3(cos(bb)*0.045,0.32,sin(bb)*0.045)
+            var d := Vector3(cos(aa)*0.045,0.32,sin(aa)*0.045)
+            _panel(tree_mesh,a,b,c,d,bark.darkened(float(seg%3)*0.06))
+            _tri(tree_mesh,b,a,Vector3(0,-0.42,0),bark)
+            _tri(tree_mesh,d,c,Vector3(0,0.32,0),bark)
     for layer in range(3):
         var radius: float = 0.45-float(layer)*0.10
         var low: float = -0.32+float(layer)*0.29
         var tip: Vector3 = Vector3(0,0.63+float(layer)*0.25,0)
-        for seg in range(7):
-            var angle_a: float = TAU*float(seg)/7.0
-            var angle_b: float = TAU*float(seg+1)/7.0
+        for seg in range(segments):
+            var angle_a: float = TAU*float(seg)/float(segments)
+            var angle_b: float = TAU*float(seg+1)/float(segments)
             var a := Vector3(cos(angle_a)*radius,low,sin(angle_a)*radius)
             var b := Vector3(cos(angle_b)*radius,low,sin(angle_b)*radius)
             var top_tint: Color = (
@@ -1342,6 +1357,8 @@ static func _make_cone_trees(parent: Node3D,cells: Dictionary,
             var side: Color = foliage.darkened(0.065*float(seg%3))
             _tri_tinted(tree_mesh,a,b,tip,side,foliage.lightened(0.055),
                 top_tint)
+            if high_quality:
+                _tri(tree_mesh,b,a,Vector3(0,low-0.025,0),foliage.darkened(0.19))
     tree_mesh.generate_normals()
     var mesh: ArrayMesh = tree_mesh.commit()
     var mat := StandardMaterial3D.new()
@@ -1358,6 +1375,7 @@ static func _make_cone_trees(parent: Node3D,cells: Dictionary,
         group.set_instance_transform(i,positions[i])
     var draw := MultiMeshInstance3D.new()
     draw.name = "BosqueInstanciado3D"
+    draw.set_meta("high_quality",high_quality)
     draw.multimesh = group
     parent.add_child(draw)
     if biome == Biomes.WINTER:
@@ -1365,7 +1383,7 @@ static func _make_cone_trees(parent: Node3D,cells: Dictionary,
         cap.top_radius = 0.0
         cap.bottom_radius = 0.14
         cap.height = 0.22
-        cap.radial_segments = 7
+        cap.radial_segments = segments
         var snow_mat := StandardMaterial3D.new()
         snow_mat.albedo_color = Biomes.SNOW
         snow_mat.roughness = 0.99
@@ -1446,7 +1464,7 @@ static func _make_mountain_ridges(parent: Node3D,cells: Dictionary,
     return transforms.size()
 
 static func _make_sites(parent: Node3D,state: Dictionary,
-        cells: Dictionary) -> int:
+        cells: Dictionary, high_quality: bool = false) -> int:
     var sites: Array = []
     var economy: Dictionary = state.get("economy",{})
     for site in economy.get("sites",[]):
@@ -1546,6 +1564,8 @@ static func _make_sites(parent: Node3D,state: Dictionary,
         if str(site["kind"])=="airbase":
             var airfield:Node3D=Airbase3D.build_site(state,site,owner)
             if airfield!=null:
+                if high_quality:
+                    Airbase3D.set_runtime_detail(airfield,Airbase3D.PROFILE_CLOSE)
                 airfield.name="Instalacion3D_airbase_%d_%d" % [
                     cell.x,cell.y]
                 airfield.position=world_at(cell)+Vector3(
@@ -1562,6 +1582,8 @@ static func _make_sites(parent: Node3D,state: Dictionary,
         if str(site["kind"])=="shipyard":
             var port:Node3D=NavalBase3D.build_site(state,site,owner)
             if port!=null:
+                if high_quality:
+                    NavalBase3D.set_runtime_detail(port,NavalBase3D.PROFILE_CLOSE)
                 port.name="Instalacion3D_shipyard_%d_%d" % [
                     cell.x,cell.y]
                 port.position=world_at(cell)+Vector3(
@@ -1577,6 +1599,8 @@ static func _make_sites(parent: Node3D,state: Dictionary,
         if str(site["kind"])=="drone_center":
             var drone_site:Node3D=DroneCenter3D.build_site(state,site,owner)
             if drone_site!=null:
+                if high_quality:
+                    DroneCenter3D.set_runtime_detail(drone_site,DroneCenter3D.CLOSE)
                 drone_site.name="Instalacion3D_drone_center_%d_%d" % [
                     cell.x,cell.y]
                 drone_site.position=world_at(cell)+Vector3(
@@ -1643,7 +1667,7 @@ static func _camp_bounds(root: Node3D) -> AABB:
                 pending.append({"node":child,"frame":frame})
     return bounds
 
-static func _make_camps(parent: Node3D,state: Dictionary,cells: Dictionary,viewer: int) -> int:
+static func _make_camps(parent: Node3D,state: Dictionary,cells: Dictionary,viewer: int, high_quality: bool = false) -> int:
     if not state.get("camps",[]) is Array or state.get("camps",[]).is_empty() or viewer not in [0,1] or not state.get("terrain") is Array:
         return 0
     var public_camps:Array=CampRules.public_entries(state)
@@ -1670,7 +1694,7 @@ static func _make_camps(parent: Node3D,state: Dictionary,cells: Dictionary,viewe
         var faction: int=FactionIdentity.index_for(FactionIdentity.key_for(state,owner))
         var ratio: float=clampf(float(camp["hp"])/float(camp["max_hp"]),0.0,1.0)
         var stage: int=0 if ratio>=0.75 else 1 if ratio>=0.4 else 2
-        var model: Node3D=CampArt.build(kind,faction,8,stage)
+        var model: Node3D=CampArt.build(kind,faction,13 if high_quality else 8,stage)
         if model==null:
             continue
         if not CampArt.pose_deploy(model,1.0):
@@ -1743,15 +1767,49 @@ static func _share_patrol_primitives(model: Node3D,pool: Dictionary) -> Vector2i
             pool[key]=part.mesh
     return Vector2i(instances,reused)
 
+# Visual compatibility for old saves and active family variants. This
+# registry does not alter unit IDs, combat stats or production. Shared family
+# geometry is explicitly marked; distinct variant art is a separate gate.
+# High quality selects the latest native art factory where the existing
+# battle pose/damage rig supports its full LOD13 composition. APC and G11
+# retain their dedicated battle rigs at their maximum near-camera tier.
+# Infantry studio-only replacement sculptures are not silently promoted.
+static func tactical_quality_level(role: String) -> int:
+    match role:
+        "tank", "mlrs": return 10
+        "apc", "line", "scout", "infantry_urban", "infantry_antitank", "infantry_engineer": return 8
+    return 13
+
+static func native_quality_lod(high_quality: bool, used: int, limit: int) -> int:
+    return 13 if high_quality else (8 if used<limit else 6)
+
+static func tactical_art_role(role: String) -> String:
+    match role:
+        "assault": return "infantry_urban"
+        "piercer": return "infantry_antitank"
+        "engineer": return "infantry_engineer"
+        "bulwark": return "tank"
+        "ifv": return "apc"
+        "artillery", "spg": return "mlrs"
+        "sam": return "mobile_aa"
+        "ew": return "ew_mobile"
+        "logistics": return "logistics_mobile"
+    return role
+
 static func _make_units(parent: Node3D,state: Dictionary,
         cells: Dictionary, selected_id: String, viewer: int = 0,
-        share_guard_primitives: bool = true, guard_sculpt: bool = false, guard_grip: bool = false, guard_finish: bool = false, guard_equipment: bool = false, guard_face: bool = false) -> Dictionary:
+        share_guard_primitives: bool = true, guard_sculpt: bool = false, guard_grip: bool = false, guard_finish: bool = false, guard_equipment: bool = false, guard_face: bool = false, high_quality: bool = false) -> Dictionary:
     var visible_count := 0
     var detailed := 0
+    var detail_limit: int = 256 if high_quality else MAX_DETAILED_UNITS
+    var native_models := 0
+    var family_compatibility_models := 0
+    var fallback_markers := 0
     var apc_lod := 0
     var g11_lod := 0
     var g13_visible := 0
     var g13_lod8 := 0
+    var g13_lod13 := 0
     var patrol_visible := 0
     var patrol_lod8 := 0
     var m02_visible := 0
@@ -1806,12 +1864,15 @@ static func _make_units(parent: Node3D,state: Dictionary,
         if not cells.has(cell) or not bool(cells[cell].get("seen",false)):
             continue
         var role: String = str(unit.get("role","line"))
+        var default_art_faction: int = FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
+        if default_art_faction < 0:
+            default_art_faction = faction
         var model: Node3D = null
         if role=="apc":
             # Every visible P06 keeps its authentic 6x6 silhouette even
             # beyond the eight high-detail slots. Six tires are two GPU
             # batches and do not expand into hundreds of individual meshes.
-            model = Models.build("apc",faction,false,8)
+            model = Models.build("apc",default_art_faction,false,8)
             if model!=null:
                 apc_lod+=1
         elif role=="fighter":
@@ -1821,7 +1882,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 FactionIdentity.key_for(state,faction))
             if fighter_faction<0:
                 fighter_faction=faction
-            var fighter_level: int=8 if fighter_lod8<MAX_DETAILED_UNITS else 6
+            var fighter_level: int = native_quality_lod(high_quality,fighter_lod8,detail_limit)
             model=Models.build("fighter",fighter_faction,true,fighter_level)
             if model!=null:
                 fighter_visible+=1
@@ -1837,7 +1898,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
             var art_faction:int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
             if art_faction<0:
                 art_faction=faction
-            var level:int=8 if a03_lod8<MAX_DETAILED_UNITS else 6
+            var level: int = native_quality_lod(high_quality,a03_lod8,detail_limit)
             model=Models.build(role,art_faction,true,level)
             if A03Art.has_model(model):
                 a03_visible+=1
@@ -1854,7 +1915,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
             var art_faction:int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
             if art_faction<0:
                 art_faction=faction
-            var level:int=8 if a04_lod8<MAX_DETAILED_UNITS else 6
+            var level: int = native_quality_lod(high_quality,a04_lod8,detail_limit)
             model=Models.build(role,art_faction,true,level)
             if A04Art.has_model(model):
                 a04_visible+=1
@@ -1870,7 +1931,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
             var bomber_faction: int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
             if bomber_faction<0:
                 bomber_faction=faction
-            var bomber_lod: int=8 if bomber_lod8<MAX_DETAILED_UNITS else 6
+            var bomber_lod: int = native_quality_lod(high_quality,bomber_lod8,detail_limit)
             model=Models.build("bomber",bomber_faction,true,bomber_lod)
             if model!=null:
                 bomber_visible+=1
@@ -1880,12 +1941,13 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 var bomber_hp: int=int(unit.get("hp",0))
                 var bomber_stage: int=0 if bomber_hp>=9 else (1 if bomber_hp>=6 else (2 if bomber_hp>=3 else 3))
                 Models.A08Art.pose(model,"idle",0.0,bomber_stage)
-                Models.A08Art.batch_tactical(model)
+                if bomber_lod<13:
+                    Models.A08Art.batch_tactical(model)
         elif role=="missile_boat":
             var art_faction: int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
             if art_faction<0:
                 art_faction=faction
-            var level: int=8 if m02_lod8<MAX_DETAILED_UNITS else 6
+            var level: int = native_quality_lod(high_quality,m02_lod8,detail_limit)
             model=Models.build(role,art_faction,true,level)
             if M02Art.has_model(model):
                 m02_visible+=1
@@ -1904,7 +1966,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
             var art_faction: int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
             if art_faction<0:
                 art_faction=faction
-            var level: int=8 if m06_lod8<MAX_DETAILED_UNITS else 6
+            var level: int = native_quality_lod(high_quality,m06_lod8,detail_limit)
             model=Models.build(role,art_faction,true,level)
             if M06Art.has_model(model):
                 m06_visible+=1
@@ -1924,7 +1986,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
             var transport_faction:int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
             if transport_faction<0:
                 transport_faction=faction
-            var transport_level:int=8 if transport_lod8<MAX_DETAILED_UNITS else 6
+            var transport_level: int = native_quality_lod(high_quality,transport_lod8,detail_limit)
             model=Models.build("transport_heli",transport_faction,true,transport_level)
             if model!=null:
                 transport_visible+=1
@@ -1938,13 +2000,14 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 var transport_hp:int=int(unit.get("hp",0))
                 var transport_stage:int=0 if transport_hp>=7 else (1 if transport_hp>=5 else (2 if transport_hp>=3 else 3))
                 Models.A06Transport.pose(model,"idle",0.0,transport_stage)
-                transport_batches+=A06Batch.apply(model)
+                if transport_level<13:
+                    transport_batches+=A06Batch.apply(model)
         elif role=="patrol":
             var patrol_faction: int = FactionIdentity.index_for(
                 FactionIdentity.key_for(state,faction))
             if patrol_faction < 0:
                 patrol_faction = faction
-            var patrol_level: int = 8 if patrol_lod8 < MAX_DETAILED_UNITS else 6
+            var patrol_level: int = native_quality_lod(high_quality,patrol_lod8,detail_limit)
             model = Models.build("patrol",patrol_faction,true,patrol_level)
             if model != null:
                 patrol_visible += 1
@@ -1965,7 +2028,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
             var visual_faction: int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
             if visual_faction<0:
                 visual_faction=faction
-            var level: int=8 if corvette_lod8<MAX_DETAILED_UNITS else 6
+            var level: int = native_quality_lod(high_quality,corvette_lod8,detail_limit)
             model=CorvetteArt.build(visual_faction,level)
             if model!=null:
                 corvette_visible+=1
@@ -1987,7 +2050,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
             var drone_faction:int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
             if drone_faction<0:
                 drone_faction=faction
-            var drone_level:int=8 if usv_lod8<MAX_DETAILED_UNITS else 6
+            var drone_level: int = native_quality_lod(high_quality,usv_lod8,detail_limit)
             model=SurfaceDroneArt.build(drone_faction,drone_level)
             if model!=null:
                 usv_visible+=1
@@ -2011,7 +2074,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
             var frigate_faction:int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
             if frigate_faction<0:
                 frigate_faction=faction
-            var frigate_level:int=8 if frigate_lod8<MAX_DETAILED_UNITS else 6
+            var frigate_level: int = native_quality_lod(high_quality,frigate_lod8,detail_limit)
             model=FrigateArt.build(frigate_faction,frigate_level)
             if model!=null:
                 frigate_visible+=1
@@ -2030,7 +2093,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 FactionIdentity.key_for(state,faction))
             if landing_faction<0:
                 landing_faction=faction
-            var landing_level: int=8 if landing_lod8<MAX_DETAILED_UNITS else 6
+            var landing_level: int = native_quality_lod(high_quality,landing_lod8,detail_limit)
             model=LandingArt.build(landing_faction,landing_level)
             if model!=null:
                 landing_visible+=1
@@ -2054,7 +2117,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 art_faction = faction
             # Eight premium Android LOD8 models per battle; further G13s
             # retain their authentic four-wheel LOD6 chassis.
-            var g13_level: int = 8 if g13_lod8 < MAX_DETAILED_UNITS else 6
+            var g13_level: int = native_quality_lod(high_quality,g13_lod8,detail_limit)
             model = Models.build(role,art_faction,true,g13_level)
             if model != null:
                 model.set_meta("tarvoka_g13_game_role","mobile_aa")
@@ -2062,14 +2125,16 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 g13_visible += 1
                 if g13_level == 8:
                     g13_lod8 += 1
+                elif g13_level == 13:
+                    g13_lod13 += 1
         elif role=="mlrs":
             # V25: the actual 3D battle camera must use the corrected V24
             # rounded tracks rather than a legacy G11 LOD6 box silhouette.
             # One logical unit, no hero art and never a gameplay mutation.
-            model = Models.build("mlrs",faction,false,8)
+            model = Models.build("mlrs",default_art_faction,false,8)
             if model!=null and bool(model.get_meta(G11Tactical.FLAG,false)):
                 g11_lod+=1
-        elif role=="engineer" and detailed < MAX_DETAILED_UNITS:
+        elif role=="engineer":
             # The playable G05 role is `engineer`; its approved 3D identity
             # in the shared art roster is `infantry_engineer`. The map
             # previously drew an anonymous fallback disc because Models
@@ -2080,12 +2145,14 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 FactionIdentity.key_for(state,faction))
             if engineer_faction<0:
                 engineer_faction=faction
-            model=Models.build("infantry_engineer",engineer_faction,true,8)
+            var engineer_level: int = 8 if high_quality or detailed < detail_limit else 6
+            model=Models.build("infantry_engineer",engineer_faction,true,engineer_level)
             if model!=null:
                 model.set_meta("tarvoka_engineer_game_role","engineer")
                 model.set_meta("tarvoka_engineer_visual_faction",engineer_faction)
-                detailed+=1
-        elif detailed < MAX_DETAILED_UNITS and Models.supports(role):
+                if engineer_level == 8:
+                    detailed+=1
+        elif Models.supports(role) and detailed < detail_limit:
             if role=="line" and guard_sculpt:
                 var guard_faction: int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
                 if guard_faction<0:
@@ -2110,7 +2177,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
                         var array_result: Dictionary=GuardLod8Review.share_arrays(model,guard_arrays)
                         guard_array_selected+=int(array_result.get("selected",0))
             if model==null:
-                model = Models.build(role,faction,false,6)
+                model = Models.build(role,default_art_faction,high_quality, tactical_quality_level(role) if high_quality else 6)
             if model != null:
                 detailed += 1
                 # Only the basic Guard tactical factory: V1 default or explicit V2.
@@ -2120,8 +2187,47 @@ static func _make_units(parent: Node3D,state: Dictionary,
                     var guard_shared: Vector2i=_share_patrol_primitives(model,guard_primitives)
                     guard_primitive_instances+=guard_shared.x
                     guard_primitive_reused+=guard_shared.y
+        # The detail limit is not a limit on native unit presence. Existing
+        # logical/legacy roles also resolve to their authored art families.
         if model == null:
+            var art_role: String = tactical_art_role(role)
+            if Models.supports(art_role):
+                # Named G15/G16 and infantry art aliases use their approved
+                # tactical finish when a premium slot is available.
+                var alias_finish: bool = art_role != role and art_role in ["infantry_urban","infantry_antitank","logistics_mobile","ew_mobile"] and detailed < detail_limit
+                var use_finish: bool = high_quality or alias_finish
+                # Some approved tactical factories use finish=false as a
+                # selector for the real optimized mesh, NOT as a quality
+                # downgrade. Legacy aliases must enter that same factory.
+                match art_role:
+                    "apc":
+                        model = Models.build("apc",default_art_faction,false,8)
+                        if APCTactical.has_model(model):
+                            apc_lod += 1
+                    "mlrs":
+                        model = Models.build("mlrs",default_art_faction,false,8)
+                        if model!=null and bool(model.get_meta(G11Tactical.FLAG,false)):
+                            g11_lod += 1
+                    "mobile_aa":
+                        model = Models.build("mobile_aa",default_art_faction,true,13 if high_quality else 6)
+                        if model!=null:
+                            model.set_meta("tarvoka_g13_game_role","mobile_aa")
+                            model.set_meta("tarvoka_g13_visual_faction",default_art_faction)
+                            g13_visible += 1
+                            if high_quality:
+                                g13_lod13 += 1
+                    _:
+                        model = Models.build(art_role,default_art_faction,use_finish,tactical_quality_level(art_role) if high_quality else (8 if alias_finish else 6))
+                if model != null:
+                    if use_finish:
+                        detailed += 1
+                    if art_role != role:
+                        model.set_meta("tarvoka_visual_family_compatibility",art_role)
+                        family_compatibility_models += 1
+        if model == null:
+            fallback_markers += 1
             model = Node3D.new()
+            model.set_meta("tarvoka_missing_native_model",true)
             var disc := MeshInstance3D.new()
             var disk := CylinderMesh.new()
             disk.top_radius = 0.42
@@ -2133,6 +2239,10 @@ static func _make_units(parent: Node3D,state: Dictionary,
             disk.material = mat
             disc.mesh = disk
             model.add_child(disc)
+        if not bool(model.get_meta("tarvoka_missing_native_model",false)):
+            native_models += 1
+        model.set_meta("tarvoka_logical_role",role)
+        model.set_meta("tarvoka_high_quality_requested",high_quality)
         model.name = "Unidad3D_%s" % str(unit["id"])
         # Distinct layers may share exactly one logical grid coordinate.
         # Air models must be visibly ABOVE ground/naval models rather than
@@ -2160,7 +2270,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
         # Infantry boots are not centered vehicle proxies. Keep their
         # approved geometry and rig, but align the actual sole triangles
         # to this public terrain fan. Fallbacks and water stay unchanged.
-        if role in ["line","engineer"] and bool(model.get_meta("tarvoka_infantry_family_v1",false)) and str(cells[cell].get("kind","unknown")) not in ["water","unknown"]:
+        if role in ["line","engineer","scout","assault","piercer"] and bool(model.get_meta("tarvoka_infantry_family_v1",false)) and str(cells[cell].get("kind","unknown")) not in ["water","unknown"]:
             var ground_center: float=_cell_height(cells[cell])
             var ground_corners: PackedFloat32Array=_corners(cells,cell)
             var sampler: Callable=func(x: float,z: float)->float: return SurfaceSampler.height(ground_center,ground_corners,x,z,CELL*0.5)
@@ -2168,7 +2278,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
             if not contact.is_empty():
                 model.set_meta("tarvoka_infantry_ground_contact",true)
                 model.set_meta("tarvoka_infantry_ground_offset",contact["correction"])
-        if role=="apc" and APCTactical.has_model(model):
+        if APCTactical.has_model(model):
             APCTactical.rebase(model)
         model.set_meta("visual_layer",Domains.layer(unit))
         model.set_meta("cell",cell)
@@ -2177,8 +2287,10 @@ static func _make_units(parent: Node3D,state: Dictionary,
         parent.add_child(model)
         visible_count += 1
     return {"visible":visible_count,"detailed":detailed,
+        "native_models":native_models,"family_compatibility_models":family_compatibility_models,
+        "fallback_markers":fallback_markers,
         "apc_lod":apc_lod,"g11_lod":g11_lod,
-        "g13_visible":g13_visible,"g13_lod8":g13_lod8,
+        "g13_visible":g13_visible,"g13_lod8":g13_lod8,"g13_lod13":g13_lod13,
         "patrol_visible":patrol_visible,"patrol_lod8":patrol_lod8,
         "m02_visible":m02_visible,"m02_lod8":m02_lod8,
         "m06_visible":m06_visible,"m06_lod8":m06_lod8,
@@ -2289,7 +2401,7 @@ static func weather_geometry(cells: Dictionary,biome: String = Biomes.TEMPERATE)
 
 # Ground-level decoration, never new tactical sites or collision. One
 # batch for dunes/ripple crests or street paving, visible tiles only.
-static func _make_new_biome_details(parent: Node3D,cells: Dictionary,biome: String) -> int:
+static func _make_new_biome_details(parent: Node3D,cells: Dictionary,biome: String, high_quality: bool = false) -> int:
     if biome not in [Biomes.DESERT,Biomes.URBAN]:
         return 0
     var tool := SurfaceTool.new()
@@ -2317,7 +2429,7 @@ static func _make_new_biome_details(parent: Node3D,cells: Dictionary,biome: Stri
             var concrete: Color = Biomes.tile_color("plain",cell.x,cell.y,biome).lightened(0.12)
             _panel(tool,points[0],points[1],points[2],points[3],concrete)
         count += 1
-    _finish(parent,"DunasArena3D" if biome==Biomes.DESERT else "PavimentoUrbano3D",tool,count,"sand" if biome==Biomes.DESERT else "pavement")
+    _finish(parent,"DunasArena3D" if biome==Biomes.DESERT else "PavimentoUrbano3D",tool,count,"sand" if biome==Biomes.DESERT else "pavement",high_quality)
     return count
 
 # A final M07 defeat may leave no living landing ships. Attach a
@@ -2334,7 +2446,7 @@ static func ensure_landing_actions(scene: Node3D) -> LandingActions:
     scene.add_child(actions)
     return actions
 
-static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, guard_sculpt: bool = false, guard_grip: bool = false, guard_finish: bool = false, guard_equipment: bool = false, guard_face: bool = false) -> Node3D:
+static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, guard_sculpt: bool = false, guard_grip: bool = false, guard_finish: bool = false, guard_equipment: bool = false, guard_face: bool = false, high_quality: bool = false, public_sight: Dictionary = {}) -> Node3D:
     var biome: String = Biomes.from_state(state)
     var terrain: Array = state.get("terrain",[])
     if not Rules.valid_terrain(terrain):
@@ -2343,9 +2455,17 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
     scene.name = "MapaTactico3DReal"
     var dims: Vector2i = Rules.map_size(terrain)
     # Match the existing classic/isometric terminal review, without changing fog in the save.
-    var use_fog: bool = ReviewVisibility.fog_active(state)
-    var explored: Dictionary = Visibility.explored_cells(state,viewer) if use_fog else {}
-    var visible: Dictionary = Visibility.visible_cells(state,viewer) if use_fog else {}
+    var use_fog: bool = not public_sight.is_empty() or ReviewVisibility.fog_active(state)
+    var explored: Dictionary = {}
+    var visible: Dictionary = {}
+    # Campaign controllers supply already-authorized public sight. Never
+    # reconstruct it from masked terrain or reintroduce an unseen unit.
+    if not public_sight.is_empty():
+        explored = public_sight.get("explored",{})
+        visible = public_sight.get("visible",{})
+    elif use_fog:
+        explored = Visibility.explored_cells(state,viewer)
+        visible = Visibility.visible_cells(state,viewer)
     var cells: Dictionary = {}
     var chunks: Array[Dictionary] = []
     for y in range(0,dims.y,Adapter.CHUNK_SIDE):
@@ -2365,14 +2485,14 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
     # tiles and across 8x8 sectors. Cache only for this render build.
     var corner_cache: Dictionary = {}
     for chunk in chunks:
-        var stats: Dictionary = _build_chunk(scene,chunk,cells,corner_cache,biome)
+        var stats: Dictionary = _build_chunk(scene,chunk,cells,corner_cache,biome,high_quality)
         for key in counters:
             counters[key] = int(counters[key])+int(stats[key])
-    counters["trees"] = _make_cone_trees(scene,cells,biome)
+    counters["trees"] = _make_cone_trees(scene,cells,biome,high_quality)
     counters["mountain_ridges"] = _make_mountain_ridges(scene,cells,biome)
-    counters["biome_detail_tiles"] = _make_new_biome_details(scene,cells,biome)
-    counters["sites"] = _make_sites(scene,state,cells)
-    counters["camps"] = _make_camps(scene,state,cells,viewer)
+    counters["biome_detail_tiles"] = _make_new_biome_details(scene,cells,biome,high_quality)
+    counters["sites"] = _make_sites(scene,state,cells,high_quality)
+    counters["camps"] = _make_camps(scene,state,cells,viewer,high_quality)
     # Automatic workshop LOD runs only on already instantiated public sites,
     # at 4 Hz, and never changes a tile/root or any gameplay object.
     var workshop_lod:Node=ArmoredWorkshopLOD.new()
@@ -2382,7 +2502,7 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
         if placed is Node3D and ArmoredWorkshop.supports_site_kind(str(placed.get_meta("site_kind",""))):
             if workshop_lod.register(placed as Node3D):
                 workshop_count+=1
-    if workshop_count>0:
+    if workshop_count>0 and not high_quality:
         scene.add_child(workshop_lod)
     else:
         workshop_lod.free()
@@ -2397,7 +2517,7 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
                 "site_kind",""))=="airbase":
             if airbase_lod.register(placed as Node3D):
                 airbase_count+=1
-    if airbase_count>0:
+    if airbase_count>0 and not high_quality:
         scene.add_child(airbase_lod)
     else:
         airbase_lod.free()
@@ -2410,7 +2530,7 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
                 "site_kind",""))=="shipyard":
             if naval_lod.register(placed as Node3D):
                 naval_count+=1
-    if naval_count>0:
+    if naval_count>0 and not high_quality:
         scene.add_child(naval_lod)
     else:
         naval_lod.free()
@@ -2423,12 +2543,14 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
                 "site_kind",""))=="drone_center":
             if drone_lod.register(placed as Node3D):
                 drone_count+=1
-    if drone_count>0:
+    if drone_count>0 and not high_quality:
         scene.add_child(drone_lod)
     else:
         drone_lod.free()
     counters["drone_center_lod_models"]=drone_count
-    counters["units"] = _make_units(scene,state,cells,selected_id,viewer,true,guard_sculpt,guard_grip,guard_finish,guard_equipment,guard_face)
+    counters["units"] = _make_units(scene,state,cells,selected_id,viewer,true,guard_sculpt,guard_grip,guard_finish,guard_equipment,guard_face,high_quality)
+    counters["high_quality"] = high_quality
+    counters["terrain_texture_pixels"] = SurfaceFinish.HIGH_TILE_SIZE if high_quality else SurfaceFinish.TILE_SIZE
     # Android-safe, 4 Hz dynamic LOD: only cities already visible to the
     # public viewer are registered. Model roots and selection cells persist.
     var city_lod: Node=CityDistance.new()
@@ -2438,12 +2560,12 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
         if placed is Node3D and str(placed.get_meta("site_kind",""))=="city":
             city_lod.register(placed as Node3D)
             city_count+=1
-    if city_count>0:
+    if city_count>0 and not high_quality:
         scene.add_child(city_lod)
     else:
         city_lod.free()
     counters["city_lod_models"]=city_count
-    counters["city_dynamic_lod"]=city_count>0
+    counters["city_dynamic_lod"]=city_count>0 and not high_quality
     # Camera-based LOD runs at 4 Hz AFTER the scene enters the viewport.
     # Headless battle/test scenes without a camera keep their stable V8 mesh.
     if int(counters["units"].get("apc_lod",0))>0:
@@ -2454,7 +2576,11 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
             if child is Node3D and bool(child.get_meta(
                     "tarvoka_apc_tactical_lod_v8",false)):
                 lod_driver.register(child as Node3D)
-        counters["apc_distance_lod"]=true
+                if high_quality:
+                    APCTactical.set_detail(child as Node3D,APCTactical.LOD_NEAR)
+        if high_quality:
+            lod_driver.process_mode = Node.PROCESS_MODE_DISABLED
+        counters["apc_distance_lod"]=not high_quality
     else:
         counters["apc_distance_lod"]=false
     if int(counters["units"].get("g11_lod",0))>0:
@@ -2464,14 +2590,18 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
         for child in scene.get_children():
             if child is Node3D and bool(child.get_meta(
                     G11Tactical.FLAG,false)):
+                if high_quality:
+                    G11Tactical.set_level(child as Node3D,G11Tactical.LOD_NEAR)
                 g11_driver.register(child as Node3D)
+        if high_quality:
+            g11_driver.process_mode = Node.PROCESS_MODE_DISABLED
         # Visual post-confirmation animation runs on the SAME visible model.
         # No extra units, BattleSession calls or changes to fog filtering.
         var g11_actions: Node=G11ActionsV29.new()
         g11_actions.name="G11V29_AccionesBatalla"
         scene.add_child(g11_actions)
         counters["g11_v29_visual_actions"]=true
-        counters["g11_camera_lod"]=true
+        counters["g11_camera_lod"]=not high_quality
     else:
         counters["g11_camera_lod"]=false
         counters["g11_v29_visual_actions"]=false

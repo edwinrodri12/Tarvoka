@@ -7,6 +7,28 @@ func set_escort_group(id: String) -> void:
     escort_group = id
     queue_redraw()
 
+func _native_configuration() -> Dictionary:
+    var labels: Dictionary = {}
+    for cell in view.get("obstructions",[]):
+        _append_label(labels,cell,"OBSTRUCCIÓN")
+    for id in view.get("sites",{}):
+        var held: bool = bool(view.get("held",{}).get(id,false))
+        _append_label(labels,view["sites"][id],str(id).to_upper()+(" ✓" if held else ""))
+    _append_label(labels,view["exit"],"SALIDA")
+    for group in view.get("groups",[]):
+        if not group["arrived"]:
+            _append_label(labels,group["pos"],"CIVILES "+str(group["id"]).right(1)+(" · ESCOLTA" if group["id"]==escort_group else ""))
+    # Rival contacts were anonymous in the original C05 UI.
+    var field: Dictionary = view["field"].duplicate(true)
+    var allies: Array = []
+    for unit in field["units"]:
+        if unit["faction"]==0:
+            allies.append(unit)
+        elif unit["hp"]>0:
+            _append_label(labels,unit["pos"],"?")
+    field["units"] = allies
+    return {"labels":labels,"faction":2,"field":field}
+
 func _draw() -> void:
     draw_rect(Rect2(Vector2.ZERO,size),Chrome.BACKGROUND)
     if view.is_empty():

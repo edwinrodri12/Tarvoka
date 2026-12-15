@@ -4,7 +4,7 @@ extends SceneTree
 const Codec = preload("res://scripts/core/SaveCodec.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
 const SaveStore = preload("res://scripts/core/SaveStore.gd")
-const Iso = preload("res://scripts/ui/IsoProjection.gd")
+const Terrain = preload("res://scripts/ui/BattleTerrain3D.gd")
 const Profile = preload("res://tests/helpers/ExternalQaProfile.gd")
 const AUTO = "user://tarvoka_autosave_v1.json"
 const MANUAL = "user://tarvoka_battle_v1.json"
@@ -44,17 +44,29 @@ func _button(button: Button) -> Array:
     return _normalized(bounds.get_center())
 
 func _touch(screen: Control, cell: Vector2i) -> Array:
-    var board: Control = screen.board
-    assert(board.iso_enabled and board.is_visible_in_tree())
-    var point: Vector2 = Iso.center(cell,board.size,board.iso_zoom,board.iso_pan,board.map_dimensions())
-    assert(board.screen_cell(point)==cell)
-    var normalized: Array = _normalized(board.get_global_transform_with_canvas()*point)
+    var view: Control = screen.battle_3d_view
+    assert(view.visible and view._live_board == screen.board)
+    assert(view._cells.has(cell))
+    # Project the actual public terrain surface through the native camera,
+    # not the legacy 2D diamond. Invert the viewport-to-holder conversion.
+    var world: Vector3 = Terrain.world_at(cell)+Vector3.UP*Terrain.height_at(view._cells,cell)
+    var pixel: Vector2 = view.camera.unproject_position(world)
+    var point: Vector2 = pixel*view.holder.size/Vector2(view.preview.size)
+    assert(Rect2(Vector2.ZERO,view.holder.size).has_point(point))
+    assert(view.pick_from_preview(point)==cell)
+    var global_point: Vector2 = view.holder.get_global_transform_with_canvas()*point
+    # A visually overlaid control must not be mistaken for a map hit.
+    var hud: Control = view.immersive_hud
+    for overlay in [hud.top_bar,hud.radar_panel,hud.camera_buttons,hud.unit_panel,
+            hud.order_panel,hud.end_turn_button,hud.supply_button,view._three_d_shortcuts]:
+        assert(not overlay.is_visible_in_tree() or not overlay.get_global_rect().has_point(global_point),"3D target obscured by HUD: "+str(cell))
+    var normalized: Array = _normalized(global_point)
     for pressed in [true,false]:
         var event := InputEventScreenTouch.new()
         event.index=0
         event.position=point
         event.pressed=pressed
-        board._gui_input(event)
+        view._on_viewport_input(event)
     return normalized
 
 func _unit(state: Dictionary, id: String) -> Dictionary:
@@ -91,11 +103,13 @@ func _assert_save(screen: Control, expected: Dictionary, raw: String) -> void:
 func _pending(screen: Control, id: String, dest: Vector2i) -> void:
     assert(screen.board.selected_id==id)
     assert(screen.board.pending_order=={"unit_id":id,"cell":dest,"kind":"move","target_id":""})
-    assert(screen.immersive_battle_hud.order_panel.is_visible_in_tree())
+    assert(screen.battle_3d_view.immersive_hud.order_panel.is_visible_in_tree())
 
 func _setup(scene: PackedScene) -> Control:
     var screen: Control = scene.instantiate()
     root.add_child(screen)
+    screen._default_live_3d = true
+    screen._default_high_quality_3d = true
     screen._set_compact_hud(true)
     screen.board.set_isometric(true)
     screen.board.set_ai_detailed(false)
@@ -103,7 +117,7 @@ func _setup(scene: PackedScene) -> Control:
     return screen
 
 func _run() -> void:
-    create_timer(45.0).timeout.connect(_watchdog)
+    create_timer(90.0).timeout.connect(_watchdog)
     _stage("profile")
     assert(Profile.begin([AUTO,MANUAL,PREFS]))
     var target: String = OS.get_environment("TARVOKA_PENDING_REFERENCE")
@@ -121,8 +135,8 @@ func _run() -> void:
     screen.home_menu.primary_buttons["Continuar"].pressed.emit()
     await _settle()
     _stage("first-turn")
-    points["end_initial"]=_button(screen.immersive_battle_hud.end_turn_button)
-    screen.immersive_battle_hud.end_turn_button.pressed.emit()
+    points["end_initial"]=_button(screen.battle_3d_view.immersive_hud.end_turn_button)
+    screen.battle_3d_view.immersive_hud.end_turn_button.pressed.emit()
     await _settle()
     var baseline: Dictionary=_snapshot(screen)
     var baseline_bytes: String=FileAccess.get_file_as_string(AUTO)
@@ -139,8 +153,8 @@ func _run() -> void:
     _pending(screen,"A",AD)
     _assert_save(screen,baseline,baseline_bytes)
     _stage("cancel-a")
-    points["cancel_a"]=_button(screen.immersive_battle_hud.order_cancel)
-    screen.immersive_battle_hud.order_cancel.pressed.emit()
+    points["cancel_a"]=_button(screen.battle_3d_view.immersive_hud.order_cancel)
+    screen.battle_3d_view.immersive_hud.order_cancel.pressed.emit()
     await _settle()
     assert(screen.board.selected_id=="A" and screen.board.pending_order.is_empty())
     _assert_save(screen,baseline,baseline_bytes)
@@ -208,7 +222,7 @@ func _run() -> void:
     _stage("receipt")
     var file := FileAccess.open(target,FileAccess.WRITE)
     assert(file!=null)
-    file.store_string(JSON.stringify({"schema":1,"canvas":[1520,720],"physical":[2280,1080],
+    file.store_string(JSON.stringify({"schema":1,"battle_view":"3d","canvas":[1520,720],"physical":[2280,1080],
         "points":points,"baseline":baseline,"after_a":after_a,"after_b":after_b}))
     file.close()
     screen.queue_free()

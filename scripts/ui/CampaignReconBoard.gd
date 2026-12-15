@@ -4,6 +4,10 @@ class_name TarvokaReconBoard
 signal cell_pressed(cell: Vector2i)
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
+const NativeBoard = preload("res://scripts/ui/CampaignNativeBoard3D.gd")
+const NativeBiome = preload("res://scripts/ui/WinterBattleBiome.gd")
+var native_board: Control
+var use_native_3d := OS.has_feature("mobile")
 var view: Dictionary = {}
 var selected := ""
 var pending := Vector2i(-1,-1)
@@ -14,6 +18,13 @@ func _ready() -> void:
     mouse_filter = Control.MOUSE_FILTER_STOP
     custom_minimum_size = Vector2(300,240)
     resized.connect(queue_redraw)
+    native_board = NativeBoard.new()
+    add_child(native_board)
+    native_board.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    native_board.cell_pressed.connect(func(cell: Vector2i):
+        if interactive:
+            cell_pressed.emit(cell))
+    native_board.hide()
 
 func set_snapshot(snapshot: Dictionary, unit_id: String, target: Vector2i,
         legal: Dictionary, enabled: bool) -> void:
@@ -23,6 +34,40 @@ func set_snapshot(snapshot: Dictionary, unit_id: String, target: Vector2i,
     reachable = legal.duplicate()
     interactive = enabled
     queue_redraw()
+    _sync_native()
+
+func toggle_native_view() -> void:
+    use_native_3d = not use_native_3d
+    _sync_native()
+
+func _append_label(labels: Dictionary, cell: Vector2i, value: String) -> void:
+    if labels.has(cell):
+        labels[cell] = str(labels[cell])+" · "+value
+    else:
+        labels[cell] = value
+
+func _native_configuration() -> Dictionary:
+    var labels: Dictionary = {}
+    for id in view.get("repeaters",{}):
+        _append_label(labels,view["repeaters"][id],str(id)+(" ✓" if id in view.get("confirmed",[]) else ""))
+    if view.has("extraction"):
+        _append_label(labels,view["extraction"],"EXTRACCIÓN")
+    for contact in view.get("neutral",[]):
+        _append_label(labels,contact["pos"],"CONTACTO NEUTRAL")
+    return {"labels":labels,"faction":7}
+
+func _sync_native() -> void:
+    if native_board == null:
+        return
+    if not use_native_3d or view.is_empty():
+        native_board.hide_board()
+        return
+    var config: Dictionary = _native_configuration()
+    var field: Dictionary = config.get("field",view.get("field",{})).duplicate(true)
+    field[NativeBiome.FIELD] = config.get("biome",NativeBiome.TEMPERATE)
+    var sight: Dictionary = NativeBoard.public_sight(view) if view.has("visible") or view.has("explored") else {}
+    native_board.sync_board(field,selected,pending,reachable,config.get("attacks",{}),
+        config.get("labels",{}),interactive,int(config.get("faction",0)),sight)
 
 func _tile_size() -> float:
     return maxf(1.0,floorf(minf((size.x-16.0)/10.0,(size.y-16.0)/8.0)))

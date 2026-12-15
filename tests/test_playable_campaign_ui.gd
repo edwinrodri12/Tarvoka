@@ -45,6 +45,18 @@ func _test() -> void:
     assert(screen.dialogue_label.text.contains("PACTO ESCARLATA"))
     assert(Store.load(CAMPAIGN_TEST) == screen.mission)
     var original_c01: String = FileAccess.get_file_as_string(CAMPAIGN_TEST)
+    screen.use_native_3d = true
+    screen._sync_native()
+    await process_frame
+    assert(screen.native_board.visible and screen.native_board.scene != null)
+    assert(screen.native_board.scene.get_meta("render_stats")["units"]["fallback_markers"] == 0)
+    var before_native: Dictionary = screen.board.state.duplicate(true)
+    screen.native_board.cell_pressed.emit(Vector2i(1,2))
+    assert(screen.board.state == before_native)
+    assert(FileAccess.get_file_as_string(CAMPAIGN_TEST) == original_c01)
+    screen.use_native_3d = false
+    screen._sync_native()
+    assert(not screen.native_board.visible)
     for invalid in ["user://tarvoka_campaign_c02_test_isolation.json",
             "user://tarvoka_campaign_c03_test_isolation.json",
             "user://tarvoka_campaign_c04_test_isolation.json",

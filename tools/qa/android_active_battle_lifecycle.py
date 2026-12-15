@@ -196,6 +196,7 @@ def await_frame(out, stage, expected_pid, reference=None, changed=False):
 def load_reference(path):
     ref = json.loads(path.read_text())
     require(ref["schema"] == 1 and ref["canvas"] == [1520, 720] and ref["physical"] == [2280, 1080], "Reference geometry mismatch")
+    require(ref.get("battle_view","2d") in ("2d","3d"), "Unknown reference battle view")
     require(set(ref["points"]) == POINTS, "Missing reference touch controls")
     for name, point in ref["points"].items():
         require(isinstance(point, list) and len(point) == 2 and
@@ -204,6 +205,14 @@ def load_reference(path):
     require(all(s["version"] == 1 and s["faction"] == 0 and s["winner"] == -1 and s["units"] for s in states)
             and all(a != b for a,b in zip(states, states[1:])), "No distinct legal reference states")
     return ref
+
+
+def physical_touch(ref, name):
+    """Use the measured 3D HUD geometry. Preserve old archived 2D receipts."""
+    if ref.get("battle_view","2d") == "2d" and name == "menu_after_first":
+        return ANDROID_2D_MENU
+    x,y = ref["points"][name]
+    return round(2280*x), round(1080*y)
 
 
 def run(apk, reference, out, network_mode="normal"):
@@ -255,9 +264,9 @@ def run(apk, reference, out, network_mode="normal"):
             network.check("before-tap-" + name)
             focus(expected, out / f"focus-tap-{name}-before.json")
             x,y = ref["points"][name]
-            physical = ANDROID_2D_MENU if name == "menu_after_first" else (round(2280*x), round(1080*y))
-            # Desktop has an extra camera mode control. The archived real
-            # Android 2D HUD shows menu as the rightmost top button.
+            physical = physical_touch(ref, name)
+            # New references measure the actual 3D HUD, including its 2D
+            # exit button; legacy receipts keep the original override.
             (out / (name + "-before-tap.png")).write_bytes(adb("exec-out", "screencap", "-p"))
             (out / (name + "-tap.json")).write_text(json.dumps({"control": name,
                 "desktop_normalized": [x,y], "physical": list(physical), "pid": expected}))
