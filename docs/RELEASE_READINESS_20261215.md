@@ -62,7 +62,8 @@ cd tools
 python3 -W error::DeprecationWarning -m unittest -v test_verify_android_native_elf test_verify_android_release_bundle test_prepare_android_release_experiment
 cd ..
 # Crear preset en un archivo nuevo; revisar diff; instalarlo SOLO en copia experimental.
-python3 tools/prepare_android_release_experiment.py --help
+# Ejemplo minSdk 23 y versionCode 2 de laboratorio, NO aprobación de soporte/version comercial.
+python3 tools/prepare_android_release_experiment.py --source export_presets.cfg --out export_presets.experimental.cfg --target-sdk 36 --min-sdk 23 --version-code 2 --format aab
 python3 tools/verify_android_release_bundle.py --help
 # Ejecutar con binario exacto de Godot compatible; preparar dependencias antes.
 godot --headless --path . --script res://tools/export_unit_atlas.gd
@@ -79,7 +80,7 @@ python3 tools/audit_sfx_pack.py --generated assets/generated/sfx_pcm_v32 --apk b
 java -jar bundletool.jar validate --bundle=build/TARVOKA.aab
 java -jar bundletool.jar dump config --bundle=build/TARVOKA.aab
 java -jar bundletool.jar dump manifest --bundle=build/TARVOKA.aab --module=base
-# Consultar --help del nuevo verificador para CLI exacta; emitir recibo.
+python3 tools/verify_android_release_bundle.py build/TARVOKA.aab --bundletool bundletool.jar --receipt build/release-preflight.json
 # build-apks --device-spec y extract-apks: revisar todos los splits realmente instalados.
 # No enviar credenciales por argumentos de logs o al repositorio.
 adb shell getconf PAGE_SIZE
@@ -121,3 +122,10 @@ Matriz: ARM64 gama baja/media/alta, Adreno y Mali, Android mínimo realmente sop
 | Google Play | no iniciado | fichas legales, materiales, cuentas, pruebas exigidas, permiso del propietario |
 
 **Punto exacto de reanudación:** recuperar esta rama, ejecutar las fixtures y registrar CI; congelar 9e48d96 y preparar un ensayo 16K/API36 aislado con motor/templates compatibles; auditar el AAB y los splits antes de considerar motor definitivo. En paralelo, refrescar los cinco frentes y seleccionar sus commits sin modificar ramas ajenas. Esta fotografía de coordinación no pretende cubrir todos los PR históricos ni sustituye un checkout completo.
+
+## 10. Ensayo de plantilla separado y actualización de coordinación
+- Rama **experiment/android-16k-godot48-20261215**, desde el commit de relevo 5caca00c691309fe11592c19e2e0caed6e31639f; commit 3c56a9df9914a985f6f32cb4f4d018e50fda9df6 añade .github/workflows/android-godot48-template-probe.yml.
+- Descarga del AAR oficial GDScript release 4.8: https://github.com/godotengine/godot-builds/releases/download/4.8-stable/godot-lib.4.8.stable.template_release.aar . SHA256 oficial a7e308917ebb6e39ef584d4d36b06cd7b5c8cd8b74bb42e9973eb1c079a9c6d9 (https://github.com/godotengine/godot-builds/releases). Descarga directa del entorno falló; no se han inspeccionado los ELF reales.
+- CI acotada por rama y ruta, sin credenciales, verifica digest, CRC, nombres y PT_LOAD de cada .so JNI ARM64, produce recibo y no conserva binario. La ausencia de libc++_shared en AAR se declara explícitamente, no equivale a fallo si el runtime nuevo es estático; el AAB final debe justificar cualquier cambio de dependencia frente al baseline (preflight actual exige ambos). No verifica targetSdk ni alineación ZIP de APK, ni ejecución real. Primera consulta de runs push del commit: sin ejecuciones visibles; comprobar posteriormente y si no existe, lanzar manualmente por CLI con acceso autorizado o reproducir comandos en Codex. No se ha iniciado una migración del proyecto.
+- Actualización de revisión PR: #1838 audio/ost43-main-candidate-20261214 es borrador sobre main y toca export_presets, project.godot, Main.tscn, TouchBoard, audio, visor, herramientas de exportación; #1775 qa/release-audio-credits-integration-20261213 es borrador sobre main y comparte audio, créditos, escena principal y diagnóstico lifecycle. #1823 qa/api36-safe-ui-back-main-m06-20261214 es borrador apilado sobre qa/api36-safe-embedded-dialogs-20261214 (no cherry-pick sin revisar padres), afecta Main, HomeMenu, SavedMatchesMenu, StoryChapterMenu y pruebas UI. #1762 faro/visual-chrome-qa-profile-20261213 toca únicamente tests/test_visual_chrome.gd; evaluar con guardados aislados. No fusionar automáticamente.
+- Segunda ejecución local de las 25 fixtures nuevas: 25/25, con warnings de deprecación como errores. main e integración seguían en la relación original 25/0 tras registrar el relevo. No se han modificado sus archivos.
