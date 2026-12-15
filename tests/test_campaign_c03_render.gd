@@ -88,6 +88,20 @@ func _run() -> void:
         assert(screen.mission.is_empty() and Store.load(PATH) == initial)
         screen.begin_button.pressed.emit()
         var active: Image = await _frame(viewport,screen,dims,"initial")
+        # Exercise the same native mission presentation, retaining the 2D
+        # screenshot and original checkpoint as independent regressions.
+        var frozen: Dictionary = screen.mission.duplicate(true)
+        screen.board.use_native_3d = true
+        screen.board._sync_native()
+        var native: Control = screen.board.native_board
+        assert(native.visible and native.annotations.get_meta("mission_prop_count")==initial["rubble"].size())
+        for prop in native.annotations.get_children():
+            if prop.has_meta("mission_prop_kind"):
+                assert(prop.get_meta("visual_only") and not prop.has_meta("faction"))
+                assert(not prop.find_children("*","MeshInstance3D",true,false).is_empty())
+        assert(screen.mission==frozen and Store.load(PATH)==frozen)
+        screen.board.use_native_3d = false
+        screen.board._sync_native()
         var rubble := Vector2i(5,3)
         var center := Vector2i(screen.board.get_global_transform_with_canvas()*screen.board._center(rubble))
         var orange_pixels: int = _rubble_pixels(active,center)

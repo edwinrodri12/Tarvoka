@@ -14,6 +14,7 @@ const Domains = preload("res://scripts/core/Domains.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
 const Climate = preload("res://scripts/ui/BattleWeather3D.gd")
 const Biomes = preload("res://scripts/ui/WinterBattleBiome.gd")
+const MissionProps = preload("res://scripts/ui/CampaignPublicProps3D.gd")
 const NativeFramebuffer = preload("res://scripts/ui/NativeFramebuffer3D.gd")
 var _native_framebuffer = NativeFramebuffer.new()
 
@@ -128,7 +129,7 @@ func _resize_target() -> void:
 
 func sync_board(field: Dictionary, selected: String, pending: Vector2i,
         moves: Dictionary, attacks: Dictionary, labels: Dictionary,
-        enabled: bool, player_faction: int, sight: Dictionary = {}, night: bool = false) -> bool:
+        enabled: bool, player_faction: int, sight: Dictionary = {}, night: bool = false, props: Array = []) -> bool:
     if not is_instance_valid(preview) or not Rules.valid_terrain(field.get("terrain",[])):
         hide_board()
         return false
@@ -186,10 +187,10 @@ func sync_board(field: Dictionary, selected: String, pending: Vector2i,
         _overlay_key.clear()
         if old_size != dimensions:
             frame_map()
-    var next_key: Array = [selected,pending,moves.duplicate(),attacks.duplicate(),labels.duplicate()]
+    var next_key: Array = [selected,pending,moves.duplicate(),attacks.duplicate(),labels.duplicate(),props.duplicate(true)]
     if next_key != _overlay_key:
         _overlay_key = next_key
-        _draw_annotations(selected,pending,moves,attacks,labels)
+        _draw_annotations(selected,pending,moves,attacks,labels,props)
     interactive = enabled
     show()
     preview.render_target_update_mode = SubViewport.UPDATE_ALWAYS
@@ -208,7 +209,7 @@ func _label(parent: Node3D, at: Vector3, value: String, tint: Color, pixels: int
     label.position = at
     parent.add_child(label)
 
-func _draw_annotations(selected: String, pending: Vector2i, moves: Dictionary, attacks: Dictionary, labels: Dictionary) -> void:
+func _draw_annotations(selected: String, pending: Vector2i, moves: Dictionary, attacks: Dictionary, labels: Dictionary, props: Array) -> void:
     if is_instance_valid(annotations):
         annotations.free()
     annotations = Node3D.new()
@@ -229,6 +230,7 @@ func _draw_annotations(selected: String, pending: Vector2i, moves: Dictionary, a
         Ranges._quad(tiles,cells,pending,Color(1.0,0.8,0.22,0.55))
         count += 1
     Ranges._surface(annotations,tiles,count,"CampaignLegalTiles")
+    annotations.set_meta("mission_prop_count",MissionProps.build(annotations,cells,props,not _battery_saver))
     for pos in labels:
         if not cells.has(pos):
             continue

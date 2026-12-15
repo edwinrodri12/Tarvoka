@@ -9,14 +9,17 @@ func set_escort_group(id: String) -> void:
 
 func _native_configuration() -> Dictionary:
     var labels: Dictionary = {}
+    var props: Array = []
     for cell in view.get("obstructions",[]):
         _append_label(labels,cell,"OBSTRUCCIÓN")
+        props.append({"kind":"rubble","cell":cell})
     for id in view.get("sites",{}):
         var held: bool = bool(view.get("held",{}).get(id,false))
         _append_label(labels,view["sites"][id],str(id).to_upper()+(" ✓" if held else ""))
     _append_label(labels,view["exit"],"SALIDA")
     for group in view.get("groups",[]):
         if not group["arrived"]:
+            props.append({"kind":"civilians","cell":group["pos"]})
             _append_label(labels,group["pos"],"CIVILES "+str(group["id"]).right(1)+(" · ESCOLTA" if group["id"]==escort_group else ""))
     # Rival contacts were anonymous in the original C05 UI.
     var field: Dictionary = view["field"].duplicate(true)
@@ -27,7 +30,7 @@ func _native_configuration() -> Dictionary:
         elif unit["hp"]>0:
             _append_label(labels,unit["pos"],"?")
     field["units"] = allies
-    return {"labels":labels,"faction":2,"field":field}
+    return {"labels":labels,"faction":2,"field":field,"props":props}
 
 func _draw() -> void:
     draw_rect(Rect2(Vector2.ZERO,size),Chrome.BACKGROUND)

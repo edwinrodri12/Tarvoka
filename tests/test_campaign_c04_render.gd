@@ -83,6 +83,20 @@ func _run() -> void:
         assert(screen.mission.is_empty())
         screen.begin_button.pressed.emit()
         var unknown: Image = await _frame(viewport,screen,dims,"unknown")
+        # Exercise the same native mission presentation, retaining the 2D
+        # screenshot and original checkpoint as independent regressions.
+        var frozen: Dictionary = screen.mission.duplicate(true)
+        screen.board.use_native_3d = true
+        screen.board._sync_native()
+        var native: Control = screen.board.native_board
+        assert(native.visible and native.annotations.get_meta("mission_prop_count")==screen.view["obstructions"].size()+1)
+        for prop in native.annotations.get_children():
+            if prop.has_meta("mission_prop_kind"):
+                assert(prop.get_meta("visual_only") and not prop.has_meta("faction"))
+                assert(not prop.find_children("*","MeshInstance3D",true,false).is_empty())
+        assert(screen.mission==frozen and Store.load(PATH)==frozen)
+        screen.board.use_native_3d = false
+        screen.board._sync_native()
         assert(screen.view["contacts"].size() == 2)
         var hostile_pixel := Vector2i(screen.board.get_global_transform_with_canvas()*screen.board._center(Vector2i(6,5)))
         _move(screen,Vector2i(1,3),Vector2i(3,3))

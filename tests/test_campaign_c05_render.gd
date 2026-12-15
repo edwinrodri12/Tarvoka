@@ -98,6 +98,20 @@ func _run() -> void:
         await _frame(viewport,screen,dims,"briefing")
         screen.begin_button.pressed.emit()
         await _frame(viewport,screen,dims,"initial")
+        # Exercise the same native mission presentation, retaining the 2D
+        # screenshot and original checkpoint as independent regressions.
+        var frozen: Dictionary = screen.mission.duplicate(true)
+        screen.board.use_native_3d = true
+        screen.board._sync_native()
+        var native: Control = screen.board.native_board
+        assert(native.visible and native.annotations.get_meta("mission_prop_count")==screen.view["obstructions"].size()+2)
+        for prop in native.annotations.get_children():
+            if prop.has_meta("mission_prop_kind"):
+                assert(prop.get_meta("visual_only") and not prop.has_meta("faction"))
+                assert(not prop.find_children("*","MeshInstance3D",true,false).is_empty())
+        assert(screen.mission==frozen and Store.load(PATH)==frozen)
+        screen.board.use_native_3d = false
+        screen.board._sync_native()
         _move(screen,Vector2i(5,2),M.POSTS["north"])
         _capture(screen,M.POSTS["north"])
         _move(screen,Vector2i(5,6),M.POSTS["south"])
