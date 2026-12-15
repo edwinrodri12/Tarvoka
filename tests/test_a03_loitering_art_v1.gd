@@ -343,11 +343,8 @@ func _run()->void:
         await capture("faction_%d"%faction,dirs["three_quarter"])
     Art.repaint(actor,0)
     await capture("faction_restored",dirs["three_quarter"])
-    for lod in [6,8,13]:
-        actor.free()
-        actor=Art.build(0,lod)
-        world.add_child(actor)
-        await capture("lod_%d"%lod,dirs["three_quarter"])
+    # Keep the same LOD13 actor throughout the repaint and damage cycle.
+    # Recreating its meshes changes draw order at subpixel depth ties.
     # Fixed camera for the surface finish close-ups.
     for item in [["move",0],["impact",1],["idle",0],["idle",1],["idle",2],["idle",3],["destroy",4]]:
         Art.pose(actor,item[0],0.5,item[1])
@@ -356,6 +353,13 @@ func _run()->void:
     await capture("destroy_early",dirs["three_quarter"])
     Art.pose(actor,"destroy",0.75,4)
     await capture("destroy_late",dirs["three_quarter"])
+    var original:String=frames.get("faction_0",{}).get("png_sha256","")
+    check(not original.is_empty() and original==frames.get("faction_restored",{}).get("png_sha256","") and original==frames.get("idle_d0",{}).get("png_sha256",""),"same-actor paint and damage restoration")
+    for lod in [6,8,13]:
+        actor.free()
+        actor=Art.build(0,lod)
+        world.add_child(actor)
+        await capture("lod_%d"%lod,dirs["three_quarter"])
     check(frames.size()==28,"complete native capture set")
     var receipt:=FileAccess.open(OUT+"receipt.json",FileAccess.WRITE)
     check(receipt!=null,"write receipt")
