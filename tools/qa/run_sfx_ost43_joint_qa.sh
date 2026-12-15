@@ -63,9 +63,10 @@ grep -F 'PASS OST43 exact masters: 43 tracks' "$out/masters.log"
 # Each invocation has its own data/cache profile; no prior user settings.
 new_profile() {
   local profile
+  unset TARVOKA_QA_USER_ROOT
   profile=$(mktemp -d "$work/profile.XXXXXX") || return 1
   export HOME="$profile/home" XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$profile/config" XDG_CACHE_HOME="$profile/cache"
-  mkdir -p "$HOME" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
+  mkdir -p "$HOME" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" || return 1
   export TARVOKA_QA_USER_ROOT="$XDG_DATA_HOME"
 }
 strict_log() {

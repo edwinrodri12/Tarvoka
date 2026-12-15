@@ -39,6 +39,7 @@ jobs:
           test "$(git -C qa-runtime-source rev-parse HEAD)" = d0d256fe7f9e552c3fdb3f261129eb062622dba1
           test "$(git -C qa-original-transport rev-parse HEAD)" = 58dd04aebe4a9a7d33b2ce617326a4168139d227
           python3 tools/qa/test_run_sfx_ost43_joint_qa.py 2>&1 | tee "$RUNNER_TEMP/joint-audio-preflight/harness.log"
+          python3 qa-runtime-source/tools/test_audit_sfx_pack.py 2>&1 | tee "$RUNNER_TEMP/joint-audio-preflight/pack-audit-test.log"
           python3 tools/music/test_recover_ost43_transport.py qa-original-transport 2>&1 | tee "$RUNNER_TEMP/joint-audio-preflight/transport-test.log"
           python3 tools/music/recover_ost43_transport.py qa-original-transport "$RUNNER_TEMP/ost43-originals" 2>&1 | tee "$RUNNER_TEMP/joint-audio-preflight/recovery.log"
           cp "$RUNNER_TEMP/ost43-originals/recovery.json" "$RUNNER_TEMP/joint-audio-preflight/recovery.json"

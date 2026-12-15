@@ -24,6 +24,20 @@ class JointRunner(unittest.TestCase):
         for suite in ("test_sfx_ost43_joint_reentry", "test_sfx_a03_native", "test_sfx_isolated_core", "test_m08_studio_controls_v1"):
             self.assertIn(suite, suites)
 
+    def test_prelaunch_profile_admission(self):
+        profile = "new_profile() {" + SOURCE.split("new_profile() {", 1)[1].split("\nstrict_log() {", 1)[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            for fail in (False, True):
+                with self.subTest(fail=fail):
+                    command = ('set -euo pipefail\nwork="$1"\nexport TARVOKA_QA_USER_ROOT=stale\n'
+                               + ('mkdir() { return 17; }\n' if fail else '') + profile
+                               + '\nif new_profile; then '
+                               + '[[ "$TARVOKA_QA_USER_ROOT" == "$XDG_DATA_HOME" && -d "$HOME" && -d "$XDG_DATA_HOME" && -d "$XDG_CONFIG_HOME" && -d "$XDG_CACHE_HOME" ]] || exit 18; '
+                               + 'echo admitted; else [[ -z "${TARVOKA_QA_USER_ROOT+x}" ]] || exit 19; echo rejected; fi')
+                    run = subprocess.run(["bash", "-c", command, "fixture", tmp], capture_output=True, text=True)
+                    self.assertEqual(run.returncode, 0, run.stderr)
+                    self.assertEqual(run.stdout.strip(), "rejected" if fail else "admitted")
+
     def test_invalid_invocations(self):
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / "not-created"
