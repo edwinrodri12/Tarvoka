@@ -197,6 +197,11 @@ func _run()->void:
     var before:=Session.start([Roles.make_unit("a",0,Vector2i(2,2),"loitering"),Roles.make_unit("target",1,Vector2i(4,2),"tank"),Roles.make_unit("hidden",1,Vector2i(Rules.WIDTH-1,Rules.HEIGHT-1),"loitering")],plain(),0)
     var old:=fixture(before,cells)
     check(Actions.public_actor(old,"hidden")==null,"hidden not captured")
+    check(Actions.public_actor(old,"a/../Unidad3D_a")==null and Actions.public_actor(old,"a:position")==null,"unsafe identifiers denied")
+    old.set_meta("public_cells",[])
+    check(not Actions.public_cell(old,Vector2i(2,2)) and Actions.public_actor(old,"a")==null,"malformed projection denied")
+    old.set_meta("public_cells",cells)
+    check(Actions.public_actor(old,"a")!=null,"valid public projection restored")
     var order:Dictionary={"kind":"move","unit_id":"a","cell":Vector2i(3,2)}
     var result:Dictionary=Session.move(before,"a",Vector2i(3,2))
     check(result.get("valid",false),"real rule movement")
@@ -218,6 +223,9 @@ func _run()->void:
     if effects.get("actions",[]).size()==1:
         check(d.play(effects["actions"][0]),"confirmed movement plays")
         check(not d.play(effects["actions"][0]),"duplicate action denied")
+        var false_action:Dictionary=effects["actions"][0].duplicate()
+        false_action["kind"]="attack"
+        check(not d.play(false_action),"no generic attack animation for one-use actor")
         d.advance(0.0)
         check(is_equal_approx(actor.position.x,rest.x-Terrain.CELL),"canonical visible origin")
         d.advance(0.35)
@@ -241,6 +249,7 @@ func _run()->void:
     effects=Actions.consume(receipt,combat["state"],fresh)
     check(combat.get("consumed_unit_id")=="a" and combat.get("counter_damage")==0,"existing one-use rule")
     check(effects.get("actions",[]).is_empty() and effects.get("wrecks",[]).size()==1 and not fresh.has_node("Unidad3D_a"),"confirmed consumption detaches only original public actor")
+    check(receipt.is_empty() and Actions.consume(receipt,combat["state"],fresh).is_empty(),"consumption receipt cannot replay")
     for entry in effects.get("wrecks",[]):
         var retired:Node3D=entry["actor"]
         retired.free()
