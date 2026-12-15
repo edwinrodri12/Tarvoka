@@ -2,7 +2,7 @@
 // Exact public base blob; generation refuses unreviewed source changes.
 const fs=require('node:fs'),crypto=require('node:crypto');
 const BASE_BLOB='23201ad56e5f635e77bca5755b65bd36831fb540';
-const SOURCE='4d2ec157b5bcde95517769062dab6057e7d18b47';
+const SOURCE='322a5d80ca85407a063fe22993bec6bb8daf8627';
 const PINS={
   "feat/infantry-barracks-v5-final-corner-clearance-20261116": "b38d723922ebcb6f044eab3d1e9ac39066631fb5",
   "feat/g09-v32-studio-final-animation-20261114": "339d23a642310c4f9173deae6842fb16c71e36cb",

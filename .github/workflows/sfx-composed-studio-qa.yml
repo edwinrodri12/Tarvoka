@@ -17,7 +17,7 @@ jobs:
     # Keep every production check, with a larger shared runner budget.
     timeout-minutes: 180
     env:
-      SFX_QA_SOURCE: 4d2ec157b5bcde95517769062dab6057e7d18b47
+      SFX_QA_SOURCE: 322a5d80ca85407a063fe22993bec6bb8daf8627
     outputs:
       studio_source: ${{ steps.studio_identity.outputs.source_commit }}
       studio_bundle: ${{ steps.studio_identity.outputs.bundle_sha256 }}
@@ -106,7 +106,7 @@ jobs:
       - name: Retrieve the exact nine V15 sprites shipped by Android
         uses: actions/checkout@v4
         with:
-          ref: 4d2ec157b5bcde95517769062dab6057e7d18b47
+          ref: 322a5d80ca85407a063fe22993bec6bb8daf8627
           path: hq-android-v15
           persist-credentials: false
       - name: Include V15 source PNGs in the HQ 3D showroom before import
@@ -1491,7 +1491,7 @@ jobs:
       - name: Read the cancellation policy from the exact workflow revision
         uses: actions/checkout@v4
         with:
-          ref: 4d2ec157b5bcde95517769062dab6057e7d18b47
+          ref: 322a5d80ca85407a063fe22993bec6bb8daf8627
           path: retired-slot-source
           sparse-checkout: |
             scripts/publishing/RetiredBuildingSlotStudioAdapter.gd.txt
@@ -3406,7 +3406,7 @@ jobs:
       - name: Retrieve exact Studio identity workflow script
         uses: actions/checkout@v4
         with:
-          ref: 4d2ec157b5bcde95517769062dab6057e7d18b47
+          ref: 322a5d80ca85407a063fe22993bec6bb8daf8627
           path: .github/workflow-source
           sparse-checkout: .github/scripts/tarvoka-studio-identity.sh
           sparse-checkout-cone-mode: false
@@ -3417,7 +3417,7 @@ jobs:
         id: studio_identity
         shell: bash
         env:
-          STUDIO_WORKFLOW_SHA: 4d2ec157b5bcde95517769062dab6057e7d18b47
+          STUDIO_WORKFLOW_SHA: 322a5d80ca85407a063fe22993bec6bb8daf8627
         run: |
           set -euo pipefail
           test "$(git -C .github/workflow-source rev-parse HEAD)" = "$STUDIO_WORKFLOW_SHA"
