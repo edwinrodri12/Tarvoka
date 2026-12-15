@@ -89,6 +89,24 @@ class PcmReferenceAudit(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid PCM reference"):
             verify_pcm_reference(manifest, {**reference, "sample_rate": 44100})
 
+    def test_exact_loop_identity(self):
+        cues = {"motor": {"bytes": 4, "pcm_sha256": "a" * 64, "loop": True},
+                "shot": {"bytes": 2, "pcm_sha256": "b" * 64, "loop": False}}
+        rows = {key: {k: row[k] for k in ("bytes", "pcm_sha256")} for key, row in cues.items()}
+        identity = hashlib.sha256(json.dumps(rows, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+        manifest = {"schema": 1, "count": 2, "pcm_bytes": 6, "loops": 1, "cues": cues}
+        reference = {"schema": 1, "sample_rate": 22050, "count": 2, "pcm_bytes": 6,
+                     "identity_sha256": identity, "loop_cues": ["motor"]}
+        self.assertEqual(verify_pcm_reference(manifest, reference), identity)
+        swapped = copy.deepcopy(manifest)
+        swapped["cues"]["motor"]["loop"] = False
+        swapped["cues"]["shot"]["loop"] = True
+        with self.assertRaisesRegex(ValueError, "loop identities"):
+            verify_pcm_reference(swapped, reference)
+        for invalid in (None, "motor", ["motor", "motor"], ["shot", "motor"], ["unknown"], [1]):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "loop inventory"):
+                verify_pcm_reference(manifest, {**reference, "loop_cues": invalid})
+
 
 if __name__ == "__main__":
     unittest.main()
