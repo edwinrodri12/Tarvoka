@@ -9,8 +9,15 @@
     "normal": "7/7",
     "optimized": "7/7",
     "expected_parser_blob": "f8e464baf5b06ac0c2e8b31dd1cd2e7853847fbb",
-    "expected_test_blob": "a58917c5e46ada084497ebe10b8a159f0bdca7d7"
+    "expected_test_blob": "a58917c5e46ada084497ebe10b8a159f0bdca7d7",
+    "hashes_match_remote": true
   },
   "native_status": "not executed",
-  "production_approved": false
+  "production_approved": false,
+  "additional_changes": [
+    "3D HUD epoch rejects stale callback even if new measurement has an identical signature.",
+    "3D input receipts exclude disabled or touch-ignored buttons; legacy 2D schema unaffected.",
+    "Native regression extended with stale HUD epoch and disabled input checks."
+  ],
+  "resume": "Run new exact-source focused native workflow; do not infer release approval from the 29-suite run of the older source. Retain prior independent CI and compare current integrated source before release."
 }

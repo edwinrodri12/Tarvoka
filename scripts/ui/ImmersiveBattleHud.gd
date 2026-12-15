@@ -86,6 +86,7 @@ var _last_safe_signature := ""
 var _last_safe_geometry_receipt := ""
 # Distinguish the live 3D HUD from the 2D HUD behind it. Set before _ready.
 var safe_geometry_is_3d := false
+var _safe_geometry_epoch := 0
 
 func _ready() -> void:
     name = "HUDDeBatallaSinMenus"
@@ -397,6 +398,7 @@ func _sync_autosave_processing() -> void:
     if safe_geometry_is_3d and not is_visible_in_tree():
         if not _last_safe_geometry_receipt.is_empty():
             print("TARVOKA_SAFE_HUD_3D_HIDDEN")
+        _safe_geometry_epoch += 1
         _last_safe_signature = "" # Retire deferred samples across a hide/reopen.
     _last_safe_geometry_receipt = ""
     if is_visible_in_tree():
@@ -440,7 +442,11 @@ func _poll_platform_safe_rect() -> void:
         _last_safe_signature = signature
     # Visibility and allocated rectangles can change without any inset change.
     # Sample at the existing 4 Hz rate and emit only a changed actual receipt.
-    call_deferred("_emit_platform_safe_geometry",raw,logical,safe,signature)
+    call_deferred("_emit_current_platform_safe_geometry",raw,logical,safe,signature,_safe_geometry_epoch)
+
+func _emit_current_platform_safe_geometry(raw: String, logical: Rect2, safe: Rect2, signature: String, epoch: int) -> void:
+    if epoch == _safe_geometry_epoch:
+        _emit_platform_safe_geometry(raw,logical,safe,signature)
 
 func _rect_array(rect: Rect2) -> Array:
     return [rect.position.x,rect.position.y,rect.size.x,rect.size.y]
@@ -456,6 +462,7 @@ func _emit_platform_safe_geometry(raw: String, logical: Rect2, safe: Rect2, sign
 func _invalidate_3d_safe_geometry() -> void:
     if not safe_geometry_is_3d:
         return # Keep the established 2D receipt protocol unchanged.
+    _safe_geometry_epoch += 1
     if not _last_safe_geometry_receipt.is_empty():
         print("TARVOKA_SAFE_HUD_3D_UNAVAILABLE")
     _last_safe_geometry_receipt = ""
@@ -464,16 +471,24 @@ func _invalidate_3d_safe_geometry() -> void:
 func _safe_geometry_tag() -> String:
     return "TARVOKA_SAFE_HUD_3D" if safe_geometry_is_3d else "TARVOKA_SAFE_HUD"
 
+func _is_measured_input_control(control: Control) -> bool:
+    if not is_instance_valid(control) or not control.is_visible_in_tree():
+        return false
+    # Keep the historic 2D geometry contract; 3D receipts represent actionable input only.
+    if not safe_geometry_is_3d:
+        return true
+    return control is BaseButton and not control.disabled and control.mouse_filter != Control.MOUSE_FILTER_IGNORE
+
 func _safe_geometry_payload(raw: String, logical: Rect2, safe: Rect2) -> Dictionary:
     # Actual visible Controls; the receipt is read-only, no gameplay authority.
     var controls := {}
     for key in ["end_turn_button","menu_button","objective_button","battle_3d_button","supply_button","order_cancel"]:
         var button: Control = get(key)
-        if is_instance_valid(button) and button.is_visible_in_tree():
+        if _is_measured_input_control(button):
             controls[key] = _rect_array(button.get_global_rect())
     for index in range(camera_buttons.get_child_count()):
         var camera_button: Control = camera_buttons.get_child(index)
-        if camera_button.is_visible_in_tree():
+        if _is_measured_input_control(camera_button):
             controls["camera_"+str(index)] = _rect_array(camera_button.get_global_rect())
     return {"snapshot":raw,"viewport":_rect_array(logical),"safe":_rect_array(safe),"hud":_rect_array(get_global_rect()),"controls":controls}
 

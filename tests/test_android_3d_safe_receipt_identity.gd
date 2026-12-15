@@ -46,9 +46,18 @@ func _run() -> void:
     var prior_rect: Rect2 = hud.get_global_rect()
     hud._last_safe_geometry_receipt = "fixture"
     hud._last_safe_signature = "fixture"
+    var stale_hud_epoch: int = hud._safe_geometry_epoch
     hud._invalidate_3d_safe_geometry()
     assert(hud._last_safe_geometry_receipt.is_empty() and hud._last_safe_signature.is_empty())
     assert(hud.get_global_rect()==prior_rect)
+    # Same signature after a new poll must not resurrect the old callback.
+    hud._last_safe_signature = "fixture"
+    hud._emit_current_platform_safe_geometry(SNAPSHOT,viewport,safe,"fixture",stale_hud_epoch)
+    assert(hud._last_safe_geometry_receipt.is_empty())
+    var prior_disabled: bool = hud.menu_button.disabled
+    hud.menu_button.disabled = true
+    assert(not hud._safe_geometry_payload(SNAPSHOT,viewport,safe)["controls"].has("menu_button"))
+    hud.menu_button.disabled = prior_disabled
     var old_state: Dictionary = screen.board.state.duplicate(true)
     assert(screen._safe_command_geometry(SNAPSHOT,viewport).is_empty())
     hud._last_safe_signature = "pending_before_hide"
