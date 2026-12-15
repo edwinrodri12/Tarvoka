@@ -4,6 +4,11 @@ on:
   pull_request:
     paths:
       - "export_presets.cfg"
+      - "tools/bake_sfx_bank.gd"
+      - "tools/audit_sfx_pack.py"
+      - "tools/test_audit_sfx_pack.py"
+      - "docs/sfx_pcm_v32_reference.json"
+      - "tests/test_sfx_baked_bank.gd"
       - ".github/workflows/android-debug-apk.yml"
       - "project.godot"
       - "scripts/**"
@@ -24,7 +29,7 @@ permissions:
 
 jobs:
   export-android-debug:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
       GODOT_VERSION: "4.3"
@@ -33,6 +38,16 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+
+      - name: Require exact OST43 masters before packaging
+        run: |
+          set -euo pipefail
+          if ! command -v ffprobe >/dev/null || ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y ffmpeg
+          fi
+          python3 tools/music/verify_ost43.py . --receipt build/ost43-masters.json
+          python3 tools/music/audit_ost43_loudness.py . --receipt build/ost43-loudness.json
 
       - name: Verify public Android identity parser fixtures
         run: python3 tools/test_verify_android_debug_identity.py
@@ -153,11 +168,23 @@ jobs:
           set -euo pipefail
           mkdir -p build
           git rev-parse HEAD
+          python3 tools/test_audit_sfx_pack.py
+          timeout 240s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tools/bake_sfx_bank.gd 2>&1 | tee /tmp/tarvoka-android-sfx-bake.log
+          grep -F 'PASS SFX baked resources:' /tmp/tarvoka-android-sfx-bake.log
+          if grep -E 'SCRIPT ERROR:|ERROR:' /tmp/tarvoka-android-sfx-bake.log; then exit 1; fi
           timeout 300s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/tarvoka-android-import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' /tmp/tarvoka-android-import.log; then exit 1; fi
+          timeout 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_sfx_baked_bank.gd 2>&1 | tee /tmp/tarvoka-android-sfx-load.log
+          grep -E 'SFX baked bank: .*failures=0' /tmp/tarvoka-android-sfx-load.log
+          if grep -E 'SCRIPT ERROR:|ERROR:' /tmp/tarvoka-android-sfx-load.log; then exit 1; fi
+          timeout 120s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --audio-driver Dummy --path . --script res://tests/test_ost43_masters.gd 2>&1 | tee /tmp/tarvoka-ost43-masters.log
+          grep -F 'PASS OST43 MASTERS:' /tmp/tarvoka-ost43-masters.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' /tmp/tarvoka-ost43-masters.log; then exit 1; fi
           timeout 300s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --export-debug Android build/TARVOKA-debug.apk 2>&1 | tee /tmp/tarvoka-android-export.log
           if grep -E 'ERROR:|Assertion failed|Parse Error:|Failed to convert resized icon' /tmp/tarvoka-android-export.log; then exit 1; fi
           test -s build/TARVOKA-debug.apk
+          python3 tools/music/verify_ost43.py . --apk build/TARVOKA-debug.apk --receipt build/TARVOKA-debug.ost43.json
+          python3 tools/audit_sfx_pack.py --generated assets/generated/sfx_pcm_v32 --apk build/TARVOKA-debug.apk --reference docs/sfx_pcm_v32_reference.json --output build/TARVOKA-debug.sfx.json
           file build/TARVOKA-debug.apk
           sha256sum build/TARVOKA-debug.apk
 
@@ -195,6 +222,34 @@ jobs:
           python3 tools/audit_android_studio_boundary.py build/TARVOKA-debug.apk "${args[@]}"
           python3 tools/a03_distribution_contract.py --apk build/TARVOKA-debug.apk --output build/TARVOKA-debug.a03.json
 
+      - name: Stress compiled audio resources from actual APK on Linux
+        run: |
+          set -euo pipefail
+          if ! command -v xvfb-run >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y xvfb libgl1-mesa-dri
+          fi
+          standalone="$(mktemp -d)"
+          python3 tools/audit_android_studio_boundary.py build/TARVOKA-debug.apk --apk --resource-zip "$standalone/resources.zip"
+          cp tests/test_ost43_mix_stress.gd "$standalone/stress.gd"
+          cp tests/test_ost43_lifecycle.gd "$standalone/lifecycle.gd"
+          out="$(realpath build)/TARVOKA-debug.audio-stress.log"
+          (
+            cd "$standalone"
+            export XDG_DATA_HOME="$(mktemp -d)"
+            timeout 120s xvfb-run -a -s '-screen 0 960x540x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --main-pack "$standalone/resources.zip" --rendering-method gl_compatibility --audio-driver Dummy --script "$standalone/stress.gd"
+          ) 2>&1 | tee "$out"
+          grep -F 'PASS OST43 STRESS:' "$out"
+          if grep -E 'SCRIPT ERROR:|ERROR:|ObjectDB instances leaked|resources still in use at exit' "$out"; then exit 1; fi
+          lifecycle="$(realpath build)/TARVOKA-debug.audio-lifecycle.log"
+          (
+            cd "$standalone"
+            export XDG_DATA_HOME="$(mktemp -d)"
+            timeout 120s xvfb-run -a -s '-screen 0 960x540x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --main-pack "$standalone/resources.zip" --rendering-method gl_compatibility --audio-driver Dummy --script "$standalone/lifecycle.gd"
+          ) 2>&1 | tee "$lifecycle"
+          grep -F 'PASS OST43 LIFECYCLE:' "$lifecycle"
+          if grep -E 'SCRIPT ERROR:|ERROR:|ObjectDB instances leaked|resources still in use at exit' "$lifecycle"; then exit 1; fi
+
       - name: Verify manifest identity and create public build receipt
         shell: bash
         run: |
@@ -222,6 +277,10 @@ jobs:
           name: TARVOKA-Android-debug-identity
           path: |
             build/TARVOKA-debug.identity.json
+            build/TARVOKA-debug.sfx.json
+            build/TARVOKA-debug.ost43.json
+            build/TARVOKA-debug.audio-stress.log
+            build/TARVOKA-debug.audio-lifecycle.log
             build/TARVOKA-debug.a03.json
           if-no-files-found: error
           retention-days: 14

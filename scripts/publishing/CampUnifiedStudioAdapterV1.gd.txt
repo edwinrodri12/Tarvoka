@@ -280,6 +280,7 @@ func _change_selected_building(index: int) -> void:
 
 func _switch_category(index: int) -> void:
     if index != 0:
+        _sfx_preview_cancel()
         _m03_leave()
         _m07_leave()
     if index != 0:
@@ -998,6 +999,8 @@ func _destroyer_studio_damage_changed(stage: int) -> void:
         destroyer_status.text = "Modelo nativo V1.36 · D%d" % stage
 
 func _destroyer_studio_stop() -> void:
+    if _role == "destroyer":
+        _sfx_preview_cancel()
     if _destroyer_studio_tween != null and _destroyer_studio_tween.is_running():
         _destroyer_studio_tween.kill()
     if _role == "destroyer" and is_instance_valid(model_root):
@@ -1007,9 +1010,18 @@ func _destroyer_studio_frame(kind: String, phase: float) -> void:
     if _role != "destroyer" or not is_instance_valid(model_root):
         return
     if kind == "sink":
-        NavalArt.set_destroyer_damage(model_root,4,phase)
-    else:
-        NavalArt.pose_model("destroyer",model_root,kind,phase)
+        if NavalArt.set_destroyer_damage(model_root,4,phase):
+            _naval_studio_audio_tick(kind,phase)
+    elif NavalArt.pose_model("destroyer",model_root,kind,phase):
+        _naval_studio_audio_tick(kind,phase)
+
+# Both ships retain their original native poses and durations. Bind the
+# actual D4 flame after the initial pose, and release its audio before the
+# second half of the descent, as in the tactical patrol.
+func _naval_studio_audio_tick(kind: String, phase: float) -> void:
+    if kind=="sink" and phase>=0.5:
+        _sfx_preview_clear_fire()
+    _sfx_preview_tick(phase)
 
 func _destroyer_studio_restore_floor() -> void:
     for floor_mesh in _destroyer_hidden_floor:
@@ -1051,9 +1063,13 @@ func _destroyer_studio_play(kind: String) -> void:
     elif int(model_root.get_meta("destroyer_damage_stage",0)) >= 3:
         destroyer_status.text = "Reparar el modelo antes de iniciar otra animación."
         return
+    var seconds: float=2.7 if kind=="sink" else 1.5
+    _sfx_preview_begin("destroyer",kind,seconds)
+    if kind=="sink":
+        _sfx_preview_bind_fire("Fuego_0",0.0)
+        _sfx_preview_fire_tick(0.0)
     _destroyer_studio_tween = create_tween()
-    _destroyer_studio_tween.tween_method(func(v: float): _destroyer_studio_frame(kind,v),0.0,1.0,
-        2.7 if kind == "sink" else 1.5)
+    _destroyer_studio_tween.tween_method(func(v: float): _destroyer_studio_frame(kind,v),0.0,1.0,seconds)
     _destroyer_studio_tween.finished.connect(func():
         if _role == "destroyer" and is_instance_valid(model_root):
             if kind != "sink":
@@ -1227,6 +1243,8 @@ func _patrol_studio_sync() -> void:
                 faction_picker.hide()
 
 func _patrol_studio_stop() -> void:
+    if _role == "patrol":
+        _sfx_preview_cancel()
     if _patrol_tween != null and _patrol_tween.is_valid():
         _patrol_tween.kill()
     _patrol_tween = null
@@ -1317,13 +1335,17 @@ func _patrol_studio_play(kind: String) -> void:
         # tick must preserve D4 phase zero, not default to halfway sunk.
         _patrol_fx_time = 0.0
         NavalArt.set_patrol_damage(model_root,4,0.0)
+    var seconds: float=2.5 if kind=="sink" else 1.5
+    _sfx_preview_begin("patrol",kind,seconds)
+    if kind=="sink":
+        _sfx_preview_bind_fire("Fuego",0.0)
+        _sfx_preview_fire_tick(0.0)
     _patrol_tween = create_tween()
     _patrol_tween.tween_method(func(t: float):
         if _role == "patrol" and is_instance_valid(model_root):
-            if kind == "sink":
-                NavalArt.set_patrol_damage(model_root,4,t)
-            else:
-                NavalArt.pose_patrol(model_root,kind,t),0.0,1.0,2.5 if kind == "sink" else 1.5)
+            var posed: bool=NavalArt.set_patrol_damage(model_root,4,t) if kind=="sink" else NavalArt.pose_patrol(model_root,kind,t)
+            if posed:
+                _naval_studio_audio_tick(kind,t),0.0,1.0,seconds)
     _patrol_tween.finished.connect(func():
         if kind != "sink" and _role == "patrol" and is_instance_valid(model_root):
             NavalArt.pose_patrol(model_root,"idle",0.0))

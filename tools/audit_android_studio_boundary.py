@@ -2,7 +2,7 @@
 import argparse
 import re
 import zipfile
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
 STUDIO_SOURCES = {
     "CombinedArtStudioWeb", "UnitArtStudioWeb", "BastionStudioAdapter",
@@ -53,7 +53,7 @@ def forbidden_resource(name):
     # Disposable lifecycle reference/receipts are never game assets.
     if parts[0] in ("lifecycle-input", "artifacts") or leaf in ("battle-reference.json", "battle-reference.sha256", "pending-reference.json", "pending-reference.sha256"):
         return True
-    if any(part.startswith("qa_android_") for part in parts):
+    if any(part.startswith(("qa_android_", "qa_sfx_")) for part in parts):
         return True
     # Excluded studio scenes must not be resurrected through .tscn.remap.
     if parts[0] == "scenes" and re.fullmatch(r".*Studio.*\.tscn(?:\.remap)?", leaf):
@@ -113,14 +113,43 @@ def inspect(path, apk=False, require_m04_motion=False):
         return names
 
 
+def export_resource_zip(apk, destination, names):
+    """Repack only already-audited APK project resources, with exact bytes.
+
+    The output is for Linux Godot resource tests, never an Android installable.
+    """
+    destination = Path(destination)
+    require(not destination.exists(), "Resource ZIP already exists")
+    require("project.binary" in names, "Missing compiled project")
+    created = False
+    try:
+        with zipfile.ZipFile(apk) as source, zipfile.ZipFile(destination, "x", compression=zipfile.ZIP_STORED) as output:
+            created = True
+            for name in names:
+                output.writestr(name, source.read("assets/" + name))
+        with zipfile.ZipFile(apk) as source, zipfile.ZipFile(destination) as result:
+            require(result.namelist() == names and result.testzip() is None, "Resource ZIP inventory/CRC mismatch")
+            for name in names:
+                require(source.read("assets/" + name) == result.read(name), "Resource bytes differ: " + name)
+    except Exception:
+        if created:
+            destination.unlink(missing_ok=True)
+        raise
+    print(f"PASS APK resource ZIP: {len(names)} exact project resources; not Android execution")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive")
     parser.add_argument("--apk", action="store_true", help="Audit actual APK assets/ rather than project-data ZIP")
     parser.add_argument("--require-m04-motion", action="store_true",
                         help="Require M04/M08 and map compiled modules in a playable APK")
+    parser.add_argument("--resource-zip", help="Write a byte-exact project-resource ZIP for isolated Linux Godot QA (requires --apk)")
     args = parser.parse_args()
     try:
-        inspect(args.archive, args.apk, args.require_m04_motion)
+        require(not args.resource_zip or args.apk, "Resource ZIP requires APK")
+        names = inspect(args.archive, args.apk, args.require_m04_motion)
+        if args.resource_zip:
+            export_resource_zip(args.archive, args.resource_zip, names)
     except (OSError, ValueError, RuntimeError, zipfile.BadZipFile) as error:
         parser.exit(1, "Android playable resource audit failed: " + str(error) + "\n")

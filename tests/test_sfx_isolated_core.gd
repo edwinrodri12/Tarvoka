@@ -1,0 +1,163 @@
+extends SceneTree
+# Isolated actual Godot contract: no art stubs, no alternate audio code.
+const Player=preload("res://scripts/audio/SfxPlayerV1.gd")
+const Mixer=preload("res://scripts/audio/SfxMixerV1.gd")
+const Bank=preload("res://scripts/audio/SfxBankV1.gd")
+const Lease=preload("res://scripts/audio/SfxNativeLeaseV1.gd")
+var failures: int=0
+var requested: Array[String]=[]
+var started: Array[String]=[]
+
+func _initialize() -> void:
+    call_deferred("_run")
+
+func check(ok: bool,label: String) -> void:
+    if not ok:
+        failures+=1
+        push_error("SFX isolated: "+label)
+
+func _on_requested(cue: String) -> void:
+    requested.append(cue)
+
+func _on_started(cue: String) -> void:
+    started.append(cue)
+
+func _mute_during_request(_cue: String) -> void:
+    Mixer.set_level("effects",0)
+    Mixer.set_level("effects",80)
+
+func _run() -> void:
+    if DisplayServer.get_name()=="headless":
+        push_error("SFX isolated requires actual display and Dummy audio")
+        quit(1)
+        return
+    var owner:=Control.new()
+    root.add_child(owner)
+    var audio:=Player.new()
+    owner.add_child(audio)
+    audio.set_process(false)
+    audio.prewarm_enabled=false
+    audio.cue_requested.connect(_on_requested)
+    audio.cue_started.connect(_on_started)
+    check(Mixer.set_level("effects",80) and Mixer.set_level("ambience",65),"isolated profile saves")
+    check(Mixer.load_config()=={"effects":80,"ambience":65},"isolated profile reload")
+    check(audio._voices.size()==Player.MAX_VOICES,"bounded native voice pool")
+    var fx: int=AudioServer.get_bus_index(Mixer.SFX)
+    var env: int=AudioServer.get_bus_index(Mixer.AMBIENCE)
+    var handle: Dictionary=audio.play_cue("engine_wheeled",-20.0,0.32)
+    check(not handle.is_empty() and started==["engine_wheeled"],"actual bounded loop starts")
+    if not handle.is_empty():
+        var voice: AudioStreamPlayer=audio._voices[handle["index"]]
+        audio._advance_voice_lifetimes(0.20)
+        check(voice.playing,"finite loop before expiry")
+        audio._advance_voice_lifetimes(0.13)
+        check(not voice.playing,"finite loop after expiry")
+    audio.stop_all()
+    requested.clear()
+    started.clear()
+    for i in range(Player.MAX_VOICES):
+        check(not audio.play_cue("explosion_heavy").is_empty(),"fill native priority pool")
+    check(audio.play_cue("step_grass").is_empty(),"lower priority cannot steal destruction")
+    check(Mixer.set_level("effects",0) and Mixer.set_level("effects",80),"fast mute/unmute via actual settings")
+    check(not audio.play_cue("step_grass").is_empty(),"old voices reclaimed before priority selection")
+    audio.stop_all()
+    audio.enqueue("explosion_heavy",0.4)
+    audio.enqueue("thunder",0.2)
+    check(Mixer.set_level("effects",0) and Mixer.set_level("effects",80),"deferred group rapid transition")
+    audio.enqueue("rifle",0.1)
+    requested.clear()
+    started.clear()
+    audio._process(0.5)
+    check(requested==["rifle","thunder"] and started==["rifle","thunder"],"only fresh effects and independent ambience dispatch")
+    audio.stop_all()
+    requested.clear()
+    started.clear()
+    audio.cue_requested.connect(_mute_during_request,CONNECT_ONE_SHOT)
+    check(audio.play_cue("rifle").is_empty() and requested==["rifle"] and started.is_empty(),"reentrant mute/unmute cannot resurrect current request")
+    audio.set_weather("clear",true,"coastal")
+    check(audio._weather.playing and audio._environment_cue=="waves","native public coastal bed")
+    var old_generation: int=audio._environment_generation
+    check(Mixer.set_level("ambience",0) and Mixer.set_level("ambience",65),"rapid ambient mute/unmute")
+    audio._process(0.01)
+    check(not audio._weather.playing and audio._weather.stream==null,"old ambient bed discarded after transition")
+    audio.set_weather("rain",true,"coastal")
+    check(audio._weather.playing and audio._environment_cue=="rain" and audio._environment_generation!=old_generation,"fresh current ambience, not stale wave")
+    var lease:=Lease.new()
+    check(lease.bind(audio,owner),"native owner lease")
+    lease.loop("fire_loop",-30.0,1.0)
+    audio.enqueue("airframe_crash",0.5)
+    audio.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+    check(not lease.live() and audio._pending.is_empty() and not audio._weather.playing,"pause invalidates lease and ambience")
+    check(audio.play_cue("rifle").is_empty(),"suspended mixer rejects playback")
+    audio.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+    audio.set_weather("clear",true,"urban")
+    check(audio._weather.playing and audio._environment_cue=="urban_air","resume only current public ambience")
+    check(not audio.play_cue("rifle").is_empty(),"fresh effect after resume")
+    audio.stop_all()
+    check(AudioServer.get_bus_count()>=3 and not AudioServer.is_bus_mute(fx) and not AudioServer.is_bus_mute(env),"independent buses survive")
+    var folder: String=ProjectSettings.globalize_path("res://qa_sfx_wavs")
+    check(DirAccess.make_dir_recursive_absolute(folder)==OK,"WAV proof output")
+    var count: int=0
+    for key in Bank.SPECS:
+        var cue: String=str(key)
+        var stream: AudioStreamWAV=Bank.clip(cue)
+        check(stream!=null and Bank.source_of(cue)=="baked","actual precompiled source "+cue)
+        if stream!=null:
+            check(stream.save_to_wav("res://qa_sfx_wavs/"+cue+".wav")==OK,"export native PCM "+cue)
+            count+=1
+    # Exercise explicit scope teardown and give the native mixer and scene
+    # tree a chance to retire playback references before process shutdown.
+    lease.cancel()
+    lease=null
+    audio.stop_all()
+    audio.cue_requested.disconnect(_on_requested)
+    audio.cue_started.disconnect(_on_started)
+    check(not audio.cue_requested.is_connected(_mute_during_request),"one-shot callback disconnected")
+    for voice in audio._voices:
+        check(not voice.playing and voice.stream==null,"voice stopped and stream released at teardown")
+    check(not audio._weather.playing and audio._weather.stream==null,"ambience released at teardown")
+    # AudioServer does asynchronous fade-out/deletion even after stop().
+    # A process-frame-only wait is not a real audio mix interval on CI.
+    await create_timer(0.35,true,false,true).timeout
+    owner.queue_free()
+    await process_frame
+    await process_frame
+    check(not is_instance_valid(owner) and not is_instance_valid(audio),"all owner nodes freed")
+    await _check_active_owner_removal()
+    print("SFX isolated core: %d cues; failures=%d" % [count,failures])
+    quit(1 if failures else 0)
+
+# A real scene can disappear during an active burst, without explicitly
+# invoking stop_all. Prove native playback objects retire, not just nodes.
+func _check_active_owner_removal() -> void:
+    for cycle in range(3):
+        var owner:=Control.new()
+        root.add_child(owner)
+        var audio:=Player.new()
+        owner.add_child(audio)
+        audio.set_process(false)
+        audio.prewarm_enabled=false
+        var playbacks: Array[WeakRef]=[]
+        for i in range(Player.MAX_VOICES):
+            var handle: Dictionary=audio.play_cue("engine_wheeled",-20.0,-1.0)
+            check(not handle.is_empty(),"active teardown fills voice "+str(i))
+            if not handle.is_empty():
+                var voice: AudioStreamPlayer=audio._voices[handle["index"]]
+                check(voice.has_stream_playback(),"voice has native playback")
+                if voice.has_stream_playback():
+                    playbacks.append(weakref(voice.get_stream_playback()))
+        audio.set_weather("rain",true,"coastal")
+        check(audio._weather.has_stream_playback(),"active teardown has ambient playback")
+        if audio._weather.has_stream_playback():
+            playbacks.append(weakref(audio._weather.get_stream_playback()))
+        check(playbacks.size()==Player.MAX_VOICES+1,"complete native playback inventory")
+        # Let the active streams reach the real audio server, then remove
+        # the owner without a test-side stop_all.
+        await create_timer(0.08,true,false,true).timeout
+        owner.queue_free()
+        await process_frame
+        await process_frame
+        check(not is_instance_valid(owner) and not is_instance_valid(audio),"active owner removed "+str(cycle))
+        await create_timer(0.35,true,false,true).timeout
+        for playback in playbacks:
+            check(playback.get_ref()==null,"native playback retired after owner removal "+str(cycle))

@@ -1,0 +1,143 @@
+extends SceneTree
+# Run only in the actual assembled shared Pages project, not a replacement
+# host. No geometry, camera, faction or animation timing is mocked.
+const Mixer=preload("res://scripts/audio/SfxMixerV1.gd")
+var failures: int=0
+var started: Array[String]=[]
+var studio: Control
+var audio: Node
+
+func _initialize() -> void:
+    call_deferred("_run")
+
+func check(ok: bool,label: String) -> void:
+    if not ok:
+        failures+=1
+        push_error("Shared naval SFX: "+label)
+
+func _on_started(cue: String) -> void:
+    started.append(cue)
+
+func _run() -> void:
+    if DisplayServer.get_name()=="headless":
+        push_error("Shared naval SFX needs real display and Dummy audio")
+        quit(1)
+        return
+    root.size=Vector2i(1280,720)
+    Mixer.ensure()
+    AudioServer.set_bus_mute(AudioServer.get_bus_index(Mixer.SFX),false)
+    AudioServer.set_bus_volume_db(AudioServer.get_bus_index(Mixer.SFX),-2.0)
+    var packed:=load("res://scenes/UnitArtStudioWeb.tscn") as PackedScene
+    if packed==null:
+        push_error("Shared naval SFX requires the assembled scene")
+        quit(1)
+        return
+    studio=packed.instantiate() as Control
+    root.add_child(studio)
+    await process_frame
+    await process_frame
+    audio=studio.get("_studio_sfx_player") as Node
+    if not is_instance_valid(audio) or not studio.has_method("_naval_studio_audio_tick") or not studio.has_method("_patrol_studio_play") or not studio.has_method("_destroyer_studio_play"):
+        push_error("Shared naval SFX requires exact assembled audio host")
+        quit(1)
+        return
+    audio.cue_started.connect(_on_started)
+    audio.prewarm_enabled=false
+    for role in ["patrol","destroyer"]:
+        studio.call("_display_role",role)
+        check(studio.get("_role")==role,"real shared role selected "+role)
+        var model: Node3D=studio.get("model_root") as Node3D
+        if not is_instance_valid(model):
+            check(false,"real shared model "+role)
+            continue
+        var prefix: String="_"+role+"_studio_"
+        var tween_key: String="_patrol_tween" if role=="patrol" else "_destroyer_studio_tween"
+        var flash_path: NodePath=NodePath("ModuloVisualPatrulla/DestelloVisual" if role=="patrol" else "TorretaNavalPivot/CanonNavalPivot/DestelloVisual")
+        var flash:=model.get_node_or_null(flash_path) as Node3D
+        if flash==null:
+            check(false,"real flash "+role)
+            continue
+        started.clear()
+        studio.call(prefix+"play","attack")
+        var tween: Tween=studio.get(tween_key) as Tween
+        if tween==null:
+            check(false,"real attack tween "+role)
+            continue
+        tween.pause()
+        check(started.is_empty() and not flash.is_visible_in_tree(),"attack has no early shot "+role)
+        tween.custom_step(0.10)
+        check(started==["mounted_mg" if role=="patrol" else "naval_cannon"] and flash.is_visible_in_tree(),"actual flash and mixer report "+role)
+        tween.custom_step(1.5)
+        check(started.size()==1 and not flash.is_visible_in_tree(),"normal completion has no duplicate shot "+role)
+        started.clear()
+        studio.call(prefix+"play","move")
+        tween=studio.get(tween_key) as Tween
+        if tween==null:
+            check(false,"real movement tween "+role)
+            continue
+        tween.pause()
+        tween.custom_step(0.10)
+        check(started==["boat_light" if role=="patrol" else "ship_heavy"],"actual movement loop "+role)
+        studio.call(prefix+"stop")
+        for voice in audio.get("_voices"):
+            check(not voice.playing,"explicit stop clears active voice "+role)
+        started.clear()
+        studio.call(prefix+"play","sink")
+        tween=studio.get(tween_key) as Tween
+        if tween==null:
+            check(false,"real sinking tween "+role)
+            continue
+        tween.pause()
+        check(started==["fire_loop"],"actual visible D4 fire begins "+role)
+        tween.custom_step(0.80)
+        check(started==["fire_loop","sinking_hull"],"actual sinking report once "+role)
+        tween.custom_step(0.70)
+        for voice in audio.get("_voices"):
+            if voice.get_meta("cue","")=="fire_loop":
+                check(not voice.playing,"fire stops during second half "+role)
+        tween.custom_step(2.0)
+        check(started==["fire_loop","sinking_hull"],"finished descent has no repeat "+role)
+        studio.call("_display_role","tank")
+        for voice in audio.get("_voices"):
+            check(not voice.playing,"role transition cancels naval tails "+role)
+    # Exit the actual assembled host during active motion, not just after a
+    # completed animation. Native player teardown must retire its stream.
+    studio.call("_display_role","patrol")
+    started.clear()
+    # Role changes preserve the selected D4 state. A sunk hull must not
+    # restart its motor until the actual Studio damage control repairs it.
+    var patrol_model:=studio.get("model_root") as Node3D
+    if not is_instance_valid(patrol_model):
+        push_error("Shared naval SFX: missing patrol model before teardown")
+        quit(1)
+        return
+    check(int(patrol_model.get_meta("patrol_damage",-1))==4,"role return preserves D4")
+    studio.call("_patrol_studio_play","move")
+    check(studio.get("_patrol_tween")==null and started.is_empty(),"sunk patrol cannot restart motor")
+    studio.call("_patrol_studio_damage",0)
+    check(int(patrol_model.get_meta("patrol_damage",-1))==0,"real Studio repair restores D0")
+    check(started.is_empty(),"repair does not play a motor")
+    studio.call("_patrol_studio_play","move")
+    var active_tween: Tween=studio.get("_patrol_tween") as Tween
+    if active_tween==null:
+        check(false,"active motion exists before closing Studio")
+    else:
+        active_tween.pause()
+        active_tween.custom_step(0.10)
+    check(started==["boat_light"],"active patrol motor before closing Studio")
+    var active_playbacks: Array[WeakRef]=[]
+    for voice in audio.get("_voices"):
+        if voice.playing and voice.has_stream_playback():
+            active_playbacks.append(weakref(voice.get_stream_playback()))
+    check(not active_playbacks.is_empty(),"actual native playback before owner deletion")
+    audio.cue_started.disconnect(_on_started)
+    await create_timer(0.08,true,false,true).timeout
+    studio.queue_free()
+    await process_frame
+    await process_frame
+    check(not is_instance_valid(studio) and not is_instance_valid(audio),"actual shared host and mixer deleted")
+    await create_timer(0.35,true,false,true).timeout
+    for playback in active_playbacks:
+        check(playback.get_ref()==null,"native playback retired after shared host deletion")
+    print("SFX shared naval Studio: failures=%d"%failures)
+    quit(1 if failures else 0)

@@ -1,0 +1,9 @@
+# Full Android playtest — 2026-12-15
+
+Owner requested one installable APK containing completed work, not the earlier A03-only package. Isolated build branch only; no main mutation or deployment.
+
+- Gameplay source: b24c4c41435103534de470ebf3cb578387591f3c (A03 V1.6, M04 and A06 integrations preserved).
+- Audio candidate: 9c3175062d504735f1b1b82fade658e8a888dfd4, common ancestor 53394c7464cac771be9ca3c0d4c7c4fe05e6025c. All non-CI audio changes transferred by original Git blob identity; six shared files reconciled via verified three-way patch reconstruction. Adapter cancellation executes before A03-specific early return. Android excludes both A03 inspection controller and SFX QA files, and retains both A03 and OST43/SFX audits. Other audio experimental CI retained on source branches.
+- Exact original music bundle restored locally: 43 OGG, 138 files, root d979258d9f74382c45f425967230e8751dfae4bd, SHA256 0b5f49f6d2f5ede6c9d90d59b9ccf1ff6083103b695de7deb4cd5ee7d75bb7f6. These original masters are not yet uploaded to GitHub; the source kit is deliberately code-only. Never substitute fixture tracks. Add exact bundle to verified local checkout before export. SFX bank must be generated and audit against original reference.
+- A separate experimental unified audio branch (b30e03c0fb6d9a85ef1bc30c33ca6fc166f22743) is divergent and not blindly overlaid: its full Main/Settings and device integration is not certified. Keep working branches intact.
+- Recovered verified offline Godot/SDK kit artifacts 16842890817, 16843209094, 16842869652, 16843052790, 16842817964, 16842758880, 16843022866; exact audio source pack 16845732168. Export new exact source pack for this combined branch, verify commit/tree, import original bundle locally, bake SFX, import Godot, export ARM64, verify signing, ELF, manifest, A03 and original audio content. Do not deliver old APK as complete. No actual combined native/Android export yet.
