@@ -164,9 +164,18 @@ run_suite test_ost43_lifecycle display '^PASS OST43 LIFECYCLE:'
 run_suite test_ost43_mix_stress display '^PASS OST43 STRESS:'
 run_suite test_sfx_native_wrecks display '^SFX native wrecks: failures=0$'
 run_suite test_sfx_m08_preview display '^M08 preview SFX: checks=[0-9]+ failures=0$' 'M08 unavailable preview: 9 checks, zero failures'
+run_suite test_m08_studio_controls_v1 display '^PASS M08 studio controls: selectors, touch targets, replacement, sink, impact, detach display '^M08 native hit/wreck: checks=[0-9]+ failures=0$'
+[[ $(wc -l < "$out/attempted_suites.txt") == 18 && $(sort -u "$out/attempted_suites.txt" | wc -l) == 18 ]]
+[[ $(wc -l < "$out/suite_results.tsv") == 18 ]]
+if ! cmp -s "$out/attempted_suites.txt" "$out/completed_suites.txt"; then
+  echo 'One or more independent suites failed; inspect suite_results.tsv and retained logs.' >&2
+  exit 1
+fi
+complete=1
+
 run_suite test_sfx_m08_native_hit_wreck display '^M08 native hit/wreck: checks=[0-9]+ failures=0$'
-[[ $(wc -l < "$out/attempted_suites.txt") == 17 && $(sort -u "$out/attempted_suites.txt" | wc -l) == 17 ]]
-[[ $(wc -l < "$out/suite_results.tsv") == 17 ]]
+[[ $(wc -l < "$out/attempted_suites.txt") == 18 && $(sort -u "$out/attempted_suites.txt" | wc -l) == 18 ]]
+[[ $(wc -l < "$out/suite_results.tsv") == 18 ]]
 if ! cmp -s "$out/attempted_suites.txt" "$out/completed_suites.txt"; then
   echo 'One or more independent suites failed; inspect suite_results.tsv and retained logs.' >&2
   exit 1

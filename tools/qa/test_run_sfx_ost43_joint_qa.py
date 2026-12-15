@@ -19,9 +19,9 @@ class JointRunner(unittest.TestCase):
         code = SOURCE.split("<<'PY' | tee \"$out/sfx-reference.log\"\n", 1)[1].split("\nPY\n", 1)[0]
         compile(code, "embedded_pcm_gate", "exec")
         suites = re.findall(r"^run_suite (\w+) (?:display|headless) ", SOURCE, re.M)
-        self.assertEqual(len(suites), 17)
-        self.assertEqual(len(set(suites)), 17)
-        for suite in ("test_sfx_ost43_joint_reentry", "test_sfx_a03_native", "test_sfx_isolated_core"):
+        self.assertEqual(len(suites), 18)
+        self.assertEqual(len(set(suites)), 18)
+        for suite in ("test_sfx_ost43_joint_reentry", "test_sfx_a03_native", "test_sfx_isolated_core", "test_m08_studio_controls_v1"):
             self.assertIn(suite, suites)
 
     def test_invalid_invocations(self):
@@ -100,7 +100,7 @@ class JointRunner(unittest.TestCase):
         calls = [shlex.split(line)[1:] for line in SOURCE.splitlines()
                  if line.startswith("run_suite test_")]
         names = [call[0] for call in calls]
-        self.assertEqual(len(names), 17)
+        self.assertEqual(len(names), 18)
         batch = SOURCE.split("run_suite() {", 1)[1]
         batch = "run_suite() {" + batch
         for contaminated in (False, True):
@@ -122,6 +122,9 @@ class JointRunner(unittest.TestCase):
                             lines = ["No positive marker"]
                         elif index == 4:
                             lines.append("WARNING: ObjectDB instances leaked at exit")
+                        elif name == "test_m08_studio_controls_v1":
+                            # Historical positive marker with a resource leak must fail.
+                            lines.append("ERROR: 5 resources still in use at exit")
                     fake.append('    ' + shlex.quote("res://tests/" + name + ".gd") + ')')
                     fake.extend("      printf '%s\\n' " + shlex.quote(line) for line in lines)
                     fake.append(f"      return {code};;")
@@ -142,7 +145,9 @@ class JointRunner(unittest.TestCase):
                                      ["process", "extra-marker", "diagnostics", "marker,extra-marker,extra-marker", "diagnostics", "profile"])
                     self.assertEqual(rows[0][1], "124")
                     self.assertEqual(rows[5][1], "125")
-                    self.assertEqual((out / "completed_suites.txt").read_text().splitlines(), names[6:])
+                    self.assertEqual(rows[names.index("test_m08_studio_controls_v1")][1:], ["0", "diagnostics"])
+                    self.assertEqual((out / "completed_suites.txt").read_text().splitlines(),
+                                     [name for name in names[6:] if name != "test_m08_studio_controls_v1"])
                 else:
                     self.assertTrue(all(row[1:] == ["0", "pass"] for row in rows))
                     self.assertEqual((out / "completed_suites.txt").read_text().splitlines(), names)
