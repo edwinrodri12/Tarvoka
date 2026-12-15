@@ -99,6 +99,99 @@ function nativeEvidence(x,read){
   masterProof(JSON.parse(read("master-gain.json")));
   return parseManifest(read("source.sha256"));
 }
+// Independently replay the exact native suite declarations and archived logs.
+const HEADROOM=['idle','single_tank','eight_explosion_default','eight_explosion_max','eight_tank_max','eight_cannon_max_request','two_pools_tank','staggered_explosion','mixed_with_rain','muted','restored_idle'];
+const PCM_ID='d134a4239abe4e5b492a7aff60477e6e217922d1cef777346f23a24083ad8661';
+const ERRORS=/SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed|ObjectDB instances leaked|resources still in use/;
+const CONFLICTS=['@header','@header','_confirm_3d_order','_display_role','_process','_set_damage','_studio_quick_stop','_studio_run_animation','_switch_category','close_view','open_from_board','open_from_state'].sort();
+function suitePatterns(workflow){
+  const rows=new Map();
+  for(const line of workflow.split('\n')){
+    if(!/^          native test_/.test(line))continue;
+    const m=line.match(/^          native (test_[a-z0-9_]+) '([^']+)' (headless|display)(?: "\$P")?$/);
+    need(m&&!rows.has(m[1]),'invalid or duplicate native suite declaration');
+    rows.set(m[1],m[2]);
+  }
+  need(equal([...rows.keys()].sort(),SUITES),'native workflow suite inventory differs');
+  return rows;
+}
+function verifyNativeLogs(workflow,read){
+  const patterns=suitePatterns(workflow);
+  for(const [suite,pattern] of patterns){
+    const log=read(suite+'.log');
+    need(new RegExp(pattern,'m').test(log)&&!ERRORS.test(log),'native suite log missing/failing '+suite);
+  }
+  need(read('test_display_preferences.log').includes('PASS persistent display preferences:'),'display preference receipt missing');
+  for(const name of ['import','bake','atlas','atlas-import','isolated-import','isolated-bake']){
+    const log=read(name+'.log');
+    need(!ERRORS.test(log)&&!log.includes('Import failed'),'native preparation failed '+name);
+    if(name.endsWith('bake'))need(log.includes('PASS SFX baked resources: 67 cues, 18 loops, 3352912 PCM bytes'),'bank bake receipt missing '+name);
+  }
+  need(read('pages-yaml.log').includes('PASS Pages strict YAML, unique keys, exact branch isolation'),'strict Pages validation missing');
+  const overlap=lines(read('reconciliation-boundaries.log'));
+  const names=overlap.filter(x=>x.startsWith('PASS shared conflict mutation rejected ')).map(x=>x.slice('PASS shared conflict mutation rejected '.length));
+  need(equal(names.sort(),CONFLICTS),'overlap mutation identities differ');
+  need(overlap.some(x=>x.startsWith('PASS negative route mutation rejected')),'route mutation proof missing');
+  return patterns.size;
+}
+function pcmProof(p,ref,hash){
+  need(ref.schema===1&&ref.sample_rate===22050&&ref.count===67&&ref.pcm_bytes===3352912&&ref.identity_sha256===PCM_ID,'wrong certified PCM reference');
+  need(p.schema===1&&p.sample_rate===22050&&p.count===67&&p.pcm_bytes===3352912&&p.loops===18&&p.reference_comparison===true&&p.baked_comparison===true&&p.identity_sha256===PCM_ID,'native PCM receipt differs');
+  const names=Object.keys(p.cues).sort();
+  need(names.length===67&&names.every(n=>/^[a-z0-9_]+$/.test(n)),'PCM cue inventory differs');
+  const ordered={};let total=0;
+  for(const n of names){
+    const row=p.cues[n];
+    need(equal(Object.keys(row).sort(),['bytes','pcm_sha256'])&&Number.isSafeInteger(row.bytes)&&row.bytes>0&&row.bytes%2===0&&/^[a-f0-9]{64}$/.test(row.pcm_sha256),'invalid PCM cue receipt '+n);
+    ordered[n]={bytes:row.bytes,pcm_sha256:row.pcm_sha256};total+=row.bytes;
+  }
+  need(total===3352912&&hash(JSON.stringify(ordered))===PCM_ID,'native PCM canonical digest differs');
+}
+function headroomProof(h){
+  need(h.status==='PASS_CAPTURE_INTEGRITY'&&equal(h.overrange_scenarios,[])&&equal(h.near_fullscale_scenarios,[]),'native headroom not proved');
+  need(Array.isArray(h.windows)&&equal(h.windows.map(r=>r.name),HEADROOM),'headroom window inventory differs');
+  for(const r of h.windows){
+    need(r.quiet===['idle','muted','restored_idle'].includes(r.name),'wrong headroom scenario '+r.name);
+    need(Number.isFinite(r.peak)&&r.peak>=0&&r.peak<=.90&&Number.isFinite(r.rms)&&r.rms>=0&&r.rms<=r.peak+1e-8&&r.overrange_frames===0&&r.near_fullscale_frames===0&&Number.isSafeInteger(r.frames)&&r.frames>0&&Number.isFinite(r.rate)&&r.rate>=22050&&r.rate<=192000&&/^[a-f0-9]{64}$/.test(r.sha256),'invalid native headroom '+r.name);
+    if(r.quiet)need(r.peak<=.0001,'native idle leak '+r.name);
+    else need(r.peak>=.01&&r.rms>=.0003,'native signal missing '+r.name);
+  }
+}
+function replaySelfTest(){
+  const workflow=SUITES.map(n=>"          native "+n+" 'PASS fixture' display").join('\n');
+  const files=Object.fromEntries(SUITES.map(n=>[n+'.log','PASS fixture']));
+  files['test_display_preferences.log']+='\nPASS persistent display preferences: fixture';
+  for(const n of ['import','bake','atlas','atlas-import','isolated-import','isolated-bake'])files[n+'.log']='PASS SFX baked resources: 67 cues, 18 loops, 3352912 PCM bytes';
+  files['pages-yaml.log']='PASS Pages strict YAML, unique keys, exact branch isolation';
+  files['reconciliation-boundaries.log']=CONFLICTS.map(n=>'PASS shared conflict mutation rejected '+n).join('\n')+'\nPASS negative route mutation rejected';
+  const reader=n=>{need(Object.hasOwn(files,n),'missing '+n);return files[n];};
+  need(verifyNativeLogs(workflow,reader)===32,'valid log fixture');
+  const ref={schema:1,sample_rate:22050,count:67,pcm_bytes:3352912,identity_sha256:PCM_ID};
+  const p={...ref,loops:18,reference_comparison:true,baked_comparison:true,cues:{}};
+  for(let i=0;i<67;i++)p.cues['cue_'+String(i).padStart(2,'0')]={bytes:i===66?3352912-66*50000:50000,pcm_sha256:'a'.repeat(64)};
+  // Fixture-only digest oracle; production always uses SHA-256.
+  const fixtureHash=s=>s===JSON.stringify(p.cues)?PCM_ID:'wrong';
+  pcmProof(p,ref,fixtureHash);
+  const h={status:'PASS_CAPTURE_INTEGRITY',overrange_scenarios:[],near_fullscale_scenarios:[],windows:HEADROOM.map(name=>{const quiet=['idle','muted','restored_idle'].includes(name);return {name,quiet,peak:quiet?0:.5,rms:quiet?0:.01,overrange_frames:0,near_fullscale_frames:0,frames:48000,rate:48000,sha256:'b'.repeat(64)};})};
+  headroomProof(h);
+  const tests=[
+    ()=>verifyNativeLogs(workflow.replace('PASS fixture','FAIL fixture'),reader),
+    ()=>verifyNativeLogs(workflow,n=>n===SUITES[0]+'.log'?'PASS fixture\nERROR: regression':reader(n)),
+    ()=>verifyNativeLogs(workflow,n=>n==='test_display_preferences.log'?'PASS fixture':reader(n)),
+    ()=>verifyNativeLogs(workflow,n=>n==='isolated-bake.log'?'not baked':reader(n)),
+    ()=>verifyNativeLogs(workflow,n=>n==='reconciliation-boundaries.log'?reader(n).replace('_confirm_3d_order','wrong'):reader(n)),
+    ()=>pcmProof({...p,loops:17},ref,fixtureHash),
+    ()=>pcmProof({...p,cues:{...p.cues,cue_00:{bytes:50002,pcm_sha256:'a'.repeat(64)}}},ref,fixtureHash),
+    ()=>pcmProof({...p,cues:{...p.cues,cue_00:{bytes:50000,pcm_sha256:'c'.repeat(64)}}},ref,fixtureHash),
+    ()=>headroomProof({...h,windows:h.windows.slice(1)}),
+    ()=>headroomProof({...h,windows:h.windows.map((r,i)=>i? r:{...r,peak:.91})}),
+    ()=>headroomProof({...h,windows:h.windows.map((r,i)=>i? r:{...r,quiet:false})}),
+    ()=>headroomProof({...h,overrange_scenarios:['idle']})
+  ];
+  for(const fn of tests){let rejected=false;try{fn()}catch{rejected=true}need(rejected,'invalid native replay accepted');}
+  return {positive:3,negative:tests.length};
+}
+
 function selfTest(){
   const x={...PIN,status:"ready",native_artifact:{id:123,zip_sha256:"a".repeat(64)}};
   const run={id:x.native_run_id,head_sha:x.source_commit,head_branch:BRANCH,name:WORKFLOW,path:".github/workflows/sfx-m08-staged-native.yml",status:"completed",conclusion:"success"};
@@ -117,7 +210,7 @@ function selfTest(){
     ()=>masterProof({...m,windows:m.windows.map(r=>r.master===0?{...r,rms:.01}:r)}),()=>masterProof({...m,windows:m.windows.map(r=>r.master===50?{...r,rms:.09}:r)})
   ];
   for(const [i,fn] of mutations.entries()){let rejected=false;try{fn()}catch{rejected=true}need(rejected,"negative launch case accepted "+i);}
-  return {positive:5,negative:mutations.length,suites:SUITES.length};
+  const replay=replaySelfTest();return {positive:5+replay.positive,negative:mutations.length+replay.negative,suites:SUITES.length};
 }
 
 const sha=bytes=>crypto.createHash("sha256").update(bytes).digest("hex");
@@ -142,17 +235,37 @@ function main(){
   const root=files.filter(n=>n==="source-commit.txt"||n==="evidence/source-commit.txt");
   need(root.length===1,"ambiguous native evidence root");
   const prefix=root[0].slice(0,-"source-commit.txt".length);
-  const read=name=>{need(files.includes(prefix+name),"missing native evidence "+name);return run("unzip",["-p",zip,prefix+name]);};
+  const readBytes=name=>{need(files.includes(prefix+name),"missing native evidence "+name);return cp.execFileSync("unzip",["-p",zip,prefix+name],{maxBuffer:32*1024*1024});};
+  const read=name=>readBytes(name).toString("utf8");
   const rows=nativeEvidence(launch,read);
   const inventory=run("git",["-C",candidate,"ls-files","-z","--","*.gd","*.tscn","project.godot","assets/audio/v1/*","docs/sfx_pcm_v32_reference.json","tools/*.py","tools/*.cjs","tools/*.sh",".github/workflows/sfx-m08-staged-native.yml",".github/workflows/tarvoka-3d-pages.yml"]).split("\0").filter(Boolean).sort();
   need(equal([...rows.keys()].sort(),inventory),"native manifest coverage differs from exact checkout");
   const base=fs.realpathSync(candidate);
   for(const [name,digest] of rows){const file=fs.realpathSync(path.join(base,name));need(file.startsWith(base+path.sep)&&fs.statSync(file).isFile()&&sha(fs.readFileSync(file))===digest,"native source mismatch "+name);}
-  const proof={status:"PASS_EXACT_NATIVE_PACKAGE_ELIGIBILITY",source_commit:launch.source_commit,source_tree:launch.source_tree,native_run_id:launch.native_run_id,native_artifact_id:launch.native_artifact.id,native_artifact_sha256:launch.native_artifact.zip_sha256,source_manifest_sha256:sha(Buffer.from(read("source.sha256"))),source_files:rows.size,suites:SUITES.length,master_native_corrected:true,physical_audio_tested:false,public_deploy:false,release_approved:false};
+  const nativeLogs=verifyNativeLogs(fs.readFileSync(path.join(base,".github/workflows/sfx-m08-staged-native.yml"),"utf8"),read);
+  const isolated="isolated-receipts/";
+  const pcm=JSON.parse(read(isolated+"pcm-identity.json"));
+  pcmProof(pcm,JSON.parse(fs.readFileSync(path.join(base,"docs/sfx_pcm_v32_reference.json"),"utf8")),sha);
+  const originalHeadroom=JSON.parse(read(isolated+"headroom-independent.json"));
+  headroomProof(originalHeadroom);
+  const replayRoot=path.join(out,"headroom-replay");
+  fs.mkdirSync(replayRoot);
+  fs.writeFileSync(path.join(replayRoot,"headroom.json"),readBytes(isolated+"headroom.json"));
+  for(const name of HEADROOM){
+    const filename="headroom_"+name+".f32le";
+    fs.writeFileSync(path.join(replayRoot,filename),readBytes(isolated+filename));
+  }
+  const replayLog=run("python3",[path.join(base,"tools/audit_sfx_mix_headroom.py"),replayRoot,"--require-headroom"]);
+  const replay=JSON.parse(fs.readFileSync(path.join(replayRoot,"headroom-independent.json"),"utf8"));
+  headroomProof(replay);
+  need(equal(replay,originalHeadroom),"independent native headroom replay differs from archived receipt");
+  fs.writeFileSync(path.join(out,"native-headroom-replay.log"),replayLog);
+  fs.writeFileSync(path.join(out,"native-headroom-replay.json"),JSON.stringify(replay,null,2)+"\n");
+  const proof={status:"PASS_EXACT_NATIVE_PACKAGE_ELIGIBILITY",source_commit:launch.source_commit,source_tree:launch.source_tree,native_run_id:launch.native_run_id,native_artifact_id:launch.native_artifact.id,native_artifact_sha256:launch.native_artifact.zip_sha256,source_manifest_sha256:sha(Buffer.from(read("source.sha256"))),source_files:rows.size,suites:SUITES.length,native_logs:nativeLogs,native_pcm_identity:PCM_ID,native_headroom_windows:HEADROOM.length,native_headroom_replayed:true,master_native_corrected:true,physical_audio_tested:false,public_deploy:false,release_approved:false};
   fs.writeFileSync(path.join(out,"native-eligibility.json"),JSON.stringify(proof,null,2)+"\n");
   fs.writeFileSync(path.join(out,"native-source.sha256"),read("source.sha256"));
   if(process.env.GITHUB_OUTPUT)fs.appendFileSync(process.env.GITHUB_OUTPUT,"source="+launch.source_commit+"\n");
   console.log("PASS exact native package eligibility",JSON.stringify(proof));
 }
 if(require.main===module)main();
-module.exports={validLaunch,validRun,validArtifact,verifySuites,parseManifest,masterProof,nativeEvidence,selfTest};
+module.exports={validLaunch,validRun,validArtifact,verifySuites,parseManifest,masterProof,nativeEvidence,suitePatterns,verifyNativeLogs,pcmProof,headroomProof,selfTest};
