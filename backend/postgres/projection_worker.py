@@ -78,6 +78,11 @@ def view_match(store, engine, *, match_id, actor_id, ruleset):
             return unavailable()
         if not validate_view(result["view"], revision, seat):
             return unavailable()
+        if "resigned_seat" in data:
+            resigned = data["resigned_seat"]
+            if not integer(resigned, 0, 1) or result["view"]["winner"] != -1:
+                return unavailable()
+            result = {"ok": True, "view": dict(result["view"], winner=1-resigned)}
         return result
     except Exception:
         return unavailable()
