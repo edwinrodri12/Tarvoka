@@ -28,7 +28,7 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y ffmpeg
           fi
-          python3 tools/music/test_reconstruct_ost43_transport.py
+          python3 -B tools/music/test_reconstruct_ost43_transport.py
           if test -f assets/audio/music/soundtrack_manifest.json; then
             python3 tools/music/verify_ost43.py .
           else
