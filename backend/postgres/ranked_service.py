@@ -84,17 +84,17 @@ class RankedService:
     def queue_context(self,actor):
         try:
             result=self.store.ranked_queue_context(uid(actor),self.ruleset)
-            if type(result) is not dict or set(result)!={"ok","season","digests","ticket"} or result["ok"] is not True:
+            if type(result) is not dict or set(result)!={"ok","season","digests","ticket","can_enqueue"} or result["ok"] is not True or type(result["can_enqueue"]) is not bool:
                 return _fail()
             season,digests=result["season"],result["digests"]
             if type(digests) is not list or len(digests)>128 or any(type(d) is not str or not re.fullmatch("[0-9a-f]{64}",d) for d in digests):
                 return _fail()
             if season is None:
-                if digests: return _fail()
+                if digests or result["can_enqueue"]: return _fail()
             elif type(season) is not str or not SEASON.fullmatch(season):
                 return _fail()
             return {"ok":True,"season":season,"templates":sorted(n for n,d in self.digests.items() if d in digests),
-                    "turn_seconds":172800,"ticket":None if result["ticket"] is None else self.ticket(result["ticket"])}
+                    "turn_seconds":172800,"can_enqueue":result["can_enqueue"],"ticket":None if result["ticket"] is None else self.ticket(result["ticket"])}
         except Exception:
             return _fail()
 
