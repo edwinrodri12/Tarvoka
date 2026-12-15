@@ -521,6 +521,11 @@ static func _produce_modern_reinforcements(state: Dictionary, knowledge: Diction
         "airbase":["attack_heli","fighter","ucav","bomber","transport_heli"],
         "shipyard":["patrol","missile_boat","corvette","frigate","submarine","destroyer","usv","landing_ship"]
     }
+    # These three profiles have no active cargo or EW ability in the
+    # skirmish resolver yet. In a fully observed elimination match there
+    # is no reconnaissance or relay task for which to recruit them.
+    # Keep player purchases, campaign/camp rules and fog/relay AI intact.
+    var clear_elimination: bool = not Visibility.enabled(state) and not knowledge.has("control") and not state.has("camp_rules")
     # Use known logistical demand, not hidden enemy state, when deciding
     # whether to invest in the first supply truck.
     if bool(strategy.get("need_truck", false)):
@@ -545,6 +550,8 @@ static func _produce_modern_reinforcements(state: Dictionary, knowledge: Diction
             if not candidates.has(role):
                 candidates.append(role)
         for role in candidates:
+            if clear_elimination and role in ["ew","transport_heli","landing_ship"]:
+                continue
             if reserved>0 and int(knowledge["economy"]["credits"][faction])-Economy.cost(role)<reserved:
                 continue
             if not SupplyStrategy.can_spend_on_recruitment(state, faction, role, Economy.cost(role), strategy):

@@ -1,0 +1,30 @@
+name: AI implemented support procurement
+on:
+  push:
+    branches: [ai/implemented-support-procurement-20261215]
+    paths:
+      - '.github/workflows/ai-implemented-support-procurement.yml'
+      - 'scripts/core/BasicAI.gd'
+      - 'tests/test_ai_implemented_support_procurement.gd'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Focused policy and historical contracts
+        run: |
+          set -euo pipefail
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --timeout 120 --require-receipt tests/test_ai_implemented_support_procurement.gd 'PASS implemented support procurement: 26 mirrored mode and budget cases preserve human purchase rights' tests/test_ai_implemented_support_procurement.gd
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --timeout 120 tests/test_modern_production.gd tests/test_recruitment_cadence.gd tests/test_supply_strategy.gd tests/test_modern_mirror_decisions.gd
