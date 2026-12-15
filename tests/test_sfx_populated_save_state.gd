@@ -1,0 +1,145 @@
+extends SceneTree
+# Real Main and legitimately populated save slots, never a player's profile.
+const Prefs=preload("res://scripts/audio/AudioPreferencesV2.gd")
+const Legacy=preload("res://scripts/audio/AudioPreferences.gd")
+const Mixer=preload("res://scripts/audio/SfxMixerV1.gd")
+const Display=preload("res://scripts/ui/DisplayPreferences.gd")
+const Store=preload("res://scripts/core/SaveStore.gd")
+const Codec=preload("res://scripts/core/SaveCodec.gd")
+const Hints=preload("res://scripts/core/TacticalHints.gd")
+const AUTO="user://tarvoka_autosave_v1.json"
+const INITIAL={"master":75,"music":45,"effects":80,"ambience":65}
+const CHANGED={"master":25,"music":0,"effects":60,"ambience":100}
+var checks=0
+var failures=0
+
+func _initialize() -> void:
+    call_deferred("_run")
+
+func check(ok: bool,label: String) -> bool:
+    checks+=1
+    if not ok:
+        failures+=1
+        push_error("Populated audio state: "+label)
+    return ok
+
+func settle() -> void:
+    for i in range(8):
+        await process_frame
+
+func snapshot() -> Dictionary:
+    var result: Dictionary={}
+    for base in [Display.FILE_PATH,Store.DEFAULT_PATH,AUTO,Prefs.LEGACY_AUDIO,Prefs.LEGACY_SFX]:
+        for suffix in ["",".bak",".tmp"]:
+            var path: String=base+suffix
+            result[path]=FileAccess.get_file_as_bytes(path) if FileAccess.file_exists(path) else null
+    return result
+
+func open_sound(main: Control) -> Control:
+    main._show_home_menu()
+    main.home_menu.primary_buttons["Ajustes"].pressed.emit()
+    main.home_settings_menu.category_buttons[4].pressed.emit()
+    return main.home_settings_menu.audio_panel
+
+func draft(panel: Control,values: Dictionary) -> void:
+    for key in Prefs.FIELDS:
+        panel.sliders[key].value=values[key]
+
+func _run() -> void:
+    var original_dir:=OS.get_user_data_dir()
+    ProjectSettings.set_setting("application/config/use_custom_user_dir",true)
+    ProjectSettings.set_setting("application/config/custom_user_dir_name","tarvoka-audio-populated-%s-%s"%[OS.get_process_id(),Time.get_ticks_usec()])
+    var isolated_dir:=OS.get_user_data_dir()
+    if not check(isolated_dir!=original_dir and not DirAccess.dir_exists_absolute(isolated_dir),"fresh isolated user directory") or not check(DirAccess.make_dir_absolute(isolated_dir)==OK,"create isolated directory"):
+        quit(1)
+        return
+    root.size=Vector2i(1280,720)
+    var display_values={"isometric":false,"battery_saver":true,"minimap_enabled":false,"ai_detailed":false}
+    check(Display.save_config(display_values),"real display settings written")
+    check(Legacy.write({"master":65,"music":40,"effects":25}),"legacy music written")
+    check(Mixer.set_level("effects",78) and Mixer.set_level("ambience",55),"legacy SFX written")
+    check(Prefs.write(INITIAL),"existing unified profile written")
+    if not check(change_scene_to_file("res://scenes/Main.tscn")==OK,"load actual Main"):
+        quit(1)
+        return
+    await settle()
+    var main: Control=current_scene as Control
+    if not check(main!=null and main.board!=null,"actual board ready"):
+        quit(1)
+        return
+    var board: Control=main.board
+    board.autosave_enabled=false
+    board.ai_enabled=false
+    board.new_game()
+    var before_move: String=Codec.encode(board.state)
+    check(not before_move.is_empty(),"valid first checkpoint")
+    check(board.save_game() and Store.save(board.state,AUTO),"write both real save slots")
+    board.selected_id="A"
+    var raw_moves: Variant=Hints.for_unit(board.state,"A").get("moves",[])
+    var moves: Array=raw_moves.keys() if raw_moves is Dictionary else (raw_moves if raw_moves is Array else [])
+    if not check(not moves.is_empty(),"legitimate move available"):
+        quit(1)
+        return
+    board._request_order(moves[0],{})
+    if not check(board.confirm_pending_order(),"confirm real move"):
+        quit(1)
+        return
+    await settle()
+    var moved: String=Codec.encode(board.state)
+    check(not moved.is_empty() and moved!=before_move,"second checkpoint differs")
+    check(board.save_game() and Store.save(board.state,AUTO),"rotate both real backups")
+    for path in [Store.DEFAULT_PATH,AUTO]:
+        check(Codec.encode(Store.load(path))==moved,"valid primary "+path)
+        check(Codec.encode(Codec.decode(FileAccess.get_file_as_string(path+".bak")))==before_move,"valid distinct backup "+path)
+    var baseline: Dictionary=snapshot()
+    var populated=0
+    for value in baseline.values():
+        if value!=null:
+            populated+=1
+    if not check(populated==7 and baseline.size()==15,"seven populated protected paths, eight absent"):
+        quit(1)
+        return
+    var state_before: Dictionary=board.state.duplicate(true)
+    var audio_before: PackedByteArray=FileAccess.get_file_as_bytes(Prefs.PATH)
+    var panel: Control=open_sound(main)
+    await settle()
+    if not check(panel!=null and panel.visible and panel._draft()==INITIAL,"actual four-slider panel with existing profile"):
+        quit(1)
+        return
+    draft(panel,CHANGED)
+    check(snapshot()==baseline and board.state==state_before and FileAccess.get_file_as_bytes(Prefs.PATH)==audio_before,"draft preserves populated files and prior audio")
+    panel.apply_button.pressed.emit()
+    check(Prefs.open_or_migrate()["values"]==CHANGED,"actual Apply persists new values")
+    check(snapshot()==baseline and board.state==state_before,"Apply preserves all populated and absent paths")
+    var committed: PackedByteArray=FileAccess.get_file_as_bytes(Prefs.PATH)
+    var obstruction: String=ProjectSettings.globalize_path(Prefs.PATH+".tmp")
+    if not check(DirAccess.make_dir_absolute(obstruction)==OK,"obstruct temporary audio write"):
+        quit(1)
+        return
+    draft(panel,INITIAL)
+    panel.apply_button.pressed.emit()
+    check(panel._draft()==CHANGED and FileAccess.get_file_as_bytes(Prefs.PATH)==committed,"failed Apply preserves previous audio")
+    check(snapshot()==baseline and board.state==state_before,"failed Apply preserves populated files")
+    check(DirAccess.remove_absolute(obstruction)==OK,"remove isolated obstruction")
+    main.home_settings_menu.close_requested.emit()
+    check(snapshot()==baseline,"close preserves all files")
+    if not check(change_scene_to_file("res://scenes/Main.tscn")==OK,"recreate actual Main"):
+        quit(1)
+        return
+    await settle()
+    main=current_scene as Control
+    if not check(main!=null and main.board!=null,"recreated board"):
+        quit(1)
+        return
+    board=main.board
+    board.autosave_enabled=false
+    check(Codec.encode(board.state)==moved,"real startup restores saved checkpoint")
+    check(Display.load_config(false)==display_values,"restored display preferences")
+    panel=open_sound(main)
+    await settle()
+    check(panel!=null and panel._draft()==CHANGED,"recreated actual settings preserve audio")
+    check(snapshot()==baseline and FileAccess.get_file_as_bytes(Prefs.PATH)==committed,"recreation preserves populated files byte for byte")
+    main.queue_free()
+    await settle()
+    print("Populated audio state: checks=%d failures=%d populated=%d"%[checks,failures,populated])
+    quit(1 if failures else 0)

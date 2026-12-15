@@ -1,0 +1,48 @@
+name: TARVOKA populated save and direct native PCM QA
+on:
+  push:
+    branches: ['qa/sfx-web-reconcile-20261214']
+    paths:
+      - '.github/workflows/sfx-populated-save-qa.yml'
+      - 'tests/test_sfx_populated_save_state.gd'
+      - 'tools/audit_native_audio_pcm.py'
+      - 'tools/test_native_audio_pcm.py'
+permissions:
+  contents: read
+jobs:
+  populated:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Host native PCM parser adversarial tests
+        run: python3 tools/test_native_audio_pcm.py
+      - name: Actual Main populated save fixture
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          git rev-parse HEAD > evidence/source-commit.txt
+          sha256sum tests/test_sfx_populated_save_state.gd scripts/ui/{Main,TouchBoard,DisplayPreferences,SettingsHomeScreen}.gd scripts/core/{SaveStore,SaveCodec}.gd scripts/audio/*.gd tools/{audit_native_audio_pcm,test_native_audio_pcm}.py > evidence/source.sha256
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          G=/tmp/Godot_v4.3-stable_linux.x86_64
+          chmod +x "$G"
+          export XDG_DATA_HOME="$RUNNER_TEMP/populated-audio-data"
+          mkdir -p "$XDG_DATA_HOME"
+          timeout 240s "$G" --headless --path . --editor --import --quit 2>&1 | tee evidence/import.log
+          timeout 180s "$G" --headless --path . --script res://tools/bake_sfx_bank.gd 2>&1 | tee evidence/bake.log
+          timeout 120s "$G" --headless --path . --script res://tools/export_unit_atlas.gd
+          timeout 240s "$G" --headless --path . --editor --import --quit 2>&1 | tee evidence/atlas-import.log
+          timeout 150s "$G" --headless --path . --script res://tests/test_sfx_populated_save_state.gd 2>&1 | tee evidence/native.log
+          grep -E 'Populated audio state: checks=[1-9][0-9]* failures=0 populated=7' evidence/native.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed|ObjectDB instances leaked|resources still in use' evidence/*.log; then exit 1; fi
+          sha256sum -c evidence/source.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-sfx-populated-save-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
