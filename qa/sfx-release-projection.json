@@ -1291,7 +1291,33 @@
           "other": "100644:415f21eb80f8a545114bef592246ee4d23cddb09",
           "identical": false
         }
-      ]
+      ],
+      "common_ancestor": "53394c7464cac771be9ca3c0d4c7c4fe05e6025c",
+      "three_way_runtime": {
+        "only_projection": 16,
+        "only_other": 6,
+        "identical_change": 25,
+        "divergent": 17,
+        "divergent_paths": [
+          "export_presets.cfg",
+          "scripts/audio/AudioDirector.gd",
+          "scripts/audio/AudioSettingsPanel.gd",
+          "scripts/audio/CampaignAudioRouter.gd",
+          "scripts/audio/MainAudioBridge.gd",
+          "scripts/audio/SfxMixerV1.gd",
+          "scripts/audio/SfxNativeLeaseV1.gd",
+          "scripts/audio/SfxPlayerV1.gd",
+          "scripts/audio/SfxRigClockV1.gd",
+          "scripts/ui/A08PayloadImpact3D.gd",
+          "scripts/ui/APCWeaponAudioV8.gd",
+          "scripts/ui/BastionStudioAdapter.gd",
+          "scripts/ui/Battle3DMapView.gd",
+          "scripts/ui/BattleTerrain3D.gd",
+          "scripts/ui/SettingsHomeScreen.gd",
+          "scripts/ui/TouchBoard.gd",
+          "scripts/ui/UnitArtStudioWeb.gd"
+        ]
+      }
     },
     "threeD": {
       "pull": 1839,
@@ -1340,7 +1366,91 @@
           "other": "100644:708699b47dfc4aea811b63dc43fe4e7cbbb3a02f",
           "identical": false
         }
-      ]
+      ],
+      "common_ancestor": "b24c4c41435103534de470ebf3cb578387591f3c",
+      "three_way_runtime": {
+        "only_projection": 49,
+        "only_other": 20,
+        "identical_change": 0,
+        "divergent": 6
+      },
+      "method_review": {
+        "scope": "Static exact function-body comparison, including nested class methods; non-function declarations and cross-method dependencies still require review; not an automated merge or GDScript parse.",
+        "files": [
+          {
+            "path": "scripts/ui/Battle3DMapView.gd",
+            "method_counts": [
+              119,
+              135,
+              120
+            ],
+            "sfx_changed": 43,
+            "other_changed": 8,
+            "shared_divergent_methods": [
+              "close_view",
+              "open_from_board",
+              "open_from_state"
+            ]
+          },
+          {
+            "path": "scripts/ui/BattleTerrain3D.gd",
+            "method_counts": [
+              88,
+              104,
+              91
+            ],
+            "sfx_changed": 29,
+            "other_changed": 11,
+            "shared_divergent_methods": []
+          },
+          {
+            "path": "scripts/ui/M04BattleMotionV1.gd",
+            "method_counts": [
+              19,
+              22,
+              20
+            ],
+            "sfx_changed": 8,
+            "other_changed": 2,
+            "shared_divergent_methods": []
+          },
+          {
+            "path": "scripts/ui/M08BattleMotionV1.gd",
+            "method_counts": [
+              15,
+              20,
+              16
+            ],
+            "sfx_changed": 10,
+            "other_changed": 2,
+            "shared_divergent_methods": []
+          },
+          {
+            "path": "scripts/ui/SettingsHomeScreen.gd",
+            "method_counts": [
+              9,
+              11,
+              9
+            ],
+            "sfx_changed": 7,
+            "other_changed": 1,
+            "shared_divergent_methods": [
+              "_refresh"
+            ]
+          },
+          {
+            "path": "scripts/ui/TouchBoard.gd",
+            "method_counts": [
+              81,
+              98,
+              82
+            ],
+            "sfx_changed": 30,
+            "other_changed": 2,
+            "shared_divergent_methods": []
+          }
+        ]
+      }
     }
   },
   "native_tested": false,
