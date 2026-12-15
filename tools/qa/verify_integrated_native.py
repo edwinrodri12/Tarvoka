@@ -10,13 +10,15 @@ import subprocess
 import tempfile
 import zipfile
 
-SOURCE = '8a787e26326e0fd0468b4f299bdada39c3102e56'
-TREE = 'ba644fc6f5dfe24efa3fdf713cfd3f69313fbe69'
-CONTROL_BLOB = 'b815c5bfd4a981ac3521b530a8d476d72c59d2af'
-BRANCH = 'qa/sfx-main-reconciled-20261215'
+SOURCE = '193374d5c72dc69d4dfd5b8cae3776bbd63e16ae'
+TREE = '7ad72f0d9a1ab6cdea2c9947005be7326b1384a9'
+CONTROL_BLOB = '3eb908cd25a49ea306e46f70dece67e0f682f56f'
+BRANCH = 'qa/sfx-unified-candidate-20261215'
 WORKFLOW = '.github/workflows/sfx-integrated-runtime-qa.yml'
 LAUNCH = 'qa/sfx-integrated-native-launch.json'
 ARTIFACT = 'tarvoka-integrated-runtime-native'
+DEFERRED = 'test_sfx_shared_naval_studio'
+CORE_MARKERS = ['SFX private child playback ownership: detached, queued, freed, reattached', 'SFX storm dispatch retirement: request, started callback, independent combat']
 SOURCE_GLOBS = ['*.gd', '*.tscn', 'project.godot', 'assets/audio/v1/*', 'docs/sfx_pcm_v32_reference.json', 'tools/*.py', 'tools/*.cjs', 'tools/*.sh', 'scripts/publishing/*']
 ERROR = re.compile(r'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed|ObjectDB instances leaked|resources still in use|Import failed')
 PREP = ['import', 'bake', 'atlas', 'atlas-import', 'isolated-import', 'isolated-bake']
@@ -59,7 +61,7 @@ def hashes(text, prefix=''):
 def suite_specs(workflow):
     pairs = re.findall(r"^\s*native (test_\w+) '([^']+)' (?:headless|display)(?: .*?)?$", workflow, re.M)
     specs = dict(pairs)
-    need(len(pairs) == len(specs) == 43 and sum(n.startswith('test_sfx_') for n in specs) == 25, 'wrong suite inventory')
+    need(len(pairs) == len(specs) == 42 and DEFERRED not in specs and sum(n.startswith('test_sfx_') for n in specs) == 24, 'wrong suite inventory')
     return specs
 
 
@@ -69,7 +71,11 @@ def validate_logs(root, specs):
     for name in ('planned-suites.txt', 'executed-suites.txt'):
         need(read(name).splitlines() == names, 'wrong suite list: ' + name)
     need(read('suite-summary.txt').splitlines() == ['PASS ' + n for n in specs], 'wrong suite outcomes/order')
-    need(read('sfx-suite-inventory.txt').splitlines() == [n for n in names if n.startswith('test_sfx_')], 'wrong SFX inventory')
+    need(read('deferred-suites.txt').splitlines() == [DEFERRED], 'wrong mandatory composed suite')
+    all_names = sorted(names + [DEFERRED])
+    need(read('all-required-suites.txt').splitlines() == all_names, 'wrong full suite inventory')
+    need(read('sfx-suite-inventory.txt').splitlines() == [n for n in all_names if n.startswith('test_sfx_')], 'wrong SFX inventory')
+    need(all(marker in read('test_sfx_isolated_core.log').splitlines() for marker in CORE_MARKERS), 'missing lifetime/storm regression evidence')
     need(not read('missing-suites.txt').strip(), 'missing SFX tests')
     actual = {p.stem for p in root.glob('test_*.log')}
     need(actual == set(specs), 'missing or extra suite logs')
@@ -158,7 +164,7 @@ def verify(candidate, archive, run, artifact, launch_sha):
         (receipt / 'headroom-independent.json').unlink()
         subprocess.run(['python3', str(candidate / 'tools/audit_sfx_mix_headroom.py'), str(receipt), '--require-headroom'], check=True)
         need((receipt / 'headroom-independent.json').read_bytes() == archived, 'headroom replay differs')
-        return {'status': 'PASS_EXACT_INTEGRATED_NATIVE_EVIDENCE_ONLY', 'source_commit': SOURCE, 'source_tree': TREE, 'control_commit': launch_sha, 'run_id': run['id'], 'artifact_id': artifact['id'], 'artifact_sha256': digest, 'source_files': len(paths), 'native_suites': len(specs), 'pcm_report_sha256': file_sha(root / 'pcm-replay.json'), 'headroom_report_sha256': sha(archived), 'master_windows': 8, 'master_raw_captures_replayed': False, 'physical_audio_tested': False, 'release_approved': False, 'public_deploy': False}
+        return {'status': 'PASS_EXACT_INTEGRATED_NATIVE_EVIDENCE_ONLY', 'source_commit': SOURCE, 'source_tree': TREE, 'control_commit': launch_sha, 'run_id': run['id'], 'artifact_id': artifact['id'], 'artifact_sha256': digest, 'source_files': len(paths), 'native_suites': len(specs), 'total_required_suites': 43, 'deferred_composed_suites': [DEFERRED], 'composed_host_approved': False, 'pcm_report_sha256': file_sha(root / 'pcm-replay.json'), 'headroom_report_sha256': sha(archived), 'master_windows': 8, 'master_raw_captures_replayed': False, 'physical_audio_tested': False, 'release_approved': False, 'public_deploy': False}
 
 
 if __name__ == '__main__':
