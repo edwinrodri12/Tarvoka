@@ -1,0 +1,59 @@
+{
+  "status": "PASS_PARTIAL_ARCHIVE_REPLAY_ONLY",
+  "run_id": 49421580545,
+  "artifact_id": 16835316745,
+  "archive_sha256": "bc926f176cdf782c010a1e5343dd4ce7190b0f3c5bf2a801d68dd78e31aa6920",
+  "failure_phase": 0.981824338436127,
+  "playback_id": 2,
+  "confirmed_gestures": 5,
+  "windows": {
+    "move-active": {
+      "sha256": "c97598084bd64336e3f5504709c479a497b7573b97e43a642c43ab5e02e3d0ff",
+      "samples": 256,
+      "signal_samples": 119,
+      "active_samples": 256,
+      "duration_ms": 5921.088435374149,
+      "peak": 0.05241614580154419,
+      "rms": 0.014356427016034023
+    },
+    "move-paused": {
+      "sha256": "016eb816f4c61ff7545ea5378c54cfd29a5a413a99e9a2120edbb56f760fb616",
+      "samples": 140,
+      "signal_samples": 0,
+      "active_samples": 140,
+      "duration_ms": 3227.5736961451257,
+      "peak": 0,
+      "rms": 0
+    },
+    "move-resumed": {
+      "sha256": "7d1cfd100d637c5249e15fbf1066dc1f6d5cb55a708fc72f60265539f002778c",
+      "samples": 135,
+      "signal_samples": 35,
+      "active_samples": 135,
+      "duration_ms": 3111.4739229025,
+      "peak": 0.049313027411699295,
+      "rms": 0.01421227344262604
+    },
+    "move-complete": {
+      "sha256": "bf3fd100847d58af3abe0ee2df53f2c1bf11686bfa71418142dbda4fc9954889",
+      "samples": 22,
+      "signal_samples": 0,
+      "active_samples": 22,
+      "duration_ms": 487.61904761905316,
+      "peak": 0,
+      "rms": 0
+    },
+    "attack-active": {
+      "sha256": "ad009fbcee0792cf43188f984bc18b2fa4b6127058eeb17cd757ad0c0d2f9977",
+      "samples": 286,
+      "signal_samples": 36,
+      "active_samples": 286,
+      "duration_ms": 6617.687074829933,
+      "peak": 0.12071754783391953,
+      "rms": 0.038598757142407326
+    }
+  },
+  "full_browser_pass": false,
+  "release_approved": false,
+  "physical_audio_tested": false
+}
