@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""Exercise actual adapter with deterministic Android clock and UI queue doubles."""
+import argparse
+import hashlib
+from pathlib import Path
+import subprocess
+import tempfile
+
+STUBS = {
+    'android/os/SystemClock.java': '''package android.os;
+public class SystemClock { public static long now=0; public static long elapsedRealtime(){return now;} }''',
+    'android/os/Build.java': '''package android.os;
+public class Build { public static class VERSION { public static int SDK_INT=36; } }''',
+    'android/graphics/Insets.java': '''package android.graphics;
+public class Insets { public int left,top,right,bottom=66; }''',
+    'android/util/Log.java': '''package android.util;
+public class Log { public static int infos,warnings; public static int i(String t,String m){return ++infos;} public static int w(String t,String m,Throwable e){return ++warnings;} }''',
+    'android/view/WindowInsets.java': '''package android.view;
+import android.graphics.Insets;
+public class WindowInsets { public boolean visible=true; public Runnable duringRead;
+ public boolean isVisible(int t){return visible;}
+ public Insets getInsets(int t){if(duringRead!=null){Runnable r=duringRead;duringRead=null;r.run();}return new Insets();}
+ public static class Type { public static int navigationBars(){return 2;} public static int systemBars(){return 3;} public static int displayCutout(){return 4;} } }''',
+    'android/view/View.java': '''package android.view;
+public class View { public int width=2280,height=1080; public boolean shown=true; public WindowInsets insets=new WindowInsets();
+ public boolean isShown(){return shown;} public int getWidth(){return width;} public int getHeight(){return height;}
+ public WindowInsets getRootWindowInsets(){return insets;} public void getLocationOnScreen(int[] p){p[0]=0;p[1]=0;} }''',
+    'android/view/ViewGroup.java': '''package android.view;
+import java.util.ArrayList;
+public class ViewGroup extends View { public ArrayList<View> children=new ArrayList<>(); public int getChildCount(){return children.size();} public View getChildAt(int i){return children.get(i);} }''',
+    'android/view/SurfaceView.java': '''package android.view;
+public class SurfaceView extends View {}''',
+    'android/view/Window.java': '''package android.view;
+public class Window { public ViewGroup decor=new ViewGroup(); public View getDecorView(){return decor;} }''',
+    'android/app/Activity.java': '''package android.app;
+import android.view.Window; import java.util.ArrayDeque;
+public class Activity { public Window window=new Window(); public boolean finishing,destroyed,reject,focused=true;
+ public ArrayDeque<Runnable> queue=new ArrayDeque<>(); public boolean isFinishing(){return finishing;} public boolean isDestroyed(){return destroyed;} public boolean hasWindowFocus(){return focused;} public Window getWindow(){return window;}
+ public void runOnUiThread(Runnable r){if(reject)throw new IllegalStateException("post rejected"); queue.add(r);} public void drain(){while(!queue.isEmpty())queue.remove().run();} }''',
+    'org/godotengine/godot/Godot.java': '''package org.godotengine.godot;
+import android.app.Activity; public class Godot { public Activity activity=new Activity(); }''',
+    'org/godotengine/godot/plugin/GodotPlugin.java': '''package org.godotengine.godot.plugin;
+import org.godotengine.godot.Godot; import android.app.Activity;
+public abstract class GodotPlugin { final Godot godot; public GodotPlugin(Godot g){godot=g;} public abstract String getPluginName(); public Activity getActivity(){return godot.activity;} }''',
+    'org/godotengine/godot/plugin/UsedByGodot.java': '''package org.godotengine.godot.plugin;
+import java.lang.annotation.*; @Retention(RetentionPolicy.RUNTIME) public @interface UsedByGodot {}''',
+}
+TEST = '''package com.godot.game;
+import android.app.Activity;
+import android.os.SystemClock;
+import android.util.Log;
+import android.view.SurfaceView;
+import org.godotengine.godot.Godot;
+public class FreshnessTest {
+    static final String VALID="1,0,0,2280,1080,0,0,2280,1014";
+    static int checks=0;
+    static void check(boolean ok,String name){checks++;if(!ok)throw new AssertionError(name);}
+    public static void main(String[] args){
+        Godot g=new Godot(); Activity a=g.activity; a.window.decor.children.add(new SurfaceView());
+        TarvokaSafeInsets p=new TarvokaSafeInsets(g);
+        check(p.requestSnapshot().isEmpty(),"initial sample unavailable"); a.drain();
+        check(p.requestSnapshot().equals(VALID),"initial sample valid");
+        SystemClock.now=999;
+        check(p.requestSnapshot().equals(VALID),"sample within deadline");
+        SystemClock.now=1000;
+        check(p.requestSnapshot().isEmpty(),"stalled UI queue must expire sample");
+        for(int i=0;i<100;i++)check(p.requestSnapshot().isEmpty(),"expired sample cannot revive");
+        check(a.queue.size()==1,"no queue flood while stalled");
+        a.drain();
+        check(Log.infos==2,"same geometry after expiry republishes native evidence");
+        check(p.requestSnapshot().equals(VALID),"recovered sample valid");
+        SystemClock.now=1500; a.drain();
+        check(Log.infos==2,"fresh identical refresh does not flood logs");
+        SystemClock.now=2499;
+        check(p.requestSnapshot().equals(VALID),"unchanged capture refreshes lifetime");
+        SystemClock.now=2500;
+        check(p.requestSnapshot().isEmpty(),"refreshed sample expires at boundary");
+        a.window.decor.insets.duringRead=()->SystemClock.now+=1000;
+        a.drain();
+        check(p.requestSnapshot().isEmpty(),"slow in-progress capture cannot publish stale sample");
+        a.drain(); check(p.requestSnapshot().equals(VALID),"fast capture recovers"); a.drain();
+        check(Log.infos==3,"recovery reissues native evidence once");
+        p.requestSnapshot(); a.focused=false; a.drain();
+        check(p.requestSnapshot().isEmpty(),"focus loss revokes snapshot"); a.drain();
+        a.focused=true; p.requestSnapshot(); a.drain();
+        check(p.requestSnapshot().equals(VALID),"focus recovery");
+        Activity b=new Activity(); b.window.decor.children.add(new SurfaceView()); g.activity=b;
+        check(p.requestSnapshot().isEmpty(),"activity switch retires owner"); b.drain();
+        check(p.requestSnapshot().equals(VALID),"new owner publishes");
+        a.drain(); check(b.queue.size()==1,"old callback cannot release new request");
+        b.drain(); b.reject=true;
+        check(p.requestSnapshot().isEmpty(),"posting failure retires sample");
+        b.reject=false; p.requestSnapshot(); b.drain();
+        check(p.requestSnapshot().equals(VALID),"posting failure recovery"); b.drain();
+        System.out.println("PASS native safe-insets freshness checks="+checks);
+    }
+}
+'''
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--source',type=Path,default=Path(__file__).resolve().parents[1]/'android/TarvokaSafeInsets.java')
+    args=parser.parse_args()
+    raw=args.source.read_bytes()
+    with tempfile.TemporaryDirectory(prefix='tarvoka-freshness-') as folder:
+        root=Path(folder)
+        for name,source in STUBS.items():
+            p=root/name; p.parent.mkdir(parents=True,exist_ok=True); p.write_text(source)
+        package=root/'com/godot/game'; package.mkdir(parents=True)
+        (package/'TarvokaSafeInsets.java').write_bytes(raw)
+        (package/'FreshnessTest.java').write_text(TEST)
+        classes=root/'classes'
+        subprocess.run(['javac','--release','8','-d',str(classes),*map(str,sorted(root.rglob('*.java')))],check=True)
+        subprocess.run(['java','-cp',str(classes),'com.godot.game.FreshnessTest'],check=True)
+    print('PASS source SHA256 '+hashlib.sha256(raw).hexdigest())
+
+if __name__=='__main__': main()
