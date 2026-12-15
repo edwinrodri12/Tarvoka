@@ -11,7 +11,7 @@ var _session
 var _provider
 var _templates: Array=[]
 var _rooms_enabled:=false
-var _room_bar: HBoxContainer
+var _room_bar: HFlowContainer
 var _room_new: Button
 var _room_quick: Button
 var _room_status: Button
@@ -140,7 +140,7 @@ func _ready() -> void:
     _refresh=_button(tools,"Actualizar",func(): _refresh_list(false))
     _more=_button(tools,"Más resultados",func(): _refresh_list(true))
     _act=_button(tools,"Seleccionar",_act_selected)
-    _room_bar=HBoxContainer.new()
+    _room_bar=HFlowContainer.new()
     _online.add_child(_room_bar)
     _room_new=_button(_room_bar,"Crear sala",func(): _ask("room_new"))
     _room_quick=_button(_room_bar,"Partida rápida",func(): _ask("room_quick"))
