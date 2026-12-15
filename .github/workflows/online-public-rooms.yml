@@ -1,7 +1,7 @@
 name: Online public rooms and casual pairing
 on:
   push:
-    branches: ['feat/online-public-rooms-20261215','feat/online-room-recovery-20261215']
+    branches: ['feat/online-public-rooms-20261215','feat/online-room-recovery-20261215','feat/online-surrender-20261215']
     paths:
       - 'backend/postgres/**'
       - 'tests/test_server_composition_native.py'
@@ -30,7 +30,7 @@ jobs:
           python3 -m venv /tmp/rooms-venv
           /tmp/rooms-venv/bin/pip install -r backend/postgres/requirements-auth-qa.txt
           cd backend/postgres
-          /tmp/rooms-venv/bin/python -m unittest -v test_public_rooms test_room_recovery test_match_service test_invitation_service test_invitation_routes test_player_inbox test_player_directory test_http_adapter test_server_application test_boundary_hardening
+          /tmp/rooms-venv/bin/python -m unittest -v test_public_rooms test_room_recovery test_online_surrender test_authority_worker test_projection_worker test_order_wire test_match_service test_invitation_service test_invitation_routes test_player_inbox test_player_directory test_http_adapter test_server_application test_boundary_hardening
   native:
     runs-on: ubuntu-22.04
     timeout-minutes: 12
@@ -61,9 +61,9 @@ jobs:
       - name: Install isolated schema and roles
         run: |
           set -euo pipefail
-          python3 backend/postgres/check_sql_delimiters.py backend/postgres/00[1-9]_*.sql backend/postgres/010_*.sql
+          python3 backend/postgres/check_sql_delimiters.py backend/postgres/00[1-9]_*.sql backend/postgres/01[01]_*.sql
           psql -X -v ON_ERROR_STOP=1 -c 'CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS; CREATE ROLE tarvoka_workshop_reviewer NOLOGIN;'
-          for migration in backend/postgres/00[1-9]_*.sql backend/postgres/010_*.sql; do
+          for migration in backend/postgres/00[1-9]_*.sql backend/postgres/01[01]_*.sql; do
             psql -X -v ON_ERROR_STOP=1 -f "$migration"
           done
       - name: Verify public room transactions and concurrent requests
@@ -73,6 +73,10 @@ jobs:
           grep -Fx 'PASS public rooms: permissions, public list, private scope, exact replay, pairing, cancellation and expiry' /tmp/room-sql.log
           psql -X -At -v ON_ERROR_STOP=1 -f backend/postgres/test_room_recovery.sql | tee /tmp/room-recovery.log
           grep -Fx 'PASS room recovery: owner scope, restart discovery, expiry and cross-lobby namespace isolation' /tmp/room-recovery.log
+          psql -X -At -v ON_ERROR_STOP=1 -f backend/postgres/test_online_surrender.sql | tee /tmp/surrender-sql.log
+          grep -Fx 'PASS online surrender: off-turn, terminal lock, exact replay, privacy and immutable combat snapshot' /tmp/surrender-sql.log
+          python3 backend/postgres/test_surrender_race.py | tee /tmp/surrender-race.log
+          grep -Fx 'PASS surrender races: simultaneous resignation and in-flight tactical commit' /tmp/surrender-race.log
           python3 backend/postgres/test_public_room_race.py | tee /tmp/room-race.log
           grep -Fx 'PASS public room races: competing joins, join versus cancel and atomic quick pairing' /tmp/room-race.log
       - name: Prepare native Godot and Python runtime
@@ -87,5 +91,6 @@ jobs:
         run: |
           set -euo pipefail
           timeout --signal=TERM --kill-after=5s 220s /tmp/rooms-venv/bin/python tests/test_server_composition_native.py --public-rooms --godot /tmp/Godot_v4.3-stable_linux.x86_64 --root . 2>&1 | tee /tmp/room-native.log
+          grep -Fx 'PASS signed surrender: off-turn result, exact replay and terminal native projection' /tmp/room-native.log
           grep -Fx 'PASS signed public rooms: private quick pairing, exact join replay, scoped inbox and real turn' /tmp/room-native.log
           grep -Fx 'PASS composed server: verified DB role, signed invitations, persistent battle, Workshop feedback and shutdown' /tmp/room-native.log
