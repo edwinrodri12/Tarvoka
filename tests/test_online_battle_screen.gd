@@ -78,7 +78,11 @@ func _run() -> void:
     assert(session.current_view()==original and not session.can_order())
     screen._refresh.pressed.emit()
     result=await session.operation_result
-    assert(result[1]["ok"] and session.current_view()["units"][0]["pos"]==[1,0])
+    assert(result[0]=="view" and result[1]["ok"], "Official refresh after retry must succeed")
+    var moved: Dictionary=session.current_view()
+    assert(int(moved["revision"])==1, "Official revision did not advance")
+    assert(moved["units"][0]["pos"]==[1,0], "Official movement position mismatch")
+    assert(typeof(moved["units"][0]["pos"][0])==TYPE_INT, "Wire coordinate not canonical")
     print("QA tactical: select attack")
     screen._mode.select(1)
     screen._own.select(0)
