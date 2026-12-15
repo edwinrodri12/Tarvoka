@@ -2739,7 +2739,7 @@ func close_view(restore_map_focus: bool = true) -> void:
     _set_immersive_mode(false)
     hide()
     preview.render_target_update_mode = SubViewport.UPDATE_DISABLED
-    _native_framebuffer.disable(holder,preview)
+    _native_framebuffer.disable(holder,preview,true)
     _high_quality_live = false
     city_perf_probe.set_recording(false)
     city_perf_probe.attach_battle(null)

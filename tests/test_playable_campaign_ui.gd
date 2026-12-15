@@ -124,6 +124,16 @@ func _test() -> void:
     screen.use_native_3d = false
     screen._sync_native()
     assert(not screen.native_board.visible)
+    assert(screen.native_board.preview.size==Vector2i(2,2))
+    assert(not screen.native_board.holder.stretch)
+    assert(screen.native_board.preview.render_target_update_mode==SubViewport.UPDATE_DISABLED)
+    screen.use_native_3d = true
+    screen._sync_native()
+    await process_frame
+    assert(screen.native_board.visible and screen.native_board.holder.stretch)
+    assert(screen.native_board.preview.size.x>2 and screen.native_board.preview.size.y>2)
+    screen.use_native_3d = false
+    screen._sync_native()
     for invalid in ["user://tarvoka_campaign_c02_test_isolation.json",
             "user://tarvoka_campaign_c03_test_isolation.json",
             "user://tarvoka_campaign_c04_test_isolation.json",

@@ -45,6 +45,9 @@ func enable(holder: SubViewportContainer, viewport: SubViewport) -> void:
     var previous_update := viewport.render_target_update_mode
     if viewport.get_parent()==holder:
         viewport.reparent(parent,false)
+    # A parked holder is deliberately non-stretched. Restore its normal
+    # policy only after the native framebuffer has left the container.
+    holder.stretch = true
     surface.texture = viewport.get_texture()
     surface.show()
     active = true
@@ -67,14 +70,24 @@ func sync(holder: SubViewportContainer, viewport: SubViewport) -> void:
     if viewport.size!=wanted:
         viewport.size = wanted
 
-func disable(holder: SubViewportContainer, viewport: SubViewport) -> void:
-    if not active:
-        return
+func disable(holder: SubViewportContainer, viewport: SubViewport, park: bool = false) -> void:
+    # Restore one size owner in low quality. When leaving 3D altogether,
+    # park the target at 2x2 with no MSAA instead of retaining a full-screen
+    # color/depth allocation while the player uses 2D or the command menu.
+    var previous_update := viewport.render_target_update_mode
+    if park:
+        viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
     active = false
     if is_instance_valid(surface):
         surface.hide()
         surface.texture = null
-    var previous_update := viewport.render_target_update_mode
+    holder.stretch = not park
     if viewport.get_parent()!=holder:
         viewport.reparent(holder,false)
-    viewport.render_target_update_mode = previous_update
+    if park:
+        viewport.msaa_3d = Viewport.MSAA_DISABLED
+        if viewport.size!=Vector2i(2,2):
+            viewport.size = Vector2i(2,2)
+        viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+    else:
+        viewport.render_target_update_mode = previous_update

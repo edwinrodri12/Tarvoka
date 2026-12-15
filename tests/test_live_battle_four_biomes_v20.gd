@@ -416,10 +416,16 @@ func _run() -> void:
     viewer._open_3d_command_center()
     assert(not viewer.visible and main.command_menu.visible)
     assert(not viewer._native_framebuffer.active and viewer.preview.get_parent()==viewer.holder)
+    assert(viewer.preview.size==Vector2i(2,2) and not viewer.holder.stretch)
+    assert(viewer.preview.msaa_3d==Viewport.MSAA_DISABLED)
+    assert(viewer.preview.render_target_update_mode==SubViewport.UPDATE_DISABLED)
     main._close_command_menu()
     for i in range(3):
         await process_frame
     assert(viewer.visible and viewer._live_board==board)
+    assert(viewer._native_framebuffer.active and viewer.holder.stretch)
+    assert(viewer.preview.size.x>2 and viewer.preview.size.y>2)
+    assert(viewer.preview.msaa_3d==Viewport.MSAA_2X)
     viewer.close_view()
     for i in range(3):
         await process_frame

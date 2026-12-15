@@ -107,7 +107,7 @@ func hide_board() -> void:
     _reset_input()
     if preview != null:
         preview.render_target_update_mode = SubViewport.UPDATE_DISABLED
-        _native_framebuffer.disable(holder,preview)
+        _native_framebuffer.disable(holder,preview,true)
     if is_instance_valid(scene):
         scene.free()
     scene = null
@@ -206,8 +206,10 @@ func sync_board(field: Dictionary, selected: String, pending: Vector2i,
         _draw_annotations(selected,pending,moves,attacks,labels)
     interactive = enabled
     show()
-    preview.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+    # Reopening from a parked 2x2 target also restores the selected MSAA.
+    preview.msaa_3d = Viewport.MSAA_DISABLED if _battery_saver else Viewport.MSAA_2X
     _resize_target()
+    preview.render_target_update_mode = SubViewport.UPDATE_ALWAYS
     return true
 
 func _label(parent: Node3D, at: Vector3, value: String, tint: Color, pixels: int) -> void:
