@@ -82,7 +82,7 @@ class MatchService:
     Never use decoded-but-unverified claims or a client-provided actor/ruleset.
     A future TLS HTTP adapter must cap headers/body BEFORE calling handle.
     """
-    def __init__(self, store, engine, authenticate, ruleset, admission=None, invitations=None, inbox=None, directory=None, rooms=None):
+    def __init__(self, store, engine, authenticate, ruleset, admission=None, invitations=None, inbox=None, directory=None, rooms=None, ranked=None):
         if not re.fullmatch(r"[a-z0-9._-]{1,80}", ruleset):
             raise ValueError("ruleset configuration")
         self.store, self.engine, self.authenticate = store, engine, authenticate
@@ -91,6 +91,7 @@ class MatchService:
         self.inbox = inbox
         self.directory = directory
         self.rooms = rooms
+        self.ranked = ranked
         self.admission = admission if admission is not None else Admission()
 
     def handle(self, method, target, authorization, body=b""):
@@ -104,11 +105,12 @@ class MatchService:
                      "/v1/players/lookup": "lookup"}.get(target) if self.directory is not None else None
         room = ROOM_ROUTE.fullmatch(target) if self.rooms is not None else None
         recover_room = self.rooms is not None and target == '/v1/rooms/active'
+        ranked_action = {'/v1/ranked':'view','/v1/ranked/consent':'consent'}.get(target) if self.ranked is not None else None
         room_action = None
         if room:
             room_action = ("list" if room[1] else (room[3] or "status") if room[2]
                            else "list" if method == "GET" else "create")
-        if not route and not invitation and not create and not inbox and not directory and not room and not recover_room:
+        if not route and not invitation and not create and not inbox and not directory and not room and not recover_room and not ranked_action:
             return failure(404, "not_found")
         try:
             match = canonical_uuid(route[1]) if route else None
@@ -118,7 +120,7 @@ class MatchService:
             room_id = canonical_uuid(room[2]) if room and room[2] else None
         except ValueError:
             return failure(404, "not_found")
-        expected_method = "GET" if inbox or recover_room or directory == "profile" or room_action in ("list","status") or (route and not route[2]) else "POST"
+        expected_method = "GET" if inbox or recover_room or ranked_action=="view" or directory == "profile" or room_action in ("list","status") or (route and not route[2]) else "POST"
         if method != expected_method:
             return failure(405, "method_not_allowed")
         if type(body) is not bytes or len(body) > MAX_BODY:
@@ -142,7 +144,9 @@ class MatchService:
             if method == "GET":
                 if body:
                     return failure(400, "invalid_request")
-                if recover_room:
+                if ranked_action:
+                    result = self.ranked.view(actor)
+                elif recover_room:
                     result = self.rooms.recover(actor)
                 elif room:
                     result = self.rooms.list(actor, room_after) if room_action == "list" else self.rooms.act(actor, room_id, "status", {})
@@ -167,7 +171,9 @@ class MatchService:
                         canonical_order(data["order"])
                 except (ValueError, TypeError, OverflowError, RecursionError):
                     return failure(400, "invalid_request")
-                if room:
+                if ranked_action:
+                    result = self.ranked.consent(actor,data)
+                elif room:
                     result = self.rooms.create(actor, data) if room_action == "create" else self.rooms.act(actor, room_id, room_action, data)
                 elif directory:
                     result = self.directory.request(actor, directory, data)
