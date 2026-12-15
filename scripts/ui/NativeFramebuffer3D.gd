@@ -10,7 +10,7 @@ var surface: TextureRect
 var active := false
 
 static func fit_pixels(extent: Vector2, cap: Vector2i = HIGH_CAP) -> Vector2i:
-    if extent.x<=0.0 or extent.y<=0.0:
+    if not extent.is_finite() or extent.x<=0.0 or extent.y<=0.0 or cap.x<2 or cap.y<2:
         return Vector2i(2,2)
     var factor: float = minf(1.0,minf(float(cap.x)/extent.x,float(cap.y)/extent.y))
     return Vector2i(maxi(2,floori(extent.x*factor+0.001)),
