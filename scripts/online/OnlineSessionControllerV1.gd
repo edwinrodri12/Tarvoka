@@ -6,6 +6,7 @@ signal operation_result(operation: String, result: Dictionary)
 const Protocol = preload("res://scripts/online/OnlineClientProtocolV1.gd")
 const Api = preload("res://scripts/online/OnlineApiClientV1.gd")
 const MatchState = preload("res://scripts/online/OnlineMatchStateV1.gd")
+const RoomsState = preload("res://scripts/online/OnlineRoomsStateV1.gd")
 const LobbyState = preload("res://scripts/online/OnlineLobbyStateV1.gd")
 const Feedback = preload("res://scripts/online/WorkshopFeedbackV1.gd")
 const Workshop = preload("res://scripts/online/WorkshopClientStateV1.gd")
@@ -18,6 +19,7 @@ var _journal = Journal.new()
 var _journal_blocked := false
 var _api = Api.new()
 var _lobby = LobbyState.new()
+var _rooms = RoomsState.new()
 var _match = MatchState.new()
 var _session_generation := 0
 var _renewal_generation := -1
@@ -80,6 +82,7 @@ func _attach_session(origin: String, verified_actor: String, access_token: Strin
     if _actor!=verified_actor or _origin!=origin:
         _workshop.reset()
         _lobby.reset()
+        _rooms.reset()
         _match.reset()
         _opponent={}
     else:
@@ -106,6 +109,7 @@ func logout() -> void:
     _journal_blocked=false
     _workshop.reset()
     _lobby.reset()
+    _rooms.reset()
     _match.reset()
     _opponent={}
     changed.emit()
@@ -193,6 +197,47 @@ func configure_test_downloads(directory: String) -> bool:
         return false
     _downloads=Downloads.new(directory)
     return true
+
+func rooms_items() -> Array:
+    return _rooms.items() if has_session() else []
+
+func rooms_has_more() -> bool:
+    return has_session() and not _rooms.page(true).is_empty()
+
+func rooms_ticket() -> Dictionary:
+    return _rooms.ticket() if has_session() else {}
+
+func rooms_receipt() -> Dictionary:
+    return _rooms.receipt() if has_session() else {}
+
+func rooms_pending() -> bool:
+    return has_session() and _rooms.pending()
+
+func refresh_rooms(more: bool=false) -> bool:
+    if not has_session() or busy(): return false
+    var request: Dictionary=_rooms.page(more)
+    return not request.is_empty() and _api.send("rooms_list",request)
+
+func create_room(template: String, mode: String) -> bool:
+    if not has_session() or busy(): return false
+    var request: Dictionary=_rooms.create_request(template,mode)
+    if request.is_empty(): return false
+    var sent: bool=_api.send("rooms_create",request)
+    changed.emit()
+    return sent
+
+func act_room(action: String, id: String) -> bool:
+    if not has_session() or busy(): return false
+    if action=="join":
+        if _rooms.pending(): return false
+        var listed:=false
+        for item in _rooms.items():
+            if item["id"]==id: listed=true
+        if not listed: return false
+    elif action in ["status","cancel"]:
+        if _rooms.ticket().get("id")!=id: return false
+    else: return false
+    return _api.send("rooms_"+action,{"id":id})
 
 func refresh_profile() -> bool:
     return _api.send("profile")
@@ -321,6 +366,10 @@ func _completed(operation: String, context: Dictionary, result: Dictionary) -> v
     elif result.get("ok")==true:
         var valid := false
         match operation:
+            "rooms_list":
+                valid=_rooms.accept_page(context,result)
+            "rooms_create","rooms_status","rooms_join","rooms_cancel":
+                valid=_rooms.accept_receipt(operation,context,result)
             "workshop_catalogue","workshop_own":
                 valid=_workshop.accept_page("catalogue" if operation=="workshop_catalogue" else "own",context,result)
             "workshop_submit","workshop_status","workshop_withdraw":
