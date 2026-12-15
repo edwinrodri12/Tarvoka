@@ -7,7 +7,7 @@ class_name TarvokaMobileSafeRect
 # DisplayServer.get_display_safe_area() on all device/orientation combinations.
 
 static func _valid(rect: Rect2) -> bool:
-    return rect.position.is_finite() and rect.size.is_finite() and rect.size.x > 0.0 and rect.size.y > 0.0
+    return rect.position.is_finite() and rect.size.is_finite() and rect.end.is_finite() and rect.size.x > 0.0 and rect.size.y > 0.0
 
 static func project(window_physical: Rect2, safe_physical: Rect2, viewport_logical: Rect2, guard_physical: float = 8.0) -> Rect2:
     if not _valid(window_physical) or not _valid(safe_physical) or not _valid(viewport_logical):
@@ -40,15 +40,19 @@ static func project(window_physical: Rect2, safe_physical: Rect2, viewport_logic
 # Versioned, bounded platform snapshot. Rectangles are physical SCREEN
 # coordinates (left, top, right, bottom), not independent inset distances.
 static func decode_android_snapshot(raw: String, viewport_logical: Rect2) -> Dictionary:
+    # Java emits canonical bounded decimal integers. Reject oversized input
+    # before splitting/conversion (including signed integer overflow).
+    if raw.length()>65:
+        return {}
     var fields: PackedStringArray = raw.split(",",true)
     if fields.size() != 9 or fields[0] != "1":
         return {}
     var values: Array[int] = []
     for index in range(1,9):
-        if not fields[index].is_valid_int():
+        if fields[index].length()>7 or not fields[index].is_valid_int():
             return {}
         var value: int = fields[index].to_int()
-        if absi(value) > 100000:
+        if value < -100000 or value > 100000 or str(value)!=fields[index]:
             return {}
         values.append(value)
     var surface := Rect2(values[0],values[1],values[2]-values[0],values[3]-values[1])
