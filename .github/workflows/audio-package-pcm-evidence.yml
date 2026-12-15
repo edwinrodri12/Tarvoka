@@ -1,0 +1,59 @@
+name: TARVOKA audio package PCM evidence
+on:
+  push:
+    branches: [audio/ost43-integration-review-20261215]
+    paths: ['.github/workflows/audio-package-pcm-evidence.yml', 'tools/verify_sfx_native_pcm.py', 'tools/test_verify_sfx_native_pcm.py', 'tools/music/verify_ost43_release_delivery.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test current package auditors
+        run: |
+          set -euo pipefail
+          python3 -B tools/test_verify_sfx_native_pcm.py
+          python3 -B -O tools/test_verify_sfx_native_pcm.py
+          python3 -B tools/music/test_verify_ost43_release_delivery.py
+          python3 -B -O tools/music/test_verify_ost43_release_delivery.py
+          python3 -B tools/music/test_verify_ost43_android_bundle.py
+      - name: Recheck exact successful historical APK and public receipts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -p evidence "$RUNNER_TEMP/pcm-history"
+          git rev-parse HEAD > evidence/audit-source.txt
+          git rev-parse HEAD^{tree} > evidence/audit-tree.txt
+          gh api repos/edwinrodri12/Tarvoka/actions/runs/49502828029 --jq '.conclusion' | grep -Fx success
+          for spec in 16868295533:apk 16866544016:identity; do
+            id="${spec%:*}"; label="${spec#*:}"
+            curl -fL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/edwinrodri12/Tarvoka/actions/artifacts/$id/zip" -o "$RUNNER_TEMP/$label.zip"
+          done
+          cd "$RUNNER_TEMP"
+          echo 'fdddf879deaaf204e56672845e1ec29632831476b03c5ac189e43dd2de0eb4cc  apk.zip' | sha256sum -c -
+          echo 'e1dce32df3d4aa34442f83cfdb3e84e8f7a966a97e799f2887f914d3a0d6ad8c  identity.zip' | sha256sum -c -
+          unzip -q apk.zip -d pcm-history
+          unzip -q identity.zip -d pcm-history
+          cd "$GITHUB_WORKSPACE"
+          H="$RUNNER_TEMP/pcm-history"
+          echo "d957f09c1b1a087835833694527795ad13ac3ac126752b283e8635e4fd7231b0  $H/TARVOKA-debug.apk" | sha256sum -c -
+          python3 -B tools/verify_sfx_native_pcm.py "$H/TARVOKA-debug.apk" --reference docs/sfx_pcm_v32_reference.json --receipt evidence/historical-native-pcm.json
+          python3 -B -O tools/verify_sfx_native_pcm.py "$H/TARVOKA-debug.apk" --reference docs/sfx_pcm_v32_reference.json --receipt evidence/historical-native-pcm-opt.json
+          cmp evidence/historical-native-pcm{,-opt}.json
+          python3 -B tools/music/verify_ost43_android_bundle.py . "$H/TARVOKA-debug.apk" "$H" --source 1c8acfb7075e4560f3a10d52619c4a40d1eb644d --tree f02dc4fe17a2f2de4a72814fa0eccbe823fae809 --receipt evidence/historical-audio-bundle.json
+          python3 -B tools/verify_android_native_elf.py "$H/TARVOKA-debug.apk" | tee evidence/historical-elf.txt
+          cp "$H/TARVOKA-debug.source.json" evidence/historical-package-source.json
+          (cd evidence && sha256sum *.json *.txt > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: historical-arm64-direct-audio-pcm-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30

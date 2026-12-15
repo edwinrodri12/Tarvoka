@@ -111,3 +111,6 @@ El gate de debug APK de esta rama ahora ejecuta 3+3 tests de lector PCM y exige 
 - 2026-12-15T20:08:44.2418338Z SFX_PAID_SERVICE checks=26 failures=0
 - 2026-12-15T20:08:44.7618284Z SHA256 digest of uploaded artifact zip is 997630428221f2235ec1297d96998d3db7f2146a5a9fec9a6565ad8095d27bf2
 - 2026-12-15T20:08:45.0841902Z Artifact tarvoka-paid-service-audio.zip successfully finalized. Artifact ID 16923179319
+
+### Reproducción independiente de evidencia de distribución
+Nuevo workflow audio-package-pcm-evidence.yml: verifica tests del lector PCM y entrega AAB/APK normal/-O, descarga los dos artefactos históricos identificados por SHA256, exige resultado original SUCCESS, inspecciona APK real 43+67 con el gate actualizado, compara recibos PCM normales/optimizados y registra alineación ELF en modo informativo. No crea otra APK ni altera el paquete ni solapa el frente Android. Resultado nuevo pendiente. La prueba comercial actual exige nuevo paquete de fuente conjunta y una revalidación específica de esquema si se migra a Godot 4.8.
