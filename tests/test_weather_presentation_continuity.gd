@@ -35,6 +35,11 @@ func _run()->void:
         check(absf(at.x-origin.x)<=0.66 and absf(at.z-origin.z)<=0.66,"particle within public cell")
         quarters[int(index*4/origins.size())]=true
     check(quarters.size()==4,"partial fade distributed over all map quarters")
+    check(a._slot_bases.size()==144 and a._slot_bases==b._slot_bases,
+        "cached slot mapping identical at all intensities")
+    for i in range(a._slot_bases.size()):
+        check(a._slot_bases[i]==origins[int(Climate._origin_fraction(i)*origins.size())],
+            "cached positions match the previous deterministic mapping")
     var saved:Vector2=a.motion_state()
     a.advance(0.0,true)
     check(a._rain.multimesh.visible_instance_count==0,"battery hides precipitation")
@@ -61,6 +66,36 @@ func _run()->void:
     var empty:Array[Vector3]=[]
     var clear:Climate=build(empty,Vector2.ZERO,Vector2.ZERO)
     check(clear._rain==null and clear._snow==null,"clear without geometry allocation")
+    # Reconfigure a live effect with a smaller public snapshot. Previous
+    # precipitation must not remain visible or retain old origin data.
+    var old_rain: MultiMeshInstance3D=a._rain
+    var old_snow: MultiMeshInstance3D=a._snow
+    var small:Array[Vector3]=[Vector3(24,0.4,48)]
+    var surface_tool:=SurfaceTool.new()
+    surface_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+    surface_tool.append_from(PlaneMesh.new(),0,Transform3D.IDENTITY)
+    var surface:ArrayMesh=surface_tool.commit()
+    a.configure(small,surface,null,null,Color.WHITE,Weather.SNOW,Vector2(0,1),false,Vector2(3,0.02))
+    check(not is_instance_valid(old_rain) and not is_instance_valid(old_snow),
+        "reconfigure frees both old particle draw nodes")
+    check(a.get_child_count()==3 and a._snow.multimesh.instance_count==2
+        and a._snow.multimesh.visible_instance_count==2,
+        "one public origin creates two slots and exactly three visual nodes")
+    var expected:Vector3=small[0]
+    small[0]=Vector3(99,0,99)
+    check(a._origins[0]==expected and a._slot_bases[0]==expected and a._slot_bases[1]==expected,
+        "effect owns an isolated snapshot of public origins")
+    a.advance(0.1,false)
+    for i in range(2):
+        var at:Vector3=a._snow.multimesh.get_instance_transform(i).origin
+        check(absf(at.x-expected.x)<=0.66 and absf(at.z-expected.z)<=0.66,
+            "no stale or externally mutated origin in visible precipitation")
+    var old_surface:MeshInstance3D=a._surface
+    a.configure(empty,null,null,null,Color.WHITE,Weather.CLEAR,Vector2.ZERO)
+    check(not is_instance_valid(old_surface) and a.get_child_count()==0
+        and a._rain==null and a._snow==null and a._surface==null
+        and a._slot_bases.is_empty() and a._origins.is_empty(),
+        "clear reconfiguration releases particle and surface resources")
     for fx in [a,b,seam_a,seam_b,clear]:fx.free()
     if failures==0:print("PASS WEATHER CONTINUITY: stable slots, 1200 public origins, phase, periodic seam, instant resume")
     quit(int(failures>0))

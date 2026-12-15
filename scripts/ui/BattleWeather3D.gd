@@ -16,6 +16,9 @@ var _elapsed: float = 0.0
 var _phase: float = 0.0
 var _particles_suppressed:bool=false
 var _origins: Array[Vector3] = []
+# Fixed origin positions for the current public snapshot. Compute the
+# low-discrepancy mapping once, not in every precipitation draw update.
+var _slot_bases: Array[Vector3] = []
 var _rain: MultiMeshInstance3D
 var _snow: MultiMeshInstance3D
 var _surface: MeshInstance3D
@@ -29,7 +32,9 @@ func configure(origins: Array[Vector3], surface: ArrayMesh,
         environment: Environment, sunlight: DirectionalLight3D,
         background: Color, current: String, initial: Vector2, night: bool = false,
         initial_motion:Vector2=Vector2.ZERO) -> void:
-    _origins = origins
+    _release_visuals()
+    _origins = origins.duplicate()
+    _cache_slot_bases()
     _env = environment
     _sun = sunlight
     _background = background.lerp(Color("#142535"),0.78) if night else background
@@ -58,6 +63,25 @@ func configure(origins: Array[Vector3], surface: ArrayMesh,
         add_child(_surface)
     advance(0.0,false)
 
+# Reconfiguration must not retain old precipitation or surface nodes.
+# Free only nodes created by this effect; environment and sun are borrowed.
+func _release_visuals() -> void:
+    for node in [_rain,_snow,_surface]:
+        if is_instance_valid(node):
+            node.free()
+    _rain = null
+    _snow = null
+    _surface = null
+    _surface_mat = null
+    _slot_bases.clear()
+
+func _cache_slot_bases() -> void:
+    var count: int = mini(MAX_PARTICLES,_origins.size()*2)
+    _slot_bases.resize(count)
+    for i in range(count):
+        var index: int = mini(_origins.size()-1,int(_origin_fraction(i)*float(_origins.size())))
+        _slot_bases[i] = _origins[index]
+
 func _make_particles(label: String, dimensions: Vector3, tint: Color) -> MultiMeshInstance3D:
     var box := BoxMesh.new()
     box.size = dimensions
@@ -68,7 +92,7 @@ func _make_particles(label: String, dimensions: Vector3, tint: Color) -> MultiMe
     var mm := MultiMesh.new()
     mm.transform_format = MultiMesh.TRANSFORM_3D
     mm.mesh = box
-    mm.instance_count = mini(MAX_PARTICLES,_origins.size()*2)
+    mm.instance_count = _slot_bases.size()
     mm.visible_instance_count = 0
     var draw := MultiMeshInstance3D.new()
     draw.name = label
@@ -141,11 +165,8 @@ func _animate(draw: MultiMeshInstance3D, weight: float, speed: float, is_rain: b
     var mm: MultiMesh = draw.multimesh
     var count: int = int(round(float(mm.instance_count)*weight))
     mm.visible_instance_count = count
-    if _origins.is_empty():
-        return
     for i in range(count):
-        var index: int = mini(_origins.size()-1,int(_origin_fraction(i)*float(_origins.size())))
-        var base: Vector3 = _origins[index]
+        var base: Vector3 = _slot_bases[i]
         var height: float = 0.28+fposmod(float(i)*1.137-_phase*speed,4.7)
         var x: float = 0.65*sin(float(i)*2.17+height*(0.10 if is_rain else 0.60))
         var z: float = 0.65*cos(float(i)*1.91+height*0.24)
