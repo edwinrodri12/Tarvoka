@@ -10,7 +10,7 @@ func _init(directory: String="user://online_room_pending_v1") -> void:
     _root=directory
 
 static func record(operation: String, data: Dictionary) -> Dictionary:
-    if operation not in ["rooms_create","rooms_join","rooms_cancel"] or Protocol.build(operation,data).is_empty():
+    if operation not in ["rooms_create","rooms_join","rooms_cancel","ranked_enqueue","ranked_queue_cancel"] or Protocol.build(operation,data).is_empty():
         return {}
     return {"operation":operation,"data":data.duplicate(true)}
 
