@@ -151,6 +151,18 @@ static func build(operation: String, data: Dictionary = {}) -> Dictionary:
             if operation!="rooms_status":
                 path+="/"+("join" if operation=="rooms_join" else "cancel")
                 method="POST"
+        "workshop_search":
+            if not exact(data,["query","width","after"]) or not data["query"] is String: return {}
+            var query: String=data["query"]
+            if query.length()==1 or query.length()>80 or query!=query.strip_edges() or query.to_utf8_buffer().size()>320: return {}
+            for i in range(query.length()):
+                var ch:=query.unicode_at(i)
+                if ch<32 or (ch>=127 and ch<=159): return {}
+            if not data["width"] is int or data["width"] not in [0,10,24,40]: return {}
+            if data["after"]!=null and not valid_uuid(data["after"]): return {}
+            path="/v1/workshop/search"
+            method="POST"
+            body=data
         "workshop_catalogue", "workshop_own":
             if not exact(data,["after"]) or (data["after"]!=null and not valid_uuid(data["after"])): return {}
             path="/v1/workshop/maps" if operation=="workshop_catalogue" else "/v1/workshop/submissions"
