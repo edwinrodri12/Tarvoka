@@ -189,6 +189,73 @@ func _fog_regression()->void:
         fresh.free()
     check(current==original,"public presentation does not alter state")
 
+# Actual bidirectional exchange: the two effects share one native actor.
+# A04 fires then receives its counter-hit, or takes a hit then retaliates.
+func _counter_regression()->void:
+    for drone_attacks in [true,false]:
+        for observed in [false,true]:
+            var side:int=1 if observed else 0
+            var drone_side:int=side if drone_attacks else 1-side
+            var drone:Dictionary=Roles.make_unit("counter_a04",drone_side,Vector2i(3,2),"ucav")
+            var aa:Dictionary=Roles.make_unit("counter_aa",1-drone_side,Vector2i(4,2),"mobile_aa")
+            var baseline:Dictionary=Session.start([drone,aa],plain(),side)
+            var attacker:String="counter_a04" if drone_attacks else "counter_aa"
+            var defender:String="counter_aa" if drone_attacks else "counter_a04"
+            var actual:Dictionary=Session.attack(baseline,attacker,defender)
+            var label:String="attacker=%s observed=%s"%[drone_attacks,observed]
+            check(actual.get("valid",false) and int(actual.get("damage",0))>0 and int(actual.get("counter_damage",0))>0,"real reciprocal exchange "+label)
+            if not actual.get("valid",false) or int(actual.get("counter_damage",0))<=0:
+                continue
+            var current:Dictionary=actual["state"]
+            var original:Dictionary=current.duplicate(true)
+            var cells:Dictionary={}
+            for x in range(Rules.WIDTH):
+                for y in range(Rules.HEIGHT):
+                    cells[Vector2i(x,y)]={"kind":"plain","seen":true,"visible":true}
+            var old:=fixture(baseline,cells)
+            var order:Dictionary={"kind":"attack","unit_id":attacker,"target_id":defender}
+            actual["action"]="attack"
+            var event:Dictionary={"kind":"attack","unit_id":attacker,"result":actual}
+            var captured:=Actions.capture(old,baseline,order,0,observed)
+            var receipt:=Actions.seal(captured,event,current)
+            check(not receipt.is_empty(),"reciprocal receipt "+label)
+            # Exact final HP, not an invented or omitted reaction.
+            var forged:Dictionary=actual.duplicate(false)
+            forged["counter_damage"]=0
+            check(Actions.seal(captured,{"kind":"attack","unit_id":attacker,"result":forged},current).is_empty(),"forged zero counter rejected "+label)
+            var effects:=Actions.consume(receipt,current,old)
+            check(receipt.is_empty(),"exchange consumed once "+label)
+            var entries:Array=effects.get("actions",[])
+            var expected:Array=["attack","impact"] if drone_attacks else ["impact","attack"]
+            check(entries.size()==2 and effects.get("wrecks",[]).is_empty(),"two living A04 actions "+label)
+            old.free()
+            if entries.size()!=2:
+                continue
+            check(entries[0]["kind"]==expected[0] and entries[1]["kind"]==expected[1],"confirmed order "+label)
+            check(bool(entries[1].get("counter",false))==not drone_attacks,"counter metadata "+label)
+            var fresh:=fixture(current,cells)
+            var d:=fresh.get_node(Actions.DRIVER) as Actions
+            var actor:=Actions.public_actor(fresh,"counter_a04")
+            check(actor!=null,"surviving native A04 "+label)
+            if actor==null:
+                fresh.free()
+                continue
+            var stage:int=actor.get_meta("a04_damage",0)
+            var rest:Vector3=actor.position
+            check(d.play(entries[0]) and d.play(entries[1]),"enqueue confirmed exchange "+label)
+            check(not d.play(entries[0]) and not d.play(entries[1]),"duplicate effects denied "+label)
+            d.advance(0.2)
+            check(actor.get_meta(Actions.FLAG,"")==expected[0] and actor.get_node("Airframe/Effects/Flash").visible,"first real flash "+label)
+            check(count(d,expected[1])==1,"second action remains queued "+label)
+            d.advance(2.0)
+            check(count(d,expected[0])==0 and count(d,expected[1])==1,"first action completes before second "+label)
+            d.advance(0.2)
+            check(actor.get_meta(Actions.FLAG,"")==expected[1] and actor.get_node("Airframe/Effects/Flash").visible,"second real flash "+label)
+            d.advance(2.0)
+            check((d.get("_effects") as Array).is_empty() and not actor.has_meta(Actions.FLAG) and actor.position.is_equal_approx(rest) and actor.get_meta("a04_damage")==stage,"exchange restores confirmed final damage "+label)
+            check(current==original,"exchange presentation cannot alter rules "+label)
+            fresh.free()
+
 func _run()->void:
     var cells:Dictionary={}
     for x in range(Rules.WIDTH):
@@ -333,6 +400,7 @@ func _run()->void:
     view.free()
     board.free()
     _fog_regression()
+    _counter_regression()
     await _ai_turn_regression()
     if failures==0:
         print("PASS A04 CONFIRMED PUBLIC ACTIONS AND LIVE MAP")
