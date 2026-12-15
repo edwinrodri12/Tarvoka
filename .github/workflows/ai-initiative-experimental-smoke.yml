@@ -1,0 +1,45 @@
+name: AI initiative experimental smoke
+on:
+  pull_request:
+    paths:
+      - 'tests/test_initiative_experiments.gd'
+      - 'tests/test_economy_self_play.gd'
+      - 'tools/run_initiative_experiments.py'
+      - 'tools/test_run_initiative_experiments.py'
+      - '.github/workflows/ai-initiative-experimental-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  analyzer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover -s tools -p test_run_initiative_experiments.py
+  paired:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        ruleset: [classic, modern]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Run paired controls and combination
+        run: |
+          python3 tools/run_initiative_experiments.py run --godot /tmp/Godot_v4.3-stable_linux.x86_64 --ruleset ${{ matrix.ruleset }} --cohort fixed --candidate baseline opening_3 combined --jobs 2 --out /tmp/initiative
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: initiative-smoke-${{ matrix.ruleset }}
+          path: /tmp/initiative

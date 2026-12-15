@@ -57,7 +57,27 @@ func _initialize() -> void:
 static func _battle(map_id: int, first: int, fog: bool, symmetric: bool, controls: Dictionary = {}) -> Dictionary:
     var relay_mode: bool = bool(controls.get("relay",true))
     var opening: bool = bool(controls.get("opening",false))
-    var state: Dictionary = Session.start(Roles.experimental_armies(symmetric),Scenarios.terrain(map_id),first,fog,relay_mode,true,false,opening)
+    var seed: int = int(controls.get("seed",0))
+    var terrain: Array = Scenarios.seeded_terrain(seed) if seed > 0 else Scenarios.terrain(map_id)
+    var state: Dictionary = Session.start(Roles.experimental_armies(symmetric),terrain,first,fog,relay_mode,true,false,opening)
+    assert(not state.get("economy",{}).is_empty())
+    assert(not relay_mode or state.has("control"))
+    # Experimental initial-state interventions only. No production rules,
+    # income cadence, authority, UI, or save format are modified.
+    var opening_limit: int = int(controls.get("opening_limit",3))
+    if opening:
+        assert(opening_limit >= 1 and opening_limit <= 3)
+        state["opening"]["limit"] = opening_limit
+    var reply_credit: int = int(controls.get("reply_credit",0))
+    assert(reply_credit >= 0 and reply_credit <= 300)
+    state["economy"]["credits"][1-first] += reply_credit
+    assert(Economy.valid(state["economy"],terrain))
+    var policy: String = str(controls.get("policy","baseline"))
+    assert(policy in ["baseline","both","first","second","guarded_both","guarded_first","guarded_second"])
+    var first_round: Dictionary = {}
+    var action_counts := {"move":0,"attack":0,"produce":0}
+    var decision_us: Array[int] = []
+    var reason_counts: Dictionary = {}
     # Test-only intervention: same two legacy nodes, only scoring changes.
     # Do not use modern mode (which also changes the number of objectives).
     if bool(controls.get("round_scoring",false)):
@@ -86,7 +106,10 @@ static func _battle(map_id: int, first: int, fog: bool, symmetric: bool, control
         for action_index in range(budget+1):
             var old: Dictionary = state.duplicate(true)
             var seen: Dictionary = Visibility.visible_cells(state,phase_side) if fog else {}
-            var result: Dictionary = AI.step(state)
+            var options: Dictionary = _initiative_options(policy,phase_side,first)
+            var started_us: int = Time.get_ticks_usec()
+            var result: Dictionary = AI.step(state,options)
+            decision_us.append(Time.get_ticks_usec()-started_us)
             assert(old == state)
             if not result.get("valid",false):
                 break
@@ -101,7 +124,12 @@ static func _battle(map_id: int, first: int, fog: bool, symmetric: bool, control
             assert(next_credits[1-phase_side] == old["economy"]["credits"][1-phase_side])
             for i in range(old["economy"]["sites"].size()):
                 assert(next["economy"]["sites"][i]["owner"] == old["economy"]["sites"][i]["owner"])
-            match str(result.get("action","")):
+            var action_name: String = str(result.get("action",""))
+            assert(action_counts.has(action_name))
+            action_counts[action_name] += 1
+            var reason: String = str(result.get("reason",action_name))
+            reason_counts[reason] = int(reason_counts.get(reason,0))+1
+            match action_name:
                 "move":
                     replay = Session.move(old,str(result["unit_id"]),result["destination"])
                     assert(next["economy"] == old["economy"])
@@ -154,7 +182,7 @@ static func _battle(map_id: int, first: int, fog: bool, symmetric: bool, control
                 var encoded: String = Codec.encode(state)
                 var loaded: Dictionary = Codec.decode(encoded)
                 assert(loaded == state)
-                assert(AI.step(loaded) == AI.step(state))
+                assert(AI.step(loaded,options) == AI.step(state,options))
                 state = loaded
                 restored += 1
             phase_actions += 1
@@ -201,6 +229,8 @@ static func _battle(map_id: int, first: int, fog: bool, symmetric: bool, control
         assert(not Codec.encode(next).is_empty())
         state = next
         turns += 1
+        if phase == 1:
+            first_round = _initiative_snapshot(state)
     if int(state["winner"]) == -1:
         print("ECONOMY UNFINISHED map=%d first=%d fog=%s turns=%d buys=%d captures=%d state=%s" % [
             map_id,first,str(fog),turns,total_purchases,total_captures,str(state["economy"])
@@ -210,4 +240,33 @@ static func _battle(map_id: int, first: int, fog: bool, symmetric: bool, control
     var winner: int = int(state["winner"])
     if winner in [0,1]:
         stop = "relay" if state.has("control") and Relays.score_winner(state["control"]) == winner else "elimination"
-    return {"winner":winner,"turns":turns,"purchases":total_purchases,"captured":total_captures,"spent":credits_spent,"replayed":replayed,"restored":restored,"stop":stop,"first_orders":first_orders,"scores":state.get("control",{}).get("scores",[]),"initial_sha256":initial_sha,"final_sha256":encoded_final.sha256_text()}
+    decision_us.sort()
+    var p95: int = decision_us[clampi(ceili(decision_us.size()*0.95)-1,0,decision_us.size()-1)] if not decision_us.is_empty() else 0
+    return {"first_round":first_round,"final_snapshot":_initiative_snapshot(state),"action_counts":action_counts,"reason_counts":reason_counts,"decision_count":decision_us.size(),"decision_p95_us":p95,"winner":winner,"turns":turns,"purchases":total_purchases,"captured":total_captures,"spent":credits_spent,"replayed":replayed,"restored":restored,"stop":stop,"first_orders":first_orders,"scores":state.get("control",{}).get("scores",[]),"initial_sha256":initial_sha,"final_sha256":encoded_final.sha256_text()}
+
+# Full-state instrumentation is strictly offline QA; never passed to AI.
+static func _initiative_snapshot(state: Dictionary) -> Dictionary:
+    var alive := [0,0]
+    var hp := [0,0]
+    var cities := [0,0]
+    var relays := [0,0]
+    for unit in state["units"]:
+        if int(unit["hp"]) > 0:
+            var side: int = int(unit["faction"])
+            alive[side] += 1
+            hp[side] += int(unit["hp"])
+    for site in state["economy"]["sites"]:
+        if site["kind"] == "city" and int(site["owner"]) in [0,1]:
+            cities[int(site["owner"])] += 1
+    for node in state.get("control",{}).get("nodes",[]):
+        if int(node["owner"]) in [0,1]:
+            relays[int(node["owner"])] += 1
+    return {"alive":alive,"hp":hp,"cities":cities,"relays":relays,"credits":state["economy"]["credits"].duplicate(),"scores":state.get("control",{}).get("scores",[]).duplicate()}
+
+static func _initiative_options(policy: String, side: int, first: int) -> Dictionary:
+    var options: Dictionary = {}
+    if policy == "both" or (policy == "first" and side == first) or (policy == "second" and side != first):
+        options["relay_urgency"] = true
+    if policy == "guarded_both" or (policy == "guarded_first" and side == first) or (policy == "guarded_second" and side != first):
+        options["guarded_advance"] = true
+    return options
