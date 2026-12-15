@@ -95,6 +95,8 @@ jobs:
           mkdir -p build
           python3 -B tools/music/test_verify_ost43_apk.py
           python3 -B -O tools/music/test_verify_ost43_apk.py
+          python3 -B tools/music/test_verify_ost43_android_bundle.py
+          python3 -B -O tools/music/test_verify_ost43_android_bundle.py
           python3 tools/music/verify_ost43.py . --receipt build/TARVOKA-debug.ost43-source.json
           test -s build/TARVOKA-debug.ost43-source.json
 
@@ -271,6 +273,15 @@ jobs:
             --expected-certificate-der /tmp/tarvoka-prepared-cert.der --output build/TARVOKA-debug.identity.json
           test -s build/TARVOKA-debug.identity.json
 
+      - name: Bind music and SFX receipts to the exact signed ARM64 APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/music/verify_ost43_android_bundle.py . build/TARVOKA-debug.apk build \
+            --source "$(git rev-parse HEAD)" --tree "$(git rev-parse HEAD^{tree})" \
+            --receipt build/TARVOKA-debug.audio-bundle.json
+          test -s build/TARVOKA-debug.audio-bundle.json
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
@@ -290,6 +301,7 @@ jobs:
             build/TARVOKA-debug.ost43-source.json
             build/TARVOKA-debug.ost43.json
             build/TARVOKA-debug.source.json
+            build/TARVOKA-debug.audio-bundle.json
           if-no-files-found: error
           retention-days: 14
 

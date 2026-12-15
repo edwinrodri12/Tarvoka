@@ -1,0 +1,22 @@
+{
+  "source_commit": "5304aeaa263818dbf78a9315ea6ae55e2a93b512",
+  "native_archive_sha256": "19b30c569d8246a0af80b4e42b505cf3bda0a8bfbae8da87690bec5c6c460a3f",
+  "loudness_archive_sha256": "b8a8836228bdc7ce9b16f057e6b12d3c594078cfb16791aa0c52a87f37016de4",
+  "native_suites": 18,
+  "original_tracks": 43,
+  "loops": 29,
+  "duration_seconds": 3992.863945,
+  "max_deviation_lufs": 0.1,
+  "max_true_peak_dbtp": -10.9,
+  "combined_pcm_peak": 0.205598920583725,
+  "lifecycle_cycles": 3,
+  "a03_verified_frames": 28,
+  "scope": "Native decoded signal and evidence consistency; not Android ARM64 or artistic approval",
+  "mode": "safe-geometry",
+  "actual_campaign_scenes": 50,
+  "campaign_checks": 728,
+  "distinct_campaign_scores": 16,
+  "prologue_checks": 17,
+  "actual_main_checks": 47,
+  "safe_geometry_native_gates": true
+}
