@@ -1,0 +1,46 @@
+name: TARVOKA M06 exact signed candidate set replay
+on:
+  push:
+    branches: ['qa/api36-m06-signed-candidate-set-20261214']
+    paths:
+      - '.github/workflows/api36-m06-signed-candidate-set.yml'
+      - 'tools/qa/audit_m06_signed_candidate_set.py'
+      - 'tools/qa/audit_qa_apk_signatures.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify source identity and exact APK archives
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          test "$(git hash-object tools/qa/audit_m06_signed_candidate_set.py)" = 03275b71df0861e70c6bebfb024971262120a7f8
+          test "$(git hash-object tools/qa/audit_qa_apk_signatures.py)" = f9175863d19c3b8924682382953699a702631bce
+          d="$RUNNER_TEMP/signed-set"
+          mkdir -p "$d/evidence"
+          for row in 'hud 16809955760 6b4f662ad091333dbf1bb5bc327c9eac2adfcc7da6134188e1ba66e4c4a473d6' 'menu 16813166205 e60643d9365753537f35715f44d72a62dd3b3f5a19575bb19e733c81ea43f875' 'resize 16825620655 b5afdde92cf21aee994e9e01536e4f0f7a61a17c1a4766c6892aaffb036fa27c'; do
+            read -r role id hash <<< "$row"
+            curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$d/$role.zip"
+            printf '%s  %s\n' "$hash" "$d/$role.zip" | sha256sum -c -
+          done
+          python3 -m pip install cryptography==45.0.7
+          python3 tools/qa/audit_m06_signed_candidate_set.py "$d/hud.zip" "$d/menu.zip" "$d/resize.zip" | tee "$d/evidence/report.json"
+          python3 -O tools/qa/audit_m06_signed_candidate_set.py "$d/hud.zip" "$d/menu.zip" "$d/resize.zip" > "$d/evidence/report-optimized.json"
+          cmp "$d/evidence/report.json" "$d/evidence/report-optimized.json"
+          printf '%s  %s\n' 2d9d2e17cbf57b4b888231085e63cefa43aae54126104e5624c1724a88da1530 "$d/evidence/report.json" | sha256sum -c -
+          git rev-parse HEAD > "$d/evidence/replay-commit.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m06-signed-candidate-set-evidence
+          path: ${{ runner.temp }}/signed-set/evidence/
+          if-no-files-found: warn
+          retention-days: 14
