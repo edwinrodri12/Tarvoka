@@ -190,3 +190,6 @@ class PostgresStore:
 
     def surrender(self, *args):
         return self._call("SELECT tarvoka_online.surrender_match(%s::uuid,%s::uuid,%s::text::uuid,%s,%s::bigint,%s)", args)
+
+    def list_match_history(self, actor, after=None):
+        return self._call("SELECT tarvoka_online.list_match_history(%s::uuid,%s::uuid)", (actor, after))
