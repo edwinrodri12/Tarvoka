@@ -7,10 +7,14 @@ const Session = preload("res://scripts/core/BattleSession.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Vision = preload("res://scripts/core/Visibility.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
+const Transport = preload("res://scripts/core/CampaignTransport.gd")
+const Field = preload("res://scripts/core/CampaignGroundField.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const BRIDGES := 2
-const LESSONS := ["Movimiento","Combate y contraataque","Niebla de guerra","Captura e ingresos","Producción","Suministros y combustible"]
-enum { MOVE, COMBAT, FOG, CAPTURE, PRODUCTION, SUPPLY }
+const LESSONS := ["Movimiento","Combate y contraataque","Niebla de guerra","Captura e ingresos","Producción","Suministros y combustible","Transporte de campaña"]
+enum { MOVE, COMBAT, FOG, CAPTURE, PRODUCTION, SUPPLY, CARGO }
+const CARRIER_TARGET := Vector2i(4,2)
+const LANDING_TARGET := Vector2i(5,2)
 
 var board: Board
 var progress: Label
@@ -26,6 +30,7 @@ var completed := false
 var lesson := MOVE
 var outcome := ""
 var highest_unlocked := MOVE
+var cargo: Array = []
 
 func _ready() -> void:
     add_theme_constant_override("separation",10)
@@ -81,6 +86,7 @@ func stop() -> void:
         board = null
 
 func _fixture() -> void:
+    cargo.clear()
     board.new_game(BRIDGES if lesson == MOVE else 0)
     if lesson == MOVE:
         return
@@ -112,6 +118,11 @@ func _fixture() -> void:
             board.state = Session.start(army,terrain,0,false,false,true,true)
             board.state["units"][0]["ammo"] = 0
             board.state["units"][0]["fuel"] = 2
+        CARGO:
+            army = [Roles.make_unit("A",0,Vector2i(2,2),"apc"),
+                Roles.make_unit("G",0,Vector2i(1,2),"line"),
+                Roles.make_unit("X",1,Vector2i(8,6),"line")]
+            board.state = Session.start(army,terrain,0,false,false,true,true)
     board.queue_redraw()
 
 func _on_input(event: InputEvent) -> void:
@@ -141,6 +152,19 @@ func _complete(message: String) -> void:
 func _capture_ready() -> bool:
     return board.pending_order.is_empty() and board.state["units"][0]["pos"] == Vector2i(3,4)
 
+# This lesson teaches the campaign's existing cargo rules, not an
+# unimplemented general skirmish transport action. Quote on copies first.
+func _cargo_action() -> Dictionary:
+    var state: Dictionary = board.state.duplicate(true)
+    var carried: Array = cargo.duplicate(true)
+    if carried.is_empty() and board.selected_id == "G":
+        if Transport.embark(state,carried,"A","G",2):
+            return {"state":state,"cargo":carried}
+    elif not carried.is_empty() and board.selected_id == "A" and Field.unit(state,"A").get("pos") == CARRIER_TARGET:
+        if Transport.unload(state,carried,"A",LANDING_TARGET):
+            return {"state":state,"cargo":carried}
+    return {}
+
 func _special() -> void:
     if not is_instance_valid(board) or completed or not board.pending_order.is_empty():
         return
@@ -160,12 +184,24 @@ func _special() -> void:
                 _complete("Ciudad capturada. Al comenzar tu siguiente turno recibiste %d créditos. La captura no paga de inmediato." % gained)
         PRODUCTION:
             if board.buy_selected("scout"):
-                _complete("Explorador producido por %d créditos. La instalación está ocupada y la unidad actuará en su próximo turno." % Economy.cost("scout"))
+                _complete("Rastreador producido por %d créditos. La instalación está ocupada y la unidad actuará en su próximo turno." % Economy.cost("scout"))
         SUPPLY:
             var old: Dictionary = board.state["units"][0].duplicate(true)
             if board.resupply_selected():
                 var fresh: Dictionary = board.state["units"][0]
                 _complete("Recuperaste %d de munición y %d de combustible. El servicio consume recursos y una acción; reserva combustible para regresar." % [int(fresh["ammo"])-int(old["ammo"]),int(fresh["fuel"])-int(old["fuel"])])
+        CARGO:
+            var action: Dictionary = _cargo_action()
+            if not action.is_empty():
+                board.state = action["state"]
+                cargo = action["cargo"]
+                board.cancel_selection()
+                board.campaign_markers.clear()
+                if cargo.is_empty():
+                    _complete("Escuadra desembarcada en terreno libre. En campaña solo la infantería desembarcada puede controlar un puesto; el transporte ha gastado su acción.")
+                else:
+                    board.campaign_markers.append(CARRIER_TARGET)
+                    board.queue_redraw()
     _refresh()
 
 func _refresh() -> void:
@@ -174,14 +210,14 @@ func _refresh() -> void:
     progress.text = "ACADEMIA · %d / %d · %s" % [lesson+1,LESSONS.size(),LESSONS[lesson]]
     confirm.disabled = completed or board.pending_order.is_empty()
     cancel.disabled = completed or (board.selected_id.is_empty() and board.pending_order.is_empty())
-    special.visible = lesson in [CAPTURE,PRODUCTION,SUPPLY] and not completed
+    special.visible = lesson in [CAPTURE,PRODUCTION,SUPPLY,CARGO] and not completed
     special.disabled = true
     previous_lesson.visible = lesson > MOVE
     next_lesson.visible = lesson < LESSONS.size()-1
     next_lesson.disabled = lesson >= highest_unlocked
     if completed:
         heading.text = "MOVIMIENTO COMPLETADO" if lesson == MOVE else "LECCIÓN COMPLETADA"
-        instruction.text = outcome + ("\nHas completado las seis prácticas. Puedes repetirlas antes de volver a tu partida." if lesson == SUPPLY else "\nContinúa con la siguiente lección o repite esta práctica.")
+        instruction.text = outcome + ("\nHas completado las siete prácticas. Puedes repetirlas antes de volver a tu partida." if lesson == CARGO else "\nContinúa con la siguiente lección o repite esta práctica.")
         return
     if not board.pending_order.is_empty():
         var cell: Vector2i = board.pending_order["cell"]
@@ -208,18 +244,30 @@ func _refresh() -> void:
         CAPTURE:
             heading.text = "ASEGURA LA CIUDAD"
             instruction.text = "Mueve a la infantería A una casilla a la derecha, sobre la ciudad neutral marcada. La propiedad cambia al finalizar el turno; los ingresos llegan al comenzar tu siguiente turno."
-            special.text = "TERMINAR TURNO Y VER INGRESOS"
+            special.text = "CERRAR TURNO"
             special.disabled = not _capture_ready()
         PRODUCTION:
             heading.text = "REFUERZA EL EJÉRCITO"
-            instruction.text = "Toca el taller aliado marcado y produce un explorador por %d créditos. Necesitas fondos, una instalación apropiada y una casilla libre." % Economy.cost("scout")
-            special.text = "PRODUCIR EXPLORADOR"
+            instruction.text = "Toca el taller aliado marcado y produce un Rastreador por %d créditos. Necesitas fondos, una instalación apropiada y una casilla libre." % Economy.cost("scout")
+            special.text = "PRODUCIR RASTREADOR"
             special.disabled = not board.can_purchase_selected("scout")
         SUPPLY:
             heading.text = "REPÓN LOS RECURSOS"
             instruction.text = "Selecciona el tanque A en la instalación aliada. Le faltan munición y combustible. Reabastece antes de salir; moverte consume combustible y disparar consume munición."
             special.text = "REABASTECER TANQUE"
             special.disabled = not board.can_resupply_selected()
+        CARGO:
+            heading.text = "EMBARQUE Y DESEMBARQUE"
+            if cargo.is_empty():
+                instruction.text = "Selecciona la escuadra G junto al transporte A y pulsa EMBARCAR. En campaña la infantería debe estar adyacente y disponible."
+                special.text = "EMBARCAR"
+            elif Field.unit(board.state,"A").get("pos") != CARRIER_TARGET:
+                instruction.text = "Carga: 1 escuadra. Selecciona A y muévelo dos casillas a la derecha, a la marca. Confirma la orden."
+                special.text = "DESEMBARCAR"
+            else:
+                instruction.text = "Carga: 1 escuadra. Selecciona A y pulsa DESEMBARCAR. La escuadra ocupará la casilla libre a la derecha."
+                special.text = "DESEMBARCAR"
+            special.disabled = _cargo_action().is_empty()
 
 func _confirm() -> void:
     if is_instance_valid(board) and not completed:
