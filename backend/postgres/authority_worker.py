@@ -205,3 +205,12 @@ class PostgresStore:
 
     def claim_timeout(self, *args):
         return self._call("SELECT tarvoka_online.claim_timeout(%s::uuid,%s::uuid,%s::uuid,%s,%s::bigint,%s)", args)
+
+    def ranked_queue_context(self, actor, ruleset):
+        return self._call("SELECT tarvoka_online.ranked_queue_context(%s::uuid,%s)", (actor,ruleset))
+
+    def enqueue_ranked(self, *args):
+        return self._call("SELECT tarvoka_online.enqueue_ranked(%s::uuid,%s::uuid,%s,%s,%s,%s::integer,%s)", args)
+
+    def cancel_ranked_ticket(self, *args):
+        return self._call("SELECT tarvoka_online.cancel_ranked_ticket(%s::uuid,%s::uuid,%s)", args)
