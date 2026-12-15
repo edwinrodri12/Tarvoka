@@ -287,7 +287,7 @@ func _refresh() -> void:
     var subtitles := [
         "Elige la perspectiva del tablero y la visibilidad del minimapa.",
         "Reduce el consumo sin modificar turnos ni reglas.",
-        "Academia táctica · Siete lecciones prácticas sin alterar tus partidas.",
+        "Academia táctica · Ocho lecciones prácticas sin alterar tus partidas.",
         "La Red de Meridian · 50 capítulos en cinco actos.",
         "Ajusta los efectos tácticos y ambientales por separado."
     ]
