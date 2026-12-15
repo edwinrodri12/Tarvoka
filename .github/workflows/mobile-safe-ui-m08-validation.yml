@@ -1,4 +1,4 @@
-name: TARVOKA exact M08 safe UI and live battle reconciliation
+name: TARVOKA exact M08 and A04 safe UI and live battle reconciliation
 on:
   push:
     branches: ['qa/mobile-safe-ui-clean-validation-20261214']
@@ -9,7 +9,7 @@ permissions:
 jobs:
   native:
     runs-on: ubuntu-22.04
-    timeout-minutes: 40
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
         with:
@@ -21,12 +21,12 @@ jobs:
           python3 - <<'PY'
           import json
           from pathlib import Path
-          expected={'source_commit':'dea50d904bbf49c14bc8eae357848b5a80a7b210','scope':'native_qa_no_export'}
+          expected={'source_commit':'b28ef6f2c5bf6a989c3ea519c790dd4d074d170d','scope':'native_qa_no_export'}
           if json.loads(Path('tools/qa/activate_mobile_safe_m08_validation.json').read_text()) != expected:
               raise SystemExit('Invalid or stale M08 validation activation')
           PY
-          git checkout --detach dea50d904bbf49c14bc8eae357848b5a80a7b210
-          test "$(git rev-parse HEAD)" = dea50d904bbf49c14bc8eae357848b5a80a7b210
+          git checkout --detach b28ef6f2c5bf6a989c3ea519c790dd4d074d170d
+          test "$(git rev-parse HEAD)" = b28ef6f2c5bf6a989c3ea519c790dd4d074d170d
           git show ad3edf5a9863ccef20d4d3159b037cb2f6d68415:tests/test_mobile_safe_no_adapter.gd > tests/test_mobile_safe_no_adapter.gd
       - uses: actions/setup-java@v4
         with:
@@ -80,19 +80,40 @@ jobs:
           require((ui,nav)==(7,9),'Unexpected change inventory')
           java='tools/android/TarvokaSafeInsets.java'
           test='tools/qa/test_safe_insets_publication.py'
-          require(git('rev-parse','HEAD').decode().strip()==corrected,'Wrong corrected checkout')
+          a04_main='debfdd85556b605f05e8ede92ef83d8e881b6b2f'
+          latest='b28ef6f2c5bf6a989c3ea519c790dd4d074d170d'
+          require(git('rev-parse','HEAD').decode().strip()==latest,'Wrong reconciled checkout')
           require(git('merge-base',clean,corrected).decode().strip()==clean,'Wrong correction ancestry')
           require(paths(clean,corrected)=={java,test},'Unexpected lifecycle fix delta')
           require(git('rev-parse',corrected+':'+java).decode().strip()=='ece3655ebd70b330f5a0a44eae92f5b8a0249df2','Wrong corrected Java blob')
           require(git('rev-parse',corrected+':'+test).decode().strip()=='862fac0e78e5f3ad5b983653fbde616d4944a383','Wrong publication test blob')
           require(git('rev-parse',corrected+':tools/qa/test_safe_insets_java.py').decode().strip()=='65072b3c8ece32fd4d63c0995e71353240e88616','Existing Java test changed')
           print('PASS exact two-file lifecycle fix over clean M08 candidate')
+          expected_latest=paths(main,corrected)
+          require(len(expected_latest)==36 and paths(a04_main,latest)==expected_latest,'Unexpected A04 candidate delta')
+          require(git('rev-parse',latest+'^').decode().strip()==a04_main,'Wrong A04 parent')
+          require(paths(main,a04_main)&expected_latest=={map_path},'Unexpected A04 conflict paths')
+          for p in expected_latest-{map_path}:
+              require(git('show',latest+':'+p)==git('show',corrected+':'+p),'A04 candidate blob changed: '+p)
+          pe,e=methods(corrected); pf,f=methods(a04_main); pg,g=methods(latest)
+          require(pc==pe and pf==pg,'A04 preamble changed')
+          require(len(g)==111,'Unexpected A04 method inventory')
+          ui=art=0
+          for k in c.keys()|e.keys()|f.keys()|g.keys():
+              u=c.get(k)!=e.get(k); m=c.get(k)!=f.get(k)
+              ui+=u; art+=m
+              require(not(u and m and e.get(k)!=f.get(k)),'Conflicting A04 method '+k)
+              require(g.get(k)==(e.get(k) if u else f.get(k)),'Incorrect A04 merged method '+k)
+          require((ui,art)==(7,10),'Unexpected A04 change inventory')
+          require(git('rev-parse',latest+':'+map_path).decode().strip()=='d3b3c7993dd738dbad7e74c2764ca707417e1469','Wrong A04 merged map')
+          print('PASS A04 transfer: 35 exact blobs, 111 methods, 7 UI and 10 A04 changes')
           for p in ['project.godot','export_presets.cfg','.github/workflows/android-debug-apk.yml']:
-              require(git('show',main+':'+p)==Path(p).read_bytes(),'Export changed: '+p)
+              require(git('show',a04_main+':'+p)==Path(p).read_bytes(),'Export changed: '+p)
           print('PASS M08 transfer: 34 exact blobs, 107 methods, 7 UI and 9 M08 changes')
           PY
           git diff --name-only 135c3c64c0ebbe2eb23ae12ec701fbb036c66882 4e98ff9e3f38843d6d58993e5727539c96ad82dd > "$RUNNER_TEMP/clean-evidence/paths.txt"
           git diff --name-only 4e98ff9e3f38843d6d58993e5727539c96ad82dd dea50d904bbf49c14bc8eae357848b5a80a7b210 > "$RUNNER_TEMP/clean-evidence/lifecycle-fix-paths.txt"
+          git diff --name-only debfdd85556b605f05e8ede92ef83d8e881b6b2f b28ef6f2c5bf6a989c3ea519c790dd4d074d170d > "$RUNNER_TEMP/clean-evidence/a04-candidate-paths.txt"
           git rev-parse HEAD > "$RUNNER_TEMP/clean-evidence/validation-commit.txt"
       - name: Recheck optional adapter and installer
         run: |
@@ -176,6 +197,20 @@ jobs:
           if len({v['rgb'] for v in result.values()})!=4: raise SystemExit('Repeated or empty frame')
           (Path(os.environ['RUNNER_TEMP'])/'clean-evidence'/'m08-rgb-audit.json').write_text(json.dumps(result,indent=2)+'\n')
           PY
+      - name: Verify A04 live tactical integration on reconciled candidate
+        run: |
+          set -euo pipefail
+          g="$RUNNER_TEMP/godot/Godot_v4.3-stable_linux.x86_64"
+          d="$RUNNER_TEMP/clean-evidence"
+          check_a04() {
+            local item="$1" receipt="$2"
+            timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 "$g" --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/test_a04_${item}.gd" 2>&1 | tee "$d/a04-$item.log"
+            grep -F "$receipt" "$d/a04-$item.log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$d/a04-$item.log"; then exit 1; fi
+          }
+          mkdir -p build/qa/a04-v1
+          check_a04 shared_studio_tactical 'PASS A04 SHARED STUDIO AND TACTICAL FACTORY'
+          check_a04 confirmed_actions 'PASS A04 CONFIRMED PUBLIC ACTIONS AND LIVE MAP'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -184,5 +219,6 @@ jobs:
             ${{ runner.temp }}/clean-evidence/
             build/qa/m08-live/
             build/qa/m08-confirmed-motion/
+            build/qa/a04-v1/
           if-no-files-found: warn
           retention-days: 14
