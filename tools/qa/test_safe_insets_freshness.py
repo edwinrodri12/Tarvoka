@@ -22,14 +22,18 @@ public class WindowInsets { public boolean visible=true,broken; public Runnable 
  public Insets getInsets(int t){if(duringRead!=null){Runnable r=duringRead;duringRead=null;r.run();}if(broken)throw new IllegalStateException("insets unavailable");return new Insets();}
  public static class Type { public static int navigationBars(){return 2;} public static int systemBars(){return 3;} public static int displayCutout(){return 4;} } }''',
     'android/view/View.java': '''package android.view;
-public class View { public int width=2280,height=1080; public boolean shown=true; public WindowInsets insets=new WindowInsets();
- public boolean isShown(){return shown;} public int getWidth(){return width;} public int getHeight(){return height;}
- public WindowInsets getRootWindowInsets(){return insets;} public void getLocationOnScreen(int[] p){p[0]=0;p[1]=0;} }''',
+public class View { public int width=2280,height=1080; public boolean shown=true,attached=true; public Runnable duringLocation; public WindowInsets insets=new WindowInsets();
+ public boolean isShown(){return shown;} public boolean isAttachedToWindow(){return attached;} public int getWidth(){return width;} public int getHeight(){return height;}
+ public WindowInsets getRootWindowInsets(){return insets;} public void getLocationOnScreen(int[] p){p[0]=0;p[1]=0;if(duringLocation!=null){Runnable r=duringLocation;duringLocation=null;r.run();}} }''',
     'android/view/ViewGroup.java': '''package android.view;
 import java.util.ArrayList;
 public class ViewGroup extends View { public ArrayList<View> children=new ArrayList<>(); public int getChildCount(){return children.size();} public View getChildAt(int i){return children.get(i);} }''',
+    'android/view/Surface.java': '''package android.view;
+public class Surface { public boolean valid=true; public boolean isValid(){return valid;} }''',
+    'android/view/SurfaceHolder.java': '''package android.view;
+public class SurfaceHolder { public Surface surface=new Surface(); public Surface getSurface(){return surface;} }''',
     'android/view/SurfaceView.java': '''package android.view;
-public class SurfaceView extends View {}''',
+public class SurfaceView extends View { public SurfaceHolder holder=new SurfaceHolder(); public SurfaceHolder getHolder(){return holder;} }''',
     'android/view/Window.java': '''package android.view;
 public class Window { public ViewGroup decor=new ViewGroup(); public View getDecorView(){return decor;} }''',
     'android/app/Activity.java': '''package android.app;
@@ -123,6 +127,24 @@ public class FreshnessTest {
         c.queue.remove().run();
         check(p.requestSnapshot().isEmpty() && c.queue.size()==1,"retired work cannot release new lease");
         c.drain(); check(p.requestSnapshot().equals(VALID),"same owner re-entry"); c.drain();
+        SurfaceView surface=(SurfaceView)c.window.decor.children.get(0);
+        surface.holder.surface.valid=false; p.requestSnapshot(); c.drain();
+        check(p.requestSnapshot().isEmpty(),"visible view with invalid native surface rejected"); c.drain();
+        surface.holder.surface.valid=true; p.requestSnapshot(); c.drain();
+        check(p.requestSnapshot().equals(VALID),"native surface recreation recovers");
+        surface.duringLocation=()->surface.holder.surface.valid=false;
+        c.drain(); check(p.requestSnapshot().isEmpty(),"surface lost during geometry read rejected"); c.drain();
+        surface.holder.surface.valid=true; p.requestSnapshot(); c.drain();
+        check(p.requestSnapshot().equals(VALID),"surface valid after loss");
+        surface.duringLocation=()->surface.holder.surface=new android.view.Surface();
+        c.drain(); check(p.requestSnapshot().isEmpty(),"replacement surface during read rejected"); c.drain();
+        p.requestSnapshot(); c.drain(); check(p.requestSnapshot().equals(VALID),"replacement surface sampled separately");
+        surface.attached=false; c.drain();
+        check(p.requestSnapshot().isEmpty(),"detached visible surface rejected"); c.drain();
+        surface.attached=true; c.window.decor.attached=false; p.requestSnapshot(); c.drain();
+        check(p.requestSnapshot().isEmpty(),"detached decor rejected"); c.drain();
+        c.window.decor.attached=true; p.requestSnapshot(); c.drain();
+        check(p.requestSnapshot().equals(VALID),"reattached render hierarchy recovers"); c.drain();
         android.os.Build.VERSION.SDK_INT=35;
         check(p.requestSnapshot().isEmpty() && c.queue.isEmpty(),"API35 never schedules native adapter");
         android.os.Build.VERSION.SDK_INT=36; g.activity=null;
