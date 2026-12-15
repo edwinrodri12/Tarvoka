@@ -105,7 +105,7 @@ class MatchService:
                      "/v1/players/lookup": "lookup"}.get(target) if self.directory is not None else None
         room = ROOM_ROUTE.fullmatch(target) if self.rooms is not None else None
         recover_room = self.rooms is not None and target == '/v1/rooms/active'
-        ranked_action = {'/v1/ranked':'view','/v1/ranked/consent':'consent'}.get(target) if self.ranked is not None else None
+        ranked_action = {'/v1/ranked':'view','/v1/ranked/consent':'consent','/v1/ranked/queue':'queue_context' if method=='GET' else 'enqueue','/v1/ranked/queue/cancel':'queue_cancel'}.get(target) if self.ranked is not None else None
         room_action = None
         if room:
             room_action = ("list" if room[1] else (room[3] or "status") if room[2]
@@ -120,7 +120,7 @@ class MatchService:
             room_id = canonical_uuid(room[2]) if room and room[2] else None
         except ValueError:
             return failure(404, "not_found")
-        expected_method = "GET" if inbox or recover_room or ranked_action=="view" or directory == "profile" or room_action in ("list","status") or (route and not route[2]) else "POST"
+        expected_method = "GET" if inbox or recover_room or ranked_action in ("view","queue_context") or directory == "profile" or room_action in ("list","status") or (route and not route[2]) else "POST"
         if method != expected_method:
             return failure(405, "method_not_allowed")
         if type(body) is not bytes or len(body) > MAX_BODY:
@@ -145,7 +145,7 @@ class MatchService:
                 if body:
                     return failure(400, "invalid_request")
                 if ranked_action:
-                    result = self.ranked.view(actor)
+                    result = self.ranked.queue_context(actor) if ranked_action=="queue_context" else self.ranked.view(actor)
                 elif recover_room:
                     result = self.rooms.recover(actor)
                 elif room:
@@ -172,7 +172,7 @@ class MatchService:
                 except (ValueError, TypeError, OverflowError, RecursionError):
                     return failure(400, "invalid_request")
                 if ranked_action:
-                    result = self.ranked.consent(actor,data)
+                    result = (self.ranked.enqueue(actor,data) if ranked_action=="enqueue" else self.ranked.cancel_ticket(actor,data) if ranked_action=="queue_cancel" else self.ranked.consent(actor,data))
                 elif room:
                     result = self.rooms.create(actor, data) if room_action == "create" else self.rooms.act(actor, room_id, room_action, data)
                 elif directory:
@@ -193,7 +193,7 @@ class MatchService:
                       "invalid_transition": 503, "template_unavailable": 404,
                       "invitation_conflict": 409, "invitation_limit": 429,
                       "handle_taken": 409, "handle_immutable": 409,
-                      "room_conflict": 409, "room_limit": 429}.get(code, 503)
+                      "room_conflict": 409, "room_limit": 429, "consent_required": 409}.get(code, 503)
             return status, result
         finally:
             self.admission.slots.release()
