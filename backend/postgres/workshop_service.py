@@ -2,6 +2,7 @@
 import hashlib
 import re
 import uuid
+import unicodedata
 from map_admission import canonical_map, prepare_map, SIZES
 
 STATES = {"pending", "approved", "rejected", "withdrawn", "revoked"}
@@ -40,6 +41,9 @@ class WorkshopStore:
 
     def catalogue(self, ruleset, after):
         return self.call("SELECT tarvoka_online.list_workshop_maps(%s,%s::uuid)", (ruleset, after))
+
+    def search(self, ruleset, query, width, after):
+        return self.call("SELECT tarvoka_online.search_workshop_maps(%s,%s,%s::integer,%s::uuid)", (ruleset, query, width, after))
 
     def submissions(self, actor, ruleset, after):
         return self.call("SELECT tarvoka_online.list_own_workshop_submissions(%s::uuid,%s,%s::uuid)", (actor, ruleset, after))
@@ -128,6 +132,28 @@ class WorkshopService:
             if after is not None:
                 after = uid(after)
             return self._page(self.store.catalogue(self.ruleset, after), after)
+        except Exception:
+            return fail()
+
+    def search(self, data):
+        try:
+            if type(data) is not dict or set(data) != {"query", "width", "after"}:
+                raise ValueError("search envelope")
+            query, width, after = data["query"], data["width"], data["after"]
+            if (type(query) is not str or len(query) not in (0, *range(2,81))
+                    or query != query.strip() or len(query.encode("utf-8")) > 320
+                    or any(unicodedata.category(ch).startswith("C") for ch in query)
+                    or type(width) is not int or width not in (0,10,24,40)):
+                raise ValueError("search filters")
+            if after is not None:
+                after = uid(after)
+        except (ValueError, TypeError, AttributeError, UnicodeError):
+            return fail("invalid_request")
+        try:
+            result = self._page(self.store.search(self.ruleset,query,width,after),after)
+            if result.get("ok") is True and width and any(item["width"] != width for item in result["items"]):
+                return fail()
+            return result
         except Exception:
             return fail()
 
