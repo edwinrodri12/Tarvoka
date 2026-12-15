@@ -68,6 +68,33 @@ class TestInitiativeReports(unittest.TestCase):
         with self.assertRaises(ValueError):
             lab.summarize(rows)
 
+    def test_modern_tempo_cap_and_initial_state(self):
+        rows=fixture("modern")+fixture("modern",candidate="opening_3")
+        external=fixture("modern",candidate="modern_external_4")
+        for row in external:
+            row["reply_orders"]=6
+            row["first_orders"]=4
+        summary=lab.summarize(rows+external)
+        group=next(g for g in summary["groups"] if g["candidate"]=="modern_external_4")
+        self.assertEqual(group["opening_orders"],{"first_mean":4,"reply_mean":6})
+        bad=copy.deepcopy(external[0])
+        bad["first_orders"]=5
+        with self.assertRaises(ValueError):
+            lab.validate(bad)
+        bad=copy.deepcopy(external)
+        bad[0]["initial_sha256"]="e"*64
+        with self.assertRaises(ValueError):
+            lab.summarize(rows+bad)
+        reply=fixture("modern",candidate="modern_reply_4")
+        for row in reply:
+            row["reply_orders"]=5
+        with self.assertRaises(ValueError):
+            lab.summarize(rows+reply)
+        wrong=fixture("classic",candidate="modern_external_4")[0]
+        wrong["reply_orders"]=3
+        with self.assertRaises(ValueError):
+            lab.validate(wrong)
+
     def test_shard_receipt_and_identity(self):
         shard=[r for r in self.rows if r["candidate"]=="baseline" and r["map"]==0]
         log="\n".join(["BALANCE_GAME "+json.dumps(r) for r in shard]+[lab.RECEIPT])

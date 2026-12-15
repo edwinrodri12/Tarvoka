@@ -17,6 +17,9 @@ CANDIDATES = ("baseline", "round_scoring", "opening_3", "elimination",
               "reply_100", "reply_200", "opening_1", "opening_2",
               "opening_3_round", "opening_3_reply_100", "opening_3_reply_200",
               "combined", "urgency_both", "urgency_first", "urgency_second")
+MODERN_ONLY = ("modern_external_3", "modern_external_4", "modern_external_5", "modern_external_6",
+               "modern_reply_3", "modern_reply_4", "modern_reply_5", "modern_live_urgency")
+ALL_CANDIDATES = CANDIDATES + MODERN_ONLY
 COHORTS = {"fixed": (0, 1, 2), "calibration": (104, 201, 306, 403),
            "holdout": (1104, 2201, 3306, 4403)}
 RULESETS = ("classic", "modern")
@@ -34,8 +37,18 @@ def expected(ruleset, cohort):
             for fog in (False, True) for first in (0, 1)}
 
 def validate(row):
-    if row["candidate"] not in CANDIDATES or row["ruleset"] not in RULESETS or row["cohort"] not in COHORTS:
+    if row["candidate"] not in ALL_CANDIDATES or row["ruleset"] not in RULESETS or row["cohort"] not in COHORTS:
         raise ValueError("Unknown experiment")
+    candidate = row["candidate"]
+    if candidate in MODERN_ONLY and row["ruleset"] != "modern":
+        raise ValueError("Tempo interventions are modern-only")
+    if candidate in MODERN_ONLY:
+        if type(row.get("reply_orders")) is not int or row["reply_orders"] < 0:
+            raise ValueError("Missing responder orders")
+        if candidate.startswith("modern_external_") and row["first_orders"] > int(candidate[-1]):
+            raise ValueError("External first-phase cap exceeded")
+        if candidate.startswith("modern_reply_") and (row["reply_orders"] > int(candidate[-1]) or row["first_orders"] > 3):
+            raise ValueError("External reply cap exceeded")
     if type(row["fog"]) is not bool or type(row["first"]) is not int or row["first"] not in (0, 1):
         raise ValueError("Invalid pairing")
     if type(row["winner"]) is not int or row["winner"] not in (-1, 0, 1):
@@ -117,6 +130,12 @@ def summarize(rows):
         if ruleset == "modern" and candidate == "round_scoring":
             if any(row["final_sha256"] != baseline[k]["final_sha256"] for k, row in games.items()):
                 raise ValueError("Modern no-op changed result")
+        if candidate.startswith("modern_external_"):
+            if any(row["initial_sha256"] != baseline[k]["initial_sha256"] for k, row in games.items()):
+                raise ValueError("External cap changed starting state")
+        if candidate.startswith("modern_reply_") or candidate == "modern_live_urgency":
+            if any(row["initial_sha256"] != live[k]["initial_sha256"] for k, row in games.items()):
+                raise ValueError("Reply cap or policy changed starting state")
         if ruleset == "modern" and candidate == "opening_3_round":
             if any(row["initial_sha256"] != live[k]["initial_sha256"] or row["final_sha256"] != live[k]["final_sha256"] for k, row in games.items()):
                 raise ValueError("Modern live-opening no-op changed state")
@@ -139,6 +158,8 @@ def summarize(rows):
                            games=n, first=first, second=second, censored=censored,
                            first_win_bounds=bounds, paired_transitions=dict(transitions),
                            live_opening_transitions=dict(live_transitions), first_round=round_report,
+                           opening_orders={"first_mean":sum(r["first_orders"] for r in games.values())/n,
+                                           "reply_mean":sum(r.get("reply_orders",0) for r in games.values())/n if all("reply_orders" in r for r in games.values()) else None},
                            per_map=per_map, termination=dict(collections.Counter(r["stop"] for r in games.values())),
                            purchases=sum(r["purchases"] for r in games.values()),
                            captures=sum(r["captured"] for r in games.values()),
@@ -174,7 +195,7 @@ def main():
     run.add_argument("--godot", default="godot")
     run.add_argument("--ruleset", nargs="+", choices=RULESETS, default=["classic"])
     run.add_argument("--cohort", nargs="+", choices=COHORTS, default=["fixed"])
-    run.add_argument("--candidate", nargs="+", choices=CANDIDATES, default=list(CANDIDATES))
+    run.add_argument("--candidate", nargs="+", choices=ALL_CANDIDATES, default=list(CANDIDATES))
     run.add_argument("--jobs", type=int, default=2)
     run.add_argument("--timeout", type=int, default=600)
     run.add_argument("--out", type=Path, required=True)
@@ -187,6 +208,8 @@ def main():
             parser.error("Require baseline and opening_3, 1–8 jobs and 1–600s per script")
         if any(len(v) != len(set(v)) for v in (args.ruleset, args.cohort, args.candidate)):
             parser.error("Duplicate matrix selector")
+        if any(c in MODERN_ONLY for c in args.candidate) and args.ruleset != ["modern"]:
+            parser.error("External tempo candidates require --ruleset modern")
         source = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
         if subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=no"], cwd=ROOT, text=True).strip():
             parser.error("Refusing dirty tracked files: source SHA must describe tested code")

@@ -16,7 +16,15 @@ const CANDIDATES := {
     "combined":{"opening":true,"opening_limit":2,"round_scoring":true,"reply_credit":100},
     "urgency_both":{"policy":"both"},
     "urgency_first":{"policy":"first"},
-    "urgency_second":{"policy":"second"}
+    "urgency_second":{"policy":"second"},
+    "modern_external_3":{"external_first_cap":3},
+    "modern_external_4":{"external_first_cap":4},
+    "modern_external_5":{"external_first_cap":5},
+    "modern_external_6":{"external_first_cap":6},
+    "modern_reply_3":{"opening":true,"external_reply_cap":3},
+    "modern_reply_4":{"opening":true,"external_reply_cap":4},
+    "modern_reply_5":{"opening":true,"external_reply_cap":5},
+    "modern_live_urgency":{"opening":true,"policy":"both"}
 }
 # Separate calibration and held-out terrain. Seeds fixed before any results.
 const Domains = preload("res://scripts/core/Domains.gd")
@@ -33,6 +41,7 @@ func _initialize() -> void:
     var ruleset: String = OS.get_environment("TARVOKA_BALANCE_RULESET")
     assert(ruleset in ["classic","modern"])
     assert(CANDIDATES.has(candidate) and COHORTS.has(cohort) and source.length() == 40)
+    assert(not candidate.begins_with("modern_") or ruleset == "modern")
     var controls: Dictionary = CANDIDATES[candidate].duplicate(true)
     controls["phase_limit"] = 60
     var games := 0
@@ -95,6 +104,12 @@ static func _modern_battle(map_id: int, first: int, fog: bool, controls: Diction
     var timings: Array[int] = []
     var first_round: Dictionary = {}
     var first_orders := 0
+    var reply_orders := 0
+    var first_cap: int = int(controls.get("external_first_cap",0))
+    var reply_cap: int = int(controls.get("external_reply_cap",0))
+    assert(first_cap in [0,3,4,5,6] and reply_cap in [0,3,4,5])
+    assert(first_cap == 0 or not opening)
+    assert(reply_cap == 0 or opening)
     var phases := 0
     var idle := 0
     var captures := 0
@@ -110,6 +125,11 @@ static func _modern_battle(map_id: int, first: int, fog: bool, controls: Diction
         var budget: int = state["units"].size()*2 + state["economy"]["sites"].size()
         var made := 0
         for action_index in range(budget+1):
+            # QA-only early end of phase; Session and saved rules remain
+            # untouched. AI does NOT see the external budget, so compare
+            # external_3 with native opening_3 before interpreting results.
+            if (phase == 0 and first_cap > 0 and made >= first_cap) or (phase == 1 and reply_cap > 0 and made >= reply_cap):
+                break
             var frozen: Dictionary = state.duplicate(true)
             var visible: Dictionary = Visibility.visible_cells(state,side) if fog else {}
             var started: int = Time.get_ticks_usec()
@@ -151,6 +171,8 @@ static func _modern_battle(map_id: int, first: int, fog: bool, controls: Diction
             assert(made <= budget)
             if phase == 0:
                 first_orders += 1
+            elif phase == 1:
+                reply_orders += 1
             state = next
             for unit in state["units"]:
                 if int(unit["hp"]) > 0:
@@ -186,6 +208,8 @@ static func _modern_battle(map_id: int, first: int, fog: bool, controls: Diction
     var winner: int = int(state["winner"])
     if winner != -1:
         stop = "relay" if state.has("control") and Relays.score_winner(state["control"]) == winner else "elimination"
+    assert(first_cap == 0 or first_orders <= first_cap)
+    assert(reply_cap == 0 or reply_orders <= reply_cap)
     timings.sort()
     var p95: int = timings[clampi(ceili(timings.size()*0.95)-1,0,timings.size()-1)] if not timings.is_empty() else 0
-    return {"winner":winner,"turns":phases,"stop":stop,"first_orders":first_orders,"purchases":action_counts["produce"],"captured":captures,"spent":spent,"replayed":action_counts["move"]+action_counts["attack"]+action_counts["produce"]+action_counts["resupply"],"restored":restored,"scores":state.get("control",{}).get("scores",[]),"initial_sha256":initial.sha256_text(),"final_sha256":final.sha256_text(),"first_round":first_round,"final_snapshot":_initiative_snapshot(state),"decision_count":timings.size(),"decision_p95_us":p95,"action_counts":action_counts,"purchased_roles":purchased_roles,"domains":domains.keys()}
+    return {"winner":winner,"turns":phases,"stop":stop,"first_orders":first_orders,"reply_orders":reply_orders,"purchases":action_counts["produce"],"captured":captures,"spent":spent,"replayed":action_counts["move"]+action_counts["attack"]+action_counts["produce"]+action_counts["resupply"],"restored":restored,"scores":state.get("control",{}).get("scores",[]),"initial_sha256":initial.sha256_text(),"final_sha256":final.sha256_text(),"first_round":first_round,"final_snapshot":_initiative_snapshot(state),"decision_count":timings.size(),"decision_p95_us":p95,"action_counts":action_counts,"purchased_roles":purchased_roles,"domains":domains.keys()}
