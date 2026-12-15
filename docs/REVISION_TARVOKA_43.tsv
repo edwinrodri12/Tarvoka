@@ -1,0 +1,202 @@
+Área	Elemento	Estado del alcance	Prueba o evidencia	Resultado y límites
+Historia	scenes/CampaignChapter01.tscn	Probado correctamente	tests/test_playable_campaign_ui.gd	PASS C01 save isolation: foreign chapters and invalid namespaces rejected
+Historia	scenes/CampaignChapter02.tscn	Probado correctamente	tests/test_playable_campaign_c02.gd	PASS C02 playable UI: gated briefing, real taps, confirm/cancel, 4-turn extraction, resume, recovery and isolated saves
+Historia	scenes/CampaignChapter03.tscn	Probado correctamente	tests/test_playable_campaign_c03.gd	PASS C03 selector: gated by completed C02, C04 remains unavailable
+Historia	scenes/CampaignChapter04.tscn	Probado correctamente	tests/test_playable_campaign_c04.gd	PASS C04 native scene: earned C03 access, staged inspection/movement/combat/escort, 8-turn rescue and preserved completion
+Historia	scenes/CampaignChapter05.tscn	Probado correctamente	tests/test_playable_campaign_c05.gd	PASS C05 native scene: earned C04 access, two captures, forest decision, separate escorts, announced pause, recovery and durable urban profile
+Historia	scenes/CampaignChapter06.tscn	Probado correctamente	tests/test_playable_campaign_c06.gd	PASS C06 native scene: earned C05 access, fuel and hostile warnings, staged service/combat, document decision, recovery and G16 archive
+Historia	scenes/CampaignChapter07.tscn	Probado correctamente	tests/test_playable_campaign_c07.gd	PASS C07 playable: C06 gate, port UI, both contacts, policy, resume, victory, M01 archive and backup recovery
+Historia	scenes/CampaignChapter08.tscn	Probado correctamente	tests/test_playable_campaign_c08.gd	PASS C08 playable: C07 gate, touch confirmation, saved order, victory, G06 archive and replay
+Historia	scenes/CampaignChapter09.tscn	Probado correctamente	tests/test_playable_campaign_c09.gd	PASS C09 playable: C08 gate, moved-origin range, no-fire path, G11 archive and chapter ledger
+Historia	scenes/CampaignChapter10.tscn	Probado correctamente	tests/test_playable_campaign_c10.gd	PASS C10 playable: C09 gate, conquest resume, Act I ending, bridge evidence and no extra family
+Historia	scenes/CampaignChapter11.tscn	Probado correctamente	tests/test_playable_campaign_c11.gd	PASS C11 playable: Act II gate, boarding controls, unloading, bridge decision and persistent G07
+Historia	scenes/CampaignChapter12.tscn	Probado correctamente	tests/test_playable_campaign_c12.gd	PASS C12 playable: archived bridge outcome, town controls, shipment victory and separate G08 profile
+Historia	scenes/CampaignChapter13.tscn	Probado correctamente	tests/test_playable_campaign_c13.gd	PASS C13 playable: C12 gate, factory and defense controls, air raid, refinery and G09 profile
+Historia	scenes/CampaignChapter14.tscn	Probado correctamente	tests/test_playable_campaign_c14.gd	PASS C14 playable: registered gate, nighttime controls, paid artillery, escort and G10 archive
+Historia	scenes/CampaignChapter15.tscn	Probado correctamente	tests/test_playable_campaign_c15.gd	PASS C15 playable: C14 gate, embarked resume, tactical landing, marine escort and M07 award
+Historia	scenes/CampaignChapter16.tscn	Probado correctamente	tests/test_playable_campaign_c16.gd	PASS C16 playable: C15 gate, staged rocket attack, ridge defense and G12 profile
+Historia	scenes/CampaignChapter17.tscn	Probado correctamente	tests/test_playable_campaign_c17.gd	PASS C17 playable: C16 gate, fog board, repeater and scan input, retreat and A01 archive
+Historia	scenes/CampaignChapter18.tscn	Probado correctamente	tests/test_playable_campaign_c18.gd	PASS C18 playable: C17 gate, clear air target above allies, protective range and G13 archive
+Historia	scenes/CampaignChapter19.tscn	Probado correctamente	tests/test_playable_campaign_c19.gd	PASS C19 playable: C18 gate, route control, snow escort input, six legs and preserved convoy evidence
+Historia	scenes/CampaignChapter20.tscn	Probado correctamente	tests/test_playable_campaign_c20.gd	PASS C20 playable: C19 gate, large-board zoom and drag, landing, M03 and M02 archive and Act II epilogue
+Historia	scenes/CampaignChapter21.tscn	Probado correctamente	tests/test_playable_campaign_c21.gd	PASS C21 playable: Act III gate, two electronics inputs, convoy exit, public archive and G15
+Historia	scenes/CampaignChapter22.tscn	Probado correctamente	tests/test_playable_campaign_c22.gd	PASS C22 playable: C21 evidence, protected city, delegate command, ceasefire and A02 archive
+Historia	scenes/CampaignChapter23.tscn	Probado correctamente	tests/test_playable_campaign_c23.gd	PASS C23 playable: C22 gate, trade input, refuel controls, intact dam and A06 archive
+Historia	scenes/CampaignChapter24.tscn	Probado correctamente	tests/test_playable_campaign_c24.gd	PASS C24 playable: C23 gate, tactical defeat archive, campaign continuation, review and G14
+Historia	scenes/CampaignChapter25.tscn	Probado correctamente	tests/test_playable_campaign_c25.gd	PASS C25 playable: C24 loss continues, touch resupply, defended corridors and A05 archive
+Historia	scenes/CampaignChapter26.tscn	Probado correctamente	tests/test_playable_campaign_c26.gd	PASS C26 playable: C25 gate, liaison and escort controls, ceasefire archive and A03
+Historia	scenes/CampaignChapter27.tscn	Probado correctamente	tests/test_playable_campaign_c27.gd	PASS C27 playable: C26 gate, fog markers, finite service, survivor rescue and campaign archive
+Historia	scenes/CampaignChapter28.tscn	Probado correctamente	tests/test_playable_campaign_c28.gd	PASS C28 playable: C27 gate, order choice, protection control and infrastructure archive
+Historia	scenes/CampaignChapter29.tscn	Probado correctamente	tests/test_playable_campaign_c29.gd	PASS C29 playable: C28 relay, witness certification and A04 archive
+Historia	scenes/CampaignChapter30.tscn	Probado correctamente	tests/test_playable_campaign_operations.gd	Entrada musical, escena compilada y prueba de escena y archivo
+Historia	scenes/CampaignChapter31.tscn	Probado correctamente	tests/test_playable_campaign_operations.gd	Entrada musical, escena compilada y prueba de escena y archivo
+Historia	scenes/CampaignChapter32.tscn	Probado correctamente	tests/test_playable_campaign_operations.gd	Entrada musical, escena compilada y prueba de escena y archivo
+Historia	scenes/CampaignChapter33.tscn	Probado correctamente	tests/test_playable_campaign_operations.gd	Entrada musical, escena compilada y prueba de escena y archivo
+Historia	scenes/CampaignChapter34.tscn	Probado correctamente	tests/test_playable_campaign_operations.gd	Entrada musical, escena compilada y prueba de escena y archivo
+Historia	scenes/CampaignChapter35.tscn	Probado correctamente	tests/test_playable_campaign_operations.gd	Entrada musical, escena compilada y prueba de escena y archivo
+Historia	scenes/CampaignChapter36.tscn	Probado correctamente	tests/test_playable_campaign_operations.gd	Entrada musical, escena compilada y prueba de escena y archivo
+Historia	scenes/CampaignChapter37.tscn	Probado correctamente	tests/test_playable_campaign_operations.gd	Entrada musical, escena compilada y prueba de escena y archivo
+Historia	scenes/CampaignChapter38.tscn	Probado correctamente	tests/test_playable_campaign_operations.gd	Entrada musical, escena compilada y prueba de escena y archivo
+Historia	scenes/CampaignChapter39.tscn	Probado correctamente	tests/test_playable_campaign_operations.gd	Entrada musical, escena compilada y prueba de escena y archivo
+Historia	scenes/CampaignChapter40.tscn	Probado correctamente	tests/test_playable_campaign_operations.gd	Entrada musical, escena compilada y prueba de escena y archivo
+Historia	scenes/CampaignChapter41.tscn	Probado correctamente	tests/test_playable_campaign_operations.gd	Entrada musical, escena compilada y prueba de escena y archivo
+Historia	scenes/CampaignChapter42.tscn	Probado correctamente	tests/test_playable_campaign_operations.gd	Entrada musical, escena compilada y prueba de escena y archivo
+Historia	scenes/CampaignChapter43.tscn	Probado correctamente	tests/test_playable_campaign_operations.gd	Entrada musical, escena compilada y prueba de escena y archivo
+Historia	scenes/CampaignChapter44.tscn	Probado correctamente	tests/test_playable_campaign_operations.gd	Entrada musical, escena compilada y prueba de escena y archivo
+Historia	scenes/CampaignChapter45.tscn	Probado correctamente	tests/test_playable_campaign_operations.gd	Entrada musical, escena compilada y prueba de escena y archivo
+Historia	scenes/CampaignChapter46.tscn	Probado correctamente	tests/test_playable_campaign_operations.gd	Entrada musical, escena compilada y prueba de escena y archivo
+Historia	scenes/CampaignChapter47.tscn	Probado correctamente	tests/test_playable_campaign_operations.gd	Entrada musical, escena compilada y prueba de escena y archivo
+Historia	scenes/CampaignChapter48.tscn	Probado correctamente	tests/test_playable_campaign_operations.gd	Entrada musical, escena compilada y prueba de escena y archivo
+Historia	scenes/CampaignChapter49.tscn	Probado correctamente	tests/test_playable_campaign_operations.gd	Entrada musical, escena compilada y prueba de escena y archivo
+Historia	scenes/CampaignChapter50.tscn	Probado correctamente	tests/test_playable_campaign_operations.gd	Entrada musical, escena compilada y prueba de escena y archivo
+Visor 3D	line	Pendiente de validación	tests/test_studio_model_inventory.gd	★ INFANTERÍA BÁSICA · Guardia meshes=108 buttons=11 actions=11 · Selección y geometría visibles verificadas. Falta dictamen artístico.
+Visor 3D	scout	Pendiente de validación	tests/test_studio_model_inventory.gd	Boceto anterior · Rastreador meshes=115 buttons=11 actions=11 · Selección y geometría visibles verificadas. Falta dictamen artístico.
+Visor 3D	apc	Pendiente de validación	tests/test_studio_model_inventory.gd	Bastión P06 · V25 meshes=859 buttons=17 actions=17 · Selección y geometría visibles verificadas. Falta dictamen artístico.
+Visor 3D	tank	Pendiente de validación	tests/test_studio_model_inventory.gd	Tanque G09 · V32 FINAL meshes=391 buttons=12 actions=12 · Selección y geometría visibles verificadas. Falta dictamen artístico.
+Visor 3D	mlrs	Pendiente de validación	tests/test_studio_model_inventory.gd	G11 Lanzador · V33 meshes=616 buttons=18 actions=18 · Selección y geometría visibles verificadas. Falta dictamen artístico.
+Visor 3D	attack_heli	Pendiente de validación	tests/test_studio_model_inventory.gd	Helicóptero A01 HAT-29 · V14.15 meshes=795 buttons=15 actions=15 · Selección y geometría visibles verificadas. Falta dictamen artístico.
+Visor 3D	fighter	Pendiente de validación	tests/test_studio_model_inventory.gd	A07 · Caza multifunción · V3.27 EN REVISIÓN meshes=80 buttons=12 actions=12 · Selección y geometría visibles verificadas. Falta dictamen artístico.
+Visor 3D	destroyer	Pendiente de validación	tests/test_studio_model_inventory.gd	Destructor meshes=113 buttons=0 actions=0 · Selección y geometría visibles verificadas. Falta dictamen artístico.
+Visor 3D	aa_mobile	Pendiente de validación	tests/test_studio_model_inventory.gd	G13 · AA V69 · bocachas y anclajes mecanizados meshes=134 buttons=8 actions=8 · Selección y geometría visibles verificadas. Falta dictamen artístico.
+Visor 3D	mobile_aa	Pendiente de validación	tests/test_studio_model_inventory.gd	Antiaéreo móvil meshes=41 buttons=0 actions=0 · Selección y geometría visibles verificadas. Falta dictamen artístico.
+Visor 3D	ew_mobile	Pendiente de validación	tests/test_studio_model_inventory.gd	G15 · Guerra electrónica · V11C FINAL meshes=751 buttons=31 actions=31 · Selección y geometría visibles verificadas. Falta dictamen artístico.
+Visor 3D	logistics_mobile	Pendiente de validación	tests/test_studio_model_inventory.gd	G16 · Logística blindada 6×6 · V6 FINAL meshes=495 buttons=25 actions=25 · Selección y geometría visibles verificadas. Falta dictamen artístico.
+Visor 3D	infantry_urban	Pendiente de validación	tests/test_studio_model_inventory.gd	Boceto anterior · Guardia urbana meshes=111 buttons=11 actions=11 · Selección y geometría visibles verificadas. Falta dictamen artístico.
+Visor 3D	infantry_defense	Pendiente de validación	tests/test_studio_model_inventory.gd	Boceto anterior · Guardia defensiva meshes=113 buttons=11 actions=11 · Selección y geometría visibles verificadas. Falta dictamen artístico.
+Visor 3D	infantry_antitank	Pendiente de validación	tests/test_studio_model_inventory.gd	Boceto anterior · Rompedor meshes=103 buttons=11 actions=11 · Selección y geometría visibles verificadas. Falta dictamen artístico.
+Visor 3D	infantry_engineer	Pendiente de validación	tests/test_studio_model_inventory.gd	★ CAMPAMENTO DEFENSIVO · Ingeniero meshes=311 buttons=13 actions=13 · Selección y geometría visibles verificadas. Falta dictamen artístico.
+Visor 3D	infantry_sniper	Pendiente de validación	tests/test_studio_model_inventory.gd	★ CAMPAMENTO RECONOCIMIENTO · Francotirador meshes=119 buttons=11 actions=11 · Selección y geometría visibles verificadas. Falta dictamen artístico.
+Visor 3D	infantry_logistic	Pendiente de validación	tests/test_studio_model_inventory.gd	★ CAMPAMENTO SUMINISTROS · Logístico a pie meshes=115 buttons=11 actions=11 · Selección y geometría visibles verificadas. Falta dictamen artístico.
+Visor 3D	infantry_medic	Pendiente de validación	tests/test_studio_model_inventory.gd	MÉDICO · V93 EN REVISIÓN meshes=151 buttons=11 actions=11 · Selección y geometría visibles verificadas. Falta dictamen artístico.
+Visor 3D	infantry_commando	Pendiente de validación	tests/test_studio_model_inventory.gd	★ UNIDAD ESPECIAL · Comando FS-24 meshes=121 buttons=11 actions=11 · Selección y geometría visibles verificadas. Falta dictamen artístico.
+Visor 3D	uav_recon	Pendiente de validación	tests/test_studio_model_inventory.gd	A01 · Dron de reconocimiento · V30 FINAL meshes=54 buttons=9 actions=9 · Selección y geometría visibles verificadas. Falta dictamen artístico.
+Visor 3D	fpv	Pendiente de validación	tests/test_studio_model_inventory.gd	A02 · Dron FPV · V31 EN REVISIÓN meshes=37 buttons=9 actions=9 · Selección y geometría visibles verificadas. Falta dictamen artístico.
+Visor 3D	patrol	Pendiente de validación	tests/test_studio_model_inventory.gd	Patrullero meshes=64 buttons=0 actions=0 · Selección y geometría visibles verificadas. Falta dictamen artístico.
+Visor 3D	bomber	Pendiente de validación	tests/test_studio_model_inventory.gd	A08 · Bombardero táctico · V1.11.0 meshes=128 buttons=12 actions=12 · Selección y geometría visibles verificadas. Falta dictamen artístico.
+Visor 3D	missile_boat	Pendiente de validación	tests/test_studio_model_inventory.gd	M02 · Lancha misilera · V1.4.6 EN REVISIÓN meshes=105 buttons=13 actions=13 · Selección y geometría visibles verificadas. Falta dictamen artístico.
+Visor 3D	submarine	Pendiente de validación	tests/test_studio_model_inventory.gd	M06 · Submarino · V1.5.8 EN REVISIÓN meshes=44 buttons=15 actions=15 · Selección y geometría visibles verificadas. Falta dictamen artístico.
+Visor 3D	ucav	Pendiente de validación	tests/test_studio_model_inventory.gd	A04 · Dron de combate · V1.4.0 EN REVISIÓN meshes=18 buttons=13 actions=13 · Selección y geometría visibles verificadas. Falta dictamen artístico.
+Visor 3D	transport_heli	Pendiente de validación	tests/test_studio_model_inventory.gd	A06 · Helicóptero de transporte · V1.2 EN REVISIÓN meshes=131 buttons=15 actions=15 · Selección y geometría visibles verificadas. Falta dictamen artístico.
+Visor 3D	loitering	Pendiente de validación	tests/test_studio_model_inventory.gd	A03 · Munición merodeadora · V1.6.0 EN REVISIÓN meshes=10 buttons=12 actions=12 · Selección y geometría visibles verificadas. Falta dictamen artístico.
+Música	assets/audio/music/estandarte_de_acero_v3.ogg	Probado correctamente	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	Estandarte de acero · PCM y APK verificados · Aprobación artística documentada
+Música	assets/audio/music/estandarte_de_acero_v3_battle.ogg	Probado correctamente	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	Estandarte de acero — batalla · PCM y APK verificados · Aprobación artística documentada
+Música	assets/audio/music/alianza_norte.ogg	Pendiente de validación	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	Alas del Norte · PCM y APK verificados · Pendiente de aprobación artística
+Música	assets/audio/music/pacto_escarlata.ogg	Pendiente de validación	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	Juramento Escarlata · PCM y APK verificados · Pendiente de aprobación artística
+Música	assets/audio/music/union_verde.ogg	Pendiente de validación	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	Raíces de acero · PCM y APK verificados · Pendiente de aprobación artística
+Música	assets/audio/music/confederacion_solar.ogg	Pendiente de validación	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	Horizonte solar · PCM y APK verificados · Pendiente de aprobación artística
+Música	assets/audio/music/sindicato_violeta.ogg	Pendiente de validación	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	Pulso de titanio · PCM y APK verificados · Pendiente de aprobación artística
+Música	assets/audio/music/legion_ambar.ogg	Pendiente de validación	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	Colmillo de fuego · PCM y APK verificados · Pendiente de aprobación artística
+Música	assets/audio/music/dominio_turquesa.ogg	Pendiente de validación	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	Mareas de libertad · PCM y APK verificados · Pendiente de aprobación artística
+Música	assets/audio/music/orden_onix.ogg	Pendiente de validación	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	Protocolo de medianoche · PCM y APK verificados · Pendiente de aprobación artística
+Música	assets/audio/music/punta_de_lanza.ogg	Pendiente de validación	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	Punta de lanza · PCM y APK verificados · Pendiente de aprobación artística
+Música	assets/audio/music/muralla_de_hierro.ogg	Pendiente de validación	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	Muralla de hierro · PCM y APK verificados · Pendiente de aprobación artística
+Música	assets/audio/music/tormenta_de_acero.ogg	Pendiente de validación	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	Tormenta de acero · PCM y APK verificados · Pendiente de aprobación artística
+Música	assets/audio/music/oceanos_de_guerra.ogg	Pendiente de validación	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	Océanos de guerra · PCM y APK verificados · Pendiente de aprobación artística
+Música	assets/audio/music/ruptura_de_limites.ogg	Pendiente de validación	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	Ruptura de límites · PCM y APK verificados · Pendiente de aprobación artística
+Música	assets/audio/music/abismo_hostil.ogg	Pendiente de validación	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	Abismo hostil · PCM y APK verificados · Pendiente de aprobación artística
+Música	assets/audio/music/alas_supersonicas.ogg	Pendiente de validación	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	Alas supersónicas · PCM y APK verificados · Pendiente de aprobación artística
+Música	assets/audio/music/cielo_en_llamas.ogg	Pendiente de validación	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	Cielo en llamas · PCM y APK verificados · Pendiente de aprobación artística
+Música	assets/audio/music/antes_del_primer_disparo.ogg	Pendiente de validación	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	Antes del primer disparo · PCM y APK verificados · Pendiente de aprobación artística
+Música	assets/audio/music/fronteras_en_llamas.ogg	Pendiente de validación	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	Fronteras en llamas · PCM y APK verificados · Pendiente de aprobación artística
+Música	assets/audio/music/precio_de_la_victoria.ogg	Pendiente de validación	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	El precio de la victoria · PCM y APK verificados · Pendiente de aprobación artística
+Música	assets/audio/music/expediente_nudo_siete.ogg	Pendiente de validación	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	Expediente Nudo Siete · PCM y APK verificados · Pendiente de aprobación artística
+Música	assets/audio/music/precio_de_la_paz.ogg	Pendiente de validación	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	El precio de la paz · PCM y APK verificados · Pendiente de aprobación artística
+Música	assets/audio/music/cuenta_regresiva.ogg	Pendiente de validación	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	Cuenta regresiva · PCM y APK verificados · Pendiente de aprobación artística
+Música	assets/audio/music/ultima_linea.ogg	Pendiente de validación	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	Última línea · PCM y APK verificados · Pendiente de aprobación artística
+Música	assets/audio/music/silencio_de_radar.ogg	Pendiente de validación	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	Silencio de radar · PCM y APK verificados · Pendiente de aprobación artística
+Música	assets/audio/music/sala_de_estrategia.ogg	Pendiente de validación	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	Sala de estrategia · PCM y APK verificados · Pendiente de aprobación artística
+Música	assets/audio/music/mapas_de_meridian.ogg	Pendiente de validación	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	Mapas de Meridian · PCM y APK verificados · Pendiente de aprobación artística
+Música	assets/audio/music/la_bandera_permanece.ogg	Pendiente de validación	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	La bandera permanece · PCM y APK verificados · Pendiente de aprobación artística
+Música	assets/audio/music/estandarte_caido.ogg	Pendiente de validación	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	Bajo el estandarte caído · PCM y APK verificados · Pendiente de aprobación artística
+Música	assets/audio/music/mas_alla_de_meridian.ogg	Pendiente de validación	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	Más allá de Meridian · PCM y APK verificados · Pendiente de aprobación artística
+Música	assets/audio/music/introduccion.ogg	Pendiente de validación	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	Meridian despierta · PCM y APK verificados · Pendiente de aprobación artística
+Música	assets/audio/music/jefe_final.ogg	Pendiente de validación	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	El último horizonte · PCM y APK verificados · Pendiente de aprobación artística
+Música	assets/audio/music/poder_alianza_norte.ogg	Pendiente de validación	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	Águila de acero · PCM y APK verificados · Pendiente de aprobación artística
+Música	assets/audio/music/poder_confederacion_solar.ogg	Pendiente de validación	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	Corona solar · PCM y APK verificados · Pendiente de aprobación artística
+Música	assets/audio/music/poder_dominio_turquesa.ogg	Pendiente de validación	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	Tridente de tormenta · PCM y APK verificados · Pendiente de aprobación artística
+Música	assets/audio/music/poder_legion_ambar.ogg	Pendiente de validación	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	Furia del dragón · PCM y APK verificados · Pendiente de aprobación artística
+Música	assets/audio/music/poder_orden_onix.ogg	Pendiente de validación	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	Protocolo cero · PCM y APK verificados · Pendiente de aprobación artística
+Música	assets/audio/music/poder_pacto_escarlata.ogg	Pendiente de validación	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	León desatado · PCM y APK verificados · Pendiente de aprobación artística
+Música	assets/audio/music/poder_sindicato_violeta.ogg	Pendiente de validación	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	Sobrecarga de titanio · PCM y APK verificados · Pendiente de aprobación artística
+Música	assets/audio/music/poder_union_verde.ogg	Pendiente de validación	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	Raíces invencibles · PCM y APK verificados · Pendiente de aprobación artística
+Música	assets/audio/music/seleccion_comandantes.ogg	Pendiente de validación	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	Mesa de generales · PCM y APK verificados · Pendiente de aprobación artística
+Música	assets/audio/music/superpoder.ogg	Pendiente de validación	tools/music/verify_ost43.py · tests/test_ost43_playback_catalog.gd	Más allá del límite · PCM y APK verificados · Pendiente de aprobación artística
+Efecto PCM	airframe_crash	Probado correctamente	tools/audit_sfx_pack.py	59534 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	artillery	Probado correctamente	tools/audit_sfx_pack.py	49392 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	autocannon	Probado correctamente	tools/audit_sfx_pack.py	30868 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	autocannon_pulse	Probado correctamente	tools/audit_sfx_pack.py	8378 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	bay_servo	Probado correctamente	tools/audit_sfx_pack.py	14112 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	boat_light	Probado correctamente	tools/audit_sfx_pack.py	79380 bytes · bucle · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	body_fall	Probado correctamente	tools/audit_sfx_pack.py	17640 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	bomb_release	Probado correctamente	tools/audit_sfx_pack.py	19404 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	capture	Probado correctamente	tools/audit_sfx_pack.py	14994 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	debris	Probado correctamente	tools/audit_sfx_pack.py	18522 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	desert_air	Probado correctamente	tools/audit_sfx_pack.py	220500 bytes · bucle · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	drone_rotor	Probado correctamente	tools/audit_sfx_pack.py	61738 bytes · bucle · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	engine_tracked	Probado correctamente	tools/audit_sfx_pack.py	79380 bytes · bucle · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	engine_wheeled	Probado correctamente	tools/audit_sfx_pack.py	79380 bytes · bucle · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	ew	Probado correctamente	tools/audit_sfx_pack.py	26460 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	explosion_heavy	Probado correctamente	tools/audit_sfx_pack.py	66150 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	explosion_light	Probado correctamente	tools/audit_sfx_pack.py	35280 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	fire_loop	Probado correctamente	tools/audit_sfx_pack.py	88200 bytes · bucle · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	forest_air	Probado correctamente	tools/audit_sfx_pack.py	220500 bytes · bucle · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	impact_airframe	Probado correctamente	tools/audit_sfx_pack.py	15876 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	impact_metal	Probado correctamente	tools/audit_sfx_pack.py	14112 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	impact_soft	Probado correctamente	tools/audit_sfx_pack.py	7938 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	impact_structure	Probado correctamente	tools/audit_sfx_pack.py	21168 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	impact_water	Probado correctamente	tools/audit_sfx_pack.py	22490 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	jet_heavy	Probado correctamente	tools/audit_sfx_pack.py	79380 bytes · bucle · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	jet_light	Probado correctamente	tools/audit_sfx_pack.py	79380 bytes · bucle · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	medical	Probado correctamente	tools/audit_sfx_pack.py	17640 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	missile	Probado correctamente	tools/audit_sfx_pack.py	34398 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	mounted_mg	Probado correctamente	tools/audit_sfx_pack.py	24696 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	naval_cannon	Probado correctamente	tools/audit_sfx_pack.py	47628 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	optical_servo	Probado correctamente	tools/audit_sfx_pack.py	12788 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	pistol	Probado correctamente	tools/audit_sfx_pack.py	10584 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	radar	Probado correctamente	tools/audit_sfx_pack.py	18522 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	rain	Probado correctamente	tools/audit_sfx_pack.py	132300 bytes · bucle · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	ramp	Probado correctamente	tools/audit_sfx_pack.py	32634 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	reload	Probado correctamente	tools/audit_sfx_pack.py	20286 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	repair	Probado correctamente	tools/audit_sfx_pack.py	29106 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	rifle	Probado correctamente	tools/audit_sfx_pack.py	15434 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	rifle_single	Probado correctamente	tools/audit_sfx_pack.py	10584 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	rocket	Probado correctamente	tools/audit_sfx_pack.py	28224 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	rocket_pulse	Probado correctamente	tools/audit_sfx_pack.py	8378 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	rocket_salvo	Probado correctamente	tools/audit_sfx_pack.py	45864 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	rotor_heavy	Probado correctamente	tools/audit_sfx_pack.py	79380 bytes · bucle · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	rotor_light	Probado correctamente	tools/audit_sfx_pack.py	79380 bytes · bucle · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	ship_heavy	Probado correctamente	tools/audit_sfx_pack.py	79380 bytes · bucle · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	sinking_hull	Probado correctamente	tools/audit_sfx_pack.py	92610 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	sniper	Probado correctamente	tools/audit_sfx_pack.py	22932 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	snow_wind	Probado correctamente	tools/audit_sfx_pack.py	132300 bytes · bucle · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	sonar	Probado correctamente	tools/audit_sfx_pack.py	31752 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	step_grass	Probado correctamente	tools/audit_sfx_pack.py	10584 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	step_gravel	Probado correctamente	tools/audit_sfx_pack.py	13230 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	step_mud	Probado correctamente	tools/audit_sfx_pack.py	13230 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	step_sand	Probado correctamente	tools/audit_sfx_pack.py	12788 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	step_snow	Probado correctamente	tools/audit_sfx_pack.py	12348 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	step_urban	Probado correctamente	tools/audit_sfx_pack.py	9702 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	submarine	Probado correctamente	tools/audit_sfx_pack.py	79380 bytes · bucle · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	supply	Probado correctamente	tools/audit_sfx_pack.py	21168 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	tank_cannon	Probado correctamente	tools/audit_sfx_pack.py	40572 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	thunder	Probado correctamente	tools/audit_sfx_pack.py	145530 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	torpedo	Probado correctamente	tools/audit_sfx_pack.py	36162 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	track_clank	Probado correctamente	tools/audit_sfx_pack.py	13230 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	ui_confirm	Probado correctamente	tools/audit_sfx_pack.py	8820 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	ui_error	Probado correctamente	tools/audit_sfx_pack.py	9702 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	ui_select	Probado correctamente	tools/audit_sfx_pack.py	4410 bytes · una reproducción · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	urban_air	Probado correctamente	tools/audit_sfx_pack.py	220500 bytes · bucle · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	waves	Probado correctamente	tools/audit_sfx_pack.py	132300 bytes · bucle · Identidad del recurso en APK. Falta audición en Android.
+Efecto PCM	wind	Probado correctamente	tools/audit_sfx_pack.py	132300 bytes · bucle · Identidad del recurso en APK. Falta audición en Android.
+Audio v1	assets/audio/v1/attack.wav	Pendiente de validación	Godot 4.3 importación	Revisar necesidad, atribución y uso de la ruta de compatibilidad
+Audio v1	assets/audio/v1/battle_loop.wav	Pendiente de validación	Godot 4.3 importación	Revisar necesidad, atribución y uso de la ruta de compatibilidad
+Audio v1	assets/audio/v1/campaign_loop.wav	Pendiente de validación	Godot 4.3 importación	Revisar necesidad, atribución y uso de la ruta de compatibilidad
+Audio v1	assets/audio/v1/defeat.wav	Pendiente de validación	Godot 4.3 importación	Revisar necesidad, atribución y uso de la ruta de compatibilidad
+Audio v1	assets/audio/v1/impact.wav	Pendiente de validación	Godot 4.3 importación	Revisar necesidad, atribución y uso de la ruta de compatibilidad
+Audio v1	assets/audio/v1/menu_loop.wav	Pendiente de validación	Godot 4.3 importación	Revisar necesidad, atribución y uso de la ruta de compatibilidad
+Audio v1	assets/audio/v1/move.wav	Pendiente de validación	Godot 4.3 importación	Revisar necesidad, atribución y uso de la ruta de compatibilidad
+Audio v1	assets/audio/v1/turn.wav	Pendiente de validación	Godot 4.3 importación	Revisar necesidad, atribución y uso de la ruta de compatibilidad
+Audio v1	assets/audio/v1/ui_accept.wav	Pendiente de validación	Godot 4.3 importación	Revisar necesidad, atribución y uso de la ruta de compatibilidad
+Audio v1	assets/audio/v1/ui_cancel.wav	Pendiente de validación	Godot 4.3 importación	Revisar necesidad, atribución y uso de la ruta de compatibilidad
+Audio v1	assets/audio/v1/ui_denied.wav	Pendiente de validación	Godot 4.3 importación	Revisar necesidad, atribución y uso de la ruta de compatibilidad
+Audio v1	assets/audio/v1/victory.wav	Pendiente de validación	Godot 4.3 importación	Revisar necesidad, atribución y uso de la ruta de compatibilidad
