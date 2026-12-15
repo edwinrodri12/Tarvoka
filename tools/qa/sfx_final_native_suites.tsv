@@ -1,0 +1,59 @@
+test_sfx_ost43_joint_reentry	display	^Joint OST/SFX reentry: checks=25 failures=0$
+test_sfx_populated_save_state	display	^Populated audio state: checks=45 failures=0 populated=7$	Director re-entry isolation: 16 checks, zero failures
+test_sfx_baked_bank	headless	^SFX baked bank: 67 cues, 18 loops, 3352912 PCM bytes, failures=0$
+test_sfx_isolated_core	display	^SFX isolated core: 67 cues; failures=0$	SFX local disable retirement: 12 checks, no stale audio	SFX unavailable scope admission: 17 checks, no stale marker
+test_sfx_unified_actual_main	display	^Unified actual Main: checks=47 failures=0$
+test_sfx_a03_native	display	^A03 native SFX: checks=[0-9]+ failures=0$
+test_ost43	headless	^PASS OST43:
+test_sfx_master_bus_order	display	^Master bus order: legacy=false checks=[0-9]+ failures=0$
+test_campaign_prologue	display	^PASS MERIDIAN PROLOGUE:
+test_ost43_masters	display	^PASS OST43 MASTERS:
+test_ost43_playback_catalog	display	^PASS OST43 PLAYBACK:
+test_ost43_native_mix	display	^PASS OST43 PCM:
+test_ost43_lifecycle	display	^PASS OST43 LIFECYCLE:
+test_ost43_mix_stress	display	^PASS OST43 STRESS:
+test_sfx_native_wrecks	display	^SFX native wrecks: failures=0$
+test_sfx_m08_preview	display	^M08 preview SFX: checks=[0-9]+ failures=0$	M08 unavailable preview: 9 checks, zero failures
+test_m08_studio_controls_v1	display	^PASS M08 studio controls: selectors, touch targets, replacement, sink, impact, detach$
+test_sfx_m08_native_hit_wreck	display	^M08 native hit/wreck: checks=[0-9]+ failures=0$
+test_ost43_director_reentry_isolation	display	^OST43_REENTRY_CONTRACT checks=24 failures=0 original_masters=true$
+test_m08_confirmed_motion_v1	display	PASS M08 confirmed motion:
+test_m08_live_map_v1	display	PASS M08 live map:
+test_sfx_m08_tactical_move	display	M08 tactical SFX: checks=[1-9][0-9]* failures=0
+test_a04_combat_drone_v1	display	PASS A04 NATIVE V1:
+test_a04_inspection_playback_v1	display	PASS A04 INSPECTION PLAYBACK:
+test_a04_confirmed_actions	display	^PASS A04 CONFIRMED PUBLIC ACTIONS AND LIVE MAP$
+test_a04_shared_studio_tactical	display	PASS A04 SHARED STUDIO AND TACTICAL FACTORY
+test_sfx_a04_studio	display	A04 native Studio SFX: checks=[1-9][0-9]* failures=0
+test_sfx_a04_tactical	display	^A04 tactical SFX: checks=[1-9][0-9]* failures=0$
+test_sfx_m02_tactical	display	M02 SFX tactical: failures=0
+test_sfx_m06_tactical	display	M06 native SFX: checks=[1-9][0-9]* failures=0
+test_sfx_m06_mixed_live	display	PASS MIXED NAVAL AUDIO:
+test_sfx_foundation_v1	headless	SFX bank: 67 cues, 43 profiles, 3352912 PCM bytes, failures=0
+test_sfx_native_controls	headless	SFX native controls: failures=0
+test_display_preferences	headless	PASS persistent audio preferences:
+test_bastion_v8_audio	display	PASS P06 V8 AUDIO:
+test_sfx_a08_payload	display	A08 SFX payload: failures=0
+test_sfx_live_battle	display	SFX live battle: failures=0
+test_sfx_m02_studio	display	M02 SFX Studio: failures=0
+test_sfx_naval_studio_pause	display	Naval Studio pause SFX: checks=[1-9][0-9]* failures=0
+test_sfx_service_studio	display	SFX service Studio: failures=0
+test_sfx_a06_m04_preview	display	^A06/M04 preview audio: checks=[1-9][0-9]* failures=0$
+test_sfx_a06_m04_tactical	display	^A06/M04 tactical audio: checks=[1-9][0-9]* failures=0$
+test_a06_transport	display	^PASS A06 TRANSPORT:
+test_a06_live_map	display	^A06_NATIVE_RETIREMENT observed=([1-9][0-9]*) released=\1$	PASS A06 LIVE MAP: confirmed player flight, six AI defeat modes, two AI flight modes, raster and wreck continuity
+test_a06_m08_mixed_board	display	PASS A06/M08 MIXED BOARD:
+test_m04_frigate_v1	display	PASS M04 V1.3:
+test_m04_studio_v1	display	^M04_NATIVE_RETIREMENT observed=218 released=218 timeouts=0$	PASS M04 studio: 54 camera fits, 486 animated poses, touch controls and transactional model replacement
+test_m04_tactical_model_v1	display	PASS M04 tactical map:
+test_m04_confirmed_motion_v1	display	PASS M04 confirmed motion:
+test_m04_live_map_v1	display	PASS M04 live map:
+test_m04_m08_mixed_live	display	PASS M04/M08 mixed live combat:
+test_a03_loitering_art_v1	display	PASS A03 NATIVE ART:
+test_a03_factory_v13	display	PASS A03 FACTORY:
+test_a03_inspection_playback_v1	display	PASS A03 INSPECTION PLAYBACK:
+test_a03_confirmed_actions	display	PASS A03 CONFIRMED PUBLIC ACTIONS AND LIVE MAP
+test_a03_shared_studio_tactical	display	PASS A03 SHARED STUDIO AND TACTICAL:
+test_sfx_mix_headroom	display	SFX headroom: failures=0
+test_safe_geometry_receipts	display	^SAFE_GEOMETRY_CONTRACT checks=27 failures=0$
+test_mobile_safe_command_content	display	^PASS safe command center four live tabs fit bottom and asymmetric cutout without changing battle or pending authority$	PASS safe command reopen and clear restore original style and preserve live board authority
