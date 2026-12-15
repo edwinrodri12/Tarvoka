@@ -49,12 +49,47 @@ def replay(archive):
             results[label] = {'sha256': sha(b), **summarize(json.loads(b), audible)}
         return {'status': 'PASS_PARTIAL_ARCHIVE_REPLAY_ONLY', 'run_id': 49421580545, 'artifact_id': 16835316745, 'archive_sha256': ARCHIVE_SHA, 'failure_phase': s['phase'], 'playback_id': s['playback_id'], 'confirmed_gestures': len(trace), 'windows': results, 'full_browser_pass': False, 'release_approved': False, 'physical_audio_tested': False}
 
+def self_test(archive):
+    import copy, tempfile
+    report = replay(archive)
+    need(report['full_browser_pass'] is False and report['release_approved'] is False, 'partial proof must not approve release')
+    with zipfile.ZipFile(archive) as z:
+        active = json.loads(z.read('m06-pause-audio-move-active.json'))
+        quiet = json.loads(z.read('m06-pause-audio-move-paused.json'))
+    cases = []
+    for key, value in [('mode', 'inactive'), ('overflow', True), ('errors', ['probe error']), ('taps', 0)]:
+        x = copy.deepcopy(active)
+        x[key] = value
+        cases.append((x, True))
+    for key, value in [('ms', -1), ('peak', -1), ('rms', 999), ('runningTaps', 0.5)]:
+        x = copy.deepcopy(active)
+        x['samples'][1][key] = value
+        cases.append((x, True))
+    cases.extend([(quiet, True), (active, False)])
+    for x, audible in cases:
+        try:
+            summarize(x, audible)
+        except ValueError:
+            continue
+        raise AssertionError('mutated capture accepted')
+    with tempfile.TemporaryDirectory() as tmp:
+        bad = Path(tmp) / 'mutated.zip'
+        bad.write_bytes(archive.read_bytes() + b'changed')
+        try:
+            replay(bad)
+        except ValueError as e:
+            need(str(e) == 'archive identity mismatch', 'wrong archive rejection')
+        else:
+            raise AssertionError('mutated archive accepted')
+    return {'status': 'PASS_REAL_ARCHIVE_REPLAY_SELF_TEST', 'real_windows': len(report['windows']), 'rejected_mutations': len(cases) + 1, 'release_approved': False}
+
 if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('archive', type=Path)
     p.add_argument('--output', type=Path)
+    p.add_argument('--self-test', action='store_true')
     a = p.parse_args()
-    result = json.dumps(replay(a.archive), indent=2) + '\n'
+    result = json.dumps(self_test(a.archive) if a.self_test else replay(a.archive), indent=2) + '\n'
     if a.output:
         a.output.write_text(result)
     print(result, end='')
