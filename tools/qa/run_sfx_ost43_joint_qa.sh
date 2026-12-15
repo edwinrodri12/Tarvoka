@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Private focused native gate, never publishes or modifies the checkout.
-# Usage: bash tools/qa/run_sfx_ost43_joint_qa.sh GODOT MASTER_DIR NEW_EVIDENCE_DIR [--composed|--extended|--handoff|--repair|--retirement]
+# Usage: bash tools/qa/run_sfx_ost43_joint_qa.sh GODOT MASTER_DIR NEW_EVIDENCE_DIR [--composed|--extended|--handoff|--repair|--retirement|--final-native]
 # MASTER_DIR must contain the 43 exact OGG files and soundtrack_manifest.json.
 # --composed verifies already tracked originals without copying over them.
 set -euo pipefail
@@ -29,8 +29,12 @@ elif [[ $# == 4 && ${4} == --retirement ]]; then
   mode=retirement
   expected_suites=3
   pin=b24eb0e40f66b810c2daa3097f48065a61953655
+elif [[ $# == 4 && ${4} == --final-native ]]; then
+  mode=final-native
+  expected_suites=59
+  pin=b24eb0e40f66b810c2daa3097f48065a61953655
 elif [[ $# != 3 ]]; then
-  echo 'Usage: run_sfx_ost43_joint_qa.sh GODOT MASTER_DIR NEW_EVIDENCE_DIR [--composed|--extended|--handoff|--repair|--retirement]' >&2
+  echo 'Usage: run_sfx_ost43_joint_qa.sh GODOT MASTER_DIR NEW_EVIDENCE_DIR [--composed|--extended|--handoff|--repair|--retirement|--final-native]' >&2
   exit 2
 fi
 for cmd in git realpath tar python3 ffprobe xvfb-run timeout sha256sum find sort xargs mktemp grep tee cmp wc mkdir cp rm; do
@@ -200,14 +204,80 @@ run_suite() {
 : > "$out/attempted_suites.txt"
 : > "$out/completed_suites.txt"
 : > "$out/suite_results.tsv"
-if [[ "$mode" == extended ]]; then
+if [[ "$mode" == extended || "$mode" == final-native ]]; then
   export TARVOKA_QA_SOURCE="$pin" TARVOKA_QA_ORIGINAL_OST=1
   mkdir -p "$project/receipts"
-  cp "$harness_dir/sfx_extended_suites.tsv" "$out/planned_extended.tsv"
-  [[ $(wc -l < "$out/planned_extended.tsv") == 38 ]]
-  while IFS=$'\t' read -r suite kind marker; do
+  plan=sfx_extended_suites.tsv
+  if [[ "$mode" == final-native ]]; then plan=sfx_final_native_suites.tsv; fi
+  cp "$harness_dir/$plan" "$out/planned_extended.tsv"
+  [[ $(wc -l < "$out/planned_extended.tsv") == "$expected_suites" ]]
+  while IFS=
+  audit_failed=0
+  python3 "$project/tools/audit_sfx_baked_pcm.py" --wavs "$project/qa_sfx_wavs" --manifest "$project/assets/generated/sfx_pcm_v32/manifest.json" --reference "$project/docs/sfx_pcm_v32_reference.json" --output "$out/extended-pcm-identity.json" 2>&1 | tee "$out/extended-pcm.log" || audit_failed=1
+  python3 "$project/tools/audit_sfx_mix_headroom.py" "$project/receipts" --require-headroom 2>&1 | tee "$out/extended-headroom.log" || audit_failed=1
+  raw_paths=()
+  for p in receipts qa_sfx_wavs build/qa; do
+    if [[ -d "$project/$p" ]]; then raw_paths+=("$p"); fi
+  done
+  if (( ${#raw_paths[@]} > 0 )); then
+    tar -cf "$out/extended-raw-evidence.tar" -C "$project" "${raw_paths[@]}"
+  fi
+  if [[ $audit_failed != 0 ]]; then
+    echo 'Extended native independent PCM/headroom audit failed; all suite logs retained' >&2
+    exit 1
+  fi
+elif [[ "$mode" == handoff || "$mode" == repair || "$mode" == retirement ]]; then
+  export TARVOKA_QA_ORIGINAL_OST=1 TARVOKA_QA_SOURCE="$pin"
+  plan="sfx_safe_geometry_suites.tsv"
+  if [[ "$mode" == repair ]]; then plan="sfx_retirement_a06_suites.tsv"; fi
+  if [[ "$mode" == retirement ]]; then plan="sfx_native_retirement_suites.tsv"; fi
+  cp "$harness_dir/$plan" "$out/planned_handoff.tsv"
+  [[ $(wc -l < "$out/planned_handoff.tsv") == "$expected_suites" ]]
+  while IFS=$'\t' read -r suite kind marker extra; do
+    [[ "$suite" =~ ^test_[a-z0-9_]+$ && "$kind" == display && -n "$marker" && -f "$project/tests/$suite.gd" ]]
+    if [[ -n "$extra" ]]; then
+      run_suite "$suite" "$kind" "$marker" "$extra"
+    else
+      run_suite "$suite" "$kind" "$marker"
+    fi
+  done < "$out/planned_handoff.tsv"
+else
+run_suite test_sfx_ost43_joint_reentry display '^Joint OST/SFX reentry: checks=25 failures=0$'
+run_suite test_sfx_populated_save_state display '^Populated audio state: checks=[0-9]+ failures=0 populated=[0-9]+$' 'Director re-entry isolation: 16 checks, zero failures'
+run_suite test_sfx_baked_bank headless '^SFX baked bank: 67 cues, 18 loops, 3352912 PCM bytes, failures=0$'
+run_suite test_sfx_isolated_core display '^SFX isolated core: 67 cues; failures=0$' 'SFX local disable retirement: 12 checks, no stale audio' 'SFX unavailable scope admission: 17 checks, no stale marker'
+run_suite test_sfx_unified_actual_main display '^Unified actual Main: checks=[0-9]+ failures=0$'
+run_suite test_sfx_a03_native display '^A03 native SFX: checks=[0-9]+ failures=0$'
+run_suite test_ost43 headless '^PASS OST43:'
+run_suite test_sfx_master_bus_order display '^Master bus order: legacy=false checks=[0-9]+ failures=0$'
+run_suite test_campaign_prologue display '^PASS MERIDIAN PROLOGUE:'
+run_suite test_ost43_masters display '^PASS OST43 MASTERS:'
+run_suite test_ost43_playback_catalog display '^PASS OST43 PLAYBACK:'
+run_suite test_ost43_native_mix display '^PASS OST43 PCM:'
+run_suite test_ost43_lifecycle display '^PASS OST43 LIFECYCLE:'
+run_suite test_ost43_mix_stress display '^PASS OST43 STRESS:'
+run_suite test_sfx_native_wrecks display '^SFX native wrecks: failures=0$'
+run_suite test_sfx_m08_preview display '^M08 preview SFX: checks=[0-9]+ failures=0$' 'M08 unavailable preview: 9 checks, zero failures'
+run_suite test_m08_studio_controls_v1 display '^PASS M08 studio controls: selectors, touch targets, replacement, sink, impact, detach$'
+run_suite test_sfx_m08_native_hit_wreck display '^M08 native hit/wreck: checks=[0-9]+ failures=0$'
+if [[ "$mode" == composed ]]; then
+  export TARVOKA_QA_ORIGINAL_OST=1
+  run_suite test_ost43_director_reentry_isolation display '^OST43_REENTRY_CONTRACT checks=[0-9]+ failures=0 original_masters=true$'
+fi
+fi
+[[ $(wc -l < "$out/attempted_suites.txt") == "$expected_suites" && $(sort -u "$out/attempted_suites.txt" | wc -l) == "$expected_suites" ]]
+[[ $(wc -l < "$out/suite_results.tsv") == "$expected_suites" ]]
+cat "$out/suite_results.tsv"
+if ! cmp -s "$out/attempted_suites.txt" "$out/completed_suites.txt"; then
+  echo 'One or more independent suites failed; inspect suite_results.tsv and retained logs.' >&2
+  exit 1
+fi
+complete=1
+\t' read -r -a row; do
+    [[ ${#row[@]} -ge 3 && ${#row[@]} -le 5 ]]
+    suite=${row[0]} kind=${row[1]} marker=${row[2]}
     [[ "$suite" =~ ^test_[a-z0-9_]+$ && ( "$kind" == display || "$kind" == headless ) && -n "$marker" && -f "$project/tests/$suite.gd" ]]
-    run_suite "$suite" "$kind" "$marker"
+    run_suite "${row[@]}"
   done < "$out/planned_extended.tsv"
   audit_failed=0
   python3 "$project/tools/audit_sfx_baked_pcm.py" --wavs "$project/qa_sfx_wavs" --manifest "$project/assets/generated/sfx_pcm_v32/manifest.json" --reference "$project/docs/sfx_pcm_v32_reference.json" --output "$out/extended-pcm-identity.json" 2>&1 | tee "$out/extended-pcm.log" || audit_failed=1
