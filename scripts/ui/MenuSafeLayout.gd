@@ -75,17 +75,32 @@ static func clear(screen: Control) -> void:
 static func rect_array(rect: Rect2) -> Array:
     return [rect.position.x,rect.position.y,rect.size.x,rect.size.y]
 
+# The receipt format describes axis-aligned canvas rectangles. A rotated,
+# reflected or degenerate transform cannot certify a rectangular hit area.
+static func _measurable(control: Control) -> bool:
+    if not is_instance_valid(control) or not control.is_visible_in_tree():
+        return false
+    var t: Transform2D = control.get_global_transform()
+    if not t.x.is_finite() or not t.y.is_finite() or not t.origin.is_finite() or absf(t.x.y)>0.001 or absf(t.y.x)>0.001 or t.x.x<=0.0 or t.y.y<=0.0:
+        return false
+    var bounds: Rect2 = control.get_global_rect()
+    return bounds.position.is_finite() and bounds.size.is_finite() and bounds.end.is_finite() and bounds.has_area()
+
 static func target_geometry(button: Variant, screen: Control) -> Dictionary:
-    if not is_instance_valid(button) or not button is BaseButton or not button.is_visible_in_tree():
+    if not is_instance_valid(button) or not button is BaseButton or not _measurable(button) or not _measurable(screen):
+        return {}
+    if button.get_canvas()!=screen.get_canvas() or button.get_viewport()!=screen.get_viewport():
         return {}
     var clip: Rect2 = screen.get_global_rect()
     var parent: Node = button.get_parent()
     var scroll := false
     while parent != null and parent != screen:
-        if parent is ScrollContainer and parent.clip_contents:
+        if parent is Control and parent.clip_contents:
+            if not _measurable(parent):
+                return {}
             clip=clip.intersection(parent.get_global_rect())
-            scroll=true
+            scroll=scroll or parent is ScrollContainer
         parent=parent.get_parent()
     if parent!=screen or not clip.has_area():
         return {}
-    return {"rect":rect_array(button.get_global_rect()),"clip":rect_array(clip),"scroll":scroll,"disabled":button.disabled}
+    return {"rect":rect_array(button.get_global_rect()),"clip":rect_array(clip),"scroll":scroll,"disabled":button.disabled or button.mouse_filter==Control.MOUSE_FILTER_IGNORE}
