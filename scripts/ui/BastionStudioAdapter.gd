@@ -7339,6 +7339,7 @@ func _update_camera() -> void:
         _native_naval_fit()
         return
     super._update_camera()
+    if _legacy_naval_active():_native_naval_fit_water()
     if _role=="loitering" and is_instance_valid(camera) and is_instance_valid(preview):
         var aspect_a03:float=float(preview.size.x)/maxf(1.0,float(preview.size.y))
         var height_a03:float=maxf(3.9,4.3/maxf(0.1,aspect_a03))
@@ -10983,11 +10984,32 @@ func _native_naval_rebuild(role:String,faction:int,lod:int)->bool:
 
 func _native_naval_fit()->void:
     if not _native_naval_camera_owned or not is_instance_valid(model_root) or _native_naval_points.is_empty():
+        if _legacy_naval_active():_native_naval_fit_water()
         return
     var spec:Array=NATIVE_NAVAL_ENTRIES[_role]
     var frame:Variant=load("res://scripts/ui/%s.gd"%spec[3])
     if frame!=null:
         frame.fit(camera,model_root,preview,_native_naval_points,_zoom)
+    _native_naval_fit_water()
+
+# The original 20m inspection plane can expose an edge in tall viewports.
+# Fit its extent to actual orthographic corner rays, not guessed screen size.
+# Only the shared preview water scales: never the ship, materials or battle.
+func _native_naval_fit_water()->void:
+    if not is_instance_valid(_native_naval_water) or not is_instance_valid(camera) or not is_instance_valid(preview) or preview.size.x<=0 or preview.size.y<=0:
+        return
+    var half_extent:Vector2=Vector2(10,10)
+    var dimensions:Vector2=Vector2(preview.size)
+    var sea_y:float=_native_naval_water.global_position.y
+    for point in [Vector2.ZERO,Vector2(dimensions.x,0),dimensions,Vector2(0,dimensions.y)]:
+        var origin:Vector3=camera.project_ray_origin(point)
+        var direction:Vector3=camera.project_ray_normal(point)
+        if absf(direction.y)<0.00001:continue
+        var distance:float=(sea_y-origin.y)/direction.y
+        if distance<0.0 or not is_finite(distance):continue
+        var hit:Vector3=origin+direction*distance-_native_naval_water.global_position
+        half_extent=half_extent.max(Vector2(absf(hit.x),absf(hit.z))+Vector2.ONE)
+    _native_naval_water.scale=Vector3(half_extent.x/10.0,1.0,half_extent.y/10.0)
 
 func _native_naval_sync()->void:
     if _native_naval_panels.is_empty():
@@ -11000,6 +11022,7 @@ func _native_naval_sync()->void:
             panel.call("stop")
         panel.visible=show_panel
     _native_naval_water.visible=active or _legacy_naval_active()
+    if _native_naval_water.visible:_native_naval_fit_water()
     if _legacy_naval_active():
         studio_overview_label.text=_legacy_naval_label()
         faction_picker.visible=true

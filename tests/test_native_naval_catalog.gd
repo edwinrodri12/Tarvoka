@@ -62,6 +62,21 @@ func _run()->void:
             await process_frame
             await process_frame
             await RenderingServer.frame_post_draw
+            var cam:Camera3D=host.get("camera")
+            var water:MeshInstance3D=host.get("_native_naval_water")
+            var dimensions:Vector2=Vector2(viewport.size)
+            var intersections:int=0
+            for corner in [Vector2.ZERO,Vector2(dimensions.x,0),dimensions,Vector2(0,dimensions.y)]:
+                var origin:Vector3=cam.project_ray_origin(corner)
+                var direction:Vector3=cam.project_ray_normal(corner)
+                if absf(direction.y)<0.00001:continue
+                var distance:float=(water.global_position.y-origin.y)/direction.y
+                if distance<0.0:continue
+                var hit:Vector3=water.to_local(origin+direction*distance)
+                _check(absf(hit.x)<10.0 and absf(hit.z)<10.0,role+" water covers actual ray")
+                intersections+=1
+            _check(intersections==4,role+" all viewport corners see water")
+            print("NATIVE NAVAL FRAME ",role," requested=",size," window=",root.size," framebuffer=",viewport.size)
             var image:Image=viewport.get_texture().get_image()
             _check(not image.is_empty(),role+" framebuffer")
             _check(image.save_png("res://build/qa/native-naval/%s-%d.png"%[role,size.x])==OK,role+" PNG")
