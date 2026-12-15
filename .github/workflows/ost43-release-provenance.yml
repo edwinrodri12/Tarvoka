@@ -1,0 +1,46 @@
+name: OST43 release provenance QA
+on:
+  push:
+    branches: [qa/ost43-release-provenance-20261215]
+    paths: ['.github/workflows/ost43-release-provenance.yml']
+permissions:
+  contents: read
+jobs:
+  provenance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify exact source and synthetic delivery regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -p build/qa/ost43-release-provenance
+          out=build/qa/ost43-release-provenance
+          git rev-parse HEAD HEAD^{tree} > "$out/source.txt"
+          python3 -B tools/music/test_verify_ost43_release_delivery.py -v 2>&1 | tee "$out/normal.log"
+          python3 -B -O tools/music/test_verify_ost43_release_delivery.py -v 2>&1 | tee "$out/optimized.log"
+          python3 -B - <<'PY' | tee "$out/pinned-source.log"
+          import subprocess, sys
+          from pathlib import Path
+          sys.path.insert(0, 'tools/music')
+          from verify_ost43_release_delivery import verify_pinned_audio_sources
+          source, tree = subprocess.check_output(['git','rev-parse','HEAD','HEAD^{tree}'],text=True).splitlines()
+          count = verify_pinned_audio_sources(Path('.'),source,tree)
+          print(f'PASS exact pinned OST43 source: {count} files')
+          PY
+          if ! command -v ffprobe >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y ffmpeg
+          fi
+          python3 -B tools/music/verify_ost43.py . --receipt "$out/masters.json" | tee "$out/masters.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ost43-release-provenance
+          path: build/qa/ost43-release-provenance/
+          if-no-files-found: error
+          retention-days: 30
