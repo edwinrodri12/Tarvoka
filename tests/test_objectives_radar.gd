@@ -96,6 +96,11 @@ func _run() -> void:
     assert(panel.visible)
     assert(panel.tabs.get_tab_count() == 3)
     assert(panel.overview_body.get_child_count() > 3)
+    var public_summary: Label = panel.mission_banner.find_child("ResumenPublicoRadar",true,false)
+    assert(is_instance_valid(public_summary) and public_summary.text==radar["summary"])
+    for child in panel.tabs.get_children():
+        if child is ScrollContainer:
+            assert(child.follow_focus)
     assert(panel.sites_body.get_child_count() > 3)
     assert(panel.alerts_body.get_child_count() > 1)
     panel.tabs.current_tab = 2
