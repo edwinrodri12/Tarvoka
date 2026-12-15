@@ -22,9 +22,15 @@ static func valid_logical_extent(extent: Vector2) -> bool:
     return extent.is_finite() and extent.x>=2.0 and extent.y>=2.0
 
 static func projection_ready(holder: Control, viewport: SubViewport, camera: Camera3D) -> bool:
-    return is_instance_valid(holder) and is_instance_valid(viewport) and is_instance_valid(camera) and \
-        holder.is_inside_tree() and camera.is_inside_tree() and \
-        valid_logical_extent(holder.size) and viewport.size.x>=2 and viewport.size.y>=2 and \
+    if not is_instance_valid(holder) or not is_instance_valid(viewport) or not is_instance_valid(camera):
+        return false
+    if not holder.is_visible_in_tree() or not camera.is_inside_tree() or not viewport.is_inside_tree():
+        return false
+    # The native target may be a sibling, but never belong to a foreign
+    # holder. Logical size alone cannot authorize a singular screen transform.
+    if viewport.get_parent()!=holder and viewport.get_parent()!=holder.get_parent():
+        return false
+    return valid_logical_extent(physical_extent(holder)) and viewport.size.x>=2 and viewport.size.y>=2 and \
         camera.get_viewport()==viewport and viewport.get_camera_3d()==camera
 
 static func physical_extent(holder: Control) -> Vector2:
@@ -35,8 +41,17 @@ static func physical_extent(holder: Control) -> Vector2:
     # embedded windows, which can omit the content scale. Translation is
     # irrelevant here; we only need the two physical pixel spans.
     var screen: Transform2D = holder.get_viewport().get_screen_transform()*holder.get_global_transform_with_canvas()
-    return Vector2((screen.x*holder.size.x).length(),
-        (screen.y*holder.size.y).length())
+    if not screen.x.is_finite() or not screen.y.is_finite() or not screen.origin.is_finite():
+        return Vector2.ZERO
+    var x_length: float = screen.x.length()
+    var y_length: float = screen.y.length()
+    if not is_finite(x_length) or not is_finite(y_length) or x_length<=0.0 or y_length<=0.0:
+        return Vector2.ZERO
+    # Normalized cross product avoids both scale-dependent thresholds and
+    # accepting near-collinear axes that cannot map a reliable local point.
+    if absf((screen.x/x_length).cross(screen.y/y_length))<0.000001:
+        return Vector2.ZERO
+    return Vector2(x_length*holder.size.x,y_length*holder.size.y)
 
 func enable(holder: SubViewportContainer, viewport: SubViewport) -> void:
     if active:
@@ -72,6 +87,8 @@ func sync(holder: SubViewportContainer, viewport: SubViewport) -> void:
     # texture while the window is minimized or awaiting its first layout.
     if not is_instance_valid(holder) or not is_instance_valid(viewport) or not holder.position.is_finite():
         return
+    if surface.get_parent()!=holder.get_parent() or viewport.get_parent()!=holder.get_parent():
+        return
     var extent: Vector2 = physical_extent(holder)
     # A transient invalid screen transform (e.g. during surface recreation)
     # must not replace a valid render target or move its display rectangle.
@@ -81,6 +98,14 @@ func sync(holder: SubViewportContainer, viewport: SubViewport) -> void:
         surface.position = holder.position
     if surface.size!=holder.size:
         surface.size = holder.size
+    # Both controls share a parent; mirror the local transform so a scaled
+    # or rotated holder still maps input to the actual displayed pixels.
+    if surface.pivot_offset!=holder.pivot_offset:
+        surface.pivot_offset = holder.pivot_offset
+    if surface.scale!=holder.scale:
+        surface.scale = holder.scale
+    if surface.rotation!=holder.rotation:
+        surface.rotation = holder.rotation
     var wanted: Vector2i = fit_pixels(extent)
     if viewport.size!=wanted:
         viewport.size = wanted
