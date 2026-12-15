@@ -5,15 +5,24 @@ const SafeMenuExtent = preload("res://scripts/ui/MenuSafeLayout.gd")
 
 # A standalone, read-only-until-tapped settings dashboard for Home.
 # All real changes use Main.gd's original saved preferences handlers.
-# No new settings file, combat rule or second source of truth.
+# Sound sliders own a separate versioned audio config, never a battle rule or save.
 signal close_requested
 signal setting_requested(key: String)
 
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Backdrop = preload("res://scripts/ui/GameUiBackdrop.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
+const SfxMixer = preload("res://scripts/audio/SfxMixerV1.gd")
+const UnifiedPanel=preload("res://scripts/audio/AudioSettingsPanel.gd")
+const Director=preload("res://scripts/audio/AudioDirector.gd")
+var audio_panel: UnifiedPanel
 
-const TAB_NAMES := ["PANTALLA","RENDIMIENTO","CONTROLES","INFORMACIÓN"]
+const TAB_NAMES := ["PANTALLA","RENDIMIENTO","CONTROLES","INFORMACIÓN","SONIDO"]
+const COMPACT_TAB_NAMES := ["PANTALLA","REND.","CONTROL","INFO","SONIDO"]
+var sound_panel: VBoxContainer
+var sound_levels: Dictionary={}
+var sound_labels: Dictionary={}
+var sound_save_notice: Label
 var category_buttons: Array[Button] = []
 var setting_buttons: Dictionary = {}
 var category_index := 0
@@ -80,6 +89,7 @@ func _ready() -> void:
     for index in range(TAB_NAMES.size()):
         var action := Button.new()
         action.text = TAB_NAMES[index]
+        action.tooltip_text = TAB_NAMES[index]
         action.custom_minimum_size.y = 46
         action.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         action.pressed.connect(_change_category.bind(index))
@@ -123,6 +133,25 @@ func _ready() -> void:
         primary.add_child(button)
         setting_buttons[key] = button
 
+    sound_panel=VBoxContainer.new()
+    sound_panel.add_theme_constant_override("separation",12)
+    primary.add_child(sound_panel)
+    for key in ["effects","ambience"]:
+        var label: Label=_label(sound_panel,"",16,Chrome.TEXT)
+        var slider:=HSlider.new()
+        slider.name="Volumen_"+key
+        slider.min_value=0
+        slider.max_value=100
+        slider.step=5
+        slider.custom_minimum_size.y=46
+        slider.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+        slider.set_value_no_signal(SfxMixer.level(key))
+        sound_panel.add_child(slider)
+        sound_levels[key]=slider
+        sound_labels[key]=label
+        slider.value_changed.connect(_sound_level_changed.bind(key))
+    sound_save_notice=_label(sound_panel,"No se pudo guardar. Se conserva el volumen anterior. Intenta de nuevo.",12,Chrome.GOLD)
+    sound_save_notice.hide()
     info_panel = PanelContainer.new()
     info_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     info_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -170,6 +199,8 @@ func _label(parent: Node, value: String, font_size: int, tint: Color) -> Label:
 
 func open_for(board: Control, minimap_preference: bool) -> void:
     sync_from(board,minimap_preference)
+    if is_instance_valid(audio_panel):
+        audio_panel.reload()
     _change_category(0)
     show()
     _reflow()
@@ -183,6 +214,31 @@ func sync_from(board: Control, minimap_preference: bool) -> void:
     _current["minimap_enabled"] = minimap_preference
     _refresh()
 
+# Detached fixtures and standalone SFX remain unchanged. Only the active
+# scene director switches the existing fifth category to the unified panel.
+func bind_audio(director: Director) -> void:
+    if not is_instance_valid(director) or is_instance_valid(audio_panel) or primary==null:
+        return
+    audio_panel=UnifiedPanel.new()
+    audio_panel.bind_audio(director)
+    primary.add_child(audio_panel)
+    sound_panel.hide()
+    for slider in sound_levels.values():
+        slider.editable=false
+    _refresh()
+    _reflow()
+
+func _sound_level_changed(value: float,key: String) -> void:
+    if is_instance_valid(audio_panel):
+        return
+    var saved: bool=SfxMixer.set_level(key,int(value))
+    sound_save_notice.visible=not saved
+    if not saved:
+        footer_note.text="No se pudo guardar el volumen."
+    else:
+        footer_note.text="LOS CAMBIOS SE GUARDAN AUTOMÁTICAMENTE"
+    _refresh()
+
 func _press_setting(key: String) -> void:
     if key not in ["isometric","battery_saver","minimap_enabled","ai_detailed"]:
         return
@@ -192,20 +248,26 @@ func _press_setting(key: String) -> void:
 func _change_category(index: int) -> void:
     if index < 0 or index >= TAB_NAMES.size():
         return
+    if index==4 and category_index!=4 and is_instance_valid(audio_panel):
+        audio_panel.reload()
     category_index = index
     for i in range(category_buttons.size()):
         Chrome.emphasize(category_buttons[i],"primary" if i == index else "secondary")
+        # The theme helper sets its own font size; preserve compact sizing
+        # on every category switch rather than only after a viewport resize.
+        category_buttons[i].add_theme_font_size_override("font_size",12 if compact_landscape else 16)
     _refresh()
 
 func _refresh() -> void:
     if section_heading == null or setting_buttons.is_empty():
         return
-    var titles := ["VISUALIZACIÓN TÁCTICA","RENDIMIENTO","CONTROLES","ACERCA DEL JUEGO"]
+    var titles := ["VISUALIZACIÓN TÁCTICA","RENDIMIENTO","CONTROLES","ACERCA DEL JUEGO","EFECTOS DE SONIDO"]
     var subtitles := [
         "Dos ajustes reales que se conservan al reiniciar TARVOKA.",
         "Reduce el consumo sin modificar turnos ni reglas.",
         "Resumen de controles disponibles en batalla.",
-        "Información del estado actual del proyecto."
+        "Información del estado actual del proyecto.",
+        "Ajusta los efectos tácticos y ambientales por separado."
     ]
     section_heading.text = titles[category_index]
     section_caption.text = subtitles[category_index]
@@ -215,6 +277,17 @@ func _refresh() -> void:
     setting_buttons["minimap_enabled"].visible = display
     setting_buttons["battery_saver"].visible = power
     setting_buttons["ai_detailed"].visible = power
+    var combined: bool=is_instance_valid(audio_panel)
+    sound_panel.visible=category_index==4 and not combined
+    if combined:
+        audio_panel.visible=category_index==4
+        if category_index==4:
+            section_heading.text="MEZCLA DE AUDIO"
+            section_caption.text="General, música, efectos y ambiente."
+    footer_note.text="PULSA APLICAR PARA GUARDAR" if combined and category_index==4 else "LOS CAMBIOS SE GUARDAN AUTOMÁTICAMENTE"
+    for key in sound_levels:
+        sound_levels[key].set_value_no_signal(SfxMixer.level(key))
+        sound_labels[key].text=("%s · %d%%" % ["EFECTOS" if key=="effects" else "AMBIENTE",SfxMixer.level(key)])
     setting_buttons["ai_detailed"].text = "TURNO ENEMIGO   ·   %s" % ("DETALLADO" if bool(_current["ai_detailed"]) else "RÁPIDO")
     setting_buttons["isometric"].text = "VISTA DE BATALLA   ·   %s" % (
         "ISOMÉTRICA" if bool(_current["isometric"]) else "CLÁSICA")
@@ -243,6 +316,13 @@ func _refresh() -> void:
             + "Las órdenes requieren confirmación antes de ejecutarse.\n\n"
             + "Usa los controles del mapa para acercar, alejar y centrar la cámara.")
         secondary_badges.text = "Personalización de controles: aún no disponible"
+    elif category_index==4:
+        detail_heading.text="MEZCLA DE AUDIO"
+        detail_copy.text="Efectos: unidades, disparos, impactos y acciones. Ambiente: lluvia, nieve y truenos.\n\n0% silencia el grupo correspondiente."
+        secondary_badges.text="Preferencias independientes de las partidas y de la música."
+        if combined:
+            detail_copy.text="Cuatro niveles independientes. General controla toda la mezcla. La prueba utiliza el volumen guardado. Pulsa APLICAR para confirmar."
+            secondary_badges.text="Un perfil de sonido · sin cambios en las partidas."
     else:
         detail_heading.text = "TARVOKA · DESARROLLO"
         detail_copy.text = ("Juego original de estrategia militar por turnos.\n"
@@ -265,6 +345,7 @@ func reflow_for_size(viewport: Vector2) -> void:
     back_button.custom_minimum_size = (
         Vector2(90,44) if compact_landscape else Vector2(124,48))
     for i in range(category_buttons.size()):
+        category_buttons[i].text = COMPACT_TAB_NAMES[i] if viewport.x<720.0 else TAB_NAMES[i]
         category_buttons[i].custom_minimum_size.y = (
             44 if compact_landscape else 46)
         category_buttons[i].add_theme_font_size_override(

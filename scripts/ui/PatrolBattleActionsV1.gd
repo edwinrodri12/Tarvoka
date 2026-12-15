@@ -5,6 +5,8 @@ class_name TarvokaPatrolBattleActionsV1
 # battle model. No game state, no spawned units, no additional mesh.
 const Models = preload("res://scripts/ui/UnitModels3D.gd")
 const FLAG := "tarvoka_m01_live_battle_action"
+const SfxLease=preload("res://scripts/audio/SfxNativeLeaseV1.gd")
+var _sfx_lease:=SfxLease.new()
 const MOVE_TIME: float=0.85
 const ATTACK_TIME: float=0.95
 const SINK_TIME: float=1.7
@@ -138,7 +140,19 @@ func play(unit_id: String,kind: String,from_position: Vector3,
     advance(0.0)
     return true
 
+func bind_confirmed_sfx(audio: Node, owner: Control) -> void:
+    if active() and _sfx_lease.bind(audio,owner) and _kind=="move":
+        _sfx_lease.loop("boat_light",-20.0,MOVE_TIME)
+
+func _exit_tree() -> void:
+    _sfx_lease.cancel()
+    for entry in _wrecks:
+        _cancel_wreck_audio(entry)
+    for entry in _hits:
+        SfxLease.cancel_record(entry)
+
 func advance(delta: float) -> void:
+    _sfx_lease.live()
     if not is_finite(delta) or delta<0.0:
         return
     if not active():
@@ -156,6 +170,8 @@ func advance(delta: float) -> void:
         t=0.10
         _elapsed=duration*t
     if _kind=="attack" and t>0.02 and t<0.20:
+        if not _attack_flash_shown:
+            _sfx_lease.cue("mounted_mg",-13.0)
         _attack_flash_shown=true
     if _kind=="move":
         _model.position=_start.lerp(_end,t*t*(3.0-2.0*t))
@@ -165,6 +181,7 @@ func advance(delta: float) -> void:
         stop()
 
 func stop() -> void:
+    _sfx_lease.cancel()
     if active():
         _model.position=_end
         _model.rotation.y=_rest_yaw
@@ -211,15 +228,25 @@ func play_wreck(wreck: Node3D) -> bool:
 # Transfer only during a confirmed order's visual rebuild. The original
 # viewer and public cell are controller bookkeeping, not tactical metadata.
 # The caller owns detached nodes until a new controller accepts them.
+func bind_confirmed_wreck_sfx(model: Node3D,audio: Node,owner: Control) -> void:
+    for entry in _wrecks:
+        if entry.get("model")==model and not entry.has("sfx_wreck"):
+            var lease:=SfxLease.new()
+            if lease.bind(audio,owner):
+                entry["sfx_wreck"]=lease
+            return
+
 func take_wrecks_for_refresh() -> Array[Dictionary]:
     var carried: Array[Dictionary]=[]
     var scene: Node=get_parent()
     for entry in _wrecks:
         var reference: Variant=entry.get("model")
         if not is_instance_valid(reference):
+            _cancel_wreck_audio(entry)
             continue
         var wreck: Node3D=reference as Node3D
         if wreck==null or wreck.is_queued_for_deletion() or wreck.get_parent()!=scene:
+            _cancel_wreck_audio(entry)
             continue
         scene.remove_child(wreck)
         carried.append(entry)
@@ -263,6 +290,10 @@ func resume_wreck(entry: Dictionary) -> bool:
 func wreck_count() -> int:
     return _wrecks.size()
 
+func _cancel_wreck_audio(entry: Dictionary) -> void:
+    if entry.has("sfx_wreck"):
+        entry["sfx_wreck"].cancel()
+
 func advance_wrecks(delta: float) -> void:
     if not is_finite(delta) or delta<0.0:
         return
@@ -270,10 +301,12 @@ func advance_wrecks(delta: float) -> void:
         var entry: Dictionary=_wrecks[i]
         var reference: Variant=entry["model"]
         if not is_instance_valid(reference):
+            _cancel_wreck_audio(entry)
             _wrecks.remove_at(i)
             continue
         var wreck: Node3D=reference as Node3D
         if wreck==null or wreck.is_queued_for_deletion():
+            _cancel_wreck_audio(entry)
             _wrecks.remove_at(i)
             continue
         var previous: float=float(entry["elapsed"])
@@ -283,7 +316,21 @@ func advance_wrecks(delta: float) -> void:
             elapsed=SINK_TIME*0.5
         var phase: float=clampf(elapsed/SINK_TIME,0.0,1.0)
         Models.set_patrol_damage(wreck,4,phase)
+        var cells: Dictionary=get_parent().get_meta("public_cells",{}) if get_parent()!=null else {}
+        var public_cell: Dictionary=cells.get(entry["cell"],{})
+        if entry.has("sfx_wreck"):
+            if get_parent()==null or not bool(public_cell.get("visible",false)) or int(get_parent().get_meta("viewer",-1))!=int(entry["viewer"]):
+                _cancel_wreck_audio(entry)
+            else:
+                # M01 retains visible D4 flames; limit crepitation to the
+                # exposed half of its existing sink, not the submerged hull.
+                if phase<0.5:
+                    entry["sfx_wreck"].fire_if_visible(wreck,NodePath("DanoPatrulla/Fuego"),SINK_TIME*0.5-elapsed)
+                else:
+                    entry["sfx_wreck"].stop_fire()
+                entry["sfx_wreck"].once_at(phase,0.24,"sinking_hull",-15.0)
         if phase>=1.0:
+            _cancel_wreck_audio(entry)
             # Remove from the scene immediately; no ghost/selection target
             # remains for subsequent orders. Queue destruction safely.
             if wreck.get_parent()!=null:
@@ -313,6 +360,16 @@ func play_hit(unit_id: String, delay: float=0.0) -> bool:
     set_process(true)
     return true
 
+func bind_confirmed_hit_sfx(id: String,audio: Node,owner: Control,cue: String) -> void:
+    for entry in _hits:
+        var model: Variant=entry.get("model")
+        if is_instance_valid(model) and str(model.name)=="Unidad3D_"+id and not bool(entry["started"]) and not entry.has("sfx"):
+            var lease:=SfxLease.new()
+            if lease.bind(audio,owner):
+                entry["sfx"]=lease
+                entry["cue"]=cue
+            return
+
 func hit_count() -> int:
     return _hits.size()
 
@@ -323,16 +380,23 @@ func advance_hits(delta: float,primary_id: int=0,primary_consumed: float=0.0) ->
         var entry: Dictionary=_hits[i]
         var reference: Variant=entry["model"]
         if not is_instance_valid(reference):
+            SfxLease.cancel_record(entry)
             _hits.remove_at(i)
             continue
         var model: Node3D=reference as Node3D
         if model==null or model.is_queued_for_deletion():
+            SfxLease.cancel_record(entry)
             _hits.remove_at(i)
             continue
         if int(model.get_meta("patrol_damage",4))>=4:
+            SfxLease.cancel_record(entry)
             model.remove_meta(HIT_FLAG)
             _hits.remove_at(i)
             continue
+        var cells: Dictionary=get_parent().get_meta("public_cells",{}) if get_parent()!=null else {}
+        var tile: Dictionary=cells.get(model.get_meta("cell",null),{})
+        if not model.is_visible_in_tree() or not bool(tile.get("visible",false)) or not bool(tile.get("seen",false)):
+            SfxLease.cancel_record(entry)
         # Never override a simultaneous firing/movement pose. The
         # counterattack feedback begins when that action has finished.
         if active() and _model==model:
@@ -350,12 +414,15 @@ func advance_hits(delta: float,primary_id: int=0,primary_consumed: float=0.0) ->
         # Present an actual impact frame before allowing cleanup, even
         # when a slow frame has crossed the entire intended effect window.
         if not bool(entry["started"]):
+            if entry.has("sfx"):
+                entry["sfx"].cue(str(entry["cue"]),-12.0)
             entry["started"]=true
             elapsed=clampf(elapsed,HIT_TIME*0.08,HIT_TIME*0.12)
             entry["elapsed"]=elapsed
             _hits[i]=entry
         var phase: float=clampf(elapsed/HIT_TIME,0.0,1.0)
         if phase>=1.0:
+            SfxLease.cancel_record(entry)
             Models.set_patrol_damage(model,int(model.get_meta("patrol_damage",0)))
             Models.restore_model_pose("patrol",model)
             model.remove_meta(HIT_FLAG)
@@ -363,6 +430,8 @@ func advance_hits(delta: float,primary_id: int=0,primary_consumed: float=0.0) ->
         else:
             Models.pose_model("patrol",model,"hit",phase)
             Models.animate_patrol_damage(model,phase)
+            if entry.has("sfx"):
+                entry["sfx"].fire_if_visible(model,NodePath("DanoPatrulla/Fuego"),HIT_TIME-elapsed)
     _refresh_processing()
 
 func _process(delta: float) -> void:

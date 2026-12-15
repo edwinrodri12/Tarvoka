@@ -24,6 +24,13 @@ const Winter = preload("res://scripts/ui/WinterBattleBiome.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
 const WeatherPainter = preload("res://scripts/ui/WeatherPainter.gd")
 const BattleVFX = preload("res://scripts/ui/BattleVFX.gd")
+const SfxPlayer = preload("res://scripts/audio/SfxPlayerV1.gd")
+const SfxMixer = preload("res://scripts/audio/SfxMixerV1.gd")
+var _sfx: Node
+# One audio owner for the live board and its optional 3D presentation.
+var _sfx_3d_owner: WeakRef
+var _sfx_3d_receipts: Array[Dictionary]=[]
+var _sfx_flush_scheduled:=false
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 const SiteOverlayData = preload("res://scripts/ui/SiteOverlayData.gd")
 const TacticalAlerts = preload("res://scripts/ui/TacticalAlertsData.gd")
@@ -117,6 +124,8 @@ var combat_effects: Array[Dictionary] = []
 
 func _ready() -> void:
     mouse_filter = Control.MOUSE_FILTER_STOP
+    _sfx=SfxPlayer.new()
+    add_child(_sfx)
     new_game()
 
 func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = false, relay_mode: bool = false, specialized: bool = false, economy_mode: bool = false, modern: bool = false, first_faction: int = 0, map_seed: int = 0, map_dimensions: Vector2i = Vector2i(10,8), chosen_factions: Dictionary = {}, weather: String = "clear", dynamic_weather: bool = false,
@@ -184,6 +193,8 @@ func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = fa
     last_enemy_turn_report = ""
     last_economy_report = ""
     combat_effects.clear()
+    if is_instance_valid(_sfx):
+        _sfx.stop_all()
     # When the user selects Red to open a single-player battle, complete
     # precisely one real AI turn BEFORE saving the starting human state.
     # Local two-player games leave Red's opening completely manual.
@@ -749,6 +760,9 @@ func _process(delta: float) -> void:
     var dt: float = maxf(0.0, delta)
     var needs_redraw := false
     var current_weather: String = Weather.from_state(state)
+    if is_instance_valid(_sfx):
+        _sfx.prewarm_enabled=not battery_saver
+        _sfx.set_weather(current_weather,(is_visible_in_tree() or _sfx_live_3d()) and not state.is_empty(),Winter.from_state(state))
     if current_weather != weather_visual_current:
         weather_visual_previous = weather_visual_current
         weather_visual_current = current_weather
@@ -793,8 +807,216 @@ func _process(delta: float) -> void:
     if needs_redraw:
         queue_redraw()
 
+func _sfx_live_3d() -> bool:
+    if _sfx_3d_owner==null or not SfxPlayer.tree_accepts_audio(self):
+        return false
+    var owner: Variant=_sfx_3d_owner.get_ref()
+    return owner is Control and SfxPlayer.tree_accepts_audio(owner) and owner.is_visible_in_tree()
+
+func _discard_sfx_3d_scope() -> void:
+    _sfx_3d_receipts.clear()
+    if is_instance_valid(_sfx):
+        _sfx.stop_all()
+
+func _detach_sfx_3d_owner() -> void:
+    var owner: Variant=_sfx_3d_owner.get_ref() if _sfx_3d_owner!=null else null
+    if is_instance_valid(owner):
+        if owner.visibility_changed.is_connected(_on_sfx_3d_owner_visibility):
+            owner.visibility_changed.disconnect(_on_sfx_3d_owner_visibility)
+        if owner.tree_exiting.is_connected(_on_sfx_3d_owner_exit):
+            owner.tree_exiting.disconnect(_on_sfx_3d_owner_exit)
+    _sfx_3d_owner=null
+
+func _on_sfx_3d_owner_visibility() -> void:
+    # A hide/show pair can occur before the deferred receipt flush.
+    # Retain the registered view but invalidate the old audio scope now.
+    if not _sfx_live_3d():
+        _discard_sfx_3d_scope()
+
+func _on_sfx_3d_owner_exit() -> void:
+    _detach_sfx_3d_owner()
+    _discard_sfx_3d_scope()
+
+func set_sfx_3d_owner(owner: Control) -> void:
+    if not SfxPlayer.tree_accepts_audio(self) or not SfxPlayer.tree_accepts_audio(owner):
+        return
+    if _sfx_3d_owner!=null and _sfx_3d_owner.get_ref()==owner:
+        return
+    _detach_sfx_3d_owner()
+    _discard_sfx_3d_scope()
+    _sfx_3d_owner=weakref(owner)
+    owner.visibility_changed.connect(_on_sfx_3d_owner_visibility)
+    owner.tree_exiting.connect(_on_sfx_3d_owner_exit)
+    if is_instance_valid(_sfx) and not state.is_empty() and (is_visible_in_tree() or _sfx_live_3d()):
+        _sfx.set_weather(Weather.from_state(state),true,Winter.from_state(state))
+
+func release_sfx_3d_owner(owner: Control) -> void:
+    if _sfx_3d_owner==null or _sfx_3d_owner.get_ref()!=owner:
+        return
+    _detach_sfx_3d_owner()
+    _discard_sfx_3d_scope()
+
+func _exit_tree() -> void:
+    _detach_sfx_3d_owner()
+
+func _route_sfx_receipt(receipt: Dictionary) -> void:
+    if not SfxPlayer.tree_accepts_audio(self):
+        return
+    if _ai_running and not ai_detailed:
+        return
+    if not is_instance_valid(_sfx) or SfxMixer.bus_muted(SfxMixer.SFX):
+        return
+    if _sfx_live_3d():
+        # Only same-turn confirmed, already public receipts can be claimed.
+        # Stamp the mixer scope so a pause/resume before deferred delivery
+        # cannot resurrect events from the old view or local-player turn.
+        var epoch: int=_sfx.scope_epoch()
+        var generation: int=SfxMixer.mute_generation(SfxMixer.SFX)
+        var owner: Variant=_sfx_3d_owner.get_ref()
+        if _sfx_3d_receipts.size()>=24:
+            _flush_sfx_receipts()
+        if not _sfx_live_3d() or _sfx_3d_owner.get_ref()!=owner or _sfx.scope_epoch()!=epoch or SfxMixer.bus_muted(SfxMixer.SFX) or SfxMixer.mute_generation(SfxMixer.SFX)!=generation:
+            return
+        var public_receipt: Dictionary=receipt.duplicate()
+        public_receipt["sfx_epoch"]=epoch
+        public_receipt["sfx_generation"]=generation
+        _sfx_3d_receipts.append(public_receipt)
+        if not _sfx_flush_scheduled:
+            _sfx_flush_scheduled=true
+            _flush_sfx_receipts.call_deferred()
+    elif is_visible_in_tree():
+        _play_sfx_receipt(receipt)
+
+func _sfx_receipt_current(receipt: Dictionary) -> bool:
+    return is_instance_valid(_sfx) and int(receipt.get("sfx_epoch",-1))==_sfx.scope_epoch() and not SfxMixer.bus_muted(SfxMixer.SFX) and int(receipt.get("sfx_generation",-1))==SfxMixer.mute_generation(SfxMixer.SFX)
+
+func claim_native_sfx(owner: Control, unit_id: String, kind: String, role: String, payload_impact: bool=false) -> Node:
+    if not _sfx_live_3d() or _sfx_3d_owner.get_ref()!=owner or not is_instance_valid(_sfx):
+        return null
+    if role not in ["mlrs","mobile_aa","patrol","fighter","bomber","corvette","landing_ship","missile_boat"] or kind not in ["move","attack"] or unit_id.is_empty():
+        return null
+    if (payload_impact and (role!="bomber" or kind!="attack")) or (role=="bomber" and kind=="attack" and not payload_impact) or (role=="landing_ship" and kind=="attack"):
+        return null
+    for i in range(_sfx_3d_receipts.size()-1,-1,-1):
+        var receipt: Dictionary=_sfx_3d_receipts[i]
+        if not _sfx_receipt_current(receipt):
+            continue
+        if receipt.get("id")==unit_id and receipt.get("kind")==kind and receipt.get("role")==role and not bool(receipt.get("native",false)):
+            receipt["native"]=true
+            receipt["payload_impact"]=payload_impact
+            return _sfx
+    return null
+
+# A counter-launch belongs to the defender, not the primary attacker.
+# Only an exact same-epoch public exchange with confirmed reverse HP loss
+# may suppress the existing generic counter report. M02 is the first rig
+# to claim its separate visual counter action.
+func claim_native_counter_sfx(owner: Control, unit_id: String, role: String) -> Node:
+    if not _sfx_live_3d() or _sfx_3d_owner.get_ref()!=owner or not is_instance_valid(_sfx):
+        return null
+    if unit_id.is_empty() or role!="missile_boat":
+        return null
+    for i in range(_sfx_3d_receipts.size()-1,-1,-1):
+        var receipt: Dictionary=_sfx_3d_receipts[i]
+        if not _sfx_receipt_current(receipt) or receipt.get("kind")!="attack":
+            continue
+        var effect: Dictionary=receipt["effect"]
+        var origin: Vector2i=effect.get("origin",Vector2i(-1,-1))
+        var target: Vector2i=effect.get("target",Vector2i(-1,-1))
+        if origin.x<0 or origin.y<0 or target.x<0 or target.y<0 or origin==target or str(receipt.get("id","")).is_empty() or receipt.get("id")==unit_id:
+            continue
+        if bool(effect.get("structure",false)) or bool(effect.get("destroyed",false)) or bool(effect.get("consumed",false)) or int(effect.get("counter_damage",0))<=0:
+            continue
+        if str(effect.get("attacker_role","")).is_empty() or receipt.get("role")!=effect.get("attacker_role"):
+            continue
+        if receipt.get("target_id")==unit_id and effect.get("defender_role")==role and not bool(receipt.get("native_counter_attack",false)):
+            receipt["native_counter_attack"]=true
+            return _sfx
+    return null
+
+# Native surviving hits own only their exact public participant's impact.
+# A08's primary payload remains separate; counter reactions are independent.
+func claim_native_hit(owner: Control, unit_id: String, role: String) -> Dictionary:
+    if not _sfx_live_3d() or _sfx_3d_owner.get_ref()!=owner or not is_instance_valid(_sfx):
+        return {}
+    if unit_id.is_empty() or role not in ["corvette","landing_ship","patrol","fighter","bomber","missile_boat"]:
+        return {}
+    for i in range(_sfx_3d_receipts.size()-1,-1,-1):
+        var receipt: Dictionary=_sfx_3d_receipts[i]
+        if not _sfx_receipt_current(receipt):
+            continue
+        if receipt.get("kind")!="attack":
+            continue
+        var effect: Dictionary=receipt["effect"]
+        if bool(effect.get("structure",false)):
+            continue
+        if receipt.get("target_id")==unit_id and effect.get("defender_role")==role and not bool(effect.get("destroyed",false)) and int(effect.get("damage",0))>0 and not bool(receipt.get("native_target",false)) and not bool(receipt.get("payload_impact",false)) and effect.get("attacker_role")!="bomber":
+            receipt["native_target"]=true
+            return {"audio":_sfx,"cue":SfxPlayer.public_impact_cue(effect)}
+        var origin: Vector2i=effect.get("origin",Vector2i(-1,-1))
+        if origin.x>=0 and receipt.get("id")==unit_id and receipt.get("role")==role and effect.get("attacker_role")==role and int(effect.get("counter_damage",0))>0 and not bool(effect.get("counter_destroyed",false)) and not bool(effect.get("consumed",false)) and not bool(receipt.get("native_counter_hit",false)):
+            receipt["native_counter_hit"]=true
+            return {"audio":_sfx,"cue":SfxPlayer.public_impact_cue({"origin":origin,"attacker_role":effect.get("defender_role",""),"defender_role":role})}
+    return {}
+
+# Destruction is separately owned by an accepted, public wreck controller.
+# A primary or counter casualty must match its own public participant.
+func claim_native_wreck(owner: Control, unit_id: String, role: String) -> Node:
+    if not _sfx_live_3d() or _sfx_3d_owner.get_ref()!=owner or not is_instance_valid(_sfx):
+        return null
+    if unit_id.is_empty() or role not in ["corvette","landing_ship","patrol","fighter","bomber","missile_boat"]:
+        return null
+    for i in range(_sfx_3d_receipts.size()-1,-1,-1):
+        var receipt: Dictionary=_sfx_3d_receipts[i]
+        if not _sfx_receipt_current(receipt):
+            continue
+        if receipt.get("kind")!="attack":
+            continue
+        var effect: Dictionary=receipt["effect"]
+        if bool(effect.get("structure",false)):
+            continue
+        if receipt.get("target_id")==unit_id and effect.get("defender_role")==role and bool(effect.get("destroyed",false)) and int(effect.get("damage",0))>0 and not bool(receipt.get("native_wreck",false)):
+            receipt["native_wreck"]=true
+            return _sfx
+        var origin: Vector2i=effect.get("origin",Vector2i(-1,-1))
+        if origin.x>=0 and receipt.get("id")==unit_id and receipt.get("role")==role and effect.get("attacker_role")==role and bool(effect.get("counter_destroyed",false)) and int(effect.get("counter_damage",0))>0 and not bool(effect.get("consumed",false)) and not bool(receipt.get("native_counter_wreck",false)):
+            receipt["native_counter_wreck"]=true
+            return _sfx
+    return null
+
+func _play_sfx_receipt(receipt: Dictionary) -> void:
+    if receipt.get("kind")=="move":
+        if not bool(receipt.get("native",false)):
+            _sfx.play_move(str(receipt["role"]),str(receipt["weather"]),str(receipt.get("terrain","")),str(receipt.get("biome","temperate")))
+    elif receipt.get("kind")=="attack":
+        # Retain public target damage/counterfire; only the accepted native
+        # launch replaces the generic weapon report.
+        var native: bool=bool(receipt.get("native",false))
+        var payload: bool=bool(receipt.get("payload_impact",false))
+        var impact_delay: float=0.55 if payload else (0.40 if native and receipt.get("role")=="missile_boat" else (0.38 if native and receipt.get("role")=="mlrs" else (0.28 if native and receipt.get("role") in ["fighter","corvette"] else 0.16)))
+        _sfx.play_receipt(receipt["effect"],native,impact_delay,payload or bool(receipt.get("native_target",false)),bool(receipt.get("native_wreck",false)),bool(receipt.get("native_counter_wreck",false)),bool(receipt.get("native_counter_hit",false)),bool(receipt.get("native_counter_attack",false)))
+
+func _play_public_action_sfx(cue: String) -> void:
+    # Only call after an actual successful human action, not preview or rejection.
+    if SfxPlayer.tree_accepts_audio(self) and is_instance_valid(_sfx) and (is_visible_in_tree() or _sfx_live_3d()):
+        _sfx.play_cue(cue,-17.0)
+
+func _flush_sfx_receipts() -> void:
+    _sfx_flush_scheduled=false
+    var batch: Array[Dictionary]=_sfx_3d_receipts
+    _sfx_3d_receipts=[]
+    if not _sfx_live_3d() or not is_instance_valid(_sfx):
+        return
+    var epoch: int=_sfx.scope_epoch()
+    var owner: Variant=_sfx_3d_owner.get_ref()
+    for receipt in batch:
+        if not _sfx_live_3d() or _sfx_3d_owner.get_ref()!=owner or _sfx.scope_epoch()!=epoch:
+            return
+        if _sfx_receipt_current(receipt):
+            _play_sfx_receipt(receipt)
+
 func _record_move_effect(before: Dictionary, after: Dictionary, unit_id: String) -> void:
-    if not iso_enabled or unit_id.is_empty():
+    if unit_id.is_empty():
         return
     var old: Dictionary = {}
     var current: Dictionary = {}
@@ -815,6 +1037,12 @@ func _record_move_effect(before: Dictionary, after: Dictionary, unit_id: String)
             return
         if Visibility.enabled(after) and not Visibility.visible_cells(after,viewer).has(current["pos"]):
             return
+    var destination: Vector2i=current["pos"]
+    var terrain: Array=after.get("terrain",[])
+    var surface: String=str(terrain[destination.y][destination.x]) if not terrain.is_empty() and Rules.inside(destination,terrain) else ""
+    _route_sfx_receipt({"kind":"move","id":unit_id,"role":str(old.get("role","line")),"weather":Weather.from_state(after),"terrain":surface,"biome":Winter.from_state(after)})
+    if not iso_enabled:
+        return
     for i in range(motion_effects.size()-1,-1,-1):
         if str(motion_effects[i]["id"]) == unit_id:
             motion_effects.remove_at(i)
@@ -831,6 +1059,7 @@ func _record_attack_effect(before: Dictionary, result: Dictionary, attacker_id: 
     var target := Vector2i(-1,-1)
     var target_was_alive := false
     var defender_before_hp := 0
+    var attacker_before_hp := 0
     var attacker_role := ""
     var defender_role := ""
     for unit in before.get("units", []):
@@ -838,10 +1067,11 @@ func _record_attack_effect(before: Dictionary, result: Dictionary, attacker_id: 
             continue
         if str(unit.get("id","")) == attacker_id:
             shot_from = unit["pos"]
-            attacker_role = str(unit.get("role",""))
+            attacker_role = str(unit.get("role","line"))
+            attacker_before_hp = int(unit.get("hp",0))
         elif str(unit.get("id","")) == defender_id:
             target = unit["pos"]
-            defender_role = str(unit.get("role",""))
+            defender_role = str(unit.get("role","line"))
             defender_before_hp = int(unit.get("hp",0))
             target_was_alive = defender_before_hp > 0
     if target.x < 0 or not target_was_alive:
@@ -855,23 +1085,35 @@ func _record_attack_effect(before: Dictionary, result: Dictionary, attacker_id: 
         attacker_role = ""
     # Destroyed units may be removed entirely from the next state's array.
     var defender_after_hp := 0
+    var attacker_after_hp := 0
     for unit in result.get("state", {}).get("units", []):
-        if unit is Dictionary and str(unit.get("id","")) == defender_id:
+        if not unit is Dictionary:
+            continue
+        if str(unit.get("id","")) == defender_id:
             defender_after_hp = maxi(0,int(unit.get("hp",0)))
-            break
+        elif str(unit.get("id","")) == attacker_id:
+            attacker_after_hp = maxi(0,int(unit.get("hp",0)))
     var target_destroyed := defender_after_hp == 0
     # Use observed HP loss, never theoretical overkill damage.
     var confirmed_damage: int = maxi(0,defender_before_hp-defender_after_hp)
     if shot_from.x >= 0:
         unit_headings[attacker_id] = target - shot_from
-    combat_effects.append({
+    # Use both the committed result and the actual public HP delta, just
+    # as with the primary target. No sound for a claimed loss without HP loss.
+    var counter_damage: int=mini(maxi(0,int(result.get("counter_damage",0))),maxi(0,attacker_before_hp-attacker_after_hp)) if shot_from.x>=0 else 0
+    # A consumable disappearing is not a counterattack casualty. Only a
+    # formerly living public attacker, with committed counter damage, qualifies.
+    var counter_destroyed: bool=counter_damage>0 and attacker_before_hp>0 and attacker_after_hp==0 and str(result.get("consumed_unit_id",""))!=attacker_id
+    var effect: Dictionary={
         "origin":shot_from, "target":target,
         "elapsed":0.0, "destroyed":target_destroyed,
         "attacker_role":attacker_role, "defender_role":defender_role,
         "damage":confirmed_damage,
-        "counter_damage":int(result.get("counter_damage",0)) if shot_from.x >= 0 else 0,
+        "counter_damage":counter_damage, "counter_destroyed":counter_destroyed,
         "consumed":shot_from.x >= 0 and not str(result.get("consumed_unit_id", "")).is_empty()
-    })
+    }
+    combat_effects.append(effect)
+    _route_sfx_receipt({"kind":"attack","id":attacker_id if effect["origin"].x>=0 else "","role":str(effect["attacker_role"]),"target_id":defender_id,"effect":effect})
     while combat_effects.size() > 8:
         combat_effects.pop_front()
     queue_redraw()
@@ -906,13 +1148,15 @@ func _record_camp_attack_effect(before:Dictionary,result:Dictionary,attacker_id:
         if unit["id"]==attacker_id:
             if not fog or sight.has(unit["pos"]):
                 origin=unit["pos"]
-                role=str(unit.get("role",""))
+                role=str(unit.get("role","line"))
                 unit_headings[attacker_id]=target-origin
             break
-    combat_effects.append({"origin":origin,"target":target,"elapsed":0.0,
+    var effect: Dictionary={"origin":origin,"target":target,"elapsed":0.0,
         "destroyed":remaining==0,"attacker_role":role,"defender_role":"",
         "damage":damage,"counter_damage":0,"structure":true,
-        "consumed":origin.x>=0 and not str(result.get("consumed_unit_id","")).is_empty()})
+        "consumed":origin.x>=0 and not str(result.get("consumed_unit_id","")).is_empty()}
+    combat_effects.append(effect)
+    _route_sfx_receipt({"kind":"attack","id":attacker_id if effect["origin"].x>=0 else "","role":str(effect["attacker_role"]),"effect":effect})
     while combat_effects.size()>8:
         combat_effects.pop_front()
     queue_redraw()
@@ -1112,6 +1356,8 @@ func _commit_order(order: Dictionary) -> bool:
         _record_camp_attack_effect(prior_state,result,unit_id)
     elif kind == "move":
         _record_move_effect(prior_state, state, unit_id)
+    elif kind=="deploy_camp":
+        _play_public_action_sfx("repair")
     selected_factory_pos = Vector2i(-1,-1)
     tactical_action_committed.emit({"kind":kind,"unit_id":unit_id,"result":result})
     _write_autosave()
@@ -1161,6 +1407,7 @@ func resupply_selected() -> bool:
         message = "Reabastecimiento rechazado."
         return false
     state = action["state"]
+    _play_public_action_sfx("supply")
     var source_label := "camion logistico" if str(action.get("source_kind", "")) == "truck" else "instalacion aliada"
     var fuel_message: String = ", +%d combustible" % int(action["fuel"]) if int(action["fuel"]) > 0 else ""
     message = "Recarga desde %s: +%d municion%s (%s)." % [
@@ -1196,6 +1443,7 @@ func buy_selected(role: String) -> bool:
         message = "No se pudo producir la unidad."
         return false
     state = action["state"]
+    _play_public_action_sfx("ui_confirm")
     selected_factory_pos = Vector2i(-1,-1)
     selected_id = ""
     pending_order.clear()
@@ -1256,6 +1504,7 @@ func zoom_camera_anchored(scale: float, old_anchor: Vector2, new_anchor: Vector2
 # input and cached tactical readouts; preserve user display preferences.
 # A finger released after loading must never become a tap on the new map.
 func _reset_battle_interaction() -> void:
+    _sfx_3d_receipts.clear()
     _reset_touch_gesture()
     _site_overlay_key = -1
     _site_overlay_snapshot = []
@@ -1529,8 +1778,11 @@ func finish_turn() -> void:
     # Hotseat changes the viewer. Transient effects from the old human
     # must not disclose hidden paths, shots or headings to the next one.
     if not ai_enabled and int(previous["faction"]) != int(state["faction"]):
+        _sfx_3d_receipts.clear()
         motion_effects.clear()
         combat_effects.clear()
+        if is_instance_valid(_sfx):
+            _sfx.stop_all()
         unit_headings.clear()
         inspected_cell = Vector2i(-1,-1)
     tactical_phase_completed.emit(int(previous["faction"]))
@@ -1540,6 +1792,7 @@ func finish_turn() -> void:
     pending_order.clear()
     last_enemy_turn_report = ""
     last_economy_report = ""
+    var own_capture: bool=false
     if previous.has("economy") and state.has("economy"):
         var captured_cities := 0
         var captured_factories := 0
@@ -1552,10 +1805,21 @@ func finish_turn() -> void:
                 else:
                     captured_factories += 1
         if captured_cities + captured_factories > 0:
+            own_capture=true
             last_economy_report = "Capturas de faccion %d: %d ciudades, %d talleres." % [int(previous["faction"])+1,captured_cities,captured_factories]
     message = "Turno de faccion " + str(state["faction"] + 1)
     if state.has("control"):
         message = "Reles: " + _relay_turn_report(previous, state, presentation_viewer(previous))
+        if previous.has("control"):
+            var old_nodes: Array=previous["control"]["nodes"]
+            var new_nodes: Array=state["control"]["nodes"]
+            for i in range(mini(old_nodes.size(),new_nodes.size())):
+                if int(old_nodes[i]["owner"])!=int(previous["faction"]) and int(new_nodes[i]["owner"])==int(previous["faction"]):
+                    own_capture=true
+                    break
+    # Do not carry previous local-player audio into the next view.
+    if own_capture and presentation_viewer(previous)==presentation_viewer(state):
+        _play_public_action_sfx("capture")
     if int(state.get("winner", -1)) != -1:
         message = "Victoria de faccion %d." % (int(state["winner"]) + 1)
     if ai_enabled and int(state["faction"]) == 1:
@@ -1758,6 +2022,8 @@ func load_game(path: String = SaveStore.DEFAULT_PATH) -> bool:
     motion_effects.clear()
     unit_headings.clear()
     combat_effects.clear()
+    if is_instance_valid(_sfx):
+        _sfx.stop_all()
     selected_factory_pos = Vector2i(-1,-1)
     inspected_cell = Vector2i(-1,-1)
     current_scenario_id = Scenarios.RANDOM_SCENARIO_ID if state.has("map_seed") else Scenarios.identify(state["terrain"])
@@ -1814,6 +2080,8 @@ func resume_autosave() -> bool:
     motion_effects.clear()
     unit_headings.clear()
     combat_effects.clear()
+    if is_instance_valid(_sfx):
+        _sfx.stop_all()
     selected_factory_pos = Vector2i(-1,-1)
     inspected_cell = Vector2i(-1,-1)
     current_scenario_id = Scenarios.RANDOM_SCENARIO_ID if state.has("map_seed") else Scenarios.identify(state["terrain"])

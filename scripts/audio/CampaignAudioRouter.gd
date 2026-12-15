@@ -1,0 +1,49 @@
+extends Node
+# One scene-owned player for actual campaign chapters. This autoload only
+# routes scene entry; no polling, campaign state inspection or saved changes.
+const Director=preload("res://scripts/audio/AudioDirector.gd")
+const PREFIX: String="res://scenes/CampaignChapter"
+const SUFFIX: String=".tscn"
+const CHILD: StringName=&"CampaignAudioDirector"
+
+func _ready() -> void:
+    get_tree().node_added.connect(_on_node_added)
+    call_deferred("_initial_scene")
+
+static func chapter_number(path: String) -> int:
+    if not path.begins_with(PREFIX) or not path.ends_with(SUFFIX):
+        return 0
+    var number: String=path.substr(PREFIX.length(),path.length()-PREFIX.length()-SUFFIX.length())
+    if number.length()!=2 or not number.is_valid_int():
+        return 0
+    var id: int=number.to_int()
+    return id if id>=1 and id<=50 and number=="%02d"%id else 0
+
+func _initial_scene() -> void:
+    var scene: Node=get_tree().current_scene
+    if is_instance_valid(scene) and chapter_number(scene.scene_file_path)>0:
+        _attach(weakref(scene))
+
+func _on_node_added(node: Node) -> void:
+    if node.get_parent()!=get_tree().root or chapter_number(node.scene_file_path)==0:
+        return
+    call_deferred("_attach",weakref(node))
+
+func _attach(reference: WeakRef) -> void:
+    var scene: Node=reference.get_ref() as Node
+    if not is_instance_valid(scene) or not scene.is_inside_tree():
+        return
+    if get_tree().current_scene!=scene:
+        # Actual scene changes may assign current_scene after insertion.
+        # Retry once on the next frame; detached previews remain silent.
+        await get_tree().process_frame
+        scene=reference.get_ref() as Node
+    if not is_instance_valid(scene) or not scene.is_inside_tree() or get_tree().current_scene!=scene or chapter_number(scene.scene_file_path)==0:
+        return
+    if scene.has_node(NodePath(CHILD)):
+        return
+    var player:=Director.new()
+    player.name=CHILD
+    scene.add_child(player)
+    if not player.set_context("campaign"):
+        player.queue_free()

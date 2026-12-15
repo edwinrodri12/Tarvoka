@@ -510,7 +510,8 @@ func _play_a08_ai_move(record:Dictionary) -> void:
     if not _cells.has(origin) or not _cells.has(target):
         return
     var world:Vector3=Terrain.world_at(origin)+Vector3(0,Terrain.height_at(_cells,origin)+2.45,0)
-    actions.play_observed_move(str(record["id"]),origin,target,world,record["heading"])
+    if actions.play_observed_move(str(record["id"]),origin,target,world,record["heading"]):
+        _claim_action_audio(actions,str(record["id"]),"move","bomber")
 
 func _play_a08_ai_impacts(participants:Dictionary) -> void:
     if not is_instance_valid(_scene):
@@ -530,10 +531,12 @@ func _play_a08_ai_impacts(participants:Dictionary) -> void:
             if is_instance_valid(model):
                 primary=actions.play_observed_attack(str(id),model.position,heading,damaged)
                 if primary and record.get("attack_target") is Vector2i and record.get("target_anchor") is Dictionary:
-                    A08Payload.start(_scene,str(id),record["cell"],record["attack_target"],str(record.get("target_domain","")),
+                    var pulse: Node3D=A08Payload.start(_scene,str(id),record["cell"],record["attack_target"],str(record.get("target_domain","")),
                         Terrain.BomberActions.AI_COUNTER_ATTACK_TIME if damaged else Terrain.BomberActions.AI_ATTACK_TIME,record["target_anchor"])
+                    _claim_payload_audio(pulse,str(id))
         if damaged:
-            actions.queue_observed_impact(str(id),primary)
+            if actions.queue_observed_impact(str(id),primary):
+                _claim_target_audio(actions,str(id),"bomber")
 
 # M08 shares the established detailed-AI policy. No hidden actor or
 # uncommitted preview can start a presentation effect.
@@ -656,12 +659,53 @@ func _record_m03_ai_action(event:Dictionary)->void:
     var captured:Dictionary=CorvetteReceipts.capture(_scene,_state_snapshot,order,_viewing_side,Terrain.CELL,true)
     _m03_ai_receipt=CorvetteReceipts.seal(captured,event,_current_state())
 
+func _claim_action_audio(actions: Node, id: String, kind: String, role: String) -> void:
+    if not is_instance_valid(actions) or not actions.has_method("bind_confirmed_sfx") or not is_instance_valid(_live_board) or not _live_board.has_method("claim_native_sfx"):
+        return
+    var audio: Node=_live_board.call("claim_native_sfx",self,id,kind,role) as Node
+    if is_instance_valid(audio):
+        actions.call("bind_confirmed_sfx",audio,self)
+
+func _claim_target_audio(actions: Node, id: String, role: String) -> void:
+    if not is_instance_valid(actions) or not actions.has_method("bind_confirmed_hit_sfx") or not is_instance_valid(_live_board) or not _live_board.has_method("claim_native_hit"):
+        return
+    var claim: Dictionary=_live_board.call("claim_native_hit",self,id,role)
+    if not claim.is_empty():
+        actions.call("bind_confirmed_hit_sfx",id,claim["audio"],self,claim["cue"])
+
+func _claim_wreck_audio(actions: Node, model: Node3D, id: String, role: String) -> void:
+    if not is_instance_valid(model) or not is_instance_valid(actions) or not actions.has_method("bind_confirmed_wreck_sfx") or not is_instance_valid(_live_board) or not _live_board.has_method("claim_native_wreck"):
+        return
+    var audio: Node=_live_board.call("claim_native_wreck",self,id,role) as Node
+    if is_instance_valid(audio):
+        actions.call("bind_confirmed_wreck_sfx",model,audio,self)
+
+func _claim_m03_audio(actions: Node, id: String, kind: String, wreck: Node3D=null) -> void:
+    if kind=="wreck":
+        _claim_wreck_audio(actions,wreck,id,"corvette")
+        return
+    if kind=="hit":
+        _claim_target_audio(actions,id,"corvette")
+        return
+    if not is_instance_valid(_live_board) or not _live_board.has_method("claim_native_sfx"):
+        return
+    var audio: Node=_live_board.call("claim_native_sfx",self,id,kind,"corvette") as Node
+    if is_instance_valid(audio):
+        actions.call("bind_confirmed_sfx",id,kind,audio,self)
+
+func _claim_payload_audio(effect: Node3D, source: String) -> void:
+    if not is_instance_valid(effect) or not is_instance_valid(_live_board) or not _live_board.has_method("claim_native_sfx"):
+        return
+    var audio: Node=_live_board.call("claim_native_sfx",self,source,"attack","bomber",true) as Node
+    if is_instance_valid(audio):
+        effect.call("bind_confirmed_sfx",audio,self)
+
 func _play_m03_effects(effects:Dictionary)->void:
     var ids:Array[String]=[]
     for entry in effects.get("wrecks",[]):
         if entry.get("cell")==_selected_cell:
             ids.append(str(entry.get("id","")))
-    CorvetteReceipts.play(effects,_scene,_current_state(),Terrain.CELL)
+    CorvetteReceipts.play(effects,_scene,_current_state(),Terrain.CELL,_claim_m03_audio)
     if is_instance_valid(_scene) and is_instance_valid(_cursor):
         for id in ids:
             if _scene.has_node("EfectoHundimientoM03_"+id):
@@ -1148,7 +1192,12 @@ func engineer_index_receipt() -> Dictionary:
     return _engineer_index.receipt()
 
 func _exit_tree() -> void:
+    _release_live_sfx()
     _engineer_index.close()
+
+func _release_live_sfx() -> void:
+    if is_instance_valid(_live_board) and _live_board.has_method("release_sfx_3d_owner"):
+        _live_board.call("release_sfx_3d_owner",self)
 
 func _refresh_camera() -> void:
     if camera == null:
@@ -1216,7 +1265,7 @@ func _focus_for_selected(state: Dictionary, selected_id: String) -> Vector2i:
     return Vector2i(_dims.x/2,_dims.y/2)
 
 func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 0,
-        show_ranges: bool = true) -> bool:
+        show_ranges: bool = true, preserve_sfx_owner: bool = false) -> bool:
     # Reject invalid maps before modifying any displayed scene or pending order.
     var terrain: Variant = state.get("terrain",[])
     if not terrain is Array or not Rules.valid_terrain(terrain) or not state.get("units",[]) is Array:
@@ -1234,6 +1283,8 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     _viewing_side = viewer if viewer in [0,1] else 0
     var public_selection: String = _friendly_selection(state,selected_id,_viewing_side)
     # Standalone and browser tests remain read-only.
+    if not preserve_sfx_owner:
+        _release_live_sfx()
     _set_immersive_mode(false)
     _disconnect_a08_ai_events()
     _disconnect_m07_ai_events()
@@ -1348,9 +1399,11 @@ func open_from_board(board: Control, show_ranges: bool = true) -> bool:
     if not state is Dictionary:
         return false
     var viewer: int = 0 if bool(board.get("ai_enabled")) else int(state.get("faction",0))
-    if not open_from_state(state,str(board.get("selected_id")),viewer,show_ranges):
+    if not open_from_state(state,str(board.get("selected_id")),viewer,show_ranges,_live_board==board):
         return false
     _live_board = board
+    if board.has_method("set_sfx_3d_owner"):
+        board.call("set_sfx_3d_owner",self)
     CorvetteReceipts.ensure(_scene,Terrain.CELL)
     FrigateReceipts.ensure(_scene,Terrain.CELL)
     if board.has_signal("tactical_action_committed") and not board.is_connected("tactical_action_committed",_record_a08_ai_attack):
@@ -1636,8 +1689,13 @@ func _show_defeated_patrols(wrecks: Array[Node3D]) -> void:
             actions.name="M01_AccionesBatalla"
             _scene.add_child(actions)
     for wreck in wrecks:
-        if is_instance_valid(wreck) and (actions==null or not bool(actions.call("play_wreck",wreck))):
+        if not is_instance_valid(wreck):
+            continue
+        var id: String=str(wreck.name).trim_prefix("Unidad3D_")
+        if actions==null or not bool(actions.call("play_wreck",wreck)):
             wreck.free()
+        else:
+            _claim_wreck_audio(actions,wreck,id,"patrol")
 
 func _resume_patrol_wrecks(carried: Array[Dictionary]) -> void:
     if carried.is_empty():
@@ -1652,9 +1710,13 @@ func _resume_patrol_wrecks(carried: Array[Dictionary]) -> void:
     for entry in carried:
         var reference: Variant=entry.get("model")
         if not is_instance_valid(reference):
+            if entry.has("sfx_wreck"):
+                entry["sfx_wreck"].cancel()
             continue
         var wreck: Node3D=reference as Node3D
         if wreck!=null and (actions==null or not bool(actions.call("resume_wreck",entry))):
+            if entry.has("sfx_wreck"):
+                entry["sfx_wreck"].cancel()
             wreck.free()
 
 # Extract only participant losses from the authoritative before/after
@@ -1766,6 +1828,8 @@ func _adopt_m07_wrecks(entries: Array) -> void:
             if wreck.get_parent()==null:
                 wreck.free()
             continue
+        if float(entry.get("elapsed",0.0))==0.0:
+            _claim_wreck_audio(actions,wreck,str(entry.get("unit_id","")),"landing_ship")
         # The yellow ring is a cell-inspection cursor, not part of the ship.
         # Avoid suggesting a selectable actor at a newly defeated position.
         # An explicit subsequent inspect_cell() restores normal inspection.
@@ -1784,13 +1848,17 @@ func _play_m07_results(captured: Dictionary, effects: Dictionary) -> void:
             if not unit is Dictionary or str(unit.get("id",""))!=str(move["id"]):
                 continue
             if str(unit.get("role",""))=="landing_ship" and int(unit.get("hp",0))>0 and int(unit.get("faction",-1))==int(move["faction"]) and unit.get("pos")==move["target"]:
+                var accepted: bool=false
                 if bool(move.get("observed_ai",false)):
-                    actions.play_observed_move(str(move["id"]),move["origin"],move["world"])
+                    accepted=actions.play_observed_move(str(move["id"]),move["origin"],move["world"])
                 else:
-                    actions.play_move(str(move["id"]),move["origin"],move["world"])
+                    accepted=actions.play_move(str(move["id"]),move["origin"],move["world"])
+                if accepted:
+                    _claim_action_audio(actions,str(move["id"]),"move","landing_ship")
             break
     for hit in effects.get("hits",[]):
-        actions.play_hit(str(hit["id"]),str(hit["kind"]))
+        if actions.play_hit(str(hit["id"]),str(hit["kind"])):
+            _claim_target_audio(actions,str(hit["id"]),"landing_ship")
 
 # Only confirmed public M02 participants are handed to this visual controller.
 func _play_m02_effects(effects: Dictionary) -> void:
@@ -1804,10 +1872,28 @@ func _play_m02_effects(effects: Dictionary) -> void:
             _scene.add_child(actions)
     if actions!=null:
         for action in effects.get("actions",[]):
-            actions.call("play",action)
+            if not bool(actions.call("play",action)):
+                continue
+            var id: String=str(action.get("id",""))
+            var kind: String=str(action.get("kind",""))
+            if kind=="impact":
+                _claim_target_audio(actions,id,"missile_boat")
+            elif bool(action.get("counter",false)):
+                if _live_board.has_method("claim_native_counter_sfx"):
+                    var counter_audio: Node=_live_board.call("claim_native_counter_sfx",self,id,"missile_boat") as Node
+                    if is_instance_valid(counter_audio):
+                        actions.call("bind_confirmed_sfx",id,kind,counter_audio,self)
+            elif _live_board.has_method("claim_native_sfx"):
+                var audio: Node=_live_board.call("claim_native_sfx",self,id,kind,"missile_boat") as Node
+                if is_instance_valid(audio):
+                    actions.call("bind_confirmed_sfx",id,kind,audio,self)
     for entry in effects.get("wrecks",[]):
         var actor: Variant=entry.get("actor")
-        if is_instance_valid(actor) and (actions==null or not bool(actions.call("play_wreck",entry))):
+        if not is_instance_valid(actor):
+            continue
+        if actions!=null and bool(actions.call("play_wreck",entry)):
+            _claim_wreck_audio(actions,actor,str(entry.get("unit_id","")),"missile_boat")
+        else:
             actor.free()
 
 # Only confirmed public M06 participants are handed to this visual controller.
@@ -2129,22 +2215,30 @@ func _confirm_3d_order() -> void:
                     var target: Vector2i=visual["target"]
                     var start_at: Vector3=visual["from_world"]
                     if str(visual["role"])=="patrol":
-                        actions.call("play",str(visual["unit_id"]),
-                            str(visual["kind"]),start_at,target-origin,bool(visual["patrol_translate"]))
+                        var accepted: bool=bool(actions.call("play",str(visual["unit_id"]),
+                            str(visual["kind"]),start_at,target-origin,bool(visual["patrol_translate"])))
+                        if accepted:
+                            _claim_action_audio(actions,str(visual["unit_id"]),str(visual["kind"]),"patrol")
                     elif str(visual["role"])=="bomber":
                         var played:bool=bool(actions.call("play",str(visual["unit_id"]),
                             str(visual["kind"]),start_at,target-origin))
+                        if played and str(visual["kind"])=="move":
+                            _claim_action_audio(actions,str(visual["unit_id"]),"move","bomber")
                         if played and not player_payload.is_empty():
-                            A08Payload.start(_scene,player_payload["source"],player_payload["origin"],player_payload["target"],player_payload["domain"],1.10,player_payload["target_anchor"],_viewing_side,_viewing_side)
+                            var pulse: Node3D=A08Payload.start(_scene,player_payload["source"],player_payload["origin"],player_payload["target"],player_payload["domain"],1.10,player_payload["target_anchor"],_viewing_side,_viewing_side)
+                            _claim_payload_audio(pulse,str(player_payload["source"]))
                     else:
-                        actions.call("play",str(visual["unit_id"]),
-                            str(visual["kind"]),start_at,target-origin)
+                        var accepted: bool=bool(actions.call("play",str(visual["unit_id"]),
+                            str(visual["kind"]),start_at,target-origin))
+                        if accepted:
+                            _claim_action_audio(actions,str(visual["unit_id"]),str(visual["kind"]),str(visual["role"]))
                 break
         if _scene!=null and not patrol_hits.is_empty():
             var patrol_controller: Node=_scene.get_node_or_null("M01_AccionesBatalla")
             if patrol_controller!=null:
                 for hit in patrol_hits:
-                    patrol_controller.call("play_hit",str(hit["id"]),float(hit["delay"]))
+                    if bool(patrol_controller.call("play_hit",str(hit["id"]),float(hit["delay"]))):
+                        _claim_target_audio(patrol_controller,str(hit["id"]),"patrol")
         if not a08_pre_hp.is_empty() and _scene!=null:
             var bomber_actions: Node=_scene.get_node_or_null("A08_AccionesBatalla")
             if bomber_actions!=null:
@@ -2154,7 +2248,8 @@ func _confirm_3d_order() -> void:
                     var id: String=str(unit.get("id",""))
                     var hp: int=int(unit.get("hp",0))
                     if a08_pre_hp.has(id) and hp>0 and hp<int(a08_pre_hp[id]):
-                        bomber_actions.call("queue_impact",id,0.22)
+                        if bool(bomber_actions.call("queue_impact",id,0.22)):
+                            _claim_target_audio(bomber_actions,id,"bomber")
         if not a07_pre_hp.is_empty() and _scene!=null:
             var fighter_actions: Node=_scene.get_node_or_null("A07_AccionesBatalla")
             if fighter_actions!=null:
@@ -2169,7 +2264,8 @@ func _confirm_3d_order() -> void:
                     if hp>0 and loss>0:
                         # The controller checks the rebuilt public model.
                         # A severity threshold controls visual intensity ONLY.
-                        fighter_actions.call("queue_impact",id,loss>=4,0.25)
+                        if bool(fighter_actions.call("queue_impact",id,loss>=4,0.25)):
+                            _claim_target_audio(fighter_actions,id,"fighter")
     else:
         _order_note.text = "Orden no ejecutada: el estado cambió o dejó de ser válida."
 
@@ -2195,7 +2291,7 @@ func _take_a07_confirmed_wrecks(public_models: Dictionary,pre_hp: Dictionary) ->
         var origin: Vector3=Terrain.world_at(cell)+Vector3(0,
             Terrain.height_at(_cells,cell)+2.45,0)
         _scene.remove_child(aircraft)
-        wrecks.append({"model":aircraft,"cell":cell,"origin":origin})
+        wrecks.append({"model":aircraft,"cell":cell,"origin":origin,"unit_id":id})
     return wrecks
 
 func _adopt_a07_public_wrecks(wrecks: Array[Dictionary]) -> void:
@@ -2217,6 +2313,8 @@ func _adopt_a07_public_wrecks(wrecks: Array[Dictionary]) -> void:
         var ground_y: float=Terrain.height_at(_cells,cell)+0.23
         if not bool(driver.call("adopt",aircraft,record["origin"],ground_y,0.25)):
             aircraft.free()
+        else:
+            _claim_wreck_audio(driver,aircraft,str(record.get("unit_id","")),"fighter")
     if driver!=null and int(driver.call("count"))==0:
         driver.queue_free()
 
@@ -2255,6 +2353,8 @@ func _carry_a08_refresh_wrecks(current:Dictionary) -> Array[Dictionary]:
         if A08Continuity.can_carry(record,_state_snapshot,current,_viewing_side,viewer):
             carried.append(record)
         else:
+            if record.has("sfx_wreck"):
+                record["sfx_wreck"].cancel()
             var actor:=record.get("model") as Node3D
             if is_instance_valid(actor) and actor.get_parent()==null:
                 actor.free()
@@ -2271,6 +2371,8 @@ func _adopt_a08_public_wrecks(wrecks: Array[Dictionary]) -> void:
     for record in wrecks:
         var aircraft:=record.get("model") as Node3D
         if not is_instance_valid(aircraft) or aircraft.get_parent()!=null:
+            if record.has("sfx_wreck"):
+                record["sfx_wreck"].cancel()
             continue
         var cell:Vector2i=record.get("cell",Vector2i(-1,-1))
         var first_adoption:bool=not bool(record.get("a08_adopted_once",false))
@@ -2278,6 +2380,8 @@ func _adopt_a08_public_wrecks(wrecks: Array[Dictionary]) -> void:
         # first adoption. This marker is only in the detached visual receipt.
         record["a08_adopted_once"]=true
         if not is_instance_valid(_scene) or not is_instance_valid(_live_board) or not _cells.has(cell) or not bool(_cells[cell].get("visible",false)) or not A08Continuity.can_carry(record,_state_snapshot,_current_state(),_viewing_side,_viewing_side):
+            if record.has("sfx_wreck"):
+                record["sfx_wreck"].cancel()
             aircraft.free()
             continue
         if driver==null:
@@ -2285,8 +2389,12 @@ func _adopt_a08_public_wrecks(wrecks: Array[Dictionary]) -> void:
             driver.name="A08_CrashEffects"
             _scene.add_child(driver)
         if not driver.adopt(record,Terrain.height_at(_cells,cell)+0.23):
+            if record.has("sfx_wreck"):
+                record["sfx_wreck"].cancel()
             aircraft.free()
             continue
+        if first_adoption:
+            _claim_wreck_audio(driver,aircraft,str(record.get("unit_id","")),"bomber")
         if first_adoption and cell==_selected_cell and is_instance_valid(_cursor):
             _cursor.hide()
     if driver!=null and driver.count()==0:
@@ -2341,8 +2449,11 @@ func _resume_m02_wrecks(entries: Array[Dictionary]) -> void:
             _scene.add_child(actions)
     for entry in entries:
         var actor: Variant=entry.get("actor")
-        if is_instance_valid(actor) and (actions==null or not bool(actions.call("resume_wreck",entry))):
-            actor.free()
+        if not is_instance_valid(actor) or actions==null or not bool(actions.call("resume_wreck",entry)):
+            if entry.has("sfx"):
+                entry["sfx"].cancel()
+            if is_instance_valid(actor):
+                actor.free()
 
 func _resume_m06_wrecks(entries: Array[Dictionary]) -> void:
     if entries.is_empty():
@@ -2713,6 +2824,7 @@ func _on_viewport_input(event: InputEvent) -> void:
         accept_event()
 
 func close_view(restore_map_focus: bool = true) -> void:
+    _release_live_sfx()
     _engineer_index.close()
     _disconnect_a08_ai_events()
     _disconnect_m07_ai_events()
