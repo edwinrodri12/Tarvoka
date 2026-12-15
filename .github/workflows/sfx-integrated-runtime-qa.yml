@@ -28,14 +28,14 @@ jobs:
           python3 - <<'PY'
           import json
           from pathlib import Path
-          expected = {"schema":1,"status":"ready","source_commit":"72ca9dcc7736f873743138836a974fcb5a55845b","source_tree":"305217cb1713295e217c1d0d283f057322e9016f"}
+          expected = {"schema":1,"status":"ready","source_commit":"320a8beb6497d1d0681464f1e92d898e794ca316","source_tree":"555a07489e4d642148fbbae87fe01f80f86bace9"}
           actual = json.loads(Path("qa/sfx-integrated-native-launch.json").read_text())
           if type(actual.get("schema")) is not int or actual != expected:
               raise SystemExit("Native QA launch receipt invalid or stale")
           PY
       - uses: actions/checkout@v4
         with:
-          ref: 72ca9dcc7736f873743138836a974fcb5a55845b
+          ref: 320a8beb6497d1d0681464f1e92d898e794ca316
           fetch-depth: 0
           sparse-checkout: ''
           persist-credentials: false
@@ -45,8 +45,8 @@ jobs:
           mkdir -p evidence
           git rev-parse HEAD > evidence/source-commit.txt
           git rev-parse HEAD^{tree} > evidence/source-tree.txt
-          test "$(cat evidence/source-commit.txt)" = "72ca9dcc7736f873743138836a974fcb5a55845b"
-          test "$(cat evidence/source-tree.txt)" = "305217cb1713295e217c1d0d283f057322e9016f"
+          test "$(cat evidence/source-commit.txt)" = "320a8beb6497d1d0681464f1e92d898e794ca316"
+          test "$(cat evidence/source-tree.txt)" = "555a07489e4d642148fbbae87fe01f80f86bace9"
           git merge-base --is-ancestor b24c4c41435103534de470ebf3cb578387591f3c HEAD
           git merge-base --is-ancestor de536492e7fe073f1568b8cc13bfec5853cecf6e HEAD
           git diff --exit-code b24c4c41435103534de470ebf3cb578387591f3c -- scripts/ui/A03LoiteringArtV1.gd scripts/ui/A03InspectionPlaybackV1.gd tests/test_a03_*.gd
@@ -130,6 +130,7 @@ jobs:
           native test_sfx_master_bus_order 'Master bus order: legacy=false checks=[1-9][0-9]* failures=0' display
           native test_m08_studio_controls_v1 'PASS M08 studio controls:' display
           native test_sfx_m08_preview 'M08 preview SFX: checks=53 failures=0' display
+          grep -Fx 'M08 unavailable preview: 9 checks, zero failures' evidence/test_sfx_m08_preview.log || failed=1
           native test_m08_confirmed_motion_v1 'PASS M08 confirmed motion:' display
           native test_m08_live_map_v1 'PASS M08 live map:' display
           native test_sfx_m08_tactical_move 'M08 tactical SFX: checks=[1-9][0-9]* failures=0' display
@@ -198,6 +199,7 @@ jobs:
           grep -Fx 'SFX stream retirement: explicit stop, reuse, child exit, natural completion' evidence/test_sfx_isolated_core.log || failed=1
           grep -Fx 'SFX transferred voice isolation: stale handles, weather, completion and owner deletion' evidence/test_sfx_isolated_core.log || failed=1
           grep -Fx 'SFX local disable retirement: 12 checks, no stale audio' evidence/test_sfx_isolated_core.log || failed=1
+          grep -Fx 'SFX unavailable scope admission: 17 checks, no stale marker' evidence/test_sfx_isolated_core.log || failed=1
           native test_sfx_mix_headroom 'SFX headroom: failures=0' display "$P"
           python3 tools/audit_sfx_baked_pcm.py --wavs "$P/qa_sfx_wavs" --manifest "$P/assets/generated/sfx_pcm_v32/manifest.json" --reference docs/sfx_pcm_v32_reference.json --output "$P/receipts/pcm-identity.json" || failed=1
           python3 tools/audit_sfx_mix_headroom.py "$P/receipts" --require-headroom || failed=1
