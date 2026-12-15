@@ -6,6 +6,8 @@ class_name TarvokaInfantryGuardShoulderReview
 const Grip=preload("res://scripts/ui/InfantryGuardGripReview.gd")
 const FLAG: String="tarvoka_guard_curved_shoulder_review"
 const CENTER:=Vector2(-0.17,-0.025)
+const PROFILE_WIDTH:float=.94
+const FACE_OFFSET:float=.022
 const OUTLINE: Array[Vector2]=[
     Vector2(0.125,-0.065),Vector2(0.125,0.065),Vector2(0.085,0.105),
     Vector2(-0.085,0.105),Vector2(-0.125,0.065),Vector2(-0.125,-0.065),
@@ -36,15 +38,23 @@ static func _triangle(st: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,outward: 
         st.add_vertex(b)
         st.add_vertex(c)
 
-static func _shell(sleeve: MeshInstance3D,side: int)->ArrayMesh:
+# Keep the shell closed and embedded, not a decal or floating badge.
+# The reduced width follows the sleeve more closely, allowing a lower face
+# without letting the underlying curved fabric penetrate its front.
+# Explicit legacy parameters are used only for the comparison fixture.
+static func _shell(sleeve: MeshInstance3D,side: int,width_scale:float=PROFILE_WIDTH,face_offset:float=FACE_OFFSET)->ArrayMesh:
+    if not is_instance_valid(sleeve) or sleeve.mesh==null or side not in [-1,1] or not is_finite(width_scale) or not is_finite(face_offset) or width_scale<.90 or width_scale>1.0 or face_offset<=.014 or face_offset>.031:return null
     var back:=PackedVector3Array()
     var front:=PackedVector3Array()
     var bevel:=PackedVector3Array()
-    for q in OUTLINE:
+    var contour:Array[Vector2]=[]
+    for point in OUTLINE:
+        var q:=Vector2(point.x,point.y*width_scale)
+        contour.append(q)
         back.append(_point(sleeve,CENTER+q,side,-0.007))
         bevel.append(_point(sleeve,CENTER+q,side,0.014))
-        front.append(_point(sleeve,CENTER+q*0.83,side,0.031))
-    var front_center: Vector3=_point(sleeve,CENTER,side,0.031)
+        front.append(_point(sleeve,CENTER+q*0.83,side,face_offset))
+    var front_center: Vector3=_point(sleeve,CENTER,side,face_offset)
     var back_center: Vector3=_point(sleeve,CENTER,side,-0.007)
     for point in back+bevel+front+PackedVector3Array([front_center,back_center]):
         if not point.is_finite():
@@ -54,7 +64,7 @@ static func _shell(sleeve: MeshInstance3D,side: int)->ArrayMesh:
     # Deliberate bevel strip, smooth curved front follows the actual sleeve.
     for i in range(OUTLINE.size()):
         var j: int=(i+1)%OUTLINE.size()
-        var radial:=Vector3(0,OUTLINE[i].x+OUTLINE[j].x,OUTLINE[i].y+OUTLINE[j].y).normalized()
+        var radial:=Vector3(0,contour[i].x+contour[j].x,contour[i].y+contour[j].y).normalized()
         _triangle(st,back_center,back[i],back[j],Vector3(-side,0,0))
         _triangle(st,back[i],bevel[i],bevel[j],radial)
         _triangle(st,back[i],bevel[j],back[j],radial)
