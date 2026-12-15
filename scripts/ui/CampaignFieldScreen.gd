@@ -34,6 +34,8 @@ var pass_turn: Button
 var restart: Button
 var choices: HBoxContainer
 var restart_dialog: ConfirmationDialog
+var recovery_dialog: ConfirmationDialog
+var _recovery_pending := false
 
 func _ready() -> void:
     theme = Chrome.create_theme()
@@ -119,11 +121,16 @@ func _ready() -> void:
     restart_dialog.dialog_text = "Se reemplazará el checkpoint de esta misión."
     restart_dialog.confirmed.connect(_restart)
     add_child(restart_dialog)
+    recovery_dialog = ConfirmationDialog.new()
+    recovery_dialog.title = "Guardado no recuperable"
+    recovery_dialog.dialog_text = "No se encontró una copia válida de esta misión. Iniciar otra sustituirá el checkpoint actual. Los capítulos completados se conservan."
+    recovery_dialog.ok_button_text = "INICIAR DE NUEVO"
+    recovery_dialog.cancel_button_text = "CANCELAR"
+    recovery_dialog.confirmed.connect(_replace_unreadable_checkpoint)
+    recovery_dialog.canceled.connect(_cancel_recovery)
+    add_child(recovery_dialog)
     report = store.load_report(checkpoint_path)
-    if not report["state"].is_empty():
-        begin.text = "REANUDAR MISIÓN" if report["state"]["status"] == "active" else "REVISAR MISIÓN"
-    if report["recovered"]:
-        notice.text = "Hay una copia anterior recuperable."
+    _present_checkpoint()
     _refresh()
 
 func _label(parent: Node, value: String, font_size: int) -> Label:
@@ -159,10 +166,39 @@ func _allowed() -> bool:
 func _archive() -> bool:
     return false
 
+# A preview is not authority for a future load. Never overwrite a newly
+# valid checkpoint or silently replace an unreadable one from this screen.
+func _present_checkpoint() -> void:
+    if not report["state"].is_empty():
+        begin.text = "REANUDAR MISIÓN" if report["state"]["status"] == "active" else "REVISAR MISIÓN"
+        notice.text = "Hay una copia anterior recuperable." if report["recovered"] else "Guardado disponible. No se modifica hasta confirmar una orden."
+    elif report.get("exists",false):
+        begin.text = "INICIAR DE NUEVO"
+        notice.text = "No se encontró una copia válida. El guardado existente no se ha reemplazado."
+    else:
+        begin.text = "INICIAR MISIÓN"
+        notice.text = ""
+
+func _checkpoint_unchanged() -> bool:
+    var current: Dictionary = store.load_report(checkpoint_path)
+    if current == report:
+        return true
+    report = current
+    _present_checkpoint()
+    notice.text = "El guardado cambió. Revisa la opción disponible antes de continuar.\n"+notice.text
+    _refresh()
+    return false
+
 func _begin() -> void:
-    if not mission.is_empty() or not _allowed():
+    if not mission.is_empty() or not _allowed() or _recovery_pending:
+        return
+    if not _checkpoint_unchanged():
         return
     if report["state"].is_empty():
+        if report.get("exists",false):
+            _recovery_pending = true
+            recovery_dialog.popup_centered()
+            return
         _restart()
     else:
         mission = report["state"]
@@ -170,10 +206,33 @@ func _begin() -> void:
         _preserve_award()
         _refresh()
 
+func _cancel_recovery() -> void:
+    if not _recovery_pending:
+        return
+    _recovery_pending = false
+    notice.text = "Inicio cancelado. El guardado no se ha modificado."
+
+func _replace_unreadable_checkpoint() -> void:
+    if not _recovery_pending:
+        return
+    _recovery_pending = false
+    if not mission.is_empty() or not _allowed() or not _checkpoint_unchanged():
+        return
+    if report["state"].is_empty() and report.get("exists",false):
+        _start_new_mission()
+
 func _confirm_restart() -> void:
     restart_dialog.popup_centered()
 
 func _restart() -> void:
+    if mission.is_empty():
+        if not _allowed() or not _checkpoint_unchanged():
+            return
+        if not report["state"].is_empty() or report.get("exists",false):
+            return
+    _start_new_mission()
+
+func _start_new_mission() -> void:
     if not _preserve_award():
         return
     var fresh: Dictionary = briefing["setup"].call() if briefing.has("setup") else mission_rules.start()
@@ -181,6 +240,7 @@ func _restart() -> void:
         notice.text = "No se pudo guardar el inicio. Inténtalo de nuevo."
         return
     mission = fresh
+    _recovery_pending = false
     radio_history.reset()
     selected = ""
     notice.text = ""
