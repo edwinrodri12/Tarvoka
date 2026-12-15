@@ -1,0 +1,125 @@
+name: TARVOKA 3D API36 pending-order calibration only
+on:
+  push:
+    branches: [qa/audit-converged-3d-runtime-20261215]
+    paths: [qa/launch-a03-converged-3d-runtime-calibration.json]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: audit-converged-3d-runtime-calibration
+  cancel-in-progress: false
+jobs:
+  calibration:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify exact harness and offline tests
+        run: |
+          set -euo pipefail
+          source=2a27220372c6179440998218b7fa7d70320261d0
+          tree=720a5aecc26d78d54f8d46a33b30783e8f7b4ccb
+          test "$(git rev-parse "$source^{tree}")" = "$tree"
+          test "$(git diff --name-only "$source" HEAD | sort)" = "$(printf '%s\n' .github/workflows/audit-a03-converged-3d-runtime-calibration.yml qa/launch-a03-converged-3d-runtime-calibration.json tools/qa/run_3d_runtime_calibration.sh | sort)"
+          test "$(git hash-object tools/qa/admit_3d_api36_runtime.py)" = 3121537a61a68e3c51aeea081432868814329c16
+          test "$(git hash-object tools/qa/test_admit_3d_api36_runtime.py)" = fd7845ec9526e4b92980a68a3f74c0960e48bed6
+          test "$(git hash-object tools/qa/collect_android_3d_calibration.py)" = f29adab573a8adf662f63fe8e33e38cd681e67c5
+          test "$(git hash-object tools/qa/test_collect_android_3d_calibration.py)" = 58967d9be8f446c2cb7b94cdd1b151628652e841
+          test "$(git hash-object tools/qa/audit_3d_runtime_calibration.py)" = 574c5ff397d32bba87fa2b952641e041bd46b5fa
+          test "$(git hash-object tools/qa/test_audit_3d_runtime_calibration.py)" = bd74e7316a4f0617dfe8d3115c35953473768f76
+          test "$(git hash-object tools/qa/run_3d_runtime_calibration.sh)" = 8bc45264794c8cbc9bed11095a4afb56fbf8ef45
+          python3 -m pip install Pillow==11.3.0
+          bash -n tools/qa/run_3d_runtime_calibration.sh
+          (cd tools/qa && python3 -m unittest test_admit_3d_api36_runtime test_collect_android_3d_calibration test_audit_3d_runtime_calibration)
+          (cd tools/qa && python3 -O -m unittest test_admit_3d_api36_runtime test_collect_android_3d_calibration test_audit_3d_runtime_calibration)
+          git worktree add --detach "$RUNNER_TEMP/legacy-harness" 444ce076acd88b087918b6bdac55a3108fcba1e6
+          test "$(git -C "$RUNNER_TEMP/legacy-harness" rev-parse HEAD)" = 444ce076acd88b087918b6bdac55a3108fcba1e6
+          test -z "$(git -C "$RUNNER_TEMP/legacy-harness" status --porcelain --untracked-files=all)"
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+      - name: Authenticate immutable build artifact and admit archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/converged-runtime"
+          python3 - <<'PY'
+          import json,os,subprocess,sys
+          from pathlib import Path
+          sys.path.insert(0,'tools/qa')
+          import admit_3d_api36_runtime as a
+          def need(ok,message):
+              if not ok: raise SystemExit(message)
+          def gh(path):
+              return json.loads(subprocess.check_output(['gh','api','repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/'+path]))
+          d=Path(os.environ['RUNNER_TEMP'])/'converged-runtime'
+          m=a.unique_json(Path('qa/launch-a03-converged-3d-runtime-calibration.json').read_bytes())
+          need(set(m)=={'schema','source_commit','source_tree','build_run','build_harness','build_artifact','archive_sha256','archive_size'},'Wrong runtime launch marker')
+          need(type(m['schema']) is int and m['schema']==1 and m['source_commit']==a.SOURCE and m['source_tree']==a.TREE,'Wrong runtime source')
+          need(a.digest(m['build_harness'],40) and a.digest(m['archive_sha256']) and all(type(m[k]) is int and m[k]>0 for k in ('build_run','build_artifact','archive_size')) and m['archive_size']<=a.LIMIT,'Wrong marker identity')
+          head=m['build_harness'];run=m['build_run'];artifact=m['build_artifact']
+          base='ef4d968d3c98e361ca5485a92689fc64b3769ac1'
+          subprocess.check_call(['git','merge-base','--is-ancestor',base,head])
+          marker='qa/launch-a03-converged-3d-api36-build.json'
+          need(subprocess.check_output(['git','diff','--name-only',base,head],text=True).splitlines()==[marker],'Unexpected build harness delta')
+          expected={'schema':1,'source_commit':a.SOURCE,'source_tree':a.TREE,'native_run':a.NATIVE_RUN,'native_harness':a.NATIVE_HEAD,'atlas_run':a.ATLAS_RUN}
+          need(a.unique_json(subprocess.check_output(['git','show',head+':'+marker]))==expected,'Wrong build launch marker')
+          r=gh('runs/'+str(run))
+          need(r['id']==run and r['head_sha']==head and r['head_branch']=='qa/audit-converged-3d-api36-build-20261215' and r['name']=='TARVOKA converged 3D API36 immutable build QA' and r['repository']['full_name'].lower()=='edwinrodri12/tarvoka' and r['event']=='push' and r['status']=='completed' and r['conclusion']=='success','Build not approved')
+          j=gh(f'runs/{run}/jobs?filter=latest&per_page=100')
+          need(j['total_count']==len(j['jobs'])==1,'Wrong build job roster')
+          job=j['jobs'][0]
+          need(job['name']=='build' and job['run_id']==run and job['head_sha']==head and job['run_attempt']==r['run_attempt'] and job['status']=='completed' and job['conclusion']=='success','Wrong successful build job')
+          rows=gh(f'runs/{run}/artifacts?per_page=100')
+          need(rows['total_count']==len(rows['artifacts']),'Incomplete build artifact inventory')
+          found=[x for x in rows['artifacts'] if x['name']=='a03-converged-3d-api36-immutable-apk']
+          need(len(found)==1,'Missing immutable build artifact')
+          x=found[0]
+          need(x['id']==artifact and x['expired'] is False and x['workflow_run']['id']==run and x['workflow_run']['head_sha']==head and x['workflow_run']['repository_id']==r['repository']['id'],'Wrong build artifact provenance')
+          need(x['digest']=='sha256:'+m['archive_sha256'] and x['size_in_bytes']==m['archive_size'],'Wrong authenticated archive identity')
+          with (d/'build.zip').open('xb') as f:
+              subprocess.check_call(['gh','api','repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/artifacts/'+str(artifact)+'/zip'],stdout=f)
+          result=a.admit(d/'build.zip',archive_sha256=m['archive_sha256'],archive_size=m['archive_size'],build_harness=head)
+          (d/'runtime-input.json').write_text(json.dumps(dict(m,build_job=job['id'],build_attempt=r['run_attempt']),indent=2,sort_keys=True)+'\n')
+          (d/'admission.json').write_text(json.dumps(result,indent=2,sort_keys=True)+'\n')
+          PY
+      - name: Collect actual emulator calibration without 2D visual acceptance
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          cores: 2
+          ram-size: 4096M
+          heap-size: 512M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash "$GITHUB_WORKSPACE/tools/qa/run_3d_runtime_calibration.sh" collect "$RUNNER_TEMP/converged-runtime" "$RUNNER_TEMP/legacy-harness"
+      - name: Independently replay calibration evidence only
+        run: |
+          set -euo pipefail
+          bash tools/qa/run_3d_runtime_calibration.sh replay "$RUNNER_TEMP/converged-runtime" "$RUNNER_TEMP/legacy-harness"
+          python3 - "$RUNNER_TEMP/converged-runtime/calibration-replay.json" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1]))
+          if r['status']!='CALIBRATION_REPLAYED_NOT_CERTIFIED' or len(r['actions'])!=14 or any(r[k] is not False for k in ('runtime_approved','visual_approved','physical_device_approved','production_approved')):
+              raise SystemExit('Calibration scope mismatch')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a03-converged-3d-api36-calibration-evidence-not-certified
+          path: |
+            ${{ runner.temp }}/converged-runtime/runtime-input.json
+            ${{ runner.temp }}/converged-runtime/admission.json
+            ${{ runner.temp }}/converged-runtime/android/
+            ${{ runner.temp }}/converged-runtime/device/
+            ${{ runner.temp }}/converged-runtime/calibration-replay.json
+          if-no-files-found: warn
+          retention-days: 14
