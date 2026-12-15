@@ -165,5 +165,23 @@ function audit(source){
  }
  return {smoke:{direction_samples:sampleCount,seam_samples:91,min_radius:minRadius,max_radius:maxRadius,min_outward_dot:minOutward,max_normal_tangent_error:maxOrthogonalityError,min_tone:minTone,max_tone:maxTone,shared_materials:4,fx_nodes_per_actor:4},finish:{atlas_dimensions:[128,128],maps:4,glyph_pixels:glyphPixels,min_glyph_projection_margin:minGlyphMargin,damage_transitions:damageSamples,min_damage_rgb_distance:minColorDistance,blends:blend},budgets,checked_closed_parts:budgets.reduce((s,b)=>s+b.parts,0),tip_samples:201,min_trim_overlap:minSeat,min_trim_relief:minRaised,dorsal_samples:201,min_dorsal_overlap:dorsalSeat,min_dorsal_relief:dorsalRelief,smooth_normal_samples:normalSamples,min_smooth_normal_dot:minNormalDot,scope:'source reconstruction only'};
 }
-if(require.main===module){const fs=require('node:fs'),path=require('node:path');const source=fs.readFileSync(path.resolve(__dirname,'../scripts/ui/A03LoiteringArtV1.gd'),'utf8');console.log(JSON.stringify(audit(source),null,2));}
-module.exports={audit};
+function smokeSelfTest(source){
+ const cases=[
+   ['radial bound','var radial:float=1.0+0.09*wave+0.18*lobe','var radial:float=1.0+0.90*wave+0.18*lobe'],
+   ['surface normals','normals[i]=(unit-tangent/radial).normalized()','normals[i]=unit'],
+   ['material cache','_effect_materials[kind]=mat','_effect_materials["other"]=mat'],
+   ['tactical geometry','created.rings=4 if lod==13 else 3','created.rings=4 if lod==13 else 8'],
+   ['shadow budget','puff.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF','puff.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_ON']
+ ];
+ const rejected=[];
+ for(const [name,from,to] of cases){
+   if(!source.includes(from))throw Error('Missing fixture '+name);
+   let denied=false;
+   try{audit(source.replace(from,to));}catch(e){denied=true;}
+   if(!denied)throw Error('Accepted faulty source '+name);
+   rejected.push(name);
+ }
+ return rejected;
+}
+if(require.main===module){const fs=require('node:fs'),path=require('node:path');const source=fs.readFileSync(path.resolve(__dirname,'../scripts/ui/A03LoiteringArtV1.gd'),'utf8');console.log(JSON.stringify({...audit(source),rejected_smoke_mutations:smokeSelfTest(source)},null,2));}
+module.exports={audit,smokeSelfTest};
