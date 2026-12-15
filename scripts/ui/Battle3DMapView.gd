@@ -2813,6 +2813,17 @@ func _on_viewport_input(event: InputEvent) -> void:
         # A system-canceled touch retires its finger without authorizing a
         # tactical order, even if its last position matches the press.
         if event.pressed and not event.canceled:
+            # Real touch takes ownership from any interrupted mouse press.
+            _mouse_down = false
+            _mouse_dragged = false
+            if _touch_points.has(event.index):
+                # A repeated press must not reset the origin or undo a drag.
+                _touch_suppressed = true
+                accept_event()
+                return
+            if _touch_points.is_empty() and not Rect2(Vector2.ZERO,holder.size).has_point(event.position):
+                accept_event()
+                return
             _touch_points[event.index] = event.position
             if _touch_points.size() == 1:
                 _touch_origin = event.position
@@ -2856,13 +2867,20 @@ func _on_viewport_input(event: InputEvent) -> void:
             accept_event()
             return
         if event.button_index == MOUSE_BUTTON_LEFT:
-            if event.pressed:
+            if event.pressed and not event.canceled:
+                if _mouse_down:
+                    _mouse_dragged = true
+                    accept_event()
+                    return
+                if not Rect2(Vector2.ZERO,holder.size).has_point(event.position):
+                    accept_event()
+                    return
                 _mouse_down = true
                 _mouse_start = event.position
                 _mouse_last = event.position
                 _mouse_dragged = false
             elif _mouse_down:
-                if not _mouse_dragged and \
+                if not event.canceled and not _mouse_dragged and \
                         _mouse_start.distance_to(event.position) <= GESTURE_DRAG_LIMIT:
                     var picked: Vector2i = pick_from_preview(event.position)
                     if picked.x >= 0:
