@@ -168,8 +168,9 @@ $$;
 
 CREATE FUNCTION tarvoka_online.list_public_rooms(p_actor uuid,p_ruleset text,p_after uuid)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,tarvoka_online AS $$
-DECLARE items jsonb;
-DECLARE cursor_ uuid;
+DECLARE
+    items jsonb;
+    cursor_ uuid;
 BEGIN
     IF p_actor IS NULL OR p_ruleset IS NULL OR p_ruleset !~ '^[a-z0-9._-]{1,80}$' THEN
         RETURN jsonb_build_object('ok',false,'code','invalid_request');
