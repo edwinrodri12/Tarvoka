@@ -347,8 +347,13 @@ if m08_receipt.is_file():
     for key in ('m08_revision','m08_tactical_revision','m08_entry','m08_sources_sha256'):
         info[key] = m08[key]
     info['m08_status'] = 'EN REVISION'
+    if 'm04_revision' in m08:
+        exec(Path('/tmp/tarvoka-m04-manifest.py').read_text())
+    else:
+        assert 'res://scripts/ui/M04StudioControlsV1.gd' not in landing_adapter, 'Unattested M04 host'
 else:
     assert 'res://scripts/ui/M08StudioControlsV1.gd' not in landing_adapter, 'Unattested M08 host'
+    assert 'res://scripts/ui/M04StudioControlsV1.gd' not in landing_adapter, 'Unattested M04 host'
 canteen = Path('scripts/ui/LogisticStudioCanteenReview.gd')
 if canteen.is_file():
     assert 'LogisticStudioCanteenReview.gd' in adapter_text
@@ -426,6 +431,7 @@ badge = (
     + ' · <a style="color:inherit" href="?unidad=patrol" aria-label="Revisar patrullero naval en el mismo visor">M01 Patrullero V' + html.escape(patrol_revision) + '</a>'
     + (' · <a style="color:inherit" href="?unidad=m07" aria-label="Revisar M07 buque de desembarco en el mismo visor">M07 Desembarco ' + html.escape(info.get('m07_inspection_revision', info['m07'])) + '</a>' if 'm07' in info else '')
     + (' · <a style="color:inherit" href="?unidad=m08" aria-label="Revisar M08 dron naval en el mismo visor">M08 Dron naval ' + html.escape(info['m08_revision']) + '</a>' if 'm08_revision' in info else '')
+    + (' · <a style="color:inherit" href="?unidad=m04" aria-label="Revisar fragata naval en el mismo visor">M04 Fragata V1.3</a>' if 'm04_revision' in info else '')
     + (' · <a style="color:inherit" href="?unidad=m02" aria-label="Revisar M02 lancha misilera en el mismo visor">M02 Lancha V' + html.escape(info['m02_revision']) + '</a>' if 'm02_revision' in info else '')
     + (' · <a style="color:inherit" href="?unidad=m06" aria-label="Revisar M06 submarino en el mismo visor">M06 Submarino V' + html.escape(info['m06_revision']) + '</a>' if 'm06_revision' in info else '')
     + (' · <a style="color:inherit" href="?unidad=m03" aria-label="Revisar M03 corbeta en el mismo visor">M03 Corbeta ' + html.escape(info['m03']) + '</a>' if 'm03' in info else '')
@@ -512,7 +518,7 @@ if info.get('a08_optional_review') == 'structural-v1':
 a02_menu = """<script>
 (() => {
   const alias = (new URLSearchParams(location.search).get('unidad') || '').trim().toLowerCase();
-  if (!['m06','submarine','submarino'].includes(alias) && !['a02','fpv','destroyer','patrol','a07','fighter','caza','a08','bomber','bombardero','medico','infantry_medic','logistico','infantry_logistic','m01','m07','landing_ship','m08','usv','m02','missile_boat','lancha_misilera','m03','corvette','corbeta','a06','transport_heli','helicoptero_transporte','francotirador','sniper','infantry_sniper','g05','ingeniero','infantry_engineer'].includes(alias)) return;
+  if (!['m06','submarine','submarino'].includes(alias) && !['a02','fpv','destroyer','patrol','a07','fighter','caza','a08','bomber','bombardero','medico','infantry_medic','logistico','infantry_logistic','m01','m07','landing_ship','m08','usv','m04','frigate','fragata','m02','missile_boat','lancha_misilera','m03','corvette','corbeta','a06','transport_heli','helicoptero_transporte','francotirador','sniper','infantry_sniper','g05','ingeniero','infantry_engineer'].includes(alias)) return;
   const navs = [...document.querySelectorAll('nav[aria-label="Navegacion TARVOKA Estudio 3D"]')];
   const badge = document.getElementById('tarvoka-engineer-build');
   if (!badge || !navs.length) return;

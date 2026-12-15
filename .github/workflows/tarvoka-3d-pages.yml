@@ -128,6 +128,8 @@ on:
       - "tools/stage_m08_studio_candidate.cjs"
       - "tools/check_m08_studio.cjs"
       - "tests/test_m08_shared_studio_v15.gd"
+      - "**/*M04*"
+      - "**/*m04*"
       - "scripts/ui/M03CorvetteV1.gd"
       - "scripts/ui/M03StudioControlsV1.gd"
       - "scripts/ui/M03StudioFrameV1.gd"
@@ -313,6 +315,8 @@ on:
       - "tools/stage_m08_studio_candidate.cjs"
       - "tools/check_m08_studio.cjs"
       - "tests/test_m08_shared_studio_v15.gd"
+      - "**/*M04*"
+      - "**/*m04*"
       - "scripts/ui/M03CorvetteV1.gd"
       - "scripts/ui/M03StudioControlsV1.gd"
       - "scripts/ui/M03StudioFrameV1.gd"
@@ -392,6 +396,8 @@ on:
       - "tools/stage_m08_studio_candidate.cjs"
       - "tools/check_m08_studio.cjs"
       - "tests/test_m08_shared_studio_v15.gd"
+      - "**/*M04*"
+      - "**/*m04*"
       - "scripts/ui/M03CorvetteV1.gd"
       - "scripts/ui/M03StudioControlsV1.gd"
       - "scripts/ui/M03StudioFrameV1.gd"
@@ -1359,6 +1365,10 @@ jobs:
               cp hq-android-v15/tests/test_m08_shared_studio_v15.gd tests/
               mkdir -p /tmp/tarvoka-m08-tools
               cp hq-android-v15/tools/check_m08_studio.cjs hq-android-v15/tools/check_m07_studio.cjs /tmp/tarvoka-m08-tools/
+            fi
+            if test -f hq-android-v15/scripts/publishing/M04InspectionV13.enabled; then
+              test -s hq-android-v15/tools/m04_pages.sh
+              bash hq-android-v15/tools/m04_pages.sh stage
             fi
             cp hq-android-v15/tools/review_m07_v16_package.py /tmp/tarvoka-m07-v16-package.py
             python3 /tmp/tarvoka-m07-v16-package.py identity . > /tmp/tarvoka-m07-v16-source-identity.json
@@ -2639,6 +2649,7 @@ jobs:
             if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/m08-shared/native.log; then exit 1; fi
             grep -F 'PASS M08 SHARED NATIVE:' build/qa/m08-shared/native.log
           fi
+          if test -f /tmp/tarvoka-m04-pages.sh; then bash /tmp/tarvoka-m04-pages.sh native; fi
           if test -s /tmp/tarvoka-a04-overlay.sha256; then sha256sum -c /tmp/tarvoka-a04-overlay.sha256; fi
           if test -s /tmp/tarvoka-a06-model.sha256; then
             sha256sum -c /tmp/tarvoka-a06-model.sha256
@@ -5273,6 +5284,7 @@ jobs:
           done
           M08_REQUIRE_PUBLIC_MENU=1 node build/qa/m08-replay/check_m08_studio.cjs
           test -s build/qa/m08-browser/report.json
+          if test -f /tmp/tarvoka-m04-pages.sh; then bash /tmp/tarvoka-m04-pages.sh replay; fi
       - name: Archive exact M08 replay sources and shared native/WebGL proof
         if: steps.studio_identity.outputs.m08_edition != ''
         uses: actions/upload-artifact@v4
@@ -5289,6 +5301,8 @@ jobs:
           path: |
             build/qa/m08-shared/
             build/qa/m08-browser/
+            build/qa/m04-shared/
+            build/qa/m04-browser/
           if-no-files-found: error
           retention-days: 14
 
@@ -6317,6 +6331,7 @@ jobs:
           set -euo pipefail
           npm install --no-save playwright-core pngjs
           node /tmp/m08-tested/check_m08_studio.cjs
+          if grep -Fq '"m04_revision"' /tmp/m08-tested/studio-version.json; then bash /tmp/m08-tested/m04_pages.sh public; fi
       - name: Archive actual PUBLIC M08 desktop and mobile evidence
         if: always() && needs.build.outputs.m08_edition != ''
         uses: actions/upload-artifact@v4
