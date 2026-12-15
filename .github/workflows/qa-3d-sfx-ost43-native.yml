@@ -1,0 +1,116 @@
+name: QA exact integrated 3D SFX OST43 source
+on:
+  push:
+    branches: [qa/3d-sfx-ost43-native-20261215]
+    paths: [.github/workflows/qa-3d-sfx-ost43-native.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  SOURCE: 1db3562af9960bb15d4cda4941b8a12dde5fbdfa
+  SOURCE_TREE: 8370f3201e593188082fd061452d0519c49e00ec
+jobs:
+  source:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 1db3562af9960bb15d4cda4941b8a12dde5fbdfa
+          persist-credentials: false
+      - name: Archive immutable candidate
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          d="$RUNNER_TEMP/source"
+          mkdir -p "$d"
+          git archive --format=zip "$SOURCE" > "$d/source.zip"
+          git ls-tree -r "$SOURCE" > "$d/tree.txt"
+          printf '%s\n%s\n' "$SOURCE" "$SOURCE_TREE" > "$d/identity.txt"
+          (cd "$d"; sha256sum source.zip tree.txt identity.txt > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-3d-sfx-ost43-source-exact
+          path: ${{ runner.temp }}/source/
+          if-no-files-found: error
+          retention-days: 14
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 1db3562af9960bb15d4cda4941b8a12dde5fbdfa
+          persist-credentials: false
+      - name: Verify exact source and engine
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          d="$RUNNER_TEMP/native"
+          mkdir -p "$d"
+          printf '%s\n%s\n' "$SOURCE" "$SOURCE_TREE" > "$d/identity.txt"
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o "$RUNNER_TEMP/godot.zip"
+          printf '%s  %s\n' 7de56444b130b10af84d19c7e0cf63cf9e9937ee4ba94364c3b7dd114253ca21 "$RUNNER_TEMP/godot.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
+          engine="$RUNNER_TEMP/Godot_v4.3-stable_linux.x86_64"
+          printf '%s  %s\n' 6e100966e49c69a2d4c163673f606eec1bafe54b4c6170eec5a6a2ee50756ddd "$engine" | sha256sum -c -
+          chmod +x "$engine"
+          "$engine" --version | tee "$d/engine.txt"
+          echo "GODOT=$engine" >> "$GITHUB_ENV"
+      - name: Import and bake exact source (not master OST validation)
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/native"
+          export XDG_DATA_HOME="$RUNNER_TEMP/bake-data"
+          export XDG_CACHE_HOME="$RUNNER_TEMP/bake-cache"
+          mkdir -p "$XDG_DATA_HOME" "$XDG_CACHE_HOME"
+          "$GODOT" --headless --editor --path . --import --quit 2>&1 | tee "$d/import.log"
+          ! grep -E 'SCRIPT ERROR:|Parse Error:|Assertion failed' "$d/import.log"
+          "$GODOT" --headless --path . --script res://tools/bake_sfx_bank.gd 2>&1 | tee "$d/bake.log"
+          grep -F 'PASS SFX baked resources: 67 cues, 18 loops, 3352912 PCM bytes' "$d/bake.log"
+          "$GODOT" --headless --path . --script res://tools/export_unit_atlas.gd 2>&1 | tee "$d/atlas.log"
+          "$GODOT" --headless --editor --path . --import --quit 2>&1 | tee "$d/reimport.log"
+          ! grep -E 'SCRIPT ERROR:|Parse Error:|Assertion failed' "$d/"*.log
+          git diff --exit-code
+      - name: Native regression with isolated profiles
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/native"
+          status=0
+          run() {
+            local name="$1" mode="$2" rc=0
+            local log="$d/${name}-${mode}.log"
+            local -a cmd=(python3 tools/run_isolated_godot_qa.py --godot "$GODOT" --timeout 180 --renderer "$mode" "tests/$name.gd")
+            if [[ "$mode" == gl_compatibility ]]; then
+              LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s '-screen 0 2560x1440x24' "${cmd[@]}" 2>&1 | tee "$log" || rc=$?
+            else
+              "${cmd[@]}" 2>&1 | tee "$log" || rc=$?
+            fi
+            if grep -Eq 'SCRIPT ERROR:|Parse Error:|Assertion failed|ERROR:' "$log"; then rc=1; fi
+            if [[ "$name" == test_native_framebuffer_projection ]]; then
+              grep -Eq 'checks=38.*failures=0' "$log" || rc=1
+            fi
+            if [[ "$name" == test_ost43_director_reentry_isolation ]]; then
+              grep -Fq 'OST43_REENTRY_CONTRACT checks=22 failures=0 original_masters=false' "$log" || rc=1
+            fi
+            printf '%s %s exit=%s\n' "$name" "$mode" "$rc" >> "$d/results.txt"
+            if [[ "$rc" != 0 ]]; then status=1; fi
+          }
+          run test_native_framebuffer_projection headless
+          run test_native_framebuffer_projection gl_compatibility
+          run test_ost43_director_reentry_isolation headless
+          run test_ost43_director_reentry_isolation gl_compatibility
+          for name in test_live_battle_four_biomes_v20 test_mobile_safe_command_content test_3d_quality_audio_scope test_sfx_populated_save_state test_campaign_prologue test_official_brand_menus test_m04_confirmed_motion_v1 test_m08_confirmed_motion_v1; do
+            run "$name" gl_compatibility
+          done
+          cat "$d/results.txt"
+          git diff --exit-code
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-3d-sfx-ost43-native-source-only
+          path: ${{ runner.temp }}/native/
+          if-no-files-found: warn
+          retention-days: 14
