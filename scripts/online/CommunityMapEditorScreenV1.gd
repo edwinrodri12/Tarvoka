@@ -7,6 +7,7 @@ const Editor = preload("res://scripts/online/CommunityMapEditorV1.gd")
 const Library = preload("res://scripts/online/CommunityMapDraftStoreV1.gd")
 const Canvas = preload("res://scripts/online/CommunityMapCanvasV1.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
+const TV1 = preload("res://scripts/online/WorkshopTV1ImportV1.gd")
 const SIZES := [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]
 const TERRAINS := ["plain","forest","road","mountain","water"]
 const ROLE_OPTIONS := ["line","scout","apc","tank","uav_recon","fpv","patrol"]
@@ -14,6 +15,8 @@ var _editor = Editor.new()
 var _library = Library.new()
 var _canvas
 var _title: LineEdit
+var _tv1_code: LineEdit
+var _pending_import: Dictionary={}
 var _size_choice: OptionButton
 var _mode: OptionButton
 var _terrain: OptionButton
@@ -75,6 +78,12 @@ func _ready() -> void:
     _button(panel,"Aplicar nombre",func(): _rename(_title.text))
     _size_choice = _options(panel,["10 × 8","24 × 18","40 × 30"])
     _button(panel,"Nuevo mapa",func(): _ask("new"))
+    _tv1_code=LineEdit.new()
+    _tv1_code.max_length=64
+    _tv1_code.placeholder_text="Código TV1"
+    panel.add_child(_tv1_code)
+    _button(panel,"Importar terreno TV1",_ask_tv1)
+    _tv1_code.text_submitted.connect(func(_value: String): _ask_tv1())
     _mode = _options(panel,["Pintar terreno","Colocar unidad","Retirar unidad"])
     _terrain = _options(panel,["Pradera","Bosque","Carretera","Montaña","Agua"])
     _seat = _options(panel,["Jugador 1","Jugador 2"])
@@ -104,7 +113,7 @@ func _ready() -> void:
     _confirm.dialog_text = "Se perderán los cambios no guardados. ¿Continuar?"
     add_child(_confirm)
     _confirm.confirmed.connect(_perform_pending)
-    _confirm.canceled.connect(func(): _pending="")
+    _confirm.canceled.connect(_cancel_pending)
     var initial: Dictionary=Maps.blank(SIZES[0]) if _initial_document.is_empty() else _initial_document
     _editor.load_document(Maps.encode(initial))
     _last_saved=_editor.export_document() if not _initial_document.is_empty() else ""
@@ -174,7 +183,23 @@ func _refresh_drafts() -> void:
         _drafts.add_item(entry["title"]+" · "+entry["id"].left(8))
         _drafts.set_item_metadata(_drafts.item_count-1,entry["id"])
 
+func _cancel_pending() -> void:
+    _pending=""
+    _pending_import={}
+
+func _ask_tv1() -> void:
+    var draft: Dictionary=TV1.make_draft(_tv1_code.text)
+    if draft.is_empty():
+        _status.text="Código TV1 inválido o terreno no compatible."
+        return
+    _pending_import=draft
+    _pending="tv1"
+    _confirm.dialog_text="Importar únicamente el terreno como un mapa nuevo? Reemplazará los cambios no guardados. Incluye dos unidades iniciales; bioma visual, reglas y bandos no se transfieren."
+    _confirm.popup_centered()
+
 func _ask(action: String) -> void:
+    _pending_import={}
+    _confirm.dialog_text="Se perderán los cambios no guardados. ¿Continuar?"
     if action=="load" and _drafts.selected<0:
         _status.text = "No hay mapas guardados."
         return
@@ -194,14 +219,17 @@ func _perform_pending() -> void:
         data = Maps.blank(SIZES[_size_choice.selected])
     elif _pending=="load" and _drafts.selected>=0:
         data = _library.load_document(_drafts.get_item_metadata(_drafts.selected))
+    elif _pending=="tv1":
+        data=_pending_import.duplicate(true)
     var action := _pending
-    _pending = ""
+    _cancel_pending()
     if data.is_empty() or not _editor.load_document(Maps.encode(data)):
         _status.text = "No se pudo abrir el mapa."
         return
     _last_saved = _editor.export_document() if action=="load" else ""
+    _size_choice.select(SIZES.find(Vector2i(data["terrain"][0].size(),data["terrain"].size())))
     _refresh()
-    _status.text = "Mapa abierto."
+    _status.text = "Terreno TV1 importado. Revisa las unidades antes de guardar o publicar." if action=="tv1" else "Mapa abierto."
 
 func _play_local() -> void:
     var battle: Dictionary=_editor.preview(_starter.selected)
