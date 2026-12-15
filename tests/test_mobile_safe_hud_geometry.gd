@@ -5,6 +5,8 @@ const Mapper = preload("res://scripts/ui/MobileSafeRect.gd")
 const HUD = preload("res://scripts/ui/ImmersiveBattleHud.gd")
 const Board = preload("res://scripts/ui/TouchBoard.gd")
 const Storage = preload("res://tests/qa_isolated_user_data.gd")
+const Roles = preload("res://scripts/core/UnitRoles.gd")
+const Logistics = preload("res://scripts/core/Logistics.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -51,6 +53,19 @@ func _run() -> void:
     for invalid in [Rect2(),Rect2(3000,0,50,50),Rect2(0,0,-1,5)]:
         assert(not Mapper.project(window,invalid,logical).has_area())
     assert(not Mapper.project(window,display_safe,logical,-1.0).has_area())
+    var tank: Dictionary = Roles.make_unit("T",0,Vector2i(1,2),"tank")
+    assert(HUD._supply_readout(tank).is_empty(),"legacy unit has no invented reserves")
+    Logistics.equip(tank)
+    tank["ammo"]=0
+    tank["fuel"]=2
+    assert(HUD._supply_readout(tank)=="Mun 0/%d · Comb 2/%d" % [Logistics.ammo_capacity("tank"),Logistics.fuel_capacity("tank")])
+    var malformed: Dictionary = tank.duplicate(true)
+    malformed["fuel"]=-1
+    assert(HUD._supply_readout(malformed).is_empty(),"invalid reserves not displayed")
+    var infantry: Dictionary = Roles.make_unit("I",0,Vector2i(1,2),"line")
+    Logistics.equip(infantry)
+    assert(HUD._supply_readout(infantry).begins_with("Mun ") and not HUD._supply_readout(infantry).contains("Comb"))
+    print("PASS HUD supply readout: legacy, depleted, malformed, and infantry")
     print("PASS safe HUD physical mapping: exact bottom bar, asymmetric cutouts, portrait, nonzero origin and no double subtraction")
 
     root.content_scale_size=Vector2i(1520,720)

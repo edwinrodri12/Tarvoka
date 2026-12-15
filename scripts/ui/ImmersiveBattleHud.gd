@@ -27,6 +27,7 @@ const Rules = preload("res://scripts/core/Rules.gd")
 const TurnReadout = preload("res://scripts/ui/BattleTurnReadout.gd")
 const Report = preload("res://scripts/ui/BattleReport.gd")
 const TacticalHints = preload("res://scripts/core/TacticalHints.gd")
+const Logistics = preload("res://scripts/core/Logistics.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
 const MiniMap = preload("res://scripts/ui/BattleMinimap.gd")
 const ArtIcon = preload("res://scripts/ui/UnitArtIcon.gd")
@@ -495,6 +496,7 @@ func _clear_unavailable_projection() -> void:
     weather_label.tooltip_text = ""
     unit_panel.hide()
     unit_name.text = ""
+    unit_name.tooltip_text = ""
     unit_stats.text = ""
     unit_panel.tooltip_text = ""
     idle_label.show()
@@ -552,6 +554,21 @@ func bind_order_advisory(order: Dictionary, move: Dictionary, attack: Dictionary
     order_panel.tooltip_text = order_advisory.tooltip_text
     order_advisory.show()
 
+# Only called on the currently authorized friendly selection. Legacy
+# units with no logistics fields must not acquire invented reserves.
+static func _supply_readout(unit: Dictionary) -> String:
+    if not unit.has("ammo") or not Logistics.valid_unit(unit):
+        return ""
+    var role: String = str(unit.get("role",""))
+    var parts: Array[String] = []
+    var ammo_max: int = Logistics.ammo_capacity(role)
+    var fuel_max: int = Logistics.fuel_capacity(role)
+    if ammo_max > 0:
+        parts.append("Mun %d/%d" % [int(unit["ammo"]),ammo_max])
+    if fuel_max > 0:
+        parts.append("Comb %d/%d" % [int(unit["fuel"]),fuel_max])
+    return " · ".join(parts)
+
 func refresh_from_board() -> void:
     _refresh_autosave_notice()
     pending_order_available=false
@@ -607,7 +624,9 @@ func refresh_from_board() -> void:
             idle_label.text = "Selecciona una unidad para actuar"
     # The classic HUD already owns the board inspection cell. The 3D
     # map owns a separate cursor; never display an old 2D inspection there.
-    idle_label.tooltip_text=""
+    idle_label.tooltip_text=str(reading.get("detail",""))
+    if not has_unit and str(reading.get("state",""))=="active":
+        idle_label.text = "%d/%d unidades listas" % [int(reading.get("ready",0)),int(reading.get("total",0))]
     if not has_unit and str(reading.get("state",""))=="active" and not get_parent().has_method("tap_battle_cell"):
         var inspection:Dictionary=Report.camp_inspection(state,viewer,board.inspected_cell)
         if not inspection.is_empty():
@@ -622,7 +641,14 @@ func refresh_from_board() -> void:
         unit_stats.text = "PV %d  ·  ATQ %d  ·  DEF %d" % [
             int(selected.get("hp",0)),int(selected.get("attack",0)),
             int(selected.get("defense",0))]
-        unit_panel.tooltip_text = "VER FICHA COMPLETA: "+unit_name.text
+        unit_panel.tooltip_text = "VER FICHA COMPLETA: "+unit_name.text+" · "+str(selected["id"])
+        unit_name.tooltip_text = unit_name.text+" · "+str(selected["id"])
+        var reserves: String = _supply_readout(selected)
+        if not reserves.is_empty():
+            unit_panel.tooltip_text += "\n"+reserves
+        var condition: String = str(reading.get("detail",""))
+        if not condition.is_empty():
+            unit_panel.tooltip_text += "\n"+condition
         var service_text:String=TacticalHints.camp_service_summary(state,str(selected["id"]),viewer)
         if not service_text.is_empty():
             unit_stats.text += "\n"+service_text
@@ -633,8 +659,10 @@ func refresh_from_board() -> void:
             unit_panel.tooltip_text+="\nCampamento de la casilla: "+camp_text
             # Do not grow the compact mobile card beyond its existing
             # service line. A service forecast retains visual priority.
-            if service_text.is_empty():
+            if service_text.is_empty() and reserves.is_empty():
                 unit_stats.text+="\n"+camp_text
+        if service_text.is_empty() and not reserves.is_empty():
+            unit_stats.text += "\n"+reserves
     var order: Dictionary = board.pending_order
     var kind: String = str(order.get("kind",""))
     var is_camp_order: bool=kind in ["deploy_camp","attack_camp"]
@@ -699,6 +727,8 @@ func refresh_from_board() -> void:
                     order_title.text="TOCA OTRA VEZ PARA MOVER"
                     order_detail.text="Casilla (%d,%d) · Coste %d" % [cell.x+1,cell.y+1,int(hints["moves"][cell])]
     if pending_order_available:
+        if order_detail.tooltip_text.is_empty():
+            order_detail.tooltip_text = order_detail.text
         _advisory_state_ref=state
         _advisory_order_ref=board.pending_order
         _advisory_order_snapshot=board.pending_order.duplicate(true)

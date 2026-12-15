@@ -18,6 +18,7 @@ const Style = preload("res://scripts/ui/VisualStyle.gd")
 const ThemeFactory = preload("res://scripts/ui/GameUiTheme.gd")
 const MainLayout = preload("res://scripts/ui/Main.gd")
 const BattleLayout3D = preload("res://scripts/ui/Battle3DMapView.gd")
+const TouchBoard = preload("res://scripts/ui/TouchBoard.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -147,15 +148,38 @@ func _check_3d_viewport_size_owner() -> void:
     holder.add_child(preview)
     layout.holder = holder
     layout.preview = preview
-    for dimensions in [Vector2(1280,720),Vector2(1600,900),Vector2(560,280)]:
-        holder.size = dimensions
-        layout._sync_viewport_size()
-        await process_frame
-        await process_frame
-        var expected: int = maxi(2,ceili(maxf(dimensions.x/640.0,dimensions.y/400.0)))
-        assert(holder.stretch_shrink == expected)
-        assert(preview.size.x > 0 and preview.size.y > 0)
-        assert(preview.size.x <= 1280 and preview.size.y <= 800)
+    # Detached default has no live board and therefore uses the normal
+    # profile, not the battery-saver cap. Exercise all three explicit
+    # profiles with independent expected factors, not the helper under test.
+    var board := TouchBoard.new()
+    var dimensions_list: Array[Vector2] = [Vector2(1280,720),Vector2(1600,900),Vector2(560,280),Vector2(1280,720)]
+    var profiles := [
+        {"saver":false,"high":false,"factors":[1,2,1,1],"cap":Vector2i(1280,800)},
+        {"saver":true,"high":false,"factors":[2,3,1,2],"cap":Vector2i(640,400)},
+        {"saver":false,"high":true,"factors":[1,1,1,1],"cap":Vector2i(2560,1440)},
+        {"saver":true,"high":true,"factors":[2,3,1,2],"cap":Vector2i(640,400)}
+    ]
+    for profile in profiles:
+        layout._live_board = board
+        board.battery_saver = profile["saver"]
+        layout._high_quality_live = profile["high"]
+        var cap: Vector2i = profile["cap"]
+        for index in dimensions_list.size():
+            var dimensions: Vector2 = dimensions_list[index]
+            holder.size = dimensions
+            layout._sync_viewport_size()
+            await process_frame
+            await process_frame
+            assert(holder.stretch_shrink == profile["factors"][index],"Unexpected shrink for %s / %s" % [profile,dimensions])
+            assert(preview.size.x > 0 and preview.size.y > 0)
+            assert(preview.size.x <= cap.x and preview.size.y <= cap.y)
+    layout._live_board = null
+    layout._high_quality_live = false
+    holder.size = Vector2(1280,720)
+    layout._sync_viewport_size()
+    await process_frame
+    assert(holder.stretch_shrink==1,"Detached default profile")
+    board.free()
     # A detached/manual viewport owns its pixel dimensions instead.
     holder.stretch = false
     preview.size = Vector2i(321,123)
@@ -165,6 +189,7 @@ func _check_3d_viewport_size_owner() -> void:
     holder.free()
     layout.free()
     print("PASS 3D viewport resize ownership and manual size preservation")
+    print("PASS dossier viewport: normal, saver, high quality, saver priority and detached default")
 
 func _run() -> void:
     _check_own_action_phase()

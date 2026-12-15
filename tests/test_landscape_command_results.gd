@@ -264,14 +264,22 @@ func _check_sound_settings(settings: Control, board: Control, baseline: Dictiona
     assert(DirAccess.make_dir_absolute(blocked)==OK)
     var failed_value: int=55 if next_fx!=55 else 60
     fx.value=failed_value
-    assert(SfxMixer.level("effects")==failed_value)
+    # SfxMixerV1 commits storage before touching the live buses. The UI
+    # must restore the slider and preserve both channels if that write fails.
+    assert(SfxMixer.level("effects")==next_fx and SfxMixer.level("ambience")==next_env)
+    assert(int(fx.value)==next_fx and int(env.value)==next_env)
     assert(settings.sound_save_notice.is_visible_in_tree())
     assert(FileAccess.get_file_as_bytes(path)==persisted)
+    assert(SfxMixer.load_config()=={"effects":next_fx,"ambience":next_env})
     assert(board.state==baseline)
     assert(DirAccess.remove_absolute(blocked)==OK)
-    fx.value=next_fx
+    # Retry the attempted value, not the unchanged slider value (which
+    # would correctly emit no signal).
+    fx.value=failed_value
     assert(not settings.sound_save_notice.visible)
-    assert(SfxMixer.load_config()["effects"]==next_fx)
+    assert(SfxMixer.level("effects")==failed_value and SfxMixer.level("ambience")==next_env)
+    assert(SfxMixer.load_config()=={"effects":failed_value,"ambience":next_env})
+    assert(board.state==baseline)
     settings.reflow_for_size(Vector2(1600,900))
     assert(settings.category_buttons[1].text=="RENDIMIENTO")
     assert(SfxMixer.set_level("effects",effects))

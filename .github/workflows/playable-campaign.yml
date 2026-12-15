@@ -4,6 +4,8 @@ on:
     paths:
       - 'scripts/core/CampaignStore.gd'
       - 'scripts/ui/CampaignChapter01.gd'
+      - 'scripts/ui/CampaignRadioLog.gd'
+      - 'tools/run_isolated_godot_qa.py'
       - 'scripts/ui/TouchBoard.gd'
       - 'scripts/ui/Main.gd'
       - 'scenes/CampaignChapter01.tscn'
@@ -14,6 +16,8 @@ on:
     paths:
       - 'scripts/core/CampaignStore.gd'
       - 'scripts/ui/CampaignChapter01.gd'
+      - 'scripts/ui/CampaignRadioLog.gd'
+      - 'tools/run_isolated_godot_qa.py'
       - 'scripts/ui/TouchBoard.gd'
       - 'scripts/ui/Main.gd'
       - 'scenes/CampaignChapter01.tscn'
@@ -26,6 +30,8 @@ jobs:
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: Download Godot 4.3 stable
         shell: bash
         run: |
@@ -38,7 +44,18 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          timeout --signal=TERM --kill-after=5s 85s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_playable_campaign_ui.gd 2>&1 | tee /tmp/c01-playable.log
+          engine=/tmp/Godot_v4.3-stable_linux.x86_64
+          # C01 actually constructs a native 3D scene. Dummy headless mesh
+          # storage cannot validate its geometry; keep strict error checks
+          # and exercise the real renderer, not a skipped 3D code path.
+          timeout --signal=TERM --kill-after=10s 180s "$engine" --headless --editor --path . --import --quit 2>&1 | tee /tmp/c01-import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' /tmp/c01-import.log; then exit 1; fi
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot "$engine" \
+            --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_playable_campaign_ui.gd 'PASS C01 save isolation: foreign chapters and invalid namespaces rejected' \
+            --require-receipt tests/test_playable_campaign_ui.gd 'PASS C01 radio history: read-only transcript, resume, terminal history and reset' \
+            --require-receipt tests/test_playable_campaign_ui.gd 'PASS C01 guarded restart: failed save, unreadable checkpoint, stale confirmation and safe resume' \
+            tests/test_playable_campaign_ui.gd 2>&1 | tee /tmp/c01-playable.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/c01-playable.log; then
             echo 'Playable campaign integration failed'; exit 1
           fi

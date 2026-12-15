@@ -14,6 +14,8 @@ on:
       - 'scripts/core/CampaignMission.gd'
       - 'scripts/core/CampaignStore.gd'
       - 'scripts/ui/CampaignChapter*.gd'
+      - 'scripts/ui/CampaignRadioLog.gd'
+      - 'scripts/ui/CampaignCheckpointReview.gd'
       - 'scripts/ui/CampaignReconBoard.gd'
       - 'scripts/ui/CampaignLogisticsBoard.gd'
       - 'scripts/ui/StoryChapterMenu.gd'
@@ -47,6 +49,7 @@ jobs:
           git rev-parse HEAD > /tmp/c06-playable/commit.txt
           python3 tools/run_isolated_godot_qa.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --timeout 180 \
             --require-receipt tests/test_playable_campaign_c06.gd 'PASS C06 selector: earned C05 gate, G16 family and G02 profile, archived narrative, C07 unlocked' \
+            --require-receipt tests/test_playable_campaign_c06.gd 'PASS C06 checkpoint review: stale preview, cancellation, guarded replacement and resume' \
             --require-receipt tests/test_playable_campaign_c06.gd 'PASS C06 native scene: earned C05 access, fuel and hostile warnings, staged service/combat, document decision, recovery and G16 archive' \
             tests/test_playable_campaign_c06.gd 2>&1 | tee /tmp/c06-playable/results.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/c06-playable/results.log; then exit 1; fi

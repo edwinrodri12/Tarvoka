@@ -50,6 +50,7 @@ jobs:
           xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
             --renderer gl_compatibility --timeout 120 \
             --require-receipt tests/test_playable_campaign_c07.gd 'PASS C07 playable: C06 gate, port UI, both contacts, policy, resume, victory, M01 archive and backup recovery' \
+            --require-receipt tests/test_playable_campaign_c07.gd 'PASS C07 checkpoint review: stale preview, cancellation, guarded replacement and resume' \
             tests/test_playable_campaign_c07.gd 2>&1 | tee "$TARVOKA_C07_RENDER_DIR/results.log"
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C07_RENDER_DIR/results.log"; then exit 1; fi
           for state in briefing policy interception victory; do

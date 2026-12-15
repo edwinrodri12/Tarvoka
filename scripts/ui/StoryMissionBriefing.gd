@@ -72,6 +72,7 @@ func _ready() -> void:
     heading_left.add_child(overline)
     _mission_title = Label.new()
     _mission_title.text = "CAPÍTULO 01 · ESCUDO COMPARTIDO"
+    _mission_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     _mission_title.add_theme_font_size_override("font_size",23)
     _mission_title.add_theme_color_override("font_color",Chrome.TEXT)
     heading_left.add_child(_mission_title)
@@ -117,6 +118,7 @@ func _ready() -> void:
     visual.add_child(hint)
 
     _scroll_right = ScrollContainer.new()
+    _scroll_right.follow_focus = true
     _scroll_right.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
     _scroll_right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     _scroll_right.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -174,7 +176,9 @@ func _ready() -> void:
     _toggle_dialogue.custom_minimum_size.y = 46
     _toggle_dialogue.pressed.connect(_toggle_radio)
     dossier.add_child(_toggle_dialogue)
-    # _info_card already attached the radio panel to this dossier.
+    # The toggle stays above the expandable transcript, so closing it
+    # never requires scrolling through the entire radio exchange.
+    dossier.move_child(_toggle_dialogue,_voice_panel.get_index())
 
     var actions := HBoxContainer.new()
     actions.add_theme_constant_override("separation",8)
@@ -256,7 +260,7 @@ func _build_commander(parent: HBoxContainer, faction: int, heading: String) -> v
     contents.add_child(name)
 
 func open_for(requested_chapter: int) -> bool:
-    # Only C01 has a playable scene; future episodes never change battle state.
+    # This specialized preflight is for C01 only. Other playable chapters own their preflight.
     if requested_chapter != 1:
         return false
     chapter_id = requested_chapter

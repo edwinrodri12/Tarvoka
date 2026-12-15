@@ -250,6 +250,7 @@ func _run() -> void:
     assert(setup.visible and not home.visible)
     assert(not screen.main_layout.visible)
     assert(setup.map_preview != null)
+    assert(setup.map_scroll.follow_focus and setup.rules_scroll.follow_focus)
     setup.apply_preset(2)
     assert(setup.active_preset == 2)
     assert(setup.faction_crests.size() == 2)
@@ -328,6 +329,17 @@ func _run() -> void:
     assert(not screen.main_layout.visible)
     assert(screen.board.state == baseline)
 
+    # Academy uses the existing settings overlay but opens its practice directly.
+    home.primary_buttons["Academia"].pressed.emit()
+    assert(screen.home_settings_menu.visible and not home.visible)
+    assert(screen.home_settings_menu.category_index==2)
+    assert(is_instance_valid(screen.home_settings_menu.practice.board))
+    assert(screen.home_settings_menu.practice.board!=screen.board)
+    assert(screen.board.state==baseline and not screen.main_layout.visible)
+    screen._route_system_back()
+    assert(home.visible and not screen.home_settings_menu.visible)
+    assert(screen.home_settings_menu.practice.board==null and screen.board.state==baseline)
+
     # Settings/Arsenal opened from the title screen must return to Inicio,
     # not silently expose the battle behind the menu.
     home.primary_buttons["Ajustes"].pressed.emit()
@@ -405,6 +417,9 @@ func _run() -> void:
     assert(screen.board.state == baseline)
     briefing._toggle_radio()
     assert(briefing._voice_panel.visible)
+    assert(briefing._toggle_dialogue.get_index()<briefing._voice_panel.get_index())
+    briefing._toggle_radio()
+    assert(not briefing._voice_panel.visible)
     briefing.back_requested.emit()
     assert(not briefing.visible and screen.story_chapter_menu.visible)
     screen.story_chapter_menu._select_chapter(24)

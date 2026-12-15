@@ -117,6 +117,7 @@ func _ready() -> void:
     layout.add_child(preflight_columns)
 
     map_scroll = ScrollContainer.new()
+    map_scroll.follow_focus = true
     map_scroll.name = "EscenarioYMapa"
     map_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     map_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -128,6 +129,7 @@ func _ready() -> void:
     map_scroll.add_child(content)
 
     rules_scroll = ScrollContainer.new()
+    rules_scroll.follow_focus = true
     rules_scroll.name = "BandosYReglas"
     rules_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     rules_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL

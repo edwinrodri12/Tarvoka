@@ -118,6 +118,7 @@ jobs:
           xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
             --renderer gl_compatibility --timeout 120 \
             --require-receipt tests/test_playable_campaign_c08.gd 'PASS C08 playable: C07 gate, touch confirmation, saved order, victory, G06 archive and replay' \
+            --require-receipt tests/test_playable_campaign_c08.gd 'PASS C08 checkpoint review: invalid consent, cancellation, external repair and safe resume' \
             tests/test_playable_campaign_c08.gd 2>&1 | tee "$TARVOKA_C08_RENDER_DIR/results.log"
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C08_RENDER_DIR/results.log"; then exit 1; fi
           test -s "$TARVOKA_C08_RENDER_DIR/960x540_order.png"
