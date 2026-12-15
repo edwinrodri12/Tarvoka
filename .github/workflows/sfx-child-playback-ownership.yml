@@ -1,0 +1,105 @@
+name: TARVOKA focused private playback child regression
+on:
+  push:
+    branches: ['qa/sfx-child-playback-ownership-20261215']
+    paths: ['qa/sfx-child-playback-launch.json']
+permissions:
+  contents: read
+concurrency:
+  group: tarvoka-sfx-child-playback
+  cancel-in-progress: false
+jobs:
+  child-playback:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    env:
+      LIBGL_ALWAYS_SOFTWARE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: qa/sfx-child-playback-launch.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Check explicit private QA authorization
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          expected={"schema":1,"status":"ready","source_commit":"0de828d6398fb40035ee4ef3a6aa692944e4f738","source_tree":"74884663943398fdee35545ee75663008409d61b"}
+          actual=json.loads(Path("qa/sfx-child-playback-launch.json").read_text())
+          if type(actual.get("schema")) is not int or actual != expected:
+              raise SystemExit("Unexpected child playback launch receipt")
+          PY
+      - uses: actions/checkout@v4
+        with:
+          ref: 0de828d6398fb40035ee4ef3a6aa692944e4f738
+          sparse-checkout: ''
+          persist-credentials: false
+      - name: Verify exact source and stage isolated real Godot project
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 0de828d6398fb40035ee4ef3a6aa692944e4f738
+          test "$(git rev-parse 'HEAD^{tree}')" = 74884663943398fdee35545ee75663008409d61b
+          mkdir -p evidence
+          git rev-parse HEAD > evidence/source-commit.txt
+          git rev-parse 'HEAD^{tree}' > evidence/source-tree.txt
+          P="$RUNNER_TEMP/child-playback"
+          mkdir -p "$P/scripts/audio" "$P/tests" "$P/tools" "$P/receipts"
+          for f in SfxBankV1 SfxProfilesV1 SfxMixerV1 SfxPlayerV1 SfxNativeLeaseV1; do
+            cp "scripts/audio/$f.gd" "$P/scripts/audio/$f.gd"
+            cmp "scripts/audio/$f.gd" "$P/scripts/audio/$f.gd"
+          done
+          for f in test_sfx_isolated_core test_sfx_mix_headroom; do
+            cp "tests/$f.gd" "$P/tests/$f.gd"
+            cmp "tests/$f.gd" "$P/tests/$f.gd"
+          done
+          cp tools/bake_sfx_bank.gd "$P/tools/"
+          cmp tools/bake_sfx_bank.gd "$P/tools/bake_sfx_bank.gd"
+          sha256sum scripts/audio/Sfx{Bank,Profiles,Mixer,Player,NativeLease}V1.gd tests/{test_sfx_isolated_core,test_sfx_mix_headroom}.gd tools/{bake_sfx_bank.gd,audit_sfx_baked_pcm.py,audit_sfx_mix_headroom.py} docs/sfx_pcm_v32_reference.json > evidence/source.sha256
+          printf '%s\n' 'config_version=5' '[application]' 'config/name="TARVOKA private child playback QA"' '[rendering]' 'renderer/rendering_method="gl_compatibility"' > "$P/project.godot"
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          G=/tmp/Godot_v4.3-stable_linux.x86_64
+          chmod +x "$G"
+          command -v xvfb-run
+          export XDG_DATA_HOME="$RUNNER_TEMP/child-prep"
+          mkdir -p "$XDG_DATA_HOME"
+          timeout 90s "$G" --headless --path "$P" --editor --import --quit 2>&1 | tee evidence/import.log
+          timeout 180s "$G" --headless --path "$P" --script res://tools/bake_sfx_bank.gd 2>&1 | tee evidence/bake.log
+          grep -Fx 'PASS SFX baked resources: 67 cues, 18 loops, 3352912 PCM bytes' evidence/bake.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed|ObjectDB instances leaked|resources still in use|Import failed' evidence/*.log; then exit 1; fi
+      - name: Run independent child lifetime and mix headroom suites
+        run: |
+          set -euo pipefail
+          P="$RUNNER_TEMP/child-playback"
+          G=/tmp/Godot_v4.3-stable_linux.x86_64
+          fail=0
+          for suite in test_sfx_isolated_core test_sfx_mix_headroom; do
+            export XDG_DATA_HOME="$RUNNER_TEMP/child-$suite"
+            mkdir -p "$XDG_DATA_HOME"
+            if ! timeout 240s xvfb-run -a -s '-screen 0 1280x960x24' "$G" --rendering-method gl_compatibility --audio-driver Dummy --resolution 1280x720 --path "$P" --script "res://tests/$suite.gd" 2>&1 | tee "evidence/$suite.log"; then fail=1; fi
+            grep -Fq 'Godot Engine v4.3.stable' "evidence/$suite.log" || fail=1
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed|ObjectDB instances leaked|resources still in use|Import failed' "evidence/$suite.log"; then fail=1; fi
+          done
+          grep -Fx 'SFX private child playback ownership: detached, queued, freed, reattached' evidence/test_sfx_isolated_core.log || fail=1
+          grep -Fx 'SFX isolated core: 67 cues; failures=0' evidence/test_sfx_isolated_core.log || fail=1
+          grep -Fx 'SFX headroom: failures=0' evidence/test_sfx_mix_headroom.log || fail=1
+          mkdir -p evidence/pcm/wavs evidence/headroom
+          if test -d "$P/qa_sfx_wavs"; then cp -a "$P/qa_sfx_wavs/." evidence/pcm/wavs/; fi
+          cp "$P/assets/generated/sfx_pcm_v32/manifest.json" evidence/pcm/baked-manifest.json
+          cp -a "$P/receipts/." evidence/headroom/
+          python3 tools/audit_sfx_baked_pcm.py --wavs evidence/pcm/wavs --manifest evidence/pcm/baked-manifest.json --reference docs/sfx_pcm_v32_reference.json --output evidence/pcm/identity.json || fail=1
+          python3 tools/audit_sfx_mix_headroom.py evidence/headroom --require-headroom || fail=1
+          sha256sum -c evidence/source.sha256 || fail=1
+          (cd evidence && find . -type f ! -name evidence.sha256 -print0 | sort -z | xargs -0 sha256sum > evidence.sha256 && sha256sum -c evidence.sha256)
+          test "$fail" -eq 0
+          echo 'PASS private child playback regression; not integrated release approval'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-sfx-child-playback-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14
