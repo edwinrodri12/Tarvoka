@@ -17,6 +17,7 @@ const PAGES: Array[Dictionary]=[
 var page: int=0
 var elapsed: float=0.0
 var _playing: bool=false
+var _application_suspended: bool=false
 var _heading: Label
 var _copy: Label
 var _page_label: Label
@@ -195,7 +196,7 @@ func toggle_playback() -> void:
     _pause.text="PAUSAR" if _playing else "SEGUIR"
 
 func _process(delta: float) -> void:
-    if not _playing or not is_visible_in_tree():
+    if _application_suspended or not _playing or not is_visible_in_tree():
         return
     elapsed=minf(elapsed+delta,float(PAGES.size())*SECONDS_PER_PAGE)
     _progress.value=elapsed
@@ -225,6 +226,20 @@ func _show_page(index: int,animate: bool) -> void:
     if animate:
         _fade=create_tween()
         _fade.tween_property(_card,"modulate",Color.WHITE,0.35)
+        if _application_suspended:
+            _fade.pause()
+
+# The visual clock must obey the same OS lifecycle as the audio director.
+# Do not overwrite the user's separate manual pause choice.
+func _notification(what: int) -> void:
+    if what==NOTIFICATION_APPLICATION_PAUSED:
+        _application_suspended=true
+        if _fade!=null and _fade.is_valid():
+            _fade.pause()
+    elif what==NOTIFICATION_APPLICATION_RESUMED:
+        _application_suspended=false
+        if _fade!=null and _fade.is_valid() and is_visible_in_tree():
+            _fade.play()
 
 func _exit_tree() -> void:
     if _fade!=null and _fade.is_valid():
