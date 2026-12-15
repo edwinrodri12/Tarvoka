@@ -147,7 +147,7 @@ static func entry(chapter: int) -> Dictionary:
     if OPERATIONS.has(chapter):
         var definition: Dictionary = OPERATIONS[chapter].definition()
         return {"counterpart":definition["counterpart"],"briefing":definition["briefing"],
-            "objective":definition["objective"],"scene":"res://scenes/CampaignChapter%02d.tscn" % chapter}
+            "objective":definition["objective"],"limit":int(definition["limit"]),"scene":"res://scenes/CampaignChapter%02d.tscn" % chapter}
     return ENTRIES.get(chapter,{})
 
 static func mission(chapter: int) -> Object:
