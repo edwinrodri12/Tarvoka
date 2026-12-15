@@ -32,10 +32,15 @@ func _initialize() -> void:
         assert(strike["state"]["winner"] == 1) # No other friendly units survive.
         assert(Codec.decode(Codec.encode(strike["state"])) == strike["state"])
         assert(state == before)
-        var computer: Dictionary = AI.step(state)
+        # With no purchase available the scripted sacrifice remains legal.
+        var broke: Dictionary = state.duplicate(true)
+        broke["economy"]["credits"][0] = 0
+        var computer: Dictionary = AI.step(broke)
         assert(computer["valid"] and computer["action"] == "attack")
         assert(str(computer.get("consumed_unit_id", "")) == "A")
         assert(computer["state"]["units"][0]["hp"] == 0)
+        assert(computer["state"]["winner"] == 1)
+        _check_last_platform(drone, enemy, terrain)
         assert(not Session.attack(strike["state"],"A","X")["valid"])
         var invalid: Dictionary = Session.start([drone,enemy],terrain,1,false,false,true,true)
         assert(not Session.attack(invalid,"A","X")["valid"])
@@ -297,3 +302,43 @@ func _check_long_submarine_return() -> void:
                 checked += 1
     assert(checked == 20)
     print("PASS long submarine return: 20 exact routes and 20 insufficient-fuel rejections, including allied sight")
+
+
+# Buying a real reserve first keeps the last one-way attacker from forfeiting
+# the match. A newly produced unit has already acted but still counts as alive.
+func _check_last_platform(drone: Dictionary, enemy: Dictionary, terrain: Array) -> void:
+    for side in [0,1]:
+        for fog in [false,true]:
+            for lethal in [false,true]:
+                var army := [drone.duplicate(true),enemy.duplicate(true),
+                    Roles.make_unit("dead",side,Vector2i(1,1),"line")]
+                army[0]["faction"] = side
+                army[1]["faction"] = 1-side
+                army[2]["hp"] = 0
+                if lethal:
+                    army[1]["hp"] = 1
+                var state := Session.start(army,terrain,side,fog,false,true,true)
+                var before := state.duplicate(true)
+                var purchase := AI.step(state)
+                assert(purchase.get("action") == "produce")
+                assert(purchase["state"] == Session.purchase(state,purchase["factory"],purchase["role"])["state"])
+                assert(purchase["state"]["units"].back()["acted"])
+                assert(state == before)
+                var resumed := Codec.decode(Codec.encode(purchase["state"]))
+                assert(resumed == purchase["state"])
+                var strike := AI.step(resumed)
+                assert(strike.get("consumed_unit_id") == "A")
+                assert(strike["state"] == Session.attack(resumed,"A","X")["state"])
+                assert(strike["state"]["winner"] == (side if lethal else -1))
+                if lethal:
+                    # Manual mutual elimination is unchanged. The AI avoids
+                    # leaving an empty board with no winner and no survivors.
+                    var unsupported := Session.start(army,terrain,side,fog)
+                    var mutual := Session.attack(unsupported,"A","X")
+                    assert(mutual["valid"] and mutual["state"]["winner"] == -1)
+                    assert(Turns.winner(mutual["state"]["units"]) == -1)
+                    assert(not AI.step(unsupported)["valid"])
+                var limited := Session.start(army,terrain,side,fog,false,true,true,true)
+                var opening := AI.step(limited)
+                assert(opening.get("action") == "produce")
+                assert(not AI.step(opening["state"])["valid"])

@@ -3,7 +3,7 @@ extends RefCounted
 const Combat = preload("res://scripts/core/BattleActions.gd")
 const Turns = preload("res://scripts/core/Turns.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
-const Visibility = preload("res://scripts/core/Visibility.gd")
+const Observation = preload("res://scripts/core/AIObservation.gd")
 
 # Immediate exposure, not a simulated enemy turn. Accept only observed state.
 # Each enemy is evaluated independently; summed damage is an upper-bound
@@ -40,7 +40,7 @@ static func assess(knowledge: Dictionary, unit: Dictionary, destination: Vector2
         if threat.has("ammo"):
             threat["ammo"] = 1
         threat.erase("reacted")
-        var strike: Dictionary = Combat.preview_exchange(threat,moved,false,terrain,knowledge.get("economy",{}),positioned)
+        var strike: Dictionary = Combat.preview_exchange(threat,moved,false,terrain,knowledge.get("economy",{}),positioned,knowledge.get("camps",[]))
         if not strike.get("valid",false):
             continue
         var damage: int = int(strike.get("damage",0))
@@ -63,7 +63,7 @@ static func assess(knowledge: Dictionary, unit: Dictionary, destination: Vector2
 static func for_faction(state: Dictionary, unit_id: String, destination: Vector2i, side: int) -> Dictionary:
     if side not in [0,1]:
         return {}
-    var knowledge: Dictionary = Visibility.observed_state(state,side)
+    var knowledge: Dictionary = Observation.for_faction(state,side)
     for unit in knowledge.get("units",[]):
         if int(unit.get("faction",-1)) == side and str(unit.get("id","")) == unit_id:
             return assess(knowledge,unit,destination)

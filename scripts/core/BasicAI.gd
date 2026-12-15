@@ -40,6 +40,7 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
     if not knowledge.get("terrain") is Array or knowledge["terrain"].is_empty():
         return _idle_snapshot(state)
     var friends: Array = []
+    var living_allies := 0
     var enemies: Array = []
     var occupied: Array[Vector2i] = []
     # Validate public fields and own stock only AFTER projection. Unknown
@@ -62,6 +63,7 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
         layers[key]=true
         occupied.append(pos)
         if unit["faction"]==faction:
+            living_allies += 1
             if not unit["acted"]:
                 friends.append(unit)
         else:
@@ -78,6 +80,7 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
     # attacking the lexicographically first enemy. Use the same damage engine.
     var best_hit: Dictionary = {}
     var hit_score := -999999
+    var best_lethal := false
     for unit in friends:
         for enemy in enemies:
             if not Logistics.can_fire(unit) or not Turns.in_attack_range(unit, enemy):
@@ -94,17 +97,28 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
             var score := damage * 12 - int(preview["counter_damage"]) * 9
             if int(preview["attacker_hp"]) <= 0 and not bool(preview["defeated"]):
                 score -= 250
-            if preview["defeated"]:
-                score += 1000
+            var lethal := bool(preview["defeated"])
             # Prefer the more dangerous enemy when damage/kill is otherwise equal.
             score += int(enemy.get("attack", 0)) * 2
-            if score > hit_score:
+            if (lethal and not best_lethal) or (lethal == best_lethal and score > hit_score):
                 hit_score = score
+                best_lethal = lethal
                 best_hit = {"unit_id": str(unit["id"]), "enemy_id": str(enemy["id"])}
+    # An expendable attack consumes its platform even on a lethal hit.
+    # Recruit first when that platform is our only survivor. A recruit that
+    # has already acted still keeps the faction alive on the next decision.
+    if living_allies == 1 and not best_hit.is_empty() and friends[0].get("role","") in BattleActions.ONE_WAY_ROLES:
+        var reserve: Dictionary = _produce_reinforcements(state,knowledge,enemies)
+        if reserve.get("valid",false):
+            return reserve
+        # Mutual elimination has no winner. Never inspect the hidden roster
+        # to distinguish a final opponent from the only opponent in sight.
+        if best_lethal and enemies.size() == 1:
+            return _idle_snapshot(state)
     # Guaranteed eliminations always take precedence. Otherwise preserve a
     # critically wounded soldier if a visible enemy can defeat it next turn
     # and a genuinely safe, currently visible destination exists.
-    if not best_hit.is_empty() and hit_score >= 1000:
+    if best_lethal:
         var finishing_hit: Dictionary = Session.attack(state, best_hit["unit_id"], best_hit["enemy_id"])
         if finishing_hit.get("valid", false):
             finishing_hit["action"] = "attack"
