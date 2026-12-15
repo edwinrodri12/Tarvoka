@@ -1,0 +1,196 @@
+name: Experimental TARVOKA Godot 4.8 API36 AAB
+on:
+  push:
+    branches:
+      - experiment/android-16k-godot48-build-20261215
+    paths:
+      - .github/workflows/android-godot48-aab-experiment.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: godot48-aab-experiment
+  cancel-in-progress: false
+
+jobs:
+  experiment:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Record source and verify original assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/evidence"
+          git rev-parse HEAD > "$RUNNER_TEMP/evidence/source-sha.txt"
+          git rev-parse HEAD^{tree} > "$RUNNER_TEMP/evidence/source-tree.txt"
+          git status --short > "$RUNNER_TEMP/evidence/initial-status.txt"
+          test ! -s "$RUNNER_TEMP/evidence/initial-status.txt"
+          sha256sum -c docs/OST43_MASTERS.sha256 | tee "$RUNNER_TEMP/evidence/masters.log"
+          (cd tools && python3 -W error::DeprecationWarning -m unittest -v test_verify_android_native_elf test_verify_android_release_bundle test_prepare_android_release_experiment test_verify_android_release_splits test_verify_android_installed_splits) 2>&1 | tee "$RUNNER_TEMP/evidence/fixtures.log"
+
+      - name: Retrieve official release assets and verify published digests
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/engine48"
+          mkdir -p "$root"
+          cd "$root"
+          curl -fsSL --retry 2 --max-time 60 https://api.github.com/repos/godotengine/godot-builds/releases/tags/4.8-stable -o godot-release.json
+          curl -fsSL --retry 2 --max-time 60 https://api.github.com/repos/google/bundletool/releases/tags/1.18.3 -o bundletool-release.json
+          python3 - <<'PY' > downloads.tsv
+          import json
+          import re
+          from pathlib import Path
+          for metadata, repo, tag, names in (
+              ("godot-release.json", "godotengine/godot-builds", "4.8-stable",
+               ["Godot_v4.8-stable_linux.x86_64.zip", "Godot_v4.8-stable_export_templates.tpz"]),
+              ("bundletool-release.json", "google/bundletool", "1.18.3",
+               ["bundletool-all-1.18.3.jar"]),
+          ):
+              obj = json.loads(Path(metadata).read_text())
+              assert obj["tag_name"] == tag and not obj["draft"] and not obj["prerelease"]
+              for name in names:
+                  items = [a for a in obj["assets"] if a["name"] == name]
+                  assert len(items) == 1, name
+                  a = items[0]
+                  url = f"https://github.com/{repo}/releases/download/{tag}/{name}"
+                  assert a["browser_download_url"] == url
+                  digest = a.get("digest", "")
+                  assert re.fullmatch(r"sha256:[0-9a-f]{64}", digest), f"Missing published digest: {name}"
+                  print(f"{name}\t{digest[7:]}\t{url}")
+          PY
+          cp downloads.tsv "$RUNNER_TEMP/evidence/official-asset-digests.tsv"
+          while IFS=$'\t' read -r name digest url; do
+            curl -fL --retry 2 --connect-timeout 15 --max-time 400 "$url" -o "$name"
+            printf '%s  %s\n' "$digest" "$name" | sha256sum -c -
+          done < downloads.tsv
+          unzip -q Godot_v4.8-stable_linux.x86_64.zip
+          chmod +x Godot_v4.8-stable_linux.x86_64
+          ./Godot_v4.8-stable_linux.x86_64 --headless --version | tee "$RUNNER_TEMP/evidence/engine.txt"
+          grep -Eq '^4\.8\.stable\.official\.' "$RUNNER_TEMP/evidence/engine.txt"
+          templates="$HOME/.local/share/godot/export_templates/4.8.stable"
+          mkdir -p "$templates"
+          unzip -p Godot_v4.8-stable_export_templates.tpz templates/version.txt > "$templates/version.txt"
+          grep -Fx '4.8.stable' "$templates/version.txt"
+          unzip -p Godot_v4.8-stable_export_templates.tpz templates/android_source.zip > "$templates/android_source.zip"
+          test -s "$templates/android_source.zip"
+          sha256sum "$templates/android_source.zip" > "$RUNNER_TEMP/evidence/android-source-template.sha256"
+          unzip -tq "$templates/android_source.zip"
+          rm Godot_v4.8-stable_export_templates.tpz
+
+      - name: Set up documented Android toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if ! test -x "$sdkmanager"; then sdkmanager="$(command -v sdkmanager)"; fi
+          yes | "$sdkmanager" --licenses >/dev/null || true
+          "$sdkmanager" --install "platform-tools" "platforms;android-36" "build-tools;36.1.0" "ndk;29.0.14206865" "cmake;3.22.1" 2>&1 | tee "$RUNNER_TEMP/evidence/sdk-install.log"
+          test -x "$ANDROID_HOME/build-tools/36.1.0/apksigner"
+          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
+          mkdir -p "$HOME/.config/godot"
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          p = Path.home() / ".config/godot/editor_settings-4.8.tres"
+          p.write_text('[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/java_sdk_path = ' + json.dumps(os.environ["JAVA_HOME"]) + '\nexport/android/android_sdk_path = ' + json.dumps(os.environ["ANDROID_HOME"]) + '\n')
+          PY
+          java -version 2> "$RUNNER_TEMP/evidence/java.txt"
+
+      - name: Generate and import unchanged gameplay source
+        shell: bash
+        run: |
+          set -euo pipefail
+          engine="$RUNNER_TEMP/engine48/Godot_v4.8-stable_linux.x86_64"
+          evidence="$RUNNER_TEMP/evidence"
+          timeout 150s "$engine" --headless --path . --script res://tools/export_unit_atlas.gd 2>&1 | tee "$evidence/atlas.log"
+          test -s assets/generated/tarvoka_units_32x4.png
+          timeout 150s "$engine" --headless --path . --script res://tools/bake_sfx_bank.gd 2>&1 | tee "$evidence/sfx-bake.log"
+          test -s assets/generated/sfx_pcm_v32/manifest.json
+          timeout 420s "$engine" --headless --editor --path . --import --quit 2>&1 | tee "$evidence/import.log"
+          if grep -Ei 'SCRIPT ERROR:|Parse Error:|Import failed|Assertion failed|ERROR:' "$evidence/atlas.log" "$evidence/sfx-bake.log" "$evidence/import.log"; then exit 1; fi
+          git diff --name-status > "$evidence/after-import-diff.txt"
+          git diff --quiet -- scripts scenes project.godot export_presets.cfg || {
+            echo 'Tracked gameplay/config changed during import; inspect in isolated checkout.' >&2
+            exit 1
+          }
+
+      - name: Export lab AAB and verify real ELF, manifest, splits and signer
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          engine="$RUNNER_TEMP/engine48/Godot_v4.8-stable_linux.x86_64"
+          bundletool="$RUNNER_TEMP/engine48/bundletool-all-1.18.3.jar"
+          evidence="$RUNNER_TEMP/evidence"
+          private="$RUNNER_TEMP/qa-private"
+          mkdir -p build "$private"
+          password="$(openssl rand -hex 16)"
+          echo "::add-mask::$password"
+          export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="$private/experiment.p12"
+          export GODOT_ANDROID_KEYSTORE_RELEASE_USER=tarvoka-experiment
+          export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD="$password"
+          printf '%s' "$password" > "$private/pass.txt"
+          keytool -genkeypair -storetype PKCS12 -keystore "$GODOT_ANDROID_KEYSTORE_RELEASE_PATH" -alias "$GODOT_ANDROID_KEYSTORE_RELEASE_USER" -keyalg RSA -keysize 2048 -validity 7 -dname "CN=TARVOKA Experimental QA" -storepass:env GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD -keypass:env GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD >/dev/null 2>&1
+          keytool -exportcert -keystore "$GODOT_ANDROID_KEYSTORE_RELEASE_PATH" -alias "$GODOT_ANDROID_KEYSTORE_RELEASE_USER" -storepass:env GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD -file "$private/cert.der" >/dev/null 2>&1
+          signer="$(sha256sum "$private/cert.der" | cut -d' ' -f1)"
+          printf '%s\n' "$signer" > "$evidence/qa-signer-sha256.txt"
+          python3 tools/prepare_android_release_experiment.py --source export_presets.cfg --out "$private/preset.cfg" --target-sdk 36 --min-sdk 24 --version-code 2 --format aab
+          cp "$private/preset.cfg" export_presets.cfg
+          cp export_presets.cfg "$evidence/experimental-preset.cfg"
+          timeout 1000s "$engine" --headless --path . --install-android-build-template --export-release "Android Release Experiment" build/TARVOKA-experiment.aab 2>&1 | tee "$evidence/export.log"
+          if grep -Ei 'SCRIPT ERROR:|Parse Error:|Assertion failed|ERROR:' "$evidence/export.log"; then exit 1; fi
+          test -s build/TARVOKA-experiment.aab
+          sha256sum build/TARVOKA-experiment.aab > "$evidence/aab.sha256"
+          jarsigner -verify build/TARVOKA-experiment.aab | tee "$evidence/jarsigner.log"
+          grep -Fxq 'jar verified.' "$evidence/jarsigner.log"
+          python3 tools/verify_android_release_bundle.py build/TARVOKA-experiment.aab --bundletool "$bundletool" --receipt "$evidence/aab-preflight.json"
+          printf '%s\n' '{"supportedAbis":["arm64-v8a"],"supportedLocales":["es"],"screenDensity":420,"sdkVersion":36}' > "$evidence/device-spec.json"
+          java -jar "$bundletool" build-apks --bundle=build/TARVOKA-experiment.aab --output="$private/device.apks" --device-spec="$evidence/device-spec.json" --ks="$GODOT_ANDROID_KEYSTORE_RELEASE_PATH" --ks-key-alias="$GODOT_ANDROID_KEYSTORE_RELEASE_USER" --ks-pass="file:$private/pass.txt" --key-pass="file:$private/pass.txt" 2>&1 | tee "$evidence/build-apks.log"
+          sha256sum "$private/device.apks" | cut -d' ' -f1 > "$evidence/device-apks.sha256"
+          java -jar "$bundletool" extract-apks --apks="$private/device.apks" --output-dir="$private/splits" --device-spec="$evidence/device-spec.json"
+          mapfile -d '' files < <(find "$private/splits" -type f -name '*.apk' -print0 | sort -z)
+          test "${#files[@]}" -gt 0
+          sdk="$ANDROID_HOME/build-tools/36.1.0"
+          python3 tools/verify_android_release_splits.py --bundle build/TARVOKA-experiment.aab --aab-receipt "$evidence/aab-preflight.json" --expected-signer "$signer" --aapt "$sdk/aapt" --apksigner "$sdk/apksigner" --zipalign "$sdk/zipalign" --out "$evidence/split-preflight.json" "${files[@]}"
+          printf '%s\n' 'Lab static checks only; no release approval, physical gameplay, resource audit parity or persistent signature.' > "$evidence/limits.txt"
+
+      - name: Selected save and preferences regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          engine="$RUNNER_TEMP/engine48/Godot_v4.8-stable_linux.x86_64"
+          evidence="$RUNNER_TEMP/evidence"
+          for test in test_save_store test_save_recovery test_display_preferences; do
+            XDG_DATA_HOME="$RUNNER_TEMP/fixture-data/$test" timeout 120s "$engine" --headless --path . --script "res://tests/$test.gd" 2>&1 | tee "$evidence/$test.log"
+            if grep -Ei 'SCRIPT ERROR:|Parse Error:|Assertion failed|ERROR:' "$evidence/$test.log"; then exit 1; fi
+            grep -F 'PASS' "$evidence/$test.log"
+          done
+
+      - name: Record tracked changes and erase temporary key and packages
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/evidence"
+          git diff --name-status > "$RUNNER_TEMP/evidence/final-diff.txt" || true
+          rm -rf "$RUNNER_TEMP/qa-private"
+          rm -f build/TARVOKA-experiment.aab
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: godot48-api36-experiment-evidence
+          path: ${{ runner.temp }}/evidence
+          if-no-files-found: error
+          retention-days: 14
