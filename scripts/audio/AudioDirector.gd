@@ -24,14 +24,12 @@ var _paused: bool=false
 var effects_started: int=0
 # _ready runs only once unless explicitly requested. A director can leave
 # and re-enter the tree while its children remain valid.
-var _ready_attempted: bool=false
 var _players_created: bool=false
 
 func _enter_tree() -> void:
     remove_meta(SfxPlayer.RETIRING_META)
 
 func _ready() -> void:
-    _ready_attempted=true
     process_mode=Node.PROCESS_MODE_ALWAYS
     _activate_session()
 
@@ -196,11 +194,7 @@ func set_suspended(value: bool) -> void:
     _apply_mix()
 
 func _notification(what: int) -> void:
-    if what==NOTIFICATION_POST_ENTER_TREE and _ready_attempted:
-        # Children have entered; their retirement markers have been cleared.
-        # Restore the persisted current profile, not a stale detached draft.
-        _activate_session()
-    elif what==NOTIFICATION_APPLICATION_PAUSED:
+    if what==NOTIFICATION_APPLICATION_PAUSED:
         set_suspended(true)
     elif what==NOTIFICATION_APPLICATION_RESUMED:
         set_suspended(false)
@@ -211,3 +205,7 @@ func _exit_tree() -> void:
     _stop_effects()
     _clips.clear()
     Mixer.unbind_combined_mix(self)
+    # The next actual tree entry runs _ready after all retained child
+    # players are inside the tree. It loads the latest committed profile.
+    # No child ready requests and no implicit replay of the old context.
+    request_ready()
