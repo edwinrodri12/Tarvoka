@@ -1,0 +1,70 @@
+name: TARVOKA A03 isolated shared integration
+on:
+  push:
+    branches: ['integration/a03-factory-v13-20261214']
+    paths:
+      - 'scripts/ui/A03*.gd'
+      - 'scripts/ui/UnitModels3D.gd'
+      - 'scripts/ui/BastionStudioAdapter.gd'
+      - 'scripts/ui/BattleTerrain3D.gd'
+      - 'tests/test_a03*.gd'
+      - '.github/workflows/a03-shared-integration.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: a03-shared-integration
+  cancel-in-progress: false
+jobs:
+  native:
+    if: github.ref == 'refs/heads/integration/a03-factory-v13-20261214'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify exact checkout and source contracts
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain --untracked-files=no)"
+          mkdir -p build/qa/a03-integration
+          node tools/test_a03_art_geometry.cjs > build/qa/a03-integration/topology.json
+          node tools/test_a03_playback_envelope.cjs > build/qa/a03-integration/playback-envelope.json
+      - name: Install exact Godot and software GL
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb xauth libgl1 libgl1-mesa-dri unzip
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/a03-godot.zip
+          unzip -q /tmp/a03-godot.zip -d /tmp
+          /tmp/Godot_v4.3-stable_linux.x86_64 --version | grep '^4.3.stable'
+      - name: Import candidate and run two integration suites
+        run: |
+          set -euo pipefail
+          export LIBGL_ALWAYS_SOFTWARE=1
+          g=/tmp/Godot_v4.3-stable_linux.x86_64
+          out=build/qa/a03-integration
+          timeout 600s "$g" --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' "$out/import.log"; then exit 1; fi
+          fail=0
+          for suite in factory_v13 shared_studio_tactical; do
+            if ! timeout 360s xvfb-run -a -s '-screen 0 1280x720x24' "$g" --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/test_a03_${suite}.gd" 2>&1 | tee "$out/${suite}.log"; then
+              fail=1
+            fi
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/${suite}.log"; then fail=1; fi
+          done
+          grep -F 'PASS A03 FACTORY:' "$out/factory_v13.log" || fail=1
+          grep -F 'PASS A03 SHARED STUDIO AND TACTICAL:' "$out/shared_studio_tactical.log" || fail=1
+          test "$fail" = 0
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain --untracked-files=no)"
+          printf '{"source_commit":"%s","status":"shared_integration_pass","artistic_approval":false,"android_runtime_tested":false,"battle_events_tested":false,"publication_verified":false}\n' "$GITHUB_SHA" > "$out/receipt.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a03-shared-integration-evidence
+          path: build/qa/a03-integration/
+          retention-days: 14
+          if-no-files-found: error

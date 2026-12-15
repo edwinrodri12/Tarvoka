@@ -4,7 +4,7 @@ class_name TarvokaUnitModels3D
 # First actual editable 3D geometry for TARVOKA. These eight models are native
 # Godot MeshInstance3D trees, NOT SVG sprites or AI-rendered concept images.
 # Tuned to existing approved category silhouettes; no tactical stats live here.
-const ROLES := ["line","scout","apc","tank","mlrs","attack_heli","fighter","destroyer","aa_mobile","mobile_aa","ew_mobile","logistics_mobile","infantry_urban","infantry_defense","infantry_antitank","infantry_engineer","infantry_sniper","infantry_logistic","infantry_medic","infantry_commando","uav_recon","fpv","patrol","bomber","missile_boat","submarine","ucav","transport_heli"]
+const ROLES := ["line","scout","apc","tank","mlrs","attack_heli","fighter","destroyer","aa_mobile","mobile_aa","ew_mobile","logistics_mobile","infantry_urban","infantry_defense","infantry_antitank","infantry_engineer","infantry_sniper","infantry_logistic","infantry_medic","infantry_commando","uav_recon","fpv","patrol","bomber","missile_boat","submarine","ucav","transport_heli","loitering"]
 const VisualStyle = preload("res://scripts/ui/VisualStyle.gd")
 const A08Art = preload("res://scripts/ui/A08BomberV1.gd")
 const A08Production = preload("res://scripts/ui/A08ProductionArt.gd")
@@ -12,6 +12,7 @@ const M02Art = preload("res://scripts/ui/M02MissileBoatV1.gd")
 const M06Art = preload("res://scripts/ui/M06SubmarineV1.gd")
 const A04Art = preload("res://scripts/ui/A04CombatDroneV1.gd")
 const A06Transport = preload("res://scripts/ui/A06TransportHelicopterV1.gd")
+const A03Art = preload("res://scripts/ui/A03LoiteringArtV1.gd")
 const TankSurface = preload("res://scripts/ui/TankSurface3D.gd")
 const TankRig = preload("res://scripts/ui/TankVisualRig3D.gd")
 const TankDamage = preload("res://scripts/ui/TankDamage3D.gd")
@@ -215,7 +216,7 @@ const PREVIEW_FRAME := {
     "infantry_commando":3.15,"apc":3.55,"tank":3.75,
     "mlrs":4.05,"attack_heli":4.60,"fighter":4.65,"destroyer":5.10,
     "aa_mobile":3.85,"mobile_aa":3.85,"ew_mobile":4.45,
-    "logistics_mobile":5.0,"uav_recon":3.65,"fpv":2.85,"bomber":5.5,"missile_boat":5.9,"submarine":6.9,"ucav":5.5,"transport_heli":5.6
+    "logistics_mobile":5.0,"uav_recon":3.65,"fpv":2.85,"bomber":5.5,"missile_boat":5.9,"submarine":6.9,"ucav":5.5,"transport_heli":5.6,"loitering":3.9
 }
 
 # G13 art-only LOD selection. Public to studio/stress harnesses, not combat.
@@ -674,6 +675,8 @@ static func faction_paint_color(faction: int) -> Color:
     return Color("#364955").lerp(source,0.86) if faction >= 0 and faction < VisualStyle.FACTIONS.size() else ARMOR
 
 static func apply_faction_palette(model: Node3D, faction: int) -> int:
+    if A03Art.has_model(model):
+        return 1 if A03Art.repaint(model,faction) else 0
     if A04Art.has_model(model):
         return 1 if A04Art.repaint(model,faction) else 0
     if is_instance_valid(model) and model.has_meta(A06Transport.FLAG):
@@ -4816,6 +4819,8 @@ static func build(role: String, faction: int = -1, finish_enabled: bool = true, 
         return A04Art.build(faction,art_level)
     if role=="transport_heli":
         return A06Transport.build(faction,art_level)
+    if role=="loitering":
+        return A03Art.build(faction,art_level)
     var imported: Node3D = _imported_model(role)
     if imported != null:
         if role == "tank":
@@ -5497,6 +5502,13 @@ static func pose_model(role: String, model: Node3D, kind: String,
                 return false
             var action: String = "impact" if kind in ["hit","hit_bullet","hit_explosive","damage","damaged"] else ("sink" if kind=="destroy" else ("attack" if kind in ["attack_ground","attack_air","attack_naval"] else kind))
             return M02Art.pose(model,action,progress,4 if action=="sink" else int(model.get_meta("m02_damage",0)))
+        "loitering":
+            if not A03Art.has_model(model):
+                return false
+            var action:String="impact" if kind in ["hit","hit_bullet","hit_explosive","damage","damaged"] else kind
+            # Explicit visual destruction only. Generic attack aliases must
+            # not consume an actor before the caller confirms the action.
+            return A03Art.pose(model,action,progress,4 if action=="destroy" else int(model.get_meta("a03_stage",0)))
         "ucav":
             if not A04Art.has_model(model):
                 return false
@@ -5591,6 +5603,9 @@ static func restore_model_pose(role: String, model: Node3D) -> void:
         "missile_boat":
             if M02Art.has_model(model):
                 M02Art.pose(model,"idle",0.0,int(model.get_meta("m02_damage",0)))
+        "loitering":
+            if A03Art.has_model(model):
+                A03Art.pose(model,"idle",0.0,int(model.get_meta("a03_stage",0)))
         "ucav":
             if A04Art.has_model(model):
                 var stage:int=int(model.get_meta("a04_damage",0))

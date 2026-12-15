@@ -1,0 +1,178 @@
+name: TARVOKA A03 V1.6 reconciled native candidate
+on:
+  push:
+    branches: ['integration/a03-v16-reconciled-20261214']
+    paths:
+      - 'scripts/ui/A03*.gd'
+      - 'scripts/ui/BastionStudioAdapter.gd'
+      - 'tests/test_a03*.gd'
+      - 'tools/test_a03*.cjs'
+      - '.github/workflows/a03-reconciled-native.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: a03-v16-reconciled-review
+  cancel-in-progress: true
+jobs:
+  native:
+    if: github.ref == 'refs/heads/integration/a03-v16-reconciled-20261214'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exact source contracts and checkout
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain --untracked-files=no)"
+          mkdir -p build/qa/a03-complete build/qa/a03-v1
+          node tools/test_a03_art_geometry.cjs | tee build/qa/a03-complete/topology.json
+          node tools/test_a03_playback_envelope.cjs | tee build/qa/a03-complete/playback-envelope.json
+          node tools/test_a03_confirmed_bridge.cjs | tee build/qa/a03-complete/bridge.json
+          node -e 'const p=require("./build/qa/a03-complete/topology.json");const b=require("./build/qa/a03-complete/bridge.json");const a=require("./build/qa/a03-complete/playback-envelope.json");if(p.budgets.map(x=>x.triangles).join(",")!=="512,640,2016"||p.finish.maps!==5||p.finish.atlas_dimensions.join(",")!=="256,256"||p.ornaments.count!==2||p.rejected_finish_mutations.length!==12||p.finish.approved_crest_cache.max_maps!==9||p.finish.glyph_pixels!==52||b.rejected_mutations!==17||a.mutations.length!==15||p.rejected_smoke_mutations.length!==5)process.exit(1)'
+      - name: Install Godot 4.3 and software GL
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb xauth libgl1 libgl1-mesa-dri unzip python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/a03-godot.zip
+          unzip -q /tmp/a03-godot.zip -d /tmp
+          /tmp/Godot_v4.3-stable_linux.x86_64 --version | grep '^4.3.stable'
+      - name: One import and seven independent native suites
+        run: |
+          set -euo pipefail
+          export TARVOKA_QA_SOURCE="$GITHUB_SHA"
+          export LIBGL_ALWAYS_SOFTWARE=1
+          g=/tmp/Godot_v4.3-stable_linux.x86_64
+          out=build/qa/a03-complete
+          timeout 600s "$g" --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/import.log"; then exit 1; fi
+          fail=0
+          run_suite() {
+            local suite="$1" marker="$2" mode="$3"
+            local log="$out/$suite.log"
+            local -a args=()
+            if [[ "$mode" == exact ]]; then
+              args+=(--require-receipt "tests/$suite.gd" "$marker")
+            fi
+            local result=0
+            if ! xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot "$g" --renderer gl_compatibility --timeout 480 "${args[@]}" "tests/$suite.gd" 2>&1 | tee "$log"; then
+              result=1
+            fi
+            if grep -Ei 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed|Import failed' "$log"; then result=1; fi
+            if [[ "$mode" == exact ]]; then
+              grep -Fx -- "$marker" "$log" || result=1
+            else
+              grep -Ex -- "$marker" "$log" || result=1
+            fi
+            printf '%s\t%s\n' "$suite" "$result" >> "$out/outcomes.tsv"
+            if [[ "$result" != 0 ]]; then fail=1; fi
+          }
+          : > "$out/outcomes.tsv"
+          run_suite 'test_a03_loitering_art_v1' 'PASS A03 NATIVE ART: 27 variants, 22 structure meshes, 28 real GL frames' exact
+          run_suite 'test_a03_inspection_playback_v1' 'PASS A03 INSPECTION PLAYBACK: [1-9][0-9]* checks' pattern
+          run_suite 'test_a03_factory_v13' 'PASS A03 FACTORY: [1-9][0-9]* checks' pattern
+          run_suite 'test_a03_shared_studio_tactical' 'PASS A03 SHARED STUDIO AND TACTICAL: [1-9][0-9]* checks' pattern
+          run_suite 'test_a03_confirmed_actions' 'PASS A03 CONFIRMED PUBLIC ACTIONS AND LIVE MAP' exact
+          run_suite 'test_a04_shared_studio_tactical' 'PASS A04 SHARED STUDIO AND TACTICAL FACTORY' exact
+          run_suite 'test_a04_confirmed_actions' 'PASS A04 CONFIRMED PUBLIC ACTIONS AND LIVE MAP' exact
+          test "$fail" = 0
+      - name: Independently verify native PNG evidence
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          from PIL import Image
+          folder=Path('build/qa/a03-v1')
+          receipt=json.loads((folder/'receipt.json').read_text())
+          assert receipt['source_commit']==os.environ['GITHUB_SHA']
+          import re
+          code=Path('scripts/ui/A03LoiteringArtV1.gd').read_text()
+          revision=re.search(r'const REVISION:String="([^"]+)"',code).group(1)
+          assert receipt['revision']==revision and receipt['variants']==27 and receipt['failures']==0
+          assert receipt['artistic_approval'] is False
+          assert receipt['inventory']=={'6':{'triangles':512,'parts':6},'8':{'triangles':640,'parts':6},'13':{'triangles':2016,'parts':10}}
+          angles=['front','rear','left','right','top','bottom','three_quarter']
+          factions=['faction_'+str(n) for n in range(8)]
+          poses=['move_d0','impact_d1','idle_d0','idle_d1','idle_d2','idle_d3','destroy_d4','destroy_early','destroy_late']
+          expected=set(angles+factions+['faction_restored','lod_6','lod_8','lod_13']+poses)
+          assert set(receipt['frames'])==expected and {p.stem for p in folder.glob('*.png')}==expected
+          hashes={}
+          for tag,meta in receipt['frames'].items():
+              path=folder/(tag+'.png')
+              assert hashlib.sha256(path.read_bytes()).hexdigest()==meta['png_sha256']
+              with Image.open(path) as raw:
+                  image=raw.convert('RGBA')
+                  assert raw.format=='PNG' and image.size==(960,720)==(meta['width'],meta['height'])
+                  assert image.getcolors(32) is None, tag
+                  hashes[tag]=hashlib.sha256(image.tobytes()).hexdigest()
+          assert hashes['faction_0']==hashes['faction_restored']
+          assert len({hashes[t] for t in factions})==8
+          assert len({hashes[t] for t in angles})>=5
+          assert len({hashes[t] for t in poses})==9
+          assert hashes['idle_d0']==hashes['faction_restored']
+          assert len({hashes['idle_d'+str(n)] for n in range(4)})==4
+          (folder/'audit.json').write_text(json.dumps({'source_commit':receipt['source_commit'],'rgba_sha256':hashes,'status':'native_evidence_pass','artistic_approval':False,'android_runtime_tested':False},indent=2))
+          print('PASS independent A03 exact PNG and restoration evidence')
+          PY
+      - name: Record exact combined candidate receipt
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain --untracked-files=no)"
+          /usr/bin/python3 - <<'PY'
+          from pathlib import Path
+          import hashlib, json, os
+          out=Path('build/qa/a03-complete')
+          expected=["test_a03_loitering_art_v1","test_a03_inspection_playback_v1","test_a03_factory_v13","test_a03_shared_studio_tactical","test_a03_confirmed_actions","test_a04_shared_studio_tactical","test_a04_confirmed_actions"]
+          lines=(out/'outcomes.tsv').read_text().splitlines()
+          assert lines==[name+'\t0' for name in expected]
+          audit=json.loads(Path('build/qa/a03-v1/audit.json').read_text())
+          assert audit['source_commit']==os.environ['GITHUB_SHA'] and audit['status']=='native_evidence_pass'
+          assert len(audit['rgba_sha256'])==28 and audit['artistic_approval'] is False
+          files=[*Path('scripts/ui').glob('A03*.gd'),*Path('tests').glob('test_a03*.gd'),
+                 *Path('tools').glob('test_a03*.cjs'),Path('tools/run_isolated_godot_qa.py'),
+                 *[Path('scripts/ui')/name for name in ('UnitModels3D.gd','BastionStudioAdapter.gd','BattleTerrain3D.gd','Battle3DMapView.gd')],
+                 *[Path('tests')/(name+'.gd') for name in expected]]
+          hashes={str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(set(files))}
+          (out/'receipt.json').write_text(json.dumps({'source_commit':os.environ['GITHUB_SHA'],'status':'v16_review_native_pass','suites':expected,'source_sha256':hashes,'art_frames':28,'artistic_approval':False,'android_runtime_tested':False,'publication_verified':False},indent=2)+'\n')
+          print('PASS A03 COMPLETE CANDIDATE: seven native suites and 28 audited captures')
+          PY
+      - name: Concurrent unit native regressions
+        run: |
+          set -euo pipefail
+          g=/tmp/Godot_v4.3-stable_linux.x86_64
+          out=build/qa/a03-complete
+          export LIBGL_ALWAYS_SOFTWARE=1 TARVOKA_QA_SOURCE="$GITHUB_SHA"
+          fail=0
+          : > "$out/concurrent-outcomes.tsv"
+          run_cross() {
+            local suite="$1" marker="$2" result=0
+            local log="$out/$suite.log"
+            if ! timeout 300s xvfb-run -a -s '-screen 0 1280x960x24' "$g" --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/$suite.gd" 2>&1 | tee "$log"; then result=1; fi
+            if grep -Ei 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed|Import failed|FAIL M0[48]|FAIL A06' "$log"; then result=1; fi
+            grep -F -- "$marker" "$log" || result=1
+            printf '%s\t%s\n' "$suite" "$result" >> "$out/concurrent-outcomes.tsv"
+            if [[ "$result" != 0 ]]; then fail=1; fi
+          }
+          run_cross test_a06_live_map 'PASS A06 LIVE MAP:'
+          run_cross test_a06_m08_mixed_board 'PASS A06/M08 MIXED BOARD:'
+          run_cross test_m04_studio_v1 'PASS M04 studio:'
+          run_cross test_m04_live_map_v1 'PASS M04 live map:'
+          run_cross test_m04_m08_mixed_live 'PASS M04/M08 mixed live combat:'
+          run_cross test_m08_live_map_v1 'PASS M08 live map:'
+          test "$fail" = 0
+          git rev-parse HEAD > "$out/concurrent-source.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a03-v16-reconciled-evidence
+          path: |
+            build/qa/a03-complete/
+            build/qa/a03-v1/
+          retention-days: 14
+          if-no-files-found: error
