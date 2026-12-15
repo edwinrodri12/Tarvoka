@@ -12,6 +12,8 @@ import tempfile
 from pathlib import Path
 
 STUBS = {
+    "android/os/SystemClock.java": """package android.os;
+public class SystemClock { public static long elapsedRealtime(){return 0L;} }""",
     "android/graphics/Insets.java": """package android.graphics;
 public class Insets { public int left,top,right,bottom; public Insets(int b){bottom=b;} }""",
     "android/os/Build.java": """package android.os;
