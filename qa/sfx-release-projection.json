@@ -1,0 +1,1350 @@
+{
+  "schema": 1,
+  "status": "EXACT_TREE_PROJECTION_UNTESTED",
+  "refs": {
+    "main": "b24c4c41435103534de470ebf3cb578387591f3c",
+    "sfx": "77e13fab86ced0a23211cf57ba83bb06d9f20bd8",
+    "projection": "56cf69c00de9cd98f0232eb7d9595c05c2b1f115",
+    "ost": "9c3175062d504735f1b1b82fade658e8a888dfd4",
+    "threeD": "dbe695f2a1095522d4b47295b8f22e53398f94ce"
+  },
+  "trees": {
+    "main": "a8a16c553567fb25675dfe7992a57bdea2f003a9",
+    "sfx": "9b409049f6ac9971516a325fdfb730a7283fab61",
+    "projection": "5234fec1677f84670cc043026b9837b8ce77a974",
+    "ost": "ecb4ab97df53a479815529fd2ab2309053eb40f2",
+    "threeD": "4d1469465b164ff737b664fc9d28113f8c1e4c81"
+  },
+  "branch": "qa/sfx-release-projection-20261215",
+  "main_paths_preserved": 2094,
+  "tracked_files": 2218,
+  "identical_to_sfx": 2217,
+  "scope_checks_passed": 13,
+  "excluded": [
+    {
+      "path": ".github/workflows/sfx-android-archive-replay.yml",
+      "source": "100644:b6101678d05b99d870b4050618a6e0363759d05d"
+    },
+    {
+      "path": ".github/workflows/sfx-android-touch-qa.yml",
+      "source": "100644:606f507fc22ff7abc341c676c149baeb4d45740b"
+    },
+    {
+      "path": ".github/workflows/sfx-audio-main-tree-guard.yml",
+      "source": "100644:af0ddd15bf49084700b6ef073bf671b743b5372d"
+    },
+    {
+      "path": ".github/workflows/sfx-combined-dual-abi.yml",
+      "source": "100644:ac63ab089dcd88a2a7e39bdb1d6cf8713246c125"
+    },
+    {
+      "path": ".github/workflows/sfx-combined-package-replay.yml",
+      "source": "100644:121b1e9ed8507e112cd8c6f4241d0d8c3040db83"
+    },
+    {
+      "path": ".github/workflows/sfx-composed-studio-qa.yml",
+      "source": "100644:aaa43d35fcca53a5f20591cb4e90a2ac903f4085"
+    },
+    {
+      "path": ".github/workflows/sfx-foundation-v1.yml",
+      "source": "100644:d7be0994d17b1495e72782c18a99c29ab93e306c"
+    },
+    {
+      "path": ".github/workflows/sfx-integrated-runtime-qa.yml",
+      "source": "100644:7e33f43ce30cc174f535045f2f7a8bc98e71f4df"
+    },
+    {
+      "path": ".github/workflows/sfx-isolated-core.yml",
+      "source": "100644:9f285c8b42ba25f9a6ac80c1741105314ba6e21b"
+    },
+    {
+      "path": ".github/workflows/sfx-isolated-web.yml",
+      "source": "100644:ca165b48d637b35444ffc01f6033e5ffcea4dfc1"
+    },
+    {
+      "path": ".github/workflows/sfx-m02-native.yml",
+      "source": "100644:e6930cb70bfc9bad7df54ce64b1ad7985fbd3ffb"
+    },
+    {
+      "path": ".github/workflows/sfx-m06-native.yml",
+      "source": "100644:363a35a4837b0b3a2ea046af52f3f62cf8ec7348"
+    },
+    {
+      "path": ".github/workflows/sfx-m08-staged-native.yml",
+      "source": "100644:f131bc0fea304474512595967592bee3aee97936"
+    },
+    {
+      "path": ".github/workflows/sfx-master-bus-order.yml",
+      "source": "100644:01d394badc5e46de676bae1e26bd46fd7aeaf91a"
+    },
+    {
+      "path": ".github/workflows/sfx-naval-studio-pause.yml",
+      "source": "100644:9f9908f4782ff5bf3a1c01966109b657a13fdcf2"
+    },
+    {
+      "path": ".github/workflows/sfx-populated-save-qa.yml",
+      "source": "100644:07bdb4482fd7e33048a00e305c8b297d733f584b"
+    },
+    {
+      "path": ".github/workflows/sfx-preference-ui-qa.yml",
+      "source": "100644:755c4c421bc8768ce3dfe7da4931a213053faead"
+    },
+    {
+      "path": ".github/workflows/sfx-transferred-voice-qa.yml",
+      "source": "100644:d99ab5948548eb104f3a917c87b0fd151c55902b"
+    },
+    {
+      "path": ".github/workflows/sfx-unified-candidate-apk.yml",
+      "source": "100644:591ee44e09c0ea4463982a78ca46116b95589f13"
+    },
+    {
+      "path": ".github/workflows/sfx-view-retirement.yml",
+      "source": "100644:2454e3ba3b0d125e14786c20bdfae8b3cb9538ce"
+    },
+    {
+      "path": ".github/workflows/sfx-web-archive-replay.yml",
+      "source": "100644:2ae0c2eb0ea938439ddc7f652d99dd92787d8166"
+    },
+    {
+      "path": ".github/workflows/sfx-web-native-history-replay.yml",
+      "source": "100644:de610b6001e89dd2c33680d50cdc2fc344b0ab22"
+    },
+    {
+      "path": ".github/workflows/sfx-web-naval-contract.yml",
+      "source": "100644:c7c1d7c9c4cfad138496b2ef967b10710742142e"
+    },
+    {
+      "path": "qa/audio-main-tree-reconciliation.json",
+      "source": "100644:ff18740a9e05d488814ad05c582aad19982c43bc"
+    },
+    {
+      "path": "qa/audio-naval-pages-launch.json",
+      "source": "100644:5978a5000b0cbc38c5daff8dde2fba5e84508be6"
+    },
+    {
+      "path": "qa/sfx-master-bus-web-audio-receipt.json",
+      "source": "100644:37be1376b1fce44a416375c9cc4bbd5a02453ea3"
+    }
+  ],
+  "changed_smoke_workflow": {
+    "source": "100644:0904b1af051f7e30407d93f5bab8267891be23f9",
+    "projection": "100644:3cf40ab7753c08b02b29bfaf2dafd744c508b88c",
+    "reason": "remove three historical branch push triggers; retain PR/manual and SFX bake checks"
+  },
+  "runtime_delta_from_main": 55,
+  "changed_paths_from_main": [
+    {
+      "path": ".github/workflows/android-debug-apk.yml",
+      "main": "100644:3b64ce2aacd63f2b2b521ffe946ddb04ccf96fbe",
+      "projection": "100644:c513f6f2f20b7fca65627a014565718d53581b90"
+    },
+    {
+      "path": ".github/workflows/android-playable-smoke-qa.yml",
+      "main": "100644:c0d8ee89bdc08c1050da2726e8ae6bd94041e35f",
+      "projection": "100644:3cf40ab7753c08b02b29bfaf2dafd744c508b88c"
+    },
+    {
+      "path": "assets/audio/v1/attack.wav",
+      "main": null,
+      "projection": "100644:07cc867dec32c253624de6514f69a3ad8c796cea"
+    },
+    {
+      "path": "assets/audio/v1/battle_loop.wav",
+      "main": null,
+      "projection": "100644:dbca5e752e8f4a1c165041be3e1018c0be6e3b4b"
+    },
+    {
+      "path": "assets/audio/v1/campaign_loop.wav",
+      "main": null,
+      "projection": "100644:d35936f50aa78594f84468c823579fa3dce51090"
+    },
+    {
+      "path": "assets/audio/v1/defeat.wav",
+      "main": null,
+      "projection": "100644:47e092f065d9edc2f0cc70af2660040f0b4a6a00"
+    },
+    {
+      "path": "assets/audio/v1/impact.wav",
+      "main": null,
+      "projection": "100644:be10ae390c4e4fde66e0b72c720e9ebdf5ed3af0"
+    },
+    {
+      "path": "assets/audio/v1/menu_loop.wav",
+      "main": null,
+      "projection": "100644:2ec63dc60ccc43fcfbd4ca327f3fb1478995d378"
+    },
+    {
+      "path": "assets/audio/v1/move.wav",
+      "main": null,
+      "projection": "100644:2beeff7f7a3e6f591bb3e12e4cd2fbae502f2abf"
+    },
+    {
+      "path": "assets/audio/v1/turn.wav",
+      "main": null,
+      "projection": "100644:1219ab0c82d6d4db4cee081fee71ea39c06e43cd"
+    },
+    {
+      "path": "assets/audio/v1/ui_accept.wav",
+      "main": null,
+      "projection": "100644:0749ba5057c3686c4ca7f75e6ead3cd30d127425"
+    },
+    {
+      "path": "assets/audio/v1/ui_cancel.wav",
+      "main": null,
+      "projection": "100644:66a965ad75e01cb91a99057ba751a1dcc77f6d0b"
+    },
+    {
+      "path": "assets/audio/v1/ui_denied.wav",
+      "main": null,
+      "projection": "100644:69597e3247d0c78fc95d75e4a7ee6139eab5d9dc"
+    },
+    {
+      "path": "assets/audio/v1/victory.wav",
+      "main": null,
+      "projection": "100644:3c01f31078e177000923ec167a1cace350f854de"
+    },
+    {
+      "path": "docs/SFX_DEVELOPMENT_V1.md",
+      "main": null,
+      "projection": "100644:79f7c7ac2723fd7979a1b786be622f23b03c8f6c"
+    },
+    {
+      "path": "docs/sfx_pcm_v32_reference.json",
+      "main": null,
+      "projection": "100644:ee785cadf9e72ea204b8c30bd4e3ecca44ab0296"
+    },
+    {
+      "path": "export_presets.cfg",
+      "main": "100644:9eedd7412bb0a16e4cdc6856dfddc164184d21cd",
+      "projection": "100644:bb786114299e334ba8715a4a8c7553a8233076b8"
+    },
+    {
+      "path": "project.godot",
+      "main": "100644:fd7aae9756a73c7ed519b1cb2f73ff9062d4c8a9",
+      "projection": "100644:2c953e7d450583cd0b57ca9ba5a76ef5895a3764"
+    },
+    {
+      "path": "scenes/Main.tscn",
+      "main": "100644:adc4fa265535f8d969a646c6a2a7bfa69dc61687",
+      "projection": "100644:e42e5f973fafee0e0e18211d5bdca74170532ee0"
+    },
+    {
+      "path": "scripts/audio/AudioDirector.gd",
+      "main": null,
+      "projection": "100644:6a6671e9ab86fb1b839de7b7e7a44ef968781eb2"
+    },
+    {
+      "path": "scripts/audio/AudioPreferences.gd",
+      "main": null,
+      "projection": "100644:9658be734e956f691f6f0d6e4eb796deb03cd3d5"
+    },
+    {
+      "path": "scripts/audio/AudioPreferencesV2.gd",
+      "main": null,
+      "projection": "100644:84df9a8bd605b70763f61afe728ce857ccee38c0"
+    },
+    {
+      "path": "scripts/audio/AudioSettingsPanel.gd",
+      "main": null,
+      "projection": "100644:4e412c58c8db19e61330f178f7c1d376a808fdce"
+    },
+    {
+      "path": "scripts/audio/CampaignAudioRouter.gd",
+      "main": null,
+      "projection": "100644:01a744cfbf965a8d435459cf69424ac1a035ec52"
+    },
+    {
+      "path": "scripts/audio/MainAudioBridge.gd",
+      "main": null,
+      "projection": "100644:d7d167e13c97169b6b6c264b119cacb98f67dd3a"
+    },
+    {
+      "path": "scripts/audio/SfxBankV1.gd",
+      "main": null,
+      "projection": "100644:9863b09f096b12220bc6c205172c622d847c3b27"
+    },
+    {
+      "path": "scripts/audio/SfxMixerV1.gd",
+      "main": null,
+      "projection": "100644:be0c19496bcec99f39772e3eaa792b226c65fde7"
+    },
+    {
+      "path": "scripts/audio/SfxNativeLeaseV1.gd",
+      "main": null,
+      "projection": "100644:b96f8c738e8a41d64c0f7f0ec2c81c2bd7e9f616"
+    },
+    {
+      "path": "scripts/audio/SfxPlayerV1.gd",
+      "main": null,
+      "projection": "100644:92a096242af9b1e147d3d7d84c818b6d9144ad6a"
+    },
+    {
+      "path": "scripts/audio/SfxProfilesV1.gd",
+      "main": null,
+      "projection": "100644:118ecc892d6ea5ead80ab407f45b2db405c85b3d"
+    },
+    {
+      "path": "scripts/audio/SfxRigClockV1.gd",
+      "main": null,
+      "projection": "100644:98601979d330f22a5406d716becc832ee819952a"
+    },
+    {
+      "path": "scripts/publishing/CampUnifiedStudioAdapterV1.gd.txt",
+      "main": "100644:14baf5d865a27910b5c8d56daa12ca811db39cd5",
+      "projection": "100644:d68fcd13a1e9f513fc8ecc1916060d8440b13168"
+    },
+    {
+      "path": "scripts/ui/A03BattleActionsV1.gd",
+      "main": "100644:6cdd4d85af90ed159cf7eff3b2c1b9df4450fadd",
+      "projection": "100644:d3fd3a1cd60238d4d8100eb651dfc39c1049b74f"
+    },
+    {
+      "path": "scripts/ui/A04BattleActionsV1.gd",
+      "main": "100644:2c8b4ce1395abdeb89dd2c900b0de78431fa3762",
+      "projection": "100644:a346e5df732b97e02a6cf1a004ccd16719edff98"
+    },
+    {
+      "path": "scripts/ui/A06BattleMotion.gd",
+      "main": "100644:385e97b7af2129b3cec69df73faedbf1cf15199c",
+      "projection": "100644:9fe093751e70eed0ed36174ad7e46d20bd872382"
+    },
+    {
+      "path": "scripts/ui/A06BattleReceipts.gd",
+      "main": "100644:bf43d7fece4f55b09bd7729e6986ac4c1d3a6bff",
+      "projection": "100644:e59b1e116d82f2b1f9f217435c548e2dc87a29e6"
+    },
+    {
+      "path": "scripts/ui/A08PayloadImpact3D.gd",
+      "main": "100644:f7f18f3f51d9df7136c8d990c6de09bcdb4d35ca",
+      "projection": "100644:25a7401671f63f2499835016d7e30dcc42347794"
+    },
+    {
+      "path": "scripts/ui/APCWeaponAudioV8.gd",
+      "main": "100644:7ee4790dcd482eea55ac77cfe0904775be2212f8",
+      "projection": "100644:4b6e0f47483158cf692d4c05a336be0846d696ac"
+    },
+    {
+      "path": "scripts/ui/BastionStudioAdapter.gd",
+      "main": "100644:df8f6f3abada2d192e2089395ba732a35d680f69",
+      "projection": "100644:dc95141cc12f0f42e9c171c55bdc44ac5c9f6caf"
+    },
+    {
+      "path": "scripts/ui/Battle3DMapView.gd",
+      "main": "100644:e4b68c6e07f538e60fea830c7da19d7e12347586",
+      "projection": "100644:1390381ca1331b57d422b15114a7511b52726773"
+    },
+    {
+      "path": "scripts/ui/BattleTerrain3D.gd",
+      "main": "100644:4ff3fe9f476ab8682d995ea3edb2858d94950089",
+      "projection": "100644:f75483cd1cc0ed2f2e0b89e4c3445c22f10714dd"
+    },
+    {
+      "path": "scripts/ui/G11BattleActionsV29.gd",
+      "main": "100644:a6a4ebbfe56d5b47a951b882cfc184b9ce1cb62e",
+      "projection": "100644:bbf30e0b4595f937ba47f2d6b216c39b78adaa01"
+    },
+    {
+      "path": "scripts/ui/G13BattleActionsV70.gd",
+      "main": "100644:2118054f6ca8e904fed4995a4bd7e541a3ebcf16",
+      "projection": "100644:9273ac36503b35b63c59a7a0d48882d9ecbe5858"
+    },
+    {
+      "path": "scripts/ui/M02BattleActionsV1.gd",
+      "main": "100644:00d2d997d3774dccaa9e7618b01423a87b38a583",
+      "projection": "100644:46424bc3158f94b623919916422c46cdbed2ac69"
+    },
+    {
+      "path": "scripts/ui/M03BattleMotionV1.gd",
+      "main": "100644:590a22c1dff1b58425910fc7b9cd4f79103aaf2f",
+      "projection": "100644:c6c8299cda0bf2cec447c2260edad5dd9baf081b"
+    },
+    {
+      "path": "scripts/ui/M03BattleReceiptsV1.gd",
+      "main": "100644:dd16eab8d52570a137a02b4340360ff157ee104d",
+      "projection": "100644:6a84544428f00ce24bee3a5b03e987a4281e2d7e"
+    },
+    {
+      "path": "scripts/ui/M03StudioControlsV1.gd",
+      "main": "100644:1eebe388f20fedcac0e592151aeef8b47129bfb8",
+      "projection": "100644:c81b5256026e3c2429cee6474244ad0d0ecc4221"
+    },
+    {
+      "path": "scripts/ui/M04BattleMotionV1.gd",
+      "main": "100644:6c8c0f86bb165a01e97fae18a714025c93053974",
+      "projection": "100644:d3282bbc85aa89168969b961759c8d9805eace3d"
+    },
+    {
+      "path": "scripts/ui/M04BattleReceiptsV1.gd",
+      "main": "100644:b2fc2651ccff7de70106eb60a09f95f0b957e736",
+      "projection": "100644:b51c16b43028c49d14b880e4ac08c162cbe0762e"
+    },
+    {
+      "path": "scripts/ui/M04StudioControlsV1.gd",
+      "main": "100644:cfaa7b40b0904c7150fb79d69ca2bd1956078e4b",
+      "projection": "100644:7376d0bfd1536b2f4b196fc9e0085263580f5d79"
+    },
+    {
+      "path": "scripts/ui/M06BattleActionsV1.gd",
+      "main": "100644:7dc8d6f7344eb2198d30244ceca35b654f141003",
+      "projection": "100644:5b8fc1d48753734c761fc92cc4fd31687a99512a"
+    },
+    {
+      "path": "scripts/ui/M07StudioControlsV1.gd",
+      "main": "100644:f149c9a4ea8385ef179601b3a5c81269a6fbcc48",
+      "projection": "100644:97a83a6aeb97d26c4ec7ae52ab15035e6d96db13"
+    },
+    {
+      "path": "scripts/ui/M08BattleMotionV1.gd",
+      "main": "100644:546ce54e7ead9e902e17579d5eb0e55e17e1d5bf",
+      "projection": "100644:bde6bd6f52459b622fd1125da174014c98305511"
+    },
+    {
+      "path": "scripts/ui/M08BattleReceiptsV1.gd",
+      "main": "100644:4974ffcd81b2dc56afa7938be7887353cee811fd",
+      "projection": "100644:680652a1f1f2d1588f5bf1b31fe08898d6a0f1b1"
+    },
+    {
+      "path": "scripts/ui/M08StudioControlsV1.gd",
+      "main": "100644:00787f309329d80f2cdefa4dc23caf9e9eed5eee",
+      "projection": "100644:06e68946bf91e97c1417314b69394cb5d887b070"
+    },
+    {
+      "path": "scripts/ui/PatrolBattleActionsV1.gd",
+      "main": "100644:e94fb6899613961fbd4d276e26d8bdc391132eff",
+      "projection": "100644:0f246f3951a96833269eeaa67296f3accae50b8b"
+    },
+    {
+      "path": "scripts/ui/SettingsHomeScreen.gd",
+      "main": "100644:e6e6e5e266322a9dd97a8e4bc81684167eaa6d4d",
+      "projection": "100644:3044f283838ed4d559de7d8ab018731d1bdc7a64"
+    },
+    {
+      "path": "scripts/ui/TouchBoard.gd",
+      "main": "100644:e2a1c5f3e8b54b9b7b8471b87d7d453b1d8a4533",
+      "projection": "100644:6a0be68b7793585a2293086dae2ecec2d735578b"
+    },
+    {
+      "path": "scripts/ui/UnitArtStudioWeb.gd",
+      "main": "100644:685c2fcb1dd686ac721236a39c11400c1bf449d3",
+      "projection": "100644:34015167805ff92892d15effb03a5c01e6f0176d"
+    },
+    {
+      "path": "tests/capture_sfx_a08_payload.gd",
+      "main": null,
+      "projection": "100644:f0bf0be077d9c4186cf4b47948f1692193b5bae7"
+    },
+    {
+      "path": "tests/capture_sfx_native_studio.gd",
+      "main": null,
+      "projection": "100644:9c6f7e1d9c42dde7440a831d79f780a9628009eb"
+    },
+    {
+      "path": "tests/capture_sfx_native_wrecks.gd",
+      "main": null,
+      "projection": "100644:490c124f31140ff13aedcad1c7116f547d8d82a2"
+    },
+    {
+      "path": "tests/sfx_web_mixer_fixture.gd",
+      "main": null,
+      "projection": "100644:02a926afdd7bce45c69b7f36c45a7794eae0a9dc"
+    },
+    {
+      "path": "tests/test_android_sfx_touch_reference.gd",
+      "main": null,
+      "projection": "100644:954f7a587caf9bc4569f1a20c8966595afc0df86"
+    },
+    {
+      "path": "tests/test_bastion_v8_audio.gd",
+      "main": "100644:3145b3c1d174ba4b249194920351ea11fcb195f6",
+      "projection": "100644:0c8f50ca986e1770a175eefd4b7e92e6c38cbb59"
+    },
+    {
+      "path": "tests/test_display_preferences.gd",
+      "main": "100644:41064b7358bfd897c60649b46dee226c796e124c",
+      "projection": "100644:75ae0e2b7db2b6ac96d9789b8070934ead55d890"
+    },
+    {
+      "path": "tests/test_landscape_command_results.gd",
+      "main": "100644:eb58188a3b7be5b99a44b2732a69ac72d8a090ca",
+      "projection": "100644:5003fcbe0fa44f0aa99b9297a4d344f09087ea8f"
+    },
+    {
+      "path": "tests/test_m06_mixed_naval.gd",
+      "main": "100644:7222a67571332c113926e952d014ddaaf1e4c83e",
+      "projection": "100644:8b8d2610df1a196434902c90ca96f5a4d0513713"
+    },
+    {
+      "path": "tests/test_m08_shared_studio_v15.gd",
+      "main": "100644:5aa62053c452f7e0ecd3b563c3d9b22d640b3671",
+      "projection": "100644:e8a69a637a7a63bdb1f6087073ae2738e2dfe619"
+    },
+    {
+      "path": "tests/test_m08_studio_controls_v1.gd",
+      "main": "100644:47a61a494256d0b380c030c631a65e88be6f9981",
+      "projection": "100644:3ea92f47f63ab4428d6641fbdd4cfa86bef0e672"
+    },
+    {
+      "path": "tests/test_official_brand_menus.gd",
+      "main": "100644:a03bc6a1d43c4ae08ca0578b6d24a13c48ceb612",
+      "projection": "100644:08f3fddbc4ff8392b91d830879124dd04670b1f8"
+    },
+    {
+      "path": "tests/test_sfx_a03_native.gd",
+      "main": null,
+      "projection": "100644:8e00f791965ef32e0bf1f8a0ab78d1745608726c"
+    },
+    {
+      "path": "tests/test_sfx_a04_studio.gd",
+      "main": null,
+      "projection": "100644:7e281e28ff5fc3b7c2c765f104e20cdb9e1dfbc0"
+    },
+    {
+      "path": "tests/test_sfx_a04_tactical.gd",
+      "main": null,
+      "projection": "100644:f01b5851c8660f24c298dbfff31274fb5f06286f"
+    },
+    {
+      "path": "tests/test_sfx_a06_m04_preview.gd",
+      "main": null,
+      "projection": "100644:3f27e9974166e1af2d4289541605c59fbba5d264"
+    },
+    {
+      "path": "tests/test_sfx_a06_m04_tactical.gd",
+      "main": null,
+      "projection": "100644:8d26013aaae9119a32209478c28ebe9db2e736cf"
+    },
+    {
+      "path": "tests/test_sfx_a08_payload.gd",
+      "main": null,
+      "projection": "100644:f1a0cde183b647c29209084d0d991a97e8f29fad"
+    },
+    {
+      "path": "tests/test_sfx_baked_bank.gd",
+      "main": null,
+      "projection": "100644:3a594f5faeea2a004a121b16993250acdb019114"
+    },
+    {
+      "path": "tests/test_sfx_foundation_v1.gd",
+      "main": null,
+      "projection": "100644:a67a2bc2f79767649ac317c5f2c00000c61260ab"
+    },
+    {
+      "path": "tests/test_sfx_isolated_core.gd",
+      "main": null,
+      "projection": "100644:5b94d2b8bc914f4806a3fefa0446982f16d17118"
+    },
+    {
+      "path": "tests/test_sfx_live_battle.gd",
+      "main": null,
+      "projection": "100644:30d27bf7ec50ede52a65df3f62d0e253ed7875e1"
+    },
+    {
+      "path": "tests/test_sfx_m02_studio.gd",
+      "main": null,
+      "projection": "100644:c1ec34dfcf7bf8a8e3c13cf3dbf3576a14fba7d8"
+    },
+    {
+      "path": "tests/test_sfx_m02_tactical.gd",
+      "main": null,
+      "projection": "100644:133cc9ccc22bbf3458f580fbb83fa4b08303432b"
+    },
+    {
+      "path": "tests/test_sfx_m06_mixed_live.gd",
+      "main": null,
+      "projection": "100644:d3ae9c9bd34fd78aaf9ef6382389bc5b639f9832"
+    },
+    {
+      "path": "tests/test_sfx_m06_tactical.gd",
+      "main": null,
+      "projection": "100644:7c7f831154c8dbc86b3dcf504048bc577f9c2c41"
+    },
+    {
+      "path": "tests/test_sfx_m08_native_hit_wreck.gd",
+      "main": null,
+      "projection": "100644:b6413fe95541b36f4ba524cd75c957fec99b956c"
+    },
+    {
+      "path": "tests/test_sfx_m08_preview.gd",
+      "main": null,
+      "projection": "100644:e2ef22e458e54957c359f3b683002ad5f881dfbb"
+    },
+    {
+      "path": "tests/test_sfx_m08_tactical_move.gd",
+      "main": null,
+      "projection": "100644:cb3e77b0adab219e6e1cb64d44cef77bc769c400"
+    },
+    {
+      "path": "tests/test_sfx_master_bus_order.gd",
+      "main": null,
+      "projection": "100644:02db493f476d302cd138c6f28dc44a1a0ccb52b7"
+    },
+    {
+      "path": "tests/test_sfx_mix_headroom.gd",
+      "main": null,
+      "projection": "100644:69bf7f2aa17f3849cd45c1ee6d6e5b89d1d9a427"
+    },
+    {
+      "path": "tests/test_sfx_native_controls.gd",
+      "main": null,
+      "projection": "100644:aa1e0bcb35bd2c67c09de061e28f1d1b15abe2db"
+    },
+    {
+      "path": "tests/test_sfx_native_wrecks.gd",
+      "main": null,
+      "projection": "100644:e1724c0c3890eefc18635ad28a46be253eac45d5"
+    },
+    {
+      "path": "tests/test_sfx_naval_studio_pause.gd",
+      "main": null,
+      "projection": "100644:db5355393f184c715727dfa66ccdcf7dca1a0994"
+    },
+    {
+      "path": "tests/test_sfx_populated_save_state.gd",
+      "main": null,
+      "projection": "100644:277e04e5386bcf579a142a2668e37b81edba8d8e"
+    },
+    {
+      "path": "tests/test_sfx_service_studio.gd",
+      "main": null,
+      "projection": "100644:562c774df403fd980e3b590febf5e91eae4a33f4"
+    },
+    {
+      "path": "tests/test_sfx_shared_naval_studio.gd",
+      "main": null,
+      "projection": "100644:23a2ace55203003863244a66a6ee0afcd86c64dc"
+    },
+    {
+      "path": "tests/test_sfx_unified_actual_main.gd",
+      "main": null,
+      "projection": "100644:e2dbe95d9d30dc44a4ec88130bbcb551659bff49"
+    },
+    {
+      "path": "tools/acquire_combined_audio_pair.py",
+      "main": null,
+      "projection": "100644:ab00d7ce59297c715383ad141562c758b3d394d1"
+    },
+    {
+      "path": "tools/archive_sfx_web_candidate.py",
+      "main": null,
+      "projection": "100644:30fc014b49fb871ebc8df8e8fbe00262e0ab4dac"
+    },
+    {
+      "path": "tools/audit_audio_main_reconciliation.py",
+      "main": null,
+      "projection": "100644:07988293a519457da2caaaaaa37f711ecdd0b592"
+    },
+    {
+      "path": "tools/audit_combined_audio_cross_abi.py",
+      "main": null,
+      "projection": "100644:20b341e28726a21a19f6b12c4effcce255275b41"
+    },
+    {
+      "path": "tools/audit_combined_audio_release_pair.py",
+      "main": null,
+      "projection": "100644:048402780ab96bf18da471e4382c458332d5dc36"
+    },
+    {
+      "path": "tools/audit_godot43_abi_parity.py",
+      "main": null,
+      "projection": "100644:399112554091d4390ab0c22ceda84d0c28aededf"
+    },
+    {
+      "path": "tools/audit_native_audio_pcm.py",
+      "main": null,
+      "projection": "100644:e453785b5b46c3a134680654c2fd35818f83b7dd"
+    },
+    {
+      "path": "tools/audit_packaged_audio_loop_contract.py",
+      "main": null,
+      "projection": "100644:c716dc3d596b9e99cc2a6f4731bc2820080dca24"
+    },
+    {
+      "path": "tools/audit_sfx_acoustics.py",
+      "main": null,
+      "projection": "100644:aa06a04bc806d59e21d5f255f1ba7a33948cfff7"
+    },
+    {
+      "path": "tools/audit_sfx_apk_receipt.py",
+      "main": null,
+      "projection": "100644:1c494098c7eb8df7d5b2319520a2cc800bc16ee4"
+    },
+    {
+      "path": "tools/audit_sfx_baked_pcm.py",
+      "main": null,
+      "projection": "100644:b88e2c59737244d964f52c935f92c8e87a9a4785"
+    },
+    {
+      "path": "tools/audit_sfx_isolated_web.py",
+      "main": null,
+      "projection": "100644:eb09952e09384a060cb08ff58ba42aaaaea088fe"
+    },
+    {
+      "path": "tools/audit_sfx_mix_headroom.py",
+      "main": null,
+      "projection": "100644:fbc94e45abd6268eb92c36b076d1f8d46b6ab143"
+    },
+    {
+      "path": "tools/audit_sfx_movies.py",
+      "main": null,
+      "projection": "100644:f8e0953376ceebf337f5c05a46b709c5792bf4fd"
+    },
+    {
+      "path": "tools/audit_sfx_pack.py",
+      "main": null,
+      "projection": "100644:815c647915a1d095b8709904044b2e162c3e70d2"
+    },
+    {
+      "path": "tools/audit_sfx_web_evidence.cjs",
+      "main": null,
+      "projection": "100644:6f88b200ae01f3c98227dbb95960638393d2b28d"
+    },
+    {
+      "path": "tools/audit_unified_audio_apk.py",
+      "main": null,
+      "projection": "100644:49b688d88e55e9852e25f32676c4311d50290593"
+    },
+    {
+      "path": "tools/audit_web_pck_audio_identity.py",
+      "main": null,
+      "projection": "100644:243386955ed0634a73e4d741d765cc03085f7456"
+    },
+    {
+      "path": "tools/bake_sfx_bank.gd",
+      "main": null,
+      "projection": "100644:806ace7955b707ed09bffc89f236899a7c2a16e8"
+    },
+    {
+      "path": "tools/build_sfx_audition.py",
+      "main": null,
+      "projection": "100644:0ad3fc4ee489e83ced907decca4dee23c68e2b18"
+    },
+    {
+      "path": "tools/build_sfx_movie_review.py",
+      "main": null,
+      "projection": "100644:b4b7e747d93a7a3f4dacb4283e5bb0ddd714d1a4"
+    },
+    {
+      "path": "tools/capture_sfx_clip.sh",
+      "main": null,
+      "projection": "100755:6d570ea76b3923e7e4b447308b3859a565dbdfda"
+    },
+    {
+      "path": "tools/check_a04_reconciled_audio_web.cjs",
+      "main": null,
+      "projection": "100644:bc4df6ec8a1782535cdaeca6891aa6cde162c845"
+    },
+    {
+      "path": "tools/check_a06_m04_audio_web.cjs",
+      "main": null,
+      "projection": "100644:78a1641b9778fc8bbb4674661cd5ea7c65596a42"
+    },
+    {
+      "path": "tools/check_m02_studio.cjs",
+      "main": "100644:c470eb1076fe8c02df7711781f24a1cc81d583e1",
+      "projection": "100644:eff0c9290678c1626d46d8e92619efa18935e67d"
+    },
+    {
+      "path": "tools/check_m02_studio_pause.cjs",
+      "main": null,
+      "projection": "100644:ffb6644f75e1e0679c01c28cfe414933c3c5140c"
+    },
+    {
+      "path": "tools/check_m06_studio.cjs",
+      "main": "100644:dc127f57923fe3a0838b053ad93b6b9e5fed786e",
+      "projection": "100644:3802bb82ef5dbfb0bf458fc31e213a7f98d80f52"
+    },
+    {
+      "path": "tools/check_sfx_isolated_web.cjs",
+      "main": null,
+      "projection": "100644:32ae23c14de9583390aa2463223de5987ce571bc"
+    },
+    {
+      "path": "tools/export_sfx_reference.py",
+      "main": null,
+      "projection": "100644:f5cd2b884358332b5852518a44e047a15bfa2b9b"
+    },
+    {
+      "path": "tools/generate_sfx_composed_qa.cjs",
+      "main": null,
+      "projection": "100644:c602b9c2c29582ab58f892538eb16b980cbf6779"
+    },
+    {
+      "path": "tools/m06_webgl_gate.sh",
+      "main": "100644:74a97cb1ff223334b57d345d2a0297932dc75685",
+      "projection": "100644:ed8168c9347dfcecf773fcc7fc189ef9a7a11f56"
+    },
+    {
+      "path": "tools/naval_pause_audio.cjs",
+      "main": null,
+      "projection": "100644:f5f01fecf19d3716eb2370e524fd0c7ba1b1ba3d"
+    },
+    {
+      "path": "tools/patch_studio_sfx_overlay.py",
+      "main": null,
+      "projection": "100644:20fd43312c2bcf2572e355cb0e5c4a01218ee4ae"
+    },
+    {
+      "path": "tools/qa/android_sound_touch_trial.py",
+      "main": null,
+      "projection": "100644:9b495f96a773fd32a670af652042001fc17725af"
+    },
+    {
+      "path": "tools/qa/audit_android_sound_touch.py",
+      "main": null,
+      "projection": "100644:a7747d61f8cb01438001f1cc3c4137e449503ba3"
+    },
+    {
+      "path": "tools/qa/check_android_menu_hud_clear.py",
+      "main": "100644:927f23f8a9a68056dcaf402be7986e5a7cce0971",
+      "projection": "100644:25c054f32e8515bb0ba24409c6fd241748fed3c2"
+    },
+    {
+      "path": "tools/qa/check_android_menu_identity.py",
+      "main": "100644:184e0cbcacdc32181baea94a3ff9d5df9364e3d3",
+      "projection": "100644:3ea47902897c32983a14d4f2516fb4d814874634"
+    },
+    {
+      "path": "tools/qa/test_android_sound_touch_trial.py",
+      "main": null,
+      "projection": "100644:6b23525663d43ab49c27f5e48f915a051c146fad"
+    },
+    {
+      "path": "tools/qa/test_check_android_menu_identity.py",
+      "main": "100644:c1a9d9d4f2b541a413f6ff0d215ccb8dfc274370",
+      "projection": "100644:54eb601b7321cf21c11402bdeac253d0af656f6a"
+    },
+    {
+      "path": "tools/qa/validate_audio_pages_yaml.py",
+      "main": null,
+      "projection": "100644:9848ad2c328350c1fa52fa8aad4953c452ba265f"
+    },
+    {
+      "path": "tools/qa/verify_audio_pages_launch.py",
+      "main": null,
+      "projection": "100644:3d7c72c71ce09e920536bdc28396ff4eb76c8883"
+    },
+    {
+      "path": "tools/run_sfx_web_preview.sh",
+      "main": null,
+      "projection": "100644:d2e2ca4d7a797e68d384f25bf4c8150677caa2ab"
+    },
+    {
+      "path": "tools/sfx_a06_m04_pages_gate.sh",
+      "main": null,
+      "projection": "100644:1e1cae8c204096374b8c11b3b18658b10e194bde"
+    },
+    {
+      "path": "tools/sfx_composed_private_gate.sh",
+      "main": null,
+      "projection": "100644:ed64abf204d4a30a1e33cc23ff6acba594e273b9"
+    },
+    {
+      "path": "tools/sfx_movie_contract.py",
+      "main": null,
+      "projection": "100644:df9ca6e4ca6583748cd520e8f4a81bbe72813096"
+    },
+    {
+      "path": "tools/shared_audio_pages_gate.sh",
+      "main": null,
+      "projection": "100644:601cedc23f31e7081fd0215fa5200e66ff5b3730"
+    },
+    {
+      "path": "tools/studio_sfx_web_probe.cjs",
+      "main": null,
+      "projection": "100644:5b60724f83a5f032a7d3ecbd91f4d0e93dbd9409"
+    },
+    {
+      "path": "tools/studio_sfx_web_worklet.cjs",
+      "main": null,
+      "projection": "100644:6bc56f44713686b6d8c9364464d80336ab5e68f0"
+    },
+    {
+      "path": "tools/test_acquire_combined_audio_pair.py",
+      "main": null,
+      "projection": "100644:30a4c32c4130b4ab35b090e59a802052f374c8c6"
+    },
+    {
+      "path": "tools/test_archive_sfx_web_candidate.py",
+      "main": null,
+      "projection": "100644:3d5aa8d67a133364588edde232a46a6cfe58f474"
+    },
+    {
+      "path": "tools/test_audit_combined_audio_cross_abi.py",
+      "main": null,
+      "projection": "100644:408fffc799885bd5d5700211183c63084394fb9e"
+    },
+    {
+      "path": "tools/test_audit_sfx_acoustics.py",
+      "main": null,
+      "projection": "100644:330e798ea6b9571907cd4e7ce799364ada04523b"
+    },
+    {
+      "path": "tools/test_audit_sfx_apk_receipt.py",
+      "main": null,
+      "projection": "100644:a22e4f33d84fd6b04abc7fc051c7cfc9a9d2d474"
+    },
+    {
+      "path": "tools/test_audit_sfx_baked_pcm.py",
+      "main": null,
+      "projection": "100644:24313132f6aa5c7cca77757343100592bb72923e"
+    },
+    {
+      "path": "tools/test_audit_sfx_movies.py",
+      "main": null,
+      "projection": "100644:4a11926e9efa9689e6999d5ef4cba0f4bcb63700"
+    },
+    {
+      "path": "tools/test_audit_sfx_pack.py",
+      "main": null,
+      "projection": "100644:7a59b8517440089eaa877c03d384ce51958e0e17"
+    },
+    {
+      "path": "tools/test_build_sfx_audition.py",
+      "main": null,
+      "projection": "100644:5993f7107142a7592fcd70adaf15f92e9d85ba05"
+    },
+    {
+      "path": "tools/test_combined_audio_release_pair_actual.py",
+      "main": null,
+      "projection": "100644:3a0fa8c809715814d1a75d7ac97ed64d3621407b"
+    },
+    {
+      "path": "tools/test_godot43_abi_actual.py",
+      "main": null,
+      "projection": "100644:fcfa9c9001263da3db12c4201449bbd45bed9605"
+    },
+    {
+      "path": "tools/test_godot43_abi_parity.py",
+      "main": null,
+      "projection": "100644:fda0cb0a036d78b467c6be20f9390a230d7e6f73"
+    },
+    {
+      "path": "tools/test_native_audio_pcm.py",
+      "main": null,
+      "projection": "100644:324cd62be40d580366da006104ebe1e1d1210831"
+    },
+    {
+      "path": "tools/test_native_audio_pcm_actual.py",
+      "main": null,
+      "projection": "100644:5b8f5a0625160c923b7fc6c84de6eb21fcca8798"
+    },
+    {
+      "path": "tools/test_packaged_audio_loop_contract.py",
+      "main": null,
+      "projection": "100644:f65bf8e102ba7ba786aa1a9ececc7251d6221385"
+    },
+    {
+      "path": "tools/test_patch_studio_sfx_overlay.py",
+      "main": null,
+      "projection": "100644:b7a74cfcca5ba47c1c0eb44103be57f30dc0d3cf"
+    },
+    {
+      "path": "tools/test_sfx_combined_web_bus_audio.py",
+      "main": null,
+      "projection": "100644:d1ea0c741819bac97c09c034d41920ea7f9b4f34"
+    },
+    {
+      "path": "tools/test_sfx_combined_web_bus_order.cjs",
+      "main": null,
+      "projection": "100644:d81e35ce9c8f9d91e8734045e743f222ad24c5c5"
+    },
+    {
+      "path": "tools/test_sfx_movie_contract.py",
+      "main": null,
+      "projection": "100644:087d11b40139884d45c3fa57438e19557c6e067a"
+    },
+    {
+      "path": "tools/test_sfx_reconciliation_boundaries.cjs",
+      "main": null,
+      "projection": "100644:7a11658bf67953081cd7b6d43faedaf8ec17b032"
+    },
+    {
+      "path": "tools/test_sfx_web_bus_layout.cjs",
+      "main": null,
+      "projection": "100644:638be55585c9319b21e725412d3c2248cb3d6631"
+    },
+    {
+      "path": "tools/test_studio_sfx_web_browser.cjs",
+      "main": null,
+      "projection": "100644:d9654c564e3d58576584930c8ff422b625fea345"
+    },
+    {
+      "path": "tools/test_studio_sfx_web_probe.cjs",
+      "main": null,
+      "projection": "100644:2e868e38085b9ba7e215712adc5d7b5b2cd9d6f9"
+    },
+    {
+      "path": "tools/test_studio_sfx_web_worklet.cjs",
+      "main": null,
+      "projection": "100644:a64abf5fc4f84c6c461c5219fe6735fb9a6dbca3"
+    },
+    {
+      "path": "tools/test_web_pck_audio_identity.py",
+      "main": null,
+      "projection": "100644:227549dabd7eddfbccb6f8b0cea8e214887cf95e"
+    }
+  ],
+  "other_fronts": {
+    "ost": {
+      "pull": 1838,
+      "matching": 25,
+      "divergent": 18,
+      "overlaps": [
+        {
+          "path": "assets/audio/v1/attack.wav",
+          "main": null,
+          "sfx": "100644:07cc867dec32c253624de6514f69a3ad8c796cea",
+          "other": "100644:07cc867dec32c253624de6514f69a3ad8c796cea",
+          "identical": true
+        },
+        {
+          "path": "assets/audio/v1/battle_loop.wav",
+          "main": null,
+          "sfx": "100644:dbca5e752e8f4a1c165041be3e1018c0be6e3b4b",
+          "other": "100644:dbca5e752e8f4a1c165041be3e1018c0be6e3b4b",
+          "identical": true
+        },
+        {
+          "path": "assets/audio/v1/campaign_loop.wav",
+          "main": null,
+          "sfx": "100644:d35936f50aa78594f84468c823579fa3dce51090",
+          "other": "100644:d35936f50aa78594f84468c823579fa3dce51090",
+          "identical": true
+        },
+        {
+          "path": "assets/audio/v1/defeat.wav",
+          "main": null,
+          "sfx": "100644:47e092f065d9edc2f0cc70af2660040f0b4a6a00",
+          "other": "100644:47e092f065d9edc2f0cc70af2660040f0b4a6a00",
+          "identical": true
+        },
+        {
+          "path": "assets/audio/v1/impact.wav",
+          "main": null,
+          "sfx": "100644:be10ae390c4e4fde66e0b72c720e9ebdf5ed3af0",
+          "other": "100644:be10ae390c4e4fde66e0b72c720e9ebdf5ed3af0",
+          "identical": true
+        },
+        {
+          "path": "assets/audio/v1/menu_loop.wav",
+          "main": null,
+          "sfx": "100644:2ec63dc60ccc43fcfbd4ca327f3fb1478995d378",
+          "other": "100644:2ec63dc60ccc43fcfbd4ca327f3fb1478995d378",
+          "identical": true
+        },
+        {
+          "path": "assets/audio/v1/move.wav",
+          "main": null,
+          "sfx": "100644:2beeff7f7a3e6f591bb3e12e4cd2fbae502f2abf",
+          "other": "100644:2beeff7f7a3e6f591bb3e12e4cd2fbae502f2abf",
+          "identical": true
+        },
+        {
+          "path": "assets/audio/v1/turn.wav",
+          "main": null,
+          "sfx": "100644:1219ab0c82d6d4db4cee081fee71ea39c06e43cd",
+          "other": "100644:1219ab0c82d6d4db4cee081fee71ea39c06e43cd",
+          "identical": true
+        },
+        {
+          "path": "assets/audio/v1/ui_accept.wav",
+          "main": null,
+          "sfx": "100644:0749ba5057c3686c4ca7f75e6ead3cd30d127425",
+          "other": "100644:0749ba5057c3686c4ca7f75e6ead3cd30d127425",
+          "identical": true
+        },
+        {
+          "path": "assets/audio/v1/ui_cancel.wav",
+          "main": null,
+          "sfx": "100644:66a965ad75e01cb91a99057ba751a1dcc77f6d0b",
+          "other": "100644:66a965ad75e01cb91a99057ba751a1dcc77f6d0b",
+          "identical": true
+        },
+        {
+          "path": "assets/audio/v1/ui_denied.wav",
+          "main": null,
+          "sfx": "100644:69597e3247d0c78fc95d75e4a7ee6139eab5d9dc",
+          "other": "100644:69597e3247d0c78fc95d75e4a7ee6139eab5d9dc",
+          "identical": true
+        },
+        {
+          "path": "assets/audio/v1/victory.wav",
+          "main": null,
+          "sfx": "100644:3c01f31078e177000923ec167a1cace350f854de",
+          "other": "100644:3c01f31078e177000923ec167a1cace350f854de",
+          "identical": true
+        },
+        {
+          "path": "export_presets.cfg",
+          "main": "100644:9eedd7412bb0a16e4cdc6856dfddc164184d21cd",
+          "sfx": "100644:bb786114299e334ba8715a4a8c7553a8233076b8",
+          "other": "100644:9f770c099708c15ed7603d743427805681ddca9a",
+          "identical": false
+        },
+        {
+          "path": "project.godot",
+          "main": "100644:fd7aae9756a73c7ed519b1cb2f73ff9062d4c8a9",
+          "sfx": "100644:2c953e7d450583cd0b57ca9ba5a76ef5895a3764",
+          "other": "100644:2c953e7d450583cd0b57ca9ba5a76ef5895a3764",
+          "identical": true
+        },
+        {
+          "path": "scenes/Main.tscn",
+          "main": "100644:adc4fa265535f8d969a646c6a2a7bfa69dc61687",
+          "sfx": "100644:e42e5f973fafee0e0e18211d5bdca74170532ee0",
+          "other": "100644:e42e5f973fafee0e0e18211d5bdca74170532ee0",
+          "identical": true
+        },
+        {
+          "path": "scripts/audio/AudioDirector.gd",
+          "main": null,
+          "sfx": "100644:6a6671e9ab86fb1b839de7b7e7a44ef968781eb2",
+          "other": "100644:e5bb0afe7bb9a66820fc434a5741821bdeebe142",
+          "identical": false
+        },
+        {
+          "path": "scripts/audio/AudioPreferences.gd",
+          "main": null,
+          "sfx": "100644:9658be734e956f691f6f0d6e4eb796deb03cd3d5",
+          "other": "100644:9658be734e956f691f6f0d6e4eb796deb03cd3d5",
+          "identical": true
+        },
+        {
+          "path": "scripts/audio/AudioSettingsPanel.gd",
+          "main": null,
+          "sfx": "100644:4e412c58c8db19e61330f178f7c1d376a808fdce",
+          "other": "100644:1ffcf564f9f807a2ac87d6cd3f8087541090da91",
+          "identical": false
+        },
+        {
+          "path": "scripts/audio/CampaignAudioRouter.gd",
+          "main": null,
+          "sfx": "100644:01a744cfbf965a8d435459cf69424ac1a035ec52",
+          "other": "100644:37af4f6c97e1ca4b297fe5faddff61f7df23f65d",
+          "identical": false
+        },
+        {
+          "path": "scripts/audio/MainAudioBridge.gd",
+          "main": null,
+          "sfx": "100644:d7d167e13c97169b6b6c264b119cacb98f67dd3a",
+          "other": "100644:abfb1c1343c821d9bfddf6979267154bb8622679",
+          "identical": false
+        },
+        {
+          "path": "scripts/audio/SfxBankV1.gd",
+          "main": null,
+          "sfx": "100644:9863b09f096b12220bc6c205172c622d847c3b27",
+          "other": "100644:9863b09f096b12220bc6c205172c622d847c3b27",
+          "identical": true
+        },
+        {
+          "path": "scripts/audio/SfxMixerV1.gd",
+          "main": null,
+          "sfx": "100644:be0c19496bcec99f39772e3eaa792b226c65fde7",
+          "other": "100644:c0f2d28128754353dffd8fda02b4cbbec06034f8",
+          "identical": false
+        },
+        {
+          "path": "scripts/audio/SfxNativeLeaseV1.gd",
+          "main": null,
+          "sfx": "100644:b96f8c738e8a41d64c0f7f0ec2c81c2bd7e9f616",
+          "other": "100644:d39b8811c1db44260487054b4f6c5165fb368346",
+          "identical": false
+        },
+        {
+          "path": "scripts/audio/SfxPlayerV1.gd",
+          "main": null,
+          "sfx": "100644:92a096242af9b1e147d3d7d84c818b6d9144ad6a",
+          "other": "100644:31d23e51f8ff8b08b23c12181df7e84c27123148",
+          "identical": false
+        },
+        {
+          "path": "scripts/audio/SfxProfilesV1.gd",
+          "main": null,
+          "sfx": "100644:118ecc892d6ea5ead80ab407f45b2db405c85b3d",
+          "other": "100644:118ecc892d6ea5ead80ab407f45b2db405c85b3d",
+          "identical": true
+        },
+        {
+          "path": "scripts/audio/SfxRigClockV1.gd",
+          "main": null,
+          "sfx": "100644:98601979d330f22a5406d716becc832ee819952a",
+          "other": "100644:28555dc27265de26b9feabecd94ebc9746cdfce2",
+          "identical": false
+        },
+        {
+          "path": "scripts/publishing/CampUnifiedStudioAdapterV1.gd.txt",
+          "main": "100644:14baf5d865a27910b5c8d56daa12ca811db39cd5",
+          "sfx": "100644:d68fcd13a1e9f513fc8ecc1916060d8440b13168",
+          "other": "100644:d68fcd13a1e9f513fc8ecc1916060d8440b13168",
+          "identical": true
+        },
+        {
+          "path": "scripts/ui/A03BattleActionsV1.gd",
+          "main": "100644:6cdd4d85af90ed159cf7eff3b2c1b9df4450fadd",
+          "sfx": "100644:d3fd3a1cd60238d4d8100eb651dfc39c1049b74f",
+          "other": null,
+          "identical": false
+        },
+        {
+          "path": "scripts/ui/A08PayloadImpact3D.gd",
+          "main": "100644:f7f18f3f51d9df7136c8d990c6de09bcdb4d35ca",
+          "sfx": "100644:25a7401671f63f2499835016d7e30dcc42347794",
+          "other": "100644:b878d441a07edfd1f11da3ff90ec4b2d7327b2b0",
+          "identical": false
+        },
+        {
+          "path": "scripts/ui/APCWeaponAudioV8.gd",
+          "main": "100644:7ee4790dcd482eea55ac77cfe0904775be2212f8",
+          "sfx": "100644:4b6e0f47483158cf692d4c05a336be0846d696ac",
+          "other": "100644:bedf77bdda965be1c9122e96dd90c05aec4819f8",
+          "identical": false
+        },
+        {
+          "path": "scripts/ui/BastionStudioAdapter.gd",
+          "main": "100644:df8f6f3abada2d192e2089395ba732a35d680f69",
+          "sfx": "100644:dc95141cc12f0f42e9c171c55bdc44ac5c9f6caf",
+          "other": "100644:05edad07b4d9d2d2fa1dd054a28daffc9191b6b4",
+          "identical": false
+        },
+        {
+          "path": "scripts/ui/Battle3DMapView.gd",
+          "main": "100644:e4b68c6e07f538e60fea830c7da19d7e12347586",
+          "sfx": "100644:1390381ca1331b57d422b15114a7511b52726773",
+          "other": "100644:793055fc312b9f1b5dcec4a0381440784fb283d8",
+          "identical": false
+        },
+        {
+          "path": "scripts/ui/BattleTerrain3D.gd",
+          "main": "100644:4ff3fe9f476ab8682d995ea3edb2858d94950089",
+          "sfx": "100644:f75483cd1cc0ed2f2e0b89e4c3445c22f10714dd",
+          "other": "100644:ea079b19f02317a27417072c379c76749c22824b",
+          "identical": false
+        },
+        {
+          "path": "scripts/ui/G11BattleActionsV29.gd",
+          "main": "100644:a6a4ebbfe56d5b47a951b882cfc184b9ce1cb62e",
+          "sfx": "100644:bbf30e0b4595f937ba47f2d6b216c39b78adaa01",
+          "other": "100644:bbf30e0b4595f937ba47f2d6b216c39b78adaa01",
+          "identical": true
+        },
+        {
+          "path": "scripts/ui/G13BattleActionsV70.gd",
+          "main": "100644:2118054f6ca8e904fed4995a4bd7e541a3ebcf16",
+          "sfx": "100644:9273ac36503b35b63c59a7a0d48882d9ecbe5858",
+          "other": "100644:9273ac36503b35b63c59a7a0d48882d9ecbe5858",
+          "identical": true
+        },
+        {
+          "path": "scripts/ui/M03BattleMotionV1.gd",
+          "main": "100644:590a22c1dff1b58425910fc7b9cd4f79103aaf2f",
+          "sfx": "100644:c6c8299cda0bf2cec447c2260edad5dd9baf081b",
+          "other": "100644:c6c8299cda0bf2cec447c2260edad5dd9baf081b",
+          "identical": true
+        },
+        {
+          "path": "scripts/ui/M03BattleReceiptsV1.gd",
+          "main": "100644:dd16eab8d52570a137a02b4340360ff157ee104d",
+          "sfx": "100644:6a84544428f00ce24bee3a5b03e987a4281e2d7e",
+          "other": "100644:6a84544428f00ce24bee3a5b03e987a4281e2d7e",
+          "identical": true
+        },
+        {
+          "path": "scripts/ui/M03StudioControlsV1.gd",
+          "main": "100644:1eebe388f20fedcac0e592151aeef8b47129bfb8",
+          "sfx": "100644:c81b5256026e3c2429cee6474244ad0d0ecc4221",
+          "other": "100644:c81b5256026e3c2429cee6474244ad0d0ecc4221",
+          "identical": true
+        },
+        {
+          "path": "scripts/ui/M07StudioControlsV1.gd",
+          "main": "100644:f149c9a4ea8385ef179601b3a5c81269a6fbcc48",
+          "sfx": "100644:97a83a6aeb97d26c4ec7ae52ab15035e6d96db13",
+          "other": "100644:97a83a6aeb97d26c4ec7ae52ab15035e6d96db13",
+          "identical": true
+        },
+        {
+          "path": "scripts/ui/PatrolBattleActionsV1.gd",
+          "main": "100644:e94fb6899613961fbd4d276e26d8bdc391132eff",
+          "sfx": "100644:0f246f3951a96833269eeaa67296f3accae50b8b",
+          "other": "100644:0f246f3951a96833269eeaa67296f3accae50b8b",
+          "identical": true
+        },
+        {
+          "path": "scripts/ui/SettingsHomeScreen.gd",
+          "main": "100644:e6e6e5e266322a9dd97a8e4bc81684167eaa6d4d",
+          "sfx": "100644:3044f283838ed4d559de7d8ab018731d1bdc7a64",
+          "other": "100644:875c380487bb60ba59840e56d3322390920b4755",
+          "identical": false
+        },
+        {
+          "path": "scripts/ui/TouchBoard.gd",
+          "main": "100644:e2a1c5f3e8b54b9b7b8471b87d7d453b1d8a4533",
+          "sfx": "100644:6a0be68b7793585a2293086dae2ecec2d735578b",
+          "other": "100644:6542c5f05c5a1eb7c39f83885cfa0a822388f9bd",
+          "identical": false
+        },
+        {
+          "path": "scripts/ui/UnitArtStudioWeb.gd",
+          "main": "100644:685c2fcb1dd686ac721236a39c11400c1bf449d3",
+          "sfx": "100644:34015167805ff92892d15effb03a5c01e6f0176d",
+          "other": "100644:415f21eb80f8a545114bef592246ee4d23cddb09",
+          "identical": false
+        }
+      ]
+    },
+    "threeD": {
+      "pull": 1839,
+      "matching": 0,
+      "divergent": 6,
+      "overlaps": [
+        {
+          "path": "scripts/ui/Battle3DMapView.gd",
+          "main": "100644:e4b68c6e07f538e60fea830c7da19d7e12347586",
+          "sfx": "100644:1390381ca1331b57d422b15114a7511b52726773",
+          "other": "100644:792a887656b80e3bb1394faf3a5488275ca0ad4c",
+          "identical": false
+        },
+        {
+          "path": "scripts/ui/BattleTerrain3D.gd",
+          "main": "100644:4ff3fe9f476ab8682d995ea3edb2858d94950089",
+          "sfx": "100644:f75483cd1cc0ed2f2e0b89e4c3445c22f10714dd",
+          "other": "100644:994637fa34306136ad1971805911aeb89f8358e8",
+          "identical": false
+        },
+        {
+          "path": "scripts/ui/M04BattleMotionV1.gd",
+          "main": "100644:6c8c0f86bb165a01e97fae18a714025c93053974",
+          "sfx": "100644:d3282bbc85aa89168969b961759c8d9805eace3d",
+          "other": "100644:f6ceacbbc921ac60144bc57a6c947bd44701ca31",
+          "identical": false
+        },
+        {
+          "path": "scripts/ui/M08BattleMotionV1.gd",
+          "main": "100644:546ce54e7ead9e902e17579d5eb0e55e17e1d5bf",
+          "sfx": "100644:bde6bd6f52459b622fd1125da174014c98305511",
+          "other": "100644:e5d0e78962da85568b6f52a28fe71c26151dfb18",
+          "identical": false
+        },
+        {
+          "path": "scripts/ui/SettingsHomeScreen.gd",
+          "main": "100644:e6e6e5e266322a9dd97a8e4bc81684167eaa6d4d",
+          "sfx": "100644:3044f283838ed4d559de7d8ab018731d1bdc7a64",
+          "other": "100644:95c41612b2cc2cd095cc351629664c3054085a20",
+          "identical": false
+        },
+        {
+          "path": "scripts/ui/TouchBoard.gd",
+          "main": "100644:e2a1c5f3e8b54b9b7b8471b87d7d453b1d8a4533",
+          "sfx": "100644:6a0be68b7793585a2293086dae2ecec2d735578b",
+          "other": "100644:708699b47dfc4aea811b63dc43fe4e7cbbb3a02f",
+          "identical": false
+        }
+      ]
+    }
+  },
+  "native_tested": false,
+  "other_fronts_merged": false,
+  "production_promoted": false,
+  "release_approved": false
+}
