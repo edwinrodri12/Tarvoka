@@ -43,3 +43,5 @@ Prologue playback refinements: pause/resume affects the soundtrack and visual pr
 
 ## Credits integration
 Reused the offline engine notices screen, exact Engine license/copyright API adapter and existing native test from release PR #1775 (head f2c38191); candidate and current main had the same previous CreditsHomeScreen blob. Retained current audio candidate's brand menu test and original unconfirmed authorship/legal statuses. Added music catalog acknowledgement without granting rights or claiming a registered trademark. Combined native CI also exercises actual offline notices and brand menus. This is reconciliation of existing work, not a new engine-license implementation. Original artistic/legal approval remains a release requirement.
+
+Prologue layout QA now checks all four narrative panels at 390×844, 780×360, 915×412 and 1280×720, native touch targets, scroll availability, eight official crests, no detached audio owner and automatic/manual/pause/replay/skip behavior. It is automated geometry/behavior QA, not physical-device or artistic approval. Pending CI.
