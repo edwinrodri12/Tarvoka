@@ -1,27 +1,15 @@
-name: TARVOKA A03 V1.4 complete isolated candidate
+name: TARVOKA A03 V1.5 review (manual only)
+# Manual-only until the frozen V1.4 candidate has native evidence.
 on:
-  push:
-    branches: ['integration/a03-v14-complete-candidate-20261214']
-    paths:
-      - 'scripts/ui/A03*.gd'
-      - 'scripts/ui/UnitModels3D.gd'
-      - 'scripts/ui/BastionStudioAdapter.gd'
-      - 'scripts/ui/BattleTerrain3D.gd'
-      - 'scripts/ui/Battle3DMapView.gd'
-      - 'tests/test_a03*.gd'
-      - 'tests/test_a04*.gd'
-      - 'tools/test_a03*.cjs'
-      - 'tools/run_isolated_godot_qa.py'
-      - '.github/workflows/a03-complete-candidate.yml'
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: a03-complete-candidate
+  group: a03-v15-review
   cancel-in-progress: true
 jobs:
   native:
-    if: github.ref == 'refs/heads/integration/a03-v14-complete-candidate-20261214'
+    if: github.ref == 'refs/heads/art/a03-v15-effects-finish-20261214'
     runs-on: ubuntu-22.04
     timeout-minutes: 65
     steps:
@@ -37,7 +25,7 @@ jobs:
           node tools/test_a03_art_geometry.cjs | tee build/qa/a03-complete/topology.json
           node tools/test_a03_playback_envelope.cjs | tee build/qa/a03-complete/playback-envelope.json
           node tools/test_a03_confirmed_bridge.cjs | tee build/qa/a03-complete/bridge.json
-          node -e 'const p=require("./build/qa/a03-complete/topology.json");const b=require("./build/qa/a03-complete/bridge.json");const a=require("./build/qa/a03-complete/playback-envelope.json");if(p.budgets.map(x=>x.triangles).join(",")!=="512,640,1920"||p.finish.maps!==4||b.rejected_mutations!==17||a.mutations.length!==9)process.exit(1)'
+          node -e 'const p=require("./build/qa/a03-complete/topology.json");const b=require("./build/qa/a03-complete/bridge.json");const a=require("./build/qa/a03-complete/playback-envelope.json");if(p.budgets.map(x=>x.triangles).join(",")!=="512,640,1920"||p.finish.maps!==4||b.rejected_mutations!==17||a.mutations.length!==15||p.rejected_smoke_mutations.length!==5)process.exit(1)'
       - name: Install Godot 4.3 and software GL
         run: |
           set -euo pipefail
@@ -144,13 +132,13 @@ jobs:
                  *[Path('scripts/ui')/name for name in ('UnitModels3D.gd','BastionStudioAdapter.gd','BattleTerrain3D.gd','Battle3DMapView.gd')],
                  *[Path('tests')/(name+'.gd') for name in expected]]
           hashes={str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(set(files))}
-          (out/'receipt.json').write_text(json.dumps({'source_commit':os.environ['GITHUB_SHA'],'status':'complete_candidate_native_pass','suites':expected,'source_sha256':hashes,'art_frames':28,'artistic_approval':False,'android_runtime_tested':False,'publication_verified':False},indent=2)+'\n')
+          (out/'receipt.json').write_text(json.dumps({'source_commit':os.environ['GITHUB_SHA'],'status':'v15_review_native_pass','suites':expected,'source_sha256':hashes,'art_frames':28,'artistic_approval':False,'android_runtime_tested':False,'publication_verified':False},indent=2)+'\n')
           print('PASS A03 COMPLETE CANDIDATE: seven native suites and 28 audited captures')
           PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: a03-complete-candidate-evidence
+          name: a03-v15-review-evidence
           path: |
             build/qa/a03-complete/
             build/qa/a03-v1/
