@@ -28,14 +28,14 @@ jobs:
           python3 - <<'PY'
           import json
           from pathlib import Path
-          expected = {"schema":1,"status":"ready","source_commit":"193374d5c72dc69d4dfd5b8cae3776bbd63e16ae","source_tree":"7ad72f0d9a1ab6cdea2c9947005be7326b1384a9"}
+          expected = {"schema":1,"status":"ready","source_commit":"4d2ec157b5bcde95517769062dab6057e7d18b47","source_tree":"33ede8499719989c1b85d58088394287f854aa31"}
           actual = json.loads(Path("qa/sfx-integrated-native-launch.json").read_text())
           if type(actual.get("schema")) is not int or actual != expected:
               raise SystemExit("Native QA launch receipt invalid or stale")
           PY
       - uses: actions/checkout@v4
         with:
-          ref: 193374d5c72dc69d4dfd5b8cae3776bbd63e16ae
+          ref: 4d2ec157b5bcde95517769062dab6057e7d18b47
           fetch-depth: 0
           sparse-checkout: ''
           persist-credentials: false
@@ -45,8 +45,8 @@ jobs:
           mkdir -p evidence
           git rev-parse HEAD > evidence/source-commit.txt
           git rev-parse HEAD^{tree} > evidence/source-tree.txt
-          test "$(cat evidence/source-commit.txt)" = "193374d5c72dc69d4dfd5b8cae3776bbd63e16ae"
-          test "$(cat evidence/source-tree.txt)" = "7ad72f0d9a1ab6cdea2c9947005be7326b1384a9"
+          test "$(cat evidence/source-commit.txt)" = "4d2ec157b5bcde95517769062dab6057e7d18b47"
+          test "$(cat evidence/source-tree.txt)" = "33ede8499719989c1b85d58088394287f854aa31"
           git merge-base --is-ancestor 53394c7464cac771be9ca3c0d4c7c4fe05e6025c HEAD
           git merge-base --is-ancestor de536492e7fe073f1568b8cc13bfec5853cecf6e HEAD
           git diff --exit-code efcff33bdd25d0c6f10c28120d1fac804801835b -- scripts/audio/SfxBankV1.gd scripts/audio/SfxProfilesV1.gd docs/sfx_pcm_v32_reference.json assets/audio/v1 scripts/core
@@ -94,10 +94,12 @@ jobs:
             export XDG_DATA_HOME="$RUNNER_TEMP/staged-$test"
             mkdir -p "$XDG_DATA_HOME"
             local rc=0
+            local extra=()
+            case "$test" in test_m08_studio_controls_v1|test_sfx_m08_preview) extra+=(--verbose);; esac
             if [ "$mode" = headless ]; then
               timeout 180s "$G" --headless --path "$project" --script "res://tests/$test.gd" 2>&1 | tee "evidence/$test.log" || rc=$?
             else
-              timeout 240s xvfb-run -a -s '-screen 0 1280x960x24' "$G" --rendering-method gl_compatibility --audio-driver Dummy --resolution 1280x720 --path "$project" --script "res://tests/$test.gd" 2>&1 | tee "evidence/$test.log" || rc=$?
+              timeout 240s xvfb-run -a -s '-screen 0 1280x960x24' "$G" "${extra[@]}" --rendering-method gl_compatibility --audio-driver Dummy --resolution 1280x720 --path "$project" --script "res://tests/$test.gd" 2>&1 | tee "evidence/$test.log" || rc=$?
             fi
             if [ "$rc" -ne 0 ] || ! grep -Fq 'Godot Engine v4.3.stable' "evidence/$test.log" || ! grep -E "$pattern" "evidence/$test.log" || grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed|ObjectDB instances leaked|resources still in use' "evidence/$test.log"; then
               echo "FAIL $test ($rc)" | tee -a evidence/suite-summary.txt
@@ -173,6 +175,7 @@ jobs:
           native test_sfx_isolated_core 'SFX isolated core: 67 cues; failures=0' display "$P"
           grep -Fx 'SFX private child playback ownership: detached, queued, freed, reattached' evidence/test_sfx_isolated_core.log || failed=1
           grep -Fx 'SFX storm dispatch retirement: request, started callback, independent combat' evidence/test_sfx_isolated_core.log || failed=1
+          grep -Fx 'SFX stream retirement: explicit stop, reuse, child exit, natural completion' evidence/test_sfx_isolated_core.log || failed=1
           native test_sfx_mix_headroom 'SFX headroom: failures=0' display "$P"
           python3 tools/audit_sfx_baked_pcm.py --wavs "$P/qa_sfx_wavs" --manifest "$P/assets/generated/sfx_pcm_v32/manifest.json" --reference docs/sfx_pcm_v32_reference.json --output "$P/receipts/pcm-identity.json" || failed=1
           python3 tools/audit_sfx_mix_headroom.py "$P/receipts" --require-headroom || failed=1
