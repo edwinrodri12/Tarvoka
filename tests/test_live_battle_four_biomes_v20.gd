@@ -237,8 +237,60 @@ func _check_biome(value: String,dims: Vector2i,
     model.free()
     return stats
 
+func _check_physical_framebuffer() -> void:
+    # Independent measurement against the window's real pixel size. The
+    # previous assertion used the same helper for actual AND expected,
+    # so could pass even if a 1.5x Android canvas were still undersampled.
+    var previous_size: Vector2i = root.size
+    var previous_content_size: Vector2i = root.content_scale_size
+    var previous_mode := root.content_scale_mode
+    var previous_aspect := root.content_scale_aspect
+    root.content_scale_size = Vector2i(1520,720)
+    root.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+    root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
+    root.size = Vector2i(2280,1080)
+    var layout := Control.new()
+    root.add_child(layout)
+    layout.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    var holder := SubViewportContainer.new()
+    holder.stretch = true
+    layout.add_child(holder)
+    holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    var target := SubViewport.new()
+    target.own_world_3d = true
+    holder.add_child(target)
+    for i in range(4):
+        await process_frame
+    var logical: Vector2 = root.get_visible_rect().size
+    assert(holder.size.is_equal_approx(logical))
+    # Window resize can be constrained by the desktop QA display; compare
+    # with its effective real dimensions rather than assuming the request
+    # was honored. Android itself remains a separate emulator acceptance.
+    var actual: Vector2i = root.size
+    assert(actual.x>0 and actual.y>0)
+    var renderer = Framebuffer.new()
+    renderer.enable(holder,target)
+    assert(target.get_parent()==layout and target.own_world_3d)
+    assert(renderer.surface.size.is_equal_approx(holder.size))
+    assert(renderer.surface.mouse_filter==Control.MOUSE_FILTER_IGNORE)
+    assert(target.size==Framebuffer.fit_pixels(Vector2(actual)))
+    if actual==Vector2i(2280,1080):
+        assert(target.size==Vector2i(2280,1080))
+        assert(target.size.x>int(holder.size.x))
+    renderer.disable(holder,target)
+    assert(target.get_parent()==holder and not renderer.active)
+    assert(target.own_world_3d and renderer.surface.texture==null)
+    layout.free()
+    root.content_scale_mode = previous_mode
+    root.content_scale_aspect = previous_aspect
+    root.content_scale_size = previous_content_size
+    root.size = previous_size
+    await process_frame
+    print("V20_FRAMEBUFFER_SCALE physical=",actual," logical=",logical)
+
 func _run() -> void:
     _check_native_presence_and_resolution()
+    await _check_physical_framebuffer()
     root.content_scale_size = Vector2i(1280,800)
     assert(Biomes.CHOICES.size()==6)
     assert(Biomes.from_index(0)==Biomes.TEMPERATE)

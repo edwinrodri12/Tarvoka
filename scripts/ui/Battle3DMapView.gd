@@ -140,6 +140,9 @@ func _ready() -> void:
     holder.gui_input.connect(_on_viewport_input)
     add_child(holder)
     preview = SubViewport.new()
+    # The tactical world must stay isolated when the high-quality target
+    # is reparented from the logical holder to its independent texture.
+    preview.own_world_3d = true
     preview.size = Vector2i(1024,640)
     preview.render_target_update_mode = SubViewport.UPDATE_DISABLED
     holder.add_child(preview)
