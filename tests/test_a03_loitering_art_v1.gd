@@ -215,7 +215,11 @@ func _run()->void:
     for item in [["move",0],["impact",1],["idle",0],["idle",1],["idle",2],["idle",3],["destroy",4]]:
         Art.pose(actor,item[0],0.5,item[1])
         await capture("%s_d%d"%[item[0],item[1]],dirs["three_quarter"])
-    check(frames.size()==26,"complete native capture set")
+    Art.pose(actor,"destroy",0.12,4)
+    await capture("destroy_early",dirs["three_quarter"])
+    Art.pose(actor,"destroy",0.75,4)
+    await capture("destroy_late",dirs["three_quarter"])
+    check(frames.size()==28,"complete native capture set")
     var receipt:=FileAccess.open(OUT+"receipt.json",FileAccess.WRITE)
     check(receipt!=null,"write receipt")
     if receipt!=null:
@@ -224,5 +228,5 @@ func _run()->void:
     view.queue_free()
     await process_frame
     if failures==0:
-        print("PASS A03 NATIVE ART: 27 variants, 20 structure meshes, 26 real GL frames")
+        print("PASS A03 NATIVE ART: 27 variants, 20 structure meshes, 28 real GL frames")
     quit(0 if failures==0 else 1)
