@@ -1,0 +1,7 @@
+test_a04_confirmed_actions	display	^PASS A04 CONFIRMED PUBLIC ACTIONS AND LIVE MAP$
+test_m04_studio_v1	display	^PASS M04 studio: 54 camera fits, 486 animated poses, touch controls and transactional model replacement$
+test_a06_transport	display	^PASS A06 TRANSPORT:
+test_sfx_a04_tactical	display	^A04 tactical SFX: checks=[1-9][0-9]* failures=0$
+test_sfx_a06_m04_preview	display	^A06/M04 preview audio: checks=[1-9][0-9]* failures=0$
+test_sfx_a06_m04_tactical	display	^A06/M04 tactical audio: checks=[1-9][0-9]* failures=0$
+test_a06_live_map	display	^PASS A06 LIVE MAP:

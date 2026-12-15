@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Private focused native gate, never publishes or modifies the checkout.
-# Usage: bash tools/qa/run_sfx_ost43_joint_qa.sh GODOT MASTER_DIR NEW_EVIDENCE_DIR [--composed|--extended|--handoff]
+# Usage: bash tools/qa/run_sfx_ost43_joint_qa.sh GODOT MASTER_DIR NEW_EVIDENCE_DIR [--composed|--extended|--handoff|--repair]
 # MASTER_DIR must contain the 43 exact OGG files and soundtrack_manifest.json.
 # --composed verifies already tracked originals without copying over them.
 set -euo pipefail
@@ -21,8 +21,12 @@ elif [[ $# == 4 && ${4} == --handoff ]]; then
   mode=handoff
   expected_suites=6
   pin=c2f8241f7c85b1b0de14dd2b0914b91a078a386f
+elif [[ $# == 4 && ${4} == --repair ]]; then
+  mode=repair
+  expected_suites=7
+  pin=a783d36b6b9f8eb16d42f5d81151ec3188ef4602
 elif [[ $# != 3 ]]; then
-  echo 'Usage: run_sfx_ost43_joint_qa.sh GODOT MASTER_DIR NEW_EVIDENCE_DIR [--composed|--extended|--handoff]' >&2
+  echo 'Usage: run_sfx_ost43_joint_qa.sh GODOT MASTER_DIR NEW_EVIDENCE_DIR [--composed|--extended|--handoff|--repair]' >&2
   exit 2
 fi
 for cmd in git realpath tar python3 ffprobe xvfb-run timeout sha256sum find sort xargs mktemp grep tee cmp wc mkdir cp rm; do
@@ -215,9 +219,11 @@ if [[ "$mode" == extended ]]; then
     echo 'Extended native independent PCM/headroom audit failed; all suite logs retained' >&2
     exit 1
   fi
-elif [[ "$mode" == handoff ]]; then
+elif [[ "$mode" == handoff || "$mode" == repair ]]; then
   export TARVOKA_QA_ORIGINAL_OST=1 TARVOKA_QA_SOURCE="$pin"
-  cp "$harness_dir/sfx_safe_geometry_suites.tsv" "$out/planned_handoff.tsv"
+  plan="sfx_safe_geometry_suites.tsv"
+  if [[ "$mode" == repair ]]; then plan="sfx_retirement_a06_suites.tsv"; fi
+  cp "$harness_dir/$plan" "$out/planned_handoff.tsv"
   [[ $(wc -l < "$out/planned_handoff.tsv") == "$expected_suites" ]]
   while IFS=$'\t' read -r suite kind marker extra; do
     [[ "$suite" =~ ^test_[a-z0-9_]+$ && "$kind" == display && -n "$marker" && -f "$project/tests/$suite.gd" ]]
@@ -253,6 +259,7 @@ fi
 fi
 [[ $(wc -l < "$out/attempted_suites.txt") == "$expected_suites" && $(sort -u "$out/attempted_suites.txt" | wc -l) == "$expected_suites" ]]
 [[ $(wc -l < "$out/suite_results.tsv") == "$expected_suites" ]]
+cat "$out/suite_results.tsv"
 if ! cmp -s "$out/attempted_suites.txt" "$out/completed_suites.txt"; then
   echo 'One or more independent suites failed; inspect suite_results.tsv and retained logs.' >&2
   exit 1
