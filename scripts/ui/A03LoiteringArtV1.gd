@@ -45,6 +45,7 @@ const TIP:Array[Vector4]=[
 ]
 static var _cache:Dictionary={}
 static var _atlas:ImageTexture
+static var _effect_meshes:Dictionary={}
 
 static func lod_for(detail:int)->int:
     return 13 if detail>=13 else (8 if detail>=8 else 6)
@@ -118,7 +119,7 @@ static func _mesh(kind:String,lod:int,side:int=1)->ArrayMesh:
             "wing": _cache[key]=_loft(WING,n,0,side,0.43)
             "trim": _cache[key]=_loft(TRIM,n,2,1,0.0)
             "tail": _cache[key]=_loft(TAIL,n,0,side,0.51)
-            "tip": _cache[key]=_loft(TIP,n,0,side,0.49)
+            "tip": _cache[key]=_loft(TIP,n,0,side,0.455)
     return _cache.get(key) as ArrayMesh
 
 static func _finish_atlas()->ImageTexture:
@@ -156,11 +157,14 @@ static func _effects(root:Node3D,lod:int)->void:
     var effects:=Node3D.new()
     effects.name="Effects"
     root.add_child(effects)
-    var sphere:=SphereMesh.new()
-    sphere.radius=0.5
-    sphere.height=1.0
-    sphere.radial_segments=8 if lod==13 else 6
-    sphere.rings=4 if lod==13 else 3
+    if not _effect_meshes.has(lod):
+        var created:=SphereMesh.new()
+        created.radius=0.5
+        created.height=1.0
+        created.radial_segments=8 if lod==13 else 6
+        created.rings=4 if lod==13 else 3
+        _effect_meshes[lod]=created
+    var sphere:=_effect_meshes[lod] as SphereMesh
     var smoke:=_material(Color("#53535b"),0.0,1.0)
     var glow:=_material(Color("#ffc16b"),0.0,0.8)
     glow.emission_enabled=true
