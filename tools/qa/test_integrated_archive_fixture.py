@@ -102,7 +102,7 @@ def main():
             bad=dict(artifact,**{k:val});negative+=reject(lambda:verify(a=bad))
         for name,data in [('source-commit.txt','wrong'),('source-tree.txt','wrong'),('source.sha256',ev['source.sha256'].replace('project.godot','missing.godot')),('isolated-pcm/replayed-pcm-identity.json','changed'),('isolated-receipts/headroom-independent.json','changed')]:
             bad=dict(ev,**{name:data});pack(bad);negative+=reject(verify)
-        for name,data in [('deferred-suites.txt',''),('all-required-suites.txt',ev['planned-suites.txt']),('test_sfx_isolated_core.log',ev['test_sfx_isolated_core.log'].replace(v.CORE_MARKERS[0],''))]:
+        for name,data in [('deferred-suites.txt',''),('all-required-suites.txt',ev['planned-suites.txt']),('test_sfx_isolated_core.log',ev['test_sfx_isolated_core.log'].replace(v.CORE_MARKERS[0],'')), ('test_sfx_isolated_core.log',ev['test_sfx_isolated_core.log'].replace(v.CORE_MARKERS[2],''))]:
             bad=dict(ev,**{name:data});pack(bad);negative+=reject(verify)
         pack(ev,manifest='0'*64+'  ./source-commit.txt\n');negative+=reject(verify)
         pack(ev,extra=('../unsafe','x'));negative+=reject(verify)
