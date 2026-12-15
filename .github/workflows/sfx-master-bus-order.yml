@@ -5,9 +5,11 @@ on:
     paths:
       - 'scripts/audio/SfxMixerV1.gd'
       - 'tests/test_sfx_master_bus_order.gd'
+      - 'tools/test_sfx_combined_web_bus_order.cjs'
       - '.github/workflows/sfx-master-bus-order.yml'
 permissions:
   contents: read
+  actions: read
 jobs:
   compare:
     runs-on: ubuntu-22.04
@@ -17,6 +19,20 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          repository: edwinrodri12/Tarvoka
+          run-id: '49366647330'
+          name: tarvoka-exact-audio-web-candidate
+          path: /tmp/tarvoka-master-order-web
+      - name: Exact exported Godot Web routing contract
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          printf '%s\n' '8b649683883a8be172e229a0479503d50cd5245ebf87aa71fda70bf720824075  /tmp/tarvoka-master-order-web/site/index.js' | sha256sum -c -
+          node tools/test_sfx_combined_web_bus_order.cjs /tmp/tarvoka-master-order-web/site/index.js scripts/audio/SfxMixerV1.gd | tee evidence/web-routing-contract.log
+          grep -F 'PASS production source uses only explicit rightward move' evidence/web-routing-contract.log
       - name: Prepare exact original and corrected source
         run: |
           set -euo pipefail
@@ -26,7 +42,7 @@ jobs:
           test "$(git hash-object /tmp/legacy-mixer.gd)" = 3a91a0826da1eca05072ed851d8a2fce516e86a5
           cp scripts/audio/SfxMixerV1.gd /tmp/fixed-mixer.gd
           test "$(git hash-object /tmp/fixed-mixer.gd)" != 3a91a0826da1eca05072ed851d8a2fce516e86a5
-          sha256sum scripts/audio/*.gd scripts/ui/{Main,TouchBoard,SettingsHomeScreen}.gd tests/test_sfx_master_bus_order.gd > evidence/source.sha256
+          sha256sum scripts/audio/*.gd scripts/ui/{Main,TouchBoard,SettingsHomeScreen}.gd tests/test_sfx_master_bus_order.gd tools/test_sfx_combined_web_bus_order.cjs > evidence/source.sha256
           curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
           unzip -q /tmp/godot.zip -d /tmp
           chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
