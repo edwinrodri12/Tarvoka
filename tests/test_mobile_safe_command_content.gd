@@ -116,6 +116,19 @@ func _run() -> void:
     await _settle()
     main._emit_safe_menu_geometry(cutout_snapshot,viewport)
     assert(main._menu_safe_command_receipt_live)
+    # Losing application focus retires geometry even if the viewport and
+    # menu remain unchanged. A queued callback cannot revive it.
+    main._notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+    assert(not main._menu_safe_command_receipt_live and main._menu_safe_native_raw.is_empty())
+    assert(main._safe_command_geometry(cutout_snapshot,viewport).is_empty())
+    main._emit_safe_menu_geometry(cutout_snapshot,viewport)
+    assert(not main._menu_safe_command_receipt_live)
+    main._notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+    main._emit_safe_menu_geometry(cutout_snapshot,viewport)
+    assert(not main._menu_safe_command_receipt_live)
+    main._menu_safe_native_raw=cutout_snapshot
+    main._emit_safe_menu_geometry(cutout_snapshot,viewport)
+    assert(main._menu_safe_command_receipt_live)
     main._menu_safe_native_raw=""
     main._invalidate_safe_command_receipt()
     main._emit_safe_menu_geometry(cutout_snapshot,viewport)

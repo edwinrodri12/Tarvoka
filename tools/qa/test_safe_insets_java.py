@@ -12,6 +12,8 @@ import tempfile
 from pathlib import Path
 
 STUBS = {
+    "android/os/SystemClock.java": """package android.os;
+public class SystemClock { public static long elapsedRealtime(){return 0L;} }""",
     "android/graphics/Insets.java": """package android.graphics;
 public class Insets { public int left,top,right,bottom; public Insets(int b){bottom=b;} }""",
     "android/os/Build.java": """package android.os;
@@ -27,14 +29,18 @@ public class WindowInsets { public boolean visible=true; public boolean broken=f
 }""",
     "android/view/View.java": """package android.view;
 public class View { public int width=2280,height=1080; public boolean shown=true; public WindowInsets insets=new WindowInsets();
- public boolean isShown(){return shown;} public int getWidth(){return width;} public int getHeight(){return height;}
+ public boolean isShown(){return shown;} public boolean isAttachedToWindow(){return true;} public int getWidth(){return width;} public int getHeight(){return height;}
  public WindowInsets getRootWindowInsets(){return insets;} public void getLocationOnScreen(int[] p){p[0]=0;p[1]=0;} }
 """,
     "android/view/ViewGroup.java": """package android.view;
 import java.util.ArrayList;
 public class ViewGroup extends View { public ArrayList<View> children=new ArrayList<>(); public int getChildCount(){return children.size();} public View getChildAt(int i){return children.get(i);} }""",
+    "android/view/Surface.java": """package android.view;
+public class Surface { public boolean isValid(){return true;} }""",
+    "android/view/SurfaceHolder.java": """package android.view;
+public class SurfaceHolder { private final Surface surface=new Surface(); public Surface getSurface(){return surface;} }""",
     "android/view/SurfaceView.java": """package android.view;
-public class SurfaceView extends View {}""",
+public class SurfaceView extends View { private final SurfaceHolder holder=new SurfaceHolder(); public SurfaceHolder getHolder(){return holder;} }""",
     "android/view/Window.java": """package android.view;
 public class Window { public ViewGroup decor=new ViewGroup(); public View getDecorView(){return decor;} }""",
     "android/app/Activity.java": """package android.app;
