@@ -1,0 +1,5 @@
+# A03 V1.6 unified release candidate
+
+Merge parents: Pages assembly 9f5eef4e7b73fa3a18c26cfd5c0e826eb3a67976 and atlas optimization 14598663e7d11e2794b12e10caae75935290a096. Both share 766b87eb12fe8aaa85abe81434e55cd9e9526702 and modify disjoint files. This branch contains both exact changes, including inspection controls, Android boundary, Pages overlay and optimized normal atlas. No deployment and no automatic new workflow, to avoid adding another runner backlog. The manual full-native workflow adds an exact fourteen-suite receipt after concurrent regressions; the existing primary receipt is intentionally unchanged for compatibility.
+
+Existing runs 49457645270, 49458171812, 49458171683, 49459826717 and 49460686866 remained queued at last inspection. None is evidence for the merged SHA. Resume by obtaining their native/runtime evidence, then run the combined candidate's manual workflow on this branch and inspect actual frames, browser and APK results. Artistic approval and main integration remain blocked. No user action required for ordinary work.
