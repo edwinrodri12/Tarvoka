@@ -5,12 +5,53 @@ on:
 permissions:
   contents: read
 jobs:
+  install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    outputs:
+      installed_sha: ${{ steps.install.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - name: Recover and publish exact originals on isolated candidate only
+        id: install
+        env:
+          TRANSPORT_COMMIT: bf4b38c7760bde181159cb418f8646e371c527d0
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF_NAME" = audio/ost43-v2-joint-candidate-20261215
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          if ! command -v ffprobe >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y ffmpeg
+          fi
+          python3 tools/music/test_reconstruct_ost43_transport.py
+          if test -f assets/audio/music/soundtrack_manifest.json; then
+            python3 tools/music/verify_ost43.py .
+          else
+            git fetch --no-tags --depth=1 origin "$TRANSPORT_COMMIT"
+            test "$(git rev-parse FETCH_HEAD)" = "$TRANSPORT_COMMIT"
+            bundle_dir="$(mktemp -d)"
+            python3 tools/music/reconstruct_ost43_transport.py "$bundle_dir/ost43.bundle"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            python3 tools/music/install_ost43_bundle.py "$bundle_dir/ost43.bundle" --publish
+            rm -f "$bundle_dir/ost43.bundle"
+            rmdir "$bundle_dir"
+          fi
+          python3 tools/music/verify_ost43.py .
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
   music:
+    needs: install
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ needs.install.outputs.installed_sha }}
           persist-credentials: false
       - name: Exact tracked source for local original-master verification
         run: |
@@ -23,23 +64,15 @@ jobs:
           name: ost43-joint-exact-source
           path: build/qa/ost43-joint/
           retention-days: 30
-      - name: Exact original gate or explicitly labelled fixture mode
+      - name: Exact original gate (no fixture substitution)
         run: |
           set -euo pipefail
-          mkdir -p assets/audio/music
-          if ! command -v ffmpeg >/dev/null; then
+          if ! command -v ffprobe >/dev/null; then
             sudo apt-get update -qq
             sudo apt-get install -y ffmpeg
           fi
-          if test -f assets/audio/music/soundtrack_manifest.json; then
-            python3 tools/music/verify_ost43.py .
-            echo ORIGINALS > build/qa/ost43-joint/mode.txt
-          else
-            if find assets/audio/music -name '*.ogg' -print -quit | grep -q .; then echo 'Partial originals: refusing fixture substitution'; exit 1; fi
-            echo FIXTURES > build/qa/ost43-joint/mode.txt
-            ffmpeg -v error -f lavfi -i 'sine=frequency=330:duration=4' -ac 2 -ar 44100 -c:a libvorbis /tmp/fixture.ogg
-            python3 -c 'import pathlib,re,shutil; s=pathlib.Path("docs/OST43_MASTERS.sha256").read_text(); names=re.findall(r"assets/audio/music/[a-z0-9_]+\.ogg",s); assert len(set(names))==43; [shutil.copyfile("/tmp/fixture.ogg",p) for p in names]'
-          fi
+          python3 tools/music/verify_ost43.py . --receipt build/qa/ost43-joint/master-receipt.json
+          echo ORIGINALS > build/qa/ost43-joint/mode.txt
       - name: Native import and scene routing
         run: |
           set -euo pipefail
@@ -73,4 +106,5 @@ jobs:
           path: |
             build/qa/ost43-joint/*.log
             build/qa/ost43-joint/mode.txt
+            build/qa/ost43-joint/master-receipt.json
           retention-days: 30
