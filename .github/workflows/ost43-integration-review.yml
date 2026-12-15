@@ -2,7 +2,7 @@ name: OST43 integration review
 on:
   push:
     branches: [audio/ost43-integration-review-20261215]
-    paths: ['.github/workflows/ost43-integration-review.yml', 'scripts/audio/AudioDirector.gd', 'tests/test_ost43_*fade.gd']
+    paths: ['.github/workflows/ost43-integration-review.yml', 'scripts/audio/AudioDirector.gd', 'scripts/audio/MainAudioBridge.gd', 'tests/test_ost43_*fade.gd', 'tests/test_ost43_credits_reentry.gd']
 permissions:
   contents: read
 jobs:
@@ -53,13 +53,14 @@ jobs:
           export XDG_CACHE_HOME="$(mktemp -d)"
           export TARVOKA_QA_ORIGINAL_OST=1
           godot --headless --editor --path . --import --quit 2>&1 | tee build/qa/ost43-native/import.log
-          for suite in test_ost43_legacy_fade test_ost43_resume_fade test_ost43_restart_fade test_ost43; do
+          for suite in test_ost43_legacy_fade test_ost43_resume_fade test_ost43_restart_fade test_ost43_credits_reentry test_ost43; do
             xvfb-run -a godot --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 1520x720 --script "res://tests/$suite.gd" 2>&1 | tee "build/qa/ost43-native/$suite.log"
           done
           ! grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed|ObjectDB instances leaked|resources still in use at exit' build/qa/ost43-native/*.log
           grep -E 'OST43_LEGACY_FADE checks=[1-9][0-9]* failures=0' build/qa/ost43-native/test_ost43_legacy_fade.log
           grep -E 'OST43_RESUME_FADE checks=[1-9][0-9]* failures=0' build/qa/ost43-native/test_ost43_resume_fade.log
           grep -E 'OST43_RESTART_FADE checks=[1-9][0-9]* failures=0' build/qa/ost43-native/test_ost43_restart_fade.log
+          grep -E 'OST43_CREDITS_REENTRY checks=[1-9][0-9]* failures=0' build/qa/ost43-native/test_ost43_credits_reentry.log
           grep -F 'PASS OST43:' build/qa/ost43-native/test_ost43.log
       - uses: actions/upload-artifact@v4
         if: always()

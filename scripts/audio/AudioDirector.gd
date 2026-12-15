@@ -339,6 +339,19 @@ func set_intro_paused(value: bool) -> void:
     _intro_paused=value
     _apply_mix()
 
+# Explicitly reopening a credits presentation is different from a routine
+# visibility refresh. Do not restart the campaign epilogue or a loop.
+func replay_menu_credits() -> bool:
+    if not _music_ready() or context!="menu" or base_track!="mas_alla_de_meridian" or active_track!="mas_alla_de_meridian" or music.stream==null:
+        return false
+    _clear_fade()
+    _intro_paused=false
+    music.stop()
+    music.volume_db=Catalog.gain("mas_alla_de_meridian")
+    music.play(0.0)
+    _apply_mix()
+    return true
+
 func replay_intro() -> bool:
     if not _music_ready():
         return false

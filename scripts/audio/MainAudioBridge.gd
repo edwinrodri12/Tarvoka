@@ -16,6 +16,7 @@ var _battle_session_pending: bool=false
 # Keep the current presentation's intent across coalesced navigation.
 var _intro_restart_pending: bool=false
 var _intro_pause_requested: bool=false
+var _credits_restart_pending: bool=false
 
 func _ready() -> void:
     call_deferred("_attach")
@@ -44,6 +45,10 @@ func _attach() -> void:
         var screen: Control=host.get(field) as Control
         if is_instance_valid(screen):
             screen.visibility_changed.connect(_queue_context)
+    var credits: Control=host.get("home_credits_menu") as Control
+    if is_instance_valid(credits):
+        credits.visibility_changed.connect(_on_credits_visibility)
+        _credits_restart_pending=credits.visible
     var story: Node=host.get("story_chapter_menu") as Node
     if is_instance_valid(story) and story.has_signal("prologue_visibility_changed"):
         story.connect("prologue_visibility_changed",_on_prologue_visibility)
@@ -86,6 +91,12 @@ func _on_prologue_replay() -> void:
     _intro_restart_pending=true
     _queue_context()
 
+func _on_credits_visibility() -> void:
+    if not SfxPlayer.tree_accepts_audio(self) or not is_instance_valid(host_scene):
+        return
+    _credits_restart_pending=_visible("home_credits_menu")
+    _queue_context()
+
 func _on_battle_session_replaced() -> void:
     _battle_session_pending=true
     _queue_context()
@@ -120,7 +131,12 @@ func _sync_context() -> void:
         elif _visible("skirmish_setup") or _visible("command_menu"):
             id="sala_de_estrategia"
         var previous_intro: bool=director.active_track=="introduccion" and director.base_track=="introduccion"
+        var previous_credits: bool=director.active_track=="mas_alla_de_meridian" and director.base_track=="mas_alla_de_meridian" and director.context=="menu"
         if director.set_track(id,"menu"):
+            if id=="mas_alla_de_meridian" and _credits_restart_pending and previous_credits:
+                if not director.replay_menu_credits():
+                    return
+            _credits_restart_pending=false
             if id=="introduccion":
                 if _intro_restart_pending and previous_intro and not director.replay_intro():
                     return
@@ -130,6 +146,7 @@ func _sync_context() -> void:
                 _intro_restart_pending=false
                 _intro_pause_requested=false
         return
+    _credits_restart_pending=false
     var state: Dictionary=board.get("state")
     var winner: int=int(state.get("winner",-1))
     var id: String=battle_track(state,bool(board.get("ai_enabled")))
