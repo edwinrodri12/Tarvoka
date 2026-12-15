@@ -17,7 +17,7 @@ var _revision: int=0
 
 func bind(audio: Node, owner: Control) -> bool:
     cancel()
-    if not Player.tree_accepts_audio(audio) or not Player.tree_accepts_audio(owner) or not owner.is_visible_in_tree() or Mixer.bus_muted(Mixer.SFX):
+    if not Player.tree_accepts_audio(audio) or not audio is Player or not audio.accepts_scope() or not Player.tree_accepts_audio(owner) or not owner.is_visible_in_tree() or Mixer.bus_muted(Mixer.SFX):
         return false
     _player=weakref(audio)
     _owner=weakref(owner)
@@ -44,7 +44,7 @@ func _on_owner_visibility_changed() -> void:
 func live() -> bool:
     var audio: Variant=_player.get_ref() if _player!=null else null
     var owner: Variant=_owner.get_ref() if _owner!=null else null
-    if not Player.tree_accepts_audio(audio) or not Player.tree_accepts_audio(owner) or not owner.is_visible_in_tree() or audio.scope_epoch()!=_epoch or Mixer.bus_muted(Mixer.SFX) or Mixer.mute_generation(Mixer.SFX)!=_effects_generation:
+    if not Player.tree_accepts_audio(audio) or not audio is Player or not audio.accepts_scope() or not Player.tree_accepts_audio(owner) or not owner.is_visible_in_tree() or audio.scope_epoch()!=_epoch or Mixer.bus_muted(Mixer.SFX) or Mixer.mute_generation(Mixer.SFX)!=_effects_generation:
         cancel()
         return false
     return true
