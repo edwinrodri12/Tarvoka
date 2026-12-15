@@ -196,7 +196,9 @@ func _run() -> void:
     assert(preferences.setting_buttons.size() == 4)
     assert(preferences.category_buttons.size() == 5)
     preferences._change_category(4)
-    assert(preferences.sound_panel.visible and preferences.sound_levels.size()==2)
+    assert(preferences.sound_panel.visible and preferences.sound_levels.size()==4)
+    for key in ["master","music","effects","ambience"]:
+        assert(preferences.sound_levels.has(key))
     preferences._change_category(0)
     assert(preferences.setting_buttons["isometric"].visible)
     assert(preferences.setting_buttons["minimap_enabled"].visible)

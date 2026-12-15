@@ -104,7 +104,9 @@ func _run() -> void:
     assert(settings.setting_buttons.size() == 4)
     assert(settings.category_buttons.size() == 5)
     settings._change_category(4)
-    assert(settings.sound_panel.visible and settings.sound_levels.size()==2)
+    assert(settings.sound_panel.visible and settings.sound_levels.size()==4)
+    for key in ["master","music","effects","ambience"]:
+        assert(settings.sound_levels.has(key))
     settings._change_category(0)
     assert(settings.setting_buttons["isometric"].text.contains("ISOMÉTRICA"))
     settings.setting_buttons["isometric"].pressed.emit()

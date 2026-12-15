@@ -230,7 +230,9 @@ func _check_sound_settings(settings: Control, board: Control, baseline: Dictiona
     assert(not settings.sound_panel.visible)
     settings.category_buttons[4].pressed.emit()
     assert(settings.category_index==4 and settings.sound_panel.visible)
-    assert(settings.sound_levels.size()==2)
+    assert(settings.sound_levels.size()==4)
+    for key in ["master","music","effects","ambience"]:
+        assert(settings.sound_levels.has(key))
     for key in settings.setting_buttons:
         assert(not settings.setting_buttons[key].visible)
     var fx: HSlider=settings.sound_levels["effects"]
