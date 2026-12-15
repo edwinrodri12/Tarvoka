@@ -69,7 +69,8 @@ def pcm(row, silent=False, rms=True):
         need(level == 0 if silent else level > 0.00001, 'PCM RMS mismatch')
 
 
-def verify(repo, native, loudness, source, native_sha, loudness_sha):
+def verify(repo, native, loudness, source, native_sha, loudness_sha, *, suites=None, native_root="ost43-composed/"):
+    suites = SUITES if suites is None else suites
     need(re.fullmatch(r'[0-9a-f]{40}', source) is not None, 'Invalid source commit')
     manifest = index(json.loads((repo/'assets/audio/music/soundtrack_manifest.json').read_text())['tracks'])
     hashes = {}
@@ -81,13 +82,13 @@ def verify(repo, native, loudness, source, native_sha, loudness_sha):
         hashes[match[2]] = match[1]
     need(hashes == {k:v['sha256'] for k,v in manifest.items()}, 'Canonical manifest/checksum mismatch')
     with read_zip(native, native_sha) as n, read_zip(loudness, loudness_sha) as l:
-        root = 'ost43-composed/'
+        root = native_root
         need(n.read(root+'source_commit.txt').decode().strip() == source == l.read('source_commit.txt').decode().strip(), 'Evidence source mismatch')
         summary = n.read(root+'suite-results.tsv').decode().splitlines()
-        need(len(summary)==len(SUITES) and set(summary)=={s+'\t0\tPASS' for s in SUITES}, 'Suite receipt mismatch')
-        logs = {s:n.read(root+s+'.log').decode() for s in SUITES}
+        need(len(summary)==len(suites) and set(summary)=={s+'\t0\tPASS' for s in suites}, 'Suite receipt mismatch')
+        logs = {s:n.read(root+s+'.log').decode() for s in suites}
         need(not NEGATIVE.search(n.read(root+'import.log').decode()), 'Import diagnostics')
-        for s, marker in SUITES.items():
+        for s, marker in suites.items():
             need(not NEGATIVE.search(logs[s]) and sum(line.startswith(marker) for line in logs[s].splitlines())==1, 'Native suite log mismatch: '+s)
         masters = json.loads(n.read(root+'master-receipt.json'))
         volume = json.loads(l.read('receipt.json'))
@@ -126,7 +127,7 @@ def verify(repo, native, loudness, source, native_sha, loudness_sha):
             data=n.read('a03-v1/'+key+'.png')
             need(data[:8]==b'\x89PNG\r\n\x1a\n' and digest(data)==row['png_sha256'], 'A03 frame hash mismatch: '+key)
             need(int.from_bytes(data[16:20],'big')==row['width'] and int.from_bytes(data[20:24],'big')==row['height'], 'A03 frame dimensions mismatch: '+key)
-        return {'source_commit':source,'native_archive_sha256':native_sha,'loudness_archive_sha256':loudness_sha,'native_suites':len(SUITES),'original_tracks':43,'loops':sum(t['loop'] for t in manifest.values()),'duration_seconds':masters['duration'],'max_deviation_lufs':deviation,'max_true_peak_dbtp':peak,'combined_pcm_peak':mix['music_crossfade_and_native_effect']['peak'],'lifecycle_cycles':3,'a03_verified_frames':28,'scope':'Native decoded signal and evidence consistency; not Android ARM64 or artistic approval'}
+        return {'source_commit':source,'native_archive_sha256':native_sha,'loudness_archive_sha256':loudness_sha,'native_suites':len(suites),'original_tracks':43,'loops':sum(t['loop'] for t in manifest.values()),'duration_seconds':masters['duration'],'max_deviation_lufs':deviation,'max_true_peak_dbtp':peak,'combined_pcm_peak':mix['music_crossfade_and_native_effect']['peak'],'lifecycle_cycles':3,'a03_verified_frames':28,'scope':'Native decoded signal and evidence consistency; not Android ARM64 or artistic approval'}
 
 
 def main():
