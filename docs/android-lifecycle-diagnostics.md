@@ -78,3 +78,26 @@ The comparison now rejects offline labels without a complete, disconnected netwo
 The source manifest must contain unique, safe relative paths with SHA-256 digests and the seven core game/scene/save files. Historical manifests have 19 entries (#1743) and 13 (#1741). Exact coverage of the checkout remains the build auditor's responsibility.
 
 Local validation: 15/15 test methods passed, including missing/extra/connected network evidence, 24-boundary Back fixtures, malformed/duplicate/path-traversal manifest entries and omitted core files. Python compilation passed. Full comparison of six authentic historical ZIPs passed with all supplied archive digests, 42 real offline boundaries, 56 historical readiness attempts and both APK binaries. No change to main or the existing Android/EGL CI candidates.
+
+## Navigation timing receipts and comparable protocols — #1747 actual replay
+
+PR #1750 was merged into main at 21e0b7f941c0a9cb4ee0db0898ac844d603df8ee after four successful workflows. This follow-up adds a navigation section to each diagnostic report without changing the game or the emulator workflow. It replays the archived settings/return traces (six historical stages, eight with the additional system Back trial): exact file inventory, trace PID, finite bounded elapsed time, chronological order, reported difference-fraction acceptance, consecutive matching samples, SHA-256 of available capture receipts, final frame identity. It reports the first sample in the final successful two-frame streak and completion time. The tool still does not decode pixels or independently recompute image differences. It does not replace the functional visual/touch/focus auditor. A legacy minimal archive with no navigation traces or captures is explicitly marked coverage=absent, not certified as having navigation evidence. Older rejected capture records lacking hashes remain limited by the trusted outer archive digest.
+
+Within a normal/offline pair, Back protocol, navigation coverage and per-stage PID/digest receipt protocol must agree. Cross-revision reports retain signed numeric differences but explicitly label whether the two revisions used the same Back protocol. No speed improvement is inferred from a comparison of distinct runners or different sequences.
+
+Run 49086442278, exact candidate #1747 old head 25a49d74 / merge checkout a219b10afd8dd7d3f12314e62df48901dbfe3fd6. Normal ZIP 16667810071 SHA-256 82a96db255f88af9644879fc92a169e9837325131b670a5f98667d8c8b2e0717, offline ZIP 16668126299 SHA-256 7e3bbccebf1aeead2cf1a89468da45277fc0e0c7e34dbfb25033ea287ebe559a, shared APK ZIP 16665965159 SHA-256 63dc1a5daa69ce684841b2cc5cb39367ec029657ecef8d23c5c42ab49be6e7f1. Actual APK SHA-256 947c9a99badd2107a800d00d783d8cd68aa966a8e23591fba9e6d017b3a7071d. Both menu jobs succeeded, active battle normal failed before game launch; combined functional audit skipped. The new diagnostics do not manufacture that skipped receipt.
+
+| Metric | Normal | Offline |
+| --- | ---: | ---: |
+| Initial readiness (s) | 19.591 | 21.267 |
+| Resume 1 / 2 / 3 readiness (s) | 8.089 / 8.018 / 7.662 | 11.567 / 9.035 / 14.195 |
+| Cold relaunch readiness (s) | 12.451 | 20.124 |
+| Resume 1 to 3 PSS change (KiB) | -3013 | +1308 |
+| Resume 1 to 3 native allocation change (KiB) | +113 | +133 |
+| Peak resume swap PSS (KiB) | 34160 | 51 |
+| Back return first sample of final matching streak (s) | 5.080 | 7.346 |
+| Back return two-sample completion (s) | 9.375 | 13.742 |
+
+Polling times are measured from producer polling start and include capture/check overhead and waiting between samples; neither first match nor completion is an input-latency measurement. The large difference in swap usage and the small number of samples prevent a memory-leak or performance conclusion. The new pair includes a Back trial absent in both historical pairs, so same_system_back_protocol=false in cross-revision deltas.
+
+Validation: reconstructed original production diagnostic and original 15 tests byte-for-byte (Git blobs 51b5914f / ef51e13c). Extended exact local files 60cd2216 / 9c08823b; 19/19 unittest methods PASS, including four new methods and malformed trace/PID/digest/chronology/coverage/protocol mutations; py_compile PASS. Replayed all three actual pairs (#1741/#1743/#1747), verified nine external SHA-256 and ZIP CRC inventories including three actual APK binaries, 83 readiness attempts, 118 navigation attempts across 40 stages, 66 offline boundaries. Both historical and newer receipt formats pass. No new emulator or Godot execution. Independent host CI is still required for this follow-up. No modifications to active #1747 candidate 0c3537d or separate EGL experiment.

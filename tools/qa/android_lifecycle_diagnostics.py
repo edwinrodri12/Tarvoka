@@ -143,6 +143,78 @@ def network_evidence(z, mode, read):
                 scope='Archived offline boundaries only' if mode == 'offline' else 'Normal mode; connectivity not measured')
 
 
+def navigation_diagnostics(z, pid, has_back, read):
+    """Replay transition receipts; actual visual identity belongs to the visual auditor."""
+    stages = tuple(f'cycle-{i:02d}/{name}' for i in range(1, 4) for name in ('settings', 'return'))
+    if has_back:
+        stages += ('system-back/settings', 'system-back/return')
+    names = set(z.namelist())
+    observed = {name for name in names if name.endswith(('/settings-trace.json', '/return-trace.json'))}
+    if not observed:
+        # Earlier minimal diagnostic fixtures may contain readiness only.
+        require(not any(re.fullmatch(r'.+/(?:settings|return)(?:-attempt-\d+)?\.png', n) for n in names),
+                'Navigation captures without traces')
+        return dict(coverage='absent', stages=[])
+    require(observed == {stage+'-trace.json' for stage in stages}, 'Navigation trace inventory mismatch')
+    report = []
+    for stage in stages:
+        name = stage.split('/')[-1]
+        prefix = stage[:-len(name)]
+        trace = json.loads(read(stage+'-trace.json'))
+        require(isinstance(trace, dict) and trace.get('stage') == name and
+                trace.get('status') == 'PASS' and trace.get('expected_pid') == pid,
+                'Invalid navigation receipt: '+stage)
+        rows = trace.get('samples')
+        require(isinstance(rows, list) and 2 <= len(rows) <= 16, 'Invalid navigation samples: '+stage)
+        modern = any(isinstance(r, dict) and ('pid' in r or 'capture_sha256' in r) for r in rows)
+        elapsed, streak, first_match = 0, 0, None
+        expected = set()
+        for i, row in enumerate(rows, 1):
+            filename = f'{name}-attempt-{i:02d}.png'
+            require(isinstance(row, dict) and row.get('file') == filename,
+                    'Invalid navigation attempt identity: '+stage)
+            t = row.get('elapsed_seconds')
+            require(type(t) in (int, float) and math.isfinite(t) and elapsed <= t <= 45,
+                    'Invalid navigation chronology: '+stage)
+            elapsed = t
+            member = prefix+filename
+            expected.add(member)
+            capture = image_sha(z, member)
+            if modern:
+                require(row.get('pid') == pid and row.get('capture_sha256') == capture,
+                        'Navigation capture PID or digest mismatch: '+member)
+            if 'reason' in row:
+                require(row.get('status') == 'REJECT' and isinstance(row['reason'], str) and
+                        bool(row['reason'].strip()) and 'fraction' not in row and 'evidence' not in row,
+                        'Invalid rejected navigation receipt: '+member)
+                streak, first_match = 0, None
+            else:
+                fraction, evidence = row.get('fraction'), row.get('evidence')
+                require(type(fraction) in (int, float) and math.isfinite(fraction) and 0 <= fraction <= 1 and
+                        isinstance(evidence, dict) and evidence.get('sha256') == capture and
+                        evidence.get('width') == 2280 and evidence.get('height') == 1080,
+                        'Invalid navigation evidence: '+member)
+                matches = fraction >= .20 if name == 'settings' else fraction <= .08
+                require(row.get('status') == ('MATCH' if matches else 'REJECT'),
+                        'Navigation status contradicts recorded fraction: '+member)
+                if matches:
+                    if streak == 0:
+                        first_match = elapsed
+                    streak += 1
+                else:
+                    streak, first_match = 0, None
+            require(type(row.get('consecutive')) is int and row['consecutive'] == streak,
+                    'Invalid navigation streak: '+member)
+            require(streak < 2 or i == len(rows), 'Navigation trace continued after acceptance: '+stage)
+        require(streak == 2, 'Missing consecutive navigation matches: '+stage)
+        actual = {n for n in names if n.startswith(prefix+name+'-attempt-') and n.endswith('.png')}
+        require(actual == expected, 'Navigation capture inventory mismatch: '+stage)
+        require(image_sha(z, stage+'.png') == capture, 'Final navigation capture mismatch: '+stage)
+        report.append(dict(stage=stage, pid=pid, attempts=len(rows), first_stable_match_seconds=first_match,
+                           completion_seconds=elapsed, capture_pid_digests=modern))
+    return dict(coverage='recorded_transition_receipts', stages=report)
+
+
 def summarize(path, expected_sha256=None):
     with Path(path).open('rb') as source:
         actual = stream_sha256(source)
@@ -204,9 +276,10 @@ def summarize_zip(source, actual_sha256, verified):
         require(len({r['pid'] for r in rows[:4]}) == 1 and rows[4]['pid'] != rows[0]['pid'],
                 'Lifecycle PID continuity mismatch')
         resumes = rows[1:4]
+        navigation = navigation_diagnostics(z, rows[0]['pid'], network['system_back_trial'], read)
         return dict(mode=mode, checkout=checkout, apk_sha256=apk[0], archive_sha256=actual_sha256,
                     archive_sha256_verified=verified, source_manifest_sha256=source_manifest,
-                    source_manifest_entries=source_count, network=network, stages=rows,
+                    source_manifest_entries=source_count, network=network, stages=rows, navigation=navigation,
                     resume_pss_change_kib=resumes[-1]['pss_kib']-resumes[0]['pss_kib'],
                     resume_native_alloc_change_kib=resumes[-1]['native_heap_alloc_kib']-resumes[0]['native_heap_alloc_kib'],
                     resume_peak_swap_pss_kib=max(r['swap_pss_kib'] for r in resumes))
@@ -222,6 +295,12 @@ def compare(normal, offline, expected_sha256=None):
     require(a['mode'] == 'normal' and b['mode'] == 'offline', 'Expected normal then offline archives')
     require((a['checkout'], a['apk_sha256']) == (b['checkout'], b['apk_sha256']), 'Archives use different builds')
     require(a['source_manifest_sha256'] == b['source_manifest_sha256'], 'Archives use different source manifests')
+    require(a['network']['system_back_trial'] == b['network']['system_back_trial'],
+            'Different system Back trial protocols')
+    require(a['navigation']['coverage'] == b['navigation']['coverage'], 'Different navigation receipt coverage')
+    require([r['capture_pid_digests'] for r in a['stages']+a['navigation']['stages']] ==
+            [r['capture_pid_digests'] for r in b['stages']+b['navigation']['stages']],
+            'Different capture receipt protocols')
     return dict(schema=1, scope='Diagnostic only: emulator samples, Android ViewRoot counters, not Godot FPS or leak certification',
                 normal=a, offline=b)
 
@@ -278,6 +357,9 @@ def compare_revisions(reference, candidate):
                             reference_archive_sha256_verified=old['archive_sha256_verified'],
                             candidate_archive_sha256=new['archive_sha256'],
                             candidate_archive_sha256_verified=new['archive_sha256_verified'],
+                            reference_system_back_trial=old['network']['system_back_trial'],
+                            candidate_system_back_trial=new['network']['system_back_trial'],
+                            same_system_back_protocol=old['network']['system_back_trial']==new['network']['system_back_trial'],
                             stages=[dict(stage=a['stage'], **{m: round(b[m]-a[m], 3) for m in metrics})
                                     for a, b in zip(old['stages'], new['stages'])],
                             resume_native_alloc_change_delta_kib=(new['resume_native_alloc_change_kib']-
