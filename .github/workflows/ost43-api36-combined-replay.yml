@@ -1,0 +1,21 @@
+name: OST43 combined evidence replay preflight
+on:
+  push:
+    branches: [qa/ost43-api36-complete-native-20261215]
+    paths: ['.github/workflows/ost43-api36-combined-replay.yml']
+permissions:
+  contents: read
+jobs:
+  replay-preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify independent evidence parser in normal and optimized Python
+        run: |
+          set -euo pipefail
+          python3 -B tools/qa/test_verify_ost43_api36_combined_evidence.py -v
+          python3 -B -O tools/qa/test_verify_ost43_api36_combined_evidence.py -v
+          python3 -B tools/qa/verify_ost43_api36_combined_evidence.py --help
