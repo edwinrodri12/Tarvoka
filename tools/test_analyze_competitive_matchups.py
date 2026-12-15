@@ -38,6 +38,19 @@ class MatrixReportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             m.consolidate([fixture(0),fixture(1).replace('"attacker_cost": 200','"attacker_cost": 201')],True)
 
+    def test_equivalent_armed_signatures(self):
+        _,rows=m.parse_shard(fixture(0))
+        for r in rows:
+            if r["attacker"]=="scout":
+                r["attacker_cost"]=250
+        result=m.equivalent_attack_signatures(rows)
+        self.assertIn(dict(cheaper="line",more_expensive="scout",cheaper_cost=200,
+                           more_expensive_cost=250,matched_targets=32,legal_targets=32,minimum_range=1),result)
+        # One real difference invalidates the equivalence.
+        rows[32]["exchange"]["damage"]=3
+        self.assertEqual(m.equivalent_attack_signatures(rows),[])
+        self.assertEqual(m.equivalent_attack_signatures(rows[:31]),[])
+
     def test_illegal_damage(self):
         with self.assertRaises(ValueError):
             m.parse_shard(fixture(0).replace('"legal": true','"legal": false',1))

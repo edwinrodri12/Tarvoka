@@ -83,6 +83,36 @@ def summarize_group(rows):
             "damage_value_sum":round(sum(r["hp_weighted_value_dealt"] for r in legal),6),
             "loss_value_sum":round(sum(r["hp_weighted_value_lost"] for r in legal),6)}
 
+def equivalent_attack_signatures(rows):
+    # Compare only complete, armed attacker rows at the same minimum range,
+    # same target domains, and with identical legal exchange results.
+    # This flags design review, NOT strict dominance: movement, defense,
+    # support abilities, maximum range and purchase sites are not compared.
+    groups=collections.defaultdict(dict)
+    for r in rows:
+        groups[r["attacker"]][r["defender"]]=r
+    candidates=[]
+    for i,a in enumerate(ROLES):
+        if set(groups[a])!=set(ROLES):
+            continue
+        for b in ROLES[i+1:]:
+            if set(groups[b])!=set(ROLES) or DOMAINS[a]!=DOMAINS[b]:
+                continue
+            x,y=groups[a],groups[b]
+            if not any(r["exchange"]["legal"] for r in x.values()):
+                continue
+            pa,pb=x[ROLES[0]]["attacker_cost"],y[ROLES[0]]["attacker_cost"]
+            if pa==pb:
+                continue
+            if all(x[d]["distance"]==y[d]["distance"] and
+                   x[d]["exchange"]==y[d]["exchange"] for d in ROLES):
+                cheap,expensive=(a,b) if pa<pb else (b,a)
+                candidates.append({"cheaper":cheap,"more_expensive":expensive,
+                                   "cheaper_cost":min(pa,pb),"more_expensive_cost":max(pa,pb),
+                                   "matched_targets":len(ROLES),"legal_targets":sum(r["exchange"]["legal"] for r in x.values()),
+                                   "minimum_range":x[ROLES[0]]["distance"]})
+    return candidates
+
 def consolidate(logs,allow_partial=False):
     rows=[]
     totals={}
@@ -112,6 +142,7 @@ def consolidate(logs,allow_partial=False):
             "exchanges":sum(t["exchanges"] for t in totals.values()),
             "legal_exchanges":sum(t["legal"] for t in totals.values()),
             "by_role":by_role,
+            "equivalent_minimum_range_attacks":equivalent_attack_signatures(rows),
             "legal_zero_damage_pairs":[[r["attacker"],r["defender"]] for r in rows if r["exchange"]["legal"] and r["exchange"]["damage"]==0],
             "warning":"One exchange at minimum range, clear terrain and no fog. Not a tier list. No assessment of reachability, supply, capture, support, weather or team composition. Input provenance must be the same certified workflow and commit; matching prices alone do not prove that."}
 
