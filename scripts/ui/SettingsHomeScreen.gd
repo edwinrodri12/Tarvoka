@@ -287,7 +287,7 @@ func _refresh() -> void:
     var subtitles := [
         "Elige la perspectiva del tablero y la visibilidad del minimapa.",
         "Reduce el consumo sin modificar turnos ni reglas.",
-        "Práctica de movimiento · Tu partida y tus guardados se conservan.",
+        "Academia táctica · Seis lecciones prácticas sin alterar tus partidas.",
         "La Red de Meridian · 50 capítulos en cinco actos.",
         "Ajusta los efectos tácticos y ambientales por separado."
     ]
@@ -348,9 +348,9 @@ func _refresh() -> void:
         detail_copy.text += "\n\nTurno enemigo: %s. Las decisiones son idénticas." % ("detallado" if bool(_current["ai_detailed"]) else "rápido")
         secondary_badges.text = "No altera inteligencia artificial, economía ni turnos"
     elif category_index == 2:
-        detail_heading.text = "TU PRIMERA ORDEN"
+        detail_heading.text = "ACADEMIA TÁCTICA"
         detail_copy.text = ""
-        secondary_badges.text = "Entrenamiento libre · Sin guardado"
+        secondary_badges.text = "Aprende a tu ritmo · Sin guardado"
     elif category_index==4:
         detail_heading.text="MEZCLA DE AUDIO"
         detail_copy.text="Efectos: unidades, disparos, impactos y acciones. Ambiente: lluvia, nieve y truenos.\n\n0% silencia el grupo correspondiente."
