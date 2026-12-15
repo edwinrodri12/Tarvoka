@@ -15,6 +15,7 @@ from match_service import Admission, MatchService
 from player_directory import PlayerDirectory
 from player_inbox import PlayerInbox
 from public_rooms import PublicRooms
+from ranked_service import RankedService
 from projection_worker import validate_view
 from token_verifier import TokenVerifier
 from workshop_feedback import FeedbackStore, WorkshopFeedback
@@ -33,6 +34,7 @@ CORE_FUNCTIONS = (
     'list_inbox(uuid,text,uuid)', 'list_match_history(uuid,uuid)', 'get_profile(uuid)',
     'register_profile(uuid,text,boolean)', 'lookup_profile(uuid,text)',
 )
+RANKED_FUNCTIONS = ('ranked_view(uuid,text)','ranked_consent(uuid,text,text,boolean)')
 ROOM_FUNCTIONS = (
     "create_public_ticket(uuid,uuid,text,text,text,text)", "act_public_ticket(uuid,uuid,text,text)",
     "list_public_rooms(uuid,text,uuid)", "recover_public_ticket(uuid,text)",
@@ -76,9 +78,9 @@ def manifest(raw):
     try:
         data = _json(raw.decode('utf-8'))
         fields = {'version','ruleset','issuer','audience','keys','templates','workshop_enabled'}
-        if type(data) is not dict or set(data) not in (fields, fields | {'public_rooms_enabled'}):
+        if type(data) is not dict or not fields.issubset(data) or not set(data).issubset(fields | {'public_rooms_enabled','ranked_enabled'}):
             raise ValueError('manifest fields')
-        if type(data.get('public_rooms_enabled', False)) is not bool:
+        if type(data.get('public_rooms_enabled', False)) is not bool or type(data.get('ranked_enabled',False)) is not bool:
             raise ValueError('public rooms flag')
         if type(data['version']) is not int or data['version'] != 1 or type(data['workshop_enabled']) is not bool:
             raise ValueError('manifest version or feature flag')
@@ -163,6 +165,7 @@ def compose_application(raw, connect, engine, map_validator=None):
     verifier = TokenVerifier(issuer=data['issuer'],audience=data['audience'],public_keys=data['keys'])
     enabled = data['workshop_enabled']
     rooms_enabled = data.get('public_rooms_enabled', False)
+    ranked_enabled = data.get('ranked_enabled',False)
     if not callable(connect) or (enabled and not callable(map_validator)):
         raise ValueError('missing runtime dependency')
     def service_connection():
@@ -170,7 +173,7 @@ def compose_application(raw, connect, engine, map_validator=None):
     # Fail startup on an unexpected role rather than accepting the first request.
     probe = service_connection()
     try:
-        required = CORE_FUNCTIONS + (WORKSHOP_FUNCTIONS if enabled else ()) + (ROOM_FUNCTIONS if rooms_enabled else ())
+        required = CORE_FUNCTIONS + (WORKSHOP_FUNCTIONS if enabled else ()) + (ROOM_FUNCTIONS if rooms_enabled else ()) + (RANKED_FUNCTIONS if ranked_enabled else ())
         with probe.cursor() as cursor:
             cursor.execute(SCHEMA_QUERY, (qualified(required),))
             row = cursor.fetchone()
@@ -189,7 +192,8 @@ def compose_application(raw, connect, engine, map_validator=None):
     match = MatchService(store,engine,verifier,ruleset,admission=shared,
                          invitations=Invitations(store,catalogue,ruleset),
                          inbox=PlayerInbox(store),directory=PlayerDirectory(store),
-                         rooms=PublicRooms(store,catalogue,ruleset) if rooms_enabled else None)
+                         rooms=PublicRooms(store,catalogue,ruleset) if rooms_enabled else None,
+                         ranked=RankedService(store,ruleset) if ranked_enabled else None)
     workshop = None
     if enabled:
         workshop = WorkshopHTTP(WorkshopService(WorkshopStore(store._call),map_validator,ruleset),
