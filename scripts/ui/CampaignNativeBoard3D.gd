@@ -33,6 +33,7 @@ var interactive := false
 var _saved_field: Dictionary = {}
 var _saved_sight: Dictionary = {}
 var _saved_faction := -1
+var _last_input_extent := Vector2.ZERO
 var _battery_saver := false
 var _night := false
 var _overlay_key: Array = []
@@ -123,6 +124,11 @@ func hide_board() -> void:
 
 func _resize_target() -> void:
     if not visible or holder == null or preview == null or not is_instance_valid(scene):
+        return
+    if holder.size!=_last_input_extent:
+        _last_input_extent=holder.size
+        _reset_input()
+    if not NativeFramebuffer.valid_logical_extent(holder.size):
         return
     if not _battery_saver:
         _native_framebuffer.enable(holder,preview)
@@ -284,30 +290,40 @@ func frame_map() -> void:
     _update_camera()
 
 func set_zoom_factor(value: float) -> void:
+    if not is_finite(value) or value<=0.0 or not NativeFramebuffer.projection_ready(holder,preview,camera):
+        return
     zoom_factor = clampf(value,1.0,3.5)
     _update_camera()
 
 func _update_camera() -> void:
-    if not is_instance_valid(camera) or dimensions.x <= 0:
+    if dimensions.x<=0 or dimensions.y<=0 or not is_instance_valid(camera) or not is_instance_valid(holder) or not NativeFramebuffer.valid_logical_extent(holder.size):
         return
-    var aspect: float = maxf(0.5,holder.size.x/maxf(1.0,holder.size.y))
+    var aspect: float = maxf(0.5,holder.size.x/holder.size.y)
     var diagonal: float = float(dimensions.x+dimensions.y)*Terrain.CELL*0.7071
     camera.size = maxf(diagonal*0.9,diagonal*1.12/aspect)/zoom_factor
     camera.position = focus+Vector3(0.65,0.94,0.65)*maxf(camera.size,20.0)
     camera.look_at(focus,Vector3.UP)
 
 func pick_cell(point: Vector2) -> Vector2i:
-    if not is_instance_valid(scene) or holder.size.x <= 0.0 or holder.size.y <= 0.0 or preview.size.x <= 0 or preview.size.y <= 0:
+    if not is_instance_valid(scene) or not NativeFramebuffer.projection_ready(holder,preview,camera):
         return Vector2i(-1,-1)
     if not point.is_finite() or not Rect2(Vector2.ZERO,holder.size).has_point(point):
         return Vector2i(-1,-1)
-    var pixel: Vector2 = point*Vector2(preview.size)/holder.size
-    var hit: Dictionary = Picker.cast(cells,camera.project_ray_origin(pixel),camera.project_ray_normal(pixel))
+    var pixel: Vector2 = point*(Vector2(preview.size)/holder.size)
+    if not pixel.is_finite():
+        return Vector2i(-1,-1)
+    var origin: Vector3 = camera.project_ray_origin(pixel)
+    var direction: Vector3 = camera.project_ray_normal(pixel)
+    if not origin.is_finite() or not direction.is_finite():
+        return Vector2i(-1,-1)
+    var hit: Dictionary = Picker.cast(cells,origin,direction)
     return hit.get("cell",Vector2i(-1,-1))
 
 func _process(_delta: float) -> void:
     if not visible or not is_instance_valid(preview):
         return
+    if not NativeFramebuffer.projection_ready(holder,preview,camera):
+        _reset_input()
     if is_instance_valid(_climate):
         _climate.advance(_delta,_battery_saver)
     if _native_framebuffer.active:
@@ -329,14 +345,17 @@ func _notification(what: int) -> void:
         _reset_input()
 
 func _pan_by(relative: Vector2) -> void:
-    if not is_instance_valid(camera) or dimensions.x<=0:
+    if not relative.is_finite() or dimensions.x<=0 or dimensions.y<=0 or not NativeFramebuffer.projection_ready(holder,preview,camera):
         return
-    var step: float = camera.size/maxf(1.0,holder.size.y)
+    var step: float = camera.size/holder.size.y
     var right: Vector3 = camera.global_transform.basis.x
     var forward := Vector3(-right.z,0,right.x)
-    focus -= (right*relative.x+forward*relative.y)*step
-    focus.x = clampf(focus.x,0,float(dimensions.x-1)*Terrain.CELL)
-    focus.z = clampf(focus.z,0,float(dimensions.y-1)*Terrain.CELL)
+    var candidate: Vector3 = focus-(right*relative.x+forward*relative.y)*step
+    if not candidate.is_finite():
+        return
+    candidate.x = clampf(candidate.x,0,float(dimensions.x-1)*Terrain.CELL)
+    candidate.z = clampf(candidate.z,0,float(dimensions.y-1)*Terrain.CELL)
+    focus = candidate
     _update_camera()
 
 func _tap_at(point: Vector2) -> void:
@@ -357,6 +376,9 @@ func _begin_pinch() -> void:
 
 func _on_input(event: InputEvent) -> void:
     if not visible or not is_instance_valid(scene):
+        return
+    if not NativeFramebuffer.projection_ready(holder,preview,camera):
+        _reset_input()
         return
     if event is InputEventScreenTouch or event is InputEventScreenDrag or event is InputEventMouse:
         if not event.position.is_finite():
@@ -401,11 +423,14 @@ func _on_input(event: InputEvent) -> void:
             var points: Array = _touch_points.values()
             var distance: float = points[0].distance_to(points[1])
             var middle: Vector2 = (points[0]+points[1])*0.5
-            if distance>7.0 and _pinch_distance>7.0:
-                _pan_by(middle-_pinch_midpoint)
-                set_zoom_factor(zoom_factor*distance/_pinch_distance)
-            _pinch_distance = distance
-            _pinch_midpoint = middle
+            if not is_finite(distance) or not middle.is_finite() or distance<7.0:
+                _pinch_distance=0.0
+            else:
+                if is_finite(_pinch_distance) and _pinch_distance>7.0:
+                    _pan_by(middle-_pinch_midpoint)
+                    set_zoom_factor(zoom_factor*distance/_pinch_distance)
+                _pinch_distance = distance
+                _pinch_midpoint = middle
         elif _touch_points.size()==1:
             if event.position.distance_to(_touch_origin)>DRAG_LIMIT:
                 _touch_suppressed = true
@@ -416,7 +441,7 @@ func _on_input(event: InputEvent) -> void:
         if event.device==InputEvent.DEVICE_ID_EMULATION or not _touch_points.is_empty():
             holder.accept_event()
             return
-        if event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+        if event.pressed and not event.canceled and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
             set_zoom_factor(zoom_factor*(1.2 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1.0/1.2))
             holder.accept_event()
         elif event.button_index==MOUSE_BUTTON_LEFT:
