@@ -1,0 +1,98 @@
+name: TARVOKA exact integrated measured 3D regression
+on:
+  push:
+    branches: [qa/audit-exact-integrated-measured-20261215]
+    paths: [qa/launch-exact-integrated-measured.json]
+permissions:
+  contents: read
+concurrency:
+  group: audit-exact-integrated-measured-20261215
+  cancel-in-progress: false
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    env:
+      SOURCE: 5605a1ac588d24e814bd395d91dd0b278434c068
+      SOURCE_TREE: de606a0ebdb9fbaaf1e0b63093ce0b7793b81f37
+      TARVOKA_QA_ORIGINAL_OST: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5605a1ac588d24e814bd395d91dd0b278434c068
+          persist-credentials: false
+      - name: Bind exact source and test host parser
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/measured"
+          mkdir -p "$d"
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          printf '%s\n%s\n' "$SOURCE" "$SOURCE_TREE" > "$d/identity.txt"
+          printf '%s\n' 'Native desktop only; no emulator, physical-device, visual or production approval' > "$d/limits.txt"
+          test "$(git hash-object tools/qa/android_3d_surface_receipt.py)" = f8e464baf5b06ac0c2e8b31dd1cd2e7853847fbb
+          test "$(git hash-object tools/qa/test_android_3d_surface_receipt.py)" = a58917c5e46ada084497ebe10b8a159f0bdca7d7
+          python3 -B tools/qa/test_android_3d_surface_receipt.py -v 2>&1 | tee "$d/host.log"
+          python3 -OB tools/qa/test_android_3d_surface_receipt.py -v 2>&1 | tee "$d/host-optimized.log"
+          for log in "$d/host.log" "$d/host-optimized.log"; do
+            grep -Ex 'Ran 7 tests in [0-9.]+s' "$log"
+            grep -Fx OK "$log"
+          done
+      - name: Install pinned engine and import exact project
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/measured"
+          export XDG_DATA_HOME="$RUNNER_TEMP/measured-data"
+          mkdir -p "$XDG_DATA_HOME"
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o "$RUNNER_TEMP/godot.zip"
+          printf '%s  %s\n' 7de56444b130b10af84d19c7e0cf63cf9e9937ee4ba94364c3b7dd114253ca21 "$RUNNER_TEMP/godot.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
+          engine="$RUNNER_TEMP/Godot_v4.3-stable_linux.x86_64"
+          printf '%s  %s\n' 6e100966e49c69a2d4c163673f606eec1bafe54b4c6170eec5a6a2ee50756ddd "$engine" | sha256sum -c -
+          chmod +x "$engine"
+          "$engine" --headless --version | tee "$d/engine.txt"
+          grep -Fx '4.3.stable.official.77dcf97d8' "$d/engine.txt"
+          command -v ffprobe
+          python3 tools/music/verify_ost43.py . --receipt "$d/ost43-originals.json" | tee "$d/ost43.log"
+          grep -F 'PASS OST43 exact masters: 43 tracks' "$d/ost43.log"
+          timeout 300 "$engine" --headless --path . --editor --import --quit 2>&1 | tee "$d/import.log"
+          timeout 180 "$engine" --headless --path . --script res://tools/bake_sfx_bank.gd 2>&1 | tee "$d/bake.log"
+          grep -Fx 'PASS SFX baked resources: 67 cues, 18 loops, 3352912 PCM bytes' "$d/bake.log"
+          timeout 120 "$engine" --headless --path . --script res://tools/export_unit_atlas.gd 2>&1 | tee "$d/atlas.log"
+          timeout 300 "$engine" --headless --path . --editor --import --quit 2>&1 | tee "$d/reimport.log"
+          if grep -Ei 'SCRIPT ERROR:|Parse Error:|Import failed|Assertion failed' "$d"/*.log; then exit 1; fi
+          git diff --exit-code
+          echo "GODOT=$engine" >> "$GITHUB_ENV"
+      - name: Verify measured HUD, four command tabs and real safe geometry
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/measured"
+          failures=0
+          run() {
+            local name="$1" mode="$2" pattern="$3" rc=0
+            local log="$d/$name-$mode.log"
+            if [[ "$mode" == gl_compatibility ]]; then
+              LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s '-screen 0 2560x1440x24' python3 tools/run_isolated_godot_qa.py --godot "$GODOT" --timeout 180 --renderer "$mode" "tests/$name.gd" 2>&1 | tee "$log" || rc=$?
+            else
+              python3 tools/run_isolated_godot_qa.py --godot "$GODOT" --timeout 180 --renderer "$mode" "tests/$name.gd" 2>&1 | tee "$log" || rc=$?
+            fi
+            if grep -Ei 'SCRIPT ERROR:|Parse Error:|Assertion failed' "$log"; then rc=1; fi
+            [[ "$(grep -Fxc "$pattern" "$log" || true)" == 1 ]] || rc=1
+            if [[ "$rc" == 0 ]]; then printf 'PASS\t%s\t%s\n' "$name" "$mode"; else printf 'FAIL\t%s\t%s\n' "$name" "$mode"; failures=$((failures+1)); fi >> "$d/results.tsv"
+          }
+          run test_safe_geometry_receipts headless 'SAFE_GEOMETRY_CONTRACT checks=27 failures=0'
+          run test_safe_geometry_receipts gl_compatibility 'SAFE_GEOMETRY_CONTRACT checks=27 failures=0'
+          run test_android_3d_safe_receipt_identity gl_compatibility 'PASS distinct 2D/3D safe HUD and measured command overlay lifecycle'
+          run test_mobile_safe_command_content gl_compatibility 'PASS safe command reopen and clear restore original style and preserve live board authority'
+          cat "$d/results.tsv"
+          test "$(wc -l < "$d/results.tsv")" = 4
+          test "$(sort -u "$d/results.tsv" | wc -l)" = 4
+          test "$failures" = 0
+          git diff --exit-code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exact-integrated-measured-native-not-release
+          path: ${{ runner.temp }}/measured/
+          if-no-files-found: error
+          retention-days: 14
