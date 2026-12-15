@@ -1,7 +1,7 @@
 """Collect/replay active battle calibration on the exact admitted x86 APK.
 
-Do not use this script as a release gate. Command template matching is
-provisional and must be reviewed against actual emulator captures.
+Do not use this script as a release gate. Require measured command geometry
+AND provisional template matching, with visual review still outstanding.
 """
 import argparse
 import json
@@ -15,6 +15,7 @@ import zipfile
 import active_lifecycle_contract as contract
 import android_3d_metrics as metrics
 import active_command_guard as command
+import command_geometry as measured_command
 import admit_3d_api36_runtime as admission
 import collect_android_3d_calibration as pending
 from audit_3d_runtime_calibration import capture as audit_capture
@@ -45,8 +46,11 @@ class ActiveDevice(pending.Device):
         else:
             focus = self.focus(pid)
             raw = self.log(pid)
-            row = None
+            row = measured_command.latest(raw, pid)
         bars = self.nav.check(focus['windows'], action)
+        if surface == 'command':
+            measured_command.checked(row, bars, action['physical'] if dispatch else None,
+                                     name if dispatch else None)
         pending.write_json(self.out / ('focus-' + name + '-' + stage + '-layout.json'), focus)
         (self.out / (name + '-' + stage + '-layout.log')).write_text(raw + '\n')
         digest = self.capture(name, stage, pid, action, bars)
@@ -58,8 +62,11 @@ class ActiveDevice(pending.Device):
             need(self.menu.latest(current, pid) == row, 'Home layout changed after capture')
         elif surface == 'hud':
             need(self.phase.latest(current, pid) == row, 'HUD layout changed after capture')
+        elif surface == 'command':
+            need(measured_command.latest(current, pid) == row, 'Command layout changed after capture')
         proof = self.guard.verify(self.out / (name + '-' + stage + '.png')) if surface == 'command' else None
         return dict(surface=surface, sha256=digest, bars=bars, command_match=proof,
+                    command_geometry=row if surface == 'command' else None,
                     layout_sha256=admission.file_sha(self.out / (name + '-' + stage + '-layout.log')),
                     verified_sha256=admission.file_sha(self.out / (name + '-' + stage + '-verified.log')))
 
@@ -70,8 +77,9 @@ class ActiveDevice(pending.Device):
         # For command inputs, both the previous and a fresh captured screen
         # must match. Never use legacy 2D coordinates or pixel predicates.
         if BEFORE[name] == 'command':
-            second = self.sample(name, 'confirm', pid, action, 'command')
-            need(second['bars'] == before['bars'], 'Command geometry changed')
+            second = self.sample(name, 'confirm', pid, action, 'command', dispatch=True)
+            need(second['bars'] == before['bars'] and second['command_geometry'] == before['command_geometry'],
+                 'Command geometry changed')
         else:
             second = None
         dispatch = self.focus(pid, name + '-dispatch')
@@ -83,12 +91,19 @@ class ActiveDevice(pending.Device):
             need(self.menu.latest(current, pid) == self.menu.latest(previous, pid), 'Home geometry changed at dispatch')
         elif BEFORE[name] == 'hud':
             need(self.phase.latest(current, pid) == self.phase.latest(previous, pid), 'HUD geometry changed at dispatch')
+        elif BEFORE[name] == 'command':
+            receipt = measured_command.latest(current, pid)
+            need(receipt == before['command_geometry'], 'Command geometry changed at dispatch')
+            measured_command.checked(receipt, before['bars'], action['physical'], name)
+        command_count = measured_command.count(current, pid) if name == 'menu_after_first' else 0
         (self.out / (name + '-dispatch.log')).write_text(current + '\n')
         begin_ns = time.monotonic_ns()
         self.back.dispatch(action, self.qa.adb, self.qa.pid)
         time.sleep(2)
         after = self.sample(name, 'after', pid, action, AFTER[name])
         need(after['bars'] == before['bars'], 'Navigation changed across active action')
+        if name == 'menu_after_first':
+            need(after['command_geometry']['count'] > command_count, 'No fresh command receipt after opening')
         if name in ('menu_after_first', 'resume'):
             need(before['sha256'] != after['sha256'], 'No captured navigation change')
         result = dict(action=action, before=before, confirm=second, after=after,
@@ -187,9 +202,14 @@ def replay(root, admitted, ref, guard, legacy, *, require_metrics=False):
             need(row == phase.latest(current, pid), 'HUD geometry mismatch')
             pending.checked_geometry(row, record['bars'], False, action['physical'] if dispatch else None, CONTROLS.get(name) if dispatch else None)
         if surface == 'command':
+            receipt = measured_command.latest(raw, pid)
+            need(receipt == measured_command.latest(current, pid) == record['command_geometry'],
+                 'Command geometry receipt mismatch')
+            measured_command.checked(receipt, record['bars'], action['physical'] if dispatch else None,
+                                     name if dispatch else None)
             need(guard.verify(path) == record['command_match'], 'Command image proof mismatch')
         else:
-            need(record['command_match'] is None, 'Unexpected command proof')
+            need(record['command_match'] is None and record['command_geometry'] is None, 'Unexpected command proof')
     for i, name in enumerate(contract.ACTIONS):
         pid = original if i < 6 else cold
         path = root / (name + '-active-action.json')
@@ -213,12 +233,19 @@ def replay(root, admitted, ref, guard, legacy, *, require_metrics=False):
         elif BEFORE[name] == 'hud':
             need(phase.latest(current, pid) == phase.latest(previous, pid), 'HUD dispatch geometry mismatch')
         if BEFORE[name] == 'command':
-            sample(name, 'confirm', pid, action, row['confirm'], 'command')
-            need(row['confirm']['bars'] == row['before']['bars'], 'Wrong command confirmation geometry')
+            receipt = measured_command.latest(current, pid)
+            need(receipt == row['before']['command_geometry'], 'Command dispatch geometry mismatch')
+            measured_command.checked(receipt, row['before']['bars'], action['physical'], name)
+            sample(name, 'confirm', pid, action, row['confirm'], 'command', True)
+            need(row['confirm']['bars'] == row['before']['bars'] and
+                 row['confirm']['command_geometry'] == receipt, 'Wrong command confirmation geometry')
         else:
             need(row['confirm'] is None, 'Unexpected command confirmation')
         sample(name, 'after', pid, action, row['after'], AFTER[name])
         need(row['after']['bars'] == row['before']['bars'], 'Navigation changed across action')
+        if name == 'menu_after_first':
+            need(row['after']['command_geometry']['count'] > measured_command.count(current, pid),
+                 'No fresh command receipt after opening')
         if name in ('menu_after_first', 'resume'):
             need(row['before']['sha256'] != row['after']['sha256'], 'No navigation change')
     action = back.action_record('end_after_first', ref['points']['end_after_first'], original, False)
