@@ -1,0 +1,195 @@
+name: TARVOKA recovered A04 M08 and unified audio native regression
+on:
+  push:
+    branches: ['qa/sfx-scene-lifecycle-recovery-20261215']
+    paths: ['qa/sfx-recovery-full-launch.json']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: tarvoka-sfx-recovered-native-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 155
+    env:
+      LIBGL_ALWAYS_SOFTWARE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require successful exact focused scene lifecycle evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Only explicit launch metadata and these QA controls may differ
+          # from the exact source used in the focused recovery.
+          git merge-base --is-ancestor de536492e7fe073f1568b8cc13bfec5853cecf6e HEAD
+          git diff --exit-code de536492e7fe073f1568b8cc13bfec5853cecf6e -- . \
+            ':(exclude).github/workflows/sfx-scene-lifecycle-recovery.yml' \
+            ':(exclude).github/workflows/sfx-recovery-full-native.yml' \
+            ':(exclude)tools/qa/verify_scene_lifecycle_gate.py' \
+            ':(exclude)qa/sfx-recovery-full-launch.json'
+          test "$(git hash-object tools/qa/verify_scene_lifecycle_gate.py)" = 5ac234882b6d886bbd567cacf6eb92cdbb95aa18
+          mkdir -p evidence
+          p=qa/sfx-recovery-full-launch.json
+          id=$(python3 -c 'import json,sys; x=json.load(open(sys.argv[1])); assert x["status"]=="ready" and x["focused_run_id"]==49457645277; i=x["focused_artifact"]["id"]; assert type(i) is int and i>0; print(i)' "$p")
+          gh api repos/edwinrodri12/Tarvoka/actions/runs/49457645277 > evidence/focused-run.json
+          gh api "repos/edwinrodri12/Tarvoka/actions/artifacts/$id" > evidence/focused-artifact.json
+          gh api "repos/edwinrodri12/Tarvoka/actions/artifacts/$id/zip" > evidence/focused-lifecycle.zip
+          python3 tools/qa/verify_scene_lifecycle_gate.py "$p" evidence/focused-run.json evidence/focused-artifact.json evidence/focused-lifecycle.zip . evidence/focused-lifecycle-replay.json
+      - name: Exact source, preserved art and strict Web workflow preflight
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          git rev-parse HEAD > evidence/source-commit.txt
+          test "$(cat evidence/source-commit.txt)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor 38d3fd54b4ca2d6e297fae5eee78ea797f7a7174 HEAD
+          git diff --exit-code debfdd85556b605f05e8ede92ef83d8e881b6b2f -- scripts/ui/A04CombatDroneV1.gd scripts/ui/A04InspectionPlaybackV1.gd tests/test_a04*.gd
+          git diff --exit-code 135c3c64c0ebbe2eb23ae12ec701fbb036c66882 -- scripts/ui/M08SurfaceDroneV1.gd scripts/ui/M08StudioFrameV1.gd tests/test_m08*.gd
+          git diff --exit-code b30e03c0fb6d9a85ef1bc30c33ca6fc166f22743 -- scripts/audio/SfxBankV1.gd scripts/audio/SfxProfilesV1.gd docs/sfx_pcm_v32_reference.json assets/audio/v1
+          test "$(git hash-object scripts/audio/SfxMixerV1.gd)" = be0c19496bcec99f39772e3eaa792b226c65fde7
+          git ls-files -z -- '*.gd' '*.tscn' 'project.godot' 'assets/audio/v1/*' 'docs/sfx_pcm_v32_reference.json' 'tools/*.py' 'tools/*.cjs' 'tools/*.sh' '.github/workflows/sfx-m08-staged-native.yml' '.github/workflows/tarvoka-3d-pages.yml' '.github/workflows/sfx-scene-lifecycle-recovery.yml' '.github/workflows/sfx-recovery-full-native.yml' 'tools/qa/verify_scene_lifecycle_gate.py' 'qa/sfx-recovery-full-launch.json' | xargs -0 sha256sum > evidence/source.sha256
+          python3 -m pip install --disable-pip-version-check PyYAML==6.0.2
+          python3 tools/qa/validate_audio_pages_yaml.py | tee evidence/pages-yaml.log
+          bash -n tools/shared_audio_pages_gate.sh
+          bash -n tools/m06_webgl_gate.sh
+          node tools/test_m08_production_menu.cjs | tee evidence/m08-menu.log
+          node --check tools/test_sfx_reconciliation_boundaries.cjs
+          node tools/test_sfx_reconciliation_boundaries.cjs | tee evidence/reconciliation-boundaries.log
+          test "$(grep -c '^PASS shared conflict mutation rejected ' evidence/reconciliation-boundaries.log)" = 12
+          # Every current SFX regression must be present exactly once.
+          awk '/^          native test_/ {print $2}' .github/workflows/sfx-recovery-full-native.yml | sort > evidence/planned-suites.txt
+          test "$(wc -l < evidence/planned-suites.txt)" = 32
+          test "$(sort -u evidence/planned-suites.txt | wc -l)" = 32
+          git ls-files 'tests/test_sfx_*.gd' | sed -e 's|^tests/||' -e 's|\.gd$||' | sort > evidence/sfx-suite-inventory.txt
+          test "$(wc -l < evidence/sfx-suite-inventory.txt)" = 23
+          comm -23 evidence/sfx-suite-inventory.txt evidence/planned-suites.txt > evidence/missing-suites.txt
+          test ! -s evidence/missing-suites.txt
+          while IFS= read -r suite; do test -f "tests/$suite.gd"; done < evidence/planned-suites.txt
+          python3 tools/test_native_audio_pcm.py
+          python3 tools/test_godot43_abi_parity.py
+          for script in tools/{check_m02_studio,check_m02_studio_pause,check_m06_studio,naval_pause_audio}.cjs; do
+            node --check "$script"
+            node "$script" --self-test 2>&1 | tee "evidence/$(basename "$script").log"
+          done
+      - name: Install and prepare one exact Godot 4.3 project
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          G=/tmp/Godot_v4.3-stable_linux.x86_64
+          chmod +x "$G"
+          command -v xvfb-run
+          export XDG_DATA_HOME="$RUNNER_TEMP/staged-prepare"
+          mkdir -p "$XDG_DATA_HOME"
+          timeout 240s "$G" --headless --path . --editor --import --quit 2>&1 | tee evidence/import.log
+          timeout 180s "$G" --headless --path . --script res://tools/bake_sfx_bank.gd 2>&1 | tee evidence/bake.log
+          grep -F 'PASS SFX baked resources: 67 cues, 18 loops, 3352912 PCM bytes' evidence/bake.log
+          timeout 120s "$G" --headless --path . --script res://tools/export_unit_atlas.gd 2>&1 | tee evidence/atlas.log
+          timeout 240s "$G" --headless --path . --editor --import --quit 2>&1 | tee evidence/atlas-import.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Import failed' evidence/{import,bake,atlas,atlas-import}.log; then exit 1; fi
+          sha256sum -c evidence/source.sha256
+      - name: Native combined candidate and all existing audio regressions
+        run: |
+          set -euo pipefail
+          G=/tmp/Godot_v4.3-stable_linux.x86_64
+          failed=0
+          native() {
+            local test="$1" pattern="$2" mode="$3" project="${4:-.}"
+            export XDG_DATA_HOME="$RUNNER_TEMP/staged-$test"
+            mkdir -p "$XDG_DATA_HOME"
+            local rc=0
+            if [ "$mode" = headless ]; then
+              timeout 180s "$G" --headless --path "$project" --script "res://tests/$test.gd" 2>&1 | tee "evidence/$test.log" || rc=$?
+            else
+              timeout 240s xvfb-run -a -s '-screen 0 1280x960x24' "$G" --rendering-method gl_compatibility --audio-driver Dummy --resolution 1280x720 --path "$project" --script "res://tests/$test.gd" 2>&1 | tee "evidence/$test.log" || rc=$?
+            fi
+            if [ "$rc" -ne 0 ] || ! grep -E "$pattern" "evidence/$test.log" || grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed|ObjectDB instances leaked|resources still in use' "evidence/$test.log"; then
+              echo "FAIL $test ($rc)" | tee -a evidence/suite-summary.txt
+              failed=1
+            else
+              echo "PASS $test" | tee -a evidence/suite-summary.txt
+            fi
+          }
+          native test_sfx_baked_bank 'SFX baked bank: 67 cues, 18 loops, 3352912 PCM bytes, failures=0' headless
+          native test_sfx_unified_actual_main 'Unified actual Main: checks=47 failures=0' headless
+          native test_sfx_populated_save_state 'Populated audio state: checks=45 failures=0 populated=7' headless
+          export TARVOKA_EXPECT_LEGACY_BUS_ORDER=0
+          export TARVOKA_MASTER_BUS_RECEIPT="$GITHUB_WORKSPACE/evidence/master-gain.json"
+          native test_sfx_master_bus_order 'Master bus order: legacy=false checks=[1-9][0-9]* failures=0' display
+          native test_m08_studio_controls_v1 'PASS M08 studio controls:' display
+          native test_sfx_m08_preview 'M08 preview SFX: checks=[1-9][0-9]* failures=0' display
+          native test_m08_confirmed_motion_v1 'PASS M08 confirmed motion:' display
+          native test_m08_live_map_v1 'PASS M08 live map:' display
+          native test_sfx_m08_tactical_move 'M08 tactical SFX: checks=[1-9][0-9]* failures=0' display
+          native test_sfx_m08_native_hit_wreck 'M08 native hit/wreck: checks=[1-9][0-9]* failures=0' display
+          native test_a04_combat_drone_v1 'PASS A04 NATIVE V1:' display
+          native test_a04_inspection_playback_v1 'PASS A04 INSPECTION PLAYBACK:' display
+          native test_a04_confirmed_actions 'PASS A04 CONFIRMED PUBLIC ACTIONS AND LIVE MAP' display
+          native test_a04_shared_studio_tactical 'PASS A04 SHARED STUDIO AND TACTICAL FACTORY' display
+          native test_sfx_a04_studio 'A04 native Studio SFX: checks=[1-9][0-9]* failures=0' display
+          native test_sfx_a04_tactical 'A04 tactical SFX: checks=[1-9][0-9]* failures=0' display
+          native test_sfx_m02_tactical 'M02 SFX tactical: failures=0' display
+          native test_sfx_m06_tactical 'M06 native SFX: checks=[1-9][0-9]* failures=0' display
+          native test_sfx_m06_mixed_live 'PASS MIXED NAVAL AUDIO:' display
+          native test_sfx_foundation_v1 'SFX bank: .*failures=0' headless
+          native test_sfx_native_controls 'SFX native controls: failures=0' headless
+          native test_display_preferences 'PASS persistent audio preferences:' headless
+          grep -F 'PASS persistent display preferences:' evidence/test_display_preferences.log || failed=1
+          native test_bastion_v8_audio 'PASS P06 V8 AUDIO:' display
+          native test_sfx_a08_payload 'A08 SFX payload: failures=0' display
+          native test_sfx_live_battle 'SFX live battle: failures=0' display
+          native test_sfx_m02_studio 'M02 SFX Studio: failures=0' display
+          native test_sfx_native_wrecks 'SFX native wrecks: failures=0' display
+          native test_sfx_naval_studio_pause 'Naval Studio pause SFX: checks=[1-9][0-9]* failures=0' display
+          native test_sfx_service_studio 'SFX service Studio: failures=0' display
+          native test_sfx_shared_naval_studio 'SFX shared naval Studio: failures=0' display
+          # Keep isolated core/headroom evidence separate from the actual game.
+          # Same pinned Godot binary, copied byte-identical production modules.
+          P="$RUNNER_TEMP/reconciled-audio-core"
+          mkdir -p "$P/scripts/audio" "$P/tests" "$P/tools" "$P/receipts"
+          for f in SfxBankV1 SfxProfilesV1 SfxMixerV1 SfxPlayerV1 SfxNativeLeaseV1; do
+            cp "scripts/audio/$f.gd" "$P/scripts/audio/$f.gd"
+            cmp "scripts/audio/$f.gd" "$P/scripts/audio/$f.gd"
+          done
+          for f in test_sfx_isolated_core test_sfx_mix_headroom; do
+            cp "tests/$f.gd" "$P/tests/$f.gd"
+            cmp "tests/$f.gd" "$P/tests/$f.gd"
+          done
+          cp tools/bake_sfx_bank.gd "$P/tools/"
+          cmp tools/bake_sfx_bank.gd "$P/tools/bake_sfx_bank.gd"
+          printf '%s\n' 'config_version=5' '[application]' 'config/name="TARVOKA isolated audio QA"' '[rendering]' 'renderer/rendering_method="gl_compatibility"' > "$P/project.godot"
+          export XDG_DATA_HOME="$RUNNER_TEMP/reconciled-isolated-prepare"
+          mkdir -p "$XDG_DATA_HOME"
+          timeout 60s "$G" --headless --path "$P" --editor --import --quit 2>&1 | tee evidence/isolated-import.log
+          timeout 180s "$G" --headless --path "$P" --script res://tools/bake_sfx_bank.gd 2>&1 | tee evidence/isolated-bake.log
+          grep -F 'PASS SFX baked resources: 67 cues, 18 loops, 3352912 PCM bytes' evidence/isolated-bake.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Import failed' evidence/isolated-{import,bake}.log; then exit 1; fi
+          native test_sfx_isolated_core 'SFX isolated core: 67 cues; failures=0' display "$P"
+          native test_sfx_mix_headroom 'SFX headroom: failures=0' display "$P"
+          python3 tools/audit_sfx_baked_pcm.py --wavs "$P/qa_sfx_wavs" --manifest "$P/assets/generated/sfx_pcm_v32/manifest.json" --reference docs/sfx_pcm_v32_reference.json --output "$P/receipts/pcm-identity.json" || failed=1
+          python3 tools/audit_sfx_mix_headroom.py "$P/receipts" --require-headroom || failed=1
+          mkdir -p evidence/isolated-receipts
+          cp -a "$P/receipts/." evidence/isolated-receipts/
+          sha256sum -c evidence/source.sha256
+          test "$failed" -eq 0
+          test "$(grep -c '^PASS ' evidence/suite-summary.txt)" = 32
+          sed -n 's/^PASS //p' evidence/suite-summary.txt | sort > evidence/executed-suites.txt
+          diff -u evidence/planned-suites.txt evidence/executed-suites.txt
+          echo 'PASS recovered A04 M08 and unified audio native regression: 32 suites'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-recovered-a04-m08-unified-audio-native
+          path: |
+            evidence/
+            build/qa/a04-v1/
+            build/qa/m08-live/
+            build/qa/m06-battle/
+            build/qa/mixed-naval*/
+          if-no-files-found: warn
+          retention-days: 14
