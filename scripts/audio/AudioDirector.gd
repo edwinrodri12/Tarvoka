@@ -470,6 +470,14 @@ func _retire_child(voice: AudioStreamPlayer) -> void:
     if is_instance_valid(voice) and voice.get_parent()==self:
         voice.set_meta(SfxPlayer.RETIRING_META,true)
         _release_stream(voice)
+        # A crossfade cannot advance with a missing player. Settle the
+        # surviving incoming track or retire the outgoing copy immediately.
+        if voice==_outgoing:
+            if _fade_duration>0.0 and _owns_live_voice(music):
+                music.volume_db=_fade_target_db
+            _clear_fade()
+        elif voice==music:
+            _clear_fade()
 
 func _activate_child(voice: AudioStreamPlayer) -> void:
     if is_instance_valid(voice):
@@ -524,4 +532,5 @@ func _exit_tree() -> void:
     _base_position=0.0
     _resume_track=""
     _intro_paused=false
+    _fade_elapsed=0.0
     request_ready()
