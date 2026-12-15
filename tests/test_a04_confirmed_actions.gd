@@ -1,4 +1,5 @@
 extends SceneTree
+const AudioMixer=preload("res://scripts/audio/SfxMixerV1.gd")
 const Art=preload("res://scripts/ui/A04CombatDroneV1.gd")
 const Actions=preload("res://scripts/ui/A04BattleActionsV1.gd")
 const Terrain=preload("res://scripts/ui/BattleTerrain3D.gd")
@@ -402,6 +403,12 @@ func _run()->void:
     _fog_regression()
     _counter_regression()
     await _ai_turn_regression()
+    # Let the native audio server consume stop commands after synchronous owner disposal.
+    # Keep strict exit-leak diagnostics enabled; this is not a diagnostic filter.
+    await process_frame
+    await process_frame
+    await create_timer(0.35,true,false,true).timeout
+    check(AudioMixer.managed_voice_count()==0,"all managed audio voices retired before engine exit")
     if failures==0:
         print("PASS A04 CONFIRMED PUBLIC ACTIONS AND LIVE MAP")
     quit(0 if failures==0 else 1)
