@@ -89,6 +89,21 @@ func _run() -> void:
     assert(state.select_match(M,0))
     assert(not state.can_order())
     var initial := view(0)
+    # Real JSON parsing, not a native integer-only fixture.
+    var wire: Dictionary=JSON.parse_string(JSON.stringify(initial))
+    wire["own_credits"]=1200.0
+    assert(state.accept_view({"id":M},{"ok":true,"view":wire}))
+    var normalized: Dictionary=state.current_view()
+    for key in ["version","revision","active_seat","winner","own_credits"]:
+        assert(typeof(normalized[key])==TYPE_INT)
+    var own: Dictionary=normalized["units"][0]
+    assert(typeof(own["hp"])==TYPE_INT and typeof(own["faction"])==TYPE_INT)
+    assert(typeof(own["pos"][0])==TYPE_INT and typeof(own["pos"][1])==TYPE_INT)
+    assert(own["pos"]==[0,0] and normalized["own_credits"]==1200)
+    var invalid: Dictionary=wire.duplicate(true)
+    invalid["units"][0]["pos"][0]=0.5
+    assert(not state.accept_view({"id":M},{"ok":true,"view":invalid}))
+    assert(state.current_view()==normalized)
     assert(state.accept_view({"id":M},{"ok":true,"view":initial}))
     initial["units"][0]["hp"]=0
     assert(state.current_view()["units"][0]["hp"]==10)
