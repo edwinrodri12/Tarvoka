@@ -137,6 +137,7 @@ func _run() -> void:
     await _check_child_playback_ownership()
     await _check_storm_dispatch_retirement()
     await _check_stream_retirement()
+    await _check_foreign_voice_transfer()
     print("SFX isolated core: %d cues; failures=%d" % [count,failures])
     quit(1 if failures else 0)
 
@@ -711,3 +712,54 @@ func _check_stream_retirement() -> void:
     await create_timer(.35,true,false,true).timeout
     check(not is_instance_valid(audio) and Mixer.managed_voice_count()==0,"stream owner freed without reservations")
     print("SFX stream retirement: explicit stop, reuse, child exit, natural completion")
+
+# A retired private slot is not a license to stop a new owner's audio.
+func _check_foreign_voice_transfer() -> void:
+    var audio:=Player.new()
+    root.add_child(audio)
+    audio.set_process(false)
+    audio.prewarm_enabled=false
+    var foreign:=Node.new()
+    root.add_child(foreign)
+    var handle: Dictionary=audio.play_cue("boat_light",-20.0,-1.0)
+    check(not handle.is_empty(),"transfer starts managed loop")
+    if handle.is_empty():
+        audio.free()
+        foreign.free()
+        return
+    var voice: AudioStreamPlayer=audio._voices[handle["index"]]
+    var weather: AudioStreamPlayer=audio._weather
+    audio.set_weather("rain",true)
+    check(weather.playing,"transfer starts managed weather")
+    audio.remove_child(voice)
+    audio.remove_child(weather)
+    check(voice.stream==null and weather.stream==null and Mixer.managed_voice_count()==0,"original exit releases both streams and reservations")
+    foreign.add_child(voice)
+    foreign.add_child(weather)
+    var clip: AudioStreamWAV=Bank.clip("boat_light")
+    for transferred in [voice,weather]:
+        transferred.bus="Master"
+        transferred.stream=clip
+        transferred.play()
+    check(voice.playing and weather.playing,"foreign owner begins independent playback")
+    audio.stop_cue(handle)
+    audio._advance_voice_lifetimes(0.1)
+    audio.set_weather("snow",true)
+    check(voice.playing and weather.playing and voice.stream==clip and weather.stream==clip,"stale handle, lifetime and climate cannot retire foreign playback")
+    audio.stop_all()
+    check(voice.playing and weather.playing,"original stop_all preserves both transferred players")
+    voice.stop()
+    audio._retire_finished_voice(voice)
+    check(voice.stream==clip,"stale completion cannot release foreign stream")
+    voice.play()
+    audio.free()
+    check(voice.playing and weather.playing and Mixer.managed_voice_count()==0,"original owner deletion preserves foreign playback and reservations")
+    for transferred in [voice,weather]:
+        transferred.stop()
+        transferred.stream=null
+    foreign.queue_free()
+    await process_frame
+    await process_frame
+    await create_timer(.35,true,false,true).timeout
+    check(not is_instance_valid(foreign) and Mixer.managed_voice_count()==0,"foreign fixture clean exit")
+    print("SFX transferred voice isolation: stale handles, weather, completion and owner deletion")
