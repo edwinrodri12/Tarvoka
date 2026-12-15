@@ -45,6 +45,140 @@ function checkWindows(receipts){
     assert(r.sample_count>=8);
   }
 }
+// Every measured window is bound to the read-only native playback state.
+function checkNativeTrace(r){
+  assert.deepEqual(Object.keys(r.nativeWindows),labels,'native window inventory');
+  const n=r.native,w=r.nativeWindows;
+  function valid(s){
+    assert(s&&s.native_viewport===true&&s.role==='ucav'&&s.same_selector===true);
+    assert(typeof s.actor==='string'&&s.actor.length>0);
+    assert([6,8,13].includes(s.lod));
+    assert(Array.isArray(s.pose)&&s.pose.length===6&&s.pose.every(Number.isFinite));
+    const p=s.playback;
+    assert(p&&Number.isSafeInteger(p.playback_id)&&p.playback_id>=0&&Number.isSafeInteger(p.serial)&&p.serial>=0);
+    assert(Number.isFinite(p.progress)&&p.progress>=0&&p.progress<=1&&Number.isSafeInteger(p.resumes)&&p.resumes>=0);
+    assert(!(p.playing&&p.paused));
+  }
+  function still(a,b){
+    assert.equal(a.actor,b.actor);
+    assert.equal(a.lod,b.lod);
+    assert.deepEqual(a.pose,b.pose);
+    assert.deepEqual(a.playback,b.playback);
+  }
+  function quiet(label,expected){
+    const {before,after}=w[label];still(before,after);still(expected,before);
+  }
+  valid(n.initial);
+  assert.equal(n.initial.lod,13);assert.equal(n.initial.playback.damage,0);
+  for(const {before,after} of Object.values(w)){valid(before);valid(after);}
+  const idle=w.idle.before;
+  assert.equal(idle.playback.damage,0);assert.equal(idle.playback.playing,false);
+  assert.equal(idle.playback.paused,false);quiet('idle',idle);
+  let previous=idle;
+  for(const [kind,threshold] of [['move',.18],['attack',.30],['impact',.28]]){
+    const k=n[kind],active=w[kind+'-active'],resume=w[kind+'-resumed'];
+    for(const s of [k.started,k.held,k.resumed,k.completed])valid(s);
+    still(previous,active.before);
+    const id=k.started.playback.playback_id;
+    assert.equal(id,previous.playback.playback_id+1);
+    assert.equal(k.started.playback.action,kind);assert.equal(k.started.playback.playing,true);
+    assert(k.started.playback.progress>=threshold);
+    assert.equal(k.started.playback.last,'start:'+kind);
+    assert.equal(active.after.playback.playback_id,id);
+    assert.equal(active.after.playback.action,kind);
+    assert.equal(active.after.playback.playing,true);
+    assert.equal(active.after.actor,k.started.actor);
+    assert(active.after.playback.progress>=k.started.playback.progress);
+    assert.equal(k.held.playback.playback_id,id);
+    assert.equal(k.held.playback.action,kind);assert.equal(k.held.playback.last,'pause');
+    assert(k.held.playback.progress>=active.after.playback.progress);
+    quiet(kind+'-paused',k.held);
+    let held=k.held;
+    if(kind==='move'){
+      valid(k.lod);valid(k.restored_lod);
+      checkHold(held,k.lod);assert.equal(k.lod.lod,6);assert.notEqual(k.lod.actor,held.actor);
+      quiet('move-lod-paused',k.lod);held=k.lod;
+    }
+    still(held,resume.before);
+    checkResume(held,k.resumed);assert.equal(k.resumed.playback.last,'resume');
+    assert.equal(resume.after.playback.playback_id,id);
+    assert.equal(resume.after.playback.resumes,held.playback.resumes+1);
+    assert.equal(resume.after.actor,held.actor);
+    assert.equal(resume.after.playback.paused,false);
+    checkComplete(k.completed,id);
+    assert.equal(k.completed.playback.last,'complete');
+    quiet(kind+'-complete',k.completed);
+    previous=k.completed;
+    if(kind==='move'){
+      assert.equal(k.restored_lod.lod,13);assert.notEqual(k.restored_lod.actor,k.completed.actor);
+      checkComplete(k.restored_lod,id);assert.deepEqual(k.restored_lod.pose,k.completed.pose);
+      previous=k.restored_lod;
+    }
+  }
+  const wreck=n.wreck,active=w['wreck-active'];
+  valid(wreck.started);valid(wreck.completed);valid(n.repair);
+  still(previous,active.before);
+  assert.equal(wreck.started.playback.playback_id,previous.playback.playback_id+1);
+  assert.equal(wreck.started.playback.action,'wreck');assert.equal(wreck.started.playback.damage,4);
+  assert(wreck.started.playback.progress>=.72);assert.equal(wreck.started.playback.playing,true);
+  assert.equal(active.after.playback.playback_id,wreck.started.playback.playback_id);
+  assert.equal(active.after.playback.damage,4);
+  checkComplete(wreck.completed,wreck.started.playback.playback_id);
+  quiet('wreck-complete',wreck.completed);
+  assert.equal(n.repair.playback.damage,0);assert.equal(n.repair.playback.playing,false);
+  assert.equal(n.repair.playback.playback_id,wreck.completed.playback.playback_id);
+  quiet('repair-idle',n.repair);
+}
+function traceSelfTest(){
+  const copy=x=>JSON.parse(JSON.stringify(x));
+  const snapshot=(id,action,progress,playing,paused,last,serial,resumes=0,lod=13,actor='A',damage=0,completed=0)=>({
+    role:'ucav',same_selector:true,native_viewport:true,lod,actor,pose:[0,0,0,0,0,0],
+    playback:{playback_id:id,action,progress,playing,paused,last,serial,resumes,damage,completed_id:completed}
+  });
+  let previous=snapshot(0,'idle',0,false,false,'damage:0',1),serial=1,id=0;
+  const native={initial:copy(previous)},nativeWindows={idle:{before:copy(previous),after:copy(previous)}};
+  const quiet=(label,s)=>nativeWindows[label]={before:copy(s),after:copy(s)};
+  for(const [kind,threshold] of [['move',.18],['attack',.30],['impact',.28]]){
+    id++;
+    const started=snapshot(id,kind,threshold,true,false,'start:'+kind,++serial,0,13,previous.actor,0,id-1);
+    const after=copy(started);after.playback.progress=threshold+.05;
+    nativeWindows[kind+'-active']={before:copy(previous),after};
+    const held=copy(after);Object.assign(held.playback,{playing:false,paused:true,last:'pause',serial:++serial});
+    quiet(kind+'-paused',held);
+    let from=held,lod=null;
+    if(kind==='move'){lod=copy(held);lod.actor='B';lod.lod=6;lod.playback.last='bind';lod.playback.serial=++serial;quiet('move-lod-paused',lod);from=lod;}
+    const resumed=copy(from);Object.assign(resumed.playback,{playing:true,paused:false,resumes:1,last:'resume',serial:++serial});
+    nativeWindows[kind+'-resumed']={before:copy(from),after:copy(resumed)};
+    const completed=copy(resumed);Object.assign(completed.playback,{playing:false,action:'idle',progress:0,last:'complete',serial:++serial,completed_id:id});
+    quiet(kind+'-complete',completed);native[kind]={started,held,resumed,completed};previous=completed;
+    if(kind==='move'){
+      const restored_lod=copy(completed);restored_lod.lod=13;restored_lod.actor='C';restored_lod.playback.last='bind';restored_lod.playback.serial=++serial;
+      Object.assign(native[kind],{lod,restored_lod});previous=restored_lod;
+    }
+  }
+  id++;
+  const started=snapshot(id,'wreck',.72,true,false,'start:wreck',++serial,0,13,previous.actor,4,id-1);
+  nativeWindows['wreck-active']={before:copy(previous),after:copy(started)};
+  const completed=copy(started);Object.assign(completed.playback,{playing:false,progress:0,completed_id:id,last:'complete',serial:++serial});
+  native.wreck={started,completed};quiet('wreck-complete',completed);
+  const repair=copy(completed);Object.assign(repair.playback,{action:'idle',damage:0,last:'damage:0',serial:++serial});
+  native.repair=repair;quiet('repair-idle',repair);
+  const good={native,nativeWindows};checkNativeTrace(good);
+  const mutations=[
+    r=>r.nativeWindows['move-paused'].after.playback.progress+=.1,
+    r=>r.nativeWindows['move-resumed'].before.actor='wrong',
+    r=>r.native.move.lod.actor=r.native.move.held.actor,
+    r=>r.native.attack.started.playback.last='resume',
+    r=>r.nativeWindows['attack-active'].after.playback.playback_id++,
+    r=>r.native.impact.completed.playback.completed_id--,
+    r=>r.nativeWindows['wreck-active'].after.playback.damage=0,
+    r=>r.nativeWindows['repair-idle'].after.playback.playing=true,
+    r=>delete r.nativeWindows['idle']
+  ];
+  for(const mutate of mutations){const bad=copy(good);mutate(bad);assert.throws(()=>checkNativeTrace(bad));}
+  return mutations.length;
+}
+
 function selfTest(){
   const source='a'.repeat(40),bundle='b'.repeat(64);
   const identity={source_commit:source,bundle_sha256:bundle,files:{'index.pck':bundle},published:false};
@@ -64,7 +198,7 @@ function selfTest(){
     ()=>{const x={...windows};delete x['impact-resumed'];checkWindows(x);}
   ];
   for(const fn of cases)assert.throws(fn);
-  return {positive:5,negative:cases.length,windows:labels.length};
+  return {positive:6,negative:cases.length+traceSelfTest(),windows:labels.length};
 }
 async function main(){
   if(process.argv.includes('--self-test')){console.log('PASS A04 browser audio contract self-test',JSON.stringify(selfTest()));return;}
@@ -91,7 +225,8 @@ async function main(){
   try{
     for(const [width,height] of [[1280,720],[390,844]]){
       const view=width+'x'+height, page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1});
-      const windows={},native={},errors=[];
+      const windows={},native={},nativeWindows={},errors=[];
+      let windowBefore=null;
       page.on('pageerror',e=>errors.push(String(e)));
       await page.addInitScript(Worklet.installStudioWorkletProbe,Worklet.meterSource());
       const receipt=()=>page.evaluate(()=>window.__tarvokaA04Entry||null);
@@ -125,7 +260,7 @@ async function main(){
         }
         throw Error('could not reach '+action);
       }
-      async function begin(){await page.evaluate(()=>window.__tarvokaAudioProbe.begin());}
+      async function begin(){assert.equal(windowBefore,null);windowBefore=await receipt();assert(windowBefore);await page.evaluate(()=>window.__tarvokaAudioProbe.begin());}
       async function end(label){
         assert(!Object.hasOwn(windows,label));
         let raw;const until=Date.now()+12000;
@@ -139,6 +274,7 @@ async function main(){
         fs.writeFileSync(path.join(out,view+'-'+label+'.json'),bytes);
         const result=audible.has(label)?Probe.requireSignal(raw):Probe.requireQuiet(raw,{requireActive:true});
         windows[label]={sha256:sha(bytes),...result};
+        nativeWindows[label]={before:windowBefore,after:await receipt()};windowBefore=null;
       }
       async function quiet(label,settle=250){
         await page.waitForTimeout(settle);await begin();await page.waitForTimeout(320);await end(label);
@@ -168,12 +304,12 @@ async function main(){
           const held=await wait(()=>window.__tarvokaA04Entry?.playback?.paused===true,'native pause');
           assert.equal(held.playback.playback_id,id);assert.equal(held.playback.action,kind);
           await quiet(kind+'-paused');checkHold(held,await receipt());
-          let resumeFrom=held;
+          let resumeFrom=held,lodProof=null;
           if(kind==='move'){
             await click('a04_lod6');
             const lod=await wait(()=>window.__tarvokaA04Entry?.lod===6,'same-phase LOD');
             checkHold(held,lod);assert.notEqual(lod.actor,held.actor);
-            await quiet('move-lod-paused');checkHold(lod,await receipt());resumeFrom=lod;
+            await quiet('move-lod-paused');checkHold(lod,await receipt());resumeFrom=lod;lodProof=lod;
           }
           await begin();await click('a04_'+kind);
           const resumed=await wait(()=>window.__tarvokaA04Entry?.playback?.playing===true,'native resume');
@@ -183,7 +319,8 @@ async function main(){
           await quiet(kind+'-complete');
           native[kind]={started,held,resumed,completed};
           if(kind==='move'){
-            await click('a04_lod13');await wait(()=>window.__tarvokaA04Entry?.lod===13,'restore LOD');
+            await click('a04_lod13');const restored=await wait(()=>window.__tarvokaA04Entry?.lod===13,'restore LOD');
+            Object.assign(native[kind],{lod:lodProof,restored_lod:restored});
           }
         }
         await begin();await click('a04_wreck');
@@ -195,7 +332,7 @@ async function main(){
         await click('damage_0');native.repair=await wait(()=>window.__tarvokaA04Entry?.playback?.damage===0,'repair');
         await quiet('repair-idle');checkWindows(windows);
         assert.deepEqual(errors,[],'browser errors');
-        reports.push({width,height,native,windows,errors});
+        const report={width,height,native,nativeWindows,windows,errors};checkNativeTrace(report);reports.push(report);
       }catch(e){
         await page.screenshot({path:path.join(out,view+'-failure.png')}).catch(()=>{});
         fs.writeFileSync(path.join(out,view+'-failure.json'),JSON.stringify({error:String(e),receipt:await receipt().catch(()=>null),windows,errors},null,2));
@@ -208,4 +345,4 @@ async function main(){
   }finally{await browser.close();}
 }
 if(require.main===module)main().catch(e=>{console.error(e);process.exitCode=1;});
-module.exports={checkIdentity,checkHold,checkResume,checkComplete,checkWindows,selfTest};
+module.exports={checkIdentity,checkHold,checkResume,checkComplete,checkWindows,checkNativeTrace,selfTest};

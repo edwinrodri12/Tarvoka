@@ -65,6 +65,7 @@ function main(){
   const browser=json(p('web','audio','receipt.json'));
   for(const r of browser.reports){
     Browser.checkWindows(r.windows);
+    Browser.checkNativeTrace(r);
     for(const [label,record] of Object.entries(r.windows)){
       const bytes=fs.readFileSync(p('web','audio',r.width+'x'+r.height+'-'+label+'.json'));
       const digest=crypto.createHash('sha256').update(bytes).digest('hex');
