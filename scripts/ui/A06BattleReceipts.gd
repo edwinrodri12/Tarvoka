@@ -4,6 +4,7 @@ class_name TarvokaA06BattleReceipts
 # Presentation bridge for exact, already committed actions. The host owns
 # detailed-AI policy, order confirmation, scene refresh, and selection.
 const Motion=preload("res://scripts/ui/A06BattleMotion.gd")
+const SfxLease=preload("res://scripts/audio/SfxNativeLeaseV1.gd")
 const CombatActions=preload("res://scripts/core/BattleActions.gd")
 const DRIVER:="A06_AccionesBatalla"
 
@@ -202,7 +203,7 @@ static func collect(receipt:Dictionary,scene:Node3D,current:Dictionary,span:floa
                 wrecks.append(wreck)
     return {"after":current,"snapshot":saved["snapshot"],"viewer":saved["viewer"],"observed":saved["observed"],"expected":expected,"wrecks":wrecks}
 
-static func adopt(scene:Node3D,entries:Array,span:float)->int:
+static func adopt(scene:Node3D,entries:Array,span:float,on_wreck:Callable=Callable())->int:
     if entries.is_empty():
         return 0
     var adopted:int=0
@@ -211,13 +212,17 @@ static func adopt(scene:Node3D,entries:Array,span:float)->int:
         var wreck:Variant=entry.get("model")
         if is_instance_valid(wreck) and wreck is Node3D and wreck.get_parent()==null:
             if driver==null or not driver.adopt_wreck(entry):
+                SfxLease.cancel_record(entry)
                 wreck.free()
             else:
                 adopted+=1
+                if on_wreck.is_valid():on_wreck.call(driver,wreck,entry["id"])
+        else:
+            SfxLease.cancel_record(entry)
     entries.clear()
     return adopted
 
-static func play(effects:Dictionary,scene:Node3D,current:Dictionary,span:float)->bool:
+static func play(effects:Dictionary,scene:Node3D,current:Dictionary,span:float,on_move:Callable=Callable(),on_hit:Callable=Callable(),on_wreck:Callable=Callable())->bool:
     var saved:Dictionary=effects.duplicate(false)
     effects.clear()
     if saved.is_empty():
@@ -226,17 +231,21 @@ static func play(effects:Dictionary,scene:Node3D,current:Dictionary,span:float)-
     if not is_instance_valid(scene) or scene.get_meta("viewer",-1)!=saved["viewer"] or not is_same(saved.get("after"),current) or saved.get("snapshot")!=current or not _still_matches(saved["expected"],current):
         adopt(null,entries,span)
         return false
-    var played:bool=adopt(scene,entries,span)>0
+    var played:bool=adopt(scene,entries,span,on_wreck)>0
     var driver:Motion=ensure(scene,span)
     if driver==null:
         return played
     for id in saved["expected"]:
         var item:Dictionary=saved["expected"][id]
         if item.get("move",false):
-            played=driver.play_move(id,item["origin"],item["world"],saved["observed"]) or played
+            var moved:bool=driver.play_move(id,item["origin"],item["world"],saved["observed"])
+            if moved and on_move.is_valid():on_move.call(driver,id)
+            played=moved or played
         elif item["hp"]>0:
             if item.get("loss",0)>0:
-                played=driver.play_hit(id,"explosive" if item["loss"]>=4 else "bullet") or played
+                var hit:bool=driver.play_hit(id,"explosive" if item["loss"]>=4 else "bullet")
+                if hit and on_hit.is_valid():on_hit.call(driver,id)
+                played=hit or played
     return played
 
 static func carry(scene:Node3D,prior:Dictionary,current:Dictionary)->Array[Dictionary]:
@@ -253,6 +262,7 @@ static func carry(scene:Node3D,prior:Dictionary,current:Dictionary)->Array[Dicti
         if prior.get("terrain")==current.get("terrain") and a.get("role")=="transport_heli" and a.get("hp") is int and a["hp"]==0 and a.get("pos")==entry["cell"] and a.get("faction") in [0,1] and a.get("faction")==entry.get("defeated_faction") and _matches(b,{"faction":a["faction"]},0,entry["cell"]):
             kept.append(entry)
         else:
+            SfxLease.cancel_record(entry)
             var wreck:Variant=entry.get("model")
             if is_instance_valid(wreck) and wreck is Node3D and wreck.get_parent()==null:
                 wreck.free()

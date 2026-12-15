@@ -569,7 +569,7 @@ func _play_m04_effects(effects:Dictionary)->void:
     for entry in effects.get("retired",[]):
         if entry.get("cell")==_selected_cell:
             retired_ids.append(str(entry.get("id","")))
-    FrigateReceipts.play(effects,_scene,_current_state(),Terrain.CELL)
+    FrigateReceipts.play(effects,_scene,_current_state(),Terrain.CELL,_bind_m04_move_audio,_bind_m04_hit_audio,_bind_m04_wreck_audio)
     if is_instance_valid(_scene) and is_instance_valid(_cursor):
         for id in retired_ids:
             if _scene.get_node_or_null("EfectoHundimientoM04_"+id)!=null:
@@ -603,7 +603,7 @@ func _play_a06_effects(effects:Dictionary)->void:
     var ids:Array[String]=[]
     for entry in effects.get("wrecks",[]):
         if entry.get("cell")==_selected_cell:ids.append(str(entry.get("id","")))
-    TransportReceipts.play(effects,_scene,_current_state(),Terrain.CELL)
+    TransportReceipts.play(effects,_scene,_current_state(),Terrain.CELL,_bind_a06_move_audio,_bind_a06_hit_audio,_bind_a06_wreck_audio)
     if is_instance_valid(_scene) and is_instance_valid(_cursor):
         for id in ids:
             if _scene.has_node("EfectoCaidaA06_"+id):
@@ -1126,6 +1126,29 @@ func engineer_index_receipt() -> Dictionary:
 func _exit_tree() -> void:
     _release_live_sfx()
     _engineer_index.close()
+
+func _bind_confirmed_move_audio(driver:Node,id:String,role:String)->void:
+    if not is_instance_valid(driver) or not driver.has_method("bind_confirmed_move_sfx") or not is_instance_valid(_live_board) or not _live_board.has_method("claim_native_sfx"):return
+    var audio:Node=_live_board.call("claim_native_sfx",self,id,"move",role) as Node
+    if is_instance_valid(audio):driver.call("bind_confirmed_move_sfx",id,audio,self)
+
+func _bind_m04_move_audio(driver:Node,id:String)->void:
+    _bind_confirmed_move_audio(driver,id,"frigate")
+
+func _bind_m04_hit_audio(driver:Node,id:String)->void:
+    _claim_target_audio(driver,id,"frigate")
+
+func _bind_m04_wreck_audio(driver:Node,model:Node3D,id:String)->void:
+    _claim_wreck_audio(driver,model,id,"frigate")
+
+func _bind_a06_move_audio(driver:Node,id:String)->void:
+    _bind_confirmed_move_audio(driver,id,"transport_heli")
+
+func _bind_a06_hit_audio(driver:Node,id:String)->void:
+    _claim_target_audio(driver,id,"transport_heli")
+
+func _bind_a06_wreck_audio(driver:Node,model:Node3D,id:String)->void:
+    _claim_wreck_audio(driver,model,id,"transport_heli")
 
 func _release_live_sfx() -> void:
     if is_instance_valid(_live_board) and _live_board.has_method("release_sfx_3d_owner"):

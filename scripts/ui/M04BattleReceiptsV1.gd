@@ -4,6 +4,7 @@ class_name TarvokaM04BattleReceiptsV1
 # Read-only bridge for committed orders. No pathfinding, damage calculation,
 # unit creation or authoritative mutation. Only public M04 actors are played.
 const Motion=preload("res://scripts/ui/M04BattleMotionV1.gd")
+const SfxLease=preload("res://scripts/audio/SfxNativeLeaseV1.gd")
 const Combat=preload("res://scripts/core/BattleActions.gd")
 const DRIVER:="M04_AccionesBatalla"
 
@@ -172,12 +173,13 @@ static func collect(receipt:Dictionary,before:Node3D,current:Dictionary,span:flo
 
 static func _dispose(entries:Array)->void:
     for e in entries:
+        SfxLease.cancel_record(e)
         var model:Variant=e.get("model")
         if is_instance_valid(model) and model is Node3D and model.get_parent()==null:
             model.free()
     entries.clear()
 
-static func play(effects:Dictionary,scene:Node3D,current:Dictionary,span:float)->bool:
+static func play(effects:Dictionary,scene:Node3D,current:Dictionary,span:float,on_move:Callable=Callable(),on_hit:Callable=Callable(),on_wreck:Callable=Callable())->bool:
     var saved:Dictionary=effects.duplicate(false)
     effects.clear()
     if saved.is_empty():
@@ -194,10 +196,9 @@ static func play(effects:Dictionary,scene:Node3D,current:Dictionary,span:float)-
     for e in entries:
         if driver.adopt_retired(e):
             played=true
+            if on_wreck.is_valid():on_wreck.call(driver,e["model"],e["id"])
         else:
-            var model:Variant=e.get("model")
-            if is_instance_valid(model) and model is Node3D and model.get_parent()==null:
-                model.free()
+            _dispose([e])
     entries.clear()
     for id in saved["expected"]:
         var item:Dictionary=saved["expected"][id]
@@ -207,10 +208,14 @@ static func play(effects:Dictionary,scene:Node3D,current:Dictionary,span:float)-
             if model==null or model.get_meta("cell")!=item["cell"] or model.get_meta("faction")!=item["faction"] or model.get_meta("m04_damage")!=Motion.damage_stage(hp):
                 continue
         if item["kind"]=="move":
-            played=driver.play_move(id,item["origin"],item["world"],saved["observed"]) or played
+            var moved:bool=driver.play_move(id,item["origin"],item["world"],saved["observed"])
+            if moved and on_move.is_valid():on_move.call(driver,id)
+            played=moved or played
         elif item["kind"]=="hit":
             if item.get("loss",0)>0:
-                played=driver.play_hit(id,int(item["loss"])>=4) or played
+                var hit:bool=driver.play_hit(id,int(item["loss"])>=4)
+                if hit and on_hit.is_valid():on_hit.call(driver,id)
+                played=hit or played
             if item.get("fires",false):
                 played=driver.play_fire(id) or played
     return played
