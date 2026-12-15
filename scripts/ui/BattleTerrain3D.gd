@@ -1900,18 +1900,9 @@ static func _make_sites(parent: Node3D,state: Dictionary,
             color = Color("#6099db")
         elif owner == 1:
             color = Color("#dc6c65")
-        var mesh: PrimitiveMesh
-        if site["kind"] == "relay":
-            var tower := CylinderMesh.new()
-            tower.top_radius = 0.15
-            tower.bottom_radius = 0.28
-            tower.height = 1.45
-            tower.radial_segments = 6
-            mesh = tower
-        else:
-            var factory := BoxMesh.new()
-            factory.size = Vector3(1.15,0.72,0.90)
-            mesh = factory
+        # Unknown producer fallback only. Every relay above uses native art.
+        var mesh:=BoxMesh.new()
+        mesh.size=Vector3(1.15,0.72,0.90)
         var material := StandardMaterial3D.new()
         material.albedo_color = color
         mesh.material = material
@@ -1919,12 +1910,12 @@ static func _make_sites(parent: Node3D,state: Dictionary,
         marker.name = "Instalacion3D_%s_%d_%d" % [
             str(site["kind"]),cell.x,cell.y]
         marker.mesh = mesh
-        var lift: float = 0.73 if site["kind"]=="relay" else 0.37
+        var lift: float = 0.37
         marker.position = world_at(cell)+Vector3(0,height_at(cells,cell)+lift,0)
         marker.set_meta("owner_public",owner)
         marker.set_meta("kind",site["kind"])
         marker.set_meta("battle_cell",cell)
-        marker.set_meta("tarvoka_missing_site_model",str(site["kind"])!="relay")
+        marker.set_meta("tarvoka_missing_site_model",true)
         parent.add_child(marker)
         drawn += 1
     return drawn

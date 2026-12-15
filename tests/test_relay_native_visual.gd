@@ -37,7 +37,7 @@ func _run()->void:
         var row:Array=[]
         for x in range(10):row.append("plain")
         map.append(row)
-    var fixture:Dictionary=Session.start([Roles.make_unit("friendly",0,Vector2i(1,1),"line"),Roles.make_unit("rival",1,Vector2i(8,6),"line")],map,0,false,false,true,true)
+    var fixture:Dictionary=Session.start([Roles.make_unit("friendly",0,Vector2i(1,1),"line"),Roles.make_unit("rival",1,Vector2i(8,6),"line")],map,0,false,true,false,false)
     fixture["control"]=Relay.create(map)
     var cell:Vector2i=fixture["control"]["nodes"][0]["pos"]
     var other:Vector2i=fixture["control"]["nodes"][1]["pos"]
