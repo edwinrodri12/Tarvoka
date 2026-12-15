@@ -429,12 +429,14 @@ func show_result(won: bool, final_epilogue: bool=false) -> bool:
     _base_position=0.0
     return true
 
-func clear_result() -> bool:
+func clear_result(immediate: bool=false) -> bool:
     if not _music_ready():
         return false
     if _terminal.is_empty():
         return true
-    if not _switch(base_track,_base_category,true):
+    # A replaced match cannot carry its previous fanfare as an outgoing
+    # voice into the new result. Ordinary retry still crossfades.
+    if not _switch(base_track,_base_category,true,0.0,0.0 if immediate else 0.55):
         return false
     _terminal=""
     _after_result=""

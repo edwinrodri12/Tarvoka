@@ -11,6 +11,7 @@ var board: Node
 var layout: Control
 var host_scene: Node
 var _context_queued: bool=false
+var _battle_session_pending: bool=false
 # The visibility signal is synchronous, but score routing is deferred.
 # Keep the current presentation's intent across coalesced navigation.
 var _intro_restart_pending: bool=false
@@ -48,6 +49,8 @@ func _attach() -> void:
         story.connect("prologue_visibility_changed",_on_prologue_visibility)
         story.connect("prologue_pause_changed",_on_prologue_pause)
         story.connect("prologue_replay_requested",_on_prologue_replay)
+    if host.has_signal("battle_session_replaced"):
+        host.connect("battle_session_replaced",_on_battle_session_replaced)
     board.connect("tactical_action_committed",_on_action)
     board.connect("tactical_phase_completed",_on_phase)
     _queue_context()
@@ -81,6 +84,10 @@ func _on_prologue_replay() -> void:
     if not _intro_restart_pending and SfxPlayer.tree_accepts_audio(director) and director.replay_intro():
         return
     _intro_restart_pending=true
+    _queue_context()
+
+func _on_battle_session_replaced() -> void:
+    _battle_session_pending=true
     _queue_context()
 
 func _queue_context() -> void:
@@ -125,8 +132,15 @@ func _sync_context() -> void:
         return
     var state: Dictionary=board.get("state")
     var winner: int=int(state.get("winner",-1))
-    if winner==-1 or director.context!="battle":
-        director.set_track(battle_track(state,bool(board.get("ai_enabled"))),"battle")
+    var id: String=battle_track(state,bool(board.get("ai_enabled")))
+    if _battle_session_pending:
+        # Even a terminal save with the same faction/result is a new
+        # presentation session. Retire its old fanfare before re-presenting.
+        if not director.set_track(id,"battle") or not director.clear_result(true):
+            return
+        _battle_session_pending=false
+    elif winner==-1 or director.context!="battle":
+        director.set_track(id,"battle")
     if winner in [0,1] and _visible("results_panel"):
         var viewer: int=int(host_scene.call("_results_viewer"))
         director.show_result(winner==viewer)
