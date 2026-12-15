@@ -1,0 +1,87 @@
+name: TARVOKA approved music V3
+on:
+  push:
+    branches: ['audio/approved-standarte-v3-20261214']
+    paths:
+      - 'tools/music/compose_v3.py.gz'
+      - 'tools/music/verify_v3.py'
+      - '.github/workflows/music-approved-v3.yml'
+      - 'scripts/audio/AudioDirector.gd'
+      - 'tests/test_audio_foundation_v1.gd'
+permissions:
+  contents: write
+concurrency:
+  group: approved-music-v3
+  cancel-in-progress: false
+jobs:
+  render-and-test:
+    if: github.ref == 'refs/heads/audio/approved-standarte-v3-20261214'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.5'
+      - name: Restore exact approved composer and render
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          gzip -dc tools/music/compose_v3.py.gz > tools/music/compose_v3.py
+          echo '779cd812cfdc42e206aa607ef467cf32948be8b29879f09d72ea4222d832cc98  tools/music/compose_v3.py' | sha256sum -c -
+          python -m pip install numpy==2.3.5 scipy==1.17.0
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg
+          out=build/qa/music-v3
+          mkdir -p "$out" assets/audio/music
+          python tools/music/compose_v3.py "$out/estandarte_de_acero_v3.wav"
+          python tools/music/compose_v3.py "$out/estandarte_de_acero_v3_battle.wav" --loop
+          for name in estandarte_de_acero_v3 estandarte_de_acero_v3_battle; do
+            ffmpeg -nostdin -y -loglevel error -i "$out/$name.wav" -c:a libvorbis -q:a 6 "assets/audio/music/$name.ogg"
+          done
+          python tools/music/verify_v3.py
+          cp "$out/receipt.json" assets/audio/music/estandarte_v3_receipt.json
+      - name: Verify original assets and import Godot 4.3
+        run: |
+          set -euo pipefail
+          node tools/generate_audio_v1.cjs --verify > build/qa/music-v3/legacy.json
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/music-godot.zip
+          unzip -q /tmp/music-godot.zip -d /tmp
+          profile="$(mktemp -d)"
+          trap 'rm -rf -- "$profile"' EXIT
+          export HOME="$profile/home" XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$profile/config" XDG_CACHE_HOME="$profile/cache" XDG_STATE_HOME="$profile/state"
+          mkdir -p "$HOME" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_STATE_HOME"
+          engine=/tmp/Godot_v4.3-stable_linux.x86_64
+          out=build/qa/music-v3
+          timeout 180s "$engine" --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          timeout 180s "$engine" --headless --audio-driver Dummy --path . --script res://tests/test_campaign_audio_v2.gd 2>&1 | tee "$out/campaign.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/campaign.log"; then exit 1; fi
+          grep -F 'PASS CAMPAIGN AUDIO V2:' "$out/campaign.log"
+          rm -f "$XDG_DATA_HOME/godot/app_userdata/TARVOKA/tarvoka_audio_v1.cfg"
+          timeout 180s "$engine" --headless --audio-driver Dummy --path . --script res://tests/test_audio_foundation_v1.gd 2>&1 | tee "$out/main.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "$out/main.log"; then exit 1; fi
+          grep -F 'PASS AUDIO V1:' "$out/main.log"
+      - name: Preserve validated audio on isolated branch
+        run: |
+          set -euo pipefail
+          branch='audio/approved-standarte-v3-20261214'
+          test "$(git ls-remote origin "refs/heads/$branch" | cut -f1)" = "$GITHUB_SHA"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- tools/music/compose_v3.py assets/audio/music/estandarte_de_acero_v3.ogg assets/audio/music/estandarte_de_acero_v3_battle.ogg assets/audio/music/estandarte_v3_receipt.json
+          git diff --cached --quiet || git commit -m "Preserve rendered and native-tested approved Estandarte V3"
+          git push origin "HEAD:refs/heads/$branch"
+          git rev-parse HEAD > build/qa/music-v3/published_commit.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-approved-music-v3-evidence
+          path: |
+            build/qa/music-v3/*.json
+            build/qa/music-v3/*.log
+            build/qa/music-v3/published_commit.txt
+            assets/audio/music/*.ogg
+          retention-days: 30
