@@ -3686,6 +3686,7 @@ static func set_destroyer_damage(root: Node3D, stage: int, progress: float = 0.0
     var wake: Node3D = root.get_node("EstelaEspuma") as Node3D
     wake.visible = d < 3
     root.set_meta("destroyer_damage_stage",d)
+    root.set_meta("destroyer_sink_phase",t if d==4 else 0.0)
     return true
 
 # Periodic cosmetic motion: deterministic from rest, never affects combat.
