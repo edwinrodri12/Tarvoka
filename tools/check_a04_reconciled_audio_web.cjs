@@ -10,6 +10,47 @@ const labels=['idle','move-active','move-paused','move-lod-paused','move-resumed
   'attack-active','attack-paused','attack-resumed','attack-complete',
   'impact-active','impact-paused','impact-resumed','impact-complete','wreck-active','wreck-complete','repair-idle'];
 const audible=new Set(['move-active','move-resumed','attack-active','impact-active','wreck-active']);
+// These callbacks are serialized by Playwright into the real browser.
+// The Worklet probe is asynchronous; never return a nested Promise as data.
+async function beginNativeWindow(scope=window){
+  await scope.__tarvokaAudioProbe.begin();
+  return scope.__tarvokaA04Entry;
+}
+async function readNativeWindow(scope=window){
+  const beforeRead=scope.__tarvokaA04Entry;
+  const raw=await scope.__tarvokaAudioProbe.report();
+  const after=scope.__tarvokaA04Entry;
+  return {raw,beforeRead,after};
+}
+async function observationSelfTest(){
+  let releaseBegin,releaseRead;
+  const start={actor:'A',playback:{playback_id:1,progress:.2}};
+  const middle={actor:'A',playback:{playback_id:1,progress:.3}};
+  const end={actor:'A',playback:{playback_id:1,progress:.4}};
+  const raw={mode:'worklet',samples:Array.from({length:8},(_,i)=>({ms:i*20}))};
+  const scope={__tarvokaA04Entry:start,__tarvokaAudioProbe:{
+    begin:()=>new Promise(resolve=>{releaseBegin=resolve;}),
+    report:()=>new Promise(resolve=>{releaseRead=resolve;})
+  }};
+  let beginDone=false;
+  const begun=beginNativeWindow(scope).then(x=>{beginDone=true;return x;});
+  await Promise.resolve();assert.equal(beginDone,false,'begin must await worklet readiness');
+  scope.__tarvokaA04Entry=middle;releaseBegin();
+  assert.deepEqual(await begun,middle);
+  let readDone=false;
+  const reading=readNativeWindow(scope).then(x=>{readDone=true;return x;});
+  await Promise.resolve();assert.equal(readDone,false,'report must await audio-thread response');
+  scope.__tarvokaA04Entry=end;releaseRead(raw);
+  const result=await reading;
+  assert.deepEqual(result,{raw,beforeRead:middle,after:end});
+  assert(captureReady(result.raw));
+  for(const method of ['begin','report']){
+    const bad={...scope,__tarvokaAudioProbe:{...scope.__tarvokaAudioProbe,[method]:async()=>{throw Error('worklet rejected '+method);}}};
+    await assert.rejects(method==='begin'?beginNativeWindow(bad):readNativeWindow(bad),new RegExp('worklet rejected '+method));
+  }
+  return {positive:2,negative:2};
+}
+
 function captureReady(raw){
   return !!raw&&Array.isArray(raw.samples)&&raw.samples.length>=8&&
     raw.samples.at(-1).ms-raw.samples[0].ms>=100;
@@ -229,7 +270,7 @@ function selfTest(){
   return {positive:8,negative:cases.length+traceSelfTest()+pauseMutations.length+invalidCapture.length,windows:labels.length};
 }
 async function main(){
-  if(process.argv.includes('--self-test')){console.log('PASS A04 browser audio contract self-test',JSON.stringify(selfTest()));return;}
+  if(process.argv.includes('--self-test')){console.log('PASS A04 browser audio contract self-test',JSON.stringify({...selfTest(),async_observation:await observationSelfTest()}));return;}
   const {chromium}=require(path.join(process.cwd(),'node_modules/playwright-core'));
   const Worklet=require(path.join(process.cwd(),'tools/studio_sfx_web_worklet.cjs'));
   const Probe=require(path.join(process.cwd(),'tools/studio_sfx_web_probe.cjs'));
@@ -296,11 +337,7 @@ async function main(){
       }
       async function begin(){
         assert.equal(windowBefore,null);
-        windowBefore=await page.evaluate(()=>{
-          const before=window.__tarvokaA04Entry;
-          window.__tarvokaAudioProbe.begin();
-          return before;
-        });
+        windowBefore=await page.evaluate(beginNativeWindow);
         assert(windowBefore);
       }
       async function captureWindow(waitForSamples=true){
@@ -308,11 +345,9 @@ async function main(){
         const until=Date.now()+12000;
         let observed;
         do{
-          // Read the real destination and native snapshot in one browser turn.
-          observed=await page.evaluate(()=>({
-            raw:window.__tarvokaAudioProbe.report(),
-            after:window.__tarvokaA04Entry
-          }));
+          // Bracket the asynchronous audio-thread response with native receipts.
+          // This is not an atomic sample/animation clock.
+          observed=await page.evaluate(readNativeWindow);
           const raw=observed.raw;
           if(!waitForSamples||raw.errors.length||raw.overflow||captureReady(raw))break;
           await page.waitForTimeout(120);
@@ -328,7 +363,7 @@ async function main(){
         assert(captureReady(raw),'insufficient bounded audio window '+label);
         const result=audible.has(label)?Probe.requireSignal(raw):Probe.requireQuiet(raw,{requireActive:true});
         windows[label]={sha256:sha(bytes),...result};
-        nativeWindows[label]={before:windowBefore,after};
+        nativeWindows[label]={before:windowBefore,beforeRead:observed.beforeRead,after};
         windowBefore=null;
       }
       async function end(label){recordWindow(label,await captureWindow());}
@@ -361,7 +396,7 @@ async function main(){
           // validation until the real gesture is acknowledged. Never poll for more
           // samples while the time-sensitive animation is still running.
           pendingWindow={label:kind+'-active',observed:await captureWindow(false)};
-          assert(activePauseWindow(pendingWindow.observed.after,guard),'A04 capture exhausted active pause window '+kind);
+          assert(activePauseWindow(pendingWindow.observed.beforeRead,guard)&&activePauseWindow(pendingWindow.observed.after,guard),'A04 capture exhausted active pause window '+kind);
           await click('a04_'+kind,guard);
           const held=await wait(()=>window.__tarvokaA04Entry?.playback?.paused===true,'native pause');
           assert.equal(held.playback.playback_id,id);assert.equal(held.playback.action,kind);
@@ -412,4 +447,4 @@ async function main(){
   }finally{await browser.close();}
 }
 if(require.main===module)main().catch(e=>{console.error(e);process.exitCode=1;});
-module.exports={checkIdentity,checkHold,checkResume,checkComplete,checkWindows,checkNativeTrace,selfTest};
+module.exports={checkIdentity,checkHold,checkResume,checkComplete,checkWindows,checkNativeTrace,selfTest,observationSelfTest};
