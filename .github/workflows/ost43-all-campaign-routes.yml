@@ -1,0 +1,46 @@
+name: OST43 all actual campaign routes
+on:
+  push:
+    branches: [qa/ost43-all-campaign-routes-20261215]
+    paths: ['.github/workflows/ost43-all-campaign-routes.yml']
+permissions:
+  contents: read
+jobs:
+  routes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify originals and run real scene entry regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          export TARVOKA_QA_SOURCE="$GITHUB_SHA"
+          mkdir -p build/qa/ost43-campaign-routes
+          out="$GITHUB_WORKSPACE/build/qa/ost43-campaign-routes"
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg xvfb libgl1-mesa-dri
+          python3 tools/music/verify_ost43.py . --receipt "$out/masters.json"
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o "$RUNNER_TEMP/godot.zip"
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
+          engine="$RUNNER_TEMP/Godot_v4.3-stable_linux.x86_64"
+          "$engine" --version | grep -E '^4\.3\.stable\.official'
+          profile="$(mktemp -d)"
+          export HOME="$profile/home" XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$profile/config" XDG_CACHE_HOME="$profile/cache"
+          mkdir -p "$HOME" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
+          timeout 240s "$engine" --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          negative='SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed|ObjectDB instances leaked|resources still in use at exit'
+          if grep -E "$negative" "$out/import.log"; then exit 1; fi
+          timeout 480s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 "$engine" --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 960x540 --script res://tests/test_ost43_all_campaign_routes.gd 2>&1 | tee "$out/routes.log"
+          grep -F 'PASS OST43 ALL CAMPAIGN ROUTES:' "$out/routes.log"
+          if grep -E "$negative" "$out/routes.log"; then exit 1; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ost43-all-campaign-routes
+          path: build/qa/ost43-campaign-routes/
+          if-no-files-found: error
+          retention-days: 30
