@@ -99,7 +99,10 @@ def silhouette(im):
     # The original four wide cameras and motion capture have flat background.
     bg = im.getpixel((0, 0))
     require(all(im.getpixel(p) == bg for p in [(im.width-1,0),(0,im.height-1),(im.width-1,im.height-1)]), 'wide capture background')
-    mask = binary_delta(im, Image.new('RGB', im.size, bg), 12)
+    # Exact flat background: a one-level RGB difference identifies coverage.
+    # A contrast cutoff of 12 misclassifies darker hull pigments as empty.
+    # Keep threshold 8 for visible texture changes, independently of coverage.
+    mask = binary_delta(im, Image.new('RGB', im.size, bg), 1)
     # Fill enclosed dark hull recesses without expanding the outer outline.
     padded = Image.new('L', (im.width+2, im.height+2))
     padded.paste(mask, (1,1))
