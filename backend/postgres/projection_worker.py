@@ -83,6 +83,12 @@ def view_match(store, engine, *, match_id, actor_id, ruleset):
             if not integer(resigned, 0, 1) or result["view"]["winner"] != -1:
                 return unavailable()
             result = {"ok": True, "view": dict(result["view"], winner=1-resigned)}
+        if "deadline_epoch" in data or "timeout_claimable" in data:
+            deadline, claimable = data.get("deadline_epoch"), data.get("timeout_claimable")
+            view = result["view"]
+            if not integer(deadline, 1, 253402300799) or type(claimable) is not bool or view["winner"] != -1 or (claimable and view["active_seat"] == seat):
+                return unavailable()
+            result = {"ok": True, "view": dict(view, deadline_epoch=deadline, timeout_claimable=claimable)}
         return result
     except Exception:
         return unavailable()
