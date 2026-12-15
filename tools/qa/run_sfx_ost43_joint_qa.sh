@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# Private focused native gate, never publishes or modifies the checkout.
+# Usage: bash tools/qa/run_sfx_ost43_joint_qa.sh GODOT MASTER_DIR NEW_EVIDENCE_DIR
+# MASTER_DIR must contain the 43 exact OGG files and soundtrack_manifest.json.
+set -euo pipefail
+pin=401454c2ba47f63ffb1b5f92c4cce677032abfb6
+if [[ $# != 3 ]]; then
+  echo 'Usage: run_sfx_ost43_joint_qa.sh GODOT MASTER_DIR NEW_EVIDENCE_DIR' >&2
+  exit 2
+fi
+for cmd in git realpath tar python3 ffprobe xvfb-run timeout sha256sum find sort xargs mktemp; do
+  command -v "$cmd" >/dev/null || { echo "Missing dependency: $cmd" >&2; exit 2; }
+done
+engine=$(realpath -e -- "$1")
+masters=$(realpath -e -- "$2")
+out=$(realpath -m -- "$3")
+[[ -x "$engine" && -f "$engine" && -d "$masters" ]] || { echo 'Invalid engine or master directory' >&2; exit 2; }
+[[ ! -e "$out" && ! -L "$out" ]] || { echo 'Evidence directory already exists' >&2; exit 2; }
+repo=$(git rev-parse --show-toplevel)
+[[ $(git -C "$repo" cat-file -t "$pin") == commit ]] || exit 2
+version=$("$engine" --version)
+[[ "$version" == 4.3.stable.official.77dcf97d8 ]] || { echo "Wrong Godot: $version" >&2; exit 2; }
+shopt -s nullglob
+ogg=("$masters"/*.ogg)
+[[ ${#ogg[@]} == 43 && -f "$masters/soundtrack_manifest.json" && ! -L "$masters/soundtrack_manifest.json" ]] || { echo 'Exact 43 masters and regular manifest required; no fixture substitution' >&2; exit 2; }
+for f in "${ogg[@]}"; do
+  [[ -f "$f" && ! -L "$f" ]] || { echo "Non-regular master: $f" >&2; exit 2; }
+done
+mkdir -- "$out"
+work=''
+complete=0
+finish() {
+  local rc=$?
+  set +e
+  if [[ $rc == 0 && $complete == 1 ]]; then
+    printf 'PASS_FOCUSED_LINUX_NATIVE_ONLY\n' > "$out/status.txt"
+  else
+    printf 'FAIL_OR_INCOMPLETE exit=%s\n' "$rc" > "$out/status.txt"
+    if [[ $rc == 0 ]]; then rc=1; fi
+  fi
+  (cd "$out" && find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS) || rc=1
+  if [[ -n "$work" ]]; then rm -rf -- "$work"; fi
+  exit "$rc"
+}
+trap finish EXIT
+work=$(mktemp -d)
+project="$work/project"
+mkdir "$project"
+printf '%s\n' "$pin" > "$out/source_commit.txt"
+printf '%s\n' "$version" > "$out/engine_version.txt"
+sha256sum "$engine" > "$out/engine.sha256"
+printf 'ORIGINALS_ONLY; Linux Dummy audio; no Android, Web or release approval\n' > "$out/scope.txt"
+git -C "$repo" archive --format=tar "$pin" > "$out/source.tar"
+tar -xf "$out/source.tar" -C "$project"
+mkdir -p "$project/assets/audio/music"
+cp -- "${ogg[@]}" "$masters/soundtrack_manifest.json" "$project/assets/audio/music/"
+python3 "$project/tools/music/verify_ost43.py" "$project" --receipt "$out/masters.json" 2>&1 | tee "$out/masters.log"
+grep -F 'PASS OST43 exact masters: 43 tracks' "$out/masters.log"
+# Each invocation has its own data/cache profile; no prior user settings.
+new_profile() {
+  local profile
+  profile=$(mktemp -d "$work/profile.XXXXXX")
+  export HOME="$profile/home" XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$profile/config" XDG_CACHE_HOME="$profile/cache"
+  mkdir -p "$HOME" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
+}
+strict_log() {
+  if grep -E 'SCRIPT ERROR:|(^|[[:space:]])ERROR:|Parse Error:|Import failed|Assertion failed|ObjectDB instances leaked|resources still in use at exit' "$1"; then
+    echo "Rejected diagnostic in $1" >&2
+    return 1
+  fi
+}
+new_profile
+timeout 240s "$engine" --headless --editor --path "$project" --import --quit 2>&1 | tee "$out/import.log"
+strict_log "$out/import.log"
+new_profile
+timeout 240s "$engine" --headless --path "$project" --script res://tools/bake_sfx_bank.gd 2>&1 | tee "$out/bake.log"
+strict_log "$out/bake.log"
+grep -F 'PASS SFX baked resources: 67 cues, 18 loops, 3352912 PCM bytes' "$out/bake.log"
+cp "$project/assets/generated/sfx_pcm_v32/manifest.json" "$out/sfx-manifest.json"
+run_suite() {
+  local suite=$1 mode=$2 marker=$3
+  new_profile
+  if [[ "$mode" == headless ]]; then
+    timeout 240s "$engine" --verbose --headless --audio-driver Dummy --path "$project" --script "res://tests/$suite.gd" 2>&1 | tee "$out/$suite.log"
+  else
+    timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 "$engine" --verbose --path "$project" --rendering-method gl_compatibility --audio-driver Dummy --resolution 960x540 --script "res://tests/$suite.gd" 2>&1 | tee "$out/$suite.log"
+  fi
+  strict_log "$out/$suite.log"
+  grep -E "$marker" "$out/$suite.log"
+  printf '%s\n' "$suite" >> "$out/completed_suites.txt"
+}
+# Run the new ownership regression first. Fail closed on any leak or error.
+run_suite test_sfx_ost43_joint_reentry display '^Joint OST/SFX reentry: checks=19 failures=0$'
+run_suite test_sfx_populated_save_state display '^Populated audio state: checks=[0-9]+ failures=0 populated=[0-9]+$'
+grep -F 'Director re-entry isolation: 16 checks, zero failures' "$out/test_sfx_populated_save_state.log"
+run_suite test_sfx_baked_bank headless '^SFX baked bank: 67 cues, 18 loops, 3352912 PCM bytes, failures=0$'
+run_suite test_ost43 headless '^PASS OST43:'
+run_suite test_sfx_master_bus_order display '^Master bus order: legacy=false checks=[0-9]+ failures=0$'
+run_suite test_campaign_prologue display '^PASS MERIDIAN PROLOGUE:'
+run_suite test_ost43_masters display '^PASS OST43 MASTERS:'
+run_suite test_ost43_playback_catalog display '^PASS OST43 PLAYBACK:'
+run_suite test_ost43_native_mix display '^PASS OST43 PCM:'
+run_suite test_ost43_lifecycle display '^PASS OST43 LIFECYCLE:'
+run_suite test_ost43_mix_stress display '^PASS OST43 STRESS:'
+run_suite test_sfx_native_wrecks display '^SFX native wrecks: failures=0$'
+run_suite test_sfx_m08_preview display '^M08 preview SFX: checks=[0-9]+ failures=0$'
+grep -F 'M08 unavailable preview: 9 checks, zero failures' "$out/test_sfx_m08_preview.log"
+run_suite test_sfx_m08_native_hit_wreck display '^M08 native hit/wreck: checks=[0-9]+ failures=0$'
+[[ $(wc -l < "$out/completed_suites.txt") == 14 && $(sort -u "$out/completed_suites.txt" | wc -l) == 14 ]]
+complete=1
