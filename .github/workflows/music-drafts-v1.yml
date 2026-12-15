@@ -1,0 +1,81 @@
+name: TARVOKA isolated music draft collection V1
+on:
+  push:
+    branches: ['audio/faction-themes-v1-20261214']
+    paths:
+      - '.github/workflows/music-drafts-v1.yml'
+      - 'tools/music/compose_factions_v1.py'
+      - 'tools/music/compose_story_v1.py'
+      - 'tools/music/verify_music_drafts_v1.py'
+permissions:
+  contents: write
+concurrency:
+  group: music-drafts-v1-isolated
+  cancel-in-progress: false
+jobs:
+  render:
+    if: github.ref == 'refs/heads/audio/faction-themes-v1-20261214'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.5'
+      - name: Verify exact sources and install offline render dependencies
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git hash-object tools/music/compose_factions_v1.py)" = c0c7549ba65d0ac524540fb6be464993e6ce0a84
+          test "$(git hash-object tools/music/compose_story_v1.py)" = 9c8a4e41d4a27751c0c24fd52f8f54314db83512
+          test "$(git hash-object tools/music/verify_music_drafts_v1.py)" = 0038fbe0c43e489f75930450d4b136097312d866
+          python -m pip install numpy==2.3.5 scipy==1.17.0
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg
+      - name: Render all fourteen draft tracks and independently decode
+        run: |
+          set -euo pipefail
+          out=build/qa/music-drafts-v1
+          mkdir -p "$out"
+          python tools/music/compose_factions_v1.py "$out/factions" | tee "$out/factions.log"
+          python tools/music/compose_story_v1.py "$out/story" | tee "$out/story.log"
+          python tools/music/verify_music_drafts_v1.py "$out/factions" "$out/story" > "$out/audit.json"
+          python -O tools/music/verify_music_drafts_v1.py "$out/factions" "$out/story" > "$out/audit-optimized.json"
+          cmp "$out/audit.json" "$out/audit-optimized.json"
+          python - "$out/audit.json" <<'PY'
+          import sys,json
+          r=json.load(open(sys.argv[1]))
+          if (r['status'],r['tracks'],r['loops'],r['one_shots']) != ('PASS',14,11,3):
+              raise SystemExit('Incomplete draft music bank')
+          if r['artistic_approved'] or r['godot_runtime_tested'] or r['android_runtime_tested']:
+              raise SystemExit('False approval or runtime claim')
+          PY
+          git diff --exit-code
+      - name: Preserve drafts only on unchanged isolated branch
+        run: |
+          set -euo pipefail
+          branch=audio/faction-themes-v1-20261214
+          test "$(git ls-remote origin "refs/heads/$branch" | cut -f1)" = "$GITHUB_SHA"
+          out=build/qa/music-drafts-v1
+          target=tools/music/rendered_drafts_v1
+          test ! -e "$target"
+          mkdir -p "$target/factions" "$target/story"
+          cp "$out/factions/"*.ogg "$out/factions/receipt.json" "$target/factions/"
+          cp "$out/story/"*.ogg "$out/story/receipt.json" "$target/story/"
+          cp "$out/audit.json" "$target/audit.json"
+          git rev-parse HEAD > "$target/source_commit.txt"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -f -- "$target"
+          git diff --cached --name-only | python -c 'import sys; p=sys.stdin.read().splitlines(); sys.exit(0 if len(p)==18 and all(x.startswith("tools/music/rendered_drafts_v1/") for x in p) else 1)'
+          git commit -m 'Preserve independently decoded fourteen music drafts, pending artistic approval'
+          git push origin "HEAD:refs/heads/$branch"
+          git rev-parse HEAD > "$out/published_commit.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-music-drafts-v1
+          path: build/qa/music-drafts-v1/
+          retention-days: 30
