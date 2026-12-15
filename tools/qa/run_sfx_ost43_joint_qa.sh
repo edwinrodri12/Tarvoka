@@ -32,7 +32,7 @@ elif [[ $# == 4 && ${4} == --retirement ]]; then
 elif [[ $# == 4 && ${4} == --final-native ]]; then
   mode=final-native
   expected_suites=59
-  pin=b24eb0e40f66b810c2daa3097f48065a61953655
+  pin=5caaaa4cb04d31fba1d6a561660bb32b899a159e
 elif [[ $# == 4 && ${4} == --successor-native ]]; then
   mode=successor-native
   expected_suites=6

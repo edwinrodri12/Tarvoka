@@ -12,7 +12,7 @@ import unittest
 HERE = Path(__file__).resolve().parent
 SOURCE = Path(sys.argv.pop(1)).resolve()
 RUNNER = (HERE / "run_sfx_ost43_joint_qa.sh").read_text(encoding="utf-8")
-PIN = "b24eb0e40f66b810c2daa3097f48065a61953655"
+PIN = "5caaaa4cb04d31fba1d6a561660bb32b899a159e"
 
 def read_plan(name):
     with (HERE / name).open(newline="", encoding="utf-8") as handle:
@@ -33,7 +33,7 @@ class FinalNativeGate(unittest.TestCase):
         self.assertFalse({r[0] for r in base} & {r[0] for r in extended})
         expected = {row[0]: row for row in base + extended}
         for plan in ("sfx_safe_geometry_suites.tsv", "sfx_retirement_a06_suites.tsv",
-                     "sfx_native_retirement_suites.tsv"):
+                     "sfx_native_retirement_suites.tsv", "sfx_wreck_retirement_suites.tsv"):
             for row in read_plan(plan):
                 expected[row[0]] = row
         rows = final_plan()
@@ -54,7 +54,7 @@ class FinalNativeGate(unittest.TestCase):
         strict = "strict_log() {" + RUNNER.split("strict_log() {", 1)[1].split("\nnew_profile\ntimeout", 1)[0]
         batch = "run_suite() {" + RUNNER.split("run_suite() {", 1)[1]
         rows = final_plan()
-        for scenario in ("clean", "missing_m04_marker", "a06_mismatch", "leak", "bad_profile", "pcm_audit"):
+        for scenario in ("clean", "missing_m04_marker", "a06_mismatch", "wreck_mismatch", "m08_zero", "mixed_missing", "leak", "bad_profile", "pcm_audit"):
             with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as tmp:
                 out = Path(tmp) / "out"
                 out.mkdir()
@@ -67,6 +67,13 @@ class FinalNativeGate(unittest.TestCase):
                     message = message.replace("[1-9][0-9]*", "11").replace("[0-9]+", "12")
                     if name == "test_a06_live_map":
                         message = "A06_NATIVE_RETIREMENT observed=11 released=" + ("10" if scenario == "a06_mismatch" else "11")
+                    tags = {"test_sfx_native_wrecks":"WRECK", "test_m08_live_map_v1":"M08", "test_m04_m08_mixed_live":"M04_M08"}
+                    if name in tags:
+                        count = "0" if name == "test_m08_live_map_v1" and scenario == "m08_zero" else "11"
+                        released = "10" if name == "test_sfx_native_wrecks" and scenario == "wreck_mismatch" else count
+                        message = f"{tags[name]}_NATIVE_RETIREMENT observed={count} released={released}"
+                        if name == "test_m04_m08_mixed_live" and scenario == "mixed_missing":
+                            extras = []
                     if name == "test_m04_studio_v1" and scenario == "missing_m04_marker":
                         extras = []
                     if name == "test_sfx_baked_bank" and scenario == "leak":
