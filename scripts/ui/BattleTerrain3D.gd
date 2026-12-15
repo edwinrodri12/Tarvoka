@@ -46,6 +46,7 @@ const M06Art = preload("res://scripts/ui/M06SubmarineV1.gd")
 const A04Art = preload("res://scripts/ui/A04CombatDroneV1.gd")
 const A03Art = preload("res://scripts/ui/A03LoiteringArtV1.gd")
 const A04Actions = preload("res://scripts/ui/A04BattleActionsV1.gd")
+const A03Actions = preload("res://scripts/ui/A03BattleActionsV1.gd")
 const LandingArt = preload("res://scripts/ui/M07LandingShipV1.gd")
 const SurfaceDroneArt = preload("res://scripts/ui/M08SurfaceDroneV1.gd")
 const CorvetteArt = preload("res://scripts/ui/M03CorvetteV1.gd")
@@ -2439,6 +2440,13 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
         counters["a04_visual_actions"]=true
     else:
         counters["a04_visual_actions"]=false
+    if int(counters["units"].get("a03_visible",0))>0:
+        var a03_actions:=A03Actions.new()
+        a03_actions.name=A03Actions.DRIVER
+        scene.add_child(a03_actions)
+        counters["a03_visual_actions"]=true
+    else:
+        counters["a03_visual_actions"]=false
     if int(counters["units"].get("bomber_visible",0))>0:
         var bomber_actions:=BomberActions.new()
         bomber_actions.cell_span=CELL
