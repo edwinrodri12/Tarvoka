@@ -1,0 +1,15 @@
+{
+  "source_commit": "16548f008d1eaaab5bffc97546d5a2a25a7b232a",
+  "native_archive_sha256": "ebbccc68e48ae6779dd4f0801f93a6b155653ad57ca59e7154575cdb7c657a07",
+  "loudness_archive_sha256": "c99c84f263567b4367215dd15336843fc317109d92405bf22da223f0a943c3e4",
+  "native_suites": 12,
+  "original_tracks": 43,
+  "loops": 29,
+  "duration_seconds": 3992.863945,
+  "max_deviation_lufs": 0.1,
+  "max_true_peak_dbtp": -10.9,
+  "combined_pcm_peak": 0.205532550811768,
+  "lifecycle_cycles": 3,
+  "a03_verified_frames": 28,
+  "scope": "Native decoded signal and evidence consistency; not Android ARM64 or artistic approval"
+}
