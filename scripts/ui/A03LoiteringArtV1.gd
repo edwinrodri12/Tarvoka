@@ -1,7 +1,7 @@
 extends RefCounted
 ## Original fictional A03 game-art candidate. Coordinates are stylized art
 ## units; no real engineering, combat authority, catalog or stat changes.
-const REVISION:String="1.0.0"
+const REVISION:String="1.1.0"
 const FLAG:String="a03_art_revision"
 const Style=preload("res://scripts/ui/VisualStyle.gd")
 
@@ -25,11 +25,11 @@ const WING:Array[Vector4]=[
     Vector4(1.48,0.58,0.025,0.018)
 ]
 const TRIM:Array[Vector4]=[
-    Vector4(-0.83,0.48,0.065,0.030),
-    Vector4(-0.62,0.50,0.145,0.063),
-    Vector4(-0.27,0.54,0.168,0.077),
-    Vector4(0.05,0.55,0.125,0.045),
-    Vector4(0.23,0.53,0.025,0.020)
+    Vector4(-0.83,0.55,0.065,0.045),
+    Vector4(-0.62,0.58,0.145,0.065),
+    Vector4(-0.27,0.60,0.168,0.070),
+    Vector4(0.05,0.60,0.125,0.045),
+    Vector4(0.23,0.59,0.025,0.025)
 ]
 const TAIL:Array[Vector4]=[
     Vector4(0.06,0.65,0.19,0.045),
@@ -68,20 +68,39 @@ static func _ring(q:Vector4,segments:int,axis:int,side:int,base_y:float)->Packed
 static func _center(q:Vector4,axis:int,side:int,base_y:float)->Vector3:
     return Vector3(0,q.y,q.x) if axis==2 else Vector3(float(side)*q.x,base_y,q.y)
 
-static func _tri(st:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,outward:Vector3)->void:
+static func _tri(st:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,outward:Vector3,na:Vector3=Vector3.ZERO,nb:Vector3=Vector3.ZERO,nc:Vector3=Vector3.ZERO)->void:
     var n:Vector3=(b-a).cross(c-a)
     var points:Array[Vector3]=[a,b,c]
+    var shading:Array[Vector3]=[na,nb,nc]
     if n.dot(outward)>0.0:
         points[1]=c
         points[2]=b
+        shading[1]=nc
+        shading[2]=nb
         n=-n
     var normal:Vector3=-n.normalized()
-    for p in points:
-        st.set_normal(normal)
+    for i in range(3):
+        var p:Vector3=points[i]
+        var chosen:Vector3=shading[i] if shading[i].length_squared()>0.5 else normal
+        st.set_normal(chosen)
         st.set_uv(Vector2(0.5+p.x*0.29,0.5+p.z*0.35))
         st.add_vertex(p)
 
-static func _loft(stations:Array[Vector4],segments:int,axis:int,side:int,base_y:float)->ArrayMesh:
+# Continuous vertex shading on the rounded inspection shell and dorsal trim.
+# The art mesh, UVs, topology and tactical LODs are unchanged by shading.
+static func _smooth_normal(rings:Array[PackedVector3Array],centers:Array[Vector3],i:int,j:int)->Vector3:
+    var ring:PackedVector3Array=rings[i]
+    var n:int=ring.size()
+    var tangent:Vector3=ring[(j+1)%n]-ring[(j+n-1)%n]
+    var ahead:PackedVector3Array=rings[mini(i+1,rings.size()-1)]
+    var behind:PackedVector3Array=rings[maxi(0,i-1)]
+    var longitudinal:Vector3=ahead[j]-behind[j]
+    var normal:Vector3=tangent.cross(longitudinal).normalized()
+    if normal.dot(ring[j]-centers[i])<0:
+        normal=-normal
+    return normal
+
+static func _loft(stations:Array[Vector4],segments:int,axis:int,side:int,base_y:float,smooth:bool=false)->ArrayMesh:
     var rings:Array[PackedVector3Array]=[]
     var centers:Array[Vector3]=[]
     for q in stations:
@@ -99,8 +118,16 @@ static func _loft(stations:Array[Vector4],segments:int,axis:int,side:int,base_y:
             var c:Vector3=right[k]
             var d:Vector3=right[j]
             var outward:Vector3=(a+b+c+d)*0.25-(centers[i]+centers[i+1])*0.5
-            _tri(st,a,b,c,outward)
-            _tri(st,a,c,d,outward)
+            if smooth:
+                var na:Vector3=_smooth_normal(rings,centers,i,j)
+                var nb:Vector3=_smooth_normal(rings,centers,i,k)
+                var nc:Vector3=_smooth_normal(rings,centers,i+1,k)
+                var nd:Vector3=_smooth_normal(rings,centers,i+1,j)
+                _tri(st,a,b,c,outward,na,nb,nc)
+                _tri(st,a,c,d,outward,na,nc,nd)
+            else:
+                _tri(st,a,b,c,outward)
+                _tri(st,a,c,d,outward)
     for end in [0,rings.size()-1]:
         var ring:PackedVector3Array=rings[end]
         var center:Vector3=centers[end]
@@ -115,9 +142,9 @@ static func _mesh(kind:String,lod:int,side:int=1)->ArrayMesh:
     if not _cache.has(key):
         var n:int=_segments(lod)
         match kind:
-            "shell": _cache[key]=_loft(SHELL,n,2,1,0.0)
+            "shell": _cache[key]=_loft(SHELL,n,2,1,0.0,lod==13)
             "wing": _cache[key]=_loft(WING,n,0,side,0.43)
-            "trim": _cache[key]=_loft(TRIM,n,2,1,0.0)
+            "trim": _cache[key]=_loft(TRIM,n,2,1,0.0,lod==13)
             "tail": _cache[key]=_loft(TAIL,n,0,side,0.51)
             "tip": _cache[key]=_loft(TIP,n,0,side,0.455)
     return _cache.get(key) as ArrayMesh
@@ -127,9 +154,15 @@ static func _finish_atlas()->ImageTexture:
         var image:=Image.create(64,64,false,Image.FORMAT_RGB8)
         for y in range(64):
             for x in range(64):
-                var v:float=0.88-float((x*11+y*17+x*y*3)%13)/255.0
-                if y%32==0 or x%32==0:
-                    v-=0.15
+                var v:float=0.87-float((x*11+y*17+x*y*3)%13)/255.0
+                # Small inspection-only panel lines and paired recessed fastener
+                # markings. These are texture details, not extra floating meshes.
+                if y in [16,32,48] or (x in [16,48] and y%16>2 and y%16<14):
+                    v-=0.17
+                if x in [18,46] and y in [3,13,19,29,35,45,51,61]:
+                    v-=0.30
+                if x in [19,47] and y in [3,13,19,29,35,45,51,61]:
+                    v+=0.055
                 image.set_pixel(x,y,Color(v,v,v,1.0))
         image.generate_mipmaps()
         _atlas=ImageTexture.create_from_image(image)
