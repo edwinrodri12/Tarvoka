@@ -20,9 +20,9 @@ static func valid_ticket(value: Variant) -> bool:
     return Protocol.valid_uuid(value["match_id"]) if value["status"]=="matched" else value["match_id"]==null
 
 func accept_context(reply: Dictionary) -> bool:
-    if not Protocol.exact(reply,["ok","season","templates","turn_seconds","ticket"]) or not reply["ok"] is bool or not reply["ok"] or not Protocol.whole(reply["turn_seconds"],172800,172800) or not reply["templates"] is Array or reply["templates"].size()>8: return false
+    if not Protocol.exact(reply,["ok","season","templates","turn_seconds","ticket","can_enqueue"]) or not reply["ok"] is bool or not reply["ok"] or not Protocol.whole(reply["turn_seconds"],172800,172800) or not reply["can_enqueue"] is bool or not reply["templates"] is Array or reply["templates"].size()>8: return false
     if reply["season"]==null:
-        if not reply["templates"].is_empty(): return false
+        if not reply["templates"].is_empty() or reply["can_enqueue"]: return false
     elif not season_valid(reply["season"]): return false
     var previous: String=""
     for value in reply["templates"]:
@@ -35,7 +35,7 @@ func accept_context(reply: Dictionary) -> bool:
 
 func create_request(template: String) -> Dictionary:
     var ticket: Variant=_context.get("ticket")
-    if _context.get("season")==null or template not in _context.get("templates",[]) or (ticket is Dictionary and ticket["status"]=="waiting"):
+    if not _context.get("can_enqueue",false) or _context.get("season")==null or template not in _context.get("templates",[]) or (ticket is Dictionary and ticket["status"]=="waiting"):
         return {}
     return {"id":Protocol.new_uuid(),"season":_context["season"],"template":template,"policy":"48h_v1"}
 
@@ -46,6 +46,8 @@ func accept_receipt(operation: String,request: Dictionary,reply: Dictionary) -> 
     if operation=="ranked_enqueue" and (ticket["season"]!=request["season"] or ticket["template"]!=request["template"]): return false
     if operation=="ranked_queue_cancel" and ticket["status"]=="waiting": return false
     if _context.is_empty():
-        _context={"ok":true,"season":null,"templates":[],"turn_seconds":172800,"ticket":null}
+        _context={"ok":true,"season":null,"templates":[],"turn_seconds":172800,"ticket":null,"can_enqueue":false}
     _context["ticket"]=ticket.duplicate(true)
+    # Every mutation invalidates admission eligibility until the next query.
+    _context["can_enqueue"]=false
     return true
