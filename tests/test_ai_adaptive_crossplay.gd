@@ -16,7 +16,12 @@ func _run() -> void:
     for arm in ARMS:
         totals[arm] = {"first":0,"second":0,"censored":0,"counter_orders":0,"changed_games":0}
     var games := 0
-    for template in range(4):
+    var templates: Array = [0,1,2,3]
+    var shard: String = OS.get_environment("TARVOKA_ADAPTIVE_TEMPLATE")
+    if not shard.is_empty():
+        assert(shard.is_valid_int() and int(shard) in templates)
+        templates = [int(shard)]
+    for template in templates:
         var seed: int = SEEDS[template]
         var terrain: Array = Scenarios.seeded_terrain(seed,dims)
         var digest: String = JSON.stringify(terrain).sha256_text()
@@ -73,9 +78,9 @@ func _run() -> void:
                     result["changed_from_baseline"]=changed
                     print("AI_ADAPTIVE_GAME "+JSON.stringify(result))
                     games+=1
-    assert(games==64)
+    assert(games==16*templates.size())
     for arm in ARMS:
-        assert(totals[arm]["first"]+totals[arm]["second"]+totals[arm]["censored"]==16)
-    print("AI_ADAPTIVE_TOTAL "+JSON.stringify({"source":source,"fixture":fixture,"games":games,"arms":totals}))
-    print("PASS adaptive crossplay: 64 paired modern games, legal replay, per-order save parity and activation telemetry")
+        assert(totals[arm]["first"]+totals[arm]["second"]+totals[arm]["censored"]==4*templates.size())
+    print("AI_ADAPTIVE_TOTAL "+JSON.stringify({"source":source,"fixture":fixture,"templates":templates,"games":games,"arms":totals}))
+    print("PASS adaptive crossplay: paired modern games, legal replay, per-order save parity and activation telemetry")
     quit(0)
