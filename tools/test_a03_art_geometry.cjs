@@ -128,7 +128,7 @@ function audit(source){
  check(blend.length===5&&blend[0]===0&&blend.every((x,i)=>Number.isFinite(x)&&x>=0&&x<1&&(i===0||x>blend[i-1])),'Five progressive damage blends');
  const atlas=source.match(/Image\.create\((\d+),(\d+),false,Image\.FORMAT_RGB8\)/);
  check(atlas&&Number(atlas[1])===256&&Number(atlas[2])===256,'Bounded opaque atlas');
- check(source.includes('image.generate_mipmaps()')&&source.includes('shell.albedo_texture=_finish_atlas("shell")')&&source.includes('faction_paint.albedo_texture=_finish_atlas("wing")')&&source.includes('shell.roughness_texture=_finish_atlas("roughness")')&&source.includes('trim.albedo_texture=_finish_atlas("trim")')&&source.includes('trim.roughness_texture=shell.roughness_texture'),'Shared finish map dispatch');
+ check(source.includes('image.generate_mipmaps(kind=="normal")')&&source.includes('shell.albedo_texture=_finish_atlas("shell")')&&source.includes('faction_paint.albedo_texture=_finish_atlas("wing")')&&source.includes('shell.roughness_texture=_finish_atlas("roughness")')&&source.includes('trim.albedo_texture=_finish_atlas("trim")')&&source.includes('trim.roughness_texture=shell.roughness_texture'),'Shared finish map dispatch');
  for(const snippet of ['finish.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED','finish.metallic_texture=shell.roughness_texture','finish.metallic_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_GREEN','shell.metallic=lerpf(0.52,0.08,blend)','wing.metallic=lerpf(0.32,0.06,blend)','trim.metallic=lerpf(0.66,0.10,blend)','ornament.albedo_color=ORNAMENT_COLOR.lerp(DAMAGE_TONE,blend)'])check(source.includes(snippet),'Missing premium finish '+snippet);
  for(const snippet of [
    'const HERO_PAINT_NEUTRAL:Color=Color("#687681")',
@@ -142,7 +142,7 @@ function audit(source){
    'var groove:float=1.0-smoothstep(0.18,0.72,absf(panel))',
    'v+=0.09*inset-0.29*groove+0.19*rim-0.24*weather',
    'return Color(clampf(0.84-0.30*inset+0.15*groove+grain,0.0,1.0),clampf(0.42+0.44*rim+0.19*inset-weather,0.0,1.0),1.0,1.0)',
-   'image.set_pixel(x,y,_finish_pixel(p,kind,grain))'
+   'image.set_pixel(x,y,_normal_pixel(p) if kind=="normal" else _finish_pixel(p,kind,grain))'
  ])check(source.includes(snippet),'Decorative finish source contract: '+snippet);
  const clamp=x=>Math.min(1,Math.max(0,x)),smooth=(a,b,x)=>{let t=clamp((x-a)/(b-a));return t*t*(3-2*t)};
  const pd=(x,y,cx,cy,hx,hy,ch)=>{let qx=Math.abs(x-cx)-hx,qy=Math.abs(y-cy)-hy;return Math.max(qx,qy,(qx+qy+ch)*.70710678)};
@@ -170,6 +170,42 @@ function audit(source){
    ranges[kind]={min:lo,max:hi,distinct_rgb:colors.size,panel_outline_texels:seams};
  }
  check(distinctChannels>20000,'Packed material channels not independent');
+ for(const snippet of [
+   'var tangent:Vector3=Vector3.RIGHT-chosen*chosen.x',
+   'if tangent.length_squared()<0.000001:',
+   'tangent=Vector3.FORWARD-chosen*chosen.dot(Vector3.FORWARD)',
+   'var handedness:float=1.0 if chosen.cross(tangent).dot(Vector3.BACK)>=0.0 else -1.0',
+   'st.set_tangent(Plane(tangent,handedness))',
+   '_tri(st,a,b,c,outward,na,nb,nc,true)',
+   '_tri(st,a,c,d,outward,na,nc,nd,true)',
+   '_tri(st,center,ring[j],ring[(j+1)%segments],outward,Vector3.ZERO,Vector3.ZERO,Vector3.ZERO,smooth)',
+   'return 0.13*inset-0.16*groove+0.09*rim+0.008*sin(p.x*1.7)*sin(p.y*1.3)',
+   'var dx:float=_finish_height(p+Vector2(0.5,0))-_finish_height(p-Vector2(0.5,0))',
+   'var dy:float=_finish_height(p+Vector2(0,0.5))-_finish_height(p-Vector2(0,0.5))',
+   'var normal:=Vector3(-dx,-dy,1.0).normalized()',
+   'return Color(normal.x*0.5+0.5,normal.y*0.5+0.5,normal.z*0.5+0.5,1.0)',
+   'finish.normal_enabled=true','finish.normal_texture=_finish_atlas("normal")','finish.normal_scale=0.55'
+ ])check(source.includes(snippet),'Surface normal detail contract: '+snippet);
+ const ht=(x,y)=>{let d=Math.min(mask(x,y,'shell'),mask(x,y,'wing'),mask(x,y,'trim'));return .13*(1-smooth(-.65,.15,d))-.16*(1-smooth(.18,.72,Math.abs(d)))+.09*(1-smooth(.1,.8,Math.abs(d+1.3)))+.008*Math.sin(x*1.7)*Math.sin(y*1.3)};
+ let normalTexels=0,tiltedTexels=0,minNormalZ=1,maxEncodedLengthError=0;
+ for(let y=0;y<256;y++)for(let x=0;x<256;x++){
+   let p=(x+.5)*.5,q=(y+.5)*.5,dx=ht(p+.5,q)-ht(p-.5,q),dy=ht(p,q+.5)-ht(p,q-.5),n=[-dx,-dy,1],len=Math.hypot(...n);n=mul(n,1/len);
+   const decoded=n.map(v=>Math.round((v*.5+.5)*255)/255*2-1);
+   minNormalZ=Math.min(minNormalZ,n[2]);maxEncodedLengthError=Math.max(maxEncodedLengthError,Math.abs(Math.hypot(...decoded)-1));
+   if(n[2]<.995)tiltedTexels++;
+   normalTexels++;
+ }
+ check(minNormalZ>.85&&tiltedTexels>500&&maxEncodedLengthError<.012,'Normal map quality bounds');
+ let tangentSamples=0,maxTangentDot=0,minTangentLength=Infinity;
+ for(let lat=0;lat<=90;lat++)for(let lon=0;lon<180;lon++){
+   const theta=Math.PI*lat/90,phi=2*Math.PI*lon/180,n=[Math.sin(theta)*Math.cos(phi),Math.cos(theta),Math.sin(theta)*Math.sin(phi)];
+   let t=sub([1,0,0],mul(n,n[0]));if(dot(t,t)<1e-6)t=sub([0,0,-1],mul(n,-n[2]));
+   const length=Math.hypot(...t);minTangentLength=Math.min(minTangentLength,length);t=mul(t,1/length);
+   const b=cross(n,t),sign=dot(b,[0,0,1])>=0?1:-1;
+   check(t.every(Number.isFinite)&&Math.abs(Math.hypot(...t)-1)<1e-10&&Math.abs(Math.hypot(...b)-1)<1e-10&&[1,-1].includes(sign),'Invalid tangent basis');
+   maxTangentDot=Math.max(maxTangentDot,Math.abs(dot(n,t)));tangentSamples++;
+ }
+ check(minTangentLength>0&&maxTangentDot<1e-10,'Tangent perpendicularity');
  const glyphBlock=source.match(/var glyphs:Array=\[([\s\S]*?)\n            \]/);
  check(glyphBlock,'Identity glyphs absent');
  const glyphs=[...glyphBlock[1].matchAll(/\[(.*?)\]/g)].map(g=>[...g[1].matchAll(/"([01]{5})"/g)].map(m=>m[1]));
@@ -260,7 +296,7 @@ function audit(source){
    const f=smoke([Math.sin(a),Math.cos(a),0]),g=smoke([Math.sin(a)*Math.cos(2*Math.PI),Math.cos(a),Math.sin(a)*Math.sin(2*Math.PI)]);
    check(norm(sub(f.p,g.p))<1e-10&&norm(sub(f.n,g.n))<1e-10&&Math.abs(f.tone-g.tone)<1e-10,'Smoke UV seam continuity');
  }
- return {smoke:{direction_samples:sampleCount,seam_samples:91,min_radius:minRadius,max_radius:maxRadius,min_outward_dot:minOutward,max_normal_tangent_error:maxOrthogonalityError,min_tone:minTone,max_tone:maxTone,shared_materials:4,fx_nodes_per_actor:4},ornaments:{count:2,triangles:ornamentTriangles,cap_samples:reliefSamples,min_embed:minEmbed,min_cap_relief:minRaisedCap},finish:{atlas_dimensions:[256,256],maps:4,texels,distinct_material_channel_texels:distinctChannels,panel_ranges:ranges,min_hero_faction_rgb_distance:minHeroFactionDistance,glyph_pixels:glyphPixels,min_glyph_projection_margin:minGlyphMargin,damage_transitions:damageSamples,min_damage_rgb_distance:minColorDistance,blends:blend},budgets,checked_closed_parts:budgets.reduce((s,b)=>s+b.parts,0),tip_samples:201,min_trim_overlap:minSeat,min_trim_relief:minRaised,dorsal_samples:201,min_dorsal_overlap:dorsalSeat,min_dorsal_relief:dorsalRelief,smooth_normal_samples:normalSamples,min_smooth_normal_dot:minNormalDot,scope:'source reconstruction only'};
+ return {smoke:{direction_samples:sampleCount,seam_samples:91,min_radius:minRadius,max_radius:maxRadius,min_outward_dot:minOutward,max_normal_tangent_error:maxOrthogonalityError,min_tone:minTone,max_tone:maxTone,shared_materials:4,fx_nodes_per_actor:4},ornaments:{count:2,triangles:ornamentTriangles,cap_samples:reliefSamples,min_embed:minEmbed,min_cap_relief:minRaisedCap},finish:{atlas_dimensions:[256,256],maps:5,texels:texels+normalTexels,normal_detail:{texels:normalTexels,tilted_texels:tiltedTexels,min_z:minNormalZ,max_encoded_length_error:maxEncodedLengthError,tangent_samples:tangentSamples,max_tangent_dot:maxTangentDot},distinct_material_channel_texels:distinctChannels,panel_ranges:ranges,min_hero_faction_rgb_distance:minHeroFactionDistance,glyph_pixels:glyphPixels,min_glyph_projection_margin:minGlyphMargin,damage_transitions:damageSamples,min_damage_rgb_distance:minColorDistance,blends:blend},budgets,checked_closed_parts:budgets.reduce((s,b)=>s+b.parts,0),tip_samples:201,min_trim_overlap:minSeat,min_trim_relief:minRaised,dorsal_samples:201,min_dorsal_overlap:dorsalSeat,min_dorsal_relief:dorsalRelief,smooth_normal_samples:normalSamples,min_smooth_normal_dot:minNormalDot,scope:'source reconstruction only'};
 }
 function smokeSelfTest(source){
  const cases=[
@@ -280,5 +316,19 @@ function smokeSelfTest(source){
  }
  return rejected;
 }
-if(require.main===module){const fs=require('node:fs'),path=require('node:path');const source=fs.readFileSync(path.resolve(__dirname,'../scripts/ui/A03LoiteringArtV1.gd'),'utf8');console.log(JSON.stringify({...audit(source),rejected_smoke_mutations:smokeSelfTest(source)},null,2));}
-module.exports={audit,smokeSelfTest};
+function finishSelfTest(source){
+ const cases=[
+  ['floating ornament','var relief:float=[-0.025,0.012,0.026][layer]','var relief:float=[0.025,0.04,0.05][layer]'],
+  ['missing decorative mesh','_part(body,"Ornament"+suffix,relief,ornament)','pass'],
+  ['packed channels swapped','finish.metallic_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_GREEN','finish.metallic_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED'],
+  ['unbounded texture size','Image.create(256,256,false,Image.FORMAT_RGB8)','Image.create(1024,1024,false,Image.FORMAT_RGB8)'],
+  ['removed hero paint tone','paint_base=paint_base.lerp(HERO_PAINT_NEUTRAL,0.28)','paint_base=HERO_PAINT_NEUTRAL'],
+  ['normal map disabled','finish.normal_enabled=true','finish.normal_enabled=false'],
+  ['invalid tangent','st.set_tangent(Plane(tangent,handedness))','st.set_tangent(Plane(chosen,handedness))'],
+  ['normal mipmaps disabled','image.generate_mipmaps(kind=="normal")','image.generate_mipmaps(false)']
+ ];
+ for(const [name,a,b] of cases){if(!source.includes(a))throw Error('Missing fixture '+name);let denied=false;try{audit(source.replace(a,b))}catch(e){denied=true}if(!denied)throw Error('Accepted faulty finish '+name)}
+ return cases.map(c=>c[0]);
+}
+if(require.main===module){const fs=require('node:fs'),path=require('node:path');const source=fs.readFileSync(path.resolve(__dirname,'../scripts/ui/A03LoiteringArtV1.gd'),'utf8');console.log(JSON.stringify({...audit(source),rejected_smoke_mutations:smokeSelfTest(source),rejected_finish_mutations:finishSelfTest(source)},null,2));}
+module.exports={audit,smokeSelfTest,finishSelfTest};
