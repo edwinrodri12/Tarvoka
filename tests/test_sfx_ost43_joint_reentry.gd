@@ -65,6 +65,8 @@ func _run() -> void:
     var clip: AudioStream=outgoing.stream
     d.remove_child(outgoing)
     check(outgoing.stream==null,"old ownership released at transfer")
+    check(d._fade_duration==0.0 and not d.is_processing() and d._outgoing_track.is_empty(),"outgoing removal settles fade immediately")
+    check(incoming.playing and absf(incoming.volume_db-d._fade_target_db)<0.001,"surviving incoming restored to target gain")
     foreign.add_child(outgoing)
     outgoing.bus="Master"
     outgoing.stream=clip
@@ -79,6 +81,29 @@ func _run() -> void:
     outgoing.stream=null
     foreign.free()
     clip=null
+    # Reverse case: removing the primary voice cannot leave a ghost score.
+    var reverse:=Director.new()
+    reverse.config_path=fixture
+    root.add_child(reverse)
+    check(reverse.set_track("alianza_norte","battle") and reverse.music.stream is AudioStreamOggVorbis,"fresh original for primary transfer")
+    check(reverse.set_track("pacto_escarlata","battle") and reverse._outgoing.stream!=null,"primary removal during real fade")
+    var primary: AudioStreamPlayer=reverse.music
+    var retained: AudioStream=primary.stream
+    reverse.remove_child(primary)
+    check(reverse._fade_duration==0.0 and not reverse.is_processing() and reverse._outgoing.stream==null and not reverse._outgoing.playing,"primary removal retires secondary")
+    var other:=Node.new()
+    root.add_child(other)
+    other.add_child(primary)
+    primary.bus="Master"
+    primary.stream=retained
+    primary.stream_paused=false
+    primary.play()
+    reverse.free()
+    check(primary.playing and primary.stream==retained,"primary foreign playback survives owner removal")
+    primary.stop()
+    primary.stream=null
+    other.free()
+    retained=null
     await create_timer(0.35).timeout
     check(DirAccess.remove_absolute(ProjectSettings.globalize_path(fixture))==OK,"remove isolated settings")
     print("Joint OST/SFX reentry: checks=%d failures=%d"%[checks,failures])
