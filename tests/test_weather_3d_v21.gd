@@ -47,6 +47,7 @@ func _run() -> void:
         assert(fx._rain.multimesh.visible_instance_count==0)
         assert(not fx._sun.shadow_enabled)
         assert(board.state==original)
+        var saved_motion:Vector2=fx.motion_state()
         # Public weather changes through the authoritative turn engine.
         for i in range(Weather.CYCLE_INTERVAL):
             var next: Dictionary = Session.end_turn(board.state)
@@ -58,6 +59,7 @@ func _run() -> void:
         fx = view._climate
         assert(view.immersive_hud.radar._projected_viewport.size()==4)
         assert(fx.mode==Weather.SNOW and fx.rain==1.0 and fx.snow==0.0)
+        assert(fx.motion_state().is_equal_approx(saved_motion))
         fx.advance(0.6,false)
         assert(is_equal_approx(fx.rain,0.5) and is_equal_approx(fx.snow,0.5))
         fx.advance(0.6,false)
@@ -110,6 +112,7 @@ func _run() -> void:
     var clear_fx: Climate=large_view._climate
     assert(large_view._cells.size()==1200)
     assert(clear_fx.mode==Weather.CLEAR and clear_fx._origins.is_empty())
+    assert(clear_fx.motion_state()==Vector2.ZERO)
     assert(clear_fx._rain==null and clear_fx._snow==null and clear_fx._surface==null)
     clear_fx.advance(2.0,true)
     assert(not clear_fx._sun.shadow_enabled)

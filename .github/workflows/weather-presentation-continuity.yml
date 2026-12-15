@@ -1,0 +1,44 @@
+name: Weather presentation continuity candidate
+on:
+  push:
+    branches: [art/weather-presentation-continuity-20261215]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  weather:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Godot 4.3 and software GL
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Native weather continuity and real board regression
+        run: |
+          set -euo pipefail
+          out=build/qa/weather-continuity
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/checkout.txt"
+          godot=/tmp/Godot_v4.3-stable_linux.x86_64
+          timeout 300s "$godot" --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          for test in test_weather_presentation_continuity test_weather_3d_v21; do
+            timeout 360s xvfb-run -a -s '-screen 0 1280x800x24' env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/$test.gd" 2>&1 | tee "$out/$test.log"
+            if grep -E 'SCRIPT ERROR:|Parse Error:|Assertion failed|FAIL WEATHER' "$out/$test.log"; then exit 1; fi
+          done
+          grep -F 'PASS WEATHER CONTINUITY:' "$out/test_weather_presentation_continuity.log"
+          grep -F 'PASS TARVOKA_WEATHER_3D_V21:' "$out/test_weather_3d_v21.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: weather-continuity-evidence
+          path: |
+            build/qa/weather-continuity/
+            artifacts/tarvoka_biomes_v21_*_snow.png
