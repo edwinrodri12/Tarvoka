@@ -107,6 +107,36 @@ func _run() -> void:
         for i in range(4):
             await process_frame
         check(live.active_track=="estandarte_de_acero_v3","return from credits")
+        host.call("_open_story_selector",1)
+        for i in range(4):
+            await process_frame
+        check(live.active_track=="mapas_de_meridian","real chapter selector")
+        var story: Control=host.get("story_chapter_menu") as Control
+        var before: Dictionary=host.get("board").get("state").duplicate(true)
+        story.call("open_prologue")
+        for i in range(4):
+            await process_frame
+        check(story.call("prologue_is_open") and live.active_track=="introduccion","actual optional prologue plays intro")
+        var intro: Node=story.get_node("CampaignPrologue")
+        var intro_stream: AudioStream=live.music.stream
+        intro.call("next_page")
+        check(int(intro.get("page"))==1,"intro navigation")
+        intro.call("previous_page")
+        check(int(intro.get("page"))==0,"intro previous")
+        check(live.music.stream==intro_stream,"page transitions do not restart music")
+        intro.call("close")
+        for i in range(4):
+            await process_frame
+        check(not story.call("prologue_is_open") and live.active_track=="mapas_de_meridian","skip restores chapter map")
+        check(host.get("board").get("state")==before,"prologue does not change battle state")
+        intro_stream=null
+        story.call("open_prologue")
+        for i in range(4):
+            await process_frame
+        host.call("_story_to_home")
+        for i in range(4):
+            await process_frame
+        check(not story.call("prologue_is_open") and live.active_track=="estandarte_de_acero_v3","leaving story retires intro")
         host.call("_prepare_skirmish")
         for i in range(4):
             await process_frame

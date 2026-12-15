@@ -35,3 +35,6 @@ Re-measured all 43 exact original OGGs locally using FFmpeg EBU R128 true-peak a
 
 ## Leak regression gate
 Run 49458917141 passed every assertion including new deadline routes, but emitted an ObjectDB teardown warning in OST43. Do not count that run as leak-free. Follow-up applies the already-proven native SFX child tree_exiting.stop lifecycle to all music/legacy voices, tests teardown with live playback, allows the mixer one normal callback, and treats object/resource leak warnings as failures (verbose OST43 log). Verify on new commit; no error suppression.
+
+## Optional narrative prologue
+Added a real, optional four-panel animated Meridian introduction to the existing story selector. Uses approved official faction crests, established spoiler-free narrative, native controls, scrollable text and manual navigation/skip. Does not start or change missions, save data or battle state. Main audio bridge routes the intro only when the prologue is visible; closing restores map music, leaving story restores home. This is lightweight in-engine presentation, not a rendered movie. The scene is not art-approved or Android-verified yet. New tests exercise actual opening/navigation/closing, no battle mutation, and music stream identity. Commander power events remain a separate gameplay dependency.

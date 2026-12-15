@@ -33,6 +33,9 @@ func _attach() -> void:
         var screen: Control=host.get(field) as Control
         if is_instance_valid(screen):
             screen.visibility_changed.connect(_queue_context)
+    var story: Node=host.get("story_chapter_menu") as Node
+    if is_instance_valid(story) and story.has_signal("prologue_visibility_changed"):
+        story.connect("prologue_visibility_changed",_queue_context)
     board.connect("tactical_action_committed",_on_action)
     board.connect("tactical_phase_completed",_on_phase)
     _queue_context()
@@ -49,7 +52,10 @@ func _sync_context() -> void:
             id="seleccion_comandantes"
         elif _visible("home_credits_menu"):
             id="mas_alla_de_meridian"
-        elif _visible("story_chapter_menu") or _visible("saved_matches_menu"):
+        elif _visible("story_chapter_menu"):
+            var story: Node=host_scene.get("story_chapter_menu") as Node
+            id="introduccion" if story.has_method("prologue_is_open") and bool(story.call("prologue_is_open")) else "mapas_de_meridian"
+        elif _visible("saved_matches_menu"):
             id="mapas_de_meridian"
         elif _visible("skirmish_setup") or _visible("command_menu"):
             id="sala_de_estrategia"
