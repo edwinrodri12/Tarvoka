@@ -394,8 +394,10 @@ func _sync_autosave_processing() -> void:
     # Only a visible HUD polls this single presentation string. The battle
     # summary hash deliberately does not include a disk failure.
     set_process(is_visible_in_tree())
-    if safe_geometry_is_3d and not is_visible_in_tree() and not _last_safe_geometry_receipt.is_empty():
-        print("TARVOKA_SAFE_HUD_3D_HIDDEN")
+    if safe_geometry_is_3d and not is_visible_in_tree():
+        if not _last_safe_geometry_receipt.is_empty():
+            print("TARVOKA_SAFE_HUD_3D_HIDDEN")
+        _last_safe_signature = "" # Retire deferred samples across a hide/reopen.
     _last_safe_geometry_receipt = ""
     if is_visible_in_tree():
         _refresh_autosave_notice()
@@ -416,10 +418,12 @@ func _process(delta: float) -> void:
 func _poll_platform_safe_rect() -> void:
     if not is_instance_valid(_platform_safe_plugin):
         if not Engine.has_singleton("TarvokaSafeInsets"):
+            _invalidate_3d_safe_geometry()
             return
         _platform_safe_plugin = Engine.get_singleton("TarvokaSafeInsets")
     var parent_control := get_parent_control()
     if parent_control == null:
+        _invalidate_3d_safe_geometry()
         return
     var raw: String = str(_platform_safe_plugin.call("requestSnapshot"))
     var logical: Rect2 = get_viewport_rect()

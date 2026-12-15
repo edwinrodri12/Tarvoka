@@ -50,9 +50,12 @@ func _run() -> void:
     assert(hud.get_global_rect()==prior_rect)
     var old_state: Dictionary = screen.board.state.duplicate(true)
     assert(screen._safe_command_geometry_payload(SNAPSHOT,viewport).is_empty())
+    hud._last_safe_signature = "pending_before_hide"
+    hud._last_safe_geometry_receipt = "fixture_before_hide"
     view.immersive_hud.menu_button.pressed.emit()
     await _settle()
     assert(screen.command_menu.visible and not view.visible)
+    assert(hud._last_safe_signature.is_empty() and hud._last_safe_geometry_receipt.is_empty())
     assert(screen.apply_safe_menu_viewport_rect(safe))
     await _settle()
     var row: Dictionary = screen._safe_command_geometry_payload(SNAPSHOT,viewport)

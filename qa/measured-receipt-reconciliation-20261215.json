@@ -14,8 +14,18 @@
     "Applied seven exact non-conflicting map/HUD hunks.",
     "Reconciled Main with existing four-tab geometry and tab bounds; measured save/resume authority restricted to tab 0.",
     "Retire receipts on hide, tab change, modal, resize and native sample loss.",
-    "Three missing QA files restored and extended."
+    "Three missing QA files restored and extended.",
+    "Retire pending 3D signatures on hide/reopen and invalidate when plugin or parent disappears; native regression now checks hide retirement."
   ],
   "limits": "Static source reconciliation only; no Godot or Android execution. Do not launch duplicate native workflow. Revalidate after focused candidate and current integrated 29-suite evidence.",
-  "production_approved": false
+  "production_approved": false,
+  "local_host_tests": {
+    "normal": "5/5",
+    "optimized": "5/5",
+    "parser_blob": "990260ade87f60932b8b448546c72286f2601d0c",
+    "test_blob": "43dbd09a27c0c9592fa60828d1b26a02bf7c025c",
+    "hashes_match_remote": true,
+    "scope": "synthetic log and geometry fixtures only"
+  },
+  "resume": "Run current integrated 29 suites and measured focused evidence first; then rebase/reconcile this isolated candidate onto the verified latest source and run native receipt plus command tabs, layouts, A03/M06, audio and ARM64 regression on exactly that resulting tree. No source or binary approval from host tests."
 }
