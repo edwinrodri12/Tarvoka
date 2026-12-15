@@ -15,11 +15,16 @@ const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
 const Models = preload("res://scripts/ui/UnitModels3D.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
+const Framebuffer = preload("res://scripts/ui/NativeFramebuffer3D.gd")
 
 func _initialize() -> void:
     call_deferred("_run")
 
 func _check_native_presence_and_resolution() -> void:
+    assert(Framebuffer.fit_pixels(Vector2(1520,720)*1.5)==Vector2i(2280,1080))
+    assert(Framebuffer.fit_pixels(Vector2(3840,2160))==Vector2i(2560,1440))
+    assert(Framebuffer.fit_pixels(Vector2(3000,1000))==Vector2i(2560,853))
+    assert(Framebuffer.fit_pixels(Vector2(900,1600))==Vector2i(810,1440))
     assert(BattleView.tactical_render_shrink(Vector2(1280,720))==1)
     assert(BattleView.tactical_render_shrink(Vector2(1280,720),true)==2)
     assert(BattleView.tactical_render_shrink(Vector2(2560,1600))==2)
@@ -294,12 +299,18 @@ func _run() -> void:
     # Simulate Android's entry policy on the desktop CI runner. The same
     # production entrypoints, not the manual 3D button, must open the view.
     main._default_live_3d = true
+    viewer._prefer_high_quality = true
     main._confirm_new_game()
     for i in range(3):
         await process_frame
     assert(viewer.visible and viewer._live_board==board)
+    assert(viewer._native_framebuffer.active)
+    assert(viewer.preview.get_parent()!=viewer.holder)
+    assert(viewer.preview.size==Framebuffer.fit_pixels(Framebuffer.physical_extent(viewer.holder)))
+    assert(viewer._native_framebuffer.surface.texture==viewer.preview.get_texture())
     viewer._open_3d_command_center()
     assert(not viewer.visible and main.command_menu.visible)
+    assert(not viewer._native_framebuffer.active and viewer.preview.get_parent()==viewer.holder)
     main._close_command_menu()
     for i in range(3):
         await process_frame

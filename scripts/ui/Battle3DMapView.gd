@@ -109,6 +109,8 @@ var immersive_hud: Control
 var _three_d_shortcuts: HBoxContainer
 var city_perf_probe
 var _immersive_mode := false
+const NativeFramebuffer = preload("res://scripts/ui/NativeFramebuffer3D.gd")
+var _native_framebuffer = NativeFramebuffer.new()
 var _high_quality_live := false
 var _prefer_high_quality := OS.has_feature("mobile")
 var building_info_panel
@@ -1071,7 +1073,12 @@ static func tactical_render_shrink(target: Vector2, battery_saver: bool = false,
 func _sync_viewport_size() -> void:
     # A non-stretched viewport has an explicitly managed pixel size.
     # Deferred layout callbacks must not override that owner's resolution.
-    if preview == null or holder == null or not holder.stretch:
+    if preview == null or holder == null:
+        return
+    if _native_framebuffer.active:
+        _native_framebuffer.sync(holder,preview)
+        return
+    if not holder.stretch:
         return
     var saver: bool = is_instance_valid(_live_board) and bool(_live_board.get("battery_saver"))
     var shrink: int = tactical_render_shrink(holder.size,saver,_high_quality_live)
@@ -1090,6 +1097,9 @@ func _process(_delta: float) -> void:
         _engineer_index.step(_engineer_index_interaction_busy())
     if is_instance_valid(_climate):
         _climate.advance(_delta,_live_board != null and bool(_live_board.get("battery_saver")))
+    if _native_framebuffer.active:
+        _native_framebuffer.sync(holder,preview)
+        return
     var saver: bool = is_instance_valid(_live_board) and bool(_live_board.get("battery_saver"))
     var cap := Vector2i(640,400) if saver else (Vector2i(2560,1440) if _high_quality_live else Vector2i(1280,800))
     if preview.size.x > cap.x or preview.size.y > cap.y:
@@ -1226,6 +1236,10 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
         _scene.free()
     _scene = null
     _high_quality_live = high_quality
+    if high_quality:
+        _native_framebuffer.enable(holder,preview)
+    else:
+        _native_framebuffer.disable(holder,preview)
     preview.msaa_3d = Viewport.MSAA_2X if high_quality else Viewport.MSAA_DISABLED
     var model: Node3D = Terrain.build(state,public_selection,_viewing_side,false,false,false,false,false,high_quality)
     if model == null:
@@ -2707,6 +2721,8 @@ func close_view(restore_map_focus: bool = true) -> void:
     _set_immersive_mode(false)
     hide()
     preview.render_target_update_mode = SubViewport.UPDATE_DISABLED
+    _native_framebuffer.disable(holder,preview)
+    _high_quality_live = false
     city_perf_probe.set_recording(false)
     city_perf_probe.attach_battle(null)
     if _scene != null:

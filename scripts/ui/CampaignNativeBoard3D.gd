@@ -11,6 +11,8 @@ const Prefs = preload("res://scripts/ui/DisplayPreferences.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
+const NativeFramebuffer = preload("res://scripts/ui/NativeFramebuffer3D.gd")
+var _native_framebuffer = NativeFramebuffer.new()
 
 var holder: SubViewportContainer
 var preview: SubViewport
@@ -90,6 +92,7 @@ func hide_board() -> void:
     _pressed = false
     if preview != null:
         preview.render_target_update_mode = SubViewport.UPDATE_DISABLED
+        _native_framebuffer.disable(holder,preview)
     if is_instance_valid(scene):
         scene.free()
     scene = null
@@ -101,10 +104,14 @@ func hide_board() -> void:
     dimensions = Vector2i.ZERO
 
 func _resize_target() -> void:
-    if holder == null:
+    if holder == null or preview == null or not is_instance_valid(scene):
         return
-    var cap := Vector2(640,400) if _battery_saver else Vector2(2560,1440)
-    holder.stretch_shrink = clampi(ceili(maxf(holder.size.x/cap.x,holder.size.y/cap.y)),1,8)
+    if not _battery_saver:
+        _native_framebuffer.enable(holder,preview)
+    else:
+        _native_framebuffer.disable(holder,preview)
+        var cap := Vector2(640,400)
+        holder.stretch_shrink = clampi(ceili(maxf(holder.size.x/cap.x,holder.size.y/cap.y)),1,8)
     _update_camera()
 
 func sync_board(field: Dictionary, selected: String, pending: Vector2i,
@@ -235,6 +242,9 @@ func pick_cell(point: Vector2) -> Vector2i:
 
 func _process(_delta: float) -> void:
     if not visible or not is_instance_valid(preview):
+        return
+    if _native_framebuffer.active:
+        _native_framebuffer.sync(holder,preview)
         return
     var cap := Vector2i(640,400) if _battery_saver else Vector2i(2560,1440)
     if preview.size.x>cap.x or preview.size.y>cap.y:
