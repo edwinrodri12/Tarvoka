@@ -134,6 +134,7 @@ func _run() -> void:
     await _check_active_owner_removal()
     await _check_queued_owner_retirement()
     await _check_owner_signal_retirement()
+    await _check_child_playback_ownership()
     print("SFX isolated core: %d cues; failures=%d" % [count,failures])
     quit(1 if failures else 0)
 
@@ -549,3 +550,60 @@ func _check_started_mute_retirement(audio: Player) -> void:
     requested.clear()
     started.clear()
     print("SFX started reentrancy: invalidated handles retired immediately; fresh replacement preserved")
+
+# Deliberately retire private playback nodes while their owner remains live.
+# This models synchronous teardown between an accepted request and play().
+func _detach_voice_on_request(_cue: String,audio: Player,voice: AudioStreamPlayer) -> void:
+    audio.remove_child(voice)
+
+func _queue_voice_on_started(_cue: String,voice: AudioStreamPlayer) -> void:
+    voice.queue_free()
+
+func _check_child_playback_ownership() -> void:
+    var audio:=Player.new()
+    root.add_child(audio)
+    audio.set_process(false)
+    audio.prewarm_enabled=false
+    var first: AudioStreamPlayer=audio._voices[0]
+    var second: AudioStreamPlayer=audio._voices[1]
+    audio.cue_requested.connect(_detach_voice_on_request.bind(audio,first),CONNECT_ONE_SHOT)
+    var fresh: Dictionary=audio.play_cue("engine_wheeled",-20.0,-1.0)
+    check(not first.is_inside_tree() and not first.playing,"retired child never starts")
+    check(not fresh.is_empty() and fresh.get("index")==1 and second.playing,"detached first slot skipped, stable second index")
+    audio.stop_all()
+    audio.add_child(first)
+    audio.cue_started.connect(_queue_voice_on_started.bind(first),CONNECT_ONE_SHOT)
+    var retired: Dictionary=audio.play_cue("engine_wheeled",-20.0,-1.0)
+    check(retired.is_empty() and first.is_queued_for_deletion() and not first.playing,"started callback retires child before returning handle")
+    check(Mixer.managed_voice_count()==0,"queued child has no retained reservation")
+    fresh=audio.play_cue("engine_tracked",-20.0,-1.0)
+    check(not fresh.is_empty() and fresh.get("index")==1 and second.playing,"queued child excluded immediately")
+    await process_frame
+    await process_frame
+    check(not is_instance_valid(first),"queued playback child freed")
+    audio.stop_all()
+    fresh=audio.play_cue("engine_tracked",-20.0,-1.0)
+    check(not fresh.is_empty() and fresh.get("index")==1 and second.playing,"freed child excluded without changing handle indices")
+    var weather: AudioStreamPlayer=audio._weather
+    audio.set_weather("rain",true,"coastal")
+    check(weather.playing,"live ambient fixture")
+    audio.remove_child(weather)
+    audio.set_weather("clear",true,"urban")
+    audio._process(0.1)
+    check(not weather.playing and weather.stream==null and audio._environment_cue.is_empty(),"detached ambient player stays silent")
+    check(second.playing,"ambient retirement preserves independent effect")
+    audio.add_child(weather)
+    audio.set_weather("clear",true,"urban")
+    check(weather.playing and audio._environment_cue=="urban_air","reattached ambience starts only current climate")
+    audio.stop_all()
+    # Queue all surviving effect children, while keeping the owner live.
+    for voice in audio._voices:
+        if is_instance_valid(voice):
+            voice.queue_free()
+    check(audio.play_cue("rifle").is_empty(),"no available child means no playback")
+    audio.queue_free()
+    await process_frame
+    await process_frame
+    await create_timer(0.35,true,false,true).timeout
+    check(Mixer.managed_voice_count()==0,"child retirement leaves no reservations")
+    print("SFX private child playback ownership: detached, queued, freed, reattached")
