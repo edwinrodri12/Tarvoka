@@ -35,6 +35,10 @@ jobs:
           grep -F 'PASS GUARD RECOVERY:' "$out/native.log"
           test "$(find "$out" -name '*.png' | wc -l)" -eq 24
           sha256sum -c "$out/source.sha256"
+          timeout 300s xvfb-run -a -s '-screen 0 1280x800x24' env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_guard_integral_camera.gd 2>&1 | tee "$out/camera.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|FAIL GUARD CAMERA:' "$out/camera.log"; then exit 1; fi
+          grep -F 'PASS GUARD CAMERA:' "$out/camera.log"
+          test "$(find build/qa/guard-integral-camera -name '*.png' | wc -l)" -eq 16
           python3 - <<'PY'
           import json,os
           from pathlib import Path
@@ -49,7 +53,9 @@ jobs:
         if: always()
         with:
           name: guard-integral-recovery-native
-          path: build/qa/guard-integral-recovery/
+          path: |
+            build/qa/guard-integral-recovery/
+            build/qa/guard-integral-camera/
           retention-days: 14
 
   regressions:

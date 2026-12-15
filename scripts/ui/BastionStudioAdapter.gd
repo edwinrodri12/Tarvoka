@@ -1937,7 +1937,8 @@ func _install_unified_studio_navigation() -> void:
     _button(_guard_grip_panel,"Mandíbula · prueba",func(): _guard_face_button(1))
     _button(_guard_grip_panel,"Máscara · prueba",func(): _guard_face_button(2))
     _guard_integral_recovery_button=_button(_guard_grip_panel,"Acabado integral · aplicar",_guard_toggle_integral_recovery)
-    _guard_integral_recovery_button.tooltip_text="Candidato recuperado: protección, materiales PBR y casco. Pulsar de nuevo restaura el acabado anterior."
+    _guard_integral_recovery_button.tooltip_text="Candidato recuperado: protección, materiales PBR y casco. Pulsar de nuevo restaura el acabado de la protección base."
+    _button(_guard_grip_panel,"Encuadrar acabado integral",func():_guard_integral_view_set("body"))
     _guard_grip_panel.hide()
     _engineer_history_panel=VBoxContainer.new()
     _engineer_history_panel.name="IngenieroHistorialInspeccion"
@@ -3214,6 +3215,9 @@ func _g16_review_spin() -> void:
 # The same SubViewport, camera, scene and role/faction controls are reused.
 # V1 and V2 are real Godot MeshInstance3D trees, not image swaps.
 func _infantry_review_focus(closeup: bool) -> void:
+    if _guard_integral_view_active():
+        _guard_integral_view_set("head" if closeup else "body")
+        return
     if model_root==null or not InfantryV1.supports(_role):
         return
     if closeup and infantry_review_lod!=13:
@@ -3811,6 +3815,7 @@ func _guard_toggle_integral_recovery()->void:
         if not GuardIntegralRecovery.restore(model_root):
             status_label.text="Guardia · no se pudo restaurar el acabado; se conserva la selección."
             return
+        _guard_integral_view_release()
         _guard_sync_integral_recovery()
         _update_details()
         status_label.text="Guardia · acabado anterior restaurado."
@@ -3897,6 +3902,7 @@ func _infantry_review_rebuild(latest: bool, lod: int) -> bool:
             return false
     var previous_damage:int=InfantryV1.damage_stage(model_root)
     var previous: Node3D=model_root
+    _guard_integral_view_release()
     # Release the old bank synchronously after a successful new build.
     _guard_face_cache_clear(previous.get_instance_id())
     preview.remove_child(previous)
@@ -4061,6 +4067,9 @@ func _infantry_play(kind: String) -> void:
         "3D "+_infantry_review_edition()]
 
 func _rotate(degrees: float) -> void:
+    if _guard_integral_view_owned and infantry_360_tween!=null and infantry_360_tween.is_valid():
+        infantry_360_tween.kill()
+        infantry_360_tween=null
     if _role=="bomber":
         _a08_stop_spin()
     if _role=="fighter":
@@ -7345,6 +7354,7 @@ func _show_p06_fleet(count: int) -> void:
     _update_details()
 
 func _reset_camera() -> void:
+    _guard_integral_view_release()
     if _role=="loitering":
         _yaw=A03_DEFAULT_YAW
         _zoom=1.0
@@ -7362,6 +7372,11 @@ func _reset_camera() -> void:
     _update_camera()
 
 func _update_camera() -> void:
+    if _guard_integral_view_owned:
+        if _guard_integral_view_active():
+            _guard_integral_view_fit()
+            return
+        _guard_integral_view_release()
     super._update_camera()
     if _role=="loitering" and is_instance_valid(camera) and is_instance_valid(preview):
         var aspect_a03:float=float(preview.size.x)/maxf(1.0,float(preview.size.y))
@@ -7587,6 +7602,7 @@ func _stage_p06() -> int:
         "tarvoka_apc_v3_damage_stage",0)),0,4)
 
 func _display_role(role: String) -> void:
+    _guard_integral_view_release()
     _sfx_preview_cancel()
     if _role=="apc" and is_instance_valid(model_root):
         P06Audio.stop(model_root)
@@ -7982,6 +7998,7 @@ func _display_role(role: String) -> void:
     _fighter_queue_web_report()
 
 func _switch_category(index: int) -> void:
+    _guard_integral_view_release()
     _sfx_preview_cancel()
     if is_instance_valid(_studio_sfx_readout):
         _studio_sfx_readout.text="SFX · sin reproducción del banco"
@@ -10820,3 +10837,65 @@ func _a03_sync_action_buttons()->void:
         button.disabled=blocked
         button.text=str(names[3] if paused and current==names[0] else (names[2] if playing and current==names[0] else names[1]))
         button.tooltip_text="Restaura D0 para volver a reproducir esta acción" if blocked else str(button.text)+" · Pulsa para reproducir, pausar o continuar"
+
+
+# Optional camera-only inspection of the recovered physical LOD8. No
+# automatic LOD13 replacement, no resource mutation and no second camera.
+var _guard_integral_view_owned:bool=false
+var _guard_integral_view_mode:String=""
+var _guard_integral_saved_transform:Transform3D
+var _guard_integral_saved_projection:int
+var _guard_integral_saved_size:float
+var _guard_integral_saved_zoom:float
+var _guard_integral_saved_focus:bool
+
+func _guard_integral_view_active()->bool:
+    return _role=="line" and is_instance_valid(model_root) and model_root.has_meta(GuardIntegralRecovery.FLAG) and category_picker!=null and category_picker.selected==0 and infantry_review_lod==8
+
+func _guard_integral_view_set(mode:String)->void:
+    if not _guard_integral_view_active() or mode not in ["body","head"] or not is_instance_valid(camera):
+        return
+    if infantry_360_tween!=null and infantry_360_tween.is_valid():
+        infantry_360_tween.kill()
+        infantry_360_tween=null
+    if not _guard_integral_view_owned:
+        _guard_integral_saved_transform=camera.global_transform
+        _guard_integral_saved_projection=camera.projection
+        _guard_integral_saved_size=camera.size
+        _guard_integral_saved_zoom=_zoom
+        _guard_integral_saved_focus=_infantry_helmet_focus
+        _guard_integral_view_owned=true
+    if mode!=_guard_integral_view_mode:_zoom=1.0
+    _guard_integral_view_mode=mode
+    _infantry_helmet_focus=mode=="head"
+    _guard_integral_view_fit()
+    status_label.text="Guardia · inspección de casco sin cambiar LOD8" if mode=="head" else "Guardia · acabado integral encuadrado"
+
+func _guard_integral_view_fit()->void:
+    if not _guard_integral_view_active() or not is_instance_valid(camera) or not is_instance_valid(preview) or preview.size.x<=0 or preview.size.y<=0:
+        return
+    var head:Node3D=model_root.find_child("CabezaRig",true,false) as Node3D
+    var close:bool=_guard_integral_view_mode=="head" and is_instance_valid(head)
+    var target:Vector3=head.global_position if close else model_root.to_global(Vector3(0,1.10,0))
+    var offset:Vector3=Vector3(0,0.10,6.3) if close else Vector3(5.3,3.0,6.3)
+    camera.projection=Camera3D.PROJECTION_ORTHOGONAL
+    camera.global_position=target+offset
+    camera.look_at(target,Vector3.UP)
+    var bounds:Rect2=_medic_projected_bounds(true)
+    if not bounds.has_area():return
+    var center:Vector2=bounds.get_center()
+    camera.global_position+=camera.global_transform.basis.x*center.x+camera.global_transform.basis.y*center.y
+    var aspect:float=maxf(0.15,float(preview.size.x)/float(preview.size.y))
+    var height:float=maxf(bounds.size.y/0.80,bounds.size.x/(0.84*aspect))
+    camera.size=height*(aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else 1.0)/maxf(0.35,_zoom)
+
+func _guard_integral_view_release()->void:
+    if not _guard_integral_view_owned:return
+    _guard_integral_view_owned=false
+    _guard_integral_view_mode=""
+    if is_instance_valid(camera):
+        camera.global_transform=_guard_integral_saved_transform
+        camera.projection=_guard_integral_saved_projection
+        camera.size=_guard_integral_saved_size
+    _zoom=_guard_integral_saved_zoom
+    _infantry_helmet_focus=_guard_integral_saved_focus
