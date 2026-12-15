@@ -73,6 +73,30 @@ func _test_native_gestures(screen: Control) -> void:
     _touch_native(view,0,point,false)
     assert(view._touch_points.is_empty() and picks.is_empty())
     assert(view.focus==start_focus and view.zoom_factor==start_zoom)
+    var original_scale: Vector2 = view.holder.scale
+    _touch_native(view,0,point,true)
+    assert(view._touch_points.size()==1)
+    view.holder.scale=Vector2(0.0,1.0)
+    assert(view.pick_cell(point)==Vector2i(-1,-1))
+    view.set_zoom_factor(2.0)
+    view._pan_by(Vector2(50,0))
+    _touch_native(view,0,point,false)
+    assert(view._touch_points.is_empty() and picks.is_empty())
+    view.holder.scale=original_scale
+    view._resize_target()
+    if view._native_framebuffer.active:
+        _touch_native(view,0,point,true)
+        assert(view._touch_points.size()==1)
+        view.holder.scale=original_scale*0.8
+        assert(view.pick_cell(point)==Vector2i(-1,-1))
+        view._resize_target()
+        assert(view._touch_points.is_empty())
+        assert(view._native_framebuffer.ready_for_input(view.holder,view.preview,view.camera))
+        _touch_native(view,0,point,false)
+        view.holder.scale=original_scale
+        view._resize_target()
+    assert(view.pick_cell(point)==cell)
+    assert(view.focus==start_focus and view.zoom_factor==start_zoom and picks.is_empty())
     _touch_native(view,0,point,true)
     _touch_native(view,0,point,false,true)
     assert(picks.is_empty())
