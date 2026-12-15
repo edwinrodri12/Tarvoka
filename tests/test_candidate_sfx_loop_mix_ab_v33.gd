@@ -15,6 +15,7 @@ var rate:float
 var rows:Array[Dictionary]=[]
 var original:Dictionary={}
 var centered:Dictionary={}
+var unchanged:Dictionary={}
 
 func _initialize()->void:
     call_deferred("_run")
@@ -50,6 +51,19 @@ func stats(data:PackedVector2Array,start:int,count:int)->Dictionary:
     var mean:float=total/(2.0*count)
     return {"mean":mean,"ac_rms":sqrt(maxf(0.0,sum2/(2.0*count)-mean*mean)),"peak":peak,"max_delta":max_delta}
 
+# Digest the actual stream selected by the player, never a declared cue name
+# alone. The replay auditor compares these bytes to the independent v32/v33
+# receipt and requires identical unchanged sources in both mixed windows.
+func record_input(inputs:Dictionary,cue:String,stream:AudioStreamWAV,expected:AudioStreamWAV)->void:
+    if stream==null or not Bank.matches_spec(cue,stream) or stream!=expected or inputs.has(cue):
+        check(false,"actual source stream identity "+cue)
+        return
+    var h:=HashingContext.new()
+    if h.start(HashingContext.HASH_SHA256)!=OK or h.update(stream.data)!=OK:
+        check(false,"actual PCM hash "+cue)
+        return
+    inputs[cue]={"bytes":stream.data.size(),"pcm_sha256":h.finish().hex_encode()}
+
 func select_bank(mode:String)->void:
     for cue in Center.MECHANICAL:
         Bank._cache[cue]=original[cue] if mode=="v32" else centered[cue]
@@ -62,6 +76,7 @@ func run_window(mode:String,name:String,cues:Array[String],mixed:bool)->Dictiona
     check(Mixer.managed_voice_count()==0,"no old gain reservations")
     select_bank(mode)
     capture.clear_buffer()
+    var inputs:Dictionary={}
     for i in range(cues.size()):
         var owner:Player=a if i<Player.MAX_VOICES else b
         var cue:String=cues[i]
@@ -69,11 +84,17 @@ func run_window(mode:String,name:String,cues:Array[String],mixed:bool)->Dictiona
         check(not handle.is_empty(),"actual accepted loop "+cue)
         if not handle.is_empty():
             var expected:AudioStreamWAV=original[cue] if mode=="v32" else centered[cue]
-            check(owner._voices[handle["index"]].stream==expected,"actual stream identity "+cue)
+            record_input(inputs,cue,owner._voices[handle["index"]].stream as AudioStreamWAV,expected)
     if mixed:
         a.set_weather("rain",true,"coastal")
-        check(not b.play_cue("explosion_heavy",-12.0).is_empty(),"mixed attack")
-        check(not b.play_cue("rifle",-12.0).is_empty(),"mixed rifle")
+        check(a._weather.playing,"mixed actual weather")
+        record_input(inputs,"rain",a._weather.stream as AudioStreamWAV,unchanged["rain"])
+        for cue in ["explosion_heavy","rifle"]:
+            var handle:Dictionary=b.play_cue(cue,-12.0)
+            check(not handle.is_empty(),"mixed effect "+cue)
+            if not handle.is_empty():
+                record_input(inputs,cue,b._voices[handle["index"]].stream as AudioStreamWAV,unchanged[cue])
+    check(inputs.size()==cues.size()+(3 if mixed else 0),"complete actual input inventory")
     check(Mixer.managed_voice_count()>=cues.size(),"actual loop reservations")
     await wait_real(.45)
     var steady_start:int=capture.get_frames_available()
@@ -104,7 +125,7 @@ func run_window(mode:String,name:String,cues:Array[String],mixed:bool)->Dictiona
             raw.store_float(v.x)
             raw.store_float(v.y)
         raw.close()
-    var row:Dictionary={"mode":mode,"name":name,"file":filename,"rate":rate,"frames":count,"steady_start":steady_start,"steady_count":steady_count,"stop_frame":stop_frame,"tail_count":tail_count,"whole":whole,"steady":steady,"start":start,"stop":stop,"tail":tail}
+    var row:Dictionary={"mode":mode,"name":name,"file":filename,"rate":rate,"frames":count,"steady_start":steady_start,"steady_count":steady_count,"stop_frame":stop_frame,"tail_count":tail_count,"whole":whole,"steady":steady,"start":start,"stop":stop,"tail":tail,"inputs":inputs}
     rows.append(row)
     print("DC_AB "+JSON.stringify(row))
     return row
@@ -137,7 +158,13 @@ func _run()->void:
             quit(1)
             return
     for cue in ["rain","explosion_heavy","rifle"]:
-        Bank.clip(cue)
+        var actual:AudioStreamWAV=Bank.clip(cue)
+        var reference:AudioStreamWAV=Bank.synthesize(cue)
+        if actual==null or reference==null or not Bank.matches_spec(cue,actual) or actual.data!=reference.data:
+            printerr("Unchanged mixed source differs from exact v32 synthesis "+cue)
+            quit(1)
+            return
+        unchanged[cue]=actual
     Mixer.ensure()
     check(Mixer.set_level("effects",100) and Mixer.set_level("ambience",100),"isolated maximum mix")
     AudioServer.set_bus_mute(0,false)
@@ -177,12 +204,13 @@ func _run()->void:
     Bank._sources=saved_sources
     original.clear()
     centered.clear()
+    unchanged.clear()
     capture=null
     var out:=FileAccess.open(output.path_join("ab.json"),FileAccess.WRITE)
     if out==null:
         failures+=1
     else:
-        out.store_string(JSON.stringify({"schema":1,"scope":"native Master A/B, private cache substitution, not physical speaker or Web","windows":rows,"failures":failures},"  "))
+        out.store_string(JSON.stringify({"schema":2,"scope":"native Master A/B, private cache substitution, not physical speaker or Web","windows":rows,"failures":failures},"  "))
         out.close()
     print("Mechanical A/B: 22 native Master windows; failures=%d"%failures)
     quit(1 if failures else 0)
