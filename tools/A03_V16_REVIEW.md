@@ -53,3 +53,42 @@ all seven suite outcomes, revision and LOD inventory, 28 original PNG digests,
 decoded pixels and restoration. It does not cryptographically authenticate a
 downloaded GitHub artifact; obtain it from the linked successful run. Synthetic
 fixtures are not screenshots of the game.
+
+
+## Independent source geometry review (subsequent execution)
+
+The local environment has no Godot binary and cannot resolve github.com for
+a direct clone. The native Actions job remains queued; no native artifact
+was available at this review. To obtain useful independent evidence without
+superseding the candidate, `preview_a03_source.py` reconstructs the decorative
+game-art meshes and rasterizes them using NumPy/Pillow with an orthographic
+camera and flat approximate lighting.
+
+```sh
+python3 tools/preview_a03_source.py /path/to/candidate/scripts/ui/A03LoiteringArtV1.gd /path/to/source-preview
+```
+
+The tested local station excerpt matched the exact candidate's source block
+(1071 ASCII bytes, FNV-1a db703220; source blob
+be135d9b016b52165272ff1470a0bf9ed931f99c).
+The published preview script has the same Git blob as the executed local script.
+Five camera views for each of the three LODs yielded 15 projected frames.
+The mesh inventory exactly matches the candidate receipt contract: 512/640/2016
+triangles and 6/6/10 parts. Projected silhouette intersection-over-union
+against inspection LOD13:
+
+| View | LOD6 | LOD8 |
+| --- | ---: | ---: |
+| Top | 1.00000 | 1.00000 |
+| Front | 0.95259 | 0.93255 |
+| Side | 0.99898 | 0.96580 |
+| Three-quarter | 0.97782 | 0.98426 |
+| Bottom | 1.00000 | 1.00000 |
+
+The front view of LOD8 is the largest silhouette discrepancy. Review this
+in the native viewer before changing tessellation; these metrics are diagnostic
+and not an approved acceptance threshold. Do not alter the locked candidate
+on the basis of the flat-color preview alone. The images do not reproduce
+Godot's smooth normals, PBR, faction crests, or effects. The 16 synthetic
+evidence-tool tests were also rerun successfully. The exact native-review
+handoff above remains the next integration gate.
