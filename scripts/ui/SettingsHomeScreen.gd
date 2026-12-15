@@ -274,12 +274,14 @@ func _sync_practice() -> void:
 func _fit_practice_board() -> void:
     if not is_instance_valid(practice) or not is_instance_valid(practice.board) or not is_instance_valid(controls_scroll):
         return
-    var available: float = controls_scroll.size.y - section_heading.size.y - 13.0
+    var available: float = controls_scroll.size.y - 4.0
+    if section_heading.visible:
+        available -= section_heading.size.y + 9.0
     if section_caption.visible:
         available -= section_caption.size.y + 9.0
     if controls_scroll.size.y <= 0.0:
         return
-    var target: float = floorf(clampf(available,160.0,384.0))
+    var target: float = floorf(clampf(available,96.0,384.0))
     if not is_equal_approx(practice.board.custom_minimum_size.y,target):
         practice.board.custom_minimum_size.y = target
 
@@ -327,6 +329,7 @@ func _refresh() -> void:
             section_heading.text="MEZCLA DE AUDIO"
             section_caption.text="General, música, efectos y ambiente."
     display_save_notice.visible = (display or power) and not _display_saved
+    section_heading.visible = not (compact_landscape and category_index == 2)
     section_caption.visible = not compact_landscape or category_index == 3
     if display_save_notice.visible or (sound_panel.visible and sound_save_notice.visible):
         footer_note.text = "NO SE PUDIERON GUARDAR LOS CAMBIOS"
@@ -419,6 +422,7 @@ func reflow_for_size(viewport: Vector2) -> void:
         "font_size",14 if compact_landscape else 18)
     detail_copy.add_theme_font_size_override(
         "font_size",12 if compact_landscape else 16)
+    section_heading.visible = not (compact_landscape and category_index == 2)
     section_caption.visible = not compact_landscape or category_index == 3
     secondary_badges.visible = not compact_landscape
     footer_note.visible = not compact_landscape
