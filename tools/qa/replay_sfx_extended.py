@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Replay an exact extended native evidence ZIP without extracting files.
+"""Replay exact extended or final native evidence ZIP without extracting files.
 A valid failed run is evidence, not a certificate; --require-pass rejects it.
+Final mode requires the independently retained exact suite-plan file.
 """
 import argparse
 import hashlib
@@ -37,7 +38,42 @@ def stream_digest(stream):
     return h.hexdigest()
 
 
-def replay(path, expected_sha, expected_source):
+def validate_suite_inventory(read, lines, names, expected_mode, expected_plan=None):
+    counts = {"extended": 38, "final-native": 59}
+    require(expected_mode in counts, "unsupported scope")
+    require(lines("scope.txt") == ["ORIGINALS_ONLY; mode=" + expected_mode + "; Linux Dummy audio; no Android, Web or release approval"], "wrong scope")
+    if expected_mode == "final-native":
+        require(expected_plan is not None, "independent final suite plan required")
+    if expected_plan is not None:
+        require(read("planned_extended.tsv") == expected_plan, "suite plan differs from independent reference")
+    plan = [row.split("\t") for row in lines("planned_extended.tsv")]
+    require(all(3 <= len(r) <= 5 and r[1] in ("display", "headless") and all(r) for r in plan), "invalid plan row")
+    planned = [r[0] for r in plan]
+    rows = [row.split("\t") for row in lines("suite_results.tsv")]
+    require(len(planned) == len(set(planned)) == len(rows) == counts[expected_mode], "incomplete suite inventory")
+    require(all(len(r) == 3 and re.fullmatch(r"test_[a-z0-9_]+", r[0]) and r[1].isdigit() for r in rows), "invalid suite row")
+    require([r[0] for r in rows] == planned == lines("attempted_suites.txt"), "attempted inventory mismatch")
+    passed = [r[0] for r in rows if r[1:] == ["0", "pass"]]
+    require(all(r[2] != "pass" or r[1] == "0" for r in rows), "invalid pass status")
+    require(passed == lines("completed_suites.txt"), "completed inventory mismatch")
+    success = len(passed) == len(rows)
+    status = lines("status.txt")
+    require(status == ["PASS_FOCUSED_LINUX_NATIVE_ONLY"] if success else len(status) == 1 and status[0].startswith("FAIL_OR_INCOMPLETE"), "contradictory final status")
+    require(all(PREFIX + name + ".log" in names for name in planned), "missing suite log")
+    if expected_mode == "final-native":
+        diagnostic = re.compile(r"SCRIPT ERROR:|(^|\s)ERROR:|Parse Error:|Import failed|Assertion failed|ObjectDB instances leaked|resources still in use at exit")
+        for name, _, marker, *extras in plan:
+            pattern = re.compile(marker)
+            if name not in passed:
+                continue
+            log = lines(name + ".log")
+            require(not any(diagnostic.search(line) for line in log), "rejected diagnostic in passed suite: " + name)
+            require(any(pattern.search(line) for line in log), "missing primary marker in passed suite: " + name)
+            require(all(extra in log for extra in extras), "missing supplementary marker in passed suite: " + name)
+    return rows, passed, success
+
+
+def replay(path, expected_sha, expected_source, expected_mode="extended", expected_plan=None):
     with path.open("rb") as f:
         require(stream_digest(f) == expected_sha, "archive digest mismatch")
     with zipfile.ZipFile(path) as z:
@@ -47,7 +83,6 @@ def replay(path, expected_sha, expected_source):
         read = lambda n: z.read(PREFIX + n)
         lines = lambda n: read(n).decode("utf-8").splitlines()
         require(lines("source_commit.txt") == [expected_source], "wrong source")
-        require(lines("scope.txt") == ["ORIGINALS_ONLY; mode=extended; Linux Dummy audio; no Android, Web or release approval"], "wrong scope")
         hashes = {}
         for line in lines("SHA256SUMS"):
             match = re.fullmatch(r"([0-9a-f]{64})  \./([A-Za-z0-9_.-]+)", line)
@@ -58,18 +93,7 @@ def replay(path, expected_sha, expected_source):
                 require(stream_digest(f) == value, "evidence digest mismatch: " + name)
             hashes[name] = value
         require(set(PREFIX + n for n in hashes) | {PREFIX + "SHA256SUMS"} == {n for n in names if n.startswith(PREFIX)}, "unhashed evidence path")
-        planned = [row.split("\t")[0] for row in lines("planned_extended.tsv")]
-        rows = [row.split("\t") for row in lines("suite_results.tsv")]
-        require(len(planned) == len(set(planned)) == len(rows) == 38, "incomplete suite inventory")
-        require(all(len(r) == 3 and re.fullmatch(r"test_[a-z0-9_]+", r[0]) and r[1].isdigit() for r in rows), "invalid suite row")
-        require([r[0] for r in rows] == planned == lines("attempted_suites.txt"), "attempted inventory mismatch")
-        passed = [r[0] for r in rows if r[1:] == ["0", "pass"]]
-        require(all(r[2] != "pass" or r[1] == "0" for r in rows), "invalid pass status")
-        require(passed == lines("completed_suites.txt"), "completed inventory mismatch")
-        success = len(passed) == len(rows)
-        status = lines("status.txt")
-        require(status == ["PASS_FOCUSED_LINUX_NATIVE_ONLY"] if success else len(status) == 1 and status[0].startswith("FAIL_OR_INCOMPLETE"), "contradictory final status")
-        require(all(PREFIX + name + ".log" in names for name in planned), "missing suite log")
+        rows, passed, success = validate_suite_inventory(read, lines, names, expected_mode, expected_plan)
         receipt = json.loads(read("extended-pcm-identity.json"))
         bank = json.loads(read("sfx-manifest.json"))
         raw, wavs, seen = {}, {}, set()
@@ -112,14 +136,18 @@ def replay(path, expected_sha, expected_source):
             require(math.isclose(peak,row["peak"],abs_tol=1e-7) and math.isclose(rms,row["rms"],abs_tol=1e-7), "capture statistics mismatch: "+n)
             require(peak<=.90 and (peak<=.0001 if n in ("idle","muted","restored_idle") else peak>=.01 and rms>=.0003), "headroom or signal failure: "+n)
             peaks[n]=peak; frames+=row["frames"]
-        return {"source":expected_source,"archive_sha256":expected_sha,"verified_files":len(hashes),"attempted":len(rows),"passed":len(passed),"failed":[r for r in rows if r[2]!="pass"],"native_pass":success,"pcm_identity":identity,"capture_frames":frames,"capture_peaks":peaks,"scope":"native Linux digital evidence only"}
+        return {"source":expected_source,"archive_sha256":expected_sha,"verified_files":len(hashes),"attempted":len(rows),"passed":len(passed),"failed":[r for r in rows if r[2]!="pass"],"native_pass":success,"pcm_identity":identity,"capture_frames":frames,"capture_peaks":peaks,"mode":expected_mode,"scope":"native Linux digital evidence only"}
 
 
 if __name__ == "__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("archive",type=Path); p.add_argument("--sha256",required=True); p.add_argument("--source",required=True)
+    p.add_argument("--mode",choices=("extended","final-native"),default="extended")
+    p.add_argument("--plan",type=Path,help="independent trusted suite-plan TSV (required for final-native)")
     p.add_argument("--require-pass",action="store_true"); args=p.parse_args()
-    result=replay(args.archive,args.sha256,args.source)
+    if args.mode == "final-native" and args.plan is None:
+        p.error("--mode final-native requires --plan")
+    result=replay(args.archive,args.sha256,args.source,args.mode,args.plan.read_bytes() if args.plan else None)
     print(json.dumps(result,indent=2,sort_keys=True))
     if args.require_pass and not result["native_pass"]:
         raise SystemExit(1)
