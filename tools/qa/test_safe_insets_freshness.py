@@ -34,9 +34,9 @@ public class SurfaceView extends View {}''',
 public class Window { public ViewGroup decor=new ViewGroup(); public View getDecorView(){return decor;} }''',
     'android/app/Activity.java': '''package android.app;
 import android.view.Window; import java.util.ArrayDeque;
-public class Activity { public Window window=new Window(); public boolean finishing,destroyed,reject,focused=true;
+public class Activity { public Window window=new Window(); public boolean finishing,destroyed,reject,inline,focused=true;
  public ArrayDeque<Runnable> queue=new ArrayDeque<>(); public boolean isFinishing(){return finishing;} public boolean isDestroyed(){return destroyed;} public boolean hasWindowFocus(){return focused;} public Window getWindow(){return window;}
- public void runOnUiThread(Runnable r){if(reject)throw new IllegalStateException("post rejected"); queue.add(r);} public void drain(){while(!queue.isEmpty())queue.remove().run();} }''',
+ public void runOnUiThread(Runnable r){if(reject)throw new IllegalStateException("post rejected"); if(inline)r.run();else queue.add(r);} public void drain(){while(!queue.isEmpty())queue.remove().run();} }''',
     'org/godotengine/godot/Godot.java': '''package org.godotengine.godot;
 import android.app.Activity; public class Godot { public Activity activity=new Activity(); }''',
     'org/godotengine/godot/plugin/GodotPlugin.java': '''package org.godotengine.godot.plugin;
@@ -92,6 +92,15 @@ public class FreshnessTest {
         check(p.requestSnapshot().isEmpty(),"posting failure retires sample");
         b.reject=false; p.requestSnapshot(); b.drain();
         check(p.requestSnapshot().equals(VALID),"posting failure recovery"); b.drain();
+        // UI recovers without a game-thread poll at the expiration boundary.
+        p.requestSnapshot(); SystemClock.now+=1000; b.drain();
+        check(p.requestSnapshot().isEmpty(),"recovery before next game poll still exposes expiration");
+        b.drain(); check(p.requestSnapshot().equals(VALID),"next poll obtains renewed sample"); b.drain();
+        // Android may run a callback immediately on its UI thread.
+        b.inline=true; SystemClock.now+=1000;
+        check(p.requestSnapshot().isEmpty(),"inline recovery must not hide expiry");
+        check(p.requestSnapshot().equals(VALID),"inline refresh visible on next poll");
+        check(b.queue.isEmpty(),"inline refresh schedules no extra work");
         System.out.println("PASS native safe-insets freshness checks="+checks);
     }
 }
