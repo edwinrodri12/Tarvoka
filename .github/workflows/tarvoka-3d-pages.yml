@@ -735,6 +735,19 @@ jobs:
           copy_infantry_dependency InfantryGuardShoulderReview.gd InfantryGuardGripReview.gd
           copy_infantry_dependency Battle3DMapView.gd InfantryEngineerBattleIndexController.gd
           copy_infantry_dependency InfantryEngineerBattleIndexController.gd InfantryEngineerLod8IndexReview.gd
+          # A04 was integrated after the pinned HQ source. Copy its exact
+          # direct and transitive art dependencies before importing A06.
+          if grep -Fq 'res://scripts/ui/A04CombatDroneV1.gd' scripts/ui/UnitModels3D.gd; then
+            for item in A04CombatDroneV1.gd A04InspectionPlaybackV1.gd A04BattleActionsV1.gd; do
+              test -s "hq-android-v15/scripts/ui/$item"
+              cp "hq-android-v15/scripts/ui/$item" "scripts/ui/$item"
+              cmp -s "hq-android-v15/scripts/ui/$item" "scripts/ui/$item"
+            done
+            grep -Fq 'A04Art.build' scripts/ui/UnitModels3D.gd
+            grep -Fq 'res://scripts/ui/A04InspectionPlaybackV1.gd' scripts/ui/BastionStudioAdapter.gd
+            grep -Fq 'res://scripts/ui/A04BattleActionsV1.gd' scripts/ui/BattleTerrain3D.gd
+            sha256sum scripts/ui/A04CombatDroneV1.gd scripts/ui/A04InspectionPlaybackV1.gd scripts/ui/A04BattleActionsV1.gd > /tmp/tarvoka-a04-overlay.sha256
+          fi
           # A06 is an additive candidate in the same shared Studio. Keep
           # every referenced dependency from the exact factory snapshot.
           copy_infantry_dependency UnitModels3D.gd A06TransportHelicopterV1.gd
@@ -2620,6 +2633,7 @@ jobs:
             if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/m08-shared/native.log; then exit 1; fi
             grep -F 'PASS M08 SHARED NATIVE:' build/qa/m08-shared/native.log
           fi
+          if test -s /tmp/tarvoka-a04-overlay.sha256; then sha256sum -c /tmp/tarvoka-a04-overlay.sha256; fi
           if test -s /tmp/tarvoka-a06-model.sha256; then
             sha256sum -c /tmp/tarvoka-a06-model.sha256
             node tools/test_a06_mechanical_contract.cjs
@@ -3952,6 +3966,7 @@ jobs:
         run: |
           set -euo pipefail
           sha256sum -c /tmp/tarvoka-engineer-source.sha256
+          if test -s /tmp/tarvoka-a04-overlay.sha256; then sha256sum -c /tmp/tarvoka-a04-overlay.sha256; fi
           if test -s /tmp/tarvoka-a06-model.sha256; then sha256sum -c /tmp/tarvoka-a06-model.sha256; fi
           if [ -s scripts/ui/A08BomberV1.gd ]; then
             sha256sum -c /tmp/tarvoka-a08-model.sha256
