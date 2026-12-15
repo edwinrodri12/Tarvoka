@@ -36,7 +36,9 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
     if not Visibility.enabled(state) and not Rules.valid_terrain(state["terrain"]):
         return _idle_snapshot(state)
     # Decide from the currently observable units; do not inspect hidden targets.
-    var knowledge: Dictionary = Observation.for_faction(state, faction)
+    var observation := Observation.snapshot(state, faction)
+    var sight: Dictionary = observation["sight"]
+    var knowledge: Dictionary = observation["knowledge"]
     if not knowledge.get("terrain") is Array or knowledge["terrain"].is_empty():
         return _idle_snapshot(state)
     var friends: Array = []
@@ -149,14 +151,14 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
             spent["action"] = "attack"
             return spent
 
-    var withdrawal: Dictionary = _defensive_retreat(state, knowledge, friends, enemies, occupied)
+    var withdrawal: Dictionary = _defensive_retreat(state, knowledge, friends, enemies, occupied, sight)
     if withdrawal.get("valid", false):
         return withdrawal
 
     # Moving no longer spends an attack. Set up a guaranteed elimination
     # *this turn* before wasting that opportunity on a nonlethal hit or relay
     # race. Use only observed enemies and terrain known to this faction.
-    var finish_setup: Dictionary = _advance_finishing_hit(state, knowledge, friends, enemies, occupied)
+    var finish_setup: Dictionary = _advance_finishing_hit(state, knowledge, friends, enemies, occupied, sight)
     if finish_setup.get("valid", false):
         return finish_setup
 
@@ -226,7 +228,7 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
     # Safeguard one already-owned, empty relay when an *observed* enemy can
     # legally take that tile on its next turn. This comes after lethal attacks
     # and danger-aware retreat, before chasing further objectives.
-    var defense: Dictionary = _defend_relay(state, knowledge, friends, enemies, occupied)
+    var defense: Dictionary = _defend_relay(state, knowledge, friends, enemies, occupied, sight)
     if defense.get("valid", false):
         return defense
 
@@ -234,7 +236,7 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
     # Only public scores trigger the policy; observed ownership and legal
     # visible endpoints determine the actual move.
     if bool(options.get("relay_urgency",false)) and _relay_urgent(knowledge):
-        var urgent: Dictionary = _urgent_relay_capture(state,knowledge,friends)
+        var urgent: Dictionary = _urgent_relay_capture(state, knowledge, friends, sight)
         if urgent.get("valid",false):
             return urgent
         # Commit a living ground occupant until end_turn awards its relay.
@@ -263,7 +265,7 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
 
     # Cities are a longer-term source of reinforcements. Only guards/scouts
     # may occupy and capture an urban site; never infer unseen defenders.
-    var urban_action: Dictionary = _capture_urban_site(state, knowledge, friends, occupied)
+    var urban_action: Dictionary = _capture_urban_site(state, knowledge, friends, occupied, sight)
     if urban_action.get("valid", false):
         return urban_action
     if state.has("camp_rules"):
@@ -277,13 +279,13 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
 
     # A signal-relay match offers an alternative strategic objective.
     # Prioritize reaching a neutral or opposing relay after immediate combat.
-    var objective_action: Dictionary = _advance_relay(state, knowledge, friends, occupied)
+    var objective_action: Dictionary = _advance_relay(state, knowledge, friends, occupied, sight)
     if objective_action.get("valid", false):
         return objective_action
     if enemies.is_empty():
-        return _reconnoiter(state, knowledge, friends, occupied) if Visibility.enabled(state) else _idle_snapshot(state)
+        return _reconnoiter(state, knowledge, friends, occupied, sight) if Visibility.enabled(state) else _idle_snapshot(state)
 
-    var approach: Dictionary = _tactical_approach(state,knowledge,friends,enemies)
+    var approach: Dictionary = _tactical_approach(state, knowledge, friends, enemies, sight)
     return approach if approach.get("valid",false) else _idle_snapshot(state)
 
 # Successful orders already return a fresh authoritative state. Only
@@ -291,7 +293,15 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
 static func _idle_snapshot(state: Dictionary) -> Dictionary:
     return {"valid": false, "state": state.duplicate(true), "action": "none"}
 
-static func _tactical_approach(state: Dictionary, knowledge: Dictionary, friends: Array, enemies: Array) -> Dictionary:
+# Only share a projection within one synchronous decision. Independent
+# selector calls compute their own sight. Session always validates the
+# actual order again, including any change of sight after movement.
+static func _current_cells(state: Dictionary, side: int, sight: Dictionary) -> Dictionary:
+    if sight.has("visible"):
+        return sight["visible"]
+    return Visibility.visible_cells(state, side)
+
+static func _tactical_approach(state: Dictionary, knowledge: Dictionary, friends: Array, enemies: Array, sight: Dictionary = {}) -> Dictionary:
     var idle := {"valid":false}
     var faction: int = int(state["faction"])
     # Pick the destination that meaningfully reduces route cost toward a
@@ -301,7 +311,7 @@ static func _tactical_approach(state: Dictionary, knowledge: Dictionary, friends
     # A remembered tile is usable for routing, but Session.move requires
     # its endpoint to be in current sight. Do not score impossible orders.
     var fog: bool = Visibility.enabled(state)
-    var visible: Dictionary = Visibility.visible_cells(state,faction) if fog else {}
+    var visible: Dictionary = _current_cells(state, faction, sight) if fog else {}
     var best_score := -99999999
     var best_id := ""
     var best_cell := Vector2i(-1, -1)
@@ -549,13 +559,13 @@ static func _produce_modern_reinforcements(state: Dictionary, knowledge: Diction
                 return order
     return none
 
-static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friends: Array, occupied: Array[Vector2i]) -> Dictionary:
+static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friends: Array, occupied: Array[Vector2i], sight: Dictionary = {}) -> Dictionary:
     var idle := {"valid":false}
     if not knowledge.has("economy") or not knowledge.get("economy") is Dictionary:
         return idle
     var faction: int = int(state.get("faction",-1))
     var fog: bool = Visibility.enabled(state)
-    var visible: Dictionary = Visibility.visible_cells(state,faction) if fog else {}
+    var visible: Dictionary = _current_cells(state, faction, sight) if fog else {}
     var explored: Dictionary = Visibility.explored_cells(state,faction) if fog else {}
     var best_score := -99999999
     var best_id := ""
@@ -626,7 +636,7 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
 # use the legitimate move action and then check if the already observed
 # target remains visible and attackable. Planning never reads a hidden
 # opponent's position, attributes or map terrain.
-static func _advance_finishing_hit(state: Dictionary, knowledge: Dictionary, friends: Array, enemies: Array, occupied: Array[Vector2i]) -> Dictionary:
+static func _advance_finishing_hit(state: Dictionary, knowledge: Dictionary, friends: Array, enemies: Array, occupied: Array[Vector2i], sight: Dictionary = {}) -> Dictionary:
     var none := {"valid": false}
     # A move plus the promised finishing attack needs two orders. Do not
     # spend the last limited opening order on an impossible same-phase kill.
@@ -634,7 +644,7 @@ static func _advance_finishing_hit(state: Dictionary, knowledge: Dictionary, fri
         return none
     var faction: int = int(state["faction"])
     var fog: bool = Visibility.enabled(state)
-    var visible: Dictionary = Visibility.visible_cells(state, faction) if fog else {}
+    var visible: Dictionary = _current_cells(state, faction, sight) if fog else {}
     var best_score := -999999
     var best_cell := Vector2i(-1,-1)
     var best_order: Dictionary = {}
@@ -696,11 +706,11 @@ static func _advance_finishing_hit(state: Dictionary, knowledge: Dictionary, fri
 # Defensive AI is intentionally limited: only a unit that a *visible*
 # enemy can immediately kill is eligible, and only if it can retreat beyond
 # all visible adjacent attack threats. This never reads hidden enemy data.
-static func _defensive_retreat(state: Dictionary, knowledge: Dictionary, friends: Array, enemies: Array, occupied: Array[Vector2i]) -> Dictionary:
+static func _defensive_retreat(state: Dictionary, knowledge: Dictionary, friends: Array, enemies: Array, occupied: Array[Vector2i], sight: Dictionary = {}) -> Dictionary:
     var idle := {"valid": false}
     var faction: int = int(state.get("faction", -1))
     var fog: bool = Visibility.enabled(state)
-    var visible: Dictionary = Visibility.visible_cells(state, faction) if fog else {}
+    var visible: Dictionary = _current_cells(state, faction, sight) if fog else {}
     var best_id := ""
     var best_cell := Vector2i(-1, -1)
     var best_score := -999999
@@ -783,10 +793,10 @@ static func _defensive_retreat(state: Dictionary, knowledge: Dictionary, friends
 # Reconnaissance without omniscience: rank legal *currently visible* cells by
 # how much never-explored terrain a unit would reveal from there. We use the
 # same movement validation as the player and never inspect hidden opponents.
-static func _reconnoiter(state: Dictionary, knowledge: Dictionary, friends: Array, occupied: Array[Vector2i]) -> Dictionary:
+static func _reconnoiter(state: Dictionary, knowledge: Dictionary, friends: Array, occupied: Array[Vector2i], sight: Dictionary = {}) -> Dictionary:
     var idle := {"valid": false, "state": state.duplicate(true), "action": "none"}
     var faction := int(state.get("faction", -1))
-    var visible: Dictionary = Visibility.visible_cells(state, faction)
+    var visible: Dictionary = _current_cells(state, faction, sight)
     var explored: Dictionary = Visibility.explored_cells(state, faction)
     var best_score := 0
     var best_id := ""
@@ -863,13 +873,13 @@ static func _reconnoiter(state: Dictionary, knowledge: Dictionary, friends: Arra
 # Occupied friendly relays already have a garrison; occupied hostile relays
 # cannot be entered. Restrict to a reachable defensive move this turn to avoid
 # wandering back and forth or creating an endless defensive march.
-static func _defend_relay(state: Dictionary, knowledge: Dictionary, friends: Array, enemies: Array, occupied: Array[Vector2i]) -> Dictionary:
+static func _defend_relay(state: Dictionary, knowledge: Dictionary, friends: Array, enemies: Array, occupied: Array[Vector2i], sight: Dictionary = {}) -> Dictionary:
     var idle := {"valid": false}
     if not knowledge.get("control") is Dictionary or enemies.is_empty():
         return idle
     var faction: int = int(state["faction"])
     var fog: bool = Visibility.enabled(state)
-    var visible: Dictionary = Visibility.visible_cells(state, faction) if fog else {}
+    var visible: Dictionary = _current_cells(state, faction, sight) if fog else {}
     var best_id := ""
     var best_cell := Vector2i(-1, -1)
     var best_score := -999999
@@ -950,7 +960,7 @@ static func _relay_urgent(knowledge: Dictionary) -> bool:
 
 # One immediately reachable relay, never a predicted victory from hidden
 # data. In fair-round mode the opponent may still respond before scoring.
-static func _urgent_relay_capture(state: Dictionary, knowledge: Dictionary, friends: Array) -> Dictionary:
+static func _urgent_relay_capture(state: Dictionary, knowledge: Dictionary, friends: Array, sight: Dictionary = {}) -> Dictionary:
     var idle := {"valid":false}
     if not _relay_urgent(knowledge):
         return idle
@@ -958,7 +968,7 @@ static func _urgent_relay_capture(state: Dictionary, knowledge: Dictionary, frie
     if side not in [0,1]:
         return idle
     var fog: bool = Visibility.enabled(state)
-    var visible: Dictionary = Visibility.visible_cells(state,side) if fog else {}
+    var visible: Dictionary = _current_cells(state, side, sight) if fog else {}
     var control: Dictionary = knowledge["control"]
     var best: Dictionary = {}
     var best_score := -999999
@@ -1000,12 +1010,12 @@ static func _urgent_relay_capture(state: Dictionary, knowledge: Dictionary, frie
     order["destination"] = best["destination"]
     return order
 
-static func _advance_relay(state: Dictionary, knowledge: Dictionary, friends: Array, occupied: Array[Vector2i]) -> Dictionary:
+static func _advance_relay(state: Dictionary, knowledge: Dictionary, friends: Array, occupied: Array[Vector2i], sight: Dictionary = {}) -> Dictionary:
     var idle := {"valid": false}
     if not knowledge.get("control") is Dictionary:
         return idle
     var faction: int = int(state["faction"])
-    var visible: Dictionary = Visibility.visible_cells(state, faction) if Visibility.enabled(state) else {}
+    var visible: Dictionary = _current_cells(state, faction, sight) if Visibility.enabled(state) else {}
     var best_score := -999999
     var best_id := ""
     var best_cell := Vector2i(-1, -1)
