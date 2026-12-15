@@ -170,7 +170,7 @@ static func narrative_record(state: Dictionary) -> Dictionary:
     return {"flags":["c25_corredores_aereos_defendidos"],"decision":{"support":state["kit"],"field_supply":state["supplied"].duplicate()}}
 
 static func encode(state: Dictionary) -> String:
-    return Checkpoint.encode(CHAPTER,state,start,act)
+    return Checkpoint.encode(CHAPTER,state,start,act,true)
 
 static func decode(wire: String) -> Dictionary:
-    return Checkpoint.decode(CHAPTER,wire,start,act)
+    return Checkpoint.decode(CHAPTER,wire,start,act,true)

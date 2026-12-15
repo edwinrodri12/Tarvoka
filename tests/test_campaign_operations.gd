@@ -5,7 +5,34 @@ const Catalog = preload("res://scripts/core/CampaignScenarioCatalog.gd")
 const Routes = preload("res://tests/campaign_operation_routes.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
 
+const Store = preload("res://scripts/core/CampaignScenarioStore.gd")
+
+func _required_openings() -> void:
+    for number in [25,29,30,41,49,50]:
+        var rules := Catalog.mission(number)
+        var wire := JSON.stringify({"chapter":rules.CHAPTER,"version":1,"orders":[]})
+        assert(rules.decode(wire).is_empty())
+        assert(rules.encode(rules.start()).is_empty())
+        var playable: Dictionary = rules.begin(false) if number < 30 else rules.begin({})
+        var storage := Store.new(number)
+        var path := "user://tarvoka_campaign_c%02d_qa_opening_%d.json" % [number,OS.get_process_id()]
+        assert(storage.save(playable,path))
+        assert(storage.save(playable,path))
+        var file := FileAccess.open(path,FileAccess.WRITE)
+        file.store_string(wire)
+        file.close()
+        var report := storage.load_report(path)
+        assert(report["recovered"] and report["state"] == playable)
+        assert(not rules.progress_text(report["state"]).is_empty())
+        for suffix in ["",".bak"]:
+            assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix)) == OK)
+    # A chapter without a context legitimately saves before the first order.
+    var ordinary := Catalog.mission(31)
+    assert(ordinary.decode(ordinary.encode(ordinary.start())) == ordinary.start())
+    print("PASS C25/C29/C30/C41/C49/C50 opening recovery and C31 empty history")
+
 func _initialize() -> void:
+    _required_openings()
     assert(Journey.First.available_unlocks(Journey.exercise()) == ["G01"])
     var records := {}
     for number in range(30,Catalog.LAST_CHAPTER+1):

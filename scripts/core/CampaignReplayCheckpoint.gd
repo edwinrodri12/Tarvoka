@@ -2,13 +2,15 @@ extends RefCounted
 
 # Compact checkpoint for deterministic missions. The saved commands must
 # reproduce the full state through the same rules used in play.
-static func encode(chapter: String, state: Dictionary, build: Callable, execute: Callable) -> String:
+static func encode(chapter: String, state: Dictionary, build: Callable, execute: Callable,
+        requires_opening: bool = false) -> String:
     if not state.get("history") is Array:
         return ""
     var wire := JSON.stringify({"chapter":chapter,"version":1,"orders":state["history"]})
-    return wire if decode(chapter, wire, build, execute) == state else ""
+    return wire if decode(chapter, wire, build, execute, requires_opening) == state else ""
 
-static func decode(chapter: String, wire: String, build: Callable, execute: Callable) -> Dictionary:
+static func decode(chapter: String, wire: String, build: Callable, execute: Callable,
+        requires_opening: bool = false) -> Dictionary:
     var parser := JSON.new()
     if parser.parse(wire) != OK or not parser.data is Dictionary:
         return {}
@@ -17,6 +19,10 @@ static func decode(chapter: String, wire: String, build: Callable, execute: Call
         return {}
     var orders = record.get("orders")
     if not orders is Array or orders.size() > 128:
+        return {}
+    # Some chapters depend on an opening derived from the previous outcome.
+    # Their setup state cannot accept player orders, so never resume it.
+    if requires_opening and orders.is_empty():
         return {}
     var state: Dictionary = build.call()
     for order in orders:

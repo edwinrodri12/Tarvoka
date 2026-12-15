@@ -238,7 +238,7 @@ func narrative_record(state: Dictionary) -> Dictionary:
         "results":state["done"].duplicate(),"opening":state["context"]}}
 
 func encode(state: Dictionary) -> String:
-    return Checkpoint.encode(CHAPTER,state,start,act)
+    return Checkpoint.encode(CHAPTER,state,start,act,spec.has("context"))
 
 func decode(raw: String) -> Dictionary:
-    return Checkpoint.decode(CHAPTER,raw,start,act)
+    return Checkpoint.decode(CHAPTER,raw,start,act,spec.has("context"))
