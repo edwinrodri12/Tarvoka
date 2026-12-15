@@ -53,6 +53,20 @@ jobs:
           grep -F 'PASS OST43 PCM:' "$out/native_pcm.log"
           if grep -E 'SCRIPT ERROR:|ERROR:|ObjectDB instances leaked|resources still in use at exit' "$out/native_pcm.log"; then exit 1; fi
           git rev-parse HEAD > "$out/source_commit.txt"
+      - name: Verify actual Android-preset resource pack
+        run: |
+          set -euo pipefail
+          engine=/tmp/Godot_v4.3-stable_linux.x86_64
+          out=build/qa/ost43-masters
+          timeout 120s "$engine" --headless --path . --script res://tools/export_unit_atlas.gd 2>&1 | tee "$out/atlas.log"
+          timeout 120s "$engine" --headless --path . --script res://tools/bake_sfx_bank.gd 2>&1 | tee "$out/bake.log"
+          grep -F 'PASS SFX baked resources:' "$out/bake.log"
+          timeout 240s "$engine" --headless --editor --path . --import --quit 2>&1 | tee "$out/pack_import.log"
+          timeout 180s "$engine" --headless --path . --export-pack Android /tmp/ost43-master-pack.pck 2>&1 | tee "$out/pack_export.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' "$out/atlas.log" "$out/bake.log" "$out/pack_import.log" "$out/pack_export.log"; then exit 1; fi
+          python3 tools/music/verify_ost43.py . --pck /tmp/ost43-master-pack.pck --receipt "$out/pack_music.json"
+          python3 tools/audit_sfx_pack.py --generated assets/generated/sfx_pcm_v32 --pck /tmp/ost43-master-pack.pck --reference docs/sfx_pcm_v32_reference.json --output "$out/pack_sfx.json"
+          sha256sum /tmp/ost43-master-pack.pck > "$out/pack.sha256"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
