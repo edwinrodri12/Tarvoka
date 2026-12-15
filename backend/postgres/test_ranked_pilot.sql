@@ -43,14 +43,13 @@ DECLARE a uuid:='95000000-0000-0000-0000-000000000001';
     casual uuid:='95000000-0000-0000-0000-000000000012';
     snap text:='{"version":1,"faction":0,"winner":-1}';
 BEGIN
-    IF tarvoka_online.create_ranked_match(bad,a,c,'qa_pilot',snap)->>'code'<>'consent_required'
-       OR EXISTS(SELECT 1 FROM tarvoka_online.matches WHERE id=bad)
-       OR tarvoka_online.create_ranked_match(bad,a,b,'qa_pilot','{"version":1,"faction":1,"winner":-1}')->>'code'<>'unavailable'
-       OR EXISTS(SELECT 1 FROM tarvoka_online.matches WHERE id=bad)
-       OR tarvoka_online.create_ranked_match(m,a,b,'qa_pilot',snap)->>'code'<>'admitted'
-       OR tarvoka_online.create_ranked_match(bad,b,a,'qa_pilot',snap)->>'code'<>'pair_limit'
-       OR EXISTS(SELECT 1 FROM tarvoka_online.matches WHERE id=bad)
-    THEN RAISE EXCEPTION 'ranked admission isolation'; END IF;
+    IF tarvoka_online.create_ranked_match(bad,a,c,'qa_pilot',snap)->>'code'<>'consent_required' THEN RAISE EXCEPTION 'missing consent'; END IF;
+    IF EXISTS(SELECT 1 FROM tarvoka_online.matches WHERE id=bad) THEN RAISE EXCEPTION 'orphan after missing consent'; END IF;
+    IF tarvoka_online.create_ranked_match(bad,a,b,'qa_pilot','{"version":1,"faction":1,"winner":-1}')->>'code'<>'unavailable' THEN RAISE EXCEPTION 'unapproved template'; END IF;
+    IF EXISTS(SELECT 1 FROM tarvoka_online.matches WHERE id=bad) THEN RAISE EXCEPTION 'orphan after unapproved template'; END IF;
+    IF tarvoka_online.create_ranked_match(m,a,b,'qa_pilot',snap)->>'code'<>'admitted' THEN RAISE EXCEPTION 'valid admission'; END IF;
+    IF tarvoka_online.create_ranked_match(bad,b,a,'qa_pilot',snap)->>'code'<>'pair_limit' THEN RAISE EXCEPTION 'pair farming'; END IF;
+    IF EXISTS(SELECT 1 FROM tarvoka_online.matches WHERE id=bad) THEN RAISE EXCEPTION 'orphan after pair limit'; END IF;
     INSERT INTO tarvoka_online.matches(id,seat0,seat1,ruleset,snapshot)
       VALUES(casual,a,b,'ranked-qa-v1',snap);
 END;
@@ -94,10 +93,9 @@ BEGIN
        OR NOT EXISTS(SELECT 1 FROM tarvoka_online.ranked_ledger WHERE match_id=m AND counted AND delta0=16)
     THEN RAISE EXCEPTION 'settlement not exactly once'; END IF;
     PERFORM tarvoka_online.ranked_consent(c,'ranked-qa-v1','qa_pilot',true);
-    IF tarvoka_online.create_ranked_match(short,a,c,'qa_pilot',snap)->>'code'<>'admitted'
-       OR tarvoka_online.surrender_match(short,c,'95000000-0000-0000-0000-000000000098',repeat('c',64),0,'ranked-qa-v1')->>'code'<>'accepted'
-       OR NOT EXISTS(SELECT 1 FROM tarvoka_online.ranked_ledger WHERE match_id=short AND NOT counted AND reason='too_short' AND delta0=0)
-    THEN RAISE EXCEPTION 'short match policy'; END IF;
+    IF tarvoka_online.create_ranked_match(short,a,c,'qa_pilot',snap)->>'code'<>'admitted' THEN RAISE EXCEPTION 'short admission'; END IF;
+    IF tarvoka_online.surrender_match(short,c,'95000000-0000-0000-0000-000000000098',repeat('c',64),0,'ranked-qa-v1')->>'code'<>'accepted' THEN RAISE EXCEPTION 'short surrender'; END IF;
+    IF NOT EXISTS(SELECT 1 FROM tarvoka_online.ranked_ledger WHERE match_id=short AND NOT counted AND reason='too_short' AND delta0=0) THEN RAISE EXCEPTION 'short match policy'; END IF;
     -- Exercise public visibility independently of the settlement fixtures.
     UPDATE tarvoka_online.ranked_players SET games=5 WHERE season='qa_pilot' AND actor IN(a,b);
     IF jsonb_array_length(tarvoka_online.ranked_view(c,'ranked-qa-v1')->'leaders')<>1
