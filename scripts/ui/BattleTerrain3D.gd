@@ -43,6 +43,8 @@ const M02Actions = preload("res://scripts/ui/M02BattleActionsV1.gd")
 const M06Actions = preload("res://scripts/ui/M06BattleActionsV1.gd")
 const M02Art = preload("res://scripts/ui/M02MissileBoatV1.gd")
 const M06Art = preload("res://scripts/ui/M06SubmarineV1.gd")
+const A04Art = preload("res://scripts/ui/A04CombatDroneV1.gd")
+const A04Actions = preload("res://scripts/ui/A04BattleActionsV1.gd")
 const LandingArt = preload("res://scripts/ui/M07LandingShipV1.gd")
 const SurfaceDroneArt = preload("res://scripts/ui/M08SurfaceDroneV1.gd")
 const CorvetteArt = preload("res://scripts/ui/M03CorvetteV1.gd")
@@ -1932,6 +1934,8 @@ static func _make_units(parent: Node3D,state: Dictionary,
     var m02_lod8 := 0
     var m06_visible := 0
     var m06_lod8 := 0
+    var a04_visible:=0
+    var a04_lod8:=0
     var landing_visible := 0
     var landing_lod8 := 0
     var usv_visible := 0
@@ -1998,6 +2002,22 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 var hp_a07: int=int(unit.get("hp",0))
                 var damage_a07: int=0 if hp_a07>=8 else (1 if hp_a07>=5 else (2 if hp_a07>=3 else 3))
                 Models.set_fighter_damage(model,damage_a07)
+        elif role=="ucav":
+            var art_faction:int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
+            if art_faction<0:
+                art_faction=faction
+            var level:int=8 if a04_lod8<MAX_DETAILED_UNITS else 6
+            model=Models.build(role,art_faction,true,level)
+            if A04Art.has_model(model):
+                a04_visible+=1
+                if level==8:
+                    a04_lod8+=1
+                # Art-space only: scaled wing envelope inside 2.4-unit cell.
+                model.scale=Vector3.ONE*0.40
+                model.set_meta("tarvoka_a04_visual_faction",art_faction)
+                var hp:int=int(unit.get("hp",0))
+                var stage:int=0 if hp>=8 else (1 if hp>=6 else (2 if hp>=3 else 3))
+                A04Art.pose(model,"idle",0.0,stage)
         elif role=="bomber":
             var bomber_faction: int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
             if bomber_faction<0:
@@ -2241,6 +2261,8 @@ static func _make_units(parent: Node3D,state: Dictionary,
         if role=="usv" and model.has_meta("m08_art_revision"):
             altitude=0.0
         model.position = world_at(cell)+Vector3(0,height_at(cells,cell)+altitude,0)
+        if role=="ucav" and A04Art.has_model(model):
+            model.set_meta("a04_rest_position",model.position)
         if role=="missile_boat" and M02Art.has_model(model):
             model.set_meta("m02_rest_position",model.position)
         if role=="submarine" and M06Art.has_model(model):
@@ -2270,6 +2292,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
         "patrol_visible":patrol_visible,"patrol_lod8":patrol_lod8,
         "m02_visible":m02_visible,"m02_lod8":m02_lod8,
         "m06_visible":m06_visible,"m06_lod8":m06_lod8,
+        "a04_visible":a04_visible,"a04_lod8":a04_lod8,
         "m07_visible":landing_visible,"m07_lod8":landing_lod8,
         "m08_visible":usv_visible,"m08_lod8":usv_lod8,
         "m03_visible":corvette_visible,"m03_lod8":corvette_lod8,
@@ -2567,6 +2590,13 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
         counters["g13_v70_visual_actions"] = true
     else:
         counters["g13_v70_visual_actions"] = false
+    if int(counters["units"].get("a04_visible",0))>0:
+        var a04_actions:=A04Actions.new()
+        a04_actions.name=A04Actions.DRIVER
+        scene.add_child(a04_actions)
+        counters["a04_visual_actions"]=true
+    else:
+        counters["a04_visual_actions"]=false
     if int(counters["units"].get("bomber_visible",0))>0:
         var bomber_actions:=BomberActions.new()
         bomber_actions.cell_span=CELL

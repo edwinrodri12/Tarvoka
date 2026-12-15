@@ -1,0 +1,152 @@
+name: TARVOKA A04 isolated shared Studio WebGL QA
+
+on:
+  push:
+    branches: ['art/a04-ucav-native-v1-20261214']
+    paths:
+      - '.github/workflows/a04-webgl-qa.yml'
+      - 'tests/a04_webgl_smoke.mjs'
+      - 'scripts/ui/A04*.gd'
+      - 'scripts/ui/BastionStudioAdapter.gd'
+      - 'scripts/ui/UnitModels3D.gd'
+      - 'scenes/UnitArtStudioWeb.tscn'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: a04-webgl-qa-${{ github.ref }}
+  # Never spend runners certifying an obsolete A04 Web candidate.
+  cancel-in-progress: true
+
+jobs:
+  browser:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify exact candidate and browser checker
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -p build/qa/a04-webgl build/web-a04
+          git rev-parse HEAD > build/qa/a04-webgl/source_commit.txt
+          sha256sum scripts/ui/A04*.gd scripts/ui/UnitModels3D.gd scripts/ui/BastionStudioAdapter.gd scenes/UnitArtStudioWeb.tscn tests/a04_webgl_smoke.mjs > build/qa/a04-webgl/source.sha256
+          node --check tests/a04_webgl_smoke.mjs
+      - name: Install Godot 4.3 and official Web templates
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq unzip libgl1 libgl1-mesa-dri
+          BASE=https://github.com/godotengine/godot/releases/download/4.3-stable
+          curl -fL --retry 3 "$BASE/Godot_v4.3-stable_linux.x86_64.zip" -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          curl -fL --retry 3 "$BASE/Godot_v4.3-stable_export_templates.tpz" -o /tmp/templates.tpz
+          mkdir -p /tmp/godot-templates
+          unzip -q /tmp/templates.tpz -d /tmp/godot-templates
+          T="$HOME/.local/share/godot/export_templates/4.3.stable"
+          mkdir -p "$T"
+          cp /tmp/godot-templates/templates/web_*.zip "$T/"
+          test -s "$T/web_nothreads_release.zip"
+          printf '4.3.stable\n' > "$T/version.txt"
+      - name: Export actual shared native Studio without publishing
+        run: |
+          set -euo pipefail
+          # Only the disposable checkout is changed; Android preset stays in git.
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          project=Path('project.godot')
+          text=project.read_text()
+          old='run/main_scene="res://scenes/Main.tscn"'
+          assert text.count(old)==1
+          text=text.replace(old,'run/main_scene="res://scenes/UnitArtStudioWeb.tscn"')
+          key='limits/spatial_indexer/threaded_cull_minimum_instances='
+          if key in text:
+              text=re.sub(r'(?m)^'+re.escape(key)+r'.*$',key+'1000000',text)
+          else:
+              assert '[rendering]\n' in text
+              text=text.replace('[rendering]\n','[rendering]\n'+key+'1000000\n',1)
+          project.write_text(text)
+          Path('export_presets.cfg').write_text("""[preset.0]
+          name="Web Studio"
+          platform="Web"
+          runnable=true
+          advanced_options=false
+          dedicated_server=false
+          custom_features=""
+          export_filter="all_resources"
+          include_filter=""
+          exclude_filter="tests/*,build/*,artifacts/*,tools/*,docs/*"
+          export_path="build/web-a04/index.html"
+          encryption_include_filters=""
+          encryption_exclude_filters=""
+          encrypt_pck=false
+          encrypt_directory=false
+          script_export_mode=2
+
+          [preset.0.options]
+          variant/extensions_support=false
+          variant/thread_support=false
+          vram_texture_compression/for_desktop=true
+          vram_texture_compression/for_mobile=false
+          html/canvas_resize_policy=2
+          html/focus_canvas_on_start=true
+          progressive_web_app/enabled=false
+          """)
+          PY
+          out=build/qa/a04-webgl
+          timeout 360s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          timeout 500s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --export-release "Web Studio" build/web-a04/index.html 2>&1 | tee "$out/export.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Export failed' "$out/export.log"; then exit 1; fi
+          for f in index.html index.js index.pck index.wasm; do test -s "build/web-a04/$f"; done
+          sha256sum -c "$out/source.sha256"
+          python3 - <<'PY'
+          import hashlib,json,os,subprocess
+          from pathlib import Path
+          root=Path('build/web-a04')
+          source=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
+          assert source==os.environ['GITHUB_SHA']
+          files={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(root.iterdir()) if p.is_file()}
+          identity={'source_commit':source,'bundle_sha256':files['index.pck'],'files':files,'published':False}
+          for dest in (root/'a04-qa-identity.json',Path('build/qa/a04-webgl/export-identity.json')):
+              dest.write_text(json.dumps(identity,indent=2)+'\n')
+          with open(os.environ['GITHUB_ENV'],'a') as env:
+              env.write('A04_EXPECTED_SOURCE='+source+'\nA04_EXPECTED_BUNDLE='+files['index.pck']+'\n')
+          PY
+      - name: Exercise native Studio in desktop and portrait Chromium
+        run: |
+          set -euo pipefail
+          npm install --no-save --no-package-lock playwright-core@1.51.0
+          test -x /usr/bin/google-chrome
+          python3 -m http.server 8129 --bind 127.0.0.1 --directory build/web-a04 >build/qa/a04-webgl/http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8129/a04-qa-identity.json >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8129/a04-qa-identity.json >/dev/null
+          export A04_STUDIO_URL=http://127.0.0.1:8129/index.html
+          export A04_WEB_QA_OUT=build/qa/a04-webgl
+          timeout 360s node tests/a04_webgl_smoke.mjs | tee "$A04_WEB_QA_OUT/browser.log"
+          grep -F 'PASS A04 actual WebGL Studio desktop and portrait controls' "$A04_WEB_QA_OUT/browser.log"
+          test -s "$A04_WEB_QA_OUT/receipt.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a04-webgl-candidate-evidence
+          path: build/qa/a04-webgl/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: a04-unpublished-webgl-candidate
+          path: build/web-a04/
+          retention-days: 7

@@ -6,6 +6,15 @@ class_name TarvokaBastionStudioAdapter
 const P06Models = preload("res://scripts/ui/UnitModels3D.gd")
 const M02PreviewArt = preload("res://scripts/ui/M02MissileBoatV1.gd")
 const M06PreviewArt = preload("res://scripts/ui/M06SubmarineV1.gd")
+const A04PreviewArt = preload("res://scripts/ui/A04CombatDroneV1.gd")
+const A04Playback = preload("res://scripts/ui/A04InspectionPlaybackV1.gd")
+# Show the broad forward quarter instead of the tank-oriented oblique angle.
+const A04_DEFAULT_YAW:float=200.0
+var _a04_control = A04Playback.new()
+var _a04_lod:int=13
+var _a04_ambient:float=0.0
+var _a04_web_active:bool=false
+var _a04_web_elapsed:float=0.0
 var _m06_tween: Tween
 var _m06_lod: int = 13
 var _m06_clock: float = 0.0
@@ -460,6 +469,11 @@ func _ready() -> void:
         while role_picker.item_count<=m06_index:
             role_picker.add_item(P06Models.ROLES[role_picker.item_count])
         role_picker.set_item_text(m06_index,"M06 · Submarino · V%s EN REVISIÓN"%M06PreviewArt.REVISION)
+    var a04_index:int=P06Models.ROLES.find("ucav")
+    if a04_index>=0 and role_picker!=null:
+        while role_picker.item_count<=a04_index:
+            role_picker.add_item(P06Models.ROLES[role_picker.item_count])
+        role_picker.set_item_text(a04_index,"A04 · Dron de combate · V%s EN REVISIÓN"%A04PreviewArt.REVISION)
     var bomber_index: int=P06Models.ROLES.find("bomber")
     if bomber_index>=0 and role_picker!=null:
         role_picker.set_item_text(bomber_index,"A08 · Bombardero táctico · V%s"%A08Production.RELEASE)
@@ -1598,6 +1612,8 @@ func _studio_role_from_link_key(value:String) -> String:
             return "bomber"
         "m02", "missile_boat", "lancha_misilera":
             return "missile_boat"
+        "a04","ucav","dron_combate":
+            return "ucav"
         "m06", "submarine", "submarino":
             return "submarine"
         "g01", "guardia", "line", "infanteria", "infantería":
@@ -2109,6 +2125,22 @@ func _studio_animation_specs(role: String) -> Array[Dictionary]:
         ])
         return actions
     match role:
+        "ucav":
+            return [
+                {"group":"A04 · ACCIONES · REPITE PARA PAUSAR"},
+                {"title":"Vuelo","action":"a04_move"},
+                {"title":"Ataque visual","action":"a04_attack"},
+                {"title":"Impacto","action":"a04_impact"},
+                {"title":"LOD6 · flota","action":"a04_lod6"},
+                {"title":"LOD8 · Android","action":"a04_lod8"},
+                {"title":"LOD13 · detalle","action":"a04_lod13"},
+                {"title":"D0 · intacto","action":"damage_0"},
+                {"title":"D1 · marcas","action":"damage_1"},
+                {"title":"D2 · humo","action":"damage_2"},
+                {"title":"D3 · incendio","action":"damage_3"},
+                {"title":"D4 · destrucción","action":"damage_4"},
+                {"title":"Reproducir caída","action":"a04_wreck"},
+                {"title":"Detener","action":"stop"}]
         "submarine":
             return [
                 {"group":"M06 · ACCIONES · REPITE PARA PAUSAR"},
@@ -2426,7 +2458,11 @@ func _studio_rebuild_animation_catalog() -> void:
         button.custom_minimum_size.y=42
         button.clip_text=true
         button.tooltip_text=title
-        if _role=="bomber":
+        if _role=="ucav":
+            button.set_meta("a04_native_action",action)
+            if action in ["a04_move","a04_attack","a04_impact","a04_wreck"]:
+                button.tooltip_text=title+" · Pulsa de nuevo para pausar o continuar"
+        elif _role=="bomber":
             button.set_meta("a08_native_action",action)
         elif _role=="missile_boat":
             button.set_meta("m02_native_action",action)
@@ -2454,6 +2490,12 @@ func _studio_run_animation(action: String) -> void:
         _m06_serial+=1
         _m06_last=action
     match action:
+        "a04_move","a04_attack","a04_impact","a04_wreck":
+            if _role=="ucav" and _a04_control.trigger(action.trim_prefix("a04_")):
+                damage_picker.select(int(model_root.get_meta("a04_damage",0)))
+                _update_details()
+        "a04_lod6","a04_lod8","a04_lod13":
+            _a04_rebuild(int(action.trim_prefix("a04_lod")))
         "m06_move","m06_dive","m06_surface","m06_attack","m06_impact","m06_sink":
             _m06_play(action.trim_prefix("m06_"))
         "m06_lod6","m06_lod8","m06_lod13":
@@ -3988,6 +4030,8 @@ func _fighter_fit_full_view(aspect: float, bounds: Rect2) -> float:
     return maxf(1.0,height*(safe_aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else 1.0))
 
 func _fighter_viewport_resized() -> void:
+    if _role=="ucav" and A04PreviewArt.has_model(model_root):
+        _update_camera()
     if _role=="bomber":
         _a08_camera_update()
     if _role=="fighter" and is_instance_valid(model_root):
@@ -4348,6 +4392,10 @@ func _studio_quick_action(kind: String) -> void:
     if model_root==null or category_picker==null or category_picker.selected!=0:
         return
     match _role:
+        "ucav":
+            var action:String="impact" if kind in ["hit","hit_bullet","hit_explosive"] else ("attack" if kind in ["attack_air","attack_ground","attack_naval"] else kind)
+            if _a04_control.trigger(action):
+                _update_details()
         "submarine":
             if kind=="move":
                 _m06_play("move")
@@ -4426,6 +4474,10 @@ func _studio_quick_stop() -> void:
     _sfx_preview_cancel()
     if is_instance_valid(_studio_sfx_readout):
         _studio_sfx_readout.text="SFX · detenido"
+    if _role=="ucav":
+        _a04_control.stop()
+        _update_details()
+        return
     if _role=="submarine":
         _m06_stop()
         return
@@ -4509,6 +4561,7 @@ func _refresh_unified_studio_navigation() -> void:
             "attack_heli": label="A01 · Helicóptero HAT-29 · V14"
             "uav_recon": label="A01 · Dron de reconocimiento · V30 FINAL"
             "fpv": label="A02 · Dron FPV · V31 EN REVISIÓN"
+            "ucav": label="A04 · Dron de combate · V%s EN REVISIÓN"%A04PreviewArt.REVISION
             "submarine": label="M06 · Submarino · V%s EN REVISIÓN"%M06PreviewArt.REVISION
             "missile_boat": label="M02 · Lancha misilera · V%s EN REVISIÓN"%M02PreviewArt.REVISION
             "bomber": label="A08 · Bombardero táctico · V%s"%A08Production.RELEASE
@@ -7022,8 +7075,25 @@ func _show_p06_fleet(count: int) -> void:
     _refresh_p06_fleet_quality()
     _update_details()
 
+func _reset_camera() -> void:
+    if _role!="ucav":
+        super._reset_camera()
+        return
+    _yaw=A04_DEFAULT_YAW
+    _zoom=1.0
+    if is_instance_valid(model_root):
+        model_root.rotation_degrees.y=_yaw
+    _update_camera()
+
 func _update_camera() -> void:
     super._update_camera()
+    if _role=="ucav" and is_instance_valid(camera) and is_instance_valid(preview):
+        var aspect_a04:float=float(preview.size.x)/maxf(1.0,float(preview.size.y))
+        # Portrait wreck at yaw 200 reached x=346.84/350 in native CI.
+        # Reserve additional width on narrow viewports without shrinking landscape.
+        var envelope_a04:float=lerpf(7.1,6.7,smoothstep(0.60,1.0,aspect_a04))
+        var height_a04:float=maxf(5.5,envelope_a04/maxf(0.1,aspect_a04))
+        camera.size=height_a04*(aspect_a04 if camera.keep_aspect==Camera3D.KEEP_WIDTH else 1.0)/maxf(0.65,_zoom)
     if _role=="submarine" and is_instance_valid(camera) and is_instance_valid(preview):
         var aspect_m06 := float(preview.size.x)/maxf(1.0,float(preview.size.y))
         # Stable inspection envelope, independent of active animation.
@@ -7193,6 +7263,12 @@ func _sync_p06_controls() -> void:
     if _role=="aa_mobile" and damage_picker!=null:
         damage_picker.visible=false
         faction_picker.visible=true
+    if _role=="ucav" and damage_picker!=null and A04PreviewArt.has_model(model_root):
+        faction_picker.visible=true
+        damage_picker.visible=true
+        for i in range(5):
+            damage_picker.set_item_text(i,["D0 · intacto","D1 · marcas","D2 · humo","D3 · incendio","D4 · destrucción"][i])
+        damage_picker.select(int(model_root.get_meta("a04_damage",0)))
     if _role=="bomber" and damage_picker!=null:
         damage_picker.visible=true
         faction_picker.visible=true
@@ -7225,6 +7301,10 @@ func _display_role(role: String) -> void:
     _sfx_preview_cancel()
     if _role=="apc" and is_instance_valid(model_root):
         P06Audio.stop(model_root)
+    _a04_control.clear()
+    _a04_ambient=0.0
+    if role!="ucav":
+        _a04_lod=13
     _m06_stop()
     if role!="submarine":
         _m06_lod=13
@@ -7339,6 +7419,9 @@ func _display_role(role: String) -> void:
     if not _g13_reflection_saved_v53.is_empty():
         _g13_v53_set_reflections(false)
     super._display_role(role)
+    if role=="ucav":
+        _yaw=A04_DEFAULT_YAW
+        _a04_rebuild(_a04_lod)
     if role=="submarine":
         _m06_rebuild(_m06_lod,0)
     if role=="missile_boat":
@@ -7599,6 +7682,9 @@ func _switch_category(index: int) -> void:
     _sfx_preview_cancel()
     if is_instance_valid(_studio_sfx_readout):
         _studio_sfx_readout.text="SFX · sin reproducción del banco"
+    _a04_control.clear()
+    _a04_lod=13
+    _a04_ambient=0.0
     _m06_stop()
     _m02_stop()
     if index!=0:
@@ -7657,6 +7743,12 @@ func _switch_category(index: int) -> void:
     _fighter_queue_web_report()
 
 func _on_faction(index: int) -> void:
+    if _role=="ucav":
+        if A04PreviewArt.repaint(model_root,index):
+            _faction=index
+            faction_picker.select(index)
+            _update_details()
+        return
     if _role=="submarine":
         if M06PreviewArt.repaint(model_root,index):
             _faction=index
@@ -7833,6 +7925,12 @@ func _set_damage(stage: int) -> void:
         _g15_retire_tween()
     elif _role=="logistics_mobile":
         _g16_retire_tween()
+    if _role=="ucav":
+        if _a04_control.set_damage(stage):
+            _a04_ambient=0.0
+            damage_picker.select(stage)
+            _update_details()
+        return
     if _role=="submarine":
         if not M06PreviewArt.has_model(model_root):
             return
@@ -8338,6 +8436,9 @@ func _play(kind: String) -> void:
         P06Audio.play(model_root)
 
 func _stop_animation() -> void:
+    if _role=="ucav":
+        _a04_control.stop()
+        return
     if _role=="submarine":
         _m06_stop()
         return
@@ -8371,10 +8472,20 @@ func _stop_animation() -> void:
 
 func _process(delta: float) -> void:
     super._process(delta)
+    if _role=="ucav" and A04PreviewArt.has_model(model_root):
+        var before_a04:Dictionary=_a04_control.snapshot()
+        if before_a04.get("playing",false):
+            _a04_control.advance(delta)
+            if not _a04_control.snapshot().get("playing",false):
+                _update_details()
+        elif not before_a04.get("paused",false) and int(before_a04.get("damage",0)) in [2,3] and is_finite(delta) and delta>0.0:
+            _a04_ambient=fposmod(_a04_ambient+minf(delta,1.0),2.4)
+            A04PreviewArt.animate_ambient(model_root,_a04_ambient/2.4)
     _guard_web_control_tick(delta)
     _a08_web_control_tick(delta)
     _m02_web_tick(delta)
     _m06_web_tick(delta)
+    _a04_web_tick(delta)
     if _role=="submarine" and _m06_tween==null and M06PreviewArt.has_model(model_root):
         var stage_m06: int=int(model_root.get_meta("m06_damage",0))
         if stage_m06 in [2,3] and float(model_root.get_meta("m06_studio_depth",0.0))<=0.0 and is_finite(delta):
@@ -8496,6 +8607,18 @@ func _process(delta: float) -> void:
         _update_details()
 
 func _update_details() -> void:
+    if _role=="ucav" and A04PreviewArt.has_model(model_root) and detail_label!=null and status_label!=null:
+        var receipt:Dictionary=_a04_control.snapshot()
+        detail_label.text="A04 V%s EN REVISIÓN · LOD%d · D%d/4"%[A04PreviewArt.REVISION,int(model_root.get_meta("a04_lod")),int(model_root.get_meta("a04_damage",0))]
+        if receipt.get("paused",false):
+            status_label.text="A04 · pausa de inspección"
+        elif receipt.get("playing",false) and receipt.get("action")=="wreck":
+            status_label.text="A04 · caída en reproducción; repite para pausar"
+        elif int(receipt.get("damage",0))==4:
+            status_label.text="A04 · destruido; reproduce caída o restaura D0"
+        else:
+            status_label.text="A04 · repite acción para pausar/continuar"
+        return
     if _role=="submarine" and M06PreviewArt.has_model(model_root) and detail_label!=null and status_label!=null:
         detail_label.text="M06 V%s EN REVISIÓN · LOD%d · D%d/4"%[M06PreviewArt.REVISION,int(model_root.get_meta("m06_lod")),int(model_root.get_meta("m06_damage",0))]
         var held:bool=_m06_tween!=null and _m06_tween.is_valid() and not _m06_tween.is_running()
@@ -9952,3 +10075,82 @@ func _m06_web_tick(delta: float) -> void:
     _m06_web_active=true
     _m06_web_elapsed=0.0
     JavaScriptBridge.eval("window.__tarvokaM06Entry="+JSON.stringify(_m06_web_snapshot()),true)
+
+# A04 inspection uses the common viewport. Bind before replacing the old
+# actor so LOD changes retain pause, damage, elapsed phase and playback ID.
+func _a04_rebuild(lod:int)->void:
+    if _role!="ucav" or lod not in [6,8,13]:
+        return
+    var replacement:=P06Models.build("ucav",_faction,true,lod)
+    if not A04PreviewArt.has_model(replacement) or not _a04_control.bind(replacement):
+        if is_instance_valid(replacement):
+            replacement.free()
+        return
+    if is_instance_valid(model_root):
+        preview.remove_child(model_root)
+        model_root.queue_free()
+    model_root=replacement
+    preview.add_child(model_root)
+    model_root.rotation_degrees.y=_yaw
+    _a04_lod=lod
+    faction_picker.visible=true
+    faction_picker.select(_faction)
+    damage_picker.visible=true
+    damage_picker.select(int(model_root.get_meta("a04_damage",0)))
+    _update_camera()
+    _update_details()
+
+# Read-only browser QA receipt from the SAME native inspection viewport.
+# No browser command may invoke actions, mutate state or select resources.
+func _a04_web_snapshot()->Dictionary:
+    if _role!="ucav" or category_picker==null or category_picker.selected!=0 or not A04PreviewArt.has_model(model_root):
+        return {}
+    var playback:Dictionary=_a04_control.snapshot()
+    playback["actor_id"]=str(playback["actor_id"])
+    var buttons:Dictionary={}
+    var scroll_rect:Array[float]=[]
+    if is_instance_valid(studio_animation_inventory):
+        var ancestor:Node=studio_animation_inventory.get_parent()
+        while ancestor!=null:
+            if ancestor is ScrollContainer:
+                scroll_rect=_guard_control_full_rect(ancestor as ScrollContainer)
+                break
+            ancestor=ancestor.get_parent()
+        for node in studio_animation_inventory.find_children("*","Button",true,false):
+            var button:=node as Button
+            var action:String=str(button.get_meta("a04_native_action",""))
+            if not action.is_empty():
+                buttons[action]={"visible":_logistic_control_rect(button),"full":_guard_control_full_rect(button)}
+    var effects:=model_root.get_node("Airframe/Effects") as Node3D
+    var airframe:=model_root.get_node("Airframe") as Node3D
+    var smoke:int=0
+    for child in effects.get_children():
+        if str(child.name).begins_with("Puff") and child is Node3D and child.visible:
+            smoke+=1
+    return {"role":"ucav","revision":A04PreviewArt.REVISION,
+        "actor":str(model_root.get_instance_id()),"native_viewport":model_root.get_parent()==preview,
+        "selector":role_picker.selected,"same_selector":role_picker.selected==P06Models.ROLES.find("ucav"),
+        "lod":int(model_root.get_meta("a04_lod",0)),"faction":int(model_root.get_meta("a04_faction",-1)),
+        "playback":playback,"yaw":_yaw,"zoom":_zoom,"camera_size":camera.size,
+        "pose":[airframe.position.x,airframe.position.y,airframe.position.z,airframe.rotation.x,airframe.rotation.y,airframe.rotation.z],
+        "flash":(effects.get_node("Flash") as Node3D).visible,
+        "flame":(effects.get_node("Flame") as Node3D).visible,"smoke":smoke,
+        "holder":_guard_control_full_rect(model_holder),"buttons":buttons,"scroll":scroll_rect,"tab":studio_active_tab}
+
+func _a04_web_tick(delta:float)->void:
+    if not OS.has_feature("web"):
+        return
+    var active:bool=_role=="ucav" and category_picker!=null and category_picker.selected==0 and A04PreviewArt.has_model(model_root)
+    if not active:
+        if _a04_web_active:
+            JavaScriptBridge.eval("delete window.__tarvokaA04Entry",true)
+        _a04_web_active=false
+        _a04_web_elapsed=0.0
+        return
+    if is_finite(delta):
+        _a04_web_elapsed+=maxf(0.0,delta)
+    if _a04_web_active and _a04_web_elapsed<0.10:
+        return
+    _a04_web_active=true
+    _a04_web_elapsed=0.0
+    JavaScriptBridge.eval("window.__tarvokaA04Entry="+JSON.stringify(_a04_web_snapshot()),true)
