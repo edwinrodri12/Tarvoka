@@ -1,0 +1,13 @@
+# Selección de candidatos sin contaminar la reserva
+
+Este analizador está en una rama separada basada en `95f63514` para no cancelar la CI de 900 partidas de calibración y mapas fijos. No modifica Godot, ni políticas, ni reglas. La matriz de simulación se mantiene fijada al SHA que generó la evidencia; el selector puede analizar sus ZIP sin descomprimirlos.
+
+1. Esperar a que la CI [49629217053](https://github.com/edwinrodri12/Tarvoka/actions/runs/49629217053) complete los cuatro grupos. Descargar artefactos completos, no usar solo los log PASS.
+2. En esta rama, ejecutar `python3 -m unittest discover -s tools -p test_select_initiative_candidates.py`.
+3. `python3 tools/select_initiative_candidates.py select /ruta/a/artefactos/*.zip --output /tmp/frozen-plan.json`. Rechaza datos incompletos, fuentes mezcladas y cualquier fila holdout. Registra hash de la evidencia sin tiempos de CPU, estratos por mapa/niebla/cohorte y patrones de pares por iniciativa.
+4. Congelar el plan (guardar en evidencia del PR). No elegir candidatos según resultados de reserva. Ejecutar los brazos impresos de cada modalidad en worktree limpio del **SHA de simulación original**, con `--cohort holdout --candidate baseline opening_3 ...`. No ejecutar el resto de brazos en reserva.
+5. `python3 tools/select_initiative_candidates.py holdout /ruta/reserva/*.zip --plan /tmp/frozen-plan.json --output /tmp/holdout-assessment.json`.
+
+Criterio conservador propuesto, no aprobado como regla comercial: sin incremento de censura, mejor paridad global, sin aumento del sesgo por niebla o cohorte de selección. Hasta dos candidatos por modalidad. Si ninguno cumple, no elegir ninguno. En reserva también se comprueba que no aumentan las victorias del mismo bando físico independientemente del iniciador. No usar precisión estadística falsa con mapas deterministas. Las variantes sin apertura, eliminación de relés y políticas exclusivas de un bando son diagnósticas; no entran en la selección de cambios competitivos universales.
+
+La primera ronda de la muestra inicial confirma que la modalidad moderna con apertura 3 ya concede al respondedor una ventaja media de 1.625 unidades, 12 HP y 1.125 relés, aunque su saldo es menor (-368.75 créditos). La compensación combinada no mejora la tasa de victoria de esa muestra. En clásico, apertura 3 deja igual número de unidades y HP tras la primera ronda, pero el iniciador conserva 100 créditos más y gana 10/12 partidas. Son señales para investigar, no pruebas causales: el gasto y el ingreso ocurren antes del corte de ronda. Una corrección monetaria uniforme no está justificada.
