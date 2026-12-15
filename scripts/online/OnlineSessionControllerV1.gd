@@ -164,6 +164,9 @@ func pending_order() -> Dictionary:
 func journal_blocked() -> bool:
     return _journal_blocked
 
+func can_claim_timeout() -> bool:
+    return has_session() and not busy() and not _journal_blocked and _match.can_claim_timeout()
+
 func can_surrender() -> bool:
     return has_session() and not busy() and not _journal_blocked and _match.can_surrender()
 
@@ -373,7 +376,7 @@ func refresh_match() -> bool:
     return _api.send("view",_match.view_request())
 
 func send_order(kind: String, args: Dictionary = {}) -> bool:
-    if not (can_surrender() if kind=="surrender" else can_order()):
+    if not (can_claim_timeout() if kind=="claim_timeout" else (can_surrender() if kind=="surrender" else can_order())):
         return false
     var request: Dictionary=_match.queue_order(kind,args)
     if request.is_empty():
