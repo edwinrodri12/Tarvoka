@@ -129,7 +129,47 @@ function audit(source){
  const atlas=source.match(/Image\.create\((\d+),(\d+),false,Image\.FORMAT_RGB8\)/);
  check(atlas&&Number(atlas[1])===256&&Number(atlas[2])===256,'Bounded opaque atlas');
  check(source.includes('image.generate_mipmaps()')&&source.includes('shell.albedo_texture=_finish_atlas("shell")')&&source.includes('faction_paint.albedo_texture=_finish_atlas("wing")')&&source.includes('shell.roughness_texture=_finish_atlas("roughness")')&&source.includes('trim.albedo_texture=_finish_atlas("trim")')&&source.includes('trim.roughness_texture=shell.roughness_texture'),'Shared finish map dispatch');
- for(const snippet of ['finish.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED','finish.metallic_texture=shell.roughness_texture','finish.metallic_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_GREEN','shell.metallic=lerpf(0.52,0.08,blend)','wing.metallic=lerpf(0.32,0.06,blend)','trim.metallic=lerpf(0.66,0.10,blend)','ornament.albedo_color=Color("#b2a58c").lerp(DAMAGE_TONE,blend)'])check(source.includes(snippet),'Missing premium finish '+snippet);
+ for(const snippet of ['finish.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED','finish.metallic_texture=shell.roughness_texture','finish.metallic_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_GREEN','shell.metallic=lerpf(0.52,0.08,blend)','wing.metallic=lerpf(0.32,0.06,blend)','trim.metallic=lerpf(0.66,0.10,blend)','ornament.albedo_color=ORNAMENT_COLOR.lerp(DAMAGE_TONE,blend)'])check(source.includes(snippet),'Missing premium finish '+snippet);
+ for(const snippet of [
+   'const HERO_PAINT_NEUTRAL:Color=Color("#687681")',
+   'const ORNAMENT_COLOR:Color=Color("#697781")',
+   'paint_base=paint_base.lerp(HERO_PAINT_NEUTRAL,0.28)',
+   'wing.albedo_color=paint_base.lerp(DAMAGE_TONE,blend)',
+   'Vector2(16.5,62),Vector2(7.5,10),3),_panel_distance(u,Vector2(38,83),Vector2(5.5,5.5),2.5)',
+   'Vector2(64,53),Vector2(4.8,17),2)',
+   'Vector2(4.4,24),Vector2(3.2,8),2),minf(_panel_distance(u,Vector2(6.5,59),Vector2(3.2,17),2),_panel_distance(u,Vector2(4.4,94),Vector2(3.0,10),2)))',
+   'return maxf(maxf(q.x,q.y),(q.x+q.y+chamfer)*0.70710678)',
+   'var groove:float=1.0-smoothstep(0.18,0.72,absf(panel))',
+   'v+=0.09*inset-0.29*groove+0.19*rim-0.24*weather',
+   'return Color(clampf(0.84-0.30*inset+0.15*groove+grain,0.0,1.0),clampf(0.42+0.44*rim+0.19*inset-weather,0.0,1.0),1.0,1.0)',
+   'image.set_pixel(x,y,_finish_pixel(p,kind,grain))'
+ ])check(source.includes(snippet),'Decorative finish source contract: '+snippet);
+ const clamp=x=>Math.min(1,Math.max(0,x)),smooth=(a,b,x)=>{let t=clamp((x-a)/(b-a));return t*t*(3-2*t)};
+ const pd=(x,y,cx,cy,hx,hy,ch)=>{let qx=Math.abs(x-cx)-hx,qy=Math.abs(y-cy)-hy;return Math.max(qx,qy,(qx+qy+ch)*.70710678)};
+ const mask=(x,y,k)=>{let u=Math.abs(x-64);return k==='wing'?Math.min(pd(u,y,16.5,62,7.5,10,3),pd(u,y,38,83,5.5,5.5,2.5)):k==='trim'?pd(x,y,64,53,4.8,17,2):Math.min(pd(u,y,4.4,24,3.2,8,2),pd(u,y,6.5,59,3.2,17,2),pd(u,y,4.4,94,3,10,2))};
+ const ranges={};let texels=0,distinctChannels=0;
+ for(const kind of ['shell','wing','trim','roughness']){
+   let lo=1,hi=0,colors=new Set(),seams=0;
+   for(let y=0;y<256;y++)for(let x=0;x<256;x++){
+     const p=(x+.5)*.5,q=(y+.5)*.5,grain=((x*11+y*17+x*y*3)%13)/255,band=Math.abs(p-64);
+     const d=kind==='roughness'?Math.min(mask(p,q,'shell'),mask(p,q,'wing'),mask(p,q,'trim')):mask(p,q,kind);
+     const inset=1-smooth(-.65,.15,d),groove=1-smooth(.18,.72,Math.abs(d)),rim=1-smooth(.1,.8,Math.abs(d+1.3)),weather=grain*rim*3;
+     let channels;
+     if(kind==='roughness'){
+       channels=[clamp(.84-.30*inset+.15*groove+grain),clamp(.42+.44*rim+.19*inset-weather),1];
+       if(Math.abs(channels[0]-channels[1])>.08)distinctChannels++;
+     }else{
+       let v=(kind==='wing'?(band>=28&&band<=31.5?.31:band>31.5&&band<=33.5?.99:band>33.5?.62:.80):kind==='trim'?(band>5?.62:.92):.93)-grain;
+       v=clamp(v+.09*inset-.29*groove+.19*rim-.24*weather);
+       channels=[v,clamp(v-.025*rim),clamp(v-.06*rim)];
+     }
+     check(channels.every(v=>Number.isFinite(v)&&v>=0&&v<=1),'Invalid opaque finish channel');
+     lo=Math.min(lo,channels[0]);hi=Math.max(hi,channels[0]);colors.add(channels.map(v=>Math.round(v*255)).join(','));if(groove>.5)seams++;texels++;
+   }
+   check(hi-lo>.20&&colors.size>30&&seams>80,'Flat or empty decorative finish '+kind);
+   ranges[kind]={min:lo,max:hi,distinct_rgb:colors.size,panel_outline_texels:seams};
+ }
+ check(distinctChannels>20000,'Packed material channels not independent');
  const glyphBlock=source.match(/var glyphs:Array=\[([\s\S]*?)\n            \]/);
  check(glyphBlock,'Identity glyphs absent');
  const glyphs=[...glyphBlock[1].matchAll(/\[(.*?)\]/g)].map(g=>[...g[1].matchAll(/"([01]{5})"/g)].map(m=>m[1]));
@@ -145,9 +185,13 @@ function audit(source){
      glyphPixels++;minGlyphMargin=Math.min(minGlyphMargin,margin);
    }
  }
- const materialColors=['56616a','202a33','45515d','b2a58c','2375F3','E52932','34C742','F3BE26','A34BEC','ED851D','19BDD3','AEB5C2','8199a8'];
+ const materialColors=['56616a','202a33','45515d','697781','2375F3','E52932','34C742','F3BE26','A34BEC','ED851D','19BDD3','AEB5C2','8199a8'];
  const rgb=h=>[0,2,4].map(i=>parseInt(h.slice(i,i+2),16)/255);
  const damageTone=rgb('171719');
+ const factionColors=materialColors.slice(4).map(hex=>rgb(hex).map((v,i)=>v*.72+rgb('687681')[i]*.28));
+ let minHeroFactionDistance=Infinity;
+ for(let i=0;i<factionColors.length;i++)for(let j=0;j<i;j++)minHeroFactionDistance=Math.min(minHeroFactionDistance,Math.hypot(...sub(factionColors[i],factionColors[j])));
+ check(minHeroFactionDistance>.10,'Muted hero colors became too similar');
  let damageSamples=0,minColorDistance=Infinity;
  check(source.includes('const DAMAGE_TONE:Color=Color("#171719")')&&source.includes('const SHELL_COLOR:Color=Color("#56616a")')&&source.includes('const TRIM_COLOR:Color=Color("#202a33")'),'Actual damage tones');
  for(const hex of materialColors){
@@ -216,7 +260,7 @@ function audit(source){
    const f=smoke([Math.sin(a),Math.cos(a),0]),g=smoke([Math.sin(a)*Math.cos(2*Math.PI),Math.cos(a),Math.sin(a)*Math.sin(2*Math.PI)]);
    check(norm(sub(f.p,g.p))<1e-10&&norm(sub(f.n,g.n))<1e-10&&Math.abs(f.tone-g.tone)<1e-10,'Smoke UV seam continuity');
  }
- return {smoke:{direction_samples:sampleCount,seam_samples:91,min_radius:minRadius,max_radius:maxRadius,min_outward_dot:minOutward,max_normal_tangent_error:maxOrthogonalityError,min_tone:minTone,max_tone:maxTone,shared_materials:4,fx_nodes_per_actor:4},ornaments:{count:2,triangles:ornamentTriangles,cap_samples:reliefSamples,min_embed:minEmbed,min_cap_relief:minRaisedCap},finish:{atlas_dimensions:[256,256],maps:4,glyph_pixels:glyphPixels,min_glyph_projection_margin:minGlyphMargin,damage_transitions:damageSamples,min_damage_rgb_distance:minColorDistance,blends:blend},budgets,checked_closed_parts:budgets.reduce((s,b)=>s+b.parts,0),tip_samples:201,min_trim_overlap:minSeat,min_trim_relief:minRaised,dorsal_samples:201,min_dorsal_overlap:dorsalSeat,min_dorsal_relief:dorsalRelief,smooth_normal_samples:normalSamples,min_smooth_normal_dot:minNormalDot,scope:'source reconstruction only'};
+ return {smoke:{direction_samples:sampleCount,seam_samples:91,min_radius:minRadius,max_radius:maxRadius,min_outward_dot:minOutward,max_normal_tangent_error:maxOrthogonalityError,min_tone:minTone,max_tone:maxTone,shared_materials:4,fx_nodes_per_actor:4},ornaments:{count:2,triangles:ornamentTriangles,cap_samples:reliefSamples,min_embed:minEmbed,min_cap_relief:minRaisedCap},finish:{atlas_dimensions:[256,256],maps:4,texels,distinct_material_channel_texels:distinctChannels,panel_ranges:ranges,min_hero_faction_rgb_distance:minHeroFactionDistance,glyph_pixels:glyphPixels,min_glyph_projection_margin:minGlyphMargin,damage_transitions:damageSamples,min_damage_rgb_distance:minColorDistance,blends:blend},budgets,checked_closed_parts:budgets.reduce((s,b)=>s+b.parts,0),tip_samples:201,min_trim_overlap:minSeat,min_trim_relief:minRaised,dorsal_samples:201,min_dorsal_overlap:dorsalSeat,min_dorsal_relief:dorsalRelief,smooth_normal_samples:normalSamples,min_smooth_normal_dot:minNormalDot,scope:'source reconstruction only'};
 }
 function smokeSelfTest(source){
  const cases=[
