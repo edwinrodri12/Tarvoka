@@ -1777,7 +1777,8 @@ func finish_turn() -> void:
         message="Confirma o cancela la orden antes de terminar turno."
         return
     var previous: Dictionary = state.duplicate(true)
-    var result: Dictionary = Session.end_turn(state)
+    var service_receipt: Dictionary={}
+    var result: Dictionary = Session.end_turn(state,{},service_receipt)
     if not result.get("valid", false):
         return
     state = result["state"]
@@ -1791,7 +1792,18 @@ func finish_turn() -> void:
             _sfx.stop_all()
         unit_headings.clear()
         inspected_cell = Vector2i(-1,-1)
+    # Snapshot the sound scope before synchronous phase listeners run.
+    var service_viewer: int=presentation_viewer(previous)
+    var service_owner: Node=_sfx
+    var service_epoch: int=-1
+    var service_generation: int=-1
+    if not service_receipt.is_empty() and is_instance_valid(service_owner):
+        service_epoch=service_owner.scope_epoch()
+        service_generation=SfxMixer.mute_generation(SfxMixer.SFX)
     tactical_phase_completed.emit(int(previous["faction"]))
+    if not service_receipt.is_empty() and is_same(state,result["state"]) and SfxPlayer.tree_accepts_audio(self) and is_instance_valid(service_owner) and service_owner==_sfx and (is_visible_in_tree() or _sfx_live_3d()):
+        if service_owner.scope_epoch()==service_epoch and service_generation==SfxMixer.mute_generation(SfxMixer.SFX):
+            service_owner.play_public_services(service_receipt,service_viewer,presentation_viewer(state))
     selected_id = ""
     inspected_enemy_id = ""
     selected_factory_pos = Vector2i(-1,-1)
