@@ -28,27 +28,29 @@ jobs:
       - name: Verify exact harness and offline tests
         run: |
           set -euo pipefail
-          source=545b35ab4ff8cd18870900bd0ac72e43927e4be6
-          tree=83b1f985b9643ff645684f0320d1f74fce3f1c83
+          source=d28de8cb252768b33789b0ed284c5a8d856bc1e5
+          tree=e8b0c004fe3d9bf9d4cbe34782eb63f0977905b3
           test "$(git rev-parse "$source^{tree}")" = "$tree"
-          test "$(git diff --name-only "$source" HEAD | sort)" = "$(printf '%s\n' .github/workflows/audit-a03-converged-3d-runtime-calibration.yml qa/launch-a03-converged-3d-runtime-calibration.json tools/qa/run_3d_runtime_calibration.sh | sort)"
+          test "$(git diff --name-only "$source" HEAD | sort)" = "$(printf '%s\n' .github/workflows/audit-a03-converged-3d-runtime-calibration.yml qa/launch-a03-converged-3d-runtime-calibration.json | sort)"
           test "$(git hash-object tools/qa/admit_3d_api36_runtime.py)" = 3121537a61a68e3c51aeea081432868814329c16
           test "$(git hash-object tools/qa/test_admit_3d_api36_runtime.py)" = fd7845ec9526e4b92980a68a3f74c0960e48bed6
-          test "$(git hash-object tools/qa/collect_android_3d_calibration.py)" = f29adab573a8adf662f63fe8e33e38cd681e67c5
+          test "$(git hash-object tools/qa/collect_android_3d_calibration.py)" = 47fdc7e3914793e36784c5ac1b92f1c4cbbb8abe
           test "$(git hash-object tools/qa/test_collect_android_3d_calibration.py)" = 58967d9be8f446c2cb7b94cdd1b151628652e841
-          test "$(git hash-object tools/qa/audit_3d_runtime_calibration.py)" = 574c5ff397d32bba87fa2b952641e041bd46b5fa
+          test "$(git hash-object tools/qa/audit_3d_runtime_calibration.py)" = 0223fb8f748ebf29a7462c54e2a6d6c9eeedb2f8
           test "$(git hash-object tools/qa/test_audit_3d_runtime_calibration.py)" = bd74e7316a4f0617dfe8d3115c35953473768f76
           test "$(git hash-object tools/qa/active_lifecycle_contract.py)" = 9124e9007de76513baa27af6ea1537c23e8f154c
           test "$(git hash-object tools/qa/test_active_lifecycle_contract.py)" = 590157e35eb31202adb4aa2996c46a93fc31c974
           test "$(git hash-object tools/qa/active_command_guard.py)" = 43b9cec7d0ef05c9f4e0b655a1241e65e1433258
           test "$(git hash-object tools/qa/test_active_command_guard.py)" = 414a562eebd387a2da0977cb7fefabcc8dd998bf
-          test "$(git hash-object tools/qa/collect_android_3d_active.py)" = b4334536f582495649c88b37151c5d72a3f72288
-          test "$(git hash-object tools/qa/test_collect_android_3d_active.py)" = 180d15212df3adc5b4951b5e782eda4d2b8d539d
+          test "$(git hash-object tools/qa/collect_android_3d_active.py)" = a01bcf3bf086d0433352b21c05546566d50869d1
+          test "$(git hash-object tools/qa/test_collect_android_3d_active.py)" = 791e4dc7b3544309fe0b0655ddd74c4999897bec
           test "$(git hash-object tools/qa/run_3d_runtime_calibration.sh)" = 187aaf067241fc3ee2334fa8117d5d5c849933fa
+          test "$(git hash-object tools/qa/android_3d_metrics.py)" = a8d06a81950dc78dbd7cb3623ac08a4998d4e82c
+          test "$(git hash-object tools/qa/test_android_3d_metrics.py)" = 96392af51f3ce1e736e90b679621d1e9c17726de
           python3 -m pip install Pillow==11.3.0
           bash -n tools/qa/run_3d_runtime_calibration.sh
-          (cd tools/qa && python3 -m unittest test_admit_3d_api36_runtime test_collect_android_3d_calibration test_audit_3d_runtime_calibration test_active_lifecycle_contract test_active_command_guard test_collect_android_3d_active)
-          (cd tools/qa && python3 -O -m unittest test_admit_3d_api36_runtime test_collect_android_3d_calibration test_audit_3d_runtime_calibration test_active_lifecycle_contract test_active_command_guard test_collect_android_3d_active)
+          (cd tools/qa && python3 -m unittest test_admit_3d_api36_runtime test_collect_android_3d_calibration test_audit_3d_runtime_calibration test_active_lifecycle_contract test_active_command_guard test_collect_android_3d_active test_android_3d_metrics)
+          (cd tools/qa && python3 -O -m unittest test_admit_3d_api36_runtime test_collect_android_3d_calibration test_audit_3d_runtime_calibration test_active_lifecycle_contract test_active_command_guard test_collect_android_3d_active test_android_3d_metrics)
           git worktree add --detach "$RUNNER_TEMP/legacy-harness" 444ce076acd88b087918b6bdac55a3108fcba1e6
           test "$(git -C "$RUNNER_TEMP/legacy-harness" rev-parse HEAD)" = 444ce076acd88b087918b6bdac55a3108fcba1e6
           test -z "$(git -C "$RUNNER_TEMP/legacy-harness" status --porcelain --untracked-files=all)"
@@ -140,6 +142,10 @@ jobs:
               ok=r['status']=='ACTIVE_CALIBRATION_REPLAYED_NOT_CERTIFIED' and r['actions']==8 and r['captures']==19
           else:
               ok=False
+          m=r.get('metrics')
+          expected_count=14 if trial=='pending' else 8
+          if not isinstance(m,dict) or m.get('status')!='SAMPLED_EMULATOR_METRICS_ONLY' or m['sampled']+m['unavailable']!=expected_count or len(m['samples'])!=expected_count or any(m[k] is not False for k in ('first_frame_measured','gpu_frame_time_measured','continuous_peak_measured','physical_device_approved','production_approved')):
+              raise SystemExit('Metric coverage or scope mismatch')
           if not ok or any(r[k] is not False for k in ('runtime_approved','visual_approved','physical_device_approved','production_approved')):
               raise SystemExit('Calibration scope mismatch')
           PY
