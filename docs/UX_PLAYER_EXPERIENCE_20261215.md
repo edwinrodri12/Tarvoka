@@ -4,7 +4,7 @@
 
 - Rama de trabajo: `ux/player-experience-20261215`.
 - Base exacta: `integration/qa-playable-43-b24c4c4`, SHA `9e48d969a1fb2a6cad1dc5582354b7ca14fb4e3d`.
-- Último cambio funcional antes de este registro: `f24b0796967bb26124ff9e540aa73808f9cc1024`.
+- Último cambio funcional de la primera entrega: `f24b0796967bb26124ff9e540aa73808f9cc1024`. La segunda entrega se documenta al final.
 - Implementación persistida en GitHub, revisada estáticamente. **No compilada ni ejecutada con Godot en esta sesión.** No fusionar sin validar. No APK, publicación ni aprobación comercial.
 - Evidencia anterior: [REVISION_INTEGRAL_43.md](REVISION_INTEGRAL_43.md) y [REVISION_TARVOKA_43.tsv](REVISION_TARVOKA_43.tsv). Sus resultados no se transfieren automáticamente al nuevo código.
 - Las ramas `campaign/android-story-navigation-20261212` y `campaign/meridian-release-qa-20261212` ya son ancestros de la base. La rama paralela `fix/campaign-3d-gestures-weather-20261215` divergía (22 commits propios / 25 de la integración; cabeza observada b7d2abed5068640ac648fd8f145066a106ccfa50). Reconciliar particularmente SettingsHomeScreen y navegación; no reemplazar sus cambios de cámara, clima o framebuffer.
@@ -73,3 +73,54 @@ El ejecutor aísla los perfiles. Registrar SHA, salida y capturas. Corregir erro
 - Coordinar UI de salas y reconexión con el frente multijugador; conservar estado honesto de funciones no disponibles.
 
 **Punto de reanudación:** ejecutar primero test_tactical_academy y corregir sus resultados; luego comprobar las 50 fichas con test_story_map_touch y capturas de academia en teléfono/tableta. Solo tras estas puertas considerar la integración.
+
+## Segunda ejecución — continuidad, accesibilidad y guardados
+
+Punto de partida de esta ejecución: `5ddffd2edf9846599c516dd5a3d59d6400711973`. Cabeza funcional verificada antes de actualizar este registro: `2d606b616fdd0681c95261ef53d02c65a06fcdf3`. Comparación remota: 26 commits nuevos respecto a la entrega anterior y 44 respecto a la integración (0 detrás).
+
+### Cambios implementados
+
+- **Acceso directo a Academia** en el menú principal. Se reutiliza el overlay Ajustes/Controles y su aislamiento de partida; se conservan los nombres de los controles previos para las pruebas de navegación. Las opciones posteriores se renumeran visualmente; revisar scripts OCR Android que puedan depender de numeración anterior.
+- **Control por casillas opcional:** selección textual de columna y fila, descripción de terreno, contactos visibles, instalación y propiedad visible, alcance y coste. Las órdenes pasan por `TouchBoard.tap_tactical_cell` y conservan la confirmación real. No presenta contactos ocultos ni tesorería rival; no afirma soporte completo de lector de pantalla Android.
+- **Orientación progresiva** en ocho lecciones: instrucciones con coordenadas y sin dependencia exclusiva del color, información de selección, estado de orden, mensajes de recuperación tras desplazamiento incorrecto y explicación de cada fase. Los controles alternativos se reinician al salir.
+- **Mapa de práctica adaptable** a la altura real de su scroll, con cabecera redundante oculta en compacto; controles de 48 unidades lógicas y desplazamiento al foco. El tamaño de casilla puede ser muy pequeño en un viewport de prueba extremo; por ello se ofrece el control alternativo. Validar interacción y escala física en Android.
+- **Selector de campaña:** símbolos y leyenda de estados, etiquetas de estado con ajuste de línea, anterior/siguiente deshabilitados en capítulos 1/50; los dossiers bloqueados siguen consultables y no se cambia el desbloqueo.
+- **Briefing C01:** título ajustable y botón de comunicaciones antes de la transcripción, para poder cerrarla sin recorrer todo el diálogo.
+- **Guardados:** distingue ranura vacía, archivo existente sin copia válida, copia recuperada y partida disponible. El mensaje importante se mantiene en modo compacto; confirmación enfoca cancelar inicialmente y cancelar devuelve el foco a la ranura. El reajuste de tamaño no vuelve a pedir confirmación ni roba foco. No escribe, borra ni repara archivos; conserva la autoridad y comparación del informe de SaveStore.
+- **Escaramuza, facciones y arsenal:** los scrolls acompañan al control enfocado para navegación con teclado. No se cambian modelos, datos de arsenal ni balance.
+
+### Pruebas nuevas/ampliadas (escritas, no ejecutadas aquí)
+
+- `test_order_practice.gd`: entrada directa, limpieza, 780×360 / 915×412 / 1280×720 y toque de la fila inferior.
+- `test_tactical_academy.gd`: control por coordenadas, previsión sin consumo, visibilidad de niebla, propiedad textual, instrucciones según fase y ocho prácticas.
+- `test_story_map_touch.gd`: cuatro estados simbólicos, 200 pulsaciones en cuatro tamaños, navegación en extremos y fichas de los 50 capítulos.
+- `test_saved_menu_status.gd`: nuevo test con perfil desechable, ranura vacía, inválida, recuperación válida, foco, cancelación, cambio de informe antes de confirmación y preservación de bytes.
+- `test_mobile_safe_menu_content.gd`: entrada por Academia y geometría con insets asimétricos, regreso sin alterar partida.
+- `test_official_brand_menus.gd`: flujo real de Academia, Back del sistema, radio desplegable y scroll al foco.
+
+Archivos afectados en esta segunda ejecución (comparación remota):
+- `scripts/ui/ArsenalHomeScreen.gd`
+- `scripts/ui/FactionSelection.gd`
+- `scripts/ui/HomeMenu.gd`
+- `scripts/ui/Main.gd`
+- `scripts/ui/OrderPractice.gd`
+- `scripts/ui/SavedMatchesMenu.gd`
+- `scripts/ui/SettingsHomeScreen.gd`
+- `scripts/ui/SkirmishSetup.gd`
+- `scripts/ui/StoryCampaignMap.gd`
+- `scripts/ui/StoryChapterMenu.gd`
+- `scripts/ui/StoryMissionBriefing.gd`
+- `tests/test_mobile_safe_menu_content.gd`
+- `tests/test_official_brand_menus.gd`
+- `tests/test_order_practice.gd`
+- `tests/test_saved_menu_status.gd`
+- `tests/test_story_map_touch.gd`
+- `tests/test_tactical_academy.gd`
+
+### Verificación y coordinación
+
+El conector GitHub permite leer, actualizar y verificar commits. El contenedor local no tiene Godot ni gdtoolkit y la consulta directa git ls-remote falló por DNS; no se pudo clonar ni ejecutar el juego allí. La revisión de código y persistencia no sustituye compilación, prueba táctil, ni aprobación visual. El estado previo de las pruebas de Codex corresponde a otro SHA.
+
+Reconciliar especialmente `Main.gd`, `SettingsHomeScreen.gd`, `ArsenalHomeScreen.gd` y el selector con cambios paralelos antes de fusionar. Los nuevos cambios de Main son localizados (señal de academia, ruta de ajustes y feedback de carga). No modificar el trabajo del visor, del multijugador ni del equilibrio.
+
+**Siguiente puerta:** ejecutar primero `test_tactical_academy.gd`, `test_order_practice.gd`, `test_saved_menu_status.gd`, `test_story_map_touch.gd`, `test_mobile_safe_menu_content.gd` y `test_official_brand_menus.gd` con el runner aislado existente, y corregir cualquier fallo. Revisar visualmente academia y guardados en teléfono/tableta; continuar luego HUD, radar, estadísticas, narrativa y demás habilidades. No declarar terminada ninguna de estas áreas sin evidencias.
