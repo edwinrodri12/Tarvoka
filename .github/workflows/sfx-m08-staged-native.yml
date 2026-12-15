@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: tarvoka-sfx-m08-staged-native
+  group: tarvoka-sfx-a04-reconciled-native-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   native:
@@ -24,6 +24,7 @@ jobs:
           set -euo pipefail
           mkdir -p evidence
           git rev-parse HEAD > evidence/source-commit.txt
+          test "$(cat evidence/source-commit.txt)" = "$GITHUB_SHA"
           git merge-base --is-ancestor 38d3fd54b4ca2d6e297fae5eee78ea797f7a7174 HEAD
           git diff --exit-code debfdd85556b605f05e8ede92ef83d8e881b6b2f -- scripts/ui/A04CombatDroneV1.gd scripts/ui/A04InspectionPlaybackV1.gd tests/test_a04*.gd
           git diff --exit-code 135c3c64c0ebbe2eb23ae12ec701fbb036c66882 -- scripts/ui/M08SurfaceDroneV1.gd scripts/ui/M08StudioFrameV1.gd tests/test_m08*.gd
@@ -35,7 +36,18 @@ jobs:
           bash -n tools/shared_audio_pages_gate.sh
           bash -n tools/m06_webgl_gate.sh
           node tools/test_m08_production_menu.cjs | tee evidence/m08-menu.log
+          node --check tools/test_sfx_reconciliation_boundaries.cjs
           node tools/test_sfx_reconciliation_boundaries.cjs | tee evidence/reconciliation-boundaries.log
+          test "$(grep -c '^PASS shared conflict mutation rejected ' evidence/reconciliation-boundaries.log)" = 12
+          # Every current SFX regression must be present exactly once.
+          awk '/^          native test_/ {print $2}' .github/workflows/sfx-m08-staged-native.yml | sort > evidence/planned-suites.txt
+          test "$(wc -l < evidence/planned-suites.txt)" = 32
+          test "$(sort -u evidence/planned-suites.txt | wc -l)" = 32
+          git ls-files 'tests/test_sfx_*.gd' | sed -e 's|^tests/||' -e 's|\.gd$||' | sort > evidence/sfx-suite-inventory.txt
+          test "$(wc -l < evidence/sfx-suite-inventory.txt)" = 23
+          comm -23 evidence/sfx-suite-inventory.txt evidence/planned-suites.txt > evidence/missing-suites.txt
+          test ! -s evidence/missing-suites.txt
+          while IFS= read -r suite; do test -f "tests/$suite.gd"; done < evidence/planned-suites.txt
           python3 tools/test_native_audio_pcm.py
           python3 tools/test_godot43_abi_parity.py
           for script in tools/{check_m02_studio,check_m02_studio_pause,check_m06_studio,naval_pause_audio}.cjs; do
@@ -144,6 +156,8 @@ jobs:
           sha256sum -c evidence/source.sha256
           test "$failed" -eq 0
           test "$(grep -c '^PASS ' evidence/suite-summary.txt)" = 32
+          sed -n 's/^PASS //p' evidence/suite-summary.txt | sort > evidence/executed-suites.txt
+          diff -u evidence/planned-suites.txt evidence/executed-suites.txt
           echo 'PASS reconciled A04 M08 and unified audio native regression: 32 suites'
       - uses: actions/upload-artifact@v4
         if: always()
