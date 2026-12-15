@@ -333,6 +333,10 @@ func _check_camera_input_guard(viewer: Control) -> void:
     var point: Vector2 = viewer.holder.size*0.5
     var initial_pick: Vector2i = viewer.pick_from_preview(point)
     assert(Framebuffer.projection_ready(viewer.holder,viewer.preview,viewer.camera))
+    var radar: Control = viewer.immersive_hud.radar
+    viewer._sync_3d_radar_footprint()
+    var footprint: PackedVector2Array = radar._projected_viewport.duplicate()
+    assert(footprint.size()==4)
     for factor in [NAN,INF,-1.0,0.0]:
         viewer._zoom_anchored(factor,point)
     viewer._zoom_anchored(0.8,Vector2(NAN,point.y))
@@ -356,6 +360,8 @@ func _check_camera_input_guard(viewer: Control) -> void:
     substitute.make_current()
     assert(not Framebuffer.projection_ready(viewer.holder,viewer.preview,viewer.camera))
     assert(viewer.pick_from_preview(point)==Vector2i(-1,-1))
+    viewer._sync_3d_radar_footprint()
+    assert(radar._projected_viewport.is_empty())
     viewer._zoom_anchored(0.8,point)
     viewer._pan_between(point,point+Vector2(50,0))
     touch.pressed = false
@@ -365,6 +371,8 @@ func _check_camera_input_guard(viewer: Control) -> void:
     substitute.free()
     assert(Framebuffer.projection_ready(viewer.holder,viewer.preview,viewer.camera))
     assert(viewer.pick_from_preview(point)==initial_pick)
+    viewer._sync_3d_radar_footprint()
+    assert(radar._projected_viewport==footprint)
     # Model a size callback arriving after the press, before the release.
     touch.pressed = true
     viewer._on_viewport_input(touch)
