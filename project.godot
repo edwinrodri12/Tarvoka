@@ -8,6 +8,10 @@ config/name="TARVOKA"
 config/icon="res://assets/branding/tarvoka_emblem_fictional_planet_512.webp"
 run/main_scene="res://scenes/Main.tscn"
 
+[autoload]
+
+CampaignAudioRouter="*res://scripts/audio/CampaignAudioRouter.gd"
+
 [display]
 
 ; TARVOKA is a landscape-only tactical game on Android.

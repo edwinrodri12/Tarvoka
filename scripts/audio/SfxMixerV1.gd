@@ -9,6 +9,8 @@ const AMBIENCE: String="TarvokaAmbience"
 const DEFAULTS: Dictionary={"effects":80,"ambience":65}
 static var _levels: Dictionary={}
 static var _ready_mixer:=false
+# Runtime-only common master, independently persisted by AudioPreferences.
+static var _music_master: int=100
 static var _mute_generations: Dictionary={}
 static var _observed_mute: Dictionary={}
 
@@ -77,7 +79,7 @@ static func ensure() -> void:
 static func _apply() -> void:
     for key in DEFAULTS:
         var index: int=_bus(SFX if key=="effects" else AMBIENCE)
-        var volume: float=float(_levels[key])/100.0
+        var volume: float=float(_levels[key])*float(_music_master)/10000.0
         AudioServer.set_bus_mute(index,volume<=0.0)
         AudioServer.set_bus_volume_db(index,linear_to_db(maxf(volume,0.001)))
         _observe_mute(SFX if key=="effects" else AMBIENCE,volume<=0.0)
@@ -101,6 +103,14 @@ static func bus_muted(name: String) -> bool:
 static func mute_generation(name: String) -> int:
     bus_muted(name)
     return int(_mute_generations.get(name,0))
+
+static func set_music_master(value: int) -> void:
+    ensure()
+    var next: int=clampi(value,0,100)
+    if next==_music_master:
+        return
+    _music_master=next
+    _apply()
 
 static func level(key: String) -> int:
     ensure()

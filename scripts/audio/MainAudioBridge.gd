@@ -1,0 +1,104 @@
+extends Node
+# Explicit scene-owned adapter. No edits to Main.gd or TouchBoard.gd.
+# Only the actual active Main scene binds; detached QA and the art viewer
+# never start background music or write an audio profile.
+const Catalog=preload("res://scripts/audio/SoundtrackCatalog.gd")
+const Director=preload("res://scripts/audio/AudioDirector.gd")
+var director: Director
+var board: Node
+var layout: Control
+var host_scene: Node
+
+func _ready() -> void:
+    call_deferred("_attach")
+
+func _attach() -> void:
+    var host: Node=get_parent()
+    if host==null or get_tree().current_scene!=host:
+        return
+    host_scene=host
+    board=host.get("board") as Node
+    layout=host.get("main_layout") as Control
+    var settings: Control=host.get("home_settings_menu") as Control
+    if board==null or layout==null or settings==null or not settings.has_method("bind_audio") or not board.has_signal("tactical_action_committed") or not board.has_signal("tactical_phase_completed"):
+        return
+    director=Director.new()
+    director.name="Director"
+    add_child(director)
+    settings.call("bind_audio",director)
+    layout.visibility_changed.connect(_queue_context)
+    for field in ["faction_selector","story_chapter_menu","saved_matches_menu","skirmish_setup","command_menu","results_panel","home_menu"]:
+        var screen: Control=host.get(field) as Control
+        if is_instance_valid(screen):
+            screen.visibility_changed.connect(_queue_context)
+    board.connect("tactical_action_committed",_on_action)
+    board.connect("tactical_phase_completed",_on_phase)
+    _queue_context()
+
+func _queue_context() -> void:
+    call_deferred("_sync_context")
+
+func _sync_context() -> void:
+    if not is_instance_valid(director) or not is_instance_valid(layout) or not is_instance_valid(host_scene):
+        return
+    if not layout.visible:
+        var id: String="estandarte_de_acero_v3"
+        if _visible("faction_selector"):
+            id="seleccion_comandantes"
+        elif _visible("story_chapter_menu") or _visible("saved_matches_menu") or _visible("skirmish_setup"):
+            id="mapas_de_meridian"
+        elif _visible("command_menu"):
+            id="sala_de_estrategia"
+        director.set_track(id,"menu")
+        return
+    var state: Dictionary=board.get("state")
+    var factions: Dictionary=state.get("visual_factions",{})
+    director.set_track(Catalog.faction(str(factions.get("0","alianza_norte"))),"battle")
+    var winner: int=int(state.get("winner",-1))
+    if winner in [0,1] and _visible("results_panel"):
+        var viewer: int=int(host_scene.call("_results_viewer"))
+        director.show_result(winner==viewer)
+    elif winner==-1:
+        director.clear_result()
+
+func _visible(field: String) -> bool:
+    var screen: Control=host_scene.get(field) as Control
+    return is_instance_valid(screen) and screen.visible
+
+func _human_action_allowed() -> bool:
+    if not is_instance_valid(director) or not is_instance_valid(board) or not is_instance_valid(layout) or not layout.is_visible_in_tree():
+        return false
+    var state: Variant=board.get("state")
+    # Conservative first release: no audio for AI orders, including visible
+    # ones. Never infer hidden enemies from the authoritative result payload.
+    return state is Dictionary and (not bool(board.get("ai_enabled")) or state.get("faction",-1)==0)
+
+func _on_action(facts: Dictionary) -> void:
+    _queue_context()
+    if not _human_action_allowed():
+        return
+    var result: Variant=facts.get("result")
+    if not result is Dictionary or result.get("valid",false)!=true:
+        return
+    # Native board owns movement and weapon audio; do not duplicate it.
+    if _native_effects():
+        return
+    match facts.get("kind",""):
+        "move":
+            director.play_effect("move")
+        "attack","attack_camp":
+            director.play_effect("attack")
+
+func _native_effects() -> bool:
+    # Only the actual board's SFX owner suppresses placeholder battle cues.
+    for property in board.get_property_list():
+        if str(property.get("name",""))=="_sfx":
+            return is_instance_valid(board.get("_sfx"))
+    return false
+
+func _on_phase(side: int) -> void:
+    _queue_context()
+    if not is_instance_valid(director) or not is_instance_valid(board) or not is_instance_valid(layout) or not layout.is_visible_in_tree():
+        return
+    if side in [0,1] and (not bool(board.get("ai_enabled")) or side==0):
+        director.play_effect("turn")
