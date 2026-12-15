@@ -14,6 +14,11 @@ ACTIVITY=$(sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p" "$OUT/badgin
 [[ "$ACTIVITY" =~ ^[A-Za-z0-9_.]+$ ]]
 adb shell getprop ro.product.cpu.abilist > "$OUT/device_abis.txt"
 grep -F x86_64 "$OUT/device_abis.txt"
+# Refuse physical devices even if they expose x86_64. All data clearing is QA-only.
+qemu="$(adb shell getprop ro.kernel.qemu | tr -d '\r')"
+boot_qemu="$(adb shell getprop ro.boot.qemu | tr -d '\r')"
+[[ "$qemu" == 1 || "$boot_qemu" == 1 ]]
+printf '%s\n' "ro.kernel.qemu=$qemu" "ro.boot.qemu=$boot_qemu" > "$OUT/emulator_identity.txt"
 adb install -r "$APK"
 adb shell am force-stop "$PKG"
 adb shell pm clear "$PKG" | grep -F Success

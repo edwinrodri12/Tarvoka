@@ -228,6 +228,7 @@ jobs:
           standalone="$(mktemp -d)"
           python3 tools/audit_android_studio_boundary.py build/TARVOKA-debug.apk --apk --resource-zip "$standalone/resources.zip"
           cp tests/test_ost43_mix_stress.gd "$standalone/stress.gd"
+          cp tests/test_ost43_lifecycle.gd "$standalone/lifecycle.gd"
           out="$(realpath build)/TARVOKA-debug.audio-stress.log"
           (
             cd "$standalone"
@@ -236,6 +237,14 @@ jobs:
           ) 2>&1 | tee "$out"
           grep -F 'PASS OST43 STRESS:' "$out"
           if grep -E 'SCRIPT ERROR:|ERROR:|ObjectDB instances leaked|resources still in use at exit' "$out"; then exit 1; fi
+          lifecycle="$(realpath build)/TARVOKA-debug.audio-lifecycle.log"
+          (
+            cd "$standalone"
+            export XDG_DATA_HOME="$(mktemp -d)"
+            timeout 120s xvfb-run -a -s '-screen 0 960x540x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --main-pack "$standalone/resources.zip" --rendering-method gl_compatibility --audio-driver Dummy --script "$standalone/lifecycle.gd"
+          ) 2>&1 | tee "$lifecycle"
+          grep -F 'PASS OST43 LIFECYCLE:' "$lifecycle"
+          if grep -E 'SCRIPT ERROR:|ERROR:|ObjectDB instances leaked|resources still in use at exit' "$lifecycle"; then exit 1; fi
 
       - name: Verify manifest identity and create public build receipt
         shell: bash
@@ -267,6 +276,7 @@ jobs:
             build/TARVOKA-debug.sfx.json
             build/TARVOKA-debug.ost43.json
             build/TARVOKA-debug.audio-stress.log
+            build/TARVOKA-debug.audio-lifecycle.log
           if-no-files-found: error
           retention-days: 14
 
