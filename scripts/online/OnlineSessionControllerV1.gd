@@ -213,6 +213,9 @@ func rooms_receipt() -> Dictionary:
 func rooms_pending() -> bool:
     return has_session() and _rooms.pending()
 
+func recover_room() -> bool:
+    return has_session() and not busy() and _api.send("rooms_recover")
+
 func refresh_rooms(more: bool=false) -> bool:
     if not has_session() or busy(): return false
     var request: Dictionary=_rooms.page(more)
@@ -366,6 +369,8 @@ func _completed(operation: String, context: Dictionary, result: Dictionary) -> v
     elif result.get("ok")==true:
         var valid := false
         match operation:
+            "rooms_recover":
+                valid=_rooms.accept_recovery(result)
             "rooms_list":
                 valid=_rooms.accept_page(context,result)
             "rooms_create","rooms_status","rooms_join","rooms_cancel":
