@@ -12,7 +12,7 @@ MAX_BODY = 4096
 MAX_TOKEN = 8192
 ROUTE = re.compile(r"/v1/matches/([0-9a-f-]{36})(/orders)?", re.ASCII)
 INVITE_ROUTE = re.compile(r"/v1/invitations/([0-9a-f-]{36})/(join|cancel)", re.ASCII)
-INBOX_ROUTE = re.compile(r"/v1/inbox/(matches|invitations)(?:/after/([0-9a-f-]{36}))?", re.ASCII)
+INBOX_ROUTE = re.compile(r"/v1/inbox/(matches|invitations|history)(?:/after/([0-9a-f-]{36}))?", re.ASCII)
 ROOM_ROUTE = re.compile(r"/v1/rooms(?:/after/([0-9a-f-]{36})|/([0-9a-f-]{36})(?:/(join|cancel))?)?", re.ASCII)
 BEARER = re.compile(r"Bearer ([A-Za-z0-9._~+/=-]+)", re.ASCII | re.IGNORECASE)
 
