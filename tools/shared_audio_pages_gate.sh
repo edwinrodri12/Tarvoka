@@ -31,6 +31,12 @@ case "${1:-}" in
       exit 1
     fi
     test -d .godot/imported
+    if test -s /tmp/tarvoka-m08-composed/m08-assembly-receipt.json; then
+      mkdir -p build/qa/m08-shared
+      timeout 240s xvfb-run -a -s '-screen 0 1280x800x24' env LIBGL_ALWAYS_SOFTWARE=1 /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_m08_shared_studio_v15.gd 2>&1 | tee build/qa/m08-shared/native.log
+      if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/m08-shared/native.log; then exit 1; fi
+      grep -F 'PASS M08 SHARED NATIVE:' build/qa/m08-shared/native.log
+    fi
     if test -s /tmp/tarvoka-sfx-bake/bake_sfx_bank.gd; then
       timeout 90s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_sfx_baked_bank.gd 2>&1 | tee /tmp/studio-pages-sfx-load.log
       grep -E 'SFX baked bank: .*failures=0' /tmp/studio-pages-sfx-load.log
@@ -168,5 +174,25 @@ case "${1:-}" in
       node /tmp/m02-tested/naval_pause_audio.cjs "$M02_PAUSE_EVIDENCE_DIR" "$M02_MANIFEST" missile_boat > "$M02_PAUSE_EVIDENCE_DIR/independent-pause-replay.json"
     fi
     ;;
-  *) echo 'Expected native, pack, m02-pre or m02-public' >&2; exit 2 ;;
+  m08-pre)
+    set -euo pipefail
+    npm install --no-save playwright-core pngjs
+    mkdir -p build/qa/m08-replay/scripts/ui
+    cp /tmp/tarvoka-m08-tools/*.cjs build/qa/m08-replay/
+    cp build/web/studio-version.json build/qa/m08-replay/
+    for stem in M08SurfaceDroneV1 M08StudioControlsV1 M08StudioFrameV1 M07StudioFrameV16 CampUnifiedStudioAdapterV1; do
+      cp "scripts/ui/$stem.gd" build/qa/m08-replay/scripts/ui/
+    done
+    cp /tmp/tarvoka-m08-composed/m08-assembly-receipt.json build/qa/m08-replay/
+    python3 -m http.server 8127 --directory build/web > /tmp/m08-browser-http.log 2>&1 &
+    server=$!
+    trap 'kill "$server" 2>/dev/null || true' EXIT
+    for n in {1..30}; do
+      if curl -fsS http://127.0.0.1:8127/studio-version.json >/dev/null; then break; fi
+      sleep 1
+    done
+    M08_REQUIRE_PUBLIC_MENU=1 node build/qa/m08-replay/check_m08_studio.cjs
+    test -s build/qa/m08-browser/report.json
+    ;;
+  *) echo 'Expected native, pack, m02-pre, m02-public or m08-pre' >&2; exit 2 ;;
 esac

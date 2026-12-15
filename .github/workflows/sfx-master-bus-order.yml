@@ -1,0 +1,83 @@
+name: TARVOKA actual Main master audio bus ordering regression
+on:
+  push:
+    branches: ['qa/sfx-master-bus-order-20261215']
+    paths:
+      - 'scripts/audio/SfxMixerV1.gd'
+      - 'tests/test_sfx_master_bus_order.gd'
+      - 'tools/test_sfx_combined_web_bus_order.cjs'
+      - '.github/workflows/sfx-master-bus-order.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          repository: edwinrodri12/Tarvoka
+          run-id: '49366647330'
+          name: tarvoka-exact-audio-web-candidate
+          path: /tmp/tarvoka-master-order-web
+      - name: Exact exported Godot Web routing contract
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          printf '%s\n' '8b649683883a8be172e229a0479503d50cd5245ebf87aa71fda70bf720824075  /tmp/tarvoka-master-order-web/site/index.js' | sha256sum -c -
+          node tools/test_sfx_combined_web_bus_order.cjs /tmp/tarvoka-master-order-web/site/index.js scripts/audio/SfxMixerV1.gd | tee evidence/web-routing-contract.log
+          grep -F 'PASS production source uses only explicit rightward move' evidence/web-routing-contract.log
+      - name: Prepare exact original and corrected source
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          git rev-parse HEAD > evidence/source-commit.txt
+          git show 51a7bf0c371498045374aa84c6387e5bb3794eec:scripts/audio/SfxMixerV1.gd > /tmp/legacy-mixer.gd
+          test "$(git hash-object /tmp/legacy-mixer.gd)" = 3a91a0826da1eca05072ed851d8a2fce516e86a5
+          cp scripts/audio/SfxMixerV1.gd /tmp/fixed-mixer.gd
+          test "$(git hash-object /tmp/fixed-mixer.gd)" != 3a91a0826da1eca05072ed851d8a2fce516e86a5
+          sha256sum scripts/audio/*.gd scripts/ui/{Main,TouchBoard,SettingsHomeScreen}.gd tests/test_sfx_master_bus_order.gd tools/test_sfx_combined_web_bus_order.cjs > evidence/source.sha256
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          command -v xvfb-run
+      - name: Import, bake and compare actual native output before and after
+        run: |
+          set -euo pipefail
+          G=/tmp/Godot_v4.3-stable_linux.x86_64
+          trap 'cp /tmp/fixed-mixer.gd scripts/audio/SfxMixerV1.gd' EXIT
+          timeout 240s "$G" --headless --path . --editor --import --quit 2>&1 | tee evidence/import.log
+          timeout 180s "$G" --headless --path . --script res://tools/bake_sfx_bank.gd 2>&1 | tee evidence/bake.log
+          timeout 120s "$G" --headless --path . --script res://tools/export_unit_atlas.gd
+          for mode in legacy fixed; do
+            cp "/tmp/$mode-mixer.gd" scripts/audio/SfxMixerV1.gd
+            export XDG_DATA_HOME="$RUNNER_TEMP/master-order-$mode"
+            mkdir -p "$XDG_DATA_HOME"
+            export TARVOKA_EXPECT_LEGACY_BUS_ORDER=0
+            if [ "$mode" = legacy ]; then export TARVOKA_EXPECT_LEGACY_BUS_ORDER=1; fi
+            export TARVOKA_MASTER_BUS_RECEIPT="$GITHUB_WORKSPACE/evidence/$mode.json"
+            timeout 240s "$G" --headless --path . --editor --import --quit 2>&1 | tee "evidence/$mode-import.log"
+            timeout 150s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 "$G" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_sfx_master_bus_order.gd 2>&1 | tee "evidence/$mode.log"
+            test -s "evidence/$mode.json"
+          done
+          grep -E 'Master bus order: legacy=true checks=[1-9][0-9]* failures=0' evidence/legacy.log
+          grep -E 'Master bus order: legacy=false checks=[1-9][0-9]* failures=0' evidence/fixed.log
+          sha256sum -c evidence/source.sha256
+          export XDG_DATA_HOME="$RUNNER_TEMP/master-order-main-regression"
+          mkdir -p "$XDG_DATA_HOME"
+          timeout 150s "$G" --headless --path . --script res://tests/test_sfx_unified_actual_main.gd 2>&1 | tee evidence/main.log
+          grep -F 'Unified actual Main: checks=47 failures=0' evidence/main.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed|ObjectDB instances leaked|resources still in use' evidence/*.log; then exit 1; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-master-bus-order-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 14

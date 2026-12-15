@@ -45,6 +45,28 @@ static func bind_combined_mix(owner: Node,parent_bus: String) -> bool:
     if _combined_owner!=null and is_instance_valid(_combined_owner.get_ref()) and not _combined_owned_by(owner):
         return false
     ensure()
+    # Main creates the standalone tactical buses before the deferred
+    # director. Native Godot routes sends to later buses straight to Master.
+    # Godot 4.3 Web Bus.move uses toIndex-1 even for LEFTWARD moves, which
+    # would displace Master. Move only the tactical children RIGHTWARD to
+    # the explicit count instead: native and Web both insert at count-1.
+    # Preserve the relative order of all other buses. No add_bus(-1).
+    if mini(AudioServer.get_bus_index(SFX),AudioServer.get_bus_index(AMBIENCE))<=0:
+        return false
+    index=AudioServer.get_bus_index(parent_bus)
+    if index<=0:
+        return false
+    if AudioServer.get_bus_index(SFX)<=index or AudioServer.get_bus_index(AMBIENCE)<=index:
+        for name in [SFX,AMBIENCE]:
+            var child: int=AudioServer.get_bus_index(name)
+            var count: int=AudioServer.get_bus_count()
+            if child<count-1:
+                AudioServer.move_bus(child,count)
+    index=AudioServer.get_bus_index(parent_bus)
+    if index<=0 or AudioServer.get_bus_send(index)!="Master":
+        return false
+    if AudioServer.get_bus_index(SFX)<=index or AudioServer.get_bus_index(AMBIENCE)<=index:
+        return false
     _combined_owner=weakref(owner)
     _combined_bus=parent_bus
     _combined_effects=int(_levels["effects"])
