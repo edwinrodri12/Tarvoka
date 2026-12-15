@@ -170,3 +170,12 @@ class PostgresStore:
 
     def lookup_profile(self, actor, handle):
         return self._call("SELECT tarvoka_online.lookup_profile(%s::uuid,%s)", (actor, handle))
+
+    def create_public_ticket(self, *args):
+        return self._call("SELECT tarvoka_online.create_public_ticket(%s::uuid,%s::uuid,%s,%s,%s,%s)", args)
+
+    def act_public_ticket(self, *args):
+        return self._call("SELECT tarvoka_online.act_public_ticket(%s::uuid,%s::uuid,%s,%s)", args)
+
+    def list_public_rooms(self, *args):
+        return self._call("SELECT tarvoka_online.list_public_rooms(%s::uuid,%s,%s::uuid)", args)
