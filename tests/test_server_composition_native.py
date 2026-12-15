@@ -166,7 +166,7 @@ def run(binary,root,public_rooms=False):
                         profile={'handle':'qa_'+uuid.UUID(actor).hex[:16],'discoverable':True}
                         assert request('POST','/v1/profile',actor,profile)[0]==200
                         assert request('POST','/v1/ranked/consent',actor,{'season':season,'opted_in':True})==(200,{'ok':True,'season':season,'opted_in':True})
-                    assert request('GET',queue,ra)==(200,{'ok':True,'season':season,'templates':['valley'],'turn_seconds':172800,'ticket':None})
+                    assert request('GET',queue,ra)==(200,{'ok':True,'season':season,'templates':['valley'],'turn_seconds':172800,'ticket':None,'can_enqueue':True})
                     base={'season':season,'template':'valley','turn_seconds':172800}
                     first=dict(base,id=rx); second=dict(base,id=ry)
                     assert request('POST',queue,ra,first)[1]['ticket']['status']=='waiting'
@@ -175,7 +175,8 @@ def run(binary,root,public_rooms=False):
                     match_id=matched['ticket']['match_id']
                     assert match_id not in (rx,ry)
                     assert request('POST',queue,rb,second)==(200,matched)
-                    assert request('GET',queue,ra)[1]['ticket']['match_id']==match_id
+                    recovered=request('GET',queue,ra)[1]
+                    assert recovered['ticket']['match_id']==match_id and recovered['can_enqueue'] is False
                     assert request('GET',queue,observer)[1]['ticket'] is None
                     assert request('GET','/v1/matches/'+match_id,observer)[0]==404
                     seats={actor:request('GET','/v1/inbox/matches',actor)[1]['items'][0]['seat'] for actor in (ra,rb)}
