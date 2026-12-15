@@ -95,6 +95,15 @@ func _run() -> void:
     check(audio._outgoing_track!="la_bandera_permanece","no prior fanfare layered over new result")
     check(replacements==11 and Mixer._combined_owned_by(audio),"exact replacement count and single owner")
     check(board.get("state")==terminal,"terminal state unchanged by music")
+    # Different faction with the same victory cue must retire the old
+    # fanfare BEFORE switching base context, not crossfade two copies.
+    terminal["visual_factions"]={"0":"dominio_turquesa","1":"pacto_escarlata"}
+    check(SaveStore.save(terminal,SAVE),"valid replacement terminal faction")
+    check(bool(host.call("_load_game",SAVE)),"load different terminal faction")
+    await settle()
+    check(audio.base_track=="dominio_turquesa" and audio.active_track=="la_bandera_permanece","replacement terminal faction and outcome")
+    check(audio._outgoing_track!="la_bandera_permanece" and audio.music.get_playback_position()<2.0,"different terminal faction never layers old fanfare")
+    check(replacements==12 and board.get("state")==terminal,"replacement terminal state and event count")
     current_scene=null
     host.free()
     await create_timer(0.2).timeout

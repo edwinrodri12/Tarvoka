@@ -136,7 +136,7 @@ func _sync_context() -> void:
     if _battle_session_pending:
         # Even a terminal save with the same faction/result is a new
         # presentation session. Retire its old fanfare before re-presenting.
-        if not director.set_track(id,"battle") or not director.clear_result(true):
+        if not director.clear_result(true) or not director.set_track(id,"battle"):
             return
         _battle_session_pending=false
     elif winner==-1 or director.context!="battle":
