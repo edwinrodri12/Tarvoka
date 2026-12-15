@@ -116,6 +116,7 @@ func _ready() -> void:
         Chrome.box_style(Color("#0E293B"),Chrome.EDGE,8,10))
     content_rail.add_child(primary_panel)
     var controls_scroll := ScrollContainer.new()
+    controls_scroll.follow_focus = true
     controls_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
     controls_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
     primary_panel.add_child(controls_scroll)
@@ -167,6 +168,7 @@ func _ready() -> void:
         Chrome.box_style(Color("#091C2A"),Chrome.EDGE_BRIGHT,8,10))
     content_rail.add_child(info_panel)
     var info_scroll := ScrollContainer.new()
+    info_scroll.follow_focus = true
     info_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
     info_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
     info_panel.add_child(info_scroll)
@@ -207,11 +209,11 @@ func _label(parent: Node, value: String, font_size: int, tint: Color) -> Label:
     parent.add_child(label)
     return label
 
-func open_for(board: Control, minimap_preference: bool) -> void:
+func open_for(board: Control, minimap_preference: bool, initial_category: int = 0) -> void:
     sync_from(board,minimap_preference)
     if is_instance_valid(audio_panel):
         audio_panel.reload()
-    _change_category(0)
+    _change_category(clampi(initial_category,0,TAB_NAMES.size()-1))
     show()
     _reflow()
 
