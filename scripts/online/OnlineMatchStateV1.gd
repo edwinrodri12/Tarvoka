@@ -54,7 +54,16 @@ func accept_view(context: Dictionary, reply: Dictionary) -> bool:
     var revision := int(next["revision"])
     if revision<_ack_revision or (not _view.is_empty() and revision<int(_view["revision"])):
         return false
+    # JSON numbers arrive as floats in Godot 4.3. Only convert after strict
+    # validation; canonical integer arrays keep native and HTTP projections equal.
     _view=next.duplicate(true)
+    for key in ["version","revision","active_seat","winner","own_credits"]:
+        if _view.has(key):
+            _view[key]=int(_view[key])
+    for unit in _view["units"]:
+        unit["faction"]=int(unit["faction"])
+        unit["hp"]=int(unit["hp"])
+        unit["pos"]=[int(unit["pos"][0]),int(unit["pos"][1])]
     # A view alone cannot resolve an ambiguous write: the same order receipt
     # must be recovered or explicitly abandoned before another mutation.
     _refresh_required=not _pending.is_empty()
