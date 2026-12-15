@@ -69,7 +69,7 @@ def documented(repo, tracks):
 
 
 def observations(path, tracks):
-    data = read_json(path, 512*1024)
+    data = read_json(path, 2*1024*1024)
     require(type(data) is dict and set(data) == {'schema','scope','reviews'} and type(data['schema']) is int and data['schema'] == 1 and data['scope'] == 'manual listening', 'Unsupported listening report')
     rows = data['reviews']
     require(type(rows) is list and len(rows) <= 43, 'Invalid review count')
