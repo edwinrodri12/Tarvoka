@@ -1,6 +1,6 @@
 extends SceneTree
 
-const Storage = preload("res://tests/qa_isolated_user_data.gd")
+const Storage = preload("res://tests/helpers/ExternalQaProfile.gd")
 const Lab = preload("res://scenes/G11AndroidStressLab.tscn")
 const OUTPUT := "user://g11_android_performance.json"
 
@@ -8,7 +8,7 @@ func _initialize() -> void:
     call_deferred("_run")
 
 func _run() -> void:
-    if DisplayServer.get_name()=="headless" or not Storage.begin("g11_capture"):
+    if DisplayServer.get_name()=="headless" or not Storage.begin([OUTPUT]):
         push_error("G11 capture test requires real rendering and isolated profile")
         quit(1)
         return
@@ -56,6 +56,6 @@ func _run() -> void:
     assert(not FileAccess.file_exists(OUTPUT+".tmp"))
     lab.queue_free()
     await process_frame
-    assert(Storage.finish([OUTPUT]))
+    assert(Storage.finish())
     print("PASS G11 GL capture: completed LOD, raw samples, pause/focus invalidation and preserved report")
     quit(0)
