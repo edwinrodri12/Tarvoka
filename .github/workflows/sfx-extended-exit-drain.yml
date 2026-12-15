@@ -1,0 +1,90 @@
+name: SFX focused native owner exit drain
+on:
+  push:
+    branches: ['qa/sfx-extended-exit-drain-20261215']
+    paths: ['.github/workflows/sfx-extended-exit-drain.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 9378bde4901a18f0e5106df809358c02fc5fdf4d
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify immutable source and scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/sfx-drain-evidence"
+          test "$(git rev-parse HEAD)" = 9378bde4901a18f0e5106df809358c02fc5fdf4d
+          git merge-base --is-ancestor 0c9d1a1b37f9055e43989f9fe7cb95b588abacf9 HEAD
+          printf '%s\n' tests/test_a04_confirmed_actions.gd tests/test_m04_studio_v1.gd > "$RUNNER_TEMP/sfx-drain-evidence/expected-paths.txt"
+          git diff --name-only 0c9d1a1b37f9055e43989f9fe7cb95b588abacf9 HEAD | sort > "$RUNNER_TEMP/sfx-drain-evidence/actual-paths.txt"
+          cmp "$RUNNER_TEMP/sfx-drain-evidence/expected-paths.txt" "$RUNNER_TEMP/sfx-drain-evidence/actual-paths.txt"
+          git rev-parse HEAD > "$RUNNER_TEMP/sfx-drain-evidence/source.txt"
+          test "$(find assets/audio/music -maxdepth 1 -name '*.ogg' | wc -l)" = 43
+      - name: Install official Godot 4.3
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri unzip
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/godot43.zip" https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          unzip -q "$RUNNER_TEMP/godot43.zip" -d "$RUNNER_TEMP"
+          chmod +x "$RUNNER_TEMP/Godot_v4.3-stable_linux.x86_64"
+          "$RUNNER_TEMP/Godot_v4.3-stable_linux.x86_64" --version | tee "$RUNNER_TEMP/sfx-drain-evidence/engine.txt"
+          grep -Fx '4.3.stable.official.77dcf97d8' "$RUNNER_TEMP/sfx-drain-evidence/engine.txt"
+      - name: Import and independently repeat both previously rejected suites
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/sfx-drain-evidence"
+          engine="$RUNNER_TEMP/Godot_v4.3-stable_linux.x86_64"
+          strict_log() {
+            test -s "$1"
+            if grep -E 'SCRIPT ERROR:|(^|[[:space:]])ERROR:|Parse Error:|Import failed|Assertion failed|ObjectDB instances leaked|resources still in use at exit' "$1"; then return 1; else test "$?" = 1; fi
+          }
+          profile() {
+            export XDG_DATA_HOME="$(mktemp -d)" XDG_CONFIG_HOME="$(mktemp -d)" XDG_CACHE_HOME="$(mktemp -d)"
+          }
+          profile
+          timeout 240s "$engine" --headless --editor --path "$PWD" --import --quit 2>&1 | tee "$out/import.log"
+          strict_log "$out/import.log"
+          profile
+          timeout 240s "$engine" --headless --path "$PWD" --script res://tools/bake_sfx_bank.gd 2>&1 | tee "$out/bake.log"
+          strict_log "$out/bake.log"
+          grep -F 'PASS SFX baked resources: 67 cues, 18 loops, 3352912 PCM bytes' "$out/bake.log"
+          failures=0
+          for repeat in 1 2 3; do
+            for suite in test_a04_confirmed_actions test_m04_studio_v1; do
+              profile
+              log="$out/${suite}_${repeat}.log"
+              status=0
+              timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 "$engine" --verbose --path "$PWD" --rendering-method gl_compatibility --audio-driver Dummy --resolution 960x540 --script "res://tests/$suite.gd" 2>&1 | tee "$log" || status=$?
+              case "$suite" in
+                test_a04_confirmed_actions) marker='PASS A04 CONFIRMED PUBLIC ACTIONS AND LIVE MAP';;
+                test_m04_studio_v1) marker='PASS M04 studio: 54 camera fits, 486 animated poses, touch controls and transactional model replacement';;
+              esac
+              if [[ "$status" == 0 ]] && strict_log "$log" && grep -Fx "$marker" "$log"; then
+                printf '%s\t%s\tPASS\n' "$suite" "$repeat" >> "$out/results.tsv"
+              else
+                printf '%s\t%s\tFAIL\n' "$suite" "$repeat" >> "$out/results.tsv"
+                failures=$((failures+1))
+              fi
+            done
+          done
+          (cd "$out" && sha256sum *.log *.txt results.tsv > SHA256SUMS && sha256sum -c SHA256SUMS)
+          test "$(wc -l < "$out/results.tsv")" = 6
+          test "$failures" = 0
+      - name: Preserve exact diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sfx-exit-drain-evidence
+          path: ${{ runner.temp }}/sfx-drain-evidence/
+          retention-days: 30
+          if-no-files-found: error
