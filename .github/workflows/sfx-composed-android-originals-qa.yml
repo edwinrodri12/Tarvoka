@@ -1,0 +1,103 @@
+name: SFX composed original soundtrack Android QA
+on:
+  push:
+    branches: ['qa/sfx-composed-android-originals-20261215']
+    paths:
+      - '.github/workflows/sfx-composed-android-originals-qa.yml'
+permissions:
+  contents: read
+jobs:
+  emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Prepare actual Android emulator and official engine
+        run: |
+          set -euo pipefail
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y ffmpeg
+          fi
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if ! test -x "$sdkmanager"; then sdkmanager="$(command -v sdkmanager)"; fi
+          yes | "$sdkmanager" --licenses >/dev/null || true
+          "$sdkmanager" --install 'platform-tools' 'platforms;android-34' 'build-tools;34.0.0'
+          base=https://github.com/godotengine/godot/releases/download/4.3-stable
+          curl -fL --retry 3 "$base/Godot_v4.3-stable_linux.x86_64.zip" -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          curl -fL --retry 3 "$base/Godot_v4.3-stable_export_templates.tpz" -o /tmp/templates.tpz
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.3.stable"
+          unzip -p /tmp/templates.tpz templates/android_debug.apk > "$HOME/.local/share/godot/export_templates/4.3.stable/android_debug.apk"
+          printf '%s\n' '4.3.stable' > "$HOME/.local/share/godot/export_templates/4.3.stable/version.txt"
+      - name: Build disposable x86_64 audio QA package
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /tmp/ost43-emulator-qa.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+        run: |
+          set -euo pipefail
+          out=artifacts/ost43_android
+          mkdir -p "$out" build
+          git rev-parse HEAD > "$out/qa_commit.txt"
+          test "$(git rev-parse HEAD^)" = 0c9d1a1b37f9055e43989f9fe7cb95b588abacf9
+          printf '%s\n' '0c9d1a1b37f9055e43989f9fe7cb95b588abacf9' > "$out/source_commit.txt"
+          git diff --name-only HEAD^ HEAD > "$out/qa_paths.txt"
+          if grep -E '^(assets/|scripts/|scenes/|project\.godot$|export_presets\.cfg$)' "$out/qa_paths.txt"; then exit 1; fi
+          python3 -B tools/qa/test_verify_android_ost43_receipt.py
+          python3 -B tools/qa/test_prepare_android_ost43.py
+          bash -n tools/qa/android_ost43_smoke.sh
+          python3 tools/qa/prepare_android_ost43.py . --mode-file "$out/mode.txt" --disposable-qa-checkout | tee "$out/prepare.log"
+          keytool -genkeypair -keystore /tmp/ost43-emulator-qa.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 30 -storepass android -keypass android -dname 'CN=TARVOKA Audio QA' >/dev/null 2>&1
+          engine=/tmp/Godot_v4.3-stable_linux.x86_64
+          test "$("$engine" --version)" = 4.3.stable.official.77dcf97d8
+          timeout 120s "$engine" --headless --path . --script res://tools/export_unit_atlas.gd 2>&1 | tee "$out/atlas.log"
+          timeout 180s "$engine" --headless --path . --script res://tools/bake_sfx_bank.gd 2>&1 | tee "$out/bake.log"
+          grep -F 'PASS SFX baked resources:' "$out/bake.log"
+          timeout 240s "$engine" --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          apk=build/TARVOKA-OST43-emulator-QA.apk
+          timeout 300s "$engine" --headless --path . --export-debug Android "$apk" 2>&1 | tee "$out/export.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Import failed' "$out/atlas.log" "$out/bake.log" "$out/import.log" "$out/export.log"; then exit 1; fi
+          tools="$ANDROID_HOME/build-tools/34.0.0"
+          "$tools/apksigner" verify --verbose "$apk" > "$out/signature.txt"
+          "$tools/aapt" dump badging "$apk" > "$out/badging.txt"
+          grep -F "package: name='com.edwinrodri12.tarvoka.audioqa'" "$out/badging.txt"
+          grep -Fx "native-code: 'x86_64'" "$out/badging.txt"
+          unzip -Z1 "$apk" > "$out/entries.txt"
+          grep -F 'assets/qa_android_ost43/runner.gdc' "$out/entries.txt"
+          sha256sum "$apk" > "$out/apk.sha256"
+          test "$(cat "$out/mode.txt")" = originals
+          python3 tools/music/verify_ost43.py . --apk "$apk" --receipt "$out/music.json"
+          python3 tools/audit_sfx_pack.py --generated assets/generated/sfx_pcm_v32 --apk "$apk" --reference docs/sfx_pcm_v32_reference.json --output "$out/sfx.json"
+      - name: Real Android OS HOME and foreground resume, digital mixer capture
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu lavapipe -no-snapshot -no-boot-anim
+          disable-animations: true
+          script: bash tools/qa/android_ost43_smoke.sh build/TARVOKA-OST43-emulator-QA.apk artifacts/ost43_android "$(cat artifacts/ost43_android/mode.txt)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sfx-composed-android-emulator-qa-evidence
+          path: artifacts/ost43_android/
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Erase disposable QA signing identity
+        if: always()
+        run: rm -f /tmp/ost43-emulator-qa.keystore
