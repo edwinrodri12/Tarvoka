@@ -68,6 +68,7 @@ func _run() -> void:
         await process_frame
         _check(not menu._objective.text.strip_edges().is_empty(),"missing objective C%02d" % number)
         _check(not menu._briefing.text.strip_edges().is_empty(),"missing briefing C%02d" % number)
+        _check(menu._previous.disabled==(number==1) and menu._following.disabled==(number==50),"chapter navigation bounds C%02d" % number)
         _check(not menu._objective.text.contains("estará disponible"),"placeholder C%02d" % number)
         if number >= 14:
             var scenario: Dictionary = Catalog.entry(number)
