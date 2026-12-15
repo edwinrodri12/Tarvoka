@@ -22,9 +22,15 @@ static func valid_logical_extent(extent: Vector2) -> bool:
     return extent.is_finite() and extent.x>=2.0 and extent.y>=2.0
 
 static func projection_ready(holder: Control, viewport: SubViewport, camera: Camera3D) -> bool:
-    return is_instance_valid(holder) and is_instance_valid(viewport) and is_instance_valid(camera) and \
-        holder.is_inside_tree() and camera.is_inside_tree() and \
-        valid_logical_extent(holder.size) and viewport.size.x>=2 and viewport.size.y>=2 and \
+    if not is_instance_valid(holder) or not is_instance_valid(viewport) or not is_instance_valid(camera):
+        return false
+    if not holder.is_visible_in_tree() or not camera.is_inside_tree() or not viewport.is_inside_tree():
+        return false
+    # The native target may be a sibling, but never belong to a foreign
+    # holder. Logical size alone cannot authorize a singular screen transform.
+    if viewport.get_parent()!=holder and viewport.get_parent()!=holder.get_parent():
+        return false
+    return valid_logical_extent(physical_extent(holder)) and viewport.size.x>=2 and viewport.size.y>=2 and \
         camera.get_viewport()==viewport and viewport.get_camera_3d()==camera
 
 static func physical_extent(holder: Control) -> Vector2:
@@ -35,13 +41,35 @@ static func physical_extent(holder: Control) -> Vector2:
     # embedded windows, which can omit the content scale. Translation is
     # irrelevant here; we only need the two physical pixel spans.
     var screen: Transform2D = holder.get_viewport().get_screen_transform()*holder.get_global_transform_with_canvas()
-    return Vector2((screen.x*holder.size.x).length(),
-        (screen.y*holder.size.y).length())
+    if not screen.x.is_finite() or not screen.y.is_finite() or not screen.origin.is_finite():
+        return Vector2.ZERO
+    var x_length: float = screen.x.length()
+    var y_length: float = screen.y.length()
+    if not is_finite(x_length) or not is_finite(y_length) or x_length<=0.0 or y_length<=0.0:
+        return Vector2.ZERO
+    # Normalized cross product avoids both scale-dependent thresholds and
+    # accepting near-collinear axes that cannot map a reliable local point.
+    if absf((screen.x/x_length).cross(screen.y/y_length))<0.000001:
+        return Vector2.ZERO
+    return Vector2(x_length*holder.size.x,y_length*holder.size.y)
 
-func enable(holder: SubViewportContainer, viewport: SubViewport) -> void:
+# The high-resolution sibling must already match the input holder. A
+# resize or transform between frames cannot authorize a ray into stale pixels.
+func ready_for_input(holder: SubViewportContainer, viewport: SubViewport, camera: Camera3D) -> bool:
+    if not projection_ready(holder,viewport,camera):
+        return false
+    if not active:
+        return viewport.get_parent()==holder
+    if not is_instance_valid(surface) or not surface.is_visible_in_tree():
+        return false
+    return viewport.get_parent()==holder.get_parent() and surface.get_parent()==holder.get_parent() and \
+        surface.texture==viewport.get_texture() and surface.size==holder.size and \
+        surface.get_global_transform().is_equal_approx(holder.get_global_transform()) and \
+        viewport.size==fit_pixels(physical_extent(holder))
+
+func enable(holder: SubViewportContainer, viewport: SubViewport) -> bool:
     if active:
-        sync(holder,viewport)
-        return
+        return sync(holder,viewport)
     var parent: Node = holder.get_parent()
     if surface==null:
         surface = TextureRect.new()
@@ -63,27 +91,48 @@ func enable(holder: SubViewportContainer, viewport: SubViewport) -> void:
     active = true
     sync(holder,viewport)
     viewport.render_target_update_mode = previous_update
+    return true
 
-func sync(holder: SubViewportContainer, viewport: SubViewport) -> void:
+# Return true only when the displayed geometry or pixel target changed.
+# The caller retires captured gestures before using that new mapping.
+func sync(holder: SubViewportContainer, viewport: SubViewport) -> bool:
     if not active or not is_instance_valid(surface):
-        return
+        return false
     # Resize only if layout actually changed; the common per-frame path
     # does not trigger Control's size/position setters or reallocate a GPU
     # texture while the window is minimized or awaiting its first layout.
     if not is_instance_valid(holder) or not is_instance_valid(viewport) or not holder.position.is_finite():
-        return
+        return false
+    if surface.get_parent()!=holder.get_parent() or viewport.get_parent()!=holder.get_parent():
+        return false
     var extent: Vector2 = physical_extent(holder)
     # A transient invalid screen transform (e.g. during surface recreation)
     # must not replace a valid render target or move its display rectangle.
     if not valid_logical_extent(extent):
-        return
+        return false
+    var changed := false
     if surface.position!=holder.position:
         surface.position = holder.position
+        changed = true
     if surface.size!=holder.size:
         surface.size = holder.size
+        changed = true
+    # Both controls share a parent; mirror the local transform so a scaled
+    # or rotated holder still maps input to the actual displayed pixels.
+    if surface.pivot_offset!=holder.pivot_offset:
+        surface.pivot_offset = holder.pivot_offset
+        changed = true
+    if surface.scale!=holder.scale:
+        surface.scale = holder.scale
+        changed = true
+    if surface.rotation!=holder.rotation:
+        surface.rotation = holder.rotation
+        changed = true
     var wanted: Vector2i = fit_pixels(extent)
     if viewport.size!=wanted:
         viewport.size = wanted
+        changed = true
+    return changed
 
 func disable(holder: SubViewportContainer, viewport: SubViewport) -> void:
     if not active:

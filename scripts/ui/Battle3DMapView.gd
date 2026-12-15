@@ -1192,7 +1192,9 @@ func _sync_viewport_size() -> void:
     if not NativeFramebuffer.valid_logical_extent(holder.size):
         return
     if _native_framebuffer.active:
-        _native_framebuffer.sync(holder,preview)
+        if _native_framebuffer.sync(holder,preview):
+            _reset_gesture()
+            _sync_3d_radar_footprint()
         return
     if not holder.stretch:
         return
@@ -1209,8 +1211,12 @@ func _process(_delta: float) -> void:
         if _engineer_index.pending() or not _engineer_index._session.is_empty():
             _engineer_index.close()
         return
-    var projection_ok: bool = NativeFramebuffer.projection_ready(holder,preview,camera)
-    if projection_ok!=_projection_was_ready:
+    # Synchronize display pixels before certifying camera projection.
+    var mapping_changed: bool = _native_framebuffer.active and _native_framebuffer.sync(holder,preview)
+    if mapping_changed:
+        _reset_gesture()
+    var projection_ok: bool = _native_framebuffer.ready_for_input(holder,preview,camera)
+    if mapping_changed or projection_ok!=_projection_was_ready:
         _projection_was_ready=projection_ok
         _sync_3d_radar_footprint()
     if not projection_ok:
@@ -1220,7 +1226,6 @@ func _process(_delta: float) -> void:
     if is_instance_valid(_climate):
         _climate.advance(_delta,_live_board != null and bool(_live_board.get("battery_saver")))
     if _native_framebuffer.active:
-        _native_framebuffer.sync(holder,preview)
         return
     var saver: bool = is_instance_valid(_live_board) and bool(_live_board.get("battery_saver"))
     var cap := Vector2i(640,400) if saver else (Vector2i(2560,1440) if _high_quality_live else Vector2i(1280,800))
@@ -1296,7 +1301,7 @@ func _sync_3d_radar_footprint() -> void:
     var radar_view: Control = immersive_hud.get("radar") as Control
     if not is_instance_valid(radar_view):
         return
-    if not NativeFramebuffer.projection_ready(holder,preview,camera):
+    if not _native_framebuffer.ready_for_input(holder,preview,camera):
         # Do not display a stale camera footprint while the surface is lost.
         radar_view.call("set_projected_viewport",PackedVector2Array())
         return
@@ -2822,7 +2827,7 @@ func _toggle_ranges() -> void:
     _refresh_ranges()
 
 func _preview_point(at: Vector2) -> Vector2:
-    if not at.is_finite() or not NativeFramebuffer.projection_ready(holder,preview,camera):
+    if not at.is_finite() or not _native_framebuffer.ready_for_input(holder,preview,camera):
         return Vector2.INF
     return at*(Vector2(preview.size)/holder.size)
 
@@ -2851,7 +2856,7 @@ func _pan_between(before: Vector2, after: Vector2) -> void:
     _refresh_camera()
 
 func _zoom_anchored(factor: float, anchor: Vector2) -> void:
-    if not is_finite(factor) or factor<=0.0 or not anchor.is_finite() or not NativeFramebuffer.projection_ready(holder,preview,camera):
+    if not is_finite(factor) or factor<=0.0 or not anchor.is_finite() or not _native_framebuffer.ready_for_input(holder,preview,camera):
         return
     var old_point: Vector3 = _plane_point(anchor)
     if not old_point.is_finite():
@@ -2926,7 +2931,7 @@ func _update_pinch() -> void:
     _pinch_previous_angle = angle
 
 func pick_hit_from_preview(point: Vector2) -> Dictionary:
-    if not is_instance_valid(_scene) or not NativeFramebuffer.projection_ready(holder,preview,camera):
+    if not is_instance_valid(_scene) or not _native_framebuffer.ready_for_input(holder,preview,camera):
         return {}
     # GUI touch capture can deliver a release outside the holder. Never
     # extrapolate a tactical ray beyond the actually displayed rectangle.
@@ -2948,7 +2953,7 @@ func pick_from_preview(point: Vector2) -> Vector2i:
 func _on_viewport_input(event: InputEvent) -> void:
     if not visible:
         return
-    if not NativeFramebuffer.projection_ready(holder,preview,camera):
+    if not _native_framebuffer.ready_for_input(holder,preview,camera):
         _reset_gesture()
         return
     if event is InputEventScreenTouch or event is InputEventScreenDrag or event is InputEventMouse:

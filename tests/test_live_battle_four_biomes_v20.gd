@@ -397,6 +397,36 @@ func _check_camera_input_guard(viewer: Control) -> void:
     touch.pressed = false
     viewer._on_viewport_input(touch)
     assert(viewer._touch_points.is_empty())
+    # A valid-sized holder can still lose its physical mapping.
+    var original_scale: Vector2 = viewer.holder.scale
+    touch.pressed = true
+    viewer._on_viewport_input(touch)
+    assert(viewer._touch_points.size()==1)
+    viewer.holder.scale=Vector2(0.0,1.0)
+    assert(viewer.pick_from_preview(point)==Vector2i(-1,-1))
+    viewer._sync_3d_radar_footprint()
+    assert(radar._projected_viewport.is_empty())
+    touch.pressed = false
+    viewer._on_viewport_input(touch)
+    assert(viewer._touch_points.is_empty())
+    viewer.holder.scale=original_scale
+    viewer._sync_viewport_size()
+    if viewer._native_framebuffer.active:
+        touch.pressed = true
+        viewer._on_viewport_input(touch)
+        assert(viewer._touch_points.size()==1)
+        viewer.holder.scale=original_scale*0.8
+        assert(viewer.pick_from_preview(point)==Vector2i(-1,-1))
+        viewer._sync_viewport_size()
+        assert(viewer._touch_points.is_empty())
+        assert(viewer._native_framebuffer.ready_for_input(viewer.holder,viewer.preview,viewer.camera))
+        touch.pressed = false
+        viewer._on_viewport_input(touch)
+        viewer.holder.scale=original_scale
+        viewer._sync_viewport_size()
+    assert(viewer.pick_from_preview(point)==initial_pick)
+    viewer._sync_3d_radar_footprint()
+    assert(radar._projected_viewport==footprint)
     assert(viewer._look_at==focus and viewer._camera_size==zoom and viewer._yaw==yaw)
     assert(board.state==state and board.selected_id==selected and board.pending_order==quote)
 
