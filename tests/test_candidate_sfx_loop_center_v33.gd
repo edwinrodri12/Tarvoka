@@ -1,6 +1,6 @@
 extends SceneTree
 const Bank=preload("res://scripts/audio/SfxBankV1.gd")
-const Center=preload("res://scripts/audio/SfxLoopCenterCandidateV33.gd")
+const Center=preload("res://tests/SfxLoopCenterCandidateV33.gd")
 const ORIGINAL="d134a4239abe4e5b492a7aff60477e6e217922d1cef777346f23a24083ad8661"
 const CANDIDATE="6344011b783f73b41476f7f46f64b3635de8afbb6c4924585816ede61588241b"
 var failures:int=0

@@ -3,7 +3,7 @@ extends SceneTree
 # in the production bank or writes a baked resource. Test-only cache entries
 # are restored on exit; run in an isolated Godot process.
 const Bank=preload("res://scripts/audio/SfxBankV1.gd")
-const Center=preload("res://scripts/audio/SfxLoopCenterCandidateV33.gd")
+const Center=preload("res://tests/SfxLoopCenterCandidateV33.gd")
 const Player=preload("res://scripts/audio/SfxPlayerV1.gd")
 const Mixer=preload("res://scripts/audio/SfxMixerV1.gd")
 var a:Player
