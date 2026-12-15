@@ -179,3 +179,6 @@ class PostgresStore:
 
     def list_public_rooms(self, *args):
         return self._call("SELECT tarvoka_online.list_public_rooms(%s::uuid,%s,%s::uuid)", args)
+
+    def recover_public_ticket(self, actor, ruleset):
+        return self._call("SELECT tarvoka_online.recover_public_ticket(%s::uuid,%s)", (actor, ruleset))
