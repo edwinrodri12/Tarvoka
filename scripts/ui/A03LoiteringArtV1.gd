@@ -1,8 +1,12 @@
 extends RefCounted
 ## Original fictional A03 game-art candidate. Coordinates are stylized art
 ## units; no real engineering, combat authority, catalog or stat changes.
-const REVISION:String="1.1.0"
+const REVISION:String="1.2.0"
 const FLAG:String="a03_art_revision"
+const SHELL_COLOR:Color=Color("#56616a")
+const TRIM_COLOR:Color=Color("#202a33")
+const DAMAGE_TONE:Color=Color("#292725")
+const DAMAGE_BLEND:Array[float]=[0.0,0.12,0.30,0.52,0.72]
 const Style=preload("res://scripts/ui/VisualStyle.gd")
 
 # Closed sculpted silhouette: longitudinal shell, swept wing surfaces, and
@@ -44,7 +48,7 @@ const TIP:Array[Vector4]=[
     Vector4(1.455,0.57,0.018,0.014)
 ]
 static var _cache:Dictionary={}
-static var _atlas:ImageTexture
+static var _finish_maps:Dictionary={}
 static var _effect_meshes:Dictionary={}
 
 static func lod_for(detail:int)->int:
@@ -149,24 +153,62 @@ static func _mesh(kind:String,lod:int,side:int=1)->ArrayMesh:
             "tip": _cache[key]=_loft(TIP,n,0,side,0.455)
     return _cache.get(key) as ArrayMesh
 
-static func _finish_atlas()->ImageTexture:
-    if _atlas==null:
-        var image:=Image.create(64,64,false,Image.FORMAT_RGB8)
-        for y in range(64):
-            for x in range(64):
-                var v:float=0.87-float((x*11+y*17+x*y*3)%13)/255.0
-                # Small inspection-only panel lines and paired recessed fastener
-                # markings. These are texture details, not extra floating meshes.
-                if y in [16,32,48] or (x in [16,48] and y%16>2 and y%16<14):
-                    v-=0.17
-                if x in [18,46] and y in [3,13,19,29,35,45,51,61]:
-                    v-=0.30
-                if x in [19,47] and y in [3,13,19,29,35,45,51,61]:
-                    v+=0.055
+# Shared inspection-only finish. Separate albedo maps keep the faction
+# surfaces distinct from the neutral shell. A single roughness map serves
+# both materials. The decoration is fictional, not a real marking scheme.
+static func _finish_atlas(kind:String)->ImageTexture:
+    if not _finish_maps.has(kind):
+        var image:=Image.create(128,128,false,Image.FORMAT_RGB8)
+        for y in range(128):
+            for x in range(128):
+                var grain:float=float((x*11+y*17+x*y*3)%13)/255.0
+                var seam:bool=y in [32,64,96] or (x in [48,80] and y%32>3 and y%32<29)
+                var fastener:bool=x in [50,78] and y%32 in [5,26]
+                var v:float=0.88-grain
+                if kind=="roughness":
+                    v=0.68+grain
+                    if seam or fastener:
+                        v=0.91
+                elif kind=="wing":
+                    var band:int=absi(x-64)
+                    # Broad painted bands follow the visual span, not geometry.
+                    if band>=28 and band<=31:
+                        v=0.43-grain
+                    elif band>=32 and band<=34:
+                        v=0.98-grain
+                    elif band>=36:
+                        v=0.72-grain
+                    if seam:
+                        v-=0.11
+                    if fastener:
+                        v-=0.20
+                else:
+                    if seam:
+                        v-=0.19
+                    if fastener:
+                        v-=0.29
+                    elif x in [51,79] and y%32 in [5,26]:
+                        v+=0.06
+                    if absi(x-64)<=5 and y>=42 and y<=88:
+                        v-=0.09
+                v=clampf(v,0.0,1.0)
                 image.set_pixel(x,y,Color(v,v,v,1.0))
+        if kind=="wing":
+            # A03 identity on the right wing, readable from above. Pixel art
+            # glyphs are original, no external font or borrowed insignia.
+            var glyphs:Array=[
+                ["01110","10001","10001","11111","10001","10001","10001"],
+                ["01110","10001","10011","10101","11001","10001","01110"],
+                ["11110","00001","00001","01110","00001","00001","11110"]
+            ]
+            for letter in range(3):
+                for row in range(7):
+                    for column in range(5):
+                        if str(glyphs[letter][row]).substr(column,1)=="1":
+                            image.set_pixel(78+letter*6+column,59+row,Color("#252a30"))
         image.generate_mipmaps()
-        _atlas=ImageTexture.create_from_image(image)
-    return _atlas
+        _finish_maps[kind]=ImageTexture.create_from_image(image)
+    return _finish_maps.get(kind) as ImageTexture
 
 static func _material(color:Color,metal:float,rough:float)->StandardMaterial3D:
     var m:=StandardMaterial3D.new()
@@ -223,12 +265,14 @@ static func build(faction:int,detail:int)->Node3D:
     var body:=Node3D.new()
     body.name="Airframe"
     root.add_child(body)
-    var shell:=_material(Color("#56616a"),0.20,0.76)
+    var shell:=_material(SHELL_COLOR,0.20,0.76)
     var faction_paint:=_material(_faction_color(faction),0.12,0.69)
-    var trim:=_material(Color("#202a33"),0.14,0.58)
+    var trim:=_material(TRIM_COLOR,0.14,0.58)
     if lod==13:
-        shell.albedo_texture=_finish_atlas()
-        faction_paint.albedo_texture=_finish_atlas()
+        shell.albedo_texture=_finish_atlas("shell")
+        faction_paint.albedo_texture=_finish_atlas("wing")
+        shell.roughness_texture=_finish_atlas("roughness")
+        faction_paint.roughness_texture=shell.roughness_texture
     _part(body,"Shell",_mesh("shell",lod),shell)
     _part(body,"DorsalTrim",_mesh("trim",lod),trim)
     for side in [-1,1]:
@@ -244,11 +288,22 @@ static func build(faction:int,detail:int)->Node3D:
 static func repaint(root:Node3D,faction:int)->bool:
     if not has_model(root) or faction < -1 or faction > 7:
         return false
-    var wing:=root.get_node("Airframe/WingL") as MeshInstance3D
-    var paint:=wing.material_override as StandardMaterial3D
-    paint.albedo_color=_faction_color(faction)
     root.set_meta("a03_faction",faction)
+    _damage_finish(root,int(root.get_meta("a03_stage",0)))
     return true
+
+static func _damage_finish(root:Node3D,stage:int)->void:
+    var blend:float=DAMAGE_BLEND[stage]
+    var body:=root.get_node("Airframe") as Node3D
+    var shell:StandardMaterial3D=(body.get_node("Shell") as MeshInstance3D).material_override
+    var wing:StandardMaterial3D=(body.get_node("WingL") as MeshInstance3D).material_override
+    var trim:StandardMaterial3D=(body.get_node("DorsalTrim") as MeshInstance3D).material_override
+    shell.albedo_color=SHELL_COLOR.lerp(DAMAGE_TONE,blend)
+    wing.albedo_color=_faction_color(int(root.get_meta("a03_faction"))).lerp(DAMAGE_TONE,blend)
+    trim.albedo_color=TRIM_COLOR.lerp(DAMAGE_TONE,blend)
+    shell.roughness=lerpf(0.76,0.98,blend)
+    wing.roughness=lerpf(0.69,0.98,blend)
+    trim.roughness=lerpf(0.58,0.98,blend)
 
 # Pure presentation; caller owns movement, damage, consumption and combat.
 # No gameplay events are emitted. Identical pose inputs produce same state.
@@ -258,23 +313,26 @@ static func pose(root:Node3D,kind:String,phase:float,stage:int=0)->bool:
     var body:=root.get_node("Airframe") as Node3D
     var effects:=root.get_node("Effects") as Node3D
     body.transform=Transform3D.IDENTITY
+    _damage_finish(root,stage)
     body.visible=stage<4 and kind!="destroy"
     if body.visible and kind=="move":
         body.position.y=0.12*sin(PI*phase)
         body.rotation.z=0.13*sin(TAU*phase)
     if body.visible and kind=="impact":
         body.rotation.x=0.16*sin(PI*phase)
-    var active:bool=stage>=2 or kind=="destroy" or kind=="impact"
+    var active:bool=(stage>=2 and stage<4) or kind=="destroy" or (kind=="impact" and stage<4)
     var envelope:float=sin(PI*phase)
     for i in range(3):
         var puff:=effects.get_node("Puff_%d"%i) as MeshInstance3D
         puff.transform=Transform3D.IDENTITY
         puff.visible=active and (stage>=3 or i<2) and (kind!="destroy" or envelope>0.001)
         puff.position=Vector3(float(i-1)*0.17,0.50+float(i)*0.21+phase*0.18,0.40+float(i)*0.09)
-        puff.scale=Vector3.ONE*(0.16+0.085*float(i)+0.17*envelope)
+        var size:float=0.16+0.085*float(i)+0.17*envelope
+        puff.scale=Vector3(size*(0.86+0.08*float(i)),size*(1.18+0.10*phase),size)
+        puff.rotation.z=0.25*sin(TAU*phase+float(i))
     var flash:=effects.get_node("Flash") as MeshInstance3D
     flash.transform=Transform3D.IDENTITY
-    flash.visible=kind in ["impact","destroy"] and envelope>0.001
+    flash.visible=(kind=="destroy" or (kind=="impact" and stage<4)) and envelope>0.001
     flash.position=Vector3(0,0.48,0.0)
     flash.scale=Vector3.ONE*(0.10+0.50*envelope)
     root.set_meta("a03_pose",kind)
