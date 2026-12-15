@@ -1,0 +1,90 @@
+name: TARVOKA A03 isolated native art V1
+on:
+  push:
+    branches: ['art/a03-loitering-native-v1-20261214']
+    paths:
+      - 'scripts/ui/A03LoiteringArtV1.gd'
+      - 'tests/test_a03_loitering_art_v1.gd'
+      - 'tools/test_a03_art_geometry.cjs'
+      - '.github/workflows/a03-native-art-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: a03-native-art-v1
+  cancel-in-progress: false
+jobs:
+  native:
+    if: github.ref == 'refs/heads/art/a03-loitering-native-v1-20261214'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check exact geometry source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -p build/qa/a03-v1
+          node tools/test_a03_art_geometry.cjs | tee build/qa/a03-v1/topology.json
+      - name: Install Godot 4.3 and software GL
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb xauth libgl1 libgl1-mesa-dri unzip python3-pil
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/a03-godot.zip
+          unzip -q /tmp/a03-godot.zip -d /tmp
+          /tmp/Godot_v4.3-stable_linux.x86_64 --version | grep '^4.3.stable'
+      - name: Import and run exact native art matrix
+        run: |
+          set -euo pipefail
+          export TARVOKA_QA_SOURCE="$GITHUB_SHA"
+          export LIBGL_ALWAYS_SOFTWARE=1
+          g=/tmp/Godot_v4.3-stable_linux.x86_64
+          timeout 600s "$g" --headless --editor --path . --import --quit 2>&1 | tee build/qa/a03-v1/import.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' build/qa/a03-v1/import.log; then exit 1; fi
+          timeout 600s xvfb-run -a -s '-screen 0 1280x720x24' "$g" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a03_loitering_art_v1.gd 2>&1 | tee build/qa/a03-v1/native.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/a03-v1/native.log; then exit 1; fi
+          grep -F 'PASS A03 NATIVE ART: 27 variants, 20 structure meshes, 23 real GL frames' build/qa/a03-v1/native.log
+      - name: Independently verify native PNG evidence
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          from PIL import Image
+          folder=Path('build/qa/a03-v1')
+          receipt=json.loads((folder/'receipt.json').read_text())
+          assert receipt['source_commit']==os.environ['GITHUB_SHA']
+          assert receipt['revision']=='1.0.0' and receipt['variants']==27 and receipt['failures']==0
+          assert receipt['artistic_approval'] is False
+          assert receipt['inventory']=={'6':{'triangles':512,'parts':6},'8':{'triangles':640,'parts':6},'13':{'triangles':1280,'parts':8}}
+          angles=['front','rear','left','right','top','bottom','three_quarter']
+          factions=['faction_'+str(n) for n in range(8)]
+          poses=['move_d0','impact_d1','idle_d3','destroy_d4']
+          expected=set(angles+factions+['faction_restored','lod_6','lod_8','lod_13']+poses)
+          assert set(receipt['frames'])==expected and {p.stem for p in folder.glob('*.png')}==expected
+          hashes={}
+          for tag,meta in receipt['frames'].items():
+              path=folder/(tag+'.png')
+              assert hashlib.sha256(path.read_bytes()).hexdigest()==meta['png_sha256']
+              with Image.open(path) as raw:
+                  image=raw.convert('RGBA')
+                  assert raw.format=='PNG' and image.size==(960,720)==(meta['width'],meta['height'])
+                  assert image.getcolors(32) is None, tag
+                  hashes[tag]=hashlib.sha256(image.tobytes()).hexdigest()
+          assert hashes['faction_0']==hashes['faction_restored']
+          assert len({hashes[t] for t in factions})==8
+          assert len({hashes[t] for t in angles})>=5
+          assert len({hashes[t] for t in poses})==4
+          (folder/'audit.json').write_text(json.dumps({'source_commit':receipt['source_commit'],'rgba_sha256':hashes,'status':'native_evidence_pass','artistic_approval':False,'android_runtime_tested':False},indent=2))
+          print('PASS independent A03 exact PNG and restoration evidence')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a03-native-art-evidence
+          path: build/qa/a03-v1/
+          retention-days: 14
+          if-no-files-found: error
