@@ -302,7 +302,38 @@ function selfTest(){
   for(const fn of cases)assert.throws(fn);
   return {positive:9,negative:cases.length+traceSelfTest()+pauseMutations.length+invalidCapture.length+invalidTransfers.length,windows:labels.length};
 }
+function replayArchive(root,source,bundle,packageBytes,Probe){
+  const identity=JSON.parse(fs.readFileSync(path.join(root,'a04-qa-identity.json'),'utf8'));
+  checkIdentity(identity,source,bundle);
+  const receipt=JSON.parse(fs.readFileSync(path.join(root,'receipt.json'),'utf8'));
+  assert.equal(receipt.status,'PASS_A04_REAL_WEB_DESTINATION');
+  assert.equal(receipt.source_commit,source);assert.equal(receipt.bundle_sha256,bundle);
+  assert.equal(receipt.published,false);assert.equal(receipt.physical_audio_tested,false);
+  assert.deepEqual(receipt.reports.map(r=>[r.width,r.height]),[[1280,720],[390,844]]);
+  let count=0;
+  for(const r of receipt.reports){
+    checkBrowserTransfer(r.transfer,bundle,packageBytes);
+    assert.deepEqual(r.errors,[]);checkWindows(r.windows);checkNativeTrace(r);
+    for(const label of labels){
+      const raw=fs.readFileSync(path.join(root,r.width+'x'+r.height+'-'+label+'.json'));
+      assert.equal(sha(raw),r.windows[label].sha256,'raw destination digest '+label);
+      const samples=JSON.parse(raw.toString('utf8'));
+      assert.equal(samples.mode,'worklet');assert(captureReady(samples));
+      const summary=audible.has(label)?Probe.requireSignal(samples):Probe.requireQuiet(samples,{requireActive:true});
+      assert.deepEqual({sha256:sha(raw),...summary},r.windows[label],'raw destination summary '+label);
+      count++;
+    }
+  }
+  assert.equal(count,34);
+  return count;
+}
 async function main(){
+  if(process.argv.includes('--replay')){
+    const helpers=process.env.TARVOKA_A04_HELPERS||path.join(process.cwd(),'tools');
+    const Probe=require(path.join(helpers,'studio_sfx_web_probe.cjs'));
+    const count=replayArchive(process.env.TARVOKA_A04_AUDIO_OUT,process.env.A04_EXPECTED_SOURCE,process.env.A04_EXPECTED_BUNDLE,Number(process.env.A04_EXPECTED_PCK_BYTES),Probe);
+    console.log('PASS independent A04 Web destination replay: '+count+' raw windows');return;
+  }
   if(process.argv.includes('--self-test')){console.log('PASS A04 browser audio contract self-test',JSON.stringify({...selfTest(),async_observation:await observationSelfTest()}));return;}
   const {chromium}=require(path.join(process.cwd(),'node_modules/playwright-core'));
   const helpers=process.env.TARVOKA_A04_HELPERS||path.join(process.cwd(),'tools');
@@ -487,4 +518,4 @@ async function main(){
   }finally{await browser.close();}
 }
 if(require.main===module)main().catch(e=>{console.error(e);process.exitCode=1;});
-module.exports={checkBrowserTransfer,checkIdentity,checkHold,checkResume,checkComplete,checkWindows,checkNativeTrace,selfTest,observationSelfTest};
+module.exports={checkBrowserTransfer,checkIdentity,checkHold,checkResume,checkComplete,checkWindows,checkNativeTrace,selfTest,observationSelfTest,replayArchive};

@@ -63,12 +63,18 @@ case "${1:-}" in
     bash "$d/shared_audio_pages_gate.sh" pack
     test -s build/qa/sfx-web-pack.json
     ;;
-  browser)
+  a06-m04)
     (cd "$d" && sha256sum -c SHA256SUMS)
     test "$EXPECTED_SOURCE" = "$SFX_QA_SOURCE"
     test "$(sha256sum build/web/index.pck | cut -d" " -f1)" = "$EXPECTED_BUNDLE"
     npm install --no-save playwright-core@1.51.0 pngjs@7.0.0
     bash "$d/sfx_a06_m04_pages_gate.sh" browser
+    ;;
+  a04)
+    (cd "$d" && sha256sum -c SHA256SUMS)
+    test "$EXPECTED_SOURCE" = "$SFX_QA_SOURCE"
+    test "$(sha256sum build/web/index.pck | cut -d" " -f1)" = "$EXPECTED_BUNDLE"
+    npm install --no-save playwright-core@1.51.0 pngjs@7.0.0
     # A04 uses the same root PCK, not a second export. This identity is
     # private QA metadata only, generated after the exact publisher manifest.
     python3 - <<'PY'
@@ -102,6 +108,9 @@ PY
     grep -F "PASS A04 actual Web Audio destination: 34 active/quiet windows" "$TARVOKA_A04_AUDIO_OUT/browser.log"
     test -s "$TARVOKA_A04_AUDIO_OUT/receipt.json"
     cp build/web/a04-qa-identity.json "$TARVOKA_A04_AUDIO_OUT/"
+    export A04_EXPECTED_PCK_BYTES="$(stat -c %s build/web/index.pck)"
+    node "$d/check_a04_reconciled_audio_web.cjs" --replay | tee "$TARVOKA_A04_AUDIO_OUT/replay.log"
+    grep -F "PASS independent A04 Web destination replay: 34 raw windows" "$TARVOKA_A04_AUDIO_OUT/replay.log"
     mkdir "$TARVOKA_A04_AUDIO_OUT/checker"
     cp "$d"/*.cjs "$TARVOKA_A04_AUDIO_OUT/checker/"
     (cd "$TARVOKA_A04_AUDIO_OUT" && sha256sum *.json checker/*.cjs > SHA256SUMS && sha256sum -c SHA256SUMS)
