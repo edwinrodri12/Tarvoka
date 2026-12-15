@@ -41,6 +41,9 @@ func _run() -> void:
     p.playback_pause_changed.connect(d.set_intro_paused)
     p.replay_requested.connect(d.replay_intro)
     check(d.set_preferences({"master":100,"music":100,"effects":100}),"isolated preferences")
+    var music_bus: int=AudioServer.get_bus_index(Director.BUS_MUSIC)
+    var saved_preferences: Dictionary=d.preferences()
+    check(music_bus>=0 and not AudioServer.is_bus_mute(music_bus),"music bus ready")
     check(Mixer.set_level("effects",100) and Mixer.set_level("ambience",100),"native gains")
     capture=AudioEffectCapture.new()
     capture.buffer_length=1.0
@@ -60,16 +63,22 @@ func _run() -> void:
         var position: float=d.music.get_playback_position()
         var fade: float=d._fade_elapsed
         check(d.music.stream_paused and d._outgoing.stream_paused,"both streams paused")
+        check(AudioServer.is_bus_mute(music_bus) and AudioServer.is_bus_mute(AudioServer.get_bus_index(Director.BUS_MASTER)),"suspend gates music and master buses")
+        check(d.preferences()==saved_preferences,"suspension preserves preferences")
         check(s._pending.is_empty() and not s._weather.playing,"native pending and ambience retired")
         check(not d.play_effect("attack") and s.play_cue("explosion_heavy").is_empty(),"no background cue")
         s.enqueue("explosion_heavy",0.01)
         check(s._pending.is_empty(),"no background queue")
-        await create_timer(0.15).timeout
+        # The Dummy driver mixes 4096-frame blocks (~93 ms at 44.1 kHz).
+        # Allow three blocks plus limiter delay to drain before capturing the
+        # steady suspended state. Immediate bus gates are checked above.
+        await create_timer(0.35).timeout
         var silent: Dictionary=await measure()
         check(float(silent["peak"])<0.0001,"suspended PCM silent")
         check(absf(d.music.get_playback_position()-position)<0.12 and absf(d._fade_elapsed-fade)<0.001,"frozen playback and fade clock")
         owner.propagate_notification(Node.NOTIFICATION_APPLICATION_RESUMED)
         check(not d.music.stream_paused and s._pending.is_empty(),"resume without stale queue")
+        check(not AudioServer.is_bus_mute(music_bus) and absf(AudioServer.get_bus_volume_db(music_bus))<0.001,"resume restores stored music gain")
         s.set_weather("rain",true)
         await create_timer(0.75).timeout
         var resumed: Dictionary=await measure()
@@ -90,12 +99,12 @@ func _run() -> void:
     owner.propagate_notification(Node.NOTIFICATION_APPLICATION_RESUMED)
     check(not d.music.stream_paused and p._playing,"intro resumes")
     p.toggle_playback()
-    check(d.music.stream_paused,"manual pause")
+    check(d.music.stream_paused and AudioServer.is_bus_mute(music_bus),"manual pause gates bus")
     owner.propagate_notification(Node.NOTIFICATION_APPLICATION_PAUSED)
     owner.propagate_notification(Node.NOTIFICATION_APPLICATION_RESUMED)
-    check(d.music.stream_paused and not p._playing,"OS resume preserves manual pause")
+    check(d.music.stream_paused and AudioServer.is_bus_mute(music_bus) and not p._playing,"OS resume preserves manual pause")
     p.toggle_playback()
-    check(not d.music.stream_paused,"manual resume")
+    check(not d.music.stream_paused and not AudioServer.is_bus_mute(music_bus),"manual resume restores bus")
     p.close()
     check(d.set_track("estandarte_de_acero_v3","menu"),"return home")
     check(d.set_preferences({"master":0,"music":100,"effects":100}),"mute before suspend")

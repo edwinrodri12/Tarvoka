@@ -112,9 +112,13 @@ func refresh_mix() -> void:
     _apply_mix()
 
 func _apply_mix() -> void:
-    _gain(BUS_MASTER,int(_values["master"]))
-    NativeMixer.set_music_master(int(_values["master"]))
-    _gain(BUS_MUSIC,int(_values["music"]))
+    var live_master: int=0 if _paused else int(_values["master"])
+    _gain(BUS_MASTER,live_master)
+    NativeMixer.set_music_master(live_master)
+    # Pause both players and gate their bus: a queued mixer callback can
+    # briefly emit PCM after stream_paused is set during a crossfade.
+    # This is transient; never change or save the user's music preference.
+    _gain(BUS_MUSIC,0 if _paused or _intro_paused else int(_values["music"]))
     _gain(BUS_EFFECTS,effective_effects())
     if music!=null:
         music.stream_paused=_paused or _intro_paused or _values["master"]==0 or _values["music"]==0

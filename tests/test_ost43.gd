@@ -72,6 +72,7 @@ func _run() -> void:
     check(d.play_power("alianza_norte",true) and d.active_track=="superpoder","super preempts")
     d.set_suspended(true)
     check(d.music.stream_paused and d._outgoing.stream_paused,"both players paused")
+    check(AudioServer.is_bus_mute(AudioServer.get_bus_index(Director.BUS_MUSIC)),"suspend gates music bus")
     d.set_suspended(false)
     d.finish_power()
     check(d.active_track=="alianza_norte","return base")
