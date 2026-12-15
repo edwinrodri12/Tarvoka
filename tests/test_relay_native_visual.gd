@@ -28,8 +28,11 @@ func check_model(actor:MeshInstance3D,expected:Color,detail:int)->void:
     check(mesh.get_surface_count()==3 and mesh.get_aabb().is_finite(),"three finite material surfaces")
     var bounds:AABB=mesh.get_aabb()
     check(bounds.size.x<=1.10 and bounds.size.z<=1.10 and bounds.size.y<1.90 and absf(bounds.position.y)<0.01,"compact grounded footprint")
-    var material:StandardMaterial3D=mesh.surface_get_material(2)
-    check(material.albedo_color==expected and material.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"actual opaque ownership material")
+    var material:StandardMaterial3D=actor.get_active_material(2) as StandardMaterial3D
+    check(material!=null and material.albedo_color==expected and material.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"actual opaque ownership material")
+    var base_material:StandardMaterial3D=mesh.surface_get_material(2) as StandardMaterial3D
+    check(base_material!=null and base_material.albedo_color==Color("#A9ADA5")
+        and material!=base_material,"shared geometry retains neutral immutable ownership material")
     check(triangles(mesh)<=720,"bounded triangles")
 func _run()->void:
     var map:Array=[]
@@ -60,6 +63,8 @@ func _run()->void:
                 check(false,"actual relay nodes");scene.free();continue
             check_model(actor,Style.faction_color(faction),detail)
             check_model(rival,Style.faction_color((faction+1)%8),detail)
+            check(actor.mesh==rival.mesh and actor.get_active_material(2)!=rival.get_active_material(2),
+                "both real objectives share geometry but not ownership material")
             check(actor.get_meta("owner_public")==0 and rival.get_meta("owner_public")==1,"actual owner metadata")
             check(scene.get_meta("render_stats")["missing_site_models"]==0,"no missing model")
             scene.free()
@@ -84,8 +89,16 @@ func _run()->void:
     check(absf(world_box.position.z-center.z)<=Terrain.CELL*0.5 and absf(world_box.end.z-center.z)<=Terrain.CELL*0.5,"occupied model remains inside tile")
     visible.free()
     var low:MeshInstance3D=Terrain.build_relay_visual(Color("#A9ADA5"),false)
-    var hero:MeshInstance3D=Terrain.build_relay_visual(Style.faction_color(6),true)
-    check(triangles(hero.mesh)>triangles(low.mesh),"hero adds geometric detail")
+    var hero:MeshInstance3D=Terrain.build_relay_visual(Style.faction_color(6),true,low.mesh as ArrayMesh)
+    check(hero.mesh!=low.mesh and triangles(hero.mesh)>triangles(low.mesh),
+        "wrong-detail shared mesh is rejected; hero adds geometric detail")
+    var peer:MeshInstance3D=Terrain.build_relay_visual(Style.faction_color(3),true,hero.mesh as ArrayMesh)
+    check(peer.mesh==hero.mesh and peer.get_active_material(2)!=hero.get_active_material(2),
+        "same-detail instances share the native ArrayMesh only")
+    var peer_material:StandardMaterial3D=peer.get_active_material(2) as StandardMaterial3D
+    peer_material.albedo_color=Color.WHITE
+    check_model(hero,Style.faction_color(6),13)
+    peer.free()
     DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://build/qa/relay-visual"))
     var view:=SubViewport.new()
     view.size=Vector2i(800,600)

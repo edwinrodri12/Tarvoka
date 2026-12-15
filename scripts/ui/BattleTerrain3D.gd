@@ -1667,7 +1667,7 @@ static func _relay_surface(tool:SurfaceTool,mesh:ArrayMesh,color:Color,metal:flo
     tool.set_material(material)
     tool.commit(mesh)
 
-static func build_relay_visual(color:Color,high_quality:bool=false)->MeshInstance3D:
+static func _build_relay_mesh(high_quality:bool)->ArrayMesh:
     var mesh:=ArrayMesh.new()
     var armor:=SurfaceTool.new()
     armor.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -1714,9 +1714,22 @@ static func build_relay_visual(color:Color,high_quality:bool=false)->MeshInstanc
         _relay_box(badge,Vector3(0,1.29,0.20*sign_f),Vector3(0.37,0.075,0.026))
         _relay_box(badge,Vector3(0.20*sign_f,1.29,0),Vector3(0.026,0.075,0.37))
     _relay_box(badge,Vector3(0,1.78,0),Vector3(0.11,0.11,0.11))
-    _relay_surface(badge,mesh,color,0.1)
+    # Geometry and its default materials are immutable within a board.
+    _relay_surface(badge,mesh,Color("#A9ADA5"),0.1)
+    mesh.set_meta("tarvoka_relay_mesh_detail",13 if high_quality else 8)
+    return mesh
+
+static func build_relay_visual(color:Color,high_quality:bool=false,shared_mesh:ArrayMesh=null)->MeshInstance3D:
+    var detail:int=13 if high_quality else 8
+    var mesh:ArrayMesh=shared_mesh
+    if mesh==null or int(mesh.get_meta("tarvoka_relay_mesh_detail",0))!=detail or mesh.get_surface_count()!=3:
+        mesh=_build_relay_mesh(high_quality)
     var relay:=MeshInstance3D.new()
     relay.mesh=mesh
+    # Isolate ownership: never recolor a material on the shared ArrayMesh.
+    var badge_material:StandardMaterial3D=mesh.surface_get_material(2).duplicate() as StandardMaterial3D
+    badge_material.albedo_color=color
+    relay.set_surface_override_material(2,badge_material)
     relay.set_meta("relay_visual_revision","1.0-candidate")
     relay.set_meta("relay_public_color",color)
     relay.set_meta("relay_detail",13 if high_quality else 8)
@@ -1748,6 +1761,9 @@ static func _make_sites(parent: Node3D,state: Dictionary,
             var pos:Variant=unit.get("pos")
             if cells.has(pos) and bool(cells[pos].get("visible",false)):
                 occupied_public[pos]=true
+    # At most one generated relay mesh per board/detail profile. Its
+    # surface overrides and transforms remain independent for every site.
+    var relay_mesh:ArrayMesh=null
     var drawn: int = 0
     for site in sites:
         var cell: Vector2i = site["pos"]
@@ -1881,7 +1897,9 @@ static func _make_sites(parent: Node3D,state: Dictionary,
                 continue
         if str(site["kind"])=="relay":
             var color_public:Color=FactionIdentity.color_for(state,owner) if owner in [0,1] else Color("#A9ADA5")
-            var relay:MeshInstance3D=build_relay_visual(color_public,high_quality)
+            if relay_mesh==null:
+                relay_mesh=_build_relay_mesh(high_quality)
+            var relay:MeshInstance3D=build_relay_visual(color_public,high_quality,relay_mesh)
             var occupied:bool=visible and occupied_public.has(cell)
             var offset:float=-CELL*0.31 if occupied else 0.0
             relay.scale=Vector3.ONE*(0.72 if occupied else 1.0)
