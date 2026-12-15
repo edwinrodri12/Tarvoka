@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Strict combined A06/A08 native QA plan; no auto-install or publishing.
+"""Strict combined A06/A08/M08 native QA plan; no auto-install or publishing.
 
 Run from the exact committed staging checkout on Linux under an existing
 Xvfb/GL display with Godot 4.3, Node and Pillow available. The --plan option
@@ -47,6 +47,22 @@ SUITES = [
   [
     "tests/test_a08_production.gd",
     "PASS A08 PRODUCTION DEFAULT, 27 VARIANTS AND LIVE CATALOG"
+  ],
+  [
+    "tests/test_m08_tactical_model_v1.gd",
+    "PASS M08 tactical map: dedicated role, fleet LOD, HP, faction, fog and read-only state"
+  ],
+  [
+    "tests/test_m08_confirmed_motion_v1.gd",
+    "PASS M08 confirmed motion: authoritative moves, one-way consumption, defeat, forged receipts and fog"
+  ],
+  [
+    "tests/test_m08_live_map_v1.gd",
+    "PASS M08 live map: real player confirmation, cancel, movement, retirement continuity and detailed AI policy"
+  ],
+  [
+    "tests/test_a06_m08_mixed_board.gd",
+    "PASS A06/M08 MIXED BOARD: shared air and surface cell, independent LOD and simultaneous public motion"
   ]
 ]
 OUT = ROOT / "build/qa/a06-combined"
@@ -61,6 +77,9 @@ SOURCE_PATHS = [
     "scripts/ui/Battle3DMapView.gd",
     "scripts/ui/A08ProductionArt.gd",
     "scripts/ui/A08BomberV1.gd",
+    "scripts/ui/M08SurfaceDroneV1.gd",
+    "scripts/ui/M08BattleMotionV1.gd",
+    "scripts/ui/M08BattleReceiptsV1.gd",
     "tools/test_a06_mechanical_contract.cjs",
     "tools/review_a08_production.py",
     "tools/run_isolated_godot_qa.py",
@@ -136,7 +155,7 @@ def main():
             raise ValueError("Expected Godot 4.3 stable, got " + version)
         before = hashes()
         # Clean only known generated evidence, never repository resources.
-        for folder in ("a06-transport", "a06-live", "a08-production"):
+        for folder in ("a06-transport", "a06-live", "a08-production", "m08-tactical", "m08-live"):
             p = ROOT / "build/qa" / folder
             if p.exists():
                 shutil.rmtree(p)
@@ -179,7 +198,7 @@ def main():
         final_receipt.write_text(json.dumps({"source_commit": actual, "engine": version,
             "source_sha256": before, "a06_raster": a06, "suites": SUITES,
             "status": "native_pass"}, indent=2) + "\n")
-        print("PASS A06/A08 COMBINED NATIVE: seven suites and both strict raster gates")
+        print("PASS A06/A08/M08 COMBINED NATIVE: eleven suites and both strict raster gates")
         return 0
     except (ValueError, OSError, KeyError, subprocess.SubprocessError) as exc:
         print("Combined QA failed: " + str(exc), file=sys.stderr)

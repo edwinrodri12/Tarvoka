@@ -1,4 +1,4 @@
-name: TARVOKA A06 and A08 exact combined native QA
+name: TARVOKA A06 A08 M08 exact combined native QA
 on:
   push:
     branches: ['integration/a06-v12-main-20261214']
@@ -13,7 +13,7 @@ jobs:
   native:
     if: github.ref == 'refs/heads/integration/a06-v12-main-20261214'
     runs-on: ubuntu-22.04
-    timeout-minutes: 90
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,7 +31,7 @@ jobs:
           sudo apt-get install -y -qq xvfb libgl1 libgl1-mesa-dri unzip python3-pil
           curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/a06-godot.zip
           unzip -q /tmp/a06-godot.zip -d /tmp
-      - name: Run seven exact native suites and both strict raster gates
+      - name: Run eleven exact native suites and both strict raster gates
         run: |
           set -euo pipefail
           mkdir -p build/qa/a06-combined
@@ -45,5 +45,7 @@ jobs:
             build/qa/a06-transport/
             build/qa/a06-live/
             build/qa/a08-production/
+            build/qa/m08-tactical/
+            build/qa/m08-live/
           retention-days: 14
           if-no-files-found: warn
