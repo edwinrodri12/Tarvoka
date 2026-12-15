@@ -1,0 +1,56 @@
+name: AI competitive matchup contracts
+on:
+  pull_request:
+    paths:
+      - 'tests/test_competitive_matchup_matrix.gd'
+      - 'tests/test_faction_competitive_neutrality.gd'
+      - '.github/workflows/ai-competitive-matchups.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  matchups:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Execute role exchange shard
+        env:
+          TARVOKA_MATCHUP_SHARD: ${{ matrix.shard }}
+        run: |
+          set -o pipefail
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --timeout 600 --require-receipt tests/test_competitive_matchup_matrix.gd 'PASS competitive matchup matrix: mirrored range/domain/cover/fog contracts and legal exchange accounting' tests/test_competitive_matchup_matrix.gd | tee /tmp/matchup.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: matchups-${{ matrix.shard }}
+          path: /tmp/matchup.log
+  identities:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Verify faction identity neutrality
+        run: |
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --timeout 240 --require-receipt tests/test_faction_competitive_neutrality.gd 'PASS faction competitive neutrality: 448 ordered identity cases preserve AI action, turn, economy and saves' tests/test_faction_competitive_neutrality.gd
