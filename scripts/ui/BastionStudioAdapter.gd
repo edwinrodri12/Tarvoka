@@ -68,6 +68,7 @@ var _a06_pose_kind:String=""
 var _a06_audio_cues:Array[String]=[]
 const InfantryV1 = preload("res://scripts/ui/InfantryFamilyV1.gd")
 const GuardGripReview = preload("res://scripts/ui/InfantryGuardGripReview.gd")
+const GuardIntegralRecovery = preload("res://scripts/ui/InfantryGuardIntegralReview.gd")
 const GuardShoulderReview = preload("res://scripts/ui/InfantryGuardShoulderReview.gd")
 const GuardBootFinish = preload("res://scripts/ui/InfantryGuardBootFinish.gd")
 const GuardHelmetTrim = preload("res://scripts/ui/InfantryGuardHelmetTrim.gd")
@@ -445,6 +446,7 @@ var _a08_last_action:String=""
 var _a08_action_peak:float=0.0
 var _guard_inspection_frame: bool = false
 var _guard_grip_panel: VBoxContainer
+var _guard_integral_recovery_button: Button
 var _logistic_v95_requested: bool = false
 var _logistic_v95_panel: VBoxContainer
 var _engineer_history_panel: VBoxContainer
@@ -475,6 +477,9 @@ func _ready() -> void:
     var aa_index: int=P06Models.ROLES.find("aa_mobile")
     if aa_index>=0:
         role_picker.set_item_text(aa_index,"G13 · AA V69 · bocachas y anclajes mecanizados")
+    var playable_aa_index:int=P06Models.ROLES.find("mobile_aa")
+    if playable_aa_index>=0:
+        role_picker.set_item_text(playable_aa_index,"G13 · AA V69 · rol táctico (mismo modelo)")
     var logistics_index:int=P06Models.ROLES.find("logistics_mobile")
     if logistics_index>=0:
         role_picker.set_item_text(logistics_index,"G16 · Logística blindada 6×6 · V6 FINAL")
@@ -542,13 +547,14 @@ func _ready() -> void:
         role_picker.set_item_text(ew_index,"G15 · Guerra electrónica · V11C FINAL")
     var heli_index: int=P06Models.ROLES.find("attack_heli")
     if heli_index >= 0:
-        role_picker.set_item_text(heli_index,"Helicóptero A01 HAT-29 · V14.15")
+        role_picker.set_item_text(heli_index,"A05 · Helicóptero HAT-29 · V14.15")
     var idx: int = P06Models.ROLES.find("apc")
     if idx >= 0:
         role_picker.set_item_text(idx,"Bastión P06 · V25")
     var tank_index: int = P06Models.ROLES.find("tank")
     if tank_index >= 0:
         role_picker.set_item_text(tank_index,"Tanque G09 · V32 FINAL")
+    _native_naval_install()
     # A review link targets the SAME native Godot Web Studio and selector.
     # Other navigation and all Android/non-Web launches keep P06 as default.
     var launch_role: String=_studio_web_entry_role()
@@ -1931,6 +1937,9 @@ func _install_unified_studio_navigation() -> void:
     # Full-width controls preserve the explicit experimental label in narrow landscape panels.
     _button(_guard_grip_panel,"Mandíbula · prueba",func(): _guard_face_button(1))
     _button(_guard_grip_panel,"Máscara · prueba",func(): _guard_face_button(2))
+    _guard_integral_recovery_button=_button(_guard_grip_panel,"Acabado integral · aplicar",_guard_toggle_integral_recovery)
+    _guard_integral_recovery_button.tooltip_text="Candidato recuperado: protección, materiales PBR y casco. Pulsar de nuevo restaura el acabado de la protección base."
+    _button(_guard_grip_panel,"Encuadrar acabado integral",func():_guard_integral_view_set("body"))
     _guard_grip_panel.hide()
     _engineer_history_panel=VBoxContainer.new()
     _engineer_history_panel.name="IngenieroHistorialInspeccion"
@@ -2131,6 +2140,8 @@ func _studio_jump_details() -> void:
 # supported by the current native rig. Camera angles, LOD, material audits
 # and former revision buttons stay available on the separate Details tab.
 func _studio_animation_specs(role: String) -> Array[Dictionary]:
+    if _legacy_naval_enabled() and role in ["patrol","destroyer"]:
+        return [{"group":"NAVEGACIÓN NAVAL · INSPECCIÓN"},{"title":"Navegar","action":"native_ship_move"},{"title":"Radar y sensores","action":"native_ship_scan"},{"title":"Ataque","action":"native_ship_attack"},{"title":"Impacto ligero","action":"native_ship_hit_bullet"},{"title":"Impacto explosivo","action":"native_ship_hit_blast"},{"title":"Hundimiento","action":"native_ship_sink"},{"title":"Detener","action":"native_ship_stop"},{"group":"CALIDAD Y DAÑO VISUAL"},{"title":"LOD8 · Táctico","action":"native_ship_lod8"},{"title":"LOD13 · Inspección","action":"native_ship_lod13"},{"title":"D0 · Reparar","action":"native_ship_d0"},{"title":"D1 · Impactos","action":"native_ship_d1"},{"title":"D2 · Humo","action":"native_ship_d2"},{"title":"D3 · Incendio","action":"native_ship_d3"},{"title":"D4 · Hundido","action":"native_ship_d4"}]
     if role=="transport_heli":
         return [
             {"group":"A06 · TRANSPORTE AÉREO · ARTE EN REVISIÓN"},
@@ -2452,7 +2463,7 @@ func _studio_animation_specs(role: String) -> Array[Dictionary]:
                 {"title":"Sacudida por impacto","action":"damage"},
                 {"title":"Detener y restaurar","action":"stop"}
             ]
-        "aa_mobile":
+        "aa_mobile","mobile_aa":
             return [
                 {"group":"G13 · MOVIMIENTO, RADAR Y APUNTADO"},
                 {"title":"Rodaje 4×4","action":"move"},
@@ -2559,6 +2570,9 @@ func _studio_run_animation(action: String) -> void:
         return
     if not _studio_animation_specs(_role).any(
             func(entry: Dictionary)->bool: return str(entry.get("action",""))==action):
+        return
+    if _legacy_naval_active() and action.begins_with("native_ship_"):
+        _legacy_naval_action(action.trim_prefix("native_ship_"))
         return
     if _role=="transport_heli":
         _a06_action_serial+=1
@@ -2969,14 +2983,14 @@ func _studio_run_animation(action: String) -> void:
             _studio_quick_action(action)
 
 func _studio_g13_animated_pose(kind: String) -> void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         return
     if kind not in ["move","scan","aim","aim_air","aim_ground"]:
         return
     _g13_retire_tween()
     var art: Node3D=model_root
     P06Models.restore_model_pose("aa_mobile",art)
-    _sfx_preview_begin(_role,kind,1.75 if kind=="scan" else 1.25)
+    _sfx_preview_begin("aa_mobile",kind,1.75 if kind=="scan" else 1.25)
     _g13_v4_tick(0.01,art,kind)
     _g13_v4_tween=art.create_tween()
     _g13_v4_tween.tween_method(
@@ -3207,6 +3221,9 @@ func _g16_review_spin() -> void:
 # The same SubViewport, camera, scene and role/faction controls are reused.
 # V1 and V2 are real Godot MeshInstance3D trees, not image swaps.
 func _infantry_review_focus(closeup: bool) -> void:
+    if _guard_integral_view_active():
+        _guard_integral_view_set("head" if closeup else "body")
+        return
     if model_root==null or not InfantryV1.supports(_role):
         return
     if closeup and infantry_review_lod!=13:
@@ -3788,6 +3805,43 @@ func _guard_grip_compare(enabled: bool,finish: bool=false,detail: bool=false,tri
         status_label.text="Guardia · %s · mismo visor 3D"%_infantry_review_edition()
     return true
 
+
+# Isolated opt-in candidate. Never changes the default tactical factory,
+# role identifiers, other infantry or any public Pages package.
+func _guard_sync_integral_recovery()->void:
+    if not is_instance_valid(_guard_integral_recovery_button):
+        return
+    var active:bool=_role=="line" and is_instance_valid(model_root) and model_root.has_meta(GuardIntegralRecovery.FLAG)
+    _guard_integral_recovery_button.text="Integral · restaurar" if active else "Acabado integral · aplicar"
+
+func _guard_toggle_integral_recovery()->void:
+    if _role!="line" or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
+        return
+    if model_root.has_meta(GuardIntegralRecovery.FLAG):
+        if not GuardIntegralRecovery.restore(model_root):
+            status_label.text="Guardia · no se pudo restaurar el acabado; se conserva la selección."
+            return
+        _guard_integral_view_release()
+        _guard_sync_integral_recovery()
+        _update_details()
+        status_label.text="Guardia · acabado anterior restaurado."
+        return
+    if not GuardIntegralRecovery.eligible(model_root):
+        # Respect a user's explicit alternative facial mode. Only activate
+        # the existing physical base when starting from the ordinary model.
+        if model_root.has_meta(GuardFaceFinish.FLAG):
+            status_label.text="Guardia · selecciona protección facial base antes del acabado integral."
+            return
+        if not _guard_grip_compare(true,true,true,true,true,true):
+            status_label.text="Guardia · no se pudo preparar la protección base."
+            return
+    if not GuardIntegralRecovery.apply(model_root):
+        status_label.text="Guardia · acabado integral rechazado; se conserva el modelo anterior."
+        return
+    _guard_sync_integral_recovery()
+    _update_details()
+    status_label.text="Guardia · acabado integral recuperado (candidato en revisión)."
+
 func _logistic_compare_v95(enabled: bool)->bool:
     if _role!="infantry_logistic" or not is_instance_valid(model_root) or (category_picker!=null and category_picker.selected!=0):
         return false
@@ -3854,6 +3908,7 @@ func _infantry_review_rebuild(latest: bool, lod: int) -> bool:
             return false
     var previous_damage:int=InfantryV1.damage_stage(model_root)
     var previous: Node3D=model_root
+    _guard_integral_view_release()
     # Release the old bank synchronously after a successful new build.
     _guard_face_cache_clear(previous.get_instance_id())
     preview.remove_child(previous)
@@ -4018,6 +4073,9 @@ func _infantry_play(kind: String) -> void:
         "3D "+_infantry_review_edition()]
 
 func _rotate(degrees: float) -> void:
+    if _guard_integral_view_owned and infantry_360_tween!=null and infantry_360_tween.is_valid():
+        infantry_360_tween.kill()
+        infantry_360_tween=null
     if _role=="bomber":
         _a08_stop_spin()
     if _role=="fighter":
@@ -4593,6 +4651,10 @@ func _a06_rebuild(lod:int,stage:int)->void:
     _update_details()
 
 func _studio_quick_action(kind: String) -> void:
+    if _legacy_naval_active():
+        var action:String="hit_blast" if kind=="hit_explosive" else "hit_bullet" if kind in ["hit","hit_bullet"] else "attack" if kind.begins_with("attack") else kind
+        _legacy_naval_action(action)
+        return
     if model_root==null or category_picker==null or category_picker.selected!=0:
         return
     if _role=="transport_heli":
@@ -4661,7 +4723,7 @@ func _studio_quick_action(kind: String) -> void:
             _g11_play("hit_bullet" if kind=="hit" else kind)
         "apc":
             _play("hit_bullet" if kind=="hit" else kind)
-        "aa_mobile":
+        "aa_mobile","mobile_aa":
             if kind in ["attack","attack_air","attack_ground"]:
                 _g13_attack_v4("attack_ground" if kind=="attack_ground" else "attack_air")
             elif kind=="hit":
@@ -4687,6 +4749,9 @@ func _studio_sfx_visibility_changed() -> void:
             P06Audio.stop(model_root)
 
 func _studio_quick_stop() -> void:
+    if _legacy_naval_active():
+        _legacy_naval_stop()
+        return
     _sfx_preview_cancel()
     if is_instance_valid(_studio_sfx_readout):
         _studio_sfx_readout.text="SFX · detenido"
@@ -4747,7 +4812,7 @@ func _studio_quick_stop() -> void:
         _heli_stop()
     elif _role=="mlrs":
         _g11_stop()
-    elif _role=="aa_mobile":
+    elif _role in ["aa_mobile","mobile_aa"]:
         _g13_retire_tween()
         _g13_demo_v1("idle",1.0)
     elif _role=="apc" and _p06_fleet!=null:
@@ -4781,7 +4846,7 @@ func _refresh_unified_studio_navigation() -> void:
             "tank": label="G09 · Tanque · V32 final"
             "apc": label="P06 · Bastión · V25"
             "mlrs": label="G11 · Lanzador · V33"
-            "attack_heli": label="A01 · Helicóptero HAT-29 · V14"
+            "attack_heli": label="A05 · Helicóptero HAT-29 · V14.15"
             "uav_recon": label="A01 · Dron de reconocimiento · V30 FINAL"
             "fpv": label="A02 · Dron FPV · V31 EN REVISIÓN"
             "loitering": label="A03 · Munición merodeadora · V%s EN REVISIÓN"%A03PreviewArt.REVISION
@@ -4793,7 +4858,7 @@ func _refresh_unified_studio_navigation() -> void:
             "fighter": label=("A07 · Caza multifunción · V%s EN REVISIÓN"%P06Models.FIGHTER_CANDIDATE_REVISION)
             "logistics_mobile": label="G16 · Logística blindada 6×6 · V6 PBR y suministros articulados"
             "ew_mobile": label="G15 · Guerra electrónica · V11 (neumáticos, óptica y electrónica 3D)"
-            "aa_mobile": label="G13 · Antiaéreo · V54 caucho y rodadura 3D"
+            "aa_mobile","mobile_aa": label="G13 · Antiaéreo · V69 bocachas y anclajes mecanizados"
             _: label="UNIDAD · "+str(_role).replace("_"," ").to_upper()
     studio_overview_label.text=label
     var column: VBoxContainer=role_picker.get_parent() as VBoxContainer
@@ -4820,7 +4885,7 @@ func _refresh_unified_studio_navigation() -> void:
     if g11_controls!=null:
         g11_controls.visible=show_unit_details and _role=="mlrs"
     if g13_controls!=null:
-        g13_controls.visible=show_unit_details and _role=="aa_mobile"
+        g13_controls.visible=show_unit_details and _role in ["aa_mobile","mobile_aa"]
     if heli_controls!=null:
         heli_controls.visible=show_unit_details and _role=="attack_heli"
     if studio_legacy_controls!=null:
@@ -4831,6 +4896,7 @@ func _refresh_unified_studio_navigation() -> void:
         infantry_360_panel.visible=not building and InfantryV1.supports(_role)
     if _guard_grip_panel!=null:
         _guard_grip_panel.visible=not building and _role=="line"
+        _guard_sync_integral_recovery()
     if _logistic_v95_panel!=null:
         _logistic_v95_panel.visible=not building and _role=="infantry_logistic"
     if _engineer_history_panel!=null:
@@ -4848,6 +4914,7 @@ func _refresh_unified_studio_navigation() -> void:
     if studio_animation_panel!=null:
         studio_animation_panel.visible=not building and studio_active_tab==0
     _studio_rebuild_animation_catalog()
+    _native_naval_sync()
 
 func _install_heli_controls() -> void:
     var column: VBoxContainer=role_picker.get_parent() as VBoxContainer
@@ -5069,7 +5136,7 @@ func _heli_limit_sidebar_width(compact: bool) -> void:
         return
     var role_index: int=P06Models.ROLES.find("attack_heli")
     if role_index>=0:
-        role_picker.set_item_text(role_index,"Helicóptero A01 HAT-29 · V14.15")
+        role_picker.set_item_text(role_index,"A05 · Helicóptero HAT-29 · V14.15")
     # Godot Button.clip_text participates in minimum-size computation.
     # Keep buttons touch-friendly (44px high) instead of truncating canvas.
     for node in column.find_children("*","Button",true,false):
@@ -5661,7 +5728,7 @@ func _g13_v53_set_reflections(enabled: bool) -> void:
         return
     var env: Environment = hq_environment.environment
     if enabled:
-        if _role!="aa_mobile" or model_root==null or (
+        if _role not in ["aa_mobile","mobile_aa"] or model_root==null or (
                 not bool(model_root.get_meta(G13RealismV53.FLAG,false))):
             return
         if _g13_reflection_saved_v53.is_empty():
@@ -5697,7 +5764,7 @@ func _g13_v53_set_reflections(enabled: bool) -> void:
             _g13_rim_light_v53.visible=false
 
 func _g13_v69_show_muzzle(enabled:bool)->void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         return
     if not bool(model_root.get_meta(G13MuzzleV69.FLAG,false)):
         if status_label!=null:
@@ -5711,7 +5778,7 @@ func _g13_v69_show_muzzle(enabled:bool)->void:
                 "G13 V68 · comparación con bocachas y cañones anteriores")
 
 func _g13_v68_show_ejection(enabled:bool)->void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         return
     if not bool(model_root.get_meta(G13EjectorV68.FLAG,false)):
         if status_label!=null:
@@ -5730,7 +5797,7 @@ func _g13_v68_show_ejection(enabled:bool)->void:
                 "G13 V67 · comparar expulsión de casquillos anterior")
 
 func _g13_v67_show_feed(enabled:bool)->void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         return
     if not bool(model_root.get_meta(G13FeedV67.FLAG,false)):
         if status_label!=null:
@@ -5755,7 +5822,7 @@ func _g13_v67_show_feed(enabled:bool)->void:
                 "G13 V66 · comparar tapas y registros de alimentación anteriores")
 
 func _g13_v66_show_mount(enabled:bool)->void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         return
     if not bool(model_root.get_meta(G13MountV66.FLAG,false)):
         if status_label!=null:
@@ -5784,7 +5851,7 @@ func _g13_v66_show_mount(enabled:bool)->void:
                 "G13 V65 · comparación con soportes anteriores")
 
 func _g13_v65_show_ring(enabled:bool)->void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         return
     if not bool(model_root.get_meta(G13RingV65.FLAG,false)):
         if status_label!=null:
@@ -5798,7 +5865,7 @@ func _g13_v65_show_ring(enabled:bool)->void:
                 "G13 V64 · comparar unión de torreta anterior")
 
 func _g13_v64_show_edges(enabled:bool)->void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         return
     if not bool(model_root.get_meta(G13EdgesV64.FLAG,false)):
         if status_label!=null:
@@ -5816,7 +5883,7 @@ func _g13_v64_show_edges(enabled:bool)->void:
                 "G13 V63 · comparación antes del remate de bordes")
 
 func _g13_v63_show_faction(enabled:bool)->void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         return
     if not bool(model_root.get_meta(G13FactionV63.FLAG,false)):
         if status_label!=null:
@@ -5830,7 +5897,7 @@ func _g13_v63_show_faction(enabled:bool)->void:
                 "G13 V59 · comparación con identificación de facción anterior")
 
 func _g13_v62_show_glass(enabled:bool)->void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         return
     if not bool(model_root.get_meta(G13GlassV62.FLAG,false)):
         if status_label!=null:
@@ -5844,7 +5911,7 @@ func _g13_v62_show_glass(enabled:bool)->void:
                 "G13 V59 · comparación con reflejo de cristal anterior")
 
 func _g13_v61_show_finish(enabled: bool) -> void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         return
     if not bool(model_root.get_meta(G13WheelArmorV61.FLAG,false)):
         if status_label!=null:
@@ -5864,7 +5931,7 @@ func _g13_v61_show_finish(enabled: bool) -> void:
                 "G13 V60 · comparación con discos macizos anteriores")
 
 func _g13_v60_show_finish(enabled: bool) -> void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         return
     if not bool(model_root.get_meta(G13TreadV60.FLAG,false)):
         if status_label!=null:
@@ -5878,7 +5945,7 @@ func _g13_v60_show_finish(enabled: bool) -> void:
                 "G13 V59 · comparación con los tacos agrupados anteriores")
 
 func _g13_v59_show_finish(enabled: bool) -> void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         return
     if not bool(model_root.get_meta(G13PremiumV59.FLAG,false)):
         if status_label!=null:
@@ -5921,7 +5988,7 @@ func _g13_v59_show_finish(enabled: bool) -> void:
                 "G13 V58 · comparación de malla y acabados anteriores")
 
 func _g13_v58_show_finish(enabled: bool) -> void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         return
     if not bool(model_root.get_meta(G13IsoV58.FLAG,false)):
         if status_label!=null:
@@ -5935,7 +6002,7 @@ func _g13_v58_show_finish(enabled: bool) -> void:
                 "G13 V57 · materiales mecánicos originales para comparar")
 
 func _g13_v57_show_finish(enabled: bool) -> void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         return
     if not bool(model_root.get_meta(G13VisibleV57.FLAG,false)):
         if status_label!=null:
@@ -5949,7 +6016,7 @@ func _g13_v57_show_finish(enabled: bool) -> void:
                 "G13 V56 · comparación con los soportes exteriores ocultos")
 
 func _g13_v56_show_finish(enabled: bool) -> void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         return
     if not bool(model_root.get_meta(G13JointV56.FLAG,false)):
         if status_label!=null:
@@ -5963,7 +6030,7 @@ func _g13_v56_show_finish(enabled: bool) -> void:
                 "G13 V55 · comparación con articulaciones mecánicas anteriores")
 
 func _g13_v55_show_finish(enabled: bool) -> void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         return
     if not bool(model_root.get_meta(G13MicroV55.FLAG,false)):
         if status_label!=null:
@@ -5977,7 +6044,7 @@ func _g13_v55_show_finish(enabled: bool) -> void:
                 "G13 V54 · materiales anteriores y juntas ocultas")
 
 func _g13_v54_show_finish(enabled: bool) -> void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         return
     if not bool(model_root.get_meta(G13RubberV54.FLAG,false)):
         if status_label!=null:
@@ -5991,7 +6058,7 @@ func _g13_v54_show_finish(enabled: bool) -> void:
                 "G13 V53 · ruedas anteriores, misma cámara y animación")
 
 func _g13_v53_show_finish(enabled: bool) -> void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         return
     # Prevent the older V53 button from leaving the V55 panel finish
     # painted over its own historical V47/V52 reference materials.
@@ -6240,14 +6307,14 @@ func _install_g13_controls() -> void:
     g13_controls.visible=false
 
 func _g13_show_tactical_lod(art_level:int)->void:
-    if _role!="aa_mobile" or art_level not in [8,13]:
+    if _role not in ["aa_mobile","mobile_aa"] or art_level not in [8,13]:
         return
     _g13_preview_lod=art_level
     _g13_v25_show_original=false
     _g13_v26_show_previous=false
     _g13_v27_show_previous=false
     _g13_v28_show_previous=false
-    _display_role("aa_mobile")
+    _display_role(_role)
     if status_label!=null:
         status_label.text=(
             "G13 V61 LOD8: rines abiertos optimizados; banda V60 intacta. "
@@ -6256,7 +6323,7 @@ func _g13_show_tactical_lod(art_level:int)->void:
             "G13 V61 LOD13: radios abiertos, PBR real y caucho V60 intacto.")
 
 func _g13_v25_compare(show_v1:bool)->void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         return
     # The original LOD8 comparison removes BOTH V25 paint/barrel tweaks
     # and V26 faceted shapes while keeping camera, faction and pose fixed.
@@ -6288,7 +6355,7 @@ func _g13_v25_compare(show_v1:bool)->void:
         status_label.text="Selecciona primero vista táctica LOD8."
 
 func _g13_v26_compare(show_v25:bool)->void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         return
     # Always compare two complete LOD8 stages with original paint,
     # camera, faction, radar and gun pose held constant.
@@ -6308,7 +6375,7 @@ func _g13_v26_compare(show_v25:bool)->void:
         status_label.text="Selecciona antes el G13 táctico LOD8."
 
 func _g13_v27_compare(show_v26:bool)->void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         return
     # Physical same-camera comparison of full V26 vs V27, retaining the
     # unchanged original twin gun rig, faction and all existing poses.
@@ -6329,7 +6396,7 @@ func _g13_v27_compare(show_v26:bool)->void:
         status_label.text="Selecciona primero el G13 táctico LOD8."
 
 func _g13_v28_compare(show_v27:bool)->void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         return
     var guns:bool=G13TacticalV25.show_v1_reference(model_root,false)
     var armor:bool=G13ArmorV26.show_v25_reference(model_root,false)
@@ -6348,7 +6415,7 @@ func _g13_v28_compare(show_v27:bool)->void:
         status_label.text="Selecciona primero el G13 táctico LOD8."
 
 func _g13_v41_view(yaw:float, tilt:float=0.0)->void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         return
     _yaw=yaw
     model_root.rotation_degrees=Vector3(tilt,yaw,0.0)
@@ -6357,7 +6424,7 @@ func _g13_v41_view(yaw:float, tilt:float=0.0)->void:
         status_label.text="G13 V43: vista %.0f° / inclinación %.0f°; inspección manual." % [yaw,tilt]
 
 func _g13_v52_compare(show_v52:bool)->void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         if status_label!=null:
             status_label.text="G13 V52: selecciona primero el vehículo antiaéreo."
         return
@@ -6370,7 +6437,7 @@ func _g13_v52_compare(show_v52:bool)->void:
             if ok else "G13 V52: esta versión no está disponible.")
 
 func _g13_v51_compare(show_v51:bool)->void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         if status_label!=null:
             status_label.text="G13 V51: selecciona primero la unidad antiaérea."
         return
@@ -6383,7 +6450,7 @@ func _g13_v51_compare(show_v51:bool)->void:
             if ok else "G13 V51: acabado no disponible en esta vista.")
 
 func _g13_v50_compare(show_v50:bool)->void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         if status_label!=null:
             status_label.text="G13 V50: selecciona primero el vehículo antiaéreo."
         return
@@ -6396,7 +6463,7 @@ func _g13_v50_compare(show_v50:bool)->void:
             if ok else "G13 V50: acabado no disponible en este modelo.")
 
 func _g13_v49_compare(show_v49:bool)->void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         if status_label!=null:
             status_label.text="G13 V49: selecciona primero la unidad antiaérea."
         return
@@ -6409,7 +6476,7 @@ func _g13_v49_compare(show_v49:bool)->void:
             if ok else "G13 V49: perfiles no disponibles en esta vista.")
 
 func _g13_v48_compare(show_v48:bool)->void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         if status_label!=null:
             status_label.text="G13 V48: selecciona primero el antiaéreo."
         return
@@ -6422,7 +6489,7 @@ func _g13_v48_compare(show_v48:bool)->void:
             if ok else "G13 V48: esta reforma no se encuentra disponible.")
 
 func _g13_v47_compare(show_v47:bool)->void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         if status_label!=null:
             status_label.text="G13 V47: selecciona primero el antiaéreo."
         return
@@ -6435,7 +6502,7 @@ func _g13_v47_compare(show_v47:bool)->void:
             if ok else "G13 V47: no hay materiales disponibles en esta vista.")
 
 func _g13_v46_compare(show_v46:bool)->void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         if status_label!=null:
             status_label.text="G13 V46: selecciona primero el antiaéreo."
         return
@@ -6448,7 +6515,7 @@ func _g13_v46_compare(show_v46:bool)->void:
             if ok else "G13 V46: piezas no disponibles en esta vista.")
 
 func _g13_v45_compare(show_v45:bool)->void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         if status_label!=null:
             status_label.text="G13 V45: selecciona primero el antiaéreo."
         return
@@ -6461,7 +6528,7 @@ func _g13_v45_compare(show_v45:bool)->void:
             if changed else "G13 V45: piezas no disponibles en esta vista.")
 
 func _g13_v44_compare(show_v44:bool)->void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         if status_label!=null:
             status_label.text="G13 V44: selecciona primero la unidad antiaérea."
         return
@@ -6475,7 +6542,7 @@ func _g13_v44_compare(show_v44:bool)->void:
             "G13 V44: acabado no disponible en este modelo.")
 
 func _g13_v42_compare(show_v42:bool)->void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         if status_label!=null:
             status_label.text="G13 V42: selecciona primero el vehículo antiaéreo."
         return
@@ -6488,7 +6555,7 @@ func _g13_v42_compare(show_v42:bool)->void:
             if ok else "G13 V42: esta revisión no está disponible.")
 
 func _g13_v41_compare(show_v41:bool)->void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         if status_label!=null:
             status_label.text="G13 V41: selecciona primero la unidad antiaérea."
         return
@@ -6501,7 +6568,7 @@ func _g13_v41_compare(show_v41:bool)->void:
             if ok else "G13 V41: esta revisión no está disponible.")
 
 func _g13_v40_compare(show_v40:bool)->void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         if status_label!=null:
             status_label.text="G13 V40: selecciona primero el vehículo antiaéreo."
         return
@@ -6514,7 +6581,7 @@ func _g13_v40_compare(show_v40:bool)->void:
             if ok else "G13 V40: acabado no disponible en esta vista.")
 
 func _g13_v39_compare(show_v39:bool)->void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         if status_label!=null:
             status_label.text="G13 V39: selecciona primero la unidad antiaérea."
         return
@@ -6527,7 +6594,7 @@ func _g13_v39_compare(show_v39:bool)->void:
             if ok else "G13 V39: acabados no disponibles en esta vista.")
 
 func _g13_v38_compare(show_v38:bool)->void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         if status_label!=null:
             status_label.text="G13 V38: selecciona primero la unidad antiaérea."
         return
@@ -6540,7 +6607,7 @@ func _g13_v38_compare(show_v38:bool)->void:
             if ok else "G13 V38: detalles no disponibles en esta vista.")
 
 func _g13_v37_compare(show_v37:bool)->void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         if status_label!=null:
             status_label.text="G13 V37: selecciona primero la unidad antiaérea."
         return
@@ -6553,7 +6620,7 @@ func _g13_v37_compare(show_v37:bool)->void:
             if ok else "G13 V37: detalles no disponibles en esta vista.")
 
 func _g13_v36_compare(show_v36:bool)->void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         if status_label!=null:
             status_label.text="G13 V36: selecciona primero la unidad antiaérea."
         return
@@ -6566,7 +6633,7 @@ func _g13_v36_compare(show_v36:bool)->void:
             if ok else "G13 V36: detalles no disponibles en esta vista.")
 
 func _g13_v35_compare(show_v35:bool)->void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         if status_label!=null:
             status_label.text="G13 V35: selecciona primero el modelo antiaéreo."
         return
@@ -6579,7 +6646,7 @@ func _g13_v35_compare(show_v35:bool)->void:
             if ok else "G13 V35: detalles no disponibles en este modelo.")
 
 func _g13_v34_compare(show_v34:bool)->void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         if status_label!=null:
             status_label.text="G13 V34: selecciona primero el antiaéreo G13."
         return
@@ -6592,7 +6659,7 @@ func _g13_v34_compare(show_v34:bool)->void:
             if ok else "G13 V34: acabado no disponible en esta vista.")
 
 func _g13_v33_compare(show_v33:bool)->void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         if status_label!=null:
             status_label.text="Selecciona primero la unidad antiaérea G13."
         return
@@ -6605,7 +6672,7 @@ func _g13_v33_compare(show_v33:bool)->void:
             if ok else "G13 V33: selecciona un modelo con acabado V33.")
 
 func _g13_v32_compare(show_v32:bool)->void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         status_label.text="G13 V32: selecciona la unidad G13."
         return
     var ok:bool=G13FinishV32.show_finish(model_root,show_v32)
@@ -6616,7 +6683,7 @@ func _g13_v32_compare(show_v32:bool)->void:
         if ok else "G13 V32: cambios no disponibles en este nivel de detalle.")
 
 func _g13_v31_compare(show_v31:bool)->void:
-    if _role!="aa_mobile" or model_root==null or _g13_preview_lod!=8:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null or _g13_preview_lod!=8:
         status_label.text="G13 V31: abre primero el modelo táctico LOD8."
         return
     var ok:bool=G13GunMountV31.set_detail_visible(model_root,show_v31)
@@ -6627,7 +6694,7 @@ func _g13_v31_compare(show_v31:bool)->void:
         if ok else "G13 V31: las piezas articuladas no están disponibles.")
 
 func _g13_v29_fold(folded:bool)->void:
-    if _role!="aa_mobile" or model_root==null or (
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null or (
             _g13_preview_lod!=8):
         status_label.text="G13 V29: selecciona primero la vista táctico LOD8."
         return
@@ -6641,7 +6708,7 @@ func _g13_v29_fold(folded:bool)->void:
         if ok else "G13 V29: activa antes la versión táctica LOD8.")
 
 func _g13_v29_rear_attack(kind:String)->void:
-    if _role!="aa_mobile" or model_root==null or (
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null or (
             _g13_preview_lod!=8) or (
             kind not in ["attack_ground","attack_air"]):
         status_label.text="Selecciona G13 en la vista táctica LOD8."
@@ -6649,7 +6716,7 @@ func _g13_v29_rear_attack(kind:String)->void:
     _g13_retire_tween()
     var art:Node3D=model_root
     P06Models.restore_model_pose("aa_mobile",art)
-    _sfx_preview_begin(_role,kind,1.72)
+    _sfx_preview_begin("aa_mobile",kind,1.72)
     _g13_v29_rear_tick(0.02,art,kind)
     _g13_v4_tween=art.create_tween()
     _g13_v4_tween.tween_method(
@@ -6665,11 +6732,11 @@ func _g13_v29_rear_attack(kind:String)->void:
 func _g13_v29_rear_tick(progress:float,art:Node3D,kind:String)->void:
     if is_instance_valid(art):
         P06Models.pose_model("aa_mobile",art,kind,progress,Vector2i(0,1))
-        if art==model_root and _role=="aa_mobile":
+        if art==model_root and _role in ["aa_mobile","mobile_aa"]:
             _sfx_preview_tick(progress)
 
 func _g13_v23_show_lights(show_v22:bool) -> void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         return
     # A V22/V23 reference must also hide the *newer* V24 intake,
     # otherwise this is no longer an honest same-model comparison.
@@ -6687,7 +6754,7 @@ func _g13_v23_show_lights(show_v22:bool) -> void:
         "G13: selecciona vista detalle LOD13 para comparar.")
 
 func _g13_v24_show_intake()->void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         return
     var lights:bool=preload(
         "res://scripts/ui/G13FrontLightingV23.gd").compare_v22(
@@ -6701,7 +6768,7 @@ func _g13_v24_show_intake()->void:
         "G13 V24: inspección disponible solo en detalle LOD13.")
 
 func _g13_lod_status() -> void:
-    if _role!="aa_mobile":
+    if _role not in ["aa_mobile","mobile_aa"]:
         return
     var mobile:bool=OS.get_name()=="Android"
     var detail:int=P06Models.recommend_g13_art_level(4.0,1,
@@ -6714,7 +6781,7 @@ func _g13_lod_status() -> void:
         + "Este G13 todavía es arte de estudio, no unidad de batalla.")
 
 func _g13_start_android_test() -> void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         return
     if OS.get_name()!="Android":
         status_label.text=(
@@ -6741,7 +6808,7 @@ func _g13_device_test_finished(file_path:String,stats:Dictionary)->void:
     g13_android_probe=null
 
 func _g13_attack_v4(kind: String) -> void:
-    if _role!="aa_mobile" or model_root==null or (
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null or (
             kind not in ["attack_ground","attack_air"]):
         return
     _g13_retire_tween()
@@ -6750,7 +6817,7 @@ func _g13_attack_v4(kind: String) -> void:
     # Apply the first firing pose immediately. Under llvmpipe/WebGL load,
     # the first Tween tick can arrive late and briefly show the idle 12°
     # cannon instead of the requested low 7°/high 42° firing elevation.
-    _sfx_preview_begin(_role,kind,1.60)
+    _sfx_preview_begin("aa_mobile",kind,1.60)
     _g13_v4_tick(0.01,art,kind)
     _g13_v4_tween=art.create_tween()
     _g13_v4_tween.tween_method(
@@ -6765,17 +6832,17 @@ func _g13_attack_v4(kind: String) -> void:
 func _g13_v4_tick(progress: float,art: Node3D,kind: String) -> void:
     if is_instance_valid(art):
         P06Models.pose_model("aa_mobile",art,kind,progress)
-        if art==model_root and _role=="aa_mobile":
+        if art==model_root and _role in ["aa_mobile","mobile_aa"]:
             _sfx_preview_tick(progress)
 
 func _g13_v4_done(art: Node3D) -> void:
     if is_instance_valid(art):
-        if art==model_root and _role=="aa_mobile":
+        if art==model_root and _role in ["aa_mobile","mobile_aa"]:
             _sfx_preview_tick(1.0)
         P06Models.restore_model_pose("aa_mobile",art)
 
 func _g13_demo_v1(kind: String,progress: float) -> void:
-    if _role!="aa_mobile" or model_root==null or (
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null or (
             not P06Models.supports("aa_mobile")):
         return
     _g13_retire_tween()
@@ -7301,6 +7368,7 @@ func _show_p06_fleet(count: int) -> void:
     _update_details()
 
 func _reset_camera() -> void:
+    _guard_integral_view_release()
     if _role=="loitering":
         _yaw=A03_DEFAULT_YAW
         _zoom=1.0
@@ -7318,7 +7386,16 @@ func _reset_camera() -> void:
     _update_camera()
 
 func _update_camera() -> void:
+    if _guard_integral_view_owned:
+        if _guard_integral_view_active():
+            _guard_integral_view_fit()
+            return
+        _guard_integral_view_release()
+    if _native_naval_camera_owned:
+        _native_naval_fit()
+        return
     super._update_camera()
+    if _legacy_naval_active():_native_naval_fit_water()
     if _role=="loitering" and is_instance_valid(camera) and is_instance_valid(preview):
         var aspect_a03:float=float(preview.size.x)/maxf(1.0,float(preview.size.y))
         var height_a03:float=maxf(3.9,4.3/maxf(0.1,aspect_a03))
@@ -7497,9 +7574,9 @@ func _sync_p06_controls() -> void:
         for i in range(TankDamage.STAGES.size()):
             damage_picker.set_item_text(i,str(TankDamage.STAGES[i]))
     if g13_controls!=null:
-        g13_controls.visible=_role=="aa_mobile" and (
+        g13_controls.visible=_role in ["aa_mobile","mobile_aa"] and (
             category_picker==null or category_picker.selected==0)
-    if _role=="aa_mobile" and damage_picker!=null:
+    if _role in ["aa_mobile","mobile_aa"] and damage_picker!=null:
         damage_picker.visible=false
         faction_picker.visible=true
     if _role=="loitering" and damage_picker!=null and A03PreviewArt.has_model(model_root):
@@ -7543,6 +7620,9 @@ func _stage_p06() -> int:
         "tarvoka_apc_v3_damage_stage",0)),0,4)
 
 func _display_role(role: String) -> void:
+    _guard_integral_view_release()
+    _legacy_naval_stop()
+    _native_naval_leave()
     _sfx_preview_cancel()
     if _role=="apc" and is_instance_valid(model_root):
         P06Audio.stop(model_root)
@@ -7673,6 +7753,10 @@ func _display_role(role: String) -> void:
         _g13_v53_set_reflections(false)
     if role=="transport_heli":_a06_acquire_camera()
     super._display_role(role)
+    if _legacy_naval_enabled() and role in ["patrol","destroyer"]:
+        _legacy_naval_phase=0.0
+        _legacy_naval_lod=13
+        _legacy_naval_rebuild(_faction,13,0,0.0)
     if role=="loitering":
         _yaw=A03_DEFAULT_YAW
         _a03_rebuild(_a03_lod)
@@ -7886,7 +7970,7 @@ func _display_role(role: String) -> void:
         else:
             push_error("TARVOKA P06 V25 sealed tire casings were not built; do not label it final")
         _update_camera()
-    if role=="aa_mobile" and model_root!=null:
+    if role in ["aa_mobile","mobile_aa"] and model_root!=null:
         # Studio only: the new G13 role is a visual-only prototype;
         # keep complete 3D detailing out of the battle renderer.
         preview.remove_child(model_root)
@@ -7927,7 +8011,7 @@ func _display_role(role: String) -> void:
         _apply_hq_lighting(_hq_light_preset)
         if role=="mlrs":
             _apply_g11_light_v23()
-    if role=="aa_mobile" and model_root!=null:
+    if role in ["aa_mobile","mobile_aa"] and model_root!=null:
         _g13_v53_set_reflections(true)
     if retain_night_v143 and role=="attack_heli":
         _heli_set_night_v143(true)
@@ -7938,6 +8022,9 @@ func _display_role(role: String) -> void:
     _fighter_queue_web_report()
 
 func _switch_category(index: int) -> void:
+    _guard_integral_view_release()
+    _legacy_naval_stop()
+    _native_naval_leave()
     _sfx_preview_cancel()
     if is_instance_valid(_studio_sfx_readout):
         _studio_sfx_readout.text="SFX · sin reproducción del banco"
@@ -8008,6 +8095,10 @@ func _switch_category(index: int) -> void:
     _fighter_queue_web_report()
 
 func _on_faction(index: int) -> void:
+    if _legacy_naval_active():
+        if index>=0 and index<Factions.FACTIONS.size():
+            _legacy_naval_rebuild(index,_legacy_naval_lod,_legacy_naval_stage(),_legacy_naval_phase)
+        return
     if _role=="loitering":
         if _a03_control.repaint(index):
             _faction=index
@@ -8190,13 +8281,16 @@ func _on_damage(index: int) -> void:
     _set_damage(index)
 
 func _set_damage(stage: int) -> void:
+    if _legacy_naval_active():
+        _legacy_naval_set_stage(stage)
+        return
     _sfx_preview_cancel()
     if InfantryV1.supports(_role):
         _infantry_retire_tween()
         _engineer_v6_retire_tween()
     elif _role=="uav_recon":
         _a01_retire_tween()
-    elif _role=="aa_mobile":
+    elif _role in ["aa_mobile","mobile_aa"]:
         _g13_retire_tween()
     elif _role=="ew_mobile":
         _g15_retire_tween()
@@ -8728,6 +8822,9 @@ func _play(kind: String) -> void:
         P06Audio.play(model_root)
 
 func _stop_animation() -> void:
+    if _legacy_naval_active():
+        _legacy_naval_stop()
+        return
     if _role=="loitering":
         _sfx_preview_cancel()
         _animation=""
@@ -8773,6 +8870,10 @@ func _stop_animation() -> void:
 
 func _process(delta: float) -> void:
     super._process(delta)
+    if _legacy_naval_active() and is_finite(delta) and delta>0.0:
+        _legacy_naval_ambient=fposmod(_legacy_naval_ambient+delta*0.65,1.0)
+        if _role=="patrol":P06Models.animate_patrol_damage(model_root,_legacy_naval_ambient)
+        else:P06Models.animate_destroyer_damage(model_root,_legacy_naval_ambient)
     if _role=="loitering" and A03PreviewArt.has_model(model_root):
         if not model_root.is_visible_in_tree() and _studio_sfx_epoch>=0:
             _sfx_preview_cancel()
@@ -8934,6 +9035,14 @@ func _process(delta: float) -> void:
         _update_details()
 
 func _update_details() -> void:
+    if _legacy_naval_active() and detail_label!=null and status_label!=null:
+        detail_label.text="%s · V%s · LOD%d · D%d/4"%[_legacy_naval_label(),str(model_root.get_meta("patrol_art_revision" if _role=="patrol" else "destroyer_art_revision","?")),_legacy_naval_lod,_legacy_naval_stage()]
+        status_label.text="Inspección naval · acciones exclusivamente visuales"
+        return
+    if _native_naval_camera_owned and is_instance_valid(model_root):
+        detail_label.text="%s · LOD%d · %d mallas"%[_native_naval_caption(_role,model_root),int(model_root.get_meta("native_naval_lod",13)),P06Models.inspect_meshes(model_root)]
+        status_label.text="Inspección naval · acciones y daños exclusivamente visuales"
+        return
     if _role=="loitering" and A03PreviewArt.has_model(model_root) and detail_label!=null and status_label!=null:
         var state_a03:Dictionary=_a03_control.snapshot()
         _a03_sync_action_buttons()
@@ -9064,7 +9173,7 @@ func _update_details() -> void:
         var damage_text: String=""
         if HeliV13.has_model(model_root):
             damage_text=" · daño: %s" % HeliV13.STAGE_LABELS[HeliV13.stage(model_root)]
-        detail_label.text="Helicóptero A01 · %s · %d mallas nativas · rotor y armas 3D%s" % [
+        detail_label.text="Helicóptero A05 · %s · %d mallas nativas · rotor y armas 3D%s" % [
             current_stage,P06Models.inspect_meshes(model_root),damage_text]
         status_label.text="%s · escultura %s cargada%s" % [
             str(Factions.FACTIONS[_faction]["name"]),current_stage,damage_text]
@@ -10776,3 +10885,399 @@ func _a03_sync_action_buttons()->void:
         button.disabled=blocked
         button.text=str(names[3] if paused and current==names[0] else (names[2] if playing and current==names[0] else names[1]))
         button.tooltip_text="Restaura D0 para volver a reproducir esta acción" if blocked else str(button.text)+" · Pulsa para reproducir, pausar o continuar"
+
+
+# Optional camera-only inspection of the recovered physical LOD8. No
+# automatic LOD13 replacement, no resource mutation and no second camera.
+var _guard_integral_view_owned:bool=false
+var _guard_integral_view_mode:String=""
+var _guard_integral_saved_transform:Transform3D
+var _guard_integral_saved_projection:int
+var _guard_integral_saved_size:float
+var _guard_integral_saved_zoom:float
+var _guard_integral_saved_focus:bool
+
+func _guard_integral_view_active()->bool:
+    return _role=="line" and is_instance_valid(model_root) and model_root.has_meta(GuardIntegralRecovery.FLAG) and category_picker!=null and category_picker.selected==0 and infantry_review_lod==8
+
+func _guard_integral_view_set(mode:String)->void:
+    if not _guard_integral_view_active() or mode not in ["body","head"] or not is_instance_valid(camera):
+        return
+    if infantry_360_tween!=null and infantry_360_tween.is_valid():
+        infantry_360_tween.kill()
+        infantry_360_tween=null
+    if not _guard_integral_view_owned:
+        _guard_integral_saved_transform=camera.global_transform
+        _guard_integral_saved_projection=camera.projection
+        _guard_integral_saved_size=camera.size
+        _guard_integral_saved_zoom=_zoom
+        _guard_integral_saved_focus=_infantry_helmet_focus
+        _guard_integral_view_owned=true
+    if mode!=_guard_integral_view_mode:_zoom=1.0
+    _guard_integral_view_mode=mode
+    _infantry_helmet_focus=mode=="head"
+    _guard_integral_view_fit()
+    status_label.text="Guardia · inspección de casco sin cambiar LOD8" if mode=="head" else "Guardia · acabado integral encuadrado"
+
+func _guard_integral_view_fit()->void:
+    if not _guard_integral_view_active() or not is_instance_valid(camera) or not is_instance_valid(preview) or preview.size.x<=0 or preview.size.y<=0:
+        return
+    var head:Node3D=model_root.find_child("CabezaRig",true,false) as Node3D
+    var close:bool=_guard_integral_view_mode=="head" and is_instance_valid(head)
+    var target:Vector3=head.global_position if close else model_root.to_global(Vector3(0,1.10,0))
+    var offset:Vector3=Vector3(0,0.10,6.3) if close else Vector3(5.3,3.0,6.3)
+    camera.projection=Camera3D.PROJECTION_ORTHOGONAL
+    camera.global_position=target+offset
+    camera.look_at(target,Vector3.UP)
+    var bounds:Rect2=_medic_projected_bounds(true)
+    if not bounds.has_area():return
+    var center:Vector2=bounds.get_center()
+    camera.global_position+=camera.global_transform.basis.x*center.x+camera.global_transform.basis.y*center.y
+    var aspect:float=maxf(0.15,float(preview.size.x)/float(preview.size.y))
+    var height:float=maxf(bounds.size.y/0.80,bounds.size.x/(0.84*aspect))
+    camera.size=height*(aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else 1.0)/maxf(0.35,_zoom)
+
+func _guard_integral_view_release()->void:
+    if not _guard_integral_view_owned:return
+    _guard_integral_view_owned=false
+    _guard_integral_view_mode=""
+    if is_instance_valid(camera):
+        camera.global_transform=_guard_integral_saved_transform
+        camera.projection=_guard_integral_saved_projection
+        camera.size=_guard_integral_saved_size
+    _zoom=_guard_integral_saved_zoom
+    _infantry_helmet_focus=_guard_integral_saved_focus
+
+
+# Native standalone Studio only. The published Camp/Weather host already
+# owns these four selectors: do not append duplicates or change tactical roles.
+const NATIVE_NAVAL_ENTRIES: Dictionary = {
+    "m03_corvette":["M03 · Corbeta","M03CorvetteV1","M03StudioControlsV1","M03StudioFrameV1","m03"],
+    "m04_frigate":["M04 · Fragata","M04FrigateV1","M04StudioControlsV1","M04StudioFrameV1","m04"],
+    "m07_landing":["M07 · Buque de desembarco","M07InspectionFinishV16","M07StudioControlsV1","M07StudioFrameV16","m07"],
+    "m08_usv":["M08 · Dron naval","M08SurfaceDroneV1","M08StudioControlsV1","M08StudioFrameV1","m08"]
+}
+var _native_naval_indices:Dictionary={}
+var _native_naval_panels:Dictionary={}
+var _native_naval_water:MeshInstance3D
+var _native_naval_camera_owned:bool=false
+var _native_naval_saved_camera:Transform3D
+var _native_naval_saved_projection:int
+var _native_naval_saved_size:float
+var _native_naval_points:PackedVector3Array
+
+func _native_naval_install()->void:
+    if OS.has_feature("web") or get_script().resource_path!="res://scripts/ui/BastionStudioAdapter.gd":
+        return
+    if role_picker==null or studio_quick_panel==null or preview==null:
+        return
+    for role in NATIVE_NAVAL_ENTRIES:
+        var spec:Array=NATIVE_NAVAL_ENTRIES[role]
+        var panel_script:Variant=load("res://scripts/ui/%s.gd"%spec[2])
+        if panel_script==null:
+            push_error("Native naval controls missing: "+str(role))
+            continue
+        var panel:Control=panel_script.new()
+        panel.hide()
+        studio_quick_panel.add_child(panel)
+        panel.connect("rebuild_requested",Callable(self,"_native_naval_rebuild_requested").bind(str(role)))
+        _native_naval_panels[role]=panel
+        var index:int=role_picker.item_count
+        role_picker.add_item(str(spec[0]))
+        role_picker.set_item_metadata(index,role)
+        _native_naval_indices[index]=role
+    _native_naval_water=MeshInstance3D.new()
+    _native_naval_water.name="NativeNavalWater"
+    var plane:=PlaneMesh.new()
+    plane.size=Vector2(20,20)
+    _native_naval_water.mesh=plane
+    var material:=StandardMaterial3D.new()
+    material.albedo_color=Color("#315D72")
+    material.roughness=0.68
+    _native_naval_water.material_override=material
+    _native_naval_water.position.y=0.035
+    _native_naval_water.hide()
+    preview.add_child(_native_naval_water)
+    preview.size_changed.connect(_native_naval_fit)
+
+func _on_role(index:int)->void:
+    if _native_naval_indices.has(index):
+        _native_naval_open(str(_native_naval_indices[index]),index)
+        return
+    super._on_role(index)
+
+func _native_naval_open(role:String,index:int)->void:
+    if category_picker.selected!=0 or not _native_naval_panels.has(role):
+        return
+    _display_role("line")
+    _native_naval_saved_camera=camera.global_transform
+    _native_naval_saved_projection=camera.projection
+    _native_naval_saved_size=camera.size
+    _native_naval_camera_owned=true
+    _role=role
+    var panel:Control=_native_naval_panels[role]
+    panel.call("select_damage",0)
+    var fp:OptionButton=panel.get("faction_picker")
+    var lp:OptionButton=panel.get("lod_picker")
+    if not _native_naval_rebuild(role,fp.selected-1,[6,8,13][lp.selected]):
+        _display_role("line")
+        role_picker.select(P06Models.ROLES.find("line"))
+        return
+    role_picker.select(index)
+    _refresh_unified_studio_navigation()
+
+func _native_naval_revision_ok(role:String,model:Node3D,lod:int)->bool:
+    if not is_instance_valid(model):
+        return false
+    var prefix:String=NATIVE_NAVAL_ENTRIES[role][4]
+    if int(model.get_meta(prefix+"_lod",-1))!=lod:
+        return false
+    var revision:String=str(model.get_meta(prefix+"_art_revision",""))
+    match role:
+        "m03_corvette":return revision=="1.39"
+        "m04_frigate":return revision==("1.3" if lod==13 else "1.2")
+        "m07_landing":
+            return revision=="1.5" and (lod!=13 or (model.get_meta("m07_uv_finish_candidate","")=="1.6" and model.get_meta("m07_damage_finish_candidate","")=="1.6" and model.get_meta("m07_mechanism_finish_candidate","")=="1.6"))
+        "m08_usv":return revision==("1.7" if lod==13 else "1.3")
+    return false
+
+func _native_naval_caption(role:String,model:Node3D)->String:
+    var spec:Array=NATIVE_NAVAL_ENTRIES[role]
+    var revision:String=str(model.get_meta(str(spec[4])+"_art_revision","?"))
+    if role=="m07_landing" and model.get_meta("m07_uv_finish_candidate","")=="1.6":
+        revision="1.6 inspección (base 1.5)"
+    return "%s · V%s"%[spec[0],revision]
+
+func _native_naval_rebuild_requested(faction:int,lod:int,role:String)->void:
+    if not _native_naval_camera_owned or _role!=role:
+        return
+    if not _native_naval_rebuild(role,faction,lod) and is_instance_valid(model_root):
+        var panel:Control=_native_naval_panels[role]
+        var fp:OptionButton=panel.get("faction_picker")
+        var lp:OptionButton=panel.get("lod_picker")
+        fp.select(int(model_root.get_meta("native_naval_faction",-1))+1)
+        lp.select([6,8,13].find(int(model_root.get_meta("native_naval_lod",13))))
+        status_label.text="No se pudo reconstruir la variante; se conserva la anterior."
+
+func _native_naval_rebuild(role:String,faction:int,lod:int)->bool:
+    if faction< -1 or faction>=Factions.FACTIONS.size() or lod not in [6,8,13]:
+        return false
+    var spec:Array=NATIVE_NAVAL_ENTRIES[role]
+    var factory:Variant=load("res://scripts/ui/%s.gd"%spec[1])
+    var frame:Variant=load("res://scripts/ui/%s.gd"%spec[3])
+    if factory==null or frame==null:
+        return false
+    var candidate:Node3D=factory.build(faction,lod,true) if role=="m03_corvette" else factory.build(faction,lod)
+    if not _native_naval_revision_ok(role,candidate,lod):
+        if is_instance_valid(candidate):candidate.free()
+        return false
+    candidate.set_meta("native_naval_lod",lod)
+    candidate.set_meta("native_naval_faction",faction)
+    preview.add_child(candidate)
+    candidate.rotation_degrees.y=_yaw
+    var original:Transform3D=camera.global_transform
+    var projection:int=camera.projection
+    var camera_size:float=camera.size
+    var aligned:bool=true
+    if role=="m08_usv":
+        aligned=frame.align_wake_to_water(candidate,candidate.to_local(_native_naval_water.global_position).y)
+    var points:PackedVector3Array=frame.capture_new_model(candidate)
+    var fitted:bool=aligned and not points.is_empty() and frame.fit(camera,candidate,preview,points,_zoom)
+    var panel:Control=_native_naval_panels[role]
+    var attached:bool=false
+    if fitted:
+        attached=bool(panel.call("attach_model",candidate,faction)) if role in ["m04_frigate","m08_usv"] else bool(panel.call("attach_model",candidate))
+    if not attached:
+        candidate.free()
+        camera.global_transform=original
+        camera.projection=projection
+        camera.size=camera_size
+        return false
+    if is_instance_valid(model_root):
+        preview.remove_child(model_root)
+        model_root.queue_free()
+    model_root=candidate
+    _native_naval_points=points
+    _update_details()
+    _native_naval_sync()
+    return true
+
+func _native_naval_fit()->void:
+    if not _native_naval_camera_owned or not is_instance_valid(model_root) or _native_naval_points.is_empty():
+        if _legacy_naval_active():_native_naval_fit_water()
+        return
+    var spec:Array=NATIVE_NAVAL_ENTRIES[_role]
+    var frame:Variant=load("res://scripts/ui/%s.gd"%spec[3])
+    if frame!=null:
+        frame.fit(camera,model_root,preview,_native_naval_points,_zoom)
+    _native_naval_fit_water()
+
+# The original 20m inspection plane can expose an edge in tall viewports.
+# Fit its extent to actual orthographic corner rays, not guessed screen size.
+# Only the shared preview water scales: never the ship, materials or battle.
+func _native_naval_fit_water()->void:
+    if not is_instance_valid(_native_naval_water) or not is_instance_valid(camera) or not is_instance_valid(preview) or preview.size.x<=0 or preview.size.y<=0:
+        return
+    var half_extent:Vector2=Vector2(10,10)
+    var dimensions:Vector2=Vector2(preview.size)
+    var sea_y:float=_native_naval_water.global_position.y
+    for point in [Vector2.ZERO,Vector2(dimensions.x,0),dimensions,Vector2(0,dimensions.y)]:
+        var origin:Vector3=camera.project_ray_origin(point)
+        var direction:Vector3=camera.project_ray_normal(point)
+        if absf(direction.y)<0.00001:continue
+        var distance:float=(sea_y-origin.y)/direction.y
+        if distance<0.0 or not is_finite(distance):continue
+        var hit:Vector3=origin+direction*distance-_native_naval_water.global_position
+        half_extent=half_extent.max(Vector2(absf(hit.x),absf(hit.z))+Vector2.ONE)
+    _native_naval_water.scale=Vector3(half_extent.x/10.0,1.0,half_extent.y/10.0)
+
+func _native_naval_sync()->void:
+    if _native_naval_panels.is_empty():
+        return
+    var active:bool=_native_naval_camera_owned and category_picker.selected==0 and _native_naval_panels.has(_role)
+    for role in _native_naval_panels:
+        var panel:Control=_native_naval_panels[role]
+        var show_panel:bool=active and role==_role and studio_active_tab==0
+        if panel.visible and not show_panel:
+            panel.call("stop")
+        panel.visible=show_panel
+    _native_naval_water.visible=active or _legacy_naval_active()
+    if _native_naval_water.visible:_native_naval_fit_water()
+    if _legacy_naval_active():
+        studio_overview_label.text=_legacy_naval_label()
+        faction_picker.visible=true
+        damage_picker.visible=true
+    if active:
+        studio_animation_panel.hide()
+        faction_picker.hide()
+        damage_picker.hide()
+        studio_overview_label.text=_native_naval_caption(_role,model_root)
+
+func _native_naval_leave()->void:
+    if not _native_naval_camera_owned:
+        return
+    if _native_naval_panels.has(_role):
+        var panel:Control=_native_naval_panels[_role]
+        panel.call("detach_model")
+        panel.hide()
+    _native_naval_water.hide()
+    camera.global_transform=_native_naval_saved_camera
+    camera.projection=_native_naval_saved_projection
+    camera.size=_native_naval_saved_size
+    _native_naval_points=PackedVector3Array()
+    _native_naval_camera_owned=false
+
+
+# Reuse the existing native patrol/destroyer factory and pose APIs. The
+# published derived host retains its more extensive original custom controls.
+var _legacy_naval_tween:Tween
+var _legacy_naval_lod:int=13
+var _legacy_naval_phase:float=0.0
+var _legacy_naval_ambient:float=0.0
+
+func _legacy_naval_enabled()->bool:
+    return not OS.has_feature("web") and get_script().resource_path=="res://scripts/ui/BastionStudioAdapter.gd"
+
+func _legacy_naval_active()->bool:
+    return _legacy_naval_enabled() and _role in ["patrol","destroyer"] and is_instance_valid(model_root) and category_picker!=null and category_picker.selected==0
+
+func _legacy_naval_label()->String:
+    return "M01 · Patrullero" if _role=="patrol" else "M05 · Destructor"
+
+func _legacy_naval_stage()->int:
+    if not is_instance_valid(model_root):return 0
+    return int(model_root.get_meta("patrol_damage" if _role=="patrol" else "destroyer_damage_stage",0))
+
+func _legacy_naval_damage(actor:Node3D,stage:int,phase:float)->bool:
+    return P06Models.set_patrol_damage(actor,stage,phase) if _role=="patrol" else P06Models.set_destroyer_damage(actor,stage,phase)
+
+func _legacy_naval_stop()->void:
+    if _legacy_naval_tween!=null and _legacy_naval_tween.is_valid():_legacy_naval_tween.kill()
+    _legacy_naval_tween=null
+    if not _legacy_naval_active():return
+    _sfx_preview_cancel()
+    if _legacy_naval_stage()<4:P06Models.restore_model_pose(_role,model_root)
+
+func _legacy_naval_rebuild(faction:int,lod:int,stage:int,phase:float)->bool:
+    if not _legacy_naval_active() or faction<0 or faction>=Factions.FACTIONS.size() or lod not in [8,13]:return false
+    var next:Node3D=P06Models.build(_role,faction,true,lod)
+    if not is_instance_valid(next):return false
+    if not _legacy_naval_damage(next,stage,phase):
+        next.free()
+        return false
+    _legacy_naval_stop()
+    preview.add_child(next)
+    next.rotation_degrees.y=_yaw
+    var prior:Node3D=model_root
+    model_root=next
+    if is_instance_valid(prior):
+        preview.remove_child(prior)
+        prior.queue_free()
+    _faction=faction
+    _legacy_naval_lod=lod
+    _legacy_naval_phase=phase
+    _legacy_naval_ambient=0.0
+    faction_picker.select(faction)
+    faction_picker.show()
+    damage_picker.select(stage)
+    damage_picker.show()
+    var index:int=P06Models.ROLES.find(_role)
+    role_picker.set_item_text(index,"%s · V%s"%[_legacy_naval_label(),str(next.get_meta("patrol_art_revision" if _role=="patrol" else "destroyer_art_revision","?"))])
+    _update_camera()
+    _update_details()
+    return true
+
+func _legacy_naval_set_stage(stage:int)->void:
+    if not _legacy_naval_active() or stage<0 or stage>4:return
+    _legacy_naval_stop()
+    _legacy_naval_phase=0.5 if stage==4 else 0.0
+    _legacy_naval_ambient=0.0
+    if _legacy_naval_damage(model_root,stage,_legacy_naval_phase):
+        damage_picker.select(stage)
+        _update_details()
+
+func _legacy_naval_action(action:String)->void:
+    if not _legacy_naval_active():return
+    if action in ["lod8","lod13"]:
+        _legacy_naval_rebuild(_faction,int(action.trim_prefix("lod")),_legacy_naval_stage(),_legacy_naval_phase)
+        return
+    if action in ["d0","d1","d2","d3","d4"]:
+        _legacy_naval_set_stage(int(action.right(1)))
+        return
+    if action=="stop":
+        _legacy_naval_stop()
+        return
+    if action not in ["move","attack","scan","hit_bullet","hit_blast","sink"]:return
+    if action!="sink" and (_legacy_naval_stage()==4 or (_role=="destroyer" and _legacy_naval_stage()>=3)):
+        status_label.text="Repara el modelo antes de iniciar otra animación."
+        return
+    _legacy_naval_stop()
+    var actor:Node3D=model_root
+    if action=="sink":
+        _legacy_naval_phase=0.0
+        _legacy_naval_damage(actor,4,0.0)
+        damage_picker.select(4)
+    var duration:float=2.5 if action=="sink" and _role=="patrol" else 2.7 if action=="sink" else 1.5
+    var pose_kind:String="idle" if action=="scan" else "hit" if _role=="patrol" and action in ["hit_bullet","hit_blast"] else action
+    var audio_kind:String="idle" if action=="scan" else "hit_explosive" if action=="hit_blast" else action
+    _sfx_preview_begin(_role,audio_kind,duration)
+    if action=="sink":
+        _sfx_preview_bind_fire("Fuego" if _role=="patrol" else "Fuego_0",0.0)
+        _sfx_preview_fire_tick(0.0)
+    _legacy_naval_tween=create_tween()
+    _legacy_naval_tween.tween_method(func(t:float):
+        if not _legacy_naval_active() or model_root!=actor:return
+        var ok:bool=false
+        if action=="sink":
+            _legacy_naval_phase=t
+            ok=_legacy_naval_damage(actor,4,t)
+            if t>=0.5:_sfx_preview_clear_fire()
+        else:ok=P06Models.pose_model(_role,actor,pose_kind,t)
+        if ok:_sfx_preview_tick(t),0.0,1.0,duration)
+    _legacy_naval_tween.finished.connect(func():
+        if _legacy_naval_active() and model_root==actor:
+            if action!="sink":P06Models.restore_model_pose(_role,actor)
+            _legacy_naval_tween=null
+            _sfx_preview_clear_fire()
+            _sfx_preview_clear_loops()
+            _update_details())

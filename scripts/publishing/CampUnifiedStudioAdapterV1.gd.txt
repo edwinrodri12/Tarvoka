@@ -970,18 +970,43 @@ func _display_role(role: String) -> void:
 func _destroyer_studio_rebuild() -> void:
     if _role != "destroyer" or destroyer_controls == null or preview == null:
         return
+    var stage:int=destroyer_damage_picker.selected
+    var lod:int=8 if destroyer_lod_picker.selected==0 else 13
+    var faction:int=destroyer_faction_picker.selected-1
+    if stage not in [0,1,2,3,4] or faction < -1 or faction>=CampStyle.FACTIONS.size():
+        return
+    # Match the patrol's same-state cosmetic rebuild: a sunk destroyer
+    # must not jump halfway back to the surface after a color/LOD switch.
+    var sink_phase:float=0.45
+    var ambient_phase:float=0.0
+    var keep_ambient:bool=false
+    if is_instance_valid(model_root):
+        var old_stage:int=int(model_root.get_meta("destroyer_damage_stage",0))
+        if old_stage==4 and stage==4:
+            sink_phase=clampf(float(model_root.get_meta("destroyer_sink_phase",0.45)),0.0,1.0)
+        elif old_stage in [2,3] and old_stage==stage and is_finite(_destroyer_fx_time):
+            keep_ambient=true
+            ambient_phase=fposmod(_destroyer_fx_time,1.0)
+    # Construct the replacement before retiring the current actor.
+    var next:Node3D=NavalArt.build("destroyer",faction,true,lod)
+    if not is_instance_valid(next):
+        return
+    if not NavalArt.set_destroyer_damage(next,stage,sink_phase if stage==4 else 0.0):
+        next.free()
+        return
     _destroyer_studio_stop()
     if is_instance_valid(model_root):
-        if model_root.get_parent() != null:
+        if model_root.get_parent()!=null:
             model_root.get_parent().remove_child(model_root)
         model_root.queue_free()
-    var lod: int = 8 if destroyer_lod_picker.selected == 0 else 13
-    model_root = NavalArt.build("destroyer",destroyer_faction_picker.selected-1,true,lod)
-    if model_root == null:
-        return
+    model_root=next
     preview.add_child(model_root)
-    model_root.rotation_degrees.y = _yaw
-    _destroyer_studio_damage_changed(destroyer_damage_picker.selected)
+    model_root.rotation_degrees.y=_yaw
+    _destroyer_fx_time=ambient_phase if keep_ambient else 0.0
+    if keep_ambient:
+        NavalArt.animate_destroyer_damage(model_root,_destroyer_fx_time)
+    if destroyer_status!=null:
+        destroyer_status.text="Modelo nativo V1.36 · D%d"%stage
     _update_camera()
     _update_details()
 

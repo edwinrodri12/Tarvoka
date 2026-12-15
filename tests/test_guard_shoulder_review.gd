@@ -41,15 +41,17 @@ func _inspect(model: Node3D)->Dictionary:
             var delta: float=(p.x-Shoulder._sleeve_x(sleeve,Vector2(p.y,p.z),side))*side
             min_offset=minf(min_offset,delta)
             max_offset=maxf(max_offset,delta)
-        check(vertices.size()==26 and absf(min_offset+0.007)<0.0001 and absf(max_offset-0.031)<0.0001,"sampled sleeve contact and bounded projection")
+        check(vertices.size()==26 and absf(min_offset+0.007)<0.0001 and absf(max_offset-.022)<0.0001,"sampled sleeve contact and bounded projection")
         # Check actual front triangles, not just the vertices of the bevel.
         var front_samples: int=0
         var front_min: float=INF
+        var dense_min:float=INF
+        var dense_samples:int=0
         for i in range(0,faces.size(),3):
             var front: bool=true
             for j in range(3):
                 var p: Vector3=faces[i+j]
-                front=front and (p.x-Shoulder._sleeve_x(sleeve,Vector2(p.y,p.z),side))*side>0.0308
+                front=front and (p.x-Shoulder._sleeve_x(sleeve,Vector2(p.y,p.z),side))*side>.0218
             if not front:
                 continue
             for q in [Vector3(0.5,0.25,0.25),Vector3(0.25,0.5,0.25),Vector3(0.25,0.25,0.5),Vector3(1.0/3,1.0/3,1.0/3)]:
@@ -57,8 +59,20 @@ func _inspect(model: Node3D)->Dictionary:
                 var delta: float=(p.x-Shoulder._sleeve_x(sleeve,Vector2(p.y,p.z),side))*side
                 front_min=minf(front_min,delta)
                 front_samples+=1
+            # Include edges and vertices, not only four interior samples.
+            # A thin front can look correct at the corners but clip the
+            # curved sleeve between them.
+            for a in range(17):
+                for b in range(17-a):
+                    var u:float=float(a)/16.0
+                    var v:float=float(b)/16.0
+                    var pos:Vector3=faces[i]*u+faces[i+1]*v+faces[i+2]*(1.0-u-v)
+                    var gap:float=(pos.x-Shoulder._sleeve_x(sleeve,Vector2(pos.y,pos.z),side))*side
+                    dense_min=minf(dense_min,gap)
+                    dense_samples+=1
         check(front_samples==32 and front_min>0.002,"front sampled above real sleeve")
-        result[str(side)]={"vertices":vertices.size(),"triangles":48,"min_offset":min_offset,"max_offset":max_offset,"front_samples":front_samples,"front_min":front_min,"material":material.get_instance_id()}
+        check(dense_samples==1224 and dense_min>.003,"dense front remains outside sleeve")
+        result[str(side)]={"vertices":vertices.size(),"triangles":48,"min_offset":min_offset,"max_offset":max_offset,"front_samples":front_samples,"front_min":front_min,"dense_front_samples":dense_samples,"dense_front_min":dense_min,"material":material.get_instance_id()}
     return result
 
 func _image(view: SubViewport,label: String)->PackedByteArray:
@@ -72,6 +86,34 @@ func _image(view: SubViewport,label: String)->PackedByteArray:
     image.convert(Image.FORMAT_RGBA8)
     check(image.get_size()==Vector2i(640,400) and image.save_png(SHOULDER_OUT+"/"+label+".png")==OK,"archive "+label)
     return image.get_data()
+
+func _shoulder_region(cam:Camera3D,patch:MeshInstance3D,old:Mesh,next:Mesh,size:Vector2i)->Rect2i:
+    var lo:=Vector2(INF,INF)
+    var hi:=Vector2(-INF,-INF)
+    for mesh in [old,next]:
+        var bounds:AABB=mesh.get_aabb()
+        for i in range(8):
+            var world:Vector3=patch.to_global(bounds.get_endpoint(i))
+            if cam.is_position_behind(world):return Rect2i()
+            var point:Vector2=cam.unproject_position(world)
+            if not point.is_finite():return Rect2i()
+            lo=lo.min(point)
+            hi=hi.max(point)
+    var a:=Vector2i(floori(lo.x)-4,floori(lo.y)-4)
+    var b:=Vector2i(ceili(hi.x)+5,ceili(hi.y)+5)
+    return Rect2i(a,b-a).intersection(Rect2i(Vector2i.ZERO,size))
+
+func _shoulder_delta(a:PackedByteArray,b:PackedByteArray,region:Rect2i,size:Vector2i)->Dictionary:
+    if not region.has_area() or a.size()!=size.x*size.y*4 or b.size()!=a.size():return {}
+    var changed:int=0
+    var outside:int=0
+    for y in range(size.y):
+        for x in range(size.x):
+            var i:int=(y*size.x+x)*4
+            if a[i]==b[i] and a[i+1]==b[i+1] and a[i+2]==b[i+2] and a[i+3]==b[i+3]:continue
+            changed+=1
+            if not region.has_point(Vector2i(x,y)):outside+=1
+    return {"changed_pixels":changed,"outside":outside}
 
 func _run()->void:
     var rows: Array[Dictionary]=[]
@@ -97,6 +139,7 @@ func _run()->void:
         for kind in ["idle","move","aim","attack","capture","damage"]:
             for phase in [0.0,0.375,1.0]:
                 for heading in [Vector2i(0,-1),Vector2i(1,0)]:
+                    check(Family.set_damage(model,2),"living pose fixture")
                     check(Models.pose_model("line",model,kind,phase,heading),"actual pose")
                     var e: Dictionary=_error(model)
                     check(e.get("wrist",1.0)<1e-5 and e.get("elbow",1.0)<1e-5,"grip unchanged")
@@ -132,27 +175,47 @@ func _run()->void:
     cam.size=3.6
     view.add_child(cam)
     cam.current=true
-    var baseline: Node3D=Models.build("line",0,true,8)
-    var candidate: Node3D=Models.build("line",0,true,8)
-    view.add_child(baseline)
-    view.add_child(candidate)
-    check(Grip.apply(baseline) and Grip.apply(candidate) and Shoulder.apply(candidate),"visual models")
-    for side in [-1,1]:
-        var target:=Vector3(0,0.92,0)
-        cam.position=target+Vector3(side*5.0,0.9,-2.4)
-        cam.look_at(target)
-        check(Models.pose_model("line",baseline,"idle",0.0) and Models.pose_model("line",candidate,"idle",0.0),"visual pose")
-        baseline.show()
-        candidate.hide()
-        var a: PackedByteArray=await _image(view,"side_%d_original"%side)
-        baseline.hide()
-        candidate.show()
-        var b: PackedByteArray=await _image(view,"side_%d_curved"%side)
-        check(not a.is_empty() and a!=b,"actual visible curved plate")
+    var actor:Node3D=Models.build("line",0,true,8)
+    view.add_child(actor)
+    var raster:Array[Dictionary]=[]
+    if Grip.apply(actor) and Shoulder.apply(actor):
+        check(Models.pose_model("line",actor,"idle",0.0),"same actor visual pose")
+        var before_resources:Dictionary=_resources(actor)
+        var before_pose:Dictionary=Grip._pose_snapshot(actor)
+        for side in [-1,1]:
+            var target:=Vector3(0,0.92,0)
+            cam.position=target+Vector3(side*5.0,0.9,-2.4)
+            cam.look_at(target)
+            var sleeve:MeshInstance3D=actor.find_child("V2_MangaCerrada_%d"%side,true,false) as MeshInstance3D
+            var patch:MeshInstance3D=actor.find_child("V3_IdentidadMangaMapa_%d"%side,true,false) as MeshInstance3D
+            var previous:ArrayMesh=Shoulder._shell(sleeve,side,1.0,.031)
+            if previous==null or patch==null or not _closed(previous):
+                check(false,"previous closed curved shoulder")
+                continue
+            var refined:Mesh=patch.mesh
+            var region:Rect2i=_shoulder_region(cam,patch,previous,refined,view.size)
+            check(region.has_area() and region.size.x*region.size.y<=32000,"bounded projected shoulder region")
+            patch.mesh=previous
+            var a:PackedByteArray=await _image(view,"side_%d_original"%side)
+            patch.mesh=refined
+            var b:PackedByteArray=await _image(view,"side_%d_curved"%side)
+            patch.mesh=previous
+            var c:PackedByteArray=await _image(view,"side_%d_original_replay"%side)
+            patch.mesh=refined
+            var d:PackedByteArray=await _image(view,"side_%d_curved_replay"%side)
+            var delta:Dictionary=_shoulder_delta(a,b,region,view.size)
+            var exact:bool=not a.is_empty() and a==c and b==d
+            var same:bool=_resources(actor)==before_resources and Grip._pose_snapshot(actor)==before_pose
+            check(delta.get("changed_pixels",0)>=16 and delta.get("outside",-1)==0,"localized shoulder change "+str(delta))
+            check(exact and same,"exact same actor replay and resources")
+            raster.append({"side":side,"bbox":[region.position.x,region.position.y,region.end.x,region.end.y],"changed_pixels":delta.get("changed_pixels",-1),"outside":delta.get("outside",-1),"exact_replay":exact,"same_resources":same})
+    else:
+        check(false,"same actor visual fixture")
+    check(raster.size()==2,"both shoulder views")
     view.free()
     var file: FileAccess=FileAccess.open(SHOULDER_OUT+"/receipt.json",FileAccess.WRITE)
     if file!=null:
-        file.store_string(JSON.stringify({"schema":1,"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"failures":failures,"scope":"opt-in Guard shoulder art refinement; no default activation"},"  "))
+        file.store_string(JSON.stringify({"schema":1,"source_commit":OS.get_environment("TARVOKA_QA_SOURCE"),"rows":rows,"raster":raster,"failures":failures,"scope":"isolated low-profile shoulder versus prior curved shell; no default activation"},"  "))
         file.close()
     else:
         check(false,"receipt")

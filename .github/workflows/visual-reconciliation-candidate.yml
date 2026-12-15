@@ -1,0 +1,67 @@
+name: Visual reconciliation candidate
+on:
+  push:
+    branches: [art/visual-reconciliation-codex-20261215]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot 4.3 and virtual display
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Import and exercise native Studio
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/qa/visual-reconciliation
+          GODOT=/tmp/Godot_v4.3-stable_linux.x86_64
+          git rev-parse HEAD > build/qa/visual-reconciliation/checkout.txt
+          timeout 300s "$GODOT" --headless --path . --editor --import --quit 2>&1 | tee build/qa/visual-reconciliation/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/visual-reconciliation/import.log; then exit 1; fi
+          timeout 240s xvfb-run -a -s '-screen 0 1280x800x24' env LIBGL_ALWAYS_SOFTWARE=1 "$GODOT" --path . --rendering-method gl_compatibility --audio-driver Dummy --script res://tests/test_studio_model_inventory.gd 2>&1 | tee build/qa/visual-reconciliation/inventory.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|FAIL' build/qa/visual-reconciliation/inventory.log; then exit 1; fi
+          grep -F 'PASS Studio inventory:' build/qa/visual-reconciliation/inventory.log
+          timeout 180s xvfb-run -a -s '-screen 0 1280x800x24' env LIBGL_ALWAYS_SOFTWARE=1 "$GODOT" --path . --rendering-method gl_compatibility --audio-driver Dummy --script res://tests/test_destroyer_sink_phase.gd 2>&1 | tee build/qa/visual-reconciliation/destroyer-phase.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|FAIL' build/qa/visual-reconciliation/destroyer-phase.log; then exit 1; fi
+          grep -F 'PASS destroyer phase:' build/qa/visual-reconciliation/destroyer-phase.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: visual-reconciliation-logs
+          path: build/qa/visual-reconciliation
+
+  naval-composition:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify exact M07 M08 M04 composition and public navigation contract
+        run: |
+          set -euo pipefail
+          out=build/qa/visual-composition
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/checkout.txt"
+          node tools/test_m04_studio_overlay.cjs | tee "$out/overlay.log"
+          node tools/test_m04_staging.cjs | tee "$out/staging.log"
+          node tools/test_m08_production_menu.cjs | tee "$out/navigation.json"
+          grep -F 'PASS M04 overlay:' "$out/overlay.log"
+          grep -F 'PASS M04 production staging:' "$out/staging.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: visual-composition-evidence
+          path: build/qa/visual-composition/

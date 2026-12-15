@@ -1,0 +1,64 @@
+name: Unified visual integration candidate
+on:
+  push:
+    branches: [art/visual-unified-candidate-20261215]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  unified:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify staged Guard dependency closure
+        run: python3 tools/test_stage_guard_studio_dependencies.py
+      - name: Install Godot 4.3 and virtual display
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri unzip
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Verify exact integrated source, native visuals and role lifecycle
+        run: |
+          set -euo pipefail
+          out=build/qa/unified-visual
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/checkout.txt"
+          godot=/tmp/Godot_v4.3-stable_linux.x86_64
+          timeout 300s "$godot" --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          failed=0
+          while IFS='|' read -r test marker; do
+            if ! timeout 360s xvfb-run -a -s '-screen 0 1280x1280x24' env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/$test.gd" > "$out/$test.log" 2>&1; then failed=1; fi
+            if grep -E 'SCRIPT ERROR:|Parse Error:|^ERROR:|^FAIL ' "$out/$test.log"; then failed=1; fi
+            if ! grep -F "$marker" "$out/$test.log"; then failed=1; fi
+          done <<'CASES'
+          test_visual_unified_lifecycle|PASS unified visual:
+          test_studio_model_inventory|PASS Studio inventory:
+          test_guard_integral_recovery|PASS GUARD RECOVERY:
+          test_guard_integral_camera|PASS GUARD CAMERA:
+          test_native_naval_catalog|PASS native naval catalog:
+          test_native_legacy_naval|PASS native M01 M05:
+          test_destroyer_sink_phase|PASS destroyer phase:
+          CASES
+          for test in test_m04_studio_overlay test_m04_staging test_m08_production_menu; do
+            if ! node "tools/$test.cjs" > "$out/$test.log" 2>&1; then failed=1; fi
+            cat "$out/$test.log"
+          done
+          exit "$failed"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unified-visual-evidence
+          path: |
+            build/qa/unified-visual/
+            build/qa/guard-integral-recovery/
+            build/qa/guard-integral-camera/
+            build/qa/native-naval/
