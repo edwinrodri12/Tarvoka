@@ -1,0 +1,91 @@
+name: Experimental Godot 4.8 ARM64 template audit
+on:
+  push:
+    branches:
+      - experiment/android-16k-godot48-20261215
+    paths:
+      - .github/workflows/android-godot48-template-probe.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download official release AAR and verify pinned digest
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/template-probe
+          curl --fail --location --retry 2 --connect-timeout 15 --max-time 180 \
+            https://github.com/godotengine/godot-builds/releases/download/4.8-stable/godot-lib.4.8.stable.template_release.aar \
+            --output build/template-probe/godot-release.aar
+          echo "a7e308917ebb6e39ef584d4d36b06cd7b5c8cd8b74bb42e9973eb1c079a9c6d9  build/template-probe/godot-release.aar" | sha256sum -c -
+      - name: Audit real ARM64 ELF load segments
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools python3 - <<'PY'
+          import json
+          import os
+          import re
+          import zipfile
+          from pathlib import Path
+          from verify_android_native_elf import verify_load_segments, PAGE_SIZE
+
+          directory = Path("build/template-probe")
+          receipt = {
+              "source_sha": os.environ["GITHUB_SHA"],
+              "engine": "4.8-stable",
+              "aar_sha256": "a7e308917ebb6e39ef584d4d36b06cd7b5c8cd8b74bb42e9973eb1c079a9c6d9",
+              "libraries": {},
+              "blockers": [],
+              "scope": "official AAR ARM64 ELF only; not APK/AAB or runtime certification",
+          }
+          with zipfile.ZipFile(directory / "godot-release.aar") as archive:
+              names = archive.namelist()
+              if len(names) != len(set(names)):
+                  receipt["blockers"].append("duplicate ZIP paths")
+              for entry in sorted(archive.infolist(), key=lambda item: item.filename):
+                  if not entry.filename.startswith("jni/arm64-v8a/") or not entry.filename.endswith(".so"):
+                      continue
+                  if not re.fullmatch(r"jni/arm64-v8a/[^/]+\.so", entry.filename):
+                      receipt["blockers"].append("unexpected library path: " + entry.filename)
+                      continue
+                  try:
+                      with archive.open(entry) as stream:
+                          alignment = verify_load_segments(stream, entry.file_size)
+                      receipt["libraries"][entry.filename] = {
+                          "minimum_pt_load_alignment": alignment,
+                          "bytes": entry.file_size,
+                      }
+                      if alignment < PAGE_SIZE:
+                          receipt["blockers"].append("16 KiB blocked: " + entry.filename)
+                  except (ValueError, OSError, RuntimeError) as error:
+                      receipt["blockers"].append(entry.filename + ": " + str(error))
+              if "jni/arm64-v8a/libgodot_android.so" not in receipt["libraries"]:
+                  receipt["blockers"].append("missing Godot ARM64 library")
+              bad = archive.testzip()
+              if bad:
+                  receipt["blockers"].append("CRC failed: " + bad)
+          receipt["cpp_runtime_present"] = "jni/arm64-v8a/libc++_shared.so" in receipt["libraries"]
+          receipt["elf_probe_passed"] = not receipt["blockers"]
+          receipt["release_certified"] = False
+          (directory / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
+          print(json.dumps(receipt, indent=2))
+          raise SystemExit(1 if receipt["blockers"] else 0)
+          PY
+      - name: Preserve probe receipt, not template binary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: godot48-arm64-template-receipt
+          path: build/template-probe/receipt.json
+          if-no-files-found: warn
+          retention-days: 14
