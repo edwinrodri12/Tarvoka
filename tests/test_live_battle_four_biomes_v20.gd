@@ -250,6 +250,30 @@ func _check_outside_picks(viewer: Control) -> void:
         assert(viewer.pick_hit_from_preview(point).is_empty())
         assert(viewer.pick_from_preview(point)==Vector2i(-1,-1))
 
+func _check_focus_lost(viewer: Control) -> void:
+    var board: Control = viewer._live_board
+    var before: Dictionary = board.state.duplicate(true)
+    var selected: String = board.selected_id
+    var quote: Dictionary = board.pending_order.duplicate(true)
+    var point: Vector2 = viewer.holder.size*0.5
+    var touch := InputEventScreenTouch.new()
+    touch.index = 0
+    touch.position = point
+    touch.pressed = true
+    viewer._on_viewport_input(touch)
+    assert(viewer._touch_points.size()==1)
+    viewer._notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+    touch.pressed = false
+    viewer._on_viewport_input(touch)
+    assert(viewer._touch_points.is_empty() and not viewer._mouse_down)
+    touch.pressed = true
+    viewer._on_viewport_input(touch)
+    touch.position = Vector2(NAN,point.y)
+    touch.pressed = false
+    viewer._on_viewport_input(touch)
+    assert(viewer._touch_points.is_empty())
+    assert(board.state==before and board.selected_id==selected and board.pending_order==quote)
+
 func _check_physical_framebuffer() -> void:
     # Independent measurement against the window's real pixel size. The
     # previous assertion used the same helper for actual AND expected,
@@ -438,6 +462,7 @@ func _run() -> void:
     # or rebuilding a different camera framing. Verify both live backends.
     var quality_state: Dictionary = board.state.duplicate(true)
     _check_outside_picks(viewer)
+    _check_focus_lost(viewer)
     var focus_before: Vector3 = viewer._look_at
     var zoom_before: float = viewer._camera_size
     # Stage an external order only in its originating view. The profile

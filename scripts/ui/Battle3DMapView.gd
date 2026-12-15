@@ -2737,6 +2737,12 @@ func _zoom_anchored(factor: float, anchor: Vector2) -> void:
     _look_at += old_point-new_point
     _refresh_camera()
 
+func _notification(what: int) -> void:
+    # Android can lose focus before delivering the release of a captured
+    # gesture. Retire input only; the pending tactical quote stays owned.
+    if what==NOTIFICATION_APPLICATION_FOCUS_OUT or (what==NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree()):
+        _reset_gesture()
+
 func _reset_gesture() -> void:
     _touch_points.clear()
     _touch_suppressed = false
@@ -2799,6 +2805,10 @@ func pick_from_preview(point: Vector2) -> Vector2i:
 func _on_viewport_input(event: InputEvent) -> void:
     if not visible:
         return
+    if event is InputEventScreenTouch or event is InputEventScreenDrag or event is InputEventMouse:
+        if not event.position.is_finite():
+            _reset_gesture()
+            return
     if event is InputEventScreenTouch:
         # A system-canceled touch retires its finger without authorizing a
         # tactical order, even if its last position matches the press.

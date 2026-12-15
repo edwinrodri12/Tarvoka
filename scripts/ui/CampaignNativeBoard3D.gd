@@ -294,6 +294,8 @@ func _update_camera() -> void:
 func pick_cell(point: Vector2) -> Vector2i:
     if not is_instance_valid(scene) or holder.size.x <= 0.0 or holder.size.y <= 0.0 or preview.size.x <= 0 or preview.size.y <= 0:
         return Vector2i(-1,-1)
+    if not point.is_finite() or not Rect2(Vector2.ZERO,holder.size).has_point(point):
+        return Vector2i(-1,-1)
     var pixel: Vector2 = point*Vector2(preview.size)/holder.size
     var hit: Dictionary = Picker.cast(cells,camera.project_ray_origin(pixel),camera.project_ray_normal(pixel))
     return hit.get("cell",Vector2i(-1,-1))
@@ -351,6 +353,10 @@ func _begin_pinch() -> void:
 func _on_input(event: InputEvent) -> void:
     if not visible or not is_instance_valid(scene):
         return
+    if event is InputEventScreenTouch or event is InputEventScreenDrag or event is InputEventMouse:
+        if not event.position.is_finite():
+            _reset_input()
+            return
     # Real touch owns the gesture; its emulated mouse events are ignored.
     # Once a second finger appears, no release in that gesture can order.
     if event is InputEventScreenTouch:

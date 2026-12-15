@@ -35,6 +35,9 @@ func _test_native_gestures(screen: Control) -> void:
     var world: Vector3 = NativeTerrain.world_at(cell)+Vector3.UP*NativeTerrain.height_at(view.cells,cell)
     var point: Vector2 = view.camera.unproject_position(world)*view.holder.size/Vector2(view.preview.size)
     assert(view.pick_cell(point)==cell)
+    var extent: Vector2 = view.holder.size
+    for outside in [Vector2(-0.01,point.y),Vector2(extent.x,point.y),Vector2(point.x,-0.01),Vector2(point.x,extent.y),Vector2(NAN,point.y),Vector2(point.x,INF)]:
+        assert(view.pick_cell(outside)==Vector2i(-1,-1))
     var picks: Array[Vector2i] = []
     var record: Callable = func(value: Vector2i): picks.append(value)
     view.cell_pressed.connect(record)
@@ -42,6 +45,13 @@ func _test_native_gestures(screen: Control) -> void:
     _touch_native(view,0,point,true)
     _touch_native(view,0,point,false,true)
     assert(picks.is_empty())
+    _touch_native(view,0,point,true)
+    view._notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+    _touch_native(view,0,point,false)
+    assert(picks.is_empty() and view._touch_points.is_empty())
+    _touch_native(view,0,point,true)
+    _touch_native(view,0,Vector2(NAN,point.y),false)
+    assert(picks.is_empty() and view._touch_points.is_empty())
     _touch_native(view,0,point,true)
     _touch_native(view,1,point+Vector2(40,0),true)
     var drag := InputEventScreenDrag.new()
