@@ -118,20 +118,20 @@ func _run()->void:
                 check(Art.pose(model,"idle",0.5,stage),"damage stage")
                 check(body.visible==(stage<4),"retired stage visibility")
             check(Art.pose(model,"move",0.5,0) and body.position.y>0.1,"motion")
-            check(Art.pose(model,"destroy",0.5,4) and not body.visible and model.get_node("Effects/Flash").visible,"destruction presentation")
+            check(Art.pose(model,"destroy",0.5,4) and not body.visible and (model.get_node("Effects/Flash") as MeshInstance3D).visible,"destruction presentation")
             check(Art.pose(model,"idle",0.0,0) and body.visible and body.transform==Transform3D.IDENTITY,"restoration")
             for fx in model.get_node("Effects").get_children():
-                check(not fx.visible,"restored effects hidden")
+                check(not (fx as MeshInstance3D).visible,"restored effects hidden")
             check(not Art.pose(model,"unsupported",0.5,0) and not Art.pose(model,"move",-0.1,0) and not Art.pose(model,"idle",0,5),"invalid pose rejection")
             check(body.transform==Transform3D.IDENTITY and body.visible,"invalid pose cannot mutate")
             model.free()
     check(meshes.size()==20,"20 cached structure meshes")
     var a:Node3D=Art.build(0,13)
     var b:Node3D=Art.build(0,13)
-    var am:Material=a.get_node("Airframe/WingL").material_override
-    var bm:Material=b.get_node("Airframe/WingL").material_override
+    var am:= (a.get_node("Airframe/WingL") as MeshInstance3D).material_override as StandardMaterial3D
+    var bm:= (b.get_node("Airframe/WingL") as MeshInstance3D).material_override as StandardMaterial3D
     check(am!=bm,"per-actor paint isolation")
-    check(a.get_node("Effects/Puff_0").mesh==b.get_node("Effects/Puff_0").mesh,"shared effect mesh")
+    check((a.get_node("Effects/Puff_0") as MeshInstance3D).mesh==(b.get_node("Effects/Puff_0") as MeshInstance3D).mesh,"shared effect mesh")
     Art.repaint(a,1)
     check(b.get_meta("a03_faction")==0 and am.albedo_color!=bm.albedo_color,"no other-actor repaint")
     a.free()
