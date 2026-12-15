@@ -124,3 +124,51 @@ El conector GitHub permite leer, actualizar y verificar commits. El contenedor l
 Reconciliar especialmente `Main.gd`, `SettingsHomeScreen.gd`, `ArsenalHomeScreen.gd` y el selector con cambios paralelos antes de fusionar. Los nuevos cambios de Main son localizados (señal de academia, ruta de ajustes y feedback de carga). No modificar el trabajo del visor, del multijugador ni del equilibrio.
 
 **Siguiente puerta:** ejecutar primero `test_tactical_academy.gd`, `test_order_practice.gd`, `test_saved_menu_status.gd`, `test_story_map_touch.gd`, `test_mobile_safe_menu_content.gd` y `test_official_brand_menus.gd` con el runner aislado existente, y corregir cualquier fallo. Revisar visualmente academia y guardados en teléfono/tableta; continuar luego HUD, radar, estadísticas, narrativa y demás habilidades. No declarar terminada ninguna de estas áreas sin evidencias.
+
+
+## Tercera ejecución — HUD, radar, resultados y continuidad narrativa
+
+Punto de partida: `e1ee9bc4ead03a74cc942c44bb98eeee51323ed9`. Cabeza funcional antes de este registro: `b3f99a4e48c770ba45d6c77f8e1ff6417d19c915`. 9 commits nuevos antes del registro. PR de revisión: [#1848](https://github.com/edwinrodri12/Tarvoka/pull/1848), mantener en borrador.
+
+### Implementación y decisiones de UX
+
+- HUD inmersivo (2D/3D compartido): munición y combustible reales de la unidad aliada seleccionada, sin inventar recursos de unidades antiguas. El resumen respeta la prioridad de servicios de campamento, utiliza una segunda línea ya existente y no agrega controles que tapen el tablero. Cuenta textual de unidades listas en fase activa; información ampliada de selección y órdenes en tooltips. No altera órdenes, confirmaciones ni navegación táctica.
+- Radar: prioridades y alertas críticas identificadas por texto además del color; el resumen público se conserva dentro de la misión al ocultarse la cabecera en tamaños compactos. Scroll acompaña al foco y una nueva visita comienza arriba, mientras las actualizaciones de datos conservan la pestaña.
+- Resultados: etiquetas explícitas de jugador/rival para ambos observadores, nombre del ganador incluso en derrota, colores de cifras aclarados hacia el texto del tema y explicación de los límites del balance histórico. No se crea un historial ficticio, ni se cambia la interpretación de victoria.
+- Campaña: el controlador común `CampaignFieldScreen.gd` permite leer los mensajes ya recibidos del checkpoint, en orden, sin enumerar eventos futuros ni otros desenlaces; incorpora el cierre solo al ganar cuando existe. Se reinicia el panel al reiniciar una misión; el contenido se deriva del estado existente, sin escribir otro archivo. También muestra un aviso de orden no disponible y mantiene el foco dentro del scroll. Alcance: pantallas que heredan este controlador (comprobar C08–C50), no los controladores independientes C01–C07.
+- La bitácora no modifica ni sustituye el guion, el registro narrativo, el desbloqueo, la recuperación ni las reglas de ninguna misión. No cambia el motor de cámara/clima/3D ni la música.
+
+### Archivos y regresión
+
+- `scripts/ui/CampaignFieldScreen.gd`
+- `scripts/ui/ImmersiveBattleHud.gd`
+- `scripts/ui/ObjectivesRadarPanel.gd`
+- `scripts/ui/ResultsPanel.gd`
+- `tests/test_campaign_communications.gd`
+- `tests/test_mobile_safe_hud_geometry.gd`
+- `tests/test_objectives_radar.gd`
+- `tests/test_postbattle_results.gd`
+
+Pruebas preparadas, no ejecutadas en esta sesión:
+- `test_mobile_safe_hud_geometry.gd`: lectura de recursos de tanque e infantería, recurso agotado, ausencia en partidas antiguas y dato inválido.
+- `test_objectives_radar.gd`: resumen público y scroll al foco, conserva pruebas de autoridad y no filtración de niebla.
+- `test_postbattle_results.gd`: victoria y derrota desde ambos observadores, identificación textual y geometría previa.
+- `test_campaign_communications.gd`: cronología, ausencia de eventos de otra ruta, cierre terminal, duplicados, consulta sin mutación y reproducción de un checkpoint real C21.
+
+### Validación y punto de reanudación
+
+La consulta remota confirmó que las primeras 23 ejecuciones de Actions del SHA `e1ee9bc` se encolaron; una de galería se canceló y las 22 restantes seguían en cola en la última consulta. No equivale a ninguna prueba superada. No hay ejecutable Godot/godot4/gdlint en el contenedor local. No incrementar el alcance de cambios no validados antes de corregir lo que arrojen las pruebas.
+
+Ejecutar con el runner aislado existente (además de las seis pruebas de academia y menús de la segunda ejecución):
+
+```bash
+xvfb-run -a python3 tools/run_isolated_godot_qa.py --godot godot \
+  --renderer gl_compatibility --timeout 390 \
+  tests/test_mobile_safe_hud_geometry.gd \
+  tests/test_objectives_radar.gd \
+  tests/test_postbattle_results.gd \
+  tests/test_full_battle_results.gd \
+  tests/test_campaign_communications.gd
+```
+
+Revisar capturas del HUD con munición/fuel, servicio contextual y orden pendiente; radar en tamaños compactos y con niebla; resultados de eliminación y relés para ambos bandos; panel de radio en C08, C21 y una operación final con decisiones distintas. Confirmar que cerrar la bitácora, regresar al mapa y reanudar no cambia el checkpoint. Reconciliar los cambios paralelos en `CampaignFieldScreen.gd` e `ImmersiveBattleHud.gd`, especialmente cámara, gestos y 3D, antes de fusionar. La aprobación artística, lectura de los 50 capítulos, cinemáticas, interfaz online y accesibilidad integral permanecen pendientes.
