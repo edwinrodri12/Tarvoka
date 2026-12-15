@@ -136,6 +136,23 @@ func impact_case(naval:bool)->void:
     var target:=make_actor(scene,naval,"hit")
     reset_audio()
     board.set_sfx_3d_owner(owner)
+    if not naval:
+        # Real public A06 motion, with target still visible but origin hidden.
+        check(bool(driver.call("play_move","hit",ORIGIN,Vector3.ZERO,false)),"A06 confirmed origin fixture")
+        board._route_sfx_receipt({"kind":"move","id":"hit","role":role,"effect":{}})
+        var motor:Node=board.claim_native_sfx(owner,"hit","move",role)
+        check(motor==audio,"one rotor grant")
+        if motor!=null:driver.call("bind_confirmed_move_sfx","hit",motor,owner)
+        board._flush_sfx_receipts()
+        tick(driver,false,.2)
+        check(voices("rotor_heavy")==1,"rotor audible on public trajectory")
+        cells[ORIGIN]["visible"]=false
+        tick(driver,false,.1)
+        check(voices("rotor_heavy")==0 and not driver.call("active"),"origin fog retires movement and sound")
+        cells[ORIGIN]["visible"]=true
+        tick(driver,false,.1)
+        check(cues.count("rotor_heavy")==1 and voices("rotor_heavy")==0,"visibility return never replays rotor")
+        reset_audio()
     receipt(role,"hit")
     var accepted:bool=bool(driver.call("play_hit","hit",false if naval else "bullet"))
     check(accepted,"public target accepts hit "+role)

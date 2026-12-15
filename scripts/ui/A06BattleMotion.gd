@@ -5,6 +5,8 @@ const Art=preload("res://scripts/ui/A06TransportHelicopterV1.gd")
 const SfxLease=preload("res://scripts/audio/SfxNativeLeaseV1.gd")
 var _move_sfx:=SfxLease.new()
 var _move_sfx_started:bool=false
+var _move_sfx_bound:bool=false
+var _move_origin_cell:Vector2i=Vector2i(-1,-1)
 const MOVE_TIME:float=0.85
 const AMBIENT_INTERVAL:float=0.125
 const FLAG:String="tarvoka_a06_live_action"
@@ -89,6 +91,7 @@ func _start_move(id:String,origin:Vector3,heading:Vector2i)->bool:
     if not Vector2(actor.position.x,actor.position.z).is_equal_approx(Vector2(target)*cell_span):return false
     if origin.distance_to(actor.position)<0.005:return false
     _actor=actor
+    _move_origin_cell=start
     _origin=origin
     _destination=actor.position
     _rotation=actor.rotation
@@ -102,7 +105,9 @@ func _start_move(id:String,origin:Vector3,heading:Vector2i)->bool:
 
 # Only a confirmed public receipt can bind the board-owned player.
 func bind_confirmed_move_sfx(id:String,audio:Node,owner:Control)->void:
-    if active() and _elapsed==0.0 and _public(id)==_actor:
+    if active() and _elapsed==0.0 and not _move_sfx_bound and _public(id)==_actor and _visible_cell(_move_origin_cell):
+        # Never rebind a claimed action after mute or a repeated callback.
+        _move_sfx_bound=true
         _move_sfx_started=false
         _move_sfx.bind(audio,owner)
 
@@ -135,6 +140,8 @@ func _exit_tree()->void:
 func stop()->void:
     _move_sfx.cancel()
     _move_sfx_started=false
+    _move_sfx_bound=false
+    _move_origin_cell=Vector2i(-1,-1)
     if active():
         _actor.position=_destination
         _actor.rotation=_rotation
@@ -146,21 +153,26 @@ func stop()->void:
 
 func advance(delta:float)->void:
     if not is_finite(delta) or delta<0.0:return
-    if active() and _public(str(_actor.name).trim_prefix("Unidad3D_"))!=_actor:
+    # Both endpoints belong to the already confirmed public movement.
+    # Losing the origin must not leave a rotor playing along a hidden route.
+    if active() and (_public(str(_actor.name).trim_prefix("Unidad3D_"))!=_actor or not _visible_cell(_move_origin_cell)):
         stop()
     if active():
         _elapsed=minf(_duration,_elapsed+delta)
         var t:float=_elapsed/_duration
         _actor.position=_origin.lerp(_destination,smoothstep(0.0,1.0,t))
         Art.pose(_actor,"move",t,int(_actor.get_meta("a06_damage",0)))
-        if not _move_sfx_started and t>0.0 and t<1.0:
-            _move_sfx_started=true
-            _move_sfx.loop("rotor_heavy",-20.0,_duration-_elapsed)
-        _move_sfx.live()
+        if _move_sfx_bound:
+            if not _move_sfx_started and t>0.0 and t<1.0:
+                _move_sfx_started=true
+                _move_sfx.loop("rotor_heavy",-20.0,_duration-_elapsed)
+            _move_sfx.live()
         if t>=1.0:stop()
     elif _actor!=null:
         _move_sfx.cancel()
         _move_sfx_started=false
+        _move_sfx_bound=false
+        _move_origin_cell=Vector2i(-1,-1)
         _actor=null
     for id in _hits.keys():
         var entry:Dictionary=_hits[id]

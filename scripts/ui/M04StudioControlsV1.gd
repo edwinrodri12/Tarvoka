@@ -127,13 +127,16 @@ func _release(model:Node3D)->void:
         Art.set_damage(model,int(model.get_meta("m04_damage",0)))
 
 # Independent inspector owner. No tactical cue or static damage is emitted.
+func _audio_actor_current()->bool:
+    return SfxPlayer.tree_accepts_audio(_model) and _model.is_visible_in_tree() and _valid(_model)
+
 func _audio_scope()->Dictionary:
-    if not SfxPlayer.tree_accepts_audio(_sfx) or not is_visible_in_tree() or SfxMixer.bus_muted(SfxMixer.SFX):
+    if not _audio_actor_current() or not SfxPlayer.tree_accepts_audio(_sfx) or not is_visible_in_tree() or SfxMixer.bus_muted(SfxMixer.SFX):
         return {}
     return {"epoch":_sfx.scope_epoch(),"generation":SfxMixer.mute_generation(SfxMixer.SFX)}
 
 func _audio_current(scope:Dictionary)->bool:
-    return not scope.is_empty() and SfxPlayer.tree_accepts_audio(_sfx) and is_visible_in_tree() and not SfxMixer.bus_muted(SfxMixer.SFX) and scope["epoch"]==_sfx.scope_epoch() and scope["generation"]==SfxMixer.mute_generation(SfxMixer.SFX)
+    return not scope.is_empty() and _audio_actor_current() and SfxPlayer.tree_accepts_audio(_sfx) and is_visible_in_tree() and not SfxMixer.bus_muted(SfxMixer.SFX) and scope["epoch"]==_sfx.scope_epoch() and scope["generation"]==SfxMixer.mute_generation(SfxMixer.SFX)
 
 func _cancel_audio()->void:
     if is_instance_valid(_sfx):
@@ -244,6 +247,11 @@ func advance_preview(delta:float)->void:
         if not _action_scope.is_empty() or not _impact_scope.is_empty():
             _cancel_audio()
         return
+    # Stop indefinite motor/fire and invalidate pending markers if the model
+    # was removed or hidden independently of its controls. A later attach or
+    # show cannot resurrect that retired sound scope.
+    if (not _action_scope.is_empty() or not _impact_scope.is_empty()) and not _audio_actor_current():
+        _cancel_audio()
     if not is_finite(delta) or delta<=0.0:
         return
     if _playing:
