@@ -46,7 +46,10 @@ class GeometryTests(unittest.TestCase):
         self.assertEqual(c.count(fresh,PID),2)
         self.assertEqual(c.latest(fresh,PID)['count'],2)
         self.assertIn('save',c.checked(c.latest(fresh,PID),BARS,[675,645],'save'))
-        self.assertEqual(c.latest(log+'\n'+NATIVE,PID)['count'],1)
+        with self.assertRaises(ValueError): c.latest(log+'\n'+NATIVE,PID)
+        renewed=log+'\n'+NATIVE+'\n'+line(fixture())
+        self.assertEqual(c.latest(renewed,PID)['count'],2)
+        self.assertIn('save',c.checked(c.latest(renewed,PID),BARS,[675,645],'save'))
 
     def test_foreign_retirement_is_not_ignored(self):
         log=NATIVE+'\n'+line(fixture())+'\nI/godot  ( 999): TARVOKA_SAFE_COMMAND_INVALID'
