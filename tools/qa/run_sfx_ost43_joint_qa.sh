@@ -3,7 +3,7 @@
 # Usage: bash tools/qa/run_sfx_ost43_joint_qa.sh GODOT MASTER_DIR NEW_EVIDENCE_DIR
 # MASTER_DIR must contain the 43 exact OGG files and soundtrack_manifest.json.
 set -euo pipefail
-pin=401454c2ba47f63ffb1b5f92c4cce677032abfb6
+pin=a8bf710156844931f319c4f695305ba072ad2330
 if [[ $# != 3 ]]; then
   echo 'Usage: run_sfx_ost43_joint_qa.sh GODOT MASTER_DIR NEW_EVIDENCE_DIR' >&2
   exit 2
@@ -38,7 +38,11 @@ finish() {
     printf 'FAIL_OR_INCOMPLETE exit=%s\n' "$rc" > "$out/status.txt"
     if [[ $rc == 0 ]]; then rc=1; fi
   fi
-  (cd "$out" && find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS) || rc=1
+  if ! (cd "$out" && find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS); then
+    printf 'FAIL_OR_INCOMPLETE evidence hashing failed\n' > "$out/status.txt"
+    rm -f -- "$out/SHA256SUMS"
+    rc=1
+  fi
   if [[ -n "$work" ]]; then rm -rf -- "$work"; fi
   exit "$rc"
 }
@@ -77,6 +81,35 @@ timeout 240s "$engine" --headless --path "$project" --script res://tools/bake_sf
 strict_log "$out/bake.log"
 grep -F 'PASS SFX baked resources: 67 cues, 18 loops, 3352912 PCM bytes' "$out/bake.log"
 cp "$project/assets/generated/sfx_pcm_v32/manifest.json" "$out/sfx-manifest.json"
+cp "$project/docs/sfx_pcm_v32_reference.json" "$out/sfx-reference.json"
+# Counts alone cannot certify the bank. Compare every PCM identity to the
+# independently pinned V32 reference, and record every baked binary hash.
+python3 - "$project" "$out" <<'PY' | tee "$out/sfx-reference.log"
+import hashlib
+import json
+import sys
+from pathlib import Path
+project, out = map(Path, sys.argv[1:])
+sys.path.insert(0, str(project / "tools"))
+from audit_sfx_pack import inventory, verify_pcm_reference
+from audit_sfx_baked_pcm import unique_json
+folder = project / "assets/generated/sfx_pcm_v32"
+files, manifest = inventory(folder)
+reference = unique_json(out / "sfx-reference.json")
+if manifest != unique_json(out / "sfx-manifest.json"):
+    raise ValueError("Copied manifest differs from generated manifest")
+digest = verify_pcm_reference(manifest, reference)
+if manifest["loops"] != 18 or len(files) != 67:
+    raise ValueError("Unexpected certified bank inventory")
+receipt = {"schema": 1, "reference_comparison": True,
+           "identity_sha256": digest, "count": len(files),
+           "loops": manifest["loops"], "pcm_bytes": manifest["pcm_bytes"],
+           "resources": {name: {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+                         for name, data in sorted(files.items())}}
+(out / "sfx-reference-receipt.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+print("PASS exact V32 PCM identity:", digest)
+PY
+grep -Fx 'PASS exact V32 PCM identity: d134a4239abe4e5b492a7aff60477e6e217922d1cef777346f23a24083ad8661' "$out/sfx-reference.log"
 run_suite() {
   local suite=$1 mode=$2 marker=$3
   new_profile
@@ -90,10 +123,15 @@ run_suite() {
   printf '%s\n' "$suite" >> "$out/completed_suites.txt"
 }
 # Run the new ownership regression first. Fail closed on any leak or error.
-run_suite test_sfx_ost43_joint_reentry display '^Joint OST/SFX reentry: checks=19 failures=0$'
+run_suite test_sfx_ost43_joint_reentry display '^Joint OST/SFX reentry: checks=25 failures=0$'
 run_suite test_sfx_populated_save_state display '^Populated audio state: checks=[0-9]+ failures=0 populated=[0-9]+$'
 grep -F 'Director re-entry isolation: 16 checks, zero failures' "$out/test_sfx_populated_save_state.log"
 run_suite test_sfx_baked_bank headless '^SFX baked bank: 67 cues, 18 loops, 3352912 PCM bytes, failures=0$'
+run_suite test_sfx_isolated_core display '^SFX isolated core: 67 cues; failures=0$'
+grep -F 'SFX local disable retirement: 12 checks, no stale audio' "$out/test_sfx_isolated_core.log"
+grep -F 'SFX unavailable scope admission: 17 checks, no stale marker' "$out/test_sfx_isolated_core.log"
+run_suite test_sfx_unified_actual_main display '^Unified actual Main: checks=[0-9]+ failures=0$'
+run_suite test_sfx_a03_native display '^A03 native SFX: checks=[0-9]+ failures=0$'
 run_suite test_ost43 headless '^PASS OST43:'
 run_suite test_sfx_master_bus_order display '^Master bus order: legacy=false checks=[0-9]+ failures=0$'
 run_suite test_campaign_prologue display '^PASS MERIDIAN PROLOGUE:'
@@ -106,5 +144,5 @@ run_suite test_sfx_native_wrecks display '^SFX native wrecks: failures=0$'
 run_suite test_sfx_m08_preview display '^M08 preview SFX: checks=[0-9]+ failures=0$'
 grep -F 'M08 unavailable preview: 9 checks, zero failures' "$out/test_sfx_m08_preview.log"
 run_suite test_sfx_m08_native_hit_wreck display '^M08 native hit/wreck: checks=[0-9]+ failures=0$'
-[[ $(wc -l < "$out/completed_suites.txt") == 14 && $(sort -u "$out/completed_suites.txt" | wc -l) == 14 ]]
+[[ $(wc -l < "$out/completed_suites.txt") == 17 && $(sort -u "$out/completed_suites.txt" | wc -l) == 17 ]]
 complete=1
