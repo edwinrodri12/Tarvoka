@@ -78,7 +78,7 @@ static func _ring(q:Vector4,segments:int,axis:int,side:int,base_y:float)->Packed
 static func _center(q:Vector4,axis:int,side:int,base_y:float)->Vector3:
     return Vector3(0,q.y,q.x) if axis==2 else Vector3(float(side)*q.x,base_y,q.y)
 
-static func _tri(st:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,outward:Vector3,na:Vector3=Vector3.ZERO,nb:Vector3=Vector3.ZERO,nc:Vector3=Vector3.ZERO)->void:
+static func _tri(st:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,outward:Vector3,na:Vector3=Vector3.ZERO,nb:Vector3=Vector3.ZERO,nc:Vector3=Vector3.ZERO,detail_tangent:bool=false)->void:
     var n:Vector3=(b-a).cross(c-a)
     var points:Array[Vector3]=[a,b,c]
     var shading:Array[Vector3]=[na,nb,nc]
@@ -93,6 +93,14 @@ static func _tri(st:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,outward:Vector3,na
         var p:Vector3=points[i]
         var chosen:Vector3=shading[i] if shading[i].length_squared()>0.5 else normal
         st.set_normal(chosen)
+        if detail_tangent:
+            # Stable tangent even where the decorative planar UV is edge-on.
+            var tangent:Vector3=Vector3.RIGHT-chosen*chosen.x
+            if tangent.length_squared()<0.000001:
+                tangent=Vector3.FORWARD-chosen*chosen.dot(Vector3.FORWARD)
+            tangent=tangent.normalized()
+            var handedness:float=1.0 if chosen.cross(tangent).dot(Vector3.BACK)>=0.0 else -1.0
+            st.set_tangent(Plane(tangent,handedness))
         st.set_uv(Vector2(0.5+p.x*0.29,0.5+p.z*0.35))
         st.add_vertex(p)
 
@@ -133,8 +141,8 @@ static func _loft(stations:Array[Vector4],segments:int,axis:int,side:int,base_y:
                 var nb:Vector3=_smooth_normal(rings,centers,i,k)
                 var nc:Vector3=_smooth_normal(rings,centers,i+1,k)
                 var nd:Vector3=_smooth_normal(rings,centers,i+1,j)
-                _tri(st,a,b,c,outward,na,nb,nc)
-                _tri(st,a,c,d,outward,na,nc,nd)
+                _tri(st,a,b,c,outward,na,nb,nc,true)
+                _tri(st,a,c,d,outward,na,nc,nd,true)
             else:
                 _tri(st,a,b,c,outward)
                 _tri(st,a,c,d,outward)
@@ -144,7 +152,7 @@ static func _loft(stations:Array[Vector4],segments:int,axis:int,side:int,base_y:
         var neighbor:int=1 if end==0 else end-1
         var outward:Vector3=center-centers[neighbor]
         for j in range(segments):
-            _tri(st,center,ring[j],ring[(j+1)%segments],outward)
+            _tri(st,center,ring[j],ring[(j+1)%segments],outward,Vector3.ZERO,Vector3.ZERO,Vector3.ZERO,smooth)
     return st.commit()
 
 # Generic decorative medallion, seated on the existing art surface.
@@ -265,6 +273,21 @@ static func _finish_pixel(p:Vector2,kind:String,grain:float)->Color:
     var value:float=clampf(v,0.0,1.0)
     return Color(value,clampf(value-0.025*rim,0.0,1.0),clampf(value-0.06*rim,0.0,1.0),1.0)
 
+# Shared normal detail is derived from the decorative paint masks. It
+# changes illumination only, never the silhouette or collision geometry.
+static func _finish_height(p:Vector2)->float:
+    var panel:float=minf(_panel_mask(p,"shell"),minf(_panel_mask(p,"wing"),_panel_mask(p,"trim")))
+    var inset:float=1.0-smoothstep(-0.65,0.15,panel)
+    var groove:float=1.0-smoothstep(0.18,0.72,absf(panel))
+    var rim:float=1.0-smoothstep(0.10,0.80,absf(panel+1.30))
+    return 0.13*inset-0.16*groove+0.09*rim+0.008*sin(p.x*1.7)*sin(p.y*1.3)
+
+static func _normal_pixel(p:Vector2)->Color:
+    var dx:float=_finish_height(p+Vector2(0.5,0))-_finish_height(p-Vector2(0.5,0))
+    var dy:float=_finish_height(p+Vector2(0,0.5))-_finish_height(p-Vector2(0,0.5))
+    var normal:=Vector3(-dx,-dy,1.0).normalized()
+    return Color(normal.x*0.5+0.5,normal.y*0.5+0.5,normal.z*0.5+0.5,1.0)
+
 static func _finish_atlas(kind:String)->ImageTexture:
     if not _finish_maps.has(kind):
         var image:=Image.create(256,256,false,Image.FORMAT_RGB8)
@@ -272,7 +295,7 @@ static func _finish_atlas(kind:String)->ImageTexture:
             for x in range(256):
                 var p:=Vector2((float(x)+0.5)*0.5,(float(y)+0.5)*0.5)
                 var grain:float=float((x*11+y*17+x*y*3)%13)/255.0
-                image.set_pixel(x,y,_finish_pixel(p,kind,grain))
+                image.set_pixel(x,y,_normal_pixel(p) if kind=="normal" else _finish_pixel(p,kind,grain))
         if kind=="wing":
             # Original identity glyph, double-resolution pixel layout.
             var glyphs:Array=[
@@ -287,7 +310,7 @@ static func _finish_atlas(kind:String)->ImageTexture:
                             for dy in range(2):
                                 for dx in range(2):
                                     image.set_pixel(2*(78+letter*6+column)+dx,2*(59+row)+dy,Color("#252a30"))
-        image.generate_mipmaps()
+        image.generate_mipmaps(kind=="normal")
         _finish_maps[kind]=ImageTexture.create_from_image(image)
     return _finish_maps.get(kind) as ImageTexture
 
@@ -427,6 +450,9 @@ static func build(faction:int,detail:int)->Node3D:
             finish.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED
             finish.metallic_texture=shell.roughness_texture
             finish.metallic_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+            finish.normal_enabled=true
+            finish.normal_texture=_finish_atlas("normal")
+            finish.normal_scale=0.55
     _part(body,"Shell",_mesh("shell",lod),shell)
     _part(body,"DorsalTrim",_mesh("trim",lod),trim)
     for side in [-1,1]:
