@@ -13,18 +13,19 @@ var _session
 var _provider
 var _templates: Array=[]
 var _rooms_enabled:=false
+var _ranked_enabled:=false
 var _lobby
 var _workshop
 var _battle
 var _switching := false
 
-func bind_runtime(session: Variant, provider: Variant, templates: Array, rooms_enabled: bool=false) -> bool:
+func bind_runtime(session: Variant, provider: Variant, templates: Array, rooms_enabled: bool=false, ranked_enabled: bool=false) -> bool:
     if is_inside_tree() or not session is Controller or not provider is Provider or not provider.configured_for(session):
         return false
     # Reuse the lobby's exact trusted catalogue contract before accepting the
     # runtime. No credentials are copied into the host.
     var probe=LobbyScene.instantiate()
-    var valid: bool=probe.bind_runtime(session,provider,templates,rooms_enabled)
+    var valid: bool=probe.bind_runtime(session,provider,templates,rooms_enabled,ranked_enabled)
     probe.free()
     if not valid:
         return false
@@ -32,6 +33,7 @@ func bind_runtime(session: Variant, provider: Variant, templates: Array, rooms_e
     _provider=provider
     _templates=templates.duplicate(true)
     _rooms_enabled=rooms_enabled
+    _ranked_enabled=ranked_enabled
     return true
 
 func _ready() -> void:
@@ -40,7 +42,7 @@ func _ready() -> void:
         add_child(_session)
     _lobby=LobbyScene.instantiate()
     if is_instance_valid(_provider):
-        if not _lobby.bind_runtime(_session,_provider,_templates,_rooms_enabled):
+        if not _lobby.bind_runtime(_session,_provider,_templates,_rooms_enabled,_ranked_enabled):
             push_error("Online lobby runtime rejected")
     _lobby.back_requested.connect(_exit_host)
     _lobby.workshop_requested.connect(_open_workshop)
