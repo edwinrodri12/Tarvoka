@@ -8,6 +8,7 @@ const Api = preload("res://scripts/online/OnlineApiClientV1.gd")
 const MatchState = preload("res://scripts/online/OnlineMatchStateV1.gd")
 const RoomJournal = preload("res://scripts/online/OnlineRoomRequestJournalV1.gd")
 const RoomsState = preload("res://scripts/online/OnlineRoomsStateV1.gd")
+const RankedState = preload("res://scripts/online/OnlineRankedStateV1.gd")
 const LobbyState = preload("res://scripts/online/OnlineLobbyStateV1.gd")
 const Feedback = preload("res://scripts/online/WorkshopFeedbackV1.gd")
 const Workshop = preload("res://scripts/online/WorkshopClientStateV1.gd")
@@ -20,6 +21,7 @@ var _journal = Journal.new()
 var _journal_blocked := false
 var _api = Api.new()
 var _lobby = LobbyState.new()
+var _ranked=RankedState.new()
 var _rooms = RoomsState.new()
 var _room_journal=RoomJournal.new()
 var _room_mutation: Dictionary={}
@@ -87,6 +89,7 @@ func _attach_session(origin: String, verified_actor: String, access_token: Strin
     if _actor!=verified_actor or _origin!=origin:
         _workshop.reset()
         _lobby.reset()
+        _ranked.reset()
         _rooms.reset()
         _match.reset()
         _opponent={}
@@ -117,6 +120,7 @@ func logout() -> void:
     _room_journal_blocked=false
     _workshop.reset()
     _lobby.reset()
+    _ranked.reset()
     _rooms.reset()
     _match.reset()
     _opponent={}
@@ -134,6 +138,16 @@ func busy() -> bool:
 
 func has_session() -> bool:
     return _api.has_session()
+
+func ranked_view() -> Dictionary:
+    return _ranked.view() if has_session() else {}
+
+func refresh_ranked() -> bool:
+    return has_session() and not busy() and _api.send("ranked_view")
+
+func consent_ranked(season: String,opted_in: bool) -> bool:
+    if not has_session() or busy() or _ranked.view().get("season")!=season: return false
+    return _api.send("ranked_consent",{"season":season,"opted_in":opted_in})
 
 func profile() -> Dictionary:
     return _lobby.profile() if has_session() else {}
@@ -433,6 +447,10 @@ func _completed(operation: String, context: Dictionary, result: Dictionary) -> v
     elif result.get("ok")==true:
         var valid := false
         match operation:
+            "ranked_view":
+                valid=_ranked.accept_view(result)
+            "ranked_consent":
+                valid=_ranked.accept_consent(context,result)
             "rooms_recover":
                 valid=_rooms.accept_recovery(result)
             "rooms_list":
@@ -484,6 +502,7 @@ func _completed(operation: String, context: Dictionary, result: Dictionary) -> v
         _match.mark_interrupted()
         _match.require_refresh()
         _workshop.reset()
+        _ranked.reset()
     changed.emit()
     operation_result.emit(operation,reply.duplicate(true))
 
