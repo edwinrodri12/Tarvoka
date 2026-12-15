@@ -8,6 +8,25 @@ func set_supply_mode(enabled: bool) -> void:
     supply_mode = enabled
     queue_redraw()
 
+func _native_configuration() -> Dictionary:
+    var labels: Dictionary = {}
+    _append_label(labels,view["base"],"BASE")
+    for id in view.get("sites",{}):
+        _append_label(labels,view["sites"][id],("A" if id==Mission.RECIPIENTS[0] else "B")+(" ✓" if id in view.get("delivered",[]) else ""))
+    var attacks: Dictionary = {}
+    for unit in view["field"]["units"]:
+        if unit["id"]==Mission.TRUCK and unit["hp"]>0:
+            _append_label(labels,unit["pos"],"COMBUSTIBLE %d"%unit["fuel"])
+        if unit["id"]!=Mission.HOSTILE or unit["hp"]<=0:
+            continue
+        var terrain: Array = view["field"]["terrain"]
+        for y in range(terrain.size()):
+            for x in range(terrain[y].size()):
+                var distance: int = absi(x-unit["pos"].x)+absi(y-unit["pos"].y)
+                if distance>=unit["attack_min_range"] and distance<=unit["attack_range"]:
+                    attacks[Vector2i(x,y)] = true
+    return {"labels":labels,"faction":3,"attacks":attacks}
+
 func _draw() -> void:
     draw_rect(Rect2(Vector2.ZERO,size),Chrome.BACKGROUND)
     if view.is_empty():

@@ -37,6 +37,24 @@ func _ready() -> void:
     super._ready()
     clip_contents = true
 
+func _sync_native() -> void:
+    if native_board == null:
+        return
+    if not use_native_3d or view.is_empty():
+        native_board.hide_board()
+        return
+    var field: Dictionary = view.get("field",{}).duplicate(true)
+    field[Biome.FIELD] = biome
+    var sight: Dictionary = {}
+    if view.has("visible") or view.has("explored"):
+        sight = NativeBoard.public_sight(view)
+    var labels: Dictionary = markers.duplicate()
+    for cell in labels:
+        var owner: int = int(view.get("ownership",{}).get(cell,-1))
+        labels[cell] = str(labels[cell])+(" · ALIADO" if owner==0 else (" · RIVAL" if owner==1 else ""))
+    native_board.sync_board(field,selected,pending,reachable,attack_tiles,labels,
+        interactive,player_faction,sight,night)
+
 func grid() -> Vector2i:
     var terrain: Array = view.get("field",{}).get("terrain",[])
     return Vector2i(10,8) if terrain.is_empty() else Vector2i(terrain[0].size(),terrain.size())
@@ -58,6 +76,10 @@ func cell_at(point: Vector2) -> Vector2i:
     return cell if Rect2i(Vector2i.ZERO,grid()).has_point(cell) else Vector2i(-1,-1)
 
 func toggle_zoom() -> void:
+    if is_instance_valid(native_board) and native_board.visible:
+        magnification = 1.0 if magnification > 1.0 else 1.8
+        native_board.set_zoom_factor(magnification)
+        return
     if magnification > 1.0:
         magnification = 1.0
         pan = Vector2.ZERO

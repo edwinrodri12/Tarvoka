@@ -10,8 +10,131 @@ const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Codec = preload("res://scripts/core/SaveCodec.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
 
+const BattleView = preload("res://scripts/ui/Battle3DMapView.gd")
+const Roles = preload("res://scripts/core/UnitRoles.gd")
+const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
+const Models = preload("res://scripts/ui/UnitModels3D.gd")
+const Domains = preload("res://scripts/core/Domains.gd")
+const Framebuffer = preload("res://scripts/ui/NativeFramebuffer3D.gd")
+const SurfaceFinish = preload("res://scripts/ui/TerrainSurfaceFinish3D.gd")
+
 func _initialize() -> void:
     call_deferred("_run")
+
+func _check_native_presence_and_resolution() -> void:
+    assert(Framebuffer.fit_pixels(Vector2(1520,720)*1.5)==Vector2i(2280,1080))
+    assert(Framebuffer.fit_pixels(Vector2(3840,2160))==Vector2i(2560,1440))
+    assert(Framebuffer.fit_pixels(Vector2(3000,1000))==Vector2i(2560,853))
+    assert(Framebuffer.fit_pixels(Vector2(900,1600))==Vector2i(810,1440))
+    assert(BattleView.tactical_render_shrink(Vector2(1280,720))==1)
+    assert(BattleView.tactical_render_shrink(Vector2(1280,720),true)==2)
+    assert(BattleView.tactical_render_shrink(Vector2(2560,1600))==2)
+    assert(BattleView.tactical_render_shrink(Vector2(2280,1080),false,true)==1)
+    assert(BattleView.tactical_render_shrink(Vector2(2280,1080),true,true)==4)
+    assert(Terrain.tactical_quality_level("tank")==10)
+    assert(Terrain.tactical_quality_level("fighter")==8)
+    assert(SurfaceFinish.texture("soil").get_size()==Vector2(64,64))
+    assert(SurfaceFinish.texture("soil",true).get_size()==Vector2(256,256))
+    assert(SurfaceFinish.texture("soil",true)==SurfaceFinish.texture("soil",true))
+    var terrain: Array = []
+    for y in range(8):
+        var row: Array = []
+        for x in range(10):
+            row.append("plain")
+        terrain.append(row)
+    var units: Array = []
+    for i in range(12):
+        units.append({"id":"native_%d"%i,"role":"line","faction":0,"hp":10,
+            "pos":Vector2i(i%10,i/10),"move_points":3,"attack":4,"acted":false})
+    var state: Dictionary = Session.start(units,terrain,0,false,true,false,false,false)
+    var model: Node3D = Terrain.build(state,"")
+    assert(model!=null)
+    var stats: Dictionary = model.get_meta("render_stats")["units"]
+    assert(stats["visible"]==12 and stats["native_models"]==12)
+    assert(stats["fallback_markers"]==0 and stats["detailed"]<=Terrain.MAX_DETAILED_UNITS)
+    for i in range(12):
+        var unit: Node3D = model.find_child("Unidad3D_native_%d"%i,true,false) as Node3D
+        assert(unit!=null and not unit.has_meta("tarvoka_missing_native_model"))
+    model.free()
+    model = Terrain.build(state,"",0,false,false,false,false,false,true)
+    assert(model!=null)
+    assert(model.get_meta("render_stats")["high_quality"])
+    stats = model.get_meta("render_stats")["units"]
+    assert(stats["native_models"]==12 and stats["detailed"]==12 and stats["fallback_markers"]==0)
+    model.free()
+
+    # Every legacy role previously missing from the art lookup has a real
+    # family representation. Keep the logical ID distinct from the art ID.
+    var aliases: Dictionary = {"assault":"infantry_urban","piercer":"infantry_antitank",
+        "bulwark":"tank","ifv":"apc","artillery":"mlrs","spg":"mlrs",
+        "sam":"mobile_aa","ew":"ew_mobile","logistics":"logistics_mobile"}
+    for role in aliases:
+        assert(Terrain.tactical_art_role(role)==aliases[role])
+    assert(Terrain.tactical_art_role("engineer")=="infantry_engineer")
+    assert(Terrain.tactical_art_role("fighter")=="fighter")
+    # All 32 playable IDs resolve to an authored factory or a dedicated
+    # naval factory; a new unregistered role must fail this contract.
+    for role in Roles.ORDER+Arsenal.ORDER:
+        assert(Models.supports(Terrain.tactical_art_role(role)) or role in ["corvette","frigate","landing_ship","usv"],role)
+    var alias_units: Array = []
+    for role in ["ifv","artillery","spg","sam"]:
+        alias_units.append(Roles.make_unit(role,0,Vector2i(alias_units.size()+1,2),role))
+    var alias_state: Dictionary = Session.start(alias_units,terrain,0,false,true,false,false,false)
+    var alias_map: Node3D = Terrain.build(alias_state,"",0,false,false,false,false,false,true)
+    assert(alias_map!=null)
+    var alias_stats: Dictionary = alias_map.get_meta("render_stats")["units"]
+    assert(alias_stats["native_models"]==4 and alias_stats["fallback_markers"]==0)
+    assert(alias_stats["apc_lod"]==1 and alias_stats["g11_lod"]==2 and alias_stats["g13_lod8"]==1)
+    alias_map.free()
+
+    # Construct the entire real rules roster on a valid coast in BOTH
+    # profiles. Check actual rendered roots, domain and logical identity,
+    # not just membership in an art-name list.
+    var coast: Array = []
+    for y in range(8):
+        var row: Array = []
+        for x in range(10):
+            row.append("water" if y>=6 else "plain")
+        coast.append(row)
+    coast[4][4] = "forest"
+    var roster: Array = []
+    var ground_index := 0
+    var naval_index := 0
+    for role in Roles.ORDER+Arsenal.ORDER:
+        var unit: Dictionary = Roles.make_unit(role,0,Vector2i.ZERO,role)
+        if Domains.domain(unit)==Domains.NAVAL:
+            unit["pos"] = Vector2i(naval_index,6)
+            naval_index += 1
+        else:
+            unit["pos"] = Vector2i(ground_index%10,ground_index/10)
+            ground_index += 1
+        roster.append(unit)
+    var fleet_state: Dictionary = Session.start(roster,coast,0)
+    var before: Dictionary = fleet_state.duplicate(true)
+    var low_tree_vertices := 0
+    for quality in [false,true]:
+        var rendered: Node3D = Terrain.build(fleet_state,"",0,false,false,false,false,false,quality)
+        assert(rendered!=null)
+        var counts: Dictionary = rendered.get_meta("render_stats")["units"]
+        assert(counts["visible"]==roster.size() and counts["native_models"]==roster.size())
+        assert(counts["fallback_markers"]==0)
+        var tree: MultiMeshInstance3D = rendered.get_node_or_null("BosqueInstanciado3D") as MultiMeshInstance3D
+        assert(tree!=null and tree.multimesh.instance_count==2)
+        var vertices: int = tree.multimesh.mesh.surface_get_array_len(0)
+        if quality:
+            assert(vertices>low_tree_vertices)
+            assert(rendered.get_meta("render_stats")["terrain_texture_pixels"]==256)
+        else:
+            low_tree_vertices=vertices
+            assert(rendered.get_meta("render_stats")["terrain_texture_pixels"]==64)
+        for unit in roster:
+            var model_root: Node3D = rendered.get_node_or_null("Unidad3D_"+str(unit["id"])) as Node3D
+            assert(model_root!=null and model_root.get_meta("tarvoka_logical_role")==unit["role"])
+            assert(model_root.get_meta("visual_layer")==Domains.layer(unit))
+            assert(not model_root.find_children("*","MeshInstance3D",true,false).is_empty() or
+                not model_root.find_children("*","MultiMeshInstance3D",true,false).is_empty(),str(unit["role"]))
+        assert(fleet_state==before)
+        rendered.free()
 
 func _check_biome(value: String,dims: Vector2i,
         fog: bool = false) -> Dictionary:
@@ -100,6 +223,7 @@ func _check_biome(value: String,dims: Vector2i,
     return stats
 
 func _run() -> void:
+    _check_native_presence_and_resolution()
     root.content_scale_size = Vector2i(1280,800)
     assert(Biomes.CHOICES.size()==6)
     assert(Biomes.from_index(0)==Biomes.TEMPERATE)
@@ -186,6 +310,34 @@ func _run() -> void:
     assert(Codec.decode(Codec.encode(board.state))==board.state)
     main._open_battle_3d()
     assert(viewer._scene.get_meta("visual_biome")==Biomes.CANYON)
+    viewer.close_view()
+    # Simulate Android's entry policy on the desktop CI runner. The same
+    # production entrypoints, not the manual 3D button, must open the view.
+    main._default_live_3d = true
+    viewer._prefer_high_quality = true
+    main._confirm_new_game()
+    for i in range(3):
+        await process_frame
+    assert(viewer.visible and viewer._live_board==board)
+    assert(viewer._native_framebuffer.active)
+    assert(viewer.preview.get_parent()!=viewer.holder)
+    assert(viewer.preview.size==Framebuffer.fit_pixels(Framebuffer.physical_extent(viewer.holder)))
+    assert(viewer._native_framebuffer.surface.texture==viewer.preview.get_texture())
+    viewer._open_3d_command_center()
+    assert(not viewer.visible and main.command_menu.visible)
+    assert(not viewer._native_framebuffer.active and viewer.preview.get_parent()==viewer.holder)
+    main._close_command_menu()
+    for i in range(3):
+        await process_frame
+    assert(viewer.visible and viewer._live_board==board)
+    viewer.close_view()
+    for i in range(3):
+        await process_frame
+    assert(not viewer.visible) # Explicit compatibility exit stays available.
+    main._continue_from_home()
+    for i in range(3):
+        await process_frame
+    assert(viewer.visible and viewer._live_board==board)
     viewer.close_view()
     main.queue_free()
     print("PASS TARVOKA_3D_FOUR_BIOMES_V20: 4 true mesh biomes, 10x8/24x18/40x30, fog secrecy, 3D mobile battle controls, main save, bounded GPU resources")

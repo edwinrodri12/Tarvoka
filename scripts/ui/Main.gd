@@ -143,6 +143,9 @@ var campaign_button: Button
 var iso_view_button: Button
 var battle_3d_button: Button
 var battle_3d_view: Control
+var _resume_default_3d_after_overlay := false
+# Testable platform policy; desktop legacy QA keeps its manual entry.
+var _default_live_3d := OS.has_feature("mobile")
 var battery_saver_button: Button
 var battle_minimap: Control
 var minimap_caption: Label
@@ -554,7 +557,7 @@ func _ready() -> void:
     battery_saver_button = Button.new()
     battery_saver_button.text = "Ahorro de batería: desactivado"
     battery_saver_button.custom_minimum_size.y = 43
-    battery_saver_button.tooltip_text = "Reduce animación ambiental; las órdenes y ataques mantienen sus efectos"
+    battery_saver_button.tooltip_text = "Calidad alta por defecto en Android; activa para reducir resolución, detalle distante y ambiente"
     battery_saver_button.pressed.connect(_toggle_battery_saver)
     panel.add_child(battery_saver_button)
     camera_zoom_out = Button.new()
@@ -1971,6 +1974,8 @@ func _process(_delta: float) -> void:
     # every rendered frame (~60 times/second), even with no player input.
     # A battle-state snapshot hash updates the tactical summary only on change.
     var summary_key: int = _battle_summary_key()
+    if _resume_default_3d_after_overlay:
+        _open_default_battle_3d()
     # A drawer can be opened under a temporary lock between Main frames.
     # Its authority must recover even if the canonical key returns to its
     # previous value. This is a cheap boolean update, not a data rebuild.
@@ -2556,6 +2561,7 @@ func _load_game(path: String = "user://tarvoka_battle_v1.json") -> bool:
         if board.state.has("control") and board.state["control"].has("first_faction"):
             first_picker.select(int(board.state["control"]["first_faction"]))
         call_deferred("_frame_camera_after_layout")
+        _schedule_default_battle_3d()
         return true
     return false
 
@@ -2609,6 +2615,7 @@ func _confirm_new_game() -> void:
     if skirmish_setup != null and skirmish_setup.visible:
         skirmish_setup.hide()
         _set_compact_hud(OS.has_feature("mobile"))
+    _schedule_default_battle_3d()
 
 func _selected_map_size() -> Vector2i:
     match map_size_picker.get_selected_id():
@@ -2978,6 +2985,7 @@ func _continue_from_home() -> void:
     home_menu.hide()
     if OS.has_feature("mobile"):
         _set_compact_hud(true)
+    _schedule_default_battle_3d()
 
 func _prepare_skirmish() -> void:
     _close_live_3d_for_navigation()
@@ -3201,6 +3209,7 @@ func _close_results_screen() -> void:
         results_scrim.hide()
 
 func _close_live_3d_for_navigation(restore_map_focus: bool = true) -> void:
+    _resume_default_3d_after_overlay = false
     if is_instance_valid(battle_3d_view) and battle_3d_view.visible:
         battle_3d_view.close_view(restore_map_focus)
 
@@ -3336,8 +3345,33 @@ func _toggle_battery_saver() -> void:
     if command_menu != null:
         command_menu.refresh_settings_controls()
 
+# Android matches enter live 3D by default, but opaque navigation and
+# terminal screens never start an invisible GPU scene. The explicit 2D
+# exit remains available as an accessibility/performance fallback.
+func _schedule_default_battle_3d() -> void:
+    # Confirmation dialogs can still be closing in the deferred frame.
+    # Retain the request until the actual battlefield becomes available.
+    _resume_default_3d_after_overlay = _default_live_3d
+    if _resume_default_3d_after_overlay:
+        call_deferred("_open_default_battle_3d")
+
+func _open_default_battle_3d() -> void:
+    if not _default_live_3d:
+        _resume_default_3d_after_overlay = false
+        return
+    if board == null or board.state.is_empty() or int(board.state.get("winner",-1)) != -1:
+        _resume_default_3d_after_overlay = false
+        return
+    if _terminal_results_blocked() or not board.pending_order.is_empty():
+        return
+    if (is_instance_valid(command_menu) and command_menu.visible) or (is_instance_valid(objectives_panel) and objectives_panel.visible):
+        return
+    _resume_default_3d_after_overlay = false
+    if not is_instance_valid(battle_3d_view) or not battle_3d_view.visible:
+        _open_battle_3d()
+
 func _open_battle_3d() -> void:
-    # Lazy creation: a normal Android match pays no 3D GPU/memory cost.
+    # Lazy allocation on first actual battle, not in the home menu.
     if board == null or board.state.is_empty():
         return
     if not board.pending_order.is_empty():
@@ -3353,12 +3387,17 @@ func _open_battle_3d() -> void:
         # Live 3D shares the same safe battle actions and real command menus.
         # Menu and Objectives close the 3D viewport before opening their
         # existing interfaces, preventing modal input from leaking through.
-        battle_3d_view.connect("command_center_requested",Callable(self,"_open_command_menu"))
-        battle_3d_view.connect("objectives_requested",Callable(self,"_open_objectives_radar"))
+        battle_3d_view.connect("command_center_requested",func():
+            _resume_default_3d_after_overlay = _default_live_3d
+            _open_command_menu())
+        battle_3d_view.connect("objectives_requested",func():
+            _resume_default_3d_after_overlay = _default_live_3d
+            _open_objectives_radar())
         battle_3d_view.connect("end_turn_requested",Callable(self,"_end_turn"))
         battle_3d_view.connect("resupply_requested",Callable(self,"_resupply_unit"))
-        battle_3d_view.connect("site_production_requested",
-            Callable(self,"_open_site_production"))
+        battle_3d_view.connect("site_production_requested",func(site_pos: Vector2i):
+            _resume_default_3d_after_overlay = _default_live_3d
+            _open_site_production(site_pos))
     if not battle_3d_view.open_from_board(board):
         board.message = "No se pudo abrir el terreno 3D de esta partida."
         board.queue_redraw()

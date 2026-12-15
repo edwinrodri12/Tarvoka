@@ -109,6 +109,10 @@ var immersive_hud: Control
 var _three_d_shortcuts: HBoxContainer
 var city_perf_probe
 var _immersive_mode := false
+const NativeFramebuffer = preload("res://scripts/ui/NativeFramebuffer3D.gd")
+var _native_framebuffer = NativeFramebuffer.new()
+var _high_quality_live := false
+var _prefer_high_quality := OS.has_feature("mobile")
 var building_info_panel
 var unit_detail_panel
 var _dismissed_site_cell := Vector2i(-1,-1)
@@ -126,8 +130,9 @@ func _ready() -> void:
     holder = SubViewportContainer.new()
     holder.name = "VisorTactico3D"
     holder.stretch = true
-    # Mobile GPU safe default even before the first resize callback.
-    holder.stretch_shrink = 2
+    # Full-resolution tactical rendering on ordinary landscape screens.
+    # Oversized targets and explicit battery saver still use a bounded budget.
+    holder.stretch_shrink = 1
     holder.mouse_filter = Control.MOUSE_FILTER_STOP
     holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     holder.offset_top = 62
@@ -989,6 +994,10 @@ func sync_live_battle(sync_key: int) -> void:
         return
     _live_sync_key = sync_key
     var current: Dictionary = _current_state()
+    var wanted_quality: bool = _prefer_high_quality and not bool(_live_board.get("battery_saver"))
+    if current == _state_snapshot and wanted_quality != _high_quality_live and not _has_external_pending_order() and _order_quote.is_empty():
+        _refresh_from_board(true)
+        return
     if current != _state_snapshot:
         if bool(_live_board.get("_ai_running")) and not bool(_live_board.get("_ai_last_action_observable")):
             _camp_ai_receipt={}
@@ -1142,18 +1151,24 @@ func _resupply_3d() -> void:
     resupply_requested.emit()
     _refresh_from_board()
 
+# Pure sizing contract: normal quality uses the available pixels up to
+# the existing GPU cap; the old 640x400 budget is only for battery saver.
+static func tactical_render_shrink(target: Vector2, battery_saver: bool = false, high_quality: bool = false) -> int:
+    var cap := Vector2(640,400) if battery_saver else (Vector2(2560,1440) if high_quality else Vector2(1280,800))
+    return clampi(ceili(maxf(target.x/cap.x,target.y/cap.y)),1,8)
+
 func _sync_viewport_size() -> void:
     # A non-stretched viewport has an explicitly managed pixel size.
     # Deferred layout callbacks must not override that owner's resolution.
-    if preview == null or holder == null or not holder.stretch:
+    if preview == null or holder == null:
         return
-    # Limit GPU texture memory in mobile 8-player-sized maps; upscale via
-    # SubViewportContainer, not a full-resolution 2560x1600 render target.
-    # Stretch containers override a child's size on the next frame.
-    # Set stretch_shrink on the *container*, which is the authoritative
-    # control for both rendered pixel count and the presented texture.
-    var shrink: int = maxi(2,ceili(maxf(
-        holder.size.x/640.0,holder.size.y/400.0)))
+    if _native_framebuffer.active:
+        _native_framebuffer.sync(holder,preview)
+        return
+    if not holder.stretch:
+        return
+    var saver: bool = is_instance_valid(_live_board) and bool(_live_board.get("battery_saver"))
+    var shrink: int = tactical_render_shrink(holder.size,saver,_high_quality_live)
     # With stretch enabled Godot owns the SubViewport size; a manual
     # assignment is rejected with a native warning. Keep a single owner.
     holder.stretch_shrink = shrink
@@ -1169,7 +1184,12 @@ func _process(_delta: float) -> void:
         _engineer_index.step(_engineer_index_interaction_busy())
     if is_instance_valid(_climate):
         _climate.advance(_delta,_live_board != null and bool(_live_board.get("battery_saver")))
-    if preview.size.x > 1280 or preview.size.y > 800:
+    if _native_framebuffer.active:
+        _native_framebuffer.sync(holder,preview)
+        return
+    var saver: bool = is_instance_valid(_live_board) and bool(_live_board.get("battery_saver"))
+    var cap := Vector2i(640,400) if saver else (Vector2i(2560,1440) if _high_quality_live else Vector2i(1280,800))
+    if preview.size.x > cap.x or preview.size.y > cap.y:
         holder.stretch_shrink = mini(8,holder.stretch_shrink+1)
 
 func _engineer_index_interaction_busy() -> bool:
@@ -1265,7 +1285,7 @@ func _focus_for_selected(state: Dictionary, selected_id: String) -> Vector2i:
     return Vector2i(_dims.x/2,_dims.y/2)
 
 func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 0,
-        show_ranges: bool = true, preserve_sfx_owner: bool = false) -> bool:
+        show_ranges: bool = true, high_quality: bool = false, preserve_sfx_owner: bool = false) -> bool:
     # Reject invalid maps before modifying any displayed scene or pending order.
     var terrain: Variant = state.get("terrain",[])
     if not terrain is Array or not Rules.valid_terrain(terrain) or not state.get("units",[]) is Array:
@@ -1309,7 +1329,13 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     if is_instance_valid(_scene):
         _scene.free()
     _scene = null
-    var model: Node3D = Terrain.build(state,public_selection,_viewing_side)
+    _high_quality_live = high_quality
+    if high_quality:
+        _native_framebuffer.enable(holder,preview)
+    else:
+        _native_framebuffer.disable(holder,preview)
+    preview.msaa_3d = Viewport.MSAA_2X if high_quality else Viewport.MSAA_DISABLED
+    var model: Node3D = Terrain.build(state,public_selection,_viewing_side,false,false,false,false,false,high_quality)
     if model == null:
         _selected_cell = Vector2i(-1,-1)
         _dims = Vector2i.ZERO
@@ -1373,9 +1399,11 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     _update_order_ui()
     var statistics: Dictionary = model.get_meta("render_stats")
     var units: Dictionary = statistics["units"]
-    stats_label.text = ("%d × %d · %d sectores · %d unidades visibles (%d modelos detallados)"
+    stats_label.text = ("%d × %d · %d sectores · %d unidades visibles (%d modelos 3D)"
         % [_dims.x,_dims.y,int(statistics["chunks"]),
-            int(units["visible"]),int(units["detailed"])])
+            int(units["visible"]),int(units.get("native_models",0))])
+    if int(units.get("fallback_markers",0))>0:
+        stats_label.text += " · %d modelos no disponibles" % int(units["fallback_markers"])
     stats_label.text += " · bioma %s · %d laderas, %d bosques · %d mallas extra" % [
         Biomes.label_for(visual_biome),
         int(statistics.get("mountain_ridges",0)),
@@ -1399,7 +1427,8 @@ func open_from_board(board: Control, show_ranges: bool = true) -> bool:
     if not state is Dictionary:
         return false
     var viewer: int = 0 if bool(board.get("ai_enabled")) else int(state.get("faction",0))
-    if not open_from_state(state,str(board.get("selected_id")),viewer,show_ranges,_live_board==board):
+    var high_quality: bool = _prefer_high_quality and not bool(board.get("battery_saver"))
+    if not open_from_state(state,str(board.get("selected_id")),viewer,show_ranges,high_quality,_live_board==board):
         return false
     _live_board = board
     if board.has_method("set_sfx_3d_owner"):
@@ -1432,6 +1461,7 @@ func open_from_board(board: Control, show_ranges: bool = true) -> bool:
     # Fullscreen map-first mode is exclusive to a live game, never to a
     # detached 3D studio preview (where execution must remain impossible).
     _set_immersive_mode(true)
+    _sync_viewport_size()
     immersive_hud.call("attach_board",board)
     var radar_frame: PanelContainer = immersive_hud.get("radar_panel") as PanelContainer
     var radar_view: Control = immersive_hud.get("radar") as Control
@@ -2846,6 +2876,8 @@ func close_view(restore_map_focus: bool = true) -> void:
     _set_immersive_mode(false)
     hide()
     preview.render_target_update_mode = SubViewport.UPDATE_DISABLED
+    _native_framebuffer.disable(holder,preview)
+    _high_quality_live = false
     city_perf_probe.set_recording(false)
     city_perf_probe.attach_battle(null)
     if _scene != null:
