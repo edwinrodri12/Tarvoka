@@ -16,3 +16,21 @@ La primera ronda de la muestra inicial confirma que la modalidad moderna con ape
 Verificación local exacta del runner y selector original (2fbca21): 8 + 5 tests PASS. Hashes Git de los cuatro blobs coinciden con GitHub: runner b6dde265bfb2aa60a0008228f992a68114b95336; tests runner 0217f1e987d6fe1bc175d755e360fa59fce48bd2; selector 4606eb680bf2d2f22c020f0ae6b2dcbb477f8088; tests selector 85d14dc1cc10d7ca7cce24e6eb2bb235183b6853.
 
 Artefactos reales de CI 49629217053: 16923050563 (modern fixed), 16922582611 (classic calibration), 16923886120 (classic fixed). El runner validó 660 filas, 45 grupos, 49.959 órdenes reejecutadas; 653 partidas terminadas y 7 censuradas. SHA fuente 95f63514c8f513e30c6f2f42295687383956f124; huella **parcial** d39370766fbc32b8f0634c6e8f30d67ee3255f9ae515de7bc0a8547fe966d62a. Selector rechazó correctamente la ausencia de modern calibration. No se abrió reserva. Sin modificar las reglas de ranking predefinidas, reforzar que la selección exige todos los 15 brazos de entrenamiento (900 filas), incluso diagnósticos. No omitir variantes fallidas.
+
+## Cierre de calibración y congelación — 15 dic 2026
+La nueva versión del selector 12420b1 superó 6/6 tests locales (blobs idénticos: a60d75d7a70c9701f1f5fabb2aad9195a28c1bbe y 77dd38c42cc499da45c6fac77773101955fdf82d). CI 49629217053: los cuatro jobs de simulación y el analizador pasaron. Se descargó el cuarto artefacto 16923566601. Análisis local de los 900 registros completos: 60 grupos, 884 resueltas, 16 censuradas (todas eliminación moderna), 72.382 órdenes reejecutadas, 489 victorias de iniciador y 395 respondedor sumando brazos heterogéneos. Huella completa: 2798929a8aa9d63a2f7f5ddf0c31bd84c2ef7b7a5b16a0f2f2621baf901d1852. No confundir la suma de brazos con una tasa de equilibrio.
+
+| Variante | Clásica primero/segundo | Moderna primero/segundo |
+|---|---:|---:|
+| baseline | 25/3 | 22/10 |
+| opening_3 | 16/12 | 10/22 |
+| opening_3_round | 10/18 | 10/22 |
+| opening_3_reply_100 | 16/12 | 10/22 |
+| opening_3_reply_200 | 16/12 | 10/22 |
+| opening_1 | 7/21 | 16/16 |
+| opening_2 | 11/17 | 8/24 |
+| combined | 4/24 | 8/24 |
+
+**Shortlist vacía en las dos modalidades.** La apertura moderna de una orden parece 50/50 global, pero falla el requisito preestablecido de no empeorar el sesgo de una cohorte: fixed 4/12, calibration 12/4 (riesgo 0.25 frente a 0.125 del control en calibration). La apertura clásica actual es la mejor de los candidatos permitidos en paridad global, aunque no es certificación PvP. La política de urgencia simétrica sin límite inicial es diagnóstica y no se promociona.
+
+Plan congelado **antes de consultar la reserva** en docs/AI_INITIATIVE_FROZEN_PLAN_20261215.json. Proyección compacta del resultado real del selector, conserva exactamente schema, source, training_sha256, listas vacías y brazos de reserva; perfiles completos reproducibles con los cuatro ZIP. Ejecutar exclusivamente baseline y opening_3 para ambas modalidades (64 partidas) en SHA 95f63514. No utilizar estos resultados para escoger ni afinar candidatos posteriores; nuevas familias deben tener una reserva nueva y predeclarada. No modificar criterios por resultados observados. El flujo CI adicional solo ejecuta este plan.

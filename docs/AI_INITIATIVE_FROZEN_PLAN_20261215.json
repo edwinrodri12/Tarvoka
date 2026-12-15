@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "source": "95f63514c8f513e30c6f2f42295687383956f124",
+  "training_sha256": "2798929a8aa9d63a2f7f5ddf0c31bd84c2ef7b7a5b16a0f2f2621baf901d1852",
+  "modes": {
+    "classic": {
+      "shortlist": [],
+      "holdout_candidates": [
+        "baseline",
+        "opening_3"
+      ]
+    },
+    "modern": {
+      "shortlist": [],
+      "holdout_candidates": [
+        "baseline",
+        "opening_3"
+      ]
+    }
+  },
+  "warning": "Research shortlist only. No automatic promotion; small correlated fixtures do not establish human balance.",
+  "provenance": {
+    "selector_commit": "12420b15dd5da2682f7e6ab2ab5c4f53965366eb",
+    "run_id": 49629217053,
+    "artifact_ids": [
+      16923050563,
+      16922582611,
+      16923886120,
+      16923566601
+    ],
+    "rows": 900,
+    "groups": 60,
+    "resolved": 884,
+    "censored": 16,
+    "replayed": 72382,
+    "representation": "Compact projection of locally generated frozen plan, omitting bulky profiles. Reconstruct full profiles from the four source artifacts with the recorded selector commit."
+  }
+}
