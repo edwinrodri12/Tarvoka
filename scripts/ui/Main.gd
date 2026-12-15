@@ -1,5 +1,9 @@
 extends Control
 
+# A successful new/load operation replaces the presentation session.
+# Audio listens without inferring gameplay from UI visibility.
+signal battle_session_replaced
+
 const BoardScript = preload("res://scripts/ui/TouchBoard.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
@@ -2581,6 +2585,7 @@ func _load_game(path: String = "user://tarvoka_battle_v1.json") -> bool:
             first_picker.select(int(board.state["control"]["first_faction"]))
         call_deferred("_frame_camera_after_layout")
         _schedule_default_battle_3d()
+        battle_session_replaced.emit()
         return true
     return false
 
@@ -2635,6 +2640,7 @@ func _confirm_new_game() -> void:
         skirmish_setup.hide()
         _set_compact_hud(OS.has_feature("mobile"))
     _schedule_default_battle_3d()
+    battle_session_replaced.emit()
 
 func _selected_map_size() -> Vector2i:
     match map_size_picker.get_selected_id():
