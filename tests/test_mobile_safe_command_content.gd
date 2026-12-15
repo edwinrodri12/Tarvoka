@@ -1,5 +1,7 @@
 extends SceneTree
 const Storage=preload("res://tests/qa_isolated_user_data.gd")
+const External=preload("res://tests/helpers/ExternalQaProfile.gd")
+const SLOTS=["user://tarvoka_autosave_v1.json","user://tarvoka_battle_v1.json","user://tarvoka_display_preferences_v1.cfg","user://tarvoka_audio_preferences_v2.cfg","user://tarvoka_audio_preferences_v1.cfg","user://tarvoka_sfx_preferences_v1.cfg"]
 const SafeLayout=preload("res://scripts/ui/MenuSafeLayout.gd")
 const Mapper=preload("res://scripts/ui/MobileSafeRect.gd")
 
@@ -46,7 +48,9 @@ func _verify(menu: Control,safe: Rect2,viewport: Rect2) -> void:
 
 func _run() -> void:
     create_timer(90.0).timeout.connect(_watchdog)
-    if not Storage.begin("safe_command_content"):
+    var external: bool=not OS.get_environment("TARVOKA_QA_PROFILE").is_empty()
+    var isolated: bool=External.begin(SLOTS) if external else Storage.begin("safe_command_content")
+    if not isolated:
         quit(1)
         return
     root.content_scale_size=Vector2i(1520,720)
@@ -95,6 +99,27 @@ func _run() -> void:
             assert(main.board.state==state and main.board.pending_order==pending)
     print("PASS safe command center four live tabs fit bottom and asymmetric cutout without changing battle or pending authority")
     var applied: StyleBox=menu.get_theme_stylebox("panel")
+    menu.tabs.current_tab=0
+    await _settle()
+    # Simulate the native callback with its accepted raw sample.
+    main._menu_safe_native_raw=cutout_snapshot
+    main._emit_safe_menu_geometry(cutout_snapshot,viewport)
+    assert(main._menu_safe_command_receipt_live)
+    menu.command_confirm_exit.show()
+    await _settle()
+    assert(not main._menu_safe_command_receipt_live)
+    assert(main._safe_command_geometry(cutout_snapshot,viewport).is_empty())
+    main._emit_safe_menu_geometry(cutout_snapshot,viewport)
+    assert(not main._menu_safe_command_receipt_live)
+    menu.command_confirm_exit.hide()
+    await _settle()
+    main._emit_safe_menu_geometry(cutout_snapshot,viewport)
+    assert(main._menu_safe_command_receipt_live)
+    main._menu_safe_native_raw=""
+    main._invalidate_safe_command_receipt()
+    main._emit_safe_menu_geometry(cutout_snapshot,viewport)
+    assert(not main._menu_safe_command_receipt_live)
+    assert(main.board.state==state and main.board.pending_order==pending)
     main._menu_safe_last_receipt="previous open"
     main._close_command_menu()
     await _settle()
@@ -115,6 +140,6 @@ func _run() -> void:
     assert(main.board.state==state and main.board.pending_order==pending)
     main.queue_free()
     await _settle()
-    assert(Storage.finish(["user://tarvoka_autosave_v1.json","user://tarvoka_battle_v1.json","user://tarvoka_display_preferences_v1.cfg"]))
+    assert(External.finish() if external else Storage.finish(SLOTS))
     print("PASS safe command reopen and clear restore original style and preserve live board authority")
     quit(0)
