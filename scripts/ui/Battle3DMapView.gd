@@ -901,14 +901,18 @@ func sync_live_battle(sync_key: int) -> void:
     if retired_local:
         _drop_3d_quote() # Retire only the local obsolete reference.
     var refresh_controls:bool=ownership_changed or retired_local
-    if _live_sync_key == sync_key:
+    var wanted_quality: bool = _prefer_high_quality and not bool(_live_board.get("battery_saver"))
+    # A profile switch can be deferred while a quote owns a pending order.
+    # Even if the caller's summary key is unchanged on the next frame, the
+    # first safe opportunity must apply it, without discarding that quote.
+    var apply_quality: bool = wanted_quality != _high_quality_live and _order_quote.is_empty() and _live_board.get("pending_order").is_empty()
+    if _live_sync_key == sync_key and not apply_quality:
         if refresh_controls:
             _update_order_ui()
         return
     _live_sync_key = sync_key
     var current: Dictionary = _current_state()
-    var wanted_quality: bool = _prefer_high_quality and not bool(_live_board.get("battery_saver"))
-    if current == _state_snapshot and wanted_quality != _high_quality_live and not _has_external_pending_order() and _order_quote.is_empty():
+    if current == _state_snapshot and apply_quality:
         _refresh_from_board(true)
         return
     if current != _state_snapshot:

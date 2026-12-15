@@ -94,8 +94,8 @@ func _run() -> void:
         screen.board.use_native_3d = true
         screen.board._sync_native()
         var native: Control = screen.board.native_board
-        assert(native.visible and native.annotations.get_meta("mission_prop_count")==initial["rubble"].size())
-        for prop in native.annotations.get_children():
+        assert(native.visible and native.mission_props.get_meta("mission_prop_count")==initial["rubble"].size())
+        for prop in native.mission_props.get_children():
             if prop.has_meta("mission_prop_kind"):
                 assert(prop.get_meta("visual_only") and not prop.has_meta("faction"))
                 assert(not prop.find_children("*","MeshInstance3D",true,false).is_empty())

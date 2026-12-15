@@ -23,6 +23,8 @@ var preview: SubViewport
 var camera: Camera3D
 var scene: Node3D
 var annotations: Node3D
+var mission_props: Node3D
+var _prop_key: Array = []
 var cells: Dictionary = {}
 var dimensions := Vector2i.ZERO
 var zoom_factor := 1.0
@@ -109,6 +111,8 @@ func hide_board() -> void:
         scene.free()
     scene = null
     annotations = null
+    mission_props = null
+    _prop_key.clear()
     _climate = null
     _saved_field.clear()
     _saved_sight.clear()
@@ -184,13 +188,19 @@ func sync_board(field: Dictionary, selected: String, pending: Vector2i,
         _climate.configure(geometry["origins"],geometry["surface"],world.environment,sun,background,weather_mode,initial,night)
         _climate.advance(0.0,_battery_saver)
         annotations = null
+        mission_props = null
+        _prop_key.clear()
         _overlay_key.clear()
         if old_size != dimensions:
             frame_map()
-    var next_key: Array = [selected,pending,moves.duplicate(),attacks.duplicate(),labels.duplicate(),props.duplicate(true)]
+    # Mission objects depend only on public positions and quality; a
+    # selection/preview changes the overlay, not the convoy or civilians.
+    if not is_instance_valid(mission_props) or props != _prop_key:
+        _sync_props(props)
+    var next_key: Array = [selected,pending,moves.duplicate(),attacks.duplicate(),labels.duplicate()]
     if next_key != _overlay_key:
         _overlay_key = next_key
-        _draw_annotations(selected,pending,moves,attacks,labels,props)
+        _draw_annotations(selected,pending,moves,attacks,labels)
     interactive = enabled
     show()
     preview.render_target_update_mode = SubViewport.UPDATE_ALWAYS
@@ -209,7 +219,16 @@ func _label(parent: Node3D, at: Vector3, value: String, tint: Color, pixels: int
     label.position = at
     parent.add_child(label)
 
-func _draw_annotations(selected: String, pending: Vector2i, moves: Dictionary, attacks: Dictionary, labels: Dictionary, props: Array) -> void:
+func _sync_props(props: Array) -> void:
+    if is_instance_valid(mission_props):
+        mission_props.free()
+    mission_props = Node3D.new()
+    mission_props.name = "CampaignPublicProps"
+    scene.add_child(mission_props)
+    mission_props.set_meta("mission_prop_count",MissionProps.build(mission_props,cells,props,not _battery_saver))
+    _prop_key = props.duplicate(true)
+
+func _draw_annotations(selected: String, pending: Vector2i, moves: Dictionary, attacks: Dictionary, labels: Dictionary) -> void:
     if is_instance_valid(annotations):
         annotations.free()
     annotations = Node3D.new()
@@ -230,7 +249,6 @@ func _draw_annotations(selected: String, pending: Vector2i, moves: Dictionary, a
         Ranges._quad(tiles,cells,pending,Color(1.0,0.8,0.22,0.55))
         count += 1
     Ranges._surface(annotations,tiles,count,"CampaignLegalTiles")
-    annotations.set_meta("mission_prop_count",MissionProps.build(annotations,cells,props,not _battery_saver))
     for pos in labels:
         if not cells.has(pos):
             continue

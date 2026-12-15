@@ -89,12 +89,18 @@ func _run() -> void:
         screen.board.use_native_3d = true
         screen.board._sync_native()
         var native: Control = screen.board.native_board
-        assert(native.visible and native.annotations.get_meta("mission_prop_count")==screen.view["obstructions"].size()+1)
-        for prop in native.annotations.get_children():
+        assert(native.visible and native.mission_props.get_meta("mission_prop_count")==screen.view["obstructions"].size()+1)
+        for prop in native.mission_props.get_children():
             if prop.has_meta("mission_prop_kind"):
                 assert(prop.get_meta("visual_only") and not prop.has_meta("faction"))
                 assert(not prop.find_children("*","MeshInstance3D",true,false).is_empty())
         assert(screen.mission==frozen and Store.load(PATH)==frozen)
+        var same_props: Node3D = native.mission_props
+        var previous_selected: String = screen.board.selected
+        screen.board.selected = str(screen.view["field"]["units"][0]["id"])
+        screen.board._sync_native()
+        assert(native.mission_props==same_props and is_instance_valid(same_props))
+        screen.board.selected = previous_selected
         screen.board.use_native_3d = false
         screen.board._sync_native()
         assert(screen.view["contacts"].size() == 2)

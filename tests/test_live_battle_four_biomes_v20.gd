@@ -343,8 +343,17 @@ func _run() -> void:
     var quality_state: Dictionary = board.state.duplicate(true)
     var focus_before: Vector3 = viewer._look_at
     var zoom_before: float = viewer._camera_size
+    # Stage an external order only in its originating view. The profile
+    # must not replace that order, and must take effect when it is cleared
+    # even when a caller reuses the same summary key.
+    var profile_key: int = hash(["performance-profile-test",board.state])
+    var temporary_order: Dictionary = {"kind":"move","unit_id":"profile_test","cell":Vector2i(1,1)}
+    board.pending_order = temporary_order.duplicate(true)
     board.set_battery_saver(true)
-    viewer.sync_live_battle(hash(["performance-profile-test",board.state]))
+    viewer.sync_live_battle(profile_key)
+    assert(viewer.visible and viewer._native_framebuffer.active and board.pending_order==temporary_order)
+    board.pending_order.clear()
+    viewer.sync_live_battle(profile_key)
     assert(viewer.visible and not viewer._native_framebuffer.active)
     assert(viewer.preview.get_parent()==viewer.holder)
     assert(board.state==quality_state and viewer._look_at==focus_before and viewer._camera_size==zoom_before)
