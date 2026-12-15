@@ -31,9 +31,14 @@ jobs:
           tree=3f1d77f8e9c9b0fb4d88d88a881a19eac6c6b960
           test "$(git rev-parse "$source^{tree}")" = "$tree"
           git diff --name-only "$source" HEAD | sort > "$RUNNER_TEMP/corrected-x86-delta"
-          printf '%s\n' .github/workflows/audit-a03-converged-3d-api36-build.yml qa/launch-a03-converged-3d-api36-build.json tools/qa/verify_combined_qa_archive.py tools/qa/test_verify_combined_qa_archive.py tools/qa/verify_converged_native_archive.py tools/qa/test_verify_converged_native_archive.py tools/qa/verify_3d_back_archive.py tools/qa/test_verify_3d_back_archive.py | sort | cmp - "$RUNNER_TEMP/corrected-x86-delta"
+          printf '%s\n' .github/workflows/audit-a03-converged-3d-api36-build.yml qa/launch-a03-converged-3d-api36-build.json tools/qa/verify_combined_qa_archive.py tools/qa/test_verify_combined_qa_archive.py tools/qa/verify_converged_native_archive.py tools/qa/test_verify_converged_native_archive.py tools/qa/verify_3d_back_archive.py tools/qa/test_verify_3d_back_archive.py tools/qa/ensure_pinned_git_objects.py tools/qa/test_ensure_pinned_git_objects.py | sort | cmp - "$RUNNER_TEMP/corrected-x86-delta"
           test "$(git hash-object tests/test_a03_loitering_art_v1.gd)" = f1d21903f8dec31178b29b99453ee1fdfd76c89e
+          test "$(git hash-object tools/qa/ensure_pinned_git_objects.py)" = 656a57cae1a6a459a1b96da8640f2ed1ac6aad7c
+          test "$(git hash-object tools/qa/test_ensure_pinned_git_objects.py)" = 8cbf014ef197736b9f47b023ad74b8cba1bd0609
+          python3 tools/qa/test_ensure_pinned_git_objects.py
+          python3 -O tools/qa/test_ensure_pinned_git_objects.py
           mkdir -p "$RUNNER_TEMP/m06-safe-evidence"
+          python3 tools/qa/ensure_pinned_git_objects.py 444ce076acd88b087918b6bdac55a3108fcba1e6 7a7ad67dc21abfbe5dbdb742b3f58a8aaaf5b131 b0c71a7eb69a47123670ce61b5308ea71723e8d9 3511a6809193cc6b8f57a8337776ef6498859328 | tee "$RUNNER_TEMP/m06-safe-evidence/pinned-git-dependencies.json"
           python3 -m pip install Pillow==11.3.0
           test "$(git hash-object tools/qa/verify_combined_qa_archive.py)" = 55a91c047aec0ccc7db60fe35f132fcb0b19ea5c
           test "$(git hash-object tools/qa/test_verify_combined_qa_archive.py)" = 1e1d017152e3d281124f9dba9caf6dbf9d89149a
@@ -98,6 +103,15 @@ jobs:
               (e/(label+'-archive-content.json')).write_bytes(verified)
               archive.unlink()
               (e/(label+'-upstream-artifact.json')).write_text(json.dumps(dict(run_id=run_id,head_sha=head,artifact_id=a['id'],digest=a['digest'],size=a['size_in_bytes']),indent=2)+'\n')
+          # The baseline archive remains an independent historical dependency,
+          # not the source of current 3D coordinates. Authenticate it before
+          # downloading the engine or exporting the APK.
+          historical=json.loads(gh('runs/49421071238'))
+          need(historical['id']==49421071238 and historical['head_sha']=='7a7ad67dc21abfbe5dbdb742b3f58a8aaaf5b131' and historical['repository']['id']==r['repository']['id'] and historical['status']=='completed' and historical['conclusion']=='success','Historical baseline run not approved')
+          old=json.loads(gh('artifacts/16825620655'))
+          need(old['id']==16825620655 and old['name']=='m06-resize-consolidated-immutable-apk' and old['expired'] is False and old['workflow_run']['id']==49421071238 and old['workflow_run']['head_sha']==historical['head_sha'] and old['workflow_run']['repository_id']==historical['repository']['id'],'Historical baseline artifact unavailable or wrong provenance')
+          need(old['digest']=='sha256:b5afdde92cf21aee994e9e01536e4f0f7a61a17c1a4766c6892aaffb036fa27c' and old['size_in_bytes']==37358932,'Historical baseline artifact metadata mismatch')
+          (e/'historical-baseline-artifact.json').write_text(json.dumps(dict(run_id=historical['id'],head_sha=historical['head_sha'],artifact_id=old['id'],digest=old['digest'],size=old['size_in_bytes']),indent=2)+'\n')
           print('PASS exact converged 3D Back native and atlas evidence; references copied, not regenerated')
           PY
           test "$(git hash-object scripts/ui/Main.gd)" = bbf63d120e3aa53644fedaefe9ea442dc11b52c5
@@ -136,6 +150,7 @@ jobs:
           sha256sum "$RUNNER_TEMP"/pack-auditors/* > "$d/auditors.sha256"
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16825620655/zip" > "$RUNNER_TEMP/m06-safe-baseline.zip"
           printf '%s  %s\n' b5afdde92cf21aee994e9e01536e4f0f7a61a17c1a4766c6892aaffb036fa27c "$RUNNER_TEMP/m06-safe-baseline.zip" | sha256sum -c -
+          test "$(stat -c %s "$RUNNER_TEMP/m06-safe-baseline.zip")" = 37358932
           unzip -tq "$RUNNER_TEMP/m06-safe-baseline.zip"
           unzip -q "$RUNNER_TEMP/m06-safe-baseline.zip" -d "$RUNNER_TEMP/m06-safe-baseline"
           (cd "$RUNNER_TEMP/m06-safe-baseline" && test "$(cat source_commit.txt)" = 7a7ad67dc21abfbe5dbdb742b3f58a8aaaf5b131 && sha256sum -c payload.sha256)
