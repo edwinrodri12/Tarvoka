@@ -1,0 +1,81 @@
+name: SFX measured native playback retirement QA
+on:
+  push:
+    branches: ['qa/sfx-ost43-lifecycle-reconciled-20261215']
+    paths: ['.github/workflows/sfx-native-playback-retirement-qa.yml']
+permissions:
+  contents: read
+concurrency:
+  group: sfx-measured-native-retirement
+  cancel-in-progress: false
+jobs:
+  originals:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 95
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Checkout the immutable runtime source only
+        uses: actions/checkout@v4
+        with:
+          ref: b24eb0e40f66b810c2daa3097f48065a61953655
+          path: qa-runtime-source
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Checkout the complete exact original transport only
+        uses: actions/checkout@v4
+        with:
+          ref: 58dd04aebe4a9a7d33b2ce617326a4168139d227
+          path: qa-original-transport
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Recover original master assets and verify the harness
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/joint-audio-preflight"
+          test "$(git -C qa-runtime-source rev-parse HEAD)" = b24eb0e40f66b810c2daa3097f48065a61953655
+          test "$(git -C qa-original-transport rev-parse HEAD)" = 58dd04aebe4a9a7d33b2ce617326a4168139d227
+          python3 tools/qa/test_run_sfx_ost43_joint_qa.py 2>&1 | tee "$RUNNER_TEMP/joint-audio-preflight/harness.log"
+          python3 tools/qa/test_sfx_safe_geometry_inventory.py qa-runtime-source 2>&1 | tee "$RUNNER_TEMP/joint-audio-preflight/handoff-inventory.log"
+          python3 tools/qa/test_sfx_retirement_a06_inventory.py qa-runtime-source 2>&1 | tee "$RUNNER_TEMP/joint-audio-preflight/repair-inventory.log"
+          python3 tools/qa/test_sfx_native_retirement_inventory.py qa-runtime-source 2>&1 | tee "$RUNNER_TEMP/joint-audio-preflight/retirement-inventory.log"
+          python3 qa-runtime-source/tools/test_audit_sfx_pack.py 2>&1 | tee "$RUNNER_TEMP/joint-audio-preflight/pack-audit-test.log"
+          python3 tools/music/test_recover_ost43_transport.py qa-original-transport 2>&1 | tee "$RUNNER_TEMP/joint-audio-preflight/transport-test.log"
+          python3 tools/music/recover_ost43_transport.py qa-original-transport "$RUNNER_TEMP/ost43-originals" 2>&1 | tee "$RUNNER_TEMP/joint-audio-preflight/recovery.log"
+          cp "$RUNNER_TEMP/ost43-originals/recovery.json" "$RUNNER_TEMP/joint-audio-preflight/recovery.json"
+          git rev-parse HEAD > "$RUNNER_TEMP/joint-audio-preflight/harness_commit.txt"
+      - name: Install official Godot 4.3 and native test dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg xvfb xauth libgl1-mesa-dri unzip
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/godot43.zip" https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          unzip -q "$RUNNER_TEMP/godot43.zip" -d "$RUNNER_TEMP"
+          chmod +x "$RUNNER_TEMP/Godot_v4.3-stable_linux.x86_64"
+          "$RUNNER_TEMP/Godot_v4.3-stable_linux.x86_64" --version | tee "$RUNNER_TEMP/joint-audio-preflight/engine-version.txt"
+          grep -Fx '4.3.stable.official.77dcf97d8' "$RUNNER_TEMP/joint-audio-preflight/engine-version.txt"
+      - name: Execute three measured native playback retirement suites
+        shell: bash
+        working-directory: qa-runtime-source
+        run: |
+          set -euo pipefail
+          bash "$GITHUB_WORKSPACE/tools/qa/run_sfx_ost43_joint_qa.sh" "$RUNNER_TEMP/Godot_v4.3-stable_linux.x86_64" "$RUNNER_TEMP/ost43-originals/assets/audio/music" "$RUNNER_TEMP/joint-audio-evidence" --retirement
+          grep -Fx PASS_FOCUSED_LINUX_NATIVE_ONLY "$RUNNER_TEMP/joint-audio-evidence/status.txt"
+          grep -F "mode=retirement;" "$RUNNER_TEMP/joint-audio-evidence/scope.txt"
+          test "$(cat "$RUNNER_TEMP/joint-audio-evidence/source_commit.txt")" = b24eb0e40f66b810c2daa3097f48065a61953655
+          cut -f1 "$GITHUB_WORKSPACE/tools/qa/sfx_native_retirement_suites.tsv" | cmp - "$RUNNER_TEMP/joint-audio-evidence/completed_suites.txt"
+          (cd "$RUNNER_TEMP/joint-audio-evidence" && sha256sum -c SHA256SUMS)
+      - name: Retain diagnostics even after failed suites
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sfx-measured-native-retirement-evidence
+          path: |
+            ${{ runner.temp }}/joint-audio-preflight/
+            ${{ runner.temp }}/joint-audio-evidence/
+          retention-days: 30
+          if-no-files-found: error

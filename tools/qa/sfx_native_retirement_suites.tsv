@@ -1,0 +1,3 @@
+test_m04_studio_v1	display	^M04_NATIVE_RETIREMENT observed=218 released=218 timeouts=0$	PASS M04 studio: 54 camera fits, 486 animated poses, touch controls and transactional model replacement
+test_a06_live_map	display	^A06_NATIVE_RETIREMENT observed=([1-9][0-9]*) released=\1$	PASS A06 LIVE MAP: confirmed player flight, six AI defeat modes, two AI flight modes, raster and wreck continuity
+test_sfx_a06_m04_preview	display	^A06/M04 preview audio: checks=[1-9][0-9]* failures=0$
