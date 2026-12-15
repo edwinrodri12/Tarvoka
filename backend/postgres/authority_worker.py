@@ -18,6 +18,7 @@ ORDER_FIELDS = {
     "deploy_camp": ({"unit", "kind"}, ("unit",)),
     "attack_camp": ({"attacker", "x", "y"}, ("attacker",)),
     "end_turn": (set(), ()),
+    "surrender": (set(), ()),
 }
 CAMP_KINDS = {"suministros", "reconocimiento", "defensivo", "medico"}
 
@@ -96,6 +97,10 @@ def submit(store, engine, *, match_id, actor_id, request_id, order, ruleset):
         return _failure("invalid_request")
     args = (match_id, actor_id, request_id, digest, expected, ruleset)
     try:
+        # Terminal online event uses the same durable UUID receipt, but does
+        # not modify the native combat snapshot or require the active turn.
+        if order["kind"] == "surrender":
+            return _public_receipt(store.surrender(*args), expected)
         prepared = store.prepare(*args)
         if type(prepared) is not dict or prepared.get("ok") is not True or prepared.get("code") != "ready":
             return _public_receipt(prepared, expected)
@@ -182,3 +187,6 @@ class PostgresStore:
 
     def recover_public_ticket(self, actor, ruleset):
         return self._call("SELECT tarvoka_online.recover_public_ticket(%s::uuid,%s)", (actor, ruleset))
+
+    def surrender(self, *args):
+        return self._call("SELECT tarvoka_online.surrender_match(%s::uuid,%s::uuid,%s::text::uuid,%s,%s::bigint,%s)", args)
