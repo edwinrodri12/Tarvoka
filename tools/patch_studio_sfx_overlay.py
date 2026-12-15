@@ -26,7 +26,18 @@ def patch(base, source):
     anchor = 'const TankRig = preload("res://scripts/ui/TankVisualRig3D.gd")'
     base = replace_once(base, anchor, anchor + "\n" + declarations.rstrip())
     anchor = '    _construct()\n    _display_role("tank")'
-    base = replace_once(base, anchor, '    _studio_sfx_player=StudioSfxPlayer.new()\n    add_child(_studio_sfx_player)\n' + anchor)
+    init = '    _studio_sfx_player=StudioSfxPlayer.new()\n    add_child(_studio_sfx_player)\n'
+    # The visibility helper alone is not enough: the assembled inspector
+    # must receive the actual native signal, exactly once.
+    visibility_helper = 'func _sfx_preview_visibility_changed() -> void:'
+    visibility_hook = '    visibility_changed.connect(_sfx_preview_visibility_changed)\n'
+    if '_sfx_preview_visibility_changed' in source:
+        if helpers.count(visibility_helper) != 1 or source.count(visibility_hook) != 1:
+            raise ValueError("Source SFX visibility contract incomplete")
+        if '_sfx_preview_visibility_changed' in base:
+            raise ValueError("Pinned inspector already has a visibility SFX hook")
+        init += visibility_hook
+    base = replace_once(base, anchor, init + anchor)
     anchor = "func _title("
     if base.count(anchor) != 1:
         raise ValueError("Pinned inspector title anchor changed")
