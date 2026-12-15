@@ -19,6 +19,9 @@ const Influence = preload("res://scripts/core/AIInfluence.gd")
 const CampPlanner = preload("res://scripts/core/CampPlanner.gd")
 const Roster = preload("res://scripts/core/UnitRosterContract.gd")
 
+# Experimental policy only: cap expensive exposure estimates per decision.
+const GUARDED_ADVANCE_LIMIT := 12
+
 # Tactical AI v2: bounded, deterministic, scene-independent and rule-compliant.
 # Never changes the input state. One legal action at most per call.
 # Fog decisions use only currently visible units and previously explored terrain.
@@ -285,7 +288,7 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
     if enemies.is_empty():
         return _reconnoiter(state, knowledge, friends, occupied, sight) if Visibility.enabled(state) else _idle_snapshot(state)
 
-    var approach: Dictionary = _tactical_approach(state, knowledge, friends, enemies, sight)
+    var approach: Dictionary = _tactical_approach(state, knowledge, friends, enemies, sight, bool(options.get("guarded_advance",false)))
     return approach if approach.get("valid",false) else _idle_snapshot(state)
 
 # Successful orders already return a fresh authoritative state. Only
@@ -301,7 +304,7 @@ static func _current_cells(state: Dictionary, side: int, sight: Dictionary) -> D
         return sight["visible"]
     return Visibility.visible_cells(state, side)
 
-static func _tactical_approach(state: Dictionary, knowledge: Dictionary, friends: Array, enemies: Array, sight: Dictionary = {}) -> Dictionary:
+static func _tactical_approach(state: Dictionary, knowledge: Dictionary, friends: Array, enemies: Array, sight: Dictionary = {}, guarded: bool = false) -> Dictionary:
     var idle := {"valid":false}
     var faction: int = int(state["faction"])
     # Pick the destination that meaningfully reduces route cost toward a
@@ -316,6 +319,7 @@ static func _tactical_approach(state: Dictionary, knowledge: Dictionary, friends
     var best_id := ""
     var best_cell := Vector2i(-1, -1)
     var approach_cache: Dictionary = {}
+    var shortlist: Array = []
     var weather: String = Weather.from_state(knowledge)
     for unit in friends:
         if bool(unit.get("moved", false)):
@@ -363,18 +367,61 @@ static func _tactical_approach(state: Dictionary, knowledge: Dictionary, friends
                 if direct >= from_direct:
                     continue
                 score = 0 - direct * 100 - travel
+            if guarded:
+                # Keep only candidates with actual progress. Re-rank the
+                # best cheap route scores using bounded public threat costs.
+                if score != -99999999:
+                    _remember_guarded_candidate(shortlist,unit,cell,score,faction)
+                continue
             if score > best_score or (score == best_score and _prefer_cell(cell,best_cell,faction)):
                 best_score = score
                 best_id = str(unit["id"])
                 best_cell = cell
+    if guarded:
+        var choice: Dictionary = _guarded_advance_choice(knowledge,shortlist,faction)
+        if not choice.is_empty():
+            best_id = str(choice["unit"]["id"])
+            best_cell = choice["cell"]
     if not best_id.is_empty():
         var moved: Dictionary = Session.move(state, best_id, best_cell)
         if moved.get("valid", false):
             moved["action"] = "move"
             moved["unit_id"] = best_id
             moved["destination"] = best_cell
+            if guarded:
+                moved["reason"] = "guarded_advance"
             return moved
     return idle
+
+# Bounded insertion rather than sorting every legal tile by an expensive
+# combat preview. Equal-score ordering uses the existing side-normalized tie.
+static func _remember_guarded_candidate(shortlist: Array, unit: Dictionary, cell: Vector2i, score: int, side: int) -> void:
+    var index: int = shortlist.size()
+    for i in range(shortlist.size()):
+        var old: Dictionary = shortlist[i]
+        if score > int(old["score"]) or (score == int(old["score"]) and _prefer_cell(cell,old["cell"],side)):
+            index = i
+            break
+    if index >= GUARDED_ADVANCE_LIMIT:
+        return
+    shortlist.insert(index,{"unit":unit,"cell":cell,"score":score})
+    if shortlist.size() > GUARDED_ADVANCE_LIMIT:
+        shortlist.pop_back()
+
+# Immediate exposure only, not a prediction of all enemy movement. This
+# helper consumes the redacted planning snapshot; authoritative Session.move
+# still checks the selected action. Never veto progress solely due to risk.
+static func _guarded_advance_choice(knowledge: Dictionary, shortlist: Array, side: int) -> Dictionary:
+    var best: Dictionary = {}
+    var best_score := -999999999
+    for i in range(mini(shortlist.size(),GUARDED_ADVANCE_LIMIT)):
+        var entry: Dictionary = shortlist[i]
+        var risk: Dictionary = Influence.assess(knowledge,entry["unit"],entry["cell"])
+        var score: int = int(entry["score"]) - int(risk["penalty"])
+        if best.is_empty() or score > best_score or (score == best_score and _prefer_cell(entry["cell"],best["cell"],side)):
+            best_score = score
+            best = entry
+    return best
 
 # Deterministic tie decisions must be invariant under horizontal
 # reflection. Global 'lowest x' and insertion order previously meant that
