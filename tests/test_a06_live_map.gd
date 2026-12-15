@@ -7,6 +7,9 @@ const AI=preload("res://scripts/core/BasicAI.gd")
 const Roles=preload("res://scripts/core/UnitRoles.gd")
 const Bridge=preload("res://scripts/ui/A06BattleReceipts.gd")
 const Motion=preload("res://scripts/ui/A06BattleMotion.gd")
+const Mixer=preload("res://scripts/audio/SfxMixerV1.gd")
+const Retirement=preload("res://tests/helpers/NativePlaybackRetirement.gd")
+var retirement:=Retirement.new()
 var failures:int=0
 func _initialize()->void:
     _run.call_deferred()
@@ -71,6 +74,26 @@ func changes(a:Image,b:Image)->int:
             var q:Color=b.get_pixel(x,y)
             if absf(p.r-q.r)+absf(p.g-q.g)+absf(p.b-q.b)>0.05:count+=1
     return count
+func _remember_board_playbacks(board:Control)->void:
+    var player:Node=board.get("_sfx") as Node
+    check(is_instance_valid(player),"board owns native audio")
+    if not is_instance_valid(player):return
+    retirement.remember(player._weather,"weather")
+    for voice in player._voices:
+        if is_instance_valid(voice):retirement.remember(voice,str(voice.get_meta("cue","effect")))
+
+func _close_and_track(board:Control,view:Control)->void:
+    _remember_board_playbacks(board)
+    view.close_view(false)
+    var player:Node=board.get("_sfx") as Node
+    if is_instance_valid(player):
+        check(not player._weather.playing and player._weather.stream==null,"weather stream retired on view close")
+    check(Mixer.managed_voice_count()==0,"view close releases reservations synchronously")
+
+func _settle_board_audio(label:String)->void:
+    var pending:Array[String]=await retirement.drain(self)
+    check(pending.is_empty(),"native board playback retirement "+label+": "+str(pending))
+
 func player_move(board:Control,view:Control)->void:
     board.ai_enabled=false
     board.require_order_confirmation=true
@@ -100,7 +123,8 @@ func player_move(board:Control,view:Control)->void:
         d.advance(Motion.MOVE_TIME)
         check(not d.active() and is_equal_approx(actor.position.x,3*Terrain.CELL),"exact end")
         await capture(view,board,"player-end",focus)
-    view.close_view(false)
+    _close_and_track(board,view)
+    await _settle_board_audio("player flight")
 
 func ai_cases(board:Control,view:Control)->void:
     for mode in ["detailed","fast","disabled","replaced","mutated","reopen"]:
@@ -125,7 +149,7 @@ func ai_cases(board:Control,view:Control)->void:
         elif mode=="replaced":board.state=board.state.duplicate(true)
         elif mode=="mutated":board.state["_test_nonce"]=1
         elif mode=="reopen":
-            view.close_view(false)
+            _close_and_track(board,view)
             check(view.open_from_board(board),"reopen drops receipt")
         var authority:Dictionary=board.state.duplicate(true)
         view.sync_live_battle(901)
@@ -150,9 +174,10 @@ func ai_cases(board:Control,view:Control)->void:
                 await process_frame
                 check(not scene(view).has_node("EfectoCaidaA06_heli"),"wreck retired")
         check(board.state==authority and (view.get("_a06_ai_receipt") as Dictionary).is_empty(),"read-only once "+mode)
-        view.close_view(false)
+        _close_and_track(board,view)
         check(not board.is_connected("tactical_action_committed",Callable(view,"_record_a06_ai_action")),"observer disconnected")
         board.call("_reset_ai_presentation")
+        await _settle_board_audio(mode)
 
 func ai_flight(board:Control,view:Control)->void:
     for detailed in [true,false]:
@@ -189,8 +214,9 @@ func ai_flight(board:Control,view:Control)->void:
                 check(not d.active(),"AI flight fits presentation interval")
             check(is_equal_approx(actor.position.x,float(target.x)*Terrain.CELL),"exact AI destination")
         check(board.state==expected["state"] and (view.get("_a06_ai_receipt") as Dictionary).is_empty(),"AI flight read-only and consumed")
-        view.close_view(false)
+        _close_and_track(board,view)
         board.call("_reset_ai_presentation")
+        await _settle_board_audio("AI flight "+str(detailed))
 
 func _run()->void:
     root.size=Vector2i(1152,648)
@@ -202,8 +228,16 @@ func _run()->void:
     root.add_child(view)
     await player_move(board,view)
     await ai_cases(board,view)
-    ai_flight(board,view)
+    await ai_flight(board,view)
+    _remember_board_playbacks(board)
+    var player_ref:WeakRef=weakref(board.get("_sfx"))
     view.free()
     board.free()
+    check(player_ref.get_ref()==null and Mixer.managed_voice_count()==0,"live owner and reservations retired synchronously")
+    await process_frame
+    await process_frame
+    var pending:Array[String]=await retirement.drain(self,2000)
+    check(pending.is_empty() and retirement.observed>0 and retirement.observed==retirement.released,"all observed native board playbacks retired: "+str(pending))
+    print("A06_NATIVE_RETIREMENT observed=",retirement.observed," released=",retirement.released)
     if failures==0:print("PASS A06 LIVE MAP: confirmed player flight, six AI defeat modes, two AI flight modes, raster and wreck continuity")
     quit(0 if failures==0 else 1)

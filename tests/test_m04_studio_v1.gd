@@ -3,6 +3,11 @@ extends SceneTree
 const Art=preload("res://scripts/ui/M04FrigateV1.gd")
 const Controls=preload("res://scripts/ui/M04StudioControlsV1.gd")
 const Frame=preload("res://scripts/ui/M04StudioFrameV1.gd")
+const Mixer=preload("res://scripts/audio/SfxMixerV1.gd")
+const Retirement=preload("res://tests/helpers/NativePlaybackRetirement.gd")
+var retirement:=Retirement.new()
+var cue_counts:Dictionary={}
+var retirement_timeout:=false
 var failures:int=0
 var fits:int=0
 var poses:int=0
@@ -15,6 +20,24 @@ func check(ok:bool,label:String)->void:
     if not ok:
         failures+=1
         printerr("FAIL M04 studio: "+label)
+
+func _record_native_playback(cue:String,player:Node)->void:
+    var count:int=0
+    for voice in player._voices:
+        if is_instance_valid(voice) and voice.get_meta("cue","")==cue and voice.playing:
+            if retirement.remember(voice,cue):count+=1
+    check(count==1,"one actual playback object for "+cue)
+    cue_counts[cue]=int(cue_counts.get(cue,0))+1
+
+func _settle_native_retirement(label:String)->void:
+    check(Mixer.managed_voice_count()==0,"zero reservations at "+label)
+    # Once a timeout has been recorded, retain the failed evidence and
+    # continue the visual matrix rather than spend its entire budget waiting.
+    if retirement_timeout:return
+    var pending:Array[String]=await retirement.drain(self)
+    if not pending.is_empty():
+        retirement_timeout=true
+        check(false,"native playback not released at "+label+": "+str(pending))
 
 func within(model:Node3D,cam:Camera3D,view:SubViewport)->bool:
     for item in model.find_children("*","MeshInstance3D",true,false):
@@ -47,6 +70,7 @@ func _run()->void:
     var panel:=Controls.new()
     root.add_child(panel)
     panel.set_process(false)
+    panel._sfx.cue_started.connect(_record_native_playback.bind(panel._sfx))
     panel.rebuild_requested.connect(func(faction:int,lod:int):requests.append(Vector2i(faction,lod)))
     check(panel.faction_picker.item_count==9 and panel.lod_picker.item_count==3 and panel.damage_picker.item_count==5,"all selectors")
     var buttons:=panel.find_children("*","BaseButton",true,false)
@@ -92,6 +116,7 @@ func _run()->void:
                         poses+=1
                     panel.stop()
                     check(not (model.get_node("Wake") as Node3D).visible,"stop hides wake")
+                    await _settle_native_retirement("move %d"%fits)
                     panel.select_damage(3)
                     panel.play_impact(true)
                     for delta in [0.10,0.17,0.20,0.24]:
@@ -100,6 +125,7 @@ func _run()->void:
                         poses+=1
                     check(not (model.get_node("Buque/Impact") as Node3D).visible,"impact expired")
                     panel.play_action("sink")
+                    await _settle_native_retirement("impact %d"%fits)
                     panel.advance_preview(3.0)
                     check(is_equal_approx((model.get_node("Buque") as Node3D).position.y,-0.18),"long frame retains intermediate sinking")
                     check(within(model,cam,view),"intermediate sink inside frame")
@@ -111,6 +137,7 @@ func _run()->void:
                     check(Frame.capture_new_model(model).is_empty(),"nonfresh model rejected")
                     panel.select_damage(0)
                     check(model.transform==placement and (model.get_node("Buque") as Node3D).transform==Transform3D.IDENTITY,"repair preserves authoritative placement")
+                    await _settle_native_retirement("sink %d"%fits)
         panel.detach_model()
         check(not (model.get_node("Wake") as Node3D).visible,"detach stops FX")
         model.free()
@@ -125,10 +152,31 @@ func _run()->void:
     check(panel.attach_model(second,2) and second.get_meta("m04_damage")==3,"replacement preserves stage")
     check((second.get_node("Buque/Impact") as Node3D).visible and not (first.get_node("Buque/Impact") as Node3D).visible,"replacement transfers live effect")
     panel.detach_model()
+    check(not (second.get_node("Wake") as Node3D).visible,"replacement detach clears visual motion")
+    await _settle_native_retirement("replacement impact")
+    # Destroy the real panel while its motor is active; no pre-stop.
+    check(panel.attach_model(second,2),"reattach before live owner destruction")
+    panel.select_damage(0)
+    panel.play_action("move")
+    panel.advance_preview(.2)
+    check((second.get_node("Wake") as Node3D).visible,"active wake before panel exit")
+    check(Mixer.managed_voice_count()>0,"active native audio before panel exit")
+    var retiring_player:WeakRef=weakref(panel._sfx)
+    panel.free()
+    check(retiring_player.get_ref()==null,"panel frees owned audio player synchronously")
+    check(not (second.get_node("Wake") as Node3D).visible,"panel exit clears wake")
+    check(Mixer.managed_voice_count()==0,"panel exit releases all mixer reservations synchronously")
     first.free()
     second.free()
     view.free()
-    panel.free()
+    await process_frame
+    await process_frame
+    await create_timer(.35,true,false,true).timeout
+    check(Mixer.managed_voice_count()==0,"no retained mixer reservation after native drain")
+    var final_pending:Array[String]=await retirement.drain(self,2000)
+    check(final_pending.is_empty() and retirement.observed==retirement.released,"all actual native playback references released: "+str(final_pending))
+    check(cue_counts=={"ship_heavy":55,"explosion_heavy":54,"fire_loop":54,"sinking_hull":54,"impact_metal":1} and retirement.observed==218,"all 218 expected native playbacks observed")
+    print("M04_NATIVE_RETIREMENT observed=",retirement.observed," released=",retirement.released," timeouts=",int(retirement_timeout))
     check(fits==54 and poses==486,"matrix count")
     if failures==0:
         print("PASS M04 studio: 54 camera fits, 486 animated poses, touch controls and transactional model replacement")
