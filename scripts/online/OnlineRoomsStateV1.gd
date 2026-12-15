@@ -74,3 +74,14 @@ func accept_receipt(operation: String, context: Dictionary, reply: Dictionary) -
     if operation=="rooms_cancel" and code=="waiting": return false
     _receipt=reply.duplicate(true)
     return true
+
+# Recover authoritative waiting state after a restart. An empty result alone
+# cannot prove that an interrupted create request was never committed.
+func accept_recovery(reply: Dictionary) -> bool:
+    if not Protocol.exact(reply,["ok","ticket"]) or not reply["ok"] is bool or not reply["ok"]: return false
+    var ticket: Variant=reply["ticket"]
+    if ticket==null: return true
+    if not ticket is Dictionary or Protocol.build("rooms_create",ticket).is_empty(): return false
+    _request=ticket.duplicate(true)
+    _receipt={"ok":true,"code":"waiting","id":ticket["id"]}
+    return true
