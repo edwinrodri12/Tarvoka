@@ -260,8 +260,9 @@ function main(){
   headroomProof(replay);
   need(equal(replay,originalHeadroom),"independent native headroom replay differs from archived receipt");
   fs.writeFileSync(path.join(out,"native-headroom-replay.log"),replayLog);
-  fs.writeFileSync(path.join(out,"native-headroom-replay.json"),JSON.stringify(replay,null,2)+"\n");
-  const proof={status:"PASS_EXACT_NATIVE_PACKAGE_ELIGIBILITY",source_commit:launch.source_commit,source_tree:launch.source_tree,native_run_id:launch.native_run_id,native_artifact_id:launch.native_artifact.id,native_artifact_sha256:launch.native_artifact.zip_sha256,source_manifest_sha256:sha(Buffer.from(read("source.sha256"))),source_files:rows.size,suites:SUITES.length,native_logs:nativeLogs,native_pcm_identity:PCM_ID,native_headroom_windows:HEADROOM.length,native_headroom_replayed:true,master_native_corrected:true,physical_audio_tested:false,public_deploy:false,release_approved:false};
+  const replayBytes=JSON.stringify(replay,null,2)+"\n";
+  fs.writeFileSync(path.join(out,"native-headroom-replay.json"),replayBytes);
+  const proof={status:"PASS_EXACT_NATIVE_PACKAGE_ELIGIBILITY",source_commit:launch.source_commit,source_tree:launch.source_tree,native_run_id:launch.native_run_id,native_artifact_id:launch.native_artifact.id,native_artifact_sha256:launch.native_artifact.zip_sha256,source_manifest_sha256:sha(Buffer.from(read("source.sha256"))),source_files:rows.size,suites:SUITES.length,native_logs:nativeLogs,native_pcm_identity:PCM_ID,native_headroom_windows:HEADROOM.length,native_headroom_replayed:true,native_headroom_sha256:sha(replayBytes),master_native_corrected:true,physical_audio_tested:false,public_deploy:false,release_approved:false};
   fs.writeFileSync(path.join(out,"native-eligibility.json"),JSON.stringify(proof,null,2)+"\n");
   fs.writeFileSync(path.join(out,"native-source.sha256"),read("source.sha256"));
   if(process.env.GITHUB_OUTPUT)fs.appendFileSync(process.env.GITHUB_OUTPUT,"source="+launch.source_commit+"\n");

@@ -39,6 +39,8 @@ jobs:
           path: |
             native-proof/native-eligibility.json
             native-proof/native-source.sha256
+            native-proof/native-headroom-replay.json
+            native-proof/native-headroom-replay.log
           if-no-files-found: error
           retention-days: 14
   android:
@@ -73,6 +75,7 @@ jobs:
           sha256sum -c "$RUNNER_TEMP/native-proof/native-source.sha256" > "$d/native-source-check.log"
           cp "$RUNNER_TEMP/native-proof/"*.json "$d/"
           cp "$RUNNER_TEMP/native-proof/native-source.sha256" "$d/"
+          cp "$RUNNER_TEMP/native-proof/native-headroom-replay.log" "$d/"
           sha256sum project.godot scenes/Main.tscn scripts/ui/{Main,TouchBoard,SettingsHomeScreen,M06SubmarineV1,M06BattleActionsV1,M08SurfaceDroneV1,M08BattleMotionV1,M08BattleReceiptsV1,A04CombatDroneV1,A04BattleActionsV1,Battle3DMapView,BattleTerrain3D,UnitModels3D}.gd scripts/audio/*.gd assets/audio/v1/*.wav tests/test_sfx_unified_actual_main.gd tests/test_sfx_a04_tactical.gd tests/test_sfx_m08_native_hit_wreck.gd tools/{audit_unified_audio_apk.py,audit_combined_audio_cross_abi.py,test_audit_combined_audio_cross_abi.py,audit_godot43_abi_parity.py,test_godot43_abi_parity.py,audit_native_audio_pcm.py,test_native_audio_pcm.py,bake_sfx_bank.gd,audit_sfx_pack.py} > "$d/source.sha256"
           python3 tools/test_audit_combined_audio_cross_abi.py | tee "$d/cross-abi-self-test.log"
           python3 tools/test_godot43_abi_parity.py | tee "$d/token-padding-self-test.log"
@@ -230,6 +233,7 @@ jobs:
           sha256sum -c "$RUNNER_TEMP/native-proof/native-source.sha256" > "$RUNNER_TEMP/native-web-source-check.log"
           mkdir -p build/qa/a04-webgl build/web-a04
           cp "$RUNNER_TEMP/native-proof/"*.json build/qa/a04-webgl/
+          cp "$RUNNER_TEMP/native-proof/native-headroom-replay.log" build/qa/a04-webgl/
           cp "$RUNNER_TEMP/native-web-source-check.log" build/qa/a04-webgl/
           git rev-parse HEAD > build/qa/a04-webgl/source_commit.txt
           sha256sum scripts/ui/A04*.gd scripts/ui/UnitModels3D.gd scripts/ui/BastionStudioAdapter.gd scenes/UnitArtStudioWeb.tscn tests/a04_webgl_smoke.mjs > build/qa/a04-webgl/source.sha256
