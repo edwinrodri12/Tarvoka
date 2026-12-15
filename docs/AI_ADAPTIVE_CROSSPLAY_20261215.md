@@ -13,3 +13,11 @@ done
 ```
 
 Potential trade-offs: immediate counter purchases can delay capture, spending and supplies; a platform's actual range, deployment accessibility and cost of relocating are not represented by the current deficit metric. Evaluate both initiative sides and all sizes separately; no win-rate extrapolation to human play. If no activations, add targeted coastal/air-pressure fixtures before trying new heuristics. No activation by default.
+
+## Artifact analysis
+Use only artifacts from run 49632508490, simulation SHA 1068c6acb9dad58f01871f050fb95b9102e43efa. The analyzer is independent of the simulation SHA and this documentation change does not restart the run.
+```bash
+python3 -m unittest discover -s tools -p test_analyze_adaptive_crossplay.py
+python3 tools/analyze_adaptive_crossplay.py /tmp/adaptive-*.zip --source 1068c6acb9dad58f01871f050fb95b9102e43efa --output /tmp/adaptive-assessment.json
+```
+The analyzer requires all 192 games by default, validates each shard receipt, policy assignment, role purchase counts, exact initial/final hashes and no changes without activation. It separates paired cross-play sweeps from initiative outcomes, tracks policy activation, winner transitions, supply, purchases and CPU/decision counts by map size. Use --allow-partial only for complete individual shards and mark incomplete evidence. Tests are synthetic and must pass before interpreting real artifacts; no claimed result yet.
