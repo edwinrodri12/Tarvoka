@@ -127,6 +127,7 @@ func _run() -> void:
         damage.item_selected.emit(0)
     check(damage!=null and is_instance_valid(patrol) and int(patrol.get_meta("patrol_damage",-1))==0,"native selector explicitly repairs the patrol")
     _check_unavailable_shared_preview()
+    _check_hidden_shared_preview()
     started.clear()
     studio.call("_patrol_studio_play","move")
     var active_tween: Tween=studio.get("_patrol_tween") as Tween
@@ -186,3 +187,52 @@ func _check_unavailable_shared_preview() -> void:
         studio.call("_patrol_studio_stop")
     if failures==before:
         print("Shared Studio unavailable preview: 9 checks, zero failures")
+
+# The actual CanvasItem signal must retire audio without a tween tick.
+# Hide/show in one frame must not reactivate a previously armed action.
+func _check_hidden_shared_preview() -> void:
+    var before:int=failures
+    started.clear()
+    check(studio.visibility_changed.is_connected(studio._sfx_preview_visibility_changed),"assembled host owns native visibility signal")
+    studio.call("_patrol_studio_play","move")
+    var tween:Tween=studio.get("_patrol_tween") as Tween
+    if tween!=null:
+        tween.pause()
+        tween.custom_step(.10)
+    check(tween!=null and started==["boat_light"] and Mixer.managed_voice_count()==1,"active shared motor before hide")
+    studio.hide()
+    check(Mixer.managed_voice_count()==0 and int(studio.get("_studio_sfx_generation"))==-1 and audio.get("_voices").all(func(voice:AudioStreamPlayer):return not voice.playing and voice.stream==null),"hide synchronously retires all preview audio")
+    studio.show()
+    if tween!=null:
+        tween.custom_step(.10)
+    check(started==["boat_light"] and Mixer.managed_voice_count()==0,"same-frame show cannot resurrect motor")
+    studio.call("_patrol_studio_stop")
+    started.clear()
+    studio.hide()
+    studio.call("_patrol_studio_play","attack")
+    tween=studio.get("_patrol_tween") as Tween
+    if tween!=null:
+        tween.pause()
+    check(tween!=null and int(studio.get("_studio_sfx_generation"))==-1 and started.is_empty(),"hidden action cannot arm shot")
+    studio.show()
+    if tween!=null:
+        tween.custom_step(.10)
+    var model:Node3D=studio.get("model_root") as Node3D
+    var flash:Node3D=model.get_node_or_null("ModuloVisualPatrulla/DestelloVisual") as Node3D if is_instance_valid(model) else null
+    check(flash!=null and flash.is_visible_in_tree() and started.is_empty() and Mixer.managed_voice_count()==0,"shown action retains visual flash without stale report")
+    studio.call("_patrol_studio_stop")
+    studio.call("_patrol_studio_play","move")
+    tween=studio.get("_patrol_tween") as Tween
+    if tween!=null:
+        tween.pause()
+        tween.custom_step(.10)
+    check(tween!=null and started==["boat_light"] and Mixer.managed_voice_count()==1,"fresh visible action starts new motor")
+    studio.call("_sfx_preview_pause")
+    check(bool(studio.get("_studio_sfx_paused")) and Mixer.managed_voice_count()==0,"preview audio paused before hide")
+    studio.hide()
+    studio.show()
+    studio.call("_sfx_preview_resume","patrol","move",.2)
+    check(not bool(studio.get("_studio_sfx_paused")) and started==["boat_light"] and Mixer.managed_voice_count()==0,"hide invalidates paused audio resume")
+    studio.call("_patrol_studio_stop")
+    if failures==before:
+        print("Shared Studio hidden preview: 9 checks, zero failures")
