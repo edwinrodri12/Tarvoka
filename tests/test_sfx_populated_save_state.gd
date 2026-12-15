@@ -161,12 +161,12 @@ func _run() -> void:
     root.add_child(owner)
     var detached:=Director.new()
     owner.add_child(detached)
-    if not check(detached.music!=null and detached.set_context("menu"),"fresh live replacement owner"):
+    if not check(detached.music!=null and detached.set_context("menu") and detached.play_effect("turn"),"fresh live replacement owner starts real music and UI effect"):
         owner.free()
         quit(1)
         return
     root.remove_child(owner)
-    check(is_instance_valid(detached) and not detached.is_inside_tree(),"valid detached director")
+    check(is_instance_valid(detached) and not detached.is_inside_tree() and not detached.music.playing and detached.music.stream==null and detached._clips.is_empty() and detached.effects.all(func(voice:AudioStreamPlayer):return not voice.playing and voice.stream==null),"detached director releases every stream and clip cache")
     check(not detached.set_context("battle") and detached.context=="menu","detached owner rejects new music")
     check(not detached.play_effect("turn"),"detached owner rejects new cue")
     check(not detached.set_preferences(INITIAL),"detached owner rejects preference write")
