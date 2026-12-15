@@ -6,6 +6,7 @@ import json
 import math
 from pathlib import Path, PurePosixPath
 import re
+import qa_evidence_types as evidence
 from PIL import Image
 from verify_combined_qa_archive import Archive, ART_PASS, TAGS, need, sha, image_bytes, tree_from_inventory, unique_json
 
@@ -56,7 +57,7 @@ def canonical(value):
 
 
 def reference(raw, controls, states):
-    r = unique_json(raw)
+    r = evidence.parse(raw)
     need(isinstance(r,dict) and set(r)=={'schema','battle_view','canvas','physical','points',*states}, 'Reference fields')
     need(type(r['schema']) is int and r['schema']==1 and r['battle_view']=='3d'
          and r['canvas']==[1520,720] and r['physical']==[2280,1080], 'Wrong Android 3D reference metadata')
@@ -67,22 +68,26 @@ def reference(raw, controls, states):
     values=[]
     for key in states:
         state=r[key]
-        need(isinstance(state,dict) and state.get('version')==1 and state.get('winner')==-1 and state.get('faction')==0
+        need(isinstance(state,dict) and evidence.same(state.get('version'),1) and evidence.same(state.get('winner'),-1) and evidence.same(state.get('faction'),0)
              and isinstance(state.get('units'),list) and bool(state['units'])
              and isinstance(state.get('terrain'),list) and bool(state['terrain']), 'Invalid saved-state reference: '+key)
-        values.append(canonical(state))
-    need(len(set(values))==len(values), 'Repeated battle states')
+        values.append(state)
+    need(all(not evidence.same(a,b) for i,a in enumerate(values) for b in values[i+1:]), 'Repeated battle states')
     return sha(raw)
 
 
-def verify(path, *, harness, source=SOURCE, tree=TREE, count=COUNT):
+def verify(path, *, harness, source=SOURCE, tree=TREE, count=COUNT, extra_patterns=None):
+    patterns=dict(PATTERNS)
+    if extra_patterns is not None:
+        need(not set(patterns)&set(extra_patterns), 'Cannot replace baseline native suites')
+        patterns.update(extra_patterns)
     need(all(re.fullmatch('[0-9a-f]{40}', x) for x in (harness,source,tree)), 'Invalid Git identity')
     with Archive(path) as a:
         need((a.text('source_commit.txt').strip(),a.text('source_tree.txt').strip(),a.text('harness_commit.txt').strip())==(source,tree,harness), 'Wrong native identity')
         need(tree_from_inventory(a.read('source-tree-inventory.txt'))==(count,tree), 'Native tree inventory mismatch')
         rows=a.text('results.tsv').splitlines()
-        need(len(rows)==len(PATTERNS)==24 and set(rows)=={'PASS\t'+x for x in PATTERNS}, 'Wrong 24-suite roster')
-        for test,pattern in PATTERNS.items():
+        need(len(rows)==len(patterns) and set(rows)=={'PASS\t'+x for x in patterns}, 'Wrong native suite roster')
+        for test,pattern in patterns.items():
             receipt(a.text(test+'.log'),pattern,test)
         receipt(a.text('engine-version.txt'),r'4\.3\.stable\.official\.77dcf97d8','Godot version')
         for name in ('import.log','reimport.log'):
@@ -109,7 +114,7 @@ def verify(path, *, harness, source=SOURCE, tree=TREE, count=COUNT):
             need(0<size[0]<=1280 and 0<size[1]<=800, 'Biome capture exceeds recorded viewport cap')
         biome=image_bytes(raw,size)
     return dict(status='PASS_CONVERGED_NATIVE_ARCHIVE_CONTENT_ONLY', source_commit=source, source_tree=tree,
-                harness_commit=harness, tree_blobs=count, suites=24, a03_frames=28,
+                harness_commit=harness, tree_blobs=count, suites=len(patterns), a03_frames=28,
                 android_desktop_reference_sha256=refs, c02_frame_sha256=frames, biome_frame_sha256=biome,
                 physical_device_approved=False, artistic_approval=False, production_approved=False)
 

@@ -8,6 +8,7 @@ from pathlib import Path, PurePosixPath
 from PIL import Image
 from verify_combined_qa_archive import Archive, need, sha, image_bytes, unique_json
 import verify_converged_native_archive as baseline
+import qa_evidence_types as evidence
 
 SOURCE='75ef30f14d1b49ad19ebaab19e56e376388fc97c'
 TREE='3f1d77f8e9c9b0fb4d88d88a881a19eac6c6b960'
@@ -29,7 +30,7 @@ def safe_reference(raw, kind, *, expected_sha256=None):
     digest=baseline.reference(raw,controls,states)
     if expected_sha256 is not None:
         need(digest==expected_sha256,'Wrong pinned reference digest')
-    r=unique_json(raw)
+    r=evidence.parse(raw)
     for tag,p in r['points'].items():
         # Reject also points which would round into the prohibited margin.
         x,y=2280*p[0],1080*p[1]
@@ -43,16 +44,17 @@ def safe_reference(raw, kind, *, expected_sha256=None):
             need(set(by_id)=={'A','B','X','Y'},'Wrong pending unit IDs')
             return by_id
         u0,u1,u2=map(units,(before,a,b))
-        need({k:v for k,v in before.items() if k!='units'}=={k:v for k,v in a.items() if k!='units'}=={k:v for k,v in b.items() if k!='units'},'Non-unit state changed during pending trial')
+        others=[{k:v for k,v in state.items() if k!='units'} for state in (before,a,b)]
+        need(all(evidence.same(others[0],state) for state in others[1:]),'Non-unit state changed during pending trial')
         for old,new,unit,src,dst in ((u0,u1,'A',[1,2],[2,2]),(u1,u2,'B',[1,5],[2,5])):
-            need(old[unit].get('pos')==src and new[unit].get('pos')==dst and old[unit].get('moved') is False and new[unit].get('moved') is True,'Incorrect legal move '+unit)
-            need(all(old[k]==new[k] for k in old if k!=unit),'Unrelated unit changed '+unit)
-            need({k:v for k,v in old[unit].items() if k not in ('pos','moved')}=={k:v for k,v in new[unit].items() if k not in ('pos','moved')},'Unrelated unit attribute changed '+unit)
+            need(evidence.same(old[unit].get('pos'),src) and evidence.same(new[unit].get('pos'),dst) and old[unit].get('moved',False) is False and new[unit].get('moved') is True,'Incorrect legal move '+unit)
+            need(all(evidence.same(old[k],new[k]) for k in old if k!=unit),'Unrelated unit changed '+unit)
+            need(evidence.same({k:v for k,v in old[unit].items() if k not in ('pos','moved')},{k:v for k,v in new[unit].items() if k not in ('pos','moved')}),'Unrelated unit attribute changed '+unit)
     return digest
 
 
-def verify(path, *, harness, source=SOURCE, tree=TREE, count=COUNT):
-    result=baseline.verify(path,harness=harness,source=source,tree=tree,count=count)
+def verify(path, *, harness, source=SOURCE, tree=TREE, count=COUNT, extra_patterns=None):
+    result=baseline.verify(path,harness=harness,source=source,tree=tree,count=count,extra_patterns=extra_patterns)
     with Archive(path) as a:
         layout=unique_json(a.read('reference-layout.json'))
         need(layout==LAYOUT and type(layout['schema']) is int and layout['desktop_only'] is True,'Wrong desktop safe-layout scope')

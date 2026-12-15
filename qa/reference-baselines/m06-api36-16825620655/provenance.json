@@ -1,0 +1,23 @@
+{
+  "apk_retained": false,
+  "archive_sha256": "b5afdde92cf21aee994e9e01536e4f0f7a61a17c1a4766c6892aaffb036fa27c",
+  "archive_size": 37358932,
+  "artifact_id": 16825620655,
+  "artifact_name": "m06-resize-consolidated-immutable-apk",
+  "original_payload_sha256": {
+    "TARVOKA-playable-emulator-qa.apk": "4f02b01c8e87dff433986535fab78f5ab6d89c1cad858c3c697c7100e89ad0ce",
+    "battle-reference.json": "1f244a0e790bed5bdb35c74e99b5100269e8cba9d89425804efdf92504d290d5",
+    "pending-reference.json": "bb30e04e0f3e6fef0e516b712611f80a79af57e72bda3dbd1cf8e792ba367cc2"
+  },
+  "production_approved": false,
+  "repository": "edwinrodri12/Tarvoka",
+  "retained_reference_sha256": {
+    "battle-reference.json": "1f244a0e790bed5bdb35c74e99b5100269e8cba9d89425804efdf92504d290d5",
+    "pending-reference.json": "bb30e04e0f3e6fef0e516b712611f80a79af57e72bda3dbd1cf8e792ba367cc2"
+  },
+  "run_id": 49421071238,
+  "schema": 1,
+  "scope": "historical tactical reference only; old 2D coordinates must not be used for current input",
+  "source_commit": "7a7ad67dc21abfbe5dbdb742b3f58a8aaaf5b131",
+  "source_tree": "0928c3b96ab19ddc81765ff31877d5029f116d51"
+}
