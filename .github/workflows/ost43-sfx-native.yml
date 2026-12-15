@@ -1,0 +1,54 @@
+name: TARVOKA OST43 + SFX native QA
+on:
+  push:
+    branches: ['audio/ost43-sfx-integration-20261214']
+permissions:
+  contents: read
+jobs:
+  routes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Create temporary test fixtures only
+        run: |
+          set -euo pipefail
+          mkdir -p assets/audio/music build/qa/ost43
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y ffmpeg
+          fi
+          ffmpeg -v error -f lavfi -i "sine=frequency=330:duration=4" -ac 2 -ar 44100 -c:a libvorbis /tmp/fixture.ogg
+          for id in estandarte_de_acero_v3 estandarte_de_acero_v3_battle alianza_norte pacto_escarlata union_verde confederacion_solar sindicato_violeta legion_ambar dominio_turquesa orden_onix punta_de_lanza muralla_de_hierro tormenta_de_acero oceanos_de_guerra ruptura_de_limites abismo_hostil alas_supersonicas cielo_en_llamas antes_del_primer_disparo fronteras_en_llamas precio_de_la_victoria expediente_nudo_siete precio_de_la_paz cuenta_regresiva ultima_linea silencio_de_radar sala_de_estrategia mapas_de_meridian la_bandera_permanece estandarte_caido mas_alla_de_meridian introduccion jefe_final poder_alianza_norte poder_confederacion_solar poder_dominio_turquesa poder_legion_ambar poder_orden_onix poder_pacto_escarlata poder_sindicato_violeta poder_union_verde seleccion_comandantes superpoder; do
+            test -f "assets/audio/music/$id.ogg" || cp /tmp/fixture.ogg "assets/audio/music/$id.ogg"
+          done
+      - name: Native Godot 4.3 import and route tests
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          engine=/tmp/Godot_v4.3-stable_linux.x86_64
+          profile="$(mktemp -d)"
+          export HOME="$profile/home" XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$profile/config" XDG_CACHE_HOME="$profile/cache"
+          mkdir -p "$HOME" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
+          timeout 180s "$engine" --headless --editor --path . --import --quit 2>&1 | tee build/qa/ost43/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/ost43/import.log; then exit 1; fi
+          timeout 120s "$engine" --headless --audio-driver Dummy --path . --script res://tests/test_ost43.gd 2>&1 | tee build/qa/ost43/routes.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' build/qa/ost43/routes.log; then exit 1; fi
+          grep -F 'PASS OST43:' build/qa/ost43/routes.log
+          for suite in test_audio_foundation_v1 test_campaign_audio_v2 test_sfx_foundation_v1 test_sfx_live_battle; do
+            test_profile="$(mktemp -d)"
+            export HOME="$test_profile/home" XDG_DATA_HOME="$test_profile/data" XDG_CONFIG_HOME="$test_profile/config" XDG_CACHE_HOME="$test_profile/cache"
+            mkdir -p "$HOME" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
+            timeout 180s "$engine" --headless --audio-driver Dummy --path . --script "res://tests/$suite.gd" 2>&1 | tee "build/qa/ost43/$suite.log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "build/qa/ost43/$suite.log"; then exit 1; fi
+          done
+          git rev-parse HEAD > build/qa/ost43/source_commit.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ost43-routing-fixture-evidence
+          path: build/qa/ost43/
+          retention-days: 30
