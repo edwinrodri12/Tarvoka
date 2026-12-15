@@ -95,12 +95,16 @@ func _run() -> void:
             assert(main.board.state==state and main.board.pending_order==pending)
     print("PASS safe command center four live tabs fit bottom and asymmetric cutout without changing battle or pending authority")
     var applied: StyleBox=menu.get_theme_stylebox("panel")
+    main._menu_safe_last_receipt="previous open"
     main._close_command_menu()
     await _settle()
     assert(not menu.visible and main.main_layout.visible)
+    assert(main._menu_safe_last_receipt.is_empty())
     assert(main._safe_command_geometry(cutout_snapshot,viewport).is_empty())
+    main._menu_safe_last_receipt="stale cached evidence"
     main._open_command_menu()
     await _settle()
+    assert(main._menu_safe_last_receipt.is_empty())
     assert(menu.get_theme_stylebox("panel")==applied)
     _verify(menu,cutout,viewport)
     main.clear_safe_menu_viewport_rect()
