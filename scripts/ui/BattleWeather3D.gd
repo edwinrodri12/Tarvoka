@@ -19,14 +19,16 @@ var _surface_mat: StandardMaterial3D
 var _background := Color.WHITE
 var _env: Environment
 var _sun: DirectionalLight3D
+var _night := false
 
 func configure(origins: Array[Vector3], surface: ArrayMesh,
         environment: Environment, sunlight: DirectionalLight3D,
-        background: Color, current: String, initial: Vector2) -> void:
+        background: Color, current: String, initial: Vector2, night: bool = false) -> void:
     _origins = origins
     _env = environment
     _sun = sunlight
-    _background = background
+    _background = background.lerp(Color("#142535"),0.78) if night else background
+    _night = night
     mode = current
     rain = clampf(initial.x,0.0,1.0)
     snow = clampf(initial.y,0.0,1.0)
@@ -75,11 +77,14 @@ func advance(delta: float, battery: bool) -> void:
     rain = move_toward(rain,1.0 if mode==Weather.RAIN else 0.0,amount)
     snow = move_toward(snow,1.0 if mode==Weather.SNOW else 0.0,amount)
     if _env != null:
-        _env.background_color = _background.lerp(Color("#536775"),rain*0.55).lerp(Color("#c1d0d9"),snow*0.48)
-        _env.ambient_light_energy = 0.41+0.10*snow+0.04*rain
+        var rain_color := Color("#253a50") if _night else Color("#536775")
+        var snow_color := Color("#52677b") if _night else Color("#c1d0d9")
+        _env.background_color = _background.lerp(rain_color,rain*0.55).lerp(snow_color,snow*0.48)
+        _env.ambient_light_energy = (0.23 if _night else 0.41)+0.10*snow+0.04*rain
     if _sun != null:
-        _sun.light_energy = 1.06-0.42*rain-0.24*snow
-        _sun.light_color = Color.WHITE.lerp(Color("#bed6eb"),rain*0.35+snow*0.22)
+        _sun.light_energy = (0.45-0.18*rain-0.10*snow) if _night else (1.06-0.42*rain-0.24*snow)
+        var base_light := Color("#adc5e8") if _night else Color.WHITE
+        _sun.light_color = base_light.lerp(Color("#bed6eb"),rain*0.35+snow*0.22)
         _sun.shadow_enabled = not battery
     if _surface != null:
         _surface.visible = rain+snow>0.005

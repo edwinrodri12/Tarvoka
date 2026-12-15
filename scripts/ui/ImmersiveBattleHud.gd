@@ -17,6 +17,7 @@ signal zoom_requested(step: int)
 signal center_requested
 signal resupply_requested
 signal unit_details_requested(unit_id: String)
+signal safe_layout_changed
 
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Factions = preload("res://scripts/ui/VisualStyle.gd")
@@ -31,6 +32,7 @@ const MiniMap = preload("res://scripts/ui/BattleMinimap.gd")
 const ArtIcon = preload("res://scripts/ui/UnitArtIcon.gd")
 const MoveRisk = preload("res://scripts/ui/MoveRiskComparison.gd")
 const CombatQuote = preload("res://scripts/ui/CombatPreviewData.gd")
+const MobileSafeRect = preload("res://scripts/ui/MobileSafeRect.gd")
 
 var board: Control
 var top_bar: PanelContainer
@@ -72,12 +74,26 @@ var last_viewer := 0
 # Shared authorization projection; legacy panels must not display a
 # forecast or enable confirmation when this public quote is unavailable.
 var pending_order_available := false
+# Explicit safe rectangle supplied by a verified platform adapter. Legacy
+# desktop/mobile layouts remain unchanged until the adapter opts in.
+var _safe_hud_layout := false
+var _safe_requested_viewport := Rect2()
+var _safe_requested_canvas := Rect2()
+var _safe_parent_reflow_queued := false
+var _platform_safe_plugin: Object
+var _safe_poll_remaining := 0.0
+var _last_safe_signature := ""
+var _last_safe_geometry_receipt := ""
 
 func _ready() -> void:
     name = "HUDDeBatallaSinMenus"
     mouse_filter = Control.MOUSE_FILTER_IGNORE
     set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     _build()
+    var safe_parent := get_parent_control()
+    if safe_parent != null:
+        safe_parent.item_rect_changed.connect(_on_safe_parent_rect_changed)
+    get_viewport().size_changed.connect(_on_safe_parent_rect_changed)
     visibility_changed.connect(_sync_autosave_processing)
     hide()
     _sync_autosave_processing()
@@ -376,11 +392,69 @@ func _sync_autosave_processing() -> void:
     # Only a visible HUD polls this single presentation string. The battle
     # summary hash deliberately does not include a disk failure.
     set_process(is_visible_in_tree())
+    _last_safe_geometry_receipt = ""
     if is_visible_in_tree():
         _refresh_autosave_notice()
+        _safe_poll_remaining = 0.0
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
     _refresh_autosave_notice()
+    # Android lab plugin only. No JNI access on desktop, Web or ordinary
+    # exports without the explicitly packaged adapter. At most 4 reads/s
+    # while this HUD is visible; never block on the Android UI thread.
+    if not OS.has_feature("android"):
+        return
+    _safe_poll_remaining -= delta
+    if _safe_poll_remaining <= 0.0:
+        _safe_poll_remaining = 0.25
+        _poll_platform_safe_rect()
+
+func _poll_platform_safe_rect() -> void:
+    if not is_instance_valid(_platform_safe_plugin):
+        if not Engine.has_singleton("TarvokaSafeInsets"):
+            return
+        _platform_safe_plugin = Engine.get_singleton("TarvokaSafeInsets")
+    var parent_control := get_parent_control()
+    if parent_control == null:
+        return
+    var raw: String = str(_platform_safe_plugin.call("requestSnapshot"))
+    var logical: Rect2 = get_viewport_rect()
+    var decoded: Dictionary = MobileSafeRect.decode_canvas_snapshot(raw,logical)
+    if decoded.is_empty():
+        return # Retain last valid geometry through a transient missing sample.
+    var signature: String = raw+"|"+str(logical)+"|"+str(parent_control.get_global_rect())
+    var safe: Rect2 = decoded["logical_safe"]
+    if signature != _last_safe_signature or not _safe_hud_layout:
+        if not apply_safe_viewport_rect(safe):
+            return
+        _last_safe_signature = signature
+    # Visibility and allocated rectangles can change without any inset change.
+    # Sample at the existing 4 Hz rate and emit only a changed actual receipt.
+    call_deferred("_emit_platform_safe_geometry",raw,logical,safe,signature)
+
+func _rect_array(rect: Rect2) -> Array:
+    return [rect.position.x,rect.position.y,rect.size.x,rect.size.y]
+
+func _emit_platform_safe_geometry(raw: String, logical: Rect2, safe: Rect2, signature: String) -> void:
+    if not is_visible_in_tree() or signature != _last_safe_signature or logical != get_viewport_rect():
+        return
+    var encoded: String = JSON.stringify(_safe_geometry_payload(raw,logical,safe))
+    if encoded != _last_safe_geometry_receipt:
+        _last_safe_geometry_receipt = encoded
+        print("TARVOKA_SAFE_HUD "+encoded)
+
+func _safe_geometry_payload(raw: String, logical: Rect2, safe: Rect2) -> Dictionary:
+    # Actual visible Controls; the receipt is read-only, no gameplay authority.
+    var controls := {}
+    for key in ["end_turn_button","menu_button","objective_button","battle_3d_button","supply_button","order_cancel"]:
+        var button: Control = get(key)
+        if is_instance_valid(button) and button.is_visible_in_tree():
+            controls[key] = _rect_array(button.get_global_rect())
+    for index in range(camera_buttons.get_child_count()):
+        var camera_button: Control = camera_buttons.get_child(index)
+        if camera_button.is_visible_in_tree():
+            controls["camera_"+str(index)] = _rect_array(camera_button.get_global_rect())
+    return {"snapshot":raw,"viewport":_rect_array(logical),"safe":_rect_array(safe),"hud":_rect_array(get_global_rect()),"controls":controls}
 
 func _refresh_autosave_notice() -> void:
     if autosave_notice == null:
@@ -646,9 +720,82 @@ func refresh_from_board() -> void:
     supply_button.visible = has_unit and winner == -1 and not control_locked and bool(board.can_resupply_selected())
     supply_button.disabled = not supply_button.visible
 
+func apply_safe_viewport_rect(safe_viewport: Rect2) -> bool:
+    # Coordinates are in logical viewport space, not physical Android pixels.
+    # The board stays full-size: only the floating HUD is inset.
+    var parent_control := get_parent_control()
+    if parent_control == null or not safe_viewport.position.is_finite() or not safe_viewport.size.is_finite() or not safe_viewport.has_area():
+        return false
+    var parent_transform: Transform2D = parent_control.get_global_transform_with_canvas()
+    # Actual battle HUD parents are axis-aligned. Do not guess a rotated or
+    # reflected transform or move controls into an invalid tiny rectangle.
+    if not parent_transform.x.is_finite() or not parent_transform.y.is_finite() or not parent_transform.origin.is_finite():
+        return false
+    if absf(parent_transform.x.y) > 0.001 or absf(parent_transform.y.x) > 0.001 or parent_transform.x.x <= 0.0 or parent_transform.y.y <= 0.0:
+        return false
+    var inverse: Transform2D = parent_transform.affine_inverse()
+    var local_start: Vector2 = inverse * safe_viewport.position
+    var local_end: Vector2 = inverse * safe_viewport.end
+    var available := Rect2(Vector2.ZERO,parent_control.size)
+    var usable: Rect2 = available.intersection(Rect2(local_start,local_end-local_start))
+    if usable.size.x < 560.0 or usable.size.y < 280.0:
+        return false
+    var previous: Rect2 = safe_parent_rect()
+    _safe_hud_layout = true
+    _safe_requested_viewport = safe_viewport
+    _safe_requested_canvas = get_viewport_rect()
+    # Absolute top-left anchors prevent a growing parent from expanding an
+    # old inset HUD into the system bar before the next platform sample.
+    set_anchors_preset(Control.PRESET_TOP_LEFT)
+    position = usable.position
+    size = usable.size
+    reflow_for_size(usable.size)
+    if not previous.is_equal_approx(get_rect()):
+        safe_layout_changed.emit()
+    return true
+
+func safe_parent_rect() -> Rect2:
+    return get_rect() if _safe_hud_layout else Rect2()
+
+func _on_safe_parent_rect_changed() -> void:
+    if not _safe_hud_layout or _safe_parent_reflow_queued:
+        return
+    _safe_parent_reflow_queued = true
+    call_deferred("_reflow_safe_parent_rect")
+
+func _reflow_safe_parent_rect() -> void:
+    _safe_parent_reflow_queued = false
+    if _safe_hud_layout:
+        var logical: Rect2 = get_viewport_rect()
+        if logical != _safe_requested_canvas:
+            # Keep provisional geometry separate from measured receipts.
+            _last_safe_signature = ""
+            _last_safe_geometry_receipt = ""
+            _safe_poll_remaining = 0.0
+            var provisional: Rect2 = MobileSafeRect.rebase_logical(_safe_requested_viewport,_safe_requested_canvas,logical)
+            if provisional.has_area():
+                apply_safe_viewport_rect(provisional)
+        else:
+            # Only the parent allocation changed, not the logical canvas.
+            apply_safe_viewport_rect(_safe_requested_viewport)
+
+func clear_safe_viewport_rect() -> void:
+    var was_active: bool = _safe_hud_layout
+    _safe_hud_layout = false
+    _safe_requested_viewport = Rect2()
+    _safe_requested_canvas = Rect2()
+    _last_safe_signature = ""
+    _last_safe_geometry_receipt = ""
+    set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    reflow_for_size(size)
+    if was_active:
+        safe_layout_changed.emit()
+
 func reflow_for_size(viewport: Vector2) -> void:
     if top_bar == null:
         return
+    if _safe_hud_layout:
+        viewport = size
     compact_phone = viewport.x < 1000.0 or viewport.y < 530.0
     game_label.visible = not compact_phone
     weather_label.add_theme_font_size_override("font_size",11 if compact_phone else 14)

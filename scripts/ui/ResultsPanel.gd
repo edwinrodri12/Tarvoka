@@ -1,6 +1,10 @@
 extends PanelContainer
 class_name TarvokaResultsPanel
 
+const SafeOverlay = preload("res://scripts/ui/OverlaySafeLayout.gd")
+var _safe_overlay_viewport := Rect2()
+var _safe_overlay_key: Array = []
+
 signal map_requested
 signal new_battle_requested
 signal home_requested
@@ -150,8 +154,28 @@ func _button(parent: HBoxContainer,caption: String,callback: Callable) -> void:
     if caption == "Otra batalla":
         GameUiTheme.emphasize(button,"primary")
 
+func apply_safe_viewport_rect(safe: Rect2) -> bool:
+    var local: Rect2=SafeOverlay.parent_rect(self,safe)
+    if not local.has_area():
+        return false
+    var key: Array=[safe,local,(get_parent() as Control).size]
+    if key==_safe_overlay_key:
+        return true
+    _safe_overlay_viewport=safe
+    _safe_overlay_key=key
+    _reflow()
+    return true
+
+func clear_safe_viewport_rect() -> void:
+    if not _safe_overlay_viewport.has_area():
+        return
+    _safe_overlay_viewport=Rect2()
+    _safe_overlay_key.clear()
+    _reflow()
+
 func _reflow() -> void:
-    var size_rect: Vector2 = get_viewport_rect().size
+    var safe: Rect2=SafeOverlay.parent_rect(self,_safe_overlay_viewport)
+    var size_rect: Vector2 = safe.size if safe.has_area() else get_viewport_rect().size
     var portrait: bool = size_rect.y > size_rect.x
     var landscape_compact: bool = not portrait and size_rect.y < 570.0
     var very_short: bool = size_rect.y < 450.0
@@ -206,6 +230,7 @@ func _reflow() -> void:
         set_anchor(SIDE_BOTTOM,0.975 if very_short else 0.92)
         offset_top = 0
         offset_bottom = 0
+    SafeOverlay.remap_legacy_anchors(self,safe)
 
 # Text remains available at every size. On short screens it scrolls with
 # the metrics; on larger screens the original fixed header/footer return.

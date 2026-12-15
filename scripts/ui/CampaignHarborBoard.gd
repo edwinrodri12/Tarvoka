@@ -2,6 +2,26 @@ extends "res://scripts/ui/CampaignReconBoard.gd"
 
 const Harbor = preload("res://scripts/core/CampaignHarborMission.gd")
 
+func _native_configuration() -> Dictionary:
+    var labels: Dictionary = {}
+    for cell in Harbor.COURSE:
+        _append_label(labels,cell,"·")
+    _append_label(labels,Harbor.PORT,"MUELLE")
+    _append_label(labels,Harbor.BREACH,"PASO")
+    var convoy: Vector2i = Harbor.convoy_cell(view)
+    if convoy!=Harbor.PORT:
+        _append_label(labels,convoy,"CARGA" if not view["inspector"].is_empty() else "?")
+    var field: Dictionary = view["field"].duplicate(true)
+    if not view.get("confirmed",false):
+        var allies: Array = []
+        for unit in field["units"]:
+            if unit["faction"]==0:
+                allies.append(unit)
+            elif unit["hp"]>0:
+                _append_label(labels,unit["pos"],"?")
+        field["units"] = allies
+    return {"labels":labels,"faction":6,"biome":NativeBiome.COASTAL,"field":field}
+
 func _draw() -> void:
     draw_rect(Rect2(Vector2.ZERO,size),Chrome.BACKGROUND)
     if view.is_empty():

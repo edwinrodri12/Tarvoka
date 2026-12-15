@@ -72,6 +72,7 @@ func _ready() -> void:
     board.size_flags_vertical = Control.SIZE_EXPAND_FILL
     columns.add_child(board)
     board.cell_pressed.connect(_cell_pressed)
+    _button(header,"3D / 2D",board.toggle_native_view)
     var side := PanelContainer.new()
     side.custom_minimum_size.x = 320
     columns.add_child(side)
