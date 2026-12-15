@@ -8,6 +8,7 @@ const Api = preload("res://scripts/online/OnlineApiClientV1.gd")
 const MatchState = preload("res://scripts/online/OnlineMatchStateV1.gd")
 const RoomJournal = preload("res://scripts/online/OnlineRoomRequestJournalV1.gd")
 const RoomsState = preload("res://scripts/online/OnlineRoomsStateV1.gd")
+const RankedQueueState=preload("res://scripts/online/OnlineRankedQueueStateV1.gd")
 const RankedState = preload("res://scripts/online/OnlineRankedStateV1.gd")
 const LobbyState = preload("res://scripts/online/OnlineLobbyStateV1.gd")
 const Feedback = preload("res://scripts/online/WorkshopFeedbackV1.gd")
@@ -22,6 +23,10 @@ var _journal_blocked := false
 var _api = Api.new()
 var _lobby = LobbyState.new()
 var _ranked=RankedState.new()
+var _ranked_queue=RankedQueueState.new()
+var _ranked_journal=RoomJournal.new("user://online_ranked_pending_v1")
+var _ranked_mutation: Dictionary={}
+var _ranked_journal_blocked:=false
 var _rooms = RoomsState.new()
 var _room_journal=RoomJournal.new()
 var _room_mutation: Dictionary={}
@@ -39,6 +44,7 @@ func configure_test_journal(directory: String) -> bool:
         return false
     _journal=Journal.new(directory)
     _room_journal=RoomJournal.new(directory.path_join("rooms"))
+    _ranked_journal=RoomJournal.new(directory.path_join("ranked"))
     return true
 
 func _ready() -> void:
@@ -90,6 +96,7 @@ func _attach_session(origin: String, verified_actor: String, access_token: Strin
         _workshop.reset()
         _lobby.reset()
         _ranked.reset()
+        _ranked_queue.reset()
         _rooms.reset()
         _match.reset()
         _opponent={}
@@ -104,6 +111,7 @@ func _attach_session(origin: String, verified_actor: String, access_token: Strin
     _origin=origin
     _restore_journal()
     _restore_room_journal()
+    _restore_ranked_journal()
     if not renewing:
         _release_renewal()
     changed.emit()
@@ -121,6 +129,9 @@ func logout() -> void:
     _workshop.reset()
     _lobby.reset()
     _ranked.reset()
+    _ranked_queue.reset()
+    _ranked_mutation={}
+    _ranked_journal_blocked=false
     _rooms.reset()
     _match.reset()
     _opponent={}
@@ -138,6 +149,70 @@ func busy() -> bool:
 
 func has_session() -> bool:
     return _api.has_session()
+
+func ranked_queue() -> Dictionary:
+    return _ranked_queue.current() if has_session() else {}
+
+func ranked_mutation() -> Dictionary:
+    return _ranked_mutation.duplicate(true) if has_session() else {}
+
+func ranked_journal_blocked() -> bool:
+    return has_session() and _ranked_journal_blocked
+
+func _restore_ranked_journal() -> void:
+    _ranked_mutation={}
+    var loaded: Dictionary=_ranked_journal.load_pending(_origin,_actor)
+    _ranked_journal_blocked=loaded["status"]=="blocked"
+    if loaded["status"]=="ready":
+        _ranked_mutation=loaded["record"]
+        _ranked_journal_blocked=_ranked_mutation["operation"] not in ["ranked_enqueue","ranked_queue_cancel"]
+
+func refresh_ranked_queue() -> bool:
+    return has_session() and not busy() and _api.send("ranked_queue_context")
+
+func _send_ranked_mutation(operation: String,data: Dictionary) -> bool:
+    if not has_session() or busy() or _ranked_journal_blocked or not _ranked_mutation.is_empty(): return false
+    var entry: Dictionary=RoomJournal.record(operation,data)
+    if entry.is_empty(): return false
+    if not _ranked_journal.save_pending(_origin,_actor,entry):
+        _ranked_journal_blocked=true
+        changed.emit()
+        return false
+    _ranked_mutation=entry
+    var sent: bool=_api.send(operation,data)
+    changed.emit()
+    return sent
+
+func enqueue_ranked(template: String,season: String) -> bool:
+    var own: Variant=_ranked.view().get("own")
+    if _ranked.view().get("season")!=season or not own is Dictionary or not own.get("opted_in",false): return false
+    var request: Dictionary=_ranked_queue.create_request(template)
+    if request.is_empty() or request["season"]!=season: return false
+    return _send_ranked_mutation("ranked_enqueue",request)
+
+func cancel_ranked_ticket(id: String) -> bool:
+    var ticket: Variant=_ranked_queue.current().get("ticket")
+    if not ticket is Dictionary or ticket["id"]!=id or ticket["status"]!="waiting": return false
+    return _send_ranked_mutation("ranked_queue_cancel",{"id":id})
+
+func retry_ranked_mutation() -> bool:
+    if not has_session() or busy() or _ranked_journal_blocked or _ranked_mutation.is_empty(): return false
+    if not _ranked_journal.save_pending(_origin,_actor,_ranked_mutation):
+        _ranked_journal_blocked=true
+        changed.emit()
+        return false
+    return _api.send(_ranked_mutation["operation"],_ranked_mutation["data"])
+
+func discard_ranked_mutation(expected: Dictionary) -> bool:
+    if not has_session() or busy() or _ranked_journal_blocked or expected.is_empty() or expected!=_ranked_mutation: return false
+    if not _ranked_journal.clear_pending(_origin,_actor,expected):
+        _ranked_journal_blocked=true
+        changed.emit()
+        return false
+    _ranked_mutation={}
+    _ranked_queue.reset()
+    changed.emit()
+    return true
 
 func ranked_view() -> Dictionary:
     return _ranked.view() if has_session() else {}
@@ -454,6 +529,17 @@ func _completed(operation: String, context: Dictionary, result: Dictionary) -> v
                 valid=_ranked.accept_view(result)
             "ranked_consent":
                 valid=_ranked.accept_consent(context,result)
+                if valid: _ranked_queue.reset()
+            "ranked_queue_context":
+                valid=_ranked_queue.accept_context(result)
+            "ranked_enqueue","ranked_queue_cancel":
+                valid=_ranked_queue.accept_receipt(operation,context,result)
+                if valid and not _ranked_mutation.is_empty():
+                    if _ranked_mutation!=RoomJournal.record(operation,context) or not _ranked_journal.clear_pending(_origin,_actor,_ranked_mutation):
+                        _ranked_journal_blocked=true
+                        reply={"ok":false,"code":"ranked_journal_blocked"}
+                    else:
+                        _ranked_mutation={}
             "rooms_recover":
                 valid=_rooms.accept_recovery(result)
             "rooms_list":
@@ -506,6 +592,7 @@ func _completed(operation: String, context: Dictionary, result: Dictionary) -> v
         _match.require_refresh()
         _workshop.reset()
         _ranked.reset()
+        _ranked_queue.reset()
     changed.emit()
     operation_result.emit(operation,reply.duplicate(true))
 
