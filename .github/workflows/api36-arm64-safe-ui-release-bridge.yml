@@ -1,7 +1,11 @@
 name: TARVOKA M06 staged ARM64 16KiB release with API35 and API36 safe UI
-# Intentionally manual-only while previous release and device trials are queued.
+# Explicit activation commit only; source edits never queue another build.
+# Unlike workflow_dispatch, this can be triggered on a staging-only branch.
 on:
-  workflow_dispatch:
+  push:
+    branches: ['qa/api35-36-arm64-safe-ui-release-next-20261214']
+    paths:
+      - 'tools/qa/activate_m06_api35_arm64_release.json'
 permissions:
   contents: read
   actions: read
@@ -42,6 +46,16 @@ jobs:
           E="$RUNNER_TEMP/api36-evidence"
           W="$RUNNER_TEMP/api36-inputs"
           mkdir -p "$E" "$W/native"
+          # Require an intentional, exact-source activation marker before any export.
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          path=Path('tools/qa/activate_m06_api35_arm64_release.json')
+          marker=json.loads(path.read_text())
+          expected={'source_commit':'e2858ceda8129c1b0d20767278c3e155718f0477','release_tools_commit':'bbf4c214e6bb9dc4a5930b01233a70dc441d0998','scope':'isolated_arm64_qa_no_distribution'}
+          if marker!=expected:raise SystemExit('Invalid explicit activation marker')
+          PY
+          cp tools/qa/activate_m06_api35_arm64_release.json "$E/activation.json"
           test "$(git -C game rev-parse HEAD)" = e2858ceda8129c1b0d20767278c3e155718f0477
           git -C game rev-parse HEAD > "$E/source-commit.txt"
           git rev-parse HEAD > "$E/qa-commit.txt"
