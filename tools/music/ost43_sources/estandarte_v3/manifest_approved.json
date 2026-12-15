@@ -1,0 +1,25 @@
+{
+  "approval": "2026-12-14",
+  "status": "artistic approval; GitHub integration candidate, native verification pending",
+  "source_sha256": "779cd812cfdc42e206aa607ef467cf32948be8b29879f09d72ea4222d832cc98",
+  "assets": {
+    "assets/audio/music/estandarte_de_acero_v3.ogg": {
+      "sha256": "94603476f9031ec52804d75f7757e9f648235e4061fe8981b180a810da8f9c35",
+      "seconds": 198,
+      "sample_rate": 44100,
+      "channels": 2,
+      "peak": 0.8746063709259033,
+      "rms": 0.13282591104507446,
+      "loop_endpoint_delta": 5.889463864150457e-06
+    },
+    "assets/audio/music/estandarte_de_acero_v3_battle.ogg": {
+      "sha256": "eb24f91aefe69175b2892be3748255d9fe4b00508ca94d28c262ea1d8733bfb1",
+      "seconds": 60,
+      "sample_rate": 44100,
+      "channels": 2,
+      "peak": 0.9472373723983765,
+      "rms": 0.15673592686653137,
+      "loop_endpoint_delta": 0.001587534323334694
+    }
+  }
+}

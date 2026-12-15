@@ -1,0 +1,10 @@
+{
+  "duration_seconds": 128.0,
+  "rate": 44100,
+  "channels": 2,
+  "peak": 0.8561195731163025,
+  "rms": 0.18227127194404602,
+  "seam": 0.003742912784218788,
+  "bytes": 2715894,
+  "sha256": "a7b7ebee9bf94899eedcaa647d29909d26befb38e88cbb9f2f5530aaa44dd5b7"
+}

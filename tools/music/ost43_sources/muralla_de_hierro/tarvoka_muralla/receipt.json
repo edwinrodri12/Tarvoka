@@ -1,0 +1,30 @@
+{
+  "ogg": {
+    "stream": {
+      "codec_name": "vorbis",
+      "sample_rate": "44100",
+      "channels": 2,
+      "duration": "137.142857"
+    },
+    "decoded_frames": 6048000,
+    "peak": 0.8258507251739502,
+    "rms": 0.1494009792804718,
+    "seam": 0.0006804205477237701,
+    "bytes": 2850208,
+    "sha256": "d41995e9466ef5582e424ab095294ab2477dd9f5b94607ffbb93d388b23396f7"
+  },
+  "mp3": {
+    "stream": {
+      "codec_name": "mp3",
+      "sample_rate": "44100",
+      "channels": 2,
+      "duration": "137.168980"
+    },
+    "decoded_frames": 6048000,
+    "peak": 0.8306430578231812,
+    "rms": 0.14464542269706726,
+    "seam": 0.0008461475372314453,
+    "bytes": 3292725,
+    "sha256": "e91ec5a4814f918972a52cb3b4fb8b53567dfda4d75cc66454a6cb66b035d12b"
+  }
+}
