@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "base": "7455c54c558d9a94a50b81d1f3d09d59892db813",
+  "measured_reference": "0e987317515f89b6460c8a0ea43274913d74159d",
+  "changes": [
+    "scripts/ui/Battle3DMapView.gd",
+    "scripts/ui/ImmersiveBattleHud.gd",
+    "scripts/ui/Main.gd",
+    "tests/test_android_3d_safe_receipt_identity.gd",
+    "tools/qa/android_3d_surface_receipt.py",
+    "tools/qa/test_android_3d_surface_receipt.py"
+  ],
+  "notes": [
+    "Applied seven exact non-conflicting map/HUD hunks.",
+    "Reconciled Main with existing four-tab geometry and tab bounds; measured save/resume authority restricted to tab 0.",
+    "Retire receipts on hide, tab change, modal, resize and native sample loss.",
+    "Three missing QA files restored and extended."
+  ],
+  "limits": "Static source reconciliation only; no Godot or Android execution. Do not launch duplicate native workflow. Revalidate after focused candidate and current integrated 29-suite evidence.",
+  "production_approved": false
+}

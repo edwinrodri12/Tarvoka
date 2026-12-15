@@ -108,6 +108,9 @@ var _menu_safe_canvas := Rect2()
 var _menu_safe_poll_remaining := 0.0
 var _menu_safe_plugin: Object
 var _menu_safe_last_receipt := ""
+var _command_safe_last_receipt := ""
+var _command_safe_last_snapshot := ""
+var _command_safe_poll_snapshot := ""
 var home_credits_menu: Control
 var home_settings_menu: Control
 var story_chapter_menu: Control
@@ -1025,6 +1028,7 @@ func _ready() -> void:
     add_child(command_menu)
     command_menu.close_requested.connect(_close_command_menu)
     command_menu.visibility_changed.connect(_on_safe_command_visibility)
+    command_menu.tabs.tab_changed.connect(_on_safe_command_tab_changed)
     for dialog in [command_menu.command_confirm_exit,command_menu.production_confirm_dialog]:
         dialog.visibility_changed.connect(_on_safe_dialog_visibility.bind(dialog))
     command_menu.save_requested.connect(func(): _save_game(); command_menu.refresh())
@@ -1949,6 +1953,8 @@ func _on_viewport_resized() -> void:
     if _menu_safe_viewport.has_area():
         _menu_safe_poll_remaining = 0.0
         _menu_safe_last_receipt = ""
+        _command_safe_poll_snapshot = ""
+        _clear_safe_command_receipt()
         call_deferred("_apply_cached_safe_menus")
     if board != null:
         if board.map_dimensions().x <= 12 and board.map_dimensions().y <= 10:
@@ -2749,17 +2755,27 @@ func _opaque_navigation_screens() -> Array:
 func _poll_menu_safe_area() -> void:
     if not is_instance_valid(_menu_safe_plugin):
         if not Engine.has_singleton("TarvokaSafeInsets"):
+            _command_safe_poll_snapshot = ""
+            _clear_safe_command_receipt()
             return
         _menu_safe_plugin = Engine.get_singleton("TarvokaSafeInsets")
     var raw: String = str(_menu_safe_plugin.call("requestSnapshot"))
     var decoded: Dictionary = MenuSafeRect.decode_canvas_snapshot(raw,get_viewport_rect())
+    if raw != _command_safe_last_snapshot:
+        _clear_safe_command_receipt()
     if not decoded.is_empty() and apply_safe_menu_viewport_rect(decoded["logical_safe"]):
+        _command_safe_poll_snapshot = raw
         call_deferred("_emit_safe_menu_geometry",raw,get_viewport_rect())
+    else:
+        _command_safe_poll_snapshot = ""
+        _clear_safe_command_receipt()
 
 # Distinct receipt for the live command overlay. Its underlying battle is
 # intentionally still visible, unlike the eight opaque navigation menus.
 func _safe_command_geometry(raw: String, measured_canvas: Rect2) -> Dictionary:
-    if not is_instance_valid(command_menu) or not command_menu.is_visible_in_tree() or not is_instance_valid(command_menu.tabs):
+    if not is_instance_valid(main_layout) or not main_layout.visible or not is_instance_valid(command_menu) or not command_menu.is_visible_in_tree() or not is_instance_valid(command_menu.tabs):
+        return {}
+    if _has_visible_safe_dialog() or (is_instance_valid(battle_3d_view) and battle_3d_view.visible):
         return {}
     if not _menu_safe_viewport.has_area() or measured_canvas!=get_viewport_rect() or _menu_safe_canvas!=measured_canvas:
         return {}
@@ -2776,17 +2792,40 @@ func _safe_command_geometry(raw: String, measured_canvas: Rect2) -> Dictionary:
         "tabs":MenuSafeLayout.rect_array(command_menu.tabs.get_global_rect()),"tab":command_menu.tabs.current_tab,
         "controls":controls}
 
+# Preserve the four-tab geometry protocol. Only the battle tab with both
+# actual controls has save/resume touch authority.
+func _safe_command_geometry_payload(raw: String, measured_canvas: Rect2) -> Dictionary:
+    var row: Dictionary = _safe_command_geometry(raw,measured_canvas)
+    if row.is_empty() or row.get("tab",-1)!=0:
+        return {}
+    var controls: Dictionary = row["controls"]
+    if not controls.has("save") or not controls.has("resume"):
+        return {}
+    return row
+
+func _clear_safe_command_receipt() -> void:
+    _command_safe_last_snapshot = ""
+    if not _command_safe_last_receipt.is_empty():
+        _command_safe_last_receipt = ""
+        print("TARVOKA_SAFE_COMMAND_UNAVAILABLE")
+
+func _emit_safe_command_geometry(raw: String, measured_canvas: Rect2) -> void:
+    var row: Dictionary = _safe_command_geometry(raw,measured_canvas)
+    if row.is_empty() or (row.get("tab",-1)==0 and _safe_command_geometry_payload(raw,measured_canvas).is_empty()):
+        _clear_safe_command_receipt()
+        return
+    var encoded: String = JSON.stringify(row)
+    if encoded != _command_safe_last_receipt:
+        _command_safe_last_receipt = encoded
+        _command_safe_last_snapshot = raw
+        print("TARVOKA_SAFE_COMMAND "+encoded)
+
 func _emit_safe_menu_geometry(raw: String, measured_canvas: Rect2) -> void:
     if not _menu_safe_viewport.has_area() or measured_canvas != get_viewport_rect() or _menu_safe_canvas != measured_canvas:
         return
     if is_instance_valid(command_menu) and command_menu.is_visible_in_tree():
-        var command: Dictionary = _safe_command_geometry(raw,measured_canvas)
-        if not command.is_empty():
-            var command_encoded: String = JSON.stringify(command)
-            if command_encoded!=_menu_safe_last_receipt:
-                _menu_safe_last_receipt=command_encoded
-                # A separate tag preserves existing navigation parsers.
-                print("TARVOKA_SAFE_COMMAND "+command_encoded)
+        if raw == _command_safe_poll_snapshot:
+            _emit_safe_command_geometry(raw,measured_canvas)
         return
     if main_layout.visible:
         return
@@ -2848,16 +2887,20 @@ func apply_safe_menu_viewport_rect(safe: Rect2) -> bool:
     return _apply_cached_safe_menus()
 
 func _on_safe_command_visibility() -> void:
-    if not is_instance_valid(command_menu):
-        return
-    # Each open is a new command lifecycle, even if its layout matches
-    # the previous open. Never let deduplication suppress fresh evidence.
+    # Each open is a new command lifecycle, even if its layout matches.
     _menu_safe_last_receipt = ""
-    if not command_menu.is_visible_in_tree():
+    _command_safe_poll_snapshot = ""
+    _clear_safe_command_receipt()
+    if not is_instance_valid(command_menu) or not command_menu.is_visible_in_tree():
         return
     _menu_safe_poll_remaining = 0.0
     if _menu_safe_viewport.has_area():
         call_deferred("_apply_cached_safe_menus")
+
+func _on_safe_command_tab_changed(_tab: int) -> void:
+    _command_safe_poll_snapshot = ""
+    _clear_safe_command_receipt()
+    _menu_safe_poll_remaining = 0.0
 
 func _safe_dialogs() -> Array:
     var dialogs: Array=[faction_gallery,new_game_dialog]
@@ -2877,6 +2920,9 @@ func _has_visible_safe_dialog() -> bool:
 func _on_safe_dialog_visibility(dialog: Window) -> void:
     if not is_instance_valid(dialog):
         return
+    _command_safe_poll_snapshot = ""
+    _clear_safe_command_receipt()
+    _menu_safe_poll_remaining = 0.0
     if not dialog.visible:
         SafeDialogs.clear(dialog)
         return
@@ -2915,6 +2961,8 @@ func _apply_cached_safe_menus() -> bool:
         return false
     var viewport: Rect2 = get_viewport_rect()
     if _menu_safe_canvas != viewport:
+        _command_safe_poll_snapshot = ""
+        _clear_safe_command_receipt()
         var provisional: Rect2 = MenuSafeRect.rebase_logical(_menu_safe_viewport,_menu_safe_canvas,viewport)
         if provisional.size.x < 560.0 or provisional.size.y < 280.0:
             return false # Wait for compatible native geometry; do not apply old absolute coordinates.
@@ -2942,6 +2990,8 @@ func _apply_cached_safe_menus() -> bool:
     return found and valid
 
 func clear_safe_menu_viewport_rect() -> void:
+    _command_safe_poll_snapshot = ""
+    _clear_safe_command_receipt()
     _menu_safe_viewport = Rect2()
     _menu_safe_canvas = Rect2()
     _menu_safe_last_receipt = ""
@@ -2971,6 +3021,8 @@ func _sync_tactical_layout_visibility() -> void:
     if opaque_visible and _menu_safe_viewport.has_area():
         call_deferred("_apply_cached_safe_menus")
     if opaque_visible:
+        _command_safe_poll_snapshot = ""
+        _clear_safe_command_receipt()
         _menu_safe_poll_remaining = 0.0
     # Command remains a live-battle overlay, but its full panel must
     # draw above high-z tactical shortcuts and inspectors. If a later
