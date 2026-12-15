@@ -2756,8 +2756,39 @@ func _poll_menu_safe_area() -> void:
     if not decoded.is_empty() and apply_safe_menu_viewport_rect(decoded["logical_safe"]):
         call_deferred("_emit_safe_menu_geometry",raw,get_viewport_rect())
 
+# Distinct receipt for the live command overlay. Its underlying battle is
+# intentionally still visible, unlike the eight opaque navigation menus.
+func _safe_command_geometry(raw: String, measured_canvas: Rect2) -> Dictionary:
+    if not is_instance_valid(command_menu) or not command_menu.is_visible_in_tree() or not is_instance_valid(command_menu.tabs):
+        return {}
+    if not _menu_safe_viewport.has_area() or measured_canvas!=get_viewport_rect() or _menu_safe_canvas!=measured_canvas:
+        return {}
+    var measured: Dictionary = MenuSafeRect.decode_canvas_snapshot(raw,measured_canvas)
+    if measured.is_empty() or not _menu_safe_viewport.is_equal_approx(measured["logical_safe"]):
+        return {}
+    var controls := {}
+    for key in ["save","resume"]:
+        var geometry: Dictionary = MenuSafeLayout.target_geometry(command_menu.command_buttons.get(key),command_menu)
+        if not geometry.is_empty():
+            controls[key]=geometry
+    return {"screen":"command","snapshot":raw,"viewport":MenuSafeLayout.rect_array(measured_canvas),
+        "safe":MenuSafeLayout.rect_array(_menu_safe_viewport),"root":MenuSafeLayout.rect_array(command_menu.get_global_rect()),
+        "tabs":MenuSafeLayout.rect_array(command_menu.tabs.get_global_rect()),"tab":command_menu.tabs.current_tab,
+        "controls":controls}
+
 func _emit_safe_menu_geometry(raw: String, measured_canvas: Rect2) -> void:
-    if not _menu_safe_viewport.has_area() or main_layout.visible or measured_canvas != get_viewport_rect() or _menu_safe_canvas != measured_canvas:
+    if not _menu_safe_viewport.has_area() or measured_canvas != get_viewport_rect() or _menu_safe_canvas != measured_canvas:
+        return
+    if is_instance_valid(command_menu) and command_menu.is_visible_in_tree():
+        var command: Dictionary = _safe_command_geometry(raw,measured_canvas)
+        if not command.is_empty():
+            var command_encoded: String = JSON.stringify(command)
+            if command_encoded!=_menu_safe_last_receipt:
+                _menu_safe_last_receipt=command_encoded
+                # A separate tag preserves existing navigation parsers.
+                print("TARVOKA_SAFE_COMMAND "+command_encoded)
+        return
+    if main_layout.visible:
         return
     # A deferred receipt may run after a newer sample or viewport resize.
     # Never label provisional/rebased or superseded geometry as measured.
