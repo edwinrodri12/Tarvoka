@@ -324,6 +324,7 @@ func _ready() -> void:
     unit_detail_panel.minimum_size_changed.connect(_layout_3d_unit_detail)
     unit_detail_panel.hide()
     resized.connect(_reflow_3d_hud)
+    immersive_hud.safe_layout_changed.connect(_relayout_3d_safe_overlays,CONNECT_DEFERRED)
     _layout_3d_building_card()
     _layout_3d_unit_detail()
 
@@ -337,13 +338,16 @@ func _toggle_city_perf() -> void:
 func _reflow_3d_hud() -> void:
     if immersive_hud != null:
         immersive_hud.call("reflow_for_size",size)
-    _layout_3d_building_card()
-    _layout_3d_unit_detail()
+    _relayout_3d_safe_overlays()
     if _immersive_mode:
         call_deferred("_sync_viewport_size")
 
 func _layout_3d_unit_detail() -> void:
-    InspectionLayout.fit(unit_detail_panel,size,0.45,300.0,420.0,414.0,116.0,86.0,false)
+    var safe: Rect2 = _safe_3d_overlay_rect()
+    if safe.has_area():
+        InspectionLayout.fit_in_rect(unit_detail_panel,safe,0.45,300.0,420.0,414.0,116.0,86.0,false)
+    else:
+        InspectionLayout.fit(unit_detail_panel,size,0.45,300.0,420.0,414.0,116.0,86.0,false)
 
 func _open_3d_unit_detail(unit_id: String) -> void:
     if _live_board==null or not _order_quote.is_empty() or _has_external_pending_order() or unit_id.is_empty():
@@ -359,7 +363,11 @@ func _open_3d_unit_detail(unit_id: String) -> void:
     _layout_3d_unit_detail()
 
 func _layout_3d_building_card() -> void:
-    InspectionLayout.fit(building_info_panel,size,0.43,285.0,406.0,370.0,116.0,86.0,false)
+    var safe: Rect2 = _safe_3d_overlay_rect()
+    if safe.has_area():
+        InspectionLayout.fit_in_rect(building_info_panel,safe,0.43,285.0,406.0,370.0,116.0,86.0,false)
+    else:
+        InspectionLayout.fit(building_info_panel,size,0.43,285.0,406.0,370.0,116.0,86.0,false)
 
 func _close_3d_building_card() -> void:
     if building_info_panel == null:
@@ -411,6 +419,7 @@ func _set_immersive_mode(enabled: bool) -> void:
         (immersive_hud.get("expand_button") as Button).hide()
         immersive_hud.call("reflow_for_size",size)
     _three_d_shortcuts.visible = enabled
+    _relayout_3d_safe_overlays()
     call_deferred("_sync_viewport_size")
 
 # Reuse the Main summary hash, but invalidate it per live view opening.
@@ -2414,3 +2423,37 @@ func close_view(restore_map_focus: bool = true) -> void:
     _live_external_pending = false
     _order_quote.clear()
     _update_order_ui()
+func _safe_3d_overlay_rect() -> Rect2:
+    if _immersive_mode and is_instance_valid(immersive_hud):
+        return immersive_hud.safe_parent_rect()
+    return Rect2()
+
+func _relayout_3d_safe_overlays() -> void:
+    _layout_3d_building_card()
+    _layout_3d_unit_detail()
+    if _three_d_shortcuts == null or city_perf_probe == null:
+        return
+    var safe: Rect2 = _safe_3d_overlay_rect()
+    if safe.has_area():
+        var shortcuts_min: Vector2 = _three_d_shortcuts.get_combined_minimum_size()
+        var shortcuts_size := Vector2(maxf(168.0,shortcuts_min.x),maxf(44.0,shortcuts_min.y))
+        _three_d_shortcuts.set_anchors_preset(Control.PRESET_TOP_LEFT)
+        _three_d_shortcuts.position = safe.position+Vector2(safe.size.x-shortcuts_size.x-9.0,67.0)
+        _three_d_shortcuts.size = shortcuts_size
+        var probe_min: Vector2 = city_perf_probe.get_combined_minimum_size()
+        var probe_size := Vector2(maxf(280.0,probe_min.x),maxf(129.0,probe_min.y))
+        city_perf_probe.set_anchors_preset(Control.PRESET_TOP_LEFT)
+        city_perf_probe.position=safe.position+Vector2(safe.size.x-probe_size.x-9.0,119.0)
+        city_perf_probe.size=probe_size
+    else:
+        _three_d_shortcuts.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+        _three_d_shortcuts.offset_left=-177
+        _three_d_shortcuts.offset_right=-9
+        _three_d_shortcuts.offset_top=67
+        _three_d_shortcuts.offset_bottom=111
+        city_perf_probe.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+        city_perf_probe.offset_left=-289
+        city_perf_probe.offset_right=-9
+        city_perf_probe.offset_top=119
+        city_perf_probe.offset_bottom=248
+

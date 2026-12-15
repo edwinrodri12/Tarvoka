@@ -47,6 +47,9 @@ const Weather = preload("res://scripts/core/Weather.gd")
 const Winter = preload("res://scripts/ui/WinterBattleBiome.gd")
 const BattleView3D = preload("res://scripts/ui/Battle3DMapView.gd")
 const ImmersiveHud = preload("res://scripts/ui/ImmersiveBattleHud.gd")
+const MenuSafeLayout = preload("res://scripts/ui/MenuSafeLayout.gd")
+const MenuSafeRect = preload("res://scripts/ui/MobileSafeRect.gd")
+const SafeDialogs = preload("res://scripts/ui/EmbeddedDialogSafeLayout.gd")
 const MoveRiskData = preload("res://scripts/ui/MoveRiskComparison.gd")
 const MoveRiskCard = preload("res://scripts/ui/MoveRiskCard.gd")
 const DestinationComparison = preload("res://scripts/ui/DestinationComparison.gd")
@@ -70,6 +73,9 @@ var _terminal_match_signature := -1
 var _terminal_report_valid := false
 var terminal_summary_refresh_count := 0
 var _startup_navigation_pending := false
+var _system_back_owned := false
+var _system_back_previous_quit := true
+var _system_back_queued := false
 var objectives_scrim: ColorRect
 var objectives_button: Button
 var compact_objectives_button: Button
@@ -97,6 +103,11 @@ var sidebar_compare_panel: Control
 var compact_compare_panel: Control
 var _destination_comparison_snapshot: Dictionary = {}
 var home_menu: Control
+var _menu_safe_viewport := Rect2()
+var _menu_safe_canvas := Rect2()
+var _menu_safe_poll_remaining := 0.0
+var _menu_safe_plugin: Object
+var _menu_safe_last_receipt := ""
 var home_credits_menu: Control
 var home_settings_menu: Control
 var story_chapter_menu: Control
@@ -307,6 +318,97 @@ func _touch_feedback_up(button: Button) -> void:
         Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
     _touch_feedback_tweens[button] = tween
 
+# Scope the engine's automatic Android Back exit to Main only. Other
+# scenes retain their previous policy until their own navigation is reviewed.
+func _enter_tree() -> void:
+    if OS.get_name() == "Android":
+        _acquire_system_back()
+
+func _exit_tree() -> void:
+    _release_system_back()
+
+func _acquire_system_back() -> void:
+    if _system_back_owned or not is_inside_tree():
+        return
+    _system_back_previous_quit = get_tree().quit_on_go_back
+    get_tree().quit_on_go_back = false
+    _system_back_owned = true
+
+func _release_system_back() -> void:
+    if _system_back_owned:
+        get_tree().quit_on_go_back = _system_back_previous_quit
+        _system_back_owned = false
+    _system_back_queued = false
+
+func _notification(what: int) -> void:
+    if what != NOTIFICATION_WM_GO_BACK_REQUEST or not _system_back_owned or _system_back_queued:
+        return
+    # Do not alter visibility during the native window notification or
+    # dispatch two routes for repeated requests before the deferred call.
+    _system_back_queued = true
+    call_deferred("_dispatch_system_back")
+
+func _dispatch_system_back() -> void:
+    _system_back_queued = false
+    if not _system_back_owned or not is_inside_tree() or is_queued_for_deletion() or not is_node_ready():
+        return
+    _route_system_back()
+
+func _route_system_back() -> void:
+    if _startup_navigation_pending or not is_instance_valid(board):
+        return
+    # A modal always consumes Back. No confirmation signal is emitted.
+    if is_instance_valid(new_game_dialog) and new_game_dialog.visible:
+        new_game_dialog.hide()
+        new_game_dialog.canceled.emit()
+    elif is_instance_valid(faction_gallery) and faction_gallery.visible:
+        faction_gallery.hide()
+    elif is_instance_valid(command_menu) and command_menu.command_confirm_exit.visible:
+        command_menu.command_confirm_exit.get_cancel_button().pressed.emit()
+    elif is_instance_valid(command_menu) and command_menu.production_confirm_dialog.visible:
+        command_menu.production_confirm_dialog.get_cancel_button().pressed.emit()
+    elif home_menu.is_exit_confirmation_open():
+        home_menu.request_system_back()
+    elif is_instance_valid(unit_art_gallery) and unit_art_gallery.is_visible_in_tree():
+        _close_arsenal_screen()
+    elif faction_selector.is_visible_in_tree():
+        _cancel_faction_selection()
+    elif skirmish_setup.is_visible_in_tree():
+        _back_from_skirmish()
+    elif saved_matches_menu.is_visible_in_tree():
+        saved_matches_menu.request_system_back()
+    elif story_chapter_menu.is_visible_in_tree():
+        story_chapter_menu.request_system_back()
+    elif home_settings_menu.is_visible_in_tree():
+        _close_settings_from_home()
+    elif home_credits_menu.is_visible_in_tree():
+        _close_credits_from_home()
+    elif home_menu.is_visible_in_tree():
+        home_menu.request_system_back()
+    elif results_panel.is_visible_in_tree():
+        _close_results_screen()
+    elif objectives_panel.is_visible_in_tree():
+        _close_objectives_radar()
+    elif command_menu.is_visible_in_tree():
+        _close_command_menu()
+    elif is_instance_valid(battle_3d_view) and battle_3d_view.is_visible_in_tree():
+        # Existing 3D close discards only the preview it owns.
+        _close_live_3d_for_navigation()
+    elif is_instance_valid(unit_detail_panel) and unit_detail_panel.is_visible_in_tree():
+        _close_unit_detail()
+    elif is_instance_valid(building_info_panel) and building_info_panel.is_visible_in_tree():
+        _close_building_info()
+    elif not board.pending_order.is_empty():
+        _cancel_prepared_order()
+    elif board.compare_mode:
+        _toggle_destination_comparison()
+    elif not board.selected_id.is_empty() or not board.inspected_enemy_id.is_empty() or board.selected_factory_pos != Vector2i(-1,-1) or board.inspected_cell != Vector2i(-1,-1):
+        _cancel_selection()
+    else:
+        # From an idle tactical map, open the existing command centre;
+        # saving, returning home and exiting remain separate deliberate actions.
+        _open_command_menu()
+
 func _ready() -> void:
     # Install the same game-grade visual language on all native Godot menus,
     # so opening a submenu no longer falls back to developer-theme widgets.
@@ -492,6 +594,7 @@ func _ready() -> void:
     panel.add_child(faction_gallery_button)
     faction_gallery = FactionGallery.new()
     add_child(faction_gallery)
+    faction_gallery.visibility_changed.connect(_on_safe_dialog_visibility.bind(faction_gallery))
     unit_art_gallery_button = Button.new()
     unit_art_gallery_button.text = "Vista previa: 32 unidades"
     unit_art_gallery_button.custom_minimum_size.y = 46
@@ -910,10 +1013,14 @@ func _ready() -> void:
     new_game_dialog.confirmed.connect(_confirm_new_game)
     new_game_dialog.canceled.connect(func(): _pending_visual_factions.clear())
     add_child(new_game_dialog)
+    new_game_dialog.visibility_changed.connect(_on_safe_dialog_visibility.bind(new_game_dialog))
 
     command_menu = CommandMenu.new()
     add_child(command_menu)
     command_menu.close_requested.connect(_close_command_menu)
+    command_menu.visibility_changed.connect(_on_safe_command_visibility)
+    for dialog in [command_menu.command_confirm_exit,command_menu.production_confirm_dialog]:
+        dialog.visibility_changed.connect(_on_safe_dialog_visibility.bind(dialog))
     command_menu.save_requested.connect(func(): _save_game(); command_menu.refresh())
     command_menu.load_requested.connect(func(): _load_game(); command_menu.refresh())
     command_menu.new_battle_requested.connect(_prepare_skirmish)
@@ -938,6 +1045,7 @@ func _ready() -> void:
     objectives_panel = ObjectivesPanel.new()
     add_child(objectives_panel)
     objectives_panel.close_requested.connect(_close_objectives_radar)
+    objectives_panel.visibility_changed.connect(_on_safe_partial_visibility)
     objectives_panel.locate_site_requested.connect(_locate_objective_site)
     objectives_panel.locate_unit_requested.connect(_locate_objective_unit)
 
@@ -950,11 +1058,13 @@ func _ready() -> void:
     results_panel = ResultsPanel.new()
     add_child(results_panel)
     results_panel.map_requested.connect(_close_results_screen)
+    results_panel.visibility_changed.connect(_on_safe_partial_visibility)
     results_panel.new_battle_requested.connect(_results_new_battle)
     results_panel.home_requested.connect(_results_to_home)
 
     home_menu = HomeMenu.new()
     add_child(home_menu)
+    home_menu._exit_dialog.visibility_changed.connect(_on_safe_dialog_visibility.bind(home_menu._exit_dialog))
     home_menu.continue_requested.connect(_continue_from_home)
     home_menu.story_requested.connect(_open_story_selector)
     home_menu.skirmish_requested.connect(_prepare_skirmish)
@@ -1592,6 +1702,12 @@ func _fit_inspection_card(panel: Control, width_fraction: float,
         preferred_top: float, preferred_bottom: float, align_bottom: bool) -> void:
     if battle_hud_overlay == null:
         return
+    if is_instance_valid(immersive_battle_hud):
+        var safe: Rect2 = immersive_battle_hud.safe_parent_rect()
+        if safe.has_area():
+            InspectionLayout.fit_in_rect(panel,safe,width_fraction,min_width,max_width,
+                max_height,preferred_top,preferred_bottom,align_bottom)
+            return
     InspectionLayout.fit(panel,battle_hud_overlay.size,width_fraction,min_width,max_width,
         max_height,preferred_top,preferred_bottom,align_bottom)
 
@@ -1617,6 +1733,11 @@ func _install_unit_detail_panel() -> void:
     battle_hud_overlay.resized.connect(_layout_unit_detail)
     unit_detail_panel.minimum_size_changed.connect(_layout_unit_detail)
     unit_detail_panel.hide()
+    immersive_battle_hud.safe_layout_changed.connect(_relayout_safe_inspection_cards,CONNECT_DEFERRED)
+    _layout_unit_detail()
+
+func _relayout_safe_inspection_cards() -> void:
+    _layout_building_info()
     _layout_unit_detail()
 
 func _layout_unit_detail() -> void:
@@ -1819,6 +1940,10 @@ func _on_viewport_resized() -> void:
     # battlefield off screen after rotating Android or resizing a window.
     var previous_center: Vector2i = board.screen_cell(board.size * 0.5) if board != null else Vector2i(-1,-1)
     layout_for_size(get_viewport_rect().size)
+    if _menu_safe_viewport.has_area():
+        _menu_safe_poll_remaining = 0.0
+        _menu_safe_last_receipt = ""
+        call_deferred("_apply_cached_safe_menus")
     if board != null:
         if board.map_dimensions().x <= 12 and board.map_dimensions().y <= 10:
             call_deferred("_frame_camera_after_layout")
@@ -1837,6 +1962,11 @@ func _battle_summary_key()->int:
 func _process(_delta: float) -> void:
     if board == null or status_label == null or unit_label == null:
         return
+    if OS.has_feature("android") and is_instance_valid(main_layout) and (not main_layout.visible or (is_instance_valid(command_menu) and command_menu.is_visible_in_tree()) or _has_visible_safe_partial() or _has_visible_safe_dialog()):
+        _menu_safe_poll_remaining -= _delta
+        if _menu_safe_poll_remaining <= 0.0:
+            _menu_safe_poll_remaining = 0.25
+            _poll_menu_safe_area()
     # The previous implementation recalculated Dijkstra movement ranges on
     # every rendered frame (~60 times/second), even with no player input.
     # A battle-state snapshot hash updates the tactical summary only on change.
@@ -2604,6 +2734,183 @@ func _opaque_navigation_screens() -> Array:
     return [home_menu,home_settings_menu,home_credits_menu,story_chapter_menu,
         saved_matches_menu,skirmish_setup,faction_selector,unit_art_gallery]
 
+# Menus remain full-screen opaque siblings. Only their PanelContainer
+# content margins are changed; board/map geometry and modal routing stay intact.
+func _poll_menu_safe_area() -> void:
+    if not is_instance_valid(_menu_safe_plugin):
+        if not Engine.has_singleton("TarvokaSafeInsets"):
+            return
+        _menu_safe_plugin = Engine.get_singleton("TarvokaSafeInsets")
+    var raw: String = str(_menu_safe_plugin.call("requestSnapshot"))
+    var decoded: Dictionary = MenuSafeRect.decode_canvas_snapshot(raw,get_viewport_rect())
+    if not decoded.is_empty() and apply_safe_menu_viewport_rect(decoded["logical_safe"]):
+        call_deferred("_emit_safe_menu_geometry",raw,get_viewport_rect())
+
+func _emit_safe_menu_geometry(raw: String, measured_canvas: Rect2) -> void:
+    if not _menu_safe_viewport.has_area() or main_layout.visible or measured_canvas != get_viewport_rect() or _menu_safe_canvas != measured_canvas:
+        return
+    # A deferred receipt may run after a newer sample or viewport resize.
+    # Never label provisional/rebased or superseded geometry as measured.
+    var measured: Dictionary = MenuSafeRect.decode_canvas_snapshot(raw,get_viewport_rect())
+    if measured.is_empty() or not _menu_safe_viewport.is_equal_approx(measured["logical_safe"]):
+        return
+    var ids: Array[String] = ["home","settings","credits","story","saves","skirmish","factions","arsenal"]
+    var screens: Array = _opaque_navigation_screens()
+    var active: Array[int] = []
+    for index in range(screens.size()):
+        if is_instance_valid(screens[index]) and screens[index].is_visible_in_tree():
+            active.append(index)
+    if active.size()!=1:
+        return
+    var screen: Control = screens[active[0]]
+    var id: String = ids[active[0]]
+    var targets := {}
+    match id:
+        "home":
+            for pair in [["story","Modo historia"],["skirmish","Escaramuza"],["arsenal","Arsenal"],["saves","Partidas guardadas"],["settings","Ajustes"],["credits","Créditos"],["continue","Continuar"]]:
+                targets[pair[0]]=home_menu.primary_buttons.get(pair[1])
+        "settings","credits","saves","arsenal":
+            targets["back"]=screen.get("back_button")
+        "factions":
+            targets["back"]=faction_selector.header_back_button
+        "story","skirmish":
+            var text: String = "‹ VOLVER" if id=="story" else "Volver"
+            for button in screen.find_children("*","Button",true,false):
+                if button.is_visible_in_tree() and button.text==text:
+                    targets["back"]=button
+            if id=="skirmish":
+                targets["factions"]=skirmish_setup.footer_faction_button
+    var controls := {}
+    for key in targets:
+        var geometry: Dictionary = MenuSafeLayout.target_geometry(targets[key],screen)
+        if not geometry.is_empty():
+            controls[key]=geometry
+    var row := {"screen":id,"snapshot":raw,"viewport":MenuSafeLayout.rect_array(get_viewport_rect()),
+        "safe":MenuSafeLayout.rect_array(_menu_safe_viewport),"root":MenuSafeLayout.rect_array(screen.get_global_rect()),
+        "controls":controls}
+    if id=="home":
+        row["scroll_y"]=home_menu.home_scroll.scroll_vertical
+        row["scroll_rect"]=MenuSafeLayout.rect_array(home_menu.home_scroll.get_global_rect())
+    var encoded: String = JSON.stringify(row)
+    if encoded!=_menu_safe_last_receipt:
+        _menu_safe_last_receipt=encoded
+        print("TARVOKA_SAFE_MENU "+encoded)
+
+func apply_safe_menu_viewport_rect(safe: Rect2) -> bool:
+    if not safe.position.is_finite() or not safe.size.is_finite() or not safe.has_area():
+        return false
+    var viewport: Rect2 = get_viewport_rect()
+    if not viewport.grow(0.01).encloses(safe) or safe.size.x < 560.0 or safe.size.y < 280.0:
+        return false
+    _menu_safe_viewport = safe
+    _menu_safe_canvas = viewport
+    return _apply_cached_safe_menus()
+
+func _on_safe_command_visibility() -> void:
+    if not is_instance_valid(command_menu) or not command_menu.is_visible_in_tree():
+        return
+    _menu_safe_poll_remaining = 0.0
+    if _menu_safe_viewport.has_area():
+        call_deferred("_apply_cached_safe_menus")
+
+func _safe_dialogs() -> Array:
+    var dialogs: Array=[faction_gallery,new_game_dialog]
+    if is_instance_valid(home_menu):
+        dialogs.append(home_menu._exit_dialog)
+    if is_instance_valid(command_menu):
+        dialogs.append(command_menu.command_confirm_exit)
+        dialogs.append(command_menu.production_confirm_dialog)
+    return dialogs
+
+func _has_visible_safe_dialog() -> bool:
+    for dialog in _safe_dialogs():
+        if is_instance_valid(dialog) and dialog.visible and dialog.is_embedded():
+            return true
+    return false
+
+func _on_safe_dialog_visibility(dialog: Window) -> void:
+    if not is_instance_valid(dialog):
+        return
+    if not dialog.visible:
+        SafeDialogs.clear(dialog)
+        return
+    _menu_safe_poll_remaining=0.0
+    if _menu_safe_viewport.has_area():
+        call_deferred("_apply_cached_safe_menus")
+
+func _safe_partial_screens() -> Array:
+    return [objectives_panel,results_panel]
+
+func _has_visible_safe_partial() -> bool:
+    if not is_instance_valid(main_layout) or not main_layout.visible:
+        return false
+    for panel in _safe_partial_screens():
+        if is_instance_valid(panel) and panel.is_visible_in_tree():
+            return true
+    return false
+
+func _on_safe_partial_visibility() -> void:
+    if not _has_visible_safe_partial():
+        return
+    _menu_safe_poll_remaining = 0.0
+    if _menu_safe_viewport.has_area():
+        call_deferred("_apply_cached_safe_menus")
+
+func _safe_content_screens() -> Array:
+    var screens: Array = _opaque_navigation_screens()
+    # Do not classify command center as an opaque navigation screen:
+    # the live tactical board and pending order authority must remain.
+    if is_instance_valid(main_layout) and main_layout.visible and is_instance_valid(command_menu):
+        screens.append(command_menu)
+    return screens
+
+func _apply_cached_safe_menus() -> bool:
+    if not _menu_safe_viewport.has_area():
+        return false
+    var viewport: Rect2 = get_viewport_rect()
+    if _menu_safe_canvas != viewport:
+        var provisional: Rect2 = MenuSafeRect.rebase_logical(_menu_safe_viewport,_menu_safe_canvas,viewport)
+        if provisional.size.x < 560.0 or provisional.size.y < 280.0:
+            return false # Wait for compatible native geometry; do not apply old absolute coordinates.
+        _menu_safe_viewport = provisional
+        _menu_safe_canvas = viewport
+        _menu_safe_last_receipt = ""
+    var found := false
+    var valid := true
+    for screen in _safe_content_screens():
+        if is_instance_valid(screen) and screen.is_visible_in_tree():
+            found = true
+            if not MenuSafeLayout.apply(screen,_menu_safe_viewport):
+                valid = false
+    if is_instance_valid(main_layout) and main_layout.visible:
+        for panel in _safe_partial_screens():
+            if is_instance_valid(panel) and panel.is_visible_in_tree():
+                found = true
+                if not panel.apply_safe_viewport_rect(_menu_safe_viewport):
+                    valid = false
+    for dialog in _safe_dialogs():
+        if is_instance_valid(dialog) and dialog.visible and dialog.is_embedded():
+            found=true
+            if not SafeDialogs.apply(dialog,_menu_safe_viewport):
+                valid=false
+    return found and valid
+
+func clear_safe_menu_viewport_rect() -> void:
+    _menu_safe_viewport = Rect2()
+    _menu_safe_canvas = Rect2()
+    _menu_safe_last_receipt = ""
+    for screen in _opaque_navigation_screens():
+        if is_instance_valid(screen):
+            MenuSafeLayout.clear(screen)
+    if is_instance_valid(command_menu):
+        MenuSafeLayout.clear(command_menu)
+    for panel in _safe_partial_screens():
+        if is_instance_valid(panel):
+            panel.clear_safe_viewport_rect()
+    for dialog in _safe_dialogs():
+        if is_instance_valid(dialog):
+            SafeDialogs.clear(dialog)
+
 func _sync_tactical_layout_visibility() -> void:
     if not is_instance_valid(main_layout):
         return
@@ -2613,6 +2920,12 @@ func _sync_tactical_layout_visibility() -> void:
             opaque_visible = true
             break
     main_layout.visible = not opaque_visible
+    if not opaque_visible:
+        _menu_safe_last_receipt = ""
+    if opaque_visible and _menu_safe_viewport.has_area():
+        call_deferred("_apply_cached_safe_menus")
+    if opaque_visible:
+        _menu_safe_poll_remaining = 0.0
     # Command remains a live-battle overlay, but its full panel must
     # draw above high-z tactical shortcuts and inspectors. If a later
     # opaque sibling is visible, restore normal sibling ordering.
