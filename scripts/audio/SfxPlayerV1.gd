@@ -11,7 +11,16 @@ const RETIRING_META := &"tarvoka_audio_retiring"
 signal cue_started(cue: String)
 # Accepted request diagnostic also works headless; never means audible output.
 signal cue_requested(cue: String)
-var enabled := true
+# Disabling a local owner must retire its current and delayed audio,
+# including an immediate false/true transition inside a cue callback.
+# Keep the global mix and other owners untouched.
+var enabled: bool=true:
+    set(value):
+        if enabled==value:
+            return
+        enabled=value
+        if not enabled:
+            stop_all()
 var _voices: Array[AudioStreamPlayer] = []
 var _next := 0
 var _voice_serial:=0
