@@ -26,6 +26,8 @@ static var _meshes:Dictionary={}
 static var _skin_texture:ImageTexture
 static var _skin_roughness_texture:ImageTexture
 static var _service_texture:ImageTexture
+static var _tire_albedo:ImageTexture
+static var _tire_roughness:ImageTexture
 const HERO_SKIN_COLOR:Color=Color("#627079")
 static var _livery_textures:Dictionary={}
 
@@ -101,6 +103,91 @@ static func _service_finish()->ImageTexture:
     image.generate_mipmaps()
     _service_texture=ImageTexture.create_from_image(image)
     return _service_texture
+
+## Opaque angular tread atlas. U wraps once around the wheel; V traverses
+## the left wall, shoulder, tread, shoulder and right wall. The maps are
+## immutable across actors. Geometry is not displaced.
+static func _prepare_tire_finish()->void:
+    if _tire_albedo!=null and _tire_roughness!=null:return
+    var albedo:=Image.create(128,64,false,Image.FORMAT_RGB8)
+    var roughness:=Image.create(128,64,false,Image.FORMAT_RGB8)
+    for y in range(64):
+        for x in range(128):
+            var distance:int=mini(absi(y-31),absi(y-32))
+            var phase:int=posmod(x+floori(float(distance)*0.5),16)
+            var tone:float=0.18
+            var rough:float=0.88
+            if distance<=19:
+                tone=0.22
+                rough=0.91
+                if phase<=2 or distance==6 or distance==13:
+                    tone=0.105
+                    rough=0.98
+                elif phase==3:
+                    tone=0.25
+            elif distance==21 or distance==25:
+                tone=0.145
+                rough=0.80
+            elif distance==22 or distance==26:
+                tone=0.205
+                rough=0.86
+            albedo.set_pixel(x,y,Color(tone*0.94,tone,tone*1.03,1.0))
+            roughness.set_pixel(x,y,Color(rough,rough,rough,1.0))
+    albedo.generate_mipmaps()
+    roughness.generate_mipmaps()
+    _tire_albedo=ImageTexture.create_from_image(albedo)
+    _tire_roughness=ImageTexture.create_from_image(roughness)
+
+## Preserve the original loft's positions, winding and normals. Only UVs
+## change. SurfaceTool's unindexed loft is intentional; unwrapping one
+## triangle at a time avoids a smear across the angular seam.
+static func _hero_tire_mesh(source:ArrayMesh,radius:float,width:float)->ArrayMesh:
+    var key:String="tire_uv:"+str([radius,width])
+    var cached:=_meshes.get(key) as ArrayMesh
+    if cached!=null:return cached
+    var arrays:Array=source.surface_get_arrays(0)
+    var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+    var indices:PackedInt32Array=arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX]!=null else PackedInt32Array()
+    if not indices.is_empty() or vertices.is_empty() or vertices.size()%3!=0:
+        push_error("A06 tire UV requires original triangle stream")
+        return source
+    var uv:=PackedVector2Array()
+    uv.resize(vertices.size())
+    var half:float=width*0.5
+    for i in range(0,vertices.size(),3):
+        var angle:=PackedFloat32Array()
+        var radial:=PackedFloat32Array()
+        var lo:float=INF
+        var hi:float=-INF
+        for j in range(3):
+            var p:Vector3=vertices[i+j]
+            var length:float=Vector2(p.x,p.y).length()
+            radial.append(length)
+            var u:float=fposmod(atan2(p.y,p.x)/TAU,1.0) if length>0.000001 else 0.0
+            angle.append(u)
+            if length>0.000001:
+                lo=minf(lo,u)
+                hi=maxf(hi,u)
+        var total:float=0.0
+        var count:int=0
+        for j in range(3):
+            if radial[j]<=0.000001:continue
+            if hi-lo>0.5 and angle[j]<0.5:angle[j]+=1.0
+            total+=angle[j]
+            count+=1
+        var cap:bool=is_equal_approx(vertices[i].z,vertices[i+1].z) and is_equal_approx(vertices[i].z,vertices[i+2].z)
+        for j in range(3):
+            var p:Vector3=vertices[i+j]
+            var u:float=angle[j] if radial[j]>0.000001 else total/float(maxi(1,count))
+            var v:float=0.5+0.31*p.z/half
+            if cap:
+                v=0.5+signf(p.z)*(0.31+0.17*(1.0-clampf(radial[j]/(radius*0.83),0.0,1.0)))
+            uv[i+j]=Vector2(u,v)
+    arrays[Mesh.ARRAY_TEX_UV]=uv
+    var result:=ArrayMesh.new()
+    result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+    _meshes[key]=result
+    return result
 
 static func _enamel(faction:int)->Color:
     return Color("#75848c") if faction<0 else Color("#364955").lerp(Style.faction_color(faction),0.86)
@@ -339,12 +426,14 @@ static func _wheel(body:Node3D,label:String,radius:float,width:float,pos:Vector3
         return
     var half:float=width*0.5
     var ring_sides:int=8 if lod==8 else 12
-    _part(body,label,_loft([
+    var profile:=_loft([
         Vector4(-half,0.0,radius*0.83,radius*0.83),
         Vector4(-half*0.70,0.0,radius,radius),
         Vector4(half*0.70,0.0,radius,radius),
         Vector4(half,0.0,radius*0.83,radius*0.83)
-    ],ring_sides,1.0),rubber,pos,Vector3(0,90,0))
+    ],ring_sides,1.0)
+    if lod==13:profile=_hero_tire_mesh(profile,radius,width)
+    _part(body,label,profile,rubber,pos,Vector3(0,90,0))
 
 static func build(faction:int=-1,detail:int=8)->Node3D:
     if faction< -1 or faction>=8:return null
@@ -364,6 +453,14 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
     var glass:=_material(Color("#254b60"),0.21,0.19)
     var steel:=_material(Color("#a4b0b7"),0.63,0.40)
     var rubber:=_material(Color("#20272c"),0.05,0.91)
+    var tire:=rubber
+    if lod==13:
+        _prepare_tire_finish()
+        tire=_material(Color.WHITE,0.03,1.0)
+        tire.albedo_texture=_tire_albedo
+        tire.roughness_texture=_tire_roughness
+        tire.roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED
+        tire.texture_repeat=true
     var paint:=_material(_enamel(faction),0.23,0.56)
     var livery:=_material(_enamel(faction),0.23,0.56) if lod>=8 else paint
     var smoke:=_material(Color("#41474a"),0.0,1.0)
@@ -456,8 +553,14 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
             Vector4(-0.14,0.64,0.08,0.08),Vector4(0.07,0.62,0.22,0.15),
             Vector4(0.65,0.62,0.21,0.14),Vector4(0.83,0.65,0.07,0.07)
         ],sides),skin,Vector3(s*0.58,0,0))
-        _cyl(body,"MainGearStrut_%d"%side,0.055,0.39,Vector3(s*0.76,0.35,0.43),steel,sides)
-        _wheel(body,"MainWheel_%d"%side,0.19,0.16,Vector3(s*0.80,0.19,0.43),rubber,lod,sides)
+        if lod==13:
+            # Two overlapping shock stages: retain the original wheel and
+            # mounting axes, with distinct sleeve and polished piston.
+            _cyl(body,"MainGearStrut_%d"%side,0.045,0.27,Vector3(s*0.76,0.30,0.43),steel,8)
+            _cyl(body,"MainGearSleeve_%d"%side,0.075,0.204,Vector3(s*0.76,0.443,0.43),trim,8)
+        else:
+            _cyl(body,"MainGearStrut_%d"%side,0.055,0.39,Vector3(s*0.76,0.35,0.43),steel,sides)
+        _wheel(body,"MainWheel_%d"%side,0.19,0.16,Vector3(s*0.80,0.19,0.43),tire,lod,sides)
         _cyl(body,"MainHub_%d"%side,0.085,0.025,Vector3(s*0.89,0.19,0.43),steel,sides,Vector3(0,0,90))
         if lod>=8:
             _box(body,"ServiceStep_%d"%side,Vector3(0.23,0.045,0.52),Vector3(s*0.76,0.51,-0.55),trim)
@@ -476,20 +579,39 @@ static func build(faction:int=-1,detail:int=8)->Node3D:
             light_mat.emission=light_color
             light_mat.emission_energy_multiplier=0.55
             _box(body,"PositionLight_%d"%side,Vector3(0.055,0.06,0.10),Vector3(s*0.79,0.69,0.52),light_mat)
-    _cyl(body,"NoseStrut",0.06,0.45,Vector3(0,0.36,-1.13),steel,sides)
+    if lod==13:
+        _cyl(body,"NoseStrut",0.044,0.295,Vector3(0,0.2825,-1.13),steel,8)
+        _cyl(body,"NoseGearSleeve",0.078,0.235,Vector3(0,0.4675,-1.13),trim,8)
+        _cyl(body,"NoseAxle",0.046,0.264,Vector3(0,0.15,-1.13),steel,8,Vector3(0,0,90))
+    else:
+        _cyl(body,"NoseStrut",0.06,0.45,Vector3(0,0.36,-1.13),steel,sides)
     for side in [-1,1]:
-        _wheel(body,"NoseWheel_%d"%side,0.15,0.105,Vector3(float(side)*0.075,0.15,-1.13),rubber,lod,sides)
+        _wheel(body,"NoseWheel_%d"%side,0.15,0.105,Vector3(float(side)*0.075,0.15,-1.13),tire,lod,sides)
+        if lod==13:
+            _cyl(body,"NoseHub_%d"%side,0.070,0.022,Vector3(float(side)*0.133,0.15,-1.13),steel,8,Vector3(0,0,90))
     _part(body,"TransmissionFairing",_loft([
         Vector4(-0.32,1.62,0.12,0.11),Vector4(-0.16,1.68,0.29,0.17),
         Vector4(0.20,1.68,0.28,0.18),Vector4(0.40,1.61,0.16,0.10)
     ],sides),skin)
     _cyl(body,"RotorMast",0.13,0.26,Vector3(0,1.92,-0.03),steel,sides)
     var rotor:=_group(body,"MainRotor",Vector3(0,2.08,-0.03))
-    _cyl(rotor,"Hub",0.25,0.12,Vector3.ZERO,trim,sides)
+    if lod==13:
+        # Bevelled central housing inside the original swept envelope.
+        # The inset steel retaining cap is seated in its top face.
+        _part(rotor,"Hub",_loft([
+            Vector4(-0.06,0.0,0.17,0.17),Vector4(-0.025,0.0,0.25,0.25),
+            Vector4(0.025,0.0,0.25,0.25),Vector4(0.049,0.0,0.17,0.17)
+        ],8,1.0),trim,Vector3.ZERO,Vector3(-90,0,0))
+        _cyl(rotor,"HubRetainer",0.135,0.022,Vector3(0,0.049,0),steel,8)
+    else:
+        _cyl(rotor,"Hub",0.25,0.12,Vector3.ZERO,trim,sides)
     for blade in range(4):
         var arm:=_group(rotor,"Blade_%d"%blade)
         arm.rotation_degrees.y=float(blade)*90.0
         _box(arm,"Grip",Vector3(0.19,0.085,0.47),Vector3(0,0,-0.28),steel)
+        if lod==13:
+            # Each root cap follows its own blade through spin and damage.
+            _box(arm,"GripRetainer",Vector3(0.136,0.026,0.24),Vector3(0,0.040,-0.30),trim)
         _part(arm,"Airfoil",_loft([
             Vector4(-2.12,0.0,0.095,0.018),Vector4(-1.96,0.0,0.15,0.025),
             Vector4(-0.51,0.0,0.15,0.028),Vector4(-0.43,0.0,0.09,0.025)

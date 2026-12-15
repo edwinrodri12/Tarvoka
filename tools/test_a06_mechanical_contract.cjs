@@ -122,7 +122,175 @@ function audit(source){
  const dz=Math.max(0,Math.abs(tail[2]-main[2])-Math.sqrt(Math.max(0,tailRadius**2-dy**2)));
  const rotorClearance=Math.hypot(dx,dz)-mainRadius;
  assert(rotorClearance>.04,"conservative rotor swept-volume clearance");
- return {topology,hero_hatch_panels:4,radome_triangles:radome.length,radome_aft_seating:aftSeat,hero_hardware:heroHardware.length,ramp_samples:10001,min_clearance:min,peak_clearance:peak,engine_lip_depth:L[2][0]-L[4][0],rotor_clearance:rotorClearance};
+ // Premium prototype: parse actual hero construction and enforce seating.
+ const readCyl=(label)=>{
+  const lines=source.split('\n').filter(l=>l.includes('"'+label+'"')&&l.includes('_cyl(')&&/,[a-z]+,8(?:,Vector3\(0,0,90\))?\)$/.test(l.trim()));
+  assert(lines.length===1,"unique hero cylinder "+label);
+  const line=lines[0].trim(), args=line.slice(line.indexOf(',',line.indexOf('"'+label+'"'))+1);
+  const found=args.match(/^([0-9.]+),([0-9.]+),Vector3\((.*?)\),([a-z]+),8(?:,Vector3\(0,0,90\))?\)$/);
+  assert(found,"actual hero cylinder "+label);
+  const [,rad,len,raw,mat]=found,pos=raw.replaceAll("float(side)*","").replaceAll("s*","").split(",").map(Number);
+  assert(pos.length===3&&pos.every(Number.isFinite)&&Number(rad)>0&&Number(len)>0,"finite cylinder "+label);
+  return {r:Number(rad),len:Number(len),p:pos,mat};
+ };
+ const gear=readCyl("MainGearStrut_%d"), sleeve=readCyl("MainGearSleeve_%d");
+ const nose=readCyl("NoseStrut"), noseSleeve=readCyl("NoseGearSleeve"), axle=readCyl("NoseAxle"), noseHub=readCyl("NoseHub_%d");
+ const cap=readCyl("HubRetainer");
+ const span=(p,axis)=>[p.p[axis]-p.len/2,p.p[axis]+p.len/2];
+ const overlap=(a,b)=>Math.min(a[1],b[1])-Math.max(a[0],b[0]);
+ const coaxial=(a,b)=>Math.abs(a.p[0]-b.p[0])<1e-8&&Math.abs(a.p[2]-b.p[2])<1e-8;
+ const mainOverlap=overlap(span(gear,1),span(sleeve,1)),noseOverlap=overlap(span(nose,1),span(noseSleeve,1));
+ assert(coaxial(gear,sleeve)&&coaxial(nose,noseSleeve)&&mainOverlap>.03&&noseOverlap>.03,"connected telescopic gear stages");
+ assert(sleeve.r>gear.r&&noseSleeve.r>nose.r&&sleeve.mat!==gear.mat&&noseSleeve.mat!==nose.mat,"distinct sleeve and piston");
+ const mount=source.match(/_part\(body,"WheelSponson_%d"%side,_loft\(\[([\s\S]*?)\],sides\),skin,Vector3\(s\*([0-9.]+),0,0\)\)/);
+ assert(mount,"actual sponson mount");
+ const mountHull=loft(stations(mount[1]),16,.75,0);
+ const mainSeat=hullX(span(sleeve,1)[1],sleeve.p[2],mountHull)-Math.abs(sleeve.p[0]-Number(mount[2]));
+ const noseSeat=hullX(span(noseSleeve,1)[1],noseSleeve.p[2],heroHull)-noseSleeve.r;
+ assert(mainSeat>0&&noseSeat>0,"gear seated in original aircraft shell");
+ const noseWheel=source.match(/_wheel\(body,"NoseWheel_%d"%side,([0-9.]+),([0-9.]+),Vector3\(float\(side\)\*([0-9.]+),([0-9.]+),(-?[0-9.]+)\),tire,lod,sides\)/);
+ assert(noseWheel,"original nose wheel");
+ const [wr,ww,wx,wy,wz]=noseWheel.slice(1).map(Number),wheelSpan=[wx-ww/2,wx+ww/2];
+ const hubOverlap=overlap(span(noseHub,0),wheelSpan),axleOverlap=overlap(span(axle,0),span(noseHub,0));
+ assert(hubOverlap>0&&axleOverlap>0&&overlap(span(axle,0),wheelSpan)>0&&noseHub.r<wr*.83,"seated axle and wheel hubs");
+ assert(axle.p[1]===wy&&axle.p[2]===wz&&noseHub.p[1]===wy&&noseHub.p[2]===wz&&nose.p[2]===wz&&Math.abs(nose.p[0]-axle.p[0])<1e-8&&overlap(span(nose,1),[wy-axle.r,wy+axle.r])>0,"original wheel axes preserved");
+ const hubMatch=source.match(/_part\(rotor,"Hub",_loft\(\[([\s\S]*?)\],8,1\.0\),trim,Vector3.ZERO,Vector3\(-90,0,0\)\)/);
+ assert(hubMatch,"closed bevelled hub");
+ const hubStations=stations(hubMatch[1]),hubTriangles=loft(hubStations,8,1,0);
+ watertight(hubTriangles);
+ const hubY=hubStations.map(x=>x[0]),hubMax=Math.max(...hubY),hubMin=Math.min(...hubY),hubRadius=Math.max(...hubStations.map(x=>Math.max(x[2],x[3])));
+ const capSpan=span(cap,1),capOverlap=overlap([hubMin,hubMax],capSpan);
+ assert(capOverlap>0&&cap.r<hubStations.at(-1)[2]&&cap.mat==="steel"&&cap.p[0]===0&&cap.p[2]===0,"inset metal hub cap");
+ assert(hubRadius<=.25&&hubMin>=-.06&&capSpan[1]<=.060000001,"original rotor hub swept envelope");
+ const readBox=name=>{
+  const match=source.match(new RegExp('_box\\(arm,"'+name+'",Vector3\\(([^)]+)\\),Vector3\\(([^)]+)\\),([a-z]+)\\)'));
+  assert(match,"blade root "+name);return {dim:vector(match[1]),pos:vector(match[2]),mat:match[3]};
+ };
+ const grip=readBox("Grip"),rootRetainer=readBox("GripRetainer");
+ const boxAxis=(b,i)=>[b.pos[i]-b.dim[i]/2,b.pos[i]+b.dim[i]/2];
+ assert([0,1,2].every(i=>overlap(boxAxis(grip,i),boxAxis(rootRetainer,i))>0)&&grip.mat!==rootRetainer.mat,"four seated root retainers");
+ assert(boxAxis(rootRetainer,1)[1]<=.06&&Math.abs(rootRetainer.pos[2])+rootRetainer.dim[2]/2<.52,"root hardware inside original swept envelope");
+ // Estimated, not a measured Godot inventory. Formula: 4n cylinder,
+ // 12 box, 2*n*rings closed loft. Previous measured hero: 4992.
+ const priorEstimate=4992+96+4*60+9*12+2*48;
+ const added=2*(2*4*8-4*16)+(2*4*8-4*16)+3*4*8+(hubTriangles.length-4*16)+4*8+4*12;
+ assert(added===176&&priorEstimate+added<=5800,"bounded premium estimated inventory");
+ const premium={main_stage_overlap:mainOverlap,nose_stage_overlap:noseOverlap,main_mount_seating:mainSeat,nose_mount_seating:noseSeat,hub_overlap:hubOverlap,axle_overlap:axleOverlap,rotor_cap_overlap:capOverlap,added_triangles_estimate:added,hero_triangles_estimate:priorEstimate+added};
+ // Independently reconstruct the hero tire mapping from the source's exact
+ // profile and UV parameters. Native tests still check the real Mesh arrays.
+ const tireFunction=source.slice(source.indexOf("static func _hero_tire_mesh("),source.indexOf("static func _enamel("));
+ const wheelFunction=source.slice(source.indexOf("static func _wheel("),source.indexOf("static func build("));
+ assert(tireFunction.includes("arrays[Mesh.ARRAY_TEX_UV]=uv")&&tireFunction.includes("result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)")&&!/arrays\[Mesh\.ARRAY_(VERTEX|NORMAL)\]\s*=/.test(tireFunction),"UV-only mesh copy");
+ assert(tireFunction.includes("if hi-lo>0.5 and angle[j]<0.5:angle[j]+=1.0")&&tireFunction.includes("total/float(maxi(1,count))"),"periodic seam unwrap and cap center");
+ assert(wheelFunction.includes("if lod==13:profile=_hero_tire_mesh(profile,radius,width)")&&source.includes("var tire:=rubber\n    if lod==13:")&&source.includes("tire.texture_repeat=true"),"hero-only repeat mapping");
+ const vMatch=tireFunction.match(/var v:float=0\.5\+([\d.]+)\*p\.z\/half/);
+ const capMatch=tireFunction.match(/v=0\.5\+signf\(p\.z\)\*\(([\d.]+)\+([\d.]+)\*\(1\.0-clampf\(radial\[j\]\/\(radius\*([\d.]+)\),0\.0,1\.0\)\)\)/);
+ const profileMatch=wheelFunction.match(/Vector4\(-half,0\.0,radius\*([\d.]+),radius\*[\d.]+\)[\s\S]*?Vector4\(-half\*([\d.]+),0\.0,radius,radius\)/);
+ assert(vMatch&&capMatch&&profileMatch,"source UV and bevel coefficients");
+ const sideScale=Number(vMatch[1]),[capScale,wallScale,capRad]=capMatch.slice(1).map(Number),[bevel,shoulder]=profileMatch.slice(1).map(Number);
+ assert(capScale===sideScale&&capRad===bevel&&wallScale>0&&capScale+wallScale<0.5,"continuous tread to cap mapping");
+ const tireStats=[];
+ for(const [radius,width] of [[.19,.16],[wr,ww]]){
+  const h=width*.5,tri=loft([[-h,0,radius*bevel,radius*bevel],[-h*shoulder,0,radius,radius],[h*shoulder,0,radius,radius],[h,0,radius*bevel,radius*bevel]],12,1,0);
+  watertight(tri);
+  let largest=0,minV=1,maxV=0,wrapped=0,wall=0;
+  for(const points of tri){
+   const rad=points.map(p=>Math.hypot(p[0],p[1]));
+   let angle=points.map((p,i)=>rad[i]>1e-6?((Math.atan2(p[1],p[0])/(2*Math.PI)%1)+1)%1:0);
+   const noncenter=angle.filter((v,i)=>rad[i]>1e-6);
+   if(Math.max(...noncenter)-Math.min(...noncenter)>.5)angle=angle.map((v,i)=>rad[i]>1e-6&&v<.5?v+1:v);
+   const valid=angle.filter((v,i)=>rad[i]>1e-6),average=valid.reduce((x,y)=>x+y,0)/valid.length;
+   angle=angle.map((v,i)=>rad[i]>1e-6?v:average);
+   const cap=points.every(p=>Math.abs(p[2]-points[0][2])<1e-8);
+   const coords=points.map((p,i)=>[angle[i],cap?.5+Math.sign(p[2])*(capScale+wallScale*(1-Math.max(0,Math.min(1,rad[i]/(radius*capRad))))):.5+sideScale*p[2]/h]);
+   const stretch=Math.max(...angle)-Math.min(...angle);
+   assert(stretch<.084,"no seam crossing interpolation");
+   largest=Math.max(largest,stretch);
+   for(let i=0;i<3;i++){
+    const [u,v]=coords[i];assert(Number.isFinite(u)&&Number.isFinite(v)&&v>=.019&&v<=.981,"bounded tire coordinates");
+    if(u>=1)wrapped++;
+    if(rad[i]<=1e-6){wall++;assert(Math.abs(v-(points[i][2]<0?.02:.98))<1e-8,"sidewall center coverage");}
+    minV=Math.min(minV,v);maxV=Math.max(maxV,v);
+   }
+  }
+  assert(wrapped>0&&wall===24&&tri.length===96,"complete original wheel stream");
+  tireStats.push({radius,width,triangles:tri.length,uv_vertices:tri.length*3,wrapped_vertices:wrapped,max_u_span:largest,v_range:[minV,maxV]});
+ }
+ const finish=source.slice(source.indexOf("static func _prepare_tire_finish"),source.indexOf("static func _hero_tire_mesh"));
+ assert((finish.match(/Image.create\(128,64,false,Image.FORMAT_RGB8\)/g)||[]).length===2&&finish.includes("posmod(x+floori(float(distance)*0.5),16)")&&finish.includes("albedo.generate_mipmaps()")&&finish.includes("roughness.generate_mipmaps()"),"opaque periodic finish with mipmaps");
+ assert(finish.includes("tone=0.105")&&finish.includes("rough=0.98")&&finish.includes("tone=0.22")&&finish.includes("rough=0.91"),"separate groove and tread roughness");
+ // The hero wreck rolls about Z while the actual wheel vertices determine
+ // the vertical offset. Verify every new mechanical cylinder stays above
+ // the ground throughout that exact fall, not just its final pose.
+ assert(source.includes("body.rotation.z=0.34*fall")&&source.includes("maxf(0.24*(1.0-fall),_hero_wheel_ground_offset(body))"),"actual hero wreck trajectory");
+ const mainWheel=source.match(/_wheel\(body,"MainWheel_%d"%side,([0-9.]+),([0-9.]+),Vector3\(s\*([0-9.]+),([0-9.]+),([0-9.]+)\),tire,lod,sides\)/);
+ assert(mainWheel,"actual main wheel location");
+ const mw=mainWheel.slice(1).map(Number),nw=[wr,ww,wx,wy,wz];
+ const wheelPoints=[];
+ for(const [r,w,x,y,z] of [mw,nw]){
+  const h=w*.5,tri=loft([[-h,0,r*bevel,r*bevel],[-h*shoulder,0,r,r],[h*shoulder,0,r,r],[h,0,r*bevel,r*bevel]],12,1,0);
+  for(const sign of [-1,1])for(const p of tri.flat())wheelPoints.push([sign*x+p[2],y+p[1],z-p[0]]);
+ }
+ const gearPoints=[];
+ function cylinderPoints(c,side,axis){
+  for(const end of [-1,1])for(let k=0;k<8;k++){
+   const a=2*Math.PI*k/8,u=c.r*Math.cos(a),v=c.r*Math.sin(a),h=end*c.len/2;
+   const p=axis==="x"?[h,u,v]:[u,h,v];
+   gearPoints.push([side*c.p[0]+p[0],c.p[1]+p[1],c.p[2]+p[2]]);
+  }
+ }
+ for(const side of [-1,1]){
+  cylinderPoints(gear,side,"y");cylinderPoints(sleeve,side,"y");cylinderPoints(noseHub,side,"x");
+ }
+ cylinderPoints(nose,1,"y");cylinderPoints(noseSleeve,1,"y");cylinderPoints(axle,1,"x");
+ let minGear=Infinity,maxGround=0;
+ for(let i=0;i<=1000;i++){
+  const fall=i/1000,a=.34*fall;
+  const y=p=>Math.sin(a)*p[0]+Math.cos(a)*p[1];
+  const support=Math.min(...wheelPoints.map(y));
+  const height=Math.max(.24*(1-fall),Math.max(0,-support));
+  const lowest=Math.min(...gearPoints.map(y))+height;
+  minGear=Math.min(minGear,lowest);
+  maxGround=Math.max(maxGround,Math.max(0,-(support+height)));
+  assert(lowest>=-1e-8,"hero gear penetrates ground during fall");
+ }
+ assert(maxGround<1e-8,"wheel contact never below ground");
+ const wreckGear={samples:1001,minimum_mechanical_ground_clearance:minGear,max_wheel_penetration:maxGround};
+ const tireFinish={profiles:tireStats,added_triangles:0,atlas_dimensions:[128,64],maps:2,source_reconstruction_only:true};
+ return {premium,tireFinish,wreckGear,topology,hero_hatch_panels:4,radome_triangles:radome.length,radome_aft_seating:aftSeat,hero_hardware:heroHardware.length,ramp_samples:10001,min_clearance:min,peak_clearance:peak,engine_lip_depth:L[2][0]-L[4][0],rotor_clearance:rotorClearance};
 }
-if(require.main===module){const fs=require('node:fs');const path=require('node:path');console.log(JSON.stringify(audit(fs.readFileSync(path.resolve(__dirname,'../scripts/ui/A06TransportHelicopterV1.gd'),'utf8')),null,2));}
-module.exports={audit};
+function selfTest(source){
+ const cases=[
+ ["sleeve gap","0.443,0.43),trim,8","0.70,0.43),trim,8"],
+ ["floating cap","Vector3(0,0.049,0),steel,8","Vector3(0,0.20,0),steel,8"],
+ ["short axle","0.046,0.264","0.046,0.12"],
+ ["loose retainer","Vector3(0,0.040,-0.30),trim","Vector3(0,0.20,-0.30),trim"],
+ ["missing retainer",'"GripRetainer"','"MissingRetainer"'],
+ ["wrong sleeve material","0.443,0.43),trim,8","0.443,0.43),steel,8"],
+ ["detached coaxial gear","s*0.76,0.443,0.43),trim,8","s*1.20,0.443,0.43),trim,8"],
+ ["broken seam","if hi-lo>0.5 and angle[j]<0.5:angle[j]+=1.0","if hi-lo>0.5 and angle[j]<0.5:angle[j]+=0.0"],
+ ["UV cap discontinuity","0.31+0.17*(1.0-clampf","0.21+0.17*(1.0-clampf"],
+ ["tire leaks into tactical tier","if lod==13:profile=_hero_tire_mesh","if lod>=8:profile=_hero_tire_mesh"],
+ ["wrong atlas dimensions","Image.create(128,64,false,Image.FORMAT_RGB8)\n    var roughness","Image.create(256,64,false,Image.FORMAT_RGB8)\n    var roughness"],
+ ["oversized nose axle","0.046,0.264","0.40,0.264"]
+ ];
+ const results=[];
+ for(const [label,before,after] of cases){
+  let modified=source.replace(before,after);
+  if(label==="detached coaxial gear")modified=modified.replace("s*0.76,0.30,0.43),steel,8","s*1.20,0.30,0.43),steel,8");
+  if(modified===source)throw Error("Stale mutation: "+label);
+  let rejected="";
+  try{audit(modified)}catch(error){rejected=String(error.message);}
+  if(!rejected)throw Error("Invalid prototype accepted: "+label);
+  results.push({label,rejected});
+ }
+ return results;
+}
+if(require.main===module){
+ const fs=require('node:fs'),path=require('node:path');
+ const source=fs.readFileSync(path.resolve(__dirname,'../scripts/ui/A06TransportHelicopterV1.gd'),'utf8');
+ const proof=audit(source);
+ if(process.argv.includes('--self-test'))proof.rejected_mutations=selfTest(source);
+ console.log(JSON.stringify(proof,null,2));
+}
+module.exports={audit,selfTest};

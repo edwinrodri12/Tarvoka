@@ -222,6 +222,120 @@ func ramp_contract(actor:Node3D)->void:
     for side in [-1,1]:
         check(actor.has_node("Airframe/CargoInterior/Bench_%d/Seat"%side) and actor.has_node("Airframe/CargoInterior/Bench_%d/Backrest"%side),"physical interior bench")
 
+# Supplemental hero mechanics: use actual mesh bounds and material instances.
+func mechanical_bounds(part:MeshInstance3D)->AABB:
+    var points:AABB=part.get_aabb()
+    var result:=AABB(part.transform*points.get_endpoint(0),Vector3.ZERO)
+    for corner in range(1,8):
+        result=result.expand(part.transform*points.get_endpoint(corner))
+    return result
+
+func attached(a:MeshInstance3D,b:MeshInstance3D)->bool:
+    var overlap:AABB=mechanical_bounds(a).intersection(mechanical_bounds(b))
+    return overlap.size.x>0.0001 and overlap.size.y>0.0001 and overlap.size.z>0.0001
+
+func premium_mechanics_contract(actor:Node3D,lod:int)->void:
+    var body:=actor.get_node("Airframe") as Node3D
+    var rotor:=body.get_node("MainRotor") as Node3D
+    if lod!=13:
+        for path in ["MainGearSleeve_-1","MainGearSleeve_1","NoseGearSleeve","NoseAxle","NoseHub_-1","NoseHub_1","MainRotor/HubRetainer","MainRotor/Blade_0/GripRetainer"]:
+            check(not body.has_node(path),"no premium mechanics in tactical tier "+path)
+        return
+    var hub:=rotor.get_node("Hub") as MeshInstance3D
+    var cap:=rotor.get_node("HubRetainer") as MeshInstance3D
+    check(hub.mesh is ArrayMesh and attached(hub,cap),"closed bevelled hub and seated cap")
+    check(hub.material_override!=cap.material_override,"hub material contrast")
+    for blade in range(4):
+        var arm:=rotor.get_node("Blade_%d"%blade) as Node3D
+        var grip:=arm.get_node("Grip") as MeshInstance3D
+        var retainer:=arm.get_node("GripRetainer") as MeshInstance3D
+        check(attached(grip,retainer) and grip.material_override!=retainer.material_override,"seated blade root retainer")
+    var nose:=body.get_node("NoseStrut") as MeshInstance3D
+    var sleeve:=body.get_node("NoseGearSleeve") as MeshInstance3D
+    var axle:=body.get_node("NoseAxle") as MeshInstance3D
+    check(attached(nose,sleeve) and attached(nose,axle) and nose.material_override!=sleeve.material_override,"connected nose gear piston and axle")
+    for side in [-1,1]:
+        var piston:=body.get_node("MainGearStrut_%d"%side) as MeshInstance3D
+        var main_sleeve:=body.get_node("MainGearSleeve_%d"%side) as MeshInstance3D
+        var wheel:=body.get_node("MainWheel_%d"%side) as MeshInstance3D
+        var sponson:=body.get_node("WheelSponson_%d"%side) as MeshInstance3D
+        var nose_wheel:=body.get_node("NoseWheel_%d"%side) as MeshInstance3D
+        var nose_hub:=body.get_node("NoseHub_%d"%side) as MeshInstance3D
+        check(attached(piston,main_sleeve) and attached(piston,wheel) and attached(main_sleeve,sponson),"connected main shock assembly")
+        check(piston.material_override!=main_sleeve.material_override,"shock material contrast")
+        check(attached(axle,nose_wheel) and attached(nose_wheel,nose_hub) and attached(axle,nose_hub),"seated nose wheel hardware")
+    var original:=snapshot(actor)
+    var parts:Array[MeshInstance3D]=[]
+    for label in ["MainGearStrut_-1","MainGearStrut_1","MainGearSleeve_-1","MainGearSleeve_1","NoseStrut","NoseGearSleeve","NoseAxle","NoseHub_-1","NoseHub_1","MainWheel_-1","MainWheel_1","NoseWheel_-1","NoseWheel_1"]:
+        parts.append(body.get_node(label) as MeshInstance3D)
+    for i in range(101):
+        check(Art.pose(actor,"destroy",float(i)/100.0,4),"premium mechanical wreck phase")
+        for part in parts:
+            for vertex in part.mesh.get_faces():
+                check((body.transform*(part.transform*vertex)).y>=-0.0002,"wreck gear above ground "+str(part.name))
+    check(not (rotor.get_node("Blade_2") as Node3D).visible,"retainer follows detached blade")
+    check(Art.pose(actor,"idle",0.0,0) and snapshot(actor)==original,"exact premium mechanical repair")
+
+func tire_finish_contract(actor:Node3D,lod:int)->void:
+    var body:=actor.get_node("Airframe") as Node3D
+    var names:Array[String]=["MainWheel_-1","MainWheel_1","NoseWheel_-1","NoseWheel_1"]
+    var first:=body.get_node(names[0]) as MeshInstance3D
+    var tire:=first.material_override as StandardMaterial3D
+    if lod!=13:
+        check(tire.albedo_texture==null and tire.roughness_texture==null,"unchanged tactical tire finish")
+        return
+    check(tire.albedo_texture!=null and tire.roughness_texture!=null,"hero tire separate maps")
+    if tire.albedo_texture==null or tire.roughness_texture==null:return
+    var albedo:Image=tire.albedo_texture.get_image()
+    var rough:Image=tire.roughness_texture.get_image()
+    for image in [albedo,rough]:
+        check(image.get_size()==Vector2i(128,64) and image.has_mipmaps() and image.detect_alpha()==Image.ALPHA_NONE,"bounded opaque tire atlas")
+    check(albedo.get_pixel(0,31).g<albedo.get_pixel(8,31).g and rough.get_pixel(0,31).r>rough.get_pixel(8,31).r,"tread groove contrast and roughness")
+    check(albedo.get_pixel(8,31).g>albedo.get_pixel(8,0).g,"distinct tire tread and wall")
+    check(tire!=(body.get_node("CargoInterior/Bench_1/Seat") as MeshInstance3D).material_override,"tread never on interior rubber")
+    for label in names:
+        var wheel:=body.get_node(label) as MeshInstance3D
+        var radius:float=0.19 if label.begins_with("Main") else 0.15
+        var width:float=0.16 if label.begins_with("Main") else 0.105
+        var half:float=width*0.5
+        var plain:=Art._loft([
+            Vector4(-half,0.0,radius*0.83,radius*0.83),
+            Vector4(-half*0.70,0.0,radius,radius),
+            Vector4(half*0.70,0.0,radius,radius),
+            Vector4(half,0.0,radius*0.83,radius*0.83)
+        ],12,1.0)
+        check(wheel.material_override==tire and wheel.mesh!=plain,"shared hero tire material and remapped mesh")
+        check(wheel.mesh.get_faces()==plain.get_faces(),"exact unchanged tire triangle stream")
+        var source:Array=plain.surface_get_arrays(0)
+        var actual:Array=wheel.mesh.surface_get_arrays(0)
+        check(source[Mesh.ARRAY_VERTEX]==actual[Mesh.ARRAY_VERTEX] and source[Mesh.ARRAY_NORMAL]==actual[Mesh.ARRAY_NORMAL],"exact tire positions and normals")
+        var coords:PackedVector2Array=actual[Mesh.ARRAY_TEX_UV]
+        var vertices:PackedVector3Array=actual[Mesh.ARRAY_VERTEX]
+        check(coords.size()==vertices.size(),"complete tire UV stream")
+        if coords.size()!=vertices.size():continue
+        var saw_seam:bool=false
+        var saw_wall:bool=false
+        for i in range(0,coords.size(),3):
+            var low:float=INF
+            var high:float=-INF
+            for j in range(3):
+                var uv:Vector2=coords[i+j]
+                var p:Vector3=vertices[i+j]
+                check(uv.is_finite() and uv.y>=0.019 and uv.y<=0.981,"finite bounded tire UV")
+                low=minf(low,uv.x)
+                high=maxf(high,uv.x)
+                if uv.x>=1.0:saw_seam=true
+                if Vector2(p.x,p.y).length()<0.000001:
+                    saw_wall=true
+                    check(absf(uv.y-(0.02 if p.z<0.0 else 0.98))<0.00001,"sidewall center mapping")
+            check(high-low<=0.084,"no angular seam smear")
+        check(saw_seam and saw_wall,"actual wrapped seam and cap UVs")
+    var neighbor:=Art.build(1,13)
+    var other:MeshInstance3D=neighbor.get_node("Airframe/MainWheel_-1") as MeshInstance3D
+    var material:=other.material_override as StandardMaterial3D
+    check(other.mesh==first.mesh and material!=tire and material.albedo_texture==tire.albedo_texture and material.roughness_texture==tire.roughness_texture,"immutable shared tire mesh and maps, isolated material")
+    neighbor.free()
+
 func hero_finish_contract(actor:Node3D,lod:int)->void:
     var body:=actor.get_node("Airframe") as Node3D
     var skin:= (body.get_node("CargoMonocoque") as MeshInstance3D).material_override as StandardMaterial3D
@@ -296,6 +410,8 @@ func matrix()->Array[Dictionary]:
                 panel_contract(actor,lod)
                 ramp_contract(actor)
                 mechanical_contract(actor,lod)
+                premium_mechanics_contract(actor,lod)
+                tire_finish_contract(actor,lod)
                 hero_finish_contract(actor,lod)
             check(stats==baseline,"same geometry budget across factions")
             var saved:=snapshot(actor)
