@@ -455,7 +455,7 @@ func _ready() -> void:
     battery_saver_button = Button.new()
     battery_saver_button.text = "Ahorro de batería: desactivado"
     battery_saver_button.custom_minimum_size.y = 43
-    battery_saver_button.tooltip_text = "Reduce animación ambiental; las órdenes y ataques mantienen sus efectos"
+    battery_saver_button.tooltip_text = "Calidad alta por defecto en Android; activa para reducir resolución, detalle distante y ambiente"
     battery_saver_button.pressed.connect(_toggle_battery_saver)
     panel.add_child(battery_saver_button)
     camera_zoom_out = Button.new()

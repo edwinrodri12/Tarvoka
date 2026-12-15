@@ -109,6 +109,8 @@ var immersive_hud: Control
 var _three_d_shortcuts: HBoxContainer
 var city_perf_probe
 var _immersive_mode := false
+var _high_quality_live := false
+var _prefer_high_quality := OS.has_feature("mobile")
 var building_info_panel
 var unit_detail_panel
 var _dismissed_site_cell := Vector2i(-1,-1)
@@ -903,6 +905,10 @@ func sync_live_battle(sync_key: int) -> void:
         return
     _live_sync_key = sync_key
     var current: Dictionary = _current_state()
+    var wanted_quality: bool = _prefer_high_quality and not bool(_live_board.get("battery_saver"))
+    if current == _state_snapshot and wanted_quality != _high_quality_live and not _has_external_pending_order() and _order_quote.is_empty():
+        _refresh_from_board(true)
+        return
     if current != _state_snapshot:
         if bool(_live_board.get("_ai_running")) and not bool(_live_board.get("_ai_last_action_observable")):
             _camp_ai_receipt={}
@@ -1058,8 +1064,8 @@ func _resupply_3d() -> void:
 
 # Pure sizing contract: normal quality uses the available pixels up to
 # the existing GPU cap; the old 640x400 budget is only for battery saver.
-static func tactical_render_shrink(target: Vector2, battery_saver: bool = false) -> int:
-    var cap := Vector2(640,400) if battery_saver else Vector2(1280,800)
+static func tactical_render_shrink(target: Vector2, battery_saver: bool = false, high_quality: bool = false) -> int:
+    var cap := Vector2(640,400) if battery_saver else (Vector2(2560,1440) if high_quality else Vector2(1280,800))
     return clampi(ceili(maxf(target.x/cap.x,target.y/cap.y)),1,8)
 
 func _sync_viewport_size() -> void:
@@ -1068,7 +1074,7 @@ func _sync_viewport_size() -> void:
     if preview == null or holder == null or not holder.stretch:
         return
     var saver: bool = is_instance_valid(_live_board) and bool(_live_board.get("battery_saver"))
-    var shrink: int = tactical_render_shrink(holder.size,saver)
+    var shrink: int = tactical_render_shrink(holder.size,saver,_high_quality_live)
     # With stretch enabled Godot owns the SubViewport size; a manual
     # assignment is rejected with a native warning. Keep a single owner.
     holder.stretch_shrink = shrink
@@ -1084,7 +1090,8 @@ func _process(_delta: float) -> void:
         _engineer_index.step(_engineer_index_interaction_busy())
     if is_instance_valid(_climate):
         _climate.advance(_delta,_live_board != null and bool(_live_board.get("battery_saver")))
-    if preview.size.x > 1280 or preview.size.y > 800:
+    var cap := Vector2i(2560,1440) if _high_quality_live else Vector2i(1280,800)
+    if preview.size.x > cap.x or preview.size.y > cap.y:
         holder.stretch_shrink = mini(8,holder.stretch_shrink+1)
 
 func _engineer_index_interaction_busy() -> bool:
@@ -1175,7 +1182,7 @@ func _focus_for_selected(state: Dictionary, selected_id: String) -> Vector2i:
     return Vector2i(_dims.x/2,_dims.y/2)
 
 func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 0,
-        show_ranges: bool = true) -> bool:
+        show_ranges: bool = true, high_quality: bool = false) -> bool:
     # Reject invalid maps before modifying any displayed scene or pending order.
     var terrain: Variant = state.get("terrain",[])
     if not terrain is Array or not Rules.valid_terrain(terrain) or not state.get("units",[]) is Array:
@@ -1217,7 +1224,8 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     if is_instance_valid(_scene):
         _scene.free()
     _scene = null
-    var model: Node3D = Terrain.build(state,public_selection,_viewing_side)
+    _high_quality_live = high_quality
+    var model: Node3D = Terrain.build(state,public_selection,_viewing_side,false,false,false,false,false,high_quality)
     if model == null:
         _selected_cell = Vector2i(-1,-1)
         _dims = Vector2i.ZERO
@@ -1307,7 +1315,8 @@ func open_from_board(board: Control, show_ranges: bool = true) -> bool:
     if not state is Dictionary:
         return false
     var viewer: int = 0 if bool(board.get("ai_enabled")) else int(state.get("faction",0))
-    if not open_from_state(state,str(board.get("selected_id")),viewer,show_ranges):
+    var high_quality: bool = _prefer_high_quality and not bool(board.get("battery_saver"))
+    if not open_from_state(state,str(board.get("selected_id")),viewer,show_ranges,high_quality):
         return false
     _live_board = board
     CorvetteReceipts.ensure(_scene,Terrain.CELL)

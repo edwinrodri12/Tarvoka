@@ -19,6 +19,10 @@ func _check_native_presence_and_resolution() -> void:
     assert(BattleView.tactical_render_shrink(Vector2(1280,720))==1)
     assert(BattleView.tactical_render_shrink(Vector2(1280,720),true)==2)
     assert(BattleView.tactical_render_shrink(Vector2(2560,1600))==2)
+    assert(BattleView.tactical_render_shrink(Vector2(2280,1080),false,true)==1)
+    assert(BattleView.tactical_render_shrink(Vector2(2280,1080),true,true)==4)
+    assert(Terrain.tactical_quality_level("tank")==10)
+    assert(Terrain.tactical_quality_level("fighter")==8)
     var terrain: Array = []
     for y in range(8):
         var row: Array = []
@@ -38,6 +42,12 @@ func _check_native_presence_and_resolution() -> void:
     for i in range(12):
         var unit: Node3D = model.find_child("Unidad3D_native_%d"%i,true,false) as Node3D
         assert(unit!=null and not unit.has_meta("tarvoka_missing_native_model"))
+    model.free()
+    model = Terrain.build(state,"",0,false,false,false,false,false,true)
+    assert(model!=null)
+    assert(model.get_meta("render_stats")["high_quality"])
+    stats = model.get_meta("render_stats")["units"]
+    assert(stats["native_models"]==12 and stats["detailed"]==12 and stats["fallback_markers"]==0)
     model.free()
 
     # Every legacy role previously missing from the art lookup has a real
