@@ -561,8 +561,9 @@ static func _damage_fx(root:Node3D,effects:Node3D,phase:float,stage:int,pulse:fl
             var rise:float=0.82 if count==5 else 0.59
             puff.position=Vector3(0.18+0.14*sin(swirl)+0.08*t,1.40+rise*t,0.85+0.46*t)
             var size:float=(0.25+0.38*t)*(0.82+0.09*float(stage))
-            # Small, continuous expansion, not a larger smoke envelope.
-            size*=0.95+0.05*cos(swirl*2.0)
+            # Compensate the maximum radial deformation (1.14), keeping
+            # the old ellipsoid envelope; vary size without growing bounds.
+            size*=(0.97+0.03*cos(swirl*2.0))/1.14
             puff.scale=Vector3(size*(1.08+0.10*cos(swirl)),size*(0.78+0.08*sin(swirl)),size*(0.91+0.08*cos(swirl+1.2)))
             puff.rotation=Vector3(0.28*sin(swirl),0.35*t,0.7*t+0.4*phase)
     if stage>=3:
@@ -571,7 +572,8 @@ static func _damage_fx(root:Node3D,effects:Node3D,phase:float,stage:int,pulse:fl
         flame.position=Vector3(0.12,1.21,0.88)
         var flicker:float=0.5+0.5*sin(TAU*phase*3.0)
         flame.scale=Vector3(0.42*(0.87+0.13*flicker),0.42*(0.95+0.05*pulse),0.61*(0.80+0.20*flicker))
-        flame.rotation=Vector3(0.9,0.0,0.12*sin(TAU*phase*2.0))
+        # Positive local Z is the tapered tip: negative pitch lifts it.
+        flame.rotation=Vector3(-0.9,0.0,0.12*sin(TAU*phase*2.0))
         var core:=effects.get_node("FlameCore") as MeshInstance3D
         core.visible=true
         core.position=flame.position+Vector3(0.0,0.055,0.06)

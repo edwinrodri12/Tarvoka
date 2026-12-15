@@ -277,6 +277,7 @@ func _run()->void:
             check(mat.vertex_color_use_as_albedo and mat.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED and mat.albedo_texture==null,"opaque textureless FX material")
         check(Art.pose(actor_fx,"idle",0.0,3),"refined damage pose")
         var start_flame:Transform3D=flame.transform
+        check((flame.transform.basis*Vector3.BACK).y>0.0,"tapered flame points upward")
         check(Art.animate_ambient(actor_fx,0.25) and not flame.transform.is_equal_approx(start_flame),"real flicker changes transform")
         check(Art.pose(actor_fx,"idle",0.0,0) and not puff.visible and not flame.visible and not flame_core.visible,"refined FX fully reset")
         actor_fx.free()
