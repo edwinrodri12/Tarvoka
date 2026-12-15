@@ -13,7 +13,7 @@ function audit(source){
  const S=Object.fromEntries(['SHELL','WING','TRIM','TAIL','TIP'].map(n=>[n,stations(n)]));
  const pieces=[['SHELL',2,1,0],['TRIM',2,1,0],...[-1,1].flatMap(side=>[['WING',0,side,.43],['TAIL',0,side,.51],['TIP',0,side,.455]])];
  for(const [name,axis,side,y] of pieces){
-   const arg=axis===2?'n,2,1,0.0,lod==13':'n,0,side,'+y;
+   const arg=axis===2?'n,2,1,0.0,lod==13':'n,0,side,'+y+',lod==13';
    check(source.includes('_loft('+name+','+arg+')'),'Source dispatch mismatch '+name);
  }
  let minNormalDot=1,normalSamples=0;
@@ -30,7 +30,7 @@ function audit(source){
    }
    function tri(a,b,c,o){if(dot(cross(sub(b,a),sub(c,a)),o)>0) [b,c]=[c,b];const v=cross(sub(b,a),sub(c,a));check(dot(v,v)>1e-13,'Degenerate face');check(dot(v,o)<0,'Outward winding');tris.push([a,b,c]);}
    for(let i=0;i<R.length-1;i++)for(let j=0;j<n;j++){const k=(j+1)%n,a=R[i][j],b=R[i][k],c=R[i+1][k],d=R[i+1][j],o=sub(avg([a,b,c,d]),avg([C[i],C[i+1]]));tri(a,b,c,o);tri(a,c,d,o);
-     if(n===16&&axis===2){
+     if(n===24){
        for(const [face,normals] of [[[a,b,c],[smooth(i,j),smooth(i,k),smooth(i+1,k)]],[[a,c,d],[smooth(i,j),smooth(i+1,k),smooth(i+1,j)]]]){
          let normal=cross(sub(face[1],face[0]),sub(face[2],face[0]));if(dot(normal,o)<0)normal=mul(normal,-1);normal=mul(normal,1/Math.sqrt(dot(normal,normal)));
          for(const v of normals){minNormalDot=Math.min(minNormalDot,dot(normal,v));normalSamples++;}
@@ -45,9 +45,9 @@ function audit(source){
    return tris.length;
  }
  const budgets=[];
- for(const [lod,n] of [[6,8],[8,10],[13,16]]){
+ for(const [lod,n] of [[6,8],[8,10],[13,24]]){
    const parts=pieces.filter(p=>lod===13||p[0]!=='TIP'),triangles=parts.reduce((sum,[kind,axis,side,y])=>sum+loft(S[kind],n,axis,side,y),0);
-   check(triangles<=[750,950,1600][[6,8,13].indexOf(lod)],'Art budget '+lod);
+   check(triangles<=[512,640,1920][[6,8,13].indexOf(lod)],'Art budget '+lod);
    budgets.push({lod,parts:parts.length,triangles});
  }
  // Cross-section test for physical visual seating, in the model's art units.
@@ -59,7 +59,7 @@ function audit(source){
    check(hits.length>=2,'Missing cross section');return [Math.min(...hits),Math.max(...hits)];
  }
  let minSeat=Infinity,minRaised=Infinity;
- for(let i=0;i<=200;i++){const x=S.TIP[0][0]+(S.TIP.at(-1)[0]-S.TIP[0][0])*i/200,t=section(S.TIP,x),w=section(S.WING,x),a=ySpan(t,t[1],.455,16),b=ySpan(w,t[1],.43,16);minSeat=Math.min(minSeat,Math.min(a[1],b[1])-Math.max(a[0],b[0]));minRaised=Math.min(minRaised,a[1]-b[1]);}
+ for(let i=0;i<=200;i++){const x=S.TIP[0][0]+(S.TIP.at(-1)[0]-S.TIP[0][0])*i/200,t=section(S.TIP,x),w=section(S.WING,x),a=ySpan(t,t[1],.455,24),b=ySpan(w,t[1],.43,24);minSeat=Math.min(minSeat,Math.min(a[1],b[1])-Math.max(a[0],b[0]));minRaised=Math.min(minRaised,a[1]-b[1]);}
  check(minSeat>0&&minRaised>0,'Hero tip trim detached or hidden');
  let dorsalSeat=Infinity,dorsalRelief=Infinity;
  for(let i=0;i<=200;i++){const z=S.TRIM[0][0]+(S.TRIM.at(-1)[0]-S.TRIM[0][0])*i/200,t=section(S.TRIM,z),h=section(S.SHELL,z),top=t[1]+t[3],shellTop=h[1]+h[3];dorsalSeat=Math.min(dorsalSeat,Math.min(top,shellTop)-Math.max(t[1]-t[3],h[1]-h[3]));dorsalRelief=Math.min(dorsalRelief,top-shellTop);}
@@ -78,7 +78,7 @@ function audit(source){
  check(blend.length===5&&blend[0]===0&&blend.every((x,i)=>Number.isFinite(x)&&x>=0&&x<1&&(i===0||x>blend[i-1])),'Five progressive damage blends');
  const atlas=source.match(/Image\.create\((\d+),(\d+),false,Image\.FORMAT_RGB8\)/);
  check(atlas&&Number(atlas[1])===128&&Number(atlas[2])===128,'Bounded opaque atlas');
- check(source.includes('image.generate_mipmaps()')&&source.includes('shell.albedo_texture=_finish_atlas("shell")')&&source.includes('faction_paint.albedo_texture=_finish_atlas("wing")')&&source.includes('shell.roughness_texture=_finish_atlas("roughness")'),'Shared finish map dispatch');
+ check(source.includes('image.generate_mipmaps()')&&source.includes('shell.albedo_texture=_finish_atlas("shell")')&&source.includes('faction_paint.albedo_texture=_finish_atlas("wing")')&&source.includes('shell.roughness_texture=_finish_atlas("roughness")')&&source.includes('trim.albedo_texture=_finish_atlas("trim")')&&source.includes('trim.roughness_texture=shell.roughness_texture'),'Shared finish map dispatch');
  const glyphBlock=source.match(/var glyphs:Array=\[([\s\S]*?)\n            \]/);
  check(glyphBlock,'Identity glyphs absent');
  const glyphs=[...glyphBlock[1].matchAll(/\[(.*?)\]/g)].map(g=>[...g[1].matchAll(/"([01]{5})"/g)].map(m=>m[1]));
@@ -92,7 +92,7 @@ function audit(source){
    check(margin>.04,'Identity mark outside visible wing projection');
    glyphPixels++;minGlyphMargin=Math.min(minGlyphMargin,margin);
  }
- const materialColors=['56616a','202a33','2375F3','E52932','34C742','F3BE26','A34BEC','ED851D','19BDD3','AEB5C2','8199a8'];
+ const materialColors=['56616a','202a33','45515d','2375F3','E52932','34C742','F3BE26','A34BEC','ED851D','19BDD3','AEB5C2','8199a8'];
  const rgb=h=>[0,2,4].map(i=>parseInt(h.slice(i,i+2),16)/255);
  const damageTone=rgb('171719');
  let damageSamples=0,minColorDistance=Infinity;
@@ -107,7 +107,7 @@ function audit(source){
    }
  }
  check(source.includes('_damage_finish(root,int(root.get_meta("a03_stage",0)))')&&source.includes('_damage_finish(root,stage)'),'Damage-aware repaint and pose');
- return {finish:{atlas_dimensions:[128,128],maps:3,glyph_pixels:glyphPixels,min_glyph_projection_margin:minGlyphMargin,damage_transitions:damageSamples,min_damage_rgb_distance:minColorDistance,blends:blend},budgets,checked_closed_parts:budgets.reduce((s,b)=>s+b.parts,0),tip_samples:201,min_trim_overlap:minSeat,min_trim_relief:minRaised,dorsal_samples:201,min_dorsal_overlap:dorsalSeat,min_dorsal_relief:dorsalRelief,smooth_normal_samples:normalSamples,min_smooth_normal_dot:minNormalDot,scope:'source reconstruction only'};
+ return {finish:{atlas_dimensions:[128,128],maps:4,glyph_pixels:glyphPixels,min_glyph_projection_margin:minGlyphMargin,damage_transitions:damageSamples,min_damage_rgb_distance:minColorDistance,blends:blend},budgets,checked_closed_parts:budgets.reduce((s,b)=>s+b.parts,0),tip_samples:201,min_trim_overlap:minSeat,min_trim_relief:minRaised,dorsal_samples:201,min_dorsal_overlap:dorsalSeat,min_dorsal_relief:dorsalRelief,smooth_normal_samples:normalSamples,min_smooth_normal_dot:minNormalDot,scope:'source reconstruction only'};
 }
 if(require.main===module){const fs=require('node:fs'),path=require('node:path');const source=fs.readFileSync(path.resolve(__dirname,'../scripts/ui/A03LoiteringArtV1.gd'),'utf8');console.log(JSON.stringify(audit(source),null,2));}
 module.exports={audit};

@@ -1,10 +1,11 @@
 extends RefCounted
 ## Original fictional A03 game-art candidate. Coordinates are stylized art
 ## units; no real engineering, combat authority, catalog or stat changes.
-const REVISION:String="1.3.0"
+const REVISION:String="1.4.0"
 const FLAG:String="a03_art_revision"
 const SHELL_COLOR:Color=Color("#56616a")
 const TRIM_COLOR:Color=Color("#202a33")
+const HERO_TRIM_COLOR:Color=Color("#45515d")
 const DAMAGE_TONE:Color=Color("#171719")
 const DAMAGE_BLEND:Array[float]=[0.0,0.12,0.30,0.52,0.72]
 const CONSUME_AT:float=0.28
@@ -56,7 +57,7 @@ static func lod_for(detail:int)->int:
     return 13 if detail>=13 else (8 if detail>=8 else 6)
 
 static func _segments(lod:int)->int:
-    return 16 if lod==13 else (10 if lod==8 else 8)
+    return 24 if lod==13 else (10 if lod==8 else 8)
 
 # Body/trim use axis Z, wings use signed axis X. Every triangle is
 # clockwise from outside, with explicit outward normal (Godot convention).
@@ -91,8 +92,8 @@ static func _tri(st:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,outward:Vector3,na
         st.set_uv(Vector2(0.5+p.x*0.29,0.5+p.z*0.35))
         st.add_vertex(p)
 
-# Continuous vertex shading on the rounded inspection shell and dorsal trim.
-# The art mesh, UVs, topology and tactical LODs are unchanged by shading.
+# Continuous vertex shading on all rounded inspection surfaces.
+# The tactical LODs retain the original flat shading and topology.
 static func _smooth_normal(rings:Array[PackedVector3Array],centers:Array[Vector3],i:int,j:int)->Vector3:
     var ring:PackedVector3Array=rings[i]
     var n:int=ring.size()
@@ -148,15 +149,15 @@ static func _mesh(kind:String,lod:int,side:int=1)->ArrayMesh:
         var n:int=_segments(lod)
         match kind:
             "shell": _cache[key]=_loft(SHELL,n,2,1,0.0,lod==13)
-            "wing": _cache[key]=_loft(WING,n,0,side,0.43)
+            "wing": _cache[key]=_loft(WING,n,0,side,0.43,lod==13)
             "trim": _cache[key]=_loft(TRIM,n,2,1,0.0,lod==13)
-            "tail": _cache[key]=_loft(TAIL,n,0,side,0.51)
-            "tip": _cache[key]=_loft(TIP,n,0,side,0.455)
+            "tail": _cache[key]=_loft(TAIL,n,0,side,0.51,lod==13)
+            "tip": _cache[key]=_loft(TIP,n,0,side,0.455,lod==13)
     return _cache.get(key) as ArrayMesh
 
 # Shared inspection-only finish. Separate albedo maps keep the faction
-# surfaces distinct from the neutral shell. A single roughness map serves
-# both materials. The decoration is fictional, not a real marking scheme.
+# surfaces distinct from the neutral shell and the satin trim. A single
+# roughness map serves all three. The decoration is fictional.
 static func _finish_atlas(kind:String)->ImageTexture:
     if not _finish_maps.has(kind):
         var image:=Image.create(128,128,false,Image.FORMAT_RGB8)
@@ -170,6 +171,17 @@ static func _finish_atlas(kind:String)->ImageTexture:
                     v=0.68+grain
                     if seam or fastener:
                         v=0.91
+                elif kind=="trim":
+                    # Decorative inset finish with a satin central stripe.
+                    v=0.78-grain
+                    if absi(x-64)<=3:
+                        v=0.96-grain
+                    elif absi(x-64)<=6:
+                        v=0.48-grain
+                    if y in [42,43,60,61,78,79]:
+                        v*=0.65
+                    if x in [59,69] and y in [48,54,66,72]:
+                        v=0.35
                 elif kind=="wing":
                     var band:int=absi(x-64)
                     # Broad painted bands follow the visual span, not geometry.
@@ -268,12 +280,14 @@ static func build(faction:int,detail:int)->Node3D:
     root.add_child(body)
     var shell:=_material(SHELL_COLOR,0.20,0.76)
     var faction_paint:=_material(_faction_color(faction),0.12,0.69)
-    var trim:=_material(TRIM_COLOR,0.14,0.58)
+    var trim:=_material(HERO_TRIM_COLOR if lod==13 else TRIM_COLOR,0.14,0.58)
     if lod==13:
         shell.albedo_texture=_finish_atlas("shell")
         faction_paint.albedo_texture=_finish_atlas("wing")
         shell.roughness_texture=_finish_atlas("roughness")
         faction_paint.roughness_texture=shell.roughness_texture
+        trim.albedo_texture=_finish_atlas("trim")
+        trim.roughness_texture=shell.roughness_texture
     _part(body,"Shell",_mesh("shell",lod),shell)
     _part(body,"DorsalTrim",_mesh("trim",lod),trim)
     for side in [-1,1]:
@@ -301,7 +315,8 @@ static func _damage_finish(root:Node3D,stage:int)->void:
     var trim:StandardMaterial3D=(body.get_node("DorsalTrim") as MeshInstance3D).material_override as StandardMaterial3D
     shell.albedo_color=SHELL_COLOR.lerp(DAMAGE_TONE,blend)
     wing.albedo_color=_faction_color(int(root.get_meta("a03_faction"))).lerp(DAMAGE_TONE,blend)
-    trim.albedo_color=TRIM_COLOR.lerp(DAMAGE_TONE,blend)
+    var trim_base:Color=HERO_TRIM_COLOR if int(root.get_meta("a03_lod"))==13 else TRIM_COLOR
+    trim.albedo_color=trim_base.lerp(DAMAGE_TONE,blend)
     shell.roughness=lerpf(0.76,0.98,blend)
     wing.roughness=lerpf(0.69,0.98,blend)
     trim.roughness=lerpf(0.58,0.98,blend)
