@@ -1,6 +1,7 @@
 extends Node
 # One scene-owned player for actual campaign chapters. This autoload only
 # routes scene entry; no polling, campaign state inspection or saved changes.
+const Catalog=preload("res://scripts/audio/SoundtrackCatalog.gd")
 const Director=preload("res://scripts/audio/AudioDirector.gd")
 const PREFIX: String="res://scenes/CampaignChapter"
 const SUFFIX: String=".tscn"
@@ -45,5 +46,5 @@ func _attach(reference: WeakRef) -> void:
     var player:=Director.new()
     player.name=CHILD
     scene.add_child(player)
-    if not player.set_context("campaign"):
+    if not player.set_track(Catalog.chapter(chapter_number(scene.scene_file_path)),"campaign"):
         player.queue_free()

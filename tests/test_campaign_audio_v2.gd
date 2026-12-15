@@ -86,6 +86,12 @@ func _run() -> void:
         check(director!=null,"original Main audio bridge")
         if director!=null:
             check(director.context in ["menu","battle"] and director.preferences()==values,"main context and same persisted mix")
+    # Explicitly release the final scene and streamed audio before engine shutdown.
+    if is_instance_valid(current_scene):
+        var final_scene: Node=current_scene
+        current_scene=null
+        final_scene.free()
+    await settle()
     if failures>0:
         quit(1)
         return
