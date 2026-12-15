@@ -22,13 +22,23 @@ var _values: Dictionary=Prefs.DEFAULTS.duplicate()
 var _clips: Dictionary={}
 var _paused: bool=false
 var effects_started: int=0
+# _ready runs only once unless explicitly requested. A director can leave
+# and re-enter the tree while its children remain valid.
+var _ready_attempted: bool=false
+var _players_created: bool=false
 
 func _enter_tree() -> void:
     remove_meta(SfxPlayer.RETIRING_META)
 
 func _ready() -> void:
+    _ready_attempted=true
     process_mode=Node.PROCESS_MODE_ALWAYS
-    if not Mixer.combined_available_for(self):
+    _activate_session()
+
+func _activate_session() -> void:
+    # Reacquire only the actual live combined session. Never steal another
+    # owner's mixer or restart music/UI effects from the retired session.
+    if not SfxPlayer.tree_accepts_audio(self) or not Mixer.combined_available_for(self):
         profile_status="owner_busy"
         return
     _bus(BUS_MASTER,&"Master")
@@ -40,24 +50,26 @@ func _ready() -> void:
     var loaded: Dictionary=Prefs.open_or_migrate(config_path,legacy_audio_path,legacy_sfx_path)
     profile_status=str(loaded["status"])
     _values=loaded["values"].duplicate()
-    music=AudioStreamPlayer.new()
-    music.name="Music"
-    music.bus=BUS_MUSIC
-    music.volume_db=-3.0
-    music.tree_exiting.connect(_retire_child.bind(music))
-    music.tree_entered.connect(_activate_child.bind(music))
-    add_child(music)
-    for index in range(VOICES):
-        var voice:=AudioStreamPlayer.new()
-        voice.name="Effect%d"%index
-        voice.bus=BUS_EFFECTS
-        voice.max_polyphony=1
-        voice.volume_db=-6.0
-        voice.tree_exiting.connect(_retire_child.bind(voice))
-        voice.tree_entered.connect(_activate_child.bind(voice))
-        voice.finished.connect(_release_finished_stream.bind(voice))
-        add_child(voice)
-        effects.append(voice)
+    if not _players_created:
+        music=AudioStreamPlayer.new()
+        music.name="Music"
+        music.bus=BUS_MUSIC
+        music.volume_db=-3.0
+        music.tree_exiting.connect(_retire_child.bind(music))
+        music.tree_entered.connect(_activate_child.bind(music))
+        add_child(music)
+        for index in range(VOICES):
+            var voice:=AudioStreamPlayer.new()
+            voice.name="Effect%d"%index
+            voice.bus=BUS_EFFECTS
+            voice.max_polyphony=1
+            voice.volume_db=-6.0
+            voice.tree_exiting.connect(_retire_child.bind(voice))
+            voice.tree_entered.connect(_activate_child.bind(voice))
+            voice.finished.connect(_release_finished_stream.bind(voice))
+            add_child(voice)
+            effects.append(voice)
+        _players_created=true
     _apply_mix()
 
 static func _bus(name_: StringName,send: StringName) -> int:
@@ -184,7 +196,11 @@ func set_suspended(value: bool) -> void:
     _apply_mix()
 
 func _notification(what: int) -> void:
-    if what==NOTIFICATION_APPLICATION_PAUSED:
+    if what==NOTIFICATION_POST_ENTER_TREE and _ready_attempted:
+        # Children have entered; their retirement markers have been cleared.
+        # Restore the persisted current profile, not a stale detached draft.
+        _activate_session()
+    elif what==NOTIFICATION_APPLICATION_PAUSED:
         set_suspended(true)
     elif what==NOTIFICATION_APPLICATION_RESUMED:
         set_suspended(false)
