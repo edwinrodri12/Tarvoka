@@ -295,9 +295,9 @@ static func repaint(root:Node3D,faction:int)->bool:
 static func _damage_finish(root:Node3D,stage:int)->void:
     var blend:float=DAMAGE_BLEND[stage]
     var body:=root.get_node("Airframe") as Node3D
-    var shell:StandardMaterial3D=(body.get_node("Shell") as MeshInstance3D).material_override
-    var wing:StandardMaterial3D=(body.get_node("WingL") as MeshInstance3D).material_override
-    var trim:StandardMaterial3D=(body.get_node("DorsalTrim") as MeshInstance3D).material_override
+    var shell:StandardMaterial3D=(body.get_node("Shell") as MeshInstance3D).material_override as StandardMaterial3D
+    var wing:StandardMaterial3D=(body.get_node("WingL") as MeshInstance3D).material_override as StandardMaterial3D
+    var trim:StandardMaterial3D=(body.get_node("DorsalTrim") as MeshInstance3D).material_override as StandardMaterial3D
     shell.albedo_color=SHELL_COLOR.lerp(DAMAGE_TONE,blend)
     wing.albedo_color=_faction_color(int(root.get_meta("a03_faction"))).lerp(DAMAGE_TONE,blend)
     trim.albedo_color=TRIM_COLOR.lerp(DAMAGE_TONE,blend)
