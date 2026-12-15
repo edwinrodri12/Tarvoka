@@ -18,6 +18,7 @@ import zipfile
 from PIL import Image
 import admit_3d_api36_runtime as admission
 import android_3d_metrics as metrics
+import android_3d_menu_tour as menu_tour
 
 LEGACY='444ce076acd88b087918b6bdac55a3108fcba1e6'
 PKG='com.edwinrodri12.tarvoka.playableqa'
@@ -39,9 +40,11 @@ def write_json(path,value):
         f.write('\n')
 
 
-def run_sequence(device,ref):
+def run_sequence(device,ref,*,before_home=None):
     """Real adapter or deterministic test double. No state injection."""
     original=device.launch('initial')
+    if before_home is not None:
+        before_home(original)
     device.action('home',original,ref['points']['home'])
     device.action('end_initial',original,ref['points']['end_initial'])
     baseline=device.wait_save('baseline',ref['baseline'])
@@ -297,7 +300,11 @@ def main():
         device=Device(args.out,root/admission.APK,legacy)
         device.setup()
         device.metrics=metrics.Probe(args.out,device.qa.adb,device.qa.pid)
-        result=run_sequence(device,ref)
+        menu_hashes={}
+        def before_home(pid):
+            menu_hashes.update(menu_tour.collect(args.out,pid,device.component,legacy))
+        result=run_sequence(device,ref,before_home=before_home)
+        result["menu_tour_sha256"]=menu_hashes
         result["metrics_sha256"]=admission.file_sha(args.out/"metrics/samples.json")
         result.update(apk_sha256=admitted['apk_sha256'],reference_sha256=admitted['payload_sha256']['pending-reference.json'])
         write_json(args.out/'calibration-receipt.json',result)

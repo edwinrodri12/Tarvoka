@@ -51,6 +51,17 @@ class Calibration(unittest.TestCase):
         self.assertEqual(r['status'],'CALIBRATION_COLLECTED_NOT_CERTIFIED')
         for key in ('runtime_approved','visual_approved','physical_device_approved','production_approved'):
             self.assertIs(r[key],False)
+    def test_menu_tour_precedes_first_battle_input(self):
+        d=FakeDevice();called=[]
+        def tour(pid):
+            self.assertEqual(pid,'11');self.assertEqual(d.events,['initial']);self.assertFalse(d.actions)
+            called.append(pid)
+        c.run_sequence(d,reference(),before_home=tour)
+        self.assertEqual(called,['11'])
+        failed=FakeDevice()
+        def reject(pid):raise ValueError('Menu tour failed')
+        with self.assertRaises(ValueError):c.run_sequence(failed,reference(),before_home=reject)
+        self.assertFalse(failed.actions)
     def test_sequence_rejects(self):
         for failure in ('preview_a','cancel_a','unselected_b_dest','confirm_b','resume_pid','cold_pid'):
             with self.subTest(failure=failure),self.assertRaises(ValueError):c.run_sequence(FakeDevice(failure),reference())
