@@ -138,6 +138,7 @@ func _run() -> void:
     await _check_storm_dispatch_retirement()
     await _check_stream_retirement()
     await _check_foreign_voice_transfer()
+    await _check_disable_retirement()
     print("SFX isolated core: %d cues; failures=%d" % [count,failures])
     quit(1 if failures else 0)
 
@@ -763,3 +764,56 @@ func _check_foreign_voice_transfer() -> void:
     await create_timer(.35,true,false,true).timeout
     check(not is_instance_valid(foreign) and Mixer.managed_voice_count()==0,"foreign fixture clean exit")
     print("SFX transferred voice isolation: stale handles, weather, completion and owner deletion")
+
+# A disabled owner must never leave indefinite voices or queued receipts
+# behind, even when the flag is restored before the next process frame.
+func _toggle_enabled_on_cue(_cue: String,audio: Player) -> void:
+    audio.enabled=false
+    audio.enabled=true
+
+func _check_disable_retirement() -> void:
+    var owner:=Control.new()
+    root.add_child(owner)
+    var audio:=Player.new()
+    var independent:=Player.new()
+    for player in [audio,independent]:
+        player.prewarm_enabled=false
+        owner.add_child(player)
+        player.set_process(false)
+    var other: Dictionary=independent.play_cue("engine_wheeled",-20.0,-1.0)
+    var motor: Dictionary=audio.play_cue("boat_light",-20.0,-1.0)
+    audio.set_weather("rain",true,"coastal")
+    audio.enqueue("rifle",0.25)
+    var lease:=Lease.new()
+    var bound: bool=lease.bind(audio,owner)
+    check(not other.is_empty() and not motor.is_empty() and audio._weather.playing and audio._pending.size()==1 and bound,"disable fixture active effects, rain, receipt and lease")
+    var previous_epoch: int=audio.scope_epoch()
+    audio.enabled=false
+    check(audio.scope_epoch()>previous_epoch and not lease.live(),"disable immediately invalidates local lease")
+    check(audio._pending.is_empty() and not audio._weather.playing and audio._weather.stream==null and audio._voices.all(func(voice:AudioStreamPlayer):return not voice.playing and voice.stream==null),"disable immediately stops effects, ambient playback and pending receipts")
+    check(not other.is_empty() and independent._voices[other["index"]].playing and Mixer.managed_voice_count()==1,"disable preserves independent owner and its reservation")
+    var disabled_epoch: int=audio.scope_epoch()
+    audio.enabled=false
+    check(audio.scope_epoch()==disabled_epoch,"repeated disable is idempotent")
+    audio.enqueue("explosion_heavy",0.1)
+    check(audio._pending.is_empty() and audio.play_cue("rifle").is_empty(),"disabled owner rejects new receipts")
+    audio.enabled=true
+    audio._process(0.5)
+    check(audio._pending.is_empty() and audio._voices.all(func(voice:AudioStreamPlayer):return not voice.playing) and not audio._weather.playing,"reenable never replays retired audio")
+    audio.cue_requested.connect(_toggle_enabled_on_cue.bind(audio),CONNECT_ONE_SHOT)
+    check(audio.play_cue("rifle").is_empty() and audio.enabled,"request callback disable/enable rejects stale request")
+    audio.cue_started.connect(_toggle_enabled_on_cue.bind(audio),CONNECT_ONE_SHOT)
+    check(audio.play_cue("boat_light",-20.0,-1.0).is_empty() and audio.enabled and audio._voices.all(func(voice:AudioStreamPlayer):return not voice.playing and voice.stream==null),"started callback disable/enable retires exact handle")
+    check(not audio.play_cue("rifle").is_empty(),"new action after reenable accepts playback")
+    audio.set_weather("clear",true,"urban")
+    check(audio._weather.playing and audio._environment_cue=="urban_air","fresh weather after reenable uses current climate")
+    lease.cancel()
+    lease=null
+    audio.stop_all()
+    independent.stop_all()
+    owner.queue_free()
+    await process_frame
+    await process_frame
+    await create_timer(.35,true,false,true).timeout
+    check(not is_instance_valid(owner) and Mixer.managed_voice_count()==0,"disable fixture releases all reservations")
+    print("SFX local disable retirement: 12 checks, no stale audio")
