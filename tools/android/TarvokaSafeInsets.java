@@ -3,6 +3,7 @@ package com.godot.game;
 import android.app.Activity;
 import android.graphics.Insets;
 import android.os.Build;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.SurfaceView;
 import android.view.View;
@@ -23,6 +24,9 @@ import org.godotengine.godot.plugin.UsedByGodot;
  */
 public final class TarvokaSafeInsets extends GodotPlugin {
     private static final String TAG = "TARVOKA_SAFE_INSETS";
+    // Four normal 250 ms game polls. Expire cached measurements, not the
+    // outstanding UI request: a blocked queue must not grow on every poll.
+    private static final long MAX_SAMPLE_AGE_MS = 1000L;
     // A request belongs to a particular Activity, not to the plugin lifetime.
     // A stale Activity's UI queue may never drain after recreation.
     private static final class Request {
@@ -35,16 +39,23 @@ public final class TarvokaSafeInsets extends GodotPlugin {
     private static final class Snapshot {
         final WeakReference<Activity> owner;
         final String value;
-        Snapshot(Activity activity, String value) {
+        final long capturedAt;
+        Snapshot(Activity activity, String value, long capturedAt) {
             this.owner = new WeakReference<>(activity);
             this.value = value;
+            this.capturedAt = capturedAt;
         }
     }
-    private volatile Snapshot snapshot = new Snapshot(null, "");
+    private volatile Snapshot snapshot = new Snapshot(null, "", 0L);
+
+    private static boolean fresh(long capturedAt) {
+        final long age = SystemClock.elapsedRealtime() - capturedAt;
+        return age >= 0L && age < MAX_SAMPLE_AGE_MS;
+    }
 
     private String snapshotFor(Activity activity) {
         final Snapshot current = snapshot;
-        return activity != null && current.owner.get() == activity ? current.value : "";
+        return activity != null && current.owner.get() == activity && fresh(current.capturedAt) ? current.value : "";
     }
 
     public TarvokaSafeInsets(Godot godot) { super(godot); }
@@ -62,7 +73,7 @@ public final class TarvokaSafeInsets extends GodotPlugin {
     private void invalidateAfterFailure(Request request, Activity activity, RuntimeException error) {
         synchronized (publicationLock) {
             if (!owns(request, activity)) return;
-            snapshot = new Snapshot(null, "");
+            snapshot = new Snapshot(null, "", 0L);
             if (failureReported.compareAndSet(false, true)) {
                 Log.w(TAG, "snapshot unavailable", error);
             }
@@ -77,7 +88,7 @@ public final class TarvokaSafeInsets extends GodotPlugin {
             if (getActivity() != activity) return "";
             if (Build.VERSION.SDK_INT < 36 || activity == null || activity.isFinishing() || activity.isDestroyed()) {
                 pending.set(null);
-                snapshot = new Snapshot(null, "");
+                snapshot = new Snapshot(null, "", 0L);
                 return "";
             }
             final Request current = pending.get();
@@ -91,13 +102,17 @@ public final class TarvokaSafeInsets extends GodotPlugin {
             activity.runOnUiThread(() -> {
                 try {
                     if (!owns(request, activity)) return;
-                    final String next = capture(activity);
+                    final long started = SystemClock.elapsedRealtime();
+                    final String measured = capture(activity);
                     synchronized (publicationLock) {
                         if (!owns(request, activity) || activity.isFinishing() || activity.isDestroyed()) return;
-                        if (!next.equals(snapshotFor(activity))) {
-                            snapshot = new Snapshot(activity, next);
-                            if (!next.isEmpty()) Log.i(TAG, next);
-                        }
+                        // A slow read is not fresh just because it completed now.
+                        final String next = fresh(started) && activity.hasWindowFocus() ? measured : "";
+                        final boolean changed = !next.equals(snapshotFor(activity));
+                        // Even identical geometry refreshes the lease. Re-log after
+                        // expiration so the host can pair a new Godot receipt.
+                        snapshot = new Snapshot(activity, next, started);
+                        if (changed && !next.isEmpty()) Log.i(TAG, next);
                         if (!next.isEmpty()) failureReported.set(false);
                     }
                 } catch (RuntimeException error) {
