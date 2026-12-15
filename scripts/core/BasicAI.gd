@@ -80,6 +80,7 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
 
     # Focus fire deliberately: a lethal strike is more valuable than simply
     # attacking the lexicographically first enemy. Use the same damage engine.
+    var sole_expendable: bool = living_allies == 1 and str(friends[0].get("role","")) in BattleActions.ONE_WAY_ROLES
     var best_hit: Dictionary = {}
     var hit_score := -999999
     var best_lethal := false
@@ -109,14 +110,16 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
     # An expendable attack consumes its platform even on a lethal hit.
     # Recruit first when that platform is our only survivor. A recruit that
     # has already acted still keeps the faction alive on the next decision.
-    if living_allies == 1 and not best_hit.is_empty() and friends[0].get("role","") in BattleActions.ONE_WAY_ROLES:
+    if sole_expendable and not best_hit.is_empty():
         var reserve: Dictionary = _produce_reinforcements(state,knowledge,enemies)
         if reserve.get("valid",false):
             return reserve
-        # Mutual elimination has no winner. Never inspect the hidden roster
-        # to distinguish a final opponent from the only opponent in sight.
-        if best_lethal and enemies.size() == 1:
-            return _idle_snapshot(state)
+        # Consuming our last platform cannot yield an elimination victory:
+        # either an opponent survives or both armies disappear. This does
+        # not require reading the enemy roster, private stock or fog.
+        # Other legal actions (supply, production) remain available below.
+        best_hit.clear()
+        best_lethal = false
     # Guaranteed eliminations always take precedence. Otherwise preserve a
     # critically wounded soldier if a visible enemy can defeat it next turn
     # and a genuinely safe, currently visible destination exists.
@@ -130,7 +133,7 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
     var expendable_choice: Dictionary = {}
     var expendable_score := -999999
     for ally in friends:
-        if str(ally.get("role", "")) not in BattleActions.ONE_WAY_ROLES or not Logistics.can_fire(ally):
+        if sole_expendable or str(ally.get("role", "")) not in BattleActions.ONE_WAY_ROLES or not Logistics.can_fire(ally):
             continue
         for enemy in enemies:
             if not Turns.in_attack_range(ally, enemy):
@@ -158,9 +161,10 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
     # Moving no longer spends an attack. Set up a guaranteed elimination
     # *this turn* before wasting that opportunity on a nonlethal hit or relay
     # race. Use only observed enemies and terrain known to this faction.
-    var finish_setup: Dictionary = _advance_finishing_hit(state, knowledge, friends, enemies, occupied, sight)
-    if finish_setup.get("valid", false):
-        return finish_setup
+    if not sole_expendable:
+        var finish_setup: Dictionary = _advance_finishing_hit(state, knowledge, friends, enemies, occupied, sight)
+        if finish_setup.get("valid", false):
+            return finish_setup
 
     if not best_hit.is_empty():
         var hit: Dictionary = Session.attack(state, best_hit["unit_id"], best_hit["enemy_id"])
@@ -285,6 +289,10 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
     if enemies.is_empty():
         return _reconnoiter(state, knowledge, friends, occupied, sight) if Visibility.enabled(state) else _idle_snapshot(state)
 
+    # Do not spend fuel pursuing a shot we cannot safely execute. The
+    # ordinary recruitment and objective paths have already run.
+    if sole_expendable:
+        return _idle_snapshot(state)
     var approach: Dictionary = _tactical_approach(state, knowledge, friends, enemies, sight)
     return approach if approach.get("valid",false) else _idle_snapshot(state)
 

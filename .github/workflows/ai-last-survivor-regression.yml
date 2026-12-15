@@ -1,0 +1,30 @@
+name: AI last survivor regression
+on:
+  push:
+    branches: [ai/last-survivor-safety-20261215]
+    paths:
+      - '.github/workflows/ai-last-survivor-regression.yml'
+      - 'scripts/core/BasicAI.gd'
+      - 'tests/test_ai_last_expendable.gd'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Verify focused survivor and previous decisions
+        run: |
+          set -euo pipefail
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --timeout 120 --require-receipt tests/test_ai_last_expendable.gd 'PASS last expendable survivor: 164 mirrored cases preserve survival, legal human strikes, support and recruitment' tests/test_ai_last_expendable.gd
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/Godot_v4.3-stable_linux.x86_64 --timeout 120 tests/test_ai_decisions.gd tests/test_ai_finishing_advance.gd tests/test_ai_observation_stock.gd
