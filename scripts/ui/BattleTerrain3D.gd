@@ -1649,7 +1649,7 @@ static func _camp_bounds(root: Node3D) -> AABB:
                 pending.append({"node":child,"frame":frame})
     return bounds
 
-static func _make_camps(parent: Node3D,state: Dictionary,cells: Dictionary,viewer: int) -> int:
+static func _make_camps(parent: Node3D,state: Dictionary,cells: Dictionary,viewer: int, high_quality: bool = false) -> int:
     if not state.get("camps",[]) is Array or state.get("camps",[]).is_empty() or viewer not in [0,1] or not state.get("terrain") is Array:
         return 0
     var public_camps:Array=CampRules.public_entries(state)
@@ -1676,7 +1676,7 @@ static func _make_camps(parent: Node3D,state: Dictionary,cells: Dictionary,viewe
         var faction: int=FactionIdentity.index_for(FactionIdentity.key_for(state,owner))
         var ratio: float=clampf(float(camp["hp"])/float(camp["max_hp"]),0.0,1.0)
         var stage: int=0 if ratio>=0.75 else 1 if ratio>=0.4 else 2
-        var model: Node3D=CampArt.build(kind,faction,8,stage)
+        var model: Node3D=CampArt.build(kind,faction,13 if high_quality else 8,stage)
         if model==null:
             continue
         if not CampArt.pose_deploy(model,1.0):
@@ -2397,7 +2397,7 @@ static func ensure_landing_actions(scene: Node3D) -> LandingActions:
     scene.add_child(actions)
     return actions
 
-static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, guard_sculpt: bool = false, guard_grip: bool = false, guard_finish: bool = false, guard_equipment: bool = false, guard_face: bool = false, high_quality: bool = false) -> Node3D:
+static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, guard_sculpt: bool = false, guard_grip: bool = false, guard_finish: bool = false, guard_equipment: bool = false, guard_face: bool = false, high_quality: bool = false, public_sight: Dictionary = {}) -> Node3D:
     var biome: String = Biomes.from_state(state)
     var terrain: Array = state.get("terrain",[])
     if not Rules.valid_terrain(terrain):
@@ -2409,6 +2409,12 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
     var use_fog: bool = ReviewVisibility.fog_active(state)
     var explored: Dictionary = Visibility.explored_cells(state,viewer) if use_fog else {}
     var visible: Dictionary = Visibility.visible_cells(state,viewer) if use_fog else {}
+    # Campaign controllers can supply their already-authorized public sight.
+    # Do not reconstruct exploration from a masked (unknown-as-water) field.
+    if not public_sight.is_empty():
+        use_fog = true
+        explored = public_sight.get("explored",{})
+        visible = public_sight.get("visible",{})
     var cells: Dictionary = {}
     var chunks: Array[Dictionary] = []
     for y in range(0,dims.y,Adapter.CHUNK_SIDE):
@@ -2435,7 +2441,7 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
     counters["mountain_ridges"] = _make_mountain_ridges(scene,cells,biome)
     counters["biome_detail_tiles"] = _make_new_biome_details(scene,cells,biome)
     counters["sites"] = _make_sites(scene,state,cells,high_quality)
-    counters["camps"] = _make_camps(scene,state,cells,viewer)
+    counters["camps"] = _make_camps(scene,state,cells,viewer,high_quality)
     # Automatic workshop LOD runs only on already instantiated public sites,
     # at 4 Hz, and never changes a tile/root or any gameplay object.
     var workshop_lod:Node=ArmoredWorkshopLOD.new()

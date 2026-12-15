@@ -5,6 +5,9 @@ const Weather = preload("res://scripts/core/Weather.gd")
 
 const Art = preload("res://scripts/ui/WorldArt.gd")
 const Biome = preload("res://scripts/ui/WinterBattleBiome.gd")
+const NativeBoard = preload("res://scripts/ui/CampaignNativeBoard3D.gd")
+var native_board: Control
+var use_native_3d := OS.has_feature("mobile")
 
 var biome := Biome.TEMPERATE
 var night := false
@@ -36,6 +39,37 @@ func set_region(chapter: String) -> void:
 func _ready() -> void:
     super._ready()
     clip_contents = true
+    native_board = NativeBoard.new()
+    add_child(native_board)
+    native_board.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    native_board.cell_pressed.connect(func(cell: Vector2i):
+        if interactive:
+            cell_pressed.emit(cell))
+    native_board.hide()
+
+func set_snapshot(snapshot: Dictionary, unit_id: String, target: Vector2i,
+        legal: Dictionary, enabled: bool) -> void:
+    super.set_snapshot(snapshot,unit_id,target,legal,enabled)
+    _sync_native()
+
+func _sync_native() -> void:
+    if native_board == null:
+        return
+    if not use_native_3d or view.is_empty():
+        native_board.hide_board()
+        return
+    var field: Dictionary = view.get("field",{}).duplicate(true)
+    field[Biome.FIELD] = biome
+    var sight: Dictionary = {}
+    if view.has("visible") or view.has("explored"):
+        sight = NativeBoard.public_sight(view)
+    var labels: Dictionary = markers.duplicate()
+    native_board.sync_board(field,selected,pending,reachable,attack_tiles,labels,
+        interactive,player_faction,sight,night)
+
+func toggle_native_view() -> void:
+    use_native_3d = not use_native_3d
+    _sync_native()
 
 func grid() -> Vector2i:
     var terrain: Array = view.get("field",{}).get("terrain",[])
@@ -58,6 +92,10 @@ func cell_at(point: Vector2) -> Vector2i:
     return cell if Rect2i(Vector2i.ZERO,grid()).has_point(cell) else Vector2i(-1,-1)
 
 func toggle_zoom() -> void:
+    if is_instance_valid(native_board) and native_board.visible:
+        magnification = 1.0 if magnification > 1.0 else 1.8
+        native_board.set_zoom_factor(magnification)
+        return
     if magnification > 1.0:
         magnification = 1.0
         pan = Vector2.ZERO
