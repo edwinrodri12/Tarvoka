@@ -67,17 +67,6 @@ on:
       - 'tools/test_audit_android_studio_boundary.py'
       - 'project.godot'
       - 'export_presets.cfg'
-  # Explicit audio candidate preview only. Do not start the full PR suite
-  # just to validate an Android package and settings regression.
-  push:
-    branches: ['audio/sfx-m02-integration-20261213', 'qa/sfx-owner-retirement-20261214', 'qa/sfx-view-retirement-20261214']
-    # Consolidated managed SFX mix: build and test a single immutable APK.
-    paths:
-      - '.github/workflows/android-playable-smoke-qa.yml'
-      - 'scripts/audio/SfxMixerV1.gd'
-      - 'scripts/audio/SfxPlayerV1.gd'
-      - 'scripts/audio/SfxNativeLeaseV1.gd'
-      - 'scripts/ui/TouchBoard.gd'
   workflow_dispatch:
 permissions:
   contents: read
