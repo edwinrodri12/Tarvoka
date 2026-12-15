@@ -1,12 +1,13 @@
 extends RefCounted
 ## Original fictional A03 game-art candidate. Coordinates are stylized art
 ## units; no real engineering, combat authority, catalog or stat changes.
-const REVISION:String="1.2.0"
+const REVISION:String="1.3.0"
 const FLAG:String="a03_art_revision"
 const SHELL_COLOR:Color=Color("#56616a")
 const TRIM_COLOR:Color=Color("#202a33")
 const DAMAGE_TONE:Color=Color("#171719")
 const DAMAGE_BLEND:Array[float]=[0.0,0.12,0.30,0.52,0.72]
+const CONSUME_AT:float=0.28
 const Style=preload("res://scripts/ui/VisualStyle.gd")
 
 # Closed sculpted silhouette: longitudinal shell, swept wing surfaces, and
@@ -314,25 +315,35 @@ static func pose(root:Node3D,kind:String,phase:float,stage:int=0)->bool:
     var effects:=root.get_node("Effects") as Node3D
     body.transform=Transform3D.IDENTITY
     _damage_finish(root,stage)
-    body.visible=stage<4 and kind!="destroy"
+    var consuming:bool=kind=="destroy"
+    var before_consume:bool=consuming and phase<CONSUME_AT
+    body.visible=before_consume or (stage<4 and not consuming)
+    if before_consume:
+        # Bounded presentation-only settling before the actor disappears.
+        var settle:float=smoothstep(0.0,CONSUME_AT,phase)
+        body.position.y=-0.16*settle
+        body.rotation.z=0.18*settle
     if body.visible and kind=="move":
         body.position.y=0.12*sin(PI*phase)
         body.rotation.z=0.13*sin(TAU*phase)
     if body.visible and kind=="impact":
         body.rotation.x=0.16*sin(PI*phase)
-    var active:bool=(stage>=2 and stage<4) or kind=="destroy" or (kind=="impact" and stage<4)
-    var envelope:float=sin(PI*phase)
+    var active:bool=not consuming and ((stage>=2 and stage<4) or (kind=="impact" and stage<4))
+    var fx_phase:float=clampf((phase-CONSUME_AT)/(1.0-CONSUME_AT),0.0,1.0) if consuming else phase
+    var envelope:float=sin(PI*fx_phase)
+    if consuming:
+        active=not before_consume and envelope>0.001
     for i in range(3):
         var puff:=effects.get_node("Puff_%d"%i) as MeshInstance3D
         puff.transform=Transform3D.IDENTITY
-        puff.visible=active and (stage>=3 or i<2) and (kind!="destroy" or envelope>0.001)
-        puff.position=Vector3(float(i-1)*0.17,0.50+float(i)*0.21+phase*0.18,0.40+float(i)*0.09)
+        puff.visible=active and (stage>=3 or i<2)
+        puff.position=Vector3(float(i-1)*0.17,0.50+float(i)*0.21+fx_phase*0.18,0.40+float(i)*0.09)
         var size:float=0.16+0.085*float(i)+0.17*envelope
-        puff.scale=Vector3(size*(0.86+0.08*float(i)),size*(1.18+0.10*phase),size)
-        puff.rotation.z=0.25*sin(TAU*phase+float(i))
+        puff.scale=Vector3(size*(0.86+0.08*float(i)),size*(1.18+0.10*fx_phase),size)
+        puff.rotation.z=0.25*sin(TAU*fx_phase+float(i))
     var flash:=effects.get_node("Flash") as MeshInstance3D
     flash.transform=Transform3D.IDENTITY
-    flash.visible=(kind=="destroy" or (kind=="impact" and stage<4)) and envelope>0.001
+    flash.visible=((consuming and not before_consume) or (kind=="impact" and stage<4)) and envelope>0.001
     flash.position=Vector3(0,0.48,0.0)
     flash.scale=Vector3.ONE*(0.10+0.50*envelope)
     root.set_meta("a03_pose",kind)
