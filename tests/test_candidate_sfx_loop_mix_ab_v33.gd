@@ -115,7 +115,7 @@ func _run()->void:
         quit(1)
         return
     output=OS.get_environment("TARVOKA_DC_AB_OUT")
-    if output.is_empty() or DirAccess.dir_exists_absolute(output) or DirAccess.make_dir_recursive_absolute(output)!=OK:
+    if not output.is_absolute_path() or DirAccess.dir_exists_absolute(output) or DirAccess.make_dir_recursive_absolute(output)!=OK:
         printerr("Mechanical A/B requires a fresh absolute output directory")
         quit(1)
         return

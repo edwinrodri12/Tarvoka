@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "status": "PASS_OFFLINE_SAMPLE_SUM_ONLY",
+  "source_artifact": 16683990314,
+  "source_zip_sha256": "57ebd16449c2e353fff4e03f46192db443fe47b756a46d2d35665e5108a771f9",
+  "candidate_zip_sha256": "fb51a15f5f07c1d91f0681dcdebce14477eeefa5b9bf497916faa1ebea1695c4",
+  "source_pcm_identity_sha256": "d134a4239abe4e5b492a7aff60477e6e217922d1cef777346f23a24083ad8661",
+  "candidate_pcm_identity_sha256": "6344011b783f73b41476f7f46f64b3635de8afbb6c4924585816ede61588241b",
+  "full_report_sha256": "b82c1c4a98913ad517ffb0269bc0c3007e4ef65fbf82c5f41b4905da8f8911cc",
+  "full_report_git_blob": "de9287a232857e6a0bc21fbaea9ed969cafc53a4",
+  "phases": 32,
+  "rate": 22050,
+  "samples_per_phase": 176400,
+  "samples_per_version": 5644800,
+  "mechanical_voices": 10,
+  "voice_gain": 0.1,
+  "peak_improved_phases": 32,
+  "v32": {
+    "median_absolute_dc": 0.07788535448104617,
+    "maximum_peak": 0.5257293701171875,
+    "median_ac_rms": 0.095689818978997
+  },
+  "v33": {
+    "median_absolute_dc": 0.000047082239267777426,
+    "maximum_peak": 0.4478607177734375,
+    "median_ac_rms": 0.095689818978997
+  },
+  "native_tested": false,
+  "release_approved": false,
+  "limitations": "Steady sample-domain sum at equal nominal gains; no Godot resampling, audio device, fade transients or bus effects. Native A/B separately required."
+}
