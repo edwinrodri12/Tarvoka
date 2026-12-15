@@ -16,7 +16,20 @@ static func fit_pixels(extent: Vector2, cap: Vector2i = HIGH_CAP) -> Vector2i:
     return Vector2i(maxi(2,floori(extent.x*factor+0.001)),
         maxi(2,floori(extent.y*factor+0.001)))
 
+# Logical coordinates must be usable before resizing, projecting or
+# accepting gestures. A transient one-pixel layout is not an input surface.
+static func valid_logical_extent(extent: Vector2) -> bool:
+    return extent.is_finite() and extent.x>=2.0 and extent.y>=2.0
+
+static func projection_ready(holder: Control, viewport: SubViewport, camera: Camera3D) -> bool:
+    return is_instance_valid(holder) and is_instance_valid(viewport) and is_instance_valid(camera) and \
+        holder.is_inside_tree() and camera.is_inside_tree() and \
+        valid_logical_extent(holder.size) and viewport.size.x>=2 and viewport.size.y>=2 and \
+        camera.get_viewport()==viewport and viewport.get_camera_3d()==camera
+
 static func physical_extent(holder: Control) -> Vector2:
+    if not is_instance_valid(holder) or not holder.is_inside_tree() or not valid_logical_extent(holder.size):
+        return Vector2.ZERO
     # Godot 4.3's documented local->viewport->screen transform chain.
     # CanvasItem.get_screen_transform() alone has different behavior for
     # embedded windows, which can omit the content scale. Translation is
@@ -57,17 +70,17 @@ func sync(holder: SubViewportContainer, viewport: SubViewport) -> void:
     # Resize only if layout actually changed; the common per-frame path
     # does not trigger Control's size/position setters or reallocate a GPU
     # texture while the window is minimized or awaiting its first layout.
-    if holder.size.x<=0.0 or holder.size.y<=0.0:
+    if not is_instance_valid(holder) or not is_instance_valid(viewport) or not holder.position.is_finite():
+        return
+    var extent: Vector2 = physical_extent(holder)
+    # A transient invalid screen transform (e.g. during surface recreation)
+    # must not replace a valid render target or move its display rectangle.
+    if not valid_logical_extent(extent):
         return
     if surface.position!=holder.position:
         surface.position = holder.position
     if surface.size!=holder.size:
         surface.size = holder.size
-    var extent: Vector2 = physical_extent(holder)
-    # A transient invalid screen transform (e.g. during surface recreation)
-    # must not replace a valid render target with the 2x2 fallback.
-    if not extent.is_finite() or extent.x<=0.0 or extent.y<=0.0:
-        return
     var wanted: Vector2i = fit_pixels(extent)
     if viewport.size!=wanted:
         viewport.size = wanted
