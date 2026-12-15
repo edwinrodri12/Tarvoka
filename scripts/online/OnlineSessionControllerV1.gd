@@ -158,6 +158,14 @@ func can_order() -> bool:
 
 # Workshop operations share the existing verified transport and one in-flight
 # request. Offline documents contain no account or session data.
+func workshop_search_context() -> Dictionary:
+    return _workshop.search_context() if has_session() else {}
+
+func search_workshop(query: String,width: int,more: bool=false) -> bool:
+    if not has_session() or busy(): return false
+    var request: Dictionary=_workshop.request_search(query,width,more)
+    return not request.is_empty() and _api.send("workshop_search",request)
+
 func workshop_items(kind: String) -> Array:
     return _workshop.items(kind) if has_session() else []
 
@@ -437,6 +445,8 @@ func _completed(operation: String, context: Dictionary, result: Dictionary) -> v
                         reply={"ok":false,"code":"room_journal_blocked"}
                     else:
                         _room_mutation={}
+            "workshop_search":
+                valid=_workshop.accept_search(context,result)
             "workshop_catalogue","workshop_own":
                 valid=_workshop.accept_page("catalogue" if operation=="workshop_catalogue" else "own",context,result)
             "workshop_submit","workshop_status","workshop_withdraw":
