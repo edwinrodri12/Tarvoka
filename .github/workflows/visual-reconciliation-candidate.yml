@@ -24,9 +24,12 @@ jobs:
           set -euo pipefail
           mkdir -p build/qa/visual-reconciliation
           GODOT=/tmp/Godot_v4.3-stable_linux.x86_64
-          "$GODOT" --headless --path . --editor --import 2>&1 | tee build/qa/visual-reconciliation/import.log
-          xvfb-run -a "$GODOT" --path . --rendering-method gl_compatibility --script res://tests/test_studio_model_inventory.gd 2>&1 | tee build/qa/visual-reconciliation/inventory.log
+          git rev-parse HEAD > build/qa/visual-reconciliation/checkout.txt
+          timeout 300s "$GODOT" --headless --path . --editor --import --quit 2>&1 | tee build/qa/visual-reconciliation/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' build/qa/visual-reconciliation/import.log; then exit 1; fi
+          timeout 240s xvfb-run -a -s '-screen 0 1280x800x24' env LIBGL_ALWAYS_SOFTWARE=1 "$GODOT" --path . --rendering-method gl_compatibility --audio-driver Dummy --script res://tests/test_studio_model_inventory.gd 2>&1 | tee build/qa/visual-reconciliation/inventory.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|FAIL' build/qa/visual-reconciliation/inventory.log; then exit 1; fi
+          grep -F 'PASS Studio inventory:' build/qa/visual-reconciliation/inventory.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -1990,6 +1990,49 @@ static func build(faction:int=-1,detail:int=8,compact:bool=false)->Node3D:
         _compact_inspection(root)
     return root
 
+# Tactical-only opt-in. Keep the authored inspection factory and all
+# damage/effect nodes unchanged. Only five immutable opaque glass parts
+# sharing one model-local material are eligible.
+static func compact_tactical_glazing(root:Node3D)->bool:
+    if not is_instance_valid(root) or not root.has_meta("m03_art_revision") or int(root.get_meta("m03_lod",0)) not in [6,8]:
+        return false
+    if root.get_meta("m03_tactical_glazing_batched",false)==true:
+        return root.has_node("Buque/LoteEstatico_0")
+    var ship:=root.get_node_or_null("Buque") as Node3D
+    if ship==null or ship.has_node("LoteEstatico_0"):
+        return false
+    var labels:Array[String]=["Ventana_-1","Ventana_0","Ventana_1","CristalLateral_-1","CristalLateral_1"]
+    var material:StandardMaterial3D=null
+    # Reject any unexpected prefix match; preflight before freeing nodes.
+    var matches:int=0
+    for child in ship.get_children():
+        if str(child.name).begins_with("Ventana_") or str(child.name).begins_with("CristalLateral_"):
+            if str(child.name) not in labels:
+                return false
+            matches+=1
+    if matches!=labels.size():
+        return false
+    for label in labels:
+        var part:=ship.get_node_or_null(label) as MeshInstance3D
+        if part==null or not part.visible or part.cast_shadow!=GeometryInstance3D.SHADOW_CASTING_SETTING_ON:
+            return false
+        var eligible:=_batch_material(part)
+        if eligible==null or (material!=null and eligible!=material):
+            return false
+        material=eligible
+    var excluded:Array[String]=[]
+    var prefixes:Array[String]=["Ventana_","CristalLateral_"]
+    var result:Vector2i=_compact_group(ship,excluded,prefixes)
+    if result!=Vector2i(5,1):
+        return false
+    root.set_meta("m03_tactical_glazing_batched",true)
+    return true
+
+static func build_tactical(faction:int=-1,detail:int=8)->Node3D:
+    var root:Node3D=build(faction,detail,false)
+    compact_tactical_glazing(root)
+    return root
+
 static func pose(root:Node3D,action:String,phase:float)->bool:
     if not is_instance_valid(root) or not root.has_meta("m03_art_revision") or not is_finite(phase) or action not in ["idle","move","attack"] or int(root.get_meta("m03_damage",0))==4:
         return false
