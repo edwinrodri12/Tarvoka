@@ -3,6 +3,7 @@ extends VBoxContainer
 # A disposable copy of the actual board. The session, orders and camera
 # never reference the live battle. No save path is opened by the lesson.
 const Board = preload("res://scripts/ui/TouchBoard.gd")
+const BRIDGES := 2
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 
 var board: Board
@@ -49,6 +50,7 @@ func start(parent: Control, low_power: bool) -> void:
     board.clip_contents = true
     board.custom_minimum_size.y = 384
     parent.add_child(board)
+    board.new_game(BRIDGES)
     board.set_battery_saver(low_power)
     board.gui_input.connect(_on_input)
     board.tactical_action_committed.connect(_on_commit)
@@ -77,14 +79,14 @@ func _refresh() -> void:
     cancel.disabled = completed or board.selected_id.is_empty()
     if completed:
         heading.text = "MOVIMIENTO COMPLETADO"
-        instruction.text = "La unidad ha llegado a destino. En batalla aún podrá atacar si tiene un objetivo a su alcance. Puedes repetir la práctica o volver al menú."
+        instruction.text = "La unidad ha llegado a destino. Puedes repetir la práctica con la otra unidad o volver al menú."
     elif not board.pending_order.is_empty():
         var cell: Vector2i = board.pending_order["cell"]
         heading.text = "03   CONFIRMA LA ORDEN"
         instruction.text = "Destino de %s · columna %d, fila %d. Toca de nuevo la casilla o confirma aquí. Cancelar permite elegir otro destino sin gastar movimiento." % [board.selected_id,cell.x+1,cell.y+1]
     elif not board.selected_id.is_empty():
         heading.text = "02   ELIGE UN DESTINO"
-        instruction.text = "Toca una casilla azul para preparar el movimiento de %s. Puedes cambiar de destino antes de confirmar." % board.selected_id
+        instruction.text = "Elige una casilla azul para mover a %s. El número indica el coste de llegar allí. El río solo se cruza por los puentes." % board.selected_id
     else:
         heading.text = "01   SELECCIONA UNA UNIDAD"
         instruction.text = "Toca uno de los círculos azules, A o B. Las casillas resaltadas indican hasta dónde puede llegar. Desliza para mover la cámara y pellizca para ajustar el zoom."
@@ -104,6 +106,6 @@ func _cancel() -> void:
 
 func _reset() -> void:
     if is_instance_valid(board):
-        board.new_game()
+        board.new_game(BRIDGES)
         completed = false
         _refresh()

@@ -44,6 +44,10 @@ func _run() -> void:
     _check(board.selected_id.is_empty(),"toque interrumpido")
     await _touch(board,Vector2i(1,2))
     _check(board.selected_id=="A" and drill.heading.text.begins_with("02"),"selección")
+    await _touch(board,Vector2i(4,3))
+    _check(board.pending_order.is_empty() and board.state==before,"río fuera de alcance")
+    if board.selected_id.is_empty():
+        await _touch(board,Vector2i(1,2))
     await _touch(board,Vector2i(2,2))
     _check(not drill.confirm.disabled and not drill.cancel.disabled and drill.heading.text.begins_with("03"),"previsualización")
     drill.cancel.pressed.emit()
