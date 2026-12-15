@@ -134,6 +134,11 @@ jobs:
           curl -fL --retry 3 https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar -o bundletool.jar
           printf '%s\n' 'a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29  bundletool.jar' | sha256sum --check
           cd "$GITHUB_WORKSPACE"
+          test "$(git hash-object tools/qa/test_arm64_safe_ui_real_inputs.py)" = 78e465ad056c303af4301fdd26098e8bcb73fade
+          PYTHONPATH=tools:tools/qa python3 tools/qa/test_arm64_safe_ui_real_inputs.py "$W/native.zip" --adapter game/tools/android/TarvokaSafeInsets.java | tee "$E/real-inputs.json"
+          PYTHONPATH=tools:tools/qa python3 -O tools/qa/test_arm64_safe_ui_real_inputs.py "$W/native.zip" --adapter game/tools/android/TarvokaSafeInsets.java > "$E/real-inputs-optimized.json"
+          cmp "$E/real-inputs.json" "$E/real-inputs-optimized.json"
+          printf '%s  %s\n' 78c58175a6b47db174c4c7dd10f59ecb9d63e7be8a698a621364cbe97a90a652 "$E/real-inputs.json" | sha256sum -c -
           python release-tools/tools/qa/prepare_godot43_api36_release_template.py "$W/official-android-source.zip" "$W/native" "$W/experimental-source.zip" --release-godot-sha256 "$(python -c 'import json,sys;print(json.load(open(sys.argv[1]))["godot_sha256"])' "$E/native-pin.json")" | tee "$E/template-preparation.json"
           echo "ENGINE=$ENGINE" >> "$GITHUB_ENV"
       - name: Install API36 SDK and pinned NDK
