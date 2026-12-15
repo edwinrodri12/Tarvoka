@@ -16,12 +16,12 @@ class QueueTests(unittest.TestCase):
         self.store=MagicMock()
         self.ranked=RankedService(self.store,'qa-v1',{'plain':S,'other':'{}'})
         self.api=MatchService(self.store,MagicMock(),lambda token:A if token=='valid' else None,'qa-v1',ranked=self.ranked)
-        self.store.ranked_queue_context.return_value={'ok':True,'season':'pilot','digests':[D],'ticket':T}
+        self.store.ranked_queue_context.return_value={'ok':True,'season':'pilot','digests':[D],'ticket':T,'can_enqueue':False}
         self.store.enqueue_ranked.return_value={'ok':True,'ticket':T}
 
     def test_options_never_disclose_digests(self):
         status,body=self.api.handle('GET','/v1/ranked/queue','Bearer valid')
-        self.assertEqual((status,body),(200,{'ok':True,'season':'pilot','templates':['plain'],'turn_seconds':172800,'ticket':T}))
+        self.assertEqual((status,body),(200,{'ok':True,'season':'pilot','templates':['plain'],'turn_seconds':172800,'ticket':T,'can_enqueue':False}))
         self.assertEqual(self.api.handle('GET','/v1/ranked/queue','Bearer bad')[0],401)
         self.store.ranked_queue_context.return_value['ticket']=dict(T,actor=A)
         self.assertFalse(self.ranked.queue_context(A)['ok'])
