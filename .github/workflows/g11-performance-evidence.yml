@@ -1,0 +1,91 @@
+name: G11 performance evidence QA
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/g11-performance-evidence.yml'
+      - 'scripts/ui/G11AndroidPerfLab.gd'
+      - 'scripts/ui/G11PerfSamples.gd'
+      - 'tests/test_g11_perf_*.gd'
+      - 'tools/audit_android_studio_boundary.py'
+      - 'tools/test_audit_android_studio_boundary.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  samples-and-gl:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ["4.3", "4.8"]
+    env:
+      ENGINE_VERSION: ${{ matrix.version }}
+      LIBGL_ALWAYS_SOFTWARE: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify production resource exclusion
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fq 'scenes/G11AndroidStressLab.tscn,scripts/ui/G11AndroidPerfLab.gd,scripts/ui/G11PerfSamples.gd,' export_presets.cfg
+          (cd tools && python3 -m unittest -v test_audit_android_studio_boundary)
+      - name: Obtain exact official engine
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/evidence" "$RUNNER_TEMP/godot"
+          git rev-parse HEAD > "$RUNNER_TEMP/evidence/source-sha.txt"
+          cd "$RUNNER_TEMP/godot"
+          archive="Godot_v$ENGINE_VERSION-stable_linux.x86_64.zip"
+          case "$ENGINE_VERSION" in
+            4.3) digest=7de56444b130b10af84d19c7e0cf63cf9e9937ee4ba94364c3b7dd114253ca21 ;;
+            4.8) digest=df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893 ;;
+            *) exit 1 ;;
+          esac
+          curl -fL --retry 2 --max-time 240 "https://github.com/godotengine/godot-builds/releases/download/$ENGINE_VERSION-stable/$archive" -o "$archive"
+          printf '%s  %s\n' "$digest" "$archive" | sha256sum -c -
+          unzip -q "$archive"
+          chmod +x "Godot_v$ENGINE_VERSION-stable_linux.x86_64"
+          "./Godot_v$ENGINE_VERSION-stable_linux.x86_64" --headless --version | tee "$RUNNER_TEMP/evidence/engine.txt"
+
+      - name: Import actual candidate and run monotonic sample fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          engine="$RUNNER_TEMP/godot/Godot_v$ENGINE_VERSION-stable_linux.x86_64"
+          E="$RUNNER_TEMP/evidence"
+          export XDG_DATA_HOME="$RUNNER_TEMP/import-profile"
+          timeout 120s "$engine" --headless --path . --script res://tools/export_unit_atlas.gd 2>&1 | tee "$E/atlas.log"
+          timeout 120s "$engine" --headless --path . --script res://tools/bake_sfx_bank.gd 2>&1 | tee "$E/sfx.log"
+          timeout 360s "$engine" --headless --editor --path . --import --quit 2>&1 | tee "$E/import.log"
+          timeout 30s "$engine" --headless --path . --script res://tests/test_g11_perf_samples.gd 2>&1 | tee "$E/samples.log"
+          grep -Fxq 'PASS G11 monotonic samples: warmup, mean, P95/P99, stall, bounds, reset and interruption' "$E/samples.log"
+          if grep -Ei 'SCRIPT ERROR:|^ERROR:|Parse Error:|Assertion failed' "$E"/{atlas,sfx,import,samples}.log; then exit 1; fi
+
+      - name: Verify rendered G11 scene, not mobile hardware performance
+        shell: bash
+        run: |
+          set -euo pipefail
+          engine="$RUNNER_TEMP/godot/Godot_v$ENGINE_VERSION-stable_linux.x86_64"
+          E="$RUNNER_TEMP/evidence"
+          if ! command -v xvfb-run >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends xvfb xauth
+          fi
+          xvfb-run -a python3 tools/run_isolated_godot_qa.py --godot "$engine" --renderer gl_compatibility --timeout 180 \
+            --require-receipt tests/test_g11_perf_lab_capture.gd 'PASS G11 GL capture: completed LOD, raw samples, pause/focus invalidation and preserved report' \
+            tests/test_g11_perf_lab_capture.gd 2>&1 | tee "$E/gl-scene.log"
+          if grep -Ei 'SCRIPT ERROR:|^ERROR:|Parse Error:|Assertion failed|ObjectDB instances leaked|resources still in use' "$E/gl-scene.log"; then exit 1; fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g11-perf-evidence-${{ matrix.version }}
+          path: ${{ runner.temp }}/evidence
+          if-no-files-found: warn
+          retention-days: 14
