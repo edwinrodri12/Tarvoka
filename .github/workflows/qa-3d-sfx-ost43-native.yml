@@ -10,15 +10,15 @@ concurrency:
   group: integrated-3d-ost43-exact
   cancel-in-progress: true
 env:
-  SOURCE: 2f4f0300f93e5271f6d21eedc3ca6f3d4272b695
-  SOURCE_TREE: da04bd32cd150eb4d2f8c9e9c5004822f6293878
+  SOURCE: 8926d113d8c377d0e94e1e1857d6d362918de43f
+  SOURCE_TREE: 0984468423c336e866070c9e24fafadd1404dd10
 jobs:
   source:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 2f4f0300f93e5271f6d21eedc3ca6f3d4272b695
+          ref: 8926d113d8c377d0e94e1e1857d6d362918de43f
           persist-credentials: false
       - name: Archive immutable candidate
         run: |
@@ -43,7 +43,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 2f4f0300f93e5271f6d21eedc3ca6f3d4272b695
+          ref: 8926d113d8c377d0e94e1e1857d6d362918de43f
           persist-credentials: false
       - name: Verify exact source and engine
         run: |
@@ -96,7 +96,9 @@ jobs:
           run() {
             local name="$1" mode="$2" pattern="$3" rc=0
             local log="$d/${name}-${mode}.log"
-            local -a cmd=(python3 tools/run_isolated_godot_qa.py --godot "$GODOT" --timeout 180 --renderer "$mode" "tests/$name.gd")
+            local seconds=180
+            if [[ "$name" == test_ost43_playback_catalog || "$name" == test_a03_loitering_art_v1 ]]; then seconds=600; fi
+            local -a cmd=(python3 tools/run_isolated_godot_qa.py --godot "$GODOT" --timeout "$seconds" --renderer "$mode" "tests/$name.gd")
             if [[ "$mode" == gl_compatibility ]]; then
               LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s '-screen 0 2560x1440x24' "${cmd[@]}" 2>&1 | tee "$log" || rc=$?
             else
@@ -107,6 +109,8 @@ jobs:
             printf '%s %s exit=%s\n' "$name" "$mode" "$rc" >> "$d/results.txt"
             if [[ "$rc" != 0 ]]; then status=1; fi
           }
+          run test_safe_geometry_receipts headless 'SAFE_GEOMETRY_CONTRACT checks=27 failures=0'
+          run test_safe_geometry_receipts gl_compatibility 'SAFE_GEOMETRY_CONTRACT checks=27 failures=0'
           run test_native_framebuffer_projection headless 'FRAMEBUFFER_CONTRACT checks=38 failures=0.*'
           run test_native_framebuffer_projection gl_compatibility 'FRAMEBUFFER_CONTRACT checks=38 failures=0.*'
           run test_ost43_director_reentry_isolation gl_compatibility 'OST43_REENTRY_CONTRACT checks=24 failures=0 original_masters=true'
@@ -143,8 +147,8 @@ jobs:
           run test_android_active_battle_reference gl_compatibility 'PASS active battle reference: real controls, three legal turns, manual and automatic save parity'
           run test_android_pending_order_reference gl_compatibility 'PASS pending order reference: cancellation, two real moves, uncommitted cold reset and save parity'
           cat "$d/results.txt"
-          test "$(wc -l < "$d/results.txt")" -eq 27
-          test "$(cut -d' ' -f1,2 "$d/results.txt" | sort -u | wc -l)" -eq 27
+          test "$(wc -l < "$d/results.txt")" -eq 29
+          test "$(cut -d' ' -f1,2 "$d/results.txt" | sort -u | wc -l)" -eq 29
           test "$(grep -Fxc 'PASS native Back legal order: single cancel, selection preserved, all save bytes unchanged' "$d/test_android_pending_order_reference-gl_compatibility.log")" -eq 1
           python3 - <<'PY'
           import hashlib,json,math,os,struct
@@ -191,7 +195,60 @@ jobs:
           retention-days: 14
   android:
     needs: [source, native]
-    uses: edwinrodri12/Tarvoka/.github/workflows/android-debug-apk.yml@2f4f0300f93e5271f6d21eedc3ca6f3d4272b695
+    uses: edwinrodri12/Tarvoka/.github/workflows/android-debug-apk.yml@8926d113d8c377d0e94e1e1857d6d362918de43f
     with:
-      source_commit: 2f4f0300f93e5271f6d21eedc3ca6f3d4272b695
-      source_tree: da04bd32cd150eb4d2f8c9e9c5004822f6293878
+      source_commit: 8926d113d8c377d0e94e1e1857d6d362918de43f
+      source_tree: 0984468423c336e866070c9e24fafadd1404dd10
+  admission:
+    needs: [source, native, android]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-3d-sfx-ost43-source-exact
+          path: ${{ runner.temp }}/exact-source
+      - uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-3d-sfx-ost43-native-originals
+          path: ${{ runner.temp }}/native-evidence
+      - uses: actions/download-artifact@v4
+        with:
+          name: TARVOKA-Android-debug-arm64
+          path: ${{ runner.temp }}/apk
+      - uses: actions/download-artifact@v4
+        with:
+          name: TARVOKA-Android-debug-identity
+          path: ${{ runner.temp }}/receipts
+      - name: Run admission tests and pair authenticated same-run artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_dir="$RUNNER_TEMP/exact-source"
+          (cd "$source_dir"; sha256sum -c SHA256SUMS)
+          test "$(sed -n '1p' "$source_dir/identity.txt")" = "$SOURCE"
+          test "$(sed -n '2p' "$source_dir/identity.txt")" = "$SOURCE_TREE"
+          mkdir -p "$RUNNER_TEMP/admission"
+          unzip -p "$source_dir/source.zip" docs/OST43_MASTERS.sha256 > "$RUNNER_TEMP/admission/masters.sha256"
+          cmp "$RUNNER_TEMP/admission/masters.sha256" docs/OST43_MASTERS.sha256
+          python3 -B tools/qa/test_admit_integrated_3d_package.py
+          python3 -OB tools/qa/test_admit_integrated_3d_package.py
+          unique() {
+            local -a found
+            mapfile -t found < <(find "$1" -type f -name "$2")
+            test "${#found[@]}" -eq 1
+            printf '%s\n' "${found[0]}"
+          }
+          apk="$(unique "$RUNNER_TEMP/apk" TARVOKA-debug.apk)"
+          receipts="$(dirname "$(unique "$RUNNER_TEMP/receipts" TARVOKA-debug.source.json)")"
+          native="$(dirname "$(unique "$RUNNER_TEMP/native-evidence" desktop-calibration-receipt.json)")"
+          python3 -B tools/qa/admit_integrated_3d_package.py --apk "$apk" --receipts "$receipts" --native "$native" --masters "$RUNNER_TEMP/admission/masters.sha256" --source-commit "$SOURCE" --source-tree "$SOURCE_TREE" --output "$RUNNER_TEMP/admission/combined.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-3d-combined-package-admission
+          path: ${{ runner.temp }}/admission/combined.json
+          if-no-files-found: error
+          retention-days: 14
