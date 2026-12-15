@@ -1,6 +1,9 @@
 name: TARVOKA Android debug APK
 
 on:
+  push:
+    branches: ['build/android-playtest-20261215']
+    paths: ['.github/workflows/android-debug-apk.yml']
   pull_request:
     paths:
       - "export_presets.cfg"
@@ -33,6 +36,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 2
+
+      - name: Verify exact playtest game source
+        if: github.ref == 'refs/heads/build/android-playtest-20261215'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "b24c4c41435103534de470ebf3cb578387591f3c"
+          test "$(git diff --name-only HEAD^ HEAD)" = ".github/workflows/android-debug-apk.yml"
 
       - name: Verify public Android identity parser fixtures
         run: python3 tools/test_verify_android_debug_identity.py
