@@ -469,6 +469,15 @@ func _launch_selected() -> void:
     # Previewing mission intel must never create, load into, or overwrite the board.
     _mission_briefing.open_for(selected_chapter)
 
+# Do not deploy or skip the briefing when Android navigates back.
+func request_system_back() -> void:
+    if not is_visible_in_tree():
+        return
+    if is_instance_valid(_mission_briefing) and _mission_briefing.visible:
+        _briefing_to_chapters()
+    else:
+        back_requested.emit()
+
 func _briefing_to_chapters() -> void:
     _mission_briefing.hide()
 

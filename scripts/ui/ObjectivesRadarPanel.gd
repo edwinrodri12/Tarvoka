@@ -1,6 +1,10 @@
 extends PanelContainer
 class_name TarvokaObjectivesRadarPanel
 
+const SafeOverlay = preload("res://scripts/ui/OverlaySafeLayout.gd")
+var _safe_overlay_viewport := Rect2()
+var _safe_overlay_key: Array = []
+
 signal close_requested
 signal locate_site_requested(cell: Vector2i, category: String)
 signal locate_unit_requested(unit_id: String)
@@ -105,8 +109,28 @@ func _ready() -> void:
     _layout_drawer()
     hide()
 
+func apply_safe_viewport_rect(safe: Rect2) -> bool:
+    var local: Rect2=SafeOverlay.parent_rect(self,safe)
+    if not local.has_area():
+        return false
+    var key: Array=[safe,local,(get_parent() as Control).size]
+    if key==_safe_overlay_key:
+        return true
+    _safe_overlay_viewport=safe
+    _safe_overlay_key=key
+    _layout_drawer()
+    return true
+
+func clear_safe_viewport_rect() -> void:
+    if not _safe_overlay_viewport.has_area():
+        return
+    _safe_overlay_viewport=Rect2()
+    _safe_overlay_key.clear()
+    _layout_drawer()
+
 func _layout_drawer() -> void:
-    reflow_for_size(get_viewport_rect().size)
+    var safe: Rect2=SafeOverlay.parent_rect(self,_safe_overlay_viewport)
+    reflow_for_size(safe.size if safe.has_area() else get_viewport_rect().size)
 
 func reflow_for_size(extent: Vector2) -> void:
     var portrait: bool = extent.y > extent.x*1.08
@@ -133,6 +157,7 @@ func reflow_for_size(extent: Vector2) -> void:
         mission_label.add_theme_font_size_override("font_size",17 if radar_compact else 21)
     if is_instance_valid(mission_caption):
         mission_caption.add_theme_font_size_override("font_size",12 if radar_compact else 14)
+    SafeOverlay.remap_legacy_anchors(self,SafeOverlay.parent_rect(self,_safe_overlay_viewport))
 
 func _label(content: String, size: int = 15, color: Color = Color("#D8E5ED")) -> Label:
     var item := Label.new()

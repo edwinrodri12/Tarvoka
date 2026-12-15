@@ -372,6 +372,16 @@ func _check_dialog_visibility(scene:Control,menu:Control)->void:
     assert(not menu.production_confirm_dialog.visible and menu._production_quote.is_empty())
     menu.production_confirm_dialog.confirmed.emit()
     assert(signals.is_empty() and board.state==baseline and is_same(board.state,state_ref))
+    # Native Back must cancel this live single-use quote without closing
+    # the command center or consuming a purchase authorization.
+    menu._request_production("line")
+    assert(menu.production_confirm_dialog.visible and not menu._production_quote.is_empty())
+    scene._route_system_back()
+    assert(menu.visible and not menu.production_confirm_dialog.visible and menu._production_quote.is_empty())
+    menu.production_confirm_dialog.confirmed.emit()
+    await process_frame
+    assert(signals.is_empty() and board.state==baseline and is_same(board.state,state_ref))
+    print("PASS system Back cancels actual production quote only; stale confirmation denied")
     menu.purchase_requested.disconnect(listener)
     menu.close_requested.emit()
     board.state=original

@@ -1,6 +1,8 @@
 extends PanelContainer
 class_name TarvokaFactionSelection
 
+const SafeMenuExtent = preload("res://scripts/ui/MenuSafeLayout.gd")
+
 signal back_requested
 signal confirmed(values: Dictionary)
 
@@ -432,7 +434,7 @@ func _confirm() -> void:
         confirmed.emit(selected.duplicate(true))
 
 func _reflow() -> void:
-    reflow_for_size(get_viewport_rect().size)
+    reflow_for_size(SafeMenuExtent.extent(self))
 
 func reflow_for_size(viewport: Vector2) -> void:
     if content_rail == null:
