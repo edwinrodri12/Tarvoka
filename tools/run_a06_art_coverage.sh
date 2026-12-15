@@ -15,6 +15,7 @@ mkdir -p "$out"
 # Never validate stale captures from another execution.
 rm -f "$out"/{faction_*,orbit_*,macro_*,lod_*,a06_*,bastion_*}.png "$out/receipt.json" "$out/audit.json"
 python3 -m unittest discover -s tools -p test_review_a06_art_coverage.py -v
+node tools/test_a06_mechanical_contract.cjs --self-test | tee "$out/mechanical.json"
 timeout 600s "$godot" --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
 if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' "$out/import.log"; then exit 1; fi
 timeout 600s "$godot" --rendering-method gl_compatibility --audio-driver Dummy --path . --script res://tests/test_a06_art_coverage.gd 2>&1 | tee "$out/native.log"

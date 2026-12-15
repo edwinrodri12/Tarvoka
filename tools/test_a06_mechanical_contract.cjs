@@ -178,5 +178,33 @@ function audit(source){
  const premium={main_stage_overlap:mainOverlap,nose_stage_overlap:noseOverlap,main_mount_seating:mainSeat,nose_mount_seating:noseSeat,hub_overlap:hubOverlap,axle_overlap:axleOverlap,rotor_cap_overlap:capOverlap,added_triangles_estimate:added,hero_triangles_estimate:priorEstimate+added};
  return {premium,topology,hero_hatch_panels:4,radome_triangles:radome.length,radome_aft_seating:aftSeat,hero_hardware:heroHardware.length,ramp_samples:10001,min_clearance:min,peak_clearance:peak,engine_lip_depth:L[2][0]-L[4][0],rotor_clearance:rotorClearance};
 }
-if(require.main===module){const fs=require('node:fs');const path=require('node:path');console.log(JSON.stringify(audit(fs.readFileSync(path.resolve(__dirname,'../scripts/ui/A06TransportHelicopterV1.gd'),'utf8')),null,2));}
-module.exports={audit};
+function selfTest(source){
+ const cases=[
+ ["sleeve gap","0.443,0.43),trim,8","0.70,0.43),trim,8"],
+ ["floating cap","Vector3(0,0.049,0),steel,8","Vector3(0,0.20,0),steel,8"],
+ ["short axle","0.046,0.264","0.046,0.12"],
+ ["loose retainer","Vector3(0,0.040,-0.30),trim","Vector3(0,0.20,-0.30),trim"],
+ ["missing retainer",'"GripRetainer"','"MissingRetainer"'],
+ ["wrong sleeve material","0.443,0.43),trim,8","0.443,0.43),steel,8"],
+ ["detached coaxial gear","s*0.76,0.443,0.43),trim,8","s*1.20,0.443,0.43),trim,8"]
+ ];
+ const results=[];
+ for(const [label,before,after] of cases){
+  let modified=source.replace(before,after);
+  if(label==="detached coaxial gear")modified=modified.replace("s*0.76,0.30,0.43),steel,8","s*1.20,0.30,0.43),steel,8");
+  if(modified===source)throw Error("Stale mutation: "+label);
+  let rejected="";
+  try{audit(modified)}catch(error){rejected=String(error.message);}
+  if(!rejected)throw Error("Invalid prototype accepted: "+label);
+  results.push({label,rejected});
+ }
+ return results;
+}
+if(require.main===module){
+ const fs=require('node:fs'),path=require('node:path');
+ const source=fs.readFileSync(path.resolve(__dirname,'../scripts/ui/A06TransportHelicopterV1.gd'),'utf8');
+ const proof=audit(source);
+ if(process.argv.includes('--self-test'))proof.rejected_mutations=selfTest(source);
+ console.log(JSON.stringify(proof,null,2));
+}
+module.exports={audit,selfTest};
