@@ -41,11 +41,12 @@ jobs:
       - name: Require exact OST43 masters before packaging
         run: |
           set -euo pipefail
-          if ! command -v ffprobe >/dev/null; then
+          if ! command -v ffprobe >/dev/null || ! command -v ffmpeg >/dev/null; then
             sudo apt-get update -qq
             sudo apt-get install -y ffmpeg
           fi
           python3 tools/music/verify_ost43.py . --receipt build/ost43-masters.json
+          python3 tools/music/audit_ost43_loudness.py . --receipt build/ost43-loudness.json
 
       - name: Verify public Android identity parser fixtures
         run: python3 tools/test_verify_android_debug_identity.py
