@@ -18,10 +18,10 @@ class JointRunner(unittest.TestCase):
         subprocess.run(["bash", "-n", str(RUNNER)], check=True)
         code = SOURCE.split("<<'PY' | tee \"$out/sfx-reference.log\"\n", 1)[1].split("\nPY\n", 1)[0]
         compile(code, "embedded_pcm_gate", "exec")
-        suites = re.findall(r"^run_suite (\w+) (?:display|headless) ", SOURCE, re.M)
-        self.assertEqual(len(suites), 18)
-        self.assertEqual(len(set(suites)), 18)
-        for suite in ("test_sfx_ost43_joint_reentry", "test_sfx_a03_native", "test_sfx_isolated_core", "test_m08_studio_controls_v1"):
+        suites = re.findall(r"^ *run_suite (\w+) (?:display|headless) ", SOURCE, re.M)
+        self.assertEqual(len(suites), 19)
+        self.assertEqual(len(set(suites)), 19)
+        for suite in ("test_sfx_ost43_joint_reentry", "test_sfx_a03_native", "test_sfx_isolated_core", "test_m08_studio_controls_v1", "test_ost43_director_reentry_isolation"):
             self.assertIn(suite, suites)
 
     def test_prelaunch_profile_admission(self):
@@ -78,6 +78,15 @@ class JointRunner(unittest.TestCase):
                         self.assertEqual(after, {p.name: (False, p.read_bytes()) for p in masters.iterdir()})
                     else:
                         self.assertEqual(after, before, "composed mode must never overwrite its assets")
+
+    def test_composed_original_marker_contract(self):
+        line = next(line for line in SOURCE.splitlines()
+                    if line.lstrip().startswith("run_suite test_ost43_director_reentry_isolation "))
+        import shlex
+        marker = shlex.split(line)[3]
+        self.assertIsNotNone(re.fullmatch(marker, "OST43_REENTRY_CONTRACT checks=24 failures=0 original_masters=true"))
+        self.assertIsNone(re.fullmatch(marker, "OST43_REENTRY_CONTRACT checks=24 failures=0 original_masters=false"))
+        self.assertIsNone(re.fullmatch(marker, "OST43_REENTRY_CONTRACT checks=24 failures=1 original_masters=true"))
 
     def test_invalid_invocations(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -153,9 +162,9 @@ class JointRunner(unittest.TestCase):
     def test_batch_retains_late_diagnostics(self):
         import shlex
         calls = [shlex.split(line)[1:] for line in SOURCE.splitlines()
-                 if line.startswith("run_suite test_")]
+                 if line.lstrip().startswith("run_suite test_")]
         names = [call[0] for call in calls]
-        self.assertEqual(len(names), 18)
+        self.assertEqual(len(names), 19)
         batch = SOURCE.split("run_suite() {", 1)[1]
         batch = "run_suite() {" + batch
         for contaminated in (False, True):
@@ -187,7 +196,7 @@ class JointRunner(unittest.TestCase):
                 profile = 'n=0\nnew_profile() { n=$((n+1)); return 0; }'
                 if contaminated:
                     profile = 'n=0\nnew_profile() { n=$((n+1)); [[ $n != 6 ]]; }'
-                command = ('set -euo pipefail\nout="$1"\nengine=unused\nproject=unused\ncomplete=0\n'
+                command = ('set -euo pipefail\nout="$1"\nengine=unused\nproject=unused\ncomplete=0\nmode=composed\nexpected_suites=19\n'
                            + STRICT_LOG + "\n" + profile + "\n" + "\n".join(fake) + "\n" + batch)
                 run = subprocess.run(["bash", "-c", command, "fixture", str(out)], capture_output=True, text=True)
                 self.assertEqual(run.returncode, int(contaminated), run.stderr)

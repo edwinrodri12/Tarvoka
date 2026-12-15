@@ -6,9 +6,12 @@
 set -euo pipefail
 pin=d0d256fe7f9e552c3fdb3f261129eb062622dba1
 mode=focused
+expected_suites=18
+unset TARVOKA_QA_ORIGINAL_OST
 if [[ $# == 4 && ${4} == --composed ]]; then
   mode=composed
-  pin=488f6fb0bb226d00225d5eae1a46dc7815b68595
+  expected_suites=19
+  pin=0c9d1a1b37f9055e43989f9fe7cb95b588abacf9
 elif [[ $# != 3 ]]; then
   echo 'Usage: run_sfx_ost43_joint_qa.sh GODOT MASTER_DIR NEW_EVIDENCE_DIR [--composed]' >&2
   exit 2
@@ -190,7 +193,18 @@ run_suite test_sfx_native_wrecks display '^SFX native wrecks: failures=0$'
 run_suite test_sfx_m08_preview display '^M08 preview SFX: checks=[0-9]+ failures=0$' 'M08 unavailable preview: 9 checks, zero failures'
 run_suite test_m08_studio_controls_v1 display '^PASS M08 studio controls: selectors, touch targets, replacement, sink, impact, detach$'
 run_suite test_sfx_m08_native_hit_wreck display '^M08 native hit/wreck: checks=[0-9]+ failures=0$'
-[[ $(wc -l < "$out/attempted_suites.txt") == 18 && $(sort -u "$out/attempted_suites.txt" | wc -l) == 18 ]]
+if [[ "$mode" == composed ]]; then
+  export TARVOKA_QA_ORIGINAL_OST=1
+  run_suite test_ost43_director_reentry_isolation display '^OST43_REENTRY_CONTRACT checks=[0-9]+ failures=0 original_masters=true
+[[ $(wc -l < "$out/suite_results.tsv") == "$expected_suites" ]]
+if ! cmp -s "$out/attempted_suites.txt" "$out/completed_suites.txt"; then
+  echo 'One or more independent suites failed; inspect suite_results.tsv and retained logs.' >&2
+  exit 1
+fi
+complete=1
+
+fi
+[[ $(wc -l < "$out/attempted_suites.txt") == "$expected_suites" && $(sort -u "$out/attempted_suites.txt" | wc -l) == "$expected_suites" ]]
 [[ $(wc -l < "$out/suite_results.tsv") == 18 ]]
 if ! cmp -s "$out/attempted_suites.txt" "$out/completed_suites.txt"; then
   echo 'One or more independent suites failed; inspect suite_results.tsv and retained logs.' >&2
