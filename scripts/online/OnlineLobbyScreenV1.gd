@@ -10,6 +10,13 @@ const Protocol = preload("res://scripts/online/OnlineClientProtocolV1.gd")
 var _session
 var _provider
 var _templates: Array=[]
+var _rooms_enabled:=false
+var _room_bar: HBoxContainer
+var _room_new: Button
+var _room_quick: Button
+var _room_status: Button
+var _room_cancel: Button
+var _room_retry: Button
 var _generation := -1
 var _pending: Dictionary={}
 var _invite_retry: Dictionary={}
@@ -42,7 +49,7 @@ var _list: ItemList
 var _tabs: TabBar
 var _confirm: ConfirmationDialog
 
-func bind_runtime(session: Variant, provider: Variant, templates: Array) -> bool:
+func bind_runtime(session: Variant, provider: Variant, templates: Array, rooms_enabled: bool=false) -> bool:
     if is_inside_tree() or not session is Controller or not provider is Provider or not provider.configured_for(session) or templates.size()>8:
         return false
     var checked: Array=[]
@@ -56,6 +63,7 @@ func bind_runtime(session: Variant, provider: Variant, templates: Array) -> bool
     _session=session
     _provider=provider
     _templates=checked
+    _rooms_enabled=rooms_enabled
     return true
 
 func _ready() -> void:
@@ -121,13 +129,21 @@ func _ready() -> void:
     _tabs=TabBar.new()
     _tabs.add_tab("Invitaciones")
     _tabs.add_tab("Partidas")
+    if _rooms_enabled: _tabs.add_tab("Salas públicas")
     _online.add_child(_tabs)
     _tabs.tab_changed.connect(_tab)
     var tools := HBoxContainer.new()
     _online.add_child(tools)
-    _refresh=_button(tools,"Actualizar",func(): _sent(_session.refresh_inbox(_kind)))
-    _more=_button(tools,"Más resultados",func(): _sent(_session.refresh_inbox(_kind,true)))
+    _refresh=_button(tools,"Actualizar",func(): _refresh_list(false))
+    _more=_button(tools,"Más resultados",func(): _refresh_list(true))
     _act=_button(tools,"Seleccionar",_act_selected)
+    _room_bar=HBoxContainer.new()
+    _online.add_child(_room_bar)
+    _room_new=_button(_room_bar,"Crear sala",func(): _ask("room_new"))
+    _room_quick=_button(_room_bar,"Partida rápida",func(): _ask("room_quick"))
+    _room_status=_button(_room_bar,"Consultar",func(): _room_action("status"))
+    _room_cancel=_button(_room_bar,"Cancelar",func(): _ask("room_cancel"))
+    _room_retry=_button(_room_bar,"Reintentar",_retry_room)
     _list=ItemList.new()
     _list.custom_minimum_size.y=190
     _list.add_theme_font_size_override("font_size",20)
@@ -244,9 +260,13 @@ func _render() -> void:
     var previous: String=str(_selected.get("id",""))
     _selected={}
     _list.clear()
-    for item in (_session.inbox(_kind) if active else []):
+    var entries: Array=[]
+    if active: entries=_session.rooms_items() if _kind=="rooms" else _session.inbox(_kind)
+    for item in entries:
         var text_: String
-        if _kind=="matches":
+        if _kind=="rooms":
+            text_="Sala "+item["id"].left(8)+" · "+item["template"]
+        elif _kind=="matches":
             text_="Partida "+item["id"].left(8)+" · turno "+str(int(item["revision"]))+" · "+("Finalizada" if int(item["winner"])>=0 else ("Tu turno" if item["seat"]==item["active_seat"] else "Turno rival"))
         else:
             text_=("Recibida" if item["direction"]=="incoming" else "Enviada")+" · "+item["template"]+" · "+item["id"].left(8)
@@ -263,6 +283,11 @@ func _render() -> void:
         _summary.text="Partida consultada · revisión %d · %d unidades visibles." % [int(view["revision"]),view["units"].size()]
     if not pending.is_empty():
         _summary.text+="\nOrden pendiente: recupera el recibo original antes de enviar otra."
+    if active and _kind=="rooms":
+        var ticket: Dictionary=_session.rooms_ticket()
+        var receipt: Dictionary=_session.rooms_receipt()
+        _summary.text="Sin solicitud de sala." if ticket.is_empty() else "Solicitud "+str(ticket.get("id","")).left(8)+": "+str(receipt.get("code","sin confirmar"))
+        if receipt.get("code")=="matched": _summary.text+=" · Actualiza la pestaña Partidas para jugar."
     if active and _session.journal_blocked():
         _summary.text+="\nDiario local bloqueado; no se enviarán órdenes nuevas."
 
@@ -282,9 +307,18 @@ func _actions() -> void:
     _find.disabled=not ready or not Protocol.handle_valid(_lookup.text)
     _invite.disabled=not ready or _template.selected<0 or _session.selected_opponent().is_empty()
     _refresh.disabled=not ready
-    _more.disabled=not ready or not _session.inbox_has_more(_kind)
+    _more.disabled=not ready or not (_session.rooms_has_more() if _kind=="rooms" else _session.inbox_has_more(_kind))
     _act.disabled=not ready or _selected.is_empty() or (_kind=="matches" and (_session.journal_blocked() or not _session.pending_order().is_empty()))
-    _act.text="Consultar partida" if _kind=="matches" else ("Aceptar invitación" if _selected.get("direction")=="incoming" else "Cancelar invitación")
+    _act.text="Entrar a sala" if _kind=="rooms" else ("Consultar partida" if _kind=="matches" else ("Aceptar invitación" if _selected.get("direction")=="incoming" else "Cancelar invitación"))
+    _room_bar.visible=_rooms_enabled and _kind=="rooms"
+    var room_pending: bool=active and _session.rooms_pending()
+    var ticket: Dictionary=_session.rooms_ticket() if active else {}
+    _room_new.disabled=not ready or room_pending or _template.selected<0
+    _room_quick.disabled=_room_new.disabled
+    _room_status.disabled=not ready or ticket.is_empty()
+    _room_cancel.disabled=not ready or not room_pending
+    _room_retry.disabled=not ready or not room_pending or not ticket.has("template")
+    if _kind=="rooms" and room_pending: _act.disabled=true
     _resume.disabled=not ready or not _session.has_selected_match()
     _retry.disabled=not ready or _session.journal_blocked() or _session.pending_order().is_empty()
 
@@ -292,7 +326,7 @@ func _tab(index: int) -> void:
     _pending={}
     _confirm.hide()
     _selected={}
-    _kind="invitations" if index==0 else "matches"
+    _kind="invitations" if index==0 else ("matches" if index==1 else "rooms")
     _render()
     _actions()
 
@@ -313,7 +347,9 @@ func _find_player() -> void:
 func _act_selected() -> void:
     if not _idle() or _selected.is_empty():
         return
-    if _kind=="matches":
+    if _kind=="rooms":
+        _ask("room_join")
+    elif _kind=="matches":
         _sent(_session.open_match(_selected["id"]))
     else:
         _ask("join" if _selected["direction"]=="incoming" else "cancel")
@@ -322,7 +358,16 @@ func _ask(action: String) -> void:
     if not _idle():
         return
     _pending={"action":action,"generation":_generation}
-    if action=="invite":
+    if action in ["room_new","room_quick"] and _rooms_enabled and _template.selected>=0 and not _session.rooms_pending():
+        _pending["template"]=_template.get_item_metadata(_template.selected)
+        _confirm.dialog_text="Crear solicitud casual para este escenario?"
+    elif action=="room_join" and _kind=="rooms" and not _selected.is_empty() and not _session.rooms_pending():
+        _pending["id"]=_selected["id"]
+        _confirm.dialog_text="Entrar a esta sala pública?"
+    elif action=="room_cancel" and _session.rooms_pending():
+        _pending["id"]=_session.rooms_ticket()["id"]
+        _confirm.dialog_text="Cancelar la solicitud? Si ya se emparejó, la partida seguirá disponible."
+    elif action=="invite":
         var opponent: Dictionary=_session.selected_opponent()
         if opponent.is_empty() or _template.selected<0:
             _pending={}
@@ -348,6 +393,12 @@ func _confirmed() -> void:
     if pending.is_empty() or not _idle() or pending["generation"]!=_session.session_generation():
         return
     match pending["action"]:
+        "room_new","room_quick":
+            _sent(_session.create_room(pending["template"],"room" if pending["action"]=="room_new" else "quick"))
+        "room_join":
+            if _kind=="rooms" and _selected.get("id")==pending["id"]: _sent(_session.act_room("join",pending["id"]))
+        "room_cancel":
+            if _session.rooms_ticket().get("id")==pending["id"]: _sent(_session.act_room("cancel",pending["id"]))
         "invite":
             if _session.selected_opponent().get("player_id")!=pending["opponent"]:
                 return
@@ -361,6 +412,20 @@ func _confirmed() -> void:
         "retry":
             if _session.pending_order()==pending["request"]:
                 _sent(_session.retry_order())
+
+func _refresh_list(more: bool) -> void:
+    if not _idle(): return
+    _sent(_session.refresh_rooms(more) if _kind=="rooms" else _session.refresh_inbox(_kind,more))
+
+func _room_action(action: String) -> void:
+    if not _idle() or not _rooms_enabled: return
+    var ticket: Dictionary=_session.rooms_ticket()
+    if not ticket.is_empty(): _sent(_session.act_room(action,ticket["id"]))
+
+func _retry_room() -> void:
+    if not _idle() or not _rooms_enabled or not _session.rooms_pending(): return
+    var ticket: Dictionary=_session.rooms_ticket()
+    if ticket.has("template"): _sent(_session.create_room(ticket["template"],ticket["mode"]))
 
 func _sent(ok: bool) -> void:
     _status.text="Consultando servidor…" if ok else "No se pudo iniciar la solicitud."
