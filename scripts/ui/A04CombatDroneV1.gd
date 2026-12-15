@@ -483,6 +483,52 @@ static func repaint(root:Node3D,faction:int)->bool:
 
 # Reversible visual-only poses. No gameplay authority or real weapon simulation.
 # All transforms/materials are reset from immutable base state each call.
+# Same damage transforms as full pose. Ambient updates must not traverse
+# the airframe materials or reset inactive effects every frame.
+static func _damage_fx(root:Node3D,effects:Node3D,phase:float,stage:int,pulse:float)->void:
+    if stage>=2:
+        var smoke:=effects.get_node("Smoke") as MeshInstance3D
+        smoke.visible=true
+        smoke.position=Vector3(0.18,1.31,0.85)
+        smoke.scale=Vector3(0.25,0.30,0.40)
+        smoke.rotation.x=0.8
+        var count:int=5 if int(root.get_meta("a04_lod"))==13 else 2
+        for i in range(count):
+            var puff:=effects.get_node("Puff%d"%i) as MeshInstance3D
+            var t:float=(float(i)+0.45*phase)/float(count)
+            puff.visible=true
+            # Stagger and overlap the same cached opaque puffs; break the
+            # spherical stack without adding meshes, particles or materials.
+            var swirl:float=TAU*t+phase
+            var rise:float=0.82 if count==5 else 0.59
+            puff.position=Vector3(0.18+0.14*sin(swirl)+0.08*t,1.40+rise*t,0.85+0.46*t)
+            var size:float=(0.25+0.38*t)*(0.82+0.09*float(stage))
+            puff.scale=Vector3(size*(1.08+0.10*cos(swirl)),size*(0.78+0.08*sin(swirl)),size*(0.91+0.08*cos(swirl+1.2)))
+            puff.rotation=Vector3(0.28*sin(swirl),0.35*t,0.7*t+0.4*phase)
+    if stage>=3:
+        var flame:=effects.get_node("Flame") as MeshInstance3D
+        flame.visible=true
+        flame.position=Vector3(0.12,1.21,0.88)
+        flame.scale=Vector3(0.42,0.42,0.61)*(0.82+0.18*pulse)
+        flame.rotation.x=0.9
+        var core:=effects.get_node("FlameCore") as MeshInstance3D
+        core.visible=true
+        core.position=flame.position+Vector3(0.0,0.055,0.06)
+        core.scale=flame.scale*Vector3(0.55,0.58,0.72)
+        core.rotation=flame.rotation
+
+# Only an already committed idle damage pose may use the fast path.
+# Active action/wreck poses and invalid phases leave the actor untouched.
+static func animate_ambient(root:Node3D,phase:float)->bool:
+    if not has_model(root) or root.is_queued_for_deletion() or root.get_meta("a04_pose_kind","")!="idle" or not is_finite(phase) or phase<0.0 or phase>1.0:
+        return false
+    var stage:int=int(root.get_meta("a04_damage",0))
+    if stage not in [2,3]:
+        return false
+    var effects:=root.get_node("Airframe/Effects") as Node3D
+    _damage_fx(root,effects,phase,stage,sin(PI*phase))
+    return true
+
 static func pose(root:Node3D,kind:String,phase:float,stage:int=0)->bool:
     if not has_model(root) or kind not in ["idle","move","impact","attack","wreck"] or not is_finite(phase) or phase<0.0 or phase>1.0 or stage<0 or stage>4:
         return false
@@ -518,36 +564,7 @@ static func pose(root:Node3D,kind:String,phase:float,stage:int=0)->bool:
         body.position.x=0.09*pulse
     elif kind=="attack":
         body.rotation.x=-0.08*pulse
-    if stage>=2:
-        var smoke:=effects.get_node("Smoke") as MeshInstance3D
-        smoke.visible=true
-        smoke.position=Vector3(0.18,1.31,0.85)
-        smoke.scale=Vector3(0.25,0.30,0.40)
-        smoke.rotation.x=0.8
-        var count:int=5 if int(root.get_meta("a04_lod"))==13 else 2
-        for i in range(count):
-            var puff:=effects.get_node("Puff%d"%i) as MeshInstance3D
-            var t:float=(float(i)+0.45*phase)/float(count)
-            puff.visible=true
-            # Stagger and overlap the same cached opaque puffs; break the
-            # spherical stack without adding meshes, particles or materials.
-            var swirl:float=TAU*t+phase
-            var rise:float=0.82 if count==5 else 0.59
-            puff.position=Vector3(0.18+0.14*sin(swirl)+0.08*t,1.40+rise*t,0.85+0.46*t)
-            var size:float=(0.25+0.38*t)*(0.82+0.09*float(stage))
-            puff.scale=Vector3(size*(1.08+0.10*cos(swirl)),size*(0.78+0.08*sin(swirl)),size*(0.91+0.08*cos(swirl+1.2)))
-            puff.rotation=Vector3(0.28*sin(swirl),0.35*t,0.7*t+0.4*phase)
-    if stage>=3:
-        var flame:=effects.get_node("Flame") as MeshInstance3D
-        flame.visible=true
-        flame.position=Vector3(0.12,1.21,0.88)
-        flame.scale=Vector3(0.42,0.42,0.61)*(0.82+0.18*pulse)
-        flame.rotation.x=0.9
-        var core:=effects.get_node("FlameCore") as MeshInstance3D
-        core.visible=true
-        core.position=flame.position+Vector3(0.0,0.055,0.06)
-        core.scale=flame.scale*Vector3(0.55,0.58,0.72)
-        core.rotation=flame.rotation
+    _damage_fx(root,effects,phase,stage,pulse)
     if kind in ["attack","impact"] and pulse>0.05 and stage<4:
         var flash:=effects.get_node("Flash") as MeshInstance3D
         flash.visible=true
@@ -576,4 +593,5 @@ static func pose(root:Node3D,kind:String,phase:float,stage:int=0)->bool:
             fragment.rotation=Vector3(0.4,0.7*float(i),0.4+0.3*phase)
             fragment.scale=Vector3(0.18,0.07,0.28)
     root.set_meta("a04_damage",stage)
+    root.set_meta("a04_pose_kind",kind)
     return true

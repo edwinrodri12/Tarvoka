@@ -13,6 +13,10 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# Only supersede runs of this A04 workflow on the same branch.
+concurrency:
+  group: a04-native-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   native:
     runs-on: ubuntu-22.04

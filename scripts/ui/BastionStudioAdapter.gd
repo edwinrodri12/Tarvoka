@@ -8389,7 +8389,7 @@ func _process(delta: float) -> void:
                 _update_details()
         elif not before_a04.get("paused",false) and int(before_a04.get("damage",0)) in [2,3] and is_finite(delta) and delta>0.0:
             _a04_ambient=fposmod(_a04_ambient+minf(delta,1.0),2.4)
-            A04PreviewArt.pose(model_root,"idle",_a04_ambient/2.4,int(before_a04.get("damage",0)))
+            A04PreviewArt.animate_ambient(model_root,_a04_ambient/2.4)
     _guard_web_control_tick(delta)
     _a08_web_control_tick(delta)
     _m02_web_tick(delta)

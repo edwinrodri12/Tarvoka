@@ -435,7 +435,7 @@ func advance_ambient(delta:float)->void:
         var busy:bool=_effects.any(func(entry:Dictionary)->bool: return is_instance_valid(entry["actor"]) and entry["actor"]==actor)
         var stage:int=int(actor.get_meta("a04_damage",0))
         if not busy and stage in [2,3]:
-            Art.pose(actor,"idle",_clock/2.4,stage)
+            Art.animate_ambient(actor,_clock/2.4)
     _sync_processing()
 
 func _process(delta:float)->void:

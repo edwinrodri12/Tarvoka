@@ -211,6 +211,38 @@ func _run()->void:
             totals[lod]=triangles
             variants.append({"lod":lod,"faction":faction,"triangles":triangles,"parts":parts,"detail_triangles":panel_triangles,"detail_parts":panel_count})
             model.free()
+    # Compare the optimized ambient path against a full pose on an independent
+    # actor for all three LODs, both living smoke stages and phase boundaries.
+    for lod in [6,8,13]:
+        var fast:=Art.build(0,lod)
+        var full:=Art.build(0,lod)
+        for stage in [2,3]:
+            check(Art.pose(fast,"idle",0.0,stage),"ambient initial pose")
+            var fx:=fast.get_node("Airframe/Effects") as Node3D
+            var reference_fx:=full.get_node("Airframe/Effects") as Node3D
+            var ids:Array[int]=[]
+            for child in fx.get_children():
+                ids.append(child.get_instance_id())
+            var shell:=fast.get_node("Airframe/body").get_surface_override_material(0) as StandardMaterial3D
+            var paint:Color=shell.albedo_color
+            for phase in [0.0,0.125,0.25,0.5,0.875,1.0]:
+                check(Art.animate_ambient(fast,phase) and Art.pose(full,"idle",phase,stage),"ambient and full pose valid")
+                check(fast.get_meta("a04_damage")==stage and shell.albedo_color==paint,"ambient retains damage and material")
+                check(fx.get_child_count()==ids.size(),"ambient node count unchanged")
+                for i in range(ids.size()):
+                    var effect:=fx.get_child(i) as MeshInstance3D
+                    var peer:=reference_fx.get_node(str(effect.name)) as MeshInstance3D
+                    check(effect.get_instance_id()==ids[i] and effect.mesh==peer.mesh and effect.visible==peer.visible and effect.transform.is_equal_approx(peer.transform),"ambient full-pose equivalence %s LOD%d D%d"%[effect.name,lod,stage])
+                check((fast.get_node("Airframe") as Node3D).transform.is_equal_approx((full.get_node("Airframe") as Node3D).transform),"ambient airframe unchanged")
+            check(not Art.animate_ambient(fast,NAN) and not Art.animate_ambient(fast,1.1),"invalid ambient phase denied")
+            check(Art.pose(fast,"attack",0.5,stage),"action before ambient")
+            var flash:=fx.get_node("Flash") as Node3D
+            var flash_transform:Transform3D=flash.transform
+            check(not Art.animate_ambient(fast,0.4) and flash.visible and flash.transform==flash_transform,"ambient cannot overwrite active pose")
+        check(Art.pose(fast,"wreck",0.5,4) and not Art.animate_ambient(fast,0.5),"ambient cannot overwrite wreck")
+        check(Art.pose(fast,"idle",0.0,0) and not Art.animate_ambient(fast,0.5),"ambient cannot animate intact model")
+        fast.free()
+        full.free()
     check(totals[6]<totals[8] and totals[8]<totals[13],"increasing real LOD budgets")
     check(seen.size()==18 and seen_panels.size()==12,"shared main and fitted meshes across all factions")
     actor=Art.build(-1,13)
