@@ -160,7 +160,7 @@ func _run()->void:
     for cue in ["rain","explosion_heavy","rifle"]:
         var actual:AudioStreamWAV=Bank.clip(cue)
         var reference:AudioStreamWAV=Bank.synthesize(cue)
-        if actual==null or reference==null or not Bank.matches_spec(cue,actual) or actual.data!=reference.data:
+        if actual==null or reference==null or Bank.source_of(cue)!="baked" or not Bank.matches_spec(cue,actual) or actual.data!=reference.data:
             printerr("Unchanged mixed source differs from exact v32 synthesis "+cue)
             quit(1)
             return
