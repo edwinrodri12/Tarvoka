@@ -17,12 +17,15 @@ import org.godotengine.godot.plugin.GodotPlugin;
 import org.godotengine.godot.plugin.UsedByGodot;
 
 /**
- * API36 experimental adapter: actual render surface and system safe area in
+ * API35+ experimental adapter: actual render surface and system safe area in
  * physical screen coordinates. Reads on Android UI thread, never mutates
  * system bars, views, game state, or permissions. No Activity is retained.
  */
 public final class TarvokaSafeInsets extends GodotPlugin {
     private static final String TAG = "TARVOKA_SAFE_INSETS";
+    // Android 15 already enforces edge-to-edge for targetSdk >= 35.
+    // Do not mutate system bars or change the API36 focus policy here.
+    private static final int FIRST_EDGE_TO_EDGE_API = 35;
     // A request belongs to a particular Activity, not to the plugin lifetime.
     // A stale Activity's UI queue may never drain after recreation.
     private static final class Request {
@@ -75,7 +78,7 @@ public final class TarvokaSafeInsets extends GodotPlugin {
         final Request request;
         synchronized (publicationLock) {
             if (getActivity() != activity) return "";
-            if (Build.VERSION.SDK_INT < 36 || activity == null || activity.isFinishing() || activity.isDestroyed()) {
+            if (Build.VERSION.SDK_INT < FIRST_EDGE_TO_EDGE_API || activity == null || activity.isFinishing() || activity.isDestroyed()) {
                 pending.set(null);
                 snapshot = new Snapshot(null, "");
                 return "";

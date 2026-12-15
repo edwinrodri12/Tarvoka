@@ -21,8 +21,9 @@ public class Log { public static int infos,warnings; public static int i(String 
     "android/view/WindowInsets.java": """package android.view;
 import android.graphics.Insets;
 public class WindowInsets { public boolean visible=true; public boolean broken=false; public Runnable duringRead;
- public boolean isVisible(int t){return visible;}
- public Insets getInsets(int t){if(duringRead!=null){Runnable r=duringRead;duringRead=null;r.run();}if(broken)throw new IllegalStateException("insets unavailable");return new Insets(66);}
+ public Insets edges=new Insets(66); public int visibleType,requestedTypes;
+ public boolean isVisible(int t){visibleType=t;return visible;}
+ public Insets getInsets(int t){requestedTypes=t;if(duringRead!=null){Runnable r=duringRead;duringRead=null;r.run();}if(broken)throw new IllegalStateException("insets unavailable");return edges;}
  public static class Type { public static int navigationBars(){return 2;} public static int systemBars(){return 3;} public static int displayCutout(){return 4;} }
 }""",
     "android/view/View.java": """package android.view;
@@ -161,7 +162,28 @@ public class SafeInsetsHostTest {
         latest.drain(); check(p.requestSnapshot().equals(VALID),"same activity recovers after lease invalidation"); latest.drain();
         a=latest;
         System.out.println("PASS inactive query revokes pending capture before same-owner recovery");
-        Build.VERSION.SDK_INT=35; check(p.requestSnapshot().isEmpty() && a.queue.isEmpty(),"older API no work");
+        Build.VERSION.SDK_INT=34; check(p.requestSnapshot().isEmpty() && a.queue.isEmpty(),"API34 no work");
+        Build.VERSION.SDK_INT=35;
+        a.window.decor.insets.edges.left=24; a.window.decor.insets.edges.top=32;
+        a.window.decor.insets.edges.right=48;
+        check(p.requestSnapshot().isEmpty() && a.queue.size()==1,"API35 schedules after unsupported API");
+        a.drain();
+        String android15="1,0,0,2280,1080,24,32,2232,1014";
+        check(p.requestSnapshot().equals(android15),"API35 asymmetric measured system insets");
+        a.drain();
+        check(a.window.decor.insets.visibleType==2 && a.window.decor.insets.requestedTypes==7,"API35 navigation visibility and system bars plus cutout masks");
+        a.window.decor.insets.visible=false; p.requestSnapshot(); a.drain();
+        check(p.requestSnapshot().isEmpty(),"API35 hidden navigation clears cached sample"); a.drain();
+        a.window.decor.insets.visible=true;
+        p.requestSnapshot(); a.drain();
+        check(p.requestSnapshot().equals(android15),"API35 visible navigation recovers"); a.drain();
+        Build.VERSION.SDK_INT=34;
+        check(p.requestSnapshot().isEmpty() && a.queue.isEmpty(),"API34 revokes API35 sample");
+        Build.VERSION.SDK_INT=36;
+        a.window.decor.insets.edges.left=0; a.window.decor.insets.edges.top=0; a.window.decor.insets.edges.right=0;
+        p.requestSnapshot(); a.drain();
+        check(p.requestSnapshot().equals(VALID),"API36 unchanged after API35 coverage"); a.drain();
+        System.out.println("PASS API35 measured asymmetric insets, visibility recovery, API34 refusal and API36 parity");
         Build.VERSION.SDK_INT=36; a.destroyed=true; check(p.requestSnapshot().isEmpty() && a.queue.isEmpty(),"destroyed activity no work");
         a.destroyed=false; godot.activity=null; check(p.requestSnapshot().isEmpty(),"missing activity no work");
         System.out.println("PASS focus, ambiguous surface, hidden navigation and inactive activity guards");

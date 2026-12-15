@@ -7,6 +7,7 @@ The caller must authenticate the release-template preparation receipt.
 import argparse
 import hashlib
 import json
+import os
 import shutil
 import sys
 import zipfile
@@ -17,6 +18,7 @@ from prepare_android_api36_lab import checked_entries, need, sha
 from prepare_android_api36_x86 import bridge_manifest, bridge_activity
 
 GODOT_PIN = "c2c8243baf79e1e247c004108f90372317c5e392b9d1414814b58524b3c904d0"
+LIBC_PIN = "77a34d3f03b17709f3f6473f37cb7795314e51fa3e5e652b5c37d53cfd05c754"
 RELEASE = "libs/release/godot-lib.template_release.aar"
 DEBUG = "libs/debug/godot-lib.template_debug.aar"
 LIBRARIES = {"libgodot_android.so", "libc++_shared.so"}
@@ -38,12 +40,12 @@ def prepare(project, template, receipt, out, installer):
     android = project/"android"
     build = android/"build"
     need(not android.exists() and not android.is_symlink(), "Refusing existing Android project")
-    need(not (out/"safe-insets.json").exists(), "Refusing existing adapter receipt")
+    need(not os.path.lexists(out/"safe-insets.json"), "Refusing existing adapter receipt")
     need(out.is_dir() and project not in out.parents and out != project, "Evidence must be outside game")
-    need(receipt.get("status") == "PASS" and digest(template) == receipt.get("prepared_sha256"),
+    need(isinstance(receipt,dict) and receipt.get("status") == "PASS" and digest(template) == receipt.get("prepared_sha256"),
          "Wrong prepared release template")
     pins = receipt.get("native_pins", {})
-    need(set(pins) == LIBRARIES and pins["libgodot_android.so"] == GODOT_PIN,
+    need(pins == {"libgodot_android.so":GODOT_PIN,"libc++_shared.so":LIBC_PIN},
          "Wrong independently built ARM64 release pin")
     with zipfile.ZipFile(template) as archive:
         entries = checked_entries(archive)
@@ -64,7 +66,8 @@ def prepare(project, template, receipt, out, installer):
                     shutil.copyfileobj(source, dest, 1024*1024)
             before = {name:digest(build/name) for name in (RELEASE, DEBUG)}
             with zipfile.ZipFile(build/RELEASE) as aar:
-                libs = {n for n in aar.namelist() if n.startswith("jni/arm64-v8a/") and n.endswith(".so")}
+                libs = {i.filename for i in checked_entries(aar)
+                        if i.filename.startswith("jni/arm64-v8a/") and i.filename.endswith(".so")}
                 need(libs == {"jni/arm64-v8a/"+n for n in pins}, "Unexpected release native inventory")
                 need(all(sha(aar.read("jni/arm64-v8a/"+n)) == pin for n,pin in pins.items()),
                      "Prepared ARM64 native bytes differ")
