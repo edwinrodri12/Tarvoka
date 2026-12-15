@@ -1,0 +1,362 @@
+name: TARVOKA exact reconciled audio Android and Web QA packages
+on:
+  push:
+    branches: ['qa/sfx-package-reconciled-20261215']
+    paths: ['qa/reconciled-audio-package-launch.json']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: tarvoka-reconciled-audio-package-qa
+  cancel-in-progress: false
+jobs:
+  eligibility:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    outputs:
+      source: ${{ steps.proof.outputs.source }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: f1b2c7b2d517916dce1dd0df8f932f67231e72db
+          path: candidate
+          persist-credentials: false
+      - name: Require exact completed native evidence before any build
+        id: proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          node --check tools/verify_reconciled_audio_package.cjs
+          node tools/verify_reconciled_audio_package.cjs --self-test
+          node tools/verify_reconciled_audio_package.cjs qa/reconciled-audio-package-launch.json candidate native-proof
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-reconciled-native-eligibility
+          path: |
+            native-proof/native-eligibility.json
+            native-proof/native-source.sha256
+          if-no-files-found: error
+          retention-days: 14
+  android:
+    needs: eligibility
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    env:
+      SOURCE: ${{ needs.eligibility.outputs.source }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.eligibility.outputs.source }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-reconciled-native-eligibility
+          path: ${{ runner.temp }}/native-proof
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify precise certified source modules and install Godot 4.3
+        shell: bash
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/unified-apk-evidence"
+          mkdir -p "$d"
+          git rev-parse HEAD > "$d/source-commit.txt"
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$SOURCE" = f1b2c7b2d517916dce1dd0df8f932f67231e72db
+          test "$(git rev-parse 'HEAD^{tree}')" = 291fe7aa0cdfae478ccc7f796c501955a660e925
+          sha256sum -c "$RUNNER_TEMP/native-proof/native-source.sha256" > "$d/native-source-check.log"
+          cp "$RUNNER_TEMP/native-proof/"*.json "$d/"
+          cp "$RUNNER_TEMP/native-proof/native-source.sha256" "$d/"
+          sha256sum project.godot scenes/Main.tscn scripts/ui/{Main,TouchBoard,SettingsHomeScreen,M06SubmarineV1,M06BattleActionsV1,M08SurfaceDroneV1,M08BattleMotionV1,M08BattleReceiptsV1,A04CombatDroneV1,A04BattleActionsV1,Battle3DMapView,BattleTerrain3D,UnitModels3D}.gd scripts/audio/*.gd assets/audio/v1/*.wav tests/test_sfx_unified_actual_main.gd tests/test_sfx_a04_tactical.gd tests/test_sfx_m08_native_hit_wreck.gd tools/{audit_unified_audio_apk.py,audit_combined_audio_cross_abi.py,test_audit_combined_audio_cross_abi.py,audit_godot43_abi_parity.py,test_godot43_abi_parity.py,audit_native_audio_pcm.py,test_native_audio_pcm.py,bake_sfx_bank.gd,audit_sfx_pack.py} > "$d/source.sha256"
+          python3 tools/test_audit_combined_audio_cross_abi.py | tee "$d/cross-abi-self-test.log"
+          python3 tools/test_godot43_abi_parity.py | tee "$d/token-padding-self-test.log"
+          python3 tools/test_native_audio_pcm.py | tee "$d/native-pcm-self-test.log"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER="$(command -v sdkmanager)"; fi
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          BASE=https://github.com/godotengine/godot/releases/download/4.3-stable
+          curl -fL --retry 3 "$BASE/Godot_v4.3-stable_linux.x86_64.zip" -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          curl -fL --retry 3 "$BASE/Godot_v4.3-stable_export_templates.tpz" -o /tmp/templates.tpz
+          mkdir -p /tmp/templates "$HOME/.local/share/godot/export_templates/4.3.stable"
+          unzip -q /tmp/templates.tpz 'templates/android_debug.apk' -d /tmp/templates
+          cp /tmp/templates/templates/android_debug.apk "$HOME/.local/share/godot/export_templates/4.3.stable/"
+          printf '%s\n' 4.3.stable > "$HOME/.local/share/godot/export_templates/4.3.stable/version.txt"
+      - name: Actual committed game regression with isolated preferences
+        shell: bash
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/unified-apk-evidence"
+          g=/tmp/Godot_v4.3-stable_linux.x86_64
+          export XDG_DATA_HOME="$RUNNER_TEMP/unified-source-native"
+          mkdir -p "$XDG_DATA_HOME"
+          timeout 240s "$g" --headless --path . --editor --import --quit 2>&1 | tee "$d/import.log"
+          timeout 180s "$g" --headless --path . --script res://tools/bake_sfx_bank.gd 2>&1 | tee "$d/bake.log"
+          grep -F 'PASS SFX baked resources:' "$d/bake.log"
+          timeout 120s "$g" --headless --path . --script res://tools/export_unit_atlas.gd
+          timeout 240s "$g" --headless --path . --editor --import --quit 2>&1 | tee "$d/atlas-import.log"
+          timeout 150s "$g" --headless --path . --script res://tests/test_sfx_unified_actual_main.gd 2>&1 | tee "$d/main.log"
+          grep -E 'Unified actual Main: checks=[1-9][0-9]* failures=0' "$d/main.log"
+          export XDG_DATA_HOME="$RUNNER_TEMP/unified-source-detached"
+          mkdir -p "$XDG_DATA_HOME"
+          timeout 150s "$g" --headless --path . --script res://tests/test_display_preferences.gd 2>&1 | tee "$d/detached.log"
+          grep -F 'PASS persistent audio preferences:' "$d/detached.log"
+          grep -F 'PASS persistent display preferences:' "$d/detached.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|ObjectDB instances leaked' "$d"/*.log; then exit 1; fi
+      - name: Export two separately signed QA ABIs from the same exact imported source
+        shell: bash
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /tmp/tarvoka-unified-qa.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/unified-apk-evidence"
+          g=/tmp/Godot_v4.3-stable_linux.x86_64
+          root="$RUNNER_TEMP/combined-apks"
+          mkdir -p "$root"/{x86_64,arm64-v8a}
+          cp export_presets.cfg "$d/original-export-presets.cfg"
+          trap 'cp "$d/original-export-presets.cfg" export_presets.cfg' EXIT
+          keytool -genkeypair -keystore /tmp/tarvoka-unified-qa.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 30 -storepass android -keypass android -dname "CN=TARVOKA Combined Naval Audio QA" >/dev/null 2>&1
+          for abi in x86_64 arm64-v8a; do
+            cp "$d/original-export-presets.cfg" export_presets.cfg
+            ABI="$abi" python3 - <<'PY'
+          from pathlib import Path
+          import os
+          p=Path('export_presets.cfg')
+          s=p.read_text()
+          abi=os.environ['ABI']
+          assert abi in ('x86_64','arm64-v8a')
+          pairs=[('package/unique_name="com.edwinrodri12.tarvoka"','package/unique_name="com.edwinrodri12.tarvoka.playableqa"'),('package/name="TARVOKA"','package/name="TARVOKA Playable QA"')]
+          if abi=='x86_64':
+              pairs += [('architectures/x86_64=false','architectures/x86_64=true'),('architectures/arm64-v8a=true','architectures/arm64-v8a=false')]
+          else:
+              assert s.count('architectures/arm64-v8a=true')==1 and s.count('architectures/x86_64=false')==1
+          for a,b in pairs:
+              assert s.count(a)==1
+              s=s.replace(a,b)
+          p.write_text(s)
+          PY
+            cp export_presets.cfg "$d/$abi-export-presets.cfg"
+            APK="$root/$abi/TARVOKA-combined-audio-$abi.apk"
+            timeout 300s "$g" --headless --path . --export-debug Android "$APK" 2>&1 | tee "$d/$abi-export.log"
+            if grep -E 'ERROR:|Assertion failed|Parse Error:' "$d/$abi-export.log"; then exit 1; fi
+            "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs "$APK" > "$d/$abi-signature.txt"
+            "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$APK" > "$d/$abi-badging.txt"
+            grep -F "package: name='com.edwinrodri12.tarvoka.playableqa'" "$d/$abi-badging.txt"
+            unzip -Z1 "$APK" > "$d/$abi-entries.txt"
+            grep -Fx "lib/$abi/libgodot_android.so" "$d/$abi-entries.txt"
+            test "$(grep -oE '^lib/[^/]+' "$d/$abi-entries.txt" | sort -u)" = "lib/$abi"
+            python3 tools/audit_android_studio_boundary.py "$APK" --apk | tee "$d/$abi-boundary.log"
+            python3 tools/audit_sfx_pack.py --generated assets/generated/sfx_pcm_v32 --apk "$APK" --reference docs/sfx_pcm_v32_reference.json --output "$d/$abi-sfx-pack.json"
+            python3 tools/audit_unified_audio_apk.py --apk "$APK" --output "$d/$abi-music-pack.json"
+            python3 tools/audit_native_audio_pcm.py --apk "$APK" --sfx-reference docs/sfx_pcm_v32_reference.json --music-receipt "$d/$abi-music-pack.json" --output "$d/$abi-direct-pcm.json"
+            sha256sum -c "$d/source.sha256"
+            cp "$d"/{source-commit.txt,source.sha256} "$root/$abi/"
+            (cd "$root/$abi" && sha256sum "TARVOKA-combined-audio-$abi.apk" > apk.sha256)
+          done
+          cmp "$root/x86_64/source-commit.txt" "$root/arm64-v8a/source-commit.txt"
+          cmp "$root/x86_64/source.sha256" "$root/arm64-v8a/source.sha256"
+          python3 tools/audit_godot43_abi_parity.py "$root" "$d/source-commit.txt" "$d/cross-abi.json"
+          cp "$d/original-export-presets.cfg" export_presets.cfg
+          cmp "$d/original-export-presets.cfg" export_presets.cfg
+          sha256sum -c "$d/source.sha256"
+          sha256sum -c "$RUNNER_TEMP/native-proof/native-source.sha256" > "$d/native-source-after-export.log"
+          python3 tools/audit_combined_audio_release_pair.py "$root" "$d" --source "$SOURCE" --reference docs/sfx_pcm_v32_reference.json --project . --output "$d/reconciled-package-replay.json"
+          python3 tools/test_combined_audio_release_pair_actual.py "$root" "$d" --source "$SOURCE" --reference docs/sfx_pcm_v32_reference.json | tee "$d/replay-negative-tests.log"
+          for abi in x86_64 arm64-v8a; do
+            "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs "$root/$abi/TARVOKA-combined-audio-$abi.apk" > "$d/$abi-replayed-signature.txt"
+            cmp "$d/$abi-signature.txt" "$d/$abi-replayed-signature.txt"
+          done
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: tarvoka-reconciled-apk-diagnostic-not-approved
+          path: ${{ runner.temp }}/combined-apks/
+          if-no-files-found: ignore
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-reconciled-audio-x86_64-immutable
+          path: ${{ runner.temp }}/combined-apks/x86_64/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-reconciled-audio-arm64-immutable
+          path: ${{ runner.temp }}/combined-apks/arm64-v8a/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-reconciled-dual-abi-evidence
+          path: ${{ runner.temp }}/unified-apk-evidence/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Remove disposable QA key
+        if: always()
+        run: rm -f /tmp/tarvoka-unified-qa.keystore
+
+  web:
+    needs: eligibility
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    env:
+      SOURCE: ${{ needs.eligibility.outputs.source }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.eligibility.outputs.source }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: tarvoka-reconciled-native-eligibility
+          path: ${{ runner.temp }}/native-proof
+      - name: Verify exact candidate and browser checker
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$SOURCE" = f1b2c7b2d517916dce1dd0df8f932f67231e72db
+          test "$(git rev-parse 'HEAD^{tree}')" = 291fe7aa0cdfae478ccc7f796c501955a660e925
+          sha256sum -c "$RUNNER_TEMP/native-proof/native-source.sha256" > "$RUNNER_TEMP/native-web-source-check.log"
+          mkdir -p build/qa/a04-webgl build/web-a04
+          cp "$RUNNER_TEMP/native-proof/"*.json build/qa/a04-webgl/
+          cp "$RUNNER_TEMP/native-web-source-check.log" build/qa/a04-webgl/
+          git rev-parse HEAD > build/qa/a04-webgl/source_commit.txt
+          sha256sum scripts/ui/A04*.gd scripts/ui/UnitModels3D.gd scripts/ui/BastionStudioAdapter.gd scenes/UnitArtStudioWeb.tscn tests/a04_webgl_smoke.mjs > build/qa/a04-webgl/source.sha256
+          node --check tests/a04_webgl_smoke.mjs
+      - name: Install Godot 4.3 and official Web templates
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq unzip libgl1 libgl1-mesa-dri
+          BASE=https://github.com/godotengine/godot/releases/download/4.3-stable
+          curl -fL --retry 3 "$BASE/Godot_v4.3-stable_linux.x86_64.zip" -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          curl -fL --retry 3 "$BASE/Godot_v4.3-stable_export_templates.tpz" -o /tmp/templates.tpz
+          mkdir -p /tmp/godot-templates
+          unzip -q /tmp/templates.tpz -d /tmp/godot-templates
+          T="$HOME/.local/share/godot/export_templates/4.3.stable"
+          mkdir -p "$T"
+          cp /tmp/godot-templates/templates/web_*.zip "$T/"
+          test -s "$T/web_nothreads_release.zip"
+          printf '4.3.stable\n' > "$T/version.txt"
+      - name: Export actual shared native Studio without publishing
+        run: |
+          set -euo pipefail
+          # Only the disposable checkout is changed; Android preset stays in git.
+          cp project.godot "$RUNNER_TEMP/reconciled-project.godot"
+          cp export_presets.cfg "$RUNNER_TEMP/reconciled-export-presets.cfg"
+          trap 'cp "$RUNNER_TEMP/reconciled-project.godot" project.godot; cp "$RUNNER_TEMP/reconciled-export-presets.cfg" export_presets.cfg' EXIT
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          project=Path('project.godot')
+          text=project.read_text()
+          old='run/main_scene="res://scenes/Main.tscn"'
+          assert text.count(old)==1
+          text=text.replace(old,'run/main_scene="res://scenes/UnitArtStudioWeb.tscn"')
+          key='limits/spatial_indexer/threaded_cull_minimum_instances='
+          if key in text:
+              text=re.sub(r'(?m)^'+re.escape(key)+r'.*$',key+'1000000',text)
+          else:
+              assert '[rendering]\n' in text
+              text=text.replace('[rendering]\n','[rendering]\n'+key+'1000000\n',1)
+          project.write_text(text)
+          Path('export_presets.cfg').write_text("""[preset.0]
+          name="Web Studio"
+          platform="Web"
+          runnable=true
+          advanced_options=false
+          dedicated_server=false
+          custom_features=""
+          export_filter="all_resources"
+          include_filter="assets/generated/sfx_pcm_v32/manifest.json"
+          exclude_filter="tests/*,build/*,artifacts/*,tools/*,docs/*,assets/audio/v1/*"
+          export_path="build/web-a04/index.html"
+          encryption_include_filters=""
+          encryption_exclude_filters=""
+          encrypt_pck=false
+          encrypt_directory=false
+          script_export_mode=2
+
+          [preset.0.options]
+          variant/extensions_support=false
+          variant/thread_support=false
+          vram_texture_compression/for_desktop=true
+          vram_texture_compression/for_mobile=false
+          html/canvas_resize_policy=2
+          html/focus_canvas_on_start=true
+          progressive_web_app/enabled=false
+          """)
+          PY
+          out=build/qa/a04-webgl
+          timeout 360s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee "$out/import.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Import failed' "$out/import.log"; then exit 1; fi
+          timeout 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tools/bake_sfx_bank.gd 2>&1 | tee "$out/bake.log"
+          grep -F 'PASS SFX baked resources: 67 cues, 18 loops, 3352912 PCM bytes' "$out/bake.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:' "$out/bake.log"; then exit 1; fi
+          timeout 500s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --export-release "Web Studio" build/web-a04/index.html 2>&1 | tee "$out/export.log"
+          if grep -E 'SCRIPT ERROR:|ERROR:|Export failed' "$out/export.log"; then exit 1; fi
+          for f in index.html index.js index.pck index.wasm; do test -s "build/web-a04/$f"; done
+          sha256sum -c "$out/source.sha256"
+          python3 tools/test_web_pck_audio_identity.py | tee "$out/pck-self-test.log"
+          python3 tools/audit_sfx_pack.py --generated assets/generated/sfx_pcm_v32 --pck build/web-a04/index.pck --reference docs/sfx_pcm_v32_reference.json --output "$out/sfx-pack.json"
+          python3 tools/audit_web_pck_audio_identity.py --pck build/web-a04/index.pck --reference docs/sfx_pcm_v32_reference.json --build-receipt "$out/sfx-pack.json" --output "$out/direct-pcm.json"
+          cp "$RUNNER_TEMP/reconciled-project.godot" project.godot
+          cp "$RUNNER_TEMP/reconciled-export-presets.cfg" export_presets.cfg
+          sha256sum -c "$RUNNER_TEMP/native-proof/native-source.sha256" > "$out/native-source-after-export.log"
+          python3 - <<'PY'
+          import hashlib,json,os,subprocess
+          from pathlib import Path
+          root=Path('build/web-a04')
+          source=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
+          assert source==os.environ['SOURCE']
+          files={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(root.iterdir()) if p.is_file()}
+          identity={'source_commit':source,'bundle_sha256':files['index.pck'],'files':files,'published':False}
+          for dest in (root/'a04-qa-identity.json',Path('build/qa/a04-webgl/export-identity.json')):
+              dest.write_text(json.dumps(identity,indent=2)+'\n')
+          with open(os.environ['GITHUB_ENV'],'a') as env:
+              env.write('A04_EXPECTED_SOURCE='+source+'\nA04_EXPECTED_BUNDLE='+files['index.pck']+'\n')
+          PY
+      - name: Exercise native Studio in desktop and portrait Chromium
+        run: |
+          set -euo pipefail
+          npm install --no-save --no-package-lock playwright-core@1.51.0
+          test -x /usr/bin/google-chrome
+          python3 -m http.server 8129 --bind 127.0.0.1 --directory build/web-a04 >build/qa/a04-webgl/http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8129/a04-qa-identity.json >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8129/a04-qa-identity.json >/dev/null
+          export A04_STUDIO_URL=http://127.0.0.1:8129/index.html
+          export A04_WEB_QA_OUT=build/qa/a04-webgl
+          timeout 360s node tests/a04_webgl_smoke.mjs | tee "$A04_WEB_QA_OUT/browser.log"
+          grep -F 'PASS A04 actual WebGL Studio desktop and portrait controls' "$A04_WEB_QA_OUT/browser.log"
+          test -s "$A04_WEB_QA_OUT/receipt.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tarvoka-reconciled-webgl-qa-evidence
+          path: build/qa/a04-webgl/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: tarvoka-reconciled-unpublished-webgl
+          path: build/web-a04/
+          retention-days: 7
