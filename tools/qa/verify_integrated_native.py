@@ -10,15 +10,15 @@ import subprocess
 import tempfile
 import zipfile
 
-SOURCE = '193374d5c72dc69d4dfd5b8cae3776bbd63e16ae'
-TREE = '7ad72f0d9a1ab6cdea2c9947005be7326b1384a9'
-CONTROL_BLOB = '3eb908cd25a49ea306e46f70dece67e0f682f56f'
+SOURCE = '4d2ec157b5bcde95517769062dab6057e7d18b47'
+TREE = '33ede8499719989c1b85d58088394287f854aa31'
+CONTROL_BLOB = '608b64a92410ca97941287b06679f2c0203055af'
 BRANCH = 'qa/sfx-unified-candidate-20261215'
 WORKFLOW = '.github/workflows/sfx-integrated-runtime-qa.yml'
 LAUNCH = 'qa/sfx-integrated-native-launch.json'
 ARTIFACT = 'tarvoka-integrated-runtime-native'
 DEFERRED = 'test_sfx_shared_naval_studio'
-CORE_MARKERS = ['SFX private child playback ownership: detached, queued, freed, reattached', 'SFX storm dispatch retirement: request, started callback, independent combat']
+CORE_MARKERS = ['SFX private child playback ownership: detached, queued, freed, reattached', 'SFX storm dispatch retirement: request, started callback, independent combat', 'SFX stream retirement: explicit stop, reuse, child exit, natural completion']
 SOURCE_GLOBS = ['*.gd', '*.tscn', 'project.godot', 'assets/audio/v1/*', 'docs/sfx_pcm_v32_reference.json', 'tools/*.py', 'tools/*.cjs', 'tools/*.sh', 'scripts/publishing/*']
 ERROR = re.compile(r'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed|ObjectDB instances leaked|resources still in use|Import failed')
 PREP = ['import', 'bake', 'atlas', 'atlas-import', 'isolated-import', 'isolated-bake']
@@ -75,7 +75,7 @@ def validate_logs(root, specs):
     all_names = sorted(names + [DEFERRED])
     need(read('all-required-suites.txt').splitlines() == all_names, 'wrong full suite inventory')
     need(read('sfx-suite-inventory.txt').splitlines() == [n for n in all_names if n.startswith('test_sfx_')], 'wrong SFX inventory')
-    need(all(marker in read('test_sfx_isolated_core.log').splitlines() for marker in CORE_MARKERS), 'missing lifetime/storm regression evidence')
+    need(all(marker in read('test_sfx_isolated_core.log').splitlines() for marker in CORE_MARKERS), 'missing lifetime/storm/stream regression evidence')
     need(not read('missing-suites.txt').strip(), 'missing SFX tests')
     actual = {p.stem for p in root.glob('test_*.log')}
     need(actual == set(specs), 'missing or extra suite logs')
