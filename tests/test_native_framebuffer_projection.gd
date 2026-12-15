@@ -78,6 +78,37 @@ func _run() -> void:
     await settle()
     renderer.sync(holder,target)
     check(target.size==Framebuffer.fit_pixels(Vector2(physical)),"recovered dimensions")
+    # A positive logical rectangle is not sufficient if the physical
+    # transform is singular or the render target belongs to another view.
+    holder.scale = Vector2(0.0,1.0)
+    check(not Framebuffer.projection_ready(holder,target,camera),"singular holder rejects projection")
+    holder.scale = Vector2(0.000001,1.0)
+    check(not Framebuffer.projection_ready(holder,target,camera),"subpixel physical surface rejects projection")
+    holder.scale = Vector2.ONE
+    var foreign := Node.new()
+    layout.add_child(foreign)
+    target.reparent(foreign,false)
+    check(not Framebuffer.projection_ready(holder,target,camera),"foreign target ownership rejects projection")
+    target.reparent(layout,false)
+    foreign.free()
+    camera.make_current()
+    holder.hide()
+    check(not Framebuffer.projection_ready(holder,target,camera),"hidden input surface rejects projection")
+    holder.show()
+    renderer.sync(holder,target)
+    check(Framebuffer.projection_ready(holder,target,camera),"visible target recovers")
+    holder.pivot_offset = holder.size*0.5
+    holder.scale = Vector2(0.75,0.5)
+    holder.rotation = 0.12
+    renderer.sync(holder,target)
+    check(Framebuffer.projection_ready(holder,target,camera),"invertible transformed holder")
+    check(renderer.surface.get_global_transform().is_equal_approx(holder.get_global_transform()),"render and input transforms match")
+    check(target.size==Framebuffer.fit_pixels(Framebuffer.physical_extent(holder)),"transformed physical dimensions")
+    holder.rotation=0.0
+    holder.scale=Vector2.ONE
+    holder.pivot_offset=Vector2.ZERO
+    renderer.sync(holder,target)
+    check(renderer.surface.get_global_transform().is_equal_approx(holder.get_global_transform()),"default transform restored")
     var surface: TextureRect = renderer.surface
     for cycle in range(4):
         renderer.disable(holder,target)
