@@ -198,6 +198,7 @@ func _begin() -> void:
         if report.get("exists",false):
             _recovery_pending = true
             recovery_dialog.popup_centered()
+            recovery_dialog.get_cancel_button().grab_focus()
             return
         _restart()
     else:

@@ -71,6 +71,23 @@ func _run() -> void:
     screen.recovery_dialog.canceled.emit()
     assert(not screen._recovery_pending and screen.mission.is_empty())
     assert(FileAccess.get_file_as_bytes(Store.DEFAULT_PATH)==malformed)
+    # A confirmation signal with no pending review cannot replace a file.
+    screen.recovery_dialog.confirmed.emit()
+    assert(screen.mission.is_empty() and FileAccess.get_file_as_bytes(Store.DEFAULT_PATH)==malformed)
+    # An explicit, still-current confirmation starts the real mission.
+    screen.begin.pressed.emit()
+    assert(screen._recovery_pending)
+    screen.recovery_dialog.hide()
+    screen.recovery_dialog.confirmed.emit()
+    assert(screen.mission==Pass.start() and Store.load()==screen.mission)
+    screen.queue_free()
+    await process_frame
+    file=FileAccess.open(Store.DEFAULT_PATH,FileAccess.WRITE)
+    assert(file!=null)
+    file.store_buffer(malformed)
+    file.close()
+    screen=await _screen(viewport)
+    assert(screen.begin.text=="INICIAR DE NUEVO")
     # If a valid checkpoint appears while the confirmation is open,
     # replacing it is forbidden. The next button press resumes it.
     screen.begin.pressed.emit()

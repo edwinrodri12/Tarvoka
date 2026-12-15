@@ -37,8 +37,11 @@ def load_reference(path):
                    all(type(v) in (float,int) and 0<v<1 for v in p),"Invalid point "+name)
     for name,anchor in ANCHORS.items():
         p=ref["points"][name]
-        qa.require(math.dist((2280*p[0],1080*p[1]),anchor)<70,
-                   "Reference differs from real Android map anchor: "+name)
+        measured=(2280*p[0],1080*p[1])
+        distance=math.dist(measured,anchor)
+        qa.require(distance<70,
+                   "Reference differs from real Android map anchor: "+name+
+                   f" (reference={measured[0]:.2f},{measured[1]:.2f}; device={anchor[0]:.2f},{anchor[1]:.2f}; delta={distance:.2f}px)")
     before,a,b=(ref[k] for k in STATES)
     def units(s): return {u["id"]:u for u in s["units"]}
     u0,u1,u2=map(units,(before,a,b))
