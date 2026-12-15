@@ -155,6 +155,15 @@ class FakeDevice:
 
 
 class ActiveHostTests(unittest.TestCase):
+    def test_3d_reference_uses_measured_menu_not_legacy_2d_override(self):
+        ref = reference()
+        name = 'menu_after_first'
+        x,y = ref['points'][name]
+        self.assertEqual(qa.physical_touch(ref,name),qa.ANDROID_2D_MENU)
+        ref['battle_view'] = '3d'
+        self.assertEqual(qa.physical_touch(ref,name),(round(2280*x),round(1080*y)))
+        self.assertNotEqual(qa.physical_touch(ref,name),qa.ANDROID_2D_MENU)
+
     def test_reference_rejects_bad_geometry_points_and_states(self):
         with tempfile.TemporaryDirectory() as temp:
             p = Path(temp)/'ref.json'
