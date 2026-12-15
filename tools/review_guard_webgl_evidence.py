@@ -145,6 +145,9 @@ def audit_scope_matrix(manifest, matrix):
         if key in manifest:
             require(isinstance(manifest[key],str) and bool(manifest[key]), 'invalid naval scope capability')
             aliases += extra
+    if 'a06' in manifest:
+        require(isinstance(manifest['a06'],str) and bool(manifest['a06'].strip()), 'invalid A06 scope capability')
+        aliases += ('a06','transport_heli','helicoptero_transporte')
     expected = {(alias,w,h) for alias in aliases for w,h in ((1280,720),(844,390))}
     require(isinstance(matrix,list) and len(matrix)==len(expected) and all(isinstance(x,dict) for x in matrix),'incomplete navigation scope matrix')
     require({(x.get('alias'),x.get('width'),x.get('height')) for x in matrix}==expected and all(x.get('sniper_links')==1 and x.get('roundtrips')==2 and type(x.get('destinations')) is int and x['destinations']>=3 for x in matrix),'invalid navigation scope matrix')
@@ -156,6 +159,8 @@ def audit_scope_destinations(manifest, matrix, rows):
     required = SCOPED_REQUIRED_LINKS | {
         href for key, href in (SCOPED_OPTIONAL_LINKS | NAVAL_OPTIONAL_LINKS).items() if key in manifest
     }
+    if 'a06' in manifest:
+        required |= {'?unidad=a06'}
     reference = None
     for row in rows:
         links = row['nav']['links']

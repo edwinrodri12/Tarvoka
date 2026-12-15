@@ -217,6 +217,31 @@ class EvidenceTest(unittest.TestCase):
             for item in matrix:
                 item['destinations']=len(rows[0]['nav']['links'])
             audit.audit_scope_destinations(manifest,matrix,rows)
+    def test_a06_scope_combines_with_naval_capabilities(self):
+        base=('francotirador','sniper','a08','medico','logistico','g05','m07','g01','guardia')
+        air=('a06','transport_heli','helicoptero_transporte')
+        naval=('m08','usv','m04','frigate','fragata')
+        def matrix(aliases):
+            return [{'alias':alias,'width':w,'height':h,'destinations':20,'roundtrips':2,'sniper_links':1}
+                    for alias in aliases for w,h in ((1280,720),(844,390))]
+        for manifest, aliases in (({'a06':'V1.2 EN REVISION'},base+air),
+                                  ({'a06':'V1.2 EN REVISION','m08_revision':'V1.7','m04_revision':'V1.3'},base+naval+air)):
+            proof=matrix(aliases)
+            audit.audit_scope_matrix(manifest,proof)
+            self.assertRaisesRegex(ValueError,'incomplete navigation scope matrix',audit.audit_scope_matrix,manifest,proof[:-1])
+            self.assertRaisesRegex(ValueError,'invalid navigation scope matrix',audit.audit_scope_matrix,manifest,proof[:-1]+[proof[0]])
+        self.assertRaisesRegex(ValueError,'incomplete navigation scope matrix',audit.audit_scope_matrix,{},matrix(base+air))
+        for invalid in ('', ' ', None, True):
+            self.assertRaisesRegex(ValueError,'invalid A06 scope capability',audit.audit_scope_matrix,{'a06':invalid},matrix(base))
+    def test_a06_advertised_link_is_required(self):
+        manifest,matrix,rows=self.scope_fixture()
+        manifest['a06']='V1.2 EN REVISION'
+        self.assertRaisesRegex(ValueError,'missing required',audit.audit_scope_destinations,manifest,matrix,rows)
+        for row in rows:
+            row['nav']['links'].append('?unidad=a06')
+        for item in matrix:
+            item['destinations']=len(rows[0]['nav']['links'])
+        audit.audit_scope_destinations(manifest,matrix,rows)
     def test_scope_cross_checks_truncated_count(self):
         manifest, matrix, rows = self.scope_fixture()
         matrix[0]['destinations'] = 3
