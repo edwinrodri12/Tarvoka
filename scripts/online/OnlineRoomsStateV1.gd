@@ -39,7 +39,7 @@ func create_request(template: String, mode: String) -> Dictionary:
     return _request.duplicate(true)
 
 func accept_page(context: Dictionary, reply: Dictionary) -> bool:
-    if not Protocol.exact(reply,["ok","items","next"]) or not reply["items"] is Array or reply["items"].size()>32: return false
+    if reply.get("ok")!=true or not Protocol.exact(reply,["ok","items","next"]) or not reply["items"] is Array or reply["items"].size()>32: return false
     var after: Variant=context.get("after")
     if after!=null and after!=_next: return false
     var previous: String=str(after) if after!=null else ""
@@ -53,6 +53,7 @@ func accept_page(context: Dictionary, reply: Dictionary) -> bool:
         checked.append({"id":previous,"template":row["template"],"expires":int(row["expires"])})
     var cursor: Variant=reply["next"]
     if cursor!=null and (checked.size()!=32 or cursor!=previous): return false
+    if after!=null and _items.size()+checked.size()>1024: return false
     if after==null: _items=[]
     _items.append_array(checked)
     _next=cursor
@@ -61,7 +62,7 @@ func accept_page(context: Dictionary, reply: Dictionary) -> bool:
 func accept_receipt(operation: String, context: Dictionary, reply: Dictionary) -> bool:
     var code: Variant=reply.get("code")
     var id: Variant=context.get("id")
-    if not Protocol.valid_uuid(id) or reply.get("id")!=id or code not in ["waiting","matched","cancelled","expired"]: return false
+    if reply.get("ok")!=true or not Protocol.valid_uuid(id) or reply.get("id")!=id or code not in ["waiting","matched","cancelled","expired"]: return false
     if code=="matched":
         if not Protocol.exact(reply,["ok","code","id","match_id"]) or not Protocol.valid_uuid(reply["match_id"]): return false
     elif not Protocol.exact(reply,["ok","code","id"]): return false
