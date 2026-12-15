@@ -92,6 +92,16 @@ func _system_back_contract(screen: Control) -> bool:
         return false
 
     home.primary_buttons["Modo historia"].pressed.emit()
+    # Android Back closes the prologue before leaving the story menu.
+    # Closing it must not deploy a chapter or modify the live battle.
+    screen.story_chapter_menu.open_prologue()
+    if not screen.story_chapter_menu.prologue_is_open():
+        return false
+    screen._route_system_back()
+    if screen.story_chapter_menu.prologue_is_open() or not screen.story_chapter_menu.visible or home.visible:
+        return false
+    if screen.board.state!=state_before:
+        return false
     screen.story_chapter_menu._launch_selected()
     var briefing = screen.story_chapter_menu._mission_briefing
     if not briefing.visible:
