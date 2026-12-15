@@ -8,6 +8,8 @@ const Session = preload("res://scripts/core/BattleSession.gd")
 const SaveStore = preload("res://scripts/core/SaveStore.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
+const NativeTerrain = preload("res://scripts/ui/BattleTerrain3D.gd")
+const Weather = preload("res://scripts/core/Weather.gd")
 
 const CAMPAIGN_TEST := "user://tarvoka_campaign_c01_test_ui.json"
 const SKIRMISH_TEST := "user://tarvoka_battle_test_story.json"
@@ -18,6 +20,52 @@ func _initialize() -> void:
 func _cleanup(path: String) -> void:
     for suffix in ["",".tmp",".bak"]:
         DirAccess.remove_absolute(ProjectSettings.globalize_path(path + suffix))
+
+func _touch_native(view: Control, index: int, point: Vector2, pressed: bool, canceled: bool = false) -> void:
+    var event := InputEventScreenTouch.new()
+    event.index = index
+    event.position = point
+    event.pressed = pressed
+    event.canceled = canceled
+    view._on_input(event)
+
+func _test_native_gestures(screen: Control) -> void:
+    var view: Control = screen.native_board
+    var cell := Vector2i(1,2)
+    var world: Vector3 = NativeTerrain.world_at(cell)+Vector3.UP*NativeTerrain.height_at(view.cells,cell)
+    var point: Vector2 = view.camera.unproject_position(world)*view.holder.size/Vector2(view.preview.size)
+    assert(view.pick_cell(point)==cell)
+    var picks: Array[Vector2i] = []
+    var record: Callable = func(value: Vector2i): picks.append(value)
+    view.cell_pressed.connect(record)
+    var before: Dictionary = screen.board.state.duplicate(true)
+    _touch_native(view,0,point,true)
+    _touch_native(view,0,point,false,true)
+    assert(picks.is_empty())
+    _touch_native(view,0,point,true)
+    _touch_native(view,1,point+Vector2(40,0),true)
+    var drag := InputEventScreenDrag.new()
+    drag.index = 1
+    drag.position = point+Vector2(80,0)
+    view._on_input(drag)
+    assert(view.zoom_factor>1.0)
+    _touch_native(view,1,drag.position,false)
+    _touch_native(view,0,point,false)
+    assert(picks.is_empty())
+    view.frame_map()
+    _touch_native(view,0,point,true)
+    _touch_native(view,0,point,false)
+    assert(picks==[cell])
+    var mouse := InputEventMouseButton.new()
+    mouse.device = InputEvent.DEVICE_ID_EMULATION
+    mouse.button_index = MOUSE_BUTTON_LEFT
+    mouse.position = point
+    mouse.pressed = true
+    view._on_input(mouse)
+    mouse.pressed = false
+    view._on_input(mouse)
+    assert(picks==[cell] and screen.board.state==before)
+    view.cell_pressed.disconnect(record)
 
 func _test() -> void:
     _cleanup(CAMPAIGN_TEST)
@@ -51,7 +99,17 @@ func _test() -> void:
     assert(screen.native_board.visible and screen.native_board.scene != null)
     assert(screen.native_board.scene.get_meta("render_stats")["units"]["fallback_markers"] == 0)
     var before_native: Dictionary = screen.board.state.duplicate(true)
-    screen.native_board.cell_pressed.emit(Vector2i(1,2))
+    _test_native_gestures(screen)
+    # Apply a visual-only night/rain fixture without touching the mission.
+    var weather_field: Dictionary = before_native.duplicate(true)
+    weather_field["weather"] = Weather.RAIN
+    var native: Control = screen.native_board
+    assert(native.sync_board(weather_field,"",Vector2i(-1,-1),{},{},{},false,0,{},true))
+    native._climate.advance(2.0,false)
+    assert(native._climate.mode==Weather.RAIN and native._climate.weights().x==1.0)
+    assert(native.preview.get_node("CampaignSun").light_energy<0.45)
+    assert(screen.board.state==before_native)
+    screen._sync_native()
     assert(screen.board.state == before_native)
     assert(FileAccess.get_file_as_string(CAMPAIGN_TEST) == original_c01)
     screen.use_native_3d = false
