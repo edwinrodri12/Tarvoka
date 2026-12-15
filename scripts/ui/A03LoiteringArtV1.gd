@@ -6,6 +6,8 @@ const FLAG:String="a03_art_revision"
 const SHELL_COLOR:Color=Color("#56616a")
 const TRIM_COLOR:Color=Color("#202a33")
 const HERO_TRIM_COLOR:Color=Color("#45515d")
+const HERO_PAINT_NEUTRAL:Color=Color("#687681")
+const ORNAMENT_COLOR:Color=Color("#697781")
 const DAMAGE_TONE:Color=Color("#171719")
 const DAMAGE_BLEND:Array[float]=[0.0,0.12,0.30,0.52,0.72]
 const CONSUME_AT:float=0.28
@@ -224,7 +226,7 @@ static func _panel_distance(p:Vector2,center:Vector2,half_size:Vector2,chamfer:f
 static func _panel_mask(p:Vector2,kind:String)->float:
     var u:=Vector2(absf(p.x-64.0),p.y)
     if kind=="wing":
-        return minf(_panel_distance(u,Vector2(17,58),Vector2(9,9),3),_panel_distance(u,Vector2(35,73),Vector2(9,8),4))
+        return minf(_panel_distance(u,Vector2(16.5,62),Vector2(7.5,10),3),_panel_distance(u,Vector2(38,83),Vector2(5.5,5.5),2.5))
     if kind=="trim":
         return _panel_distance(p,Vector2(64,53),Vector2(4.8,17),2)
     return minf(_panel_distance(u,Vector2(4.4,24),Vector2(3.2,8),2),minf(_panel_distance(u,Vector2(6.5,59),Vector2(3.2,17),2),_panel_distance(u,Vector2(4.4,94),Vector2(3.0,10),2)))
@@ -235,7 +237,7 @@ static func _finish_pixel(p:Vector2,kind:String,grain:float)->Color:
     if kind=="roughness":
         panel=minf(_panel_mask(p,"shell"),minf(_panel_mask(p,"wing"),_panel_mask(p,"trim")))
     var inset:float=1.0-smoothstep(-0.65,0.15,panel)
-    var groove:float=1.0-smoothstep(0.25,0.90,absf(panel))
+    var groove:float=1.0-smoothstep(0.18,0.72,absf(panel))
     var rim:float=1.0-smoothstep(0.10,0.80,absf(panel+1.30))
     var weather:float=grain*rim*3.0
     if kind=="roughness":
@@ -258,7 +260,7 @@ static func _finish_pixel(p:Vector2,kind:String,grain:float)->Color:
             v=0.62-grain
     else:
         v=0.93-grain
-    v+=0.12*inset-0.36*groove+0.23*rim-0.20*weather
+    v+=0.09*inset-0.29*groove+0.19*rim-0.24*weather
     # Recessed border and narrow warm edge accents read at normal zoom.
     var value:float=clampf(v,0.0,1.0)
     return Color(value,clampf(value-0.025*rim,0.0,1.0),clampf(value-0.06*rim,0.0,1.0),1.0)
@@ -413,7 +415,7 @@ static func build(faction:int,detail:int)->Node3D:
     var trim:=_material(HERO_TRIM_COLOR if lod==13 else TRIM_COLOR,0.14,0.58)
     var ornament:StandardMaterial3D
     if lod==13:
-        ornament=_material(Color("#b2a58c"),0.65,0.42)
+        ornament=_material(ORNAMENT_COLOR,0.65,0.42)
     if lod==13:
         shell.albedo_texture=_finish_atlas("shell")
         faction_paint.albedo_texture=_finish_atlas("wing")
@@ -456,7 +458,10 @@ static func _damage_finish(root:Node3D,stage:int)->void:
     var wing:StandardMaterial3D=(body.get_node("WingL") as MeshInstance3D).material_override as StandardMaterial3D
     var trim:StandardMaterial3D=(body.get_node("DorsalTrim") as MeshInstance3D).material_override as StandardMaterial3D
     shell.albedo_color=SHELL_COLOR.lerp(DAMAGE_TONE,blend)
-    wing.albedo_color=_faction_color(int(root.get_meta("a03_faction"))).lerp(DAMAGE_TONE,blend)
+    var paint_base:Color=_faction_color(int(root.get_meta("a03_faction")))
+    if int(root.get_meta("a03_lod"))==13:
+        paint_base=paint_base.lerp(HERO_PAINT_NEUTRAL,0.28)
+    wing.albedo_color=paint_base.lerp(DAMAGE_TONE,blend)
     var trim_base:Color=HERO_TRIM_COLOR if int(root.get_meta("a03_lod"))==13 else TRIM_COLOR
     trim.albedo_color=trim_base.lerp(DAMAGE_TONE,blend)
     shell.roughness=lerpf(0.76,0.98,blend)
@@ -467,7 +472,7 @@ static func _damage_finish(root:Node3D,stage:int)->void:
         wing.metallic=lerpf(0.32,0.06,blend)
         trim.metallic=lerpf(0.66,0.10,blend)
         var ornament:StandardMaterial3D=(body.get_node("OrnamentL") as MeshInstance3D).material_override as StandardMaterial3D
-        ornament.albedo_color=Color("#b2a58c").lerp(DAMAGE_TONE,blend)
+        ornament.albedo_color=ORNAMENT_COLOR.lerp(DAMAGE_TONE,blend)
         ornament.metallic=lerpf(0.65,0.10,blend)
         ornament.roughness=lerpf(0.42,0.98,blend)
 
