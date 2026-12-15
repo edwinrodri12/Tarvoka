@@ -50,7 +50,7 @@ const FACTIONS := ["alianza_norte","pacto_escarlata","union_verde","confederacio
 const DEFAULTS := {"menu":"estandarte_de_acero_v3","battle":"estandarte_de_acero_v3_battle","campaign":"antes_del_primer_disparo"}
 const ACTS := ["antes_del_primer_disparo","fronteras_en_llamas","precio_de_la_victoria","expediente_nudo_siete","precio_de_la_paz"]
 # Explicit narrative assignment, not inferred from hidden board state.
-const OVERRIDES := {2:"silencio_de_radar",7:"oceanos_de_guerra",8:"muralla_de_hierro",9:"muralla_de_hierro",10:"punta_de_lanza",11:"punta_de_lanza",12:"muralla_de_hierro",14:"muralla_de_hierro",15:"oceanos_de_guerra",16:"muralla_de_hierro",17:"silencio_de_radar",20:"oceanos_de_guerra",24:"ultima_linea",25:"alas_supersonicas",27:"abismo_hostil",32:"silencio_de_radar",34:"muralla_de_hierro",37:"oceanos_de_guerra",44:"oceanos_de_guerra",45:"muralla_de_hierro",47:"tormenta_de_acero",49:"jefe_final",50:"precio_de_la_paz"}
+const OVERRIDES := {2:"silencio_de_radar",7:"oceanos_de_guerra",8:"muralla_de_hierro",9:"muralla_de_hierro",10:"punta_de_lanza",11:"punta_de_lanza",12:"muralla_de_hierro",13:"cielo_en_llamas",14:"muralla_de_hierro",15:"oceanos_de_guerra",16:"muralla_de_hierro",17:"silencio_de_radar",20:"oceanos_de_guerra",24:"ultima_linea",25:"alas_supersonicas",27:"abismo_hostil",29:"cuenta_regresiva",32:"silencio_de_radar",34:"muralla_de_hierro",37:"oceanos_de_guerra",44:"oceanos_de_guerra",45:"muralla_de_hierro",47:"tormenta_de_acero",49:"jefe_final",50:"precio_de_la_paz"}
 const CRITICAL := ["cuenta_regresiva","ultima_linea","silencio_de_radar"]
 static func faction(key: String) -> String:
     return key if key in FACTIONS else DEFAULTS["battle"]
@@ -61,7 +61,7 @@ static func chapter(id: int) -> String:
         return ""
     return str(OVERRIDES.get(id,ACTS[int((id-1)/10.0)]))
 static func gain(id: String) -> float:
-    # Extra six dB of headroom, never above previous V3 ceiling.
-    return minf(-9.0,float(TRACKS[id][0])-6.0) if TRACKS.has(id) else -9.0
+    # Same eight dB of headroom for every normalized master; do not clamp tracks differently.
+    return float(TRACKS[id][0])-8.0 if TRACKS.has(id) else -9.0
 static func looped(id: String) -> bool:
     return TRACKS.has(id) and bool(TRACKS[id][1])

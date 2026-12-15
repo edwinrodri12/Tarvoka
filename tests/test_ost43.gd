@@ -59,6 +59,14 @@ func _run() -> void:
         for i in range(4):
             await process_frame
         check(live.active_track=="estandarte_de_acero_v3","real home")
+        host.call("_open_credits_from_home")
+        for i in range(4):
+            await process_frame
+        check(live.active_track=="mas_alla_de_meridian","existing credits screen")
+        host.call("_close_credits_from_home")
+        for i in range(4):
+            await process_frame
+        check(live.active_track=="estandarte_de_acero_v3","return from credits")
         host.call("_prepare_skirmish")
         for i in range(4):
             await process_frame

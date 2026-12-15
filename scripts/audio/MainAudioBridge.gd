@@ -27,7 +27,7 @@ func _attach() -> void:
     add_child(director)
     settings.call("bind_audio",director)
     layout.visibility_changed.connect(_queue_context)
-    for field in ["faction_selector","story_chapter_menu","saved_matches_menu","skirmish_setup","command_menu","results_panel","home_menu"]:
+    for field in ["faction_selector","story_chapter_menu","saved_matches_menu","skirmish_setup","command_menu","results_panel","home_menu","home_credits_menu"]:
         var screen: Control=host.get(field) as Control
         if is_instance_valid(screen):
             screen.visibility_changed.connect(_queue_context)
@@ -45,6 +45,8 @@ func _sync_context() -> void:
         var id: String="estandarte_de_acero_v3"
         if _visible("faction_selector"):
             id="seleccion_comandantes"
+        elif _visible("home_credits_menu"):
+            id="mas_alla_de_meridian"
         elif _visible("story_chapter_menu") or _visible("saved_matches_menu") or _visible("skirmish_setup"):
             id="mapas_de_meridian"
         elif _visible("command_menu"):
