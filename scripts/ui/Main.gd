@@ -2848,7 +2848,12 @@ func apply_safe_menu_viewport_rect(safe: Rect2) -> bool:
     return _apply_cached_safe_menus()
 
 func _on_safe_command_visibility() -> void:
-    if not is_instance_valid(command_menu) or not command_menu.is_visible_in_tree():
+    if not is_instance_valid(command_menu):
+        return
+    # Each open is a new command lifecycle, even if its layout matches
+    # the previous open. Never let deduplication suppress fresh evidence.
+    _menu_safe_last_receipt = ""
+    if not command_menu.is_visible_in_tree():
         return
     _menu_safe_poll_remaining = 0.0
     if _menu_safe_viewport.has_area():
