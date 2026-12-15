@@ -109,6 +109,7 @@ var _menu_safe_poll_remaining := 0.0
 var _menu_safe_plugin: Object
 var _menu_safe_last_receipt := ""
 var _command_safe_last_receipt := ""
+var _command_safe_last_snapshot := ""
 var home_credits_menu: Control
 var home_settings_menu: Control
 var story_chapter_menu: Control
@@ -2754,8 +2755,12 @@ func _poll_menu_safe_area() -> void:
         _menu_safe_plugin = Engine.get_singleton("TarvokaSafeInsets")
     var raw: String = str(_menu_safe_plugin.call("requestSnapshot"))
     var decoded: Dictionary = MenuSafeRect.decode_canvas_snapshot(raw,get_viewport_rect())
+    if raw != _command_safe_last_snapshot:
+        _clear_safe_command_receipt()
     if not decoded.is_empty() and apply_safe_menu_viewport_rect(decoded["logical_safe"]):
         call_deferred("_emit_safe_menu_geometry",raw,get_viewport_rect())
+    else:
+        _clear_safe_command_receipt()
 
 func _emit_safe_menu_geometry(raw: String, measured_canvas: Rect2) -> void:
     _emit_safe_command_geometry(raw,measured_canvas)
@@ -2831,6 +2836,7 @@ func _safe_command_geometry_payload(raw: String, measured_canvas: Rect2) -> Dict
         "safe":MenuSafeLayout.rect_array(_menu_safe_viewport),"root":MenuSafeLayout.rect_array(command_menu.get_global_rect()),"controls":controls}
 
 func _clear_safe_command_receipt() -> void:
+    _command_safe_last_snapshot = ""
     if not _command_safe_last_receipt.is_empty():
         _command_safe_last_receipt = ""
         print("TARVOKA_SAFE_COMMAND_UNAVAILABLE")
@@ -2843,6 +2849,7 @@ func _emit_safe_command_geometry(raw: String, measured_canvas: Rect2) -> void:
     var encoded: String = JSON.stringify(row)
     if encoded != _command_safe_last_receipt:
         _command_safe_last_receipt = encoded
+        _command_safe_last_snapshot = raw
         print("TARVOKA_SAFE_COMMAND "+encoded)
 
 func apply_safe_menu_viewport_rect(safe: Rect2) -> bool:

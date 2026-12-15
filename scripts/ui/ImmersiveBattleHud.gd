@@ -425,10 +425,12 @@ func _poll_platform_safe_rect() -> void:
     var logical: Rect2 = get_viewport_rect()
     var decoded: Dictionary = MobileSafeRect.decode_canvas_snapshot(raw,logical)
     if decoded.is_empty():
-        return # Retain last valid geometry through a transient missing sample.
+        _invalidate_3d_safe_geometry()
+        return # Retain last valid layout, not its measured input authority.
     var signature: String = raw+"|"+str(logical)+"|"+str(parent_control.get_global_rect())
     var safe: Rect2 = decoded["logical_safe"]
     if signature != _last_safe_signature or not _safe_hud_layout:
+        _invalidate_3d_safe_geometry()
         if not apply_safe_viewport_rect(safe):
             return
         _last_safe_signature = signature
@@ -446,6 +448,14 @@ func _emit_platform_safe_geometry(raw: String, logical: Rect2, safe: Rect2, sign
     if encoded != _last_safe_geometry_receipt:
         _last_safe_geometry_receipt = encoded
         print(_safe_geometry_tag()+" "+encoded)
+
+func _invalidate_3d_safe_geometry() -> void:
+    if not safe_geometry_is_3d:
+        return # Keep the established 2D receipt protocol unchanged.
+    if not _last_safe_geometry_receipt.is_empty():
+        print("TARVOKA_SAFE_HUD_3D_UNAVAILABLE")
+    _last_safe_geometry_receipt = ""
+    _last_safe_signature = "" # A deferred old sample must not be emitted.
 
 func _safe_geometry_tag() -> String:
     return "TARVOKA_SAFE_HUD_3D" if safe_geometry_is_3d else "TARVOKA_SAFE_HUD"

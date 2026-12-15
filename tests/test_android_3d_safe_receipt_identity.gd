@@ -40,6 +40,14 @@ func _run() -> void:
     assert(view.immersive_hud._safe_geometry_tag()=="TARVOKA_SAFE_HUD_3D")
     assert(view.immersive_hud.apply_safe_viewport_rect(safe))
     await _settle()
+    # Losing a platform sample must retire evidence without moving the HUD.
+    var hud: Control = view.immersive_hud
+    var prior_rect: Rect2 = hud.get_global_rect()
+    hud._last_safe_geometry_receipt = "fixture"
+    hud._last_safe_signature = "fixture"
+    hud._invalidate_3d_safe_geometry()
+    assert(hud._last_safe_geometry_receipt.is_empty() and hud._last_safe_signature.is_empty())
+    assert(hud.get_global_rect()==prior_rect)
     var old_state: Dictionary = screen.board.state.duplicate(true)
     assert(screen._safe_command_geometry_payload(SNAPSHOT,viewport).is_empty())
     view.immersive_hud.menu_button.pressed.emit()
@@ -58,6 +66,11 @@ func _run() -> void:
         assert(safe.encloses(bounds) and not data["disabled"])
     assert(screen._safe_command_geometry_payload("invalid",viewport).is_empty())
     assert(screen._safe_command_geometry_payload(SNAPSHOT,Rect2(0,0,1280,720)).is_empty())
+    screen._emit_safe_command_geometry(SNAPSHOT,viewport)
+    assert(not screen._command_safe_last_receipt.is_empty())
+    assert(screen._command_safe_last_snapshot==SNAPSHOT)
+    screen._emit_safe_command_geometry("invalid",viewport)
+    assert(screen._command_safe_last_receipt.is_empty() and screen._command_safe_last_snapshot.is_empty())
     screen._emit_safe_command_geometry(SNAPSHOT,viewport)
     assert(not screen._command_safe_last_receipt.is_empty())
     screen.command_menu.command_buttons["resume"].pressed.emit()
