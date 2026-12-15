@@ -338,6 +338,20 @@ func _run() -> void:
     assert(viewer.preview.get_parent()!=viewer.holder)
     assert(viewer.preview.size==Framebuffer.fit_pixels(Framebuffer.physical_extent(viewer.holder)))
     assert(viewer._native_framebuffer.surface.texture==viewer.preview.get_texture())
+    # The visual profile switch must be reversible without modifying saves
+    # or rebuilding a different camera framing. Verify both live backends.
+    var quality_state: Dictionary = board.state.duplicate(true)
+    var focus_before: Vector3 = viewer._look_at
+    var zoom_before: float = viewer._camera_size
+    board.set_battery_saver(true)
+    viewer.sync_live_battle(hash(["performance-profile-test",board.state]))
+    assert(viewer.visible and not viewer._native_framebuffer.active)
+    assert(viewer.preview.get_parent()==viewer.holder)
+    assert(board.state==quality_state and viewer._look_at==focus_before and viewer._camera_size==zoom_before)
+    board.set_battery_saver(false)
+    viewer.sync_live_battle(hash(["quality-profile-test",board.state]))
+    assert(viewer.visible and viewer._native_framebuffer.active)
+    assert(board.state==quality_state and viewer._look_at==focus_before and viewer._camera_size==zoom_before)
     viewer._open_3d_command_center()
     assert(not viewer.visible and main.command_menu.visible)
     assert(not viewer._native_framebuffer.active and viewer.preview.get_parent()==viewer.holder)

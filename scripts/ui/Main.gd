@@ -135,6 +135,7 @@ var battle_3d_view: Control
 var _resume_default_3d_after_overlay := false
 # Testable platform policy; desktop legacy QA keeps its manual entry.
 var _default_live_3d := OS.has_feature("mobile")
+var _default_high_quality_3d := OS.has_feature("mobile")
 var battery_saver_button: Button
 var battle_minimap: Control
 var minimap_caption: Label
@@ -3067,6 +3068,7 @@ func _open_battle_3d() -> void:
         return
     if battle_3d_view == null or not is_instance_valid(battle_3d_view):
         battle_3d_view = BattleView3D.new()
+        battle_3d_view._prefer_high_quality = _default_high_quality_3d
         battle_3d_view.name = "Batalla3DConCuatroBiomasV20"
         add_child(battle_3d_view)
         battle_3d_view.focus_requested.connect(
