@@ -8,7 +8,7 @@ if [[ $# != 3 ]]; then
   echo 'Usage: run_sfx_ost43_joint_qa.sh GODOT MASTER_DIR NEW_EVIDENCE_DIR' >&2
   exit 2
 fi
-for cmd in git realpath tar python3 ffprobe xvfb-run timeout sha256sum find sort xargs mktemp; do
+for cmd in git realpath tar python3 ffprobe xvfb-run timeout sha256sum find sort xargs mktemp grep tee cmp wc mkdir cp rm; do
   command -v "$cmd" >/dev/null || { echo "Missing dependency: $cmd" >&2; exit 2; }
 done
 engine=$(realpath -e -- "$1")
@@ -63,7 +63,7 @@ grep -F 'PASS OST43 exact masters: 43 tracks' "$out/masters.log"
 # Each invocation has its own data/cache profile; no prior user settings.
 new_profile() {
   local profile
-  profile=$(mktemp -d "$work/profile.XXXXXX")
+  profile=$(mktemp -d "$work/profile.XXXXXX") || return 1
   export HOME="$profile/home" XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$profile/config" XDG_CACHE_HOME="$profile/cache"
   mkdir -p "$HOME" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
 }
@@ -115,26 +115,43 @@ receipt = {"schema": 1, "reference_comparison": True,
 print("PASS exact V32 PCM identity:", digest)
 PY
 grep -Fx 'PASS exact V32 PCM identity: d134a4239abe4e5b492a7aff60477e6e217922d1cef777346f23a24083ad8661' "$out/sfx-reference.log"
+# Independent suites continue after a diagnostic failure, but only a fully
+# successful ordered inventory can authorize the focused native receipt.
 run_suite() {
-  local suite=$1 mode=$2 marker=$3
-  new_profile
-  if [[ "$mode" == headless ]]; then
-    timeout 240s "$engine" --verbose --headless --audio-driver Dummy --path "$project" --script "res://tests/$suite.gd" 2>&1 | tee "$out/$suite.log"
+  local suite=$1 mode=$2 marker=$3 status=0 reason='' extra
+  shift 3
+  printf '%s\n' "$suite" >> "$out/attempted_suites.txt"
+  if ! new_profile; then
+    status=125
+    reason=profile
   else
-    timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 "$engine" --verbose --path "$project" --rendering-method gl_compatibility --audio-driver Dummy --resolution 960x540 --script "res://tests/$suite.gd" 2>&1 | tee "$out/$suite.log"
+    if [[ "$mode" == headless ]]; then
+      if timeout 240s "$engine" --verbose --headless --audio-driver Dummy --path "$project" --script "res://tests/$suite.gd" 2>&1 | tee "$out/$suite.log"; then :; else status=$?; fi
+    else
+      if timeout 240s xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 "$engine" --verbose --path "$project" --rendering-method gl_compatibility --audio-driver Dummy --resolution 960x540 --script "res://tests/$suite.gd" 2>&1 | tee "$out/$suite.log"; then :; else status=$?; fi
+    fi
+    if [[ $status != 0 ]]; then reason=process; fi
+    if ! strict_log "$out/$suite.log"; then reason="${reason:+$reason,}diagnostics"; fi
+    if ! grep -E "$marker" "$out/$suite.log"; then reason="${reason:+$reason,}marker"; fi
+    for extra in "$@"; do
+      if ! grep -Fx -- "$extra" "$out/$suite.log"; then reason="${reason:+$reason,}extra-marker"; fi
+    done
   fi
-  strict_log "$out/$suite.log"
-  grep -E "$marker" "$out/$suite.log"
-  printf '%s\n' "$suite" >> "$out/completed_suites.txt"
+  if [[ -z "$reason" ]]; then
+    printf '%s\n' "$suite" >> "$out/completed_suites.txt"
+    reason=pass
+  fi
+  printf '%s\t%s\t%s\n' "$suite" "$status" "$reason" >> "$out/suite_results.tsv"
+  # Do not mask I/O errors above; only diagnosed independent suite failures
+  # are deferred to the final exact-inventory gate.
 }
-# Run the new ownership regression first. Fail closed on any leak or error.
+: > "$out/attempted_suites.txt"
+: > "$out/completed_suites.txt"
+: > "$out/suite_results.tsv"
 run_suite test_sfx_ost43_joint_reentry display '^Joint OST/SFX reentry: checks=25 failures=0$'
-run_suite test_sfx_populated_save_state display '^Populated audio state: checks=[0-9]+ failures=0 populated=[0-9]+$'
-grep -F 'Director re-entry isolation: 16 checks, zero failures' "$out/test_sfx_populated_save_state.log"
+run_suite test_sfx_populated_save_state display '^Populated audio state: checks=[0-9]+ failures=0 populated=[0-9]+$' 'Director re-entry isolation: 16 checks, zero failures'
 run_suite test_sfx_baked_bank headless '^SFX baked bank: 67 cues, 18 loops, 3352912 PCM bytes, failures=0$'
-run_suite test_sfx_isolated_core display '^SFX isolated core: 67 cues; failures=0$'
-grep -F 'SFX local disable retirement: 12 checks, no stale audio' "$out/test_sfx_isolated_core.log"
-grep -F 'SFX unavailable scope admission: 17 checks, no stale marker' "$out/test_sfx_isolated_core.log"
+run_suite test_sfx_isolated_core display '^SFX isolated core: 67 cues; failures=0$' 'SFX local disable retirement: 12 checks, no stale audio' 'SFX unavailable scope admission: 17 checks, no stale marker'
 run_suite test_sfx_unified_actual_main display '^Unified actual Main: checks=[0-9]+ failures=0$'
 run_suite test_sfx_a03_native display '^A03 native SFX: checks=[0-9]+ failures=0$'
 run_suite test_ost43 headless '^PASS OST43:'
@@ -146,8 +163,12 @@ run_suite test_ost43_native_mix display '^PASS OST43 PCM:'
 run_suite test_ost43_lifecycle display '^PASS OST43 LIFECYCLE:'
 run_suite test_ost43_mix_stress display '^PASS OST43 STRESS:'
 run_suite test_sfx_native_wrecks display '^SFX native wrecks: failures=0$'
-run_suite test_sfx_m08_preview display '^M08 preview SFX: checks=[0-9]+ failures=0$'
-grep -F 'M08 unavailable preview: 9 checks, zero failures' "$out/test_sfx_m08_preview.log"
+run_suite test_sfx_m08_preview display '^M08 preview SFX: checks=[0-9]+ failures=0$' 'M08 unavailable preview: 9 checks, zero failures'
 run_suite test_sfx_m08_native_hit_wreck display '^M08 native hit/wreck: checks=[0-9]+ failures=0$'
-[[ $(wc -l < "$out/completed_suites.txt") == 17 && $(sort -u "$out/completed_suites.txt" | wc -l) == 17 ]]
+[[ $(wc -l < "$out/attempted_suites.txt") == 17 && $(sort -u "$out/attempted_suites.txt" | wc -l) == 17 ]]
+[[ $(wc -l < "$out/suite_results.tsv") == 17 ]]
+if ! cmp -s "$out/attempted_suites.txt" "$out/completed_suites.txt"; then
+  echo 'One or more independent suites failed; inspect suite_results.tsv and retained logs.' >&2
+  exit 1
+fi
 complete=1

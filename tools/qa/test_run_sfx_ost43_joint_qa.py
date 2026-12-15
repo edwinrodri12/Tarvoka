@@ -95,5 +95,57 @@ class JointRunner(unittest.TestCase):
                         subprocess.run(["sha256sum", "-c", "SHA256SUMS"], cwd=out, check=True, capture_output=True)
 
 
+    def test_batch_retains_late_diagnostics(self):
+        import shlex
+        calls = [shlex.split(line)[1:] for line in SOURCE.splitlines()
+                 if line.startswith("run_suite test_")]
+        names = [call[0] for call in calls]
+        self.assertEqual(len(names), 17)
+        batch = SOURCE.split("run_suite() {", 1)[1]
+        batch = "run_suite() {" + batch
+        for contaminated in (False, True):
+            with self.subTest(contaminated=contaminated), tempfile.TemporaryDirectory() as tmp:
+                out = Path(tmp)
+                fake = ["timeout() {", '  case "${@: -1}" in']
+                for index, (name, mode, pattern, *extras) in enumerate(calls):
+                    marker = pattern.removeprefix("^").removesuffix("$").replace("[0-9]+", "12")
+                    lines = [marker, *extras]
+                    code = 0
+                    if contaminated:
+                        if index == 0:
+                            code = 124
+                        elif index == 1:
+                            lines = [marker]  # Missing supplementary marker.
+                        elif index == 2:
+                            lines.append("ERROR: 5 resources still in use at exit")
+                        elif index == 3:
+                            lines = ["No positive marker"]
+                        elif index == 4:
+                            lines.append("WARNING: ObjectDB instances leaked at exit")
+                    fake.append('    ' + shlex.quote("res://tests/" + name + ".gd") + ')')
+                    fake.extend("      printf '%s\\n' " + shlex.quote(line) for line in lines)
+                    fake.append(f"      return {code};;")
+                fake.extend(["    *) return 126;;", "  esac", "}"])
+                profile = 'n=0\nnew_profile() { n=$((n+1)); return 0; }'
+                if contaminated:
+                    profile = 'n=0\nnew_profile() { n=$((n+1)); [[ $n != 6 ]]; }'
+                command = ('set -euo pipefail\nout="$1"\nengine=unused\nproject=unused\ncomplete=0\n'
+                           + STRICT_LOG + "\n" + profile + "\n" + "\n".join(fake) + "\n" + batch)
+                run = subprocess.run(["bash", "-c", command, "fixture", str(out)], capture_output=True, text=True)
+                self.assertEqual(run.returncode, int(contaminated), run.stderr)
+                self.assertEqual((out / "attempted_suites.txt").read_text().splitlines(), names)
+                rows = [line.split("\t") for line in (out / "suite_results.tsv").read_text().splitlines()]
+                self.assertEqual([row[0] for row in rows], names)
+                self.assertTrue((out / (names[-1] + ".log")).is_file())
+                if contaminated:
+                    self.assertEqual([row[2] for row in rows[:6]],
+                                     ["process", "extra-marker", "diagnostics", "marker,extra-marker,extra-marker", "diagnostics", "profile"])
+                    self.assertEqual(rows[0][1], "124")
+                    self.assertEqual(rows[5][1], "125")
+                    self.assertEqual((out / "completed_suites.txt").read_text().splitlines(), names[6:])
+                else:
+                    self.assertTrue(all(row[1:] == ["0", "pass"] for row in rows))
+                    self.assertEqual((out / "completed_suites.txt").read_text().splitlines(), names)
+
 if __name__ == "__main__":
     unittest.main()
