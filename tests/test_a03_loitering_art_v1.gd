@@ -80,6 +80,8 @@ func _run()->void:
     var roughness_atlas:Texture2D
     var normal_atlas:Texture2D
     var tangent_meshes:Dictionary={}
+    var emblem_maps:Dictionary={}
+    var emblem_hashes:Dictionary={}
     var reference:Dictionary={}
     var effect_materials:Dictionary={}
     var effect_meshes:Dictionary={}
@@ -107,7 +109,21 @@ func _run()->void:
                 else:
                     reference[key]=p.mesh
                 if lod==13 and str(p.name).begins_with("Ornament"):
-                    check(p.mesh.get_faces().size()==144 and m.albedo_texture==null and m.metallic_texture==null and not m.normal_enabled,"closed decorative relief and local material")
+                    check(p.mesh.get_faces().size()==144 and m.albedo_texture!=null and m.metallic_texture==null and not m.normal_enabled,"closed decorative relief and local material")
+                    var emblem:Texture2D=m.albedo_texture
+                    if emblem==null:
+                        check(false,"approved crest texture missing")
+                    elif emblem_maps.has(faction):
+                        check(emblem_maps[faction]==emblem,"shared faction plaque cache")
+                    else:
+                        emblem_maps[faction]=emblem
+                        var crest_image:Image=emblem.get_image()
+                        check(crest_image!=null and crest_image.get_size()==Vector2i(64,64) and crest_image.get_format()==Image.FORMAT_RGB8 and crest_image.has_mipmaps(),"bounded opaque faction crest")
+                        if crest_image!=null:
+                            var hash:HashingContext=HashingContext.new()
+                            hash.start(HashingContext.HASH_SHA256)
+                            hash.update(crest_image.get_data())
+                            emblem_hashes[hash.finish().hex_encode()]=true
                 elif lod==13:
                     check(m.albedo_texture!=null,"hero atlas")
                     if p.name in ["WingL","WingR"]:
@@ -195,6 +211,9 @@ func _run()->void:
             var old_color:Color=paint.albedo_color
             check(Art.repaint(model,(faction+2)%8),"repaint")
             check(Art.repaint(model,faction) and paint.albedo_color==old_color,"exact repaint restore")
+            if lod==13:
+                var plaque:=body.get_node("OrnamentL") as MeshInstance3D
+                check((plaque.material_override as StandardMaterial3D).albedo_texture==emblem_maps.get(faction),"exact crest repaint restore")
             var damage_colors:Dictionary={}
             var damage_roughness:float=0.0
             for stage in range(5):
@@ -233,6 +252,7 @@ func _run()->void:
     check(effect_meshes.size()==6,"six LOD/effect keys")
     check(effect_meshes["6:flash"]==effect_meshes["6:smoke"] and effect_meshes["8:flash"]==effect_meshes["8:smoke"] and effect_meshes["13:flash"]!=effect_meshes["13:smoke"],"four distinct actual effect meshes")
     check(tangent_meshes.size()==8,"eight hero surfaces with tangent channels")
+    check(emblem_maps.size()==9 and emblem_hashes.size()==9,"all eight approved crest textures plus neutral are distinct")
     var finish_maps:Array[Texture2D]=[shell_atlas,wing_atlas,trim_atlas,roughness_atlas,normal_atlas]
     var unique_maps:Dictionary={}
     for map in finish_maps:
@@ -267,13 +287,13 @@ func _run()->void:
     check(am!=bm,"per-actor paint isolation")
     var ornament_a:StandardMaterial3D=(a.get_node("Airframe/OrnamentL") as MeshInstance3D).material_override as StandardMaterial3D
     var ornament_b:StandardMaterial3D=(b.get_node("Airframe/OrnamentL") as MeshInstance3D).material_override as StandardMaterial3D
-    check(ornament_a!=ornament_b and ornament_a==(a.get_node("Airframe/OrnamentR") as MeshInstance3D).material_override,"ornament material isolation")
+    check(ornament_a!=ornament_b and ornament_a==(a.get_node("Airframe/OrnamentR") as MeshInstance3D).material_override and ornament_a.albedo_texture==ornament_b.albedo_texture,"ornament material isolation and shared faction texture")
     var ornament_original:Color=ornament_a.albedo_color
     check(Art.pose(a,"idle",0.0,3) and ornament_a.albedo_color!=ornament_original and ornament_b.albedo_color==ornament_original,"localized decorative finish follows damage without leaking")
     check(Art.pose(a,"idle",0.0,0) and ornament_a.albedo_color==ornament_original,"ornament restored exactly")
     check((a.get_node("Effects/Puff_0") as MeshInstance3D).mesh==(b.get_node("Effects/Puff_0") as MeshInstance3D).mesh,"shared effect mesh")
     Art.repaint(a,1)
-    check(b.get_meta("a03_faction")==0 and am.albedo_color!=bm.albedo_color,"no other-actor repaint")
+    check(b.get_meta("a03_faction")==0 and am.albedo_color!=bm.albedo_color and ornament_a.albedo_texture!=ornament_b.albedo_texture,"no other-actor repaint or crest leak")
     a.free()
     b.free()
     view=SubViewport.new()
