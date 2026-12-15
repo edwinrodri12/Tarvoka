@@ -27,22 +27,22 @@ jobs:
           python3 - <<'PY'
           import json
           from pathlib import Path
-          expected={"schema":1,"status":"ready","source_commit":"09be61db54b7396e0f16e89f7dd8dadbcc7fbbcc","source_tree":"9a26431504f85592b2c5eba362142edb75445c7b"}
+          expected={"schema":1,"status":"ready","source_commit":"a5b45761d074131236be13655f169d471471031a","source_tree":"e08b342d5c7dfbdb8b92c6ed7895404642ae60a3"}
           actual=json.loads(Path("qa/sfx-m08-visibility-launch.json").read_text())
           if type(actual.get("schema")) is not int or actual != expected:
               raise SystemExit("Unexpected child playback launch receipt")
           PY
       - uses: actions/checkout@v4
         with:
-          ref: 09be61db54b7396e0f16e89f7dd8dadbcc7fbbcc
+          ref: a5b45761d074131236be13655f169d471471031a
           sparse-checkout: ''
           persist-credentials: false
       - name: Verify exact source and stage isolated real Godot project
         id: prepare
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 09be61db54b7396e0f16e89f7dd8dadbcc7fbbcc
-          test "$(git rev-parse 'HEAD^{tree}')" = 9a26431504f85592b2c5eba362142edb75445c7b
+          test "$(git rev-parse HEAD)" = a5b45761d074131236be13655f169d471471031a
+          test "$(git rev-parse 'HEAD^{tree}')" = e08b342d5c7dfbdb8b92c6ed7895404642ae60a3
           mkdir -p evidence
           git rev-parse HEAD > evidence/source-commit.txt
           git rev-parse 'HEAD^{tree}' > evidence/source-tree.txt
@@ -85,6 +85,7 @@ jobs:
             if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed|ObjectDB instances leaked|resources still in use|Import failed' "evidence/$suite.log"; then fail=1; fi
           done
           grep -Fx 'SFX private child playback ownership: detached, queued, freed, reattached' evidence/test_sfx_isolated_core.log || fail=1
+          grep -Fx 'SFX storm dispatch retirement: request, started callback, independent combat' evidence/test_sfx_isolated_core.log || fail=1
           grep -Fx 'SFX isolated core: 67 cues; failures=0' evidence/test_sfx_isolated_core.log || fail=1
           grep -Fx 'SFX headroom: failures=0' evidence/test_sfx_mix_headroom.log || fail=1
           mkdir -p evidence/pcm/wavs evidence/headroom
@@ -103,7 +104,7 @@ jobs:
           set -euo pipefail
           G=/tmp/Godot_v4.3-stable_linux.x86_64
           mkdir -p evidence/m08
-          sha256sum tests/{test_m08_studio_controls_v1,test_sfx_m08_preview}.gd scripts/ui/{M08StudioControlsV1,M08SurfaceDroneV1}.gd > evidence/m08/source.sha256
+          sha256sum tests/{test_m08_studio_controls_v1,test_sfx_m08_preview,test_sfx_foundation_v1}.gd scripts/ui/{M08StudioControlsV1,M08SurfaceDroneV1}.gd scripts/audio/SfxRigClockV1.gd > evidence/m08/source.sha256
           export XDG_DATA_HOME="$RUNNER_TEMP/m08-prepare"
           mkdir -p "$XDG_DATA_HOME"
           timeout 240s "$G" --headless --path . --editor --import --quit 2>&1 | tee evidence/m08/import.log
@@ -113,6 +114,11 @@ jobs:
           grep -F 'PASS TARVOKA atlas' evidence/m08/atlas.log
           timeout 240s "$G" --headless --path . --editor --import --quit 2>&1 | tee evidence/m08/atlas-import.log
           fail=0
+          export XDG_DATA_HOME="$RUNNER_TEMP/sfx-foundation"
+          mkdir -p "$XDG_DATA_HOME"
+          if ! timeout 240s "$G" --headless --path . --script res://tests/test_sfx_foundation_v1.gd 2>&1 | tee evidence/m08/test_sfx_foundation_v1.log; then fail=1; fi
+          grep -Fq 'Godot Engine v4.3.stable' evidence/m08/test_sfx_foundation_v1.log || fail=1
+          grep -Fx 'SFX bank: 67 cues, 43 profiles, 3352912 PCM bytes, failures=0' evidence/m08/test_sfx_foundation_v1.log || fail=1
           for suite in test_m08_studio_controls_v1 test_sfx_m08_preview; do
             export XDG_DATA_HOME="$RUNNER_TEMP/m08-$suite"
             mkdir -p "$XDG_DATA_HOME"
