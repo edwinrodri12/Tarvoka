@@ -9,10 +9,11 @@ const Vision = preload("res://scripts/core/Visibility.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const Transport = preload("res://scripts/core/CampaignTransport.gd")
 const Field = preload("res://scripts/core/CampaignGroundField.gd")
+const Electronics = preload("res://scripts/core/CampaignContractsMission.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const BRIDGES := 2
-const LESSONS := ["Movimiento","Combate y contraataque","Niebla de guerra","Captura e ingresos","Producción","Suministros y combustible","Transporte de campaña"]
-enum { MOVE, COMBAT, FOG, CAPTURE, PRODUCTION, SUPPLY, CARGO }
+const LESSONS := ["Movimiento","Combate y contraataque","Niebla de guerra","Captura e ingresos","Producción","Suministros y combustible","Transporte de campaña","Habilidades de apoyo"]
+enum { MOVE, COMBAT, FOG, CAPTURE, PRODUCTION, SUPPLY, CARGO, ELECTRONIC }
 const CARRIER_TARGET := Vector2i(4,2)
 const LANDING_TARGET := Vector2i(5,2)
 
@@ -31,6 +32,8 @@ var lesson := MOVE
 var outcome := ""
 var highest_unlocked := MOVE
 var cargo: Array = []
+var electronic_state: Dictionary = {}
+var electronic_board_baseline: Dictionary = {}
 
 func _ready() -> void:
     add_theme_constant_override("separation",10)
@@ -87,6 +90,8 @@ func stop() -> void:
 
 func _fixture() -> void:
     cargo.clear()
+    electronic_state.clear()
+    electronic_board_baseline.clear()
     board.new_game(BRIDGES if lesson == MOVE else 0)
     if lesson == MOVE:
         return
@@ -123,6 +128,9 @@ func _fixture() -> void:
                 Roles.make_unit("G",0,Vector2i(1,2),"line"),
                 Roles.make_unit("X",1,Vector2i(8,6),"line")]
             board.state = Session.start(army,terrain,0,false,false,true,true)
+        ELECTRONIC:
+            electronic_state = Electronics.start()
+            _sync_electronics_board()
     board.queue_redraw()
 
 func _on_input(event: InputEvent) -> void:
@@ -165,6 +173,32 @@ func _cargo_action() -> Dictionary:
             return {"state":state,"cargo":carried}
     return {}
 
+# Read and jam on an isolated copy of the actual C21 mission. Normal
+# battle orders are not authority for the special mission; an accidental
+# move leaves this exercise requiring a reset rather than mutating C21.
+func _sync_electronics_board() -> void:
+    var field: Dictionary = electronic_state["field"]
+    board.state = {"units":field["units"].duplicate(true),
+        "terrain":field["terrain"].duplicate(true),"faction":0,"winner":-1}
+    electronic_board_baseline = board.state.duplicate(true)
+    board.cancel_selection()
+    board.campaign_markers.clear()
+    board.campaign_markers.append(Electronics.STATIONS["north"])
+    board.queue_redraw()
+
+func _electronic_command() -> String:
+    if electronic_state.is_empty() or board.state != electronic_board_baseline or not board.pending_order.is_empty():
+        return ""
+    if electronic_state["records"].has("north") and int(electronic_state["turn"]) == 1:
+        return "end"
+    if board.selected_id != Electronics.EW:
+        return ""
+    return "listen:north" if electronic_state["records"].is_empty() else "jam:north"
+
+func _electronic_ready() -> bool:
+    var command := _electronic_command()
+    return not command.is_empty() and bool(Electronics.act(electronic_state,command).get("valid",false))
+
 func _special() -> void:
     if not is_instance_valid(board) or completed or not board.pending_order.is_empty():
         return
@@ -202,6 +236,15 @@ func _special() -> void:
                 else:
                     board.campaign_markers.append(CARRIER_TARGET)
                     board.queue_redraw()
+        ELECTRONIC:
+            var command := _electronic_command()
+            if not command.is_empty():
+                var action: Dictionary = Electronics.act(electronic_state,command)
+                if bool(action.get("valid",false)):
+                    electronic_state = action["state"]
+                    _sync_electronics_board()
+                    if command == "jam:north":
+                        _complete("Interferencia activa para la próxima respuesta. Has usado dos cargas reales del G15; leer e interferir consumen una acción por ronda.")
     _refresh()
 
 func _refresh() -> void:
@@ -210,14 +253,14 @@ func _refresh() -> void:
     progress.text = "ACADEMIA · %d / %d · %s" % [lesson+1,LESSONS.size(),LESSONS[lesson]]
     confirm.disabled = completed or board.pending_order.is_empty()
     cancel.disabled = completed or (board.selected_id.is_empty() and board.pending_order.is_empty())
-    special.visible = lesson in [CAPTURE,PRODUCTION,SUPPLY,CARGO] and not completed
+    special.visible = lesson in [CAPTURE,PRODUCTION,SUPPLY,CARGO,ELECTRONIC] and not completed
     special.disabled = true
     previous_lesson.visible = lesson > MOVE
     next_lesson.visible = lesson < LESSONS.size()-1
     next_lesson.disabled = lesson >= highest_unlocked
     if completed:
         heading.text = "MOVIMIENTO COMPLETADO" if lesson == MOVE else "LECCIÓN COMPLETADA"
-        instruction.text = outcome + ("\nHas completado las siete prácticas. Puedes repetirlas antes de volver a tu partida." if lesson == CARGO else "\nContinúa con la siguiente lección o repite esta práctica.")
+        instruction.text = outcome + ("\nHas completado las ocho prácticas. Puedes repetirlas antes de volver a tu partida." if lesson == ELECTRONIC else "\nContinúa con la siguiente lección o repite esta práctica.")
         return
     if not board.pending_order.is_empty():
         var cell: Vector2i = board.pending_order["cell"]
@@ -268,6 +311,22 @@ func _refresh() -> void:
                 instruction.text = "Carga: 1 escuadra. Selecciona A y pulsa DESEMBARCAR. La escuadra ocupará la casilla libre a la derecha."
                 special.text = "DESEMBARCAR"
             special.disabled = _cargo_action().is_empty()
+        ELECTRONIC:
+            heading.text = "APOYO ELECTRÓNICO · CAMPAÑA"
+            var charges := int(electronic_state["charge"])
+            if board.state != electronic_board_baseline:
+                instruction.text = "Esta práctica usa una posición fija del capítulo 21. Reinicia si moviste alguna unidad."
+                special.text = "APOYO"
+            elif electronic_state["records"].is_empty():
+                instruction.text = "Selecciona E (G15) junto a la estación marcada y pulsa ESCUCHAR. El apoyo funciona hasta dos casillas y consume una carga. Disponibles: %d." % charges
+                special.text = "ESCUCHAR"
+            elif int(electronic_state["turn"]) == 1:
+                instruction.text = "Contrato recuperado. Quedan %d cargas y la acción se ha gastado. Cierra la ronda para volver a usar el G15." % charges
+                special.text = "CERRAR RONDA"
+            else:
+                instruction.text = "Selecciona E de nuevo y pulsa INTERFERIR. La estación no avisará durante la próxima respuesta. Disponibles: %d." % charges
+                special.text = "INTERFERIR"
+            special.disabled = not _electronic_ready()
 
 func _confirm() -> void:
     if is_instance_valid(board) and not completed:
