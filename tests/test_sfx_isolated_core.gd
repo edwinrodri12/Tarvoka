@@ -139,6 +139,7 @@ func _run() -> void:
     await _check_stream_retirement()
     await _check_foreign_voice_transfer()
     await _check_disable_retirement()
+    await _check_unavailable_scope_admission()
     print("SFX isolated core: %d cues; failures=%d" % [count,failures])
     quit(1 if failures else 0)
 
@@ -819,3 +820,43 @@ func _check_disable_retirement() -> void:
     check(not is_instance_valid(owner) and Mixer.managed_voice_count()==0,"disable fixture releases all reservations")
     if failures==failures_before:
         print("SFX local disable retirement: 12 checks, no stale audio")
+
+# Reject delayed markers at admission, not just when their sound is due.
+func _check_unavailable_scope_admission() -> void:
+    var failures_before: int=failures
+    var owner:=Control.new()
+    root.add_child(owner)
+    var audio:=Player.new()
+    audio.prewarm_enabled=false
+    owner.add_child(audio)
+    audio.set_process(false)
+    var unrelated:=Node.new()
+    owner.add_child(unrelated)
+    var lease:=Lease.new()
+    check(not lease.bind(unrelated,owner),"non-audio node cannot acquire sound scope")
+    for mode in ["disabled","suspended","inactive"]:
+        match mode:
+            "disabled": audio.enabled=false
+            "suspended": audio.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+            "inactive": audio.set_weather("clear",false,"")
+        check(not audio.accepts_scope() and not lease.bind(audio,owner) and lease._owner==null and lease._player==null,"unavailable scope rejects admission "+mode)
+        match mode:
+            "disabled": audio.enabled=true
+            "suspended": audio.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+            "inactive": audio.set_weather("clear",true,"")
+        lease.once_at(1.0,0.2,"impact_water",-13.0)
+        lease.loop("boat_light",-20.0,-1.0)
+        check(audio.accepts_scope() and not lease.live() and audio._voices.all(func(voice:AudioStreamPlayer):return not voice.playing and voice.stream==null),"reactivation cannot arm rejected marker "+mode)
+        check(lease.bind(audio,owner),"fresh scope after reactivation "+mode)
+        lease.loop("boat_light",-20.0,-1.0)
+        check(not lease._loop.is_empty() and Mixer.managed_voice_count()==1,"fresh loop only "+mode)
+        lease.cancel()
+        check(Mixer.managed_voice_count()==0,"fresh lease retirement "+mode)
+    lease=null
+    owner.queue_free()
+    await process_frame
+    await process_frame
+    await create_timer(.35,true,false,true).timeout
+    check(not is_instance_valid(owner) and Mixer.managed_voice_count()==0,"unavailable scope fixture cleaned")
+    if failures==failures_before:
+        print("SFX unavailable scope admission: 17 checks, no stale marker")
