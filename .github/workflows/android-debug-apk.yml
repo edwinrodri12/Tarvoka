@@ -34,6 +34,11 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Verify direct native audio PCM parser fixtures
+        run: |
+          python3 -B tools/test_verify_sfx_native_pcm.py
+          python3 -B -O tools/test_verify_sfx_native_pcm.py
+
       - name: Verify public Android identity parser fixtures
         run: python3 tools/test_verify_android_debug_identity.py
 
@@ -212,6 +217,7 @@ jobs:
           fi
           python3 tools/music/verify_ost43.py --apk build/TARVOKA-debug.apk --receipt build/TARVOKA-debug.music.json
           python3 tools/audit_sfx_pack.py --generated assets/generated/sfx_pcm_v32 --apk build/TARVOKA-debug.apk --reference docs/sfx_pcm_v32_reference.json --output build/TARVOKA-debug.sfx.json
+          python3 tools/verify_sfx_native_pcm.py build/TARVOKA-debug.apk --reference docs/sfx_pcm_v32_reference.json --receipt build/TARVOKA-debug.sfx-native-pcm.json
 
       - name: Verify manifest identity and create public build receipt
         shell: bash
@@ -243,6 +249,7 @@ jobs:
             build/TARVOKA-debug.a03.json
             build/TARVOKA-debug.music.json
             build/TARVOKA-debug.sfx.json
+            build/TARVOKA-debug.sfx-native-pcm.json
           if-no-files-found: error
           retention-days: 14
 

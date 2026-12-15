@@ -11,6 +11,7 @@ import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from audit_sfx_pack import PREFIX, inventory, verify_pcm_reference, apk_resources, reject_private_audio
+from verify_sfx_native_pcm import audit as audit_native_pcm
 from verify_ost43 import verify, verify_apk
 from verify_ost43_apk import mapping
 
@@ -39,6 +40,7 @@ PINNED_AUDIO_PATHS = (
     'docs/OST43_MASTERS.sha256', 'docs/sfx_pcm_v32_reference.json',
     'tools/music/verify_ost43.py', 'tools/music/verify_ost43_apk.py',
     'tools/music/verify_ost43_release_delivery.py', 'tools/audit_sfx_pack.py',
+    'tools/verify_sfx_native_pcm.py',
 )
 
 
@@ -149,8 +151,10 @@ def audit(repo, aab, apk, source, tree):
     pcm = verify_pcm_reference(manifest,ref)
     need(manifest['count']==67 and manifest['loops']==18 and manifest['pcm_bytes']==3352912,'Unexpected V32 PCM inventory')
     apk_resources(apk,files)
+    native_pcm = audit_native_pcm(apk,ref)
+    need(native_pcm['pcm_identity_sha256']==pcm, 'Direct native PCM mismatch')
     result = compare_delivery(aab,apk,music,files,(folder/'manifest.json').read_bytes())
-    result.update(source_commit=source,source_tree=tree,pinned_audio_source_files=pinned_count,aab_sha256=file_sha(aab),apk_sha256=file_sha(apk),sfx_pcm_identity_sha256=pcm,sfx_pcm_bytes=manifest['pcm_bytes'],scope='Exact original/native audio delivery only; not signing, SDK, runtime or artistic approval')
+    result.update(source_commit=source,source_tree=tree,pinned_audio_source_files=pinned_count,aab_sha256=file_sha(aab),apk_sha256=file_sha(apk),sfx_pcm_identity_sha256=pcm,sfx_pcm_bytes=manifest['pcm_bytes'],direct_native_pcm_verified=True,scope='Exact original/native audio delivery only; not signing, SDK, runtime or artistic approval')
     return result
 
 
