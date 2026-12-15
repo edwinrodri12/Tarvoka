@@ -6,6 +6,7 @@ signal back_requested
 signal advanced_requested
 signal factions_requested
 
+const MapCode = preload("res://scripts/ui/SkirmishMapCode.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Backplate = preload("res://scripts/ui/GameUiBackdrop.gd")
@@ -26,6 +27,11 @@ var objective_picker: OptionButton
 var balance_picker: OptionButton
 var first_picker: OptionButton
 var seed_picker: SpinBox
+var map_code_field: LineEdit
+var map_code_status: Label
+var copy_map_button: Button
+var paste_map_button: Button
+var apply_map_button: Button
 var summary: Label
 var start_button: Button
 var map_preview: Control
@@ -211,6 +217,7 @@ func _ready() -> void:
     seed_picker.custom_minimum_size = Vector2(145,44)
     seed_picker.value_changed.connect(func(_v: float): _changed(true))
     seed_row.add_child(seed_picker)
+    _build_map_exchange(content)
 
     content = rules_content
     _section(content,"03  /  FACCIONES Y COMANDANTES")
@@ -418,6 +425,7 @@ func apply_preset(index: int) -> void:
     _changed()
 
 func load_choices(values: Dictionary) -> void:
+    map_code_field.clear()
     selected_factions = Identity.resolved(values.get("factions",{}))
     for name in ["scenario","biome","size","roster","fog","weather","weather_cycle","economy","objective","balance","first"]:
         var picker: OptionButton = get(name + "_picker")
@@ -446,6 +454,7 @@ func _changed(manual: bool = false) -> void:
     elif roster_picker.selected == 0:
         economy_picker.select(0)
     economy_picker.disabled = roster_picker.selected in [0,2]
+    _map_message("")
     seed_picker.editable = scenario_picker.selected == Scenarios.RANDOM_SCENARIO_ID
     var preset_summary: String = "%s · %s · %s" % [
         scenario_picker.get_item_text(scenario_picker.selected),
@@ -509,3 +518,83 @@ func options() -> Dictionary:
         "seed":int(seed_picker.value),
         "factions":selected_factions.duplicate(true)
     }
+
+func _build_map_exchange(content: VBoxContainer) -> void:
+    _section(content,"CÓDIGO DE MAPA")
+    map_code_status = Label.new()
+    map_code_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    map_code_status.custom_minimum_size.y = 48
+    content.add_child(map_code_status)
+
+    map_code_field = LineEdit.new()
+    map_code_field.placeholder_text = "Escribe o pega un código TV1"
+    map_code_field.custom_minimum_size.y = 48
+    map_code_field.clear_button_enabled = true
+    map_code_field.max_length = MapCode.MAX_INPUT + 1
+    map_code_field.text_changed.connect(func(_text: String): _map_message(""))
+    map_code_field.text_submitted.connect(_apply_map_code)
+    content.add_child(map_code_field)
+    var actions := HBoxContainer.new()
+    content.add_child(actions)
+    var clipboard := DisplayServer.has_feature(DisplayServer.FEATURE_CLIPBOARD)
+    copy_map_button = _map_button(actions,"Copiar mapa" if clipboard else "Ver código",_copy_map)
+    paste_map_button = _map_button(actions,"Pegar",_paste_map)
+    paste_map_button.visible = clipboard
+    apply_map_button = _map_button(actions,"Aplicar",func(): _apply_map_code(map_code_field.text))
+    Chrome.emphasize(apply_map_button,"primary")
+
+func _map_button(row: HBoxContainer, caption: String, action: Callable) -> Button:
+    var button := Button.new()
+    button.text = caption
+    button.custom_minimum_size.y = 48
+    button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    button.pressed.connect(action)
+    Chrome.emphasize(button,"secondary")
+    row.add_child(button)
+    return button
+
+func _map_message(message: String, error: bool = false) -> void:
+    var color := Chrome.GOLD
+    if message.is_empty():
+        message = "Comparte el terreno, el tamaño y el bioma. Cada jugador elige sus reglas y facciones."
+        color = Chrome.MUTED
+    map_code_status.text = message
+    map_code_status.add_theme_color_override("font_color",Color("#FFB3AA") if error else color)
+
+func _copy_map() -> void:
+    var code := MapCode.encode(scenario_picker.selected,size_picker.selected,
+        biome_picker.selected,int(seed_picker.value))
+    if code.is_empty():
+        _map_message("No se pudo generar el código de este mapa.",true)
+        return
+    if DisplayServer.has_feature(DisplayServer.FEATURE_CLIPBOARD):
+        DisplayServer.clipboard_set(code)
+        _map_message("Código copiado · " + code)
+    else:
+        _map_message("Código del mapa · " + code)
+
+func _paste_map() -> void:
+    # Read only on explicit request. Never display unrelated clipboard data.
+    var value := DisplayServer.clipboard_get()
+    if MapCode.decode(value).is_empty():
+        _map_message("El portapapeles no contiene un código de mapa compatible.",true)
+        return
+    map_code_field.text = value.strip_edges().to_upper()
+    _map_message("Pulsa Aplicar para ver el mapa.")
+
+func _apply_map_code(code: String) -> void:
+    var choices := MapCode.decode(code)
+    if choices.is_empty():
+        _map_message("Código inválido o incompatible. Comprueba el código y la versión del juego.",true)
+        return
+    scenario_picker.select(choices["scenario"])
+    size_picker.select(choices["size"])
+    biome_picker.select(choices["biome"])
+    if choices.has("seed") and int(seed_picker.value) != choices["seed"]:
+        seed_picker.value = choices["seed"] # value_changed refreshes the preview.
+    else:
+        _changed(true)
+    map_code_field.release_focus()
+    map_code_field.clear()
+    _map_message("Mapa aplicado a la vista previa. Las reglas se conservan.")
+    map_scroll.ensure_control_visible(map_preview)
