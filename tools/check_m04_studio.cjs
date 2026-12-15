@@ -82,7 +82,7 @@ async function main(){
   fs.mkdirSync(out,{recursive:true});
   const m=JSON.parse(fs.readFileSync(process.env.M04_MANIFEST||'build/web/studio-version.json','utf8'));
   const expected=identity(m,p=>fs.readFileSync(path.join(process.env.M04_SOURCE_ROOT||process.cwd(),p)));
-  if(process.env.M04_REQUIRE_PUBLIC_MENU==='1'&&m.m04_status!=='EN REVISION')throw Error('M04 publication review status differs');
+  if(process.env.M04_REQUIRE_PUBLIC_MENU==='1'&&m.m04_status!=='ARTE APROBADO')throw Error('M04 publication approval status differs');
   if(process.env.EXPECTED_SOURCE&&m.source_commit!==process.env.EXPECTED_SOURCE)throw Error('M04 source commit differs');
   if(process.env.EXPECTED_BUNDLE&&m.bundle_sha256!==process.env.EXPECTED_BUNDLE)throw Error('M04 expected bundle differs');
   const manifestURL=new URL('studio-version.json',base);manifestURL.searchParams.set('rev',m.source_commit);
