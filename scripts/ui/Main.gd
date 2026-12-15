@@ -1020,8 +1020,9 @@ func _ready() -> void:
 
     new_game_dialog = ConfirmationDialog.new()
     new_game_dialog.title = "Comenzar nueva partida"
-    new_game_dialog.dialog_text = "Se reemplazara el progreso guardado automaticamente. El guardado manual no se borrara. Continuar?"
+    new_game_dialog.dialog_text = "Se reemplazará el autoguardado. Tu partida manual se conservará. ¿Continuar?"
     new_game_dialog.ok_button_text = "Confirmar"
+    new_game_dialog.cancel_button_text = "Cancelar"
     new_game_dialog.confirmed.connect(_confirm_new_game)
     new_game_dialog.canceled.connect(func(): _pending_visual_factions.clear())
     add_child(new_game_dialog)
@@ -2597,7 +2598,7 @@ func _new_game() -> void:
         Winter.from_index(biome_picker.get_selected_id()))
     if scenario_picker.get_selected_id() == Scenarios.RANDOM_SCENARIO_ID:
         map_name += " (semilla %d)" % int(map_seed_picker.value)
-    new_game_dialog.dialog_text = "Iniciar %s en modo %s con %s, %s, %s, bioma %s, clima %s y objetivo %s? Comienza %s. Se reemplaza el autoguardado. La partida manual se conserva." % [map_name, mode_name, roster_name, fog_name, urban_name, biome_name, weather_name, objective_name, starter_name]
+    new_game_dialog.dialog_text = "¿Iniciar %s en modo %s con %s, %s, %s, bioma %s, clima %s y objetivo %s? Comienza %s. Se reemplaza el autoguardado. La partida manual se conserva." % [map_name, mode_name, roster_name, fog_name, urban_name, biome_name, weather_name, objective_name, starter_name]
     var match_identity: Dictionary = _pending_visual_factions if Identity.is_valid(_pending_visual_factions) else Identity.from_state(board.state)
     if Identity.is_valid(match_identity):
         new_game_dialog.dialog_text += "\nBandos: %s contra %s (identidad visual)." % [
@@ -3374,12 +3375,15 @@ func _purchase_command_unit(role: String) -> void:
         command_menu.refresh()
 
 func _save_display_preferences() -> void:
-    if not DisplayPrefs.save_config({
+    var saved := DisplayPrefs.save_config({
         "isometric":board.iso_enabled,
         "battery_saver":board.battery_saver,
         "ai_detailed":board.ai_detailed,
         "minimap_enabled":_minimap_preference
-    }):
+    })
+    if is_instance_valid(home_settings_menu):
+        home_settings_menu.show_display_save_result(saved)
+    if not saved:
         board.message = "No se pudieron guardar los ajustes visuales."
 
 func _apply_minimap_visibility() -> void:

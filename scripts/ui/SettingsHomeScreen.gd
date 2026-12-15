@@ -9,6 +9,9 @@ const SafeMenuExtent = preload("res://scripts/ui/MenuSafeLayout.gd")
 signal close_requested
 signal setting_requested(key: String)
 
+const Practice = preload("res://scripts/ui/OrderPractice.gd")
+var practice: Practice
+
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Backdrop = preload("res://scripts/ui/GameUiBackdrop.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
@@ -38,6 +41,8 @@ var detail_heading: Label
 var detail_copy: Label
 var secondary_badges: Label
 var footer_note: Label
+var display_save_notice: Label
+var _display_saved := true
 var heading_title: Label
 var back_button: Button
 var _current: Dictionary = {
@@ -133,6 +138,8 @@ func _ready() -> void:
         primary.add_child(button)
         setting_buttons[key] = button
 
+    display_save_notice = _label(primary,"No se pudieron guardar los ajustes. Solo se aplicarán durante esta sesión.",15,Chrome.GOLD)
+    display_save_notice.hide()
     sound_panel=VBoxContainer.new()
     sound_panel.add_theme_constant_override("separation",12)
     primary.add_child(sound_panel)
@@ -171,6 +178,9 @@ func _ready() -> void:
     detail_copy = _label(secondary,"",16,Chrome.TEXT)
     secondary_badges = _label(secondary,"",13,Chrome.MUTED)
 
+    practice = Practice.new()
+    secondary.add_child(practice)
+    visibility_changed.connect(_sync_practice)
     var footer := HBoxContainer.new()
     footer.custom_minimum_size.y = 42
     footer.add_theme_constant_override("separation",8)
@@ -233,10 +243,10 @@ func _sound_level_changed(value: float,key: String) -> void:
         return
     var saved: bool=SfxMixer.set_level(key,int(value))
     sound_save_notice.visible=not saved
-    if not saved:
-        footer_note.text="No se pudo guardar el volumen."
-    else:
-        footer_note.text="LOS CAMBIOS SE GUARDAN AUTOMÁTICAMENTE"
+    _refresh()
+
+func show_display_save_result(saved: bool) -> void:
+    _display_saved = saved
     _refresh()
 
 func _press_setting(key: String) -> void:
@@ -245,11 +255,23 @@ func _press_setting(key: String) -> void:
     setting_requested.emit(key)
     # Host Main.gd applies the real persisted preference and calls sync_from.
 
+func _sync_practice() -> void:
+    if not is_instance_valid(practice):
+        return
+    if category_index == 2 and is_visible_in_tree():
+        practice.start(primary,bool(_current["battery_saver"]))
+    else:
+        practice.stop()
+
 func _change_category(index: int) -> void:
     if index < 0 or index >= TAB_NAMES.size():
         return
     if index==4 and category_index!=4 and is_instance_valid(audio_panel):
         audio_panel.reload()
+    if category_index != index:
+        for body in [primary,secondary]:
+            var scroll := body.get_parent() as ScrollContainer
+            scroll.scroll_vertical = 0
     category_index = index
     for i in range(category_buttons.size()):
         Chrome.emphasize(category_buttons[i],"primary" if i == index else "secondary")
@@ -263,10 +285,10 @@ func _refresh() -> void:
         return
     var titles := ["VISUALIZACIÓN TÁCTICA","RENDIMIENTO","CONTROLES","ACERCA DEL JUEGO","EFECTOS DE SONIDO"]
     var subtitles := [
-        "Dos ajustes reales que se conservan al reiniciar TARVOKA.",
+        "Elige la perspectiva del tablero y la visibilidad del minimapa.",
         "Reduce el consumo sin modificar turnos ni reglas.",
-        "Resumen de controles disponibles en batalla.",
-        "Información del estado actual del proyecto.",
+        "Práctica de movimiento · Tu partida y tus guardados se conservan.",
+        "La Red de Meridian · 50 capítulos en cinco actos.",
         "Ajusta los efectos tácticos y ambientales por separado."
     ]
     section_heading.text = titles[category_index]
@@ -284,7 +306,18 @@ func _refresh() -> void:
         if category_index==4:
             section_heading.text="MEZCLA DE AUDIO"
             section_caption.text="General, música, efectos y ambiente."
-    footer_note.text="PULSA APLICAR PARA GUARDAR" if combined and category_index==4 else "LOS CAMBIOS SE GUARDAN AUTOMÁTICAMENTE"
+    display_save_notice.visible = (display or power) and not _display_saved
+    section_caption.visible = not compact_landscape or category_index == 3
+    if display_save_notice.visible or (sound_panel.visible and sound_save_notice.visible):
+        footer_note.text = "NO SE PUDIERON GUARDAR LOS CAMBIOS"
+    elif category_index == 2:
+        footer_note.text = "LA PRÁCTICA SE REINICIA AL SALIR"
+    elif category_index == 3:
+        footer_note.text = "Consulta los créditos para ver las licencias."
+    elif combined and category_index == 4:
+        footer_note.text = "PULSA APLICAR PARA GUARDAR"
+    else:
+        footer_note.text = "LOS CAMBIOS SE GUARDAN AUTOMÁTICAMENTE"
     for key in sound_levels:
         sound_levels[key].set_value_no_signal(SfxMixer.level(key))
         sound_labels[key].text=("%s · %d%%" % ["EFECTOS" if key=="effects" else "AMBIENTE",SfxMixer.level(key)])
@@ -296,6 +329,9 @@ func _refresh() -> void:
     setting_buttons["battery_saver"].text = "GRÁFICOS   ·   %s" % (
         "RENDIMIENTO" if bool(_current["battery_saver"]) else "CALIDAD ALTA")
     setting_buttons["battery_saver"].tooltip_text = "Cambiar entre máxima calidad gráfica y ahorro de batería"
+    practice.visible = category_index == 2
+    detail_copy.visible = category_index != 2
+    _sync_practice()
     if category_index == 0:
         detail_heading.text = "RESUMEN DE PANTALLA"
         detail_copy.text = ("Vista %s\nMinimapa %s\n\n"
@@ -312,11 +348,9 @@ func _refresh() -> void:
         detail_copy.text += "\n\nTurno enemigo: %s. Las decisiones son idénticas." % ("detallado" if bool(_current["ai_detailed"]) else "rápido")
         secondary_badges.text = "No altera inteligencia artificial, economía ni turnos"
     elif category_index == 2:
-        detail_heading.text = "CONTROLES DE BATALLA"
-        detail_copy.text = ("Toca una unidad para seleccionarla y revisa su alcance. "
-            + "Las órdenes requieren confirmación antes de ejecutarse.\n\n"
-            + "Usa los controles del mapa para acercar, alejar y centrar la cámara.")
-        secondary_badges.text = "Personalización de controles: aún no disponible"
+        detail_heading.text = "TU PRIMERA ORDEN"
+        detail_copy.text = ""
+        secondary_badges.text = "Entrenamiento libre · Sin guardado"
     elif category_index==4:
         detail_heading.text="MEZCLA DE AUDIO"
         detail_copy.text="Efectos: unidades, disparos, impactos y acciones. Ambiente: lluvia, nieve y truenos.\n\n0% silencia el grupo correspondiente."
@@ -325,6 +359,9 @@ func _refresh() -> void:
             detail_copy.text="Cuatro niveles independientes. General controla toda la mezcla. La prueba utiliza el volumen guardado. Pulsa APLICAR para confirmar."
             secondary_badges.text="Un perfil de sonido · sin cambios en las partidas."
     else:
+        section_caption.text = ("La Red de Meridian · 50 capítulos en cinco actos.\n\n"
+            + "En Historia, elige un acto para consultar sus misiones. El prólogo presenta a las ocho naciones. Cada misión guarda su avance por separado.\n\n"
+            + "En Escaramuza puedes compartir el terreno con un código de mapa. El otro jugador elige sus reglas y facciones.")
         detail_heading.text = "TARVOKA · DESARROLLO"
         detail_copy.text = ("Juego original de estrategia militar por turnos.\n"
             + "Campaña La Red de Meridian en desarrollo.\n"
@@ -362,6 +399,6 @@ func reflow_for_size(viewport: Vector2) -> void:
         "font_size",14 if compact_landscape else 18)
     detail_copy.add_theme_font_size_override(
         "font_size",12 if compact_landscape else 16)
-    section_caption.visible = not compact_landscape
+    section_caption.visible = not compact_landscape or category_index == 3
     secondary_badges.visible = not compact_landscape
     footer_note.visible = not compact_landscape
