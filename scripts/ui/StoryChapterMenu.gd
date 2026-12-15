@@ -425,6 +425,8 @@ func _select_chapter(chapter: int) -> void:
         _rival_name.text = scenario["counterpart"]
         _briefing.text = scenario["briefing"]
         _objective.text = scenario["objective"]
+        if scenario.has("limit"):
+            _objective.text += " · Plazo máximo: %d rondas." % int(scenario["limit"])
     else:
         _briefing.text = ("ACTO %s · %s\n\n%s" % [
             ["I","II","III","IV","V"][active_act],ACTS[active_act],
