@@ -19,6 +19,11 @@ func _tap(drill: Practice, cell: Vector2i) -> void:
     drill.board.tap_tactical_cell(cell)
     drill._refresh()
 
+func _coordinate(drill: Practice, cell: Vector2i) -> void:
+    drill.column_picker.select(cell.x)
+    drill.row_picker.select(cell.y)
+    drill._refresh_coordinate()
+
 func _move(drill: Practice, origin: Vector2i, destination: Vector2i) -> void:
     _tap(drill,origin)
     _tap(drill,destination)
@@ -43,8 +48,20 @@ func _run() -> void:
     _check(drill.next_lesson.disabled,"avance inicial bloqueado")
     drill.next_lesson.pressed.emit()
     _check(drill.lesson == Practice.MOVE,"no se salta la práctica")
-    _move(drill,Vector2i(1,2),Vector2i(2,2))
-    _check(drill.completed,"movimiento completo")
+    _check(not drill.coordinate_panel.visible,"control alternativo opcional")
+    drill.coordinate_toggle.button_pressed=true
+    _check(drill.coordinate_panel.visible,"control por casillas visible")
+    _coordinate(drill,Vector2i(1,2))
+    _check(drill.coordinate_info.text.contains("Aliado A"),"identidad textual de unidad")
+    drill.coordinate_action.pressed.emit()
+    _check(board.selected_id=="A","selección alternativa real")
+    _coordinate(drill,Vector2i(2,2))
+    _check(drill.coordinate_info.text.contains("Destino válido"),"alcance textual")
+    var before_preview: Dictionary = board.state.duplicate(true)
+    drill.coordinate_action.pressed.emit()
+    _check(board.pending_order.get("kind")=="move" and board.state==before_preview,"previsualización alternativa no consume acción")
+    drill.confirm.pressed.emit()
+    _check(drill.completed and drill.coordinate_action.disabled,"movimiento completo y entrada bloqueada")
     if not _next(drill,Practice.COMBAT):
         quit(1)
         return
@@ -69,8 +86,12 @@ func _run() -> void:
         return
 
     _check(not Vision.is_unit_visible(board.state,0,"X"),"contacto inicialmente oculto")
+    _coordinate(drill,Vector2i(5,2))
+    _check(not drill.coordinate_info.text.contains("Rival X"),"coordenadas no revelan contacto oculto")
+    _check(drill.coordinate_info.text.contains("Sin explorar") or drill.coordinate_info.text.contains("Fuera de visión"),"estado textual de niebla")
     _move(drill,Vector2i(1,2),Vector2i(4,2))
     _check(drill.completed and Vision.is_unit_visible(board.state,0,"X"),"descubrimiento mediante movimiento")
+    _check(drill.coordinate_info.text.contains("Rival X"),"contacto textual visible tras explorar")
     if not _next(drill,Practice.CAPTURE):
         quit(1)
         return
@@ -92,6 +113,8 @@ func _run() -> void:
     _check(drill.special.disabled,"producción sin taller seleccionado rechazada")
     _tap(drill,Vector2i(0,3))
     _check(not drill.special.disabled and not drill.cancel.disabled,"taller disponible y cancelable")
+    _coordinate(drill,Vector2i(0,3))
+    _check(drill.coordinate_info.text.contains("Taller · Aliada"),"instalación textual")
     drill._cancel()
     _check(drill.special.disabled and board.selected_factory_pos==Vector2i(-1,-1),"cancelar taller no gasta créditos")
     _check(int(board.state["economy"]["credits"][0])==balance,"cancelación conserva presupuesto")
@@ -155,7 +178,7 @@ func _run() -> void:
     await process_frame
     _check(drill.board==null and not is_instance_valid(board),"liberación del tablero")
     drill.start(host,false)
-    _check(drill.lesson==Practice.MOVE and drill.next_lesson.disabled,"nueva visita desde cero")
+    _check(drill.lesson==Practice.MOVE and drill.next_lesson.disabled and not drill.coordinate_panel.visible,"nueva visita desde cero")
     drill.stop()
     await process_frame
     drill.free()
