@@ -11,6 +11,9 @@ var _session
 var _provider
 var _templates: Array=[]
 var _rooms_enabled:=false
+var _ranked_enabled:=false
+var _ranked_bar: HFlowContainer
+var _ranked_consent: Button
 var _room_bar: HFlowContainer
 var _room_new: Button
 var _room_quick: Button
@@ -51,7 +54,7 @@ var _list: ItemList
 var _tabs: TabBar
 var _confirm: ConfirmationDialog
 
-func bind_runtime(session: Variant, provider: Variant, templates: Array, rooms_enabled: bool=false) -> bool:
+func bind_runtime(session: Variant, provider: Variant, templates: Array, rooms_enabled: bool=false, ranked_enabled: bool=false) -> bool:
     if is_inside_tree() or not session is Controller or not provider is Provider or not provider.configured_for(session) or templates.size()>8:
         return false
     var checked: Array=[]
@@ -66,6 +69,7 @@ func bind_runtime(session: Variant, provider: Variant, templates: Array, rooms_e
     _provider=provider
     _templates=checked
     _rooms_enabled=rooms_enabled
+    _ranked_enabled=ranked_enabled
     return true
 
 func _ready() -> void:
@@ -133,6 +137,7 @@ func _ready() -> void:
     _tabs.add_tab("Partidas")
     if _rooms_enabled: _tabs.add_tab("Salas públicas")
     _tabs.add_tab("Historial")
+    if _ranked_enabled: _tabs.add_tab("Clasificación piloto")
     _online.add_child(_tabs)
     _tabs.tab_changed.connect(_tab)
     var tools := HBoxContainer.new()
@@ -149,6 +154,9 @@ func _ready() -> void:
     _room_retry=_button(_room_bar,"Reintentar",_retry_room)
     _room_recover=_button(_room_bar,"Recuperar",func(): _sent(_session.recover_room()))
     _room_discard=_button(_room_bar,"Descartar reintento",func(): _ask("room_discard"))
+    _ranked_bar=HFlowContainer.new()
+    _online.add_child(_ranked_bar)
+    _ranked_consent=_button(_ranked_bar,"Participar",func(): _ask("ranked_consent"))
     _list=ItemList.new()
     _list.custom_minimum_size.y=190
     _list.add_theme_font_size_override("font_size",20)
@@ -266,10 +274,14 @@ func _render() -> void:
     _selected={}
     _list.clear()
     var entries: Array=[]
-    if active: entries=_session.rooms_items() if _kind=="rooms" else _session.inbox(_kind)
+    if active:
+        if _kind=="ranked": entries=_session.ranked_view().get("leaders",[])
+        else: entries=_session.rooms_items() if _kind=="rooms" else _session.inbox(_kind)
     for item in entries:
         var text_: String
-        if _kind=="rooms":
+        if _kind=="ranked":
+            text_="%d. %s · %d Elo · %d/%d victorias" % [_list.item_count+1,item["handle"],int(item["rating"]),int(item["wins"]),int(item["games"])]
+        elif _kind=="rooms":
             text_="Sala "+item["id"].left(8)+" · "+item["template"]
         elif _kind=="history":
             var result_text: String="Victoria" if int(item["winner"])==int(item["seat"]) else "Derrota"
@@ -283,7 +295,7 @@ func _render() -> void:
         _list.add_item(text_)
         var index := _list.item_count-1
         _list.set_item_metadata(index,item.duplicate(true))
-        if item["id"]==previous:
+        if _kind!="ranked" and item["id"]==previous:
             _selected=item.duplicate(true)
             _list.select(index)
     var view: Dictionary=_session.current_view() if active else {}
@@ -293,6 +305,14 @@ func _render() -> void:
         _summary.text="Partida consultada · revisión %d · %d unidades visibles." % [int(view["revision"]),view["units"].size()]
     if not pending.is_empty():
         _summary.text+="\nOrden pendiente: recupera el recibo original antes de enviar otra."
+    if active and _kind=="ranked":
+        var rank_view: Dictionary=_session.ranked_view()
+        var own: Variant=rank_view.get("own")
+        _summary.text="Consulta la temporada piloto. Las partidas casuales no cuentan."
+        if not rank_view.is_empty():
+            _summary.text="No hay temporada activa." if rank_view["season"]==null else "Temporada "+str(rank_view["season"])+" · Piloto controlado. Participar no inicia una partida."
+            if own is Dictionary:
+                _summary.text+="\nElo %d · %d partidas · %d victorias%s" % [int(own["rating"]),int(own["games"]),int(own["wins"])," · Provisional" if int(own["games"])<5 else ""]
     if active and _kind=="history":
         _summary.text="Resultados confirmados por el servidor · "+str(entries.size())+" cargados. Actualiza para consultar nuevas partidas finalizadas."
     if active and _kind=="rooms":
@@ -322,8 +342,14 @@ func _actions() -> void:
     _invite.disabled=not ready or _template.selected<0 or _session.selected_opponent().is_empty()
     _refresh.disabled=not ready
     _more.disabled=not ready or not (_session.rooms_has_more() if _kind=="rooms" else _session.inbox_has_more(_kind))
-    _act.visible=_kind!="history"
-    _act.disabled=not ready or _kind=="history" or _selected.is_empty() or (_kind=="matches" and (_session.journal_blocked() or not _session.pending_order().is_empty()))
+    _act.visible=_kind not in ["history","ranked"]
+    _more.visible=_kind!="ranked"
+    var rank_view: Dictionary=_session.ranked_view() if active and _kind=="ranked" else {}
+    var own: Variant=rank_view.get("own")
+    _ranked_bar.visible=_ranked_enabled and _kind=="ranked"
+    _ranked_consent.disabled=not ready or rank_view.get("season")==null
+    _ranked_consent.text="Salir de la temporada" if own is Dictionary and own["opted_in"] else "Participar en piloto"
+    _act.disabled=not ready or _kind in ["history","ranked"] or _selected.is_empty() or (_kind=="matches" and (_session.journal_blocked() or not _session.pending_order().is_empty()))
     _act.text="Entrar a sala" if _kind=="rooms" else ("Consultar partida" if _kind=="matches" else ("Aceptar invitación" if _selected.get("direction")=="incoming" else "Cancelar invitación"))
     _room_bar.visible=_rooms_enabled and _kind=="rooms"
     var room_pending: bool=active and _session.rooms_pending()
@@ -345,7 +371,12 @@ func _tab(index: int) -> void:
     _pending={}
     _confirm.hide()
     _selected={}
-    _kind="invitations" if index==0 else ("matches" if index==1 else ("rooms" if _rooms_enabled and index==2 else "history"))
+    var kinds: Array=["invitations","matches"]
+    if _rooms_enabled: kinds.append("rooms")
+    kinds.append("history")
+    if _ranked_enabled: kinds.append("ranked")
+    if index<0 or index>=kinds.size(): return
+    _kind=kinds[index]
     _render()
     _actions()
 
@@ -364,7 +395,7 @@ func _find_player() -> void:
         _sent(_session.lookup(_lookup.text))
 
 func _act_selected() -> void:
-    if not _idle() or _selected.is_empty() or _kind=="history":
+    if not _idle() or _selected.is_empty() or _kind in ["history","ranked"]:
         return
     if _kind=="rooms":
         _ask("room_join")
@@ -377,7 +408,16 @@ func _ask(action: String) -> void:
     if not _idle():
         return
     _pending={"action":action,"generation":_generation}
-    if action in ["room_new","room_quick"] and _rooms_enabled and _template.selected>=0 and not _session.rooms_pending():
+    if action=="ranked_consent" and _ranked_enabled and _kind=="ranked":
+        var rank_view: Dictionary=_session.ranked_view()
+        if rank_view.get("season")==null:
+            _pending={}
+            return
+        var own: Variant=rank_view.get("own")
+        _pending["season"]=rank_view["season"]
+        _pending["opted_in"]=not (own is Dictionary and own["opted_in"])
+        _confirm.dialog_text="¿Participar en la temporada piloto? Los resultados de partidas competitivas admitidas cuentan para Elo. Tu alias solo aparecerá si es público." if _pending["opted_in"] else "¿Salir de la temporada? No borra resultados ni anula partidas competitivas ya admitidas."
+    elif action in ["room_new","room_quick"] and _rooms_enabled and _template.selected>=0 and not _session.rooms_pending():
         _pending["template"]=_template.get_item_metadata(_template.selected)
         _confirm.dialog_text="Crear solicitud casual para este escenario?"
     elif action=="room_join" and _kind=="rooms" and not _selected.is_empty() and not _session.rooms_pending():
@@ -415,6 +455,9 @@ func _confirmed() -> void:
     if pending.is_empty() or not _idle() or pending["generation"]!=_session.session_generation():
         return
     match pending["action"]:
+        "ranked_consent":
+            if _kind=="ranked" and _session.ranked_view().get("season")==pending["season"]:
+                _sent(_session.consent_ranked(pending["season"],pending["opted_in"]))
         "room_new","room_quick":
             _sent(_session.create_room(pending["template"],"room" if pending["action"]=="room_new" else "quick"))
         "room_join":
@@ -440,6 +483,9 @@ func _confirmed() -> void:
 
 func _refresh_list(more: bool) -> void:
     if not _idle(): return
+    if _kind=="ranked":
+        if not more: _sent(_session.refresh_ranked())
+        return
     _sent(_session.refresh_rooms(more) if _kind=="rooms" else _session.refresh_inbox(_kind,more))
 
 func _room_action(action: String) -> void:
