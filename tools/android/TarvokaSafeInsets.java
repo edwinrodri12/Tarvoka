@@ -96,7 +96,13 @@ public final class TarvokaSafeInsets extends GodotPlugin {
                     if (!owns(request, activity)) return;
                     final String next = capture(activity);
                     synchronized (publicationLock) {
-                        if (!owns(request, activity) || activity.isFinishing() || activity.isDestroyed()) return;
+                        if (!owns(request, activity)) return;
+                        // A lifecycle transition during capture must revoke the
+                        // previous sample as well as the newly measured one.
+                        if (activity.isFinishing() || activity.isDestroyed() || !activity.hasWindowFocus()) {
+                            snapshot = new Snapshot(null, "");
+                            return;
+                        }
                         if (!next.equals(snapshotFor(activity))) {
                             snapshot = new Snapshot(activity, next);
                             if (!next.isEmpty()) Log.i(TAG, next);
