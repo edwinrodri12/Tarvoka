@@ -240,7 +240,11 @@ func _check_foreign_director_voice() -> void:
 func _check_director_reentry() -> void:
     const FIXTURE: String="user://tarvoka_audio_reentry_fixture.cfg"
     var result: Array[bool]=[]
-    var initial_written: bool=Prefs.write(CHANGED,FIXTURE)
+    # This isolated fixture must be audible to exercise the outgoing voice;
+    # the original populated profile intentionally remains muted.
+    var audible: Dictionary=CHANGED.duplicate()
+    audible["music"]=45
+    var initial_written: bool=Prefs.write(audible,FIXTURE)
     result.append(initial_written)
     var owner:=Director.new()
     owner.config_path=FIXTURE
