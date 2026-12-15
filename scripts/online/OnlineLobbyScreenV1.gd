@@ -285,7 +285,7 @@ func _render() -> void:
             text_="Sala "+item["id"].left(8)+" · "+item["template"]
         elif _kind=="history":
             var result_text: String="Victoria" if int(item["winner"])==int(item["seat"]) else "Derrota"
-            var reason: String="Rendición" if item["reason"]=="surrender" else "Batalla"
+            var reason: String="Inactividad" if item["reason"]=="timeout" else ("Rendición" if item["reason"]=="surrender" else "Batalla")
             var date: String=Time.get_datetime_string_from_unix_time(int(item["ended_epoch"]),true)
             text_=result_text+" · "+reason+" · "+date+" UTC · "+item["id"].left(8)
         elif _kind=="matches":
