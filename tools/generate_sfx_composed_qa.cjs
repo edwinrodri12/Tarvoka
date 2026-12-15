@@ -2,7 +2,7 @@
 // Exact public base blob; generation refuses unreviewed source changes.
 const fs=require('node:fs'),crypto=require('node:crypto');
 const BASE_BLOB='b3186a4274576aeb13ab2d6dc0a14ef5ddbde1d7';
-const SOURCE='141bf53a437f3c15488914104b004b03b06944f2';
+const SOURCE='820a0555eb34c0e53e564a8227173c5279b3a167';
 const PINS={
   "feat/infantry-barracks-v5-final-corner-clearance-20261116": "b38d723922ebcb6f044eab3d1e9ac39066631fb5",
   "feat/g09-v32-studio-final-animation-20261114": "339d23a642310c4f9173deae6842fb16c71e36cb",
@@ -69,6 +69,19 @@ function generate(original,source,pins){
   const identityEnd="          bash --noprofile --norc -e -o pipefail \"$script\"\n";
   replace(identityEnd,identityEnd+[
     '',
+    '      - name: Preserve exact unpublished diagnostic package before browser validation',
+    '        id: private_diagnostic',
+    '        env:',
+    '          EXPECTED_SOURCE: ${{ steps.studio_identity.outputs.source_commit }}',
+    '          EXPECTED_BUNDLE: ${{ steps.studio_identity.outputs.bundle_sha256 }}',
+    '        run: bash /tmp/tarvoka-sfx-composed-private/sfx_composed_private_gate.sh archive',
+    '      - name: Archive exact untested diagnostic package and M06 checkers',
+    '        uses: actions/upload-artifact@v4',
+    '        with:',
+    '          name: tarvoka-composed-untested-diagnostic-web',
+    '          path: build/qa/sfx-private-diagnostic/',
+    '          if-no-files-found: error',
+    '          retention-days: 14',
     '      - name: Measure A06 and M04 real shared Web Audio independently',
     '        id: audio_a06_m04',
     '        continue-on-error: true',
@@ -135,6 +148,19 @@ function generate(original,source,pins){
     '          test -s build/qa/a06-m04-audio/receipt.json',
     '          test -s build/qa/a04-composed-audio/receipt.json',
     '          test -s build/qa/m06-browser/independent-pause-replay.json',
+    '          python3 - <<\'PY\'',
+    '          import json, os',
+    '          from pathlib import Path',
+    '          root=Path("build/qa/sfx-private-diagnostic")',
+    '          frozen=json.loads((root/"receipt.json").read_text())',
+    '          current=json.loads(Path("build/web/studio-version.json").read_text())',
+    '          replay=json.loads(Path("build/qa/m06-browser/independent-pause-replay.json").read_text())',
+    '          assert frozen["status"]=="UNTESTED_DIAGNOSTIC_PACKAGE" and frozen["release_approved"] is False',
+    '          assert frozen["source_commit"]==current["source_commit"]==os.environ["SFX_QA_SOURCE"]==replay["source_commit"]',
+    '          assert frozen["bundle_sha256"]==current["bundle_sha256"]==replay["bundle_sha256"]',
+    '          assert replay["status"]=="PASS" and replay["role"]=="submarine" and replay["pause_dispatch_schema"]==1 and replay["verified_dispatches"]==6 and len(replay["windows"])==24',
+    '          PY',
+    '          python3 /tmp/tarvoka-sfx-composed-private/archive_sfx_web_candidate.py verify build/qa/sfx-private-diagnostic --source "$SFX_QA_SOURCE" --bundle "$(sha256sum build/web/index.pck | cut -d" " -f1)"',
     '          test -s build/qa/m02-browser/pause/independent-pause-replay.json',
     '          test -s build/qa/sfx-web-pack.json',
     '      - name: Archive exact unpublished shared Studio root package',
@@ -154,7 +180,7 @@ function generate(original,source,pins){
     'name: TARVOKA private composed Studio audio QA',
     'on:',
     '  push:',
-    "    branches: ['qa/sfx-a03-reconciled-20261215']",
+    "    branches: ['qa/sfx-m06-pause-dispatch-20261215']",
     "    paths: ['qa/sfx-composed-studio-launch.json']",
     'permissions:',
     '  contents: read',
