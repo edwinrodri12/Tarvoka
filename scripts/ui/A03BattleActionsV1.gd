@@ -58,7 +58,7 @@ static func capture(scene: Node3D, prior: Dictionary, order: Dictionary, viewer:
     if not is_instance_valid(scene) or viewer not in [0,1] or int(scene.get_meta("viewer",-1))!=viewer:
         return result
     var kind := str(order.get("kind",""))
-    if kind not in ["move","attack"]:
+    if kind not in ["move","attack","attack_camp"]:
         return result
     var ids := [str(order.get("unit_id",""))]
     if kind=="attack":
@@ -70,6 +70,23 @@ static func capture(scene: Node3D, prior: Dictionary, order: Dictionary, viewer:
     if kind=="attack":
         var target: Dictionary=_unique(prior,ids[1])
         if target.get("faction")!=1-side or int(target.get("hp",0))<=0 or ids[0]==ids[1]:
+            return result
+    var camp_before:Array=[]
+    var camp_index:int=-1
+    if kind=="attack_camp":
+        var camp_cell:Variant=order.get("cell")
+        if source.get("role")!="loitering" or not public_cell(scene,camp_cell) or not prior.get("camps") is Array:
+            return result
+        camp_before=prior["camps"].duplicate(true)
+        for index in range(camp_before.size()):
+            var camp:Variant=camp_before[index]
+            if not camp is Dictionary:
+                return result
+            if camp.get("pos")==camp_cell:
+                if camp_index!=-1 or camp.get("owner")==side or not camp.get("hp") is int or camp["hp"]<=0 or not camp.get("kind") is String:
+                    return result
+                camp_index=index
+        if camp_index<0:
             return result
     var exchange: Dictionary={}
     for id in ids:
@@ -93,6 +110,9 @@ static func capture(scene: Node3D, prior: Dictionary, order: Dictionary, viewer:
     # No opponent direction or location is copied into A03 playback.
     if not participants.is_empty():
         result={"kind":kind,"command":ids[0],"defender":ids[1] if kind=="attack" else "","target":order.get("cell"),"viewer":viewer,"participants":participants,"observed":observed,"side":side,"terrain":prior.get("terrain"),"exchange":exchange}
+        if kind=="attack_camp":
+            result["camp_before"]=camp_before
+            result["camp_index"]=camp_index
     return result
 
 # Seal the exact committed exchange. Both participants are checked as
@@ -109,6 +129,7 @@ static func seal(captured: Dictionary,event: Dictionary,current: Dictionary) -> 
     if event.get("kind")!=kind or event.get("unit_id")!=id or (observed and result.get("action")!=kind):
         return {}
     var expected: Dictionary={}
+    var expected_camps:Variant=null
     var exchange: Dictionary=captured["exchange"]
     if kind=="move":
         if not captured["target"] is Vector2i or (observed and (result.get("unit_id")!=id or result.get("destination")!=captured["target"])):
@@ -119,6 +140,29 @@ static func seal(captured: Dictionary,event: Dictionary,current: Dictionary) -> 
         if target==origin or (observed and absi(target.x-origin.x)+absi(target.y-origin.y)!=1):
             return {}
         expected[id]={"role":old["role"],"cell":target,"hp":old["hp"],"faction":old["faction"]}
+    elif kind=="attack_camp":
+        var old:Dictionary=exchange[id]
+        var camps:Array=captured["camp_before"].duplicate(true)
+        var index:int=captured["camp_index"]
+        var camp:Dictionary=camps[index]
+        if old["role"]!="loitering" or result.get("attacker_id")!=id or result.get("consumed_unit_id")!=id or result.get("counter_damage")!=0:
+            return {}
+        if result.get("camp_pos")!=captured["target"] or result.get("camp_kind")!=camp["kind"]:
+            return {}
+        var damage:Variant=result.get("damage")
+        if not damage is int or damage<=0 or damage>camp["hp"]:
+            return {}
+        var remaining:int=camp["hp"]-damage
+        if result.get("remaining_hp")!=remaining or result.get("destroyed")!=(remaining==0):
+            return {}
+        if remaining==0:
+            camps.remove_at(index)
+        else:
+            camp["hp"]=remaining
+        if current.get("camps")!=camps:
+            return {}
+        expected_camps=camps
+        expected[id]={"role":old["role"],"cell":old["cell"],"hp":0,"faction":old["faction"]}
     else:
         var defender: String=captured["defender"]
         if result.get("attacker_id")!=id or result.get("defender_id")!=defender:
@@ -140,7 +184,9 @@ static func seal(captured: Dictionary,event: Dictionary,current: Dictionary) -> 
     var public_capture: Dictionary=captured.duplicate(false)
     public_capture.erase("exchange")
     public_capture.erase("terrain")
-    return {"after":current,"captured":public_capture,"expected":expected,"side":captured["side"],"terrain":captured["terrain"]}
+    public_capture.erase("camp_before")
+    public_capture.erase("camp_index")
+    return {"after":current,"captured":public_capture,"expected":expected,"side":captured["side"],"terrain":captured["terrain"],"expected_camps":expected_camps}
 
 static func seal_ai(captured: Dictionary,event: Dictionary,current: Dictionary) -> Dictionary:
     if not bool(captured.get("observed",false)):
@@ -162,6 +208,8 @@ static func consume(receipt: Dictionary,current: Dictionary,scene: Node3D,enable
     receipt.clear()
     if not enabled or saved.is_empty() or not is_same(saved.get("after"),current) or not _expected_matches(saved.get("expected",{}),current) or current.get("faction")!=saved["side"] or current.get("terrain")!=saved["terrain"]:
         return {}
+    if saved.get("expected_camps")!=null and current.get("camps")!=saved["expected_camps"]:
+        return {}
     return collect(saved["captured"],current,scene)
 
 static func consume_ai(receipt: Dictionary,current: Dictionary,scene: Node3D,enabled: bool) -> Dictionary:
@@ -181,7 +229,7 @@ static func collect(captured:Dictionary,after:Dictionary,scene:Node3D)->Dictiona
         var hp:int=int(unit.get("hp",-1))
         var cell:Variant=unit.get("pos")
         var record:Dictionary={"id":id,"cell":cell,"faction":old["faction"],"viewer":captured["viewer"],"observed":captured["observed"]}
-        if hp==0 and captured["kind"]=="attack" and cell==old["cell"]:
+        if hp==0 and captured["kind"] in ["attack","attack_camp"] and cell==old["cell"]:
             var rest:Variant=actor.get_meta("a03_rest_position")
             if not rest is Vector3 or not rest.is_finite():
                 continue
