@@ -254,11 +254,14 @@ static func svg_source(role: String, pose: String) -> String:
         move += _stroke("M12-27 L4-14 L16-7 L11 8","#BA5651",3.2)
         move += _path("M-32-29 L-26-38 L-20-28 Z","#F8CDA2","#BF7B52",1.0)
     var orientation := "rotate(%.1f)" % pose_rotation
+    # Pose marks use centered, bounded coordinates, independent of hull rotation.
+    # The original untransformed negative coordinates clipped motion/attack marks.
     # All tintable pixels use near-neutral colors. Godot multiplies by faction
     # palette AFTER reading the atlas so eight factions share one texture.
     return "<svg xmlns='http://www.w3.org/2000/svg' width='96' height='96' viewBox='0 0 96 96'>" + (
         "<ellipse cx='48' cy='79' rx='32' ry='7' fill='#14212C' opacity='0.30'/>" +
-        "<g transform='translate(48 46) %s'>%s</g>%s</svg>" % [orientation,body,move])
+        "<g transform='translate(48 46) %s'>%s</g>" % [orientation,body] +
+        "<g transform='translate(48 46) scale(0.7)'>%s</g></svg>" % move)
 
 static func build_image() -> Image:
     if _image != null and not _image.is_empty():
