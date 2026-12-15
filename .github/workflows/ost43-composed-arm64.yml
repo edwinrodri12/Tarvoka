@@ -1,0 +1,10 @@
+name: OST43 composed ARM64 diagnostic package
+on:
+  push:
+    branches: [qa/ost43-composed-arm64-20261215]
+    paths: ['.github/workflows/ost43-composed-arm64.yml']
+permissions:
+  contents: read
+jobs:
+  debug-package:
+    uses: ./.github/workflows/android-debug-apk.yml
