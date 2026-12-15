@@ -1,25 +1,42 @@
 extends VBoxContainer
 
-# A disposable copy of the actual board. The session, orders and camera
-# never reference the live battle. No save path is opened by the lesson.
+# Every lesson owns a disposable real TouchBoard and BattleSession.
+# No AI, no save paths, no live session, and no changes to game rules.
 const Board = preload("res://scripts/ui/TouchBoard.gd")
-const BRIDGES := 2
+const Session = preload("res://scripts/core/BattleSession.gd")
+const Roles = preload("res://scripts/core/UnitRoles.gd")
+const Vision = preload("res://scripts/core/Visibility.gd")
+const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
+const BRIDGES := 2
+const LESSONS := ["Movimiento","Combate y contraataque","Niebla de guerra","Captura e ingresos","Producción","Suministros y combustible"]
+enum { MOVE, COMBAT, FOG, CAPTURE, PRODUCTION, SUPPLY }
 
 var board: Board
+var progress: Label
 var heading: Label
 var instruction: Label
-var cancel: Button
 var confirm: Button
+var cancel: Button
 var reset: Button
+var special: Button
+var next_lesson: Button
+var previous_lesson: Button
 var completed := false
+var lesson := MOVE
+var outcome := ""
+var highest_unlocked := MOVE
 
 func _ready() -> void:
     add_theme_constant_override("separation",10)
+    progress = _text(14,Chrome.GOLD)
     heading = _text(18,Chrome.GOLD)
     instruction = _text(16,Chrome.TEXT)
     confirm = _action("CONFIRMAR ORDEN",_confirm,"primary")
     cancel = _action("CANCELAR ORDEN",_cancel)
+    special = _action("",_special,"primary")
+    next_lesson = _action("SIGUIENTE LECCIÓN",_advance,"primary")
+    previous_lesson = _action("LECCIÓN ANTERIOR",_previous)
     reset = _action("REINICIAR PRÁCTICA",_reset)
 
 func _text(points: int, tint: Color) -> Label:
@@ -50,12 +67,12 @@ func start(parent: Control, low_power: bool) -> void:
     board.clip_contents = true
     board.custom_minimum_size.y = 384
     parent.add_child(board)
-    board.new_game(BRIDGES)
     board.set_battery_saver(low_power)
     board.gui_input.connect(_on_input)
     board.tactical_action_committed.connect(_on_commit)
-    completed = false
-    _refresh()
+    lesson = MOVE
+    highest_unlocked = MOVE
+    _reset()
 
 func stop() -> void:
     if is_instance_valid(board):
@@ -63,33 +80,146 @@ func stop() -> void:
         board.queue_free()
         board = null
 
+func _fixture() -> void:
+    board.new_game(BRIDGES if lesson == MOVE else 0)
+    if lesson == MOVE:
+        return
+    var terrain: Array = board.state["terrain"]
+    var army: Array = []
+    match lesson:
+        COMBAT:
+            army = [Roles.make_unit("A",0,Vector2i(1,2),"tank"),
+                Roles.make_unit("X",1,Vector2i(3,2),"tank")]
+            board.state = Session.start(army,terrain,0,false,false,true,true)
+        FOG:
+            army = [
+                {"id":"A","faction":0,"hp":10,"pos":Vector2i(1,2),"move_points":3,"attack":5,"defense":0,"cover":0,"acted":false},
+                {"id":"X","faction":1,"hp":10,"pos":Vector2i(5,2),"move_points":2,"attack":4,"defense":0,"cover":0,"acted":false}]
+            board.state = Session.start(army,terrain,0,true)
+        CAPTURE:
+            army = [Roles.make_unit("A",0,Vector2i(2,4),"line"),
+                Roles.make_unit("X",1,Vector2i(8,3),"line")]
+            board.state = Session.start(army,terrain,0,false,false,true)
+            board.campaign_markers = [Vector2i(3,4)]
+        PRODUCTION:
+            army = [Roles.make_unit("A",0,Vector2i(1,2),"line"),
+                Roles.make_unit("X",1,Vector2i(8,3),"line")]
+            board.state = Session.start(army,terrain,0,false,false,true)
+            board.campaign_markers = [Vector2i(0,3)]
+        SUPPLY:
+            army = [Roles.make_unit("A",0,Vector2i(0,1),"tank"),
+                Roles.make_unit("X",1,Vector2i(8,4),"line")]
+            board.state = Session.start(army,terrain,0,false,false,true,true)
+            board.state["units"][0]["ammo"] = 0
+            board.state["units"][0]["fuel"] = 2
+    board.queue_redraw()
+
 func _on_input(event: InputEvent) -> void:
     if event is InputEventScreenTouch or event is InputEventMouseButton:
         call_deferred("_refresh")
 
-func _on_commit(_facts: Dictionary) -> void:
+func _on_commit(facts: Dictionary) -> void:
+    if not is_instance_valid(board) or completed:
+        return
+    var kind := str(facts.get("kind",""))
+    if lesson == MOVE and kind == "move":
+        _complete("La unidad ha llegado a destino. Las casillas y sus costes dependen del terreno.")
+    elif lesson == COMBAT and kind == "attack":
+        var result: Dictionary = facts.get("result",{})
+        _complete("Impacto: %d PV. Contraataque: %d PV propios. El rival solo responde si puede hacerlo; la previsión no garantiza la reacción." % [int(result.get("damage",0)),int(result.get("counter_damage",0))])
+    elif lesson == FOG and kind == "move" and Vision.is_unit_visible(board.state,0,"X"):
+        _complete("Contacto revelado por la visión de tu unidad. Los enemigos ocultos no son objetivos válidos.")
+    _refresh()
+
+func _complete(message: String) -> void:
     completed = true
+    outcome = message
+    highest_unlocked = maxi(highest_unlocked,mini(lesson+1,LESSONS.size()-1))
     board.campaign_locked = true
+    _refresh()
+
+func _capture_ready() -> bool:
+    return board.pending_order.is_empty() and board.state["units"][0]["pos"] == Vector2i(3,4)
+
+func _special() -> void:
+    if not is_instance_valid(board) or completed or not board.pending_order.is_empty():
+        return
+    match lesson:
+        CAPTURE:
+            if not _capture_ready():
+                return
+            var before := int(board.state["economy"]["credits"][0])
+            board.finish_turn()
+            if int(board.state["faction"]) != 1 or int(board.state["economy"]["sites"][2]["owner"]) != 0:
+                _refresh()
+                return
+            # Empty opponent phase in this exercise only, to show real income.
+            board.finish_turn()
+            if int(board.state["faction"]) == 0:
+                var gained := int(board.state["economy"]["credits"][0])-before
+                _complete("Ciudad capturada. Al comenzar tu siguiente turno recibiste %d créditos. La captura no paga de inmediato." % gained)
+        PRODUCTION:
+            if board.buy_selected("scout"):
+                _complete("Explorador producido por %d créditos. La instalación está ocupada y la unidad actuará en su próximo turno." % Economy.cost("scout"))
+        SUPPLY:
+            var old: Dictionary = board.state["units"][0].duplicate(true)
+            if board.resupply_selected():
+                var fresh: Dictionary = board.state["units"][0]
+                _complete("Recuperaste %d de munición y %d de combustible. El servicio consume recursos y una acción; reserva combustible para regresar." % [int(fresh["ammo"])-int(old["ammo"]),int(fresh["fuel"])-int(old["fuel"])])
     _refresh()
 
 func _refresh() -> void:
     if not is_instance_valid(board):
         return
+    progress.text = "ACADEMIA · %d / %d · %s" % [lesson+1,LESSONS.size(),LESSONS[lesson]]
     confirm.disabled = completed or board.pending_order.is_empty()
-    cancel.disabled = completed or board.selected_id.is_empty()
+    cancel.disabled = completed or (board.selected_id.is_empty() and board.pending_order.is_empty())
+    special.visible = lesson in [CAPTURE,PRODUCTION,SUPPLY] and not completed
+    special.disabled = true
+    previous_lesson.visible = lesson > MOVE
+    next_lesson.visible = lesson < LESSONS.size()-1
+    next_lesson.disabled = lesson >= highest_unlocked
     if completed:
-        heading.text = "MOVIMIENTO COMPLETADO"
-        instruction.text = "La unidad ha llegado a destino. Puedes repetir la práctica con la otra unidad o volver al menú."
-    elif not board.pending_order.is_empty():
+        heading.text = "MOVIMIENTO COMPLETADO" if lesson == MOVE else "LECCIÓN COMPLETADA"
+        instruction.text = outcome + ("\nHas completado las seis prácticas. Puedes repetirlas antes de volver a tu partida." if lesson == SUPPLY else "\nContinúa con la siguiente lección o repite esta práctica.")
+        return
+    if not board.pending_order.is_empty():
         var cell: Vector2i = board.pending_order["cell"]
         heading.text = "03   CONFIRMA LA ORDEN"
-        instruction.text = "Destino de %s · columna %d, fila %d. Toca de nuevo la casilla o confirma aquí. Cancelar permite elegir otro destino sin gastar movimiento." % [board.selected_id,cell.x+1,cell.y+1]
-    elif not board.selected_id.is_empty():
-        heading.text = "02   ELIGE UN DESTINO"
-        instruction.text = "Elige una casilla azul para mover a %s. El número indica el coste de llegar allí. El río solo se cruza por los puentes." % board.selected_id
-    else:
-        heading.text = "01   SELECCIONA UNA UNIDAD"
-        instruction.text = "Toca uno de los círculos azules, A o B. Las casillas resaltadas indican hasta dónde puede llegar. Desliza para mover la cámara y pellizca para ajustar el zoom."
+        if board.pending_order.get("kind") == "attack":
+            instruction.text = board.message + "\nCompara el daño y la posible respuesta antes de confirmar."
+        else:
+            instruction.text = "Destino de %s · columna %d, fila %d. Toca de nuevo la casilla o confirma aquí. Cancelar no gasta movimiento." % [board.selected_id,cell.x+1,cell.y+1]
+        return
+    match lesson:
+        MOVE:
+            if not board.selected_id.is_empty():
+                heading.text = "02   ELIGE UN DESTINO"
+                instruction.text = "Elige una casilla azul para mover a %s. El número indica el coste de llegar allí. El río solo se cruza por los puentes." % board.selected_id
+            else:
+                heading.text = "01   SELECCIONA UNA UNIDAD"
+                instruction.text = "Toca uno de los círculos azules, A o B. Las casillas resaltadas indican hasta dónde puede llegar. Desliza para mover la cámara y pellizca para ajustar el zoom."
+        COMBAT:
+            heading.text = "ACÉRCATE Y ATACA"
+            instruction.text = "Selecciona tu tanque A y muévelo una casilla a la derecha. Después toca el tanque rival X y confirma el ataque. La reacción depende del alcance, el arma y la munición. Si pierdes el alcance, reinicia."
+        FOG:
+            heading.text = "RECONOCE EL TERRENO"
+            instruction.text = "Selecciona A y avanza tres casillas a la derecha para explorar. La niebla limita los objetivos disponibles. Si no revelas el contacto en esta orden, reinicia."
+        CAPTURE:
+            heading.text = "ASEGURA LA CIUDAD"
+            instruction.text = "Mueve a la infantería A una casilla a la derecha, sobre la ciudad neutral marcada. La propiedad cambia al finalizar el turno; los ingresos llegan al comenzar tu siguiente turno."
+            special.text = "TERMINAR TURNO Y VER INGRESOS"
+            special.disabled = not _capture_ready()
+        PRODUCTION:
+            heading.text = "REFUERZA EL EJÉRCITO"
+            instruction.text = "Toca el taller aliado marcado y produce un explorador por %d créditos. Necesitas fondos, una instalación apropiada y una casilla libre." % Economy.cost("scout")
+            special.text = "PRODUCIR EXPLORADOR"
+            special.disabled = not board.can_purchase_selected("scout")
+        SUPPLY:
+            heading.text = "REPÓN LOS RECURSOS"
+            instruction.text = "Selecciona el tanque A en la instalación aliada. Le faltan munición y combustible. Reabastece antes de salir; moverte consume combustible y disparar consume munición."
+            special.text = "REABASTECER TANQUE"
+            special.disabled = not board.can_resupply_selected()
 
 func _confirm() -> void:
     if is_instance_valid(board) and not completed:
@@ -104,8 +234,19 @@ func _cancel() -> void:
             board.cancel_prepared_order()
         _refresh()
 
+func _advance() -> void:
+    if is_instance_valid(board) and lesson < highest_unlocked:
+        lesson += 1
+        _reset()
+
+func _previous() -> void:
+    if is_instance_valid(board) and lesson > MOVE:
+        lesson -= 1
+        _reset()
+
 func _reset() -> void:
     if is_instance_valid(board):
-        board.new_game(BRIDGES)
         completed = false
+        outcome = ""
+        _fixture()
         _refresh()
