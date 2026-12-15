@@ -13,6 +13,7 @@ import time
 import zipfile
 
 import active_lifecycle_contract as contract
+import android_3d_metrics as metrics
 import active_command_guard as command
 import admit_3d_api36_runtime as admission
 import collect_android_3d_calibration as pending
@@ -83,6 +84,7 @@ class ActiveDevice(pending.Device):
         elif BEFORE[name] == 'hud':
             need(self.phase.latest(current, pid) == self.phase.latest(previous, pid), 'HUD geometry changed at dispatch')
         (self.out / (name + '-dispatch.log')).write_text(current + '\n')
+        begin_ns = time.monotonic_ns()
         self.back.dispatch(action, self.qa.adb, self.qa.pid)
         time.sleep(2)
         after = self.sample(name, 'after', pid, action, AFTER[name])
@@ -94,6 +96,7 @@ class ActiveDevice(pending.Device):
         pending.write_json(self.out / (name + '-active-action.json'), result)
         self.records[name] = admission.file_sha(self.out / (name + '-active-action.json'))
         self.actions.append(name)
+        self.record_metrics(name,pid,begin_ns)
 
     def wait_save(self, slot, name, state):
         return self.qa.wait_save(SLOTS[slot], state, self.out, 'state-' + name)
@@ -133,7 +136,7 @@ class ActiveDevice(pending.Device):
                     terminal_files=self.back.terminal_receipt(self.out))
 
 
-def replay(root, admitted, ref, guard, legacy):
+def replay(root, admitted, ref, guard, legacy, *, require_metrics=False):
     root = Path(root)
     qa, menu, phase, back, nav, startup, focus = legacy
     need(contract.parse((root / 'admission.json').read_bytes()) == admitted, 'Wrong admitted archive')
@@ -227,6 +230,7 @@ def replay(root, admitted, ref, guard, legacy):
     events = (root / 'events.txt').read_text(); log = (root / 'final-logcat.txt').read_text()
     need(not any(pending.PKG in line and re.search(r'am_crash|am_anr', line) for line in events.splitlines()) and not pending.FAIL.search(log), 'Runtime failure in terminal evidence')
     result.update(status='ACTIVE_CALIBRATION_REPLAYED_NOT_CERTIFIED', actions=len(contract.ACTIONS), captures=len(expected_png))
+    result["metrics"] = metrics.replay_receipt(root,r,[(n,original if i<6 else cold) for i,n in enumerate(contract.ACTIONS)],required=require_metrics)
     return result
 
 
@@ -246,7 +250,7 @@ def main():
     guard = command.CommandGuard(command.load_templates(args.native_archive, admitted, contract.parse(proof)), ref)
     legacy = pending.load_legacy(args.legacy_root)
     if args.mode == 'replay':
-        print(json.dumps(replay(args.out, admitted, ref, guard, legacy), indent=2, sort_keys=True))
+        print(json.dumps(replay(args.out, admitted, ref, guard, legacy, require_metrics=True), indent=2, sort_keys=True))
         return
     args.out.mkdir(parents=True, exist_ok=False)
     pending.write_json(args.out / 'admission.json', admitted)
@@ -257,7 +261,9 @@ def main():
         need(admission.file_sha(apk) == admitted['apk_sha256'], 'APK changed after admission')
         device = ActiveDevice(args.out, apk, legacy, guard, ref)
         device.setup()
+        device.metrics=metrics.Probe(args.out,device.qa.adb,device.qa.pid)
         result = contract.run(device, ref)
+        result["metrics_sha256"]=admission.file_sha(args.out/"metrics/samples.json")
         result.update(apk_sha256=admitted['apk_sha256'], reference_sha256=admitted['payload_sha256']['battle-reference.json'])
         pending.write_json(args.out / 'active-calibration-receipt.json', result)
         print(result['status'])

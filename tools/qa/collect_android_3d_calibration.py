@@ -17,6 +17,7 @@ import time
 import zipfile
 from PIL import Image
 import admit_3d_api36_runtime as admission
+import android_3d_metrics as metrics
 
 LEGACY='444ce076acd88b087918b6bdac55a3108fcba1e6'
 PKG='com.edwinrodri12.tarvoka.playableqa'
@@ -130,6 +131,11 @@ class Device:
         self.out=Path(out);self.apk=Path(apk)
         self.qa,self.menu,self.phase,self.back,self.nav,self.startup,self.focus_proof=legacy
         self.actions=[];self.component=None
+        self.metrics=None
+
+    def record_metrics(self,name,pid,begin_ns):
+        if self.metrics is not None:
+            self.metrics.sample(name,pid,time.monotonic_ns()-begin_ns)
 
     def setup(self):
         q=self.qa
@@ -222,6 +228,7 @@ class Device:
         if name=='cancel_a':
             need(self.qa.string('shell','settings','get','secure','navigation_mode')=='2','Navigation mode changed')
             region=self.back.edge_precheck(self.out,pid,dispatch['windows'],current)
+        begin_ns=time.monotonic_ns()
         self.back.dispatch(action,self.qa.adb,self.qa.pid)
         time.sleep(2)
         expected=PENDING[name][1] if name in PENDING else False
@@ -237,6 +244,7 @@ class Device:
         action['captures']={'before':before,'after':after}
         write_json(self.out/(name+'-tap.json'),action)
         self.actions.append(name)
+        self.record_metrics(name,pid,begin_ns)
 
     def wait_save(self,name,state):
         return self.qa.wait_save(AUTO,state,self.out,name)
@@ -287,7 +295,10 @@ def main():
                 need(admission.file_sha(root/name)==admitted['payload_sha256'][name],'Input changed after admission')
         ref=admission.unique_json((root/'pending-reference.json').read_bytes())
         device=Device(args.out,root/admission.APK,legacy)
-        device.setup();result=run_sequence(device,ref)
+        device.setup()
+        device.metrics=metrics.Probe(args.out,device.qa.adb,device.qa.pid)
+        result=run_sequence(device,ref)
+        result["metrics_sha256"]=admission.file_sha(args.out/"metrics/samples.json")
         result.update(apk_sha256=admitted['apk_sha256'],reference_sha256=admitted['payload_sha256']['pending-reference.json'])
         write_json(args.out/'calibration-receipt.json',result)
         print(result['status'])

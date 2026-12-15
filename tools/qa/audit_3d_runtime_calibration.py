@@ -8,6 +8,7 @@ import zipfile
 from PIL import Image
 import admit_3d_api36_runtime as admission
 import collect_android_3d_calibration as c
+import android_3d_metrics as metrics
 
 need=admission.need
 CHECKPOINTS={
@@ -50,7 +51,7 @@ def capture(path,expected):
         need(any(lo!=hi for lo,hi in im.convert('RGB').getextrema()),'Uniform physical capture: '+path.name)
 
 
-def replay(root,admitted,ref,legacy):
+def replay(root,admitted,ref,legacy,*,require_metrics=False):
     root=Path(root)
     qa,menu,phase,back,nav,startup,focus_proof=legacy
     need(read_json(root/'admission.json')==admitted,'Admission receipt differs from build archive')
@@ -121,7 +122,8 @@ def replay(root,admitted,ref,legacy):
         records[name]={'pid':pid,'captures':a['captures'],'layout_sha256':{k:admission.sha(v.encode()) for k,v in [('before',before),('dispatch',dispatch),('after',after)]}}
     events=(root/'events.txt').read_text();log=(root/'final-logcat.txt').read_text()
     need(not any(c.PKG in line and re.search(r'am_crash|am_anr',line) for line in events.splitlines()) and not c.FAIL.search(log),'Runtime failure in terminal evidence')
-    return {'status':'CALIBRATION_REPLAYED_NOT_CERTIFIED','apk_sha256':admitted['apk_sha256'],'reference_sha256':r['reference_sha256'],'states':states,'actions':records,'runtime_approved':False,'visual_approved':False,'physical_device_approved':False,'production_approved':False}
+    measured=metrics.replay_receipt(root,r,[(n,original if i<9 else cold) for i,n in enumerate(c.ACTIONS)],required=require_metrics)
+    return {'metrics':measured,'status':'CALIBRATION_REPLAYED_NOT_CERTIFIED','apk_sha256':admitted['apk_sha256'],'reference_sha256':r['reference_sha256'],'states':states,'actions':records,'runtime_approved':False,'visual_approved':False,'physical_device_approved':False,'production_approved':False}
 
 
 if __name__=='__main__':
@@ -134,4 +136,4 @@ if __name__=='__main__':
         raw=z.read('pending-reference.json')
         need(admission.sha(raw)==admitted['payload_sha256']['pending-reference.json'],'Reference changed after admission')
         ref=admission.unique_json(raw)
-    print(json.dumps(replay(args.root,admitted,ref,c.load_legacy(args.legacy_root)),sort_keys=True,indent=2))
+    print(json.dumps(replay(args.root,admitted,ref,c.load_legacy(args.legacy_root),require_metrics=True),sort_keys=True,indent=2))
