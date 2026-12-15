@@ -8,11 +8,21 @@ const {createHash}=require('node:crypto');
 let chromium,PNG,observeA08Canvas,awaitA08Render,watchA08Packages,requireA08Package;
 const base=process.env.M06_STUDIO_BASE||'http://127.0.0.1:8142/';
 const out=process.env.M06_EVIDENCE_DIR||'build/qa/m06-browser';
+const privatePackage=process.argv.includes('--private-package');
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const valid=r=>Array.isArray(r)&&r.length===4&&r.every(Number.isFinite)&&r[2]>r[0]&&r[3]>r[1];
 const center=(r,b)=>({x:b.x+(r[0]+r[2])*b.width/2,y:b.y+(r[1]+r[3])*b.height/2});
 const inside=r=>valid(r)&&r.every(v=>v>=-0.001&&v<=1.001);
 const clipped=r=>valid(r)?[Math.max(0,r[0]),Math.max(0,r[1]),Math.min(1,r[2]),Math.min(1,r[3])]:[];
+function checkPrivatePackage(manifest,base){
+  const url=new URL(base);
+  assert.equal(url.protocol,'http:','private package must use local HTTP');
+  assert.equal(url.hostname,'127.0.0.1','private package must stay on loopback');
+  assert.equal(manifest.published,false,'private proof must not claim publication');
+  assert.match(manifest.source_commit,/^[a-f0-9]{40}$/);
+  assert.match(manifest.bundle_sha256,/^[a-f0-9]{64}$/);
+  assert.equal(manifest.files?.['index.pck'],manifest.bundle_sha256,'private PCK manifest differs');
+}
 async function state(page){return page.evaluate(()=>window.__tarvokaM06Entry);}
 async function wait(page,predicate){await page.waitForFunction(predicate,null,{timeout:15000});return state(page);}
 // A clipped sliver or a moving control is not a reliable click target.
@@ -195,6 +205,14 @@ function rasterSelfTest(){
   check('time-sensitive pause active',()=>assert(pauseWindow(live,g)));
   for(const [label,patch] of Object.entries({'late phase':{phase:.9},'early phase':{phase:.1},'stale playback':{playback_id:10},'wrong action':{active_kind:'impact'},'completed action':{playing:false},'already paused':{paused:true},'missing visual marker':{attack:false}}))
     check('time-sensitive pause rejects '+label,()=>assert(!pauseWindow({...live,...patch},g)));
+  const privateIdentity={published:false,source_commit:'a'.repeat(40),bundle_sha256:'b'.repeat(64),files:{'index.pck':'b'.repeat(64)}};
+  check('private immutable package identity',()=>checkPrivatePackage(privateIdentity,'http://127.0.0.1:8129/'));
+  for(const [label,manifest,url] of [
+    ['published',{...privateIdentity,published:true},'http://127.0.0.1:8129/'],
+    ['nonlocal',privateIdentity,'https://example.com/'],
+    ['wrong PCK',{...privateIdentity,files:{'index.pck':'c'.repeat(64)}},'http://127.0.0.1:8129/'],
+    ['bad source',{...privateIdentity,source_commit:'latest'},'http://127.0.0.1:8129/']
+  ])check('private package rejects '+label,()=>assert.throws(()=>checkPrivatePackage(manifest,url)));
   console.log('PASS M06 raster and control self-test: '+passed+' cases');
 }
 if(process.argv.includes('--self-test')) rasterSelfTest();
@@ -203,11 +221,12 @@ else (async()=>{
   ({PNG}=require(process.cwd()+'/node_modules/pngjs'));
   ({observeA08Canvas,awaitA08Render,watchA08Packages,requireA08Package}=require('./check_a08_shared_webgl.cjs'));
   fs.mkdirSync(out,{recursive:true});
-  const manifestUrl=new URL('studio-version.json',base);
+  const manifestUrl=new URL(privatePackage?'a04-qa-identity.json':'studio-version.json',base);
   manifestUrl.searchParams.set('rev',process.env.EXPECTED_SOURCE||'');
   const response=await fetch(manifestUrl,{headers:{'Cache-Control':'no-cache'}});
   assert(response.ok,'manifest HTTP '+response.status);
   const manifest=await response.json();
+  if(privatePackage)checkPrivatePackage(manifest,base);
   for(const [key,value] of Object.entries({source_commit:process.env.EXPECTED_SOURCE,bundle_sha256:process.env.EXPECTED_BUNDLE,m06_revision:process.env.EXPECTED_M06_REVISION,m06_source_sha256:process.env.EXPECTED_M06_SOURCE,m06_entry:'?unidad=m06'})){
     assert.equal(typeof value,'string','missing expectation '+key);
     assert.equal(manifest[key],value,key);
@@ -235,11 +254,15 @@ else (async()=>{
         const transfers=await watchA08Packages(cdp,manifest.source_commit,manifest.bundle_sha256,base);
         const url=new URL(base);url.searchParams.set('unidad',alias);
         assert((await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:60000}))?.ok());
-        const link=page.locator('#tarvoka-engineer-build a[href="?unidad=m06"]');
-        assert.equal(await link.count(),1,'single link in same viewer');
-        assert.equal(await link.evaluate(el=>el.href),new URL(manifest.m06_entry,base).href);
-        const menu=page.locator('#tarvoka-a02-compact-nav');
-        assert.equal(await menu.count(),1);assert.equal(await menu.evaluate(el=>el.open),false);
+        // Private exports intentionally use the unmodified Godot HTML shell.
+        // Production shared viewer retains all catalog/navigation assertions.
+        if(!privatePackage){
+          const link=page.locator('#tarvoka-engineer-build a[href="?unidad=m06"]');
+          assert.equal(await link.count(),1,'single link in same viewer');
+          assert.equal(await link.evaluate(el=>el.href),new URL(manifest.m06_entry,base).href);
+          const menu=page.locator('#tarvoka-a02-compact-nav');
+          assert.equal(await menu.count(),1);assert.equal(await menu.evaluate(el=>el.open),false);
+        }
         await page.waitForFunction(()=>window.__tarvokaM06Entry?.native_viewport===true,null,{timeout:180000});
         const render=await awaitA08Render(page),entry=await state(page),transfer=await requireA08Package(transfers,0);
         assert.equal(entry.role,'submarine');assert.equal(entry.revision,manifest.m06_revision);
@@ -334,7 +357,7 @@ else (async()=>{
       }
     }
   }finally{await browser.close();}
-  fs.writeFileSync(path.join(out,'receipt.json'),JSON.stringify({manifest,reports,trace},null,2));
+  fs.writeFileSync(path.join(out,'receipt.json'),JSON.stringify({manifest,reports,trace,private_package:privatePackage},null,2));
   console.log('PASS M06 NAVAL PAUSE AUDIO: 24 raw destination windows on exact native views');
-  console.log('PASS M06 REAL SHARED WEBGL: exact bundle, desktop/touch native controls');
+  console.log(privatePackage?'PASS M06 PRIVATE WEBGL: exact bundle, desktop/touch native controls':'PASS M06 REAL SHARED WEBGL: exact bundle, desktop/touch native controls');
 })().catch(e=>{console.error(e);process.exitCode=1;});
