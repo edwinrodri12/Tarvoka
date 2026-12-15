@@ -31,12 +31,15 @@ func _decode(path: String,scope: String) -> Dictionary:
         return {}
     var raw:=file.get_as_text()
     file.close()
-    var envelope: Variant=JSON.parse_string(raw)
+    var parser:=JSON.new()
+    if parser.parse(raw)!=OK: return {}
+    var envelope: Variant=parser.data
     if not envelope is Dictionary or not Protocol.exact(envelope,["scope","payload","sha256"]): return {}
     if envelope["scope"]!=scope or not envelope["payload"] is String or not envelope["sha256"] is String: return {}
     var payload: String=envelope["payload"]
     if (scope+":"+payload).sha256_text()!=envelope["sha256"]: return {}
-    var entry: Variant=JSON.parse_string(payload)
+    if parser.parse(payload)!=OK: return {}
+    var entry: Variant=parser.data
     if not entry is Dictionary or not valid(entry): return {}
     return entry
 
