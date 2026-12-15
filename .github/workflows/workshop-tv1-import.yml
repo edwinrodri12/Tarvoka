@@ -1,0 +1,48 @@
+name: Workshop TV1 terrain import
+on:
+  push:
+    branches: ['feat/workshop-tv1-import-20261215']
+    paths:
+      - 'scripts/online/WorkshopTV1ImportV1.gd'
+      - 'scripts/online/CommunityMapEditorScreenV1.gd'
+      - 'scripts/ui/SkirmishMapCode.gd'
+      - 'tests/test_workshop_tv1_import.gd'
+      - '.github/workflows/workshop-tv1-import.yml'
+  pull_request:
+    paths:
+      - 'scripts/online/WorkshopTV1ImportV1.gd'
+      - 'scripts/online/CommunityMapEditorScreenV1.gd'
+      - 'scripts/ui/SkirmishMapCode.gd'
+      - 'tests/test_workshop_tv1_import.gd'
+      - '.github/workflows/workshop-tv1-import.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: workshop-tv1-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download official Godot 4.3
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 -o /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Validate TV1 and prior editor lifecycle
+        run: |
+          set -euo pipefail
+          qa="$(mktemp -d)"
+          trap 'rm -rf "$qa"' EXIT
+          export XDG_DATA_HOME="$qa/data" XDG_CONFIG_HOME="$qa/config" XDG_CACHE_HOME="$qa/cache"
+          mkdir -p "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
+          for test in test_workshop_tv1_import test_community_map_editor_screen; do
+            timeout --signal=TERM --kill-after=5s 120s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/$test.gd 2>&1 | tee /tmp/$test.log
+            ! grep -Eq 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/$test.log
+          done
+          grep -Fx 'PASS Workshop TV1: 180 terrain round trips, both seats, tampering, confirmation and immutable draft' /tmp/test_workshop_tv1_import.log
+          grep -Fx 'PASS community map editor: screen, tile targeting, units and immutable drafts' /tmp/test_community_map_editor_screen.log
