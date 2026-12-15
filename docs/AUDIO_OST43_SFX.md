@@ -48,3 +48,5 @@ Prologue layout QA now checks all four narrative panels at 390×844, 780×360, 9
 
 ## Offline real-master native QA kit
 GitHub artifact download into local audio workspace is supported (verified using fixture evidence artifact 16841472874). New read-only workflow packages exact tracked candidate via git archive, official Godot 4.3 Linux runtime and checksums, with no .git directory, secrets, credential persistence or temporary audio fixtures. Use it locally with the verified 43-master bundle to test real audio streams despite unavailable direct GitHub upload. This does not publish masters or certify Android. Run required after source changes when actual-master CI unavailable.
+
+Offline Android packaging kit workflow transfers official Godot 4.3 debug export template and Android 34 SDK build dependencies in SHA-256 checked 40 MiB chunks. Private temporary artifacts, no signing identity or secrets. Intended to enable local debug export and actual APK resource audit with original masters. Physical device verification remains separate; no APK export success claimed before testing.
