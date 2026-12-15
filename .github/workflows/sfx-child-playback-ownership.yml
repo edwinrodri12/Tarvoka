@@ -1,24 +1,24 @@
-name: TARVOKA focused private playback child regression
+name: TARVOKA private M08 visibility and child playback regression
 on:
   push:
-    branches: ['qa/sfx-child-playback-ownership-20261215']
-    paths: ['qa/sfx-child-playback-launch.json']
+    branches: ['qa/sfx-m08-preview-visibility-20261215']
+    paths: ['qa/sfx-m08-visibility-launch.json']
 permissions:
   contents: read
 concurrency:
-  group: tarvoka-sfx-child-playback
+  group: tarvoka-sfx-m08-visibility
   cancel-in-progress: false
 jobs:
   child-playback:
     runs-on: ubuntu-22.04
-    timeout-minutes: 25
+    timeout-minutes: 45
     env:
       LIBGL_ALWAYS_SOFTWARE: '1'
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
-          sparse-checkout: qa/sfx-child-playback-launch.json
+          sparse-checkout: qa/sfx-m08-visibility-launch.json
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: Check explicit private QA authorization
@@ -27,21 +27,22 @@ jobs:
           python3 - <<'PY'
           import json
           from pathlib import Path
-          expected={"schema":1,"status":"ready","source_commit":"e04fe9c5ff1265cbab22b540ea1c915e92c6a0e3","source_tree":"f1d06706826e6bc9e3884f3b9f1260f2a6207d37"}
-          actual=json.loads(Path("qa/sfx-child-playback-launch.json").read_text())
+          expected={"schema":1,"status":"ready","source_commit":"09be61db54b7396e0f16e89f7dd8dadbcc7fbbcc","source_tree":"9a26431504f85592b2c5eba362142edb75445c7b"}
+          actual=json.loads(Path("qa/sfx-m08-visibility-launch.json").read_text())
           if type(actual.get("schema")) is not int or actual != expected:
               raise SystemExit("Unexpected child playback launch receipt")
           PY
       - uses: actions/checkout@v4
         with:
-          ref: e04fe9c5ff1265cbab22b540ea1c915e92c6a0e3
+          ref: 09be61db54b7396e0f16e89f7dd8dadbcc7fbbcc
           sparse-checkout: ''
           persist-credentials: false
       - name: Verify exact source and stage isolated real Godot project
+        id: prepare
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = e04fe9c5ff1265cbab22b540ea1c915e92c6a0e3
-          test "$(git rev-parse 'HEAD^{tree}')" = f1d06706826e6bc9e3884f3b9f1260f2a6207d37
+          test "$(git rev-parse HEAD)" = 09be61db54b7396e0f16e89f7dd8dadbcc7fbbcc
+          test "$(git rev-parse 'HEAD^{tree}')" = 9a26431504f85592b2c5eba362142edb75445c7b
           mkdir -p evidence
           git rev-parse HEAD > evidence/source-commit.txt
           git rev-parse 'HEAD^{tree}' > evidence/source-tree.txt
@@ -96,10 +97,39 @@ jobs:
           (cd evidence && find . -type f ! -name evidence.sha256 -print0 | sort -z | xargs -0 sha256sum > evidence.sha256 && sha256sum -c evidence.sha256)
           test "$fail" -eq 0
           echo 'PASS private child playback regression; not integrated release approval'
+      - name: Reproduce M08 real inspector exit and visibility with detailed diagnostics
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          G=/tmp/Godot_v4.3-stable_linux.x86_64
+          mkdir -p evidence/m08
+          sha256sum tests/{test_m08_studio_controls_v1,test_sfx_m08_preview}.gd scripts/ui/{M08StudioControlsV1,M08SurfaceDroneV1}.gd > evidence/m08/source.sha256
+          export XDG_DATA_HOME="$RUNNER_TEMP/m08-prepare"
+          mkdir -p "$XDG_DATA_HOME"
+          timeout 240s "$G" --headless --path . --editor --import --quit 2>&1 | tee evidence/m08/import.log
+          timeout 180s "$G" --headless --path . --script res://tools/bake_sfx_bank.gd 2>&1 | tee evidence/m08/bake.log
+          grep -Fx 'PASS SFX baked resources: 67 cues, 18 loops, 3352912 PCM bytes' evidence/m08/bake.log
+          timeout 120s "$G" --headless --path . --script res://tools/export_unit_atlas.gd 2>&1 | tee evidence/m08/atlas.log
+          grep -F 'PASS TARVOKA atlas' evidence/m08/atlas.log
+          timeout 240s "$G" --headless --path . --editor --import --quit 2>&1 | tee evidence/m08/atlas-import.log
+          fail=0
+          for suite in test_m08_studio_controls_v1 test_sfx_m08_preview; do
+            export XDG_DATA_HOME="$RUNNER_TEMP/m08-$suite"
+            mkdir -p "$XDG_DATA_HOME"
+            if ! timeout 240s xvfb-run -a -s '-screen 0 1280x960x24' "$G" --verbose --rendering-method gl_compatibility --audio-driver Dummy --resolution 1280x720 --path . --script "res://tests/$suite.gd" 2>&1 | tee "evidence/m08/$suite.log"; then fail=1; fi
+            grep -Fq 'Godot Engine v4.3.stable' "evidence/m08/$suite.log" || fail=1
+          done
+          grep -Fx 'PASS M08 studio controls: selectors, touch targets, replacement, sink, impact, detach' evidence/m08/test_m08_studio_controls_v1.log || fail=1
+          grep -Fx 'M08 preview SFX: checks=53 failures=0' evidence/m08/test_sfx_m08_preview.log || fail=1
+          if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed|ObjectDB instances leaked|resources still in use|Import failed' evidence/m08/*.log; then fail=1; fi
+          sha256sum -c evidence/m08/source.sha256 || fail=1
+          (cd evidence && find . -type f ! -name evidence.sha256 -print0 | sort -z | xargs -0 sha256sum > evidence.sha256 && sha256sum -c evidence.sha256)
+          test "$fail" -eq 0
+          echo 'PASS M08 real inspector exit and independent preview audio'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: tarvoka-sfx-child-playback-evidence
+          name: tarvoka-sfx-m08-visibility-evidence
           path: evidence/
           if-no-files-found: warn
           retention-days: 14
