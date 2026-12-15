@@ -4494,11 +4494,12 @@ func _a06_tick(t:float,actor:Node3D,kind:String,stage:int)->void:
         _a06_pose_phase=t
         _a06_pose_kind=kind
         _a06_peak_impact=_a06_peak_impact or (actor.get_node("Airframe/Effects/Impact") as Node3D).is_visible_in_tree()
-        _sfx_preview_tick(t)
         var ramp:=actor.get_node("Airframe/CargoRamp") as Node3D
         var rotor:=actor.get_node("Airframe/MainRotor") as Node3D
         _a06_peak_ramp=maxf(_a06_peak_ramp,absf(ramp.rotation.x))
         _a06_peak_rotor=maxf(_a06_peak_rotor,absf(rotor.rotation.y))
+        # Audio callbacks can retire the actor; do not read it after dispatch.
+        _sfx_preview_tick(t)
 
 func _a06_done(actor:Node3D)->void:
     _a06_tween=null

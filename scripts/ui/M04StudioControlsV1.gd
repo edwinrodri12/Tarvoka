@@ -239,6 +239,8 @@ func play_impact(heavy:bool=false)->void:
     _impact_phase=0.0
     Art.animate_impact(_model,0.0,heavy)
     _qa_note("impact_heavy" if heavy else "impact_light")
+    if _qa_web:
+        _qa_peak_impact=(_model.get_node("Buque/Impact/Flash") as Node3D).is_visible_in_tree()
 
 func _apply()->void:
     if not _valid(_model):
@@ -343,7 +345,9 @@ func _qa_snapshot()->Dictionary:
         var button:=node as Button
         var key:String=str(keys.get(button.text,""))
         if not key.is_empty() and not button.disabled:
-            buttons[key]={"full":_qa_rect(button,false),"visible":_qa_rect(button,true),"label_fits":true}
+            var width:float=button.get_theme_font("font").get_string_size(button.text,HORIZONTAL_ALIGNMENT_LEFT,-1,button.get_theme_font_size("font_size")).x
+            var padding:float=button.get_theme_stylebox("normal").get_minimum_size().x
+            buttons[key]={"full":_qa_rect(button,false),"visible":_qa_rect(button,true),"label_fits":button.size.x>=width+padding}
     var info:Dictionary={"role":"m04_frigate","buttons":buttons,"scroll":[],"scrollbar":{}}
     var parent:Node=get_parent()
     while parent!=null:
@@ -358,6 +362,7 @@ func _qa_snapshot()->Dictionary:
     info["state"]={"actor":str(_model.get_instance_id()),"lod":int(_model.get_meta("m04_lod")),"stage":_stage,
         "playing":_playing,"pose_kind":_action,"progress":_phase,"impact":_impact,"impact_phase":_impact_phase,
         "wake":(_model.get_node("Wake") as Node3D).is_visible_in_tree(),
+        "sensor":(_model.get_node("Buque/Sensor") as Node3D).rotation.y,
         "fire":(_model.get_node("Buque/Damage/Flame") as Node3D).is_visible_in_tree()}
     info["last"]={"serial":_qa_serial,"action":_qa_action,"peak_impact":_qa_peak_impact}
     return info
