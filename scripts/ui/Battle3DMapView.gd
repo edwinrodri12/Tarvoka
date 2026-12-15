@@ -112,6 +112,7 @@ var _immersive_mode := false
 const NativeFramebuffer = preload("res://scripts/ui/NativeFramebuffer3D.gd")
 var _native_framebuffer = NativeFramebuffer.new()
 var _last_input_extent := Vector2.ZERO
+var _projection_was_ready := false
 var _high_quality_live := false
 var _prefer_high_quality := OS.has_feature("mobile")
 var building_info_panel
@@ -1195,7 +1196,11 @@ func _process(_delta: float) -> void:
         if _engineer_index.pending() or not _engineer_index._session.is_empty():
             _engineer_index.close()
         return
-    if not NativeFramebuffer.projection_ready(holder,preview,camera):
+    var projection_ok: bool = NativeFramebuffer.projection_ready(holder,preview,camera)
+    if projection_ok!=_projection_was_ready:
+        _projection_was_ready=projection_ok
+        _sync_3d_radar_footprint()
+    if not projection_ok:
         _reset_gesture()
     if _engineer_index_enabled:
         _engineer_index.step(_engineer_index_interaction_busy())
@@ -1250,10 +1255,14 @@ func _refresh_camera() -> void:
 # recenter the 2D board, or alter an order. Cell centers are integer x/z
 # in the 3D terrain; add half a cell to express tile-edge coordinates.
 func _sync_3d_radar_footprint() -> void:
-    if not _immersive_mode or immersive_hud == null or not NativeFramebuffer.projection_ready(holder,preview,camera):
+    if not _immersive_mode or immersive_hud == null:
         return
     var radar_view: Control = immersive_hud.get("radar") as Control
-    if radar_view == null or not camera.is_inside_tree():
+    if not is_instance_valid(radar_view):
+        return
+    if not NativeFramebuffer.projection_ready(holder,preview,camera):
+        # Do not display a stale camera footprint while the surface is lost.
+        radar_view.call("set_projected_viewport",PackedVector2Array())
         return
     var grid := PackedVector2Array()
     var extent := Vector2(preview.size)
@@ -2972,6 +2981,7 @@ func close_view(restore_map_focus: bool = true) -> void:
     preview.render_target_update_mode = SubViewport.UPDATE_DISABLED
     _native_framebuffer.disable(holder,preview)
     _high_quality_live = false
+    _projection_was_ready = false
     city_perf_probe.set_recording(false)
     city_perf_probe.attach_battle(null)
     if _scene != null:
