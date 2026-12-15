@@ -10,8 +10,35 @@ const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Codec = preload("res://scripts/core/SaveCodec.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
 
+const BattleView = preload("res://scripts/ui/Battle3DMapView.gd")
+
 func _initialize() -> void:
     call_deferred("_run")
+
+func _check_native_presence_and_resolution() -> void:
+    assert(BattleView.tactical_render_shrink(Vector2(1280,720))==1)
+    assert(BattleView.tactical_render_shrink(Vector2(1280,720),true)==2)
+    assert(BattleView.tactical_render_shrink(Vector2(2560,1600))==2)
+    var terrain: Array = []
+    for y in range(8):
+        var row: Array = []
+        for x in range(10):
+            row.append("plain")
+        terrain.append(row)
+    var units: Array = []
+    for i in range(12):
+        units.append({"id":"native_%d"%i,"role":"line","faction":0,"hp":10,
+            "pos":Vector2i(i%10,i/10),"move_points":3,"attack":4,"acted":false})
+    var state: Dictionary = Session.start(units,terrain,0,false,true,false,false,false)
+    var model: Node3D = Terrain.build(state,"")
+    assert(model!=null)
+    var stats: Dictionary = model.get_meta("render_stats")["units"]
+    assert(stats["visible"]==12 and stats["native_models"]==12)
+    assert(stats["fallback_markers"]==0 and stats["detailed"]<=Terrain.MAX_DETAILED_UNITS)
+    for i in range(12):
+        var unit: Node3D = model.find_child("Unidad3D_native_%d"%i,true,false) as Node3D
+        assert(unit!=null and not unit.has_meta("tarvoka_missing_native_model"))
+    model.free()
 
 func _check_biome(value: String,dims: Vector2i,
         fog: bool = false) -> Dictionary:
@@ -100,6 +127,7 @@ func _check_biome(value: String,dims: Vector2i,
     return stats
 
 func _run() -> void:
+    _check_native_presence_and_resolution()
     root.content_scale_size = Vector2i(1280,800)
     assert(Biomes.CHOICES.size()==6)
     assert(Biomes.from_index(0)==Biomes.TEMPERATE)

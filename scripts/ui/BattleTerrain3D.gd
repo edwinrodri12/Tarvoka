@@ -1743,11 +1743,30 @@ static func _share_patrol_primitives(model: Node3D,pool: Dictionary) -> Vector2i
             pool[key]=part.mesh
     return Vector2i(instances,reused)
 
+# Visual compatibility for old saves and active family variants. This
+# registry does not alter unit IDs, combat stats or production. Shared family
+# geometry is explicitly marked; distinct variant art is a separate gate.
+static func tactical_art_role(role: String) -> String:
+    match role:
+        "assault": return "infantry_urban"
+        "piercer": return "infantry_antitank"
+        "engineer": return "infantry_engineer"
+        "bulwark": return "tank"
+        "ifv": return "apc"
+        "artillery", "spg": return "mlrs"
+        "sam": return "mobile_aa"
+        "ew": return "ew_mobile"
+        "logistics": return "logistics_mobile"
+    return role
+
 static func _make_units(parent: Node3D,state: Dictionary,
         cells: Dictionary, selected_id: String, viewer: int = 0,
         share_guard_primitives: bool = true, guard_sculpt: bool = false, guard_grip: bool = false, guard_finish: bool = false, guard_equipment: bool = false, guard_face: bool = false) -> Dictionary:
     var visible_count := 0
     var detailed := 0
+    var native_models := 0
+    var family_compatibility_models := 0
+    var fallback_markers := 0
     var apc_lod := 0
     var g11_lod := 0
     var g13_visible := 0
@@ -2069,7 +2088,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
             model = Models.build("mlrs",faction,false,8)
             if model!=null and bool(model.get_meta(G11Tactical.FLAG,false)):
                 g11_lod+=1
-        elif role=="engineer" and detailed < MAX_DETAILED_UNITS:
+        elif role=="engineer":
             # The playable G05 role is `engineer`; its approved 3D identity
             # in the shared art roster is `infantry_engineer`. The map
             # previously drew an anonymous fallback disc because Models
@@ -2080,12 +2099,14 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 FactionIdentity.key_for(state,faction))
             if engineer_faction<0:
                 engineer_faction=faction
-            model=Models.build("infantry_engineer",engineer_faction,true,8)
+            var engineer_level: int = 8 if detailed < MAX_DETAILED_UNITS else 6
+            model=Models.build("infantry_engineer",engineer_faction,true,engineer_level)
             if model!=null:
                 model.set_meta("tarvoka_engineer_game_role","engineer")
                 model.set_meta("tarvoka_engineer_visual_faction",engineer_faction)
-                detailed+=1
-        elif detailed < MAX_DETAILED_UNITS and Models.supports(role):
+                if engineer_level == 8:
+                    detailed+=1
+        elif Models.supports(role) and detailed < MAX_DETAILED_UNITS:
             if role=="line" and guard_sculpt:
                 var guard_faction: int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
                 if guard_faction<0:
@@ -2120,8 +2141,22 @@ static func _make_units(parent: Node3D,state: Dictionary,
                     var guard_shared: Vector2i=_share_patrol_primitives(model,guard_primitives)
                     guard_primitive_instances+=guard_shared.x
                     guard_primitive_reused+=guard_shared.y
+        # The detail limit is not a limit on native unit presence. Existing
+        # logical/legacy roles also resolve to their authored art families.
         if model == null:
+            var art_role: String = tactical_art_role(role)
+            if Models.supports(art_role):
+                var art_faction: int = FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
+                if art_faction < 0:
+                    art_faction = faction
+                model = Models.build(art_role,art_faction,false,6)
+                if model != null and art_role != role:
+                    model.set_meta("tarvoka_visual_family_compatibility",art_role)
+                    family_compatibility_models += 1
+        if model == null:
+            fallback_markers += 1
             model = Node3D.new()
+            model.set_meta("tarvoka_missing_native_model",true)
             var disc := MeshInstance3D.new()
             var disk := CylinderMesh.new()
             disk.top_radius = 0.42
@@ -2133,6 +2168,9 @@ static func _make_units(parent: Node3D,state: Dictionary,
             disk.material = mat
             disc.mesh = disk
             model.add_child(disc)
+        if not bool(model.get_meta("tarvoka_missing_native_model",false)):
+            native_models += 1
+        model.set_meta("tarvoka_logical_role",role)
         model.name = "Unidad3D_%s" % str(unit["id"])
         # Distinct layers may share exactly one logical grid coordinate.
         # Air models must be visibly ABOVE ground/naval models rather than
@@ -2177,6 +2215,8 @@ static func _make_units(parent: Node3D,state: Dictionary,
         parent.add_child(model)
         visible_count += 1
     return {"visible":visible_count,"detailed":detailed,
+        "native_models":native_models,"family_compatibility_models":family_compatibility_models,
+        "fallback_markers":fallback_markers,
         "apc_lod":apc_lod,"g11_lod":g11_lod,
         "g13_visible":g13_visible,"g13_lod8":g13_lod8,
         "patrol_visible":patrol_visible,"patrol_lod8":patrol_lod8,

@@ -126,8 +126,9 @@ func _ready() -> void:
     holder = SubViewportContainer.new()
     holder.name = "VisorTactico3D"
     holder.stretch = true
-    # Mobile GPU safe default even before the first resize callback.
-    holder.stretch_shrink = 2
+    # Full-resolution tactical rendering on ordinary landscape screens.
+    # Oversized targets and explicit battery saver still use a bounded budget.
+    holder.stretch_shrink = 1
     holder.mouse_filter = Control.MOUSE_FILTER_STOP
     holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     holder.offset_top = 62
@@ -1055,18 +1056,19 @@ func _resupply_3d() -> void:
     resupply_requested.emit()
     _refresh_from_board()
 
+# Pure sizing contract: normal quality uses the available pixels up to
+# the existing GPU cap; the old 640x400 budget is only for battery saver.
+static func tactical_render_shrink(target: Vector2, battery_saver: bool = false) -> int:
+    var cap := Vector2(640,400) if battery_saver else Vector2(1280,800)
+    return clampi(ceili(maxf(target.x/cap.x,target.y/cap.y)),1,8)
+
 func _sync_viewport_size() -> void:
     # A non-stretched viewport has an explicitly managed pixel size.
     # Deferred layout callbacks must not override that owner's resolution.
     if preview == null or holder == null or not holder.stretch:
         return
-    # Limit GPU texture memory in mobile 8-player-sized maps; upscale via
-    # SubViewportContainer, not a full-resolution 2560x1600 render target.
-    # Stretch containers override a child's size on the next frame.
-    # Set stretch_shrink on the *container*, which is the authoritative
-    # control for both rendered pixel count and the presented texture.
-    var shrink: int = maxi(2,ceili(maxf(
-        holder.size.x/640.0,holder.size.y/400.0)))
+    var saver: bool = is_instance_valid(_live_board) and bool(_live_board.get("battery_saver"))
+    var shrink: int = tactical_render_shrink(holder.size,saver)
     # With stretch enabled Godot owns the SubViewport size; a manual
     # assignment is rejected with a native warning. Keep a single owner.
     holder.stretch_shrink = shrink
@@ -1336,6 +1338,7 @@ func open_from_board(board: Control, show_ranges: bool = true) -> bool:
     # Fullscreen map-first mode is exclusive to a live game, never to a
     # detached 3D studio preview (where execution must remain impossible).
     _set_immersive_mode(true)
+    _sync_viewport_size()
     immersive_hud.call("attach_board",board)
     var radar_frame: PanelContainer = immersive_hud.get("radar_panel") as PanelContainer
     var radar_view: Control = immersive_hud.get("radar") as Control
