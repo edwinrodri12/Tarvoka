@@ -13,7 +13,7 @@ func _initialize() -> void:
 func _run() -> void:
     var q=Queue.new()
     assert(q.create_request("plain").is_empty())
-    var options: Dictionary={"ok":true,"season":"pilot","templates":["plain"],"turn_seconds":172800.0,"ticket":null}
+    var options: Dictionary={"ok":true,"season":"pilot","templates":["plain"],"turn_seconds":172800.0,"ticket":null,"can_enqueue":true}
     assert(q.accept_context(options))
     var req: Dictionary=q.create_request("plain")
     assert(not req.is_empty() and req["policy"]=="48h_v1")
@@ -26,6 +26,7 @@ func _run() -> void:
     ticket["match_id"]=M
     assert(q.accept_receipt("ranked_enqueue",req,{"ok":true,"ticket":ticket}))
     assert(q.current()["ticket"]["match_id"]==M)
+    assert(q.create_request("plain").is_empty())
     var folder: String="user://ranked_queue_qa_"+Protocol.new_uuid()
     var journal=Journal.new(folder)
     var entry: Dictionary=Journal.record("ranked_enqueue",req)
