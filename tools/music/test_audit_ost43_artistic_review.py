@@ -98,6 +98,23 @@ class ReviewTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'Unknown or duplicate'):
             audit(self.repo,self.review)
 
+    def test_full_session_roundtrip(self):
+        self.data['reviews'] = [
+            {'id': t['id'], 'sha256': t['sha256'], 'verdict': 'revisar', 'notes': chr(1)*4000}
+            for t in self.rows
+        ]
+        self.write()
+        self.assertGreater(self.review.stat().st_size, 512*1024)
+        r = audit(self.repo, self.review)
+        self.assertEqual(r['listening_observations'], 43)
+        self.assertEqual(r['documented_approved'], 2)
+        self.assertFalse(r['release_authorized'])
+
+    def test_oversize_session(self):
+        self.review.write_bytes(b' '* (2*1024*1024+1))
+        with self.assertRaisesRegex(ValueError, 'Invalid JSON input'):
+            audit(self.repo, self.review)
+
     def test_excess_notes(self):
         self.row['notes']='a'*4001; self.write()
         with self.assertRaisesRegex(ValueError,'Invalid listening notes'):
