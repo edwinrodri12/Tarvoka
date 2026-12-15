@@ -70,12 +70,27 @@ func _run() -> void:
     await _settle()
     assert(main.apply_safe_menu_viewport_rect(bottom))
     await _settle()
+    var bottom_snapshot := "1,0,0,2280,1080,0,0,2280,1014"
+    var cutout_snapshot := "1,0,0,2280,1080,60,24,2250,1038"
     for safe in [bottom,cutout]:
         assert(main.apply_safe_menu_viewport_rect(safe))
+        var raw: String = bottom_snapshot if safe==bottom else cutout_snapshot
+        var stale: String = cutout_snapshot if safe==bottom else bottom_snapshot
         for tab in range(4):
             menu.tabs.current_tab=tab
             await _settle()
             _verify(menu,safe,viewport)
+            var receipt: Dictionary = main._safe_command_geometry(raw,viewport)
+            assert(receipt.get("screen")=="command" and receipt.get("tab")==tab)
+            assert(receipt["snapshot"]==raw and receipt["safe"]==SafeLayout.rect_array(safe))
+            assert(receipt["root"]==SafeLayout.rect_array(menu.get_global_rect()))
+            assert(receipt["tabs"]==SafeLayout.rect_array(menu.tabs.get_global_rect()))
+            assert(main._safe_command_geometry(stale,viewport).is_empty())
+            assert(main._safe_command_geometry(raw,Rect2(0,0,1000,720)).is_empty())
+            if tab==0:
+                for key in ["save","resume"]:
+                    assert(receipt["controls"].has(key))
+                    assert(receipt["controls"][key]==SafeLayout.target_geometry(menu.command_buttons[key],menu))
             assert(main.main_layout.visible and menu.z_index==main.COMMAND_CENTER_DRAW_LAYER)
             assert(main.board.state==state and main.board.pending_order==pending)
     print("PASS safe command center four live tabs fit bottom and asymmetric cutout without changing battle or pending authority")
@@ -83,6 +98,7 @@ func _run() -> void:
     main._close_command_menu()
     await _settle()
     assert(not menu.visible and main.main_layout.visible)
+    assert(main._safe_command_geometry(cutout_snapshot,viewport).is_empty())
     main._open_command_menu()
     await _settle()
     assert(menu.get_theme_stylebox("panel")==applied)
