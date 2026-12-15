@@ -212,7 +212,7 @@ jobs:
   web:
     needs: eligibility
     runs-on: ubuntu-22.04
-    timeout-minutes: 60
+    timeout-minutes: 75
     env:
       SOURCE: ${{ needs.eligibility.outputs.source }}
     steps:
@@ -326,7 +326,7 @@ jobs:
           from audit_web_pck_audio_identity import index
           with Path('build/web-a04/index.pck').open('rb') as f:
               names=set(index(f))
-          for stem in ('scripts/ui/A04CombatDroneV1','scripts/ui/A04InspectionPlaybackV1','scripts/ui/M08SurfaceDroneV1','scripts/ui/M08StudioFrameV1','scripts/ui/BastionStudioAdapter','scripts/ui/UnitArtStudioWeb','scripts/audio/SfxBankV1','scripts/audio/SfxRigClockV1','scripts/audio/SfxPlayerV1'):
+          for stem in ('scripts/ui/A04CombatDroneV1','scripts/ui/A04InspectionPlaybackV1','scripts/ui/M06SubmarineV1','scripts/ui/M08SurfaceDroneV1','scripts/ui/M08StudioFrameV1','scripts/ui/BastionStudioAdapter','scripts/ui/UnitArtStudioWeb','scripts/audio/SfxBankV1','scripts/audio/SfxRigClockV1','scripts/audio/SfxPlayerV1'):
               assert any('res://'+stem+ext in names for ext in ('.gd','.gdc')),stem
           print('PASS exact A04/M08 shared Studio and SFX script inventory')
           PY
@@ -340,21 +340,25 @@ jobs:
           source=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
           assert source==os.environ['SOURCE']
           files={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(root.iterdir()) if p.is_file()}
-          identity={'source_commit':source,'bundle_sha256':files['index.pck'],'files':files,'published':False}
+          model=Path('scripts/ui/M06SubmarineV1.gd').read_bytes()
+          assert b'const REVISION: String = "1.5.8"' in model
+          model_sha=hashlib.sha256(model).hexdigest()
+          identity={'source_commit':source,'bundle_sha256':files['index.pck'],'files':files,'published':False,'m06_revision':'1.5.8','m06_source_sha256':model_sha,'m06_entry':'?unidad=m06'}
           for dest in (root/'a04-qa-identity.json',Path('build/qa/a04-webgl/export-identity.json')):
               dest.write_text(json.dumps(identity,indent=2)+'\n')
           with open(os.environ['GITHUB_ENV'],'a') as env:
               env.write('A04_EXPECTED_SOURCE='+source+'\nA04_EXPECTED_BUNDLE='+files['index.pck']+'\n')
+              env.write('M06_EXPECTED_MODEL_SHA='+model_sha+'\n')
           PY
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
           path: package-control
           persist-credentials: false
-      - name: Exercise native Studio in desktop and portrait Chromium
+      - name: Exercise native A04 and M06 Studio in desktop, portrait and touch Chromium
         run: |
           set -euo pipefail
-          npm install --no-save --no-package-lock playwright-core@1.51.0
+          npm install --no-save --no-package-lock playwright-core@1.51.0 pngjs@7.0.0
           test -x /usr/bin/google-chrome
           python3 -m http.server 8129 --bind 127.0.0.1 --directory build/web-a04 >build/qa/a04-webgl/http.log 2>&1 &
           server=$!
@@ -375,6 +379,20 @@ jobs:
           timeout 500s node package-control/tools/check_a04_reconciled_audio_web.cjs | tee "$A04_WEB_QA_OUT/audio-browser.log"
           grep -F 'PASS A04 actual Web Audio destination: 34 active/quiet windows' "$A04_WEB_QA_OUT/audio-browser.log"
           test -s "$TARVOKA_A04_AUDIO_OUT/receipt.json"
+          export M06_STUDIO_BASE=http://127.0.0.1:8129/index.html
+          export M06_EVIDENCE_DIR="$A04_WEB_QA_OUT/m06"
+          export M06_MANIFEST="$A04_WEB_QA_OUT/export-identity.json"
+          export EXPECTED_SOURCE="$SOURCE" EXPECTED_BUNDLE="$A04_EXPECTED_BUNDLE"
+          export EXPECTED_M06_REVISION=1.5.8 EXPECTED_M06_SOURCE="$M06_EXPECTED_MODEL_SHA"
+          node --check package-control/tools/check_m06_studio.cjs
+          node package-control/tools/check_m06_studio.cjs --self-test
+          node package-control/tools/naval_pause_audio.cjs --self-test
+          mkdir -p "$M06_EVIDENCE_DIR"
+          timeout 720s node package-control/tools/check_m06_studio.cjs --private-package | tee "$M06_EVIDENCE_DIR/browser.log"
+          grep -F 'PASS M06 NAVAL PAUSE AUDIO: 24 raw destination windows' "$M06_EVIDENCE_DIR/browser.log"
+          grep -F 'PASS M06 PRIVATE WEBGL: exact bundle, desktop/touch native controls' "$M06_EVIDENCE_DIR/browser.log"
+          node package-control/tools/naval_pause_audio.cjs "$M06_EVIDENCE_DIR" "$M06_MANIFEST" submarine > "$M06_EVIDENCE_DIR/independent-audio.json"
+          test -s "$M06_EVIDENCE_DIR/independent-audio.json"
           sha256sum -c "$RUNNER_TEMP/native-proof/native-source.sha256" > "$A04_WEB_QA_OUT/native-source-after-browser.log"
       - uses: actions/upload-artifact@v4
         if: always()
