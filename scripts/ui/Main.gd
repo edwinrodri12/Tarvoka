@@ -110,6 +110,7 @@ var _menu_safe_plugin: Object
 var _menu_safe_last_receipt := ""
 var _menu_safe_native_raw := ""
 var _menu_safe_command_receipt_live := false
+var _menu_safe_app_focused := true
 var home_credits_menu: Control
 var home_settings_menu: Control
 var story_chapter_menu: Control
@@ -347,6 +348,17 @@ func _release_system_back() -> void:
     _system_back_queued = false
 
 func _notification(what: int) -> void:
+    if what==NOTIFICATION_APPLICATION_FOCUS_OUT:
+        _menu_safe_app_focused=false
+        _menu_safe_native_raw=""
+        _invalidate_safe_command_receipt()
+        return
+    if what==NOTIFICATION_APPLICATION_FOCUS_IN:
+        _menu_safe_app_focused=true
+        _menu_safe_native_raw=""
+        _invalidate_safe_command_receipt()
+        _menu_safe_poll_remaining=0.0
+        return
     if what != NOTIFICATION_WM_GO_BACK_REQUEST or not _system_back_owned or _system_back_queued:
         return
     # Do not alter visibility during the native window notification or
@@ -2751,6 +2763,10 @@ func _opaque_navigation_screens() -> Array:
 # Menus remain full-screen opaque siblings. Only their PanelContainer
 # content margins are changed; board/map geometry and modal routing stay intact.
 func _poll_menu_safe_area() -> void:
+    if not _menu_safe_app_focused:
+        _menu_safe_native_raw=""
+        _invalidate_safe_command_receipt()
+        return
     if not is_instance_valid(_menu_safe_plugin):
         if not Engine.has_singleton("TarvokaSafeInsets"):
             _menu_safe_native_raw = ""
@@ -2779,6 +2795,8 @@ func _invalidate_safe_command_receipt() -> void:
 # Distinct receipt for the live command overlay. Its underlying battle is
 # intentionally still visible, unlike the eight opaque navigation menus.
 func _safe_command_geometry(raw: String, measured_canvas: Rect2) -> Dictionary:
+    if not _menu_safe_app_focused:
+        return {}
     if not is_instance_valid(command_menu) or not command_menu.is_visible_in_tree() or not is_instance_valid(command_menu.tabs):
         return {}
     if not _menu_safe_viewport.has_area() or measured_canvas!=get_viewport_rect() or _menu_safe_canvas!=measured_canvas:
@@ -2803,7 +2821,7 @@ func _safe_command_geometry(raw: String, measured_canvas: Rect2) -> Dictionary:
 
 func _emit_safe_menu_geometry(raw: String, measured_canvas: Rect2) -> void:
     # A queued callback cannot revive a measurement retired by a newer poll.
-    if raw.is_empty() or raw!=_menu_safe_native_raw:
+    if not _menu_safe_app_focused or raw.is_empty() or raw!=_menu_safe_native_raw:
         return
     if not _menu_safe_viewport.has_area() or measured_canvas != get_viewport_rect() or _menu_safe_canvas != measured_canvas:
         _invalidate_safe_command_receipt()
