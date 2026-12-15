@@ -410,9 +410,6 @@ func set_weather(mode: String, active: bool, biome: String="temperate") -> void:
             stop_all()
         _active=false
         return
-    if not _owns_live_voice(_weather):
-        _clear_ambience()
-        return
     if mode!=_weather_mode:
         # Do not carry an old rain thunder tail into a new climate. Do not
         # interrupt combat voices or fire bound to an actual wreck.
@@ -423,6 +420,9 @@ func set_weather(mode: String, active: bool, biome: String="temperate") -> void:
                     Mixer.release_voice(voice)
         _weather_mode=mode
         _thunder_clock=12.0
+    if not _owns_live_voice(_weather):
+        _clear_ambience()
+        return
     var cue: String=ambience_for(mode,biome)
     if DisplayServer.get_name()=="headless":
         return

@@ -587,14 +587,27 @@ func _check_child_playback_ownership() -> void:
     var weather: AudioStreamPlayer=audio._weather
     audio.set_weather("rain",true,"coastal")
     check(weather.playing,"live ambient fixture")
+    var thunder: Dictionary=audio.play_cue("thunder",-24.0)
+    check(not thunder.is_empty(),"old storm thunder fixture")
     audio.remove_child(weather)
     audio.set_weather("clear",true,"urban")
+    if not thunder.is_empty():
+        check(not audio._voices[thunder["index"]].playing,"climate transition retires old thunder without weather child")
     audio._process(0.1)
     check(not weather.playing and weather.stream==null and audio._environment_cue.is_empty(),"detached ambient player stays silent")
     check(second.playing,"ambient retirement preserves independent effect")
     audio.add_child(weather)
     audio.set_weather("clear",true,"urban")
     check(weather.playing and audio._environment_cue=="urban_air","reattached ambience starts only current climate")
+    weather.queue_free()
+    audio.set_weather("rain",true,"coastal")
+    check(not weather.playing and audio._environment_cue.is_empty(),"queued ambient child stays silent")
+    await process_frame
+    await process_frame
+    check(not is_instance_valid(weather),"queued ambient child freed")
+    audio.set_weather("clear",true,"urban")
+    audio._process(0.1)
+    check(audio._environment_cue.is_empty() and second.playing,"freed ambient child cannot restart or interrupt combat")
     audio.stop_all()
     # Queue all surviving effect children, while keeping the owner live.
     for voice in audio._voices:
