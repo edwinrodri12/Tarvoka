@@ -1644,6 +1644,84 @@ static func _make_mountain_ridges(parent: Node3D,cells: Dictionary,
     parent.add_child(rock_instance)
     return transforms.size()
 
+# Native control-objective art. One static draw node, three opaque material
+# surfaces; no collision, lights, producer or new tactical state. Keep the
+# generator here because the existing Pages compositor copies this file.
+static func _relay_box(tool:SurfaceTool,center:Vector3,size:Vector3,basis:Basis=Basis.IDENTITY)->void:
+    var part:=BoxMesh.new()
+    part.size=size
+    tool.append_from(part,0,Transform3D(basis,center))
+
+static func _relay_beam(tool:SurfaceTool,a:Vector3,b:Vector3,width:float)->void:
+    var axis:Vector3=(b-a).normalized()
+    var other:Vector3=Vector3.BACK if absf(axis.dot(Vector3.BACK))<0.95 else Vector3.RIGHT
+    var side:Vector3=axis.cross(other).normalized()
+    var normal:Vector3=side.cross(axis).normalized()
+    _relay_box(tool,(a+b)*0.5,Vector3(width,a.distance_to(b),width),Basis(side,axis,normal))
+
+static func _relay_surface(tool:SurfaceTool,mesh:ArrayMesh,color:Color,metal:float=0.0)->void:
+    var material:=StandardMaterial3D.new()
+    material.albedo_color=color
+    material.roughness=0.72 if metal<0.1 else 0.46
+    material.metallic=metal
+    tool.set_material(material)
+    tool.commit(mesh)
+
+static func build_relay_visual(color:Color,high_quality:bool=false)->MeshInstance3D:
+    var mesh:=ArrayMesh.new()
+    var armor:=SurfaceTool.new()
+    armor.begin(Mesh.PRIMITIVE_TRIANGLES)
+    _relay_box(armor,Vector3(0,0.07,0),Vector3(1.02,0.14,1.02))
+    _relay_box(armor,Vector3(0,0.19,0),Vector3(0.84,0.10,0.84))
+    _relay_box(armor,Vector3(0,0.37,0),Vector3(0.54,0.28,0.42))
+    _relay_box(armor,Vector3(0,1.23,0),Vector3(0.38,0.18,0.38))
+    _relay_box(armor,Vector3(0,1.45,0),Vector3(0.58,0.30,0.12))
+    _relay_box(armor,Vector3(0,1.45,0),Vector3(0.12,0.30,0.58))
+    _relay_surface(armor,mesh,Color("#46545D"),0.25)
+    var steel:=SurfaceTool.new()
+    steel.begin(Mesh.PRIMITIVE_TRIANGLES)
+    for x in [-1,1]:
+        for z in [-1,1]:
+            var foot:=Vector3(float(x)*0.33,0.22,float(z)*0.33)
+            var top:=Vector3(float(x)*0.11,1.22,float(z)*0.11)
+            _relay_beam(steel,foot,top,0.07)
+            _relay_box(steel,foot,Vector3(0.15,0.07,0.15))
+    for y in [0.58,0.92]:
+        var radius:float=lerpf(0.33,0.11,(float(y)-0.22))
+        for sign_value in [-1,1]:
+            var side:float=float(sign_value)*radius
+            _relay_beam(steel,Vector3(-radius,y,side),Vector3(radius,y,side),0.04)
+            _relay_beam(steel,Vector3(side,y,-radius),Vector3(side,y,radius),0.04)
+    if high_quality:
+        for x in [-1,1]:
+            for z in [-1,1]:
+                _relay_beam(steel,Vector3(float(x)*0.29,0.40,float(z)*0.29),Vector3(float(-x)*0.17,0.93,float(z)*0.17),0.027)
+                _relay_box(steel,Vector3(float(x)*0.34,0.15,float(z)*0.34),Vector3(0.065,0.035,0.065))
+        for i in range(4):
+            _relay_box(steel,Vector3(-0.18+0.12*float(i),0.38,0.215),Vector3(0.045,0.16,0.014))
+        for i in range(3):
+            _relay_box(steel,Vector3(-0.18+0.18*float(i),1.45,0.068),Vector3(0.045,0.23,0.014))
+            _relay_box(steel,Vector3(0.068,1.45,-0.18+0.18*float(i)),Vector3(0.014,0.23,0.045))
+    _relay_box(steel,Vector3(0,1.65,0),Vector3(0.075,0.20,0.075))
+    _relay_surface(steel,mesh,Color("#A2B3BB"),0.55)
+    var badge:=SurfaceTool.new()
+    badge.begin(Mesh.PRIMITIVE_TRIANGLES)
+    # Four-sided ownership readout, visible from every camera azimuth.
+    for sign_value in [-1,1]:
+        var sign_f:float=float(sign_value)
+        _relay_box(badge,Vector3(0,0.225,0.426*sign_f),Vector3(0.69,0.075,0.022))
+        _relay_box(badge,Vector3(0.426*sign_f,0.225,0),Vector3(0.022,0.075,0.69))
+        _relay_box(badge,Vector3(0,1.29,0.20*sign_f),Vector3(0.37,0.075,0.026))
+        _relay_box(badge,Vector3(0.20*sign_f,1.29,0),Vector3(0.026,0.075,0.37))
+    _relay_box(badge,Vector3(0,1.78,0),Vector3(0.11,0.11,0.11))
+    _relay_surface(badge,mesh,color,0.1)
+    var relay:=MeshInstance3D.new()
+    relay.mesh=mesh
+    relay.set_meta("relay_visual_revision","1.0-candidate")
+    relay.set_meta("relay_public_color",color)
+    relay.set_meta("relay_detail",13 if high_quality else 8)
+    return relay
+
 static func _make_sites(parent: Node3D,state: Dictionary,
         cells: Dictionary, high_quality: bool = false) -> int:
     var sites: Array = []
@@ -1662,6 +1740,14 @@ static func _make_sites(parent: Node3D,state: Dictionary,
     for objective in control.get("nodes",[]):
         sites.append({"kind":"relay","pos":objective["pos"],
             "owner":int(objective.get("owner",-1))})
+    var occupied_public:Dictionary={}
+    if not control.get("nodes",[]).is_empty():
+        for unit in state.get("units",[]):
+            if not unit is Dictionary or int(unit.get("hp",0))<=0 or Domains.domain(unit)!=Domains.GROUND:
+                continue
+            var pos:Variant=unit.get("pos")
+            if cells.has(pos) and bool(cells[pos].get("visible",false)):
+                occupied_public[pos]=true
     var drawn: int = 0
     for site in sites:
         var cell: Vector2i = site["pos"]
@@ -1793,6 +1879,22 @@ static func _make_sites(parent: Node3D,state: Dictionary,
                 parent.add_child(drone_site)
                 drawn+=1
                 continue
+        if str(site["kind"])=="relay":
+            var color_public:Color=FactionIdentity.color_for(state,owner) if owner in [0,1] else Color("#A9ADA5")
+            var relay:MeshInstance3D=build_relay_visual(color_public,high_quality)
+            var occupied:bool=visible and occupied_public.has(cell)
+            var offset:float=-CELL*0.31 if occupied else 0.0
+            relay.scale=Vector3.ONE*(0.72 if occupied else 1.0)
+            relay.name="Instalacion3D_relay_%d_%d"%[cell.x,cell.y]
+            relay.position=world_at(cell)+Vector3(0,height_at(cells,cell,0.0,offset)+0.045,offset)
+            relay.set_meta("owner_public",owner)
+            relay.set_meta("kind","relay")
+            relay.set_meta("battle_cell",cell)
+            relay.set_meta("relay_occupied_public",occupied)
+            relay.set_meta("tarvoka_missing_site_model",false)
+            parent.add_child(relay)
+            drawn+=1
+            continue
         var color: Color = Color("#a9ada5")
         if owner == 0:
             color = Color("#6099db")
