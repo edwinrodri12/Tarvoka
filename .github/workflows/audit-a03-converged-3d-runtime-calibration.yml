@@ -87,7 +87,7 @@ jobs:
           need(type(m['schema']) is int and m['schema']==1 and m['source_commit']==a.SOURCE and m['source_tree']==a.TREE,'Wrong runtime source')
           need(a.digest(m['build_harness'],40) and a.digest(m['archive_sha256']) and all(type(m[k]) is int and m[k]>0 for k in ('build_run','build_artifact','archive_size')) and m['archive_size']<=a.LIMIT,'Wrong marker identity')
           head=m['build_harness'];run=m['build_run'];artifact=m['build_artifact']
-          base='f2d5c788ccb53036369b747f704b6f8fee3156d4'
+          base='5c2e125c76d20b4db7cdd386a54c5448dc52aaa0'
           subprocess.check_call(['python3','tools/qa/ensure_pinned_git_objects.py',base,head])
           subprocess.check_call(['git','merge-base','--is-ancestor',base,head])
           marker='qa/launch-a03-converged-3d-api36-build.json'
