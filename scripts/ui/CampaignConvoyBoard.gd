@@ -21,7 +21,7 @@ func _native_configuration() -> Dictionary:
     for contact in view.get("contacts",[]):
         _append_label(labels,contact["pos"],"NEUTRAL" if contact["kind"]=="neutral" else "?")
     _append_label(labels,view["convoy"]["pos"],"CONVOY"+(" ✓" if view.get("record",false) else ""))
-    props.append({"kind":"convoy","cell":view["convoy"]["pos"]})
+    props.append({"kind":"convoy","cell":view["convoy"]["pos"],"id":view["convoy"]["id"]})
     return {"labels":labels,"faction":1,"props":props}
 
 func _draw() -> void:

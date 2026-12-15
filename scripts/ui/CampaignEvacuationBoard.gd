@@ -19,7 +19,7 @@ func _native_configuration() -> Dictionary:
     _append_label(labels,view["exit"],"SALIDA")
     for group in view.get("groups",[]):
         if not group["arrived"]:
-            props.append({"kind":"civilians","cell":group["pos"]})
+            props.append({"kind":"civilians","cell":group["pos"],"id":group["id"]})
             _append_label(labels,group["pos"],"CIVILES "+str(group["id"]).right(1)+(" · ESCOLTA" if group["id"]==escort_group else ""))
     # Rival contacts were anonymous in the original C05 UI.
     var field: Dictionary = view["field"].duplicate(true)

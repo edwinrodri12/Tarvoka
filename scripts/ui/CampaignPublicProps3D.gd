@@ -144,6 +144,7 @@ static func build(parent: Node3D, cells: Dictionary, props: Array, quality: bool
         prop.name = "MissionProp%d"%count
         prop.position = Terrain.world_at(cell)+Vector3.UP*Terrain.height_at(cells,cell)
         prop.set_meta("mission_prop_kind",kind)
+        prop.set_meta("mission_prop_id",str(item.get("id","")))
         prop.set_meta("mission_prop_cell",cell)
         prop.set_meta("visual_only",true)
         match kind:
@@ -153,3 +154,56 @@ static func build(parent: Node3D, cells: Dictionary, props: Array, quality: bool
         parent.add_child(prop)
         count += 1
     return count
+
+# Capture only roots that actually existed in the previous public scene.
+# No raw mission, unseen actor or inferred route can enter this snapshot.
+static func public_positions(parent: Node3D) -> Dictionary:
+    var result: Dictionary = {}
+    if not is_instance_valid(parent):
+        return result
+    for child in parent.get_children():
+        if not child is Node3D:
+            continue
+        var id: String = str(child.get_meta("mission_prop_id",""))
+        var kind: String = str(child.get_meta("mission_prop_kind",""))
+        var cell: Variant = child.get_meta("mission_prop_cell",null)
+        if not id.is_empty() and kind in ["convoy","civilians"] and cell is Vector2i:
+            result[id] = {"kind":kind,"cell":cell}
+    return result
+
+static func animate_public_steps(parent: Node3D, cells: Dictionary, previous: Dictionary, battery: bool) -> void:
+    if battery or not is_instance_valid(parent) or not parent.is_inside_tree():
+        return
+    for child in parent.get_children():
+        if not child is Node3D:
+            continue
+        var id: String = str(child.get_meta("mission_prop_id",""))
+        if not previous.has(id):
+            continue
+        var record: Dictionary = previous[id]
+        if record.get("kind","")!=child.get_meta("mission_prop_kind",""):
+            continue
+        var origin: Vector2i = record["cell"]
+        var destination: Vector2i = child.get_meta("mission_prop_cell")
+        # Animate only a known single cardinal step between currently
+        # visible ground cells. No invented travel paths or fog reveal.
+        if absi(origin.x-destination.x)+absi(origin.y-destination.y)!=1:
+            continue
+        if not cells.has(origin) or not cells.has(destination):
+            continue
+        if not bool(cells[origin].get("visible",false)) or not bool(cells[destination].get("visible",false)):
+            continue
+        if cells[origin].get("kind")=="water" or cells[destination].get("kind")=="water":
+            continue
+        var actor: Node3D = child
+        var end: Vector3 = actor.position
+        actor.position = Terrain.world_at(origin)+Vector3.UP*Terrain.height_at(cells,origin)
+        actor.set_meta("mission_motion_origin",origin)
+        actor.set_meta("mission_motion_active",true)
+        var motion: Tween = actor.create_tween()
+        motion.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+        motion.tween_property(actor,"position",end,0.36)
+        motion.finished.connect(func():
+            if is_instance_valid(actor):
+                actor.position = end
+                actor.set_meta("mission_motion_active",false))

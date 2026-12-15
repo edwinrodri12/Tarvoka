@@ -140,10 +140,24 @@ func _run() -> void:
             assert(screen.pending == route[i][1] and not screen.confirm_button.disabled)
             if i == 0:
                 await _frame(viewport,screen,dims,"escort_staged")
+                screen.board.use_native_3d = true
+                screen.board._sync_native()
             if i == route.size()-1:
                 await _frame(viewport,screen,dims,"extraction")
             screen.confirm_button.pressed.emit()
             assert(screen.mission["convoy"]["pos"] == route[i][1])
+            if i == 0:
+                var convoy: Node3D = null
+                for prop in screen.board.native_board.mission_props.get_children():
+                    if prop.get_meta("mission_prop_kind","")=="convoy":
+                        convoy = prop as Node3D
+                assert(convoy!=null and convoy.get_meta("mission_prop_cell")==route[i][1])
+                assert(convoy.get_meta("mission_motion_active",false))
+                await create_timer(0.45).timeout
+                assert(not convoy.get_meta("mission_motion_active",true))
+                assert(Store.load(PATH)==screen.mission)
+                screen.board.use_native_3d = false
+                screen.board._sync_native()
         await _frame(viewport,screen,dims,"completed")
         assert(screen.mission["status"] == "completed" and Store.load(ARCHIVE) == screen.mission)
         print("C04_RENDER %dx%d tile=%.1f identification_pixels=%d" % [dims.x,dims.y,screen.board._tile_size(),changed])

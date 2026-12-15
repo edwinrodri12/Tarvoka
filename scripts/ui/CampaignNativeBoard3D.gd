@@ -137,6 +137,7 @@ func sync_board(field: Dictionary, selected: String, pending: Vector2i,
     if not is_instance_valid(preview) or not Rules.valid_terrain(field.get("terrain",[])):
         hide_board()
         return false
+    var old_props: Dictionary = MissionProps.public_positions(mission_props)
     var rebuild: bool = not is_instance_valid(scene) or field != _saved_field or sight != _saved_sight or player_faction != _saved_faction or night != _night
     if rebuild:
         var visual: Dictionary = field.duplicate(true)
@@ -192,11 +193,12 @@ func sync_board(field: Dictionary, selected: String, pending: Vector2i,
         _prop_key.clear()
         _overlay_key.clear()
         if old_size != dimensions:
+            old_props.clear()
             frame_map()
     # Mission objects depend only on public positions and quality; a
     # selection/preview changes the overlay, not the convoy or civilians.
     if not is_instance_valid(mission_props) or props != _prop_key:
-        _sync_props(props)
+        _sync_props(props,old_props if enabled else {})
     var next_key: Array = [selected,pending,moves.duplicate(),attacks.duplicate(),labels.duplicate()]
     if next_key != _overlay_key:
         _overlay_key = next_key
@@ -219,13 +221,14 @@ func _label(parent: Node3D, at: Vector3, value: String, tint: Color, pixels: int
     label.position = at
     parent.add_child(label)
 
-func _sync_props(props: Array) -> void:
+func _sync_props(props: Array, previous: Dictionary) -> void:
     if is_instance_valid(mission_props):
         mission_props.free()
     mission_props = Node3D.new()
     mission_props.name = "CampaignPublicProps"
     scene.add_child(mission_props)
     mission_props.set_meta("mission_prop_count",MissionProps.build(mission_props,cells,props,not _battery_saver))
+    MissionProps.animate_public_steps(mission_props,cells,previous,_battery_saver)
     _prop_key = props.duplicate(true)
 
 func _draw_annotations(selected: String, pending: Vector2i, moves: Dictionary, attacks: Dictionary, labels: Dictionary) -> void:

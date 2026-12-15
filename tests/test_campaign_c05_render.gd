@@ -127,7 +127,20 @@ func _run() -> void:
         _move(screen,Vector2i(2,5),Vector2i(3,6))
         _stage_escort(screen,0,Vector2i(3,2),Vector2i(2,3))
         await _frame(viewport,screen,dims,"escort_staged")
+        screen.board.use_native_3d = true
+        screen.board._sync_native()
         screen.confirm_button.pressed.emit()
+        var escorted: Node3D = null
+        for prop in screen.board.native_board.mission_props.get_children():
+            if prop.get_meta("mission_prop_id","")==Civil.IDS[0]:
+                escorted = prop as Node3D
+        assert(escorted!=null and escorted.get_meta("mission_prop_cell")==screen.mission["groups"][0]["pos"])
+        assert(escorted.get_meta("mission_motion_active",false))
+        await create_timer(0.45).timeout
+        assert(not escorted.get_meta("mission_motion_active",true))
+        assert(Store.load(PATH)==screen.mission)
+        screen.board.use_native_3d = false
+        screen.board._sync_native()
         _escort(screen,1,Vector2i(3,6),Vector2i(2,5))
         screen.end_button.pressed.emit()
         _move(screen,Vector2i(3,2),Vector2i(2,2))
