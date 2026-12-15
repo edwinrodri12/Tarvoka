@@ -121,7 +121,7 @@ func _ready() -> void:
     stats_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     stats_column.add_theme_constant_override("separation",8)
     _scroll_content.add_child(stats_column)
-    hint_label = _label("Datos registrados por el motor. No se inventan estadísticas.",12,Color("#9FB3C4"))
+    hint_label = _label("Balance final de unidades registradas. No incluye un historial de bajas o producción anterior al guardado.",12,Color("#B3CEDD"))
     statistics_stack.add_child(hint_label)
 
     action_buttons = HBoxContainer.new()
@@ -259,10 +259,10 @@ func _line(label_text: String,blue: String,red: String) -> void:
     row.add_child(_label(label_text,13,Color("#E6D6AE")))
     var metrics := HBoxContainer.new()
     row.add_child(metrics)
-    var blue_value := _label(_side_labels[0]+"  "+blue,15,_side_tints[0])
+    var blue_value := _label(_side_labels[0]+"  "+blue,15,_side_tints[0].lerp(GameUiTheme.TEXT,0.65))
     blue_value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     metrics.add_child(blue_value)
-    var red_value := _label(_side_labels[1]+"  "+red,15,_side_tints[1])
+    var red_value := _label(_side_labels[1]+"  "+red,15,_side_tints[1].lerp(GameUiTheme.TEXT,0.65))
     red_value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     metrics.add_child(red_value)
 
@@ -297,8 +297,8 @@ func open_for(state: Dictionary, viewer: int = 0) -> bool:
     commander_matchup.show()
     # Preserve the typed Array[String]; Godot 4 rejects replacing it
     # with an untyped conditional array at runtime.
-    _side_labels[0] = "BANDO 1" if state.has(Identity.STATE_FIELD) else "AZUL"
-    _side_labels[1] = "BANDO 2" if state.has(Identity.STATE_FIELD) else "ROJO"
+    _side_labels[0] = ("BANDO 1" if state.has(Identity.STATE_FIELD) else "AZUL") + (" · Tú" if viewer == 0 else " · Rival")
+    _side_labels[1] = ("BANDO 2" if state.has(Identity.STATE_FIELD) else "ROJO") + (" · Tú" if viewer == 1 else " · Rival")
     _side_tints[0] = Identity.color_for(state,0) if state.has(Identity.STATE_FIELD) else Color("#82C5FF")
     _side_tints[1] = Identity.color_for(state,1) if state.has(Identity.STATE_FIELD) else Color("#FF9D96")
     var winner: int = int(_data["winner"])
@@ -308,9 +308,9 @@ func open_for(state: Dictionary, viewer: int = 0) -> bool:
         winner_name = "AZUL" if winner == 0 else "ROJO"
     title_label.text = ("VICTORIA" if victory else "DERROTA") + " · " + winner_name
     title_label.add_theme_color_override("font_color",Color("#8FE3B6") if victory else Color("#FFA19B"))
-    cause_label.text = str(_data["cause"])
+    cause_label.text = str(_data["cause"])+"\nGanador: "+winner_name
     _line("Unidades supervivientes",str(_data["survivors"][0]),str(_data["survivors"][1]))
-    _line("HP restante",str(_data["hp"][0]),str(_data["hp"][1]))
+    _line("Puntos de vida restantes",str(_data["hp"][0]),str(_data["hp"][1]))
     _line("Unidades destruidas registradas",str(_data["recorded_losses"][0]),str(_data["recorded_losses"][1]))
     if bool(_data["has_relay"]):
         _line("Puntuación de relés (meta %d)" % int(_data["signal_target"]),
