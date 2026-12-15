@@ -1,0 +1,3 @@
+test_sfx_native_wrecks	display	^WRECK_NATIVE_RETIREMENT observed=([1-9][0-9]*) released=\1$	SFX native wrecks: failures=0
+test_m08_live_map_v1	display	^M08_NATIVE_RETIREMENT observed=([1-9][0-9]*) released=\1$	PASS M08 live map: real player confirmation, cancel, movement, retirement continuity and detailed AI policy
+test_m04_m08_mixed_live	display	^M04_M08_NATIVE_RETIREMENT observed=([1-9][0-9]*) released=\1$	PASS M04/M08 mixed live combat: three real orders, independent drivers, double retirement continuity and cleanup
