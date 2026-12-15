@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "status": "pending_native",
+  "source_commit": "f1b2c7b2d517916dce1dd0df8f932f67231e72db",
+  "source_tree": "291fe7aa0cdfae478ccc7f796c501955a660e925",
+  "native_run_id": 49436172083,
+  "native_artifact": null,
+  "public_deploy": false
+}
