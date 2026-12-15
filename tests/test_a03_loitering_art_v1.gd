@@ -78,6 +78,8 @@ func _run()->void:
     var wing_atlas:Texture2D
     var trim_atlas:Texture2D
     var roughness_atlas:Texture2D
+    var normal_atlas:Texture2D
+    var tangent_meshes:Dictionary={}
     var reference:Dictionary={}
     var effect_materials:Dictionary={}
     var effect_meshes:Dictionary={}
@@ -105,7 +107,7 @@ func _run()->void:
                 else:
                     reference[key]=p.mesh
                 if lod==13 and str(p.name).begins_with("Ornament"):
-                    check(p.mesh.get_faces().size()==144 and m.albedo_texture==null and m.metallic_texture==null,"closed decorative relief and local material")
+                    check(p.mesh.get_faces().size()==144 and m.albedo_texture==null and m.metallic_texture==null and not m.normal_enabled,"closed decorative relief and local material")
                 elif lod==13:
                     check(m.albedo_texture!=null,"hero atlas")
                     if p.name in ["WingL","WingR"]:
@@ -125,8 +127,21 @@ func _run()->void:
                     check(roughness_atlas!=null and roughness_atlas==m.roughness_texture,"shared roughness atlas")
                     check(m.albedo_texture.get_width()==256 and m.albedo_texture.get_height()==256,"bounded hero atlas")
                     check(m.metallic_texture==roughness_atlas and m.roughness_texture_channel==BaseMaterial3D.TEXTURE_CHANNEL_RED and m.metallic_texture_channel==BaseMaterial3D.TEXTURE_CHANNEL_GREEN,"packed shared PBR channels")
+                    if normal_atlas==null:
+                        normal_atlas=m.normal_texture
+                    check(normal_atlas!=null and m.normal_texture==normal_atlas and m.normal_enabled and is_equal_approx(m.normal_scale,0.55),"shared inspection normal detail")
+                    if not tangent_meshes.has(p.mesh):
+                        tangent_meshes[p.mesh]=true
+                        var attrs:Array=p.mesh.surface_get_arrays(0)
+                        var normals:PackedVector3Array=attrs[Mesh.ARRAY_NORMAL]
+                        var tangents:PackedFloat32Array=attrs[Mesh.ARRAY_TANGENT]
+                        check(tangents.size()==normals.size()*4,"complete native tangent channel")
+                        if tangents.size()==normals.size()*4:
+                            for t in range(normals.size()):
+                                var direction:=Vector3(tangents[t*4],tangents[t*4+1],tangents[t*4+2])
+                                check(direction.is_finite() and absf(direction.length()-1.0)<0.002 and absf(direction.dot(normals[t]))<0.002 and absf(absf(tangents[t*4+3])-1.0)<0.001,"native tangent basis")
                 elif lod!=13:
-                    check(m.albedo_texture==null and m.roughness_texture==null and m.metallic_texture==null,"no tactical atlas")
+                    check(m.albedo_texture==null and m.roughness_texture==null and m.metallic_texture==null and not m.normal_enabled and m.normal_texture==null,"no tactical atlas")
             var fx_root:=model.get_node("Effects") as Node3D
             check(fx_root.get_child_count()==4,"unchanged effect node budget")
             for fx_node in fx_root.get_children():
@@ -217,19 +232,34 @@ func _run()->void:
     check(effect_materials.size()==4 and hero_checked,"four immutable materials for all 27 variants")
     check(effect_meshes.size()==6,"six LOD/effect keys")
     check(effect_meshes["6:flash"]==effect_meshes["6:smoke"] and effect_meshes["8:flash"]==effect_meshes["8:smoke"] and effect_meshes["13:flash"]!=effect_meshes["13:smoke"],"four distinct actual effect meshes")
-    var finish_maps:Array[Texture2D]=[shell_atlas,wing_atlas,trim_atlas,roughness_atlas]
+    check(tangent_meshes.size()==8,"eight hero surfaces with tangent channels")
+    var finish_maps:Array[Texture2D]=[shell_atlas,wing_atlas,trim_atlas,roughness_atlas,normal_atlas]
     var unique_maps:Dictionary={}
     for map in finish_maps:
         check(map!=null,"inspection texture exists")
         if map==null:
             continue
         unique_maps[map]=true
-    check(unique_maps.size()==4,"four distinct shared inspection maps")
+    check(unique_maps.size()==5,"five distinct shared inspection maps")
     for map in finish_maps:
         if map==null:
             continue
         var image:Image=map.get_image()
         check(image.get_size()==Vector2i(256,256) and image.get_format()==Image.FORMAT_RGB8 and image.has_mipmaps(),"opaque mipmapped finish")
+    if normal_atlas!=null:
+        var normal_image:Image=normal_atlas.get_image()
+        if normal_image!=null:
+            var tilted:int=0
+            for y in range(0,256,4):
+                for x in range(0,256,4):
+                    var pixel:Color=normal_image.get_pixel(x,y)
+                    var n:=Vector3(pixel.r*2.0-1.0,pixel.g*2.0-1.0,pixel.b*2.0-1.0)
+                    check(n.is_finite() and absf(n.length()-1.0)<0.02 and n.z>0.85,"native normal map unit vector")
+                    if n.z<0.995:
+                        tilted+=1
+            check(tilted>20,"non-flat normal map")
+        else:
+            check(false,"normal map image readback")
     var a:Node3D=Art.build(0,13)
     var b:Node3D=Art.build(0,13)
     var am:= (a.get_node("Airframe/WingL") as MeshInstance3D).material_override as StandardMaterial3D
