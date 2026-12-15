@@ -1,0 +1,81 @@
+{
+  "schema": 1,
+  "status": "OFFLINE_BOUNDARY_AND_LISTENING_FIXTURES_ONLY",
+  "source_artifact": 16683990314,
+  "source_zip_sha256": "57ebd16449c2e353fff4e03f46192db443fe47b756a46d2d35665e5108a771f9",
+  "bank_identities": {
+    "original": "d134a4239abe4e5b492a7aff60477e6e217922d1cef777346f23a24083ad8661",
+    "centered": "6344011b783f73b41476f7f46f64b3635de8afbb6c4924585816ede61588241b",
+    "experimental": "a1e1c42fa953d049e7c301788c8c907704284c7e43178970143d82512093ef17"
+  },
+  "cues": 67,
+  "mechanical_loops": 10,
+  "environmental_loops": 8,
+  "one_shots": 49,
+  "one_shots_zero_endpoints": 49,
+  "environmental_flagged": 0,
+  "heuristic_flagged_original": [
+    "rotor_light"
+  ],
+  "sample_rate": 22050,
+  "all_durations_unchanged": true,
+  "all_peak_below_point8": true,
+  "all_fullscale_samples_zero": true,
+  "max_one_shot_last64_rms_fs": {
+    "cue": "ramp",
+    "value": 0.0037709531826070715
+  },
+  "listening": {
+    "gain_divisor": 4,
+    "outer_fade_samples": 441,
+    "repeats": 5,
+    "files": {
+      "V32_original.wav": {
+        "frames": 198450,
+        "internal_join_jumps_s16": [
+          3050,
+          3050,
+          3050,
+          3050
+        ],
+        "pcm_sha256": "a3c9a3d43d57fba5ec92a44b8cb6330f8142f9d5407d59a5de2d97337348ab20",
+        "sha256": "e74a29f2ab9532498cc32e8830d727be8eba17910c4d9127ed9d3020f2967b80"
+      },
+      "V33_centered.wav": {
+        "frames": 198450,
+        "internal_join_jumps_s16": [
+          3050,
+          3050,
+          3050,
+          3050
+        ],
+        "pcm_sha256": "dbd27e22019d1abc7041fbd55a04778d5fefbd5f5359109d721eb4f25b9739b8",
+        "sha256": "df69cec9494ff87134a7e068a764b1e05b38f1fbb89c4912fff11d6a8c6afc62"
+      },
+      "V33_seam_experiment.wav": {
+        "frames": 198450,
+        "internal_join_jumps_s16": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "pcm_sha256": "719546ebf536213f9c5ea8626bded79ec2f7c0af9ff088ca70df2bc3db2f57a6",
+        "sha256": "715dd2cbe302b77a517400358d5a6b447e49e51cc8d965322c24b56d9117ee1c"
+      }
+    }
+  },
+  "full_report_sha256": "9653ca23751b3ed114c9fb991d4eee32f9266a2677a3694c39c0f7ec23b640f4",
+  "full_report_git_blob": "0a93f7fe39faa71bcb5fc86d4e44098c4b04e278",
+  "listening_zip_sha256": "bcf88358c96d8757943e888e099e18a782e59c1837ec40d64c872b47c3ef1cac",
+  "listening_zip_bytes": 1081809,
+  "local_python_tests": {
+    "new": 7,
+    "total": 27,
+    "failures": 0
+  },
+  "native_tested": false,
+  "listening_approved": false,
+  "release_approved": false,
+  "reproduce": "PYTHONPATH=tools python tools/audit_sfx_bank_boundaries.py tarvoka-v32-audition.zip full-bank-boundaries.json --listening-zip tarvoka-rotor-comparacion.zip"
+}
