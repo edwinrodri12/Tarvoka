@@ -14,6 +14,13 @@ var _rooms_enabled:=false
 var _ranked_enabled:=false
 var _ranked_bar: HFlowContainer
 var _ranked_consent: Button
+var _queue_template: OptionButton
+var _queue_refresh: Button
+var _queue_enter: Button
+var _queue_cancel: Button
+var _queue_retry: Button
+var _queue_discard: Button
+var _queue_status: Label
 var _room_bar: HFlowContainer
 var _room_new: Button
 var _room_quick: Button
@@ -157,6 +164,17 @@ func _ready() -> void:
     _ranked_bar=HFlowContainer.new()
     _online.add_child(_ranked_bar)
     _ranked_consent=_button(_ranked_bar,"Participar",func(): _ask("ranked_consent"))
+    _queue_refresh=_button(_ranked_bar,"Consultar cola",func(): _sent(_session.refresh_ranked_queue()))
+    _queue_template=OptionButton.new()
+    _queue_template.custom_minimum_size.y=48
+    _ranked_bar.add_child(_queue_template)
+    _queue_template.item_selected.connect(func(_i: int): _actions())
+    _queue_enter=_button(_ranked_bar,"Buscar rival",func(): _ask("ranked_enqueue"))
+    _queue_cancel=_button(_ranked_bar,"Cancelar búsqueda",func(): _ask("ranked_queue_cancel"))
+    _queue_retry=_button(_ranked_bar,"Reintentar búsqueda",func(): _sent(_session.retry_ranked_mutation()))
+    _queue_discard=_button(_ranked_bar,"Descartar reintento",func(): _ask("ranked_queue_discard"))
+    _queue_status=_label(_online,"",18)
+    _queue_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
     _list=ItemList.new()
     _list.custom_minimum_size.y=190
     _list.add_theme_font_size_override("font_size",20)
@@ -305,7 +323,9 @@ func _render() -> void:
         _summary.text="Partida consultada · revisión %d · %d unidades visibles." % [int(view["revision"]),view["units"].size()]
     if not pending.is_empty():
         _summary.text+="\nOrden pendiente: recupera el recibo original antes de enviar otra."
+    _queue_status.visible=active and _kind=="ranked"
     if active and _kind=="ranked":
+        _render_ranked_queue()
         var rank_view: Dictionary=_session.ranked_view()
         var own: Variant=rank_view.get("own")
         _summary.text="Consulta la temporada piloto. Las partidas casuales no cuentan."
@@ -324,6 +344,31 @@ func _render() -> void:
         elif not _session.room_mutation().is_empty(): _summary.text+="\nOperación pendiente guardada. Reintenta exactamente o descarta solo el registro local."
     if active and _session.journal_blocked():
         _summary.text+="\nDiario local bloqueado; no se enviarán órdenes nuevas."
+
+func _render_ranked_queue() -> void:
+    var context: Dictionary=_session.ranked_queue()
+    var previous: String=str(_queue_template.get_item_metadata(_queue_template.selected)) if _queue_template.selected>=0 else ""
+    _queue_template.clear()
+    for ident in context.get("templates",[]):
+        var label: String=ident
+        for template in _templates:
+            if template["id"]==ident: label=template["title"]
+        _queue_template.add_item(label)
+        var index: int=_queue_template.item_count-1
+        _queue_template.set_item_metadata(index,ident)
+        if ident==previous: _queue_template.select(index)
+    var ticket: Variant=context.get("ticket")
+    _queue_status.text="Consulta la cola competitiva. Piloto: 48 horas por turno; el rival podrá reclamar al vencer el plazo."
+    if not context.is_empty() and context.get("season")==null:
+        _queue_status.text+=" Cola desactivada."
+    elif not context.is_empty() and context["templates"].is_empty():
+        _queue_status.text+=" No hay mapas autorizados."
+    if ticket is Dictionary:
+        _queue_status.text+="\nSolicitud "+str(ticket["id"]).left(8)+": "+str({"waiting":"buscando rival","matched":"partida creada; consulta Partidas","cancelled":"cancelada","expired":"vencida"}[ticket["status"]])
+    if _session.ranked_journal_blocked():
+        _queue_status.text+="\nDiario competitivo bloqueado."
+    elif not _session.ranked_mutation().is_empty():
+        _queue_status.text+="\nOperación sin confirmar: reintenta con el identificador original o descarta únicamente el registro local."
 
 func _actions() -> void:
     if _confirm==null:
@@ -349,6 +394,16 @@ func _actions() -> void:
     _ranked_bar.visible=_ranked_enabled and _kind=="ranked"
     _ranked_consent.disabled=not ready or rank_view.get("season")==null
     _ranked_consent.text="Salir de la temporada" if own is Dictionary and own["opted_in"] else "Participar en piloto"
+    var queue: Dictionary=_session.ranked_queue() if active and _kind=="ranked" else {}
+    var ticket_: Variant=queue.get("ticket")
+    var waiting: bool=ticket_ is Dictionary and ticket_["status"]=="waiting"
+    var pending_: bool=active and not _session.ranked_mutation().is_empty()
+    var blocked: bool=active and _session.ranked_journal_blocked()
+    _queue_refresh.disabled=not ready
+    _queue_enter.disabled=not ready or pending_ or blocked or waiting or _queue_template.selected<0 or queue.get("season")==null or queue.get("season")!=rank_view.get("season") or not (own is Dictionary and own["opted_in"])
+    _queue_cancel.disabled=not ready or pending_ or blocked or not waiting
+    _queue_retry.disabled=not ready or blocked or not pending_
+    _queue_discard.disabled=_queue_retry.disabled
     _act.disabled=not ready or _kind in ["history","ranked"] or _selected.is_empty() or (_kind=="matches" and (_session.journal_blocked() or not _session.pending_order().is_empty()))
     _act.text="Entrar a sala" if _kind=="rooms" else ("Consultar partida" if _kind=="matches" else ("Aceptar invitación" if _selected.get("direction")=="incoming" else "Cancelar invitación"))
     _room_bar.visible=_rooms_enabled and _kind=="rooms"
@@ -408,7 +463,17 @@ func _ask(action: String) -> void:
     if not _idle():
         return
     _pending={"action":action,"generation":_generation}
-    if action=="ranked_consent" and _ranked_enabled and _kind=="ranked":
+    if action=="ranked_enqueue" and _ranked_enabled and _kind=="ranked" and not _queue_enter.disabled:
+        _pending["season"]=_session.ranked_queue()["season"]
+        _pending["template"]=_queue_template.get_item_metadata(_queue_template.selected)
+        _confirm.dialog_text="¿Buscar partida competitiva? Aceptas 48 horas por turno, puntuación Elo y reclamación de victoria por inactividad. Una orden que finalice el turno antes de la reclamación sigue siendo válida."
+    elif action=="ranked_queue_cancel" and not _queue_cancel.disabled:
+        _pending["id"]=_session.ranked_queue()["ticket"]["id"]
+        _confirm.dialog_text="¿Cancelar la búsqueda? Si el servidor ya encontró un rival, la partida seguirá disponible."
+    elif action=="ranked_queue_discard" and not _queue_discard.disabled:
+        _pending["mutation"]=_session.ranked_mutation()
+        _confirm.dialog_text="¿Descartar solo el reintento local? No cancela la búsqueda ni la partida. Consulta la cola y Partidas después."
+    elif action=="ranked_consent" and _ranked_enabled and _kind=="ranked":
         var rank_view: Dictionary=_session.ranked_view()
         if rank_view.get("season")==null:
             _pending={}
@@ -455,6 +520,14 @@ func _confirmed() -> void:
     if pending.is_empty() or not _idle() or pending["generation"]!=_session.session_generation():
         return
     match pending["action"]:
+        "ranked_enqueue":
+            if _kind=="ranked" and _session.ranked_queue().get("season")==pending["season"]:
+                _sent(_session.enqueue_ranked(pending["template"],pending["season"]))
+        "ranked_queue_cancel":
+            _sent(_session.cancel_ranked_ticket(pending["id"]))
+        "ranked_queue_discard":
+            if _session.discard_ranked_mutation(pending["mutation"]):
+                _status.text="Registro local descartado. Consulta la cola y Partidas."
         "ranked_consent":
             if _kind=="ranked" and _session.ranked_view().get("season")==pending["season"]:
                 _sent(_session.consent_ranked(pending["season"],pending["opted_in"]))
@@ -516,6 +589,8 @@ func _result(operation: String, reply: Dictionary) -> void:
         if operation=="invite":
             _invite_retry={}
         _status.text="Información actualizada." if operation not in ["invite","join","cancel"] else "Invitación actualizada. Actualiza los listados."
+        if operation in ["ranked_enqueue","ranked_queue_cancel"] and reply["ticket"]["status"]=="matched":
+            _status.text="Rival encontrado. Actualiza Partidas para comenzar."
         if operation=="rooms_recover":
             _status.text="Solicitud activa recuperada." if reply.get("ticket")!=null else "No hay sala en espera. Consulta Partidas o reintenta la solicitud pendiente."
         if operation=="view" and _authenticated():
