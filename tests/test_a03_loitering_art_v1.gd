@@ -120,6 +120,7 @@ func _run()->void:
                         var crest_image:Image=emblem.get_image()
                         check(crest_image!=null and crest_image.get_size()==Vector2i(64,64) and crest_image.get_format()==Image.FORMAT_RGB8 and crest_image.has_mipmaps(),"bounded opaque faction crest")
                         if crest_image!=null:
+                            check(crest_image.get_pixel(24,47).is_equal_approx(Color("#d0d7dc")),"identity printed on local plaque")
                             var hash:HashingContext=HashingContext.new()
                             hash.start(HashingContext.HASH_SHA256)
                             hash.update(crest_image.get_data())
