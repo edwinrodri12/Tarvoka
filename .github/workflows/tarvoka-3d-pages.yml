@@ -7,6 +7,10 @@ on:
       - "scripts/ui/A01Recon*.gd"
       - "tests/test_a01_recon_*.gd"
       - "scripts/ui/A02FpvArtV1.gd"
+      - "scripts/ui/A03*.gd"
+      - "tests/test_a03*.gd"
+      - "tools/*a03*.py"
+      - "tools/*a03*.cjs"
       - "scripts/ui/M02MissileBoatV1.gd"
       - "scripts/ui/M02BattleActionsV1.gd"
       - "tests/test_m02_shared_studio.gd"
@@ -407,6 +411,10 @@ on:
       - "scripts/ui/A01Recon*.gd"
       - "tests/test_a01_recon_*.gd"
       - "scripts/ui/A02FpvArtV1.gd"
+      - "scripts/ui/A03*.gd"
+      - "tests/test_a03*.gd"
+      - "tools/*a03*.py"
+      - "tools/*a03*.cjs"
       - "scripts/ui/M02MissileBoatV1.gd"
       - "scripts/ui/M02BattleActionsV1.gd"
       - "tests/test_m02_shared_studio.gd"
@@ -743,6 +751,14 @@ jobs:
           copy_infantry_dependency InfantryGuardShoulderReview.gd InfantryGuardGripReview.gd
           copy_infantry_dependency Battle3DMapView.gd InfantryEngineerBattleIndexController.gd
           copy_infantry_dependency InfantryEngineerBattleIndexController.gd InfantryEngineerLod8IndexReview.gd
+          # A03 must be assembled from the same source as the shared factory.
+          # Keep the historical Studio map separate from the playable battle map.
+          rm -f /tmp/tarvoka-a03-overlay.json
+          if grep -Fq 'res://scripts/ui/A03LoiteringArtV1.gd' scripts/ui/UnitModels3D.gd || grep -Fq 'A03PreviewArt' scripts/ui/BastionStudioAdapter.gd || test -e hq-android-v15/scripts/ui/A03LoiteringArtV1.gd || test -e hq-android-v15/scripts/ui/A03InspectionPlaybackV1.gd || test -e hq-android-v15/scripts/ui/A03BattleActionsV1.gd; then
+            python3 hq-android-v15/tools/test_a03_distribution_contract.py
+            python3 hq-android-v15/tools/test_stage_a03_studio_overlay.py
+            python3 hq-android-v15/tools/stage_a03_studio_overlay.py stage --source hq-android-v15 --target . --commit "$(git -C hq-android-v15 rev-parse HEAD)" --receipt /tmp/tarvoka-a03-overlay.json
+          fi
           # A04 was integrated after the pinned HQ source. Copy its exact
           # direct and transitive art dependencies before importing A06.
           if grep -Fq 'res://scripts/ui/A04CombatDroneV1.gd' scripts/ui/UnitModels3D.gd; then
@@ -5795,6 +5811,42 @@ jobs:
         with:
           name: tarvoka-a06-shared-webgl
           path: build/qa/a06-browser/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Verify A03 in the exact assembled WebGL package before publication
+        id: a03_browser
+        shell: bash
+        env:
+          EXPECTED_SOURCE: ${{ steps.studio_identity.outputs.source_commit }}
+          A03_ASSEMBLED_STUDIO: "1"
+          A03_STUDIO_BASE: http://127.0.0.1:8149/
+        run: |
+          set -euo pipefail
+          if ! test -s /tmp/tarvoka-a03-overlay.json; then
+            if grep -Fq 'A03PreviewArt' scripts/ui/BastionStudioAdapter.gd || grep -Fq '"a03"' build/web/studio-version.json; then exit 1; fi
+            exit 0
+          fi
+          python3 tools/stage_a03_studio_overlay.py verify --target . --commit "$EXPECTED_SOURCE" --receipt /tmp/tarvoka-a03-overlay.json
+          node tools/test_a03_browser_contract.cjs
+          node --check tools/check_a03_shared_webgl.cjs
+          npm install --no-save playwright-core pngjs
+          mkdir -p build/qa/a03-browser
+          cp /tmp/tarvoka-a03-overlay.json build/qa/a03-browser/overlay.json
+          python3 -m http.server 8149 --bind 127.0.0.1 --directory build/web >build/qa/a03-browser/http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 20); do curl -fsS http://127.0.0.1:8149/studio-version.json >/dev/null && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8149/studio-version.json >/dev/null
+          timeout 1000s node tools/check_a03_shared_webgl.cjs 2>&1 | tee build/qa/a03-browser/browser.log
+          grep -F 'PASS A03 REAL WEBGL' build/qa/a03-browser/browser.log
+          test -s build/qa/a03-browser/receipt.json
+      - name: Archive A03 assembled viewer evidence
+        if: always() && steps.a03_browser.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarvoka-a03-assembled-webgl
+          path: build/qa/a03-browser/
           if-no-files-found: ignore
           retention-days: 14
 

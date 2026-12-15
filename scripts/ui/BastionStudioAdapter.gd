@@ -6,6 +6,16 @@ class_name TarvokaBastionStudioAdapter
 const P06Models = preload("res://scripts/ui/UnitModels3D.gd")
 const M02PreviewArt = preload("res://scripts/ui/M02MissileBoatV1.gd")
 const M06PreviewArt = preload("res://scripts/ui/M06SubmarineV1.gd")
+const A03PreviewArt = preload("res://scripts/ui/A03LoiteringArtV1.gd")
+const A03Playback = preload("res://scripts/ui/A03InspectionPlaybackV1.gd")
+var _a03_control=A03Playback.new()
+var _a03_lod:int=13
+const A03_DEFAULT_YAW:float=200.0
+var _a03_web_active:bool=false
+var _a03_web_elapsed:float=0.0
+var _a03_web_inventory_actor:String=""
+var _a03_web_parts:int=0
+var _a03_web_triangles:int=0
 const A04PreviewArt = preload("res://scripts/ui/A04CombatDroneV1.gd")
 const A04Playback = preload("res://scripts/ui/A04InspectionPlaybackV1.gd")
 # Show the broad forward quarter instead of the tank-oriented oblique angle.
@@ -485,6 +495,11 @@ func _ready() -> void:
         while role_picker.item_count<=m06_index:
             role_picker.add_item(P06Models.ROLES[role_picker.item_count])
         role_picker.set_item_text(m06_index,"M06 · Submarino · V%s EN REVISIÓN"%M06PreviewArt.REVISION)
+    var a03_index:int=P06Models.ROLES.find("loitering")
+    if a03_index>=0 and role_picker!=null:
+        while role_picker.item_count<=a03_index:
+            role_picker.add_item(P06Models.ROLES[role_picker.item_count])
+        role_picker.set_item_text(a03_index,"A03 · Munición merodeadora · V%s EN REVISIÓN"%A03PreviewArt.REVISION)
     var a04_index:int=P06Models.ROLES.find("ucav")
     if a04_index>=0 and role_picker!=null:
         while role_picker.item_count<=a04_index:
@@ -1629,6 +1644,8 @@ func _studio_role_from_link_key(value:String) -> String:
             return "bomber"
         "m02", "missile_boat", "lancha_misilera":
             return "missile_boat"
+        "a03","loitering","municion_merodeadora":
+            return "loitering"
         "a04","ucav","dron_combate":
             return "ucav"
         "m06", "submarine", "submarino":
@@ -2154,6 +2171,21 @@ func _studio_animation_specs(role: String) -> Array[Dictionary]:
         ])
         return actions
     match role:
+        "loitering":
+            return [
+                {"group":"A03 · ACCIONES · REPITE PARA PAUSAR"},
+                {"title":"Vuelo","action":"a03_move"},
+                {"title":"Impacto recibido","action":"a03_impact"},
+                {"title":"Destrucción visual","action":"a03_destroy"},
+                {"title":"LOD6 · bajo","action":"a03_lod6"},
+                {"title":"LOD8 · táctico","action":"a03_lod8"},
+                {"title":"LOD13 · detalle","action":"a03_lod13"},
+                {"title":"D0 · intacto","action":"damage_0"},
+                {"title":"D1 · desgaste","action":"damage_1"},
+                {"title":"D2 · humo","action":"damage_2"},
+                {"title":"D3 · grave","action":"damage_3"},
+                {"title":"D4 · consumido","action":"damage_4"},
+                {"title":"Detener","action":"stop"}]
         "ucav":
             return [
                 {"group":"A04 · ACCIONES · REPITE PARA PAUSAR"},
@@ -2487,7 +2519,11 @@ func _studio_rebuild_animation_catalog() -> void:
         button.custom_minimum_size.y=42
         button.clip_text=true
         button.tooltip_text=title
-        if _role=="ucav":
+        if _role=="loitering":
+            button.set_meta("a03_native_action",action)
+            if action in ["a03_move","a03_impact","a03_destroy"]:
+                button.tooltip_text=title+" · Pulsa de nuevo para pausar o continuar"
+        elif _role=="ucav":
             button.set_meta("a04_native_action",action)
             if action in ["a04_move","a04_attack","a04_impact","a04_wreck"]:
                 button.tooltip_text=title+" · Pulsa de nuevo para pausar o continuar"
@@ -2503,6 +2539,9 @@ func _studio_rebuild_animation_catalog() -> void:
             button.set_meta("m06_native_action",action)
             if action in ["m06_move","m06_attack","m06_impact"]:
                 button.tooltip_text=title+" · Pulsa de nuevo para pausar o continuar"
+
+    if _role=="loitering":
+        _a03_sync_action_buttons()
 
 func _studio_run_animation(action: String) -> void:
     if model_root==null or category_picker==null or category_picker.selected!=0:
@@ -2526,6 +2565,12 @@ func _studio_run_animation(action: String) -> void:
         _m06_serial+=1
         _m06_last=action
     match action:
+        "a03_move","a03_impact","a03_destroy":
+            if _role=="loitering" and _a03_control.trigger(action.trim_prefix("a03_")):
+                damage_picker.select(int(model_root.get_meta("a03_stage",0)))
+                _update_details()
+        "a03_lod6","a03_lod8","a03_lod13":
+            _a03_rebuild(int(action.trim_prefix("a03_lod")))
         "a04_move","a04_attack","a04_impact","a04_wreck":
             if _role=="ucav" and _a04_control.trigger(action.trim_prefix("a04_")):
                 damage_picker.select(int(model_root.get_meta("a04_damage",0)))
@@ -4031,6 +4076,8 @@ func _fighter_fit_full_view(aspect: float, bounds: Rect2) -> float:
     return maxf(1.0,height*(safe_aspect if camera.keep_aspect==Camera3D.KEEP_WIDTH else 1.0))
 
 func _fighter_viewport_resized() -> void:
+    if _role=="loitering" and A03PreviewArt.has_model(model_root):
+        _update_camera()
     if _role=="ucav" and A04PreviewArt.has_model(model_root):
         _update_camera()
     if _role=="transport_heli":
@@ -4483,6 +4530,10 @@ func _studio_quick_action(kind: String) -> void:
             _a06_play("impact" if kind in ["hit","hit_bullet","hit_explosive"] else kind)
         return
     match _role:
+        "loitering":
+            var action:String="impact" if kind in ["hit","hit_bullet","hit_explosive"] else kind
+            if action in ["move","impact"] and _a03_control.trigger(action):
+                _update_details()
         "ucav":
             var action:String="impact" if kind in ["hit","hit_bullet","hit_explosive"] else ("attack" if kind in ["attack_air","attack_ground","attack_naval"] else kind)
             if _a04_control.trigger(action):
@@ -4552,6 +4603,10 @@ func _studio_quick_action(kind: String) -> void:
             status_label.text="Este modelo no tiene animación propia implementada."
 
 func _studio_quick_stop() -> void:
+    if _role=="loitering":
+        _a03_control.stop()
+        _update_details()
+        return
     if _role=="ucav":
         _a04_control.stop()
         _update_details()
@@ -4648,6 +4703,7 @@ func _refresh_unified_studio_navigation() -> void:
             "attack_heli": label="A01 · Helicóptero HAT-29 · V14"
             "uav_recon": label="A01 · Dron de reconocimiento · V30 FINAL"
             "fpv": label="A02 · Dron FPV · V31 EN REVISIÓN"
+            "loitering": label="A03 · Munición merodeadora · V%s EN REVISIÓN"%A03PreviewArt.REVISION
             "ucav": label="A04 · Dron de combate · V%s EN REVISIÓN"%A04PreviewArt.REVISION
             "transport_heli": label="A06 · Helicóptero de transporte · V1.2 EN REVISIÓN"
             "submarine": label="M06 · Submarino · V%s EN REVISIÓN"%M06PreviewArt.REVISION
@@ -7143,6 +7199,13 @@ func _show_p06_fleet(count: int) -> void:
     _update_details()
 
 func _reset_camera() -> void:
+    if _role=="loitering":
+        _yaw=A03_DEFAULT_YAW
+        _zoom=1.0
+        if is_instance_valid(model_root):
+            model_root.rotation_degrees.y=_yaw
+        _update_camera()
+        return
     if _role!="ucav":
         super._reset_camera()
         return
@@ -7154,6 +7217,10 @@ func _reset_camera() -> void:
 
 func _update_camera() -> void:
     super._update_camera()
+    if _role=="loitering" and is_instance_valid(camera) and is_instance_valid(preview):
+        var aspect_a03:float=float(preview.size.x)/maxf(1.0,float(preview.size.y))
+        var height_a03:float=maxf(3.9,4.3/maxf(0.1,aspect_a03))
+        camera.size=height_a03*(aspect_a03 if camera.keep_aspect==Camera3D.KEEP_WIDTH else 1.0)/maxf(0.65,_zoom)
     if _role=="ucav" and is_instance_valid(camera) and is_instance_valid(preview):
         var aspect_a04:float=float(preview.size.x)/maxf(1.0,float(preview.size.y))
         # Portrait wreck at yaw 200 reached x=346.84/350 in native CI.
@@ -7333,6 +7400,12 @@ func _sync_p06_controls() -> void:
     if _role=="aa_mobile" and damage_picker!=null:
         damage_picker.visible=false
         faction_picker.visible=true
+    if _role=="loitering" and damage_picker!=null and A03PreviewArt.has_model(model_root):
+        faction_picker.visible=true
+        damage_picker.visible=true
+        for i in range(5):
+            damage_picker.set_item_text(i,["D0 · intacto","D1 · desgaste","D2 · humo","D3 · grave","D4 · consumido"][i])
+        damage_picker.select(int(model_root.get_meta("a03_stage",0)))
     if _role=="ucav" and damage_picker!=null and A04PreviewArt.has_model(model_root):
         faction_picker.visible=true
         damage_picker.visible=true
@@ -7368,6 +7441,9 @@ func _stage_p06() -> int:
         "tarvoka_apc_v3_damage_stage",0)),0,4)
 
 func _display_role(role: String) -> void:
+    _a03_control.clear()
+    if role!="loitering":
+        _a03_lod=13
     _a04_control.clear()
     _a04_ambient=0.0
     if role!="ucav":
@@ -7498,6 +7574,9 @@ func _display_role(role: String) -> void:
         _g13_v53_set_reflections(false)
     if role=="transport_heli":_a06_acquire_camera()
     super._display_role(role)
+    if role=="loitering":
+        _yaw=A03_DEFAULT_YAW
+        _a03_rebuild(_a03_lod)
     if role=="ucav":
         _yaw=A04_DEFAULT_YAW
         _a04_rebuild(_a04_lod)
@@ -7760,6 +7839,8 @@ func _display_role(role: String) -> void:
     _fighter_queue_web_report()
 
 func _switch_category(index: int) -> void:
+    _a03_control.clear()
+    _a03_lod=13
     _a04_control.clear()
     _a04_lod=13
     _a04_ambient=0.0
@@ -7825,6 +7906,12 @@ func _switch_category(index: int) -> void:
     _fighter_queue_web_report()
 
 func _on_faction(index: int) -> void:
+    if _role=="loitering":
+        if _a03_control.repaint(index):
+            _faction=index
+            faction_picker.select(index)
+            _update_details()
+        return
     if _role=="ucav":
         if A04PreviewArt.repaint(model_root,index):
             _faction=index
@@ -8001,6 +8088,11 @@ func _on_damage(index: int) -> void:
     _set_damage(index)
 
 func _set_damage(stage: int) -> void:
+    if _role=="loitering":
+        if _a03_control.set_damage(stage):
+            damage_picker.select(stage)
+            _update_details()
+        return
     if _role=="ucav":
         if _a04_control.set_damage(stage):
             _a04_ambient=0.0
@@ -8498,6 +8590,9 @@ func _toggle_p06_ramp() -> void:
     _play("close_ramp" if opened else "open_ramp")
 
 func _play(kind: String) -> void:
+    if _role=="loitering":
+        _studio_quick_action(kind)
+        return
     if _role != "apc":
         super._play(kind)
         return
@@ -8517,6 +8612,11 @@ func _play(kind: String) -> void:
         P06Audio.play(model_root)
 
 func _stop_animation() -> void:
+    if _role=="loitering":
+        _animation=""
+        _animation_time=0.0
+        _a03_control.stop()
+        return
     if _role=="ucav":
         _a04_control.stop()
         return
@@ -8556,6 +8656,14 @@ func _stop_animation() -> void:
 
 func _process(delta: float) -> void:
     super._process(delta)
+    if _role=="loitering" and A03PreviewArt.has_model(model_root):
+        var before_a03:Dictionary=_a03_control.snapshot()
+        if before_a03.get("playing",false):
+            _a03_control.advance(delta)
+            if not _a03_control.snapshot().get("playing",false):
+                _update_details()
+        elif not before_a03.get("paused",false) and int(before_a03.get("damage",0)) in [2,3] and is_finite(delta) and delta>0.0:
+            _a03_control.advance_ambient(delta)
     if _role=="ucav" and A04PreviewArt.has_model(model_root):
         var before_a04:Dictionary=_a04_control.snapshot()
         if before_a04.get("playing",false):
@@ -8574,6 +8682,7 @@ func _process(delta: float) -> void:
     _m02_web_tick(delta)
     _m06_web_tick(delta)
     _a04_web_tick(delta)
+    _a03_web_tick(delta)
     if _role=="submarine" and _m06_tween==null and M06PreviewArt.has_model(model_root):
         var stage_m06: int=int(model_root.get_meta("m06_damage",0))
         if stage_m06 in [2,3] and float(model_root.get_meta("m06_studio_depth",0.0))<=0.0 and is_finite(delta):
@@ -8689,6 +8798,19 @@ func _process(delta: float) -> void:
         _update_details()
 
 func _update_details() -> void:
+    if _role=="loitering" and A03PreviewArt.has_model(model_root) and detail_label!=null and status_label!=null:
+        var state_a03:Dictionary=_a03_control.snapshot()
+        _a03_sync_action_buttons()
+        detail_label.text="A03 V%s EN REVISIÓN · LOD%d · D%d/4"%[A03PreviewArt.REVISION,int(model_root.get_meta("a03_lod")),int(model_root.get_meta("a03_stage",0))]
+        if state_a03.get("paused",false):
+            status_label.text="A03 · pausa de inspección"
+        elif state_a03.get("playing",false):
+            status_label.text="A03 · acción en reproducción; repite para pausar"
+        elif int(state_a03.get("damage",0))==4:
+            status_label.text="A03 · consumido; restaura D0 o repite destrucción"
+        else:
+            status_label.text="A03 · repite acción para pausar/continuar"
+        return
     if _role=="ucav" and A04PreviewArt.has_model(model_root) and detail_label!=null and status_label!=null:
         var receipt:Dictionary=_a04_control.snapshot()
         detail_label.text="A04 V%s EN REVISIÓN · LOD%d · D%d/4"%[A04PreviewArt.REVISION,int(model_root.get_meta("a04_lod")),int(model_root.get_meta("a04_damage",0))]
@@ -10118,6 +10240,28 @@ func _m06_web_tick(delta: float) -> void:
 
 # A04 inspection uses the common viewport. Bind before replacing the old
 # actor so LOD changes retain pause, damage, elapsed phase and playback ID.
+func _a03_rebuild(lod:int)->void:
+    if _role!="loitering" or lod not in [6,8,13]:
+        return
+    var replacement:=P06Models.build("loitering",_faction,true,lod)
+    if not A03PreviewArt.has_model(replacement) or not _a03_control.bind(replacement):
+        if is_instance_valid(replacement):
+            replacement.free()
+        return
+    if is_instance_valid(model_root):
+        preview.remove_child(model_root)
+        model_root.queue_free()
+    model_root=replacement
+    preview.add_child(model_root)
+    model_root.rotation_degrees.y=_yaw
+    _a03_lod=lod
+    faction_picker.visible=true
+    faction_picker.select(_faction)
+    damage_picker.visible=true
+    damage_picker.select(int(model_root.get_meta("a03_stage",0)))
+    _update_camera()
+    _update_details()
+
 func _a04_rebuild(lod:int)->void:
     if _role!="ucav" or lod not in [6,8,13]:
         return
@@ -10303,3 +10447,105 @@ func _a06_web_control_tick(delta:float)->void:
     if encoded!=_a06_control_last:
         JavaScriptBridge.eval("window.__tarvokaA06Controls="+encoded,true)
         _a06_control_last=encoded
+
+# Read-only A03 browser evidence from the actual common Studio viewport.
+func _a03_web_snapshot()->Dictionary:
+    if _role!="loitering" or category_picker==null or category_picker.selected!=0 or not A03PreviewArt.has_model(model_root):
+        return {}
+    if not is_instance_valid(camera) or not is_instance_valid(preview) or not is_instance_valid(role_picker):
+        return {}
+    var body:=model_root.get_node_or_null("Airframe") as Node3D
+    var effects:=model_root.get_node_or_null("Effects") as Node3D
+    if body==null or effects==null:
+        return {}
+    var playback:Dictionary=_a03_control.snapshot()
+    playback["actor_id"]=str(playback["actor_id"])
+    var buttons:Dictionary={}
+    var scroll_rect:Array[float]=[]
+    var scrollbar:Dictionary={}
+    if is_instance_valid(studio_animation_inventory):
+        var ancestor:Node=studio_animation_inventory.get_parent()
+        while ancestor!=null:
+            if ancestor is ScrollContainer:
+                var scroll:=ancestor as ScrollContainer
+                scroll_rect=_guard_control_full_rect(scroll)
+                var bar:=scroll.get_v_scroll_bar()
+                if is_instance_valid(bar) and bar.is_visible_in_tree():
+                    scrollbar={"rect":_guard_control_full_rect(bar),"value":bar.value,"min":bar.min_value,"max":bar.max_value,"page":bar.page}
+                break
+            ancestor=ancestor.get_parent()
+        for node in studio_animation_inventory.find_children("*","Button",true,false):
+            var button:=node as Button
+            var action:String=str(button.get_meta("a03_native_action",""))
+            if not action.is_empty():
+                buttons[action]={"visible":_logistic_control_rect(button),"full":_guard_control_full_rect(button),
+                    "disabled":button.disabled,"label":button.text}
+    var smoke:int=0
+    for child in effects.get_children():
+        if child is Node3D and str(child.name).begins_with("Puff_") and child.is_visible_in_tree():
+            smoke+=1
+    var flash:=effects.get_node_or_null("Flash") as Node3D
+    var actor_id:String=str(model_root.get_instance_id())
+    if actor_id!=_a03_web_inventory_actor:
+        _a03_web_inventory_actor=actor_id
+        _a03_web_triangles=0
+        _a03_web_parts=0
+        for child in body.get_children():
+            var part:=child as MeshInstance3D
+            if part!=null and part.mesh!=null:
+                _a03_web_parts+=1
+                _a03_web_triangles+=int(part.mesh.get_faces().size()/3)
+    return {"role":"loitering","revision":A03PreviewArt.REVISION,"actor":actor_id,
+        "native_viewport":model_root.get_parent()==preview,"selector":role_picker.selected,
+        "same_selector":role_picker.selected==P06Models.ROLES.find("loitering"),
+        "lod":int(model_root.get_meta("a03_lod",0)),"faction":int(model_root.get_meta("a03_faction",-1)),
+        "stage":int(model_root.get_meta("a03_stage",-1)),"playback":playback,
+        "parts":_a03_web_parts,"triangles":_a03_web_triangles,
+        "body_visible":body.is_visible_in_tree(),"flash":flash!=null and flash.is_visible_in_tree(),"smoke":smoke,
+        "pose":[body.position.x,body.position.y,body.position.z,body.rotation.x,body.rotation.y,body.rotation.z],
+        "camera_size":camera.size,"holder":_guard_control_full_rect(model_holder),
+        "tab":studio_active_tab,"animate_tab":_logistic_control_rect(studio_tab_animations),
+        "buttons":buttons,"scroll":scroll_rect,"scrollbar":scrollbar}
+
+func _a03_web_tick(delta:float)->void:
+    if not OS.has_feature("web"):
+        return
+    var active:bool=_role=="loitering" and category_picker!=null and category_picker.selected==0 and A03PreviewArt.has_model(model_root)
+    if not active:
+        if _a03_web_active:
+            JavaScriptBridge.eval("delete window.__tarvokaA03Entry",true)
+        _a03_web_active=false
+        _a03_web_elapsed=0.0
+        _a03_web_inventory_actor=""
+        return
+    if is_finite(delta):
+        _a03_web_elapsed+=maxf(0.0,delta)
+    if _a03_web_active and _a03_web_elapsed<0.10:
+        return
+    _a03_web_active=true
+    _a03_web_elapsed=0.0
+    JavaScriptBridge.eval("window.__tarvokaA03Entry="+JSON.stringify(_a03_web_snapshot()),true)
+
+# Keep the existing native buttons in place, so a pause/repair never resets
+# the scroll position or requires a second animation catalog.
+func _a03_sync_action_buttons()->void:
+    if _role!="loitering" or not A03PreviewArt.has_model(model_root) or not is_instance_valid(studio_animation_inventory):
+        return
+    var state:Dictionary=_a03_control.snapshot()
+    var stage:int=int(state.get("damage",0))
+    var current:String=str(state.get("action","idle"))
+    var playing:bool=bool(state.get("playing",false))
+    var paused:bool=bool(state.get("paused",false))
+    var labels:Dictionary={"a03_move":["move","Vuelo","Pausar vuelo","Continuar vuelo"],
+        "a03_impact":["impact","Impacto recibido","Pausar impacto","Continuar impacto"],
+        "a03_destroy":["destroy","Destrucción visual","Pausar destrucción","Continuar destrucción"]}
+    for node in studio_animation_inventory.find_children("*","Button",true,false):
+        var button:=node as Button
+        var key:String=str(button.get_meta("a03_native_action",""))
+        if not labels.has(key):
+            continue
+        var names:Array=labels[key]
+        var blocked:bool=stage==4 and key!="a03_destroy"
+        button.disabled=blocked
+        button.text=str(names[3] if paused and current==names[0] else (names[2] if playing and current==names[0] else names[1]))
+        button.tooltip_text="Restaura D0 para volver a reproducir esta acción" if blocked else str(button.text)+" · Pulsa para reproducir, pausar o continuar"

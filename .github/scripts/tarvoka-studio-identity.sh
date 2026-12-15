@@ -25,6 +25,10 @@ grep -Fq 'InfantryEngineerV17.apply' scripts/ui/UnitModels3D.gd
 source_sha="$(cat /tmp/tarvoka-studio-source-sha)"
 [[ "$source_sha" =~ ^[0-9a-f]{40}$ ]]
 export STUDIO_SOURCE_SHA="$source_sha"
+if test -s /tmp/tarvoka-a03-overlay.json || grep -Fq 'A03PreviewArt' scripts/ui/BastionStudioAdapter.gd || test -e scripts/ui/A03LoiteringArtV1.gd; then
+  test -s /tmp/tarvoka-a03-overlay.json
+  python3 tools/stage_a03_studio_overlay.py verify --target . --commit "$source_sha" --receipt /tmp/tarvoka-a03-overlay.json
+fi
 python3 - <<'PY'
 from pathlib import Path
 import hashlib
@@ -99,6 +103,17 @@ if transport_source.is_file() and b'A06Transport.build' in Path('scripts/ui/Unit
     assert b'func _a06_entry_evidence()' in transport_adapter and b'V1.2 EN REVISI' in transport_adapter
     info['a06_adapter_sha256'] = hashlib.sha256(transport_adapter).hexdigest()
     info['a06_entry'] = '?unidad=a06'
+# Attest A03 only when present in the actual assembled source and compiled pack.
+if (any(Path('scripts/ui/' + stem + '.gd').exists() for stem in
+        ('A03LoiteringArtV1', 'A03InspectionPlaybackV1', 'A03BattleActionsV1'))
+        or b'A03Art' in model_source or 'A03PreviewArt' in adapter_text):
+    import sys
+    sys.path.insert(0, str(Path('tools').resolve()))
+    from a03_distribution_contract import web_identity
+    a03_info = web_identity(Path('.'), (root / 'index.pck').read_bytes(), assembled_studio=True)
+    if not a03_info:
+        raise ValueError('Missing A03 distribution identity')
+    info.update(a03_info)
 bomber_source = Path('scripts/ui/A08BomberV1.gd')
 if bomber_source.is_file():
     bomber_revision = re.search(rb'const REVISION := "([0-9.]+)"', bomber_source.read_bytes())
@@ -435,6 +450,7 @@ badge = (
     + (' · <a style="color:inherit" href="?unidad=m02" aria-label="Revisar M02 lancha misilera en el mismo visor">M02 Lancha V' + html.escape(info['m02_revision']) + '</a>' if 'm02_revision' in info else '')
     + (' · <a style="color:inherit" href="?unidad=m06" aria-label="Revisar M06 submarino en el mismo visor">M06 Submarino V' + html.escape(info['m06_revision']) + '</a>' if 'm06_revision' in info else '')
     + (' · <a style="color:inherit" href="?unidad=m03" aria-label="Revisar M03 corbeta en el mismo visor">M03 Corbeta ' + html.escape(info['m03']) + '</a>' if 'm03' in info else '')
+    + (' · <a style="color:inherit" href="?unidad=a03" aria-label="Revisar A03 en el mismo visor">A03 ' + html.escape(info['a03']) + '</a>' if 'a03' in info else '')
     + (' · <a style="color:inherit" href="?unidad=a06" aria-label="Revisar A06 transporte en el mismo visor">A06 Transporte ' + html.escape(info['a06']) + '</a>' if 'a06' in info else '')
     + (' · <a style="color:inherit" href="?unidad=a07" aria-label="Revisar A07 en el mismo visor">A07 ' + html.escape(info['a07']) + '</a>' if 'a07' in info else '')
     + (' · <a style="color:inherit" href="?unidad=a08" aria-label="Revisar A08 en el mismo visor">A08 ' + html.escape(info['a08']) + '</a>' if 'a08' in info else '')
@@ -518,7 +534,7 @@ if info.get('a08_optional_review') == 'structural-v1':
 a02_menu = """<script>
 (() => {
   const alias = (new URLSearchParams(location.search).get('unidad') || '').trim().toLowerCase();
-  if (!['m06','submarine','submarino'].includes(alias) && !['a02','fpv','destroyer','patrol','a07','fighter','caza','a08','bomber','bombardero','medico','infantry_medic','logistico','infantry_logistic','m01','m07','landing_ship','m08','usv','m04','frigate','fragata','m02','missile_boat','lancha_misilera','m03','corvette','corbeta','a06','transport_heli','helicoptero_transporte','francotirador','sniper','infantry_sniper','g05','ingeniero','infantry_engineer'].includes(alias)) return;
+  if (!['m06','submarine','submarino'].includes(alias) && !['a02','fpv','destroyer','patrol','a07','fighter','caza','a08','bomber','bombardero','medico','infantry_medic','logistico','infantry_logistic','m01','m07','landing_ship','m08','usv','m04','frigate','fragata','m02','missile_boat','lancha_misilera','m03','corvette','corbeta','a03','loitering','municion_merodeadora','a06','transport_heli','helicoptero_transporte','francotirador','sniper','infantry_sniper','g05','ingeniero','infantry_engineer'].includes(alias)) return;
   const navs = [...document.querySelectorAll('nav[aria-label="Navegacion TARVOKA Estudio 3D"]')];
   const badge = document.getElementById('tarvoka-engineer-build');
   if (!badge || !navs.length) return;
