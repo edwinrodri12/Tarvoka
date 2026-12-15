@@ -1,0 +1,56 @@
+name: AI classic objective geometry
+on:
+  push:
+    branches: [ai/classic-objective-geometry-20261215]
+    paths:
+      - '.github/workflows/ai-classic-objective-geometry.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fixed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - run: python3 -m unittest discover -s tools -p test_run_initiative_experiments.py
+      - name: Classic geometry fixed maps
+        run: |
+          python3 tools/run_initiative_experiments.py run --godot /tmp/Godot_v4.3-stable_linux.x86_64 --ruleset classic --cohort fixed --candidate baseline opening_3 opening_3_round classic_top classic_bottom classic_top_round classic_bottom_round classic_four_round_5 classic_four_round_10 classic_four_legacy_10 --jobs 2 --out /tmp/geometry
+          cat /tmp/geometry/summary.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: geometry-fixed
+          path: /tmp/geometry
+  calibration:
+    needs: fixed
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Godot 4.3
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+      - name: Classic geometry seeded maps
+        run: |
+          python3 tools/run_initiative_experiments.py run --godot /tmp/Godot_v4.3-stable_linux.x86_64 --ruleset classic --cohort calibration --candidate baseline opening_3 opening_3_round classic_top classic_bottom classic_top_round classic_bottom_round classic_four_round_5 classic_four_round_10 classic_four_legacy_10 --jobs 2 --out /tmp/geometry
+          cat /tmp/geometry/summary.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: geometry-calibration
+          path: /tmp/geometry

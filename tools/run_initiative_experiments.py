@@ -17,6 +17,11 @@ CANDIDATES = ("baseline", "round_scoring", "opening_3", "elimination",
               "reply_100", "reply_200", "opening_1", "opening_2",
               "opening_3_round", "opening_3_reply_100", "opening_3_reply_200",
               "combined", "urgency_both", "urgency_first", "urgency_second")
+CLASSIC_GEOMETRY = {"classic_top":("top",2,5), "classic_bottom":("bottom",2,5),
+                    "classic_top_round":("top",2,5), "classic_bottom_round":("bottom",2,5),
+                    "classic_four_round_5":("four",4,5), "classic_four_round_10":("four",4,10),
+                    "classic_four_legacy_10":("four",4,10)}
+ALL_CANDIDATES = CANDIDATES + tuple(CLASSIC_GEOMETRY)
 COHORTS = {"fixed": (0, 1, 2), "calibration": (104, 201, 306, 403),
            "holdout": (1104, 2201, 3306, 4403)}
 RULESETS = ("classic", "modern")
@@ -34,8 +39,17 @@ def expected(ruleset, cohort):
             for fog in (False, True) for first in (0, 1)}
 
 def validate(row):
-    if row["candidate"] not in CANDIDATES or row["ruleset"] not in RULESETS or row["cohort"] not in COHORTS:
+    if row["candidate"] not in ALL_CANDIDATES or row["ruleset"] not in RULESETS or row["cohort"] not in COHORTS:
         raise ValueError("Unknown experiment")
+    candidate = row["candidate"]
+    if candidate in CLASSIC_GEOMETRY:
+        if row["ruleset"] != "classic":
+            raise ValueError("Geometry interventions are classic-only")
+        layout,count,target=CLASSIC_GEOMETRY[candidate]
+        if (row.get("relay_layout"),row.get("relay_count"),row.get("relay_target"))!=(layout,count,target):
+            raise ValueError("Geometry metadata mismatch")
+        if row["first_orders"]>3:
+            raise ValueError("Native opening cap exceeded")
     if type(row["fog"]) is not bool or type(row["first"]) is not int or row["first"] not in (0, 1):
         raise ValueError("Invalid pairing")
     if type(row["winner"]) is not int or row["winner"] not in (-1, 0, 1):
@@ -174,7 +188,7 @@ def main():
     run.add_argument("--godot", default="godot")
     run.add_argument("--ruleset", nargs="+", choices=RULESETS, default=["classic"])
     run.add_argument("--cohort", nargs="+", choices=COHORTS, default=["fixed"])
-    run.add_argument("--candidate", nargs="+", choices=CANDIDATES, default=list(CANDIDATES))
+    run.add_argument("--candidate", nargs="+", choices=ALL_CANDIDATES, default=list(CANDIDATES))
     run.add_argument("--jobs", type=int, default=2)
     run.add_argument("--timeout", type=int, default=600)
     run.add_argument("--out", type=Path, required=True)
@@ -187,6 +201,8 @@ def main():
             parser.error("Require baseline and opening_3, 1–8 jobs and 1–600s per script")
         if any(len(v) != len(set(v)) for v in (args.ruleset, args.cohort, args.candidate)):
             parser.error("Duplicate matrix selector")
+        if any(c in CLASSIC_GEOMETRY for c in args.candidate) and args.ruleset != ["classic"]:
+            parser.error("Geometry candidates require --ruleset classic")
         source = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
         if subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=no"], cwd=ROOT, text=True).strip():
             parser.error("Refusing dirty tracked files: source SHA must describe tested code")

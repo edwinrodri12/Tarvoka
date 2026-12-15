@@ -85,6 +85,29 @@ static func _battle(map_id: int, first: int, fog: bool, symmetric: bool, control
         state["control"]["first_faction"] = first
         state["control"]["round_scoring"] = true
         assert(Relays.valid(state["control"],state["terrain"]))
+    # Isolate classic geometry from scoring and target. Never edit the
+    # actual map generator or standard RelayControl.create implementation.
+    var layout: String = str(controls.get("relay_layout","diagonal"))
+    var target_score: int = int(controls.get("relay_target",Relays.DEFAULT_TARGET))
+    assert(layout in ["diagonal","top","bottom","four"])
+    if layout != "diagonal":
+        assert(relay_mode and opening)
+        var locations: Array = []
+        match layout:
+            "top":
+                locations = [Vector2i(4,2),Vector2i(5,2)]
+            "bottom":
+                locations = [Vector2i(4,5),Vector2i(5,5)]
+            "four":
+                locations = [Vector2i(4,2),Vector2i(5,2),Vector2i(4,5),Vector2i(5,5)]
+        var nodes: Array = []
+        for cell in locations:
+            nodes.append({"pos":cell,"owner":-1})
+        state["control"]["nodes"] = nodes
+        assert(target_score in [5,10] and (layout=="four" or target_score==5))
+        state["control"]["target"] = target_score
+        assert(Relays.valid(state["control"],terrain))
+        assert(Codec.decode(Codec.encode(state)) == state)
     var initial_sha: String = Codec.encode(state).sha256_text()
     var first_orders := 0
     var stop := "phase_cap"
@@ -240,7 +263,7 @@ static func _battle(map_id: int, first: int, fog: bool, symmetric: bool, control
         stop = "relay" if state.has("control") and Relays.score_winner(state["control"]) == winner else "elimination"
     decision_us.sort()
     var p95: int = decision_us[clampi(ceili(decision_us.size()*0.95)-1,0,decision_us.size()-1)] if not decision_us.is_empty() else 0
-    return {"first_round":first_round,"final_snapshot":_initiative_snapshot(state),"action_counts":action_counts,"decision_count":decision_us.size(),"decision_p95_us":p95,"winner":winner,"turns":turns,"purchases":total_purchases,"captured":total_captures,"spent":credits_spent,"replayed":replayed,"restored":restored,"stop":stop,"first_orders":first_orders,"scores":state.get("control",{}).get("scores",[]),"initial_sha256":initial_sha,"final_sha256":encoded_final.sha256_text()}
+    return {"relay_layout":layout,"relay_target":target_score if relay_mode else 0,"relay_count":state.get("control",{}).get("nodes",[]).size(),"first_round":first_round,"final_snapshot":_initiative_snapshot(state),"action_counts":action_counts,"decision_count":decision_us.size(),"decision_p95_us":p95,"winner":winner,"turns":turns,"purchases":total_purchases,"captured":total_captures,"spent":credits_spent,"replayed":replayed,"restored":restored,"stop":stop,"first_orders":first_orders,"scores":state.get("control",{}).get("scores",[]),"initial_sha256":initial_sha,"final_sha256":encoded_final.sha256_text()}
 
 # Full-state instrumentation is strictly offline QA; never passed to AI.
 static func _initiative_snapshot(state: Dictionary) -> Dictionary:

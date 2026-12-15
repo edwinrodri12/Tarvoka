@@ -68,6 +68,19 @@ class TestInitiativeReports(unittest.TestCase):
         with self.assertRaises(ValueError):
             lab.summarize(rows)
 
+    def test_classic_geometry_metadata(self):
+        rows=fixture()+fixture(candidate="opening_3")
+        geometry=fixture(candidate="classic_four_round_10")
+        for row in geometry:
+            row.update(relay_layout="four",relay_count=4,relay_target=10)
+        summary=lab.summarize(rows+geometry)
+        self.assertEqual(len(summary["groups"]),3)
+        for field,value in (("relay_target",5),("relay_count",2),("relay_layout","top"),("first_orders",4),("ruleset","modern")):
+            bad=copy.deepcopy(geometry[0])
+            bad[field]=value
+            with self.assertRaises(ValueError):
+                lab.validate(bad)
+
     def test_shard_receipt_and_identity(self):
         shard=[r for r in self.rows if r["candidate"]=="baseline" and r["map"]==0]
         log="\n".join(["BALANCE_GAME "+json.dumps(r) for r in shard]+[lab.RECEIPT])

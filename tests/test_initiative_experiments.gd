@@ -16,7 +16,14 @@ const CANDIDATES := {
     "combined":{"opening":true,"opening_limit":2,"round_scoring":true,"reply_credit":100},
     "urgency_both":{"policy":"both"},
     "urgency_first":{"policy":"first"},
-    "urgency_second":{"policy":"second"}
+    "urgency_second":{"policy":"second"},
+    "classic_top":{"opening":true,"relay_layout":"top"},
+    "classic_bottom":{"opening":true,"relay_layout":"bottom"},
+    "classic_top_round":{"opening":true,"relay_layout":"top","round_scoring":true},
+    "classic_bottom_round":{"opening":true,"relay_layout":"bottom","round_scoring":true},
+    "classic_four_round_5":{"opening":true,"relay_layout":"four","round_scoring":true},
+    "classic_four_round_10":{"opening":true,"relay_layout":"four","round_scoring":true,"relay_target":10},
+    "classic_four_legacy_10":{"opening":true,"relay_layout":"four","relay_target":10}
 }
 # Separate calibration and held-out terrain. Seeds fixed before any results.
 const Domains = preload("res://scripts/core/Domains.gd")
@@ -33,6 +40,7 @@ func _initialize() -> void:
     var ruleset: String = OS.get_environment("TARVOKA_BALANCE_RULESET")
     assert(ruleset in ["classic","modern"])
     assert(CANDIDATES.has(candidate) and COHORTS.has(cohort) and source.length() == 40)
+    assert(not candidate.begins_with("classic_") or ruleset=="classic")
     var controls: Dictionary = CANDIDATES[candidate].duplicate(true)
     controls["phase_limit"] = 60
     var games := 0
