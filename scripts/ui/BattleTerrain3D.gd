@@ -1492,9 +1492,10 @@ static func _make_sites(parent: Node3D,state: Dictionary,
         var visible: bool = bool(known.get("visible",false))
         # Ownership cannot leak through fog; unknown allegiance is neutral.
         var owner: int = int(site["owner"]) if visible else -1
-        # A hidden workshop is explored geometry only, never a live feed
-        # of enemy upgrades or fresh damage inflicted behind the fog.
-        if not visible and str(site["kind"]) in ["armor_plant","artillery_depot","airbase","shipyard","drone_center"]:
+        # Every explored-but-unobserved building uses the public default
+        # architecture. Never reveal a fresh upgrade or damage behind fog,
+        # including ordinary cities and infantry barracks.
+        if not visible:
             site["visual_damage_stage"]=0
             site.erase("visual_level")
         # Real civil V4 district, identical to the shared Art Studio.
@@ -1516,7 +1517,7 @@ static func _make_sites(parent: Node3D,state: Dictionary,
                 parent.add_child(command_hq)
                 drawn+=1
                 continue
-            var city: Node3D=CivilianCity.build_site(state,site,owner,2)
+            var city: Node3D=CivilianCity.build_site(state,site,owner,0 if high_quality else 2)
             if city!=null:
                 city.name="Instalacion3D_city_%d_%d" % [cell.x,cell.y]
                 city.position=world_at(cell)+Vector3(
@@ -1639,6 +1640,8 @@ static func _make_sites(parent: Node3D,state: Dictionary,
         marker.position = world_at(cell)+Vector3(0,height_at(cells,cell)+lift,0)
         marker.set_meta("owner_public",owner)
         marker.set_meta("kind",site["kind"])
+        marker.set_meta("battle_cell",cell)
+        marker.set_meta("tarvoka_missing_site_model",str(site["kind"])!="relay")
         parent.add_child(marker)
         drawn += 1
     return drawn
@@ -2492,6 +2495,11 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
     counters["mountain_ridges"] = _make_mountain_ridges(scene,cells,biome)
     counters["biome_detail_tiles"] = _make_new_biome_details(scene,cells,biome,high_quality)
     counters["sites"] = _make_sites(scene,state,cells,high_quality)
+    var missing_sites := 0
+    for placed in scene.get_children():
+        if bool(placed.get_meta("tarvoka_missing_site_model",false)):
+            missing_sites += 1
+    counters["missing_site_models"] = missing_sites
     counters["camps"] = _make_camps(scene,state,cells,viewer,high_quality)
     # Automatic workshop LOD runs only on already instantiated public sites,
     # at 4 Hz, and never changes a tile/root or any gameplay object.

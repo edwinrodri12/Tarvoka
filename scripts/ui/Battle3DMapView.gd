@@ -1311,7 +1311,9 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
         % [_dims.x,_dims.y,int(statistics["chunks"]),
             int(units["visible"]),int(units.get("native_models",0))])
     if int(units.get("fallback_markers",0))>0:
-        stats_label.text += " · %d modelos no disponibles" % int(units["fallback_markers"])
+        stats_label.text += " · %d modelos de unidad no disponibles" % int(units["fallback_markers"])
+    if int(statistics.get("missing_site_models",0))>0:
+        stats_label.text += " · %d edificios sin modelo" % int(statistics["missing_site_models"])
     stats_label.text += " · bioma %s · %d laderas, %d bosques · %d mallas extra" % [
         Biomes.label_for(visual_biome),
         int(statistics.get("mountain_ridges",0)),
