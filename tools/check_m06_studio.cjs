@@ -61,17 +61,55 @@ function pauseWindow(s,g){
     s.playback_id===g.id&&s[g.flag]===true&&Number.isFinite(s.phase)&&
     s.phase>=g.marker&&s.phase<0.90;
 }
+// Read the native phase, button bounds and DOM hit target in one browser task.
+async function readPauseSample(page,key){
+  return page.evaluate(key=>{
+    const s=window.__tarvokaM06Entry,canvas=document.getElementById('canvas');
+    if(!s||!canvas)return null;
+    const box=canvas.getBoundingClientRect(),b={x:box.x,y:box.y,width:box.width,height:box.height};
+    const r=s.buttons?.[key],full=r?.full;
+    const p=Array.isArray(full)&&full.length===4?{x:b.x+(full[0]+full[2])*b.width/2,y:b.y+(full[1]+full[3])*b.height/2}:null;
+    return {s,r,b,target:p?document.elementFromPoint(p.x,p.y)?.id||'':'',observed_ms:performance.now()};
+  },key);
+}
+function pauseDispatchPoint(first,last,guard,key){
+  assert(first&&last&&pauseWindow(first.s,guard)&&pauseWindow(last.s,guard),'pause window expired before dispatch '+key);
+  assert(Number.isSafeInteger(first.s.last?.serial)&&last.s.last?.serial===first.s.last.serial,'native action changed before pause '+key);
+  assert(tappable(first.r,first.b)&&tappable(last.r,last.b)&&sameRect(first.r.full,last.r.full)&&sameRect(first.r.visible,last.r.visible),'unstable or clipped pause control '+key);
+  const a=first.b,b=last.b;
+  assert(['x','y','width','height'].every(k=>Number.isFinite(a[k])&&Number.isFinite(b[k])&&Math.abs(a[k]-b[k])<.5),'canvas moved before pause '+key);
+  assert.equal(first.target,'canvas','initial pause target covered by HTML '+key);
+  assert.equal(last.target,'canvas','pause target covered by HTML '+key);
+  assert(Number.isFinite(first.observed_ms)&&Number.isFinite(last.observed_ms)&&last.observed_ms>=first.observed_ms&&last.s.phase>=first.s.phase,'stale pause observation '+key);
+  return center(last.r.full,b);
+}
+async function tapPauseNative(page,key,touch,guard){
+  // No intermediate sleeps, scrolling, locator queries or additional DOM round trips.
+  // Still require two stable observations and exactly one real native click receipt.
+  const first=await readPauseSample(page,key);
+  const last=await readPauseSample(page,key);
+  const p=pauseDispatchPoint(first,last,guard,key),before=last.s.last.serial;
+  const dispatch={first_phase:first.s.phase,last_phase:last.s.phase,first_ms:first.observed_ms,last_ms:last.observed_ms,playback_id:guard.id,serial:before};
+  trace.push({alias:activeAlias,key,touch,result:'pause-dispatch',dispatch,point:p});
+  if(touch)await page.touchscreen.tap(p.x,p.y);else await page.mouse.click(p.x,p.y);
+  try{await page.waitForFunction(n=>window.__tarvokaM06Entry?.last?.serial>n,before,{timeout:1800});}catch(e){if(e.name!=='TimeoutError')throw e;}
+  const after=await state(page),result=classifyClick(before,after?.last,key);
+  trace.push({alias:activeAlias,key,touch,attempt:0,result,before,after:after.last,stage:after.stage,lod:after.lod,point:p,dispatch,paused:after.paused,phase:after.phase,playback_id:after.playback_id});
+  assert.equal(result,'confirmed','time-sensitive pause click was not acknowledged '+key);
+  assert.equal(after.playback_id,guard.id,'pause restarted playback');
+  assert.equal(after.paused,true,'pause was not acknowledged by native playback');
+  assert.equal(after.active_kind,guard.kind,'wrong paused action');
+  assert(after.phase>=guard.marker&&after.phase<0.97,'pause missed active interval '+guard.kind);
+}
 async function tapNative(page,cdp,key,touch,pauseGuard=null){
+  if(pauseGuard)return tapPauseNative(page,key,touch,pauseGuard);
   for(let i=0;i<35;i++){
     const s=await state(page),r=s?.buttons?.[key],b=await page.locator('#canvas').boundingBox();
     assert(r&&valid(r.full)&&b&&Number.isSafeInteger(s.last?.serial),'missing real control '+key);
-    if(pauseGuard)assert(pauseWindow(s,pauseGuard),'pause window expired before native click '+key);
     if(tappable(r,b)){
-      // A verified in-flight action is time-sensitive: recheck immediately, never sleep or scroll.
-      if(!pauseGuard)await page.waitForTimeout(220);
+      await page.waitForTimeout(220);
       const stable=await state(page),r2=stable?.buttons?.[key],b2=await page.locator('#canvas').boundingBox();
       if(!r2||!tappable(r2,b2)||!sameRect(r.full,r2.full)||!sameRect(r.visible,r2.visible)||stable.last.serial!==s.last.serial)continue;
-      if(pauseGuard)assert(pauseWindow(stable,pauseGuard),'pause window expired during control validation '+key);
       const p=center(r2.full,b2),before=stable.last.serial;
       const target=await page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.id||'',p);
       assert.equal(target,'canvas','native control covered by HTML: '+key);
@@ -79,19 +117,9 @@ async function tapNative(page,cdp,key,touch,pauseGuard=null){
       try{await page.waitForFunction(n=>window.__tarvokaM06Entry?.last?.serial>n,before,{timeout:1800});}catch(e){if(e.name!=='TimeoutError')throw e;}
       const after=await state(page),result=classifyClick(before,after?.last,key);
       trace.push({alias:activeAlias,key,touch,attempt:i,result,before,after:after.last,stage:after.stage,lod:after.lod,point:p});
-      if(result==='confirmed'){
-        if(pauseGuard){
-          assert.equal(after.playback_id,pauseGuard.id,'pause restarted playback');
-          assert.equal(after.paused,true,'pause was not acknowledged by native playback');
-          assert.equal(after.active_kind,pauseGuard.kind,'wrong paused action');
-          assert(after.phase>=pauseGuard.marker&&after.phase<0.97,'pause missed active interval '+pauseGuard.kind);
-        }
-        return;
-      }
-      if(pauseGuard)throw Error('time-sensitive pause click was not acknowledged '+key);
+      if(result==='confirmed')return;
       continue;
     }
-    assert(!pauseGuard,'time-sensitive pause control no longer visible '+key);
     const scroll=clipped(s.scroll);
     assert(inside(scroll),'missing native scroll area');
     const dir=(r.full[1]+r.full[3])>(scroll[1]+scroll[3])?1:-1;
@@ -205,6 +233,19 @@ function rasterSelfTest(){
   check('time-sensitive pause active',()=>assert(pauseWindow(live,g)));
   for(const [label,patch] of Object.entries({'late phase':{phase:.9},'early phase':{phase:.1},'stale playback':{playback_id:10},'wrong action':{active_kind:'impact'},'completed action':{playing:false},'already paused':{paused:true},'missing visual marker':{attack:false}}))
     check('time-sensitive pause rejects '+label,()=>assert(!pauseWindow({...live,...patch},g)));
+  const sample={s:{...live,last:{serial:4}},r:{full:[.1,.2,.3,.3],visible:[.1,.2,.3,.3]},b:{x:0,y:0,width:1000,height:600},target:'canvas',observed_ms:100};
+  const next={...sample,s:{...sample.s,phase:.45},observed_ms:101};
+  check('atomic native pause dispatch',()=>assert.deepEqual(pauseDispatchPoint(sample,next,g,'m06_attack'),{x:200,y:150}));
+  for(const [label,patch] of Object.entries({
+    'expired phase':{s:{...next.s,phase:.95}},
+    'changed serial':{s:{...next.s,last:{serial:5}}},
+    'moved button':{r:{full:[.1,.21,.3,.31],visible:[.1,.21,.3,.31]}},
+    'clipped button':{r:{full:[.1,.2,.3,.3],visible:[.1,.29,.3,.3]}},
+    'moved canvas':{b:{...next.b,x:5}},
+    'covered canvas':{target:'overlay'},
+    'stale clock':{observed_ms:99},
+    'regressed phase':{s:{...next.s,phase:.35}}
+  }))check('atomic pause rejects '+label,()=>assert.throws(()=>pauseDispatchPoint(sample,{...next,...patch},g,'m06_attack')));
   const privateIdentity={published:false,source_commit:'a'.repeat(40),bundle_sha256:'b'.repeat(64),files:{'index.pck':'b'.repeat(64)}};
   check('private immutable package identity',()=>checkPrivatePackage(privateIdentity,'http://127.0.0.1:8129/'));
   for(const [label,manifest,url] of [
