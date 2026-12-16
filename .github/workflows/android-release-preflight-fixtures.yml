@@ -5,6 +5,8 @@ on:
     paths:
       - ".github/workflows/android-release-preflight-fixtures.yml"
       - "tools/verify_android_native_elf.py"
+      - "tools/verify_catalog_apk.py"
+      - "tools/test_verify_catalog_apk.py"
       - "tools/verify_android_release_bundle.py"
       - "tools/test_verify_android_release_bundle.py"
       - "tools/prepare_android_release_experiment.py"
@@ -38,4 +40,4 @@ jobs:
         run: |
           set -euo pipefail
           cd tools
-          python3 -W error::DeprecationWarning -m unittest -v test_verify_android_native_elf test_verify_android_release_bundle test_prepare_android_release_experiment test_verify_android_release_splits test_verify_android_installed_splits test_audit_android_release_payload test_verify_android_bundle_signer
+          python3 -W error::DeprecationWarning -m unittest -v test_verify_catalog_apk test_verify_android_native_elf test_verify_android_release_bundle test_prepare_android_release_experiment test_verify_android_release_splits test_verify_android_installed_splits test_audit_android_release_payload test_verify_android_bundle_signer
