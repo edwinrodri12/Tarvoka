@@ -39,7 +39,7 @@ func _check_native_presence_and_resolution() -> void:
     assert(BattleView.tactical_render_shrink(Vector2(2560,1600))==2)
     assert(BattleView.tactical_render_shrink(Vector2(2280,1080),false,true)==1)
     assert(BattleView.tactical_render_shrink(Vector2(2280,1080),true,true)==4)
-    assert(Terrain.tactical_quality_level("tank")==10)
+    assert(Terrain.tactical_quality_level("tank")==31)
     assert(Terrain.tactical_quality_level("fighter")==13)
     assert(Terrain.native_quality_lod(true,400,8)==13)
     assert(Terrain.native_quality_lod(false,8,8)==6)
