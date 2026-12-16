@@ -24,7 +24,7 @@ from test_map_admission import sample, raw, accept
 from test_workshop_joint import connection
 from map_admission import canonical_map
 
-RULESET = 'godot-4.3-composed-qa-v1'
+RULESET_PREFIX = 'godot-4.3-composed-qa-v1-'
 ISSUER = 'https://auth.example.invalid/auth/v1'
 
 
@@ -38,9 +38,11 @@ def run(binary,root,public_rooms=False):
     if os.environ.get('PGHOST')!='127.0.0.1' or os.environ.get('PGDATABASE')!=allowed_db:
         raise RuntimeError('isolated local QA database required')
     snapshot = fixture_snapshot(binary,root)
+    # A retained pilot season must not collide with a repeat on the same QA database.
+    ruleset = RULESET_PREFIX + uuid.uuid4().hex[:16]
     key = ec.generate_private_key(ec.SECP256R1())
     pem = key.public_key().public_bytes(serialization.Encoding.PEM,serialization.PublicFormat.SubjectPublicKeyInfo).decode()
-    manifest = json.dumps({'version':1,'ruleset':RULESET,'issuer':ISSUER,'audience':'authenticated',
+    manifest = json.dumps({'version':1,'ruleset':ruleset,'issuer':ISSUER,'audience':'authenticated',
                            'keys':{'qa':{'alg':'ES256','pem':pem}},'templates':{'valley':snapshot},
                            'workshop_enabled':True,'public_rooms_enabled':public_rooms,'ranked_enabled':public_rooms}).encode()
     owner,player,stranger,match,publication,order_id = [str(uuid.uuid4()) for _ in range(6)]
@@ -158,7 +160,7 @@ def run(binary,root,public_rooms=False):
                     # Isolated owner fixture, never available via HTTP.
                     season='qa_'+uuid.uuid4().hex[:16]
                     with psycopg.connect() as db:
-                        db.execute("INSERT INTO tarvoka_online.ranked_seasons(id,ruleset,opens_at,closes_at,enabled,queue_enabled) VALUES(%s,%s,clock_timestamp()-interval '1 day',clock_timestamp()+interval '1 day',true,true)",(season,RULESET))
+                        db.execute("INSERT INTO tarvoka_online.ranked_seasons(id,ruleset,opens_at,closes_at,enabled,queue_enabled) VALUES(%s,%s,clock_timestamp()-interval '1 day',clock_timestamp()+interval '1 day',true,true)",(season,ruleset))
                         db.execute("INSERT INTO tarvoka_online.ranked_templates(season,digest) VALUES(%s,sha256(convert_to(%s,'UTF8')))",(season,snapshot))
                     ra,rb,rx,ry,observer=[str(uuid.uuid4()) for _ in range(5)]
                     queue='/v1/ranked/queue'
