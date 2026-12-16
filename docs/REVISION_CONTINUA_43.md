@@ -1,18 +1,30 @@
 # TARVOKA · Continuación de QA 4.3
 
-Rama `integration/qa-playable-43-b24c4c4`, desde `9e48d96`. Código jugable y APK de `905b104acc85953d8c4d5fd8266eaa74578571ae`. Los cambios posteriores de este bloque son herramientas y registro. Principal observada en `b24c4c4`. Sin publicación, fusión en principal, gastos ni firma comercial.
+Rama `integration/qa-playable-43-b24c4c4`, desde `9e48d96`. Código jugable y APK de `905b104acc85953d8c4d5fd8266eaa74578571ae`. Los cambios posteriores de este bloque son pruebas, herramientas y registro. Principal observada en `b24c4c4`. Sin publicación, fusión en principal, gastos ni firma comercial.
 
-[Registro anterior](REVISION_INTEGRAL_43.md) · [210 elementos](REVISION_TARVOKA_43.tsv) · [Pruebas y hashes de registro](REVISION_PRUEBAS_43.tsv). Filtrar «Continuación 43» para las 54 pruebas Godot de este bloque, ejecutadas por frente en Linux. No constituyen una repetición de todos los capítulos ni de la batería completa sobre el último APK.
+[Registro anterior](REVISION_INTEGRAL_43.md) · [210 elementos](REVISION_TARVOKA_43.tsv) · [Pruebas y hashes de registro](REVISION_PRUEBAS_43.tsv). Filtrar «Continuación 43» para las 58 ejecuciones Godot de este bloque, ejecutadas por frente en Linux. No constituyen una repetición de todos los capítulos ni de la batería completa sobre el último APK.
 
 | Frente | Estado y evidencia |
 |---|---|
 | Campaña · `1371486` | **Probado correctamente** en CampaignOperationScreen. C30–49 pasan al siguiente capítulo tras archivar. Un fallo permite reintentar sin saltar de misión. C50 respeta el cierre. test_operation_continuation y test_playable_campaign_operations, 21 capturas. |
-| IA · `8513cc2` | **Probado correctamente** en BasicAI. Se evitan destinos redundantes cuando un aliado completa la captura. 20 casos con simetría, niebla y excepciones. 14 pruebas de IA. **Revisado con defectos** en equilibrio. El primer turno ganó 22 de 24 partidas económicas con 1417 acciones. En relés hubo 4 victorias por objetivo en 24. Sin cambiar reglas. |
+| IA · `8513cc2` | **Probado correctamente** en BasicAI. Se evitan destinos redundantes cuando un aliado completa la captura. 20 casos con simetría, niebla y excepciones. 14 pruebas de IA. **Revisado con defectos** en equilibrio. La referencia histórica sin límite de apertura dio 22 victorias de 24 al primer turno en 1417 acciones. Ver el ensayo pareado de las reglas vigentes. En relés hubo 4 victorias por objetivo en 24. Sin cambiar reglas. |
 | Editor · `905b104` | **Probado correctamente** desde Inicio → Escaramuza → Editor de mapas locales. Main, SkirmishSetup, TouchBoard, scripts/community y DocumentFields. Tres tamaños, cinco terrenos, 32 clases, zoom, arrastre, deshacer, revisiones y selección del primer turno. Límite de 128 unidades verificado. Partida de eliminación hasta resultado, reanudación y protección del guardado manual. Capturas 960×540 y 1280×720. Los mapas libres carecen de garantía de equilibrio o de rutas entre ejércitos. |
 | Menús y combate | **Probado correctamente** en el alcance de home_touch_layout, 3d_multiturn_hotseat, full_battle_results, postbattle_results, battle_session, autosave_resume, autosave_reset_joint, skirmish_map_code y pruebas asociadas del TSV. 54 pulsaciones y 12 cancelaciones en seis diseños de inicio. Partida local 3D con niebla y órdenes de ambos jugadores. |
 | Visor · `e2baf8e` | **Implementado y probado** en Godot con OpenGL por software. BastionStudioAdapter y UnitArtStudioWeb con reproducción nativa G13, patrullero y destructor. merge_g09_studio_inspector conserva audio al incorporar el inspector aprobado. Se reprodujo en copia temporal la integración acotada de G09 `339d23a` de tarvoka-3d-pages.yml. 29 modelos con acciones, G09 V32, navegación, inventario y reproducción. **Pendiente de validación** del flujo Pages completo, WebGL, arte y móviles. El visor base sin ensamblar mantiene la geometría histórica de G09. |
 | Red y comunidad · `385f7fa`, `64968a5`, `d3bff4c` | **Probado correctamente en laboratorio**. Base `3e8fab7`, backend/postgres, scripts/online, escenas de prueba y herramientas. 17 migraciones, 201 pruebas Python del servidor, 15 SQL y 7 pruebas de concurrencia. Cola de 32 jugadores y ocho trabajadores. Clientes Godot en procesos independientes, reinicio, sesión, turno, abandono, historial, invitación, salas, moderación y descarga. Dos ejecuciones seguidas del servidor con HTTP firmado y PostgreSQL real. Identidad externa y conexiones a Internet **pendientes de validación**. El APK excluye backend, pilotos y escenas de red. Online sigue desactivado. |
 | Android · `560b727`, `324ddee` | **Probado correctamente** solo en compilación e inspección estática. Tres APK ARM64, 67 pruebas de herramientas. Verificación de firmas temporales v1–3, ELF y ZIP alineados a 16384, 1655 entradas sin cambios por APK, Main, 50 capítulos, 619 pares compilados y dependencias. 43 temas y 67 efectos idénticos al banco. **Bloqueado** el ensayo real de arranque, rendimiento y ciclo de vida por falta de teléfono y KVM. |
+
+## Iniciativa · 914ceee
+
+El primer bando ganó 50 de 64 sin límite y 32 de 64 con la apertura real de tres órdenes. Se invirtió el inicio con y sin niebla en cada semilla de 426008 a 426023, cuatro mapas por plantilla. Los dos conjuntos tuvieron los mismos ejércitos experimentales simétricos, economía, dos relés y terreno 10×8. Las 128 partidas acabaron por relés y validaron 8673 órdenes y 128 restauraciones intermedias. La ventaja cambia por mapa. Con límite hubo 5, 10, 10 y 7 victorias del primero de 16 partidas por plantilla. En tres mapas fijos, doce partidas adicionales por configuración dieron 12 victorias del primero sin límite y 4 con límite. **Pendiente de validación** con jugadores, mapas grandes y otras modalidades. Se conservan las reglas aprobadas.
+
+Para reproducir desde la raíz, ejecutar con Godot 4.3 y conservar ambas salidas. El comparador falla si faltan variantes, se repite una pareja o se mezclan los controles.
+
+```sh
+TARVOKA_SEEDED_FIXTURE=legacy godot --headless --script res://tests/test_economy_seeded_opening.gd > legacy.log 2>&1
+godot --headless --script res://tests/test_economy_seeded_opening.gd > current.log 2>&1
+python3 tools/qa/compare_economy_openings.py legacy.log current.log
+```
 
 ## Reproducción breve
 
@@ -54,4 +66,4 @@ python3 tools/verify_android_trial.py TARVOKA-905b104-ARM64-QA.apk --sha256 57f5
 
 1. Con el APK en primer plano añadir `--serial SERIAL` al segundo comando. Registrar páginas de 4 y 16 KiB, proceso, compatibilidad nativa sin emulación, gestos, área segura, audio, suspensión, guardado y memoria. La verificación ADB es de lectura. No prueba jugabilidad ni descarta por sí sola el modo de compatibilidad.
 2. Preparar la ruta Gradle/AAB y el SDK objetivo exigido en la fecha de publicación. Comprobar bibliotecas en los splits, permisos, firma de distribución, licencias, privacidad y ficha. El preset habitual aún genera APK estándar.
-3. En escritorio continuar por equilibrio de iniciativa, advertencias de mapas sin victoria alcanzable y revisión de los modelos pendientes. Reconciliar las ramas artísticas y de audio antes de combinar. Completar el despliegue seguro de identidad, moderación y servicio solo en un entorno autorizado.
+3. En escritorio continuar por iniciativa en mapas grandes, advertencias de mapas sin victoria alcanzable y revisión de los modelos pendientes. Reconciliar las ramas artísticas y de audio antes de combinar. Completar el despliegue seguro de identidad, moderación y servicio solo en un entorno autorizado.

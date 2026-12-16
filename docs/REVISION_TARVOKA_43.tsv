@@ -202,7 +202,7 @@ Audio v1	assets/audio/v1/ui_denied.wav	Pendiente de validación	Godot 4.3 import
 Audio v1	assets/audio/v1/victory.wav	Pendiente de validación	Godot 4.3 importación	Revisar necesidad, atribución y uso de la ruta de compatibilidad
 Escaramuza	Editor local	Probado correctamente	tests/test_local_map_battle.gd	Inicio, mapa, cancelación, combate, victoria o derrota, recuperación y revisión local a 960 y 1280.
 Escaramuza	Catálogo del editor	Probado correctamente	tests/test_local_map_roster.gd	32 clases, ocupación por capa, recarga y 128 unidades. Sin garantía de equilibrio de mapas libres.
-IA	Captura aliada pendiente	Probado correctamente	tests/test_ai_pending_captures.gd	20 casos. Sigue pendiente el equilibrio de iniciativa.
+IA	Captura aliada pendiente	Probado correctamente	tests/test_ai_pending_captures.gd	20 casos. Iniciativa medida en 128 partidas en 16 mapas generados y 24 en tres fijos. Pendiente contraste humano.
 Multijugador	Servicio en bucle local	Probado correctamente	tools/qa/run_online_native_lab.py	Godot y PostgreSQL 17, roles de prueba, 17 migraciones, SQL, concurrencia y HTTP local.
 Multijugador	Internet y cuentas públicas	Pendiente de validación	scripts/online	Menú desactivado. Sin despliegue ni validación de red externa.
 Comunidad	Workshop privado	Probado correctamente	tests/test_workshop_navigation.gd + tools/qa/run_online_native_lab.py	Editor, revisión, publicación de prueba en base desechable, descarga, consulta y retirada.
