@@ -1819,7 +1819,7 @@ jobs:
           # Keep the latest main catalogue, including APC, G11 and G13.
           # Bring the approved G09 geometry+animations only; never replace
           # modern UnitModels3D.gd with a 2026-11-14 snapshot.
-          cp g09-unified-source/scripts/ui/UnitArtStudioWeb.gd scripts/ui/UnitArtStudioWeb.gd
+          python3 tools/merge_g09_studio_inspector.py g09-unified-source/scripts/ui/UnitArtStudioWeb.gd
           if [ -f /tmp/tarvoka-a08-shared-source.sha256 ] || grep -Fq '_a08_production_requested' scripts/ui/BastionStudioAdapter.gd; then
             test -s /tmp/tarvoka-a08-shared-source.sha256
             sha256sum -c /tmp/tarvoka-a08-shared-source.sha256

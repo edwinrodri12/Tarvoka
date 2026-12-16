@@ -24,6 +24,7 @@ func _run() -> void:
     if studio == null:
         quit(1)
         return
+    root.content_scale_size = Vector2i(960,540)
     root.size = Vector2i(960,540)
     root.add_child(studio)
     await process_frame
@@ -218,6 +219,7 @@ func _run() -> void:
     else:
         _check(false,"960x540 native screenshot could not be captured")
     # Compare PC landscape against mobile within the same native Godot scene.
+    root.content_scale_size=Vector2i(1280,720)
     root.size=Vector2i(1280,720)
     await process_frame
     await process_frame

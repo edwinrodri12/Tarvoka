@@ -472,6 +472,9 @@ func _ready() -> void:
     var g11_index: int = P06Models.ROLES.find("mlrs")
     if g11_index >= 0:
         role_picker.set_item_text(g11_index,"G11 Lanzador · V33")
+    var live_aa_index: int=P06Models.ROLES.find("mobile_aa")
+    if live_aa_index>=0:
+        role_picker.set_item_text(live_aa_index,"G13 · Antiaéreo móvil · V69 de batalla")
     var aa_index: int=P06Models.ROLES.find("aa_mobile")
     if aa_index>=0:
         role_picker.set_item_text(aa_index,"G13 · AA V69 · bocachas y anclajes mecanizados")
@@ -2131,6 +2134,20 @@ func _studio_jump_details() -> void:
 # supported by the current native rig. Camera angles, LOD, material audits
 # and former revision buttons stay available on the separate Details tab.
 func _studio_animation_specs(role: String) -> Array[Dictionary]:
+    if role in ["patrol","destroyer"]:
+        return [
+            {"group":"M01 · PATRULLERO" if role=="patrol" else "M05 · DESTRUCTOR"},
+            {"title":"Navegación y estela","action":"ship_move"},
+            {"title":"Animación de ataque","action":"ship_attack"},
+            {"title":"Reacción al impacto","action":"ship_hit"},
+            {"title":"Hundimiento","action":"ship_sink"},
+            {"title":"Detener animación","action":"stop"},
+            {"group":"ESTADO VISUAL"},
+            {"title":"D0 · Restaurar modelo","action":"ship_d0"},
+            {"title":"D1 · Desgaste","action":"ship_d1"},
+            {"title":"D2 · Humo","action":"ship_d2"},
+            {"title":"D3 · Incendio","action":"ship_d3"}
+        ]
     if role=="transport_heli":
         return [
             {"group":"A06 · TRANSPORTE AÉREO · ARTE EN REVISIÓN"},
@@ -2452,7 +2469,7 @@ func _studio_animation_specs(role: String) -> Array[Dictionary]:
                 {"title":"Sacudida por impacto","action":"damage"},
                 {"title":"Detener y restaurar","action":"stop"}
             ]
-        "aa_mobile":
+        "aa_mobile","mobile_aa":
             return [
                 {"group":"G13 · MOVIMIENTO, RADAR Y APUNTADO"},
                 {"title":"Rodaje 4×4","action":"move"},
@@ -2524,7 +2541,7 @@ func _studio_rebuild_animation_catalog() -> void:
         var title: String=str(spec["title"])
         var action: String=str(spec["action"])
         var button: Button=_button(studio_animation_inventory,title,
-            Callable(self,"_studio_run_animation").bind(action))
+            Callable(self,"_studio_catalog_press").bind(action,_role,studio_animation_rebuild_count))
         button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
         button.custom_minimum_size.x=0
         button.custom_minimum_size.y=42
@@ -2554,6 +2571,11 @@ func _studio_rebuild_animation_catalog() -> void:
     if _role=="loitering":
         _a03_sync_action_buttons()
 
+func _studio_catalog_press(action: String, role: String, generation: int) -> void:
+    # Detached controls can still emit signals until queue_free is processed.
+    if generation==studio_animation_rebuild_count and role==_role:
+        _studio_run_animation(action)
+
 func _studio_run_animation(action: String) -> void:
     if model_root==null or category_picker==null or category_picker.selected!=0:
         return
@@ -2578,6 +2600,8 @@ func _studio_run_animation(action: String) -> void:
         _m06_serial+=1
         _m06_last=action
     match action:
+        "ship_move","ship_attack","ship_hit","ship_sink","ship_d0","ship_d1","ship_d2","ship_d3":
+            _ship_preview_action(action.trim_prefix("ship_"))
         "a03_move","a03_impact","a03_destroy":
             if _role=="loitering" and _a03_trigger(action.trim_prefix("a03_")):
                 damage_picker.select(int(model_root.get_meta("a03_stage",0)))
@@ -2968,14 +2992,81 @@ func _studio_run_animation(action: String) -> void:
         _:
             _studio_quick_action(action)
 
+# The shared viewer already has an animation owner for each ship. Forward
+# to it when assembled, otherwise drive the same native rig in this scene.
+var _ship_preview_tween: Tween
+
+func _ship_preview_stop() -> void:
+    if _ship_preview_tween!=null and _ship_preview_tween.is_valid():
+        _ship_preview_tween.kill()
+    _ship_preview_tween=null
+    if _role not in ["patrol","destroyer"] or not is_instance_valid(model_root):
+        return
+    _sfx_preview_cancel()
+    var stop_method := "_"+_role+"_studio_stop"
+    if has_method(stop_method):
+        call(stop_method)
+    else:
+        P06Models.restore_model_pose(_role,model_root)
+
+func _ship_preview_action(kind: String) -> void:
+    if _role not in ["patrol","destroyer"] or not is_instance_valid(model_root):
+        return
+    var patrol := _role=="patrol"
+    var driver := "_"+_role+"_studio_play"
+    if kind in ["d0","d1","d2","d3"]:
+        var stage := kind.right(1).to_int()
+        if has_method(driver):
+            call("_patrol_studio_damage" if patrol else "_destroyer_studio_damage_changed",stage)
+        else:
+            _ship_preview_stop()
+            if patrol:
+                P06Models.set_patrol_damage(model_root,stage)
+            else:
+                P06Models.set_destroyer_damage(model_root,stage)
+            _effect_time=0.0
+        studio_animation_message.text="Estado visual · D%d" % stage
+        return
+    if kind not in ["move","attack","hit","sink"]:
+        return
+    var current := int(model_root.get_meta("patrol_damage" if patrol else "destroyer_damage_stage",0))
+    if kind!="sink" and current>=(4 if patrol else 3):
+        studio_animation_message.text="Selecciona D0 para restaurar el modelo."
+        return
+    studio_animation_message.text={"move":"Navegación","hit":"Impacto","attack":"Ataque","sink":"Hundimiento"}[kind]
+    if has_method(driver):
+        call(driver,kind)
+        return
+    _ship_preview_stop()
+    var art := model_root
+    if not P06Models.pose_model(_role,art,kind,0.0):
+        return
+    var seconds := (2.5 if patrol else 2.7) if kind=="sink" else 1.5
+    _sfx_preview_begin(_role,kind,seconds)
+    if kind=="sink":
+        _sfx_preview_bind_fire("Fuego" if patrol else "Fuego_0",0.0)
+        _sfx_preview_fire_tick(0.0)
+    _ship_preview_tween=art.create_tween()
+    _ship_preview_tween.tween_method(_ship_preview_frame.bind(art,kind),0.0,1.0,seconds)
+
+func _ship_preview_frame(phase: float, art: Node3D, kind: String) -> void:
+    if not is_instance_valid(art) or art!=model_root or _role not in ["patrol","destroyer"]:
+        return
+    if P06Models.pose_model(_role,art,kind,phase):
+        if kind=="sink" and phase>=0.5:
+            _sfx_preview_clear_fire()
+        if phase>=1.0 and kind!="sink":
+            P06Models.restore_model_pose(_role,art)
+        _sfx_preview_tick(phase)
+
 func _studio_g13_animated_pose(kind: String) -> void:
-    if _role!="aa_mobile" or model_root==null:
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null:
         return
     if kind not in ["move","scan","aim","aim_air","aim_ground"]:
         return
     _g13_retire_tween()
     var art: Node3D=model_root
-    P06Models.restore_model_pose("aa_mobile",art)
+    P06Models.restore_model_pose(_role,art)
     _sfx_preview_begin(_role,kind,1.75 if kind=="scan" else 1.25)
     _g13_v4_tick(0.01,art,kind)
     _g13_v4_tween=art.create_tween()
@@ -4661,7 +4752,7 @@ func _studio_quick_action(kind: String) -> void:
             _g11_play("hit_bullet" if kind=="hit" else kind)
         "apc":
             _play("hit_bullet" if kind=="hit" else kind)
-        "aa_mobile":
+        "aa_mobile","mobile_aa":
             if kind in ["attack","attack_air","attack_ground"]:
                 _g13_attack_v4("attack_ground" if kind=="attack_ground" else "attack_air")
             elif kind=="hit":
@@ -4682,6 +4773,9 @@ func _studio_sfx_on_started(cue: String) -> void:
 
 func _studio_sfx_visibility_changed() -> void:
     if not is_visible_in_tree():
+        _ship_preview_stop()
+        if _role in ["aa_mobile","mobile_aa"]:
+            _studio_quick_stop()
         _sfx_preview_cancel()
         if _role=="apc" and is_instance_valid(model_root):
             P06Audio.stop(model_root)
@@ -4747,9 +4841,13 @@ func _studio_quick_stop() -> void:
         _heli_stop()
     elif _role=="mlrs":
         _g11_stop()
-    elif _role=="aa_mobile":
+    elif _role in ["aa_mobile","mobile_aa"]:
         _g13_retire_tween()
-        _g13_demo_v1("idle",1.0)
+        if is_instance_valid(model_root):
+            P06Models.restore_model_pose(_role,model_root)
+    elif _role in ["patrol","destroyer"]:
+        _ship_preview_stop()
+        studio_animation_message.text="Animación detenida"
     elif _role=="apc" and _p06_fleet!=null:
         _hide_p06_fleet()
         _stop_animation()
@@ -4793,7 +4891,10 @@ func _refresh_unified_studio_navigation() -> void:
             "fighter": label=("A07 · Caza multifunción · V%s EN REVISIÓN"%P06Models.FIGHTER_CANDIDATE_REVISION)
             "logistics_mobile": label="G16 · Logística blindada 6×6 · V6 PBR y suministros articulados"
             "ew_mobile": label="G15 · Guerra electrónica · V11 (neumáticos, óptica y electrónica 3D)"
-            "aa_mobile": label="G13 · Antiaéreo · V54 caucho y rodadura 3D"
+            "aa_mobile": label="G13 · Antiaéreo · V69"
+            "mobile_aa": label="G13 · Antiaéreo móvil · V69 de batalla"
+            "patrol": label="M01 · Patrullero"
+            "destroyer": label="M05 · Destructor"
             _: label="UNIDAD · "+str(_role).replace("_"," ").to_upper()
     studio_overview_label.text=label
     var column: VBoxContainer=role_picker.get_parent() as VBoxContainer
@@ -6741,12 +6842,12 @@ func _g13_device_test_finished(file_path:String,stats:Dictionary)->void:
     g13_android_probe=null
 
 func _g13_attack_v4(kind: String) -> void:
-    if _role!="aa_mobile" or model_root==null or (
+    if _role not in ["aa_mobile","mobile_aa"] or model_root==null or (
             kind not in ["attack_ground","attack_air"]):
         return
     _g13_retire_tween()
     var art: Node3D=model_root
-    P06Models.restore_model_pose("aa_mobile",art)
+    P06Models.restore_model_pose(_role,art)
     # Apply the first firing pose immediately. Under llvmpipe/WebGL load,
     # the first Tween tick can arrive late and briefly show the idle 12°
     # cannon instead of the requested low 7°/high 42° firing elevation.
@@ -6764,15 +6865,15 @@ func _g13_attack_v4(kind: String) -> void:
 
 func _g13_v4_tick(progress: float,art: Node3D,kind: String) -> void:
     if is_instance_valid(art):
-        P06Models.pose_model("aa_mobile",art,kind,progress)
-        if art==model_root and _role=="aa_mobile":
+        P06Models.pose_model(_role,art,kind,progress)
+        if art==model_root and _role in ["aa_mobile","mobile_aa"]:
             _sfx_preview_tick(progress)
 
 func _g13_v4_done(art: Node3D) -> void:
     if is_instance_valid(art):
-        if art==model_root and _role=="aa_mobile":
+        if art==model_root and _role in ["aa_mobile","mobile_aa"]:
             _sfx_preview_tick(1.0)
-        P06Models.restore_model_pose("aa_mobile",art)
+        P06Models.restore_model_pose(_role,art)
 
 func _g13_demo_v1(kind: String,progress: float) -> void:
     if _role!="aa_mobile" or model_root==null or (
@@ -7543,6 +7644,7 @@ func _stage_p06() -> int:
         "tarvoka_apc_v3_damage_stage",0)),0,4)
 
 func _display_role(role: String) -> void:
+    _ship_preview_stop()
     _sfx_preview_cancel()
     if _role=="apc" and is_instance_valid(model_root):
         P06Audio.stop(model_root)
@@ -7938,6 +8040,8 @@ func _display_role(role: String) -> void:
     _fighter_queue_web_report()
 
 func _switch_category(index: int) -> void:
+    _ship_preview_stop()
+    _g13_retire_tween()
     _sfx_preview_cancel()
     if is_instance_valid(_studio_sfx_readout):
         _studio_sfx_readout.text="SFX · sin reproducción del banco"
@@ -8008,6 +8112,12 @@ func _switch_category(index: int) -> void:
     _fighter_queue_web_report()
 
 func _on_faction(index: int) -> void:
+    if _role in ["patrol","destroyer"] and not has_method("_patrol_studio_play"):
+        if index>=0 and index<Factions.FACTIONS.size() and is_instance_valid(model_root):
+            P06Models.apply_faction_palette(model_root,index)
+            _faction=index
+            faction_picker.select(index)
+        return
     if _role=="loitering":
         if _a03_control.repaint(index):
             _faction=index
@@ -8125,13 +8235,13 @@ func _on_faction(index: int) -> void:
                 A01DamageV6.set_stage(model_root,keep_damage)
         _update_camera()
         return
-    if _role=="ew_mobile":
+    if _role in ["ew_mobile","mobile_aa","aa_mobile"]:
         if index<0 or index>=Factions.FACTIONS.size():
             return
         var old_yaw:float=_yaw
         var old_zoom:float=_zoom
         _faction=index
-        _display_role("ew_mobile")
+        _display_role(_role)
         _yaw=old_yaw
         _zoom=old_zoom
         if model_root!=null:
@@ -8773,6 +8883,14 @@ func _stop_animation() -> void:
 
 func _process(delta: float) -> void:
     super._process(delta)
+    if _role in ["patrol","destroyer"] and is_instance_valid(model_root) and not has_method("_patrol_studio_play"):
+        var stage := int(model_root.get_meta("patrol_damage" if _role=="patrol" else "destroyer_damage_stage",0))
+        if stage in [2,3] and is_finite(delta) and delta>0.0:
+            _effect_time=fposmod(_effect_time+delta*0.65,1.0)
+            if _role=="patrol":
+                P06Models.animate_patrol_damage(model_root,_effect_time)
+            else:
+                P06Models.animate_destroyer_damage(model_root,_effect_time)
     if _role=="loitering" and A03PreviewArt.has_model(model_root):
         if not model_root.is_visible_in_tree() and _studio_sfx_epoch>=0:
             _sfx_preview_cancel()

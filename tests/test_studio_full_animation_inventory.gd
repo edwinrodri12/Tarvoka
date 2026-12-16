@@ -37,6 +37,12 @@ const EXPECTED := {
         "g11_battle_move","g11_battle_attack","g11_battle_close","stop"],
     "aa_mobile":["move","g13_scan","g13_aim_legacy","g13_aim_air",
         "g13_aim_ground","g13_attack_air","g13_attack_ground","stop"],
+    "mobile_aa":["move","g13_scan","g13_aim_legacy","g13_aim_air",
+        "g13_aim_ground","g13_attack_air","g13_attack_ground","stop"],
+    "destroyer":["ship_move","ship_attack","ship_hit","ship_sink",
+        "ship_d0","ship_d1","ship_d2","ship_d3","stop"],
+    "patrol":["ship_move","ship_attack","ship_hit","ship_sink",
+        "ship_d0","ship_d1","ship_d2","ship_d3","stop"],
     "fighter":["fighter_move","fighter_attack","fighter_hit","fighter_hit_explosive","fighter_lod8","fighter_lod13",
         "damage_0","damage_1","damage_2","damage_3","damage_4","stop"],
     "attack_heli":["move","hover","attack","fire_missiles",
@@ -141,7 +147,7 @@ func _run() -> void:
                 _check(str(studio.get("_g11_animation"))=="cooldown",
                     "G11 independently accessible cooldown runs")
                 studio.call("_studio_run_animation","stop")
-            "aa_mobile":
+            "aa_mobile","mobile_aa":
                 studio.call("_studio_run_animation","g13_scan")
                 _check(str(model.get_meta("tarvoka_g13_v1_pose",""))=="scan",
                     "G13 scans with its native radar")
@@ -194,9 +200,12 @@ func _run() -> void:
                     "HAT-29 destruction plays including rotor fragments, slowed")
                 studio.call("_studio_run_animation","stop")
                 studio.call("_studio_run_animation","damage_0")
-    for role in ["destroyer"]:
-        _check((studio.call("_studio_animation_specs",role) as Array).is_empty(),
-            "%s honestly reports no dedicated animation rig" % role)
+            "patrol","destroyer":
+                var key: String = "patrol_damage" if role=="patrol" else "destroyer_damage_stage"
+                studio.call("_studio_run_animation","ship_sink")
+                _check(model.get_meta(key,0)==4,role+" starts the actual sink pose")
+                studio.call("_studio_run_animation","ship_d0")
+                _check(model.get_meta(key,4)==0,role+" recovers the original model")
     # Single real studio, also keeps full HQ/building catalogue intact.
     studio.call("_studio_jump_category",1)
     await process_frame
