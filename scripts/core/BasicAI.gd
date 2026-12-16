@@ -62,7 +62,7 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
         var key:=Vector3i(pos.x,pos.y,1 if Domains.layer(unit)==Domains.AIR else 0)
         if layers.has(key):
             return _idle_snapshot(state)
-        layers[key]=true
+        layers[key]=unit
         occupied.append(pos)
         if unit["faction"]==faction:
             living_allies += 1
@@ -212,18 +212,11 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
             back["supply_site"] = return_plan["site"]
             return back
 
-    # A living ground occupant secures a relay only at phase end.
-    # Retain a pending capture before discretionary objective movement.
-    # Combat, retreat and essential supply orders above still take priority.
-    # This marker is local to the observed copy, not a real movement order.
+    # Commit relay occupants before discretionary moves, after critical
+    # combat and supply. Ownership still changes only at end_turn.
+    var relay_claims := {}
     if knowledge.get("control") is Dictionary:
-        for ally in friends:
-            if Domains.domain(ally) != Domains.GROUND or not Turns.can_move(ally,faction):
-                continue
-            for node in knowledge["control"]["nodes"]:
-                if node["pos"] == ally["pos"] and int(node.get("owner",-1)) != faction:
-                    ally["moved"] = true
-                    break
+        relay_claims = _commit_captures(knowledge["control"]["nodes"],layers,faction,false)
 
     # Safeguard one already-owned, empty relay when an *observed* enemy can
     # legally take that tile on its next turn. This comes after lethal attacks
@@ -249,23 +242,12 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
                     ally["moved"] = true
                     break
 
-    # Preserve a guard/scout that is ALREADY occupying an unclaimed site:
-    # it will capture at phase end. This is a planner-only 'moved' marker
-    # in the observed copy; the authoritative state remains unchanged.
-    # Lethal attacks, survival retreats and urgent relay defense above
-    # retain their normal priority before garrison commitment.
+    # Urban commitments come after urgent relay defense. A second unit
+    # can now pursue a different objective instead of chasing the first.
+    var urban_claims := {}
     if knowledge.has("economy"):
-        for ally in friends:
-            if not Economy.can_capture(ally) or not Turns.can_move(ally, faction):
-                continue
-            for site in knowledge["economy"]["sites"]:
-                if site["pos"] == ally["pos"] and int(site.get("owner",-1)) != faction:
-                    ally["moved"] = true
-                    break
-
-    # Cities are a longer-term source of reinforcements. Only guards/scouts
-    # may occupy and capture an urban site; never infer unseen defenders.
-    var urban_action: Dictionary = _capture_urban_site(state, knowledge, friends, occupied, sight)
+        urban_claims = _commit_captures(knowledge["economy"]["sites"],layers,faction,true)
+    var urban_action: Dictionary = _capture_urban_site(state, knowledge, friends, occupied, sight, urban_claims)
     if urban_action.get("valid", false):
         return urban_action
     if state.has("camp_rules"):
@@ -279,7 +261,7 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
 
     # A signal-relay match offers an alternative strategic objective.
     # Prioritize reaching a neutral or opposing relay after immediate combat.
-    var objective_action: Dictionary = _advance_relay(state, knowledge, friends, occupied, sight)
+    var objective_action: Dictionary = _advance_relay(state, knowledge, friends, occupied, sight, relay_claims)
     if objective_action.get("valid", false):
         return objective_action
     if enemies.is_empty():
@@ -559,7 +541,26 @@ static func _produce_modern_reinforcements(state: Dictionary, knowledge: Diction
                 return order
     return none
 
-static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friends: Array, occupied: Array[Vector2i], sight: Dictionary = {}) -> Dictionary:
+# Use the same eligibility as UrbanEconomy and RelayControl. The index
+# includes living allies that already acted, unlike the mobile candidates.
+# Units are references into this decision's private observation only.
+static func _commit_captures(targets: Array, layers: Dictionary, side: int, urban: bool) -> Dictionary:
+    var claims := {}
+    for target in targets:
+        if target.get("owner",-1) == side:
+            continue
+        var cell: Vector2i = target["pos"]
+        var occupant: Dictionary = layers.get(Vector3i(cell.x,cell.y,0),{})
+        if occupant.get("faction",-1) != side or Domains.domain(occupant) != Domains.GROUND:
+            continue
+        if urban and not Economy.can_capture(occupant):
+            continue
+        claims[cell] = true
+        if Turns.can_move(occupant,side):
+            occupant["moved"] = true
+    return claims
+
+static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friends: Array, occupied: Array[Vector2i], sight: Dictionary = {}, claims: Dictionary = {}) -> Dictionary:
     var idle := {"valid":false}
     if not knowledge.has("economy") or not knowledge.get("economy") is Dictionary:
         return idle
@@ -603,7 +604,7 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
             # installations under fog. Explored but unseen = valid lead.
             if fog and not explored.has(target):
                 continue
-            if target in blockers:
+            if claims.has(target) or target in blockers:
                 continue
             var route: Dictionary = _cached_objective_route(route_cache,knowledge["terrain"],target,blockers,weather,Weather.traction(unit),Logistics.road_fast(unit))
             var current_cost: int = int(route.get(unit["pos"],999999))
@@ -1010,7 +1011,7 @@ static func _urgent_relay_capture(state: Dictionary, knowledge: Dictionary, frie
     order["destination"] = best["destination"]
     return order
 
-static func _advance_relay(state: Dictionary, knowledge: Dictionary, friends: Array, occupied: Array[Vector2i], sight: Dictionary = {}) -> Dictionary:
+static func _advance_relay(state: Dictionary, knowledge: Dictionary, friends: Array, occupied: Array[Vector2i], sight: Dictionary = {}, claims: Dictionary = {}) -> Dictionary:
     var idle := {"valid": false}
     if not knowledge.get("control") is Dictionary:
         return idle
@@ -1038,7 +1039,7 @@ static func _advance_relay(state: Dictionary, knowledge: Dictionary, friends: Ar
             if int(relay["owner"]) == faction:
                 continue
             var target: Vector2i = relay["pos"]
-            if target in blocked:
+            if claims.has(target) or target in blocked:
                 continue # No teleporting onto an occupied relay.
             var route: Dictionary = _cached_objective_route(route_cache,knowledge["terrain"],target,blocked,weather,Weather.traction(unit),Logistics.road_fast(unit))
             var current_cost: int = int(route.get(unit["pos"], 999999))
