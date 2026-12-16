@@ -1,5 +1,7 @@
 # TARVOKA · Registro de revisión con Godot 4.3
 
+**Reanudación** · [Cambios y verificaciones posteriores a 9e48d96](REVISION_CONTINUA_43.md). El informe siguiente conserva la línea de base. Los dos TSV ya incluyen la continuación.
+
 Rama `integration/qa-playable-43-b24c4c4`. Base examinada `b24c4c41435103534de470ebf3cb578387591f3c`. Revisión jugable de la compilación `a5ee51f110031b57f413bb0bff557370e89beabb`. Esta entrega queda en la rama de integración, sin fusión en main, publicación, compra ni aprobación artística nueva.
 
 El [inventario por elemento](REVISION_TARVOKA_43.tsv) registra las 50 escenas de campaña, 29 entradas del visor, 43 pistas, 67 efectos generados y 12 WAV anteriores. El estado se limita a lo descrito en cada fila. «Probado correctamente» acredita el recorrido o la propiedad examinada en Linux. No acredita el dispositivo, todas las combinaciones ni la calidad comercial. Ningún componente se declara finalizado con calidad comercial.
