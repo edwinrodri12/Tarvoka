@@ -58,7 +58,14 @@ var _cells: Dictionary = {}
 var _dims := Vector2i.ZERO
 var _selected_cell := Vector2i(-1,-1)
 var _look_at := Vector3.ZERO
-var _yaw: float = PI*0.25
+# The approved IsoProjection diamonds are 2:1. With the camera at 45°
+# azimuth this requires sin(elevation)=1/2 and equal X/Z foreshortening.
+const DEFAULT_YAW := PI*0.25
+const ELEVATION := PI/6.0
+const GROUND_Y := 0.16
+var _yaw: float = DEFAULT_YAW
+var _auto_fit := true
+var _camera_bookmark := {}
 var _camera_size: float = 28.0
 var _state_snapshot: Dictionary = {}
 # Per-view invalidation, independent of the Main HUD cache and prior match.
@@ -167,6 +174,7 @@ func _ready() -> void:
     camera = Camera3D.new()
     camera.name = "CamaraBatalla3D"
     camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+    camera.keep_aspect = Camera3D.KEEP_HEIGHT
     preview.add_child(camera)
     camera.current = true
 
@@ -1143,7 +1151,8 @@ func _center_camera_on_own_units() -> void:
         return
     var center: Vector2i = _focus_for_selected(
         _current_state(),str(_live_board.get("selected_id")) if _live_board != null else "")
-    _look_at = Terrain.world_at(center)
+    _auto_fit = false
+    _look_at = Terrain.world_at(center)+Vector3.UP*GROUND_Y
     _refresh_camera()
 
 func _open_3d_command_center() -> void:
@@ -1189,6 +1198,9 @@ func _sync_viewport_size() -> void:
     if holder.size!=_last_input_extent:
         _last_input_extent=holder.size
         _reset_gesture()
+        if _auto_fit and is_instance_valid(_scene) and is_instance_valid(camera) and NativeFramebuffer.valid_logical_extent(holder.size):
+            _camera_size = overview_size(_dims,holder.size)
+            _refresh_camera()
     if not NativeFramebuffer.valid_logical_extent(holder.size):
         return
     if _native_framebuffer.active:
@@ -1277,12 +1289,24 @@ func _release_live_sfx() -> void:
     if is_instance_valid(_live_board) and _live_board.has_method("release_sfx_3d_owner"):
         _live_board.call("release_sfx_3d_owner",self)
 
+# Orthographic size measures visible world height. Fit the *projected*
+# rectangle with the same 8% breathing room as IsoProjection, using the
+# logical holder so battery-saver resolution changes cannot move the map.
+static func overview_size(dims: Vector2i, extent: Vector2) -> float:
+    var aspect := extent.x/extent.y if NativeFramebuffer.valid_logical_extent(extent) else 16.0/9.0
+    var span := float(dims.x+dims.y)*Terrain.CELL*cos(DEFAULT_YAW)
+    return maxf(7.0,maxf(span/aspect,span*sin(ELEVATION))/0.92)
+
+func clear_camera_bookmark() -> void:
+    _camera_bookmark.clear()
+
 func _refresh_camera() -> void:
     if camera == null:
         return
     camera.size = _camera_size
-    var direction := Vector3(sin(_yaw),0,cos(_yaw))
-    camera.position = _look_at+direction*_camera_size*0.64+Vector3.UP*_camera_size*0.83
+    var horizontal := Vector3(sin(_yaw),0,cos(_yaw))
+    var direction := horizontal*cos(ELEVATION)+Vector3.UP*sin(ELEVATION)
+    camera.position = _look_at+direction*maxf(12.0,_camera_size*1.15)
     camera.look_at(_look_at,Vector3.UP)
     _sync_3d_radar_footprint()
 
@@ -1309,7 +1333,7 @@ func _sync_3d_radar_footprint() -> void:
             if not origin.is_finite() or not ray.is_finite() or absf(ray.y) <= 0.000001:
                 grid.clear()
                 break
-            var depth: float = (0.16-origin.y)/ray.y
+            var depth: float = (GROUND_Y-origin.y)/ray.y
             if not is_finite(depth) or depth < 0.0:
                 grid.clear()
                 break
@@ -1327,7 +1351,8 @@ func _zoom_out() -> void:
     _zoom_anchored(1.28,holder.size*0.5)
 
 func _rotate_camera() -> void:
-    _yaw = fposmod(_yaw+PI*0.25,TAU)
+    # The button visits the four diagonal views; two-finger twist remains free.
+    _yaw = fposmod(_yaw+PI*0.5,TAU)
     _refresh_camera()
 
 static func _friendly_selection(state: Dictionary, selected_id: String, viewer: int) -> String:
@@ -1452,10 +1477,10 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
         atmosphere,sunlight,background,weather_mode,initial)
     # Open on the *whole* tactical environment, not zoomed into the first
     # soldier in a corner. The user can still focus the selected unit later.
-    _look_at = Terrain.world_at(Vector2i(_dims.x/2,_dims.y/2))
-    _camera_size = clampf(float(maxi(_dims.x,_dims.y))*Terrain.CELL*0.83,
-        22.0,90.0)
-    _yaw = PI*0.25
+    _look_at = Terrain.world_at(_dims-Vector2i.ONE)*0.5+Vector3.UP*GROUND_Y
+    _auto_fit = true
+    _camera_size = overview_size(_dims,holder.size)
+    _yaw = DEFAULT_YAW
     # Set the REAL camera before the first rendered frame. Otherwise
     # Camera3D starts at its tiny default size, needlessly building LOD0
     # cities and cutting off the tactical battlefield on open.
@@ -1500,6 +1525,14 @@ func open_from_board(board: Control, show_ranges: bool = true) -> bool:
     if not open_from_state(state,str(board.get("selected_id")),viewer,show_ranges,high_quality,true,_live_board==board):
         return false
     _live_board = board
+    if _camera_bookmark.get("board_id") == board.get_instance_id() and _camera_bookmark.get("dims") == _dims:
+        _look_at = _camera_bookmark.focus
+        _yaw = _camera_bookmark.yaw
+        _auto_fit = _camera_bookmark.fit
+        if not _auto_fit:
+            _camera_size = _camera_bookmark.zoom
+        _refresh_camera()
+    clear_camera_bookmark()
     if board.has_method("set_sfx_3d_owner"):
         board.call("set_sfx_3d_owner",self)
     CorvetteReceipts.ensure(_scene,Terrain.CELL)
@@ -2696,6 +2729,7 @@ func _refresh_from_board(preserve_camera_gesture: bool = false) -> void:
     var carried_a06:Array[Dictionary]=TransportReceipts.carry(_scene,_state_snapshot,_current_state())
     var carried_a08: Array[Dictionary]=_carry_a08_refresh_wrecks(_current_state())
     var focus: Vector3 = _look_at
+    var fit := _auto_fit
     var azimuth: float = _yaw
     var zoom: float = _camera_size
     var selected_cell: Vector2i = _selected_cell
@@ -2720,6 +2754,7 @@ func _refresh_from_board(preserve_camera_gesture: bool = false) -> void:
         _adopt_a08_public_wrecks(carried_a08)
         return
     _look_at = focus
+    _auto_fit = fit
     _yaw = azimuth
     _camera_size = zoom
     _refresh_camera()
@@ -2783,8 +2818,9 @@ func inspect_cell(cell: Vector2i, recenter: bool = true) -> bool:
         Terrain.height_at(_cells,cell)+0.065,0)
     _scene.add_child(cursor)
     _cursor = cursor
-    if recenter or _look_at == Vector3.ZERO:
-        _look_at = Terrain.world_at(cell)+Vector3.UP*0.17
+    if recenter:
+        _auto_fit = false
+        _look_at = Terrain.world_at(cell)+Vector3.UP*GROUND_Y
         _refresh_camera()
     return true
 
@@ -2826,7 +2862,7 @@ func _preview_point(at: Vector2) -> Vector2:
         return Vector2.INF
     return at*(Vector2(preview.size)/holder.size)
 
-func _plane_point(at: Vector2, elevation: float = 0.16) -> Vector3:
+func _plane_point(at: Vector2, elevation: float = GROUND_Y) -> Vector3:
     var point: Vector2 = _preview_point(at)
     if not point.is_finite() or not is_finite(elevation):
         return Vector3.INF
@@ -2847,7 +2883,15 @@ func _pan_between(before: Vector2, after: Vector2) -> void:
     var candidate: Vector3 = _look_at+previous-current
     if not candidate.is_finite():
         return
-    _look_at = candidate
+    _pan_to(candidate)
+
+func _pan_to(candidate: Vector3) -> void:
+    if not candidate.is_finite() or _dims.x <= 0 or _dims.y <= 0:
+        return
+    # A drag may bring any border cell to the centre, never lose the board.
+    var last := Terrain.world_at(_dims-Vector2i.ONE)
+    _auto_fit = false
+    _look_at = Vector3(clampf(candidate.x,0.0,last.x),_look_at.y,clampf(candidate.z,0.0,last.z))
     _refresh_camera()
 
 func _zoom_anchored(factor: float, anchor: Vector2) -> void:
@@ -2857,7 +2901,7 @@ func _zoom_anchored(factor: float, anchor: Vector2) -> void:
     if not old_point.is_finite():
         return
     var old_size: float = _camera_size
-    var next_size: float = clampf(old_size*factor,7.0,112.0)
+    var next_size: float = clampf(old_size*factor,7.0,maxf(112.0,overview_size(_dims,holder.size)))
     if next_size==old_size:
         return
     _camera_size = next_size
@@ -2868,8 +2912,7 @@ func _zoom_anchored(factor: float, anchor: Vector2) -> void:
         _camera_size = old_size
         _refresh_camera()
         return
-    _look_at = candidate
-    _refresh_camera()
+    _pan_to(candidate)
 
 func _notification(what: int) -> void:
     # Android can lose focus before delivering the release of a captured
@@ -2919,8 +2962,10 @@ func _update_pinch() -> void:
         # One gesture can zoom, rotate and pan at the same time.
         _pan_between(_pinch_previous_midpoint,midpoint)
         _zoom_anchored(_pinch_previous_distance/distance,midpoint)
+        var anchored := _plane_point(midpoint)
         _yaw = fposmod(_yaw+wrapf(angle-_pinch_previous_angle,-PI,PI),TAU)
         _refresh_camera()
+        _pan_to(_look_at+anchored-_plane_point(midpoint))
     _pinch_previous_distance = distance
     _pinch_previous_midpoint = midpoint
     _pinch_previous_angle = angle
@@ -3051,6 +3096,11 @@ func _on_viewport_input(event: InputEvent) -> void:
         accept_event()
 
 func close_view(restore_map_focus: bool = true) -> void:
+    if restore_map_focus and is_instance_valid(_live_board):
+        _camera_bookmark = {"board_id":_live_board.get_instance_id(),"dims":_dims,
+            "focus":_look_at,"yaw":_yaw,"zoom":_camera_size,"fit":_auto_fit}
+    elif not restore_map_focus:
+        clear_camera_bookmark()
     _release_live_sfx()
     _engineer_index.close()
     _disconnect_a08_ai_events()

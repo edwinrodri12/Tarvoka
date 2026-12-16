@@ -2631,7 +2631,9 @@ func _request_local_map(state: Dictionary) -> void:
     _pending_local_map[Identity.STATE_FIELD] = Identity.resolved(skirmish_setup.selected_factions)
     var dims := Rules.map_size(state["terrain"])
     var opponent := "contra la IA" if board.ai_enabled else "para dos jugadores"
-    new_game_dialog.dialog_text = "¿Iniciar mapa local %d × %d %s? Objetivo de eliminación. Se reemplazará el autoguardado y se conservará la partida manual." % [dims.x,dims.y,opponent]
+    new_game_dialog.dialog_text = "¿Iniciar mapa local %d × %d %s?\nObjetivo de eliminación. Se reemplazará el autoguardado.\nLa partida manual se conserva." % [dims.x,dims.y,opponent]
+    if editor.has_method("victory_warning") and not editor.victory_warning().is_empty():
+        new_game_dialog.dialog_text += "\n" + editor.victory_warning()
     if DisplayServer.get_name() != "headless":
         new_game_dialog.popup_centered()
 
@@ -3523,8 +3525,9 @@ func _open_battle_3d() -> void:
         battle_3d_view._prefer_high_quality = _default_high_quality_3d
         battle_3d_view.name = "Batalla3DConCuatroBiomasV20"
         add_child(battle_3d_view)
-        battle_3d_view.focus_requested.connect(
-            func(cell: Vector2i): board.focus_view_cell(cell))
+        # 2D keeps its own camera on return. A previous 3D selection is
+        # not a request to move it. Explicit new/load replaces both cameras.
+        battle_session_replaced.connect(battle_3d_view.clear_camera_bookmark)
         # Live 3D shares the same safe battle actions and real command menus.
         # Menu and Objectives close the 3D viewport before opening their
         # existing interfaces, preventing modal input from leaking through.
