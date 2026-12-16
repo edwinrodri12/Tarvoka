@@ -10,6 +10,10 @@ const Ledger = preload("res://scripts/core/CampaignNarrativeLedger.gd")
 
 # Decisions in earlier chapters are immutable during this screen's lifetime.
 var history: Dictionary = {}
+var next_chapter: Button
+var outcome_summary: Label
+var _archived := false
+var _departing := false
 
 func _ready() -> void:
     mission_rules = Catalog.mission(chapter)
@@ -29,10 +33,7 @@ func _ready() -> void:
         "failures":failures,"closing":_closing,"night":spec.get("night",false)
     }
     if (chapter >= 41 or spec.has("context")) and _allowed():
-        history = Ledger.snapshot()["chapters"]
-        for number in history.keys():
-            if number >= chapter:
-                history.erase(number)
+        history = Ledger.snapshot(chapter-1)["chapters"]
     if chapter >= 41 and not history.is_empty():
         briefing["optional"] += "\n"+Outcome.summary(history)
         if chapter == 49:
@@ -40,6 +41,21 @@ func _ready() -> void:
         if chapter < 49:
             briefing["optional"] += "\nLa cooperación y las pruebas favorecen el armisticio. El control militar favorece la hegemonía. El aislamiento divide la red."
     super._ready()
+    # Keep the narrative scrollable and the next action above the replay row.
+    var panel := begin.get_parent()
+    outcome_summary = _label(panel,"",14)
+    outcome_summary.add_theme_color_override("font_color",Chrome.MUTED)
+    outcome_summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    panel.move_child(outcome_summary,begin.get_index())
+    next_chapter = _button(panel,"",_continue_chapter)
+    next_chapter.name = "ContinuarCampaña"
+    next_chapter.custom_minimum_size.y = 48
+    Chrome.emphasize(next_chapter,"primary")
+    panel.move_child(next_chapter,begin.get_index())
+    restart_dialog.dialog_text = "Se reemplazará el progreso de esta misión. Conservarás los logros archivados."
+    restart_dialog.ok_button_text = "Reiniciar"
+    restart_dialog.cancel_button_text = "Cancelar"
+    _refresh_outcome()
 
 func _setup() -> Dictionary:
     return mission_rules.begin(history)
@@ -52,13 +68,79 @@ func _allowed() -> bool:
     return Access.can_start_scenario(chapter,checkpoint_path,completion_path)
 
 func _archive() -> bool:
-    return Access.remember_scenario(chapter,mission,completion_path)
+    _archived = Access.remember_scenario(chapter,mission,completion_path)
+    return _archived
+
+func _refresh_outcome() -> void:
+    if next_chapter == null:
+        return
+    var won: bool = mission.get("status") == "won"
+    var finished: bool = won or mission.get("status") == "lost"
+    outcome_summary.visible = finished
+    if finished:
+        outcome_summary.text = "Ronda %d de %d  ·  %s" % [mission["turn"],mission_rules.spec["limit"],
+            "Victoria archivada" if won and _archived else ("Archivo pendiente" if won else "Misión fallida")]
+    next_chapter.visible = won and (not _archived or chapter < Catalog.LAST_CHAPTER)
+    next_chapter.disabled = not next_chapter.visible or _departing
+    if next_chapter.visible:
+        next_chapter.text = "CONTINUAR  ·  CAPÍTULO %02d" % (chapter+1) if _archived else "REINTENTAR ARCHIVO"
+
+func _continue_chapter() -> void:
+    if _departing or not is_visible_in_tree() or get_tree().current_scene != self or restart_dialog.visible:
+        return
+    if next_chapter.disabled or not next_chapter.visible or mission.get("status") != "won":
+        return
+    # A retry only repairs the archive. It never starts a different mission.
+    if not _archived:
+        if _preserve_award():
+            notice.text = ""
+        _refresh_outcome()
+        next_chapter.disabled = true
+        _refresh_outcome.call_deferred()
+        return
+    if chapter >= Catalog.LAST_CHAPTER:
+        return
+    _departing = true
+    next_chapter.disabled = true
+    _open_next.call_deferred()
+
+func _open_next() -> void:
+    if not is_visible_in_tree() or get_tree().current_scene != self or restart_dialog.visible or mission.get("status") != "won":
+        _departing = false
+        _refresh_outcome()
+        return
+    # Recheck the archive independently. A current checkpoint alone can
+    # unlock a dossier, but the historical choices must also be durable.
+    _archived = Catalog.completed(chapter,store.load(completion_path))
+    if not _archived:
+        notice.text = "No se pudo verificar el resultado. Vuelve a archivarlo."
+    else:
+        var target := Access.scenario_scene(chapter+1)
+        if not target.is_empty() and get_tree().change_scene_to_file(target) == OK:
+            return
+        notice.text = "No se pudo abrir el capítulo. Vuelve al mapa de campaña."
+    _departing = false
+    _refresh_outcome()
+
+func _confirm_restart() -> void:
+    if not _departing:
+        super._confirm_restart()
+
+func _restart() -> void:
+    if not _departing:
+        super._restart()
+
+func _back() -> void:
+    if not _departing and not restart_dialog.visible:
+        _departing = true
+        super._back()
 
 func _special_order(cell: Vector2i) -> String:
     return mission_rules.support(mission,selected,cell)
 
 func _refresh() -> void:
     super._refresh()
+    _refresh_outcome()
     if pending_order.begins_with("task:"):
         var task: Dictionary = mission_rules.spec["tasks"][pending_order.get_slice(":",1)]
         confirm.text = task.get("action","CONFIRMAR · "+task["label"])
