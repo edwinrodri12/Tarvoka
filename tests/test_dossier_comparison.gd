@@ -133,6 +133,9 @@ func _check_short_inspection_cards(unit_data: Dictionary, site_data: Dictionary,
     layout.free()
     await process_frame
 
+class ViewportSettings extends Control:
+    var battery_saver := false
+
 # Test the real container's resize contract without creating a battle or
 # rendering a 3D scene. The stretched child is sized only by its parent.
 func _check_3d_viewport_size_owner() -> void:
@@ -147,15 +150,31 @@ func _check_3d_viewport_size_owner() -> void:
     holder.add_child(preview)
     layout.holder = holder
     layout.preview = preview
-    for dimensions in [Vector2(1280,720),Vector2(1600,900),Vector2(560,280)]:
-        holder.size = dimensions
-        layout._sync_viewport_size()
-        await process_frame
-        await process_frame
-        var expected: int = maxi(2,ceili(maxf(dimensions.x/640.0,dimensions.y/400.0)))
-        assert(holder.stretch_shrink == expected)
-        assert(preview.size.x > 0 and preview.size.y > 0)
-        assert(preview.size.x <= 1280 and preview.size.y <= 800)
+    # Independent expected shrink factors. Normal rendering now uses native
+    # resolution up to 1280x800. Battery saver overrides high quality.
+    var settings := ViewportSettings.new()
+    layout._live_board = settings
+    for sample in [
+        [Vector2i(560,280),1,1,1],
+        [Vector2i(1280,720),1,2,1],
+        [Vector2i(1600,900),2,3,1],
+        [Vector2i(1080,1200),2,3,1],
+        [Vector2i(2560,1440),2,4,1],
+        [Vector2i(2880,1620),3,5,2],
+    ]:
+        holder.size = Vector2(sample[0])
+        for profile in [[false,false,1],[true,false,2],[false,true,3],[true,true,2]]:
+            settings.battery_saver = profile[0]
+            layout._high_quality_live = profile[1]
+            layout._sync_viewport_size()
+            await process_frame
+            await process_frame
+            var expected: int = sample[profile[2]]
+            assert(holder.stretch_shrink == expected)
+            assert(preview.size == sample[0] / expected)
+    layout._live_board = null
+    layout._high_quality_live = false
+    settings.free()
     # A detached/manual viewport owns its pixel dimensions instead.
     holder.stretch = false
     preview.size = Vector2i(321,123)
