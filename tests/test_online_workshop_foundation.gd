@@ -1,7 +1,7 @@
 extends SceneTree
 
 const Authority = preload("res://scripts/online/MatchAuthorityV1.gd")
-const Maps = preload("res://scripts/online/CommunityMapV1.gd")
+const Maps = preload("res://scripts/community/CommunityMapV1.gd")
 const Codec = preload("res://scripts/core/SaveCodec.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")

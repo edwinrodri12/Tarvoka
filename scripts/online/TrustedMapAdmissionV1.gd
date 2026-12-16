@@ -1,7 +1,7 @@
 extends SceneTree
 # Trusted private file protocol for the authored-map admission backend.
 # Never return a combat snapshot or accept arbitrary resources from the map.
-const Maps = preload("res://scripts/online/CommunityMapV1.gd")
+const Maps = preload("res://scripts/community/CommunityMapV1.gd")
 const Codec = preload("res://scripts/core/SaveCodec.gd")
 
 func _initialize() -> void:

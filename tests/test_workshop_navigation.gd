@@ -2,7 +2,7 @@ extends SceneTree
 # Native end-to-end menu/editor/board integration. Only run with an isolated
 # user data directory (the workflow creates a fresh XDG directory).
 const MainScene = preload("res://scenes/Main.tscn")
-const Maps = preload("res://scripts/online/CommunityMapV1.gd")
+const Maps = preload("res://scripts/community/CommunityMapV1.gd")
 const Codec = preload("res://scripts/core/SaveCodec.gd")
 const Saves = preload("res://scripts/core/SaveStore.gd")
 const ID := "00000000-0000-0000-0000-000000000003"
@@ -29,11 +29,12 @@ func _run() -> void:
     var previous_auto := FileAccess.get_file_as_string(main.board.autosave_path)
     main._show_home_menu()
     assert(main.home_menu.visible)
-    assert(not main.home_menu.primary_buttons["Workshop"].disabled)
+    # Stage the pilot explicitly. Only the offline editor ships on Android.
     assert(main.home_menu.primary_buttons["Online"].disabled)
-    main.home_menu.primary_buttons["Workshop"].pressed.emit()
+    main.home_menu.primary_buttons["Escaramuza"].pressed.emit()
+    var host = load("res://scenes/WorkshopNavigation.tscn").instantiate()
+    main.skirmish_setup.mount_map_tool(host)
     await process_frame
-    var host = main.workshop_menu
     assert(is_instance_valid(host) and host.visible and not main.home_menu.visible)
     assert(not main.main_layout.visible)
     assert(Codec.encode(main.board.state)==prior)
@@ -87,17 +88,17 @@ func _run() -> void:
     screen._select(0)
     screen._starter.select(1)
     screen._play.pressed.emit()
-    assert(not main._workshop_pending.is_empty())
+    assert(not main._pending_local_map.is_empty())
     assert(Codec.encode(main.board.state)==prior)
     assert(FileAccess.get_file_as_string(main.board.autosave_path)==previous_auto)
-    main._workshop_battle_dialog.canceled.emit()
-    assert(main._workshop_pending.is_empty())
-    main._confirm_workshop_battle()
+    main.new_game_dialog.canceled.emit()
+    assert(main._pending_local_map.is_empty())
+    main._confirm_local_map()
     assert(Codec.encode(main.board.state)==prior)
     screen._play.pressed.emit()
-    main._confirm_workshop_battle()
+    main._confirm_local_map()
     await process_frame
-    assert(not host.visible and main.main_layout.visible)
+    assert(not is_instance_valid(host) and main.main_layout.visible)
     assert(main.board.map_dimensions()==Vector2i(24,18))
     assert(int(main.board.state["faction"])==1)
     assert(main.board.state["terrain"]==map["terrain"])
@@ -109,22 +110,20 @@ func _run() -> void:
     assert(int(main.board.state["faction"])==0)
     assert(Saves.load(main.board.autosave_path)==main.board.state)
     var before_invalid := Codec.encode(main.board.state)
-    assert(not main.board.start_workshop_battle({}))
+    assert(not main.board.begin_custom_map({}))
     assert(Codec.encode(main.board.state)==before_invalid)
 
     # Local-only player can create and launch an authored map with no
     # network account or downloaded file.
     main._show_home_menu()
-    main.home_menu.primary_buttons["Workshop"].pressed.emit()
-    screen._tabs.current_tab=1
+    main.home_menu.primary_buttons["Escaramuza"].pressed.emit()
+    main.skirmish_setup.editor_button.pressed.emit()
     await process_frame
-    screen.editor_requested.emit()
-    await process_frame
-    assert(is_instance_valid(host._editor))
-    editor=host._editor
+    editor=main.skirmish_setup.map_editor
+    assert(is_instance_valid(editor))
     editor._play_local()
-    assert(not main._workshop_pending.is_empty())
-    main._confirm_workshop_battle()
+    assert(not main._pending_local_map.is_empty())
+    main._confirm_local_map()
     await process_frame
     assert(main.board.map_dimensions()==Vector2i(10,8) and main.main_layout.visible)
     assert(FileAccess.get_file_as_string(Saves.DEFAULT_PATH)==manual)

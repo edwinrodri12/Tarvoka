@@ -7,6 +7,11 @@ signal start_requested(options: Dictionary)
 signal back_requested
 signal advanced_requested
 signal factions_requested
+signal custom_map_requested(state: Dictionary)
+const MapEditor = preload("res://scripts/community/CommunityMapEditorScreenV1.gd")
+var map_editor: Control
+var editor_button: Button
+var layout: VBoxContainer
 
 const MapCode = preload("res://scripts/ui/SkirmishMapCode.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
@@ -73,7 +78,7 @@ func _ready() -> void:
     backdrop.mode = "command"
     add_child(backdrop)
 
-    var layout := VBoxContainer.new()
+    layout = VBoxContainer.new()
     layout.add_theme_constant_override("separation",8)
     layout.size_flags_vertical = Control.SIZE_EXPAND_FILL
     add_child(layout)
@@ -219,6 +224,12 @@ func _ready() -> void:
     seed_picker.custom_minimum_size = Vector2(145,44)
     seed_picker.value_changed.connect(func(_v: float): _changed(true))
     seed_row.add_child(seed_picker)
+    editor_button = Button.new()
+    editor_button.text = "EDITOR DE MAPAS LOCALES"
+    editor_button.custom_minimum_size.y = 52
+    editor_button.pressed.connect(open_map_editor)
+    content.add_child(editor_button)
+    Chrome.emphasize(editor_button,"secondary")
     _build_map_exchange(content)
 
     content = rules_content
@@ -520,6 +531,30 @@ func options() -> Dictionary:
         "seed":int(seed_picker.value),
         "factions":selected_factions.duplicate(true)
     }
+
+func open_map_editor() -> void:
+    if is_instance_valid(map_editor) or not is_visible_in_tree():
+        return
+    var editor := MapEditor.new()
+    editor.from_skirmish = true
+    mount_map_tool(editor)
+
+# Also accepts the separately staged Workshop host without a network dependency.
+func mount_map_tool(tool: Control) -> void:
+    if is_instance_valid(map_editor) or not is_visible_in_tree() or tool.is_inside_tree():
+        return
+    map_editor = tool
+    map_editor.back_requested.connect(close_map_editor)
+    map_editor.offline_battle_ready.connect(func(state: Dictionary): custom_map_requested.emit(state))
+    layout.hide()
+    add_child(map_editor)
+
+func close_map_editor() -> void:
+    if is_instance_valid(map_editor):
+        map_editor.hide()
+        map_editor.queue_free()
+        map_editor = null
+    layout.show()
 
 func _build_map_exchange(content: VBoxContainer) -> void:
     _section(content,"CÓDIGO DE MAPA")

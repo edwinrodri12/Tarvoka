@@ -1,8 +1,8 @@
 extends RefCounted
 # Downloaded authored maps, not authoritative battle snapshots. Public content
 # survives logout; offline availability is not proof of current server approval.
-const Maps = preload("res://scripts/online/CommunityMapV1.gd")
-const Drafts = preload("res://scripts/online/CommunityMapDraftStoreV1.gd")
+const Maps = preload("res://scripts/community/CommunityMapV1.gd")
+const Drafts = preload("res://scripts/community/CommunityMapDraftStoreV1.gd")
 const Protocol = preload("res://scripts/online/OnlineClientProtocolV1.gd")
 const MAX_MAPS := 128
 var _root: String

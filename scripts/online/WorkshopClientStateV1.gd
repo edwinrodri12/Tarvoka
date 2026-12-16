@@ -1,8 +1,8 @@
 extends RefCounted
 # Account-scoped online metadata; offline documents live in a separate library.
 const Protocol = preload("res://scripts/online/OnlineClientProtocolV1.gd")
-const Maps = preload("res://scripts/online/CommunityMapV1.gd")
-const Drafts = preload("res://scripts/online/CommunityMapDraftStoreV1.gd")
+const Maps = preload("res://scripts/community/CommunityMapV1.gd")
+const Drafts = preload("res://scripts/community/CommunityMapDraftStoreV1.gd")
 const STATES := ["pending","approved","rejected","withdrawn","revoked"]
 const PAGE := 16
 const MAX_ITEMS := 256

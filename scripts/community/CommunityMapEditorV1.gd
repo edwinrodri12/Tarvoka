@@ -1,6 +1,6 @@
 extends RefCounted
 # Bounded editor history. Valid maps only; no offline save file is touched.
-const Maps = preload("res://scripts/online/CommunityMapV1.gd")
+const Maps = preload("res://scripts/community/CommunityMapV1.gd")
 const LIMIT := 32
 var _map: Dictionary = {}
 var _undo: Array = []

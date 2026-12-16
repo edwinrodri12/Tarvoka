@@ -1,8 +1,7 @@
 extends RefCounted
 # Offline draft library. Content IDs identify immutable validated documents.
 # Root is trusted application configuration, never a value from imported maps.
-const Maps = preload("res://scripts/online/CommunityMapV1.gd")
-const Gateway = preload("res://scripts/online/LocalMatchGatewayV1.gd")
+const Maps = preload("res://scripts/community/CommunityMapV1.gd")
 const MAX_DRAFTS := 128
 var _root: String
 
@@ -73,7 +72,7 @@ func save_document(data: Dictionary) -> String:
             count += 1
     if count >= MAX_DRAFTS:
         return ""
-    var temporary := _root.path_join(".pending_"+Gateway.new_token())
+    var temporary := _root.path_join(".pending_"+Crypto.new().generate_random_bytes(32).hex_encode())
     var file := FileAccess.open(temporary,FileAccess.WRITE)
     if file == null:
         return ""

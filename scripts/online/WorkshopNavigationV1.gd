@@ -4,7 +4,7 @@ extends Control
 signal back_requested
 signal offline_battle_ready(state: Dictionary)
 const Controller = preload("res://scripts/online/OnlineSessionControllerV1.gd")
-const Drafts = preload("res://scripts/online/CommunityMapDraftStoreV1.gd")
+const Drafts = preload("res://scripts/community/CommunityMapDraftStoreV1.gd")
 const WorkshopScene = preload("res://scenes/WorkshopPrototype.tscn")
 const EditorScene = preload("res://scenes/CommunityMapEditorPrototype.tscn")
 const Codec = preload("res://scripts/core/SaveCodec.gd")
@@ -89,3 +89,21 @@ func _emit_validated_battle(state: Dictionary) -> void:
     var validated := Codec.decode(encoded)
     if not validated.is_empty():
         offline_battle_ready.emit(validated)
+
+func request_back() -> void:
+    if is_instance_valid(_editor):
+        _editor.request_back()
+    elif _workshop._confirm.visible:
+        _workshop._confirm.hide()
+        _workshop._confirm.canceled.emit()
+    else:
+        _exit_workshop()
+
+func save_before_play() -> bool:
+    return not is_instance_valid(_editor) or _editor.save_before_play()
+
+func show_start_error() -> void:
+    if is_instance_valid(_editor):
+        _editor.show_start_error()
+    else:
+        _workshop._status.text = "No se pudo iniciar el mapa. Tu partida se conserva."

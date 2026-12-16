@@ -1,8 +1,8 @@
 extends SceneTree
 
 const Scene = preload("res://scenes/CommunityMapEditorPrototype.tscn")
-const Store = preload("res://scripts/online/CommunityMapDraftStoreV1.gd")
-const Maps = preload("res://scripts/online/CommunityMapV1.gd")
+const Store = preload("res://scripts/community/CommunityMapDraftStoreV1.gd")
+const Maps = preload("res://scripts/community/CommunityMapV1.gd")
 const Gateway = preload("res://scripts/online/LocalMatchGatewayV1.gd")
 
 func _initialize() -> void:

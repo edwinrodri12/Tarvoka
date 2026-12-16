@@ -2,7 +2,7 @@ extends SceneTree
 # Explicit development entry point, never the Android/main game entry point.
 # godot --headless --path . --script res://scripts/online/LocalHostMainV1.gd -- <trusted-config.json>
 const Authority = preload("res://scripts/online/MatchAuthorityV1.gd")
-const Maps = preload("res://scripts/online/CommunityMapV1.gd")
+const Maps = preload("res://scripts/community/CommunityMapV1.gd")
 const Codec = preload("res://scripts/core/SaveCodec.gd")
 const Durable = preload("res://scripts/online/DurableLocalMatchV1.gd")
 const Server = preload("res://scripts/online/LoopbackMatchServerV1.gd")

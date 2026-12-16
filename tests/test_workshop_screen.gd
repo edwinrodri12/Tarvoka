@@ -1,8 +1,8 @@
 extends SceneTree
 const Scene = preload("res://scenes/WorkshopPrototype.tscn")
 const Controller = preload("res://scripts/online/OnlineSessionControllerV1.gd")
-const Maps = preload("res://scripts/online/CommunityMapV1.gd")
-const Drafts = preload("res://scripts/online/CommunityMapDraftStoreV1.gd")
+const Maps = preload("res://scripts/community/CommunityMapV1.gd")
+const Drafts = preload("res://scripts/community/CommunityMapDraftStoreV1.gd")
 const Protocol = preload("res://scripts/online/OnlineClientProtocolV1.gd")
 const A := "00000000-0000-0000-0000-000000000001"
 const B := "00000000-0000-0000-0000-000000000002"

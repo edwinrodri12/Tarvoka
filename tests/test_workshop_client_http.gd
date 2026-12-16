@@ -1,7 +1,7 @@
 extends SceneTree
 const Controller = preload("res://scripts/online/OnlineSessionControllerV1.gd")
 const Protocol = preload("res://scripts/online/OnlineClientProtocolV1.gd")
-const Maps = preload("res://scripts/online/CommunityMapV1.gd")
+const Maps = preload("res://scripts/community/CommunityMapV1.gd")
 const ACTOR := "00000000-0000-0000-0000-000000000001"
 const OTHER := "00000000-0000-0000-0000-000000000002"
 const ID := "00000000-0000-0000-0000-000000000003"

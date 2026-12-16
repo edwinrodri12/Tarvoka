@@ -7,8 +7,8 @@ signal edit_draft_requested(id: String)
 signal editor_requested
 
 const Controller = preload("res://scripts/online/OnlineSessionControllerV1.gd")
-const Canvas = preload("res://scripts/online/CommunityMapCanvasV1.gd")
-const Drafts = preload("res://scripts/online/CommunityMapDraftStoreV1.gd")
+const Canvas = preload("res://scripts/community/CommunityMapCanvasV1.gd")
+const Drafts = preload("res://scripts/community/CommunityMapDraftStoreV1.gd")
 const Protocol = preload("res://scripts/online/OnlineClientProtocolV1.gd")
 const STATES := {"pending":"Pendiente de revisión","approved":"Aprobado","rejected":"Rechazado","withdrawn":"Retirado","revoked":"Revocado"}
 const KINDS := ["catalogue","own","offline"]

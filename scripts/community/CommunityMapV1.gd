@@ -7,7 +7,7 @@ const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
 const Codec = preload("res://scripts/core/SaveCodec.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
-const Authority = preload("res://scripts/online/MatchAuthorityV1.gd")
+const Fields = preload("res://scripts/core/DocumentFields.gd")
 const VERSION := 1
 const MAX_BYTES := 65536
 const MAX_UNITS := 128
@@ -26,9 +26,9 @@ static func blank(size: Vector2i) -> Dictionary:
         {"seat": 1, "role": "line", "x": size.x-1, "y": size.y-1}], "fog": true}
 
 static func validate(data: Dictionary) -> bool:
-    if not Authority.exact_keys(data, ["schema_version","title","player_count","terrain","units","fog"]):
+    if not Fields.exact_keys(data, ["schema_version","title","player_count","terrain","units","fog"]):
         return false
-    if not Authority.whole(data["schema_version"], VERSION, VERSION) or not Authority.whole(data["player_count"], 2, 2):
+    if not Fields.whole(data["schema_version"], VERSION, VERSION) or not Fields.whole(data["player_count"], 2, 2):
         return false
     if not data["title"] is String or data["title"].strip_edges().is_empty() or data["title"].length() > 80 or not data["fog"] is bool:
         return false
@@ -40,11 +40,11 @@ static func validate(data: Dictionary) -> bool:
     var occupied: Dictionary = {}
     var counts := [0, 0]
     for item in data["units"]:
-        if not item is Dictionary or not Authority.exact_keys(item, ["seat","role","x","y"]):
+        if not item is Dictionary or not Fields.exact_keys(item, ["seat","role","x","y"]):
             return false
-        if not Authority.whole(item["seat"], 0, 1) or not Authority.token(item["role"]) or not Roles.valid(item["role"]):
+        if not Fields.whole(item["seat"], 0, 1) or not Fields.token(item["role"]) or not Roles.valid(item["role"]):
             return false
-        if not Authority.whole(item["x"], 0, size.x-1) or not Authority.whole(item["y"], 0, size.y-1):
+        if not Fields.whole(item["x"], 0, size.x-1) or not Fields.whole(item["y"], 0, size.y-1):
             return false
         var pos := Vector2i(int(item["x"]), int(item["y"]))
         var seat := int(item["seat"])

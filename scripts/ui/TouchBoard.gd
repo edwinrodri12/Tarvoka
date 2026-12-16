@@ -8,6 +8,7 @@ signal tactical_phase_completed(completed_side: int)
 const Session = preload("res://scripts/core/BattleSession.gd")
 const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const BasicAI = preload("res://scripts/core/BasicAI.gd")
+const BattleCodec = preload("res://scripts/core/SaveCodec.gd")
 const SaveStore = preload("res://scripts/core/SaveStore.gd")
 const TacticalHints = preload("res://scripts/core/TacticalHints.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
@@ -2015,6 +2016,28 @@ func load_game(path: String = SaveStore.DEFAULT_PATH) -> bool:
     # an uncommitted reset. Loading an independent manual slot does not.
     if path == autosave_path:
         _autosave_reset_pending = false
+    return _adopt_battle(restored, bool(report["recovered"]), false)
+
+func begin_custom_map(candidate: Dictionary) -> bool:
+    if _ai_running or campaign_locked or candidate.is_empty():
+        return false
+    # Round-trip before touching the active battle or either save slot.
+    var raw := BattleCodec.encode(candidate)
+    if raw.is_empty():
+        return false
+    var fresh := BattleCodec.decode(raw)
+    if fresh.is_empty() or int(fresh.get("winner", -2)) != -1 or fresh.has("control") or fresh.has("economy"):
+        return false
+    var alive := [false,false]
+    for unit in fresh["units"]:
+        if int(unit["hp"]) > 0:
+            alive[int(unit["faction"])] = true
+    if not alive[0] or not alive[1]:
+        return false
+    campaign_markers.clear()
+    return _adopt_battle(fresh, false, true)
+
+func _adopt_battle(restored: Dictionary, recovered: bool, from_editor: bool) -> bool:
     _reset_ai_presentation()
     _reset_battle_interaction()
     state = restored
@@ -2044,12 +2067,14 @@ func load_game(path: String = SaveStore.DEFAULT_PATH) -> bool:
     last_economy_report = ""
     var loaded_winner := int(state.get("winner", -1))
     message = "Victoria de faccion %d." % (loaded_winner + 1) if loaded_winner != -1 else "Partida cargada."
-    if bool(report["recovered"]):
+    if from_editor:
+        message = "Mapa local · elimina las unidades rivales."
+    elif recovered:
         message = "Se recupero una copia anterior de la partida."
     # A saved computer turn must resume immediately; human input is locked during it.
     if ai_enabled and int(state.get("faction", -1)) == 1 and int(state.get("winner", -1)) == -1:
         _play_ai_turn()
-    _write_autosave()
+    _write_autosave(not from_editor)
     queue_redraw()
     return true
 

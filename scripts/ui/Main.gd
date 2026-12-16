@@ -170,6 +170,7 @@ var confirm_button: Button
 var sidebar_camp_button: Button
 var sidebar_target_button: Button
 var new_game_dialog: ConfirmationDialog
+var _pending_local_map := {}
 var scenario_picker: OptionButton
 var biome_picker: OptionButton
 var map_size_picker: OptionButton
@@ -384,7 +385,10 @@ func _route_system_back() -> void:
     elif faction_selector.is_visible_in_tree():
         _cancel_faction_selection()
     elif skirmish_setup.is_visible_in_tree():
-        _back_from_skirmish()
+        if is_instance_valid(skirmish_setup.map_editor):
+            skirmish_setup.map_editor.request_back()
+        else:
+            _back_from_skirmish()
     elif saved_matches_menu.is_visible_in_tree():
         saved_matches_menu.request_system_back()
     elif story_chapter_menu.is_visible_in_tree():
@@ -1024,7 +1028,9 @@ func _ready() -> void:
     new_game_dialog.ok_button_text = "Confirmar"
     new_game_dialog.cancel_button_text = "Cancelar"
     new_game_dialog.confirmed.connect(_confirm_new_game)
-    new_game_dialog.canceled.connect(func(): _pending_visual_factions.clear())
+    new_game_dialog.canceled.connect(func():
+        _pending_visual_factions.clear()
+        _pending_local_map.clear())
     add_child(new_game_dialog)
     new_game_dialog.visibility_changed.connect(_on_safe_dialog_visibility.bind(new_game_dialog))
 
@@ -1112,6 +1118,7 @@ func _ready() -> void:
     skirmish_setup.advanced_requested.connect(_show_advanced_skirmish)
     skirmish_setup.start_requested.connect(_start_skirmish_setup)
     skirmish_setup.factions_requested.connect(_open_faction_selection)
+    skirmish_setup.custom_map_requested.connect(_request_local_map)
 
     faction_selector = FactionSelection.new()
     add_child(faction_selector)
@@ -2550,35 +2557,39 @@ func _save_game() -> void:
     board.save_game()
 
 func _load_game(path: String = "user://tarvoka_battle_v1.json") -> bool:
-    if board.load_game(path):
-        # A successful restore is a new presentation lifecycle even when
-        # the saved terminal state is identical to a previously seen match.
-        # Rejected loads must not disturb the current results or renderer.
-        _close_live_3d_for_navigation(false)
-        _close_results_screen()
-        _results_seen_signature = -1
-        scenario_picker.select(board.current_scenario_id)
-        biome_picker.select(Winter.index_for(board.state))
-        var grid: Vector2i = board.map_dimensions()
-        map_size_picker.select(0 if grid == Vector2i(10,8) else (1 if grid == Vector2i(24,18) else 2))
-        balance_picker.select(1 if board.symmetric_setup else 0)
-        roster_picker.select(2 if board.modern_roster else (1 if board.specialized_roster else 0))
-        fog_picker.select(1 if board.state.get("fog_enabled", false) else 0)
-        weather_picker.select(Weather.TYPES.find(Weather.from_state(board.state)))
-        weather_cycle_picker.select(1 if board.state.has("weather_cycle") else 0)
-        relay_picker.select(1 if board.state.has("control") else 0)
-        economy_picker.select(1 if board.state.has("economy") else 0)
-        if board.state.has("map_seed"):
-            map_seed_picker.value = int(board.state["map_seed"])
-        if board.state.has("control") and board.state["control"].has("first_faction"):
-            first_picker.select(int(board.state["control"]["first_faction"]))
-        call_deferred("_frame_camera_after_layout")
-        _schedule_default_battle_3d()
-        battle_session_replaced.emit()
-        return true
-    return false
+    if not board.load_game(path):
+        return false
+    _sync_restored_battle()
+    return true
+
+func _sync_restored_battle() -> void:
+    # A successful restore is a new presentation lifecycle even when
+    # the saved terminal state is identical to a previously seen match.
+    # Rejected loads must not disturb the current results or renderer.
+    _close_live_3d_for_navigation(false)
+    _close_results_screen()
+    _results_seen_signature = -1
+    scenario_picker.select(board.current_scenario_id)
+    biome_picker.select(Winter.index_for(board.state))
+    var grid: Vector2i = board.map_dimensions()
+    map_size_picker.select(0 if grid == Vector2i(10,8) else (1 if grid == Vector2i(24,18) else 2))
+    balance_picker.select(1 if board.symmetric_setup else 0)
+    roster_picker.select(2 if board.modern_roster else (1 if board.specialized_roster else 0))
+    fog_picker.select(1 if board.state.get("fog_enabled", false) else 0)
+    weather_picker.select(Weather.TYPES.find(Weather.from_state(board.state)))
+    weather_cycle_picker.select(1 if board.state.has("weather_cycle") else 0)
+    relay_picker.select(1 if board.state.has("control") else 0)
+    economy_picker.select(1 if board.state.has("economy") else 0)
+    if board.state.has("map_seed"):
+        map_seed_picker.value = int(board.state["map_seed"])
+    if board.state.has("control") and board.state["control"].has("first_faction"):
+        first_picker.select(int(board.state["control"]["first_faction"]))
+    call_deferred("_frame_camera_after_layout")
+    _schedule_default_battle_3d()
+    battle_session_replaced.emit()
 
 func _new_game() -> void:
+    _pending_local_map.clear()
     var mode_name := "Simetrico" if balance_picker.get_selected_id() == 1 else "Entrenamiento"
     var fog_name := "niebla de guerra" if fog_picker.get_selected_id() == 1 else "mapa visible"
     var weather_name: String = Weather.label(str(Weather.TYPES[weather_picker.get_selected_id()]))
@@ -2608,7 +2619,45 @@ func _new_game() -> void:
     if DisplayServer.get_name() != "headless":
         new_game_dialog.popup_centered()
 
+func _request_local_map(state: Dictionary) -> void:
+    if board._ai_running or board.campaign_locked:
+        return
+    if not _pending_local_map.is_empty() or new_game_dialog.visible or state.is_empty():
+        return
+    var editor = skirmish_setup.map_editor
+    if not is_instance_valid(editor) or not editor.is_visible_in_tree():
+        return
+    _pending_local_map = state.duplicate(true)
+    _pending_local_map[Identity.STATE_FIELD] = Identity.resolved(skirmish_setup.selected_factions)
+    var dims := Rules.map_size(state["terrain"])
+    var opponent := "contra la IA" if board.ai_enabled else "para dos jugadores"
+    new_game_dialog.dialog_text = "¿Iniciar mapa local %d × %d %s? Objetivo de eliminación. Se reemplazará el autoguardado y se conservará la partida manual." % [dims.x,dims.y,opponent]
+    if DisplayServer.get_name() != "headless":
+        new_game_dialog.popup_centered()
+
+func _confirm_local_map() -> void:
+    var candidate := _pending_local_map
+    _pending_local_map = {}
+    var editor = skirmish_setup.map_editor
+    if not is_instance_valid(editor) or not editor.is_visible_in_tree() or candidate.is_empty():
+        return
+    if not editor.save_before_play():
+        return
+    var opener := int(candidate["faction"])
+    if not board.begin_custom_map(candidate):
+        editor.show_start_error()
+        return
+    _pending_visual_factions.clear()
+    skirmish_setup.close_map_editor()
+    skirmish_setup.hide()
+    first_picker.select(opener)
+    _set_compact_hud(OS.has_feature("mobile"))
+    _sync_restored_battle()
+
 func _confirm_new_game() -> void:
+    if is_instance_valid(skirmish_setup.map_editor) or not _pending_local_map.is_empty():
+        _confirm_local_map()
+        return
     if roster_picker.get_selected_id() == 2:
         economy_picker.select(1)
     if economy_picker.get_selected_id() == 1 and roster_picker.get_selected_id() == 0:
@@ -2902,6 +2951,10 @@ func _on_safe_command_visibility() -> void:
 
 func _safe_dialogs() -> Array:
     var dialogs: Array=[faction_gallery,new_game_dialog]
+    if is_instance_valid(skirmish_setup) and is_instance_valid(skirmish_setup.map_editor):
+        var editor = skirmish_setup.map_editor
+        if editor is SkirmishSetup.MapEditor:
+            dialogs.append(editor._confirm)
     if is_instance_valid(home_menu):
         dialogs.append(home_menu._exit_dialog)
     if is_instance_valid(command_menu):

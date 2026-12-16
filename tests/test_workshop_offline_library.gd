@@ -2,8 +2,8 @@ extends SceneTree
 
 const Library = preload("res://scripts/online/WorkshopOfflineLibraryV1.gd")
 const State = preload("res://scripts/online/WorkshopClientStateV1.gd")
-const Drafts = preload("res://scripts/online/CommunityMapDraftStoreV1.gd")
-const Maps = preload("res://scripts/online/CommunityMapV1.gd")
+const Drafts = preload("res://scripts/community/CommunityMapDraftStoreV1.gd")
+const Maps = preload("res://scripts/community/CommunityMapV1.gd")
 const Protocol = preload("res://scripts/online/OnlineClientProtocolV1.gd")
 const ID := "00000000-0000-0000-0000-000000000001"
 const OTHER := "00000000-0000-0000-0000-000000000002"

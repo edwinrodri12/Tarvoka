@@ -1,7 +1,7 @@
 extends SceneTree
 
-const Maps = preload("res://scripts/online/CommunityMapV1.gd")
-const Editor = preload("res://scripts/online/CommunityMapEditorV1.gd")
+const Maps = preload("res://scripts/community/CommunityMapV1.gd")
+const Editor = preload("res://scripts/community/CommunityMapEditorV1.gd")
 const Gateway = preload("res://scripts/online/LocalMatchGatewayV1.gd")
 const Server = preload("res://scripts/online/LoopbackMatchServerV1.gd")
 const Codec = preload("res://scripts/core/SaveCodec.gd")
