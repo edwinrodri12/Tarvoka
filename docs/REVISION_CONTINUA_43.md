@@ -33,6 +33,7 @@ En un proyecto importado con Godot 4.3 oficial, ejecutar desde la raíz. El ensa
 ```sh
 python3 tools/run_isolated_godot_qa.py --godot godot --renderer gl_compatibility --timeout 390 tests/test_local_map_battle.gd tests/test_local_map_roster.gd
 python3 tools/qa/run_online_native_lab.py --godot godot
+python3 tools/qa/check_continuation_evidence.py TARVOKA-905b104-QA.zip TARVOKA-905b104-ARM64-QA.apk
 (cd tests && python3 -m unittest test_online_client_framing)
 (cd tools/qa && python3 -m unittest test_online_release_gate test_verify_online_merge)
 (cd tools && python3 -m unittest test_verify_android_trial test_verify_android_debug_identity test_audit_android_studio_boundary test_prepare_android_16k_apk test_verify_android_native_elf test_prepare_godot43_16k)
