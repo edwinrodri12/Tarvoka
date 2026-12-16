@@ -45,25 +45,30 @@ static func move(units: Array, unit_id: String, destination: Vector2i, faction: 
     var mover: Dictionary = result[moving_index]
     if not Turns.can_move(mover, faction) or destination == mover.get("pos"):
         return rejected
-    var mover_domain: String = Domains.domain(mover)
-    var mover_layer: String = Domains.layer(mover)
-    var blockers: Array[Vector2i] = []
-    var transit_only: Array[Vector2i] = []
-    for other in result:
-        if int(other.get("hp", 0)) <= 0 or str(other.get("id", "")) == unit_id or Domains.layer(other) != mover_layer:
-            continue
-        if int(other.get("faction", -1)) == faction:
-            transit_only.append(other["pos"])
-        else:
-            blockers.append(other["pos"])
-    if destination in blockers or destination in transit_only:
-        return rejected
-    var points := Logistics.movement_budget(mover)
-    var origin: Vector2i = mover["pos"]
-    var reachable: Dictionary = Rules.reachable(origin, points, terrain, blockers, mover_domain, Logistics.road_fast(mover), transit_only, weather, Weather.traction(mover))
+    var reachable := movement_field(units,mover,terrain,weather)
     if not reachable.has(destination):
         return rejected
     Logistics.consume_move(mover, int(reachable[destination]))
     mover["pos"] = destination
     mover["moved"] = true
     return {"valid": true, "units": result, "cost": reachable[destination]}
+
+# Both the order and its optional visual reconstruction use this same
+# occupancy, budget and weighted search. Parent links never enter a save.
+static func movement_field(units: Array, mover: Dictionary, terrain: Array, weather: String, parents: Variant = null) -> Dictionary:
+    var unit_id: String = mover["id"]
+    var faction: int = mover["faction"]
+    var mover_domain: String = Domains.domain(mover)
+    var mover_layer: String = Domains.layer(mover)
+    var blockers: Array[Vector2i] = []
+    var transit_only: Array[Vector2i] = []
+    for other in units:
+        if int(other.get("hp", 0)) <= 0 or str(other.get("id", "")) == unit_id or Domains.layer(other) != mover_layer:
+            continue
+        if int(other.get("faction", -1)) == faction:
+            transit_only.append(other["pos"])
+        else:
+            blockers.append(other["pos"])
+    var points := Logistics.movement_budget(mover)
+    var origin: Vector2i = mover["pos"]
+    return Rules.reachable(origin, points, terrain, blockers, mover_domain, Logistics.road_fast(mover), transit_only, weather, Weather.traction(mover), parents)

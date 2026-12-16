@@ -1,6 +1,8 @@
 extends RefCounted
 class_name TarvokaIsoRenderer
 
+const RouteMotion = preload("res://scripts/ui/BattleRouteMotion.gd")
+
 # Prototype renderer only. All military calculations use the untouched board
 # coordinates, not projected screen pixels or rendered silhouettes.
 const IsoTransform = preload("res://scripts/ui/IsoProjection.gd")
@@ -237,7 +239,13 @@ static func draw_board(canvas: Control, state: Dictionary, selected_id: String,
         if int(unit.get("hp", 0)) <= 0:
             continue
         var cell: Vector2i = unit["pos"]
-        if not bounds.has_point(cell):
+        var moving: Dictionary = {}
+        for movement in motion_effects:
+            if movement.get("id") == unit["id"] and movement.get("to") == cell:
+                moving = RouteMotion.sample(movement)
+                break
+        var is_moving := not moving.is_empty()
+        if not bounds.has_point(cell) and (not is_moving or (not bounds.has_point(moving["a"]) and not bounds.has_point(moving["b"]))):
             continue
         var own: bool = int(unit["faction"]) == viewer
         if fog and not own and not visible.has(cell):
@@ -246,15 +254,8 @@ static func draw_board(canvas: Control, state: Dictionary, selected_id: String,
         var is_air: bool = Domains.domain(unit) == Domains.AIR
         var is_naval: bool = Domains.domain(unit) == Domains.NAVAL
         var c: Vector2 = _center(cell, canvas, zoom, pan, dims)
-        var is_moving := false
-        for movement in motion_effects:
-            if str(movement.get("id", "")) == str(unit["id"]):
-                is_moving = true
-                var t: float = clampf(float(movement["elapsed"]) / 0.32, 0.0, 1.0)
-                var smooth: float = t*t*(3.0-2.0*t)
-                var previous: Vector2i = movement["from"]
-                c = _center(previous, canvas, zoom, pan, dims).lerp(c, smooth)
-                break
+        if is_moving:
+            c = _center(moving["a"],canvas,zoom,pan,dims).lerp(_center(moving["b"],canvas,zoom,pan,dims),moving["alpha"])
         if is_air:
             c += Vector2(hw * 0.23, -hh * 0.48 + sin(phase*2.5) * hh*0.08)
         var tint: Color = Identity.color_for(state,int(unit["faction"]))
@@ -264,7 +265,7 @@ static func draw_board(canvas: Control, state: Dictionary, selected_id: String,
         var pose := "damaged" if int(unit.get("hp",10)) <= 3 else "idle"
         if is_moving:
             pose = "move"
-        var visual_heading: Vector2i = unit_headings.get(str(unit["id"]), Vector2i.ZERO)
+        var visual_heading: Vector2i = moving["heading"] if is_moving else unit_headings.get(str(unit["id"]), Vector2i.ZERO)
         for effect in combat_effects:
             if effect["origin"] == cell and float(effect["elapsed"]) <= BattleVFX.FLIGHT_SECONDS:
                 pose = "attack"

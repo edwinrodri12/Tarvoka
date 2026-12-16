@@ -43,6 +43,7 @@ const SiteOverlayPainter = preload("res://scripts/ui/SiteOverlayPainter.gd")
 const CampOverlay = preload("res://scripts/ui/CampMapOverlay.gd")
 const CommandArt = preload("res://scripts/ui/CommandCityArtV14.gd")
 const IsoProjection = preload("res://scripts/ui/IsoProjection.gd")
+const RouteMotion = preload("res://scripts/ui/BattleRouteMotion.gd")
 const IsoRenderer = preload("res://scripts/ui/IsoRenderer.gd")
 const VisualBudget = preload("res://scripts/ui/VisualBudget.gd")
 const WIDTH := 10
@@ -629,7 +630,12 @@ func _draw() -> void:
             continue
         var airborne: bool = Domains.domain(unit) == Domains.AIR
         var seaborne: bool = Domains.domain(unit) == Domains.NAVAL
-        var center := origin + (Vector2(cell) + Vector2(0.5,0.5)) * tile
+        var visual_cell := Vector2(cell)
+        for effect in motion_effects:
+            if effect["id"] == unit["id"] and effect["to"] == cell:
+                visual_cell = RouteMotion.sample(effect)["position"]
+                break
+        var center := origin + (visual_cell + Vector2(0.5,0.5)) * tile
         if airborne:
             center += Vector2(tile * 0.24, -tile * 0.22)
         var is_player := int(unit["faction"]) == 0
@@ -791,7 +797,7 @@ func _process(delta: float) -> void:
         for effect in motion_effects:
             effect["elapsed"] = float(effect["elapsed"]) + dt
         for i in range(motion_effects.size()-1,-1,-1):
-            if float(motion_effects[i]["elapsed"]) >= 0.32:
+            if float(motion_effects[i]["elapsed"]) >= float(motion_effects[i].get("duration",0.32)):
                 motion_effects.remove_at(i)
         needs_redraw = true
     if _ai_running and ai_detailed:
@@ -1031,29 +1037,31 @@ func _record_move_effect(before: Dictionary, after: Dictionary, unit_id: String)
             break
     if old.is_empty() or current.is_empty() or old["pos"] == current["pos"]:
         return
-    var viewer: int = presentation_viewer(before)
-    if int(old.get("faction",-1)) != viewer:
-        # Do not animate a hidden enemy path; both endpoints must be known.
-        if Visibility.enabled(before) and not Visibility.visible_cells(before,viewer).has(old["pos"]):
-            return
-        if Visibility.enabled(after) and not Visibility.visible_cells(after,viewer).has(current["pos"]):
-            return
+    if _ai_running and not ai_detailed:
+        return
+    var motion := RouteMotion.record(before,after,old,current["pos"],presentation_viewer(before),_ai_running)
+    if motion.is_empty():
+        return
     var destination: Vector2i=current["pos"]
     var terrain: Array=after.get("terrain",[])
     var surface: String=str(terrain[destination.y][destination.x]) if not terrain.is_empty() and Rules.inside(destination,terrain) else ""
     _route_sfx_receipt({"kind":"move","id":unit_id,"role":str(old.get("role","line")),"weather":Weather.from_state(after),"terrain":surface,"biome":Winter.from_state(after)})
-    if not iso_enabled:
-        return
-    for i in range(motion_effects.size()-1,-1,-1):
-        if str(motion_effects[i]["id"]) == unit_id:
-            motion_effects.remove_at(i)
-    unit_headings[unit_id] = current["pos"] - old["pos"]
-    motion_effects.append({"id":unit_id,"from":old["pos"],"to":current["pos"],"elapsed":0.0})
+    _retire_movement(unit_id)
+    var path: Array = motion["path"]
+    unit_headings[unit_id] = path[-1] - path[-2]
+    motion_effects.append(motion)
     while motion_effects.size() > 16:
         motion_effects.pop_front()
     queue_redraw()
 
+func _retire_movement(unit_id: String) -> void:
+    for i in range(motion_effects.size()-1,-1,-1):
+        if str(motion_effects[i]["id"]) == unit_id:
+            motion_effects.remove_at(i)
+
 func _record_attack_effect(before: Dictionary, result: Dictionary, attacker_id: String, defender_id: String) -> void:
+    _retire_movement(attacker_id)
+    _retire_movement(defender_id)
     if attacker_id.is_empty() or defender_id.is_empty():
         return
     var shot_from := Vector2i(-1,-1)
@@ -1123,6 +1131,7 @@ func _record_attack_effect(before: Dictionary, result: Dictionary, attacker_id: 
 # Reuse the bounded combat queue; never animate a hidden target or expose
 # an unseen firing origin. No visual field is written into battle state.
 func _record_camp_attack_effect(before:Dictionary,result:Dictionary,attacker_id:String)->void:
+    _retire_movement(attacker_id)
     if not result.get("valid",false) or not result.get("camp_pos") is Vector2i:
         return
     var target:Vector2i=result["camp_pos"]
@@ -1640,10 +1649,9 @@ func tap_tactical_cell(cell: Vector2i) -> void:
             queue_redraw()
             return
     inspected_cell = cell # Any revealed tile may show contextual info.
-    # A repeated tap confirms the exact staged ID, even after explicitly
-    # choosing the other layer. If stale, confirmation rejects it instead
-    # of falling through to the default target on the same cell.
-    if require_order_confirmation and pending_order.get("kind")=="attack" and pending_order.get("unit_id")==selected_id and pending_order.get("cell")==cell:
+    # A repeated tap revalidates only the staged action. A changed layer
+    # must never turn a move into an attack or silently switch targets.
+    if require_order_confirmation and pending_order.get("kind") in ["move","attack"] and pending_order.get("unit_id")==selected_id and pending_order.get("cell")==cell:
         confirm_pending_order()
         return
     var target: Dictionary = {}
@@ -1655,16 +1663,22 @@ func tap_tactical_cell(cell: Vector2i) -> void:
             if Visibility.enabled(state) and int(unit.get("faction", -1)) != viewer and not visible.has(cell):
                 continue
             units_here.append(unit)
-    # A selected anti-air unit must attack the legally targetable aircraft,
-    # even when an enemy soldier or friendly ground unit shares its tile.
-    if not selected_id.is_empty():
-        var hints: Dictionary = TacticalHints.for_unit(state, selected_id)
-        var preferred_id: String = str(hints["attacks"].get(cell, {}).get("id", ""))
+    # Same precedence as Battle3DOrders.legal_intent: a legal attack wins,
+    # then a legal move on the free layer, then selection or inspection.
+    # Never infer traversability from a visible sprite or its ownership.
+    if not selected_id.is_empty() and not units_here.is_empty():
+        var hints: Dictionary = TacticalHints.for_unit(state,selected_id)
+        var preferred_id := str(hints["attacks"].get(cell,{}).get("id",""))
         for occupant in units_here:
-            if str(occupant.get("id","")) == preferred_id and int(occupant["faction"]) != int(state["faction"]):
+            if str(occupant["id"]) == preferred_id and int(occupant["faction"]) != int(state["faction"]):
                 target = occupant
                 break
-    if target.is_empty():
+        if not target.is_empty() or hints["moves"].has(cell):
+            inspected_enemy_id = ""
+            _request_order(cell,target)
+            queue_redraw()
+            return
+    if not units_here.is_empty():
         var friendlies: Array = []
         for occupant in units_here:
             if int(occupant.get("faction",-1)) == int(state["faction"]):
@@ -1692,7 +1706,7 @@ func tap_tactical_cell(cell: Vector2i) -> void:
                         current_index = i
                         break
                 target = actionable[(current_index + 1) % actionable.size()]
-        elif not units_here.is_empty():
+        else:
             target = units_here[0]
     if not target.is_empty() and int(target["faction"]) == int(state["faction"]):
         selected_factory_pos = Vector2i(-1,-1)
@@ -1709,17 +1723,7 @@ func tap_tactical_cell(cell: Vector2i) -> void:
             selected_id = tapped_id
             message = "Unidad " + selected_id + " seleccionada."
     elif not target.is_empty() and int(target.get("faction",-1)) != int(state["faction"]):
-        # Keep the existing attack preview and double-tap confirmation for
-        # a legally targetable enemy. Otherwise tapping enemy shows intel,
-        # never an accidental illegal attack or movement command.
-        var legal_attack: bool = false
-        if not selected_id.is_empty():
-            var attacks: Dictionary = TacticalHints.for_unit(state,selected_id)["attacks"]
-            legal_attack = str(attacks.get(cell,{}).get("id","")) == str(target["id"])
-        if legal_attack:
-            inspected_enemy_id = ""
-            _request_order(cell,target)
-        elif not contextual_camp_intent().is_empty():
+        if not contextual_camp_intent().is_empty():
             # A visible structure can be targetable even if its occupant is not.
             inspected_enemy_id=""
             pending_order.clear()

@@ -59,15 +59,22 @@ static func entry_cost_half(kind: String, domain: String = "ground",
     var base: int = movement_cost_for(kind,domain)
     if base < 0 or not Weather.valid(weather) or traction not in Weather.TRACTIONS:
         return -1
-    var road_fast: bool = motorized and domain == Domains.GROUND
-    var cost: int = 1 if road_fast and kind == "road" else base*2
+    # Aircraft and vessels use their domain even if a caller omitted the
+    # chassis (default foot). Only surface vehicles receive road bonuses.
+    if domain != Domains.GROUND:
+        return base*2
+    var cost: int = 1 if motorized and kind == "road" else base*2
     return cost + Weather.penalty(weather,kind,traction)*2
 
 # Vehicle routing uses half-point precision internally. Roads cost 0.5 for
 # motorized ground units, while ordinary ground/air/naval rules remain intact.
 # A full movement point therefore covers TWO road cells for a vehicle.
 # Returned costs stay integer (ceil of half-points) for fuel and UI parity.
-static func reachable(origin: Vector2i, points: int, terrain: Array, blocked: Array[Vector2i], domain: String = "ground", motorized: bool = false, transit_only: Array[Vector2i] = [], weather: String = "clear", traction: String = "foot") -> Dictionary:
+static func reachable(origin: Vector2i, points: int, terrain: Array, blocked: Array[Vector2i], domain: String = "ground", motorized: bool = false, transit_only: Array[Vector2i] = [], weather: String = "clear", traction: String = "foot", parents: Variant = null) -> Dictionary:
+    # Optional output uses the same successful relaxations as authority,
+    # including transit-only cells. Ordinary searches allocate no path table.
+    if parents is Dictionary:
+        parents.clear()
     var distances := {}
     if not valid_terrain(terrain) or not inside(origin, terrain) or points < 0 or origin in blocked or not Domains.valid_domain(domain):
         return distances
@@ -120,6 +127,8 @@ static func reachable(origin: Vector2i, points: int, terrain: Array, blocked: Ar
             if total > budget or (distances.has(next) and int(distances[next]) <= total):
                 continue
             distances[next] = total
+            if parents is Dictionary:
+                parents[next] = current
             frontier.append(next)
     # Allies are traversable intermediate tiles but never valid destinations.
     # Filter only AFTER the path search so units can move through a friendly line.
