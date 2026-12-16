@@ -57,7 +57,13 @@ func _initialize() -> void:
 static func _battle(map_id: int, first: int, fog: bool, symmetric: bool, controls: Dictionary = {}) -> Dictionary:
     var relay_mode: bool = bool(controls.get("relay",true))
     var opening: bool = bool(controls.get("opening",false))
-    var state: Dictionary = Session.start(Roles.experimental_armies(symmetric),Scenarios.terrain(map_id),first,fog,relay_mode,true,false,opening)
+    var seed_value := int(controls.get("seed",0))
+    var terrain := Scenarios.seeded_terrain(seed_value) if seed_value else Scenarios.terrain(map_id)
+    var state: Dictionary = Session.start(Roles.experimental_armies(symmetric),terrain,first,fog,relay_mode,true,false,opening)
+    if seed_value:
+        assert(Scenarios.seeded_template(seed_value)==map_id)
+        state["map_seed"] = seed_value
+        assert(Codec.decode(Codec.encode(state))==state)
     # Test-only intervention: same two legacy nodes, only scoring changes.
     # Do not use modern mode (which also changes the number of objectives).
     if bool(controls.get("round_scoring",false)):
