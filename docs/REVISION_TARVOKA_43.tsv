@@ -209,3 +209,15 @@ Comunidad	Workshop privado	Probado correctamente	tests/test_workshop_navigation.
 Comunidad	Catálogo abierto	Pendiente de validación	scripts/online/WorkshopNavigationV1.gd	Fuera del APK. Pendientes servicio, identidad remota, moderación operativa y privacidad.
 Android	APK de laboratorio ARM64	Probado correctamente	tools/verify_android_16k_lab.sh	Alineación estática 16384, firma efímera, recursos, rutas y audio.
 Android	Ejecución nativa y distribución	Bloqueado	docs/REVISION_CONTINUA_43.md	Sin dispositivo, clave comercial o AAB verificado.
+Escaramuza	Generación y escenarios TV1	Probado correctamente	tests/test_skirmish_generate_flow.gd	24 escenarios, seis biomas, regeneración, cancelar y reanudar 40×30.
+Escaramuza	Aviso de victoria en el editor	Probado correctamente	tests/test_local_map_victory.gd	Advertencia opcional retirada después de reparar el mapa.
+Batalla	Cámara 2D y 3D	Probado correctamente	tests/test_battle_camera_continuity.gd	2:1, tres proporciones, zoom anclado y bordes.
+Batalla	Capas por dominio	Probado correctamente	tests/test_domain_mobility_matrix.gd	480 casos de movilidad y 480 de ocupación.
+Batalla	Recorrido público 3D	Implementado	tests/test_battle_public_motion.gd	Desvío, ataque posterior y niebla probados. Falta matriz por rol en Android.
+Batalla	Relés nativos	Probado correctamente	tests/test_relay_native_visual.gd	Dos niveles y ocho facciones. Falta aprobación artística.
+Interfaz	Arsenal y miniaturas	Probado correctamente	tests/test_arsenal_model_catalog.gd	312 miniaturas y siete neutras, giro y liberación del visor.
+Interfaz	Dossier y comparador	Probado correctamente	tests/test_dossier_comparison.gd	Perfiles de resolución, privacidad y costes.
+Visor 3D	Inventario de animaciones	Probado correctamente	tests/test_studio_full_animation_inventory.gd	Reproducción local. Pages sin publicar.
+IA	Regresión de partidas completas	Probado correctamente	tests/test_modern_coastal_self_play.gd	86 partidas en seis suites. Ver REVISION_1857.md.
+Android	TARVOKA-fa9af2d-ARM64-QA.apk	Probado correctamente	tools/verify_catalog_apk.py	Solo verificación estática. Ver REVISION_1857.md.
+Android	AAB API 36 con módulo instalable	Pendiente de validación	tools/audit_android_release_payload.py	Validadores de host probados. Falta repetir con el paquete completo.
