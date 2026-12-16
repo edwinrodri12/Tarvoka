@@ -221,3 +221,4 @@ Visor 3D	Inventario de animaciones	Probado correctamente	tests/test_studio_full_
 IA	Regresión de partidas completas	Probado correctamente	tests/test_modern_coastal_self_play.gd	86 partidas en seis suites. Ver REVISION_1857.md.
 Android	TARVOKA-fa9af2d-ARM64-QA.apk	Probado correctamente	tools/verify_catalog_apk.py	Solo verificación estática. Ver REVISION_1857.md.
 Android	AAB API 36 con módulo instalable	Pendiente de validación	tools/audit_android_release_payload.py	Validadores de host probados. Falta repetir con el paquete completo.
+Visor 3D	Paquete nativo fa9af2d	Probado correctamente	tools/export_native_studio.py	Arranque y animaciones en Linux con Godot 4.3, sin despliegue web.

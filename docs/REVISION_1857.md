@@ -2,7 +2,7 @@
 
 [Orden consolidada](https://github.com/edwinrodri12/Tarvoka/issues/1857) · [Registro anterior](REVISION_CONTINUA_43.md) · [Matriz de revisión](REVISION_TARVOKA_43.tsv)
 
-Rama `integration/qa-playable-43-b24c4c4` sobre `5de8049`. Base remota comprobada `main@b24c4c4`. Las pruebas originales de Edwin correspondían a `2c25371`. Esta entrega se compila de `fa9af2d8f0b4ddf5bb6fff7fec4e1f93de1da3c8`. Los cambios posteriores son verificadores y documentación. Sin publicación ni fusión a main.
+Rama `integration/qa-playable-43-b24c4c4` sobre `5de8049`. Base remota comprobada `main@b24c4c4`. Las pruebas originales de Edwin correspondían a `2c25371`. Esta entrega se compila de `fa9af2d8f0b4ddf5bb6fff7fec4e1f93de1da3c8`. Los cambios posteriores corresponden a verificadores, empaquetado del visor y documentación. Sin publicación ni fusión a main.
 
 | Alcance | Estado | Evidencia y límite |
 |---|---|---|
@@ -24,6 +24,16 @@ Las capturas proceden de Godot 4.3 con OpenGL Mesa llvmpipe en Linux. No acredit
 - 86 partidas completas de IA en seis suites. Básica 12, relés 24, niebla 12, armas combinadas 12, economía 24 y costa 2. En costa se observaron tierra y aire. No acredita equilibrio naval. Siguen abiertas las diferencias de iniciativa.
 - Estudio local con navegación, reproducción e inventario de animaciones de G09, P06, G11, G13 y A01. Batalla en cuatro biomas con 10×8, 24×18 y 40×30, niebla y tamaño real del búfer. Se verificaron 43 pistas y 67 efectos empaquetados, las rutas de Main y los 50 capítulos, 646 scripts compilados y sus enlaces. El verificador `8c36904` comprueba 12 scripts y nueve texturas importadas. Pasaron sus cuatro pruebas además de las 103 de empaquetado.
 - Para reproducir pruebas por grupo, importar primero con Godot 4.3 y utilizar `tools/run_isolated_godot_qa.py --renderer gl_compatibility` en las filas OpenGL. Los registros con perfil externo necesitan los identificadores de revisión y perfil temporal. Para reproducir la comprobación del catálogo, ejecutar `python3 tools/verify_catalog_apk.py TARVOKA-fa9af2d-ARM64-QA.apk`.
+
+## Visor independiente
+
+`TARVOKA-Estudio3D-fa9af2d.pck` es el paquete nativo de escritorio para Godot 4.3. Abre UnitArtStudioWeb con BastionStudioAdapter. No incluye el motor ni se instala en Android. La vista del APK se abre desde Arsenal. El empaquetador prepara el visor en un directorio temporal, sigue las dependencias de scripts que el filtro de escenas omite y comprueba los recursos de audio. La referencia del PCM es la de `docs/sfx_pcm_v32_reference.json`.
+
+```sh
+godot --main-pack TARVOKA-Estudio3D-fa9af2d.pck
+```
+
+SHA-256 del visor entregado `119183a6c12ab3a5e5921b841b1fd06a1bf6415478dc2ea4e93c326a9cac019c`. Validado con 408 scripts compilados, 67 efectos, arranque independiente y test_studio_full_animation_inventory desde un perfil vacío en Linux. Tres pruebas del exportador cubren herencia, dependencias cíclicas y entradas fuera del visor. Se puede reconstruir con `python3 tools/export_native_studio.py nuevo.pck --rev fa9af2d --godot /ruta/a/godot` después de generar el banco de sonido. Una nueva importación puede producir identificadores distintos.
 
 ## Reanudación
 
