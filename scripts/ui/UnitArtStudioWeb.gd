@@ -364,7 +364,7 @@ func _display_role(role: String) -> void:
         model_root = Models.build(_role,_faction,true,13)
     else:
         model_root = Models.build(_role,_faction if _role == "tank" else -1,
-            _final_detail,9 if _previous_version else 10)
+            _final_detail,9 if _previous_version else (31 if _role == "tank" else 10))
     preview.add_child(model_root)
     _yaw = -32.0
     _zoom = 1.0

@@ -203,6 +203,25 @@ const TankArt = preload("res://scripts/ui/TankArtV6.gd")
 const TankHero = preload("res://scripts/ui/TankHeroV7.gd")
 const TankProductionV9 = preload("res://scripts/ui/TankProductionV9.gd")
 const TankArmorV10 = preload("res://scripts/ui/TankArmorV10.gd")
+const TankSilhouetteV11 = preload("res://scripts/ui/TankSilhouetteV11.gd")
+const TankArtV12 = preload("res://scripts/ui/TankArtV12.gd")
+const TankDetailV13 = preload("res://scripts/ui/TankDetailV13.gd")
+const TankDetailV14 = preload("res://scripts/ui/TankDetailV14.gd")
+const TankArmorV15 = preload("res://scripts/ui/TankArmorV15.gd")
+const TankFinishV16 = preload("res://scripts/ui/TankFinishV16.gd")
+const TankFXV17 = preload("res://scripts/ui/TankFXV17.gd")
+const TankSculptV18 = preload("res://scripts/ui/TankSculptV18.gd")
+const TankSculptV19 = preload("res://scripts/ui/TankSculptV19.gd")
+const TankIntegrationV20 = preload("res://scripts/ui/TankIntegrationV20.gd")
+const TankFinishV21 = preload("res://scripts/ui/TankFinishV21.gd")
+const TankGunV22 = preload("res://scripts/ui/TankGunV22.gd")
+const TankFactionV23 = preload("res://scripts/ui/TankFactionV23.gd")
+const TankTacticalV24 = preload("res://scripts/ui/TankTacticalV24.gd")
+const TankWearV25 = preload("res://scripts/ui/TankWearV25.gd")
+const TankFinalTracksV29 = preload("res://scripts/ui/TankFinalTracksV29.gd")
+const TankDamagePolishV30 = preload("res://scripts/ui/TankDamagePolishV30.gd")
+const TankHitReactionV30 = preload("res://scripts/ui/TankHitReactionV30.gd")
+const TankTrackAlignmentV31 = preload("res://scripts/ui/TankTrackAlignmentV31.gd")
 const TANK_PAINT_META := "tarvoka_paint_zone"
 const TANK_TURRET := "TorretaGiratoria"
 const TANK_BARREL_PIVOT := "ElevacionCanon"
@@ -3686,6 +3705,7 @@ static func set_destroyer_damage(root: Node3D, stage: int, progress: float = 0.0
     var wake: Node3D = root.get_node("EstelaEspuma") as Node3D
     wake.visible = d < 3
     root.set_meta("destroyer_damage_stage",d)
+    root.set_meta("destroyer_sink_phase",t if d==4 else 0.0)
     return true
 
 # Periodic cosmetic motion: deterministic from rest, never affects combat.
@@ -5318,6 +5338,16 @@ static func build(role: String, faction: int = -1, finish_enabled: bool = true, 
                     TankProductionV9.apply(model)
                     if art_level >= 10:
                         TankArmorV10.apply(model)
+                        if art_level >= 11:
+                            TankSilhouetteV11.apply(model)
+                            if art_level >= 12:
+                                TankArtV12.apply(model)
+                                if art_level >= 13:
+                                    TankDetailV13.apply(model)
+                                    if art_level >= 14:
+                                        TankDetailV14.apply(model)
+                                        if art_level >= 15:
+                                            TankArmorV15.apply(model)
         apply_faction_palette(model,faction)
         TankSurface.apply_finish(model)
         if finish_enabled and art_level >= 7:
@@ -5328,70 +5358,43 @@ static func build(role: String, faction: int = -1, finish_enabled: bool = true, 
                 TankProductionV9.restore_materials(model)
                 if art_level >= 10:
                     TankArmorV10.finish_materials(model)
+                    if art_level >= 11:
+                        TankSilhouetteV11.finish_materials(model)
+                        if art_level >= 12:
+                            TankArtV12.finish_materials(model)
+                            if art_level >= 13:
+                                TankDetailV13.finish_materials(model)
+                                if art_level >= 14:
+                                    TankDetailV14.finish_materials(model)
+                                    if art_level >= 15:
+                                        TankArmorV15.finish_materials(model)
         TankDamage.prepare(model)
-    elif role == "apc":
-        apply_faction_palette(model,faction)
-        # Sculpted V5 owns its physical damage rig. Only the fallback P06
-        # prototype uses the original procedural 5-stage damage subsystem.
-        if not model.get_meta("tarvoka_apc_finish_v3",false) and not APCTacticalV8.has_model(model):
-            BastionDamage.prepare(model)
-    # Studio-quality P06 is the actual sculpted V5 source, never the
-    # simplified P06 procedural prototype shown in the previous web release.
-    # Battle map LOD (art_level <= 10) stays lightweight by default.
-    if role == "apc" and finish_enabled and art_level >= 13:
-        var enamel: Color = faction_paint_color(faction)
-        if APCArtV1.apply(model,enamel):
-            if APCArmorV2.apply(model,enamel):
-                if APCFinishV3.apply(model,enamel):
-                    if APCDetailV5.apply(model,enamel):
-                        if art_level >= 14:
-                            if APCFinishV6.apply(model,enamel):
-                                if APCMachineGunV7.prepare(model):
-                                    APCWeaponAudioV8.prepare(model)
-                                if APCDamageV7.prepare(model):
-                                    if APCRearDesignV10.apply(model,enamel):
-                                        if APCExteriorV11.apply(model,enamel):
-                                            if APCTurretV12.apply(model,enamel):
-                                                if APCSurfaceV13.apply(model,enamel):
-                                                    if APCWheelV14.apply(model,enamel):
-                                                        if APCUndercarriageV15.apply(model,enamel):
-                                                            if APCJointFinishV16.apply(model,enamel):
-                                                                if APCContourV17.apply(model,enamel):
-                                                                    if APCWheelwellV18.apply(model,enamel):
-                                                                        if APCUnifiedFlankV19.apply(model,enamel):
-                                                                            if APCMicrodetailV20.apply(model,enamel):
-                                                                                if APCMaterialFinishV21.apply(model,enamel):
-                                                                                    if APCWeatherFinishV22.apply(model):
-                                                                                        if APCTireFinishV23.apply(model):
-                                                                                            if APCRubberArchV24.apply(model):
-                                                                                                APCClosedTiresV25.apply(model)
-    if role == "tank":
-        # Physical finish is authored on the neutral geometry BEFORE PBR and
-        # strictly independent of the fourteen faction-color mesh panels.
-        if finish_enabled:
-            TankFinish.apply(model)
-            TankProduction.apply(model)
-            # Shape overhaul: truly sealed armored hull and turret from all
-            # angles, not accessory detail layered over the first blockout.
-            TankSilhouette.apply(model)
-            TankArt.apply(model)
-            if art_level >= 7:
-                TankHero.apply(model)
-                if art_level >= 9:
-                    TankProductionV9.apply(model)
-                    if art_level >= 10:
-                        TankArmorV10.apply(model)
-        apply_faction_palette(model,faction)
-        TankSurface.apply_finish(model)
-        if finish_enabled and art_level >= 7:
-            # Reapply the authored high-resolution military UV armor coat after
-            # the generic five-family PBR pass; battle/Android/Web share it.
-            TankHero.apply_final_materials(model)
-            if art_level >= 9:
-                TankProductionV9.restore_materials(model)
-                if art_level >= 10:
-                    TankArmorV10.finish_materials(model)
-        TankDamage.prepare(model)
+        if art_level >= 16 and model.get_meta("tarvoka_mbt_integrated_v15",false):
+            TankFinishV16.apply(model,faction_paint_color(faction))
+            if art_level >= 17:
+                TankFXV17.apply(model)
+                if art_level >= 18:
+                    TankSculptV18.apply(model)
+                    if art_level >= 19:
+                        TankSculptV19.apply(model)
+                        if art_level >= 20:
+                            TankIntegrationV20.apply(model)
+                            if art_level >= 21:
+                                TankFinishV21.apply(model)
+                                if art_level >= 22:
+                                    TankGunV22.apply(model)
+                                    if art_level >= 23:
+                                        TankFactionV23.apply(model,faction_paint_color(faction))
+                                        if art_level >= 24:
+                                            TankTacticalV24.apply(model,faction_paint_color(faction))
+                                            if art_level >= 25:
+                                                TankWearV25.apply(model)
+                                                TankFinalTracksV29.apply(model)
+                                                if art_level >= 30:
+                                                    TankDamagePolishV30.apply(model)
+                                                    TankHitReactionV30.apply(model)
+                                                    if art_level >= 31:
+                                                        TankTrackAlignmentV31.apply(model)
     elif role == "apc":
         apply_faction_palette(model,faction)
         # Sculpted V5 owns its physical damage rig. Only the fallback P06

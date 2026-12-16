@@ -30,7 +30,7 @@ def merge(current, approved):
         approved = replace_once(approved, end, between(current, start, end) + end)
     start, end = "    _role = role\n", "    preview.add_child(model_root)"
     builder = between(current, start, end).removeprefix(start)
-    builder = replace_once(builder, "_final_detail,9 if _previous_version else 10)", "_final_detail,art_level)")
+    builder = replace_once(builder, '_final_detail,9 if _previous_version else (31 if _role == "tank" else 10))', "_final_detail,art_level)")
     old = between(approved, "    model_root = Models.build(_role,", "    if _v17_preview or _v18_preview")
     approved = replace_once(approved, old, builder)
     approved = replace_once(approved, '    faction_picker.visible = (_role == "tank")',
