@@ -48,6 +48,11 @@ def resource_names(names, apk):
 def forbidden_resource(name):
     parts = PurePosixPath(name).parts
     leaf = parts[-1]
+    # Network pilots are for isolated desktop QA until the service is deployed.
+    if parts[0] == "backend" or parts[:2] == ("scripts", "online"):
+        return True
+    if re.fullmatch(r"(?:export-[a-f0-9]+-)?(?:Online\w*|Workshop\w*|CommunityMapEditorPrototype)\.(?:tscn(?:\.remap)?|scn)", leaf):
+        return True
     if leaf.startswith("G11AndroidPerfLab.") or re.fullmatch(r"(?:export-[a-f0-9]+-)?G11AndroidStressLab\.(?:tscn(?:\.remap)?|scn)", leaf):
         return True
     if name in ("docs/sfx_pcm_v32_reference.json", "assets/generated/sfx_pcm_v32/bake-timing.json"):
