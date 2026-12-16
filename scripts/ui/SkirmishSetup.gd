@@ -13,6 +13,7 @@ var map_editor: Control
 var editor_button: Button
 var layout: VBoxContainer
 
+const Catalog = preload("res://scripts/ui/SkirmishMapCatalog.gd")
 const MapCode = preload("res://scripts/ui/SkirmishMapCode.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
@@ -34,6 +35,8 @@ var objective_picker: OptionButton
 var balance_picker: OptionButton
 var first_picker: OptionButton
 var seed_picker: SpinBox
+var generate_button: Button
+var catalog_picker: OptionButton
 var map_code_field: LineEdit
 var map_code_status: Label
 var copy_map_button: Button
@@ -143,43 +146,42 @@ func _ready() -> void:
     rules_content.add_theme_constant_override("separation",8)
     rules_scroll.add_child(rules_content)
 
-    _section(content,"01  /  ESTILO DE BATALLA")
-    var presets := HBoxContainer.new()
-    presets.add_theme_constant_override("separation",6)
-    content.add_child(presets)
-    _preset(presets,"CLÁSICA",0)
-    _preset(presets,"MODERNA",1)
-    _preset(presets,"TERRITORIO",2)
-    _preset_label = Label.new()
-    _preset_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    _preset_label.add_theme_color_override("font_color",Color("#B3CCD8"))
-    content.add_child(_preset_label)
-
-    _section(content,"02  /  TEATRO DE OPERACIONES")
+    _section(content,"01  /  MAPA Y TERRENO")
     scenario_picker = _picker(content,"Escenario",[
         "Campo abierto","Bosque de las Dos Rutas","Puentes de la Cuenca",
-        "Costa de las Dos Bahias","Mapa aleatorio (semilla)"
+        "Costa de las Dos Bahías","Mapa aleatorio (semilla)"
     ])
-    biome_picker = _picker(content,"Bioma · seis paisajes",[
-        "Valle boscoso · templado",
-        "Bioma nevado · pinos, nieve y hielo",
-        "Canon rocoso · montanas secas",
-        "Delta costero · bosque humedo y litoral",
-        "Desierto · arena y dunas",
-        "Urbano · plazas y asfalto"
-    ])
-    size_picker = _picker(content,"Tamano",[
-        "10 x 8 · Rapida","24 x 18 · Campana amplia","40 x 30 · Gran batalla"
-    ])
-    weather_picker = _picker(content,"Clima",[
-        "Despejado · movilidad normal",
-        "Lluvia · ruedas frenan fuera de carretera",
-        "Nieve · hielo y terreno difícil"
-    ])
-    weather_cycle_picker = _picker(content,"Pronóstico",[
-        "Clima fijo durante toda la batalla",
-        "Variable · cambia cada dos rondas"
-    ])
+    var seed_row := HBoxContainer.new()
+    seed_row.add_theme_constant_override("separation",8)
+    content.add_child(seed_row)
+    var seed_caption := Label.new()
+    seed_caption.text = "Semilla"
+    seed_caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    seed_row.add_child(seed_caption)
+    seed_picker = SpinBox.new()
+    seed_picker.min_value = Scenarios.MIN_SEED
+    seed_picker.max_value = Scenarios.MAX_SEED
+    seed_picker.step = 1
+    seed_picker.value = 12345
+    seed_picker.custom_minimum_size = Vector2(136,48)
+    seed_picker.value_changed.connect(func(_v: float): _changed(true))
+    seed_row.add_child(seed_picker)
+    generate_button = _map_button(seed_row,"Generar mapa",_generate_map)
+    Chrome.emphasize(generate_button,"primary")
+    catalog_picker = OptionButton.new()
+    catalog_picker.custom_minimum_size.y = 48
+    catalog_picker.fit_to_longest_item = false
+    catalog_picker.clip_text = true
+    catalog_picker.get_popup().max_size = Vector2i(660,360)
+    catalog_picker.get_popup().add_theme_constant_override("v_separation",22)
+    catalog_picker.add_item("Catálogo · %d mapas tácticos" % Catalog.MAPS.size())
+    catalog_picker.set_item_disabled(0,true)
+    for entry in Catalog.MAPS:
+        var dims: Vector2i = MapPreview.SIZES[entry.size]
+        var type: String = ["Campo","Rutas","Puentes","Costa"][Scenarios.seeded_template(entry.seed)]
+        catalog_picker.add_item("%s  ·  %s  ·  %d×%d" % [entry.name,type,dims.x,dims.y])
+    catalog_picker.item_selected.connect(_select_catalog_map)
+    content.add_child(catalog_picker)
     # Live preview reuses the real scenario generator. Pure UI: it never
     # creates units, reveals fog from a running match or replaces save data.
     var map_card := PanelContainer.new()
@@ -209,21 +211,17 @@ func _ready() -> void:
     legend.add_theme_color_override("font_color",Chrome.MUTED)
     map_column.add_child(legend)
 
-    var seed_row := HBoxContainer.new()
-    seed_row.add_theme_constant_override("separation",8)
-    content.add_child(seed_row)
-    var seed_caption := Label.new()
-    seed_caption.text = "Semilla"
-    seed_caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    seed_row.add_child(seed_caption)
-    seed_picker = SpinBox.new()
-    seed_picker.min_value = Scenarios.MIN_SEED
-    seed_picker.max_value = Scenarios.MAX_SEED
-    seed_picker.step = 1
-    seed_picker.value = 12345
-    seed_picker.custom_minimum_size = Vector2(145,44)
-    seed_picker.value_changed.connect(func(_v: float): _changed(true))
-    seed_row.add_child(seed_picker)
+    biome_picker = _picker(content,"Bioma · seis paisajes",[
+        "Valle boscoso · templado",
+        "Bioma nevado · pinos, nieve y hielo",
+        "Cañón rocoso · montañas secas",
+        "Delta costero · bosque húmedo y litoral",
+        "Desierto · arena y dunas",
+        "Urbano · plazas y asfalto"
+    ])
+    size_picker = _picker(content,"Tamaño",[
+        "10 x 8 · Rápida","24 x 18 · Mapa amplio","40 x 30 · Gran batalla"
+    ])
     editor_button = Button.new()
     editor_button.text = "EDITOR DE MAPAS LOCALES"
     editor_button.custom_minimum_size.y = 52
@@ -233,6 +231,18 @@ func _ready() -> void:
     _build_map_exchange(content)
 
     content = rules_content
+    _section(content,"02  /  ESTILO DE BATALLA")
+    var presets := HBoxContainer.new()
+    presets.add_theme_constant_override("separation",6)
+    content.add_child(presets)
+    _preset(presets,"CLÁSICA",0)
+    _preset(presets,"MODERNA",1)
+    _preset(presets,"TERRITORIO",2)
+    _preset_label = Label.new()
+    _preset_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    _preset_label.add_theme_color_override("font_color",Color("#B3CCD8"))
+    content.add_child(_preset_label)
+
     _section(content,"03  /  FACCIONES Y COMANDANTES")
     var faction_card := PanelContainer.new()
     faction_card.add_theme_stylebox_override("panel",
@@ -306,6 +316,15 @@ func _ready() -> void:
     balance_picker = _picker(content,"Equilibrio",["Entrenamiento","Dos fuerzas simetricas"])
     first_picker = _picker(content,"Primer turno",["Azul (jugador)","Rojo (rival)"])
 
+    weather_picker = _picker(content,"Clima",[
+        "Despejado · movilidad normal",
+        "Lluvia · ruedas frenan fuera de carretera",
+        "Nieve · hielo y terreno difícil"
+    ])
+    weather_cycle_picker = _picker(content,"Pronóstico",[
+        "Clima fijo durante toda la batalla",
+        "Variable · cambia cada dos rondas"
+    ])
     _section(content,"05  /  ORDEN DE DESPLIEGUE")
     summary = Label.new()
     summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -376,6 +395,7 @@ func _picker(parent: VBoxContainer, caption: String, items: Array) -> OptionButt
     row.add_child(label)
     var field := OptionButton.new()
     field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    field.fit_to_longest_item = false
     field.clip_text = true
     field.custom_minimum_size.y = 48
     for i in range(items.size()):
@@ -438,6 +458,8 @@ func apply_preset(index: int) -> void:
     _changed()
 
 func load_choices(values: Dictionary) -> void:
+    map_scroll.scroll_vertical = 0
+    rules_scroll.scroll_vertical = 0
     map_code_field.clear()
     selected_factions = Identity.resolved(values.get("factions",{}))
     for name in ["scenario","biome","size","roster","fog","weather","weather_cycle","economy","objective","balance","first"]:
@@ -468,7 +490,11 @@ func _changed(manual: bool = false) -> void:
         economy_picker.select(0)
     economy_picker.disabled = roster_picker.selected in [0,2]
     _map_message("")
-    seed_picker.editable = scenario_picker.selected == Scenarios.RANDOM_SCENARIO_ID
+    var seeded := scenario_picker.selected == Scenarios.RANDOM_SCENARIO_ID
+    seed_picker.editable = seeded
+    generate_button.text = "Regenerar" if seeded else "Generar mapa"
+    var catalog_index := Catalog.find_map(int(seed_picker.value),size_picker.selected,biome_picker.selected) if seeded else -1
+    catalog_picker.select(catalog_index+1)
     var preset_summary: String = "%s · %s · %s" % [
         scenario_picker.get_item_text(scenario_picker.selected),
         size_picker.get_item_text(size_picker.selected),
@@ -510,10 +536,37 @@ func _changed(manual: bool = false) -> void:
         map_preview.configure(scenario_picker.selected,size_picker.selected,
             int(seed_picker.value),
             Winter.from_index(biome_picker.selected))
-        preview_caption.text = "%s · %s. Vista de terreno sin unidades ni órdenes." % [
-            scenario_picker.get_item_text(scenario_picker.selected),
-            size_picker.get_item_text(size_picker.selected)]
+        var template := Scenarios.seeded_template(int(seed_picker.value)) if seeded else scenario_picker.selected
+        var focus: String = ["Campo abierto · elige el eje de avance.",
+            "Rutas interiores · compite por los accesos al centro.",
+            "Dos cruces terrestres · controla los puentes.",
+            "Costa · dos vías marítimas y un frente terrestre."][template]
+        if template in [2,3]:
+            focus += " Astilleros activos." if roster_picker.selected == 2 else " Elige ejército moderno para usar barcos."
+        preview_caption.text = focus
 
+
+func _generate_map() -> void:
+    # Change template as well as seed so the next roll visibly differs,
+    # even on compact maps. Generation never submits an order or saves.
+    var previous := int(seed_picker.value)
+    var next := randi_range(Scenarios.MIN_SEED,Scenarios.MAX_SEED)
+    if Scenarios.seeded_template(next) == Scenarios.seeded_template(previous):
+        next += 1 if next < Scenarios.MAX_SEED else -1
+    scenario_picker.select(Scenarios.RANDOM_SCENARIO_ID)
+    seed_picker.value = next # Single value_changed refresh.
+    map_scroll.scroll_vertical = 0
+
+func _select_catalog_map(index: int) -> void:
+    if index < 1 or index > Catalog.MAPS.size():
+        return
+    var entry: Dictionary = Catalog.MAPS[index-1]
+    scenario_picker.select(Scenarios.RANDOM_SCENARIO_ID)
+    size_picker.select(entry.size)
+    biome_picker.select(entry.biome)
+    seed_picker.set_value_no_signal(entry.seed)
+    _changed(true)
+    map_scroll.scroll_vertical = 0
 
 func options() -> Dictionary:
     return {
@@ -634,4 +687,4 @@ func _apply_map_code(code: String) -> void:
     map_code_field.release_focus()
     map_code_field.clear()
     _map_message("Mapa aplicado a la vista previa. Las reglas se conservan.")
-    map_scroll.ensure_control_visible(map_preview)
+    map_scroll.scroll_vertical = 0
