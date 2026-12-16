@@ -89,7 +89,11 @@ func bind_dossier(data: Dictionary, faction_tint: Variant = null) -> void:
     if is_unit and (not data.get("hp") is int or not data.get("max_hp") is int or data["hp"]<0 or data["max_hp"]<1 or data["hp"]>data["max_hp"] or not data.get("role") is String or (data.has("faction") and (not data["faction"] is int or data["faction"] not in [0,1]))):
         _clear_projection()
         return
-    _icon.visible = is_unit
+    var site: Variant = data.get("site_kind")
+    _icon.visible = is_unit or (site is String and site in UnitIcon.Catalog.SITES)
+    if not is_unit and _icon.visible:
+        var color: Color = faction_tint if data.get("owner") in ["Aliado","Rival"] and faction_tint is Color else Color.WHITE
+        _icon.configure(site,color)
     _health.visible = is_unit
     _name.text = str(data.get("name",""))
     # Enemy dossiers never accept stale friendly action/supply text.

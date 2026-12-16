@@ -45,6 +45,8 @@ static func inspect(state: Dictionary, friendly_id: String, enemy_id: String,
             "owner":owner_label,"position":cell,"site_kind":kind_name,
             "stats":[],"note":str(base.get("body",""))
         }
+        if known_owner and owner in [0,1]:
+            data["faction"] = owner
         var phase: String=overlay["action_phase"]
         if phase != "active":
             var closed: String = "Cerrada" if phase == "review" else "No disponible"

@@ -43,7 +43,7 @@ var selected_site: String = ""
 var status_heading: Label
 var unit_stats: Label
 var unit_note: Label
-var site_notice: Label
+const Preview = preload("res://scripts/ui/ArsenalPreview3D.gd")
 var preview_row: HBoxContainer
 var controls: HBoxContainer
 var faction_emblem: TextureRect
@@ -99,7 +99,7 @@ func _ready() -> void:
     catalog_status = Label.new()
     catalog_status.add_theme_color_override("font_color",Chrome.MUTED)
     catalog_status.add_theme_font_size_override("font_size",14)
-    catalog_status.text = "32 unidades · 7 instalaciones · Catálogo visual (sin modificar la batalla)"
+    catalog_status.text = "32 unidades · 7 instalaciones · 8 facciones"
     category_tabs = HBoxContainer.new()
     category_tabs.name = "CategoriasDelArsenal"
     category_tabs.add_theme_constant_override("separation",7)
@@ -180,14 +180,11 @@ func _ready() -> void:
         site_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         entries.add_child(site_row)
         site_rows[site_key] = site_row
-        var mark := Label.new()
-        mark.text = "▣"
-        mark.custom_minimum_size = Vector2(48,48)
-        mark.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-        mark.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-        mark.add_theme_color_override("font_color",Chrome.GOLD)
-        mark.add_theme_font_size_override("font_size",30)
+        var mark: Control = Icon.new()
         site_row.add_child(mark)
+        mark.custom_minimum_size = Vector2(50,50)
+        mark.configure(site_key,Style.faction_color(selected_faction))
+        role_icons.append(mark)
         var site_button := Button.new()
         site_button.text = SITE_NAMES[idx]
         site_button.custom_minimum_size.y = 52
@@ -210,7 +207,7 @@ func _ready() -> void:
     dossier.add_theme_constant_override("separation",9)
     preview_card.add_child(dossier)
     var dossier_heading := Label.new()
-    dossier_heading.text = "FICHA TÉCNICA  /  MODELO VISUAL ACTUAL"
+    dossier_heading.text = "FICHA TÉCNICA  /  VISTA 3D"
     dossier_heading.add_theme_color_override("font_color",Chrome.GOLD)
     dossier_heading.add_theme_font_size_override("font_size",16)
     dossier.add_child(dossier_heading)
@@ -231,17 +228,9 @@ func _ready() -> void:
     preview_row.add_child(illustration)
     var preview_center := CenterContainer.new()
     illustration.add_child(preview_center)
-    unit_preview = Icon.new()
+    unit_preview = Preview.new()
     preview_center.add_child(unit_preview)
     unit_preview.custom_minimum_size = Vector2(180,180)
-    site_notice = Label.new()
-    site_notice.text = "SIN VISTA 3D INTEGRADA\nFICHA INFORMATIVA"
-    site_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    site_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    site_notice.add_theme_color_override("font_color",Chrome.MUTED)
-    site_notice.add_theme_font_size_override("font_size",14)
-    preview_center.add_child(site_notice)
-    site_notice.hide()
 
     var details := VBoxContainer.new()
     details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -269,7 +258,7 @@ func _ready() -> void:
     unit_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     details.add_child(unit_note)
     var notice := Label.new()
-    notice.text = "Vista de consulta: no realiza compras ni órdenes de combate."
+    notice.text = "Arrastra para girar · Usa dos dedos para acercar"
     notice.add_theme_color_override("font_color",Chrome.MUTED)
     notice.add_theme_font_size_override("font_size",13)
     notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -302,7 +291,7 @@ func _ready() -> void:
     heading_picker.item_selected.connect(_select_heading)
 
     var footer := Label.new()
-    footer.text = "Las apariencias se revisan aquí sin instalar una APK · Colores oficiales de las ocho facciones"
+    footer.text = "El color identifica a la facción. La vista previa no cambia tu partida."
     footer.add_theme_color_override("font_color",Chrome.MUTED)
     footer.add_theme_font_size_override("font_size",12)
     footer.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -358,10 +347,7 @@ func _choose_category(index: int) -> void:
     status_heading.text = (
         "CATÁLOGO  /  %s" % CATEGORIES[index] if index < 3 else
         "INSTALACIONES DEL SISTEMA")
-    controls.visible = index < 3
-    faction_emblem.visible = index < 3
-    unit_preview.visible = index < 3
-    site_notice.visible = index == 3
+    pose_picker.get_parent().visible = index < 3
     if index == 3:
         _select_site(selected_site if SITES.has(selected_site) else SITES[0])
     else:
@@ -380,6 +366,7 @@ func _select_site(key: String) -> void:
     if category_index != 3 or index < 0:
         return
     selected_site = key
+    _refresh_preview()
     unit_name.text = SITE_NAMES[index]
     unit_kind.text = "INSTALACIÓN  /  CATÁLOGO"
     unit_code.text = "TIPO  ·  %s" % key
@@ -418,7 +405,6 @@ func _select_role(role: String) -> void:
         int(profile.get("attack_range",1)),
         Economy.cost(role)]
     unit_note.text = Roles.counter_description(role)
-    site_notice.hide()
     unit_preview.show()
     _refresh_preview()
 
@@ -437,12 +423,11 @@ func _select_heading(_index: int) -> void:
 func _refresh_preview() -> void:
     if unit_preview == null or selected_role.is_empty():
         return
-    var tint: Color = Style.faction_color(selected_faction)
-    unit_preview.configure(selected_role,tint)
-    if pose_picker != null and pose_picker.selected >= 0:
-        unit_preview.set_pose(str(SpriteAtlas.POSES[pose_picker.selected]))
-    if heading_picker != null and heading_picker.selected >= 0:
-        unit_preview.set_heading(HEADINGS[heading_picker.selected])
+    var key := selected_site if category_index == 3 else selected_role
+    var action: String = "idle" if category_index == 3 else SpriteAtlas.POSES[maxi(0,pose_picker.selected)]
+    var actions := {"landing_ship":"Despliegue","usv":"Exploración","frigate":"Impacto"}
+    pose_picker.set_item_text(2,actions.get(key,"Ataque"))
+    unit_preview.display(key,selected_faction,action,HEADINGS[maxi(0,heading_picker.selected)])
     if faction_emblem != null:
         faction_emblem.texture = Style.emblem_texture(selected_faction)
         faction_emblem.tooltip_text = str(Style.FACTIONS[selected_faction]["name"])
@@ -456,7 +441,7 @@ func _reflow() -> void:
     var viewport: Vector2 = SafeMenuExtent.extent(self)
     compact_landscape = viewport.x > viewport.y and viewport.y <= 560.0
     content_rail.vertical = viewport.y > viewport.x * 1.12
-    var icon_size: int = 104 if compact_landscape else (150 if viewport.y < 720 else 180)
+    var icon_size: int = 104 if compact_landscape else (150 if viewport.y < 720 else 236)
     unit_preview.custom_minimum_size = Vector2(icon_size,icon_size)
     page_heading.add_theme_font_size_override("font_size",18 if compact_landscape else 25)
     unit_name.add_theme_font_size_override("font_size",18 if compact_landscape else 25)
