@@ -1114,6 +1114,7 @@ func _record_attack_effect(before: Dictionary, result: Dictionary, attacker_id: 
     # formerly living public attacker, with committed counter damage, qualifies.
     var counter_destroyed: bool=counter_damage>0 and attacker_before_hp>0 and attacker_after_hp==0 and str(result.get("consumed_unit_id",""))!=attacker_id
     var effect: Dictionary={
+        "viewer":presentation_viewer(before),"actor_id":attacker_id if shot_from.x>=0 else "","target_id":defender_id,
         "origin":shot_from, "target":target,
         "elapsed":0.0, "destroyed":target_destroyed,
         "attacker_role":attacker_role, "defender_role":defender_role,

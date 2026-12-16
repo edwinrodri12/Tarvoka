@@ -92,6 +92,7 @@ var _mouse_start := Vector2.ZERO
 var _mouse_last := Vector2.ZERO
 var _mouse_dragged: bool = false
 var _live_board: Control = null
+var _public_motion := preload("res://scripts/ui/BattlePublicMotion3D.gd").new()
 var _m07_ai_receipt: Dictionary = {}
 var _m03_ai_receipt: Dictionary = {}
 var _m08_ai_receipt: Dictionary = {}
@@ -1221,6 +1222,8 @@ func _process(_delta: float) -> void:
         if _engineer_index.pending() or not _engineer_index._session.is_empty():
             _engineer_index.close()
         return
+    if is_instance_valid(_live_board) and _live_board.has_method("_record_move_effect") and is_instance_valid(_scene):
+        _public_motion.step(_scene,_cells,_live_board,_viewing_side)
     var projection_ok: bool = NativeFramebuffer.projection_ready(holder,preview,camera)
     if projection_ok!=_projection_was_ready:
         _projection_was_ready=projection_ok
@@ -1418,6 +1421,7 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     _cursor = null
     _ranges_node = null
     _engineer_index.detach_for_rebuild()
+    _public_motion.reset()
     if is_instance_valid(_scene):
         _scene.free()
     _scene = null
@@ -3096,6 +3100,7 @@ func _on_viewport_input(event: InputEvent) -> void:
         accept_event()
 
 func close_view(restore_map_focus: bool = true) -> void:
+    _public_motion.reset()
     if restore_map_focus and is_instance_valid(_live_board):
         _camera_bookmark = {"board_id":_live_board.get_instance_id(),"dims":_dims,
             "focus":_look_at,"yaw":_yaw,"zoom":_camera_size,"fit":_auto_fit}
