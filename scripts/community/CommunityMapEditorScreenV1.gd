@@ -2,6 +2,7 @@ extends Control
 # Offline authored-map editor. The host owns navigation and the shared library.
 signal back_requested
 signal offline_battle_ready(state: Dictionary)
+const Victory = preload("res://scripts/community/CommunityMapVictory.gd")
 const Maps = preload("res://scripts/community/CommunityMapV1.gd")
 const Editor = preload("res://scripts/community/CommunityMapEditorV1.gd")
 const Library = preload("res://scripts/community/CommunityMapDraftStoreV1.gd")
@@ -13,6 +14,7 @@ const ROLE_OPTIONS := Roles.ORDER + Roles.Arsenal.ORDER
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 var from_skirmish := false
 var play_button: Button
+var _victory_warning := ""
 var _editor = Editor.new()
 var _library = Library.new()
 var _canvas
@@ -185,6 +187,7 @@ func _button(parent: Control, label: String, action: Callable) -> Button:
     return button
 
 func _refresh() -> void:
+    _victory_warning = ""
     var data: Dictionary = _editor.document()
     _canvas.show_map(data)
     _title.text = data["title"]
@@ -295,14 +298,24 @@ func _perform_pending() -> void:
     _canvas.set_zoom(1.0)
     _status.text = "Mapa abierto."
 
-func _play_local() -> void:
-    var battle: Dictionary=_editor.preview(_starter.selected)
+func victory_warning() -> String:
+    return _victory_warning
+
+func _validated_preview() -> Dictionary:
+    var battle: Dictionary = _editor.preview(_starter.selected)
+    _victory_warning = Victory.warning(battle)
     if battle.is_empty():
-        _status.text="El mapa no produce un estado táctico válido."
-        return
-    _status.text="Mapa listo para iniciar una batalla local."
-    offline_battle_ready.emit(battle)
+        _status.text = "El mapa no produce un estado táctico válido."
+    elif not _victory_warning.is_empty():
+        _status.text = _victory_warning
+    else:
+        _status.text = "Estado táctico válido. Puedes iniciar la batalla."
+    return battle
+
+func _play_local() -> void:
+    var battle := _validated_preview()
+    if not battle.is_empty():
+        offline_battle_ready.emit(battle)
 
 func _preview() -> void:
-    var battle: Dictionary = _editor.preview()
-    _status.text = "Estado táctico válido. Puedes iniciar la batalla." if not battle.is_empty() else "El mapa no produce un estado táctico válido."
+    _validated_preview()
