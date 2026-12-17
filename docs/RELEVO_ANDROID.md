@@ -163,6 +163,16 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
   - Migración Android entre revisiones: Godot 4.3 abortó con `double free or corruption` al importar la revisión candidata en Linux, después de exportar bien la anterior. La importación local en 4.3 termina con código 0 y sin errores. Parece un fallo intermitente del motor; repetir en el próximo empuje.
   - **CI de ed61bb0:** 10 fallos, todos de la lista anterior; desaparecieron los de `test_economic_ai` y `test_friendly_weapon_coverage`, y la migración Android pasó (el `double free` era intermitente).
   - Los 369 contratos `grep` de los workflows dan el mismo resultado en la base y aquí (`scratchpad/grepcontracts.py`).
+  - **Fallos previos corregidos (17-dic, Godot 4.3 local con las opciones de cada workflow):**
+    - 29984e5: `test_campaign_c03_render`. La prueba leía `rubble` del estado guardado; ahora lo lee de `Mission.observed()`.
+    - ae6b16d: `test_city_v7_perf_hud`. Al alejar la cámara se compara con el LOD2 inicial; la cámara de `dd5dda34` ya arranca en LOD1.
+    - 70089a6: `test_engineer_index_live_view`. El gesto se mantiene cuando la vista ya tiene tamaño; el cambio de tamaño anula gestos, como debe.
+    - 2a9082e: C01 `playable-campaign.yml` se ejecuta en OpenGL con xvfb. El renderizador ficticio de `--headless` imprime `Parameter "m" is null` al liberar mallas, también con un BoxMesh suelto. El grep de errores no cambia.
+    - af7902d: G05 Ingeniero. El grep del workflow pasa a la llamada con `engineer_level`: LOD8 dentro del presupuesto y LOD6 fuera, desde `3507c1ae`.
+  - **Diagnosticados, sin cambios (decisión de Edwin):**
+    - `test_campaign_c04_render.gd:155`. La escolta mueve el convoy 2 casillas en diagonal y `animate_public_steps` solo anima un paso cardinal, sin rutas inventadas. La prueba y el código vienen igual de `aea9865`. Hay que decidir cómo animar un movimiento de varias casillas: con la ruta real del motor, o aceptar el salto.
+    - Publicación del estudio de arte. `tarvoka-3d-pages.yml` parte de `feat/infantry-barracks-v5-final-corner-clearance-20261116`, que no tiene `tools/merge_g09_studio_inspector.py`. Cambiar la base de ese flujo de publicación no corresponde a esta rama.
+    - `test_landscape_command_results.gd:267` (volumen) y la migración Android intermitente siguen igual.
 - **Barrido local completo:** descartado. Las pruebas de arte necesitan renderizado y con 8 procesos agotan el tiempo; el CI es la referencia. Para comparar una prueba: ejecutar con 4.3 en la copia aislada de la rama y en la de la base, con los mismos argumentos que su workflow (`--rendering-method gl_compatibility --audio-driver Dummy` si el workflow usa xvfb).
 - **U1:** `scripts/core/UnitTacticalProfile.gd` es la fuente única, derivada de las reglas, para compra, comparador A/B, ficha del ejército, ficha al tocar, Arsenal, HUD inmersivo y ficha completa. Pendiente: capturas en paisaje (960×540, 1280×720, 20:9, 640×300) y conservar la posición de desplazamiento de la lista A/B.
 - **Fixtures de pruebas que F2 invalidó:** con F2, los edificios propios ven su casilla y las vecinas. Antes de tocar cualquier otra prueba de niebla que falle, comprobar si supone un edificio propio fuera de visión o un enemigo «oculto» a distancia 1 de uno propio, y si su oráculo limita el movimiento en niebla a casillas visibles (F1 usa `FogMovement.public_moves`).
@@ -172,7 +182,7 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
   - La IA aún no usa destinos sin visión.
 - **Fallos que ya existían, idénticos en la base:** además de los del triaje, `test_bastion_v9_distance_motion`, `test_live_battle_four_biomes_v20:129`, `test_online_battle_screen`, `test_online_lobby_screen` y `test_g13_main_battle_v70` (9 comprobaciones del sculpt V69).
 - **Siguiente paso técnico:**
-  1. Revisar el CI de 1f20982 en el PR #1858 y clasificar cualquier fallo nuevo frente a la base.
+  1. Revisar el CI del PR #1858 (último commit) y confirmar que los cinco fallos previos corregidos pasan en Linux.
   2. U1 y U2 solo esperan validación en Android (capturas reales y botón Atrás físico).
   3. Pruebas con requisitos de entorno, no fallos: `test_workshop_navigation` necesita `TARVOKA_WORKSHOP_NAV_QA=1`, `test_android_pending_order_reference` necesita `TARVOKA_PENDING_REFERENCE`, y `test_online_battle_screen` y `test_online_lobby_screen` necesitan dos argumentos.
   4. A2: diagnóstico hecho ([A2_BIOMAS.md](A2_BIOMAS.md), commit 869e026); la cámara de 30° espera la decisión de Edwin. Herramientas: `tools/qa/capture_a2_biomes.gd` y `tools/qa/compare_png_dirs.gd`.
