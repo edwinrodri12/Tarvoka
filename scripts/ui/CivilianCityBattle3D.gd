@@ -10,6 +10,7 @@ const Rules=preload("res://scripts/core/Rules.gd")
 const Identity=preload("res://scripts/ui/FactionIdentity.gd")
 const CELL_MODEL_SCALE := 0.125
 const ART_VERSION := 4
+const TemplateCache=preload("res://scripts/ui/UnitModelTemplateCache.gd")
 
 static func tier_for_site(state: Dictionary,site: Dictionary) -> int:
     # Explicit visual tiers always win, with no connection to income.
@@ -60,7 +61,9 @@ static func build_site(state: Dictionary,site: Dictionary,
     var tier: int=tier_for_site(state,site)
     var damage: int=damage_for_site(site)
     var faction: int=faction_for_public_owner(state,public_owner)
-    var city: Node3D=build(tier,faction,damage,lod)
+    # R1: pure factory of (tier, faction, damage, lod); shared-template instance.
+    var city: Node3D=TemplateCache.cached("site_city|%d|%d|%d|%d" % [tier,faction,damage,lod],
+        func() -> Node3D: return build(tier,faction,damage,lod))
     if city!=null:
         city.set_meta("site_kind","city")
         city.set_meta("public_owner",public_owner)

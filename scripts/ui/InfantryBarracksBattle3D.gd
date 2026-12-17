@@ -21,6 +21,7 @@ const Identity=preload("res://scripts/ui/FactionIdentity.gd")
 const ART_VERSION=11
 const CELL_MODEL_SCALE=0.113
 const NEUTRAL_FACTION_ART=7
+const TemplateCache=preload("res://scripts/ui/UnitModelTemplateCache.gd")
 
 # A visual tier is not an extra type of production facility and cannot
 # confer upgrades or bonuses. The game may explicitly set a visual tier
@@ -75,7 +76,9 @@ static func build_site(state: Dictionary,site: Dictionary,
     var level: int=tier_for_site(site)
     var damage: int=damage_for_site(site)
     var color_index: int=color_index_for_owner(state,public_owner)
-    var model: Node3D=build(level,color_index,damage)
+    # R1: pure factory of (level, colour, damage); shared-template instance.
+    var model: Node3D=TemplateCache.cached("site_barracks|%d|%d|%d" % [level,color_index,damage],
+        func() -> Node3D: return build(level,color_index,damage))
     if model!=null:
         model.set_meta("site_kind","factory")
         model.set_meta("public_owner",public_owner)

@@ -1351,6 +1351,7 @@ const CHUNK_CACHE_LIMIT := 96
 static var _chunk_cache: Dictionary = {}
 static var chunk_cache_hits: int = 0
 static var chunk_cache_misses: int = 0
+static var last_site_build_us: Dictionary = {}
 
 static func clear_chunk_cache() -> void:
     _chunk_cache.clear()
@@ -1840,7 +1841,15 @@ static func _make_sites(parent: Node3D,state: Dictionary,
     # surface overrides and transforms remain independent for every site.
     var relay_mesh:ArrayMesh=null
     var drawn: int = 0
+    # R1 instrumentation: CPU microseconds per public site kind.
+    var site_us: Dictionary = {}
+    var timed_kind: String = ""
+    var timed_since: int = 0
     for site in sites:
+        if not timed_kind.is_empty():
+            site_us[timed_kind] = int(site_us.get(timed_kind,0))+Time.get_ticks_usec()-timed_since
+        timed_kind = str(site["kind"])
+        timed_since = Time.get_ticks_usec()
         var cell: Vector2i = site["pos"]
         if not cells.has(cell):
             continue
@@ -2011,6 +2020,9 @@ static func _make_sites(parent: Node3D,state: Dictionary,
         marker.set_meta("tarvoka_missing_site_model",true)
         parent.add_child(marker)
         drawn += 1
+    if not timed_kind.is_empty():
+        site_us[timed_kind] = int(site_us.get(timed_kind,0))+Time.get_ticks_usec()-timed_since
+    last_site_build_us = site_us
     return drawn
 
 # Native camp presentation: the same approved art as the unified Studio.
@@ -2885,6 +2897,7 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
     timings["decor"] = Time.get_ticks_usec()-phase_start
     phase_start = Time.get_ticks_usec()
     counters["sites"] = _make_sites(scene,state,cells,high_quality)
+    counters["site_build_us"] = last_site_build_us.duplicate()
     var missing_sites := 0
     for placed in scene.get_children():
         if bool(placed.get_meta("tarvoka_missing_site_model",false)):

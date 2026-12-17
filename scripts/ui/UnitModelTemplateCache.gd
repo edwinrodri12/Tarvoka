@@ -22,7 +22,7 @@ const Models = preload("res://scripts/ui/UnitModels3D.gd")
 # Only roles whose clone was verified identical to a fresh build and whose
 # runtime code does not mutate shared resources. Extend with evidence only.
 const ALLOWED_ROLES: Array[String] = ["tank","mobile_aa"]
-const MAX_TEMPLATES := 24
+const MAX_TEMPLATES := 64
 
 static var _templates: Dictionary = {}
 static var _containers: Dictionary = {}
@@ -39,7 +39,13 @@ static func supports(role: String) -> bool:
 static func build(role: String, faction: int = -1, finish: bool = true, level: int = 10) -> Node3D:
 	if not supports(role):
 		return Models.build(role, faction, finish, level)
-	var key := key_for(role, faction, finish, level)
+	return cached(key_for(role, faction, finish, level),
+		func() -> Node3D: return Models.build(role, faction, finish, level))
+
+# Generic entry for any other pure visual factory (approved site models).
+# The caller guarantees `builder` depends only on what `key` encodes and
+# that runtime code never edits the model's shared meshes or materials.
+static func cached(key: String, builder: Callable) -> Node3D:
 	var packed: PackedScene = _templates.get(key) as PackedScene
 	if packed != null:
 		var instance: Node3D = packed.instantiate() as Node3D
@@ -48,7 +54,7 @@ static func build(role: String, faction: int = -1, finish: bool = true, level: i
 			hits += 1
 			return instance
 	misses += 1
-	var model: Node3D = Models.build(role, faction, finish, level)
+	var model: Node3D = builder.call() as Node3D
 	if model == null or _rejected.has(key) or _templates.size() >= MAX_TEMPLATES:
 		return model
 	var containers: Array = []
@@ -56,7 +62,7 @@ static func build(role: String, faction: int = -1, finish: bool = true, level: i
 		_rejected[key] = true
 		return model
 	# Pack a throwaway copy so the returned model keeps owner == null, like
-	# every direct Models.build() result.
+	# every direct factory result.
 	var source: Node3D = model.duplicate() as Node3D
 	_set_owner(source, source)
 	var template := PackedScene.new()
@@ -67,7 +73,6 @@ static func build(role: String, faction: int = -1, finish: bool = true, level: i
 		_rejected[key] = true
 	source.free()
 	return model
-
 static func clear() -> void:
 	_templates.clear()
 	_containers.clear()
