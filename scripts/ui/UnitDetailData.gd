@@ -12,6 +12,7 @@ const Domains = preload("res://scripts/core/Domains.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
+const Tactics = preload("res://scripts/core/UnitTacticalProfile.gd")
 
 static func inspect(state: Dictionary, unit_id: String, viewer: int = 0) -> Dictionary:
     if unit_id.is_empty() or unit_id.length()>64 or viewer not in [0,1] or not state.get("units") is Array or not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]):
@@ -90,6 +91,23 @@ static func inspect(state: Dictionary, unit_id: String, viewer: int = 0) -> Dict
         features.append("Transporte de tropas: pendiente")
     if features.is_empty():
         features.append("Sin habilidades adicionales activas registradas")
+    # U1: lead with the shared rule-derived profile so the full card says
+    # exactly what purchase, comparison and the compact dossier say.
+    var economy_state: Variant = state.get("economy")
+    var tactical: Dictionary = Tactics.for_role(role,economy_state is Dictionary and bool(economy_state.get("modern",false)))
+    var reaction_text: String = "Depende de rango, PV y munición"
+    if not tactical.is_empty():
+        var lead: PackedStringArray = [str(tactical["attack_text"]),str(tactical["range_text"]),str(tactical["moves_text"])]
+        lead.append_array(features)
+        features = lead
+        if not bool(tactical["armed"]):
+            reaction_text = "No responde: sin armas"
+        elif bool(tactical["one_way"]):
+            reaction_text = "No responde: se consume al impactar"
+        elif int(tactical["reaction_pct"]) <= 0:
+            reaction_text = "No responde a ataques"
+        else:
+            reaction_text = "%d %% del daño si sobrevive, alcanza al atacante y le queda munición" % int(tactical["reaction_pct"])
     var movement: int = int(selected.get("move_points",0))
     var price: int = Economy.cost(role) if Roles.valid(role) else -1
     var result: Dictionary = data.duplicate(true)
@@ -119,6 +137,6 @@ static func inspect(state: Dictionary, unit_id: String, viewer: int = 0) -> Dict
         {"name":"MUNICIÓN","value":ammo_value},
         {"name":"COMBUSTIBLE","value":fuel_value},
         {"name":"COSTE","value":str(result["price_label"])},
-        {"name":"CONTRAATAQUE","value":"Depende de rango, PV y munición"}
+        {"name":"CONTRAATAQUE","value":reaction_text}
     ]
     return result
