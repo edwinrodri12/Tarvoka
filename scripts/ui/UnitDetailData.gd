@@ -124,6 +124,15 @@ static func inspect(state: Dictionary, unit_id: String, viewer: int = 0) -> Dict
     result["fuel_label"] = fuel_value
     result["level_label"] = level_value
     result["features"] = features
+    # U1 second view: rule-derived strengths/weaknesses and the exact range
+    # diagram from this unit's live movement and attack range.
+    result["strengths"] = tactical.get("strengths",[]).duplicate() if not tactical.is_empty() else []
+    result["weaknesses"] = tactical.get("weaknesses",[]).duplicate() if not tactical.is_empty() else []
+    result["range_diagram"] = {
+        "move":movement, "min":attack_min, "max":attack_max,
+        "armed":int(selected.get("attack",0)) > 0 and not targets.is_empty(),
+        "one_way":not tactical.is_empty() and bool(tactical["one_way"]),
+        "surface":"cualquier terreno" if domain=="air" else "agua" if domain=="naval" else "llanura"}
     result["status"] = str(data.get("status",""))
     result["stat_pairs"] = [
         {"name":"VIDA","value":"%d / %d" % [int(data.get("hp",0)),int(data.get("max_hp",1))]},

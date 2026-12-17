@@ -81,6 +81,8 @@ static func for_role(role: String, modern: bool = true) -> Dictionary:
         "price":Economy.cost(role), "producer":Economy.producer_for(role, modern),
         "bonuses":_bonuses(role),
         "threatened_by":_threats(unit, modern),
+        "countered_by":_counters(role),
+        "catalog_size":(Arsenal.ORDER if modern else Roles.ORDER).size(),
         "strength":str(doctrine.get("strength", "")),
         "weakness":str(doctrine.get("weakness", "")),
     }
@@ -89,7 +91,73 @@ static func for_role(role: String, modern: bool = true) -> Dictionary:
     profile["range_text"] = range_text(profile)
     profile["summary_lines"] = summary_lines(profile)
     profile["compact_text"] = compact_text(profile)
+    var review: Dictionary = assessment(profile)
+    profile["strengths"] = review["strengths"]
+    profile["weaknesses"] = review["weaknesses"]
     return profile
+
+# Sight radius every unit has unless its profile says otherwise.
+const BASE_VISION := 3
+
+# Strengths and weaknesses for the second view. Each line names the rule it
+# comes from (bonus table, range, domains, terrain costs, reaction, capture,
+# catalogue threats); the hand-written doctrine text is NOT used here.
+static func assessment(profile: Dictionary) -> Dictionary:
+    var strengths: Array = []
+    var weaknesses: Array = []
+    var armed: bool = bool(profile.get("armed", false))
+    var one_way: bool = bool(profile.get("one_way", false))
+    var low: int = int(profile.get("range_min", 1))
+    var high: int = int(profile.get("range_max", 1))
+    for bonus in profile.get("bonuses", []):
+        strengths.append("+%d ATQ contra %s (bonificación de combate)" % [int(bonus["amount"]), str(bonus["label"])])
+    var yes: Array = []
+    var no: Array = []
+    for entry in profile.get("targets", []):
+        if bool(entry["allowed"]):
+            yes.append(str(entry["label"]))
+        else:
+            no.append(str(entry["label"]))
+    if armed and yes.size() >= 2:
+        strengths.append("Puede atacar %s (dominios permitidos)" % " y ".join(yes))
+    if armed and not one_way and high >= 2:
+        strengths.append("Ataca hasta %d casillas: solo responde quien también alcance esa distancia" % high)
+    if int(profile.get("vision", BASE_VISION)) > BASE_VISION:
+        strengths.append("Visión %d casillas (la base es %d)" % [int(profile["vision"]), BASE_VISION])
+    if str(profile.get("domain", "")) == Domains.AIR:
+        strengths.append("Vuela: cualquier terreno cuesta 1 movimiento")
+    if bool(profile.get("road_fast", false)):
+        strengths.append("Carretera a medio coste de movimiento")
+    if bool(profile.get("can_capture", false)):
+        strengths.append("Captura instalaciones")
+    if not armed:
+        weaknesses.append("Sin armas: no puede atacar ni responder")
+    elif one_way:
+        weaknesses.append("Se consume al atacar: un solo uso")
+    elif int(profile.get("reaction_pct", 0)) <= 0:
+        weaknesses.append("No responde cuando le atacan")
+    if armed and int(profile.get("blind_zone", 0)) > 0:
+        var blind: int = int(profile["blind_zone"])
+        weaknesses.append("No dispara a %d casilla%s o menos: vulnerable de cerca" % [blind, "" if blind == 1 else "s"])
+    if armed and not no.is_empty():
+        weaknesses.append("No puede atacar %s" % ", ".join(no))
+    var blocked: Array = []
+    var costs: Dictionary = profile.get("passable", {})
+    for kind in TERRAIN_ORDER:
+        if int(costs.get(kind, -1)) < 0:
+            blocked.append(str(TERRAIN_LABELS[kind]))
+    if not blocked.is_empty() and str(profile.get("domain", "")) != Domains.NAVAL:
+        weaknesses.append("No entra en %s" % ", ".join(blocked))
+    elif str(profile.get("domain", "")) == Domains.NAVAL:
+        weaknesses.append("Solo navega por agua")
+    for counter in profile.get("countered_by", []):
+        weaknesses.append("%s tiene +%d ATQ contra esta unidad" % [str(counter["label"]), int(counter["amount"])])
+    var threats: int = profile.get("threatened_by", []).size()
+    if threats > 0:
+        weaknesses.append("La pueden atacar %d de %d tipos del catálogo" % [threats, int(profile.get("catalog_size", threats))])
+    if strengths.is_empty():
+        strengths.append("Sin ventajas especiales en las reglas")
+    return {"strengths":strengths, "weaknesses":weaknesses}
 
 # Public base profile of any unit the viewer is allowed to see. Uses only
 # its role; never its private supplies or flags.
@@ -181,6 +249,15 @@ static func _bonuses(role: String) -> Array:
     var table: Dictionary = Roles.BONUSES.get(role, {})
     for target in table:
         rows.append({"role":str(target), "label":Roles.label(str(target)), "amount":int(table[target])})
+    return rows
+
+# Roles whose combat bonus table names this role as a target.
+static func _counters(role: String) -> Array:
+    var rows: Array = []
+    for attacker in Roles.BONUSES:
+        var table: Dictionary = Roles.BONUSES[attacker]
+        if table.has(role):
+            rows.append({"role":str(attacker), "label":Roles.label(str(attacker)), "amount":int(table[role])})
     return rows
 
 # Roles of the same catalogue that the rules allow to attack this unit.
