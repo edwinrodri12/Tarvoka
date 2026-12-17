@@ -15,6 +15,7 @@ var _status: Label
 var _health: ProgressBar
 var _health_fill: StyleBoxFlat
 var _stats: Label
+var _tactics: Label
 var _details: Label
 
 # One responsive graphical card for unit/building inspection. Never owns a
@@ -60,6 +61,13 @@ func _ready() -> void:
     _stats.add_theme_font_size_override("font_size",13 if compact else 15)
     _stats.add_theme_color_override("font_color",Color("#E6EDF3"))
     add_child(_stats)
+    _tactics = Label.new()
+    _tactics.name = "PerfilTactico"
+    _tactics.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    _tactics.add_theme_font_size_override("font_size",12 if compact else 14)
+    _tactics.add_theme_color_override("font_color",Color("#E6EDF3"))
+    _tactics.hide()
+    add_child(_tactics)
     _details = Label.new()
     _details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     _details.add_theme_font_size_override("font_size",12 if compact else 14)
@@ -126,6 +134,16 @@ func bind_dossier(data: Dictionary, faction_tint: Variant = null) -> void:
         _stats.text = "  ·  ".join(portions.slice(0,4))
     else:
         _stats.text = "  ·  ".join(portions)
+    # U1: rule-derived "can attack / range / moves by" lines. Compact cards
+    # keep the first view scroll-free with target permission and range only.
+    var tactic_lines: PackedStringArray = []
+    var raw_tactics: Variant = data.get("tactics")
+    if is_unit and raw_tactics is Array:
+        for line in raw_tactics.slice(0,2 if compact else 3):
+            if line is String and not line.is_empty():
+                tactic_lines.append(line)
+    _tactics.text = "\n".join(tactic_lines)
+    _tactics.visible = not tactic_lines.is_empty()
     var extras: PackedStringArray = []
     if kind=="friendly":
         if _valid_stock(data,"ammo"):
@@ -149,6 +167,8 @@ func _clear_projection() -> void:
     _name.text=""
     _status.text=""
     _stats.text=""
+    _tactics.text=""
+    _tactics.hide()
     _details.text=""
     _details.hide()
     hide()

@@ -11,6 +11,7 @@ const Terrain = preload("res://scripts/core/TerrainTactics.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
 const SiteOverlay = preload("res://scripts/ui/SiteOverlayData.gd")
+const Tactics = preload("res://scripts/core/UnitTacticalProfile.gd")
 
 # Extra, structured fields for visual battle fichas. A prior Inspector.inspect
 # must approve visibility before any enemy or building fields are considered.
@@ -113,6 +114,12 @@ static func _unit_data(unit: Dictionary, observed: Dictionary, friendly: bool) -
         "note":Roles.counter_description(role),
         "domain":domain
     }
+    # U1: role-based public profile (same source as purchase/comparison).
+    # It never reads the unit's private supplies, flags or orders.
+    var economy: Variant = observed.get("economy")
+    var tactical: Dictionary = Tactics.for_role(role,economy is Dictionary and bool(economy.get("modern",false)))
+    if not tactical.is_empty():
+        result["tactics"] = [str(tactical["attack_text"]),str(tactical["range_text"]),str(tactical["moves_text"])]
     if friendly:
         var phase: String = Inspect.own_action_phase(observed,unit)
         result["status"] = phase if phase != "active" else ("Turno completado" if bool(unit.get("acted",false)) else ("Movimiento agotado" if bool(unit.get("moved",false)) else "Lista"))
