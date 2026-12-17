@@ -1280,7 +1280,9 @@ func _request_order(cell: Vector2i, target: Dictionary) -> void:
             ]
             message = "Atacar %s (-%d). Posible respuesta hasta -%d HP%s. Toca otra vez o Confirmar orden." % [enemy_id,damage,response_max,ground_note]
         else:
-            message = "Mover a (%d,%d). Toca otra vez o Confirmar orden." % [cell.x + 1, cell.y + 1]
+            var unseen: bool = Visibility.enabled(state) and not Visibility.visible_cells(state, int(state["faction"])).has(cell)
+            message = "Mover a (%d,%d)%s. Toca otra vez o Confirmar orden." % [cell.x + 1, cell.y + 1,
+                " · destino sin visión: el avance puede detenerse" if unseen else ""]
         return
     _commit_order(order)
 
@@ -1383,7 +1385,10 @@ func _commit_order(order: Dictionary) -> bool:
         var camp_follow: bool=state.has("camp_rules") and (
             not TacticalHints.camp_intent(state,unit_id,cell).is_empty() or
             not TacticalHints.camp_targets(state,unit_id).is_empty())
-        if not follow_up["attacks"].is_empty() or camp_follow:
+        if bool(result.get("interrupted", false)):
+            selected_id = unit_id if not follow_up["attacks"].is_empty() else ""
+            message = "Avance detenido: obstáculo o contacto fuera de visión."
+        elif not follow_up["attacks"].is_empty() or camp_follow:
             selected_id = unit_id
             message = "Movimiento completado. Selecciona una orden de campamento o un objetivo rojo." if camp_follow else "Movimiento completado. Ahora selecciona un objetivo rojo para atacar."
         else:

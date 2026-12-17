@@ -15,6 +15,7 @@ const CampCombat = preload("res://scripts/core/CampCombat.gd")
 const Camps = preload("res://scripts/core/CampTactics.gd")
 const CampServices = preload("res://scripts/core/CampServices.gd")
 const Roster = preload("res://scripts/core/UnitRosterContract.gd")
+const FogMovement = preload("res://scripts/core/FogMovement.gd")
 
 # Public phase validation only: do not inspect hidden enemy stock to
 # decide whether a player's advisory overlay should be shown.
@@ -118,12 +119,14 @@ static func _unit_hints(state:Dictionary,unit_id:String,faction:int,fogged:bool,
             else:
                 blockers.append(candidate["pos"])
         if Turns.can_move(unit, faction):
-            moves = Rules.reachable(origin, Logistics.movement_budget(unit), state["terrain"], blockers, Domains.domain(unit), Logistics.road_fast(unit), transit_only, Weather.from_state(state), Weather.traction(unit))
-            moves.erase(origin)
-        if fogged:
-            for cell in moves.keys():
-                if not visible.has(cell):
-                    moves.erase(cell)
+            if fogged:
+                # F1: same public projection that BattleSession.move accepts.
+                # Hidden units and unexplored terrain never shape it.
+                var explored: Dictionary = Visibility.explored_from(state, faction, visible)
+                moves = FogMovement.public_moves(state, unit, faction, visible, explored)
+            else:
+                moves = Rules.reachable(origin, Logistics.movement_budget(unit), state["terrain"], blockers, Domains.domain(unit), Logistics.road_fast(unit), transit_only, Weather.from_state(state), Weather.traction(unit))
+                moves.erase(origin)
     elif not Rules.inside(target_cell,state["terrain"]) or (fogged and not visible.has(target_cell)):
         return empty
     var attacks: Dictionary = {}
@@ -285,7 +288,8 @@ static func _weapon_footprint(terrain: Array, origins: Array[Vector2i], low: int
 
 # Weapon THREAT from anywhere this friendly unit can legally end movement
 # this turn. A unit that already moved can only shoot from its actual cell.
-# Only visible destinations are offered as movement endpoints in fog.
+# In fog, endpoints come from the public F1 projection; the footprint
+# itself stays limited to visible cells.
 static func friendly_weapon_coverage(state: Dictionary, unit_id: String) -> Dictionary:
     return _friendly_weapon_coverage(state,unit_id,false)
 

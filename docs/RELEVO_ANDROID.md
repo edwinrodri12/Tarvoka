@@ -124,7 +124,7 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
 
 | ID | Estado | Evidencia | Siguiente paso |
 |---|---|---|---|
-| F1/F2 | Revisado con defectos | Godot 4.3, dos casos abiertos en probe_fog_orders | Separar proyección pública y resolución, añadir pruebas de ocupación oculta |
+| F1/F2 | Implementado en `claude/f1-f2-fog-mobility`, pendiente Godot 4.3 y Android | [F1_F2_NIEBLA.md](F1_F2_NIEBLA.md). Con Godot 4.8 en Windows: probe `--require-fixed` código 0 y `test_fog_mobility_f1_f2` 1164 comprobaciones | Aprobar `CONTACT_POLICY` y `SITE_VISION_RADIUS`, repetir con 4.3, animar la ruta interrumpida en R2 |
 | A1 | Revisado con defectos | 32 roles, 8 atlas, 6 pares casi idénticos | Localizar arte real y verificar catálogo frente a batalla |
 | R1/R2, U1/U2, A2 | Pendiente de validación | Informe de Edwin sobre Android | Capturar perfil de tiempos y pantallas actuales antes de modificar |
 | D1 | Pendiente de decisión | Propuesta de unificación | Medir impacto y definir compatibilidad |

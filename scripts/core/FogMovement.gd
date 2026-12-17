@@ -1,0 +1,183 @@
+extends RefCounted
+class_name TarvokaFogMovement
+
+# F1 Â· Movement under fog of war.
+#
+# Two separate computations, never mixed:
+#   1. public_moves(): the destinations a player may ORDER. Built only from
+#      public knowledge of the acting faction: its own units, enemies inside
+#      current sight, real terrain of explored cells and an optimistic,
+#      terrain-independent estimate for unexplored cells. It never reads
+#      hidden units or unexplored terrain, so two boards that differ only in
+#      hidden information produce identical previews.
+#   2. resolve(): the authoritative result, computed once with the real
+#      board through MoveActions (same costs, fuel, domains and collisions
+#      as without fog). With no hidden contact the outcome is identical to
+#      the same order with fog disabled.
+#
+# When the real board cannot honour a publicly legal order (hidden occupant
+# on the route or destination, unexplored terrain more expensive than the
+# estimate), CONTACT_POLICY decides. This is the only place where that rule
+# lives. It is PROVISIONAL pending design approval (see docs/F1_F2_NIEBLA.md):
+#   "halt_on_route"  the unit advances along its planned public route and
+#                    stops on the last cell it can legally reach before the
+#                    obstruction, paying the real cost. Stays put (and spends
+#                    its relocation) if no cell is reachable.
+#   "hold_position"  the unit stays on its tile and spends its relocation.
+# Both spend the move so a hidden tile can never be probed for free, both
+# leave attacks subject to visibility, and neither stacks or passes through
+# incompatible occupants.
+
+const Rules = preload("res://scripts/core/Rules.gd")
+const Domains = preload("res://scripts/core/Domains.gd")
+const Logistics = preload("res://scripts/core/Logistics.gd")
+const Weather = preload("res://scripts/core/Weather.gd")
+const Turns = preload("res://scripts/core/Turns.gd")
+const MoveActions = preload("res://scripts/core/MoveActions.gd")
+
+const POLICY_HALT := "halt_on_route"
+const POLICY_HOLD := "hold_position"
+const CONTACT_POLICY := POLICY_HALT
+const TERRAIN_KINDS := ["plain", "road", "forest", "mountain", "water"]
+
+# Terrain kind used for every unexplored cell: the cheapest legal entry for
+# this mover. Depends only on public unit properties and public weather, so
+# it cannot leak the real hidden tile. Returns "" if the domain cannot move.
+static func unknown_kind(domain: String, motorized: bool, weather: String, traction: String) -> String:
+    var best := ""
+    var best_cost := -1
+    for kind in TERRAIN_KINDS:
+        var cost: int = Rules.entry_cost_half(kind, domain, motorized and domain == Domains.GROUND, weather, traction)
+        if cost < 0:
+            continue
+        if best_cost < 0 or cost < best_cost:
+            best = kind
+            best_cost = cost
+    return best
+
+# Terrain known to `faction`: real tiles where explored, estimate elsewhere.
+static func public_terrain(terrain: Array, explored: Dictionary, placeholder: String) -> Array:
+    var dims: Vector2i = Rules.map_size(terrain)
+    var known: Array = []
+    for y in range(dims.y):
+        var row: Array = []
+        row.resize(dims.x)
+        for x in range(dims.x):
+            row[x] = terrain[y][x] if explored.has(Vector2i(x, y)) else placeholder
+        known.append(row)
+    return known
+
+# Public order field. `visible`/`explored` must come from the same state.
+# Optional `parents` receives the planned public route links.
+static func public_moves(state: Dictionary, unit: Dictionary, faction: int, visible: Dictionary, explored: Dictionary, parents: Variant = null) -> Dictionary:
+    if parents is Dictionary:
+        parents.clear()
+    var terrain: Array = state["terrain"]
+    var weather: String = Weather.from_state(state)
+    var domain: String = Domains.domain(unit)
+    var motorized: bool = Logistics.road_fast(unit)
+    var traction: String = Weather.traction(unit)
+    var placeholder := unknown_kind(domain, motorized, weather, traction)
+    if placeholder.is_empty():
+        return {}
+    var known := public_terrain(terrain, explored, placeholder)
+    var blockers: Array[Vector2i] = []
+    var transit_only: Array[Vector2i] = []
+    var layer: String = Domains.layer(unit)
+    for other in state["units"]:
+        if int(other.get("hp", 0)) <= 0 or str(other.get("id", "")) == str(unit["id"]) or Domains.layer(other) != layer:
+            continue
+        if int(other.get("faction", -1)) == faction:
+            transit_only.append(other["pos"])
+        elif visible.has(other["pos"]):
+            blockers.append(other["pos"])
+    var moves: Dictionary = Rules.reachable(unit["pos"], Logistics.movement_budget(unit), known, blockers, domain, motorized, transit_only, weather, traction, parents)
+    moves.erase(unit["pos"])
+    return moves
+
+# Destinations whose planned public route touches a non-visible cell: the
+# outcome may be interrupted by information the player does not have.
+static func uncertain_cells(moves: Dictionary, parents: Dictionary, origin: Vector2i, visible: Dictionary) -> Dictionary:
+    var result: Dictionary = {}
+    for cell in moves:
+        var cursor: Vector2i = cell
+        var steps := 0
+        while cursor != origin and steps <= parents.size():
+            if not visible.has(cursor):
+                result[cell] = true
+                break
+            if not parents.has(cursor):
+                break
+            cursor = parents[cursor]
+            steps += 1
+    return result
+
+static func route(parents: Dictionary, origin: Vector2i, destination: Vector2i) -> Array[Vector2i]:
+    var path: Array[Vector2i] = [destination]
+    while path.back() != origin:
+        if not parents.has(path.back()) or path.size() > parents.size() + 1:
+            return []
+        path.append(parents[path.back()])
+    path.reverse()
+    return path
+
+# Authoritative resolution of a move order on a fog-enabled board.
+# Returns the MoveActions schema plus "interrupted"/"requested" when the
+# contact policy changed the outcome. Never mutates the input.
+static func resolve(state: Dictionary, unit_id: String, destination: Vector2i, visible: Dictionary, explored: Dictionary) -> Dictionary:
+    var units: Array = state["units"]
+    var faction: int = int(state["faction"])
+    var weather: String = Weather.from_state(state)
+    var rejected := {"valid": false, "units": units.duplicate(true)}
+    var mover: Dictionary = {}
+    for unit in units:
+        if unit is Dictionary and str(unit.get("id", "")) == unit_id:
+            mover = unit
+            break
+    if mover.is_empty() or int(mover.get("faction", -1)) != faction or not Turns.can_move(mover, faction):
+        return rejected
+    var parents: Dictionary = {}
+    var public_field := public_moves(state, mover, faction, visible, explored, parents)
+    if not public_field.has(destination):
+        # Publicly illegal: rejecting reveals nothing the player lacks.
+        return rejected
+    var real: Dictionary = MoveActions.move(units, unit_id, destination, faction, state["terrain"], weather)
+    if real.get("valid", false):
+        return real
+    # Hidden information blocks the order. Run the full roster validation
+    # once more through MoveActions on the chosen fallback cell.
+    var origin: Vector2i = mover["pos"]
+    var stop: Vector2i = origin
+    if CONTACT_POLICY == POLICY_HALT:
+        var planned := route(parents, origin, destination)
+        var real_parents: Dictionary = {}
+        var real_field: Dictionary = MoveActions.movement_field(units, mover, state["terrain"], weather, real_parents)
+        var last_legal: Vector2i = origin
+        for i in range(1, planned.size()):
+            var cell: Vector2i = planned[i]
+            if not real_parents.has(cell):
+                break
+            if real_field.has(cell):
+                last_legal = cell
+        stop = last_legal
+    var outcome: Dictionary
+    if stop != origin:
+        outcome = MoveActions.move(units, unit_id, stop, faction, state["terrain"], weather)
+        if not outcome.get("valid", false):
+            return rejected
+    else:
+        outcome = _hold(units, unit_id)
+        if outcome.is_empty():
+            return rejected
+    outcome["interrupted"] = true
+    outcome["requested"] = destination
+    return outcome
+
+# Spend the relocation without moving or burning fuel.
+static func _hold(units: Array, unit_id: String) -> Dictionary:
+    var result: Array = units.duplicate(true)
+    for unit in result:
+        if unit is Dictionary and str(unit.get("id", "")) == unit_id:
+            unit["moved"] = true
+            return {"valid": true, "units": result, "cost": 0}
+    return {}
