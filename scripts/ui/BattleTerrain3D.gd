@@ -1338,6 +1338,52 @@ static func _shore_color(biome: String) -> Color:
         return Color("#7fa896")
     return Color("#c4b18d")
 
+# V47: shore bands follow the existing land fan. Only exposed public
+# shore directions are used. Coastal sand, wet mud and rock use distinct
+# widths; no added cells, collisions or navigation routes.
+static func _append_shore_bands(tool: SurfaceTool,at: Vector3,
+        surface: Dictionary,key: String,biome: String) -> void:
+    var half: float = float(surface["half"])
+    var width: float = 0.36 if biome in [Biomes.COASTAL] else 0.22
+    var color: Color = _shore_color(biome)
+    for band in range(2):
+        var inner: float = half-width+float(band)*width*0.50
+        var outer: float = half-width+float(band+1)*width*0.50-0.015
+        var tint: Color = color.lightened(0.09) if band==0 else color.darkened(0.13)
+        var margin: float = 0.12
+        if key=="north":
+            RoadShore._rect(tool,at,surface,-half+margin,half-margin,-outer,-inner,tint,0.033)
+        elif key=="south":
+            RoadShore._rect(tool,at,surface,-half+margin,half-margin,inner,outer,tint,0.033)
+        elif key=="west":
+            RoadShore._rect(tool,at,surface,-outer,-inner,-half+margin,half-margin,tint,0.033)
+        elif key=="east":
+            RoadShore._rect(tool,at,surface,inner,outer,-half+margin,half-margin,tint,0.033)
+
+static func _append_coastal_foam(tool: SurfaceTool,cells: Dictionary,
+        cell: Vector2i,biome: String) -> int:
+    if biome not in [Biomes.COASTAL]:
+        return 0
+    var at: Vector3 = world_at(cell)+Vector3(0,WATER_LEVEL+0.006,0)
+    var half: float = CELL*0.5
+    var count := 0
+    for direction in [Vector2i.UP,Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT]:
+        var neighbor: Dictionary = cells.get(cell+direction,{})
+        if not bool(neighbor.get("details",false)) or str(neighbor.get("kind","unknown")) in ["water","unknown"]:
+            continue
+        var normal := Vector3(direction.x,0,direction.y)
+        var tangent := Vector3(-direction.y,0,direction.x)
+        var color: Color = _biome_color("water",cell,biome).lightened(0.41)
+        for i in range(3):
+            var along: float = -0.65+float(i)*0.65
+            var a: Vector3 = at+normal*(half-0.05)+tangent*(along-0.24)
+            var b: Vector3 = at+normal*(half-0.05)+tangent*(along+0.24)
+            var d: Vector3 = at+normal*(half-0.11)+tangent*(along-0.24)
+            var e: Vector3 = at+normal*(half-0.11)+tangent*(along+0.24)
+            _panel(tool,a,b,e,d,color)
+        count += 1
+    return count
+
 static func _build_chunk(parent: Node3D, data: Dictionary,
         cells: Dictionary,corner_cache: Dictionary,
         biome: String = Biomes.TEMPERATE, high_quality: bool = false) -> Dictionary:
@@ -1371,6 +1417,8 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
             var sea: Vector3 = at+Vector3(0,WATER_LEVEL,0)
             _panel(water,sea+Vector3(-half,0,-half),sea+Vector3(half,0,-half),
                 sea+Vector3(half,0,half),sea+Vector3(-half,0,half),tinted)
+            if bool(tile.get("details",false)):
+                _append_coastal_foam(water,cells,cell,biome)
             water_count += 1
             continue
         var corners: PackedFloat32Array = _corners(cells,cell)
@@ -1437,25 +1485,17 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
             for key in ["north","south","west","east"]:
                 if not bool(shore_edges.get(key,false)):
                     continue
-                var off: float = half-0.22
-                if key=="north":
-                    RoadShore._rect(shore,at,surface_cell,-half+0.12,half-0.12,
-                        -half+0.04,-off,_shore_color(biome),0.033)
-                elif key=="south":
-                    RoadShore._rect(shore,at,surface_cell,-half+0.12,half-0.12,
-                        off,half-0.04,_shore_color(biome),0.033)
-                elif key=="west":
-                    RoadShore._rect(shore,at,surface_cell,-half+0.04,-off,
-                        -half+0.12,half-0.12,_shore_color(biome),0.033)
-                else:
-                    RoadShore._rect(shore,at,surface_cell,off,half-0.04,
-                        -half+0.12,half-0.12,_shore_color(biome),0.033)
+                _append_shore_bands(shore,at,surface_cell,key,biome)
                 shores_count += 1
     var chunk := Node3D.new()
     chunk.name = "Sector3D_%d_%d" % [data["origin"].x,data["origin"].y]
     parent.add_child(chunk)
     var ground_style: String = "sand" if biome==Biomes.DESERT else "pavement" if biome==Biomes.URBAN else "soil"
     _finish(chunk,"SueloVisible",ground,land_count,ground_style,high_quality)
+    if land_count>0 and ground_style=="soil":
+        var soil_mesh := chunk.get_node("SueloVisible") as MeshInstance3D
+        var soil := soil_mesh.material_override as StandardMaterial3D
+        soil.albedo_texture = SurfaceFinish.biome_texture(biome,high_quality)
     _finish(chunk,"AguaVisible",water,water_count,"water",high_quality)
     # Unknown terrain stays an opaque, untextured solid dark surface.
     if hidden_count > 0:
@@ -1479,6 +1519,26 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
 
 # V20b: use one reusable 21-facet layered fir mesh, NOT hundreds of
 # separate trees. Snow is painted directly into the upper branches.
+static func _append_urban_tree(tool: SurfaceTool,
+        foliage: Color = Color("#657b54")) -> void:
+    var bottom := Vector3(0,-0.32,0)
+    var top := Vector3(0,0.32,0)
+    for i in range(6):
+        var a: float = TAU*float(i)/6.0
+        var b: float = TAU*float(i+1)/6.0
+        var u := Vector3(cos(a),0,sin(a))
+        var v := Vector3(cos(b),0,sin(b))
+        _panel(tool,bottom+u*0.065,bottom+v*0.065,
+            top+v*0.04,top+u*0.04,Color("#75634e"))
+        _tri(tool,bottom,bottom+v*0.065,bottom+u*0.065,Color("#594a39"))
+        _tri(tool,top,top+u*0.04,top+v*0.04,Color("#75634e"))
+        var edge_a: Vector3 = top+u*0.42+Vector3.UP*0.18
+        var edge_b: Vector3 = top+v*0.42+Vector3.UP*0.18
+        _tri_tinted(tool,top-Vector3.UP*0.08,edge_b,edge_a,
+            foliage.darkened(0.28),foliage.darkened(0.06),foliage.lightened(0.10))
+        _tri_tinted(tool,edge_a,edge_b,top+Vector3.UP*0.61,
+            foliage.lightened(0.06),foliage.lightened(0.16),foliage.lightened(0.29))
+
 static func _make_cone_trees(parent: Node3D,cells: Dictionary,
         biome: String = Biomes.TEMPERATE, high_quality: bool = false) -> int:
     var positions: Array[Transform3D] = []
@@ -1508,38 +1568,41 @@ static func _make_cone_trees(parent: Node3D,cells: Dictionary,
         Color("#2e7665") if biome==Biomes.COASTAL else Color("#396b4c"))
     var tree_mesh := SurfaceTool.new()
     tree_mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
-    # Same positions, silhouette and one instanced draw. Higher quality
-    # adds closed rounded trunk/branches instead of three open cones.
     var segments: int = 12 if high_quality else 7
-    if high_quality:
-        var bark := Color("#625344") if biome!=Biomes.DESERT else Color("#8b7551")
-        for seg in range(8):
-            var aa: float = TAU*float(seg)/8.0
-            var bb: float = TAU*float(seg+1)/8.0
-            var a := Vector3(cos(aa)*0.075,-0.42,sin(aa)*0.075)
-            var b := Vector3(cos(bb)*0.075,-0.42,sin(bb)*0.075)
-            var c := Vector3(cos(bb)*0.045,0.32,sin(bb)*0.045)
-            var d := Vector3(cos(aa)*0.045,0.32,sin(aa)*0.045)
-            _panel(tree_mesh,a,b,c,d,bark.darkened(float(seg%3)*0.06))
-            _tri(tree_mesh,b,a,Vector3(0,-0.42,0),bark)
-            _tri(tree_mesh,d,c,Vector3(0,0.32,0),bark)
-    for layer in range(3):
-        var radius: float = 0.45-float(layer)*0.10
-        var low: float = -0.32+float(layer)*0.29
-        var tip: Vector3 = Vector3(0,0.63+float(layer)*0.25,0)
-        for seg in range(segments):
-            var angle_a: float = TAU*float(seg)/float(segments)
-            var angle_b: float = TAU*float(seg+1)/float(segments)
-            var a := Vector3(cos(angle_a)*radius,low,sin(angle_a)*radius)
-            var b := Vector3(cos(angle_b)*radius,low,sin(angle_b)*radius)
-            var top_tint: Color = (
-                Biomes.HARDPACK if biome==Biomes.WINTER and layer>=1 else
-                foliage.lightened(0.08+0.045*float(layer)))
-            var side: Color = foliage.darkened(0.065*float(seg%3))
-            _tri_tinted(tree_mesh,a,b,tip,side,foliage.lightened(0.055),
-                top_tint)
-            if high_quality:
-                _tri(tree_mesh,b,a,Vector3(0,low-0.025,0),foliage.darkened(0.19))
+    if biome in [Biomes.COASTAL,Biomes.DESERT,Biomes.URBAN]:
+        _append_urban_tree(tree_mesh,foliage)
+    else:
+        # Same positions, silhouette and one instanced draw. Higher quality
+        # adds closed rounded trunk/branches instead of three open cones.
+        if high_quality:
+            var bark := Color("#625344") if biome!=Biomes.DESERT else Color("#8b7551")
+            for seg in range(8):
+                var aa: float = TAU*float(seg)/8.0
+                var bb: float = TAU*float(seg+1)/8.0
+                var a := Vector3(cos(aa)*0.075,-0.42,sin(aa)*0.075)
+                var b := Vector3(cos(bb)*0.075,-0.42,sin(bb)*0.075)
+                var c := Vector3(cos(bb)*0.045,0.32,sin(bb)*0.045)
+                var d := Vector3(cos(aa)*0.045,0.32,sin(aa)*0.045)
+                _panel(tree_mesh,a,b,c,d,bark.darkened(float(seg%3)*0.06))
+                _tri(tree_mesh,b,a,Vector3(0,-0.42,0),bark)
+                _tri(tree_mesh,d,c,Vector3(0,0.32,0),bark)
+        for layer in range(3):
+            var radius: float = 0.45-float(layer)*0.10
+            var low: float = -0.32+float(layer)*0.29
+            var tip: Vector3 = Vector3(0,0.63+float(layer)*0.25,0)
+            for seg in range(segments):
+                var angle_a: float = TAU*float(seg)/float(segments)
+                var angle_b: float = TAU*float(seg+1)/float(segments)
+                var a := Vector3(cos(angle_a)*radius,low,sin(angle_a)*radius)
+                var b := Vector3(cos(angle_b)*radius,low,sin(angle_b)*radius)
+                var top_tint: Color = (
+                    Biomes.HARDPACK if biome==Biomes.WINTER and layer>=1 else
+                    foliage.lightened(0.08+0.045*float(layer)))
+                var side: Color = foliage.darkened(0.065*float(seg%3))
+                _tri_tinted(tree_mesh,a,b,tip,side,foliage.lightened(0.055),
+                    top_tint)
+                if high_quality:
+                    _tri(tree_mesh,b,a,Vector3(0,low-0.025,0),foliage.darkened(0.19))
     tree_mesh.generate_normals()
     var mesh: ArrayMesh = tree_mesh.commit()
     var mat := StandardMaterial3D.new()
@@ -1582,9 +1645,35 @@ static func _make_cone_trees(parent: Node3D,cells: Dictionary,
         parent.add_child(snow_draw)
     return positions.size()
 
-# Two high points and six lateral faces, all painted in this actual rock
-# mesh. This explicitly replaces the small generic cones that made the
-# battlefield mountains appear separate from the V18b/V19 environments.
+static func _ridge_angle(cells: Dictionary,cell: Vector2i) -> float:
+    var east_west := 0
+    var north_south := 0
+    for direction in [Vector2i(-1,0),Vector2i(1,0),Vector2i(0,-1),Vector2i(0,1)]:
+        var neighbour: Dictionary = cells.get(cell+direction,{})
+        if not bool(neighbour.get("details",false)) or str(neighbour.get("kind","unknown"))!="mountain":
+            continue
+        if direction.x!=0:
+            east_west += 1
+        else:
+            north_south += 1
+    var jitter: float = float(posmod(cell.x*31+cell.y*17,13))/13.0
+    if east_west>north_south:
+        return (jitter-0.5)*0.24
+    if north_south>east_west:
+        return PI*0.5+(jitter-0.5)*0.24
+    return jitter*TAU
+
+# Split facets around a slightly recessed center to create real rock planes
+# without changing any shared edge or opening a seam between triangles.
+static func _ridge_face(tool: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,
+        ca: Color,cb: Color,cc: Color) -> void:
+    var mid: Vector3 = (a+b+c)/3.0
+    mid.y -= 0.035
+    var tint: Color = ((ca+cb+cc)/3.0).darkened(0.08)
+    _tri_tinted(tool,a,b,mid,ca,cb,tint)
+    _tri_tinted(tool,b,c,mid,cb,cc,tint)
+    _tri_tinted(tool,c,a,mid,cc,ca,tint)
+
 static func _make_mountain_ridges(parent: Node3D,cells: Dictionary,
         biome: String) -> int:
     var transforms: Array[Transform3D] = []
@@ -1594,8 +1683,7 @@ static func _make_mountain_ridges(parent: Node3D,cells: Dictionary,
             continue
         var base: Vector3 = world_at(cell)
         base.y = height_at(cells,cell)+0.33
-        var angle: float = float(posmod(
-            cell.x*31+cell.y*17,13))/13.0*TAU
+        var angle: float = _ridge_angle(cells,cell)
         var shape := Basis(Vector3.UP,angle).scaled(
             Vector3(0.95,0.9+float(posmod(cell.x*11+cell.y,4))*0.07,0.95))
         transforms.append(Transform3D(shape,base))
@@ -1606,9 +1694,9 @@ static func _make_mountain_ridges(parent: Node3D,cells: Dictionary,
     var light: Color = rock.lightened(0.12)
     var crest: Color = (
         Biomes.SNOW if biome==Biomes.WINTER else
+        Color("#b4b8b6") if biome==Biomes.URBAN else
+        Color("#e1ab79") if biome==Biomes.DESERT else
         Color("#c2ac89") if biome==Biomes.CANYON else
-        Color("#dfc397") if biome==Biomes.DESERT else
-        Color("#a6aaac") if biome==Biomes.URBAN else
         Color("#80a69b") if biome==Biomes.COASTAL else Color("#96a9a0"))
     var nw := Vector3(-0.84,-0.37,-0.80)
     var ne := Vector3(0.76,-0.40,-0.86)
@@ -1616,19 +1704,37 @@ static func _make_mountain_ridges(parent: Node3D,cells: Dictionary,
     var sw := Vector3(-0.81,-0.35,0.81)
     var peak_a := Vector3(-0.33,1.08,-0.18)
     var peak_b := Vector3(0.35,0.83,0.19)
+    match biome:
+        Biomes.DESERT:
+            peak_a = Vector3(-0.34,0.91,-0.24)
+            peak_b = Vector3(0.34,0.89,0.20)
+        Biomes.CANYON:
+            peak_a = Vector3(-0.37,1.02,-0.27)
+            peak_b = Vector3(0.38,1.00,0.21)
+        Biomes.WINTER:
+            peak_a = Vector3(-0.31,1.20,-0.18)
+            peak_b = Vector3(0.35,0.92,0.19)
+        Biomes.URBAN:
+            peak_a.y = 0.72
+            peak_b.y = 0.62
+        Biomes.COASTAL:
+            peak_a = Vector3(-0.47,0.98,-0.18)
+            peak_b = Vector3(0.29,0.70,0.21)
     var mesh_tool := SurfaceTool.new()
     mesh_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-    _tri_tinted(mesh_tool,nw,ne,peak_a,shadow,rock,crest)
-    _tri_tinted(mesh_tool,ne,peak_b,peak_a,rock,light,crest)
-    _tri_tinted(mesh_tool,ne,se,peak_b,light,rock,light)
-    _tri_tinted(mesh_tool,se,sw,peak_b,shadow,rock,crest)
-    _tri_tinted(mesh_tool,sw,peak_a,peak_b,shadow,crest,light)
-    _tri_tinted(mesh_tool,sw,nw,peak_a,rock,shadow,crest)
+    _ridge_face(mesh_tool,nw,ne,peak_a,shadow,rock,crest)
+    _ridge_face(mesh_tool,ne,peak_b,peak_a,rock,light,crest)
+    _ridge_face(mesh_tool,ne,se,peak_b,light,rock,light)
+    _ridge_face(mesh_tool,se,sw,peak_b,shadow,rock,crest)
+    _ridge_face(mesh_tool,sw,peak_a,peak_b,shadow,crest,light)
+    _ridge_face(mesh_tool,sw,nw,peak_a,rock,shadow,crest)
+    # Close the underside and add a center seam for close orbit inspection.
+    _tri(mesh_tool,nw,sw,ne,shadow)
+    _tri(mesh_tool,ne,sw,se,shadow)
     mesh_tool.generate_normals()
     var peaks: ArrayMesh = mesh_tool.commit()
     var material := StandardMaterial3D.new()
-    material.vertex_color_use_as_albedo = true
-    material.albedo_color = Color.WHITE
+    SurfaceFinish.apply(material,"rock")
     material.roughness = 0.97
     material.cull_mode = BaseMaterial3D.CULL_DISABLED
     peaks.surface_set_material(0,material)
