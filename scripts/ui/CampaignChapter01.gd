@@ -8,7 +8,8 @@ const Mission = preload("res://scripts/core/CampaignMission.gd")
 const Store = preload("res://scripts/core/CampaignStore.gd")
 const Access = preload("res://scripts/core/CampaignAccess.gd")
 const MinimapScript = preload("res://scripts/ui/BattleMinimap.gd")
-const NativeBoard = preload("res://scripts/ui/CampaignNativeBoard3D.gd")
+const NativeBoard = preload("res://scripts/ui/CampaignNativeBoard3D.gd")
+const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 var native_board: Control
 var use_native_3d := OS.has_feature("mobile")
 
@@ -149,6 +150,7 @@ func _ready() -> void:
     panel.add_child(notice_label)
     restart_dialog = ConfirmationDialog.new()
     restart_dialog.title = "Reiniciar capítulo 01"
+    Chrome.style_confirmation(restart_dialog,"Reiniciar capítulo","Cancelar","danger")
     restart_dialog.dialog_text = "Se reemplazará únicamente el guardado del capítulo 01. Las partidas libres no se tocarán."
     restart_dialog.confirmed.connect(_start_fresh)
     add_child(restart_dialog)

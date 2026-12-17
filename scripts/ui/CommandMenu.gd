@@ -168,8 +168,7 @@ func _ready() -> void:
     command_confirm_exit.dialog_text = (
         "¿Abandonar la batalla actual? El progreso no guardado puede perderse. "
         + "La partida únicamente se conservará si ya fue guardada.")
-    command_confirm_exit.ok_button_text = "SALIR AL MENÚ"
-    command_confirm_exit.cancel_button_text = "CANCELAR"
+    Chrome.style_confirmation(command_confirm_exit,"Salir al menú","Cancelar","danger")
     command_confirm_exit.dialog_hide_on_ok=false
     command_confirm_exit.confirmed.connect(_confirm_exit)
     command_confirm_exit.canceled.connect(_discard_exit_quote)
@@ -177,8 +176,7 @@ func _ready() -> void:
     add_child(command_confirm_exit)
     production_confirm_dialog = ConfirmationDialog.new()
     production_confirm_dialog.title = "Confirmar producción"
-    production_confirm_dialog.ok_button_text = "PRODUCIR UNIDAD"
-    production_confirm_dialog.cancel_button_text = "CANCELAR"
+    Chrome.style_confirmation(production_confirm_dialog,"Producir unidad","Cancelar")
     # Godot AcceptDialog normally hides before emitting confirmed. Keep
     # it visible until our single-use handler consumes the live quote.
     production_confirm_dialog.dialog_hide_on_ok=false

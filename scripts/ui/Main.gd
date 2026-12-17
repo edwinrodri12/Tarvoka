@@ -1025,8 +1025,8 @@ func _ready() -> void:
     new_game_dialog = ConfirmationDialog.new()
     new_game_dialog.title = "Comenzar nueva partida"
     new_game_dialog.dialog_text = "Se reemplazará el autoguardado. Tu partida manual se conservará. ¿Continuar?"
-    new_game_dialog.ok_button_text = "Confirmar"
-    new_game_dialog.cancel_button_text = "Cancelar"
+    # U2: the action names its consequence (the autosave is replaced).
+    GameUiTheme.style_confirmation(new_game_dialog,"Reemplazar autoguardado","Cancelar","danger")
     new_game_dialog.confirmed.connect(_confirm_new_game)
     new_game_dialog.canceled.connect(func():
         _pending_visual_factions.clear()
