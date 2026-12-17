@@ -82,6 +82,13 @@ func _run()->void:
         if round_index==0:
             # Hold a real view gesture while its work is pending, using
             # the same fields consumed by the production input handler.
+            # A resize legitimately cancels any held gesture; let the first
+            # layout of the laid-out view settle before holding one.
+            var settle: int=0
+            while view._last_input_extent!=view.holder.size and settle<30:
+                await process_frame
+                settle+=1
+            check(view._last_input_extent==view.holder.size,"view layout settled before gesture")
             view.preview.render_target_update_mode=SubViewport.UPDATE_DISABLED
             view._mouse_down=true
             var frozen: Dictionary=view.engineer_index_receipt()
