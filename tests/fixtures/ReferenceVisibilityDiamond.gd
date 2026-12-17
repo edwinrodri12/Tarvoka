@@ -38,6 +38,22 @@ static func visible_cells(state: Dictionary, faction: int) -> Dictionary:
                 # A tile already visible from another friendly observer needs no second ray.
                 if not visible.has(cell) and absi(cell.x - center.x) + absi(cell.y - center.y) <= radius and _clear_los(terrain, center, cell):
                     visible[cell] = true
+    # F2 (#1857) rule change: owned economy sites see a provisional radius,
+    # after units and in site order. Naive square scan kept on purpose.
+    var site_radius: int = 1
+    var economy = state.get("economy", null)
+    if economy is Dictionary and economy.get("sites") is Array:
+        for site in economy["sites"]:
+            if not site is Dictionary or not site.get("pos") is Vector2i or not site.get("owner") is int or not site.get("kind") is String:
+                continue
+            var site_center: Vector2i = site["pos"]
+            if site["owner"] != faction or not Rules.inside(site_center, terrain):
+                continue
+            for y in range(maxi(0, site_center.y - site_radius), mini(dimensions.y - 1, site_center.y + site_radius) + 1):
+                for x in range(maxi(0, site_center.x - site_radius), mini(dimensions.x - 1, site_center.x + site_radius) + 1):
+                    var cell := Vector2i(x, y)
+                    if not visible.has(cell) and absi(cell.x - site_center.x) + absi(cell.y - site_center.y) <= site_radius and _clear_los(terrain, site_center, cell):
+                        visible[cell] = true
     return visible
 
 # Godot-grid Bresenham: a mountain on an intermediate tile blocks sight.

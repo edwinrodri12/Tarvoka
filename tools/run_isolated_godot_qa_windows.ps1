@@ -12,6 +12,12 @@ param(
 )
 if (-not $Project) { $Project = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path) }
 $failed = 0
+# Provenance for tests that check TARVOKA_QA_SOURCE (40-char commit), like the
+# Linux runners do. Uses the project's own HEAD; left as-is if already set.
+$source = $env:TARVOKA_QA_SOURCE
+if (-not $source) {
+    try { $source = (& git -C $Project rev-parse HEAD 2>$null | Out-String).Trim() } catch { $source = "" }
+}
 foreach ($test in $Tests) {
     $profile = Join-Path ([IO.Path]::GetTempPath()) ("tarvoka-qa-" + [guid]::NewGuid().ToString("N"))
     $data = Join-Path $profile "data"
@@ -26,6 +32,7 @@ foreach ($test in $Tests) {
     $psi.EnvironmentVariables["TARVOKA_QA_PROFILE"] = $fwdProfile
     $psi.EnvironmentVariables["XDG_DATA_HOME"] = "$fwdProfile/data"
     $psi.EnvironmentVariables["APPDATA"] = $data
+    if ($source) { $psi.EnvironmentVariables["TARVOKA_QA_SOURCE"] = $source }
     $proc = [System.Diagnostics.Process]::Start($psi)
     $outTask = $proc.StandardOutput.ReadToEndAsync()
     $errTask = $proc.StandardError.ReadToEndAsync()

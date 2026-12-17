@@ -1303,6 +1303,8 @@ static func overview_size(dims: Vector2i, extent: Vector2) -> float:
 
 func clear_camera_bookmark() -> void:
     _camera_bookmark.clear()
+    # A replaced battle session starts from deployment headings again.
+    _public_motion.clear_headings()
 
 func _refresh_camera() -> void:
     if camera == null:
@@ -1464,6 +1466,8 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     city_perf_probe.attach_battle(_scene)
     _cells = model.get_meta("public_cells")
     _dims = model.get_meta("board_size")
+    # R2: keep each unit's last presented heading across the rebuild.
+    _public_motion.apply_headings(_scene,_dims,_viewing_side)
     var atmosphere: Environment
     var sunlight: DirectionalLight3D
     for child in preview.get_children():

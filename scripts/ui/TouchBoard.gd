@@ -112,6 +112,8 @@ var iso_zoom := 1.0
 var iso_pan := Vector2.ZERO
 var motion_effects: Array[Dictionary] = []
 var unit_headings: Dictionary = {}
+# Largest presentation step per frame (20 FPS floor for effect timing).
+const MAX_EFFECT_STEP := 0.05
 var art_phase := 0.0
 var _ambient_accum := 0.0
 # Presentation-only transition: no influence on weather rules or saves.
@@ -786,16 +788,19 @@ func _process(delta: float) -> void:
             _ambient_accum = fmod(_ambient_accum,cadence)
             ambient_redraw_count += 1
             needs_redraw = true
+    # R2: presentation clock only. A long frame (scene rebuild, GC, thermal
+    # stall) must not swallow a route or shot before the player sees it.
+    var fx_dt: float = minf(dt, MAX_EFFECT_STEP)
     if not combat_effects.is_empty():
         for effect in combat_effects:
-            effect["elapsed"] = float(effect["elapsed"]) + dt
+            effect["elapsed"] = float(effect["elapsed"]) + fx_dt
         for i in range(combat_effects.size()-1,-1,-1):
             if float(combat_effects[i]["elapsed"]) >= COMBAT_EFFECT_SECONDS:
                 combat_effects.remove_at(i)
         needs_redraw = true
     if not motion_effects.is_empty():
         for effect in motion_effects:
-            effect["elapsed"] = float(effect["elapsed"]) + dt
+            effect["elapsed"] = float(effect["elapsed"]) + fx_dt
         for i in range(motion_effects.size()-1,-1,-1):
             if float(motion_effects[i]["elapsed"]) >= float(motion_effects[i].get("duration",0.32)):
                 motion_effects.remove_at(i)
