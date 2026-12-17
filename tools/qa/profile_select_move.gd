@@ -44,7 +44,12 @@ func _args() -> Dictionary:
 
 func _run() -> void:
 	var args := _args()
-	print("engine=", Engine.get_version_info()["string"], " renderer=", RenderingServer.get_current_rendering_method(), " os=", OS.get_name())
+	# get_current_rendering_method() only exists from Godot 4.4; the project
+	# targets 4.3, where a static call would be a parse error at import.
+	var renderer: String = str(ProjectSettings.get_setting("rendering/renderer/rendering_method", "?"))
+	if RenderingServer.has_method("get_current_rendering_method"):
+		renderer = str(RenderingServer.call("get_current_rendering_method"))
+	print("engine=", Engine.get_version_info()["string"], " renderer=", renderer, " os=", OS.get_name())
 	for size in args["sizes"]:
 		await _profile(size, int(args["repeat"]))
 	print("DONE profile_select_move")
