@@ -76,6 +76,34 @@ func _run() -> void:
 		check(menu.production_purchase_buttons[a].disabled == not bool(expected.get("available",false)), "A availability follows credits (%d)" % amount)
 		check(board.state == before, "refresh does not mutate state (%d credits)" % amount)
 
+	# 1b) A live credit change during play (the per-frame refresh path, not
+	# an explicit reopen) keeps the reading position of the production list
+	# and of the A/B comparison, and still keeps the picks.
+	root.size = Vector2i(960,540)
+	menu.open_for(board,"Produccion")
+	await process_frame
+	await process_frame
+	var offsets: Dictionary = {}
+	for key in ["list","comparison"]:
+		var scroll: ScrollContainer = menu.production_list_scroll if key == "list" else menu.production_compare_scroll
+		var bar: VScrollBar = scroll.get_v_scroll_bar()
+		var offset: int = mini(90,int(bar.max_value-bar.page))
+		if offset > 0:
+			scroll.scroll_vertical = offset
+			offsets[key] = offset
+	check(offsets.has("comparison"), "A/B comparison scrolls at 960x540")
+	for amount in [0, Economy.MAX_CREDITS, original_credits]:
+		board.state["economy"]["credits"][side] = amount
+		var live_before: Dictionary = board.state.duplicate(true)
+		main._process(0.0)
+		for i in range(3):
+			await process_frame
+		check(menu.selected_catalog_role == a and menu.comparison_catalog_role == b, "picks kept on live credit change (%d)" % amount)
+		for key in offsets:
+			var scroll: ScrollContainer = menu.production_list_scroll if key == "list" else menu.production_compare_scroll
+			check(scroll.scroll_vertical == offsets[key], "%s scroll kept on live credit change (%d): %d" % [key, amount, scroll.scroll_vertical])
+		check(board.state == live_before, "live refresh does not mutate state (%d)" % amount)
+
 	# 2) Turn change at the same factory (economy turn advances; the side
 	# to move is restored so the same player browses again).
 	for step in range(2):
