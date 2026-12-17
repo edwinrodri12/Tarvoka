@@ -1339,6 +1339,80 @@ static func _shore_color(biome: String) -> Color:
         return Color("#7fa896")
     return Color("#c4b18d")
 
+# R1 (#1857): a confirmed move rebuilds the 3D scene, but most 8x8 sectors
+# keep exactly the same public tiles. A sector mesh is a pure function of
+# its tiles, the one-tile ring read by vertex heights and corner tints, the
+# biome and the quality flag, so an identical sector is instantiated from a
+# packed copy instead of regenerating its SurfaceTool geometry. Any change
+# in fog, terrain or biome changes the key; equality is checked on the full
+# key data, not only its hash. Sector meshes and materials are never edited
+# after construction (weather uses its own overlay).
+const CHUNK_CACHE_LIMIT := 96
+static var _chunk_cache: Dictionary = {}
+static var chunk_cache_hits: int = 0
+static var chunk_cache_misses: int = 0
+
+static func clear_chunk_cache() -> void:
+    _chunk_cache.clear()
+    chunk_cache_hits = 0
+    chunk_cache_misses = 0
+
+static func _chunk_key_data(data: Dictionary, cells: Dictionary,
+        biome: String, high_quality: bool) -> Array:
+    var origin: Vector2i = data["origin"]
+    var ring: Array = []
+    for y in range(origin.y-1, origin.y+Adapter.CHUNK_SIDE+1):
+        for x in range(origin.x-1, origin.x+Adapter.CHUNK_SIDE+1):
+            ring.append(cells.get(Vector2i(x,y), null))
+    return [biome, high_quality, origin, data.get("tile_count",0), data["cells"].size(), ring]
+
+static func _chunk_corners(data: Dictionary) -> Array[Vector2i]:
+    var corners: Array[Vector2i] = []
+    for tile in data["cells"]:
+        var kind: String = str(tile["kind"])
+        if kind in ["unknown","water"] or not bool(tile.get("details",false)):
+            continue
+        var cell: Vector2i = tile["cell"]
+        corners.append_array([cell,cell+Vector2i(1,0),cell+Vector2i(1,1),cell+Vector2i(0,1)])
+    return corners
+
+static func _build_chunk_cached(parent: Node3D, data: Dictionary,
+        cells: Dictionary, corner_cache: Dictionary,
+        biome: String = Biomes.TEMPERATE, high_quality: bool = false) -> Dictionary:
+    var key_data: Array = _chunk_key_data(data,cells,biome,high_quality)
+    var key: int = hash(key_data)
+    var entry: Dictionary = _chunk_cache.get(key,{})
+    if not entry.is_empty() and entry["data"] == key_data:
+        var node: Node = (entry["packed"] as PackedScene).instantiate()
+        if node != null:
+            for child in node.get_children():
+                child.owner = null
+            parent.add_child(node)
+            # Keep the public palette-sample counter identical.
+            var sampled: Dictionary = entry["corners"]
+            for corner in sampled:
+                if not corner_cache.has(corner):
+                    corner_cache[corner] = sampled[corner]
+            chunk_cache_hits += 1
+            return (entry["stats"] as Dictionary).duplicate()
+    chunk_cache_misses += 1
+    var stats: Dictionary = _build_chunk(parent,data,cells,corner_cache,biome,high_quality)
+    var built: Node = parent.get_child(parent.get_child_count()-1)
+    if _chunk_cache.size() >= CHUNK_CACHE_LIMIT:
+        _chunk_cache.clear()
+    var sampled: Dictionary = {}
+    for corner in _chunk_corners(data):
+        if corner_cache.has(corner):
+            sampled[corner] = corner_cache[corner]
+    for child in built.get_children():
+        child.owner = built
+    var packed := PackedScene.new()
+    if packed.pack(built) == OK:
+        _chunk_cache[key] = {"data":key_data,"packed":packed,"stats":stats.duplicate(),"corners":sampled}
+    for child in built.get_children():
+        child.owner = null
+    return stats
+
 static func _build_chunk(parent: Node3D, data: Dictionary,
         cells: Dictionary,corner_cache: Dictionary,
         biome: String = Biomes.TEMPERATE, high_quality: bool = false) -> Dictionary:
@@ -2800,7 +2874,7 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
     timings["collect"] = Time.get_ticks_usec()-phase_start
     phase_start = Time.get_ticks_usec()
     for chunk in chunks:
-        var stats: Dictionary = _build_chunk(scene,chunk,cells,corner_cache,biome,high_quality)
+        var stats: Dictionary = _build_chunk_cached(scene,chunk,cells,corner_cache,biome,high_quality)
         for key in counters:
             counters[key] = int(counters[key])+int(stats[key])
     timings["chunks"] = Time.get_ticks_usec()-phase_start
