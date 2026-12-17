@@ -1,0 +1,131 @@
+# TARVOKA · Segunda ronda Android
+
+**Inicio para Claude Code** · [Instrucciones](../CLAUDE.md) · [Orden #1857](https://github.com/edwinrodri12/Tarvoka/issues/1857) · [APK de referencia](https://github.com/edwinrodri12/Tarvoka/releases/tag/qa-fa9af2d) · [Historial técnico](REVISION_1857.md) · [Matriz](REVISION_TARVOKA_43.tsv) · [41 pruebas previas](REVISION_PRUEBAS_1857.tsv)
+
+[Prompt para copiar en Claude Code](PROMPT_CLAUDE.md)
+
+## Punto de partida
+
+La APK pública de QA se construyó desde `fa9af2d`. La rama de integración llegó a `f29bddb` con los validadores, el visor y documentación. Al revisar, main seguía en `b24c4c4`. Comprobar de nuevo antes de trabajar. El informe de Edwin corresponde a esta ronda, sin confirmación del hash instalado, teléfono, perfil gráfico ni FPS exactos. No descartar sus observaciones por resultados en escritorio.
+
+Hay documentación en GitHub, pero los binarios del visor, capturas, registros locales y dependencias generadas no están todos versionados. No depender de rutas de otra máquina. El [registro de QA](REVISION_CONTINUA_43.md) describe la entrega anterior. No usar su APK como última referencia. La publicación de QA no certifica Google Play ni el juego completo.
+
+## Orden de ejecución y reparto
+
+| ID | Prioridad y estado inicial | Resultado exigido |
+|---|---|---|
+| F1 | P0 · reproducido | Mover fuera de visión con las mismas reglas físicas |
+| F2 | P0 · ausencia comprobada, regla solicitada | Visión de edificios propios sin filtraciones |
+| R1 | P0 · reportado en Android | Selección fluida y movimiento sin congelación |
+| R2 | P0 · reportado en Android | Recorrido visible y orientación coherente |
+| U1 | P0 · reportado en Android | Comprar e inspeccionar con información táctica inequívoca |
+| U2 | P0 · reportado en Android | Menús y confirmaciones legibles y seguros |
+| A1 | P0 · reproducido en atlas | Diferenciar roles en todas las superficies |
+| A2 | P1 · posible regresión | Recuperar el acabado de biomas con evidencia visual |
+| D1 | P1 · propuesta de Edwin | Evaluar unificación aérea sin romper partidas |
+| C1 | P1 · abierto | Integración, campaña, IA, comunidad y distribución |
+
+**Mayor rendimiento esperado de Claude** en trazado de reglas compartidas, pruebas de regresión, revisión de dependencias y refactorización de UI por componentes. Dejar la medición física al entorno Android y la aprobación estética a revisión visual con referencias. No asumir que una suscripción concede acceso a GitHub, shell, CI o dispositivos. Si se divide el trabajo, F1/F2 comparten motor, R1/R2 comparten presentación y U1/U2 comparten interfaz. Evitar ramas simultáneas sobre los mismos archivos.
+
+## F1 · Niebla y movilidad
+
+Edwin confirma que la niebla no debe recortar la movilidad. Se reprodujo en Godot 4.3 sobre tablero llano 10×8 con A07 en (1,3), alcance de movimiento 8, visión 5, destino vacío (7,3), rival lejano. Sin niebla funcionan resaltado, orden 3D y motor. Con niebla los tres rechazan el destino. El prototipo imponía ese límite deliberadamente para evitar revelar ocupación.
+
+```sh
+godot --headless --script tools/qa/probe_fog_orders.gd
+godot --headless --script tools/qa/probe_fog_orders.gd -- --require-fixed
+```
+
+Las suites previas test_visibility y test_domain_mobility_matrix pasaron en perfiles aislados al preparar el relevo. No cubren el criterio nuevo. Antes de corregir, el segundo comando devuelve 1 y dos casos abiertos. El primero es diagnóstico. Exigir código 0, marcador PASS y ausencia de errores después de F1 y F2. Añadir pruebas formales independientes.
+
+- Revisar `scripts/core/BattleSession.gd::move`, `TacticalHints.gd::_unit_hints`, `MoveActions.gd::movement_field`, `Rules.gd::reachable` y `scripts/ui/Battle3DOrders.gd::legal_intent`. Comprobar también TouchBoard, IA, alcance combinado, servidor y órdenes pendientes. Hay filtros independientes en motor, ayudas y 3D.
+- Separar los destinos potenciales basados en información pública de la resolución con estado real. No basta borrar tres filtros. No consultar el mapa privado para dibujar costes, rutas o diferencias que delaten terreno, enemigos o minas desconocidos. Marcar rutas inciertas y respetar los costes reales al resolver. Mantener ataques y contraataques sujetos a visibilidad.
+- En mapas equivalentes sin contacto, exigir mismo destino, gasto, combustible y posición final con niebla activada o no. Probar tierra, aire sobre superficie ocupada, mar, carreteras, nieve, montañas, niebla explorada y desconocida, trayectos con giros, guardado y recarga.
+- Con ocupante oculto probar dos estados indistinguibles para el jugador. Previsualización idéntica, sin mostrar identidad ni permitir sondeos gratuitos repetitivos. Nunca atravesar ni apilar ocupantes incompatibles. Si no existe regla de contacto aprobada, aislar esa decisión y documentar alternativas y efectos en coste y turno antes de cambiarla. Resolver una vez y animar solo el resultado autorizado.
+- Revisar expectativas antiguas en `test_visibility`, `test_fog_ui`, `test_fog_ai`, `test_domain_mobility_matrix`, `test_fog_self_play` y `test_battle_public_motion`. Sustituir solo la expectativa de alcance visual que cambió. Conservar ocultación, integridad y autoridad.
+
+## F2 · Visión propia
+
+El mismo diagnóstico detecta que la ciudad aliada en (2,1) y el vecino (3,1) quedan ocultos sin tropas próximas. `scripts/core/Visibility.gd::visible_cells` suma unidades y campamentos de reconocimiento. El retorno temprano sin campamentos también afecta a cualquier código añadido detrás.
+
+- Incorporar sitios válidos de `economy.sites` al cálculo compartido. El propietario obtiene visión local incluso sin guarnición. Probar radio Manhattan 1 como hipótesis configurable, incluido el centro. Radio final y posibles diferencias entre tipos pendientes de balance. Mantener la línea de visión y la función especial de reconocimiento. No equiparar automáticamente relés y campamentos a edificios económicos.
+- Recalcular al capturar, perder, cargar o cambiar de jugador. Quitar visión concedida por el dueño anterior, conservar memoria explorada y otras fuentes superpuestas. No revelar propiedad actual, daño, producción ni unidades a quien perdió visión. Comprobar ambos lados, neutral, bordes, sitios inválidos, niebla desactivada, radar, 2D, 3D, IA y filtrado de red. Probar F1 sin edificios para que F2 no enmascare el defecto.
+
+## R1 y R2 · Rendimiento y orientación
+
+Edwin observa caída fuerte de FPS al seleccionar, bloqueo de hasta un segundo al mover, desaparición del recorrido y unidades apuntando siempre igual. No hay medición física que identifique la causa.
+
+1. Registrar desde el toque hasta el primer cuadro presentado, confirmación, inicio y fin de animación. Medir p50, p95, máximo, cuadros por recorrido, creaciones de mallas, llamadas a Terrain.build y memoria. Comparar primer toque y 30 selecciones repetidas, 10×8 y 40×30, perfiles ahorro, normal y alto, mismo mapa y cámara. Conservar modelo de dispositivo, motor, resolución y semilla. Objetivos de trabajo propuestos a 30 FPS, p95 de cuadro ≤33,3 ms y sin bloqueo ≥100 ms al seleccionar o mover con escena caliente. Documentar desviaciones.
+2. Perfilar `Main.gd`, `Battle3DMapView.gd::sync_live_battle`, `_refresh_from_board`, `open_from_state`, `BattleTerrain3D.gd`, cálculo de ayudas y construcción de ficha. Existe una ruta que libera y reconstruye la escena. Medir cuándo se usa. Una selección sin cambio de mundo debe actualizar indicadores y ficha sin reconstruir terreno o todas las unidades. Invalidar por cambios reales, incluidos visibilidad y perspectiva.
+3. Revisar `TouchBoard.gd::_process`, `motion_effects`, `unit_headings`, `BattleRouteMotion.gd`, `BattlePublicMotion3D.gd` e `IsoRenderer.gd`. Comprobar si el tiempo de reconstrucción consume el efecto antes de presentarlo. Reproducir con un cuadro largo controlado. Mantener la lógica determinista separada del reloj visual y evitar acciones dobles.
+4. Verificar fotogramas reales de inicio, dos intermedios y llegada. Girar hacia cada segmento y objetivo según eje local, conservar el último rumbo al detenerse y al reconstruir escena. Definir orientación inicial por despliegue. No girar el mundo al rotar la cámara. Separar casco y torreta cuando proceda. Cubrir humano, IA, red, interrupciones, zoom, pausa, ataque inmediato, niebla y controladores navales y aéreos específicos. No sumar un segundo controlador.
+5. Reutilizar `test_3d_multiturn_hotseat`, `test_battle_camera_continuity`, `test_live_battle_four_biomes_v20`, `test_battle_public_motion`. Simular pasos manualmente no demuestra que el usuario viera la animación. Revisar #1856 antes de duplicar instrumentación.
+
+## U1 · Compra, comparación y ficha al tocar
+
+Una fuente de datos compartida para `CommandMenu`, `UnitComparisonView`, `UnitDossierData`, `UnitDossierView`, `UnitDetailPanel`, `ImmersiveBattleHud` y `ArsenalHomeScreen`. Separar perfil base, situación actual y datos públicos del enemigo. Consultar `ModernArsenal`, `UnitRoles`, `Domains.can_attack`, reglas de combate y economía. No inventar vulnerabilidades, transporte ni daño de área por el aspecto o por una nota histórica.
+
+- Primera vista sin desplazamiento en paisaje. Nombre, retrato inequívoco, función en una línea, coste y saldo al comprar o PV y acciones al inspeccionar. Mostrar movilidad y dominio propios, alcance mínimo y máximo, objetivos permitidos y restricciones. Mostrar «Sin armas» si corresponde. Usar texto e icono, sin depender solo del color.
+- Distinguir «se mueve por» de «puede atacar». Tierra, aire y mar son dominios. Infantería y blindados son subtipos terrestres. Distinguir permiso de atacar de eficacia según las reglas. Ejemplo comprobable del A07 en el catálogo moderno, coste base 1000, vuelo 8, visión 5, ataque 1–2 contra aire y tierra, no naval. A01 es reconocimiento sin armas. A02 es consumible contra tierra.
+- Segunda vista con fortalezas y debilidades justificadas, visión, combustible, munición, terreno, coste real y motivo de bloqueo. Diagrama de alcance con zona mínima, área de impacto si existe y movimiento diferenciados. Un ataque a distancia no implica daño en área. Comparación A/B conservando selección, posición de lista y disponibilidad al cambiar dinero o turno.
+- Validar 32 roles y ocho paletas frente al motor, con cero mutaciones al consultar. Confirmar compra solo una vez. Probar cambio rápido de unidad y enemigo oculto sin revelar reservas ni órdenes. Suites `test_army_production_landscape`, `test_domain_targeting`, `test_dossier_comparison`, `test_landscape_arsenal_ui`, `test_enemy_inspection_ui`.
+
+## U2 · Menús y ventanas emergentes
+
+Crear inventario de entradas, controles, estados, salidas y capturas antes/después. Empezar por confirmaciones de nueva partida, sobreescribir, cargar, reiniciar, abandonar, fin de turno y compra. Revisar `Main.gd`, `GameUiTheme.gd`, `MenuSafeLayout.gd` y todos los usos de ConfirmationDialog, AcceptDialog, Popup y modales personalizados. Ver #1848 y #1853.
+
+- Unificar fondo, bordes, tipografía, contraste, márgenes, foco, botón principal y cancelación. Expresar consecuencia y acción concreta, por ejemplo «Reemplazar autoguardado» y «Cancelar». No cambiar el estado al abrir o cancelar. Atrás cierra una sola capa y restaura foco. Bloquear toques a través del diálogo, doble aceptación y confirmaciones obsoletas.
+- Recorrer inicio, modos, facciones, mapas, editor, campaña, tutorial, Arsenal, HUD, compra, pausa, ajustes, guardados, resultados, comunidad, multijugador y créditos. Marcar funciones ausentes o inaccesibles expresamente. Comprobar áreas seguras, texto largo, gesto Atrás, reanudación, controles táctiles y scroll sin anidación conflictiva. Capturas en 960×540, 1280×720 y 20:9, con prueba de estrés de 640×300. Suites `test_mobile_safe_embedded_dialogs`, `test_home_touch_layout`, `test_landscape_arsenal_ui`.
+
+## A1 · Identidades repetidas
+
+Ejecutar `python3 tools/qa/probe_catalog_duplicates.py` con Pillow. En los PNG de fa9af2d hay seis pares con como máximo un píxel de 16 384 distinto por encima de 8/255 en cada paleta. Baluarte y tanque coinciden exactamente en las ocho. El análisis compara píxeles, no certifica la calidad ni detecta todos los parecidos.
+
+| Roles afectados | Hipótesis que verificar en batalla y compra |
+|---|---|
+| bulwark / tank | Familia tank |
+| artillery / spg / mlrs | Tres pares de la familia mlrs |
+| apc / ifv | Familia apc |
+| mobile_aa / sam | Familia mobile_aa |
+
+Auditar también scout, infantería, talleres de blindados y artillería. Seguir `BattleTerrain3D.tactical_art_role` → `ModelCatalog3D` → `tools/bake_model_catalog.gd` → `UnitArtIcon`. Comprobar roles lógicos, modelos, variantes, índice, región de atlas y caché por facción. Buscar primero modelos aprobados en ramas y visor. Si no existe arte propio, registrar la carencia. Exigir silueta y equipamiento reconocibles en tamaño de lista. Un cambio de color o unos píxeles no resuelven el defecto. Preservar claves de guardado, LOD y un único visor. Regenerar atlas, reimportar y probar `test_arsenal_model_catalog` y `tools/verify_catalog_apk.py` contra el APK final.
+
+## A2 · Biomas
+
+Edwin recuerda un acabado superior. Recuperar referencias aprobadas desde historial y [V21](WEATHER_BIOMES_V21.md). No asumir que una captura del estudio corresponde al perfil móvil. Comparar misma semilla, zoom, cámara, luz y clima en templado, invierno, cañón, costa, desierto y urbano. Cruzar vista previa, batalla 2D/3D, carga de partida y exportación. Revisar visual_biome, materiales importados, vegetación, sombras, relieve, nivel de detalle, ahorro y cambios de perfil. Examinar #1850, `test_weather_3d_v21` y `test_live_battle_four_biomes_v20`. Exigir comparativas visuales y coste por cuadro. No bajar calidad global para disimular R1.
+
+## D1 · Propuesta de simplificación aérea
+
+Edwin propone prescindir del centro de drones. Hoy A01–A03 usan `drone_center` y A04–A08 usan `airbase`. Comparar mantener dos productores frente a unificar las ocho unidades en la base aérea. Medir capacidad por turno, ingresos, coste de oportunidad, control territorial y equilibrio de ambos bandos en mapas con y sin aeródromo. Diseñar migración reversible para campañas, mapas TV1, editor, guardados, IA, tutorial, logística, red y versiones anteriores. Conservar temporalmente el identificador histórico. No retirar edificios ni modificar producción en la rama de integración hasta que Edwin confirme el cambio de regla.
+
+## C1 · Cierre integral pendiente
+
+- Revisar diferencias reales con la rama base antes de reutilizar PR. Priorizar #1854 y #1853 para integridad de guardados, #1856 para rendimiento, #1852, #1851, #1849 y #1847 para arte, #1850 para clima y #1848 para UX. Parte de #1851 y #1855 ya se integró selectivamente. Registrar SHA, archivos, solapamiento, prueba y resolución. No fusionar en bloque.
+- Probar campaña C01–C50 de principio a fin, reintento, narrativa, desbloqueos y desenlaces. Completar auditoría de combate, IA, poderes, transporte, suministros, victoria y balance en mapas grandes. Consultar #528, #534 y #519. Contrastar notas del catálogo con capacidades reales. Revisar tiempos y mezcla de audio en dispositivo.
+- Red y comunidad tienen pruebas de laboratorio previas. Faltan conexión pública real, reconexión, validación de órdenes, abandono, identidad, moderación y mapas. No presentar servicios sin despliegue como disponibles.
+- Android físico ARM64 con páginas de 4 y 16 KiB, calidad y ahorro, suspensión, térmicas, batería, memoria, guardados y actualización. Repetir CI de dossier y AAB completo con los validadores actuales. Verificar SDK exigido al publicar, permisos, firma permanente, icono, accesibilidad, idiomas, licencias, privacidad y distribución. El APK de QA usa firma desechable y no garantiza actualización sobre otra QA.
+
+## Ejecución y relevo
+
+```sh
+git fetch origin
+git status -sb
+git log -3 --oneline
+godot --version
+godot --headless --editor --import --quit
+godot --headless --script tools/qa/probe_fog_orders.gd
+python3 tools/qa/probe_catalog_duplicates.py
+python3 tools/run_isolated_godot_qa.py --godot godot tests/test_visibility.gd tests/test_domain_mobility_matrix.gd
+# Con pantalla OpenGL disponible
+python3 tools/run_isolated_godot_qa.py --godot godot --renderer gl_compatibility --timeout 390 tests/test_battle_public_motion.gd tests/test_3d_multiturn_hotseat.gd
+```
+
+Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte generadas antes de exportar. No dar por buena una ejecución con errores del motor aunque devuelva 0. Actualizar este registro sin borrar evidencia histórica.
+
+| ID | Estado | Evidencia | Siguiente paso |
+|---|---|---|---|
+| F1/F2 | Revisado con defectos | Godot 4.3, dos casos abiertos en probe_fog_orders | Separar proyección pública y resolución, añadir pruebas de ocupación oculta |
+| A1 | Revisado con defectos | 32 roles, 8 atlas, 6 pares casi idénticos | Localizar arte real y verificar catálogo frente a batalla |
+| R1/R2, U1/U2, A2 | Pendiente de validación | Informe de Edwin sobre Android | Capturar perfil de tiempos y pantallas actuales antes de modificar |
+| D1 | Pendiente de decisión | Propuesta de unificación | Medir impacto y definir compatibilidad |
+| C1 | En desarrollo | #1857 y registros previos | Auditar diferencias y cubrir criterios pendientes |

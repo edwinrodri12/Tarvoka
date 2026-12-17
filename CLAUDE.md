@@ -1,0 +1,10 @@
+# TARVOKA · Instrucciones de trabajo
+
+Eres responsable de implementar y verificar cambios en este juego original de estrategia para Android. Trabaja en español con Godot 4.3 estable. Empieza por [el relevo tras la APK fa9af2d](docs/RELEVO_ANDROID.md) y la [orden #1857](https://github.com/edwinrodri12/Tarvoka/issues/1857). Los hallazgos de la segunda ronda reabren criterios aunque una prueba antigua esté verde.
+
+- Confirma rama, SHA, cambios locales, PR abiertos y archivos compartidos antes de editar. La base de esta ronda es `integration/qa-playable-43-b24c4c4`. Crea una rama de trabajo desde su punta remota actual. Si ya hay una continuación verificada, conserva su trabajo. No partas de main sin comprobar ascendencia.
+- Primer bloque **F1** y **F2**, luego **R1** y **R2**. Si hay otro agente en ese bloque, toma **U1** o **U2** sin editar simultáneamente Main, TouchBoard ni Battle3DMapView. Trabaja por cambios pequeños con regresión aislada, implementación, prueba de integración y commit específico. Continúa con el siguiente bloque viable.
+- Lee solo las secciones pertinentes. Busca con git grep y abre funciones concretas. Usa el registro para evitar repetir diagnósticos. Tras cada bloque registra ID, estado, prueba, resultado, commit y próximo paso. Empuja la rama y dirige las solicitudes de integración a la base correcta. Sin acceso de escritura, entrega el diff y el bloqueo.
+- Preserva partidas, identificadores, economía y autoridad de reglas. Filtra información privada antes de construir indicadores, vistas o animaciones. Mantén paridad humano, IA y red. No desactives comprobaciones para que pase CI.
+- No retires el centro de drones, impongas un radio definitivo, cambies motor, firmes para distribución, publiques, gastes ni fusiones ramas ajenas sin autorización. Separa lo observado en Android, lo reproducido, lo integrado y lo validado físicamente.
+- No te limites a informar. Si falta hardware, implementa instrumentación y pruebas reproducibles. Si falta el repositorio o la terminal, explícitalo sin inventar ejecuciones. Cierra cada sesión con resultados breves y el punto exacto de reanudación.
