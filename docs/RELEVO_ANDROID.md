@@ -124,13 +124,14 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
 
 | ID | Estado | Evidencia | Siguiente paso |
 |---|---|---|---|
-| F1/F2 | Implementado en `claude/f1-f2-fog-mobility`, pendiente Godot 4.3 y Android | [F1_F2_NIEBLA.md](F1_F2_NIEBLA.md). Con Godot 4.8 en Windows: probe `--require-fixed` código 0 y `test_fog_mobility_f1_f2` 1164 comprobaciones | Aprobar `CONTACT_POLICY` y `SITE_VISION_RADIUS`, repetir con 4.3, animar la ruta interrumpida en R2 |
+| F1/F2 | Implementado en `claude/f1-f2-fog-mobility`, verificado con Godot 4.3 oficial, pendiente Android | [F1_F2_NIEBLA.md](F1_F2_NIEBLA.md). Probe `--require-fixed` código 0 y `test_fog_mobility_f1_f2` 1164 comprobaciones; banco P0-10 adaptado y aprobado en 4.3 (72 muestras, 6 resúmenes de estado exactos) | Aprobar `CONTACT_POLICY` y `SITE_VISION_RADIUS`, animar la ruta interrumpida en R2 |
 | A1 | Revisado con defectos | 32 roles, 8 atlas, 6 pares casi idénticos | Localizar arte real y verificar catálogo frente a batalla |
 | R1 | Mejorado en `claude/f1-f2-fog-mobility`, pendiente Godot 4.3 y Android | [R1_R2_RENDIMIENTO.md](R1_R2_RENDIMIENTO.md). Memo de alcances (selección p50 25,1→7,6 ms), plantillas de unidades (tanque/G13), caché de sectores de terreno y plantillas de instalaciones. 40x30: `Terrain.build` 81→18,7 ms, `_refresh_from_board` ~111→30,5 ms, confirmar movimiento 137→40 ms. Pruebas `test_r1_unit_model_template_cache`, `test_r1_terrain_chunk_cache` (175), `test_r1_site_template_cache` (191) | Medir en Android; actualizar unidades de forma incremental sin reconstruir; auditar ingeniero antes de cachearlo |
 | R2 | Implementado en la misma rama, pendiente validación visual en Android | Rumbo persistente por observador y reloj de efectos limitado a 50 ms. `test_r2_heading_and_effect_clock` (17) | Animar la ruta interrumpida de F1; verificar fotogramas reales de inicio, intermedios y llegada en dispositivo |
-| U1 | En desarrollo en claude/f1-f2-fog-mobility | `UnitTacticalProfile` usado por compra, comparador, ficha de ejército y ficha al tocar. `test_u1_tactical_profile` (5029) | Arsenal, HUD inmersivo, segunda vista y capturas en paisaje |
-| U2, A2 | Pendiente | Informe de Edwin sobre Android | Capturar pantallas actuales e inventario de diálogos antes de modificar |
-| D1 | Pendiente de decisión | Propuesta de unificación | Medir impacto y definir compatibilidad |
+| U1 | Casi completo en claude/f1-f2-fog-mobility | `UnitTacticalProfile` usado por compra, comparador, ficha de ejército, ficha al tocar, Arsenal, HUD inmersivo y ficha completa con segunda vista. `test_u1_tactical_profile` (5029), `test_u1_hud_compact_card` (621), `test_u1_comparison_retention` (23), `test_u1_second_view` (6826, Godot 4.3) | Capturas en paisaje y conservar la posición de la lista A/B |
+| U2 | Fase 1 hecha | Estilo único de confirmaciones, `test_u2_confirmation_dialogs` (55, Godot 4.3) | Fase 2: etiquetas en pantallas online y taller, Atrás de una capa con foco, capturas |
+| A2 | Pendiente | Informe de Edwin sobre Android | Comparativas visuales con misma semilla y cámara |
+| D1 | Pendiente de decisión | [D1_CENTRO_DRONES.md](D1_CENTRO_DRONES.md) recomienda conservar la regla actual | Decisión de Edwin |
 | C1 | En desarrollo | #1857 y registros previos | Auditar diferencias y cubrir criterios pendientes |
 
 ### Punto exacto de continuación (sesión Claude, 2026-12-17)
@@ -148,49 +149,27 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
   - f9f0265: U2, estilo único de confirmaciones ([U2_DIALOGOS.md](U2_DIALOGOS.md)).
   - 7901c59: análisis de D1 ([D1_CENTRO_DRONES.md](D1_CENTRO_DRONES.md)); sin cambio de reglas.
   - 236ef41: U1, tarjeta compacta de `ImmersiveBattleHud` (`compact_text`) y evidencia de que el comparador conserva A/B con créditos y turno (`test_u1_hud_compact_card`, 621 comprobaciones; `test_u1_comparison_retention`, 23).
-  - Commit siguiente: cuatro pruebas avanzan el tablero en fotogramas de 50 ms como máximo (reloj de R2). Así se corrige el fallo de CI 4.3 en `test_unit_art.gd:75`.
-- **CI 4.3 en 9f0079f, triaje parcial:**
-  - `Godot 4 headless rules`: se corrige con el commit anterior.
-  - `UI quick smoke`: solo falla `test_landscape_command_results.gd:267`, que ya fallaba en la base. La prueba exige aplicar el volumen nuevo aunque falle el guardado, pero `SfxMixerV1.set_level` y el aviso en pantalla conservan el volumen anterior. Es una contradicción entre trabajos de otros agentes y la decisión es de Edwin; no se ha cambiado.
-  - **Sin revisar:** P0-08, P0-07, ciudades V7, banco de IA P0-10, capítulo de historia jugable, campamentos tácticos, G05 Ingeniero V12.2, controlador del índice del Ingeniero, ciclo de vida Android y publicación del estudio de arte. Paso exacto: abrir `/actions/runs/<id>/job/<job>`, buscar el `details.CheckStep` cuyo icono sea `octicon-x-circle-fill`, pulsar su `summary`, esperar 6 s y leer `.CheckStep-line`. Tras el siguiente empuje, los identificadores de ejecución cambiarán.
-- **U2, regresión incompleta:** `test_u2_confirmation_dialogs` pasa (55 comprobaciones), igual que `test_army_production_landscape`, `test_balance_setup` y `test_android_winter_biome_v19`. La batería de campaña y menús (`scratchpad/u2_all.txt`) se cortó por el límite de uso y hay que repetirla.
-- **Pruebas 3D con tiempo agotado bajo carga en paralelo** (sin comparar con la base): `test_city_shared_visual_presence`, `test_city_v7_perf_hud`, `test_a08_bastion_comparison`, `test_a06_live_map`, `test_mobile_supply_effects` y `test_a08_ai_live_playback`. `test_mobile_supply_effects` ya pasa con el ajuste de R2. Las demás hay que repetirlas de una en una.
-- **A1:** diagnóstico en [A1_IDENTIDADES.md](A1_IDENTIDADES.md). Cinco roles usan el modelo de otro rol y no hay arte propio aprobado. El SAM G14 de `feat/g14-v1-native-sam-studio-20261119` es «no final» y espera la decisión de Edwin.
-- **R1 medido** en escritorio con Godot 4.8 (provisional), mapa de 40x30:
-  - Toque de confirmar movimiento: 137 → 40 ms.
-  - `_refresh_from_board`: ~111 → 30,5 ms.
-  - `Terrain.build`: 81 → 18,7 ms.
-  - Detalle en [R1_R2_RENDIMIENTO.md](R1_R2_RENDIMIENTO.md). Falta medir en Android.
-- **U1:** `scripts/core/UnitTacticalProfile.gd` es la fuente única, derivada de las reglas.
-  - Ya la usan:
-    - La producción, el comparador A/B y la ficha del ejército en `CommandMenu`.
-    - La ficha al tocar (`UnitDossierData`/`UnitDossierView`).
-    - El catálogo de Arsenal (`ArsenalHomeScreen`).
-    - La ficha completa (`UnitDetailData`). En ella, el contraataque se deriva de las reglas: sin armas, se consume al impactar, o porcentaje de doctrina.
-  - Prueba: `test_u1_tactical_profile` (5029 comprobaciones).
-  - Pendiente de U1:
-    - Tarjeta compacta de `ImmersiveBattleHud`.
-    - La segunda vista: fortalezas y debilidades, diagrama de alcance, motivo de bloqueo.
-    - Conservar la selección A/B al cambiar dinero o turno.
-    - Capturas en paisaje 960×540, 1280×720, 20:9 y 640×300.
-- **Fixtures de pruebas que F2 invalidó:** con F2, los edificios propios ven su casilla vecina. Algunas pruebas colocaban enemigos «ocultos» junto a un edificio propio.
-  - Ya corregidas: `test_visibility`, `test_consumables_supply_return` y `test_dossier_comparison`.
-  - Antes de tocar cualquier otra prueba de niebla que falle, comprobar si su enemigo está a distancia 1 de un edificio propio.
-- **Entorno:** Windows, solo Godot **4.8**. Ejecutar las pruebas con `tools/run_isolated_godot_qa_windows.ps1 -Godot <exe>`.
+  - 67c9eb3: cuatro pruebas avanzan el tablero en fotogramas de 50 ms como máximo (reloj de R2); corrige `test_unit_art.gd:75` en CI 4.3.
+  - 208ca79: `CampaignChapter01.gd` vuelve a LF (un CR suelto rompía el análisis en 4.3 y 38 de 46 workflows) y adaptador del banco P0-10 para la regla F2 (el brazo histórico recibe la visión de edificios con las mismas guardas; las aserciones A/B no cambian).
+  - 9d91ec2: U1, segunda vista en la ficha completa. `UnitRangeDiagram` dibuja movimiento, ataque y zona sin disparo con formas distintas y leyenda; «un solo objetivo, sin daño en área». `UnitTacticalProfile.assessment` deriva fortalezas y debilidades de reglas (bonificaciones en ambos sentidos con `countered_by`, dominios, alcance, reacción, visión, terreno, captura, amenazas). `test_u1_second_view`: 6826 comprobaciones en Godot 4.3, cada celda igual a `Turns.in_attack_range`.
+  - 1f20982: dos oráculos de prueba anteriores a F1/F2 (`test_economic_ai.gd:128`, `test_friendly_weapon_coverage.gd:634`) alineados con las reglas aprobadas; pasaban en la base y fallaban solo aquí.
+- **Entorno:** Windows con Godot **4.3 oficial** (`4.3.stable.official.77dcf97d8`, SHA-512 verificado contra godot-builds), el mismo binario que CI. También hay 4.8, que tolera errores que 4.3 rechaza: verificar siempre con 4.3. Antes de cada commit, comprobar que ningún blob tenga CR sueltos ni finales mezclados.
+- **Triaje CI 4.3 de 208ca79** (41 correctos, 13 fallidos, todos clasificados con la base `d70727d` en 4.3 local):
+  - Regresiones de esta rama: `test_economic_ai` y `test_friendly_weapon_coverage`, corregidas en 1f20982.
+  - Ya fallaban igual en la base: `test_landscape_command_results.gd:267` (volumen; decisión de Edwin), `test_city_v7_perf_hud.gd:98`, `test_campaign_c03_render.gd:97` (clave `rubble`), `test_campaign_c04_render.gd:155` (convoy), `test_engineer_index_live_view` (pausa por gesto), `test_playable_campaign_ui` (errores `Parameter "m" is null` del renderizador ficticio, que el workflow detecta con grep), G05 Ingeniero V12.2 (grep de `engineer_faction,true,8` frente a `engineer_level`) y publicación del estudio de arte (el workflow busca `tools/merge_g09_studio_inspector.py` en otra copia de trabajo).
+  - Migración Android entre revisiones: Godot 4.3 abortó con `double free or corruption` al importar la revisión candidata en Linux, después de exportar bien la anterior. La importación local en 4.3 termina con código 0 y sin errores. Parece un fallo intermitente del motor; repetir en el próximo empuje.
+  - Los 369 contratos `grep` de los workflows dan el mismo resultado en la base y aquí (`scratchpad/grepcontracts.py`).
+- **Barrido local completo:** descartado. Las pruebas de arte necesitan renderizado y con 8 procesos agotan el tiempo; el CI es la referencia. Para comparar una prueba: ejecutar con 4.3 en la copia aislada de la rama y en la de la base, con los mismos argumentos que su workflow (`--rendering-method gl_compatibility --audio-driver Dummy` si el workflow usa xvfb).
+- **U1:** `scripts/core/UnitTacticalProfile.gd` es la fuente única, derivada de las reglas, para compra, comparador A/B, ficha del ejército, ficha al tocar, Arsenal, HUD inmersivo y ficha completa. Pendiente: capturas en paisaje (960×540, 1280×720, 20:9, 640×300) y conservar la posición de desplazamiento de la lista A/B.
+- **Fixtures de pruebas que F2 invalidó:** con F2, los edificios propios ven su casilla y las vecinas. Antes de tocar cualquier otra prueba de niebla que falle, comprobar si supone un edificio propio fuera de visión o un enemigo «oculto» a distancia 1 de uno propio, y si su oráculo limita el movimiento en niebla a casillas visibles (F1 usa `FogMovement.public_moves`).
 - **Bloqueos externos:**
-  - Godot 4.3 no está instalado; descargarlo necesita el permiso de Edwin.
   - No hay dispositivo Android.
   - `CONTACT_POLICY` y `SITE_VISION_RADIUS` esperan aprobación.
   - La IA aún no usa destinos sin visión.
-- **Fallos que ya existían, idénticos en la base:**
-  - `test_bastion_v9_distance_motion`.
-  - `test_live_battle_four_biomes_v20`, línea 129.
-  - `test_online_battle_screen` y `test_online_lobby_screen`.
-  - `test_g13_main_battle_v70`: 9 comprobaciones del sculpt V69.
+- **Fallos que ya existían, idénticos en la base:** además de los del triaje, `test_bastion_v9_distance_motion`, `test_live_battle_four_biomes_v20:129`, `test_online_battle_screen`, `test_online_lobby_screen` y `test_g13_main_battle_v70` (9 comprobaciones del sculpt V69).
 - **Siguiente paso técnico:**
-  1. Revisar el CI del PR #1858 y el barrido completo en la copia de trabajo aislada.
-  2. Completar los consumidores pendientes de U1.
-  3. U2, segunda fase: etiquetas por acción en las pantallas online (antes hay que arreglar sus pruebas, que ya fallaban en la base), Atrás de una sola capa con restauración del foco, y capturas.
-  4. A2 (biomas): requiere comparativas visuales con la misma semilla y cámara.
-  5. C1: integrar trabajo pendiente solo con autorización.
+  1. Revisar el CI de 1f20982 en el PR #1858 y clasificar cualquier fallo nuevo frente a la base.
+  2. U1: capturas en paisaje y posición de la lista A/B.
+  3. U2, segunda fase: etiquetas por acción en las pantallas online y de taller (antes hay que arreglar sus pruebas, que ya fallaban en la base), Atrás de una sola capa con restauración del foco, y capturas.
+  4. A2 (biomas): requiere comparativas visuales con la misma semilla y cámara.  5. C1: integrar trabajo pendiente solo con autorización.
   6. D1 y G14 esperan la decisión de Edwin.
