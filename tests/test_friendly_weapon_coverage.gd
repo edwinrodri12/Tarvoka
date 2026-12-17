@@ -14,6 +14,7 @@ const Camps = preload("res://scripts/core/CampTactics.gd")
 const BattleActions = preload("res://scripts/core/BattleActions.gd")
 const Roster = preload("res://scripts/core/UnitRosterContract.gd")
 const TerrainTactics = preload("res://scripts/core/TerrainTactics.gd")
+const FogMovement = preload("res://scripts/core/FogMovement.gd")
 
 func _initialize() -> void:
     # Artillery attacks from 2 to 4 cells, not adjacent cells. Movement and
@@ -526,12 +527,14 @@ func _eager_observation_reference(state:Dictionary,unit_id:String,faction:int,fo
             else:
                 blockers.append(candidate["pos"])
         if Turns.can_move(unit, faction):
-            moves = Rules.reachable(origin, Logistics.movement_budget(unit), state["terrain"], blockers, Domains.domain(unit), Logistics.road_fast(unit), transit_only, Weather.from_state(state), Weather.traction(unit))
-            moves.erase(origin)
-        if fogged:
-            for cell in moves.keys():
-                if not visible.has(cell):
-                    moves.erase(cell)
+            if fogged:
+                # F1 (#1857): in fog the movement hint is the same public
+                # projection BattleSession.move accepts (visible plus explored
+                # terrain, hidden units never shape it).
+                moves = FogMovement.public_moves(state, unit, faction, visible, Visibility.explored_from(state, faction, visible))
+            else:
+                moves = Rules.reachable(origin, Logistics.movement_budget(unit), state["terrain"], blockers, Domains.domain(unit), Logistics.road_fast(unit), transit_only, Weather.from_state(state), Weather.traction(unit))
+                moves.erase(origin)
     elif not Rules.inside(target_cell,state["terrain"]) or (fogged and not visible.has(target_cell)):
         return empty
     var attacks: Dictionary = {}
