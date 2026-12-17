@@ -71,7 +71,7 @@ func _run() -> void:
     board._record_move_effect(before,after,blue_id)
     assert(board.motion_effects.size() == 1)
     assert(board.state == original)
-    board._process(0.33)
+    for _fx_step in range(7): board._process(0.047143) # R2: real <=50 ms frames, 0.33 s total
     assert(board.motion_effects.is_empty())
     assert(board.state == original)
     # Under fog, a hidden enemy move must not create a visual trail.
