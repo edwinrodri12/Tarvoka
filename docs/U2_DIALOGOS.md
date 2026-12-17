@@ -45,3 +45,10 @@ Las tres pantallas online ya fallaban en la base `d70727d` (`test_online_battle_
 2. Atrás cierra una sola capa y devuelve el foco al control que abrió el diálogo. Auditar `Main.gd` y `MenuSafeLayout.gd`.
 3. Bloquear la doble aceptación y las confirmaciones obsoletas en todas las pantallas. Producción y salida ya lo hacen con cotizaciones de un solo uso.
 4. Capturas antes/después en las cuatro resoluciones.
+
+## Atrás y foco (fase 2)
+
+- `Main._route_system_back` ya cerraba una sola capa por pulsación, en orden de prioridad: modales, confirmaciones, pantallas, menús, órdenes pendientes y selección.
+- Nuevo: al ocultarse una capa, Godot retira el foco del control oculto y no lo devolvía a nadie. `Main` guarda los últimos 16 controles enfocados (referencias débiles) y, tras cada Atrás, devuelve el foco al más reciente que siga visible y sea enfocable, normalmente el botón que abrió la capa. No quita un foco visible ni usa controles liberados.
+- Prueba: `tests/test_u2_back_focus.gd` (15 comprobaciones, Godot 4.3). Cubre inicio → Ajustes → Atrás y batalla → centro de mando → Atrás, y comprueba que el estado no cambia. En la base, el foco queda en `null` en ambos casos.
+- Sin validar todavía en Android con el botón físico o el gesto de Atrás.

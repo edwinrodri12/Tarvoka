@@ -80,6 +80,8 @@ var _startup_navigation_pending := false
 var _system_back_owned := false
 var _system_back_previous_quit := true
 var _system_back_queued := false
+const FOCUS_HISTORY_LIMIT := 16
+var _focus_history: Array = []
 var objectives_scrim: ColorRect
 var objectives_button: Button
 var compact_objectives_button: Button
@@ -338,6 +340,32 @@ func _enter_tree() -> void:
 func _exit_tree() -> void:
     _release_system_back()
 
+# Recent focus owners, newest last, held weakly so freed menus never leak.
+func _remember_focus(control: Control) -> void:
+    if control == null or not is_ancestor_of(control):
+        return
+    for i in range(_focus_history.size() - 1, -1, -1):
+        var known: Object = _focus_history[i].get_ref()
+        if known == null or known == control:
+            _focus_history.remove_at(i)
+    _focus_history.append(weakref(control))
+    while _focus_history.size() > FOCUS_HISTORY_LIMIT:
+        _focus_history.pop_front()
+
+# A hidden layer drops its focus; give it back to the newest remembered
+# control that is still visible and focusable. Never steals live focus.
+func _restore_focus_after_back() -> void:
+    if not is_inside_tree():
+        return
+    var owner: Control = get_viewport().gui_get_focus_owner()
+    if owner != null and owner.is_visible_in_tree():
+        return
+    for i in range(_focus_history.size() - 1, -1, -1):
+        var control: Object = _focus_history[i].get_ref()
+        if control is Control and is_ancestor_of(control) and control.is_visible_in_tree() and control.focus_mode != Control.FOCUS_NONE:
+            control.grab_focus()
+            return
+
 func _acquire_system_back() -> void:
     if _system_back_owned or not is_inside_tree():
         return
@@ -368,6 +396,9 @@ func _dispatch_system_back() -> void:
 func _route_system_back() -> void:
     if _startup_navigation_pending or not is_instance_valid(board):
         return
+    # U2 #1857: Back closes one layer; afterwards focus returns to the
+    # control that was focused before that layer (usually its opener).
+    call_deferred("_restore_focus_after_back")
     # A modal always consumes Back. No confirmation signal is emitted.
     if is_instance_valid(new_game_dialog) and new_game_dialog.visible:
         new_game_dialog.hide()
@@ -429,6 +460,7 @@ func _ready() -> void:
     # Install the same game-grade visual language on all native Godot menus,
     # so opening a submenu no longer falls back to developer-theme widgets.
     theme = GameUiTheme.create_theme()
+    get_viewport().gui_focus_changed.connect(_remember_focus)
     var backdrop := ColorRect.new()
     backdrop.color = Color(0.065, 0.082, 0.101)
     backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
