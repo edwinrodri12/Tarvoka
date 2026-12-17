@@ -31,7 +31,20 @@ Se revisaron las 2909 ramas remotas por nombre:
 
 ## Herramienta
 
-`tools/qa/probe_catalog_duplicates.py` necesita Pillow, que no está instalado en esta estación. Instalarlo exige descargar un paquete, lo que requiere permiso. La sonda queda pendiente de ejecutarse en un entorno con Pillow o en la CI.
+`tools/qa/probe_catalog_duplicates.py` necesita Pillow. Para no depender de esa instalación, `tools/qa/probe_catalog_duplicates.gd` replica la sonda en Godot: mismo orden de roles, cuadrícula de 7×128, umbral de 8/255 y límite del 1 %. Uso: `godot --headless --path . --script res://tools/qa/probe_catalog_duplicates.gd`.
+
+**Resultado del 17 de diciembre de 2026** (Godot 4.3, atlas `assets/catalog/faction_0..7.png` de esta rama; 32 roles, 496 pares, 8 facciones):
+
+| Par | Píxeles distintos (mín.–máx. de 16 384) | Facciones idénticas |
+|---|---|---|
+| bulwark / tank | 0–0 | las 8 |
+| artillery / spg | 0–0 | 2 |
+| artillery / mlrs | 0–0 | 0, 1, 2 |
+| spg / mlrs | 0–0 | 2 a 7 |
+| apc / ifv | 0–1 | 0, 1, 2, 4, 5, 6 |
+| mobile_aa / sam | 0–1 | ninguna exacta |
+
+Son exactamente los cinco alias de `tactical_art_role`; `artillery` y `spg` coinciden entre sí porque ambos usan `mlrs`. Ningún otro par se acerca al umbral; scout, infantería y talleres son distinguibles. Este resultado confirma que el defecto depende del arte y no de la región del atlas ni de la caché por facción.
 
 ## Siguiente paso
 
