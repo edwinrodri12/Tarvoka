@@ -126,21 +126,53 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
 |---|---|---|---|
 | F1/F2 | Implementado en `claude/f1-f2-fog-mobility`, pendiente Godot 4.3 y Android | [F1_F2_NIEBLA.md](F1_F2_NIEBLA.md). Con Godot 4.8 en Windows: probe `--require-fixed` código 0 y `test_fog_mobility_f1_f2` 1164 comprobaciones | Aprobar `CONTACT_POLICY` y `SITE_VISION_RADIUS`, repetir con 4.3, animar la ruta interrumpida en R2 |
 | A1 | Revisado con defectos | 32 roles, 8 atlas, 6 pares casi idénticos | Localizar arte real y verificar catálogo frente a batalla |
-| R1 | Mejorado en `claude/f1-f2-fog-mobility`, pendiente Godot 4.3 y Android | [R1_R2_RENDIMIENTO.md](R1_R2_RENDIMIENTO.md). Memo de alcances (selección p50 25,1→7,6 ms) y caché de plantillas para tanque y G13 (`Terrain.build` 40x30 81→44 ms; tanque 60–90→2–3 ms por modelo). `test_r1_unit_model_template_cache` | Actualizar unidades de forma incremental sin reconstruir terreno; auditar ingeniero (`tarvoka_v17_damage_flash`) antes de cachearlo; LOD táctico horneado del tanque (arte) |
+| R1 | Mejorado en `claude/f1-f2-fog-mobility`, pendiente Godot 4.3 y Android | [R1_R2_RENDIMIENTO.md](R1_R2_RENDIMIENTO.md). Memo de alcances (selección p50 25,1→7,6 ms), plantillas de unidades (tanque/G13), caché de sectores de terreno y plantillas de instalaciones. 40x30: `Terrain.build` 81→18,7 ms, `_refresh_from_board` ~111→30,5 ms, confirmar movimiento 137→40 ms. Pruebas `test_r1_unit_model_template_cache`, `test_r1_terrain_chunk_cache` (175), `test_r1_site_template_cache` (191) | Medir en Android; actualizar unidades de forma incremental sin reconstruir; auditar ingeniero antes de cachearlo |
 | R2 | Implementado en la misma rama, pendiente validación visual en Android | Rumbo persistente por observador y reloj de efectos limitado a 50 ms. `test_r2_heading_and_effect_clock` (17) | Animar la ruta interrumpida de F1; verificar fotogramas reales de inicio, intermedios y llegada en dispositivo |
-| U1/U2, A2 | Pendiente | Informe de Edwin sobre Android | Capturar pantallas actuales e inventario de diálogos antes de modificar |
+| U1 | En desarrollo en claude/f1-f2-fog-mobility | `UnitTacticalProfile` usado por compra, comparador, ficha de ejército y ficha al tocar. `test_u1_tactical_profile` (5029) | Arsenal, HUD inmersivo, segunda vista y capturas en paisaje |
+| U2, A2 | Pendiente | Informe de Edwin sobre Android | Capturar pantallas actuales e inventario de diálogos antes de modificar |
 | D1 | Pendiente de decisión | Propuesta de unificación | Medir impacto y definir compatibilidad |
 | C1 | En desarrollo | #1857 y registros previos | Auditar diferencias y cubrir criterios pendientes |
 
-### Punto exacto de continuación (sesión Claude, 2026-12-16)
+### Punto exacto de continuación (sesión Claude, 2026-12-17)
 
-- Rama de trabajo: `claude/f1-f2-fog-mobility`, desde `d70727d`. El PR apunta a `integration/qa-playable-43-b24c4c4` y no está fusionado. Commits: e2d5fed (F1/F2), d88fdf9 (R1 memo e instrumentación), 5c10275 (R2 y referencias F2 de pruebas) y el commit de la caché de plantillas R1.
-- Entorno de esa sesión: Windows con Godot **4.8** únicamente; las pruebas se ejecutaron con `tools/run_isolated_godot_qa_windows.ps1 -Godot <exe>`. Bloqueos externos:
-  - Godot 4.3 no está instalado; descargarlo necesita permiso de Edwin.
+- **Rama y PR:** rama `claude/f1-f2-fog-mobility`, creada desde `d70727d`. El [PR #1858](https://github.com/edwinrodri12/Tarvoka/pull/1858) apunta a `integration/qa-playable-43-b24c4c4` y no está fusionado.
+- **Commits:**
+  - e2d5fed: F1/F2.
+  - d88fdf9: memo de alcances e instrumentación de R1.
+  - 5c10275: R2.
+  - 228599e: plantillas de modelos R1 y corrección F2 en `SupplyNavigation`.
+  - e68c8f4: caché de sectores de terreno R1.
+  - 6eddfee: plantillas de instalaciones R1.
+  - 55be4ac: U1, perfil táctico único.
+- **R1 medido** en escritorio con Godot 4.8 (provisional), mapa de 40x30:
+  - Toque de confirmar movimiento: 137 → 40 ms.
+  - `_refresh_from_board`: ~111 → 30,5 ms.
+  - `Terrain.build`: 81 → 18,7 ms.
+  - Detalle en [R1_R2_RENDIMIENTO.md](R1_R2_RENDIMIENTO.md). Falta medir en Android.
+- **U1:** `scripts/core/UnitTacticalProfile.gd` es la fuente única, derivada de las reglas.
+  - Ya la usan la producción, el comparador A/B, la ficha del ejército en `CommandMenu` y la ficha al tocar (`UnitDossierData`/`UnitDossierView`).
+  - Prueba: `test_u1_tactical_profile` (5029 comprobaciones).
+  - Pendiente de U1:
+    - `ArsenalHomeScreen`, `UnitDetailPanel` e `ImmersiveBattleHud`.
+    - La segunda vista: fortalezas y debilidades, diagrama de alcance, motivo de bloqueo.
+    - Conservar la selección A/B al cambiar dinero o turno.
+    - Capturas en paisaje 960×540, 1280×720, 20:9 y 640×300.
+- **Fixtures de pruebas que F2 invalidó:** con F2, los edificios propios ven su casilla vecina. Algunas pruebas colocaban enemigos «ocultos» junto a un edificio propio.
+  - Ya corregidas: `test_visibility`, `test_consumables_supply_return` y `test_dossier_comparison`.
+  - Antes de tocar cualquier otra prueba de niebla que falle, comprobar si su enemigo está a distancia 1 de un edificio propio.
+- **Entorno:** Windows, solo Godot **4.8**. Ejecutar las pruebas con `tools/run_isolated_godot_qa_windows.ps1 -Godot <exe>`.
+- **Bloqueos externos:**
+  - Godot 4.3 no está instalado; descargarlo necesita el permiso de Edwin.
   - No hay dispositivo Android.
   - `CONTACT_POLICY` y `SITE_VISION_RADIUS` esperan aprobación.
   - La IA aún no usa destinos sin visión.
-- Fallos que ya existían e idénticos en la base: `test_bastion_v9_distance_motion`, `test_live_battle_four_biomes_v20` (línea 129), `test_online_battle_screen` y `test_online_lobby_screen`. Hay que investigarlos aparte, con 4.3, antes de atribuirlos al motor.
-- Siguiente paso técnico:
-  1. R1 incremental: en `Battle3DMapView._refresh_from_board`, mover solo los nodos `Unidad3D_*` afectados y conservar terreno y sectores, respetando los receptores de restos.
-  2. Después, U1 (fuente de datos única para compra, ficha y comparación) y U2 (inventario de diálogos).
+- **Fallos que ya existían, idénticos en la base:**
+  - `test_bastion_v9_distance_motion`.
+  - `test_live_battle_four_biomes_v20`, línea 129.
+  - `test_online_battle_screen` y `test_online_lobby_screen`.
+  - `test_g13_main_battle_v70`: 9 comprobaciones del sculpt V69.
+- **Siguiente paso técnico:**
+  1. Revisar el CI del PR #1858 y el barrido completo en la copia de trabajo aislada.
+  2. Completar los consumidores pendientes de U1.
+  3. U2: inventario de `ConfirmationDialog`, `AcceptDialog` y `Popup`, y unificación empezando por nueva partida, sobrescribir, cargar, reiniciar, abandonar, fin de turno y compra.
+  4. A1 y A2. D1 queda solo como decisión.

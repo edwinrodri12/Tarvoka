@@ -69,8 +69,50 @@ Efecto en `profile_select_move` a 40x30, antes de la ruta G13:
 | Tanque | 27,7 ms | 1,3 ms |
 | `_refresh_from_board` | ~111 ms | 53–62 ms |
 
-Siguiente medida de R1, aún sin hacer: actualizar las unidades de forma incremental al mover, sin liberar terreno ni sectores. Hoy un movimiento sigue reconstruyendo la escena, aunque mucho más barata. Esta reconstrucción está muy acoplada a los receptores de restos (M02/M03/M04/M06/M07/M08/A03/A04/A06/A08) en `_refresh_from_board`, así que requiere un diseño aparte con sus propias pruebas.
+### R1 · Caché de sectores de terreno (commit e68c8f4)
 
+Al confirmar un movimiento se reconstruye la escena 3D, pero la mayoría de los sectores de 8x8 casillas conservan las mismas casillas públicas.
+
+- **Clave:** la malla de un sector es función pura de cuatro cosas: sus casillas, el anillo de una casilla a su alrededor (que leen las alturas de vértice y los tintes de esquina), el bioma y la calidad.
+- **Acierto y fallo:** un sector idéntico se instancia desde una copia empaquetada en vez de regenerar su geometría `SurfaceTool`. La igualdad se comprueba sobre los datos completos de la clave, no solo sobre su hash. Cualquier cambio de niebla, terreno o bioma reconstruye el sector.
+- **Contador público:** el contador `terrain_blend_palette_samples` se restaura exactamente en un acierto.
+- **Prueba** `tests/test_r1_terrain_chunk_cache.gd` (175 comprobaciones):
+  - 6 biomas × niebla × calidad: la escena cacheada es igual a una construcción desde cero, vértice a vértice (arrays de superficie, materiales, metadatos), y en todos los contadores públicos.
+  - Tras un movimiento que revela niebla, los sectores sin cambios se reutilizan, los cambiados se reconstruyen, y el resultado es igual a una construcción desde cero.
+
+### R1 · Plantillas de instalaciones (commit 6eddfee)
+
+- **Fábricas puras:** `CivilianCity.build(tier, faction, damage, lod)`, `Headquarters3D.build(level, faction, damage)` e `InfantryBarracks.build(level, colour, damage)`.
+- **Caché genérica:** `UnitModelTemplateCache.cached(key, builder)` aplica el mismo guard por plantilla que la caché de unidades. Las tres funciones `build_site()` instancian desde ella.
+- **Sin estado compartido mutable:** en ejecución solo el LOD de la ciudad sustituye sus propios hijos, por instancia. Nada edita mallas ni materiales compartidos.
+- **Instrumentación:** `render_stats.site_build_us` registra el coste por tipo de instalación (solo metadatos).
+- **Prueba** `tests/test_r1_site_template_cache.gd` (191 comprobaciones):
+  - Determinismo de cada fábrica para 4 facciones × 3 niveles de daño.
+  - La instancia cacheada es igual por valor a una construcción nueva. Se normalizan los contadores de nombres automáticos del motor (`@Node3D@N` / `_Node3D_N`), que difieren entre dos construcciones cualesquiera.
+  - Cambio de LOD de ciudad independiente entre instancias.
+  - Una segunda escena en vivo es idéntica a la primera y reutiliza plantillas.
+- **Coste medio fallo/acierto:**
+
+| Instalación | Fallo | Acierto |
+|---|---|---|
+| Ciudad LOD2 | 3,5 ms | 0,13 ms |
+| Ciudad LOD0 | 8,2 ms | 0,47 ms |
+| Cuartel de infantería | 6,0 ms | 0,32 ms |
+| Cuartel general | 0,6 ms | 0,04 ms |
+
+### Efecto acumulado de R1 en `tools/qa/profile_select_move.gd`
+
+Escritorio Windows, Godot 4.8, provisional.
+
+| Medida | 40x30 antes de R1 | Plantillas de unidades | + sectores | + instalaciones |
+|---|---|---|---|---|
+| `Terrain.build` | 81 ms | 44 ms | 22 ms | 18,7 ms |
+| `_refresh_from_board` | ~111 ms | 53–62 ms | 33 ms | 30,5 ms |
+| Toque de confirmar movimiento | 137 ms | 75 ms | 42 ms | 40 ms |
+
+En 10x8 con economía, `Terrain.build` baja de 19,3 a 10,1 ms y `_refresh_from_board` de 31 a 21,6 ms.
+
+Lo que queda del coste es la reconstrucción de nodos y los receptores de restos de `_refresh_from_board`. La actualización incremental solo de unidades sigue descartada por ahora: está acoplada a unos diez receptores (M02/M03/M04/M06/M07/M08/A03/A04/A06/A08) y requiere un diseño aparte con sus propias pruebas. Antes de seguir optimizando hay que medir en Android real.
 ## R2 · Orientación persistente y reloj de efectos (commit 5c10275)
 
 - `BattlePublicMotion3D` guarda el último rumbo público por bando observador y por unidad:
