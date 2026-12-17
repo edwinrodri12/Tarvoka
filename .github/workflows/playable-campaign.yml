@@ -23,7 +23,7 @@ on:
 jobs:
   chapter01:
     runs-on: ubuntu-22.04
-    timeout-minutes: 8
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: Download Godot 4.3 stable
@@ -34,11 +34,22 @@ jobs:
             https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
           unzip -q /tmp/godot.zip -d /tmp
           chmod +x /tmp/Godot_v4.3-stable_linux.x86_64
+          if ! command -v xvfb-run >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          fi
       - name: Verify playable campaign screen and checkpoints
         shell: bash
         run: |
           set -euo pipefail
-          timeout --signal=TERM --kill-after=5s 85s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_playable_campaign_ui.gd 2>&1 | tee /tmp/c01-playable.log
+          timeout --signal=TERM --kill-after=10s 180s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/c01-import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' /tmp/c01-import.log; then exit 1; fi
+          # The test builds the native 3D board. Godot 4.3's dummy renderer
+          # (--headless) reports a spurious 'Parameter "m" is null' when a
+          # MeshInstance3D frees its own mesh; run the real OpenGL renderer
+          # like the C03 render gate, keeping the ERROR grep unchanged.
+          export LIBGL_ALWAYS_SOFTWARE=1
+          timeout --signal=TERM --kill-after=5s 120s xvfb-run -a -s "-screen 0 1280x720x24" /tmp/Godot_v4.3-stable_linux.x86_64 --path . --rendering-method gl_compatibility --audio-driver Dummy --script res://tests/test_playable_campaign_ui.gd 2>&1 | tee /tmp/c01-playable.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/c01-playable.log; then
             echo 'Playable campaign integration failed'; exit 1
           fi
