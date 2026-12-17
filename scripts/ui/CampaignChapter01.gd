@@ -8,7 +8,7 @@ const Mission = preload("res://scripts/core/CampaignMission.gd")
 const Store = preload("res://scripts/core/CampaignStore.gd")
 const Access = preload("res://scripts/core/CampaignAccess.gd")
 const MinimapScript = preload("res://scripts/ui/BattleMinimap.gd")
-const NativeBoard = preload("res://scripts/ui/CampaignNativeBoard3D.gd")
+const NativeBoard = preload("res://scripts/ui/CampaignNativeBoard3D.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 var native_board: Control
 var use_native_3d := OS.has_feature("mobile")
