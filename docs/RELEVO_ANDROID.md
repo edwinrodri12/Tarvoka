@@ -126,6 +126,21 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
 |---|---|---|---|
 | F1/F2 | Implementado en `claude/f1-f2-fog-mobility`, pendiente Godot 4.3 y Android | [F1_F2_NIEBLA.md](F1_F2_NIEBLA.md). Con Godot 4.8 en Windows: probe `--require-fixed` código 0 y `test_fog_mobility_f1_f2` 1164 comprobaciones | Aprobar `CONTACT_POLICY` y `SITE_VISION_RADIUS`, repetir con 4.3, animar la ruta interrumpida en R2 |
 | A1 | Revisado con defectos | 32 roles, 8 atlas, 6 pares casi idénticos | Localizar arte real y verificar catálogo frente a batalla |
-| R1/R2, U1/U2, A2 | Pendiente de validación | Informe de Edwin sobre Android | Capturar perfil de tiempos y pantallas actuales antes de modificar |
+| R1 | Mejorado en `claude/f1-f2-fog-mobility`, pendiente Godot 4.3 y Android | [R1_R2_RENDIMIENTO.md](R1_R2_RENDIMIENTO.md). Memo de alcances (selección p50 25,1→7,6 ms) y caché de plantillas para tanque y G13 (`Terrain.build` 40x30 81→44 ms; tanque 60–90→2–3 ms por modelo). `test_r1_unit_model_template_cache` | Actualizar unidades de forma incremental sin reconstruir terreno; auditar ingeniero (`tarvoka_v17_damage_flash`) antes de cachearlo; LOD táctico horneado del tanque (arte) |
+| R2 | Implementado en la misma rama, pendiente validación visual en Android | Rumbo persistente por observador y reloj de efectos limitado a 50 ms. `test_r2_heading_and_effect_clock` (17) | Animar la ruta interrumpida de F1; verificar fotogramas reales de inicio, intermedios y llegada en dispositivo |
+| U1/U2, A2 | Pendiente | Informe de Edwin sobre Android | Capturar pantallas actuales e inventario de diálogos antes de modificar |
 | D1 | Pendiente de decisión | Propuesta de unificación | Medir impacto y definir compatibilidad |
 | C1 | En desarrollo | #1857 y registros previos | Auditar diferencias y cubrir criterios pendientes |
+
+### Punto exacto de continuación (sesión Claude, 2026-12-16)
+
+- Rama de trabajo: `claude/f1-f2-fog-mobility`, desde `d70727d`. El PR apunta a `integration/qa-playable-43-b24c4c4` y no está fusionado. Commits: e2d5fed (F1/F2), d88fdf9 (R1 memo e instrumentación), 5c10275 (R2 y referencias F2 de pruebas) y el commit de la caché de plantillas R1.
+- Entorno de esa sesión: Windows con Godot **4.8** únicamente; las pruebas se ejecutaron con `tools/run_isolated_godot_qa_windows.ps1 -Godot <exe>`. Bloqueos externos:
+  - Godot 4.3 no está instalado; descargarlo necesita permiso de Edwin.
+  - No hay dispositivo Android.
+  - `CONTACT_POLICY` y `SITE_VISION_RADIUS` esperan aprobación.
+  - La IA aún no usa destinos sin visión.
+- Fallos que ya existían e idénticos en la base: `test_bastion_v9_distance_motion`, `test_live_battle_four_biomes_v20` (línea 129), `test_online_battle_screen` y `test_online_lobby_screen`. Hay que investigarlos aparte, con 4.3, antes de atribuirlos al motor.
+- Siguiente paso técnico:
+  1. R1 incremental: en `Battle3DMapView._refresh_from_board`, mover solo los nodos `Unidad3D_*` afectados y conservar terreno y sectores, respetando los receptores de restos.
+  2. Después, U1 (fuente de datos única para compra, ficha y comparación) y U2 (inventario de diálogos).

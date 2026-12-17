@@ -37,10 +37,20 @@ func _initialize() -> void:
 				nodes = counts.x
 				meshes = counts.y
 				model.free()
-		rows.append([role, art, best, nodes, meshes])
+		# Cost of cloning an already built model (shares mesh resources).
+		var source: Node3D = Models.build(art, 0, true, level)
+		var clone_best := 1 << 60
+		if source != null:
+			for i in range(3):
+				var t2 := Time.get_ticks_usec()
+				var copy: Node = source.duplicate()
+				clone_best = mini(clone_best, Time.get_ticks_usec() - t2)
+				copy.free()
+			source.free()
+		rows.append([role, art, best, nodes, meshes, clone_best])
 	rows.sort_custom(func(a, b): return a[2] > b[2])
 	for r in rows:
-		print("%-15s art=%-12s build=%7.2f ms nodes=%5d mesh_instances=%5d" % [r[0], r[1], r[2] / 1000.0, r[3], r[4]])
+		print("%-15s art=%-12s build=%7.2f ms clone=%7.2f ms nodes=%5d mesh_instances=%5d" % [r[0], r[1], r[2] / 1000.0, r[5] / 1000.0, r[3], r[4]])
 	print("DONE profile_unit_models level=", level)
 	quit(0)
 

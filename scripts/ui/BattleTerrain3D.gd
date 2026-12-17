@@ -18,6 +18,7 @@ const GuardEquipmentReview = preload("res://scripts/ui/InfantryGuardEquipmentRev
 const GuardFaceReview = preload("res://scripts/ui/InfantryGuardFaceFinish.gd")
 const RoadShore = preload("res://scripts/ui/TerrainStudioRoadShore3D.gd")
 const Models = preload("res://scripts/ui/UnitModels3D.gd")
+const TemplateCache = preload("res://scripts/ui/UnitModelTemplateCache.gd")
 const A06Motion = preload("res://scripts/ui/A06BattleMotion.gd")
 const A06Batch = preload("res://scripts/ui/A06TacticalBatch.gd")
 const InfantryBarracks = preload("res://scripts/ui/InfantryBarracksBattle3D.gd")
@@ -2425,7 +2426,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
             # Eight premium Android LOD8 models per battle; further G13s
             # retain their authentic four-wheel LOD6 chassis.
             var g13_level: int = native_quality_lod(high_quality,g13_lod8,detail_limit)
-            model = Models.build(role,art_faction,true,g13_level)
+            model = TemplateCache.build(role,art_faction,true,g13_level)
             if model != null:
                 model.set_meta("tarvoka_g13_game_role","mobile_aa")
                 model.set_meta("tarvoka_g13_visual_faction",art_faction)
@@ -2484,7 +2485,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
                         var array_result: Dictionary=GuardLod8Review.share_arrays(model,guard_arrays)
                         guard_array_selected+=int(array_result.get("selected",0))
             if model==null:
-                model = Models.build(role,default_art_faction,high_quality, tactical_quality_level(role) if high_quality else 6)
+                model = TemplateCache.build(role,default_art_faction,high_quality, tactical_quality_level(role) if high_quality else 6)
             if model != null:
                 detailed += 1
                 # Only the basic Guard tactical factory: V1 default or explicit V2.
@@ -2516,7 +2517,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
                         if model!=null and bool(model.get_meta(G11Tactical.FLAG,false)):
                             g11_lod += 1
                     "mobile_aa":
-                        model = Models.build("mobile_aa",default_art_faction,true,13 if high_quality else 6)
+                        model = TemplateCache.build("mobile_aa",default_art_faction,true,13 if high_quality else 6)
                         if model!=null:
                             model.set_meta("tarvoka_g13_game_role","mobile_aa")
                             model.set_meta("tarvoka_g13_visual_faction",default_art_faction)
@@ -2524,7 +2525,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
                             if high_quality:
                                 g13_lod13 += 1
                     _:
-                        model = Models.build(art_role,default_art_faction,use_finish,tactical_quality_level(art_role) if high_quality else (8 if alias_finish else 6))
+                        model = TemplateCache.build(art_role,default_art_faction,use_finish,tactical_quality_level(art_role) if high_quality else (8 if alias_finish else 6))
                 if model != null:
                     if use_finish:
                         detailed += 1
