@@ -143,17 +143,33 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
   - 228599e: plantillas de modelos R1 y corrección F2 en `SupplyNavigation`.
   - e68c8f4: caché de sectores de terreno R1.
   - 6eddfee: plantillas de instalaciones R1.
-  - 55be4ac: U1, perfil táctico único.
+  - 55be4ac y 9f0079f: U1, perfil táctico único, también en Arsenal y ficha completa.
+  - e87655e: corrección de compatibilidad con Godot 4.3. `tools/qa/profile_select_move.gd` usaba una API de 4.4 y rompía el análisis de scripts en todos los workflows.
+  - f9f0265: U2, estilo único de confirmaciones ([U2_DIALOGOS.md](U2_DIALOGOS.md)).
+  - 7901c59: análisis de D1 ([D1_CENTRO_DRONES.md](D1_CENTRO_DRONES.md)); sin cambio de reglas.
+  - 236ef41: U1, tarjeta compacta de `ImmersiveBattleHud` (`compact_text`) y evidencia de que el comparador conserva A/B con créditos y turno (`test_u1_hud_compact_card`, 621 comprobaciones; `test_u1_comparison_retention`, 23).
+  - Commit siguiente: cuatro pruebas avanzan el tablero en fotogramas de 50 ms como máximo (reloj de R2). Así se corrige el fallo de CI 4.3 en `test_unit_art.gd:75`.
+- **CI 4.3 en 9f0079f, triaje parcial:**
+  - `Godot 4 headless rules`: se corrige con el commit anterior.
+  - `UI quick smoke`: solo falla `test_landscape_command_results.gd:267`, que ya fallaba en la base. La prueba exige aplicar el volumen nuevo aunque falle el guardado, pero `SfxMixerV1.set_level` y el aviso en pantalla conservan el volumen anterior. Es una contradicción entre trabajos de otros agentes y la decisión es de Edwin; no se ha cambiado.
+  - **Sin revisar:** P0-08, P0-07, ciudades V7, banco de IA P0-10, capítulo de historia jugable, campamentos tácticos, G05 Ingeniero V12.2, controlador del índice del Ingeniero, ciclo de vida Android y publicación del estudio de arte. Paso exacto: abrir `/actions/runs/<id>/job/<job>`, buscar el `details.CheckStep` cuyo icono sea `octicon-x-circle-fill`, pulsar su `summary`, esperar 6 s y leer `.CheckStep-line`. Tras el siguiente empuje, los identificadores de ejecución cambiarán.
+- **U2, regresión incompleta:** `test_u2_confirmation_dialogs` pasa (55 comprobaciones), igual que `test_army_production_landscape`, `test_balance_setup` y `test_android_winter_biome_v19`. La batería de campaña y menús (`scratchpad/u2_all.txt`) se cortó por el límite de uso y hay que repetirla.
+- **Pruebas 3D con tiempo agotado bajo carga en paralelo** (sin comparar con la base): `test_city_shared_visual_presence`, `test_city_v7_perf_hud`, `test_a08_bastion_comparison`, `test_a06_live_map`, `test_mobile_supply_effects` y `test_a08_ai_live_playback`. `test_mobile_supply_effects` ya pasa con el ajuste de R2. Las demás hay que repetirlas de una en una.
+- **A1:** diagnóstico en [A1_IDENTIDADES.md](A1_IDENTIDADES.md). Cinco roles usan el modelo de otro rol y no hay arte propio aprobado. El SAM G14 de `feat/g14-v1-native-sam-studio-20261119` es «no final» y espera la decisión de Edwin.
 - **R1 medido** en escritorio con Godot 4.8 (provisional), mapa de 40x30:
   - Toque de confirmar movimiento: 137 → 40 ms.
   - `_refresh_from_board`: ~111 → 30,5 ms.
   - `Terrain.build`: 81 → 18,7 ms.
   - Detalle en [R1_R2_RENDIMIENTO.md](R1_R2_RENDIMIENTO.md). Falta medir en Android.
 - **U1:** `scripts/core/UnitTacticalProfile.gd` es la fuente única, derivada de las reglas.
-  - Ya la usan la producción, el comparador A/B, la ficha del ejército en `CommandMenu` y la ficha al tocar (`UnitDossierData`/`UnitDossierView`).
+  - Ya la usan:
+    - La producción, el comparador A/B y la ficha del ejército en `CommandMenu`.
+    - La ficha al tocar (`UnitDossierData`/`UnitDossierView`).
+    - El catálogo de Arsenal (`ArsenalHomeScreen`).
+    - La ficha completa (`UnitDetailData`). En ella, el contraataque se deriva de las reglas: sin armas, se consume al impactar, o porcentaje de doctrina.
   - Prueba: `test_u1_tactical_profile` (5029 comprobaciones).
   - Pendiente de U1:
-    - `ArsenalHomeScreen`, `UnitDetailPanel` e `ImmersiveBattleHud`.
+    - Tarjeta compacta de `ImmersiveBattleHud`.
     - La segunda vista: fortalezas y debilidades, diagrama de alcance, motivo de bloqueo.
     - Conservar la selección A/B al cambiar dinero o turno.
     - Capturas en paisaje 960×540, 1280×720, 20:9 y 640×300.
@@ -174,5 +190,7 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
 - **Siguiente paso técnico:**
   1. Revisar el CI del PR #1858 y el barrido completo en la copia de trabajo aislada.
   2. Completar los consumidores pendientes de U1.
-  3. U2: inventario de `ConfirmationDialog`, `AcceptDialog` y `Popup`, y unificación empezando por nueva partida, sobrescribir, cargar, reiniciar, abandonar, fin de turno y compra.
-  4. A1 y A2. D1 queda solo como decisión.
+  3. U2, segunda fase: etiquetas por acción en las pantallas online (antes hay que arreglar sus pruebas, que ya fallaban en la base), Atrás de una sola capa con restauración del foco, y capturas.
+  4. A2 (biomas): requiere comparativas visuales con la misma semilla y cámara.
+  5. C1: integrar trabajo pendiente solo con autorización.
+  6. D1 y G14 esperan la decisión de Edwin.
