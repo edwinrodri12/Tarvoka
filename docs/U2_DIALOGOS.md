@@ -52,3 +52,13 @@ Las tres pantallas online ya fallaban en la base `d70727d` (`test_online_battle_
 - Nuevo: al ocultarse una capa, Godot retira el foco del control oculto y no lo devolvía a nadie. `Main` guarda los últimos 16 controles enfocados (referencias débiles) y, tras cada Atrás, devuelve el foco al más reciente que siga visible y sea enfocable, normalmente el botón que abrió la capa. No quita un foco visible ni usa controles liberados.
 - Prueba: `tests/test_u2_back_focus.gd` (15 comprobaciones, Godot 4.3). Cubre inicio → Ajustes → Atrás y batalla → centro de mando → Atrás, y comprueba que el estado no cambia. En la base, el foco queda en `null` en ambos casos.
 - Sin validar todavía en Android con el botón físico o el gesto de Atrás.
+
+## Etiquetas por acción en pantallas online y taller (fase 2)
+
+- `OnlineBattleScreenV1`, `OnlineLobbyScreenV1` y `WorkshopScreenV1` reutilizan un único diálogo para varias acciones y mostraban los botones genéricos del motor. Ahora cada acción lo etiqueta justo antes de abrirlo con `style_confirmation`:
+  - Batalla online: «Enviar orden», «Reclamar victoria», «Rendirse» / «Seguir jugando» (tono peligro), «Recuperar recibo».
+  - Sala: «Buscar partida», «Cancelar búsqueda», «Descartar reintento», «Participar» o «Salir de la temporada», «Crear solicitud», «Entrar a la sala», «Cancelar solicitud», «Enviar invitación», «Aceptar invitación», «Cancelar invitación», «Recuperar recibo». Si la acción ya empieza por «Cancelar», la salida se llama «Volver».
+  - Taller: «Enviar a moderación», «Retirar publicación» (peligro), «Guardar valoración», «Enviar reporte», «Eliminar descarga» (peligro).
+- Las preguntas que no tenían «¿» de apertura ahora lo llevan. No cambian ni las señales ni los datos enviados.
+- `test_u2_confirmation_dialogs` (125 comprobaciones, Godot 4.3) comprueba que cada apertura se etiqueta dentro de su propia función y que ninguna etiqueta es genérica.
+- `test_online_battle_screen` y `test_online_lobby_screen` necesitan dos argumentos de línea de comandos, no están en ningún workflow y fallan igual en la base. Las pruebas del taller pasan.

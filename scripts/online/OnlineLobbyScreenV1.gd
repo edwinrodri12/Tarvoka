@@ -7,6 +7,7 @@ signal match_ready(id: String)
 const Provider = preload("res://scripts/online/SupabaseSessionProviderV1.gd")
 const Controller = preload("res://scripts/online/OnlineSessionControllerV1.gd")
 const Protocol = preload("res://scripts/online/OnlineClientProtocolV1.gd")
+const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 var _session
 var _provider
 var _templates: Array=[]
@@ -486,16 +487,16 @@ func _ask(action: String) -> void:
         _confirm.dialog_text="¿Participar en la temporada piloto? Los resultados de partidas competitivas admitidas cuentan para Elo. Tu alias solo aparecerá si es público." if _pending["opted_in"] else "¿Salir de la temporada? No borra resultados ni anula partidas competitivas ya admitidas."
     elif action in ["room_new","room_quick"] and _rooms_enabled and _template.selected>=0 and not _session.rooms_pending():
         _pending["template"]=_template.get_item_metadata(_template.selected)
-        _confirm.dialog_text="Crear solicitud casual para este escenario?"
+        _confirm.dialog_text="¿Crear solicitud casual para este escenario?"
     elif action=="room_join" and _kind=="rooms" and not _selected.is_empty() and not _session.rooms_pending():
         _pending["id"]=_selected["id"]
-        _confirm.dialog_text="Entrar a esta sala pública?"
+        _confirm.dialog_text="¿Entrar a esta sala pública?"
     elif action=="room_discard" and not _session.room_mutation().is_empty():
         _pending["mutation"]=_session.room_mutation()
         _confirm.dialog_text="¿Descartar el reintento local? No cancela una operación ya aceptada. Recupera la sala y actualiza Partidas después."
     elif action=="room_cancel" and _session.rooms_pending():
         _pending["id"]=_session.rooms_ticket()["id"]
-        _confirm.dialog_text="Cancelar la solicitud? Si ya se emparejó, la partida seguirá disponible."
+        _confirm.dialog_text="¿Cancelar la solicitud? Si ya se emparejó, la partida seguirá disponible."
     elif action=="invite":
         var opponent: Dictionary=_session.selected_opponent()
         if opponent.is_empty() or _template.selected<0:
@@ -504,17 +505,36 @@ func _ask(action: String) -> void:
         var template: String=_template.get_item_metadata(_template.selected)
         _pending["opponent"]=opponent["player_id"]
         _pending["template"]=template
-        _confirm.dialog_text="Invitar a "+opponent["handle"]+" al escenario "+_template.get_item_text(_template.selected)+"?"
+        _confirm.dialog_text="¿Invitar a "+opponent["handle"]+" al escenario "+_template.get_item_text(_template.selected)+"?"
     elif action in ["join","cancel"] and not _selected.is_empty():
         _pending["id"]=_selected["id"]
-        _confirm.dialog_text="Aceptar esta invitación?" if action=="join" else "Cancelar esta invitación?"
+        _confirm.dialog_text="¿Aceptar esta invitación?" if action=="join" else "¿Cancelar esta invitación?"
     elif action=="retry" and not _session.pending_order().is_empty():
         _pending["request"]=_session.pending_order()
         _confirm.dialog_text="Recuperar el recibo de la misma orden. No se creará una orden nueva."
     else:
         _pending={}
         return
+    var labels: Array=_confirm_labels(action)
+    Chrome.style_confirmation(_confirm,labels[0],labels[1])
     _confirm.popup_centered(Vector2i(500,180))
+
+# U2 #1857: the OK button names this action; when it already says
+# "Cancelar ...", the way out is "Volver" so the two never read alike.
+func _confirm_labels(action: String) -> Array:
+    match action:
+        "ranked_enqueue": return ["Buscar partida","Cancelar"]
+        "ranked_queue_cancel": return ["Cancelar búsqueda","Volver"]
+        "ranked_queue_discard", "room_discard": return ["Descartar reintento","Volver"]
+        "ranked_consent": return ["Participar" if bool(_pending.get("opted_in",false)) else "Salir de la temporada","Cancelar"]
+        "room_new", "room_quick": return ["Crear solicitud","Cancelar"]
+        "room_join": return ["Entrar a la sala","Cancelar"]
+        "room_cancel": return ["Cancelar solicitud","Volver"]
+        "invite": return ["Enviar invitación","Cancelar"]
+        "join": return ["Aceptar invitación","Cancelar"]
+        "cancel": return ["Cancelar invitación","Volver"]
+        "retry": return ["Recuperar recibo","Cancelar"]
+    return ["Confirmar","Cancelar"]
 
 func _confirmed() -> void:
     var pending := _pending
