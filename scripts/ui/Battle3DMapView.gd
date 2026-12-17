@@ -78,6 +78,7 @@ var _camp_ai_receipt: Dictionary = {}
 var _viewing_side: int = 0
 var _selected_hint_unit_id: String = ""
 var _ranges_node: Node3D = null
+var _ranges_key: Array = []
 var _ranges_visible: bool = true
 var _range_text: Label
 const GESTURE_DRAG_LIMIT := 18.0
@@ -2838,6 +2839,13 @@ func _friendly_unit_at(cell: Vector2i) -> String:
     return ""
 
 func _refresh_ranges() -> void:
+    # R1: ranges depend only on the scene snapshot, the hinted unit and the
+    # toggle. A selection tap used to rebuild them twice (inspect + select).
+    var ranges_key: Array = [_selected_hint_unit_id, _ranges_visible,
+        _scene.get_instance_id() if is_instance_valid(_scene) else 0]
+    if _ranges_visible and is_instance_valid(_ranges_node) and ranges_key == _ranges_key:
+        return
+    _ranges_key = ranges_key
     if _ranges_node != null:
         _ranges_node.get_parent().remove_child(_ranges_node)
         _ranges_node.queue_free()

@@ -2148,7 +2148,15 @@ static func _make_units(parent: Node3D,state: Dictionary,
     var transport_batches := 0
     var hidden_enemies := 0
     var player: int = viewer
+    # R1 instrumentation: CPU microseconds per logical role in this build.
+    var role_us: Dictionary = {}
+    var role_count: Dictionary = {}
+    var timed_role: String = ""
+    var timed_since: int = 0
     for unit in state.get("units",[]):
+        if not timed_role.is_empty():
+            role_us[timed_role] = int(role_us.get(timed_role,0))+Time.get_ticks_usec()-timed_since
+            timed_role = ""
         if not unit is Dictionary or int(unit.get("hp",0))<=0:
             continue
         var cell: Vector2i = unit["pos"]
@@ -2160,6 +2168,9 @@ static func _make_units(parent: Node3D,state: Dictionary,
         if not cells.has(cell) or not bool(cells[cell].get("seen",false)):
             continue
         var role: String = str(unit.get("role","line"))
+        timed_role = role
+        timed_since = Time.get_ticks_usec()
+        role_count[role] = int(role_count.get(role,0))+1
         var default_art_faction: int = FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
         if default_art_faction < 0:
             default_art_faction = faction
@@ -2582,7 +2593,9 @@ static func _make_units(parent: Node3D,state: Dictionary,
         model.set_meta("selected",str(unit["id"])==selected_id)
         parent.add_child(model)
         visible_count += 1
-    return {"visible":visible_count,"detailed":detailed,
+    if not timed_role.is_empty():
+        role_us[timed_role] = int(role_us.get(timed_role,0))+Time.get_ticks_usec()-timed_since
+    return {"role_build_us":role_us,"role_count":role_count,"visible":visible_count,"detailed":detailed,
         "native_models":native_models,"family_compatibility_models":family_compatibility_models,
         "fallback_markers":fallback_markers,
         "apc_lod":apc_lod,"g11_lod":g11_lod,
@@ -2762,6 +2775,9 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
     elif use_fog:
         explored = Visibility.explored_cells(state,viewer)
         visible = Visibility.visible_cells(state,viewer)
+    # R1 instrumentation: CPU microseconds per build phase, metadata only.
+    var timings: Dictionary = {}
+    var phase_start: int = Time.get_ticks_usec()
     var cells: Dictionary = {}
     var chunks: Array[Dictionary] = []
     for y in range(0,dims.y,Adapter.CHUNK_SIDE):
@@ -2780,13 +2796,19 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
     # One palette sample per global grid corner, reused by up to four
     # tiles and across 8x8 sectors. Cache only for this render build.
     var corner_cache: Dictionary = {}
+    timings["collect"] = Time.get_ticks_usec()-phase_start
+    phase_start = Time.get_ticks_usec()
     for chunk in chunks:
         var stats: Dictionary = _build_chunk(scene,chunk,cells,corner_cache,biome,high_quality)
         for key in counters:
             counters[key] = int(counters[key])+int(stats[key])
+    timings["chunks"] = Time.get_ticks_usec()-phase_start
+    phase_start = Time.get_ticks_usec()
     counters["trees"] = _make_cone_trees(scene,cells,biome,high_quality)
     counters["mountain_ridges"] = _make_mountain_ridges(scene,cells,biome)
     counters["biome_detail_tiles"] = _make_new_biome_details(scene,cells,biome,high_quality)
+    timings["decor"] = Time.get_ticks_usec()-phase_start
+    phase_start = Time.get_ticks_usec()
     counters["sites"] = _make_sites(scene,state,cells,high_quality)
     var missing_sites := 0
     for placed in scene.get_children():
@@ -2849,7 +2871,11 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
     else:
         drone_lod.free()
     counters["drone_center_lod_models"]=drone_count
+    timings["sites_camps_lod"] = Time.get_ticks_usec()-phase_start
+    phase_start = Time.get_ticks_usec()
     counters["units"] = _make_units(scene,state,cells,selected_id,viewer,true,guard_sculpt,guard_grip,guard_finish,guard_equipment,guard_face,high_quality)
+    timings["units"] = Time.get_ticks_usec()-phase_start
+    counters["build_timings_us"] = timings
     counters["high_quality"] = high_quality
     counters["terrain_texture_pixels"] = SurfaceFinish.HIGH_TILE_SIZE if high_quality else SurfaceFinish.TILE_SIZE
     # Android-safe, 4 Hz dynamic LOD: only cities already visible to the
