@@ -88,6 +88,7 @@ static func for_role(role: String, modern: bool = true) -> Dictionary:
     profile["attack_text"] = attack_text(profile)
     profile["range_text"] = range_text(profile)
     profile["summary_lines"] = summary_lines(profile)
+    profile["compact_text"] = compact_text(profile)
     return profile
 
 # Public base profile of any unit the viewer is allowed to see. Uses only
@@ -145,6 +146,23 @@ static func range_text(profile: Dictionary) -> String:
     text += " · un solo objetivo"
     if bool(profile.get("one_way", false)):
         text += " · se consume al impactar"
+    return text
+
+# One short line for narrow mobile cards: allowed targets and range only.
+# The full attack/range/movement lines stay in tooltips and full sheets.
+static func compact_text(profile: Dictionary) -> String:
+    if not bool(profile.get("armed", false)):
+        return "Sin armas · no ataca"
+    var yes: Array = []
+    for entry in profile.get("targets", []):
+        if bool(entry["allowed"]):
+            yes.append(str(entry["label"]))
+    var low: int = int(profile.get("range_min", 1))
+    var high: int = int(profile.get("range_max", 1))
+    var reach: String = "alc. %d" % high if low == high else "alc. %d–%d" % [low, high]
+    var text: String = "Ataca %s · %s" % [", ".join(yes), reach]
+    if bool(profile.get("one_way", false)):
+        text += " · un uso"
     return text
 
 static func summary_lines(profile: Dictionary) -> Array:
