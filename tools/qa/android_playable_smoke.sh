@@ -216,7 +216,9 @@ for ((cycle=1; cycle<=CYCLES; cycle++)); do
     network_snapshot before-navigation
     # Fixed emulator geometry is checked by the home transition helper.
     # Read-only navigation: never press the setting toggles.
-    adb shell input tap 456 750
+    # Centre of 06 AJUSTES at 2280x1080 (Godot 4.3 layout: y 661.5..747,
+    # x 31.5..961.5). y=750 fell in the 9 px gap before 07 CREDITOS.
+    adb shell input tap 456 704
     python3 "$transition" "$OUT" "$ROOT/launch.png" settings "$PKG" "$ORIGINAL_PID"
     network_snapshot settings
     adb shell input tap 2160 60

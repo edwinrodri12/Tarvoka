@@ -178,22 +178,21 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
       - `Godot 4 headless rules`, cancelado.
       - Ciclo de vida Android.
     - `Godot 4 headless rules`: `test_ai_decisions.gd:92` era un oráculo anterior a F1 (afirmaba que un destino explorado sin visión es ilegal). Tras el assert, el árbol de escena no se cerraba y el trabajo se cancelaba por tiempo. Corregido en 580f268. En Godot 4.3, los 14 tests desde `test_ai_decisions` pasan en la rama y en la base; los 108 anteriores ya pasaban en CI.
-    - **Ciclo de vida Android en emulador** (`android-playable-smoke-qa.yml`, 5 de 7 trabajos), sin resolver. Fallos:
-      - `Navigation target did not render: settings` (2 trabajos).
-      - `Surface did not recover: command` / `battle-initial` (2).
-      - `Emulator startup did not stabilize` (1).
-      - El mismo patrón ya aparece en 208ca79.
-
-      Lo verificado:
-      - La referencia de batalla (`test_android_active_battle_reference.gd`) sale idéntica en la rama y en la base.
-      - Al tocar (456,750) a 2280×1080 en local, la rama y la base se comportan igual.
-      - El único cambio del menú principal es el estilo del diálogo de salida.
-
-      No hay comparación posible: la base y los demás PR fallaban antes, en `build-once`, por el CR de Chapter01. El último éxito es del 14-dic, en otra línea. Para cerrarlo hace falta:
-      - (a) Revisar las trazas `*-trace.json` y las capturas del artefacto del run 50103218189. Descargarlo requiere permiso.
-      - (b) O lanzar el workflow (`workflow_dispatch`) en una rama de control: base más la corrección LF de Chapter01. Requiere permiso.
-
-      No es una validación en Android físico.
+    - **Ciclo de vida Android en emulador** (`android-playable-smoke-qa.yml`, run 50103218189). Diagnóstico a partir de las trazas, capturas y logcat del artefacto:
+      - **Ajustes no se abre** (`lifecycle normal` y `offline`). Las herramientas de QA son idénticas en la base y en la rama. En Godot 4.3, a 2280×1080:
+        - AJUSTES ocupa y=661.5–747 y CRÉDITOS empieza en 756, igual en la base y en la rama.
+        - El toque fijo `input tap 456 750` de `tools/qa/android_playable_smoke.sh` caía en el hueco entre los dos botones. En las capturas, la diferencia con la pantalla anterior es 0.0.
+        - El regreso (2160,60) sí cae sobre «‹ VOLVER».
+        - Corregido a `456 704` (centro medido), junto con su test de host. Lo valida el siguiente run de CI. No es un defecto de la rama.
+      - **Pedido pendiente, `battle-initial`** (emulador `-gpu swiftshader`, OpenGL ES 3.0). Los demás trabajos usan `lavapipe` con ANGLE y OpenGL ES 3.1.
+        - Al entrar en batalla, el logcat muestra 38 veces `SceneShaderGLES3: Program linking failed: Fragment shader active uniforms exceed GL_MAX_FRAGMENT_UNIFORM_VECTORS (261)`, además de un `Scudo OOM`. El proceso sigue vivo, a unos 600 ms por fotograma, con la pantalla negra.
+        - La rama no cambia shaders, materiales ni luces, y los renders A2 del terreno salen idénticos píxel a píxel a la base. El exceso viene de contenido ya presente en la base.
+        - Este trabajo pasó el 14-dic (run #98). Hay que localizar qué cambio posterior añadió uniforms, o decidir si SwiftShader con OpenGL ES 3.0 sigue siendo un objetivo. Es una decisión de Edwin.
+        - Afecta a los dispositivos con ese límite de GPU, que es plausible en gama baja. Sin validar en un dispositivo.
+      - **Batalla activa offline, `command`**. En la vista 3D, el toque en ☰ (2146,49), que según la captura cae sobre ☰ (x 2109–2183), cierra la vista 3D, pero el menú de mando no aparece. Las 25 capturas siguientes son idénticas: tablero 2D, sin errores de script en el logcat y unos 300 ms por fotograma.
+        - En local, con Godot 4.3 y eventos táctiles reales, el menú abre y permanece abierto en la base y en la rama, incluso con fotogramas de 300 ms y con la pulsación y la liberación en el mismo fotograma.
+        - Sin reproducir. Sin pruebas de que sea un defecto de la rama.
+      - **Batalla activa normal**: `Emulator startup did not stabilize` (preflight), un fallo de infraestructura.
   - **Diagnosticados, sin cambios (decisión de Edwin):**
     - `test_campaign_c04_render.gd:155`. La escolta mueve el convoy 2 casillas en diagonal y `animate_public_steps` solo anima un paso cardinal, sin rutas inventadas. La prueba y el código vienen igual de `aea9865`. Hay que decidir cómo animar un movimiento de varias casillas: con la ruta real del motor, o aceptar el salto.
     - Publicación del estudio de arte. `tarvoka-3d-pages.yml` parte de `feat/infantry-barracks-v5-final-corner-clearance-20261116`, que no tiene `tools/merge_g09_studio_inspector.py`. Cambiar la base de ese flujo de publicación no corresponde a esta rama.
@@ -207,7 +206,7 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
   - La IA aún no usa destinos sin visión.
 - **Fallos que ya existían, idénticos en la base:** además de los del triaje, `test_bastion_v9_distance_motion`, `test_live_battle_four_biomes_v20:129`, `test_online_battle_screen`, `test_online_lobby_screen` y `test_g13_main_battle_v70` (9 comprobaciones del sculpt V69).
 - **Siguiente paso técnico:**
-  1. **Punto exacto de continuación (18-dic):** la rama está en 580f268, más este registro. Hay que confirmar en el CI del PR #1858 que `Godot 4 headless rules` termina en verde, y resolver el ciclo de vida Android con (a) o (b), descritas arriba. Agrupar los cambios en pocos push.
+  1. **Punto exacto de continuación (18-dic, tarde):** en el CI del PR #1858, confirmar dos cosas: que `Godot 4 headless rules` termina en verde y que, en `android-playable-smoke-qa`, la etapa `settings` pasa con el toque corregido. Quedan pendientes: el exceso de uniforms en SwiftShader (bisecar contra el run #98 del 14-dic o que decida Edwin) y `command` en la batalla activa, sin reproducir en local.
   2. U1 y U2 solo esperan validación en Android (capturas reales y botón Atrás físico).
   3. Pruebas con requisitos de entorno, no fallos: `test_workshop_navigation` necesita `TARVOKA_WORKSHOP_NAV_QA=1`, `test_android_pending_order_reference` necesita `TARVOKA_PENDING_REFERENCE`, y `test_online_battle_screen` y `test_online_lobby_screen` necesitan dos argumentos.
   4. A2: diagnóstico hecho ([A2_BIOMAS.md](A2_BIOMAS.md), commit 869e026); la cámara de 30° espera la decisión de Edwin. Herramientas: `tools/qa/capture_a2_biomes.gd` y `tools/qa/compare_png_dirs.gd`.
