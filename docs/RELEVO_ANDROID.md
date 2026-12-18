@@ -184,6 +184,15 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
         - El toque fijo `input tap 456 750` de `tools/qa/android_playable_smoke.sh` caía en el hueco entre los dos botones. En las capturas, la diferencia con la pantalla anterior es 0.0.
         - El regreso (2160,60) sí cae sobre «‹ VOLVER».
         - Corregido a `456 704` (centro medido), junto con su test de host. Lo valida el siguiente run de CI. No es un defecto de la rama.
+      - **CI de a9f8176 (18-dic):** 58 trabajos correctos.
+        - `Godot 4 headless rules` ya pasa.
+        - Con el toque corregido, Ajustes se abre y se vuelve atrás en los tres ciclos (delta 0.5442).
+        - El siguiente paso de control falló: `check_android_menu_identity.py`, con `screen_tab` 0.464. Su máscara se tomó el 12-dic, antes del rediseño de Ajustes del 15-dic (5a3ad25f), que ya está en la base.
+        - Se sustituyó la máscara `screen_tab` por la etiqueta PANTALLA medida en la captura del run 50332285034: recorte (168,127,300,152), 33×6. `MIN_DICE` y el resto de las máscaras no cambian.
+        - Reproduje el checker en el navegador con el BOX de Pillow en dos pasadas, y da los mismos valores que el CI (title 1.0 y screen_tab 0.464).
+        - Con la nueva máscara: 1.0 en las 6 capturas de Ajustes y 0.0 en las de inicio. El contrato sintético sigue cumpliéndose: 0.99 sobre sí misma, y 0 con las cabeceras cruzadas y con el marcador ausente.
+        - **Pendiente:** que Edwin revise la máscara, como pide el propio checker.
+        - Los demás fallos son idénticos al run anterior: el volumen (3), C04, el estudio, `battle-initial` en SwiftShader, `command` y el arranque del emulador.
       - **Pedido pendiente, `battle-initial`** (emulador `-gpu swiftshader`, OpenGL ES 3.0). Los demás trabajos usan `lavapipe` con ANGLE y OpenGL ES 3.1.
         - Al entrar en batalla, el logcat muestra 38 veces `SceneShaderGLES3: Program linking failed: Fragment shader active uniforms exceed GL_MAX_FRAGMENT_UNIFORM_VECTORS (261)`, además de un `Scudo OOM`. El proceso sigue vivo, a unos 600 ms por fotograma, con la pantalla negra.
         - La rama no cambia shaders, materiales ni luces, y los renders A2 del terreno salen idénticos píxel a píxel a la base. El exceso viene de contenido ya presente en la base.
@@ -206,7 +215,7 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
   - La IA aún no usa destinos sin visión.
 - **Fallos que ya existían, idénticos en la base:** además de los del triaje, `test_bastion_v9_distance_motion`, `test_live_battle_four_biomes_v20:129`, `test_online_battle_screen`, `test_online_lobby_screen` y `test_g13_main_battle_v70` (9 comprobaciones del sculpt V69).
 - **Siguiente paso técnico:**
-  1. **Punto exacto de continuación (18-dic, tarde):** en el CI del PR #1858, confirmar dos cosas: que `Godot 4 headless rules` termina en verde y que, en `android-playable-smoke-qa`, la etapa `settings` pasa con el toque corregido. Quedan pendientes: el exceso de uniforms en SwiftShader (bisecar contra el run #98 del 14-dic o que decida Edwin) y `command` en la batalla activa, sin reproducir en local.
+  1. **Punto exacto de continuación (18-dic, noche):** en el CI del PR #1858, comprobar que `lifecycle (normal)` y `lifecycle (offline)` pasan la identidad de Ajustes con la máscara nueva, o ver el siguiente paso que falla. Quedan pendientes: el exceso de uniforms en SwiftShader (bisecar contra el run #98 del 14-dic o que decida Edwin) y `command` en la batalla activa, sin reproducir en local.
   2. U1 y U2 solo esperan validación en Android (capturas reales y botón Atrás físico).
   3. Pruebas con requisitos de entorno, no fallos: `test_workshop_navigation` necesita `TARVOKA_WORKSHOP_NAV_QA=1`, `test_android_pending_order_reference` necesita `TARVOKA_PENDING_REFERENCE`, y `test_online_battle_screen` y `test_online_lobby_screen` necesitan dos argumentos.
   4. A2: diagnóstico hecho ([A2_BIOMAS.md](A2_BIOMAS.md), commit 869e026); la cámara de 30° espera la decisión de Edwin. Herramientas: `tools/qa/capture_a2_biomes.gd` y `tools/qa/compare_png_dirs.gd`.

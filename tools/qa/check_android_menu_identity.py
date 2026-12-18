@@ -2,7 +2,11 @@
 """Recognize the certified Home and Settings headers at the fixed QA viewport.
 
 Masks are downsampled text-color silhouettes from run 49048222073, offline
-artifact 16648442957, cycle-01/resume.png and cycle-01/settings.png.
+artifact 16648442957, cycle-01/resume.png and cycle-01/settings.png. The
+settings screen_tab mask was replaced after the integrated 15-dec settings
+layout (tabs PANTALLA..SONIDO): run 50332285034, artifact 17242483811,
+cycle-01/settings.png; it scores 1.0 on all six settings captures of that
+run (normal and offline) and 0.0 on their home frames.
 This is a visual regression gate, not OCR, gameplay or device certification.
 An intentional branding/layout change requires reviewed replacement masks.
 """
@@ -23,7 +27,9 @@ TEMPLATES = {
     ),
     'settings': (
         ('title', (14, 39, 389, 75), 'gold', (94, 9), '+IcjOJmAEBiRO+875z7N8sYAwGbF773jHMtsazwCA9sWCMQMW+2xuPAYD2xeI9wz7xzG48BgfbEcjBjPtnMy34EB/swyMDNjzMfJ5gwEefeI94AAAAAAAAAAYAAAAAAAAAAAAAADgAAAAA=='),
-        ('screen_tab', (229, 128, 354, 153), 'white', (31, 6), 'YkcAAOz+2RHd6bJzO9fk5N2p72AAAAAA'),
+        # PANTALLA tab label of the settings layout integrated on 15-dec
+        # (5a3ad25f); see the module docstring for its source capture.
+        ('screen_tab', (168, 127, 300, 152), 'white', (33, 6), 'AAAAAByX2SMK706Th3enScJu1r+wAAAAAA=='),
     ),
 }
 
