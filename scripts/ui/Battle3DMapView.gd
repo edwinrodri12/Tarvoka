@@ -2212,7 +2212,7 @@ func _confirm_3d_order() -> void:
                 var before_cell: Vector2i=item["pos"]
                 var target_cell: Vector2i=order.get("cell",Vector2i.ZERO)
                 var origin_world: Vector3=Terrain.world_at(item["pos"])+Vector3(
-                    0,Terrain.height_at(_cells,item["pos"])+(-0.07 if is_patrol else 0.43),0)
+                    0,Terrain.model_surface_y(_cells,item["pos"])+(-0.07 if is_patrol else 0.43),0)
                 if str(item.get("role","")) in ["fighter","bomber"]:
                     var aircraft: Node3D=_scene.find_child("Unidad3D_"+command_id,false,false) as Node3D if _scene!=null else null
                     var marker: String="a08_revision" if str(item.get("role",""))=="bomber" else "fighter_art_revision"
@@ -2220,7 +2220,7 @@ func _confirm_3d_order() -> void:
                         break
                     # Take the authoritative old cell altitude, not a transient pose.
                     origin_world=Terrain.world_at(item["pos"])+Vector3(
-                        0,Terrain.height_at(_cells,item["pos"])+2.45,0)
+                        0,Terrain.model_surface_y(_cells,item["pos"])+2.45,0)
                 visual={
                     "patrol_translate":is_patrol and PatrolActions.can_interpolate(_cells,before_cell,target_cell),
                     "unit_id":command_id,
@@ -2819,7 +2819,7 @@ func inspect_cell(cell: Vector2i, recenter: bool = true) -> bool:
     cursor.name = "CursorInspeccionSinOrden"
     cursor.mesh = ring
     cursor.position = Terrain.world_at(cell)+Vector3(0,
-        Terrain.height_at(_cells,cell)+0.065,0)
+        Terrain.model_surface_y(_cells,cell)+0.065,0)
     _scene.add_child(cursor)
     _cursor = cursor
     if recenter:

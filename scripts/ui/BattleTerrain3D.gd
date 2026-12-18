@@ -55,6 +55,7 @@ const CorvetteArt = preload("res://scripts/ui/M03CorvetteV1.gd")
 const FrigateArt = preload("res://scripts/ui/M04FrigateV1.gd")
 const FactionIdentity = preload("res://scripts/ui/FactionIdentity.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
+const StudioMountains = preload("res://scripts/ui/BattleStudioMountain3D.gd")
 const Biomes = preload("res://scripts/ui/WinterBattleBiome.gd")
 const CELL := 2.40
 const MAX_DETAILED_UNITS := 8
@@ -1645,114 +1646,28 @@ static func _make_cone_trees(parent: Node3D,cells: Dictionary,
         parent.add_child(snow_draw)
     return positions.size()
 
-static func _ridge_angle(cells: Dictionary,cell: Vector2i) -> float:
-    var east_west := 0
-    var north_south := 0
-    for direction in [Vector2i(-1,0),Vector2i(1,0),Vector2i(0,-1),Vector2i(0,1)]:
-        var neighbour: Dictionary = cells.get(cell+direction,{})
-        if not bool(neighbour.get("details",false)) or str(neighbour.get("kind","unknown"))!="mountain":
-            continue
-        if direction.x!=0:
-            east_west += 1
-        else:
-            north_south += 1
-    var jitter: float = float(posmod(cell.x*31+cell.y*17,13))/13.0
-    if east_west>north_south:
-        return (jitter-0.5)*0.24
-    if north_south>east_west:
-        return PI*0.5+(jitter-0.5)*0.24
-    return jitter*TAU
-
-# Split facets around a slightly recessed center to create real rock planes
-# without changing any shared edge or opening a seam between triangles.
-static func _ridge_face(tool: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,
-        ca: Color,cb: Color,cc: Color) -> void:
-    var mid: Vector3 = (a+b+c)/3.0
-    mid.y -= 0.035
-    var tint: Color = ((ca+cb+cc)/3.0).darkened(0.08)
-    _tri_tinted(tool,a,b,mid,ca,cb,tint)
-    _tri_tinted(tool,b,c,mid,cb,cc,tint)
-    _tri_tinted(tool,c,a,mid,cc,ca,tint)
-
 static func _make_mountain_ridges(parent: Node3D,cells: Dictionary,
-        biome: String) -> int:
-    var transforms: Array[Transform3D] = []
-    for cell in cells:
-        var tile: Dictionary = cells[cell]
-        if str(tile.get("kind",""))!="mountain" or not bool(tile.get("details",false)):
+        biome: String,high_quality: bool) -> int:
+    var visual_tiles: Dictionary = {}
+    for cell: Vector2i in cells:
+        var public: Dictionary = cells[cell]
+        if not bool(public.get("details",false)):
             continue
-        var base: Vector3 = world_at(cell)
-        base.y = height_at(cells,cell)+0.33
-        var angle: float = _ridge_angle(cells,cell)
-        var shape := Basis(Vector3.UP,angle).scaled(
-            Vector3(0.95,0.9+float(posmod(cell.x*11+cell.y,4))*0.07,0.95))
-        transforms.append(Transform3D(shape,base))
-    if transforms.is_empty():
-        return 0
-    var rock: Color = _biome_color("mountain",Vector2i(2,2),biome)
-    var shadow: Color = rock.darkened(0.25)
-    var light: Color = rock.lightened(0.12)
-    var crest: Color = (
-        Biomes.SNOW if biome==Biomes.WINTER else
-        Color("#b4b8b6") if biome==Biomes.URBAN else
-        Color("#e1ab79") if biome==Biomes.DESERT else
-        Color("#c2ac89") if biome==Biomes.CANYON else
-        Color("#80a69b") if biome==Biomes.COASTAL else Color("#96a9a0"))
-    var nw := Vector3(-0.84,-0.37,-0.80)
-    var ne := Vector3(0.76,-0.40,-0.86)
-    var se := Vector3(0.85,-0.42,0.74)
-    var sw := Vector3(-0.81,-0.35,0.81)
-    var peak_a := Vector3(-0.33,1.08,-0.18)
-    var peak_b := Vector3(0.35,0.83,0.19)
-    match biome:
-        Biomes.DESERT:
-            peak_a = Vector3(-0.34,0.91,-0.24)
-            peak_b = Vector3(0.34,0.89,0.20)
-        Biomes.CANYON:
-            peak_a = Vector3(-0.37,1.02,-0.27)
-            peak_b = Vector3(0.38,1.00,0.21)
-        Biomes.WINTER:
-            peak_a = Vector3(-0.31,1.20,-0.18)
-            peak_b = Vector3(0.35,0.92,0.19)
-        Biomes.URBAN:
-            peak_a.y = 0.72
-            peak_b.y = 0.62
-        Biomes.COASTAL:
-            peak_a = Vector3(-0.47,0.98,-0.18)
-            peak_b = Vector3(0.29,0.70,0.21)
-    var mesh_tool := SurfaceTool.new()
-    mesh_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-    _ridge_face(mesh_tool,nw,ne,peak_a,shadow,rock,crest)
-    _ridge_face(mesh_tool,ne,peak_b,peak_a,rock,light,crest)
-    _ridge_face(mesh_tool,ne,se,peak_b,light,rock,light)
-    _ridge_face(mesh_tool,se,sw,peak_b,shadow,rock,crest)
-    _ridge_face(mesh_tool,sw,peak_a,peak_b,shadow,crest,light)
-    _ridge_face(mesh_tool,sw,nw,peak_a,rock,shadow,crest)
-    # Close the underside and add a center seam for close orbit inspection.
-    _tri(mesh_tool,nw,sw,ne,shadow)
-    _tri(mesh_tool,ne,sw,se,shadow)
-    mesh_tool.generate_normals()
-    var peaks: ArrayMesh = mesh_tool.commit()
-    var material := StandardMaterial3D.new()
-    SurfaceFinish.apply(material,"rock")
-    material.roughness = 0.97
-    material.cull_mode = BaseMaterial3D.CULL_DISABLED
-    peaks.surface_set_material(0,material)
-    var multi := MultiMesh.new()
-    multi.mesh = peaks
-    multi.transform_format = MultiMesh.TRANSFORM_3D
-    multi.instance_count = transforms.size()
-    for i in range(transforms.size()):
-        multi.set_instance_transform(i,transforms[i])
-    var rock_instance := MultiMeshInstance3D.new()
-    rock_instance.name = "Macizos3DPorBiomaV20"
-    rock_instance.multimesh = multi
-    parent.add_child(rock_instance)
-    return transforms.size()
+        var kind: String = str(public.get("kind",""))
+        if kind not in ["mountain","plain","forest"]:
+            continue
+        visual_tiles[cell] = {"x":cell.x,"z":cell.y,"center":world_at(cell),
+            "top":_cell_height(public),"corners":_corners(cells,cell),"half":CELL*0.5,
+            "kind":kind}
+    var count: int = StudioMountains.build(parent,visual_tiles,biome,high_quality)
+    for cell in visual_tiles:
+        if visual_tiles[cell].has("ridge_center"):
+            cells[cell]["ridge_center"] = visual_tiles[cell]["ridge_center"]
+    return count
 
-# Native control-objective art. One static draw node, three opaque material
-# surfaces; no collision, lights, producer or new tactical state. Keep the
-# generator here because the existing Pages compositor copies this file.
+static func model_surface_y(cells: Dictionary,cell: Vector2i) -> float:
+    return height_at(cells,cell)+float(cells.get(cell,{}).get("ridge_center",0.0))
+
 static func _relay_box(tool:SurfaceTool,center:Vector3,size:Vector3,basis:Basis=Basis.IDENTITY)->void:
     var part:=BoxMesh.new()
     part.size=size
@@ -2660,7 +2575,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
             altitude=-0.04
         if role=="usv" and model.has_meta("m08_art_revision"):
             altitude=0.0
-        model.position = world_at(cell)+Vector3(0,height_at(cells,cell)+altitude,0)
+        model.position = world_at(cell)+Vector3(0,model_surface_y(cells,cell)+altitude,0)
         if role=="loitering" and A03Art.has_model(model):
             model.set_meta("a03_rest_position",model.position)
         if role=="ucav" and A04Art.has_model(model):
@@ -2674,8 +2589,9 @@ static func _make_units(parent: Node3D,state: Dictionary,
         # to this public terrain fan. Fallbacks and water stay unchanged.
         if role in ["line","engineer","scout","assault","piercer"] and bool(model.get_meta("tarvoka_infantry_family_v1",false)) and str(cells[cell].get("kind","unknown")) not in ["water","unknown"]:
             var ground_center: float=_cell_height(cells[cell])
+            var ridge_lift: float=float(cells[cell].get("ridge_center",0.0))
             var ground_corners: PackedFloat32Array=_corners(cells,cell)
-            var sampler: Callable=func(x: float,z: float)->float: return SurfaceSampler.height(ground_center,ground_corners,x,z,CELL*0.5)
+            var sampler: Callable=func(x: float,z: float)->float: return SurfaceSampler.height(ground_center,ground_corners,x,z,CELL*0.5)+ridge_lift
             var contact: Dictionary=InfantryGroundContact.align_rest(model,world_at(cell),CELL*0.5,sampler)
             if not contact.is_empty():
                 model.set_meta("tarvoka_infantry_ground_contact",true)
@@ -2891,7 +2807,7 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
         for key in counters:
             counters[key] = int(counters[key])+int(stats[key])
     counters["trees"] = _make_cone_trees(scene,cells,biome,high_quality)
-    counters["mountain_ridges"] = _make_mountain_ridges(scene,cells,biome)
+    counters["mountain_ridges"] = _make_mountain_ridges(scene,cells,biome,high_quality)
     counters["biome_detail_tiles"] = _make_new_biome_details(scene,cells,biome,high_quality)
     counters["sites"] = _make_sites(scene,state,cells,high_quality)
     var missing_sites := 0
