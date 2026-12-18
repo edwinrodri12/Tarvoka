@@ -198,10 +198,15 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
         - La rama no cambia shaders, materiales ni luces, y los renders A2 del terreno salen idénticos píxel a píxel a la base. El exceso viene de contenido ya presente en la base.
         - Este trabajo pasó el 14-dic (run #98). Hay que localizar qué cambio posterior añadió uniforms, o decidir si SwiftShader con OpenGL ES 3.0 sigue siendo un objetivo. Es una decisión de Edwin.
         - Afecta a los dispositivos con ese límite de GPU, que es plausible en gama baja. Sin validar en un dispositivo.
+        - **Rastreo, 18-dic:**
+          - El éxito del run #98 (571731d9, rama `qa/api36-safe-ui-back-main-m06-20261214`) no es antecesor de la base. Su merge-base es 66acf4a7, a 313 commits de d70727d.
+          - Entre ese punto y la base, `Battle3DMapView.gd` y `BattleTerrain3D.gd` suman unas 1.500 líneas. No hay luces ni shaders nuevos en la batalla; sí los hay en la campaña, el catálogo y el estudio de tanques.
+          - Atribuirlo exige ejecutar en SwiftShader: lanzar el workflow con `workflow_dispatch` sobre la base más la corrección LF (requiere permiso), o en un dispositivo con OpenGL ES 3.0.
       - **Batalla activa offline, `command`**. En la vista 3D, el toque en ☰ (2146,49), que según la captura cae sobre ☰ (x 2109–2183), cierra la vista 3D, pero el menú de mando no aparece. Las 25 capturas siguientes son idénticas: tablero 2D, sin errores de script en el logcat y unos 300 ms por fotograma.
         - En local, con Godot 4.3 y eventos táctiles reales, el menú abre y permanece abierto en la base y en la rama, incluso con fotogramas de 300 ms y con la pulsación y la liberación en el mismo fotograma.
+        - También lo probé con render OpenGL real (no headless) y fotogramas de 300 ms, en la base y en la rama: el menú queda visible. El fundido empieza en alfa 0.88, así que no queda transparente.
         - Sin reproducir. Sin pruebas de que sea un defecto de la rama.
-      - **Batalla activa normal**: `Emulator startup did not stabilize` (preflight), un fallo de infraestructura.
+      - **Batalla activa normal**: en 5cda17c falló con `Emulator startup did not stabilize`. En a9f8176, `adb shell am wait-for-broadcast-idle` agotó los 60 s antes de instalar el APK. Es infraestructura del emulador; el juego no llegó a arrancar.
   - **Diagnosticados, sin cambios (decisión de Edwin):**
     - `test_campaign_c04_render.gd:155`. La escolta mueve el convoy 2 casillas en diagonal y `animate_public_steps` solo anima un paso cardinal, sin rutas inventadas. La prueba y el código vienen igual de `aea9865`. Hay que decidir cómo animar un movimiento de varias casillas: con la ruta real del motor, o aceptar el salto.
     - Publicación del estudio de arte. `tarvoka-3d-pages.yml` parte de `feat/infantry-barracks-v5-final-corner-clearance-20261116`, que no tiene `tools/merge_g09_studio_inspector.py`. Cambiar la base de ese flujo de publicación no corresponde a esta rama.
