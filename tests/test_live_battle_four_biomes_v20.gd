@@ -129,7 +129,15 @@ func _check_native_presence_and_resolution() -> void:
         assert(counts["visible"]==roster.size() and counts["native_models"]==roster.size())
         assert(counts["fallback_markers"]==0)
         var tree: MultiMeshInstance3D = rendered.get_node_or_null("BosqueInstanciado3D") as MultiMeshInstance3D
-        assert(tree!=null and tree.multimesh.instance_count==2)
+        assert(tree!=null)
+        var instances := 0
+        var species: Dictionary = {}
+        for child in rendered.get_children():
+            if child is MultiMeshInstance3D and child.has_meta("studio_forest_species"):
+                instances+=child.multimesh.instance_count
+                species[child.get_meta("studio_forest_species")]=true
+        assert(instances==2 and species.has(0) and (species.has(1) or species.has(2)))
+        assert(rendered.get_meta("studio_forest_batches")==2)
         var tree_mesh: ArrayMesh = tree.multimesh.mesh as ArrayMesh
         assert(tree_mesh!=null)
         var vertices: int = tree_mesh.surface_get_array_len(0)
@@ -186,7 +194,12 @@ func _check_biome(value: String,dims: Vector2i,
     assert(int(stats["land"])+int(stats["water"])+int(stats["unknown"])
         ==dims.x*dims.y)
     assert(int(stats["terrain_blend_extra_batches"])==0)
-    assert(int(stats["biome_extra_batches"])<=2)
+    var ridge_stats: Dictionary = model.get_meta("studio_mountains_v18b",{})
+    var ridge_batches: int = int(ridge_stats.get("draw_batches",0))
+    assert(ridge_batches<=2)
+    assert(int(stats["biome_extra_batches"])==ridge_batches+
+        int(value==Biomes.WINTER and int(stats["trees"])>0)+
+        int(int(stats["biome_detail_tiles"])>0))
     assert(int(stats["terrain_blend_palette_samples"])<=(dims.x+1)*(dims.y+1))
     assert(model.get_meta("public_cells").size()==dims.x*dims.y)
     var public: Dictionary = model.get_meta("public_cells")
@@ -228,10 +241,15 @@ func _check_biome(value: String,dims: Vector2i,
         assert(int(stats["units"]["hidden_enemies"])>=1)
         assert(model.find_child("Unidad3D_E",true,false)==null)
     else:
-        var ridges: MultiMeshInstance3D = model.find_child(
-            "Macizos3DPorBiomaV20",true,false) as MultiMeshInstance3D
-        assert(int(stats["mountain_ridges"])>0 and ridges!=null)
-        assert(ridges.multimesh.instance_count==int(stats["mountain_ridges"]))
+        var ridges := model.get_node_or_null("MacizosErosionadosContinuosV7") as MeshInstance3D
+        var mountain_tiles: int = int(stats["mountain_ridges"])
+        assert(mountain_tiles>0 and ridges!=null and ridges.mesh!=null)
+        assert(ridge_stats["tiles"]==mountain_tiles and ridge_stats["divisions"]==6)
+        assert(ridge_stats["triangles"]==mountain_tiles*72)
+        assert(ridges.mesh.surface_get_array_index_len(0)==mountain_tiles*72*3)
+        var slope_mesh := model.get_node_or_null("TaludesTransicionV11") as MeshInstance3D
+        assert((slope_mesh!=null)==(int(ridge_stats["foothill_triangles"])>0))
+        assert(ridge_batches==1+int(slope_mesh!=null))
         var woods: MultiMeshInstance3D = model.find_child(
             "BosqueInstanciado3D",true,false) as MultiMeshInstance3D
         assert(int(stats["trees"])>0 and woods!=null)
@@ -248,6 +266,10 @@ func _check_biome(value: String,dims: Vector2i,
         var premium: Node3D = Terrain.build(state,"F",0,false,false,false,false,false,true)
         assert(premium!=null and premium.get_meta("visual_biome")==value)
         assert(premium.get_meta("public_cells")==public)
+        var detail_ridges: Dictionary = premium.get_meta("studio_mountains_v18b",{})
+        if not detail_ridges.is_empty():
+            assert(detail_ridges["divisions"]==12 and detail_ridges["triangles"]==
+                int(stats["mountain_ridges"])*288)
         var high_stats: Dictionary = premium.get_meta("render_stats")
         assert(high_stats["high_quality"] and high_stats["terrain_texture_pixels"]==256)
         assert(not stats["high_quality"] and stats["terrain_texture_pixels"]==64)
@@ -497,13 +519,16 @@ func _run() -> void:
     _check_native_presence_and_resolution()
     await _check_physical_framebuffer()
     root.content_scale_size = Vector2i(1280,800)
-    assert(Biomes.CHOICES.size()==6)
+    assert(Biomes.CHOICES.size()==9)
     assert(Biomes.from_index(0)==Biomes.TEMPERATE)
     assert(Biomes.from_index(1)==Biomes.WINTER)
     assert(Biomes.from_index(2)==Biomes.CANYON)
     assert(Biomes.from_index(3)==Biomes.COASTAL)
     assert(Biomes.from_index(4)==Biomes.DESERT)
     assert(Biomes.from_index(5)==Biomes.URBAN)
+    assert(Biomes.from_index(6)==Biomes.TROPICAL)
+    assert(Biomes.from_index(7)==Biomes.WETLAND)
+    assert(Biomes.from_index(8)==Biomes.ARCHIPELAGO)
     assert(Biomes.index_for({})==0)
     assert(Biomes.index_for({Biomes.FIELD:Biomes.WINTER})==1)
     assert(not Biomes.valid("unknown"))
@@ -514,7 +539,7 @@ func _run() -> void:
         var s: Color = Terrain._biome_color("plain",Vector2i(2,4),value)
         assert(c!=s)
         _check_biome(value,Vector2i(10,8))
-    assert(different_colors.size()==6)
+    assert(different_colors.size()==9)
     _check_biome(Biomes.COASTAL,Vector2i(24,18))
     _check_biome(Biomes.WINTER,Vector2i(40,30))
     _check_biome(Biomes.CANYON,Vector2i(40,30),true)
@@ -526,8 +551,8 @@ func _run() -> void:
     root.add_child(main)
     for i in range(7):
         await process_frame
-    assert(main.biome_picker.item_count==6)
-    assert(main.skirmish_setup.biome_picker.item_count==6)
+    assert(main.biome_picker.item_count==9)
+    assert(main.skirmish_setup.biome_picker.item_count==9)
     assert(main.battle_3d_button!=null)
     assert(main.compact_3d!=null)
     assert(main.battle_3d_view==null)
