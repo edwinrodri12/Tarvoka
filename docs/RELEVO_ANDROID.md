@@ -204,6 +204,15 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
         - **Pendiente:** que Edwin revise las referencias.
         - `lifecycle (offline)` falló por infraestructura: ANR del lanzador de Android antes de que arrancara el juego.
         - Las dos `active-battle` ya fallan igual en `command`; el síntoma es reproducible en el emulador.
+      - **CI de 77dbb55 (18-dic): `lifecycle (normal)` y `lifecycle (offline)` en verde.** Ciclo de vida, navegación a Ajustes, identidad y HUD libre superados en el emulador. No es una validación en un dispositivo físico.
+        - `active-battle (normal)`: `am wait-for-broadcast-idle`, infraestructura.
+        - `active-battle (offline)`: `command`.
+        - `pending-orders`: SwiftShader.
+        - `Godot 4 headless rules` se canceló al llegar a 10 min.
+          - Los 122 tests en serie suman 551 s de pasos en el run verde de a9f8176, que duró 9.3 min.
+          - En local, la duración por test es igual a la de la base: `test_road_command_menu` tarda 10.9 s frente a 10.4 s, en tres repeticiones.
+          - La rama `faro/biome-finish-recovery-20261217` sufre las mismas cancelaciones (runs 8086 y 8081).
+          - Subí `timeout-minutes` de 10 a 15 en `godot-rules.yml`. Cada test conserva su propio `timeout`.
       - **Pedido pendiente, `battle-initial`** (emulador `-gpu swiftshader`, OpenGL ES 3.0). Los demás trabajos usan `lavapipe` con ANGLE y OpenGL ES 3.1.
         - Al entrar en batalla, el logcat muestra 38 veces `SceneShaderGLES3: Program linking failed: Fragment shader active uniforms exceed GL_MAX_FRAGMENT_UNIFORM_VECTORS (261)`, además de un `Scudo OOM`. El proceso sigue vivo, a unos 600 ms por fotograma, con la pantalla negra.
         - La rama no cambia shaders, materiales ni luces, y los renders A2 del terreno salen idénticos píxel a píxel a la base. El exceso viene de contenido ya presente en la base.
@@ -231,7 +240,7 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
   - La IA aún no usa destinos sin visión.
 - **Fallos que ya existían, idénticos en la base:** además de los del triaje, `test_bastion_v9_distance_motion`, `test_live_battle_four_biomes_v20:129`, `test_online_battle_screen`, `test_online_lobby_screen` y `test_g13_main_battle_v70` (9 comprobaciones del sculpt V69).
 - **Siguiente paso técnico:**
-  1. **Punto exacto de continuación (18-dic, noche 2):** en el CI del PR #1858, comprobar que `lifecycle (normal/offline)` terminan en verde con las referencias HUD nuevas, o salvo fallo de infraestructura del emulador. Quedan pendientes: el exceso de uniforms en SwiftShader (`pending-orders`) y `command` en `active-battle`, reproducible en el emulador pero no en local.
+  1. **Punto exacto de continuación (18-dic, cierre):** la rama está en el commit del límite de 15 min de `godot-rules.yml`. Hay que confirmar en el CI del PR #1858 que `Godot 4 headless rules` y los dos `lifecycle` terminan en verde. Pendientes en Android, ninguno atribuible a la rama: `pending-orders` (uniforms en SwiftShader con OpenGL ES 3.0) y `command` en `active-battle` (reproducible en el emulador, no en local). Pendientes de decisión de Edwin: revisar la máscara de identidad y las referencias HUD; el volumen (`test_landscape_command_results:267`); C04; la rama base de la publicación del estudio; A2 (cámara); A1 (arte); D1; C1.
   2. U1 y U2 solo esperan validación en Android (capturas reales y botón Atrás físico).
   3. Pruebas con requisitos de entorno, no fallos: `test_workshop_navigation` necesita `TARVOKA_WORKSHOP_NAV_QA=1`, `test_android_pending_order_reference` necesita `TARVOKA_PENDING_REFERENCE`, y `test_online_battle_screen` y `test_online_lobby_screen` necesitan dos argumentos.
   4. A2: diagnóstico hecho ([A2_BIOMAS.md](A2_BIOMAS.md), commit 869e026); la cámara de 30° espera la decisión de Edwin. Herramientas: `tools/qa/capture_a2_biomes.gd` y `tools/qa/compare_png_dirs.gd`.
