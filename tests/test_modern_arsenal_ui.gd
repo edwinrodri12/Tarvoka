@@ -26,8 +26,11 @@ func _run() -> void:
     var dialog: ConfirmationDialog = main.new_game_dialog
     board.size = Vector2(800,640)
 
-    assert(roster.item_count == 3 and scenarios.item_count == 5)
-    assert(scenarios.get_item_id(4) == Scenarios.RANDOM_SCENARIO_ID)
+    assert(roster.item_count == 3)
+    var expected_scenarios := [0,1,2,3,Scenarios.RANDOM_SCENARIO_ID,Scenarios.GEOGRAPHIC_SCENARIO_ID]
+    assert(scenarios.item_count == expected_scenarios.size())
+    for index in range(expected_scenarios.size()):
+        assert(scenarios.get_item_id(index) == expected_scenarios[index])
     assert(roster.get_selected_id() == 0)
     var previous: Dictionary = board.state.duplicate(true)
     scenarios.select(3)
