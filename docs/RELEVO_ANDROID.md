@@ -169,6 +169,31 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
     - 70089a6: `test_engineer_index_live_view`. El gesto se mantiene cuando la vista ya tiene tamaño; el cambio de tamaño anula gestos, como debe.
     - 2a9082e: C01 `playable-campaign.yml` se ejecuta en OpenGL con xvfb. El renderizador ficticio de `--headless` imprime `Parameter "m" is null` al liberar mallas, también con un BoxMesh suelto. El grep de errores no cambia.
     - af7902d: G05 Ingeniero. El grep del workflow pasa a la llamada con `engineer_level`: LOD8 dentro del presupuesto y LOD6 fuera, desde `3507c1ae`.
+  - **CI de 5cda17c en Linux (18-dic):** 56 trabajos correctos.
+    - Confirmados en Linux: C03 render, la ciudad V7, el índice del ingeniero, C01 y G05.
+    - Fallos restantes:
+      - `test_landscape_command_results.gd:267`: el volumen, en P0-07, P0-08 y UI quick smoke. Decide Edwin.
+      - C04.
+      - Publicación del estudio.
+      - `Godot 4 headless rules`, cancelado.
+      - Ciclo de vida Android.
+    - `Godot 4 headless rules`: `test_ai_decisions.gd:92` era un oráculo anterior a F1 (afirmaba que un destino explorado sin visión es ilegal). Tras el assert, el árbol de escena no se cerraba y el trabajo se cancelaba por tiempo. Corregido en 580f268. En Godot 4.3, los 14 tests desde `test_ai_decisions` pasan en la rama y en la base; los 108 anteriores ya pasaban en CI.
+    - **Ciclo de vida Android en emulador** (`android-playable-smoke-qa.yml`, 5 de 7 trabajos), sin resolver. Fallos:
+      - `Navigation target did not render: settings` (2 trabajos).
+      - `Surface did not recover: command` / `battle-initial` (2).
+      - `Emulator startup did not stabilize` (1).
+      - El mismo patrón ya aparece en 208ca79.
+
+      Lo verificado:
+      - La referencia de batalla (`test_android_active_battle_reference.gd`) sale idéntica en la rama y en la base.
+      - Al tocar (456,750) a 2280×1080 en local, la rama y la base se comportan igual.
+      - El único cambio del menú principal es el estilo del diálogo de salida.
+
+      No hay comparación posible: la base y los demás PR fallaban antes, en `build-once`, por el CR de Chapter01. El último éxito es del 14-dic, en otra línea. Para cerrarlo hace falta:
+      - (a) Revisar las trazas `*-trace.json` y las capturas del artefacto del run 50103218189. Descargarlo requiere permiso.
+      - (b) O lanzar el workflow (`workflow_dispatch`) en una rama de control: base más la corrección LF de Chapter01. Requiere permiso.
+
+      No es una validación en Android físico.
   - **Diagnosticados, sin cambios (decisión de Edwin):**
     - `test_campaign_c04_render.gd:155`. La escolta mueve el convoy 2 casillas en diagonal y `animate_public_steps` solo anima un paso cardinal, sin rutas inventadas. La prueba y el código vienen igual de `aea9865`. Hay que decidir cómo animar un movimiento de varias casillas: con la ruta real del motor, o aceptar el salto.
     - Publicación del estudio de arte. `tarvoka-3d-pages.yml` parte de `feat/infantry-barracks-v5-final-corner-clearance-20261116`, que no tiene `tools/merge_g09_studio_inspector.py`. Cambiar la base de ese flujo de publicación no corresponde a esta rama.
@@ -182,7 +207,7 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
   - La IA aún no usa destinos sin visión.
 - **Fallos que ya existían, idénticos en la base:** además de los del triaje, `test_bastion_v9_distance_motion`, `test_live_battle_four_biomes_v20:129`, `test_online_battle_screen`, `test_online_lobby_screen` y `test_g13_main_battle_v70` (9 comprobaciones del sculpt V69).
 - **Siguiente paso técnico:**
-  1. **Punto exacto de continuación (17-dic):** la rama está en d52bb79, más este registro. A la hora del corte, el CI de d52bb79 seguía en cola en GitHub (falta de ejecutores). Hay que abrir el PR #1858, Checks, y confirmar en Linux que C03 render, la ciudad V7, el índice del ingeniero, C01 y G05 pasan. Cualquier otro fallo se clasifica comparándolo con la base `d70727d` en Godot 4.3 local. Agrupar los cambios en pocos push: cada push lanza unos 60 workflows.
+  1. **Punto exacto de continuación (18-dic):** la rama está en 580f268, más este registro. Hay que confirmar en el CI del PR #1858 que `Godot 4 headless rules` termina en verde, y resolver el ciclo de vida Android con (a) o (b), descritas arriba. Agrupar los cambios en pocos push.
   2. U1 y U2 solo esperan validación en Android (capturas reales y botón Atrás físico).
   3. Pruebas con requisitos de entorno, no fallos: `test_workshop_navigation` necesita `TARVOKA_WORKSHOP_NAV_QA=1`, `test_android_pending_order_reference` necesita `TARVOKA_PENDING_REFERENCE`, y `test_online_battle_screen` y `test_online_lobby_screen` necesitan dos argumentos.
   4. A2: diagnóstico hecho ([A2_BIOMAS.md](A2_BIOMAS.md), commit 869e026); la cámara de 30° espera la decisión de Edwin. Herramientas: `tools/qa/capture_a2_biomes.gd` y `tools/qa/compare_png_dirs.gd`.
