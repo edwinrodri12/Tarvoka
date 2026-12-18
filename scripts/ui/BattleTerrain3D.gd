@@ -1304,16 +1304,19 @@ static func _panel(tool: SurfaceTool, nw: Vector3,ne: Vector3,
     _tri(tool,ne,sw,se,color)
 
 static func _finish(parent: Node3D, label: String,
-        tool: SurfaceTool, count: int, kind: String, high_quality: bool = false) -> void:
+        tool: SurfaceTool, count: int, kind: String, high_quality: bool = false,
+        shared: StandardMaterial3D = null) -> void:
     if count == 0:
         return
     tool.generate_normals()
     var mesh := MeshInstance3D.new()
     mesh.name = label
     mesh.mesh = tool.commit()
-    var mat := StandardMaterial3D.new()
-    SurfaceFinish.apply(mat,kind,high_quality)
-    mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+    var mat: StandardMaterial3D = shared
+    if mat==null:
+        mat = StandardMaterial3D.new()
+        SurfaceFinish.apply(mat,kind,high_quality)
+        mat.cull_mode = BaseMaterial3D.CULL_DISABLED
     mesh.material_override = mat
     parent.add_child(mesh)
 
@@ -1385,9 +1388,49 @@ static func _append_coastal_foam(tool: SurfaceTool,cells: Dictionary,
         count += 1
     return count
 
+# Known water only: never infer a shoreline from an unexplored neighbour.
+static func _append_water_banks(tool: SurfaceTool,cells: Dictionary,
+        cell: Vector2i,top: Array[Vector3],tint: Color) -> int:
+    var count := 0
+    var directions: Array[Vector2i] = [Vector2i(0,-1),Vector2i(1,0),
+        Vector2i(0,1),Vector2i(-1,0)]
+    for i in range(4):
+        var neighbour: Dictionary = cells.get(cell+directions[i],{})
+        if str(neighbour.get("kind","unknown")) != "water":
+            continue
+        var a: Vector3 = top[i]
+        var b: Vector3 = top[(i+1)%4]
+        var low_a := Vector3(a.x,WATER_LEVEL,a.z)
+        var low_b := Vector3(b.x,WATER_LEVEL,b.z)
+        var lower_tint: Color = tint.darkened(0.27)
+        _tri_tinted(tool,a,low_a,b,tint,lower_tint,tint)
+        _tri_tinted(tool,b,low_a,low_b,tint,lower_tint,lower_tint)
+        count += 1
+    return count
+
+static func _water_corner_tint(cells: Dictionary,corner: Vector2i,
+        biome: String) -> Color:
+    var known_land := 0
+    for dy in [-1,0]:
+        for dx in [-1,0]:
+            var tile: Dictionary = cells.get(corner+Vector2i(dx,dy),{})
+            var kind: String = str(tile.get("kind","unknown"))
+            if kind not in ["unknown","water"]:
+                known_land += 1
+    var deep: Color = _biome_color("water",corner,biome)
+    var shallow: Color = deep.lightened(0.23)
+    return deep.lerp(shallow,clampf(float(known_land)*0.34,0.0,1.0))
+
+static func _cached_water_tint(cells: Dictionary,corner: Vector2i,
+        cache: Dictionary,biome: String) -> Color:
+    if not cache.has(corner):
+        cache[corner] = _water_corner_tint(cells,corner,biome)
+    return cache[corner]
+
 static func _build_chunk(parent: Node3D, data: Dictionary,
         cells: Dictionary,corner_cache: Dictionary,
-        biome: String = Biomes.TEMPERATE, high_quality: bool = false) -> Dictionary:
+        biome: String = Biomes.TEMPERATE, high_quality: bool = false,
+        water_material: StandardMaterial3D = null, water_cache: Dictionary = {}) -> Dictionary:
     var ground := SurfaceTool.new()
     var water := SurfaceTool.new()
     var unknown := SurfaceTool.new()
@@ -1401,6 +1444,7 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
     var roads_count := 0
     var shores_count := 0
     var blended_count := 0
+    var bank_count := 0
     for tile in data["cells"]:
         var cell: Vector2i = tile["cell"]
         var kind: String = str(tile["kind"])
@@ -1416,10 +1460,20 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
             continue
         if kind == "water":
             var sea: Vector3 = at+Vector3(0,WATER_LEVEL,0)
-            _panel(water,sea+Vector3(-half,0,-half),sea+Vector3(half,0,-half),
-                sea+Vector3(half,0,half),sea+Vector3(-half,0,half),tinted)
+            var wn: Vector3 = sea+Vector3(-half,0,-half)
+            var we: Vector3 = sea+Vector3(half,0,-half)
+            var ws: Vector3 = sea+Vector3(half,0,half)
+            var ww: Vector3 = sea+Vector3(-half,0,half)
             if bool(tile.get("details",false)):
+                var cn: Color = _cached_water_tint(cells,cell,water_cache,biome)
+                var ce: Color = _cached_water_tint(cells,cell+Vector2i.RIGHT,water_cache,biome)
+                var cs: Color = _cached_water_tint(cells,cell+Vector2i(1,1),water_cache,biome)
+                var cw: Color = _cached_water_tint(cells,cell+Vector2i.DOWN,water_cache,biome)
+                _tri_tinted(water,wn,ww,we,cn,cw,ce)
+                _tri_tinted(water,we,ww,ws,ce,cw,cs)
                 _append_coastal_foam(water,cells,cell,biome)
+            else:
+                _panel(water,wn,we,ws,ww,tinted)
             water_count += 1
             continue
         var corners: PackedFloat32Array = _corners(cells,cell)
@@ -1446,6 +1500,11 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
             _tri(ground,se,middle,sw,tinted)
             _tri(ground,sw,middle,nw,tinted)
         land_count += 1
+        var bank_color: Color = _shore_color(biome)
+        if not bool(tile.get("details",false)):
+            bank_color = bank_color.darkened(0.60)
+        var bank_top: Array[Vector3] = [nw,ne,se,sw]
+        bank_count += _append_water_banks(ground,cells,cell,bank_top,bank_color)
         # No landscape detail on explored-but-currently-hidden positions.
         if not bool(tile.get("details",false)):
             continue
@@ -1497,7 +1556,7 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
         var soil_mesh := chunk.get_node("SueloVisible") as MeshInstance3D
         var soil := soil_mesh.material_override as StandardMaterial3D
         soil.albedo_texture = SurfaceFinish.biome_texture(biome,high_quality)
-    _finish(chunk,"AguaVisible",water,water_count,"water",high_quality)
+    _finish(chunk,"AguaVisible",water,water_count,"water",high_quality,water_material)
     # Unknown terrain stays an opaque, untextured solid dark surface.
     if hidden_count > 0:
         unknown.generate_normals()
@@ -1512,6 +1571,7 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
         chunk.add_child(mesh)
     _finish(chunk,"CaminosVisibles",road,roads_count,"soil",high_quality)
     _finish(chunk,"OrillasVisibles",shore,shores_count,"soil",high_quality)
+    chunk.set_meta("known_water_banks",bank_count)
     chunk.set_meta("origin",data["origin"])
     chunk.set_meta("tiles",data["tile_count"])
     return {"land":land_count,"water":water_count,"unknown":hidden_count,
@@ -2802,10 +2862,18 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
     # One palette sample per global grid corner, reused by up to four
     # tiles and across 8x8 sectors. Cache only for this render build.
     var corner_cache: Dictionary = {}
+    var water_cache: Dictionary = {}
+    # Both animation and ownership are per battle; reuse exactly one
+    # material across chunks, never mutate a shared resource or a save.
+    var water_material := StandardMaterial3D.new()
+    SurfaceFinish.apply(water_material,"water",high_quality)
+    water_material.cull_mode = BaseMaterial3D.CULL_DISABLED
     for chunk in chunks:
-        var stats: Dictionary = _build_chunk(scene,chunk,cells,corner_cache,biome,high_quality)
+        var stats: Dictionary = _build_chunk(scene,chunk,cells,corner_cache,biome,high_quality,water_material,water_cache)
         for key in counters:
             counters[key] = int(counters[key])+int(stats[key])
+    if int(counters["water"])>0:
+        scene.set_meta("water_material_v40",water_material)
     counters["trees"] = _make_cone_trees(scene,cells,biome,high_quality)
     counters["mountain_ridges"] = _make_mountain_ridges(scene,cells,biome,high_quality)
     counters["biome_detail_tiles"] = _make_new_biome_details(scene,cells,biome,high_quality)
@@ -3006,8 +3074,8 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
     # A shared vertex palette reuses the existing ground mesh/material;
     # no extra render batches for 24x18 or 40x30 mobile boards.
     counters["terrain_blend_extra_batches"] = 0
-    counters["biome_extra_batches"] = (
-        1 if counters["mountain_ridges"]>0 else 0) + (
+    var studio_ridge_stats: Dictionary = scene.get_meta("studio_mountains_v18b",{})
+    counters["biome_extra_batches"] = int(studio_ridge_stats.get("draw_batches",0)) + (
         1 if biome==Biomes.WINTER and counters["trees"]>0 else 0) + (
         1 if counters["biome_detail_tiles"]>0 else 0)
     counters["terrain_blend_palette_samples"] = corner_cache.size()

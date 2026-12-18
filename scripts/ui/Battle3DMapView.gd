@@ -53,6 +53,8 @@ var _scene: Node3D
 var _engineer_index = EngineerIndexController.new()
 var _engineer_index_enabled: bool = OS.has_feature("android")
 var _climate: Climate
+var _water_clock := 0.0
+var _water_tick := 0.0
 var _cursor: MeshInstance3D
 var _cells: Dictionary = {}
 var _dims := Vector2i.ZERO
@@ -1215,7 +1217,27 @@ func _sync_viewport_size() -> void:
     # assignment is rejected with a native warning. Keep a single owner.
     holder.stretch_shrink = shrink
 
+# The original V40 water drifts on one battle-local texture at 10 Hz.
+# Rebuilds keep their phase; battery saver and closing stop the drift.
+func _apply_water_phase() -> void:
+    if is_instance_valid(_scene) and _scene.has_meta("water_material_v40"):
+        var material := _scene.get_meta("water_material_v40") as StandardMaterial3D
+        material.uv1_offset = Vector3(_water_clock*0.01,_water_clock*0.02,0.0)
+
+func _advance_water(delta: float) -> void:
+    if not is_instance_valid(_scene) or not _scene.has_meta("water_material_v40"):
+        return
+    if is_instance_valid(_live_board) and bool(_live_board.get("battery_saver")):
+        _water_tick = 0.0
+        return
+    _water_tick += maxf(delta,0.0)
+    if _water_tick >= 0.1:
+        _water_clock = fposmod(_water_clock+_water_tick,100.0)
+        _water_tick = 0.0
+        _apply_water_phase()
+
 func _process(_delta: float) -> void:
+    _advance_water(_delta)
     # SubViewportContainer may apply a new OS display-scale factor one frame
     # after resizing. Guard ACTUAL GPU texture dimensions, not just UI sizes.
     if not is_visible_in_tree() or preview == null or holder == null:
@@ -1391,8 +1413,12 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     var weather_mode: String = WeatherRules.from_state(state)
     var initial := Vector2(1.0 if weather_mode==WeatherRules.RAIN else 0.0,
         1.0 if weather_mode==WeatherRules.SNOW else 0.0)
-    if is_instance_valid(_climate) and _live_board != null:
+    var initial_motion:=Vector2.ZERO
+    # Only preserve the same live board; detached/new battle previews start
+    # with their authoritative current weather and a fresh animation clock.
+    if is_instance_valid(_climate) and is_instance_valid(_live_board) and preserve_sfx_owner:
         initial = _climate.weights()
+        initial_motion=_climate.motion_state()
     _viewing_side = viewer if viewer in [0,1] else 0
     var public_selection: String = _friendly_selection(state,selected_id,_viewing_side)
     # Preserve the full live rectangle during a turn refresh. Avoid
@@ -1416,7 +1442,7 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     _live_sync_key = null
     _live_external_pending = false
     _order_quote.clear()
-    # All four handles belong to the old scene. Preserve only climate weights.
+    # All four handles belong to the old scene. Preserve only public visual weights and phase.
     _climate = null
     _cursor = null
     _ranges_node = null
@@ -1438,6 +1464,7 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
         close_view()
         return false
     _scene = model
+    _apply_water_phase()
     var visual_biome: String = Biomes.from_state(state)
     var background: Color = Color("#394d5b")
     match visual_biome:
@@ -1478,7 +1505,7 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     if weather_mode!=WeatherRules.CLEAR or state.has("weather_cycle") or initial.length_squared()>0.0:
         climate_data = Terrain.weather_geometry(_cells,visual_biome)
     _climate.configure(climate_data["origins"],climate_data["surface"],
-        atmosphere,sunlight,background,weather_mode,initial)
+        atmosphere,sunlight,background,weather_mode,initial,false,initial_motion)
     # Open on the *whole* tactical environment, not zoomed into the first
     # soldier in a corner. The user can still focus the selected unit later.
     _look_at = Terrain.world_at(_dims-Vector2i.ONE)*0.5+Vector3.UP*GROUND_Y
@@ -3100,6 +3127,8 @@ func _on_viewport_input(event: InputEvent) -> void:
         accept_event()
 
 func close_view(restore_map_focus: bool = true) -> void:
+    _water_clock = 0.0
+    _water_tick = 0.0
     _public_motion.reset()
     if restore_map_focus and is_instance_valid(_live_board):
         _camera_bookmark = {"board_id":_live_board.get_instance_id(),"dims":_dims,
