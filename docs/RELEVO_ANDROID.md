@@ -240,7 +240,13 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
   - La IA aún no usa destinos sin visión.
 - **Fallos que ya existían, idénticos en la base:** además de los del triaje, `test_bastion_v9_distance_motion`, `test_live_battle_four_biomes_v20:129`, `test_online_battle_screen`, `test_online_lobby_screen` y `test_g13_main_battle_v70` (9 comprobaciones del sculpt V69).
 - **Siguiente paso técnico:**
-  1. **Punto exacto de continuación (18-dic, cierre):** la rama está en el commit del límite de 15 min de `godot-rules.yml`. Hay que confirmar en el CI del PR #1858 que `Godot 4 headless rules` y los dos `lifecycle` terminan en verde. Pendientes en Android, ninguno atribuible a la rama: `pending-orders` (uniforms en SwiftShader con OpenGL ES 3.0) y `command` en `active-battle` (reproducible en el emulador, no en local). Pendientes de decisión de Edwin: revisar la máscara de identidad y las referencias HUD; el volumen (`test_landscape_command_results:267`); C04; la rama base de la publicación del estudio; A2 (cámara); A1 (arte); D1; C1.
+  1. **Punto exacto de continuación (18-dic, cierre):** CI de 05ddd36: 60 trabajos en verde, entre ellos `Godot 4 headless rules` (7.1 min) y los dos `lifecycle` Android. Los 8 fallos restantes ya están diagnosticados y ninguno es atribuible a la rama:
+     - Volumen `test_landscape_command_results:267` (3 trabajos).
+     - C04 `test_campaign_c04_render.gd:155`.
+     - Publicación del estudio (rama base antigua).
+     - `pending-orders`: uniforms en SwiftShader.
+     - `command` en las dos `active-battle`.
+     Para avanzar hace falta, según el caso, una decisión de Edwin o autorización: lanzar el workflow con `workflow_dispatch` sobre la base para atribuir SwiftShader, revisar la máscara y las referencias HUD, el volumen, C04, el estudio, A1, A2, C1 y D1.
   2. U1 y U2 solo esperan validación en Android (capturas reales y botón Atrás físico).
   3. Pruebas con requisitos de entorno, no fallos: `test_workshop_navigation` necesita `TARVOKA_WORKSHOP_NAV_QA=1`, `test_android_pending_order_reference` necesita `TARVOKA_PENDING_REFERENCE`, y `test_online_battle_screen` y `test_online_lobby_screen` necesitan dos argumentos.
   4. A2: diagnóstico hecho ([A2_BIOMAS.md](A2_BIOMAS.md), commit 869e026); la cámara de 30° espera la decisión de Edwin. Herramientas: `tools/qa/capture_a2_biomes.gd` y `tools/qa/compare_png_dirs.gd`.
