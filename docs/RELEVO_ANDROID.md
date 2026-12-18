@@ -193,6 +193,17 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
         - Con la nueva máscara: 1.0 en las 6 capturas de Ajustes y 0.0 en las de inicio. El contrato sintético sigue cumpliéndose: 0.99 sobre sí misma, y 0 con las cabeceras cruzadas y con el marcador ausente.
         - **Pendiente:** que Edwin revise la máscara, como pide el propio checker.
         - Los demás fallos son idénticos al run anterior: el volumen (3), C04, el estudio, `battle-initial` en SwiftShader, `command` y el arranque del emulador.
+      - **CI de 5f3c228 (18-dic):**
+        - En `lifecycle (normal)`, la identidad de Ajustes ya pasa con la máscara nueva.
+        - Siguiente paso de control: `check_android_menu_hud_clear.py`, con `signal` 9.17/0.2188 en la pantalla de inicio. Sus referencias de píxeles son del 12-dic. En inicio, la región `signal` toca el borde del subtítulo dorado actual. En Ajustes, las 4 regiones caen ahora sobre las pestañas PANTALLA y RENDIMIENTO. Verificado visualmente: no hay chips de HUD.
+        - Regeneré las referencias desde el ciclo 1 del run 50338295452 (artefacto 17246906231), con el mismo procedimiento que las originales. Umbrales y regiones sin cambios.
+        - Comprobación, con el checker reproducido exactamente (mismos valores que el CI):
+          - Las 31 imágenes de inicio, Ajustes, regreso y relanzamiento, con sus muestras aceptadas, salen limpias.
+          - Las capturas reales de batalla con los chips (artefacto 17245597881) se rechazan en las 4 regiones.
+          - Los contratos del test unitario (`DIRTY` histórico rechazado en cada región, por separado, con tolerancia de +3 RGB) se cumplen en Python.
+        - **Pendiente:** que Edwin revise las referencias.
+        - `lifecycle (offline)` falló por infraestructura: ANR del lanzador de Android antes de que arrancara el juego.
+        - Las dos `active-battle` ya fallan igual en `command`; el síntoma es reproducible en el emulador.
       - **Pedido pendiente, `battle-initial`** (emulador `-gpu swiftshader`, OpenGL ES 3.0). Los demás trabajos usan `lavapipe` con ANGLE y OpenGL ES 3.1.
         - Al entrar en batalla, el logcat muestra 38 veces `SceneShaderGLES3: Program linking failed: Fragment shader active uniforms exceed GL_MAX_FRAGMENT_UNIFORM_VECTORS (261)`, además de un `Scudo OOM`. El proceso sigue vivo, a unos 600 ms por fotograma, con la pantalla negra.
         - La rama no cambia shaders, materiales ni luces, y los renders A2 del terreno salen idénticos píxel a píxel a la base. El exceso viene de contenido ya presente en la base.
@@ -220,7 +231,7 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
   - La IA aún no usa destinos sin visión.
 - **Fallos que ya existían, idénticos en la base:** además de los del triaje, `test_bastion_v9_distance_motion`, `test_live_battle_four_biomes_v20:129`, `test_online_battle_screen`, `test_online_lobby_screen` y `test_g13_main_battle_v70` (9 comprobaciones del sculpt V69).
 - **Siguiente paso técnico:**
-  1. **Punto exacto de continuación (18-dic, noche):** en el CI del PR #1858, comprobar que `lifecycle (normal)` y `lifecycle (offline)` pasan la identidad de Ajustes con la máscara nueva, o ver el siguiente paso que falla. Quedan pendientes: el exceso de uniforms en SwiftShader (bisecar contra el run #98 del 14-dic o que decida Edwin) y `command` en la batalla activa, sin reproducir en local.
+  1. **Punto exacto de continuación (18-dic, noche 2):** en el CI del PR #1858, comprobar que `lifecycle (normal/offline)` terminan en verde con las referencias HUD nuevas, o salvo fallo de infraestructura del emulador. Quedan pendientes: el exceso de uniforms en SwiftShader (`pending-orders`) y `command` en `active-battle`, reproducible en el emulador pero no en local.
   2. U1 y U2 solo esperan validación en Android (capturas reales y botón Atrás físico).
   3. Pruebas con requisitos de entorno, no fallos: `test_workshop_navigation` necesita `TARVOKA_WORKSHOP_NAV_QA=1`, `test_android_pending_order_reference` necesita `TARVOKA_PENDING_REFERENCE`, y `test_online_battle_screen` y `test_online_lobby_screen` necesitan dos argumentos.
   4. A2: diagnóstico hecho ([A2_BIOMAS.md](A2_BIOMAS.md), commit 869e026); la cámara de 30° espera la decisión de Edwin. Herramientas: `tools/qa/capture_a2_biomes.gd` y `tools/qa/compare_png_dirs.gd`.

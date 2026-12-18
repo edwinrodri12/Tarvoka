@@ -3,7 +3,12 @@
 
 The four fixed regions cover the signal, attention, risk and alert indicators.
 References are 12x8 RGB samples from certified offline run 49048222073,
-artifact 16648442957, cycle-01/resume.png and cycle-01/settings.png.
+artifact 16648442957, cycle-01/resume.png and cycle-01/settings.png,
+regenerated after the integrated 15-dec Home/Settings layouts from run
+50338295452, artifact 17246906231, cycle-01/resume.png and
+cycle-01/settings.png: every launch, relaunch, resume, settings and return
+frame and accepted sample of that run is clear, and real battle captures
+with the indicators (artifact 17245597881) are rejected in all regions.
 This is a fixed-viewport regression gate, not a general HUD detector.
 Reviewed layout or palette changes require regenerating the references.
 """
@@ -29,8 +34,8 @@ MAX_MEAN = 6.0
 MAX_CHANGED = .18
 CHANNEL_DELTA = 20
 CLEAN = {
-    'home': 'eNoLD9JNidFPitJnE5YXkVPil1IEMkL8dRwdNdPjDIAoLFAXKEI3JKZvRxBxymgTRA6uRlqm+jZORma2hnoWBioG+rzyOq6exmJqunYuRnI6eoZWBtVFVlaORtGRZiU5lgGBJvExZqKqulWFVkFBJrbORn4BJpOabFNiDOztNf19dIL8dJqKTb09tKNC9KysNegZJrQIH2AgEFTTWmnNJUtAzUCFA63Dh1oIw4UK2BD91JAVPjrYEHXUAABaFoWD',
-    'settings': 'eNrzteTzpQYqSnYEkunhRnASiIpTnZHVbF43J8FPY9bESiB71sQKIFmW4b5j86KiFEe4mhhvlbrCoEmd+SVprj2NqVW5vj2NaVEeCk1lEb5Ucioc9ZZowFFfiSYyF46obukQQgQDZ4SHDzBY8IQMGGnW5Bjw6zoqJdRLmrjjQtWZukLmvvIhBfRQk6UrZOFHuZqabD1BY0+FyDI8ary8DHkVDBSz+5Wze5WzkFB2H5wNADlBC8Y=',
+    'home': 'eJwLD9JNidFPitJnE5YXkVPil1JkE5YP8ddxdNRMjzNIjzMIC9RlE5anGxLTtyOIOGW06YZSYgzs7TX9fXSC/HSaik29PbSjQvSsrDXoGSaDOXwGKhyGbPgoYEP0U0NW+OhgQ9RRAwAdWnnj',
+    'settings': 'eJzzteTzHamot0QDjvpKNJG5cIRHe1eespaBpnx6Fx41VQmy5lY69FNjratAsZrGNAVDMx2FzB5cgdNXotlaYiKsqCVqHy5p4j5ikXJ2Hwhl9eJBNLI6Kq9a1y08JLPMITxNyznExDc2MK0YTc3E+ctSyptTypty67vq+qZnVLUaekWhqfFNKgjJLIstrHWPzU4ua/RNLkgsaaBa+OAKlmwEGwCwbwsU',
 }
 
 
