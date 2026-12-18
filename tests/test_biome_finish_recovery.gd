@@ -48,7 +48,11 @@ func _run() -> void:
     var original_height: float = Terrain.height_at(cells,ridge)
     assert(Terrain._make_mountain_ridges(public,cells,"temperate",true)==2)
     assert(Terrain._make_mountain_ridges(masked,masked_cells,"temperate",true)==2)
+    assert(masked.get_meta("studio_ridge_cache_hit",false))
+    assert(masked.get_node("MacizosErosionadosContinuosV7").mesh==
+        public.get_node("MacizosErosionadosContinuosV7").mesh)
     assert(Terrain._make_mountain_ridges(snow,cells,"winter",true)==2)
+    assert(not snow.get_meta("studio_ridge_cache_hit",false))
     assert(is_equal_approx(Terrain.height_at(cells,ridge),original_height))
     assert(Terrain.model_surface_y(cells,ridge)>original_height)
     assert(not cells[secret].has("ridge_center"))

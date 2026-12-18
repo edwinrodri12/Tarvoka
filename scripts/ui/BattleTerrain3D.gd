@@ -55,6 +55,7 @@ const CorvetteArt = preload("res://scripts/ui/M03CorvetteV1.gd")
 const FrigateArt = preload("res://scripts/ui/M04FrigateV1.gd")
 const FactionIdentity = preload("res://scripts/ui/FactionIdentity.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
+const StudioForest = preload("res://scripts/ui/BattleStudioForest3D.gd")
 const StudioMountains = preload("res://scripts/ui/BattleStudioMountain3D.gd")
 const Biomes = preload("res://scripts/ui/WinterBattleBiome.gd")
 const CELL := 2.40
@@ -1334,6 +1335,12 @@ static func _road_color(biome: String) -> Color:
     return Color("#5f6566")
 
 static func _shore_color(biome: String) -> Color:
+    if biome==Biomes.WETLAND:
+        return Color("#8a8962")
+    if biome==Biomes.TROPICAL:
+        return Color("#91a67b")
+    if biome==Biomes.ARCHIPELAGO:
+        return Color("#e9d9aa")
     if biome == Biomes.WINTER:
         return Biomes.FROZEN_SHORE
     if biome == Biomes.CANYON:
@@ -1348,7 +1355,7 @@ static func _shore_color(biome: String) -> Color:
 static func _append_shore_bands(tool: SurfaceTool,at: Vector3,
         surface: Dictionary,key: String,biome: String) -> void:
     var half: float = float(surface["half"])
-    var width: float = 0.36 if biome in [Biomes.COASTAL] else 0.22
+    var width: float = 0.36 if biome in [Biomes.COASTAL,Biomes.ARCHIPELAGO] else 0.22
     var color: Color = _shore_color(biome)
     for band in range(2):
         var inner: float = half-width+float(band)*width*0.50
@@ -1366,7 +1373,7 @@ static func _append_shore_bands(tool: SurfaceTool,at: Vector3,
 
 static func _append_coastal_foam(tool: SurfaceTool,cells: Dictionary,
         cell: Vector2i,biome: String) -> int:
-    if biome not in [Biomes.COASTAL]:
+    if biome not in [Biomes.COASTAL,Biomes.TROPICAL,Biomes.ARCHIPELAGO]:
         return 0
     var at: Vector3 = world_at(cell)+Vector3(0,WATER_LEVEL+0.006,0)
     var half: float = CELL*0.5
@@ -1580,6 +1587,59 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
 
 # V20b: use one reusable 21-facet layered fir mesh, NOT hundreds of
 # separate trees. Snow is painted directly into the upper branches.
+static func _append_tropical_palm(tool: SurfaceTool) -> void:
+    var bark := Color("#76583e")
+    var leaf := Color("#387749")
+    var base := Vector3(0,-0.32,0)
+    var head := Vector3(0.10,0.83,0)
+    for i in range(6):
+        var a: float = TAU*float(i)/6.0
+        var b: float = TAU*float(i+1)/6.0
+        var u := Vector3(cos(a),0,sin(a))
+        var v := Vector3(cos(b),0,sin(b))
+        _panel(tool,base+u*0.09,base+v*0.09,head+v*0.055,head+u*0.055,bark)
+        _tri(tool,head,head+u*0.055,head+v*0.055,bark)
+        _tri(tool,base,base+v*0.09,base+u*0.09,bark)
+    for i in range(7):
+        var angle: float = TAU*float(i)/7.0
+        var radial := Vector3(cos(angle),0,sin(angle))
+        var side := Vector3(-sin(angle),0,cos(angle))*0.12
+        var middle: Vector3 = head+radial*0.32+Vector3.UP*0.19
+        var tip: Vector3 = head+radial*0.66-Vector3.UP*0.09
+        # V46: a closed, creased leaf volume with four perimeter vertices.
+        # The underside is darker but opaque, not an alpha cutout.
+        var rim: Array[Vector3] = [head,middle+side,tip,middle-side]
+        var upper: Vector3 = middle+Vector3.UP*0.026
+        var lower: Vector3 = middle-Vector3.UP*0.035
+        for edge in range(4):
+            var a: Vector3 = rim[edge]
+            var b: Vector3 = rim[(edge+1)%4]
+            _tri_tinted(tool,a,b,upper,leaf,leaf.darkened(0.12),leaf.lightened(0.22))
+            _tri(tool,b,a,lower,leaf.darkened(0.26))
+
+# Wetland reeds and urban broadleaf crowns use the same instancing path.
+static func _append_reeds(tool: SurfaceTool) -> void:
+    for i in range(7):
+        var a: float = TAU*float(i)/7.0
+        var radial := Vector3(cos(a),0,sin(a))
+        var side := Vector3(-sin(a),0,cos(a))*0.045
+        var base: Vector3 = radial*0.13+Vector3(0,-0.32,0)
+        var tip: Vector3 = radial*0.29+Vector3(0,0.44+0.08*float(i%3),0)
+        _tri_tinted(tool,base-side,base+side,tip,Color("#526a3e"),
+            Color("#78834e"),Color("#a2a26a"))
+        var head: Vector3 = tip-Vector3.UP*0.08
+        var cap: Vector3 = head+Vector3.UP*0.15
+        # Closed seed heads, while grass blades remain thin solid foliage.
+        var seed_color := Color("#8d6d42")
+        for edge in range(4):
+            var u: float = TAU*float(edge)/4.0
+            var v: float = TAU*float(edge+1)/4.0
+            var p := Vector3(cos(u)*0.040,0,sin(u)*0.040)
+            var q := Vector3(cos(v)*0.040,0,sin(v)*0.040)
+            _panel(tool,head+p,head+q,cap+q*0.75,cap+p*0.75,seed_color)
+            _tri(tool,head,head+q,head+p,seed_color.darkened(0.18))
+            _tri(tool,cap,cap+p*0.75,cap+q*0.75,seed_color.lightened(0.12))
+
 static func _append_urban_tree(tool: SurfaceTool,
         foliage: Color = Color("#657b54")) -> void:
     var bottom := Vector3(0,-0.32,0)
@@ -1600,8 +1660,52 @@ static func _append_urban_tree(tool: SurfaceTool,
         _tri_tinted(tool,edge_a,edge_b,top+Vector3.UP*0.61,
             foliage.lightened(0.06),foliage.lightened(0.16),foliage.lightened(0.29))
 
+static func _make_studio_forest(parent: Node3D,cells: Dictionary,
+        biome: String,high_quality: bool) -> int:
+    var variants: Array = [[],[],[]]
+    var total := 0
+    for cell: Vector2i in cells:
+        var tile: Dictionary = cells[cell]
+        if str(tile.get("kind",""))!="forest" or not bool(tile.get("details",false)):
+            continue
+        for i in range(2):
+            var seed: int = cell.x*719+cell.y*397+i*49
+            var shift := Vector2(-0.48,0.27) if i==0 else Vector2(0.48,-0.27)
+            var at: Vector3 = world_at(cell)+Vector3(shift.x,
+                height_at(cells,cell,shift.x,shift.y),shift.y)
+            var species: int = 2 if biome==Biomes.COASTAL else (
+                0 if i==0 else (2 if posmod(cell.x+cell.y,3)!=1 else 1))
+            var size: float = 0.83+float(posmod(seed,9))*0.027
+            var angle: float = float(posmod(seed,17))/17.0*TAU
+            var basis := Basis(Vector3.UP,angle).scaled(Vector3(size,size,size))
+            variants[species].append(Transform3D(basis,at))
+            total+=1
+    var batches := 0
+    for kind in range(3):
+        var entries: Array = variants[kind]
+        if entries.is_empty():
+            continue
+        var group := MultiMesh.new()
+        group.transform_format=MultiMesh.TRANSFORM_3D
+        group.mesh=StudioForest.tree_geometry(kind,2 if biome==Biomes.COASTAL else 0,high_quality)
+        group.instance_count=entries.size()
+        for i in range(entries.size()):
+            group.set_instance_transform(i,entries[i])
+        var plant := MultiMeshInstance3D.new()
+        plant.name="BosqueInstanciado3D" if batches==0 else "BosqueEspecieEstudio_%d"%kind
+        plant.multimesh=group
+        plant.set_meta("high_quality",high_quality)
+        plant.set_meta("studio_forest_species",kind)
+        plant.set_meta("biome_vegetation",biome)
+        parent.add_child(plant)
+        batches+=1
+    parent.set_meta("studio_forest_batches",batches)
+    return total
+
 static func _make_cone_trees(parent: Node3D,cells: Dictionary,
         biome: String = Biomes.TEMPERATE, high_quality: bool = false) -> int:
+    if biome in [Biomes.TEMPERATE,Biomes.COASTAL]:
+        return _make_studio_forest(parent,cells,biome,high_quality)
     var positions: Array[Transform3D] = []
     for cell in cells:
         var tile: Dictionary = cells[cell]
@@ -1616,8 +1720,17 @@ static func _make_cone_trees(parent: Node3D,cells: Dictionary,
             var scale: float = 0.82+float(posmod(cell.x*7+cell.y*13+j,5))*0.075
             if biome==Biomes.DESERT:
                 scale *= 0.55
+            var heights: float = scale
+            var crown: float = scale
+            if biome in [Biomes.TROPICAL,Biomes.ARCHIPELAGO]:
+                crown*=0.85
+                heights*=1.12
+            elif biome==Biomes.WETLAND:
+                heights*=0.72
+            if biome in [Biomes.TROPICAL,Biomes.ARCHIPELAGO,Biomes.WETLAND]:
+                at.y = height_at(cells,cell,shift.x,shift.y)+0.32*heights
             var rotated := Basis(Vector3.UP,angle).scaled(
-                Vector3(scale,scale,scale))
+                Vector3(crown,heights,crown))
             positions.append(Transform3D(rotated,at))
     if positions.is_empty():
         return 0
@@ -1630,7 +1743,11 @@ static func _make_cone_trees(parent: Node3D,cells: Dictionary,
     var tree_mesh := SurfaceTool.new()
     tree_mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
     var segments: int = 12 if high_quality else 7
-    if biome in [Biomes.COASTAL,Biomes.DESERT,Biomes.URBAN]:
+    if biome in [Biomes.TROPICAL,Biomes.ARCHIPELAGO]:
+        _append_tropical_palm(tree_mesh)
+    elif biome==Biomes.WETLAND:
+        _append_reeds(tree_mesh)
+    elif biome in [Biomes.COASTAL,Biomes.DESERT,Biomes.URBAN]:
         _append_urban_tree(tree_mesh,foliage)
     else:
         # Same positions, silhouette and one instanced draw. Higher quality
@@ -1681,6 +1798,7 @@ static func _make_cone_trees(parent: Node3D,cells: Dictionary,
     var draw := MultiMeshInstance3D.new()
     draw.name = "BosqueInstanciado3D"
     draw.set_meta("high_quality",high_quality)
+    draw.set_meta("biome_vegetation",biome)
     draw.multimesh = group
     parent.add_child(draw)
     if biome == Biomes.WINTER:
@@ -3078,6 +3196,7 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
     counters["biome_extra_batches"] = int(studio_ridge_stats.get("draw_batches",0)) + (
         1 if biome==Biomes.WINTER and counters["trees"]>0 else 0) + (
         1 if counters["biome_detail_tiles"]>0 else 0)
+    counters["studio_forest_batches"] = int(scene.get_meta("studio_forest_batches",0))
     counters["terrain_blend_palette_samples"] = corner_cache.size()
     scene.set_meta("board_size",dims)
     scene.set_meta("viewer",viewer)

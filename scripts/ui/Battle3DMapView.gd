@@ -1478,6 +1478,12 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
             background = Color("#aa967a")
         Biomes.URBAN:
             background = Color("#687782")
+        Biomes.TROPICAL:
+            background = Color("#3d7469")
+        Biomes.WETLAND:
+            background = Color("#5d7164")
+        Biomes.ARCHIPELAGO:
+            background = Color("#4e8999")
     for child in preview.get_children():
         if child is WorldEnvironment and child.environment != null:
             child.environment.background_color = background

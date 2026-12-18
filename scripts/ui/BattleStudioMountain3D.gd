@@ -5,6 +5,8 @@ extends RefCounted
 # public visible tiles are supplied; no simulation heights or saves change.
 const Sampler = preload("res://scripts/ui/TerrainSurfaceSampler3D.gd")
 const Directions := [Vector2i.RIGHT,Vector2i.LEFT,Vector2i.UP,Vector2i.DOWN]
+const MAX_BATTLE_MESHES := 2
+static var _mesh_cache: Dictionary = {}
 const SNOW := Color("#dce5e7")
 const HARDPACK := Color("#b9c9d3")
 const ICE := Color("#91b7c4")
@@ -55,8 +57,15 @@ static func _fade_to_open_ground(cell: Dictionary,offset: Vector2,
     # a solid mesa-shaped mountain block.
     return smoothstep(0.32,1.18,nearest)
 
+static func _source_shape(site: Vector2i, mountains: Dictionary, scene: int) -> Dictionary:
+    var seed: int = site.x*283+site.y*593+scene*151
+    var axis: Vector2 = _spine_axis(site,mountains,seed)
+    return {"axis":axis,"lateral":Vector2(-axis.y,axis.x),
+        "length":0.90+_hash(seed+19)*0.34,"sharp":2.30+_hash(seed+73)*1.35,
+        "amount":1.18+_hash(seed+41)*0.82}
+
 static func uplift(cell: Dictionary, offset: Vector2, mountains: Dictionary,
-        scene: int) -> float:
+        scene: int, fade: float = -1.0) -> float:
     var c: Vector3 = cell["center"]
     var world := Vector2(c.x+offset.x,c.z+offset.y)
     var field: float = 0.0
@@ -70,19 +79,18 @@ static func uplift(cell: Dictionary, offset: Vector2, mountains: Dictionary,
     for sy in range(ceili(grid.y-3.5),floori(grid.y+3.5)+1):
         for sx in range(ceili(grid.x-3.5),floori(grid.x+3.5)+1):
             var site := Vector2i(sx,sy)
-            if not mountains.has(site):
-                continue
             var displacement: Vector2 = grid-Vector2(site)
             if displacement.length_squared() > 12.25:
                 continue
-            var seed: int = site.x*283+site.y*593+scene*151
-            var axis: Vector2 = _spine_axis(site,mountains,seed)
-            var lateral := Vector2(-axis.y,axis.x)
-            var parallel: float = displacement.dot(axis)
-            var perpendicular: float = displacement.dot(lateral)
-            var length_width: float = 0.90+_hash(seed+19)*0.34
-            var sharp_width: float = 2.30+_hash(seed+73)*1.35
-            var amount: float = 1.18+_hash(seed+41)*0.82
+            var source: Variant = mountains.get(site)
+            if source==null:
+                continue
+            var shape: Dictionary = source["ridge_shape"]
+            var parallel: float = displacement.dot(shape["axis"])
+            var perpendicular: float = displacement.dot(shape["lateral"])
+            var length_width: float = shape["length"]
+            var sharp_width: float = shape["sharp"]
+            var amount: float = shape["amount"]
             var contribution: float = amount*exp(
                 -(parallel*parallel*length_width
                 +perpendicular*perpendicular*sharp_width))
@@ -100,7 +108,7 @@ static func uplift(cell: Dictionary, offset: Vector2, mountains: Dictionary,
         world.x*2.27+world.y*1.53+fold*2.1))
     var crest: float = broad*(
         0.88+0.27*fracture+0.13*fold-0.19*pow(cleavage,5.0))
-    return maxf(0.0,crest)*_fade_to_open_ground(cell,offset,mountains)
+    return maxf(0.0,crest)*(fade if fade>=0.0 else _fade_to_open_ground(cell,offset,mountains))
 
 static var _fracture_noise: FastNoiseLite
 
@@ -368,16 +376,19 @@ static func _apron_hash(seed: int) -> float:
 static func profile(biome: String) -> int:
     if biome in ["canyon","desert"]:
         return 1
-    if biome == "coastal":
+    if biome in ["coastal","tropical","wetland","archipelago"]:
         return 2
     return 3 if biome == "winter" else 0
 
-static func _finish(parent: Node3D, label: String, tool: SurfaceTool) -> void:
+static func _make_mesh(tool: SurfaceTool) -> ArrayMesh:
     tool.generate_normals()
     tool.index()
+    return tool.commit()
+
+static func _place(parent: Node3D, label: String, shape: ArrayMesh) -> void:
     var surface := MeshInstance3D.new()
     surface.name = label
-    surface.mesh = tool.commit()
+    surface.mesh = shape
     var material := StandardMaterial3D.new()
     material.vertex_color_use_as_albedo = true
     material.roughness = 0.98
@@ -400,12 +411,13 @@ static func _ridge_tile(tool: SurfaceTool, cell: Dictionary,
             var dx: float = lerpf(-half,half,float(col)/divisions)
             var dz: float = lerpf(-half,half,float(row)/divisions)
             var offset := Vector2(dx,dz)
-            var rise: float = uplift(cell,offset,mountains,scene)
+            var fade: float = _fade_to_open_ground(cell,offset,mountains)
+            var rise: float = uplift(cell,offset,mountains,scene,fade)
             var pos: Vector3 = _point(cell,dx,dz)+Vector3.UP*(rise+0.016)
             points.append(pos)
             tones.append(lithology_color(pos,rise,scene,true))
             rises.append(rise)
-            contacts.append(1.0-_fade_to_open_ground(cell,offset,mountains))
+            contacts.append(1.0-fade)
     for row in range(stride):
         for col in range(stride):
             var i: int = row*stride+col
@@ -427,6 +439,33 @@ static func _ridge_tile(tool: SurfaceTool, cell: Dictionary,
             _tri(tool,points[a],points[c],points[b],tones[a],tones[c],tones[b])
             _tri(tool,points[b],points[c],points[d],tones[b],tones[c],tones[d])
 
+# Same public terrain -> reuse immutable vertex/index buffers on turn
+# refresh. The key includes visible ridge cells, public neighbour profiles,
+# surface corner heights and the exact biome/quality; it contains no units
+# or undiscovered map data. At most two pairs of meshes stay cached.
+static func _mesh_key(tiles: Dictionary, mountains: Dictionary,
+        biome: String, divisions: int) -> String:
+    var coords: Array[Vector2i] = []
+    for key: Vector2i in mountains:
+        coords.append(key)
+    coords.sort()
+    var entries: Array = [biome,divisions]
+    var included: Dictionary = {}
+    for key in coords:
+        included[key]=true
+        for direction: Vector2i in Directions:
+            if tiles.has(key+direction):
+                included[key+direction]=true
+    var nearby: Array = included.keys()
+    nearby.sort()
+    for key: Vector2i in nearby:
+        var tile: Dictionary = tiles[key]
+        entries.append([key,tile["kind"],tile["top"],tile["corners"]])
+    var hash:=HashingContext.new()
+    hash.start(HashingContext.HASH_SHA256)
+    hash.update(var_to_bytes(entries))
+    return hash.finish().hex_encode()
+
 static func build(parent: Node3D, visual_tiles: Dictionary,
         biome: String, high_quality: bool) -> int:
     var mountains: Dictionary = {}
@@ -438,14 +477,34 @@ static func build(parent: Node3D, visual_tiles: Dictionary,
         return 0
     var scene: int = profile(biome)
     var divisions: int = 12 if high_quality else 6
+    var sig: String = _mesh_key(visual_tiles,mountains,biome,divisions)
+    if _mesh_cache.has(sig):
+        var cached: Dictionary = _mesh_cache[sig]
+        # Refresh insertion order for a small LRU window.
+        _mesh_cache.erase(sig)
+        _mesh_cache[sig] = cached
+        _place(parent,"MacizosErosionadosContinuosV7",cached["ridge"])
+        if cached["slopes"]!=null:
+            _place(parent,"TaludesTransicionV11",cached["slopes"])
+        for cell: Vector2i in cached["anchors"]:
+            visual_tiles[cell]["ridge_center"]=cached["anchors"][cell]
+        parent.set_meta("studio_mountains_v18b",cached["stats"].duplicate())
+        parent.set_meta("studio_ridge_cache_hit",true)
+        return mountains.size()
+    for key: Vector2i in mountains:
+        mountains[key]["ridge_shape"] = _source_shape(key,mountains,scene)
     var ridge := SurfaceTool.new()
     ridge.begin(Mesh.PRIMITIVE_TRIANGLES)
-    for key in mountains:
+    var anchors: Dictionary = {}
+    for key: Vector2i in mountains:
         _ridge_tile(ridge,mountains[key],mountains,scene,divisions)
-        # Presentation-only anchor. Existing picker/rules/saves still use
-        # the original board. This is the exact center vertex of the mesh.
-        visual_tiles[key]["ridge_center"] = uplift(mountains[key],Vector2.ZERO,mountains,scene)+0.016
-    _finish(parent,"MacizosErosionadosContinuosV7",ridge)
+        # Presentation-only anchor; same center as the mesh. Neither the
+        # hit-test reference plane nor the underlying battle state changes.
+        var center: float = uplift(mountains[key],Vector2.ZERO,mountains,scene)+0.016
+        visual_tiles[key]["ridge_center"] = center
+        anchors[key] = center
+    var ridge_mesh: ArrayMesh = _make_mesh(ridge)
+    _place(parent,"MacizosErosionadosContinuosV7",ridge_mesh)
     var slopes := SurfaceTool.new()
     slopes.begin(Mesh.PRIMITIVE_TRIANGLES)
     var count := 0
@@ -459,9 +518,15 @@ static func build(parent: Node3D, visual_tiles: Dictionary,
                 continue
             var seed: int = key.x*227+key.y*619+direction.x*109+direction.y*61+scene*179
             count += _apron(slopes,tile,mountains[near],direction,scene,mountains,seed,scene==3)
+    var slope_mesh: ArrayMesh
     if count>0:
-        _finish(parent,"TaludesTransicionV11",slopes)
-    parent.set_meta("studio_mountains_v18b",{"tiles":mountains.size(),
+        slope_mesh = _make_mesh(slopes)
+        _place(parent,"TaludesTransicionV11",slope_mesh)
+    var stats: Dictionary = {"tiles":mountains.size(),
         "triangles":mountains.size()*divisions*divisions*2,"foothill_triangles":count,
-        "draw_batches":1+int(count>0),"profile":scene,"divisions":divisions})
+        "draw_batches":1+int(count>0),"profile":scene,"divisions":divisions}
+    parent.set_meta("studio_mountains_v18b",stats.duplicate())
+    if _mesh_cache.size()>=MAX_BATTLE_MESHES:
+        _mesh_cache.erase(_mesh_cache.keys()[0])
+    _mesh_cache[sig] = {"ridge":ridge_mesh,"slopes":slope_mesh,"anchors":anchors,"stats":stats}
     return mountains.size()
