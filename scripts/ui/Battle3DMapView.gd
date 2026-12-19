@@ -11,6 +11,7 @@ signal resupply_requested
 signal site_production_requested(site_pos: Vector2i)
 
 const Terrain = preload("res://scripts/ui/BattleTerrain3D.gd")
+const PerfOverlay = preload("res://scripts/ui/BattlePerfOverlay.gd")
 const EngineerIndexController = preload("res://scripts/ui/InfantryEngineerBattleIndexController.gd")
 const CorvetteReceipts = preload("res://scripts/ui/M03BattleReceiptsV1.gd")
 const SurfaceDroneReceipts = preload("res://scripts/ui/M08BattleReceiptsV1.gd")
@@ -83,6 +84,8 @@ var _ranges_visible: bool = true
 var _range_text: Label
 const GESTURE_DRAG_LIMIT := 18.0
 var _touch_points: Dictionary = {}
+# Real-device measurement panel; created on the first three-finger touch.
+var _perf_overlay: Label = null
 var _touch_origin := Vector2.ZERO
 var _touch_suppressed := false
 var _pinch_previous_distance: float = 0.0
@@ -2710,6 +2713,7 @@ func _resume_a03_wrecks(entries: Array[Dictionary]) -> void:
 func _refresh_from_board(preserve_camera_gesture: bool = false) -> void:
     if _live_board == null:
         return
+    var perf_started: int = Time.get_ticks_usec()
     var board: Control = _live_board
     var carried_m02: Array[Dictionary]=[]
     if is_instance_valid(_scene):
@@ -2791,6 +2795,18 @@ func _refresh_from_board(preserve_camera_gesture: bool = false) -> void:
     TransportReceipts.adopt(_scene,carried_a06,Terrain.CELL)
     _adopt_a08_public_wrecks(carried_a08)
     _update_order_ui()
+    if _perf_overlay != null:
+        var units: int = (_state_snapshot.get("units",[]) as Array).size()
+        _perf_overlay.note_rebuild(Time.get_ticks_usec()-perf_started,
+            "Mapa %dx%d · %d unidades" % [_dims.x,_dims.y,units])
+
+# Toggles the read-only measurement panel (three-finger touch on the map).
+func toggle_performance_overlay() -> bool:
+    if _perf_overlay == null:
+        _perf_overlay = PerfOverlay.new()
+        _perf_overlay.visible = false
+        add_child(_perf_overlay)
+    return _perf_overlay.toggle()
 
 func inspect_cell(cell: Vector2i, recenter: bool = true) -> bool:
     if not _cells.has(cell):
@@ -3037,6 +3053,10 @@ func _on_viewport_input(event: InputEvent) -> void:
                 _touch_suppressed = false
             elif _touch_points.size() >= 2:
                 _begin_pinch()
+                # A third finger already only restarts the pinch and never
+                # taps; it also toggles the measurement panel (#1857 R1).
+                if _touch_points.size() == 3:
+                    toggle_performance_overlay()
         elif _touch_points.has(event.index):
             var final_finger: bool = _touch_points.size() == 1
             var short_tap: bool = not event.canceled and final_finger and not _touch_suppressed and \

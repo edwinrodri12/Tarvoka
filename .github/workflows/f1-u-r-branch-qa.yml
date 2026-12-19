@@ -15,6 +15,7 @@ on:
       - 'scripts/ui/BattleTerrain3D.gd'
       - 'scripts/ui/UnitModels3D.gd'
       - 'scripts/ui/UnitModelTemplateCache.gd'
+      - 'scripts/ui/BattlePerfOverlay.gd'
       - 'scripts/ui/BattlePublicMotion3D.gd'
       - 'scripts/ui/Battle3DOrders.gd'
       - 'scripts/core/SaveCodec.gd'
@@ -82,5 +83,6 @@ jobs:
           run_gl test_r1_site_template_cache 'PASS R1 site template cache:' 240s
           run_gl test_r1_unit_model_template_cache 'PASS R1 unit model template cache:' 300s
           run_gl test_r1_template_cache_roles 'PASS R1 template cache roles:' 480s
+          run_gl test_r1_performance_overlay 'PASS R1 performance overlay:' 240s
           run_gl test_r2_heading_and_effect_clock 'PASS R2 heading and effect clock:' 240s
           run_gl test_r1_terrain_chunk_cache 'PASS R1 terrain chunk cache:' 600s

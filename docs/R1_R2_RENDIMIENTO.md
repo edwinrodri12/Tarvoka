@@ -186,3 +186,25 @@ Desglose del refresco a 40x30, por mediana:
 Por rol, cada instancia pasa de 30,9 ms a 3,3 ms en guerra electrónica, de 5,7 ms a 0,6 ms en infantería y de 1,2 ms a 0,2 ms en el APC.
 
 **Lo que queda.** El resto del coste de confirmar un movimiento es la reconstrucción completa de la escena, y la siguiente mejora es la actualización incremental. Logística G16 (6,9 ms por instancia) queda pendiente de auditar sus scripts de daño antes de cachearla.
+
+## Panel de medición en el dispositivo · 19-dic
+
+- **Cómo se usa.** En la batalla 3D en vivo, un toque con tres dedos sobre el mapa abre o cierra un panel de solo lectura.
+  - El nodo `RendimientoPruebas` (`scripts/ui/BattlePerfOverlay.gd`) no existe hasta el primer uso.
+  - No se guarda en las preferencias ni recibe toques.
+  - El gesto no cambia nada más: el tercer dedo ya solo reiniciaba el pellizco y nunca producía un toque.
+- **Qué muestra:**
+  - FPS y tiempo de cuadro (p50, p95 y peor) de los últimos 120 cuadros.
+  - Coste de la última reconstrucción completa de la escena 3D, su máximo y cuántas veces ha ocurrido.
+  - Llamadas de dibujo, objetos y primitivas.
+  - Memoria estática, memoria de vídeo y número de nodos.
+  - Tamaño del mapa y número de unidades.
+  - Modelo del dispositivo, GPU y renderizador.
+- **Para qué sirve.** Edwin puede hacer una captura en el Galaxy S23 Ultra, y sus cifras sustituyen a las de escritorio como base de las siguientes decisiones.
+- **Prueba:** `tests/test_r1_performance_overlay.gd` (15 comprobaciones, OpenGL, en `f1-u-r-branch-qa.yml`):
+  - el panel no existe por defecto;
+  - el pellizco con dos dedos no lo abre;
+  - tres dedos lo abren y lo cierran;
+  - el gesto no da órdenes ni selecciona;
+  - el panel informa de cada dato.
+- **Primer hallazgo en escritorio** (Iris Xe, 10x8, 12 unidades): unas 2.700 llamadas de dibujo y 3.850 objetos por cuadro. En GPU móvil, con GLES3, eso pesa probablemente más en los FPS que la reconstrucción en CPU. Es el siguiente objetivo, pendiente de confirmar con la captura del teléfono: agrupar mallas estáticas y reducir los objetos por unidad y por sombra.
