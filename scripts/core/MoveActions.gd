@@ -54,7 +54,7 @@ static func move(units: Array, unit_id: String, destination: Vector2i, faction: 
         Logistics.consume_move(mover,step["cost"])
         mover["pos"] = step["cell"]
         mover["moved"] = true
-        return {"valid":true,"units":result,"cost":step["cost"],"interrupted":step["cell"]!=destination}
+        return {"valid":true,"units":result,"cost":step["cost"],"interrupted":step["cell"]!=destination,"move_route":step["route"]}
     var reachable := movement_field(units,mover,terrain,weather)
     if not reachable.has(destination):
         return rejected
@@ -91,6 +91,7 @@ static func _last_planned_cell(units: Array,mover: Dictionary,terrain: Array,
     var last: Vector2i = origin
     var spent := 0
     var legal_cost := 0
+    var last_index := 0
     var domain: String = Domains.domain(mover)
     var speed: bool = Logistics.road_fast(mover)
     var traction: String = Weather.traction(mover)
@@ -117,5 +118,6 @@ static func _last_planned_cell(units: Array,mover: Dictionary,terrain: Array,
             break
         if not occupancy.has(point):
             last=point
+            last_index=i
             legal_cost=ceili(float(spent)/2.0)
-    return {"cell":last,"cost":legal_cost}
+    return {"cell":last,"cost":legal_cost,"route":planned.slice(0,last_index+1)}

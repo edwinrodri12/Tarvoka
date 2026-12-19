@@ -62,6 +62,8 @@ static func move(state: Dictionary, unit_id: String, destination: Vector2i) -> D
         var sight: Dictionary = Visibility.sight_snapshot(state, int(state["faction"]))
         var fog_action: Dictionary = FogMovement.resolve(state, unit_id, destination, sight["visible"], sight["explored"])
         var applied: Dictionary = _apply(state, fog_action)
+        if applied.get("valid",false) and fog_action.has("move_route"):
+            applied["move_route"] = fog_action["move_route"]
         if applied.get("valid", false) and fog_action.get("interrupted", false):
             applied["interrupted"] = true
             applied["requested"] = destination
