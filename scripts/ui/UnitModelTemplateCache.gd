@@ -13,9 +13,13 @@ extends RefCounted
 # BattlePublicMotion3D); it never edits a shared material or mesh in place.
 #
 # Safety guard, checked once per template: a model with attached scripts or
-# metadata that points at nodes or other non-resource objects (which would
-# still point at the template after cloning) is never cached and is always
-# built directly. Resources kept in metadata (before/after review meshes and
+# metadata that points at non-resource objects is never cached and is always
+# built directly. Exception: metadata whose only objects are nodes of the
+# same model (FX lookup tables: TankFXV17 smoke/fire refs, TankHitReactionV30
+# hit nodes) is re-pointed at the matching nodes of each instance.
+# R1 (#1857, 19-dic): those tables used to reject the high-quality G09 tank,
+# the one Android uses, so every confirmed move rebuilt every tank from
+# scratch (0.8-2.3 s each on desktop): the reported freeze on move. Resources kept in metadata (before/after review meshes and
 # materials) are shared exactly like the meshes themselves.
 const Models = preload("res://scripts/ui/UnitModels3D.gd")
 const Batcher = preload("res://scripts/ui/StaticMeshBatcher.gd")
@@ -43,6 +47,7 @@ const MAX_TEMPLATES := 64
 
 static var _templates: Dictionary = {}
 static var _containers: Dictionary = {}
+static var _node_refs: Dictionary = {}
 static var _rejected: Dictionary = {}
 static var hits: int = 0
 static var misses: int = 0
@@ -87,6 +92,11 @@ static func battle_ready(role: String, model: Node3D) -> Node3D:
 		return model
 	var names: Dictionary = dynamic_names(role)
 	var dynamic: Dictionary = {}
+	# Nodes that runtime code reaches through metadata are addressed one by
+	# one (FX visibility, pose): never merge them into a static batch.
+	for node in referenced_nodes(model):
+		if node != model:
+			dynamic[node] = true
 	var pending: Array[Node] = [model]
 	while not pending.is_empty():
 		var node: Node = pending.pop_back()
@@ -104,6 +114,7 @@ static func cached(key: String, builder: Callable) -> Node3D:
 		var instance: Node3D = packed.instantiate() as Node3D
 		if instance != null:
 			_own_containers(instance, _containers.get(key, []))
+			_restore_node_refs(instance, _node_refs.get(key, []))
 			_own_multimeshes(instance)
 			hits += 1
 			return instance
@@ -112,7 +123,8 @@ static func cached(key: String, builder: Callable) -> Node3D:
 	if model == null or _rejected.has(key) or _templates.size() >= MAX_TEMPLATES:
 		return model
 	var containers: Array = []
-	if not _cacheable(model, model, containers):
+	var refs: Array = []
+	if not _cacheable(model, model, containers, refs):
 		_rejected[key] = true
 		return model
 	# Pack a throwaway copy so the returned model keeps owner == null, like
@@ -121,11 +133,15 @@ static func cached(key: String, builder: Callable) -> Node3D:
 	# Node.duplicate() shares resources: the template needs its own instance
 	# buffers, or animating the returned model would rewrite the template.
 	_own_multimeshes(source)
+	# Node references cannot be packed; each instance gets its own below.
+	for row in refs:
+		source.get_node(row[0]).remove_meta(row[1])
 	_set_owner(source, source)
 	var template := PackedScene.new()
 	if template.pack(source) == OK:
 		_templates[key] = template
 		_containers[key] = containers
+		_node_refs[key] = refs
 	else:
 		_rejected[key] = true
 	source.free()
@@ -143,6 +159,7 @@ static func _own_multimeshes(node: Node) -> void:
 static func clear() -> void:
 	_templates.clear()
 	_containers.clear()
+	_node_refs.clear()
 	_rejected.clear()
 	hits = 0
 	misses = 0
@@ -157,19 +174,99 @@ static func _set_owner(root: Node, node: Node) -> void:
 
 # Collect metadata containers (Array/Dictionary) so each instance gets its
 # own deep copy instead of sharing the packed value.
-static func _cacheable(root: Node, node: Node, containers: Array) -> bool:
+static func _cacheable(root: Node, node: Node, containers: Array, refs: Array = []) -> bool:
 	if node.get_script() != null:
 		return false
 	for meta in node.get_meta_list():
 		var value: Variant = node.get_meta(meta)
 		if _points_at_object(value):
-			return false
+			var ok: Array = [true]
+			var encoded: Variant = _encode_refs(root, value, ok)
+			if not ok[0]:
+				return false
+			refs.append([root.get_path_to(node), meta, encoded, node.get_meta_list()])
+			continue
 		if value is Array or value is Dictionary:
 			containers.append([root.get_path_to(node), meta])
 	for child in node.get_children():
-		if not _cacheable(root, child, containers):
+		if not _cacheable(root, child, containers, refs):
 			return false
 	return true
+
+# Node -> NodePath relative to the model root. Only nodes inside the model
+# are accepted; any other object (or a NodePath, RID, Callable...) fails.
+static func _encode_refs(root: Node, value: Variant, ok: Array) -> Variant:
+	if value is Node:
+		if is_instance_valid(value) and (value == root or root.is_ancestor_of(value)):
+			return root.get_path_to(value)
+		ok[0] = false
+		return null
+	if value is Array:
+		var items: Array = []
+		for item in value:
+			items.append(_encode_refs(root, item, ok))
+		return items
+	if value is Dictionary:
+		var table: Dictionary = {}
+		for item in value:
+			table[_encode_refs(root, item, ok)] = _encode_refs(root, value[item], ok)
+		return table
+	if _points_at_object(value):
+		ok[0] = false
+	return value
+
+static func _decode_refs(instance: Node, value: Variant) -> Variant:
+	if value is NodePath:
+		return instance.get_node_or_null(value)
+	if value is Array:
+		var items: Array = []
+		for item in value:
+			items.append(_decode_refs(instance, item))
+		return items
+	if value is Dictionary:
+		var table: Dictionary = {}
+		for item in value:
+			table[_decode_refs(instance, item)] = _decode_refs(instance, value[item])
+		return table
+	return value
+
+static func _restore_node_refs(instance: Node, refs: Array) -> void:
+	var reordered: Dictionary = {}
+	for row in refs:
+		var node: Node = instance.get_node_or_null(row[0])
+		if node != null:
+			node.set_meta(row[1], _decode_refs(instance, row[2]))
+			reordered[node] = row[3]
+	# Same metadata order as a direct build (re-added keys go last).
+	for node in reordered:
+		for meta in reordered[node]:
+			if node.has_meta(meta):
+				var value: Variant = node.get_meta(meta)
+				node.remove_meta(meta)
+				node.set_meta(meta, value)
+
+# Every node that any metadata of the model points at.
+static func referenced_nodes(model: Node) -> Array[Node]:
+	var found: Array[Node] = []
+	var pending: Array[Node] = [model]
+	while not pending.is_empty():
+		var node: Node = pending.pop_back()
+		for meta in node.get_meta_list():
+			_collect_nodes(node.get_meta(meta), found)
+		pending.append_array(node.get_children())
+	return found
+
+static func _collect_nodes(value: Variant, found: Array[Node]) -> void:
+	if value is Node:
+		if is_instance_valid(value) and not found.has(value):
+			found.append(value)
+	elif value is Array:
+		for item in value:
+			_collect_nodes(item, found)
+	elif value is Dictionary:
+		for item in value:
+			_collect_nodes(item, found)
+			_collect_nodes(value[item], found)
 
 static func _points_at_object(value: Variant) -> bool:
 	if value is Resource:

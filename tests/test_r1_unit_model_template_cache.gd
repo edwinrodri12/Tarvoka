@@ -2,6 +2,8 @@ extends SceneTree
 
 # R1 #1857: cached unit model templates must be indistinguishable from a
 # fresh Models.build(), independent per instance, and faster.
+const TankFX = preload("res://scripts/ui/TankFXV17.gd")
+const TankHit = preload("res://scripts/ui/TankHitReactionV30.gd")
 const Models = preload("res://scripts/ui/UnitModels3D.gd")
 const Cache = preload("res://scripts/ui/UnitModelTemplateCache.gd")
 const Terrain = preload("res://scripts/ui/BattleTerrain3D.gd")
@@ -22,7 +24,7 @@ func _initialize() -> void:
 	# Fourth field: expected to pass the safety guard. G13 keeps only review
 	# resources in metadata (shared like meshes); A01 keeps node references
 	# and must be refused even if it were ever allowlisted.
-	var specs: Array = [["tank",true,8,true],["tank",false,6,true],["tank",true,13,true],["mobile_aa",true,6,true],["mobile_aa",true,8,true],["mobile_aa",true,13,true]]
+	var specs: Array = [["tank",true,31,true],["tank",true,8,true],["tank",false,6,true],["tank",true,13,true],["mobile_aa",true,6,true],["mobile_aa",true,8,true],["mobile_aa",true,13,true]]
 	for spec in specs:
 		for faction in [0,1]:
 			var label := "%s/%d/%s/%d" % [spec[0], faction, str(spec[1]), spec[2]]
@@ -50,6 +52,13 @@ func _initialize() -> void:
 				check(Cache._rejected.has(Cache.key_for(spec[0], faction, spec[1], spec[2])), "refused template recorded " + label)
 			_check_independent(second, third, label)
 			print("R1_TEMPLATE %s miss_ms=%.2f hit_ms=%.2f" % [label, miss_us / 1000.0, hit_us / 1000.0])
+			if spec[0] == "tank" and spec[2] == 31:
+				# R1 19-dic: the phone's high-quality tank (FX node tables in
+				# metadata) used to be refused and rebuilt on every move.
+				check(hit_us * 20 < miss_us, "HQ tank L31 instance at least 20x faster than build " + label)
+				# `second` was just edited by _check_independent: pose the untouched
+				# cached copy and use the miss result as the bystander.
+				_check_fx_refs(fresh_a, third, first, label)
 			if spec[0] == "tank" and spec[2] == 8:
 				check(hit_us * 3 < miss_us, "tank LOD8 instance at least 3x faster than build " + label)
 			for node in [fresh_a, fresh_b, first, second, third]:
@@ -60,17 +69,23 @@ func _initialize() -> void:
 	var engineer: Node3D = Cache.build("infantry_engineer", 0, true, 8)
 	check(engineer != null and Cache.template_count() == before, "non-allowlisted role is not cached")
 	engineer.free()
-	# The guard refuses metadata pointing at nodes (would point at template).
+	# Node references inside the model are re-pointed per instance; anything
+	# outside it (would point at the template or another model) is refused.
 	var risky := Node3D.new()
 	var part := Node3D.new()
 	risky.add_child(part)
 	risky.set_meta("parts", [part])
-	check(not Cache._cacheable(risky, risky, []), "node metadata is never cached")
+	var ref_rows: Array = []
+	check(Cache._cacheable(risky, risky, [], ref_rows) and ref_rows.size() == 1, "internal node references are re-pointed per instance")
+	var outsider := Node3D.new()
+	risky.set_meta("parts", [part, outsider])
+	check(not Cache._cacheable(risky, risky, []), "references outside the model are never cached")
+	risky.set_meta("parts", {"a": Callable(outsider, "free")})
+	check(not Cache._cacheable(risky, risky, []), "callables in metadata are never cached")
+	outsider.free()
 	risky.set_meta("parts", [StandardMaterial3D.new()])
 	check(Cache._cacheable(risky, risky, []), "resource metadata is shared like meshes")
-	var drone: Node3D = Models.build("uav_recon", 0, true, 8)
-	check(not Cache._cacheable(drone, drone, []), "A01 node-reference metadata refused")
-	drone.free()
+	check(not Cache.supports("uav_recon"), "A01 stays outside the allowlist")
 	risky.set_meta("parts", ["plain"])
 	var rows: Array = []
 	check(Cache._cacheable(risky, risky, rows) and rows.size() == 1, "plain container metadata is copied per instance")
@@ -225,9 +240,47 @@ func _signature(root: Node, node: Node) -> Array:
 	var metas: Array = []
 	for key in node.get_meta_list():
 		var value: Variant = node.get_meta(key)
-		metas.append([key, "OBJ" if Cache._points_at_object(value) else _meta_value(value)])
+		# Node references are compared by their path inside the model.
+		metas.append([key, Cache._encode_refs(root, value, [true]) if Cache._points_at_object(value) else _meta_value(value)])
 	row.append(metas)
 	var rows: Array = [row]
 	for child in node.get_children():
 		rows.append_array(_signature(root, child))
 	return rows
+
+# The FX tables of the cached HQ tank address its own nodes: posing impacts,
+# smoke and fire gives the same result as on a fresh build, and never touches
+# another instance.
+func _check_fx_refs(fresh: Node3D, a: Node3D, b: Node3D, label: String) -> void:
+	var refs: Array = Cache.referenced_nodes(a)
+	check(refs.size() > 20, "HQ tank FX tables present " + label)
+	var own := true
+	for node in refs:
+		if node != a and not a.is_ancestor_of(node):
+			own = false
+	check(own, "every FX reference points inside its own instance " + label)
+	var before_b := _signature(b, b)
+	for model in [fresh, a]:
+		model.set_meta("tarvoka_visual_damage_stage", 4)
+		TankFX.set_quality(model, false)
+		TankFX.animate_effects(model, 1.7)
+		TankHit.pose(model, TankHit.EXPLOSIVE, 0.45)
+	# Setting scale recomposes a transform from the node's cached rotation,
+	# which a cloned node recovers by decomposition: ~1e-7 float noise. Only
+	# transforms and floats are compared approximately; the rest stays exact.
+	check(_same(_signature(a, a), _signature(fresh, fresh)), "posed cached HQ tank equals posed fresh build " + label)
+	check(_signature(b, b) == before_b, "posing one instance leaves the other untouched " + label)
+
+func _same(x: Variant, y: Variant) -> bool:
+	if x is Array and y is Array:
+		if x.size() != y.size():
+			return false
+		for i in range(x.size()):
+			if not _same(x[i], y[i]):
+				return false
+		return true
+	if x is Transform3D and y is Transform3D:
+		return x.is_equal_approx(y)
+	if x is float and y is float:
+		return is_equal_approx(x, y)
+	return typeof(x) == typeof(y) and x == y

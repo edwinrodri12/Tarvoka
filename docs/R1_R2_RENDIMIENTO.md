@@ -404,3 +404,39 @@ Lo pidió Edwin: poder desactivar las sombras y cualquier otro efecto que haga l
 **Barrido de regresión (27 suites con OpenGL).** 26 PASS. `test_landscape_command_results:267` falla igual en la base d70727d, así que es preexistente. Las dos referencias Android se ejecutaron con su variable `TARVOKA_*_REFERENCE`.
 
 > **Trampa local de importación de audio.** Si `test_sfx_unified_actual_main` falla en «human phase retains one turn cue», revisa `assets/audio/v1/*.wav.import`. Unos `.import` locales antiguos con `compress/mode=2` (QOA) hacen que `AudioDirector._clip` rechace el clip, porque solo acepta PCM de 16 bits. Una importación limpia con Godot 4.3, que es lo que hace CI, genera `mode=0`. Esos archivos no están versionados.
+
+## Congelación al mover una unidad · causa raíz · 19-dic
+
+**Reporte.** Edwin, Galaxy S23 Ultra, APK `b798ef1`: el juego se detiene al mover una unidad.
+
+**Medición** (`tools/qa/profile_select_move.gd -- --hq --army 20 --biome …`, OpenGL, perfil de calidad alta igual que en Android, 52 unidades):
+
+| Caso | Confirmar movimiento antes | Después |
+|---|---|---|
+| 10x8 templado | 5 063 ms | 875 ms |
+| 10x8 costero | 6 852 ms | 893 ms |
+| 40x30 templado | 4 054 ms | 600 ms |
+| 40x30 costero | 3 989 ms | 605 ms |
+
+**Causa.** Cada movimiento reconstruye las unidades de la escena 3D. El tanque G09 de calidad alta (L31, el que usa el teléfono) guarda en sus metadatos tablas de nodos para sus efectos:
+- `tarvoka_fx_v17_smoke_refs` y `tarvoka_fx_v17_fire_refs` (TankFXV17);
+- `tarvoka_v32_hit_nodes` (TankHitReactionV30).
+
+La caché de plantillas rechazaba los modelos con referencias a nodos, así que **cada tanque se construía desde cero en cada movimiento: entre 0,8 y 2,3 s por tanque en el PC**. Los tanques de calidad normal (L6 y L8) sí estaban en caché, y por eso el problema no aparecía en las pruebas de escritorio sin `--hq`.
+
+**Corrección** (`UnitModelTemplateCache.gd`):
+- Los metadatos cuyos únicos objetos son nodos del mismo modelo se codifican como rutas relativas.
+- Cada instancia los recibe apuntando a sus propios nodos, en el mismo orden de metadatos que una construcción directa.
+- Cualquier otra referencia (nodos de fuera, `Callable`, `RID`…) sigue rechazando la caché.
+- `battle_ready` marca como dinámicos todos los nodos referenciados, así que la fusión estática no los toca.
+
+**Resultado.** Tanque L31: 5 ms por instancia en vez de unos 1 000 ms.
+
+**Prueba.** `test_r1_unit_model_template_cache` (143 comprobaciones) cubre:
+- el tanque L31 en las dos facciones, igual al construido desde cero;
+- las 31 referencias dentro de su propia instancia;
+- los impactos explosivos, el humo y el fuego posados, iguales a una construcción directa;
+- que posar una instancia no toca a otra;
+- que las referencias externas y los `Callable` se siguen rechazando.
+
+**Pendiente.** En la misma medición quedan unos 0,5 s por movimiento repartidos entre roles que aún no están en caché: ingeniero (114 ms cada uno), helicóptero de ataque (118 ms), logística (30 ms) y dron de reconocimiento (27 ms). Cada uno necesita la misma auditoría de seguridad antes de añadirlo a la lista permitida.

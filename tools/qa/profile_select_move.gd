@@ -34,11 +34,13 @@ func _stats(label: String, samples: Array) -> void:
 	print(line)
 
 func _args() -> Dictionary:
-	var out := {"sizes": [Vector2i(10,8), Vector2i(40,30)], "repeat": 30, "army": 0}
+	var out := {"sizes": [Vector2i(10,8), Vector2i(40,30)], "repeat": 30, "army": 0, "hq": "--hq" in OS.get_cmdline_user_args(), "biome": ""}
 	var argv := OS.get_cmdline_user_args()
 	for i in range(argv.size() - 1):
 		if argv[i] == "--army":
 			out["army"] = int(argv[i + 1])
+		elif argv[i] == "--biome":
+			out["biome"] = argv[i + 1]
 		elif argv[i] == "--repeat":
 			out["repeat"] = int(argv[i + 1])
 		elif argv[i] == "--sizes":
@@ -58,11 +60,11 @@ func _run() -> void:
 		renderer = str(RenderingServer.call("get_current_rendering_method"))
 	print("engine=", Engine.get_version_info()["string"], " renderer=", renderer, " os=", OS.get_name())
 	for size in args["sizes"]:
-		await _profile(size, int(args["repeat"]), int(args["army"]))
+		await _profile(size, int(args["repeat"]), int(args["army"]), bool(args["hq"]), str(args["biome"]))
 	print("DONE profile_select_move")
 	quit(0)
 
-func _profile(size: Vector2i, repeat: int, army: int = 0) -> void:
+func _profile(size: Vector2i, repeat: int, army: int = 0, hq: bool = false, biome: String = "") -> void:
 	print("--- board ", size)
 	var main: Control = load("res://scenes/Main.tscn").instantiate()
 	root.add_child(main)
@@ -71,7 +73,13 @@ func _profile(size: Vector2i, repeat: int, army: int = 0) -> void:
 	board.autosave_enabled = false
 	board.ai_enabled = false
 	board.require_order_confirmation = true
-	board.new_game(0,false,true,false,false,true,true,0,7,size)
+	# --hq: same 3D profile as a phone (Main enables it on mobile).
+	main._default_high_quality_3d = hq
+	if biome.is_empty():
+		board.new_game(0,false,true,false,false,true,true,0,7,size)
+	else:
+		board.new_game(0,false,true,false,false,true,true,0,7,size,{},"clear",true,biome)
+	print("hq=", hq, " biome=", biome)
 	if army > 0:
 		_add_army(board.state, army)
 	print("units on board: ", (board.state["units"] as Array).size())
@@ -182,6 +190,15 @@ func _profile(size: Vector2i, repeat: int, army: int = 0) -> void:
 	t = _us()
 	main._process(0.016)
 	_stats("move confirm frame (sync)", [_us() - t])
+	# Real frames after the confirmation, including rendering (needs a
+	# rendering driver, not --headless).
+	var rendered := []
+	for i in range(6):
+		t = _us()
+		await process_frame
+		rendered.append(_us() - t)
+	report.append("rendered frames after confirm (ms): " + str(rendered.map(func(v): return snappedf(v / 1000.0, 0.1))))
+	print(report.back())
 	var rebuilt: bool = is_instance_valid(view._scene) and view._scene.get_instance_id() != scene_before
 	report.append("scene rebuilt after move: %s" % rebuilt)
 	print("scene rebuilt after move: ", rebuilt)
