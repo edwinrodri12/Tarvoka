@@ -411,12 +411,12 @@ Lo pidió Edwin: poder desactivar las sombras y cualquier otro efecto que haga l
 
 **Medición** (`tools/qa/profile_select_move.gd -- --hq --army 20 --biome …`, OpenGL, perfil de calidad alta igual que en Android, 52 unidades):
 
-| Caso | Confirmar movimiento antes | Después |
-|---|---|---|
-| 10x8 templado | 5 063 ms | 875 ms |
-| 10x8 costero | 6 852 ms | 893 ms |
-| 40x30 templado | 4 054 ms | 600 ms |
-| 40x30 costero | 3 989 ms | 605 ms |
+| Caso | Confirmar movimiento antes | Tanque HQ en caché | Más 4 roles en caché |
+|---|---|---|---|
+| 10x8 templado | 5 063 ms | 875 ms | 217 ms |
+| 10x8 costero | 6 852 ms | 893 ms | 231 ms |
+| 40x30 templado | 4 054 ms | 600 ms | 217 ms |
+| 40x30 costero | 3 989 ms | 605 ms | 197 ms |
 
 **Causa.** Cada movimiento reconstruye las unidades de la escena 3D. El tanque G09 de calidad alta (L31, el que usa el teléfono) guarda en sus metadatos tablas de nodos para sus efectos:
 - `tarvoka_fx_v17_smoke_refs` y `tarvoka_fx_v17_fire_refs` (TankFXV17);
@@ -440,3 +440,27 @@ La caché de plantillas rechazaba los modelos con referencias a nodos, así que 
 - que las referencias externas y los `Callable` se siguen rechazando.
 
 **Pendiente.** En la misma medición quedan unos 0,5 s por movimiento repartidos entre roles que aún no están en caché: ingeniero (114 ms cada uno), helicóptero de ataque (118 ms), logística (30 ms) y dron de reconocimiento (27 ms). Cada uno necesita la misma auditoría de seguridad antes de añadirlo a la lista permitida.
+
+### Tercera tanda de caché y fusión del antiaéreo · 19-dic
+
+**Caché de roles.** Se añadieron cuatro roles: helicóptero de ataque, dron A01, logística G16 e ingeniero (este último ahora pasa por `TemplateCache.build`).
+- Medido a los niveles que usa Android (L13 y L8): ninguno tiene scripts ni referencias externas.
+- Los materiales de daño del ingeniero se crean en una copia nueva por soldado y nunca modifican el material compartido.
+
+**Límite de plantillas: de 64 a 128.** Con 64 se llenaba en una batalla real (unos 15 roles × 2 facciones × 1–2 niveles) y las unidades sobrantes volvían a construirse desde cero.
+
+**Prueba de roles.** `test_r1_template_cache_roles` (892 comprobaciones) juega dos batallas reales completas, una con el perfil normal y otra con el perfil Android de calidad alta (unas 80 acciones cada una). Después comprueba que ninguna plantilla ha cambiado y que cada una sigue siendo igual a una construcción directa.
+
+**Fusión de mallas del antiaéreo G13** (`BATCHED_ROLES`): sus 14 partes móviles se descubrieron con `discover_dynamic`. La única animación de batalla del G13 es `G13BattleActionsV70`, que pasa por `Models.pose_model`.
+
+| Nivel | Superficies (todas) | Visibles |
+|---|---|---|
+| L13 | 195 → 138 | 138 → 78 |
+| L8 | 78 → 71 | — |
+| L6 | 26 → 19 | — |
+
+Diferencia de píxeles en cinco poses: máximo 0,0197 %. `test_r1_unit_static_batching`: 989 comprobaciones.
+
+**Resultado del movimiento.** Confirmar un movimiento baja de 600–893 ms a 197–231 ms. `Terrain.build` pasa de 4 524 ms a 134 ms.
+
+**Infantería (siguiente paso).** Además de las partes del rig, el juego busca por nombre piezas sin metadatos solo para leerlas. Por ejemplo, `InfantryGroundContact` lee `Bota_±1` y `V2_Suela_±1`. Si se fusionaran, los pies dejarían de alinearse al terreno sin dar ningún error. Hay que protegerlas antes de fusionar.

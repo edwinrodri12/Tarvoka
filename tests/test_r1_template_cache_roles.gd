@@ -20,7 +20,9 @@ const APCTactical = preload("res://scripts/ui/APCTacticalLOD8.gd")
 
 const NEW_ROLES: Array[String] = ["scout","infantry_urban","infantry_defense",
 	"infantry_antitank","infantry_sniper","infantry_logistic","infantry_medic",
-	"infantry_commando","ew_mobile","destroyer","apc"]
+	"infantry_commando","ew_mobile","destroyer","apc",
+	# Third batch (move freeze, 19-dic).
+	"attack_heli","uav_recon","logistics_mobile","infantry_engineer"]
 const LEVELS: Array = [[false, 6], [true, 8]]
 # The battle audit also covers the first batch (tank, mobile AA).
 const AUDIT_ROLES: Array[String] = ["tank", "mobile_aa"]
@@ -40,12 +42,14 @@ func _initialize() -> void:
 func _run() -> void:
 	for role in NEW_ROLES:
 		check(Cache.supports(role), "allowlisted " + role)
-	for role in ["patrol", "infantry_engineer", "uav_recon", "line"]:
+	for role in ["patrol", "line"]:
 		check(not Cache.supports(role), "deliberately excluded " + role)
 	Cache.clear()
 	var keys: Array = _check_equality()
 	_check_animated_buffers()
-	await _check_battle(keys)
+	await _check_battle(keys, false)
+	# Same audit with the Android high-quality profile (L13/L31 models).
+	await _check_battle(keys, true)
 	if failures == 0:
 		print("PASS R1 template cache roles: %d checks" % checks)
 		quit(0)
@@ -58,7 +62,12 @@ func _check_equality() -> Array:
 	var miss_total := 0
 	var hit_total := 0
 	for role in NEW_ROLES:
-		for spec in LEVELS:
+		# Plus the level the Android high-quality profile actually uses.
+		var specs: Array = LEVELS.duplicate()
+		var phone_level: int = Terrain.tactical_quality_level(role)
+		if not [true, phone_level] in specs:
+			specs.append([true, phone_level])
+		for spec in specs:
 			for faction in [0, 5]:
 				var label := "%s/%d/%s/%d" % [role, faction, str(spec[0]), spec[1]]
 				var fresh: Node3D = Cache.battle_ready(role, Models.build(role, faction, spec[0], spec[1]))
@@ -124,7 +133,7 @@ func _multimeshes(node: Node) -> Array:
 		out.append_array(_multimeshes(child))
 	return out
 
-func _check_battle(keys: Array) -> void:
+func _check_battle(keys: Array, hq: bool) -> void:
 	var logical: Array = []
 	for role in Roles.PROFILES.keys() + Arsenal.PROFILES.keys():
 		var art: String = Terrain.tactical_art_role(str(role))
@@ -164,6 +173,7 @@ func _check_battle(keys: Array) -> void:
 	await process_frame
 	var board: Control = main.board
 	board.autosave_enabled = false
+	main._default_high_quality_3d = hq
 	board.require_order_confirmation = true
 	board.ai_enabled = true
 	board.ai_detailed = true
@@ -215,7 +225,8 @@ func _check_battle(keys: Array) -> void:
 		main._process(0.0)
 		await process_frame
 	var end_hp := _total_hp(board.state)
-	print("R1_TEMPLATE_ROLES battle actions=%d rebuilds=%d hp %d->%d hits=%d" % [actions, rebuilds, start_hp, end_hp, Cache.hits - hits_before])
+	print("R1_TEMPLATE_ROLES battle hq=%s actions=%d rebuilds=%d hp %d->%d hits=%d" % [hq, actions, rebuilds, start_hp, end_hp, Cache.hits - hits_before])
+	check(not hq or bool(view.get("_high_quality_live")), "Android high-quality profile active")
 	check(actions >= 10, "battle played real actions")
 	check(rebuilds >= 5, "3D scene rebuilt from cached templates")
 	check(end_hp < start_hp, "battle dealt real damage")
@@ -358,7 +369,8 @@ func _signature(root: Node, node: Node) -> Array:
 	var metas: Array = []
 	for key in node.get_meta_list():
 		var value: Variant = node.get_meta(key)
-		metas.append([key, "OBJ" if Cache._points_at_object(value) else _meta_value(value)])
+		# Node references (A01) are compared by their path inside the model.
+		metas.append([key, Cache._encode_refs(root, value, [true]) if Cache._points_at_object(value) else _meta_value(value)])
 	row.append(metas)
 	var rows: Array = [row]
 	for child in node.get_children():

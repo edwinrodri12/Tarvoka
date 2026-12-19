@@ -14,6 +14,7 @@ const Models = preload("res://scripts/ui/UnitModels3D.gd")
 const Cache = preload("res://scripts/ui/UnitModelTemplateCache.gd")
 const Batcher = preload("res://scripts/ui/StaticMeshBatcher.gd")
 const TankRig = preload("res://scripts/ui/TankVisualRig3D.gd")
+const G13 = preload("res://scripts/ui/G13MobileAirDefenseV1.gd")
 
 var checks := 0
 var failures := 0
@@ -85,9 +86,20 @@ func _variant(role: String, faction: int, finish: bool, level: int, render: bool
 	var batched: Node3D = Cache.battle_ready(role, Models.build(role, faction, finish, level))
 	var before := _surfaces(original)
 	var after := _surfaces(batched)
-	check(after * 10 < before * 7, "%s surfaces %d -> %d" % [label, before, after])
+	# Battle detail levels must drop clearly; small cache variants just fewer.
+	# Tank: >30%. G13 L13: >25% of ALL surfaces (its hidden muzzle flash and
+	# smoke cards are counted here but are never merged; visible 138 -> 78).
+	var ok_drop: bool = after < before
+	if role == "tank" and level in [31, 6]:
+		ok_drop = after * 10 < before * 7
+	elif role == "mobile_aa" and level == 13:
+		ok_drop = after * 4 < before * 3
+	check(ok_drop, "%s surfaces %d -> %d" % [label, before, after])
 	check(int(batched.get_meta("static_mesh_batches", 0)) > 0, label + " merged")
-	check(TankRig.has_rig(batched), label + " rig kept")
+	if role == "tank":
+		check(TankRig.has_rig(batched), label + " rig kept")
+	elif role == "mobile_aa":
+		check(G13.has_model(batched), label + " G13 identity kept")
 	for name in declared:
 		if original.find_child(name, true, false) != null:
 			check(batched.find_child(name, true, false) != null, "%s keeps %s" % [label, name])
@@ -97,7 +109,10 @@ func _variant(role: String, faction: int, finish: bool, level: int, render: bool
 		check(declared.has(str(node.name)), "%s merged model: %s changes" % [label, node.name])
 	var worst := 0.0
 	if render:
-		for spec in [["idle", 0.0], ["move", 0.35], ["attack", 0.42], ["hit_bullet", 0.3], ["hit_explosion", 0.5], ["damaged", 0.4], ["move", 1.0]]:
+		var poses: Array = [["idle", 0.0], ["move", 0.35], ["attack", 0.42], ["hit_bullet", 0.3], ["hit_explosion", 0.5], ["damaged", 0.4], ["move", 1.0]]
+		if role == "mobile_aa":
+			poses = [["idle", 0.0], ["move", 0.35], ["attack_air", 0.3], ["attack_air", 0.62], ["move", 1.0]]
+		for spec in poses:
 			Models.pose_model(role, original, spec[0], spec[1], Vector2i(1, 0))
 			Models.pose_model(role, batched, spec[0], spec[1], Vector2i(1, 0))
 			var result: Array = _compare(await _render(original), await _render(batched))
@@ -139,6 +154,10 @@ func _run() -> void:
 		for finish in [true, false]:
 			for faction in [0, 1]:
 				await _variant("tank", faction, finish, level, faction == 0 or level == 31)
+	# G13 mobile AA: 13 is the Android high-quality level, 8 and 6 the others.
+	for level in [13, 8, 6]:
+		for faction in [0, 1]:
+			await _variant("mobile_aa", faction, true, level, faction == 0 or level == 13)
 	await _check_live_battle()
 	view.free()
 	Cache.clear()

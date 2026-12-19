@@ -65,10 +65,10 @@ func _initialize() -> void:
 				node.free()
 	# Roles outside the allowlist always build directly and are never cached.
 	var before := Cache.template_count()
-	# The engineer keeps per-instance damage-flash materials: never cached.
-	var engineer: Node3D = Cache.build("infantry_engineer", 0, true, 8)
-	check(engineer != null and Cache.template_count() == before, "non-allowlisted role is not cached")
-	engineer.free()
+	# Patrol animates its ShaderMaterial (`phase`): never cached.
+	var patrol: Node3D = Cache.build("patrol", 0, true, 13)
+	check(patrol != null and Cache.template_count() == before, "non-allowlisted role is not cached")
+	patrol.free()
 	# Node references inside the model are re-pointed per instance; anything
 	# outside it (would point at the template or another model) is refused.
 	var risky := Node3D.new()
@@ -85,7 +85,11 @@ func _initialize() -> void:
 	outsider.free()
 	risky.set_meta("parts", [StandardMaterial3D.new()])
 	check(Cache._cacheable(risky, risky, []), "resource metadata is shared like meshes")
-	check(not Cache.supports("uav_recon"), "A01 stays outside the allowlist")
+	# A01 (third batch): its node references are internal and re-pointed.
+	var drone: Node3D = Models.build("uav_recon", 0, true, 13)
+	var drone_refs: Array = []
+	check(Cache.supports("uav_recon") and Cache._cacheable(drone, drone, [], drone_refs) and not drone_refs.is_empty(), "A01 internal references are re-pointed")
+	drone.free()
 	risky.set_meta("parts", ["plain"])
 	var rows: Array = []
 	check(Cache._cacheable(risky, risky, rows) and rows.size() == 1, "plain container metadata is copied per instance")

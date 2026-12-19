@@ -32,18 +32,27 @@ const TankRig = preload("res://scripts/ui/TankVisualRig3D.gd")
 # visibility/transforms or assigns NEW per-node override materials
 # (APCWeatherFinishV22); tests/test_r1_template_cache_roles.gd plays a real
 # Main battle and then proves cached instances still equal fresh builds.
+# Third batch (R1, 19-dic, move freeze): attack helicopter, A01 recon drone,
+# G16 logistics and engineer, at the Android levels too. The engineer's
+# damage-flash materials are created at build and only ASSIGNED at runtime
+# (InfantryEngineerOuterArmorV17), never edited, so sharing them is as safe
+# as sharing meshes; the A01 node references are internal (re-pointed).
+# tests/test_r1_template_cache_roles.gd audits them in a real battle with
+# the Android high-quality profile.
 # Deliberately excluded:
 # - patrol: LOD13 smoke animates its ShaderMaterial (`phase` parameter).
-# - infantry_engineer: per-instance damage-flash materials.
-# - uav_recon: node references in metadata (also refused by the guard).
 # - line (Guard): already shares primitives through a per-map pool that must
 #   be released with the map, and keeps one material set per instance
 #   (tests/test_guard_tactical_primitive_sharing.gd).
 const ALLOWED_ROLES: Array[String] = ["tank","mobile_aa",
 	"scout","infantry_urban","infantry_defense","infantry_antitank",
 	"infantry_sniper","infantry_logistic","infantry_medic","infantry_commando",
-	"ew_mobile","destroyer","apc"]
-const MAX_TEMPLATES := 64
+	"ew_mobile","destroyer","apc",
+	"attack_heli","uav_recon","logistics_mobile","infantry_engineer"]
+# A battle can need ~15 roles x 2 factions x 1-2 levels; past the limit new
+# keys are built directly (correct, but slow again). Templates only hold the
+# node tree: meshes and materials are shared with the live instances.
+const MAX_TEMPLATES := 128
 
 static var _templates: Dictionary = {}
 static var _containers: Dictionary = {}
@@ -73,7 +82,9 @@ static func build(role: String, faction: int = -1, finish: bool = true, level: i
 # .discover_dynamic) and fails if anything outside this list changes.
 # Damage stages of these roles are applied only in the Studio and Arsenal,
 # which build directly with Models.build and never use this cache.
-const BATCHED_ROLES: Array[String] = ["tank"]
+# mobile_aa (19-dic): its only battle animation is G13BattleActionsV70, which
+# goes through Models.pose_model/restore_model_pose (sampled by the test).
+const BATCHED_ROLES: Array[String] = ["tank", "mobile_aa"]
 
 static func dynamic_names(role: String) -> Dictionary:
 	var names: Dictionary = {}
@@ -85,6 +96,13 @@ static func dynamic_names(role: String) -> Dictionary:
 			for index in range(7):
 				for prefix in ["RuedaG09V7", "BujeG09V7"]:
 					names["%s_%s_%02d" % [prefix, side, index]] = true
+	elif role == "mobile_aa":
+		for name in ["G13_TorretaAzimut", "G13_ElevacionCanones", "G13_RadarAzimut",
+				"G13_RadarMast", "G13_RadarReceiver", "G13_TiltedRadarDish"]:
+			names[name] = true
+		for side in [-1, 1]:
+			for prefix in ["G13_Autocannon", "G13_MuzzleFlash", "G13_MuzzleSmoke", "G13_RealMuzzle"]:
+				names["%s_%d" % [prefix, side]] = true
 	return names
 
 static func battle_ready(role: String, model: Node3D) -> Node3D:
