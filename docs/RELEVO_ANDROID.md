@@ -150,7 +150,7 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
   - 7901c59: análisis de D1 ([D1_CENTRO_DRONES.md](D1_CENTRO_DRONES.md)); sin cambio de reglas.
   - 236ef41: U1, tarjeta compacta de `ImmersiveBattleHud` (`compact_text`) y evidencia de que el comparador conserva A/B con créditos y turno (`test_u1_hud_compact_card`, 621 comprobaciones; `test_u1_comparison_retention`, 23).
   - 67c9eb3: cuatro pruebas avanzan el tablero en fotogramas de 50 ms como máximo (reloj de R2); corrige `test_unit_art.gd:75` en CI 4.3.
-  - 208ca79: `CampaignChapter01.gd` vuelve a LF (un CR suelto rompía el análisis en 4.3 y 38 de 46 workflows) y adaptador del banco P0-10 para la regla F2 (el brazo histórico recibe la visión de edificios con las mismas guardas; las aserciones A/B no cambian).
+  - 208ca79: `CampaignChapter01.gd` vuelve a LF (un CR suelto, introducido por f9f0265 de esta misma rama y ausente en la base d70727d, rompía el análisis en 4.3 y 38 de 46 workflows) y adaptador del banco P0-10 para la regla F2 (el brazo histórico recibe la visión de edificios con las mismas guardas; las aserciones A/B no cambian).
   - 9d91ec2: U1, segunda vista en la ficha completa. `UnitRangeDiagram` dibuja movimiento, ataque y zona sin disparo con formas distintas y leyenda; «un solo objetivo, sin daño en área». `UnitTacticalProfile.assessment` deriva fortalezas y debilidades de reglas (bonificaciones en ambos sentidos con `countered_by`, dominios, alcance, reacción, visión, terreno, captura, amenazas). `test_u1_second_view`: 6826 comprobaciones en Godot 4.3, cada celda igual a `Turns.in_attack_range`.
   - ed61bb0: `test_u1_comparison_retention` prueba que la lista de producción y el comparador A/B conservan su desplazamiento con cambios de créditos en vivo (36 comprobaciones); herramienta `tools/qa/capture_u1_second_view.gd` con capturas a 960×540, 1280×720, 1600×720 y 640×300.
   - a1446d5: U2, Atrás devuelve el foco al control que abrió la capa ([U2_DIALOGOS.md](U2_DIALOGOS.md)).
@@ -213,6 +213,11 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
           - En local, la duración por test es igual a la de la base: `test_road_command_menu` tarda 10.9 s frente a 10.4 s, en tres repeticiones.
           - La rama `faro/biome-finish-recovery-20261217` sufre las mismas cancelaciones (runs 8086 y 8081).
           - Subí `timeout-minutes` de 10 a 15 en `godot-rules.yml`. Cada test conserva su propio `timeout`.
+      - **Run de control en la base (19-dic, run #202, `workflow_dispatch` autorizado por Edwin):** rama `claude/control-base-android-20261218`, exactamente d70727d. Leí las trazas y los logcats de sus artefactos:
+        - `lifecycle` normal y offline: `Navigation target did not render: settings`. Es el toque obsoleto, ya corregido en esta rama.
+        - `active-battle` normal y offline (ANGLE, OpenGL ES 3.1): `battle-initial` y `battle-first` pasan. `command` falla con 25 rechazos, `Command identity missing; changed camera is not command navigation`, igual que en la rama.
+        - `pending-orders` (SwiftShader, OpenGL ES 3.0): 38 errores de `GL_MAX_FRAGMENT_UNIFORM_VECTORS (261)`, la misma cifra que en la rama, y `battle-initial` en negro.
+        - **Conclusión: los tres fallos Android son previos a esta rama.** Lo que queda es trabajo de la base: el menú de mando tras ☰ en la vista 3D del emulador, y el presupuesto de uniforms para OpenGL ES 3.0, que es una decisión de Edwin sobre el objetivo de dispositivos.
       - **Pedido pendiente, `battle-initial`** (emulador `-gpu swiftshader`, OpenGL ES 3.0). Los demás trabajos usan `lavapipe` con ANGLE y OpenGL ES 3.1.
         - Al entrar en batalla, el logcat muestra 38 veces `SceneShaderGLES3: Program linking failed: Fragment shader active uniforms exceed GL_MAX_FRAGMENT_UNIFORM_VECTORS (261)`, además de un `Scudo OOM`. El proceso sigue vivo, a unos 600 ms por fotograma, con la pantalla negra.
         - La rama no cambia shaders, materiales ni luces, y los renders A2 del terreno salen idénticos píxel a píxel a la base. El exceso viene de contenido ya presente en la base.
@@ -221,7 +226,7 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
         - **Rastreo, 18-dic:**
           - El éxito del run #98 (571731d9, rama `qa/api36-safe-ui-back-main-m06-20261214`) no es antecesor de la base. Su merge-base es 66acf4a7, a 313 commits de d70727d.
           - Entre ese punto y la base, `Battle3DMapView.gd` y `BattleTerrain3D.gd` suman unas 1.500 líneas. No hay luces ni shaders nuevos en la batalla; sí los hay en la campaña, el catálogo y el estudio de tanques.
-          - Atribuirlo exige ejecutar en SwiftShader: lanzar el workflow con `workflow_dispatch` sobre la base más la corrección LF (requiere permiso), o en un dispositivo con OpenGL ES 3.0.
+          - Atribuirlo exige ejecutar en SwiftShader: o en un dispositivo con OpenGL ES 3.0. Autorizado el 18-dic: se creó la rama `claude/control-base-android-20261218`, que es exactamente d70727d y no necesita la corrección LF porque la base no tenía el CR, y se lanzó el workflow con `workflow_dispatch` (run #202).
       - **Batalla activa offline, `command`**. En la vista 3D, el toque en ☰ (2146,49), que según la captura cae sobre ☰ (x 2109–2183), cierra la vista 3D, pero el menú de mando no aparece. Las 25 capturas siguientes son idénticas: tablero 2D, sin errores de script en el logcat y unos 300 ms por fotograma.
         - En local, con Godot 4.3 y eventos táctiles reales, el menú abre y permanece abierto en la base y en la rama, incluso con fotogramas de 300 ms y con la pulsación y la liberación en el mismo fotograma.
         - También lo probé con render OpenGL real (no headless) y fotogramas de 300 ms, en la base y en la rama: el menú queda visible. El fundido empieza en alfa 0.88, así que no queda transparente.
@@ -240,7 +245,7 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
   - La IA aún no usa destinos sin visión.
 - **Fallos que ya existían, idénticos en la base:** además de los del triaje, `test_bastion_v9_distance_motion`, `test_live_battle_four_biomes_v20:129`, `test_online_battle_screen`, `test_online_lobby_screen` y `test_g13_main_battle_v70` (9 comprobaciones del sculpt V69).
 - **Siguiente paso técnico:**
-  1. **Punto exacto de continuación (18-dic, cierre):** CI de 05ddd36: 60 trabajos en verde, entre ellos `Godot 4 headless rules` (7.1 min) y los dos `lifecycle` Android. Los 8 fallos restantes ya están diagnosticados y ninguno es atribuible a la rama:
+  1. **Punto exacto de continuación (19-dic):** CI de 05ddd36: 60 trabajos en verde. Los 8 fallos restantes son previos a la rama o dependen de una decisión. Los Android quedaron confirmados en la base con el run de control #202.
      - Volumen `test_landscape_command_results:267` (3 trabajos).
      - C04 `test_campaign_c04_render.gd:155`.
      - Publicación del estudio (rama base antigua).
