@@ -56,9 +56,10 @@ func _initialize() -> void:
 				node.free()
 	# Roles outside the allowlist always build directly and are never cached.
 	var before := Cache.template_count()
-	var line: Node3D = Cache.build("line", 0, true, 8)
-	check(line != null and Cache.template_count() == before, "non-allowlisted role is not cached")
-	line.free()
+	# The engineer keeps per-instance damage-flash materials: never cached.
+	var engineer: Node3D = Cache.build("infantry_engineer", 0, true, 8)
+	check(engineer != null and Cache.template_count() == before, "non-allowlisted role is not cached")
+	engineer.free()
 	# The guard refuses metadata pointing at nodes (would point at template).
 	var risky := Node3D.new()
 	var part := Node3D.new()

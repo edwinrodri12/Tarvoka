@@ -152,3 +152,37 @@ Desglose del refresco a 40x30, por mediana:
 **Cuidado con el modo headless.** El renderizador ficticio infla la liberación de la escena hasta unos 65 ms. Ese coste aparece solo con las mallas primitivas únicas de cuatro unidades. Con OpenGL real la liberación cuesta entre 3,5 y 7 ms. Las decisiones de optimización deben basarse en ejecuciones con OpenGL, nunca en tiempos headless de liberación.
 
 **Siguiente optimización con mayor impacto:** confirmar un movimiento todavía reconstruye toda la escena 3D, y el 58 % de ese tiempo es `Terrain.build`. Hay que actualizar solo la unidad movida y la niebla, con la misma autoridad pública y sin tocar reglas. Así se evita reconstruir el terreno, los sectores y los edificios.
+
+## Caché de plantillas, segundo lote · 19-dic
+
+**Qué cambia**
+- `UnitModelTemplateCache` admite ahora más roles: la familia de infantería (rastreador, urbana, defensa, antitanque, francotirador, logística, sanitaria y comando), la guerra electrónica G15, el destructor y el APC P06. Los dos caminos del APC en `BattleTerrain3D` pasan por la caché.
+- Roles excluidos a propósito:
+  - Patrulla: el humo LOD13 anima su `ShaderMaterial`.
+  - Ingeniero: crea materiales de destello por instancia.
+  - Dron de reconocimiento: guarda referencias a nodos en metadatos.
+  - Guardia (`line`): ya comparte primitivas con su propio pool por mapa, que debe liberarse con el mapa, y cada instancia es dueña de sus materiales. La prueba aprobada `test_guard_tactical_primitive_sharing` falló al incluirla.
+
+**Defecto encontrado y corregido**
+- La auditoría en batalla real detectó que el movimiento del APC (`APCTacticalLOD8.pose`) gira las ruedas escribiendo en el `MultiMesh`. Con una plantilla compartida, mover un APC habría girado las ruedas de todos los APC de esa facción, y la plantilla habría quedado posada.
+- Ahora cada modelo de la caché tiene su propio `MultiMesh`, tanto en el acierto como en la copia que se empaqueta en el fallo. La malla instanciada y sus materiales siguen compartidos.
+- La corrección es general: protege también a cualquier otro equipo de rodadura que anime instancias.
+
+**Prueba nueva: `tests/test_r1_template_cache_roles.gd` (396 comprobaciones, OpenGL)**
+- Cada rol nuevo, en LOD6 y en LOD8 con acabado y para dos facciones, coincide con una construcción nueva. Se comparan todas las propiedades almacenadas de mallas y materiales, de forma recursiva.
+- Dos APC de la caché: mover uno no cambia el otro ni la plantilla.
+- Batalla real en `Main` con la vista 3D abierta, 11 roles lógicos (con el tanque y el antiaéreo del primer lote), 63 acciones de ambos bandos, daño y bajas. Al terminar, todas las plantillas siguen siendo idénticas a una construcción nueva.
+- Workflow nuevo `f1-u-r-branch-qa.yml`. Ejecuta las 12 suites de esta rama (F1/F2, U1/U2, R1/R2), que antes no corría ningún CI: las de reglas e interfaz en headless y las R1/R2 con OpenGL bajo Xvfb, donde no generan errores espurios del renderizador ficticio.
+
+**Medición con OpenGL real** (Iris Xe, mapa 40x30, `profile_select_move.gd --army 20`, 52 unidades, medianas de 10 repeticiones; no es una medida de Android)
+
+| Paso | Antes | Después |
+|---|---|---|
+| `Terrain.build` | 146,8 ms | 68,5 ms |
+| Unidades dentro de `Terrain.build` | 128,4 ms | 52,3 ms |
+| `_refresh_from_board` completo | 188,1 ms (p95 251) | 103,2 ms (p95 110) |
+| Confirmar movimiento (toque) | 239,8 ms | 166,0 ms |
+
+Por rol, cada instancia pasa de 30,9 ms a 3,3 ms en guerra electrónica, de 5,7 ms a 0,6 ms en infantería y de 1,2 ms a 0,2 ms en el APC.
+
+**Lo que queda.** El resto del coste de confirmar un movimiento es la reconstrucción completa de la escena, y la siguiente mejora es la actualización incremental. Logística G16 (6,9 ms por instancia) queda pendiente de auditar sus scripts de daño antes de cachearla.

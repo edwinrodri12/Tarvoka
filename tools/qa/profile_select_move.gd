@@ -3,9 +3,14 @@ extends SceneTree
 # R1 instrumentation (#1857). CPU wall time of the real Main + 3D path for
 # selection and movement, 10x8 and 40x30, warm scene. Not a frame-time or
 # Android measurement: the dummy/headless renderer has no GPU cost.
-# godot --headless --script tools/qa/profile_select_move.gd [-- --sizes 10x8,40x30 --repeat 30]
+# godot --headless --script tools/qa/profile_select_move.gd [-- --sizes 10x8,40x30 --repeat 30 --army 20]
+# --army N adds N mixed-role units per side (the default opening has six),
+# closer to a real mid-game battle where unit model building dominates.
 const Hints = preload("res://scripts/core/TacticalHints.gd")
 const Orders3D = preload("res://scripts/ui/Battle3DOrders.gd")
+const Roles = preload("res://scripts/core/UnitRoles.gd")
+const Rules = preload("res://scripts/core/Rules.gd")
+const ARMY_ROLES := ["assault","piercer","ifv","apc","tank","ew","sam","logistics","engineer","line","scout","mlrs"]
 
 var report: Array[String] = []
 
@@ -29,10 +34,12 @@ func _stats(label: String, samples: Array) -> void:
 	print(line)
 
 func _args() -> Dictionary:
-	var out := {"sizes": [Vector2i(10,8), Vector2i(40,30)], "repeat": 30}
+	var out := {"sizes": [Vector2i(10,8), Vector2i(40,30)], "repeat": 30, "army": 0}
 	var argv := OS.get_cmdline_user_args()
 	for i in range(argv.size() - 1):
-		if argv[i] == "--repeat":
+		if argv[i] == "--army":
+			out["army"] = int(argv[i + 1])
+		elif argv[i] == "--repeat":
 			out["repeat"] = int(argv[i + 1])
 		elif argv[i] == "--sizes":
 			var sizes := []
@@ -51,11 +58,11 @@ func _run() -> void:
 		renderer = str(RenderingServer.call("get_current_rendering_method"))
 	print("engine=", Engine.get_version_info()["string"], " renderer=", renderer, " os=", OS.get_name())
 	for size in args["sizes"]:
-		await _profile(size, int(args["repeat"]))
+		await _profile(size, int(args["repeat"]), int(args["army"]))
 	print("DONE profile_select_move")
 	quit(0)
 
-func _profile(size: Vector2i, repeat: int) -> void:
+func _profile(size: Vector2i, repeat: int, army: int = 0) -> void:
 	print("--- board ", size)
 	var main: Control = load("res://scenes/Main.tscn").instantiate()
 	root.add_child(main)
@@ -65,6 +72,9 @@ func _profile(size: Vector2i, repeat: int) -> void:
 	board.ai_enabled = false
 	board.require_order_confirmation = true
 	board.new_game(0,false,true,false,false,true,true,0,7,size)
+	if army > 0:
+		_add_army(board.state, army)
+	print("units on board: ", (board.state["units"] as Array).size())
 	var t := _us()
 	main._open_battle_3d()
 	_stats("open 3D (first)", [_us() - t])
@@ -184,3 +194,29 @@ func _profile(size: Vector2i, repeat: int) -> void:
 	view.close_view()
 	main.queue_free()
 	await process_frame
+
+# Extra units on free passable cells: faction 0 from the west edge, faction 1
+# from the east edge, so fog and the AI-facing layout stay plausible.
+func _add_army(state: Dictionary, per_side: int) -> void:
+	var terrain: Array = state["terrain"]
+	var dims := Rules.map_size(terrain)
+	var taken := {}
+	for unit in state["units"]:
+		taken[unit["pos"]] = true
+	for side in [0, 1]:
+		var added := 0
+		for x_step in range(dims.x / 2):
+			var x: int = x_step if side == 0 else dims.x - 1 - x_step
+			for y in range(dims.y):
+				if added >= per_side:
+					break
+				var cell := Vector2i(x, y)
+				if taken.has(cell) or str(terrain[y][x]) in ["water", "mountain"]:
+					continue
+				var role: String = ARMY_ROLES[added % ARMY_ROLES.size()]
+				var unit: Dictionary = Roles.make_unit("prof_%d_%d" % [side, added], side, cell, role)
+				if unit.is_empty():
+					continue
+				state["units"].append(unit)
+				taken[cell] = true
+				added += 1

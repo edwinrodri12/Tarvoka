@@ -245,6 +245,16 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
   - La IA aún no usa destinos sin visión.
 - **Fallos que ya existían, idénticos en la base:** además de los del triaje, `test_bastion_v9_distance_motion`, `test_live_battle_four_biomes_v20:129`, `test_online_battle_screen`, `test_online_lobby_screen` y `test_g13_main_battle_v70` (9 comprobaciones del sculpt V69).
 - **Siguiente paso técnico:**
+  0. **Punto exacto de continuación (19-dic, optimización):** Edwin decidió terminar y optimizar el juego por completo antes de preparar la tienda. Prueba en un Galaxy S23 Ultra con el APK arm64 de `android-debug-apk.yml`.
+     - Hecho: segundo lote de la caché de plantillas, la corrección del `MultiMesh` por instancia y el workflow `f1-u-r-branch-qa.yml`. Detalle en [R1_R2_RENDIMIENTO.md](R1_R2_RENDIMIENTO.md).
+     - Con 52 unidades a 40x30, `_refresh_from_board` baja de 188 a 103 ms.
+     - Siguientes pasos, en orden:
+       1. Actualización incremental de la escena 3D al mover, sin reconstruirla entera. Hay que respetar los receptores de restos M02–A08.
+       2. Tiempos de carga.
+       3. Memoria y tamaño del APK.
+       4. IA en mapas grandes.
+       5. Auditar y cachear la logística G16.
+     - Los límites de uniforms de GLES 3.0 esperan la decisión de Edwin.
   1. **Punto exacto de continuación (19-dic):** CI de 05ddd36: 60 trabajos en verde. Los 8 fallos restantes son previos a la rama o dependen de una decisión. Los Android quedaron confirmados en la base con el run de control #202.
      - Volumen `test_landscape_command_results:267` (3 trabajos).
      - C04 `test_campaign_c04_render.gd:155`.

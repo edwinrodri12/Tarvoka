@@ -2266,7 +2266,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
             # Every visible P06 keeps its authentic 6x6 silhouette even
             # beyond the eight high-detail slots. Six tires are two GPU
             # batches and do not expand into hundreds of individual meshes.
-            model = Models.build("apc",default_art_faction,false,8)
+            model = TemplateCache.build("apc",default_art_faction,false,8)
             if model!=null:
                 apc_lod+=1
         elif role=="fighter":
@@ -2595,7 +2595,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 # downgrade. Legacy aliases must enter that same factory.
                 match art_role:
                     "apc":
-                        model = Models.build("apc",default_art_faction,false,8)
+                        model = TemplateCache.build("apc",default_art_faction,false,8)
                         if APCTactical.has_model(model):
                             apc_lod += 1
                     "mlrs":

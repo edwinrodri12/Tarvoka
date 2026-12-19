@@ -21,7 +21,22 @@ const Models = preload("res://scripts/ui/UnitModels3D.gd")
 
 # Only roles whose clone was verified identical to a fresh build and whose
 # runtime code does not mutate shared resources. Extend with evidence only.
-const ALLOWED_ROLES: Array[String] = ["tank","mobile_aa"]
+# Second batch (R1, 19-dic): infantry family, G15 electronic warfare,
+# destroyer and P06 APC. Their damage, pose and weather code only toggles
+# visibility/transforms or assigns NEW per-node override materials
+# (APCWeatherFinishV22); tests/test_r1_template_cache_roles.gd plays a real
+# Main battle and then proves cached instances still equal fresh builds.
+# Deliberately excluded:
+# - patrol: LOD13 smoke animates its ShaderMaterial (`phase` parameter).
+# - infantry_engineer: per-instance damage-flash materials.
+# - uav_recon: node references in metadata (also refused by the guard).
+# - line (Guard): already shares primitives through a per-map pool that must
+#   be released with the map, and keeps one material set per instance
+#   (tests/test_guard_tactical_primitive_sharing.gd).
+const ALLOWED_ROLES: Array[String] = ["tank","mobile_aa",
+	"scout","infantry_urban","infantry_defense","infantry_antitank",
+	"infantry_sniper","infantry_logistic","infantry_medic","infantry_commando",
+	"ew_mobile","destroyer","apc"]
 const MAX_TEMPLATES := 64
 
 static var _templates: Dictionary = {}
@@ -51,6 +66,7 @@ static func cached(key: String, builder: Callable) -> Node3D:
 		var instance: Node3D = packed.instantiate() as Node3D
 		if instance != null:
 			_own_containers(instance, _containers.get(key, []))
+			_own_multimeshes(instance)
 			hits += 1
 			return instance
 	misses += 1
@@ -64,6 +80,9 @@ static func cached(key: String, builder: Callable) -> Node3D:
 	# Pack a throwaway copy so the returned model keeps owner == null, like
 	# every direct factory result.
 	var source: Node3D = model.duplicate() as Node3D
+	# Node.duplicate() shares resources: the template needs its own instance
+	# buffers, or animating the returned model would rewrite the template.
+	_own_multimeshes(source)
 	_set_owner(source, source)
 	var template := PackedScene.new()
 	if template.pack(source) == OK:
@@ -73,6 +92,16 @@ static func cached(key: String, builder: Callable) -> Node3D:
 		_rejected[key] = true
 	source.free()
 	return model
+# MultiMesh instance buffers are per-vehicle animation state, not static art:
+# APC wheels (APCTacticalLOD8.pose) and other rigs rewrite instance transforms
+# while moving. Each model gets its own MultiMesh; the instanced Mesh and its
+# materials stay shared (shallow duplicate), so the saving is kept.
+static func _own_multimeshes(node: Node) -> void:
+	if node is MultiMeshInstance3D and node.multimesh != null:
+		node.multimesh = node.multimesh.duplicate()
+	for child in node.get_children():
+		_own_multimeshes(child)
+
 static func clear() -> void:
 	_templates.clear()
 	_containers.clear()
