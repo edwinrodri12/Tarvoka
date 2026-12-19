@@ -111,7 +111,7 @@ func _run() -> void:
         assert(modern["economy"].get("modern",false))
         modern["economy"]["turn"] = 4
         var changed: Dictionary = modern.duplicate(true)
-        var own_hidden := 0
+        var own_sites := 0
         var remote_kinds: Dictionary = {}
         var seen: Dictionary = Visibility.visible_cells(modern,side)
         for i in range(modern["economy"]["sites"].size()):
@@ -121,11 +121,15 @@ func _run() -> void:
             if site["owner"] == 1-side and not seen.has(site["pos"]):
                 changed["economy"]["sites"][i]["produced_turn"] = 3
                 remote_kinds[site["kind"]] = true
-            elif site["owner"] == side and not seen.has(site["pos"]):
+            elif site["owner"] == side:
+                # F2 (#1857): an owned building sees its own tile, so an own
+                # producer is never outside sight any more; its production
+                # cadence must still reach the owner's view unchanged.
+                assert(seen.has(site["pos"]))
                 site["produced_turn"] = 2
                 changed["economy"]["sites"][i]["produced_turn"] = 2
-                own_hidden += 1
-        assert(own_hidden > 0)
+                own_sites += 1
+        assert(own_sites > 0)
         for kind in ["factory","armor_plant","artillery_depot","drone_center","airbase","shipyard"]:
             assert(remote_kinds.has(kind))
         assert(Economy.valid(modern["economy"],coastal) and Economy.valid(changed["economy"],coastal))
@@ -137,7 +141,7 @@ func _run() -> void:
                 assert(not site.has("produced_turn"))
             elif site["owner"] == -2:
                 assert(site["produced_turn"] == -1)
-            elif site["owner"] == side and not seen.has(site["pos"]):
+            elif site["owner"] == side and site.has("produced_turn"):
                 assert(site["produced_turn"] == 2)
         assert(changed == private_before)
         var serialized: String = Codec.encode(changed)

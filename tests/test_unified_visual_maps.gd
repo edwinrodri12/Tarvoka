@@ -95,7 +95,7 @@ func _run() -> void:
             assert(Save.decode(Save.encode(shifted)) == shifted)
             assert(int(shifted["units"][0]["hp"]) >= 0)
             assert(not board.motion_effects.is_empty())
-            board._process(0.33)
+            for _fx_step in range(7): board._process(0.047143) # R2: real <=50 ms frames, 0.33 s total
             assert(board.motion_effects.is_empty())
             acted = true
             break

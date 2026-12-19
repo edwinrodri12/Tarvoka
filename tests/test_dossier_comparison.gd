@@ -334,10 +334,15 @@ func _check_own_action_phase() -> void:
     var invalid_cell := Vector2i(-1,-1)
     for side in [0,1]:
         for fog in [false,true]:
+            # F2 (#1857): owned buildings see their neighbouring tiles, and
+            # side 1's artillery depot at (9,5) is adjacent to (8,5). The
+            # hidden-enemy case therefore uses (5,6), outside every owned
+            # building's and the guard's sight for both viewers.
             var initial: Dictionary=Session.start([
                 Roles.make_unit("OWN",side,Vector2i(1,2),"line"),
-                Roles.make_unit("FOE",1-side,Vector2i(8,5),"tank")
+                Roles.make_unit("FOE",1-side,Vector2i(5,6),"tank")
             ],Scenarios.terrain(0),side,fog,false,true,true)
+            assert(not initial.is_empty())
             for mode in range(12):
                 var state: Dictionary=initial.duplicate(true)
                 var expected: String="Lista"

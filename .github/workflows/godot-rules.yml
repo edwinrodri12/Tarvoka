@@ -8,7 +8,11 @@ on:
 jobs:
   rules:
     runs-on: ubuntu-22.04
-    timeout-minutes: 10
+    # 122 sequential tests take 9-10 min on hosted runners (551 s of steps on
+    # 18-dec; local per-test times match base d70727d). A 10 min ceiling
+    # cancelled otherwise green runs on several branches. Every test keeps
+    # its own per-step timeout guard.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Download official Godot 4.3 binary

@@ -120,6 +120,7 @@ func _ready() -> void:
     reset_button = _button(footer,"REINICIAR",_ask_restart)
     reset_dialog = ConfirmationDialog.new()
     reset_dialog.title = "Reiniciar la patrulla"
+    Chrome.style_confirmation(reset_dialog,"Reiniciar misión","Cancelar","danger")
     reset_dialog.dialog_text = "Se reemplazará el checkpoint de esta misión."
     reset_dialog.confirmed.connect(_restart)
     add_child(reset_dialog)

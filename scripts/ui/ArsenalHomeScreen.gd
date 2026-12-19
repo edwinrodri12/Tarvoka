@@ -7,6 +7,7 @@ signal close_requested
 
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
+const Tactics = preload("res://scripts/core/UnitTacticalProfile.gd")
 const Art = preload("res://scripts/ui/UnitArt.gd")
 const Icon = preload("res://scripts/ui/UnitArtIcon.gd")
 const SpriteAtlas = preload("res://scripts/ui/UnitSpriteAtlas.gd")
@@ -404,7 +405,14 @@ func _select_role(role: String) -> void:
         int(profile.get("attack_min_range",1)),
         int(profile.get("attack_range",1)),
         Economy.cost(role)]
-    unit_note.text = Roles.counter_description(role)
+    # U1: the catalogue explains movement, target permission and range with
+    # the same rule-derived text as purchase and the battle dossier.
+    var tactical: Dictionary = Tactics.for_role(role,Arsenal.valid(role))
+    var lines: PackedStringArray = [Roles.counter_description(role)]
+    for key in ["attack_text","range_text","moves_text"]:
+        if tactical.get(key) is String:
+            lines.append(str(tactical[key]))
+    unit_note.text = "\n".join(lines)
     unit_preview.show()
     _refresh_preview()
 

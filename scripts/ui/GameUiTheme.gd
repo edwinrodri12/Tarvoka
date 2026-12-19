@@ -100,6 +100,40 @@ static func emphasize(button: Button, variant: String = "primary") -> void:
     button.add_theme_color_override("font_disabled_color",Color("#74899A"))
     button.add_theme_font_size_override("font_size",17)
 
+# U2 #1857: one look and one wording rule for every confirmation. The OK
+# button names the concrete consequence ("Reemplazar autoguardado"), never a
+# generic engine "OK"; cancel is always an explicit secondary action. Only
+# presentation changes: signals, texts set by callers and state are untouched.
+# Same chrome as the approved home-menu exit dialog. tone: "primary" or
+# "danger" (irreversible loss of a save, checkpoint or unsaved work).
+static func style_confirmation(dialog: ConfirmationDialog, ok_text: String,
+        cancel_text: String = "Cancelar", tone: String = "primary") -> void:
+    if dialog == null:
+        return
+    dialog.ok_button_text = ok_text
+    dialog.cancel_button_text = cancel_text
+    dialog.dialog_autowrap = true
+    dialog.min_size = Vector2i(maxi(dialog.min_size.x,424),maxi(dialog.min_size.y,160))
+    dialog.get_label().horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    dialog.get_label().add_theme_font_size_override("font_size",17)
+    dialog.add_theme_stylebox_override("panel",box_style(SURFACE,EDGE,8,16))
+    var frame := box_style(BACKGROUND,EDGE,8,0)
+    frame.expand_margin_top = 32
+    dialog.add_theme_stylebox_override("embedded_border",frame)
+    dialog.add_theme_stylebox_override("embedded_unfocused_border",frame)
+    dialog.add_theme_color_override("title_color",GOLD)
+    for action in [dialog.get_ok_button(),dialog.get_cancel_button()]:
+        emphasize(action,"secondary" if action == dialog.get_cancel_button() else (
+            "danger" if tone == "danger" else "primary"))
+        # AcceptDialog recalculates button minima when opening. Use the
+        # theme padding so that the real hit area (>= 44 px) survives.
+        for state in ["normal","hover","pressed","disabled"]:
+            var style: StyleBoxFlat = action.get_theme_stylebox(state)
+            style.content_margin_top = 14
+            style.content_margin_bottom = 14
+            style.content_margin_left = 40
+            style.content_margin_right = 40
+
 static func section(label: Label) -> void:
     label.add_theme_color_override("font_color",GOLD)
     label.add_theme_font_size_override("font_size",17)

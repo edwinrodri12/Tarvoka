@@ -257,29 +257,9 @@ func _ready() -> void:
 
     _exit_dialog = ConfirmationDialog.new()
     _exit_dialog.title = "Salir de TARVOKA"
-    _exit_dialog.cancel_button_text = "Cancelar"
-    _exit_dialog.dialog_autowrap = true
-    _exit_dialog.min_size = Vector2i(424,160)
-    _exit_dialog.get_label().horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    _exit_dialog.get_label().add_theme_font_size_override("font_size",17)
-    _exit_dialog.add_theme_stylebox_override("panel",Chrome.box_style(Chrome.SURFACE,Chrome.EDGE,8,16))
-    var frame := Chrome.box_style(Chrome.BACKGROUND,Chrome.EDGE,8,0)
-    frame.expand_margin_top = 32
-    _exit_dialog.add_theme_stylebox_override("embedded_border",frame)
-    _exit_dialog.add_theme_stylebox_override("embedded_unfocused_border",frame)
-    _exit_dialog.add_theme_color_override("title_color",Chrome.GOLD)
-    for action in [_exit_dialog.get_ok_button(),_exit_dialog.get_cancel_button()]:
-        Chrome.emphasize(action,"secondary" if action == _exit_dialog.get_cancel_button() else "primary")
-        # AcceptDialog recalculates button minima when opening. Use the
-        # theme padding so that the real hit area survives this pass.
-        for state in ["normal","hover","pressed","disabled"]:
-            var style: StyleBoxFlat = action.get_theme_stylebox(state)
-            style.content_margin_top = 14
-            style.content_margin_bottom = 14
-            style.content_margin_left = 40
-            style.content_margin_right = 40
+    # U2: the shared confirmation chrome was extracted from this dialog.
+    Chrome.style_confirmation(_exit_dialog,"Salir del juego","Cancelar")
     _exit_dialog.dialog_text = "¿Quieres cerrar el juego? Tus partidas guardadas permanecerán disponibles."
-    _exit_dialog.ok_button_text = "Salir"
     _exit_dialog.confirmed.connect(_confirm_exit)
     _exit_dialog.canceled.connect(_cancel_exit)
     visibility_changed.connect(_dismiss_hidden_exit)

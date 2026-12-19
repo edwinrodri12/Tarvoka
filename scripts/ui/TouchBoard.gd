@@ -112,6 +112,8 @@ var iso_zoom := 1.0
 var iso_pan := Vector2.ZERO
 var motion_effects: Array[Dictionary] = []
 var unit_headings: Dictionary = {}
+# Largest presentation step per frame (20 FPS floor for effect timing).
+const MAX_EFFECT_STEP := 0.05
 var art_phase := 0.0
 var _ambient_accum := 0.0
 # Presentation-only transition: no influence on weather rules or saves.
@@ -786,16 +788,19 @@ func _process(delta: float) -> void:
             _ambient_accum = fmod(_ambient_accum,cadence)
             ambient_redraw_count += 1
             needs_redraw = true
+    # R2: presentation clock only. A long frame (scene rebuild, GC, thermal
+    # stall) must not swallow a route or shot before the player sees it.
+    var fx_dt: float = minf(dt, MAX_EFFECT_STEP)
     if not combat_effects.is_empty():
         for effect in combat_effects:
-            effect["elapsed"] = float(effect["elapsed"]) + dt
+            effect["elapsed"] = float(effect["elapsed"]) + fx_dt
         for i in range(combat_effects.size()-1,-1,-1):
             if float(combat_effects[i]["elapsed"]) >= COMBAT_EFFECT_SECONDS:
                 combat_effects.remove_at(i)
         needs_redraw = true
     if not motion_effects.is_empty():
         for effect in motion_effects:
-            effect["elapsed"] = float(effect["elapsed"]) + dt
+            effect["elapsed"] = float(effect["elapsed"]) + fx_dt
         for i in range(motion_effects.size()-1,-1,-1):
             if float(motion_effects[i]["elapsed"]) >= float(motion_effects[i].get("duration",0.32)):
                 motion_effects.remove_at(i)
@@ -1280,7 +1285,9 @@ func _request_order(cell: Vector2i, target: Dictionary) -> void:
             ]
             message = "Atacar %s (-%d). Posible respuesta hasta -%d HP%s. Toca otra vez o Confirmar orden." % [enemy_id,damage,response_max,ground_note]
         else:
-            message = "Mover a (%d,%d). Toca otra vez o Confirmar orden." % [cell.x + 1, cell.y + 1]
+            var unseen: bool = Visibility.enabled(state) and not Visibility.visible_cells(state, int(state["faction"])).has(cell)
+            message = "Mover a (%d,%d)%s. Toca otra vez o Confirmar orden." % [cell.x + 1, cell.y + 1,
+                " · destino sin visión: el avance puede detenerse" if unseen else ""]
         return
     _commit_order(order)
 
@@ -1383,7 +1390,10 @@ func _commit_order(order: Dictionary) -> bool:
         var camp_follow: bool=state.has("camp_rules") and (
             not TacticalHints.camp_intent(state,unit_id,cell).is_empty() or
             not TacticalHints.camp_targets(state,unit_id).is_empty())
-        if not follow_up["attacks"].is_empty() or camp_follow:
+        if bool(result.get("interrupted", false)):
+            selected_id = unit_id if not follow_up["attacks"].is_empty() else ""
+            message = "Avance detenido: obstáculo o contacto fuera de visión."
+        elif not follow_up["attacks"].is_empty() or camp_follow:
             selected_id = unit_id
             message = "Movimiento completado. Selecciona una orden de campamento o un objetivo rojo." if camp_follow else "Movimiento completado. Ahora selecciona un objetivo rojo para atacar."
         else:

@@ -49,10 +49,16 @@ func _portrait(parent: Container, data: Dictionary, side: String, tint: Color) -
     visual.add_child(labels)
     _text(labels,str(data.get("name","")),15)
     _text(labels,"%d cr." % int(data.get("price",0)),14,Color("#F1D58C"))
-    _text(labels,"%s · Blanco: %s" % [
-        _domain_text(str(data.get("domain",""))),
-        _domain_text(str(data.get("targets","")))
-    ],12)
+    if data.get("attack_text") is String:
+        # U1: explicit "moves by" vs "can attack" from the shared profile.
+        _text(labels,str(data["attack_text"]),12)
+        _text(labels,str(data.get("range_text","")),12,Color("#B3CEDD"))
+        _text(cell,str(data.get("moves_text","")),12,Color("#B3CEDD"))
+    else:
+        _text(labels,"%s · Blanco: %s" % [
+            _domain_text(str(data.get("domain",""))),
+            _domain_text(str(data.get("targets","")))
+        ],12)
     var logistics: PackedStringArray = []
     if int(data.get("ammo_capacity",0)) > 0:
         logistics.append("Mun. %d" % int(data["ammo_capacity"]))

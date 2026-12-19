@@ -27,6 +27,7 @@ const Rules = preload("res://scripts/core/Rules.gd")
 const TurnReadout = preload("res://scripts/ui/BattleTurnReadout.gd")
 const Report = preload("res://scripts/ui/BattleReport.gd")
 const TacticalHints = preload("res://scripts/core/TacticalHints.gd")
+const Tactics = preload("res://scripts/core/UnitTacticalProfile.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
 const MiniMap = preload("res://scripts/ui/BattleMinimap.gd")
 const ArtIcon = preload("res://scripts/ui/UnitArtIcon.gd")
@@ -623,6 +624,10 @@ func refresh_from_board() -> void:
             int(selected.get("hp",0)),int(selected.get("attack",0)),
             int(selected.get("defense",0))]
         unit_panel.tooltip_text = "VER FICHA COMPLETA: "+unit_name.text
+        # U1: public role profile only; never private supplies or flags.
+        var tactics: Dictionary = Tactics.for_unit(selected,bool(economy.get("modern",false)))
+        for line in ["attack_text","range_text","moves_text"]:
+            unit_panel.tooltip_text += "\n"+str(tactics.get(line,""))
         var service_text:String=TacticalHints.camp_service_summary(state,str(selected["id"]),viewer)
         if not service_text.is_empty():
             unit_stats.text += "\n"+service_text
@@ -635,6 +640,10 @@ func refresh_from_board() -> void:
             # service line. A service forecast retains visual priority.
             if service_text.is_empty():
                 unit_stats.text+="\n"+camp_text
+        # The second line falls back to what this unit can hit and from how
+        # far. Service and camp lines keep priority on the compact card.
+        if service_text.is_empty() and local_camp.is_empty():
+            unit_stats.text+="\n"+str(tactics.get("compact_text",""))
     var order: Dictionary = board.pending_order
     var kind: String = str(order.get("kind",""))
     var is_camp_order: bool=kind in ["deploy_camp","attack_camp"]

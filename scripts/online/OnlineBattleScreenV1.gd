@@ -7,6 +7,7 @@ const Provider = preload("res://scripts/online/SupabaseSessionProviderV1.gd")
 const Canvas = preload("res://scripts/online/OnlineProjectionCanvasV1.gd")
 const Model = preload("res://scripts/online/OnlineTacticalIntentV1.gd")
 const Protocol = preload("res://scripts/online/OnlineClientProtocolV1.gd")
+const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 var _session
 var _provider
 var _id := ""
@@ -213,7 +214,8 @@ func _ask_order() -> void:
     if intent.is_empty():
         return
     _pending={"revision":int(_view["revision"]),"intent":intent}
-    _confirm.dialog_text="Enviar la orden al servidor? El resultado solo aparecerá al actualizar la partida."
+    _confirm.dialog_text="¿Enviar la orden al servidor? El resultado solo aparecerá al actualizar la partida."
+    Chrome.style_confirmation(_confirm,"Enviar orden")
     _confirm.popup_centered(Vector2i(520,180))
 
 func _ask_timeout() -> void:
@@ -221,6 +223,7 @@ func _ask_timeout() -> void:
         return
     _pending={"timeout":int(_view["revision"])}
     _confirm.dialog_text="¿Reclamar victoria por inactividad? El servidor comprueba el plazo y la revisión actual."
+    Chrome.style_confirmation(_confirm,"Reclamar victoria")
     _confirm.popup_centered(Vector2i(520,180))
 
 func _ask_surrender() -> void:
@@ -228,13 +231,15 @@ func _ask_surrender() -> void:
         return
     _pending={"surrender":int(_view["revision"])}
     _confirm.dialog_text="¿Rendirse? El rival ganará la partida. Esta decisión no se puede deshacer."
+    Chrome.style_confirmation(_confirm,"Rendirse","Seguir jugando","danger")
     _confirm.popup_centered(Vector2i(520,180))
 
 func _ask_retry() -> void:
     if _retry.disabled:
         return
     _pending={"retry":_session.pending_order()}
-    _confirm.dialog_text="Recuperar el recibo de la misma orden pendiente?"
+    _confirm.dialog_text="¿Recuperar el recibo de la misma orden pendiente?"
+    Chrome.style_confirmation(_confirm,"Recuperar recibo")
     _confirm.popup_centered(Vector2i(520,180))
 
 func _confirmed() -> void:

@@ -34,6 +34,7 @@ const CommanderStrip = preload("res://scripts/ui/CommanderIdentityStrip.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
 const MiniMap = preload("res://scripts/ui/BattleMinimap.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
+const Tactics = preload("res://scripts/core/UnitTacticalProfile.gd")
 
 var board: Control
 var minimap_enabled := false
@@ -167,8 +168,7 @@ func _ready() -> void:
     command_confirm_exit.dialog_text = (
         "¿Abandonar la batalla actual? El progreso no guardado puede perderse. "
         + "La partida únicamente se conservará si ya fue guardada.")
-    command_confirm_exit.ok_button_text = "SALIR AL MENÚ"
-    command_confirm_exit.cancel_button_text = "CANCELAR"
+    Chrome.style_confirmation(command_confirm_exit,"Salir al menú","Cancelar","danger")
     command_confirm_exit.dialog_hide_on_ok=false
     command_confirm_exit.confirmed.connect(_confirm_exit)
     command_confirm_exit.canceled.connect(_discard_exit_quote)
@@ -176,8 +176,7 @@ func _ready() -> void:
     add_child(command_confirm_exit)
     production_confirm_dialog = ConfirmationDialog.new()
     production_confirm_dialog.title = "Confirmar producción"
-    production_confirm_dialog.ok_button_text = "PRODUCIR UNIDAD"
-    production_confirm_dialog.cancel_button_text = "CANCELAR"
+    Chrome.style_confirmation(production_confirm_dialog,"Producir unidad","Cancelar")
     # Godot AcceptDialog normally hides before emitting confirmed. Keep
     # it visible until our single-use handler consumes the live quote.
     production_confirm_dialog.dialog_hide_on_ok=false
@@ -471,6 +470,12 @@ func _select_army_unit(uid: String) -> void:
     heading.add_child(text_column)
     _description(text_column,"%s · %s" % [uid,Roles.label(str(selected.get("role","")))])
     _description(text_column,"Dominio: %s" % _domain_label(str(Domains.domain(selected))))
+    # U1: same rule-derived lines as the production list and the dossier.
+    var economy_state: Variant = board.state.get("economy")
+    var tactical: Dictionary = Tactics.for_unit(selected,economy_state is Dictionary and bool(economy_state.get("modern",false)))
+    for key in ["attack_text","range_text","moves_text"]:
+        if tactical.get(key) is String:
+            _description(text_column,str(tactical[key]))
     var stats := GridContainer.new()
     army_stats_grid = stats
     army_stat_cells.clear()
@@ -608,6 +613,16 @@ func _production_unit_row(role: String, viewer: int) -> void:
     specs.add_theme_color_override("font_color",Chrome.MUTED)
     specs.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     stack.add_child(specs)
+    if record.get("attack_text") is String:
+        # U1: "can attack" and range are explicit before buying; text, not
+        # colour alone, carries the meaning.
+        var tactics := Label.new()
+        tactics.name = "Tactica_" + role
+        tactics.text = "%s\n%s" % [str(record["attack_text"]),str(record.get("range_text",""))]
+        tactics.add_theme_font_size_override("font_size",12)
+        tactics.add_theme_color_override("font_color",Chrome.TEXT)
+        tactics.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+        stack.add_child(tactics)
     var commands := HBoxContainer.new()
     commands.add_theme_constant_override("separation",6)
     stack.add_child(commands)

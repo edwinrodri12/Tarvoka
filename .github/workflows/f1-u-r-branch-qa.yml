@@ -1,0 +1,96 @@
+name: TARVOKA F1/F2, U1/U2 and R1/R2 regression QA
+# Issue #1857 work (fog mobility, HUD/navigation, rendering performance).
+# These suites existed only as local runs; this job keeps them enforced.
+# UI and rules suites run headless. R1/R2 suites build real meshes and
+# materials, so they run on native OpenGL (software Mesa under Xvfb): the
+# headless Dummy renderer reports thousands of spurious resource errors.
+on:
+  pull_request:
+    paths:
+      - 'scripts/core/FogMovement.gd'
+      - 'scripts/core/BattleSession.gd'
+      - 'scripts/core/Visibility.gd'
+      - 'scripts/core/BasicAI.gd'
+      - 'scripts/ui/Battle3DMapView.gd'
+      - 'scripts/ui/BattleTerrain3D.gd'
+      - 'scripts/ui/UnitModels3D.gd'
+      - 'scripts/ui/UnitModelTemplateCache.gd'
+      - 'scripts/ui/TankVisualRig3D.gd'
+      - 'tests/test_r1_unit_static_batching.gd'
+      - 'scripts/ui/BattlePerfOverlay.gd'
+      - 'scripts/ui/StaticMeshBatcher.gd'
+      - 'scripts/ui/CivilianCityBattle3D.gd'
+      - 'scripts/ui/InfantryBarracksBattle3D.gd'
+      - 'scripts/ui/BattlePublicMotion3D.gd'
+      - 'scripts/ui/Battle3DOrders.gd'
+      - 'scripts/core/SaveCodec.gd'
+      - 'scripts/ui/TouchBoard.gd'
+      - 'scripts/ui/Main.gd'
+      - 'tests/test_fog_mobility_f1_f2.gd'
+      - 'tests/test_u1_*.gd'
+      - 'tests/test_u2_*.gd'
+      - 'tests/test_r1_*.gd'
+      - 'tests/test_r2_*.gd'
+      - '.github/workflows/f1-u-r-branch-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Godot and native OpenGL
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libgl1-mesa-dri unzip
+          curl -fL --retry 3 https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+      - name: Import project
+        run: |
+          set -euo pipefail
+          /tmp/Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import --quit 2>&1 | tee /tmp/import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Import failed' /tmp/import.log; then exit 1; fi
+      - name: Headless rules and interface suites
+        run: |
+          set -euo pipefail
+          run_headless() {
+            local test="$1" pass="$2" limit="$3"
+            local profile; profile="$(mktemp -d)"
+            TARVOKA_QA_PROFILE="$profile" XDG_DATA_HOME="$profile" \
+              timeout --signal=TERM --kill-after=5s "$limit" /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script "res://tests/$test.gd" 2>&1 | tee "/tmp/$test.log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "/tmp/$test.log"; then exit 1; fi
+            grep -F "$pass" "/tmp/$test.log"
+          }
+          run_headless test_fog_mobility_f1_f2 'PASS fog mobility F1/F2:' 90s
+          run_headless test_u1_comparison_retention 'PASS U1 A/B comparison retention:' 120s
+          run_headless test_u1_hud_compact_card 'PASS U1 HUD compact card:' 120s
+          run_headless test_u1_second_view 'PASS U1 second view:' 120s
+          run_headless test_u1_tactical_profile 'PASS U1 tactical profile:' 120s
+          run_headless test_u2_back_focus 'PASS U2 Back focus:' 120s
+          run_headless test_u2_confirmation_dialogs 'PASS U2 confirmation dialogs:' 90s
+      - name: OpenGL rendering performance suites
+        run: |
+          set -euo pipefail
+          run_gl() {
+            local test="$1" pass="$2" limit="$3"
+            local profile; profile="$(mktemp -d)"
+            TARVOKA_QA_PROFILE="$profile" XDG_DATA_HOME="$profile" \
+              timeout --signal=TERM --kill-after=5s "$limit" xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 \
+              /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --resolution 1280x720 --path . --script "res://tests/$test.gd" 2>&1 | tee "/tmp/$test.log"
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "/tmp/$test.log"; then exit 1; fi
+            grep -F "$pass" "/tmp/$test.log"
+          }
+          run_gl test_r1_site_template_cache 'PASS R1 site template cache:' 240s
+          run_gl test_r1_unit_model_template_cache 'PASS R1 unit model template cache:' 300s
+          run_gl test_r1_template_cache_roles 'PASS R1 template cache roles:' 480s
+          run_gl test_r1_performance_overlay 'PASS R1 performance overlay:' 240s
+          run_gl test_r1_board_occlusion 'PASS R1 board occlusion:' 300s
+          run_gl test_r1_static_mesh_batching 'PASS R1 static mesh batching:' 480s
+          run_gl test_r1_unit_static_batching 'PASS R1 unit static batching:' 600s
+          run_gl test_r2_heading_and_effect_clock 'PASS R2 heading and effect clock:' 240s
+          run_gl test_r1_terrain_chunk_cache 'PASS R1 terrain chunk cache:' 600s

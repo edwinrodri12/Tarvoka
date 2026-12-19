@@ -44,7 +44,7 @@ case "$*" in
   'shell dumpsys activity activities')
     if [[ $(cat "$QA_STATE/foreground") == 1 ]]; then echo "mResumedActivity: ActivityRecord $pkg/GodotApp"; else echo 'mResumedActivity: ActivityRecord com.android.launcher/.Home'; fi ;;
   'shell pidof '*) pid=$(cat "$QA_STATE/pid"); if [[ "$pid" == 0 ]]; then exit 1; fi; echo "$pid" ;;
-  'shell input tap 456 750') if [[ "$QA_MODE" != stuck_home ]]; then echo settings > "$QA_STATE/view"; fi ;;
+  'shell input tap 456 704') if [[ "$QA_MODE" != stuck_home ]]; then echo settings > "$QA_STATE/view"; fi ;;
   'shell input tap 2160 60') if [[ "$QA_MODE" != stuck_settings ]]; then echo home > "$QA_STATE/view"; fi ;;
   'exec-out screencap -p')
     count=$(cat "$QA_STATE/count")
@@ -115,7 +115,7 @@ class RepeatedHostFixtures(unittest.TestCase):
 
     def test_three_cycles_complete(self):
         trace = self.run_case("ok", 3)
-        self.assertEqual(trace.count("shell input tap 456 750\n"), 3)
+        self.assertEqual(trace.count("shell input tap 456 704\n"), 3)
         self.assertEqual(trace.count("shell input tap 2160 60\n"), 3)
         self.assertNotIn("airplane-mode", trace)
         self.assertNotIn("dumpsys connectivity", trace)
@@ -132,7 +132,7 @@ class RepeatedHostFixtures(unittest.TestCase):
 
     def test_network_reconnect_during_navigation(self):
         trace = self.run_case("reconnect_in_settings", 0, network="offline")
-        self.assertIn("shell input tap 456 750", trace)
+        self.assertIn("shell input tap 456 704", trace)
         self.assertNotIn("shell input tap 2160 60", trace)
 
     def test_invalid_network_or_cycle_before_adb(self):

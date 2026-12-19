@@ -47,6 +47,12 @@ static func visible_cells(state: Dictionary, faction: int) -> Dictionary:
                 var cell := Vector2i(x, y)
                 if not visible.has(cell) and _clear_los(terrain, center, cell):
                     visible[cell] = true
+    # F2: owned economic sites (cities, factories, ports...) grant local
+    # sight to their CURRENT owner, even without a garrison. Neutral and
+    # malformed entries grant nothing. Relays and camps are separate systems.
+    if SITE_VISION_RADIUS > 0:
+        for center in owned_site_cells(state, faction, terrain):
+            _add_sight(visible, terrain, dimensions, center, SITE_VISION_RADIUS)
     # Recon camps use exactly the optimized unit sight predicate, without
     # needing a unit on the tile; only the owning faction receives vision.
     var camps:Variant=state.get("camps",[])
@@ -56,15 +62,39 @@ static func visible_cells(state: Dictionary, faction: int) -> Dictionary:
     for camp in Camps.public_entries(state):
         if camp["kind"]!="reconocimiento" or camp["owner"]!=faction:
             continue
-        var center:Vector2i=camp["pos"]
-        var radius:int=camp["vision"]
-        for y in range(maxi(0,center.y-radius),mini(dimensions.y-1,center.y+radius)+1):
-            var span: int=radius-absi(y-center.y)
-            for x in range(maxi(0,center.x-span),mini(dimensions.x-1,center.x+span)+1):
-                var cell:=Vector2i(x,y)
-                if not visible.has(cell) and _clear_los(terrain,center,cell):
-                    visible[cell]=true
+        _add_sight(visible, terrain, dimensions, camp["pos"], int(camp["vision"]))
     return visible
+
+# Provisional F2 radius (Manhattan, includes the site tile). Balance may
+# change it or differentiate by site kind; 0 disables building sight.
+const SITE_VISION_RADIUS := 1
+
+# Cells of well-formed economy sites currently owned by `faction`.
+# Never trusts malformed coordinates/owners and never reads other systems.
+static func owned_site_cells(state: Dictionary, faction: int, terrain: Array) -> Array[Vector2i]:
+    var cells: Array[Vector2i] = []
+    var economy: Variant = state.get("economy")
+    if not economy is Dictionary or not economy.get("sites") is Array:
+        return cells
+    for site in economy["sites"]:
+        if not site is Dictionary or not site.get("pos") is Vector2i or not site.get("owner") is int or not site.get("kind") is String:
+            continue
+        if site["owner"] != faction or not Rules.inside(site["pos"], terrain):
+            continue
+        cells.append(site["pos"])
+    return cells
+
+# Shared Manhattan diamond + symmetric line of sight used by every
+# stationary source. Row-major order matches the unit loop above.
+static func _add_sight(visible: Dictionary, terrain: Array, dimensions: Vector2i, center: Vector2i, radius: int) -> void:
+    if radius <= 0 or not Rules.inside(center, terrain):
+        return
+    for y in range(maxi(0,center.y-radius),mini(dimensions.y-1,center.y+radius)+1):
+        var span: int=radius-absi(y-center.y)
+        for x in range(maxi(0,center.x-span),mini(dimensions.x-1,center.x+span)+1):
+            var cell:=Vector2i(x,y)
+            if not visible.has(cell) and _clear_los(terrain,center,cell):
+                visible[cell]=true
 
 # Godot-grid Bresenham: a mountain on an intermediate tile blocks sight.
 # Starting or ending ON the mountain is allowed; the feature is symmetrical.
@@ -102,6 +132,10 @@ static func _clear_los_one_way(terrain: Array, source: Vector2i, destination: Ve
 # fall back to Rules.inside's legacy default board dimensions.
 static func _usable_sight_board(state:Dictionary,visible:Dictionary)->bool:
     return state.get("terrain") is Array and (not visible.is_empty() or Rules.valid_terrain(state["terrain"]))
+
+# Explored map for a sight dictionary already computed from this state.
+static func explored_from(state: Dictionary, faction: int, visible: Dictionary) -> Dictionary:
+    return _merge_explored(state,faction,visible.duplicate())
 
 static func explored_cells(state: Dictionary, faction: int) -> Dictionary:
     return _merge_explored(state,faction,visible_cells(state,faction))

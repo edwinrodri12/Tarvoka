@@ -549,6 +549,19 @@ func _observation_fixture(dims:Vector2i,side:int,fog:bool,layout:String)->Dictio
     state["extension"]={"items":[{"values":[1,2,3]}]}
     return state
 
+func _enemies_near_owned_sites(state:Dictionary,side:int)->int:
+    var seen:=0
+    for unit in state["units"]:
+        if unit["faction"]==side:
+            continue
+        for site in state["economy"]["sites"]:
+            if site.get("owner",-1)==side:
+                var d:Vector2i=unit["pos"]-site["pos"]
+                if absi(d.x)+absi(d.y)<=Vision.SITE_VISION_RADIUS:
+                    seen+=1
+                    break
+    return seen
+
 func _assert_observation_isolated(state:Dictionary,actual:Dictionary,expected:Dictionary)->void:
     var frozen:Dictionary=state.duplicate(true)
     assert(_ordered_equal(actual,expected))
@@ -606,9 +619,13 @@ func _check_observation_copy_parity()->void:
                         if fog:
                             assert(not actual.has("explored") and not actual.has("contacts"))
                         if fog and layout=="sparse" and variant=="normal":
-                            assert(actual["units"].size()==1)
+                            # The vision-1 corner unit sees no enemy; since
+                            # #1857 F2 owned economy sites also give sight
+                            # (open plain, so only distance matters).
+                            assert(actual["units"].size()==1+_enemies_near_owned_sites(state,side))
                         if fog and layout=="zero_sight" and variant=="normal":
-                            assert(actual["units"].size()==1 and actual["units"][0]["hp"]==0)
+                            # A dead unit gives no sight; owned sites still do.
+                            assert(actual["units"].size()==1+_enemies_near_owned_sites(state,side) and actual["units"][0]["hp"]==0)
                         _assert_observation_isolated(state,actual,expected)
                         assert(state==before)
                         checked+=1

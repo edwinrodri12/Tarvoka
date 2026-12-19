@@ -129,8 +129,12 @@ static func plan(state: Dictionary, observed: Dictionary, unit: Dictionary) -> D
                     # a winding channel can spend four movement points while
                     # remaining inside a radius-three diamond. Combine two
                     # lower bounds rather than treating path cost as distance.
+                    # Since #1857 F2 the owned target site is itself a sight
+                    # source, so the final leg may end on it from anywhere
+                    # within one move; only the approach is sight-limited.
                     var displacement: int = absi(target.x-cell.x)+absi(target.y-cell.y)
-                    future_turns = maxi(future_turns,ceili(float(displacement)/float(own_sight)))
+                    var approach: int = maxi(0,displacement-maxi(1,int(unit.get("move_points",1))))
+                    future_turns = maxi(future_turns,1+ceili(float(approach)/float(own_sight)))
                 reserve = future_turns * (2 if role == "submarine" else 1)
             if left >= total or (fuel_cap > 0 and spent + left + reserve > current_fuel):
                 continue

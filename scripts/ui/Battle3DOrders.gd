@@ -94,6 +94,14 @@ static func legal_intent(state: Dictionary, unit_id: String,
         return {}
     var visible: Dictionary = Visibility.visible_cells(state,int(state.get("faction",-1))) if Visibility.enabled(state) else {}
     if Visibility.enabled(state) and not visible.has(cell):
+        # F1: a hidden cell can be a movement destination from the public
+        # projection, never an attack (no blind fire, no target identity).
+        if not target_id.is_empty():
+            return {}
+        var public_moves: Dictionary = Hints.for_unit(state,unit_id)["moves"]
+        if public_moves.has(cell):
+            return {"kind":"move","unit_id":unit_id,"cell":cell,
+                "target_id":"","cost":int(public_moves[cell])}
         return {}
     if not target_id.is_empty():
         var detail:Dictionary=Hints.attack_options(state,unit_id,cell).get(target_id,{})

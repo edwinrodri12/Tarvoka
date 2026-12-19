@@ -140,6 +140,7 @@ func _ready() -> void:
     _confirm.ok_button_text = "Descartar"
     _confirm.cancel_button_text = "Seguir editando"
     _confirm.title = "Cambiar de mapa"
+    Chrome.style_confirmation(_confirm,"Descartar cambios","Seguir editando","danger")
     _confirm.dialog_text = "Se perderán los cambios no guardados. ¿Continuar?"
     add_child(_confirm)
     _confirm.confirmed.connect(_perform_pending)

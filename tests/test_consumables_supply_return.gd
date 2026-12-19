@@ -269,7 +269,10 @@ func _check_long_submarine_return() -> void:
                         explored.append(Vector2i(x,0))
                     state["explored"][str(side)] = explored
                     state = Visibility.update_exploration(state)
-                var legs: int = ceili(float(distance)/float(3 if fog and not supported else 4))
+                # Alone in fog each leg ends inside the submarine's own sight
+                # (3); since #1857 F2 the owned port is a sight source too, so
+                # the final leg reaches it from anywhere within one move (4).
+                var legs: int = 1+ceili(float(maxi(0,distance-4))/3.0) if fog and not supported else ceili(float(distance)/4.0)
                 var exact_fuel: int = distance+2*(legs-1)
                 state["units"][0]["ammo"] = 0
                 state["units"][0]["fuel"] = exact_fuel
