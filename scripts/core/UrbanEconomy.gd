@@ -14,6 +14,8 @@ const START_CREDITS := 300
 const MODERN_START_CREDITS := 2500
 const MODERN_CITY_INCOME := 250
 const CITY_INCOME := 100
+const CONQUEST_CITY_INCOME := 125
+const CONQUEST_FIELD := "conquest_opening"
 const MAX_CREDITS := 100000
 const MAX_SITES := 16
 const MODERN_PRODUCERS := ["factory","armor_plant","artillery_depot","drone_center","airbase","shipyard"]
@@ -83,7 +85,13 @@ static func income_for(economy: Dictionary, faction: int) -> int:
     for site in economy.get("sites", []):
         if site is Dictionary and site.get("kind") == "city" and int(site.get("owner", -1)) == faction:
             count += 1
-    return count * (MODERN_CITY_INCOME if economy.get("modern", false) else CITY_INCOME)
+    return count * city_income(economy)
+
+static func city_income(economy: Dictionary) -> int:
+    var modern: bool = economy.get("modern",false) == true
+    if modern and economy.get(CONQUEST_FIELD,false) == true:
+        return CONQUEST_CITY_INCOME
+    return MODERN_CITY_INCOME if modern else CITY_INCOME
 
 static func can_capture(unit: Dictionary) -> bool:
     # Scouts and guards must commit to a tile until end of turn; armored
@@ -316,6 +324,8 @@ static func valid(economy: Dictionary, terrain: Array) -> bool:
     if economy.has("modern") and not economy["modern"] is bool:
         return false
     var modern: bool = bool(economy.get("modern", false))
+    if economy.has(CONQUEST_FIELD) and (not modern or not economy[CONQUEST_FIELD] is bool or not economy[CONQUEST_FIELD]):
+        return false
     var unique: Dictionary = {}
     var factories := [0, 0]
     for site in economy["sites"]:

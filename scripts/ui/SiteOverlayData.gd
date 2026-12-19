@@ -85,7 +85,7 @@ static func _snapshots(state: Dictionary, viewer: int, only_cell: Variant = null
     var modern: bool = mode
     var grid_size: Vector2i = Rules.map_size(state["terrain"])
     var bounds := Rect2i(Vector2i.ZERO,grid_size)
-    var revenue: int = Economy.MODERN_CITY_INCOME if modern else Economy.CITY_INCOME
+    var revenue: int = Economy.city_income(economy)
     var phase: String = action_phase(state)
     var active: bool = phase=="active"
     # Only the all-site projection benefits from indexing the army. Delay

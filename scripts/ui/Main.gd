@@ -5,6 +5,7 @@ extends Control
 signal battle_session_replaced
 
 const BoardScript = preload("res://scripts/ui/TouchBoard.gd")
+const Conquest = preload("res://scripts/core/ConquestOpening.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
 const BattleReport = preload("res://scripts/ui/BattleReport.gd")
@@ -935,6 +936,7 @@ func _ready() -> void:
     roster_picker.add_item("Clasica: soldados de prueba", 0)
     roster_picker.add_item("Experimental: 5 clases y contramedidas", 1)
     roster_picker.add_item("Ejercito moderno: 32 clases y bases", 2)
+    roster_picker.add_item("Conquista: 2 infantes por bando (prueba)",Conquest.ROSTER_ID)
     roster_picker.select(2 if board.modern_roster else (1 if board.specialized_roster else 0))
     panel.add_child(roster_picker)
     var roster_help := Label.new()
@@ -2596,11 +2598,20 @@ func _new_game() -> void:
     weather_name += " (variable cada dos rondas)" if weather_cycle_picker.get_selected_id() == 1 else " (fijo)"
     var objective_name := "control de reles" if relay_picker.get_selected_id() == 1 else "eliminacion"
     var roster_name := "32 clases modernas" if roster_picker.get_selected_id() == 2 else ("5 clases experimentales" if roster_picker.get_selected_id() == 1 else "soldados clasicos")
-    if roster_picker.get_selected_id() == 2:
+    var conquest: bool = roster_picker.get_selected_id() == Conquest.ROSTER_ID
+    if conquest and not Conquest.available(scenario_picker.get_selected_id(),_selected_map_size()):
+        board.message = "Conquista de prueba requiere un mapa fijo de 10 × 8."
+        return
+    if roster_picker.get_selected_id() == 2 or conquest:
         economy_picker.select(1)
+    if conquest:
+        balance_picker.select(1)
     if economy_picker.get_selected_id() == 1 and roster_picker.get_selected_id() == 0:
         board.message = "La economia necesita formacion experimental. Seleccionala primero."
         return
+    if conquest:
+        mode_name = "Simetrico"
+        roster_name = "Conquista: dos infantes por bando"
     var urban_name := "ciudades/talleres" if economy_picker.get_selected_id() == 1 else "sin economia"
     var starter_name := "Azul" if first_picker.get_selected_id() == 0 else "Rojo"
     var dimensions: Vector2i = _selected_map_size()
@@ -2660,8 +2671,14 @@ func _confirm_new_game() -> void:
     if is_instance_valid(skirmish_setup.map_editor) or not _pending_local_map.is_empty():
         _confirm_local_map()
         return
-    if roster_picker.get_selected_id() == 2:
+    var conquest: bool = roster_picker.get_selected_id() == Conquest.ROSTER_ID
+    if conquest and not Conquest.available(scenario_picker.get_selected_id(),_selected_map_size()):
+        board.message = "Conquista de prueba requiere un mapa fijo de 10 × 8."
+        return
+    if roster_picker.get_selected_id() == 2 or conquest:
         economy_picker.select(1)
+    if conquest:
+        balance_picker.select(1)
     if economy_picker.get_selected_id() == 1 and roster_picker.get_selected_id() == 0:
         board.message = "La economia requiere formacion experimental."
         return
@@ -2672,7 +2689,7 @@ func _confirm_new_game() -> void:
     board.new_game(scenario_picker.get_selected_id(), balance_picker.get_selected_id() == 1, fog_picker.get_selected_id() == 1, relay_picker.get_selected_id() == 1, roster_picker.get_selected_id() != 0, economy_picker.get_selected_id() == 1, roster_picker.get_selected_id() == 2, first_picker.get_selected_id(), seed, _selected_map_size(), next_identity,
         str(Weather.TYPES[weather_picker.get_selected_id()]),
         weather_cycle_picker.get_selected_id() == 1,
-        Winter.from_index(biome_picker.get_selected_id()))
+        Winter.from_index(biome_picker.get_selected_id()),conquest)
     _results_seen_signature = -1
     _pending_visual_factions.clear()
     call_deferred("_frame_camera_after_layout")

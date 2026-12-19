@@ -54,7 +54,7 @@ static func report(state: Dictionary) -> Dictionary:
     # Valid legacy ledgers retain their original metrics and prices.
     if has_economy:
         credits = economy["credits"].duplicate()
-        var city_income: int = Economy.MODERN_CITY_INCOME if economy.get("modern",false) else Economy.CITY_INCOME
+        var city_income: int = Economy.city_income(economy)
         for site in economy["sites"]:
             var owner: int = site["owner"]
             if owner not in [0,1]:
