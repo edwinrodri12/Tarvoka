@@ -14,8 +14,11 @@ func _run() -> void:
     var board = screen.board
     var picker: OptionButton = screen.scenario_picker
     var seed_picker: SpinBox = screen.map_seed_picker
-    assert(picker.item_count == 5 and seed_picker != null)
-    assert(picker.get_item_id(4) == Scenarios.RANDOM_SCENARIO_ID)
+    assert(seed_picker != null)
+    var expected_scenarios := [0,1,2,3,Scenarios.RANDOM_SCENARIO_ID,Scenarios.GEOGRAPHIC_SCENARIO_ID]
+    assert(picker.item_count == expected_scenarios.size())
+    for index in range(expected_scenarios.size()):
+        assert(picker.get_item_id(index) == expected_scenarios[index])
     var original: Dictionary = board.state.duplicate(true)
 
     screen.roster_picker.select(2)
