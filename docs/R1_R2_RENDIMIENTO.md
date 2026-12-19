@@ -208,3 +208,33 @@ Por rol, cada instancia pasa de 30,9 ms a 3,3 ms en guerra electrónica, de 5,7 
   - el gesto no da órdenes ni selecciona;
   - el panel informa de cada dato.
 - **Primer hallazgo en escritorio** (Iris Xe, 10x8, 12 unidades): unas 2.700 llamadas de dibujo y 3.850 objetos por cuadro. En GPU móvil, con GLES3, eso pesa probablemente más en los FPS que la reconstrucción en CPU. Es el siguiente objetivo, pendiente de confirmar con la captura del teléfono: agrupar mallas estáticas y reducir los objetos por unidad y por sombra.
+
+## El tablero 2D ya no se dibuja bajo la vista 3D · 19-dic
+
+- **Causa.** El panel de medición permitió descubrirla: el reparto de llamadas de dibujo (`tools/qa/zz_drawcall_probe.gd`, solo local) mostró que el tablero 2D se seguía dibujando en cada cuadro detrás de la vista 3D a pantalla completa, aunque esta lo tapa con un fondo opaco.
+- **Coste antes del cambio, con OpenGL:**
+
+  | Mapa | Total | Del tablero 2D oculto | Objetos totales |
+  |---|---|---|---|
+  | 40x30 | 5.157 llamadas | 3.667 (71 %) | 10.529 |
+  | 10x8 | 2.733 llamadas | 368 | — |
+
+- **Cambio.** `Battle3DMapView` oculta el tablero solo mientras la vista es visible y su rectángulo lo cubre por completo. Lo restaura antes de ocultarse en `close_view`, cuando cambia la visibilidad (por ejemplo, cuando el centro de mando cierra la vista) y al salir del árbol.
+- **Lo que no cambia:**
+  - El `_process` del tablero, el ritmo de la IA, las reglas y las órdenes siguen funcionando.
+  - El audio de clima y los efectos ya seguían al propietario 3D (`_sfx_live_3d`).
+  - Godot entrega la notificación de visibilidad a la vista antes de emitir la señal que escucha el tablero.
+- **Resultado:**
+
+  | Mapa | Llamadas de dibujo | Objetos |
+  |---|---|---|
+  | 40x30 | 5.157 → 1.490 (−71 %) | 10.529 → 2.204 |
+  | 10x8 | 2.733 → 2.365 | — |
+
+  Además, el tablero oculto ya no repite su `_draw` mientras está cubierto.
+- **Prueba:** `tests/test_r1_board_occlusion.gd` (11 comprobaciones, OpenGL):
+  - el tablero se oculta y sigue procesando;
+  - las llamadas de dibujo bajan al menos a la mitad a 40x30;
+  - el turno avanza con el tablero oculto;
+  - el tablero se restaura al cerrar, al abrir el centro de mando y al salir la vista del árbol.
+- **Lo que queda a 10x8.** Las unas 2.300 llamadas restantes son la propia escena 3D. Cada objeto cuenta dos veces (pasada de color y de sombra). Los mayores consumidores son las instalaciones urbanas (219 mallas sueltas cada una) y algunas unidades (226 piezas). El siguiente paso es fusionar las mallas estáticas de las instalaciones por material dentro de su plantilla.

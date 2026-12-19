@@ -86,6 +86,8 @@ const GESTURE_DRAG_LIMIT := 18.0
 var _touch_points: Dictionary = {}
 # Real-device measurement panel; created on the first three-finger touch.
 var _perf_overlay: Label = null
+# The 2D board this opaque full-screen view hid while covering it (R1).
+var _occluded_board: Control = null
 var _touch_origin := Vector2.ZERO
 var _touch_suppressed := false
 var _pinch_previous_distance: float = 0.0
@@ -1266,6 +1268,7 @@ func engineer_index_receipt() -> Dictionary:
     return _engineer_index.receipt()
 
 func _exit_tree() -> void:
+    _restore_occluded_board()
     _release_live_sfx()
     _engineer_index.close()
 
@@ -1537,6 +1540,7 @@ func open_from_board(board: Control, show_ranges: bool = true) -> bool:
     if not open_from_state(state,str(board.get("selected_id")),viewer,show_ranges,high_quality,true,_live_board==board):
         return false
     _live_board = board
+    _sync_board_occlusion()
     if _camera_bookmark.get("board_id") == board.get_instance_id() and _camera_bookmark.get("dims") == _dims:
         _look_at = _camera_bookmark.focus
         _yaw = _camera_bookmark.yaw
@@ -2951,6 +2955,29 @@ func _notification(what: int) -> void:
     # gesture. Retire input only; the pending tactical quote stays owned.
     if what==NOTIFICATION_APPLICATION_FOCUS_OUT or (what==NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree()):
         _reset_gesture()
+    if what==NOTIFICATION_VISIBILITY_CHANGED:
+        _sync_board_occlusion()
+
+# R1 (#1857): the 2D board behind this opaque full-screen view was still
+# drawn every frame: at 40x30 it was ~71 % of all draw calls (3,667 of
+# 5,157) and ~8,300 canvas objects. Hide it ONLY while fully covered; its
+# _process, AI pacing, rules and audio keep running (weather/SFX already
+# follow the live 3D owner). Restored before this view hides or leaves.
+func _sync_board_occlusion() -> void:
+    var cover: bool = is_visible_in_tree() and is_instance_valid(_live_board) and \
+        get_global_rect().encloses(_live_board.get_global_rect())
+    if cover and _occluded_board != _live_board:
+        _restore_occluded_board()
+        if _live_board.visible:
+            _live_board.visible = false
+            _occluded_board = _live_board
+    elif not cover:
+        _restore_occluded_board()
+
+func _restore_occluded_board() -> void:
+    if is_instance_valid(_occluded_board):
+        _occluded_board.visible = true
+    _occluded_board = null
 
 func _reset_gesture() -> void:
     _touch_points.clear()
@@ -3158,6 +3185,7 @@ func close_view(restore_map_focus: bool = true) -> void:
         building_info_panel.hide()
     _dismissed_site_cell = Vector2i(-1,-1)
     _set_immersive_mode(false)
+    _restore_occluded_board()
     hide()
     preview.render_target_update_mode = SubViewport.UPDATE_DISABLED
     _native_framebuffer.disable(holder,preview)

@@ -248,6 +248,10 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
   0. **Punto exacto de continuación (19-dic, optimización):** Edwin decidió terminar y optimizar el juego por completo antes de preparar la tienda. Prueba en un Galaxy S23 Ultra con el APK arm64 de `android-debug-apk.yml`.
      - Hecho: segundo lote de la caché de plantillas, la corrección del `MultiMesh` por instancia y el workflow `f1-u-r-branch-qa.yml`. Detalle en [R1_R2_RENDIMIENTO.md](R1_R2_RENDIMIENTO.md).
      - Con 52 unidades a 40x30, `_refresh_from_board` baja de 188 a 103 ms.
+     - Panel de medición: en la batalla 3D, un toque con tres dedos lo abre. Hay que pedirle a Edwin capturas en el S23 Ultra a 10x8 y 40x30, en reposo, al mover y en el turno de la IA.
+     - El tablero 2D ya no se dibuja bajo la vista 3D: a 40x30 las llamadas de dibujo bajan de 5.157 a 1.490.
+     - `test_sfx_live_battle` falla en 4 comprobaciones de pisadas (desierto, carretera, montaña e invierno), igual en la base `d70727d`: es un fallo que ya existía.
+     - Siguiente paso de dibujo: fusionar por material las mallas estáticas de las instalaciones dentro de su plantilla (la ciudad tiene 219 mallas sueltas).
      - Siguientes pasos, en orden:
        1. Actualización incremental de la escena 3D al mover, sin reconstruirla entera. Hay que respetar los receptores de restos M02–A08.
        2. Tiempos de carga.
