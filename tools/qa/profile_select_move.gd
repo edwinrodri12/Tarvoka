@@ -87,6 +87,21 @@ func _profile(size: Vector2i, repeat: int, army: int = 0, hq: bool = false, biom
 	main._open_battle_3d()
 	_stats("open 3D (first)", [_us() - t])
 	var view: Control = main.battle_3d_view
+	# Where the first (cold) open goes: build phases and per-role unit cost of
+	# the scene the view actually built, before any template existed.
+	var first_scene: Node3D = view.get("_scene") as Node3D
+	if first_scene != null:
+		var first_stats: Dictionary = first_scene.get_meta("render_stats", {})
+		var first_phases: Dictionary = first_stats.get("build_timings_us", {})
+		for phase in first_phases:
+			print("  first Terrain.build/%-18s %8.2f ms" % [str(phase), int(first_phases[phase]) / 1000.0])
+		var first_units: Dictionary = first_stats.get("units", {})
+		var first_roles: Dictionary = first_units.get("role_build_us", {})
+		var first_counts: Dictionary = first_units.get("role_count", {})
+		var first_keys := first_roles.keys()
+		first_keys.sort_custom(func(a, b): return int(first_roles[a]) > int(first_roles[b]))
+		for role in first_keys:
+			print("  first role %-16s x%2d total=%8.2f ms" % [role, int(first_counts.get(role, 1)), int(first_roles[role]) / 1000.0])
 	await process_frame
 	# Steady-state per-frame work without input.
 	var idle := []

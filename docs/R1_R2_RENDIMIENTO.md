@@ -476,3 +476,27 @@ Diferencia de píxeles con encuadre cercano (el soldado llena la imagen como un 
 **Fallos previos, no causados aquí** (ya fallan en la base de integración `d70727d`):
 - `test_engineer_lod8_index_review`: igualdad exacta de píxeles en `damaged_move` en la GPU local Intel Iris Xe. En CI se ejecuta aparte (`engineer-lod8-index-qa.yml`, Linux).
 - `test_sfx_live_battle`: cuatro pisadas conocidas.
+
+### Primera apertura de la batalla 3D · 19-dic
+
+Medido con `profile_select_move --hq --army 20` (52 unidades), que ahora también desglosa la primera apertura por fases y roles.
+
+- **Primera apertura: 6,1–6,3 s → 4,1 s.** El tanque de calidad alta pasa de 4,4 s a 2,3 s (dos facciones).
+- **Causa:** casi todo era construir el modelo L31, no la caché (empaquetar y fusionar suma ~120 ms). Por pasada, primera vez / siguientes:
+  - `TankSurface.apply_finish`: 870 / 331 ms.
+  - `TankHero.apply`: 580 ms.
+  - `TankArmorV10.finish_materials`: 570 / 94 ms.
+  - `TankWearV25.apply`: 335 ms por cada facción nueva.
+
+**Cambios**, todos con resultado idéntico bit a bit:
+- `TankSurface3D.apply_finish` copia el material en superficial, no en profundo. Las tres texturas se sustituyen justo después por los mapas compartidos y nadie edita texturas en sitio, así que la copia profunda duplicaba texturas para tirarlas. Por construcción: 331 → ~150 ms.
+- Rejilla de alturas por acabado: antes había 6 llamadas a `_height` por píxel.
+- `TankHeroV7._smooth_grid`: los mismos valores que `_smooth_hash`, con las mismas operaciones en el mismo orden, pero con hashes de retícula y pesos calculados una vez por fila o columna. Lo usan las texturas del ejército, el microrrelieve, la rugosidad, las máscaras de esmalte V10 y el desgaste V25.
+
+**Verificación:**
+- Arnés de equivalencia sobre tanque L31 (facciones 0, 1 y 3), L13, L8 y L6: firma de **todas** las propiedades de **todos** los materiales (texturas por hash de contenido) y dos renders por variante. Cero diferencias. Antes del cambio se comprobó que el arnés es determinista.
+- 94 de 94 pruebas que tocan el tanque pasan.
+
+**Coste del ingeniero fuera de la caché.** Cada ingeniero se reconstruye en cada refresco: 117 ms por ingeniero. Con dos en el tablero, confirmar un movimiento pasa de ~217 a ~450 ms en este PC. Sigue muy lejos de los 4–7 s del inicio.
+- El 70 % está en `InfantryEngineerV17.apply`. El bucle de hombros y piernas (`for side in [-1,1]`) cuesta 55 ms: regenera geometría pura (`V13._lathe`, `_forged_profile`, `_conformal_press`) que solo depende de constantes y de `hero`.
+- **Siguiente paso propuesto:** memorizar esa geometría con referencias débiles (comparte mientras haya ingenieros vivos y no retiene nada al cerrar), comprobando con las pruebas del índice del ingeniero que las mallas originales se siguen liberando.

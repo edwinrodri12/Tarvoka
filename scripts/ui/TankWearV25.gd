@@ -43,13 +43,14 @@ static func _textures(color: Color,seed: int) -> Dictionary:
         return _texture_cache[key]
     var albedo := Image.create(SIZE,SIZE,false,Image.FORMAT_RGBA8)
     var rough := Image.create(SIZE,SIZE,false,Image.FORMAT_RGBA8)
+    # Same values as Hero._smooth_hash(float(x+seed*23),float(y+seed*13),26.0).
+    var broad_grid := Hero._smooth_grid(SIZE,SIZE,26.0,seed*23,seed*13)
     for y in range(SIZE):
         for x in range(SIZE):
             var border: float = minf(minf(float(x),float(SIZE-1-x)),
                 minf(float(y),float(SIZE-1-y)))
             var exposed: float = clampf((9.0-border)/9.0,0.0,1.0)
-            var broad: float = Hero._smooth_hash(
-                float(x+seed*23),float(y+seed*13),26.0)
+            var broad: float = broad_grid[y*SIZE+x]
             var fine: float = Hero._hash(x+seed*79,y+seed*43)
             var scratch: bool = posmod(y+seed*7,23)==0 and (
                 posmod(x+seed*11,49)>=11 and posmod(x+seed*11,49)<23)
