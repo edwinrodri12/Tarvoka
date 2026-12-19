@@ -328,3 +328,51 @@ Las tangentes solo se conservan si el material las lee: mapa de normales, de alt
 | 40x30 | 1.266 llamadas | 892 | desde 5.157 (−83 %) |
 
 **Siguiente paso.** Aplicar lo mismo al antiaéreo móvil (78 piezas), al explorador (47) y a la infantería (42). Cada rol necesita su lista de piezas móviles, sacada de su rig y verificada con `discover_dynamic`.
+
+## Fusión de variantes de color y coste real de la luz en móvil · 19-dic
+
+**Hallazgo medido.** Con el renderizador del móvil (GL Compatibility), el sol con sombra dibuja cada objeto **dos veces** en la pasada de color: una pasada base y otra aditiva de luz. A eso se suma el mapa de sombras. Medido en la batalla 10x8:
+
+| Sol | Llamadas de la pasada de color |
+|---|---|
+| Con sombra | 895 |
+| Sin sombra | 453 |
+
+Por eso, cada superficie fusionada ahorra unas tres llamadas en GPU, no una.
+- `BattleWeather3D.advance` vuelve a activar la sombra en cada fotograma salvo en ahorro de batería. Por eso las pruebas anteriores de apagar la sombra no cambiaban nada.
+- Quitar las sombras reduciría la calidad gráfica. Es decisión de Edwin y no se ha tocado.
+
+**Cambio.** `StaticMeshBatcher` agrupa también las piezas cuyos materiales difieren **solo** en `albedo_color`:
+- comparten un material con `vertex_color_use_as_albedo` y `vertex_color_is_srgb`, con albedo blanco;
+- cada pieza lleva su color original en sus vértices, en sRGB, así que el sombreador aplica la misma conversión;
+- textura, rugosidad, metal, emisión y el resto deben seguir siendo idénticos;
+- las piezas que ya tenían color de vértice o lo usan como albedo no entran en esta agrupación.
+
+**Resultado por modelo (superficies)**
+
+| Modelo | Original | Mismo material | Ahora |
+|---|---|---|---|
+| Cuartel N3 | 815 | 90 | **29** |
+| Ciudad T3 LOD0 | 384 | 38 | **4** |
+| Ciudad LOD2 | 45 | 16 | **3** |
+| Tanque de batalla | 226 | 39 | **25** |
+| Tanque L31 con acabado | 435 | 226 | **175** |
+
+Peor diferencia de píxeles: 0,0075 % (en `test_r1_static_mesh_batching` y `test_r1_unit_static_batching`).
+
+**Prueba modificada.** En `test_civilian_city_battle_v5.gd:275`, `full_count>far_count*2` contaba nodos dibujables. Con la fusión, la ciudad completa son 4 nodos y la lejana 3, así que esa cuenta ya no mide el detalle. La intención de la comprobación (el LOD lejano es más barato) se mantiene, ahora con:
+- las piezas de arte aprobadas (`actual_3d_meshes`, más del doble);
+- los triángulos visibles (más del doble);
+- `full_count>=far_count`;
+- la vuelta a los mismos triángulos al alejar la cámara.
+
+Ninguna comprobación se ha eliminado.
+
+**Batalla real** (OpenGL, Iris Xe):
+
+| Mapa | Antes | Después | Acumulado del día |
+|---|---|---|---|
+| 10x8 | 1.031 llamadas | **791** | desde 2.733 (−71 %) |
+| 40x30 | 892 llamadas | **776** | desde 5.157 (−85 %) |
+
+**Barrido.** Pasan 24 suites de instalaciones, caché, tanque y batalla 3D, y las dos de fusión.

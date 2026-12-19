@@ -171,6 +171,13 @@ static func _mergeable(node: MeshInstance3D) -> bool:
 			return false
 	return true
 
+static func _tinted(material: BaseMaterial3D) -> BaseMaterial3D:
+	var shared: BaseMaterial3D = material.duplicate() as BaseMaterial3D
+	shared.albedo_color = Color(1.0, 1.0, 1.0, material.albedo_color.a)
+	shared.vertex_color_use_as_albedo = true
+	shared.vertex_color_is_srgb = true
+	return shared
+
 static func _needs_tangents(material: Material) -> bool:
 	if not material is BaseMaterial3D:
 		return true
@@ -195,8 +202,8 @@ static var _class_props: Dictionary = {}
 # separate resources. The key is the Array of stored property values; as a
 # Dictionary key an Array is hashed and compared by value (in C++). Object
 # values (textures) compare by identity: they must be the same resource.
-static func _material_key(material: Material) -> Array:
-	var id: int = material.get_instance_id()
+static func _material_key(material: Material, ignore_albedo: bool = false) -> Array:
+	var id: int = material.get_instance_id() * 2 + int(ignore_albedo)
 	if _material_keys.has(id):
 		return _material_keys[id]
 	var cls: String = material.get_class()
@@ -209,6 +216,8 @@ static func _material_key(material: Material) -> Array:
 		_class_props[cls] = names
 	var row: Array = [cls]
 	for name in _class_props[cls]:
+		if ignore_albedo and name == "albedo_color":
+			continue
 		row.append(material.get(name))
 	_material_keys[id] = row
 	return row
@@ -235,16 +244,20 @@ static func _append(node: MeshInstance3D, xf: Transform3D, groups: Dictionary, o
 		# shading. Without them the shader never reads TANGENT: drop them
 		# (transforming them per vertex is the costly part of merging).
 		has_tangents = has_tangents and _needs_tangents(material)
+		# Colour-only variants: pieces whose materials differ ONLY in albedo_color
+		# share one material; each piece keeps its colour as sRGB vertex colour,
+		# multiplied by an albedo of white (same shading formula, see _tinted).
+		var tint: bool = material is BaseMaterial3D and not (material as BaseMaterial3D).vertex_color_use_as_albedo and not has_color
 		var format: String = "%d%d%d%d" % [int(has_tangents), int(has_uv), int(has_uv2), int(has_color)]
-		var key: Array = [_material_key(material), node.cast_shadow, node.layers, format]
-		pending.append([key, material, source, has_tangents, has_uv, has_uv2, has_color])
+		var key: Array = [_material_key(material, tint), node.cast_shadow, node.layers, format, tint]
+		pending.append([key, material, source, has_tangents, has_uv, has_uv2, has_color or tint, tint])
 	var normal_xf := Transform3D(xf.basis.inverse().transposed(), Vector3.ZERO)
 	var tangent_xf := Transform3D(xf.basis, Vector3.ZERO)
 	for item in pending:
 		var key: Array = item[0]
 		if not groups.has(key):
 			groups[key] = {"chunks": [], "flags": [item[3], item[4], item[5], item[6]],
-				"material": item[1], "cast_shadow": node.cast_shadow, "layers": node.layers}
+				"material": _tinted(item[1]) if item[7] else item[1], "cast_shadow": node.cast_shadow, "layers": node.layers}
 			order.append(key)
 		var source: Array = item[2]
 		# Bulk transforms run in C++. Normal and tangent length does not
@@ -264,6 +277,11 @@ static func _append(node: MeshInstance3D, xf: Transform3D, groups: Dictionary, o
 				out_t[i + 2] = tv.z
 				out_t[i + 3] = src_t[i + 3]
 			chunk[2] = out_t
+		if item[7]:
+			var colors := PackedColorArray()
+			colors.resize((chunk[0] as PackedVector3Array).size())
+			colors.fill((item[1] as BaseMaterial3D).albedo_color)
+			chunk[5] = colors
 		(groups[key]["chunks"] as Array).append(chunk)
 	return true
 

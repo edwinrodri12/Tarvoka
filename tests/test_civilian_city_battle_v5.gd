@@ -264,6 +264,8 @@ func _run() -> void:
     var before_pos: Vector3=same_root.position
     var before_owner: int=int(same_root.get_meta("owner_public",-5))
     var far_count: int=V4.drawable_count(same_root)
+    var far_art: int=int(same_root.get_meta("actual_3d_meshes",0))
+    var far_triangles: int=_triangles(same_root)
     assert(int(same_root.get_meta("city_lod",-1))==2)
     var zoom_camera:=Camera3D.new()
     zoom_camera.projection=Camera3D.PROJECTION_ORTHOGONAL
@@ -272,7 +274,12 @@ func _run() -> void:
     assert(_site(runtime,target_cell)==same_root)
     assert(int(same_root.get_meta("city_lod",-1))==0)
     var full_count: int=V4.drawable_count(same_root)
-    assert(full_count>far_count*2)
+    # R1 #1857: live sites merge same-finish pieces (StaticMeshBatcher), so
+    # node counts no longer measure detail. Full detail must still carry far
+    # more approved art pieces and triangles than the mobile/far LOD.
+    assert(full_count>=far_count)
+    assert(int(same_root.get_meta("actual_3d_meshes",0))>int(far_art)*2)
+    assert(_triangles(same_root)>far_triangles*2)
     assert(same_root.position==before_pos)
     assert(int(same_root.get_meta("owner_public",-5))==before_owner)
     assert(same_root.has_node(V4.STAGE_NAME))
@@ -282,6 +289,7 @@ func _run() -> void:
     assert(dynamic_driver.update_now(zoom_camera,540.0)>0)
     assert(int(same_root.get_meta("city_lod",-1))==2)
     assert(V4.drawable_count(same_root)==far_count)
+    assert(_triangles(same_root)==far_triangles)
     assert(_site(runtime,target_cell)==same_root)
     assert(state==untouched)
     zoom_camera.free()
@@ -291,3 +299,22 @@ func _run() -> void:
         await _capture_live_city_map(state,true)
     print("PASS TARVOKA CITY V5 LIVE BATTLE: real V4 art, tiles, variants, 8 factions, fog, immutable economy")
     quit(0)
+
+func _triangles(node: Node) -> int:
+    # Visible triangles in this subtree (visibility walked explicitly: the
+    # runtime scene of this test is not inside the SceneTree).
+    if node is Node3D and not (node as Node3D).visible:
+        return 0
+    var total: int=0
+    var mesh_node:=node as MeshInstance3D
+    if mesh_node!=null and mesh_node.mesh!=null:
+        for s in range(mesh_node.mesh.get_surface_count()):
+            var arrays: Array=mesh_node.mesh.surface_get_arrays(s)
+            var indices: Variant=arrays[Mesh.ARRAY_INDEX]
+            if indices is PackedInt32Array and not (indices as PackedInt32Array).is_empty():
+                total+=(indices as PackedInt32Array).size()/3
+            else:
+                total+=(arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()/3
+    for child in node.get_children():
+        total+=_triangles(child)
+    return total
