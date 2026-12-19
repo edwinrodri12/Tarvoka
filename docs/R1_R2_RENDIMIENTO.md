@@ -443,13 +443,13 @@ La caché de plantillas rechazaba los modelos con referencias a nodos, así que 
 
 ### Tercera tanda de caché y fusión del antiaéreo · 19-dic
 
-**Caché de roles.** Se añadieron cuatro roles: helicóptero de ataque, dron A01, logística G16 e ingeniero (este último ahora pasa por `TemplateCache.build`).
-- Medido a los niveles que usa Android (L13 y L8): ninguno tiene scripts ni referencias externas.
-- Los materiales de daño del ingeniero se crean en una copia nueva por soldado y nunca modifican el material compartido.
+**Caché de roles.** Se añadieron tres roles: helicóptero de ataque, dron A01 y logística G16. Medido a los niveles que usa Android (L13 y L8): ninguno tiene scripts ni referencias externas.
+
+**El ingeniero queda fuera de la caché y de la fusión, a propósito.** Ya tiene sus propias tuberías aprobadas (revisión de accesorios LOD8 e índice compartido) que cambian mallas buscadas por nombre y deben **liberar** las originales. Una plantilla las mantendría vivas: más memoria, no menos. Lo detectaron `test_engineer_index_battle_rebuild`, `test_engineer_index_scene_cache` y `test_engineer_lod8_accessory_review`, que fallaron en `cb95f9d` y vuelven a pasar.
 
 **Límite de plantillas: de 64 a 128.** Con 64 se llenaba en una batalla real (unos 15 roles × 2 facciones × 1–2 niveles) y las unidades sobrantes volvían a construirse desde cero.
 
-**Prueba de roles.** `test_r1_template_cache_roles` (892 comprobaciones) juega dos batallas reales completas, una con el perfil normal y otra con el perfil Android de calidad alta (unas 80 acciones cada una). Después comprueba que ninguna plantilla ha cambiado y que cada una sigue siendo igual a una construcción directa.
+**Prueba de roles.** `test_r1_template_cache_roles` (849 comprobaciones) juega dos batallas reales completas, una con el perfil normal y otra con el perfil Android de calidad alta (unas 77 reconstrucciones cada una; el perfil se comprueba en **cada** reconstrucción, no al final, porque la vista 3D se cierra al terminar la batalla). Después comprueba que ninguna plantilla ha cambiado y que cada una sigue siendo igual a una construcción directa.
 
 **Fusión de mallas del antiaéreo G13** (`BATCHED_ROLES`): sus 14 partes móviles se descubrieron con `discover_dynamic`. La única animación de batalla del G13 es `G13BattleActionsV70`, que pasa por `Models.pose_model`.
 
@@ -463,4 +463,16 @@ Diferencia de píxeles en cinco poses: máximo 0,0197 %. `test_r1_unit_static_ba
 
 **Resultado del movimiento.** Confirmar un movimiento baja de 600–893 ms a 197–231 ms. `Terrain.build` pasa de 4 524 ms a 134 ms.
 
-**Infantería (siguiente paso).** Además de las partes del rig, el juego busca por nombre piezas sin metadatos solo para leerlas. Por ejemplo, `InfantryGroundContact` lee `Bota_±1` y `V2_Suela_±1`. Si se fusionaran, los pies dejarían de alinearse al terreno sin dar ningún error. Hay que protegerlas antes de fusionar.
+**Fusión de mallas de la infantería** (ocho roles; no Guardia ni ingeniero). Además de las partes del rig, el juego busca por nombre piezas sin metadatos solo para leerlas. Por ejemplo, `InfantryGroundContact` lee `Bota_±1` y `V2_Suela_±1`: si se fusionaran, los pies dejarían de seguir el terreno sin dar ningún error. Por eso se protege **todo** nombre que buscan los scripts de infantería. La prueba compara la alineación de pies sobre una pendiente entre el modelo fusionado y el original.
+
+| Rol (ejemplo) | L8 (Android) | L13 (Android) | L6 |
+|---|---|---|---|
+| explorador | 79 → 56 | 115 → 60 | 47 → 21 |
+| antitanque | 71 → 52 | 103 → 56 | 41 → 20 |
+| comando | 83 → 61 | 121 → 65 | 44 → 21 |
+
+Diferencia de píxeles con encuadre cercano (el soldado llena la imagen como un tanque): máximo 0,0069 %. `test_r1_unit_static_batching`: 2 336 comprobaciones (incluía al ingeniero antes de excluirlo). Barrido de 85 pruebas de infantería, antiaéreo y batalla: todas pasan salvo dos fallos previos.
+
+**Fallos previos, no causados aquí** (ya fallan en la base de integración `d70727d`):
+- `test_engineer_lod8_index_review`: igualdad exacta de píxeles en `damaged_move` en la GPU local Intel Iris Xe. En CI se ejecuta aparte (`engineer-lod8-index-qa.yml`, Linux).
+- `test_sfx_live_battle`: cuatro pisadas conocidas.

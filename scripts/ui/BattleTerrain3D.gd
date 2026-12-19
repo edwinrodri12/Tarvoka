@@ -2748,7 +2748,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
             if engineer_faction<0:
                 engineer_faction=faction
             var engineer_level: int = 8 if high_quality or detailed < detail_limit else 6
-            model=TemplateCache.build("infantry_engineer",engineer_faction,true,engineer_level)
+            model=Models.build("infantry_engineer",engineer_faction,true,engineer_level)
             if model!=null:
                 model.set_meta("tarvoka_engineer_game_role","engineer")
                 model.set_meta("tarvoka_engineer_visual_faction",engineer_faction)

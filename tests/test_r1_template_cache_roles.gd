@@ -22,7 +22,7 @@ const NEW_ROLES: Array[String] = ["scout","infantry_urban","infantry_defense",
 	"infantry_antitank","infantry_sniper","infantry_logistic","infantry_medic",
 	"infantry_commando","ew_mobile","destroyer","apc",
 	# Third batch (move freeze, 19-dic).
-	"attack_heli","uav_recon","logistics_mobile","infantry_engineer"]
+	"attack_heli","uav_recon","logistics_mobile"]
 const LEVELS: Array = [[false, 6], [true, 8]]
 # The battle audit also covers the first batch (tank, mobile AA).
 const AUDIT_ROLES: Array[String] = ["tank", "mobile_aa"]
@@ -42,7 +42,7 @@ func _initialize() -> void:
 func _run() -> void:
 	for role in NEW_ROLES:
 		check(Cache.supports(role), "allowlisted " + role)
-	for role in ["patrol", "line"]:
+	for role in ["patrol", "line", "infantry_engineer"]:
 		check(not Cache.supports(role), "deliberately excluded " + role)
 	Cache.clear()
 	var keys: Array = _check_equality()
@@ -187,6 +187,7 @@ func _check_battle(keys: Array, hq: bool) -> void:
 	check(is_instance_valid(view) and view.visible, "Main 3D view opens")
 	var hits_before: int = Cache.hits
 	var rebuilds := 0
+	var profile_ok := 0
 	var actions := 0
 	var start_hp := _total_hp(board.state)
 	for round_index in range(6):
@@ -204,6 +205,7 @@ func _check_battle(keys: Array, hq: bool) -> void:
 			actions += 1
 			if view.get("_scene") != scene_before:
 				rebuilds += 1
+				profile_ok += int(bool(view.get("_high_quality_live")) == hq)
 		if int(board.state.get("winner", -1)) != -1:
 			break
 		board.state = Session.end_turn(board.state)["state"]
@@ -219,6 +221,8 @@ func _check_battle(keys: Array, hq: bool) -> void:
 				actions += 1
 				if view.get("_scene") != scene_before:
 					rebuilds += 1
+					# Sampled while the battle is live (the view closes at the end).
+					profile_ok += int(bool(view.get("_high_quality_live")) == hq)
 			board.call("_complete_ai_turn")
 		if int(board.state.get("faction", -1)) == 1 and int(board.state.get("winner", -1)) == -1:
 			board.state = Session.end_turn(board.state)["state"]
@@ -226,7 +230,7 @@ func _check_battle(keys: Array, hq: bool) -> void:
 		await process_frame
 	var end_hp := _total_hp(board.state)
 	print("R1_TEMPLATE_ROLES battle hq=%s actions=%d rebuilds=%d hp %d->%d hits=%d" % [hq, actions, rebuilds, start_hp, end_hp, Cache.hits - hits_before])
-	check(not hq or bool(view.get("_high_quality_live")), "Android high-quality profile active")
+	check(rebuilds > 0 and profile_ok == rebuilds, "quality profile hq=%s live on every rebuild (%d/%d)" % [hq, profile_ok, rebuilds])
 	check(actions >= 10, "battle played real actions")
 	check(rebuilds >= 5, "3D scene rebuilt from cached templates")
 	check(end_hp < start_hp, "battle dealt real damage")

@@ -24,6 +24,7 @@ extends RefCounted
 const Models = preload("res://scripts/ui/UnitModels3D.gd")
 const Batcher = preload("res://scripts/ui/StaticMeshBatcher.gd")
 const TankRig = preload("res://scripts/ui/TankVisualRig3D.gd")
+const EngineerV17 = preload("res://scripts/ui/InfantryEngineerOuterArmorV17.gd")
 
 # Only roles whose clone was verified identical to a fresh build and whose
 # runtime code does not mutate shared resources. Extend with evidence only.
@@ -32,11 +33,9 @@ const TankRig = preload("res://scripts/ui/TankVisualRig3D.gd")
 # visibility/transforms or assigns NEW per-node override materials
 # (APCWeatherFinishV22); tests/test_r1_template_cache_roles.gd plays a real
 # Main battle and then proves cached instances still equal fresh builds.
-# Third batch (R1, 19-dic, move freeze): attack helicopter, A01 recon drone,
-# G16 logistics and engineer, at the Android levels too. The engineer's
-# damage-flash materials are created at build and only ASSIGNED at runtime
-# (InfantryEngineerOuterArmorV17), never edited, so sharing them is as safe
-# as sharing meshes; the A01 node references are internal (re-pointed).
+# Third batch (R1, 19-dic, move freeze): attack helicopter, A01 recon drone
+# and G16 logistics, at the Android levels too; the A01 node references are
+# internal (re-pointed).
 # tests/test_r1_template_cache_roles.gd audits them in a real battle with
 # the Android high-quality profile.
 # Deliberately excluded:
@@ -44,11 +43,15 @@ const TankRig = preload("res://scripts/ui/TankVisualRig3D.gd")
 # - line (Guard): already shares primitives through a per-map pool that must
 #   be released with the map, and keeps one material set per instance
 #   (tests/test_guard_tactical_primitive_sharing.gd).
+# - infantry_engineer: its LOD8 accessory review and shared index swap meshes
+#   after build (looked up by name) and must RELEASE the originals; a template
+#   would keep those originals alive (test_engineer_index_battle_rebuild,
+#   test_engineer_index_scene_cache, test_engineer_lod8_accessory_review).
 const ALLOWED_ROLES: Array[String] = ["tank","mobile_aa",
 	"scout","infantry_urban","infantry_defense","infantry_antitank",
 	"infantry_sniper","infantry_logistic","infantry_medic","infantry_commando",
 	"ew_mobile","destroyer","apc",
-	"attack_heli","uav_recon","logistics_mobile","infantry_engineer"]
+	"attack_heli","uav_recon","logistics_mobile"]
 # A battle can need ~15 roles x 2 factions x 1-2 levels; past the limit new
 # keys are built directly (correct, but slow again). Templates only hold the
 # node tree: meshes and materials are shared with the live instances.
@@ -84,7 +87,17 @@ static func build(role: String, faction: int = -1, finish: bool = true, level: i
 # which build directly with Models.build and never use this cache.
 # mobile_aa (19-dic): its only battle animation is G13BattleActionsV70, which
 # goes through Models.pose_model/restore_model_pose (sampled by the test).
-const BATCHED_ROLES: Array[String] = ["tank", "mobile_aa"]
+# Infantry (19-dic): besides the rig, runtime code finds some plain pieces BY
+# NAME only to read them (InfantryGroundContact reads Bota_+-1/V2_Suela_+-1).
+# A merged sole would silently stop feet from following the terrain, so every
+# name the infantry scripts look up is kept. Pieces with metadata (engineer
+# armor, damage marks) are never merged by the batcher anyway.
+const INFANTRY_ROLES: Array[String] = ["scout", "infantry_urban", "infantry_defense",
+	"infantry_antitank", "infantry_sniper", "infantry_logistic", "infantry_medic",
+	"infantry_commando"]
+const BATCHED_ROLES: Array[String] = ["tank", "mobile_aa", "scout", "infantry_urban",
+	"infantry_defense", "infantry_antitank", "infantry_sniper", "infantry_logistic",
+	"infantry_medic", "infantry_commando"]
 
 static func dynamic_names(role: String) -> Dictionary:
 	var names: Dictionary = {}
@@ -102,6 +115,21 @@ static func dynamic_names(role: String) -> Dictionary:
 			names[name] = true
 		for side in [-1, 1]:
 			for prefix in ["G13_Autocannon", "G13_MuzzleFlash", "G13_MuzzleSmoke", "G13_RealMuzzle"]:
+				names["%s_%d" % [prefix, side]] = true
+	elif role in INFANTRY_ROLES:
+		for name in ["Infanteria_3D", "CaderaRig", "TorsoRig", "CabezaRig", "ArmamentoRig",
+				"V6_BarreraArticuladaRig", "V6_HerramientaArticuladaRig",
+				"V2_DestelloDisparo3D", "V2_CasquilloFisico", "DaniosFisicos",
+				"V2_FaccionCasco", "V3_IdentidadFrenteCascoMapa", "V3_IdentidadPechoMapa",
+				EngineerV17.FRONT, EngineerV17.EFFECT_BATCH]:
+			names[name] = true
+		for name in EngineerV17.DAMAGE_TARGETS + EngineerV17.DAMAGE_MARKS:
+			names[name] = true
+		for side in [-1, 1]:
+			for prefix in ["BrazoRig", "PiernaRig", "Bota", "V2_Suela", "V2_AntebrazoCerrado",
+					"V2_FaccionParcheManga", "V2_MangaCerrada", "V2_PalmaGuante",
+					"V3_IdentidadMangaMapa", EngineerV17.SHOULDER,
+					"V9_AntebrazoHaciaEmpunadura", "V10_MunecaContactoFusil"]:
 				names["%s_%d" % [prefix, side]] = true
 	return names
 

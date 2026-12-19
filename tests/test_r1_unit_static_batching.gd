@@ -15,10 +15,13 @@ const Cache = preload("res://scripts/ui/UnitModelTemplateCache.gd")
 const Batcher = preload("res://scripts/ui/StaticMeshBatcher.gd")
 const TankRig = preload("res://scripts/ui/TankVisualRig3D.gd")
 const G13 = preload("res://scripts/ui/G13MobileAirDefenseV1.gd")
+const Contact = preload("res://scripts/ui/InfantryGroundContact.gd")
+const EngineerV17 = preload("res://scripts/ui/InfantryEngineerOuterArmorV17.gd")
 
 var checks := 0
 var failures := 0
 var view: SubViewport
+var camera: Camera3D
 const BACKGROUND := Color("#263f50")
 
 func check(ok: bool, label: String) -> void:
@@ -100,6 +103,8 @@ func _variant(role: String, faction: int, finish: bool, level: int, render: bool
 		check(TankRig.has_rig(batched), label + " rig kept")
 	elif role == "mobile_aa":
 		check(G13.has_model(batched), label + " G13 identity kept")
+	elif role in Cache.INFANTRY_ROLES:
+		_check_infantry(role, faction, finish, level, original, batched, label)
 	for name in declared:
 		if original.find_child(name, true, false) != null:
 			check(batched.find_child(name, true, false) != null, "%s keeps %s" % [label, name])
@@ -108,6 +113,11 @@ func _variant(role: String, faction: int, finish: bool, level: int, render: bool
 	for node in after_dynamic:
 		check(declared.has(str(node.name)), "%s merged model: %s changes" % [label, node.name])
 	var worst := 0.0
+	# A soldier is ~1/3 the size of a vehicle: frame it closer so it fills the
+	# image as much as a tank and the pixel comparison stays as demanding.
+	var infantry: bool = role in Cache.INFANTRY_ROLES
+	camera.size = 2.2 if infantry else 6.0
+	camera.look_at_from_position(Vector3(4.6, 4.2, 4.6) * (0.45 if infantry else 1.0) + Vector3(0, 0.55 if infantry else 0.0, 0), Vector3(0, 0.55 if infantry else 0.9, 0))
 	if render:
 		var poses: Array = [["idle", 0.0], ["move", 0.35], ["attack", 0.42], ["hit_bullet", 0.3], ["hit_explosion", 0.5], ["damaged", 0.4], ["move", 1.0]]
 		if role == "mobile_aa":
@@ -142,7 +152,7 @@ func _run() -> void:
 	sun.light_energy = 1.06
 	sun.shadow_enabled = true
 	view.add_child(sun)
-	var camera := Camera3D.new()
+	camera = Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.size = 6.0
 	view.add_child(camera)
@@ -154,6 +164,11 @@ func _run() -> void:
 		for finish in [true, false]:
 			for faction in [0, 1]:
 				await _variant("tank", faction, finish, level, faction == 0 or level == 31)
+	# Infantry: 8 (Android for scout/urban/antitank/engineer), 13 (Android for
+	# the other specialists) and 6 (plain).
+	for role in Cache.INFANTRY_ROLES:
+		for level in [8, 13, 6]:
+			await _variant(role, 0, level != 6, level, level != 6)
 	# G13 mobile AA: 13 is the Android high-quality level, 8 and 6 the others.
 	for level in [13, 8, 6]:
 		for faction in [0, 1]:
@@ -195,3 +210,18 @@ func _check_live_battle() -> void:
 	main.battle_3d_view.close_view(false)
 	main.free()
 	await process_frame
+
+# Infantry: feet still follow a sloped tile exactly like the original (the
+# soles are read by name), and the engineer keeps its V17 armor identity.
+func _check_infantry(role: String, faction: int, finish: bool, level: int, original: Node3D, batched: Node3D, label: String) -> void:
+	check(EngineerV17.has_model(batched) == EngineerV17.has_model(original), label + " engineer armor identity unchanged")
+	var slope: Callable = func(x: float, z: float) -> float: return 0.08 * x - 0.05 * z
+	var a: Node3D = Models.build(role, faction, finish, level)
+	var b: Node3D = Cache.battle_ready(role, Models.build(role, faction, finish, level))
+	var want: Dictionary = Contact.align_rest(a, Vector3.ZERO, 1.2, slope)
+	var got: Dictionary = Contact.align_rest(b, Vector3.ZERO, 1.2, slope)
+	check(want.is_empty() == got.is_empty(), "%s ground contact available as before (%s)" % [label, str(not want.is_empty())])
+	if not want.is_empty() and not got.is_empty():
+		check(is_equal_approx(float(want["correction"]), float(got["correction"])), "%s feet aligned identically %.4f vs %.4f" % [label, float(want["correction"]), float(got["correction"])])
+	a.free()
+	b.free()
