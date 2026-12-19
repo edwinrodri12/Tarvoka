@@ -131,6 +131,8 @@ static func _snapshots(state: Dictionary, viewer: int, only_cell: Variant = null
                     capture_cells = _capturer_cells(state,viewer,candidates)
                     capture_index_built = true
                 pending = capture_cells.has(cell)
+            if not pending and kind=="shipyard" and owner_known and (not fog or visible.has(cell)):
+                pending = Economy.coastal_capture_cells(state,viewer).has(cell)
             if pending:
                 item["capture_pending"] = true
                 item["caption"] = "Captura al finalizar turno"

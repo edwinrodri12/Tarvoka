@@ -19,6 +19,7 @@ func _initialize() -> void:
 	_parity_all_destinations()
 	_hidden_occupant()
 	_hidden_terrain()
+	_charted_coastal_order()
 	_no_blind_attack()
 	_building_sight()
 	_save_roundtrip()
@@ -231,3 +232,20 @@ func _save_roundtrip() -> void:
 	var decoded: Variant = Codec.decode(Codec.encode(moved["state"]))
 	_check(decoded == moved["state"], "fog move survives save/load")
 	_check(Vision.explored_cells(moved["state"],0).has(Vector2i(9,3)), "arrival explores")
+
+
+func _charted_coastal_order() -> void:
+	var terrain := _board()
+	for y in range(8):
+		for x in range(3,10):
+			terrain[y][x]="water"
+	var unit := _short_sighted("M",Vector2i(1,3))
+	unit["vision"]=3
+	var state := _start([unit,Roles.make_unit("E",1,Vector2i(1,7),"line")],terrain,true)
+	var water := Vector2i(3,3)
+	_check(Vision.explored_cells(state,0).has(water),"coast tile already charted")
+	_check(Orders.legal_intent(state,"M",water).get("kind")=="move","charted sea tap stages an approach")
+	var result := Session.move(state,"M",water)
+	_check(result.get("valid",false) and result.get("interrupted",false),"coast order stops short")
+	_check(_unit(result["state"],"M")["pos"]==Vector2i(2,3),"an infantry advances to the coast without entering water")
+	_check(_unit(state,"M")["pos"]==Vector2i(1,3),"the source board is unchanged")

@@ -23,6 +23,7 @@ const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Factions = preload("res://scripts/ui/VisualStyle.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
+const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
 const TurnReadout = preload("res://scripts/ui/BattleTurnReadout.gd")
 const Report = preload("res://scripts/ui/BattleReport.gd")
@@ -640,8 +641,9 @@ func refresh_from_board() -> void:
         var tint: Color = Identity.color_for(state,viewer)
         if unit_icon.get("role") != role or unit_icon.get("faction_tint") != tint:
             unit_icon.call("configure",role,tint)
-        unit_stats.text = "PV %d  ·  ATQ %d  ·  DEF %d" % [
-            int(selected.get("hp",0)),int(selected.get("attack",0)),
+        var max_hp: int = maxi(int(selected["hp"]),int(Roles.PROFILES.get(role,Arsenal.profile(role)).get("hp",0)))
+        unit_stats.text = "PV %d/%d  ·  ATQ %d  ·  DEF %d" % [
+            int(selected.get("hp",0)),max_hp,int(selected.get("attack",0)),
             int(selected.get("defense",0))]
         unit_panel.tooltip_text = "VER FICHA COMPLETA: "+unit_name.text
         # U1: public role profile only; never private supplies or flags.

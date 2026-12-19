@@ -91,9 +91,44 @@ static func public_moves(state: Dictionary, unit: Dictionary, faction: int, visi
             transit_only.append(other["pos"])
         elif visible.has(other["pos"]):
             blockers.append(other["pos"])
-    var moves: Dictionary = Rules.reachable(unit["pos"], Logistics.movement_budget(unit), known, blockers, domain, motorized, transit_only, weather, traction, parents)
+    var route_links: Variant = parents
+    if domain==Domains.GROUND and not route_links is Dictionary:
+        route_links = {}
+    var moves: Dictionary = Rules.reachable(unit["pos"], Logistics.movement_budget(unit), known, blockers, domain, motorized, transit_only, weather, traction, route_links)
     moves.erase(unit["pos"])
+    if domain == Domains.GROUND:
+        _coastal_intents(moves,route_links,unit["pos"],known,explored,blockers)
     return moves
+
+# A tap just into publicly charted water is a directional order, not a
+# promise to occupy a sea tile. Expose it only if the approach is legal and
+# straight; never inspect a hidden coast while constructing previews.
+static func _coastal_intents(moves: Dictionary, parents: Variant, origin: Vector2i,
+        known: Array, explored: Dictionary, blockers: Array[Vector2i]) -> void:
+    for delta: Vector2i in Rules.DIRECTIONS:
+        var previous: Vector2i = origin
+        var next: Vector2i = origin+delta
+        while Rules.inside(next,known):
+            if next in blockers:
+                break
+            if known[next.y][next.x]=="water":
+                if not explored.has(next) or not moves.has(previous):
+                    break
+                if parents is Dictionary:
+                    # Normal path entries are not replaced. Only include
+                    # coast directions the normal field already approaches
+                    # along this same ray.
+                    var planned := route(parents,origin,previous)
+                    if planned.size()!=absi(previous.x-origin.x)+absi(previous.y-origin.y)+1:
+                        break
+                    parents[next] = previous
+                moves[next] = moves[previous]
+                break
+            if not moves.has(next):
+                break
+            previous=next
+            next+=delta
+
 
 # Destinations whose planned public route touches a non-visible cell: the
 # outcome may be interrupted by information the player does not have.
@@ -144,29 +179,14 @@ static func resolve(state: Dictionary, unit_id: String, destination: Vector2i, v
     var real: Dictionary = MoveActions.move(units, unit_id, destination, faction, state["terrain"], weather)
     if real.get("valid", false):
         return real
-    # Hidden information blocks the order. Run the full roster validation
-    # once more through MoveActions on the chosen fallback cell.
-    var origin: Vector2i = mover["pos"]
-    var stop: Vector2i = origin
-    if CONTACT_POLICY == POLICY_HALT:
-        var planned := route(parents, origin, destination)
-        var real_parents: Dictionary = {}
-        var real_field: Dictionary = MoveActions.movement_field(units, mover, state["terrain"], weather, real_parents)
-        var last_legal: Vector2i = origin
-        for i in range(1, planned.size()):
-            var cell: Vector2i = planned[i]
-            if not real_parents.has(cell):
-                break
-            if real_field.has(cell):
-                last_legal = cell
-        stop = last_legal
-    var outcome: Dictionary
-    if stop != origin:
-        outcome = MoveActions.move(units, unit_id, stop, faction, state["terrain"], weather)
-        if not outcome.get("valid", false):
-            return rejected
-    else:
-        outcome = _hold(units, unit_id)
+    # Failed orders advance along the actual public route, not a second
+    # pathfinder whose cheaper detour might change the revealed route.
+    var planned := route(parents,mover["pos"],destination)
+    var outcome: Dictionary = {}
+    if CONTACT_POLICY == POLICY_HALT and planned.size()>1:
+        outcome = MoveActions.move(units,unit_id,destination,faction,state["terrain"],weather,planned)
+    if not outcome.get("valid",false):
+        outcome = _hold(units,unit_id)
         if outcome.is_empty():
             return rejected
     outcome["interrupted"] = true
