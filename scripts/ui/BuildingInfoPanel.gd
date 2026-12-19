@@ -226,6 +226,10 @@ func bind_site(data: Dictionary, can_open_catalog: bool) -> void:
         "La infantería puede conquistar esta instalación al finalizar el turno."
         if not friendly else
         "Controlada por tu facción. Mantén su posición para conservarla.")
+    if pending:
+        capture_label.text = "CAPTURA EN CURSO · 0/1 turnos completados. Falta finalizar este turno."
+    elif active and not friendly and kind=="shipyard":
+        capture_label.text = "Coloca infantería en la orilla junto al astillero. Un buque rival en el muelle bloquea la captura."
     if not active:
         status_label.text = "ESTADO: Partida terminada · Solo revisión" if phase == "review" else "ESTADO: Acciones no disponibles"
         capture_label.text = "Consulta la propiedad final de la instalación." if phase == "review" else "No se pueden ejecutar acciones en este estado."

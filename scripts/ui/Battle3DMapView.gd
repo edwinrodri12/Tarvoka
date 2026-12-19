@@ -40,6 +40,11 @@ const SiteInteraction = preload("res://scripts/ui/SiteInteractionData.gd")
 const BuildingInfoCard = preload("res://scripts/ui/BuildingInfoPanel.gd")
 const FullUnitData = preload("res://scripts/ui/UnitDetailData.gd")
 const FullUnitPanel = preload("res://scripts/ui/UnitDetailPanel.gd")
+const PublicDossier = preload("res://scripts/ui/UnitDossierData.gd")
+const PublicSight = preload("res://scripts/core/Visibility.gd")
+const CardTheme = preload("res://scripts/ui/GameUiTheme.gd")
+var enemy_intel_card: PanelContainer
+var enemy_intel_text: Label
 const InspectionLayout = preload("res://scripts/ui/InspectionCardLayout.gd")
 const CityPerfProbe = preload("res://scripts/ui/City3DPerfProbeV7.gd")
 
@@ -353,6 +358,19 @@ func _ready() -> void:
     unit_detail_panel.close_requested.connect(func(): unit_detail_panel.hide())
     unit_detail_panel.minimum_size_changed.connect(_layout_3d_unit_detail)
     unit_detail_panel.hide()
+    enemy_intel_card = PanelContainer.new()
+    enemy_intel_card.name = "FichaEnemigaVisible3D"
+    enemy_intel_card.z_index = 17
+    enemy_intel_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    enemy_intel_card.add_theme_stylebox_override("panel",
+        CardTheme.box_style(Color("#101B2DF5"),Color("#FAB181"),8,10))
+    add_child(enemy_intel_card)
+    enemy_intel_text = Label.new()
+    enemy_intel_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    enemy_intel_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    enemy_intel_text.add_theme_font_size_override("font_size",16)
+    enemy_intel_card.add_child(enemy_intel_text)
+    enemy_intel_card.hide()
     resized.connect(_reflow_3d_hud)
     immersive_hud.safe_layout_changed.connect(_relayout_3d_safe_overlays,CONNECT_DEFERRED)
     _layout_3d_building_card()
@@ -380,6 +398,7 @@ func _safe_3d_overlay_rect() -> Rect2:
 func _relayout_3d_safe_overlays() -> void:
     _layout_3d_building_card()
     _layout_3d_unit_detail()
+    _layout_enemy_intel()
     if _three_d_shortcuts == null or city_perf_probe == null:
         return
     var safe: Rect2 = _safe_3d_overlay_rect()
@@ -432,6 +451,99 @@ func _layout_3d_building_card() -> void:
         InspectionLayout.fit_in_rect(building_info_panel,safe,0.43,285.0,406.0,370.0,116.0,86.0,false)
     else:
         InspectionLayout.fit(building_info_panel,size,0.43,285.0,406.0,370.0,116.0,86.0,false)
+
+func _layout_enemy_intel() -> void:
+    if not is_instance_valid(enemy_intel_card):
+        return
+    var safe: Rect2 = _safe_3d_overlay_rect()
+    if not safe.has_area():
+        safe = Rect2(Vector2.ZERO,size)
+    var width: float = minf(322.0,maxf(190.0,safe.size.x*0.44))
+    enemy_intel_card.position = safe.position+Vector2(maxf(0.0,safe.size.x-width-10.0),68.0)
+    enemy_intel_card.size = Vector2(width,0)
+
+func _hide_enemy_intel() -> void:
+    if is_instance_valid(enemy_intel_card):
+        enemy_intel_text.text = ""
+        enemy_intel_card.hide()
+
+func _show_enemy_at(cell: Vector2i, exact: String = "") -> bool:
+    _hide_enemy_intel()
+    if not _immersive_mode or not _cells.has(cell) or not bool(_cells[cell].get("visible",false)):
+        return false
+    var state: Dictionary = _current_state()
+    var observed: Dictionary = PublicSight.observed_state(state,_viewing_side)
+    for unit in observed.get("units",[]):
+        if int(unit.get("faction",-1))!=1-_viewing_side or unit.get("pos")!=cell or (not exact.is_empty() and unit.get("id")!=exact):
+            continue
+        var data: Dictionary = PublicDossier.inspect(state,"",str(unit.get("id","")),Vector2i(-1,-1),cell,_viewing_side)
+        if data.get("kind")!="enemy":
+            continue
+        var tactics: Array = data.get("tactics",[])
+        var lines: PackedStringArray = []
+        for line in tactics:
+            if line is String and not line.is_empty():
+                lines.append(line)
+        if lines.is_empty():
+            var stats: Dictionary = {}
+            for entry in data["stats"]:
+                stats[entry["name"]] = entry["value"]
+            lines.append("Movimiento: %s · Ataque: %s · Alcance: %s" % [stats.get("MOV","—"),stats.get("ATQ","—"),stats.get("ARMA","—")])
+        enemy_intel_text.text = "ENEMIGO · %s\nVida: %d / %d PV\n%s" % [data["name"],data["hp"],data["max_hp"],"\n".join(lines)]
+        building_info_panel.hide()
+        unit_detail_panel.hide()
+        _layout_enemy_intel()
+        enemy_intel_card.show()
+        return true
+    return false
+
+# Project only confirmed HP changes for the exact participants. An
+# unseen enemy, unrelated casualty or consumed friendly is never displayed.
+func _show_confirmed_hp_loss(before: Dictionary, after: Dictionary, order: Dictionary) -> void:
+    if not is_instance_valid(_scene) or order.get("kind")!="attack":
+        return
+    var legacy: Node = _scene.get_node_or_null("LecturasDeDañoConfirmado")
+    if legacy!=null:
+        legacy.queue_free()
+    var group := Node3D.new()
+    group.name = "LecturasDeDañoConfirmado"
+    for uid in [str(order.get("target_id","")),str(order.get("unit_id",""))]:
+        if uid.is_empty() or not PublicSight.is_unit_visible(before,_viewing_side,uid):
+            continue
+        var prior: Dictionary = {}
+        var current: Dictionary = {}
+        for unit in before.get("units",[]):
+            if unit.get("id")==uid:
+                prior = unit
+                break
+        for unit in after.get("units",[]):
+            if unit.get("id")==uid:
+                current = unit
+                break
+        if prior.is_empty() or current.is_empty() or current.get("pos")!=prior.get("pos"):
+            continue
+        var cell: Vector2i = prior["pos"]
+        var remaining: int = maxi(0,int(current["hp"]))
+        var loss: int = int(prior["hp"])-remaining
+        if loss<=0 or not _cells.has(cell):
+            continue
+        var tag := Label3D.new()
+        tag.text = "−%d PV · %s" % [loss,"Destruida" if remaining==0 else "Quedan %d PV" % remaining]
+        tag.font_size = 40
+        tag.outline_size = 10
+        tag.pixel_size = 0.012
+        tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+        tag.no_depth_test = true
+        tag.modulate = Color("#FFD28C")
+        tag.position = Terrain.world_at(cell)+Vector3(0,Terrain.model_surface_y(_cells,cell)+3.05,0)
+        group.add_child(tag)
+    if group.get_child_count()==0:
+        group.free()
+        return
+    _scene.add_child(group)
+    var animation := group.create_tween()
+    animation.tween_interval(2.1)
+    animation.tween_callback(group.queue_free)
 
 func _close_3d_building_card() -> void:
     if building_info_panel == null:
@@ -1821,7 +1933,10 @@ func tap_battle_cell(cell: Vector2i) -> bool:
     if intent.get("kind","") == "attack":
         _selected_hint_unit_id = selected_before
         _refresh_ranges()
-        return _preview_3d_intent(intent)
+        var staged: bool = _preview_3d_intent(intent)
+        if staged:
+            _show_enemy_at(cell,str(intent.get("target_id","")))
+        return staged
     if intent.get("kind","") == "move":
         _selected_hint_unit_id = selected_before
         _refresh_ranges()
@@ -1831,6 +1946,7 @@ func tap_battle_cell(cell: Vector2i) -> bool:
         return _select_3d_unit(chosen)
     _drop_3d_quote()
     _update_order_ui()
+    _show_enemy_at(cell)
     return true
 
 # Preserve only real, already-visible models of the two participants
@@ -2396,8 +2512,11 @@ func _confirm_3d_order() -> void:
             var prior_patrol: PatrolActions=before_scene.get_node_or_null("M01_AccionesBatalla") as PatrolActions
             if prior_patrol!=null:
                 carried_patrol_wrecks=prior_patrol.take_wrecks_for_refresh()
+    var hit_before: Dictionary = _order_quote.get("state",{})
     _order_quote.clear()
     _refresh_from_board()
+    if committed:
+        _show_confirmed_hp_loss(hit_before,_current_state(),order)
     _adopt_a07_public_wrecks(wrecks)
     _adopt_a08_public_wrecks(a08_wrecks)
     _show_defeated_patrols(patrol_wrecks)
@@ -2829,6 +2948,7 @@ func inspect_cell(cell: Vector2i, recenter: bool = true) -> bool:
     if not _cells.has(cell):
         return false
     _selected_cell = cell
+    _hide_enemy_intel()
     _inspect_3d_site(cell)
     var selected_friendly: String = _friendly_unit_at(cell)
     if not selected_friendly.is_empty():
@@ -3172,6 +3292,7 @@ func close_view(restore_map_focus: bool = true) -> void:
     if building_info_panel != null:
         building_info_panel.hide()
     _dismissed_site_cell = Vector2i(-1,-1)
+    _hide_enemy_intel()
     _set_immersive_mode(false)
     hide()
     preview.render_target_update_mode = SubViewport.UPDATE_DISABLED

@@ -2,27 +2,43 @@ extends RefCounted
 
 const Moves = preload("res://scripts/core/MoveActions.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
+const Rules = preload("res://scripts/core/Rules.gd")
 const Vision = preload("res://scripts/core/Visibility.gd")
 
-# Reconstruct the exact cheapest route from the immutable pre-order board.
+# Prefer the committed route under fog; otherwise reconstruct the cheapest route.
 # The engine may have spent fuel by now. Never infer a route from the end state.
-static func record(before: Dictionary, after: Dictionary, actor: Dictionary, target: Vector2i, viewer: int, ai: bool) -> Dictionary:
+static func record(before: Dictionary, after: Dictionary, actor: Dictionary, target: Vector2i, viewer: int, ai: bool, committed: Array = []) -> Dictionary:
     var origin: Vector2i = actor["pos"]
     var guarded := int(actor["faction"]) != viewer and (Vision.enabled(before) or Vision.enabled(after))
     var old_sight := Vision.visible_cells(before,viewer) if guarded else {}
     var new_sight := Vision.visible_cells(after,viewer) if guarded else {}
     if guarded and (not old_sight.has(origin) or not new_sight.has(target)):
         return {}
-    var parents := {}
-    var field := Moves.movement_field(before["units"],actor,before["terrain"],Weather.from_state(before),parents)
-    if target == origin or not field.has(target):
+    if origin==target:
         return {}
-    var path: Array[Vector2i] = [target]
-    while path.back() != origin:
-        if not parents.has(path.back()) or path.size()>parents.size():
+    var path: Array[Vector2i] = []
+    if not committed.is_empty():
+        if committed.size()<2 or committed.front()!=origin or committed.back()!=target:
             return {}
-        path.append(parents[path.back()])
-    path.reverse()
+        for cell in committed:
+            if not cell is Vector2i or not before.get("terrain") is Array or not Rules.inside(cell,before["terrain"]):
+                return {}
+            if not path.is_empty():
+                var delta: Vector2i = cell-path.back()
+                if absi(delta.x)+absi(delta.y)!=1:
+                    return {}
+            path.append(cell)
+    else:
+        var parents := {}
+        var field := Moves.movement_field(before["units"],actor,before["terrain"],Weather.from_state(before),parents)
+        if not field.has(target):
+            return {}
+        path.append(target)
+        while path.back()!=origin:
+            if not parents.has(path.back()) or path.size()>parents.size():
+                return {}
+            path.append(parents[path.back()])
+        path.reverse()
     if guarded:
         for cell in path:
             if not old_sight.has(cell) or not new_sight.has(cell):
