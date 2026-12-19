@@ -130,3 +130,25 @@ Lo que queda del coste es la reconstrucción de nodos y los receptores de restos
 - **OK:** test_r2_heading_and_effect_clock, test_r1_unit_model_template_cache, test_visibility, test_p010_fog_diamond, test_p010_visibility_parity, test_touch_board, test_battle_public_motion, test_3d_multiturn_hotseat, test_battle_camera_continuity, test_battle_ui_motion, test_attack_helicopter_v14_13_motion, test_m03/m04/m08 motion, test_ost43_all_campaign_routes, test_ost43_battle_session_routing y las suites p010 de rutas.
 - **Fallan igual en la base `d70727d`, por tanto ya existían:** test_bastion_v9_distance_motion (2 comprobaciones), test_live_battle_four_biomes_v20 (aserción en la línea 129), test_online_battle_screen y test_online_lobby_screen.
 - El barrido 3D final con la caché está en la sección siguiente.
+
+## Medición con OpenGL real · 19-dic (Godot 4.3, Iris Xe)
+
+`profile_select_move.gd` con `--rendering-method gl_compatibility`, CPU de escritorio, 10 repeticiones. No es una medida de Android.
+
+| Paso | 10x8 | 40x30 |
+|---|---|---|
+| Seleccionar (toque) | 4,7 ms | 10,0 ms |
+| Previsualizar movimiento | 10,0 ms | 11,8 ms |
+| Confirmar movimiento | 59,2 ms | 68,3 ms |
+| `_refresh_from_board` completo | 49,2 ms | 51,4 ms |
+
+Desglose del refresco a 40x30, por mediana:
+- `Terrain.build`: 29,7 ms.
+- Liberar la escena anterior: 5,5 ms.
+- `inspect_cell`: 2,8 ms.
+- Rumbos R2: 2,2 ms.
+- `add_child`: 1,5 ms.
+
+**Cuidado con el modo headless.** El renderizador ficticio infla la liberación de la escena hasta unos 65 ms. Ese coste aparece solo con las mallas primitivas únicas de cuatro unidades. Con OpenGL real la liberación cuesta entre 3,5 y 7 ms. Las decisiones de optimización deben basarse en ejecuciones con OpenGL, nunca en tiempos headless de liberación.
+
+**Siguiente optimización con mayor impacto:** confirmar un movimiento todavía reconstruye toda la escena 3D, y el 58 % de ese tiempo es `Terrain.build`. Hay que actualizar solo la unidad movida y la niebla, con la misma autoridad pública y sin tocar reglas. Así se evita reconstruir el terreno, los sectores y los edificios.
