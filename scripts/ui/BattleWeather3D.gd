@@ -6,12 +6,19 @@ const Weather = preload("res://scripts/core/Weather.gd")
 const MAX_PARTICLES := 144
 const STEP := 0.05
 const FADE_SECONDS := 1.2
+# 94 seconds = 96 rain drops or 17 snow descents of 4.7m.
+# All particle positions and four snow rotations meet at the wrap seam.
+const MOTION_PERIOD := 94.0
 var rain: float = 0.0
 var snow: float = 0.0
 var mode: String = Weather.CLEAR
 var _elapsed: float = 0.0
 var _phase: float = 0.0
+var _particles_suppressed:bool=false
 var _origins: Array[Vector3] = []
+# Fixed origin positions for the current public snapshot. Compute the
+# low-discrepancy mapping once, not in every precipitation draw update.
+var _slot_bases: Array[Vector3] = []
 var _rain: MultiMeshInstance3D
 var _snow: MultiMeshInstance3D
 var _surface: MeshInstance3D
@@ -23,15 +30,21 @@ var _night := false
 
 func configure(origins: Array[Vector3], surface: ArrayMesh,
         environment: Environment, sunlight: DirectionalLight3D,
-        background: Color, current: String, initial: Vector2, night: bool = false) -> void:
-    _origins = origins
+        background: Color, current: String, initial: Vector2, night: bool = false,
+        initial_motion:Vector2=Vector2.ZERO) -> void:
+    _release_visuals()
+    _origins = origins.duplicate()
+    _cache_slot_bases()
     _env = environment
     _sun = sunlight
     _background = background.lerp(Color("#142535"),0.78) if night else background
     _night = night
-    mode = current
-    rain = clampf(initial.x,0.0,1.0)
-    snow = clampf(initial.y,0.0,1.0)
+    mode = current if Weather.valid(current) else Weather.CLEAR
+    rain = clampf(initial.x,0.0,1.0) if is_finite(initial.x) else 0.0
+    snow = clampf(initial.y,0.0,1.0) if is_finite(initial.y) else 0.0
+    _phase=fposmod(initial_motion.x,MOTION_PERIOD) if is_finite(initial_motion.x) else 0.0
+    _elapsed=clampf(initial_motion.y,0.0,STEP) if is_finite(initial_motion.y) else 0.0
+    _particles_suppressed=false
     if not _origins.is_empty():
         _rain = _make_particles("Lluvia3D",Vector3(0.032,0.48,0.032),
             Color("#b9d6e8"))
@@ -50,6 +63,25 @@ func configure(origins: Array[Vector3], surface: ArrayMesh,
         add_child(_surface)
     advance(0.0,false)
 
+# Reconfiguration must not retain old precipitation or surface nodes.
+# Free only nodes created by this effect; environment and sun are borrowed.
+func _release_visuals() -> void:
+    for node in [_rain,_snow,_surface]:
+        if is_instance_valid(node):
+            node.free()
+    _rain = null
+    _snow = null
+    _surface = null
+    _surface_mat = null
+    _slot_bases.clear()
+
+func _cache_slot_bases() -> void:
+    var count: int = mini(MAX_PARTICLES,_origins.size()*2)
+    _slot_bases.resize(count)
+    for i in range(count):
+        var index: int = mini(_origins.size()-1,int(_origin_fraction(i)*float(_origins.size())))
+        _slot_bases[i] = _origins[index]
+
 func _make_particles(label: String, dimensions: Vector3, tint: Color) -> MultiMeshInstance3D:
     var box := BoxMesh.new()
     box.size = dimensions
@@ -60,7 +92,7 @@ func _make_particles(label: String, dimensions: Vector3, tint: Color) -> MultiMe
     var mm := MultiMesh.new()
     mm.transform_format = MultiMesh.TRANSFORM_3D
     mm.mesh = box
-    mm.instance_count = mini(MAX_PARTICLES,_origins.size()*2)
+    mm.instance_count = _slot_bases.size()
     mm.visible_instance_count = 0
     var draw := MultiMeshInstance3D.new()
     draw.name = label
@@ -72,8 +104,26 @@ func _make_particles(label: String, dimensions: Vector3, tint: Color) -> MultiMe
 func weights() -> Vector2:
     return Vector2(rain,snow)
 
+func motion_state()->Vector2:
+    return Vector2(_phase,_elapsed)
+
+# A fixed low-discrepancy sequence covers the entire public origin list
+# even during a partial fade. An existing slot never jumps to another cell
+# just because fewer slots are visible.
+static func _origin_fraction(index:int)->float:
+    var value:int=index+1
+    var result:float=0.0
+    var bit:float=0.5
+    while value>0:
+        if value&1:result+=bit
+        bit*=0.5
+        value=value>>1
+    return result
+
 func advance(delta: float, battery: bool) -> void:
-    var amount: float = maxf(delta,0.0)/FADE_SECONDS
+    if not is_finite(delta) or delta<0.0:
+        return
+    var amount: float = delta/FADE_SECONDS
     rain = move_toward(rain,1.0 if mode==Weather.RAIN else 0.0,amount)
     snow = move_toward(snow,1.0 if mode==Weather.SNOW else 0.0,amount)
     if _env != null:
@@ -97,12 +147,17 @@ func advance(delta: float, battery: bool) -> void:
     if battery:
         _rain.multimesh.visible_instance_count = 0
         _snow.multimesh.visible_instance_count = 0
+        _particles_suppressed=true
         return
+    # A zero-delta redraw (configure, unmute battery mode, rebuild) does
+    # not consume the saved sub-step. Resume is immediate even below STEP.
     _elapsed += delta
-    if _elapsed<STEP and delta>0.0:
+    if delta>0.0 and _elapsed<STEP and not _particles_suppressed:
         return
-    _phase = fposmod(_phase+_elapsed,60.0)
-    _elapsed = 0.0
+    if _elapsed>=STEP and delta>0.0:
+        _phase = fposmod(_phase+_elapsed,MOTION_PERIOD)
+        _elapsed = 0.0
+    _particles_suppressed=false
     _animate(_rain,rain,4.8,true)
     _animate(_snow,snow,0.85,false)
 
@@ -110,14 +165,10 @@ func _animate(draw: MultiMeshInstance3D, weight: float, speed: float, is_rain: b
     var mm: MultiMesh = draw.multimesh
     var count: int = int(round(float(mm.instance_count)*weight))
     mm.visible_instance_count = count
-    if _origins.is_empty():
-        return
     for i in range(count):
-        # Spread across the entire visible map; no accidental stride/gcd bias.
-        var index: int = mini(_origins.size()-1,int(float(i)*float(_origins.size())/float(maxi(count,1))))
-        var base: Vector3 = _origins[index]
+        var base: Vector3 = _slot_bases[i]
         var height: float = 0.28+fposmod(float(i)*1.137-_phase*speed,4.7)
         var x: float = 0.65*sin(float(i)*2.17+height*(0.10 if is_rain else 0.60))
         var z: float = 0.65*cos(float(i)*1.91+height*0.24)
-        var rotation := Basis(Vector3.FORWARD,-0.16 if is_rain else _phase*0.3)
+        var rotation := Basis(Vector3.FORWARD,-0.16 if is_rain else _phase*TAU*4.0/MOTION_PERIOD)
         mm.set_instance_transform(i,Transform3D(rotation,base+Vector3(x,height,z)))
