@@ -12,8 +12,8 @@ class_name TarvokaFogMovement
 #      hidden information produce identical previews.
 #   2. resolve(): the authoritative result, computed once with the real
 #      board through MoveActions (same costs, fuel, domains and collisions
-#      as without fog). With no hidden contact the outcome is identical to
-#      the same order with fog disabled.
+#      as without fog). A route through fog resolves along its public
+#      plan, not a detour based on hidden information.
 #
 # When the real board cannot honour a publicly legal order (hidden occupant
 # on the route or destination, unexplored terrain more expensive than the
@@ -176,15 +176,27 @@ static func resolve(state: Dictionary, unit_id: String, destination: Vector2i, v
     if not public_field.has(destination):
         # Publicly illegal: rejecting reveals nothing the player lacks.
         return rejected
-    var real: Dictionary = MoveActions.move(units, unit_id, destination, faction, state["terrain"], weather)
-    if real.get("valid", false):
-        return real
-    # Failed orders advance along the actual public route, not a second
-    # pathfinder whose cheaper detour might change the revealed route.
-    var planned := route(parents,mover["pos"],destination)
+    var origin: Vector2i = mover["pos"]
+    var planned := route(parents,origin,destination)
+    var uncertain: bool = false
+    for cell in planned:
+        if cell!=origin and not visible.has(cell):
+            uncertain = true
+            break
+    # A route entirely in sight already reflects real terrain and costs.
+    # Unknown routes instead spend the movement of the chosen route, not
+    # a second pathfinder's detour using undisclosed terrain. Also handle
+    # a charted coastal approach, which cannot land on its final sea tile.
+    if not uncertain:
+        var real: Dictionary = MoveActions.move(units,unit_id,destination,faction,state["terrain"],weather)
+        if real.get("valid",false):
+            return real
     var outcome: Dictionary = {}
     if CONTACT_POLICY == POLICY_HALT and planned.size()>1:
         outcome = MoveActions.move(units,unit_id,destination,faction,state["terrain"],weather,planned)
+    if outcome.get("valid",false) and not outcome.get("interrupted",false):
+        outcome.erase("interrupted")
+        return outcome
     if not outcome.get("valid",false):
         outcome = _hold(units,unit_id)
         if outcome.is_empty():
