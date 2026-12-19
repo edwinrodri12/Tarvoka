@@ -11,6 +11,7 @@ const Identity=preload("res://scripts/ui/FactionIdentity.gd")
 const CELL_MODEL_SCALE := 0.125
 const ART_VERSION := 4
 const TemplateCache=preload("res://scripts/ui/UnitModelTemplateCache.gd")
+const Batcher=preload("res://scripts/ui/StaticMeshBatcher.gd")
 
 static func tier_for_site(state: Dictionary,site: Dictionary) -> int:
     # Explicit visual tiers always win, with no connection to income.
@@ -63,7 +64,7 @@ static func build_site(state: Dictionary,site: Dictionary,
     var faction: int=faction_for_public_owner(state,public_owner)
     # R1: pure factory of (tier, faction, damage, lod); shared-template instance.
     var city: Node3D=TemplateCache.cached("site_city|%d|%d|%d|%d" % [tier,faction,damage,lod],
-        func() -> Node3D: return build(tier,faction,damage,lod))
+        func() -> Node3D: return _batched(build(tier,faction,damage,lod)))
     if city!=null:
         city.set_meta("site_kind","city")
         city.set_meta("public_owner",public_owner)
@@ -93,6 +94,9 @@ static func set_runtime_detail(city: Node3D,lod: int) -> bool:
     var replacement: Node3D=LOD.build_tactical(level,faction,damage,lod)
     if replacement==null:
         return false
+    # Art count of the approved sculpt, before merging same-material meshes.
+    var art_meshes: int=LOD.drawable_count(replacement)
+    Batcher.batch(replacement)
     var old_children: Array[Node]=[]
     for child in city.get_children():
         old_children.append(child)
@@ -108,9 +112,18 @@ static func set_runtime_detail(city: Node3D,lod: int) -> bool:
     city.set_meta("city_lod",lod)
     city.set_meta("city_drawable_count",LOD.drawable_count(city))
     city.set_meta("city_mesh_count",LOD.drawable_count(city))
-    city.set_meta("actual_3d_meshes",LOD.drawable_count(city))
+    city.set_meta("actual_3d_meshes",art_meshes)
+    city.set_meta("static_mesh_batches",int(replacement.get_meta("static_mesh_batches",0)))
     city.set_meta("removed_render_meshes",int(
         replacement.get_meta("removed_render_meshes",0)))
     city.set_meta("tactical_compact",lod>0)
     replacement.free()
     return true
+
+# R1 (#1857): live battle sites merge their static same-material meshes
+# (draw calls). build() itself stays the approved per-piece sculpt used by
+# the Art Studio; art metadata such as actual_3d_meshes keeps its value.
+static func _batched(model: Node3D) -> Node3D:
+    if model!=null:
+        Batcher.batch(model)
+    return model

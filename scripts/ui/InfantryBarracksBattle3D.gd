@@ -22,6 +22,7 @@ const ART_VERSION=11
 const CELL_MODEL_SCALE=0.113
 const NEUTRAL_FACTION_ART=7
 const TemplateCache=preload("res://scripts/ui/UnitModelTemplateCache.gd")
+const Batcher=preload("res://scripts/ui/StaticMeshBatcher.gd")
 
 # A visual tier is not an extra type of production facility and cannot
 # confer upgrades or bonuses. The game may explicitly set a visual tier
@@ -78,10 +79,18 @@ static func build_site(state: Dictionary,site: Dictionary,
     var color_index: int=color_index_for_owner(state,public_owner)
     # R1: pure factory of (level, colour, damage); shared-template instance.
     var model: Node3D=TemplateCache.cached("site_barracks|%d|%d|%d" % [level,color_index,damage],
-        func() -> Node3D: return build(level,color_index,damage))
+        func() -> Node3D: return _batched(build(level,color_index,damage)))
     if model!=null:
         model.set_meta("site_kind","factory")
         model.set_meta("public_owner",public_owner)
         model.set_meta("visual_tier",level)
         model.set_meta("visual_damage",damage)
+    return model
+
+# R1 (#1857): live battle sites merge their static same-material meshes
+# (draw calls). build() itself stays the approved per-piece sculpt used by
+# the Art Studio; art metadata such as actual_3d_meshes keeps its value.
+static func _batched(model: Node3D) -> Node3D:
+    if model!=null:
+        Batcher.batch(model)
     return model

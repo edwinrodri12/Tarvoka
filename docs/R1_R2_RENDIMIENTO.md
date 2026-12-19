@@ -238,3 +238,51 @@ Por rol, cada instancia pasa de 30,9 ms a 3,3 ms en guerra electrónica, de 5,7 
   - el turno avanza con el tablero oculto;
   - el tablero se restaura al cerrar, al abrir el centro de mando y al salir la vista del árbol.
 - **Lo que queda a 10x8.** Las unas 2.300 llamadas restantes son la propia escena 3D. Cada objeto cuenta dos veces (pasada de color y de sombra). Los mayores consumidores son las instalaciones urbanas (219 mallas sueltas cada una) y algunas unidades (226 piezas). El siguiente paso es fusionar las mallas estáticas de las instalaciones por material dentro de su plantilla.
+
+## Fusión de mallas estáticas de los edificios · 19-dic
+
+**Cambio**
+- `scripts/ui/StaticMeshBatcher.gd` reúne, dentro de un mismo modelo de instalación, todas las mallas estáticas que se dibujan con un material idéntico en contenido. El resultado es un `MeshInstance3D` por grupo, con los vértices ya transformados al espacio local del modelo.
+- Solo fusiona mallas que nada puede direccionar por separado: sin script, sin metadatos, sin hijos, visibles, con material opaco, sin superposición, sin rango de visibilidad y sin transformación reflejada.
+- Los contenedores, con sus nombres y metadatos, se conservan. Las pruebas y el código que buscan una etapa por nombre la siguen encontrando.
+- Hay una instancia por material, y no una sola por edificio, para que el número de instancias siga reflejando el nivel de detalle (lo exige `test_civilian_city_battle_v5`).
+
+**Dónde se aplica:** solo en la batalla en vivo.
+- `CivilianCityBattle3D.build_site` y `InfantryBarracksBattle3D.build_site`, dentro de su plantilla en caché.
+- El cambio de detalle de la ciudad en tiempo de ejecución (`set_runtime_detail`).
+- `build()`, la escultura aprobada que usa el Estudio, no cambia.
+- `actual_3d_meshes` sigue siendo el número de piezas de arte. Se añade `static_mesh_batches`.
+- El cuartel general ya estaba consolidado (`MallaConsolidadaMapaV5`).
+
+**Resultado por modelo (superficies dibujadas)**
+
+| Modelo | Antes | Después |
+|---|---|---|
+| Cuartel N1 | 178 | 66 |
+| Cuartel N2 | 450 | 82 |
+| Cuartel N3 | 815 | 90 |
+| Ciudad T1 LOD0 | 179 | 32 |
+| Ciudad T3 LOD0 | 384 | 38 |
+| Ciudad T3 LOD2 | 45 | 16 |
+| Ruinas (D4) | 14 | 4 |
+
+Cada superficie ahorrada evita una llamada de dibujo en la pasada de color y otra en la de sombras.
+
+**Equivalencia visual.** `tests/test_r1_static_mesh_batching.gd` (124 comprobaciones, OpenGL) renderiza cada caso original y fusionado con la misma cámara, luz y sombra. Para los 9 casos de cuartel y los 8 de ciudad:
+- el edificio ocupa entre el 12 % y el 25 % del encuadre;
+- difieren como máximo el 0,0017 % de los píxeles (redondeo de coma flotante);
+- se conservan los contenedores y sus metadatos, los metadatos de la raíz y la caja envolvente;
+- en la batalla en vivo, las instalaciones llegan fusionadas, y el cambio a LOD0 de la ciudad mantiene la fusión.
+
+**Batalla real** (OpenGL, Iris Xe, apertura por defecto):
+
+| Mapa | Antes | Después | Acumulado del día |
+|---|---|---|---|
+| 10x8 | 2.365 llamadas | 1.405 (−41 %) | desde 2.733 (−49 %) |
+| 40x30 | 1.490 llamadas | 1.266 | desde 5.157 (−75 %) |
+
+**Resto de instalaciones (medido).** La base aérea, la base naval y el centro de drones ya son una sola malla. Tienen 4 o 5 superficies, cada una con un material distinto, en los perfiles cercano y lejano: el fusionador no encuentra nada que unir. Las fábricas y los depósitos tienen 6 piezas.
+
+**Barrido.** Las 15 suites de instalaciones y de batalla 3D pasan con OpenGL y sin errores (ciudad V4/V5/V7, cuartel V11, cuartel general V24, caché de instalaciones, cuatro biomas, ocultación del tablero, HUD inmersivo, partida local por turnos, secuencia de la IA A08, clima V21).
+
+**Siguiente paso: las unidades.** En la batalla 10x8 el tanque tiene 226 piezas, el antiaéreo móvil 78, el explorador 47 y la infantería de línea 42. El código de animación busca piezas por nombre: torreta, cañón, chasis, `RuedaG09V7_*`, `G09V14*`, antenas, arma secundaria y efectos. Por eso hay que fusionar solo dentro de cada parte rígida y conservar las piezas direccionadas.
