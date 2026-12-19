@@ -26,7 +26,11 @@ func _run() -> void:
     var dialog: ConfirmationDialog = main.new_game_dialog
     board.size = Vector2(800,640)
 
-    assert(roster.item_count == 3 and scenarios.item_count == 5)
+    # The opt-in Conquest entry must not displace legacy roster IDs.
+    assert(roster.item_count == 4 and scenarios.item_count == 5)
+    for index in range(3):
+        assert(roster.get_item_id(index) == index)
+    assert(roster.get_item_id(3) == 3 and roster.get_item_text(3).contains("Conquista"))
     assert(scenarios.get_item_id(4) == Scenarios.RANDOM_SCENARIO_ID)
     assert(roster.get_selected_id() == 0)
     var previous: Dictionary = board.state.duplicate(true)
