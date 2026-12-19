@@ -152,7 +152,7 @@ static func _installation(state: Dictionary, site: Dictionary, position: Vector2
     if type == "city":
         # Production uses the public marker; legacy reference tests may still
         # supply a valid original site, whose income is the same base value.
-        var income: int = int(site.get("income",Economy.MODERN_CITY_INCOME if bool(state.get("economy",{}).get("modern",false)) else Economy.CITY_INCOME))
+        var income: int = int(site.get("income",Economy.city_income(state.get("economy",{}))))
         if phase == "active":
             body += "\nIngreso: +%d creditos por turno de su propietario" % income
             body += "\nCaptura: infanteria al finalizar el turno"
