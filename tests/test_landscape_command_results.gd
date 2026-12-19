@@ -264,14 +264,17 @@ func _check_sound_settings(settings: Control, board: Control, baseline: Dictiona
     assert(DirAccess.make_dir_absolute(blocked)==OK)
     var failed_value: int=55 if next_fx!=55 else 60
     fx.value=failed_value
-    assert(SfxMixer.level("effects")==failed_value)
+    # Settings promise an atomic rollback on failure: the audible level,
+    # control and persisted bytes must all agree until retry succeeds.
+    assert(SfxMixer.level("effects")==next_fx and is_equal_approx(fx.value,float(next_fx)))
     assert(settings.sound_save_notice.is_visible_in_tree())
     assert(FileAccess.get_file_as_bytes(path)==persisted)
     assert(board.state==baseline)
     assert(DirAccess.remove_absolute(blocked)==OK)
-    fx.value=next_fx
+    fx.value=failed_value
     assert(not settings.sound_save_notice.visible)
-    assert(SfxMixer.load_config()["effects"]==next_fx)
+    assert(SfxMixer.load_config()["effects"]==failed_value)
+    assert(SfxMixer.level("effects")==failed_value)
     settings.reflow_for_size(Vector2(1600,900))
     assert(settings.category_buttons[1].text=="RENDIMIENTO")
     assert(SfxMixer.set_level("effects",effects))

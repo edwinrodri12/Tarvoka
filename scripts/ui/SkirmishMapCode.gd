@@ -15,10 +15,10 @@ static func encode(scenario: int, size_id: int, biome_id: int, map_seed: int) ->
         return ""
     var grid: Vector2i = Preview.SIZES[size_id]
     var tiles: Array
-    if scenario == Scenarios.RANDOM_SCENARIO_ID:
+    if Scenarios.uses_seed(scenario):
         if not Scenarios.valid_seed(map_seed):
             return ""
-        tiles = Scenarios.seeded_terrain(map_seed,grid)
+        tiles = Scenarios.selected_terrain(scenario,grid,map_seed,Biome.from_index(biome_id))
     elif scenario >= 0 and scenario < Scenarios.LABELS.size():
         # Ignore a previous random seed left in the disabled SpinBox.
         map_seed = 0
@@ -49,6 +49,6 @@ static func decode(raw: String) -> Dictionary:
     if code != encode(scenario,size_id,biome_id,map_seed):
         return {}
     var result := {"scenario":scenario,"size":size_id,"biome":biome_id}
-    if scenario == Scenarios.RANDOM_SCENARIO_ID:
+    if Scenarios.uses_seed(scenario):
         result["seed"] = map_seed
     return result

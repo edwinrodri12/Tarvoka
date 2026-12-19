@@ -36,8 +36,10 @@ func _run() -> void:
     var board = main.get("board")
     var picker: OptionButton = main.get("scenario_picker")
     var dialog: ConfirmationDialog = main.get("new_game_dialog")
-    assert(picker.item_count == 5)
-    assert(picker.get_item_id(4) == Scenarios.RANDOM_SCENARIO_ID)
+    var expected_scenarios := [0,1,2,3,Scenarios.RANDOM_SCENARIO_ID,Scenarios.GEOGRAPHIC_SCENARIO_ID]
+    assert(picker.item_count == expected_scenarios.size())
+    for index in range(expected_scenarios.size()):
+        assert(picker.get_item_id(index) == expected_scenarios[index])
     assert(board.current_scenario_id == 0)
     picker.select(2)
     var before: Dictionary = board.state.duplicate(true)
