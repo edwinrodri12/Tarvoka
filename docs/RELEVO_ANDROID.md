@@ -252,7 +252,8 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
      - El tablero 2D ya no se dibuja bajo la vista 3D: a 40x30 las llamadas de dibujo bajan de 5.157 a 1.490.
      - `test_sfx_live_battle` falla en 4 comprobaciones de pisadas (desierto, carretera, montaña e invierno), igual en la base `d70727d`: es un fallo que ya existía.
      - Hecho: `StaticMeshBatcher.gd` fusiona por material las mallas estáticas del cuartel y de la ciudad, incluido el LOD en tiempo de ejecución. La batalla 10x8 baja de 2.365 a 1.405 llamadas. `test_r1_static_mesh_batching` hace 124 comprobaciones píxel a píxel. La base aérea, la base naval y el centro de drones ya eran una sola malla, así que no hay nada que fusionar.
-     - Siguiente paso de dibujo: las unidades. El tanque tiene 226 piezas. Hay que fusionar solo dentro de las partes rígidas y conservar las piezas que la animación busca por nombre (torreta, cañón, chasis, `RuedaG09V7_*`, `G09V14*`, antenas, efectos).
+     - Hecho: la fusión del tanque. `UnitModelTemplateCache.battle_ready` conserva las 35 piezas móviles del rig. En batalla normal el tanque baja de 226 a 39 superficies, y la batalla 10x8 de 1.405 a 1.031 llamadas. `test_r1_unit_static_batching` hace 769 comprobaciones.
+     - Siguiente paso de dibujo: el antiaéreo móvil (78 piezas), el explorador (47) y la infantería de línea (42). Cada rol necesita su lista de piezas móviles en `dynamic_names`, verificada con `discover_dynamic`.
      - Siguientes pasos, en orden:
        1. Actualización incremental de la escena 3D al mover, sin reconstruirla entera. Hay que respetar los receptores de restos M02–A08.
        2. Tiempos de carga.

@@ -286,3 +286,45 @@ Cada superficie ahorrada evita una llamada de dibujo en la pasada de color y otr
 **Barrido.** Las 15 suites de instalaciones y de batalla 3D pasan con OpenGL y sin errores (ciudad V4/V5/V7, cuartel V11, cuartel general V24, caché de instalaciones, cuatro biomas, ocultación del tablero, HUD inmersivo, partida local por turnos, secuencia de la IA A08, clima V21).
 
 **Siguiente paso: las unidades.** En la batalla 10x8 el tanque tiene 226 piezas, el antiaéreo móvil 78, el explorador 47 y la infantería de línea 42. El código de animación busca piezas por nombre: torreta, cañón, chasis, `RuedaG09V7_*`, `G09V14*`, antenas, arma secundaria y efectos. Por eso hay que fusionar solo dentro de cada parte rígida y conservar las piezas direccionadas.
+
+## Fusión de mallas del tanque G09 · 19-dic
+
+**Cambio.** `UnitModelTemplateCache.battle_ready` fusiona por material las piezas estáticas del tanque antes de guardarlo en caché. Solo afecta a la batalla en vivo. El Estudio y el Arsenal construyen con `Models.build`, sin fusión.
+
+**Piezas móviles.** Se conservan como nodos propios y su contenido estático se fusiona dentro de ellas, así que siguen moviéndose juntas:
+- torreta, cañón y chasis;
+- las 14 ruedas y los 14 bujes;
+- los 4 efectos.
+
+Los nombres salen de las constantes del propio rig (`TankVisualRig3D`). La fusión no usa ninguna lista escrita a mano.
+
+**Por qué no se aplican las etapas de daño.** `TankDamage3D.apply_stage` solo se llama desde el Estudio y el Arsenal (comprobado con grep).
+
+**Cómo se verifican las piezas móviles.** `StaticMeshBatcher.discover_dynamic` pone una copia del modelo en 9 tipos de pose, 10 instantes y 2 orientaciones, y lista todo nodo cuya transformación, visibilidad, malla o material cambie. Las 16 variantes probadas (calidad 31/13/8/6, con y sin acabado, dos facciones) solo cambian esas 35 piezas. La prueba falla si aparece otra.
+
+**Coste de la fusión.** Bajó de 228 a 38 ms por plantilla (escritorio) gracias a dos cambios:
+- la clave de material es ahora el `Array` de valores, que se compara en C++ (antes se convertía cada propiedad a texto);
+- los arrays se concatenan una sola vez, para evitar las copias de `Packed*Array`.
+
+Las tangentes solo se conservan si el material las lee: mapa de normales, de altura, anisotropía, detalle, capa transparente, retroiluminación o refracción.
+
+**Superficies por variante**
+
+| Variante | Antes | Después |
+|---|---|---|
+| Batalla, calidad normal (L6 sin acabado) | 226 | **39** |
+| L6 con acabado | 353 | 85 |
+| L31 con acabado | 435 | 226 |
+
+**Equivalencia visual.** `tests/test_r1_unit_static_batching.gd` (769 comprobaciones, OpenGL) renderiza el original y el fusionado en reposo, movimiento, disparo, impacto de bala, impacto explosivo y daño. La peor diferencia es del 0,0064 % de los píxeles.
+
+**Pruebas de caché.** Las pruebas `test_r1_unit_model_template_cache` y `test_r1_template_cache_roles` comparan ahora con `battle_ready(Models.build(...))`. Para los roles sin fusión, esa función devuelve el mismo modelo.
+
+**Batalla real** (OpenGL, Iris Xe):
+
+| Mapa | Antes | Después | Acumulado del día |
+|---|---|---|---|
+| 10x8 | 1.405 llamadas | 1.031 | desde 2.733 (−62 %) |
+| 40x30 | 1.266 llamadas | 892 | desde 5.157 (−83 %) |
+
+**Siguiente paso.** Aplicar lo mismo al antiaéreo móvil (78 piezas), al explorador (47) y a la infantería (42). Cada rol necesita su lista de piezas móviles, sacada de su rig y verificada con `discover_dynamic`.

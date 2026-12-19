@@ -61,7 +61,7 @@ func _check_equality() -> Array:
 		for spec in LEVELS:
 			for faction in [0, 5]:
 				var label := "%s/%d/%s/%d" % [role, faction, str(spec[0]), spec[1]]
-				var fresh: Node3D = Models.build(role, faction, spec[0], spec[1])
+				var fresh: Node3D = Cache.battle_ready(role, Models.build(role, faction, spec[0], spec[1]))
 				var expected := _signature(fresh, fresh)
 				var t0 := Time.get_ticks_usec()
 				var first: Node3D = Cache.build(role, faction, spec[0], spec[1])
@@ -226,7 +226,7 @@ func _check_battle(keys: Array) -> void:
 	# After the battle every template must still produce fresh-equal models.
 	for key in keys:
 		var label := "after battle %s/%d/%s/%d" % key
-		var fresh: Node3D = Models.build(key[0], key[1], key[2], key[3])
+		var fresh: Node3D = Cache.battle_ready(key[0], Models.build(key[0], key[1], key[2], key[3]))
 		var cached: Node3D = Cache.build(key[0], key[1], key[2], key[3])
 		var got_a: Array = _signature(cached, cached)
 		var want_a: Array = _signature(fresh, fresh)
@@ -242,7 +242,7 @@ func _check_battle(keys: Array) -> void:
 		var faction := int(parts[1])
 		var finish := parts[2] == "1"
 		var level := int(parts[3])
-		var fresh2: Node3D = Models.build(role, faction, finish, level)
+		var fresh2: Node3D = Cache.battle_ready(role, Models.build(role, faction, finish, level))
 		var cached2: Node3D = Cache.build(role, faction, finish, level)
 		var got: Array = _signature(cached2, cached2)
 		var want: Array = _signature(fresh2, fresh2)

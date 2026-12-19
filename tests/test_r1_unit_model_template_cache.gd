@@ -26,8 +26,8 @@ func _initialize() -> void:
 	for spec in specs:
 		for faction in [0,1]:
 			var label := "%s/%d/%s/%d" % [spec[0], faction, str(spec[1]), spec[2]]
-			var fresh_a: Node3D = Models.build(spec[0], faction, spec[1], spec[2])
-			var fresh_b: Node3D = Models.build(spec[0], faction, spec[1], spec[2])
+			var fresh_a: Node3D = Cache.battle_ready(spec[0], Models.build(spec[0], faction, spec[1], spec[2]))
+			var fresh_b: Node3D = Cache.battle_ready(spec[0], Models.build(spec[0], faction, spec[1], spec[2]))
 			var sig_a := _signature(fresh_a, fresh_a)
 			# Determinism: if builds varied per call, caching would remove
 			# visual variety between units. They must be value-identical.

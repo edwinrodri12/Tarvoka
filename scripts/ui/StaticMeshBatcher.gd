@@ -16,46 +16,68 @@ extends RefCounted
 # tests that look up a stage by name still find it.
 
 const BATCH_PREFIX := "LoteEstatico"
+# Pose samples used to find what a unit rig moves (see discover_dynamic).
+const POSE_KINDS: Array[String] = ["idle", "move", "attack", "attack_air", "hit",
+	"hit_bullet", "hit_explosion", "damaged", "resupply"]
+const POSE_PROGRESS: Array[float] = [0.0, 0.08, 0.2, 0.3, 0.4, 0.5, 0.6, 0.75, 0.9, 1.0]
 
-static func batch(root: Node3D) -> Dictionary:
+# `dynamic`: nodes (keys) that move, toggle or are swapped at runtime. They
+# are never merged into an ancestor; a dynamic container is a rigid part and
+# its own static contents are merged inside it, so they keep following it.
+static func batch(root: Node3D, dynamic: Dictionary = {}) -> Dictionary:
 	var stats := {"merged_meshes": 0, "batches": 0, "kept_meshes": 0}
 	if root == null:
 		return stats
+	_batch_part(root, dynamic, stats)
+	# Keys are only valid while these material instances are alive.
+	_material_keys.clear()
+	if int(stats["batches"]) > 0:
+		root.set_meta("static_mesh_batches", int(stats["batches"]))
+		root.set_meta("static_meshes_merged", int(stats["merged_meshes"]))
+	return stats
+
+static func _batch_part(root: Node3D, dynamic: Dictionary, stats: Dictionary) -> void:
 	var groups: Dictionary = {}
 	var order: Array = []
 	var merged: Array[Node] = []
-	_collect(root, root, Transform3D.IDENTITY, groups, order, merged, stats)
-	if merged.size() < 2:
-		stats["merged_meshes"] = 0
-		return stats
-	var index := 0
-	for key in order:
-		var group: Dictionary = groups[key]
-		var arrays: Array = group["arrays"]
-		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-		mesh.surface_set_material(0, group["material"])
-		var batch_node := MeshInstance3D.new()
-		batch_node.name = "%s_%02d" % [BATCH_PREFIX, index]
-		batch_node.mesh = mesh
-		batch_node.cast_shadow = group["cast_shadow"]
-		batch_node.layers = group["layers"]
-		root.add_child(batch_node)
-		index += 1
-	for node in merged:
-		node.get_parent().remove_child(node)
-		node.free()
-	stats["batches"] = index
-	root.set_meta("static_mesh_batches", index)
-	root.set_meta("static_meshes_merged", int(stats["merged_meshes"]))
-	return stats
+	var parts: Array[Node3D] = []
+	_collect(root, root, Transform3D.IDENTITY, groups, order, merged, stats, dynamic, parts)
+	if merged.size() >= 2:
+		var index := 0
+		for key in order:
+			var group: Dictionary = groups[key]
+			var mesh := ArrayMesh.new()
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _concat(group))
+			mesh.surface_set_material(0, group["material"])
+			var batch_node := MeshInstance3D.new()
+			batch_node.name = "%s_%02d" % [BATCH_PREFIX, index]
+			batch_node.mesh = mesh
+			batch_node.cast_shadow = group["cast_shadow"]
+			batch_node.layers = group["layers"]
+			root.add_child(batch_node)
+			index += 1
+		for node in merged:
+			node.get_parent().remove_child(node)
+			node.free()
+		stats["batches"] = int(stats["batches"]) + index
+	else:
+		stats["kept_meshes"] = int(stats["kept_meshes"]) + merged.size()
+	for part in parts:
+		_batch_part(part, dynamic, stats)
 
 static func _collect(root: Node3D, node: Node, parent_xf: Transform3D, groups: Dictionary,
-		order: Array, merged: Array[Node], stats: Dictionary) -> void:
+		order: Array, merged: Array[Node], stats: Dictionary,
+		dynamic: Dictionary = {}, parts: Array[Node3D] = []) -> void:
 	for child in node.get_children():
 		if not child is Node3D:
 			continue
 		var child3d: Node3D = child
+		if dynamic.has(child):
+			if child is MeshInstance3D:
+				stats["kept_meshes"] = int(stats["kept_meshes"]) + 1
+			if child.get_script() == null and child.get_child_count() > 0:
+				parts.append(child3d)
+			continue
 		if not child3d.visible:
 			continue
 		var xf: Transform3D = parent_xf * child3d.transform
@@ -72,8 +94,57 @@ static func _collect(root: Node3D, node: Node, parent_xf: Transform3D, groups: D
 			stats["kept_meshes"] = int(stats["kept_meshes"]) + 1
 		# Scripted subtrees may animate or address their own children.
 		if child.get_script() == null:
-			_collect(root, child, xf, groups, order, merged, stats)
+			_collect(root, child, xf, groups, order, merged, stats, dynamic, parts)
 
+# Runs `pose` (Callable(probe: Node3D, kind: String, progress: float,
+# heading: Vector2i)) over a throwaway copy for every sampled pose and
+# returns, as keys, the nodes of `model` whose transform, visibility, mesh,
+# material or presence ever differs from rest. `restore` (Callable(probe))
+# runs after each kind, like the battle does after an animation.
+static func discover_dynamic(model: Node3D, pose: Callable, restore: Callable) -> Dictionary:
+	var probe: Node3D = model.duplicate() as Node3D
+	var rest: Dictionary = _snapshot(probe)
+	var changed: Dictionary = {}
+	for heading in [Vector2i(0, -1), Vector2i(1, 0)]:
+		for kind in POSE_KINDS:
+			for progress in POSE_PROGRESS:
+				pose.call(probe, kind, progress, heading)
+				_diff(rest, _snapshot(probe), changed)
+			restore.call(probe)
+			_diff(rest, _snapshot(probe), changed)
+	probe.free()
+	var result: Dictionary = {}
+	for path in changed:
+		var node: Node = model.get_node_or_null(NodePath(path))
+		if node != null and node != model:
+			result[node] = true
+	return result
+
+static func _snapshot(root: Node) -> Dictionary:
+	var out: Dictionary = {}
+	var pending: Array[Node] = [root]
+	while not pending.is_empty():
+		var node: Node = pending.pop_back()
+		if node is Node3D:
+			var row: Array = [(node as Node3D).transform, (node as Node3D).visible]
+			if node is GeometryInstance3D:
+				var geo: GeometryInstance3D = node
+				row.append_array([geo.material_override, geo.material_overlay, geo.transparency, geo.cast_shadow])
+			if node is MeshInstance3D:
+				var mi: MeshInstance3D = node
+				row.append(mi.mesh)
+				if mi.mesh != null:
+					for s in range(mi.mesh.get_surface_count()):
+						row.append(mi.get_surface_override_material(s))
+			out[str(root.get_path_to(node))] = row
+		for child in node.get_children():
+			pending.append(child)
+	return out
+
+static func _diff(rest: Dictionary, now: Dictionary, changed: Dictionary) -> void:
+	for path in rest:
+		if not now.has(path) or now[path] != rest[path]:
+			changed[path] = true
 static func _mergeable(node: MeshInstance3D) -> bool:
 	if node.mesh == null or node.get_script() != null or node.get_child_count() > 0:
 		return false
@@ -100,6 +171,12 @@ static func _mergeable(node: MeshInstance3D) -> bool:
 			return false
 	return true
 
+static func _needs_tangents(material: Material) -> bool:
+	if not material is BaseMaterial3D:
+		return true
+	var base: BaseMaterial3D = material
+	return base.normal_enabled or base.heightmap_enabled or base.anisotropy_enabled or base.detail_enabled or base.clearcoat_enabled or base.backlight_enabled or base.refraction_enabled
+
 static func _material(node: MeshInstance3D, surface: int) -> Material:
 	if node.material_override != null:
 		return node.material_override
@@ -111,21 +188,30 @@ static func _material(node: MeshInstance3D, surface: int) -> Material:
 # Materials are grouped by CONTENT: approved stages create equal finishes as
 # separate resources. Resource-valued properties (textures) must be the very
 # same resource to match.
-static func _material_key(material: Material) -> String:
-	var row: Array = [material.get_class()]
-	for prop in material.get_property_list():
-		if not (int(prop["usage"]) & PROPERTY_USAGE_STORAGE):
-			continue
-		var name: String = str(prop["name"])
-		if name.begins_with("resource_") or name == "script":
-			continue
-		var value: Variant = material.get(name)
-		if value is Object:
-			row.append(name + "#" + str(value.get_instance_id() if value != null else 0))
-		else:
-			row.append(name + "=" + var_to_str(value))
-	return str(hash(row)) + ":" + str(row.size())
+static var _material_keys: Dictionary = {}
+static var _class_props: Dictionary = {}
 
+# Materials are grouped by CONTENT: approved art creates equal finishes as
+# separate resources. The key is the Array of stored property values; as a
+# Dictionary key an Array is hashed and compared by value (in C++). Object
+# values (textures) compare by identity: they must be the same resource.
+static func _material_key(material: Material) -> Array:
+	var id: int = material.get_instance_id()
+	if _material_keys.has(id):
+		return _material_keys[id]
+	var cls: String = material.get_class()
+	if not _class_props.has(cls):
+		var names := PackedStringArray()
+		for prop in material.get_property_list():
+			var name: String = str(prop["name"])
+			if (int(prop["usage"]) & PROPERTY_USAGE_STORAGE) and not name.begins_with("resource_") and name != "script":
+				names.append(name)
+		_class_props[cls] = names
+	var row: Array = [cls]
+	for name in _class_props[cls]:
+		row.append(material.get(name))
+	_material_keys[id] = row
+	return row
 static func _append(node: MeshInstance3D, xf: Transform3D, groups: Dictionary, order: Array) -> bool:
 	# All surfaces of one node must be appendable, or the node stays as is.
 	var pending: Array = []
@@ -145,65 +231,91 @@ static func _append(node: MeshInstance3D, xf: Transform3D, groups: Dictionary, o
 			if source[unsupported] != null:
 				return false
 		var material: Material = _material(node, s)
+		# Tangents are only read by normal/height/anisotropy/detail/clearcoat
+		# shading. Without them the shader never reads TANGENT: drop them
+		# (transforming them per vertex is the costly part of merging).
+		has_tangents = has_tangents and _needs_tangents(material)
 		var format: String = "%d%d%d%d" % [int(has_tangents), int(has_uv), int(has_uv2), int(has_color)]
-		var key: String = "%s|%d|%d|%s" % [_material_key(material), node.cast_shadow, node.layers, format]
+		var key: Array = [_material_key(material), node.cast_shadow, node.layers, format]
 		pending.append([key, material, source, has_tangents, has_uv, has_uv2, has_color])
-	var normal_basis: Basis = xf.basis.inverse().transposed()
+	var normal_xf := Transform3D(xf.basis.inverse().transposed(), Vector3.ZERO)
+	var tangent_xf := Transform3D(xf.basis, Vector3.ZERO)
 	for item in pending:
-		var key: String = item[0]
+		var key: Array = item[0]
 		if not groups.has(key):
-			var arrays: Array = []
-			arrays.resize(Mesh.ARRAY_MAX)
-			arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array()
-			arrays[Mesh.ARRAY_NORMAL] = PackedVector3Array()
-			arrays[Mesh.ARRAY_INDEX] = PackedInt32Array()
-			if item[3]:
-				arrays[Mesh.ARRAY_TANGENT] = PackedFloat32Array()
-			if item[4]:
-				arrays[Mesh.ARRAY_TEX_UV] = PackedVector2Array()
-			if item[5]:
-				arrays[Mesh.ARRAY_TEX_UV2] = PackedVector2Array()
-			if item[6]:
-				arrays[Mesh.ARRAY_COLOR] = PackedColorArray()
-			groups[key] = {"arrays": arrays, "material": item[1], "cast_shadow": node.cast_shadow, "layers": node.layers}
+			groups[key] = {"chunks": [], "flags": [item[3], item[4], item[5], item[6]],
+				"material": item[1], "cast_shadow": node.cast_shadow, "layers": node.layers}
 			order.append(key)
-		var target: Array = groups[key]["arrays"]
 		var source: Array = item[2]
-		var base_index: int = (target[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
-		var vertices: PackedVector3Array = target[Mesh.ARRAY_VERTEX]
-		var normals: PackedVector3Array = target[Mesh.ARRAY_NORMAL]
-		for v in source[Mesh.ARRAY_VERTEX]:
-			vertices.append(xf * v)
-		for n in source[Mesh.ARRAY_NORMAL]:
-			normals.append((normal_basis * n).normalized())
-		target[Mesh.ARRAY_VERTEX] = vertices
-		target[Mesh.ARRAY_NORMAL] = normals
+		# Bulk transforms run in C++. Normal and tangent length does not
+		# matter: Godot stores them octahedral-encoded (scale invariant).
+		var chunk: Array = [xf * (source[Mesh.ARRAY_VERTEX] as PackedVector3Array),
+			normal_xf * (source[Mesh.ARRAY_NORMAL] as PackedVector3Array), null,
+			source[Mesh.ARRAY_TEX_UV], source[Mesh.ARRAY_TEX_UV2], source[Mesh.ARRAY_COLOR],
+			source[Mesh.ARRAY_INDEX]]
 		if item[3]:
-			var tangents: PackedFloat32Array = target[Mesh.ARRAY_TANGENT]
 			var src_t: PackedFloat32Array = source[Mesh.ARRAY_TANGENT]
+			var out_t := PackedFloat32Array()
+			out_t.resize(src_t.size())
 			for i in range(0, src_t.size(), 4):
-				var t: Vector3 = (xf.basis * Vector3(src_t[i], src_t[i + 1], src_t[i + 2])).normalized()
-				tangents.append_array([t.x, t.y, t.z, src_t[i + 3]])
-			target[Mesh.ARRAY_TANGENT] = tangents
-		if item[4]:
-			var uv: PackedVector2Array = target[Mesh.ARRAY_TEX_UV]
-			uv.append_array(source[Mesh.ARRAY_TEX_UV])
-			target[Mesh.ARRAY_TEX_UV] = uv
-		if item[5]:
-			var uv2: PackedVector2Array = target[Mesh.ARRAY_TEX_UV2]
-			uv2.append_array(source[Mesh.ARRAY_TEX_UV2])
-			target[Mesh.ARRAY_TEX_UV2] = uv2
-		if item[6]:
-			var colors: PackedColorArray = target[Mesh.ARRAY_COLOR]
-			colors.append_array(source[Mesh.ARRAY_COLOR])
-			target[Mesh.ARRAY_COLOR] = colors
-		var indices: PackedInt32Array = target[Mesh.ARRAY_INDEX]
-		var src_i: Variant = source[Mesh.ARRAY_INDEX]
+				var tv: Vector3 = tangent_xf * Vector3(src_t[i], src_t[i + 1], src_t[i + 2])
+				out_t[i] = tv.x
+				out_t[i + 1] = tv.y
+				out_t[i + 2] = tv.z
+				out_t[i + 3] = src_t[i + 3]
+			chunk[2] = out_t
+		(groups[key]["chunks"] as Array).append(chunk)
+	return true
+
+# One concatenation per merged surface (Packed arrays are copy-on-write:
+# growing them inside a Dictionary would copy them on every piece).
+static func _concat(group: Dictionary) -> Array:
+	var flags: Array = group["flags"]
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var tangents := PackedFloat32Array()
+	var uv := PackedVector2Array()
+	var uv2 := PackedVector2Array()
+	var colors := PackedColorArray()
+	var index_total := 0
+	for chunk in group["chunks"]:
+		var src_i: Variant = chunk[6]
+		index_total += (src_i as PackedInt32Array).size() if src_i is PackedInt32Array and not (src_i as PackedInt32Array).is_empty() else (chunk[0] as PackedVector3Array).size()
+	var indices := PackedInt32Array()
+	indices.resize(index_total)
+	var cursor := 0
+	for chunk in group["chunks"]:
+		var base: int = vertices.size()
+		vertices.append_array(chunk[0])
+		normals.append_array(chunk[1])
+		if flags[0]:
+			tangents.append_array(chunk[2])
+		if flags[1]:
+			uv.append_array(chunk[3])
+		if flags[2]:
+			uv2.append_array(chunk[4])
+		if flags[3]:
+			colors.append_array(chunk[5])
+		var src_i: Variant = chunk[6]
 		if src_i is PackedInt32Array and not (src_i as PackedInt32Array).is_empty():
 			for i in src_i:
-				indices.append(base_index + i)
+				indices[cursor] = base + i
+				cursor += 1
 		else:
-			for i in range((source[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()):
-				indices.append(base_index + i)
-		target[Mesh.ARRAY_INDEX] = indices
-	return true
+			for i in range((chunk[0] as PackedVector3Array).size()):
+				indices[cursor] = base + i
+				cursor += 1
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_INDEX] = indices
+	if flags[0]:
+		arrays[Mesh.ARRAY_TANGENT] = tangents
+	if flags[1]:
+		arrays[Mesh.ARRAY_TEX_UV] = uv
+	if flags[2]:
+		arrays[Mesh.ARRAY_TEX_UV2] = uv2
+	if flags[3]:
+		arrays[Mesh.ARRAY_COLOR] = colors
+	return arrays

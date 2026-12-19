@@ -18,6 +18,8 @@ extends RefCounted
 # built directly. Resources kept in metadata (before/after review meshes and
 # materials) are shared exactly like the meshes themselves.
 const Models = preload("res://scripts/ui/UnitModels3D.gd")
+const Batcher = preload("res://scripts/ui/StaticMeshBatcher.gd")
+const TankRig = preload("res://scripts/ui/TankVisualRig3D.gd")
 
 # Only roles whose clone was verified identical to a fresh build and whose
 # runtime code does not mutate shared resources. Extend with evidence only.
@@ -55,8 +57,44 @@ static func build(role: String, faction: int = -1, finish: bool = true, level: i
 	if not supports(role):
 		return Models.build(role, faction, finish, level)
 	return cached(key_for(role, faction, finish, level),
-		func() -> Node3D: return Models.build(role, faction, finish, level))
+		func() -> Node3D: return battle_ready(role, Models.build(role, faction, finish, level)))
 
+# R1 (#1857) draw calls: in roles listed here, static pieces that render with
+# the same material are merged (StaticMeshBatcher). The nodes the role's
+# battle rig moves, toggles or swaps stay separate nodes; a moving part's own
+# static contents merge inside it, so they keep following it.
+# The names come from the rig code itself. tests/test_r1_unit_static_batching
+# poses every variant through every sampled kind (StaticMeshBatcher
+# .discover_dynamic) and fails if anything outside this list changes.
+# Damage stages of these roles are applied only in the Studio and Arsenal,
+# which build directly with Models.build and never use this cache.
+const BATCHED_ROLES: Array[String] = ["tank"]
+
+static func dynamic_names(role: String) -> Dictionary:
+	var names: Dictionary = {}
+	if role == "tank":
+		for name in [TankRig.TURRET_NAME, TankRig.CANNON_NAME, TankRig.HULL_NAME,
+				"EfectoFogonazoCanon", "EfectoHumoCanon", "EfectoPolvoOrugas", "EfectoImpactoBlindaje"]:
+			names[name] = true
+		for side in [-1, 1]:
+			for index in range(7):
+				for prefix in ["RuedaG09V7", "BujeG09V7"]:
+					names["%s_%s_%02d" % [prefix, side, index]] = true
+	return names
+
+static func battle_ready(role: String, model: Node3D) -> Node3D:
+	if model == null or not role in BATCHED_ROLES:
+		return model
+	var names: Dictionary = dynamic_names(role)
+	var dynamic: Dictionary = {}
+	var pending: Array[Node] = [model]
+	while not pending.is_empty():
+		var node: Node = pending.pop_back()
+		if node != model and names.has(str(node.name)):
+			dynamic[node] = true
+		pending.append_array(node.get_children())
+	Batcher.batch(model, dynamic)
+	return model
 # Generic entry for any other pure visual factory (approved site models).
 # The caller guarantees `builder` depends only on what `key` encodes and
 # that runtime code never edits the model's shared meshes or materials.
