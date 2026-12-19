@@ -8,8 +8,17 @@ const SafeMenuExtent = preload("res://scripts/ui/MenuSafeLayout.gd")
 # Sound sliders own a separate versioned audio config, never a battle rule or save.
 signal close_requested
 signal setting_requested(key: String)
+# A graphics option changed (saved by GraphicsPreferences itself).
+signal graphics_changed(key: String)
 
 const Practice = preload("res://scripts/ui/OrderPractice.gd")
+const GraphicsPrefs = preload("res://scripts/ui/GraphicsPreferences.gd")
+const GRAPHICS_LABELS := {"shadows":["SOMBRAS","ACTIVADAS","DESACTIVADAS"],
+    "native_resolution":["RESOLUCIÓN 3D","NATIVA","EQUILIBRADA"],
+    "antialiasing":["SUAVIZADO DE BORDES","ACTIVADO","DESACTIVADO"],
+    "weather_effects":["LLUVIA Y NIEVE ANIMADAS","ACTIVADAS","DESACTIVADAS"]}
+var graphics_buttons: Dictionary = {}
+var _graphics_saved := true
 var practice: Practice
 
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
@@ -138,6 +147,19 @@ func _ready() -> void:
         primary.add_child(button)
         setting_buttons[key] = button
 
+    # Individual graphics options, shown under the RENDIMIENTO preset.
+    for key in GraphicsPrefs.FIELDS:
+        var option := Button.new()
+        option.name = "Grafico_%s" % key
+        option.custom_minimum_size.y = 54
+        option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        option.alignment = HORIZONTAL_ALIGNMENT_LEFT
+        option.pressed.connect(_press_graphics.bind(key))
+        Chrome.emphasize(option,"secondary")
+        primary.add_child(option)
+        graphics_buttons[key] = option
+    primary.move_child(setting_buttons["ai_detailed"],primary.get_child_count()-1)
+
     display_save_notice = _label(primary,"No se pudieron guardar los ajustes. Solo se aplicarán durante esta sesión.",15,Chrome.GOLD)
     display_save_notice.hide()
     sound_panel=VBoxContainer.new()
@@ -255,6 +277,13 @@ func _press_setting(key: String) -> void:
     setting_requested.emit(key)
     # Host Main.gd applies the real persisted preference and calls sync_from.
 
+func _press_graphics(key: String) -> void:
+    if not key in GraphicsPrefs.FIELDS:
+        return
+    _graphics_saved = GraphicsPrefs.set_enabled(key,not GraphicsPrefs.enabled(key))
+    graphics_changed.emit(key)
+    _refresh()
+
 func _sync_practice() -> void:
     if not is_instance_valid(practice):
         return
@@ -299,6 +328,10 @@ func _refresh() -> void:
     setting_buttons["minimap_enabled"].visible = display
     setting_buttons["battery_saver"].visible = power
     setting_buttons["ai_detailed"].visible = power
+    for key in graphics_buttons:
+        graphics_buttons[key].visible = power
+        var names: Array = GRAPHICS_LABELS[key]
+        graphics_buttons[key].text = "%s   ·   %s" % [names[0],names[1] if GraphicsPrefs.enabled(key) else names[2]]
     var combined: bool=is_instance_valid(audio_panel)
     sound_panel.visible=category_index==4 and not combined
     if combined:
@@ -306,7 +339,7 @@ func _refresh() -> void:
         if category_index==4:
             section_heading.text="MEZCLA DE AUDIO"
             section_caption.text="General, música, efectos y ambiente."
-    display_save_notice.visible = (display or power) and not _display_saved
+    display_save_notice.visible = (display or power) and not (_display_saved and (_graphics_saved or not power))
     section_caption.visible = not compact_landscape or category_index == 3
     if display_save_notice.visible or (sound_panel.visible and sound_save_notice.visible):
         footer_note.text = "NO SE PUDIERON GUARDAR LOS CAMBIOS"
@@ -345,6 +378,8 @@ func _refresh() -> void:
             + "RENDIMIENTO: reduce resolución, detalle distante y ambiente sin sustituir unidades por fichas. Las órdenes conservan sus efectos.\n\n"
             + "Perfil actual: %s.") % (
             "RENDIMIENTO" if bool(_current["battery_saver"]) else "CALIDAD ALTA")
+        detail_copy.text += ("\n\nOpciones individuales:\n· Sombras: el efecto más costoso en Android.\n· Resolución 3D equilibrada: menos píxeles que la nativa.\n· Suavizado de bordes y lluvia/nieve animadas."
+            + ("\nEl perfil RENDIMIENTO las desactiva todas." if bool(_current["battery_saver"]) else ""))
         detail_copy.text += "\n\nTurno enemigo: %s. Las decisiones son idénticas." % ("detallado" if bool(_current["ai_detailed"]) else "rápido")
         secondary_badges.text = "No altera inteligencia artificial, economía ni turnos"
     elif category_index == 2:
@@ -387,6 +422,11 @@ func reflow_for_size(viewport: Vector2) -> void:
         category_buttons[i].custom_minimum_size.y = (
             44 if compact_landscape else 46)
         category_buttons[i].add_theme_font_size_override(
+            "font_size",12 if compact_landscape else 16)
+    for key in graphics_buttons:
+        graphics_buttons[key].custom_minimum_size.y = (
+            44 if compact_landscape else 54)
+        graphics_buttons[key].add_theme_font_size_override(
             "font_size",12 if compact_landscape else 16)
     for key in setting_buttons:
         setting_buttons[key].custom_minimum_size.y = (

@@ -376,3 +376,31 @@ Ninguna comprobación se ha eliminado.
 | 40x30 | 892 llamadas | **776** | desde 5.157 (−85 %) |
 
 **Barrido.** Pasan 24 suites de instalaciones, caché, tanque y batalla 3D, y las dos de fusión.
+
+## Opciones gráficas individuales · 19-dic
+
+Lo pidió Edwin: poder desactivar las sombras y cualquier otro efecto que haga lento el juego y no sea prioritario.
+
+**Dónde están.** Ajustes → RENDIMIENTO, debajo del perfil general «Gráficos: calidad alta / rendimiento»:
+
+| Opción | Valores | Qué cambia |
+|---|---|---|
+| Sombras | activadas / desactivadas | Sin sombra desaparecen la pasada aditiva de luz y el mapa de sombras. Pasada de color medida en batalla 10x8 de calidad alta: 808 → 405 llamadas. |
+| Resolución 3D | nativa / equilibrada | Equilibrada: tope de 1280x800 en lugar de los píxeles físicos del teléfono (hasta 2560x1440). Se conservan los modelos de calidad alta. |
+| Suavizado de bordes | activado / desactivado | MSAA 2x del mapa 3D. |
+| Lluvia y nieve animadas | activadas / desactivadas | Partículas. El tinte del suelo mojado o nevado se mantiene porque informa del clima. |
+
+**Guardado.** En un archivo propio y versionado, `user://tarvoka_graphics_preferences_v1.cfg` (`scripts/ui/GraphicsPreferences.gd`), separado de `DisplayPreferences` (cuyo contrato de cuatro campos no cambia) y de las partidas. Los archivos inválidos vuelven a los valores por defecto.
+
+**Comportamiento.**
+- Los valores por defecto reproducen exactamente el comportamiento anterior.
+- El perfil RENDIMIENTO sigue desactivándolo todo.
+- Se aplican a la batalla abierta sin reconstruirla (`Battle3DMapView.apply_graphics_preferences`) y también al tablero 3D de campaña.
+
+**Reflejos.** El renderizador de Android (GL Compatibility) no tiene SSR ni sondas de reflejo, y el entorno de batalla no usa cielo, *glow* ni SSAO. No hay reflejos en tiempo real que desactivar.
+
+**Prueba.** `tests/test_r1_graphics_options.gd` (47 comprobaciones, OpenGL) cubre la validación del archivo, los botones reales de Ajustes, cada opción aplicada a la batalla en vivo, su conservación al reconstruir, la reactivación, que el perfil de ahorro siga prevaleciendo y que la partida no cambie.
+
+**Barrido de regresión (27 suites con OpenGL).** 26 PASS. `test_landscape_command_results:267` falla igual en la base d70727d, así que es preexistente. Las dos referencias Android se ejecutaron con su variable `TARVOKA_*_REFERENCE`.
+
+> **Trampa local de importación de audio.** Si `test_sfx_unified_actual_main` falla en «human phase retains one turn cue», revisa `assets/audio/v1/*.wav.import`. Unos `.import` locales antiguos con `compress/mode=2` (QOA) hacen que `AudioDirector._clip` rechace el clip, porque solo acepta PCM de 16 bits. Una importación limpia con Godot 4.3, que es lo que hace CI, genera `mode=0`. Esos archivos no están versionados.

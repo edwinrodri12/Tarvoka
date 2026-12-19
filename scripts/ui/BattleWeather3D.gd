@@ -72,7 +72,9 @@ func _make_particles(label: String, dimensions: Vector3, tint: Color) -> MultiMe
 func weights() -> Vector2:
     return Vector2(rain,snow)
 
-func advance(delta: float, battery: bool) -> void:
+# shadows/particles: individual graphics options (GraphicsPreferences); the
+# battery saver preset still turns both off.
+func advance(delta: float, battery: bool, shadows: bool = true, particles: bool = true) -> void:
     var amount: float = maxf(delta,0.0)/FADE_SECONDS
     rain = move_toward(rain,1.0 if mode==Weather.RAIN else 0.0,amount)
     snow = move_toward(snow,1.0 if mode==Weather.SNOW else 0.0,amount)
@@ -85,7 +87,7 @@ func advance(delta: float, battery: bool) -> void:
         _sun.light_energy = (0.45-0.18*rain-0.10*snow) if _night else (1.06-0.42*rain-0.24*snow)
         var base_light := Color("#adc5e8") if _night else Color.WHITE
         _sun.light_color = base_light.lerp(Color("#bed6eb"),rain*0.35+snow*0.22)
-        _sun.shadow_enabled = not battery
+        _sun.shadow_enabled = shadows and not battery
     if _surface != null:
         _surface.visible = rain+snow>0.005
         var tint: Color = Color("#29485a").lerp(Color("#e2edf2"),snow/maxf(rain+snow,0.001))
@@ -94,7 +96,7 @@ func advance(delta: float, battery: bool) -> void:
         _surface_mat.roughness = lerpf(0.93,0.32,rain)
     if _rain == null or _snow == null:
         return
-    if battery:
+    if battery or not particles:
         _rain.multimesh.visible_instance_count = 0
         _snow.multimesh.visible_instance_count = 0
         return

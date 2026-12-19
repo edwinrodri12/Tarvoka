@@ -15,6 +15,9 @@ on:
       - 'scripts/ui/BattleTerrain3D.gd'
       - 'scripts/ui/UnitModels3D.gd'
       - 'scripts/ui/UnitModelTemplateCache.gd'
+      - 'scripts/ui/GraphicsPreferences.gd'
+      - 'scripts/ui/SettingsHomeScreen.gd'
+      - 'scripts/ui/BattleWeather3D.gd'
       - 'scripts/ui/TankVisualRig3D.gd'
       - 'tests/test_r1_unit_static_batching.gd'
       - 'scripts/ui/BattlePerfOverlay.gd'
@@ -92,5 +95,6 @@ jobs:
           run_gl test_r1_board_occlusion 'PASS R1 board occlusion:' 300s
           run_gl test_r1_static_mesh_batching 'PASS R1 static mesh batching:' 480s
           run_gl test_r1_unit_static_batching 'PASS R1 unit static batching:' 600s
+          run_gl test_r1_graphics_options 'PASS R1 graphics options:' 300s
           run_gl test_r2_heading_and_effect_clock 'PASS R2 heading and effect clock:' 240s
           run_gl test_r1_terrain_chunk_cache 'PASS R1 terrain chunk cache:' 600s

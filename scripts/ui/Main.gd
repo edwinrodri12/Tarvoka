@@ -1128,6 +1128,7 @@ func _ready() -> void:
     add_child(home_settings_menu)
     home_settings_menu.close_requested.connect(_close_settings_from_home)
     home_settings_menu.setting_requested.connect(_apply_home_setting)
+    home_settings_menu.graphics_changed.connect(_on_graphics_changed)
 
     home_credits_menu = CreditsHomeScreen.new()
     add_child(home_credits_menu)
@@ -3264,6 +3265,12 @@ func _apply_home_setting(key: String) -> void:
         _:
             return
     home_settings_menu.sync_from(board,_minimap_preference)
+
+# Graphics options save themselves (GraphicsPreferences); an existing 3D view
+# applies them to its current scene without rebuilding it.
+func _on_graphics_changed(_key: String) -> void:
+    if battle_3d_view != null and is_instance_valid(battle_3d_view):
+        battle_3d_view.apply_graphics_preferences()
 
 func _close_settings_from_home() -> void:
     home_settings_menu.hide()

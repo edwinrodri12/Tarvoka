@@ -124,6 +124,7 @@ var _three_d_shortcuts: HBoxContainer
 var city_perf_probe
 var _immersive_mode := false
 const NativeFramebuffer = preload("res://scripts/ui/NativeFramebuffer3D.gd")
+const GraphicsPrefs = preload("res://scripts/ui/GraphicsPreferences.gd")
 var _native_framebuffer = NativeFramebuffer.new()
 var _last_input_extent := Vector2.ZERO
 var _projection_was_ready := false
@@ -1216,7 +1217,7 @@ func _sync_viewport_size() -> void:
     if not holder.stretch:
         return
     var saver: bool = is_instance_valid(_live_board) and bool(_live_board.get("battery_saver"))
-    var shrink: int = tactical_render_shrink(holder.size,saver,_high_quality_live)
+    var shrink: int = tactical_render_shrink(holder.size,saver,_full_resolution_live())
     # With stretch enabled Godot owns the SubViewport size; a manual
     # assignment is rejected with a native warning. Keep a single owner.
     holder.stretch_shrink = shrink
@@ -1239,14 +1240,38 @@ func _process(_delta: float) -> void:
     if _engineer_index_enabled:
         _engineer_index.step(_engineer_index_interaction_busy())
     if is_instance_valid(_climate):
-        _climate.advance(_delta,_live_board != null and bool(_live_board.get("battery_saver")))
+        _climate.advance(_delta,_live_board != null and bool(_live_board.get("battery_saver")),
+            GraphicsPrefs.enabled("shadows"),GraphicsPrefs.enabled("weather_effects"))
     if _native_framebuffer.active:
         _native_framebuffer.sync(holder,preview)
         return
     var saver: bool = is_instance_valid(_live_board) and bool(_live_board.get("battery_saver"))
-    var cap := Vector2i(640,400) if saver else (Vector2i(2560,1440) if _high_quality_live else Vector2i(1280,800))
+    var cap := Vector2i(640,400) if saver else (Vector2i(2560,1440) if _full_resolution_live() else Vector2i(1280,800))
     if preview.size.x > cap.x or preview.size.y > cap.y:
         holder.stretch_shrink = mini(8,holder.stretch_shrink+1)
+
+# Graphics options (GraphicsPreferences) on top of the quality profile: the
+# high-quality profile keeps its models; resolution and MSAA can be lowered.
+func _full_resolution_live() -> bool:
+    return _high_quality_live and GraphicsPrefs.enabled("native_resolution")
+
+func _apply_render_options() -> void:
+    if preview == null or holder == null:
+        return
+    if _full_resolution_live():
+        _native_framebuffer.enable(holder,preview)
+    else:
+        _native_framebuffer.disable(holder,preview)
+    preview.msaa_3d = Viewport.MSAA_2X if _high_quality_live and GraphicsPrefs.enabled("antialiasing") else Viewport.MSAA_DISABLED
+
+# Called when a graphics option changes while this view exists. No rebuild:
+# resolution, MSAA, shadows and particles all apply to the current scene.
+func apply_graphics_preferences() -> void:
+    _apply_render_options()
+    _sync_viewport_size()
+    if is_instance_valid(_climate):
+        _climate.advance(0.0,is_instance_valid(_live_board) and bool(_live_board.get("battery_saver")),
+            GraphicsPrefs.enabled("shadows"),GraphicsPrefs.enabled("weather_effects"))
 
 func _engineer_index_interaction_busy() -> bool:
     # Cosmetic background work has lower priority than touch/camera,
@@ -1435,11 +1460,7 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
         _scene.free()
     _scene = null
     _high_quality_live = high_quality
-    if high_quality:
-        _native_framebuffer.enable(holder,preview)
-    else:
-        _native_framebuffer.disable(holder,preview)
-    preview.msaa_3d = Viewport.MSAA_2X if high_quality else Viewport.MSAA_DISABLED
+    _apply_render_options()
     var model: Node3D = Terrain.build(state,public_selection,_viewing_side,false,false,false,false,false,high_quality)
     if model == null:
         _selected_cell = Vector2i(-1,-1)
@@ -1589,7 +1610,8 @@ func open_from_board(board: Control, show_ranges: bool = true) -> bool:
         "Radar táctico 3D con niebla protegida; arrastra en el mapa para mover cámara.")
     _sync_3d_radar_footprint()
     if is_instance_valid(_climate):
-        _climate.advance(0.0,bool(board.get("battery_saver")))
+        _climate.advance(0.0,bool(board.get("battery_saver")),
+            GraphicsPrefs.enabled("shadows"),GraphicsPrefs.enabled("weather_effects"))
     _update_order_ui()
     return true
 
