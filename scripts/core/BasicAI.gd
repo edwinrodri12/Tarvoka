@@ -250,6 +250,13 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
                     ally["moved"] = true
                     break
 
+    # With few deployment orders and no immediate target, contest the
+    # scoring objective before committing the whole opening to cities.
+    if knowledge.has("control") and Session.Progression.enabled(state.get("economy",{})) and state.economy.turn<2:
+        var opening:Dictionary=_advance_relay(state,knowledge,friends,occupied,sight,relay_claims)
+        if opening.get("valid",false):
+            return opening
+
     # Urban commitments come after urgent relay defense. A second unit
     # can now pursue a different objective instead of chasing the first.
     var urban_claims := {}

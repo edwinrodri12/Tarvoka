@@ -44,9 +44,8 @@ const PROFILES := {
 const STYLES := ["direct","guided","indirect","saturation","consumable","support"]
 const ARMOR_CLASSES := ["ligera","blindada","pesada","aerea","naval"]
 
-# Veterancy is a separate, opt-in FUTURE feature. Experience bonuses are
-# intentionally 0 today to protect approved competitive/faction balance.
-# UI and mission logic may show labels; no state XP field is currently added.
+# Shared rank thresholds. Standard rules keep neutral modifiers.
+# UnitEvolution applies role-specific benefits only in enabled matches.
 const VETERANCY := [
     {"level":0,"name":"Recluta","xp":0,"attack_bonus":0,"defense_bonus":0},
     {"level":1,"name":"Regular","xp":15,"attack_bonus":0,"defense_bonus":0},

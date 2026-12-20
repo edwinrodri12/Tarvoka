@@ -48,6 +48,8 @@ var apply_map_button: Button
 var summary: Label
 var start_button: Button
 var map_preview: Control
+var map_section:Label
+var map_title:=Label.new()
 var preview_caption: Label
 var _preset_label: Label
 var selected_factions: Dictionary = Identity.defaults()
@@ -149,7 +151,7 @@ func _ready() -> void:
     rules_content.add_theme_constant_override("separation",8)
     rules_scroll.add_child(rules_content)
 
-    _section(content,"01  /  MAPA Y TERRENO")
+    map_section=_section(content,"01  /  MAPA Y TERRENO")
     scenario_picker = _picker(content,"Escenario",[
         "Campo abierto","Bosque de las Dos Rutas","Puentes de la Cuenca",
         "Costa de las Dos Bahías","Mapa aleatorio (semilla)"
@@ -194,7 +196,6 @@ func _ready() -> void:
     var map_column := VBoxContainer.new()
     map_column.add_theme_constant_override("separation",6)
     map_card.add_child(map_column)
-    var map_title := Label.new()
     map_title.text = "RECONOCIMIENTO DEL TERRENO"
     map_title.add_theme_color_override("font_color",Chrome.GOLD)
     map_title.add_theme_font_size_override("font_size",15)
@@ -385,16 +386,21 @@ func _reflow() -> void:
     # keeps tiny desktop/editor windows usable, never defines a portrait game.
     var narrow: bool = viewport.y > viewport.x * 1.12
     preflight_columns.vertical = narrow
+    # Leave the actual map and all 48 px inputs above the fold on phones.
+    var compact:bool=not narrow and viewport.y<600.0
+    map_section.visible=not compact
+    map_title.visible=not compact
     map_preview.custom_minimum_size = Vector2(250,150 if narrow else
         (162 if viewport.y < 600.0 else 205))
     map_scroll.size_flags_stretch_ratio = 1.13
     rules_scroll.size_flags_stretch_ratio = 1.0
 
-func _section(parent: VBoxContainer, text_value: String) -> void:
+func _section(parent: VBoxContainer, text_value: String) -> Label:
     var item := Label.new()
     item.text = text_value
     Chrome.section(item)
     parent.add_child(item)
+    return item
 
 func _picker(parent: VBoxContainer, caption: String, items: Array) -> OptionButton:
     var row := HBoxContainer.new()
