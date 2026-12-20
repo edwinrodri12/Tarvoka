@@ -279,7 +279,21 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
   - Rejilla espacial en las consultas de superficie de V17. Es idéntica bit a bit, pero no hay ganancia medible frente al ruido.
   - Plantilla con copia privada de mallas y materiales. Es equivalente en contenido y en reparto de recursos, pero copiar ahora cuesta 67 ms frente a 78 ms de construir: solo duplicar 145 materiales ya son 54 ms. Los materiales deben ser privados porque el daño del ingeniero los modifica.
   - Medición: con dos ingenieros en el tablero, confirmar una orden cuesta ~130 ms más.
-- **Punto exacto de continuación (20-dic):**
+- **Comentarios Android del 20-dic (tras el APK `6cda74d`):** Edwin confirma que el juego "ya no se lagea con cada movimiento". Lo que se hizo con su lista:
+  1. Ficha de instalación que aparecía sola y no se cerraba: ahora solo se abre al tocar el edificio (`489a04d`, `test_building_info_3d`).
+  2. Unidades que no giraban al moverse: los 15 roles que mueven otros controladores ya giran el casco hacia el destino (`d05dbd1`, `test_r2_hull_heading_all_roles`).
+  3. Desplazamiento táctil: `TouchScrollAssist` permite deslizar en todos los menús, con inercia, sin pulsar el botón que hay bajo el dedo (`test_touch_swipe_scroll`). Menú de compra desde un edificio: sin pestañas Batalla/Ejército/Ajustes y sin comparador A/B, con barras gráficas por modelo y botón PRODUCIR en cada tarjeta. El menú de mando general los conserva (`test_direct_site_actions`).
+     - **Pendiente de decisión de Edwin:** el juego no tiene mejoras de unidades ni mejora de edificios. Añadirlas es una regla nueva de economía: hay que diseñarla (coste, efecto, duración, paridad IA/red) antes de ponerla en el menú.
+  4. Conquista: insignia sobre el edificio que dice cuándo cambia de dueño, para los dos bandos. La regla actual conquista al terminar el turno: no hay puntos de captura parciales.
+  5. Vida y enemigos: barras de vida sobre cada unidad visible (`UnitStatusOverlay3D`). Al tocar un enemigo se abre `EnemyUnitCard`, que pinta su alcance teórico (azul: movimiento; naranja: ataque). La opción de partida "Info. enemiga" (Completa por defecto, Básica) se guarda solo cuando es Básica: `state.enemy_intel="basic"` (`test_enemy_card_status_overlay`).
+  6. Sombras aéreas: disco de sombra bajo el avión, en su casilla (`64d8f0f`). Es un `Sprite3D`, no una malla, para que las auditorías del fuselaje no lo cuenten (`ce7facc`).
+  7. Vista de pantalla completa: botón ⛶ en la vista 3D. Oculta la barra superior, el radar y la cámara; deja visibles el fin de turno y las órdenes.
+  - En Godot 4.3, `get_meta(clave, null)` equivale a no pasar valor por defecto y registra un `ERROR:` (que la CI considera fallo). Usa un centinela no nulo.
+  - `test_a06_transport` ya fallaba en `489a04d`: errores de posición y normales de las ruedas A06. Es previo a estos cambios y no está en la CI de la rama. Lo mismo ocurre, en esta máquina, con `test_engineer_index_live_raster` (línea base estable) y `test_sfx_live_battle` (`failures=4`).
+  - Barrido local de 221 pruebas relacionadas: sin regresiones atribuibles a estos cambios.
+- **Punto exacto de continuación (21-dic):** esperar el CI de `ce7facc` y entregar a Edwin el APK con la lista de pruebas. Después:
+  1. Que Edwin valide en el S23 Ultra los 7 puntos del 20-dic y decida sobre las mejoras de unidades y edificios.
+  2. Continuar con la reutilización de modelos entre reconstrucciones (punto anterior).- **Punto exacto de continuación (20-dic):**
   1. Reutilizar entre reconstrucciones los modelos de las unidades que no cambiaron (paso 1 de la lista). Hay que tener en cuenta:
      - el contacto con el suelo (`align_rest`);
      - restaurar la pose;
