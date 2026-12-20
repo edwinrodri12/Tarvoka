@@ -1,6 +1,8 @@
 extends RefCounted
 class_name TarvokaBasicAI
 
+const Evolution = preload("res://scripts/core/UnitEvolution.gd")
+const Powers = preload("res://scripts/core/CommanderPowers.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
@@ -70,6 +72,12 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
                 friends.append(unit)
         else:
             enemies.append(unit)
+    if state.get("economy") is Dictionary and state.economy.get("facility_progression",false) and Session._valid_action_authority(state):
+        if Powers.describe(state).ready:
+            return Session.activate_power(state)
+        var investment:Dictionary = _invest(state,friends,enemies)
+        if investment.get("valid",false):
+            return investment
     if friends.is_empty():
         var only_recruits: Dictionary = _produce_reinforcements(state, knowledge, enemies)
         return only_recruits if only_recruits.get("valid",false) else _idle_snapshot(state)
@@ -1222,3 +1230,36 @@ static func _closest_enemy_distance(cell: Vector2i, enemies: Array) -> int:
 
 static func _distance(a: Vector2i, b: Vector2i) -> int:
     return absi(a.x - b.x) + absi(a.y - b.y)
+
+# Shield the recruitment budget and invest at most once per side/turn.
+# Skip front-line refits when a visible enemy can be engaged immediately.
+static func _invest(state:Dictionary,friends:Array,enemies:Array)->Dictionary:
+    var eco:Dictionary = state.economy
+    var budget:int = eco.credits[state.faction]-400
+    if budget<75 or Opening.remaining(state)>=0 or eco.turn<2:
+        return {}
+    for site in eco.sites:
+        if site.owner==state.faction and site.get("produced_turn",-1)==eco.turn:
+            return {}
+    for ally in friends:
+        var offers:Array = Evolution.offers(state,ally)
+        if offers.is_empty() or offers[0].cost>budget:
+            continue
+        if enemies.any(func(target): return Turns.in_attack_range(ally,target)):
+            continue
+        var offer:Dictionary = offers.back() if ally.hp<=5 else offers.front()
+        return Session.refit_unit(state,ally.id,offer.kit)
+    var best:Dictionary = {}
+    var score:int = -1
+    for site in eco.sites:
+        var offer:Dictionary = Session.Progression.next_upgrade(eco,site,state.faction)
+        if offer.is_empty() or offer.cost>budget:
+            continue
+        var value:int = 2 if site.kind=="city" else 1
+        for ally in friends:
+            if Economy.producer_for(ally.get("role",""),true)==site.kind and ally.pos.distance_squared_to(site.pos)<=1:
+                value+=2
+        if value>score:
+            score=value
+            best=site
+    return Session.upgrade_facility(state,best.pos) if score>=0 else {}

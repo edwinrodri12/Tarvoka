@@ -13,6 +13,7 @@ static func begin_turn_owned(result: Array, faction: int) -> Array:
     for unit in result:
         if unit is Dictionary and int(unit.get("faction", -1)) == faction and int(unit.get("hp", 0)) > 0:
             unit["acted"] = false
+            unit.erase("volley_spent")
             # The movement flag is optional in pre-upgrade JSON saves.
             if unit.has("moved"):
                 unit["moved"] = false

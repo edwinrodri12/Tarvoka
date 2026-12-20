@@ -309,7 +309,11 @@ static func observed_state(state: Dictionary, faction: int, sight_out: Variant =
         if not _valid_sight_record(unit):
             continue
         if unit["faction"]==faction or (unit["hp"]>0 and visible.has(unit["pos"])):
-            units.append(unit.duplicate(true))
+            var projected:Dictionary=unit.duplicate(true)
+            if unit.faction!=faction:
+                projected.erase("xp_sources")
+                projected.erase("volley_spent")
+            units.append(projected)
     observed["units"]=units
     if observed.has("camps"):
         var known_camps: Array=[]

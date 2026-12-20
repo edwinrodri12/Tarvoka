@@ -1,6 +1,8 @@
 extends RefCounted
 class_name TarvokaBattleSession
 
+const Evolution = preload("res://scripts/core/UnitEvolution.gd")
+const Powers = preload("res://scripts/core/CommanderPowers.gd")
 const MoveActions = preload("res://scripts/core/MoveActions.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
 const BattleActions = preload("res://scripts/core/BattleActions.gd")
@@ -78,6 +80,7 @@ static func attack(state: Dictionary, attacker_id: String, defender_id: String) 
     if applied.get("valid", false):
         applied["attacker_id"] = attacker_id
         applied["defender_id"] = defender_id
+        Evolution.award(applied)
     return applied
 
 # Explicit scenario-only API; no standard skirmish UI or unapproved defaults.
@@ -104,6 +107,25 @@ static func attack_camp(state: Dictionary, attacker_id: String, cell: Vector2i) 
     return CampCombat.attack(state,attacker_id,cell)
 
 # Explicit opt-in, same authority and opening allowance as recruitment.
+static func activate_power(state:Dictionary)->Dictionary:
+    if not _valid_action_authority(state) or not Opening.can_order(state):
+        return {"valid":false,"state":state.duplicate(true)}
+    var result:Dictionary = Powers.activate(state)
+    if result.valid:
+        Opening.record(result.state)
+        result.action="power"
+    return result
+
+static func refit_unit(state:Dictionary,id:String,kit:String)->Dictionary:
+    if not _valid_action_authority(state) or not Opening.can_order(state):
+        return {"valid":false,"state":state.duplicate(true)}
+    var result:Dictionary = Evolution.apply(state,id,kit)
+    if result.valid:
+        Opening.record(result.state)
+        result.action="refit"
+        result.unit_id=id
+    return result
+
 static func upgrade_facility(state: Dictionary, cell: Vector2i) -> Dictionary:
     if not _valid_action_authority(state) or not state.has("economy") or not Opening.can_order(state):
         return {"valid":false,"state":state.duplicate(true)}
@@ -118,7 +140,7 @@ static func upgrade_facility(state: Dictionary, cell: Vector2i) -> Dictionary:
     site["produced_turn"] = economy["turn"]
     next["economy"]["credits"][faction] -= offer["cost"]
     Opening.record(next)
-    return {"valid":true,"state":next,"cost":offer["cost"],"tier":offer["tier"]}
+    return {"valid":true,"state":next,"cost":offer["cost"],"tier":offer["tier"],"action":"upgrade","cell":cell}
 
 static func purchase(state: Dictionary, factory_pos: Vector2i, role: String) -> Dictionary:
     if not _valid_action_authority(state) or not Opening.can_order(state):
@@ -135,6 +157,7 @@ static func resupply(state: Dictionary, unit_id: String) -> Dictionary:
         return {"valid":false, "state":state.duplicate(true)}
     var action: Dictionary = Logistics.resupply(state, unit_id)
     if action.get("valid",false):
+        Evolution.supply_credit(action)
         Opening.record(action["state"])
     return action
 
@@ -166,6 +189,7 @@ static func end_turn(state: Dictionary, camp_service_policy: Dictionary = {}) ->
             next = Visibility.update_exploration_owned(next)
         return {"valid": true, "state": next}
     if next.has("economy"):
+        Evolution.capture_credit(next)
         next = Economy.finish_turn_owned(next)
     if next.has("control"):
         next = Relays.finish_turn_owned(next)
@@ -199,6 +223,8 @@ static func _valid_action_authority(state:Dictionary)->bool:
     if not _active(state) or not Roster.valid_army_on_board(state["units"],state["terrain"]):
         return false
     if state.has("economy") and (not state["economy"] is Dictionary or not Economy.valid(state["economy"],state["terrain"])):
+        return false
+    if not Powers.valid(state.get("economy",{})) or not Evolution.valid(state):
         return false
     if state.has("control") and (not state["control"] is Dictionary or not Relays.valid(state["control"],state["terrain"])):
         return false
