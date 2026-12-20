@@ -125,8 +125,9 @@ static func finish_turn_owned(next: Dictionary) -> Dictionary:
             # The lightweight helper historically compared Variant positions.
             # Preserve that fallback without affecting authoritative boards.
             other_positions.append(pos)
+    var coastal: Dictionary = coastal_capture_cells(next,side)
     for site in next["economy"]["sites"]:
-        if capture_cells.has(site["pos"]):
+        if capture_cells.has(site["pos"]) or coastal.has(site["pos"]):
             _claim(site,side)
         else:
             for pos in other_positions:
@@ -143,6 +144,45 @@ static func _claim(site: Dictionary, faction: int) -> void:
         if site["kind"] == "city":
             site.erase("produced_turn")
         site["owner"] = faction
+
+# A ground capturer cannot stand in a naval yard on water. One unopposed
+# adjacent land tile serves as the access pier. Existing direct captures
+# take priority; each infantry and each yard are assigned at most once.
+static func coastal_capture_cells(state: Dictionary, side: int) -> Dictionary:
+    var result: Dictionary = {}
+    if side not in [0,1]:
+        return result
+    var terrain: Array = state.get("terrain",[])
+    var sites: Array = state.get("economy",{}).get("sites",[])
+    var priority: Dictionary = {}
+    var yards: Dictionary = {}
+    for site in sites:
+        if not site is Dictionary or not site.get("pos") is Vector2i:
+            continue
+        var cell: Vector2i = site["pos"]
+        if not Rules.inside(cell,terrain) or int(site.get("owner",side))==side:
+            continue
+        priority[cell] = true
+        if site.get("kind")=="shipyard" and terrain[cell.y][cell.x]=="water":
+            yards[cell] = true
+    if yards.is_empty():
+        return result
+    for unit in state.get("units",[]):
+        if unit is Dictionary and unit.get("pos") is Vector2i and yards.has(unit["pos"]) and int(unit.get("faction",side))!=side and int(unit.get("hp",0))>0 and Domains.domain(unit)==Domains.NAVAL:
+            yards.erase(unit["pos"])
+    for unit in state.get("units",[]):
+        if not unit is Dictionary or int(unit.get("faction",-1))!=side or not unit.get("pos") is Vector2i or not can_capture(unit):
+            continue
+        var land: Vector2i = unit["pos"]
+        if priority.has(land) or not Rules.inside(land,terrain) or Rules.movement_cost_for(terrain[land.y][land.x],Domains.GROUND)<0:
+            continue
+        for offset in [Vector2i.UP,Vector2i.LEFT,Vector2i.RIGHT,Vector2i.DOWN]:
+            var yard: Vector2i = land+offset
+            if yards.has(yard):
+                result[yard] = land
+                yards.erase(yard)
+                break
+    return result
 
 # Income is credited exactly ONCE when a side begins its next turn.
 # Initial starting credits are defined by create; no first-turn windfall.

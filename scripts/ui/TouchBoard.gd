@@ -1031,7 +1031,7 @@ func _flush_sfx_receipts() -> void:
         if _sfx_receipt_current(receipt):
             _play_sfx_receipt(receipt)
 
-func _record_move_effect(before: Dictionary, after: Dictionary, unit_id: String) -> void:
+func _record_move_effect(before: Dictionary, after: Dictionary, unit_id: String, committed_path: Array = []) -> void:
     if unit_id.is_empty():
         return
     var old: Dictionary = {}
@@ -1048,7 +1048,7 @@ func _record_move_effect(before: Dictionary, after: Dictionary, unit_id: String)
         return
     if _ai_running and not ai_detailed:
         return
-    var motion := RouteMotion.record(before,after,old,current["pos"],presentation_viewer(before),_ai_running)
+    var motion := RouteMotion.record(before,after,old,current["pos"],presentation_viewer(before),_ai_running,committed_path)
     if motion.is_empty():
         return
     var destination: Vector2i=current["pos"]
@@ -1377,7 +1377,7 @@ func _commit_order(order: Dictionary) -> bool:
     elif kind=="attack_camp":
         _record_camp_attack_effect(prior_state,result,unit_id)
     elif kind == "move":
-        _record_move_effect(prior_state, state, unit_id)
+        _record_move_effect(prior_state, state, unit_id,result.get("move_route",[]))
     elif kind=="deploy_camp":
         _play_public_action_sfx("repair")
     selected_factory_pos = Vector2i(-1,-1)
@@ -1396,7 +1396,7 @@ func _commit_order(order: Dictionary) -> bool:
             not TacticalHints.camp_targets(state,unit_id).is_empty())
         if bool(result.get("interrupted", false)):
             selected_id = unit_id if not follow_up["attacks"].is_empty() else ""
-            message = "Avance detenido: obstáculo o contacto fuera de visión."
+            message = "Avance detenido: límite de movimiento, terreno o contacto."
         elif not follow_up["attacks"].is_empty() or camp_follow:
             selected_id = unit_id
             message = "Movimiento completado. Selecciona una orden de campamento o un objetivo rojo." if camp_follow else "Movimiento completado. Ahora selecciona un objetivo rojo para atacar."
@@ -1986,7 +1986,7 @@ func _advance_ai_action() -> bool:
     elif kind=="attack_camp":
         _record_camp_attack_effect(prior_state,result,str(result.get("attacker_id","")))
     elif kind == "move":
-        _record_move_effect(prior_state, state, str(result.get("unit_id", "")))
+        _record_move_effect(prior_state, state, str(result.get("unit_id", "")),result.get("move_route",[]))
     if _ai_counts.has(kind):
         _ai_counts[kind] += 1
     return true

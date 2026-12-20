@@ -9,7 +9,11 @@ const Hints = preload("res://scripts/core/TacticalHints.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Orders = preload("res://scripts/ui/Battle3DOrders.gd")
 const FogMove = preload("res://scripts/core/FogMovement.gd")
+const Motion = preload("res://scripts/ui/BattleRouteMotion.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
+const Rules = preload("res://scripts/core/Rules.gd")
+const Weather = preload("res://scripts/core/Weather.gd")
+const Domains = preload("res://scripts/core/Domains.gd")
 const Codec = preload("res://scripts/core/SaveCodec.gd")
 
 var failures := 0
@@ -19,6 +23,8 @@ func _initialize() -> void:
 	_parity_all_destinations()
 	_hidden_occupant()
 	_hidden_terrain()
+	_charted_coastal_order()
+	_hidden_forest_consumes_movement()
 	_no_blind_attack()
 	_building_sight()
 	_save_roundtrip()
@@ -67,8 +73,8 @@ func _unit(state: Dictionary, id: String) -> Dictionary:
 			return unit
 	return {}
 
-# F1 core criterion: with no contact, every destination legal without fog is
-# offered with fog (hint + 3D order) and resolves to the identical army.
+# Unscouted routes remain orderable. Fully visible paths retain ordinary
+# parity; unscouted paths spend the true cost along the route previewed.
 func _parity_all_destinations() -> void:
 	var cases := [
 		["fighter", Vector2i(1,3), "plain", "clear"],
@@ -85,6 +91,11 @@ func _parity_all_destinations() -> void:
 		var fogged := _start(units, terrain, true, case[3])
 		var open_moves: Dictionary = Hints.for_unit(open,"M")["moves"]
 		var fog_moves: Dictionary = Hints.for_unit(fogged,"M")["moves"]
+		var visible: Dictionary = Vision.visible_cells(fogged,0)
+		var parents: Dictionary = {}
+		var fog_unit := _unit(fogged,"M")
+		FogMove.public_moves(fogged,fog_unit,0,visible,Vision.explored_cells(fogged,0),parents)
+		var tentative := FogMove.uncertain_cells(fog_moves,parents,case[1],visible)
 		var label := "%s@%s %s" % [case[0], str(case[1]), case[3]]
 		_check(not open_moves.is_empty(), label + " has moves")
 		var hidden_offered := 0
@@ -98,13 +109,44 @@ func _parity_all_destinations() -> void:
 			var b: Dictionary = Session.move(fogged,"M",cell)
 			_check(a["valid"] and b["valid"], label + " both valid " + str(cell))
 			if a["valid"] and b["valid"]:
-				_check(a["state"]["units"] == b["state"]["units"], label + " same army " + str(cell))
-				_check(not b.get("interrupted", false), label + " not interrupted " + str(cell))
+				if tentative.has(cell):
+					var path: Array[Vector2i] = FogMove.route(parents,case[1],cell)
+					var expected: Dictionary = _fixture_route_prefix(fog_unit,terrain,case[3],path)
+					var result := _unit(b["state"],"M")
+					_check(result["pos"]==expected["final"], label+" exact affordable prefix "+str(cell))
+					_check(bool(b.get("interrupted",false))==(expected["final"]!=cell), label+" correct interruption "+str(cell))
+					if fog_unit.has("fuel"):
+						_check(int(fog_unit["fuel"])-int(result["fuel"])==expected["cost"],label+" path fuel "+str(cell))
+				else:
+					_check(a["state"]["units"] == b["state"]["units"], label + " same army " + str(cell))
+					_check(not b.get("interrupted", false), label + " not interrupted " + str(cell))
 		if case[0] == "fighter" and case[2] == "plain":
 			_check(hidden_offered > 0, "A07 reaches cells outside its sight")
 			_check(fog_moves.has(Vector2i(7,3)), "A07 Android case (7,3) offered")
 		# Inputs are never mutated by previews or orders.
 		_check(fogged == _start(units, terrain, true, case[3]), label + " immutable")
+
+# Fixtures here deliberately have no other occupants along the tested
+# routes. Recompute each affordable prefix without calling MoveActions.
+func _fixture_route_prefix(unit: Dictionary,terrain: Array,weather: String,path: Array[Vector2i]) -> Dictionary:
+	var last: Vector2i = unit["pos"]
+	var points: int = Logistics.movement_budget(unit)
+	var spent: float = 0.0
+	var domain: String = Domains.domain(unit)
+	for i in range(1,path.size()):
+		var cell: Vector2i = path[i]
+		var kind: String = terrain[cell.y][cell.x]
+		var half: int = Rules.entry_cost_half(kind,domain,Logistics.road_fast(unit),weather,Weather.traction(unit))
+		if half<0:
+			break
+		var cost: float = float(half)/2.0
+		if i==1 and domain=="ground" and kind=="mountain" and points>0:
+			cost=minf(cost,points)
+		if spent+cost>float(points):
+			break
+		spent+=cost
+		last=cell
+	return {"final":last,"cost":ceili(spent)}
 
 # Two boards indistinguishable to faction 0: identical previews; the order
 # never stacks, never passes through, and always spends the relocation.
@@ -231,3 +273,49 @@ func _save_roundtrip() -> void:
 	var decoded: Variant = Codec.decode(Codec.encode(moved["state"]))
 	_check(decoded == moved["state"], "fog move survives save/load")
 	_check(Vision.explored_cells(moved["state"],0).has(Vector2i(9,3)), "arrival explores")
+
+
+func _charted_coastal_order() -> void:
+	var terrain := _board()
+	for y in range(8):
+		for x in range(3,10):
+			terrain[y][x]="water"
+	var unit := _short_sighted("M",Vector2i(1,3))
+	unit["vision"]=3
+	var state := _start([unit,Roles.make_unit("E",1,Vector2i(1,7),"line")],terrain,true)
+	var water := Vector2i(3,3)
+	_check(Vision.explored_cells(state,0).has(water),"coast tile already charted")
+	_check(Orders.legal_intent(state,"M",water).get("kind")=="move","charted sea tap stages an approach")
+	var result := Session.move(state,"M",water)
+	_check(result.get("valid",false) and result.get("interrupted",false),"coast order stops short")
+	_check(_unit(result["state"],"M")["pos"]==Vector2i(2,3),"an infantry advances to the coast without entering water")
+	_check(_unit(state,"M")["pos"]==Vector2i(1,3),"the source board is unchanged")
+
+func _hidden_forest_consumes_movement() -> void:
+	var clear := _board()
+	var forest := _board()
+	for x in range(3,7):
+		forest[3][x]="forest"
+	var tank := Roles.make_unit("T",0,Vector2i(1,3),"tank")
+	tank["vision"]=1
+	tank["move_points"]=8
+	var units := [tank,Roles.make_unit("E",1,Vector2i(9,7),"line")]
+	var fog_clear := _start(units,clear,true)
+	var fog_forest := _start(units,forest,true)
+	var open_forest := _start(units,forest,false)
+	var target := Vector2i(7,3)
+	_check(not Vision.explored_cells(fog_forest,0).has(Vector2i(3,3)),"first expensive tile is hidden")
+	_check(Hints.for_unit(fog_clear,"T")["moves"]==Hints.for_unit(fog_forest,"T")["moves"],"forest cost is not leaked by preview")
+	_check(Orders.legal_intent(fog_forest,"T",target).get("kind")=="move","vehicle may request the unscouted destination")
+	_check(Session.move(open_forest,"T",target).get("valid",false),"real pathfinder would take a detour when map is known")
+	var clean := Session.move(fog_clear,"T",target)
+	_check(clean.get("valid",false) and _unit(clean["state"],"T")["pos"]==target,"plain allows the full route")
+	var slowed := Session.move(fog_forest,"T",target)
+	_check(slowed.get("valid",false) and slowed.get("interrupted",false),"forest exhausts the planned route")
+	var result := _unit(slowed["state"],"T")
+	_check(result["pos"]==Vector2i(5,3),"stops on the last affordable forest cell; no detour")
+	_check(int(_unit(fog_forest,"T")["fuel"])-int(result["fuel"])==7,"charges only the real cost traversed")
+	_check(not Session.move(slowed["state"],"T",target).get("valid",false),"no new free probe after an interrupted move")
+	_check(slowed.get("move_route",[])==[Vector2i(1,3),Vector2i(2,3),Vector2i(3,3),Vector2i(4,3),Vector2i(5,3)],"receipt preserves only the actual prefix")
+	var visible_motion := Motion.record(fog_forest,slowed["state"],_unit(fog_forest,"T"),result["pos"],0,false,slowed["move_route"])
+	_check(visible_motion.get("path",[])==slowed["move_route"],"visible animation uses the same cells")

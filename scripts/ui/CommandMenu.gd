@@ -673,12 +673,13 @@ func _production_unit_row(role: String, viewer: int) -> void:
     else:
         stack.add_child(commands)
     if not site_mode:
-        var sheet := _action(commands,"FICHA A",_catalog_callback(func(): _select_production_role(role),2,card))
+        var sheet := _action(commands,"VER FICHA",_catalog_callback(func(): _select_production_role(role),2,card))
         sheet.tooltip_text = "Mostrar estadísticas y disponibilidad de esta unidad"
-        var compare := _action(commands,"COMPARAR B",_catalog_callback(func(): _compare_production_role(role),2,card))
+        var compare := _action(commands,"COMPARAR",_catalog_callback(func(): _compare_production_role(role),2,card))
         compare.tooltip_text = "Comparar este modelo con la selección A"
     var buy: Button = _action(commands,"PRODUCIR",_catalog_callback(func(): _request_production(role),2,card),available)
     buy.tooltip_text = str(record.get("reason",""))
+    Chrome.emphasize(buy,"primary")
     production_purchase_buttons[role] = buy
 
 func _select_production_role(role: String) -> void:
@@ -710,7 +711,7 @@ func _update_comparison_preview() -> void:
     if production_selection_label != null:
         var a_name: String = Roles.label(selected_catalog_role) if not selected_catalog_role.is_empty() else "Sin selección"
         var b_name: String = Roles.label(comparison_catalog_role) if not comparison_catalog_role.is_empty() else "Sin comparación"
-        production_selection_label.text = "A · %s    |    B · %s" % [a_name,b_name]
+        production_selection_label.text = a_name if comparison_catalog_role.is_empty() else "%s frente a %s" % [a_name,b_name]
 
 func open_for(source: Control, section: String = "", from_site: bool = false) -> void:
     _discard_exit_quote()
@@ -1142,7 +1143,7 @@ func refresh(allow_auto_select:bool=true) -> void:
             if selected_catalog_role not in filtered:
                 selected_catalog_role = str(filtered[0]) if not filtered.is_empty() else ""
             if comparison_catalog_role not in filtered or comparison_catalog_role == selected_catalog_role:
-                comparison_catalog_role = str(filtered[1]) if filtered.size() > 1 and selected_catalog_role == str(filtered[0]) else ""
+                comparison_catalog_role = ""
             _stat_caps = {}
             for role in filtered:
                 var sample: Dictionary = _production_candidate(str(role),viewer)
@@ -1175,7 +1176,7 @@ func refresh(allow_auto_select:bool=true) -> void:
                 status_text="YA PRODUJO ESTE TURNO"
             elif availability>0:
                 status_text="LISTA PARA PRODUCIR"
-            production_funds_label.text="%d CRÉDITOS · %s" % [funds,status_text]
+            production_funds_label.text="Saldo: %d CRÉDITOS · %s" % [funds,status_text]
             production_funds_label.add_theme_color_override("font_color",Chrome.GOLD if availability>0 else Chrome.MUTED)
             production_filter_picker = OptionButton.new()
             production_filter_picker.name = "FiltrarCatalogoDeProduccion"

@@ -23,6 +23,7 @@ const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Factions = preload("res://scripts/ui/VisualStyle.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
+const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
 const TurnReadout = preload("res://scripts/ui/BattleTurnReadout.gd")
 const Report = preload("res://scripts/ui/BattleReport.gd")
@@ -52,6 +53,10 @@ var battle_3d_button: Button
 var radar_panel: PanelContainer
 var radar: Control
 var camera_buttons: BoxContainer
+var map_tools_layer: Control
+var map_tools_button: Button
+var _fold_map_tools := OS.has_feature("mobile")
+var _map_tools_open := false
 var unit_panel: PanelContainer
 var unit_icon: Control
 var unit_name: Label
@@ -96,6 +101,9 @@ func _ready() -> void:
         safe_parent.item_rect_changed.connect(_on_safe_parent_rect_changed)
     get_viewport().size_changed.connect(_on_safe_parent_rect_changed)
     visibility_changed.connect(_sync_autosave_processing)
+    visibility_changed.connect(func():
+        if not is_visible_in_tree():
+            set_map_tools_open(false))
     hide()
     _sync_autosave_processing()
 
@@ -188,12 +196,25 @@ func _build() -> void:
     expand_button.visible = not OS.has_feature("mobile")
     top_content.add_child(expand_button)
 
+    map_tools_button = Button.new()
+    map_tools_button.name = "ControlesDelMapaMovil"
+    map_tools_button.custom_minimum_size = Vector2(48,44)
+    map_tools_button.pressed.connect(func(): set_map_tools_open(not _map_tools_open))
+    top_content.add_child(map_tools_button)
+    Chrome.emphasize(map_tools_button,"secondary")
+    map_tools_layer = Control.new()
+    map_tools_layer.name = "PanelDeHerramientasDelMapa"
+    map_tools_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    add_child(map_tools_layer)
+    map_tools_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    set_map_tools_open(false)
+
     radar_panel = PanelContainer.new()
     radar_panel.name = "MinimapaReal"
     radar_panel.mouse_filter = Control.MOUSE_FILTER_PASS
     radar_panel.add_theme_stylebox_override("panel",
         Chrome.box_style(Color("#081521E8"),Chrome.GOLD,6,3))
-    add_child(radar_panel)
+    map_tools_layer.add_child(radar_panel)
     _corner(radar_panel,Control.PRESET_TOP_LEFT,10,64,175,169)
     radar = MiniMap.new()
     radar.name = "MiniMapaConNiebla"
@@ -204,7 +225,7 @@ func _build() -> void:
     camera_buttons.vertical = true
     camera_buttons.name = "ControlesDeCamara"
     camera_buttons.add_theme_constant_override("separation",5)
-    add_child(camera_buttons)
+    map_tools_layer.add_child(camera_buttons)
     _corner(camera_buttons,Control.PRESET_TOP_LEFT,10,179,55,323)
     var zoom_in := Button.new()
     zoom_in.name = "AcercarMapa"
@@ -620,8 +641,9 @@ func refresh_from_board() -> void:
         var tint: Color = Identity.color_for(state,viewer)
         if unit_icon.get("role") != role or unit_icon.get("faction_tint") != tint:
             unit_icon.call("configure",role,tint)
-        unit_stats.text = "PV %d  ·  ATQ %d  ·  DEF %d" % [
-            int(selected.get("hp",0)),int(selected.get("attack",0)),
+        var max_hp: int = maxi(int(selected["hp"]),int(Roles.PROFILES.get(role,Arsenal.profile(role)).get("hp",0)))
+        unit_stats.text = "PV %d/%d  ·  ATQ %d  ·  DEF %d" % [
+            int(selected.get("hp",0)),max_hp,int(selected.get("attack",0)),
             int(selected.get("defense",0))]
         unit_panel.tooltip_text = "VER FICHA COMPLETA: "+unit_name.text
         # U1: public role profile only; never private supplies or flags.
@@ -728,6 +750,15 @@ func refresh_from_board() -> void:
         end_turn_button.tooltip_text = "Finalizar tu turno"
     supply_button.visible = has_unit and winner == -1 and not control_locked and bool(board.can_resupply_selected())
     supply_button.disabled = not supply_button.visible
+
+func set_map_tools_open(open: bool) -> void:
+    _map_tools_open = open
+    if map_tools_layer == null or map_tools_button == null:
+        return
+    map_tools_layer.visible = not _fold_map_tools or open
+    map_tools_button.visible = _fold_map_tools
+    map_tools_button.text = "MAPA ▴" if open else "MAPA ▾"
+    map_tools_button.tooltip_text = "Ocultar minimapa y zoom" if open else "Mostrar minimapa y zoom"
 
 func apply_safe_viewport_rect(safe_viewport: Rect2) -> bool:
     # Coordinates are in logical viewport space, not physical Android pixels.
