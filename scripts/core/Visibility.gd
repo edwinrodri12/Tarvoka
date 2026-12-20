@@ -2,6 +2,7 @@ extends RefCounted
 class_name TarvokaVisibility
 
 const Rules = preload("res://scripts/core/Rules.gd")
+const Progression = preload("res://scripts/core/FacilityProgression.gd")
 const Camps = preload("res://scripts/core/CampTactics.gd")
 const DEFAULT_VISION := 3
 const MAX_VISION := 8
@@ -335,6 +336,7 @@ static func observed_state(state: Dictionary, faction: int, sight_out: Variant =
                 # it has never observed. Don't mask one's own workshops.
                 if int(site.get("owner", -1)) != faction:
                     site["owner"] = -2
+                    site.erase(Progression.TIER)
                     # Every producer (including specialist plants and docks)
                     # carries private production cadence, not only factories.
                     if site.has("produced_turn"):
