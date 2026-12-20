@@ -18,7 +18,11 @@ func _run() -> void:
     var fog: OptionButton = main.get("fog_picker")
     var relay: OptionButton = main.get("relay_picker")
     var dialog: ConfirmationDialog = main.get("new_game_dialog")
-    assert(picker != null and picker.item_count == 3)
+    # Conquest extends the selector without renumbering legacy formations.
+    assert(picker != null and picker.item_count == 4)
+    for index in range(3):
+        assert(picker.get_item_id(index) == index)
+    assert(picker.get_item_id(3) == 3 and picker.get_item_text(3).contains("Conquista"))
     board.new_game()
     picker.select(0)
     assert(not board.specialized_roster)
