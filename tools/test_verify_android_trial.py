@@ -23,6 +23,14 @@ class TrialTests(unittest.TestCase):
         self.assertEqual(result["orientation"], "landscape")
         self.assertEqual(result["targetSdkVersion"], 34)
 
+    def test_separate_evolution_identity(self):
+        variant = BADGING.replace(".playableqa", ".playableqa.evolution").replace(" QA", " Evolución")
+        self.assertEqual(trial.manifest(variant, MANIFEST, evolution=True)["package"], trial.PACKAGE + ".evolution")
+        with self.assertRaises(ValueError):
+            trial.manifest(variant, MANIFEST)
+        with self.assertRaises(ValueError):
+            trial.manifest(BADGING, MANIFEST, evolution=True)
+
     def test_no_production_or_debug_builds(self):
         for text in (BADGING.replace(".playableqa", ""), BADGING.replace(" QA", ""),
                      BADGING+"application-debuggable\n", BADGING+"uses-permission: name='x'\n",
