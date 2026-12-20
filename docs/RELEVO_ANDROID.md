@@ -291,7 +291,8 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
   - En Godot 4.3, `get_meta(clave, null)` equivale a no pasar valor por defecto y registra un `ERROR:` (que la CI considera fallo). Usa un centinela no nulo.
   - `test_a06_transport` ya fallaba en `489a04d`: errores de posición y normales de las ruedas A06. Es previo a estos cambios y no está en la CI de la rama. Lo mismo ocurre, en esta máquina, con `test_engineer_index_live_raster` (línea base estable) y `test_sfx_live_battle` (`failures=4`).
   - Barrido local de 221 pruebas relacionadas: sin regresiones atribuibles a estos cambios.
-- **Punto exacto de continuación (21-dic):** esperar el CI de `ce7facc` y entregar a Edwin el APK con la lista de pruebas. Después:
+- **APK `3c34798`** (puntos 1–7 del 20-dic) en Descargas de Edwin: `TARVOKA-debug-3c34798-mejoras-android.apk`, 114,6 MB, sha256 empieza por `EDF5FCD20F9B4A4D` (run 50672750145, artefacto 17384528248).
+- **Punto exacto de continuación (21-dic):**
   1. Que Edwin valide en el S23 Ultra los 7 puntos del 20-dic y decida sobre las mejoras de unidades y edificios.
   2. Continuar con la reutilización de modelos entre reconstrucciones (punto anterior).- **Punto exacto de continuación (20-dic):**
   1. Reutilizar entre reconstrucciones los modelos de las unidades que no cambiaron (paso 1 de la lista). Hay que tener en cuenta:
