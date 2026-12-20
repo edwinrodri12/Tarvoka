@@ -6,8 +6,8 @@ const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const Layout = preload("res://scripts/core/ConquestOpening.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
-const HALF_TURNS := 20
-const PROFILES := ["old", "district100", "district125", "district80", "district100_reply"]
+const PROFILES := ["old", "district100", "district125", "district80", "district100_reply", "district90", "district110"]
+const WHAT_IF := {"district100":100,"district125":125,"district90":90,"district100_reply":100,"district110":110}
 var failures := 0
 
 func _initialize() -> void:
@@ -16,13 +16,15 @@ func _initialize() -> void:
 func _run() -> void:
     var count := 0
     var args := OS.get_cmdline_user_args()
+    var half_turns := 2 * clampi(int(args[1]),6,40) if args.size() >= 2 else 20
+    var profiles: Array = [args[2]] if args.size() >= 3 and args[2] in PROFILES else PROFILES
     for scenario in range(4):
-        if not args.is_empty() and scenario != int(args[0]):
+        if not args.is_empty() and args[0] != "all" and scenario != int(args[0]):
             continue
         for fog in [false,true]:
             for first in [0,1]:
-                for profile in PROFILES:
-                    print("DISTRICT " + JSON.stringify(_match(scenario,fog,first,profile)))
+                for profile in profiles:
+                    print("DISTRICT " + JSON.stringify(_match(scenario,fog,first,profile,half_turns)))
                     count += 1
     if failures == 0:
         print("PASS district balance: %d matches" % count)
@@ -48,7 +50,7 @@ func _ledger(terrain: Array, profile: String) -> Dictionary:
     Layout._pair(state,Vector2i(3,5),"armor_plant")
     return state
 
-func _match(scenario: int, fog: bool, first: int, profile: String) -> Dictionary:
+func _match(scenario: int, fog: bool, first: int, profile: String, half_turns: int) -> Dictionary:
     var terrain: Array = Scenarios.terrain(scenario)
     var state: Dictionary = Session.start(Layout.units(),terrain,first,fog,false,true,true,true)
     state["economy"] = _ledger(terrain,profile)
@@ -65,7 +67,7 @@ func _match(scenario: int, fog: bool, first: int, profile: String) -> Dictionary
     var at_six := 0
     var completed := 0
     var normalized := 0
-    for half in range(HALF_TURNS):
+    for half in range(half_turns):
         if state["winner"] != -1:
             break
         var side: int = state["faction"]
@@ -101,10 +103,9 @@ func _match(scenario: int, fog: bool, first: int, profile: String) -> Dictionary
             var bank: int = state["economy"]["credits"][other]
             _check(next["economy"]["credits"][other] == mini(Economy.MAX_CREDITS,bank+earnings),"Invalid authoritative pay")
             # One controlled what-if: same real map/orders, change only pay.
-            if profile == "district125":
-                next["economy"]["credits"][other] = mini(Economy.MAX_CREDITS,bank+earnings*5/4)
-            elif profile == "district80":
-                next["economy"]["credits"][other] = mini(Economy.MAX_CREDITS,bank+earnings*4/5)
+            if WHAT_IF.has(profile):
+                var paying_cities := floori(float(earnings)/float(Economy.DISTRICT_CITY_INCOME))
+                next["economy"]["credits"][other] = mini(Economy.MAX_CREDITS,bank+paying_cities*int(WHAT_IF[profile]))
             next_payment = next["economy"]["credits"][other]-bank
         for site in next["economy"]["sites"]:
             if site["owner"] != -1 and neutral.has(site["pos"]):

@@ -209,7 +209,7 @@ func bind_site(data: Dictionary, can_open_catalog: bool) -> void:
     function_label.text = str(FUNCTIONS.get(kind,"Instalación estratégica del mapa."))
     income_label.visible = kind=="city"
     var income: Variant=data.get("income")
-    income_label.text = ("INGRESOS: +%d créditos/turno" if active else "INGRESO BASE: +%d créditos/turno · solo consulta") % income if income is int and income in [Economy.CITY_INCOME,Economy.MODERN_CITY_INCOME,Economy.CONQUEST_CITY_INCOME] else "INGRESOS: No confirmados"
+    income_label.text = ("INGRESOS: +%d créditos/turno" if active else "INGRESO BASE: +%d créditos/turno · solo consulta") % income if income is int and income in [Economy.CITY_INCOME,Economy.MODERN_CITY_INCOME,Economy.CONQUEST_CITY_INCOME,Economy.DISTRICT_CITY_INCOME] else "INGRESOS: No confirmados"
     var raw_status: Variant=data.get("status")
     var raw_pending: Variant=data.get("capture_pending")
     var pending: bool=active and known and not friendly and raw_pending is bool and raw_pending and raw_status is String and raw_status=="capture"

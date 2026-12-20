@@ -5,7 +5,7 @@ La referencia es el [manual oficial de Advance Wars 2](https://www.nintendo.com/
 ## Base implementada para cuatro escenarios fijos de 10 × 8
 
 - Dos infantes, 400 créditos, una ciudad y una fábrica de infantería contigua por facción. Diez ciudades neutrales: suburbios cerca de casa, cruces y un par central. Dos armerías y dos depósitos neutrales amplían la producción al conquistarlos. Las instalaciones productivas no dan renta.
-- 100 créditos por ciudad al comienzo de los turnos posteriores al inicial de cada facción; no se adelanta ni se duplica la renta al capturar. Dos órdenes y el mismo presupuesto en ambos turnos iniciales. La captura de una ciudad cubre media infantería de línea por turno.
+- 80 créditos por ciudad al comienzo de los turnos posteriores al inicial de cada facción; no se adelanta ni se duplica la renta al capturar. Dos órdenes y el mismo presupuesto en ambos turnos iniciales. La captura de una ciudad cubre el 40 % del precio de una infantería de línea (200) por turno. Cinco ciudades dan 400 para sostener producción sin confiar en un solo punto de renta.
 - Máximo de 18 instalaciones solo para este perfil versionado. Las partidas del piloto previo conservan 125 por ciudad, su cadencia de apertura y el límite de 16; campaña, partidas clásicas y TV1 sin cambios. No se introducen poderes, veteranía, almacenes ni reglas de puertos nuevos.
 
 ## Evidencia y decisión (Godot 4.3)
@@ -20,6 +20,16 @@ La referencia es el [manual oficial de Advance Wars 2](https://www.nintendo.com/
 | Distritos a 80 | 265 | 1.338 | 9,75 |
 | Distritos a 100, primera facción limitada a una orden | 475 | 1.801 | 10 |
 
-La simulación de ingresos alternativos solo sustituye el recibo de renta; la configuración a 100 y su apertura usan el motor real. Ninguna partida terminó al corte. La mediana firmada en R10 a 100 todavía favorece al iniciador (+725), así que se fija como base de Conquista V2, no como certificación competitiva final. El siguiente gate es medir partidas completas, incluir estrategias distintas y verificar Android.
+La primera comparación de ingresos alternativos sustituía solo la renta depositada. El piloto a 90 parecía repartir victorias con ese método. No basta: la IA también lee el ingreso anunciado para reservar dinero, así que variamos la tarifa en el motor y repetimos 80 partidas. Se probaron cuatro mapas, niebla sí/no y ambos iniciadores por tarifa, hasta 20 rondas.
 
-Ejecutar `godot --headless --path . --script tests/test_district_economy_balance.gd`; se puede añadir `-- 0` hasta `-- 3` para un solo mapa. Verificar también el flujo real con `tests/test_conquest_opening_skirmish.gd`.
+| Renta real | Ganó quien abrió | Ganó quien respondió | Sin ganador al corte | Mediana firmada de diferencia final |
+|---|---:|---:|---:|---:|
+| **80** | **4** | **5** | **7** | **−818** |
+| 90 | 4 | 8 | 4 | −3.895 |
+| 100 | 0 | 8 | 8 | −1.696 |
+| 110 | 0 | 6 | 10 | −5.042 |
+| 125 | 4 | 4 | 8 | +2.745 |
+
+La renta de 80 se eligió como base del piloto: menor ventaja residual medida en recursos, con cuatro y cinco victorias entre los resultados resueltos. La renta de 125 empató en victorias pero amplió la diferencia económica típica (8.328 absolutos, frente a 5.853 a 80). No certifica balance competitivo. El siguiente gate es comparar estrategias distintas y verificar Android.
+
+Repetir el perfil real de producción: `godot --headless --path . --script tests/test_district_economy_balance.gd -- all 20 district80`. Los otros perfiles de ese script son aproximaciones que cambian el depósito, no el pronóstico de ingresos que usa la IA; no usar sus resultados como sustituto de la tabla real. Verificar la interfaz con `tests/test_conquest_opening_skirmish.gd`.

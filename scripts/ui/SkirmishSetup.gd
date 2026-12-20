@@ -16,6 +16,7 @@ var layout: VBoxContainer
 const Catalog = preload("res://scripts/ui/SkirmishMapCatalog.gd")
 const MapCode = preload("res://scripts/ui/SkirmishMapCode.gd")
 const Conquest = preload("res://scripts/core/ConquestOpening.gd")
+const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Backplate = preload("res://scripts/ui/GameUiBackdrop.gd")
@@ -534,7 +535,7 @@ func _changed(manual: bool = false) -> void:
     var unavailable: bool = conquest and (size_picker.selected != 0 or seeded)
     start_button.disabled = unavailable
     if conquest:
-        preset_summary += "\n" + ("Elige un mapa fijo de 10 × 8." if unavailable else "2 infantes y 400 créditos por bando. 12 ciudades a +100; conquista depósitos y armerías para producir.")
+        preset_summary += "\n" + ("Elige un mapa fijo de 10 × 8." if unavailable else "2 infantes y %d créditos por bando. 12 ciudades a +%d; conquista depósitos y armerías para producir." % [Conquest.START_CREDITS,Economy.DISTRICT_CITY_INCOME])
     summary.text = preset_summary + "\n%s vs. %s\nSe solicitará confirmación antes de sustituir la batalla actual." % [blue,red]
     if briefing_line != null:
         briefing_line.text = "RECONOCIMIENTO ACTIVO   ·   %s  |  %s  |  %s" % [

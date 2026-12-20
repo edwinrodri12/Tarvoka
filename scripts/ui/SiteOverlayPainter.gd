@@ -97,7 +97,7 @@ static func selected_caption(marker: Dictionary) -> String:
         return "Captura al terminar turno"
     if status=="city":
         var income: Variant=marker.get("income")
-        return "+%d / turno" % income if income is int and income in [Economy.CITY_INCOME,Economy.MODERN_CITY_INCOME,Economy.CONQUEST_CITY_INCOME] else "Ciudad"
+        return "+%d / turno" % income if income is int and income in [Economy.CITY_INCOME,Economy.MODERN_CITY_INCOME,Economy.CONQUEST_CITY_INCOME,Economy.DISTRICT_CITY_INCOME] else "Ciudad"
     # Derive the caption from the same validated state as the glyph.
     # Never display stale caller-provided action text.
     match status:

@@ -37,7 +37,7 @@ func _run() -> void:
     setup.first_picker.select(0)
     setup.fog_picker.select(0)
     setup._changed(true)
-    assert(not setup.start_button.disabled and setup.summary.text.contains("+100"))
+    assert(not setup.start_button.disabled and setup.summary.text.contains("+80"))
     assert(setup.options()["economy"] == 1 and setup.options()["balance"] == 1)
     setup.start_button.pressed.emit()
     app.new_game_dialog.hide()
@@ -48,7 +48,7 @@ func _run() -> void:
     for unit in state["units"]:
         assert(unit["role"] == "line")
     assert(state["economy"]["credits"] == [400,400])
-    assert(Economy.city_income(state["economy"]) == 100 and Economy.income_for(state["economy"],0) == 100)
+    assert(Economy.city_income(state["economy"]) == 80 and Economy.income_for(state["economy"],0) == 80)
     var owned_cities := 0
     var neutral_cities := 0
     var neutral_producers := 0
@@ -60,7 +60,7 @@ func _run() -> void:
             neutral_producers += 1
     assert([owned_cities,neutral_cities,neutral_producers] == [2,10,4])
     var city_marker: Dictionary = Markers.inspection_at(state,Vector2i(2,3),0)
-    assert(city_marker["marker"]["income"] == 100)
+    assert(city_marker["marker"]["income"] == 80)
     assert(Economy.site_at(state["economy"],Vector2i(1,3))["owner"] == 0)
     assert(Economy.site_at(state["economy"],Vector2i(0,3))["owner"] == 0)
     var depot := Vector2i(3,2)
@@ -76,11 +76,11 @@ func _run() -> void:
     assert(state["opening"]["limit"] == 2 and state["opening"]["starter"] == 1)
     assert(Codec.decode(Codec.encode(state)) == state)
     state = Session.end_turn(state)["state"]
-    assert(state["economy"]["credits"] == [600,400] and not state.has("opening"))
+    assert(state["economy"]["credits"] == [560,400] and not state.has("opening"))
     moved = Session.move(state,"P0_2",Vector2i(3,1))
     assert(moved["valid"] and Economy.can_purchase(moved["state"],depot,"artillery"))
     var produced: Dictionary = Session.purchase(moved["state"],depot,"artillery")
-    assert(produced["valid"] and produced["state"]["economy"]["credits"][0] == 200)
+    assert(produced["valid"] and produced["state"]["economy"]["credits"][0] == 160)
     assert(Codec.decode(Codec.encode(produced["state"])) == produced["state"])
     var corrupt: Dictionary = state.duplicate(true)
     corrupt["economy"][Economy.CONQUEST_FIELD] = "true"
