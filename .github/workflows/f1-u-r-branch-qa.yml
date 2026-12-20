@@ -95,6 +95,7 @@ jobs:
           run_gl test_r1_board_occlusion 'PASS R1 board occlusion:' 300s
           run_gl test_r1_static_mesh_batching 'PASS R1 static mesh batching:' 480s
           run_gl test_r1_unit_static_batching 'PASS R1 unit static batching:' 600s
+          run_gl test_infantry_head_v5 'PASS infantry head V5:' 300s
           run_gl test_r1_graphics_options 'PASS R1 graphics options:' 300s
           run_gl test_r2_heading_and_effect_clock 'PASS R2 heading and effect clock:' 240s
           run_gl test_r1_terrain_chunk_cache 'PASS R1 terrain chunk cache:' 600s

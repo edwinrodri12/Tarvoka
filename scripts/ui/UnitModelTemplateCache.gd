@@ -23,6 +23,7 @@ extends RefCounted
 # materials) are shared exactly like the meshes themselves.
 const Models = preload("res://scripts/ui/UnitModels3D.gd")
 const Batcher = preload("res://scripts/ui/StaticMeshBatcher.gd")
+const HeadV5 = preload("res://scripts/ui/InfantryHeadV5.gd")
 const TankRig = preload("res://scripts/ui/TankVisualRig3D.gd")
 const EngineerV17 = preload("res://scripts/ui/InfantryEngineerOuterArmorV17.gd")
 
@@ -133,7 +134,18 @@ static func dynamic_names(role: String) -> Dictionary:
 				names["%s_%d" % [prefix, side]] = true
 	return names
 
+# Battle art applied to cached roles before any merging (19-dic, Edwin: the
+# infantry heads did not look good). Replaces meshes of existing head pieces
+# only: names, transforms, materials and visibility are kept. Studio, Arsenal
+# and review factories keep using Models.build directly. Batching tests compare
+# battle_ready() against battle_art() so they measure batching alone.
+static func battle_art(role: String, model: Node3D) -> Node3D:
+	if model != null and role in INFANTRY_ROLES:
+		HeadV5.apply(model)
+	return model
+
 static func battle_ready(role: String, model: Node3D) -> Node3D:
+	model = battle_art(role, model)
 	if model == null or not role in BATCHED_ROLES:
 		return model
 	var names: Dictionary = dynamic_names(role)

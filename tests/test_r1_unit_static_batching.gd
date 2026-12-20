@@ -75,7 +75,8 @@ func _compare(a: Image, b: Image) -> Array:
 
 func _variant(role: String, faction: int, finish: bool, level: int, render: bool) -> void:
 	var label := "%s f%d %s L%d" % [role, faction, "finish" if finish else "plain", level]
-	var original: Node3D = Models.build(role, faction, finish, level)
+	# Reference: the battle art before merging (head V5 for infantry).
+	var original: Node3D = Cache.battle_art(role, Models.build(role, faction, finish, level))
 	if original == null:
 		check(false, label + " builds")
 		return
@@ -216,7 +217,7 @@ func _check_live_battle() -> void:
 func _check_infantry(role: String, faction: int, finish: bool, level: int, original: Node3D, batched: Node3D, label: String) -> void:
 	check(EngineerV17.has_model(batched) == EngineerV17.has_model(original), label + " engineer armor identity unchanged")
 	var slope: Callable = func(x: float, z: float) -> float: return 0.08 * x - 0.05 * z
-	var a: Node3D = Models.build(role, faction, finish, level)
+	var a: Node3D = Cache.battle_art(role, Models.build(role, faction, finish, level))
 	var b: Node3D = Cache.battle_ready(role, Models.build(role, faction, finish, level))
 	var want: Dictionary = Contact.align_rest(a, Vector3.ZERO, 1.2, slope)
 	var got: Dictionary = Contact.align_rest(b, Vector3.ZERO, 1.2, slope)

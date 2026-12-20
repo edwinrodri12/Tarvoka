@@ -263,6 +263,16 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
 - **Fusión de mallas.** Antiaéreo G13 hecho en `cb95f9d`. Infantería hecha (ocho roles, sin Guardia ni ingeniero), con todas las piezas que se buscan por nombre protegidas (por ejemplo las suelas de `InfantryGroundContact`).
 - **Primera apertura 3D:** de 6,1 a 4,1 s (tanque HQ: copia superficial de materiales y texturas procedurales sin cálculos repetidos; idéntico bit a bit). El ingeniero fuera de la caché cuesta ~117 ms por ingeniero y refresco: el siguiente paso es memorizar la geometría de `InfantryEngineerV17` (ver R1_R2_RENDIMIENTO.md).
 - **APK `21a9027`** en Descargas de Edwin para la prueba física.
+- **Pausa al empezar cada animación (19-dic, Edwin):** medido con `tools/qa/profile_action_hitch.gd`. Cada orden reconstruye la escena entera: antes 410–540 ms, ahora 320–380 ms (el ingeniero pasó de 117 a 78 ms en `f80565c`). Los ataques tienen además un pico de 200–330 ms en los fotogramas 1–4 que no es compilación de shaders; su causa sigue sin identificar. La solución de fondo es la actualización incremental (siguiente paso 1).
+- **Cabezas de infantería V5 (19-dic, Edwin: "sus cabezas no se ven bien"):** `scripts/ui/InfantryHeadV5.gd`, aplicado solo en batalla mediante `UnitModelTemplateCache.battle_art()`, antes de fusionar mallas.
+  - Visores, bordes de casco, franja de facción, mandíbula y barbiquejo pasan de cajas planas a conchas curvas con bordes redondeados alrededor de la cabeza.
+  - Las orejeras pasan de discos negros enormes a copas redondeadas; en L13, el soporte se convierte en tapa metálica.
+  - La cara gana mandíbula, mentón y nariz.
+  - Solo se cambian mallas: nombres, transformaciones, materiales, color de facción y visibilidad quedan idénticos.
+  - Quedan sin tocar el Estudio, el Arsenal, las revisiones, el ingeniero (V17) y la Guardia (`line`).
+  - Coste: el soldado tiene de +15 a +20 % de triángulos (cabeza L13 de ~2,4k a ~4k) y las mismas llamadas de dibujo.
+  - Prueba: `tests/test_infantry_head_v5.gd` (2173 comprobaciones, en CI con OpenGL). Las pruebas de fusión comparan contra `battle_art()`.
+  - Falta que Edwin dé el visto bueno en el teléfono. La Guardia y las mejillas pueden ser la siguiente pasada.
 - **Siguiente paso:** que Edwin confirme en el S23 Ultra si el movimiento ya no se detiene (y si "se detiene" era cierre o congelación). Después, la primera apertura de la batalla 3D (la plantilla HQ del tanque tarda ~2,3 s por facción la primera vez: riesgo de "no responde" en Android), el terreno y el HUD 2D (unas 136 llamadas de canvas), el tiempo de la primera apertura 3D (unos 6 s con `--army 20 --hq`) y la memoria.
      - Siguiente paso de dibujo: el antiaéreo móvil (L13: 86 materiales, 23 sin contar color y propiedades), el explorador y la infantería (piezas en extremidades móviles: hay que verificar sus piezas móviles con `discover_dynamic`). Después, el terreno y el HUD 2D (136 llamadas).
      - Siguientes pasos, en orden:
