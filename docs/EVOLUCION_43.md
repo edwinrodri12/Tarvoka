@@ -1,0 +1,101 @@
+# TARVOKA · Evolución y poderes
+
+Rama [feat/command-evolution-43](https://github.com/edwinrodri12/Tarvoka/tree/feat/command-evolution-43), base de integración `ae2670e`. Esta hoja amplía [el registro del juego](REVISION_TARVOKA_43.tsv) y [la orden 1857](https://github.com/edwinrodri12/Tarvoka/issues/1857). Los resultados históricos de otras ramas conservan su alcance original.
+
+## Cómo jugar
+
+En **Escaramuza → Reglas de combate**, elige ejército moderno, activa **Evolución y poderes de facción** y selecciona los bandos. **Mando → Evolución** permite invertir créditos y activar el poder con confirmación. La estrella del menú móvil indica que hay una activación disponible. Las partidas anteriores, la campaña y las partidas en red conservan sus reglas.
+
+![Centro de mando en una escaramuza con la Confederación Solar](qa/evolucion/mando.png)
+
+### Experiencia de la unidad
+
+| Rango | EXP | Efecto acumulado |
+|---|---:|---|
+| Recluta | 0 | Ataque I |
+| Regular | 15 | Ataque II, +1 ATQ. El convoy gana +1 DEF |
+| Veterano | 40 | Ataque III, +2 ATQ. El convoy añade +1 MOV |
+| Élite | 80 | +1 DEF adicional |
+
+Se usa el daño efectivo, también en contraataques. Cada PV vale 1 EXP, con límite de 10 por objetivo. Una baja suma 8. Cada edificio capturado por primera vez por esa unidad suma 6 y el vehículo logístico gana 4 por servicio efectivo. Los consumibles desaparecen al atacar. Los poderes no generan experiencia. Las cifras y ramas son parámetros de prueba para escaramuza local, pendientes de equilibrio. La detección, el transporte y la progresión persistente de campaña siguen fuera de este cálculo.
+
+### Tecnología y edificios
+
+Empieza sin haber movido ni actuado, sobre la instalación propia correspondiente o en una casilla ortogonal adyacente. El edificio debe tener el nivel de destino. La inversión descuenta créditos y consume la acción de la unidad y el uso del edificio durante ese turno. Conserva los PV, munición, combustible, dominio, objetivos y alcance.
+
+- **II · Refuerzo** cuesta el 40 % del precio de compra y añade 1 DEF.
+- **III · Ruptura** suma 2 ATQ y pierde el punto de blindaje anterior. Una unidad sin armas dispone de **Despliegue** con 2 MOV adicionales y el mismo coste defensivo.
+- **III · Bastión** añade 2 DEF al nivel II y sacrifica 1 MOV. El nivel III cuesta el 65 % del precio de compra. Se redondea hacia arriba con mínimo de 75 créditos y la elección es permanente.
+
+| Edificio | Coste II / III | Beneficios de II y III |
+|---|---|---|
+| Ciudad | 500 / 875 | La renta pasa de 250 a 375 y a 550 |
+| Fábrica | 250 / 400 | Ingeniero, luego asaltante |
+| Planta de blindados | 450 / 750 | Vehículo de infantería, luego tanque |
+| Depósito de artillería | 550 / 950 | Artillería autopropulsada y SAM, luego lanzacohetes |
+| Centro de drones | 200 / 350 | FPV, luego munición merodeadora |
+| Base aérea | 600 / 1000 | UCAV y caza, luego bombardero |
+| Astillero | 650 / 1050 | Lancha misilera, corbeta y fragata, luego destructor y submarino |
+
+La captura devuelve el edificio a I. El catálogo mantiene 32 roles. Quedan por decidir las familias consolidadas de campaña y si conviene unificar el centro de drones con la base aérea. Los niveles se comunican al modelo 3D sin revelar mejoras ocultas.
+
+### Poderes
+
+Primera carga al empezar el tercer turno propio. Tras la activación deben transcurrir cuatro turnos propios. El menú calcula el efecto antes de confirmar y rechaza las activaciones sin efecto. El daño directo solo afecta a blancos visibles y deja al menos 1 PV. La IA usa las mismas órdenes y requisitos. La banda de activación muestra el resultado y evita exponer datos privados del rival bajo niebla.
+
+![Prueba OpenGL de las ocho tarjetas con la descripción de cada poder](qa/evolucion/poderes.png)
+
+## Auditoría y verificación
+
+| Área | Estado y evidencia |
+|---|---|
+| Dependencias | Probado correctamente en el análisis estático. 772 fuentes, 60 escenas y 2623 referencias literales únicas por archivo. 684 rutas alcanzables desde el arranque y los capítulos. Cero rutas literales ausentes, capítulos faltantes o dependencias alcanzables excluidas. Las cargas calculadas en ejecución necesitan pruebas específicas. |
+| Unidades | Probado correctamente en Godot 4.3. Las 32 clases admiten II y 64 elecciones de III en total. Se probaron XP, bajas, contraataques, logística, recaptura, economía, IA y rechazo de datos alterados. |
+| Edificios | Probado correctamente en ambas facciones. Siete tipos, tres niveles, 42 comprobaciones OpenGL sobre representación visible y oculta. Validación artística en móvil pendiente. |
+| Comandantes | Probado correctamente en ambos bandos, con recarga, objetivos, visibilidad y guardado. El doble disparo de Escarlata requiere un disparo previo real. La interfaz probó una activación solar, su pista musical y el retorno al tema de combate. |
+| Interfaz | Probado el flujo de elección, cancelación, cambio de pestaña, doble toque, guardado y retorno a reglas clásicas. La primera ejecución reveló una llamada de desplazamiento sobre un control desmontado. Se añadió una comprobación de vigencia. En pantalla baja se liberó espacio para el mapa sin reducir los controles de 48 px. |
+| IA y equilibrio | Revisado con defectos. Al desplegar, la IA ahora disputa relés antes de gastar todas las órdenes en ciudades. Los resultados dependen mucho del mapa. Ninguna de las dos configuraciones queda certificada como equilibrada. |
+| Niebla | Revisado con defectos en esta rama. A07 no alcanza (7,3) bajo niebla y una ciudad propia aislada carece de visión. Con el parche de código y pruebas `e2d5fed` de [#1858](https://github.com/edwinrodri12/Tarvoka/pull/1858) en copia aislada pasaron 1164 comprobaciones, la sonda, las pruebas de poderes y ocho partidas. Se corrigió el caso de prueba cuyo supuesto enemigo oculto estaba junto a una base. El parche sigue en revisión independiente. |
+| Arte y rendimiento | Revisado con defectos. El atlas muestra cinco pares de roles con coincidencias exactas en alguna facción. Baluarte y Tanque coinciden en las ocho. Pendiente contrastar los cambios de #1858 y #1859, biomas, animación, dirección y pausas al seleccionar o mover en hardware Android. |
+| Campaña | Pendiente de validación integral. Están las 50 escenas. Conservar los resultados previos de cada capítulo. Falta repetir el recorrido continuo, desbloqueos, guardados y final con la rama consolidada. |
+| Multijugador y comunidad | Pendiente de validación externa. El modo local no introduce poderes en el protocolo. Los prototipos de red y Workshop siguen excluidos del APK. Consultar las pruebas de laboratorio anteriores antes de activar servicios públicos. |
+| Android y comercialización | Pendiente de dispositivo, rendimiento, suspensión, instalación y recuperación, firma de distribución, AAB, privacidad, licencias, traducciones y validación de requisitos vigentes de tienda. No se acredita aptitud comercial. |
+
+### Partidas de IA reproducibles
+
+Se cruzaron cuatro parejas de facciones con cuatro escenarios, ambos órdenes de elección de facción y ambos iniciadores. La niebla estaba activa en los mapas 1 y 3. Los controles sin poderes repiten configuraciones equivalentes porque la identidad allí es cosmética. Son casos deterministas, no una muestra de jugadores.
+
+| Escenario | Victorias del iniciador con Evolución / 16 | Sin Evolución / 16 |
+|---|---:|---:|
+| Campo abierto | 0 | 16 |
+| Bosque | 4 | 0 |
+| Puentes | 16 | 0 |
+| Costa | 0 | 0 |
+| Total | 20 / 64 | 16 / 64 |
+
+En el [registro por partida](qa/evolucion/partidas.tsv) las 128 partidas de territorio alcanzaron victoria. En las 64 con Evolución hubo 96 activaciones, 268 mejoras de edificios y 20 de unidades. En eliminación se jugaron ocho casos adicionales con 55 activaciones y 99 mejoras de unidades. Cinco terminaron y tres alcanzaron el límite de 50 turnos individuales sin vencedor. Se guardó y restauró el estado tras cada fase comparando igualdad completa.
+
+**Reanudar** con los casos de eliminación 0 en ambos órdenes y 2 con iniciador azul. Registrar ingresos, ocupación y decisiones en los últimos diez turnos. Contrastar el coste de producción y la ocupación de relés por mapa sin cambiar el límite de apertura por defecto. Revisar #1858 antes de integrar el resto de ramas de interfaz, captura y conquista (#1861, #1862, #1865). Repetir la matriz con niebla tras cada integración.
+
+### Reproducción
+
+Con el proyecto importado en Godot 4.3 y el ejecutable disponible como `godot`, desde la raíz del repositorio, usar un perfil de QA aislado para la interfaz.
+
+```sh
+python3 tools/qa/audit_playable_graph.py
+python3 tools/run_isolated_godot_qa.py --godot "$(command -v godot)" tests/test_unit_evolution.gd tests/test_commander_powers.gd tests/test_facility_progression.gd
+python3 tools/run_isolated_godot_qa.py --godot "$(command -v godot)" --renderer gl_compatibility --timeout 180 tests/test_evolution_ui.gd tests/test_commander_flash.gd tests/test_all_facility_tiers.gd tests/test_skirmish_generate_flow.gd
+godot --headless --script tests/test_evolution_matches.gd -- --sweep
+godot --headless --script tests/test_evolution_matches.gd -- --sweep --baseline
+godot --headless --script tests/test_evolution_matches.gd -- --elimination
+python3 tools/qa/probe_catalog_duplicates.py
+godot --headless --script tools/qa/probe_fog_orders.gd
+```
+
+## Compilación de pruebas ARM64
+
+- `TARVOKA-Evolucion-05b8059-ARM64-QA.apk`, 168 817 607 bytes. SHA-256 `2431369b37746071a4404ab510b5712d60efe49635c62b4a4cbd1390e520057b`. [Recibo del verificador](qa/evolucion/android.json).
+- Fuente `05b80592ca7cf474967f8937e620034458d94a25`. Se exportó una copia aislada como **TARVOKA Evolución** con paquete `com.edwinrodri12.tarvoka.playableqa.evolution`, 0.1.0 (1), SDK 21–34 (mínimo y objetivo), pantalla horizontal y firma temporal de laboratorio. Es independiente de las partidas de la versión QA previa.
+- Verificación con `tools/verify_android_16k_lab.sh` y `tools/verify_android_trial.py --evolution`. Firmas v1, v2 y v3 válidas. El verificador avisa de entradas META-INF fuera de la firma v1. Sin permisos ni modo depuración. Alineación ZIP y ELF ARM64 de 16 KiB en ambas bibliotecas, CRC del archivo correcto. Sin dispositivo.
+- El paquete incluye 650 parejas de scripts compilados y remapeos, entre ellos los siete componentes nuevos o modificados de progresión y mando revisados en el archivo. Se verificaron las 50 escenas, las 43 pistas y 67 efectos. [Pruebas de Godot](qa/evolucion/pruebas.tsv).
+- Entrega en el espacio compartido. GitHub autorizó el envío de código. El servidor de archivos de versiones rechazó los adjuntos con HTTP 401. No se publicó la compilación.

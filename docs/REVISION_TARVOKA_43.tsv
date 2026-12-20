@@ -222,3 +222,13 @@ IA	Regresión de partidas completas	Probado correctamente	tests/test_modern_coas
 Android	TARVOKA-fa9af2d-ARM64-QA.apk	Probado correctamente	tools/verify_catalog_apk.py	Solo verificación estática. Ver REVISION_1857.md.
 Android	AAB API 36 con módulo instalable	Pendiente de validación	tools/audit_android_release_payload.py	Validadores de host probados. Falta repetir con el paquete completo.
 Visor 3D	Paquete nativo fa9af2d	Probado correctamente	tools/export_native_studio.py	Arranque y animaciones en Linux con Godot 4.3, sin despliegue web.
+Batalla	Niveles y especialización local	Probado correctamente	tests/test_unit_evolution.gd	32 roles, 64 ramas III, EXP y atributos, logística, captura y guardado. Equilibrio pendiente
+Batalla	Instalaciones I–III	Probado correctamente	tests/test_all_facility_tiers.gd	7 tipos, 2 bandos, ingresos, captura y 42 comprobaciones OpenGL
+Batalla	Poderes por comandante	Probado correctamente	tests/test_commander_powers.gd	8 facciones, ambos lados, recarga y límites de visibilidad. Sin campaña ni red
+Interfaz	Evolución en Mando	Probado correctamente	tests/test_evolution_ui.gd + tests/test_commander_flash.gd	960×540 y 1280×720, audio Solar, doble toque, autosave, 8 tarjetas. Falta Android
+IA	Iniciativa en territorio	Revisado con defectos	tests/test_evolution_matches.gd -- --sweep	64/64 con Evolución y 64/64 controles terminados. La ventaja de iniciativa cambia con el mapa
+IA	Eliminación con evolución	Revisado con defectos	tests/test_evolution_matches.gd -- --elimination	5/8 terminadas en 50 turnos individuales. Investigar casos 0 ambos y 2 con iniciador 0
+Batalla	Movilidad y edificios bajo niebla	Revisado con defectos	tools/qa/probe_fog_orders.gd	2 casos en esta rama. Ensayo aparte de e2d5fed aprobado en la sonda. Ver docs/EVOLUCION_43.md
+Interfaz	Catálogo de compra por facción	Revisado con defectos	tools/qa/probe_catalog_duplicates.py	5 parejas con coincidencias exactas. Baluarte y tanque en 8 bandos
+Historia	Dependencias de las 50 escenas	Probado correctamente	tools/qa/audit_playable_graph.py	Alcance estático. Completar recorrido jugable continuo en consolidación
+Android	Evolución ARM64 05b8059	Pendiente de validación	docs/qa/evolucion/android.json	Firmas v1–v3, ZIP y ELF de 16 KiB y contenido comprobados. Sin instalación física

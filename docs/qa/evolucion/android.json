@@ -1,0 +1,12 @@
+{
+  "package": "com.edwinrodri12.tarvoka.playableqa.evolution",
+  "version_code": 1,
+  "version_name": "0.1.0",
+  "orientation": "landscape",
+  "sdkVersion": 21,
+  "targetSdkVersion": 34,
+  "apk_sha256": "2431369b37746071a4404ab510b5712d60efe49635c62b4a4cbd1390e520057b",
+  "certificate_sha256": "71ce473f42a9777922bda17fa388afa9fea907d58ee16b452faa93659f6e4e7b",
+  "page_alignment": 16384,
+  "device": null
+}
