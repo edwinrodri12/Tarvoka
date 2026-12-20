@@ -6,6 +6,7 @@ const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Progress = preload("res://scripts/core/FacilityProgression.gd")
 const Codec = preload("res://scripts/core/SaveCodec.gd")
+const Visibility = preload("res://scripts/core/Visibility.gd")
 const Opening = preload("res://scripts/core/OpeningBalance.gd")
 
 func _initialize() -> void:
@@ -63,6 +64,11 @@ func _verify(side: int, fog: bool) -> void:
     assert(not Session.upgrade_facility(state,depot)["valid"])
     assert(Session.purchase(state,depot,"mlrs")["valid"])
     assert(Codec.decode(Codec.encode(state)) == state)
+    var own_sight: Dictionary = Visibility.observed_state(state,side)
+    var enemy_sight: Dictionary = Visibility.observed_state(state,1-side)
+    assert(Economy.site_at(own_sight["economy"],depot)[Progress.TIER] == "III")
+    assert(Economy.site_at(enemy_sight["economy"],depot).has(Progress.TIER) != fog)
+    assert(Economy.site_at(state["economy"],depot)[Progress.TIER] == "III")
     for bogus in [1,[],{},true,"I","IV"]:
         var invalid: Dictionary = state.duplicate(true)
         Economy.site_at(invalid["economy"],depot)[Progress.TIER] = bogus
