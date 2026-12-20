@@ -37,7 +37,7 @@ func _run() -> void:
     setup.first_picker.select(0)
     setup.fog_picker.select(0)
     setup._changed(true)
-    assert(not setup.start_button.disabled and setup.summary.text.contains("+125"))
+    assert(not setup.start_button.disabled and setup.summary.text.contains("+100"))
     assert(setup.options()["economy"] == 1 and setup.options()["balance"] == 1)
     setup.start_button.pressed.emit()
     app.new_game_dialog.hide()
@@ -48,7 +48,7 @@ func _run() -> void:
     for unit in state["units"]:
         assert(unit["role"] == "line")
     assert(state["economy"]["credits"] == [400,400])
-    assert(Economy.city_income(state["economy"]) == 125 and Economy.income_for(state["economy"],0) == 125)
+    assert(Economy.city_income(state["economy"]) == 100 and Economy.income_for(state["economy"],0) == 100)
     var owned_cities := 0
     var neutral_cities := 0
     var neutral_producers := 0
@@ -58,9 +58,11 @@ func _run() -> void:
             neutral_cities += int(site["owner"] == -1)
         elif site["owner"] == -1:
             neutral_producers += 1
-    assert([owned_cities,neutral_cities,neutral_producers] == [2,6,4])
+    assert([owned_cities,neutral_cities,neutral_producers] == [2,10,4])
     var city_marker: Dictionary = Markers.inspection_at(state,Vector2i(2,3),0)
-    assert(city_marker["marker"]["income"] == 125)
+    assert(city_marker["marker"]["income"] == 100)
+    assert(Economy.site_at(state["economy"],Vector2i(1,3))["owner"] == 0)
+    assert(Economy.site_at(state["economy"],Vector2i(0,3))["owner"] == 0)
     var depot := Vector2i(3,2)
     assert(not Economy.can_purchase(state,depot,"artillery"))
     var moved: Dictionary = Session.move(state,"P0_2",depot)
@@ -70,17 +72,27 @@ func _run() -> void:
     var ended: Dictionary = Session.end_turn(moved["state"])
     assert(ended["valid"])
     state = ended["state"]
-    assert(Economy.site_at(state["economy"],depot)["owner"] == 0 and state["economy"]["credits"] == [400,525])
+    assert(Economy.site_at(state["economy"],depot)["owner"] == 0 and state["economy"]["credits"] == [400,400])
+    assert(state["opening"]["limit"] == 2 and state["opening"]["starter"] == 1)
+    assert(Codec.decode(Codec.encode(state)) == state)
     state = Session.end_turn(state)["state"]
-    assert(state["economy"]["credits"] == [650,525])
+    assert(state["economy"]["credits"] == [600,400] and not state.has("opening"))
     moved = Session.move(state,"P0_2",Vector2i(3,1))
     assert(moved["valid"] and Economy.can_purchase(moved["state"],depot,"artillery"))
     var produced: Dictionary = Session.purchase(moved["state"],depot,"artillery")
-    assert(produced["valid"] and produced["state"]["economy"]["credits"][0] == 250)
+    assert(produced["valid"] and produced["state"]["economy"]["credits"][0] == 200)
     assert(Codec.decode(Codec.encode(produced["state"])) == produced["state"])
     var corrupt: Dictionary = state.duplicate(true)
     corrupt["economy"][Economy.CONQUEST_FIELD] = "true"
     assert(Codec.encode(corrupt).is_empty())
+    corrupt = state.duplicate(true)
+    corrupt["economy"][Economy.PROFILE_FIELD] = "unknown"
+    assert(Codec.encode(corrupt).is_empty())
+    corrupt["economy"].erase(Economy.PROFILE_FIELD)
+    assert(Codec.encode(corrupt).is_empty()) # legacy 16-site limit still applies
+    var legacy: Dictionary = Economy.create(state["terrain"],true)
+    legacy[Economy.CONQUEST_FIELD] = true
+    assert(Economy.city_income(legacy) == 125)
     for id in range(4):
         for starter in [0,1]:
             app.board.new_game(id,true,true,false,true,true,true,starter,0,Vector2i(10,8),{},"clear",false,"temperate",true)

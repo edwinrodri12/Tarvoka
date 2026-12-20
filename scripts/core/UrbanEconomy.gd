@@ -14,7 +14,11 @@ const START_CREDITS := 300
 const MODERN_START_CREDITS := 2500
 const MODERN_CITY_INCOME := 250
 const CITY_INCOME := 100
-const CONQUEST_CITY_INCOME := 125
+const CONQUEST_CITY_INCOME := 125 # Earlier Conquest saves keep their income.
+const DISTRICT_CITY_INCOME := 100
+const DISTRICT_PROFILE := "districts_v2"
+const PROFILE_FIELD := "conquest_profile"
+const DISTRICT_MAX_SITES := 18
 const CONQUEST_FIELD := "conquest_opening"
 const MAX_CREDITS := 100000
 const MAX_SITES := 16
@@ -88,10 +92,23 @@ static func income_for(economy: Dictionary, faction: int) -> int:
     return count * city_income(economy)
 
 static func city_income(economy: Dictionary) -> int:
-    var modern: bool = economy.get("modern",false) == true
-    if modern and economy.get(CONQUEST_FIELD,false) == true:
+    var mode: Variant = economy.get("modern",false)
+    var modern: bool = mode is bool and mode
+    if is_district_economy(economy):
+        return DISTRICT_CITY_INCOME
+    var conquest: Variant = economy.get(CONQUEST_FIELD,false)
+    if modern and conquest is bool and conquest:
         return CONQUEST_CITY_INCOME
     return MODERN_CITY_INCOME if modern else CITY_INCOME
+
+static func is_district_economy(economy: Dictionary) -> bool:
+    var modern: Variant = economy.get("modern",false)
+    var conquest: Variant = economy.get(CONQUEST_FIELD,false)
+    var profile: Variant = economy.get(PROFILE_FIELD,"")
+    return modern is bool and modern and conquest is bool and conquest and profile is String and profile == DISTRICT_PROFILE
+
+static func site_limit(economy: Dictionary) -> int:
+    return DISTRICT_MAX_SITES if is_district_economy(economy) else MAX_SITES
 
 static func can_capture(unit: Dictionary) -> bool:
     # Scouts and guards must commit to a tile until end of turn; armored
@@ -319,12 +336,14 @@ static func valid(economy: Dictionary, terrain: Array) -> bool:
         return false
     if not economy.get("next_unit") is int or economy["next_unit"] < 1 or economy["next_unit"] > 100000:
         return false
-    if not economy.get("sites") is Array or economy["sites"].is_empty() or economy["sites"].size() > MAX_SITES:
+    if not economy.get("sites") is Array or economy["sites"].is_empty() or economy["sites"].size() > site_limit(economy):
         return false
     if economy.has("modern") and not economy["modern"] is bool:
         return false
     var modern: bool = bool(economy.get("modern", false))
     if economy.has(CONQUEST_FIELD) and (not modern or not economy[CONQUEST_FIELD] is bool or not economy[CONQUEST_FIELD]):
+        return false
+    if economy.has(PROFILE_FIELD) and not is_district_economy(economy):
         return false
     var unique: Dictionary = {}
     var factories := [0, 0]

@@ -534,7 +534,7 @@ func _changed(manual: bool = false) -> void:
     var unavailable: bool = conquest and (size_picker.selected != 0 or seeded)
     start_button.disabled = unavailable
     if conquest:
-        preset_summary += "\n" + ("Elige un mapa fijo de 10 × 8." if unavailable else "2 infantes, 400 créditos, 8 ciudades a +125. Conquista los depósitos y armerías para producir.")
+        preset_summary += "\n" + ("Elige un mapa fijo de 10 × 8." if unavailable else "2 infantes y 400 créditos por bando. 12 ciudades a +100; conquista depósitos y armerías para producir.")
     summary.text = preset_summary + "\n%s vs. %s\nSe solicitará confirmación antes de sustituir la batalla actual." % [blue,red]
     if briefing_line != null:
         briefing_line.text = "RECONOCIMIENTO ACTIVO   ·   %s  |  %s  |  %s" % [

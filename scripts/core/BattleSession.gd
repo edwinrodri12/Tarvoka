@@ -153,7 +153,8 @@ static func end_turn(state: Dictionary, camp_service_policy: Dictionary = {}) ->
         # faction's turn; never grant the loser a bonus reply turn.
         if int(next.get("winner", -1)) != -1:
             return {"valid": true, "state": next}
-    # The responder and every later phase can order freely.
+    # Close the previous opening. District Conquest gives each side the
+    # same opening order allowance; other profiles are unchanged.
     next.erase("opening")
     next["faction"] = 1 - int(state["faction"])
     # One deterministic half-turn elapsed; both factions see exactly the
@@ -164,7 +165,14 @@ static func end_turn(state: Dictionary, camp_service_policy: Dictionary = {}) ->
     # Continue with the post-upkeep army, never restore the pre-consumption array.
     next["units"] = Turns.begin_turn_owned(next["units"], next["faction"])
     if next.has("economy"):
-        next = Economy.begin_turn_owned(next)
+        if Economy.is_district_economy(next["economy"]) and next["economy"]["turn"] == 1:
+            # Both first turns draw only on the starting bank. From the
+            # second turn onward, city income posts at start of turn.
+            var reply_budget: Dictionary = Opening.create(next["units"],next["faction"])
+            if not reply_budget.is_empty():
+                next["opening"] = reply_budget
+        else:
+            next = Economy.begin_turn_owned(next)
     if Visibility.enabled(next):
         next = Visibility.update_exploration_owned(next)
     return {"valid": true, "state": next}

@@ -180,7 +180,7 @@ static func _decode_owned_data(state: Dictionary, dimensions: Vector2i) -> Dicti
             objective["scores"][i] = int(objective["scores"][i])
     if state.has("economy"):
         var urban = state["economy"]
-        if not urban is Dictionary or not urban.get("sites") is Array or urban["sites"].size() > Economy.MAX_SITES or not urban.get("credits") is Array or urban["credits"].size() != 2:
+        if not urban is Dictionary or not urban.get("sites") is Array or urban["sites"].size() > Economy.site_limit(urban) or not urban.get("credits") is Array or urban["credits"].size() != 2:
             return {}
         for key in ["turn", "next_unit"]:
             if not _whole(urban.get(key)):
