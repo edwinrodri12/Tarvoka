@@ -95,7 +95,8 @@ func _rel(head: Node3D, node: Node3D) -> Transform3D:
 	return xf
 
 func _run() -> void:
-	for role in Cache.INFANTRY_ROLES:
+	# The eight cached specialists plus the Guard ("line", built uncached).
+	for role in Cache.INFANTRY_ROLES + ["line"]:
 		for level in [6, 8, 13]:
 			for faction in [0, 3]:
 				var label := "%s f%d L%d" % [role, faction, level]
@@ -164,6 +165,10 @@ func _run() -> void:
 			role + " same number of mesh nodes (no extra draw calls)")
 		plain.free()
 		art.free()
+	# The Guard is not cached; battle builds it through Cache.build all the same.
+	var guard: Node3D = Cache.build("line", 0, true, 8)
+	check(bool(guard.get_meta(HeadV5.FLAG, false)), "line battle unit carries head V5")
+	guard.free()
 	Cache.clear()
 	if failures == 0:
 		print("PASS infantry head V5: %d checks" % checks)

@@ -73,7 +73,8 @@ static func supports(role: String) -> bool:
 
 static func build(role: String, faction: int = -1, finish: bool = true, level: int = 10) -> Node3D:
 	if not supports(role):
-		return Models.build(role, faction, finish, level)
+		# Uncached roles (the Guard "line") still get the battle art.
+		return battle_art(role, Models.build(role, faction, finish, level))
 	return cached(key_for(role, faction, finish, level),
 		func() -> Node3D: return battle_ready(role, Models.build(role, faction, finish, level)))
 
@@ -163,7 +164,7 @@ static func dynamic_names(role: String) -> Dictionary:
 # and review factories keep using Models.build directly. Batching tests compare
 # battle_ready() against battle_art() so they measure batching alone.
 static func battle_art(role: String, model: Node3D) -> Node3D:
-	if model != null and role in INFANTRY_ROLES:
+	if model != null and (role in INFANTRY_ROLES or role == "line"):
 		HeadV5.apply(model)
 	return model
 
