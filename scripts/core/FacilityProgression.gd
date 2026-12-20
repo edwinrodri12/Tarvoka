@@ -1,12 +1,28 @@
 extends RefCounted
 
-# Opt-in test scenario. Prices and unlocks are candidates, not campaign values.
+const Roles = preload("res://scripts/core/UnitRoles.gd")
+# Opt-in modern economy. Levels are zero-based internally. Level I is
+# implicit on disk, including immediately after a change of ownership.
 const ENABLED := "facility_progression"
 const TIER := "facility_tier"
 const DEPOT := "artillery_depot"
 const LEVELS := ["I","II","III"]
-const PRICES := {"II":550,"III":950}
-const MINIMUM := {"spg":1,"sam":1,"mlrs":2}
+const CITY_INCOME := [250,375,550]
+const PRICES := {
+    "city":[500,875], "factory":[250,400], "armor_plant":[450,750],
+    DEPOT:[550,950], "drone_center":[200,350],
+    "airbase":[600,1000], "shipyard":[650,1050]
+}
+# Only newly unlocked units. Basic capture, supply and anti-air must be
+# available immediately, even to a side without enough credits to invest.
+const UNLOCKS := {
+    "factory":[["line","scout","logistics"],["engineer"],["assault"]],
+    "armor_plant":[["piercer","bulwark","apc"],["ifv"],["tank"]],
+    DEPOT:[["artillery","mobile_aa","ew"],["spg","sam"],["mlrs"]],
+    "drone_center":[["uav_recon"],["fpv"],["loitering"]],
+    "airbase":[["transport_heli","attack_heli"],["ucav","fighter"],["bomber"]],
+    "shipyard":[["patrol","landing_ship","usv"],["missile_boat","corvette","frigate"],["destroyer","submarine"]]
+}
 
 static func enabled(economy: Dictionary) -> bool:
     var setting: Variant = economy.get(ENABLED,false)
@@ -19,18 +35,45 @@ static func valid_site(economy: Dictionary, site: Dictionary) -> bool:
     if not site.has(TIER):
         return true
     var value: Variant = site[TIER]
-    return enabled(economy) and site["kind"] == DEPOT and site["owner"] in [0,1] and value is String and value in ["II","III"]
+    return enabled(economy) and PRICES.has(site.get("kind")) and site.get("owner") in [0,1] and value is String and value in ["II","III"]
+
+static func minimum(role: String) -> int:
+    for kind in UNLOCKS:
+        for level in range(LEVELS.size()):
+            if role in UNLOCKS[kind][level]:
+                return level
+    return -1
+
+static func benefit(kind: String, level: int) -> String:
+    if level < 0 or level >= LEVELS.size():
+        return ""
+    if kind == "city":
+        return "%d créditos por turno" % CITY_INCOME[level]
+    if not UNLOCKS.has(kind):
+        return ""
+    var labels := PackedStringArray()
+    for role in UNLOCKS[kind][level]:
+        labels.append(Roles.label(role))
+    return " · ".join(labels)
 
 static func allows(economy: Dictionary, site: Dictionary, role: String) -> bool:
-    return not enabled(economy) or site["kind"] != DEPOT or tier(site) >= int(MINIMUM.get(role,0))
+    if not enabled(economy):
+        return true
+    var kind: String = site.get("kind","")
+    if not UNLOCKS.has(kind):
+        return false
+    for level in range(tier(site)+1):
+        if role in UNLOCKS[kind][level]:
+            return true
+    return false
 
 static func next_upgrade(economy: Dictionary, site: Dictionary, faction: int) -> Dictionary:
-    if not enabled(economy) or site.get("kind","") != DEPOT or site.get("owner",-1) != faction:
+    var kind: String = site.get("kind","")
+    if not enabled(economy) or not PRICES.has(kind) or faction not in [0,1] or site.get("owner",-1) != faction:
         return {}
     if site.get("produced_turn",-1) == economy["turn"]:
         return {}
     var current: int = tier(site)
     if current not in [0,1]:
         return {}
-    var next: String = LEVELS[current+1]
-    return {"tier":next,"cost":PRICES[next]}
+    return {"tier":LEVELS[current+1],"cost":PRICES[kind][current]}

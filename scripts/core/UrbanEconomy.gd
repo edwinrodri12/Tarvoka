@@ -13,7 +13,7 @@ const Logistics = preload("res://scripts/core/Logistics.gd")
 # timer, random drop, monetization system or external online service.
 const START_CREDITS := 300
 const MODERN_START_CREDITS := 2500
-const MODERN_CITY_INCOME := 250
+const MODERN_CITY_INCOME := Progression.CITY_INCOME[0]
 const CITY_INCOME := 100
 const MAX_CREDITS := 100000
 const MAX_SITES := 16
@@ -77,14 +77,24 @@ static func create(terrain: Array, modern_mode: bool = false) -> Dictionary:
 static func cost(role: String) -> int:
     return int(COSTS[role]) if COSTS.has(role) else Arsenal.price(role)
 
+static func city_income(economy: Dictionary, site: Dictionary) -> int:
+    if not economy.get("modern",false):
+        return CITY_INCOME
+    if Progression.enabled(economy) and Progression.valid_site(economy,site):
+        return Progression.CITY_INCOME[Progression.tier(site)]
+    return MODERN_CITY_INCOME
+
+static func valid_city_income(value: Variant) -> bool:
+    return value is int and (value == CITY_INCOME or value in Progression.CITY_INCOME)
+
 static func income_for(economy: Dictionary, faction: int) -> int:
     if faction not in [0, 1]:
         return 0
-    var count := 0
+    var income := 0
     for site in economy.get("sites", []):
         if site is Dictionary and site.get("kind") == "city" and int(site.get("owner", -1)) == faction:
-            count += 1
-    return count * (MODERN_CITY_INCOME if economy.get("modern", false) else CITY_INCOME)
+            income += city_income(economy,site)
+    return income
 
 static func can_capture(unit: Dictionary) -> bool:
     # Scouts and guards must commit to a tile until end of turn; armored
@@ -130,6 +140,8 @@ static func finish_turn_owned(next: Dictionary) -> Dictionary:
 static func _claim(site: Dictionary, faction: int) -> void:
     if site["owner"] != faction:
         site.erase(Progression.TIER)
+        if site["kind"] == "city":
+            site.erase("produced_turn")
         site["owner"] = faction
 
 # Income is credited exactly ONCE when a side begins its next turn.
@@ -353,6 +365,11 @@ static func valid(economy: Dictionary, terrain: Array) -> bool:
                 return false
             if site["owner"] in [0,1]:
                 factories[int(site["owner"])] += 1
+        elif site.has(Progression.TIER):
+            # A city never produces, but upgrading consumes its slot just
+            # like a factory. Keep the marker across same-turn save/load.
+            if not site.get("produced_turn") is int or site["produced_turn"] < 0 or site["produced_turn"] > economy["turn"]:
+                return false
         elif site.has("produced_turn"):
             return false
     return true

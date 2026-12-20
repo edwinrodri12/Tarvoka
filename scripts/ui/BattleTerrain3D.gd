@@ -5,6 +5,7 @@ class_name TarvokaBattleTerrain3D
 # The 2D tactical board, movement rules, saved games and touch orders remain
 # authoritative. This renderer can never alter battle state.
 const Rules = preload("res://scripts/core/Rules.gd")
+const Progression = preload("res://scripts/core/FacilityProgression.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
 const ReviewVisibility = preload("res://scripts/ui/BattleReviewVisibility.gd")
 const Adapter = preload("res://scripts/ui/TerrainVisualMapBridge3D.gd")
@@ -1744,9 +1745,11 @@ static func _make_sites(parent: Node3D,state: Dictionary,
             "kind":str(site["kind"]),"pos":site["pos"],
             "owner":int(site.get("owner",-1)),
             "visual_damage_stage":int(site.get("visual_damage_stage",0))}
-        # Only preserve a VISUALLY EXPLICIT tier. A synthetic default
-        # must not disable deterministic map-size city silhouettes.
-        if site.has("visual_level"):
+        # The live tier overrides previews only for opt-in battles. Keep
+        # legacy city silhouettes and never write art fields to a save.
+        if Progression.enabled(economy):
+            visual_site["visual_level"]=Progression.tier(site)+1
+        elif site.has("visual_level"):
             visual_site["visual_level"]=int(site["visual_level"])
         sites.append(visual_site)
     var control: Dictionary = state.get("control",{})

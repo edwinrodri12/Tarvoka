@@ -150,9 +150,9 @@ static func _installation(state: Dictionary, site: Dictionary, position: Vector2
     var body: String = "Casilla %d,%d  ·  %s" % [position.x+1,position.y+1,urban_cover]
     var phase: String = battle_action_phase(state)
     if type == "city":
-        # Production uses the public marker; legacy reference tests may still
-        # supply a valid original site, whose income is the same base value.
-        var income: int = int(site.get("income",Economy.MODERN_CITY_INCOME if bool(state.get("economy",{}).get("modern",false)) else Economy.CITY_INCOME))
+        # Hidden installations disclose only their base income.
+        var public_site: Dictionary = site if owner_known else {}
+        var income: int = public_site.get("income",Economy.city_income(state.get("economy",{}),public_site))
         if phase == "active":
             body += "\nIngreso: +%d creditos por turno de su propietario" % income
             body += "\nCaptura: infanteria al finalizar el turno"

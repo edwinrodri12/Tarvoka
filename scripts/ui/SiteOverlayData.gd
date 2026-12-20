@@ -85,7 +85,6 @@ static func _snapshots(state: Dictionary, viewer: int, only_cell: Variant = null
     var modern: bool = mode
     var grid_size: Vector2i = Rules.map_size(state["terrain"])
     var bounds := Rect2i(Vector2i.ZERO,grid_size)
-    var revenue: int = Economy.MODERN_CITY_INCOME if modern else Economy.CITY_INCOME
     var phase: String = action_phase(state)
     var active: bool = phase=="active"
     # Only the all-site projection benefits from indexing the army. Delay
@@ -106,13 +105,15 @@ static func _snapshots(state: Dictionary, viewer: int, only_cell: Variant = null
         var kind: String = site["kind"]
         var item: Dictionary = {
             "pos":cell, "kind":kind, "owner":public_owner, "action_phase":phase,
-            "owner_known":owner_known,"income":revenue if kind == "city" else 0,
+            "owner_known":owner_known,"income":Economy.city_income(economy,site if owner_known else {}) if kind == "city" else 0,
             "status":"city" if kind == "city" else "unknown",
             "caption":"", "capture_pending":false,
             "visual_command_city":CommandArt.is_visual_command_city(kind,cell,grid_size),
             "visual_infantry_barracks":kind=="factory",
             "visual_level":clampi(site["visual_level"],1,3) if site.get("visual_level") is int else 1
         }
+        if Economy.Progression.enabled(economy):
+            item["visual_level"] = Economy.Progression.tier(site)+1 if owner_known and Economy.Progression.valid_site(economy,site) else 1
         if not active:
             item["status"] = "city" if kind == "city" else "wait"
             result.append(item)

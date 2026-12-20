@@ -339,7 +339,9 @@ static func observed_state(state: Dictionary, faction: int, sight_out: Variant =
                     site.erase(Progression.TIER)
                     # Every producer (including specialist plants and docks)
                     # carries private production cadence, not only factories.
-                    if site.has("produced_turn"):
+                    if site.kind == "city":
+                        site.erase("produced_turn")
+                    elif site.has("produced_turn"):
                         site["produced_turn"] = -1
     # Unexplored topology is not public knowledge in fog mode. Present it to
     # the planner as unknown/impassable, never as its actual forest/road/water.

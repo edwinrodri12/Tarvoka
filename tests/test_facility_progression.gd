@@ -32,7 +32,7 @@ func _verify(side: int, fog: bool) -> void:
     assert(not Economy.can_purchase_any(start,depot,["spg","sam","mlrs"]))
     assert(not Session.purchase(start,depot,"mlrs")["valid"])
     assert(not Session.upgrade_facility(start,rival)["valid"])
-    assert(not Session.upgrade_facility(start,Vector2i(0 if side==0 else 9,3))["valid"])
+    assert(not Session.upgrade_facility(start,Vector2i(3,4))["valid"])
     var poor: Dictionary = start.duplicate(true)
     poor["economy"]["credits"][side] = 549
     var reject: Dictionary = Session.upgrade_facility(poor,depot)
