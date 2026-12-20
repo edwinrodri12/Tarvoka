@@ -2374,6 +2374,43 @@ static func tactical_quality_level(role: String) -> int:
 static func native_quality_lod(high_quality: bool, used: int, limit: int) -> int:
     return 13 if high_quality else (8 if used<limit else 6)
 
+# Edwin (S23 Ultra, 20-dic): the slanted sun shadow of an aircraft flying 2.45
+# above its tile lands one or two tiles away, so it was hard to tell which
+# tile an air unit occupies. Air units no longer cast that shadow; a soft round
+# shadow lies flat on their own tile instead (child of the model, so it
+# follows moves; compensated for the model's scale and altitude).
+static var _air_shadow_mesh: PlaneMesh
+static func _air_ground_shadow(model: Node3D, altitude: float) -> void:
+    for node in model.find_children("*","GeometryInstance3D",true,false):
+        (node as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    if _air_shadow_mesh == null:
+        var fade := Gradient.new()
+        fade.set_color(0,Color(0,0,0,0.66))
+        fade.set_color(1,Color(0,0,0,0.0))
+        fade.add_point(0.6,Color(0,0,0,0.46))
+        var texture := GradientTexture2D.new()
+        texture.gradient = fade
+        texture.fill = GradientTexture2D.FILL_RADIAL
+        texture.fill_from = Vector2(0.5,0.5)
+        texture.fill_to = Vector2(0.5,0.0)
+        texture.width = 64
+        texture.height = 64
+        var material := StandardMaterial3D.new()
+        material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+        material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+        material.albedo_texture = texture
+        material.render_priority = -1
+        _air_shadow_mesh = PlaneMesh.new()
+        _air_shadow_mesh.size = Vector2(1.75,1.75)
+        _air_shadow_mesh.material = material
+    var blob := MeshInstance3D.new()
+    blob.name = "SombraAereaEnCasilla"
+    blob.mesh = _air_shadow_mesh
+    blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    var k: Vector3 = model.scale
+    blob.scale = Vector3(1.0/maxf(k.x,0.01),1.0,1.0/maxf(k.z,0.01))
+    blob.position = Vector3(0,(-altitude+0.035)/maxf(k.y,0.01),0)
+    model.add_child(blob)
 static func tactical_art_role(role: String) -> String:
     match role:
         "assault": return "infantry_urban"
@@ -2861,6 +2898,8 @@ static func _make_units(parent: Node3D,state: Dictionary,
         if role=="usv" and model.has_meta("m08_art_revision"):
             altitude=0.0
         model.position = world_at(cell)+Vector3(0,model_surface_y(cells,cell)+altitude,0)
+        if Domains.layer(unit) == "air":
+            _air_ground_shadow(model,altitude)
         if role=="loitering" and A03Art.has_model(model):
             model.set_meta("a03_rest_position",model.position)
         if role=="ucav" and A04Art.has_model(model):
