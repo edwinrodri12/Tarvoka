@@ -269,12 +269,23 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
   - Las orejeras pasan de discos negros enormes a copas redondeadas; en L13, el soporte se convierte en tapa metálica.
   - La cara gana mandíbula, mentón y nariz.
   - Solo se cambian mallas: nombres, transformaciones, materiales, color de facción y visibilidad quedan idénticos.
-  - Quedan sin tocar el Estudio, el Arsenal, las revisiones y el ingeniero (V17). La Guardia (`line`) también la recibe desde `b` (`Cache.build` aplica `battle_art` aunque el rol no esté en caché). Sus pruebas de batalla siguen en verde: primitivas compartidas, LOD8, cara, equipo y agarre.
+  - Quedan sin tocar el Estudio, el Arsenal, las revisiones y el ingeniero (V17). La Guardia (`line`) también la recibe desde `6cda74d` (`Cache.build` aplica `battle_art` aunque el rol no esté en caché). Sus pruebas de batalla siguen en verde: primitivas compartidas, LOD8, cara, equipo y agarre.
   - Coste: el soldado tiene de +15 a +20 % de triángulos (cabeza L13 de ~2,4k a ~4k) y las mismas llamadas de dibujo.
   - Prueba: `tests/test_infantry_head_v5.gd` (2173 comprobaciones, en CI con OpenGL). Las pruebas de fusión comparan contra `battle_art()`.
   - Falta que Edwin dé el visto bueno en el teléfono. Las mejillas pueden ser la siguiente pasada.
 - **Lentitud continua en batalla (19-dic):** auditoría de dibujo por unidad. El helicóptero A01 (795 piezas), el G15 (765) y el G16 (501) no tenían fusión de mallas. Ahora la tienen, con sus piezas móviles declaradas en `VEHICLE_DYNAMIC` y la equivalencia probada en `test_r1_unit_static_batching` (2605 comprobaciones). Batalla HQ: de 6 371 a 3 384 piezas visibles; fotograma típico tras una orden de 40–60 a 24–30 ms. Lo que más pesa ahora: el ingeniero (226), el tanque (161) y el G13 (138).
-- **Siguiente paso:** que Edwin confirme en el S23 Ultra si el movimiento ya no se detiene (y si "se detiene" era cierre o congelación). Después, la primera apertura de la batalla 3D (la plantilla HQ del tanque tarda ~2,3 s por facción la primera vez: riesgo de "no responde" en Android), el terreno y el HUD 2D (unas 136 llamadas de canvas), el tiempo de la primera apertura 3D (unos 6 s con `--army 20 --hq`) y la memoria.
+- **APK `6cda74d`** (cabezas V5 con la Guardia, fusión de helicóptero/G15/G16, ingeniero más rápido) en Descargas de Edwin: `TARVOKA-debug-6cda74d-cabezas-fluidez.apk`, 114,6 MB, sha256 empieza por `D681B451EAABEE61`.
+- **Ingeniero, intentos medidos y descartados (20-dic):** se revirtieron porque la ganancia no justificaba la complejidad.
+  - Rejilla espacial en las consultas de superficie de V17. Es idéntica bit a bit, pero no hay ganancia medible frente al ruido.
+  - Plantilla con copia privada de mallas y materiales. Es equivalente en contenido y en reparto de recursos, pero copiar ahora cuesta 67 ms frente a 78 ms de construir: solo duplicar 145 materiales ya son 54 ms. Los materiales deben ser privados porque el daño del ingeniero los modifica.
+  - Medición: con dos ingenieros en el tablero, confirmar una orden cuesta ~130 ms más.
+- **Punto exacto de continuación (20-dic):**
+  1. Reutilizar entre reconstrucciones los modelos de las unidades que no cambiaron (paso 1 de la lista). Hay que tener en cuenta:
+     - el contacto con el suelo (`align_rest`);
+     - restaurar la pose;
+     - los recibos de restos M02–A08;
+     - el `InfantryEngineerBattleIndexController` de Android.
+  2. Que Edwin pruebe el APK `6cda74d` en el S23 Ultra y valide las cabezas.- **Siguiente paso:** que Edwin confirme en el S23 Ultra si el movimiento ya no se detiene (y si "se detiene" era cierre o congelación). Después, la primera apertura de la batalla 3D (la plantilla HQ del tanque tarda ~2,3 s por facción la primera vez: riesgo de "no responde" en Android), el terreno y el HUD 2D (unas 136 llamadas de canvas), el tiempo de la primera apertura 3D (unos 6 s con `--army 20 --hq`) y la memoria.
      - Siguiente paso de dibujo: el antiaéreo móvil (L13: 86 materiales, 23 sin contar color y propiedades), el explorador y la infantería (piezas en extremidades móviles: hay que verificar sus piezas móviles con `discover_dynamic`). Después, el terreno y el HUD 2D (136 llamadas).
      - Siguientes pasos, en orden:
        1. Actualización incremental de la escena 3D al mover, sin reconstruirla entera. Hay que respetar los receptores de restos M02–A08.
