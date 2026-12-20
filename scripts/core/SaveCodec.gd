@@ -46,6 +46,8 @@ static func encode(state: Dictionary) -> String:
         snapshot[Identity.STATE_FIELD] = state[Identity.STATE_FIELD].duplicate(true)
     if state.has("map_seed"):
         snapshot["map_seed"] = int(state["map_seed"])
+    if state.get("enemy_intel") == "basic":
+        snapshot["enemy_intel"] = "basic"
     if state.has(Scenarios.GEOGRAPHY_FIELD):
         snapshot[Scenarios.GEOGRAPHY_FIELD] = int(state[Scenarios.GEOGRAPHY_FIELD])
     if state.has("opening"):
@@ -303,6 +305,9 @@ static func _valid_state(state: Dictionary) -> bool:
             not state.has("weather") or not Weather.valid_cycle(state["weather_cycle"])):
         return false
     if state.has(Identity.STATE_FIELD) and not Identity.is_valid(state[Identity.STATE_FIELD]):
+        return false
+    # Optional match option; only the non-default value is ever stored.
+    if state.has("enemy_intel") and state["enemy_intel"] != "basic":
         return false
     if not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]):
         return false

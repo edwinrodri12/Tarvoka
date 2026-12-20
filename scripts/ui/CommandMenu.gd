@@ -35,6 +35,7 @@ const Weather = preload("res://scripts/core/Weather.gd")
 const MiniMap = preload("res://scripts/ui/BattleMinimap.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Tactics = preload("res://scripts/core/UnitTacticalProfile.gd")
+const StatBars = preload("res://scripts/ui/UnitStatBars.gd")
 
 var board: Control
 var minimap_enabled := false
@@ -90,6 +91,10 @@ var pending_production_role := ""
 var _production_quote: Dictionary = {}
 var production_header_crest: TextureRect
 var production_compare_scroll: ScrollContainer
+# Direct purchase from a building (Edwin, 20-dic): only that building's
+# catalog, without the Batalla/Ejército/Ajustes tabs or the A/B comparator.
+var site_mode := false
+var _stat_caps := {}
 var production_empty_filter: Label
 var _tab_transition: Tween
 var command_buttons: Dictionary = {}
@@ -560,6 +565,27 @@ func _catalog_callback(action:Callable,tab:int,source:Control)->Callable:
         if _catalog_action_current(revision,tab,source):
             action.call()
 
+func _shop_comparator(shop_summary: VBoxContainer) -> void:
+    _heading(shop_summary,"COMPARADOR A / B")
+    production_selection_label = Label.new()
+    production_selection_label.name = "ComparacionSeleccionActual"
+    production_selection_label.add_theme_color_override("font_color",Chrome.MUTED)
+    production_selection_label.add_theme_font_size_override("font_size",12)
+    production_selection_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    shop_summary.add_child(production_selection_label)
+    var preview_scroll := ScrollContainer.new()
+    production_compare_scroll = preview_scroll
+    preview_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    preview_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    preview_scroll.custom_minimum_size.y = 330
+    preview_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+    shop_summary.add_child(preview_scroll)
+    comparison_preview = CompareView.new()
+    comparison_preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    preview_scroll.add_child(comparison_preview)
+    _update_comparison_preview()
+    _description(shop_summary,"A: ficha principal · B: comparación opcional.")
+
 func _production_unit_row(role: String, viewer: int) -> void:
     var record: Dictionary = _production_candidate(role,viewer)
     if record.is_empty() or production_list_body == null:
@@ -612,7 +638,17 @@ func _production_unit_row(role: String, viewer: int) -> void:
     specs.add_theme_font_size_override("font_size",12)
     specs.add_theme_color_override("font_color",Chrome.MUTED)
     specs.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    stack.add_child(specs)
+    if site_mode:
+        var bars := StatBars.new()
+        bars.name = "Barras_" + role
+        bars.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        bars.size_flags_stretch_ratio = 1.4
+        bars.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+        top.add_child(bars)
+        bars.configure(record,_stat_caps)
+        specs.free()
+    else:
+        stack.add_child(specs)
     if record.get("attack_text") is String:
         # U1: "can attack" and range are explicit before buying; text, not
         # colour alone, carries the meaning.
@@ -625,11 +661,16 @@ func _production_unit_row(role: String, viewer: int) -> void:
         stack.add_child(tactics)
     var commands := HBoxContainer.new()
     commands.add_theme_constant_override("separation",6)
-    stack.add_child(commands)
-    var sheet := _action(commands,"FICHA A",_catalog_callback(func(): _select_production_role(role),2,card))
-    sheet.tooltip_text = "Mostrar estadísticas y disponibilidad de esta unidad"
-    var compare := _action(commands,"COMPARAR B",_catalog_callback(func(): _compare_production_role(role),2,card))
-    compare.tooltip_text = "Comparar este modelo con la selección A"
+    if site_mode:
+        commands.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+        top.add_child(commands)
+    else:
+        stack.add_child(commands)
+    if not site_mode:
+        var sheet := _action(commands,"FICHA A",_catalog_callback(func(): _select_production_role(role),2,card))
+        sheet.tooltip_text = "Mostrar estadísticas y disponibilidad de esta unidad"
+        var compare := _action(commands,"COMPARAR B",_catalog_callback(func(): _compare_production_role(role),2,card))
+        compare.tooltip_text = "Comparar este modelo con la selección A"
     var buy: Button = _action(commands,"PRODUCIR",_catalog_callback(func(): _request_production(role),2,card),available)
     buy.tooltip_text = str(record.get("reason",""))
     production_purchase_buttons[role] = buy
@@ -665,9 +706,11 @@ func _update_comparison_preview() -> void:
         var b_name: String = Roles.label(comparison_catalog_role) if not comparison_catalog_role.is_empty() else "Sin comparación"
         production_selection_label.text = "A · %s    |    B · %s" % [a_name,b_name]
 
-func open_for(source: Control, section: String = "") -> void:
+func open_for(source: Control, section: String = "", from_site: bool = false) -> void:
     _discard_exit_quote()
     _discard_production_quote()
+    site_mode = from_site and section == "Produccion"
+    tabs.tabs_visible = not site_mode
     board = source
     refresh()
     match section:
@@ -1093,25 +1136,19 @@ func refresh(allow_auto_select:bool=true) -> void:
                 selected_catalog_role = str(filtered[0]) if not filtered.is_empty() else ""
             if comparison_catalog_role not in filtered or comparison_catalog_role == selected_catalog_role:
                 comparison_catalog_role = str(filtered[1]) if filtered.size() > 1 and selected_catalog_role == str(filtered[0]) else ""
-            _heading(shop_summary,"COMPARADOR A / B")
-            production_selection_label = Label.new()
-            production_selection_label.name = "ComparacionSeleccionActual"
-            production_selection_label.add_theme_color_override("font_color",Chrome.MUTED)
-            production_selection_label.add_theme_font_size_override("font_size",12)
-            production_selection_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-            shop_summary.add_child(production_selection_label)
-            var preview_scroll := ScrollContainer.new()
-            production_compare_scroll = preview_scroll
-            preview_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-            preview_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-            preview_scroll.custom_minimum_size.y = 330
-            preview_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-            shop_summary.add_child(preview_scroll)
-            comparison_preview = CompareView.new()
-            comparison_preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-            preview_scroll.add_child(comparison_preview)
-            _update_comparison_preview()
-            _description(shop_summary,"A: ficha principal · B: comparación opcional.")
+            _stat_caps = {}
+            for role in filtered:
+                var sample: Dictionary = _production_candidate(str(role),viewer)
+                for key in ["attack","defense","move","range_max"]:
+                    _stat_caps[key] = maxi(int(_stat_caps.get(key,1)),int(sample.get(key,0)))
+            if site_mode:
+                comparison_catalog_role = ""
+                # The catalog is the whole point here: give it most of the width.
+                (shop_summary.get_parent() as Control).size_flags_stretch_ratio = 0.5
+                (shop_catalog.get_parent() as Control).size_flags_stretch_ratio = 1.5
+                _description(shop_summary,"Elige una unidad y pulsa PRODUCIR. Las barras comparan cada modelo con el mejor que fabrica esta instalación.")
+            else:
+                _shop_comparator(shop_summary)
             var availability: int = 0
             for role in filtered:
                 var candidate_data: Dictionary = _production_candidate(str(role),viewer)
@@ -1246,6 +1283,9 @@ func _apply_production_gate(record:Dictionary,role:String)->void:
             record["reason"]="Producción no disponible"
 
 func _on_command_visibility_changed()->void:
+    if not visible and site_mode:
+        site_mode = false
+        tabs.tabs_visible = true
     if not is_visible_in_tree():
         _discard_exit_quote()
         _discard_production_quote()

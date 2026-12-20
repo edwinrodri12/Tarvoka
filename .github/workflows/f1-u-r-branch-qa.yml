@@ -99,3 +99,8 @@ jobs:
           run_gl test_r1_graphics_options 'PASS R1 graphics options:' 300s
           run_gl test_r2_heading_and_effect_clock 'PASS R2 heading and effect clock:' 240s
           run_gl test_r1_terrain_chunk_cache 'PASS R1 terrain chunk cache:' 600s
+          run_gl test_building_info_3d 'PASS BUILDING INFO 3D:' 300s
+          run_gl test_r2_hull_heading_all_roles 'PASS hull heading all roles:' 300s
+          run_gl test_touch_swipe_scroll 'PASS touch swipe scroll:' 240s
+          run_gl test_enemy_card_status_overlay 'PASS enemy card and status overlay:' 300s
+          run_gl test_direct_site_actions 'PASS read-only site review:' 300s

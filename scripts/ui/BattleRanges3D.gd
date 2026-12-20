@@ -21,7 +21,21 @@ static func legal_snapshot(state: Dictionary, unit_id: String,
         if unit is Dictionary and str(unit.get("id","")) == unit_id:
             selected = unit
             break
-    if selected.is_empty() or int(selected.get("hp",0)) <= 0 or int(selected.get("faction",-1)) != viewer:
+    if selected.is_empty() or int(selected.get("hp",0)) <= 0:
+        return result
+    if int(selected.get("faction",-1)) != viewer:
+        # A visible enemy inspected by tap (Edwin, 20-dic): its theoretical
+        # reach from observed facts only. Blue: where it can move; orange:
+        # where it could attack after moving. Never an order or a target.
+        var intel: Dictionary = Hints.inspect_enemy(state,unit_id,viewer)
+        if not bool(intel.get("valid",false)):
+            return result
+        for pos in intel.get("moves",{}):
+            if public_cells.has(pos) and bool(public_cells[pos].get("visible",false)):
+                result["moves"][pos] = intel["moves"][pos]
+        for pos in intel.get("attacks",{}):
+            if public_cells.has(pos) and bool(public_cells[pos].get("visible",false)):
+                result["coverage"][pos] = true
         return result
     var authoritative: Dictionary = Hints.for_unit(state,unit_id)
     var footprint: Dictionary = Hints.friendly_weapon_coverage(state,unit_id)

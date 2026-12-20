@@ -58,6 +58,7 @@ const MoveRiskData = preload("res://scripts/ui/MoveRiskComparison.gd")
 const MoveRiskCard = preload("res://scripts/ui/MoveRiskCard.gd")
 const DestinationComparison = preload("res://scripts/ui/DestinationComparison.gd")
 const DestinationComparisonPanel = preload("res://scripts/ui/DestinationComparisonPanel.gd")
+const TouchScrollAssist = preload("res://scripts/ui/TouchScrollAssist.gd")
 # Foreground draw order only: tactical shortcuts use z=5, detail cards
 # z=16/20. Keep the live board and its state underneath the command center.
 const COMMAND_CENTER_DRAW_LAYER := 24
@@ -184,6 +185,7 @@ var first_picker: OptionButton
 var balance_picker: OptionButton
 var roster_picker: OptionButton
 var fog_picker: OptionButton
+var _pending_enemy_intel_basic := false
 var weather_picker: OptionButton
 var weather_cycle_picker: OptionButton
 var weather_status: Label
@@ -461,6 +463,8 @@ func _ready() -> void:
     # so opening a submenu no longer falls back to developer-theme widgets.
     theme = GameUiTheme.create_theme()
     get_viewport().gui_focus_changed.connect(_remember_focus)
+    # Swipe-to-scroll for every menu (touch only; see TouchScrollAssist).
+    add_child.call_deferred(TouchScrollAssist.new())
     var backdrop := ColorRect.new()
     backdrop.color = Color(0.065, 0.082, 0.101)
     backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -2710,6 +2714,9 @@ func _confirm_new_game() -> void:
         str(Weather.TYPES[weather_picker.get_selected_id()]),
         weather_cycle_picker.get_selected_id() == 1,
         Winter.from_index(biome_picker.get_selected_id()))
+    # Match option fixed at start; absent field = full intel (older saves).
+    if _pending_enemy_intel_basic:
+        board.state["enemy_intel"] = "basic"
     _results_seen_signature = -1
     _pending_visual_factions.clear()
     call_deferred("_frame_camera_after_layout")
@@ -3224,7 +3231,9 @@ func _start_skirmish_setup(configuration: Dictionary) -> void:
     first_picker.select(int(configuration["first"]))
     map_seed_picker.value = int(configuration["seed"])
     _pending_visual_factions = Identity.resolved(configuration.get("factions",{}))
-    _new_game() # Same confirmation, permissions and autosave guards.
+    _pending_enemy_intel_basic = int(configuration.get("enemy_intel",0)) == 1
+    _new_game()
+    _pending_enemy_intel_basic = false # Same confirmation, permissions and autosave guards.
 
 func _open_arsenal_from_home() -> void:
     home_menu.hide()
@@ -3458,7 +3467,7 @@ func _open_site_production(site_pos: Vector2i) -> void:
     if building_info_panel != null:
         _dismissed_building_cell = site_pos
         building_info_panel.hide()
-    command_menu.open_for(board,"Produccion")
+    command_menu.open_for(board,"Produccion",true)
     _reveal_screen(command_menu)
 
 func _focus_command_unit(unit_id: String) -> void:

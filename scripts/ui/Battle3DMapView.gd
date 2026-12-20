@@ -39,6 +39,9 @@ const CampHints = preload("res://scripts/core/TacticalHints.gd")
 const ImmersiveHud = preload("res://scripts/ui/ImmersiveBattleHud.gd")
 const SiteInteraction = preload("res://scripts/ui/SiteInteractionData.gd")
 const BuildingInfoCard = preload("res://scripts/ui/BuildingInfoPanel.gd")
+const UnitStatusOverlay = preload("res://scripts/ui/UnitStatusOverlay3D.gd")
+const EnemyCard = preload("res://scripts/ui/EnemyUnitCard.gd")
+const EnemyIntel = preload("res://scripts/core/TacticalHints.gd")
 const FullUnitData = preload("res://scripts/ui/UnitDetailData.gd")
 const FullUnitPanel = preload("res://scripts/ui/UnitDetailPanel.gd")
 const InspectionLayout = preload("res://scripts/ui/InspectionCardLayout.gd")
@@ -140,6 +143,13 @@ var _dismissed_site_cell := Vector2i(-1,-1)
 var _site_card_tap := false
 # open_from_state() runs detached (_live_board null) while a live board reopens.
 var _opening_live := false
+# Health bars over visible units and end-of-turn capture badges (Edwin, 20-dic).
+var status_overlay: Control
+var enemy_card: PanelContainer
+# "Map only" view (Edwin, 20-dic): the board uses the whole screen; only the
+# end-turn and order controls stay. Visual only, per open view.
+var _map_only := false
+var map_only_button: Button
 
 func _ready() -> void:
     hide()
@@ -192,6 +202,9 @@ func _ready() -> void:
     camera.keep_aspect = Camera3D.KEEP_HEIGHT
     preview.add_child(camera)
     camera.current = true
+    status_overlay = UnitStatusOverlay.new()
+    add_child(status_overlay)
+    status_overlay.bind(holder,preview,camera)
 
     var header := PanelContainer.new()
     _legacy_header = header
@@ -329,7 +342,8 @@ func _ready() -> void:
     for descriptor in [
         ["↻",_rotate_camera,"Girar el mapa 3D"],
         ["RANGO",_toggle_ranges,"Mostrar u ocultar rangos legales"],
-        ["FPS",_toggle_city_perf,"Mostrar FPS y niveles de detalle de ciudades, Talleres, Bases Aéreas y Centros de Drones"]
+        ["FPS",_toggle_city_perf,"Mostrar FPS y niveles de detalle de ciudades, Talleres, Bases Aéreas y Centros de Drones"],
+        ["⛶",_toggle_map_only,"Pantalla completa: solo el mapa"]
     ]:
         var shortcut := Button.new()
         shortcut.text = str(descriptor[0])
@@ -337,6 +351,9 @@ func _ready() -> void:
         shortcut.custom_minimum_size = Vector2(48,44)
         shortcut.pressed.connect(descriptor[1])
         _three_d_shortcuts.add_child(shortcut)
+        if str(descriptor[0]) == "⛶":
+            shortcut.name = "PantallaCompletaMapa"
+            map_only_button = shortcut
     _three_d_shortcuts.hide()
     city_perf_probe=CityPerfProbe.new()
     add_child(city_perf_probe)
@@ -357,6 +374,11 @@ func _ready() -> void:
     building_info_panel.close_requested.connect(_close_3d_building_card)
     building_info_panel.minimum_size_changed.connect(_layout_3d_building_card)
     building_info_panel.hide()
+    enemy_card = EnemyCard.new()
+    add_child(enemy_card)
+    enemy_card.z_index = 17
+    enemy_card.close_requested.connect(func(): _show_enemy_card(""))
+    enemy_card.minimum_size_changed.connect(_layout_3d_enemy_card)
     unit_detail_panel = FullUnitPanel.new()
     unit_detail_panel.name = "FichaDetalladaDeUnidad3D"
     add_child(unit_detail_panel)
@@ -390,6 +412,7 @@ func _safe_3d_overlay_rect() -> Rect2:
 
 func _relayout_3d_safe_overlays() -> void:
     _layout_3d_building_card()
+    _layout_3d_enemy_card()
     _layout_3d_unit_detail()
     if _three_d_shortcuts == null or city_perf_probe == null:
         return
@@ -398,7 +421,7 @@ func _relayout_3d_safe_overlays() -> void:
         var shortcuts_min: Vector2 = _three_d_shortcuts.get_combined_minimum_size()
         var shortcuts_size := Vector2(maxf(168.0,shortcuts_min.x),maxf(44.0,shortcuts_min.y))
         _three_d_shortcuts.set_anchors_preset(Control.PRESET_TOP_LEFT)
-        _three_d_shortcuts.position = safe.position+Vector2(safe.size.x-shortcuts_size.x-9.0,67.0)
+        _three_d_shortcuts.position = safe.position+Vector2(safe.size.x-shortcuts_size.x-9.0,9.0 if _map_only else 67.0)
         _three_d_shortcuts.size = shortcuts_size
         var probe_min: Vector2 = city_perf_probe.get_combined_minimum_size()
         var probe_size := Vector2(maxf(280.0,probe_min.x),maxf(129.0,probe_min.y))
@@ -444,6 +467,50 @@ func _layout_3d_building_card() -> void:
     else:
         InspectionLayout.fit(building_info_panel,size,0.43,285.0,406.0,370.0,116.0,86.0,false)
 
+func _layout_3d_enemy_card() -> void:
+    if enemy_card == null:
+        return
+    var safe: Rect2 = _safe_3d_overlay_rect()
+    if safe.has_area():
+        InspectionLayout.fit_in_rect(enemy_card,safe,0.30,250.0,330.0,330.0,116.0,86.0,false)
+    else:
+        InspectionLayout.fit(enemy_card,size,0.30,250.0,330.0,330.0,116.0,86.0,false)
+
+# A visible, living enemy on this cell that the viewer may inspect.
+func _visible_enemy_at(cell: Vector2i) -> String:
+    if not _cells.has(cell) or not bool(_cells[cell].get("visible",false)):
+        return ""
+    var state: Dictionary = _current_state()
+    for unit in state.get("units",[]):
+        if unit is Dictionary and unit.get("pos") == cell and int(unit.get("hp",0)) > 0 and int(unit.get("faction",-1)) != _viewing_side:
+            var id: String = str(unit.get("id",""))
+            if bool(EnemyIntel.inspect_enemy(state,id,_viewing_side).get("valid",false)):
+                return id
+    return ""
+
+# Show (or with "" hide) the enemy card and paint that enemy's reach.
+func _show_enemy_card(enemy_id: String) -> void:
+    if enemy_card == null:
+        return
+    if enemy_id.is_empty():
+        var was_enemy: bool = enemy_card.visible and _selected_hint_unit_id == enemy_card.unit_id
+        enemy_card.hide()
+        if was_enemy and is_instance_valid(_live_board):
+            _selected_hint_unit_id = str(_live_board.get("selected_id"))
+            _refresh_ranges()
+        return
+    var state: Dictionary = _current_state()
+    for unit in state.get("units",[]):
+        if unit is Dictionary and str(unit.get("id","")) == enemy_id:
+            var full: bool = str(state.get("enemy_intel","full")) != "basic"
+            enemy_card.bind(unit,full)
+            building_info_panel.hide()
+            _layout_3d_enemy_card()
+            if full:
+                _selected_hint_unit_id = enemy_id
+                _refresh_ranges()
+            return
+
 func _close_3d_building_card() -> void:
     if building_info_panel == null:
         return
@@ -486,8 +553,31 @@ func _request_3d_site_production(site_pos: Vector2i) -> void:
     close_view()
     site_production_requested.emit(site_pos)
 
+func _toggle_map_only() -> void:
+    set_map_only(not _map_only)
+
+func map_only() -> bool:
+    return _map_only
+
+func set_map_only(enabled: bool) -> void:
+    _map_only = enabled and _immersive_mode
+    if immersive_hud != null:
+        for part in [immersive_hud.top_bar,immersive_hud.radar_panel,immersive_hud.camera_buttons]:
+            if part != null:
+                part.visible = not _map_only
+    if _three_d_shortcuts != null:
+        for shortcut in _three_d_shortcuts.get_children():
+            if shortcut != map_only_button:
+                shortcut.visible = not _map_only
+    if map_only_button != null:
+        map_only_button.text = "✕ ⛶" if _map_only else "⛶"
+        map_only_button.tooltip_text = "Volver a la vista con controles" if _map_only else "Pantalla completa: solo el mapa"
+    _relayout_3d_safe_overlays()
+
 func _set_immersive_mode(enabled: bool) -> void:
     _immersive_mode = enabled
+    if not enabled and _map_only:
+        set_map_only(false)
     if building_info_panel != null and not enabled:
         building_info_panel.hide()
     if unit_detail_panel != null and not enabled:
@@ -1542,6 +1632,10 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     _dims = model.get_meta("board_size")
     # R2: keep each unit's last presented heading across the rebuild.
     _public_motion.apply_headings(_scene,_dims,_viewing_side)
+    status_overlay.show_enemy_health = str(state.get("enemy_intel","full")) != "basic"
+    status_overlay.refresh(_scene,state,_viewing_side)
+    if enemy_card != null and enemy_card.visible:
+        enemy_card.hide()
     var atmosphere: Environment
     var sunlight: DirectionalLight3D
     for child in preview.get_children():
@@ -1858,9 +1952,12 @@ func tap_battle_cell(cell: Vector2i) -> bool:
     # Do not recenter the camera for a live touch. Moving the target under
     # the finger after the first preview makes the second on-map touch land
     # on a DIFFERENT tile; panning/centering remains an explicit gesture.
-    _site_card_tap = friends.is_empty() and intent.is_empty()
+    # A tap on a visible enemy that is not a legal target shows its card.
+    var enemy_id: String = _visible_enemy_at(cell) if friends.is_empty() and intent.is_empty() else ""
+    _site_card_tap = friends.is_empty() and intent.is_empty() and enemy_id.is_empty()
     inspect_cell(cell,false)
     _site_card_tap = false
+    _show_enemy_card(enemy_id)
     if not Orders.can_control(_live_board):
         _update_order_ui()
         return true
@@ -3259,6 +3356,10 @@ func close_view(restore_map_focus: bool = true) -> void:
         unit_detail_panel.hide()
     if building_info_panel != null:
         building_info_panel.hide()
+    if status_overlay != null:
+        status_overlay.clear()
+    if enemy_card != null:
+        enemy_card.hide()
     _dismissed_site_cell = Vector2i(-1,-1)
     _set_immersive_mode(false)
     _restore_occluded_board()

@@ -30,6 +30,8 @@ var roster_picker: OptionButton
 var fog_picker: OptionButton
 var weather_picker: OptionButton
 var weather_cycle_picker: OptionButton
+# Enemy intel shown when an enemy is tapped (Edwin, 20-dic). Fixed at start.
+var enemy_intel_picker: OptionButton
 var economy_picker: OptionButton
 var objective_picker: OptionButton
 var balance_picker: OptionButton
@@ -328,6 +330,10 @@ func _ready() -> void:
         "Clima fijo durante toda la batalla",
         "Variable · cambia cada dos rondas"
     ])
+    enemy_intel_picker = _picker(content,"Info. enemiga",[
+        "Completa · vida, movimiento y alcance",
+        "Básica · solo tipo y vida"
+    ])
     _section(content,"05  /  ORDEN DE DESPLIEGUE")
     summary = Label.new()
     summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -465,7 +471,7 @@ func load_choices(values: Dictionary) -> void:
     rules_scroll.scroll_vertical = 0
     map_code_field.clear()
     selected_factions = Identity.resolved(values.get("factions",{}))
-    for name in ["scenario","biome","size","roster","fog","weather","weather_cycle","economy","objective","balance","first"]:
+    for name in ["scenario","biome","size","roster","fog","weather","weather_cycle","enemy_intel","economy","objective","balance","first"]:
         var picker: OptionButton = get(name + "_picker")
         picker.select(clampi(int(values.get(name,0)),0,picker.item_count-1))
     seed_picker.value = clampi(int(values.get("seed",12345)),Scenarios.MIN_SEED,Scenarios.MAX_SEED)
@@ -585,6 +591,7 @@ func options() -> Dictionary:
         "fog":fog_picker.get_selected_id(),
         "weather":weather_picker.get_selected_id(),
         "weather_cycle":weather_cycle_picker.get_selected_id(),
+        "enemy_intel":enemy_intel_picker.get_selected_id(),
         "economy":economy_picker.get_selected_id(),
         "objective":objective_picker.get_selected_id(),
         "balance":balance_picker.get_selected_id(),

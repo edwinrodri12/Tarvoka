@@ -142,7 +142,22 @@ func _run() -> void:
     assert(main.command_menu.tabs.current_tab == 2)
     assert(board.selected_factory_pos == factory)
     assert(board.state == saved_state) # Opening catalog is not a purchase.
+    # Direct purchase from a building (Edwin, 20-dic): no top tabs, no A/B
+    # comparator, graphical bars per model; the general menu keeps both.
+    var menu = main.command_menu
+    assert(menu.site_mode and not menu.tabs.tabs_visible)
+    assert(menu.comparison_preview == null and menu.production_selection_label == null)
+    assert(not menu.production_list_rows.is_empty())
+    for role in menu.production_list_rows:
+        var row: Control = menu.production_list_rows[role]
+        assert(row.find_child("Barras_" + str(role),true,false) != null)
+        for button in row.find_children("*","Button",true,false):
+            assert(button.text not in ["FICHA A","COMPARAR B"])
     main.command_menu.hide()
+    assert(not menu.site_mode and menu.tabs.tabs_visible)
+    menu.open_for(board,"Produccion")
+    assert(not menu.site_mode and menu.tabs.tabs_visible and menu.comparison_preview != null)
+    menu.hide()
 
     board.pending_order = {"kind":"attack","unit_id":"A"}
     main._open_site_production(factory)
