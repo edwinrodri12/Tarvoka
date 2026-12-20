@@ -62,10 +62,30 @@ func _run() -> void:
     assert(card.visible)
     card.close_button.pressed.emit()
     assert(not card.visible)
-    assert(view.tap_battle_cell(allied_factory))
+    # Rebuilds and selection focus never reopen a closed card by themselves.
+    view._refresh_from_board()
     assert(not card.visible)
+    assert(view.inspect_cell(allied_factory,false))
+    assert(not card.visible)
+    # A new explicit tap on the same building does reopen it.
+    assert(view.tap_battle_cell(allied_factory))
+    assert(card.visible)
+    card.close_button.pressed.emit()
     assert(view.tap_battle_cell(city))
     assert(card.visible)
+    card.close_button.pressed.emit()
+    # Selecting a unit that stands on a factory (where new units appear)
+    # selects the unit; it does not cover the screen with the factory card.
+    for unit in board.state["units"]:
+        if int(unit.get("faction",-1)) == 0:
+            unit["pos"] = allied_factory
+            break
+    view._refresh_from_board()
+    assert(view.tap_battle_cell(allied_factory))
+    assert(not card.visible)
+    assert(not str(board.selected_id).is_empty())
+    view._refresh_from_board()
+    assert(not card.visible)
     view.close_view()
 
     # Standalone offline preview never unlocks a live-game purchase.

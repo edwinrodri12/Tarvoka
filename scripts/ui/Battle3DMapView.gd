@@ -135,6 +135,11 @@ var _prefer_high_quality := OS.has_feature("mobile")
 var building_info_panel
 var unit_detail_panel
 var _dismissed_site_cell := Vector2i(-1,-1)
+# True only while a player's own tap inspects a cell that is not an order
+# target and holds no friendly unit: the one case that may OPEN a site card.
+var _site_card_tap := false
+# open_from_state() runs detached (_live_board null) while a live board reopens.
+var _opening_live := false
 
 func _ready() -> void:
     hide()
@@ -453,6 +458,15 @@ func _inspect_3d_site(cell: Vector2i) -> void:
         building_info_panel.hide()
         if site.is_empty():
             _dismissed_site_cell = Vector2i(-1,-1)
+        return
+    if _site_card_tap:
+        # An explicit tap on the building always reopens its card.
+        _dismissed_site_cell = Vector2i(-1,-1)
+    elif (_live_board != null or _opening_live) and not (building_info_panel.visible and building_info_panel.site_pos == cell):
+        # Rebuilds after each order, the opening focus and selecting a unit
+        # that stands on a factory never pop the card up by themselves; they
+        # only refresh a card the player already has open for this site.
+        building_info_panel.hide()
         return
     if cell == _dismissed_site_cell:
         building_info_panel.hide()
@@ -1591,7 +1605,10 @@ func open_from_board(board: Control, show_ranges: bool = true) -> bool:
         return false
     var viewer: int = 0 if bool(board.get("ai_enabled")) else int(state.get("faction",0))
     var high_quality: bool = _prefer_high_quality and not bool(board.get("battery_saver"))
-    if not open_from_state(state,str(board.get("selected_id")),viewer,show_ranges,high_quality,true,_live_board==board):
+    _opening_live = true
+    var opened: bool = open_from_state(state,str(board.get("selected_id")),viewer,show_ranges,high_quality,true,_live_board==board)
+    _opening_live = false
+    if not opened:
         return false
     _live_board = board
     _sync_board_occlusion()
@@ -1841,7 +1858,9 @@ func tap_battle_cell(cell: Vector2i) -> bool:
     # Do not recenter the camera for a live touch. Moving the target under
     # the finger after the first preview makes the second on-map touch land
     # on a DIFFERENT tile; panning/centering remains an explicit gesture.
+    _site_card_tap = friends.is_empty() and intent.is_empty()
     inspect_cell(cell,false)
+    _site_card_tap = false
     if not Orders.can_control(_live_board):
         _update_order_ui()
         return true
