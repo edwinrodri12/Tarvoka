@@ -429,11 +429,13 @@ func _relayout_3d_safe_overlays() -> void:
         city_perf_probe.position=safe.position+Vector2(safe.size.x-probe_size.x-9.0,119.0)
         city_perf_probe.size=probe_size
     else:
+        # Size the corner group to its buttons (four since the map-only toggle).
+        var corner_min: Vector2 = _three_d_shortcuts.get_combined_minimum_size()
         _three_d_shortcuts.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-        _three_d_shortcuts.offset_left=-177
+        _three_d_shortcuts.offset_left=-9-maxf(168.0,corner_min.x)
         _three_d_shortcuts.offset_right=-9
-        _three_d_shortcuts.offset_top=67
-        _three_d_shortcuts.offset_bottom=111
+        _three_d_shortcuts.offset_top=9 if _map_only else 67
+        _three_d_shortcuts.offset_bottom=_three_d_shortcuts.offset_top+44
         city_perf_probe.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
         city_perf_probe.offset_left=-289
         city_perf_probe.offset_right=-9

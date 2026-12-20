@@ -2379,33 +2379,34 @@ static func native_quality_lod(high_quality: bool, used: int, limit: int) -> int
 # tile an air unit occupies. Air units no longer cast that shadow; a soft round
 # shadow lies flat on their own tile instead (child of the model, so it
 # follows moves; compensated for the model's scale and altitude).
-static var _air_shadow_mesh: PlaneMesh
+# A flat Sprite3D, not a MeshInstance3D: airframe audits (rotor envelope,
+# piece counts, static batching) only inspect the aircraft's own meshes.
+static var _air_shadow_texture: GradientTexture2D
 static func _air_ground_shadow(model: Node3D, altitude: float) -> void:
     for node in model.find_children("*","GeometryInstance3D",true,false):
         (node as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-    if _air_shadow_mesh == null:
+    if _air_shadow_texture == null:
         var fade := Gradient.new()
         fade.set_color(0,Color(0,0,0,0.66))
         fade.set_color(1,Color(0,0,0,0.0))
         fade.add_point(0.6,Color(0,0,0,0.46))
-        var texture := GradientTexture2D.new()
-        texture.gradient = fade
-        texture.fill = GradientTexture2D.FILL_RADIAL
-        texture.fill_from = Vector2(0.5,0.5)
-        texture.fill_to = Vector2(0.5,0.0)
-        texture.width = 64
-        texture.height = 64
-        var material := StandardMaterial3D.new()
-        material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-        material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-        material.albedo_texture = texture
-        material.render_priority = -1
-        _air_shadow_mesh = PlaneMesh.new()
-        _air_shadow_mesh.size = Vector2(1.75,1.75)
-        _air_shadow_mesh.material = material
-    var blob := MeshInstance3D.new()
+        _air_shadow_texture = GradientTexture2D.new()
+        _air_shadow_texture.gradient = fade
+        _air_shadow_texture.fill = GradientTexture2D.FILL_RADIAL
+        _air_shadow_texture.fill_from = Vector2(0.5,0.5)
+        _air_shadow_texture.fill_to = Vector2(0.5,0.0)
+        _air_shadow_texture.width = 64
+        _air_shadow_texture.height = 64
+    var blob := Sprite3D.new()
     blob.name = "SombraAereaEnCasilla"
-    blob.mesh = _air_shadow_mesh
+    blob.texture = _air_shadow_texture
+    blob.axis = Vector3.AXIS_Y
+    blob.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+    blob.shaded = false
+    blob.transparent = true
+    blob.double_sided = true
+    blob.render_priority = -1
+    blob.pixel_size = 1.75/64.0
     blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     var k: Vector3 = model.scale
     blob.scale = Vector3(1.0/maxf(k.x,0.01),1.0,1.0/maxf(k.z,0.01))
