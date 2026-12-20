@@ -58,6 +58,7 @@ const MoveRiskData = preload("res://scripts/ui/MoveRiskComparison.gd")
 const MoveRiskCard = preload("res://scripts/ui/MoveRiskCard.gd")
 const DestinationComparison = preload("res://scripts/ui/DestinationComparison.gd")
 const DestinationComparisonPanel = preload("res://scripts/ui/DestinationComparisonPanel.gd")
+const TouchScrollAssist = preload("res://scripts/ui/TouchScrollAssist.gd")
 # Foreground draw order only: tactical shortcuts use z=5, detail cards
 # z=16/20. Keep the live board and its state underneath the command center.
 const COMMAND_CENTER_DRAW_LAYER := 24
@@ -80,6 +81,8 @@ var _startup_navigation_pending := false
 var _system_back_owned := false
 var _system_back_previous_quit := true
 var _system_back_queued := false
+const FOCUS_HISTORY_LIMIT := 16
+var _focus_history: Array = []
 var objectives_scrim: ColorRect
 var objectives_button: Button
 var compact_objectives_button: Button
@@ -183,6 +186,7 @@ var first_picker: OptionButton
 var balance_picker: OptionButton
 var roster_picker: OptionButton
 var fog_picker: OptionButton
+var _pending_enemy_intel_basic := false
 var weather_picker: OptionButton
 var weather_cycle_picker: OptionButton
 var weather_status: Label
@@ -339,6 +343,32 @@ func _enter_tree() -> void:
 func _exit_tree() -> void:
     _release_system_back()
 
+# Recent focus owners, newest last, held weakly so freed menus never leak.
+func _remember_focus(control: Control) -> void:
+    if control == null or not is_ancestor_of(control):
+        return
+    for i in range(_focus_history.size() - 1, -1, -1):
+        var known: Object = _focus_history[i].get_ref()
+        if known == null or known == control:
+            _focus_history.remove_at(i)
+    _focus_history.append(weakref(control))
+    while _focus_history.size() > FOCUS_HISTORY_LIMIT:
+        _focus_history.pop_front()
+
+# A hidden layer drops its focus; give it back to the newest remembered
+# control that is still visible and focusable. Never steals live focus.
+func _restore_focus_after_back() -> void:
+    if not is_inside_tree():
+        return
+    var owner: Control = get_viewport().gui_get_focus_owner()
+    if owner != null and owner.is_visible_in_tree():
+        return
+    for i in range(_focus_history.size() - 1, -1, -1):
+        var control: Object = _focus_history[i].get_ref()
+        if control is Control and is_ancestor_of(control) and control.is_visible_in_tree() and control.focus_mode != Control.FOCUS_NONE:
+            control.grab_focus()
+            return
+
 func _acquire_system_back() -> void:
     if _system_back_owned or not is_inside_tree():
         return
@@ -369,6 +399,9 @@ func _dispatch_system_back() -> void:
 func _route_system_back() -> void:
     if _startup_navigation_pending or not is_instance_valid(board):
         return
+    # U2 #1857: Back closes one layer; afterwards focus returns to the
+    # control that was focused before that layer (usually its opener).
+    call_deferred("_restore_focus_after_back")
     # A modal always consumes Back. No confirmation signal is emitted.
     if is_instance_valid(new_game_dialog) and new_game_dialog.visible:
         new_game_dialog.hide()
@@ -430,6 +463,9 @@ func _ready() -> void:
     # Install the same game-grade visual language on all native Godot menus,
     # so opening a submenu no longer falls back to developer-theme widgets.
     theme = GameUiTheme.create_theme()
+    get_viewport().gui_focus_changed.connect(_remember_focus)
+    # Swipe-to-scroll for every menu (touch only; see TouchScrollAssist).
+    add_child.call_deferred(TouchScrollAssist.new())
     var backdrop := ColorRect.new()
     backdrop.color = Color(0.065, 0.082, 0.101)
     backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -834,6 +870,7 @@ func _ready() -> void:
     for id in range(Scenarios.LABELS.size()):
         scenario_picker.add_item(Scenarios.label(id), id)
     scenario_picker.add_item(Scenarios.label(Scenarios.RANDOM_SCENARIO_ID), Scenarios.RANDOM_SCENARIO_ID)
+    scenario_picker.add_item(Scenarios.label(Scenarios.GEOGRAPHIC_SCENARIO_ID), Scenarios.GEOGRAPHIC_SCENARIO_ID)
     scenario_picker.select(board.current_scenario_id)
     panel.add_child(scenario_picker)
     var biome_heading := Label.new()
@@ -849,6 +886,9 @@ func _ready() -> void:
     biome_picker.add_item("Delta costero · humedal y litoral",3)
     biome_picker.add_item("Desierto · arena y dunas",4)
     biome_picker.add_item("Urbano · plazas y asfalto",5)
+    biome_picker.add_item("Selva tropical · palmeras",6)
+    biome_picker.add_item("Pantanos · barro y juncos",7)
+    biome_picker.add_item("Archipiélagos · playas y litoral",8)
     biome_picker.select(Winter.index_for(board.state))
     panel.add_child(biome_picker)
     var biome_help := Label.new()
@@ -1026,8 +1066,8 @@ func _ready() -> void:
     new_game_dialog = ConfirmationDialog.new()
     new_game_dialog.title = "Comenzar nueva partida"
     new_game_dialog.dialog_text = "Se reemplazará el autoguardado. Tu partida manual se conservará. ¿Continuar?"
-    new_game_dialog.ok_button_text = "Confirmar"
-    new_game_dialog.cancel_button_text = "Cancelar"
+    # U2: the action names its consequence (the autosave is replaced).
+    GameUiTheme.style_confirmation(new_game_dialog,"Reemplazar autoguardado","Cancelar","danger")
     new_game_dialog.confirmed.connect(_confirm_new_game)
     new_game_dialog.canceled.connect(func():
         _pending_visual_factions.clear()
@@ -1097,6 +1137,7 @@ func _ready() -> void:
     add_child(home_settings_menu)
     home_settings_menu.close_requested.connect(_close_settings_from_home)
     home_settings_menu.setting_requested.connect(_apply_home_setting)
+    home_settings_menu.graphics_changed.connect(_on_graphics_changed)
 
     home_credits_menu = CreditsHomeScreen.new()
     add_child(home_credits_menu)
@@ -2609,7 +2650,7 @@ func _new_game() -> void:
     var map_name: String = "%s (%d × %d)" % [Scenarios.label(scenario_picker.get_selected_id()),dimensions.x,dimensions.y]
     var biome_name: String = Winter.label_for(
         Winter.from_index(biome_picker.get_selected_id()))
-    if scenario_picker.get_selected_id() == Scenarios.RANDOM_SCENARIO_ID:
+    if Scenarios.uses_seed(scenario_picker.get_selected_id()):
         map_name += " (semilla %d)" % int(map_seed_picker.value)
     new_game_dialog.dialog_text = "¿Iniciar %s en modo %s con %s, %s, %s, bioma %s, clima %s y objetivo %s? Comienza %s. Se reemplaza el autoguardado. La partida manual se conserva." % [map_name, mode_name, roster_name, fog_name, urban_name, biome_name, weather_name, objective_name, starter_name]
     var match_identity: Dictionary = _pending_visual_factions if Identity.is_valid(_pending_visual_factions) else Identity.from_state(board.state)
@@ -2670,13 +2711,16 @@ func _confirm_new_game() -> void:
         return
     _close_live_3d_for_navigation(false)
     _close_results_screen()
-    var seed: int = int(map_seed_picker.value) if scenario_picker.get_selected_id() == Scenarios.RANDOM_SCENARIO_ID else 0
+    var seed: int = int(map_seed_picker.value) if Scenarios.uses_seed(scenario_picker.get_selected_id()) else 0
     var next_identity: Dictionary = _pending_visual_factions if Identity.is_valid(_pending_visual_factions) else (Identity.from_state(board.state) if board.state.has(Identity.STATE_FIELD) else {})
     board.new_game(scenario_picker.get_selected_id(), balance_picker.get_selected_id() == 1, fog_picker.get_selected_id() == 1, relay_picker.get_selected_id() == 1, roster_picker.get_selected_id() != 0, economy_picker.get_selected_id() == 1, roster_picker.get_selected_id() == 2, first_picker.get_selected_id(), seed, _selected_map_size(), next_identity,
         str(Weather.TYPES[weather_picker.get_selected_id()]),
         weather_cycle_picker.get_selected_id() == 1,
         Winter.from_index(biome_picker.get_selected_id()),_pending_evolution and Identity.is_valid(_pending_visual_factions))
     _pending_evolution=false
+    # Match option fixed at start; absent field = full intel (older saves).
+    if _pending_enemy_intel_basic:
+        board.state["enemy_intel"] = "basic"
     _results_seen_signature = -1
     _pending_visual_factions.clear()
     call_deferred("_frame_camera_after_layout")
@@ -2700,7 +2744,8 @@ func _reroll_map_seed() -> void:
     if next == previous:
         next = (next % Scenarios.MAX_SEED) + 1
     map_seed_picker.value = next
-    scenario_picker.select(Scenarios.RANDOM_SCENARIO_ID)
+    if not Scenarios.uses_seed(scenario_picker.get_selected_id()):
+        scenario_picker.select(Scenarios.RANDOM_SCENARIO_ID)
 
 func _new_attack_target_button(node_name:String)->Button:
     var button:=Button.new()
@@ -3192,7 +3237,9 @@ func _start_skirmish_setup(configuration: Dictionary) -> void:
     map_seed_picker.value = int(configuration["seed"])
     _pending_evolution = configuration.get("evolution",false)
     _pending_visual_factions = Identity.resolved(configuration.get("factions",{}))
-    _new_game() # Same confirmation, permissions and autosave guards.
+    _pending_enemy_intel_basic = int(configuration.get("enemy_intel",0)) == 1
+    _new_game()
+    _pending_enemy_intel_basic = false # Same confirmation, permissions and autosave guards.
 
 func _open_arsenal_from_home() -> void:
     home_menu.hide()
@@ -3238,6 +3285,12 @@ func _apply_home_setting(key: String) -> void:
         _:
             return
     home_settings_menu.sync_from(board,_minimap_preference)
+
+# Graphics options save themselves (GraphicsPreferences); an existing 3D view
+# applies them to its current scene without rebuilding it.
+func _on_graphics_changed(_key: String) -> void:
+    if battle_3d_view != null and is_instance_valid(battle_3d_view):
+        battle_3d_view.apply_graphics_preferences()
 
 func _close_settings_from_home() -> void:
     home_settings_menu.hide()
@@ -3432,7 +3485,7 @@ func _open_site_production(site_pos: Vector2i) -> void:
     if building_info_panel != null:
         _dismissed_building_cell = site_pos
         building_info_panel.hide()
-    command_menu.open_for(board,"Produccion")
+    command_menu.open_for(board,"Produccion",true)
     _reveal_screen(command_menu)
 
 func _focus_command_unit(unit_id: String) -> void:

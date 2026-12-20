@@ -140,6 +140,7 @@ func _ready() -> void:
     restart_button = _button(action_footer,"REINICIAR MISIÓN",_ask_restart)
     restart_dialog = ConfirmationDialog.new()
     restart_dialog.title = "Reiniciar suministro"
+    Chrome.style_confirmation(restart_dialog,"Reiniciar capítulo","Cancelar","danger")
     restart_dialog.dialog_text = "Se reemplazará solo el checkpoint de C06. Los capítulos completados y las partidas libres no se modificarán."
     restart_dialog.confirmed.connect(_restart_confirmed)
     add_child(restart_dialog)

@@ -11,6 +11,7 @@ signal resupply_requested
 signal site_production_requested(site_pos: Vector2i)
 
 const Terrain = preload("res://scripts/ui/BattleTerrain3D.gd")
+const PerfOverlay = preload("res://scripts/ui/BattlePerfOverlay.gd")
 const EngineerIndexController = preload("res://scripts/ui/InfantryEngineerBattleIndexController.gd")
 const CorvetteReceipts = preload("res://scripts/ui/M03BattleReceiptsV1.gd")
 const SurfaceDroneReceipts = preload("res://scripts/ui/M08BattleReceiptsV1.gd")
@@ -38,6 +39,9 @@ const CampHints = preload("res://scripts/core/TacticalHints.gd")
 const ImmersiveHud = preload("res://scripts/ui/ImmersiveBattleHud.gd")
 const SiteInteraction = preload("res://scripts/ui/SiteInteractionData.gd")
 const BuildingInfoCard = preload("res://scripts/ui/BuildingInfoPanel.gd")
+const UnitStatusOverlay = preload("res://scripts/ui/UnitStatusOverlay3D.gd")
+const EnemyCard = preload("res://scripts/ui/EnemyUnitCard.gd")
+const EnemyIntel = preload("res://scripts/core/TacticalHints.gd")
 const FullUnitData = preload("res://scripts/ui/UnitDetailData.gd")
 const FullUnitPanel = preload("res://scripts/ui/UnitDetailPanel.gd")
 const InspectionLayout = preload("res://scripts/ui/InspectionCardLayout.gd")
@@ -53,6 +57,8 @@ var _scene: Node3D
 var _engineer_index = EngineerIndexController.new()
 var _engineer_index_enabled: bool = OS.has_feature("android")
 var _climate: Climate
+var _water_clock := 0.0
+var _water_tick := 0.0
 var _cursor: MeshInstance3D
 var _cells: Dictionary = {}
 var _dims := Vector2i.ZERO
@@ -78,10 +84,15 @@ var _camp_ai_receipt: Dictionary = {}
 var _viewing_side: int = 0
 var _selected_hint_unit_id: String = ""
 var _ranges_node: Node3D = null
+var _ranges_key: Array = []
 var _ranges_visible: bool = true
 var _range_text: Label
 const GESTURE_DRAG_LIMIT := 18.0
 var _touch_points: Dictionary = {}
+# Real-device measurement panel; created on the first three-finger touch.
+var _perf_overlay: Label = null
+# The 2D board this opaque full-screen view hid while covering it (R1).
+var _occluded_board: Control = null
 var _touch_origin := Vector2.ZERO
 var _touch_suppressed := false
 var _pinch_previous_distance: float = 0.0
@@ -118,6 +129,7 @@ var _three_d_shortcuts: HBoxContainer
 var city_perf_probe
 var _immersive_mode := false
 const NativeFramebuffer = preload("res://scripts/ui/NativeFramebuffer3D.gd")
+const GraphicsPrefs = preload("res://scripts/ui/GraphicsPreferences.gd")
 var _native_framebuffer = NativeFramebuffer.new()
 var _last_input_extent := Vector2.ZERO
 var _projection_was_ready := false
@@ -126,6 +138,18 @@ var _prefer_high_quality := OS.has_feature("mobile")
 var building_info_panel
 var unit_detail_panel
 var _dismissed_site_cell := Vector2i(-1,-1)
+# True only while a player's own tap inspects a cell that is not an order
+# target and holds no friendly unit: the one case that may OPEN a site card.
+var _site_card_tap := false
+# open_from_state() runs detached (_live_board null) while a live board reopens.
+var _opening_live := false
+# Health bars over visible units and end-of-turn capture badges (Edwin, 20-dic).
+var status_overlay: Control
+var enemy_card: PanelContainer
+# "Map only" view (Edwin, 20-dic): the board uses the whole screen; only the
+# end-turn and order controls stay. Visual only, per open view.
+var _map_only := false
+var map_only_button: Button
 
 func _ready() -> void:
     hide()
@@ -178,6 +202,9 @@ func _ready() -> void:
     camera.keep_aspect = Camera3D.KEEP_HEIGHT
     preview.add_child(camera)
     camera.current = true
+    status_overlay = UnitStatusOverlay.new()
+    add_child(status_overlay)
+    status_overlay.bind(holder,preview,camera)
 
     var header := PanelContainer.new()
     _legacy_header = header
@@ -315,7 +342,8 @@ func _ready() -> void:
     for descriptor in [
         ["↻",_rotate_camera,"Girar el mapa 3D"],
         ["RANGO",_toggle_ranges,"Mostrar u ocultar rangos legales"],
-        ["FPS",_toggle_city_perf,"Mostrar FPS y niveles de detalle de ciudades, Talleres, Bases Aéreas y Centros de Drones"]
+        ["FPS",_toggle_city_perf,"Mostrar FPS y niveles de detalle de ciudades, Talleres, Bases Aéreas y Centros de Drones"],
+        ["⛶",_toggle_map_only,"Pantalla completa: solo el mapa"]
     ]:
         var shortcut := Button.new()
         shortcut.text = str(descriptor[0])
@@ -323,6 +351,9 @@ func _ready() -> void:
         shortcut.custom_minimum_size = Vector2(48,44)
         shortcut.pressed.connect(descriptor[1])
         _three_d_shortcuts.add_child(shortcut)
+        if str(descriptor[0]) == "⛶":
+            shortcut.name = "PantallaCompletaMapa"
+            map_only_button = shortcut
     _three_d_shortcuts.hide()
     city_perf_probe=CityPerfProbe.new()
     add_child(city_perf_probe)
@@ -343,6 +374,11 @@ func _ready() -> void:
     building_info_panel.close_requested.connect(_close_3d_building_card)
     building_info_panel.minimum_size_changed.connect(_layout_3d_building_card)
     building_info_panel.hide()
+    enemy_card = EnemyCard.new()
+    add_child(enemy_card)
+    enemy_card.z_index = 17
+    enemy_card.close_requested.connect(func(): _show_enemy_card(""))
+    enemy_card.minimum_size_changed.connect(_layout_3d_enemy_card)
     unit_detail_panel = FullUnitPanel.new()
     unit_detail_panel.name = "FichaDetalladaDeUnidad3D"
     add_child(unit_detail_panel)
@@ -376,6 +412,7 @@ func _safe_3d_overlay_rect() -> Rect2:
 
 func _relayout_3d_safe_overlays() -> void:
     _layout_3d_building_card()
+    _layout_3d_enemy_card()
     _layout_3d_unit_detail()
     if _three_d_shortcuts == null or city_perf_probe == null:
         return
@@ -384,7 +421,7 @@ func _relayout_3d_safe_overlays() -> void:
         var shortcuts_min: Vector2 = _three_d_shortcuts.get_combined_minimum_size()
         var shortcuts_size := Vector2(maxf(168.0,shortcuts_min.x),maxf(44.0,shortcuts_min.y))
         _three_d_shortcuts.set_anchors_preset(Control.PRESET_TOP_LEFT)
-        _three_d_shortcuts.position = safe.position+Vector2(safe.size.x-shortcuts_size.x-9.0,67.0)
+        _three_d_shortcuts.position = safe.position+Vector2(safe.size.x-shortcuts_size.x-9.0,9.0 if _map_only else 67.0)
         _three_d_shortcuts.size = shortcuts_size
         var probe_min: Vector2 = city_perf_probe.get_combined_minimum_size()
         var probe_size := Vector2(maxf(280.0,probe_min.x),maxf(129.0,probe_min.y))
@@ -392,11 +429,13 @@ func _relayout_3d_safe_overlays() -> void:
         city_perf_probe.position=safe.position+Vector2(safe.size.x-probe_size.x-9.0,119.0)
         city_perf_probe.size=probe_size
     else:
+        # Size the corner group to its buttons (four since the map-only toggle).
+        var corner_min: Vector2 = _three_d_shortcuts.get_combined_minimum_size()
         _three_d_shortcuts.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-        _three_d_shortcuts.offset_left=-177
+        _three_d_shortcuts.offset_left=-9-maxf(168.0,corner_min.x)
         _three_d_shortcuts.offset_right=-9
-        _three_d_shortcuts.offset_top=67
-        _three_d_shortcuts.offset_bottom=111
+        _three_d_shortcuts.offset_top=9 if _map_only else 67
+        _three_d_shortcuts.offset_bottom=_three_d_shortcuts.offset_top+44
         city_perf_probe.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
         city_perf_probe.offset_left=-289
         city_perf_probe.offset_right=-9
@@ -430,6 +469,50 @@ func _layout_3d_building_card() -> void:
     else:
         InspectionLayout.fit(building_info_panel,size,0.43,285.0,406.0,370.0,116.0,86.0,false)
 
+func _layout_3d_enemy_card() -> void:
+    if enemy_card == null:
+        return
+    var safe: Rect2 = _safe_3d_overlay_rect()
+    if safe.has_area():
+        InspectionLayout.fit_in_rect(enemy_card,safe,0.30,250.0,330.0,330.0,116.0,86.0,false)
+    else:
+        InspectionLayout.fit(enemy_card,size,0.30,250.0,330.0,330.0,116.0,86.0,false)
+
+# A visible, living enemy on this cell that the viewer may inspect.
+func _visible_enemy_at(cell: Vector2i) -> String:
+    if not _cells.has(cell) or not bool(_cells[cell].get("visible",false)):
+        return ""
+    var state: Dictionary = _current_state()
+    for unit in state.get("units",[]):
+        if unit is Dictionary and unit.get("pos") == cell and int(unit.get("hp",0)) > 0 and int(unit.get("faction",-1)) != _viewing_side:
+            var id: String = str(unit.get("id",""))
+            if bool(EnemyIntel.inspect_enemy(state,id,_viewing_side).get("valid",false)):
+                return id
+    return ""
+
+# Show (or with "" hide) the enemy card and paint that enemy's reach.
+func _show_enemy_card(enemy_id: String) -> void:
+    if enemy_card == null:
+        return
+    if enemy_id.is_empty():
+        var was_enemy: bool = enemy_card.visible and _selected_hint_unit_id == enemy_card.unit_id
+        enemy_card.hide()
+        if was_enemy and is_instance_valid(_live_board):
+            _selected_hint_unit_id = str(_live_board.get("selected_id"))
+            _refresh_ranges()
+        return
+    var state: Dictionary = _current_state()
+    for unit in state.get("units",[]):
+        if unit is Dictionary and str(unit.get("id","")) == enemy_id:
+            var full: bool = str(state.get("enemy_intel","full")) != "basic"
+            enemy_card.bind(unit,full)
+            building_info_panel.hide()
+            _layout_3d_enemy_card()
+            if full:
+                _selected_hint_unit_id = enemy_id
+                _refresh_ranges()
+            return
+
 func _close_3d_building_card() -> void:
     if building_info_panel == null:
         return
@@ -444,6 +527,15 @@ func _inspect_3d_site(cell: Vector2i) -> void:
         building_info_panel.hide()
         if site.is_empty():
             _dismissed_site_cell = Vector2i(-1,-1)
+        return
+    if _site_card_tap:
+        # An explicit tap on the building always reopens its card.
+        _dismissed_site_cell = Vector2i(-1,-1)
+    elif (_live_board != null or _opening_live) and not (building_info_panel.visible and building_info_panel.site_pos == cell):
+        # Rebuilds after each order, the opening focus and selecting a unit
+        # that stands on a factory never pop the card up by themselves; they
+        # only refresh a card the player already has open for this site.
+        building_info_panel.hide()
         return
     if cell == _dismissed_site_cell:
         building_info_panel.hide()
@@ -463,8 +555,31 @@ func _request_3d_site_production(site_pos: Vector2i) -> void:
     close_view()
     site_production_requested.emit(site_pos)
 
+func _toggle_map_only() -> void:
+    set_map_only(not _map_only)
+
+func map_only() -> bool:
+    return _map_only
+
+func set_map_only(enabled: bool) -> void:
+    _map_only = enabled and _immersive_mode
+    if immersive_hud != null:
+        for part in [immersive_hud.top_bar,immersive_hud.radar_panel,immersive_hud.camera_buttons]:
+            if part != null:
+                part.visible = not _map_only
+    if _three_d_shortcuts != null:
+        for shortcut in _three_d_shortcuts.get_children():
+            if shortcut != map_only_button:
+                shortcut.visible = not _map_only
+    if map_only_button != null:
+        map_only_button.text = "✕ ⛶" if _map_only else "⛶"
+        map_only_button.tooltip_text = "Volver a la vista con controles" if _map_only else "Pantalla completa: solo el mapa"
+    _relayout_3d_safe_overlays()
+
 func _set_immersive_mode(enabled: bool) -> void:
     _immersive_mode = enabled
+    if not enabled and _map_only:
+        set_map_only(false)
     if building_info_panel != null and not enabled:
         building_info_panel.hide()
     if unit_detail_panel != null and not enabled:
@@ -1210,12 +1325,32 @@ func _sync_viewport_size() -> void:
     if not holder.stretch:
         return
     var saver: bool = is_instance_valid(_live_board) and bool(_live_board.get("battery_saver"))
-    var shrink: int = tactical_render_shrink(holder.size,saver,_high_quality_live)
+    var shrink: int = tactical_render_shrink(holder.size,saver,_full_resolution_live())
     # With stretch enabled Godot owns the SubViewport size; a manual
     # assignment is rejected with a native warning. Keep a single owner.
     holder.stretch_shrink = shrink
 
+# The original V40 water drifts on one battle-local texture at 10 Hz.
+# Rebuilds keep their phase; battery saver and closing stop the drift.
+func _apply_water_phase() -> void:
+    if is_instance_valid(_scene) and _scene.has_meta("water_material_v40"):
+        var material := _scene.get_meta("water_material_v40") as StandardMaterial3D
+        material.uv1_offset = Vector3(_water_clock*0.01,_water_clock*0.02,0.0)
+
+func _advance_water(delta: float) -> void:
+    if not is_instance_valid(_scene) or not _scene.has_meta("water_material_v40"):
+        return
+    if is_instance_valid(_live_board) and bool(_live_board.get("battery_saver")):
+        _water_tick = 0.0
+        return
+    _water_tick += maxf(delta,0.0)
+    if _water_tick >= 0.1:
+        _water_clock = fposmod(_water_clock+_water_tick,100.0)
+        _water_tick = 0.0
+        _apply_water_phase()
+
 func _process(_delta: float) -> void:
+    _advance_water(_delta)
     # SubViewportContainer may apply a new OS display-scale factor one frame
     # after resizing. Guard ACTUAL GPU texture dimensions, not just UI sizes.
     if not is_visible_in_tree() or preview == null or holder == null:
@@ -1233,14 +1368,38 @@ func _process(_delta: float) -> void:
     if _engineer_index_enabled:
         _engineer_index.step(_engineer_index_interaction_busy())
     if is_instance_valid(_climate):
-        _climate.advance(_delta,_live_board != null and bool(_live_board.get("battery_saver")))
+        _climate.advance(_delta,_live_board != null and bool(_live_board.get("battery_saver")),
+            GraphicsPrefs.enabled("shadows"),GraphicsPrefs.enabled("weather_effects"))
     if _native_framebuffer.active:
         _native_framebuffer.sync(holder,preview)
         return
     var saver: bool = is_instance_valid(_live_board) and bool(_live_board.get("battery_saver"))
-    var cap := Vector2i(640,400) if saver else (Vector2i(2560,1440) if _high_quality_live else Vector2i(1280,800))
+    var cap := Vector2i(640,400) if saver else (Vector2i(2560,1440) if _full_resolution_live() else Vector2i(1280,800))
     if preview.size.x > cap.x or preview.size.y > cap.y:
         holder.stretch_shrink = mini(8,holder.stretch_shrink+1)
+
+# Graphics options (GraphicsPreferences) on top of the quality profile: the
+# high-quality profile keeps its models; resolution and MSAA can be lowered.
+func _full_resolution_live() -> bool:
+    return _high_quality_live and GraphicsPrefs.enabled("native_resolution")
+
+func _apply_render_options() -> void:
+    if preview == null or holder == null:
+        return
+    if _full_resolution_live():
+        _native_framebuffer.enable(holder,preview)
+    else:
+        _native_framebuffer.disable(holder,preview)
+    preview.msaa_3d = Viewport.MSAA_2X if _high_quality_live and GraphicsPrefs.enabled("antialiasing") else Viewport.MSAA_DISABLED
+
+# Called when a graphics option changes while this view exists. No rebuild:
+# resolution, MSAA, shadows and particles all apply to the current scene.
+func apply_graphics_preferences() -> void:
+    _apply_render_options()
+    _sync_viewport_size()
+    if is_instance_valid(_climate):
+        _climate.advance(0.0,is_instance_valid(_live_board) and bool(_live_board.get("battery_saver")),
+            GraphicsPrefs.enabled("shadows"),GraphicsPrefs.enabled("weather_effects"))
 
 func _engineer_index_interaction_busy() -> bool:
     # Cosmetic background work has lower priority than touch/camera,
@@ -1262,6 +1421,7 @@ func engineer_index_receipt() -> Dictionary:
     return _engineer_index.receipt()
 
 func _exit_tree() -> void:
+    _restore_occluded_board()
     _release_live_sfx()
     _engineer_index.close()
 
@@ -1302,6 +1462,8 @@ static func overview_size(dims: Vector2i, extent: Vector2) -> float:
 
 func clear_camera_bookmark() -> void:
     _camera_bookmark.clear()
+    # A replaced battle session starts from deployment headings again.
+    _public_motion.clear_headings()
 
 func _refresh_camera() -> void:
     if camera == null:
@@ -1391,8 +1553,12 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     var weather_mode: String = WeatherRules.from_state(state)
     var initial := Vector2(1.0 if weather_mode==WeatherRules.RAIN else 0.0,
         1.0 if weather_mode==WeatherRules.SNOW else 0.0)
-    if is_instance_valid(_climate) and _live_board != null:
+    var initial_motion:=Vector2.ZERO
+    # Only preserve the same live board; detached/new battle previews start
+    # with their authoritative current weather and a fresh animation clock.
+    if is_instance_valid(_climate) and is_instance_valid(_live_board) and preserve_sfx_owner:
         initial = _climate.weights()
+        initial_motion=_climate.motion_state()
     _viewing_side = viewer if viewer in [0,1] else 0
     var public_selection: String = _friendly_selection(state,selected_id,_viewing_side)
     # Preserve the full live rectangle during a turn refresh. Avoid
@@ -1416,7 +1582,7 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     _live_sync_key = null
     _live_external_pending = false
     _order_quote.clear()
-    # All four handles belong to the old scene. Preserve only climate weights.
+    # All four handles belong to the old scene. Preserve only public visual weights and phase.
     _climate = null
     _cursor = null
     _ranges_node = null
@@ -1426,11 +1592,7 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
         _scene.free()
     _scene = null
     _high_quality_live = high_quality
-    if high_quality:
-        _native_framebuffer.enable(holder,preview)
-    else:
-        _native_framebuffer.disable(holder,preview)
-    preview.msaa_3d = Viewport.MSAA_2X if high_quality else Viewport.MSAA_DISABLED
+    _apply_render_options()
     var model: Node3D = Terrain.build(state,public_selection,_viewing_side,false,false,false,false,false,high_quality)
     if model == null:
         _selected_cell = Vector2i(-1,-1)
@@ -1438,6 +1600,7 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
         close_view()
         return false
     _scene = model
+    _apply_water_phase()
     var visual_biome: String = Biomes.from_state(state)
     var background: Color = Color("#394d5b")
     match visual_biome:
@@ -1451,6 +1614,12 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
             background = Color("#aa967a")
         Biomes.URBAN:
             background = Color("#687782")
+        Biomes.TROPICAL:
+            background = Color("#3d7469")
+        Biomes.WETLAND:
+            background = Color("#5d7164")
+        Biomes.ARCHIPELAGO:
+            background = Color("#4e8999")
     for child in preview.get_children():
         if child is WorldEnvironment and child.environment != null:
             child.environment.background_color = background
@@ -1463,6 +1632,12 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     city_perf_probe.attach_battle(_scene)
     _cells = model.get_meta("public_cells")
     _dims = model.get_meta("board_size")
+    # R2: keep each unit's last presented heading across the rebuild.
+    _public_motion.apply_headings(_scene,_dims,_viewing_side)
+    status_overlay.show_enemy_health = str(state.get("enemy_intel","full")) != "basic"
+    status_overlay.refresh(_scene,state,_viewing_side)
+    if enemy_card != null and enemy_card.visible:
+        enemy_card.hide()
     var atmosphere: Environment
     var sunlight: DirectionalLight3D
     for child in preview.get_children():
@@ -1478,7 +1653,7 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     if weather_mode!=WeatherRules.CLEAR or state.has("weather_cycle") or initial.length_squared()>0.0:
         climate_data = Terrain.weather_geometry(_cells,visual_biome)
     _climate.configure(climate_data["origins"],climate_data["surface"],
-        atmosphere,sunlight,background,weather_mode,initial)
+        atmosphere,sunlight,background,weather_mode,initial,false,initial_motion)
     # Open on the *whole* tactical environment, not zoomed into the first
     # soldier in a corner. The user can still focus the selected unit later.
     _look_at = Terrain.world_at(_dims-Vector2i.ONE)*0.5+Vector3.UP*GROUND_Y
@@ -1526,9 +1701,13 @@ func open_from_board(board: Control, show_ranges: bool = true) -> bool:
         return false
     var viewer: int = 0 if bool(board.get("ai_enabled")) else int(state.get("faction",0))
     var high_quality: bool = _prefer_high_quality and not bool(board.get("battery_saver"))
-    if not open_from_state(state,str(board.get("selected_id")),viewer,show_ranges,high_quality,true,_live_board==board):
+    _opening_live = true
+    var opened: bool = open_from_state(state,str(board.get("selected_id")),viewer,show_ranges,high_quality,true,_live_board==board)
+    _opening_live = false
+    if not opened:
         return false
     _live_board = board
+    _sync_board_occlusion()
     if _camera_bookmark.get("board_id") == board.get_instance_id() and _camera_bookmark.get("dims") == _dims:
         _look_at = _camera_bookmark.focus
         _yaw = _camera_bookmark.yaw
@@ -1577,7 +1756,8 @@ func open_from_board(board: Control, show_ranges: bool = true) -> bool:
         "Radar táctico 3D con niebla protegida; arrastra en el mapa para mover cámara.")
     _sync_3d_radar_footprint()
     if is_instance_valid(_climate):
-        _climate.advance(0.0,bool(board.get("battery_saver")))
+        _climate.advance(0.0,bool(board.get("battery_saver")),
+            GraphicsPrefs.enabled("shadows"),GraphicsPrefs.enabled("weather_effects"))
     _update_order_ui()
     return true
 
@@ -1774,7 +1954,12 @@ func tap_battle_cell(cell: Vector2i) -> bool:
     # Do not recenter the camera for a live touch. Moving the target under
     # the finger after the first preview makes the second on-map touch land
     # on a DIFFERENT tile; panning/centering remains an explicit gesture.
+    # A tap on a visible enemy that is not a legal target shows its card.
+    var enemy_id: String = _visible_enemy_at(cell) if friends.is_empty() and intent.is_empty() else ""
+    _site_card_tap = friends.is_empty() and intent.is_empty() and enemy_id.is_empty()
     inspect_cell(cell,false)
+    _site_card_tap = false
+    _show_enemy_card(enemy_id)
     if not Orders.can_control(_live_board):
         _update_order_ui()
         return true
@@ -2212,7 +2397,7 @@ func _confirm_3d_order() -> void:
                 var before_cell: Vector2i=item["pos"]
                 var target_cell: Vector2i=order.get("cell",Vector2i.ZERO)
                 var origin_world: Vector3=Terrain.world_at(item["pos"])+Vector3(
-                    0,Terrain.height_at(_cells,item["pos"])+(-0.07 if is_patrol else 0.43),0)
+                    0,Terrain.model_surface_y(_cells,item["pos"])+(-0.07 if is_patrol else 0.43),0)
                 if str(item.get("role","")) in ["fighter","bomber"]:
                     var aircraft: Node3D=_scene.find_child("Unidad3D_"+command_id,false,false) as Node3D if _scene!=null else null
                     var marker: String="a08_revision" if str(item.get("role",""))=="bomber" else "fighter_art_revision"
@@ -2220,7 +2405,7 @@ func _confirm_3d_order() -> void:
                         break
                     # Take the authoritative old cell altitude, not a transient pose.
                     origin_world=Terrain.world_at(item["pos"])+Vector3(
-                        0,Terrain.height_at(_cells,item["pos"])+2.45,0)
+                        0,Terrain.model_surface_y(_cells,item["pos"])+2.45,0)
                 visual={
                     "patrol_translate":is_patrol and PatrolActions.can_interpolate(_cells,before_cell,target_cell),
                     "unit_id":command_id,
@@ -2705,6 +2890,7 @@ func _resume_a03_wrecks(entries: Array[Dictionary]) -> void:
 func _refresh_from_board(preserve_camera_gesture: bool = false) -> void:
     if _live_board == null:
         return
+    var perf_started: int = Time.get_ticks_usec()
     var board: Control = _live_board
     var carried_m02: Array[Dictionary]=[]
     if is_instance_valid(_scene):
@@ -2786,6 +2972,18 @@ func _refresh_from_board(preserve_camera_gesture: bool = false) -> void:
     TransportReceipts.adopt(_scene,carried_a06,Terrain.CELL)
     _adopt_a08_public_wrecks(carried_a08)
     _update_order_ui()
+    if _perf_overlay != null:
+        var units: int = (_state_snapshot.get("units",[]) as Array).size()
+        _perf_overlay.note_rebuild(Time.get_ticks_usec()-perf_started,
+            "Mapa %dx%d · %d unidades" % [_dims.x,_dims.y,units])
+
+# Toggles the read-only measurement panel (three-finger touch on the map).
+func toggle_performance_overlay() -> bool:
+    if _perf_overlay == null:
+        _perf_overlay = PerfOverlay.new()
+        _perf_overlay.visible = false
+        add_child(_perf_overlay)
+    return _perf_overlay.toggle()
 
 func inspect_cell(cell: Vector2i, recenter: bool = true) -> bool:
     if not _cells.has(cell):
@@ -2819,7 +3017,7 @@ func inspect_cell(cell: Vector2i, recenter: bool = true) -> bool:
     cursor.name = "CursorInspeccionSinOrden"
     cursor.mesh = ring
     cursor.position = Terrain.world_at(cell)+Vector3(0,
-        Terrain.height_at(_cells,cell)+0.065,0)
+        Terrain.model_surface_y(_cells,cell)+0.065,0)
     _scene.add_child(cursor)
     _cursor = cursor
     if recenter:
@@ -2838,6 +3036,13 @@ func _friendly_unit_at(cell: Vector2i) -> String:
     return ""
 
 func _refresh_ranges() -> void:
+    # R1: ranges depend only on the scene snapshot, the hinted unit and the
+    # toggle. A selection tap used to rebuild them twice (inspect + select).
+    var ranges_key: Array = [_selected_hint_unit_id, _ranges_visible,
+        _scene.get_instance_id() if is_instance_valid(_scene) else 0]
+    if _ranges_visible and is_instance_valid(_ranges_node) and ranges_key == _ranges_key:
+        return
+    _ranges_key = ranges_key
     if _ranges_node != null:
         _ranges_node.get_parent().remove_child(_ranges_node)
         _ranges_node.queue_free()
@@ -2923,6 +3128,29 @@ func _notification(what: int) -> void:
     # gesture. Retire input only; the pending tactical quote stays owned.
     if what==NOTIFICATION_APPLICATION_FOCUS_OUT or (what==NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree()):
         _reset_gesture()
+    if what==NOTIFICATION_VISIBILITY_CHANGED:
+        _sync_board_occlusion()
+
+# R1 (#1857): the 2D board behind this opaque full-screen view was still
+# drawn every frame: at 40x30 it was ~71 % of all draw calls (3,667 of
+# 5,157) and ~8,300 canvas objects. Hide it ONLY while fully covered; its
+# _process, AI pacing, rules and audio keep running (weather/SFX already
+# follow the live 3D owner). Restored before this view hides or leaves.
+func _sync_board_occlusion() -> void:
+    var cover: bool = is_visible_in_tree() and is_instance_valid(_live_board) and \
+        get_global_rect().encloses(_live_board.get_global_rect())
+    if cover and _occluded_board != _live_board:
+        _restore_occluded_board()
+        if _live_board.visible:
+            _live_board.visible = false
+            _occluded_board = _live_board
+    elif not cover:
+        _restore_occluded_board()
+
+func _restore_occluded_board() -> void:
+    if is_instance_valid(_occluded_board):
+        _occluded_board.visible = true
+    _occluded_board = null
 
 func _reset_gesture() -> void:
     _touch_points.clear()
@@ -3025,6 +3253,10 @@ func _on_viewport_input(event: InputEvent) -> void:
                 _touch_suppressed = false
             elif _touch_points.size() >= 2:
                 _begin_pinch()
+                # A third finger already only restarts the pinch and never
+                # taps; it also toggles the measurement panel (#1857 R1).
+                if _touch_points.size() == 3:
+                    toggle_performance_overlay()
         elif _touch_points.has(event.index):
             var final_finger: bool = _touch_points.size() == 1
             var short_tap: bool = not event.canceled and final_finger and not _touch_suppressed and \
@@ -3100,6 +3332,8 @@ func _on_viewport_input(event: InputEvent) -> void:
         accept_event()
 
 func close_view(restore_map_focus: bool = true) -> void:
+    _water_clock = 0.0
+    _water_tick = 0.0
     _public_motion.reset()
     if restore_map_focus and is_instance_valid(_live_board):
         _camera_bookmark = {"board_id":_live_board.get_instance_id(),"dims":_dims,
@@ -3124,8 +3358,13 @@ func close_view(restore_map_focus: bool = true) -> void:
         unit_detail_panel.hide()
     if building_info_panel != null:
         building_info_panel.hide()
+    if status_overlay != null:
+        status_overlay.clear()
+    if enemy_card != null:
+        enemy_card.hide()
     _dismissed_site_cell = Vector2i(-1,-1)
     _set_immersive_mode(false)
+    _restore_occluded_board()
     hide()
     preview.render_target_update_mode = SubViewport.UPDATE_DISABLED
     _native_framebuffer.disable(holder,preview)

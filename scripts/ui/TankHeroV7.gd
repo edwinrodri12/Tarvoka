@@ -41,6 +41,61 @@ static func _smooth_hash(x: float,y: float, period: float) -> float:
     return lerpf(lerpf(_hash(px,py),_hash(px+1,py),u),
         lerpf(_hash(px,py+1),_hash(px+1,py+1),u),v)
 
+# R1 (first battle open): grid[(y - y0) * w + (x - x0)] equals
+# _smooth_hash(float(x) * sx, float(y) * sy, period) exactly: the very same
+# operations in the same order, but the lattice hashes and smoothstep weights
+# are computed once per row/column instead of four hashes per pixel.
+static func _smooth_grid(w: int, h: int, period: float, x0: int = 0, y0: int = 0,
+        sx: float = 1.0, sy: float = 1.0) -> PackedFloat64Array:
+    var pxs := PackedInt64Array()
+    var us := PackedFloat64Array()
+    pxs.resize(w)
+    us.resize(w)
+    for i in range(w):
+        var fx: float = (float(x0+i)*sx)/period
+        var px: int = floori(fx)
+        var u: float = fx-float(px)
+        pxs[i] = px
+        us[i] = u*u*(3.0-2.0*u)
+    var pys := PackedInt64Array()
+    var vs := PackedFloat64Array()
+    pys.resize(h)
+    vs.resize(h)
+    for j in range(h):
+        var fy: float = (float(y0+j)*sy)/period
+        var py: int = floori(fy)
+        var v: float = fy-float(py)
+        pys[j] = py
+        vs[j] = v*v*(3.0-2.0*v)
+    var px_min: int = pxs[0]
+    var px_max: int = pxs[0]
+    for px in pxs:
+        px_min = mini(px_min,px)
+        px_max = maxi(px_max,px)
+    var py_min: int = pys[0]
+    var py_max: int = pys[0]
+    for py in pys:
+        py_min = mini(py_min,py)
+        py_max = maxi(py_max,py)
+    var lw: int = px_max-px_min+2
+    var lh: int = py_max-py_min+2
+    var lattice := PackedFloat64Array()
+    lattice.resize(lw*lh)
+    for ly in range(lh):
+        for lx in range(lw):
+            lattice[ly*lw+lx] = _hash(px_min+lx,py_min+ly)
+    var grid := PackedFloat64Array()
+    grid.resize(w*h)
+    for j in range(h):
+        var row: int = (pys[j]-py_min)*lw
+        var v: float = vs[j]
+        for i in range(w):
+            var k: int = row+pxs[i]-px_min
+            var u: float = us[i]
+            grid[j*w+i] = lerpf(lerpf(lattice[k],lattice[k+1],u),
+                lerpf(lattice[k+lw],lattice[k+lw+1],u),v)
+    return grid
+
 static func _army_texture() -> ImageTexture:
     # Neutral roughness-ready ENAMEL modulation. Color resides in each
     # independently tintable armor material; gone is the V7 problem of every
@@ -49,11 +104,14 @@ static func _army_texture() -> ImageTexture:
         return _paint_map
     const SIDE := 256
     var img := Image.create(SIDE,SIDE,false,Image.FORMAT_RGBA8)
+    var broad_grid := _smooth_grid(SIDE,SIDE,72.0)
+    var medium_grid := _smooth_grid(SIDE,SIDE,21.0)
+    var fine_grid := _smooth_grid(SIDE,SIDE,4.0)
     for y in range(SIDE):
         for x in range(SIDE):
-            var broad: float = _smooth_hash(float(x),float(y),72.0)
-            var medium: float = _smooth_hash(float(x),float(y),21.0)
-            var fine: float = _smooth_hash(float(x),float(y),4.0)
+            var broad: float = broad_grid[y*SIDE+x]
+            var medium: float = medium_grid[y*SIDE+x]
+            var fine: float = fine_grid[y*SIDE+x]
             var grit: float = _hash(x,y)
             var dusty: float = (1.0-float(y)/255.0) * 0.028
             var value: float = 0.88 + 0.13*(broad-0.5) + \
@@ -70,12 +128,15 @@ static func _army_micro_normal() -> ImageTexture:
         return _micro_normal
     const SIDE := 256
     var img := Image.create(SIDE,SIDE,false,Image.FORMAT_RGBA8)
+    # One-pixel margin: grid index (y+1)*(SIDE+2)+(x+1) is pixel (x, y).
+    const W := SIDE+2
+    var micro := _smooth_grid(W,W,5.0,-1,-1)
     for y in range(SIDE):
         for x in range(SIDE):
-            var x1: float = _smooth_hash(float(x+1),float(y),5.0)
-            var x0: float = _smooth_hash(float(x-1),float(y),5.0)
-            var y1: float = _smooth_hash(float(x),float(y+1),5.0)
-            var y0: float = _smooth_hash(float(x),float(y-1),5.0)
+            var x1: float = micro[(y+1)*W+x+2]
+            var x0: float = micro[(y+1)*W+x]
+            var y1: float = micro[(y+2)*W+x+1]
+            var y0: float = micro[y*W+x+1]
             var dx: float = (x1-x0)*0.29
             var dy: float = (y1-y0)*0.29
             var normal: Vector3 = Vector3(-dx,-dy,1.0).normalized()
@@ -89,9 +150,10 @@ static func _army_micro_roughness() -> ImageTexture:
         return _micro_roughness
     const SIDE := 256
     var img := Image.create(SIDE,SIDE,false,Image.FORMAT_RGBA8)
+    var patch_grid := _smooth_grid(SIDE,SIDE,26.0)
     for y in range(SIDE):
         for x in range(SIDE):
-            var patch: float = _smooth_hash(float(x),float(y),26.0)
+            var patch: float = patch_grid[y*SIDE+x]
             var grit: float = _hash(x,y)
             var value: float = clampf(0.73+0.15*(patch-0.5)+0.06*(grit-0.5),0.59,0.87)
             img.set_pixel(x,y,Color(value,value,value,1))

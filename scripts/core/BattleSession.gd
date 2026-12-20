@@ -18,6 +18,7 @@ const Camps = preload("res://scripts/core/CampTactics.gd")
 const CampServices = preload("res://scripts/core/CampServices.gd")
 const CampCombat = preload("res://scripts/core/CampCombat.gd")
 const Roster = preload("res://scripts/core/UnitRosterContract.gd")
+const FogMovement = preload("res://scripts/core/FogMovement.gd")
 
 # Scene-independent two-faction battle state. All operations return fresh dictionaries.
 static func start(units: Array, terrain: Array, first_faction: int = 0, fog_enabled: bool = false, relay_mode: bool = false, economy_mode: bool = false, modern_mode: bool = false, balanced_opening: bool = false, weather: String = "clear", dynamic_weather: bool = false, facility_progression: bool = false) -> Dictionary:
@@ -57,10 +58,19 @@ static func start(units: Array, terrain: Array, first_faction: int = 0, fog_enab
 static func move(state: Dictionary, unit_id: String, destination: Vector2i) -> Dictionary:
     if not _valid_action_authority(state) or not Opening.can_order(state):
         return {"valid": false, "state": state.duplicate(true)}
-    # In the first fog prototype, movement destinations must be visible;
-    # this also prevents hidden occupancy from revealing enemy coordinates.
-    if Visibility.enabled(state) and not Visibility.visible_cells(state, int(state["faction"])).has(destination):
-        return {"valid": false, "state": state.duplicate(true)}
+    if Visibility.enabled(state):
+        # F1: fog limits information, never physical mobility. The order is
+        # checked against public knowledge only, then resolved once with the
+        # real board. Hidden contact follows FogMovement.CONTACT_POLICY.
+        if not Rules.inside(destination, state["terrain"]):
+            return {"valid": false, "state": state.duplicate(true)}
+        var sight: Dictionary = Visibility.sight_snapshot(state, int(state["faction"]))
+        var fog_action: Dictionary = FogMovement.resolve(state, unit_id, destination, sight["visible"], sight["explored"])
+        var applied: Dictionary = _apply(state, fog_action)
+        if applied.get("valid", false) and fog_action.get("interrupted", false):
+            applied["interrupted"] = true
+            applied["requested"] = destination
+        return applied
     var action: Dictionary = MoveActions.move(state["units"], unit_id, destination, state["faction"], state["terrain"], Weather.from_state(state))
     return _apply(state, action)
 

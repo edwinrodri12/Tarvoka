@@ -109,6 +109,7 @@ func _ready() -> void:
     restart = _button(footer,"REINICIAR",_confirm_restart)
     restart_dialog = ConfirmationDialog.new()
     restart_dialog.title = "Reiniciar misión"
+    Chrome.style_confirmation(restart_dialog,"Reiniciar misión","Cancelar","danger")
     restart_dialog.dialog_text = "Se reemplazará el checkpoint de esta misión."
     restart_dialog.confirmed.connect(_restart)
     add_child(restart_dialog)

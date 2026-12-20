@@ -63,9 +63,11 @@ func _initialize() -> void:
     assert(not blocked["valid"] and blocked["action"] == "none")
 
     # Under fog an explored route may contain remembered endpoints that
-    # are no longer visible. Do not prefer an illegal endpoint over a
-    # shorter legal advance. A second friendly observer sees the enemy,
-    # but has already acted and cannot take the order itself.
+    # are no longer visible. Since F1 the authority accepts such an order
+    # from public knowledge (FogMovement), but the AI keeps its narrower
+    # visible-endpoint subset and takes the shorter visible advance.
+    # A second friendly observer sees the enemy, but has already acted and
+    # cannot take the order itself.
     for side in [0,1]:
         var forward: int = 1 if side == 0 else -1
         var start := Vector2i(1,3) if side == 0 else Vector2i(8,3)
@@ -89,7 +91,7 @@ func _initialize() -> void:
         assert(Visibility.is_unit_visible(observed,side,"T"))
         assert(not Visibility.visible_cells(observed,side).has(hidden_end))
         assert(Visibility.explored_cells(observed,side).has(hidden_end))
-        assert(not Session.move(observed,"M",hidden_end)["valid"])
+        assert(Session.move(observed,"M",hidden_end)["valid"])
         assert(Session.move(observed,"M",legal_end)["valid"])
         var before: Dictionary = observed.duplicate(true)
         var advance: Dictionary = AI.step(observed)

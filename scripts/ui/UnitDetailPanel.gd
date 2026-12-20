@@ -6,6 +6,7 @@ signal close_requested
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const ArtIcon = preload("res://scripts/ui/UnitArtIcon.gd")
 const Factions = preload("res://scripts/ui/VisualStyle.gd")
+const RangeDiagram = preload("res://scripts/ui/UnitRangeDiagram.gd")
 
 var inspected_id: String = ""
 var title_label: Label
@@ -20,6 +21,11 @@ var features_label: Label
 var level_label: Label
 var close_button: Button
 var detail_scroll: ScrollContainer
+var range_section: VBoxContainer
+var range_diagram: Control
+var range_legend: Label
+var strengths_label: Label
+var weaknesses_label: Label
 var _stat_names: Array[String] = []
 var _stat_values: Array[Label] = []
 
@@ -98,6 +104,25 @@ func _ready() -> void:
     stats_grid.add_theme_constant_override("v_separation",6)
     details.add_child(stats_grid)
     level_label=_txt(details,"",12,Chrome.MUTED)
+    range_section=VBoxContainer.new()
+    range_section.name="SegundaVistaAlcance"
+    range_section.add_theme_constant_override("separation",4)
+    details.add_child(range_section)
+    _txt(range_section,"ALCANCE Y MOVIMIENTO",12,Chrome.GOLD)
+    var diagram_row:=HBoxContainer.new()
+    diagram_row.add_theme_constant_override("separation",8)
+    range_section.add_child(diagram_row)
+    range_diagram=RangeDiagram.new()
+    range_diagram.name="DiagramaDeAlcance"
+    diagram_row.add_child(range_diagram)
+    range_legend=_txt(diagram_row,"",11,Chrome.TEXT)
+    range_legend.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+    _txt(details,"FORTALEZAS (SEGÚN LAS REGLAS)",12,Chrome.GOLD)
+    strengths_label=_txt(details,"",12,Chrome.TEXT)
+    strengths_label.name="FortalezasJustificadas"
+    _txt(details,"DEBILIDADES (SEGÚN LAS REGLAS)",12,Chrome.GOLD)
+    weaknesses_label=_txt(details,"",12,Chrome.TEXT)
+    weaknesses_label.name="DebilidadesJustificadas"
     _txt(details,"CAPACIDADES Y CONDICIONES",12,Chrome.GOLD)
     features_label=_txt(details,"",12,Chrome.TEXT)
     _txt(details,"VENTAJAS Y LIMITACIONES",12,Chrome.GOLD)
@@ -188,6 +213,11 @@ func _clear_projection() -> void:
     level_label.text=""
     features_label.text=""
     note_label.text=""
+    strengths_label.text=""
+    weaknesses_label.text=""
+    range_legend.text=""
+    range_diagram.call("configure",0,1,1,false,false)
+    range_section.hide()
     health.max_value=1
     health.value=0
     icon.hide()
@@ -227,4 +257,22 @@ func bind_dossier(data: Dictionary) -> void:
         features.append(str(item))
     features_label.text="\n".join(features)
     note_label.text=str(data.get("note","Sin bonificaciones especiales registradas."))
+    strengths_label.text="\n".join(_strings(data.get("strengths",[])))
+    weaknesses_label.text="\n".join(_strings(data.get("weaknesses",[])))
+    var diagram: Variant=data.get("range_diagram")
+    if diagram is Dictionary and diagram.get("move") is int and diagram.get("min") is int and diagram.get("max") is int:
+        range_diagram.call("configure",diagram["move"],diagram["min"],diagram["max"],
+            bool(diagram.get("armed",false)),bool(diagram.get("one_way",false)),str(diagram.get("surface","llanura")))
+        range_legend.text="\n".join(range_diagram.call("legend"))
+        range_section.show()
+    else:
+        range_section.hide()
     show()
+
+static func _strings(raw: Variant) -> PackedStringArray:
+    var lines: PackedStringArray=[]
+    if raw is Array or raw is PackedStringArray:
+        for item in raw:
+            if item is String:
+                lines.append("• "+item)
+    return lines

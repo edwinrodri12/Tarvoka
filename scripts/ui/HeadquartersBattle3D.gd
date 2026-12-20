@@ -12,6 +12,7 @@ const Rules=preload("res://scripts/core/Rules.gd")
 const CHILD_NAME:String="CuartelGeneralMapaV6"
 const MODEL_SCALE:float=0.152
 const DAMAGE_APPEARANCES:=["operativo","leve","moderado","critico","destruido"]
+const TemplateCache=preload("res://scripts/ui/UnitModelTemplateCache.gd")
 
 static func build(level:int,faction:int,damage:int) -> Node3D:
     if level<1 or level>3 or faction< -1 or faction>=Style.FACTIONS.size():
@@ -81,7 +82,9 @@ static func build_site(state:Dictionary,site:Dictionary,
     var faction:int=Command.faction_index(state,public_owner)
     var level:int=clampi(int(site.get("visual_level",1)),1,3) if owner_currently_visible else 1
     var damage:int=clampi(int(site.get("visual_damage_stage",0)),0,4) if owner_currently_visible else 0
-    var visual:Node3D=build(level,faction,damage)
+    # R1: pure factory of (level, faction, damage); shared-template instance.
+    var visual:Node3D=TemplateCache.cached("site_hq|%d|%d|%d" % [level,faction,damage],
+        func() -> Node3D: return build(level,faction,damage))
     if visual!=null:
         visual.set_meta("public_owner",public_owner)
         visual.set_meta("production_authority","UrbanEconomy")

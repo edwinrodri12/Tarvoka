@@ -104,7 +104,7 @@ func _initialize() -> void:
     board._record_attack_effect(front,shot,"A","X")
     assert(board.combat_effects.size() == 1)
     assert(board.combat_effects[0]["target"] == Vector2i(2,2))
-    board._process(0.60)
+    for _fx_step in range(12): board._process(0.05) # R2: real <=50 ms frames, 0.6 s total
     assert(board.combat_effects.is_empty())
     var hidden: Dictionary = Session.start([
         Roles.make_unit("A",0,Vector2i(1,2),"tank"),

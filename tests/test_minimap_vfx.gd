@@ -244,7 +244,7 @@ func _run() -> void:
     board.queue_redraw()
     await process_frame
     assert(board.state == before)
-    board._process(0.24)
+    for _fx_step in range(5): board._process(0.048) # R2: real <=50 ms frames, 0.24 s total
     assert(board.state == before)
     map.queue_redraw()
     await process_frame

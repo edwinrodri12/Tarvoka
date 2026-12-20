@@ -49,7 +49,10 @@ jobs:
         run: |
           set -euo pipefail
           grep -Fq 'role=="engineer"' scripts/ui/BattleTerrain3D.gd
-          grep -Fq 'Models.build("infantry_engineer",engineer_faction,true,8)' scripts/ui/BattleTerrain3D.gd
+          # Since 3507c1ae the engineer keeps LOD8 inside the Android detail
+          # budget and falls back to LOD6 beyond it, like the other roles.
+          grep -Fq 'Models.build("infantry_engineer",engineer_faction,true,engineer_level)' scripts/ui/BattleTerrain3D.gd
+          grep -Fq 'engineer_level: int = 8 if high_quality or detailed < detail_limit else 6' scripts/ui/BattleTerrain3D.gd
           grep -Fq 'FactionIdentity.key_for(state,faction)' scripts/ui/BattleTerrain3D.gd
           grep -Fq 'MAX_DETAILED_UNITS' scripts/ui/BattleTerrain3D.gd
           test -s scripts/ui/InfantryEngineerDorsalV12.gd

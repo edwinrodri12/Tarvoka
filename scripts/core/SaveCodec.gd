@@ -48,6 +48,10 @@ static func encode(state: Dictionary) -> String:
         snapshot[Identity.STATE_FIELD] = state[Identity.STATE_FIELD].duplicate(true)
     if state.has("map_seed"):
         snapshot["map_seed"] = int(state["map_seed"])
+    if state.get("enemy_intel") == "basic":
+        snapshot["enemy_intel"] = "basic"
+    if state.has(Scenarios.GEOGRAPHY_FIELD):
+        snapshot[Scenarios.GEOGRAPHY_FIELD] = int(state[Scenarios.GEOGRAPHY_FIELD])
     if state.has("opening"):
         snapshot["opening"] = state["opening"].duplicate(true)
     if state.has("control"):
@@ -161,6 +165,11 @@ static func _decode_owned_data(state: Dictionary, dimensions: Vector2i) -> Dicti
         if not _whole(state["map_seed"]):
             return {}
         state["map_seed"] = int(state["map_seed"])
+    if state.has(Scenarios.GEOGRAPHY_FIELD):
+        var geography: Variant = state[Scenarios.GEOGRAPHY_FIELD]
+        if not _whole(geography):
+            return {}
+        state[Scenarios.GEOGRAPHY_FIELD] = int(geography)
     if state.has("control"):
         var objective = state["control"]
         if not objective is Dictionary or not objective.get("nodes") is Array or objective["nodes"].size() > Relays.MAX_NODES:
@@ -313,6 +322,9 @@ static func _valid_state(state: Dictionary) -> bool:
         return false
     if state.has(Identity.STATE_FIELD) and not Identity.is_valid(state[Identity.STATE_FIELD]):
         return false
+    # Optional match option; only the non-default value is ever stored.
+    if state.has("enemy_intel") and state["enemy_intel"] != "basic":
+        return false
     if not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]):
         return false
     var dimensions: Vector2i = Rules.map_size(state["terrain"])
@@ -323,10 +335,19 @@ static func _valid_state(state: Dictionary) -> bool:
     # Disallow invalid or unrecognized values from untrusted JSON.
     if state.has(Winter.FIELD) and not Winter.valid(state[Winter.FIELD]):
         return false
+    if state.has(Scenarios.GEOGRAPHY_FIELD):
+        if not state.has("map_seed") or not state[Scenarios.GEOGRAPHY_FIELD] is int:
+            return false
+        if state[Scenarios.GEOGRAPHY_FIELD] != Scenarios.GEOGRAPHY_VERSION:
+            return false
     if state.has("map_seed"):
         if not state["map_seed"] is int or not Scenarios.valid_seed(int(state["map_seed"])):
             return false
-        if state["terrain"] != Scenarios.seeded_terrain(int(state["map_seed"]),dimensions):
+        var expected: Array = Scenarios.geographic_terrain(
+            int(state["map_seed"]),dimensions,Winter.from_state(state),
+            int(state[Scenarios.GEOGRAPHY_FIELD])) if state.has(Scenarios.GEOGRAPHY_FIELD) else (
+                Scenarios.seeded_terrain(int(state["map_seed"]),dimensions))
+        if state["terrain"] != expected:
             return false
     # Casualties keep their records. An empty roster cannot come from
     # battle play, yet Turns.winner([]) would otherwise look nonterminal.

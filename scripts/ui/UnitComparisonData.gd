@@ -6,6 +6,7 @@ const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
+const Tactics = preload("res://scripts/core/UnitTacticalProfile.gd")
 
 # Price and numbers come from the actual production catalog. Previewing a
 # candidate is read-only; Purchase still requires Economy.can_purchase.
@@ -59,6 +60,7 @@ static func candidate(state: Dictionary, site_pos: Vector2i, role: String, viewe
     var targets: String = "Sin ataque" if int(unit.get("attack",0)) <= 0 or target_domains.is_empty() else "/".join(target_domains)
     var fuel_capacity: int = Logistics.fuel_capacity(role) if modern else 0
     var ammo_capacity: int = Logistics.ammo_capacity(role) if modern else 0
+    var tactical: Dictionary = Tactics.for_role(role,modern)
     return {
         "role":role,"name":Roles.label(role),"price":price,
         "available":allowed,"reason":explanation,"funds":credits,
@@ -71,7 +73,12 @@ static func candidate(state: Dictionary, site_pos: Vector2i, role: String, viewe
         "can_capture":Economy.can_capture(unit),
         "ammo_capacity":ammo_capacity,"fuel_capacity":fuel_capacity,
         "note":Roles.counter_description(role),
-        "road_fast":modern and Logistics.road_fast(unit)
+        "road_fast":modern and Logistics.road_fast(unit),
+        # U1: movement, target permission and range text come from the one
+        # shared rule-derived profile (same text as dossier and army sheet).
+        "armed":tactical["armed"],"one_way":tactical["one_way"],
+        "moves_text":tactical["moves_text"],"attack_text":tactical["attack_text"],
+        "range_text":tactical["range_text"],"tactical_lines":tactical["summary_lines"]
     }
 
 static func compare(state: Dictionary, site_pos: Vector2i, left_role: String, right_role: String, viewer: int = 0) -> Dictionary:

@@ -10,6 +10,10 @@ const Controller = preload("res://scripts/online/OnlineSessionControllerV1.gd")
 const Canvas = preload("res://scripts/community/CommunityMapCanvasV1.gd")
 const Drafts = preload("res://scripts/community/CommunityMapDraftStoreV1.gd")
 const Protocol = preload("res://scripts/online/OnlineClientProtocolV1.gd")
+const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
+# U2 #1857: each confirmation names its own consequence.
+const CONFIRM_LABELS := {"submit":["Enviar a moderación","primary"],"withdraw":["Retirar publicación","danger"],
+    "rate":["Guardar valoración","primary"],"report":["Enviar reporte","primary"],"remove":["Eliminar descarga","danger"]}
 const STATES := {"pending":"Pendiente de revisión","approved":"Aprobado","rejected":"Rechazado","withdrawn":"Retirado","revoked":"Revocado"}
 const KINDS := ["catalogue","own","offline"]
 var _session
@@ -459,6 +463,7 @@ func _ask(action: String) -> void:
         _confirm.dialog_text="Eliminar solo esta descarga local. Los borradores y la publicación no cambian."
     else:
         return
+    Chrome.style_confirmation(_confirm,CONFIRM_LABELS[action][0],"Cancelar",CONFIRM_LABELS[action][1])
     _confirm.popup_centered(Vector2i(520,180))
 
 func _confirm_action() -> void:

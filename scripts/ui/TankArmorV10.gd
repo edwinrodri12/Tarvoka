@@ -30,13 +30,16 @@ static func _enamel_mask(ceramic: bool) -> ImageTexture:
         return _steel_enamel_mask
     const N := 256
     var img := Image.create(N,N,false,Image.FORMAT_RGBA8)
+    # Same values as Hero._smooth_hash per pixel, computed by row/column.
+    var large_grid := Hero._smooth_grid(N,N,73.0)
+    var micro_grid := Hero._smooth_grid(N,N,13.0)
+    var streak_grid := Hero._smooth_grid(N,N,31.0,0,0,0.77,1.85)
     for y in range(N):
         for x in range(N):
-            var large: float = Hero._smooth_hash(float(x),float(y),73.0)
-            var micro: float = Hero._smooth_hash(float(x),float(y),13.0)
+            var large: float = large_grid[y*N+x]
+            var micro: float = micro_grid[y*N+x]
             var abrasion: float = Hero._hash(x,y)
-            var streak: float = Hero._smooth_hash(
-                float(x)*0.77,float(y)*1.85,31.0)
+            var streak: float = streak_grid[y*N+x]
             var brightness: float
             if ceramic:
                 brightness = 0.945+0.046*(large-0.5)+0.035*(micro-0.5)

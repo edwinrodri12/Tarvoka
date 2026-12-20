@@ -13,6 +13,7 @@ const Rules = preload("res://scripts/core/Rules.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
 const Climate = preload("res://scripts/ui/BattleWeather3D.gd")
+const GraphicsPrefs = preload("res://scripts/ui/GraphicsPreferences.gd")
 const Biomes = preload("res://scripts/ui/WinterBattleBiome.gd")
 const MissionProps = preload("res://scripts/ui/CampaignPublicProps3D.gd")
 const NativeFramebuffer = preload("res://scripts/ui/NativeFramebuffer3D.gd")
@@ -62,7 +63,7 @@ func _ready() -> void:
     holder.gui_input.connect(_on_input)
     preview = SubViewport.new()
     preview.own_world_3d = true
-    preview.msaa_3d = Viewport.MSAA_DISABLED if _battery_saver else Viewport.MSAA_2X
+    preview.msaa_3d = Viewport.MSAA_DISABLED if _battery_saver or not GraphicsPrefs.enabled("antialiasing") else Viewport.MSAA_2X
     preview.render_target_update_mode = SubViewport.UPDATE_DISABLED
     holder.add_child(preview)
     var world := WorldEnvironment.new()
@@ -198,7 +199,7 @@ func sync_board(field: Dictionary, selected: String, pending: Vector2i,
         if weather_mode!=Weather.CLEAR or visual.has("weather_cycle") or initial.length_squared()>0.0:
             geometry = Terrain.weather_geometry(cells,biome)
         _climate.configure(geometry["origins"],geometry["surface"],world.environment,sun,background,weather_mode,initial,night)
-        _climate.advance(0.0,_battery_saver)
+        _climate.advance(0.0,_battery_saver,GraphicsPrefs.enabled("shadows"),GraphicsPrefs.enabled("weather_effects"))
         annotations = null
         mission_props = null
         _prop_key.clear()
@@ -325,7 +326,7 @@ func _process(_delta: float) -> void:
     if not NativeFramebuffer.projection_ready(holder,preview,camera):
         _reset_input()
     if is_instance_valid(_climate):
-        _climate.advance(_delta,_battery_saver)
+        _climate.advance(_delta,_battery_saver,GraphicsPrefs.enabled("shadows"),GraphicsPrefs.enabled("weather_effects"))
     if _native_framebuffer.active:
         _native_framebuffer.sync(holder,preview)
         return

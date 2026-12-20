@@ -124,8 +124,200 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
 
 | ID | Estado | Evidencia | Siguiente paso |
 |---|---|---|---|
-| F1/F2 | Revisado con defectos | Godot 4.3, dos casos abiertos en probe_fog_orders | Separar proyección pública y resolución, añadir pruebas de ocupación oculta |
-| A1 | Revisado con defectos | 32 roles, 8 atlas, 6 pares casi idénticos | Localizar arte real y verificar catálogo frente a batalla |
-| R1/R2, U1/U2, A2 | Pendiente de validación | Informe de Edwin sobre Android | Capturar perfil de tiempos y pantallas actuales antes de modificar |
-| D1 | Pendiente de decisión | Propuesta de unificación | Medir impacto y definir compatibilidad |
+| F1/F2 | Implementado en `claude/f1-f2-fog-mobility`, verificado con Godot 4.3 oficial, pendiente Android | [F1_F2_NIEBLA.md](F1_F2_NIEBLA.md). Probe `--require-fixed` código 0 y `test_fog_mobility_f1_f2` 1164 comprobaciones; banco P0-10 adaptado y aprobado en 4.3 (72 muestras, 6 resúmenes de estado exactos) | Aprobar `CONTACT_POLICY` y `SITE_VISION_RADIUS`, animar la ruta interrumpida en R2 |
+| A1 | Diagnóstico confirmado, falta arte aprobado | `tools/qa/probe_catalog_duplicates.gd` (Godot, sin Pillow) confirma 6 pares: los alias de `tactical_art_role` ([A1_IDENTIDADES.md](A1_IDENTIDADES.md)) | Decisión sobre G14 y arte propio para baluarte, G08, lanzador y G10 |
+| R1 | Mejorado en `claude/f1-f2-fog-mobility`, pruebas aprobadas en Godot 4.3, pendiente Android | [R1_R2_RENDIMIENTO.md](R1_R2_RENDIMIENTO.md). Memo de alcances (selección p50 25,1→7,6 ms), plantillas de unidades (tanque/G13), caché de sectores de terreno y plantillas de instalaciones. 40x30: `Terrain.build` 81→18,7 ms, `_refresh_from_board` ~111→30,5 ms, confirmar movimiento 137→40 ms. Pruebas `test_r1_unit_model_template_cache`, `test_r1_terrain_chunk_cache` (175), `test_r1_site_template_cache` (191) | Medir en Android; actualizar unidades de forma incremental sin reconstruir; auditar ingeniero antes de cachearlo |
+| R2 | Implementado en la misma rama, prueba aprobada en Godot 4.3, pendiente validación visual en Android | Rumbo persistente por observador y reloj de efectos limitado a 50 ms. `test_r2_heading_and_effect_clock` (17) | Animar la ruta interrumpida de F1; verificar fotogramas reales de inicio, intermedios y llegada en dispositivo |
+| U1 | Casi completo en claude/f1-f2-fog-mobility | `UnitTacticalProfile` usado por compra, comparador, ficha de ejército, ficha al tocar, Arsenal, HUD inmersivo y ficha completa con segunda vista. `test_u1_tactical_profile` (5029), `test_u1_hud_compact_card` (621), `test_u1_comparison_retention` (23), `test_u1_second_view` (6826, Godot 4.3) | Capturas en paisaje y conservar la posición de la lista A/B |
+| U2 | Fases 1 y 2 hechas, pendiente Android | Estilo único de confirmaciones con etiqueta por acción también en batalla online, sala y taller (`test_u2_confirmation_dialogs`, 125); Atrás de una capa devuelve el foco a quien abrió la capa (`test_u2_back_focus`, 15). Godot 4.3 | Capturas y prueba del botón Atrás físico en Android |
+| A2 | Diagnosticado en escritorio, decisión de Edwin | [A2_BIOMAS.md](A2_BIOMAS.md): materiales equivalentes a V21 con la misma cámara; esta rama no cambia ningún píxel de terreno; la pérdida percibida coincide con el paso deliberado de 52° a 30° de `dd5dda34` | Elegir opción A, B o C; repetir en Android, con clima y en 2D |
+| D1 | Pendiente de decisión | [D1_CENTRO_DRONES.md](D1_CENTRO_DRONES.md) recomienda conservar la regla actual | Decisión de Edwin |
 | C1 | En desarrollo | #1857 y registros previos | Auditar diferencias y cubrir criterios pendientes |
+
+### Punto exacto de continuación (sesión Claude, 2026-12-17)
+
+- **Rama y PR:** rama `claude/f1-f2-fog-mobility`, creada desde `d70727d`. El [PR #1858](https://github.com/edwinrodri12/Tarvoka/pull/1858) apunta a `integration/qa-playable-43-b24c4c4` y no está fusionado.
+- **Commits:**
+  - e2d5fed: F1/F2.
+  - d88fdf9: memo de alcances e instrumentación de R1.
+  - 5c10275: R2.
+  - 228599e: plantillas de modelos R1 y corrección F2 en `SupplyNavigation`.
+  - e68c8f4: caché de sectores de terreno R1.
+  - 6eddfee: plantillas de instalaciones R1.
+  - 55be4ac y 9f0079f: U1, perfil táctico único, también en Arsenal y ficha completa.
+  - e87655e: corrección de compatibilidad con Godot 4.3. `tools/qa/profile_select_move.gd` usaba una API de 4.4 y rompía el análisis de scripts en todos los workflows.
+  - f9f0265: U2, estilo único de confirmaciones ([U2_DIALOGOS.md](U2_DIALOGOS.md)).
+  - 7901c59: análisis de D1 ([D1_CENTRO_DRONES.md](D1_CENTRO_DRONES.md)); sin cambio de reglas.
+  - 236ef41: U1, tarjeta compacta de `ImmersiveBattleHud` (`compact_text`) y evidencia de que el comparador conserva A/B con créditos y turno (`test_u1_hud_compact_card`, 621 comprobaciones; `test_u1_comparison_retention`, 23).
+  - 67c9eb3: cuatro pruebas avanzan el tablero en fotogramas de 50 ms como máximo (reloj de R2); corrige `test_unit_art.gd:75` en CI 4.3.
+  - 208ca79: `CampaignChapter01.gd` vuelve a LF (un CR suelto, introducido por f9f0265 de esta misma rama y ausente en la base d70727d, rompía el análisis en 4.3 y 38 de 46 workflows) y adaptador del banco P0-10 para la regla F2 (el brazo histórico recibe la visión de edificios con las mismas guardas; las aserciones A/B no cambian).
+  - 9d91ec2: U1, segunda vista en la ficha completa. `UnitRangeDiagram` dibuja movimiento, ataque y zona sin disparo con formas distintas y leyenda; «un solo objetivo, sin daño en área». `UnitTacticalProfile.assessment` deriva fortalezas y debilidades de reglas (bonificaciones en ambos sentidos con `countered_by`, dominios, alcance, reacción, visión, terreno, captura, amenazas). `test_u1_second_view`: 6826 comprobaciones en Godot 4.3, cada celda igual a `Turns.in_attack_range`.
+  - ed61bb0: `test_u1_comparison_retention` prueba que la lista de producción y el comparador A/B conservan su desplazamiento con cambios de créditos en vivo (36 comprobaciones); herramienta `tools/qa/capture_u1_second_view.gd` con capturas a 960×540, 1280×720, 1600×720 y 640×300.
+  - a1446d5: U2, Atrás devuelve el foco al control que abrió la capa ([U2_DIALOGOS.md](U2_DIALOGOS.md)).
+  - 3d89472: U2, etiquetas por acción en batalla online, sala y taller.
+  - 1f20982: dos oráculos de prueba anteriores a F1/F2 (`test_economic_ai.gd:128`, `test_friendly_weapon_coverage.gd:634`) alineados con las reglas aprobadas; pasaban en la base y fallaban solo aquí.
+- **Entorno:** Windows con Godot **4.3 oficial** (`4.3.stable.official.77dcf97d8`, SHA-512 verificado contra godot-builds), el mismo binario que CI. También hay 4.8, que tolera errores que 4.3 rechaza: verificar siempre con 4.3. Antes de cada commit, comprobar que ningún blob tenga CR sueltos ni finales mezclados.
+- **Triaje CI 4.3 de 208ca79** (41 correctos, 13 fallidos, todos clasificados con la base `d70727d` en 4.3 local):
+  - Regresiones de esta rama: `test_economic_ai` y `test_friendly_weapon_coverage`, corregidas en 1f20982.
+  - Ya fallaban igual en la base: `test_landscape_command_results.gd:267` (volumen; decisión de Edwin), `test_city_v7_perf_hud.gd:98`, `test_campaign_c03_render.gd:97` (clave `rubble`), `test_campaign_c04_render.gd:155` (convoy), `test_engineer_index_live_view` (pausa por gesto), `test_playable_campaign_ui` (errores `Parameter "m" is null` del renderizador ficticio, que el workflow detecta con grep), G05 Ingeniero V12.2 (grep de `engineer_faction,true,8` frente a `engineer_level`) y publicación del estudio de arte (el workflow busca `tools/merge_g09_studio_inspector.py` en otra copia de trabajo).
+  - Migración Android entre revisiones: Godot 4.3 abortó con `double free or corruption` al importar la revisión candidata en Linux, después de exportar bien la anterior. La importación local en 4.3 termina con código 0 y sin errores. Parece un fallo intermitente del motor; repetir en el próximo empuje.
+  - **CI de ed61bb0:** 10 fallos, todos de la lista anterior; desaparecieron los de `test_economic_ai` y `test_friendly_weapon_coverage`, y la migración Android pasó (el `double free` era intermitente).
+  - Los 369 contratos `grep` de los workflows dan el mismo resultado en la base y aquí (`scratchpad/grepcontracts.py`).
+  - **Fallos previos corregidos (17-dic, Godot 4.3 local con las opciones de cada workflow):**
+    - 29984e5: `test_campaign_c03_render`. La prueba leía `rubble` del estado guardado; ahora lo lee de `Mission.observed()`.
+    - ae6b16d: `test_city_v7_perf_hud`. Al alejar la cámara se compara con el LOD2 inicial; la cámara de `dd5dda34` ya arranca en LOD1.
+    - 70089a6: `test_engineer_index_live_view`. El gesto se mantiene cuando la vista ya tiene tamaño; el cambio de tamaño anula gestos, como debe.
+    - 2a9082e: C01 `playable-campaign.yml` se ejecuta en OpenGL con xvfb. El renderizador ficticio de `--headless` imprime `Parameter "m" is null` al liberar mallas, también con un BoxMesh suelto. El grep de errores no cambia.
+    - af7902d: G05 Ingeniero. El grep del workflow pasa a la llamada con `engineer_level`: LOD8 dentro del presupuesto y LOD6 fuera, desde `3507c1ae`.
+  - **CI de 5cda17c en Linux (18-dic):** 56 trabajos correctos.
+    - Confirmados en Linux: C03 render, la ciudad V7, el índice del ingeniero, C01 y G05.
+    - Fallos restantes:
+      - `test_landscape_command_results.gd:267`: el volumen, en P0-07, P0-08 y UI quick smoke. Decide Edwin.
+      - C04.
+      - Publicación del estudio.
+      - `Godot 4 headless rules`, cancelado.
+      - Ciclo de vida Android.
+    - `Godot 4 headless rules`: `test_ai_decisions.gd:92` era un oráculo anterior a F1 (afirmaba que un destino explorado sin visión es ilegal). Tras el assert, el árbol de escena no se cerraba y el trabajo se cancelaba por tiempo. Corregido en 580f268. En Godot 4.3, los 14 tests desde `test_ai_decisions` pasan en la rama y en la base; los 108 anteriores ya pasaban en CI.
+    - **Ciclo de vida Android en emulador** (`android-playable-smoke-qa.yml`, run 50103218189). Diagnóstico a partir de las trazas, capturas y logcat del artefacto:
+      - **Ajustes no se abre** (`lifecycle normal` y `offline`). Las herramientas de QA son idénticas en la base y en la rama. En Godot 4.3, a 2280×1080:
+        - AJUSTES ocupa y=661.5–747 y CRÉDITOS empieza en 756, igual en la base y en la rama.
+        - El toque fijo `input tap 456 750` de `tools/qa/android_playable_smoke.sh` caía en el hueco entre los dos botones. En las capturas, la diferencia con la pantalla anterior es 0.0.
+        - El regreso (2160,60) sí cae sobre «‹ VOLVER».
+        - Corregido a `456 704` (centro medido), junto con su test de host. Lo valida el siguiente run de CI. No es un defecto de la rama.
+      - **CI de a9f8176 (18-dic):** 58 trabajos correctos.
+        - `Godot 4 headless rules` ya pasa.
+        - Con el toque corregido, Ajustes se abre y se vuelve atrás en los tres ciclos (delta 0.5442).
+        - El siguiente paso de control falló: `check_android_menu_identity.py`, con `screen_tab` 0.464. Su máscara se tomó el 12-dic, antes del rediseño de Ajustes del 15-dic (5a3ad25f), que ya está en la base.
+        - Se sustituyó la máscara `screen_tab` por la etiqueta PANTALLA medida en la captura del run 50332285034: recorte (168,127,300,152), 33×6. `MIN_DICE` y el resto de las máscaras no cambian.
+        - Reproduje el checker en el navegador con el BOX de Pillow en dos pasadas, y da los mismos valores que el CI (title 1.0 y screen_tab 0.464).
+        - Con la nueva máscara: 1.0 en las 6 capturas de Ajustes y 0.0 en las de inicio. El contrato sintético sigue cumpliéndose: 0.99 sobre sí misma, y 0 con las cabeceras cruzadas y con el marcador ausente.
+        - **Pendiente:** que Edwin revise la máscara, como pide el propio checker.
+        - Los demás fallos son idénticos al run anterior: el volumen (3), C04, el estudio, `battle-initial` en SwiftShader, `command` y el arranque del emulador.
+      - **CI de 5f3c228 (18-dic):**
+        - En `lifecycle (normal)`, la identidad de Ajustes ya pasa con la máscara nueva.
+        - Siguiente paso de control: `check_android_menu_hud_clear.py`, con `signal` 9.17/0.2188 en la pantalla de inicio. Sus referencias de píxeles son del 12-dic. En inicio, la región `signal` toca el borde del subtítulo dorado actual. En Ajustes, las 4 regiones caen ahora sobre las pestañas PANTALLA y RENDIMIENTO. Verificado visualmente: no hay chips de HUD.
+        - Regeneré las referencias desde el ciclo 1 del run 50338295452 (artefacto 17246906231), con el mismo procedimiento que las originales. Umbrales y regiones sin cambios.
+        - Comprobación, con el checker reproducido exactamente (mismos valores que el CI):
+          - Las 31 imágenes de inicio, Ajustes, regreso y relanzamiento, con sus muestras aceptadas, salen limpias.
+          - Las capturas reales de batalla con los chips (artefacto 17245597881) se rechazan en las 4 regiones.
+          - Los contratos del test unitario (`DIRTY` histórico rechazado en cada región, por separado, con tolerancia de +3 RGB) se cumplen en Python.
+        - **Pendiente:** que Edwin revise las referencias.
+        - `lifecycle (offline)` falló por infraestructura: ANR del lanzador de Android antes de que arrancara el juego.
+        - Las dos `active-battle` ya fallan igual en `command`; el síntoma es reproducible en el emulador.
+      - **CI de 77dbb55 (18-dic): `lifecycle (normal)` y `lifecycle (offline)` en verde.** Ciclo de vida, navegación a Ajustes, identidad y HUD libre superados en el emulador. No es una validación en un dispositivo físico.
+        - `active-battle (normal)`: `am wait-for-broadcast-idle`, infraestructura.
+        - `active-battle (offline)`: `command`.
+        - `pending-orders`: SwiftShader.
+        - `Godot 4 headless rules` se canceló al llegar a 10 min.
+          - Los 122 tests en serie suman 551 s de pasos en el run verde de a9f8176, que duró 9.3 min.
+          - En local, la duración por test es igual a la de la base: `test_road_command_menu` tarda 10.9 s frente a 10.4 s, en tres repeticiones.
+          - La rama `faro/biome-finish-recovery-20261217` sufre las mismas cancelaciones (runs 8086 y 8081).
+          - Subí `timeout-minutes` de 10 a 15 en `godot-rules.yml`. Cada test conserva su propio `timeout`.
+      - **Run de control en la base (19-dic, run #202, `workflow_dispatch` autorizado por Edwin):** rama `claude/control-base-android-20261218`, exactamente d70727d. Leí las trazas y los logcats de sus artefactos:
+        - `lifecycle` normal y offline: `Navigation target did not render: settings`. Es el toque obsoleto, ya corregido en esta rama.
+        - `active-battle` normal y offline (ANGLE, OpenGL ES 3.1): `battle-initial` y `battle-first` pasan. `command` falla con 25 rechazos, `Command identity missing; changed camera is not command navigation`, igual que en la rama.
+        - `pending-orders` (SwiftShader, OpenGL ES 3.0): 38 errores de `GL_MAX_FRAGMENT_UNIFORM_VECTORS (261)`, la misma cifra que en la rama, y `battle-initial` en negro.
+        - **Conclusión: los tres fallos Android son previos a esta rama.** Lo que queda es trabajo de la base: el menú de mando tras ☰ en la vista 3D del emulador, y el presupuesto de uniforms para OpenGL ES 3.0, que es una decisión de Edwin sobre el objetivo de dispositivos.
+      - **Pedido pendiente, `battle-initial`** (emulador `-gpu swiftshader`, OpenGL ES 3.0). Los demás trabajos usan `lavapipe` con ANGLE y OpenGL ES 3.1.
+        - Al entrar en batalla, el logcat muestra 38 veces `SceneShaderGLES3: Program linking failed: Fragment shader active uniforms exceed GL_MAX_FRAGMENT_UNIFORM_VECTORS (261)`, además de un `Scudo OOM`. El proceso sigue vivo, a unos 600 ms por fotograma, con la pantalla negra.
+        - La rama no cambia shaders, materiales ni luces, y los renders A2 del terreno salen idénticos píxel a píxel a la base. El exceso viene de contenido ya presente en la base.
+        - Este trabajo pasó el 14-dic (run #98). Hay que localizar qué cambio posterior añadió uniforms, o decidir si SwiftShader con OpenGL ES 3.0 sigue siendo un objetivo. Es una decisión de Edwin.
+        - Afecta a los dispositivos con ese límite de GPU, que es plausible en gama baja. Sin validar en un dispositivo.
+        - **Rastreo, 18-dic:**
+          - El éxito del run #98 (571731d9, rama `qa/api36-safe-ui-back-main-m06-20261214`) no es antecesor de la base. Su merge-base es 66acf4a7, a 313 commits de d70727d.
+          - Entre ese punto y la base, `Battle3DMapView.gd` y `BattleTerrain3D.gd` suman unas 1.500 líneas. No hay luces ni shaders nuevos en la batalla; sí los hay en la campaña, el catálogo y el estudio de tanques.
+          - Atribuirlo exige ejecutar en SwiftShader: o en un dispositivo con OpenGL ES 3.0. Autorizado el 18-dic: se creó la rama `claude/control-base-android-20261218`, que es exactamente d70727d y no necesita la corrección LF porque la base no tenía el CR, y se lanzó el workflow con `workflow_dispatch` (run #202).
+      - **Batalla activa offline, `command`**. En la vista 3D, el toque en ☰ (2146,49), que según la captura cae sobre ☰ (x 2109–2183), cierra la vista 3D, pero el menú de mando no aparece. Las 25 capturas siguientes son idénticas: tablero 2D, sin errores de script en el logcat y unos 300 ms por fotograma.
+        - En local, con Godot 4.3 y eventos táctiles reales, el menú abre y permanece abierto en la base y en la rama, incluso con fotogramas de 300 ms y con la pulsación y la liberación en el mismo fotograma.
+        - También lo probé con render OpenGL real (no headless) y fotogramas de 300 ms, en la base y en la rama: el menú queda visible. El fundido empieza en alfa 0.88, así que no queda transparente.
+        - Sin reproducir. Sin pruebas de que sea un defecto de la rama.
+      - **Batalla activa normal**: en 5cda17c falló con `Emulator startup did not stabilize`. En a9f8176, `adb shell am wait-for-broadcast-idle` agotó los 60 s antes de instalar el APK. Es infraestructura del emulador; el juego no llegó a arrancar.
+  - **Diagnosticados, sin cambios (decisión de Edwin):**
+    - `test_campaign_c04_render.gd:155`. La escolta mueve el convoy 2 casillas en diagonal y `animate_public_steps` solo anima un paso cardinal, sin rutas inventadas. La prueba y el código vienen igual de `aea9865`. Hay que decidir cómo animar un movimiento de varias casillas: con la ruta real del motor, o aceptar el salto.
+    - Publicación del estudio de arte. `tarvoka-3d-pages.yml` parte de `feat/infantry-barracks-v5-final-corner-clearance-20261116`, que no tiene `tools/merge_g09_studio_inspector.py`. Cambiar la base de ese flujo de publicación no corresponde a esta rama.
+    - `test_landscape_command_results.gd:267` (volumen) y la migración Android intermitente siguen igual.
+- **Barrido local completo:** descartado. Las pruebas de arte necesitan renderizado y con 8 procesos agotan el tiempo; el CI es la referencia. Para comparar una prueba: ejecutar con 4.3 en la copia aislada de la rama y en la de la base, con los mismos argumentos que su workflow (`--rendering-method gl_compatibility --audio-driver Dummy` si el workflow usa xvfb).
+- **U1:** `scripts/core/UnitTacticalProfile.gd` es la fuente única, derivada de las reglas, para compra, comparador A/B, ficha del ejército, ficha al tocar, Arsenal, HUD inmersivo y ficha completa. Pendiente: capturas en paisaje (960×540, 1280×720, 20:9, 640×300) y conservar la posición de desplazamiento de la lista A/B.
+- **Fixtures de pruebas que F2 invalidó:** con F2, los edificios propios ven su casilla y las vecinas. Antes de tocar cualquier otra prueba de niebla que falle, comprobar si supone un edificio propio fuera de visión o un enemigo «oculto» a distancia 1 de uno propio, y si su oráculo limita el movimiento en niebla a casillas visibles (F1 usa `FogMovement.public_moves`).
+- **Bloqueos externos:**
+  - No hay dispositivo Android.
+  - `CONTACT_POLICY` y `SITE_VISION_RADIUS` esperan aprobación.
+  - La IA aún no usa destinos sin visión.
+- **Fallos que ya existían, idénticos en la base:** además de los del triaje, `test_bastion_v9_distance_motion`, `test_live_battle_four_biomes_v20:129`, `test_online_battle_screen`, `test_online_lobby_screen` y `test_g13_main_battle_v70` (9 comprobaciones del sculpt V69).
+- **Siguiente paso técnico:**
+  0. **Punto exacto de continuación (19-dic, optimización):** Edwin decidió terminar y optimizar el juego por completo antes de preparar la tienda. Prueba en un Galaxy S23 Ultra con el APK arm64 de `android-debug-apk.yml`.
+     - Hecho: segundo lote de la caché de plantillas, la corrección del `MultiMesh` por instancia y el workflow `f1-u-r-branch-qa.yml`. Detalle en [R1_R2_RENDIMIENTO.md](R1_R2_RENDIMIENTO.md).
+     - Con 52 unidades a 40x30, `_refresh_from_board` baja de 188 a 103 ms.
+     - Panel de medición: en la batalla 3D, un toque con tres dedos lo abre. Hay que pedirle a Edwin capturas en el S23 Ultra a 10x8 y 40x30, en reposo, al mover y en el turno de la IA.
+     - El tablero 2D ya no se dibuja bajo la vista 3D: a 40x30 las llamadas de dibujo bajan de 5.157 a 1.490.
+     - `test_sfx_live_battle` falla en 4 comprobaciones de pisadas (desierto, carretera, montaña e invierno), igual en la base `d70727d`: es un fallo que ya existía.
+     - Hecho: `StaticMeshBatcher.gd` fusiona por material las mallas estáticas del cuartel y de la ciudad, incluido el LOD en tiempo de ejecución. La batalla 10x8 baja de 2.365 a 1.405 llamadas. `test_r1_static_mesh_batching` hace 124 comprobaciones píxel a píxel. La base aérea, la base naval y el centro de drones ya eran una sola malla, así que no hay nada que fusionar.
+     - Hecho: la fusión del tanque. `UnitModelTemplateCache.battle_ready` conserva las 35 piezas móviles del rig. En batalla normal el tanque baja de 226 a 39 superficies, y la batalla 10x8 de 1.405 a 1.031 llamadas. `test_r1_unit_static_batching` hace 769 comprobaciones.
+     - Hecho: la fusión de variantes de color (`vertex_color_use_as_albedo`). La batalla 10x8 baja a 791 llamadas y la 40x30 a 776.
+     - Hallazgo: en GL Compatibility, el sol con sombra duplica la pasada de color (895 frente a 453). `BattleWeather3D` la reactiva en cada fotograma salvo en ahorro de batería. Edwin decidió que se puedan desactivar: ya existen opciones individuales en Ajustes → RENDIMIENTO (sombras, resolución 3D, suavizado, lluvia y nieve) en `GraphicsPreferences.gd`, con la prueba `test_r1_graphics_options`. **Actualización 19-dic (tarde).**
+
+- **Biomas de Codex integrados por defecto.** Fusionada `faro/qa-combined-android-biomes-20261219` (incluye `faro/biome-finish-recovery-20261217`) en `051692c`. Las 27 partidas normales de Android arrancan con los biomas del Studio (`test_biome_default_combined`).
+- **Congelación al mover (reporte de Edwin en el S23 Ultra).** Causa: el tanque G09 de calidad alta no entraba en la caché por las referencias a nodos de sus metadatos, así que se reconstruía entero en cada movimiento. Corregido en `b6f2c31`. Además, tres roles más en caché (helicóptero, A01, logística) y límite de plantillas a 128. El ingeniero se excluye: sus propias tuberías de malla deben liberar las originales.
+  - Confirmar un movimiento pasa de 4–7 s a unos 0,2 s en el PC (`profile_select_move --hq --army 20`).
+  - Está pendiente confirmarlo en el teléfono físico.
+- **Fusión de mallas.** Antiaéreo G13 hecho en `cb95f9d`. Infantería hecha (ocho roles, sin Guardia ni ingeniero), con todas las piezas que se buscan por nombre protegidas (por ejemplo las suelas de `InfantryGroundContact`).
+- **Primera apertura 3D:** de 6,1 a 4,1 s (tanque HQ: copia superficial de materiales y texturas procedurales sin cálculos repetidos; idéntico bit a bit). El ingeniero fuera de la caché cuesta ~117 ms por ingeniero y refresco: el siguiente paso es memorizar la geometría de `InfantryEngineerV17` (ver R1_R2_RENDIMIENTO.md).
+- **APK `21a9027`** en Descargas de Edwin para la prueba física.
+- **Pausa al empezar cada animación (19-dic, Edwin):** medido con `tools/qa/profile_action_hitch.gd`. Cada orden reconstruye la escena entera: antes 410–540 ms, ahora 320–380 ms (el ingeniero pasó de 117 a 78 ms en `f80565c`). Los ataques tienen además un pico de 200–330 ms en los fotogramas 1–4 que no es compilación de shaders; su causa sigue sin identificar. La solución de fondo es la actualización incremental (siguiente paso 1).
+- **Cabezas de infantería V5 (19-dic, Edwin: "sus cabezas no se ven bien"):** `scripts/ui/InfantryHeadV5.gd`, aplicado solo en batalla mediante `UnitModelTemplateCache.battle_art()`, antes de fusionar mallas.
+  - Visores, bordes de casco, franja de facción, mandíbula y barbiquejo pasan de cajas planas a conchas curvas con bordes redondeados alrededor de la cabeza.
+  - Las orejeras pasan de discos negros enormes a copas redondeadas; en L13, el soporte se convierte en tapa metálica.
+  - La cara gana mandíbula, mentón y nariz.
+  - Solo se cambian mallas: nombres, transformaciones, materiales, color de facción y visibilidad quedan idénticos.
+  - Quedan sin tocar el Estudio, el Arsenal, las revisiones y el ingeniero (V17). La Guardia (`line`) también la recibe desde `6cda74d` (`Cache.build` aplica `battle_art` aunque el rol no esté en caché). Sus pruebas de batalla siguen en verde: primitivas compartidas, LOD8, cara, equipo y agarre.
+  - Coste: el soldado tiene de +15 a +20 % de triángulos (cabeza L13 de ~2,4k a ~4k) y las mismas llamadas de dibujo.
+  - Prueba: `tests/test_infantry_head_v5.gd` (2173 comprobaciones, en CI con OpenGL). Las pruebas de fusión comparan contra `battle_art()`.
+  - Falta que Edwin dé el visto bueno en el teléfono. Las mejillas pueden ser la siguiente pasada.
+- **Lentitud continua en batalla (19-dic):** auditoría de dibujo por unidad. El helicóptero A01 (795 piezas), el G15 (765) y el G16 (501) no tenían fusión de mallas. Ahora la tienen, con sus piezas móviles declaradas en `VEHICLE_DYNAMIC` y la equivalencia probada en `test_r1_unit_static_batching` (2605 comprobaciones). Batalla HQ: de 6 371 a 3 384 piezas visibles; fotograma típico tras una orden de 40–60 a 24–30 ms. Lo que más pesa ahora: el ingeniero (226), el tanque (161) y el G13 (138).
+- **APK `6cda74d`** (cabezas V5 con la Guardia, fusión de helicóptero/G15/G16, ingeniero más rápido) en Descargas de Edwin: `TARVOKA-debug-6cda74d-cabezas-fluidez.apk`, 114,6 MB, sha256 empieza por `D681B451EAABEE61`.
+- **Ingeniero, intentos medidos y descartados (20-dic):** se revirtieron porque la ganancia no justificaba la complejidad.
+  - Rejilla espacial en las consultas de superficie de V17. Es idéntica bit a bit, pero no hay ganancia medible frente al ruido.
+  - Plantilla con copia privada de mallas y materiales. Es equivalente en contenido y en reparto de recursos, pero copiar ahora cuesta 67 ms frente a 78 ms de construir: solo duplicar 145 materiales ya son 54 ms. Los materiales deben ser privados porque el daño del ingeniero los modifica.
+  - Medición: con dos ingenieros en el tablero, confirmar una orden cuesta ~130 ms más.
+- **Comentarios Android del 20-dic (tras el APK `6cda74d`):** Edwin confirma que el juego "ya no se lagea con cada movimiento". Lo que se hizo con su lista:
+  1. Ficha de instalación que aparecía sola y no se cerraba: ahora solo se abre al tocar el edificio (`489a04d`, `test_building_info_3d`).
+  2. Unidades que no giraban al moverse: los 15 roles que mueven otros controladores ya giran el casco hacia el destino (`d05dbd1`, `test_r2_hull_heading_all_roles`).
+  3. Desplazamiento táctil: `TouchScrollAssist` permite deslizar en todos los menús, con inercia, sin pulsar el botón que hay bajo el dedo (`test_touch_swipe_scroll`). Menú de compra desde un edificio: sin pestañas Batalla/Ejército/Ajustes y sin comparador A/B, con barras gráficas por modelo y botón PRODUCIR en cada tarjeta. El menú de mando general los conserva (`test_direct_site_actions`).
+     - **Pendiente de decisión de Edwin:** el juego no tiene mejoras de unidades ni mejora de edificios. Añadirlas es una regla nueva de economía: hay que diseñarla (coste, efecto, duración, paridad IA/red) antes de ponerla en el menú.
+  4. Conquista: insignia sobre el edificio que dice cuándo cambia de dueño, para los dos bandos. La regla actual conquista al terminar el turno: no hay puntos de captura parciales.
+  5. Vida y enemigos: barras de vida sobre cada unidad visible (`UnitStatusOverlay3D`). Al tocar un enemigo se abre `EnemyUnitCard`, que pinta su alcance teórico (azul: movimiento; naranja: ataque). La opción de partida "Info. enemiga" (Completa por defecto, Básica) se guarda solo cuando es Básica: `state.enemy_intel="basic"` (`test_enemy_card_status_overlay`).
+  6. Sombras aéreas: disco de sombra bajo el avión, en su casilla (`64d8f0f`). Es un `Sprite3D`, no una malla, para que las auditorías del fuselaje no lo cuenten (`ce7facc`).
+  7. Vista de pantalla completa: botón ⛶ en la vista 3D. Oculta la barra superior, el radar y la cámara; deja visibles el fin de turno y las órdenes.
+  - En Godot 4.3, `get_meta(clave, null)` equivale a no pasar valor por defecto y registra un `ERROR:` (que la CI considera fallo). Usa un centinela no nulo.
+  - `test_a06_transport` ya fallaba en `489a04d`: errores de posición y normales de las ruedas A06. Es previo a estos cambios y no está en la CI de la rama. Lo mismo ocurre, en esta máquina, con `test_engineer_index_live_raster` (línea base estable) y `test_sfx_live_battle` (`failures=4`).
+  - Barrido local de 221 pruebas relacionadas: sin regresiones atribuibles a estos cambios.
+- **APK `3c34798`** (puntos 1–7 del 20-dic) en Descargas de Edwin: `TARVOKA-debug-3c34798-mejoras-android.apk`, 114,6 MB, sha256 empieza por `EDF5FCD20F9B4A4D` (run 50672750145, artefacto 17384528248).
+- **Punto exacto de continuación (21-dic):**
+  1. Que Edwin valide en el S23 Ultra los 7 puntos del 20-dic y decida sobre las mejoras de unidades y edificios.
+  2. Continuar con la reutilización de modelos entre reconstrucciones (punto anterior).- **Punto exacto de continuación (20-dic):**
+  1. Reutilizar entre reconstrucciones los modelos de las unidades que no cambiaron (paso 1 de la lista). Hay que tener en cuenta:
+     - el contacto con el suelo (`align_rest`);
+     - restaurar la pose;
+     - los recibos de restos M02–A08;
+     - el `InfantryEngineerBattleIndexController` de Android.
+  2. Que Edwin pruebe el APK `6cda74d` en el S23 Ultra y valide las cabezas.- **Siguiente paso:** que Edwin confirme en el S23 Ultra si el movimiento ya no se detiene (y si "se detiene" era cierre o congelación). Después, la primera apertura de la batalla 3D (la plantilla HQ del tanque tarda ~2,3 s por facción la primera vez: riesgo de "no responde" en Android), el terreno y el HUD 2D (unas 136 llamadas de canvas), el tiempo de la primera apertura 3D (unos 6 s con `--army 20 --hq`) y la memoria.
+     - Siguiente paso de dibujo: el antiaéreo móvil (L13: 86 materiales, 23 sin contar color y propiedades), el explorador y la infantería (piezas en extremidades móviles: hay que verificar sus piezas móviles con `discover_dynamic`). Después, el terreno y el HUD 2D (136 llamadas).
+     - Siguientes pasos, en orden:
+       1. Actualización incremental de la escena 3D al mover, sin reconstruirla entera. Hay que respetar los receptores de restos M02–A08.
+       2. Tiempos de carga.
+       3. Memoria y tamaño del APK.
+       4. IA en mapas grandes.
+       5. Auditar y cachear la logística G16.
+     - Los límites de uniforms de GLES 3.0 esperan la decisión de Edwin.
+  1. **Punto exacto de continuación (19-dic):** CI de 05ddd36: 60 trabajos en verde. Los 8 fallos restantes son previos a la rama o dependen de una decisión. Los Android quedaron confirmados en la base con el run de control #202.
+     - Volumen `test_landscape_command_results:267` (3 trabajos).
+     - C04 `test_campaign_c04_render.gd:155`.
+     - Publicación del estudio (rama base antigua).
+     - `pending-orders`: uniforms en SwiftShader.
+     - `command` en las dos `active-battle`.
+     Para avanzar hace falta, según el caso, una decisión de Edwin o autorización: lanzar el workflow con `workflow_dispatch` sobre la base para atribuir SwiftShader, revisar la máscara y las referencias HUD, el volumen, C04, el estudio, A1, A2, C1 y D1.
+  2. U1 y U2 solo esperan validación en Android (capturas reales y botón Atrás físico).
+  3. Pruebas con requisitos de entorno, no fallos: `test_workshop_navigation` necesita `TARVOKA_WORKSHOP_NAV_QA=1`, `test_android_pending_order_reference` necesita `TARVOKA_PENDING_REFERENCE`, y `test_online_battle_screen` y `test_online_lobby_screen` necesitan dos argumentos.
+  4. A2: diagnóstico hecho ([A2_BIOMAS.md](A2_BIOMAS.md), commit 869e026); la cámara de 30° espera la decisión de Edwin. Herramientas: `tools/qa/capture_a2_biomes.gd` y `tools/qa/compare_png_dirs.gd`.
+  5. C1: integrar trabajo pendiente solo con autorización.
+  6. D1 y G14 esperan la decisión de Edwin.

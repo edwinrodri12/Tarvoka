@@ -95,7 +95,10 @@ func _run() -> void:
     probe.refresh_once()
     var far: Dictionary=probe.snapshot()
     assert(int(far["city_lod2"])==2)
-    assert(int(far["city_meshes"])==int(before["city_meshes"]))
+    # The default framing (dd5dda34) may already show LOD1; zooming out must
+    # return to exactly the LOD2 geometry measured at startup.
+    assert(int(far["city_meshes"])==int(first["city_meshes"]))
+    assert(int(far["city_meshes"])<=int(before["city_meshes"]))
     assert(int(far["city_lod_changes"])>0)
     assert(board.state==untouched)
 

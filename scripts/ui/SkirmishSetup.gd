@@ -33,6 +33,8 @@ var roster_picker: OptionButton
 var fog_picker: OptionButton
 var weather_picker: OptionButton
 var weather_cycle_picker: OptionButton
+# Enemy intel shown when an enemy is tapped (Edwin, 20-dic). Fixed at start.
+var enemy_intel_picker: OptionButton
 var economy_picker: OptionButton
 var objective_picker: OptionButton
 var balance_picker: OptionButton
@@ -154,7 +156,7 @@ func _ready() -> void:
     map_section=_section(content,"01  /  MAPA Y TERRENO")
     scenario_picker = _picker(content,"Escenario",[
         "Campo abierto","Bosque de las Dos Rutas","Puentes de la Cuenca",
-        "Costa de las Dos Bahías","Mapa aleatorio (semilla)"
+        "Costa de las Dos Bahías","Mapa aleatorio (semilla)","Geografía del bioma"
     ])
     var seed_row := HBoxContainer.new()
     seed_row.add_theme_constant_override("separation",8)
@@ -215,13 +217,16 @@ func _ready() -> void:
     legend.add_theme_color_override("font_color",Chrome.MUTED)
     map_column.add_child(legend)
 
-    biome_picker = _picker(content,"Bioma · seis paisajes",[
+    biome_picker = _picker(content,"Bioma · nueve paisajes",[
         "Valle boscoso · templado",
         "Bioma nevado · pinos, nieve y hielo",
         "Cañón rocoso · montañas secas",
         "Delta costero · bosque húmedo y litoral",
         "Desierto · arena y dunas",
-        "Urbano · plazas y asfalto"
+        "Urbano · plazas y asfalto",
+        "Selva tropical · palmeras",
+        "Pantanos · barro y juncos",
+        "Archipiélagos · playas e islas"
     ])
     size_picker = _picker(content,"Tamaño",[
         "10 x 8 · Rápida","24 x 18 · Mapa amplio","40 x 30 · Gran batalla"
@@ -336,6 +341,10 @@ func _ready() -> void:
     weather_cycle_picker = _picker(content,"Pronóstico",[
         "Clima fijo durante toda la batalla",
         "Variable · cambia cada dos rondas"
+    ])
+    enemy_intel_picker = _picker(content,"Info. enemiga",[
+        "Completa · vida, movimiento y alcance",
+        "Básica · solo tipo y vida"
     ])
     _section(content,"05  /  ORDEN DE DESPLIEGUE")
     summary = Label.new()
@@ -480,7 +489,7 @@ func load_choices(values: Dictionary) -> void:
     rules_scroll.scroll_vertical = 0
     map_code_field.clear()
     selected_factions = Identity.resolved(values.get("factions",{}))
-    for name in ["scenario","biome","size","roster","fog","weather","weather_cycle","economy","objective","balance","first"]:
+    for name in ["scenario","biome","size","roster","fog","weather","weather_cycle","enemy_intel","economy","objective","balance","first"]:
         var picker: OptionButton = get(name + "_picker")
         picker.select(clampi(int(values.get(name,0)),0,picker.item_count-1))
     evolution_toggle.set_pressed_no_signal(values.get("evolution",false))
@@ -516,10 +525,11 @@ func _changed(manual: bool = false) -> void:
             power_preview.text += "\n%s · %s  —  %s" % ["Azul" if side=="0" else "Rojo",profile[0],profile[1]]
     economy_picker.disabled = roster_picker.selected in [0,2]
     _map_message("")
-    var seeded := scenario_picker.selected == Scenarios.RANDOM_SCENARIO_ID
+    var seeded: bool = Scenarios.uses_seed(scenario_picker.selected)
+    var geographic: bool = scenario_picker.selected == Scenarios.GEOGRAPHIC_SCENARIO_ID
     seed_picker.editable = seeded
     generate_button.text = "Regenerar" if seeded else "Generar mapa"
-    var catalog_index := Catalog.find_map(int(seed_picker.value),size_picker.selected,biome_picker.selected) if seeded else -1
+    var catalog_index := Catalog.find_map(int(seed_picker.value),size_picker.selected,biome_picker.selected) if seeded and not geographic else -1
     catalog_picker.select(catalog_index+1)
     var preset_summary: String = "%s · %s · %s" % [
         scenario_picker.get_item_text(scenario_picker.selected),
@@ -536,7 +546,7 @@ func _changed(manual: bool = false) -> void:
     preset_summary += " · Clima: %s (%s)" % [
         ["Despejado","Lluvia","Nieve"][weather_picker.selected],
         "cada dos rondas" if weather_cycle_picker.selected == 1 else "fijo"]
-    if scenario_picker.selected == Scenarios.RANDOM_SCENARIO_ID:
+    if seeded:
         preset_summary += "\nSemilla reproducible: %d" % int(seed_picker.value)
     var blue: String = Identity.name_for({Identity.STATE_FIELD:selected_factions},0)
     var red: String = Identity.name_for({Identity.STATE_FIELD:selected_factions},1)
@@ -562,6 +572,9 @@ func _changed(manual: bool = false) -> void:
         map_preview.configure(scenario_picker.selected,size_picker.selected,
             int(seed_picker.value),
             Winter.from_index(biome_picker.selected))
+        if geographic:
+            preview_caption.text = "Geografía del bioma · mismo mapa y cruces para ambos bandos."
+            return
         var template := Scenarios.seeded_template(int(seed_picker.value)) if seeded else scenario_picker.selected
         var focus: String = ["Campo abierto · elige el eje de avance.",
             "Rutas interiores · compite por los accesos al centro.",
@@ -579,7 +592,8 @@ func _generate_map() -> void:
     var next := randi_range(Scenarios.MIN_SEED,Scenarios.MAX_SEED)
     if Scenarios.seeded_template(next) == Scenarios.seeded_template(previous):
         next += 1 if next < Scenarios.MAX_SEED else -1
-    scenario_picker.select(Scenarios.RANDOM_SCENARIO_ID)
+    if not Scenarios.uses_seed(scenario_picker.selected):
+        scenario_picker.select(Scenarios.RANDOM_SCENARIO_ID)
     seed_picker.value = next # Single value_changed refresh.
     map_scroll.scroll_vertical = 0
 
@@ -603,6 +617,7 @@ func options() -> Dictionary:
         "fog":fog_picker.get_selected_id(),
         "weather":weather_picker.get_selected_id(),
         "weather_cycle":weather_cycle_picker.get_selected_id(),
+        "enemy_intel":enemy_intel_picker.get_selected_id(),
         "economy":economy_picker.get_selected_id(),
         "objective":objective_picker.get_selected_id(),
         "balance":balance_picker.get_selected_id(),

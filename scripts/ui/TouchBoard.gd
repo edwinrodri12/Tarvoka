@@ -113,6 +113,8 @@ var iso_zoom := 1.0
 var iso_pan := Vector2.ZERO
 var motion_effects: Array[Dictionary] = []
 var unit_headings: Dictionary = {}
+# Largest presentation step per frame (20 FPS floor for effect timing).
+const MAX_EFFECT_STEP := 0.05
 var art_phase := 0.0
 var _ambient_accum := 0.0
 # Presentation-only transition: no influence on weather rules or saves.
@@ -150,9 +152,10 @@ func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = fa
     _reset_battle_interaction()
     motion_effects.clear()
     unit_headings.clear()
-    var is_seeded: bool = scenario_id == Scenarios.RANDOM_SCENARIO_ID and Scenarios.valid_seed(map_seed)
-    current_scenario_id = Scenarios.RANDOM_SCENARIO_ID if is_seeded else (scenario_id if scenario_id >= 0 and scenario_id < Scenarios.LABELS.size() else 0)
-    var terrain: Array = Scenarios.seeded_terrain(map_seed,map_dimensions) if is_seeded else Scenarios.terrain(current_scenario_id,map_dimensions)
+    var is_seeded: bool = Scenarios.uses_seed(scenario_id) and Scenarios.valid_seed(map_seed)
+    current_scenario_id = scenario_id if is_seeded else (scenario_id if scenario_id >= 0 and scenario_id < Scenarios.LABELS.size() else 0)
+    var chosen_biome: String = visual_biome if Winter.valid(visual_biome) else Winter.TEMPERATE
+    var terrain: Array = Scenarios.selected_terrain(current_scenario_id,map_dimensions,map_seed,chosen_biome)
     var units: Array = [
         {"id":"A","faction":0,"hp":10,"pos":Vector2i(1,2),"move_points":3,"attack":5,"defense":0,"cover":0,"acted":false},
         {"id":"B","faction":0,"hp":10,"pos":Vector2i(1,5),"move_points":3,"attack":5,"defense":0,"cover":0,"acted":false},
@@ -187,6 +190,8 @@ func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = fa
     inspected_cell = Vector2i(-1,-1)
     if is_seeded:
         state["map_seed"] = map_seed
+        if current_scenario_id==Scenarios.GEOGRAPHIC_SCENARIO_ID:
+            state[Scenarios.GEOGRAPHY_FIELD] = Scenarios.GEOGRAPHY_VERSION
     selected_factory_pos = Vector2i(-1,-1)
     selected_id = ""
     inspected_enemy_id = ""
@@ -787,16 +792,19 @@ func _process(delta: float) -> void:
             _ambient_accum = fmod(_ambient_accum,cadence)
             ambient_redraw_count += 1
             needs_redraw = true
+    # R2: presentation clock only. A long frame (scene rebuild, GC, thermal
+    # stall) must not swallow a route or shot before the player sees it.
+    var fx_dt: float = minf(dt, MAX_EFFECT_STEP)
     if not combat_effects.is_empty():
         for effect in combat_effects:
-            effect["elapsed"] = float(effect["elapsed"]) + dt
+            effect["elapsed"] = float(effect["elapsed"]) + fx_dt
         for i in range(combat_effects.size()-1,-1,-1):
             if float(combat_effects[i]["elapsed"]) >= COMBAT_EFFECT_SECONDS:
                 combat_effects.remove_at(i)
         needs_redraw = true
     if not motion_effects.is_empty():
         for effect in motion_effects:
-            effect["elapsed"] = float(effect["elapsed"]) + dt
+            effect["elapsed"] = float(effect["elapsed"]) + fx_dt
         for i in range(motion_effects.size()-1,-1,-1):
             if float(motion_effects[i]["elapsed"]) >= float(motion_effects[i].get("duration",0.32)):
                 motion_effects.remove_at(i)
@@ -1281,7 +1289,9 @@ func _request_order(cell: Vector2i, target: Dictionary) -> void:
             ]
             message = "Atacar %s (-%d). Posible respuesta hasta -%d HP%s. Toca otra vez o Confirmar orden." % [enemy_id,damage,response_max,ground_note]
         else:
-            message = "Mover a (%d,%d). Toca otra vez o Confirmar orden." % [cell.x + 1, cell.y + 1]
+            var unseen: bool = Visibility.enabled(state) and not Visibility.visible_cells(state, int(state["faction"])).has(cell)
+            message = "Mover a (%d,%d)%s. Toca otra vez o Confirmar orden." % [cell.x + 1, cell.y + 1,
+                " · destino sin visión: el avance puede detenerse" if unseen else ""]
         return
     _commit_order(order)
 
@@ -1384,7 +1394,10 @@ func _commit_order(order: Dictionary) -> bool:
         var camp_follow: bool=state.has("camp_rules") and (
             not TacticalHints.camp_intent(state,unit_id,cell).is_empty() or
             not TacticalHints.camp_targets(state,unit_id).is_empty())
-        if not follow_up["attacks"].is_empty() or camp_follow:
+        if bool(result.get("interrupted", false)):
+            selected_id = unit_id if not follow_up["attacks"].is_empty() else ""
+            message = "Avance detenido: obstáculo o contacto fuera de visión."
+        elif not follow_up["attacks"].is_empty() or camp_follow:
             selected_id = unit_id
             message = "Movimiento completado. Selecciona una orden de campamento o un objetivo rojo." if camp_follow else "Movimiento completado. Ahora selecciona un objetivo rojo para atacar."
         else:
@@ -2102,7 +2115,7 @@ func _adopt_battle(restored: Dictionary, recovered: bool, from_editor: bool) -> 
         _sfx.stop_all()
     selected_factory_pos = Vector2i(-1,-1)
     inspected_cell = Vector2i(-1,-1)
-    current_scenario_id = Scenarios.RANDOM_SCENARIO_ID if state.has("map_seed") else Scenarios.identify(state["terrain"])
+    current_scenario_id = Scenarios.scenario_for_state(state)
     modern_roster = Arsenal.is_modern(state["units"]) or bool(state.get("economy", {}).get("modern", false))
     specialized_roster = Roles.is_specialized(state["units"])
     symmetric_setup = _infer_symmetric_setup()
@@ -2162,7 +2175,7 @@ func resume_autosave() -> bool:
         _sfx.stop_all()
     selected_factory_pos = Vector2i(-1,-1)
     inspected_cell = Vector2i(-1,-1)
-    current_scenario_id = Scenarios.RANDOM_SCENARIO_ID if state.has("map_seed") else Scenarios.identify(state["terrain"])
+    current_scenario_id = Scenarios.scenario_for_state(state)
     modern_roster = Arsenal.is_modern(state["units"]) or bool(state.get("economy", {}).get("modern", false))
     specialized_roster = Roles.is_specialized(state["units"])
     symmetric_setup = _infer_symmetric_setup()

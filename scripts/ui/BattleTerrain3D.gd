@@ -19,6 +19,7 @@ const GuardEquipmentReview = preload("res://scripts/ui/InfantryGuardEquipmentRev
 const GuardFaceReview = preload("res://scripts/ui/InfantryGuardFaceFinish.gd")
 const RoadShore = preload("res://scripts/ui/TerrainStudioRoadShore3D.gd")
 const Models = preload("res://scripts/ui/UnitModels3D.gd")
+const TemplateCache = preload("res://scripts/ui/UnitModelTemplateCache.gd")
 const A06Motion = preload("res://scripts/ui/A06BattleMotion.gd")
 const A06Batch = preload("res://scripts/ui/A06TacticalBatch.gd")
 const InfantryBarracks = preload("res://scripts/ui/InfantryBarracksBattle3D.gd")
@@ -56,6 +57,8 @@ const CorvetteArt = preload("res://scripts/ui/M03CorvetteV1.gd")
 const FrigateArt = preload("res://scripts/ui/M04FrigateV1.gd")
 const FactionIdentity = preload("res://scripts/ui/FactionIdentity.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
+const StudioForest = preload("res://scripts/ui/BattleStudioForest3D.gd")
+const StudioMountains = preload("res://scripts/ui/BattleStudioMountain3D.gd")
 const Biomes = preload("res://scripts/ui/WinterBattleBiome.gd")
 const CELL := 2.40
 const MAX_DETAILED_UNITS := 8
@@ -1304,16 +1307,19 @@ static func _panel(tool: SurfaceTool, nw: Vector3,ne: Vector3,
     _tri(tool,ne,sw,se,color)
 
 static func _finish(parent: Node3D, label: String,
-        tool: SurfaceTool, count: int, kind: String, high_quality: bool = false) -> void:
+        tool: SurfaceTool, count: int, kind: String, high_quality: bool = false,
+        shared: StandardMaterial3D = null) -> void:
     if count == 0:
         return
     tool.generate_normals()
     var mesh := MeshInstance3D.new()
     mesh.name = label
     mesh.mesh = tool.commit()
-    var mat := StandardMaterial3D.new()
-    SurfaceFinish.apply(mat,kind,high_quality)
-    mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+    var mat: StandardMaterial3D = shared
+    if mat==null:
+        mat = StandardMaterial3D.new()
+        SurfaceFinish.apply(mat,kind,high_quality)
+        mat.cull_mode = BaseMaterial3D.CULL_DISABLED
     mesh.material_override = mat
     parent.add_child(mesh)
 
@@ -1331,6 +1337,12 @@ static func _road_color(biome: String) -> Color:
     return Color("#5f6566")
 
 static func _shore_color(biome: String) -> Color:
+    if biome==Biomes.WETLAND:
+        return Color("#8a8962")
+    if biome==Biomes.TROPICAL:
+        return Color("#91a67b")
+    if biome==Biomes.ARCHIPELAGO:
+        return Color("#e9d9aa")
     if biome == Biomes.WINTER:
         return Biomes.FROZEN_SHORE
     if biome == Biomes.CANYON:
@@ -1339,9 +1351,179 @@ static func _shore_color(biome: String) -> Color:
         return Color("#7fa896")
     return Color("#c4b18d")
 
+# R1 (#1857): a confirmed move rebuilds the 3D scene, but most 8x8 sectors
+# keep exactly the same public tiles. A sector mesh is a pure function of
+# its tiles, the one-tile ring read by vertex heights and corner tints, the
+# biome and the quality flag, so an identical sector is instantiated from a
+# packed copy instead of regenerating its SurfaceTool geometry. Any change
+# in fog, terrain or biome changes the key; equality is checked on the full
+# key data, not only its hash. Sector meshes and materials are never edited
+# after construction (weather uses its own overlay).
+const CHUNK_CACHE_LIMIT := 96
+static var _chunk_cache: Dictionary = {}
+static var chunk_cache_hits: int = 0
+static var chunk_cache_misses: int = 0
+static var last_site_build_us: Dictionary = {}
+
+static func clear_chunk_cache() -> void:
+    _chunk_cache.clear()
+    chunk_cache_hits = 0
+    chunk_cache_misses = 0
+
+static func _chunk_key_data(data: Dictionary, cells: Dictionary,
+        biome: String, high_quality: bool) -> Array:
+    var origin: Vector2i = data["origin"]
+    var ring: Array = []
+    for y in range(origin.y-1, origin.y+Adapter.CHUNK_SIDE+1):
+        for x in range(origin.x-1, origin.x+Adapter.CHUNK_SIDE+1):
+            ring.append(cells.get(Vector2i(x,y), null))
+    return [biome, high_quality, origin, data.get("tile_count",0), data["cells"].size(), ring]
+
+static func _chunk_corners(data: Dictionary) -> Array[Vector2i]:
+    var corners: Array[Vector2i] = []
+    for tile in data["cells"]:
+        var kind: String = str(tile["kind"])
+        if kind in ["unknown","water"] or not bool(tile.get("details",false)):
+            continue
+        var cell: Vector2i = tile["cell"]
+        corners.append_array([cell,cell+Vector2i(1,0),cell+Vector2i(1,1),cell+Vector2i(0,1)])
+    return corners
+
+static func _build_chunk_cached(parent: Node3D, data: Dictionary,
+        cells: Dictionary, corner_cache: Dictionary,
+        biome: String, high_quality: bool, water_material: StandardMaterial3D,
+        water_cache: Dictionary) -> Dictionary:
+    var key_data: Array = _chunk_key_data(data,cells,biome,high_quality)
+    var key: int = hash(key_data)
+    var entry: Dictionary = _chunk_cache.get(key,{})
+    if not entry.is_empty() and entry["data"] == key_data:
+        var node: Node = (entry["packed"] as PackedScene).instantiate()
+        if node != null:
+            for child in node.get_children():
+                child.owner = null
+            _bind_scene_water(node,water_material)
+            parent.add_child(node)
+            # Keep the public palette-sample counter identical.
+            var sampled: Dictionary = entry["corners"]
+            for corner in sampled:
+                if not corner_cache.has(corner):
+                    corner_cache[corner] = sampled[corner]
+            chunk_cache_hits += 1
+            return (entry["stats"] as Dictionary).duplicate()
+    chunk_cache_misses += 1
+    var stats: Dictionary = _build_chunk(parent,data,cells,corner_cache,biome,high_quality,null,water_cache)
+    var built: Node = parent.get_child(parent.get_child_count()-1)
+    if _chunk_cache.size() >= CHUNK_CACHE_LIMIT:
+        _chunk_cache.clear()
+    var sampled: Dictionary = {}
+    for corner in _chunk_corners(data):
+        if corner_cache.has(corner):
+            sampled[corner] = corner_cache[corner]
+    for child in built.get_children():
+        child.owner = built
+    var packed := PackedScene.new()
+    if packed.pack(built) == OK:
+        _chunk_cache[key] = {"data":key_data,"packed":packed,"stats":stats.duplicate(),"corners":sampled}
+    for child in built.get_children():
+        child.owner = null
+    _bind_scene_water(built,water_material)
+    return stats
+
+# Cache immutable geometry only. Each live battle owns the animated material.
+static func _bind_scene_water(chunk: Node, material: StandardMaterial3D) -> void:
+    var mesh := chunk.get_node_or_null("AguaVisible") as MeshInstance3D
+    if mesh != null:
+        mesh.material_override = material
+
+# V47: shore bands follow the existing land fan. Only exposed public
+# shore directions are used. Coastal sand, wet mud and rock use distinct
+# widths; no added cells, collisions or navigation routes.
+static func _append_shore_bands(tool: SurfaceTool,at: Vector3,
+        surface: Dictionary,key: String,biome: String) -> void:
+    var half: float = float(surface["half"])
+    var width: float = 0.36 if biome in [Biomes.COASTAL,Biomes.ARCHIPELAGO] else 0.22
+    var color: Color = _shore_color(biome)
+    for band in range(2):
+        var inner: float = half-width+float(band)*width*0.50
+        var outer: float = half-width+float(band+1)*width*0.50-0.015
+        var tint: Color = color.lightened(0.09) if band==0 else color.darkened(0.13)
+        var margin: float = 0.12
+        if key=="north":
+            RoadShore._rect(tool,at,surface,-half+margin,half-margin,-outer,-inner,tint,0.033)
+        elif key=="south":
+            RoadShore._rect(tool,at,surface,-half+margin,half-margin,inner,outer,tint,0.033)
+        elif key=="west":
+            RoadShore._rect(tool,at,surface,-outer,-inner,-half+margin,half-margin,tint,0.033)
+        elif key=="east":
+            RoadShore._rect(tool,at,surface,inner,outer,-half+margin,half-margin,tint,0.033)
+
+static func _append_coastal_foam(tool: SurfaceTool,cells: Dictionary,
+        cell: Vector2i,biome: String) -> int:
+    if biome not in [Biomes.COASTAL,Biomes.TROPICAL,Biomes.ARCHIPELAGO]:
+        return 0
+    var at: Vector3 = world_at(cell)+Vector3(0,WATER_LEVEL+0.006,0)
+    var half: float = CELL*0.5
+    var count := 0
+    for direction in [Vector2i.UP,Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT]:
+        var neighbor: Dictionary = cells.get(cell+direction,{})
+        if not bool(neighbor.get("details",false)) or str(neighbor.get("kind","unknown")) in ["water","unknown"]:
+            continue
+        var normal := Vector3(direction.x,0,direction.y)
+        var tangent := Vector3(-direction.y,0,direction.x)
+        var color: Color = _biome_color("water",cell,biome).lightened(0.41)
+        for i in range(3):
+            var along: float = -0.65+float(i)*0.65
+            var a: Vector3 = at+normal*(half-0.05)+tangent*(along-0.24)
+            var b: Vector3 = at+normal*(half-0.05)+tangent*(along+0.24)
+            var d: Vector3 = at+normal*(half-0.11)+tangent*(along-0.24)
+            var e: Vector3 = at+normal*(half-0.11)+tangent*(along+0.24)
+            _panel(tool,a,b,e,d,color)
+        count += 1
+    return count
+
+# Known water only: never infer a shoreline from an unexplored neighbour.
+static func _append_water_banks(tool: SurfaceTool,cells: Dictionary,
+        cell: Vector2i,top: Array[Vector3],tint: Color) -> int:
+    var count := 0
+    var directions: Array[Vector2i] = [Vector2i(0,-1),Vector2i(1,0),
+        Vector2i(0,1),Vector2i(-1,0)]
+    for i in range(4):
+        var neighbour: Dictionary = cells.get(cell+directions[i],{})
+        if str(neighbour.get("kind","unknown")) != "water":
+            continue
+        var a: Vector3 = top[i]
+        var b: Vector3 = top[(i+1)%4]
+        var low_a := Vector3(a.x,WATER_LEVEL,a.z)
+        var low_b := Vector3(b.x,WATER_LEVEL,b.z)
+        var lower_tint: Color = tint.darkened(0.27)
+        _tri_tinted(tool,a,low_a,b,tint,lower_tint,tint)
+        _tri_tinted(tool,b,low_a,low_b,tint,lower_tint,lower_tint)
+        count += 1
+    return count
+
+static func _water_corner_tint(cells: Dictionary,corner: Vector2i,
+        biome: String) -> Color:
+    var known_land := 0
+    for dy in [-1,0]:
+        for dx in [-1,0]:
+            var tile: Dictionary = cells.get(corner+Vector2i(dx,dy),{})
+            var kind: String = str(tile.get("kind","unknown"))
+            if kind not in ["unknown","water"]:
+                known_land += 1
+    var deep: Color = _biome_color("water",corner,biome)
+    var shallow: Color = deep.lightened(0.23)
+    return deep.lerp(shallow,clampf(float(known_land)*0.34,0.0,1.0))
+
+static func _cached_water_tint(cells: Dictionary,corner: Vector2i,
+        cache: Dictionary,biome: String) -> Color:
+    if not cache.has(corner):
+        cache[corner] = _water_corner_tint(cells,corner,biome)
+    return cache[corner]
+
 static func _build_chunk(parent: Node3D, data: Dictionary,
         cells: Dictionary,corner_cache: Dictionary,
-        biome: String = Biomes.TEMPERATE, high_quality: bool = false) -> Dictionary:
+        biome: String = Biomes.TEMPERATE, high_quality: bool = false,
+        water_material: StandardMaterial3D = null, water_cache: Dictionary = {}) -> Dictionary:
     var ground := SurfaceTool.new()
     var water := SurfaceTool.new()
     var unknown := SurfaceTool.new()
@@ -1355,6 +1537,7 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
     var roads_count := 0
     var shores_count := 0
     var blended_count := 0
+    var bank_count := 0
     for tile in data["cells"]:
         var cell: Vector2i = tile["cell"]
         var kind: String = str(tile["kind"])
@@ -1370,8 +1553,20 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
             continue
         if kind == "water":
             var sea: Vector3 = at+Vector3(0,WATER_LEVEL,0)
-            _panel(water,sea+Vector3(-half,0,-half),sea+Vector3(half,0,-half),
-                sea+Vector3(half,0,half),sea+Vector3(-half,0,half),tinted)
+            var wn: Vector3 = sea+Vector3(-half,0,-half)
+            var we: Vector3 = sea+Vector3(half,0,-half)
+            var ws: Vector3 = sea+Vector3(half,0,half)
+            var ww: Vector3 = sea+Vector3(-half,0,half)
+            if bool(tile.get("details",false)):
+                var cn: Color = _cached_water_tint(cells,cell,water_cache,biome)
+                var ce: Color = _cached_water_tint(cells,cell+Vector2i.RIGHT,water_cache,biome)
+                var cs: Color = _cached_water_tint(cells,cell+Vector2i(1,1),water_cache,biome)
+                var cw: Color = _cached_water_tint(cells,cell+Vector2i.DOWN,water_cache,biome)
+                _tri_tinted(water,wn,ww,we,cn,cw,ce)
+                _tri_tinted(water,we,ww,ws,ce,cw,cs)
+                _append_coastal_foam(water,cells,cell,biome)
+            else:
+                _panel(water,wn,we,ws,ww,tinted)
             water_count += 1
             continue
         var corners: PackedFloat32Array = _corners(cells,cell)
@@ -1398,6 +1593,11 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
             _tri(ground,se,middle,sw,tinted)
             _tri(ground,sw,middle,nw,tinted)
         land_count += 1
+        var bank_color: Color = _shore_color(biome)
+        if not bool(tile.get("details",false)):
+            bank_color = bank_color.darkened(0.60)
+        var bank_top: Array[Vector3] = [nw,ne,se,sw]
+        bank_count += _append_water_banks(ground,cells,cell,bank_top,bank_color)
         # No landscape detail on explored-but-currently-hidden positions.
         if not bool(tile.get("details",false)):
             continue
@@ -1438,26 +1638,18 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
             for key in ["north","south","west","east"]:
                 if not bool(shore_edges.get(key,false)):
                     continue
-                var off: float = half-0.22
-                if key=="north":
-                    RoadShore._rect(shore,at,surface_cell,-half+0.12,half-0.12,
-                        -half+0.04,-off,_shore_color(biome),0.033)
-                elif key=="south":
-                    RoadShore._rect(shore,at,surface_cell,-half+0.12,half-0.12,
-                        off,half-0.04,_shore_color(biome),0.033)
-                elif key=="west":
-                    RoadShore._rect(shore,at,surface_cell,-half+0.04,-off,
-                        -half+0.12,half-0.12,_shore_color(biome),0.033)
-                else:
-                    RoadShore._rect(shore,at,surface_cell,off,half-0.04,
-                        -half+0.12,half-0.12,_shore_color(biome),0.033)
+                _append_shore_bands(shore,at,surface_cell,key,biome)
                 shores_count += 1
     var chunk := Node3D.new()
     chunk.name = "Sector3D_%d_%d" % [data["origin"].x,data["origin"].y]
     parent.add_child(chunk)
     var ground_style: String = "sand" if biome==Biomes.DESERT else "pavement" if biome==Biomes.URBAN else "soil"
     _finish(chunk,"SueloVisible",ground,land_count,ground_style,high_quality)
-    _finish(chunk,"AguaVisible",water,water_count,"water",high_quality)
+    if land_count>0 and ground_style=="soil":
+        var soil_mesh := chunk.get_node("SueloVisible") as MeshInstance3D
+        var soil := soil_mesh.material_override as StandardMaterial3D
+        soil.albedo_texture = SurfaceFinish.biome_texture(biome,high_quality)
+    _finish(chunk,"AguaVisible",water,water_count,"water",high_quality,water_material)
     # Unknown terrain stays an opaque, untextured solid dark surface.
     if hidden_count > 0:
         unknown.generate_normals()
@@ -1472,6 +1664,7 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
         chunk.add_child(mesh)
     _finish(chunk,"CaminosVisibles",road,roads_count,"soil",high_quality)
     _finish(chunk,"OrillasVisibles",shore,shores_count,"soil",high_quality)
+    chunk.set_meta("known_water_banks",bank_count)
     chunk.set_meta("origin",data["origin"])
     chunk.set_meta("tiles",data["tile_count"])
     return {"land":land_count,"water":water_count,"unknown":hidden_count,
@@ -1480,8 +1673,125 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
 
 # V20b: use one reusable 21-facet layered fir mesh, NOT hundreds of
 # separate trees. Snow is painted directly into the upper branches.
+static func _append_tropical_palm(tool: SurfaceTool) -> void:
+    var bark := Color("#76583e")
+    var leaf := Color("#387749")
+    var base := Vector3(0,-0.32,0)
+    var head := Vector3(0.10,0.83,0)
+    for i in range(6):
+        var a: float = TAU*float(i)/6.0
+        var b: float = TAU*float(i+1)/6.0
+        var u := Vector3(cos(a),0,sin(a))
+        var v := Vector3(cos(b),0,sin(b))
+        _panel(tool,base+u*0.09,base+v*0.09,head+v*0.055,head+u*0.055,bark)
+        _tri(tool,head,head+u*0.055,head+v*0.055,bark)
+        _tri(tool,base,base+v*0.09,base+u*0.09,bark)
+    for i in range(7):
+        var angle: float = TAU*float(i)/7.0
+        var radial := Vector3(cos(angle),0,sin(angle))
+        var side := Vector3(-sin(angle),0,cos(angle))*0.12
+        var middle: Vector3 = head+radial*0.32+Vector3.UP*0.19
+        var tip: Vector3 = head+radial*0.66-Vector3.UP*0.09
+        # V46: a closed, creased leaf volume with four perimeter vertices.
+        # The underside is darker but opaque, not an alpha cutout.
+        var rim: Array[Vector3] = [head,middle+side,tip,middle-side]
+        var upper: Vector3 = middle+Vector3.UP*0.026
+        var lower: Vector3 = middle-Vector3.UP*0.035
+        for edge in range(4):
+            var a: Vector3 = rim[edge]
+            var b: Vector3 = rim[(edge+1)%4]
+            _tri_tinted(tool,a,b,upper,leaf,leaf.darkened(0.12),leaf.lightened(0.22))
+            _tri(tool,b,a,lower,leaf.darkened(0.26))
+
+# Wetland reeds and urban broadleaf crowns use the same instancing path.
+static func _append_reeds(tool: SurfaceTool) -> void:
+    for i in range(7):
+        var a: float = TAU*float(i)/7.0
+        var radial := Vector3(cos(a),0,sin(a))
+        var side := Vector3(-sin(a),0,cos(a))*0.045
+        var base: Vector3 = radial*0.13+Vector3(0,-0.32,0)
+        var tip: Vector3 = radial*0.29+Vector3(0,0.44+0.08*float(i%3),0)
+        _tri_tinted(tool,base-side,base+side,tip,Color("#526a3e"),
+            Color("#78834e"),Color("#a2a26a"))
+        var head: Vector3 = tip-Vector3.UP*0.08
+        var cap: Vector3 = head+Vector3.UP*0.15
+        # Closed seed heads, while grass blades remain thin solid foliage.
+        var seed_color := Color("#8d6d42")
+        for edge in range(4):
+            var u: float = TAU*float(edge)/4.0
+            var v: float = TAU*float(edge+1)/4.0
+            var p := Vector3(cos(u)*0.040,0,sin(u)*0.040)
+            var q := Vector3(cos(v)*0.040,0,sin(v)*0.040)
+            _panel(tool,head+p,head+q,cap+q*0.75,cap+p*0.75,seed_color)
+            _tri(tool,head,head+q,head+p,seed_color.darkened(0.18))
+            _tri(tool,cap,cap+p*0.75,cap+q*0.75,seed_color.lightened(0.12))
+
+static func _append_urban_tree(tool: SurfaceTool,
+        foliage: Color = Color("#657b54")) -> void:
+    var bottom := Vector3(0,-0.32,0)
+    var top := Vector3(0,0.32,0)
+    for i in range(6):
+        var a: float = TAU*float(i)/6.0
+        var b: float = TAU*float(i+1)/6.0
+        var u := Vector3(cos(a),0,sin(a))
+        var v := Vector3(cos(b),0,sin(b))
+        _panel(tool,bottom+u*0.065,bottom+v*0.065,
+            top+v*0.04,top+u*0.04,Color("#75634e"))
+        _tri(tool,bottom,bottom+v*0.065,bottom+u*0.065,Color("#594a39"))
+        _tri(tool,top,top+u*0.04,top+v*0.04,Color("#75634e"))
+        var edge_a: Vector3 = top+u*0.42+Vector3.UP*0.18
+        var edge_b: Vector3 = top+v*0.42+Vector3.UP*0.18
+        _tri_tinted(tool,top-Vector3.UP*0.08,edge_b,edge_a,
+            foliage.darkened(0.28),foliage.darkened(0.06),foliage.lightened(0.10))
+        _tri_tinted(tool,edge_a,edge_b,top+Vector3.UP*0.61,
+            foliage.lightened(0.06),foliage.lightened(0.16),foliage.lightened(0.29))
+
+static func _make_studio_forest(parent: Node3D,cells: Dictionary,
+        biome: String,high_quality: bool) -> int:
+    var variants: Array = [[],[],[]]
+    var total := 0
+    for cell: Vector2i in cells:
+        var tile: Dictionary = cells[cell]
+        if str(tile.get("kind",""))!="forest" or not bool(tile.get("details",false)):
+            continue
+        for i in range(2):
+            var seed: int = cell.x*719+cell.y*397+i*49
+            var shift := Vector2(-0.48,0.27) if i==0 else Vector2(0.48,-0.27)
+            var at: Vector3 = world_at(cell)+Vector3(shift.x,
+                height_at(cells,cell,shift.x,shift.y),shift.y)
+            var species: int = 2 if biome==Biomes.COASTAL else (
+                0 if i==0 else (2 if posmod(cell.x+cell.y,3)!=1 else 1))
+            var size: float = 0.83+float(posmod(seed,9))*0.027
+            var angle: float = float(posmod(seed,17))/17.0*TAU
+            var basis := Basis(Vector3.UP,angle).scaled(Vector3(size,size,size))
+            variants[species].append(Transform3D(basis,at))
+            total+=1
+    var batches := 0
+    for kind in range(3):
+        var entries: Array = variants[kind]
+        if entries.is_empty():
+            continue
+        var group := MultiMesh.new()
+        group.transform_format=MultiMesh.TRANSFORM_3D
+        group.mesh=StudioForest.tree_geometry(kind,2 if biome==Biomes.COASTAL else 0,high_quality)
+        group.instance_count=entries.size()
+        for i in range(entries.size()):
+            group.set_instance_transform(i,entries[i])
+        var plant := MultiMeshInstance3D.new()
+        plant.name="BosqueInstanciado3D" if batches==0 else "BosqueEspecieEstudio_%d"%kind
+        plant.multimesh=group
+        plant.set_meta("high_quality",high_quality)
+        plant.set_meta("studio_forest_species",kind)
+        plant.set_meta("biome_vegetation",biome)
+        parent.add_child(plant)
+        batches+=1
+    parent.set_meta("studio_forest_batches",batches)
+    return total
+
 static func _make_cone_trees(parent: Node3D,cells: Dictionary,
         biome: String = Biomes.TEMPERATE, high_quality: bool = false) -> int:
+    if biome in [Biomes.TEMPERATE,Biomes.COASTAL]:
+        return _make_studio_forest(parent,cells,biome,high_quality)
     var positions: Array[Transform3D] = []
     for cell in cells:
         var tile: Dictionary = cells[cell]
@@ -1496,8 +1806,17 @@ static func _make_cone_trees(parent: Node3D,cells: Dictionary,
             var scale: float = 0.82+float(posmod(cell.x*7+cell.y*13+j,5))*0.075
             if biome==Biomes.DESERT:
                 scale *= 0.55
+            var heights: float = scale
+            var crown: float = scale
+            if biome in [Biomes.TROPICAL,Biomes.ARCHIPELAGO]:
+                crown*=0.85
+                heights*=1.12
+            elif biome==Biomes.WETLAND:
+                heights*=0.72
+            if biome in [Biomes.TROPICAL,Biomes.ARCHIPELAGO,Biomes.WETLAND]:
+                at.y = height_at(cells,cell,shift.x,shift.y)+0.32*heights
             var rotated := Basis(Vector3.UP,angle).scaled(
-                Vector3(scale,scale,scale))
+                Vector3(crown,heights,crown))
             positions.append(Transform3D(rotated,at))
     if positions.is_empty():
         return 0
@@ -1509,38 +1828,45 @@ static func _make_cone_trees(parent: Node3D,cells: Dictionary,
         Color("#2e7665") if biome==Biomes.COASTAL else Color("#396b4c"))
     var tree_mesh := SurfaceTool.new()
     tree_mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
-    # Same positions, silhouette and one instanced draw. Higher quality
-    # adds closed rounded trunk/branches instead of three open cones.
     var segments: int = 12 if high_quality else 7
-    if high_quality:
-        var bark := Color("#625344") if biome!=Biomes.DESERT else Color("#8b7551")
-        for seg in range(8):
-            var aa: float = TAU*float(seg)/8.0
-            var bb: float = TAU*float(seg+1)/8.0
-            var a := Vector3(cos(aa)*0.075,-0.42,sin(aa)*0.075)
-            var b := Vector3(cos(bb)*0.075,-0.42,sin(bb)*0.075)
-            var c := Vector3(cos(bb)*0.045,0.32,sin(bb)*0.045)
-            var d := Vector3(cos(aa)*0.045,0.32,sin(aa)*0.045)
-            _panel(tree_mesh,a,b,c,d,bark.darkened(float(seg%3)*0.06))
-            _tri(tree_mesh,b,a,Vector3(0,-0.42,0),bark)
-            _tri(tree_mesh,d,c,Vector3(0,0.32,0),bark)
-    for layer in range(3):
-        var radius: float = 0.45-float(layer)*0.10
-        var low: float = -0.32+float(layer)*0.29
-        var tip: Vector3 = Vector3(0,0.63+float(layer)*0.25,0)
-        for seg in range(segments):
-            var angle_a: float = TAU*float(seg)/float(segments)
-            var angle_b: float = TAU*float(seg+1)/float(segments)
-            var a := Vector3(cos(angle_a)*radius,low,sin(angle_a)*radius)
-            var b := Vector3(cos(angle_b)*radius,low,sin(angle_b)*radius)
-            var top_tint: Color = (
-                Biomes.HARDPACK if biome==Biomes.WINTER and layer>=1 else
-                foliage.lightened(0.08+0.045*float(layer)))
-            var side: Color = foliage.darkened(0.065*float(seg%3))
-            _tri_tinted(tree_mesh,a,b,tip,side,foliage.lightened(0.055),
-                top_tint)
-            if high_quality:
-                _tri(tree_mesh,b,a,Vector3(0,low-0.025,0),foliage.darkened(0.19))
+    if biome in [Biomes.TROPICAL,Biomes.ARCHIPELAGO]:
+        _append_tropical_palm(tree_mesh)
+    elif biome==Biomes.WETLAND:
+        _append_reeds(tree_mesh)
+    elif biome in [Biomes.COASTAL,Biomes.DESERT,Biomes.URBAN]:
+        _append_urban_tree(tree_mesh,foliage)
+    else:
+        # Same positions, silhouette and one instanced draw. Higher quality
+        # adds closed rounded trunk/branches instead of three open cones.
+        if high_quality:
+            var bark := Color("#625344") if biome!=Biomes.DESERT else Color("#8b7551")
+            for seg in range(8):
+                var aa: float = TAU*float(seg)/8.0
+                var bb: float = TAU*float(seg+1)/8.0
+                var a := Vector3(cos(aa)*0.075,-0.42,sin(aa)*0.075)
+                var b := Vector3(cos(bb)*0.075,-0.42,sin(bb)*0.075)
+                var c := Vector3(cos(bb)*0.045,0.32,sin(bb)*0.045)
+                var d := Vector3(cos(aa)*0.045,0.32,sin(aa)*0.045)
+                _panel(tree_mesh,a,b,c,d,bark.darkened(float(seg%3)*0.06))
+                _tri(tree_mesh,b,a,Vector3(0,-0.42,0),bark)
+                _tri(tree_mesh,d,c,Vector3(0,0.32,0),bark)
+        for layer in range(3):
+            var radius: float = 0.45-float(layer)*0.10
+            var low: float = -0.32+float(layer)*0.29
+            var tip: Vector3 = Vector3(0,0.63+float(layer)*0.25,0)
+            for seg in range(segments):
+                var angle_a: float = TAU*float(seg)/float(segments)
+                var angle_b: float = TAU*float(seg+1)/float(segments)
+                var a := Vector3(cos(angle_a)*radius,low,sin(angle_a)*radius)
+                var b := Vector3(cos(angle_b)*radius,low,sin(angle_b)*radius)
+                var top_tint: Color = (
+                    Biomes.HARDPACK if biome==Biomes.WINTER and layer>=1 else
+                    foliage.lightened(0.08+0.045*float(layer)))
+                var side: Color = foliage.darkened(0.065*float(seg%3))
+                _tri_tinted(tree_mesh,a,b,tip,side,foliage.lightened(0.055),
+                    top_tint)
+                if high_quality:
+                    _tri(tree_mesh,b,a,Vector3(0,low-0.025,0),foliage.darkened(0.19))
     tree_mesh.generate_normals()
     var mesh: ArrayMesh = tree_mesh.commit()
     var mat := StandardMaterial3D.new()
@@ -1558,6 +1884,7 @@ static func _make_cone_trees(parent: Node3D,cells: Dictionary,
     var draw := MultiMeshInstance3D.new()
     draw.name = "BosqueInstanciado3D"
     draw.set_meta("high_quality",high_quality)
+    draw.set_meta("biome_vegetation",biome)
     draw.multimesh = group
     parent.add_child(draw)
     if biome == Biomes.WINTER:
@@ -1583,71 +1910,28 @@ static func _make_cone_trees(parent: Node3D,cells: Dictionary,
         parent.add_child(snow_draw)
     return positions.size()
 
-# Two high points and six lateral faces, all painted in this actual rock
-# mesh. This explicitly replaces the small generic cones that made the
-# battlefield mountains appear separate from the V18b/V19 environments.
 static func _make_mountain_ridges(parent: Node3D,cells: Dictionary,
-        biome: String) -> int:
-    var transforms: Array[Transform3D] = []
-    for cell in cells:
-        var tile: Dictionary = cells[cell]
-        if str(tile.get("kind",""))!="mountain" or not bool(tile.get("details",false)):
+        biome: String,high_quality: bool) -> int:
+    var visual_tiles: Dictionary = {}
+    for cell: Vector2i in cells:
+        var public: Dictionary = cells[cell]
+        if not bool(public.get("details",false)):
             continue
-        var base: Vector3 = world_at(cell)
-        base.y = height_at(cells,cell)+0.33
-        var angle: float = float(posmod(
-            cell.x*31+cell.y*17,13))/13.0*TAU
-        var shape := Basis(Vector3.UP,angle).scaled(
-            Vector3(0.95,0.9+float(posmod(cell.x*11+cell.y,4))*0.07,0.95))
-        transforms.append(Transform3D(shape,base))
-    if transforms.is_empty():
-        return 0
-    var rock: Color = _biome_color("mountain",Vector2i(2,2),biome)
-    var shadow: Color = rock.darkened(0.25)
-    var light: Color = rock.lightened(0.12)
-    var crest: Color = (
-        Biomes.SNOW if biome==Biomes.WINTER else
-        Color("#c2ac89") if biome==Biomes.CANYON else
-        Color("#dfc397") if biome==Biomes.DESERT else
-        Color("#a6aaac") if biome==Biomes.URBAN else
-        Color("#80a69b") if biome==Biomes.COASTAL else Color("#96a9a0"))
-    var nw := Vector3(-0.84,-0.37,-0.80)
-    var ne := Vector3(0.76,-0.40,-0.86)
-    var se := Vector3(0.85,-0.42,0.74)
-    var sw := Vector3(-0.81,-0.35,0.81)
-    var peak_a := Vector3(-0.33,1.08,-0.18)
-    var peak_b := Vector3(0.35,0.83,0.19)
-    var mesh_tool := SurfaceTool.new()
-    mesh_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-    _tri_tinted(mesh_tool,nw,ne,peak_a,shadow,rock,crest)
-    _tri_tinted(mesh_tool,ne,peak_b,peak_a,rock,light,crest)
-    _tri_tinted(mesh_tool,ne,se,peak_b,light,rock,light)
-    _tri_tinted(mesh_tool,se,sw,peak_b,shadow,rock,crest)
-    _tri_tinted(mesh_tool,sw,peak_a,peak_b,shadow,crest,light)
-    _tri_tinted(mesh_tool,sw,nw,peak_a,rock,shadow,crest)
-    mesh_tool.generate_normals()
-    var peaks: ArrayMesh = mesh_tool.commit()
-    var material := StandardMaterial3D.new()
-    material.vertex_color_use_as_albedo = true
-    material.albedo_color = Color.WHITE
-    material.roughness = 0.97
-    material.cull_mode = BaseMaterial3D.CULL_DISABLED
-    peaks.surface_set_material(0,material)
-    var multi := MultiMesh.new()
-    multi.mesh = peaks
-    multi.transform_format = MultiMesh.TRANSFORM_3D
-    multi.instance_count = transforms.size()
-    for i in range(transforms.size()):
-        multi.set_instance_transform(i,transforms[i])
-    var rock_instance := MultiMeshInstance3D.new()
-    rock_instance.name = "Macizos3DPorBiomaV20"
-    rock_instance.multimesh = multi
-    parent.add_child(rock_instance)
-    return transforms.size()
+        var kind: String = str(public.get("kind",""))
+        if kind not in ["mountain","plain","forest"]:
+            continue
+        visual_tiles[cell] = {"x":cell.x,"z":cell.y,"center":world_at(cell),
+            "top":_cell_height(public),"corners":_corners(cells,cell),"half":CELL*0.5,
+            "kind":kind}
+    var count: int = StudioMountains.build(parent,visual_tiles,biome,high_quality)
+    for cell in visual_tiles:
+        if visual_tiles[cell].has("ridge_center"):
+            cells[cell]["ridge_center"] = visual_tiles[cell]["ridge_center"]
+    return count
 
-# Native control-objective art. One static draw node, three opaque material
-# surfaces; no collision, lights, producer or new tactical state. Keep the
-# generator here because the existing Pages compositor copies this file.
+static func model_surface_y(cells: Dictionary,cell: Vector2i) -> float:
+    return height_at(cells,cell)+float(cells.get(cell,{}).get("ridge_center",0.0))
+
 static func _relay_box(tool:SurfaceTool,center:Vector3,size:Vector3,basis:Basis=Basis.IDENTITY)->void:
     var part:=BoxMesh.new()
     part.size=size
@@ -1768,7 +2052,15 @@ static func _make_sites(parent: Node3D,state: Dictionary,
     # surface overrides and transforms remain independent for every site.
     var relay_mesh:ArrayMesh=null
     var drawn: int = 0
+    # R1 instrumentation: CPU microseconds per public site kind.
+    var site_us: Dictionary = {}
+    var timed_kind: String = ""
+    var timed_since: int = 0
     for site in sites:
+        if not timed_kind.is_empty():
+            site_us[timed_kind] = int(site_us.get(timed_kind,0))+Time.get_ticks_usec()-timed_since
+        timed_kind = str(site["kind"])
+        timed_since = Time.get_ticks_usec()
         var cell: Vector2i = site["pos"]
         if not cells.has(cell):
             continue
@@ -1939,6 +2231,9 @@ static func _make_sites(parent: Node3D,state: Dictionary,
         marker.set_meta("tarvoka_missing_site_model",true)
         parent.add_child(marker)
         drawn += 1
+    if not timed_kind.is_empty():
+        site_us[timed_kind] = int(site_us.get(timed_kind,0))+Time.get_ticks_usec()-timed_since
+    last_site_build_us = site_us
     return drawn
 
 # Native camp presentation: the same approved art as the unified Studio.
@@ -2082,6 +2377,44 @@ static func tactical_quality_level(role: String) -> int:
 static func native_quality_lod(high_quality: bool, used: int, limit: int) -> int:
     return 13 if high_quality else (8 if used<limit else 6)
 
+# Edwin (S23 Ultra, 20-dic): the slanted sun shadow of an aircraft flying 2.45
+# above its tile lands one or two tiles away, so it was hard to tell which
+# tile an air unit occupies. Air units no longer cast that shadow; a soft round
+# shadow lies flat on their own tile instead (child of the model, so it
+# follows moves; compensated for the model's scale and altitude).
+# A flat Sprite3D, not a MeshInstance3D: airframe audits (rotor envelope,
+# piece counts, static batching) only inspect the aircraft's own meshes.
+static var _air_shadow_texture: GradientTexture2D
+static func _air_ground_shadow(model: Node3D, altitude: float) -> void:
+    for node in model.find_children("*","GeometryInstance3D",true,false):
+        (node as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    if _air_shadow_texture == null:
+        var fade := Gradient.new()
+        fade.set_color(0,Color(0,0,0,0.66))
+        fade.set_color(1,Color(0,0,0,0.0))
+        fade.add_point(0.6,Color(0,0,0,0.46))
+        _air_shadow_texture = GradientTexture2D.new()
+        _air_shadow_texture.gradient = fade
+        _air_shadow_texture.fill = GradientTexture2D.FILL_RADIAL
+        _air_shadow_texture.fill_from = Vector2(0.5,0.5)
+        _air_shadow_texture.fill_to = Vector2(0.5,0.0)
+        _air_shadow_texture.width = 64
+        _air_shadow_texture.height = 64
+    var blob := Sprite3D.new()
+    blob.name = "SombraAereaEnCasilla"
+    blob.texture = _air_shadow_texture
+    blob.axis = Vector3.AXIS_Y
+    blob.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+    blob.shaded = false
+    blob.transparent = true
+    blob.double_sided = true
+    blob.render_priority = -1
+    blob.pixel_size = 1.75/64.0
+    blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    var k: Vector3 = model.scale
+    blob.scale = Vector3(1.0/maxf(k.x,0.01),1.0,1.0/maxf(k.z,0.01))
+    blob.position = Vector3(0,(-altitude+0.035)/maxf(k.y,0.01),0)
+    model.add_child(blob)
 static func tactical_art_role(role: String) -> String:
     match role:
         "assault": return "infantry_urban"
@@ -2151,7 +2484,15 @@ static func _make_units(parent: Node3D,state: Dictionary,
     var transport_batches := 0
     var hidden_enemies := 0
     var player: int = viewer
+    # R1 instrumentation: CPU microseconds per logical role in this build.
+    var role_us: Dictionary = {}
+    var role_count: Dictionary = {}
+    var timed_role: String = ""
+    var timed_since: int = 0
     for unit in state.get("units",[]):
+        if not timed_role.is_empty():
+            role_us[timed_role] = int(role_us.get(timed_role,0))+Time.get_ticks_usec()-timed_since
+            timed_role = ""
         if not unit is Dictionary or int(unit.get("hp",0))<=0:
             continue
         var cell: Vector2i = unit["pos"]
@@ -2163,6 +2504,9 @@ static func _make_units(parent: Node3D,state: Dictionary,
         if not cells.has(cell) or not bool(cells[cell].get("seen",false)):
             continue
         var role: String = str(unit.get("role","line"))
+        timed_role = role
+        timed_since = Time.get_ticks_usec()
+        role_count[role] = int(role_count.get(role,0))+1
         var default_art_faction: int = FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
         if default_art_faction < 0:
             default_art_faction = faction
@@ -2171,7 +2515,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
             # Every visible P06 keeps its authentic 6x6 silhouette even
             # beyond the eight high-detail slots. Six tires are two GPU
             # batches and do not expand into hundreds of individual meshes.
-            model = Models.build("apc",default_art_faction,false,8)
+            model = TemplateCache.build("apc",default_art_faction,false,8)
             if model!=null:
                 apc_lod+=1
         elif role=="fighter":
@@ -2417,7 +2761,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
             # Eight premium Android LOD8 models per battle; further G13s
             # retain their authentic four-wheel LOD6 chassis.
             var g13_level: int = native_quality_lod(high_quality,g13_lod8,detail_limit)
-            model = Models.build(role,art_faction,true,g13_level)
+            model = TemplateCache.build(role,art_faction,true,g13_level)
             if model != null:
                 model.set_meta("tarvoka_g13_game_role","mobile_aa")
                 model.set_meta("tarvoka_g13_visual_faction",art_faction)
@@ -2476,7 +2820,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
                         var array_result: Dictionary=GuardLod8Review.share_arrays(model,guard_arrays)
                         guard_array_selected+=int(array_result.get("selected",0))
             if model==null:
-                model = Models.build(role,default_art_faction,high_quality, tactical_quality_level(role) if high_quality else 6)
+                model = TemplateCache.build(role,default_art_faction,high_quality, tactical_quality_level(role) if high_quality else 6)
             if model != null:
                 detailed += 1
                 # Only the basic Guard tactical factory: V1 default or explicit V2.
@@ -2500,7 +2844,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 # downgrade. Legacy aliases must enter that same factory.
                 match art_role:
                     "apc":
-                        model = Models.build("apc",default_art_faction,false,8)
+                        model = TemplateCache.build("apc",default_art_faction,false,8)
                         if APCTactical.has_model(model):
                             apc_lod += 1
                     "mlrs":
@@ -2508,7 +2852,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
                         if model!=null and bool(model.get_meta(G11Tactical.FLAG,false)):
                             g11_lod += 1
                     "mobile_aa":
-                        model = Models.build("mobile_aa",default_art_faction,true,13 if high_quality else 6)
+                        model = TemplateCache.build("mobile_aa",default_art_faction,true,13 if high_quality else 6)
                         if model!=null:
                             model.set_meta("tarvoka_g13_game_role","mobile_aa")
                             model.set_meta("tarvoka_g13_visual_faction",default_art_faction)
@@ -2516,7 +2860,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
                             if high_quality:
                                 g13_lod13 += 1
                     _:
-                        model = Models.build(art_role,default_art_faction,use_finish,tactical_quality_level(art_role) if high_quality else (8 if alias_finish else 6))
+                        model = TemplateCache.build(art_role,default_art_faction,use_finish,tactical_quality_level(art_role) if high_quality else (8 if alias_finish else 6))
                 if model != null:
                     if use_finish:
                         detailed += 1
@@ -2557,7 +2901,9 @@ static func _make_units(parent: Node3D,state: Dictionary,
             altitude=-0.04
         if role=="usv" and model.has_meta("m08_art_revision"):
             altitude=0.0
-        model.position = world_at(cell)+Vector3(0,height_at(cells,cell)+altitude,0)
+        model.position = world_at(cell)+Vector3(0,model_surface_y(cells,cell)+altitude,0)
+        if Domains.layer(unit) == "air":
+            _air_ground_shadow(model,altitude)
         if role=="loitering" and A03Art.has_model(model):
             model.set_meta("a03_rest_position",model.position)
         if role=="ucav" and A04Art.has_model(model):
@@ -2571,8 +2917,9 @@ static func _make_units(parent: Node3D,state: Dictionary,
         # to this public terrain fan. Fallbacks and water stay unchanged.
         if role in ["line","engineer","scout","assault","piercer"] and bool(model.get_meta("tarvoka_infantry_family_v1",false)) and str(cells[cell].get("kind","unknown")) not in ["water","unknown"]:
             var ground_center: float=_cell_height(cells[cell])
+            var ridge_lift: float=float(cells[cell].get("ridge_center",0.0))
             var ground_corners: PackedFloat32Array=_corners(cells,cell)
-            var sampler: Callable=func(x: float,z: float)->float: return SurfaceSampler.height(ground_center,ground_corners,x,z,CELL*0.5)
+            var sampler: Callable=func(x: float,z: float)->float: return SurfaceSampler.height(ground_center,ground_corners,x,z,CELL*0.5)+ridge_lift
             var contact: Dictionary=InfantryGroundContact.align_rest(model,world_at(cell),CELL*0.5,sampler)
             if not contact.is_empty():
                 model.set_meta("tarvoka_infantry_ground_contact",true)
@@ -2585,7 +2932,9 @@ static func _make_units(parent: Node3D,state: Dictionary,
         model.set_meta("selected",str(unit["id"])==selected_id)
         parent.add_child(model)
         visible_count += 1
-    return {"visible":visible_count,"detailed":detailed,
+    if not timed_role.is_empty():
+        role_us[timed_role] = int(role_us.get(timed_role,0))+Time.get_ticks_usec()-timed_since
+    return {"role_build_us":role_us,"role_count":role_count,"visible":visible_count,"detailed":detailed,
         "native_models":native_models,"family_compatibility_models":family_compatibility_models,
         "fallback_markers":fallback_markers,
         "apc_lod":apc_lod,"g11_lod":g11_lod,
@@ -2765,6 +3114,9 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
     elif use_fog:
         explored = Visibility.explored_cells(state,viewer)
         visible = Visibility.visible_cells(state,viewer)
+    # R1 instrumentation: CPU microseconds per build phase, metadata only.
+    var timings: Dictionary = {}
+    var phase_start: int = Time.get_ticks_usec()
     var cells: Dictionary = {}
     var chunks: Array[Dictionary] = []
     for y in range(0,dims.y,Adapter.CHUNK_SIDE):
@@ -2783,14 +3135,29 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
     # One palette sample per global grid corner, reused by up to four
     # tiles and across 8x8 sectors. Cache only for this render build.
     var corner_cache: Dictionary = {}
+    timings["collect"] = Time.get_ticks_usec()-phase_start
+    phase_start = Time.get_ticks_usec()
+    var water_cache: Dictionary = {}
+    # Both animation and ownership are per battle; reuse exactly one
+    # material across chunks, never mutate a shared resource or a save.
+    var water_material := StandardMaterial3D.new()
+    SurfaceFinish.apply(water_material,"water",high_quality)
+    water_material.cull_mode = BaseMaterial3D.CULL_DISABLED
     for chunk in chunks:
-        var stats: Dictionary = _build_chunk(scene,chunk,cells,corner_cache,biome,high_quality)
+        var stats: Dictionary = _build_chunk_cached(scene,chunk,cells,corner_cache,biome,high_quality,water_material,water_cache)
         for key in counters:
             counters[key] = int(counters[key])+int(stats[key])
+    if int(counters["water"])>0:
+        scene.set_meta("water_material_v40",water_material)
+    timings["chunks"] = Time.get_ticks_usec()-phase_start
+    phase_start = Time.get_ticks_usec()
     counters["trees"] = _make_cone_trees(scene,cells,biome,high_quality)
-    counters["mountain_ridges"] = _make_mountain_ridges(scene,cells,biome)
+    counters["mountain_ridges"] = _make_mountain_ridges(scene,cells,biome,high_quality)
     counters["biome_detail_tiles"] = _make_new_biome_details(scene,cells,biome,high_quality)
+    timings["decor"] = Time.get_ticks_usec()-phase_start
+    phase_start = Time.get_ticks_usec()
     counters["sites"] = _make_sites(scene,state,cells,high_quality)
+    counters["site_build_us"] = last_site_build_us.duplicate()
     var missing_sites := 0
     for placed in scene.get_children():
         if bool(placed.get_meta("tarvoka_missing_site_model",false)):
@@ -2852,7 +3219,11 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
     else:
         drone_lod.free()
     counters["drone_center_lod_models"]=drone_count
+    timings["sites_camps_lod"] = Time.get_ticks_usec()-phase_start
+    phase_start = Time.get_ticks_usec()
     counters["units"] = _make_units(scene,state,cells,selected_id,viewer,true,guard_sculpt,guard_grip,guard_finish,guard_equipment,guard_face,high_quality)
+    timings["units"] = Time.get_ticks_usec()-phase_start
+    counters["build_timings_us"] = timings
     counters["high_quality"] = high_quality
     counters["terrain_texture_pixels"] = SurfaceFinish.HIGH_TILE_SIZE if high_quality else SurfaceFinish.TILE_SIZE
     # Android-safe, 4 Hz dynamic LOD: only cities already visible to the
@@ -2987,10 +3358,11 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
     # A shared vertex palette reuses the existing ground mesh/material;
     # no extra render batches for 24x18 or 40x30 mobile boards.
     counters["terrain_blend_extra_batches"] = 0
-    counters["biome_extra_batches"] = (
-        1 if counters["mountain_ridges"]>0 else 0) + (
+    var studio_ridge_stats: Dictionary = scene.get_meta("studio_mountains_v18b",{})
+    counters["biome_extra_batches"] = int(studio_ridge_stats.get("draw_batches",0)) + (
         1 if biome==Biomes.WINTER and counters["trees"]>0 else 0) + (
         1 if counters["biome_detail_tiles"]>0 else 0)
+    counters["studio_forest_batches"] = int(scene.get_meta("studio_forest_batches",0))
     counters["terrain_blend_palette_samples"] = corner_cache.size()
     scene.set_meta("board_size",dims)
     scene.set_meta("viewer",viewer)
