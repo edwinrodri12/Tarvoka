@@ -239,7 +239,9 @@ static func _purchase_role_layer(state: Dictionary, factory_pos: Vector2i, site:
     if price <= 0 or int(state["economy"]["credits"][faction]) < price:
         return ""
     var modern: bool = bool(state["economy"].get("modern",false))
-    var producer: String = producer_for(role,modern)
+    var producer: String = Progression.producer_override(state["economy"],role)
+    if producer.is_empty():
+        producer = producer_for(role,modern)
     if producer.is_empty() or str(site["kind"]) != producer or not Progression.allows(state["economy"],site,role):
         return ""
     var probe: Dictionary = Roles.make_unit("PROBE",faction,factory_pos,role)

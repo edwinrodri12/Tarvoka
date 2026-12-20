@@ -14,6 +14,15 @@ Perfil moderno optativo; no se activa en ningún menú ni en campaña. Usa la mi
 
 Cada mejora ocupa la fase de producción del edificio y, si aplica, una orden de apertura. No se puede mejorar un depósito ajeno, neutral o ya usado ese turno. Cambiar de dueño reinicia a I; recapturar no devuelve el nivel anterior. Los guardados normales sin el perfil mantienen las reglas previas y la importación rechaza niveles ilegales. La guerra electrónica no gana capacidades nuevas con este corte; sus reglas y disponibilidad no se redefinen en este piloto.
 
+## Segundo corte: cuartel de infantería
+
+- I: el Rompedor se recluta en el cuartel por 300 (8 PV, ataque 4 intactos); fuera del perfil conserva su productor habitual. Guardia y Rastreador no se sustituyen.
+- II: el Ingeniero se desbloquea y puede levantar su campamento defensivo bajo las reglas existentes. Mejorar usa la fase, a 400 créditos solo como valor de prueba.
+- III no se ofrece todavía: faltan los roles y efectos verificables de los otros especialistas. No se cobra por un nivel visual.
+- La prueba con un saldo inicial de 400 comprueba una disyuntiva concreta: comprar un Rompedor deja 100 o subir el cuartel deja 0 y no permite reclutar en la misma fase. No es una medición en el mapa de Conquista a renta 80 ni un nuevo cierre económico.
+
+Referencia: [prototipo de compra y pruebas espejo](https://github.com/edwinrodri12/Tarvoka/pull/517). Se trasladó la regla a la autoridad actual de compra, no la rama antigua.
+
 ## Orden de integración
 
 1. Cerrar permisos por tipo de instalación: cuartel, blindados, artillería, centro de drones, base aérea y puerto. No ofrecer niveles que solo sean visuales. Resolver captura, producción, ocupación y guardados antes de extenderlos a escaramuzas.
