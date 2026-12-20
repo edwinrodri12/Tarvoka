@@ -21,7 +21,7 @@ func _battle(side: int, key: String) -> Dictionary:
         Roles.make_unit("d",side,Vector2i(3,4),"tank"),
         Roles.make_unit("e",rival,Vector2i(3,2),"line"),
         Roles.make_unit("f",rival,Vector2i(3,3),"tank"),
-        Roles.make_unit("g",rival,Vector2i(9,7),"tank"),
+        Roles.make_unit("g",rival,Vector2i(5,7),"tank"),
     ]
     army[3].hp = 0
     var state := Session.start(army,Maps.terrain(),side,true,false,true,true,false,"clear",false,true)
@@ -45,6 +45,7 @@ func _run() -> void:
 func _verify(side: int, key: String) -> void:
     var state := _battle(side,key)
     var army: Array = state.units
+    assert(not Session.Visibility.is_unit_visible(state,side,"g"))
     army[0].acted = true
     army[0].volley_spent = true
     army[0].hp = 9
