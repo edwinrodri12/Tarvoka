@@ -118,6 +118,9 @@ func _variant(role: String, faction: int, finish: bool, level: int, render: bool
 	# image as much as a tank and the pixel comparison stays as demanding.
 	var infantry: bool = role in Cache.INFANTRY_ROLES
 	camera.size = 2.2 if infantry else 6.0
+	# The plain (L6) attack helicopter is a slim silhouette: frame it closer.
+	if role == "attack_heli" and level == 6:
+		camera.size = 4.0
 	camera.look_at_from_position(Vector3(4.6, 4.2, 4.6) * (0.45 if infantry else 1.0) + Vector3(0, 0.55 if infantry else 0.0, 0), Vector3(0, 0.55 if infantry else 0.9, 0))
 	if render:
 		var poses: Array = [["idle", 0.0], ["move", 0.35], ["attack", 0.42], ["hit_bullet", 0.3], ["hit_explosion", 0.5], ["damaged", 0.4], ["move", 1.0]]
@@ -174,6 +177,12 @@ func _run() -> void:
 	for level in [13, 8, 6]:
 		for faction in [0, 1]:
 			await _variant("mobile_aa", faction, true, level, faction == 0 or level == 13)
+	# 19-dic: A01 attack helicopter, G15 EW and G16 logistics (13 = high
+	# quality, 6 = plain; both are the battle levels of these roles).
+	for role in ["attack_heli", "ew_mobile", "logistics_mobile"]:
+		for level in [13, 6]:
+			for faction in [0, 1]:
+				await _variant(role, faction, level != 6, level, faction == 0 or level == 13)
 	await _check_live_battle()
 	view.free()
 	Cache.clear()

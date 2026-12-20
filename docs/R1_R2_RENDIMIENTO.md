@@ -521,3 +521,47 @@ Medido con `--hq --army 20`, 52 unidades, en Intel Iris Xe.
 - Ahora los triángulos se transforman una vez por ajuste (`_surface_triangles`) y `_surface_x` ejecuta la misma aritmética. `shoulder_surface_x` conserva su firma porque la usa una prueba.
 - **Verificación:** arnés de equivalencia sobre el ingeniero L8 (facciones 0 y 5), L13 (facciones 0 y 2) y L6, comparando hash de geometría de cada malla, materiales, transformaciones y dos renders. Cero diferencias.
 - **Pruebas del ingeniero:** 13 de 15 pasan. Los dos fallos (`test_engineer_lod8_index_review` y `test_engineer_index_live_raster`) son de igualdad de raster y ya fallan en la base `d70727d` en esta GPU.
+
+### Por qué cada fotograma de batalla va lento · auditoría de dibujo por unidad (19-dic)
+
+Tras confirmar una orden, todos los fotogramas siguientes tardan 40–60 ms en PC, no solo el primero. Esa lentitud continua es lo que Edwin llama "se alenta".
+
+**Medición:** batalla HQ de 52 unidades en clima templado (`--hq --army 20`), contando las piezas visibles por unidad. Antes había ~6 400 piezas visibles y todas proyectan sombra, de modo que el pase de sombras las vuelve a dibujar: ~12 800 llamadas de dibujo.
+
+Tres vehículos sin fusión de mallas sumaban el 60 % del total:
+
+| Vehículo | Piezas visibles por unidad |
+|---|---|
+| Helicóptero de ataque A01 | 795 |
+| Guerra electrónica G15 (6×6) | 765 |
+| Logística G16 (6×6) | 501 |
+
+**Fusión de mallas de los tres:** entran en `BATCHED_ROLES`. Sus piezas móviles (`VEHICLE_DYNAMIC`) son todas las que mueven sus poses de batalla: idle, move, attack y hit, a través de `BattlePublicMotion3D`. Se obtuvieron con `StaticMeshBatcher.discover_dynamic` sobre L13 y L6 y las dos facciones. Fuera de sus fábricas, solo el Estudio las busca por nombre, y el Estudio no usa la caché.
+
+| Variante | L13 | L6 |
+|---|---|---|
+| Helicóptero A01 | 795 → 146 | 28 → 2 |
+| G15 | 765 → 160 | 361 → 138 |
+| G16 | 501 → 125 | 99 → 48 |
+
+**Verificación:** `test_r1_unit_static_batching`, con 2605 comprobaciones.
+- Posando cada variante, solo cambian las piezas declaradas.
+- Cada pose se renderiza como el original. La peor diferencia es del 0,18 % de píxeles (G15), por debajo del umbral del 0,2 %.
+
+**Resultado en la misma batalla HQ:** las piezas visibles bajan de 6 371 a 3 384 (−47 %), y las del pase de sombras bajan igual.
+
+**Lo que más pesa ahora:**
+- El ingeniero, con 226 piezas. Queda fuera de la fusión porque sus pruebas de índice comparan contra mallas originales únicas.
+- El tanque, con 161.
+- El G13, con 138.
+
+**Tiempos con `profile_action_hitch` en la misma batalla (Intel Iris Xe, OpenGL):**
+
+| Medida | Antes | Ahora |
+|---|---|---|
+| Fotograma típico tras una orden | 40–60 ms | 24–30 ms |
+| Fotogramas de más de 33 ms (de los 60 siguientes a cada orden) | 60 | 9–16 |
+| Llamadas de dibujo por fotograma | ~11 800 | ~6 300 |
+| Confirmar la orden (reconstrucción) | 320–380 ms | ~300 ms |
+
+Sigue pendiente la reconstrucción completa al confirmar (actualización incremental) y el primer fotograma de la escena nueva (80–150 ms).

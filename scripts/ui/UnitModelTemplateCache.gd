@@ -98,7 +98,27 @@ const INFANTRY_ROLES: Array[String] = ["scout", "infantry_urban", "infantry_defe
 	"infantry_commando"]
 const BATCHED_ROLES: Array[String] = ["tank", "mobile_aa", "scout", "infantry_urban",
 	"infantry_defense", "infantry_antitank", "infantry_sniper", "infantry_logistic",
-	"infantry_medic", "infantry_commando"]
+	"infantry_medic", "infantry_commando", "attack_heli", "ew_mobile", "logistics_mobile"]
+# 19-dic, per-unit draw audit of an HQ battle (52 units): the A01 attack
+# helicopter (795 visible pieces), G15 EW (765) and G16 logistics (501) were
+# ~60% of every frame's draws, all shadow casting. Their battle animation is
+# BattlePublicMotion3D (idle/move/attack/hit through Models.pose_model); the
+# names below are every part those poses move (StaticMeshBatcher
+# .discover_dynamic over L13 and L6, both factions). Nothing outside their
+# factories looks them up except the Studio, which never uses this cache.
+const VEHICLE_DYNAMIC: Dictionary = {
+	"attack_heli": ["A01_ArmaMorro", "A01_DestelloCanon", "A01_RotorCola", "A01_RotorPrincipal"],
+	"ew_mobile": ["G15_ArticulatedSensorMast", "G15_Chassis6x6", "G15_V4_CantedPanel_-1",
+		"G15_V4_CantedPanel_1", "G15_V4_HydraulicBarrel", "G15_V4_TelescopicPiston",
+		"G15_V5_ArmorImpact_0", "G15_V5_ArmorImpact_1", "G15_V5_ArmorImpact_2", "G15_V5_ArmorImpact_3",
+		"G15_Wheel_-1_0", "G15_Wheel_-1_1", "G15_Wheel_-1_2", "G15_Wheel_1_0", "G15_Wheel_1_1", "G15_Wheel_1_2"],
+	"logistics_mobile": ["G16_V1_ArticulatedSupplyCrane", "G16_V1_CraneSupplyCrate", "G16_V1_ExtendingBoom",
+		"G16_V1_RearLiftgateHinge", "G16_V1_ResupplyVisualOnly", "G16_V1_Stabilizer_-1", "G16_V1_Stabilizer_1",
+		"G16_V1_SupplyCampAwningHinge", "G16_V1_TelescopingBoom", "G16_V1_Wheel_-1_0", "G16_V1_Wheel_-1_1",
+		"G16_V1_Wheel_-1_2", "G16_V1_Wheel_1_0", "G16_V1_Wheel_1_1", "G16_V1_Wheel_1_2", "G16_V2_ActuatorHead",
+		"G16_V2_ChromeRam", "G16_V2_HydraulicSleeve", "G16_V3_AmmoLidHinge_0", "G16_V3_AmmoLidHinge_1",
+		"G16_V4_TornRightRearPanel", "G16_V6_ArticulatedSupplyHose", "G16_V6_EquipmentServiceLid"],
+}
 
 static func dynamic_names(role: String) -> Dictionary:
 	var names: Dictionary = {}
@@ -117,6 +137,9 @@ static func dynamic_names(role: String) -> Dictionary:
 		for side in [-1, 1]:
 			for prefix in ["G13_Autocannon", "G13_MuzzleFlash", "G13_MuzzleSmoke", "G13_RealMuzzle"]:
 				names["%s_%d" % [prefix, side]] = true
+	elif VEHICLE_DYNAMIC.has(role):
+		for name in VEHICLE_DYNAMIC[role]:
+			names[name] = true
 	elif role in INFANTRY_ROLES:
 		for name in ["Infanteria_3D", "CaderaRig", "TorsoRig", "CabezaRig", "ArmamentoRig",
 				"V6_BarreraArticuladaRig", "V6_HerramientaArticuladaRig",
