@@ -500,3 +500,24 @@ Medido con `profile_select_move --hq --army 20` (52 unidades), que ahora tambié
 **Coste del ingeniero fuera de la caché.** Cada ingeniero se reconstruye en cada refresco: 117 ms por ingeniero. Con dos en el tablero, confirmar un movimiento pasa de ~217 a ~450 ms en este PC. Sigue muy lejos de los 4–7 s del inicio.
 - El 70 % está en `InfantryEngineerV17.apply`. El bucle de hombros y piernas (`for side in [-1,1]`) cuesta 55 ms: regenera geometría pura (`V13._lathe`, `_forged_profile`, `_conformal_press`) que solo depende de constantes y de `hero`.
 - **Siguiente paso propuesto:** memorizar esa geometría con referencias débiles (comparte mientras haya ingenieros vivos y no retiene nada al cerrar), comprobando con las pruebas del índice del ingeniero que las mallas originales se siguen liberando.
+
+### Pausa al empezar cada animación · 19-dic (reporte de Edwin)
+
+Edwin describe que la pantalla se congela un segundo justo al empezar cada animación (mover o atacar). Para medirlo, la nueva herramienta `tools/qa/profile_action_hitch.gd` juega órdenes reales en la vista 3D (movimientos y ataques contra un enemigo colocado en contacto) y registra todos los fotogramas de los 1–3 s siguientes. Mide con OpenGL: el modo headless no sirve aquí.
+
+Medido con `--hq --army 20`, 52 unidades, en Intel Iris Xe.
+
+| Momento | Antes | Ahora |
+|---|---|---|
+| Confirmar la orden (reconstruye la escena) | 410–540 ms | 320–380 ms |
+| Primer fotograma de la escena nueva | 100–200 ms | 100–200 ms |
+| Ataques: pico de 1–2 fotogramas | 200–330 ms | 200–330 ms |
+
+- **Caché de shaders en disco (GLES3):** funciona. El primer fotograma de la batalla tarda 8,0 s con la caché vacía y 1,1 s con la caché llena. Los picos por acción no cambian con la caché, así que no son compilación.
+- **Coste de dibujo:** con 52 unidades HQ se hacen ~11 800 llamadas de dibujo y ~12 500 objetos por fotograma (~40 ms por fotograma aquí). Este es el siguiente gran objetivo: LOD por distancia en calidad alta y menos piezas.
+
+**Ingeniero: de 117 a 78 ms por ingeniero y reconstrucción, con resultado idéntico bit a bit.**
+- La franja del hombro y la placa de rodilla consultaban la superficie de la armadura cientos de veces (5 consultas por muestra en la rodilla). Cada consulta copiaba la malla y transformaba otra vez todos los triángulos: `shoulder_surface_x` 50 ms y `knee_surface_z` 40 ms.
+- Ahora los triángulos se transforman una vez por ajuste (`_surface_triangles`) y `_surface_x` ejecuta la misma aritmética. `shoulder_surface_x` conserva su firma porque la usa una prueba.
+- **Verificación:** arnés de equivalencia sobre el ingeniero L8 (facciones 0 y 5), L13 (facciones 0 y 2) y L6, comparando hash de geometría de cada malla, materiales, transformaciones y dos renders. Cero diferencias.
+- **Pruebas del ingeniero:** 13 de 15 pasan. Los dos fallos (`test_engineer_lod8_index_review` y `test_engineer_index_live_raster`) son de igualdad de raster y ya fallan en la base `d70727d` en esta GPU.

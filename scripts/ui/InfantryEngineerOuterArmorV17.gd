@@ -96,13 +96,23 @@ static func _place(model: Node3D, name: String,
 # asymmetric shoulder at its own height and depth.
 static func shoulder_surface_x(shell: MeshInstance3D,y: float,z: float,side: int,
         front_axis: bool=false) -> float:
+    return _surface_x(_surface_triangles(shell,front_axis),y,z,side)
+
+# R1 (move/attack freeze, 19-dic): the fitted stripe and knee marker query
+# the same shell hundreds of times (5 queries per knee sample). Each query
+# used to copy the mesh arrays and transform every triangle again (~90 ms per
+# engineer). The triangles are now transformed once per fitting with the very
+# same Transform3D * Vector3 products (Vector3 is float32, as is the packed
+# array), and _surface_x runs the unchanged per-triangle arithmetic.
+static func _surface_triangles(shell: MeshInstance3D,front_axis: bool) -> PackedVector3Array:
     var arrays: Array=shell.mesh.surface_get_arrays(0)
     var verts: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
     var raw: Variant=arrays[Mesh.ARRAY_INDEX]
     var indices: PackedInt32Array=raw if raw is PackedInt32Array else PackedInt32Array()
     var count: int=indices.size() if not indices.is_empty() else verts.size()
-    var best: float=-INF
-    for i in range(0,count,3):
+    var tris:=PackedVector3Array()
+    tris.resize(count-count%3)
+    for i in range(0,count-count%3,3):
         var a: Vector3=shell.transform*verts[indices[i] if not indices.is_empty() else i]
         var b: Vector3=shell.transform*verts[indices[i+1] if not indices.is_empty() else i+1]
         var c: Vector3=shell.transform*verts[indices[i+2] if not indices.is_empty() else i+2]
@@ -112,6 +122,17 @@ static func shoulder_surface_x(shell: MeshInstance3D,y: float,z: float,side: int
             a=Vector3(a.z,a.y,a.x)
             b=Vector3(b.z,b.y,b.x)
             c=Vector3(c.z,c.y,c.x)
+        tris[i]=a
+        tris[i+1]=b
+        tris[i+2]=c
+    return tris
+
+static func _surface_x(tris: PackedVector3Array,y: float,z: float,side: int) -> float:
+    var best: float=-INF
+    for i in range(0,tris.size(),3):
+        var a: Vector3=tris[i]
+        var b: Vector3=tris[i+1]
+        var c: Vector3=tris[i+2]
         var by: float=b.y-a.y
         var bz: float=b.z-a.z
         var cy: float=c.y-a.y
@@ -132,11 +153,12 @@ static func _fitted_shoulder_stripe(stripe: MeshInstance3D,shell: MeshInstance3D
     var raw: Variant=arrays[Mesh.ARRAY_INDEX]
     var indices: PackedInt32Array=raw if raw is PackedInt32Array else PackedInt32Array()
     var samples: Dictionary={}
+    var shell_tris: PackedVector3Array=_surface_triangles(shell,false)
     for i in range(points.size()):
         var p: Vector3=points[i]
         var yz:=Vector2(p.y+center.y,p.z+center.z)
         if not samples.has(yz):
-            var x: float=shoulder_surface_x(shell,yz.x,yz.y,side)
+            var x: float=_surface_x(shell_tris,yz.x,yz.y,side)
             if not is_finite(x):
                 return null
             samples[yz]=x
@@ -175,16 +197,18 @@ static func _fitted_knee_marker(shell: MeshInstance3D,center: Vector3) -> ArrayM
     var points: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
     var normals: PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
     var samples: Dictionary={}
+    # knee_surface_z(shell,x,y) == _surface_x(front-axis triangles,y,x,-1).
+    var knee_tris: PackedVector3Array=_surface_triangles(shell,true)
     for i in range(points.size()):
         var p: Vector3=points[i]
         var n: Vector3=normals[i]
         var xy:=Vector2(p.x+center.x,p.y+center.y)
         if not samples.has(xy):
-            var depth: float=knee_surface_z(shell,xy.x,xy.y)
-            var dx: float=(knee_surface_z(shell,xy.x+0.002,xy.y)-
-                knee_surface_z(shell,xy.x-0.002,xy.y))/0.004
-            var dy: float=(knee_surface_z(shell,xy.x,xy.y+0.002)-
-                knee_surface_z(shell,xy.x,xy.y-0.002))/0.004
+            var depth: float=_surface_x(knee_tris,xy.y,xy.x,-1)
+            var dx: float=(_surface_x(knee_tris,xy.y,xy.x+0.002,-1)-
+                _surface_x(knee_tris,xy.y,xy.x-0.002,-1))/0.004
+            var dy: float=(_surface_x(knee_tris,xy.y+0.002,xy.x,-1)-
+                _surface_x(knee_tris,xy.y-0.002,xy.x,-1))/0.004
             if not is_finite(depth) or not is_finite(dx) or not is_finite(dy):
                 return null
             samples[xy]=Vector3(depth,dx,dy)
