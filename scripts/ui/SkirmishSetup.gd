@@ -15,6 +15,8 @@ var layout: VBoxContainer
 
 const Catalog = preload("res://scripts/ui/SkirmishMapCatalog.gd")
 const MapCode = preload("res://scripts/ui/SkirmishMapCode.gd")
+const Conquest = preload("res://scripts/core/ConquestOpening.gd")
+const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Backplate = preload("res://scripts/ui/GameUiBackdrop.gd")
@@ -317,7 +319,7 @@ func _ready() -> void:
     _section(content,"04  /  REGLAS DE COMBATE")
     roster_picker = _picker(content,"Ejercito",[
         "Clasico · unidades de prueba","Experimental · cinco clases",
-        "Moderno · 32 clases y bases"
+        "Moderno · 32 clases y bases","Conquista · 2 infantes por bando (prueba)"
     ])
     fog_picker = _picker(content,"Visibilidad",["Mapa descubierto","Niebla de guerra"])
     economy_picker = _picker(content,"Economia",["Sin produccion","Con ciudades y fabricas"])
@@ -512,7 +514,8 @@ func _changed(manual: bool = false) -> void:
     for i in range(preset_buttons.size()):
         Chrome.emphasize(preset_buttons[i],"primary" if active_preset == i else "secondary")
     # Modern armies need production bases; classic test troops cannot use them.
-    if roster_picker.selected == 2:
+    var conquest: bool = roster_picker.get_selected_id() == Conquest.ROSTER_ID
+    if roster_picker.selected == 2 or conquest:
         economy_picker.select(1)
     elif roster_picker.selected == 0:
         economy_picker.select(0)
@@ -523,7 +526,10 @@ func _changed(manual: bool = false) -> void:
         for side in ["0","1"]:
             var profile:Array = Powers.POWERS[selected_factions[side]]
             power_preview.text += "\n%s · %s  —  %s" % ["Azul" if side=="0" else "Rojo",profile[0],profile[1]]
-    economy_picker.disabled = roster_picker.selected in [0,2]
+    economy_picker.disabled = roster_picker.selected in [0,2] or conquest
+    balance_picker.disabled = conquest
+    if conquest:
+        balance_picker.select(1)
     _map_message("")
     var seeded: bool = Scenarios.uses_seed(scenario_picker.selected)
     var geographic: bool = scenario_picker.selected == Scenarios.GEOGRAPHIC_SCENARIO_ID
@@ -562,6 +568,10 @@ func _changed(manual: bool = false) -> void:
                 faction_crests[side].tooltip_text = "Escudo oficial de %s" % (blue if side == 0 else red)
             faction_names[side].text = blue if side == 0 else red
             faction_names[side].add_theme_color_override("font_color",Style.faction_color(index).lightened(0.30))
+    var unavailable: bool = conquest and (size_picker.selected != 0 or seeded)
+    start_button.disabled = unavailable
+    if conquest:
+        preset_summary += "\n" + ("Elige un mapa fijo de 10 × 8." if unavailable else "2 infantes y %d créditos por bando. 12 ciudades a +%d; conquista depósitos y armerías para producir." % [Conquest.START_CREDITS,Economy.DISTRICT_CITY_INCOME])
     summary.text = preset_summary + "\n%s vs. %s\nSe solicitará confirmación antes de sustituir la batalla actual." % [blue,red]
     if briefing_line != null:
         briefing_line.text = "RECONOCIMIENTO ACTIVO   ·   %s  |  %s  |  %s" % [
@@ -580,7 +590,7 @@ func _changed(manual: bool = false) -> void:
             "Rutas interiores · compite por los accesos al centro.",
             "Dos cruces terrestres · controla los puentes.",
             "Costa · dos vías marítimas y un frente terrestre."][template]
-        if template in [2,3]:
+        if template in [2,3] and not conquest:
             focus += " Astilleros activos." if roster_picker.selected == 2 else " Elige ejército moderno para usar barcos."
         preview_caption.text = focus
 

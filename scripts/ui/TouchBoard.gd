@@ -7,6 +7,7 @@ signal tactical_phase_completed(completed_side: int)
 
 const Flash = preload("res://scripts/ui/CommanderFlash.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
+const Conquest = preload("res://scripts/core/ConquestOpening.gd")
 const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const BasicAI = preload("res://scripts/core/BasicAI.gd")
 const BattleCodec = preload("res://scripts/core/SaveCodec.gd")
@@ -134,13 +135,20 @@ func _ready() -> void:
     new_game()
 
 func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = false, relay_mode: bool = false, specialized: bool = false, economy_mode: bool = false, modern: bool = false, first_faction: int = 0, map_seed: int = 0, map_dimensions: Vector2i = Vector2i(10,8), chosen_factions: Dictionary = {}, weather: String = "clear", dynamic_weather: bool = false,
-        visual_biome: String = Winter.TEMPERATE, evolution: bool = false) -> void:
+        visual_biome: String = Winter.TEMPERATE, conquest: bool = false, evolution: bool = false, basic_intel: bool = false) -> void:
+    var conquest_ledger: Dictionary = {}
+    if conquest:
+        if not Conquest.available(scenario_id,map_dimensions):
+            return
+        conquest_ledger = Conquest.economy(Scenarios.terrain(scenario_id,map_dimensions))
+        if conquest_ledger.is_empty():
+            return
     _reset_ai_presentation()
     campaign_locked = false
     campaign_markers.clear()
-    symmetric_setup = symmetric
-    specialized_roster = specialized or modern
-    modern_roster = modern
+    symmetric_setup = conquest or symmetric
+    specialized_roster = conquest or specialized or modern
+    modern_roster = conquest or modern
     var enemy_hp: int = 10 if symmetric else 8
     var enemy_attack: int = 5 if symmetric else 4
     if not Rules.supported_size(map_dimensions):
@@ -166,6 +174,8 @@ func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = fa
         units = Roles.experimental_armies(symmetric)
     if modern_roster:
         units = Roles.modern_armies(symmetric)
+    if conquest:
+        units = Conquest.units()
     if fog_mode and not specialized_roster:
         # Classic recon scouts are mirrored: mobility 4, sight 5.
         units.append({"id":"S","faction":0,"hp":6,"pos":Vector2i(1,3),"move_points":4,"attack":2,"defense":0,"cover":0,"vision":5,"acted":false})
@@ -176,7 +186,16 @@ func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = fa
             unit["pos"] = Vector2i(Scenarios.scale_x(old.x,map_dimensions),
                 Scenarios.scale_y(old.y,map_dimensions))
     var opener: int = first_faction if first_faction in [0,1] else 0
-    state = Session.start(units, terrain, opener, fog_mode, relay_mode, economy_mode, modern_roster, true, weather, dynamic_weather, evolution)
+    state = Session.start(units, terrain, opener, fog_mode, relay_mode, conquest or economy_mode, modern_roster, true, weather, dynamic_weather, evolution and not conquest)
+    if conquest:
+        state["economy"] = conquest_ledger
+        # Recompute initial sight using the conquest districts, never legacy bases.
+        if fog_mode:
+            state.erase("contacts")
+            state.erase("explored")
+            Visibility.update_exploration_owned(state)
+    if basic_intel:
+        state.enemy_intel="basic"
     # Persistent decorative setting: separate from snow weather penalties.
     # Omitted from normal/legacy matches to preserve v1 save payloads.
     if Winter.valid(visual_biome) and visual_biome != Winter.TEMPERATE:

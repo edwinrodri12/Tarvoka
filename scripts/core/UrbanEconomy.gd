@@ -15,6 +15,12 @@ const START_CREDITS := 300
 const MODERN_START_CREDITS := 2500
 const MODERN_CITY_INCOME := Progression.CITY_INCOME[0]
 const CITY_INCOME := 100
+const CONQUEST_CITY_INCOME := 125 # Earlier Conquest saves keep their income.
+const DISTRICT_CITY_INCOME := 80
+const DISTRICT_PROFILE := "districts_v2"
+const PROFILE_FIELD := "conquest_profile"
+const DISTRICT_MAX_SITES := 18
+const CONQUEST_FIELD := "conquest_opening"
 const MAX_CREDITS := 100000
 const MAX_SITES := 16
 const MODERN_PRODUCERS := ["factory","armor_plant","artillery_depot","drone_center","airbase","shipyard"]
@@ -77,15 +83,19 @@ static func create(terrain: Array, modern_mode: bool = false) -> Dictionary:
 static func cost(role: String) -> int:
     return int(COSTS[role]) if COSTS.has(role) else Arsenal.price(role)
 
-static func city_income(economy: Dictionary, site: Dictionary) -> int:
-    if not economy.get("modern",false):
+static func city_income(economy: Dictionary, site: Dictionary = {}) -> int:
+    if is_district_economy(economy):
+        return DISTRICT_CITY_INCOME
+    if not economy.get("modern") is bool or not economy.modern:
         return CITY_INCOME
+    if economy.get(CONQUEST_FIELD) is bool and economy[CONQUEST_FIELD]:
+        return CONQUEST_CITY_INCOME
     if Progression.enabled(economy) and Progression.valid_site(economy,site):
         return Progression.CITY_INCOME[Progression.tier(site)]
     return MODERN_CITY_INCOME
 
 static func valid_city_income(value: Variant) -> bool:
-    return value is int and (value == CITY_INCOME or value in Progression.CITY_INCOME)
+    return value is int and (value in [CITY_INCOME,CONQUEST_CITY_INCOME,DISTRICT_CITY_INCOME] or value in Progression.CITY_INCOME)
 
 static func income_for(economy: Dictionary, faction: int) -> int:
     if faction not in [0, 1]:
@@ -95,6 +105,15 @@ static func income_for(economy: Dictionary, faction: int) -> int:
         if site is Dictionary and site.get("kind") == "city" and int(site.get("owner", -1)) == faction:
             income += city_income(economy,site)
     return income
+
+static func is_district_economy(economy: Dictionary) -> bool:
+    var modern: Variant = economy.get("modern",false)
+    var conquest: Variant = economy.get(CONQUEST_FIELD,false)
+    var profile: Variant = economy.get(PROFILE_FIELD,"")
+    return modern is bool and modern and conquest is bool and conquest and profile is String and profile == DISTRICT_PROFILE
+
+static func site_limit(economy: Dictionary) -> int:
+    return DISTRICT_MAX_SITES if is_district_economy(economy) else MAX_SITES
 
 static func can_capture(unit: Dictionary) -> bool:
     # Scouts and guards must commit to a tile until end of turn; armored
@@ -369,12 +388,16 @@ static func valid(economy: Dictionary, terrain: Array) -> bool:
         return false
     if not economy.get("next_unit") is int or economy["next_unit"] < 1 or economy["next_unit"] > 100000:
         return false
-    if not economy.get("sites") is Array or economy["sites"].is_empty() or economy["sites"].size() > MAX_SITES:
+    if not economy.get("sites") is Array or economy["sites"].is_empty() or economy["sites"].size() > site_limit(economy):
         return false
     if economy.has("modern") and not economy["modern"] is bool:
         return false
     var modern: bool = bool(economy.get("modern", false))
-    if economy.has(Progression.ENABLED) and (not modern or not Progression.enabled(economy)):
+    if economy.has(Progression.ENABLED) and (economy.has(CONQUEST_FIELD) or not modern or not Progression.enabled(economy)):
+        return false
+    if economy.has(CONQUEST_FIELD) and (not modern or not economy[CONQUEST_FIELD] is bool or not economy[CONQUEST_FIELD]):
+        return false
+    if economy.has(PROFILE_FIELD) and not is_district_economy(economy):
         return false
     var unique: Dictionary = {}
     var factories := [0, 0]
