@@ -122,6 +122,7 @@ var _command_from_home := false
 var _gallery_from_home := false
 var skirmish_setup: Control
 var faction_selector: Control
+var _pending_evolution := false
 var _pending_visual_factions: Dictionary = {}
 var compact_combat_preview: Control
 var sidebar_combat_preview: Control
@@ -2027,6 +2028,7 @@ func _process(_delta: float) -> void:
             immersive_battle_hud.refresh_from_board()
         _refresh_camp_controls()
         _refresh_attack_target_controls()
+        _power_cue()
         var readout: Dictionary = TurnReadout.snapshot(
             board.state,board.selected_id,board.pending_order,board.ai_enabled)
         var climate: String = Weather.from_state(board.state)
@@ -2612,7 +2614,8 @@ func _new_game() -> void:
     new_game_dialog.dialog_text = "¿Iniciar %s en modo %s con %s, %s, %s, bioma %s, clima %s y objetivo %s? Comienza %s. Se reemplaza el autoguardado. La partida manual se conserva." % [map_name, mode_name, roster_name, fog_name, urban_name, biome_name, weather_name, objective_name, starter_name]
     var match_identity: Dictionary = _pending_visual_factions if Identity.is_valid(_pending_visual_factions) else Identity.from_state(board.state)
     if Identity.is_valid(match_identity):
-        new_game_dialog.dialog_text += "\nBandos: %s contra %s (identidad visual)." % [
+        var rules:String="evolución y poderes activos" if _pending_evolution and Identity.is_valid(_pending_visual_factions) else "identidad visual"
+        new_game_dialog.dialog_text += ("\nBandos: %s contra %s ("+rules+").") % [
             Identity.name_for({Identity.STATE_FIELD:match_identity},0),
             Identity.name_for({Identity.STATE_FIELD:match_identity},1)]
     # Avoid opening a native modal in the headless test runner.
@@ -2672,7 +2675,8 @@ func _confirm_new_game() -> void:
     board.new_game(scenario_picker.get_selected_id(), balance_picker.get_selected_id() == 1, fog_picker.get_selected_id() == 1, relay_picker.get_selected_id() == 1, roster_picker.get_selected_id() != 0, economy_picker.get_selected_id() == 1, roster_picker.get_selected_id() == 2, first_picker.get_selected_id(), seed, _selected_map_size(), next_identity,
         str(Weather.TYPES[weather_picker.get_selected_id()]),
         weather_cycle_picker.get_selected_id() == 1,
-        Winter.from_index(biome_picker.get_selected_id()))
+        Winter.from_index(biome_picker.get_selected_id()),_pending_evolution and Identity.is_valid(_pending_visual_factions))
+    _pending_evolution=false
     _results_seen_signature = -1
     _pending_visual_factions.clear()
     call_deferred("_frame_camera_after_layout")
@@ -3135,6 +3139,7 @@ func _prepare_skirmish() -> void:
     command_menu.hide()
     faction_selector.hide()
     skirmish_setup.load_choices({
+        "evolution":board.state.get("economy",{}).get("facility_progression",false),
         "factions":Identity.from_state(board.state),
         "scenario":scenario_picker.get_selected_id(), "size":map_size_picker.get_selected_id(),
         "roster":roster_picker.get_selected_id(), "fog":fog_picker.get_selected_id(),
@@ -3185,6 +3190,7 @@ func _start_skirmish_setup(configuration: Dictionary) -> void:
     balance_picker.select(int(configuration["balance"]))
     first_picker.select(int(configuration["first"]))
     map_seed_picker.value = int(configuration["seed"])
+    _pending_evolution = configuration.get("evolution",false)
     _pending_visual_factions = Identity.resolved(configuration.get("factions",{}))
     _new_game() # Same confirmation, permissions and autosave guards.
 
@@ -3375,6 +3381,18 @@ func _results_new_battle() -> void:
 func _results_to_home() -> void:
     _close_results_screen()
     _show_home_menu()
+
+func _power_cue()->void:
+    var available:=false
+    if board.can_develop():
+        available=preload("res://scripts/core/CommanderPowers.gd").describe(board.state).ready
+    command_menu_button.text="MANDO · PODER LISTO" if available else "CENTRO DE MANDO"
+    compact_menu_button.text="Poder" if available else "Menu"
+    if immersive_battle_hud!=null:
+        var access:Button=immersive_battle_hud.menu_button
+        access.text="★" if available else "☰"
+        access.tooltip_text="Poder listo · Mando → Evolución" if available else "Centro de mando y ajustes"
+        access.modulate=Color("#ffdc72") if available else Color.WHITE
 
 func _open_command_menu() -> void:
     _command_from_home = false

@@ -17,6 +17,11 @@ signal minimap_requested
 signal inspect_unit_requested(unit_id: String)
 signal purchase_requested(role: String)
 
+const Evolution = preload("res://scripts/core/UnitEvolution.gd")
+const Progress = preload("res://scripts/core/FacilityProgression.gd")
+const Powers = preload("res://scripts/core/CommanderPowers.gd")
+var evolution_body: VBoxContainer
+var confirm_row: HBoxContainer
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const Navigation = preload("res://scripts/ui/QuickUnitNavigation.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
@@ -192,6 +197,7 @@ func _ready() -> void:
 # A restrained 160ms content transition makes navigation feel more fluid,
 # but keeps every button interactive and is skipped in battery-saver mode.
 func _on_tab_changed(_index: int) -> void:
+    _cancel_evolution()
     if tabs == null or not is_visible_in_tree():
         return
     _pending_scroll_restore={}
@@ -776,6 +782,7 @@ func refresh(allow_auto_select:bool=true) -> void:
     command_buttons["resume"].name = "ReanudarBatalla"
     command_buttons["resume"].custom_minimum_size.y = 56
     Chrome.emphasize(command_buttons["resume"],"primary")
+    _refresh_evolution(commands,state,viewer)
     command_grid = GridContainer.new()
     command_grid.name = "AccionesDeMando"
     command_grid.columns = 1
@@ -1326,7 +1333,7 @@ func _confirm_production() -> void:
 func _open_command_tab(index: int) -> void:
     if tabs == null:
         return
-    tabs.current_tab = clampi(index,0,3)
+    tabs.current_tab = clampi(index,0,tabs.get_tab_count()-1)
 
 func _set_army_filter(index: int) -> void:
     if army_filter_picker == null or index not in [0,1,2]:
@@ -1459,3 +1466,121 @@ func _unhandled_key_input(event: InputEvent) -> void:
     if visible and event.is_action_pressed("ui_cancel"):
         close_requested.emit()
         get_viewport().set_input_as_handled()
+
+func _cancel_evolution()->void:
+    if is_instance_valid(confirm_row):
+        confirm_row.hide()
+    confirm_row=null
+
+func _offer(parent:VBoxContainer,caption:String,order:Dictionary,enabled:bool)->void:
+    var revision:int = _catalog_revision
+    var button:Button = _action(parent,caption,Callable(),enabled)
+    button.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+    if not enabled:
+        return
+    Chrome.emphasize(button,"primary" if order.action=="power" else "success")
+    var row := HBoxContainer.new()
+    row.hide()
+    parent.add_child(row)
+    button.pressed.connect(func():
+        if not _catalog_callback_valid(revision,button):
+            return
+        _cancel_evolution()
+        confirm_row=row
+        row.show()
+        var page:ScrollContainer=tabs.get_current_tab_control()
+        _show_confirmation.call_deferred(page,row))
+    _action(row,"Cancelar",_cancel_evolution)
+    var commit:Button = _action(row,"Confirmar",func():
+        if confirm_row!=row or not _catalog_callback_valid(revision,row):
+            return
+        _cancel_evolution()
+        var offsets:Dictionary=_capture_live_scroll()
+        if board.develop(order) and order.action=="power":
+            close_requested.emit()
+            return
+        refresh(false)
+        if not offsets.is_empty():
+            _pending_scroll_restore=offsets
+            _restore_live_scroll(_catalog_revision,offsets))
+    Chrome.emphasize(commit,"success")
+
+func _show_confirmation(page:ScrollContainer,row:HBoxContainer)->void:
+    if is_instance_valid(page) and is_instance_valid(row) and confirm_row==row and page.is_ancestor_of(row):
+        page.ensure_control_visible(row)
+
+func _catalog_callback_valid(revision:int,source:Control)->bool:
+    return _catalog_action_current(revision,4,source) and board.can_develop()
+
+func _refresh_evolution(commands:VBoxContainer,state:Dictionary,viewer:int)->void:
+    _cancel_evolution()
+    var eco:Dictionary=state.get("economy",{})
+    if not Progress.enabled(eco):
+        if is_instance_valid(evolution_body):
+            tabs.current_tab=0 if tabs.current_tab==4 else tabs.current_tab
+            var old:Control=tabs.get_tab_control(4)
+            tabs.remove_child(old)
+            old.queue_free()
+            evolution_body=null
+        return
+    if not is_instance_valid(evolution_body):
+        evolution_body=_add_page("Evolución")
+    _clear(evolution_body)
+    var power:Dictionary=Powers.describe(state) if viewer==state.faction else {}
+    var caption:String="EVOLUCIÓN  ·  PODER LISTO" if power.get("ready",false) else "EVOLUCIÓN Y PODERES"
+    var access:Button=_action(commands,caption,_open_command_tab.bind(4))
+    Chrome.emphasize(access,"success")
+    if power.is_empty():
+        _description(evolution_body,"Turno rival en curso")
+        return
+    var unlocked:bool=board.can_develop()
+    _heading(evolution_body,Identity.name_for(state,viewer).to_upper()+"   /   "+power.name.to_upper())
+    _description(evolution_body,power.description)
+    var meter:=ProgressBar.new()
+    meter.custom_minimum_size.y=10
+    meter.show_percentage=false
+    meter.max_value=4
+    meter.value=4-power.remaining
+    meter.add_theme_stylebox_override("fill",Chrome.box_style(Identity.color_for(state,viewer),Chrome.EDGE_BRIGHT,4,0))
+    evolution_body.add_child(meter)
+    _description(evolution_body,(power.summary if power.ready else power.reason)+"   ·   Recarga en 4 turnos propios")
+    if power.ready:
+        _offer(evolution_body,"ACTIVAR  ·  "+power.name,{"action":"power"},unlocked)
+    if not unlocked:
+        _description(evolution_body,"Termina las órdenes pendientes o espera a tu siguiente turno.")
+    var columns:Dictionary=_dashboard_columns(evolution_body,"Desarrollo")
+    var rail:BoxContainer=columns.rail
+    rail.vertical=size.x<850
+    rail.resized.connect(func(): rail.vertical=rail.size.x<780)
+    var sites:VBoxContainer=columns.left
+    var army:VBoxContainer=columns.right
+    _heading(sites,"INSTALACIONES   /   %d CR" % eco.credits[viewer])
+    _description(sites,"Producir o mejorar ocupa la instalación este turno. La captura reinicia su nivel.")
+    for site in eco.sites:
+        if site.owner!=viewer:
+            continue
+        var level:int=Progress.tier(site)
+        _heading(sites,"%s %s  ·  %s" % [_installation_label(site.kind),Progress.LEVELS[level],site.pos])
+        var next:Dictionary=Progress.next_upgrade(eco,site,viewer)
+        if level==2:
+            _description(sites,"Nivel máximo · "+Progress.benefit(site.kind,level))
+        elif next.is_empty():
+            _description(sites,"Ocupada este turno")
+        else:
+            _description(sites,"Nivel "+next.tier+" · "+Progress.benefit(site.kind,level+1))
+            _offer(sites,"Mejorar a %s   ·   %d CR" % [next.tier,next.cost],{"action":"upgrade","cell":site.pos},unlocked and eco.credits[viewer]>=next.cost)
+    _heading(army,"UNIDADES   /   VETERANÍA")
+    _description(army,"1 EXP por PV (máx. 10 por rival), +8 por baja, +6 por primera captura y +4 por suministro. A 15 y 40 EXP sube el ataque, a 80 la defensa. El convoy gana defensa y movilidad.")
+    _description(army,"Empieza junto a tu instalación o sobre ella. La mejora consume ambas acciones. En III eliges una rama permanente.")
+    for unit in state.units:
+        if unit.faction!=viewer or unit.hp<=0:
+            continue
+        _heading(army,"%s  ·  %s  %s" % [unit.id,Roles.label(unit.role),unit.pos])
+        _description(army,Evolution.label(unit)+"\nATQ %d   DEF %d   MOV %d" % [unit.attack,unit.defense,unit.move_points])
+        var offers:Array=Evolution.offers(state,unit)
+        if offers.is_empty() and Evolution.level(unit)<2:
+            var required:String=Progress.LEVELS[Evolution.level(unit)+1]
+            _description(army,"Unidad ocupada" if unit.acted or unit.get("moved",false) else "Requiere "+_installation_label(Economy.producer_for(unit.role,true))+" "+required+" libre")
+        for offer in offers:
+            offer.action="refit"
+            _offer(army,"%s   ·   %d CR" % [offer.title,offer.cost],offer,unlocked and eco.credits[viewer]>=offer.cost)

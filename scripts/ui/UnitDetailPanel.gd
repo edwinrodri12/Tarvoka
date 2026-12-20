@@ -221,7 +221,7 @@ func bind_dossier(data: Dictionary) -> void:
     _bind_stats(data.get("stat_pairs",[]))
     var level: String=str(data.get("level_label",""))
     level_label.text="VETERANCIA: %s" % level if not level.is_empty() else (
-        "VETERANCIA: aún no registrada en esta versión")
+        "VETERANCIA: desactivada en esta partida")
     var features: PackedStringArray=[]
     for item in data.get("features",[]):
         features.append(str(item))

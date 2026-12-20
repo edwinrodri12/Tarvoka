@@ -26,6 +26,9 @@ const Winter = preload("res://scripts/ui/WinterBattleBiome.gd")
 var scenario_picker: OptionButton
 var biome_picker: OptionButton
 var size_picker: OptionButton
+const Powers = preload("res://scripts/core/CommanderPowers.gd")
+var evolution_toggle := CheckButton.new()
+var power_preview := Label.new()
 var roster_picker: OptionButton
 var fog_picker: OptionButton
 var weather_picker: OptionButton
@@ -312,6 +315,14 @@ func _ready() -> void:
     ])
     fog_picker = _picker(content,"Visibilidad",["Mapa descubierto","Niebla de guerra"])
     economy_picker = _picker(content,"Economia",["Sin produccion","Con ciudades y fabricas"])
+    evolution_toggle.name = "Evolucion"
+    evolution_toggle.text = "Evolución y poderes de facción"
+    evolution_toggle.custom_minimum_size.y = 52
+    evolution_toggle.toggled.connect(func(_on:bool): _changed(true))
+    content.add_child(evolution_toggle)
+    power_preview.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    power_preview.add_theme_color_override("font_color",Chrome.TEXT)
+    content.add_child(power_preview)
     objective_picker = _picker(content,"Victoria",["Eliminar al rival","Control territorial"])
     balance_picker = _picker(content,"Equilibrio",["Entrenamiento","Dos fuerzas simetricas"])
     first_picker = _picker(content,"Primer turno",["Azul (jugador)","Rojo (rival)"])
@@ -416,6 +427,7 @@ func _preset(row: HBoxContainer, caption: String, index: int) -> void:
     Chrome.emphasize(button,"primary" if index == 1 else "secondary")
 
 func apply_preset(index: int) -> void:
+    evolution_toggle.set_pressed_no_signal(false)
     active_preset = index
     biome_picker.select(0)
     match index:
@@ -465,6 +477,7 @@ func load_choices(values: Dictionary) -> void:
     for name in ["scenario","biome","size","roster","fog","weather","weather_cycle","economy","objective","balance","first"]:
         var picker: OptionButton = get(name + "_picker")
         picker.select(clampi(int(values.get(name,0)),0,picker.item_count-1))
+    evolution_toggle.set_pressed_no_signal(values.get("evolution",false))
     seed_picker.value = clampi(int(values.get("seed",12345)),Scenarios.MIN_SEED,Scenarios.MAX_SEED)
     _preset_label.text = "Configuración personalizada · lista para desplegar."
     _changed(true)
@@ -488,6 +501,13 @@ func _changed(manual: bool = false) -> void:
         economy_picker.select(1)
     elif roster_picker.selected == 0:
         economy_picker.select(0)
+    evolution_toggle.visible = roster_picker.selected==2
+    power_preview.visible = evolution_toggle.visible and evolution_toggle.button_pressed
+    if power_preview.visible:
+        power_preview.text = "Tres niveles de tecnología y experiencia. Gestiona las mejoras en Mando → Evolución."
+        for side in ["0","1"]:
+            var profile:Array = Powers.POWERS[selected_factions[side]]
+            power_preview.text += "\n%s · %s  —  %s" % ["Azul" if side=="0" else "Rojo",profile[0],profile[1]]
     economy_picker.disabled = roster_picker.selected in [0,2]
     _map_message("")
     var seeded := scenario_picker.selected == Scenarios.RANDOM_SCENARIO_ID
@@ -515,7 +535,7 @@ func _changed(manual: bool = false) -> void:
     var blue: String = Identity.name_for({Identity.STATE_FIELD:selected_factions},0)
     var red: String = Identity.name_for({Identity.STATE_FIELD:selected_factions},1)
     if faction_summary != null:
-        faction_summary.text = "Escudos y retratos oficiales · los bandos no modifican el balance aprobado."
+        faction_summary.text = "Poderes activos · consulta sus efectos en Reglas de combate." if power_preview.visible else "Escudos y retratos oficiales · los bandos no modifican el balance aprobado."
     if faction_portraits.size() == 2:
         for side in range(2):
             var key: String = str(selected_factions[str(side)])
@@ -569,7 +589,7 @@ func _select_catalog_map(index: int) -> void:
     map_scroll.scroll_vertical = 0
 
 func options() -> Dictionary:
-    return {
+    var config := {
         "scenario":scenario_picker.get_selected_id(),
         "biome":biome_picker.get_selected_id(),
         "size":size_picker.get_selected_id(),
@@ -584,6 +604,9 @@ func options() -> Dictionary:
         "seed":int(seed_picker.value),
         "factions":selected_factions.duplicate(true)
     }
+    if roster_picker.selected==2 and evolution_toggle.button_pressed:
+        config.evolution=true
+    return config
 
 func open_map_editor() -> void:
     if is_instance_valid(map_editor) or not is_visible_in_tree():

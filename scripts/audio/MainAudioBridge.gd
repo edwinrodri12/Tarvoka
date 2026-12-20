@@ -154,6 +154,13 @@ func _visible(field: String) -> bool:
 # Tactical move/attack/impact receipts belong exclusively to native SFX.
 func _on_action(_facts: Dictionary) -> void:
     _queue_context()
+    if _facts.get("kind","")=="power":
+        var state:Dictionary = board.get("state")
+        _play_commander.call_deferred(Identity.key_for(state,state.faction))
+
+func _play_commander(key:String)->void:
+    if SfxPlayer.tree_accepts_audio(self) and get_tree().current_scene==host_scene and is_instance_valid(director) and layout.is_visible_in_tree():
+        director.play_power(key)
 
 func _on_phase(side: int) -> void:
     _queue_context()

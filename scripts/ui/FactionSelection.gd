@@ -318,7 +318,7 @@ func _ready() -> void:
     selection_status.add_theme_color_override("font_color",Chrome.GOLD)
     dossier_col.add_child(selection_status)
     var balance := Label.new()
-    balance.text = "Identidad visual oficial. Este selector no altera estadísticas ni desbloquea poderes adicionales."
+    balance.text = "Los poderes requieren Evolución en escaramuza moderna."
     balance.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     balance.add_theme_color_override("font_color",Chrome.MUTED)
     balance.add_theme_font_size_override("font_size",12)
@@ -404,6 +404,8 @@ func _refresh() -> void:
         Chrome.emphasize(faction_buttons[i],"primary" if i == idx else "secondary")
     preview_title.text = str(data.get("name",""))
     preview_title.add_theme_color_override("font_color",color.lightened(0.23))
+    var profile:Array=preload("res://scripts/core/CommanderPowers.gd").POWERS[selected[str(active_side)]]
+    dossier_balance_note.text="En Evolución · %s\n%s" % [profile[0],profile[1]]
     band_color.color = color
     preview_motif.text = "EMBLEMA OFICIAL · " + str(data.get("motif",""))
     var official: Texture2D = Style.emblem_texture(idx)

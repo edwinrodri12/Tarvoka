@@ -113,6 +113,8 @@ static func _unit_data(unit: Dictionary, observed: Dictionary, friendly: bool) -
         "note":Roles.counter_description(role),
         "domain":domain
     }
+    if observed.get("economy",{}).get("facility_progression",false):
+        result.note = preload("res://scripts/core/UnitEvolution.gd").label(unit)+" · "+result.note
     if friendly:
         var phase: String = Inspect.own_action_phase(observed,unit)
         result["status"] = phase if phase != "active" else ("Turno completado" if bool(unit.get("acted",false)) else ("Movimiento agotado" if bool(unit.get("moved",false)) else "Lista"))

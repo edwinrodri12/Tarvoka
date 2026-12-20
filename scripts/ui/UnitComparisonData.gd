@@ -47,6 +47,8 @@ static func candidate(state: Dictionary, site_pos: Vector2i, role: String, viewe
             explanation = "No es tu turno"
         elif not site.get("produced_turn") is int or not economy.get("turn") is int or economy["turn"] < 0 or site["produced_turn"] < -1 or site["produced_turn"] > economy["turn"]:
             explanation = "Estado de producción no válido"
+        elif Economy.Progression.enabled(economy) and not Economy.Progression.allows(economy,site,role):
+            explanation = "Requiere instalación %s · Mando → Evolución" % Economy.Progression.LEVELS[Economy.Progression.minimum(role)]
         elif site["produced_turn"] == economy["turn"]:
             explanation = "La instalación ya produjo este turno"
         elif credits < price:
