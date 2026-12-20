@@ -8,6 +8,7 @@ const Turns = preload("res://scripts/core/Turns.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
 const Relays = preload("res://scripts/core/RelayControl.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
+const Progression = preload("res://scripts/core/FacilityProgression.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
@@ -17,7 +18,7 @@ const CampCombat = preload("res://scripts/core/CampCombat.gd")
 const Roster = preload("res://scripts/core/UnitRosterContract.gd")
 
 # Scene-independent two-faction battle state. All operations return fresh dictionaries.
-static func start(units: Array, terrain: Array, first_faction: int = 0, fog_enabled: bool = false, relay_mode: bool = false, economy_mode: bool = false, modern_mode: bool = false, balanced_opening: bool = false, weather: String = "clear", dynamic_weather: bool = false) -> Dictionary:
+static func start(units: Array, terrain: Array, first_faction: int = 0, fog_enabled: bool = false, relay_mode: bool = false, economy_mode: bool = false, modern_mode: bool = false, balanced_opening: bool = false, weather: String = "clear", dynamic_weather: bool = false, facility_progression: bool = false) -> Dictionary:
     # A malformed faction must never create an unplayable session.
     var faction: int = first_faction if first_faction in [0, 1] else 0
     var state: Dictionary = {"units": Turns.begin_turn(units, faction), "terrain": terrain.duplicate(true), "faction": faction, "winner": Turns.winner(units)}
@@ -37,6 +38,8 @@ static func start(units: Array, terrain: Array, first_faction: int = 0, fog_enab
     if economy_mode:
         var urban: Dictionary = Economy.create(state["terrain"], modern_mode)
         if not urban.is_empty():
+            if modern_mode and facility_progression:
+                urban[Progression.ENABLED] = true
             state["economy"] = urban
     if modern_mode and economy_mode and state.has("economy"):
         state["units"] = Logistics.equip_army(state["units"])
@@ -99,6 +102,23 @@ static func attack_camp(state: Dictionary, attacker_id: String, cell: Vector2i) 
     # and roster before any shot. Do not coerce untrusted winner/faction
     # variants or repeat a full terrain scan in this entry point.
     return CampCombat.attack(state,attacker_id,cell)
+
+# Explicit opt-in, same authority and opening allowance as recruitment.
+static func upgrade_facility(state: Dictionary, cell: Vector2i) -> Dictionary:
+    if not _valid_action_authority(state) or not state.has("economy") or not Opening.can_order(state):
+        return {"valid":false,"state":state.duplicate(true)}
+    var economy: Dictionary = state["economy"]
+    var faction: int = state["faction"]
+    var offer: Dictionary = Progression.next_upgrade(economy,Economy.site_at(economy,cell),faction)
+    if offer.is_empty() or economy["credits"][faction] < offer["cost"]:
+        return {"valid":false,"state":state.duplicate(true)}
+    var next: Dictionary = state.duplicate(true)
+    var site: Dictionary = Economy.site_at(next["economy"],cell)
+    site[Progression.TIER] = offer["tier"]
+    site["produced_turn"] = economy["turn"]
+    next["economy"]["credits"][faction] -= offer["cost"]
+    Opening.record(next)
+    return {"valid":true,"state":next,"cost":offer["cost"],"tier":offer["tier"]}
 
 static func purchase(state: Dictionary, factory_pos: Vector2i, role: String) -> Dictionary:
     if not _valid_action_authority(state) or not Opening.can_order(state):
