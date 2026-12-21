@@ -292,8 +292,16 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
   - `test_a06_transport` ya fallaba en `489a04d`: errores de posición y normales de las ruedas A06. Es previo a estos cambios y no está en la CI de la rama. Lo mismo ocurre, en esta máquina, con `test_engineer_index_live_raster` (línea base estable) y `test_sfx_live_battle` (`failures=4`).
   - Barrido local de 221 pruebas relacionadas: sin regresiones atribuibles a estos cambios.
 - **APK `3c34798`** (puntos 1–7 del 20-dic) en Descargas de Edwin: `TARVOKA-debug-3c34798-mejoras-android.apk`, 114,6 MB, sha256 empieza por `EDF5FCD20F9B4A4D` (run 50672750145, artefacto 17384528248).
+- **Comentarios Android del 21-dic (tras el APK `3c34798`):** Edwin instaló el APK e indicó que varios puntos seguían. Lo encontrado y corregido:
+  1. La ficha 2D de instalación aparecía encima de la vista 3D y no se podía cerrar. Se dibujaba encima por z_index, pero el toque lo recibía el 3D, que va después en el árbol. Ocurría después de inspeccionar el tablero o tras el turno de la IA. Ahora no se muestra nunca mientras el 3D cubre el tablero (`a996914`, `test_building_info_3d`).
+  2. Orientación en recorridos reales: la infantería tenía el signo invertido en tramos E/O (miraba hacia atrás) y el G15 no giraba. Además, varios controladores saltaban en recorridos con giros: ahora deslizan por la ruta casilla a casilla, mirando a cada tramo. Medido con órdenes reales para los 32 roles (`29c84a1`, `test_r2_move_heading_real_orders`, en CI). Se dejaron como están las torretas del G13 y del APC LOD8 (convención de estudio con pruebas de arte aprobadas).
+  3. Barras de desplazamiento: en pantallas táctiles desaparecen en todos los menús, existentes y nuevos, y el deslizamiento sigue desplazando (`06b91e0`, `test_touch_swipe_scroll`).
+  4. Conquista: tarjeta con porcentaje, barra de dos tramos (tropa dentro ✓, fin de turno) y "Falta: …" (`test_enemy_card_status_overlay`). La regla no cambia.
+  7. Pantalla completa: además de ocultar controles, encuadra todo el tablero con el lado largo a lo ancho de la pantalla y restaura la cámara al salir.
+  - Verificado con capturas a 1544x720: barras de vida, ficha enemiga al tocar, sombra aérea en su casilla e insignia de conquista.
+  - Las mejoras de unidades y de edificio siguen sin existir: requieren una regla de economía aprobada por Edwin (ver propuesta en el chat del 21-dic).
 - **Punto exacto de continuación (21-dic):**
-  1. Que Edwin valide en el S23 Ultra los 7 puntos del 20-dic y decida sobre las mejoras de unidades y edificios.
+  1. Que Edwin valide en el S23 Ultra el APK del 21-dic y decida la regla de mejoras de unidades y edificio.
   2. Continuar con la reutilización de modelos entre reconstrucciones (punto anterior).- **Punto exacto de continuación (20-dic):**
   1. Reutilizar entre reconstrucciones los modelos de las unidades que no cambiaron (paso 1 de la lista). Hay que tener en cuenta:
      - el contacto con el suelo (`align_rest`);
