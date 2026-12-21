@@ -52,4 +52,3 @@ foreach ($test in $Tests) {
     Remove-Item -Recurse -Force $profile -ErrorAction SilentlyContinue
 }
 exit $failed
-
