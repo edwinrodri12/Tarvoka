@@ -4,6 +4,8 @@ extends SceneTree
 # credits or the turn change at the same factory; it resets only when the
 # factory (or its kind) changes. Browsing never mutates the game state.
 const Storage = preload("res://tests/qa_isolated_user_data.gd")
+const Profile = preload("res://tests/helpers/ExternalQaProfile.gd")
+const Slots = preload("res://scripts/ui/SavedMatchesMenu.gd")
 const CompareData = preload("res://scripts/ui/UnitComparisonData.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 
@@ -20,7 +22,9 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 func _run() -> void:
-	if not Storage.begin("u1_comparison_retention"):
+	# GLES creates its shader cache before this script starts.
+	var isolated := Storage.begin("u1_comparison_retention") if DisplayServer.get_name()=="headless" else Profile.begin([Slots.AUTO_PATH,Slots.MANUAL_PATH])
+	if not isolated:
 		push_error("u1_comparison_retention requires an isolated QA profile")
 		quit(1)
 		return
@@ -130,6 +134,10 @@ func _run() -> void:
 	_finish()
 
 func _finish() -> void:
+	if DisplayServer.get_name()!="headless" and not Profile.finish():
+		push_error("Unexpected renderer profile")
+		quit(1)
+		return
 	if failures == 0:
 		print("PASS U1 A/B comparison retention: %d checks" % checks)
 		quit(0)
