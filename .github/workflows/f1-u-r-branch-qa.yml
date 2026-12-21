@@ -58,6 +58,8 @@ on:
       - 'tests/test_modern_relay_ui.gd'
       - 'scripts/core/RelayControl.gd'
       - 'tests/test_signal_targets.gd'
+      - 'tests/test_fog_deployment_frame.gd'
+      - 'tests/test_battle_camera_continuity.gd'
       - 'tests/test_relay_ui.gd'
       - 'tests/test_evolution_matches.gd'
       - 'tests/test_fog_mobility_f1_f2.gd'
@@ -110,6 +112,7 @@ jobs:
           run_headless test_u2_confirmation_dialogs 'PASS U2 confirmation dialogs:' 90s
           run_headless test_ai_facility_progression 'PASS AI facility' 120s
           run_headless test_ai_coastal_capture 'PASS coastal AI' 120s
+          run_headless test_fog_deployment_frame 'PASS deployment frame:' 180s
           run_headless test_evolution_matches 'PASS phase limits' 240s -- --signal-20
           run_headless test_objectives_radar 'PASS objectives radar:' 180s
           run_headless test_modern_relay_ui 'PASS modern relay HUD:' 180s
@@ -145,6 +148,7 @@ jobs:
           run_gl test_r1_unit_static_batching 'PASS R1 unit static batching:' 600s
           run_gl test_infantry_head_v5 'PASS infantry head V5:' 300s
           run_gl test_autosave_warning_hud 'PASS mobile autosave warning:' 300s
+          run_gl test_battle_camera_continuity 'PASS camera continuity:' 300s
           run_gl test_signal_targets 'PASS signal targets:' 240s
           run_gl test_live_unit_transfer 'PASS live transfer' 300s
           run_gl test_battle_readability_android 'PASS battle readability' 300s

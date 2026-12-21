@@ -320,6 +320,8 @@ func _ready() -> void:
     immersive_hud.connect("unit_details_requested",Callable(self,"_open_3d_unit_detail"))
     immersive_hud.connect("zoom_requested",Callable(self,"_zoom_from_hud"))
     immersive_hud.connect("center_requested",Callable(self,"_center_camera_on_own_units"))
+    # The shared HUD's 3D entry point only has a receiver on the 2D map.
+    (immersive_hud.get("battle_3d_button") as Button).hide()
     # A fullscreen 3D view needs its own explicit return button.
     (immersive_hud.get("expand_button") as Button).hide()
     var hud_top: HBoxContainer = (immersive_hud.get("top_bar") as PanelContainer).get_child(0)
@@ -1547,6 +1549,40 @@ static func overview_size(dims: Vector2i, extent: Vector2) -> float:
     var span := float(dims.x+dims.y)*Terrain.CELL*cos(DEFAULT_YAW)
     return maxf(7.0,maxf(span/aspect,span*sin(ELEVATION))/0.92)
 
+# The overview can put an entire deployment under the radar on large
+# fogged boards. Fit the friendly formation in the unobstructed middle
+# instead. Neither unseen terrain nor enemy deployments affect the camera.
+static func deployment_frame(state: Dictionary, viewer: int, dims: Vector2i, extent: Vector2) -> Dictionary:
+    if (viewer not in [0,1] or not PublicSight.enabled(state) or not state.has("opening")
+            or dims.x <= 10 or dims.y <= 8 or not state.get("units") is Array):
+        return {}
+    var right := Vector3(cos(DEFAULT_YAW),0,-sin(DEFAULT_YAW))
+    var forward := Vector3(sin(DEFAULT_YAW),0,cos(DEFAULT_YAW))
+    var bounds := Rect2()
+    var found := false
+    for unit in state.units:
+        if (not unit is Dictionary or unit.get("faction") != viewer or not unit.get("hp") is int
+                or unit.hp <= 0 or not unit.get("pos") is Vector2i or not Rect2i(Vector2i.ZERO,dims).has_point(unit.pos)):
+            continue
+        var world := Terrain.world_at(unit.pos)
+        var point := Vector2(world.dot(right),world.dot(forward))
+        bounds = bounds.expand(point) if found else Rect2(point,Vector2.ZERO)
+        found = true
+    if not found:
+        return {}
+    var aspect := extent.x/extent.y if NativeFramebuffer.valid_logical_extent(extent) else 16.0/9.0
+    var width := bounds.size.x+2.0*Terrain.CELL
+    var depth := (bounds.size.y+2.0*Terrain.CELL)*sin(ELEVATION)
+    var zoom := maxf(7.0*Terrain.CELL,maxf(width/(0.54*aspect),depth/0.46))
+    if zoom >= overview_size(dims,extent):
+        return {}
+    var middle := bounds.get_center()
+    var last := Terrain.world_at(dims-Vector2i.ONE)
+    # Leave room towards the front, plus clearance for aircraft and HP bars.
+    var offset := clampf(last.dot(right)*0.5-middle.x,-0.07*zoom*aspect,0.07*zoom*aspect)
+    var focus := right*(middle.x+offset)+forward*(middle.y-0.05*zoom/sin(ELEVATION))
+    return {"zoom":zoom,"focus":Vector3(clampf(focus.x,0,last.x),GROUND_Y,clampf(focus.z,0,last.z))}
+
 func clear_camera_bookmark() -> void:
     _camera_bookmark.clear()
     # A replaced battle session starts from deployment headings again.
@@ -1794,6 +1830,7 @@ func open_from_board(board: Control, show_ranges: bool = true) -> bool:
         return false
     var viewer: int = 0 if bool(board.get("ai_enabled")) else int(state.get("faction",0))
     var high_quality: bool = _prefer_high_quality and not bool(board.get("battery_saver"))
+    var fresh_view := _live_board != board
     _opening_live = true
     var opened: bool = open_from_state(state,str(board.get("selected_id")),viewer,show_ranges,high_quality,true,_live_board==board)
     _opening_live = false
@@ -1808,6 +1845,13 @@ func open_from_board(board: Control, show_ranges: bool = true) -> bool:
         if not _auto_fit:
             _camera_size = _camera_bookmark.zoom
         _refresh_camera()
+    elif fresh_view:
+        var frame := deployment_frame(state,viewer,_dims,holder.size)
+        if not frame.is_empty():
+            _auto_fit = false
+            _look_at = frame.focus
+            _camera_size = frame.zoom
+            _refresh_camera()
     clear_camera_bookmark()
     if board.has_method("set_sfx_3d_owner"):
         board.call("set_sfx_3d_owner",self)

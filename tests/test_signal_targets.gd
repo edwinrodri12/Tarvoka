@@ -79,10 +79,28 @@ func _run() -> void:
             var live = view.immersive_hud
             assert(live.signal_label.is_visible_in_tree() and live.signal_label.text == hud.signal_label.text)
             assert(live.signal_label.get_visible_line_count() == 1)
+            assert(not live.battle_3d_button.visible and hud.battle_3d_button.visible)
+            var original_focus:Vector3 = view._look_at
+            var original_zoom:float = view._camera_size
+            assert(not view._auto_fit and original_zoom < view.overview_size(view._dims,view.holder.size))
+            var visible_area := Rect2(0.145,0.24,0.71,0.58)
+            for unit in board.state.units:
+                if unit.faction == 0:
+                    var world:Vector3 = view.Terrain.world_at(unit.pos)
+                    var point:Vector2 = view.camera.unproject_position(world)/Vector2(view.preview.size)
+                    assert(visible_area.has_point(point))
+            view.map_only_button.pressed.emit()
+            assert(view.map_only())
+            view.map_only_button.pressed.emit()
+            assert(not view.map_only() and view._camera_size == original_zoom and view._look_at == original_focus)
             if OS.has_environment("TARVOKA_SCORE_CAPTURE"):
                 await create_timer(0.5).timeout
                 await RenderingServer.frame_post_draw
                 assert(root.get_texture().get_image().save_png(OS.get_environment("TARVOKA_SCORE_CAPTURE")) == OK)
+            view.close_view()
+            await process_frame
+            app._open_battle_3d()
+            assert(view._look_at == original_focus and view._camera_size == original_zoom)
             view.close_view()
             await process_frame
         assert(board.save_game(Slots.MANUAL_PATH))
