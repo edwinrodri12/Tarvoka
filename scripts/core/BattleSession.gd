@@ -52,7 +52,7 @@ static func start(units: Array, terrain: Array, first_faction: int = 0, fog_enab
             state["opening"] = deployment
     if fog_enabled:
         state["fog_enabled"] = true
-        return Visibility.update_exploration(state)
+        return Visibility.update_exploration_owned(state)
     return state
 
 static func move(state: Dictionary, unit_id: String, destination: Vector2i) -> Dictionary:
@@ -108,7 +108,7 @@ static func deploy_camp(state: Dictionary, builder_id: String, kind: String, pro
     if action.get("valid", false):
         Opening.record(action["state"])
         if Visibility.enabled(action["state"]):
-            action["state"] = Visibility.update_exploration(action["state"])
+            action["state"] = Visibility.update_exploration_owned(action["state"])
     return action
 
 # Explicit structure target: never confuse a camp with the unit occupying it.
@@ -161,7 +161,7 @@ static func purchase(state: Dictionary, factory_pos: Vector2i, role: String) -> 
     if order.get("valid", false):
         Opening.record(order["state"])
         if Visibility.enabled(order["state"]):
-            order["state"] = Visibility.update_exploration(order["state"])
+            order["state"] = Visibility.update_exploration_owned(order["state"])
     return order
 
 static func resupply(state: Dictionary, unit_id: String) -> Dictionary:
@@ -260,12 +260,17 @@ static func _valid_action_authority(state:Dictionary)->bool:
 static func _apply(state: Dictionary, action: Dictionary) -> Dictionary:
     if not action.get("valid", false):
         return {"valid": false, "state": state.duplicate(true)}
-    var next: Dictionary = state.duplicate(true)
+    # MoveActions, BattleActions and FogMovement already return a detached
+    # army. Copy the rest of the snapshot without cloning the old army only
+    # to discard it. Keep the original key order for deterministic saves.
+    var shell: Dictionary = state.duplicate(false)
+    shell["units"] = null
+    var next: Dictionary = shell.duplicate(true)
     next["units"] = action["units"]
     next["winner"] = Turns.winner(next["units"])
     Opening.record(next)
     if Visibility.enabled(next):
-        next = Visibility.update_exploration(next)
+        next = Visibility.update_exploration_owned(next)
     var response := {"valid": true, "state": next}
     # Preserve public exchange facts for combat feedback and tactical hints.
     # The live battle state itself stores only persistent HP/ammo, not events.

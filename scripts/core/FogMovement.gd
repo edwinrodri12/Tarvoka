@@ -163,19 +163,18 @@ static func resolve(state: Dictionary, unit_id: String, destination: Vector2i, v
     var units: Array = state["units"]
     var faction: int = int(state["faction"])
     var weather: String = Weather.from_state(state)
-    var rejected := {"valid": false, "units": units.duplicate(true)}
     var mover: Dictionary = {}
     for unit in units:
         if unit is Dictionary and str(unit.get("id", "")) == unit_id:
             mover = unit
             break
     if mover.is_empty() or int(mover.get("faction", -1)) != faction or not Turns.can_move(mover, faction):
-        return rejected
+        return {"valid": false, "units": units.duplicate(true)}
     var parents: Dictionary = {}
     var public_field := public_moves(state, mover, faction, visible, explored, parents)
     if not public_field.has(destination):
         # Publicly illegal: rejecting reveals nothing the player lacks.
-        return rejected
+        return {"valid": false, "units": units.duplicate(true)}
     var origin: Vector2i = mover["pos"]
     var planned := route(parents,origin,destination)
     var uncertain: bool = false
@@ -200,7 +199,7 @@ static func resolve(state: Dictionary, unit_id: String, destination: Vector2i, v
     if not outcome.get("valid",false):
         outcome = _hold(units,unit_id)
         if outcome.is_empty():
-            return rejected
+            return {"valid": false, "units": units.duplicate(true)}
     outcome["interrupted"] = true
     outcome["requested"] = destination
     return outcome
