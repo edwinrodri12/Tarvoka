@@ -20,6 +20,7 @@ const GuardFaceReview = preload("res://scripts/ui/InfantryGuardFaceFinish.gd")
 const RoadShore = preload("res://scripts/ui/TerrainStudioRoadShore3D.gd")
 const Models = preload("res://scripts/ui/UnitModels3D.gd")
 const TemplateCache = preload("res://scripts/ui/UnitModelTemplateCache.gd")
+const Variants = preload("res://scripts/ui/TacticalVariants3D.gd")
 const A06Motion = preload("res://scripts/ui/A06BattleMotion.gd")
 const A06Batch = preload("res://scripts/ui/A06TacticalBatch.gd")
 const InfantryBarracks = preload("res://scripts/ui/InfantryBarracksBattle3D.gd")
@@ -2865,6 +2866,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
                     if use_finish:
                         detailed += 1
                     if art_role != role:
+                        Variants.apply(model,role,default_art_faction)
                         model.set_meta("tarvoka_visual_family_compatibility",art_role)
                         family_compatibility_models += 1
         if model == null:
