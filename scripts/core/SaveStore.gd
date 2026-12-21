@@ -141,7 +141,17 @@ static func _decode_snapshot(snapshot: Dictionary) -> Dictionary:
     var bytes: PackedByteArray = snapshot["bytes"]
     if bytes.is_empty() or bytes.has(0):
         return {}
-    return Codec.decode(bytes.get_string_from_utf8())
+    # Godot's UTF-8 decoder can replace invalid input with U+FFFD and
+    # return a parseable JSON document. Never promote that altered state
+    # to primary/backup. Keep compatibility with one legacy leading BOM.
+    if bytes.size() >= 3 and bytes[0] == 0xef and bytes[1] == 0xbb and bytes[2] == 0xbf:
+        bytes = bytes.slice(3)
+    if bytes.is_empty():
+        return {}
+    var text := bytes.get_string_from_utf8()
+    if text.to_utf8_buffer() != bytes:
+        return {}
+    return Codec.decode(text)
 
 # Verify the whole byte sequence before rotating either committed file.
 # Decode the verified text too, so the portable-save authority still applies.
