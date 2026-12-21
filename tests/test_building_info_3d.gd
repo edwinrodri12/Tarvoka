@@ -86,7 +86,28 @@ func _run() -> void:
     assert(not str(board.selected_id).is_empty())
     view._refresh_from_board()
     assert(not card.visible)
+    # Edwin (S23): the legacy 2D card was drawn ABOVE the live 3D view
+    # (z_index 16) whenever the board inspected a building, but its close
+    # button sat under the 3D view. It must never show while 3D covers it.
+    board.cancel_selection()
+    board.tap_tactical_cell(city)
+    await process_frame
+    assert(not main.building_info_panel.is_visible_in_tree())
+    main._open_site_production(allied_factory)
+    main.command_menu.hide()
+    main._open_default_battle_3d()
+    await process_frame
+    assert(view.visible)
+    assert(not main.building_info_panel.is_visible_in_tree())
     view.close_view()
+    # Back in 2D the same card is reachable and closable again.
+    board.cancel_selection()
+    board.tap_tactical_cell(city)
+    await process_frame
+    assert(main.building_info_panel.is_visible_in_tree())
+    main.building_info_panel.close_button.pressed.emit()
+    assert(not main.building_info_panel.visible)
+    board.cancel_selection()
 
     # Standalone offline preview never unlocks a live-game purchase.
     var safe: Dictionary = SiteData.describe(baseline,allied_factory,0)
