@@ -8,6 +8,8 @@ Rama [feat/command-evolution-43](https://github.com/edwinrodri12/Tarvoka/tree/fe
 
 En **Escaramuza → Reglas de combate**, elige ejército moderno, activa **Evolución y poderes de facción** y selecciona los bandos. **Mando → Evolución** permite invertir créditos y activar el poder con confirmación. La estrella del menú móvil indica que hay una activación disponible. Las partidas anteriores, la campaña y las partidas en red conservan sus reglas.
 
+En **Territorio** puedes elegir una meta de 5, 10 o 20 puntos de señal. Para dar más tiempo a las mejoras y los poderes, elige 10 o 20. Cada relé propio concede un punto al cierre de la ronda moderna. [Pruebas y capturas](CIERRE_INTEGRACION_43.md).
+
 ![Centro de mando en una escaramuza con la Confederación Solar](qa/evolucion/mando.png)
 
 ### Experiencia de la unidad

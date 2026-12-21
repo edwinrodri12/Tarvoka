@@ -243,3 +243,7 @@ Multijugador	Laboratorio PostgreSQL 17 y Godot	Probado correctamente	docs/qa/int
 Android	Integridad de guardados y preferencias	Probado correctamente	docs/qa/integracion/laboratorio.txt	Pruebas de host sobre UTF-8, copia de seguridad, recuperación y reemplazo atómico.
 IA	Relés con y sin niebla	Revisado con defectos	docs/qa/integracion/niebla.tsv	128 victorias. Mismos ingresos iniciales. Los mapas 0 y 2 terminan antes de la primera carga del poder en el ensayo automático.
 Gráficos	Orientación y recorrido	Probado correctamente	docs/qa/integracion/recorrido.txt	32 órdenes reales en L, 1253 muestras, render GL por muestreo. Pendiente medir el dispositivo físico.
+Escaramuza	Metas de 5, 10 y 20 puntos de señal	Probado correctamente	tests/test_signal_targets.gd	Confirmación y cancelación, objetivo visible en 2D y 3D, eliminación sin meta, recuperación manual y automática. Godot 4.3 con Mesa.
+IA y poderes	Efecto de la meta y la iniciativa	Revisado con defectos	docs/qa/integracion/metas.tsv	384 resultados comparables. Los dos bandos usaron poderes en las 256 partidas de 10 y 20 puntos. Persiste sesgo por mapa.
+Interfaz	Radar, marcador y confirmación de Escaramuza	Probado correctamente	docs/qa/integracion/seguimiento.tsv	Marcador por bando, explicación de captura y desempate. El aviso de fallo de guardado tiene prioridad.
+Cámara	Despliegue con niebla en mapas grandes	Probado correctamente	docs/qa/integracion/objetivo_3d.png	96 proyecciones, vista completa y retorno, fotografía 960 × 540 en Mesa. Pendiente de validación física.

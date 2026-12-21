@@ -1,8 +1,28 @@
 # TARVOKA · Consolidación de la rama jugable 4.3
 
-La [rama jugable](https://github.com/edwinrodri12/Tarvoka/tree/integration/qa-playable-43-b24c4c4) avanzó desde `ae2670e`. El código de juego quedó en `07e6f70`. Los cambios posteriores añaden comprobaciones, documentación y limpieza de espacios. No se generó una aplicación nueva. Los APK anteriores no contienen este conjunto.
+La [rama jugable](https://github.com/edwinrodri12/Tarvoka/tree/integration/qa-playable-43-b24c4c4) avanzó desde `ae2670e`. Tras el corte `07e6f70` se añadieron metas de señal, mejoras en la confirmación y el marcador de batalla, y encuadre del despliegue con niebla. No se generó una aplicación nueva. Los APK anteriores no contienen este conjunto.
 
 [Orden 1857](https://github.com/edwinrodri12/Tarvoka/issues/1857) · [Registro](REVISION_TARVOKA_43.tsv) · [Pruebas de Godot](qa/integracion/pruebas.tsv) · [Partidas](qa/integracion/partidas.tsv) · [Laboratorio](qa/integracion/laboratorio.txt) · [Dependencias](qa/integracion/recursos.json)
+
+## Escaramuza y poderes · seguimiento
+
+En **Escaramuza → Territorio**, se puede elegir una meta de **5, 10 o 20 puntos de señal**. La predeterminada sigue en 5. El objetivo se conserva en el guardado manual y automático. En Eliminación el selector desaparece. El [diálogo de inicio](qa/integracion/meta20.png) muestra la meta y las reglas antes de reemplazar el autoguardado. El marcador de 2D y 3D cede su espacio a una alerta si falla la escritura. El radar explica cuándo se puntúa y muestra también al rival.
+
+| Meta | Partidas completas | Ambos activaron poderes | Activaciones | Ganó quien abrió | Victorias de apertura por mapa 0 / 1 / 2 / 3 |
+|---|---:|---:|---:|---:|---|
+| 5 | 128 | 64 | 152 | 64 | 0 / 8 / 32 / 24 |
+| 10 | 128 | 128 | 326 | 67 | 0 / 28 / 15 / 24 |
+| 20 | 128 | 128 | 568 | 67 | 6 / 28 / 13 / 20 |
+
+[384 partidas emparejadas](qa/integracion/metas.tsv) con la misma IA, cuatro mapas, los dos iniciadores, con y sin niebla. Las columnas de poderes cuentan activaciones por bando. Se restauró el guardado en cada fase. Las 128 partidas de meta 5 replicaron ganador y duración del primer cruce. La ampliación aporta 256 configuraciones adicionales. Para ver los poderes en acción conviene elegir 10 o 20. Todavía hay diferencias según mapa e iniciativa.
+
+En el mapa 0 el explorador ocupó el único relé al alcance del tanque. En el 2 el primer bando alcanzó tres relés y el segundo gastó dos órdenes en eliminar al explorador. Tres variantes experimentales en copias locales dieron 88, 102 y 110 victorias de apertura sobre 128 respectivamente al priorizar destinos escasos y probar distintos momentos para disputar una señal. Se descartaron por aumentar la ventaja de salida. No se cambió la IA en este seguimiento.
+
+### Cámara de despliegue
+
+[Antes](qa/integracion/objetivo_antes.png) · [Después](qa/integracion/objetivo_3d.png) · [Pruebas del seguimiento](qa/integracion/seguimiento.tsv)
+
+La vista 3D de apertura con niebla en mapas grandes encuadra la formación aliada. Solo intervienen los efectivos propios vivos. La vista de mapa completo sigue disponible y al salir recupera el encuadre. Se retiró el acceso inactivo a 3D que aparecía dentro de la propia vista 3D. Se verificaron 96 centros proyectados, cuatro proporciones, ambos bandos y mapas de 24 × 18 y 40 × 30. Las capturas comparan la misma semilla 12345 en Mesa a 960 × 540.
 
 ## Cambios comprobados
 
@@ -19,7 +39,7 @@ La [rama jugable](https://github.com/edwinrodri12/Tarvoka/tree/integration/qa-pl
 | Partidas y comunidad | [Resultados locales](ONLINE_INTEGRACION_43.md). PostgreSQL 17, 17 migraciones, 201 pruebas Python, TCP, cliente Godot, HTTP local y Workshop. La pantalla táctica requiere su servidor de prueba y un diario temporal. El lanzador verificó 11 intercambios y un reintento exacto. El servicio público continúa desactivado. |
 | Guardado y distribución | Se comprobaron 40 combinaciones de recuperación, siete secuencias UTF-8 dañadas, preferencias atómicas y 115 pruebas de herramientas de preparación Android con archivos de prueba. Los validadores conservan el soporte del módulo de recursos instalable. |
 
-## Resultados de IA
+## Resultados de IA del primer corte
 
 Las 136 partidas terminaron sin adjudicar empates ni forzar ganadores. Se serializó y restauró el estado en cada fase. La matriz es determinista. Repetir los mismos escenarios variando bandos no estima la probabilidad de ganar en manos humanas.
 
@@ -55,8 +75,11 @@ Godot 4.3 estable en Linux con OpenGL de Mesa. Se confirmaron órdenes en L para
 Desde la raíz del proyecto importado, con Godot 4.3 y una pantalla GL para las pruebas visuales, ejecutar lo siguiente.
 
 ```sh
-godot --headless -s tests/test_evolution_matches.gd -- --sweep --telemetry
-godot --headless -s tests/test_evolution_matches.gd -- --sweep --telemetry --invert-fog
+for goal in "" --signal-10 --signal-20; do
+  godot --headless -s tests/test_evolution_matches.gd -- --sweep --telemetry $goal
+  godot --headless -s tests/test_evolution_matches.gd -- --sweep --telemetry --invert-fog $goal
+done
+godot --headless -s tests/test_fog_deployment_frame.gd
 godot --headless -s tests/test_evolution_matches.gd -- --baseline --sweep
 godot --headless -s tests/test_evolution_matches.gd -- --elimination --follow-through
 python3 tools/qa_campaign_continuous.py --godot "$(command -v godot)" --timeout 600
@@ -65,11 +88,12 @@ python3 tools/qa/probe_catalog_duplicates.py --require-distinct
 python3 tools/qa/audit_playable_graph.py
 profile="$(mktemp -d)"
 mkdir -p "$profile/data" "$profile/frames"
+TARVOKA_QA_PROFILE="$profile" XDG_DATA_HOME="$profile/data" TARVOKA_SIGNAL_CAPTURE="$profile/meta.png" TARVOKA_SCORE_CAPTURE="$profile/batalla.png" godot --rendering-method gl_compatibility --disable-vsync --audio-driver Dummy -s tests/test_signal_targets.gd
 TARVOKA_QA_PROFILE="$profile" XDG_DATA_HOME="$profile/data" TARVOKA_MOVEMENT_QA_DIR="$profile/frames" godot --rendering-method gl_compatibility --disable-vsync --disable-render-loop --fixed-fps 60 --audio-driver Dummy --resolution 1280x720 -s tests/test_r2_move_heading_real_orders.gd -- --sample-gl
 ```
 
 ## Reanudación
 
-1. En `BasicAI._advance_relay`, comparar las primeras tres órdenes y las posiciones expuestas en los mapas 0 y 2. Conservar el cruce de niebla como referencia y medir alternativas sin modificar las reglas de victoria.
+1. En IA, comparar respuestas que protejan al explorador y eviten ceder dos relés en el primer intercambio. Medir por mapa, lado y niebla frente a `metas.tsv`. Descartar ajustes condicionados al identificador del escenario.
 2. En Android físico medir tiempo de selección, primer movimiento, pausas, memoria, suspensión y retorno en perfiles normal y ahorro. Revisar las tres capturas de referencia y los nueve biomas. No hay certificación de rendimiento del S23 Ultra.
 3. Mantener fuera de la distribución los pilotos de red y Workshop hasta validar identidad, reconexión entre dispositivos, moderación, despliegue y privacidad. Seguir el [registro integral](REVISION_TARVOKA_43.tsv) para licencias, traducción y publicación. La firma y la aceptación de tienda siguen pendientes.
