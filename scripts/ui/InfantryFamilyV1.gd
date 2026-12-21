@@ -334,7 +334,10 @@ static func pose(model: Node3D, kind: String, progress: float,
     var t: float = clampf(progress,0.0,1.0)
     # Preserve persistent damage when moving or aiming; poses never heal HP.
     var stage: int = damage_stage(model)
-    var yaw: float = rad_to_deg(atan2(float(heading.x),-float(heading.y)))
+    # The soldier and weapon face -Z (weapon at z -0.48). A heading east
+    # (+X) needs a negative yaw; the former +x sign made soldiers walk and
+    # shoot backwards on every east/west leg (Edwin, S23, 20-dic).
+    var yaw: float = rad_to_deg(atan2(-float(heading.x),-float(heading.y)))
     soldier.rotation_degrees.y = yaw
     soldier.position.y = 0.0
     torso.rotation_degrees = Vector3.ZERO
