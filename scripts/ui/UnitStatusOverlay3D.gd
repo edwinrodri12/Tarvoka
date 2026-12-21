@@ -157,17 +157,49 @@ func _draw_health(at: Vector2, hp: int, top: int, friendly: bool, k: float, font
 	draw_string(font, Vector2(box.get_center().x - tw * 0.5, box.get_center().y + size * 0.36), text,
 		HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color.WHITE)
 
+# Edwin (21-dic): the capture must show "cuánto lleva y cuánto le falta".
+# The rule has two steps: (1) an infantry unit stands on the installation,
+# (2) its side ends a turn there. The badge is a two-segment progress bar:
+# step 1 is filled, step 2 pulses when it completes at the end of THIS turn
+# and stays empty when one more turn is needed. Rules are not changed.
+static func capture_progress(friendly: bool, now: bool) -> Dictionary:
+	var title: String = "⚑ CONQUISTANDO" if friendly else "⚠ TE ESTÁN CONQUISTANDO"
+	var left: String
+	if friendly:
+		left = "Falta: terminar este turno" if now else "Falta: 1 turno más"
+	else:
+		left = "Falta: que termine su turno" if now else "Falta: su próximo turno · ¡expúlsalo!"
+	return {"title": title, "left": left, "done": 1, "steps": 2, "percent": 50}
+
 func _draw_capture(at: Vector2, friendly: bool, now: bool, k: float, font: Font) -> void:
 	var tint: Color = FULL if friendly else FOE
-	var text: String
-	if friendly:
-		text = "⚑ CONQUISTA AL TERMINAR ESTE TURNO" if now else "⚑ CONQUISTA AL TERMINAR TU PRÓXIMO TURNO"
-	else:
-		text = "⚠ EL ENEMIGO LA CONQUISTA AL TERMINAR SU TURNO" if now else "⚠ SI NO LO EXPULSAS, LA PIERDES EN SU PRÓXIMO TURNO"
-	var size: int = int(round(12.0 * k))
-	var tw: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
-	var box := Rect2(at.x - tw * 0.5 - 8.0 * k, at.y - size - 6.0 * k, tw + 16.0 * k, size + 10.0 * k)
+	var info: Dictionary = capture_progress(friendly, now)
+	var title_size: int = int(round(12.0 * k))
+	var note_size: int = int(round(11.0 * k))
+	var pad: float = 7.0 * k
+	var w: float = maxf(150.0 * k, maxf(
+		font.get_string_size(info["title"], HORIZONTAL_ALIGNMENT_LEFT, -1, title_size).x,
+		font.get_string_size(info["left"], HORIZONTAL_ALIGNMENT_LEFT, -1, note_size).x) + pad * 2.0)
+	var bar_h: float = 8.0 * k
+	var h: float = pad + title_size + 5.0 * k + bar_h + 5.0 * k + note_size + pad
+	var box := Rect2(at.x - w * 0.5, at.y - h, w, h)
 	draw_rect(box, BACK)
 	draw_rect(box, tint, false, maxf(1.0, 1.5 * k))
-	draw_string(font, Vector2(box.position.x + 8.0 * k, box.position.y + size + 3.0 * k), text,
-		HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color.WHITE)
+	var y: float = box.position.y + pad + title_size * 0.85
+	draw_string(font, Vector2(box.position.x + pad, y), info["title"], HORIZONTAL_ALIGNMENT_LEFT, -1, title_size, tint.lightened(0.35))
+	draw_string(font, Vector2(box.position.x + pad, y), "%d%%" % int(info["percent"]), HORIZONTAL_ALIGNMENT_RIGHT,
+		w - pad * 2.0, title_size, Color.WHITE)
+	# Two segments: troop inside (done) · end of turn (pending).
+	var bar := Rect2(box.position.x + pad, y + 5.0 * k, w - pad * 2.0, bar_h)
+	var gap: float = 3.0 * k
+	var seg_w: float = (bar.size.x - gap) * 0.5
+	var first := Rect2(bar.position, Vector2(seg_w, bar_h))
+	var second := Rect2(bar.position + Vector2(seg_w + gap, 0), Vector2(seg_w, bar_h))
+	draw_rect(first, tint)
+	draw_rect(second, Color(0.08, 0.1, 0.12, 0.95))
+	if now:
+		var pulse: float = 0.35 + 0.3 * (0.5 + 0.5 * sin(float(Time.get_ticks_msec()) * 0.006))
+		draw_rect(second, Color(tint, pulse))
+	draw_rect(second, tint, false, maxf(1.0, k))
+	draw_string(font, Vector2(box.position.x + pad, bar.end.y + 5.0 * k + note_size * 0.85), info["left"],
+		HORIZONTAL_ALIGNMENT_LEFT, -1, note_size, Color.WHITE)

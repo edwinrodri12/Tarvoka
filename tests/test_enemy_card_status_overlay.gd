@@ -88,6 +88,12 @@ func _run() -> void:
 	view._refresh_from_board()
 	assert(overlay._captures.size() == 1)
 	assert(overlay._captures[0]["friendly"] and overlay._captures[0]["now"])
+	# Progress is explicit: how much is done and what is left.
+	var progress: Dictionary = overlay.capture_progress(true, true)
+	assert(progress["done"] == 1 and progress["steps"] == 2 and progress["percent"] == 50)
+	assert(str(progress["left"]).contains("terminar este turno"))
+	assert(str(overlay.capture_progress(true, false)["left"]).contains("1 turno"))
+	assert(str(overlay.capture_progress(false, true)["title"]).contains("CONQUISTANDO"))
 	# "Map only" full-screen view keeps the turn controls.
 	assert(view._immersive_mode)
 	var cam_before := [view._look_at, view._camera_size, view._yaw]
