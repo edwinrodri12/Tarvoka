@@ -368,6 +368,12 @@ static func observed_state(state: Dictionary, faction: int, sight_out: Variant =
     if observed.has("economy"):
         observed["economy"]["credits"][1-faction] = -1
         for site in observed["economy"].get("sites", []):
+            # A visible shipyard does not necessarily reveal the adjacent
+            # shore party. Never expose its identity via capture metadata.
+            if site is Dictionary and site.has("capture"):
+                var progress:Variant=site.capture
+                if not progress is Dictionary or not units.any(func(u): return u.hp>0 and u.id==progress.get("unit")):
+                    site.erase("capture")
             if site is Dictionary and not visible.has(site.get("pos", null)):
                 # Capture progress outside sight would reveal a hidden unit.
                 site.erase("capture")

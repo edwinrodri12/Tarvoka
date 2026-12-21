@@ -267,6 +267,8 @@ static func _apply(state: Dictionary, action: Dictionary) -> Dictionary:
     shell["units"] = null
     var next: Dictionary = shell.duplicate(true)
     next["units"] = action["units"]
+    if next.has("economy"):
+        Economy.prune_captures_owned(next)
     next["winner"] = Turns.winner(next["units"])
     Opening.record(next)
     if Visibility.enabled(next):

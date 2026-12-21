@@ -181,8 +181,7 @@ static func finish_turn_owned(next: Dictionary, completed: Variant = null) -> Di
         if site.has("capture"):
             var progress: Dictionary = site["capture"]
             var keeper: Dictionary = capturers.get(str(progress["unit"]), {})
-            if keeper.is_empty() or int(keeper.get("faction", -1)) != int(progress["side"]) \
-                    or keeper.get("pos") != piers[progress.side].get(site.pos,site.pos) or int(site["owner"]) == int(progress["side"]):
+            if not _holds_capture(site,keeper,piers[progress.side]):
                 site.erase("capture")
         var holder: Dictionary = capture_cells.get(piers[side].get(site.pos,site.pos), {})
         if holder.is_empty():
@@ -206,6 +205,28 @@ static func finish_turn_owned(next: Dictionary, completed: Variant = null) -> Di
     # Turns count completed phases, not arbitrary production requests.
     next["economy"]["turn"] = int(next["economy"]["turn"]) + 1
     return next
+
+static func _holds_capture(site:Dictionary, keeper:Dictionary, piers:Dictionary)->bool:
+    return not keeper.is_empty() and keeper.faction==site.capture.side and site.owner!=keeper.faction \
+        and keeper.pos==piers.get(site.pos,site.pos) and can_capture(keeper)
+
+# Called on an already detached board. A save or an observation made
+# between orders must not retain credit after a departure, death or blockade.
+static func prune_captures_owned(state:Dictionary)->void:
+    var piers:Dictionary={}
+    for site in state.economy.sites:
+        if not site.has("capture"):
+            continue
+        var side:int=site.capture.side
+        if site.kind=="shipyard" and not piers.has(side):
+            piers[side]=coastal_capture_cells(state,side)
+        var keeper:Dictionary={}
+        for unit in state.units:
+            if unit.id==site.capture.unit:
+                keeper=unit
+                break
+        if not _holds_capture(site,keeper,piers.get(side,{})):
+            site.erase("capture")
 
 static func _claim(site: Dictionary, faction: int) -> void:
     if site["owner"] != faction:
@@ -426,6 +447,8 @@ static func purchase(state: Dictionary, factory_pos: Vector2i, role: String) -> 
     next["economy"]["credits"][side] = money - price
     next["economy"]["next_unit"] = serial + 1
     selected["produced_turn"] = int(next["economy"]["turn"])
+    if selected.kind=="shipyard":
+        selected.erase("capture") # The newly launched ship blocks the pier.
     return {"valid":true, "state":next, "cost":price, "unit_id":id, "role":role}
 
 # In-progress capture: the side that is not the owner, the points still to
