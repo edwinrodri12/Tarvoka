@@ -76,6 +76,8 @@ jobs:
           run_headless test_u1_tactical_profile 'PASS U1 tactical profile:' 120s
           run_headless test_u2_back_focus 'PASS U2 Back focus:' 120s
           run_headless test_u2_confirmation_dialogs 'PASS U2 confirmation dialogs:' 90s
+          run_headless test_capture_points 'PASS capture points:' 120s
+          run_headless test_urban_economy 'PASS urban economy:' 300s
       - name: OpenGL rendering performance suites
         run: |
           set -euo pipefail

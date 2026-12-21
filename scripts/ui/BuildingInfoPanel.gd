@@ -223,7 +223,7 @@ func bind_site(data: Dictionary, can_open_catalog: bool) -> void:
         status_label.text = "ESTADO: No puedes producir sin conquistar esta instalación"
     corner_label.text = "UBICACIÓN  ·  CASILLA %d, %d" % [site_pos.x+1,site_pos.y+1]
     capture_label.text = (
-        "La infantería puede conquistar esta instalación al finalizar el turno."
+        "La infantería la conquista en 2 turnos completos sobre ella (menos vida, más turnos). Si sale o cae, se reinicia."
         if not friendly else
         "Controlada por tu facción. Mantén su posición para conservarla.")
     if not active:

@@ -364,6 +364,8 @@ static func observed_state(state: Dictionary, faction: int, sight_out: Variant =
         observed["economy"]["credits"][1-faction] = -1
         for site in observed["economy"].get("sites", []):
             if site is Dictionary and not visible.has(site.get("pos", null)):
+                # Capture progress outside sight would reveal a hidden unit.
+                site.erase("capture")
                 # A faction always knows the facilities it currently owns,
                 # but cannot know remote enemy captures or installations
                 # it has never observed. Don't mask one's own workshops.

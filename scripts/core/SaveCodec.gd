@@ -211,6 +211,14 @@ static func _decode_owned_data(state: Dictionary, dimensions: Vector2i) -> Dicti
                 if not _whole(site["produced_turn"]):
                     return {}
                 site["produced_turn"] = int(site["produced_turn"])
+            # Conquest in progress (21-dic): JSON numbers back to integers;
+            # Economy.valid then checks the whole record.
+            if site.has("capture"):
+                var progress: Variant = site["capture"]
+                if not progress is Dictionary or not _whole(progress.get("side")) or not _whole(progress.get("left")):
+                    return {}
+                progress["side"] = int(progress["side"])
+                progress["left"] = int(progress["left"])
     if state.has(Camps.RULES_FIELD):
         var rules: Variant=state[Camps.RULES_FIELD]
         if not rules is Dictionary or rules.size()!=2 or not rules.get("construction") is Dictionary or not rules.get("medical") is Dictionary:

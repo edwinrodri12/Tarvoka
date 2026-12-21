@@ -87,7 +87,9 @@ func refresh(scene: Node3D, state: Dictionary, viewer: int) -> void:
 			var anchor: Node3D = _site_anchor(scene, site["pos"])
 			# Only the side moving now completes the capture at its turn end.
 			var now: bool = side == int(state.get("faction", -1))
-			_captures.append({"model": anchor, "friendly": side == viewer, "now": now})
+			var left: int = Economy.capture_left(site, side, str(holder_unit.get("id", "")))
+			_captures.append({"model": anchor, "friendly": side == viewer, "now": now,
+				"left": left, "strength": Economy.capture_strength(holder_unit)})
 	queue_redraw()
 
 static func _site_anchor(scene: Node3D, cell: Vector2i) -> Node3D:
@@ -130,7 +132,7 @@ func _draw() -> void:
 			continue
 		var at: Vector2 = _to_screen(anchor.global_position + Vector3.UP * 2.35)
 		if at.is_finite() and area.has_point(at):
-			_draw_capture(at, bool(entry["friendly"]), bool(entry["now"]), unit_scale, font)
+			_draw_capture(at, entry, unit_scale, font)
 
 func _draw_health(at: Vector2, hp: int, top: int, friendly: bool, k: float, font: Font) -> void:
 	var ratio: float = clampf(float(hp) / float(maxi(top, 1)), 0.0, 1.0)
@@ -157,28 +159,44 @@ func _draw_health(at: Vector2, hp: int, top: int, friendly: bool, k: float, font
 	draw_string(font, Vector2(box.get_center().x - tw * 0.5, box.get_center().y + size * 0.36), text,
 		HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color.WHITE)
 
-# Edwin (21-dic): the capture must show "cuánto lleva y cuánto le falta".
-# The rule has two steps: (1) an infantry unit stands on the installation,
-# (2) its side ends a turn there. The badge is a two-segment progress bar:
-# step 1 is filled, step 2 pulses when it completes at the end of THIS turn
-# and stays empty when one more turn is needed. Rules are not changed.
-static func capture_progress(friendly: bool, now: bool) -> Dictionary:
+# Edwin (21-dic): the capture shows "cuánto lleva y cuánto le falta", with
+# points (Economy.CAPTURE_POINTS, two turns for a healthy unit). The bar
+# fills with the points already taken; the part this turn will add pulses
+# while that side is moving; the text says how many turns are left.
+static func capture_progress(friendly: bool, now: bool, left: int = Economy.CAPTURE_POINTS,
+		strength: int = Economy.CAPTURE_STRENGTH) -> Dictionary:
+	var total: int = Economy.CAPTURE_POINTS
+	left = clampi(left, 1, total)
+	strength = maxi(strength, 1)
+	var turns: int = ceili(float(left) / float(strength))
+	var gain: int = mini(strength, left) if now else 0
 	var title: String = "⚑ CONQUISTANDO" if friendly else "⚠ TE ESTÁN CONQUISTANDO"
-	var left: String
+	var note: String
 	if friendly:
-		left = "Falta: terminar este turno" if now else "Falta: 1 turno más"
+		if now:
+			note = "Se conquista al terminar este turno" if turns == 1 else "Faltan %d turnos · este suma +%d%%" % [turns, int(round(100.0 * gain / total))]
+		else:
+			note = "Falta 1 de tus turnos" if turns == 1 else "Faltan %d de tus turnos" % turns
 	else:
-		left = "Falta: que termine su turno" if now else "Falta: su próximo turno · ¡expúlsalo!"
-	return {"title": title, "left": left, "done": 1, "steps": 2, "percent": 50}
+		if now:
+			note = "La pierdes al terminar su turno" if turns == 1 else "Le faltan %d turnos" % turns
+		else:
+			note = "La pierdes en su próximo turno · ¡expúlsalo!" if turns == 1 else "Le faltan %d turnos · ¡expúlsalo!" % turns
+	return {"title": title, "left": note, "turns": turns, "points_left": left, "gain": gain,
+		"percent": int(round(100.0 * float(total - left) / float(total))),
+		"after": int(round(100.0 * float(total - left + gain) / float(total)))}
 
-func _draw_capture(at: Vector2, friendly: bool, now: bool, k: float, font: Font) -> void:
+func _draw_capture(at: Vector2, entry: Dictionary, k: float, font: Font) -> void:
+	var friendly: bool = bool(entry["friendly"])
+	var now: bool = bool(entry["now"])
 	var tint: Color = FULL if friendly else FOE
-	var info: Dictionary = capture_progress(friendly, now)
+	var info: Dictionary = capture_progress(friendly, now, int(entry.get("left", Economy.CAPTURE_POINTS)),
+		int(entry.get("strength", Economy.CAPTURE_STRENGTH)))
 	var title_size: int = int(round(12.0 * k))
 	var note_size: int = int(round(11.0 * k))
 	var pad: float = 7.0 * k
-	var w: float = maxf(150.0 * k, maxf(
-		font.get_string_size(info["title"], HORIZONTAL_ALIGNMENT_LEFT, -1, title_size).x,
+	var w: float = maxf(160.0 * k, maxf(
+		font.get_string_size(info["title"] + "  100%", HORIZONTAL_ALIGNMENT_LEFT, -1, title_size).x,
 		font.get_string_size(info["left"], HORIZONTAL_ALIGNMENT_LEFT, -1, note_size).x) + pad * 2.0)
 	var bar_h: float = 8.0 * k
 	var h: float = pad + title_size + 5.0 * k + bar_h + 5.0 * k + note_size + pad
@@ -189,17 +207,20 @@ func _draw_capture(at: Vector2, friendly: bool, now: bool, k: float, font: Font)
 	draw_string(font, Vector2(box.position.x + pad, y), info["title"], HORIZONTAL_ALIGNMENT_LEFT, -1, title_size, tint.lightened(0.35))
 	draw_string(font, Vector2(box.position.x + pad, y), "%d%%" % int(info["percent"]), HORIZONTAL_ALIGNMENT_RIGHT,
 		w - pad * 2.0, title_size, Color.WHITE)
-	# Two segments: troop inside (done) · end of turn (pending).
+	# Points taken (solid) · this turn's gain (pulsing) · still missing.
 	var bar := Rect2(box.position.x + pad, y + 5.0 * k, w - pad * 2.0, bar_h)
-	var gap: float = 3.0 * k
-	var seg_w: float = (bar.size.x - gap) * 0.5
-	var first := Rect2(bar.position, Vector2(seg_w, bar_h))
-	var second := Rect2(bar.position + Vector2(seg_w + gap, 0), Vector2(seg_w, bar_h))
-	draw_rect(first, tint)
-	draw_rect(second, Color(0.08, 0.1, 0.12, 0.95))
-	if now:
+	draw_rect(bar, Color(0.08, 0.1, 0.12, 0.95))
+	var done_w: float = bar.size.x * float(info["percent"]) / 100.0
+	var after_w: float = bar.size.x * float(info["after"]) / 100.0
+	draw_rect(Rect2(bar.position, Vector2(done_w, bar_h)), tint)
+	if after_w > done_w:
 		var pulse: float = 0.35 + 0.3 * (0.5 + 0.5 * sin(float(Time.get_ticks_msec()) * 0.006))
-		draw_rect(second, Color(tint, pulse))
-	draw_rect(second, tint, false, maxf(1.0, k))
+		draw_rect(Rect2(bar.position + Vector2(done_w, 0), Vector2(after_w - done_w, bar_h)), Color(tint, pulse))
+	# One tick per full-health turn (every CAPTURE_STRENGTH points).
+	var ticks: int = Economy.CAPTURE_POINTS / Economy.CAPTURE_STRENGTH
+	for i in range(1, ticks):
+		var x: float = bar.position.x + bar.size.x * float(i) / float(ticks)
+		draw_line(Vector2(x, bar.position.y), Vector2(x, bar.end.y), BACK, maxf(1.0, 1.5 * k))
+	draw_rect(bar, tint, false, maxf(1.0, k))
 	draw_string(font, Vector2(box.position.x + pad, bar.end.y + 5.0 * k + note_size * 0.85), info["left"],
 		HORIZONTAL_ALIGNMENT_LEFT, -1, note_size, Color.WHITE)

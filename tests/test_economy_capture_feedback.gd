@@ -51,20 +51,28 @@ func _run() -> void:
     var choice: Dictionary = AI.step(holding)
     assert(not choice["valid"])
     assert(holding == before)
-    assert(Session.end_turn(holding)["state"]["economy"]["sites"][2]["owner"] == 0)
+    # Capture by points (Edwin, 21-dic): owned after the garrison's 2nd phase.
+    assert(Session.end_turn(holding)["state"]["economy"]["sites"][2]["owner"] == -1)
+    assert(Session.end_turn(Session.end_turn(Session.end_turn(holding)["state"])["state"])["state"]["economy"]["sites"][2]["owner"] == 0)
 
     # Report the actual capture exactly when the human ends their phase;
     # no phantom revenue is credited until their following turn.
     board.ai_enabled = false
     board.state = holding
-    board.finish_turn()
+    board.finish_turn() # first phase: half the points, no capture yet
+    assert(board.state["economy"]["sites"][2]["owner"] == -1)
+    assert(board.state["economy"]["sites"][2].has("capture"))
+    assert(board.last_economy_report == "")
+    board.finish_turn() # rival phase; blue is paid for its own city
+    assert(board.state["economy"]["credits"][0] == 100)
+    board.finish_turn() # second phase: captured
     assert(board.state["economy"]["sites"][2]["owner"] == 0)
     assert(board.last_economy_report.contains("1 ciudades, 0 talleres"))
     main._process(0.0)
     assert(event.visible and event.text.contains("1 ciudades"))
-    assert(board.state["economy"]["credits"][0] == 0)
+    assert(board.state["economy"]["credits"][0] == 100)
     board.finish_turn()
-    assert(board.state["economy"]["credits"][0] == 200)
+    assert(board.state["economy"]["credits"][0] == 300)
     assert(board.last_economy_report == "")
     main._process(0.0)
     assert(not event.visible)
@@ -73,6 +81,8 @@ func _run() -> void:
     # city income. Factory ownership changes, not instant unit spawning.
     troops[0] = Roles.make_unit("A",0,Vector2i(9,3),"scout")
     board.state = Session.start(troops,Scenarios.terrain(0),0,false,false,true)
+    board.finish_turn()
+    board.finish_turn()
     board.finish_turn()
     assert(board.state["economy"]["sites"][5]["owner"] == 0)
     assert(board.last_economy_report.contains("0 ciudades, 1 talleres"))

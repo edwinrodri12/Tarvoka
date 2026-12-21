@@ -189,9 +189,15 @@ static func _battle(map_id: int, first: int, fog: bool, symmetric: bool, control
             var old_site: Dictionary = old_sites[i]
             var new_site: Dictionary = next["economy"]["sites"][i]
             var owner: int = int(old_site["owner"])
+            # Capture by points (Edwin, 21-dic): the holder removes its
+            # strength from what its own progress left; owner at zero.
             for unit in state["units"]:
-                if int(unit["faction"]) == phase_side and unit["pos"] == old_site["pos"] and Economy.can_capture(unit):
-                    owner = phase_side
+                if owner != phase_side and int(unit["faction"]) == phase_side and unit["pos"] == old_site["pos"] and Economy.can_capture(unit):
+                    var left: int = Economy.CAPTURE_POINTS
+                    if old_site.has("capture") and str(old_site["capture"]["unit"]) == str(unit["id"]):
+                        left = int(old_site["capture"]["left"])
+                    if left - Economy.capture_strength(unit) <= 0:
+                        owner = phase_side
                     break
             assert(int(new_site["owner"]) == owner)
             # Cities intentionally have no production cadence field.

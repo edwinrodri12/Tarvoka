@@ -90,6 +90,29 @@ static func can_capture(unit: Dictionary) -> bool:
     # platforms and ranged weapons cannot capture urban installations.
     return int(unit.get("hp", 0)) > 0 and Domains.domain(unit) == Domains.GROUND and str(unit.get("role", "")) in ["line", "scout", "assault", "engineer"]
 
+# Edwin (21-dic): conquest takes points instead of one turn. Every
+# installation has CAPTURE_POINTS; at the end of its side's turn an infantry
+# unit standing on it removes up to CAPTURE_STRENGTH points, scaled by its
+# remaining health (full health: two turns; damaged: longer). The progress
+# belongs to that unit: if it leaves or dies, the count starts again.
+const CAPTURE_POINTS := 20
+const CAPTURE_STRENGTH := 10
+
+static func capture_strength(unit: Dictionary) -> int:
+    var role: String = str(unit.get("role", ""))
+    var profile: Dictionary = Roles.PROFILES.get(role, {}) if Roles.PROFILES.has(role) else Arsenal.profile(role)
+    var hp: int = maxi(int(unit.get("hp", 0)), 0)
+    var top: int = maxi(int(profile.get("hp", 0)), maxi(hp, 1))
+    return clampi(ceili(float(CAPTURE_STRENGTH) * float(hp) / float(top)), 1, CAPTURE_STRENGTH)
+
+# Public progress of a site for presentation: points left after the last
+# completed turn (CAPTURE_POINTS when nothing started) and by whom.
+static func capture_left(site: Dictionary, side: int, unit_id: String) -> int:
+    var progress: Variant = site.get("capture")
+    if progress is Dictionary and int(progress.get("side", -1)) == side and str(progress.get("unit", "")) == unit_id:
+        return int(progress.get("left", CAPTURE_POINTS))
+    return CAPTURE_POINTS
+
 static func finish_turn(state: Dictionary) -> Dictionary:
     return finish_turn_owned(state.duplicate(true))
 
@@ -104,24 +127,47 @@ static func finish_turn_owned(next: Dictionary) -> Dictionary:
     # once instead of traversing the whole army for every installation.
     var capture_cells: Dictionary = {}
     var other_positions: Array = []
+    var capturers: Dictionary = {}
     for unit in next.get("units", []):
-        if not unit is Dictionary or int(unit.get("faction", -1)) != side or not can_capture(unit):
+        if not unit is Dictionary or not can_capture(unit):
+            continue
+        capturers[str(unit.get("id", ""))] = unit
+        if int(unit.get("faction", -1)) != side:
             continue
         var pos: Variant = unit.get("pos")
         if pos is Vector2i:
-            capture_cells[pos] = true
+            if not capture_cells.has(pos):
+                capture_cells[pos] = unit
         else:
             # The lightweight helper historically compared Variant positions.
             # Preserve that fallback without affecting authoritative boards.
-            other_positions.append(pos)
+            other_positions.append(unit)
     for site in next["economy"]["sites"]:
-        if capture_cells.has(site["pos"]):
-            site["owner"] = side
-        else:
-            for pos in other_positions:
-                if pos == site["pos"]:
-                    site["owner"] = side
+        # Progress belongs to one unit: it resets when that unit left, died
+        # or the site already belongs to the capturing side.
+        if site.has("capture"):
+            var progress: Dictionary = site["capture"]
+            var keeper: Dictionary = capturers.get(str(progress["unit"]), {})
+            if keeper.is_empty() or int(keeper.get("faction", -1)) != int(progress["side"]) \
+                    or keeper.get("pos") != site["pos"] or int(site["owner"]) == int(progress["side"]):
+                site.erase("capture")
+        var holder: Dictionary = capture_cells.get(site["pos"], {})
+        if holder.is_empty():
+            for unit in other_positions:
+                if unit.get("pos") == site["pos"]:
+                    holder = unit
                     break
+        if holder.is_empty() or int(site["owner"]) == side:
+            continue
+        var left: int = CAPTURE_POINTS
+        if site.has("capture") and str(site["capture"]["unit"]) == str(holder.get("id", "")):
+            left = int(site["capture"]["left"])
+        left -= capture_strength(holder)
+        if left <= 0:
+            site["owner"] = side
+            site.erase("capture")
+        else:
+            site["capture"] = {"side": side, "left": left, "unit": str(holder.get("id", ""))}
     # Turns count completed phases, not arbitrary production requests.
     next["economy"]["turn"] = int(next["economy"]["turn"]) + 1
     return next
@@ -301,6 +347,17 @@ static func purchase(state: Dictionary, factory_pos: Vector2i, role: String) -> 
     selected["produced_turn"] = int(next["economy"]["turn"])
     return {"valid":true, "state":next, "cost":price, "unit_id":id, "role":role}
 
+# In-progress capture: the side that is not the owner, the points still to
+# remove (at least one was removed, at least one remains) and its unit.
+static func valid_capture(progress: Variant, owner: int) -> bool:
+    if not progress is Dictionary or progress.size() != 3:
+        return false
+    if not progress.get("side") is int or progress["side"] not in [0, 1] or progress["side"] == owner:
+        return false
+    if not progress.get("left") is int or progress["left"] < 1 or progress["left"] >= CAPTURE_POINTS:
+        return false
+    return progress.get("unit") is String and not str(progress["unit"]).is_empty() and str(progress["unit"]).length() <= 64
+
 static func valid(economy: Dictionary, terrain: Array) -> bool:
     if not Rules.valid_terrain(terrain) or not economy.get("credits") is Array or economy["credits"].size() != 2:
         return false
@@ -337,6 +394,8 @@ static func valid(economy: Dictionary, terrain: Array) -> bool:
         elif Rules.movement_cost(tile) < 0:
             return false
         if not site.get("owner") is int or site["owner"] not in [-1, 0, 1]:
+            return false
+        if site.has("capture") and not valid_capture(site["capture"], int(site["owner"])):
             return false
         if kind != "city":
             if not site.get("produced_turn") is int or site["produced_turn"] < -1 or site["produced_turn"] > economy["turn"]:

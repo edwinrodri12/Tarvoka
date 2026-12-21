@@ -194,10 +194,14 @@ func _run() -> void:
         Roles.make_unit("X",1,Vector2i(8,3),"line")
     ]
     board.state = Session.start(infantry, Scenarios.terrain(0),0,false,false,true)
+    # Capture by points (Edwin, 21-dic): owned after the scout's 2nd phase.
+    board.finish_turn()
+    assert(board.state["economy"]["sites"][2]["owner"] == -1)
+    board.finish_turn()
     board.finish_turn()
     assert(board.state["economy"]["sites"][2]["owner"] == 0)
     board.finish_turn()
-    assert(board.state["economy"]["credits"][0] == 500)
+    assert(board.state["economy"]["credits"][0] == 600)
     view._process(0.0)
     assert(status.text.contains("+200/turno"))
     assert(status.text.contains("2 ciudades"))

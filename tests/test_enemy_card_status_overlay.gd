@@ -89,11 +89,16 @@ func _run() -> void:
 	assert(overlay._captures.size() == 1)
 	assert(overlay._captures[0]["friendly"] and overlay._captures[0]["now"])
 	# Progress is explicit: how much is done and what is left.
-	var progress: Dictionary = overlay.capture_progress(true, true)
-	assert(progress["done"] == 1 and progress["steps"] == 2 and progress["percent"] == 50)
-	assert(str(progress["left"]).contains("terminar este turno"))
-	assert(str(overlay.capture_progress(true, false)["left"]).contains("1 turno"))
-	assert(str(overlay.capture_progress(false, true)["title"]).contains("CONQUISTANDO"))
+	# Fresh capture by a healthy unit: 0% taken, two turns, this one adds 50%.
+	assert(overlay._captures[0]["left"] == 20 and overlay._captures[0]["strength"] == 10)
+	var progress: Dictionary = overlay.capture_progress(true, true, 20, 10)
+	assert(progress["percent"] == 0 and progress["after"] == 50 and progress["turns"] == 2)
+	assert(str(progress["left"]).contains("Faltan 2 turnos"))
+	var last: Dictionary = overlay.capture_progress(true, true, 10, 10)
+	assert(last["percent"] == 50 and last["after"] == 100 and str(last["left"]).contains("al terminar este turno"))
+	assert(str(overlay.capture_progress(true, false, 10, 10)["left"]).contains("1 de tus turnos"))
+	assert(overlay.capture_progress(true, true, 20, 4)["turns"] == 5) # damaged: slower
+	assert(str(overlay.capture_progress(false, true, 10, 10)["title"]).contains("CONQUISTANDO"))
 	# "Map only" full-screen view keeps the turn controls.
 	assert(view._immersive_mode)
 	var cam_before := [view._look_at, view._camera_size, view._yaw]

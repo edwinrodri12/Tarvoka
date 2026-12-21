@@ -299,9 +299,23 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
   4. Conquista: tarjeta con porcentaje, barra de dos tramos (tropa dentro ✓, fin de turno) y "Falta: …" (`test_enemy_card_status_overlay`). La regla no cambia.
   7. Pantalla completa: además de ocultar controles, encuadra todo el tablero con el lado largo a lo ancho de la pantalla y restaura la cámara al salir.
   - Verificado con capturas a 1544x720: barras de vida, ficha enemiga al tocar, sombra aérea en su casilla e insignia de conquista.
-  - Las mejoras de unidades y de edificio siguen sin existir: requieren una regla de economía aprobada por Edwin (ver propuesta en el chat del 21-dic).
-- **Punto exacto de continuación (21-dic):**
-  1. Que Edwin valide en el S23 Ultra el APK del 21-dic y decida la regla de mejoras de unidades y edificio.
+  3b. Producción desde el menú ☰ también usa el catálogo simple (barras y PRODUCIR, sin comparador A/B). El comparador queda detrás de `CommandMenu.simple_catalog = false` y sus pruebas lo activan (`f722906`).
+  - **APK `f722906`** en Descargas: `TARVOKA-debug-f722906-correcciones-21dic.apk`, 114,6 MB, sha256 empieza por `2E3D2F95`. Run 50706627646 (evento pull_request; la fusión con integración solo añade una prueba no exportada).
+  - **Mejoras de unidades y de edificio: NO tocar.** Edwin (21-dic): Codex está definiendo cómo funcionarán.
+- **Conquista por puntos (decisión de Edwin, 21-dic: "Por puntos (2 turnos)").**
+  - Regla en `UrbanEconomy.finish_turn_owned`, compartida por humano, IA y red:
+    - Cada instalación tiene `CAPTURE_POINTS` = 20.
+    - Al terminar el turno de su bando, la infantería que está encima resta `capture_strength` = ceil(10 × vida / vida máxima): dos turnos con vida completa, más si está dañada.
+    - El avance pertenece a esa unidad (`site.capture = {side, left, unit}`): si sale, muere o la releva otra, se reinicia.
+  - Guardado: `SaveCodec` normaliza el campo y `Economy.valid_capture` rechaza valores manipulados. Las partidas antiguas cargan sin cambios.
+  - Niebla: `Visibility.observed_state` borra el avance de sitios fuera de la vista.
+  - La IA ya mantenía la tropa en el sitio hasta poseerlo.
+  - La tarjeta 3D muestra el porcentaje, lo que suma este turno (parpadeando) y los turnos restantes.
+  - Pruebas: nueva `test_capture_points` (52 comprobaciones, en CI) y 8 adaptadas a la regla (`test_urban_economy`, `test_ai_pending_captures`, `test_economic_ai`, `test_economy_capture_feedback`, `test_economy_self_play`, `test_map_site_overlays`, `test_urban_economy_ui`, `test_enemy_card_status_overlay`). Barrido de 138 pruebas de economía, IA y relés: en verde.
+  - Fallos previos, ya presentes en la base: `test_tile_context_battle:442` (literal mal codificado en la prueba) y `test_economy_initiative_isolation`, que exige `TARVOKA_INITIATIVE_FIXTURE`.
+  - Los textos 2D "Captura pendiente al finalizar turno" siguen siendo correctos: el avance se aplica al terminar el turno.
+- **Punto exacto de continuación (21-dic, noche):**
+  1. Generar APK con la conquista por puntos y que Edwin lo valide en el S23 Ultra.
   2. Continuar con la reutilización de modelos entre reconstrucciones (punto anterior).- **Punto exacto de continuación (20-dic):**
   1. Reutilizar entre reconstrucciones los modelos de las unidades que no cambiaron (paso 1 de la lista). Hay que tener en cuenta:
      - el contacto con el suelo (`align_rest`);

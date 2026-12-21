@@ -46,8 +46,13 @@ func _city(side: int, fog: bool, holder: String, acted: bool) -> void:
     else:
         _check(order.get("reason")=="capture_city" and order.get("destination")==_cell(4,5,side),"failed to advance toward free town")
     _check(Economy.site_at(order.state.economy,destination).owner==-1,"premature transfer")
+    # Capture by points (Edwin, 21-dic): half after the first phase, the
+    # owner changes at the end of the holder's second phase.
     var ended: Dictionary = Session.end_turn(order.state)["state"]
-    _check(Economy.site_at(ended.economy,destination).owner==(side if captures else -1),"real ownership diverged")
+    _check(Economy.site_at(ended.economy,destination).owner==-1,"capture took more than half")
+    _check(Economy.site_at(ended.economy,destination).has("capture")==captures,"capture progress diverged")
+    var second: Dictionary = Session.end_turn(Session.end_turn(ended)["state"])["state"]
+    _check(Economy.site_at(second.economy,destination).owner==(side if captures else -1),"real ownership diverged")
     var restored := Codec.decode(Codec.encode(state))
     _check(state==restored and order==AI.step(restored),"city replay diverged")
 
