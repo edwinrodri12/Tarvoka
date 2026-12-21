@@ -83,6 +83,8 @@ class BoundaryFixtures(unittest.TestCase):
                "scenes/G11AndroidStressLab.tscn.remap",
                ".godot/exported/123/export-aef120-G11AndroidStressLab.scn",
                "scripts/ui/G11AndroidPerfLab.gdc",
+               "scripts/ui/G11PerfSamples.gdc",
+               "scripts/ui/G11PerfSamples.gd.remap",
                "docs/sfx_pcm_v32_reference.json",
                "assets/generated/sfx_pcm_v32/bake-timing.json",
                "scripts/ui/M07StudioFrameV16.gdc",

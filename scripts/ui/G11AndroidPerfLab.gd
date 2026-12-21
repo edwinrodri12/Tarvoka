@@ -7,6 +7,8 @@ class_name TarvokaG11AndroidPerfLab
 const Models = preload("res://scripts/ui/UnitModels3D.gd")
 const Mobile = preload("res://scripts/ui/G11MobileLOD.gd")
 const AuditV33 = preload("res://scripts/ui/G11FinalAuditV33.gd")
+const Samples = preload("res://scripts/ui/G11PerfSamples.gd")
+const MAX_REPORTS := 36
 const SAMPLE_FRAMES := 180
 const WARMUP_FRAMES := 45
 const OUTPUT := "user://g11_android_performance.json"
@@ -18,12 +20,10 @@ var _message: Label
 var _units: int = 8
 var _quality: int = 10
 var _total_frames: int = 0
-var _sample_frames: int = 0
-var _sample_time: float = 0.0
-var _draw_calls: float = 0.0
+var _samples := Samples.new()
+var _capture_conditions: Dictionary = {}
 var _last_report: Dictionary = {}
 var _history: Array[Dictionary] = []
-var _frame_ms: Array[float] = []
 var _units_validated: int = 0
 var _lod_validated: bool = false
 
@@ -101,10 +101,8 @@ func set_scenario(unit_count: int, detail: int) -> void:
     _units = clampi(unit_count,1,96)
     _quality = 8 if detail <= 8 else 10
     _total_frames = 0
-    _sample_frames = 0
-    _sample_time = 0
-    _draw_calls = 0
-    _frame_ms.clear()
+    _samples.begin(WARMUP_FRAMES,SAMPLE_FRAMES)
+    _capture_conditions = _conditions()
     _units_validated = 0
     _lod_validated = false
     for old in _group.get_children():
@@ -132,62 +130,85 @@ func set_scenario(unit_count: int, detail: int) -> void:
             _units_validated+=1
     _lod_validated=_units_validated==_units
     if not _lod_validated:
+        _samples.invalidate()
         push_error("G11 Android Lab: model detail does not match requested true tactical LOD")
     _label.text = "G11 en Android · %d unidades · LOD %d" % [_units,_quality]
     _message.text = ("Preparando medición nativa… (LOD de batalla verificado)"
         if _lod_validated else "Error: alguno de los modelos no coincide con el LOD elegido")
 
-func _process(delta: float) -> void:
+# Report runtime settings, not a guessed engine or physical hardware label.
+# Never collect serial numbers, device identifiers or user paths.
+func _conditions() -> Dictionary:
+    var viewport := get_viewport().get_visible_rect().size
+    return {
+        "engine_version": str(Engine.get_version_info().get("string","unknown")),
+        "configured_rendering_method": str(ProjectSettings.get_setting("rendering/renderer/rendering_method","unknown")),
+        "runtime_rendering_method": str(RenderingServer.call("get_current_rendering_method")) if RenderingServer.has_method("get_current_rendering_method") else "unavailable",
+        "renderer": RenderingServer.get_video_adapter_name(),
+        "viewport_pixels": [int(viewport.x),int(viewport.y)],
+        "max_fps": Engine.max_fps,
+        "vsync_mode": DisplayServer.window_get_vsync_mode(),
+    }
+
+func _notification(what: int) -> void:
+    if what in [NOTIFICATION_APPLICATION_PAUSED,NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
+        if _samples.active():
+            _samples.invalidate()
+            if _message != null:
+                _message.text = "Medición interrumpida. Elige un escenario para repetirla."
+
+func _process(_delta: float) -> void:
+    var now := Time.get_ticks_usec()
     _total_frames += 1
     for i in range(mini(8,_models.size())):
         Models.pose_model("mlrs",_models[i],"attack",
             fmod(float(_total_frames)*0.02+float(i)*0.13,1.0),Vector2i(1,0))
-    if _total_frames <= WARMUP_FRAMES or _sample_frames >= SAMPLE_FRAMES:
+    if not _samples.active():
         return
-    _sample_frames += 1
-    var frame_time: float=maxf(0.000001,delta)
-    _sample_time += frame_time
-    _frame_ms.append(frame_time*1000.0)
-    _draw_calls += Performance.get_monitor(
-        Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
-    if _sample_frames % 30 == 0:
+    # Frame timing uses a monotonic clock rather than game delta (which can
+    # be scaled or capped). Don't silently drop long foreground intervals.
+    _samples.record(now,int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),
+        int(Performance.get_monitor(Performance.MEMORY_STATIC)))
+    if not _samples.active() and not _samples.complete():
+        _message.text = "Medición inválida. Elige un escenario para repetirla."
+        return
+    var count := _samples.count()
+    if count > 0 and count % 30 == 0:
         _message.text = "Muestra %d/%d · %.1f FPS actuales" % [
-            _sample_frames,SAMPLE_FRAMES,Engine.get_frames_per_second()]
-    if _sample_frames == SAMPLE_FRAMES:
-        var fps: float = float(_sample_frames)/_sample_time
-        var draw_avg: float = _draw_calls/float(SAMPLE_FRAMES)
-        var sorted: Array[float]=_frame_ms.duplicate()
-        sorted.sort()
-        var p95_frame_ms: float=sorted[mini(sorted.size()-1,
-            ceili(float(sorted.size())*0.95)-1)]
-        _last_report = {
-            "device_platform":OS.get_name(),
-            "renderer":"Godot 4.3 scene measured on local device",
-            "units":_units,
-            "lod":_quality,
-            "sample_type":"real mobile/tactical models, NOT hero sculpture",
-            "verified_tactical_models":_units_validated,
-            "lod_validated":_lod_validated,
-            "samples":SAMPLE_FRAMES,
-            "fps_mean":snappedf(fps,0.1),
-            "frame_mean_ms":snappedf(_sample_time*1000.0/float(SAMPLE_FRAMES),0.01),
-            "draw_calls_mean":snappedf(draw_avg,0.1),
-            "frame_p95_ms":snappedf(p95_frame_ms,0.01),
-            "memory_static_bytes":int(Performance.get_monitor(Performance.MEMORY_STATIC)),
-            "date_utc":Time.get_datetime_string_from_system(true),
-            "hardware_tested":OS.get_name()=="Android"
-        }
+            count,SAMPLE_FRAMES,Engine.get_frames_per_second()]
+    if _samples.complete():
+        if _conditions() != _capture_conditions:
+            _samples.invalidate()
+            _message.text = "Cambió la configuración. Repite la medición."
+            return
+        _last_report = _samples.summary()
+        _last_report.merge(_capture_conditions)
+        _last_report.merge({
+            "device_platform": OS.get_name(),
+            "units": _units,
+            "lod": _quality,
+            "sample_type": "real mobile/tactical models, NOT hero sculpture",
+            "verified_tactical_models": _units_validated,
+            "lod_validated": _lod_validated,
+            "date_utc": Time.get_datetime_string_from_system(true),
+            "android_runtime": OS.get_name()=="Android",
+            "hardware_tested": false,
+            "physical_hardware_verified": false,
+        })
+        if _history.size() >= MAX_REPORTS:
+            _history.pop_front()
         _history.append(_last_report.duplicate(true))
-        _message.text = "%.1f FPS · %.2f ms/fotograma · %.0f draw calls · toca Guardar" % [
-            fps,_sample_time*1000.0/float(SAMPLE_FRAMES),draw_avg]
+        _message.text = "%.1f FPS · P95 %.2f ms · %.0f draw calls · toca Guardar" % [
+            _last_report["fps_mean"],_last_report["frame_p95_ms"],_last_report["draw_calls_mean"]]
         save_report()
 
 func _report_json() -> String:
     var payload: Dictionary = {
-        "platform":OS.get_name(),
-        "kind":"G11 native tactical LOD visual benchmark",
-        "note":"Hardware Android performance is confirmed only when platform is Android; desktop/software GL results are not mobile FPS",
-        "tests":_history
+        "schema": 2,
+        "platform": OS.get_name(),
+        "kind": "G11 native tactical LOD visual benchmark",
+        "note": "Short G11 microbenchmark. Android runtime may be an emulator; physical hardware is not verified. Engine static memory is not process RAM.",
+        "tests": _history
     }
     return JSON.stringify(payload,"\t")
 
@@ -197,13 +218,26 @@ func copy_report() -> void:
         _message.text = "Resultados copiados. Pégalos en el chat para analizarlos."
 
 func save_report() -> void:
-    var file: FileAccess = FileAccess.open(OUTPUT,FileAccess.WRITE)
+    if _history.is_empty():
+        return
+    var temporary := OUTPUT + ".tmp"
+    var file: FileAccess = FileAccess.open(temporary,FileAccess.WRITE)
     if file == null:
-        push_error("G11 Android Lab: failed to open user JSON")
+        push_error("G11 Android Lab: failed to open temporary report")
         if _message != null:
             _message.text = "Error: no pude guardar el informe"
         return
-    file.store_string(_report_json())
+    var json := _report_json()
+    file.store_string(json)
+    file.flush()
+    var error := file.get_error()
     file.close()
-    if _sample_frames >= SAMPLE_FRAMES and _message != null:
+    var staging := ProjectSettings.globalize_path(temporary)
+    if error != OK or FileAccess.get_file_as_bytes(temporary) != json.to_utf8_buffer() or DirAccess.rename_absolute(staging,ProjectSettings.globalize_path(OUTPUT)) != OK:
+        DirAccess.remove_absolute(staging)
+        push_error("G11 Android Lab: report commit failed")
+        if _message != null:
+            _message.text = "Error: informe anterior conservado"
+        return
+    if _samples.complete() and _message != null:
         _message.text += " · informe guardado"
