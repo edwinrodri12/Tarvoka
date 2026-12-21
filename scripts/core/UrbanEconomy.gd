@@ -6,6 +6,7 @@ const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
+const Progression = preload("res://scripts/core/FacilityProgression.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 
 # Optional, fully deterministic city-and-production economy. Not a
@@ -116,15 +117,20 @@ static func finish_turn_owned(next: Dictionary) -> Dictionary:
             other_positions.append(pos)
     for site in next["economy"]["sites"]:
         if capture_cells.has(site["pos"]):
-            site["owner"] = side
+            _claim(site,side)
         else:
             for pos in other_positions:
                 if pos == site["pos"]:
-                    site["owner"] = side
+                    _claim(site,side)
                     break
     # Turns count completed phases, not arbitrary production requests.
     next["economy"]["turn"] = int(next["economy"]["turn"]) + 1
     return next
+
+static func _claim(site: Dictionary, faction: int) -> void:
+    if site["owner"] != faction:
+        site.erase(Progression.TIER)
+        site["owner"] = faction
 
 # Income is credited exactly ONCE when a side begins its next turn.
 # Initial starting credits are defined by create; no first-turn windfall.
@@ -233,8 +239,10 @@ static func _purchase_role_layer(state: Dictionary, factory_pos: Vector2i, site:
     if price <= 0 or int(state["economy"]["credits"][faction]) < price:
         return ""
     var modern: bool = bool(state["economy"].get("modern",false))
-    var producer: String = producer_for(role,modern)
-    if producer.is_empty() or str(site["kind"]) != producer:
+    var producer: String = Progression.producer_override(state["economy"],role)
+    if producer.is_empty():
+        producer = producer_for(role,modern)
+    if producer.is_empty() or str(site["kind"]) != producer or not Progression.allows(state["economy"],site,role):
         return ""
     var probe: Dictionary = Roles.make_unit("PROBE",faction,factory_pos,role)
     if probe.is_empty():
@@ -316,6 +324,8 @@ static func valid(economy: Dictionary, terrain: Array) -> bool:
     if economy.has("modern") and not economy["modern"] is bool:
         return false
     var modern: bool = bool(economy.get("modern", false))
+    if economy.has(Progression.ENABLED) and (not modern or not Progression.enabled(economy)):
+        return false
     var unique: Dictionary = {}
     var factories := [0, 0]
     for site in economy["sites"]:
@@ -337,6 +347,8 @@ static func valid(economy: Dictionary, terrain: Array) -> bool:
         elif Rules.movement_cost(tile) < 0:
             return false
         if not site.get("owner") is int or site["owner"] not in [-1, 0, 1]:
+            return false
+        if not Progression.valid_site(economy,site):
             return false
         if kind != "city":
             if not site.get("produced_turn") is int or site["produced_turn"] < -1 or site["produced_turn"] > economy["turn"]:
