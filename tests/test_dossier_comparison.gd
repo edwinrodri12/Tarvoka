@@ -305,6 +305,7 @@ func _run() -> void:
     board.new_game(3,false,false,false,true,true,true)
     board.selected_factory_pos = armor
     var before_menu: Dictionary = board.state.duplicate(true)
+    view.command_menu.simple_catalog = false # A/B comparator behind its flag
     view._open_command_menu()
     var menu = view.command_menu
     assert(menu.tabs.current_tab == 2)

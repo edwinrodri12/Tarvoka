@@ -94,6 +94,10 @@ var production_compare_scroll: ScrollContainer
 # Direct purchase from a building (Edwin, 20-dic): only that building's
 # catalog, without the Batalla/Ejército/Ajustes tabs or the A/B comparator.
 var site_mode := false
+# Edwin (21-dic): the purchase catalog is the same simple one everywhere
+# (also Produccion from the command menu): graphical bars and PRODUCIR,
+# no A/B comparator. The comparator is kept behind this flag.
+var simple_catalog := true
 var _stat_caps := {}
 var production_empty_filter: Label
 var _tab_transition: Tween
@@ -638,7 +642,7 @@ func _production_unit_row(role: String, viewer: int) -> void:
     specs.add_theme_font_size_override("font_size",12)
     specs.add_theme_color_override("font_color",Chrome.MUTED)
     specs.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    if site_mode:
+    if _simple_shop():
         var bars := StatBars.new()
         bars.name = "Barras_" + role
         bars.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -661,12 +665,12 @@ func _production_unit_row(role: String, viewer: int) -> void:
         stack.add_child(tactics)
     var commands := HBoxContainer.new()
     commands.add_theme_constant_override("separation",6)
-    if site_mode:
+    if _simple_shop():
         commands.size_flags_vertical = Control.SIZE_SHRINK_CENTER
         top.add_child(commands)
     else:
         stack.add_child(commands)
-    if not site_mode:
+    if not _simple_shop():
         var sheet := _action(commands,"FICHA A",_catalog_callback(func(): _select_production_role(role),2,card))
         sheet.tooltip_text = "Mostrar estadísticas y disponibilidad de esta unidad"
         var compare := _action(commands,"COMPARAR B",_catalog_callback(func(): _compare_production_role(role),2,card))
@@ -674,6 +678,9 @@ func _production_unit_row(role: String, viewer: int) -> void:
     var buy: Button = _action(commands,"PRODUCIR",_catalog_callback(func(): _request_production(role),2,card),available)
     buy.tooltip_text = str(record.get("reason",""))
     production_purchase_buttons[role] = buy
+
+func _simple_shop() -> bool:
+    return site_mode or simple_catalog
 
 func _select_production_role(role: String) -> void:
     selected_catalog_role = role
@@ -1141,7 +1148,7 @@ func refresh(allow_auto_select:bool=true) -> void:
                 var sample: Dictionary = _production_candidate(str(role),viewer)
                 for key in ["attack","defense","move","range_max"]:
                     _stat_caps[key] = maxi(int(_stat_caps.get(key,1)),int(sample.get(key,0)))
-            if site_mode:
+            if _simple_shop():
                 comparison_catalog_role = ""
                 # The catalog is the whole point here: give it most of the width.
                 (shop_summary.get_parent() as Control).size_flags_stretch_ratio = 0.5

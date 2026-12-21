@@ -32,6 +32,7 @@ func _run() -> void:
 	board.ai_enabled = false
 	board.new_game(0,false,false,false,true,true,true)
 	var menu: Control = main.command_menu
+	menu.simple_catalog = false # the A/B comparator stays available behind this flag
 	# Use the factory of the side to move with the most candidates.
 	var side: int = int(board.state["faction"])
 	var best := Vector2i(-1,-1)

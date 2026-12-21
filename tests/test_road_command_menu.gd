@@ -118,7 +118,8 @@ func _run() -> void:
     assert(menu.production_filter_picker.item_count == 3)
     assert(menu.production_columns != null and menu.production_columns.get_child_count() == 2)
     assert(not menu.production_columns.vertical)
-    assert(menu.comparison_preview != null)
+    # Edwin (21-dic): the general Produccion tab is the simple catalog too.
+    assert(menu.simple_catalog and menu.comparison_preview == null)
     assert(not menu.production_purchase_buttons.is_empty())
     assert(board.state == state_before)
     menu.close_requested.emit()

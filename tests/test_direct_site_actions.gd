@@ -143,7 +143,7 @@ func _run() -> void:
     assert(board.selected_factory_pos == factory)
     assert(board.state == saved_state) # Opening catalog is not a purchase.
     # Direct purchase from a building (Edwin, 20-dic): no top tabs, no A/B
-    # comparator, graphical bars per model; the general menu keeps both.
+    # comparator, graphical bars per model; the general menu keeps its tabs.
     var menu = main.command_menu
     assert(menu.site_mode and not menu.tabs.tabs_visible)
     assert(menu.comparison_preview == null and menu.production_selection_label == null)
@@ -156,7 +156,14 @@ func _run() -> void:
     main.command_menu.hide()
     assert(not menu.site_mode and menu.tabs.tabs_visible)
     menu.open_for(board,"Produccion")
-    assert(not menu.site_mode and menu.tabs.tabs_visible and menu.comparison_preview != null)
+    # The general menu keeps its tabs; Produccion is the same simple catalog.
+    assert(not menu.site_mode and menu.tabs.tabs_visible and menu.comparison_preview == null)
+    for role in menu.production_list_rows:
+        assert((menu.production_list_rows[role] as Control).find_child("Barras_" + str(role),true,false) != null)
+    menu.simple_catalog = false
+    menu.open_for(board,"Produccion")
+    assert(menu.comparison_preview != null) # comparator kept behind its flag
+    menu.simple_catalog = true
     menu.hide()
 
     board.pending_order = {"kind":"attack","unit_id":"A"}
