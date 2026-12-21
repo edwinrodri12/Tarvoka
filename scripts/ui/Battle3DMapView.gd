@@ -149,6 +149,7 @@ var enemy_card: PanelContainer
 # "Map only" view (Edwin, 20-dic): the board uses the whole screen; only the
 # end-turn and order controls stay. Visual only, per open view.
 var _map_only := false
+var _map_only_camera := {}
 var map_only_button: Button
 
 func _ready() -> void:
@@ -558,11 +559,46 @@ func _request_3d_site_production(site_pos: Vector2i) -> void:
 func _toggle_map_only() -> void:
     set_map_only(not _map_only)
 
+# Whole board, edge to edge: the long map axis runs along the long screen
+# axis (yaw 0 or 90 degrees instead of the diagonal overview).
+func full_board_size(extent: Vector2) -> float:
+    var aspect: float = extent.x/extent.y if NativeFramebuffer.valid_logical_extent(extent) else 16.0/9.0
+    var across_x: bool = (_dims.x >= _dims.y) == (aspect >= 1.0)
+    var wide: float = float(_dims.x if across_x else _dims.y)*Terrain.CELL
+    var deep: float = float(_dims.y if across_x else _dims.x)*Terrain.CELL
+    return maxf(7.0,maxf(wide/aspect,deep*sin(ELEVATION)+2.0)/0.97)
+
+func _frame_full_board() -> void:
+    if camera == null or holder == null or _dims.x <= 0 or _dims.y <= 0:
+        return
+    var extent: Vector2 = holder.size
+    var aspect: float = extent.x/extent.y if NativeFramebuffer.valid_logical_extent(extent) else 16.0/9.0
+    _yaw = 0.0 if (_dims.x >= _dims.y) == (aspect >= 1.0) else PI*0.5
+    _camera_size = full_board_size(extent)
+    _look_at = Terrain.world_at(_dims-Vector2i.ONE)*0.5+Vector3.UP*GROUND_Y
+    _auto_fit = false
+    _refresh_camera()
+
 func map_only() -> bool:
     return _map_only
 
 func set_map_only(enabled: bool) -> void:
+    var was_map_only: bool = _map_only
     _map_only = enabled and _immersive_mode
+    # Edwin (21-dic): the full-screen mode must show the BOARD using the
+    # whole screen, not only hide the controls. Entering frames the entire
+    # map with its long side across the wide screen; leaving restores the
+    # player's previous camera exactly. Visual only.
+    if _map_only and not was_map_only:
+        _map_only_camera = {"look":_look_at,"size":_camera_size,"yaw":_yaw,"fit":_auto_fit}
+        _frame_full_board()
+    elif was_map_only and not _map_only and not _map_only_camera.is_empty():
+        _look_at = _map_only_camera["look"]
+        _camera_size = _map_only_camera["size"]
+        _yaw = _map_only_camera["yaw"]
+        _auto_fit = _map_only_camera["fit"]
+        _map_only_camera.clear()
+        _refresh_camera()
     if immersive_hud != null:
         for part in [immersive_hud.top_bar,immersive_hud.radar_panel,immersive_hud.camera_buttons]:
             if part != null:

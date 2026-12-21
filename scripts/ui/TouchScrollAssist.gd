@@ -24,10 +24,52 @@ var _last_us := 0
 var _fling_target: ScrollContainer
 var _fling := Vector2.ZERO
 
+# Edwin (21-dic): "lo mejor es que te puedas deslizar sin estos scrollbar".
+# On touch screens every scroll bar is made invisible and zero-wide (empty
+# styles, no arrows); the scroll mode is untouched, so lists keep scrolling
+# by swipe, wheel or code and layouts that switch modes keep working.
+var hide_bars: bool = DisplayServer.is_touchscreen_available() or OS.has_feature("mobile")
+var _empty_style: StyleBoxEmpty
+var _empty_icon: Texture2D
+
 func _ready() -> void:
     name = "DesplazamientoTactil"
     process_mode = Node.PROCESS_MODE_ALWAYS
     set_process(false)
+    if hide_bars:
+        hide_scroll_bars()
+
+# Applies now to every existing scroll area and to every one added later.
+func hide_scroll_bars() -> void:
+    hide_bars = true
+    if not get_tree().node_added.is_connected(_on_node_added):
+        get_tree().node_added.connect(_on_node_added)
+    for box in get_tree().root.find_children("*", "ScrollContainer", true, false):
+        strip(box as ScrollContainer)
+
+func _on_node_added(node: Node) -> void:
+    if node is ScrollContainer:
+        strip(node as ScrollContainer)
+
+func strip(box: ScrollContainer) -> void:
+    if box == null or box.has_meta("tarvoka_touch_bars_hidden"):
+        return
+    if _empty_style == null:
+        _empty_style = StyleBoxEmpty.new()
+        var blank := Image.create(1, 1, false, Image.FORMAT_RGBA8)
+        _empty_icon = ImageTexture.create_from_image(blank)
+    for bar in [box.get_v_scroll_bar(), box.get_h_scroll_bar()]:
+        var scroll_bar := bar as ScrollBar
+        for style in ["scroll", "scroll_focus", "grabber", "grabber_highlight", "grabber_pressed"]:
+            scroll_bar.add_theme_stylebox_override(style, _empty_style)
+        for icon in ["increment", "increment_highlight", "increment_pressed",
+                "decrement", "decrement_highlight", "decrement_pressed"]:
+            scroll_bar.add_theme_icon_override(icon, _empty_icon)
+        scroll_bar.custom_minimum_size = Vector2.ZERO
+        # Never steal a swipe that starts on the right edge of a list.
+        scroll_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    box.set_meta("tarvoka_touch_bars_hidden", true)
+    box.update_minimum_size()
 
 func dragging() -> bool:
     return _dragging
