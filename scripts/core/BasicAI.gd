@@ -75,6 +75,9 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
     if state.get("economy") is Dictionary and state.economy.get("facility_progression",false) and Session._valid_action_authority(state):
         if Powers.describe(state).ready:
             return Session.activate_power(state)
+        var counter:Dictionary = _cover_domain(state,knowledge,enemies)
+        if counter.get("valid",false):
+            return counter
         var investment:Dictionary = _invest(state,friends,enemies)
         if investment.get("valid",false):
             return investment
@@ -1240,6 +1243,59 @@ static func _distance(a: Vector2i, b: Vector2i) -> int:
 
 # Shield the recruitment budget and invest at most once per side/turn.
 # Skip front-line refits when a visible enemy can be engaged immediately.
+# In elimination, do not spend the only recruitment slot on a factory
+# when none of our live weapons can hit an observed domain. A UCAV can
+# cross disconnected water basins where a patrol boat cannot give chase.
+static func _cover_domain(state:Dictionary, knowledge:Dictionary, enemies:Array) -> Dictionary:
+    if enemies.is_empty() or state.has("control") or state.has("opening"):
+        return {}
+    var side:int=state.faction
+    var missing:Dictionary={}
+    for enemy in enemies:
+        missing[Domains.domain(enemy)]=true
+    for ally in knowledge.units:
+        if ally.faction!=side or ally.hp<=0 or not Logistics.can_fire(ally):
+            continue
+        for domain in Domains.targets(ally):
+            missing.erase(domain)
+    if missing.is_empty():
+        return {}
+    var strategy:Dictionary=SupplyStrategy.assess(knowledge,side)
+    if SupplyStrategy.produced_this_phase(knowledge,side)>=SupplyStrategy.recruitment_limit(strategy):
+        return {}
+    var reserve:int=int(CampPlanner.service_reservation(knowledge,side).cost)
+    var counters:Dictionary={
+        Domains.NAVAL:["ucav","bomber","patrol","corvette","missile_boat"],
+        Domains.AIR:["mobile_aa","fighter","sam","patrol"],
+        Domains.GROUND:["scout","piercer","attack_heli","artillery","line"]
+    }
+    var unlock:Dictionary={}
+    for domain in counters:
+        if not missing.has(domain):
+            continue
+        for role in counters[domain]:
+            var price:int=Economy.cost(role)
+            if knowledge.economy.credits[side]-price<reserve or not SupplyStrategy.can_spend_on_recruitment(state,side,role,price,strategy):
+                continue
+            for site in knowledge.economy.sites:
+                if site.owner!=side or site.kind!=Economy.producer_for(role,true) or site.produced_turn==knowledge.economy.turn:
+                    continue
+                if not Session.Progression.allows(knowledge.economy,site,role):
+                    var offer:Dictionary=Session.Progression.next_upgrade(knowledge.economy,site,side)
+                    if unlock.is_empty() and not offer.is_empty() and knowledge.economy.credits[side]-price-offer.cost>=reserve:
+                        unlock=site
+                    continue
+                if Economy.can_purchase(state,site.pos,role):
+                    var order:Dictionary=Session.purchase(state,site.pos,role)
+                    if order.valid:
+                        order.action="produce"
+                        order.factory=site.pos
+                        order.reason="cover_"+domain
+                        return order
+    if not unlock.is_empty():
+        return Session.upgrade_facility(state,unlock.pos)
+    return {}
+
 static func _invest(state:Dictionary,friends:Array,enemies:Array)->Dictionary:
     var eco:Dictionary = state.economy
     var budget:int = eco.credits[state.faction]-400

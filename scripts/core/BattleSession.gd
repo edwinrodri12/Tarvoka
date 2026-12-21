@@ -208,9 +208,12 @@ static func end_turn(state: Dictionary, camp_service_policy: Dictionary = {}) ->
         # A relay-score victory stops the match at the end of the scoring
         # faction's turn; never grant the loser a bonus reply turn.
         if int(next.get("winner", -1)) != -1:
+            if Visibility.enabled(next):
+                next = Visibility.update_exploration_owned(next)
             return {"valid": true, "state": next}
-    # Close the previous opening. District Conquest gives each side the
-    # same opening order allowance; other profiles are unchanged.
+    # Mirror a balanced Evolution deployment once. Explicitly unrestricted
+    # starts and pre-Evolution matches keep their existing turn sequence.
+    var mirror_opening := state.has("opening") and Progression.enabled(next.get("economy",{}))
     next.erase("opening")
     next["faction"] = 1 - int(state["faction"])
     # One deterministic half-turn elapsed; both factions see exactly the
@@ -221,7 +224,7 @@ static func end_turn(state: Dictionary, camp_service_policy: Dictionary = {}) ->
     # Continue with the post-upkeep army, never restore the pre-consumption array.
     next["units"] = Turns.begin_turn_owned(next["units"], next["faction"])
     if next.has("economy"):
-        if Economy.is_district_economy(next["economy"]) and next["economy"]["turn"] == 1:
+        if next["economy"]["turn"] == 1 and (mirror_opening or Economy.is_district_economy(next["economy"])):
             # Both first turns draw only on the starting bank. From the
             # second turn onward, city income posts at start of turn.
             var reply_budget: Dictionary = Opening.create(next["units"],next["faction"])

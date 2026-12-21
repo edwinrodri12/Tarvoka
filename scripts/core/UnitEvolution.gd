@@ -142,11 +142,16 @@ static func _earn(unit:Dictionary,source:String,points:int)->void:
 static func capture_credit(state:Dictionary)->void:
     if not Progress.enabled(state.economy):
         return
+    var piers:Dictionary={}
+    var coastal:Dictionary=Economy.coastal_capture_cells(state,state.faction)
+    for yard in coastal:
+        piers[coastal[yard]]=yard
     for unit in state.units:
         if unit.faction!=state.faction or not Economy.can_capture(unit):
             continue
-        var site:Dictionary=Economy.site_at(state.economy,unit.pos)
-        var key:String="capture/"+str(unit.pos)
+        var target:Vector2i=piers.get(unit.pos,unit.pos)
+        var site:Dictionary=Economy.site_at(state.economy,target)
+        var key:String="capture/"+str(target)
         if not site.is_empty() and site.owner!=unit.faction and not unit.get("xp_sources",{}).has(key):
             _earn(unit,key,6)
 
