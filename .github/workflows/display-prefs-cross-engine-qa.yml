@@ -1,0 +1,122 @@
+name: Display preference and cross-engine save QA
+on:
+  push:
+    branches:
+      - fix/display-prefs-atomic-20261215
+    paths:
+      - .github/workflows/display-prefs-cross-engine-qa.yml
+      - scripts/ui/DisplayPreferences.gd
+      - tests/test_display_preferences_atomic.gd
+      - tests/test_portable_save_cross_engine.gd
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: display-prefs-cross-engine-qa
+  cancel-in-progress: true
+
+jobs:
+  portable-save:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 16
+      - name: Obtain official Godot engines and record provenance
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/engines" "$RUNNER_TEMP/evidence"
+          git rev-parse HEAD > "$RUNNER_TEMP/evidence/source-sha.txt"
+          git rev-parse HEAD^{tree} > "$RUNNER_TEMP/evidence/source-tree.txt"
+          cd "$RUNNER_TEMP/engines"
+          for version in 4.3 4.8; do
+            name="Godot_v$version-stable_linux.x86_64.zip"
+            url="https://github.com/godotengine/godot-builds/releases/download/$version-stable/$name"
+            # Exact verified archives recovered from previous successful QA:
+            # 4.3 artifact 16842890817; 4.8 artifact 16924626530.
+            # No GitHub API metadata query needed (previous run hit HTTP 403).
+            case "$version" in
+              4.3) digest=7de56444b130b10af84d19c7e0cf63cf9e9937ee4ba94364c3b7dd114253ca21 ;;
+              4.8) digest=df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893 ;;
+              *) exit 1 ;;
+            esac
+            curl -fL --retry 2 --max-time 240 "$url" -o "$name"
+            printf '%s  %s\n' "$digest" "$name" | sha256sum -c -
+            sha256sum "$name" >> "$RUNNER_TEMP/evidence/engine-archive-hashes.txt"
+            unzip -q "$name"
+            chmod +x "Godot_v$version-stable_linux.x86_64"
+            "./Godot_v$version-stable_linux.x86_64" --headless --version | tee "$RUNNER_TEMP/evidence/engine-$version.txt"
+          done
+          grep -Fx '4.3.stable.official.77dcf97d8' "$RUNNER_TEMP/evidence/engine-4.3.txt"
+          grep -Eq '^4\.8\.stable\.official\.' "$RUNNER_TEMP/evidence/engine-4.8.txt"
+
+      - name: Import and execute fixtures in separate checkouts
+        shell: bash
+        run: |
+          set -euo pipefail
+          E="$RUNNER_TEMP/evidence"
+          for version in 4.3 4.8; do
+            work="$RUNNER_TEMP/source-$version"
+            mkdir -p "$work"
+            git archive HEAD | tar -x -C "$work"
+            engine="$RUNNER_TEMP/engines/Godot_v$version-stable_linux.x86_64"
+            export XDG_DATA_HOME="$RUNNER_TEMP/import-$version"
+            export XDG_CACHE_HOME="$RUNNER_TEMP/cache-$version"
+            mkdir -p "$XDG_DATA_HOME" "$XDG_CACHE_HOME"
+            cd "$work"
+            timeout 120s "$engine" --headless --path . --script res://tools/export_unit_atlas.gd 2>&1 | tee "$E/atlas-$version.log"
+            timeout 120s "$engine" --headless --path . --script res://tools/bake_sfx_bank.gd 2>&1 | tee "$E/bake-$version.log"
+            timeout 360s "$engine" --headless --editor --path . --import --quit 2>&1 | tee "$E/import-$version.log"
+            if grep -Ei 'SCRIPT ERROR:|Parse Error:|Import failed|Assertion failed|ERROR:' "$E/atlas-$version.log" "$E/bake-$version.log" "$E/import-$version.log"; then exit 1; fi
+            for test in test_display_preferences_atomic test_display_preferences_invalid_version test_save_store; do
+              XDG_DATA_HOME="$RUNNER_TEMP/fixture-$version-$test" timeout 120s "$engine" --headless --path . --script "res://tests/$test.gd" 2>&1 | tee "$E/$version-$test.log"
+              if grep -Ei 'SCRIPT ERROR:|Parse Error:|Assertion failed' "$E/$version-$test.log"; then exit 1; fi
+              grep -F 'PASS' "$E/$version-$test.log"
+            done
+            cd "$GITHUB_WORKSPACE"
+          done
+
+      - name: Preserve real save bytes through 4.3 to 4.8 to 4.3
+        shell: bash
+        run: |
+          set -euo pipefail
+          E="$RUNNER_TEMP/evidence"
+          # The old writer/rollback reader must use actual pre-fix code, not
+          # the candidate running on an old engine. Preserve both candidates'
+          # earlier regression results, then substitute only this exact blob.
+          git show 9e48d969a1fb2a6cad1dc5582354b7ca14fb4e3d:scripts/ui/DisplayPreferences.gd > "$RUNNER_TEMP/source-4.3/scripts/ui/DisplayPreferences.gd"
+          test "$(git hash-object "$RUNNER_TEMP/source-4.3/scripts/ui/DisplayPreferences.gd")" = 1b28332b690002a650e2d9cda26fd1e640d6a5e5
+          export XDG_DATA_HOME="$RUNNER_TEMP/cross-engine-data"
+          export TARVOKA_CROSS_ENGINE_ROOT="$XDG_DATA_HOME"
+          test ! -e "$XDG_DATA_HOME"
+          mkdir -p "$XDG_DATA_HOME"
+          for phase in write43 upgrade48 rollback43; do
+            if test "$phase" = upgrade48; then version=4.8; else version=4.3; fi
+            export TARVOKA_CROSS_ENGINE_PHASE="$phase"
+            export XDG_CACHE_HOME="$RUNNER_TEMP/cache-$version"
+            engine="$RUNNER_TEMP/engines/Godot_v$version-stable_linux.x86_64"
+            timeout 120s "$engine" --headless --path "$RUNNER_TEMP/source-$version" --script res://tests/test_portable_save_cross_engine.gd 2>&1 | tee "$E/$phase.log"
+            if grep -Ei 'SCRIPT ERROR:|Parse Error:|Assertion failed' "$E/$phase.log"; then exit 1; fi
+            grep -Fx "PASS cross-engine portable save and preferences: $phase" "$E/$phase.log"
+            (cd "$XDG_DATA_HOME" && find . -type f \( -name 'manual.json' -o -name 'auto.json*' -o -name 'recover.json*' -o -name 'display.cfg' -o -name 'cross_engine_audio_fixture.cfg' \) -print0 | sort -z | xargs -0 -r sha256sum) > "$E/$phase.sha256"
+            test -s "$E/$phase.sha256"
+          done
+          cmp "$E/upgrade48.sha256" "$E/rollback43.sha256"
+          grep -E 'manual\.json$|recover\.json(\.bak)?$|cross_engine_audio_fixture\.cfg$' "$E/write43.sha256" > "$E/unchanged43.sha256"
+          grep -E 'manual\.json$|recover\.json(\.bak)?$|cross_engine_audio_fixture\.cfg$' "$E/upgrade48.sha256" > "$E/unchanged48.sha256"
+          test "$(wc -l < "$E/unchanged43.sha256")" -eq 4
+          cmp "$E/unchanged43.sha256" "$E/unchanged48.sha256"
+          printf '%s\n' 'PASS shared portable fixture hashes and rollback. Desktop only; Android upgrade not tested.' > "$E/result.txt"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cross-engine-save-evidence
+          path: ${{ runner.temp }}/evidence
+          if-no-files-found: error
+          retention-days: 14
