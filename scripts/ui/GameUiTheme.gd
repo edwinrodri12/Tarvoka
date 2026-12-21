@@ -115,6 +115,7 @@ static func style_confirmation(dialog: ConfirmationDialog, ok_text: String,
     dialog.dialog_autowrap = true
     dialog.min_size = Vector2i(maxi(dialog.min_size.x,424),maxi(dialog.min_size.y,160))
     dialog.get_label().horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    dialog.get_label().vertical_alignment = VERTICAL_ALIGNMENT_CENTER
     dialog.get_label().add_theme_font_size_override("font_size",17)
     dialog.add_theme_stylebox_override("panel",box_style(SURFACE,EDGE,8,16))
     var frame := box_style(BACKGROUND,EDGE,8,0)
@@ -125,6 +126,12 @@ static func style_confirmation(dialog: ConfirmationDialog, ok_text: String,
     for action in [dialog.get_ok_button(),dialog.get_cancel_button()]:
         emphasize(action,"secondary" if action == dialog.get_cancel_button() else (
             "danger" if tone == "danger" else "primary"))
+        if action == dialog.get_ok_button() and tone == "danger":
+            # Keep the coral warning colour and use dark lettering on its
+            # bright states. The depressed state has a darker background.
+            action.add_theme_color_override("font_color",BACKGROUND)
+            action.add_theme_color_override("font_hover_color",BACKGROUND)
+            action.add_theme_color_override("font_focus_color",BACKGROUND)
         # AcceptDialog recalculates button minima when opening. Use the
         # theme padding so that the real hit area (>= 44 px) survives.
         for state in ["normal","hover","pressed","disabled"]:

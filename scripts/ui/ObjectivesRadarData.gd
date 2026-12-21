@@ -41,11 +41,17 @@ static func _build(state: Dictionary, viewer: int, context: Variant) -> Dictiona
         var control: Dictionary = state["control"]
         var scores: Variant = control.get("scores")
         var target_value: Variant = control.get("target")
-        if scores is Array and scores.size() == 2 and scores[viewer] is int and scores[viewer] >= 0 and target_value is int and target_value > 0:
+        if (scores is Array and scores.size() == 2 and scores[0] is int and scores[0] >= 0
+                and scores[1] is int and scores[1] >= 0 and target_value is int and target_value > 0):
             var my_signal: int = scores[viewer]
             var target: int = target_value
-            data["objective"] = "Señal táctica: %d / %d" % [my_signal,target]
-            data["details"] = "Controla relés y suma señal hasta el objetivo. La puntuación respeta las reglas de turnos del escenario."
+            data["objective"] = "Señal táctica · %d / %d · Rival %d" % [my_signal,target,scores[1-viewer]]
+            var timing := "al terminar tu turno"
+            if control.get("round_scoring") == true:
+                timing = "al cerrar la ronda"
+            data["details"] = "Termina el turno con una unidad terrestre sobre un relé para capturarlo. Cada relé propio suma 1 punto %s." % timing
+            if control.get("fair_round") == true:
+                data["details"] += " En caso de empate, la partida continúa."
         else:
             data["objective"] = "Control de relés"
             data["details"] = "Asegura los objetivos del mapa."

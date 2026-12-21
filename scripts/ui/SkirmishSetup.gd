@@ -1,6 +1,8 @@
 extends PanelContainer
 class_name TarvokaSkirmishSetup
 
+const Relays = preload("res://scripts/core/RelayControl.gd")
+const SIGNAL_TARGETS := [Relays.DEFAULT_TARGET, 10, Relays.MAX_TARGET]
 const SafeMenuExtent = preload("res://scripts/ui/MenuSafeLayout.gd")
 
 signal start_requested(options: Dictionary)
@@ -39,6 +41,7 @@ var weather_cycle_picker: OptionButton
 var enemy_intel_picker: OptionButton
 var economy_picker: OptionButton
 var objective_picker: OptionButton
+var signal_picker: OptionButton
 var balance_picker: OptionButton
 var first_picker: OptionButton
 var seed_picker: SpinBox
@@ -317,12 +320,12 @@ func _ready() -> void:
     faction_column.add_child(faction_button)
 
     _section(content,"04  /  REGLAS DE COMBATE")
-    roster_picker = _picker(content,"Ejercito",[
+    roster_picker = _picker(content,"Ejército",[
         "Clasico · unidades de prueba","Experimental · cinco clases",
         "Moderno · 32 clases y bases","Conquista · 2 infantes por bando (prueba)"
     ])
     fog_picker = _picker(content,"Visibilidad",["Mapa descubierto","Niebla de guerra"])
-    economy_picker = _picker(content,"Economia",["Sin produccion","Con ciudades y fabricas"])
+    economy_picker = _picker(content,"Economía",["Sin producción","Con ciudades y fábricas"])
     evolution_toggle.name = "Evolucion"
     evolution_toggle.text = "Evolución y poderes de facción"
     evolution_toggle.custom_minimum_size.y = 52
@@ -332,7 +335,9 @@ func _ready() -> void:
     power_preview.add_theme_color_override("font_color",Chrome.TEXT)
     content.add_child(power_preview)
     objective_picker = _picker(content,"Victoria",["Eliminar al rival","Control territorial"])
-    balance_picker = _picker(content,"Equilibrio",["Entrenamiento","Dos fuerzas simetricas"])
+    signal_picker = _picker(content,"Señal",["5 puntos · rápida","10 puntos · media","20 puntos · larga"])
+    signal_picker.get_popup().add_theme_constant_override("v_separation",22)
+    balance_picker = _picker(content,"Equilibrio",["Entrenamiento","Dos fuerzas simétricas"])
     first_picker = _picker(content,"Primer turno",["Azul (jugador)","Rojo (rival)"])
 
     weather_picker = _picker(content,"Clima",[
@@ -444,6 +449,7 @@ func _preset(row: HBoxContainer, caption: String, index: int) -> void:
     Chrome.emphasize(button,"primary" if index == 1 else "secondary")
 
 func apply_preset(index: int) -> void:
+    signal_picker.select(0)
     evolution_toggle.set_pressed_no_signal(false)
     active_preset = index
     biome_picker.select(0)
@@ -459,7 +465,7 @@ func apply_preset(index: int) -> void:
             objective_picker.select(0)
             balance_picker.select(0)
             first_picker.select(0)
-            _preset_label.text = "Clasica: partida corta de aprendizaje, sin economia."
+            _preset_label.text = "Clásica · Aprende a jugar sin gestionar recursos."
         2:
             scenario_picker.select(4)
             size_picker.select(1)
@@ -471,7 +477,7 @@ func apply_preset(index: int) -> void:
             objective_picker.select(1)
             balance_picker.select(1)
             first_picker.select(0)
-            _preset_label.text = "Territorio: captura posiciones, gana senal y produce refuerzos."
+            _preset_label.text = "Territorio · Captura relés para ganar señal y produce refuerzos."
         _:
             scenario_picker.select(4)
             size_picker.select(1)
@@ -483,7 +489,7 @@ func apply_preset(index: int) -> void:
             objective_picker.select(0)
             balance_picker.select(1)
             first_picker.select(0)
-            _preset_label.text = "Moderna: ejercitos completos, recursos y niebla."
+            _preset_label.text = "Moderna · Ejércitos completos, recursos y niebla."
     _changed()
 
 func load_choices(values: Dictionary) -> void:
@@ -494,6 +500,7 @@ func load_choices(values: Dictionary) -> void:
     for name in ["scenario","biome","size","roster","fog","weather","weather_cycle","enemy_intel","economy","objective","balance","first"]:
         var picker: OptionButton = get(name + "_picker")
         picker.select(clampi(int(values.get(name,0)),0,picker.item_count-1))
+    signal_picker.select(maxi(0,SIGNAL_TARGETS.find(values.get("signal_target",Relays.DEFAULT_TARGET))))
     evolution_toggle.set_pressed_no_signal(values.get("evolution",false))
     seed_picker.value = clampi(int(values.get("seed",12345)),Scenarios.MIN_SEED,Scenarios.MAX_SEED)
     _preset_label.text = "Configuración personalizada · lista para desplegar."
@@ -519,6 +526,7 @@ func _changed(manual: bool = false) -> void:
         economy_picker.select(1)
     elif roster_picker.selected == 0:
         economy_picker.select(0)
+    signal_picker.get_parent().visible = objective_picker.selected == 1
     evolution_toggle.visible = roster_picker.selected==2
     power_preview.visible = evolution_toggle.visible and evolution_toggle.button_pressed
     if power_preview.visible:
@@ -547,6 +555,8 @@ func _changed(manual: bool = false) -> void:
         economy_picker.get_item_text(economy_picker.selected),
         objective_picker.get_item_text(objective_picker.selected)
     ]
+    if objective_picker.selected == 1:
+        preset_summary += " · %d de señal" % SIGNAL_TARGETS[signal_picker.selected]
     preset_summary += " · Bioma: %s" % [
         Winter.label_for(Winter.from_index(biome_picker.selected))]
     preset_summary += " · Clima: %s (%s)" % [
@@ -635,6 +645,8 @@ func options() -> Dictionary:
         "seed":int(seed_picker.value),
         "factions":selected_factions.duplicate(true)
     }
+    if objective_picker.selected == 1 and signal_picker.selected > 0:
+        config.signal_target = SIGNAL_TARGETS[signal_picker.selected]
     if roster_picker.selected==2 and evolution_toggle.button_pressed:
         config.evolution=true
     return config

@@ -21,7 +21,7 @@ const Roster = preload("res://scripts/core/UnitRosterContract.gd")
 const FogMovement = preload("res://scripts/core/FogMovement.gd")
 
 # Scene-independent two-faction battle state. All operations return fresh dictionaries.
-static func start(units: Array, terrain: Array, first_faction: int = 0, fog_enabled: bool = false, relay_mode: bool = false, economy_mode: bool = false, modern_mode: bool = false, balanced_opening: bool = false, weather: String = "clear", dynamic_weather: bool = false, facility_progression: bool = false) -> Dictionary:
+static func start(units: Array, terrain: Array, first_faction: int = 0, fog_enabled: bool = false, relay_mode: bool = false, economy_mode: bool = false, modern_mode: bool = false, balanced_opening: bool = false, weather: String = "clear", dynamic_weather: bool = false, facility_progression: bool = false, signal_target: int = Relays.DEFAULT_TARGET) -> Dictionary:
     # A malformed faction must never create an unplayable session.
     var faction: int = first_faction if first_faction in [0, 1] else 0
     var state: Dictionary = {"units": Turns.begin_turn(units, faction), "terrain": terrain.duplicate(true), "faction": faction, "winner": Turns.winner(units)}
@@ -35,7 +35,10 @@ static func start(units: Array, terrain: Array, first_faction: int = 0, fog_enab
         state["weather"] = weather if Weather.valid(weather) else Weather.CLEAR
         state["weather_cycle"] = {"remaining":Weather.CYCLE_INTERVAL}
     if relay_mode:
-        var control: Dictionary = Relays.create(state["terrain"], Relays.DEFAULT_TARGET, modern_mode, faction)
+        # Invalid setup input must not silently switch a match to elimination.
+        if signal_target < 2 or signal_target > Relays.MAX_TARGET:
+            signal_target = Relays.DEFAULT_TARGET
+        var control: Dictionary = Relays.create(state["terrain"], signal_target, modern_mode, faction)
         if not control.is_empty():
             state["control"] = control
     if economy_mode:

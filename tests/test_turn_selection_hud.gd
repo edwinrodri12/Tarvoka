@@ -260,7 +260,7 @@ func _check_strategic_header_facts() -> void:
             assert(facts["title"].contains("%d CR" % facts["credits"]))
             assert(facts["signal"] == [2,3] and facts["relay_visible"])
             assert(facts["title"].contains("SEÑAL 2–3"))
-            assert(facts["relay_text"].begins_with("SENAL: Azul 2 | Rojo 3 /"))
+            assert(facts["relay_text"].begins_with("SEÑAL · Azul 2 | Rojo 3 /"))
             for value in [null,"111",111.0,true,-1,{}]:
                 var state: Dictionary = base.duplicate(true)
                 state["economy"]["credits"][viewer] = value
@@ -295,7 +295,7 @@ func _check_strategic_header_facts() -> void:
         control["fair_round"] = true
         control["round_scoring"] = true
         control["turns"] = 1
-        assert(Readout.strategic_header(base,false)["relay_text"].contains("Senal pendiente"))
+        assert(Readout.strategic_header(base,false)["relay_text"].contains("Señal pendiente"))
         control.erase("round_scoring")
         control["scores"] = [control["target"],0]
         assert(Readout.strategic_header(base,false)["relay_text"].contains("Victoria pendiente de respuesta"))

@@ -41,6 +41,7 @@ var top_bar: PanelContainer
 var faction_crest: TextureRect
 var turn_label: Label
 var turn_status: VBoxContainer
+var signal_label: Label
 var autosave_notice: Label
 var _last_autosave_warning := ""
 var game_label: Label
@@ -152,6 +153,11 @@ func _build() -> void:
     turn_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
     turn_label.clip_text = true
     turn_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+    signal_label = _label(turn_status,"",13,Chrome.GOLD)
+    signal_label.name = "MarcadorDeSenal"
+    signal_label.clip_text = true
+    signal_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+    signal_label.hide()
     autosave_notice = _label(turn_status,"SIN GUARDAR",11,Color("#FFC078"))
     autosave_notice.name = "AvisoAutoguardadoMovil"
     autosave_notice.clip_text = true
@@ -488,6 +494,7 @@ func _refresh_autosave_notice() -> void:
         return
     _last_autosave_warning = warning
     autosave_notice.visible = not warning.is_empty()
+    signal_label.visible = warning.is_empty() and not signal_label.text.is_empty()
     autosave_notice.tooltip_text = warning
     _layout_turn_status()
 
@@ -509,6 +516,7 @@ func _valid_view_authority(state: Dictionary) -> bool:
 
 func _clear_unavailable_projection() -> void:
     last_viewer = -1
+    _refresh_signal({})
     faction_crest.texture = null
     turn_label.text = "ESTADO NO DISPONIBLE"
     turn_label.tooltip_text = "La partida no tiene una autoridad de turno válida."
@@ -574,6 +582,17 @@ func bind_order_advisory(order: Dictionary, move: Dictionary, attack: Dictionary
     order_panel.tooltip_text = order_advisory.tooltip_text
     order_advisory.show()
 
+# Share the existing second line with the save warning. No extra map
+# surface or touch targets, even when scores change during an AI phase.
+func _refresh_signal(state: Dictionary) -> void:
+    var facts: Dictionary = TurnReadout.strategic_header(state,bool(board.ai_enabled)) if state.has("control") else {}
+    var summary := ""
+    if facts.get("relay_visible",false):
+        summary = "Azul %d · Rojo %d · Meta %d" % [facts["signal"][0],facts["signal"][1],facts.signal_target]
+    signal_label.text = summary
+    signal_label.visible = not summary.is_empty() and not autosave_notice.visible
+    objective_button.tooltip_text = facts.get("relay_text","Misión y objetivos") if not summary.is_empty() else "Misión y objetivos"
+
 func refresh_from_board() -> void:
     _refresh_autosave_notice()
     pending_order_available=false
@@ -587,6 +606,7 @@ func refresh_from_board() -> void:
     if not _valid_view_authority(state):
         _clear_unavailable_projection()
         return
+    _refresh_signal(state)
     var side: int = state["faction"]
     var viewer: int = 0 if bool(board.ai_enabled) else side
     var winner: int = state["winner"]
@@ -840,6 +860,7 @@ func reflow_for_size(viewport: Vector2) -> void:
     game_label.visible = not compact_phone
     weather_label.add_theme_font_size_override("font_size",11 if compact_phone else 14)
     turn_label.add_theme_font_size_override("font_size",12 if compact_phone else 15)
+    signal_label.add_theme_font_size_override("font_size",11 if compact_phone else 13)
     # A clipped label has no intrinsic width. The old compact row hid the
     # only expanding sibling (game_label), collapsing the turn title.
     turn_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL

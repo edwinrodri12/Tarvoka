@@ -14,6 +14,11 @@ func _initialize()->void:
     var pending_at_50:=0
     var invert_fog:bool="--invert-fog" in OS.get_cmdline_user_args()
     var telemetry:bool="--telemetry" in OS.get_cmdline_user_args()
+    var signal_target:int=Session.Relays.DEFAULT_TARGET
+    if "--signal-10" in OS.get_cmdline_user_args():
+        signal_target=10
+    if "--signal-20" in OS.get_cmdline_user_args():
+        signal_target=20
     var runs:int=32 if sweep else 4
     var wins_first:=0
     var finished:=0
@@ -25,7 +30,9 @@ func _initialize()->void:
         var fog:bool=(map%2==1)!=invert_fog
         var reverse:int=(trial >> 2)%2
         for opener in [0,1]:
-            var state:Dictionary=Session.start(Roles.modern_armies(true),Scenarios.terrain(map),opener,fog,not elimination,true,true,true,"clear",false,not baseline)
+            var state:Dictionary=Session.start(Roles.modern_armies(true),Scenarios.terrain(map),opener,fog,not elimination,true,true,true,"clear",false,not baseline,signal_target)
+            assert(not state.has("control") if elimination else state.control.target==signal_target)
+            var activations:=[0,0]
             state.visual_factions={"0":keys[pair*2+reverse],"1":keys[pair*2+1-reverse]}
             var actions:=0
             var tech:=[-1,-1]
@@ -38,6 +45,8 @@ func _initialize()->void:
                         break
                     assert(step<limit-1)
                     counts[order.action]=counts.get(order.action,0)+1
+                    if order.action=="power":
+                        activations[state.faction]+=1
                     if order.action=="upgrade" and tech[state.faction]<0:
                         tech[state.faction]=phase+1
                     state=order.state
@@ -61,7 +70,7 @@ func _initialize()->void:
                     break
             if telemetry:
                 print("METRICS ",JSON.stringify({"trial":trial,"map":map,"fog":fog,"first":opener,
-                    "winner":state.winner,"first_upgrade":tech,"round_one":early,"phases":state.economy.turn}))
+                    "winner":state.winner,"signal_target":state.get("control",{}).get("target",0),"powers":activations,"first_upgrade":tech,"round_one":early,"phases":state.economy.turn}))
             print("MATCH ",trial," map=",map," first=",opener," winner=",state.winner," turns=",state.economy.turn," orders=",actions," total=",counts)
             if state.winner!=-1:
                 finished+=1
