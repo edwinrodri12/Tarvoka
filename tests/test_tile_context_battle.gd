@@ -620,7 +620,7 @@ func _check_closed_site_inspections(base: Dictionary) -> void:
             var dossier: Dictionary=Dossier.inspect(base,"","",invalid,cell,viewer)
             assert(card["kind"]=="building" and dossier["kind"]=="building")
             if site["kind"]=="city":
-                assert(card["body"].contains("al finalizar el turno"))
+                assert(card["body"].contains("Captura de 20 puntos") and card["body"].contains("suma 10 por turno"))
                 assert(dossier["stats"][0]["name"]=="INGRESO")
             active+=1
     assert(sites==base["economy"]["sites"].size()*10 and active==base["economy"]["sites"].size()*2 and hidden>0)
