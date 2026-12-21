@@ -43,9 +43,10 @@ class GateTests(unittest.TestCase):
         p = python_stages(self.root)
         n = native_stages(self.root, self.root/'godot')
         d,j = database_stages(self.root, self.root/'psql', self.root/'godot')
-        self.assertEqual((len(p),len(n),len(d)), (5,9,7))
-        self.assertEqual(len({s.name for s in p+n+d+[j]}),22)
+        self.assertEqual((len(p),len(n),len(d)), (5,10,7))
+        self.assertEqual(len({s.name for s in p+n+d+[j]}),23)
         self.assertIn('--persistent', j.command)
+        self.assertIn('tests/online_battle_http_acceptance.py', next(s.command for s in n if s.name=='tactical-orders'))
         self.assertIn('test_online_pending_journal.gd', ' '.join(x for s in n for x in s.command))
 
     def test_selected_stage_report_and_no_native_claim(self):

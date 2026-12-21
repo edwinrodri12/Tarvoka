@@ -51,6 +51,7 @@ def native_stages(root, godot):
         ('independent-host', 'tests/online_process_acceptance.py', 'PASS online independent processes: authenticated clients and durable restart'),
         ('trusted-worker', 'tests/online_trusted_worker_acceptance.py', 'PASS trusted Godot worker: authority, snapshot transition, stale and turn'),
         ('persistent-pool', 'backend/postgres/test_persistent_godot_acceptance.py', 'PASS persistent Godot pool: reference parity, fresh authority, fault recovery and parallel isolation'),
+        ('tactical-orders', 'tests/online_battle_http_acceptance.py', 'PASS tactical fixture: eleven HTTP exchanges, three unique orders and one exact retry'),
         ('android-http-restart', 'tests/online_android_http_acceptance.py', 'PASS Android online HTTP fixture: two processes, eight requests, one committed order and exact replay'),
     )
     return stages + [Stage(name, (sys.executable, script, '--godot', str(godot), '--root', str(root)), root, 240, marker, True) for name, script, marker in harnesses]
@@ -117,11 +118,14 @@ def full_database(root, bindir, godot, env, logdir, native_passed):
         raise RuntimeError('local PostgreSQL QA requires a non-root POSIX user')
     tools = {name: bindir / name for name in ('initdb', 'pg_ctl', 'psql')}
     if not all(p.is_file() and os.access(p, os.X_OK) for p in tools.values()):
-        raise RuntimeError('PostgreSQL 16 executable set unavailable')
-    require_version(tools['initdb'], r'\b16\.\d+\b', env)
-    with tempfile.TemporaryDirectory(prefix='tarvoka-pg-', dir='/tmp') as tmp:
+        raise RuntimeError('PostgreSQL 16/17 executable set unavailable')
+    require_version(tools['initdb'], r'\b(?:16|17)\.\d+\b', env)
+    migrations = sorted((root / 'backend/postgres').glob('[0-9][0-9][0-9]_*.sql'))
+    if len(migrations)<17 or [int(sql.name[:3]) for sql in migrations]!=list(range(1,len(migrations)+1)):
+        raise RuntimeError('incomplete PostgreSQL migration set')
+    with tempfile.TemporaryDirectory(prefix='tarvoka-pg-', dir='/tmp') as tmp, tempfile.TemporaryDirectory(prefix='tarvoka-db-') as database:
         base = Path(tmp)
-        data, sock = base/'data', base/'sock'
+        data, sock = Path(database)/'data', base/'sock'
         sock.mkdir(mode=0o700)
         pg = dict(env, PGHOST=str(sock), PGPORT='5432', PGDATABASE='postgres', PGUSER='tarvoka_qa', PGCONNECT_TIMEOUT='5', PATH=str(bindir)+os.pathsep+env.get('PATH', ''))
         def checked(command, name, timeout=60):
@@ -131,9 +135,11 @@ def full_database(root, bindir, godot, env, logdir, native_passed):
         try:
             checked((str(tools['pg_ctl']), '-D', str(data), '-l', str(logdir/'postgres-server.log'), '-o', f"-c listen_addresses='' -c unix_socket_directories='{sock}'", '-w', 'start'), 'db-start')
             base_sql = (str(tools['psql']), '-X', '-v', 'ON_ERROR_STOP=1')
-            checked((*base_sql, '-c', 'CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS;'), 'db-roles')
-            for script in ('001_online_match_cas.sql', '002_online_match_preflight.sql', '003_private_invitations.sql', '004_player_inbox.sql', '005_player_directory.sql'):
-                checked((*base_sql, '-f', str(root/'backend/postgres'/script)), 'migration-'+script[:3])
+            roles = ('anon','authenticated','service_role','tarvoka_workshop_reviewer','tarvoka_online_maintenance')
+            role_sql = ''.join(f'CREATE ROLE {role} NOLOGIN;' for role in roles)+'ALTER ROLE service_role BYPASSRLS;'
+            checked((*base_sql, '-c', role_sql), 'db-roles')
+            for script in migrations:
+                checked((*base_sql, '-f', str(script)), 'migration-'+script.name[:3])
             stages, joint = database_stages(root, tools['psql'], godot)
             results = [run_stage(stage, pg, logdir) for stage in stages]
             if native_passed and all(r['status']=='passed' for r in results):
@@ -164,7 +170,7 @@ def main(argv=None):
     if args.stage and args.scope=='full':
         parser.error('full scope cannot select a single stage')
     if args.scope=='full' and args.postgres_bin is None:
-        parser.error('full scope requires local PostgreSQL 16 binary directory')
+        parser.error('full scope requires local PostgreSQL 16/17 binary directory')
     logs.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='tarvoka-qa-env-') as tmp:
         env = isolated_env(Path(tmp))

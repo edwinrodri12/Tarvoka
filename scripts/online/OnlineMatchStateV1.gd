@@ -62,14 +62,23 @@ func accept_view(context: Dictionary, reply: Dictionary) -> bool:
         return false
     # JSON numbers arrive as floats in Godot 4.3. Only convert after strict
     # validation; canonical integer arrays keep native and HTTP projections equal.
-    _view=next.duplicate(true)
+    var canonical:Dictionary=next.duplicate(true)
     for key in ["version","revision","active_seat","winner","own_credits","deadline_epoch"]:
-        if _view.has(key):
-            _view[key]=int(_view[key])
-    for unit in _view["units"]:
+        if canonical.has(key):
+            canonical[key]=int(canonical[key])
+    for unit in canonical["units"]:
         unit["faction"]=int(unit["faction"])
         unit["hp"]=int(unit["hp"])
         unit["pos"]=[int(unit["pos"][0]),int(unit["pos"][1])]
+    # Clocks can change without a new revision, troop data and fog cannot.
+    # A reply racing an old fetch must not rewrite a confirmed position.
+    if not _view.is_empty() and revision==_view["revision"]:
+        for field in ["active_seat","winner","units","terrain","fog"]:
+            if canonical[field]!=_view[field]:
+                return false
+        if canonical.has("own_credits") and _view.has("own_credits") and canonical.own_credits!=_view.own_credits:
+            return false
+    _view=canonical
     # A view alone cannot resolve an ambiguous write: the same order receipt
     # must be recovered or explicitly abandoned before another mutation.
     _refresh_required=not _pending.is_empty()

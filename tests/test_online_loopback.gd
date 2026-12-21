@@ -1,5 +1,9 @@
 extends SceneTree
 
+const Session = preload("res://scripts/core/BattleSession.gd")
+const Roles = preload("res://scripts/core/UnitRoles.gd")
+const Client = preload("res://scripts/online/OnlineMatchStateV1.gd")
+const Intent = preload("res://scripts/online/OnlineTacticalIntentV1.gd")
 const Maps = preload("res://scripts/community/CommunityMapV1.gd")
 const Editor = preload("res://scripts/community/CommunityMapEditorV1.gd")
 const Gateway = preload("res://scripts/online/LocalMatchGatewayV1.gd")
@@ -135,7 +139,7 @@ func _initialize() -> void:
     assert(not _exchange(server,port,_submit(tokens[1],"again",3,"end_turn")).get("ok"))
     assert(_exchange(server,port,_view(tokens[0]))["view"]["revision"]==3)
     server.stop()
-    if not _check_journal(snapshot,tokens):
+    if not _fog_orders(server,port,tokens) or not _check_journal(snapshot,tokens):
         quit(1)
         return
     print("PASS online loopback: two seats, split frames, replay, reconnect and editor")
@@ -174,4 +178,56 @@ func _check_journal(snapshot: String, tokens: Array) -> bool:
     assert(journal.load_latest()["generation"]==1)
     for slot in range(2):
         assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(prefix+"."+str(slot)+".json"))==OK)
+    return true
+
+# Two initially indistinguishable boards. TCP clients see only the confirmed
+# relocation after an authoritative request, including after a reconnect.
+func _fog_orders(server, port:int, tokens:Array)->bool:
+    var terrain:Array=[]
+    for y in range(8):
+        var row:Array=[]
+        row.resize(10)
+        row.fill("plain")
+        terrain.append(row)
+    var control:Dictionary={}
+    for occupied in [false,true]:
+        var units:Array=[Roles.make_unit("pilot",0,Vector2i(1,3),"fighter"),
+            Roles.make_unit("rival",1,Vector2i(7,3) if occupied else Vector2i(9,7),"fighter")]
+        var initial:Dictionary=Session.start(units,terrain,0,true,false,true,true)
+        var host=Gateway.new()
+        assert(host.provision(Codec.encode(initial),tokens))
+        assert(server.start(host,port))
+        var view:Dictionary=_exchange(server,port,_view(tokens[0])).view
+        assert(Client.validate_view(view,0) and view.fog[3][7]=="unknown")
+        assert(view.units.size()==1 and view.units[0].id=="pilot")
+        if not control.is_empty():
+            assert(control==view)
+        control=view
+        var intent:Dictionary=Intent.build(view,0,"move","pilot","",Vector2i(7,3))
+        var raw:String=_submit(tokens[0],"fog",0,intent.kind,intent.args)
+        var receipt:Dictionary=_exchange(server,port,raw,true)
+        assert(receipt.ok and receipt.revision==1 and not receipt.has("snapshot"))
+        var checkpoint:Dictionary=host.checkpoint()
+        server.stop()
+        var resumed=Gateway.new()
+        assert(resumed.recover(checkpoint,tokens))
+        assert(server.start(resumed,port))
+        assert(_exchange(server,port,raw)==receipt and resumed.checkpoint()==checkpoint)
+        var next:Dictionary=_exchange(server,port,_view(tokens[0])).view
+        assert(next.revision==1 and Client.validate_view(next,0))
+        assert(int(next.units[0].pos[0])==(6 if occupied else 7) and int(next.units[0].pos[1])==3)
+        var rejected:Dictionary=_exchange(server,port,_submit(tokens[0],"again",1,"move",{"unit":"pilot","x":5,"y":3}))
+        assert(not rejected.ok and rejected.code=="illegal_order")
+        server.stop()
+    var garrison:Array=[Roles.make_unit("blue",0,Vector2i(0,7),"line"),Roles.make_unit("red",1,Vector2i(9,7),"line")]
+    var host=Gateway.new()
+    assert(host.provision(Codec.encode(Session.start(garrison,terrain,0,true,false,true,false)),tokens))
+    assert(server.start(host,port))
+    for side in [0,1]:
+        var view:Dictionary=_exchange(server,port,_view(tokens[side])).view
+        assert(Client.validate_view(view,side))
+        assert(view.fog[1][3 if side==0 else 6]=="visible")
+        assert(view.fog[1][6 if side==0 else 3]=="unknown")
+    server.stop()
+    print("PASS online fog TCP: scoped building sight, hidden contact, partial movement, replay and no second move")
     return true

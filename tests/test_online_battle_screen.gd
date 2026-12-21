@@ -53,6 +53,9 @@ func _run() -> void:
     print("QA tactical: select move")
     screen._mode.select(0)
     screen._own.select(0)
+    screen._selected_cell(Vector2i(9,7))
+    screen._ask_order()
+    assert(screen._confirm.dialog_text.contains("niebla") and not session.busy())
     screen._selected_cell(Vector2i(1,0))
     assert(not screen._submit.disabled)
     screen._ask_order()
@@ -76,7 +79,6 @@ func _run() -> void:
     result=await session.operation_result
     assert(result[1]["ok"] and session.pending_order().is_empty())
     assert(session.current_view()==original and not session.can_order())
-    screen._refresh.pressed.emit()
     result=await session.operation_result
     assert(result[0]=="view" and result[1]["ok"], "Official refresh after retry must succeed")
     var moved: Dictionary=session.current_view()
@@ -86,15 +88,17 @@ func _run() -> void:
     print("QA tactical: select attack")
     screen._mode.select(1)
     screen._own.select(0)
-    screen._enemy.select(0)
-    screen._actions()
+    screen._selected_cell(Vector2i(9,7))
+    assert(screen._enemy.selected==-1 and screen._submit.disabled)
+    screen._selected_cell(Vector2i(2,0))
+    assert(screen._enemy.selected==0 and screen._enemy.visible)
     assert(not screen._submit.disabled)
     screen._ask_order()
+    assert(screen._confirm.dialog_text.contains("Objetivo · Guardia"))
     screen._confirm.confirmed.emit()
     screen._confirm.hide()
     result=await session.operation_result
     assert(result[1]["ok"] and int(session.current_view()["units"][1]["hp"])==10)
-    screen._refresh.pressed.emit()
     result=await session.operation_result
     assert(result[1]["ok"] and int(session.current_view()["units"][1]["hp"])==4)
     print("QA tactical: select end turn")
@@ -105,7 +109,6 @@ func _run() -> void:
     screen._confirm.hide()
     result=await session.operation_result
     assert(result[1]["ok"] and int(session.current_view()["active_seat"])==0)
-    screen._refresh.pressed.emit()
     result=await session.operation_result
     assert(result[1]["ok"] and int(session.current_view()["active_seat"])==1)
     assert(screen._submit.disabled and not session.can_order())
