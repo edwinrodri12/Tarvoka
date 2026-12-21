@@ -101,7 +101,7 @@ static func _present(state: Dictionary, cell: Vector2i, viewer: int, explored: b
         else:
             status = "Instalacion militar. Propiedad %s." % owner.to_lower()
         if capture_pending:
-            status += " Captura pendiente al finalizar turno."
+            status += " %s." % marker["caption"]
     return {
         "kind":category,"title":title,
         "location":"%d,%d" % [cell.x+1,cell.y+1],

@@ -44,6 +44,14 @@ func _run() -> void:
     main.board.selected_id=""
     main._open_battle_3d()
     var view = main.battle_3d_view
+    # The attacker occupies the neutral city, S holds the pier, A the airstrip.
+    var badges: Array=[]
+    assert(view.status_overlay._captures.size()==3)
+    for entry in view.status_overlay._captures:
+        assert(is_instance_valid(entry.model) and entry.left==20 and entry.strength==10)
+        badges.append(str(entry.model.name))
+    badges.sort()
+    assert(badges==["Unidad3D_A","Unidad3D_M","Unidad3D_S"])
     assert(view.tap_battle_cell(red) and view.enemy_card.is_visible_in_tree())
     assert(view.enemy_card.unit_id=="R" and view.enemy_card.health_label.text.contains("/"))
     assert(not str(view.enemy_card.find_children("*","Label",true,false).map(func(item):return item.text)).contains("Combustible") and main.board.state==state)
@@ -82,8 +90,17 @@ func _run() -> void:
     var card := Card.new()
     root.add_child(card)
     card.bind_site(marker,false)
-    assert(card.capture_label.text.contains("0/1") and card.capture_label.text.contains("Falta"))
-    var captured: Dictionary = Economy.finish_turn(state)
+    assert(card.status_label.text.contains("0/20") and card.capture_label.text.contains("Faltan 2 turnos"))
+    assert(marker.capturers[0].at_site and marker.capturers[0].id=="S" and marker.capturers[0].distance==0)
+    var halfway: Dictionary = Session.end_turn(state).state
+    assert(Economy.site_at(halfway.economy,dock).owner==1)
+    card.bind_site(Site.describe(halfway,dock,0),false)
+    assert(card.status_label.text.contains("10/20") and card.capture_label.text.contains("Falta 1 turno"))
+    var injured: Dictionary=halfway.duplicate(true)
+    _unit(injured,"S").hp=4
+    card.bind_site(Site.describe(injured,dock,0),false)
+    assert(card.status_label.text.contains("10/20") and card.capture_label.text.contains("Faltan 3 turnos"))
+    var captured: Dictionary = Session.end_turn(Session.end_turn(halfway).state).state
     assert(Economy.site_at(captured["economy"],dock)["owner"]==0)
     assert(Economy.site_at(captured["economy"],air)["owner"]==0)
     assert(Economy.site_at(state["economy"],dock)["owner"]==1)

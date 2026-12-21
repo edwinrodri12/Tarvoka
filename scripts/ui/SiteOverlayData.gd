@@ -120,23 +120,31 @@ static func _snapshots(state: Dictionary, viewer: int, only_cell: Variant = null
             if only_cell is Vector2i:
                 return result
             continue
-        # Only a friendly occupying capturer can create a capture hint. Capture
-        # happens on end_turn, not gradually and not on the first tap.
-        if real_owner != -2 and real_owner != viewer:
-            # Infantry captures both cities AND military production sites.
-            var pending: bool = false
+        # Progress is public only while the site is visible. Use the
+        # authoritative shore assignment, including hostile blockades.
+        if owner_known and real_owner != viewer:
+            var holder: Dictionary = {}
             if only_cell is Vector2i:
-                pending = _has_capturer_at(state,viewer,cell)
+                holder = _capturer_at(state,viewer,cell)
             else:
                 if not capture_index_built:
                     capture_cells = _capturer_cells(state,viewer,candidates)
                     capture_index_built = true
-                pending = capture_cells.has(cell)
-            if not pending and kind=="shipyard" and owner_known and (not fog or visible.has(cell)):
-                pending = Economy.coastal_capture_cells(state,viewer).has(cell)
-            if pending:
+                holder = capture_cells.get(cell,{})
+            if holder.is_empty() and kind=="shipyard":
+                var pier: Variant = Economy.coastal_capture_cells(state,viewer).get(cell)
+                if pier is Vector2i:
+                    holder = _capturer_at(state,viewer,pier)
+            if not holder.is_empty():
+                var left: int = Economy.capture_left(site,viewer,holder["id"])
+                var strength: int = Economy.capture_strength(holder)
+                var turns: int = ceili(float(left)/strength)
                 item["capture_pending"] = true
-                item["caption"] = "Captura al finalizar turno"
+                item["capture_cell"] = holder["pos"]
+                item["capture_left"] = left
+                item["capture_strength"] = strength
+                item["caption"] = "Captura %d/%d · %s" % [Economy.CAPTURE_POINTS-left,Economy.CAPTURE_POINTS,
+                    "Falta 1 turno" if turns==1 else "Faltan %d turnos" % turns]
                 item["status"] = "capture"
         elif kind != "city" and real_owner == viewer:
             item["status"] = _own_factory_status(state,site,viewer,modern)
@@ -186,14 +194,14 @@ static func is_friendly_capturer(unit: Variant,viewer: int) -> bool:
     var uid: Variant = unit.get("id")
     return uid is String and not uid.is_empty() and uid.length()<=64 and unit.get("pos") is Vector2i and unit.get("faction") is int and unit["faction"]==viewer and unit.get("hp") is int and unit["hp"]>0 and unit["hp"]<=10000 and unit.get("role") is String and Economy.can_capture(unit)
 
-static func _has_capturer_at(state: Dictionary,viewer: int,cell: Vector2i) -> bool:
+static func _capturer_at(state: Dictionary,viewer: int,cell: Vector2i) -> Dictionary:
     var units: Variant = state.get("units",[])
     if not units is Array:
-        return false
+        return {}
     for unit in units:
         if unit is Dictionary and unit.get("pos") == cell and is_friendly_capturer(unit,viewer):
-            return true
-    return false
+            return unit
+    return {}
 
 static func _capturer_cells(state: Dictionary,viewer: int,sites: Array) -> Dictionary:
     var result: Dictionary = {}
@@ -210,7 +218,7 @@ static func _capturer_cells(state: Dictionary,viewer: int,sites: Array) -> Dicti
                 targets[site["pos"]] = true
     for unit in units:
         if unit is Dictionary and targets.has(unit.get("pos")) and is_friendly_capturer(unit,viewer):
-            result[unit["pos"]] = true
+            result[unit["pos"]] = unit
     return result
 
 # Read-only status for the actual owned facility, not a caller-provided site.

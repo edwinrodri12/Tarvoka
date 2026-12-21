@@ -88,7 +88,7 @@ static func _build(state: Dictionary, viewer: int, context: Variant) -> Dictiona
         elif kind != "city" and owner == viewer:
             data["owned_bases"] += 1
         if bool(site.get("capture_pending",false)):
-            status = "Captura al finalizar turno"
+            status = site["caption"]
         elif owner == viewer and kind != "city":
             status = _factory_status(str(site.get("status","")))
         var row := {

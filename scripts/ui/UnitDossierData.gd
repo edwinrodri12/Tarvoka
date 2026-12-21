@@ -65,13 +65,13 @@ static func inspect(state: Dictionary, friendly_id: String, enemy_id: String,
             var pending: bool = bool(overlay.get("capture_pending",false))
             data["stats"] = [
                 {"name":"INGRESO","value":"+%d/turno" % revenue},
-                {"name":"CAPTURA","value":"Al fin de turno" if pending else "Infantería"}
+                {"name":"CAPTURA","value":"%d/%d puntos" % [Economy.CAPTURE_POINTS-overlay["capture_left"],Economy.CAPTURE_POINTS] if pending else "Infantería"}
             ]
             if pending:
-                data["note"] = "Captura pendiente: se resuelve al terminar este turno, no al entrar en la ciudad."
+                data["note"] = "%s. Mantén la posición con la misma unidad." % overlay["caption"]
         elif bool(overlay.get("capture_pending",false)):
-            data["stats"] = [{"name":"CAPTURA","value":"Al fin de turno"}]
-            data["note"] = "Captura de base pendiente. La producción pasará a tu bando después de finalizar este turno."
+            data["stats"] = [{"name":"CAPTURA","value":"%d/%d puntos" % [Economy.CAPTURE_POINTS-overlay["capture_left"],Economy.CAPTURE_POINTS]}]
+            data["note"] = "%s. Podrás producir cuando completes la conquista." % overlay["caption"]
         elif known_owner and owner == viewer:
             var production_state: String = str(overlay.get("status","unknown"))
             var status_text := {

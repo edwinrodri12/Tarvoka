@@ -14,7 +14,7 @@ const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const FUNCTIONS := {
     "city":"Centro urbano. Su control proporciona ingresos a cada nuevo turno del propietario.",
     "factory":"Produce infantería y unidades básicas, según el catálogo de la partida.",
-    "armor_plant":"Taller de Blindados. Produce vehículos blindados y tanques; las mejoras y daños N1–N3/D0–D4 son visuales.",
+    "armor_plant":"Taller de Blindados. Produce vehículos blindados y tanques según el nivel de la instalación y las reglas de la partida.",
     "artillery_depot":"Especialidad de artillería del Taller de Blindados. Produce artillería, lanzacohetes y defensa antiaérea; conserva su catálogo propio.",
     "drone_center":"Produce drones y plataformas aéreas ligeras.",
     "airbase":"Permite producir unidades aéreas y helicópteros.",
@@ -26,7 +26,7 @@ const STATUS := {
     "wait":"Esperando turno disponible",
     "funds":"Créditos insuficientes",
     "blocked":"Producción bloqueada",
-    "capture":"Captura pendiente al finalizar turno",
+    "capture":"Captura en curso",
     "unknown":"Sin información de producción",
     "city":"Genera recursos, no unidades"
 }
@@ -218,7 +218,7 @@ func bind_site(data: Dictionary, can_open_catalog: bool) -> void:
         status="unknown"
     status_label.text = "ESTADO: "+str(STATUS.get(status,"No disponible"))
     if pending:
-        status_label.text = "ESTADO: Captura pendiente al finalizar turno"
+        status_label.text = "ESTADO: Captura en curso"
     if not friendly and kind!="city" and not pending:
         status_label.text = "ESTADO: No puedes producir sin conquistar esta instalación"
     corner_label.text = "UBICACIÓN  ·  CASILLA %d, %d" % [site_pos.x+1,site_pos.y+1]
@@ -227,7 +227,13 @@ func bind_site(data: Dictionary, can_open_catalog: bool) -> void:
         if not friendly else
         "Controlada por tu facción. Mantén su posición para conservarla.")
     if pending:
-        capture_label.text = "CAPTURA EN CURSO · 0/1 turnos completados. Falta finalizar este turno."
+        var left: Variant=data.get("capture_left")
+        var strength: Variant=data.get("capture_strength")
+        if left is int and left>0 and left<=Economy.CAPTURE_POINTS and strength is int and strength>0 and strength<=Economy.CAPTURE_STRENGTH:
+            var turns: int=ceili(float(left)/strength)
+            status_label.text="CAPTURA · %d/%d puntos" % [Economy.CAPTURE_POINTS-left,Economy.CAPTURE_POINTS]
+            capture_label.text="%s · +%d puntos por turno con la vida actual. Mantén la posición." % [
+                "Falta 1 turno" if turns==1 else "Faltan %d turnos" % turns,strength]
     elif active and not friendly and kind=="shipyard":
         capture_label.text = "Coloca infantería en la orilla junto al astillero. Un buque rival en el muelle bloquea la captura."
     if not active:
