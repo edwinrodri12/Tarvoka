@@ -2,6 +2,8 @@
 
 Rama [feat/command-evolution-43](https://github.com/edwinrodri12/Tarvoka/tree/feat/command-evolution-43), base de integración `ae2670e`. Esta hoja amplía [el registro del juego](REVISION_TARVOKA_43.tsv) y [la orden 1857](https://github.com/edwinrodri12/Tarvoka/issues/1857). Los resultados históricos de otras ramas conservan su alcance original.
 
+**Actualización de integración.** Los resultados previos de esta hoja corresponden a la rama de origen. Consulta [el estado consolidado y las nuevas pruebas](CIERRE_INTEGRACION_43.md) para las capturas, la apertura de Evolución, la campaña y los pendientes.
+
 ## Cómo jugar
 
 En **Escaramuza → Reglas de combate**, elige ejército moderno, activa **Evolución y poderes de facción** y selecciona los bandos. **Mando → Evolución** permite invertir créditos y activar el poder con confirmación. La estrella del menú móvil indica que hay una activación disponible. Las partidas anteriores, la campaña y las partidas en red conservan sus reglas.
@@ -75,7 +77,7 @@ Se cruzaron cuatro parejas de facciones con cuatro escenarios, ambos órdenes de
 
 En el [registro por partida](qa/evolucion/partidas.tsv) las 128 partidas de territorio alcanzaron victoria. En las 64 con Evolución hubo 96 activaciones, 268 mejoras de edificios y 20 de unidades. En eliminación se jugaron ocho casos adicionales con 55 activaciones y 99 mejoras de unidades. Cinco terminaron y tres alcanzaron el límite de 50 turnos individuales sin vencedor. Se guardó y restauró el estado tras cada fase comparando igualdad completa.
 
-**Reanudar** con los casos de eliminación 0 en ambos órdenes y 2 con iniciador azul. Registrar ingresos, ocupación y decisiones en los últimos diez turnos. Contrastar el coste de producción y la ocupación de relés por mapa sin cambiar el límite de apertura por defecto. Revisar #1858 antes de integrar el resto de ramas de interfaz, captura y conquista (#1861, #1862, #1865). Repetir la matriz con niebla tras cada integración.
+**Seguimiento completado.** Las ocho partidas de eliminación terminaron en la integración. El [registro posterior](CIERRE_INTEGRACION_43.md) conserva los tiempos, la iniciativa por mapa y los resultados del cruce con niebla.
 
 ### Reproducción
 

@@ -1,0 +1,94 @@
+lab.log SHA-256 8db18dcc850b015157adf1f062382e3cf2bcf8278398b1dcef1593bad0dc438a
+PASS SQL migrations 17
+Ran 201 tests in 4.988s
+OK
+PASS match history: immutable terminal records, exact replay, privacy and stable pagination
+PASS online postgres: permissions, CAS, replay, rollback and terminal authority
+PASS online surrender: off-turn, terminal lock, exact replay, privacy and immutable combat snapshot
+PASS player directory: private profiles, unique handles, exact opt-in lookup and permissions
+PASS player inbox: private scopes, metadata, expiry and keyset pagination
+PASS private invitations: permissions, identity, replay, rollback, cancellation and expiry
+PASS public rooms: permissions, public list, private scope, exact replay, pairing, cancellation and expiry
+PASS ranked pilot: explicit consent, dedicated matches, Elo replay, privacy and pair limits
+PASS ranked queue: consent, map and Elo eligibility, atomic clocks, recovery, privacy and opt-out
+PASS room recovery: owner scope, restart discovery, expiry and cross-lobby namespace isolation
+PASS storage maintenance: bounded cleanup, restricted role, live requests and replay tombstones
+PASS timeout pilot: opt-in deadlines, actor scope, turn renewal, CAS replay and distinct history
+PASS Workshop feedback SQL: privacy, aggregates, moderation, quota and replay
+PASS workshop search: approved scope, literal text, size filters, privacy and pagination
+PASS Workshop SQL: role separation, moderation, immutable downloads, deduplication and quotas
+PASS private invitation races: duplicate join and join versus cancellation
+PASS online postgres race: distinct orders and exact duplicate receipt
+PASS player directory race: one owner per handle and replay
+PASS public room races: competing joins, join versus cancel and atomic quick pairing
+PASS ranked queue races: exact parallel pairing, cancellation and timeout versus turn
+PASS surrender races: simultaneous resignation and in-flight tactical commit
+PASS Workshop feedback race: exact vote replay, aggregate integrity, private report deduplication and revocation
+PASS Workshop native admission: sizes, roles, terrain and layered occupancy
+PASS persistent Godot pool: reference parity, fresh authority, fault recovery and parallel isolation
+PASS Workshop client HTTP: large upload, scoped history, verified download and offline play state
+PASS Workshop client fixture: six HTTP requests and verified offline download lifecycle
+PASS joint online integration: Godot, PostgreSQL, privacy, replay and concurrent CAS
+PASS joint online integration: Godot, PostgreSQL, privacy, replay and concurrent CAS
+PASS Workshop joint: real Godot admission, PostgreSQL moderation, pagination and concurrent withdrawal
+PASS Workshop signed HTTP: large upload, private owner list, approval, download and withdrawal
+PASS Android online HTTP fixture: two processes, eight requests, one committed order and exact replay
+PASS Online tactical screen: scoped fog, exact retry, confirmed move, attack and end turn
+PASS tactical fixture: eleven HTTP exchanges, three unique orders and one exact retry
+PASS Online lobby: actual login, profile, invitation retry, join, scoped match view and logout
+PASS lobby fixture: eleven HTTP exchanges and exact invitation retry
+PASS online independent processes: authenticated clients and durable restart
+PASS Supabase session adapter: verified identity, rotating renewal, logout, mismatch and redirect rejection
+PASS auth fixture: seven real Godot HTTP requests; no redirect follow or credential persistence
+PASS trusted Godot worker: authority, snapshot transition, stale and turn
+PASS signed surrender: off-turn result, exact replay and terminal native projection
+PASS signed history: private terminal result and cursor authorization
+PASS signed public rooms: private quick pairing, exact join replay, scoped inbox and real turn
+PASS signed ranked queue: opt-in, exact pairing, real turn, timeout and private history
+PASS signed workshop search: approved metadata, size and revocation scope
+PASS composed server: verified DB role, signed invitations, persistent battle, Workshop feedback and shutdown
+PASS signed surrender: off-turn result, exact replay and terminal native projection
+PASS signed history: private terminal result and cursor authorization
+PASS signed public rooms: private quick pairing, exact join replay, scoped inbox and real turn
+PASS signed ranked queue: opt-in, exact pairing, real turn, timeout and private history
+PASS signed workshop search: approved metadata, size and revocation scope
+PASS composed server: verified DB role, signed invitations, persistent battle, Workshop feedback and shutdown
+PASS isolated PostgreSQL and Godot lab
+
+android-client.log SHA-256 c81258ead55f106e9f021550a7cd33c27c87289ad6503f2b6431f1eb65cef81c
+PASS Android online client: routes, privacy, pagination, revision, retry and session isolation
+
+loopback.log SHA-256 55207d192b8ba59e503156b0cea4f00cbfa3dbfd00665dae8f6e76ddba7d5ab2
+PASS online fog TCP: scoped building sight, hidden contact, partial movement, replay and no second move
+PASS online loopback: two seats, split frames, replay, reconnect and editor
+
+tactical-orders.log SHA-256 dec3ab548bc95dd88cab38df46fc6781da0b26f508c70cafdce178b502d91573
+PASS Online tactical screen: scoped fog, exact retry, confirmed move, attack and end turn
+PASS tactical fixture: eleven HTTP exchanges, three unique orders and one exact retry
+
+absave.log SHA-256 6cf35b82d2dac8d44c2a0a890a15d78e1f67d17e0c32bfc8a17b693a9f96680d
+PASS isolated QA profile probe
+PASS strict UTF-8 save integrity: seven damaged byte sequences, primary/backup recovery, four valid Unicode IDs and legacy BOM
+PASS isolated QA profile probe
+PASS unreadable display profile: exact previous bytes preserved
+PASS atomic display preferences: blocked staging, stale staging, aliases, directory target, nested slot and legacy
+PASS isolated QA profile probe
+PASS save recovery interruption: seven filesystem scenarios, independent manual save preserved
+PASS staged save identity: 12 filesystem checks, wrong valid snapshots rejected before rotation
+PASS save recovery matrix: 40 primary/backup/staging combinations, read-only recovery
+PASS missing roster: refused empty army, recovered prior save and preserved terminal casualties
+PASS save byte integrity: exact UTF-8 staging, NUL damage recovers backup, legacy BOM readable
+PASS unreadable checkpoints: four refused writes, exact files preserved and retries succeed
+PASS save store: roundtrip, rejected invalid state/path, malformed and missing file
+PASS isolated QA profile probe
+PASS G11 monotonic samples: warmup, mean, P95/P99, stall, bounds, reset and interruption
+
+abrelease3.log SHA-256 e44aaae42832612216444874dbad2c08e58ceb4e4e4b7dc31eed81e471eb9750
+Ran 115 tests in 81.656s
+OK
+PASS Android routes: Main + 50 chapters, 3 compiled script pairs, literal script dependencies
+PASS Android playable APK boundary: 118 resources; Main scene; 9 baked HQ sprites; no studio/QA source
+PASS Android M04/M08 compiled module boundary: 8 GDSC/remap pairs
+PASS Android playable APK boundary: 28 resources; Main scene; 9 baked HQ sprites; no studio/QA source
+PASS Android studio boundary: 12 entries; 9 baked HQ sprites; no studio/QA source
+PASS Android playable APK boundary: 12 resources; Main scene; 9 baked HQ sprites; no studio/QA source

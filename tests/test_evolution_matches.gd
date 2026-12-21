@@ -12,6 +12,8 @@ func _initialize()->void:
     var sweep:bool="--sweep" in OS.get_cmdline_user_args()
     var follow:bool=elimination and "--follow-through" in OS.get_cmdline_user_args()
     var pending_at_50:=0
+    var invert_fog:bool="--invert-fog" in OS.get_cmdline_user_args()
+    var telemetry:bool="--telemetry" in OS.get_cmdline_user_args()
     var runs:int=32 if sweep else 4
     var wins_first:=0
     var finished:=0
@@ -20,11 +22,14 @@ func _initialize()->void:
     for trial in range(runs):
         var pair:=trial%4
         var map:int=(pair+(trial >> 3))%4
+        var fog:bool=(map%2==1)!=invert_fog
         var reverse:int=(trial >> 2)%2
         for opener in [0,1]:
-            var state:Dictionary=Session.start(Roles.modern_armies(true),Scenarios.terrain(map),opener,map%2==1,not elimination,true,true,true,"clear",false,not baseline)
+            var state:Dictionary=Session.start(Roles.modern_armies(true),Scenarios.terrain(map),opener,fog,not elimination,true,true,true,"clear",false,not baseline)
             state.visual_factions={"0":keys[pair*2+reverse],"1":keys[pair*2+1-reverse]}
             var actions:=0
+            var tech:=[-1,-1]
+            var early:Dictionary={}
             for phase in range(100 if follow else (50 if elimination else 80)):
                 var limit:int=state.units.size()*2+state.economy.sites.size()+5
                 for step in range(limit):
@@ -33,6 +38,8 @@ func _initialize()->void:
                         break
                     assert(step<limit-1)
                     counts[order.action]=counts.get(order.action,0)+1
+                    if order.action=="upgrade" and tech[state.faction]<0:
+                        tech[state.faction]=phase+1
                     state=order.state
                     actions+=1
                     if state.winner!=-1:
@@ -44,11 +51,17 @@ func _initialize()->void:
                 var decoded:Dictionary=Codec.decode(Codec.encode(state))
                 assert(decoded==state)
                 state=decoded
+                if telemetry and phase==1 and state.has("control"):
+                    early={"scores":state.control.scores.duplicate(),
+                        "income":[Session.Economy.income_for(state.economy,0),Session.Economy.income_for(state.economy,1)]}
                 if elimination and phase==49 and state.winner==-1:
                     pending_at_50+=1
                     print("PENDING50 map=",map," first=",opener," credits=",state.economy.credits," orders=",actions)
                 if state.winner!=-1:
                     break
+            if telemetry:
+                print("METRICS ",JSON.stringify({"trial":trial,"map":map,"fog":fog,"first":opener,
+                    "winner":state.winner,"first_upgrade":tech,"round_one":early,"phases":state.economy.turn}))
             print("MATCH ",trial," map=",map," first=",opener," winner=",state.winner," turns=",state.economy.turn," orders=",actions," total=",counts)
             if state.winner!=-1:
                 finished+=1

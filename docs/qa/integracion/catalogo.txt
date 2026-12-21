@@ -1,0 +1,3 @@
+Checked 3968 comparisons. Minimum changed pixels, roles, palette: 289 scout assault 4
+Pairs with <= 1% of tile pixels differing by >8/255 in every faction
+Exact matches by faction (0-7)

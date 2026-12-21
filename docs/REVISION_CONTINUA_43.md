@@ -1,5 +1,7 @@
 # TARVOKA · Continuación de QA 4.3
 
+[Revisión posterior y punto de reanudación](CIERRE_INTEGRACION_43.md) · [Registro vigente](REVISION_TARVOKA_43.tsv)
+
 Rama `integration/qa-playable-43-b24c4c4`, desde `9e48d96`. Código jugable y APK de `905b104acc85953d8c4d5fd8266eaa74578571ae`. Los cambios posteriores de este bloque son pruebas, herramientas y registro. Principal observada en `b24c4c4`. Sin publicación, fusión en principal, gastos ni firma comercial.
 
 [Registro anterior](REVISION_INTEGRAL_43.md) · [210 elementos](REVISION_TARVOKA_43.tsv) · [Pruebas y hashes de registro](REVISION_PRUEBAS_43.tsv). Filtrar «Continuación 43» para las 58 ejecuciones Godot de este bloque, ejecutadas por frente en Linux. No constituyen una repetición de todos los capítulos ni de la batería completa sobre el último APK.

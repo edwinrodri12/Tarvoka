@@ -1,0 +1,47 @@
+Godot 4.3	entorno	salida	errores	SHA-256 del registro	último resultado
+tests/test_ai_coastal_capture.gd	headless	0	0	105cc5d1d29b7909bb8259f3772dc8685ac9c159cb760a5a9ce8a351368df765	PASS coastal AI: both shores with and without fog, land approach, hold, save and transfer
+tests/test_ai_facility_progression.gd	headless	0	0	e9fd43b8b08c386f3e97df03019ee8f3ac320a3ae587b3bd1e7dd2b391e16412	PASS AI facility: 4 mirrored configurations, visible counters, depot and barracks upgrades and purchases, low funds, legacy and 2 hidden threats
+tests/test_ai_pending_captures.gd	headless	0	0	1de53c6e6517737cefbc1f5532c72c90ad2e391f6495948dbc8444341faf8f6f	PASS AI assignment: 20 mirrored/fog fixtures, pending city and relay claims, vehicle exception, immutable replay
+tests/test_ai_sight_snapshot.gd	headless	0	0	9e8504235fd240761e4dedb8aa9ccf115a4924ba36960ab72d0189607abbf4ca	PASS AI sight: 12 fresh decisions and post-move projections, both sides, no private stock or stale cells
+tests/test_all_facility_tiers.gd	GL	0	0	c6a8a06a59a32993c883921fe58a0318ccd69f2b4b172aaea0176530dd517838	PASS 42 visible and hidden models
+tests/test_army_production_landscape.gd	GL	0	0	68fa6c7b7af583843089f51f40445d4ba767e816cbd807f911676b07caf65105	PASS army and production: 2-column 35+ roster, real unit stats, legal purchase gating, actual costs and no combat mutations
+tests/test_barracks_progression.gd	headless	0	0	a7bf9230024e1796ed6cbbbf3683f6430091f6198ab89afdca9b1e2fc7226722	PASS barracks progression: 4 mirrored cases; armor purchase, barracks queue, engineer unlock and camp, assault III, save and legacy
+tests/test_battle_actions.gd	headless	0	0	8677e7756c2db4674073174b23405055fcf1e697310954a9c9d3a5490d1df96d	PASS: battle attack integration
+tests/test_battle_readability_android.gd	GL	0	0	263cad4c568322e230bd603be1b5e2de22010139abc31a93e8ca1db4b1f63800	PASS battle readability: visible enemy card, real HP loss, hidden intel, coast and airfield capture
+tests/test_battle_session.gd	headless	0	0	1d72832efe43c12e8836f8d590bea1c6ee029c8434e10a6bedbde169a6c1e123	PASS battle session: move, turn ownership, attack, victory, immutability, faction fallback
+tests/test_biome_default_combined.gd	GL	0	0	f046cecd4de8f2e73dcb07455a86fb6eb2d339339d991ba07bee14d0581993ce	PASS default biomes: 27 ordinary Android starts; cached water remains private to each match
+tests/test_capture_points.gd	headless	0	0	919f20c5635dd79156d5a345519ee63064e533835725acd039b6aff1a515fb74	PASS capture points: 52 checks (two turns, damage, leave, death, replacement, saves, fog, AI)
+tests/test_capture_privacy.gd	headless	0	0	84030ca628fdc06a6c9be53d6b5be156674bcdc20408d412775e9112783e1eaa	PASS capture privacy: both shores, hidden identity, sight recovery, immediate blockade and departure
+tests/test_catalog_equipment.gd	GL	0	0	1943cc48e6aa7ab46ce0a88826fc018a5c808fc279cdb7998a7286caedda22fc	PASS 5 distinct equipment sets in Arsenal and both battle profiles
+tests/test_commander_powers.gd	headless	0	0	832f644731b2ae6bfb2426963b4c8ac5fa7c85c640bb8579c3807ff1aa1c3a83	PASS commander powers: 8 factions × 2 sides, cooldown, fog, counterfire, caps and no-op rejection
+tests/test_conquest_opening_skirmish.gd	GL	0	0	ec3dd6148d422f821d9c3931421e42d955f1e62bea48a5242cf559b86838b7a5	PASS conquest skirmish: real selector, autosave, four maps, captures, income, production and legacy
+tests/test_direct_site_actions.gd	GL	0	0	e9e5f2b009b1f833dc3862561060ae61e1fc5a0ebbdb872a9b0b16479069f943	PASS direct site interactions: benefits, legal capturers, fog privacy, Android controls, no implicit moves/purchases
+tests/test_domain_mobility_matrix.gd	headless	0	0	40e5b55cbbfd8d7c1c5e926f8e155aa4a809f44b15ae35e0b0bb75bfd0ec11e9	PASS domain matrix: 480 role/weather/terrain cases, 329 free layers, 480 occupied layers, 2D, 3D, saves, authority and fuel
+tests/test_dossier_comparison.gd	GL	0	0	5491e2856780fc9e5552389880d70d85233f7f699e8f5efdaac30388b29266ca	PASS unit dossiers and production comparison: visual stats, city fog privacy, real cost/availability and zero state changes
+tests/test_enemy_card_status_overlay.gd	GL	0	0	4465de69d9ce38af32a0f21641b04c2fffcfe63f34aded2923e51377b123445f	PASS enemy card and status overlay: 10 health bars, enemy reach card (full/basic), capture badge, map-only view, no mutation
+tests/test_evolution_balance.gd	headless	0	0	8d29b1c838c5060e936d1d8bed6852970818f9e5020a083c4ec8feea1eeef7c0	PASS balanced Evolution opening, legacy income, coastal XP, visible naval and air counters
+tests/test_evolution_ui.gd	GL	0	0	8265be69e36ea938d896691dacff851280741615644f46238b740192d2bd5871	PASS evolution UI: opt-in, both powers preview, cancel, stale/double tap, two widths, activation, power music and return, autosave, legacy
+tests/test_facility_progression.gd	headless	0	0	74f8e19db810cffe8491021780c0463628a6322e0c0cf952f3abff732bbaf303	PASS facility progression: mirrored levels I–III, exact costs, queue, capture/recapture, codec, invalid saves and legacy
+tests/test_fog_mobility_f1_f2.gd	headless	0	0	642728a1d0137e38bdd97fbd2421ec1b671bf76ccc1198b3edd0eac6d6e75a99	PASS fog mobility F1/F2: 1267 checks
+tests/test_fog_self_play.gd	headless	0	0	8a48dd337cc3bbd187b9ed791b788e8225305096409b5ca3b9aace2134425b89	PASS fog self-play: 12 complete battles without illegal hidden attacks, unseen movement or stalemates
+tests/test_g11_perf_lab_capture.gd	GL	0	0	3e9355f362903185f7e5ab833524faaccab1bd51b07034c4d0c0016b2c6008d4	PASS G11 GL capture: completed LOD, raw samples, pause/focus invalidation and preserved report
+tests/test_geographic_biomes_integration.gd	GL	0	0	7c838d04fa30244aee845a08273e88625ac3f65bab155b3733e99545fd9575bc	PASS geographic biomes: 81 deterministic maps, connected mirror anchors, TV1 legacy, real preview/start and save parity
+tests/test_live_unit_transfer.gd	GL	0	0	7d948e0324d7799821025ce1999d1157ad28c52dc4fe36b2114a882e3db78202	PASS live transfer: nine roles, contact, shadows, equipment, engineer, movement, damage, animation, fog and hot-seat
+tests/test_move_actions.gd	headless	0	0	3941d2627dc55aa62e0617812f5ed09d0c91e46e7459f0fc21bedc3b02d1e5b4	PASS: movement action integration, transit, layered occupancy and fuel
+tests/test_p010_move_snapshots.gd	headless	0	0	9e59fdfc4bf1383f3400efe6b1cea4c7a876c1246d7234be22ebe89918baee4e	PASS movement snapshot parity: 11520 exact comparisons, 2228 legal, 9292 detached denials
+tests/test_p010_objective_route_cache.gd	headless	0	0	258861d26ba630c5b259512bbcdc895f7982be1e8234f816a6576d39f7c39668	PASS objective route parity: 288 comparisons, 90 urban and 90 relay legal moves
+tests/test_r1_graphics_options.gd	GL	0	0	61f13d529ece6535447d425b52d3b00164ec304ea99035a9d22d965dfffa4ff2	PASS R1 graphics options: 47 checks
+tests/test_r2_move_heading_real_orders.gd	GL por muestreo	0	0	41dbc52fa75f7f333f19ac28d77daa410204ba90fb811e56c0a5b96e39fee1aa	PASS move heading real orders: 32 roles travel, face their route and land on the destination
+tests/test_session_order_snapshots.gd	headless	0	0	c8534ea884001555d3b9c8d80668388a70fe7ad43638510c667005d940fd5692	PASS order snapshots: 16 independent moves, denials, attacks and purchases, mirrored fog, save parity
+tests/test_skirmish_generate_flow.gd	GL	0	0	c0ae34d077ca95185e4bba87f28f6564e78dd503ffe3f089ebe6b253127ea974	PASS skirmish generator: six live taps, 24 TV1 catalogue selections, cancellation, 40x30 launch and exact autosave restore
+tests/test_tile_context_battle.gd	GL	0	0	6a68f81de7b92f3cac06f2a2637fdc3fd19c5f318067a6e4d4c4165b99422f09	PASS terrain/site UI: true domain costs, city-only cover, fog-safe ownership, hotseat actions and responsive cards
+tests/test_touch_swipe_scroll.gd	GL	0	0	e9139e46afefc21eada4a6f882cde2368b139504d1837bda646d996d0c7b3ce9	PASS touch swipe scroll: swipe on a card button scrolled 220 px without pressing it; tap still presses
+tests/test_u1_comparison_retention.gd	GL	0	0	c241f62414a1d09d8c024a847204c45efe1dac5f176feeeed7ce49c3649b863d	PASS U1 A/B comparison retention: 36 checks
+tests/test_u1_hud_compact_card.gd	headless	0	0	9a2bd9b753cb0cab2ed3a1b78e5ecd098daec648e9ec8dcf8e2219f2cca47084	PASS U1 HUD compact card: 621 checks
+tests/test_u1_second_view.gd	headless	0	0	f75bce71e4dd8de8f548d55c73555482945fec3e43a3e3aeb4e5bc6ea83d47f2	PASS U1 second view: 6826 checks
+tests/test_u1_tactical_profile.gd	headless	0	0	6f4f378b7b602995de3f457a1e3034f1c4c1b24033c76ab96e5e5402da31419d	PASS U1 tactical profile: 5029 checks
+tests/test_u2_back_focus.gd	headless	0	0	71a65122e247b821e32b58e4959293410926ba2f2ae28540c20011330a3547ba	PASS U2 Back focus: 15 checks
+tests/test_u2_confirmation_dialogs.gd	headless	0	0	d2b83f2545f6a6b60b79d035e43edbc736782cf76c8ff22eda42df59f186cb6c	PASS U2 confirmation dialogs: 125 checks
+tests/test_unit_evolution.gd	headless	0	0	f1d9e106759538b0177ed49c1534b5800752faeef1899d145cd620d82348979d	PASS refits: 32 roles, 64 tier III choices, AI, saves, forged stats, attack I–III, elite, counterfire, capture and supply
+tests/test_urban_economy_ui.gd	GL	0	0	ff817260179f3dfacc2c7e6fa2f433ad12b609d6b78cd5e7dceb8ffee382cd0f	PASS urban economy UI: opt-in, factory selection, purchase, price, restore, income and classic isolation
+tests/test_visibility.gd	headless	0	0	b50b461e85b2e627c358feeea3dd8399c1221c26c5db64e4ff527e50d2d7d2bc	PASS fog filtered observation copy: 144 exact ordered projections, 36 malformed collection denials, deep isolation and 48 paired samples

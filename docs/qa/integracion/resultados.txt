@@ -1,0 +1,6 @@
+PENDING50 map=1 first=0 credits=[9916, 1242] orders=260
+PENDING50 map=3 first=0 credits=[1991, 4752] orders=319
+RESULT baseline=false elimination=true finished=8/8 starter=4 responder=4 actions={ "move": 796, "produce": 319, "attack": 560, "upgrade": 124, "power": 83, "refit": 143, "resupply": 47 }
+PENDING at 50 phases: 2
+RESULT baseline=false elimination=false finished=64/64 starter=34 responder=30 actions={ "move": 1032, "attack": 646, "upgrade": 198, "produce": 250, "power": 64, "refit": 2, "resupply": 2 }
+RESULT baseline=true elimination=false finished=64/64 starter=16 responder=48 actions={ "move": 1696, "produce": 736, "attack": 1328, "resupply": 16 }

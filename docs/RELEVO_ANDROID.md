@@ -4,6 +4,10 @@
 
 [Prompt para copiar en Claude Code](PROMPT_CLAUDE.md)
 
+## Integración posterior
+
+[Estado consolidado de la rama jugable](CIERRE_INTEGRACION_43.md). Incluye la captura por puntos, las reglas de Evolución, el avance del muelle, el catálogo, la IA y las pruebas de reconstrucción del mapa. Los APK citados abajo son anteriores.
+
 ## Punto de partida
 
 La APK pública de QA se construyó desde `fa9af2d`. La rama de integración llegó a `f29bddb` con los validadores, el visor y documentación. Al revisar, main seguía en `b24c4c4`. Comprobar de nuevo antes de trabajar. El informe de Edwin corresponde a esta ronda, sin confirmación del hash instalado, teléfono, perfil gráfico ni FPS exactos. No descartar sus observaciones por resultados en escritorio.

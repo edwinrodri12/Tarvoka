@@ -226,9 +226,20 @@ Batalla	Niveles y especialización local	Probado correctamente	tests/test_unit_e
 Batalla	Instalaciones I–III	Probado correctamente	tests/test_all_facility_tiers.gd	7 tipos, 2 bandos, ingresos, captura y 42 comprobaciones OpenGL
 Batalla	Poderes por comandante	Probado correctamente	tests/test_commander_powers.gd	8 facciones, ambos lados, recarga y límites de visibilidad. Sin campaña ni red
 Interfaz	Evolución en Mando	Probado correctamente	tests/test_evolution_ui.gd + tests/test_commander_flash.gd	960×540 y 1280×720, audio Solar, doble toque, autosave, 8 tarjetas. Falta Android
-IA	Iniciativa en territorio	Revisado con defectos	tests/test_evolution_matches.gd -- --sweep	64/64 con Evolución y 64/64 controles terminados. La ventaja de iniciativa cambia con el mapa
-IA	Eliminación con evolución	Revisado con defectos	tests/test_evolution_matches.gd -- --elimination	5/8 terminadas en 50 turnos individuales. Investigar casos 0 ambos y 2 con iniciador 0
-Batalla	Movilidad y edificios bajo niebla	Revisado con defectos	tools/qa/probe_fog_orders.gd	2 casos en esta rama. Ensayo aparte de e2d5fed aprobado en la sonda. Ver docs/EVOLUCION_43.md
-Interfaz	Catálogo de compra por facción	Revisado con defectos	tools/qa/probe_catalog_duplicates.py	5 parejas con coincidencias exactas. Baluarte y tanque en 8 bandos
-Historia	Dependencias de las 50 escenas	Probado correctamente	tools/qa/audit_playable_graph.py	Alcance estático. Completar recorrido jugable continuo en consolidación
+IA	Iniciativa en territorio	Revisado con defectos	docs/qa/integracion/partidas.tsv	Evolución 34/30 frente a control 16/48. El mapa todavía determina la ventaja de iniciativa en tres escenarios.
+IA	Eliminación con evolución	Probado correctamente	tests/test_evolution_matches.gd -- --elimination --follow-through	8/8 victorias, 4 por lado de iniciativa. Seis a las 50 fases, otras dos a las 58 y 63 sin alterar reglas.
+Batalla	Movilidad y edificios bajo niebla	Probado correctamente	tests/test_fog_mobility_f1_f2.gd	1267 comprobaciones. Proyección pública, visión de propiedad y resolución de rutas con contacto oculto.
+Interfaz	Catálogo de compra por facción	Probado correctamente	tools/qa/probe_catalog_duplicates.py --require-distinct	3968 comparaciones. Mínimo de 289 píxeles distintos por pareja. Ver ATLAS_INTEGRACION_43.md.
+Historia	Dependencias de las 50 escenas	Probado correctamente	docs/qa/integracion/recursos.json	60 escenas en el árbol. Sin referencias literales ausentes en el grafo verificado.
 Android	Evolución ARM64 05b8059	Pendiente de validación	docs/qa/evolucion/android.json	Firmas v1–v3, ZIP y ELF de 16 KiB y contenido comprobados. Sin instalación física
+Historia	Continuidad C01–50 y reinicio	Probado correctamente	docs/CAMPANA_INTEGRACION_43.md	50 archivos idénticos al reiniciar, tres finales ensayados. C01–29 por órdenes y apertura de escenas. C30–50 en escenas.
+IA	Desbloqueos, reservas y contramedidas	Probado correctamente	tests/test_ai_facility_progression.gd	Inversión, SAM, ingeniero, respuesta aérea de emergencia, coste de Rompedor y amenazas ocultas.
+Batalla	Captura por puntos y muelles	Probado correctamente	tests/test_capture_points.gd + test_capture_privacy.gd	20 puntos. Bloqueo naval, retirada y ocultación de identidad en la costa. EXP al transferir.
+Batalla	Instantáneas tras órdenes	Probado correctamente	tests/test_session_order_snapshots.gd	16 casos de compra, movimiento, ataque y rechazo con guardado e independencia del original.
+Interfaz	Compra, ficha y confirmaciones	Probado correctamente	docs/qa/integracion/pruebas.tsv	Controles, costes, lectura de enemigos, retención opcional del comparador y confirmaciones. Linux, Godot 4.3.
+Gráficos	Reutilización de unidades	Probado correctamente	tests/test_live_unit_transfer.gd	10 modelos de 9 clases. Se comprueban sombras, equipos, descarte por niebla, daño, animación y cambio de jugador.
+Gráficos	Cadencia en dispositivo	Pendiente de validación	docs/CIERRE_INTEGRACION_43.md	Medir selección y movimiento en S23 Ultra con contadores G11, incluyendo perfil de ahorro.
+Multijugador	Laboratorio PostgreSQL 17 y Godot	Probado correctamente	docs/qa/integracion/laboratorio.txt	Cliente, TCP, 11 intercambios tácticos, partidas persistentes, reintentos y Workshop. Sin servicio público.
+Android	Integridad de guardados y preferencias	Probado correctamente	docs/qa/integracion/laboratorio.txt	Pruebas de host sobre UTF-8, copia de seguridad, recuperación y reemplazo atómico.
+IA	Relés con y sin niebla	Revisado con defectos	docs/qa/integracion/niebla.tsv	128 victorias. Mismos ingresos iniciales. Los mapas 0 y 2 terminan antes de la primera carga del poder en el ensayo automático.
+Gráficos	Orientación y recorrido	Probado correctamente	docs/qa/integracion/recorrido.txt	32 órdenes reales en L, 1253 muestras, render GL por muestreo. Pendiente medir el dispositivo físico.
