@@ -8,6 +8,7 @@ extends SceneTree
 #   it without rebuilding (sun shadow, MSAA, native framebuffer, particles).
 # - Switching shadows off really removes the extra light pass (OpenGL).
 # - Battle state never changes.
+const Storage = preload("res://tests/helpers/ExternalQaProfile.gd")
 const Prefs = preload("res://scripts/ui/GraphicsPreferences.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
 const Biomes = preload("res://scripts/ui/WinterBattleBiome.gd")
@@ -37,14 +38,14 @@ func _sun(view: Control) -> DirectionalLight3D:
 	return lights[0] if not lights.is_empty() else null
 
 func _run() -> void:
-	# Isolated user directory: never touch a player's preferences.
-	ProjectSettings.set_setting("application/config/use_custom_user_dir", true)
-	ProjectSettings.set_setting("application/config/custom_user_dir_name",
-		"tarvoka-test-graphics-%s-%s" % [OS.get_process_id(), Time.get_ticks_usec()])
-	var data_dir := OS.get_user_data_dir()
-	DirAccess.make_dir_recursive_absolute(data_dir)
-	Prefs.reload()
+	# Select user:// before renderer startup. Moving it while GLES3 is
+	# compiling shaders leaves its cache pointing at a missing directory.
 	var path := "user://tarvoka_graphics_preferences_test.cfg"
+	if not Storage.begin([Prefs.FILE_PATH,path,"user://tarvoka_autosave_v1.json"]):
+		push_error("Run with tools/run_isolated_godot_qa.py --renderer gl_compatibility")
+		quit(2)
+		return
+	Prefs.reload()
 	check(Prefs.load_config(path) == Prefs.defaults(), "missing file gives defaults")
 	for key in Prefs.FIELDS:
 		check(Prefs.defaults()[key] == true, "default keeps previous behaviour: " + key)
@@ -142,10 +143,10 @@ func _run() -> void:
 	main.battle_3d_view.close_view(false)
 	main.free()
 	await process_frame
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(Prefs.FILE_PATH))
-	for suffix in ["", ".bak", ".tmp"]:
-		DirAccess.remove_absolute(ProjectSettings.globalize_path("user://tarvoka_autosave_v1.json" + suffix))
-	Prefs.reload()
+	if not Storage.finish():
+		push_error("Graphics QA profile changed at runtime")
+		quit(2)
+		return
 	if failures == 0:
 		print("PASS R1 graphics options: %d checks" % checks)
 		quit(0)
