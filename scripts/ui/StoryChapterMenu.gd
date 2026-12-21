@@ -70,6 +70,7 @@ const CHAPTER_HINTS = [
 # A finished act cannot lose awards on replay. Incomplete acts must
 # reflect new archives even while the selector remains open.
 var _finished_acts := {}
+var _resume_on_show := true
 var active_act := 0
 var selected_chapter := 1
 var _map: Control
@@ -332,9 +333,32 @@ func _select_act(id: int) -> void:
     _select_chapter(active_act*10+1)
 
 func focus_chapter(chapter: int) -> void:
+    _resume_on_show = false
     _select_chapter(chapter)
 
-func _select_chapter(chapter: int) -> void:
+# Filenames only bound the search. A damaged or stray save must never
+# grant access. Validate each candidate act using the same gates as the map.
+func _resume_campaign() -> void:
+    var upper := 1
+    for filename in DirAccess.get_files_at("user://"):
+        var name_only := filename.trim_suffix(".bak")
+        if not name_only.begins_with("tarvoka_campaign_c"):
+            continue
+        var number := name_only.trim_prefix("tarvoka_campaign_c").left(2).to_int()
+        if number < 1 or number > 50:
+            continue
+        if name_only in ["tarvoka_campaign_c%02d_completed_v1.json" % number,"tarvoka_campaign_c%02d_v1.json" % number]:
+            upper = maxi(upper,mini(50,number+1))
+    if upper == 1:
+        return
+    for act in range((upper-1)/10,-1,-1):
+        var statuses := Access.act_status(act)
+        for chapter in range(mini(upper,act*10+10),act*10,-1):
+            if statuses.get(chapter) in ["available","completed"]:
+                _select_chapter(chapter,statuses)
+                return
+
+func _select_chapter(chapter: int, validated: Dictionary = {}) -> void:
     _dossier.scroll_vertical = 0
     selected_chapter = clampi(chapter,1,50)
     active_act = (selected_chapter-1)/10
@@ -342,8 +366,8 @@ func _select_chapter(chapter: int) -> void:
         Chrome.emphasize(_act_buttons[index],
             "primary" if active_act == index else "secondary")
     var statuses: Dictionary = _finished_acts.get(active_act,{})
-    if statuses.is_empty():
-        statuses = Access.act_status(active_act)
+    if statuses.is_empty() or not validated.is_empty():
+        statuses = Access.act_status(active_act) if validated.is_empty() else validated
         var finished := true
         for number in range(active_act*10+1,active_act*10+11):
             if statuses[number] != "completed":
@@ -529,6 +553,9 @@ func _close_prologue() -> void:
     prologue_visibility_changed.emit()
 
 func _prologue_parent_visibility() -> void:
+    if is_visible_in_tree() and _resume_on_show:
+        _resume_on_show = false
+        _resume_campaign()
     if not is_visible_in_tree() and is_instance_valid(_prologue) and _prologue.visible:
         _prologue.close()
 

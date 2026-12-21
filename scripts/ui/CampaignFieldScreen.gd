@@ -19,6 +19,7 @@ var pending := Vector2i(-1,-1)
 var pending_order := ""
 var board: Control
 var zoom_button: Button
+var side: PanelContainer
 var briefing_scroll: ScrollContainer
 var instructions: VBoxContainer
 var return_button: Button
@@ -73,8 +74,12 @@ func _ready() -> void:
     columns.add_child(board)
     board.cell_pressed.connect(_cell_pressed)
     _button(header,"3D / 2D",board.toggle_native_view)
-    var side := PanelContainer.new()
-    side.custom_minimum_size.x = 320
+    # Give the title the remaining width instead of a quarter of the header.
+    for control in header.get_children():
+        if control is Button:
+            control.size_flags_horizontal = Control.SIZE_SHRINK_END
+    side = PanelContainer.new()
+    resized.connect(_fit_debrief)
     columns.add_child(side)
     var panel := VBoxContainer.new()
     side.add_child(panel)
@@ -93,6 +98,7 @@ func _ready() -> void:
     _label(instructions,briefing["objective"],16)
     _label(instructions,briefing["optional"],14)
     notice = _label(panel,"",14)
+    notice.hide()
     notice.add_theme_color_override("font_color",Chrome.GOLD)
     begin = _button(panel,"INICIAR MISIÓN",_begin)
     choices = HBoxContainer.new()
@@ -117,8 +123,14 @@ func _ready() -> void:
     if not report["state"].is_empty():
         begin.text = "REANUDAR MISIÓN" if report["state"]["status"] == "active" else "REVISAR MISIÓN"
     if report["recovered"]:
-        notice.text = "Hay una copia anterior recuperable."
+        _set_notice("Hay una copia anterior recuperable.")
     _refresh()
+
+# A blank wrapped Label still reserves lines. Release that space for the
+# mission report, while preserving failures raised outside a refresh.
+func _set_notice(message: String) -> void:
+    notice.text = message
+    notice.visible = not message.is_empty()
 
 func _label(parent: Node, value: String, font_size: int) -> Label:
     var label := Label.new()
@@ -151,7 +163,7 @@ func _begin() -> void:
         _restart()
     else:
         mission = report["state"]
-        notice.text = "Reanudada desde la copia anterior." if report["recovered"] else ""
+        _set_notice("Reanudada desde la copia anterior." if report["recovered"] else "")
         _preserve_award()
         _refresh()
 
@@ -163,17 +175,17 @@ func _restart() -> void:
         return
     var fresh: Dictionary = briefing["setup"].call() if briefing.has("setup") else mission_rules.start()
     if not store.save(fresh,checkpoint_path):
-        notice.text = "No se pudo guardar el inicio. Inténtalo de nuevo."
+        _set_notice("No se pudo guardar el inicio. Inténtalo de nuevo.")
         return
     mission = fresh
     selected = ""
-    notice.text = ""
+    _set_notice("")
     _clear()
 
 func _preserve_award() -> bool:
     if not _campaign_resolved() or _archive():
         return true
-    notice.text = "Resultado guardado. El archivo de campaña requiere otro intento."
+    _set_notice("Resultado guardado. El archivo de campaña requiere otro intento.")
     return false
 
 func _cell_pressed(cell: Vector2i) -> void:
@@ -212,10 +224,10 @@ func _apply(order: String) -> void:
     if not result["valid"]:
         return
     if not store.save(result["state"],checkpoint_path):
-        notice.text = "No se pudo guardar la orden. Puedes volver a intentarlo."
+        _set_notice("No se pudo guardar la orden. Puedes volver a intentarlo.")
         return
     mission = result["state"]
-    notice.text = ""
+    _set_notice("")
     _preserve_award()
     _clear()
 
@@ -224,7 +236,12 @@ func _clear() -> void:
     pending_order = ""
     _refresh()
 
+func _fit_debrief() -> void:
+    var finished: bool = not mission.is_empty() and mission.get("status") != "active"
+    side.custom_minimum_size.x = clampf(size.x * 0.50,320,540) if finished else 320
+
 func _refresh() -> void:
+    _fit_debrief()
     var active: bool = mission.get("status") == "active"
     var choosing: bool = active and mission_rules.choice_pending(mission)
     var finished := not active and not mission.is_empty()
@@ -238,6 +255,7 @@ func _refresh() -> void:
     confirm.visible = active and not pending_order.is_empty()
     confirm.text = "CONFIRMAR ATAQUE" if pending_order.begins_with("attack:") else "CONFIRMAR MOVIMIENTO"
     cancel.visible = confirm.visible
+    confirm.get_parent().visible = confirm.visible
     pass_turn.visible = active and not choosing
     pass_turn.disabled = confirm.visible
     restart.visible = not mission.is_empty()

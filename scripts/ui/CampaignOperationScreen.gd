@@ -93,7 +93,7 @@ func _continue_chapter() -> void:
     # A retry only repairs the archive. It never starts a different mission.
     if not _archived:
         if _preserve_award():
-            notice.text = ""
+            _set_notice("")
         _refresh_outcome()
         next_chapter.disabled = true
         _refresh_outcome.call_deferred()
@@ -113,12 +113,12 @@ func _open_next() -> void:
     # unlock a dossier, but the historical choices must also be durable.
     _archived = Catalog.completed(chapter,store.load(completion_path))
     if not _archived:
-        notice.text = "No se pudo verificar el resultado. Vuelve a archivarlo."
+        _set_notice("No se pudo verificar el resultado. Vuelve a archivarlo.")
     else:
         var target := Access.scenario_scene(chapter+1)
         if not target.is_empty() and get_tree().change_scene_to_file(target) == OK:
             return
-        notice.text = "No se pudo abrir el capítulo. Vuelve al mapa de campaña."
+        _set_notice("No se pudo abrir el capítulo. Vuelve al mapa de campaña.")
     _departing = false
     _refresh_outcome()
 
