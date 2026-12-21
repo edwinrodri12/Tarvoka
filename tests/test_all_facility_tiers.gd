@@ -105,7 +105,12 @@ func _verify(start: Dictionary, cell: Vector2i, kind: String, roles: Array) -> b
         for unit in other["units"]:
             if unit["faction"] != side and unit["role"] == "line":
                 unit["pos"] = cell
-        var claimed: Dictionary = Session.end_turn(other)["state"]
+        var partial: Dictionary = Session.end_turn(other)["state"]
+        var contested := Economy.site_at(partial.economy,cell)
+        assert(contested.owner==side and contested[Progress.TIER]=="III")
+        assert(contested.capture.left==10 and Economy.income_for(partial.economy,side)==550)
+        assert(Codec.decode(Codec.encode(partial))==partial)
+        var claimed: Dictionary = Session.end_turn(Session.end_turn(partial).state).state
         var site := Economy.site_at(claimed["economy"],cell)
         assert(site["owner"] == 1-side and not site.has("produced_turn") and not site.has(Progress.TIER))
         assert(Economy.income_for(claimed["economy"],1-side) == 500)
