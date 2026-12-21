@@ -6,6 +6,7 @@ const Rules = preload("res://scripts/core/Rules.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
+const Progression = preload("res://scripts/core/FacilityProgression.gd")
 const Turns = preload("res://scripts/core/Turns.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
 const Observation = preload("res://scripts/core/AIObservation.gd")
@@ -513,17 +514,41 @@ static func _produce_modern_reinforcements(state: Dictionary, knowledge: Diction
     if observed_armor:
         priorities["armor_plant"] = ["piercer","tank","ifv","bulwark","apc"]
         priorities["drone_center"] = ["fpv","loitering","uav_recon"]
-    for site in knowledge["economy"]["sites"]:
+    var economy: Dictionary = knowledge["economy"]
+    var progression := Progression.enabled(economy)
+    var combat_reserve := maxi(reserved,int(strategy.get("reserve",0)))
+    if progression:
+        # Keep a cheap ground counter recruitable from the start.
+        priorities["armor_plant"].erase("piercer")
+        if observed_armor and int(counts.get("piercer",0)) == 0:
+            priorities["factory"].push_front("piercer")
+        else:
+            priorities["factory"].append("piercer")
+    for site in economy["sites"]:
         if int(site.get("owner",-1)) != faction:
             continue
         var kind: String = str(site["kind"])
         if not priorities.has(kind):
             continue
+        var urgent_ground_counter := kind == Progression.BARRACKS and observed_armor and int(counts.get("piercer",0)) == 0
+        var has_capacity := progression and SupplyStrategy.produced_this_phase(state,faction) < SupplyStrategy.recruitment_limit(strategy)
+        if has_capacity and not urgent_ground_counter and int(strategy.get("ready_combat",0)) >= 2 and not bool(strategy.get("need_truck",false)):
+            var upgrade: Dictionary = _invest_in_facility(state,economy,site,counts,observed_air,combat_reserve)
+            if upgrade.get("valid",false):
+                return upgrade
+        var ranked: Array = priorities[kind].duplicate()
+        if progression and Progression.tier(site) >= 1:
+            if kind == Progression.DEPOT and observed_air and int(counts.get("sam",0)) == 0:
+                ranked.erase("sam")
+                ranked.push_front("sam")
+            if kind == Progression.BARRACKS and state.has("camp_rules") and int(counts.get("engineer",0)) == 0 and not bool(strategy.get("need_truck",false)):
+                ranked.erase("engineer")
+                ranked.push_front("engineer")
         var candidates: Array = []
-        for role in priorities[kind]:
+        for role in ranked:
             if int(counts.get(role,0)) < 1:
                 candidates.append(role)
-        for role in priorities[kind]:
+        for role in ranked:
             if not candidates.has(role):
                 candidates.append(role)
         for role in candidates:
@@ -540,6 +565,28 @@ static func _produce_modern_reinforcements(state: Dictionary, knowledge: Diction
                 order["reason"] = "modern_reinforce"
                 return order
     return none
+
+# Test-only progression: buy a useful unlock only with enough cash left
+# for its first recruit plus the normal supply reserve. Never infer threats
+# from authoritative (possibly hidden) enemy data.
+static func _invest_in_facility(state: Dictionary, economy: Dictionary, site: Dictionary, counts: Dictionary, observed_air: bool, reserve: int) -> Dictionary:
+    var faction: int = state["faction"]
+    var offer: Dictionary = Progression.next_upgrade(economy,site,faction)
+    if offer.is_empty() or offer["tier"] != "II":
+        return {}
+    var first_recruit := ""
+    if site["kind"] == Progression.DEPOT and observed_air and int(counts.get("sam",0)) + int(counts.get("mobile_aa",0)) == 0:
+        first_recruit = "sam"
+    elif site["kind"] == Progression.BARRACKS and state.has("camp_rules") and int(counts.get("engineer",0)) == 0:
+        first_recruit = "engineer"
+    if first_recruit.is_empty() or economy["credits"][faction] < offer["cost"] + Economy.cost(first_recruit) + reserve:
+        return {}
+    var order: Dictionary = Session.upgrade_facility(state,site["pos"])
+    if order.get("valid",false):
+        order["action"] = "upgrade_facility"
+        order["factory"] = site["pos"]
+        order["reason"] = first_recruit
+    return order
 
 # Use the same eligibility as UrbanEconomy and RelayControl. The index
 # includes living allies that already acted, unlike the mobile candidates.

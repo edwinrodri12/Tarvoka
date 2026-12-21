@@ -31,3 +31,8 @@ Referencia: [prototipo de compra y pruebas espejo](https://github.com/edwinrodri
 4. Hacer partidas con estrategias distintas usando las mecánicas ya activas. Medir brecha de iniciativa, ritmo de producción y coste de oportunidad de mejorar frente a reclutar. Solo entonces cerrar renta, tesorería y precios.
 
 Referencia de costes candidatos: [laboratorio de progresión previa](https://github.com/edwinrodri12/Tarvoka/blob/fcfb1e40ba7a317ff00b2ceae7c99b383c831554/scripts/experiments/BuildingProgressionV12.gd). La tabla actual no sustituye el diseño de especialistas ni certifica balance competitivo.
+
+### IA del piloto (21 de diciembre, Faro)
+La IA usa la misma orden pagada que el jugador. Ante blindados visibles, prioriza el Rompedor en el cuartel antes de invertir en su mejora. Con dos unidades listas y los fondos para cubrir la mejora, su primer recluta y la reserva logística, el depósito puede subir a II ante amenaza aérea visible; el cuartel puede subir a II cuando el escenario habilita campamentos y falta un ingeniero. Sin contacto visible no hay inversión antiaérea. Nivel III sigue disponible por orden manual del piloto, sin estrategia de IA todavía.
+
+Pruebas locales en Godot 4.3: `test_ai_facility_progression.gd` (ambos bandos, con/sin niebla, mejora y compra real, falta de saldo, amenaza oculta, modo normal); siete regresiones de IA, niebla, campamentos y progresión. No se habilita la opción en Conquista ni en el menú estándar. El próximo paso es ofrecer los niveles al jugador dentro de una partida optativa antes de simular una economía nueva.
