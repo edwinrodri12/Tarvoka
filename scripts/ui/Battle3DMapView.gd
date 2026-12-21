@@ -1646,6 +1646,8 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     if is_instance_valid(_climate) and is_instance_valid(_live_board) and preserve_sfx_owner:
         initial = _climate.weights()
         initial_motion=_climate.motion_state()
+    var transfer: Terrain.UnitTransfer = Terrain.UnitTransfer.new() if _opening_live else null
+    var reuse_live := transfer != null and preserve_sfx_owner and _viewing_side == viewer and _high_quality_live == high_quality
     _viewing_side = viewer if viewer in [0,1] else 0
     var public_selection: String = _friendly_selection(state,selected_id,_viewing_side)
     # Preserve the full live rectangle during a turn refresh. Avoid
@@ -1674,13 +1676,17 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     _cursor = null
     _ranges_node = null
     _engineer_index.detach_for_rebuild()
+    if reuse_live and is_instance_valid(_scene):
+        transfer.collect(_scene,_public_motion._active)
     _public_motion.reset()
     if is_instance_valid(_scene):
         _scene.free()
     _scene = null
     _high_quality_live = high_quality
     _apply_render_options()
-    var model: Node3D = Terrain.build(state,public_selection,_viewing_side,false,false,false,false,false,high_quality)
+    var model: Node3D = Terrain.build(state,public_selection,_viewing_side,false,false,false,false,false,high_quality,{},transfer)
+    if transfer != null:
+        transfer.discard_remaining()
     if model == null:
         _selected_cell = Vector2i(-1,-1)
         _dims = Vector2i.ZERO

@@ -19,6 +19,7 @@ const GuardEquipmentReview = preload("res://scripts/ui/InfantryGuardEquipmentRev
 const GuardFaceReview = preload("res://scripts/ui/InfantryGuardFaceFinish.gd")
 const RoadShore = preload("res://scripts/ui/TerrainStudioRoadShore3D.gd")
 const Models = preload("res://scripts/ui/UnitModels3D.gd")
+const UnitTransfer = preload("res://scripts/ui/BattleUnitTransfer3D.gd")
 const TemplateCache = preload("res://scripts/ui/UnitModelTemplateCache.gd")
 const Variants = preload("res://scripts/ui/TacticalVariants3D.gd")
 const A06Motion = preload("res://scripts/ui/A06BattleMotion.gd")
@@ -2431,7 +2432,7 @@ static func tactical_art_role(role: String) -> String:
 
 static func _make_units(parent: Node3D,state: Dictionary,
         cells: Dictionary, selected_id: String, viewer: int = 0,
-        share_guard_primitives: bool = true, guard_sculpt: bool = false, guard_grip: bool = false, guard_finish: bool = false, guard_equipment: bool = false, guard_face: bool = false, high_quality: bool = false) -> Dictionary:
+        share_guard_primitives: bool = true, guard_sculpt: bool = false, guard_grip: bool = false, guard_finish: bool = false, guard_equipment: bool = false, guard_face: bool = false, high_quality: bool = false, transfer: UnitTransfer = null) -> Dictionary:
     var visible_count := 0
     var detailed := 0
     var detail_limit: int = 256 if high_quality else MAX_DETAILED_UNITS
@@ -2821,7 +2822,8 @@ static func _make_units(parent: Node3D,state: Dictionary,
                         var array_result: Dictionary=GuardLod8Review.share_arrays(model,guard_arrays)
                         guard_array_selected+=int(array_result.get("selected",0))
             if model==null:
-                model = TemplateCache.build(role,default_art_faction,high_quality, tactical_quality_level(role) if high_quality else 6)
+                var level: int = tactical_quality_level(role) if high_quality else 6
+                model = transfer.obtain(unit,role,default_art_faction,high_quality,level) if transfer != null else TemplateCache.build(role,default_art_faction,high_quality,level)
             if model != null:
                 detailed += 1
                 # Only the basic Guard tactical factory: V1 default or explicit V2.
@@ -2861,7 +2863,8 @@ static func _make_units(parent: Node3D,state: Dictionary,
                             if high_quality:
                                 g13_lod13 += 1
                     _:
-                        model = TemplateCache.build(art_role,default_art_faction,use_finish,tactical_quality_level(art_role) if high_quality else (8 if alias_finish else 6))
+                        var level: int = tactical_quality_level(art_role) if high_quality else (8 if alias_finish else 6)
+                        model = transfer.obtain(unit,art_role,default_art_faction,use_finish,level) if transfer != null else TemplateCache.build(art_role,default_art_faction,use_finish,level)
                 if model != null:
                     if use_finish:
                         detailed += 1
@@ -2904,7 +2907,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
         if role=="usv" and model.has_meta("m08_art_revision"):
             altitude=0.0
         model.position = world_at(cell)+Vector3(0,model_surface_y(cells,cell)+altitude,0)
-        if Domains.layer(unit) == "air":
+        if Domains.layer(unit) == "air" and not model.has_node("SombraAereaEnCasilla"):
             _air_ground_shadow(model,altitude)
         if role=="loitering" and A03Art.has_model(model):
             model.set_meta("a03_rest_position",model.position)
@@ -2936,7 +2939,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
         visible_count += 1
     if not timed_role.is_empty():
         role_us[timed_role] = int(role_us.get(timed_role,0))+Time.get_ticks_usec()-timed_since
-    return {"role_build_us":role_us,"role_count":role_count,"visible":visible_count,"detailed":detailed,
+    return {"reused_models":transfer.reused if transfer != null else 0,"role_build_us":role_us,"role_count":role_count,"visible":visible_count,"detailed":detailed,
         "native_models":native_models,"family_compatibility_models":family_compatibility_models,
         "fallback_markers":fallback_markers,
         "apc_lod":apc_lod,"g11_lod":g11_lod,
@@ -3096,7 +3099,7 @@ static func ensure_landing_actions(scene: Node3D) -> LandingActions:
     scene.add_child(actions)
     return actions
 
-static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, guard_sculpt: bool = false, guard_grip: bool = false, guard_finish: bool = false, guard_equipment: bool = false, guard_face: bool = false, high_quality: bool = false, public_sight: Dictionary = {}) -> Node3D:
+static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, guard_sculpt: bool = false, guard_grip: bool = false, guard_finish: bool = false, guard_equipment: bool = false, guard_face: bool = false, high_quality: bool = false, public_sight: Dictionary = {}, transfer: UnitTransfer = null) -> Node3D:
     var biome: String = Biomes.from_state(state)
     var terrain: Array = state.get("terrain",[])
     if not Rules.valid_terrain(terrain):
@@ -3223,7 +3226,7 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
     counters["drone_center_lod_models"]=drone_count
     timings["sites_camps_lod"] = Time.get_ticks_usec()-phase_start
     phase_start = Time.get_ticks_usec()
-    counters["units"] = _make_units(scene,state,cells,selected_id,viewer,true,guard_sculpt,guard_grip,guard_finish,guard_equipment,guard_face,high_quality)
+    counters["units"] = _make_units(scene,state,cells,selected_id,viewer,true,guard_sculpt,guard_grip,guard_finish,guard_equipment,guard_face,high_quality,transfer)
     timings["units"] = Time.get_ticks_usec()-phase_start
     counters["build_timings_us"] = timings
     counters["high_quality"] = high_quality
