@@ -87,7 +87,9 @@ func _verify(side: int, fog: bool) -> void:
         if unit["faction"] == 1-side and unit["role"] == "line":
             unit["pos"] = depot
             break
-    var captured: Dictionary = _pass(enemy_turn)
+    var partial: Dictionary = _pass(enemy_turn)
+    assert(Economy.site_at(partial.economy,depot)[Progress.TIER]=="III")
+    var captured: Dictionary = _pass(_pass(partial))
     assert(Economy.site_at(captured["economy"],depot)["owner"] == 1-side)
     assert(not Economy.site_at(captured["economy"],depot).has(Progress.TIER))
     assert(Codec.decode(Codec.encode(captured)) == captured)
@@ -97,7 +99,7 @@ func _verify(side: int, fog: bool) -> void:
         elif unit["faction"] == side and unit["role"] == "line":
             unit["pos"] = depot
     var taken_back: Dictionary = _pass(captured)
-    var again: Dictionary = _pass(taken_back)
+    var again: Dictionary = _pass(_pass(_pass(taken_back)))
     assert(Economy.site_at(again["economy"],depot)["owner"] == side)
     assert(not Economy.can_purchase(again,depot,"mlrs"))
     assert(not Economy.site_at(again["economy"],depot).has(Progress.TIER))

@@ -76,6 +76,8 @@ jobs:
           run_headless test_u1_tactical_profile 'PASS U1 tactical profile:' 120s
           run_headless test_u2_back_focus 'PASS U2 Back focus:' 120s
           run_headless test_u2_confirmation_dialogs 'PASS U2 confirmation dialogs:' 90s
+          run_headless test_capture_points 'PASS capture points:' 120s
+          run_headless test_urban_economy 'PASS urban economy:' 300s
       - name: OpenGL rendering performance suites
         run: |
           set -euo pipefail
@@ -101,6 +103,7 @@ jobs:
           run_gl test_r1_terrain_chunk_cache 'PASS R1 terrain chunk cache:' 600s
           run_gl test_building_info_3d 'PASS BUILDING INFO 3D:' 300s
           run_gl test_r2_hull_heading_all_roles 'PASS hull heading all roles:' 300s
+          run_gl test_r2_move_heading_real_orders 'PASS move heading real orders:' 420s
           run_gl test_touch_swipe_scroll 'PASS touch swipe scroll:' 240s
           run_gl test_enemy_card_status_overlay 'PASS enemy card and status overlay:' 300s
           run_gl test_direct_site_actions 'PASS read-only site review:' 300s

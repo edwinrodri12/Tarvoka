@@ -263,7 +263,12 @@ static func pose(root: Node3D, kind: String, amount: float,
     if vehicle == null or mast == null or head == null or wheels == null or pulse == null:
         return false
     var t := clampf(amount,0.0,1.0)
-    vehicle.rotation.y = atan2(float(direction.x),-float(direction.y))
+    # Like the tank: the root carries the hull heading on the battle board
+    # (BattlePublicMotion3D turns it while moving), so a move keeps the
+    # chassis straight and other poses turn it only relative to the root.
+    # The nose points to -Z; the former +x sign turned it the wrong way.
+    vehicle.rotation.y = 0.0 if kind == "move" or direction == Vector2i.ZERO else wrapf(
+        atan2(-float(direction.x),-float(direction.y)) - root.rotation.y,-PI,PI)
     vehicle.rotation_degrees.z = 0.0
     mast.rotation_degrees.x = 0.0
     head.rotation_degrees.y = 0.0

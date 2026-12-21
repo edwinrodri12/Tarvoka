@@ -81,7 +81,9 @@ func _initialize()->void:
     city.units[0].ammo=0
     var service:Dictionary=Session.resupply(city,"a")
     assert(service.valid and service.state.units[1].merit==4)
-    var captured:Dictionary=Session.end_turn(service.state).state
+    var partial:Dictionary=Session.end_turn(service.state).state
+    assert(not partial.units[0].has("merit"))
+    var captured:Dictionary=Session.end_turn(Session.end_turn(partial).state).state
     assert(captured.units[0].merit==6 and Codec.decode(Codec.encode(captured))==captured)
     var renewed:Dictionary=Session.end_turn(captured).state
     Economy.site_at(renewed.economy,Vector2i(7,1)).owner=1

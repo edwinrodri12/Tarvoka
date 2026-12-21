@@ -1832,7 +1832,7 @@ func tap_tactical_cell(cell: Vector2i) -> void:
             else:
                 selected_factory_pos = Vector2i(-1,-1)
                 if site["kind"] == "city":
-                    message = "Ciudad (%s): genera ingresos al iniciar turno. Infanteria la captura al finalizar turno." % owner_text
+                    message = "Ciudad (%s): genera ingresos al iniciar turno. Captura de 20 puntos. Infantería sana aporta 10 por turno." % owner_text
                 else:
                     message = "Taller (%s): produce unidades para su propietario." % owner_text
             found = true

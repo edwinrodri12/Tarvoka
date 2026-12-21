@@ -72,15 +72,19 @@ func _run() -> void:
     var ended: Dictionary = Session.end_turn(moved["state"])
     assert(ended["valid"])
     state = ended["state"]
-    assert(Economy.site_at(state["economy"],depot)["owner"] == 0 and state["economy"]["credits"] == [400,400])
+    assert(Economy.site_at(state.economy,depot).capture.left==10 and state.economy.credits==[400,400])
     assert(state["opening"]["limit"] == 2 and state["opening"]["starter"] == 1)
     assert(Codec.decode(Codec.encode(state)) == state)
     state = Session.end_turn(state)["state"]
-    assert(state["economy"]["credits"] == [560,400] and not state.has("opening"))
+    assert(state.economy.credits==[480,400] and not state.has("opening"))
+    state = Session.end_turn(state).state
+    assert(Economy.site_at(state.economy,depot).owner==0)
+    state = Session.end_turn(state).state
+    assert(state.economy.credits==[640,480])
     moved = Session.move(state,"P0_2",Vector2i(3,1))
     assert(moved["valid"] and Economy.can_purchase(moved["state"],depot,"artillery"))
     var produced: Dictionary = Session.purchase(moved["state"],depot,"artillery")
-    assert(produced["valid"] and produced["state"]["economy"]["credits"][0] == 160)
+    assert(produced["valid"] and produced["state"]["economy"]["credits"][0] == 240)
     assert(Codec.decode(Codec.encode(produced["state"])) == produced["state"])
     var corrupt: Dictionary = state.duplicate(true)
     corrupt["economy"][Economy.CONQUEST_FIELD] = "true"

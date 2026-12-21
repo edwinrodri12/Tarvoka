@@ -201,8 +201,10 @@ static func end_turn(state: Dictionary, camp_service_policy: Dictionary = {}) ->
             next = Visibility.update_exploration_owned(next)
         return {"valid": true, "state": next}
     if next.has("economy"):
-        Evolution.capture_credit(next)
-        next = Economy.finish_turn_owned(next)
+        var completed:Dictionary={}
+        next = Economy.finish_turn_owned(next,completed)
+        if Progression.enabled(next.economy):
+            Evolution.capture_credit(completed)
     if next.has("control"):
         next = Relays.finish_turn_owned(next)
         # A relay-score victory stops the match at the end of the scoring

@@ -59,20 +59,29 @@ func _initialize() -> void:
     assert(blue["economy"]["credits"] == [400,400])
     assert(Codec.decode(Codec.encode(blue)) == blue)
 
-    # Capture a neutral city with a guard at the END of its side's phase.
-    # The capturing side is paid on its NEXT turn, not immediately.
+    # Capture a neutral city with a guard (Edwin, 21-dic: by points). A
+    # healthy guard takes half of the 20 points at the end of each of its
+    # side's phases, so the city changes hands at the end of its SECOND
+    # phase there. The capturing side is paid on its NEXT turn.
     var capturers: Array = [
         Roles.make_unit("A",0,Vector2i(3,4),"line"),
         Roles.make_unit("X",1,Vector2i(8,3),"line")
     ]
     var city: Dictionary = Session.start(capturers, terrain, 0, false, false, true)
     assert(city["economy"]["sites"][2]["owner"] == -1)
-    var captured: Dictionary = Session.end_turn(city)["state"]
+    var halfway: Dictionary = Session.end_turn(city)["state"]
+    assert(halfway["economy"]["sites"][2]["owner"] == -1)
+    assert(halfway["economy"]["sites"][2]["capture"] == {"side":0,"left":10,"unit":"A"})
+    assert(Codec.decode(Codec.encode(halfway)) == halfway)
+    var waiting: Dictionary = Session.end_turn(halfway)["state"]
+    assert(waiting["economy"]["sites"][2]["capture"]["left"] == 10) # rival phase: no change
+    var captured: Dictionary = Session.end_turn(waiting)["state"]
     assert(captured["economy"]["sites"][2]["owner"] == 0)
-    assert(captured["economy"]["credits"] == [300,400])
+    assert(not captured["economy"]["sites"][2].has("capture"))
+    assert(captured["economy"]["credits"] == [400,500])
     assert(Economy.income_for(captured["economy"],0) == 200)
     var paid: Dictionary = Session.end_turn(captured)["state"]
-    assert(paid["economy"]["credits"] == [500,400])
+    assert(paid["economy"]["credits"] == [600,500])
     assert(Codec.decode(Codec.encode(paid)) == paid)
 
     # A heavy artillery platform may stand in a city but cannot capture it.
@@ -84,7 +93,7 @@ func _initialize() -> void:
     # a subsequent owning phase; no ability to buy during another turn.
     capturers[0] = Roles.make_unit("A",0,Vector2i(9,3),"line")
     city = Session.start(capturers,terrain,0,false,false,true)
-    captured = Session.end_turn(city)["state"]
+    captured = Session.end_turn(Session.end_turn(Session.end_turn(city)["state"])["state"])["state"]
     assert(captured["economy"]["sites"][5]["owner"] == 0)
     assert(not Session.purchase(captured,Vector2i(9,3),"scout")["valid"])
     paid = Session.end_turn(captured)["state"]
@@ -273,10 +282,29 @@ func _reference_finish_capture(state: Dictionary) -> Dictionary:
     var side: int = int(next.get("faction", -1))
     if side not in [0,1]:
         return next
+    # Plain reference of the points rule (Edwin, 21-dic).
     for site in next["economy"]["sites"]:
+        if site.has("capture"):
+            var kept := false
+            for unit in next.get("units", []):
+                if unit is Dictionary and Economy.can_capture(unit) and str(unit.get("id","")) == str(site["capture"]["unit"]) \
+                        and int(unit.get("faction",-1)) == int(site["capture"]["side"]) and unit.get("pos") == site["pos"]:
+                    kept = true
+            if not kept or int(site["owner"]) == int(site["capture"]["side"]):
+                site.erase("capture")
+        if int(site["owner"]) == side:
+            continue
         for unit in next.get("units", []):
             if unit is Dictionary and int(unit.get("faction",-1)) == side and Economy.can_capture(unit) and unit.get("pos") == site["pos"]:
-                site["owner"] = side
+                var left: int = Economy.CAPTURE_POINTS
+                if site.has("capture") and str(site["capture"]["unit"]) == str(unit.get("id","")):
+                    left = int(site["capture"]["left"])
+                left -= Economy.capture_strength(unit)
+                if left <= 0:
+                    site["owner"] = side
+                    site.erase("capture")
+                else:
+                    site["capture"] = {"side":side,"left":left,"unit":str(unit.get("id",""))}
                 break
     next["economy"]["turn"] = int(next["economy"]["turn"]) + 1
     return next

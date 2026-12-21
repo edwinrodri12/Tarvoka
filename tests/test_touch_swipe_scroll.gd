@@ -62,6 +62,23 @@ func _run() -> void:
 		await process_frame
 	var box: ScrollContainer = _scrollable(main.command_menu)
 	assert(box != null)
+	# Touch screens show no scroll bars at all (Edwin: "sin estos scrollbar").
+	var assist = main.find_child("DesplazamientoTactil", false, false)
+	var bar_before: float = box.get_v_scroll_bar().get_combined_minimum_size().x
+	assist.hide_scroll_bars()
+	await process_frame
+	await process_frame
+	var bar: ScrollBar = box.get_v_scroll_bar()
+	assert(bar_before > 1.0)
+	assert(bar.get_combined_minimum_size().x <= 1.0)
+	assert(bar.get_theme_stylebox("grabber") is StyleBoxEmpty and bar.get_theme_stylebox("scroll") is StyleBoxEmpty)
+	assert(bar.mouse_filter == Control.MOUSE_FILTER_IGNORE)
+	assert(bar.max_value - bar.page > 120.0) # still scrollable
+	# Lists created later (another menu) lose their bars too.
+	var later := ScrollContainer.new()
+	main.add_child(later)
+	assert(later.get_v_scroll_bar().get_theme_stylebox("grabber") is StyleBoxEmpty)
+	later.queue_free()
 	box.scroll_vertical = 0
 	await process_frame
 	var button: Button = _button_in(box)

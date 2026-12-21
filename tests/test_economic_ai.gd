@@ -45,7 +45,11 @@ func _run() -> void:
     assert(planned["destination"] == Vector2i(3,4))
     assert(city["economy"]["sites"][2]["owner"] == -1)
     assert(planned["state"]["economy"]["sites"][2]["owner"] == -1)
-    var claimed: Dictionary = Session.end_turn(planned["state"])
+    # Capture by points (Edwin, 21-dic): half per phase, owned after two.
+    var halfway: Dictionary = Session.end_turn(planned["state"])
+    assert(halfway["valid"] and halfway["state"]["economy"]["sites"][2]["owner"] == -1)
+    assert(halfway["state"]["economy"]["sites"][2]["capture"]["left"] == Economy.CAPTURE_POINTS - Economy.CAPTURE_STRENGTH)
+    var claimed: Dictionary = Session.end_turn(Session.end_turn(halfway["state"])["state"])
     assert(claimed["valid"] and claimed["state"]["economy"]["sites"][2]["owner"] == 0)
     assert(Economy.income_for(claimed["state"]["economy"],0) == 200)
     assert(Codec.decode(Codec.encode(claimed["state"])) == claimed["state"])
@@ -57,7 +61,7 @@ func _run() -> void:
     var step: Dictionary = AI.step(holding)
     if step.get("valid",false) and step.get("action","") == "move":
         assert(step.get("unit_id","") != "A")
-    assert(Session.end_turn(holding)["state"]["economy"]["sites"][2]["owner"] == 0)
+    assert(Session.end_turn(Session.end_turn(Session.end_turn(holding)["state"])["state"])["state"]["economy"]["sites"][2]["owner"] == 0)
 
     # An artillery platform cannot capture; when all own infantry are dead
     # the AI may still purchase a legitimate new guard/scout.

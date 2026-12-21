@@ -139,20 +139,12 @@ static func _earn(unit:Dictionary,source:String,points:int)->void:
     for stat in STATS:
         unit[stat]+=_bonus(stat,_rank(unit.merit),armed)-_bonus(stat,_rank(old),armed)
 
-static func capture_credit(state:Dictionary)->void:
-    if not Progress.enabled(state.economy):
-        return
-    var piers:Dictionary={}
-    var coastal:Dictionary=Economy.coastal_capture_cells(state,state.faction)
-    for yard in coastal:
-        piers[coastal[yard]]=yard
-    for unit in state.units:
-        if unit.faction!=state.faction or not Economy.can_capture(unit):
-            continue
-        var target:Vector2i=piers.get(unit.pos,unit.pos)
-        var site:Dictionary=Economy.site_at(state.economy,target)
+# Award only after the authoritative transfer, once per unit and site.
+static func capture_credit(completed:Dictionary)->void:
+    for target in completed:
+        var unit:Dictionary=completed[target]
         var key:String="capture/"+str(target)
-        if not site.is_empty() and site.owner!=unit.faction and not unit.get("xp_sources",{}).has(key):
+        if not unit.get("xp_sources",{}).has(key):
             _earn(unit,key,6)
 
 static func supply_credit(action:Dictionary)->void:

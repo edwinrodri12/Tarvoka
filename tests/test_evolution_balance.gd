@@ -33,7 +33,12 @@ func _initialize()->void:
     # Leave an already friendly installation underfoot. It is the pier,
     # not a second capture or a source of farmable experience.
     Session.Economy.site_at(coast.economy,land).owner=0
-    var captured:Dictionary=Session.end_turn(coast).state
+    var partial:Dictionary=Session.end_turn(coast).state
+    assert(not partial.units[0].has("merit"))
+    assert(Session.Economy.site_at(partial.economy,dock).capture.left==10)
+    var loaded:Dictionary=Codec.decode(Codec.encode(partial))
+    assert(loaded==partial)
+    var captured:Dictionary=Session.end_turn(Session.end_turn(loaded).state).state
     assert(Session.Economy.site_at(captured.economy,dock).owner==0)
     assert(captured.units[0].merit==6 and captured.units[0].xp_sources.has("capture/"+str(dock)))
     assert(Codec.decode(Codec.encode(captured))==captured)

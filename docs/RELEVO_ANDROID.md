@@ -292,8 +292,30 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
   - `test_a06_transport` ya fallaba en `489a04d`: errores de posición y normales de las ruedas A06. Es previo a estos cambios y no está en la CI de la rama. Lo mismo ocurre, en esta máquina, con `test_engineer_index_live_raster` (línea base estable) y `test_sfx_live_battle` (`failures=4`).
   - Barrido local de 221 pruebas relacionadas: sin regresiones atribuibles a estos cambios.
 - **APK `3c34798`** (puntos 1–7 del 20-dic) en Descargas de Edwin: `TARVOKA-debug-3c34798-mejoras-android.apk`, 114,6 MB, sha256 empieza por `EDF5FCD20F9B4A4D` (run 50672750145, artefacto 17384528248).
-- **Punto exacto de continuación (21-dic):**
-  1. Que Edwin valide en el S23 Ultra los 7 puntos del 20-dic y decida sobre las mejoras de unidades y edificios.
+- **Comentarios Android del 21-dic (tras el APK `3c34798`):** Edwin instaló el APK e indicó que varios puntos seguían. Lo encontrado y corregido:
+  1. La ficha 2D de instalación aparecía encima de la vista 3D y no se podía cerrar. Se dibujaba encima por z_index, pero el toque lo recibía el 3D, que va después en el árbol. Ocurría después de inspeccionar el tablero o tras el turno de la IA. Ahora no se muestra nunca mientras el 3D cubre el tablero (`a996914`, `test_building_info_3d`).
+  2. Orientación en recorridos reales: la infantería tenía el signo invertido en tramos E/O (miraba hacia atrás) y el G15 no giraba. Además, varios controladores saltaban en recorridos con giros: ahora deslizan por la ruta casilla a casilla, mirando a cada tramo. Medido con órdenes reales para los 32 roles (`29c84a1`, `test_r2_move_heading_real_orders`, en CI). Se dejaron como están las torretas del G13 y del APC LOD8 (convención de estudio con pruebas de arte aprobadas).
+  3. Barras de desplazamiento: en pantallas táctiles desaparecen en todos los menús, existentes y nuevos, y el deslizamiento sigue desplazando (`06b91e0`, `test_touch_swipe_scroll`).
+  4. Conquista: tarjeta con porcentaje, barra de dos tramos (tropa dentro ✓, fin de turno) y "Falta: …" (`test_enemy_card_status_overlay`). La regla no cambia.
+  7. Pantalla completa: además de ocultar controles, encuadra todo el tablero con el lado largo a lo ancho de la pantalla y restaura la cámara al salir.
+  - Verificado con capturas a 1544x720: barras de vida, ficha enemiga al tocar, sombra aérea en su casilla e insignia de conquista.
+  3b. Producción desde el menú ☰ también usa el catálogo simple (barras y PRODUCIR, sin comparador A/B). El comparador queda detrás de `CommandMenu.simple_catalog = false` y sus pruebas lo activan (`f722906`).
+  - **APK `f722906`** en Descargas: `TARVOKA-debug-f722906-correcciones-21dic.apk`, 114,6 MB, sha256 empieza por `2E3D2F95`. Run 50706627646 (evento pull_request; la fusión con integración solo añade una prueba no exportada).
+  - **Mejoras de unidades y de edificio: NO tocar.** Edwin (21-dic): Codex está definiendo cómo funcionarán.
+- **Conquista por puntos (decisión de Edwin, 21-dic: "Por puntos (2 turnos)").**
+  - Regla en `UrbanEconomy.finish_turn_owned`, compartida por humano, IA y red:
+    - Cada instalación tiene `CAPTURE_POINTS` = 20.
+    - Al terminar el turno de su bando, la infantería que está encima resta `capture_strength` = ceil(10 × vida / vida máxima): dos turnos con vida completa, más si está dañada.
+    - El avance pertenece a esa unidad (`site.capture = {side, left, unit}`): si sale, muere o la releva otra, se reinicia.
+  - Guardado: `SaveCodec` normaliza el campo y `Economy.valid_capture` rechaza valores manipulados. Las partidas antiguas cargan sin cambios.
+  - Niebla: `Visibility.observed_state` borra el avance de sitios fuera de la vista.
+  - La IA ya mantenía la tropa en el sitio hasta poseerlo.
+  - La tarjeta 3D muestra el porcentaje, lo que suma este turno (parpadeando) y los turnos restantes.
+  - Pruebas: nueva `test_capture_points` (52 comprobaciones, en CI) y 8 adaptadas a la regla (`test_urban_economy`, `test_ai_pending_captures`, `test_economic_ai`, `test_economy_capture_feedback`, `test_economy_self_play`, `test_map_site_overlays`, `test_urban_economy_ui`, `test_enemy_card_status_overlay`). Barrido de 138 pruebas de economía, IA y relés: en verde.
+  - Fallos previos, ya presentes en la base: `test_tile_context_battle:442` (literal mal codificado en la prueba) y `test_economy_initiative_isolation`, que exige `TARVOKA_INITIATIVE_FIXTURE`.
+  - Los textos 2D "Captura pendiente al finalizar turno" siguen siendo correctos: el avance se aplica al terminar el turno.
+- **Punto exacto de continuación (21-dic, noche):**
+  1. Generar APK con la conquista por puntos y que Edwin lo valide en el S23 Ultra.
   2. Continuar con la reutilización de modelos entre reconstrucciones (punto anterior).- **Punto exacto de continuación (20-dic):**
   1. Reutilizar entre reconstrucciones los modelos de las unidades que no cambiaron (paso 1 de la lista). Hay que tener en cuenta:
      - el contacto con el suelo (`align_rest`);

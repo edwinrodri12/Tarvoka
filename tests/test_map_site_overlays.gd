@@ -69,7 +69,10 @@ func _run() -> void:
     var city_data: Dictionary = Dossier.inspect(capture_state,"","",Vector2i(-1,-1),city)
     assert(str(city_data["stats"][1]["value"]) == "Al fin de turno")
     assert(capture_state == before)
-    var captured: Dictionary = Session.end_turn(capture_state)
+    # Capture by points (Edwin, 21-dic): half per phase, owned after two.
+    var halfway: Dictionary = Session.end_turn(capture_state)
+    assert(halfway["valid"] and Economy.site_at(halfway["state"]["economy"],city)["owner"] == -1)
+    var captured: Dictionary = Session.end_turn(Session.end_turn(halfway["state"])["state"])
     assert(captured["valid"])
     assert(Economy.site_at(captured["state"]["economy"],city)["owner"] == 0)
     assert(not bool(_at(SiteData.snapshots(captured["state"]),city)["capture_pending"]))
@@ -82,7 +85,7 @@ func _run() -> void:
     assert(factory_marker["capture_pending"] and factory_marker["status"] == "capture")
     var dossier: Dictionary = Dossier.inspect(factory_capture,"","",Vector2i(-1,-1),enemy_factory)
     assert(str(dossier["stats"][0]["value"]) == "Al fin de turno")
-    var completed: Dictionary = Session.end_turn(factory_capture)
+    var completed: Dictionary = Session.end_turn(Session.end_turn(Session.end_turn(factory_capture)["state"])["state"])
     assert(completed["valid"])
     assert(int(Economy.site_at(completed["state"]["economy"],enemy_factory)["owner"]) == 0)
 
@@ -805,7 +808,7 @@ func _check_painter_valid_parity() -> void:
         ["wait",".","#A2B4BE","Esperando turno"],
         ["funds","$","#E9A555","Fondos insuficientes"],
         ["blocked","x","#ED807A","Producción bloqueada"],
-        ["capture","!","#FFD45E","Captura al terminar turno"]
+        ["capture","!","#FFD45E","Captura en curso · 20 puntos"]
     ]
     for side in [0,1]:
         for kind in Economy.MODERN_PRODUCERS:

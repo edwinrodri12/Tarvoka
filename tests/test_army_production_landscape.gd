@@ -21,6 +21,7 @@ func _run() -> void:
     main.board.ai_enabled = false
     var original: Dictionary = main.board.state.duplicate(true)
     var menu: Control = main.command_menu
+    menu.simple_catalog = false # the A/B comparator stays available behind this flag
     menu.open_for(main.board,"Ejercito")
     assert(menu.tabs.current_tab == 1)
     assert(menu.army_columns != null and menu.army_columns.get_child_count() == 2)

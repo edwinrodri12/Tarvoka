@@ -760,7 +760,7 @@ func _ready() -> void:
     panel.add_child(unit_label)
 
     var legend := Label.new()
-    legend.text = "AZUL: movimiento y costo\nROJO: objetivo y daño previsto\nBOSQUE 2 | MONTAÑA 3 | CARRETERA: vehículos 0.5 / infantería 1\nEDIFICIOS: color=propietario | $ ciudad | ! captura al fin de turno\nFÁBRICAS: + lista | - usada | $ sin fondos | x bloqueada"
+    legend.text = "AZUL: movimiento y costo\nROJO: objetivo y daño previsto\nBOSQUE 2 | MONTAÑA 3 | CARRETERA: vehículos 0.5 / infantería 1\nEDIFICIOS: color=propietario | $ ciudad | ! captura en curso · 20 puntos\nFÁBRICAS: + lista | - usada | $ sin fondos | x bloqueada"
     legend.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     legend.add_theme_font_size_override("font_size", 16)
     panel.add_child(legend)
@@ -1809,7 +1809,7 @@ func _layout_unit_detail() -> void:
         114.0,74.0,false)
 
 func _open_unit_detail(unit_id: String) -> void:
-    if board == null or not board.pending_order.is_empty():
+    if board == null or not board.pending_order.is_empty() or _live_3d_covers_board():
         return
     if unit_id.is_empty() or unit_id != str(board.selected_id):
         return
@@ -2178,9 +2178,13 @@ func _process(_delta: float) -> void:
         # The new building card is the actual visible Android entry point.
         # It uses the fog-filtered site description and never purchases on tap.
         if building_info_panel != null:
+            # The live 3D view owns its own building card. This 2D card sits
+            # in the HUD overlay with z_index 16, so it would be DRAWN above
+            # the 3D view while its close button stays under it (Edwin, S23:
+            # "aparece durante las partidas y no hay forma de cerrarlo").
             var site_visible: bool = bool(site_info.get("valid",false)) and (
                 board.selected_id.is_empty() and board.inspected_enemy_id.is_empty()
-                and not board.compare_mode)
+                and not board.compare_mode) and not _live_3d_covers_board()
             var site_cell: Vector2i = site_info.get("pos",Vector2i(-1,-1))
             if not site_visible:
                 building_info_panel.hide()
@@ -3636,6 +3640,21 @@ func _open_battle_3d() -> void:
     else:
         # The live view is created lazily; apply settings even on first open.
         _apply_minimap_visibility()
+        _hide_2d_cards_under_3d()
+
+# True while the live 3D battle covers the 2D board and its HUD overlay.
+func _live_3d_covers_board() -> bool:
+    return is_instance_valid(battle_3d_view) and battle_3d_view.visible
+
+# The 2D overlay cards use a high z_index: they would be drawn above the
+# 3D view while every tap goes to the 3D view, so they could not be closed.
+func _hide_2d_cards_under_3d() -> void:
+    if not _live_3d_covers_board():
+        return
+    if building_info_panel != null:
+        building_info_panel.hide()
+    if unit_detail_panel != null:
+        unit_detail_panel.hide()
 
 func _toggle_isometric_view() -> void:
     board.set_isometric(not board.iso_enabled)

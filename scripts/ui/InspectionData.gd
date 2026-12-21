@@ -155,7 +155,7 @@ static func _installation(state: Dictionary, site: Dictionary, position: Vector2
         var income: int = public_site.get("income",Economy.city_income(state.get("economy",{}),public_site))
         if phase == "active":
             body += "\nIngreso: +%d creditos por turno de su propietario" % income
-            body += "\nCaptura: infanteria al finalizar el turno"
+            body += "\nCaptura de 20 puntos. La infantería sana suma 10 por turno."
         else:
             body += "\nIngreso base: +%d creditos por turno (solo consulta)" % income
             body += "\nCaptura cerrada" if phase == "review" else "\nCaptura no disponible"
