@@ -75,6 +75,10 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
     if state.get("economy") is Dictionary and state.economy.get("facility_progression",false) and Session._valid_action_authority(state):
         if Powers.describe(state).ready:
             return Session.activate_power(state)
+        if friends.is_empty():
+            var specialist:Dictionary=_plan_specialist(state,knowledge,enemies)
+            if specialist.get("valid",false):
+                return specialist
         var counter:Dictionary = _cover_domain(state,knowledge,enemies)
         if counter.get("valid",false):
             return counter
@@ -1247,8 +1251,60 @@ static func _closest_enemy_distance(cell: Vector2i, enemies: Array) -> int:
 static func _distance(a: Vector2i, b: Vector2i) -> int:
     return absi(a.x - b.x) + absi(a.y - b.y)
 
-# Shield the recruitment budget and invest at most once per side/turn.
-# Skip front-line refits when a visible enemy can be engaged immediately.
+# Once the field force has acted, fund the missing specialist before a
+# discretionary refit. Infer need from observed units and our own roster.
+# An armed aircraft needs an immediate response, not a two-phase SAM plan.
+static func _plan_specialist(state:Dictionary, knowledge:Dictionary, enemies:Array)->Dictionary:
+    if state.has("opening"):
+        return {}
+    var side:int=state.faction
+    var economy:Dictionary=knowledge.economy
+    if SupplyStrategy.produced_this_phase(knowledge,side)>0:
+        return {}
+    var armor:=false
+    var recon:=false
+    for enemy in enemies:
+        if Domains.domain(enemy)==Domains.AIR and enemy.attack>0:
+            return {}
+        armor=armor or enemy.get("role","") in ["tank","bulwark","ifv"]
+        recon=recon or enemy.get("role","")=="uav_recon"
+    var engineer:bool=state.has("camp_rules")
+    if not (armor or recon or engineer):
+        return {}
+    for unit in knowledge.units:
+        if unit.faction!=side or unit.hp<=0:
+            continue
+        if unit.get("role","") in ["tank","piercer","bulwark"]:
+            armor=false
+        if unit.get("role","")=="engineer":
+            engineer=false
+        if Domains.AIR in Domains.targets(unit) and Logistics.can_fire(unit):
+            recon=false
+    var strategy:Dictionary=SupplyStrategy.assess(knowledge,side)
+    var reserve:int=maxi(int(strategy.reserve),int(CampPlanner.service_reservation(knowledge,side).cost))
+    for role in ["piercer","sam","engineer"]:
+        if (role=="piercer" and not armor) or (role=="sam" and not recon) or (role=="engineer" and not engineer):
+            continue
+        var price:int=Economy.cost(role)
+        if economy.credits[side]-price<reserve or not SupplyStrategy.can_spend_on_recruitment(state,side,role,price,strategy):
+            continue
+        for site in economy.sites:
+            if site.owner!=side or site.kind!=Economy.producer_for(role,true) or site.produced_turn==economy.turn:
+                continue
+            if not Session.Progression.allows(economy,site,role):
+                var offer:Dictionary=Session.Progression.next_upgrade(economy,site,side)
+                if offer.is_empty() or economy.credits[side]-offer.cost-price<reserve:
+                    continue
+                return Session.upgrade_facility(state,site.pos)
+            if Economy.can_purchase(state,site.pos,role):
+                var order:Dictionary=Session.purchase(state,site.pos,role)
+                if order.valid:
+                    order.action="produce"
+                    order.factory=site.pos
+                    order.reason="specialist_"+role
+                    return order
+    return {}
+
 # In elimination, do not spend the only recruitment slot on a factory
 # when none of our live weapons can hit an observed domain. A UCAV can
 # cross disconnected water basins where a patrol boat cannot give chase.
@@ -1302,6 +1358,8 @@ static func _cover_domain(state:Dictionary, knowledge:Dictionary, enemies:Array)
         return Session.upgrade_facility(state,unlock.pos)
     return {}
 
+# Shield the recruitment budget and invest at most once per side/turn.
+# Skip front-line refits when a visible enemy can be engaged immediately.
 static func _invest(state:Dictionary,friends:Array,enemies:Array)->Dictionary:
     var eco:Dictionary = state.economy
     var budget:int = eco.credits[state.faction]-400
