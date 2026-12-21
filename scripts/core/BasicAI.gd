@@ -264,7 +264,8 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
     # can now pursue a different objective instead of chasing the first.
     var urban_claims := {}
     if knowledge.has("economy"):
-        urban_claims = _commit_captures(knowledge["economy"]["sites"],layers,faction,true)
+        var piers:Dictionary=Economy.coastal_capture_cells(knowledge,faction)
+        urban_claims = _commit_captures(knowledge["economy"]["sites"],layers,faction,true,piers)
     var urban_action: Dictionary = _capture_urban_site(state, knowledge, friends, occupied, sight, urban_claims)
     if urban_action.get("valid", false):
         return urban_action
@@ -562,13 +563,14 @@ static func _produce_modern_reinforcements(state: Dictionary, knowledge: Diction
 # Use the same eligibility as UrbanEconomy and RelayControl. The index
 # includes living allies that already acted, unlike the mobile candidates.
 # Units are references into this decision's private observation only.
-static func _commit_captures(targets: Array, layers: Dictionary, side: int, urban: bool) -> Dictionary:
+static func _commit_captures(targets: Array, layers: Dictionary, side: int, urban: bool, piers:Dictionary={}) -> Dictionary:
     var claims := {}
     for target in targets:
         if target.get("owner",-1) == side:
             continue
         var cell: Vector2i = target["pos"]
-        var occupant: Dictionary = layers.get(Vector3i(cell.x,cell.y,0),{})
+        var access:Vector2i=piers.get(cell,cell)
+        var occupant: Dictionary = layers.get(Vector3i(access.x,access.y,0),{})
         if occupant.get("faction",-1) != side or Domains.domain(occupant) != Domains.GROUND:
             continue
         if urban and not Economy.can_capture(occupant):
@@ -624,7 +626,7 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
                 continue
             if claims.has(target) or target in blockers:
                 continue
-            var route: Dictionary = _cached_objective_route(route_cache,knowledge["terrain"],target,blockers,weather,Weather.traction(unit),Logistics.road_fast(unit))
+            var route: Dictionary = _cached_objective_route(route_cache,knowledge["terrain"],target,blockers,weather,Weather.traction(unit),Logistics.road_fast(unit),site.kind=="shipyard")
             var current_cost: int = int(route.get(unit["pos"],999999))
             if current_cost == 0 or current_cost >= 999999:
                 continue
@@ -633,7 +635,7 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
                     continue
                 var score: int = 100000 - int(route[destination])*100 - int(reachable[destination])*3
                 score += 15000 if site["kind"] == "city" else 10000
-                if destination == target:
+                if int(route[destination]) == 0:
                     score += 50000
                 if score > best_score or (score == best_score and _prefer_cell(destination,best_cell,faction)):
                     best_score = score
@@ -1090,27 +1092,31 @@ static func _advance_relay(state: Dictionary, knowledge: Dictionary, friends: Ar
 # distance field. Cache only within one immutable selector call; reachability
 # remains unit-specific (fuel, movement budget, allied transit). Bound retained
 # fields to avoid unbounded memory on large modern economy maps.
-static func _cached_objective_route(cache: Dictionary, terrain: Array, target: Vector2i, blocked: Array[Vector2i], weather: String, traction: String, motorized: bool) -> Dictionary:
-    var key: String = str([target,blocked,weather,traction,motorized])
+static func _cached_objective_route(cache: Dictionary, terrain: Array, target: Vector2i, blocked: Array[Vector2i], weather: String, traction: String, motorized: bool, shore:bool=false) -> Dictionary:
+    var key: String = str([target,blocked,weather,traction,motorized,shore])
     if cache.has(key):
         return cache[key]
-    var route: Dictionary = _route_to_relay(terrain,target,blocked,weather,traction,motorized)
+    var route: Dictionary = _route_to_relay(terrain,target,blocked,weather,traction,motorized,shore)
     if cache.size() < 16:
         cache[key] = route
     return route
 
-static func _route_to_relay(terrain: Array, target: Vector2i, blocked: Array[Vector2i], weather: String = "clear", traction: String = "foot", motorized: bool = false) -> Dictionary:
+static func _route_to_relay(terrain: Array, target: Vector2i, blocked: Array[Vector2i], weather: String = "clear", traction: String = "foot", motorized: bool = false, shore:bool=false) -> Dictionary:
     var distances: Dictionary = {}
     if not Rules.valid_terrain(terrain) or not Rules.inside(target,terrain) or target in blocked:
         return distances
     var costs: Dictionary = _terrain_cost_lookup("ground",motorized,weather,traction)
-    if int(costs[terrain[target.y][target.x]]) < 0:
-        return distances
     var dims: Vector2i = Rules.map_size(terrain)
     var bounds := Rect2i(Vector2i.ZERO,dims)
     var blocked_set: Dictionary = _blocked_lookup(blocked)
-    distances[target] = 0
-    var queue: Array[Vector2i] = [target]
+    # One reverse field for all passable piers. Never order a ground
+    # unit into water or infer unseen shore terrain from the live board.
+    var queue: Array[Vector2i] = []
+    for offset in (Rules.DIRECTIONS if shore else [Vector2i.ZERO]):
+        var goal:Vector2i=target+offset
+        if bounds.has_point(goal) and not blocked_set.has(goal) and int(costs[terrain[goal.y][goal.x]])>=0:
+            distances[goal]=0
+            queue.append(goal)
     var cursor := 0
     while cursor < queue.size():
         var current: Vector2i = queue[cursor]

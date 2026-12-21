@@ -139,7 +139,7 @@ static func reference_capture(state: Dictionary, knowledge: Dictionary, friends:
                 continue
             if target in blockers:
                 continue
-            var route: Dictionary = AI._route_to_relay(knowledge["terrain"],target,blockers,Weather.from_state(knowledge),Weather.traction(unit),Logistics.road_fast(unit))
+            var route: Dictionary = AI._route_to_relay(knowledge["terrain"],target,blockers,Weather.from_state(knowledge),Weather.traction(unit),Logistics.road_fast(unit),site.kind=="shipyard")
             var current_cost: int = int(route.get(unit["pos"],999999))
             if current_cost == 0 or current_cost >= 999999:
                 continue
@@ -151,7 +151,7 @@ static func reference_capture(state: Dictionary, knowledge: Dictionary, friends:
                     continue
                 var score: int = 100000 - int(route[destination])*100 - int(reachable[destination])*3
                 score += 15000 if site["kind"] == "city" else 10000
-                if destination == target:
+                if int(route[destination])==0:
                     score += 50000
                 if score > best_score or (score == best_score and AI._prefer_cell(destination,best_cell,faction)):
                     best_score = score
