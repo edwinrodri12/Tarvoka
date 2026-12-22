@@ -2,6 +2,7 @@ extends RefCounted
 class_name TarvokaVisibility
 
 const Rules = preload("res://scripts/core/Rules.gd")
+const Progression = preload("res://scripts/core/FacilityProgression.gd")
 const Camps = preload("res://scripts/core/CampTactics.gd")
 const DEFAULT_VISION := 3
 const MAX_VISION := 8
@@ -342,7 +343,11 @@ static func observed_state(state: Dictionary, faction: int, sight_out: Variant =
         if not _valid_sight_record(unit):
             continue
         if unit["faction"]==faction or (unit["hp"]>0 and visible.has(unit["pos"])):
-            units.append(unit.duplicate(true))
+            var projected:Dictionary=unit.duplicate(true)
+            if unit.faction!=faction:
+                projected.erase("xp_sources")
+                projected.erase("volley_spent")
+            units.append(projected)
     observed["units"]=units
     if observed.has("camps"):
         var known_camps: Array=[]
@@ -363,6 +368,12 @@ static func observed_state(state: Dictionary, faction: int, sight_out: Variant =
     if observed.has("economy"):
         observed["economy"]["credits"][1-faction] = -1
         for site in observed["economy"].get("sites", []):
+            # A visible shipyard does not necessarily reveal the adjacent
+            # shore party. Never expose its identity via capture metadata.
+            if site is Dictionary and site.has("capture"):
+                var progress:Variant=site.capture
+                if not progress is Dictionary or not units.any(func(u): return u.hp>0 and u.id==progress.get("unit")):
+                    site.erase("capture")
             if site is Dictionary and not visible.has(site.get("pos", null)):
                 # Capture progress outside sight would reveal a hidden unit.
                 site.erase("capture")
@@ -371,9 +382,12 @@ static func observed_state(state: Dictionary, faction: int, sight_out: Variant =
                 # it has never observed. Don't mask one's own workshops.
                 if int(site.get("owner", -1)) != faction:
                     site["owner"] = -2
+                    site.erase(Progression.TIER)
                     # Every producer (including specialist plants and docks)
                     # carries private production cadence, not only factories.
-                    if site.has("produced_turn"):
+                    if site.kind == "city":
+                        site.erase("produced_turn")
+                    elif site.has("produced_turn"):
                         site["produced_turn"] = -1
     # Unexplored topology is not public knowledge in fog mode. Present it to
     # the planner as unknown/impassable, never as its actual forest/road/water.

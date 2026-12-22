@@ -151,6 +151,30 @@ static func _summarize(records: Array[Dictionary]) -> Dictionary:
                     result["evidence"][category].append(flag)
     return result
 
+# Cache only verified first completions, never live slots or recovery reads.
+# Comparing exact bytes detects replacements even inside one filesystem tick.
+# A single entry per chapter bounds retained archive data to 800 KiB.
+static var _verified_archives := {}
+
+static func _archive_bytes(path: String) -> PackedByteArray:
+    if FileAccess.file_exists(path+".bak") or not FileAccess.file_exists(path):
+        return PackedByteArray()
+    var file := FileAccess.open(path,FileAccess.READ)
+    if not file or file.get_length() > 16384:
+        return PackedByteArray()
+    return file.get_buffer(file.get_length())
+
+static func _archived_record(chapter: int,path: String,storage: Object) -> Dictionary:
+    var data := _archive_bytes(path)
+    var cached: Dictionary = _verified_archives.get(chapter,{})
+    if not data.is_empty() and cached.get("data") == data:
+        return cached["record"].duplicate(true)
+    _verified_archives.erase(chapter)
+    var record := record_for(chapter,{},storage.load(path))
+    if not data.is_empty() and not record.is_empty() and data == _archive_bytes(path):
+        _verified_archives[chapter] = {"data":data,"record":record.duplicate(true)}
+    return record
+
 # Stop at the requested chapter. Read the first completion before decoding
 # a live replay. A valid but unfinished archive still needs the live slot.
 static func snapshot(through: int = CHAPTER_COUNT) -> Dictionary:
@@ -172,7 +196,7 @@ static func snapshot(through: int = CHAPTER_COUNT) -> Dictionary:
     for chapter in range(1,mini(through,CHAPTER_COUNT)+1):
         var storage: Object = stores[chapter-1] if chapter < Catalog.FIRST_CHAPTER else ScenarioStore.new(chapter)
         var path: String = paths[chapter-1] if chapter < Catalog.FIRST_CHAPTER else storage.archive_path()
-        var record := record_for(chapter,{},storage.load(path))
+        var record := _archived_record(chapter,path,storage)
         if record.is_empty():
             record = record_for(chapter,storage.load(),{})
         records.append(record)

@@ -16,6 +16,9 @@ const Motion = preload("res://scripts/ui/BattlePublicMotion3D.gd")
 const Terrain = preload("res://scripts/ui/BattleTerrain3D.gd")
 
 var failures := 0
+# Sampling for CPU renderers: simulate all 200 frames per order and
+# explicitly draw a mid-travel frame. Full rendering remains the default.
+var sample_gl := "--sample-gl" in OS.get_cmdline_user_args()
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -151,6 +154,15 @@ func _run() -> void:
 			var p := Vector2(body.global_position.x, body.global_position.z)
 			if prev.x != INF and (p - prev).length() > 0.004:
 				samples += 1
+				if sample_gl and samples==3:
+					RenderingServer.force_draw(false)
+					var draws:=RenderingServer.viewport_get_render_info(view.preview.get_viewport_rid(),
+						RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE,RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME)
+					_check(draws>0,role+" mid-travel 3D draw")
+					var output:=OS.get_environment("TARVOKA_MOVEMENT_QA_DIR")
+					if output!="" and role in ["tank","fighter","patrol"]:
+						var frame:Image=view.preview.get_texture().get_image()
+						_check(frame!=null and not frame.is_empty() and frame.save_png(output.path_join(role+".png"))==OK,role+" frame readback")
 				if rad_to_deg(absf((p - prev).normalized().angle_to(_fwd(body)))) > 35.0:
 					bad += 1
 			prev = p
@@ -160,6 +172,8 @@ func _run() -> void:
 		# Only the frames that turn a corner may point elsewhere.
 		_check(bad <= maxi(3, samples / 4), "%s faces where it travels (%d of %d off)" % [role, bad, samples])
 		_check(model_end != null and Vector2(model_end.position.x - w.x, model_end.position.z - w.z).length() < 0.01, role + " lands on its destination")
+		if sample_gl:
+			print("HEADING ",role," samples=",samples," off_axis=",bad)
 		board.cancel_selection()
 		checked += 1
 	_check(checked == roles.size(), "every role checked")

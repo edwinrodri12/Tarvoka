@@ -1,0 +1,109 @@
+qa_campaign_continuous.py
+Godot Engine v4.3.stable.official.77dcf97d8 - https://godotengine.org
+
+PASS isolated QA profile probe
+
+Godot Engine v4.3.stable.official.77dcf97d8 - https://godotengine.org
+
+PASS scene C30
+PASS scene C31
+PASS scene C32
+PASS scene C33
+PASS scene C34
+PASS scene C35
+PASS scene C36
+PASS scene C37
+PASS scene C38
+PASS scene C39
+PASS scene C40
+PASS scene C41
+PASS scene C42
+PASS scene C43
+PASS scene C44
+PASS scene C45
+PASS scene C46
+PASS scene C47
+PASS scene C48
+PASS scene C49
+PASS scene C50
+PASS C01-C50 profile, 23 families, 9 profiles, selector sample ms 13301
+PASS playable operations: consecutive gates, support input, resume and archives
+
+Godot Engine v4.3.stable.official.77dcf97d8 - https://godotengine.org
+
+Ledger 50 chapters, cold/warm us 8787006/73382
+PASS campaign cold restart C01-C50, C24 loss, C50 armistice, 50 selector requests
+
+PASS 50 archives and unchanged campaign files after restart
+
+test_campaign_narrative_ledger.gd
+Godot Engine v4.3.stable.official.77dcf97d8 - https://godotengine.org
+
+PASS campaign narrative ledger: real archived choices override replay, invalid archives fall back, evidence categories and read-only disk snapshots
+
+test_campaign_progression.gd
+Godot Engine v4.3.stable.official.77dcf97d8 - https://godotengine.org
+
+PASS campaign progression: 50 chapters, 23 families, 9 profiles, 1 conditional proposal
+
+test_campaign_operations.gd
+Godot Engine v4.3.stable.official.77dcf97d8 - https://godotengine.org
+
+PASS C25/C29/C30/C41/C49/C50 opening recovery and C31 empty history
+C30 victory R3 / defeat deadline
+C31 victory R3 / defeat deadline
+C32 victory R4 / defeat deadline
+C33 victory R3 / defeat deadline
+C34 victory R6 / defeat archive
+C35 victory R5 / defeat deadline
+C36 victory R4 / defeat team
+C37 victory R3 / defeat deadline
+C38 victory R2 / defeat deadline
+C39 victory R3 / defeat team
+C40 victory R3 / defeat deadline
+C41 victory R2 / defeat clash
+C42 victory R2 / defeat deadline
+C43 victory R4 / defeat team
+C44 victory R6 / defeat deadline
+C45 victory R5 / defeat district
+C46 victory R3 / defeat deadline
+C47 victory R2 / defeat crossing
+C48 victory R5 / defeat deadline
+C49 victory R3 / defeat deadline
+C50 victory R6 / defeat siege
+PASS C50 iron
+PASS C50 borders
+PASS campaign operations: tactical routes, defeats, replay and immutable state
+
+Apertura adicional de las escenas C01–C29 con un perfil de campaña completado independiente
+Godot Engine v4.3.stable.official.77dcf97d8 - https://godotengine.org
+
+PASS C01 scene opened active
+PASS C02 scene opened active
+PASS C03 scene opened active
+PASS C04 scene opened active
+PASS C05 scene opened active
+PASS C06 scene opened active
+PASS C07 scene opened active
+PASS C08 scene opened active
+PASS C09 scene opened active
+PASS C10 scene opened active
+PASS C11 scene opened active
+PASS C12 scene opened active
+PASS C13 scene opened active
+PASS C14 scene opened active
+PASS C15 scene opened active
+PASS C16 scene opened active
+PASS C17 scene opened active
+PASS C18 scene opened active
+PASS C19 scene opened active
+PASS C20 scene opened active
+PASS C21 scene opened active
+PASS C22 scene opened active
+PASS C23 scene opened active
+PASS C24 scene opened active
+PASS C25 scene opened active
+PASS C26 scene opened active
+PASS C27 scene opened active
+PASS C28 scene opened active
+PASS C29 scene opened active

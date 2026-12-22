@@ -125,6 +125,7 @@ func _run() -> void:
     assert(not menu.command_compact)
 
     var roles: Array = menu.production_purchase_buttons.keys()
+    assert(menu.comparison_catalog_role == "") # Optional, never preselected.
     menu._select_production_role(str(roles[0]))
     assert(menu.selected_catalog_role == str(roles[0]))
     if roles.size() > 1:

@@ -23,6 +23,7 @@ const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Factions = preload("res://scripts/ui/VisualStyle.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
+const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
 const TurnReadout = preload("res://scripts/ui/BattleTurnReadout.gd")
 const Report = preload("res://scripts/ui/BattleReport.gd")
@@ -40,6 +41,7 @@ var top_bar: PanelContainer
 var faction_crest: TextureRect
 var turn_label: Label
 var turn_status: VBoxContainer
+var signal_label: Label
 var autosave_notice: Label
 var _last_autosave_warning := ""
 var game_label: Label
@@ -52,6 +54,10 @@ var battle_3d_button: Button
 var radar_panel: PanelContainer
 var radar: Control
 var camera_buttons: BoxContainer
+var map_tools_layer: Control
+var map_tools_button: Button
+var _fold_map_tools := OS.has_feature("mobile")
+var _map_tools_open := false
 var unit_panel: PanelContainer
 var unit_icon: Control
 var unit_name: Label
@@ -96,6 +102,9 @@ func _ready() -> void:
         safe_parent.item_rect_changed.connect(_on_safe_parent_rect_changed)
     get_viewport().size_changed.connect(_on_safe_parent_rect_changed)
     visibility_changed.connect(_sync_autosave_processing)
+    visibility_changed.connect(func():
+        if not is_visible_in_tree():
+            set_map_tools_open(false))
     hide()
     _sync_autosave_processing()
 
@@ -144,6 +153,11 @@ func _build() -> void:
     turn_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
     turn_label.clip_text = true
     turn_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+    signal_label = _label(turn_status,"",13,Chrome.GOLD)
+    signal_label.name = "MarcadorDeSenal"
+    signal_label.clip_text = true
+    signal_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+    signal_label.hide()
     autosave_notice = _label(turn_status,"SIN GUARDAR",11,Color("#FFC078"))
     autosave_notice.name = "AvisoAutoguardadoMovil"
     autosave_notice.clip_text = true
@@ -188,12 +202,25 @@ func _build() -> void:
     expand_button.visible = not OS.has_feature("mobile")
     top_content.add_child(expand_button)
 
+    map_tools_button = Button.new()
+    map_tools_button.name = "ControlesDelMapaMovil"
+    map_tools_button.custom_minimum_size = Vector2(48,44)
+    map_tools_button.pressed.connect(func(): set_map_tools_open(not _map_tools_open))
+    top_content.add_child(map_tools_button)
+    Chrome.emphasize(map_tools_button,"secondary")
+    map_tools_layer = Control.new()
+    map_tools_layer.name = "PanelDeHerramientasDelMapa"
+    map_tools_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    add_child(map_tools_layer)
+    map_tools_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    set_map_tools_open(false)
+
     radar_panel = PanelContainer.new()
     radar_panel.name = "MinimapaReal"
     radar_panel.mouse_filter = Control.MOUSE_FILTER_PASS
     radar_panel.add_theme_stylebox_override("panel",
         Chrome.box_style(Color("#081521E8"),Chrome.GOLD,6,3))
-    add_child(radar_panel)
+    map_tools_layer.add_child(radar_panel)
     _corner(radar_panel,Control.PRESET_TOP_LEFT,10,64,175,169)
     radar = MiniMap.new()
     radar.name = "MiniMapaConNiebla"
@@ -204,7 +231,7 @@ func _build() -> void:
     camera_buttons.vertical = true
     camera_buttons.name = "ControlesDeCamara"
     camera_buttons.add_theme_constant_override("separation",5)
-    add_child(camera_buttons)
+    map_tools_layer.add_child(camera_buttons)
     _corner(camera_buttons,Control.PRESET_TOP_LEFT,10,179,55,323)
     var zoom_in := Button.new()
     zoom_in.name = "AcercarMapa"
@@ -467,6 +494,7 @@ func _refresh_autosave_notice() -> void:
         return
     _last_autosave_warning = warning
     autosave_notice.visible = not warning.is_empty()
+    signal_label.visible = warning.is_empty() and not signal_label.text.is_empty()
     autosave_notice.tooltip_text = warning
     _layout_turn_status()
 
@@ -488,6 +516,7 @@ func _valid_view_authority(state: Dictionary) -> bool:
 
 func _clear_unavailable_projection() -> void:
     last_viewer = -1
+    _refresh_signal({})
     faction_crest.texture = null
     turn_label.text = "ESTADO NO DISPONIBLE"
     turn_label.tooltip_text = "La partida no tiene una autoridad de turno válida."
@@ -553,6 +582,17 @@ func bind_order_advisory(order: Dictionary, move: Dictionary, attack: Dictionary
     order_panel.tooltip_text = order_advisory.tooltip_text
     order_advisory.show()
 
+# Share the existing second line with the save warning. No extra map
+# surface or touch targets, even when scores change during an AI phase.
+func _refresh_signal(state: Dictionary) -> void:
+    var facts: Dictionary = TurnReadout.strategic_header(state,bool(board.ai_enabled)) if state.has("control") else {}
+    var summary := ""
+    if facts.get("relay_visible",false):
+        summary = "Azul %d · Rojo %d · Meta %d" % [facts["signal"][0],facts["signal"][1],facts.signal_target]
+    signal_label.text = summary
+    signal_label.visible = not summary.is_empty() and not autosave_notice.visible
+    objective_button.tooltip_text = facts.get("relay_text","Misión y objetivos") if not summary.is_empty() else "Misión y objetivos"
+
 func refresh_from_board() -> void:
     _refresh_autosave_notice()
     pending_order_available=false
@@ -566,6 +606,7 @@ func refresh_from_board() -> void:
     if not _valid_view_authority(state):
         _clear_unavailable_projection()
         return
+    _refresh_signal(state)
     var side: int = state["faction"]
     var viewer: int = 0 if bool(board.ai_enabled) else side
     var winner: int = state["winner"]
@@ -620,8 +661,9 @@ func refresh_from_board() -> void:
         var tint: Color = Identity.color_for(state,viewer)
         if unit_icon.get("role") != role or unit_icon.get("faction_tint") != tint:
             unit_icon.call("configure",role,tint)
-        unit_stats.text = "PV %d  ·  ATQ %d  ·  DEF %d" % [
-            int(selected.get("hp",0)),int(selected.get("attack",0)),
+        var max_hp: int = maxi(int(selected["hp"]),int(Roles.PROFILES.get(role,Arsenal.profile(role)).get("hp",0)))
+        unit_stats.text = "PV %d/%d  ·  ATQ %d  ·  DEF %d" % [
+            int(selected.get("hp",0)),max_hp,int(selected.get("attack",0)),
             int(selected.get("defense",0))]
         unit_panel.tooltip_text = "VER FICHA COMPLETA: "+unit_name.text
         # U1: public role profile only; never private supplies or flags.
@@ -729,6 +771,15 @@ func refresh_from_board() -> void:
     supply_button.visible = has_unit and winner == -1 and not control_locked and bool(board.can_resupply_selected())
     supply_button.disabled = not supply_button.visible
 
+func set_map_tools_open(open: bool) -> void:
+    _map_tools_open = open
+    if map_tools_layer == null or map_tools_button == null:
+        return
+    map_tools_layer.visible = not _fold_map_tools or open
+    map_tools_button.visible = _fold_map_tools
+    map_tools_button.text = "MAPA ▴" if open else "MAPA ▾"
+    map_tools_button.tooltip_text = "Ocultar minimapa y zoom" if open else "Mostrar minimapa y zoom"
+
 func apply_safe_viewport_rect(safe_viewport: Rect2) -> bool:
     # Coordinates are in logical viewport space, not physical Android pixels.
     # The board stays full-size: only the floating HUD is inset.
@@ -809,6 +860,7 @@ func reflow_for_size(viewport: Vector2) -> void:
     game_label.visible = not compact_phone
     weather_label.add_theme_font_size_override("font_size",11 if compact_phone else 14)
     turn_label.add_theme_font_size_override("font_size",12 if compact_phone else 15)
+    signal_label.add_theme_font_size_override("font_size",11 if compact_phone else 13)
     # A clipped label has no intrinsic width. The old compact row hid the
     # only expanding sibling (game_label), collapsing the turn title.
     turn_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL

@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/g11-android-stress-apk.yml'
       - 'scripts/ui/G11AndroidPerfLab.gd'
+      - 'scripts/ui/G11PerfSamples.gd'
+      - 'tests/test_g11_perf_samples.gd'
       - 'scenes/G11AndroidStressLab.tscn'
       - 'scripts/ui/G11MobileLOD.gd'
       - 'scripts/ui/UnitModels3D.gd'
@@ -16,7 +18,7 @@ permissions:
 
 jobs:
   build-g11-device-lab:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       GODOT_VERSION: "4.3"
@@ -61,10 +63,13 @@ jobs:
           sed -i 's|package/name="TARVOKA"|package/name="TARVOKA G11 Lab"|' export_presets.cfg
           grep -F 'package/unique_name="com.edwinrodri12.tarvoka.g11lab"' export_presets.cfg
           # Only this separate QA package may include the performance lab.
-          sed -i 's|scenes/G11AndroidStressLab.tscn,scripts/ui/G11AndroidPerfLab.gd,||' export_presets.cfg
-          if grep -Eq 'G11Android(StressLab|PerfLab)' export_presets.cfg; then exit 1; fi
+          sed -i 's|scenes/G11AndroidStressLab.tscn,scripts/ui/G11AndroidPerfLab.gd,scripts/ui/G11PerfSamples.gd,||' export_presets.cfg
+          if grep -Eq 'G11Android(StressLab|PerfLab)|G11PerfSamples' export_presets.cfg; then exit 1; fi
           test -s scenes/G11AndroidStressLab.tscn
           test -s scripts/ui/G11AndroidPerfLab.gd
+          test -s scripts/ui/G11PerfSamples.gd
+          timeout 30s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_g11_perf_samples.gd 2>&1 | tee /tmp/g11-samples.log
+          grep -Fxq 'PASS G11 monotonic samples: warmup, mean, P95/P99, stall, bounds, reset and interruption' /tmp/g11-samples.log
       - name: Create disposable Android test signing key
         shell: bash
         run: |

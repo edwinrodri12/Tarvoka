@@ -570,7 +570,7 @@ Sigue pendiente la reconstrucción completa al confirmar (actualización increme
 
 **Reparto medido** (10x8, 35 unidades visibles, HQ, Iris Xe): de ~650 ms por reconstrucción, ~440 ms eran construir unidades (dos ingenieros: ~305 ms) y ~120 ms liberar las viejas. Terreno, decorado y edificios sumaban ~12 ms.
 
-**Cambio:** los modelos sin animar pasan a la escena nueva. Reglas y límites en `BattleTerrain3D.gd` (`REUSABLE_ROLES`) y en el relevo.
+**Cambio:** los modelos sin animar pasan a la escena nueva. Reglas y límites en `BattleUnitTransfer3D.gd` y en el relevo.
 
 **Órdenes reales** con `profile_action_hitch --hq --army 20 --biome temperate`, dos pasadas alternas y sonidos horneados como en el APK:
 

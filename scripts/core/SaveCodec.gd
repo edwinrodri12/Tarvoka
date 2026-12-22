@@ -1,6 +1,8 @@
 extends RefCounted
 class_name TarvokaSaveCodec
 
+const Evolution = preload("res://scripts/core/UnitEvolution.gd")
+const Powers = preload("res://scripts/core/CommanderPowers.gd")
 const WIDTH := 10
 const HEIGHT := 8
 const VERSION := 1
@@ -127,11 +129,18 @@ static func _decode_owned_data(state: Dictionary, dimensions: Vector2i) -> Dicti
             if not _whole(unit.get(key)):
                 return {}
             unit[key] = int(unit[key])
+        if unit.has("xp_sources"):
+            if not unit.xp_sources is Dictionary or unit.xp_sources.size()>80:
+                return {}
+            for source in unit.xp_sources:
+                if not _whole(unit.xp_sources[source]):
+                    return {}
+                unit.xp_sources[source]=int(unit.xp_sources[source])
         if unit.has("vision"):
             if not _whole(unit["vision"]):
                 return {}
             unit["vision"] = int(unit["vision"])
-        for key in ["ammo", "fuel", "supply_ammo", "supply_fuel"]:
+        for key in ["ammo", "fuel", "supply_ammo", "supply_fuel", "merit"]:
             if unit.has(key):
                 if not _whole(unit[key]):
                     return {}
@@ -189,8 +198,15 @@ static func _decode_owned_data(state: Dictionary, dimensions: Vector2i) -> Dicti
             objective["scores"][i] = int(objective["scores"][i])
     if state.has("economy"):
         var urban = state["economy"]
-        if not urban is Dictionary or not urban.get("sites") is Array or urban["sites"].size() > Economy.MAX_SITES or not urban.get("credits") is Array or urban["credits"].size() != 2:
+        if not urban is Dictionary or not urban.get("sites") is Array or urban["sites"].size() > Economy.site_limit(urban) or not urban.get("credits") is Array or urban["credits"].size() != 2:
             return {}
+        if urban.has("command_ready"):
+            if not urban.command_ready is Array or urban.command_ready.size()!=2:
+                return {}
+            for i in range(2):
+                if not _whole(urban.command_ready[i]):
+                    return {}
+                urban.command_ready[i]=int(urban.command_ready[i])
         for key in ["turn", "next_unit"]:
             if not _whole(urban.get(key)):
                 return {}
@@ -355,6 +371,8 @@ static func _valid_state(state: Dictionary) -> bool:
     if not state.get("winner") is int or state["winner"] not in [-1, 0, 1]:
         return false
     if not Roster.valid_army_on_board(state["units"],state["terrain"]):
+        return false
+    if not state.get("economy",{}) is Dictionary or not Powers.valid(state.get("economy",{})) or not Evolution.valid(state):
         return false
     if state.has("economy"):
         if not state["economy"] is Dictionary or not Economy.valid(state["economy"], state["terrain"]):

@@ -1,6 +1,8 @@
 extends RefCounted
 class_name TarvokaBasicAI
 
+const Evolution = preload("res://scripts/core/UnitEvolution.gd")
+const Powers = preload("res://scripts/core/CommanderPowers.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
@@ -70,6 +72,19 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
                 friends.append(unit)
         else:
             enemies.append(unit)
+    if state.get("economy") is Dictionary and state.economy.get("facility_progression",false) and Session._valid_action_authority(state):
+        if Powers.describe(state).ready:
+            return Session.activate_power(state)
+        if friends.is_empty():
+            var specialist:Dictionary=_plan_specialist(state,knowledge,enemies)
+            if specialist.get("valid",false):
+                return specialist
+        var counter:Dictionary = _cover_domain(state,knowledge,enemies)
+        if counter.get("valid",false):
+            return counter
+        var investment:Dictionary = _invest(state,friends,enemies)
+        if investment.get("valid",false):
+            return investment
     if friends.is_empty():
         var only_recruits: Dictionary = _produce_reinforcements(state, knowledge, enemies)
         return only_recruits if only_recruits.get("valid",false) else _idle_snapshot(state)
@@ -242,11 +257,19 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
                     ally["moved"] = true
                     break
 
+    # With few deployment orders and no immediate target, contest the
+    # scoring objective before committing the whole opening to cities.
+    if knowledge.has("control") and Session.Progression.enabled(state.get("economy",{})) and state.economy.turn<2:
+        var opening:Dictionary=_advance_relay(state,knowledge,friends,occupied,sight,relay_claims)
+        if opening.get("valid",false):
+            return opening
+
     # Urban commitments come after urgent relay defense. A second unit
     # can now pursue a different objective instead of chasing the first.
     var urban_claims := {}
     if knowledge.has("economy"):
-        urban_claims = _commit_captures(knowledge["economy"]["sites"],layers,faction,true)
+        var piers:Dictionary=Economy.coastal_capture_cells(knowledge,faction)
+        urban_claims = _commit_captures(knowledge["economy"]["sites"],layers,faction,true,piers)
     var urban_action: Dictionary = _capture_urban_site(state, knowledge, friends, occupied, sight, urban_claims)
     if urban_action.get("valid", false):
         return urban_action
@@ -544,13 +567,14 @@ static func _produce_modern_reinforcements(state: Dictionary, knowledge: Diction
 # Use the same eligibility as UrbanEconomy and RelayControl. The index
 # includes living allies that already acted, unlike the mobile candidates.
 # Units are references into this decision's private observation only.
-static func _commit_captures(targets: Array, layers: Dictionary, side: int, urban: bool) -> Dictionary:
+static func _commit_captures(targets: Array, layers: Dictionary, side: int, urban: bool, piers:Dictionary={}) -> Dictionary:
     var claims := {}
     for target in targets:
         if target.get("owner",-1) == side:
             continue
         var cell: Vector2i = target["pos"]
-        var occupant: Dictionary = layers.get(Vector3i(cell.x,cell.y,0),{})
+        var access:Vector2i=piers.get(cell,cell)
+        var occupant: Dictionary = layers.get(Vector3i(access.x,access.y,0),{})
         if occupant.get("faction",-1) != side or Domains.domain(occupant) != Domains.GROUND:
             continue
         if urban and not Economy.can_capture(occupant):
@@ -606,7 +630,7 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
                 continue
             if claims.has(target) or target in blockers:
                 continue
-            var route: Dictionary = _cached_objective_route(route_cache,knowledge["terrain"],target,blockers,weather,Weather.traction(unit),Logistics.road_fast(unit))
+            var route: Dictionary = _cached_objective_route(route_cache,knowledge["terrain"],target,blockers,weather,Weather.traction(unit),Logistics.road_fast(unit),site.kind=="shipyard")
             var current_cost: int = int(route.get(unit["pos"],999999))
             if current_cost == 0 or current_cost >= 999999:
                 continue
@@ -615,7 +639,7 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
                     continue
                 var score: int = 100000 - int(route[destination])*100 - int(reachable[destination])*3
                 score += 15000 if site["kind"] == "city" else 10000
-                if destination == target:
+                if int(route[destination]) == 0:
                     score += 50000
                 if score > best_score or (score == best_score and _prefer_cell(destination,best_cell,faction)):
                     best_score = score
@@ -1072,27 +1096,31 @@ static func _advance_relay(state: Dictionary, knowledge: Dictionary, friends: Ar
 # distance field. Cache only within one immutable selector call; reachability
 # remains unit-specific (fuel, movement budget, allied transit). Bound retained
 # fields to avoid unbounded memory on large modern economy maps.
-static func _cached_objective_route(cache: Dictionary, terrain: Array, target: Vector2i, blocked: Array[Vector2i], weather: String, traction: String, motorized: bool) -> Dictionary:
-    var key: String = str([target,blocked,weather,traction,motorized])
+static func _cached_objective_route(cache: Dictionary, terrain: Array, target: Vector2i, blocked: Array[Vector2i], weather: String, traction: String, motorized: bool, shore:bool=false) -> Dictionary:
+    var key: String = str([target,blocked,weather,traction,motorized,shore])
     if cache.has(key):
         return cache[key]
-    var route: Dictionary = _route_to_relay(terrain,target,blocked,weather,traction,motorized)
+    var route: Dictionary = _route_to_relay(terrain,target,blocked,weather,traction,motorized,shore)
     if cache.size() < 16:
         cache[key] = route
     return route
 
-static func _route_to_relay(terrain: Array, target: Vector2i, blocked: Array[Vector2i], weather: String = "clear", traction: String = "foot", motorized: bool = false) -> Dictionary:
+static func _route_to_relay(terrain: Array, target: Vector2i, blocked: Array[Vector2i], weather: String = "clear", traction: String = "foot", motorized: bool = false, shore:bool=false) -> Dictionary:
     var distances: Dictionary = {}
     if not Rules.valid_terrain(terrain) or not Rules.inside(target,terrain) or target in blocked:
         return distances
     var costs: Dictionary = _terrain_cost_lookup("ground",motorized,weather,traction)
-    if int(costs[terrain[target.y][target.x]]) < 0:
-        return distances
     var dims: Vector2i = Rules.map_size(terrain)
     var bounds := Rect2i(Vector2i.ZERO,dims)
     var blocked_set: Dictionary = _blocked_lookup(blocked)
-    distances[target] = 0
-    var queue: Array[Vector2i] = [target]
+    # One reverse field for all passable piers. Never order a ground
+    # unit into water or infer unseen shore terrain from the live board.
+    var queue: Array[Vector2i] = []
+    for offset in (Rules.DIRECTIONS if shore else [Vector2i.ZERO]):
+        var goal:Vector2i=target+offset
+        if bounds.has_point(goal) and not blocked_set.has(goal) and int(costs[terrain[goal.y][goal.x]])>=0:
+            distances[goal]=0
+            queue.append(goal)
     var cursor := 0
     while cursor < queue.size():
         var current: Vector2i = queue[cursor]
@@ -1222,3 +1250,143 @@ static func _closest_enemy_distance(cell: Vector2i, enemies: Array) -> int:
 
 static func _distance(a: Vector2i, b: Vector2i) -> int:
     return absi(a.x - b.x) + absi(a.y - b.y)
+
+# Once the field force has acted, fund the missing specialist before a
+# discretionary refit. Infer need from observed units and our own roster.
+# An armed aircraft needs an immediate response, not a two-phase SAM plan.
+static func _plan_specialist(state:Dictionary, knowledge:Dictionary, enemies:Array)->Dictionary:
+    if state.has("opening"):
+        return {}
+    var side:int=state.faction
+    var economy:Dictionary=knowledge.economy
+    if SupplyStrategy.produced_this_phase(knowledge,side)>0:
+        return {}
+    var armor:=false
+    var recon:=false
+    for enemy in enemies:
+        if Domains.domain(enemy)==Domains.AIR and enemy.attack>0:
+            return {}
+        armor=armor or enemy.get("role","") in ["tank","bulwark","ifv"]
+        recon=recon or enemy.get("role","")=="uav_recon"
+    var engineer:bool=state.has("camp_rules")
+    if not (armor or recon or engineer):
+        return {}
+    for unit in knowledge.units:
+        if unit.faction!=side or unit.hp<=0:
+            continue
+        if unit.get("role","") in ["tank","piercer","bulwark"]:
+            armor=false
+        if unit.get("role","")=="engineer":
+            engineer=false
+        if Domains.AIR in Domains.targets(unit) and Logistics.can_fire(unit):
+            recon=false
+    var strategy:Dictionary=SupplyStrategy.assess(knowledge,side)
+    var reserve:int=maxi(int(strategy.reserve),int(CampPlanner.service_reservation(knowledge,side).cost))
+    for role in ["piercer","sam","engineer"]:
+        if (role=="piercer" and not armor) or (role=="sam" and not recon) or (role=="engineer" and not engineer):
+            continue
+        var price:int=Economy.cost(role)
+        if economy.credits[side]-price<reserve or not SupplyStrategy.can_spend_on_recruitment(state,side,role,price,strategy):
+            continue
+        for site in economy.sites:
+            if site.owner!=side or site.kind!=Economy.producer_for(role,true) or site.produced_turn==economy.turn:
+                continue
+            if not Session.Progression.allows(economy,site,role):
+                var offer:Dictionary=Session.Progression.next_upgrade(economy,site,side)
+                if offer.is_empty() or economy.credits[side]-offer.cost-price<reserve:
+                    continue
+                return Session.upgrade_facility(state,site.pos)
+            if Economy.can_purchase(state,site.pos,role):
+                var order:Dictionary=Session.purchase(state,site.pos,role)
+                if order.valid:
+                    order.action="produce"
+                    order.factory=site.pos
+                    order.reason="specialist_"+role
+                    return order
+    return {}
+
+# In elimination, do not spend the only recruitment slot on a factory
+# when none of our live weapons can hit an observed domain. A UCAV can
+# cross disconnected water basins where a patrol boat cannot give chase.
+static func _cover_domain(state:Dictionary, knowledge:Dictionary, enemies:Array) -> Dictionary:
+    if enemies.is_empty() or state.has("control") or state.has("opening"):
+        return {}
+    var side:int=state.faction
+    var missing:Dictionary={}
+    for enemy in enemies:
+        missing[Domains.domain(enemy)]=true
+    for ally in knowledge.units:
+        if ally.faction!=side or ally.hp<=0 or not Logistics.can_fire(ally):
+            continue
+        for domain in Domains.targets(ally):
+            missing.erase(domain)
+    if missing.is_empty():
+        return {}
+    var strategy:Dictionary=SupplyStrategy.assess(knowledge,side)
+    if SupplyStrategy.produced_this_phase(knowledge,side)>=SupplyStrategy.recruitment_limit(strategy):
+        return {}
+    var reserve:int=int(CampPlanner.service_reservation(knowledge,side).cost)
+    var counters:Dictionary={
+        Domains.NAVAL:["ucav","bomber","patrol","corvette","missile_boat"],
+        Domains.AIR:["mobile_aa","fighter","sam","patrol"],
+        Domains.GROUND:["scout","piercer","attack_heli","artillery","line"]
+    }
+    var unlock:Dictionary={}
+    for domain in counters:
+        if not missing.has(domain):
+            continue
+        for role in counters[domain]:
+            var price:int=Economy.cost(role)
+            if knowledge.economy.credits[side]-price<reserve or not SupplyStrategy.can_spend_on_recruitment(state,side,role,price,strategy):
+                continue
+            for site in knowledge.economy.sites:
+                if site.owner!=side or site.kind!=Economy.producer_for(role,true) or site.produced_turn==knowledge.economy.turn:
+                    continue
+                if not Session.Progression.allows(knowledge.economy,site,role):
+                    var offer:Dictionary=Session.Progression.next_upgrade(knowledge.economy,site,side)
+                    if unlock.is_empty() and not offer.is_empty() and knowledge.economy.credits[side]-price-offer.cost>=reserve:
+                        unlock=site
+                    continue
+                if Economy.can_purchase(state,site.pos,role):
+                    var order:Dictionary=Session.purchase(state,site.pos,role)
+                    if order.valid:
+                        order.action="produce"
+                        order.factory=site.pos
+                        order.reason="cover_"+domain
+                        return order
+    if not unlock.is_empty():
+        return Session.upgrade_facility(state,unlock.pos)
+    return {}
+
+# Shield the recruitment budget and invest at most once per side/turn.
+# Skip front-line refits when a visible enemy can be engaged immediately.
+static func _invest(state:Dictionary,friends:Array,enemies:Array)->Dictionary:
+    var eco:Dictionary = state.economy
+    var budget:int = eco.credits[state.faction]-400
+    if budget<75 or Opening.remaining(state)>=0 or eco.turn<2:
+        return {}
+    for site in eco.sites:
+        if site.owner==state.faction and site.get("produced_turn",-1)==eco.turn:
+            return {}
+    for ally in friends:
+        var offers:Array = Evolution.offers(state,ally)
+        if offers.is_empty() or offers[0].cost>budget:
+            continue
+        if enemies.any(func(target): return Turns.in_attack_range(ally,target)):
+            continue
+        var offer:Dictionary = offers.back() if ally.hp<=5 else offers.front()
+        return Session.refit_unit(state,ally.id,offer.kit)
+    var best:Dictionary = {}
+    var score:int = -1
+    for site in eco.sites:
+        var offer:Dictionary = Session.Progression.next_upgrade(eco,site,state.faction)
+        if offer.is_empty() or offer.cost>budget:
+            continue
+        var value:int = 2 if site.kind=="city" else 1
+        for ally in friends:
+            if Economy.producer_for(ally.get("role",""),true)==site.kind and ally.pos.distance_squared_to(site.pos)<=1:
+                value+=2
+        if value>score:
+            score=value
+            best=site
+    return Session.upgrade_facility(state,best.pos) if score>=0 else {}

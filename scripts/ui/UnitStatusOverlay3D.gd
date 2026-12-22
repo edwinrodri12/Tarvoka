@@ -4,9 +4,8 @@ extends Control
 # life my units and the enemy's have" and "with infantry on a building it
 # should show how far it is from being conquered". One flat 2D layer over the
 # 3D map draws, above every VISIBLE unit model, a health bar with its hit
-# points, and above every building that will change hands at the end of the
-# current turn, a capture badge. It only reads the public scene (fog-filtered
-# models) and the state; it never decides anything and never takes input.
+# points and a capture badge over each visible occupying unit. The scene
+# already contains the visibility mask used to render those models.
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
@@ -47,7 +46,7 @@ static func max_hp(unit: Dictionary) -> int:
 	return maxi(int(profile.get("hp", 0)), int(unit.get("hp", 0)))
 
 # Rebuilt after every scene build: which models exist (fog already applied),
-# their hit points and which sites change owner when the turn ends.
+# their hit points and which sites can gain points at turn end.
 func refresh(scene: Node3D, state: Dictionary, viewer: int) -> void:
 	_units.clear()
 	_captures.clear()
@@ -59,6 +58,7 @@ func refresh(scene: Node3D, state: Dictionary, viewer: int) -> void:
 		if unit is Dictionary and int(unit.get("hp", 0)) > 0:
 			by_id[str(unit.get("id", ""))] = unit
 	var seen_cells := {}
+	var anchors := {}
 	for child in scene.get_children():
 		if not child is Node3D or not str(child.name).begins_with("Unidad3D_"):
 			continue
@@ -73,30 +73,40 @@ func refresh(scene: Node3D, state: Dictionary, viewer: int) -> void:
 			"friendly": friendly, "lift": lift})
 		if layer != "air":
 			seen_cells[unit.get("pos")] = unit
+			anchors[unit.get("pos")] = model
 	var economy: Variant = state.get("economy")
-	if economy is Dictionary and economy.get("sites") is Array:
+	if state.get("winner",-1)==-1 and economy is Dictionary and economy.get("sites") is Array:
+		var piers: Dictionary = {}
+		var cells: Dictionary = scene.get_meta("public_cells",{})
 		for site in economy["sites"]:
 			if not site is Dictionary or not site.get("pos") is Vector2i:
 				continue
-			var holder_unit: Dictionary = seen_cells.get(site["pos"], {})
+			var cell: Vector2i = site["pos"]
+			if not cells.get(cell,{}).get("visible",false):
+				continue
+			if site.get("kind") == "shipyard":
+				# At sea the infantry stays ashore. Give each badge the
+				# same pier and blocker rules used by end_turn.
+				for faction in [0,1]:
+					if not piers.has(faction):
+						piers[faction] = Economy.coastal_capture_cells(state,faction)
+					var pier: Variant = piers[faction].get(cell)
+					if pier is Vector2i and seen_cells.get(pier,{}).get("faction") == faction:
+						cell = pier
+						break
+			var holder_unit: Dictionary = seen_cells.get(cell, {})
 			if holder_unit.is_empty() or not Economy.can_capture(holder_unit):
 				continue
 			var side: int = int(holder_unit.get("faction", -1))
 			if int(site.get("owner", -1)) == side:
 				continue
-			var anchor: Node3D = _site_anchor(scene, site["pos"])
-			# Only the side moving now completes the capture at its turn end.
+			var anchor: Node3D = anchors[cell]
+			# Only the active side adds points at the end of this turn.
 			var now: bool = side == int(state.get("faction", -1))
 			var left: int = Economy.capture_left(site, side, str(holder_unit.get("id", "")))
 			_captures.append({"model": anchor, "friendly": side == viewer, "now": now,
 				"left": left, "strength": Economy.capture_strength(holder_unit)})
 	queue_redraw()
-
-static func _site_anchor(scene: Node3D, cell: Vector2i) -> Node3D:
-	for child in scene.get_children():
-		if child is Node3D and child.get_meta("cell", Vector2i(-9999, -9999)) == cell and str(child.name).begins_with("Unidad3D_"):
-			return child
-	return null
 
 func _process(_delta: float) -> void:
 	if is_visible_in_tree() and (not _units.is_empty() or not _captures.is_empty()):

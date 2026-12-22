@@ -1,0 +1,11 @@
+script	renderizador	evidencia
+tests/test_commander_powers.gd	headless	PASS commander powers: 8 factions × 2 sides, cooldown, fog, counterfire, caps and no-op rejection
+tests/test_unit_evolution.gd	headless	PASS refits: 32 roles, 64 tier III choices, AI, saves, forged stats, attack I–III, elite, counterfire, capture and supply
+tests/test_facility_progression.gd	headless	PASS facility progression: mirrored levels I–III, exact costs, queue, capture/recapture, codec, invalid saves and legacy
+tests/test_counterfire_doctrine.gd	headless	PASS counterfire stock replay: 12 scenarios, 60 attacks, two reactions and empty ammo | PASS counterfire: 32 doctrines 9/9/8/6 tiers, equal tanks 6/3, ammo, one reply per turn, fog, no one-way response and save
+tests/test_basic_ai.gd	headless	PASS AI midturn replay: 8 scenarios, 116 decisions, 84 committed actions | PASS AI board preflight: 52 malformed boards/phases, both factions and fog modes, detached denial | PASS AI observed roster preflight: 72 invalid armies, layered occupancy and masked stock parity | PASS basic AI: adjacent attack, win, deterministic move, spent unit, immutability
+tests/test_modern_production.gd	headless	PASS modern production: 32 roles, 6 facilities, 4 maps, legal costs/collisions, coastal docks and saved state
+tests/test_evolution_ui.gd	OpenGL	PASS evolution UI: opt-in, both powers preview, cancel, stale/double tap, two widths, activation, power music and return, autosave, legacy
+tests/test_all_facility_tiers.gd	OpenGL	PASS 7 facilities × 3 tiers × both sides, 32 roles, income, capture, queue and saves | PASS 42 visible and hidden models
+tests/test_commander_flash.gd	OpenGL	PASS commander activation artwork, layout, replacement, motion and teardown
+tests/test_skirmish_generate_flow.gd	OpenGL	PASS skirmish generator: six live taps, 24 TV1 catalogue selections, cancellation, 40x30 launch and exact autosave restore

@@ -94,10 +94,10 @@ static func selected_caption(marker: Dictionary) -> String:
         return "Solo revisión" if phase=="review" else "Acciones no disponibles"
     var status: String = _status(marker)
     if status=="capture":
-        return "Captura al terminar turno"
+        return "Captura en curso · 20 puntos"
     if status=="city":
         var income: Variant=marker.get("income")
-        return "+%d / turno" % income if income is int and income in [Economy.CITY_INCOME,Economy.MODERN_CITY_INCOME] else "Ciudad"
+        return "+%d / turno" % income if Economy.valid_city_income(income) else "Ciudad"
     # Derive the caption from the same validated state as the glyph.
     # Never display stale caller-provided action text.
     match status:

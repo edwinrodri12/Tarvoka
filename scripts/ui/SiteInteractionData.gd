@@ -44,11 +44,14 @@ static func describe(state: Dictionary, cell: Vector2i, viewer: int = 0) -> Dict
     else:
         detail += " Instalación militar."
     if active and bool(marker.get("capture_pending",false)):
-        detail += " Captura pendiente: se resuelve al terminar turno."
+        detail += " %s." % marker["caption"]
     if phase == "review":
         detail += " Partida terminada · Solo revisión."
     elif not active:
         detail += " Acciones no disponibles."
+    # A shore party has already reached the assigned pier. SiteActionBar
+    # requires distance zero for a unit that is holding the capture point.
+    var objective: Vector2i = marker.get("capture_cell",cell)
     var cap_units: Array = []
     for unit in (state.get("units",[]) if active else []):
         if not SiteOverlays.is_friendly_capturer(unit,viewer):
@@ -69,8 +72,8 @@ static func describe(state: Dictionary, cell: Vector2i, viewer: int = 0) -> Dict
             "role":str(unit.get("role","")),
             "label":Roles.label(str(unit.get("role",""))),
             "pos":position,
-            "distance":absi(position.x-cell.x)+absi(position.y-cell.y),
-            "at_site":position == cell,
+            "distance":absi(position.x-objective.x)+absi(position.y-objective.y),
+            "at_site":position == objective,
             "reachable_now":false,
             "ready":ready
         })
@@ -93,8 +96,8 @@ static func describe(state: Dictionary, cell: Vector2i, viewer: int = 0) -> Dict
         var movement: Dictionary = Hints.movement_for_units(state,ready_ids)
         for unit in cap_units:
             if not bool(unit["at_site"]) and bool(unit["ready"]):
-                unit["reachable_now"] = movement.get(str(unit["id"]),{}).has(cell)
-    return {
+                unit["reachable_now"] = movement.get(str(unit["id"]),{}).has(objective)
+    var response: Dictionary = {
         "valid":true,"pos":cell,"kind":site_kind,"action_phase":phase,
         "title":str(names.get(site_kind,"Instalación")),
         "owner":owner, "owner_known":bool(marker.get("owner_known",false)),
@@ -107,3 +110,7 @@ static func describe(state: Dictionary, cell: Vector2i, viewer: int = 0) -> Dict
         "production":active and site_kind != "city" and owner == viewer,
         "capturers":cap_units,"capturer_count":total
     }
+    if response["capture_pending"]:
+        response["capture_left"] = marker["capture_left"]
+        response["capture_strength"] = marker["capture_strength"]
+    return response

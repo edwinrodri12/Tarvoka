@@ -216,18 +216,20 @@ static func _legacy_dossier(state: Dictionary, friendly_id: String, enemy_id: St
             "owner":owner_label,"position":cell,"site_kind":kind_name,
             "stats":[],"note":str(base.get("body",""))
         }
+        if known_owner and owner in [0,1]:
+            data["faction"] = owner
         if kind_name == "city":
             var revenue: int = Economy.MODERN_CITY_INCOME if bool(economy.get("modern",false)) else Economy.CITY_INCOME
             var pending: bool = bool(overlay.get("capture_pending",false))
             data["stats"] = [
                 {"name":"INGRESO","value":"+%d/turno" % revenue},
-                {"name":"CAPTURA","value":"Al fin de turno" if pending else "Infantería"}
+                {"name":"CAPTURA","value":"%d/%d puntos" % [Economy.CAPTURE_POINTS-overlay["capture_left"],Economy.CAPTURE_POINTS] if pending else "Infantería"}
             ]
             if pending:
-                data["note"] = "Captura pendiente: se resuelve al terminar este turno, no al entrar en la ciudad."
+                data["note"] = "%s. Mantén la posición con la misma unidad." % overlay["caption"]
         elif bool(overlay.get("capture_pending",false)):
-            data["stats"] = [{"name":"CAPTURA","value":"Al fin de turno"}]
-            data["note"] = "Captura de base pendiente. La producción pasará a tu bando después de finalizar este turno."
+            data["stats"] = [{"name":"CAPTURA","value":"%d/%d puntos" % [Economy.CAPTURE_POINTS-overlay["capture_left"],Economy.CAPTURE_POINTS]}]
+            data["note"] = "%s. Podrás producir cuando completes la conquista." % overlay["caption"]
         elif known_owner and owner == viewer:
             var production_state: String = str(overlay.get("status","unknown"))
             var status_text := {
@@ -305,7 +307,7 @@ static func _legacy_context(state: Dictionary, cell: Vector2i, viewer: int = 0) 
         else:
             status = "Instalacion militar. Propiedad %s." % owner.to_lower()
         if capture_pending:
-            status += " Captura pendiente al finalizar turno."
+            status += " %s." % marker["caption"]
     return {
         "kind":category,"title":title,
         "location":"%d,%d" % [cell.x+1,cell.y+1],
@@ -618,7 +620,7 @@ func _check_closed_site_inspections(base: Dictionary) -> void:
             var dossier: Dictionary=Dossier.inspect(base,"","",invalid,cell,viewer)
             assert(card["kind"]=="building" and dossier["kind"]=="building")
             if site["kind"]=="city":
-                assert(card["body"].contains("al finalizar el turno"))
+                assert(card["body"].contains("Captura de 20 puntos") and card["body"].contains("suma 10 por turno"))
                 assert(dossier["stats"][0]["name"]=="INGRESO")
             active+=1
     assert(sites==base["economy"]["sites"].size()*10 and active==base["economy"]["sites"].size()*2 and hidden>0)

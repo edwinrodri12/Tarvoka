@@ -5,6 +5,7 @@ extends Control
 signal battle_session_replaced
 
 const BoardScript = preload("res://scripts/ui/TouchBoard.gd")
+const Conquest = preload("res://scripts/core/ConquestOpening.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
 const BattleReport = preload("res://scripts/ui/BattleReport.gd")
@@ -125,6 +126,8 @@ var _command_from_home := false
 var _gallery_from_home := false
 var skirmish_setup: Control
 var faction_selector: Control
+var _pending_evolution := false
+var _pending_signal_target := SkirmishSetup.Relays.DEFAULT_TARGET
 var _pending_visual_factions: Dictionary = {}
 var compact_combat_preview: Control
 var sidebar_combat_preview: Control
@@ -758,7 +761,7 @@ func _ready() -> void:
     panel.add_child(unit_label)
 
     var legend := Label.new()
-    legend.text = "AZUL: movimiento y costo\nROJO: objetivo y daño previsto\nBOSQUE 2 | MONTAÑA 3 | CARRETERA: vehículos 0.5 / infantería 1\nEDIFICIOS: color=propietario | $ ciudad | ! captura al fin de turno\nFÁBRICAS: + lista | - usada | $ sin fondos | x bloqueada"
+    legend.text = "AZUL: movimiento y costo\nROJO: objetivo y daño previsto\nBOSQUE 2 | MONTAÑA 3 | CARRETERA: vehículos 0.5 / infantería 1\nEDIFICIOS: color=propietario | $ ciudad | ! captura en curso · 20 puntos\nFÁBRICAS: + lista | - usada | $ sin fondos | x bloqueada"
     legend.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     legend.add_theme_font_size_override("font_size", 16)
     panel.add_child(legend)
@@ -975,7 +978,8 @@ func _ready() -> void:
     roster_picker.add_item("Clasica: soldados de prueba", 0)
     roster_picker.add_item("Experimental: 5 clases y contramedidas", 1)
     roster_picker.add_item("Ejercito moderno: 32 clases y bases", 2)
-    roster_picker.select(2 if board.modern_roster else (1 if board.specialized_roster else 0))
+    roster_picker.add_item("Conquista: 2 infantes por bando (prueba)",Conquest.ROSTER_ID)
+    roster_picker.select(Conquest.ROSTER_ID if board.state.get("economy",{}).get(Economy.CONQUEST_FIELD,false) else (2 if board.modern_roster else (1 if board.specialized_roster else 0)))
     panel.add_child(roster_picker)
     var roster_help := Label.new()
     roster_help.text = "Experimental: cinco clases basicas. Moderno: 32 clases terrestres, aereas y navales; edificios de produccion especializados y costa navegable."
@@ -1026,8 +1030,8 @@ func _ready() -> void:
     relay_picker = OptionButton.new()
     relay_picker.custom_minimum_size.y = 54
     relay_picker.add_theme_font_size_override("font_size", 16)
-    relay_picker.add_item("Eliminar al enemigo (clasico)", 0)
-    relay_picker.add_item("Controlar reles y acumular senal", 1)
+    relay_picker.add_item("Eliminar al enemigo (clásico)", 0)
+    relay_picker.add_item("Controlar relés y acumular señal", 1)
     relay_picker.select(1 if board.state.has("control") else 0)
     panel.add_child(relay_picker)
 
@@ -1071,6 +1075,18 @@ func _ready() -> void:
     new_game_dialog.canceled.connect(func():
         _pending_visual_factions.clear()
         _pending_local_map.clear())
+    var shade := ColorRect.new()
+    shade.name = "FondoConfirmacionPartida"
+    shade.color = Color(0.0,0.02,0.05,0.62)
+    shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    shade.hide()
+    add_child(shade)
+    new_game_dialog.visibility_changed.connect(func():
+        if is_instance_valid(shade):
+            shade.visible = new_game_dialog.visible
+            if shade.visible:
+                shade.move_to_front())
     add_child(new_game_dialog)
     new_game_dialog.visibility_changed.connect(_on_safe_dialog_visibility.bind(new_game_dialog))
 
@@ -2068,6 +2084,7 @@ func _process(_delta: float) -> void:
             immersive_battle_hud.refresh_from_board()
         _refresh_camp_controls()
         _refresh_attack_target_controls()
+        _power_cue()
         var readout: Dictionary = TurnReadout.snapshot(
             board.state,board.selected_id,board.pending_order,board.ai_enabled)
         var climate: String = Weather.from_state(board.state)
@@ -2619,7 +2636,7 @@ func _sync_restored_battle() -> void:
     var grid: Vector2i = board.map_dimensions()
     map_size_picker.select(0 if grid == Vector2i(10,8) else (1 if grid == Vector2i(24,18) else 2))
     balance_picker.select(1 if board.symmetric_setup else 0)
-    roster_picker.select(2 if board.modern_roster else (1 if board.specialized_roster else 0))
+    roster_picker.select(Conquest.ROSTER_ID if board.state.get("economy",{}).get(Economy.CONQUEST_FIELD,false) else (2 if board.modern_roster else (1 if board.specialized_roster else 0)))
     fog_picker.select(1 if board.state.get("fog_enabled", false) else 0)
     weather_picker.select(Weather.TYPES.find(Weather.from_state(board.state)))
     weather_cycle_picker.select(1 if board.state.has("weather_cycle") else 0)
@@ -2633,20 +2650,38 @@ func _sync_restored_battle() -> void:
     _schedule_default_battle_3d()
     battle_session_replaced.emit()
 
+func _selected_signal_target() -> int:
+    # The legacy sidebar has no target picker. Abandoning setup clears its
+    # faction context and must also discard any unconfirmed long game.
+    if Identity.is_valid(_pending_visual_factions):
+        return _pending_signal_target
+    return SkirmishSetup.Relays.DEFAULT_TARGET
+
 func _new_game() -> void:
     _pending_local_map.clear()
-    var mode_name := "Simetrico" if balance_picker.get_selected_id() == 1 else "Entrenamiento"
+    var mode_name := "Simétrico" if balance_picker.get_selected_id() == 1 else "Entrenamiento"
     var fog_name := "niebla de guerra" if fog_picker.get_selected_id() == 1 else "mapa visible"
     var weather_name: String = Weather.label(str(Weather.TYPES[weather_picker.get_selected_id()]))
     weather_name += " (variable cada dos rondas)" if weather_cycle_picker.get_selected_id() == 1 else " (fijo)"
-    var objective_name := "control de reles" if relay_picker.get_selected_id() == 1 else "eliminacion"
-    var roster_name := "32 clases modernas" if roster_picker.get_selected_id() == 2 else ("5 clases experimentales" if roster_picker.get_selected_id() == 1 else "soldados clasicos")
-    if roster_picker.get_selected_id() == 2:
+    var objective_name := "Eliminación"
+    if relay_picker.get_selected_id() == 1:
+        objective_name = "Control de relés · %d puntos de señal" % _selected_signal_target()
+    var roster_name := "32 clases modernas" if roster_picker.get_selected_id() == 2 else ("5 clases experimentales" if roster_picker.get_selected_id() == 1 else "soldados clásicos")
+    var conquest: bool = roster_picker.get_selected_id() == Conquest.ROSTER_ID
+    if conquest and not Conquest.available(scenario_picker.get_selected_id(),_selected_map_size()):
+        board.message = "Conquista de prueba requiere un mapa fijo de 10 × 8."
+        return
+    if roster_picker.get_selected_id() == 2 or conquest:
         economy_picker.select(1)
+    if conquest:
+        balance_picker.select(1)
     if economy_picker.get_selected_id() == 1 and roster_picker.get_selected_id() == 0:
         board.message = "La economia necesita formacion experimental. Seleccionala primero."
         return
-    var urban_name := "ciudades/talleres" if economy_picker.get_selected_id() == 1 else "sin economia"
+    if conquest:
+        mode_name = "Simétrico"
+        roster_name = "Conquista: dos infantes por bando"
+    var urban_name := "ciudades/talleres" if economy_picker.get_selected_id() == 1 else "sin economía"
     var starter_name := "Azul" if first_picker.get_selected_id() == 0 else "Rojo"
     var dimensions: Vector2i = _selected_map_size()
     var map_name: String = "%s (%d × %d)" % [Scenarios.label(scenario_picker.get_selected_id()),dimensions.x,dimensions.y]
@@ -2654,15 +2689,22 @@ func _new_game() -> void:
         Winter.from_index(biome_picker.get_selected_id()))
     if Scenarios.uses_seed(scenario_picker.get_selected_id()):
         map_name += " (semilla %d)" % int(map_seed_picker.value)
-    new_game_dialog.dialog_text = "¿Iniciar %s en modo %s con %s, %s, %s, bioma %s, clima %s y objetivo %s? Comienza %s. Se reemplaza el autoguardado. La partida manual se conserva." % [map_name, mode_name, roster_name, fog_name, urban_name, biome_name, weather_name, objective_name, starter_name]
+    new_game_dialog.dialog_text = "%s\n%s · Comienza %s\n%s · %s · %s\n%s · bioma %s · %s" % [
+        map_name, objective_name, starter_name, mode_name, roster_name, urban_name,
+        fog_name, biome_name, weather_name]
     var match_identity: Dictionary = _pending_visual_factions if Identity.is_valid(_pending_visual_factions) else Identity.from_state(board.state)
     if Identity.is_valid(match_identity):
-        new_game_dialog.dialog_text += "\nBandos: %s contra %s (identidad visual)." % [
+        var rules:String="evolución y poderes activos" if _pending_evolution and Identity.is_valid(_pending_visual_factions) else "identidad visual"
+        new_game_dialog.dialog_text += ("\n%s contra %s · "+rules) % [
             Identity.name_for({Identity.STATE_FIELD:match_identity},0),
             Identity.name_for({Identity.STATE_FIELD:match_identity},1)]
+    new_game_dialog.dialog_text += "\nSe reemplazará el autoguardado. La partida manual se conserva."
     # Avoid opening a native modal in the headless test runner.
     if DisplayServer.get_name() != "headless":
-        new_game_dialog.popup_centered()
+        # Give the wrapped label its final width before the engine computes
+        # minimum height. Otherwise the first popup keeps a narrow layout.
+        new_game_dialog.size = Vector2i(clampi(int(get_viewport_rect().size.x)-32,424,680),180)
+        new_game_dialog.popup_centered(new_game_dialog.size)
 
 func _request_local_map(state: Dictionary) -> void:
     if board._ai_running or board.campaign_locked:
@@ -2705,8 +2747,14 @@ func _confirm_new_game() -> void:
     if is_instance_valid(skirmish_setup.map_editor) or not _pending_local_map.is_empty():
         _confirm_local_map()
         return
-    if roster_picker.get_selected_id() == 2:
+    var conquest: bool = roster_picker.get_selected_id() == Conquest.ROSTER_ID
+    if conquest and not Conquest.available(scenario_picker.get_selected_id(),_selected_map_size()):
+        board.message = "Conquista de prueba requiere un mapa fijo de 10 × 8."
+        return
+    if roster_picker.get_selected_id() == 2 or conquest:
         economy_picker.select(1)
+    if conquest:
+        balance_picker.select(1)
     if economy_picker.get_selected_id() == 1 and roster_picker.get_selected_id() == 0:
         board.message = "La economia requiere formacion experimental."
         return
@@ -2717,10 +2765,11 @@ func _confirm_new_game() -> void:
     board.new_game(scenario_picker.get_selected_id(), balance_picker.get_selected_id() == 1, fog_picker.get_selected_id() == 1, relay_picker.get_selected_id() == 1, roster_picker.get_selected_id() != 0, economy_picker.get_selected_id() == 1, roster_picker.get_selected_id() == 2, first_picker.get_selected_id(), seed, _selected_map_size(), next_identity,
         str(Weather.TYPES[weather_picker.get_selected_id()]),
         weather_cycle_picker.get_selected_id() == 1,
-        Winter.from_index(biome_picker.get_selected_id()))
-    # Match option fixed at start; absent field = full intel (older saves).
-    if _pending_enemy_intel_basic:
-        board.state["enemy_intel"] = "basic"
+        Winter.from_index(biome_picker.get_selected_id()),conquest,
+        _pending_evolution and Identity.is_valid(_pending_visual_factions),
+        _pending_enemy_intel_basic and Identity.is_valid(_pending_visual_factions), _selected_signal_target())
+    _pending_evolution=false
+    _pending_enemy_intel_basic=false
     _results_seen_signature = -1
     _pending_visual_factions.clear()
     call_deferred("_frame_camera_after_layout")
@@ -3184,6 +3233,9 @@ func _prepare_skirmish() -> void:
     command_menu.hide()
     faction_selector.hide()
     skirmish_setup.load_choices({
+        "enemy_intel":int(board.state.get("enemy_intel")=="basic"),
+        "signal_target":board.state.get("control",{}).get("target",SkirmishSetup.Relays.DEFAULT_TARGET),
+        "evolution":board.state.get("economy",{}).get("facility_progression",false),
         "factions":Identity.from_state(board.state),
         "scenario":scenario_picker.get_selected_id(), "size":map_size_picker.get_selected_id(),
         "roster":roster_picker.get_selected_id(), "fog":fog_picker.get_selected_id(),
@@ -3234,10 +3286,12 @@ func _start_skirmish_setup(configuration: Dictionary) -> void:
     balance_picker.select(int(configuration["balance"]))
     first_picker.select(int(configuration["first"]))
     map_seed_picker.value = int(configuration["seed"])
+    var target:Variant = configuration.get("signal_target")
+    _pending_signal_target = target if target is int and target in SkirmishSetup.SIGNAL_TARGETS else SkirmishSetup.Relays.DEFAULT_TARGET
+    _pending_evolution = configuration.get("evolution",false)
     _pending_visual_factions = Identity.resolved(configuration.get("factions",{}))
     _pending_enemy_intel_basic = int(configuration.get("enemy_intel",0)) == 1
     _new_game()
-    _pending_enemy_intel_basic = false # Same confirmation, permissions and autosave guards.
 
 func _open_arsenal_from_home() -> void:
     home_menu.hide()
@@ -3432,6 +3486,18 @@ func _results_new_battle() -> void:
 func _results_to_home() -> void:
     _close_results_screen()
     _show_home_menu()
+
+func _power_cue()->void:
+    var available:=false
+    if board.can_develop():
+        available=preload("res://scripts/core/CommanderPowers.gd").describe(board.state).ready
+    command_menu_button.text="MANDO · PODER LISTO" if available else "CENTRO DE MANDO"
+    compact_menu_button.text="Poder" if available else "Menu"
+    if immersive_battle_hud!=null:
+        var access:Button=immersive_battle_hud.menu_button
+        access.text="★" if available else "☰"
+        access.tooltip_text="Poder listo · Mando → Evolución" if available else "Centro de mando y ajustes"
+        access.modulate=Color("#ffdc72") if available else Color.WHITE
 
 func _open_command_menu() -> void:
     _command_from_home = false

@@ -122,7 +122,8 @@ func _reply(ok: bool, code: String) -> Dictionary:
 func view_for(seat: int) -> Dictionary:
     if _state.is_empty() or seat not in [0, 1]:
         return {}
-    var observed: Dictionary = Vision.observed_state(_state, seat)
+    var sight: Dictionary = {}
+    var observed: Dictionary = Vision.observed_state(_state, seat, sight)
     if observed.is_empty():
         return {}
     var roster: Array = []
@@ -131,9 +132,10 @@ func view_for(seat: int) -> Dictionary:
         roster.append({"id": unit["id"], "faction": unit["faction"], "hp": unit["hp"],
             "pos": [pos.x, pos.y], "role": unit.get("role", "line")})
     # Explicit unknown marker; do not send the real tile or conflate it with water.
-    var sight: Dictionary = Vision.sight_snapshot(_state, seat)
-    var known: Dictionary = sight["explored"]
-    var visible: Dictionary = sight["visible"]
+    # Share the authoritative sight pass with the roster. Under fog this
+    # includes the current owner of each installation, never client data.
+    var visible: Dictionary = sight["visible"] if sight.has("visible") else Vision.visible_cells(_state, seat)
+    var known: Dictionary = Vision.explored_from(_state, seat, visible)
     var terrain: Array = []
     var fog: Array = []
     var size := Rules.map_size(_state["terrain"])

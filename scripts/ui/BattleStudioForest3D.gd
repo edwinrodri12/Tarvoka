@@ -87,4 +87,3 @@ static func tree_geometry(kind: int, scene: int, high_quality: bool) -> ArrayMes
     mesh.surface_set_material(0,material)
     _meshes[key] = mesh
     return mesh
-

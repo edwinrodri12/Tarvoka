@@ -3,6 +3,7 @@ extends SceneTree
 # A1 · Godot port of tools/qa/probe_catalog_duplicates.py, which needs
 # Pillow. Same roster, layout, threshold and report; runs with --headless:
 #   godot --headless --path . --script res://tools/qa/probe_catalog_duplicates.gd
+# Append -- --require-distinct to fail on one near-duplicate in any faction.
 # Reads the committed atlas PNGs only. Writes nothing.
 
 const TILE := 128
@@ -67,6 +68,7 @@ func _initialize() -> void:
 			tiles.append(tile)
 		for pair in pairs:
 			pair[2].append(_difference(tiles[pair[0]], tiles[pair[1]]))
+	var minimum := TILE*TILE
 	print("Pairs with <= 1% of tile pixels differing by >8/255 in every faction")
 	for pair in pairs:
 		var low := 1 << 30
@@ -74,6 +76,7 @@ func _initialize() -> void:
 		for value in pair[2]:
 			low = mini(low, value.y)
 			high = maxi(high, value.y)
+		minimum = mini(minimum,low)
 		if high <= NEAR_LIMIT:
 			print(roles[pair[0]], " ", roles[pair[1]], " pixels ", low, " ", high, " of 16384")
 	print("Exact matches by faction (0-7)")
@@ -85,4 +88,5 @@ func _initialize() -> void:
 		if not exact.is_empty():
 			print(roles[pair[0]], " ", roles[pair[1]], " ", exact)
 	print("A1 PROBE DONE: ", roles.size(), " roles, ", pairs.size(), " pairs, 8 factions")
-	quit(0)
+	print("Minimum changed pixels: ",minimum)
+	quit(1 if minimum <= NEAR_LIMIT and "--require-distinct" in OS.get_cmdline_user_args() else 0)

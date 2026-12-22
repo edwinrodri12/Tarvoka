@@ -65,6 +65,15 @@ func _run() -> void:
     assert(relays["valid"])
     assert(str(relays["objective"]).contains("Señal táctica"))
     assert(relays["relays"].size() == relay_battle["control"]["nodes"].size())
+    assert(relays.details.contains("al terminar tu turno"))
+    var long_game:Dictionary = Session.start([own,enemy],terrain,1,true,true,true,true,true,"clear",false,true,20)
+    long_game.control.scores = [11,13]
+    var status:Dictionary = Radar.build(long_game,1)
+    assert(status.objective.contains("13 / 20 · Rival 11"))
+    assert(status.details.contains("unidad terrestre") and status.details.contains("al cerrar la ronda"))
+    assert(Radar.build(long_game,0).objective.contains("11 / 20 · Rival 13"))
+    long_game.control.scores[0] = -1
+    assert(Radar.build(long_game,1).objective == "Control de relés")
     var fogged_unknown := 0
     for point in relays["relays"]:
         if point["owner"] == -2:

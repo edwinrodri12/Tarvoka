@@ -194,14 +194,17 @@ static func _legacy_sites(state: Dictionary, viewer: int = 0) -> Array:
             item["status"] = "city" if kind == "city" else "wait"
             result.append(item)
             continue
-        # Only a friendly occupying capturer can create a capture hint. Capture
-        # happens on end_turn, not gradually and not on the first tap.
-        if real_owner != viewer:
+        # Fixtures have full-health line infantry and no completed turns.
+        # Keep exact numeric and presentation checks independent of the UI.
+        if owner_known and real_owner != viewer:
             # Infantry captures both cities AND military production sites.
             for unit in state.get("units",[]):
                 if unit is Dictionary and int(unit.get("hp",0)) > 0 and int(unit.get("faction",-1)) == viewer and unit.get("pos") == cell and Economy.can_capture(unit):
                     item["capture_pending"] = true
-                    item["caption"] = "Captura al finalizar turno"
+                    item["capture_cell"] = cell
+                    item["capture_left"] = 20
+                    item["capture_strength"] = 10
+                    item["caption"] = "Captura 0/20 · Faltan 2 turnos"
                     item["status"] = "capture"
                     break
         elif kind != "city" and real_owner == viewer:

@@ -116,7 +116,7 @@ func _same_as_fresh(label: String) -> void:
 	fresh.free()
 
 func _reused() -> int:
-	return int(view._scene.get_meta("render_stats")["units"]["reused"])
+	return int(view._scene.get_meta("render_stats")["units"]["reused_models"])
 
 func _unit(id: String) -> Dictionary:
 	for u in board.state["units"]:
@@ -148,7 +148,7 @@ func _run() -> void:
 	board.state["economy"]["next_unit"] = 1000
 	var ids := {}
 	var slot := Vector2i(1, 1)
-	for role in Terrain.REUSABLE_ROLES + ["fighter", "bomber", "ucav"]:
+	for role in Terrain.UnitTransfer.ROLES + ["fighter", "bomber", "ucav"]:
 		var unit: Dictionary = Roles.make_unit("N%d" % (900 + ids.size()), 0, slot, role)
 		slot += Vector2i(3, 0)
 		if slot.x >= 17:
@@ -174,7 +174,7 @@ func _run() -> void:
 	for id in after:
 		if before.has(id) and is_instance_valid(before[id]) and before[id] == after[id]:
 			kept += 1
-	_check(kept == Terrain.REUSABLE_ROLES.size() + 1, "%d models carried over" % kept)
+	_check(kept == Terrain.UnitTransfer.ROLES.size() + 1, "%d models carried over" % kept)
 	_check(_reused() == kept, "reported reuse")
 	_same_as_fresh("idle refresh")
 	await _idle(40)
@@ -198,7 +198,7 @@ func _run() -> void:
 		view.tap_battle_cell(target)
 		view.tap_battle_cell(target)
 		_check(_unit(id)["pos"] == target, role + " moved")
-		_check(_reused() >= Terrain.REUSABLE_ROLES.size() - 2, "%s move: only %d carried" % [role, _reused()])
+		_check(_reused() >= Terrain.UnitTransfer.ROLES.size() - 2, "%s move: only %d carried" % [role, _reused()])
 		if role in ["line", "engineer", "scout"]:
 			# A soldier whose animation finished is carried over as well.
 			for i in 1500:
@@ -219,7 +219,7 @@ func _run() -> void:
 			board.cancel_selection()
 			continue
 		await _idle(6)
-		_check(role not in Terrain.REUSABLE_ROLES or _units(view._scene)["Unidad3D_" + id].has_meta(Terrain.TOUCHED), role + " is marked while it moves")
+		_check(role not in Terrain.UnitTransfer.ROLES or _units(view._scene)["Unidad3D_" + id].has_meta(Terrain.TOUCHED), role + " is marked while it moves")
 		# In the middle of the animation: a rebuild never keeps that pose.
 		view._refresh_from_board()
 		_same_as_fresh(role + " refreshed mid-move")

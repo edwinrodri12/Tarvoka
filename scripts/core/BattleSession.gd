@@ -1,6 +1,8 @@
 extends RefCounted
 class_name TarvokaBattleSession
 
+const Evolution = preload("res://scripts/core/UnitEvolution.gd")
+const Powers = preload("res://scripts/core/CommanderPowers.gd")
 const MoveActions = preload("res://scripts/core/MoveActions.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
 const BattleActions = preload("res://scripts/core/BattleActions.gd")
@@ -8,6 +10,7 @@ const Turns = preload("res://scripts/core/Turns.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
 const Relays = preload("res://scripts/core/RelayControl.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
+const Progression = preload("res://scripts/core/FacilityProgression.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
@@ -18,7 +21,7 @@ const Roster = preload("res://scripts/core/UnitRosterContract.gd")
 const FogMovement = preload("res://scripts/core/FogMovement.gd")
 
 # Scene-independent two-faction battle state. All operations return fresh dictionaries.
-static func start(units: Array, terrain: Array, first_faction: int = 0, fog_enabled: bool = false, relay_mode: bool = false, economy_mode: bool = false, modern_mode: bool = false, balanced_opening: bool = false, weather: String = "clear", dynamic_weather: bool = false) -> Dictionary:
+static func start(units: Array, terrain: Array, first_faction: int = 0, fog_enabled: bool = false, relay_mode: bool = false, economy_mode: bool = false, modern_mode: bool = false, balanced_opening: bool = false, weather: String = "clear", dynamic_weather: bool = false, facility_progression: bool = false, signal_target: int = Relays.DEFAULT_TARGET) -> Dictionary:
     # A malformed faction must never create an unplayable session.
     var faction: int = first_faction if first_faction in [0, 1] else 0
     var state: Dictionary = {"units": Turns.begin_turn(units, faction), "terrain": terrain.duplicate(true), "faction": faction, "winner": Turns.winner(units)}
@@ -32,12 +35,17 @@ static func start(units: Array, terrain: Array, first_faction: int = 0, fog_enab
         state["weather"] = weather if Weather.valid(weather) else Weather.CLEAR
         state["weather_cycle"] = {"remaining":Weather.CYCLE_INTERVAL}
     if relay_mode:
-        var control: Dictionary = Relays.create(state["terrain"], Relays.DEFAULT_TARGET, modern_mode, faction)
+        # Invalid setup input must not silently switch a match to elimination.
+        if signal_target < 2 or signal_target > Relays.MAX_TARGET:
+            signal_target = Relays.DEFAULT_TARGET
+        var control: Dictionary = Relays.create(state["terrain"], signal_target, modern_mode, faction)
         if not control.is_empty():
             state["control"] = control
     if economy_mode:
         var urban: Dictionary = Economy.create(state["terrain"], modern_mode)
         if not urban.is_empty():
+            if modern_mode and facility_progression:
+                urban[Progression.ENABLED] = true
             state["economy"] = urban
     if modern_mode and economy_mode and state.has("economy"):
         state["units"] = Logistics.equip_army(state["units"])
@@ -47,7 +55,7 @@ static func start(units: Array, terrain: Array, first_faction: int = 0, fog_enab
             state["opening"] = deployment
     if fog_enabled:
         state["fog_enabled"] = true
-        return Visibility.update_exploration(state)
+        return Visibility.update_exploration_owned(state)
     return state
 
 static func move(state: Dictionary, unit_id: String, destination: Vector2i) -> Dictionary:
@@ -62,6 +70,8 @@ static func move(state: Dictionary, unit_id: String, destination: Vector2i) -> D
         var sight: Dictionary = Visibility.sight_snapshot(state, int(state["faction"]))
         var fog_action: Dictionary = FogMovement.resolve(state, unit_id, destination, sight["visible"], sight["explored"])
         var applied: Dictionary = _apply(state, fog_action)
+        if applied.get("valid",false) and fog_action.has("move_route"):
+            applied["move_route"] = fog_action["move_route"]
         if applied.get("valid", false) and fog_action.get("interrupted", false):
             applied["interrupted"] = true
             applied["requested"] = destination
@@ -85,6 +95,7 @@ static func attack(state: Dictionary, attacker_id: String, defender_id: String) 
     if applied.get("valid", false):
         applied["attacker_id"] = attacker_id
         applied["defender_id"] = defender_id
+        Evolution.award(applied)
     return applied
 
 # Explicit scenario-only API; no standard skirmish UI or unapproved defaults.
@@ -100,7 +111,7 @@ static func deploy_camp(state: Dictionary, builder_id: String, kind: String, pro
     if action.get("valid", false):
         Opening.record(action["state"])
         if Visibility.enabled(action["state"]):
-            action["state"] = Visibility.update_exploration(action["state"])
+            action["state"] = Visibility.update_exploration_owned(action["state"])
     return action
 
 # Explicit structure target: never confuse a camp with the unit occupying it.
@@ -110,6 +121,42 @@ static func attack_camp(state: Dictionary, attacker_id: String, cell: Vector2i) 
     # variants or repeat a full terrain scan in this entry point.
     return CampCombat.attack(state,attacker_id,cell)
 
+# Explicit opt-in, same authority and opening allowance as recruitment.
+static func activate_power(state:Dictionary)->Dictionary:
+    if not _valid_action_authority(state) or not Opening.can_order(state):
+        return {"valid":false,"state":state.duplicate(true)}
+    var result:Dictionary = Powers.activate(state)
+    if result.valid:
+        Opening.record(result.state)
+        result.action="power"
+    return result
+
+static func refit_unit(state:Dictionary,id:String,kit:String)->Dictionary:
+    if not _valid_action_authority(state) or not Opening.can_order(state):
+        return {"valid":false,"state":state.duplicate(true)}
+    var result:Dictionary = Evolution.apply(state,id,kit)
+    if result.valid:
+        Opening.record(result.state)
+        result.action="refit"
+        result.unit_id=id
+    return result
+
+static func upgrade_facility(state: Dictionary, cell: Vector2i) -> Dictionary:
+    if not _valid_action_authority(state) or not state.has("economy") or not Opening.can_order(state):
+        return {"valid":false,"state":state.duplicate(true)}
+    var economy: Dictionary = state["economy"]
+    var faction: int = state["faction"]
+    var offer: Dictionary = Progression.next_upgrade(economy,Economy.site_at(economy,cell),faction)
+    if offer.is_empty() or economy["credits"][faction] < offer["cost"]:
+        return {"valid":false,"state":state.duplicate(true)}
+    var next: Dictionary = state.duplicate(true)
+    var site: Dictionary = Economy.site_at(next["economy"],cell)
+    site[Progression.TIER] = offer["tier"]
+    site["produced_turn"] = economy["turn"]
+    next["economy"]["credits"][faction] -= offer["cost"]
+    Opening.record(next)
+    return {"valid":true,"state":next,"cost":offer["cost"],"tier":offer["tier"],"action":"upgrade","cell":cell}
+
 static func purchase(state: Dictionary, factory_pos: Vector2i, role: String) -> Dictionary:
     if not _valid_action_authority(state) or not Opening.can_order(state):
         return {"valid":false, "state":state.duplicate(true)}
@@ -117,7 +164,7 @@ static func purchase(state: Dictionary, factory_pos: Vector2i, role: String) -> 
     if order.get("valid", false):
         Opening.record(order["state"])
         if Visibility.enabled(order["state"]):
-            order["state"] = Visibility.update_exploration(order["state"])
+            order["state"] = Visibility.update_exploration_owned(order["state"])
     return order
 
 static func resupply(state: Dictionary, unit_id: String) -> Dictionary:
@@ -125,6 +172,7 @@ static func resupply(state: Dictionary, unit_id: String) -> Dictionary:
         return {"valid":false, "state":state.duplicate(true)}
     var action: Dictionary = Logistics.resupply(state, unit_id)
     if action.get("valid",false):
+        Evolution.supply_credit(action)
         Opening.record(action["state"])
     return action
 
@@ -156,14 +204,21 @@ static func end_turn(state: Dictionary, camp_service_policy: Dictionary = {}) ->
             next = Visibility.update_exploration_owned(next)
         return {"valid": true, "state": next}
     if next.has("economy"):
-        next = Economy.finish_turn_owned(next)
+        var completed:Dictionary={}
+        next = Economy.finish_turn_owned(next,completed)
+        if Progression.enabled(next.economy):
+            Evolution.capture_credit(completed)
     if next.has("control"):
         next = Relays.finish_turn_owned(next)
         # A relay-score victory stops the match at the end of the scoring
         # faction's turn; never grant the loser a bonus reply turn.
         if int(next.get("winner", -1)) != -1:
+            if Visibility.enabled(next):
+                next = Visibility.update_exploration_owned(next)
             return {"valid": true, "state": next}
-    # The responder and every later phase can order freely.
+    # Mirror a balanced Evolution deployment once. Explicitly unrestricted
+    # starts and pre-Evolution matches keep their existing turn sequence.
+    var mirror_opening := state.has("opening") and Progression.enabled(next.get("economy",{}))
     next.erase("opening")
     next["faction"] = 1 - int(state["faction"])
     # One deterministic half-turn elapsed; both factions see exactly the
@@ -174,7 +229,14 @@ static func end_turn(state: Dictionary, camp_service_policy: Dictionary = {}) ->
     # Continue with the post-upkeep army, never restore the pre-consumption array.
     next["units"] = Turns.begin_turn_owned(next["units"], next["faction"])
     if next.has("economy"):
-        next = Economy.begin_turn_owned(next)
+        if next["economy"]["turn"] == 1 and (mirror_opening or Economy.is_district_economy(next["economy"])):
+            # Both first turns draw only on the starting bank. From the
+            # second turn onward, city income posts at start of turn.
+            var reply_budget: Dictionary = Opening.create(next["units"],next["faction"])
+            if not reply_budget.is_empty():
+                next["opening"] = reply_budget
+        else:
+            next = Economy.begin_turn_owned(next)
     if Visibility.enabled(next):
         next = Visibility.update_exploration_owned(next)
     return {"valid": true, "state": next}
@@ -190,6 +252,8 @@ static func _valid_action_authority(state:Dictionary)->bool:
         return false
     if state.has("economy") and (not state["economy"] is Dictionary or not Economy.valid(state["economy"],state["terrain"])):
         return false
+    if not Powers.valid(state.get("economy",{})) or not Evolution.valid(state):
+        return false
     if state.has("control") and (not state["control"] is Dictionary or not Relays.valid(state["control"],state["terrain"])):
         return false
     if (state.has("camps") or state.has(Camps.RULES_FIELD)) and not Camps.valid(state):
@@ -199,12 +263,19 @@ static func _valid_action_authority(state:Dictionary)->bool:
 static func _apply(state: Dictionary, action: Dictionary) -> Dictionary:
     if not action.get("valid", false):
         return {"valid": false, "state": state.duplicate(true)}
-    var next: Dictionary = state.duplicate(true)
+    # MoveActions, BattleActions and FogMovement already return a detached
+    # army. Copy the rest of the snapshot without cloning the old army only
+    # to discard it. Keep the original key order for deterministic saves.
+    var shell: Dictionary = state.duplicate(false)
+    shell["units"] = null
+    var next: Dictionary = shell.duplicate(true)
     next["units"] = action["units"]
+    if next.has("economy"):
+        Economy.prune_captures_owned(next)
     next["winner"] = Turns.winner(next["units"])
     Opening.record(next)
     if Visibility.enabled(next):
-        next = Visibility.update_exploration(next)
+        next = Visibility.update_exploration_owned(next)
     var response := {"valid": true, "state": next}
     # Preserve public exchange facts for combat feedback and tactical hints.
     # The live battle state itself stores only persistent HP/ammo, not events.

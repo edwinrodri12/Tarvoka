@@ -4,6 +4,10 @@
 
 [Prompt para copiar en Claude Code](PROMPT_CLAUDE.md)
 
+## Integración posterior
+
+[Estado consolidado de la rama jugable](CIERRE_INTEGRACION_43.md). Incluye la captura por puntos, las reglas de Evolución, el avance del muelle, el catálogo, la IA y las pruebas de reconstrucción del mapa. Los APK citados abajo son anteriores.
+
 ## Punto de partida
 
 La APK pública de QA se construyó desde `fa9af2d`. La rama de integración llegó a `f29bddb` con los validadores, el visor y documentación. Al revisar, main seguía en `b24c4c4`. Comprobar de nuevo antes de trabajar. El informe de Edwin corresponde a esta ronda, sin confirmación del hash instalado, teléfono, perfil gráfico ni FPS exactos. No descartar sus observaciones por resultados en escritorio.
@@ -316,10 +320,11 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
   - Los textos 2D "Captura pendiente al finalizar turno" siguen siendo correctos: el avance se aplica al terminar el turno.
   - **APK `fbf3fec`** en Descargas: `TARVOKA-debug-fbf3fec-conquista-puntos.apk`, 114,6 MB, sha256 empieza por `90AD359F`. Run 50710207573.
 - **Reutilización de modelos entre reconstrucciones (21-dic, noche).** Pedido por Edwin.
-  - Al confirmar una orden, la escena nueva adopta los modelos de unidad que ninguna animación tocó (`BattleTerrain3D.take_reusable_units`, `REUSABLE_ROLES`). La clave exacta incluye rol, bando, arte, vida, calidad, cupo de detalle y, en infantería, casilla y suelo. Si algo difiere, se construye como antes.
+  - Al confirmar una orden, la escena nueva adopta los modelos de unidad que ninguna animación tocó (`BattleUnitTransfer3D`). Es el mecanismo que ya existía en integración para nueve clases (`517beba2`), unificado con este trabajo: ahora cubre 19, incluidos ingeniero y fusilero, que eran los más caros. La clave exacta (`BattleTerrain3D._reuse_key`) incluye rol, bando, arte, vida, `kit`, `merit`, calidad, cupo de detalle y, en infantería, casilla y suelo. Si algo difiere, se construye como antes.
   - `TOUCHED` marca lo que mueve o decora un modelo vivo (movimiento público, G11, G13). La infantería que termina su animación vuelve a su estado construido y se conserva también.
   - Barcos y aviones de ataque quedan fuera: sus controladores de restos y pose son los dueños. Nunca se reutiliza entre partidas, jugadores ni calidades, y una unidad que entra en niebla se libera.
-  - Prueba `test_unit_model_reuse` (5004 comprobaciones, nodo a nodo contra una escena de cero; en CI). Medidas en `R1_R2_RENDIMIENTO.md`.
+  - `test_live_unit_transfer` se adaptó en un punto: el ingeniero ahora se conserva en vez de reconstruirse.
+  - Prueba `test_unit_model_reuse` (unas 5000 comprobaciones, nodo a nodo contra una escena de cero; en CI). Medidas en `R1_R2_RENDIMIENTO.md`.
 - **Defecto corregido: las unidades olvidaban su orientación.** `open_from_board` llamaba a `clear_camera_bookmark()`, que también borraba los rumbos, en cada reconstrucción. Desde la segunda orden todas volvían a la orientación de despliegue. Los rumbos solo se borran ahora con otro tablero u otra partida.
 - **Mapa a pantalla completa, rehecho (21-dic, noche).** Edwin lo pidió de nuevo: el modo anterior dejaba márgenes grises.
   - Botón «MAPA» con icono dibujado por código (el símbolo ⛶ podía faltar en la fuente del teléfono); dentro, «SALIR».

@@ -44,6 +44,7 @@ const EnemyCard = preload("res://scripts/ui/EnemyUnitCard.gd")
 const EnemyIntel = preload("res://scripts/core/TacticalHints.gd")
 const FullUnitData = preload("res://scripts/ui/UnitDetailData.gd")
 const FullUnitPanel = preload("res://scripts/ui/UnitDetailPanel.gd")
+const PublicSight = preload("res://scripts/core/Visibility.gd")
 const InspectionLayout = preload("res://scripts/ui/InspectionCardLayout.gd")
 const CityPerfProbe = preload("res://scripts/ui/City3DPerfProbeV7.gd")
 
@@ -326,6 +327,8 @@ func _ready() -> void:
     immersive_hud.connect("unit_details_requested",Callable(self,"_open_3d_unit_detail"))
     immersive_hud.connect("zoom_requested",Callable(self,"_zoom_from_hud"))
     immersive_hud.connect("center_requested",Callable(self,"_center_camera_on_own_units"))
+    # The shared HUD's 3D entry point only has a receiver on the 2D map.
+    (immersive_hud.get("battle_3d_button") as Button).hide()
     # A fullscreen 3D view needs its own explicit return button.
     (immersive_hud.get("expand_button") as Button).hide()
     var hud_top: HBoxContainer = (immersive_hud.get("top_bar") as PanelContainer).get_child(0)
@@ -501,7 +504,7 @@ func _visible_enemy_at(cell: Vector2i) -> String:
     return ""
 
 # Show (or with "" hide) the enemy card and paint that enemy's reach.
-func _show_enemy_card(enemy_id: String) -> void:
+func _show_enemy_card(enemy_id: String, preview:bool=false) -> void:
     if enemy_card == null:
         return
     if enemy_id.is_empty():
@@ -518,10 +521,60 @@ func _show_enemy_card(enemy_id: String) -> void:
             enemy_card.bind(unit,full)
             building_info_panel.hide()
             _layout_3d_enemy_card()
-            if full:
+            if full and not preview:
                 _selected_hint_unit_id = enemy_id
                 _refresh_ranges()
             return
+
+# Project only confirmed HP changes for the exact participants. An
+# unseen enemy, unrelated casualty or consumed friendly is never displayed.
+func _show_confirmed_hp_loss(before: Dictionary, after: Dictionary, order: Dictionary) -> void:
+    if not is_instance_valid(_scene) or order.get("kind")!="attack":
+        return
+    var legacy: Node = _scene.get_node_or_null("LecturasDeDañoConfirmado")
+    if legacy!=null:
+        legacy.queue_free()
+    var group := Node3D.new()
+    group.name = "LecturasDeDañoConfirmado"
+    for uid in [str(order.get("target_id","")),str(order.get("unit_id",""))]:
+        if uid.is_empty() or not PublicSight.is_unit_visible(before,_viewing_side,uid):
+            continue
+        var prior: Dictionary = {}
+        var current: Dictionary = {}
+        for unit in before.get("units",[]):
+            if unit.get("id")==uid:
+                prior = unit
+                break
+        for unit in after.get("units",[]):
+            if unit.get("id")==uid:
+                current = unit
+                break
+        if prior.is_empty() or current.is_empty() or current.get("pos")!=prior.get("pos"):
+            continue
+        var cell: Vector2i = prior["pos"]
+        var remaining: int = maxi(0,int(current["hp"]))
+        var loss: int = int(prior["hp"])-remaining
+        if uid==order.get("unit_id") and prior.get("role","") in ["fpv","loitering","usv"]:
+            continue
+        if loss<=0 or not _cells.has(cell):
+            continue
+        var tag := Label3D.new()
+        tag.text = "−%d PV · %s" % [loss,"Destruida" if remaining==0 else "Quedan %d PV" % remaining]
+        tag.font_size = 40
+        tag.outline_size = 10
+        tag.pixel_size = 0.012
+        tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+        tag.no_depth_test = true
+        tag.modulate = Color("#FFD28C")
+        tag.position = Terrain.world_at(cell)+Vector3(0,Terrain.model_surface_y(_cells,cell)+3.05,0)
+        group.add_child(tag)
+    if group.get_child_count()==0:
+        group.free()
+        return
+    _scene.add_child(group)
+    var animation := group.create_tween()
+    animation.tween_interval(2.1)
+    animation.tween_callback(group.queue_free)
 
 func _close_3d_building_card() -> void:
     if building_info_panel == null:
@@ -1574,6 +1627,40 @@ static func overview_size(dims: Vector2i, extent: Vector2) -> float:
     var span := float(dims.x+dims.y)*Terrain.CELL*cos(DEFAULT_YAW)
     return maxf(7.0,maxf(span/aspect,span*sin(ELEVATION))/0.92)
 
+# The overview can put an entire deployment under the radar on large
+# fogged boards. Fit the friendly formation in the unobstructed middle
+# instead. Neither unseen terrain nor enemy deployments affect the camera.
+static func deployment_frame(state: Dictionary, viewer: int, dims: Vector2i, extent: Vector2) -> Dictionary:
+    if (viewer not in [0,1] or not PublicSight.enabled(state) or not state.has("opening")
+            or dims.x <= 10 or dims.y <= 8 or not state.get("units") is Array):
+        return {}
+    var right := Vector3(cos(DEFAULT_YAW),0,-sin(DEFAULT_YAW))
+    var forward := Vector3(sin(DEFAULT_YAW),0,cos(DEFAULT_YAW))
+    var bounds := Rect2()
+    var found := false
+    for unit in state.units:
+        if (not unit is Dictionary or unit.get("faction") != viewer or not unit.get("hp") is int
+                or unit.hp <= 0 or not unit.get("pos") is Vector2i or not Rect2i(Vector2i.ZERO,dims).has_point(unit.pos)):
+            continue
+        var world := Terrain.world_at(unit.pos)
+        var point := Vector2(world.dot(right),world.dot(forward))
+        bounds = bounds.expand(point) if found else Rect2(point,Vector2.ZERO)
+        found = true
+    if not found:
+        return {}
+    var aspect := extent.x/extent.y if NativeFramebuffer.valid_logical_extent(extent) else 16.0/9.0
+    var width := bounds.size.x+2.0*Terrain.CELL
+    var depth := (bounds.size.y+2.0*Terrain.CELL)*sin(ELEVATION)
+    var zoom := maxf(7.0*Terrain.CELL,maxf(width/(0.54*aspect),depth/0.46))
+    if zoom >= overview_size(dims,extent):
+        return {}
+    var middle := bounds.get_center()
+    var last := Terrain.world_at(dims-Vector2i.ONE)
+    # Leave room towards the front, plus clearance for aircraft and HP bars.
+    var offset := clampf(last.dot(right)*0.5-middle.x,-0.07*zoom*aspect,0.07*zoom*aspect)
+    var focus := right*(middle.x+offset)+forward*(middle.y-0.05*zoom/sin(ELEVATION))
+    return {"zoom":zoom,"focus":Vector3(clampf(focus.x,0,last.x),GROUND_Y,clampf(focus.z,0,last.z))}
+
 func clear_camera_bookmark() -> void:
     _camera_bookmark.clear()
     # A replaced battle session starts from deployment headings again.
@@ -1676,6 +1763,8 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     if is_instance_valid(_climate) and is_instance_valid(_live_board) and preserve_sfx_owner:
         initial = _climate.weights()
         initial_motion=_climate.motion_state()
+    var transfer: Terrain.UnitTransfer = Terrain.UnitTransfer.new() if _opening_live else null
+    var reuse_live := reuse_unit_models and transfer != null and preserve_sfx_owner and _viewing_side == viewer and _high_quality_live == high_quality
     _viewing_side = viewer if viewer in [0,1] else 0
     var public_selection: String = _friendly_selection(state,selected_id,_viewing_side)
     # Preserve the full live rectangle during a turn refresh. Avoid
@@ -1704,19 +1793,19 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     _cursor = null
     _ranges_node = null
     _engineer_index.detach_for_rebuild()
-    _public_motion.reset()
     # Same live battle, same viewer, same quality: hand over the unit models
     # nothing has animated. Never across battles, sides or detached previews.
-    var donors: Dictionary = {}
-    if reuse_unit_models and preserve_sfx_owner and is_instance_valid(_scene) and high_quality == _high_quality_live and int(_scene.get_meta("viewer",-1)) == _viewing_side:
-        donors = Terrain.take_reusable_units(_scene)
+    if reuse_live and is_instance_valid(_scene):
+        transfer.collect(_scene,_public_motion._active)
+    _public_motion.reset()
     if is_instance_valid(_scene):
         _scene.free()
     _scene = null
     _high_quality_live = high_quality
     _apply_render_options()
-    var model: Node3D = Terrain.build(state,public_selection,_viewing_side,false,false,false,false,false,high_quality,{},donors)
-    Terrain.free_units(donors)
+    var model: Node3D = Terrain.build(state,public_selection,_viewing_side,false,false,false,false,false,high_quality,{},transfer)
+    if transfer != null:
+        transfer.discard_remaining()
     if model == null:
         _selected_cell = Vector2i(-1,-1)
         _dims = Vector2i.ZERO
@@ -1828,6 +1917,7 @@ func open_from_board(board: Control, show_ranges: bool = true) -> bool:
     if _headings_board != board.get_instance_id():
         _headings_board = board.get_instance_id()
         _public_motion.clear_headings()
+    var fresh_view := _live_board != board
     _opening_live = true
     var opened: bool = open_from_state(state,str(board.get("selected_id")),viewer,show_ranges,high_quality,true,_live_board==board)
     _opening_live = false
@@ -1842,6 +1932,13 @@ func open_from_board(board: Control, show_ranges: bool = true) -> bool:
         if not _auto_fit:
             _camera_size = _camera_bookmark.zoom
         _refresh_camera()
+    elif fresh_view:
+        var frame := deployment_frame(state,viewer,_dims,holder.size)
+        if not frame.is_empty():
+            _auto_fit = false
+            _look_at = frame.focus
+            _camera_size = frame.zoom
+            _refresh_camera()
     # The bookmark is used once. The headings are NOT: this runs on every
     # rebuild, and clearing them here turned all units back to their
     # deployment facing from the second order on (Edwin, 20/21-dic).
@@ -2100,7 +2197,10 @@ func tap_battle_cell(cell: Vector2i) -> bool:
     if intent.get("kind","") == "attack":
         _selected_hint_unit_id = selected_before
         _refresh_ranges()
-        return _preview_3d_intent(intent)
+        var staged: bool = _preview_3d_intent(intent)
+        if staged:
+            _show_enemy_card(str(intent.get("target_id","")),true)
+        return staged
     if intent.get("kind","") == "move":
         _selected_hint_unit_id = selected_before
         _refresh_ranges()
@@ -2675,8 +2775,11 @@ func _confirm_3d_order() -> void:
             var prior_patrol: PatrolActions=before_scene.get_node_or_null("M01_AccionesBatalla") as PatrolActions
             if prior_patrol!=null:
                 carried_patrol_wrecks=prior_patrol.take_wrecks_for_refresh()
+    var hit_before: Dictionary = _order_quote.get("state",{})
     _order_quote.clear()
     _refresh_from_board()
+    if committed:
+        _show_confirmed_hp_loss(hit_before,_current_state(),order)
     _adopt_a07_public_wrecks(wrecks)
     _adopt_a08_public_wrecks(a08_wrecks)
     _show_defeated_patrols(patrol_wrecks)
@@ -3121,6 +3224,7 @@ func inspect_cell(cell: Vector2i, recenter: bool = true) -> bool:
     if not _cells.has(cell):
         return false
     _selected_cell = cell
+    _show_enemy_card("")
     _inspect_3d_site(cell)
     var selected_friendly: String = _friendly_unit_at(cell)
     if not selected_friendly.is_empty():

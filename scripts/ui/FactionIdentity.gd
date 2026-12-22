@@ -3,8 +3,7 @@ class_name TarvokaFactionIdentity
 
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 
-# Presentation-only IDs for the two *engine* sides, not eight independent
-# tactical sides. Approved faction balance/commander powers remain unchanged.
+# Two engine sides. Only the optional Evolution rules use identity for orders.
 const STATE_FIELD := "visual_factions"
 const BLUE := "0"
 const RED := "1"

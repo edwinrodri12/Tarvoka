@@ -5,7 +5,9 @@ class_name TarvokaTouchBoard
 signal tactical_action_committed(facts: Dictionary)
 signal tactical_phase_completed(completed_side: int)
 
+const Flash = preload("res://scripts/ui/CommanderFlash.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
+const Conquest = preload("res://scripts/core/ConquestOpening.gd")
 const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const BasicAI = preload("res://scripts/core/BasicAI.gd")
 const BattleCodec = preload("res://scripts/core/SaveCodec.gd")
@@ -133,13 +135,20 @@ func _ready() -> void:
     new_game()
 
 func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = false, relay_mode: bool = false, specialized: bool = false, economy_mode: bool = false, modern: bool = false, first_faction: int = 0, map_seed: int = 0, map_dimensions: Vector2i = Vector2i(10,8), chosen_factions: Dictionary = {}, weather: String = "clear", dynamic_weather: bool = false,
-        visual_biome: String = Winter.TEMPERATE) -> void:
+        visual_biome: String = Winter.TEMPERATE, conquest: bool = false, evolution: bool = false, basic_intel: bool = false, signal_target: int = Session.Relays.DEFAULT_TARGET) -> void:
+    var conquest_ledger: Dictionary = {}
+    if conquest:
+        if not Conquest.available(scenario_id,map_dimensions):
+            return
+        conquest_ledger = Conquest.economy(Scenarios.terrain(scenario_id,map_dimensions))
+        if conquest_ledger.is_empty():
+            return
     _reset_ai_presentation()
     campaign_locked = false
     campaign_markers.clear()
-    symmetric_setup = symmetric
-    specialized_roster = specialized or modern
-    modern_roster = modern
+    symmetric_setup = conquest or symmetric
+    specialized_roster = conquest or specialized or modern
+    modern_roster = conquest or modern
     var enemy_hp: int = 10 if symmetric else 8
     var enemy_attack: int = 5 if symmetric else 4
     if not Rules.supported_size(map_dimensions):
@@ -165,6 +174,8 @@ func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = fa
         units = Roles.experimental_armies(symmetric)
     if modern_roster:
         units = Roles.modern_armies(symmetric)
+    if conquest:
+        units = Conquest.units()
     if fog_mode and not specialized_roster:
         # Classic recon scouts are mirrored: mobility 4, sight 5.
         units.append({"id":"S","faction":0,"hp":6,"pos":Vector2i(1,3),"move_points":4,"attack":2,"defense":0,"cover":0,"vision":5,"acted":false})
@@ -175,7 +186,16 @@ func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = fa
             unit["pos"] = Vector2i(Scenarios.scale_x(old.x,map_dimensions),
                 Scenarios.scale_y(old.y,map_dimensions))
     var opener: int = first_faction if first_faction in [0,1] else 0
-    state = Session.start(units, terrain, opener, fog_mode, relay_mode, economy_mode, modern_roster, true, weather, dynamic_weather)
+    state = Session.start(units, terrain, opener, fog_mode, relay_mode, conquest or economy_mode, modern_roster, true, weather, dynamic_weather, evolution and not conquest, signal_target)
+    if conquest:
+        state["economy"] = conquest_ledger
+        # Recompute initial sight using the conquest districts, never legacy bases.
+        if fog_mode:
+            state.erase("contacts")
+            state.erase("explored")
+            Visibility.update_exploration_owned(state)
+    if basic_intel:
+        state.enemy_intel="basic"
     # Persistent decorative setting: separate from snow weather penalties.
     # Omitted from normal/legacy matches to preserve v1 save payloads.
     if Winter.valid(visual_biome) and visual_biome != Winter.TEMPERATE:
@@ -184,7 +204,7 @@ func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = fa
     weather_visual_previous = weather_visual_current
     weather_blend = 1.0
     if Identity.is_valid(chosen_factions):
-        # Cosmetic team presentation only; no new engine faction values.
+        # Two engine sides. In evolution matches the chosen commander also selects the power.
         state[Identity.STATE_FIELD] = chosen_factions.duplicate(true)
     inspected_cell = Vector2i(-1,-1)
     if is_seeded:
@@ -1030,7 +1050,7 @@ func _flush_sfx_receipts() -> void:
         if _sfx_receipt_current(receipt):
             _play_sfx_receipt(receipt)
 
-func _record_move_effect(before: Dictionary, after: Dictionary, unit_id: String) -> void:
+func _record_move_effect(before: Dictionary, after: Dictionary, unit_id: String, committed_path: Array = []) -> void:
     if unit_id.is_empty():
         return
     var old: Dictionary = {}
@@ -1047,7 +1067,7 @@ func _record_move_effect(before: Dictionary, after: Dictionary, unit_id: String)
         return
     if _ai_running and not ai_detailed:
         return
-    var motion := RouteMotion.record(before,after,old,current["pos"],presentation_viewer(before),_ai_running)
+    var motion := RouteMotion.record(before,after,old,current["pos"],presentation_viewer(before),_ai_running,committed_path)
     if motion.is_empty():
         return
     var destination: Vector2i=current["pos"]
@@ -1376,7 +1396,7 @@ func _commit_order(order: Dictionary) -> bool:
     elif kind=="attack_camp":
         _record_camp_attack_effect(prior_state,result,unit_id)
     elif kind == "move":
-        _record_move_effect(prior_state, state, unit_id)
+        _record_move_effect(prior_state, state, unit_id,result.get("move_route",[]))
     elif kind=="deploy_camp":
         _play_public_action_sfx("repair")
     selected_factory_pos = Vector2i(-1,-1)
@@ -1395,7 +1415,7 @@ func _commit_order(order: Dictionary) -> bool:
             not TacticalHints.camp_targets(state,unit_id).is_empty())
         if bool(result.get("interrupted", false)):
             selected_id = unit_id if not follow_up["attacks"].is_empty() else ""
-            message = "Avance detenido: obstáculo o contacto fuera de visión."
+            message = "Avance detenido: límite de movimiento, terreno o contacto."
         elif not follow_up["attacks"].is_empty() or camp_follow:
             selected_id = unit_id
             message = "Movimiento completado. Selecciona una orden de campamento o un objetivo rojo." if camp_follow else "Movimiento completado. Ahora selecciona un objetivo rojo para atacar."
@@ -1414,6 +1434,11 @@ func _commit_order(order: Dictionary) -> bool:
         var incoming: int = int(result.get("counter_damage",0))
         var exchange_text := "Ataque: Enemigo -%d HP. Respuesta: -%d HP propios." % [outgoing,incoming]
         message = "Impacto confirmado. Municion de un solo uso consumida. " + exchange_text if not str(result.get("consumed_unit_id", "")).is_empty() else exchange_text
+    if kind=="attack" and Session.Progression.enabled(state.get("economy",{})):
+        for unit in state.units:
+            if unit.id==unit_id and unit.hp>0 and unit.has("merit"):
+                message+=" "+Session.Evolution.label(unit)
+                break
     if Opening.remaining(state) == 0 and int(state.get("winner",-1)) == -1:
         message += " Apertura completada: pulsa Terminar turno."
     return true
@@ -1451,6 +1476,38 @@ func resupply_selected() -> bool:
 
 # Purchases come from a selected, currently owned and unoccupied workshop.
 # The definitive decision is validated again by BattleSession.purchase.
+func can_develop()->bool:
+    return not campaign_locked and not _ai_running and not compare_mode and pending_order.is_empty() and state.get("winner",-1)==-1 and (not ai_enabled or state.faction==0) and Opening.can_order(state) and Session.Progression.enabled(state.get("economy",{}))
+
+func develop(order:Dictionary)->bool:
+    if not can_develop():
+        return false
+    var before:Dictionary = state
+    var result:Dictionary
+    match order.get("action",""):
+        "power": result=Session.activate_power(state)
+        "upgrade": result=Session.upgrade_facility(state,order.cell)
+        "refit": result=Session.refit_unit(state,order.id,order.kit)
+        _: return false
+    if not result.valid:
+        return false
+    state=result.state
+    cancel_selection()
+    message=result.get("summary","Instalación mejorada a nivel "+str(result.get("tier","")))
+    if result.action=="power":
+        _present_power(before,message,false)
+    tactical_action_committed.emit({"kind":result.action,"result":result})
+    _write_autosave()
+    queue_redraw()
+    return true
+
+func _present_power(before:Dictionary,summary:String,enemy:bool)->void:
+    var power:Dictionary = Session.Powers.describe(before)
+    # Only public commander identity and effect are announced under fog.
+    if enemy and Visibility.enabled(before):
+        summary="El rival ha activado su poder."
+    Flash.present(self,power.key,power.name,summary,battery_saver)
+
 func can_purchase_selected(role: String) -> bool:
     if campaign_locked or _ai_running or selected_factory_pos == Vector2i(-1,-1) or not pending_order.is_empty() or not Opening.can_order(state):
         return false
@@ -1775,7 +1832,7 @@ func tap_tactical_cell(cell: Vector2i) -> void:
             else:
                 selected_factory_pos = Vector2i(-1,-1)
                 if site["kind"] == "city":
-                    message = "Ciudad (%s): genera ingresos al iniciar turno. Infanteria la captura al finalizar turno." % owner_text
+                    message = "Ciudad (%s): genera ingresos al iniciar turno. Captura de 20 puntos. Infantería sana aporta 10 por turno." % owner_text
                 else:
                     message = "Taller (%s): produce unidades para su propietario." % owner_text
             found = true
@@ -1885,6 +1942,8 @@ func _begin_ai_turn() -> bool:
     _ai_actions_left = (state.get("units", []) as Array).size() * 2
     if state.has("economy"):
         _ai_actions_left += state["economy"]["sites"].size()
+    if Session.Progression.enabled(state.get("economy",{})):
+        _ai_actions_left += 4 # Investment, power and up to two renewed attacks.
     _ai_counts = {"move":0,"attack":0,"produce":0,"resupply":0,"deploy_camp":0,"attack_camp":0}
     _ai_delay = 0.0
     _ai_last_action_observable = false
@@ -1933,6 +1992,8 @@ func _advance_ai_action() -> bool:
     state = result["state"]
     _ai_last_action_observable = _ai_action_observable(prior_state,result)
     var kind: String = str(result.get("action",""))
+    if kind=="power":
+        _present_power(prior_state,result.summary,true)
     var committed_event:Dictionary={"kind":kind,"unit_id":str(result.get("unit_id",result.get("attacker_id",""))),"result":result}
     # Internal, synchronous presentation context only. Hidden and fast AI
     # orders must not allocate a receipt or extend the presentation pause.
@@ -1944,7 +2005,7 @@ func _advance_ai_action() -> bool:
     elif kind=="attack_camp":
         _record_camp_attack_effect(prior_state,result,str(result.get("attacker_id","")))
     elif kind == "move":
-        _record_move_effect(prior_state, state, str(result.get("unit_id", "")))
+        _record_move_effect(prior_state, state, str(result.get("unit_id", "")),result.get("move_route",[]))
     if _ai_counts.has(kind):
         _ai_counts[kind] += 1
     return true

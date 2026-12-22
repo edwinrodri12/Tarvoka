@@ -104,6 +104,18 @@ func _run() -> void:
     invalid["units"][0]["pos"][0]=0.5
     assert(not state.accept_view({"id":M},{"ok":true,"view":invalid}))
     assert(state.current_view()==normalized)
+    for key in ["units","fog","active_seat","winner","terrain","own_credits"]:
+        var conflict:Dictionary=normalized.duplicate(true)
+        match key:
+            "units": conflict.units[0].hp-=1
+            "fog": conflict.fog[0][0]="explored"
+            "active_seat": conflict.active_seat=1
+            "winner": conflict.winner=1
+            "terrain": conflict.terrain[0][0]="forest"
+            "own_credits": conflict.own_credits+=1
+        assert(MatchState.validate_view(conflict,0))
+        assert(not state.accept_view({"id":M},{"ok":true,"view":conflict}))
+        assert(state.current_view()==normalized)
     assert(state.accept_view({"id":M},{"ok":true,"view":initial}))
     initial["units"][0]["hp"]=0
     assert(state.current_view()["units"][0]["hp"]==10)

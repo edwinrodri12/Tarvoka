@@ -74,6 +74,8 @@ static func inspect(state: Dictionary, unit_id: String, viewer: int = 0) -> Dict
         "%d / %d" % [int(data["fuel"]),int(data.get("fuel_max",0))]
         if data.has("fuel") else "No utiliza")
     var level_value: String = str(selected.get("level","")) if selected.has("level") else ""
+    if state.get("economy",{}).get("facility_progression",false):
+        level_value=preload("res://scripts/core/UnitEvolution.gd").label(selected)
     var features: PackedStringArray = []
     if Economy.can_capture(selected):
         features.append("Puede capturar instalaciones")

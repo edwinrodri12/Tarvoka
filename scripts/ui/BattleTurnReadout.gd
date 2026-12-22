@@ -123,13 +123,14 @@ static func strategic_header(state: Dictionary, vs_ai: bool) -> Dictionary:
         if scores is Array and scores.size() == 2 and scores[0] is int and scores[0] >= 0 and scores[1] is int and scores[1] >= 0 and target is int and target > 0:
             output["relay_visible"] = true
             output["signal"] = scores.duplicate()
-            var relay_text: String = "SENAL: Azul %d | Rojo %d / %d" % [scores[0],scores[1],target]
+            output["signal_target"] = target
+            var relay_text: String = "SEÑAL · Azul %d | Rojo %d / %d" % [scores[0],scores[1],target]
             var fair: Variant = control.get("fair_round",false)
             var paired: Variant = control.get("round_scoring",false)
             var turns: Variant = control.get("turns")
             if winner == -1 and fair is bool and fair and paired is bool and turns is int and turns >= 0:
                 if paired and turns % 2 == 1:
-                    relay_text += " | Senal pendiente: se acredita al cerrar la ronda"
+                    relay_text += " | Señal pendiente hasta el cierre de la ronda"
                 elif turns % 2 == 1 and maxi(scores[0],scores[1]) >= target:
                     relay_text += " | Victoria pendiente de respuesta"
                 elif scores[0] == scores[1] and scores[0] >= target:

@@ -7,6 +7,7 @@ const Provider = preload("res://scripts/online/SupabaseSessionProviderV1.gd")
 const Canvas = preload("res://scripts/online/OnlineProjectionCanvasV1.gd")
 const Model = preload("res://scripts/online/OnlineTacticalIntentV1.gd")
 const Protocol = preload("res://scripts/online/OnlineClientProtocolV1.gd")
+const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 var _session
 var _provider
@@ -74,7 +75,7 @@ func _ready() -> void:
     _canvas.custom_minimum_size.y=230
     column.add_child(_canvas)
     _canvas.cell_selected.connect(_selected_cell)
-    var controls:=HBoxContainer.new()
+    var controls:=HFlowContainer.new()
     column.add_child(controls)
     _mode=OptionButton.new()
     for text_ in ["Mover","Atacar","Reabastecer","Finalizar turno"]:
@@ -92,6 +93,7 @@ func _ready() -> void:
     _submit=_button(controls,"Confirmar orden",_ask_order)
     _retry=_button(controls,"Recuperar orden",_ask_retry)
     _target=_label(column,"Selecciona una casilla para mover.",18)
+    _target.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
     _status=_label(column,"La autoridad del servidor decide todas las acciones.",18)
     _status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
     _confirm=ConfirmationDialog.new()
@@ -149,7 +151,7 @@ func _render_units() -> void:
             continue
         var mine: bool=int(unit["faction"])==_seat
         var option:=_own if mine else _enemy
-        option.add_item("%s · %d HP · %d,%d" % [unit["role"],int(unit["hp"]),int(unit["pos"][0])+1,int(unit["pos"][1])+1])
+        option.add_item("%s · %d PV · %d,%d" % [Roles.label(unit["role"]),int(unit["hp"]),int(unit["pos"][0])+1,int(unit["pos"][1])+1])
         var index:=option.item_count-1
         option.set_item_metadata(index,unit["id"])
         if unit["id"]==(prior_own if mine else prior_enemy):
@@ -191,9 +193,18 @@ func _actions() -> void:
     _submit.disabled=not can_send or _intent().is_empty()
     _retry.disabled=not ready or _session.journal_blocked() or _session.pending_order().is_empty()
     _own.disabled=not can_send or _mode.selected==3
-    _enemy.disabled=not can_send or _mode.selected!=1
+    _enemy.visible=_mode.selected==1
+    _enemy.disabled=not can_send or not _enemy.visible
     _mode.disabled=not can_send
-    _target.text="Destino: %d, %d" % [_cell.x+1,_cell.y+1] if _cell.x>=0 else "Selecciona una casilla del mapa."
+    match _mode.selected:
+        0:
+            _target.text="Destino %d, %d" % [_cell.x+1,_cell.y+1] if _cell.x>=0 else "Selecciona una casilla de destino."
+        1:
+            _target.text="Selecciona un objetivo rival en la lista o en el mapa." if _enemy.item_count else "No hay enemigos visibles."
+        2:
+            _target.text="Selecciona la unidad que recibirá suministros."
+        3:
+            _target.text="Las acciones restantes se perderán al ceder el turno."
     if _active() and _session.journal_blocked():
         _status.text="Diario local bloqueado. No se enviarán órdenes nuevas."
     elif _active() and not _session.pending_order().is_empty():
@@ -203,6 +214,16 @@ func _selected_cell(cell: Vector2i) -> void:
     if not _active() or not Model.cell_valid(_view,cell):
         return
     _cell=cell
+    if _mode.selected==1:
+        # Don't attack a previous target after tapping an empty or fogged tile.
+        _enemy.select(-1)
+        for item in _view.units:
+            if item.faction!=_seat and item.hp>0 and item.pos==[cell.x,cell.y]:
+                for index in _enemy.item_count:
+                    if _enemy.get_item_metadata(index)==item.id:
+                        _enemy.select(index)
+                        break
+                break
     _pending={}
     _confirm.hide()
     _actions()
@@ -214,7 +235,18 @@ func _ask_order() -> void:
     if intent.is_empty():
         return
     _pending={"revision":int(_view["revision"]),"intent":intent}
-    _confirm.dialog_text="¿Enviar la orden al servidor? El resultado solo aparecerá al actualizar la partida."
+    var source:=_own.get_item_text(_own.selected) if _own.selected>=0 else ""
+    match intent.kind:
+        "move":
+            _confirm.dialog_text="¿Mover a %d, %d?\n%s" % [_cell.x+1,_cell.y+1,source]
+            if _view.fog[_cell.y][_cell.x]!="visible":
+                _confirm.dialog_text+="\nEl destino está bajo niebla. Un obstáculo puede detener la marcha y gastar el movimiento."
+        "attack":
+            _confirm.dialog_text="¿Atacar al objetivo?\nTu unidad · %s\nObjetivo · %s" % [source,_enemy.get_item_text(_enemy.selected)]
+        "resupply":
+            _confirm.dialog_text="¿Reabastecer esta unidad?\n"+source
+        "end_turn":
+            _confirm.dialog_text="¿Finalizar el turno y ceder el control al rival?"
     Chrome.style_confirmation(_confirm,"Enviar orden")
     _confirm.popup_centered(Vector2i(520,180))
 
@@ -271,10 +303,23 @@ func _result(operation: String, result: Dictionary) -> void:
     if not _active() or operation not in ["view","submit"]:
         return
     if result.get("ok")==true:
-        _status.text="Orden confirmada. Actualiza para recibir el estado oficial." if operation=="submit" else "Estado oficial actualizado."
+        _status.text="Orden confirmada. Actualizando la posición oficial…" if operation=="submit" else "Estado oficial actualizado."
     else:
         _status.text="Solicitud no completada: "+str(result.get("code","unavailable"))
     _changed()
+    if operation=="submit" and (result.get("ok")==true or result.get("code")=="stale_revision"):
+        # Let all receipt listeners finish first. Never replay a mutation
+        # here or refresh another session after a logout or match change.
+        _sync_receipt.call_deferred(int(_view.get("revision",-1)))
+
+func _sync_receipt(prior:int)->void:
+    if not is_visible_in_tree() or is_queued_for_deletion() or not _idle():
+        return
+    if prior!=int(_view.get("revision",-1)) or not _session.pending_order().is_empty() or _session.journal_blocked():
+        return
+    if not _session.refresh_match():
+        _status.text="No se pudo actualizar la partida. Pulsa Actualizar para volver a consultar."
+    _actions()
 
 func _back() -> void:
     _clear_intent()

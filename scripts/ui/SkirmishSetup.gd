@@ -1,6 +1,8 @@
 extends PanelContainer
 class_name TarvokaSkirmishSetup
 
+const Relays = preload("res://scripts/core/RelayControl.gd")
+const SIGNAL_TARGETS := [Relays.DEFAULT_TARGET, 10, Relays.MAX_TARGET]
 const SafeMenuExtent = preload("res://scripts/ui/MenuSafeLayout.gd")
 
 signal start_requested(options: Dictionary)
@@ -15,6 +17,8 @@ var layout: VBoxContainer
 
 const Catalog = preload("res://scripts/ui/SkirmishMapCatalog.gd")
 const MapCode = preload("res://scripts/ui/SkirmishMapCode.gd")
+const Conquest = preload("res://scripts/core/ConquestOpening.gd")
+const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Backplate = preload("res://scripts/ui/GameUiBackdrop.gd")
@@ -26,6 +30,9 @@ const Winter = preload("res://scripts/ui/WinterBattleBiome.gd")
 var scenario_picker: OptionButton
 var biome_picker: OptionButton
 var size_picker: OptionButton
+const Powers = preload("res://scripts/core/CommanderPowers.gd")
+var evolution_toggle := CheckButton.new()
+var power_preview := Label.new()
 var roster_picker: OptionButton
 var fog_picker: OptionButton
 var weather_picker: OptionButton
@@ -34,6 +41,7 @@ var weather_cycle_picker: OptionButton
 var enemy_intel_picker: OptionButton
 var economy_picker: OptionButton
 var objective_picker: OptionButton
+var signal_picker: OptionButton
 var balance_picker: OptionButton
 var first_picker: OptionButton
 var seed_picker: SpinBox
@@ -47,6 +55,8 @@ var apply_map_button: Button
 var summary: Label
 var start_button: Button
 var map_preview: Control
+var map_section:Label
+var map_title:=Label.new()
 var preview_caption: Label
 var _preset_label: Label
 var selected_factions: Dictionary = Identity.defaults()
@@ -148,7 +158,7 @@ func _ready() -> void:
     rules_content.add_theme_constant_override("separation",8)
     rules_scroll.add_child(rules_content)
 
-    _section(content,"01  /  MAPA Y TERRENO")
+    map_section=_section(content,"01  /  MAPA Y TERRENO")
     scenario_picker = _picker(content,"Escenario",[
         "Campo abierto","Bosque de las Dos Rutas","Puentes de la Cuenca",
         "Costa de las Dos Bahías","Mapa aleatorio (semilla)","Geografía del bioma"
@@ -193,7 +203,6 @@ func _ready() -> void:
     var map_column := VBoxContainer.new()
     map_column.add_theme_constant_override("separation",6)
     map_card.add_child(map_column)
-    var map_title := Label.new()
     map_title.text = "RECONOCIMIENTO DEL TERRENO"
     map_title.add_theme_color_override("font_color",Chrome.GOLD)
     map_title.add_theme_font_size_override("font_size",15)
@@ -311,14 +320,24 @@ func _ready() -> void:
     faction_column.add_child(faction_button)
 
     _section(content,"04  /  REGLAS DE COMBATE")
-    roster_picker = _picker(content,"Ejercito",[
+    roster_picker = _picker(content,"Ejército",[
         "Clasico · unidades de prueba","Experimental · cinco clases",
-        "Moderno · 32 clases y bases"
+        "Moderno · 32 clases y bases","Conquista · 2 infantes por bando (prueba)"
     ])
     fog_picker = _picker(content,"Visibilidad",["Mapa descubierto","Niebla de guerra"])
-    economy_picker = _picker(content,"Economia",["Sin produccion","Con ciudades y fabricas"])
+    economy_picker = _picker(content,"Economía",["Sin producción","Con ciudades y fábricas"])
+    evolution_toggle.name = "Evolucion"
+    evolution_toggle.text = "Evolución y poderes de facción"
+    evolution_toggle.custom_minimum_size.y = 52
+    evolution_toggle.toggled.connect(func(_on:bool): _changed(true))
+    content.add_child(evolution_toggle)
+    power_preview.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    power_preview.add_theme_color_override("font_color",Chrome.TEXT)
+    content.add_child(power_preview)
     objective_picker = _picker(content,"Victoria",["Eliminar al rival","Control territorial"])
-    balance_picker = _picker(content,"Equilibrio",["Entrenamiento","Dos fuerzas simetricas"])
+    signal_picker = _picker(content,"Señal",["5 puntos · rápida","10 puntos · media","20 puntos · larga"])
+    signal_picker.get_popup().add_theme_constant_override("v_separation",22)
+    balance_picker = _picker(content,"Equilibrio",["Entrenamiento","Dos fuerzas simétricas"])
     first_picker = _picker(content,"Primer turno",["Azul (jugador)","Rojo (rival)"])
 
     weather_picker = _picker(content,"Clima",[
@@ -383,16 +402,21 @@ func _reflow() -> void:
     # keeps tiny desktop/editor windows usable, never defines a portrait game.
     var narrow: bool = viewport.y > viewport.x * 1.12
     preflight_columns.vertical = narrow
+    # Leave the actual map and all 48 px inputs above the fold on phones.
+    var compact:bool=not narrow and viewport.y<600.0
+    map_section.visible=not compact
+    map_title.visible=not compact
     map_preview.custom_minimum_size = Vector2(250,150 if narrow else
         (162 if viewport.y < 600.0 else 205))
     map_scroll.size_flags_stretch_ratio = 1.13
     rules_scroll.size_flags_stretch_ratio = 1.0
 
-func _section(parent: VBoxContainer, text_value: String) -> void:
+func _section(parent: VBoxContainer, text_value: String) -> Label:
     var item := Label.new()
     item.text = text_value
     Chrome.section(item)
     parent.add_child(item)
+    return item
 
 func _picker(parent: VBoxContainer, caption: String, items: Array) -> OptionButton:
     var row := HBoxContainer.new()
@@ -425,6 +449,8 @@ func _preset(row: HBoxContainer, caption: String, index: int) -> void:
     Chrome.emphasize(button,"primary" if index == 1 else "secondary")
 
 func apply_preset(index: int) -> void:
+    signal_picker.select(0)
+    evolution_toggle.set_pressed_no_signal(false)
     active_preset = index
     biome_picker.select(0)
     match index:
@@ -439,7 +465,7 @@ func apply_preset(index: int) -> void:
             objective_picker.select(0)
             balance_picker.select(0)
             first_picker.select(0)
-            _preset_label.text = "Clasica: partida corta de aprendizaje, sin economia."
+            _preset_label.text = "Clásica · Aprende a jugar sin gestionar recursos."
         2:
             scenario_picker.select(4)
             size_picker.select(1)
@@ -451,7 +477,7 @@ func apply_preset(index: int) -> void:
             objective_picker.select(1)
             balance_picker.select(1)
             first_picker.select(0)
-            _preset_label.text = "Territorio: captura posiciones, gana senal y produce refuerzos."
+            _preset_label.text = "Territorio · Captura relés para ganar señal y produce refuerzos."
         _:
             scenario_picker.select(4)
             size_picker.select(1)
@@ -463,7 +489,7 @@ func apply_preset(index: int) -> void:
             objective_picker.select(0)
             balance_picker.select(1)
             first_picker.select(0)
-            _preset_label.text = "Moderna: ejercitos completos, recursos y niebla."
+            _preset_label.text = "Moderna · Ejércitos completos, recursos y niebla."
     _changed()
 
 func load_choices(values: Dictionary) -> void:
@@ -474,6 +500,8 @@ func load_choices(values: Dictionary) -> void:
     for name in ["scenario","biome","size","roster","fog","weather","weather_cycle","enemy_intel","economy","objective","balance","first"]:
         var picker: OptionButton = get(name + "_picker")
         picker.select(clampi(int(values.get(name,0)),0,picker.item_count-1))
+    signal_picker.select(maxi(0,SIGNAL_TARGETS.find(values.get("signal_target",Relays.DEFAULT_TARGET))))
+    evolution_toggle.set_pressed_no_signal(values.get("evolution",false))
     seed_picker.value = clampi(int(values.get("seed",12345)),Scenarios.MIN_SEED,Scenarios.MAX_SEED)
     _preset_label.text = "Configuración personalizada · lista para desplegar."
     _changed(true)
@@ -493,11 +521,23 @@ func _changed(manual: bool = false) -> void:
     for i in range(preset_buttons.size()):
         Chrome.emphasize(preset_buttons[i],"primary" if active_preset == i else "secondary")
     # Modern armies need production bases; classic test troops cannot use them.
-    if roster_picker.selected == 2:
+    var conquest: bool = roster_picker.get_selected_id() == Conquest.ROSTER_ID
+    if roster_picker.selected == 2 or conquest:
         economy_picker.select(1)
     elif roster_picker.selected == 0:
         economy_picker.select(0)
-    economy_picker.disabled = roster_picker.selected in [0,2]
+    signal_picker.get_parent().visible = objective_picker.selected == 1
+    evolution_toggle.visible = roster_picker.selected==2
+    power_preview.visible = evolution_toggle.visible and evolution_toggle.button_pressed
+    if power_preview.visible:
+        power_preview.text = "Tres niveles de tecnología y experiencia. Gestiona las mejoras en Mando → Evolución."
+        for side in ["0","1"]:
+            var profile:Array = Powers.POWERS[selected_factions[side]]
+            power_preview.text += "\n%s · %s  —  %s" % ["Azul" if side=="0" else "Rojo",profile[0],profile[1]]
+    economy_picker.disabled = roster_picker.selected in [0,2] or conquest
+    balance_picker.disabled = conquest
+    if conquest:
+        balance_picker.select(1)
     _map_message("")
     var seeded: bool = Scenarios.uses_seed(scenario_picker.selected)
     var geographic: bool = scenario_picker.selected == Scenarios.GEOGRAPHIC_SCENARIO_ID
@@ -515,6 +555,8 @@ func _changed(manual: bool = false) -> void:
         economy_picker.get_item_text(economy_picker.selected),
         objective_picker.get_item_text(objective_picker.selected)
     ]
+    if objective_picker.selected == 1:
+        preset_summary += " · %d de señal" % SIGNAL_TARGETS[signal_picker.selected]
     preset_summary += " · Bioma: %s" % [
         Winter.label_for(Winter.from_index(biome_picker.selected))]
     preset_summary += " · Clima: %s (%s)" % [
@@ -525,7 +567,7 @@ func _changed(manual: bool = false) -> void:
     var blue: String = Identity.name_for({Identity.STATE_FIELD:selected_factions},0)
     var red: String = Identity.name_for({Identity.STATE_FIELD:selected_factions},1)
     if faction_summary != null:
-        faction_summary.text = "Escudos y retratos oficiales · los bandos no modifican el balance aprobado."
+        faction_summary.text = "Poderes activos · consulta sus efectos en Reglas de combate." if power_preview.visible else "Escudos y retratos oficiales · los bandos no modifican el balance aprobado."
     if faction_portraits.size() == 2:
         for side in range(2):
             var key: String = str(selected_factions[str(side)])
@@ -536,6 +578,10 @@ func _changed(manual: bool = false) -> void:
                 faction_crests[side].tooltip_text = "Escudo oficial de %s" % (blue if side == 0 else red)
             faction_names[side].text = blue if side == 0 else red
             faction_names[side].add_theme_color_override("font_color",Style.faction_color(index).lightened(0.30))
+    var unavailable: bool = conquest and (size_picker.selected != 0 or seeded)
+    start_button.disabled = unavailable
+    if conquest:
+        preset_summary += "\n" + ("Elige un mapa fijo de 10 × 8." if unavailable else "2 infantes y %d créditos por bando. 12 ciudades a +%d; conquista depósitos y armerías para producir." % [Conquest.START_CREDITS,Economy.DISTRICT_CITY_INCOME])
     summary.text = preset_summary + "\n%s vs. %s\nSe solicitará confirmación antes de sustituir la batalla actual." % [blue,red]
     if briefing_line != null:
         briefing_line.text = "RECONOCIMIENTO ACTIVO   ·   %s  |  %s  |  %s" % [
@@ -554,7 +600,7 @@ func _changed(manual: bool = false) -> void:
             "Rutas interiores · compite por los accesos al centro.",
             "Dos cruces terrestres · controla los puentes.",
             "Costa · dos vías marítimas y un frente terrestre."][template]
-        if template in [2,3]:
+        if template in [2,3] and not conquest:
             focus += " Astilleros activos." if roster_picker.selected == 2 else " Elige ejército moderno para usar barcos."
         preview_caption.text = focus
 
@@ -583,7 +629,7 @@ func _select_catalog_map(index: int) -> void:
     map_scroll.scroll_vertical = 0
 
 func options() -> Dictionary:
-    return {
+    var config := {
         "scenario":scenario_picker.get_selected_id(),
         "biome":biome_picker.get_selected_id(),
         "size":size_picker.get_selected_id(),
@@ -599,6 +645,11 @@ func options() -> Dictionary:
         "seed":int(seed_picker.value),
         "factions":selected_factions.duplicate(true)
     }
+    if objective_picker.selected == 1 and signal_picker.selected > 0:
+        config.signal_target = SIGNAL_TARGETS[signal_picker.selected]
+    if roster_picker.selected==2 and evolution_toggle.button_pressed:
+        config.evolution=true
+    return config
 
 func open_map_editor() -> void:
     if is_instance_valid(map_editor) or not is_visible_in_tree():

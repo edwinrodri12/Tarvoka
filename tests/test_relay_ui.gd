@@ -29,7 +29,7 @@ func _run() -> void:
     var old_state: Dictionary = board.state.duplicate(true)
     screen._new_game()
     assert(board.state == old_state)
-    assert(dialog.dialog_text.contains("control de reles"))
+    assert(dialog.dialog_text.contains("Control de relés · 5 puntos de señal"))
     dialog.confirmed.emit()
     assert(board.state.has("control"))
     assert(board.state["fog_enabled"])

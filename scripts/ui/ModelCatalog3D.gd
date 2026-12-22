@@ -39,7 +39,9 @@ static func build(key: String, faction: int) -> Node3D:
         return site
     if key in NAVAL:
         return NAVAL[key].build(faction,level(key))
-    return Models.build(Terrain.tactical_art_role(key),faction,true,level(key))
+    var art := Terrain.tactical_art_role(key)
+    var model := Models.build(art,faction,true,level(key))
+    return Terrain.Variants.apply(Terrain.TemplateCache.battle_art(art,model),key,faction)
 
 static func light_world(parent: Node) -> Camera3D:
     var camera := Camera3D.new()
