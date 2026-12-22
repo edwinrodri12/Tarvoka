@@ -4,6 +4,8 @@ extends SceneTree
 # feature-source scenes + A01 adapter currently shipping in main.
 # Simulates Android landscape -> portrait -> landscape without reconstructing
 # the helicopter or changing any original tank/APC/launcher controls.
+const Arsenal=preload("res://scripts/core/ModernArsenal.gd")
+const Models=preload("res://scripts/ui/UnitModels3D.gd")
 const V8=preload("res://scripts/ui/AttackHelicopterSilhouetteV8.gd")
 const V10=preload("res://scripts/ui/AttackHelicopterFinishV10.gd")
 const V11=preload("res://scripts/ui/AttackHelicopterTailV11.gd")
@@ -51,6 +53,7 @@ func _capture(title: String) -> void:
         images+=1
 
 func _run() -> void:
+    root.content_scale_size=Vector2i(960,540)
     root.size=Vector2i(960,540)
     var scene: PackedScene=load("res://scenes/UnitArtStudioWeb.tscn") as PackedScene
     _check(scene!=null,"real browser Studio scene opens")
@@ -601,6 +604,7 @@ func _run() -> void:
     studio.call("_heli_stop")
     # Rotate Android screen while the live Studio and the actual V8 3D tree
     # remain in place. The pre-V9 layout was chosen ONLY at startup.
+    root.content_scale_size=Vector2i(540,960)
     root.size=Vector2i(540,960)
     studio.call("_heli_on_viewport_resize")
     await process_frame
@@ -612,6 +616,7 @@ func _run() -> void:
     _check(model.get_instance_id()==original_id,
         "orientation change does not recreate 3D helicopter geometry")
     await _capture("a01_v9_portrait_540x960")
+    root.content_scale_size=Vector2i(960,540)
     root.size=Vector2i(960,540)
     studio.call("_heli_on_viewport_resize")
     await process_frame
@@ -681,14 +686,31 @@ func _run() -> void:
     _check(rim!=null and not rim.visible,
         "V10 extra light disabled when viewing Bastion or any other category")
     var shared_picker: OptionButton=studio.get("role_picker") as OptionButton
-    var has_v14_label: bool=false
+    # The legacy test filename says A01, but the canonical arsenal assigns
+    # A05 to HAT-29 and A01 to the unarmed reconnaissance drone. Check the
+    # actual role indices so an unrelated label cannot satisfy the test.
+    var heli_index: int=Models.ROLES.find("attack_heli")
+    var recon_index: int=Models.ROLES.find("uav_recon")
+    var heli_code: String=str(Arsenal.profile("attack_heli").get("code",""))
+    var recon_code: String=str(Arsenal.profile("uav_recon").get("code",""))
+    _check(heli_code=="A05" and recon_code=="A01" and heli_index!=recon_index,
+        "canonical helicopter and reconnaissance identities are distinct")
+    _check(shared_picker!=null and shared_picker.clip_text,
+        "unified model selector has Android-safe clipping")
     if shared_picker!=null:
-        for idx in range(shared_picker.item_count):
-            if shared_picker.get_item_text(idx).contains("Helicóptero A01") and (
-                    shared_picker.get_item_text(idx).contains("V14")):
-                has_v14_label=true
-    _check(shared_picker!=null and has_v14_label and shared_picker.clip_text,
-        "unified model selector includes A01 HAT-29 V14 with Android-safe clipping")
+        _check(heli_index>=0 and heli_index<shared_picker.item_count
+            and recon_index>=0 and recon_index<shared_picker.item_count,
+            "both canonical roles have their own picker entries")
+        if heli_index>=0 and heli_index<shared_picker.item_count:
+            var heli_label: String=shared_picker.get_item_text(heli_index)
+            _check(heli_label.begins_with(heli_code+" · ")
+                and heli_label.contains("HAT-29") and heli_label.contains("V14.15"),
+                "actual A05 HAT-29 role has the correct V14.15 label")
+        if recon_index>=0 and recon_index<shared_picker.item_count:
+            var recon_label: String=shared_picker.get_item_text(recon_index)
+            _check(recon_label.begins_with(recon_code+" · ")
+                and not recon_label.contains("HAT-29"),
+                "actual A01 entry remains the separate reconnaissance drone")
     _check(studio.get("model_root")!=null,
         "old Bastion inspector still loads after A01")
     studio.queue_free()

@@ -1,9 +1,14 @@
 {
   "sources": 793,
   "scenes": 60,
-  "literal_edges": 2732,
+  "literal_edges": 2733,
   "main_and_chapters_closure": 704,
-  "missing": [],
+  "missing": [
+    [
+      "scripts/ui/BastionStudioAdapter.gd",
+      "scripts/ui/%s.gd"
+    ]
+  ],
   "missing_chapters": [],
   "excluded_dependencies": []
 }

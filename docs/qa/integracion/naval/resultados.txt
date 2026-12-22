@@ -1,0 +1,12 @@
+NATIVE NAVAL FRAME m03_corvette requested=(1280, 720) window=(1280, 720) framebuffer=(966, 720)
+NATIVE NAVAL FRAME m03_corvette requested=(720, 1280) window=(720, 1280) framebuffer=(720, 636)
+NATIVE NAVAL FRAME m04_frigate requested=(1280, 720) window=(1280, 720) framebuffer=(966, 720)
+NATIVE NAVAL FRAME m04_frigate requested=(720, 1280) window=(720, 1280) framebuffer=(720, 636)
+NATIVE NAVAL FRAME m07_landing requested=(1280, 720) window=(1280, 720) framebuffer=(966, 720)
+NATIVE NAVAL FRAME m07_landing requested=(720, 1280) window=(720, 1280) framebuffer=(720, 636)
+NATIVE NAVAL FRAME m08_usv requested=(1280, 720) window=(1280, 720) framebuffer=(966, 720)
+NATIVE NAVAL FRAME m08_usv requested=(720, 1280) window=(720, 1280) framebuffer=(720, 636)
+PASS native naval catalog: four roles, nine palettes, three LODs, move and sink playback, eight PNGs
+PASS Studio inventory: 29 roles, mesh bounds and unique action controls
+A01 V11 UNIFIED MOBILE WIDTH 960px: canvas=634px sidebar=318px
+PASS A01 V9 WEB MOBILE: V13 unified damage, crash and repair, faction-persistent effects, V12 comparators, 960x540/540x960 portrait rotation and Bastion isolation; captures=0

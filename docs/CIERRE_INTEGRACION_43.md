@@ -30,6 +30,8 @@ La vista 3D de apertura con niebla en mapas grandes encuadra la formación aliad
 - **Producción aérea** enlaza los dos catálogos propios y muestra el saldo tras confirmar la compra. La base aérea y el centro de drones mantienen producción y reabastecimiento independientes. [Vista y prueba de los dos bandos](D1_CENTRO_DRONES.md).
 - **Campaña** protege los checkpoints ilegibles con confirmación y comprueba que el archivo siga siendo el mismo al confirmar. El historial de radio muestra los mensajes ya recibidos. Pasaron las escenas C01–C08 y la reanudación de la campaña con 50 archivos. [Registro de campaña](CAMPANA_INTEGRACION_43.md).
 
+El visor nativo incorpora las cuatro embarcaciones M03, M04, M07 y M08 con rotación, variantes y animación de hundimiento. El HAT-29 V14.15 figura como A05. [Capturas y resultados del visor](ATLAS_INTEGRACION_43.md#visor-naval-nativo).
+
 ## Cambios comprobados
 
 | Área | Alcance y evidencia |
