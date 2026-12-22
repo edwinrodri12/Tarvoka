@@ -345,6 +345,7 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
   - Descartado: guardar los modelos construidos dentro del APK. Medido con 13 clases por 8 facciones: ~118 MB y ~29.000 archivos.
 - **Toques perdidos en el centro de una casilla (22-dic).** Lo detectó la CI en `test_full_screen_map`. El rayo se colaba entre los triángulos del suelo por redondeo de 32 bits: 487 de 51.840 rayos dirigidos al centro. Corregido en `BattleTerrainPicker3D.SEAM`; prueba `test_tile_picker_seams`.
 - **CI de la rama:** `test_r2_move_heading_real_orders` agotaba los 420 s en el renderizador por software (también en `877458a3`). Ahora usa `--sample-gl`. El trabajo OpenGL ejecuta todas las pruebas y falla al final con la lista completa.
+- **APK `40d2336`** en Descargas: `TARVOKA-debug-40d2336-pantalla-de-carga.apk`, 116,1 MB, sha256 empieza por `19E065CA`. Run 50979401332. QA de la rama en verde completo: run 50979404879. Sin PR abierto (el #1858 está fusionado): falta la autorización de Edwin.
 - **Punto exacto de continuación (22-dic):**
   1. Que Edwin valide en el S23 Ultra: fluidez al confirmar, orientación, mapa a pantalla completa y tiempo de la primera batalla (tras instalar y en el segundo arranque).
   2. Hornear en la compilación solo las **texturas** compartidas del tanque (~1,2 s), como los sonidos. Son pocas y no se duplican por facción.
