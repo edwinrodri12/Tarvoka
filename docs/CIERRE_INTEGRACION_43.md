@@ -72,6 +72,12 @@ En eliminación el umbral de seguimiento sigue en 50 fases. Seis partidas termin
 
 Se integraron los cambios compatibles de las solicitudes 1853–1856, 1858–1859, 1861–1863 y 1865. Se adaptaron las pruebas y la inversión de la 1866. El piloto trasladaba Rompedor al cuartel y eliminaba III. Se conservó la progresión de tres niveles, con Rompedor en blindados, ingeniero en cuartel II y asalto en III.
 
+## Selección en batalla 3D
+
+En mapas de 10 × 8, 24 × 18 y 40 × 30 con 8, 32 y 64 unidades se midieron pulsaciones reales en niebla. La vista comparte una sola consulta de movimiento y visión para los alcances. Conserva hasta cuatro conjuntos de mallas durante la misma escena y un cursor por escena. Los controles ocultos dejaron de calcular opciones de orden. Al confirmar un movimiento se invalida la caché y la vista vuelve a proyectar la niebla.
+
+En el mapa de 64 unidades, la selección repetida tardó 7,4 ms de mediana y 12,5 ms en el percentil 95. Confirmar un movimiento todavía tardó 236 ms en esa corrida y construir las unidades ocupó 69 ms. Las cifras miden el trabajo síncrono de entrada en Mesa. [Muestras completas](qa/integracion/seleccion-3d.txt).
+
 ## Recorrido y reproducción
 
 Godot 4.3 estable en Linux con OpenGL de Mesa. Se confirmaron órdenes en L para las 32 clases y se procesaron 200 fotogramas por clase a paso fijo. El modo de muestreo fuerza un dibujo durante el desplazamiento de cada unidad. De 1.253 muestras de movimiento, 19 superaron 35° de diferencia instantánea, dentro de la tolerancia del ensayo para giros. Se comprobó la llegada a cada destino. No es una medición de FPS de teléfono.

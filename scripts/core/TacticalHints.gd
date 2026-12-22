@@ -33,6 +33,18 @@ static func for_unit(state: Dictionary, unit_id: String) -> Dictionary:
     var visible:Dictionary=Visibility.visible_cells(state,faction) if fogged else {}
     return _unit_hints(state,unit_id,faction,fogged,visible,true)
 
+# The 3D overlay consumes all three projections at once. Run visibility and
+# movement once per selection and reuse them for the firing footprint.
+static func friendly_ranges(state: Dictionary, unit_id: String) -> Dictionary:
+    if unit_id.is_empty() or not _valid_order_phase(state):
+        return {"moves": {}, "attacks": {}, "coverage": {}}
+    var faction: int = state["faction"]
+    var fogged := Visibility.enabled(state)
+    var visible: Dictionary = Visibility.visible_cells(state, faction) if fogged else {}
+    var hints := _unit_hints(state, unit_id, faction, fogged, visible, true)
+    hints["coverage"] = _friendly_weapon_coverage(state, unit_id, false, visible, hints["moves"])
+    return hints
+
 # Read-only batch for UI callers that need movement but no combat forecasts.
 # All IDs share the same fresh sight snapshot, never a caller-supplied cache.
 # _unit_hints retains the same roster/occupancy, weather and opening authority.
@@ -106,25 +118,23 @@ static func _unit_hints(state:Dictionary,unit_id:String,faction:int,fogged:bool,
     var origin: Vector2i = unit["pos"]
     var moves: Dictionary = {}
     # A request for one attack cell never needs a movement projection.
-    if target_cell==null:
-        var blockers: Array[Vector2i] = []
-        var transit_only: Array[Vector2i] = []
-        for candidate in units:
-            if int(candidate.get("hp", 0)) <= 0 or str(candidate.get("id", "")) == unit_id or Domains.layer(candidate) != Domains.layer(unit):
-                continue
-            if fogged and int(candidate.get("faction", -1)) != faction and not visible.has(candidate["pos"]):
-                continue
-            if int(candidate.get("faction", -1)) == faction:
-                transit_only.append(candidate["pos"])
-            else:
-                blockers.append(candidate["pos"])
+    if target_cell == null:
         if Turns.can_move(unit, faction):
             if fogged:
-                # F1: same public projection that BattleSession.move accepts.
-                # Hidden units and unexplored terrain never shape it.
+                # F1 uses public terrain and occupancy. FogMovement owns
+                # this projection, so there is no need to build blockers here.
                 var explored: Dictionary = Visibility.explored_from(state, faction, visible)
                 moves = FogMovement.public_moves(state, unit, faction, visible, explored)
             else:
+                var blockers: Array[Vector2i] = []
+                var transit_only: Array[Vector2i] = []
+                for candidate in units:
+                    if int(candidate.get("hp", 0)) <= 0 or candidate["id"] == unit_id or Domains.layer(candidate) != Domains.layer(unit):
+                        continue
+                    if int(candidate.get("faction", -1)) == faction:
+                        transit_only.append(candidate["pos"])
+                    else:
+                        blockers.append(candidate["pos"])
                 moves = Rules.reachable(origin, Logistics.movement_budget(unit), state["terrain"], blockers, Domains.domain(unit), Logistics.road_fast(unit), transit_only, Weather.from_state(state), Weather.traction(unit))
                 moves.erase(origin)
     elif not Rules.inside(target_cell,state["terrain"]) or (fogged and not visible.has(target_cell)):

@@ -85,7 +85,8 @@ var _camp_ai_receipt: Dictionary = {}
 var _viewing_side: int = 0
 var _selected_hint_unit_id: String = ""
 var _ranges_node: Node3D = null
-var _ranges_key: Array = []
+const RECENT_RANGE_LIMIT := 4
+var _recent_ranges: Dictionary = {}
 var _ranges_visible: bool = true
 var _range_text: Label
 const GESTURE_DRAG_LIMIT := 18.0
@@ -1312,7 +1313,7 @@ func sync_live_battle(sync_key: int) -> void:
 func _has_external_pending_order() -> bool:
     return is_instance_valid(_live_board) and not (_live_board.get("pending_order") as Dictionary).is_empty() and not Orders.owns_preview(_live_board,_order_quote)
 
-func _sync_immersive_hud() -> void:
+func _sync_immersive_hud(current_choices: Variant = null) -> void:
     if immersive_hud == null or not _immersive_mode or _live_board == null:
         return
     immersive_hud.call("refresh_from_board")
@@ -1330,7 +1331,7 @@ func _sync_immersive_hud() -> void:
         immersive_hud.order_detail.tooltip_text=""
     # Shared HUD sees the board's pending order, but this view may only
     # change or confirm its own exact quote. Never adopt an external order.
-    var choices:Dictionary=Orders.attack_choices(_live_board,_order_quote)
+    var choices: Dictionary = current_choices if current_choices is Dictionary else Orders.attack_choices(_live_board,_order_quote)
     var choose_button:Button=immersive_hud.get("attack_target_button") as Button
     choose_button.visible=not choices.is_empty()
     choose_button.disabled=choices.is_empty()
@@ -1711,6 +1712,7 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     _climate = null
     _cursor = null
     _ranges_node = null
+    _recent_ranges.clear()
     _engineer_index.detach_for_rebuild()
     if reuse_live and is_instance_valid(_scene):
         transfer.collect(_scene,_public_motion._active)
@@ -1922,7 +1924,7 @@ func _update_order_ui() -> void:
     var choices:Dictionary=Orders.attack_choices(_live_board,_order_quote) if pending else {}
     _choose_enemy_button.visible=not choices.is_empty()
     _choose_enemy_button.disabled=choices.is_empty()
-    _sync_immersive_hud()
+    _sync_immersive_hud(choices)
     var camp_button: Button=immersive_hud.get("camp_action_button") as Button
     if camp_button!=null:
         camp_button.hide()
@@ -1935,7 +1937,7 @@ func _update_order_ui() -> void:
     if not active:
         _order_note.text = "Orden en otra vista. Vuelve a 2D para cancelar." if external_pending else "Solo inspección: no es tu turno o la partida ha terminado."
         return
-    if _selected_cell.x >= 0:
+    if _legacy_footer.visible and _selected_cell.x >= 0:
         _choose_unit_button.visible = not Orders.visible_friends(
             _current_state(),_selected_cell).is_empty()
     if pending:
@@ -1944,7 +1946,7 @@ func _update_order_ui() -> void:
         _confirm_order_button.text = "CONFIRMAR CAMPAMENTO" if kind in ["deploy_camp","attack_camp"] else ("CONFIRMAR ATAQUE" if kind=="attack" else "CONFIRMAR MOVIMIENTO")
         return
     _order_note.text = "Selecciona aliada → destino azul o enemigo rojo. Solo CONFIRMAR ejecuta."
-    if _selected_cell.x >= 0:
+    if _legacy_footer.visible and _selected_cell.x >= 0:
         var current: String = str(_live_board.get("selected_id"))
         var possible: Dictionary = Orders.legal_intent(_current_state(),current,_selected_cell)
         _move_here_button.visible = possible.get("kind","") == "move"
@@ -2114,7 +2116,7 @@ func tap_battle_cell(cell: Vector2i) -> bool:
         _refresh_ranges()
         return _preview_3d_intent(intent)
     if not friends.is_empty():
-        var chosen: String = Orders.next_friendly(_current_state(),cell,selected_before)
+        var chosen: String = friends[0]["id"] if friends.size() == 1 else Orders.next_friendly(_current_state(),cell,selected_before)
         return _select_3d_unit(chosen)
     _drop_3d_quote()
     _update_order_ui()
@@ -3145,25 +3147,24 @@ func inspect_cell(cell: Vector2i, recenter: bool = true) -> bool:
     inspection.text = "Casilla (%d, %d) · %s%s · %s" % [
         cell.x+1,cell.y+1,label_text,visibility,
         "Órdenes con confirmación" if _live_board != null else "Inspección únicamente"]
-    if _cursor != null:
-        _cursor.queue_free()
-        _cursor = null
-    var ring := TorusMesh.new()
-    ring.inner_radius = 0.66
-    ring.outer_radius = 0.78
-    ring.rings = 12
-    ring.ring_segments = 24
-    var material := StandardMaterial3D.new()
-    material.albedo_color = Color("#e9c96b")
-    material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-    ring.material = material
-    var cursor := MeshInstance3D.new()
-    cursor.name = "CursorInspeccionSinOrden"
-    cursor.mesh = ring
-    cursor.position = Terrain.world_at(cell)+Vector3(0,
+    if not is_instance_valid(_cursor):
+        var ring := TorusMesh.new()
+        ring.inner_radius = 0.66
+        ring.outer_radius = 0.78
+        ring.rings = 12
+        ring.ring_segments = 24
+        var material := StandardMaterial3D.new()
+        material.albedo_color = Color("#e9c96b")
+        material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+        ring.material = material
+        _cursor = MeshInstance3D.new()
+        _cursor.name = "CursorInspeccionSinOrden"
+        _cursor.mesh = ring
+        _scene.add_child(_cursor)
+    _cursor.material_override = null
+    _cursor.show()
+    _cursor.position = Terrain.world_at(cell)+Vector3(0,
         Terrain.model_surface_y(_cells,cell)+0.065,0)
-    _scene.add_child(cursor)
-    _cursor = cursor
     if recenter:
         _auto_fit = false
         _look_at = Terrain.world_at(cell)+Vector3.UP*GROUND_Y
@@ -3180,24 +3181,29 @@ func _friendly_unit_at(cell: Vector2i) -> String:
     return ""
 
 func _refresh_ranges() -> void:
-    # R1: ranges depend only on the scene snapshot, the hinted unit and the
-    # toggle. A selection tap used to rebuild them twice (inspect + select).
-    var ranges_key: Array = [_selected_hint_unit_id, _ranges_visible,
-        _scene.get_instance_id() if is_instance_valid(_scene) else 0]
-    if _ranges_visible and is_instance_valid(_ranges_node) and ranges_key == _ranges_key:
+    # Meshes and their fog projection belong exclusively to this immutable
+    # scene snapshot. Keep the most recent ones for switching between units.
+    if _ranges_visible and is_instance_valid(_ranges_node) and _ranges_node.get_meta("unit_id") == _selected_hint_unit_id:
         return
-    _ranges_key = ranges_key
-    if _ranges_node != null:
-        _ranges_node.get_parent().remove_child(_ranges_node)
-        _ranges_node.queue_free()
+    if is_instance_valid(_ranges_node):
+        _ranges_node.hide()
         _ranges_node = null
     if _scene == null:
         return
     if not _ranges_visible:
         _range_text.text = "Alcances ocultos · Toca «Alcances» para verlos."
         return
-    _ranges_node = Ranges.build(_scene,_state_snapshot,
-        _selected_hint_unit_id,_cells)
+    _ranges_node = _recent_ranges.get(_selected_hint_unit_id)
+    if is_instance_valid(_ranges_node):
+        _recent_ranges.erase(_selected_hint_unit_id)
+        _ranges_node.show()
+    else:
+        _ranges_node = Ranges.build(_scene, _state_snapshot, _selected_hint_unit_id, _cells)
+    _recent_ranges[_selected_hint_unit_id] = _ranges_node
+    if _recent_ranges.size() > RECENT_RANGE_LIMIT:
+        var oldest: String = _recent_ranges.keys()[0]
+        _recent_ranges[oldest].queue_free()
+        _recent_ranges.erase(oldest)
     var counts: Dictionary = _ranges_node.get_meta("counts")
     if _selected_hint_unit_id.is_empty():
         _range_text.text = "Toca una unidad aliada para ver sus alcances."
@@ -3522,6 +3528,7 @@ func close_view(restore_map_focus: bool = true) -> void:
     _climate = null
     _cursor = null
     _ranges_node = null
+    _recent_ranges.clear()
     _cells = {}
     _state_snapshot = {}
     _selected_hint_unit_id = ""

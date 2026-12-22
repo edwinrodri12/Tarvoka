@@ -108,6 +108,22 @@ static func legal_intent(state: Dictionary, unit_id: String,
         if detail.is_empty():
             return {}
         return {"kind":"attack","unit_id":unit_id,"cell":cell,"target_id":target_id,"details":detail}
+    # Tapping a friendly unit in the selected unit's own layer usually
+    # switches selection. On a visible, occupied cell with no hostile
+    # target there is no legal move or attack to compute.
+    var layer := Domains.layer(selected)
+    var friendly_blocker := false
+    var has_target := false
+    for unit in state["units"]:
+        if not unit is Dictionary or unit.get("pos") != cell or int(unit.get("hp", 0)) <= 0:
+            continue
+        if unit.get("faction") != state["faction"]:
+            has_target = true
+            break
+        if Domains.layer(unit) == layer:
+            friendly_blocker = true
+    if friendly_blocker and not has_target:
+        return {}
     var hints: Dictionary = Hints.for_unit(state,unit_id)
     # Attack takes priority even when friendly surface/air units share the
     # same coordinate as the hostile target of the selected weapon.

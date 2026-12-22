@@ -54,6 +54,9 @@ on:
       - 'scripts/ui/InfantryBarracksBattle3D.gd'
       - 'scripts/ui/BattlePublicMotion3D.gd'
       - 'scripts/ui/Battle3DOrders.gd'
+      - 'scripts/ui/BattleRanges3D.gd'
+      - 'scripts/core/TacticalHints.gd'
+      - 'tests/test_live_range_selection.gd'
       - 'scripts/core/SaveCodec.gd'
       - 'scripts/ui/TouchBoard.gd'
       - 'scripts/ui/Main.gd'
@@ -162,6 +165,7 @@ jobs:
           run_gl test_autosave_warning_hud 'PASS mobile autosave warning:' 300s
           run_gl test_battle_camera_continuity 'PASS camera continuity:' 300s
           run_gl test_signal_targets 'PASS signal targets:' 240s
+          run_gl test_live_range_selection 'PASS live range selection:' 300s
           run_gl test_live_unit_transfer 'PASS live transfer' 300s
           run_gl test_battle_readability_android 'PASS battle readability' 300s
           run_gl test_r1_graphics_options 'PASS R1 graphics options:' 300s
