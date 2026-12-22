@@ -314,9 +314,26 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
   - Pruebas: nueva `test_capture_points` (52 comprobaciones, en CI) y 8 adaptadas a la regla (`test_urban_economy`, `test_ai_pending_captures`, `test_economic_ai`, `test_economy_capture_feedback`, `test_economy_self_play`, `test_map_site_overlays`, `test_urban_economy_ui`, `test_enemy_card_status_overlay`). Barrido de 138 pruebas de economía, IA y relés: en verde.
   - Fallos previos, ya presentes en la base: `test_tile_context_battle:442` (literal mal codificado en la prueba) y `test_economy_initiative_isolation`, que exige `TARVOKA_INITIATIVE_FIXTURE`.
   - Los textos 2D "Captura pendiente al finalizar turno" siguen siendo correctos: el avance se aplica al terminar el turno.
+  - **APK `fbf3fec`** en Descargas: `TARVOKA-debug-fbf3fec-conquista-puntos.apk`, 114,6 MB, sha256 empieza por `90AD359F`. Run 50710207573.
+- **Reutilización de modelos entre reconstrucciones (21-dic, noche).** Pedido por Edwin.
+  - Al confirmar una orden, la escena nueva adopta los modelos de unidad que ninguna animación tocó (`BattleTerrain3D.take_reusable_units`, `REUSABLE_ROLES`). La clave exacta incluye rol, bando, arte, vida, calidad, cupo de detalle y, en infantería, casilla y suelo. Si algo difiere, se construye como antes.
+  - `TOUCHED` marca lo que mueve o decora un modelo vivo (movimiento público, G11, G13). La infantería que termina su animación vuelve a su estado construido y se conserva también.
+  - Barcos y aviones de ataque quedan fuera: sus controladores de restos y pose son los dueños. Nunca se reutiliza entre partidas, jugadores ni calidades, y una unidad que entra en niebla se libera.
+  - Prueba `test_unit_model_reuse` (5004 comprobaciones, nodo a nodo contra una escena de cero; en CI). Medidas en `R1_R2_RENDIMIENTO.md`.
+- **Defecto corregido: las unidades olvidaban su orientación.** `open_from_board` llamaba a `clear_camera_bookmark()`, que también borraba los rumbos, en cada reconstrucción. Desde la segunda orden todas volvían a la orientación de despliegue. Los rumbos solo se borran ahora con otro tablero u otra partida.
+- **Mapa a pantalla completa, rehecho (21-dic, noche).** Edwin lo pidió de nuevo: el modo anterior dejaba márgenes grises.
+  - Botón «MAPA» con icono dibujado por código (el símbolo ⛶ podía faltar en la fuente del teléfono); dentro, «SALIR».
+  - La cámara se inclina lo justo (`full_board_tilt`) para que el tablero cubra la pantalla de borde a borde sin recortes. En 4:3 el límite es 60° y los extremos se alcanzan arrastrando.
+  - Arrastrar, pellizcar, girar o reconstruir no deja márgenes laterales; con zoom, las filas superior e inferior se pueden acercar para librar los botones. El fondo toma el color de la niebla.
+  - La elección se conserva al ir a producción o 2D y volver. No se guarda entre sesiones.
+  - Prueba `test_full_screen_map` (221 comprobaciones: 1544x720, 1280x720 y 1024x768, con mapas 10x8, 24x18 y 40x30; en CI). Sin verificar en Android: barras del sistema y recorte de la cámara frontal.
+- **Fallos previos confirmados en `fbf3fec4` o su base en este PC:** `test_engineer_index_live_raster` y `test_sfx_live_battle` (cuatro pisadas conocidas). Barrido de 119 pruebas de la vista 3D: el resto en verde.
 - **Punto exacto de continuación (21-dic, noche):**
-  1. Generar APK con la conquista por puntos y que Edwin lo valide en el S23 Ultra.
-  2. Continuar con la reutilización de modelos entre reconstrucciones (punto anterior).- **Punto exacto de continuación (20-dic):**
+  1. Que Edwin valide en el S23 Ultra la fluidez al confirmar órdenes, la orientación y el mapa a pantalla completa.
+  2. Primera apertura de la batalla 3D (~7,4 s en este PC con `--army 20 --hq`).
+  3. Primer fotograma tras reconstruir (110–160 ms).
+  4. Memoria, tamaño del APK e IA en mapas grandes.
+- **Punto exacto de continuación (20-dic):**
   1. Reutilizar entre reconstrucciones los modelos de las unidades que no cambiaron (paso 1 de la lista). Hay que tener en cuenta:
      - el contacto con el suelo (`align_rest`);
      - restaurar la pose;

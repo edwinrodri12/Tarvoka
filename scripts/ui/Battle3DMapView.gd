@@ -70,8 +70,12 @@ const DEFAULT_YAW := PI*0.25
 const ELEVATION := PI/6.0
 const GROUND_Y := 0.16
 var _yaw: float = DEFAULT_YAW
+# ELEVATION, except in the full-screen map (see full_board_tilt).
+var _elevation: float = ELEVATION
 var _auto_fit := true
 var _camera_bookmark := {}
+# Board whose remembered unit headings are in _public_motion.
+var _headings_board := 0
 var _camera_size: float = 28.0
 var _state_snapshot: Dictionary = {}
 # Per-view invalidation, independent of the Main HUD cache and prior match.
@@ -149,6 +153,9 @@ var enemy_card: PanelContainer
 # "Map only" view (Edwin, 20-dic): the board uses the whole screen; only the
 # end-turn and order controls stay. Visual only, per open view.
 var _map_only := false
+var _map_only_wanted := false
+# QA escape hatch: false rebuilds every unit, as before 21-dic.
+var reuse_unit_models := true
 var _map_only_camera := {}
 var map_only_button: Button
 
@@ -333,6 +340,7 @@ func _ready() -> void:
     _three_d_shortcuts = HBoxContainer.new()
     _three_d_shortcuts.name = "GirarYAlcances3D"
     _three_d_shortcuts.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    _three_d_shortcuts.alignment = BoxContainer.ALIGNMENT_END
     _three_d_shortcuts.add_theme_constant_override("separation",5)
     add_child(_three_d_shortcuts)
     _three_d_shortcuts.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
@@ -344,7 +352,7 @@ func _ready() -> void:
         ["↻",_rotate_camera,"Girar el mapa 3D"],
         ["RANGO",_toggle_ranges,"Mostrar u ocultar rangos legales"],
         ["FPS",_toggle_city_perf,"Mostrar FPS y niveles de detalle de ciudades, Talleres, Bases Aéreas y Centros de Drones"],
-        ["⛶",_toggle_map_only,"Pantalla completa: solo el mapa"]
+        ["MAPA",_toggle_map_only,"Pantalla completa: el mapa ocupa toda la pantalla"]
     ]:
         var shortcut := Button.new()
         shortcut.text = str(descriptor[0])
@@ -352,8 +360,9 @@ func _ready() -> void:
         shortcut.custom_minimum_size = Vector2(48,44)
         shortcut.pressed.connect(descriptor[1])
         _three_d_shortcuts.add_child(shortcut)
-        if str(descriptor[0]) == "⛶":
+        if str(descriptor[0]) == "MAPA":
             shortcut.name = "PantallaCompletaMapa"
+            shortcut.icon = _full_screen_icon(false)
             map_only_button = shortcut
     _three_d_shortcuts.hide()
     city_perf_probe=CityPerfProbe.new()
@@ -558,26 +567,88 @@ func _request_3d_site_production(site_pos: Vector2i) -> void:
 
 func _toggle_map_only() -> void:
     set_map_only(not _map_only)
+    # Going to production or 2D and back keeps the player's choice.
+    _map_only_wanted = _map_only
 
-# Whole board, edge to edge: the long map axis runs along the long screen
-# axis (yaw 0 or 90 degrees instead of the diagonal overview).
-func full_board_size(extent: Vector2) -> float:
+# Full-screen map (Edwin, 20/21-dic): the board itself covers the screen from
+# edge to edge. The long map axis runs along the long screen axis, and the
+# camera tilts just enough for the depth of THIS board to match the height of
+# THIS screen, so nothing is cropped and no background is left around it.
+# On a 4:3 tablet that would be a flat top view: the tilt stops at 60 degrees
+# and the ends of the board are reached by dragging.
+const FULL_BOARD_MIN_TILT := PI*25.0/180.0
+const FULL_BOARD_MAX_TILT := PI*60.0/180.0
+# The outer half percent of the border tiles hides the edge of the terrain.
+const FULL_BOARD_BLEED := 0.99
+
+func _full_board_span(extent: Vector2) -> Vector3:
     var aspect: float = extent.x/extent.y if NativeFramebuffer.valid_logical_extent(extent) else 16.0/9.0
     var across_x: bool = (_dims.x >= _dims.y) == (aspect >= 1.0)
-    var wide: float = float(_dims.x if across_x else _dims.y)*Terrain.CELL
-    var deep: float = float(_dims.y if across_x else _dims.x)*Terrain.CELL
-    return maxf(7.0,maxf(wide/aspect,deep*sin(ELEVATION)+2.0)/0.97)
+    return Vector3(float(_dims.x if across_x else _dims.y)*Terrain.CELL,
+        float(_dims.y if across_x else _dims.x)*Terrain.CELL,aspect)
+
+func full_board_tilt(extent: Vector2) -> float:
+    var span: Vector3 = _full_board_span(extent)
+    if span.x <= 0.0 or span.y <= 0.0:
+        return ELEVATION
+    return clampf(asin(clampf(span.x/span.z/span.y,0.0,1.0)),FULL_BOARD_MIN_TILT,FULL_BOARD_MAX_TILT)
+
+func full_board_size(extent: Vector2) -> float:
+    var span: Vector3 = _full_board_span(extent)
+    return maxf(7.0,minf(span.x/span.z,span.y*sin(full_board_tilt(extent)))*FULL_BOARD_BLEED)
+
+func _full_board_yaw(extent: Vector2) -> float:
+    return 0.0 if (_dims.x >= _dims.y) == (_full_board_span(extent).z >= 1.0) else PI*0.5
 
 func _frame_full_board() -> void:
     if camera == null or holder == null or _dims.x <= 0 or _dims.y <= 0:
         return
-    var extent: Vector2 = holder.size
-    var aspect: float = extent.x/extent.y if NativeFramebuffer.valid_logical_extent(extent) else 16.0/9.0
-    _yaw = 0.0 if (_dims.x >= _dims.y) == (aspect >= 1.0) else PI*0.5
-    _camera_size = full_board_size(extent)
+    _camera_size = full_board_size(holder.size)
     _look_at = Terrain.world_at(_dims-Vector2i.ONE)*0.5+Vector3.UP*GROUND_Y
     _auto_fit = false
     _refresh_camera()
+
+# Whatever moved the camera (drag, pinch, rebuild, resize), the full-screen
+# map keeps covering the screen. Zoomed in, the top and bottom rows may still
+# be pulled in by CORNER_REACH of the screen height, just enough to clear the
+# corner buttons.
+const CORNER_REACH := 0.13
+# Same colour as unexplored fog: height steps never show a grey background.
+const FULL_BOARD_VOID := Color("#0c1520")
+func _hold_full_board() -> void:
+    var extent: Vector2 = holder.size
+    var whole: float = full_board_size(extent)
+    _elevation = full_board_tilt(extent)
+    _yaw = _full_board_yaw(extent)
+    _camera_size = clampf(_camera_size,minf(7.0,whole),whole)
+    var aspect: float = _full_board_span(extent).z
+    var across := Vector2(_camera_size*aspect*0.5,_camera_size*0.5/sin(_elevation))
+    if not is_zero_approx(_yaw):
+        across = Vector2(across.y,across.x)
+    var reach: float = minf(CORNER_REACH,(whole/_camera_size-1.0)*0.5)*_camera_size/sin(_elevation)
+    var spare := Vector2(0.0,reach) if is_zero_approx(_yaw) else Vector2(reach,0.0)
+    var low := across-Vector2.ONE*Terrain.CELL*0.5-spare
+    var high := Vector2(_dims)*Terrain.CELL-Vector2.ONE*Terrain.CELL*0.5+spare-across
+    var middle := (low+high)*0.5
+    _look_at.x = clampf(_look_at.x,low.x,high.x) if low.x <= high.x else middle.x
+    _look_at.z = clampf(_look_at.z,low.y,high.y) if low.y <= high.y else middle.y
+# Drawn here, not a font glyph: the symbol may be missing on some phones.
+# Four corner brackets pointing out (expand) or in (leave).
+static func _full_screen_icon(leave: bool) -> ImageTexture:
+    var side := 22
+    var arm := 7
+    var image := Image.create(side,side,false,Image.FORMAT_RGBA8)
+    for a in arm:
+        for w in 3:
+            for corner in [Vector2i(0,0),Vector2i(1,0),Vector2i(0,1),Vector2i(1,1)]:
+                for point in [Vector2i(a,w),Vector2i(w,a)]:
+                    var at: Vector2i = Vector2i(arm,arm)-point if leave else point
+                    if corner.x == 1:
+                        at.x = side-1-at.x
+                    if corner.y == 1:
+                        at.y = side-1-at.y
+                    image.set_pixelv(at,Color.WHITE)
+    return ImageTexture.create_from_image(image)
 
 func map_only() -> bool:
     return _map_only
@@ -599,6 +670,10 @@ func set_map_only(enabled: bool) -> void:
         _auto_fit = _map_only_camera["fit"]
         _map_only_camera.clear()
         _refresh_camera()
+    if is_instance_valid(_climate) and was_map_only != _map_only:
+        _climate.void_color = FULL_BOARD_VOID if _map_only else Color.TRANSPARENT
+        _climate.advance(0.0,is_instance_valid(_live_board) and bool(_live_board.get("battery_saver")),
+            GraphicsPrefs.enabled("shadows"),GraphicsPrefs.enabled("weather_effects"))
     if immersive_hud != null:
         for part in [immersive_hud.top_bar,immersive_hud.radar_panel,immersive_hud.camera_buttons]:
             if part != null:
@@ -608,8 +683,9 @@ func set_map_only(enabled: bool) -> void:
             if shortcut != map_only_button:
                 shortcut.visible = not _map_only
     if map_only_button != null:
-        map_only_button.text = "✕ ⛶" if _map_only else "⛶"
-        map_only_button.tooltip_text = "Volver a la vista con controles" if _map_only else "Pantalla completa: solo el mapa"
+        map_only_button.text = "SALIR" if _map_only else "MAPA"
+        map_only_button.icon = _full_screen_icon(_map_only)
+        map_only_button.tooltip_text = "Volver a la vista con controles" if _map_only else "Pantalla completa: el mapa ocupa toda la pantalla"
     _relayout_3d_safe_overlays()
 
 func _set_immersive_mode(enabled: bool) -> void:
@@ -1350,7 +1426,9 @@ func _sync_viewport_size() -> void:
     if holder.size!=_last_input_extent:
         _last_input_extent=holder.size
         _reset_gesture()
-        if _auto_fit and is_instance_valid(_scene) and is_instance_valid(camera) and NativeFramebuffer.valid_logical_extent(holder.size):
+        if _map_only and is_instance_valid(_scene) and is_instance_valid(camera) and NativeFramebuffer.valid_logical_extent(holder.size):
+            _frame_full_board()
+        elif _auto_fit and is_instance_valid(_scene) and is_instance_valid(camera) and NativeFramebuffer.valid_logical_extent(holder.size):
             _camera_size = overview_size(_dims,holder.size)
             _refresh_camera()
     if not NativeFramebuffer.valid_logical_extent(holder.size):
@@ -1504,9 +1582,12 @@ func clear_camera_bookmark() -> void:
 func _refresh_camera() -> void:
     if camera == null:
         return
+    _elevation = ELEVATION
+    if _map_only and holder != null and _dims.x > 0 and _dims.y > 0:
+        _hold_full_board()
     camera.size = _camera_size
     var horizontal := Vector3(sin(_yaw),0,cos(_yaw))
-    var direction := horizontal*cos(ELEVATION)+Vector3.UP*sin(ELEVATION)
+    var direction := horizontal*cos(_elevation)+Vector3.UP*sin(_elevation)
     camera.position = _look_at+direction*maxf(12.0,_camera_size*1.15)
     camera.look_at(_look_at,Vector3.UP)
     _sync_3d_radar_footprint()
@@ -1624,12 +1705,18 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     _ranges_node = null
     _engineer_index.detach_for_rebuild()
     _public_motion.reset()
+    # Same live battle, same viewer, same quality: hand over the unit models
+    # nothing has animated. Never across battles, sides or detached previews.
+    var donors: Dictionary = {}
+    if reuse_unit_models and preserve_sfx_owner and is_instance_valid(_scene) and high_quality == _high_quality_live and int(_scene.get_meta("viewer",-1)) == _viewing_side:
+        donors = Terrain.take_reusable_units(_scene)
     if is_instance_valid(_scene):
         _scene.free()
     _scene = null
     _high_quality_live = high_quality
     _apply_render_options()
-    var model: Node3D = Terrain.build(state,public_selection,_viewing_side,false,false,false,false,false,high_quality)
+    var model: Node3D = Terrain.build(state,public_selection,_viewing_side,false,false,false,false,false,high_quality,{},donors)
+    Terrain.free_units(donors)
     if model == null:
         _selected_cell = Vector2i(-1,-1)
         _dims = Vector2i.ZERO
@@ -1683,6 +1770,7 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
             sunlight = child
     _climate = Climate.new()
     _climate.name = "ClimaTactico3D"
+    _climate.void_color = FULL_BOARD_VOID if _map_only else Color.TRANSPARENT
     _scene.add_child(_climate)
     var no_origins: Array[Vector3] = []
     var climate_data: Dictionary = {"origins":no_origins,"surface":null}
@@ -1737,6 +1825,9 @@ func open_from_board(board: Control, show_ranges: bool = true) -> bool:
         return false
     var viewer: int = 0 if bool(board.get("ai_enabled")) else int(state.get("faction",0))
     var high_quality: bool = _prefer_high_quality and not bool(board.get("battery_saver"))
+    if _headings_board != board.get_instance_id():
+        _headings_board = board.get_instance_id()
+        _public_motion.clear_headings()
     _opening_live = true
     var opened: bool = open_from_state(state,str(board.get("selected_id")),viewer,show_ranges,high_quality,true,_live_board==board)
     _opening_live = false
@@ -1751,7 +1842,10 @@ func open_from_board(board: Control, show_ranges: bool = true) -> bool:
         if not _auto_fit:
             _camera_size = _camera_bookmark.zoom
         _refresh_camera()
-    clear_camera_bookmark()
+    # The bookmark is used once. The headings are NOT: this runs on every
+    # rebuild, and clearing them here turned all units back to their
+    # deployment facing from the second order on (Edwin, 20/21-dic).
+    _camera_bookmark.clear()
     if board.has_method("set_sfx_3d_owner"):
         board.call("set_sfx_3d_owner",self)
     CorvetteReceipts.ensure(_scene,Terrain.CELL)
@@ -1795,6 +1889,8 @@ func open_from_board(board: Control, show_ranges: bool = true) -> bool:
         _climate.advance(0.0,bool(board.get("battery_saver")),
             GraphicsPrefs.enabled("shadows"),GraphicsPrefs.enabled("weather_effects"))
     _update_order_ui()
+    if _map_only_wanted and not _map_only:
+        set_map_only(true)
     return true
 
 func _current_state() -> Dictionary:
@@ -3371,6 +3467,9 @@ func close_view(restore_map_focus: bool = true) -> void:
     _water_clock = 0.0
     _water_tick = 0.0
     _public_motion.reset()
+    # Remember the normal camera, not the full-screen one.
+    if _map_only:
+        set_map_only(false)
     if restore_map_focus and is_instance_valid(_live_board):
         _camera_bookmark = {"board_id":_live_board.get_instance_id(),"dims":_dims,
             "focus":_look_at,"yaw":_yaw,"zoom":_camera_size,"fit":_auto_fit}

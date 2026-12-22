@@ -2425,9 +2425,55 @@ static func tactical_art_role(role: String) -> String:
         "logistics": return "logistics_mobile"
     return role
 
+# R2 (Edwin, S23 Ultra, 21-dic): confirming an order rebuilds the whole public
+# scene, and most of that time went into building again the units that did not
+# change. A model no animation has touched since it was built is handed to the
+# next scene instead. The key holds everything its construction depends on, so
+# any difference (role, side, art, HP, quality, detail slot, and for infantry
+# the exact tile and ground under the boots) falls back to a normal build.
+# Ships and strike aircraft keep their own wreck and pose owners: never reused.
+const REUSABLE_ROLES := ["line","scout","bulwark","piercer","artillery","assault",
+    "engineer","apc","ifv","tank","spg","sam","ew","logistics","uav_recon","fpv",
+    "attack_heli","mlrs","mobile_aa"]
+const REUSE_KEY := "tarvoka_reuse_key"
+const REUSE_REST := "tarvoka_reuse_rest"
+const REUSE_COUNTS := "tarvoka_reuse_counts"
+# Set by every driver that moves, poses or decorates a live model.
+const TOUCHED := "tarvoka_model_touched"
+
+# Detach the untouched unit models of a scene about to be freed: id -> model.
+# The caller owns them; whatever the next build does not adopt must be freed.
+static func take_reusable_units(scene: Node3D) -> Dictionary:
+    var out: Dictionary = {}
+    if not is_instance_valid(scene) or scene.is_queued_for_deletion():
+        return out
+    for child in scene.get_children():
+        if not child is Node3D or not child.has_meta(REUSE_KEY) or child.has_meta(TOUCHED):
+            continue
+        if child.is_queued_for_deletion() or not str(child.name).begins_with("Unidad3D_"):
+            continue
+        scene.remove_child(child)
+        out[str(child.name).trim_prefix("Unidad3D_")] = child
+    return out
+
+static func free_units(models: Dictionary) -> void:
+    for id in models:
+        if is_instance_valid(models[id]):
+            (models[id] as Node).free()
+    models.clear()
+
+static func _reuse_key(unit: Dictionary, role: String, faction: int, art_faction: int,
+        high_quality: bool, slot_free: bool, cells: Dictionary, cell: Vector2i) -> Array:
+    var key: Array = [role,faction,art_faction,int(unit.get("hp",0)),high_quality,slot_free]
+    if role in ["line","engineer","scout","assault","piercer"]:
+        var tile: Dictionary = cells[cell]
+        key.append_array([cell,str(tile.get("kind","unknown")),_cell_height(tile),
+            float(tile.get("ridge_center",0.0)),_corners(cells,cell)])
+    return key
+
 static func _make_units(parent: Node3D,state: Dictionary,
         cells: Dictionary, selected_id: String, viewer: int = 0,
-        share_guard_primitives: bool = true, guard_sculpt: bool = false, guard_grip: bool = false, guard_finish: bool = false, guard_equipment: bool = false, guard_face: bool = false, high_quality: bool = false) -> Dictionary:
+        share_guard_primitives: bool = true, guard_sculpt: bool = false, guard_grip: bool = false, guard_finish: bool = false, guard_equipment: bool = false, guard_face: bool = false, high_quality: bool = false, donors: Dictionary = {}) -> Dictionary:
     var visible_count := 0
     var detailed := 0
     var detail_limit: int = 256 if high_quality else MAX_DETAILED_UNITS
@@ -2480,6 +2526,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
     var transport_lod8 := 0
     var transport_batches := 0
     var hidden_enemies := 0
+    var reused := 0
     var player: int = viewer
     # R1 instrumentation: CPU microseconds per logical role in this build.
     var role_us: Dictionary = {}
@@ -2508,7 +2555,31 @@ static func _make_units(parent: Node3D,state: Dictionary,
         if default_art_faction < 0:
             default_art_faction = faction
         var model: Node3D = null
-        if role=="apc":
+        # Looked up only after the fog filter above: a unit that went out of
+        # sight never reaches this point and its old model is freed.
+        var unit_id: String = str(unit["id"])
+        var reusable: bool = role in REUSABLE_ROLES and not guard_sculpt
+        var reuse_key: Array = _reuse_key(unit,role,faction,default_art_faction,
+            high_quality,detailed<detail_limit,cells,cell) if reusable else []
+        var adopted: bool = false
+        if reusable and donors.has(unit_id) and donors[unit_id].get_meta(REUSE_KEY)==reuse_key:
+            model = donors[unit_id]
+            donors.erase(unit_id)
+            adopted = true
+            reused += 1
+            var saved: PackedInt32Array = model.get_meta(REUSE_COUNTS)
+            detailed += saved[0]
+            apc_lod += saved[1]
+            g11_lod += saved[2]
+            g13_visible += saved[3]
+            g13_lod8 += saved[4]
+            g13_lod13 += saved[5]
+            family_compatibility_models += saved[6]
+        var counts_before := PackedInt32Array([detailed,apc_lod,g11_lod,g13_visible,
+            g13_lod8,g13_lod13,family_compatibility_models])
+        if adopted:
+            pass
+        elif role=="apc":
             # Every visible P06 keeps its authentic 6x6 silhouette even
             # beyond the eight high-detail slots. Six tires are two GPU
             # batches and do not expand into hundreds of individual meshes.
@@ -2898,8 +2969,12 @@ static func _make_units(parent: Node3D,state: Dictionary,
             altitude=-0.04
         if role=="usv" and model.has_meta("m08_art_revision"):
             altitude=0.0
-        model.position = world_at(cell)+Vector3(0,model_surface_y(cells,cell)+altitude,0)
-        if Domains.layer(unit) == "air":
+        if adopted:
+            # Fresh orientation: headings are applied again after the build.
+            model.transform = model.get_meta(REUSE_REST)
+        if not adopted or reuse_key.size()<=6:
+            model.position = world_at(cell)+Vector3(0,model_surface_y(cells,cell)+altitude,0)
+        if Domains.layer(unit) == "air" and not adopted:
             _air_ground_shadow(model,altitude)
         if role=="loitering" and A03Art.has_model(model):
             model.set_meta("a03_rest_position",model.position)
@@ -2912,7 +2987,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
         # Infantry boots are not centered vehicle proxies. Keep their
         # approved geometry and rig, but align the actual sole triangles
         # to this public terrain fan. Fallbacks and water stay unchanged.
-        if role in ["line","engineer","scout","assault","piercer"] and bool(model.get_meta("tarvoka_infantry_family_v1",false)) and str(cells[cell].get("kind","unknown")) not in ["water","unknown"]:
+        if not adopted and role in ["line","engineer","scout","assault","piercer"] and bool(model.get_meta("tarvoka_infantry_family_v1",false)) and str(cells[cell].get("kind","unknown")) not in ["water","unknown"]:
             var ground_center: float=_cell_height(cells[cell])
             var ridge_lift: float=float(cells[cell].get("ridge_center",0.0))
             var ground_corners: PackedFloat32Array=_corners(cells,cell)
@@ -2927,11 +3002,18 @@ static func _make_units(parent: Node3D,state: Dictionary,
         model.set_meta("cell",cell)
         model.set_meta("faction",faction)
         model.set_meta("selected",str(unit["id"])==selected_id)
+        if reusable and not adopted and not bool(model.get_meta("tarvoka_missing_native_model",false)):
+            model.set_meta(REUSE_KEY,reuse_key)
+            model.set_meta(REUSE_REST,model.transform)
+            model.set_meta(REUSE_COUNTS,PackedInt32Array([detailed-counts_before[0],
+                apc_lod-counts_before[1],g11_lod-counts_before[2],g13_visible-counts_before[3],
+                g13_lod8-counts_before[4],g13_lod13-counts_before[5],
+                family_compatibility_models-counts_before[6]]))
         parent.add_child(model)
         visible_count += 1
     if not timed_role.is_empty():
         role_us[timed_role] = int(role_us.get(timed_role,0))+Time.get_ticks_usec()-timed_since
-    return {"role_build_us":role_us,"role_count":role_count,"visible":visible_count,"detailed":detailed,
+    return {"role_build_us":role_us,"role_count":role_count,"visible":visible_count,"reused":reused,"detailed":detailed,
         "native_models":native_models,"family_compatibility_models":family_compatibility_models,
         "fallback_markers":fallback_markers,
         "apc_lod":apc_lod,"g11_lod":g11_lod,
@@ -3091,7 +3173,7 @@ static func ensure_landing_actions(scene: Node3D) -> LandingActions:
     scene.add_child(actions)
     return actions
 
-static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, guard_sculpt: bool = false, guard_grip: bool = false, guard_finish: bool = false, guard_equipment: bool = false, guard_face: bool = false, high_quality: bool = false, public_sight: Dictionary = {}) -> Node3D:
+static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, guard_sculpt: bool = false, guard_grip: bool = false, guard_finish: bool = false, guard_equipment: bool = false, guard_face: bool = false, high_quality: bool = false, public_sight: Dictionary = {}, donors: Dictionary = {}) -> Node3D:
     var biome: String = Biomes.from_state(state)
     var terrain: Array = state.get("terrain",[])
     if not Rules.valid_terrain(terrain):
@@ -3218,7 +3300,7 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
     counters["drone_center_lod_models"]=drone_count
     timings["sites_camps_lod"] = Time.get_ticks_usec()-phase_start
     phase_start = Time.get_ticks_usec()
-    counters["units"] = _make_units(scene,state,cells,selected_id,viewer,true,guard_sculpt,guard_grip,guard_finish,guard_equipment,guard_face,high_quality)
+    counters["units"] = _make_units(scene,state,cells,selected_id,viewer,true,guard_sculpt,guard_grip,guard_finish,guard_equipment,guard_face,high_quality,donors)
     timings["units"] = Time.get_ticks_usec()-phase_start
     counters["build_timings_us"] = timings
     counters["high_quality"] = high_quality

@@ -1,4 +1,4 @@
-﻿extends RefCounted
+extends RefCounted
 
 # Consume only public presentation cues, on the same clock as TouchBoard.
 # The specialised naval, aircraft, G11 and G13 drivers keep ownership.
@@ -118,6 +118,7 @@ func _actor(scene: Node3D, id: String, cell: Vector2i, role: String) -> Node3D:
     if model.get_meta("cell", Vector2i(-9999, -9999))!=cell or model.get_meta("tarvoka_logical_role","")!=role:
         return null
     if not _active.has(id):
+        model.set_meta(Terrain.TOUCHED,true)
         _active[id] = {"model":model,"rest":model.transform,"art":Terrain.tactical_art_role(role)}
     return model
 
@@ -195,6 +196,12 @@ func step(scene: Node3D, cells: Dictionary, board: Control, viewer: int) -> void
                 Terrain.Models.restore_model_pose(actor.art,actor.model)
                 actor.model.transform = actor.rest
                 apply_rest_heading(actor.model, actor.art, _side(viewer).get(id, Vector2i.ZERO))
+                # A soldier whose animation ended is back to its built state
+                # (test_unit_model_reuse), and soldiers are the expensive
+                # models: the next scene may carry it over. Cut short by a
+                # rebuild, it never gets here and is built again.
+                if _infantry(actor.art):
+                    actor.model.remove_meta(Terrain.TOUCHED)
             _active.erase(id)
 
 static func _yaw_for(step: Vector2i) -> float:
@@ -213,6 +220,7 @@ func _turn_toward(scene: Node3D, cells: Dictionary, cue: Dictionary, viewer: int
     var model := scene.get_node_or_null(NodePath("Unidad3D_"+id)) as Node3D
     if model == null or model.get_meta("cell", Vector2i(-9999, -9999)) != to or model.get_meta("faction",-1) != cue.get("side") or model.get_meta("tarvoka_logical_role","") != cue.get("role"):
         return false
+    model.set_meta(Terrain.TOUCHED,true)
     var path: Array = cue.get("path", [])
     var slide: bool = path.size() > 2 and cue.get("role") not in DRIVER_ROUTE
     if not slide:

@@ -106,4 +106,6 @@ jobs:
           run_gl test_r2_move_heading_real_orders 'PASS move heading real orders:' 420s
           run_gl test_touch_swipe_scroll 'PASS touch swipe scroll:' 240s
           run_gl test_enemy_card_status_overlay 'PASS enemy card and status overlay:' 300s
+          run_gl test_unit_model_reuse 'PASS unit model reuse:' 600s
+          run_gl test_full_screen_map 'PASS full screen map:' 480s
           run_gl test_direct_site_actions 'PASS read-only site review:' 300s

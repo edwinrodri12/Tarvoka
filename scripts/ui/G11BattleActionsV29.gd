@@ -93,6 +93,8 @@ func play(unit_id: String,kind: String,from_position: Vector3,
         return false
     stop()
     _model=candidate
+    # BattleTerrain3D.TOUCHED: this model is rebuilt with the next scene.
+    _model.set_meta("tarvoka_model_touched",true)
     _start=from_position
     _end=candidate.position
     _heading=heading

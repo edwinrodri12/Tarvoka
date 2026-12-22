@@ -565,3 +565,18 @@ Tres vehículos sin fusión de mallas sumaban el 60 % del total:
 | Confirmar la orden (reconstrucción) | 320–380 ms | ~300 ms |
 
 Sigue pendiente la reconstrucción completa al confirmar (actualización incremental) y el primer fotograma de la escena nueva (80–150 ms).
+
+## R1 · Reutilización de modelos entre reconstrucciones (21-dic)
+
+**Reparto medido** (10x8, 35 unidades visibles, HQ, Iris Xe): de ~650 ms por reconstrucción, ~440 ms eran construir unidades (dos ingenieros: ~305 ms) y ~120 ms liberar las viejas. Terreno, decorado y edificios sumaban ~12 ms.
+
+**Cambio:** los modelos sin animar pasan a la escena nueva. Reglas y límites en `BattleTerrain3D.gd` (`REUSABLE_ROLES`) y en el relevo.
+
+**Órdenes reales** con `profile_action_hitch --hq --army 20 --biome temperate`, dos pasadas alternas y sonidos horneados como en el APK:
+
+| Medida | `fbf3fec4` | Ahora |
+|---|---|---|
+| Confirmar la orden | 474–676 ms | 111–153 ms |
+| Primer fotograma después | 162–234 ms | 108–159 ms |
+
+**Corrección de una medida anterior.** Los picos de 200–330 ms en los fotogramas 1–4 de los ataques, anotados el 19-dic, no eran del juego en el teléfono. En un checkout sin hornear, `SfxBankV1` sintetiza cada sonido en el hilo principal la primera vez que suena. El APK incluye los 67 sonidos ya horneados. Antes de medir en local hay que ejecutar `tools/bake_sfx_bank.gd` (escribe en `assets/generated/sfx_pcm_v32`, ignorado por git); con ellos, los picos desaparecen.

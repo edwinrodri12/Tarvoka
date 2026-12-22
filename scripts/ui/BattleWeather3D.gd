@@ -24,6 +24,8 @@ var _snow: MultiMeshInstance3D
 var _surface: MeshInstance3D
 var _surface_mat: StandardMaterial3D
 var _background := Color.WHITE
+# Opaque: shown behind the board instead of the biome/weather colour.
+var void_color := Color.TRANSPARENT
 var _env: Environment
 var _sun: DirectionalLight3D
 var _night := false
@@ -132,6 +134,8 @@ func advance(delta: float, battery: bool, shadows: bool = true, particles: bool 
         var rain_color := Color("#253a50") if _night else Color("#536775")
         var snow_color := Color("#52677b") if _night else Color("#c1d0d9")
         _env.background_color = _background.lerp(rain_color,rain*0.55).lerp(snow_color,snow*0.48)
+        if void_color.a > 0.0:
+            _env.background_color = void_color
         _env.ambient_light_energy = (0.23 if _night else 0.41)+0.10*snow+0.04*rain
     if _sun != null:
         _sun.light_energy = (0.45-0.18*rain-0.10*snow) if _night else (1.06-0.42*rain-0.24*snow)
