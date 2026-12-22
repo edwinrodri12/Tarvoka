@@ -24,6 +24,12 @@ En el mapa 0 el explorador ocupó el único relé al alcance del tanque. En el 2
 
 La vista 3D de apertura con niebla en mapas grandes encuadra la formación aliada. Solo intervienen los efectivos propios vivos. La vista de mapa completo sigue disponible y al salir recupera el encuadre. Se retiró el acceso inactivo a 3D que aparecía dentro de la propia vista 3D. Se verificaron 96 centros proyectados, cuatro proporciones, ambos bandos y mapas de 24 × 18 y 40 × 30. Las capturas comparan la misma semilla 12345 en Mesa a 960 × 540.
 
+## Academia, producción y campaña
+
+- **Academia táctica** abre desde Inicio. Ocho prácticas en un tablero independiente, con controles por casillas y captura de 20 puntos en dos turnos propios. Se comprobó que Atrás conserva la partida y los guardados. [Vista a 1520 × 720 con recorte asimétrico](qa/integracion/academia.png).
+- **Producción aérea** enlaza los dos catálogos propios y muestra el saldo tras confirmar la compra. La base aérea y el centro de drones mantienen producción y reabastecimiento independientes. [Vista y prueba de los dos bandos](D1_CENTRO_DRONES.md).
+- **Campaña** protege los checkpoints ilegibles con confirmación y comprueba que el archivo siga siendo el mismo al confirmar. El historial de radio muestra los mensajes ya recibidos. Pasaron las escenas C01–C08 y la reanudación de la campaña con 50 archivos. [Registro de campaña](CAMPANA_INTEGRACION_43.md).
+
 ## Cambios comprobados
 
 | Área | Alcance y evidencia |

@@ -97,6 +97,17 @@ func _run() -> void:
             var image: Image = viewport.get_texture().get_image()
             assert(image != null and image.get_size() == viewport.size)
             assert(image.save_png(directory.path_join("c%02d.png" % number)) == OK)
+        if number == Catalog.LAST_CHAPTER:
+            var dialogue: String = screen.radio.text
+            var before_radio: Dictionary = screen.mission.duplicate(true)
+            assert(screen.radio_history.toggle.is_visible_in_tree())
+            screen.radio_history.toggle.pressed.emit()
+            await process_frame
+            assert(screen.radio_history.transcript_label.is_visible_in_tree())
+            assert(screen.radio_history.transcript_label.text.contains(dialogue))
+            assert(screen.mission == before_radio and storage.load(storage.archive_path()) == before_radio)
+            screen.radio_history.toggle.pressed.emit()
+            print("PASS C50 radio history shows the delivered ending and preserves the archived mission")
         print("PASS scene C%d" % number)
         screen.queue_free()
         await process_frame

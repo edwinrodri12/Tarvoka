@@ -29,3 +29,10 @@ python3 tools/run_isolated_godot_qa.py --godot "$(command -v godot)" --timeout 6
 ```
 
 Pendiente de validación en Android físico. Quedan por comprobar el coste de lectura en frío en móviles, la suspensión del sistema, los recortes de pantalla y las rutas alternativas completas desde C01.
+
+
+## Recuperación y radio
+
+La Academia y los cambios de campaña se integraron por separado a partir del [PR #1848](https://github.com/edwinrodri12/Tarvoka/pull/1848). C01–C07 y la pantalla compartida de C08–C50 enseñan la acción disponible antes de sobrescribir un checkpoint ilegible. Se comprobó la cancelación, la reparación externa antes de confirmar y la sustitución por otro archivo ilegible del mismo tamaño. C01 conserva la escena previa si falla la escritura del reinicio.
+
+El historial se reconstruye con los eventos entregados, guarda el orden y muestra el epílogo cuando corresponde. Las pruebas de C01 y C21 comprobaron el contenido y la reanudación. La ruta completa volvió a generar 50 archivos y los conservó al arrancar de nuevo. [Resultados de Godot](qa/integracion/campana-recuperacion.txt).

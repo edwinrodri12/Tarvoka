@@ -4,6 +4,8 @@ on:
     paths:
       - 'scripts/core/CampaignStore.gd'
       - 'scripts/ui/CampaignChapter01.gd'
+      - 'scripts/ui/CampaignCheckpointReview.gd'
+      - 'scripts/ui/CampaignRadioLog.gd'
       - 'scripts/ui/TouchBoard.gd'
       - 'scripts/ui/Main.gd'
       - 'scenes/CampaignChapter01.tscn'
@@ -14,6 +16,8 @@ on:
     paths:
       - 'scripts/core/CampaignStore.gd'
       - 'scripts/ui/CampaignChapter01.gd'
+      - 'scripts/ui/CampaignCheckpointReview.gd'
+      - 'scripts/ui/CampaignRadioLog.gd'
       - 'scripts/ui/TouchBoard.gd'
       - 'scripts/ui/Main.gd'
       - 'scenes/CampaignChapter01.tscn'
@@ -53,4 +57,6 @@ jobs:
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/c01-playable.log; then
             echo 'Playable campaign integration failed'; exit 1
           fi
+          grep -F 'PASS C01 guarded restart:' /tmp/c01-playable.log
+          grep -F 'PASS C01 radio history:' /tmp/c01-playable.log
           grep -F 'Playable Campaign C01: UI, turn bridge, dialogue, victory and isolated save PASS.' /tmp/c01-playable.log

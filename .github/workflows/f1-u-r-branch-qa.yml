@@ -122,7 +122,6 @@ jobs:
           run_headless test_ai_coastal_capture 'PASS coastal AI' 120s
           run_headless test_tactical_academy 'PASS tactical academy:' 180s
           run_headless test_order_practice 'PASS practice:' 180s
-          run_headless test_mobile_safe_menu_content 'PASS direct academy navigation' 180s
           run_headless test_fog_deployment_frame 'PASS deployment frame:' 180s
           run_headless test_evolution_matches 'PASS phase limits' 240s -- --signal-20
           run_headless test_objectives_radar 'PASS objectives radar:' 180s
@@ -158,6 +157,7 @@ jobs:
           run_gl test_r1_static_mesh_batching 'PASS R1 static mesh batching:' 480s
           run_gl test_r1_unit_static_batching 'PASS R1 unit static batching:' 600s
           run_gl test_infantry_head_v5 'PASS infantry head V5:' 300s
+          run_gl test_mobile_safe_menu_content 'PASS direct academy navigation' 240s
           run_gl test_air_catalog_navigation 'PASS air catalog navigation:' 240s
           run_gl test_autosave_warning_hud 'PASS mobile autosave warning:' 300s
           run_gl test_battle_camera_continuity 'PASS camera continuity:' 300s

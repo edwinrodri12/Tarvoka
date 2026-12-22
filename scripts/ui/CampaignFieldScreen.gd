@@ -2,6 +2,8 @@ extends Control
 
 # Ground campaign missions provide their scenario, store and briefings. This
 # controller owns selection, confirmation, save-before-apply and replay UI.
+const CheckpointReview = preload("res://scripts/ui/CampaignCheckpointReview.gd")
+const RadioLog = preload("res://scripts/ui/CampaignRadioLog.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Board = preload("res://scripts/ui/CampaignFieldBoard.gd")
@@ -25,6 +27,7 @@ var instructions: VBoxContainer
 var return_button: Button
 var status_label: Label
 var radio: Label
+var radio_history: RadioLog
 var notice: Label
 var begin: Button
 var confirm: Button
@@ -33,6 +36,7 @@ var pass_turn: Button
 var restart: Button
 var choices: HBoxContainer
 var restart_dialog: ConfirmationDialog
+var recovery_dialog: CheckpointReview
 
 func _ready() -> void:
     theme = Chrome.create_theme()
@@ -84,6 +88,7 @@ func _ready() -> void:
     var panel := VBoxContainer.new()
     side.add_child(panel)
     briefing_scroll = ScrollContainer.new()
+    briefing_scroll.follow_focus = true
     briefing_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
     briefing_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
     panel.add_child(briefing_scroll)
@@ -97,6 +102,10 @@ func _ready() -> void:
     detail.add_child(instructions)
     _label(instructions,briefing["objective"],16)
     _label(instructions,briefing["optional"],14)
+    radio_history = RadioLog.new()
+    radio_history.name = "HistorialRadio"
+    detail.add_child(radio_history)
+    radio_history.configure(briefing["opening"], briefing["events"])
     notice = _label(panel,"",14)
     notice.hide()
     notice.add_theme_color_override("font_color",Chrome.GOLD)
@@ -119,11 +128,12 @@ func _ready() -> void:
     restart_dialog.dialog_text = "Se reemplazará el checkpoint de esta misión."
     restart_dialog.confirmed.connect(_restart)
     add_child(restart_dialog)
-    report = store.load_report(checkpoint_path)
-    if not report["state"].is_empty():
-        begin.text = "REANUDAR MISIÓN" if report["state"]["status"] == "active" else "REVISAR MISIÓN"
-    if report["recovered"]:
-        _set_notice("Hay una copia anterior recuperable.")
+    recovery_dialog = CheckpointReview.new()
+    add_child(recovery_dialog)
+    recovery_dialog.confirmed.connect(_replace_unreadable_checkpoint)
+    recovery_dialog.canceled.connect(_cancel_recovery)
+    report = CheckpointReview.read_report(checkpoint_path, store.load_report)
+    _present_checkpoint()
     _refresh()
 
 # A blank wrapped Label still reserves lines. Release that space for the
@@ -156,21 +166,52 @@ func _allowed() -> bool:
 func _archive() -> bool:
     return false
 
+func _present_checkpoint() -> void:
+    CheckpointReview.present(report, begin, notice, "INICIAR MISIÓN", "REANUDAR MISIÓN", "REVISAR MISIÓN")
+    notice.visible = not notice.text.is_empty()
+
+func _checkpoint_unchanged() -> bool:
+    var current := CheckpointReview.read_report(checkpoint_path, store.load_report)
+    if current == report:
+        return true
+    report = current
+    _present_checkpoint()
+    _set_notice("El guardado cambió. Revisa la opción disponible antes de continuar.\n" + notice.text)
+    _refresh()
+    return false
+
 func _begin() -> void:
-    if not mission.is_empty() or not _allowed():
+    if not mission.is_empty() or not _allowed() or recovery_dialog.pending or not _checkpoint_unchanged():
         return
-    if report["state"].is_empty():
-        _restart()
-    else:
+    if not report["state"].is_empty():
         mission = report["state"]
         _set_notice("Reanudada desde la copia anterior." if report["recovered"] else "")
         _preserve_award()
         _refresh()
+    elif report["exists"]:
+        recovery_dialog.request()
+    else:
+        _restart()
+
+func _cancel_recovery() -> void:
+    if recovery_dialog.consume():
+        _set_notice("Inicio cancelado. El guardado se conserva.")
+
+func _replace_unreadable_checkpoint() -> void:
+    if recovery_dialog.consume() and mission.is_empty():
+        _restart(true)
 
 func _confirm_restart() -> void:
     restart_dialog.popup_centered()
 
-func _restart() -> void:
+func _restart(replace_unreadable: bool = false) -> void:
+    if not _allowed():
+        return
+    if mission.is_empty():
+        if not _checkpoint_unchanged() or not report["state"].is_empty():
+            return
+        if report["exists"] != replace_unreadable:
+            return
     if not _preserve_award():
         return
     var fresh: Dictionary = briefing["setup"].call() if briefing.has("setup") else mission_rules.start()
@@ -178,6 +219,7 @@ func _restart() -> void:
         _set_notice("No se pudo guardar el inicio. Inténtalo de nuevo.")
         return
     mission = fresh
+    radio_history.reset()
     selected = ""
     _set_notice("")
     _clear()
@@ -271,6 +313,7 @@ func _refresh() -> void:
     status_label.visible = not mission.is_empty() or begin.disabled
     if mission.is_empty():
         status_label.text = briefing["locked"] if begin.disabled else ""
+        radio_history.sync_state({})
         return
     var previous_message := radio.text
     match mission["status"]:
@@ -291,6 +334,8 @@ func _refresh() -> void:
         radio.text = briefing["events"][mission["events_seen"].back()]
     else:
         radio.text = briefing["opening"]
+    var ending: String = radio.text if mission["status"] == "won" and briefing.has("closing") else ""
+    radio_history.sync_state(mission, ending)
     if previous_message != radio.text:
         briefing_scroll.scroll_vertical = 0
 

@@ -1,8 +1,8 @@
 {
-  "sources": 790,
+  "sources": 793,
   "scenes": 60,
-  "literal_edges": 2705,
-  "main_and_chapters_closure": 701,
+  "literal_edges": 2732,
+  "main_and_chapters_closure": 704,
   "missing": [],
   "missing_chapters": [],
   "excluded_dependencies": []
