@@ -16,8 +16,8 @@ const FUNCTIONS := {
     "factory":"Produce infantería y unidades básicas, según el catálogo de la partida.",
     "armor_plant":"Taller de Blindados. Produce vehículos blindados y tanques según el nivel de la instalación y las reglas de la partida.",
     "artillery_depot":"Especialidad de artillería del Taller de Blindados. Produce artillería, lanzacohetes y defensa antiaérea; conserva su catálogo propio.",
-    "drone_center":"Produce drones y plataformas aéreas ligeras.",
-    "airbase":"Permite producir unidades aéreas y helicópteros.",
+    "drone_center":"Produce drones de reconocimiento, FPV y munición merodeadora según el nivel. Reabastece a las unidades aéreas.",
+    "airbase":"Produce drones de combate, helicópteros y aviones según el nivel. Reabastece a las unidades aéreas.",
     "shipyard":"Instalación naval: produce barcos y unidades marítimas."
 }
 const STATUS := {

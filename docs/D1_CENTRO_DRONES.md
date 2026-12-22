@@ -35,3 +35,9 @@
 **Mantener A** mientras no haya datos del banco de IA que justifiquen otra cosa. Si se busca simplificar la oferta, **C** es la variante que no pierde capacidad ni puntos de servicio y no obliga a reescribir guardados. **B** cambia el equilibrio económico y logístico y requiere migración completa.
 
 Cualquier cambio de regla necesita la confirmación expresa de Edwin, y se haría en una rama aparte con pruebas de migración.
+
+## Navegación integrada
+
+Desde el catálogo de una base aérea, **Ver drones ligeros** abre el centro de drones propio más cercano. El centro ofrece **Ver aeronaves** para regresar al catálogo de la base aérea. Ambos cuentan con un turno de producción propio y reabastecen aeronaves. Los mapas con una sola instalación mantienen su catálogo. El cuadro de compra muestra el coste, la instalación y el saldo resultante.
+
+La prueba `test_air_catalog_navigation.gd` cubre los dos bandos, botones retirados, órdenes pendientes, cancelación, débito y producción separada en Godot 4.3. [Captura de la base aérea en Mesa a 960 × 540](qa/integracion/catalogo-aereo.png).

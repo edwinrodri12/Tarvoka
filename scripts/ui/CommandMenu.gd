@@ -80,6 +80,7 @@ var production_list_body: VBoxContainer
 var production_list_scroll: ScrollContainer
 var production_purchase_buttons: Dictionary = {}
 var production_site_picker: OptionButton
+var production_air_link: Button
 var production_site_positions: Array[Vector2i] = []
 var production_filter_picker: OptionButton
 var production_filter_index := 0
@@ -665,6 +666,10 @@ func _production_unit_row(role: String, viewer: int) -> void:
         var tactics := Label.new()
         tactics.name = "Tactica_" + role
         tactics.text = "%s\n%s" % [str(record["attack_text"]),str(record.get("range_text",""))]
+        tactics.text += "\nMovilidad · %s" % _domain_label(str(record["domain"]))
+        if record["can_capture"]:
+            tactics.text += " · Captura instalaciones"
+        tactics.tooltip_text = "\n".join(record["tactical_lines"])
         tactics.add_theme_font_size_override("font_size",12)
         tactics.add_theme_color_override("font_color",Chrome.TEXT)
         tactics.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1024,6 +1029,7 @@ func refresh(allow_auto_select:bool=true) -> void:
     production_list_rows.clear()
     production_candidates.clear()
     production_site_positions.clear()
+    production_air_link = null
     production_filter_index = 0
     production_available_count = 0
     production_filter_picker = null
@@ -1050,6 +1056,9 @@ func refresh(allow_auto_select:bool=true) -> void:
     production_site_picker = OptionButton.new()
     production_site_picker.name = "SeleccionarInstalacionPropia"
     production_site_picker.custom_minimum_size.y = 48
+    production_site_picker.fit_to_longest_item = false
+    production_site_picker.clip_text = true
+    production_site_picker.get_popup().add_theme_constant_override("v_separation", 18)
     production_site_picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     site_selector.add_child(production_site_picker)
     for candidate_site in economy_for_picker.get("sites",[]):
@@ -1131,7 +1140,9 @@ func refresh(allow_auto_select:bool=true) -> void:
                 board.selected_factory_pos.x+1,board.selected_factory_pos.y+1]
             production_status_label.add_theme_font_size_override("font_size",14)
             production_status_label.add_theme_color_override("font_color",Chrome.TEXT)
+            production_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
             shop_summary.add_child(production_status_label)
+            _add_air_catalog_link(shop_summary, economy, site)
             production_funds_label = Label.new()
             var used_this_turn: bool = (
                 int(site.get("produced_turn",-1)) == int(economy.get("turn",-2)))
@@ -1237,6 +1248,42 @@ func refresh(allow_auto_select:bool=true) -> void:
     # between Main frames. Never trust the previous Main key afterward.
     _last_main_summary_key=null
     _reflow()
+
+func _add_air_catalog_link(body: VBoxContainer, economy: Dictionary, site: Dictionary) -> void:
+    var counterpart: String
+    match site["kind"]:
+        "airbase":
+            counterpart = "drone_center"
+        "drone_center":
+            counterpart = "airbase"
+        _:
+            return
+    # The regular picker contains only known, owned installations. When
+    # several qualify, the shortcut goes to the closest one.
+    var best := -1
+    var shortest := 0
+    for index in range(production_site_positions.size()):
+        var position: Vector2i = production_site_positions[index]
+        if Economy.site_at(economy, position).get("kind") != counterpart:
+            continue
+        var offset: Vector2i = position - board.selected_factory_pos
+        var distance := absi(offset.x) + absi(offset.y)
+        if best < 0 or distance < shortest:
+            best = index
+            shortest = distance
+    if best < 0:
+        return
+    production_air_link = Button.new()
+    var button := production_air_link
+    button.name = "OtroCatalogoAereo"
+    button.text = "Ver drones ligeros" if counterpart == "drone_center" else "Ver aeronaves"
+    button.tooltip_text = production_site_picker.get_item_text(best)
+    button.custom_minimum_size.y = 48
+    button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    button.disabled = not board.pending_order.is_empty()
+    button.pressed.connect(_catalog_callback(func(): _change_production_site(best), 2, button))
+    body.add_child(button)
+    Chrome.emphasize(button, "secondary")
 
 func _change_production_site(index: int) -> void:
     if board == null or not board.pending_order.is_empty() or index < 0 or index >= production_site_positions.size():
@@ -1366,12 +1413,11 @@ func _request_production(role: String) -> void:
         "snapshot":board.state.duplicate(true),"site":board.selected_factory_pos,
         "viewer":viewer,"role":role,"price":int(record["price"])}
     production_confirm_dialog.dialog_text = (
-        "¿Producir %s por %d créditos en %s (%d,%d)?\n"
-        + "La unidad será creada únicamente si la compra sigue permitida.") % [
-        str(record.get("name",role)),int(record.get("price",0)),
+        "%s · %d créditos\n%s (%d, %d)\nSaldo después de producir · %d créditos") % [
+        record["name"], record["price"],
         _installation_label(str(Economy.site_at(
             board.state.get("economy",{}),board.selected_factory_pos).get("kind",""))),
-        board.selected_factory_pos.x+1,board.selected_factory_pos.y+1]
+        board.selected_factory_pos.x+1, board.selected_factory_pos.y+1, record["funds"] - record["price"]]
     production_confirm_dialog.popup_centered()
 
 func _confirm_production() -> void:
