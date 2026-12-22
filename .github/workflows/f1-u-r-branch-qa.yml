@@ -39,6 +39,12 @@ on:
       - 'scripts/ui/UnitModelTemplateCache.gd'
       - 'scripts/ui/GraphicsPreferences.gd'
       - 'scripts/ui/SettingsHomeScreen.gd'
+      - 'scripts/ui/HomeMenu.gd'
+      - 'scripts/ui/OrderPractice.gd'
+      - 'scripts/ui/PracticeTouchBoard.gd'
+      - 'tests/test_tactical_academy.gd'
+      - 'tests/test_order_practice.gd'
+      - 'tests/test_mobile_safe_menu_content.gd'
       - 'scripts/ui/BattleWeather3D.gd'
       - 'scripts/ui/TankVisualRig3D.gd'
       - 'tests/test_r1_unit_static_batching.gd'
@@ -114,6 +120,9 @@ jobs:
           run_headless test_u2_confirmation_dialogs 'PASS U2 confirmation dialogs:' 90s
           run_headless test_ai_facility_progression 'PASS AI facility' 120s
           run_headless test_ai_coastal_capture 'PASS coastal AI' 120s
+          run_headless test_tactical_academy 'PASS tactical academy:' 180s
+          run_headless test_order_practice 'PASS practice:' 180s
+          run_headless test_mobile_safe_menu_content 'PASS direct academy navigation' 180s
           run_headless test_fog_deployment_frame 'PASS deployment frame:' 180s
           run_headless test_evolution_matches 'PASS phase limits' 240s -- --signal-20
           run_headless test_objectives_radar 'PASS objectives radar:' 180s

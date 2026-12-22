@@ -1,4 +1,5 @@
 extends SceneTree
+const Profile=preload("res://tests/helpers/ExternalQaProfile.gd")
 const Storage=preload("res://tests/qa_isolated_user_data.gd")
 const SafeLayout=preload("res://scripts/ui/MenuSafeLayout.gd")
 const Mapper=preload("res://scripts/ui/MobileSafeRect.gd")
@@ -82,7 +83,10 @@ func _verify_no_margin_feedback(safe: Rect2, viewport: Rect2) -> void:
 
 func _run() -> void:
     create_timer(90.0).timeout.connect(_watchdog)
-    if not Storage.begin("safe_menu_content"):
+    var slots := ["user://tarvoka_autosave_v1.json", "user://tarvoka_battle_v1.json", "user://tarvoka_display_preferences_v1.cfg"]
+    var headless := DisplayServer.get_name() == "headless"
+    var isolated := Storage.begin("safe_menu_content") if headless else Profile.begin(slots)
+    if not isolated:
         quit(1)
         return
     root.content_scale_size=Vector2i(1520,720)
@@ -158,6 +162,27 @@ func _run() -> void:
     _verify_menu(main.home_menu,safe_bottom,viewport)
     assert(main.board.state==baseline)
     print("PASS actual Home Skirmish Factions transition retains stable safe viewport")
+    main.home_menu.primary_buttons["Academia"].pressed.emit()
+    await _settle()
+    var academy: Control=main.home_settings_menu
+    _verify_exclusive(menus,academy)
+    assert(academy.category_index==2 and is_instance_valid(academy.practice.board))
+    academy.practice.coordinate_toggle.button_pressed=true
+    await _settle()
+    _verify_menu(academy,safe_bottom,viewport)
+    assert(academy.controls_scroll.get_global_rect().grow(1.0).encloses(academy.practice.board.get_global_rect()),"Academy board clipped in normal safe viewport")
+    assert(main.apply_safe_menu_viewport_rect(safe_cutout))
+    await _settle()
+    _verify_menu(academy,safe_cutout,viewport)
+    assert(academy.controls_scroll.get_global_rect().grow(1.0).encloses(academy.practice.board.get_global_rect()),"Academy board clipped at asymmetric cutout")
+    if not headless and OS.has_environment("TARVOKA_ACADEMY_CAPTURE"):
+        await RenderingServer.frame_post_draw
+        assert(root.get_texture().get_image().save_png(OS.get_environment("TARVOKA_ACADEMY_CAPTURE")) == OK)
+    main._route_system_back()
+    await _settle()
+    _verify_exclusive(menus,main.home_menu)
+    assert(academy.practice.board==null and main.board.state==baseline)
+    print("PASS direct academy navigation, coordinate controls and safe map geometry")
     print("PASS real safe menu transitions retain exactly one opaque screen")
     main.clear_safe_menu_viewport_rect()
     for menu in menus:
@@ -166,6 +191,6 @@ func _run() -> void:
     assert(main.main_layout.visible and main.board.state==baseline)
     main.queue_free()
     await _settle()
-    assert(Storage.finish(["user://tarvoka_autosave_v1.json","user://tarvoka_battle_v1.json","user://tarvoka_display_preferences_v1.cfg"]))
+    assert(Storage.finish(slots) if headless else Profile.finish())
     print("PASS safe menu geometry is idempotent, rejects invalid bounds, restores styles and leaves battle authority unchanged")
     quit(0)

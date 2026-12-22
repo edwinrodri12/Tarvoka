@@ -602,7 +602,8 @@ func _draw() -> void:
                 draw_rect(Rect2(top_left,Vector2.ONE*tile),Color("#FFE451"),false,maxf(2.0,tile*0.045))
     # Legal destinations in green, adjacent attack targets in red.
     # Reuse the exact movement/combat rules instead of drawing guessed ranges.
-    var hints: Dictionary = TacticalHints.for_unit(state, selected_id)
+    # A training-only board can narrow its offered actions without changing rules.
+    var hints: Dictionary = legal_action_hints()
     var inspection: Dictionary = enemy_inspection_hints()
     # Blue and amber footprints show POSSIBLE enemy movement and fire after
     # a legal future move or from its present cell. No actions are created.

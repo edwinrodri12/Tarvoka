@@ -328,6 +328,16 @@ func _run() -> void:
     assert(not screen.main_layout.visible)
     assert(screen.board.state == baseline)
 
+    home.primary_buttons["Academia"].pressed.emit()
+    assert(screen.home_settings_menu.visible and not home.visible)
+    assert(screen.home_settings_menu.category_index == 2)
+    assert(is_instance_valid(screen.home_settings_menu.practice.board))
+    assert(screen.home_settings_menu.practice.board != screen.board)
+    assert(screen.board.state == baseline and not screen.main_layout.visible)
+    screen._route_system_back()
+    assert(home.visible and not screen.home_settings_menu.visible)
+    assert(screen.home_settings_menu.practice.board == null and screen.board.state == baseline)
+
     # Settings/Arsenal opened from the title screen must return to Inicio,
     # not silently expose the battle behind the menu.
     home.primary_buttons["Ajustes"].pressed.emit()
