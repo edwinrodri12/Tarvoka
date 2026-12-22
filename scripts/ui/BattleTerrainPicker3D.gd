@@ -6,6 +6,10 @@ class_name TarvokaBattleTerrainPicker3D
 const Terrain = preload("res://scripts/ui/BattleTerrain3D.gd")
 const HALF := Terrain.CELL*0.5
 const EPSILON := 0.000001
+# Overlap of neighbouring triangles, as a fraction of their side. Vectors are
+# 32-bit: at camera distance the rounding is ~1e-5, so with EPSILON a tap on
+# a shared vertex or edge could miss every triangle.
+const SEAM := 0.0001
 
 static func _triangle_hit(origin: Vector3, ray: Vector3,
         a: Vector3, b: Vector3, c: Vector3) -> float:
@@ -19,11 +23,11 @@ static func _triangle_hit(origin: Vector3, ray: Vector3,
     var inverse: float = 1.0/det
     var from_a: Vector3 = origin-a
     var u: float = from_a.dot(p)*inverse
-    if u < -EPSILON or u > 1.0+EPSILON:
+    if u < -SEAM or u > 1.0+SEAM:
         return -1.0
     var q: Vector3 = from_a.cross(e1)
     var v: float = ray.dot(q)*inverse
-    if v < -EPSILON or u+v > 1.0+EPSILON:
+    if v < -SEAM or u+v > 1.0+SEAM:
         return -1.0
     var t: float = e2.dot(q)*inverse
     return t if t >= 0.0 else -1.0

@@ -335,9 +335,18 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
 - **Fallos previos confirmados en `fbf3fec4` o su base en este PC:** `test_engineer_index_live_raster` y `test_sfx_live_battle` (cuatro pisadas conocidas). Barrido de 119 pruebas de la vista 3D: el resto en verde.
 - **APK `6c70226`** en Descargas: `TARVOKA-debug-6c70226-mapa-completo.apk`, 116,1 MB, sha256 empieza por `5A2ECFEC`. Run 50958998278 (workflow_dispatch sobre la rama). Incluye la integración `877458a3`. El PR #1858 ya está fusionado: estos commits aún no tienen PR.
 - **Barrido tras la fusión:** 155 pruebas, sin fallos nuevos.
-- **Punto exacto de continuación (21-dic, noche):**
-  1. Que Edwin valide en el S23 Ultra la fluidez al confirmar órdenes, la orientación y el mapa a pantalla completa.
-  2. Primera apertura de la batalla 3D (~7,4 s en este PC con `--army 20 --hq`).
+- **Primera apertura de la batalla 3D (22-dic).** Eran dos esperas distintas, medidas por separado en este PC (24x18, HQ, 1544x720):
+  - Construir modelos: 4–7 s, casi todo el tanque (~1,2 s de texturas pintadas píxel a píxel y ~1,3 s de malla por bando).
+  - Compilar shaders: ~10,7 s en **un solo fotograma**, solo en el primer dibujo tras instalar. Con la caché ya creada, ~0,9 s. Afecta a cada APK de prueba nuevo.
+  - Cambio: pantalla «Preparando la batalla» (`BattleLoadingScreen.gd`, `Main._prepare_default_battle_3d`). Prepara un modelo por fotograma y después dibuja las mallas poco a poco (por `layers`, no por `visible`). Solo en la apertura automática del móvil; si no falta nada, abre directo.
+  - Fotograma más largo: de ~11 s a ~2,7 s (el tanque). El tiempo total **sube**: ~8,5 s con caché (antes ~5,1 s) y ~21,5 s tras instalar (antes ~14,8 s). Unos 3 s son el arte rival y el resto, el dibujo por partes. Se cambia una congelación por una espera visible; acortarla es el paso siguiente.
+  - También prepara el arte rival de los tipos de unidad **propios**, para que el primer tanque enemigo no detenga la batalla. La lista no depende de nada oculto (comprobado en `test_battle_loading`).
+  - Descartado: guardar los modelos construidos dentro del APK. Medido con 13 clases por 8 facciones: ~118 MB y ~29.000 archivos.
+- **Toques perdidos en el centro de una casilla (22-dic).** Lo detectó la CI en `test_full_screen_map`. El rayo se colaba entre los triángulos del suelo por redondeo de 32 bits: 487 de 51.840 rayos dirigidos al centro. Corregido en `BattleTerrainPicker3D.SEAM`; prueba `test_tile_picker_seams`.
+- **CI de la rama:** `test_r2_move_heading_real_orders` agotaba los 420 s en el renderizador por software (también en `877458a3`). Ahora usa `--sample-gl`. El trabajo OpenGL ejecuta todas las pruebas y falla al final con la lista completa.
+- **Punto exacto de continuación (22-dic):**
+  1. Que Edwin valide en el S23 Ultra: fluidez al confirmar, orientación, mapa a pantalla completa y tiempo de la primera batalla (tras instalar y en el segundo arranque).
+  2. Hornear en la compilación solo las **texturas** compartidas del tanque (~1,2 s), como los sonidos. Son pocas y no se duplican por facción.
   3. Primer fotograma tras reconstruir (110–160 ms).
   4. Memoria, tamaño del APK e IA en mapas grandes.
 - **Punto exacto de continuación (20-dic):**

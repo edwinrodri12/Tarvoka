@@ -51,6 +51,8 @@ const QuickNavigation = preload("res://scripts/ui/QuickUnitNavigation.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
 const Winter = preload("res://scripts/ui/WinterBattleBiome.gd")
 const BattleView3D = preload("res://scripts/ui/Battle3DMapView.gd")
+const BattleTerrain = preload("res://scripts/ui/BattleTerrain3D.gd")
+const BattleLoading = preload("res://scripts/ui/BattleLoadingScreen.gd")
 const ImmersiveHud = preload("res://scripts/ui/ImmersiveBattleHud.gd")
 const MenuSafeLayout = preload("res://scripts/ui/MenuSafeLayout.gd")
 const MenuSafeRect = preload("res://scripts/ui/MobileSafeRect.gd")
@@ -156,6 +158,7 @@ var iso_view_button: Button
 var battle_3d_button: Button
 var battle_3d_view: Control
 var _resume_default_3d_after_overlay := false
+var _battle_loading: BattleLoading
 # Testable platform policy; desktop legacy QA keeps its manual entry.
 var _default_live_3d := OS.has_feature("mobile")
 var _default_high_quality_3d := OS.has_feature("mobile")
@@ -2051,7 +2054,12 @@ func _process(_delta: float) -> void:
     # A battle-state snapshot hash updates the tactical summary only on change.
     var summary_key: int = _battle_summary_key()
     if _resume_default_3d_after_overlay:
-        _open_default_battle_3d()
+        _prepare_default_battle_3d()
+    elif is_instance_valid(_battle_loading) and _battle_loading.visible:
+        if _battle_loading.revealing() and _live_3d_covers_board():
+            _battle_loading.step_reveal()
+        else:
+            _battle_loading.finish()
     # A drawer can be opened under a temporary lock between Main frames.
     # Its authority must recover even if the canonical key returns to its
     # previous value. This is a cheap boolean update, not a data rebuild.
@@ -3618,7 +3626,39 @@ func _schedule_default_battle_3d() -> void:
     # Retain the request until the actual battlefield becomes available.
     _resume_default_3d_after_overlay = _default_live_3d
     if _resume_default_3d_after_overlay:
-        call_deferred("_open_default_battle_3d")
+        call_deferred("_prepare_default_battle_3d")
+
+# Android (21-dic): the first 3D opening built every model in one go and left
+# the screen frozen for seconds. The missing ones are now prepared one per
+# frame under a progress screen; then the battle opens as always. With nothing
+# missing it opens in the same frame.
+func _prepare_default_battle_3d() -> void:
+    var pending: Array[Dictionary] = []
+    if _default_3d_can_open():
+        var viewer: int = 0 if board.ai_enabled else int(board.state.get("faction",0))
+        var prefer: bool = battle_3d_view._prefer_high_quality if is_instance_valid(battle_3d_view) else _default_high_quality_3d
+        var high_quality: bool = prefer and not board.battery_saver
+        pending = BattleTerrain.pending_models(board.state,viewer,high_quality)
+        if not pending.is_empty():
+            if not is_instance_valid(_battle_loading):
+                _battle_loading = BattleLoading.new()
+                add_child(_battle_loading)
+            # The screen must be on display before the first long step.
+            if _battle_loading.advance(pending.size()):
+                BattleTerrain.prepare_model(board.state,viewer,high_quality,pending[0])
+            return
+    _open_default_battle_3d()
+    if is_instance_valid(_battle_loading) and not (_live_3d_covers_board() and _battle_loading.reveal(battle_3d_view._scene)):
+        _battle_loading.finish()
+
+func _default_3d_can_open() -> bool:
+    if not _default_live_3d or board == null or board.state.is_empty() or int(board.state.get("winner",-1)) != -1:
+        return false
+    if _terminal_results_blocked() or not board.pending_order.is_empty():
+        return false
+    if (is_instance_valid(command_menu) and command_menu.visible) or (is_instance_valid(objectives_panel) and objectives_panel.visible):
+        return false
+    return not (is_instance_valid(battle_3d_view) and battle_3d_view.visible)
 
 func _open_default_battle_3d() -> void:
     if not _default_live_3d:

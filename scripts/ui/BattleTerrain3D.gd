@@ -3131,6 +3131,61 @@ static func _make_new_biome_details(parent: Node3D,cells: Dictionary,biome: Stri
 
 # A final M07 defeat may leave no living landing ships. Attach a
 # visual-only controller on demand in the rebuilt scene, not a unit.
+# First opening of a battle (21-dic): most of the wait is building the first
+# model of each role and side, the tank above all. These two let the caller do
+# that one model at a time, drawing a progress screen in between, before the
+# real build finds the templates ready. Only units the viewer can already see
+# are considered, through the same fog data as build(): neither the work nor
+# its progress says anything about hidden enemies.
+static func pending_models(state: Dictionary, viewer: int, high_quality: bool) -> Array[Dictionary]:
+    var out: Array[Dictionary] = []
+    var terrain: Array = state.get("terrain",[])
+    if not Rules.valid_terrain(terrain):
+        return out
+    var use_fog: bool = ReviewVisibility.fog_active(state)
+    var visible: Dictionary = Visibility.visible_cells(state,viewer) if use_fog else {}
+    var listed: Dictionary = {}
+    for unit in state.get("units",[]):
+        if not unit is Dictionary or int(unit.get("hp",0))<=0:
+            continue
+        var faction: int = int(unit.get("faction",-1))
+        if use_fog and faction != viewer and not visible.has(unit["pos"]):
+            continue
+        var role: String = str(unit.get("role","line"))
+        if not TemplateCache.supports(tactical_art_role(role)):
+            continue
+        # The rival art of the viewer's OWN roles too: meeting the first enemy
+        # tank must not stop the battle. It follows from the viewer's army
+        # alone, whatever the enemy really has.
+        for side in ([faction,1-faction] if faction == viewer and viewer in [0,1] else [faction]):
+            var key: Array = [role,FactionIdentity.key_for(state,side),high_quality]
+            if _prepared_models.has(key) or listed.has(key):
+                continue
+            listed[key] = true
+            var sample: Dictionary = unit.duplicate()
+            sample["faction"] = side
+            out.append({"unit":sample,"key":key})
+    return out
+
+static var _prepared_models: Dictionary = {}
+
+# The same code path as the real build, for one unit, thrown away: what stays
+# is the shared template.
+static func prepare_model(state: Dictionary, viewer: int, high_quality: bool, item: Dictionary) -> void:
+    _prepared_models[item["key"]] = true
+    var single: Dictionary = state.duplicate()
+    single["units"] = [item["unit"]]
+    var cells: Dictionary = {}
+    var dims: Vector2i = Rules.map_size(state["terrain"])
+    for y in range(0,dims.y,Adapter.CHUNK_SIDE):
+        for x in range(0,dims.x,Adapter.CHUNK_SIDE):
+            for tile in Adapter.collect(state["terrain"],Vector2i(x,y),
+                    Vector2i(Adapter.CHUNK_SIDE,Adapter.CHUNK_SIDE),{},{},false).get("cells",[]):
+                cells[tile["cell"]] = tile
+    var bench := Node3D.new()
+    _make_units(bench,single,cells,"",viewer,true,false,false,false,false,false,high_quality)
+    bench.free()
+
 static func ensure_landing_actions(scene: Node3D) -> LandingActions:
     if not is_instance_valid(scene) or not bool(scene.get_meta("visual_only",false)):
         return null
