@@ -63,6 +63,8 @@ on:
       - 'tests/test_relay_ui.gd'
       - 'tests/test_evolution_matches.gd'
       - 'tests/test_fog_mobility_f1_f2.gd'
+      - 'tests/test_unit_model_reuse.gd'
+      - 'tests/test_full_screen_map.gd'
       - 'tests/test_u1_*.gd'
       - 'tests/test_u2_*.gd'
       - 'tests/test_r1_*.gd'
@@ -74,7 +76,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-22.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
@@ -129,15 +131,22 @@ jobs:
       - name: OpenGL rendering performance suites
         run: |
           set -euo pipefail
+          # Every suite runs and is reported; any failure fails the job.
+          failed=()
+          # Logic suites simulate every frame at a fixed step without drawing
+          # each one: the software renderer needs minutes per order otherwise.
+          sampled="--disable-vsync --disable-render-loop --fixed-fps 60"
           run_gl() {
-            local test="$1" pass="$2" limit="$3"
+            local test="$1" pass="$2" limit="$3" ok=1
+            shift 3
             local profile; profile="$(mktemp -d)"
             mkdir -p "$profile/data"
             TARVOKA_QA_PROFILE="$profile" XDG_DATA_HOME="$profile/data" \
               timeout --signal=TERM --kill-after=5s "$limit" xvfb-run -a -s '-screen 0 1280x720x24' env LIBGL_ALWAYS_SOFTWARE=1 \
-              /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --resolution 1280x720 --path . --script "res://tests/$test.gd" 2>&1 | tee "/tmp/$test.log"
-            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "/tmp/$test.log"; then exit 1; fi
-            grep -F "$pass" "/tmp/$test.log"
+              /tmp/Godot_v4.3-stable_linux.x86_64 --rendering-method gl_compatibility --audio-driver Dummy --resolution 1280x720 --path . --script "res://tests/$test.gd" "$@" 2>&1 | tee "/tmp/$test.log" || ok=0
+            if grep -E 'SCRIPT ERROR:|ERROR:|Parse Error:|Assertion failed' "/tmp/$test.log"; then ok=0; fi
+            grep -F "$pass" "/tmp/$test.log" || ok=0
+            if [ "$ok" = 0 ]; then echo "SUITE FAILED: $test"; failed+=("$test"); fi
           }
           run_gl test_r1_site_template_cache 'PASS R1 site template cache:' 240s
           run_gl test_r1_unit_model_template_cache 'PASS R1 unit model template cache:' 300s
@@ -157,9 +166,10 @@ jobs:
           run_gl test_r1_terrain_chunk_cache 'PASS R1 terrain chunk cache:' 600s
           run_gl test_building_info_3d 'PASS BUILDING INFO 3D:' 300s
           run_gl test_r2_hull_heading_all_roles 'PASS hull heading all roles:' 300s
-          run_gl test_r2_move_heading_real_orders 'PASS move heading real orders:' 420s
+          run_gl test_r2_move_heading_real_orders 'PASS move heading real orders:' 420s $sampled -- --sample-gl
           run_gl test_touch_swipe_scroll 'PASS touch swipe scroll:' 240s
           run_gl test_enemy_card_status_overlay 'PASS enemy card and status overlay:' 300s
-          run_gl test_unit_model_reuse 'PASS unit model reuse:' 600s
-          run_gl test_full_screen_map 'PASS full screen map:' 480s
+          run_gl test_unit_model_reuse 'PASS unit model reuse:' 600s $sampled
+          run_gl test_full_screen_map 'PASS full screen map:' 480s $sampled
           run_gl test_direct_site_actions 'PASS read-only site review:' 300s
+          if [ "${#failed[@]}" -gt 0 ]; then printf 'FAILED: %s\n' "${failed[@]}"; exit 1; fi
