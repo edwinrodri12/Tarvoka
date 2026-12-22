@@ -77,7 +77,10 @@ func _run() -> void:
 	_check(is_instance_valid(main.battle_3d_view) and main.battle_3d_view.visible, "the battle opens")
 	_check(_screen_visible() and main._battle_loading.revealing(), "the first drawing happens under the screen")
 	var shown := frames
-	while frames < shown + 300 and _screen_visible():
+	# Bounded by the kinds of shader, not by the speed of the machine.
+	_check(main._battle_loading._pieces.size() <= 120, "%d drawing steps" % main._battle_loading._pieces.size())
+	print("drawing steps ", main._battle_loading._pieces.size(), ", meshes drawn together at the end ", main._battle_loading._rest.size())
+	while frames < shown + 125 and _screen_visible():
 		await process_frame
 		frames += 1
 		_check(main._battle_loading.bar.value >= last, "progress never goes back while drawing")
