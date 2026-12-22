@@ -333,6 +333,8 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
   - La elección se conserva al ir a producción o 2D y volver. No se guarda entre sesiones.
   - Prueba `test_full_screen_map` (221 comprobaciones: 1544x720, 1280x720 y 1024x768, con mapas 10x8, 24x18 y 40x30; en CI). Sin verificar en Android: barras del sistema y recorte de la cámara frontal.
 - **Fallos previos confirmados en `fbf3fec4` o su base en este PC:** `test_engineer_index_live_raster` y `test_sfx_live_battle` (cuatro pisadas conocidas). Barrido de 119 pruebas de la vista 3D: el resto en verde.
+- **APK `6c70226`** en Descargas: `TARVOKA-debug-6c70226-mapa-completo.apk`, 116,1 MB, sha256 empieza por `5A2ECFEC`. Run 50958998278 (workflow_dispatch sobre la rama). Incluye la integración `877458a3`. El PR #1858 ya está fusionado: estos commits aún no tienen PR.
+- **Barrido tras la fusión:** 155 pruebas, sin fallos nuevos.
 - **Punto exacto de continuación (21-dic, noche):**
   1. Que Edwin valide en el S23 Ultra la fluidez al confirmar órdenes, la orientación y el mapa a pantalla completa.
   2. Primera apertura de la batalla 3D (~7,4 s en este PC con `--army 20 --hq`).
