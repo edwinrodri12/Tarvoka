@@ -245,8 +245,8 @@ func _check_biome(value: String,dims: Vector2i,
         var mountain_tiles: int = int(stats["mountain_ridges"])
         assert(mountain_tiles>0 and ridges!=null and ridges.mesh!=null)
         assert(ridge_stats["tiles"]==mountain_tiles and ridge_stats["divisions"]==6)
-        assert(ridge_stats["triangles"]==mountain_tiles*72)
-        assert(ridges.mesh.surface_get_array_index_len(0)==mountain_tiles*72*3)
+        assert(ridge_stats["triangles"]>0 and ridge_stats["triangles"]<=mountain_tiles*72)
+        assert(ridges.mesh.surface_get_array_index_len(0)==ridge_stats["triangles"]*3)
         var slope_mesh := model.get_node_or_null("TaludesTransicionV11") as MeshInstance3D
         assert((slope_mesh!=null)==(int(ridge_stats["foothill_triangles"])>0))
         assert(ridge_batches==1+int(slope_mesh!=null))
@@ -268,7 +268,7 @@ func _check_biome(value: String,dims: Vector2i,
         assert(premium.get_meta("public_cells")==public)
         var detail_ridges: Dictionary = premium.get_meta("studio_mountains_v18b",{})
         if not detail_ridges.is_empty():
-            assert(detail_ridges["divisions"]==12 and detail_ridges["triangles"]==
+            assert(detail_ridges["divisions"]==12 and detail_ridges["triangles"]<=
                 int(stats["mountain_ridges"])*288)
         var high_stats: Dictionary = premium.get_meta("render_stats")
         assert(high_stats["high_quality"] and high_stats["terrain_texture_pixels"]==256)
