@@ -2,6 +2,7 @@ extends RefCounted
 class_name TarvokaVisibility
 
 const Rules = preload("res://scripts/core/Rules.gd")
+const Commands = preload("res://scripts/core/MatchCommands.gd")
 const Progression = preload("res://scripts/core/FacilityProgression.gd")
 const Camps = preload("res://scripts/core/CampTactics.gd")
 const DEFAULT_VISION := 3
@@ -367,6 +368,10 @@ static func observed_state(state: Dictionary, faction: int, sight_out: Variant =
     # Own sites/credits remain fully available to the AI for legal production.
     if observed.has("economy"):
         observed["economy"]["credits"][1-faction] = -1
+        if Commands.present(observed["economy"]):
+            for command in range(Commands.count(observed["economy"])):
+                if Commands.side_of(observed["economy"],command) != faction:
+                    observed["economy"][Commands.FIELD]["credits"][command] = -1
         for site in observed["economy"].get("sites", []):
             # A visible shipyard does not necessarily reveal the adjacent
             # shore party. Never expose its identity via capture metadata.
@@ -382,6 +387,7 @@ static func observed_state(state: Dictionary, faction: int, sight_out: Variant =
                 # it has never observed. Don't mask one's own workshops.
                 if int(site.get("owner", -1)) != faction:
                     site["owner"] = -2
+                    site.erase(Commands.TAG)
                     site.erase(Progression.TIER)
                     # Every producer (including specialist plants and docks)
                     # carries private production cadence, not only factories.

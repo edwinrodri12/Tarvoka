@@ -13,6 +13,7 @@ const Visibility = preload("res://scripts/core/Visibility.gd")
 const Relays = preload("res://scripts/core/RelayControl.gd")
 const Roster = preload("res://scripts/core/UnitRosterContract.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
+const Commands = preload("res://scripts/core/MatchCommands.gd")
 const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
 const Winter = preload("res://scripts/ui/WinterBattleBiome.gd")
@@ -235,6 +236,8 @@ static func _decode_owned_data(state: Dictionary, dimensions: Vector2i) -> Dicti
                     return {}
                 progress["side"] = int(progress["side"])
                 progress["left"] = int(progress["left"])
+        if urban.has(Commands.FIELD) and not Commands.restore(state,_whole):
+            return {}
     if state.has(Camps.RULES_FIELD):
         var rules: Variant=state[Camps.RULES_FIELD]
         if not rules is Dictionary or rules.size()!=2 or not rules.get("construction") is Dictionary or not rules.get("medical") is Dictionary:
@@ -375,7 +378,7 @@ static func _valid_state(state: Dictionary) -> bool:
     if not state.get("economy",{}) is Dictionary or not Powers.valid(state.get("economy",{})) or not Evolution.valid(state):
         return false
     if state.has("economy"):
-        if not state["economy"] is Dictionary or not Economy.valid(state["economy"], state["terrain"]):
+        if not state["economy"] is Dictionary or not Economy.valid(state["economy"], state["terrain"]) or not Commands.valid_state(state):
             return false
     if not Camps.valid(state):
         return false
@@ -424,7 +427,7 @@ static func _valid_state(state: Dictionary) -> bool:
         return false
     # Relay victories may end a match with living armies; they are valid
     # only when a real scoreboard meets its documented target.
-    var expected_winner: int = Turns.winner(state["units"])
+    var expected_winner: int = Commands.winner(state)
     if state.has("control"):
         if not state["control"] is Dictionary or not Relays.valid(state["control"], state["terrain"]):
             return false

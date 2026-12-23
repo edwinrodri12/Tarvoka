@@ -8,6 +8,7 @@ const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Layout = preload("res://scripts/core/ConquestLayout.gd")
+const Commands = preload("res://scripts/core/MatchCommands.gd")
 const ROSTER_ID := 3
 const START_CREDITS := 400
 
@@ -23,6 +24,47 @@ static func deploy(scenario: int, terrain: Array) -> Dictionary:
         return {"units":units(),"economy":economy(terrain)}
     var ledger: Dictionary = towns(terrain)
     return {"units":[] if ledger.is_empty() else town_units(terrain),"economy":ledger}
+
+# Commands per side of a format: [1,2] for one against two.
+static func homes(format: String) -> Array:
+    var sides: Array = Commands.FORMATS.get(format,{}).get("sides",[0,1])
+    return [sides.count(0),sides.count(1)]
+
+# Several commands need room for their home cities: medium maps take two per
+# side, large ones three.
+static func available_format(format: String, dimensions: Vector2i) -> bool:
+    return format.is_empty() or (Commands.FORMATS.has(format) and Layout.fits(dimensions,homes(format)))
+
+# Same result as deploy() for a match of several commands.
+static func deploy_format(format: String, terrain: Array, all_human: bool = false) -> Dictionary:
+    var empty := {"units":[],"economy":{}}
+    var dims: Vector2i = Rules.map_size(terrain)
+    if format.is_empty() or not Rules.valid_terrain(terrain) or not available_format(format,dims):
+        return empty
+    var sides: Array = Commands.FORMATS[format]["sides"]
+    var plan: Dictionary = Layout.deployment(terrain,homes(format))
+    if plan["sites"].is_empty():
+        return empty
+    var seats: Array = [[],[]]
+    var treasuries: Array = []
+    var troops: Array = []
+    for command in range(sides.size()):
+        var side: int = sides[command]
+        var seat: int = seats[side].size()
+        seats[side].append(command)
+        treasuries.append(int(Layout.start_plan(dims,sides.count(side),sides.count(1-side))["credits"]))
+        for cell in plan["armies"][side][seat]:
+            var unit: Dictionary = Roles.make_unit("P%d_%d_%d" % [side,cell.x,cell.y],side,cell,"line")
+            unit[Commands.TAG] = command
+            troops.append(unit)
+    for site in plan["sites"]:
+        if site.has("seat"):
+            site[Commands.TAG] = seats[site["owner"]][site["seat"]]
+            site.erase("seat")
+    var ledger := {"credits":[0,0],"turn":0,"next_unit":1,"sites":plan["sites"],"modern":true,
+        Economy.CONQUEST_FIELD:true,Economy.PROFILE_FIELD:Economy.TOWNS_PROFILE}
+    Commands.enroll(ledger,format,treasuries,all_human)
+    return {"units":troops,"economy":ledger} if Economy.valid(ledger,terrain) else empty
 
 static func towns(terrain: Array) -> Dictionary:
     var plan: Dictionary = Layout.plan(Rules.map_size(terrain))

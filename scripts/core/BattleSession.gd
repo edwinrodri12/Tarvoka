@@ -10,6 +10,7 @@ const Turns = preload("res://scripts/core/Turns.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
 const Relays = preload("res://scripts/core/RelayControl.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
+const Commands = preload("res://scripts/core/MatchCommands.gd")
 const Progression = preload("res://scripts/core/FacilityProgression.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const Opening = preload("res://scripts/core/OpeningBalance.gd")
@@ -57,6 +58,20 @@ static func start(units: Array, terrain: Array, first_faction: int = 0, fog_enab
         state["fog_enabled"] = true
         return Visibility.update_exploration_owned(state)
     return state
+
+# Replaces the opening ledger (home cities, several commands). The army on
+# duty, its opening orders and what each side has seen follow from it.
+static func adopt_economy(state: Dictionary, economy: Dictionary) -> void:
+    state["economy"] = economy
+    if Commands.present(economy):
+        state["faction"] = Commands.side_of(economy,Commands.active(economy))
+        Turns.begin_turn_owned(state["units"],state["faction"],Commands.active(economy))
+        if state.has("opening"):
+            state["opening"] = Opening.create(Commands.own_units(state),state["faction"])
+    if Visibility.enabled(state):
+        state.erase("contacts")
+        state.erase("explored")
+        Visibility.update_exploration_owned(state)
 
 static func move(state: Dictionary, unit_id: String, destination: Vector2i) -> Dictionary:
     if not _valid_action_authority(state) or not Opening.can_order(state):
@@ -197,7 +212,7 @@ static func end_turn(state: Dictionary, camp_service_policy: Dictionary = {}) ->
     if next.has("camps") and CampServices.valid_policy(camp_service_policy):
         next=CampServices.apply_end_turn(next,camp_service_policy)
     # Fuel attrition can destroy the last platform of a faction.
-    next["winner"] = Turns.winner(next["units"])
+    next["winner"] = Commands.winner(next)
     if int(next["winner"]) != -1:
         next.erase("opening")
         if Visibility.enabled(next):
@@ -220,19 +235,27 @@ static func end_turn(state: Dictionary, camp_service_policy: Dictionary = {}) ->
     # starts and pre-Evolution matches keep their existing turn sequence.
     var mirror_opening := state.has("opening") and Progression.enabled(next.get("economy",{}))
     next.erase("opening")
-    next["faction"] = 1 - int(state["faction"])
+    var several: bool = Commands.present(next.get("economy"))
+    var finished: int = Commands.active(next.get("economy"))
+    if several:
+        Commands.pass_turn_owned(next)
+    else:
+        next["faction"] = 1 - int(state["faction"])
+    var on_duty: int = Commands.active(next.get("economy"))
     # One deterministic half-turn elapsed; both factions see exactly the
     # same forecast and new climate before their first action.
     # The first upkeep transition detached the full state. Every later
     # transition here either returns that owned state or a fresh copy.
-    next = Weather.advance_after_turn_owned(next)
+    # Two changes per round, however many commands take part in it.
+    if not several or finished == 0 or on_duty <= finished:
+        next = Weather.advance_after_turn_owned(next)
     # Continue with the post-upkeep army, never restore the pre-consumption array.
-    next["units"] = Turns.begin_turn_owned(next["units"], next["faction"])
+    next["units"] = Turns.begin_turn_owned(next["units"], next["faction"],on_duty)
     if next.has("economy"):
-        if next["economy"]["turn"] == 1 and (mirror_opening or Economy.is_district_economy(next["economy"])):
+        if next["economy"]["turn"] < Commands.count(next["economy"]) and (mirror_opening or Economy.is_district_economy(next["economy"])):
             # Both first turns draw only on the starting bank. From the
             # second turn onward, city income posts at start of turn.
-            var reply_budget: Dictionary = Opening.create(next["units"],next["faction"])
+            var reply_budget: Dictionary = Opening.create(Commands.own_units(next),next["faction"])
             if not reply_budget.is_empty():
                 next["opening"] = reply_budget
         else:
@@ -252,7 +275,7 @@ static func _valid_action_authority(state:Dictionary)->bool:
         return false
     if state.has("economy") and (not state["economy"] is Dictionary or not Economy.valid(state["economy"],state["terrain"])):
         return false
-    if not Powers.valid(state.get("economy",{})) or not Evolution.valid(state):
+    if not Powers.valid(state.get("economy",{})) or not Evolution.valid(state) or not Commands.valid_state(state):
         return false
     if state.has("control") and (not state["control"] is Dictionary or not Relays.valid(state["control"],state["terrain"])):
         return false
@@ -272,7 +295,7 @@ static func _apply(state: Dictionary, action: Dictionary) -> Dictionary:
     next["units"] = action["units"]
     if next.has("economy"):
         Economy.prune_captures_owned(next)
-    next["winner"] = Turns.winner(next["units"])
+    next["winner"] = Commands.winner(next)
     Opening.record(next)
     if Visibility.enabled(next):
         next = Visibility.update_exploration_owned(next)

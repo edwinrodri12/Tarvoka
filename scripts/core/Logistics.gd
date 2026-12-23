@@ -2,6 +2,7 @@ extends RefCounted
 class_name TarvokaLogistics
 
 const Rules = preload("res://scripts/core/Rules.gd")
+const Commands = preload("res://scripts/core/MatchCommands.gd")
 
 # Opt-in supplies for modern battles. Legacy roles and saves without ammo/fuel
 # remain unchanged until a new modern battle explicitly equips them.
@@ -129,6 +130,9 @@ static func apply_turn_upkeep(state: Dictionary) -> Dictionary:
     var service_index_ready := false
     for unit in result.get("units", []):
         if not unit is Dictionary or int(unit.get("faction", -1)) != side or int(unit.get("hp", 0)) <= 0 or not unit.has("fuel"):
+            continue
+        # Allies burn their fuel at the end of their own turn.
+        if not Commands.same(result.get("economy"),unit,Commands.active(result.get("economy"))):
             continue
         var domain: String = str(unit.get("domain", "ground"))
         if domain not in ["air", "naval"]:

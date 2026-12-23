@@ -8,6 +8,7 @@ const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
 const Progression = preload("res://scripts/core/FacilityProgression.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
+const Commands = preload("res://scripts/core/MatchCommands.gd")
 
 # Optional, fully deterministic city-and-production economy. Not a
 # timer, random drop, monetization system or external online service.
@@ -105,8 +106,9 @@ static func income_for(economy: Dictionary, faction: int) -> int:
     if faction not in [0, 1]:
         return 0
     var income := 0
+    var command: int = Commands.in_hand(economy,faction)
     for site in economy.get("sites", []):
-        if site is Dictionary and site.get("kind") == "city" and int(site.get("owner", -1)) == faction:
+        if site is Dictionary and site.get("kind") == "city" and int(site.get("owner", -1)) == faction and Commands.same(economy,site,command):
             income += city_income(economy,site)
     return income
 
@@ -168,7 +170,8 @@ static func finish_turn_owned(next: Dictionary, completed: Variant = null) -> Di
         if not unit is Dictionary or not can_capture(unit):
             continue
         capturers[str(unit.get("id", ""))] = unit
-        if int(unit.get("faction", -1)) != side:
+        # Each command only advances its own conquests, once per round.
+        if int(unit.get("faction", -1)) != side or not Commands.same(next["economy"],unit,Commands.active(next["economy"])):
             continue
         var pos: Variant = unit.get("pos")
         if pos is Vector2i:
@@ -203,6 +206,8 @@ static func finish_turn_owned(next: Dictionary, completed: Variant = null) -> Di
         left -= capture_strength(holder)
         if left <= 0:
             _claim(site,side)
+            if Commands.present(next["economy"]):
+                site[Commands.TAG] = Commands.active(next["economy"])
             site.erase("capture")
             if completed is Dictionary:
                 completed[site.pos]=holder
@@ -379,6 +384,8 @@ static func _purchase_site_context(state: Dictionary, factory_pos: Vector2i) -> 
         return {}
     if int(site["owner"]) != faction or int(site["produced_turn"]) == int(state["economy"]["turn"]):
         return {}
+    if not Commands.same(state["economy"],site,Commands.active(state["economy"])):
+        return {} # An ally builds in its own installations.
     return site
 
 static func _purchase_role_layer(state: Dictionary, factory_pos: Vector2i, site: Dictionary, role: String) -> String:
@@ -449,6 +456,8 @@ static func purchase(state: Dictionary, factory_pos: Vector2i, role: String) -> 
         Logistics.equip(fresh)
     fresh["acted"] = true
     fresh["moved"] = true
+    if Commands.present(next["economy"]):
+        fresh[Commands.TAG] = Commands.active(next["economy"])
     next["units"].append(fresh)
     next["economy"]["credits"][side] = money - price
     next["economy"]["next_unit"] = serial + 1
@@ -527,4 +536,7 @@ static func valid(economy: Dictionary, terrain: Array) -> bool:
                 return false
         elif site.has("produced_turn"):
             return false
+    # Several commands only play on the maps with home cities.
+    if economy.has(Commands.FIELD):
+        return is_district_economy(economy) and economy[PROFILE_FIELD] == TOWNS_PROFILE and Commands.valid(economy,MAX_CREDITS)
     return true

@@ -9,8 +9,14 @@ static func begin_turn(units: Array, faction: int) -> Array:
 
 # Internal phase fast path: caller must exclusively own the array and its
 # nested dictionaries. Public begin_turn remains detached.
-static func begin_turn_owned(result: Array, faction: int) -> Array:
+# "command" is the one on duty when several share a side (MatchCommands):
+# only its units are ready, those of its allies wait for their own turn.
+static func begin_turn_owned(result: Array, faction: int, command: int = -1) -> Array:
     for unit in result:
+        if command >= 0 and unit is Dictionary and int(unit.get("command",-1)) != command:
+            if int(unit.get("faction",-1)) == faction:
+                unit["acted"] = true
+            continue
         if unit is Dictionary and int(unit.get("faction", -1)) == faction and int(unit.get("hp", 0)) > 0:
             unit["acted"] = false
             unit.erase("volley_spent")

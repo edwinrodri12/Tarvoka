@@ -8,6 +8,7 @@ const Combat=preload("res://scripts/core/Combat.gd")
 const Terrain=preload("res://scripts/core/TerrainTactics.gd")
 const Actions=preload("res://scripts/core/BattleActions.gd")
 const Turns=preload("res://scripts/core/Turns.gd")
+const Commands=preload("res://scripts/core/MatchCommands.gd")
 const Visibility=preload("res://scripts/core/Visibility.gd")
 const Opening=preload("res://scripts/core/OpeningBalance.gd")
 const Logistics=preload("res://scripts/core/Logistics.gd")
@@ -105,7 +106,7 @@ static func attack(state:Dictionary,attacker_id:String,cell:Vector2i) -> Diction
             unit["hp"]=0
             result["consumed_unit_id"]=attacker_id
         break
-    next["winner"]=Turns.winner(next["units"])
+    next["winner"]=Commands.winner(next)
     Opening.record(next)
     if Visibility.enabled(next):
         next=Visibility.update_exploration(next)

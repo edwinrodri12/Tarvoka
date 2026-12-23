@@ -23,6 +23,19 @@ const PLANS := {
 		"cities":26, "infantry":4, "credits":800,
 		"plants":["drone_center","airbase","factory","armor_plant","artillery_depot"]}
 }
+# With several commands on a side each one gets a smaller home city of its
+# own, spread along that edge. A command alone against several starts with a
+# bigger city, army and treasury.
+const SHARED := {
+	Vector2i(24,18): {"own":["factory","armor_plant","artillery_depot","city"], "infantry":3, "credits":600},
+	Vector2i(40,30): {"own":["factory","armor_plant","artillery_depot","city","city"], "infantry":3, "credits":700}
+}
+const ALONE := {
+	Vector2i(24,18): {"own":["factory","armor_plant","artillery_depot","airbase","city","city","city"], "infantry":5, "credits":1000},
+	Vector2i(40,30): {"own":["factory","armor_plant","artillery_depot","airbase","drone_center","city","city","city","city"], "infantry":5, "credits":1300}
+}
+const HOMES_PER_SIDE := {Vector2i(24,18):2, Vector2i(40,30):3}
+
 # The home city: two rows of buildings and a street between them where the
 # army forms up. Production looks at the front, the homes stay behind.
 const HOME_LOTS := {
@@ -46,8 +59,20 @@ const MIN_HARBOR := 12
 static func plan(dims: Vector2i) -> Dictionary:
 	return PLANS.get(dims,{})
 
-static func home(terrain: Array) -> Vector2i:
+# What each command of a side starts with, given how many there are on both.
+static func start_plan(dims: Vector2i, allies: int, rivals: int) -> Dictionary:
+	if allies == 1 and rivals == 1:
+		return plan(dims)
+	return ALONE.get(dims,{}) if allies == 1 else SHARED.get(dims,{})
+
+static func fits(dims: Vector2i, homes: Array) -> bool:
+	return PLANS.has(dims) and homes.max() <= int(HOMES_PER_SIDE.get(dims,1))
+
+static func home(terrain: Array, index: int = 0, total: int = 1) -> Vector2i:
 	var dims: Vector2i = Rules.map_size(terrain)
+	if total > 1:
+		var row: int = int(round((float(index)+0.5)*float(dims.y)/float(total)-0.5))
+		return Vector2i(1,row)
 	var middle := Vector2i(1,int(dims.y/2)-1)
 	# The generated geography always keeps this column passable.
 	return middle if _land(terrain,middle) else Vector2i(1,Scenarios.scale_y(2,dims))
@@ -57,17 +82,14 @@ static func infantry(terrain: Array) -> Array[Vector2i]:
 	var dims: Vector2i = Rules.map_size(terrain)
 	if not PLANS.has(dims):
 		return []
-	var ground: Dictionary = Scenarios._geo_reachable_land(terrain,home(terrain))
-	var used: Dictionary = {}
-	_home_city(terrain,ground,used,PLANS[dims]["own"])
-	return _muster(terrain,ground,used,int(PLANS[dims]["infantry"]))
+	return deployment(terrain)["armies"][0][0]
 
-static func _muster(terrain: Array, ground: Dictionary, used: Dictionary, count: int) -> Array[Vector2i]:
+static func _muster(terrain: Array, ground: Dictionary, used: Dictionary, start: Vector2i, count: int) -> Array[Vector2i]:
 	var result: Array[Vector2i] = []
 	for i in range(count):
 		# The street first; a bigger army goes on forming up before the city.
 		var lot: Vector2i = STREET[i] if i < STREET.size() else Vector2i(3+int((i-STREET.size())/5),(i-STREET.size())%5-2)
-		var cell: Vector2i = _nearest(terrain,ground,used,home(terrain)+lot)
+		var cell: Vector2i = _nearest(terrain,ground,used,start+lot)
 		if cell.x < 0:
 			break
 		used[cell] = true
@@ -75,8 +97,7 @@ static func _muster(terrain: Array, ground: Dictionary, used: Dictionary, count:
 	return result
 
 # Sites of the left home city; the capital is always the first one.
-static func _home_city(terrain: Array, ground: Dictionary, used: Dictionary, own: Array) -> Array:
-	var start: Vector2i = home(terrain)
+static func _home_city(terrain: Array, ground: Dictionary, used: Dictionary, start: Vector2i, own: Array) -> Array:
 	var list: Array = []
 	_place(list,used,start,"city",0)
 	var taken: Dictionary = {}
@@ -88,17 +109,41 @@ static func _home_city(terrain: Array, ground: Dictionary, used: Dictionary, own
 	return list
 
 static func sites(terrain: Array) -> Array:
+	return deployment(terrain)["sites"]
+
+# "homes" are the commands on the left and on the right side. Returns the
+# sites (those of a home city with its "seat": which one of that side) and
+# armies[side][seat], a list of cells.
+static func deployment(terrain: Array, homes: Array = [1,1]) -> Dictionary:
 	var dims: Vector2i = Rules.map_size(terrain)
-	if not PLANS.has(dims) or not Rules.valid_terrain(terrain):
-		return []
+	var none := {"sites":[],"armies":[[[]],[[]]]}
+	if not Rules.valid_terrain(terrain) or not fits(dims,homes):
+		return none
 	var rules: Dictionary = PLANS[dims]
 	var start: Vector2i = home(terrain)
 	var ground: Dictionary = Scenarios._geo_reachable_land(terrain,start)
+	# The land is mirrored, so both edges are planned as if they were the left
+	# one. Neutral buildings then avoid what either side has built.
 	var used: Dictionary = {}
-	var left: Array = _home_city(terrain,ground,used,rules["own"])
-	for cell in infantry(terrain):
-		used[cell] = true
-	var cities: int = 1+rules["own"].count("city")
+	var cities_of: Array = [[],[]]
+	var armies: Array = [[],[]]
+	for side in [0,1]:
+		var taken: Dictionary = {}
+		var needs: Dictionary = start_plan(dims,homes[side],homes[1-side])
+		for seat in range(homes[side]):
+			var center: Vector2i = home(terrain,seat,homes[side])
+			var city: Array = _home_city(terrain,ground,taken,center,needs["own"])
+			var army: Array[Vector2i] = _muster(terrain,ground,taken,center,int(needs["infantry"]))
+			if city.size() != needs["own"].size()+1 or army.size() != int(needs["infantry"]):
+				return none
+			for site in city:
+				if homes != [1,1]:
+					site["seat"] = seat
+			cities_of[side].append_array(city)
+			armies[side].append(army)
+		used.merge(taken)
+	var left: Array = []
+	var cities: int = maxi(_count_cities(cities_of[0]),_count_cities(cities_of[1]))
 	var towns: Array = rules["towns"]
 	var plants: Array = rules["plants"]
 	# The first towns grow around a plant, the others around a city.
@@ -122,7 +167,25 @@ static func sites(terrain: Array) -> Array:
 	var harbor: Vector2i = _harbor(terrain,ground,used,start)
 	if harbor.x >= 0:
 		_place(left,used,harbor,"shipyard",-1)
-	return _mirrored(left,dims)
+	for side in armies[1]:
+		for i in range(side.size()):
+			side[i] = _across(side[i],dims)
+	var result: Array = []
+	if homes == [1,1]:
+		result = _mirrored(cities_of[0],dims)
+	else:
+		result = cities_of[0]
+		for site in cities_of[1]:
+			site["pos"] = _across(site["pos"],dims)
+			site["owner"] = 1
+			result.append(site)
+	return {"sites":result+_mirrored(left,dims),"armies":armies}
+
+static func _across(cell: Vector2i, dims: Vector2i) -> Vector2i:
+	return Vector2i(dims.x-1-cell.x,cell.y)
+
+static func _count_cities(list: Array) -> int:
+	return list.filter(func(site): return site["kind"] == "city").size()
 
 static func _mirrored(left: Array, dims: Vector2i) -> Array:
 	var result: Array = []
@@ -157,11 +220,11 @@ static func gather(terrain: Array, economy: Dictionary, units: Array) -> bool:
 			used[site["pos"]] = true
 	if not capital:
 		return false
-	var city: Array = _home_city(terrain,ground,used,own)
+	var city: Array = _home_city(terrain,ground,used,home(terrain),own)
 	if city.size() != own.size()+1:
 		return false
 	var army: Array = units.filter(func(unit): return unit["faction"] == 0 and str(unit.get("domain","ground")) != "naval")
-	var posts: Array[Vector2i] = _muster(terrain,ground,used,army.size())
+	var posts: Array[Vector2i] = _muster(terrain,ground,used,home(terrain),army.size())
 	if posts.size() != army.size():
 		return false
 	var twins: Dictionary = {}
