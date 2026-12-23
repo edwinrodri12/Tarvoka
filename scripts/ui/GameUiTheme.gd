@@ -17,6 +17,7 @@ const BLUE := Color("#158DD9")
 const BLUE_HOVER := Color("#2469A2")
 const RED := Color("#C96361")
 const GREEN := Color("#398C72")
+const CONFIRMATION_BACKDROP := &"tarvoka_confirmation_backdrop"
 
 static func box_style(bg: Color, border: Color, radius: int = 9, inset: int = 10) -> StyleBoxFlat:
     var style := StyleBoxFlat.new()
@@ -123,6 +124,10 @@ static func style_confirmation(dialog: ConfirmationDialog, ok_text: String,
     dialog.add_theme_stylebox_override("embedded_border",frame)
     dialog.add_theme_stylebox_override("embedded_unfocused_border",frame)
     dialog.add_theme_color_override("title_color",GOLD)
+    var backdrop_update := _sync_confirmation_backdrop.bind(dialog)
+    if not dialog.visibility_changed.is_connected(backdrop_update):
+        dialog.visibility_changed.connect(backdrop_update)
+        dialog.tree_exiting.connect(_remove_confirmation_backdrop.bind(dialog))
     for action in [dialog.get_ok_button(),dialog.get_cancel_button()]:
         emphasize(action,"secondary" if action == dialog.get_cancel_button() else (
             "danger" if tone == "danger" else "primary"))
@@ -140,6 +145,31 @@ static func style_confirmation(dialog: ConfirmationDialog, ok_text: String,
             style.content_margin_bottom = 14
             style.content_margin_left = 40
             style.content_margin_right = 40
+
+static func _sync_confirmation_backdrop(dialog: ConfirmationDialog) -> void:
+    if not dialog.visible:
+        _remove_confirmation_backdrop(dialog)
+        return
+    if not dialog.is_embedded() or dialog.has_meta(CONFIRMATION_BACKDROP):
+        return
+    var layer := CanvasLayer.new()
+    layer.layer = 100
+    var shade := ColorRect.new()
+    shade.color = Color(0.018,0.038,0.06,0.55)
+    shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    layer.add_child(shade)
+    dialog.get_parent().add_child(layer)
+    dialog.set_meta(CONFIRMATION_BACKDROP, layer)
+
+static func _remove_confirmation_backdrop(dialog: ConfirmationDialog) -> void:
+    if not dialog.has_meta(CONFIRMATION_BACKDROP):
+        return
+    var layer: CanvasLayer = dialog.get_meta(CONFIRMATION_BACKDROP)
+    dialog.remove_meta(CONFIRMATION_BACKDROP)
+    if is_instance_valid(layer):
+        layer.hide()
+        layer.queue_free()
 
 static func section(label: Label) -> void:
     label.add_theme_color_override("font_color",GOLD)

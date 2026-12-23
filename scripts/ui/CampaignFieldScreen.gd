@@ -5,6 +5,7 @@ extends Control
 const CheckpointReview = preload("res://scripts/ui/CampaignCheckpointReview.gd")
 const RadioLog = preload("res://scripts/ui/CampaignRadioLog.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
+const Navigation = preload("res://scripts/ui/CampaignNavigation.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Board = preload("res://scripts/ui/CampaignFieldBoard.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
@@ -132,6 +133,7 @@ func _ready() -> void:
     add_child(recovery_dialog)
     recovery_dialog.confirmed.connect(_replace_unreadable_checkpoint)
     recovery_dialog.canceled.connect(_cancel_recovery)
+    add_child(Navigation.new(_back, _cancel_for_system_back, [recovery_dialog, restart_dialog]))
     report = CheckpointReview.read_report(checkpoint_path, store.load_report)
     _present_checkpoint()
     _refresh()
@@ -355,3 +357,9 @@ func _back() -> void:
     var chapter: int = int(str(mission_rules.CHAPTER).trim_prefix("C"))
     get_tree().set_meta("tarvoka_return_to_story",mini(50,chapter+1) if _campaign_resolved() else chapter)
     get_tree().change_scene_to_file.call_deferred("res://scenes/Main.tscn")
+
+func _cancel_for_system_back() -> bool:
+    if pending_order.is_empty():
+        return false
+    _clear()
+    return true

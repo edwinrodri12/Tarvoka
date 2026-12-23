@@ -45,15 +45,26 @@ func _check_helper() -> void:
 	var cancel_fill: Color = (dialog.get_cancel_button().get_theme_stylebox("normal") as StyleBoxFlat).bg_color
 	check(ok_fill != cancel_fill, "primary and cancel are visually distinct")
 	check(ok_fill == Chrome.RED, "danger tone for an irreversible replacement")
+	var shade: CanvasLayer
+	if dialog.is_embedded():
+		shade = dialog.get_meta(Chrome.CONFIRMATION_BACKDROP)
+		check(is_instance_valid(shade) and shade.visible, "embedded confirmation darkens only the underlying content")
 	dialog.get_cancel_button().pressed.emit()
 	await process_frame
 	check(canceled[0] == 1 and confirmed[0] == 0 and not dialog.visible, "cancel closes once without confirming")
+	check(not is_instance_valid(shade), "cancel disposes the backdrop")
 	dialog.popup_centered()
 	await process_frame
 	dialog.get_ok_button().pressed.emit()
 	await process_frame
 	check(confirmed[0] == 1 and canceled[0] == 1, "confirm emits once")
+	dialog.popup_centered()
+	await process_frame
+	if dialog.is_embedded():
+		shade = dialog.get_meta(Chrome.CONFIRMATION_BACKDROP)
 	dialog.free()
+	await process_frame
+	check(not is_instance_valid(shade), "screen disposal clears its visible backdrop")
 	var neutral := ConfirmationDialog.new()
 	Chrome.style_confirmation(neutral, "Producir unidad")
 	check((neutral.get_ok_button().get_theme_stylebox("normal") as StyleBoxFlat).bg_color != Chrome.RED, "primary tone by default")

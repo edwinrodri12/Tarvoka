@@ -9,6 +9,7 @@ const SupplyStore = preload("res://scripts/core/CampaignLogisticsStore.gd")
 const Ledger = preload("res://scripts/core/CampaignNarrativeLedger.gd")
 const Board = preload("res://scripts/ui/CampaignHarborBoard.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
+const Navigation = preload("res://scripts/ui/CampaignNavigation.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 
 const ACTION_LABELS := {
@@ -136,6 +137,7 @@ func _ready() -> void:
     recovery_dialog = CheckpointReview.new()
     recovery_dialog.confirmed.connect(_replace_unreadable_checkpoint)
     recovery_dialog.canceled.connect(_cancel_recovery)
+    add_child(Navigation.new(_back, _cancel_for_system_back, [recovery_dialog, reset_dialog]))
     add_child(recovery_dialog)
 
     report = CheckpointReview.read_report(checkpoint_path, Store.load_report)
@@ -316,3 +318,9 @@ func _refresh() -> void:
 func _back() -> void:
     get_tree().set_meta("tarvoka_return_to_story",8 if mission.get("status") == "won" else 7)
     get_tree().change_scene_to_file.call_deferred("res://scenes/Main.tscn")
+
+func _cancel_for_system_back() -> bool:
+    if pending == Vector2i(-1,-1):
+        return false
+    _cancel()
+    return true

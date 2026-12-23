@@ -12,6 +12,7 @@ const Access = preload("res://scripts/core/CampaignAccess.gd")
 const MinimapScript = preload("res://scripts/ui/BattleMinimap.gd")
 const NativeBoard = preload("res://scripts/ui/CampaignNativeBoard3D.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
+const Navigation = preload("res://scripts/ui/CampaignNavigation.gd")
 var native_board: Control
 var use_native_3d := OS.has_feature("mobile")
 
@@ -172,10 +173,11 @@ func _ready() -> void:
     restart_dialog = ConfirmationDialog.new()
     restart_dialog.title = "Reiniciar capítulo 01"
     Chrome.style_confirmation(restart_dialog,"Reiniciar capítulo","Cancelar","danger")
-    restart_dialog.dialog_text = "Se reemplazará únicamente el guardado del capítulo 01. Las partidas libres no se tocarán."
+    restart_dialog.dialog_text = "Se reemplazará el guardado del capítulo 01. Tus partidas libres se conservan."
     restart_dialog.confirmed.connect(_confirm_restart)
     restart_dialog.canceled.connect(_cancel_restart)
     add_child(restart_dialog)
+    add_child(Navigation.new(_back_to_main, _cancel_for_system_back, [restart_dialog]))
     get_viewport().size_changed.connect(_layout)
     _layout()
     _entry_report = _entry_checkpoint_report()
@@ -374,11 +376,11 @@ func _ask_restart() -> void:
             return
         restart_dialog.title = "Guardado no recuperable"
         restart_dialog.dialog_text = "No se encontró una copia válida. Iniciar de nuevo sustituirá únicamente el checkpoint de C01."
-        restart_dialog.ok_button_text = "INICIAR DE NUEVO"
+        Chrome.style_confirmation(restart_dialog,"Iniciar de nuevo","Cancelar","danger")
     else:
         restart_dialog.title = "Reiniciar capítulo 01"
-        restart_dialog.dialog_text = "Se reemplazará únicamente el guardado del capítulo 01. Las partidas libres no se tocarán."
-        restart_dialog.ok_button_text = "REINICIAR"
+        restart_dialog.dialog_text = "Se reemplazará el guardado del capítulo 01. Tus partidas libres se conservan."
+        Chrome.style_confirmation(restart_dialog,"Reiniciar capítulo","Cancelar","danger")
     _restart_pending = true
     if DisplayServer.get_name() != "headless":
         restart_dialog.popup_centered()
@@ -458,3 +460,9 @@ func _refresh() -> void:
     confirm_button.disabled = locked or board.pending_order.is_empty()
     cancel_button.disabled = board.pending_order.is_empty() and board.selected_id.is_empty()
     _sync_native()
+
+func _cancel_for_system_back() -> bool:
+    if board.pending_order.is_empty():
+        return false
+    _cancel_order()
+    return true

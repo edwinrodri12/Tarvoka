@@ -11,6 +11,7 @@ const Store = preload("res://scripts/core/CampaignLogisticsStore.gd")
 const EvacuationStore = preload("res://scripts/core/CampaignEvacuationStore.gd")
 const Board = preload("res://scripts/ui/CampaignLogisticsBoard.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
+const Navigation = preload("res://scripts/ui/CampaignNavigation.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
@@ -156,6 +157,7 @@ func _ready() -> void:
     recovery_dialog = CheckpointReview.new()
     recovery_dialog.confirmed.connect(_replace_unreadable_checkpoint)
     recovery_dialog.canceled.connect(_cancel_recovery)
+    add_child(Navigation.new(_back, _cancel_for_system_back, [recovery_dialog, restart_dialog]))
     add_child(recovery_dialog)
     get_viewport().size_changed.connect(_layout)
     _layout()
@@ -482,3 +484,9 @@ func _refresh() -> void:
     mode_button.visible = active
     end_button.visible = active
     restart_button.visible = started
+
+func _cancel_for_system_back() -> bool:
+    if pending == Vector2i(-1,-1):
+        return false
+    _cancel()
+    return true
