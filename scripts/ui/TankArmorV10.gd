@@ -403,7 +403,7 @@ static func finish_materials(model: Node3D) -> int:
         var material: StandardMaterial3D = mesh.material_override as StandardMaterial3D
         if material == null:
             continue
-        var cloned: StandardMaterial3D = material.duplicate(true) as StandardMaterial3D
+        var cloned: StandardMaterial3D = material.duplicate() as StandardMaterial3D
         cloned.roughness = 0.72
         cloned.metallic = 0.23
         cloned.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
@@ -438,14 +438,14 @@ static func finish_materials(model: Node3D) -> int:
     var head: MeshInstance3D = model.find_child(
         "TorreBajaSoldadaV7",true,false) as MeshInstance3D
     if body != null:
-        var mat: StandardMaterial3D = body.material_override.duplicate(true) as StandardMaterial3D
+        var mat: StandardMaterial3D = body.material_override.duplicate() as StandardMaterial3D
         mat.albedo_color = HULL
         mat.albedo_texture = _enamel_mask(false)
         mat.roughness = 0.74
         mat.metallic = 0.24
         body.material_override = mat
     if head != null:
-        var mat: StandardMaterial3D = head.material_override.duplicate(true) as StandardMaterial3D
+        var mat: StandardMaterial3D = head.material_override.duplicate() as StandardMaterial3D
         mat.albedo_color = TURRET
         mat.albedo_texture = _enamel_mask(false)
         mat.roughness = 0.74
@@ -459,7 +459,7 @@ static func finish_materials(model: Node3D) -> int:
             name,true,false) as MeshInstance3D
         if gun_part == null or gun_part.material_override == null:
             continue
-        var gun_finish: StandardMaterial3D = gun_part.material_override.duplicate(true) as StandardMaterial3D
+        var gun_finish: StandardMaterial3D = gun_part.material_override.duplicate() as StandardMaterial3D
         gun_finish.albedo_color = Color("#43545F")
         gun_finish.albedo_texture = Hero._army_texture()
         gun_finish.roughness = 0.62

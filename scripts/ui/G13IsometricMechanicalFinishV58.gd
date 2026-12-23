@@ -27,7 +27,7 @@ static func _shade(source:StandardMaterial3D,
     if source==null or not METAL_SHADES.has(kind):
         return null
     var properties:Dictionary=METAL_SHADES[kind]
-    var coat:=source.duplicate(true) as StandardMaterial3D
+    var coat:=source.duplicate() as StandardMaterial3D
     if coat==null:
         return null
     coat.albedo_color=Color(str(properties["color"]))

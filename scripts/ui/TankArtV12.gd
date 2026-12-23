@@ -147,7 +147,7 @@ static func apply(model: Node3D) -> bool:
         if node != null and node.material_override != null:
             var original: StandardMaterial3D = node.material_override as StandardMaterial3D
             if original != null:
-                var matte: StandardMaterial3D = original.duplicate(true) as StandardMaterial3D
+                var matte: StandardMaterial3D = original.duplicate() as StandardMaterial3D
                 matte.albedo_color = ROOF if "Panel" in label or "Registro" in label else DARK
                 matte.metallic = 0.16
                 matte.roughness = 0.82
@@ -163,7 +163,7 @@ static func finish_materials(model: Node3D) -> int:
         var part: MeshInstance3D = node as MeshInstance3D
         if part == null or part.material_override == null:
             continue
-        var material: StandardMaterial3D = part.material_override.duplicate(true) as StandardMaterial3D
+        var material: StandardMaterial3D = part.material_override.duplicate() as StandardMaterial3D
         var dark: bool = "Union" in part.name or "Junta" in part.name or \
             "Costura" in part.name or "Borde" in part.name
         var ceramic: bool = "Registro" in part.name or "Escudo" in part.name
@@ -193,7 +193,7 @@ static func refine_faction_paint(model: Node3D) -> int:
         var mat: StandardMaterial3D = plate.material_override as StandardMaterial3D
         if mat == null:
             continue
-        var new_finish: StandardMaterial3D = mat.duplicate(true) as StandardMaterial3D
+        var new_finish: StandardMaterial3D = mat.duplicate() as StandardMaterial3D
         new_finish.albedo_color = new_finish.albedo_color.darkened(0.22)
         new_finish.metallic = 0.18
         new_finish.roughness = 0.76

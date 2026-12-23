@@ -74,7 +74,7 @@ static func _roughnessmap() -> Texture2D:
 
 static func _coat(base: StandardMaterial3D,kind: String,
         bump: Texture2D, micro_rough: Texture2D) -> StandardMaterial3D:
-    var m:=base.duplicate(true) as StandardMaterial3D
+    var m:=base.duplicate() as StandardMaterial3D
     if m==null:
         return null
     # Preserve original faction ALBEDO exactly; only physical light response

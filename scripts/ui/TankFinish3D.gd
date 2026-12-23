@@ -167,7 +167,7 @@ static func _neutral_tone(node: Node) -> void:
             elif str(node.name).begins_with("SeparadorFaldon"):
                 tone = Color("#263239")
             if tone != material.albedo_color:
-                var instance: StandardMaterial3D = material.duplicate(true) as StandardMaterial3D
+                var instance: StandardMaterial3D = material.duplicate() as StandardMaterial3D
                 instance.albedo_color = tone
                 instance.roughness = 0.76
                 piece.material_override = instance

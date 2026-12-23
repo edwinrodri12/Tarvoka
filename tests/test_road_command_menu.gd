@@ -84,7 +84,7 @@ func _run() -> void:
     home.primary_buttons["Ajustes"].pressed.emit()
     assert(not home.visible and scene.home_settings_menu.visible)
     assert(not scene.command_menu.visible)
-    assert(scene.home_settings_menu.setting_buttons.size() == 4)
+    assert(scene.home_settings_menu.setting_buttons.size() == 5 and scene.home_settings_menu.setting_buttons.has_all(["isometric","full_screen","minimap_enabled","battery_saver","ai_detailed"]))
     assert(scene.home_settings_menu.setting_buttons.has("ai_detailed"))
     scene.home_settings_menu.close_requested.emit()
     assert(home.visible and not scene.home_settings_menu.visible)

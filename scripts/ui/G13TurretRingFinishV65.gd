@@ -85,7 +85,7 @@ static func _segment_mesh()->ArrayMesh:
     return _machined
 
 static func _finish(old:StandardMaterial3D,kind:String)->StandardMaterial3D:
-    var new:=old.duplicate(true) as StandardMaterial3D
+    var new:=old.duplicate() as StandardMaterial3D
     if kind==SEGMENTS:
         new.albedo_color=Color("#586a71")
         new.vertex_color_use_as_albedo=true

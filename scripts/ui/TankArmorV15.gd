@@ -152,7 +152,7 @@ static func finish_materials(model: Node3D) -> int:
         var base: StandardMaterial3D = plate.material_override as StandardMaterial3D
         if base == null:
             continue
-        var m: StandardMaterial3D = base.duplicate(true) as StandardMaterial3D
+        var m: StandardMaterial3D = base.duplicate() as StandardMaterial3D
         m.albedo_color = COMPOSITE if ("AlaBlindada" in plate.name or
             "Carrillera" in plate.name) else (TURNTOP if
             "Quilla" in plate.name else STEEL)

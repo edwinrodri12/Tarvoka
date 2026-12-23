@@ -77,6 +77,7 @@ on:
       - 'tests/test_unit_model_reuse.gd'
       - 'tests/test_full_screen_map.gd'
       - 'tests/test_battle_loading.gd'
+      - 'tests/test_full_screen_play.gd'
       - 'tests/test_tile_picker_seams.gd'
       - 'scripts/ui/BattleLoadingScreen.gd'
       - 'scripts/ui/BattleTerrainPicker3D.gd'
@@ -192,6 +193,7 @@ jobs:
           run_gl test_unit_model_reuse 'PASS unit model reuse:' 600s $sampled
           run_gl test_full_screen_map 'PASS full screen map:' 480s $sampled
           run_gl test_battle_loading 'PASS battle loading:' 300s
+          run_gl test_full_screen_play 'PASS full screen play:' 480s
           run_gl test_tile_picker_seams 'PASS tile picker seams:' 180s
           run_gl test_direct_site_actions 'PASS read-only site review:' 300s
           if [ "${#failed[@]}" -gt 0 ]; then printf 'FAILED: %s\n' "${failed[@]}"; exit 1; fi

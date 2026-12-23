@@ -345,7 +345,7 @@ func _run() -> void:
     assert(preferences.visible and not home.visible)
     assert(not screen.main_layout.visible)
     assert(not screen.command_menu.visible)
-    assert(preferences.setting_buttons.size() == 4)
+    assert(preferences.setting_buttons.size() == 5 and preferences.setting_buttons.has_all(["isometric","full_screen","minimap_enabled","battery_saver","ai_detailed"]))
     assert(preferences.category_buttons.size() == 5)
     preferences._change_category(4)
     assert(preferences.sound_panel.visible and preferences.sound_levels.size()==2)

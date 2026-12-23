@@ -240,7 +240,7 @@ static func _moving_hub()->ArrayMesh:
 
 static func _coat(old:StandardMaterial3D,kind:String
         )->StandardMaterial3D:
-    var result:=old.duplicate(true) as StandardMaterial3D
+    var result:=old.duplicate() as StandardMaterial3D
     result.vertex_color_use_as_albedo=true
     result.cull_mode=BaseMaterial3D.CULL_DISABLED
     match kind:

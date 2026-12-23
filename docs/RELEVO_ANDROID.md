@@ -353,11 +353,12 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
   - **Compra** (`910f8d71c`): ficha completa con modelo 3D, qué puede atacar, fuerte y débil contra quién (medido con la regla de daño real, 530 parejas). Solo aparece el edificio en uso.
   - **Conquista** (`1e2d3d9a4`, `ed1ca4952`): poblaciones por todo el mapa. Ver [CONQUISTA_ECONOMIA_V2.md](CONQUISTA_ECONOMIA_V2.md).
   - **Pantalla completa** (`6b0fa1f5e`): modo para jugar turnos enteros, no solo para mirar. Turno, créditos, marcador, minimapa, rangos, objetivos, menú, órdenes y fin de turno sobre el tablero. Se guarda como ajuste del dispositivo (`BattleViewMode.gd`). En este modo las alturas se dibujan al 60 % (`FULL_SCREEN_RELIEF`) para que las unidades no se tapen; el toque se corrige igual. Prueba: `test_full_screen_play`.
-  - **Pantalla de carga** (`bbb2e486e`): bandos, modo, mapa, clima, ejército propio y consejos que rotan (`BattleLoadingCard.gd`). Nunca muestra el ejército rival. No acorta la espera.
+  - **Pantalla de carga** (`bbb2e486e`): bandos, modo, mapa, clima, ejército propio y consejos que rotan (`BattleLoadingCard.gd`). Nunca muestra el ejército rival.
+  - **Preparación de modelos:** `duplicate(true)` sobre un material copiaba también sus texturas, pieza por pieza. Ahora la copia es superficial (41 sitios: tanque, antiaéreo y helicóptero). Primer tanque 2,5 → 1,9 s; tanque rival 1,5 → 1,0 s; 6,6 → 4,2 MB de texturas y 191 → 177 dibujos por tanque (este PC). Los modelos son idénticos en 24 combinaciones de tipo, nivel y facción, texturas píxel a píxel incluidas.
 - **Mejoras de unidades y edificios: no tocar.** Edwin las tiene asignadas a Codex.
 - **Punto exacto de continuación (23-dic):**
   1. Que Edwin valide en el S23 Ultra la ronda del 23-dic.
-  2. Acortar la carga: hornear en la compilación solo las texturas compartidas del tanque (~1,2 s).
+  2. Seguir acortando la carga si Edwin la nota larga. Las texturas compartidas del tanque cuestan ~0,65 s una sola vez; `TankSurface3D.apply_finish` (~0,29 s) y `TankWearV25` (~0,25 s) se repiten por facción. Fusionar mallas del tanque son solo ~0,14 s.
   3. Primer fotograma tras reconstruir (110–160 ms), memoria, tamaño del APK e IA en mapas grandes.
   4. PR de esta rama hacia la de integración: esperando la autorización de Edwin.
 - **Punto exacto de continuación (22-dic, sustituido por el anterior):**

@@ -227,7 +227,7 @@ static func restore_materials(model: Node3D) -> int:
         if shape == null:
             continue
         var previous := shape.material_override as StandardMaterial3D
-        var unique := previous.duplicate(true) as StandardMaterial3D
+        var unique := previous.duplicate() as StandardMaterial3D
         unique.albedo_color = CERAMIC if "Ceramica" in name or "Glacis" in name else GREY
         unique.albedo_texture = Hero._army_texture()
         unique.normal_enabled = true

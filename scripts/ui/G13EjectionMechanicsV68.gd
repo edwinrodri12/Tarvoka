@@ -127,7 +127,7 @@ static func _cooling_fin()->ArrayMesh:
 
 static func _mat(original:StandardMaterial3D,
         kind:String)->StandardMaterial3D:
-    var m:=original.duplicate(true) as StandardMaterial3D
+    var m:=original.duplicate() as StandardMaterial3D
     match kind:
         "port":
             m.albedo_color=Color("#8c9ba0")

@@ -54,7 +54,7 @@ static func _finish(original: StandardMaterial3D,
     # Preserve original faction identity, transparency mode, emission,
     # normals, culling and other artist parameters by duplicating each
     # actual original material. Only controlled PBR values are tuned.
-    var updated := original.duplicate(true) as StandardMaterial3D
+    var updated := original.duplicate() as StandardMaterial3D
     match kind:
         "cab":
             updated.albedo_color = original.albedo_color.lerp(
