@@ -55,6 +55,23 @@ func _run() -> void:
 	await process_frame
 	_check(_screen_visible(), "progress screen shown")
 	_check(not is_instance_valid(main.battle_3d_view) or not main.battle_3d_view.visible, "battle waits for its models")
+	# What the card tells: own army, both sides, advice. Never the enemy army.
+	var card = main._battle_loading.card
+	var told := func() -> Array:
+		var words: Array = card.find_children("*", "Label", true, false).filter(func(l): return l != card.tip_text and l != card.tip_name).map(func(l): return l.text)
+		words.append(card._tips.duplicate(true))
+		return words
+	_check(card.is_visible_in_tree() and card.army.get_child_count() > 0 and not card.mission.text.is_empty(), "the card presents the battle")
+	_check(card.tip_count() > card.GENERAL_TIPS.size() and not card.tip_text.text.is_empty(), "advice about the own army")
+	var full: Array = told.call()
+	card.present(blind, 0, false)
+	_check(told.call() == full, "the card does not depend on the rival army")
+	var tip: String = card.tip_text.text
+	main._battle_loading._tip_since = Time.get_ticks_msec() - main._battle_loading.TIP_MS
+	main._battle_loading._narrate()
+	_check(card.tip_text.text != tip, "advice rotates while waiting")
+	card.present(board.state, -1, false)
+	_check(card.army.get_child_count() == 0, "no army shown while no player holds the device")
 	main._close_live_3d_for_navigation()
 	await process_frame
 	await process_frame

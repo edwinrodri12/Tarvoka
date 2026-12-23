@@ -5,11 +5,18 @@ extends ColorRect
 # After an install that first drawing compiles every shader (10 s in a single
 # frame on the reference PC, under 1 s later on): its meshes are drawn
 # little by little so no frame holds all of it. This screen covers and blocks the
-# board; it never names what is being prepared.
+# board; it never names what is being prepared. The card behind the bar
+# presents the battle (BattleLoadingCard).
 const DRAWN_FRAMES := 2
 const MODELS_SHARE := 0.6
 # A step this quick found its shaders ready: take several kinds next time.
 const QUICK_MS := 60.0
+const Card = preload("res://scripts/ui/BattleLoadingCard.gd")
+const TIP_MS := 3800
+var card: Control
+var stage: Label
+var _tip_since := 0
+var _tip := 0
 var bar: ProgressBar
 var _total := 0
 var _shown := 0
@@ -28,21 +35,26 @@ func _init() -> void:
 	z_index = 40
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	set_anchors_preset(Control.PRESET_FULL_RECT)
-	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(center)
+	card = Card.new()
+	add_child(card)
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 14)
-	center.add_child(box)
-	var title := Label.new()
-	title.text = "Preparando la batalla"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 24)
-	title.add_theme_color_override("font_color", Color("#e8eef4"))
-	box.add_child(title)
+	box.name = "Progreso"
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_theme_constant_override("separation", 6)
+	add_child(box)
+	box.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	box.offset_left = 40
+	box.offset_right = -40
+	box.offset_top = -62
+	box.offset_bottom = -20
+	stage = Label.new()
+	stage.text = "Preparando la batalla"
+	stage.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	stage.add_theme_font_size_override("font_size", 16)
+	stage.add_theme_color_override("font_color", Color("#e8eef4"))
+	box.add_child(stage)
 	bar = ProgressBar.new()
-	bar.custom_minimum_size = Vector2(320, 10)
+	bar.custom_minimum_size = Vector2(320, 12)
 	bar.show_percentage = false
 	bar.max_value = 1.0
 	var back := StyleBoxFlat.new()
@@ -55,6 +67,19 @@ func _init() -> void:
 	bar.add_theme_stylebox_override("fill", fill)
 	box.add_child(bar)
 	hide()
+
+# Both stages are the same for every battle: they say nothing about it.
+func _narrate() -> void:
+	stage.text = "%s  ·  %d %%" % ["Iluminando el campo de batalla" if revealing() else "Preparando la batalla", roundi(bar.value * 100.0)]
+	if Time.get_ticks_msec() - _tip_since >= TIP_MS:
+		_tip_since = Time.get_ticks_msec()
+		_tip += 1
+		card.turn_tip(_tip)
+
+func present(state: Dictionary, viewer: int, against_ai: bool) -> void:
+	card.present(state, viewer, against_ai)
+	_tip = card._shown_tip
+	_tip_since = Time.get_ticks_msec()
 
 func revealing() -> bool:
 	return not _pieces.is_empty()
@@ -138,6 +163,7 @@ func step_reveal() -> void:
 			_restore(piece)
 		_rest.clear()
 	bar.value = maxf(bar.value, 1.0 - (1.0 - MODELS_SHARE) * float(_pieces.size()) / float(maxi(1, _piece_total)))
+	_narrate()
 
 # Leaving the battle early: nothing may stay hidden.
 func finish() -> void:
@@ -161,5 +187,6 @@ func advance(left: int) -> bool:
 	# An enemy turn can bring new units into view: never run backwards.
 	_total = maxi(_total, left)
 	bar.value = maxf(bar.value if _shown > 0 else 0.0, MODELS_SHARE * (1.0 - float(left) / float(_total)))
+	_narrate()
 	_shown += 1
 	return _shown > DRAWN_FRAMES

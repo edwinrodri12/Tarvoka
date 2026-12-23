@@ -3656,6 +3656,8 @@ func _prepare_default_battle_3d() -> void:
             if not is_instance_valid(_battle_loading):
                 _battle_loading = BattleLoading.new()
                 add_child(_battle_loading)
+            if not _battle_loading.visible:
+                _battle_loading.present(board.state,viewer,bool(board.ai_enabled))
             # The screen must be on display before the first long step.
             if _battle_loading.advance(pending.size()):
                 BattleTerrain.prepare_model(board.state,viewer,high_quality,pending[0])
