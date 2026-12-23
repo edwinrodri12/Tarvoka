@@ -1754,7 +1754,7 @@ static func _make_studio_forest(parent: Node3D,cells: Dictionary,
     var total := 0
     for cell: Vector2i in cells:
         var tile: Dictionary = cells[cell]
-        if str(tile.get("kind",""))!="forest" or not bool(tile.get("details",false)):
+        if str(tile.get("kind",""))!="forest" or not bool(tile.get("details",false)) or tile.has("building"):
             continue
         var corners := _corners(cells,cell)
         var center_y := _cell_height(tile)
@@ -1799,7 +1799,7 @@ static func _make_cone_trees(parent: Node3D,cells: Dictionary,
     var positions: Array[Transform3D] = []
     for cell in cells:
         var tile: Dictionary = cells[cell]
-        if str(tile["kind"]) != "forest" or not bool(tile.get("details",false)):
+        if str(tile["kind"]) != "forest" or not bool(tile.get("details",false)) or tile.has("building"):
             continue
         var corners := _corners(cells,cell)
         var center_y := _cell_height(tile)
@@ -3282,6 +3282,13 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
         scene.set_meta("water_material_v40",water_material)
     timings["chunks"] = Time.get_ticks_usec()-phase_start
     phase_start = Time.get_ticks_usec()
+    # A town built in a forest clears its own tile: the trees no longer grow
+    # through the building. Same condition that draws the building itself, so
+    # the clearing never reveals an unexplored site.
+    if state.get("economy") is Dictionary and state["economy"].get("sites") is Array:
+        for site in state["economy"]["sites"]:
+            if site is Dictionary and cells.has(site.get("pos")) and bool(cells[site["pos"]].get("seen",false)):
+                cells[site["pos"]]["building"] = true
     counters["trees"] = _make_cone_trees(scene,cells,biome,high_quality)
     counters["mountain_ridges"] = _make_mountain_ridges(scene,cells,biome,high_quality)
     counters["biome_detail_tiles"] = _make_new_biome_details(scene,cells,biome,high_quality)

@@ -3,6 +3,7 @@ extends SceneTree
 # Edwin (23-dic): buildings spread over the map like towns, more cities and
 # production bases on bigger maps, on every kind of map.
 const Codec = preload("res://scripts/core/SaveCodec.gd")
+const Terrain3D = preload("res://scripts/ui/BattleTerrain3D.gd")
 const Conquest = preload("res://scripts/core/ConquestOpening.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
@@ -92,6 +93,17 @@ func _run() -> void:
 	var forged: Dictionary = state["economy"].duplicate(true)
 	forged[Economy.PROFILE_FIELD] = Economy.DISTRICT_PROFILE
 	_check(not Economy.valid(forged,state["terrain"]),"district limit")
+	# Trees leave the tile of every building the viewer has seen, and only
+	# those: a clearing under fog would give an unexplored site away.
+	var scene: Node3D = Terrain3D.build(state,"",0)
+	var public: Dictionary = scene.get_meta("public_cells")
+	var cleared := 0
+	for site in state["economy"]["sites"]:
+		var tile: Dictionary = public[site["pos"]]
+		_check(tile.has("building") == bool(tile.get("seen",false)),"clearing at %s" % site["pos"])
+		cleared += int(tile.has("building"))
+	_check(cleared > 0 and cleared < state["economy"]["sites"].size(),"cleared %d" % cleared)
+	scene.free()
 	board.queue_free()
 	await process_frame
 	if failures == 0:
