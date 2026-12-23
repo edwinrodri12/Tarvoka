@@ -52,7 +52,7 @@ func _run() -> void:
     assert(setup.faction_crests[0].texture is AtlasTexture)
     assert(setup.faction_crests[1].texture is AtlasTexture)
     assert(setup.briefing_line.text.contains("RECONOCIMIENTO ACTIVO"))
-    assert(setup.preset_buttons.size() == 3)
+    assert(setup.preset_buttons.size() == 4)
     assert(setup.active_preset == -1)
     assert(setup.scenario_picker.custom_minimum_size.y >= 48)
     assert(setup.faction_names.size() == 2)

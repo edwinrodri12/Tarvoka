@@ -20,6 +20,10 @@ const DISTRICT_CITY_INCOME := 80
 const DISTRICT_PROFILE := "districts_v2"
 const PROFILE_FIELD := "conquest_profile"
 const DISTRICT_MAX_SITES := 18
+# Conquest on any map (23-dic): same income and rules, more sites on bigger
+# maps (ConquestLayout). The 10x8 pilot keeps its own identifier and limit.
+const TOWNS_PROFILE := "towns_v3"
+const TOWNS_MAX_SITES := 96
 const CONQUEST_FIELD := "conquest_opening"
 const MAX_CREDITS := 100000
 const MAX_SITES := 16
@@ -110,10 +114,12 @@ static func is_district_economy(economy: Dictionary) -> bool:
     var modern: Variant = economy.get("modern",false)
     var conquest: Variant = economy.get(CONQUEST_FIELD,false)
     var profile: Variant = economy.get(PROFILE_FIELD,"")
-    return modern is bool and modern and conquest is bool and conquest and profile is String and profile == DISTRICT_PROFILE
+    return modern is bool and modern and conquest is bool and conquest and profile is String and profile in [DISTRICT_PROFILE,TOWNS_PROFILE]
 
 static func site_limit(economy: Dictionary) -> int:
-    return DISTRICT_MAX_SITES if is_district_economy(economy) else MAX_SITES
+    if not is_district_economy(economy):
+        return MAX_SITES
+    return TOWNS_MAX_SITES if economy[PROFILE_FIELD] == TOWNS_PROFILE else DISTRICT_MAX_SITES
 
 static func can_capture(unit: Dictionary) -> bool:
     # Scouts and guards must commit to a tile until end of turn; armored

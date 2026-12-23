@@ -981,7 +981,7 @@ func _ready() -> void:
     roster_picker.add_item("Clasica: soldados de prueba", 0)
     roster_picker.add_item("Experimental: 5 clases y contramedidas", 1)
     roster_picker.add_item("Ejercito moderno: 32 clases y bases", 2)
-    roster_picker.add_item("Conquista: 2 infantes por bando (prueba)",Conquest.ROSTER_ID)
+    roster_picker.add_item("Conquista: ciudades y bases por todo el mapa",Conquest.ROSTER_ID)
     roster_picker.select(Conquest.ROSTER_ID if board.state.get("economy",{}).get(Economy.CONQUEST_FIELD,false) else (2 if board.modern_roster else (1 if board.specialized_roster else 0)))
     panel.add_child(roster_picker)
     var roster_help := Label.new()
@@ -2678,7 +2678,7 @@ func _new_game() -> void:
     var roster_name := "32 clases modernas" if roster_picker.get_selected_id() == 2 else ("5 clases experimentales" if roster_picker.get_selected_id() == 1 else "soldados clásicos")
     var conquest: bool = roster_picker.get_selected_id() == Conquest.ROSTER_ID
     if conquest and not Conquest.available(scenario_picker.get_selected_id(),_selected_map_size()):
-        board.message = "Conquista de prueba requiere un mapa fijo de 10 × 8."
+        board.message = "Conquista no está disponible en este mapa."
         return
     if roster_picker.get_selected_id() == 2 or conquest:
         economy_picker.select(1)
@@ -2689,7 +2689,7 @@ func _new_game() -> void:
         return
     if conquest:
         mode_name = "Simétrico"
-        roster_name = "Conquista: dos infantes por bando"
+        roster_name = "Conquista: infantería y ciudades"
     var urban_name := "ciudades/talleres" if economy_picker.get_selected_id() == 1 else "sin economía"
     var starter_name := "Azul" if first_picker.get_selected_id() == 0 else "Rojo"
     var dimensions: Vector2i = _selected_map_size()
@@ -2758,7 +2758,7 @@ func _confirm_new_game() -> void:
         return
     var conquest: bool = roster_picker.get_selected_id() == Conquest.ROSTER_ID
     if conquest and not Conquest.available(scenario_picker.get_selected_id(),_selected_map_size()):
-        board.message = "Conquista de prueba requiere un mapa fijo de 10 × 8."
+        board.message = "Conquista no está disponible en este mapa."
         return
     if roster_picker.get_selected_id() == 2 or conquest:
         economy_picker.select(1)

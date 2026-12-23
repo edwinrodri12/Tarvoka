@@ -252,6 +252,7 @@ func _ready() -> void:
     _preset(presets,"CLÁSICA",0)
     _preset(presets,"MODERNA",1)
     _preset(presets,"TERRITORIO",2)
+    _preset(presets,"CONQUISTA",3)
     _preset_label = Label.new()
     _preset_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     _preset_label.add_theme_color_override("font_color",Color("#B3CCD8"))
@@ -322,7 +323,7 @@ func _ready() -> void:
     _section(content,"04  /  REGLAS DE COMBATE")
     roster_picker = _picker(content,"Ejército",[
         "Clasico · unidades de prueba","Experimental · cinco clases",
-        "Moderno · 32 clases y bases","Conquista · 2 infantes por bando (prueba)"
+        "Moderno · 32 clases y bases","Conquista · ciudades y bases por el mapa"
     ])
     fog_picker = _picker(content,"Visibilidad",["Mapa descubierto","Niebla de guerra"])
     economy_picker = _picker(content,"Economía",["Sin producción","Con ciudades y fábricas"])
@@ -478,6 +479,18 @@ func apply_preset(index: int) -> void:
             balance_picker.select(1)
             first_picker.select(0)
             _preset_label.text = "Territorio · Captura relés para ganar señal y produce refuerzos."
+        3:
+            scenario_picker.select(Scenarios.GEOGRAPHIC_SCENARIO_ID)
+            size_picker.select(1)
+            roster_picker.select(Conquest.ROSTER_ID)
+            fog_picker.select(1)
+            weather_picker.select(0)
+            weather_cycle_picker.select(0)
+            economy_picker.select(1)
+            objective_picker.select(0)
+            balance_picker.select(1)
+            first_picker.select(0)
+            _preset_label.text = "Conquista · Empieza con poca infantería, toma ciudades y crea tu ejército."
         _:
             scenario_picker.select(4)
             size_picker.select(1)
@@ -578,10 +591,12 @@ func _changed(manual: bool = false) -> void:
                 faction_crests[side].tooltip_text = "Escudo oficial de %s" % (blue if side == 0 else red)
             faction_names[side].text = blue if side == 0 else red
             faction_names[side].add_theme_color_override("font_color",Style.faction_color(index).lightened(0.30))
-    var unavailable: bool = conquest and (size_picker.selected != 0 or seeded)
-    start_button.disabled = unavailable
+    var chosen_size: Vector2i = [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)][clampi(size_picker.selected,0,2)]
+    start_button.disabled = conquest and not Conquest.available(scenario_picker.selected,chosen_size)
     if conquest:
-        preset_summary += "\n" + ("Elige un mapa fijo de 10 × 8." if unavailable else "2 infantes y %d créditos por bando. 12 ciudades a +%d; conquista depósitos y armerías para producir." % [Conquest.START_CREDITS,Economy.DISTRICT_CITY_INCOME])
+        preset_summary += "\n%d infantes y %d créditos por bando. %d ciudades a +%d por turno; conquista fábricas y bases para producir más." % [
+            Conquest.infantry_count(scenario_picker.selected,chosen_size),Conquest.credits(scenario_picker.selected,chosen_size),
+            Conquest.city_count(scenario_picker.selected,chosen_size),Economy.DISTRICT_CITY_INCOME]
     summary.text = preset_summary + "\n%s vs. %s\nSe solicitará confirmación antes de sustituir la batalla actual." % [blue,red]
     if briefing_line != null:
         briefing_line.text = "RECONOCIMIENTO ACTIVO   ·   %s  |  %s  |  %s" % [

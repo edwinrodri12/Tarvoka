@@ -136,12 +136,13 @@ func _ready() -> void:
 
 func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = false, relay_mode: bool = false, specialized: bool = false, economy_mode: bool = false, modern: bool = false, first_faction: int = 0, map_seed: int = 0, map_dimensions: Vector2i = Vector2i(10,8), chosen_factions: Dictionary = {}, weather: String = "clear", dynamic_weather: bool = false,
         visual_biome: String = Winter.TEMPERATE, conquest: bool = false, evolution: bool = false, basic_intel: bool = false, signal_target: int = Session.Relays.DEFAULT_TARGET) -> void:
-    var conquest_ledger: Dictionary = {}
+    var conquest_start: Dictionary = {}
     if conquest:
-        if not Conquest.available(scenario_id,map_dimensions):
+        if not Conquest.available(scenario_id,map_dimensions) or (Scenarios.uses_seed(scenario_id) and not Scenarios.valid_seed(map_seed)):
             return
-        conquest_ledger = Conquest.economy(Scenarios.terrain(scenario_id,map_dimensions))
-        if conquest_ledger.is_empty():
+        conquest_start = Conquest.deploy(scenario_id,Scenarios.selected_terrain(scenario_id,map_dimensions,map_seed,
+            visual_biome if Winter.valid(visual_biome) else Winter.TEMPERATE))
+        if conquest_start["economy"].is_empty():
             return
     _reset_ai_presentation()
     campaign_locked = false
@@ -175,12 +176,12 @@ func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = fa
     if modern_roster:
         units = Roles.modern_armies(symmetric)
     if conquest:
-        units = Conquest.units()
+        units = conquest_start["units"]
     if fog_mode and not specialized_roster:
         # Classic recon scouts are mirrored: mobility 4, sight 5.
         units.append({"id":"S","faction":0,"hp":6,"pos":Vector2i(1,3),"move_points":4,"attack":2,"defense":0,"cover":0,"vision":5,"acted":false})
         units.append({"id":"Z","faction":1,"hp":6,"pos":Vector2i(8,3),"move_points":4,"attack":2,"defense":0,"cover":0,"vision":5,"acted":false})
-    if map_dimensions != Vector2i(10,8):
+    if map_dimensions != Vector2i(10,8) and not conquest:
         for unit in units:
             var old: Vector2i = unit["pos"]
             unit["pos"] = Vector2i(Scenarios.scale_x(old.x,map_dimensions),
@@ -188,7 +189,7 @@ func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = fa
     var opener: int = first_faction if first_faction in [0,1] else 0
     state = Session.start(units, terrain, opener, fog_mode, relay_mode, conquest or economy_mode, modern_roster, true, weather, dynamic_weather, evolution and not conquest, signal_target)
     if conquest:
-        state["economy"] = conquest_ledger
+        state["economy"] = conquest_start["economy"]
         # Recompute initial sight using the conquest districts, never legacy bases.
         if fog_mode:
             state.erase("contacts")
