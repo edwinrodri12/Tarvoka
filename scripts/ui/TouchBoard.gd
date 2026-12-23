@@ -195,6 +195,11 @@ func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = fa
                 Scenarios.scale_y(old.y,map_dimensions))
     var opener: int = first_faction if first_faction in [0,1] else 0
     state = Session.start(units, terrain, opener, fog_mode, relay_mode, conquest or economy_mode, modern_roster, true, weather, dynamic_weather, evolution and not conquest, signal_target)
+    # Medium and large maps: each side's installations stand together.
+    if not conquest and state.get("economy",{}).get("modern",false) and Conquest.Layout.gather(state["terrain"],state["economy"],state["units"]) and fog_mode:
+        state.erase("contacts")
+        state.erase("explored")
+        Visibility.update_exploration_owned(state)
     if conquest:
         state["economy"] = conquest_start["economy"]
         # Recompute initial sight using the conquest districts, never legacy bases.

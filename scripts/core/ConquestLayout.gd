@@ -1,31 +1,46 @@
 extends RefCounted
 
-# Conquest on every map (Edwin, 23-dic): buildings grouped in towns across
-# the whole field instead of lined up on both edges, and more of them the
+# Where the buildings stand (Edwin, 23-dic): every side starts with one city
+# of its own, all its buildings together around the capital as in the classic
+# turn-based games, with neutral towns nearby to conquer and more of them the
 # bigger the map is. Pure and deterministic: the same terrain always gives the
 # same sites, mirrored left-right so neither side starts with an advantage.
 # The four fixed 10x8 maps keep the balanced layout of ConquestOpening.
 const Rules = preload("res://scripts/core/Rules.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
 
-# Per side. "towns" are columns x rows of districts in one half of the map.
+# Per side. "own" are the buildings of the home city besides its capital and
+# "towns" the centres of the neutral ones in the left half of the map: the
+# first are clearly nearer to one side, the last look at the front line.
 const PLANS := {
-	Vector2i(10,8): {"home":1, "towns":Vector2i(1,2), "cities":6, "infantry":2, "credits":400,
-		"plants":["artillery_depot","armor_plant"]},
-	Vector2i(24,18): {"home":2, "towns":Vector2i(2,3), "cities":14, "infantry":3, "credits":600,
-		"plants":["armor_plant","artillery_depot","drone_center","airbase"]},
-	Vector2i(40,30): {"home":3, "towns":Vector2i(3,4), "cities":26, "infantry":4, "credits":800,
-		"plants":["armor_plant","artillery_depot","factory","drone_center","airbase","armor_plant","artillery_depot"]}
+	Vector2i(10,8): {"own":["factory"], "towns":[Vector2i(3,1),Vector2i(3,6)],
+		"cities":6, "infantry":2, "credits":400, "plants":["artillery_depot","armor_plant"]},
+	Vector2i(24,18): {"own":["factory","armor_plant","artillery_depot","city","city"],
+		"towns":[Vector2i(6,3),Vector2i(6,14),Vector2i(9,8)],
+		"cities":14, "infantry":3, "credits":600, "plants":["drone_center","airbase"]},
+	Vector2i(40,30): {"own":["factory","armor_plant","artillery_depot","airbase","city","city","city"],
+		"towns":[Vector2i(7,6),Vector2i(7,23),Vector2i(11,14),Vector2i(16,4),Vector2i(16,25),Vector2i(17,12)],
+		"cities":26, "infantry":4, "credits":800,
+		"plants":["drone_center","airbase","factory","armor_plant","artillery_depot"]}
 }
-# How a town fills up around its centre. Neighbouring towns use different
-# streets, so the field does not read as a grid.
+# The home city: two rows of buildings and a street between them where the
+# army forms up. Production looks at the front, the homes stay behind.
+const HOME_LOTS := {
+	"factory":[Vector2i(2,0)],
+	"armor_plant":[Vector2i(2,-1)],
+	"artillery_depot":[Vector2i(2,1)],
+	"airbase":[Vector2i(2,2)],
+	"drone_center":[Vector2i(2,-2)],
+	"city":[Vector2i(0,-1),Vector2i(0,1),Vector2i(0,-2),Vector2i(0,2)]
+}
+const STREET := [Vector2i(1,0),Vector2i(1,-1),Vector2i(1,1),Vector2i(1,-2),Vector2i(1,2)]
+# How a neutral town fills up around its centre: next to each other, never
+# twice the same shape in a row.
 const TOWNS := [
-	[Vector2i(1,1), Vector2i(-1,0), Vector2i(1,-1), Vector2i(-1,2), Vector2i(0,-2)],
-	[Vector2i(0,-1), Vector2i(1,1), Vector2i(2,-1), Vector2i(-1,1), Vector2i(-1,-1)],
-	[Vector2i(-1,-1), Vector2i(-1,1), Vector2i(1,0), Vector2i(0,2), Vector2i(1,-2)],
-	[Vector2i(0,1), Vector2i(2,0), Vector2i(-1,-1), Vector2i(1,-1), Vector2i(-1,2)]
+	[Vector2i(1,0), Vector2i(0,1), Vector2i(1,-1), Vector2i(-1,1), Vector2i(-1,-1)],
+	[Vector2i(0,-1), Vector2i(-1,0), Vector2i(1,1), Vector2i(1,-1), Vector2i(0,2)],
+	[Vector2i(0,1), Vector2i(1,0), Vector2i(-1,-1), Vector2i(1,-1), Vector2i(-1,1)]
 ]
-const SLOTS := 5
 const MIN_HARBOR := 12
 
 static func plan(dims: Vector2i) -> Dictionary:
@@ -37,22 +52,40 @@ static func home(terrain: Array) -> Vector2i:
 	# The generated geography always keeps this column passable.
 	return middle if _land(terrain,middle) else Vector2i(1,Scenarios.scale_y(2,dims))
 
-# Starting infantry of the left side: around its capital, on free ground.
+# Starting infantry of the left side: on the street of its home city.
 static func infantry(terrain: Array) -> Array[Vector2i]:
-	var result: Array[Vector2i] = []
 	var dims: Vector2i = Rules.map_size(terrain)
 	if not PLANS.has(dims):
-		return result
-	var start: Vector2i = home(terrain)
-	var ground: Dictionary = Scenarios._geo_reachable_land(terrain,start)
-	var used := {start:true, Vector2i(0,start.y):true}
-	for offset in [Vector2i(0,-1),Vector2i(0,1),Vector2i(1,-1),Vector2i(1,1)]:
-		if result.size() < int(PLANS[dims]["infantry"]):
-			var cell: Vector2i = _nearest(terrain,ground,used,start+offset,false)
-			if cell.x >= 0:
-				used[cell] = true
-				result.append(cell)
+		return []
+	var ground: Dictionary = Scenarios._geo_reachable_land(terrain,home(terrain))
+	var used: Dictionary = {}
+	_home_city(terrain,ground,used,PLANS[dims]["own"])
+	return _muster(terrain,ground,used,int(PLANS[dims]["infantry"]))
+
+static func _muster(terrain: Array, ground: Dictionary, used: Dictionary, count: int) -> Array[Vector2i]:
+	var result: Array[Vector2i] = []
+	for i in range(count):
+		# The street first; a bigger army goes on forming up before the city.
+		var lot: Vector2i = STREET[i] if i < STREET.size() else Vector2i(3+int((i-STREET.size())/5),(i-STREET.size())%5-2)
+		var cell: Vector2i = _nearest(terrain,ground,used,home(terrain)+lot)
+		if cell.x < 0:
+			break
+		used[cell] = true
+		result.append(cell)
 	return result
+
+# Sites of the left home city; the capital is always the first one.
+static func _home_city(terrain: Array, ground: Dictionary, used: Dictionary, own: Array) -> Array:
+	var start: Vector2i = home(terrain)
+	var list: Array = []
+	_place(list,used,start,"city",0)
+	var taken: Dictionary = {}
+	for kind in own:
+		var lots: Array = HOME_LOTS[kind]
+		var lot: Vector2i = lots[mini(int(taken.get(kind,0)),lots.size()-1)]
+		taken[kind] = int(taken.get(kind,0))+1
+		_place(list,used,_nearest(terrain,ground,used,start+lot),str(kind),0)
+	return list
 
 static func sites(terrain: Array) -> Array:
 	var dims: Vector2i = Rules.map_size(terrain)
@@ -62,25 +95,25 @@ static func sites(terrain: Array) -> Array:
 	var start: Vector2i = home(terrain)
 	var ground: Dictionary = Scenarios._geo_reachable_land(terrain,start)
 	var used: Dictionary = {}
-	var left: Array = []
-	_place(left,used,start,"city",0)
-	_place(left,used,_nearest(terrain,ground,used,Vector2i(0,start.y),false),"factory",0)
+	var left: Array = _home_city(terrain,ground,used,rules["own"])
 	for cell in infantry(terrain):
 		used[cell] = true
-	var cities := 1
-	# The capital district: its other cities already belong to the side.
-	for i in range(1,int(rules["home"])):
-		_place(left,used,_nearest(terrain,ground,used,start+Vector2i(1,-2 if i == 1 else 2),true),"city",0)
-		cities += 1
-	var towns: Array[Vector2i] = _towns(dims,rules["towns"],start)
-	# One plant per town, nearest towns first; big maps start a second round.
+	var cities: int = 1+rules["own"].count("city")
+	var towns: Array = rules["towns"]
 	var plants: Array = rules["plants"]
-	for i in range(plants.size()):
-		_place(left,used,_nearest(terrain,ground,used,towns[i%towns.size()]+Vector2i(0,0 if i < towns.size() else -2),true),str(plants[i]),-1)
+	# The first towns grow around a plant, the others around a city.
+	var lots: Array = []
+	for i in range(towns.size()):
+		var streets: Array = TOWNS[i%TOWNS.size()].duplicate()
+		if i < plants.size():
+			_place(left,used,_nearest(terrain,ground,used,towns[i]),str(plants[i]),-1)
+		else:
+			streets.push_front(Vector2i.ZERO)
+		lots.append(streets)
 	var turn := 0
-	while cities < int(rules["cities"]) and turn < towns.size()*SLOTS:
-		var slot: Vector2i = TOWNS[(turn%towns.size())%TOWNS.size()][int(turn/towns.size())]
-		var cell: Vector2i = _nearest(terrain,ground,used,towns[turn%towns.size()]+slot,true)
+	while cities < int(rules["cities"]) and turn < towns.size()*TOWNS[0].size():
+		var town: int = turn%towns.size()
+		var cell: Vector2i = _nearest(terrain,ground,used,towns[town]+lots[town][int(turn/towns.size())])
 		turn += 1
 		if cell.x < 0:
 			break
@@ -89,6 +122,9 @@ static func sites(terrain: Array) -> Array:
 	var harbor: Vector2i = _harbor(terrain,ground,used,start)
 	if harbor.x >= 0:
 		_place(left,used,harbor,"shipyard",-1)
+	return _mirrored(left,dims)
+
+static func _mirrored(left: Array, dims: Vector2i) -> Array:
 	var result: Array = []
 	for site in left:
 		result.append(site)
@@ -98,6 +134,54 @@ static func sites(terrain: Array) -> Array:
 		result.append(twin)
 	return result
 
+# Standard skirmish on the medium and large maps: the same installations as
+# always (nothing added or removed), but each side has them together in its
+# home city instead of lined up along the edge, with its army in front.
+static func gather(terrain: Array, economy: Dictionary, units: Array) -> bool:
+	var dims: Vector2i = Rules.map_size(terrain)
+	if dims == Vector2i(10,8) or not PLANS.has(dims):
+		return false
+	var ground: Dictionary = Scenarios._geo_reachable_land(terrain,home(terrain))
+	var own: Array = []
+	var stay: Array = []
+	var used: Dictionary = {}
+	var capital := false
+	for site in economy["sites"]:
+		if site["owner"] == 0 and HOME_LOTS.has(site["kind"]):
+			if site["kind"] == "city" and not capital:
+				capital = true
+			else:
+				own.append(site["kind"])
+		elif site["owner"] != 1 or site["kind"] == "shipyard":
+			stay.append(site)
+			used[site["pos"]] = true
+	if not capital:
+		return false
+	var city: Array = _home_city(terrain,ground,used,own)
+	if city.size() != own.size()+1:
+		return false
+	var army: Array = units.filter(func(unit): return unit["faction"] == 0 and str(unit.get("domain","ground")) != "naval")
+	var posts: Array[Vector2i] = _muster(terrain,ground,used,army.size())
+	if posts.size() != army.size():
+		return false
+	var twins: Dictionary = {}
+	for i in range(army.size()):
+		twins[army[i]["pos"]] = posts[i]
+	for unit in units:
+		var side: Vector2i = unit["pos"]
+		if unit["faction"] == 1:
+			side.x = dims.x-1-side.x
+		if not twins.has(side):
+			return false
+	for unit in units:
+		var post: Vector2i = unit["pos"]
+		if unit["faction"] == 1:
+			post = twins[Vector2i(dims.x-1-post.x,post.y)]
+			unit["pos"] = Vector2i(dims.x-1-post.x,post.y)
+		else:
+			unit["pos"] = twins[post]
+	economy["sites"] = _mirrored(city,dims)+stay
+	return true
 static func _place(list: Array, used: Dictionary, cell: Vector2i, kind: String, owner: int) -> void:
 	if cell.x < 0:
 		return
@@ -107,32 +191,12 @@ static func _place(list: Array, used: Dictionary, cell: Vector2i, kind: String, 
 		site["produced_turn"] = -1
 	list.append(site)
 
-# Town centres of the left half, alternate rows shifted, nearest first.
-static func _towns(dims: Vector2i, grid: Vector2i, start: Vector2i) -> Array[Vector2i]:
-	var half: int = int(dims.x/2)
-	var result: Array[Vector2i] = []
-	for row in range(grid.y):
-		for column in range(grid.x):
-			var x: int = int(round(3.0+(float(column)+0.5)*float(half-4)/float(grid.x)))
-			var y: int = int(round((float(row)+0.5)*float(dims.y)/float(grid.y)-0.5))
-			if row%2 == 1:
-				x -= 1
-			x += Scenarios._geo_hash(5,column,row,2)%3-1
-			y += Scenarios._geo_hash(5,column,row,3)%3-1
-			result.append(Vector2i(clampi(x,2,half-1),clampi(y,1,dims.y-2)))
-	result.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
-		var da: int = absi(a.x-start.x)+absi(a.y-start.y)
-		var db: int = absi(b.x-start.x)+absi(b.y-start.y)
-		return da < db or (da == db and (a.y < b.y or (a.y == b.y and a.x < b.x))))
-	return result
-
 static func _land(terrain: Array, cell: Vector2i) -> bool:
 	return Rules.inside(cell,terrain) and str(terrain[cell.y][cell.x]) in ["plain","road","forest"]
 
 # Closest free ground to the wished cell, in the left half and connected to
-# the capital. Open ground wins over a forest at the same distance; "spaced"
-# avoids building right next to another site when there is room.
-static func _nearest(terrain: Array, ground: Dictionary, used: Dictionary, wish: Vector2i, spaced: bool) -> Vector2i:
+# the capital. Open ground wins over a forest at the same distance.
+static func _nearest(terrain: Array, ground: Dictionary, used: Dictionary, wish: Vector2i) -> Vector2i:
 	var half: int = int(Rules.map_size(terrain).x/2)
 	var best := Vector2i(-1,-1)
 	var best_score := 1 << 30
@@ -141,11 +205,7 @@ static func _nearest(terrain: Array, ground: Dictionary, used: Dictionary, wish:
 			continue
 		var score: int = (absi(cell.x-wish.x)+absi(cell.y-wish.y))*10
 		if str(terrain[cell.y][cell.x]) == "forest":
-			score += 12
-		if spaced:
-			for direction in Rules.DIRECTIONS:
-				if used.has(cell+direction):
-					score += 3
+			score += 5 # Only breaks ties: a clearing is opened for buildings.
 		score = score*4096+cell.y*64+cell.x
 		if score < best_score:
 			best_score = score
