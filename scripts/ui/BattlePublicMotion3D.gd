@@ -38,12 +38,17 @@ var _flush_queued := false
 # (reset) so a unit keeps facing where it last moved; visual only, never
 # saved and only fed by cues the viewer was allowed to see.
 var _headings := {}
+# How each unit of the current scene stands when nobody has seen it act.
+var _resting := {}
 
 func reset() -> void:
     _active.clear()
     _hold.clear()
     _slides.clear()
     _placements.clear()
+    _shaken.clear()
+    _to_shake.clear()
+    _resting.clear()
 
 func clear_headings() -> void:
     _headings.clear()
@@ -105,6 +110,7 @@ func apply_headings(scene: Node3D, dims: Vector2i, viewer: int) -> int:
         if role not in ROLES or not cell is Vector2i:
             continue
         var heading: Vector2i = _side(viewer).get(id, default_heading(cell, dims))
+        _resting[id] = heading
         apply_rest_heading(child, Terrain.tactical_art_role(role), heading)
         applied += 1
     return applied
@@ -129,8 +135,35 @@ func _actor(scene: Node3D, id: String, cell: Vector2i, role: String) -> Node3D:
 func _ground(cells: Dictionary, cell: Vector2i) -> Vector3:
     return Terrain.world_at(cell)+Vector3.UP*Terrain.height_at(cells,cell)
 
-func step(scene: Node3D, cells: Dictionary, board: Control, viewer: int) -> void:
-    if board.motion_effects.is_empty() and board.combat_effects.is_empty() and _active.is_empty() and _hold.is_empty() and _slides.is_empty():
+# The kind of hit each rig can play. The rest recoil as a whole.
+const EXPLOSIVE_HIT := ["tank","apc","mlrs","attack_heli"]
+const PLAIN_HIT := ["uav_recon","fpv","logistics_mobile"]
+# Units with no hit reaction in their own driver.
+const SHAKE_ONLY := ["mlrs","mobile_aa","destroyer"]
+# Recoil asked for this frame, and recoil now added to a model's position.
+var _to_shake: Array = []
+var _shaken: Array = []
+
+static func hit_kind(art: String, blast: bool) -> String:
+    if _infantry(art) or art in EXPLOSIVE_HIT:
+        return "hit_explosive" if blast else "hit_bullet"
+    return "hit" if art in PLAIN_HIT else ""
+
+# Pushed away from the shooter, then back, with a fast fading tremble.
+static func recoil(phase: float, push: Vector3, blast: bool) -> Vector3:
+    var left: float = 1.0-phase
+    var force: float = 0.20 if blast else 0.09
+    return push*force*sin(PI*sqrt(phase)) + Vector3(sin(phase*46.0),0.45*absf(sin(phase*31.0)),cos(phase*39.0))*force*0.32*left*left
+
+func step(scene: Node3D, cells: Dictionary, board: Control, viewer: int, feedback: Node3D = null) -> void:
+    for item in _shaken:
+        if is_instance_valid(item[0]):
+            item[0].position -= item[1]
+    _shaken.clear()
+    _to_shake.clear()
+    var hits: Array = feedback.hits_now() if feedback != null else []
+    var strikes: Array = feedback.strikes_now() if feedback != null else []
+    if hits.is_empty() and strikes.is_empty() and board.motion_effects.is_empty() and board.combat_effects.is_empty() and _active.is_empty() and _hold.is_empty() and _slides.is_empty():
         return
     var seen := {}
     var sliding := {}
@@ -160,22 +193,37 @@ func step(scene: Node3D, cells: Dictionary, board: Control, viewer: int) -> void
         if cue.get("viewer")!=viewer or not cue.has("actor_id"):
             continue
         var phase := clampf(float(cue.elapsed)/board.COMBAT_EFFECT_SECONDS,0.0,1.0)
-        for hit in [false,true]:
-            if hit and (phase<0.45 or cue.damage<=0):
-                continue
-            var id: String = cue.target_id if hit else cue.actor_id
-            var model := _actor(scene,id,cue.target if hit else cue.origin,cue.defender_role if hit else cue.attacker_role)
-            if model==null:
-                continue
-            var rest: Transform3D = _active[id].rest
-            model.transform = rest
-            var direction: Vector2i = Vector2i.UP if hit else cue.target-cue.origin
-            Terrain.Models.pose_model(_active[id].art,model,"hit" if hit else "attack",(phase-0.45)/0.55 if hit else phase,direction)
+        if _attack(scene,cue.actor_id,cue.origin,cue.attacker_role,phase,cue.target-cue.origin,viewer):
+            seen[cue.actor_id] = true
+    # Everyone who is hit reacts, and a surviving defender shoots back.
+    for hit in hits:
+        var id: String = hit.id
+        if hit.role in HEADING_ONLY:
+            if hit.role in SHAKE_ONLY:
+                var target := scene.get_node_or_null(NodePath("Unidad3D_"+id)) as Node3D
+                if target != null and target.get_meta("cell",Vector2i(-9999,-9999)) == hit.cell:
+                    target.set_meta(Terrain.TOUCHED,true)
+                    _to_shake.append([target,recoil(hit.phase,hit.push,hit.blast)])
+                    _queue_flush()
+            continue
+        var model := _actor(scene,id,hit.cell,hit.role)
+        if model == null:
+            continue
+        var rest: Transform3D = _active[id].rest
+        var art: String = _active[id].art
+        model.transform = rest
+        var kind: String = hit_kind(art,hit.blast)
+        var facing: Vector2i = _side(viewer).get(id,_resting.get(id,Vector2i.UP))
+        if not kind.is_empty():
+            Terrain.Models.pose_model(art,model,kind,hit.phase,facing)
             model.position = rest.origin
-            if not hit and direction != Vector2i.ZERO and _infantry(_active[id].art):
-                # Soldiers keep facing their target; vehicles keep the hull.
-                _side(viewer)[id] = direction
-            seen[id] = true
+        model.position = rest.origin+recoil(hit.phase,hit.push,hit.blast)
+        if not _infantry(art):
+            model.rotation.z += (0.10 if hit.blast else 0.035)*sin(hit.phase*22.0)*(1.0-hit.phase)
+        seen[id] = true
+    for strike in strikes:
+        if strike.role in ROLES and _attack(scene,strike.id,strike.cell,strike.role,strike.phase,strike.heading,viewer):
+            seen[strike.id] = true
     # A finished slide lands exactly on its destination and keeps facing
     # the last leg (held for drivers that restore their start yaw).
     for id in _slides.keys():
@@ -199,7 +247,7 @@ func step(scene: Node3D, cells: Dictionary, board: Control, viewer: int) -> void
             if is_instance_valid(actor.model):
                 Terrain.Models.restore_model_pose(actor.art,actor.model)
                 actor.model.transform = actor.rest
-                apply_rest_heading(actor.model, actor.art, _side(viewer).get(id, Vector2i.ZERO))
+                apply_rest_heading(actor.model, actor.art, _side(viewer).get(id, _resting.get(id, Vector2i.ZERO)))
                 # A soldier whose animation ended is back to its built state
                 # (test_unit_model_reuse), and soldiers are the expensive
                 # models: the next scene may carry it over. Cut short by a
@@ -207,6 +255,19 @@ func step(scene: Node3D, cells: Dictionary, board: Control, viewer: int) -> void
                 if _infantry(actor.art):
                     actor.model.remove_meta(Terrain.TOUCHED)
             _active.erase(id)
+
+func _attack(scene: Node3D, id: String, cell: Vector2i, role: String, phase: float, direction: Vector2i, viewer: int) -> bool:
+    var model := _actor(scene,id,cell,role)
+    if model == null:
+        return false
+    var rest: Transform3D = _active[id].rest
+    model.transform = rest
+    Terrain.Models.pose_model(_active[id].art,model,"attack",phase,direction)
+    model.position = rest.origin
+    if direction != Vector2i.ZERO and _infantry(_active[id].art):
+        # Soldiers keep facing their target; vehicles keep the hull.
+        _side(viewer)[id] = direction
+    return true
 
 static func _yaw_for(step: Vector2i) -> float:
     return atan2(-float(step.x),-float(step.y))
@@ -252,6 +313,9 @@ func _place(model: Node3D, pos: Vector3, yaw: float, move: bool = true) -> void:
         model.position = pos
     model.rotation.y = yaw
     _placements.append([model, pos, yaw, move])
+    _queue_flush()
+
+func _queue_flush() -> void:
     if not _flush_queued:
         _flush_queued = true
         _flush_placements.call_deferred()
@@ -265,3 +329,10 @@ func _flush_placements() -> void:
                 (model as Node3D).position = item[1]
             (model as Node3D).rotation.y = item[2]
     _placements.clear()
+    # On top of whatever the unit's own driver wrote this frame; taken away
+    # again at the start of the next step.
+    for item in _to_shake:
+        if is_instance_valid(item[0]):
+            item[0].position += item[1]
+            _shaken.append(item)
+    _to_shake.clear()

@@ -110,6 +110,9 @@ var _mouse_last := Vector2.ZERO
 var _mouse_dragged: bool = false
 var _live_board: Control = null
 var _public_motion := preload("res://scripts/ui/BattlePublicMotion3D.gd").new()
+# The receiving side of every exchange; outlives the scene rebuilds.
+const HitFeedback = preload("res://scripts/ui/BattleHitFeedback3D.gd")
+var hit_feedback: Node3D
 var _m07_ai_receipt: Dictionary = {}
 var _m03_ai_receipt: Dictionary = {}
 var _m08_ai_receipt: Dictionary = {}
@@ -212,7 +215,10 @@ func _ready() -> void:
     camera.keep_aspect = Camera3D.KEEP_HEIGHT
     preview.add_child(camera)
     camera.current = true
+    hit_feedback = HitFeedback.new()
+    preview.add_child(hit_feedback)
     status_overlay = UnitStatusOverlay.new()
+    status_overlay.feedback = hit_feedback
     add_child(status_overlay)
     status_overlay.bind(holder,preview,camera)
 
@@ -1526,7 +1532,8 @@ func _process(_delta: float) -> void:
             _engineer_index.close()
         return
     if is_instance_valid(_live_board) and _live_board.has_method("_record_move_effect") and is_instance_valid(_scene):
-        _public_motion.step(_scene,_cells,_live_board,_viewing_side)
+        hit_feedback.advance(_delta,_live_board,_viewing_side,_scene,_cells)
+        _public_motion.step(_scene,_cells,_live_board,_viewing_side,hit_feedback)
     var projection_ok: bool = NativeFramebuffer.projection_ready(holder,preview,camera)
     if projection_ok!=_projection_was_ready:
         _projection_was_ready=projection_ok
@@ -1764,6 +1771,10 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     if is_instance_valid(_climate) and is_instance_valid(_live_board) and preserve_sfx_owner:
         initial = _climate.weights()
         initial_motion=_climate.motion_state()
+    if is_instance_valid(_live_board) and preserve_sfx_owner and _viewing_side == viewer:
+        hit_feedback.adopt_casualties(_scene,_live_board,viewer)
+    else:
+        hit_feedback.reset()
     var transfer: Terrain.UnitTransfer = Terrain.UnitTransfer.new() if _opening_live else null
     var reuse_live := reuse_unit_models and transfer != null and preserve_sfx_owner and _viewing_side == viewer and _high_quality_live == high_quality
     _viewing_side = viewer if viewer in [0,1] else 0
@@ -1850,6 +1861,7 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     _public_motion.apply_headings(_scene,_dims,_viewing_side)
     status_overlay.show_enemy_health = str(state.get("enemy_intel","full")) != "basic"
     status_overlay.refresh(_scene,state,_viewing_side)
+    hit_feedback.set_wounded(status_overlay.wounded())
     if enemy_card != null and enemy_card.visible:
         enemy_card.hide()
     var atmosphere: Environment
@@ -3581,6 +3593,7 @@ func close_view(restore_map_focus: bool = true) -> void:
     _water_clock = 0.0
     _water_tick = 0.0
     _public_motion.reset()
+    hit_feedback.reset()
     # Remember the normal camera, not the full-screen one.
     if _map_only:
         set_map_only(false)

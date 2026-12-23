@@ -63,6 +63,7 @@ var _ai_actions_left := 0
 var _ai_counts: Dictionary = {}
 var _ai_delay := 0.0
 var _ai_last_action_observable := false
+var _ai_last_action_attack := false
 var _ai_start_credits := 0
 var _ai_report_credits := false
 const AI_PRESENTATION_INTERVAL := 0.60
@@ -125,6 +126,12 @@ var weather_blend := 1.0
 const WEATHER_TRANSITION_SECONDS := 1.4
 const TAP_DRAG_LIMIT := 18.0
 const COMBAT_EFFECT_SECONDS := 0.55
+const HitTiming = preload("res://scripts/ui/HitTiming.gd")
+# An observed enemy attack stays on screen until its impact, the damage and
+# the answer have been seen; moves keep the shorter cadence.
+const AI_ATTACK_INTERVAL := 1.20
+# Numbers each presented exchange, so a view shows every one exactly once.
+static var _effect_serial := 0
 # Visual-only state. Never exported to save files or read by game rules.
 var combat_effects: Array[Dictionary] = []
 
@@ -839,7 +846,9 @@ func _process(delta: float) -> void:
             else:
                 # Hidden orders receive no artificial presentation pause.
                 # Keep one bounded action per frame to avoid long CPU stalls.
-                _ai_delay = AI_PRESENTATION_INTERVAL if _ai_last_action_observable else 0.0
+                _ai_delay = 0.0
+                if _ai_last_action_observable:
+                    _ai_delay = AI_ATTACK_INTERVAL if _ai_last_action_attack else AI_PRESENTATION_INTERVAL
             needs_redraw = true
     if needs_redraw:
         queue_redraw()
@@ -1030,7 +1039,7 @@ func _play_sfx_receipt(receipt: Dictionary) -> void:
         # launch replaces the generic weapon report.
         var native: bool=bool(receipt.get("native",false))
         var payload: bool=bool(receipt.get("payload_impact",false))
-        var impact_delay: float=0.55 if payload else (0.40 if native and receipt.get("role") in ["missile_boat","submarine"] else (0.38 if native and receipt.get("role")=="mlrs" else (0.28 if native and receipt.get("role") in ["fighter","corvette"] else 0.16)))
+        var impact_delay: float=0.55 if payload else (0.40 if native and receipt.get("role") in ["missile_boat","submarine"] else (0.38 if native and receipt.get("role")=="mlrs" else (0.28 if native and receipt.get("role") in ["fighter","corvette"] else HitTiming.SHOT_TO_IMPACT)))
         _sfx.play_receipt(receipt["effect"],native,impact_delay,payload or bool(receipt.get("native_target",false)),bool(receipt.get("native_wreck",false)),bool(receipt.get("native_counter_wreck",false)),bool(receipt.get("native_counter_hit",false)),bool(receipt.get("native_counter_attack",false)))
 
 func _play_public_action_sfx(cue: String) -> void:
@@ -1152,6 +1161,8 @@ func _record_attack_effect(before: Dictionary, result: Dictionary, attacker_id: 
         "counter_damage":counter_damage, "counter_destroyed":counter_destroyed,
         "consumed":shot_from.x >= 0 and not str(result.get("consumed_unit_id", "")).is_empty()
     }
+    _effect_serial += 1
+    effect["serial"] = _effect_serial
     combat_effects.append(effect)
     _route_sfx_receipt({"kind":"attack","id":attacker_id if effect["origin"].x>=0 else "","role":str(effect["attacker_role"]),"target_id":defender_id,"effect":effect})
     while combat_effects.size() > 8:
@@ -1196,6 +1207,8 @@ func _record_camp_attack_effect(before:Dictionary,result:Dictionary,attacker_id:
         "destroyed":remaining==0,"attacker_role":role,"defender_role":"",
         "damage":damage,"counter_damage":0,"structure":true,
         "consumed":origin.x>=0 and not str(result.get("consumed_unit_id","")).is_empty()}
+    _effect_serial += 1
+    effect["serial"] = _effect_serial
     combat_effects.append(effect)
     _route_sfx_receipt({"kind":"attack","id":attacker_id if effect["origin"].x>=0 else "","role":str(effect["attacker_role"]),"effect":effect})
     while combat_effects.size()>8:
@@ -1994,6 +2007,7 @@ func _advance_ai_action() -> bool:
     state = result["state"]
     _ai_last_action_observable = _ai_action_observable(prior_state,result)
     var kind: String = str(result.get("action",""))
+    _ai_last_action_attack = kind in ["attack","attack_camp"]
     if kind=="power":
         _present_power(prior_state,result.summary,true)
     var committed_event:Dictionary={"kind":kind,"unit_id":str(result.get("unit_id",result.get("attacker_id",""))),"result":result}

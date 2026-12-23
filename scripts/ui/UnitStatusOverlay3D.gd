@@ -24,6 +24,11 @@ var _camera: Camera3D
 var _units: Array = []
 var _captures: Array = []
 var show_enemy_health := true
+# BattleHitFeedback3D: when each hit lands and what it took.
+var feedback: Node3D
+# These draw their own damage (their models have damage stages in battle).
+const OWN_DAMAGE := ["fighter","loitering","ucav","bomber","missile_boat","submarine",
+	"transport_heli","patrol","corvette","usv","frigate","landing_ship"]
 
 func _ready() -> void:
 	name = "EstadoUnidades3D"
@@ -69,7 +74,8 @@ func refresh(scene: Node3D, state: Dictionary, viewer: int) -> void:
 		var friendly: bool = int(unit.get("faction", -1)) == viewer
 		var layer: String = Domains.layer(unit)
 		var lift: float = 0.95 if layer == "air" else (1.3 if str(unit.get("role", "")) in INFANTRY else 1.65)
-		_units.append({"model": model, "hp": int(unit["hp"]), "max": max_hp(unit),
+		_units.append({"model": model, "id": str(unit.get("id", "")), "role": str(unit.get("role", "")),
+			"hp": int(unit["hp"]), "max": max_hp(unit),
 			"friendly": friendly, "lift": lift})
 		if layer != "air":
 			seen_cells[unit.get("pos")] = unit
@@ -108,8 +114,15 @@ func refresh(scene: Node3D, state: Dictionary, viewer: int) -> void:
 				"left": left, "strength": Economy.capture_strength(holder_unit)})
 	queue_redraw()
 
+# Vehicles whose public health is low enough to smoke. With enemy health
+# switched off in the skirmish options, theirs is not given away here either.
+func wounded() -> Array:
+	return _units.filter(func(entry: Dictionary) -> bool:
+		return entry["hp"] * 2 <= entry["max"] and entry["role"] not in INFANTRY \
+			and entry["role"] not in OWN_DAMAGE and (entry["friendly"] or show_enemy_health))
+
 func _process(_delta: float) -> void:
-	if is_visible_in_tree() and (not _units.is_empty() or not _captures.is_empty()):
+	if is_visible_in_tree() and (not _units.is_empty() or not _captures.is_empty() or (feedback != null and feedback.busy())):
 		queue_redraw()
 
 func _to_screen(world: Vector3) -> Vector2:
@@ -135,7 +148,10 @@ func _draw() -> void:
 		var at: Vector2 = _to_screen(model.global_position + Vector3.UP * float(entry["lift"]))
 		if not at.is_finite() or not area.grow(-4.0).has_point(at):
 			continue
-		_draw_health(at, int(entry["hp"]), int(entry["max"]), bool(entry["friendly"]), unit_scale, font)
+		var shown: Array = [float(entry["hp"]), float(entry["hp"])]
+		if feedback != null:
+			shown = feedback.health(entry["id"], entry["hp"])
+		_draw_health(at, shown[0], shown[1], int(entry["max"]), bool(entry["friendly"]), unit_scale, font)
 	for entry in _captures:
 		var anchor: Node3D = entry["model"]
 		if not is_instance_valid(anchor):
@@ -143,9 +159,35 @@ func _draw() -> void:
 		var at: Vector2 = _to_screen(anchor.global_position + Vector3.UP * 2.35)
 		if at.is_finite() and area.has_point(at):
 			_draw_capture(at, entry, unit_scale, font)
+	if feedback != null:
+		for number in feedback.numbers_now():
+			var at: Vector2 = _to_screen(number["world"])
+			if at.is_finite() and area.has_point(at):
+				_draw_number(at, number, unit_scale, font)
 
-func _draw_health(at: Vector2, hp: int, top: int, friendly: bool, k: float, font: Font) -> void:
-	var ratio: float = clampf(float(hp) / float(maxi(top, 1)), 0.0, 1.0)
+# Pops up over the unit when the shot lands, holds, rises and fades.
+func _draw_number(at: Vector2, number: Dictionary, k: float, font: Font) -> void:
+	var age: float = number["age"]
+	var fade: float = 1.0 - smoothstep(0.70, 1.0, age)
+	var pop: float = 1.0 + 0.55 * (1.0 - clampf(age / 0.14, 0.0, 1.0))
+	var hurt: bool = int(number["damage"]) > 0
+	var size: int = int(round((30.0 if hurt else 15.0) * k * pop))
+	var tint: Color = Color("#FF5E3A") if hurt else Color("#D5DDE3")
+	var text: String = number["text"]
+	var width: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	var place := Vector2(at.x - width * 0.5, at.y - (8.0 + 30.0 * ease(age, 0.45)) * k)
+	draw_string_outline(font, place, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, int(round(7.0 * k)), Color(0.04, 0.02, 0.02, 0.92 * fade))
+	draw_string(font, place, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(tint, fade))
+	if bool(number["destroyed"]):
+		var note: String = "¡DESTRUIDO!" if number["structure"] else "¡DESTRUIDA!"
+		var note_size: int = int(round(14.0 * k))
+		var note_width: float = font.get_string_size(note, HORIZONTAL_ALIGNMENT_LEFT, -1, note_size).x
+		var under := Vector2(at.x - note_width * 0.5, place.y + 17.0 * k)
+		draw_string_outline(font, under, note, HORIZONTAL_ALIGNMENT_LEFT, -1, note_size, int(round(6.0 * k)), Color(0.04, 0.02, 0.02, 0.92 * fade))
+		draw_string(font, under, note, HORIZONTAL_ALIGNMENT_LEFT, -1, note_size, Color(Color("#FFE08F"), fade))
+
+func _draw_health(at: Vector2, hp: float, before: float, top: int, friendly: bool, k: float, font: Font) -> void:
+	var ratio: float = clampf(hp / float(maxi(top, 1)), 0.0, 1.0)
 	var fill: Color = FULL if ratio > 0.6 else (HALF if ratio > 0.3 else LOW)
 	var edge: Color = FRIEND if friendly else FOE
 	var w: float = 38.0 * k
@@ -153,6 +195,9 @@ func _draw_health(at: Vector2, hp: int, top: int, friendly: bool, k: float, font
 	var badge: float = 15.0 * k
 	var bar := Rect2(at.x - w * 0.5 + badge * 0.5, at.y - h * 0.5, w, h)
 	draw_rect(bar.grow(1.5 * k), BACK)
+	if before > hp:
+		# What the hit just took, still white for a moment.
+		draw_rect(Rect2(bar.position, Vector2(bar.size.x * clampf(before / float(maxi(top, 1)), 0.0, 1.0), bar.size.y)), Color(1.0, 0.96, 0.88))
 	draw_rect(Rect2(bar.position, Vector2(bar.size.x * ratio, bar.size.y)), fill)
 	if top > 1 and top <= 16:
 		for i in range(1, top):
@@ -164,7 +209,7 @@ func _draw_health(at: Vector2, hp: int, top: int, friendly: bool, k: float, font
 	draw_rect(box, edge.darkened(0.55))
 	draw_rect(box, edge, false, maxf(1.0, k))
 	var size: int = int(round(11.0 * k))
-	var text := str(hp)
+	var text := str(ceili(hp))
 	var tw: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	draw_string(font, Vector2(box.get_center().x - tw * 0.5, box.get_center().y + size * 0.36), text,
 		HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color.WHITE)

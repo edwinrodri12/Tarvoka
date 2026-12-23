@@ -6,6 +6,7 @@ const Profiles=preload("res://scripts/audio/SfxProfilesV1.gd")
 const Mixer=preload("res://scripts/audio/SfxMixerV1.gd")
 const MAX_VOICES := 8
 const MAX_PENDING := 24
+const HitTiming=preload("res://scripts/ui/HitTiming.gd")
 const RETIRING_META := &"tarvoka_audio_retiring"
 # Actual playback evidence only; never emitted by the headless no-audio path.
 signal cue_started(cue: String)
@@ -327,7 +328,7 @@ static func public_impact_cue(effect: Dictionary) -> String:
 
 # Only already visibility-filtered presentation records may reach here.
 # Hidden origins never reveal weapon type, identity, counterfire or position.
-func play_receipt(effect: Dictionary, native_attack: bool=false, impact_delay: float=0.16, native_impact: bool=false, native_wreck: bool=false, native_counter_wreck: bool=false, native_counter_hit: bool=false, native_counter_attack: bool=false) -> void:
+func play_receipt(effect: Dictionary, native_attack: bool=false, impact_delay: float=HitTiming.SHOT_TO_IMPACT, native_impact: bool=false, native_wreck: bool=false, native_counter_wreck: bool=false, native_counter_hit: bool=false, native_counter_attack: bool=false) -> void:
     var origin: Vector2i=effect.get("origin",Vector2i(-1,-1))
     var epoch: int=_scope_epoch
     var was_muted: bool=Mixer.bus_muted(Mixer.SFX)
@@ -351,31 +352,31 @@ func play_receipt(effect: Dictionary, native_attack: bool=false, impact_delay: f
             var wreck: String="explosion_heavy" if bool(effect.get("structure",false)) else Profiles.cue(defender,"destroy")
             if wreck.is_empty(): wreck="body_fall"
             if native_impact or (explosive and wreck!=hit):
-                enqueue(wreck,impact_delay+0.12,-17.0)
+                enqueue(wreck,impact_delay+0.12,-12.0)
             else:
                 hit=wreck
         if not native_impact:
-            enqueue(hit,impact_delay,-12.0)
+            enqueue(hit,impact_delay,HitTiming.impact_gain(hit))
     if origin.x>=0 and int(effect.get("counter_damage",0))>0:
         # Accepted native M02/M06/UCAV counter launches follow the impact.
         # UCAV flash is at .12 of .95s, naval flash at .30 of .95s.
         # Retain generic reverse damage after each nominal visual marker.
         var native_reverse: bool=native_counter_attack and defender in ["missile_boat","submarine","ucav"] and not bool(effect.get("destroyed",false)) and not bool(effect.get("consumed",false)) and not bool(effect.get("structure",false))
-        var reverse_hit_delay: float=impact_delay+0.30
+        var reverse_hit_delay: float=impact_delay+HitTiming.COUNTER_AFTER
         if native_reverse:
             reverse_hit_delay=maxf(reverse_hit_delay,0.72 if defender=="ucav" else 1.0)
         else:
-            enqueue(Profiles.cue(defender,"attack"),impact_delay+0.16,-14.0)
+            enqueue(Profiles.cue(defender,"attack"),impact_delay+HitTiming.COUNTER_AFTER-HitTiming.SHOT_TO_IMPACT,-12.0)
         # Both endpoints are public here; reverse the roles for material/weapon
         # selection. Native wreck ownership replaces only the destruction tail.
         var counter_hit: String=public_impact_cue({"origin":origin,"attacker_role":defender,"defender_role":attacker})
         if not native_counter_hit:
-            enqueue(counter_hit,reverse_hit_delay,-18.0)
+            enqueue(counter_hit,reverse_hit_delay,HitTiming.impact_gain(counter_hit)-2.0)
         if bool(effect.get("counter_destroyed",false)) and not bool(effect.get("consumed",false)) and not native_counter_wreck:
             var counter_wreck: String=Profiles.cue(attacker,"destroy")
             if counter_wreck.is_empty(): counter_wreck="body_fall"
             if counter_wreck!=counter_hit:
-                enqueue(counter_wreck,reverse_hit_delay+0.12,-17.0)
+                enqueue(counter_wreck,reverse_hit_delay+0.12,-12.0)
 
 func _effects_scope_current(epoch: int,generation: int) -> bool:
     return accepts_scope() and _scope_epoch==epoch and not Mixer.bus_muted(Mixer.SFX) and Mixer.mute_generation(Mixer.SFX)==generation
@@ -534,8 +535,11 @@ func _process(delta: float) -> void:
     _advance_voice_lifetimes(delta)
     _discard_silenced_pending()
     # Preserve chronological order if one frame crosses multiple events.
+    # The battle scene is rebuilt right after a shot. That one long frame used
+    # to play the impact at the same instant as the shot, which buried it.
+    var elapsed: float=minf(delta,HitTiming.MAX_STEP)
     for event in _pending:
-        event["delay"]=float(event["delay"])-delta
+        event["delay"]=float(event["delay"])-elapsed
     var due: Array[Dictionary]=[]
     for i in range(_pending.size()-1,-1,-1):
         if float(_pending[i]["delay"])<=0.0:
