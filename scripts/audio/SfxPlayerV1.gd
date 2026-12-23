@@ -526,7 +526,17 @@ func _start_pending_ambience() -> void:
         _environment_generation=Mixer.mute_generation(Mixer.AMBIENCE)
         _weather.play()
 
+# The battle scene is rebuilt right after a shot. That one long frame used to
+# play the impact at the same instant as the shot, which buried it, so a real
+# frame never moves the delayed sounds forward by more than MAX_STEP.
 func _process(delta: float) -> void:
+    _tick(delta,minf(delta,HitTiming.MAX_STEP))
+
+# Explicit clock: moves everything by exactly this time.
+func advance(seconds: float) -> void:
+    _tick(seconds,seconds)
+
+func _tick(delta: float, elapsed: float) -> void:
     if not tree_accepts_audio(self):
         stop_all()
         return
@@ -535,9 +545,6 @@ func _process(delta: float) -> void:
     _advance_voice_lifetimes(delta)
     _discard_silenced_pending()
     # Preserve chronological order if one frame crosses multiple events.
-    # The battle scene is rebuilt right after a shot. That one long frame used
-    # to play the impact at the same instant as the shot, which buried it.
-    var elapsed: float=minf(delta,HitTiming.MAX_STEP)
     for event in _pending:
         event["delay"]=float(event["delay"])-elapsed
     var due: Array[Dictionary]=[]
