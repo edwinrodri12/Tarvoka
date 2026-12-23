@@ -96,6 +96,60 @@ static func for_role(role: String, modern: bool = true) -> Dictionary:
     profile["weaknesses"] = review["weaknesses"]
     return profile
 
+# Who this unit beats and who beats it, measured with the real damage rule:
+# the share of its health a full-strength unit loses to one attack on open
+# ground. No opinions and no doctrine text. A pair counts when one side
+# clearly takes more than the other; an attack the target cannot answer at
+# all counts from a smaller blow.
+const EDGE_MIN := 0.15
+const FREE_HIT_MIN := 0.30
+
+static func blow(attacker_role: String, target_role: String) -> float:
+    var attacker: Dictionary = Roles.make_unit("A", 0, Vector2i.ZERO, attacker_role)
+    var target: Dictionary = Roles.make_unit("B", 1, Vector2i.ONE, target_role)
+    if attacker.is_empty() or target.is_empty() or int(attacker.get("attack", 0)) <= 0 or not Domains.can_attack(attacker, target):
+        return 0.0
+    return float(Roles.resolve(attacker, target)["damage"]) / float(maxi(1, int(target["hp"])))
+
+static func matchups(role: String, modern: bool = true) -> Dictionary:
+    var strong: Array = []
+    var weak: Array = []
+    for other in all_roles():
+        if other == role or Economy.producer_for(other, modern).is_empty():
+            continue
+        var dealt: float = blow(role, other)
+        var taken: float = blow(other, role)
+        var row := {"role":str(other), "label":Roles.label(str(other)), "dealt":dealt, "taken":taken,
+            "domain":Domains.domain(Roles.make_unit("X", 0, Vector2i.ZERO, other))}
+        var armed: bool = int(Roles.make_unit("X", 0, Vector2i.ZERO, other).get("attack", 0)) > 0
+        # Unarmed targets are easy for everybody: they say little, so they
+        # only fill the list when there is room.
+        row["score"] = absf(dealt - taken) - (0.0 if armed else 1.0)
+        if dealt - taken >= EDGE_MIN and (taken > 0.0 or dealt >= FREE_HIT_MIN):
+            strong.append(row)
+        elif taken - dealt >= EDGE_MIN and (dealt > 0.0 or taken >= FREE_HIT_MIN):
+            weak.append(row)
+    var best := func(a: Dictionary, b: Dictionary) -> bool:
+        return a["score"] > b["score"] if a["score"] != b["score"] else str(a["role"]) < str(b["role"])
+    strong.sort_custom(best)
+    weak.sort_custom(best)
+    return {"strong":strong, "weak":weak}
+
+# The clearest rows, with room for every domain: a rifleman should read
+# "tank" among the threats and not only five kinds of aircraft.
+static func spread(rows: Array, count: int, per_domain: int = 2) -> Array:
+    var chosen: Array = []
+    var used: Dictionary = {}
+    for row in rows:
+        if int(used.get(row["domain"], 0)) < per_domain and chosen.size() < count:
+            used[row["domain"]] = int(used.get(row["domain"], 0)) + 1
+            chosen.append(row)
+    for row in rows:
+        if chosen.size() < count and row not in chosen:
+            chosen.append(row)
+    chosen.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return rows.find(a) < rows.find(b))
+    return chosen
+
 # Sight radius every unit has unless its profile says otherwise.
 const BASE_VISION := 3
 

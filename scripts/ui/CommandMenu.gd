@@ -41,6 +41,11 @@ const MiniMap = preload("res://scripts/ui/BattleMinimap.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Tactics = preload("res://scripts/core/UnitTacticalProfile.gd")
 const StatBars = preload("res://scripts/ui/UnitStatBars.gd")
+const ShopSheet = preload("res://scripts/ui/UnitShopSheet.gd")
+# Full view of the unit chosen in the simple shop.
+var shop_sheet: VBoxContainer
+var _status_card: PanelContainer
+var _close_button: Button
 
 var board: Control
 var minimap_enabled := false
@@ -154,6 +159,7 @@ func _ready() -> void:
     header.add_child(title)
     var close := Button.new()
     close.text = "REANUDAR"
+    _close_button = close
     close.custom_minimum_size = Vector2(130,48)
     close.pressed.connect(func(): close_requested.emit())
     header.add_child(close)
@@ -167,6 +173,7 @@ func _ready() -> void:
     status_card.add_theme_stylebox_override("panel",Chrome.box_style(Color("#152D3F"),Chrome.EDGE,8,9))
     column.add_child(status_card)
     status_card.add_child(info_label)
+    _status_card = status_card
 
     tabs = TabContainer.new()
     tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -601,6 +608,9 @@ func _production_unit_row(role: String, viewer: int) -> void:
     var record: Dictionary = _production_candidate(role,viewer)
     if record.is_empty() or production_list_body == null:
         return
+    if _simple_shop():
+        _simple_unit_row(role,record,viewer)
+        return
     var available: bool = bool(record.get("available",false))
     var card := PanelContainer.new()
     card.name = "Produce_" + role
@@ -649,17 +659,7 @@ func _production_unit_row(role: String, viewer: int) -> void:
     specs.add_theme_font_size_override("font_size",12)
     specs.add_theme_color_override("font_color",Chrome.MUTED)
     specs.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    if _simple_shop():
-        var bars := StatBars.new()
-        bars.name = "Barras_" + role
-        bars.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-        bars.size_flags_stretch_ratio = 1.4
-        bars.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-        top.add_child(bars)
-        bars.configure(record,_stat_caps)
-        specs.free()
-    else:
-        stack.add_child(specs)
+    stack.add_child(specs)
     if record.get("attack_text") is String:
         # U1: "can attack" and range are explicit before buying; text, not
         # colour alone, carries the meaning.
@@ -676,20 +676,93 @@ func _production_unit_row(role: String, viewer: int) -> void:
         stack.add_child(tactics)
     var commands := HBoxContainer.new()
     commands.add_theme_constant_override("separation",6)
-    if _simple_shop():
-        commands.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-        top.add_child(commands)
-    else:
-        stack.add_child(commands)
-    if not _simple_shop():
-        var sheet := _action(commands,"VER FICHA",_catalog_callback(func(): _select_production_role(role),2,card))
-        sheet.tooltip_text = "Mostrar estadísticas y disponibilidad de esta unidad"
-        var compare := _action(commands,"COMPARAR",_catalog_callback(func(): _compare_production_role(role),2,card))
-        compare.tooltip_text = "Comparar este modelo con la selección A"
+    stack.add_child(commands)
+    var sheet := _action(commands,"VER FICHA",_catalog_callback(func(): _select_production_role(role),2,card))
+    sheet.tooltip_text = "Mostrar estadísticas y disponibilidad de esta unidad"
+    var compare := _action(commands,"COMPARAR",_catalog_callback(func(): _compare_production_role(role),2,card))
+    compare.tooltip_text = "Comparar este modelo con la selección A"
     var buy: Button = _action(commands,"PRODUCIR",_catalog_callback(func(): _request_production(role),2,card),available)
     buy.tooltip_text = str(record.get("reason",""))
     Chrome.emphasize(buy,"primary")
     production_purchase_buttons[role] = buy
+
+# One tap on a model opens its full view beside the list. The row only says
+# what is needed to choose: picture, name, price and what it can shoot at.
+func _simple_unit_row(role: String, record: Dictionary, viewer: int) -> void:
+    var available: bool = bool(record.get("available",false))
+    var card := Button.new()
+    card.name = "Produce_" + role
+    card.custom_minimum_size.y = 74
+    card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    card.tooltip_text = str(record.get("reason",""))
+    production_list_body.add_child(card)
+    production_list_rows[role] = card
+    production_candidates[role] = record.duplicate(true)
+    var line := HBoxContainer.new()
+    line.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT,Control.PRESET_MODE_MINSIZE,7)
+    line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    line.add_theme_constant_override("separation",8)
+    card.add_child(line)
+    var portrait := UnitIcon.new()
+    line.add_child(portrait)
+    portrait.custom_minimum_size = Vector2(60,60)
+    portrait.configure(role,Identity.color_for(board.state,viewer))
+    portrait.modulate.a = 1.0 if available else 0.55
+    var words := VBoxContainer.new()
+    words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    words.alignment = BoxContainer.ALIGNMENT_CENTER
+    words.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    words.add_theme_constant_override("separation",0)
+    line.add_child(words)
+    # Price and targets share the second line, so a long name keeps the
+    # whole width even on a small phone.
+    var second := HBoxContainer.new()
+    second.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    second.add_theme_constant_override("separation",5)
+    for entry in [[str(record["name"]),15,Chrome.TEXT if available else Chrome.MUTED],
+            ["%d CR" % int(record["price"]),15,Chrome.GOLD if available else Color("#E7AD8F")]]:
+        var label := Label.new()
+        label.text = entry[0]
+        label.clip_text = true
+        label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+        label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        label.add_theme_font_size_override("font_size",entry[1])
+        label.add_theme_color_override("font_color",entry[2])
+        if words.get_child_count() == 0:
+            words.add_child(label)
+        else:
+            second.add_child(label)
+    words.add_child(second)
+    for target in Tactics.for_role(role,bool(board.state.get("economy",{}).get("modern",false)))["targets"]:
+        var tile := ShopSheet.DomainTile.new()
+        tile.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+        second.add_child(tile)
+        tile.setup(target["domain"],target["label"],target["allowed"],true)
+    card.pressed.connect(_catalog_callback(func(): _select_production_role(role),2,card))
+
+func _update_shop_sheet() -> void:
+    for role in production_list_rows:
+        var row: Control = production_list_rows[role]
+        if not row is Button:
+            continue
+        var chosen: bool = role == selected_catalog_role
+        for state in ["normal","hover","pressed","focus"]:
+            row.add_theme_stylebox_override(state,Chrome.box_style(
+                Color("#1D4A63") if chosen else Color("#122A3A"),
+                Chrome.GOLD if chosen else (Chrome.EDGE if bool(production_candidates[role].get("available",false)) else Color("#344B59")),7,6))
+    if not is_instance_valid(shop_sheet):
+        return
+    production_purchase_buttons.clear()
+    var viewer: int = 0 if bool(board.ai_enabled) else int(board.state.get("faction",0))
+    var record: Dictionary = _production_candidate(selected_catalog_role,viewer) if not selected_catalog_role.is_empty() else {}
+    shop_sheet.visible = not record.is_empty()
+    if record.is_empty():
+        return
+    shop_sheet.show_unit(record,_stat_caps,Identity.index_for(Identity.key_for(board.state,viewer)),
+        Identity.color_for(board.state,viewer),Identity.color_for(board.state,1-viewer),
+        bool(board.state.get("economy",{}).get("modern",false)))
+    production_purchase_buttons[selected_catalog_role] = shop_sheet.produce_button
 
 func _simple_shop() -> bool:
     return site_mode or simple_catalog
@@ -699,6 +772,8 @@ func _select_production_role(role: String) -> void:
     if comparison_catalog_role == role:
         comparison_catalog_role = ""
     _update_comparison_preview()
+    if _simple_shop():
+        _update_shop_sheet()
 
 func _compare_production_role(role: String) -> void:
     if selected_catalog_role.is_empty():
@@ -730,6 +805,10 @@ func open_for(source: Control, section: String = "", from_site: bool = false) ->
     _discard_production_quote()
     site_mode = from_site and section == "Produccion"
     tabs.tabs_visible = not site_mode
+    _status_card.visible = not site_mode
+    _close_button.text = "VOLVER AL MAPA" if site_mode else "REANUDAR"
+    if not site_mode:
+        _command_header_title.text = "TARVOKA  /  CENTRO DE MANDO"
     board = source
     refresh()
     match section:
@@ -1047,6 +1126,8 @@ func refresh(allow_auto_select:bool=true) -> void:
     site_selector.name = "SelectorDeBasesPropias"
     site_selector.add_theme_constant_override("separation",8)
     production_body.add_child(site_selector)
+    # Opened from a building: only that building is on sale here.
+    site_selector.visible = not site_mode
     var picker_label := Label.new()
     picker_label.text = "BASE"
     picker_label.add_theme_color_override("font_color",Chrome.GOLD)
@@ -1115,6 +1196,7 @@ func refresh(allow_auto_select:bool=true) -> void:
     production_header_crest.mouse_filter = Control.MOUSE_FILTER_IGNORE
     production_header.add_child(production_header_crest)
     var economy: Dictionary = state.get("economy",{})
+    shop_sheet = null
     if economy.is_empty():
         _description(shop_summary,"La economía no está activada en esta batalla.")
         _heading(shop_catalog,"CATÁLOGO NO DISPONIBLE")
@@ -1142,7 +1224,8 @@ func refresh(allow_auto_select:bool=true) -> void:
             production_status_label.add_theme_color_override("font_color",Chrome.TEXT)
             production_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
             shop_summary.add_child(production_status_label)
-            _add_air_catalog_link(shop_summary, economy, site)
+            if not site_mode:
+                _add_air_catalog_link(shop_summary, economy, site)
             production_funds_label = Label.new()
             var used_this_turn: bool = (
                 int(site.get("produced_turn",-1)) == int(economy.get("turn",-2)))
@@ -1160,19 +1243,22 @@ func refresh(allow_auto_select:bool=true) -> void:
                     filtered.append(role)
             if selected_catalog_role not in filtered:
                 selected_catalog_role = str(filtered[0]) if not filtered.is_empty() else ""
+                for role in filtered:
+                    if _simple_shop() and bool(_production_candidate(role,viewer).get("available",false)):
+                        selected_catalog_role = role
+                        break
             if comparison_catalog_role not in filtered or comparison_catalog_role == selected_catalog_role:
                 comparison_catalog_role = ""
             _stat_caps = {}
             for role in filtered:
                 var sample: Dictionary = _production_candidate(str(role),viewer)
-                for key in ["attack","defense","move","range_max"]:
+                for key in ["hp","attack","defense","move","range_max","vision"]:
                     _stat_caps[key] = maxi(int(_stat_caps.get(key,1)),int(sample.get(key,0)))
             if _simple_shop():
                 comparison_catalog_role = ""
-                # The catalog is the whole point here: give it most of the width.
-                (shop_summary.get_parent() as Control).size_flags_stretch_ratio = 0.5
-                (shop_catalog.get_parent() as Control).size_flags_stretch_ratio = 1.5
-                _description(shop_summary,"Elige una unidad y pulsa PRODUCIR. Las barras comparan cada modelo con el mejor que fabrica esta instalación.")
+                # List on the left, the chosen unit in full on the right.
+                (shop_summary.get_parent() as Control).size_flags_stretch_ratio = 0.62
+                (shop_catalog.get_parent() as Control).size_flags_stretch_ratio = 1.38
             else:
                 _shop_comparator(shop_summary)
             var availability: int = 0
@@ -1209,9 +1295,25 @@ func refresh(allow_auto_select:bool=true) -> void:
             filter_picker.item_selected.connect(func(index:int):
                 if _catalog_action_current(filter_revision,2,filter_picker) and not filter_picker.disabled:
                     _filter_production(index))
-            shop_catalog.add_child(production_filter_picker)
-            production_list_body = _catalog_scroll(
-                shop_catalog,"CATÁLOGO · %d MODELOS" % filtered.size())
+            if _simple_shop():
+                shop_sheet = ShopSheet.new()
+                shop_catalog.add_child(shop_sheet)
+                shop_sheet.produce_requested.connect(func(role: String) -> void:
+                    if _catalog_action_current(filter_revision,2,shop_sheet):
+                        _request_production(role))
+                production_title.visible = not site_mode
+                production_status_label.visible = not site_mode
+                production_header.visible = not site_mode
+                if site_mode:
+                    _command_header_title.text = "%s (%d,%d)" % [_installation_label(kind).to_upper(),
+                        board.selected_factory_pos.x+1,board.selected_factory_pos.y+1]
+                production_filter_picker.visible = filtered.size() > 6
+                shop_summary.add_child(production_filter_picker)
+                production_list_body = _catalog_scroll(shop_summary,"CATÁLOGO · %d MODELOS" % filtered.size())
+            else:
+                shop_catalog.add_child(production_filter_picker)
+                production_list_body = _catalog_scroll(
+                    shop_catalog,"CATÁLOGO · %d MODELOS" % filtered.size())
             for role in filtered:
                 _production_unit_row(role,viewer)
             production_empty_filter = Label.new()
@@ -1219,8 +1321,11 @@ func refresh(allow_auto_select:bool=true) -> void:
             production_empty_filter.add_theme_color_override("font_color",Chrome.MUTED)
             production_list_body.add_child(production_empty_filter)
             _filter_production(0)
-            _update_comparison_preview()
-            _description(shop_catalog,"La producción requiere confirmación y verifica la disponibilidad al ejecutarla.")
+            if _simple_shop():
+                _update_shop_sheet()
+            else:
+                _update_comparison_preview()
+                _description(shop_catalog,"La producción requiere confirmación y verifica la disponibilidad al ejecutarla.")
 
     _clear(settings_body)
     settings_buttons.clear()
@@ -1317,6 +1422,9 @@ func _filter_production(index: int) -> void:
             count += 1
     if production_empty_filter != null:
         production_empty_filter.visible = count == 0
+    # A model the filter hides cannot be bought from its open sheet either.
+    if is_instance_valid(shop_sheet) and production_list_rows.has(selected_catalog_role):
+        shop_sheet.visible = production_list_rows[selected_catalog_role].visible
 
 func _may_locate_unit() -> bool:
     if not is_instance_valid(board) or not board.pending_order.is_empty() or board.compare_mode or board.campaign_locked or board._ai_running:
@@ -1557,6 +1665,14 @@ func reflow_for_size(viewport: Vector2) -> void:
         production_filter_picker.custom_minimum_size.y = 44 if command_compact else 48
     if production_list_scroll != null:
         production_list_scroll.custom_minimum_size.y = 175 if command_compact else 310
+    if is_instance_valid(shop_sheet):
+        # The list and the unit share the height left under the header, and
+        # each one scrolls on its own; side by side unless in portrait.
+        var used: float = 142.0 if site_mode else 270.0
+        var tall: float = maxf(250.0,viewport.y-used)
+        shop_sheet.fit(viewport)
+        shop_sheet.custom_minimum_size.y = tall
+        production_list_scroll.custom_minimum_size.y = maxf(150.0,tall-(96.0 if site_mode else 190.0)-(56.0 if production_filter_picker.visible else 0.0)) if not production_columns.vertical else 230.0
     if production_compare_scroll != null:
         production_compare_scroll.custom_minimum_size.y = 205 if command_compact else 330
     if production_header_crest != null:

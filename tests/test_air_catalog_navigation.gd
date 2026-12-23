@@ -34,24 +34,34 @@ func _run() -> void:
         var drones := _find_site(board.state, "drone_center", side)
         assert(airbase.x >= 0 and drones.x >= 0)
         var before: Dictionary = board.state.duplicate(true)
+        # From a building only that building sells (Edwin, 23-dic): there is
+        # no link and no visible picker to jump to another one.
         app._open_site_production(airbase)
         assert(menu.site_mode and menu.visible and menu.tabs.current_tab == 2)
         assert(menu.production_list_rows.has("fighter") and not menu.production_list_rows.has("uav_recon"))
-        if side == 0 and DisplayServer.get_name() != "headless" and OS.has_environment("TARVOKA_AIR_CATALOG_CAPTURE"):
-            await create_timer(0.3).timeout
-            await RenderingServer.frame_post_draw
-            assert(root.get_texture().get_image().save_png(OS.get_environment("TARVOKA_AIR_CATALOG_CAPTURE")) == OK)
-        var to_drones: Button = menu.production_air_link
+        assert(menu.production_air_link == null and not menu.production_site_picker.is_visible_in_tree())
+        menu.production_list_rows["fighter"].pressed.emit()
         var to_fighter: Button = menu.production_purchase_buttons["fighter"]
+        menu.hide()
+        app._open_site_production(drones)
+        assert(menu.site_mode and menu.production_air_link == null and board.selected_factory_pos == drones)
+        assert(menu.production_list_rows.has("uav_recon") and not menu.production_list_rows.has("fighter"))
+        menu.production_list_rows["uav_recon"].pressed.emit()
+        assert(menu.shop_sheet.role == "uav_recon" and menu.shop_sheet.strong_roles.is_empty())
+        for domain in menu.shop_sheet.domain_tiles:
+            assert(not menu.shop_sheet.domain_tiles[domain].allowed)
+        to_fighter.pressed.emit()
+        assert(menu.pending_production_role.is_empty() and board.state == before)
+        menu.hide()
+        # The command center still offers the whole network and its links.
+        board.cancel_selection()
+        board.selected_factory_pos = airbase
+        menu.open_for(board, "Produccion")
+        var to_drones: Button = menu.production_air_link
         assert(to_drones.is_visible_in_tree() and to_drones.custom_minimum_size.y >= 44)
         to_drones.pressed.emit()
-        assert(board.selected_factory_pos == drones and menu.site_mode and board.state == before)
-        assert(menu.production_list_rows.has("uav_recon") and not menu.production_list_rows.has("fighter"))
-        var info: Label = menu.production_list_rows["uav_recon"].find_child("Tactica_uav_recon", true, false)
-        assert("Movilidad · Aire" in info.text and "Sin armas" in info.text)
-        to_fighter.pressed.emit()
+        assert(board.selected_factory_pos == drones and board.state == before)
         to_drones.pressed.emit()
-        assert(board.selected_factory_pos == drones and menu.pending_production_role.is_empty())
         var to_airbase: Button = menu.production_air_link
         board.pending_order = {"kind":"attack", "test":true}
         to_airbase.pressed.emit()
@@ -63,6 +73,7 @@ func _run() -> void:
         menu.production_air_link.pressed.emit()
         assert(board.selected_factory_pos == airbase and board.state == before)
         menu.production_air_link.pressed.emit()
+        menu.production_list_rows["uav_recon"].pressed.emit()
         var price: int = Economy.cost("uav_recon")
         menu.production_purchase_buttons["uav_recon"].pressed.emit()
         assert(menu.production_confirm_dialog.visible and menu.pending_production_role == "uav_recon")

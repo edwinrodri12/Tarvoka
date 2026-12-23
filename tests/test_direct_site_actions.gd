@@ -143,23 +143,28 @@ func _run() -> void:
     assert(board.selected_factory_pos == factory)
     assert(board.state == saved_state) # Opening catalog is not a purchase.
     # Direct purchase from a building (Edwin, 20-dic): no top tabs, no A/B
-    # comparator, graphical bars per model; the general menu keeps its tabs.
+    # comparator; the general menu keeps its tabs. 23-dic: only the building
+    # in use is on sale, one row per model and the chosen one in full.
     var menu = main.command_menu
     assert(menu.site_mode and not menu.tabs.tabs_visible)
     assert(menu.comparison_preview == null and menu.production_selection_label == null)
     assert(not menu.production_list_rows.is_empty())
+    assert(not menu.production_site_picker.is_visible_in_tree() and menu.production_air_link == null)
     for role in menu.production_list_rows:
-        var row: Control = menu.production_list_rows[role]
-        assert(row.find_child("Barras_" + str(role),true,false) != null)
-        for button in row.find_children("*","Button",true,false):
-            assert(button.text not in ["FICHA A","COMPARAR B"])
+        menu.production_list_rows[role].pressed.emit()
+        var sheet: Control = menu.shop_sheet
+        assert(sheet.is_visible_in_tree() and sheet.role == role)
+        assert(menu.production_purchase_buttons.keys() == [role] and menu.production_purchase_buttons[role] == sheet.produce_button)
+        assert(sheet.produce_button.disabled != bool(menu.production_candidates[role]["available"]))
+        for target in preload("res://scripts/core/UnitTacticalProfile.gd").for_role(role,true)["targets"]:
+            assert(sheet.domain_tiles[target["domain"]].allowed == bool(target["allowed"]))
+        assert(board.state == saved_state)
     main.command_menu.hide()
     assert(not menu.site_mode and menu.tabs.tabs_visible)
     menu.open_for(board,"Produccion")
     # The general menu keeps its tabs; Produccion is the same simple catalog.
     assert(not menu.site_mode and menu.tabs.tabs_visible and menu.comparison_preview == null)
-    for role in menu.production_list_rows:
-        assert((menu.production_list_rows[role] as Control).find_child("Barras_" + str(role),true,false) != null)
+    assert(menu.shop_sheet.is_visible_in_tree() and menu.production_site_picker.is_visible_in_tree())
     menu.simple_catalog = false
     menu.open_for(board,"Produccion")
     assert(menu.comparison_preview != null) # comparator kept behind its flag
