@@ -12,4 +12,8 @@ PASS minimap terrain texture reuse: 24 stable snapshots, 6 marker-only reuses, 5
 PASS minimap viewer authority: 16 unconfirmed hotseat sides, 192 cached blank snapshots, 16 exact recoveries
 PASS shared minimap projection: two native controls, 48 local hits, shared marker/weather/fog updates, typed blank recovery and isolated board lifetime
 PASS 8-way facing, three weapon impact families, destroyed enemy, fog-safe minimap and no tactical mutations
-La geometría de Inicio, pausa, producción y editor se comprobó en instancias reales en Mesa con render continuo desactivado. La captura de C01 se obtuvo con render activo. Las áreas seguras son rectángulos reproducidos en Linux.
+La geometría de Inicio, nueva partida, centro de mando, producción y galería de facciones se comprobó en instancias reales en Mesa con render continuo desactivado. La captura de C01 se obtuvo con render activo. Las áreas seguras son rectángulos reproducidos en Linux.
+PASS C50 radio history shows the delivered ending and preserves the archived mission
+PASS C01-C50 profile, 23 families, 9 profiles, selector sample ms 1630
+PASS playable operations: consecutive gates, support input, resume and archives
+PASS C02 playable UI: gated briefing, real taps, confirm/cancel, 4-turn extraction, resume, recovery and isolated saves

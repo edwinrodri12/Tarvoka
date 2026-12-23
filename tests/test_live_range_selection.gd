@@ -132,7 +132,9 @@ func _run() -> void:
         assert(fog or statistics["units"]["visible"] == count)
         print("LIVE_RANGES ", JSON.stringify({"board":str(grid), "units":count, "cold_select_us":_summary(cold),
             "cached_select_us":_summary(warm), "confirm_order_us":move_elapsed, "phases_us":phases, "autosave":with_autosave,
-            "fog":fog, "visible_units":statistics["units"]["visible"], "roles_us":statistics["units"]["role_build_us"]}))
+            "fog":fog, "visible_units":statistics["units"]["visible"],
+            "reused_models":statistics["units"]["reused_models"],
+            "roles_us":statistics["units"]["role_build_us"]}))
         view.close_view(false)
         await process_frame
     app.queue_free()

@@ -1756,11 +1756,13 @@ static func _make_studio_forest(parent: Node3D,cells: Dictionary,
         var tile: Dictionary = cells[cell]
         if str(tile.get("kind",""))!="forest" or not bool(tile.get("details",false)):
             continue
+        var corners := _corners(cells,cell)
+        var center_y := _cell_height(tile)
         for i in range(2):
             var seed: int = cell.x*719+cell.y*397+i*49
             var shift := Vector2(-0.48,0.27) if i==0 else Vector2(0.48,-0.27)
             var at: Vector3 = world_at(cell)+Vector3(shift.x,
-                height_at(cells,cell,shift.x,shift.y),shift.y)
+                SurfaceSampler.height(center_y,corners,shift.x,shift.y,CELL*0.5),shift.y)
             var species: int = 2 if biome==Biomes.COASTAL else (
                 0 if i==0 else (2 if posmod(cell.x+cell.y,3)!=1 else 1))
             var size: float = 0.83+float(posmod(seed,9))*0.027
@@ -1799,10 +1801,12 @@ static func _make_cone_trees(parent: Node3D,cells: Dictionary,
         var tile: Dictionary = cells[cell]
         if str(tile["kind"]) != "forest" or not bool(tile.get("details",false)):
             continue
+        var corners := _corners(cells,cell)
+        var center_y := _cell_height(tile)
         for j in range(1 if biome in [Biomes.CANYON,Biomes.DESERT] else 2):
             var shift: Vector2 = Vector2(-0.38,0.26) if j==0 else Vector2(0.38,-0.28)
-            var at: Vector3 = world_at(cell)+Vector3(shift.x,0,shift.y)
-            at.y = height_at(cells,cell,shift.x,shift.y)+0.41
+            var ground_y := SurfaceSampler.height(center_y,corners,shift.x,shift.y,CELL*0.5)
+            var at: Vector3 = world_at(cell)+Vector3(shift.x,ground_y+0.41,shift.y)
             var angle: float = float(posmod(
                 cell.x*37+cell.y*83+j*19,16))/16.0*TAU
             var scale: float = 0.82+float(posmod(cell.x*7+cell.y*13+j,5))*0.075
@@ -1816,7 +1820,7 @@ static func _make_cone_trees(parent: Node3D,cells: Dictionary,
             elif biome==Biomes.WETLAND:
                 heights*=0.72
             if biome in [Biomes.TROPICAL,Biomes.ARCHIPELAGO,Biomes.WETLAND]:
-                at.y = height_at(cells,cell,shift.x,shift.y)+0.32*heights
+                at.y = ground_y+0.32*heights
             var rotated := Basis(Vector3.UP,angle).scaled(
                 Vector3(crown,heights,crown))
             positions.append(Transform3D(rotated,at))
@@ -1915,6 +1919,9 @@ static func _make_cone_trees(parent: Node3D,cells: Dictionary,
 static func _make_mountain_ridges(parent: Node3D,cells: Dictionary,
         biome: String,high_quality: bool) -> int:
     var visual_tiles: Dictionary = {}
+    # Each public grid vertex may border four tiles in the same ridge mesh.
+    var corner_heights := {}
+    var offsets := [Vector2i.ZERO,Vector2i.RIGHT,Vector2i.ONE,Vector2i.DOWN]
     for cell: Vector2i in cells:
         var public: Dictionary = cells[cell]
         if not bool(public.get("details",false)):
@@ -1922,8 +1929,14 @@ static func _make_mountain_ridges(parent: Node3D,cells: Dictionary,
         var kind: String = str(public.get("kind",""))
         if kind not in ["mountain","plain","forest"]:
             continue
+        var corners := PackedFloat32Array()
+        for offset: Vector2i in offsets:
+            var vertex := cell+offset
+            if not corner_heights.has(vertex):
+                corner_heights[vertex] = _vertex_height(cells,vertex)
+            corners.append(corner_heights[vertex])
         visual_tiles[cell] = {"x":cell.x,"z":cell.y,"center":world_at(cell),
-            "top":_cell_height(public),"corners":_corners(cells,cell),"half":CELL*0.5,
+            "top":_cell_height(public),"corners":corners,"half":CELL*0.5,
             "kind":kind}
     var count: int = StudioMountains.build(parent,visual_tiles,biome,high_quality)
     for cell in visual_tiles:
