@@ -10,7 +10,9 @@ La referencia es el [manual oficial de Advance Wars 2](https://www.nintendo.com/
 
 ## Poblaciones en todos los mapas (23-dic)
 
-Petición de Edwin: edificios repartidos como en Advance Wars, más instalaciones que den recursos y más ciudades cuanto mayor sea el mapa. `ConquestLayout.gd` agrupa ciudades y bases neutrales en poblaciones por todo el campo, reflejadas izquierda-derecha y todas alcanzables por tierra. Funciona en mapas fijos, por semilla y por bioma.
+Petición de Edwin: tus edificios juntos, como una ciudad, con otras ciudades cerca para conquistar; más instalaciones que den recursos y más ciudades cuanto mayor sea el mapa. `ConquestLayout.gd` crea una ciudad propia por bando (capital, bases de producción mirando al frente y viviendas detrás, con una calle donde forma el ejército) y poblaciones neutrales compactas. Todo queda reflejado izquierda-derecha y es alcanzable por tierra. Funciona en mapas fijos, por semilla y por bioma.
+
+La capital lleva `site["capital"] = true` y se dibuja como cuartel general. Es solo aspecto: misma renta y mismas reglas que otra ciudad. La escaramuza estándar en mapas medianos y grandes también agrupa las instalaciones de cada bando (`ConquestLayout.gather`), sin añadir poblaciones neutrales.
 
 | Mapa | Ciudades | Infantes por bando | Créditos por bando |
 |---|---:|---:|---:|
@@ -22,6 +24,25 @@ Petición de Edwin: edificios repartidos como en Advance Wars, más instalacione
 - Renta de 80 por ciudad. Las bases de producción no pagan renta.
 - Los cuatro escenarios fijos de 10 × 8 conservan la apertura equilibrada de abajo y sus partidas guardadas. Las demás usan el perfil `towns_v3`, con un máximo de 96 instalaciones.
 - Se elige en Escaramuza → CONQUISTA. Prueba: `tests/test_conquest_towns.gd`. El equilibrio solo se ha observado en partidas IA contra IA; falta juego humano.
+
+## Varios mandos por bando (23-dic)
+
+Petición de Edwin: más jugadores y más IA. En Escaramuza → «Jugadores»:
+
+| Formato | Bandos | Quién juega | Mapas |
+|---|---|---|---|
+| `1v2` | 1 contra 2 | tú contra dos IA | 24 × 18 y 40 × 30 |
+| `2v2` | 2 contra 2 | tú y una IA aliada contra dos IA | 24 × 18 y 40 × 30 |
+| `coop` | 2 contra 2 | dos personas en el mismo dispositivo contra dos IA | 24 × 18 y 40 × 30 |
+| `1v3` | 1 contra 3 | tú contra tres IA | 40 × 30 |
+
+- El motor sigue teniendo dos bandos. Cada **mando** (`MatchCommands.gd`) tiene su ciudad, ejército, tesorería y nación, y su propio turno. Los aliados comparten visión y no se atacan.
+- El estado vive en `economy["commands"]`; unidades e instalaciones llevan `command`. Una partida normal no lleva ese campo y sigue el camino de siempre.
+- Quien juega solo contra varios empieza con una ciudad mayor, cinco infantes y más créditos (`ALONE`).
+- Un mando cae cuando pierde todas sus unidades: deja de tener turnos y sus edificios quedan neutrales. Un bando pierde al quedarse sin unidades o cuando han caído todos sus jugadores humanos, aunque su aliado IA siga en pie.
+- **No incluido:** todos contra todos con tres o más bandos independientes, ni partidas de varios mandos por red. Solo en Conquista.
+- Pruebas: `test_match_commands` (91 mapas y partidas completas de IA) y `test_match_formats` (turnos encadenados, naciones y pantalla de configuración). Además, 1.800 despliegues con semillas al azar en todos los biomas, sin ningún fallo.
+- Equilibrio observado solo en IA contra IA, 16 rondas. Edificios al final: 1v2 mediano, 20 contra 10 + 12; 2v2, 11 y 11 contra 10 y 12; 1v3, 24 contra 19 + 12 + 16. Ninguna partida terminó en 16 rondas. Falta juego humano.
 
 ## Evidencia y decisión (Godot 4.3)
 
