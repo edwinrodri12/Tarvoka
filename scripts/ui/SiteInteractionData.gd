@@ -102,12 +102,12 @@ static func describe(state: Dictionary, cell: Vector2i, viewer: int = 0) -> Dict
         "title":str(names.get(site_kind,"Instalación")),
         "owner":owner, "owner_known":bool(marker.get("owner_known",false)),
         "friendly":owner == viewer,
-        "owner_name":Identity.name_for(state,owner) if owner in [0,1] else "",
-        "owner_emblem":Identity.index_for(Identity.key_for(state,owner)) if owner in [0,1] else -1,
+        "owner_name":Identity.name_for(state,int(marker.get("seat",owner))) if owner in [0,1] else "",
+        "owner_emblem":Identity.index_for(Identity.key_for(state,int(marker.get("seat",owner)))) if owner in [0,1] else -1,
         "detail":detail,"income":int(marker.get("income",0)),
         "status":str(marker.get("status","unknown")) if active else ("city" if site_kind == "city" else "wait"),
         "capture_pending":active and bool(marker.get("capture_pending",false)),
-        "production":active and site_kind != "city" and owner == viewer,
+        "production":active and site_kind != "city" and owner == viewer and not marker.get("allied",false),
         "capturers":cap_units,"capturer_count":total
     }
     if response["capture_pending"]:

@@ -11,6 +11,7 @@ signal resupply_requested
 signal site_production_requested(site_pos: Vector2i)
 
 const Terrain = preload("res://scripts/ui/BattleTerrain3D.gd")
+const Commands = preload("res://scripts/core/MatchCommands.gd")
 const PerfOverlay = preload("res://scripts/ui/BattlePerfOverlay.gd")
 const EngineerIndexController = preload("res://scripts/ui/InfantryEngineerBattleIndexController.gd")
 const CorvetteReceipts = preload("res://scripts/ui/M03BattleReceiptsV1.gd")
@@ -1822,7 +1823,7 @@ func _focus_for_selected(state: Dictionary, selected_id: String) -> Vector2i:
             if unit is Dictionary and str(unit.get("id","")) == friendly_id:
                 return unit["pos"]
     for unit in state.get("units",[]):
-        if unit is Dictionary and int(unit.get("faction",-1)) == _viewing_side and int(unit.get("hp",0)) > 0:
+        if unit is Dictionary and int(unit.get("faction",-1)) == _viewing_side and int(unit.get("hp",0)) > 0 and Commands.same(state.get("economy"),unit,Commands.in_hand(state.get("economy"),_viewing_side)):
             return unit["pos"]
     return Vector2i(_dims.x/2,_dims.y/2)
 

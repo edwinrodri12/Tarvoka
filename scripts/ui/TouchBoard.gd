@@ -8,6 +8,7 @@ signal tactical_phase_completed(completed_side: int)
 const Flash = preload("res://scripts/ui/CommanderFlash.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
 const Conquest = preload("res://scripts/core/ConquestOpening.gd")
+const Commands = preload("res://scripts/core/MatchCommands.gd")
 const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const BasicAI = preload("res://scripts/core/BasicAI.gd")
 const BattleCodec = preload("res://scripts/core/SaveCodec.gd")
@@ -142,13 +143,17 @@ func _ready() -> void:
     new_game()
 
 func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = false, relay_mode: bool = false, specialized: bool = false, economy_mode: bool = false, modern: bool = false, first_faction: int = 0, map_seed: int = 0, map_dimensions: Vector2i = Vector2i(10,8), chosen_factions: Dictionary = {}, weather: String = "clear", dynamic_weather: bool = false,
-        visual_biome: String = Winter.TEMPERATE, conquest: bool = false, evolution: bool = false, basic_intel: bool = false, signal_target: int = Session.Relays.DEFAULT_TARGET) -> void:
+        visual_biome: String = Winter.TEMPERATE, conquest: bool = false, evolution: bool = false, basic_intel: bool = false, signal_target: int = Session.Relays.DEFAULT_TARGET, format: String = "") -> void:
     var conquest_start: Dictionary = {}
+    # Several commands per side: only in Conquest, without relays.
+    if not format.is_empty() and (not conquest or relay_mode):
+        return
     if conquest:
         if not Conquest.available(scenario_id,map_dimensions) or (Scenarios.uses_seed(scenario_id) and not Scenarios.valid_seed(map_seed)):
             return
-        conquest_start = Conquest.deploy(scenario_id,Scenarios.selected_terrain(scenario_id,map_dimensions,map_seed,
-            visual_biome if Winter.valid(visual_biome) else Winter.TEMPERATE))
+        var field: Array = Scenarios.selected_terrain(scenario_id,map_dimensions,map_seed,
+            visual_biome if Winter.valid(visual_biome) else Winter.TEMPERATE)
+        conquest_start = Conquest.deploy(scenario_id,field) if format.is_empty() else Conquest.deploy_format(format,field,not ai_enabled)
         if conquest_start["economy"].is_empty():
             return
     _reset_ai_presentation()
@@ -201,12 +206,8 @@ func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = fa
         state.erase("explored")
         Visibility.update_exploration_owned(state)
     if conquest:
-        state["economy"] = conquest_start["economy"]
-        # Recompute initial sight using the conquest districts, never legacy bases.
-        if fog_mode:
-            state.erase("contacts")
-            state.erase("explored")
-            Visibility.update_exploration_owned(state)
+        # Initial sight comes from the conquest districts, never legacy bases.
+        Session.adopt_economy(state,conquest_start["economy"])
     if basic_intel:
         state.enemy_intel="basic"
     # Persistent decorative setting: separate from snow weather penalties.
@@ -238,7 +239,7 @@ func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = fa
     # When the user selects Red to open a single-player battle, complete
     # precisely one real AI turn BEFORE saving the starting human state.
     # Local two-player games leave Red's opening completely manual.
-    if ai_enabled and int(state.get("faction",-1)) == 1 and int(state.get("winner",-1)) == -1:
+    if _computer_on_duty() and int(state.get("winner",-1)) == -1:
         _play_ai_turn()
     _write_autosave(false)
     queue_redraw()
@@ -596,7 +597,7 @@ func _draw() -> void:
     if state.has("economy"):
         for marker in site_overlay_snapshots():
             var city_cell: Vector2i = marker["pos"]
-            var city_tint: Color = SiteOverlayPainter.owner_tint(int(marker["owner"]),state)
+            var city_tint: Color = SiteOverlayPainter.owner_tint(int(marker.get("seat",marker["owner"])),state)
             var top_left := origin + Vector2(city_cell) * tile
             var center := top_left + Vector2.ONE * (tile * 0.5)
             var is_town: bool = str(marker["kind"]) == "city"
@@ -678,7 +679,7 @@ func _draw() -> void:
         if airborne:
             center += Vector2(tile * 0.24, -tile * 0.22)
         var is_player := int(unit["faction"]) == 0
-        var color: Color = Identity.color_for(state,0 if is_player else 1)
+        var color: Color = Identity.color_for(state,Identity.seat_of(state,unit,0 if is_player else 1))
         var face: Color = color.darkened(0.45) if unit.get("acted", false) else (color.darkened(0.18) if unit.get("moved", false) else color)
         # Circle vs square still indicates faction. Smaller airborne symbols
         # have an independent light ring and wing cross, not a borrowed asset.
@@ -847,7 +848,8 @@ func _process(delta: float) -> void:
         if _ai_delay <= 0.0:
             if not _advance_ai_action():
                 _complete_ai_turn()
-                _finish_presented_ai_turn()
+                if not _ai_running:
+                    _finish_presented_ai_turn()
             else:
                 # Hidden orders receive no artificial presentation pause.
                 # Keep one bounded action per frame to avoid long CPU stalls.
@@ -1281,7 +1283,7 @@ func confirm_pending_order() -> bool:
 # Options are derived only for an active, still-legal pending attack.
 # A stale target never silently becomes a different enemy.
 func attack_target_choices()->Dictionary:
-    if campaign_locked or _ai_running or compare_mode or not require_order_confirmation or (ai_enabled and int(state.get("faction",-1))!=0):
+    if campaign_locked or _ai_running or compare_mode or not require_order_confirmation or not _may_command():
         return {}
     if pending_order.get("kind")!="attack" or pending_order.get("unit_id")!=selected_id or not pending_order.get("cell") is Vector2i:
         return {}
@@ -1340,7 +1342,7 @@ static func _is_camp_order(order:Dictionary) -> bool:
     return str(order.get("kind","")) in ["deploy_camp","attack_camp"]
 
 func contextual_camp_intent() -> Dictionary:
-    if campaign_locked or _ai_running or compare_mode or not require_order_confirmation or _is_camp_order(pending_order) or (ai_enabled and int(state.get("faction",-1))!=0):
+    if campaign_locked or _ai_running or compare_mode or not require_order_confirmation or _is_camp_order(pending_order) or not _may_command():
         return {}
     if not Rules.inside(inspected_cell,state.get("terrain",[])):
         return {}
@@ -1354,7 +1356,7 @@ func prepare_contextual_camp() -> bool:
 # A camp order can only be prepared through an explicit command. Unlike
 # normal touch movement/attack, a repeated preview never executes it.
 func prepare_camp_order(cell:Vector2i) -> bool:
-    if campaign_locked or _ai_running or not require_order_confirmation or (ai_enabled and int(state.get("faction",-1))!=0):
+    if campaign_locked or _ai_running or not require_order_confirmation or not _may_command():
         return false
     var intent: Dictionary=TacticalHints.camp_intent(state,selected_id,cell)
     if intent.is_empty():
@@ -1383,7 +1385,7 @@ func _commit_order(order: Dictionary) -> bool:
     if unit_id.is_empty() or unit_id != selected_id or not (cell is Vector2i):
         message = "Orden cancelada."
         return false
-    if int(state.get("winner", -1)) != -1 or (ai_enabled and int(state.get("faction", -1)) != 0):
+    if int(state.get("winner", -1)) != -1 or not _may_command():
         message = "Orden cancelada."
         return false
     var result: Dictionary = {}
@@ -1465,7 +1467,7 @@ func _commit_order(order: Dictionary) -> bool:
 
 # A manual supply action spends credits and the selected unit's action.
 func can_resupply_selected() -> bool:
-    return not campaign_locked and not _ai_running and Opening.can_order(state) and pending_order.is_empty() and not selected_id.is_empty() and (not ai_enabled or int(state.get("faction", -1)) == 0) and Logistics.can_resupply(state, selected_id)
+    return not campaign_locked and not _ai_running and Opening.can_order(state) and pending_order.is_empty() and not selected_id.is_empty() and _may_command() and Logistics.can_resupply(state, selected_id)
 
 func resupply_selected() -> bool:
     if not can_resupply_selected():
@@ -1497,7 +1499,7 @@ func resupply_selected() -> bool:
 # Purchases come from a selected, currently owned and unoccupied workshop.
 # The definitive decision is validated again by BattleSession.purchase.
 func can_develop()->bool:
-    return not campaign_locked and not _ai_running and not compare_mode and pending_order.is_empty() and state.get("winner",-1)==-1 and (not ai_enabled or state.faction==0) and Opening.can_order(state) and Session.Progression.enabled(state.get("economy",{}))
+    return not campaign_locked and not _ai_running and not compare_mode and pending_order.is_empty() and state.get("winner",-1)==-1 and _may_command() and Opening.can_order(state) and Session.Progression.enabled(state.get("economy",{}))
 
 func develop(order:Dictionary)->bool:
     if not can_develop():
@@ -1531,7 +1533,7 @@ func _present_power(before:Dictionary,summary:String,enemy:bool)->void:
 func can_purchase_selected(role: String) -> bool:
     if campaign_locked or _ai_running or selected_factory_pos == Vector2i(-1,-1) or not pending_order.is_empty() or not Opening.can_order(state):
         return false
-    if ai_enabled and int(state.get("faction",-1)) != 0:
+    if not _may_command():
         return false
     return Economy.can_purchase(state, selected_factory_pos, role)
 
@@ -1719,7 +1721,7 @@ func _tap(point: Vector2) -> void:
 func tap_tactical_cell(cell: Vector2i) -> void:
     if campaign_locked or _ai_running:
         return
-    if ai_enabled and int(state.get("faction", -1)) != 0:
+    if not _may_command():
         return
     if int(state.get("winner",-1)) != -1:
         return
@@ -1865,7 +1867,7 @@ func finish_turn() -> void:
     if campaign_locked or _ai_running:
         return
     # Human cannot manually skip the computer faction.
-    if ai_enabled and int(state.get("faction", -1)) != 0:
+    if not _may_command():
         return
     # This is the shared UI authority, not just a button handler. Never
     # consume a turn or discard another caller's unconfirmed preview.
@@ -1924,7 +1926,7 @@ func finish_turn() -> void:
         _play_public_action_sfx("capture")
     if int(state.get("winner", -1)) != -1:
         message = "Victoria de faccion %d." % (int(state["winner"]) + 1)
-    if ai_enabled and int(state["faction"]) == 1:
+    if _computer_on_duty():
         _ai_report_credits = previous.has("economy")
         _ai_start_credits = int(previous["economy"]["credits"][0]) if _ai_report_credits else 0
         if ai_detailed and _begin_ai_turn():
@@ -1938,13 +1940,19 @@ func finish_turn() -> void:
     _write_autosave()
     queue_redraw()
 
+# The one on duty is the computer, or a person holding this device. With
+# several commands an ally played by the computer also locks the controls.
+func _computer_on_duty() -> bool:
+    return ai_enabled and Commands.computer_turn(state)
+
+func _may_command() -> bool:
+    return Commands.at_the_controls(state,ai_enabled)
+
 func set_ai_detailed(enabled: bool) -> void:
     ai_detailed = enabled
     # Switching to fast while a phase is playing finishes that same phase.
     if not enabled and _ai_running:
-        while _advance_ai_action():
-            pass
-        _complete_ai_turn()
+        _run_ai_turns()
         _finish_presented_ai_turn()
 
 func _reset_ai_presentation() -> void:
@@ -1956,15 +1964,17 @@ func _reset_ai_presentation() -> void:
     _ai_report_credits = false
     _ai_start_credits = 0
 
-func _begin_ai_turn() -> bool:
-    if _ai_running or campaign_locked or not ai_enabled or int(state.get("faction", -1)) != 1 or int(state.get("winner", -1)) != -1:
+# "again": another computer command follows in the same wait of the player.
+func _begin_ai_turn(again: bool = false) -> bool:
+    if _ai_running or campaign_locked or not _computer_on_duty() or int(state.get("winner", -1)) != -1:
         return false
     _ai_actions_left = (state.get("units", []) as Array).size() * 2
     if state.has("economy"):
         _ai_actions_left += state["economy"]["sites"].size()
     if Session.Progression.enabled(state.get("economy",{})):
         _ai_actions_left += 4 # Investment, power and up to two renewed attacks.
-    _ai_counts = {"move":0,"attack":0,"produce":0,"resupply":0,"deploy_camp":0,"attack_camp":0}
+    if not again:
+        _ai_counts = {"move":0,"attack":0,"produce":0,"resupply":0,"deploy_camp":0,"attack_camp":0}
     _ai_delay = 0.0
     _ai_last_action_observable = false
     _ai_running = true
@@ -2002,7 +2012,7 @@ static func _ai_action_observable(before: Dictionary, result: Dictionary) -> boo
 
 # One authoritative action per call; both presentation modes use this path.
 func _advance_ai_action() -> bool:
-    if not _ai_running or _ai_actions_left <= 0 or campaign_locked or int(state.get("winner", -1)) != -1 or int(state.get("faction",-1)) != 1:
+    if not _ai_running or _ai_actions_left <= 0 or campaign_locked or int(state.get("winner", -1)) != -1 or not Commands.computer_turn(state):
         return false
     _ai_actions_left -= 1
     var prior_state: Dictionary = state
@@ -2060,7 +2070,9 @@ func _complete_ai_turn() -> void:
     var next: Dictionary = Session.end_turn(state)
     if next.get("valid", false):
         state = next["state"]
-        tactical_phase_completed.emit(1)
+        tactical_phase_completed.emit(int(before_score["faction"]))
+        if _begin_ai_turn(true):
+            return
         if state.has("control"):
             last_enemy_turn_report += " " + _relay_turn_report(before_score, state, 1)
         message = "Victoria de faccion %d." % (int(state["winner"]) + 1) if int(state.get("winner", -1)) != -1 else "Tu turno: faccion 1."
@@ -2068,6 +2080,9 @@ func _complete_ai_turn() -> void:
 func _append_ai_economy_report() -> void:
     if _ai_report_credits and state.has("economy") and int(state.get("faction",-1)) == 0 and int(state.get("winner",-1)) == -1:
         var received: int = int(state["economy"]["credits"][0]) - _ai_start_credits
+        if Commands.present(state["economy"]):
+            # The person on duty may not be the one who ended the last turn.
+            received = Economy.income_for(state["economy"],0)
         if received > 0:
             last_economy_report += " +%d creditos al iniciar tu turno." % received
     _ai_report_credits = false
@@ -2078,11 +2093,14 @@ func _finish_presented_ai_turn() -> void:
     queue_redraw()
 
 func _play_ai_turn() -> void:
-    if not _begin_ai_turn():
-        return
-    while _advance_ai_action():
-        pass
-    _complete_ai_turn()
+    if _begin_ai_turn():
+        _run_ai_turns()
+
+func _run_ai_turns() -> void:
+    while _ai_running:
+        while _advance_ai_action():
+            pass
+        _complete_ai_turn()
 
 # Derive reports from actual post-turn state, never inferred intentions.
 # Scores are public mission information; no hidden positions are exposed.
@@ -2172,7 +2190,7 @@ func _adopt_battle(restored: Dictionary, recovered: bool, from_editor: bool) -> 
     elif recovered:
         message = "Se recupero una copia anterior de la partida."
     # A saved computer turn must resume immediately; human input is locked during it.
-    if ai_enabled and int(state.get("faction", -1)) == 1 and int(state.get("winner", -1)) == -1:
+    if _computer_on_duty() and int(state.get("winner", -1)) == -1:
         _play_ai_turn()
     _write_autosave(not from_editor)
     queue_redraw()
@@ -2226,7 +2244,7 @@ func resume_autosave() -> bool:
     last_enemy_turn_report = ""
     last_economy_report = ""
     message = "Se recupero una copia anterior de la partida." if bool(report["recovered"]) else "Partida recuperada automaticamente."
-    if ai_enabled and int(state.get("faction", -1)) == 1 and int(state.get("winner", -1)) == -1:
+    if _computer_on_duty() and int(state.get("winner", -1)) == -1:
         _play_ai_turn()
         _write_autosave()
     queue_redraw()

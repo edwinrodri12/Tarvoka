@@ -639,6 +639,8 @@ func refresh_from_board() -> void:
     match str(reading.get("state","")):
         "enemy":
             idle_label.text = "Turno rival · espera"
+        "ally":
+            idle_label.text = "Turno aliado · espera"
         "finished":
             idle_label.text = "Batalla finalizada"
         "opening_finished":
@@ -658,7 +660,10 @@ func refresh_from_board() -> void:
     if has_unit:
         var role: String = str(selected.get("role","line"))
         unit_name.text = Roles.label(role)
-        var tint: Color = Identity.color_for(state,viewer)
+        var seat: int = Identity.seat_of(state,selected,viewer)
+        if not Identity.Commands.same(state.get("economy"),selected,Identity.Commands.in_hand(state.get("economy"),viewer)):
+            unit_name.text += " · ALIADO"
+        var tint: Color = Identity.color_for(state,seat)
         if unit_icon.get("role") != role or unit_icon.get("faction_tint") != tint:
             unit_icon.call("configure",role,tint)
         var max_hp: int = maxi(int(selected["hp"]),int(Roles.PROFILES.get(role,Arsenal.profile(role)).get("hp",0)))
@@ -755,7 +760,7 @@ func refresh_from_board() -> void:
         _advisory_order_snapshot=board.pending_order.duplicate(true)
     end_turn_button.disabled = (
         winner != -1 or control_locked or not order.is_empty() or
-        (bool(board.ai_enabled) and side != 0))
+        not Identity.Commands.at_the_controls(state,bool(board.ai_enabled)))
     if winner != -1:
         end_turn_button.tooltip_text = "La batalla ha finalizado"
     elif campaign_locked:
@@ -764,7 +769,7 @@ func refresh_from_board() -> void:
         end_turn_button.tooltip_text = "Espera a que termine el turno rival"
     elif not order.is_empty():
         end_turn_button.tooltip_text = "Confirma o cancela la orden pendiente"
-    elif bool(board.ai_enabled) and side != 0:
+    elif not Identity.Commands.at_the_controls(state,bool(board.ai_enabled)):
         end_turn_button.tooltip_text = "Espera a que termine el turno rival"
     else:
         end_turn_button.tooltip_text = "Finalizar tu turno"

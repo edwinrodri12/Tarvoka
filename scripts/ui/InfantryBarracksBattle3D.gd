@@ -36,7 +36,7 @@ static func damage_for_site(site: Dictionary) -> int:
 
 static func color_index_for_owner(state: Dictionary,
         public_owner: int) -> int:
-    if public_owner not in [0,1]:
+    if public_owner not in Identity.SEATS:
         return NEUTRAL_FACTION_ART
     var key: String=Identity.key_for(state,public_owner)
     var index: int=Identity.index_for(key)

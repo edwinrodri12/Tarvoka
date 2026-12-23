@@ -1279,6 +1279,8 @@ func refresh(allow_auto_select:bool=true) -> void:
                 status_text="PASO DE CAMPAÑA PENDIENTE"
             elif board._ai_running or int(state.get("faction",-1))!=viewer:
                 status_text="TURNO RIVAL"
+            elif not Identity.Commands.same(state.get("economy"),Economy.site_at(state["economy"],board.selected_factory_pos),Identity.Commands.in_hand(state["economy"],viewer)):
+                status_text="BASE DE TU ALIADO"
             elif not board.pending_order.is_empty():
                 status_text="ORDEN PENDIENTE"
             elif used_this_turn:
@@ -1438,7 +1440,7 @@ func _may_locate_unit() -> bool:
         return false
     var winner: Variant = board.state.get("winner")
     var side: Variant = board.state.get("faction")
-    return winner is int and winner == -1 and side is int and side in [0,1] and (not board.ai_enabled or side == 0)
+    return winner is int and winner == -1 and side is int and side in [0,1] and Identity.Commands.at_the_controls(board.state,board.ai_enabled)
 
 # Respect the board's UI/authority gates as well as the catalog's pure
 # economy quote. Keep all statistics visible for read-only comparison.

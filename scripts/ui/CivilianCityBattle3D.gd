@@ -33,7 +33,7 @@ static func damage_for_site(site: Dictionary) -> int:
 static func faction_for_public_owner(state: Dictionary,public_owner: int) -> int:
     # Never consult the raw owner here. Fog can show an explored city whose
     # current ownership is unknown; the neutral palette MUST be used.
-    if public_owner not in [0,1]:
+    if public_owner not in Identity.SEATS:
         return -1
     var faction: int=Identity.index_for(Identity.key_for(state,public_owner))
     return faction if faction>=0 else -1

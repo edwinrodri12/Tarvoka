@@ -14,6 +14,8 @@ const TILES := {
     "water":Color("#215B82")
 }
 var preview_map: Array = []
+# Real buildings of a Conquest battle: [cell, colour] each.
+var buildings: Array = []
 var scenario_name := ""
 var grid_size := Vector2i.ZERO
 var selected_seed := 0
@@ -38,6 +40,12 @@ func configure(scenario_id: int, size_id: int, seed: int,
     preview_map = Scenarios.selected_terrain(scenario_id,grid_size,selected_seed,visual_biome)
     queue_redraw()
 
+# Must follow configure(): the buildings stand on that terrain.
+func show_buildings(list: Array) -> void:
+    if list != buildings:
+        buildings = list
+        queue_redraw()
+
 func _draw() -> void:
     draw_rect(Rect2(Vector2.ZERO,size),Color("#0D2131"),true)
     draw_rect(Rect2(Vector2.ONE*0.5,size-Vector2.ONE),Chrome.EDGE, false,2)
@@ -59,6 +67,13 @@ func _draw() -> void:
             draw_rect(rect,tile,true)
             if tile_w > 8.0 and tile_h > 8.0:
                 draw_rect(rect,Color(0.04,0.10,0.15,0.13),false,0.7)
+    for building in buildings:
+        var middle := inset+(Vector2(building[0])+Vector2.ONE*0.5)*Vector2(tile_w,tile_h)
+        var side := Vector2(maxf(tile_w*0.78,4.0),maxf(tile_h*0.78,4.0))
+        draw_rect(Rect2(middle-side*0.5,side),Color("#0A1822"),true)
+        draw_rect(Rect2(middle-side*0.5+Vector2.ONE,side-Vector2.ONE*2.0),building[1],true)
+    if not buildings.is_empty():
+        return
     var left_x: float = inset.x+tile_w*0.6
     var right_x: float = size.x-inset.x-tile_w*0.6
     var cy: float = size.y*0.5

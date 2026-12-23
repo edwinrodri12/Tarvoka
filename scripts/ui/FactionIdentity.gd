@@ -2,11 +2,70 @@ extends RefCounted
 class_name TarvokaFactionIdentity
 
 const Style = preload("res://scripts/ui/VisualStyle.gd")
+const Commands = preload("res://scripts/core/MatchCommands.gd")
 
 # Two engine sides. Only the optional Evolution rules use identity for orders.
 const STATE_FIELD := "visual_factions"
 const BLUE := "0"
 const RED := "1"
+# A "seat" is one of the two sides or, when several commands share them,
+# SEAT + the command: each one fights under its own nation.
+const SEAT := 2
+const SEATS := [0,1,2,3,4,5]
+static var _rosters: Dictionary = {}
+
+# Nation of every command. The first of each side uses the two chosen before
+# the battle; the rest take the free ones whose colours stand out the most.
+static func roster(values: Dictionary, sides: Array) -> Array:
+    var key: Array = [values.get(BLUE),values.get(RED),sides]
+    if _rosters.has(key):
+        return _rosters[key]
+    var chosen: Array = []
+    chosen.resize(sides.size())
+    var used: Array = []
+    for side in [0,1]:
+        chosen[sides.find(side)] = values[str(side)]
+        used.append(index_for(values[str(side)]))
+    for command in range(sides.size()):
+        if chosen[command] != null:
+            continue
+        var best := -1
+        var best_gap := -1.0
+        for i in range(Style.FACTIONS.size()):
+            if i in used:
+                continue
+            var gap := INF
+            var tint: Color = Style.faction_color(i)
+            for other in used:
+                var rival: Color = Style.faction_color(other)
+                gap = minf(gap,Vector3(tint.r-rival.r,tint.g-rival.g,tint.b-rival.b).length())
+            if gap > best_gap:
+                best = i
+                best_gap = gap
+        used.append(best)
+        chosen[command] = str(Style.FACTIONS[best]["key"])
+    _rosters[key] = chosen
+    return chosen
+
+# Seat of a unit or building whose side the viewer is allowed to know.
+static func seat_of(state: Dictionary, thing: Dictionary, side: int) -> int:
+    if side in [0,1] and Commands.present(state.get("economy")) and Commands.of(thing) >= 0:
+        return SEAT+Commands.of(thing)
+    return side
+
+# Things that belong to a whole side, such as field camps.
+static func banner_seat(state: Dictionary, side: int) -> int:
+    if side in [0,1] and Commands.present(state.get("economy")):
+        return SEAT+int(state["economy"][Commands.FIELD]["sides"].find(side))
+    return side
+
+static func _key(state: Dictionary, seat: int) -> String:
+    var economy: Variant = state.get("economy")
+    if Commands.present(economy):
+        # A side answers with the command whose treasury it shows.
+        var command: int = seat-SEAT if seat >= SEAT else Commands.in_hand(economy,seat)
+        return str(roster(from_state(state),economy[Commands.FIELD]["sides"])[command]) if command < Commands.count(economy) else ""
+    return str(from_state(state)[str(seat)]) if seat < SEAT else ""
 
 static func defaults() -> Dictionary:
     return {BLUE:"alianza_norte", RED:"pacto_escarlata"}
@@ -33,19 +92,15 @@ static func from_state(state: Dictionary) -> Dictionary:
     return resolved(state.get(STATE_FIELD, {}))
 
 static func name_for(state: Dictionary, side: int) -> String:
-    if side not in [0,1]:
+    if side not in SEATS:
         return ""
-    var values: Dictionary = from_state(state)
-    var info: Dictionary = Style.faction_info(index_for(str(values[str(side)])))
+    var info: Dictionary = Style.faction_info(index_for(_key(state,side)))
     return str(info.get("name",""))
 
 static func color_for(state: Dictionary, side: int) -> Color:
-    if side not in [0,1]:
+    if side not in SEATS:
         return Color.WHITE
-    var values: Dictionary = from_state(state)
-    return Style.faction_color(index_for(str(values[str(side)])))
+    return Style.faction_color(index_for(_key(state,side)))
 
 static func key_for(state: Dictionary, side: int) -> String:
-    if side not in [0,1]:
-        return ""
-    return str(from_state(state)[str(side)])
+    return _key(state,side) if side in SEATS else ""

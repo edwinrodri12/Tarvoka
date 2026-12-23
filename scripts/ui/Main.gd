@@ -130,6 +130,7 @@ var _gallery_from_home := false
 var skirmish_setup: Control
 var faction_selector: Control
 var _pending_evolution := false
+var _pending_format := ""
 var _pending_signal_target := SkirmishSetup.Relays.DEFAULT_TARGET
 var _pending_visual_factions: Dictionary = {}
 var compact_combat_preview: Control
@@ -2217,7 +2218,7 @@ func _process(_delta: float) -> void:
                     unit_detail_panel == null or not unit_detail_panel.visible):
                 var can_open_catalog: bool = bool(site_info.get("production",false)) and (
                     int(board.state.get("winner",-1)) == -1) and (
-                    not board.ai_enabled or int(board.state.get("faction",-1)) == 0)
+                    Identity.Commands.at_the_controls(board.state,board.ai_enabled))
                 building_info_panel.bind_site(site_info,can_open_catalog)
             else:
                 building_info_panel.hide()
@@ -2270,7 +2271,7 @@ func _process(_delta: float) -> void:
     compact_confirm.disabled = int(board.state.get("winner",-1)) == -1 and not pending_available
     compact_confirm.text = "Resultados" if int(board.state.get("winner",-1)) != -1 else ("No disponible" if not board.pending_order.is_empty() and not pending_available else ("Atacar" if str(board.pending_order.get("kind","")) == "attack" else "Confirmar"))
     compact_cancel.disabled = board.pending_order.is_empty() and board.selected_id.is_empty() and board.inspected_enemy_id.is_empty() and board.selected_factory_pos == Vector2i(-1,-1)
-    compact_end_turn.disabled = command_locked or int(board.state.get("winner",-1)) != -1 or not board.pending_order.is_empty() or (board.ai_enabled and int(board.state.get("faction",0)) != 0)
+    compact_end_turn.disabled = command_locked or int(board.state.get("winner",-1)) != -1 or not board.pending_order.is_empty() or not Identity.Commands.at_the_controls(board.state,board.ai_enabled)
     _refresh_legacy_purchase(summary_key)
     _update_text(economy_event,board.last_economy_report)
     economy_event.visible = board.state.has("economy") and not board.last_economy_report.is_empty()
@@ -2709,6 +2710,8 @@ func _new_game() -> void:
         new_game_dialog.dialog_text += ("\n%s contra %s · "+rules) % [
             Identity.name_for({Identity.STATE_FIELD:match_identity},0),
             Identity.name_for({Identity.STATE_FIELD:match_identity},1)]
+        if conquest and Conquest.Commands.FORMATS.has(_pending_format):
+            new_game_dialog.dialog_text += "\n"+SkirmishSetup.FORMAT_NAMES[SkirmishSetup.FORMATS.find(_pending_format)]
     new_game_dialog.dialog_text += "\nSe reemplazará el autoguardado. La partida manual se conserva."
     # Avoid opening a native modal in the headless test runner.
     if DisplayServer.get_name() != "headless":
@@ -2778,8 +2781,10 @@ func _confirm_new_game() -> void:
         weather_cycle_picker.get_selected_id() == 1,
         Winter.from_index(biome_picker.get_selected_id()),conquest,
         _pending_evolution and Identity.is_valid(_pending_visual_factions),
-        _pending_enemy_intel_basic and Identity.is_valid(_pending_visual_factions), _selected_signal_target())
+        _pending_enemy_intel_basic and Identity.is_valid(_pending_visual_factions), _selected_signal_target(),
+        _pending_format if conquest and Identity.is_valid(_pending_visual_factions) else "")
     _pending_evolution=false
+    _pending_format=""
     _pending_enemy_intel_basic=false
     _results_seen_signature = -1
     _pending_visual_factions.clear()
@@ -3247,6 +3252,7 @@ func _prepare_skirmish() -> void:
         "enemy_intel":int(board.state.get("enemy_intel")=="basic"),
         "signal_target":board.state.get("control",{}).get("target",SkirmishSetup.Relays.DEFAULT_TARGET),
         "evolution":board.state.get("economy",{}).get("facility_progression",false),
+        "format":Identity.Commands.format_of(board.state.get("economy")),
         "factions":Identity.from_state(board.state),
         "scenario":scenario_picker.get_selected_id(), "size":map_size_picker.get_selected_id(),
         "roster":roster_picker.get_selected_id(), "fog":fog_picker.get_selected_id(),
@@ -3300,6 +3306,7 @@ func _start_skirmish_setup(configuration: Dictionary) -> void:
     var target:Variant = configuration.get("signal_target")
     _pending_signal_target = target if target is int and target in SkirmishSetup.SIGNAL_TARGETS else SkirmishSetup.Relays.DEFAULT_TARGET
     _pending_evolution = configuration.get("evolution",false)
+    _pending_format = str(configuration.get("format",""))
     _pending_visual_factions = Identity.resolved(configuration.get("factions",{}))
     _pending_enemy_intel_basic = int(configuration.get("enemy_intel",0)) == 1
     _new_game()
@@ -3406,7 +3413,7 @@ func _site_navigation_context_available() -> bool:
         return false
     var winner: Variant = board.state.get("winner")
     var side: Variant = board.state.get("faction")
-    return winner is int and winner == -1 and side is int and side in [0,1] and (not board.ai_enabled or side == 0)
+    return winner is int and winner == -1 and side is int and side in [0,1] and Identity.Commands.at_the_controls(board.state,board.ai_enabled)
 
 func _focus_located_friendly(unit_id: String) -> bool:
     if unit_id.is_empty() or not board.state.get("units") is Array or not board.state.get("terrain") is Array or not Rules.valid_terrain(board.state["terrain"]):

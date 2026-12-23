@@ -95,7 +95,8 @@ func bind_state(state: Dictionary, vs_ai: bool) -> void:
     if names.size() != 2:
         return
     var key: int = hash([state.get(Identity.STATE_FIELD,{}),
-        state.get("faction",-1),state.get("winner",-1),vs_ai,compact])
+        state.get("faction",-1),state.get("winner",-1),vs_ai,compact,
+        Identity.key_for(state,0),Identity.key_for(state,1)])
     if _last_key == key:
         return
     _last_key = key

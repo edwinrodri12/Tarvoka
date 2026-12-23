@@ -100,6 +100,7 @@ static func _muster(terrain: Array, ground: Dictionary, used: Dictionary, start:
 static func _home_city(terrain: Array, ground: Dictionary, used: Dictionary, start: Vector2i, own: Array) -> Array:
 	var list: Array = []
 	_place(list,used,start,"city",0)
+	list[0]["capital"] = true # Shown as a headquarters; same income and rules.
 	var taken: Dictionary = {}
 	for kind in own:
 		var lots: Array = HOME_LOTS[kind]
@@ -245,6 +246,7 @@ static func gather(terrain: Array, economy: Dictionary, units: Array) -> bool:
 			unit["pos"] = twins[post]
 	economy["sites"] = _mirrored(city,dims)+stay
 	return true
+
 static func _place(list: Array, used: Dictionary, cell: Vector2i, kind: String, owner: int) -> void:
 	if cell.x < 0:
 		return

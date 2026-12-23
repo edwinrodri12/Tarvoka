@@ -10,7 +10,7 @@ const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 # textures or repeated labels on zoomed-out maps; touches keep their tiles.
 
 static func owner_tint(owner: int, state: Dictionary = {}) -> Color:
-    if owner in [0,1]:
+    if owner in Identity.SEATS:
         return Identity.color_for(state,owner)
     if owner == -1:
         return Color("#DECA81") # Confirmed neutral.
@@ -168,7 +168,7 @@ static func _draw_barracks_iso(canvas: CanvasItem,
 static func draw_classic(canvas: CanvasItem, marker: Dictionary, top_left: Vector2, tile: float, selected: bool, state: Dictionary = {}) -> void:
     if tile < 16.0:
         return
-    var tint: Color = owner_tint(marker_owner(marker),state)
+    var tint: Color = owner_tint(int(marker.get("seat",marker_owner(marker))),state)
     _draw_barracks_classic(canvas,marker,top_left,tile,tint)
     # Small owner flag is always in a consistent corner; separate from
     # player unit's ammo badges and from the symbol at tile center.
@@ -196,7 +196,7 @@ static func draw_classic(canvas: CanvasItem, marker: Dictionary, top_left: Vecto
 static func draw_iso(canvas: CanvasItem, marker: Dictionary, center: Vector2, hw: float, selected: bool, battery_saver: bool = false, state: Dictionary = {}) -> void:
     if hw < 9.0:
         return
-    var tint: Color = owner_tint(marker_owner(marker),state)
+    var tint: Color = owner_tint(int(marker.get("seat",marker_owner(marker))),state)
     _draw_barracks_iso(canvas,marker,center,hw,tint)
     var anchor: Vector2 = center+Vector2(-hw*0.32,-hw*0.23)
     var flag_len: float = clampf(hw*0.30,4.0,16.0)

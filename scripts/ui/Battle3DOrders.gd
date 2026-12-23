@@ -7,6 +7,7 @@ const Hints = preload("res://scripts/core/TacticalHints.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
+const Commands = preload("res://scripts/core/MatchCommands.gd")
 # UI-only ownership: never serialize a ticket or the pending reference.
 const PREVIEW_META: StringName=&"_tarvoka_3d_preview_ticket"
 
@@ -46,7 +47,7 @@ static func can_control(board: Control) -> bool:
     if board.get("require_order_confirmation")!=true or bool(board.get("campaign_locked")) or bool(board.get("_ai_running")) or bool(board.get("compare_mode")):
         return false
     # Hotseat players may issue orders for the active side; AI stays locked.
-    return not bool(board.get("ai_enabled")) or state["faction"]==0
+    return Commands.at_the_controls(state,bool(board.get("ai_enabled")))
 
 static func visible_friends(state: Dictionary, cell: Vector2i) -> Array[Dictionary]:
     var options: Array[Dictionary] = []

@@ -108,7 +108,7 @@ func refresh(scene: Node3D, state: Dictionary, viewer: int) -> void:
 				continue
 			var anchor: Node3D = anchors[cell]
 			# Only the active side adds points at the end of this turn.
-			var now: bool = side == int(state.get("faction", -1))
+			var now: bool = side == int(state.get("faction", -1)) and Economy.Commands.same(economy, holder_unit, Economy.Commands.active(economy))
 			var left: int = Economy.capture_left(site, side, str(holder_unit.get("id", "")))
 			_captures.append({"model": anchor, "friendly": side == viewer, "now": now,
 				"left": left, "strength": Economy.capture_strength(holder_unit)})

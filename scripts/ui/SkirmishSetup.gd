@@ -33,6 +33,14 @@ var size_picker: OptionButton
 const Powers = preload("res://scripts/core/CommanderPowers.gd")
 var evolution_toggle := CheckButton.new()
 var power_preview := Label.new()
+# Who plays: index 0 is the classic duel, the rest are MatchCommands formats.
+const FORMATS := ["","1v2","2v2","coop","1v3"]
+const FORMAT_NAMES := ["1 contra 1","1 contra 2 · dos IA rivales","2 contra 2 · con aliado IA",
+    "2 jugadores contra 2 IA · mismo móvil","1 contra 3 · tres IA rivales"]
+var format_picker: OptionButton
+var _format: int = 0
+var _buildings_key: Array = []
+var _buildings: Array = []
 var roster_picker: OptionButton
 var fog_picker: OptionButton
 var weather_picker: OptionButton
@@ -65,6 +73,7 @@ var faction_button: Button
 var footer_faction_button: Button
 var faction_portraits: Array[TextureRect] = []
 var faction_names: Array[Label] = []
+var rival_rank: Label
 var faction_crests: Array[TextureRect] = []
 var preset_buttons: Array[Button] = []
 var active_preset: int = 1
@@ -258,6 +267,9 @@ func _ready() -> void:
     _preset_label.add_theme_color_override("font_color",Color("#B3CCD8"))
     content.add_child(_preset_label)
 
+    format_picker = _picker(content,"Jugadores",FORMAT_NAMES)
+    format_picker.name = "FormatoPartida"
+
     _section(content,"03  /  FACCIONES Y COMANDANTES")
     var faction_card := PanelContainer.new()
     faction_card.add_theme_stylebox_override("panel",
@@ -280,6 +292,7 @@ func _ready() -> void:
         profile.add_child(profile_column)
         var rank := Label.new()
         rank.text = "TU EJÉRCITO" if side == 0 else "RIVAL"
+        rival_rank = rank
         rank.add_theme_font_size_override("font_size",12)
         rank.add_theme_color_override("font_color",Chrome.GOLD)
         profile_column.add_child(rank)
@@ -450,6 +463,7 @@ func _preset(row: HBoxContainer, caption: String, index: int) -> void:
     Chrome.emphasize(button,"primary" if index == 1 else "secondary")
 
 func apply_preset(index: int) -> void:
+    format_picker.select(0)
     signal_picker.select(0)
     evolution_toggle.set_pressed_no_signal(false)
     active_preset = index
@@ -515,6 +529,7 @@ func load_choices(values: Dictionary) -> void:
         picker.select(clampi(int(values.get(name,0)),0,picker.item_count-1))
     signal_picker.select(maxi(0,SIGNAL_TARGETS.find(values.get("signal_target",Relays.DEFAULT_TARGET))))
     evolution_toggle.set_pressed_no_signal(values.get("evolution",false))
+    format_picker.select(maxi(0,FORMATS.find(values.get("format",""))))
     seed_picker.value = clampi(int(values.get("seed",12345)),Scenarios.MIN_SEED,Scenarios.MAX_SEED)
     _preset_label.text = "Configuración personalizada · lista para desplegar."
     _changed(true)
@@ -533,6 +548,7 @@ func _changed(manual: bool = false) -> void:
         _preset_label.text = "Configuración personalizada · puedes ajustar cada regla."
     for i in range(preset_buttons.size()):
         Chrome.emphasize(preset_buttons[i],"primary" if active_preset == i else "secondary")
+    _settle_format()
     # Modern armies need production bases; classic test troops cannot use them.
     var conquest: bool = roster_picker.get_selected_id() == Conquest.ROSTER_ID
     if roster_picker.selected == 2 or conquest:
@@ -549,6 +565,8 @@ func _changed(manual: bool = false) -> void:
             power_preview.text += "\n%s · %s  —  %s" % ["Azul" if side=="0" else "Rojo",profile[0],profile[1]]
     economy_picker.disabled = roster_picker.selected in [0,2] or conquest
     balance_picker.disabled = conquest
+    objective_picker.disabled = _format > 0
+    first_picker.disabled = _format > 0
     if conquest:
         balance_picker.select(1)
     _map_message("")
@@ -597,6 +615,10 @@ func _changed(manual: bool = false) -> void:
         preset_summary += "\n%d infantes y %d créditos por bando. %d ciudades a +%d por turno; conquista fábricas y bases para producir más." % [
             Conquest.infantry_count(scenario_picker.selected,chosen_size),Conquest.credits(scenario_picker.selected,chosen_size),
             Conquest.city_count(scenario_picker.selected,chosen_size),Economy.DISTRICT_CITY_INCOME]
+    if _format > 0:
+        preset_summary = _format_summary(preset_summary,chosen_size)
+        faction_summary.text = _format_nations()
+    rival_rank.text = "RIVAL" if _format == 0 else "RIVAL 1"
     summary.text = preset_summary + "\n%s vs. %s\nSe solicitará confirmación antes de sustituir la batalla actual." % [blue,red]
     if briefing_line != null:
         briefing_line.text = "RECONOCIMIENTO ACTIVO   ·   %s  |  %s  |  %s" % [
@@ -607,6 +629,7 @@ func _changed(manual: bool = false) -> void:
         map_preview.configure(scenario_picker.selected,size_picker.selected,
             int(seed_picker.value),
             Winter.from_index(biome_picker.selected))
+        map_preview.show_buildings(_preview_buildings(chosen_size) if conquest else [])
         if geographic:
             preview_caption.text = "Geografía del bioma · mismo mapa y cruces para ambos bandos."
             return
@@ -619,6 +642,60 @@ func _changed(manual: bool = false) -> void:
             focus += " Astilleros activos." if roster_picker.selected == 2 else " Elige ejército moderno para usar barcos."
         preview_caption.text = focus
 
+
+# Choosing a format of several commands brings the rules it needs; changing
+# one of those rules afterwards goes back to the duel.
+func _settle_format() -> void:
+    var chosen: int = format_picker.selected
+    var format: String = FORMATS[chosen]
+    var dims: Array = [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]
+    if chosen > 0 and chosen != _format:
+        roster_picker.select(Conquest.ROSTER_ID)
+        objective_picker.select(0)
+        first_picker.select(0)
+        while not Conquest.available_format(format,dims[size_picker.selected]) and size_picker.selected < 2:
+            size_picker.select(size_picker.selected+1)
+    elif chosen > 0 and (roster_picker.get_selected_id() != Conquest.ROSTER_ID or objective_picker.selected != 0 or not Conquest.available_format(format,dims[size_picker.selected])):
+        chosen = 0
+        format_picker.select(0)
+    _format = chosen
+
+# The cities and bases of the battle about to start, in their colours.
+func _preview_buildings(dims: Vector2i) -> Array:
+    var format: String = FORMATS[_format]
+    var key: Array = [map_preview.preview_map,format,selected_factions]
+    if key == _buildings_key:
+        return _buildings
+    _buildings_key = key.duplicate(true)
+    var land: Array = map_preview.preview_map
+    var economy: Dictionary = {}
+    if not format.is_empty():
+        economy = Conquest.deploy_format(format,land)["economy"]
+    elif Conquest.available(scenario_picker.selected,dims):
+        economy = Conquest.deploy(scenario_picker.selected,land)["economy"]
+    var state := {Identity.STATE_FIELD:selected_factions,"economy":economy}
+    var list: Array = []
+    for site in economy.get("sites",[]):
+        list.append([site["pos"],Identity.color_for(state,Identity.seat_of(state,site,site["owner"])) if site["owner"] >= 0 else Color("#D5BE79")])
+    _buildings = list
+    return list
+
+func _format_nations() -> String:
+    var sides: Array = Conquest.Commands.FORMATS[FORMATS[_format]]["sides"]
+    var nations: Array = Identity.roster(selected_factions,sides)
+    var groups: Array = [[],[]]
+    for command in range(sides.size()):
+        groups[sides[command]].append(Style.faction_info(Identity.index_for(nations[command]))["name"])
+    return "Tu bando: %s\nRivales: %s" % [" + ".join(groups[0])," + ".join(groups[1])]
+
+func _format_summary(base: String, dims: Vector2i) -> String:
+    var homes: Array = Conquest.homes(FORMATS[_format])
+    var own: Dictionary = Conquest.Layout.start_plan(dims,homes[0],homes[1])
+    var rival: Dictionary = Conquest.Layout.start_plan(dims,homes[1],homes[0])
+    var lines: PackedStringArray = base.split("\n")
+    lines[-1] = "%s. Cada mando tiene su ciudad, su dinero y su turno; los aliados comparten visión y victoria.\nEmpiezas con %d infantes y %d créditos; cada rival con %d y %d." % [
+        FORMAT_NAMES[_format],own["infantry"],own["credits"],rival["infantry"],rival["credits"]]
+    return "\n".join(lines)
 
 func _generate_map() -> void:
     # Change template as well as seed so the next roll visibly differs,
@@ -664,6 +741,8 @@ func options() -> Dictionary:
         config.signal_target = SIGNAL_TARGETS[signal_picker.selected]
     if roster_picker.selected==2 and evolution_toggle.button_pressed:
         config.evolution=true
+    if _format > 0:
+        config.format = FORMATS[_format]
     return config
 
 func open_map_editor() -> void:

@@ -75,8 +75,8 @@ static func build_site(state:Dictionary,site:Dictionary,
     if not Rules.valid_terrain(terrain):
         return null
     var cell:Vector2i=site["pos"]
-    if not Command.is_visual_command_city(
-            "city",cell,Rules.map_size(terrain)):
+    if not Command.is_headquarters(
+            state.get("economy",{}),"city",cell,Rules.map_size(terrain)):
         return null
     # Unknown ownership and unsighted upgrades use a public neutral base.
     var faction:int=Command.faction_index(state,public_owner)

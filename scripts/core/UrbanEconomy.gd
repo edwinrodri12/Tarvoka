@@ -522,6 +522,8 @@ static func valid(economy: Dictionary, terrain: Array) -> bool:
             return false
         if not Progression.valid_site(economy,site):
             return false
+        if site.has("capital") and (kind != "city" or not site["capital"] is bool):
+            return false
         if site.has("capture") and not valid_capture(site["capture"], int(site["owner"])):
             return false
         if kind != "city":

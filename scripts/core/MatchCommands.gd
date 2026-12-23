@@ -84,6 +84,31 @@ static func computer_turn(state: Dictionary) -> bool:
 		return not human(economy,active(economy))
 	return int(state.get("faction",-1)) == 1
 
+# May the person holding the device give orders now?
+static func at_the_controls(state: Dictionary, against_ai: bool) -> bool:
+	if not against_ai:
+		return true
+	return not computer_turn(state) if present(state.get("economy")) else state.get("faction") is int and state["faction"] == 0
+
+static func people(economy: Dictionary) -> int:
+	return economy[FIELD]["human"].count(true)
+
+# "Player 2" is the second person of the match, whatever the turn order.
+static func player_number(economy: Dictionary) -> int:
+	return economy[FIELD]["human"].slice(0,active(economy)+1).count(true)
+
+static func format_of(economy: Variant) -> String:
+	if present(economy):
+		var close := ""
+		for format in FORMATS:
+			if FORMATS[format]["sides"] == economy[FIELD]["sides"]:
+				var people: Array = range(count(economy)).filter(func(i): return human(economy,i))
+				if people == FORMATS[format]["human"]:
+					return format
+				close = format if close.is_empty() else close
+		return close
+	return ""
+
 # A side falls with its last unit, or when every person playing on it has
 # lost their whole army: nobody has to watch the computer finish alone.
 static func winner(state: Dictionary) -> int:

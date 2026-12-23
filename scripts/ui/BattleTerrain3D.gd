@@ -2051,6 +2051,8 @@ static func _make_sites(parent: Node3D,state: Dictionary,
             "kind":str(site["kind"]),"pos":site["pos"],
             "owner":int(site.get("owner",-1)),
             "visual_damage_stage":int(site.get("visual_damage_stage",0))}
+        if site.has(FactionIdentity.Commands.TAG):
+            visual_site[FactionIdentity.Commands.TAG]=site[FactionIdentity.Commands.TAG]
         # The live tier overrides previews only for opt-in battles. Keep
         # legacy city silhouettes and never write art fields to a save.
         if Progression.enabled(economy):
@@ -2092,6 +2094,7 @@ static func _make_sites(parent: Node3D,state: Dictionary,
         var visible: bool = bool(known.get("visible",false))
         # Ownership cannot leak through fog; unknown allegiance is neutral.
         var owner: int = int(site["owner"]) if visible else -1
+        var seat: int = FactionIdentity.seat_of(state,site,owner)
         # Every explored-but-unobserved building uses the public default
         # architecture. Never reveal a fresh upgrade or damage behind fog,
         # including ordinary cities and infantry barracks.
@@ -2106,7 +2109,7 @@ static func _make_sites(parent: Node3D,state: Dictionary,
             # native tactical 3D architecture, still a capturable income city.
             # Never use the hidden real owner or upgrades through fog.
             var command_hq:Node3D=Headquarters3D.build_site(
-                state,site,owner,visible)
+                state,site,seat,visible)
             if command_hq!=null:
                 command_hq.name="Instalacion3D_city_%d_%d" % [cell.x,cell.y]
                 command_hq.position=world_at(cell)+Vector3(
@@ -2117,7 +2120,7 @@ static func _make_sites(parent: Node3D,state: Dictionary,
                 parent.add_child(command_hq)
                 drawn+=1
                 continue
-            var city: Node3D=CivilianCity.build_site(state,site,owner,0 if high_quality else 2)
+            var city: Node3D=CivilianCity.build_site(state,site,seat,0 if high_quality else 2)
             if city!=null:
                 city.name="Instalacion3D_city_%d_%d" % [cell.x,cell.y]
                 city.position=world_at(cell)+Vector3(
@@ -2132,7 +2135,7 @@ static func _make_sites(parent: Node3D,state: Dictionary,
         # for the pre-existing factory site in actual playable 3D battles.
         # FOW still hides unexplored cells and unknown ownership.
         if str(site["kind"])=="factory":
-            var barracks: Node3D=InfantryBarracks.build_site(state,site,owner)
+            var barracks: Node3D=InfantryBarracks.build_site(state,site,seat)
             if barracks!=null:
                 barracks.name="Instalacion3D_factory_%d_%d" % [cell.x,cell.y]
                 barracks.position=world_at(cell)+Vector3(
@@ -2147,7 +2150,7 @@ static func _make_sites(parent: Node3D,state: Dictionary,
         # art, not production rules. Keep their original game/save identity.
         if ArmoredWorkshop.supports_site_kind(str(site["kind"])):
             var workshop:Node3D=ArmoredWorkshop.build_site(
-                state,site,owner)
+                state,site,seat)
             if workshop!=null:
                 workshop.name="Instalacion3D_%s_%d_%d" % [
                     str(site["kind"]),cell.x,cell.y]
@@ -2163,7 +2166,7 @@ static func _make_sites(parent: Node3D,state: Dictionary,
         # approved V4 single-mesh tactical building in that SAME tile.
         # Do not insert new sites or touch prices / production / capture.
         if str(site["kind"])=="airbase":
-            var airfield:Node3D=Airbase3D.build_site(state,site,owner)
+            var airfield:Node3D=Airbase3D.build_site(state,site,seat)
             if airfield!=null:
                 if high_quality:
                     Airbase3D.set_runtime_detail(airfield,Airbase3D.PROFILE_CLOSE)
@@ -2181,7 +2184,7 @@ static func _make_sites(parent: Node3D,state: Dictionary,
         # One sculpted native 3D visual replaces its generic gameplay cube.
         # No extra shipyard building or production rules are introduced.
         if str(site["kind"])=="shipyard":
-            var port:Node3D=NavalBase3D.build_site(state,site,owner)
+            var port:Node3D=NavalBase3D.build_site(state,site,seat)
             if port!=null:
                 if high_quality:
                     NavalBase3D.set_runtime_detail(port,NavalBase3D.PROFILE_CLOSE)
@@ -2198,7 +2201,7 @@ static func _make_sites(parent: Node3D,state: Dictionary,
         # Existing drone producer uses its real tactical 3D building.
         # No new site or drone production change; only public geometry.
         if str(site["kind"])=="drone_center":
-            var drone_site:Node3D=DroneCenter3D.build_site(state,site,owner)
+            var drone_site:Node3D=DroneCenter3D.build_site(state,site,seat)
             if drone_site!=null:
                 if high_quality:
                     DroneCenter3D.set_runtime_detail(drone_site,DroneCenter3D.CLOSE)
@@ -2306,7 +2309,7 @@ static func _make_camps(parent: Node3D,state: Dictionary,cells: Dictionary,viewe
         # tile MUST NOT reveal the existence, owner or health of a new camp.
         if not bool(cells[cell].get("seen",false)) or (owner!=viewer and not bool(cells[cell].get("visible",false))):
             continue
-        var faction: int=FactionIdentity.index_for(FactionIdentity.key_for(state,owner))
+        var faction: int=FactionIdentity.index_for(FactionIdentity.key_for(state,FactionIdentity.banner_seat(state,owner)))
         var ratio: float=clampf(float(camp["hp"])/float(camp["max_hp"]),0.0,1.0)
         var stage: int=0 if ratio>=0.75 else 1 if ratio>=0.4 else 2
         var model: Node3D=CampArt.build(kind,faction,13 if high_quality else 8,stage)
@@ -2551,11 +2554,12 @@ static func _make_units(parent: Node3D,state: Dictionary,
             continue
         if not cells.has(cell) or not bool(cells[cell].get("seen",false)):
             continue
+        var seat: int = FactionIdentity.seat_of(state,unit,faction)
         var role: String = str(unit.get("role","line"))
         timed_role = role
         timed_since = Time.get_ticks_usec()
         role_count[role] = int(role_count.get(role,0))+1
-        var default_art_faction: int = FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
+        var default_art_faction: int = FactionIdentity.index_for(FactionIdentity.key_for(state,seat))
         if default_art_faction < 0:
             default_art_faction = faction
         var model: Node3D = null
@@ -2591,7 +2595,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
             # A07 uses the same native factory as Studio; the eight detailed
             # slots are bounded, but additional aircraft never become discs.
             var fighter_faction: int=FactionIdentity.index_for(
-                FactionIdentity.key_for(state,faction))
+                FactionIdentity.key_for(state,seat))
             if fighter_faction<0:
                 fighter_faction=faction
             var fighter_level: int = native_quality_lod(high_quality,fighter_lod8,detail_limit)
@@ -2607,7 +2611,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 var damage_a07: int=0 if hp_a07>=8 else (1 if hp_a07>=5 else (2 if hp_a07>=3 else 3))
                 Models.set_fighter_damage(model,damage_a07)
         elif role=="loitering":
-            var art_faction:int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
+            var art_faction:int=FactionIdentity.index_for(FactionIdentity.key_for(state,seat))
             if art_faction<0:
                 art_faction=faction
             var level: int = native_quality_lod(high_quality,a03_lod8,detail_limit)
@@ -2624,7 +2628,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 var hp:int=int(unit.get("hp",0))
                 A03Art.pose(model,"idle",0.0,0 if hp>=2 else 3)
         elif role=="ucav":
-            var art_faction:int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
+            var art_faction:int=FactionIdentity.index_for(FactionIdentity.key_for(state,seat))
             if art_faction<0:
                 art_faction=faction
             var level: int = native_quality_lod(high_quality,a04_lod8,detail_limit)
@@ -2640,7 +2644,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 var stage:int=0 if hp>=8 else (1 if hp>=6 else (2 if hp>=3 else 3))
                 A04Art.pose(model,"idle",0.0,stage)
         elif role=="bomber":
-            var bomber_faction: int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
+            var bomber_faction: int=FactionIdentity.index_for(FactionIdentity.key_for(state,seat))
             if bomber_faction<0:
                 bomber_faction=faction
             var bomber_lod: int = native_quality_lod(high_quality,bomber_lod8,detail_limit)
@@ -2656,7 +2660,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 if bomber_lod<13:
                     Models.A08Art.batch_tactical(model)
         elif role=="missile_boat":
-            var art_faction: int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
+            var art_faction: int=FactionIdentity.index_for(FactionIdentity.key_for(state,seat))
             if art_faction<0:
                 art_faction=faction
             var level: int = native_quality_lod(high_quality,m02_lod8,detail_limit)
@@ -2675,7 +2679,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 var fx := model.get_node("WaterFX") as Node3D
                 fx.position.y=0.08
         elif role=="submarine":
-            var art_faction: int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
+            var art_faction: int=FactionIdentity.index_for(FactionIdentity.key_for(state,seat))
             if art_faction<0:
                 art_faction=faction
             var level: int = native_quality_lod(high_quality,m06_lod8,detail_limit)
@@ -2695,7 +2699,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
         elif role=="transport_heli":
             # Existing A06 gameplay role; the authored aircraft must not
             # consume generic detailed slots or become a fallback disk.
-            var transport_faction:int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
+            var transport_faction:int=FactionIdentity.index_for(FactionIdentity.key_for(state,seat))
             if transport_faction<0:
                 transport_faction=faction
             var transport_level: int = native_quality_lod(high_quality,transport_lod8,detail_limit)
@@ -2716,7 +2720,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
                     transport_batches+=A06Batch.apply(model)
         elif role=="patrol":
             var patrol_faction: int = FactionIdentity.index_for(
-                FactionIdentity.key_for(state,faction))
+                FactionIdentity.key_for(state,seat))
             if patrol_faction < 0:
                 patrol_faction = faction
             var patrol_level: int = native_quality_lod(high_quality,patrol_lod8,detail_limit)
@@ -2737,7 +2741,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
         elif role=="corvette":
             # Visual representation of the existing M03 role only. The
             # public visibility filter above runs before any model allocation.
-            var visual_faction: int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
+            var visual_faction: int=FactionIdentity.index_for(FactionIdentity.key_for(state,seat))
             if visual_faction<0:
                 visual_faction=faction
             var level: int = native_quality_lod(high_quality,corvette_lod8,detail_limit)
@@ -2759,7 +2763,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
         elif role=="usv":
             # Visual-only replacement for the existing USV fallback disc.
             # Visibility and positive HP are checked before model allocation.
-            var drone_faction:int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
+            var drone_faction:int=FactionIdentity.index_for(FactionIdentity.key_for(state,seat))
             if drone_faction<0:
                 drone_faction=faction
             var drone_level: int = native_quality_lod(high_quality,usv_lod8,detail_limit)
@@ -2783,7 +2787,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
                         foam.position.y=.025/model.scale.y-foam.get_aabb().position.y
         elif role=="frigate":
             # Existing playable M04; fog filtering precedes model creation.
-            var frigate_faction:int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
+            var frigate_faction:int=FactionIdentity.index_for(FactionIdentity.key_for(state,seat))
             if frigate_faction<0:
                 frigate_faction=faction
             var frigate_level: int = native_quality_lod(high_quality,frigate_lod8,detail_limit)
@@ -2802,7 +2806,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
             # Existing M07 game role, not a new unit or a cargo implementation.
             # Preserve the same authored ship at both tactical detail levels.
             var landing_faction: int=FactionIdentity.index_for(
-                FactionIdentity.key_for(state,faction))
+                FactionIdentity.key_for(state,seat))
             if landing_faction<0:
                 landing_faction=faction
             var landing_level: int = native_quality_lod(high_quality,landing_lod8,detail_limit)
@@ -2824,7 +2828,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
             # The playable G13 shares the approved V69 studio sculpt.
             # Convert the logical team to one of eight selected art factions.
             var art_faction: int = FactionIdentity.index_for(
-                FactionIdentity.key_for(state,faction))
+                FactionIdentity.key_for(state,seat))
             if art_faction < 0:
                 art_faction = faction
             # Eight premium Android LOD8 models per battle; further G13s
@@ -2854,7 +2858,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
             # Keep the same Android 8-detailed-unit budget and LOD8 meshes.
             # Neither state nor combat profile nor capture rules change.
             var engineer_faction: int = FactionIdentity.index_for(
-                FactionIdentity.key_for(state,faction))
+                FactionIdentity.key_for(state,seat))
             if engineer_faction<0:
                 engineer_faction=faction
             var engineer_level: int = 8 if high_quality or detailed < detail_limit else 6
@@ -2866,7 +2870,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
                     detailed+=1
         elif Models.supports(role) and detailed < detail_limit:
             if role=="line" and guard_sculpt:
-                var guard_faction: int=FactionIdentity.index_for(FactionIdentity.key_for(state,faction))
+                var guard_faction: int=FactionIdentity.index_for(FactionIdentity.key_for(state,seat))
                 if guard_faction<0:
                     guard_faction=faction
                 model=Models.build("line",guard_faction,true,8)
@@ -3189,13 +3193,23 @@ static func pending_models(state: Dictionary, viewer: int, high_quality: bool) -
         # The rival art of the viewer's OWN roles too: meeting the first enemy
         # tank must not stop the battle. It follows from the viewer's army
         # alone, whatever the enemy really has.
-        for side in ([faction,1-faction] if faction == viewer and viewer in [0,1] else [faction]):
-            var key: Array = [role,FactionIdentity.key_for(state,side),high_quality]
+        var looks: Array = [[faction,FactionIdentity.Commands.of(unit)]]
+        if faction == viewer and viewer in [0,1]:
+            if FactionIdentity.Commands.present(state.get("economy")):
+                for command in range(FactionIdentity.Commands.count(state["economy"])):
+                    looks.append([FactionIdentity.Commands.side_of(state["economy"],command),command])
+            else:
+                looks.append([1-faction,-1])
+        for look in looks:
+            var side: int = look[0]
+            var key: Array = [role,FactionIdentity.key_for(state,FactionIdentity.SEAT+look[1] if look[1] >= 0 else side),high_quality]
             if _prepared_models.has(key) or listed.has(key):
                 continue
             listed[key] = true
             var sample: Dictionary = unit.duplicate()
             sample["faction"] = side
+            if look[1] >= 0:
+                sample[FactionIdentity.Commands.TAG] = look[1]
             out.append({"unit":sample,"key":key})
     return out
 
