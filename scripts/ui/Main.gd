@@ -45,6 +45,7 @@ const ObjectivesPanel = preload("res://scripts/ui/ObjectivesRadarPanel.gd")
 const ResultsPanel = preload("res://scripts/ui/ResultsPanel.gd")
 const ResultsData = preload("res://scripts/ui/ResultsData.gd")
 const DisplayPrefs = preload("res://scripts/ui/DisplayPreferences.gd")
+const BattleViewMode = preload("res://scripts/ui/BattleViewMode.gd")
 const GameUiTheme = preload("res://scripts/ui/GameUiTheme.gd")
 const TurnReadout = preload("res://scripts/ui/BattleTurnReadout.gd")
 const QuickNavigation = preload("res://scripts/ui/QuickUnitNavigation.gd")
@@ -1107,6 +1108,7 @@ func _ready() -> void:
     command_menu.battery_requested.connect(_toggle_battery_saver)
     command_menu.ai_speed_requested.connect(_toggle_ai_speed)
     command_menu.minimap_requested.connect(_toggle_minimap)
+    command_menu.full_screen_requested.connect(_toggle_full_screen_battle)
     command_menu.inspect_unit_requested.connect(_focus_command_unit)
     command_menu.purchase_requested.connect(_purchase_command_unit)
     command_menu.home_requested.connect(_show_home_menu)
@@ -3346,6 +3348,8 @@ func _apply_home_setting(key: String) -> void:
             _toggle_battery_saver()
         "ai_detailed":
             _toggle_ai_speed()
+        "full_screen":
+            _toggle_full_screen_battle()
         _:
             return
     home_settings_menu.sync_from(board,_minimap_preference)
@@ -3592,9 +3596,7 @@ func _apply_minimap_visibility() -> void:
         if _minimap_preference:
             immersive_battle_hud.radar.queue_redraw()
     if is_instance_valid(battle_3d_view) and battle_3d_view.immersive_hud != null:
-        battle_3d_view.immersive_hud.radar_panel.visible = _minimap_preference
-        if _minimap_preference:
-            battle_3d_view.immersive_hud.radar.queue_redraw()
+        battle_3d_view.set_radar_preference(_minimap_preference)
     _minimap_view_key = -1
     if enabled:
         battle_minimap.queue_redraw()
@@ -3603,6 +3605,13 @@ func _toggle_minimap() -> void:
     _minimap_preference = not _minimap_preference
     _apply_minimap_visibility()
     _save_display_preferences()
+    if command_menu != null:
+        command_menu.refresh_settings_controls()
+
+# The 3D view reads it every time it opens over a battle.
+func _toggle_full_screen_battle() -> void:
+    if not BattleViewMode.set_full_screen(not BattleViewMode.full_screen()):
+        board.message = "No se pudieron guardar los ajustes visuales."
     if command_menu != null:
         command_menu.refresh_settings_controls()
 

@@ -13,6 +13,7 @@ signal graphics_changed(key: String)
 
 const Practice = preload("res://scripts/ui/OrderPractice.gd")
 const GraphicsPrefs = preload("res://scripts/ui/GraphicsPreferences.gd")
+const BattleViewMode = preload("res://scripts/ui/BattleViewMode.gd")
 const GRAPHICS_LABELS := {"shadows":["SOMBRAS","ACTIVADAS","DESACTIVADAS"],
     "native_resolution":["RESOLUCIÓN 3D","NATIVA","EQUILIBRADA"],
     "antialiasing":["SUAVIZADO DE BORDES","ACTIVADO","DESACTIVADO"],
@@ -137,7 +138,7 @@ func _ready() -> void:
 
     section_heading = _label(primary,"PANTALLA",20,Chrome.GOLD)
     section_caption = _label(primary,"Elige cómo visualizar la batalla.",13,Chrome.MUTED)
-    var keys: Array[String] = ["isometric","minimap_enabled","battery_saver","ai_detailed"]
+    var keys: Array[String] = ["isometric","full_screen","minimap_enabled","battery_saver","ai_detailed"]
     for key in keys:
         var button := Button.new()
         button.name = "Ajuste_%s" % key
@@ -276,7 +277,7 @@ func show_display_save_result(saved: bool) -> void:
     _refresh()
 
 func _press_setting(key: String) -> void:
-    if key not in ["isometric","battery_saver","minimap_enabled","ai_detailed"]:
+    if key not in ["isometric","full_screen","battery_saver","minimap_enabled","ai_detailed"]:
         return
     setting_requested.emit(key)
     # Host Main.gd applies the real persisted preference and calls sync_from.
@@ -347,6 +348,7 @@ func _refresh() -> void:
     var display: bool = category_index == 0
     var power: bool = category_index == 1
     setting_buttons["isometric"].visible = display
+    setting_buttons["full_screen"].visible = display
     setting_buttons["minimap_enabled"].visible = display
     setting_buttons["battery_saver"].visible = power
     setting_buttons["ai_detailed"].visible = power
@@ -380,6 +382,8 @@ func _refresh() -> void:
     setting_buttons["ai_detailed"].text = "TURNO ENEMIGO   ·   %s" % ("DETALLADO" if bool(_current["ai_detailed"]) else "RÁPIDO")
     setting_buttons["isometric"].text = "VISTA DE BATALLA   ·   %s" % (
         "ISOMÉTRICA" if bool(_current["isometric"]) else "CLÁSICA")
+    setting_buttons["full_screen"].text = "BATALLA 3D   ·   %s" % (
+        "PANTALLA COMPLETA" if BattleViewMode.full_screen() else "CON PANELES")
     setting_buttons["minimap_enabled"].text = "MINIMAPA   ·   %s" % (
         "ACTIVADO" if bool(_current["minimap_enabled"]) else "DESACTIVADO")
     setting_buttons["battery_saver"].text = "GRÁFICOS   ·   %s" % (

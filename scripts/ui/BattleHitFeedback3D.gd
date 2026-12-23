@@ -354,7 +354,8 @@ func _adopt(scene: Node3D, id: String, cell: Vector2i, role: String) -> void:
 	var model := scene.get_node_or_null(NodePath("Unidad3D_"+id)) as Node3D
 	if model == null or model.get_meta("cell",Vector2i(-9999,-9999)) != cell:
 		return
-	var place: Transform3D = model.global_transform if model.is_inside_tree() else model.transform
+	# Both parents share the same transform (see Battle3DMapView._apply_relief).
+	var place: Transform3D = model.transform
 	scene.remove_child(model)
 	model.name = "Restos_"+id
 	add_child(model)
@@ -412,7 +413,7 @@ func _step_wrecks() -> void:
 			model.rotation_degrees.z = 24.0*tilt
 			if drop >= 1.0 and not wreck.has("crash"):
 				wreck["crash"] = true
-				_bursts.append({"at":_clock,"world":model.global_position+Vector3.UP*0.2,"size":1.2,"blast":true,"water":false,"man":false})
+				_bursts.append({"at":_clock,"world":model.position+Vector3.UP*0.2,"size":1.2,"blast":true,"water":false,"man":false})
 		elif _naval(role):
 			model.rotation_degrees.z = 16.0*tilt + 12.0*sink
 			model.position.y = rest.origin.y - 0.28*tilt - 1.1*sink
@@ -420,7 +421,7 @@ func _step_wrecks() -> void:
 			model.rotation_degrees.z = 7.0*tilt
 			model.position.y = rest.origin.y + 0.16*sin(PI*clampf(t/0.24,0.0,1.0)) - 0.9*sink
 		if t > 0.40 and t < 1.3 and _rng.randf() < 0.45:
-			_add(_clock,model.global_position+Vector3(_rng.randf_range(-0.2,0.2),0.45,_rng.randf_range(-0.2,0.2)),
+			_add(_clock,model.position+Vector3(_rng.randf_range(-0.2,0.2),0.45,_rng.randf_range(-0.2,0.2)),
 				Vector3(0,0.9,0),0.8,0.28,0.75,Color(0.30,0.28,0.27,0.75),Color(0.52,0.50,0.49,0),0.0)
 
 func _write(i: int, p: Vector3, size: float, c: Color, spin: float, glow: float, kind: float) -> void:
@@ -489,7 +490,7 @@ func _smoke(used: int, saver: bool) -> int:
 		if ratio > 0.5:
 			continue
 		var fire: bool = ratio <= 0.25
-		var base: Vector3 = model.global_position + Vector3(0.05,1.0,0.05)
+		var base: Vector3 = model.position + Vector3(0.05,1.0,0.05)
 		var seed: float = float(absi(hash(unit["id"])) % 100) * 0.01
 		var puffs: int = 2 if saver else (5 if fire else 4)
 		for i in range(puffs):

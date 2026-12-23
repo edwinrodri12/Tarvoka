@@ -102,7 +102,7 @@ func _run() -> void:
     var settings: Control = main.home_settings_menu
     assert(settings.visible and not main.home_menu.visible)
     assert(not main.command_menu.visible)
-    assert(settings.setting_buttons.size() == 4)
+    assert(settings.setting_buttons.size() == 5)
     assert(settings.category_buttons.size() == 5)
     settings.category_buttons[4].pressed.emit()
     assert(settings.sound_panel.visible and settings.sound_levels.size()==2)
@@ -206,7 +206,7 @@ func _run() -> void:
     assert(main.command_menu.settings_columns.get_child_count() == 2)
     assert(not main.command_menu.settings_columns.vertical)
     assert(main.command_menu.settings_body.get_child_count() == 1)
-    assert(main.command_menu.settings_buttons.size() == 4)
+    assert(main.command_menu.settings_buttons.size() == 5)
     assert(main.command_menu.settings_buttons["view"].text == "Vista: isométrica")
     assert(main.command_menu.settings_buttons["battery"].text == "Ahorro de batería: activado")
     assert(main.command_menu.settings_buttons["minimap"].text == "Minimapa: visible")

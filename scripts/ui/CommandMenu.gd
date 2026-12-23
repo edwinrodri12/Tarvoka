@@ -14,6 +14,7 @@ signal change_view_requested
 signal battery_requested
 signal ai_speed_requested
 signal minimap_requested
+signal full_screen_requested
 signal inspect_unit_requested(unit_id: String)
 signal purchase_requested(role: String)
 
@@ -42,6 +43,7 @@ const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Tactics = preload("res://scripts/core/UnitTacticalProfile.gd")
 const StatBars = preload("res://scripts/ui/UnitStatBars.gd")
 const ShopSheet = preload("res://scripts/ui/UnitShopSheet.gd")
+const BattleViewMode = preload("res://scripts/ui/BattleViewMode.gd")
 # Full view of the unit chosen in the simple shop.
 var shop_sheet: VBoxContainer
 var _status_card: PanelContainer
@@ -314,6 +316,9 @@ func refresh_settings_controls() -> void:
             "activado" if bool(board.battery_saver) else "desactivado")
     if settings_buttons.has("ai_speed"):
         settings_buttons["ai_speed"].text = "Turno enemigo: %s" % ("detallado" if bool(board.ai_detailed) else "rápido")
+    if settings_buttons.has("full_screen"):
+        settings_buttons["full_screen"].text = "Batalla 3D: %s" % (
+            "pantalla completa" if BattleViewMode.full_screen() else "con paneles")
     if settings_buttons.has("minimap"):
         settings_buttons["minimap"].text = "Minimapa: %s" % (
             "visible" if minimap_enabled else "oculto")
@@ -1336,6 +1341,8 @@ func refresh(allow_auto_select:bool=true) -> void:
     _heading(switches,"CONTROLES Y VISUALIZACIÓN")
     _description(switches,"Las preferencias no modifican el combate, las unidades ni la dificultad.")
     settings_buttons["view"] = _action(switches,"Vista: clásica",func(): change_view_requested.emit())
+    settings_buttons["full_screen"] = _action(switches,"Batalla 3D: con paneles",func(): full_screen_requested.emit())
+    settings_buttons["full_screen"].tooltip_text = "Pantalla completa: el tablero ocupa toda la pantalla y los controles flotan sobre él."
     settings_buttons["battery"] = _action(switches,"Ahorro de batería: desactivado",func(): battery_requested.emit())
     settings_buttons["battery"].tooltip_text = "Desactivado: calidad alta 3D. Activado: perfil de rendimiento."
     _description(switches,"Gráficos 3D: desactiva el ahorro para usar la resolución física y los modelos completos; actívalo si prefieres menor consumo.")

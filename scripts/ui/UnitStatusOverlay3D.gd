@@ -145,7 +145,7 @@ func _draw() -> void:
 			continue
 		if not entry["friendly"] and not show_enemy_health:
 			continue
-		var at: Vector2 = _to_screen(model.global_position + Vector3.UP * float(entry["lift"]))
+		var at: Vector2 = _to_screen(model.global_position + Vector3.UP * float(entry["lift"]) * model.get_parent_node_3d().scale.y)
 		if not at.is_finite() or not area.grow(-4.0).has_point(at):
 			continue
 		var shown: Array = [float(entry["hp"]), float(entry["hp"])]
@@ -156,7 +156,7 @@ func _draw() -> void:
 		var anchor: Node3D = entry["model"]
 		if not is_instance_valid(anchor):
 			continue
-		var at: Vector2 = _to_screen(anchor.global_position + Vector3.UP * 2.35)
+		var at: Vector2 = _to_screen(anchor.global_position + Vector3.UP * 2.35 * anchor.get_parent_node_3d().scale.y)
 		if at.is_finite() and area.has_point(at):
 			_draw_capture(at, entry, unit_scale, font)
 	if feedback != null:

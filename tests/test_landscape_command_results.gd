@@ -31,7 +31,7 @@ func _run() -> void:
     assert(settings.visible and not main.home_menu.visible)
     assert(not menu.visible) # In-battle command menu stays isolated.
     assert(settings.category_buttons.size() == 5)
-    assert(settings.setting_buttons.size() == 4)
+    assert(settings.setting_buttons.size() == 5)
     assert(settings.category_buttons[4].text == "SONIDO")
     _check_sound_settings(settings,main.board,state_before)
     assert(not settings.content_rail.vertical)

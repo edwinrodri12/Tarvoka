@@ -155,10 +155,18 @@ var _opening_live := false
 # Health bars over visible units and end-of-turn capture badges (Edwin, 20-dic).
 var status_overlay: Control
 var enemy_card: PanelContainer
-# "Map only" view (Edwin, 20-dic): the board uses the whole screen; only the
-# end-turn and order controls stay. Visual only, per open view.
+# Full-screen mode (Edwin, 20-23-dic): the board uses the whole screen and
+# everything needed to play floats over it. Visual only; BattleViewMode keeps
+# the choice on this device.
+const ViewMode = preload("res://scripts/ui/BattleViewMode.gd")
+const FullScreenCapsule = preload("res://scripts/ui/BattleFullScreenCapsule.gd")
 var _map_only := false
-var _map_only_wanted := false
+var full_screen_capsule: PanelContainer
+# Shortcuts that only exist in full screen, where the top bar is not shown.
+var _full_screen_tools: Array[Button] = []
+var full_radar_button: Button
+var _full_radar := false
+var _radar_preference := true
 # QA escape hatch: false rebuilds every unit, as before 21-dic.
 var reuse_unit_models := true
 var _map_only_camera := {}
@@ -359,10 +367,14 @@ func _ready() -> void:
     _three_d_shortcuts.offset_top = 67
     _three_d_shortcuts.offset_bottom = 111
     for descriptor in [
+        ["RADAR",_toggle_full_radar,"Mostrar u ocultar el minimapa"],
+        ["⌖",_center_camera_on_own_units,"Centrar fuerzas propias"],
         ["↻",_rotate_camera,"Girar el mapa 3D"],
         ["RANGO",_toggle_ranges,"Mostrar u ocultar rangos legales"],
         ["FPS",_toggle_city_perf,"Mostrar FPS y niveles de detalle de ciudades, Talleres, Bases Aéreas y Centros de Drones"],
-        ["MAPA",_toggle_map_only,"Pantalla completa: el mapa ocupa toda la pantalla"]
+        ["⚑",_open_3d_objectives,"Misión y objetivos"],
+        ["☰",_open_3d_command_center,"Centro de mando y ajustes"],
+        ["COMPLETA",_toggle_map_only,"Pantalla completa: el mapa ocupa toda la pantalla"]
     ]:
         var shortcut := Button.new()
         shortcut.text = str(descriptor[0])
@@ -370,11 +382,19 @@ func _ready() -> void:
         shortcut.custom_minimum_size = Vector2(48,44)
         shortcut.pressed.connect(descriptor[1])
         _three_d_shortcuts.add_child(shortcut)
-        if str(descriptor[0]) == "MAPA":
+        if str(descriptor[0]) in ["RADAR","⌖","⚑","☰"]:
+            shortcut.name = {"RADAR":"RadarCompleta","⌖":"CentrarCompleta","⚑":"ObjetivosCompleta","☰":"MenuCompleta"}[str(descriptor[0])]
+            shortcut.hide()
+            _full_screen_tools.append(shortcut)
+            if str(descriptor[0]) == "RADAR":
+                full_radar_button = shortcut
+        if str(descriptor[0]) == "COMPLETA":
             shortcut.name = "PantallaCompletaMapa"
             shortcut.icon = _full_screen_icon(false)
             map_only_button = shortcut
     _three_d_shortcuts.hide()
+    full_screen_capsule = FullScreenCapsule.new()
+    add_child(full_screen_capsule)
     city_perf_probe=CityPerfProbe.new()
     add_child(city_perf_probe)
     city_perf_probe.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
@@ -437,6 +457,15 @@ func _relayout_3d_safe_overlays() -> void:
     if _three_d_shortcuts == null or city_perf_probe == null:
         return
     var safe: Rect2 = _safe_3d_overlay_rect()
+    if _map_only:
+        var room: Rect2 = safe if safe.has_area() else Rect2(Vector2.ZERO,size)
+        full_screen_capsule.position = room.position+Vector2(9.0,9.0)
+        full_screen_capsule.reset_size()
+        # The order notice uses the free centre of the top edge when it fits
+        # between the capsule and the buttons; otherwise it goes under them.
+        if immersive_hud.size.x >= 1250.0:
+            immersive_hud.order_panel.offset_top = 9.0
+            immersive_hud.order_panel.offset_bottom = 66.0
     if safe.has_area():
         var shortcuts_min: Vector2 = _three_d_shortcuts.get_combined_minimum_size()
         var shortcuts_size := Vector2(maxf(168.0,shortcuts_min.x),maxf(44.0,shortcuts_min.y))
@@ -627,8 +656,56 @@ func _request_3d_site_production(site_pos: Vector2i) -> void:
 
 func _toggle_map_only() -> void:
     set_map_only(not _map_only)
-    # Going to production or 2D and back keeps the player's choice.
-    _map_only_wanted = _map_only
+    # Production, 2D and the next battle keep the player's choice.
+    ViewMode.set_full_screen(_map_only)
+
+# Full screen looks at the board from a low angle, because its depth has to
+# match the height of a wide screen. Heights then grew over the rows behind:
+# aircraft floated two tiles away from their own and units hid each other.
+# Lowering every height around the ground gives the picture of a steeper view
+# while the board still fills the screen. One transform on the scene and on
+# its effects; no unit, animation or rule changes.
+const FULL_SCREEN_RELIEF := 0.6
+
+func relief() -> float:
+    return FULL_SCREEN_RELIEF if _map_only else 1.0
+
+func _apply_relief() -> void:
+    var flat := Transform3D(Basis.from_scale(Vector3(1.0,relief(),1.0)),Vector3.UP*GROUND_Y*(1.0-relief()))
+    for part in [_scene,hit_feedback]:
+        if is_instance_valid(part):
+            part.transform = flat
+
+func _toggle_full_radar() -> void:
+    _full_radar = not _full_radar
+    _sync_full_screen_controls()
+
+# The saved minimap setting rules the normal view; full screen has its button.
+func set_radar_preference(enabled: bool) -> void:
+    _radar_preference = enabled
+    _sync_full_screen_controls()
+
+func _sync_full_screen_controls() -> void:
+    if immersive_hud == null or _three_d_shortcuts == null:
+        return
+    immersive_hud.top_bar.visible = not _map_only
+    immersive_hud.camera_buttons.visible = not _map_only
+    immersive_hud.radar_panel.visible = _full_radar if _map_only else _radar_preference
+    if _map_only:
+        immersive_hud.map_tools_layer.show()
+    else:
+        immersive_hud.set_map_tools_open(immersive_hud._map_tools_open)
+    if immersive_hud.radar_panel.is_visible_in_tree():
+        immersive_hud.radar.queue_redraw()
+    for shortcut in _three_d_shortcuts.get_children():
+        if shortcut in _full_screen_tools:
+            shortcut.visible = _map_only
+        elif shortcut != map_only_button and shortcut.text != "RANGO":
+            shortcut.visible = not _map_only
+    full_radar_button.modulate = Color("#ffdc72") if _full_radar else Color.WHITE
+    full_screen_capsule.visible = _map_only
+    if _map_only:
+        full_screen_capsule.mirror(immersive_hud)
 
 # Full-screen map (Edwin, 20/21-dic): the board itself covers the screen from
 # edge to edge. The long map axis runs along the long screen axis, and the
@@ -730,20 +807,16 @@ func set_map_only(enabled: bool) -> void:
         _auto_fit = _map_only_camera["fit"]
         _map_only_camera.clear()
         _refresh_camera()
+    _apply_relief()
     if is_instance_valid(_climate) and was_map_only != _map_only:
         _climate.void_color = FULL_BOARD_VOID if _map_only else Color.TRANSPARENT
         _climate.advance(0.0,is_instance_valid(_live_board) and bool(_live_board.get("battery_saver")),
             GraphicsPrefs.enabled("shadows"),GraphicsPrefs.enabled("weather_effects"))
     if immersive_hud != null:
-        for part in [immersive_hud.top_bar,immersive_hud.radar_panel,immersive_hud.camera_buttons]:
-            if part != null:
-                part.visible = not _map_only
-    if _three_d_shortcuts != null:
-        for shortcut in _three_d_shortcuts.get_children():
-            if shortcut != map_only_button:
-                shortcut.visible = not _map_only
+        immersive_hud.reflow_for_size(size)
+    _sync_full_screen_controls()
     if map_only_button != null:
-        map_only_button.text = "SALIR" if _map_only else "MAPA"
+        map_only_button.text = "SALIR" if _map_only else "COMPLETA"
         map_only_button.icon = _full_screen_icon(_map_only)
         map_only_button.tooltip_text = "Volver a la vista con controles" if _map_only else "Pantalla completa: el mapa ocupa toda la pantalla"
     _relayout_3d_safe_overlays()
@@ -1399,6 +1472,8 @@ func _sync_immersive_hud(current_choices: Variant = null) -> void:
     if immersive_hud == null or not _immersive_mode or _live_board == null:
         return
     immersive_hud.call("refresh_from_board")
+    if _map_only:
+        full_screen_capsule.mirror(immersive_hud)
     var external_pending:bool=_has_external_pending_order()
     _live_external_pending=external_pending
     var cancel_button:Button=immersive_hud.get("order_cancel") as Button
@@ -1825,6 +1900,7 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
         close_view()
         return false
     _scene = model
+    _apply_relief()
     _apply_water_phase()
     var visual_biome: String = Biomes.from_state(state)
     var background: Color = Color("#394d5b")
@@ -2004,8 +2080,8 @@ func open_from_board(board: Control, show_ranges: bool = true, refresh_controls:
     # order controls against the replacement snapshot.
     if refresh_controls:
         _update_order_ui()
-    if _map_only_wanted and not _map_only:
-        set_map_only(true)
+    if ViewMode.full_screen() != _map_only:
+        set_map_only(ViewMode.full_screen())
     return true
 
 func _current_state() -> Dictionary:
@@ -3474,6 +3550,9 @@ func pick_hit_from_preview(point: Vector2) -> Dictionary:
     var direction: Vector3 = camera.project_ray_normal(at)
     if not origin.is_finite() or not direction.is_finite():
         return {}
+    # The picker knows real heights: undo the full-screen relief on the ray.
+    origin.y = GROUND_Y+(origin.y-GROUND_Y)/relief()
+    direction = Vector3(direction.x,direction.y/relief(),direction.z).normalized()
     return Picker.cast(_cells,origin,direction)
 
 func pick_from_preview(point: Vector2) -> Vector2i:
