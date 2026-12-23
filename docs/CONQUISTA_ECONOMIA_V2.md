@@ -8,6 +8,21 @@ La referencia es el [manual oficial de Advance Wars 2](https://www.nintendo.com/
 - 80 créditos por ciudad al comienzo de los turnos posteriores al inicial de cada facción; no se adelanta ni se duplica la renta al capturar. Dos órdenes y el mismo presupuesto en ambos turnos iniciales. La captura de una ciudad cubre el 40 % del precio de una infantería de línea (200) por turno. Cinco ciudades dan 400 para sostener producción sin confiar en un solo punto de renta.
 - Máximo de 18 instalaciones solo para este perfil versionado. Las partidas del piloto previo conservan 125 por ciudad, su cadencia de apertura y el límite de 16; campaña, partidas clásicas y TV1 sin cambios. No se introducen poderes, veteranía, almacenes ni reglas de puertos nuevos.
 
+## Poblaciones en todos los mapas (23-dic)
+
+Petición de Edwin: edificios repartidos como en Advance Wars, más instalaciones que den recursos y más ciudades cuanto mayor sea el mapa. `ConquestLayout.gd` agrupa ciudades y bases neutrales en poblaciones por todo el campo, reflejadas izquierda-derecha y todas alcanzables por tierra. Funciona en mapas fijos, por semilla y por bioma.
+
+| Mapa | Ciudades | Infantes por bando | Créditos por bando |
+|---|---:|---:|---:|
+| 10 × 8 | 12 | 2 | 400 |
+| 24 × 18 | 28 | 3 | 600 |
+| 40 × 30 | 52 | 4 | 800 |
+
+- Bases neutrales por capturar: armería, depósito, cuartel, centro de drones y base aérea según el tamaño, y astillero donde haya costa suficiente.
+- Renta de 80 por ciudad. Las bases de producción no pagan renta.
+- Los cuatro escenarios fijos de 10 × 8 conservan la apertura equilibrada de abajo y sus partidas guardadas. Las demás usan el perfil `towns_v3`, con un máximo de 96 instalaciones.
+- Se elige en Escaramuza → CONQUISTA. Prueba: `tests/test_conquest_towns.gd`. El equilibrio solo se ha observado en partidas IA contra IA; falta juego humano.
+
 ## Evidencia y decisión (Godot 4.3)
 
 80 aperturas de IA (cuatro mapas × niebla sí/no × ambos iniciadores × cinco configuraciones), hasta diez rondas. Saldo más precio base de unidades vivas, sin pago adelantado del turno siguiente, no equivale a probabilidad de victoria.

@@ -346,7 +346,21 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
 - **Toques perdidos en el centro de una casilla (22-dic).** Lo detectó la CI en `test_full_screen_map`. El rayo se colaba entre los triángulos del suelo por redondeo de 32 bits: 487 de 51.840 rayos dirigidos al centro. Corregido en `BattleTerrainPicker3D.SEAM`; prueba `test_tile_picker_seams`.
 - **CI de la rama:** `test_r2_move_heading_real_orders` agotaba los 420 s en el renderizador por software (también en `877458a3`). Ahora usa `--sample-gl`. El trabajo OpenGL ejecuta todas las pruebas y falla al final con la lista completa.
 - **APK `40d2336`** en Descargas: `TARVOKA-debug-40d2336-pantalla-de-carga.apk`, 116,1 MB, sha256 empieza por `19E065CA`. Run 50979401332. QA de la rama en verde completo: run 50979404879. Sin PR abierto (el #1858 está fusionado): falta la autorización de Edwin.
-- **Punto exacto de continuación (22-dic):**
+- **Validado por Edwin en el S23 Ultra con `40d2336` (23-dic):** la pantalla de carga funciona, la batalla arranca rápido y ya no se detiene al iniciar las animaciones.
+- **Ronda del 23-dic, a partir de esa prueba.** Todo comprobado solo en PC (OpenGL y pruebas); falta Android:
+  - **Acabados** (`f59104717`): el transporte, el IFV, la artillería, el SPG y el lanzador usaban en batalla modelos reducidos incluso en calidad alta. Ahora usan los terminados. El ahorro de batería conserva los reducidos.
+  - **Golpes recibidos** (`ad9df5d8f`, `55875ba1e`): impacto, retroceso, número de daño, barra que baja al llegar el disparo, respuesta, restos y sonido de impacto separado del disparo.
+  - **Compra** (`910f8d71c`): ficha completa con modelo 3D, qué puede atacar, fuerte y débil contra quién (medido con la regla de daño real, 530 parejas). Solo aparece el edificio en uso.
+  - **Conquista** (`1e2d3d9a4`, `ed1ca4952`): poblaciones por todo el mapa. Ver [CONQUISTA_ECONOMIA_V2.md](CONQUISTA_ECONOMIA_V2.md).
+  - **Pantalla completa** (`6b0fa1f5e`): modo para jugar turnos enteros, no solo para mirar. Turno, créditos, marcador, minimapa, rangos, objetivos, menú, órdenes y fin de turno sobre el tablero. Se guarda como ajuste del dispositivo (`BattleViewMode.gd`). En este modo las alturas se dibujan al 60 % (`FULL_SCREEN_RELIEF`) para que las unidades no se tapen; el toque se corrige igual. Prueba: `test_full_screen_play`.
+  - **Pantalla de carga** (`bbb2e486e`): bandos, modo, mapa, clima, ejército propio y consejos que rotan (`BattleLoadingCard.gd`). Nunca muestra el ejército rival. No acorta la espera.
+- **Mejoras de unidades y edificios: no tocar.** Edwin las tiene asignadas a Codex.
+- **Punto exacto de continuación (23-dic):**
+  1. Que Edwin valide en el S23 Ultra la ronda del 23-dic.
+  2. Acortar la carga: hornear en la compilación solo las texturas compartidas del tanque (~1,2 s).
+  3. Primer fotograma tras reconstruir (110–160 ms), memoria, tamaño del APK e IA en mapas grandes.
+  4. PR de esta rama hacia la de integración: esperando la autorización de Edwin.
+- **Punto exacto de continuación (22-dic, sustituido por el anterior):**
   1. Que Edwin valide en el S23 Ultra: fluidez al confirmar, orientación, mapa a pantalla completa y tiempo de la primera batalla (tras instalar y en el segundo arranque).
   2. Hornear en la compilación solo las **texturas** compartidas del tanque (~1,2 s), como los sonidos. Son pocas y no se duplican por facción.
   3. Primer fotograma tras reconstruir (110–160 ms).
