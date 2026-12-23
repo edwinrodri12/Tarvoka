@@ -82,8 +82,18 @@ func _run() -> void:
     assert(Minimap.dimensions(expanded_state)==Vector2i(24,18))
     var expanded_corners: PackedVector2Array = Minimap.viewport_corners(map.size,
         expanded_state,board.size,1.6,Vector2(-100,70))
-    assert(expanded_corners.size()==5)
+    assert(expanded_corners.size()>=4 and expanded_corners[0]==expanded_corners[-1])
     var expanded_bounds: Rect2 = Minimap.local_bounds(map.size,Vector2i(24,18))
+    for corner in expanded_corners:
+        assert(expanded_bounds.grow(0.001).has_point(corner))
+    var fitted: PackedVector2Array = Minimap.viewport_corners(
+        Vector2(750,138),board.state,Vector2(760,720),1.0,Vector2.ZERO)
+    var fitted_bounds := Minimap.local_bounds(Vector2(750,138),Vector2i(10,8))
+    assert(fitted.size()==5)
+    for corner in fitted:
+        assert(fitted_bounds.grow(0.001).has_point(corner))
+    assert(Minimap.viewport_corners(map.size,expanded_state,board.size,1.6,Vector2(10000,10000)).is_empty())
+    assert(Minimap.viewport_corners(map.size,expanded_state,board.size,1.6,Vector2(INF,0)).is_empty())
     var expanded_point: Vector2 = expanded_bounds.position+Vector2(21.5,15.5)*(
         expanded_bounds.size/Vector2(24,18))
     assert(Minimap.point_to_cell(expanded_point,map.size,Vector2i(24,18))==Vector2i(21,15))

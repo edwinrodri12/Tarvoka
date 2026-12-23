@@ -545,13 +545,14 @@ func _ready() -> void:
         role_picker.set_item_text(ew_index,"G15 · Guerra electrónica · V11C FINAL")
     var heli_index: int=P06Models.ROLES.find("attack_heli")
     if heli_index >= 0:
-        role_picker.set_item_text(heli_index,"Helicóptero A01 HAT-29 · V14.15")
+        role_picker.set_item_text(heli_index,"A05 · Helicóptero HAT-29 · V14.15")
     var idx: int = P06Models.ROLES.find("apc")
     if idx >= 0:
         role_picker.set_item_text(idx,"Bastión P06 · V25")
     var tank_index: int = P06Models.ROLES.find("tank")
     if tank_index >= 0:
         role_picker.set_item_text(tank_index,"Tanque G09 · V32 FINAL")
+    _native_naval_install()
     # A review link targets the SAME native Godot Web Studio and selector.
     # Other navigation and all Android/non-Web launches keep P06 as default.
     var launch_role: String=_studio_web_entry_role()
@@ -4116,7 +4117,7 @@ func _rotate(degrees: float) -> void:
     elif _role in ["infantry_medic","infantry_sniper","infantry_logistic"]:
         _medic_cancel_spin()
     super._rotate(degrees)
-    if _role in ["fighter","infantry_medic","infantry_sniper","infantry_logistic","bomber"]:
+    if _native_naval_camera_owned or _role in ["fighter","infantry_medic","infantry_sniper","infantry_logistic","bomber"]:
         _update_camera()
 
 func _fighter_stop_spin() -> void:
@@ -4879,7 +4880,7 @@ func _refresh_unified_studio_navigation() -> void:
             "tank": label="G09 · Tanque · V32 final"
             "apc": label="P06 · Bastión · V25"
             "mlrs": label="G11 · Lanzador · V33"
-            "attack_heli": label="A01 · Helicóptero HAT-29 · V14"
+            "attack_heli": label="A05 · Helicóptero HAT-29 · V14"
             "uav_recon": label="A01 · Dron de reconocimiento · V30 FINAL"
             "fpv": label="A02 · Dron FPV · V31 EN REVISIÓN"
             "loitering": label="A03 · Munición merodeadora · V%s EN REVISIÓN"%A03PreviewArt.REVISION
@@ -4949,6 +4950,7 @@ func _refresh_unified_studio_navigation() -> void:
     if studio_animation_panel!=null:
         studio_animation_panel.visible=not building and studio_active_tab==0
     _studio_rebuild_animation_catalog()
+    _native_naval_sync()
 
 func _install_heli_controls() -> void:
     var column: VBoxContainer=role_picker.get_parent() as VBoxContainer
@@ -5170,7 +5172,7 @@ func _heli_limit_sidebar_width(compact: bool) -> void:
         return
     var role_index: int=P06Models.ROLES.find("attack_heli")
     if role_index>=0:
-        role_picker.set_item_text(role_index,"Helicóptero A01 HAT-29 · V14.15")
+        role_picker.set_item_text(role_index,"A05 · Helicóptero HAT-29 · V14.15")
     # Godot Button.clip_text participates in minimum-size computation.
     # Keep buttons touch-friendly (44px high) instead of truncating canvas.
     for node in column.find_children("*","Button",true,false):
@@ -5232,7 +5234,10 @@ func _heli_refresh_mobile_layout(view_size: Vector2) -> void:
         _heli_reflow_frame(view_size)
 
 func _heli_on_viewport_resize() -> void:
-    _heli_refresh_mobile_layout(get_viewport().get_visible_rect().size)
+    var extent := get_viewport().get_visible_rect().size
+    _heli_refresh_mobile_layout(extent)
+    if _native_naval_camera_owned:
+        _native_naval_reflow(extent)
     if _role=="attack_heli" and model_root!=null:
         _update_camera()
 
@@ -7419,6 +7424,9 @@ func _reset_camera() -> void:
     _update_camera()
 
 func _update_camera() -> void:
+    if _native_naval_camera_owned:
+        _native_naval_fit()
+        return
     super._update_camera()
     if _role=="loitering" and is_instance_valid(camera) and is_instance_valid(preview):
         var aspect_a03:float=float(preview.size.x)/maxf(1.0,float(preview.size.y))
@@ -7645,6 +7653,7 @@ func _stage_p06() -> int:
 
 func _display_role(role: String) -> void:
     _ship_preview_stop()
+    _native_naval_leave()
     _sfx_preview_cancel()
     if _role=="apc" and is_instance_valid(model_root):
         P06Audio.stop(model_root)
@@ -8042,6 +8051,7 @@ func _display_role(role: String) -> void:
 func _switch_category(index: int) -> void:
     _ship_preview_stop()
     _g13_retire_tween()
+    _native_naval_leave()
     _sfx_preview_cancel()
     if is_instance_valid(_studio_sfx_readout):
         _studio_sfx_readout.text="SFX · sin reproducción del banco"
@@ -9052,6 +9062,10 @@ func _process(delta: float) -> void:
         _update_details()
 
 func _update_details() -> void:
+    if _native_naval_camera_owned and is_instance_valid(model_root):
+        detail_label.text="%s · LOD%d · %d mallas"%[_native_naval_caption(_role,model_root),int(model_root.get_meta("native_naval_lod",13)),P06Models.inspect_meshes(model_root)]
+        status_label.text="Inspección naval · acciones y daños exclusivamente visuales"
+        return
     if _role=="loitering" and A03PreviewArt.has_model(model_root) and detail_label!=null and status_label!=null:
         var state_a03:Dictionary=_a03_control.snapshot()
         _a03_sync_action_buttons()
@@ -9182,7 +9196,7 @@ func _update_details() -> void:
         var damage_text: String=""
         if HeliV13.has_model(model_root):
             damage_text=" · daño: %s" % HeliV13.STAGE_LABELS[HeliV13.stage(model_root)]
-        detail_label.text="Helicóptero A01 · %s · %d mallas nativas · rotor y armas 3D%s" % [
+        detail_label.text="Helicóptero A05 · %s · %d mallas nativas · rotor y armas 3D%s" % [
             current_stage,P06Models.inspect_meshes(model_root),damage_text]
         status_label.text="%s · escultura %s cargada%s" % [
             str(Factions.FACTIONS[_faction]["name"]),current_stage,damage_text]
@@ -10894,3 +10908,258 @@ func _a03_sync_action_buttons()->void:
         button.disabled=blocked
         button.text=str(names[3] if paused and current==names[0] else (names[2] if playing and current==names[0] else names[1]))
         button.tooltip_text="Restaura D0 para volver a reproducir esta acción" if blocked else str(button.text)+" · Pulsa para reproducir, pausar o continuar"
+
+
+# Native standalone Studio only. The published Camp/Weather host already
+# owns these four selectors: do not append duplicates or change tactical roles.
+const NATIVE_NAVAL_ENTRIES := {
+    "m03_corvette": {
+        "title": "M03 · Corbeta",
+        "art": preload("res://scripts/ui/M03CorvetteV1.gd"),
+        "controls": preload("res://scripts/ui/M03StudioControlsV1.gd"),
+        "frame": preload("res://scripts/ui/M03StudioFrameV1.gd"),
+        "prefix": "m03",
+    },
+    "m04_frigate": {
+        "title": "M04 · Fragata",
+        "art": preload("res://scripts/ui/M04FrigateV1.gd"),
+        "controls": preload("res://scripts/ui/M04StudioControlsV1.gd"),
+        "frame": preload("res://scripts/ui/M04StudioFrameV1.gd"),
+        "prefix": "m04",
+    },
+    "m07_landing": {
+        "title": "M07 · Buque de desembarco",
+        "art": preload("res://scripts/ui/M07InspectionFinishV16.gd"),
+        "controls": preload("res://scripts/ui/M07StudioControlsV1.gd"),
+        "frame": preload("res://scripts/ui/M07StudioFrameV16.gd"),
+        "prefix": "m07",
+    },
+    "m08_usv": {
+        "title": "M08 · Dron naval",
+        "art": preload("res://scripts/ui/M08SurfaceDroneV1.gd"),
+        "controls": preload("res://scripts/ui/M08StudioControlsV1.gd"),
+        "frame": preload("res://scripts/ui/M08StudioFrameV1.gd"),
+        "prefix": "m08",
+    },
+}
+var _native_naval_indices:Dictionary={}
+var _native_naval_panels:Dictionary={}
+var _native_naval_water:MeshInstance3D
+var _native_naval_camera_owned:bool=false
+var _native_naval_saved_camera:Transform3D
+var _native_naval_saved_projection:int
+var _native_naval_saved_size:float
+var _native_naval_saved_far:float
+var _native_naval_points:PackedVector3Array
+
+func _native_naval_install()->void:
+    if OS.has_feature("web") or get_script().resource_path!="res://scripts/ui/BastionStudioAdapter.gd":
+        return
+    if role_picker==null or studio_quick_panel==null or preview==null:
+        return
+    for role in NATIVE_NAVAL_ENTRIES:
+        var spec: Dictionary = NATIVE_NAVAL_ENTRIES[role]
+        var panel: Control = spec["controls"].new()
+        panel.hide()
+        studio_quick_panel.add_child(panel)
+        panel.connect("rebuild_requested",Callable(self,"_native_naval_rebuild_requested").bind(str(role)))
+        _native_naval_panels[role]=panel
+        var index:int=role_picker.item_count
+        role_picker.add_item(str(spec["title"]))
+        role_picker.set_item_metadata(index,role)
+        _native_naval_indices[index]=role
+    _native_naval_water=MeshInstance3D.new()
+    _native_naval_water.name="NativeNavalWater"
+    var plane:=PlaneMesh.new()
+    plane.size=Vector2(20,20)
+    _native_naval_water.mesh=plane
+    var material:=StandardMaterial3D.new()
+    material.albedo_color=Color("#315D72")
+    material.roughness=0.68
+    _native_naval_water.material_override=material
+    _native_naval_water.position.y=0.035
+    _native_naval_water.hide()
+    preview.add_child(_native_naval_water)
+    preview.size_changed.connect(_native_naval_fit)
+
+func _on_role(index:int)->void:
+    if _native_naval_indices.has(index):
+        _native_naval_open(str(_native_naval_indices[index]),index)
+        return
+    super._on_role(index)
+
+func _native_naval_open(role:String,index:int)->void:
+    if category_picker.selected!=0 or not _native_naval_panels.has(role):
+        return
+    _display_role("line")
+    _native_naval_saved_camera=camera.global_transform
+    _native_naval_saved_projection=camera.projection
+    _native_naval_saved_size=camera.size
+    _native_naval_saved_far=camera.far
+    _native_naval_camera_owned=true
+    _role=role
+    var panel:Control=_native_naval_panels[role]
+    panel.call("select_damage",0)
+    var fp:OptionButton=panel.get("faction_picker")
+    var lp:OptionButton=panel.get("lod_picker")
+    if not _native_naval_rebuild(role,fp.selected-1,[6,8,13][lp.selected]):
+        _display_role("line")
+        role_picker.select(P06Models.ROLES.find("line"))
+        return
+    role_picker.select(index)
+    _native_naval_reflow(get_viewport().get_visible_rect().size)
+    _refresh_unified_studio_navigation()
+
+func _native_naval_reflow(extent: Vector2) -> void:
+    _heli_reflow_frame(extent)
+    var frame := model_holder.get_parent() as BoxContainer
+    var sidebar := frame.get_child(1) as Control
+    sidebar.size_flags_horizontal = Control.SIZE_EXPAND_FILL if frame is VBoxContainer else Control.SIZE_SHRINK_END
+    # The viewport's size_changed signal refits the model and sea after layout.
+
+func _native_naval_revision_ok(role:String,model:Node3D,lod:int)->bool:
+    if not is_instance_valid(model):
+        return false
+    var prefix:String=NATIVE_NAVAL_ENTRIES[role]["prefix"]
+    if int(model.get_meta(prefix+"_lod",-1))!=lod:
+        return false
+    var revision:String=str(model.get_meta(prefix+"_art_revision",""))
+    match role:
+        "m03_corvette":return revision=="1.39"
+        "m04_frigate":return revision==("1.3" if lod==13 else "1.2")
+        "m07_landing":
+            return revision=="1.5" and (lod!=13 or (model.get_meta("m07_uv_finish_candidate","")=="1.6" and model.get_meta("m07_damage_finish_candidate","")=="1.6" and model.get_meta("m07_mechanism_finish_candidate","")=="1.6"))
+        "m08_usv":return revision==("1.7" if lod==13 else "1.3")
+    return false
+
+func _native_naval_caption(role:String,model:Node3D)->String:
+    var spec: Dictionary = NATIVE_NAVAL_ENTRIES[role]
+    var revision:String=str(model.get_meta(str(spec["prefix"])+"_art_revision","?"))
+    if role=="m07_landing" and model.get_meta("m07_uv_finish_candidate","")=="1.6":
+        revision="1.6 inspección (base 1.5)"
+    return "%s · V%s"%[spec["title"],revision]
+
+func _native_naval_rebuild_requested(faction:int,lod:int,role:String)->void:
+    if not _native_naval_camera_owned or _role!=role:
+        return
+    if not _native_naval_rebuild(role,faction,lod) and is_instance_valid(model_root):
+        var panel:Control=_native_naval_panels[role]
+        var fp:OptionButton=panel.get("faction_picker")
+        var lp:OptionButton=panel.get("lod_picker")
+        fp.select(int(model_root.get_meta("native_naval_faction",-1))+1)
+        lp.select([6,8,13].find(int(model_root.get_meta("native_naval_lod",13))))
+        status_label.text="No se pudo reconstruir la variante; se conserva la anterior."
+
+func _native_naval_rebuild(role:String,faction:int,lod:int)->bool:
+    if faction< -1 or faction>=Factions.FACTIONS.size() or lod not in [6,8,13]:
+        return false
+    var spec: Dictionary = NATIVE_NAVAL_ENTRIES[role]
+    var factory: Script = spec["art"]
+    var frame: Script = spec["frame"]
+    var candidate:Node3D=factory.build(faction,lod,true) if role=="m03_corvette" else factory.build(faction,lod)
+    if not _native_naval_revision_ok(role,candidate,lod):
+        if is_instance_valid(candidate):candidate.free()
+        return false
+    candidate.set_meta("native_naval_lod",lod)
+    candidate.set_meta("native_naval_faction",faction)
+    preview.add_child(candidate)
+    candidate.rotation_degrees.y=_yaw
+    var original:Transform3D=camera.global_transform
+    var projection:int=camera.projection
+    var camera_size:float=camera.size
+    var aligned:bool=true
+    if role=="m08_usv":
+        aligned=frame.align_wake_to_water(candidate,candidate.to_local(_native_naval_water.global_position).y)
+    var points:PackedVector3Array=frame.capture_new_model(candidate)
+    var fitted:bool=aligned and not points.is_empty() and frame.fit(camera,candidate,preview,points,_zoom)
+    var panel:Control=_native_naval_panels[role]
+    var attached:bool=false
+    if fitted:
+        attached=bool(panel.call("attach_model",candidate,faction)) if role in ["m04_frigate","m08_usv"] else bool(panel.call("attach_model",candidate))
+    if not attached:
+        candidate.free()
+        camera.global_transform=original
+        camera.projection=projection
+        camera.size=camera_size
+        return false
+    if is_instance_valid(model_root):
+        preview.remove_child(model_root)
+        model_root.queue_free()
+    model_root=candidate
+    _native_naval_points=points
+    _update_details()
+    _native_naval_sync()
+    return true
+
+func _native_naval_fit()->void:
+    if not _native_naval_camera_owned or not is_instance_valid(model_root) or _native_naval_points.is_empty():
+        return
+    var spec: Dictionary = NATIVE_NAVAL_ENTRIES[_role]
+    var frame: Script = spec["frame"]
+    if frame!=null:
+        frame.fit(camera,model_root,preview,_native_naval_points,_zoom)
+    _native_naval_fit_water()
+
+func _native_naval_fit_water()->void:
+    if not is_instance_valid(_native_naval_water) or not is_instance_valid(camera) or not is_instance_valid(preview) or preview.size.x<=0 or preview.size.y<=0:
+        return
+    var dimensions := Vector2(preview.size)
+    var corners := [Vector2.ZERO, Vector2(dimensions.x, 0), dimensions, Vector2(0, dimensions.y)]
+    var sea_y := _native_naval_water.global_position.y
+    # Moving an orthographic camera back along its viewing axis keeps the
+    # ship's framing while putting every corner ray above the waterline.
+    var back := camera.global_basis.z
+    if camera.projection == Camera3D.PROJECTION_ORTHOGONAL and back.y > 0.01:
+        var lowest := INF
+        for corner in corners:
+            lowest = minf(lowest, camera.project_ray_origin(corner).y)
+        if lowest < sea_y + 0.05:
+            var shift := (sea_y + 0.05 - lowest) / back.y
+            camera.global_position += back * shift
+            camera.far += shift
+    var half_extent := Vector2(10, 10)
+    var farthest := camera.far
+    for point in corners:
+        var origin := camera.project_ray_origin(point)
+        var direction := camera.project_ray_normal(point)
+        if absf(direction.y) < 0.00001:
+            continue
+        var distance := (sea_y - origin.y) / direction.y
+        if distance <= 0.0 or not is_finite(distance):
+            continue
+        var hit := origin + direction * distance - _native_naval_water.global_position
+        half_extent = half_extent.max(Vector2(absf(hit.x), absf(hit.z)) + Vector2.ONE)
+        farthest = maxf(farthest, distance + camera.near + 2.0)
+    _native_naval_water.scale = Vector3(half_extent.x / 10.0, 1.0, half_extent.y / 10.0)
+    camera.far = farthest
+
+func _native_naval_sync()->void:
+    if _native_naval_panels.is_empty():
+        return
+    var active:bool=_native_naval_camera_owned and category_picker.selected==0 and _native_naval_panels.has(_role)
+    for role in _native_naval_panels:
+        var panel:Control=_native_naval_panels[role]
+        var show_panel:bool=active and role==_role and studio_active_tab==0
+        panel.visible=show_panel
+    _native_naval_water.visible=active
+    if active:
+        _native_naval_fit_water()
+        studio_animation_panel.hide()
+        faction_picker.hide()
+        damage_picker.hide()
+        studio_overview_label.text=_native_naval_caption(_role,model_root)
+
+func _native_naval_leave()->void:
+    if not _native_naval_camera_owned:
+        return
+    if _native_naval_panels.has(_role):
+        var panel:Control=_native_naval_panels[_role]
+        panel.call("detach_model")
+        panel.hide()
+    _native_naval_water.hide()
+    camera.global_transform=_native_naval_saved_camera
+    camera.projection=_native_naval_saved_projection
+    camera.size=_native_naval_saved_size
+    camera.far=_native_naval_saved_far
+    _native_naval_points=PackedVector3Array()
+    _native_naval_camera_owned=false

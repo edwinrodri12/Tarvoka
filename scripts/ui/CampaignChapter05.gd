@@ -1,6 +1,8 @@
 extends Control
 class_name TarvokaChapter05Screen
 
+const RadioLog = preload("res://scripts/ui/CampaignRadioLog.gd")
+const CheckpointReview = preload("res://scripts/ui/CampaignCheckpointReview.gd")
 const Mission = preload("res://scripts/core/CampaignEvacuationMission.gd")
 const Civil = preload("res://scripts/core/CampaignCivilianEscort.gd")
 const Orders = preload("res://scripts/core/CampaignEvacuationOrders.gd")
@@ -9,6 +11,7 @@ const Store = preload("res://scripts/core/CampaignEvacuationStore.gd")
 const ConvoyStore = preload("res://scripts/core/CampaignConvoyStore.gd")
 const Board = preload("res://scripts/ui/CampaignEvacuationBoard.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
+const Navigation = preload("res://scripts/ui/CampaignNavigation.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
@@ -28,6 +31,7 @@ var columns: BoxContainer
 var progress_label: Label
 var objective_label: Label
 var dialogue_label: Label
+var radio_history: RadioLog
 var notice_label: Label
 var selection_label: Label
 var begin_button: Button
@@ -40,6 +44,7 @@ var site_button: Button
 var escort_group := ""
 var restart_button: Button
 var restart_dialog: ConfirmationDialog
+var recovery_dialog: CheckpointReview
 var action_footer: VBoxContainer
 var sidebar_scroll: ScrollContainer
 
@@ -95,6 +100,7 @@ func _ready() -> void:
     sidebar_layout.add_theme_constant_override("separation",6)
     sidebar.add_child(sidebar_layout)
     var scroll := ScrollContainer.new()
+    scroll.follow_focus = true
     sidebar_scroll = scroll
     scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
     scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -109,6 +115,10 @@ func _ready() -> void:
     _label(panel,"12 turnos · Pausa rival anunciada · Sin blancos civiles",13)
     selection_label = _label(panel,"",15)
     dialogue_label = _label(panel,"COMANDANCIA: Las fronteras no tienen fiebre. La gente sí.",15)
+    radio_history = RadioLog.new()
+    radio_history.name = "HistorialRadio"
+    panel.add_child(radio_history)
+    radio_history.configure("COMANDANCIA: Las fronteras no tienen fiebre. La gente sí.",Mission.EVENTS)
     dialogue_label.add_theme_color_override("font_color",Chrome.MUTED)
     notice_label = _label(panel,"",14)
     notice_label.add_theme_color_override("font_color",Chrome.GOLD)
@@ -138,15 +148,15 @@ func _ready() -> void:
     restart_dialog.dialog_text = "Se reemplazará solo el checkpoint de C05. Los capítulos completados y las partidas libres no se modificarán."
     restart_dialog.confirmed.connect(_restart_confirmed)
     add_child(restart_dialog)
+    recovery_dialog = CheckpointReview.new()
+    recovery_dialog.confirmed.connect(_replace_unreadable_checkpoint)
+    recovery_dialog.canceled.connect(_cancel_recovery)
+    add_child(Navigation.new(_back, _cancel_for_system_back, [recovery_dialog, restart_dialog]))
+    add_child(recovery_dialog)
     get_viewport().size_changed.connect(_layout)
     _layout()
-    report = Store.load_report(checkpoint_path)
-    if not report["state"].is_empty():
-        begin_button.text = "REVISAR MISIÓN" if report["state"]["status"] != "active" else "REANUDAR EVACUACIÓN"
-        notice_label.text = "Copia anterior recuperada; reanuda para continuar." if report["recovered"] else "Checkpoint disponible. Nada se modifica hasta confirmar."
-    elif report["exists"]:
-        begin_button.text = "INICIAR DE NUEVO"
-        notice_label.text = "No se pudo recuperar el checkpoint. Iniciar de nuevo lo reemplazará."
+    report = CheckpointReview.read_report(checkpoint_path, Store.load_report)
+    _present_checkpoint()
     _refresh()
 
 func _label(parent: Node, value: String, font_size: int) -> Label:
@@ -183,19 +193,52 @@ func _completed(state: Dictionary) -> bool:
 func _remember_completion(state: Dictionary) -> bool:
     return checkpoint_path != completion_path and Access.remember_c05(state,completion_path)
 
+func _present_checkpoint() -> void:
+    CheckpointReview.present(report,begin_button,notice_label,"INICIAR EVACUACIÓN","REANUDAR EVACUACIÓN","REVISAR MISIÓN")
+
+func _checkpoint_unchanged() -> bool:
+    var current: Dictionary = CheckpointReview.read_report(checkpoint_path, Store.load_report)
+    if current == report:
+        return true
+    report = current
+    _present_checkpoint()
+    notice_label.text = "El guardado cambió. Revisa la opción disponible antes de continuar.\n"+notice_label.text
+    _refresh()
+    return false
+
 func _begin() -> void:
-    if not mission.is_empty() or not _allowed():
+    if not mission.is_empty() or not _allowed() or recovery_dialog.pending:
         return
-    report = Store.load_report(checkpoint_path)
+    if not _checkpoint_unchanged():
+        return
     if not report["state"].is_empty():
         mission = report["state"]
         notice_label.text = "Copia anterior recuperada." if report["recovered"] else "Misión reanudada."
         _restore_dialogue()
         _refresh()
+    elif report.get("exists",false):
+        recovery_dialog.request()
     else:
         _new_mission()
 
-func _new_mission() -> void:
+func _cancel_recovery() -> void:
+    if recovery_dialog.consume():
+        notice_label.text = "Inicio cancelado. El guardado no se ha modificado."
+
+func _replace_unreadable_checkpoint() -> void:
+    if not recovery_dialog.consume():
+        return
+    if not mission.is_empty() or not _allowed() or not _checkpoint_unchanged():
+        return
+    if report["state"].is_empty() and report.get("exists",false):
+        _new_mission(true)
+
+func _new_mission(replace_unreadable: bool = false) -> void:
+    if mission.is_empty():
+        if not _allowed() or not _checkpoint_unchanged():
+            return
+        if not report["state"].is_empty() or (report.get("exists",false) and not replace_unreadable):
+            return
     if not _allowed():
         return
     if _completed(mission):
@@ -207,6 +250,8 @@ func _new_mission() -> void:
         notice_label.text = "No se pudo guardar el inicio. Vuelve a intentarlo."
         return
     mission = fresh
+    recovery_dialog.pending = false
+    radio_history.reset()
     selected = ""
     pending = Vector2i(-1,-1)
     escort_group = ""
@@ -327,6 +372,7 @@ func _back() -> void:
     get_tree().change_scene_to_file.call_deferred("res://scenes/Main.tscn")
 
 func _refresh() -> void:
+    radio_history.sync_state(mission)
     var started: bool = not mission.is_empty()
     view = Mission.observed(mission if started else Mission.start())
     if view.is_empty():
@@ -381,3 +427,9 @@ func _refresh() -> void:
     site_button.visible = active
     end_button.visible = active
     restart_button.visible = started
+
+func _cancel_for_system_back() -> bool:
+    if pending == Vector2i(-1,-1):
+        return false
+    _cancel()
+    return true

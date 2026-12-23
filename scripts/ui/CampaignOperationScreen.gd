@@ -126,9 +126,9 @@ func _confirm_restart() -> void:
     if not _departing:
         super._confirm_restart()
 
-func _restart() -> void:
+func _restart(replace_unreadable: bool = false) -> void:
     if not _departing:
-        super._restart()
+        super._restart(replace_unreadable)
 
 func _back() -> void:
     if not _departing and not restart_dialog.visible:

@@ -147,6 +147,7 @@ func _check_public_phase_authority()->void:
                 var before:Dictionary=bad.duplicate(true)
                 assert(Hints.for_unit(bad,"own")=={"moves":{},"attacks":{}})
                 assert(Hints.friendly_weapon_coverage(bad,"own").is_empty())
+                assert(Hints.friendly_ranges(bad, "own") == {"moves": {}, "attacks": {}, "coverage": {}})
                 for viewer in [side,1-side]:
                     assert(Hints.unit_summary(bad,"own",viewer)==_summary_separate_sight_reference(bad,"own",viewer))
                 assert(not Session.move(bad,"own",Vector2i(3,3))["valid"])

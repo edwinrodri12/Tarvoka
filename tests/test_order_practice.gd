@@ -19,8 +19,33 @@ func _touch(board: Board, cell: Vector2i, canceled := false) -> void:
         event.pressed = down
         event.canceled = canceled and not down
         event.position = board.get_global_transform_with_canvas() * point
-        root.push_input(event,true)
+        board.get_viewport().push_input(event,true)
     await process_frame
+    await process_frame
+
+func _compact_layouts(live: Board) -> void:
+    var viewport := SubViewport.new()
+    root.add_child(viewport)
+    viewport.size=Vector2i(780,360)
+    var menu := Settings.new()
+    viewport.add_child(menu)
+    menu.open_for(live,true,2)
+    var drill := menu.practice
+    for dimensions in [Vector2i(780,360),Vector2i(915,412),Vector2i(1280,720),Vector2i(780,360)]:
+        viewport.size=dimensions
+        for frame in 8:
+            await process_frame
+        var practice_board: Board = drill.board
+        _check(is_instance_valid(practice_board),"tablero compacto activo")
+        if not is_instance_valid(practice_board):
+            break
+        var clip: Rect2 = menu.controls_scroll.get_global_rect()
+        _check(clip.grow(1.0).encloses(practice_board.get_global_rect()),"tablero completo "+str(dimensions))
+        _check(drill.confirm.custom_minimum_size.y>=48 and drill.coordinate_toggle.custom_minimum_size.y>=48,"objetivos táctiles conservados")
+        drill.reset.pressed.emit()
+        await _touch(practice_board,Vector2i(1,5))
+        _check(practice_board.selected_id=="B","fila inferior alcanzable "+str(dimensions))
+    viewport.queue_free()
     await process_frame
 
 func _run() -> void:
@@ -72,7 +97,16 @@ func _run() -> void:
     menu.hide()
     await process_frame
     _check(drill.board==null and live.state==initial,"salida sin modificar la batalla")
+    menu.open_for(live,true,2)
+    await process_frame
+    _check(menu.category_index==2 and is_instance_valid(drill.board),"entrada directa a academia")
+    _check(live.state==initial,"entrada directa conserva partida")
+    menu.hide()
+    await process_frame
+    _check(drill.board==null,"limpieza de entrada directa")
     menu.free()
+    await _compact_layouts(live)
+    _check(live.state==initial,"dimensiones compactas conservan partida")
     live.free()
     await process_frame
     if not failures:

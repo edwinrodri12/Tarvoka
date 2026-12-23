@@ -156,22 +156,20 @@ static func safe_snapshot(state: Dictionary, viewer: int = 0,
 static func viewport_corners(canvas_size: Vector2, state: Dictionary,
         board_size: Vector2, zoom: float, pan: Vector2) -> PackedVector2Array:
     var dims: Vector2i = dimensions(state)
-    var bounds: Rect2 = local_bounds(canvas_size,dims)
+    var grid := PackedVector2Array()
+    if not board_size.is_finite() or not is_finite(zoom) or not pan.is_finite():
+        return grid
     var hw: float = IsoTransform.half_width(board_size,zoom,dims)
-    var result := PackedVector2Array()
-    if hw <= 0.0 or bounds.size.x <= 0.0:
-        return result
+    if hw <= 0.0:
+        return grid
     var base: Vector2 = IsoTransform.origin(board_size,zoom,pan,dims)
-    var cell_size: Vector2 = bounds.size / Vector2(dims)
     for corner in [Vector2.ZERO,Vector2(board_size.x,0),
             board_size,Vector2(0,board_size.y)]:
         var d: Vector2 = corner - base
         var u: float = d.x / hw
         var v: float = d.y / (hw * 0.5)
-        var grid: Vector2 = Vector2((u+v)*0.5,(v-u)*0.5) + Vector2(0.5,0.5)
-        result.append(bounds.position+grid*cell_size)
-    result.append(result[0])
-    return result
+        grid.append(Vector2((u+v)*0.5,(v-u)*0.5) + Vector2(0.5,0.5))
+    return projected_viewport_corners(canvas_size,dims,grid)
 
 # Classic view uses the same fitted tile size and centered origin as
 # TouchBoard._cell_size / _board_origin. Clip to the map, so the outline
@@ -206,6 +204,9 @@ static func projected_viewport_corners(canvas_size: Vector2, dims: Vector2i,
     var bounds: Rect2 = local_bounds(canvas_size,dims)
     if grid.size() < 3 or bounds.size.x <= 0.0 or bounds.size.y <= 0.0:
         return result
+    for corner in grid:
+        if not corner.is_finite():
+            return result
     var frame := PackedVector2Array([Vector2.ZERO,Vector2(dims.x,0),
         Vector2(dims),Vector2(0,dims.y)])
     var clipped: Array[PackedVector2Array] = Geometry2D.intersect_polygons(grid,frame)

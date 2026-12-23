@@ -6,6 +6,10 @@ extends RefCounted
 # next scene; any difference in its key falls back to a normal build.
 # Ships and strike aircraft keep their own wreck and pose owners: never here.
 # Engineers release their Android index before collect() runs.
+# The G13 driver keeps ownership of its own active actor (FLAG) until the old
+# scene is disposed.
+const Cache = preload("res://scripts/ui/UnitModelTemplateCache.gd")
+const G13Actions = preload("res://scripts/ui/G13BattleActionsV70.gd")
 const ROLES := ["scout", "assault", "piercer", "tank", "bulwark",
     "ew", "logistics", "uav_recon", "attack_heli",
     "line", "engineer", "artillery", "apc", "ifv", "spg", "sam",
@@ -25,7 +29,7 @@ func collect(scene: Node3D, playing: Dictionary) -> void:
     for child in scene.get_children():
         if not (child is Node3D and child.has_meta(TOKEN) and child.has_meta(REST)):
             continue
-        if child.has_meta(TOUCHED) or child.is_queued_for_deletion() or not child.visible:
+        if child.has_meta(TOUCHED) or child.has_meta(G13Actions.FLAG) or child.is_queued_for_deletion() or not child.visible:
             continue
         var name := str(child.name)
         if not name.begins_with("Unidad3D_"):

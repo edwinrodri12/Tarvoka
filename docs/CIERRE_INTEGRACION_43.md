@@ -24,6 +24,14 @@ En el mapa 0 el explorador ocupó el único relé al alcance del tanque. En el 2
 
 La vista 3D de apertura con niebla en mapas grandes encuadra la formación aliada. Solo intervienen los efectivos propios vivos. La vista de mapa completo sigue disponible y al salir recupera el encuadre. Se retiró el acceso inactivo a 3D que aparecía dentro de la propia vista 3D. Se verificaron 96 centros proyectados, cuatro proporciones, ambos bandos y mapas de 24 × 18 y 40 × 30. Las capturas comparan la misma semilla 12345 en Mesa a 960 × 540.
 
+## Academia, producción y campaña
+
+- **Academia táctica** abre desde Inicio. Ocho prácticas en un tablero independiente, con controles por casillas y captura de 20 puntos en dos turnos propios. Se comprobó que Atrás conserva la partida y los guardados. [Vista a 1520 × 720 con recorte asimétrico](qa/integracion/academia.png).
+- **Producción aérea** enlaza los dos catálogos propios y muestra el saldo tras confirmar la compra. La base aérea y el centro de drones mantienen producción y reabastecimiento independientes. [Vista y prueba de los dos bandos](D1_CENTRO_DRONES.md).
+- **Campaña** protege los checkpoints ilegibles con confirmación y comprueba que el archivo siga siendo el mismo al confirmar. El historial de radio muestra los mensajes ya recibidos. Pasaron las escenas C01–C08 y la reanudación de la campaña con 50 archivos. [Registro de campaña](CAMPANA_INTEGRACION_43.md).
+
+El visor nativo incorpora las cuatro embarcaciones M03, M04, M07 y M08 con rotación, variantes y animación de hundimiento. El HAT-29 V14.15 figura como A05. [Capturas y resultados del visor](ATLAS_INTEGRACION_43.md#visor-naval-nativo).
+
 ## Cambios comprobados
 
 | Área | Alcance y evidencia |
@@ -66,6 +74,18 @@ En eliminación el umbral de seguimiento sigue en 50 fases. Seis partidas termin
 
 Se integraron los cambios compatibles de las solicitudes 1853–1856, 1858–1859, 1861–1863 y 1865. Se adaptaron las pruebas y la inversión de la 1866. El piloto trasladaba Rompedor al cuartel y eliminaba III. Se conservó la progresión de tres niveles, con Rompedor en blindados, ingeniero en cuartel II y asalto en III.
 
+## Selección en batalla 3D
+
+En mapas de 10 × 8, 24 × 18 y 40 × 30 con 8, 32 y 64 unidades se midieron pulsaciones reales en niebla. La vista comparte una sola consulta de movimiento y visión para los alcances. Conserva hasta cuatro conjuntos de mallas durante la misma escena y un cursor por escena. Los controles ocultos dejaron de calcular opciones de orden. Al confirmar un movimiento se invalida la caché y la vista vuelve a proyectar la niebla.
+
+En el mapa de 64 unidades, la selección repetida tardó 7,4 ms de mediana y 12,5 ms en el percentil 95. Confirmar un movimiento todavía tardó 236 ms en esa corrida y construir las unidades ocupó 69 ms. Las cifras miden el trabajo síncrono de entrada en Mesa. [Muestras completas](qa/integracion/seleccion-3d.txt).
+
+La reconstrucción comparte una consulta para visión activa y explorada, recompone una vez los controles de órdenes y conserva modelos compatibles de Guardias y antiaéreos G13. Se verificaron poses y materiales de Guardias, animación del G13 activo, ocultación y cambio de bando. Las corridas con autoguardado validan que el estado nuevo se puede volver a leer tras una orden.
+
+## Confirmaciones y navegación
+
+La confirmación incrustada atenúa la pantalla de fondo y elimina la capa al cerrar. En campaña, Atrás cancela primero el diálogo o la orden preparada. Desde una misión sin pendientes regresa a capítulos. Se abrió C01–C50 y se verificó el retorno de C50 y el guardado de C01 al cancelar. [Recorrido y captura](CAMPANA_INTEGRACION_43.md).
+
 ## Recorrido y reproducción
 
 Godot 4.3 estable en Linux con OpenGL de Mesa. Se confirmaron órdenes en L para las 32 clases y se procesaron 200 fotogramas por clase a paso fijo. El modo de muestreo fuerza un dibujo durante el desplazamiento de cada unidad. De 1.253 muestras de movimiento, 19 superaron 35° de diferencia instantánea, dentro de la tolerancia del ensayo para giros. Se comprobó la llegada a cada destino. No es una medición de FPS de teléfono.
@@ -94,6 +114,7 @@ TARVOKA_QA_PROFILE="$profile" XDG_DATA_HOME="$profile/data" TARVOKA_MOVEMENT_QA_
 
 ## Reanudación
 
-1. En IA, comparar respuestas que protejan al explorador y eviten ceder dos relés en el primer intercambio. Medir por mapa, lado y niebla frente a `metas.tsv`. Descartar ajustes condicionados al identificador del escenario.
-2. En Android físico medir tiempo de selección, primer movimiento, pausas, memoria, suspensión y retorno en perfiles normal y ahorro. Revisar las tres capturas de referencia y los nueve biomas. No hay certificación de rendimiento del S23 Ultra.
-3. Mantener fuera de la distribución los pilotos de red y Workshop hasta validar identidad, reconexión entre dispositivos, moderación, despliegue y privacidad. Seguir el [registro integral](REVISION_TARVOKA_43.tsv) para licencias, traducción y publicación. La firma y la aceptación de tienda siguen pendientes.
+1. Separar el coste del autoguardado y el de la reconstrucción tras una orden en `tests/test_live_range_selection.gd`. Usar `--measure-autosave` y `--open-vision` como variantes. Medir primero la geometría y decoración estáticas en mapas grandes antes de conservar más modelos entre escenas. Usar las [muestras síncronas y recuentos de reutilización](qa/integracion/seleccion-3d.txt) de referencia y comprobar poses, rutas, contacto y cambios de niebla.
+2. En IA, comparar respuestas que protejan al explorador y eviten ceder dos relés en el primer intercambio. Medir por mapa, lado y niebla frente a `metas.tsv`. Descartar ajustes condicionados al identificador del escenario.
+3. En Android físico medir tiempo de selección, primer movimiento, pausas, memoria, suspensión y retorno en perfiles normal y ahorro. Revisar las tres capturas de referencia y los nueve biomas. No hay certificación de rendimiento del S23 Ultra.
+4. Mantener fuera de la distribución los pilotos de red y Workshop hasta validar identidad, reconexión entre dispositivos, moderación, despliegue y privacidad. Seguir el [registro integral](REVISION_TARVOKA_43.tsv) para licencias, traducción y publicación. La firma y la aceptación de tienda siguen pendientes.

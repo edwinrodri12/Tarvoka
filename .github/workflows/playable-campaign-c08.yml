@@ -2,6 +2,10 @@ name: TARVOKA campaign scenarios from C08
 on:
   pull_request:
     paths:
+      - 'scripts/ui/CampaignFieldScreen.gd'
+      - 'scripts/ui/CampaignCheckpointReview.gd'
+      - 'scripts/ui/CampaignRadioLog.gd'
+      - 'tests/test_campaign_communications.gd'
       - 'scripts/core/Campaign*.gd'
       - 'scripts/core/MoveActions.gd'
       - 'scripts/core/BattleActions.gd'
@@ -108,6 +112,11 @@ jobs:
           python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
             --require-receipt tests/test_campaign_pass_mission.gd 'PASS C08 pass: both orders, armored defense, infantry ownership, withdrawal, defeats and checkpoint replay' \
             tests/test_campaign_pass_mission.gd
+      - name: Verify campaign communications and checkpoint history
+        run: |
+          python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
+            --require-receipt tests/test_campaign_communications.gd 'PASS campaign communications: chronological delivered events, no future branches, terminal ending and real checkpoint replay' \
+            tests/test_campaign_communications.gd
       - name: Verify saved order and touch controls under OpenGL
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
@@ -117,6 +126,7 @@ jobs:
           mkdir -p "$TARVOKA_C08_RENDER_DIR"
           xvfb-run -a -s '-screen 0 1280x720x24' python3 tools/run_isolated_godot_qa.py --godot /tmp/godot \
             --renderer gl_compatibility --timeout 120 \
+            --require-receipt tests/test_playable_campaign_c08.gd 'PASS C08 checkpoint review: invalid consent, cancellation, external repair and safe resume' \
             --require-receipt tests/test_playable_campaign_c08.gd 'PASS C08 playable: C07 gate, touch confirmation, saved order, victory, G06 archive and replay' \
             tests/test_playable_campaign_c08.gd 2>&1 | tee "$TARVOKA_C08_RENDER_DIR/results.log"
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' "$TARVOKA_C08_RENDER_DIR/results.log"; then exit 1; fi

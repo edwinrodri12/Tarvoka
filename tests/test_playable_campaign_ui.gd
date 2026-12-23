@@ -162,6 +162,14 @@ func _test() -> void:
     assert(screen.dialogue_label.text.contains("PACTO ESCARLATA"))
     assert(Store.load(CAMPAIGN_TEST) == screen.mission)
     var original_c01: String = FileAccess.get_file_as_string(CAMPAIGN_TEST)
+    var initial_transcript: String = screen.radio_history.transcript_label.text
+    assert(screen.radio_history.visible and not screen.radio_history.transcript_label.visible)
+    screen.radio_history.toggle.pressed.emit()
+    assert(screen.radio_history.transcript_label.visible and initial_transcript.contains("PACTO ESCARLATA"))
+    assert(not initial_transcript.contains("Nudo Siete"))
+    assert(FileAccess.get_file_as_string(CAMPAIGN_TEST)==original_c01)
+    screen.radio_history.toggle.pressed.emit()
+    assert(not screen.radio_history.transcript_label.visible)
     screen.use_native_3d = true
     screen._sync_native()
     await process_frame
@@ -224,6 +232,7 @@ func _test() -> void:
     assert(resumed.mission["events_seen"] == ["C01_START"])
     assert(resumed.board.state == resumed.mission["battle"])
     assert(resumed.notice_label.text.contains("reanudado"))
+    assert(resumed.radio_history.transcript_label.text==initial_transcript and not resumed.radio_history.transcript_label.visible)
     assert(FileAccess.get_file_as_string(SKIRMISH_TEST) == skirmish_before)
 
     # Exercise actual turn transitions through Session (without AI moving
@@ -247,6 +256,8 @@ func _test() -> void:
     assert(Mission.available_unlocks(resumed.mission) == ["G01"])
     assert(resumed.progress_label.text.contains("VICTORIA"))
     assert(resumed.dialogue_label.text.contains("ALIANZA NORTE"))
+    assert(resumed.radio_history.transcript_label.text.contains("mantengamos abiertas"))
+    var terminal_transcript: String = resumed.radio_history.transcript_label.text
     assert(resumed.end_button.disabled)
     assert(Store.load(CAMPAIGN_TEST) == resumed.mission)
     assert(FileAccess.get_file_as_string(SKIRMISH_TEST) == skirmish_before)
@@ -260,13 +271,66 @@ func _test() -> void:
     assert(finished.mission["status"] == "completed")
     assert(finished.board.campaign_locked)
     assert(finished.progress_label.text.contains("VICTORIA"))
+    assert(finished.radio_history.transcript_label.text==terminal_transcript)
     # Explicit replay does not delete the skirmish checkpoint.
+    finished.radio_history.toggle.pressed.emit()
+    assert(finished.radio_history.transcript_label.visible)
+    # A blocked transaction must preserve the completed mission and its
+    # visible radio history instead of starting an unsaved new battle.
+    var completed_before: Dictionary = finished.mission.duplicate(true)
+    var board_before: Dictionary = finished.board.state.duplicate(true)
+    var completed_bytes: PackedByteArray = FileAccess.get_file_as_bytes(CAMPAIGN_TEST)
+    var blocked: String = ProjectSettings.globalize_path(CAMPAIGN_TEST+".tmp")
+    assert(DirAccess.make_dir_absolute(blocked)==OK)
     finished._start_fresh()
+    assert(finished.mission==completed_before and finished.board.state==board_before)
+    assert(finished.radio_history.transcript_label.visible and finished.radio_history.transcript_label.text==terminal_transcript)
+    assert(FileAccess.get_file_as_bytes(CAMPAIGN_TEST)==completed_bytes and finished.notice_label.text.contains("No se pudo guardar"))
+    assert(DirAccess.remove_absolute(blocked)==OK)
+    finished._start_fresh()
+    assert(not finished.radio_history.transcript_label.visible and finished.radio_history.transcript_label.text==initial_transcript)
     assert(finished.mission["status"] == "active")
     assert(finished.mission["events_seen"] == ["C01_START"])
     assert(FileAccess.get_file_as_string(SKIRMISH_TEST) == skirmish_before)
+    var valid_start: String = FileAccess.get_file_as_string(CAMPAIGN_TEST)
     finished.queue_free()
     await process_frame
+    _cleanup(CAMPAIGN_TEST)
+    var invalid_file := FileAccess.open(CAMPAIGN_TEST,FileAccess.WRITE)
+    assert(invalid_file!=null)
+    invalid_file.store_string("{}")
+    invalid_file.close()
+    var review := Chapter.new()
+    review.checkpoint_path = CAMPAIGN_TEST
+    root.add_child(review)
+    await process_frame
+    assert(review.mission.is_empty() and review.board.campaign_locked and not review.board.visible)
+    assert(review.end_button.disabled and review.restart_button.text=="INICIAR DE NUEVO")
+    assert(FileAccess.get_file_as_string(CAMPAIGN_TEST)=="{}")
+    review._ask_restart()
+    assert(review._restart_pending)
+    review.restart_dialog.hide()
+    review.restart_dialog.canceled.emit()
+    assert(not review._restart_pending and review.mission.is_empty())
+    review.restart_dialog.confirmed.emit()
+    assert(FileAccess.get_file_as_string(CAMPAIGN_TEST)=="{}")
+    review._ask_restart()
+    assert(review._restart_pending)
+    var repaired := FileAccess.open(CAMPAIGN_TEST,FileAccess.WRITE)
+    assert(repaired!=null)
+    repaired.store_string(valid_start)
+    repaired.close()
+    review.restart_dialog.hide()
+    review.restart_dialog.confirmed.emit()
+    assert(review.mission.is_empty() and review.restart_button.text=="REANUDAR")
+    assert(FileAccess.get_file_as_string(CAMPAIGN_TEST)==valid_start)
+    review._ask_restart()
+    assert(not review.mission.is_empty() and review.board.visible and not review.board.campaign_locked)
+    assert(FileAccess.get_file_as_string(CAMPAIGN_TEST)==valid_start)
+    assert(FileAccess.get_file_as_string(SKIRMISH_TEST)==skirmish_before)
+    review.queue_free()
+    await process_frame
+    print("PASS C01 guarded restart: failed save, unreadable checkpoint, stale confirmation and safe resume")
 
     # The main menu must present a live entry point instead of an inert label.
     var menu := Main.new()
@@ -279,5 +343,6 @@ func _test() -> void:
     await process_frame
     _cleanup(CAMPAIGN_TEST)
     _cleanup(SKIRMISH_TEST)
+    print("PASS C01 radio history: read-only transcript, resume, terminal history and reset")
     print("Playable Campaign C01: UI, turn bridge, dialogue, victory and isolated save PASS.")
     quit()

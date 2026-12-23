@@ -1,0 +1,31 @@
+PASS C01 save isolation: foreign chapters and invalid namespaces rejected
+PASS C01 guarded restart: failed save, unreadable checkpoint, stale confirmation and safe resume
+PASS C01 radio history: read-only transcript, resume, terminal history and reset
+Playable Campaign C01: UI, turn bridge, dialogue, victory and isolated save PASS.
+PASS C02 checkpoint review: stale preview, cancellation, guarded replacement and resume
+PASS C02 completion archive: durable G03 after replay, invalid awards rejected, idempotent save
+PASS C02 selector: locked before C01, unlocked after completion, C03 remains unavailable
+PASS C02 playable UI: gated briefing, real taps, confirm/cancel, 4-turn extraction, resume, recovery and isolated saves
+PASS C03 checkpoint review: stale preview, cancellation, guarded replacement and resume
+PASS C03 native rescue: real taps, physical rubble, repair order, 3-turn evacuation, optional archive, recovery and replay isolation
+PASS C03 selector: gated by completed C02, C04 remains unavailable
+PASS C04 checkpoint review: stale preview, cancellation, guarded replacement and resume
+PASS campaign earned progress: archived completion survives replay; planned awards never granted
+PASS C04 selector: completed C03 required, no implicit save, C05 unlocked only after C04 completion
+PASS C04 native scene: earned C03 access, staged inspection/movement/combat/escort, 8-turn rescue and preserved completion
+PASS C05 checkpoint review: stale preview, cancellation, guarded replacement and resume
+PASS C05 selector: earned C04 gate, G02 profile separate from families, replay archive, C06 unlocked only after C05 completion
+PASS C05 native scene: earned C04 access, two captures, forest decision, separate escorts, announced pause, recovery and durable urban profile
+PASS C06 checkpoint review: stale preview, cancellation, guarded replacement and resume
+PASS C06 selector: earned C05 gate, G16 family and G02 profile, archived narrative, C07 unlocked
+PASS C06 native scene: earned C05 access, fuel and hostile warnings, staged service/combat, document decision, recovery and G16 archive
+PASS C07 checkpoint review: stale preview, cancellation, guarded replacement and resume
+PASS C07 playable: C06 gate, port UI, both contacts, policy, resume, victory, M01 archive and backup recovery
+PASS C08 checkpoint review: invalid consent, cancellation, external repair and safe resume
+PASS C08 playable: C07 gate, touch confirmation, saved order, victory, G06 archive and replay
+PASS campaign communications: chronological delivered events, no future branches, terminal ending and real checkpoint replay
+PASS C01-C50 profile, 23 families, 9 profiles, selector sample ms 1212
+PASS playable operations: consecutive gates, support input, resume and archives
+PASS campaign cold restart C01-C50, C24 loss, C50 armistice, 50 selector requests
+PASS 50 archives and unchanged campaign files after restart
+PASS C50 radio history shows the delivered ending and preserves the archived mission

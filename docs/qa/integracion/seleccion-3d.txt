@@ -1,0 +1,6 @@
+Godot 4.3 estable · OpenGL de Mesa · 960 × 540 · Niebla activa
+Mediciones locales en microsegundos. Selección fría (3) y repetida (12), mediana y percentil 95.
+LIVE_RANGES {"board":"(10, 8)","cached_select_us":[2102,2585],"cold_select_us":[11376,12544],"confirm_order_us":69642,"phases_us":{"chunks":784,"collect":1249,"decor":1890,"sites_camps_lod":4555,"units":17324},"units":8}
+LIVE_RANGES {"board":"(24, 18)","cached_select_us":[3827,6115],"cold_select_us":[12251,13479],"confirm_order_us":89711,"phases_us":{"chunks":2539,"collect":3642,"decor":4259,"sites_camps_lod":3130,"units":26567},"units":32}
+LIVE_RANGES {"board":"(40, 30)","cached_select_us":[7357,12498],"cold_select_us":[17907,21694],"confirm_order_us":235994,"phases_us":{"chunks":13673,"collect":14606,"decor":16992,"sites_camps_lod":6255,"units":68795},"units":64}
+PASS live range selection: 8/32/64 units, real taps and move, bounded cache, toggle, replacement and parity

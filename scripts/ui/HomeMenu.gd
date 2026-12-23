@@ -8,6 +8,7 @@ signal story_requested
 signal skirmish_requested
 signal arsenal_requested
 signal settings_requested
+signal academy_requested
 signal saves_requested
 signal credits_requested
 
@@ -152,9 +153,10 @@ func _ready() -> void:
     _menu_option("Online","Multijugador en línea  ·  Próximamente","03",Callable(),false)
     _menu_option("Arsenal","Unidades y modelos de TARVOKA","04",func(): arsenal_requested.emit())
     _menu_option("Partidas guardadas","Reanudar o cargar una batalla","05",func(): saves_requested.emit())
-    _menu_option("Ajustes","Pantalla, controles y rendimiento","06",func(): settings_requested.emit())
-    _menu_option("Créditos","Información del juego y equipo","07",_open_credits)
-    _menu_option("Salir","Cerrar TARVOKA","08",_ask_exit)
+    _menu_option("Academia","Aprende las órdenes sin arriesgar tu partida","06",func(): academy_requested.emit(),true,false,"OpcionAcademia")
+    _menu_option("Ajustes","Pantalla, controles, sonido y rendimiento","07",func(): settings_requested.emit(),true,false,"Opcion06")
+    _menu_option("Créditos","Información del juego y equipo","08",_open_credits,true,false,"Opcion07")
+    _menu_option("Salir","Cerrar TARVOKA","09",_ask_exit,true,false,"Opcion08")
     # Backward-compatible keys for the existing Godot regression suites.
     primary_buttons["Multijugador"] = primary_buttons["Online"]
     primary_buttons["Continuar"] = _continue_button
@@ -269,9 +271,9 @@ func _ready() -> void:
     hide()
 
 func _menu_option(title_text: String, caption: String, index: String,
-        callback: Callable, enabled: bool = true, highlight: bool = false) -> void:
+        callback: Callable, enabled: bool = true, highlight: bool = false, legacy_name: String = "") -> void:
     var button := Button.new()
-    button.name = "Opcion%s" % index
+    button.name = "Opcion%s" % index if legacy_name.is_empty() else legacy_name
     button.text = "%s   %s" % [index,title_text.to_upper()]
     button.alignment = HORIZONTAL_ALIGNMENT_LEFT
     button.custom_minimum_size.y = 54
@@ -321,7 +323,7 @@ func _reflow() -> void:
     content_rail.vertical = vertical
     var small: bool = bounds.y <= 760.0
     # The extra Android insets reduce the content height even when the
-    # viewport itself stays at 720. Reserve space for all eight targets.
+    # viewport itself stays at 720. Keep all nine targets reachable inside the scroll.
     var inset := bounds.y < 710.0
     _navigation.add_theme_constant_override("separation",4 if inset else 6)
     for button in _all_menu_buttons:

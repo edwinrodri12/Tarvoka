@@ -17,6 +17,7 @@ RELOAD = "tests/test_campaign_continuous.gd"
 STEPS = (
     (PROBE, {RECEIPT}),
     (PLAY, {"PASS playable operations: consecutive gates, support input, resume and archives",
+            "PASS C50 radio history shows the delivered ending and preserves the archived mission",
             *(f"PASS scene C{i}" for i in range(30, 51))}),
     (RELOAD, {"PASS campaign cold restart C01-C50, C24 loss, C50 armistice, 50 selector requests"}),
 )

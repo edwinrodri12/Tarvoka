@@ -43,6 +43,7 @@ var content_rail: BoxContainer
 var primary_panel: PanelContainer
 var info_panel: PanelContainer
 var primary: VBoxContainer
+var controls_scroll: ScrollContainer
 var secondary: VBoxContainer
 var section_heading: Label
 var section_caption: Label
@@ -124,7 +125,8 @@ func _ready() -> void:
     primary_panel.add_theme_stylebox_override("panel",
         Chrome.box_style(Color("#0E293B"),Chrome.EDGE,8,10))
     content_rail.add_child(primary_panel)
-    var controls_scroll := ScrollContainer.new()
+    controls_scroll = ScrollContainer.new()
+    controls_scroll.follow_focus = true
     controls_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
     controls_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
     primary_panel.add_child(controls_scroll)
@@ -189,6 +191,7 @@ func _ready() -> void:
         Chrome.box_style(Color("#091C2A"),Chrome.EDGE_BRIGHT,8,10))
     content_rail.add_child(info_panel)
     var info_scroll := ScrollContainer.new()
+    info_scroll.follow_focus = true
     info_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
     info_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
     info_panel.add_child(info_scroll)
@@ -203,6 +206,7 @@ func _ready() -> void:
     practice = Practice.new()
     secondary.add_child(practice)
     visibility_changed.connect(_sync_practice)
+    controls_scroll.resized.connect(_fit_practice_board)
     var footer := HBoxContainer.new()
     footer.custom_minimum_size.y = 42
     footer.add_theme_constant_override("separation",8)
@@ -229,11 +233,11 @@ func _label(parent: Node, value: String, font_size: int, tint: Color) -> Label:
     parent.add_child(label)
     return label
 
-func open_for(board: Control, minimap_preference: bool) -> void:
+func open_for(board: Control, minimap_preference: bool, initial_category: int = 0) -> void:
     sync_from(board,minimap_preference)
     if is_instance_valid(audio_panel):
         audio_panel.reload()
-    _change_category(0)
+    _change_category(clampi(initial_category,0,TAB_NAMES.size()-1))
     show()
     _reflow()
 
@@ -289,8 +293,26 @@ func _sync_practice() -> void:
         return
     if category_index == 2 and is_visible_in_tree():
         practice.start(primary,bool(_current["battery_saver"]))
+        call_deferred("_fit_practice_board")
     else:
         practice.stop()
+
+# Fit the small training map inside the actual allocated scroll viewport.
+# Keep gesture input on the board; avoid requiring a vertical scroll just
+# to reach its bottom rows on compact landscape displays.
+func _fit_practice_board() -> void:
+    if not is_instance_valid(practice) or not is_instance_valid(practice.board) or not is_instance_valid(controls_scroll):
+        return
+    var available: float = controls_scroll.size.y - 4.0
+    if section_heading.visible:
+        available -= section_heading.size.y + 9.0
+    if section_caption.visible:
+        available -= section_caption.size.y + 9.0
+    if controls_scroll.size.y <= 0.0:
+        return
+    var target: float = floorf(clampf(available,96.0,384.0))
+    if not is_equal_approx(practice.board.custom_minimum_size.y,target):
+        practice.board.custom_minimum_size.y = target
 
 func _change_category(index: int) -> void:
     if index < 0 or index >= TAB_NAMES.size():
@@ -316,7 +338,7 @@ func _refresh() -> void:
     var subtitles := [
         "Elige la perspectiva del tablero y la visibilidad del minimapa.",
         "Reduce el consumo sin modificar turnos ni reglas.",
-        "Práctica de movimiento · Tu partida y tus guardados se conservan.",
+        "Academia táctica · Ocho lecciones prácticas sin alterar tus partidas.",
         "La Red de Meridian · 50 capítulos en cinco actos.",
         "Ajusta los efectos tácticos y ambientales por separado."
     ]
@@ -340,6 +362,7 @@ func _refresh() -> void:
             section_heading.text="MEZCLA DE AUDIO"
             section_caption.text="General, música, efectos y ambiente."
     display_save_notice.visible = (display or power) and not (_display_saved and (_graphics_saved or not power))
+    section_heading.visible = not (compact_landscape and category_index == 2)
     section_caption.visible = not compact_landscape or category_index == 3
     if display_save_notice.visible or (sound_panel.visible and sound_save_notice.visible):
         footer_note.text = "NO SE PUDIERON GUARDAR LOS CAMBIOS"
@@ -383,9 +406,9 @@ func _refresh() -> void:
         detail_copy.text += "\n\nTurno enemigo: %s. Las decisiones son idénticas." % ("detallado" if bool(_current["ai_detailed"]) else "rápido")
         secondary_badges.text = "No altera inteligencia artificial, economía ni turnos"
     elif category_index == 2:
-        detail_heading.text = "TU PRIMERA ORDEN"
+        detail_heading.text = "ACADEMIA TÁCTICA"
         detail_copy.text = ""
-        secondary_badges.text = "Entrenamiento libre · Sin guardado"
+        secondary_badges.text = "Aprende a tu ritmo · Sin guardado"
     elif category_index==4:
         detail_heading.text="MEZCLA DE AUDIO"
         detail_copy.text="Efectos: unidades, disparos, impactos y acciones. Ambiente: lluvia, nieve y truenos.\n\n0% silencia el grupo correspondiente."
@@ -439,6 +462,8 @@ func reflow_for_size(viewport: Vector2) -> void:
         "font_size",14 if compact_landscape else 18)
     detail_copy.add_theme_font_size_override(
         "font_size",12 if compact_landscape else 16)
+    section_heading.visible = not (compact_landscape and category_index == 2)
     section_caption.visible = not compact_landscape or category_index == 3
     secondary_badges.visible = not compact_landscape
     footer_note.visible = not compact_landscape
+    call_deferred("_fit_practice_board")

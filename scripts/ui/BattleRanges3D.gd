@@ -37,8 +37,8 @@ static func legal_snapshot(state: Dictionary, unit_id: String,
             if public_cells.has(pos) and bool(public_cells[pos].get("visible",false)):
                 result["coverage"][pos] = true
         return result
-    var authoritative: Dictionary = Hints.for_unit(state,unit_id)
-    var footprint: Dictionary = Hints.friendly_weapon_coverage(state,unit_id)
+    var authoritative: Dictionary = Hints.friendly_ranges(state,unit_id)
+    var footprint: Dictionary = authoritative["coverage"]
     for pos in authoritative.get("moves",{}):
         if public_cells.has(pos) and bool(public_cells[pos].get("visible",false)):
             result["moves"][pos] = authoritative["moves"][pos]
