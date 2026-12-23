@@ -4,3 +4,30 @@ LIVE_RANGES {"board":"(10, 8)","cached_select_us":[2102,2585],"cold_select_us":[
 LIVE_RANGES {"board":"(24, 18)","cached_select_us":[3827,6115],"cold_select_us":[12251,13479],"confirm_order_us":89711,"phases_us":{"chunks":2539,"collect":3642,"decor":4259,"sites_camps_lod":3130,"units":26567},"units":32}
 LIVE_RANGES {"board":"(40, 30)","cached_select_us":[7357,12498],"cold_select_us":[17907,21694],"confirm_order_us":235994,"phases_us":{"chunks":13673,"collect":14606,"decor":16992,"sites_camps_lod":6255,"units":68795},"units":64}
 PASS live range selection: 8/32/64 units, real taps and move, bounded cache, toggle, replacement and parity
+
+Autoguardado real. Perfil aislado, Godot 4.3 estable, Mesa, 960 × 540.
+Se verificó la lectura del estado guardado después de confirmar el movimiento, con una copia previa válida ya en disco.
+Antes de transferir Guardias y G13. Una confirmación por tamaño y modo de niebla.
+LIVE_RANGES {"autosave":true,"board":"(40, 30)","cached_select_us":[2805,5003],"cold_select_us":[11442,16058],"confirm_order_us":229036,"fog":false,"phases_us":{"chunks":10415,"collect":20028,"decor":59525,"sight":8,"sites_camps_lod":9107,"units":55501},"roles_us":{"line":10748,"mobile_aa":32973,"scout":3575,"tank":7781},"units":64,"visible_units":64}
+LIVE_RANGES {"autosave":true,"board":"(40, 30)","cached_select_us":[12146,18685],"cold_select_us":[29160,36103],"confirm_order_us":286783,"fog":true,"phases_us":{"chunks":11510,"collect":15582,"decor":15801,"sight":10348,"sites_camps_lod":4835,"units":83598},"roles_us":{"line":41985,"mobile_aa":34477,"scout":1417,"tank":4875},"units":64,"visible_units":32}
+Con Guardias y G13 transferidos. Tres tamaños por modo. Microsegundos.
+LIVE_RANGES {"autosave":true,"board":"(10, 8)","cached_select_us":[3220,6799],"cold_select_us":[20123,20230],"confirm_order_us":75825,"fog":true,"phases_us":{"chunks":663,"collect":3589,"decor":4364,"sight":1249,"sites_camps_lod":5466,"units":5875},"reused_models":3,"roles_us":{"line":2245,"mobile_aa":828,"scout":255,"tank":2468},"units":8,"visible_units":4}
+LIVE_RANGES {"autosave":true,"board":"(24, 18)","cached_select_us":[6708,8440],"cold_select_us":[22085,31878],"confirm_order_us":118075,"fog":true,"phases_us":{"chunks":5331,"collect":3080,"decor":8002,"sight":1434,"sites_camps_lod":5359,"units":10502},"reused_models":15,"roles_us":{"line":5825,"mobile_aa":1563,"scout":818,"tank":2161},"units":32,"visible_units":16}
+LIVE_RANGES {"autosave":true,"board":"(40, 30)","cached_select_us":[11559,16873],"cold_select_us":[27658,36180],"confirm_order_us":202877,"fog":true,"phases_us":{"chunks":12718,"collect":17496,"decor":16024,"sight":4085,"sites_camps_lod":3543,"units":18798},"reused_models":31,"roles_us":{"line":6550,"mobile_aa":4684,"scout":3371,"tank":3968},"units":64,"visible_units":32}
+PASS live range selection: 8/32/64 units, real taps and move, bounded cache, toggle, replacement and parity
+LIVE_RANGES {"autosave":true,"board":"(10, 8)","cached_select_us":[2134,4568],"cold_select_us":[14233,16482],"confirm_order_us":77019,"fog":false,"phases_us":{"chunks":1286,"collect":6039,"decor":4342,"sight":7,"sites_camps_lod":11404,"units":7542},"reused_models":7,"roles_us":{"line":2198,"mobile_aa":2076,"scout":1440,"tank":1732},"units":8,"visible_units":8}
+LIVE_RANGES {"autosave":true,"board":"(24, 18)","cached_select_us":[2381,5107],"cold_select_us":[13804,22754],"confirm_order_us":148826,"fog":false,"phases_us":{"chunks":7864,"collect":10240,"decor":35874,"sight":8,"sites_camps_lod":11580,"units":27525},"reused_models":31,"roles_us":{"line":6457,"mobile_aa":9661,"scout":3340,"tank":7391},"units":32,"visible_units":32}
+LIVE_RANGES {"autosave":true,"board":"(40, 30)","cached_select_us":[3744,5876],"cold_select_us":[19989,20465],"confirm_order_us":395843,"fog":false,"phases_us":{"chunks":22719,"collect":30771,"decor":138931,"sight":11,"sites_camps_lod":13939,"units":36230},"reused_models":63,"roles_us":{"line":11534,"mobile_aa":11039,"scout":4790,"tank":8573},"units":64,"visible_units":64}
+PASS live range selection: 8/32/64 units, real taps and move, bounded cache, toggle, replacement and parity
+PASS G13 V70: approved V69 native 3D integrated into main game
+PASS 3D external order sync: four returns, two external and two local releases, equal-hash replacement and modal isolation
+PASS 3D external order return: four exact tickets, read-only 3D controls and 2D cancellation across both sides
+PASS TARVOKA 3D multi-turn hotseat: both sides, own fog, camera gestures, safe movement, attack, round trip
+PASS 3d_multiturn_hotseat profile isolation: temporary player data preserved through native scene lifecycle
+PASS live transfer: unchanged models, Guard pose and materials, separate active G13, contact, shadows, equipment, damage, fog and hot-seat
+
+Decoración. Comparación de scripts contra el árbol 0506e34, en la misma ejecución de Godot 4.3.
+La paridad cubrió nueve biomas, dos calidades y dos máscaras de visibilidad. Se compararon las matrices de las mallas, el origen y la orientación de cada instancia de vegetación y la altura de contacto.
+PASS exact vegetation transforms, arrays of terrain relief meshes, and contact heights in 36 cases
+Medición aislada de decoración con bosque y cordilleras de 40 × 30. Se calentaron ambas versiones y se alternó el orden de cada pareja. El render continuo estaba desactivado.
+DECOR 40x30 cached ridge, 16 paired calls, CPU microseconds {"after_median":50856,"after_samples":[45058,46568,47812,47923,48651,49037,49919,50282,50856,50993,51216,51249,53440,57035,59285,76715],"before_median":99723,"before_samples":[92857,93986,94072,95561,95711,96146,97100,98389,99723,99929,100451,101719,102526,102649,103530,109754]}
