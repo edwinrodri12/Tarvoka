@@ -80,6 +80,12 @@ En mapas de 10 × 8, 24 × 18 y 40 × 30 con 8, 32 y 64 unidades se midieron pul
 
 En el mapa de 64 unidades, la selección repetida tardó 7,4 ms de mediana y 12,5 ms en el percentil 95. Confirmar un movimiento todavía tardó 236 ms en esa corrida y construir las unidades ocupó 69 ms. Las cifras miden el trabajo síncrono de entrada en Mesa. [Muestras completas](qa/integracion/seleccion-3d.txt).
 
+La reconstrucción comparte una consulta para visión activa y explorada, recompone una vez los controles de órdenes y conserva modelos compatibles de Guardias y antiaéreos G13. Se verificaron poses y materiales de Guardias, animación del G13 activo, ocultación y cambio de bando. Las corridas con autoguardado validan que el estado nuevo se puede volver a leer tras una orden.
+
+## Confirmaciones y navegación
+
+La confirmación incrustada atenúa la pantalla de fondo y elimina la capa al cerrar. En campaña, Atrás cancela primero el diálogo o la orden preparada. Desde una misión sin pendientes regresa a capítulos. Se abrió C01–C50 y se verificó el retorno de C50 y el guardado de C01 al cancelar. [Recorrido y captura](CAMPANA_INTEGRACION_43.md).
+
 ## Recorrido y reproducción
 
 Godot 4.3 estable en Linux con OpenGL de Mesa. Se confirmaron órdenes en L para las 32 clases y se procesaron 200 fotogramas por clase a paso fijo. El modo de muestreo fuerza un dibujo durante el desplazamiento de cada unidad. De 1.253 muestras de movimiento, 19 superaron 35° de diferencia instantánea, dentro de la tolerancia del ensayo para giros. Se comprobó la llegada a cada destino. No es una medición de FPS de teléfono.
@@ -108,7 +114,7 @@ TARVOKA_QA_PROFILE="$profile" XDG_DATA_HOME="$profile/data" TARVOKA_MOVEMENT_QA_
 
 ## Reanudación
 
-1. Medir la confirmación de un desplazamiento en `tests/test_live_range_selection.gd`, con 64 unidades y niebla. Seguir `Battle3DMapView._refresh_from_board` y `BattleTerrain3D._make_units`. La medición de partida quedó en [selección 3D](qa/integracion/seleccion-3d.txt). Comparar igualdad de poses, rutas y contactos antes de integrar otro cambio de renderizado.
+1. Separar el coste del autoguardado y el de la reconstrucción tras una orden en `tests/test_live_range_selection.gd`. Usar `--measure-autosave` y `--open-vision` como variantes. Medir primero la geometría y decoración estáticas en mapas grandes antes de conservar más modelos entre escenas. Usar las [muestras síncronas y recuentos de reutilización](qa/integracion/seleccion-3d.txt) de referencia y comprobar poses, rutas, contacto y cambios de niebla.
 2. En IA, comparar respuestas que protejan al explorador y eviten ceder dos relés en el primer intercambio. Medir por mapa, lado y niebla frente a `metas.tsv`. Descartar ajustes condicionados al identificador del escenario.
 3. En Android físico medir tiempo de selección, primer movimiento, pausas, memoria, suspensión y retorno en perfiles normal y ahorro. Revisar las tres capturas de referencia y los nueve biomas. No hay certificación de rendimiento del S23 Ultra.
 4. Mantener fuera de la distribución los pilotos de red y Workshop hasta validar identidad, reconexión entre dispositivos, moderación, despliegue y privacidad. Seguir el [registro integral](REVISION_TARVOKA_43.tsv) para licencias, traducción y publicación. La firma y la aceptación de tienda siguen pendientes.
