@@ -1798,7 +1798,8 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     _selected_cell = Vector2i(-1,-1)
     inspect_cell(_focus_for_selected(state,public_selection),false)
     _refresh_ranges()
-    _update_order_ui()
+    if not _opening_live:
+        _update_order_ui()
     var statistics: Dictionary = model.get_meta("render_stats")
     var units: Dictionary = statistics["units"]
     stats_label.text = ("%d × %d · %d sectores · %d unidades visibles (%d modelos 3D)"
@@ -1820,7 +1821,7 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
         _engineer_index.attach(_scene)
     return true
 
-func open_from_board(board: Control, show_ranges: bool = true) -> bool:
+func open_from_board(board: Control, show_ranges: bool = true, refresh_controls: bool = true) -> bool:
     if not is_instance_valid(board):
         return false
     # Resolve 2D orders in their originating view; they have no 3D quote.
@@ -1897,7 +1898,10 @@ func open_from_board(board: Control, show_ranges: bool = true) -> bool:
     if is_instance_valid(_climate):
         _climate.advance(0.0,bool(board.get("battery_saver")),
             GraphicsPrefs.enabled("shadows"),GraphicsPrefs.enabled("weather_effects"))
-    _update_order_ui()
+    # A rebuild will restore the inspection and camera before refreshing
+    # order controls against the replacement snapshot.
+    if refresh_controls:
+        _update_order_ui()
     return true
 
 func _current_state() -> Dictionary:
@@ -3075,7 +3079,7 @@ func _refresh_from_board(preserve_camera_gesture: bool = false) -> void:
     var held_mouse_pos: Vector2 = _mouse_last
     # Preserve the user's tactical-overlay choice on automatic and manual
     # scene refresh; a completely new opening still uses the default.
-    if not open_from_board(board,_ranges_visible):
+    if not open_from_board(board, _ranges_visible, false):
         close_view()
         _resume_m02_wrecks(carried_m02)
         _resume_m06_wrecks(carried_m06)

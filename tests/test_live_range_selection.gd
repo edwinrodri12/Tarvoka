@@ -2,6 +2,7 @@ extends SceneTree
 
 const Profile = preload("res://tests/helpers/ExternalQaProfile.gd")
 const Slots = preload("res://scripts/ui/SavedMatchesMenu.gd")
+const Store = preload("res://scripts/core/SaveStore.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
@@ -11,7 +12,7 @@ const Fog = preload("res://scripts/core/Visibility.gd")
 func _initialize() -> void:
     call_deferred("_run")
 
-func _fixture(grid: Vector2i, count: int) -> Dictionary:
+func _fixture(grid: Vector2i, count: int, fog: bool) -> Dictionary:
     var terrain := Scenarios.terrain(0, grid)
     var units: Array = []
     for side in [0, 1]:
@@ -21,7 +22,7 @@ func _fixture(grid: Vector2i, count: int) -> Dictionary:
             var pos := Vector2i(x if side == 0 else grid.x - 1 - x, y)
             var role: String = ["tank", "scout", "line", "mobile_aa"][i % 4]
             units.append(Roles.make_unit("%d_%d" % [side, i], side, pos, role))
-    return Session.start(units, terrain, 0, true, false, true, true)
+    return Session.start(units, terrain, 0, fog, false, true, true)
 
 func _summary(values: Array[int]) -> Array:
     values.sort()
@@ -54,11 +55,14 @@ func _run() -> void:
     app.home_menu.hide()
     board.ai_enabled = false
     board.autosave_enabled = false
+    var options := OS.get_cmdline_user_args()
+    var with_autosave := "--measure-autosave" in options
+    var fog := not "--open-vision" in options
     var specification := {Vector2i(10,8):8, Vector2i(24,18):32, Vector2i(40,30):64}
     for grid in specification:
         var count: int = specification[grid]
         board.new_game()
-        board.state = _fixture(grid, count)
+        board.state = _fixture(grid, count, fog)
         _check_combined(board.state)
         var before: Dictionary = board.state.duplicate(true)
         app._open_battle_3d()
@@ -108,16 +112,27 @@ func _run() -> void:
         var tile: Vector2i = legal.moves.keys()[0]
         assert(view.tap_battle_cell(tile) and not view._order_quote.is_empty())
         assert(board.state == before)
+        # The normal app writes synchronously. Test this separately so
+        # renderer timing can be compared without the disk transaction.
+        board.autosave_enabled = with_autosave
+        if with_autosave:
+            assert(board._write_autosave(false))
         var start_move := Time.get_ticks_usec()
         view._confirm_3d_order()
         var move_elapsed := Time.get_ticks_usec() - start_move
         assert(board.state.units[0].pos == tile and board.pending_order.is_empty())
+        if with_autosave:
+            assert(Store.load(board.autosave_path) == board.state)
+        board.autosave_enabled = false
         assert(not is_instance_valid(old_scene) and not is_instance_valid(previous))
         for guide in view._recent_ranges.values():
             assert(guide.get_parent() == view._scene)
-        var phases: Dictionary = view._scene.get_meta("render_stats", {}).get("build_timings_us", {})
+        var statistics: Dictionary = view._scene.get_meta("render_stats")
+        var phases: Dictionary = statistics["build_timings_us"]
+        assert(fog or statistics["units"]["visible"] == count)
         print("LIVE_RANGES ", JSON.stringify({"board":str(grid), "units":count, "cold_select_us":_summary(cold),
-            "cached_select_us":_summary(warm), "confirm_order_us":move_elapsed, "phases_us":phases}))
+            "cached_select_us":_summary(warm), "confirm_order_us":move_elapsed, "phases_us":phases, "autosave":with_autosave,
+            "fog":fog, "visible_units":statistics["units"]["visible"], "roles_us":statistics["units"]["role_build_us"]}))
         view.close_view(false)
         await process_frame
     app.queue_free()

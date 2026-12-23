@@ -3108,6 +3108,7 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
     scene.name = "MapaTactico3DReal"
     var dims: Vector2i = Rules.map_size(terrain)
     # Match the existing classic/isometric terminal review, without changing fog in the save.
+    var phase_start := Time.get_ticks_usec()
     var use_fog: bool = not public_sight.is_empty() or ReviewVisibility.fog_active(state)
     var explored: Dictionary = {}
     var visible: Dictionary = {}
@@ -3117,11 +3118,12 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
         explored = public_sight.get("explored",{})
         visible = public_sight.get("visible",{})
     elif use_fog:
-        explored = Visibility.explored_cells(state,viewer)
-        visible = Visibility.visible_cells(state,viewer)
-    # R1 instrumentation: CPU microseconds per build phase, metadata only.
-    var timings: Dictionary = {}
-    var phase_start: int = Time.get_ticks_usec()
+        var sight := Visibility.sight_snapshot(state, viewer)
+        explored = sight["explored"]
+        visible = sight["visible"]
+    # Visibility is part of the rebuild cost on large maps.
+    var timings := {"sight": Time.get_ticks_usec() - phase_start}
+    phase_start = Time.get_ticks_usec()
     var cells: Dictionary = {}
     var chunks: Array[Dictionary] = []
     for y in range(0,dims.y,Adapter.CHUNK_SIDE):
