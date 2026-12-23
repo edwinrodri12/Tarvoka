@@ -1,13 +1,14 @@
 extends RefCounted
 
 # Synchronous, one rebuild only. These rigs use public motion and never
-# receive independent camera LOD, weather swaps or wreck ownership. The
-# Guard shares a scene-local primitive pool. Engineers must release their
-# Android index. Those units and the specialised drivers rebuild normally.
+# receive independent camera LOD, weather swaps or wreck ownership. An
+# idle Guard may keep its existing primitives for the next scene of the
+# same battle. There is no Guard template outside that scene. Engineers
+# and specialised drivers still release their scene-owned indices.
 const Cache = preload("res://scripts/ui/UnitModelTemplateCache.gd")
 const Models = preload("res://scripts/ui/UnitModels3D.gd")
 const ROLES := ["scout", "assault", "piercer", "tank", "bulwark",
-    "ew", "logistics", "uav_recon", "attack_heli"]
+    "ew", "logistics", "uav_recon", "attack_heli", "line"]
 const TOKEN := &"battle_rebuild_key"
 const REST := &"battle_rebuild_transform"
 var _detached := {}
@@ -34,7 +35,8 @@ func collect(scene: Node3D, playing: Dictionary) -> void:
 # Even identical skins never cross unit IDs, positions, teams or roles.
 func obtain(unit: Dictionary, art: String, paint: int, finish: bool, level: int) -> Node3D:
     var role := str(unit.get("role",""))
-    if role not in ROLES or not Cache.supports(art):
+    var standard_guard := role == "line" and art == "line"
+    if role not in ROLES or (not standard_guard and not Cache.supports(art)):
         return Cache.build(art,paint,finish,level)
     var key := [role, unit.pos, unit.faction, unit.hp, unit.get("kit"), unit.get("merit"),
         art, paint, finish, level]
