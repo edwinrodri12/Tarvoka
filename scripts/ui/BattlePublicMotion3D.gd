@@ -119,6 +119,10 @@ func _actor(scene: Node3D, id: String, cell: Vector2i, role: String) -> Node3D:
         return null
     if not _active.has(id):
         model.set_meta(Terrain.TOUCHED,true)
+        # The finished carrier and launcher remember where they first posed.
+        for rest in ["tarvoka_apc_v1_rest","tarvoka_g11_rest_position","tarvoka_g11_rest_yaw"]:
+            if model.has_meta(rest):
+                model.remove_meta(rest)
         _active[id] = {"model":model,"rest":model.transform,"art":Terrain.tactical_art_role(role)}
     return model
 

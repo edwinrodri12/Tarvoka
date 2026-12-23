@@ -5481,8 +5481,9 @@ static func pose_model(role: String, model: Node3D, kind: String,
                 return APCTacticalV8.pose(model,kind,progress,target_heading)
             if model.get_meta("tarvoka_apc_sculpt_v1",false):
                 return APCFullRigV1.pose(
-                    model,kind,progress,rad_to_deg(
-                        atan2(float(target_heading.x),-float(target_heading.y))))
+                    model,kind,progress,wrapf(rad_to_deg(atan2(
+                        -float(target_heading.x),-float(target_heading.y)))
+                        -model.rotation_degrees.y,-180.0,180.0))
             return BastionRig.pose(model,kind,progress,target_heading)
         "mlrs":
             if G11Mobile.has_model(model):

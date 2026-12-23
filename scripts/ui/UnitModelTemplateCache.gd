@@ -52,7 +52,7 @@ const ALLOWED_ROLES: Array[String] = ["tank","mobile_aa",
 	"scout","infantry_urban","infantry_defense","infantry_antitank",
 	"infantry_sniper","infantry_logistic","infantry_medic","infantry_commando",
 	"ew_mobile","destroyer","apc",
-	"attack_heli","uav_recon","logistics_mobile"]
+	"attack_heli","uav_recon","logistics_mobile","mlrs"]
 # A battle can need ~15 roles x 2 factions x 1-2 levels; past the limit new
 # keys are built directly (correct, but slow again). Templates only hold the
 # node tree: meshes and materials are shared with the live instances.
@@ -72,7 +72,7 @@ static func supports(role: String) -> bool:
 	return role in ALLOWED_ROLES
 
 static func build(role: String, faction: int = -1, finish: bool = true, level: int = 10) -> Node3D:
-	if not supports(role):
+	if not supports(role) or (role == "mlrs" and not (finish and level >= 13)):
 		# Uncached roles (the Guard "line") still get the battle art.
 		return battle_art(role, Models.build(role, faction, finish, level))
 	return cached(key_for(role, faction, finish, level),
@@ -99,7 +99,18 @@ const INFANTRY_ROLES: Array[String] = ["scout", "infantry_urban", "infantry_defe
 	"infantry_commando"]
 const BATCHED_ROLES: Array[String] = ["tank", "mobile_aa", "scout", "infantry_urban",
 	"infantry_defense", "infantry_antitank", "infantry_sniper", "infantry_logistic",
-	"infantry_medic", "infantry_commando", "attack_heli", "ew_mobile", "logistics_mobile"]
+	"infantry_medic", "infantry_commando", "attack_heli", "ew_mobile", "logistics_mobile",
+	"apc", "mlrs"]
+# Edwin (S23 Ultra, 23-dic): the P06 carrier and the G11 launcher (and the
+# IFV, artillery and SPG built on them) were drawn with their reduced models
+# while the shop showed the finished ones. High quality now uses the finished
+# sculpts. Only those carry this metadata; the reduced models keep their own
+# few batches and are never merged or trimmed.
+const FINISHED: Dictionary = {"apc": "tarvoka_apc_sculpt_v1", "mlrs": "tarvoka_g11_finish_v2"}
+# Studio-only bookkeeping of the P06: damage layers, repaint records, impact
+# cards and its own gun sound (the battle plays the unit sounds itself).
+const STUDIO_METAS: Array[String] = ["tarvoka_apc_v3_hit_fx", "tarvoka_apc_v3_cached_fx",
+	"tarvoka_apc_audio_player_v8", "tarvoka_apc_damage_v7_nodes", "tarvoka_apc_v13_paint_records"]
 # 19-dic, per-unit draw audit of an HQ battle (52 units): the A01 attack
 # helicopter (795 visible pieces), G15 EW (765) and G16 logistics (501) were
 # ~60% of every frame's draws, all shadow casting. Their battle animation is
@@ -138,6 +149,35 @@ static func dynamic_names(role: String) -> Dictionary:
 		for side in [-1, 1]:
 			for prefix in ["G13_Autocannon", "G13_MuzzleFlash", "G13_MuzzleSmoke", "G13_RealMuzzle"]:
 				names["%s_%d" % [prefix, side]] = true
+	elif role == "apc":
+		for name in ["BisagraRampaP06", "EstacionRemotaP06", "ArmaEstabilizadaP06", "FogonazoArmaP06",
+				"P06V14_BrazoInferior", "P06V14_BrazoSuperior", "P06V14_CamisaAmortiguador",
+				"P06V14_ManguetaFreno", "P06V14_ResorteHelicoidalReal", "P06V14_Rotula_P06V14_BrazoInferior",
+				"P06V14_Rotula_P06V14_BrazoSuperior", "P06V14_SemiejeTransmision",
+				"P06V14_VastagoAmortiguador", "P06V15_CrucetaCardan", "P06V15_TiranteDireccion_-1",
+				"P06V15_TiranteDireccion_1"]:
+			names[name] = true
+		for side in [-1, 1]:
+			for axle in range(3):
+				names["RuedaMotorizadaP06_%d_%d" % [side, axle]] = true
+	elif role == "mlrs":
+		for name in ["G11_ElevacionLanzador", "G11_GiroPlataforma", "G11_EfectoFogonazo",
+				"G11_EfectoHumoDisparo", "G11_EfectoPolvoMarcha", "G11_ImpactoBalas", "G11_ImpactoExplosivo"]:
+			names[name] = true
+		for shot in range(12):
+			for prefix in ["G11V8_Boca", "G11V8_ChorroMotor", "G11V8_Cohete", "G11V8_Humo", "G11V9_Estela",
+					"G11V9_GasesBoca", "G11V9_HumoResidual", "G11V9_Nucleo", "G11V10_AroCaliente"]:
+				names["%s_%02d" % [prefix, shot]] = true
+		for side in [-1, 1]:
+			for prefix in ["G11V4_ArticulacionAlta", "G11V4_CilindroHidraulico", "G11V4_VastagoHidraulico",
+					"G11V5_PinionTrasero", "G11V5_TensorDelantero"]:
+				names["%s_%d" % [prefix, side]] = true
+			for axle in range(6):
+				for prefix in ["G11_RuedaPivot", "G11V5_Amortiguador", "G11V5_VastagoSuspension", "G11V22_BisagraInferior"]:
+					names["%s_%d_%d" % [prefix, side, axle]] = true
+			for hose in range(2):
+				for link in range(7):
+					names["G11V14_Manguera_%d_%d_%02d" % [side, hose, link]] = true
 	elif VEHICLE_DYNAMIC.has(role):
 		for name in VEHICLE_DYNAMIC[role]:
 			names[name] = true
@@ -172,7 +212,11 @@ static func battle_ready(role: String, model: Node3D) -> Node3D:
 	model = battle_art(role, model)
 	if model == null or not role in BATCHED_ROLES:
 		return model
+	if FINISHED.has(role) and not bool(model.get_meta(FINISHED[role], false)):
+		return model
 	var names: Dictionary = dynamic_names(role)
+	if FINISHED.has(role):
+		_trim_studio(model, names)
 	var dynamic: Dictionary = {}
 	# Nodes that runtime code reaches through metadata are addressed one by
 	# one (FX visibility, pose): never merge them into a static batch.
@@ -187,6 +231,39 @@ static func battle_ready(role: String, model: Node3D) -> Node3D:
 		pending.append_array(node.get_children())
 	Batcher.batch(model, dynamic)
 	return model
+
+# The finished P06 and G11 carry a second set of hidden pieces for the Studio
+# (four damage layers, wreck, impact cards). The battle never shows them: they
+# only cost memory and copying time. Pieces the rig moves or shows, and
+# everything around them, stay.
+static func _trim_studio(model: Node3D, names: Dictionary) -> void:
+	for meta in STUDIO_METAS:
+		if model.has_meta(meta):
+			model.remove_meta(meta)
+	var keep: Dictionary = {}
+	for node in referenced_nodes(model):
+		keep[node] = true
+	_trim_part(model, names, keep)
+
+static func _trim_part(node: Node, names: Dictionary, keep: Dictionary) -> void:
+	for child in node.get_children():
+		var used: bool = names.has(str(child.name)) or keep.has(child)
+		if not used and (child is AudioStreamPlayer or (child is Node3D and not child.visible and not _holds_used(child, names, keep))):
+			node.remove_child(child)
+			child.free()
+			continue
+		# Authoring notes on a plain static piece only stop it from merging.
+		if not used and child is MeshInstance3D and child.get_child_count() == 0:
+			for meta in child.get_meta_list():
+				child.remove_meta(meta)
+		_trim_part(child, names, keep)
+
+static func _holds_used(node: Node, names: Dictionary, keep: Dictionary) -> bool:
+	for child in node.get_children():
+		if names.has(str(child.name)) or keep.has(child) or _holds_used(child, names, keep):
+			return true
+	return false
+
 # Generic entry for any other pure visual factory (approved site models).
 # The caller guarantees `builder` depends only on what `key` encodes and
 # that runtime code never edits the model's shared meshes or materials.

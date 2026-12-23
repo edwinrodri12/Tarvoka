@@ -43,9 +43,16 @@ static func apply(model:Node3D,role:String,faction:int)->Node3D:
         return model
     if role in ["artillery","spg","sam"]:
         # Keep the factory's pitch, yaw and chassis animation nodes intact.
+        # The launcher salvo shows its own rockets and flashes while firing:
+        # under a hidden parent they stay hidden on a gun or a missile rack.
+        var retired:=Node3D.new()
+        retired.name="ArmamentoRetirado"
+        retired.hide()
         for child in pivot.get_children():
             if child is Node3D:
-                child.hide()
+                pivot.remove_child(child)
+                retired.add_child(child)
+        pivot.add_child(retired)
     _mount(pivot,kit,faction)
     model.set_meta("equipment_role",role)
     return model

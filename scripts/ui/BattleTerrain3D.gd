@@ -2366,15 +2366,27 @@ static func _share_patrol_primitives(model: Node3D,pool: Dictionary) -> Vector2i
 # registry does not alter unit IDs, combat stats or production. Shared family
 # geometry is explicitly marked; distinct variant art is a separate gate.
 # High quality selects the latest native art factory where the existing
-# battle pose/damage rig supports its full LOD13 composition. APC and G11
-# retain their dedicated battle rigs at their maximum near-camera tier.
+# battle pose/damage rig supports its full composition.
 # Infantry studio-only replacement sculptures are not silently promoted.
 static func tactical_quality_level(role: String) -> int:
     match role:
         "tank": return 31
-        "mlrs": return 10
-        "apc", "line", "scout", "infantry_urban", "infantry_antitank", "infantry_engineer": return 8
+        "apc": return 14
+        # Its LOD8 is the same V17 sculpture with a third of the triangles.
+        "infantry_engineer": return 8
     return 13
+
+# Edwin (S23 Ultra, 23-dic): high quality draws the finished carrier and
+# launcher, the ones the shop and the Studio show. Battery saver keeps the
+# reduced models with their camera LOD.
+static func _finished_or_reduced(art: String, faction: int, high_quality: bool) -> Node3D:
+    if high_quality:
+        return TemplateCache.build(art,faction,true,tactical_quality_level(art))
+    return TemplateCache.build(art,faction,false,8)
+
+static func _is_launcher(model: Node3D) -> bool:
+    return model != null and (bool(model.get_meta(G11Tactical.FLAG,false))
+        or bool(model.get_meta(TemplateCache.FINISHED["mlrs"],false)))
 
 static func native_quality_lod(high_quality: bool, used: int, limit: int) -> int:
     return 13 if high_quality else (8 if used<limit else 6)
@@ -2552,7 +2564,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
             # Every visible P06 keeps its authentic 6x6 silhouette even
             # beyond the eight high-detail slots. Six tires are two GPU
             # batches and do not expand into hundreds of individual meshes.
-            model = TemplateCache.build("apc",default_art_faction,false,8)
+            model = _finished_or_reduced("apc",default_art_faction,high_quality)
             if model!=null:
                 apc_lod+=1
         elif role=="fighter":
@@ -2811,8 +2823,8 @@ static func _make_units(parent: Node3D,state: Dictionary,
             # V25: the actual 3D battle camera must use the corrected V24
             # rounded tracks rather than a legacy G11 LOD6 box silhouette.
             # One logical unit, no hero art and never a gameplay mutation.
-            model = Models.build("mlrs",default_art_faction,false,8)
-            if model!=null and bool(model.get_meta(G11Tactical.FLAG,false)):
+            model = _finished_or_reduced("mlrs",default_art_faction,high_quality)
+            if _is_launcher(model):
                 g11_lod+=1
         elif role=="engineer":
             # The playable G05 role is `engineer`; its approved 3D identity
@@ -2882,12 +2894,12 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 # downgrade. Legacy aliases must enter that same factory.
                 match art_role:
                     "apc":
-                        model = TemplateCache.build("apc",default_art_faction,false,8)
-                        if APCTactical.has_model(model):
+                        model = _finished_or_reduced("apc",default_art_faction,high_quality)
+                        if model != null:
                             apc_lod += 1
                     "mlrs":
-                        model = Models.build("mlrs",default_art_faction,false,8)
-                        if model!=null and bool(model.get_meta(G11Tactical.FLAG,false)):
+                        model = _finished_or_reduced("mlrs",default_art_faction,high_quality)
+                        if _is_launcher(model):
                             g11_lod += 1
                     "mobile_aa":
                         model = TemplateCache.build("mobile_aa",default_art_faction,true,13 if high_quality else 6)
