@@ -4,11 +4,13 @@ extends RefCounted
 # receive independent camera LOD, weather swaps or wreck ownership. An
 # idle Guard may keep its existing primitives for the next scene of the
 # same battle. There is no Guard template outside that scene. Engineers
-# and specialised drivers still release their scene-owned indices.
+# still release their scene-owned indices. The G13 driver keeps ownership
+# of its own active actor until the old scene is disposed.
 const Cache = preload("res://scripts/ui/UnitModelTemplateCache.gd")
 const Models = preload("res://scripts/ui/UnitModels3D.gd")
+const G13Actions = preload("res://scripts/ui/G13BattleActionsV70.gd")
 const ROLES := ["scout", "assault", "piercer", "tank", "bulwark",
-    "ew", "logistics", "uav_recon", "attack_heli", "line"]
+    "ew", "logistics", "uav_recon", "attack_heli", "line", "mobile_aa"]
 const TOKEN := &"battle_rebuild_key"
 const REST := &"battle_rebuild_transform"
 var _detached := {}
@@ -20,7 +22,7 @@ func collect(scene: Node3D, playing: Dictionary) -> void:
     for child in scene.get_children():
         if not (child is Node3D and child.has_meta(TOKEN) and child.has_meta(REST)):
             continue
-        if child.is_queued_for_deletion() or not child.visible:
+        if child.is_queued_for_deletion() or not child.visible or child.has_meta(G13Actions.FLAG):
             continue
         var name := str(child.name)
         if not name.begins_with("Unidad3D_"):

@@ -2763,7 +2763,8 @@ static func _make_units(parent: Node3D,state: Dictionary,
             # Eight premium Android LOD8 models per battle; further G13s
             # retain their authentic four-wheel LOD6 chassis.
             var g13_level: int = native_quality_lod(high_quality,g13_lod8,detail_limit)
-            model = TemplateCache.build(role,art_faction,true,g13_level)
+            model = (transfer.obtain(unit,role,art_faction,true,g13_level)
+                if transfer != null else TemplateCache.build(role,art_faction,true,g13_level))
             if model != null:
                 model.set_meta("tarvoka_g13_game_role","mobile_aa")
                 model.set_meta("tarvoka_g13_visual_faction",art_faction)

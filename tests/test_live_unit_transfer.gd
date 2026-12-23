@@ -72,6 +72,13 @@ func _run() -> void:
     for id in ["attack_heli","uav_recon"]:
         assert(roots[id].find_children("SombraAereaEnCasilla*","Sprite3D",true,false).size()==1)
     assert(roots.bulwark.get_meta("equipment_role")=="bulwark")
+    var aa: Node3D = roots.mobile_aa
+    var aa_actions := view._scene.get_node("G13V70_AccionesBatalla") as Transfer.G13Actions
+    assert(aa.get_meta("tarvoka_g13_game_role") == "mobile_aa")
+    assert(aa_actions.play("mobile_aa", "attack", aa.position, Vector2i(1,0)))
+    aa_actions.set_process(false)
+    aa_actions.advance(0.33)
+    assert(aa.has_meta(Transfer.G13Actions.FLAG) and aa_actions.active())
     # Movement, damage, an active rig and newly hidden actors must not
     # keep stale models. A surviving unchanged unit should still reuse.
     board.state.units[0].pos = Vector2i(3,3)
@@ -82,6 +89,10 @@ func _run() -> void:
     view._public_motion._actor(view._scene,"tank",active.get_meta("cell"),"tank")
     view._refresh_from_board()
     assert(not is_instance_valid(active))
+    assert(not is_instance_valid(aa) and not is_instance_valid(aa_actions))
+    var replacement := _model(view, "mobile_aa")
+    assert(replacement != null and not replacement.has_meta(Transfer.G13Actions.FLAG))
+    assert(replacement.get_meta("tarvoka_g13_game_role") == "mobile_aa")
     assert(not is_instance_valid(roots.scout) and not is_instance_valid(roots.assault))
     assert(not is_instance_valid(roots.X) and _model(view,"X") == null)
     assert(_model(view,"scout").get_meta("cell") == Vector2i(3,3))
@@ -95,5 +106,5 @@ func _run() -> void:
     view.close_view()
     view.free()
     board.free()
-    print("PASS live transfer: ten roles, Guard primitives and pose, contact, shadows, equipment, engineer, movement, damage, animation, fog and hot-seat")
+    print("PASS live transfer: unchanged models, Guard pose and materials, separate active G13, contact, shadows, equipment, damage, fog and hot-seat")
     quit()
