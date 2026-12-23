@@ -74,6 +74,18 @@ func _run() -> void:
                 assert(absf(float(edges[z])-v.y)<0.0001)
             edges[z] = v.y
     assert(edges.size()==13)
+    assert(Terrain._make_cone_trees(public,cells,"temperate",true)==2)
+    var forest_center := Terrain.world_at(land_tile)
+    var checked_trunks := 0
+    for child in public.get_children():
+        if not child is MultiMeshInstance3D or not child.has_meta("studio_forest_species"):
+            continue
+        for index in range(child.multimesh.instance_count):
+            var trunk: Vector3 = child.multimesh.get_instance_transform(index).origin
+            assert(is_equal_approx(trunk.y,Terrain.height_at(cells,land_tile,
+                trunk.x-forest_center.x,trunk.z-forest_center.z)))
+            checked_trunks += 1
+    assert(checked_trunks==2)
     public.free()
     masked.free()
     snow.free()
