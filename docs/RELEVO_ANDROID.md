@@ -356,6 +356,9 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
   - **Pantalla de carga** (`bbb2e486e`): bandos, modo, mapa, clima, ejército propio y consejos que rotan (`BattleLoadingCard.gd`). Nunca muestra el ejército rival.
   - **Preparación de modelos:** `duplicate(true)` sobre un material copiaba también sus texturas, pieza por pieza. Ahora la copia es superficial (41 sitios: tanque, antiaéreo y helicóptero). Primer tanque 2,5 → 1,9 s; tanque rival 1,5 → 1,0 s; 6,6 → 4,2 MB de texturas y 191 → 177 dibujos por tanque (este PC). Los modelos son idénticos en 24 combinaciones de tipo, nivel y facción, texturas píxel a píxel incluidas.
 - **Mejoras de unidades y edificios: no tocar.** Edwin las tiene asignadas a Codex.
+- **APK `760a553`** en Descargas: `TARVOKA-debug-760a553-pantalla-completa.apk`, 116,8 MB, sha256 empieza por `7BCD07FF`. Run 51286095978. QA de la rama en verde: run 51286114161. Sin validar en Android.
+- **Barrido en PC:** 183 pruebas sobre `bbb2e486e` y 91 de tanque, antiaéreo, helicóptero y carga sobre el cambio de texturas. Fallos previos que siguen: `test_sfx_live_battle` (4, contactos en desierto y carretera) y `test_engineer_index_live_raster`. `test_portable_save_cross_engine` necesita un perfil XDG. Varias pruebas de sonido imprimen `failures=0` sin línea PASS.
+- **Límite conocido:** en mapas pequeños a pantalla completa, unidades en casillas contiguas de una misma columna aún se tapan en parte.
 - **Punto exacto de continuación (23-dic):**
   1. Que Edwin valide en el S23 Ultra la ronda del 23-dic.
   2. Seguir acortando la carga si Edwin la nota larga. Las texturas compartidas del tanque cuestan ~0,65 s una sola vez; `TankSurface3D.apply_finish` (~0,29 s) y `TankWearV25` (~0,25 s) se repiten por facción. Fusionar mallas del tanque son solo ~0,14 s.
