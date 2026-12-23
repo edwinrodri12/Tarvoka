@@ -30,3 +30,5 @@ Se recuperaron cuatro entradas del [PR #1847](https://github.com/edwinrodri12/Ta
 - [Resultados de Godot 4.3 con Mesa](qa/integracion/naval/resultados.txt)
 
 El helicóptero HAT-29 V14.15 se identifica como A05. A01 corresponde al dron de reconocimiento. Las pruebas de etiquetas se basan en los códigos del Arsenal y los índices de los dos roles.
+
+Las dependencias de las cuatro entradas quedan declaradas mediante precarga. La auditoría de recursos reconoce sus fábricas, controles y cámaras sin referencias faltantes.

@@ -108,6 +108,7 @@ TARVOKA_QA_PROFILE="$profile" XDG_DATA_HOME="$profile/data" TARVOKA_MOVEMENT_QA_
 
 ## Reanudación
 
-1. En IA, comparar respuestas que protejan al explorador y eviten ceder dos relés en el primer intercambio. Medir por mapa, lado y niebla frente a `metas.tsv`. Descartar ajustes condicionados al identificador del escenario.
-2. En Android físico medir tiempo de selección, primer movimiento, pausas, memoria, suspensión y retorno en perfiles normal y ahorro. Revisar las tres capturas de referencia y los nueve biomas. No hay certificación de rendimiento del S23 Ultra.
-3. Mantener fuera de la distribución los pilotos de red y Workshop hasta validar identidad, reconexión entre dispositivos, moderación, despliegue y privacidad. Seguir el [registro integral](REVISION_TARVOKA_43.tsv) para licencias, traducción y publicación. La firma y la aceptación de tienda siguen pendientes.
+1. Medir la confirmación de un desplazamiento en `tests/test_live_range_selection.gd`, con 64 unidades y niebla. Seguir `Battle3DMapView._refresh_from_board` y `BattleTerrain3D._make_units`. La medición de partida quedó en [selección 3D](qa/integracion/seleccion-3d.txt). Comparar igualdad de poses, rutas y contactos antes de integrar otro cambio de renderizado.
+2. En IA, comparar respuestas que protejan al explorador y eviten ceder dos relés en el primer intercambio. Medir por mapa, lado y niebla frente a `metas.tsv`. Descartar ajustes condicionados al identificador del escenario.
+3. En Android físico medir tiempo de selección, primer movimiento, pausas, memoria, suspensión y retorno en perfiles normal y ahorro. Revisar las tres capturas de referencia y los nueve biomas. No hay certificación de rendimiento del S23 Ultra.
+4. Mantener fuera de la distribución los pilotos de red y Workshop hasta validar identidad, reconexión entre dispositivos, moderación, despliegue y privacidad. Seguir el [registro integral](REVISION_TARVOKA_43.tsv) para licencias, traducción y publicación. La firma y la aceptación de tienda siguen pendientes.

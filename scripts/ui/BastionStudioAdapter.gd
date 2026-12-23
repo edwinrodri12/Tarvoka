@@ -10912,11 +10912,35 @@ func _a03_sync_action_buttons()->void:
 
 # Native standalone Studio only. The published Camp/Weather host already
 # owns these four selectors: do not append duplicates or change tactical roles.
-const NATIVE_NAVAL_ENTRIES: Dictionary = {
-    "m03_corvette":["M03 · Corbeta","M03CorvetteV1","M03StudioControlsV1","M03StudioFrameV1","m03"],
-    "m04_frigate":["M04 · Fragata","M04FrigateV1","M04StudioControlsV1","M04StudioFrameV1","m04"],
-    "m07_landing":["M07 · Buque de desembarco","M07InspectionFinishV16","M07StudioControlsV1","M07StudioFrameV16","m07"],
-    "m08_usv":["M08 · Dron naval","M08SurfaceDroneV1","M08StudioControlsV1","M08StudioFrameV1","m08"]
+const NATIVE_NAVAL_ENTRIES := {
+    "m03_corvette": {
+        "title": "M03 · Corbeta",
+        "art": preload("res://scripts/ui/M03CorvetteV1.gd"),
+        "controls": preload("res://scripts/ui/M03StudioControlsV1.gd"),
+        "frame": preload("res://scripts/ui/M03StudioFrameV1.gd"),
+        "prefix": "m03",
+    },
+    "m04_frigate": {
+        "title": "M04 · Fragata",
+        "art": preload("res://scripts/ui/M04FrigateV1.gd"),
+        "controls": preload("res://scripts/ui/M04StudioControlsV1.gd"),
+        "frame": preload("res://scripts/ui/M04StudioFrameV1.gd"),
+        "prefix": "m04",
+    },
+    "m07_landing": {
+        "title": "M07 · Buque de desembarco",
+        "art": preload("res://scripts/ui/M07InspectionFinishV16.gd"),
+        "controls": preload("res://scripts/ui/M07StudioControlsV1.gd"),
+        "frame": preload("res://scripts/ui/M07StudioFrameV16.gd"),
+        "prefix": "m07",
+    },
+    "m08_usv": {
+        "title": "M08 · Dron naval",
+        "art": preload("res://scripts/ui/M08SurfaceDroneV1.gd"),
+        "controls": preload("res://scripts/ui/M08StudioControlsV1.gd"),
+        "frame": preload("res://scripts/ui/M08StudioFrameV1.gd"),
+        "prefix": "m08",
+    },
 }
 var _native_naval_indices:Dictionary={}
 var _native_naval_panels:Dictionary={}
@@ -10934,18 +10958,14 @@ func _native_naval_install()->void:
     if role_picker==null or studio_quick_panel==null or preview==null:
         return
     for role in NATIVE_NAVAL_ENTRIES:
-        var spec:Array=NATIVE_NAVAL_ENTRIES[role]
-        var panel_script:Variant=load("res://scripts/ui/%s.gd"%spec[2])
-        if panel_script==null:
-            push_error("Native naval controls missing: "+str(role))
-            continue
-        var panel:Control=panel_script.new()
+        var spec: Dictionary = NATIVE_NAVAL_ENTRIES[role]
+        var panel: Control = spec["controls"].new()
         panel.hide()
         studio_quick_panel.add_child(panel)
         panel.connect("rebuild_requested",Callable(self,"_native_naval_rebuild_requested").bind(str(role)))
         _native_naval_panels[role]=panel
         var index:int=role_picker.item_count
-        role_picker.add_item(str(spec[0]))
+        role_picker.add_item(str(spec["title"]))
         role_picker.set_item_metadata(index,role)
         _native_naval_indices[index]=role
     _native_naval_water=MeshInstance3D.new()
@@ -11000,7 +11020,7 @@ func _native_naval_reflow(extent: Vector2) -> void:
 func _native_naval_revision_ok(role:String,model:Node3D,lod:int)->bool:
     if not is_instance_valid(model):
         return false
-    var prefix:String=NATIVE_NAVAL_ENTRIES[role][4]
+    var prefix:String=NATIVE_NAVAL_ENTRIES[role]["prefix"]
     if int(model.get_meta(prefix+"_lod",-1))!=lod:
         return false
     var revision:String=str(model.get_meta(prefix+"_art_revision",""))
@@ -11013,11 +11033,11 @@ func _native_naval_revision_ok(role:String,model:Node3D,lod:int)->bool:
     return false
 
 func _native_naval_caption(role:String,model:Node3D)->String:
-    var spec:Array=NATIVE_NAVAL_ENTRIES[role]
-    var revision:String=str(model.get_meta(str(spec[4])+"_art_revision","?"))
+    var spec: Dictionary = NATIVE_NAVAL_ENTRIES[role]
+    var revision:String=str(model.get_meta(str(spec["prefix"])+"_art_revision","?"))
     if role=="m07_landing" and model.get_meta("m07_uv_finish_candidate","")=="1.6":
         revision="1.6 inspección (base 1.5)"
-    return "%s · V%s"%[spec[0],revision]
+    return "%s · V%s"%[spec["title"],revision]
 
 func _native_naval_rebuild_requested(faction:int,lod:int,role:String)->void:
     if not _native_naval_camera_owned or _role!=role:
@@ -11033,11 +11053,9 @@ func _native_naval_rebuild_requested(faction:int,lod:int,role:String)->void:
 func _native_naval_rebuild(role:String,faction:int,lod:int)->bool:
     if faction< -1 or faction>=Factions.FACTIONS.size() or lod not in [6,8,13]:
         return false
-    var spec:Array=NATIVE_NAVAL_ENTRIES[role]
-    var factory:Variant=load("res://scripts/ui/%s.gd"%spec[1])
-    var frame:Variant=load("res://scripts/ui/%s.gd"%spec[3])
-    if factory==null or frame==null:
-        return false
+    var spec: Dictionary = NATIVE_NAVAL_ENTRIES[role]
+    var factory: Script = spec["art"]
+    var frame: Script = spec["frame"]
     var candidate:Node3D=factory.build(faction,lod,true) if role=="m03_corvette" else factory.build(faction,lod)
     if not _native_naval_revision_ok(role,candidate,lod):
         if is_instance_valid(candidate):candidate.free()
@@ -11076,8 +11094,8 @@ func _native_naval_rebuild(role:String,faction:int,lod:int)->bool:
 func _native_naval_fit()->void:
     if not _native_naval_camera_owned or not is_instance_valid(model_root) or _native_naval_points.is_empty():
         return
-    var spec:Array=NATIVE_NAVAL_ENTRIES[_role]
-    var frame:Variant=load("res://scripts/ui/%s.gd"%spec[3])
+    var spec: Dictionary = NATIVE_NAVAL_ENTRIES[_role]
+    var frame: Script = spec["frame"]
     if frame!=null:
         frame.fit(camera,model_root,preview,_native_naval_points,_zoom)
     _native_naval_fit_water()
