@@ -40,22 +40,31 @@ static func _spine_axis(source: Vector2i, mountains: Dictionary,
     var irregular_angle: float = (_hash(seed+31)-0.5)*0.44
     return along.rotated(irregular_angle).normalized()
 
-static func _fade_to_open_ground(cell: Dictionary,offset: Vector2,
-        mountains: Dictionary) -> float:
-    # World-grid distance to the nearest non-mountain cell is identical
-    # when calculated from both sides of a shared mountain edge.
-    var gx: float = float(cell["x"])+offset.x/CELL
-    var gz: float = float(cell["z"])+offset.y/CELL
-    var nearest: float = 5.0
-    for z in range(int(floor(gz))-1,int(ceil(gz))+2):
-        for x in range(int(floor(gx))-1,int(ceil(gx))+2):
-            if mountains.has(Vector2i(x,z)):
-                continue
-            var distance: float = Vector2(gx-float(x),gz-float(z)).length()
-            nearest = minf(nearest,distance)
-    # Softer foothills create a taper, not a near-vertical wall around
-    # a solid mesa-shaped mountain block.
-    return smoothstep(0.32,1.18,nearest)
+static func _fade_to_open_ground(cell: Dictionary,offset: Vector2) -> float:
+    # World-grid distances are identical when calculated from both sides of a
+    # shared edge. Every open tile around takes its own bite: the nearest one
+    # alone left the corners higher than the sides, a square seen from above.
+    var at: Vector2 = offset/CELL
+    var ragged: float = 0.07*_noise((at+Vector2(cell["x"],cell["z"]))*CELL*2.7,0)
+    var fade := 1.0
+    for side: Vector2 in cell["open"]:
+        fade *= smoothstep(0.38,1.04,at.distance_to(side)+ragged)
+        if fade <= 0.0:
+            return 0.0
+    # Roads, water, map edges and unseen tiles keep their own flat surface:
+    # the slope comes down to nothing before reaching them.
+    return fade*_clearance(cell,offset)
+
+# 0 on the edge of a tile that takes no slope, 1 a third of a tile away.
+static func _clearance(cell: Dictionary, offset: Vector2) -> float:
+    var clear := 1.0
+    for side: Vector2i in cell.get("blocked",[]):
+        clear = minf(clear,_box_distance(offset/CELL-Vector2(side))/0.34)
+    return smoothstep(0.0,1.0,clear)
+
+# Distance, in tiles, from a point to a tile centred on the origin.
+static func _box_distance(at: Vector2) -> float:
+    return Vector2(maxf(0.0,absf(at.x)-0.5),maxf(0.0,absf(at.y)-0.5)).length()
 
 static func _source_shape(site: Vector2i, mountains: Dictionary, scene: int) -> Dictionary:
     var seed: int = site.x*283+site.y*593+scene*151
@@ -64,8 +73,31 @@ static func _source_shape(site: Vector2i, mountains: Dictionary, scene: int) -> 
         "length":0.90+_hash(seed+19)*0.34,"sharp":2.30+_hash(seed+73)*1.35,
         "amount":1.18+_hash(seed+41)*0.82}
 
-static func uplift(cell: Dictionary, offset: Vector2, mountains: Dictionary,
-        scene: int, fade: float = -1.0) -> float:
+# What a tile needs to know about its surroundings, looked up once for all of
+# its points. A ridge no longer contributes 2.6 tiles away.
+static func _survey(cell: Dictionary, mountains: Dictionary) -> void:
+    var site := Vector2i(int(cell["x"]),int(cell["z"]))
+    var open: Array[Vector2] = []
+    var massifs: Array[Vector2] = []
+    var sources: Array = []
+    for z in range(-3,4):
+        for x in range(-3,4):
+            var side := Vector2(x,z)
+            var source: Variant = mountains.get(site+Vector2i(x,z))
+            var ring := maxi(absi(x),absi(z))
+            if source==null:
+                if ring<2:
+                    open.append(side)
+                continue
+            if ring<2:
+                massifs.append(side)
+            if _box_distance(side)<2.6:
+                sources.append([side,source["ridge_shape"]])
+    cell["open"] = open
+    cell["massifs"] = massifs
+    cell["sources"] = sources
+
+static func uplift(cell: Dictionary, offset: Vector2, scene: int, fade: float = -1.0) -> float:
     var c: Vector3 = cell["center"]
     var world := Vector2(c.x+offset.x,c.z+offset.y)
     var field: float = 0.0
@@ -73,29 +105,19 @@ static func uplift(cell: Dictionary, offset: Vector2, mountains: Dictionary,
     # Each SOURCE mountain contributes to one coherent world-space field,
     # so the peak geometry has no dependence on which receiving tile
     # is rendering this position. A long narrow ridge replaces round humps.
-    # Those beyond 3.5 cells cannot contribute. Keep a fixed local lookup
-    # budget even on a 1,200-tile Android map.
-    var grid: Vector2 = world/CELL
-    for sy in range(ceili(grid.y-3.5),floori(grid.y+3.5)+1):
-        for sx in range(ceili(grid.x-3.5),floori(grid.x+3.5)+1):
-            var site := Vector2i(sx,sy)
-            var displacement: Vector2 = grid-Vector2(site)
-            if displacement.length_squared() > 12.25:
-                continue
-            var source: Variant = mountains.get(site)
-            if source==null:
-                continue
-            var shape: Dictionary = source["ridge_shape"]
-            var parallel: float = displacement.dot(shape["axis"])
-            var perpendicular: float = displacement.dot(shape["lateral"])
-            var length_width: float = shape["length"]
-            var sharp_width: float = shape["sharp"]
-            var amount: float = shape["amount"]
-            var contribution: float = amount*exp(
-                -(parallel*parallel*length_width
-                +perpendicular*perpendicular*sharp_width))
-            field += contribution
-            strongest = maxf(strongest,contribution)
+    var at: Vector2 = offset/CELL
+    for source: Array in cell["sources"]:
+        var displacement: Vector2 = at-(source[0] as Vector2)
+        if displacement.length_squared() > 6.76:
+            continue
+        var shape: Dictionary = source[1]
+        var parallel: float = displacement.dot(shape["axis"])
+        var perpendicular: float = displacement.dot(shape["lateral"])
+        var contribution: float = shape["amount"]*exp(
+            -(parallel*parallel*float(shape["length"])
+            +perpendicular*perpendicular*float(shape["sharp"])))
+        field += contribution
+        strongest = maxf(strongest,contribution)
     # IMPORTANT: the sum of many closely packed peaks saturated into an
     # almost constant mesa. The dominant spine now controls height,
     # while the neighboring ridges softly join it instead of flattening it.
@@ -108,7 +130,7 @@ static func uplift(cell: Dictionary, offset: Vector2, mountains: Dictionary,
         world.x*2.27+world.y*1.53+fold*2.1))
     var crest: float = broad*(
         0.88+0.27*fracture+0.13*fold-0.19*pow(cleavage,5.0))
-    return maxf(0.0,crest)*(fade if fade>=0.0 else _fade_to_open_ground(cell,offset,mountains))
+    return maxf(0.0,crest)*(fade if fade>=0.0 else _fade_to_open_ground(cell,offset))
 
 static var _fracture_noise: FastNoiseLite
 
@@ -239,31 +261,6 @@ static func mountain_color(base: Color, p: Vector3, rise: float,
     result.a = 1.0
     return result
 
-static func foothill_color(base: Color,p: Vector3,scene: int,
-        forest: bool,inward: float) -> Color:
-    # The real V11 footslope surface has four inward contours. Colour
-    # them in place instead of placing a near-coplanar triangle layer
-    # that could be hidden by the true mountain or z-fight with it.
-    var t: float = clampf(inward,0.0,1.0)
-    var grain: float = _biome_grain(p)
-    var ground: Color
-    var mineral: Color
-    if scene == 1:
-        ground = Color("#bea17b")
-        mineral = Color("#a48972")
-    elif scene == 2:
-        ground = Color("#658e78") if forest else Color("#84a08b")
-        mineral = Color("#597f7c")
-    else:
-        ground = Color("#597d5b") if forest else Color("#8a9c76")
-        mineral = Color("#697f74")
-    var pigment: Color = mineral.lerp(ground,smoothstep(0.10,0.95,t))
-    var strength: float = clampf(
-        0.31+0.24*t+0.11*grain,0.30,0.69)
-    var result: Color = base.lerp(pigment,strength)
-    result.a = 1.0
-    return result
-
 static func _snow_grain(x: float,z: float,seed: int = 0) -> float:
     return 0.5+0.5*sin(x*2.11+z*1.72+float(seed%17)*0.37)*cos(
         z*3.91-x*1.13+float(seed%13)*0.29)
@@ -282,97 +279,6 @@ static func _winter_mountain(base: Color,at: Vector3,rise: float,
     var ice_cap: Color = HARDPACK.lerp(SNOW,0.55+0.24*high)
     return base.lerp(rock,0.56).lerp(ice_cap,snow_cover)
 
-static func _winter_foothill(base: Color,at: Vector3,inward: float) -> Color:
-    # Inward=0 contacts rock, inward=1 reaches the open snowfield.
-    var cover: float = smoothstep(0.06,0.92,inward)
-    var g: float = _snow_grain(at.x,at.z,roundi(at.y*13.0))
-    var tone: Color = FROSTED_STONE.lerp(SNOW,cover*0.77+0.08*g)
-    return base.lerp(tone,0.67+0.24*cover)
-
-
-static func _ground_color(cell: Dictionary, scene: int) -> Color:
-    if scene == 1:
-        return Color("#a79479")
-    return Color("#6d9076") if str(cell["kind"])=="forest" else Color("#7b967e")
-
-static func _stone_color(scene: int) -> Color:
-    return (
-        Color("#768581") if scene == 0 else
-        Color("#938273") if scene == 1 else
-        Color("#7c8984"))
-
-static func _apron_vertex(cell: Dictionary, mountain: Dictionary,
-        facing: Vector2, tangent: Vector2, along: float, inward: float,
-        scene: int, mountains: Dictionary, seed: int) -> Vector3:
-    var half: float = float(cell["half"])
-    # The inner contour undulates; the outer contour follows the same
-    # mountain border as the V14 ridge, avoiding a straight tile outline.
-    var wobble: float = (
-        sin(along*2.6+float(seed%13))*0.067+
-        sin(along*5.1+float(seed%17))*0.027)*sin(PI*inward)
-    var reach: float = 0.84+0.21*_apron_hash(seed+19)
-    var span: float = 0.070+inward*reach+wobble
-    var offset: Vector2 = facing*(half-span)+tangent*along
-    # Use the neighboring mountain's real continuous uplift at the
-    # shared world border; this is a visible material transition only.
-    var source_offset: Vector2 = -facing*half+tangent*along
-    var mountain_rise: float = uplift(
-        mountain,source_offset,mountains,scene)
-    var height: float = (
-        clampf(mountain_rise*0.64+0.05,0.045,0.34)*
-        pow(1.0-inward,2.2)+0.009)
-    return _point(cell,offset.x,offset.y)+Vector3.UP*height
-
-static func _apron(mesh: SurfaceTool, cell: Dictionary,
-        mountain: Dictionary, direction: Vector2i, scene: int,
-        mountains: Dictionary, seed: int,
-        winter: bool) -> int:
-    var facing := Vector2(float(direction.x),float(direction.y))
-    var tangent := Vector2(-facing.y,facing.x)
-    var half: float = float(cell["half"])
-    var rock: Color = _stone_color(scene)
-    var ground: Color = _ground_color(cell,scene)
-    var rows: Array = []
-    var cross_sections := 8
-    for j in range(4):
-        var inward: float = float(j)/3.0
-        var contour: Array = []
-        for i in range(cross_sections+1):
-            var fraction: float = float(i)/float(cross_sections)
-            var along: float = lerpf(-half+0.13,half-0.13,fraction)
-            var at: Vector3 = _apron_vertex(cell,mountain,
-                facing,tangent,along,inward,scene,mountains,seed)
-            var mineral: float = 0.10*_noise(
-                Vector2(at.x,at.z)*1.5,scene)
-            var tint: Color = rock.lerp(ground,
-                smoothstep(0.03,0.98,inward))
-            # Subtle mineral banding follows the slope, not a tile grid.
-            var strata: float = sin(along*12.0+float(seed%19)*0.7)*0.027
-            tint = tint.darkened(maxf(0.0,strata))
-            if mineral>0.0:
-                tint = tint.lightened(mineral)
-            else:
-                tint = tint.darkened(-mineral)
-            tint = _winter_foothill(tint,at,inward) if winter else foothill_color(
-                tint,at,scene,str(cell["kind"])=="forest",inward)
-            contour.append({"at":at,"color":tint})
-        rows.append(contour)
-    for j in range(3):
-        for i in range(cross_sections):
-            var a: Dictionary = rows[j][i]
-            var b: Dictionary = rows[j][i+1]
-            var c: Dictionary = rows[j+1][i]
-            var d: Dictionary = rows[j+1][i+1]
-            _tri(mesh,a["at"],c["at"],b["at"],
-                a["color"],c["color"],b["color"])
-            _tri(mesh,b["at"],c["at"],d["at"],
-                b["color"],c["color"],d["color"])
-    return 3*cross_sections*2
-
-
-static func _apron_hash(seed: int) -> float:
-    return float(posmod(seed*2333+19661,65521))/65521.0
-
 static func profile(biome: String) -> int:
     if biome in ["canyon","desert"]:
         return 1
@@ -380,65 +286,219 @@ static func profile(biome: String) -> int:
         return 2
     return 3 if biome == "winter" else 0
 
-static func _make_mesh(tool: SurfaceTool) -> ArrayMesh:
-    tool.generate_normals()
-    tool.index()
-    return tool.commit()
-
-static func _place(parent: Node3D, label: String, shape: ArrayMesh) -> void:
+static func _place(parent: Node3D, label: String, shape: ArrayMesh, dissolving: bool = false) -> void:
     var surface := MeshInstance3D.new()
     surface.name = label
     surface.mesh = shape
     var material := StandardMaterial3D.new()
     material.vertex_color_use_as_albedo = true
-    material.roughness = 0.98
-    material.metallic_specular = 0.11
+    # Same response to light as the ground, so the grass at its foot matches.
+    material.roughness = 0.94
     material.cull_mode = BaseMaterial3D.CULL_DISABLED
+    if dissolving:
+        # Under every other see-through layer (move and range tiles, water).
+        material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+        material.render_priority = -8
+        surface.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     surface.material_override = material
     surface.set_meta("visual_only",true)
     parent.add_child(surface)
 
-static func _ridge_tile(tool: SurfaceTool, cell: Dictionary,
-        mountains: Dictionary, scene: int, divisions: int) -> void:
+# Edwin (S23 Ultra, 23-dic): mountains showed a pale square frame. Their height
+# stopped at the tile border and flat strips of one fixed colour hid the cut.
+# Now one continuous surface runs past the border: the same height field, the
+# colour of the real ground at its foot, and a rim that dissolves unevenly.
+# Every lattice point is computed once and shared by all the tiles it touches,
+# normals included, so no tile outline can appear.
+const REACH := 0.24
+# Farthest the rim can get, in tiles: REACH with its noise at the maximum.
+const REACH_MAX := 0.36
+const LIFT := 0.016
+
+static func _to_massif(cell: Dictionary, offset: Vector2) -> float:
+    var away := 2.0
+    for side: Vector2 in cell["massifs"]:
+        away = minf(away,_box_distance(offset/CELL-side))
+    return away
+
+static func _lattice_point(cell: Dictionary, col: int, row: int, mountains: Dictionary,
+        scene: int, divisions: int, points: Dictionary) -> Dictionary:
+    var key := Vector2i(int(cell["x"])*divisions+col,int(cell["z"])*divisions+row)
+    if points.has(key):
+        return points[key]
     var half: float = float(cell["half"])
-    var stride: int = divisions+1
-    var points := PackedVector3Array()
-    var tones := PackedColorArray()
-    var rises := PackedFloat32Array()
-    var contacts := PackedFloat32Array()
-    for row in range(stride):
-        for col in range(stride):
-            var dx: float = lerpf(-half,half,float(col)/divisions)
-            var dz: float = lerpf(-half,half,float(row)/divisions)
-            var offset := Vector2(dx,dz)
-            var fade: float = _fade_to_open_ground(cell,offset,mountains)
-            var rise: float = uplift(cell,offset,mountains,scene,fade)
-            var pos: Vector3 = _point(cell,dx,dz)+Vector3.UP*(rise+0.016)
-            points.append(pos)
-            tones.append(lithology_color(pos,rise,scene,true))
-            rises.append(rise)
-            contacts.append(1.0-fade)
-    for row in range(stride):
-        for col in range(stride):
-            var i: int = row*stride+col
-            var left: Vector3 = points[row*stride+maxi(0,col-1)]
-            var right: Vector3 = points[row*stride+mini(divisions,col+1)]
-            var up: Vector3 = points[maxi(0,row-1)*stride+col]
-            var down: Vector3 = points[mini(divisions,row+1)*stride+col]
-            var gradient := Vector2((right.y-left.y)/maxf(0.01,right.x-left.x),
-                (down.y-up.y)/maxf(0.01,down.z-up.z))
-            var mineral: Color = rock_color(tones[i],points[i],gradient,scene)
-            tones[i] = _winter_mountain(mineral,points[i],rises[i],contacts[i]) if scene==3 else (
-                mountain_color(mineral,points[i],rises[i],scene,contacts[i]))
+    var offset := Vector2(lerpf(-half,half,float(col)/divisions),lerpf(-half,half,float(row)/divisions))
+    if not cell.has("sources"):
+        _survey(cell,mountains)
+    # Distance from the closest mountain tile, in tiles.
+    var away: float = _to_massif(cell,offset)
+    var cover := 1.0
+    if away > 0.0:
+        var center: Vector3 = cell["center"]
+        var world := Vector2(center.x+offset.x,center.z+offset.y)
+        var reach: float = REACH*(0.62+0.55*_noise(world*3.1,scene)+0.25*_noise(world*8.7,scene))
+        cover = (1.0-smoothstep(0.0,maxf(0.12,reach),away))*_clearance(cell,offset)
+    var fade: float = _fade_to_open_ground(cell,offset)
+    var rise: float = uplift(cell,offset,scene,fade) if fade > 0.0 else 0.0
+    var row_data := {"at":_point(cell,offset.x,offset.y)+Vector3.UP*(rise+LIFT),
+        "rise":rise,"fade":fade,"cover":cover,"soil":_soil(cell,offset)}
+    points[key] = row_data
+    return row_data
+
+# The ground colour drawn under this point: same corner tints, same average
+# brightness as its grayscale texture.
+static func _soil(cell: Dictionary, offset: Vector2) -> Color:
+    var tints: Array = cell.get("tints",[])
+    if tints.size() != 4:
+        return Color("#6e8c63")
+    var u: float = clampf(offset.x/CELL+0.5,0.0,1.0)
+    var v: float = clampf(offset.y/CELL+0.5,0.0,1.0)
+    var top: Color = (tints[0] as Color).lerp(tints[1],u)
+    return top.lerp((tints[3] as Color).lerp(tints[2],u),v)*0.92
+
+static func _shade(point: Dictionary, normal: Vector3, scene: int) -> Color:
+    var at: Vector3 = point["at"]
+    var rise: float = point["rise"]
+    var slope := Vector2(-normal.x,-normal.z)/maxf(0.05,normal.y)
+    var mineral: Color = rock_color(lithology_color(at,rise,scene,true),at,slope,scene)
+    var contact: float = 1.0-float(point["fade"])
+    var tone: Color = _winter_mountain(mineral,at,rise,contact) if scene==3 else (
+        mountain_color(mineral,at,rise,scene,contact))
+    if scene != 3:
+        # Readable from above: dark bare flanks, pale weathered summit.
+        var flank: Color = [Color("#5d625f"),Color("#7b5f4b"),Color("#51625f")][scene]
+        var summit: Color = [Color("#c3c9c4"),Color("#dcc09a"),Color("#b9c6c0")][scene]
+        tone = tone.lerp(flank,0.50*smoothstep(0.25,0.95,slope.length()))
+        tone = tone.lerp(summit,0.62*smoothstep(0.75,1.75,rise+0.18*_noise(Vector2(at.x,at.z)*5.1,scene)))
+    else:
+        # Wind-swept rock, or the ridge is lost against the snowfield.
+        tone = tone.lerp(Color("#4f606b"),0.80*smoothstep(0.30,1.05,slope.length()+0.25*_noise(Vector2(at.x,at.z)*5.1,scene)))
+    # Grass climbs the gentle lower slopes; steep rock stays bare.
+    var plan := Vector2(at.x,at.z)
+    var patch: float = 0.5+0.5*_noise(plan*2.3,scene)+0.35*_noise(plan*6.7,scene)
+    var climb: float = 1.0-smoothstep(0.03,0.14+0.34*clampf(patch,0.0,1.0),rise)
+    # Flat shoulders go back to grass, which rounds off the tile corners.
+    climb = maxf(climb,(1.0-smoothstep(0.18,0.62,slope.length()))*(1.0-smoothstep(0.30,0.85,rise)))
+    climb *= 1.0-0.55*smoothstep(0.55,1.35,slope.length())
+    tone = tone.lerp(point["soil"],climb*0.94)
+    tone.a = point["cover"]
+    return tone
+
+static func _surface(tiles: Dictionary, wanted: Array[Vector2i], mountains: Dictionary,
+        scene: int, divisions: int, points: Dictionary, foot: bool) -> ArrayMesh:
+    var vertices := PackedVector3Array()
+    var normals := PackedVector3Array()
+    var colors := PackedColorArray()
+    var indices := PackedInt32Array()
+    for key: Vector2i in wanted:
+        var piece: Array = _piece(key,tiles,mountains,scene,divisions,points,foot)
+        var base: int = vertices.size()
+        vertices.append_array(piece[0])
+        normals.append_array(piece[1])
+        colors.append_array(piece[2])
+        for index: int in piece[3]:
+            indices.append(base+index)
+    if indices.is_empty():
+        return null
+    var arrays: Array = []
+    arrays.resize(Mesh.ARRAY_MAX)
+    arrays[Mesh.ARRAY_VERTEX] = vertices
+    arrays[Mesh.ARRAY_NORMAL] = normals
+    arrays[Mesh.ARRAY_COLOR] = colors
+    arrays[Mesh.ARRAY_INDEX] = indices
+    var mesh := ArrayMesh.new()
+    mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+    return mesh
+
+# With fog, every step can uncover ground. Only the tiles whose surroundings
+# really changed are sculpted again; the rest of the massif is reused.
+const PIECE_LIMIT := 900
+static var _pieces: Dictionary = {}
+
+static func _piece(key: Vector2i, tiles: Dictionary, mountains: Dictionary,
+        scene: int, divisions: int, points: Dictionary, foot: bool) -> Array:
+    var signature: Array = _piece_key(key,tiles,scene,divisions)
+    var known: Variant = _pieces.get(signature)
+    if known != null:
+        return known
+    var vertices := PackedVector3Array()
+    var normals := PackedVector3Array()
+    var colors := PackedColorArray()
+    var indices := PackedInt32Array()
+    var slots: Dictionary = {}
+    var cell: Dictionary = tiles[key]
+    if not cell.has("sources"):
+        _survey(cell,mountains)
     for row in range(divisions):
         for col in range(divisions):
-            var a: int = row*stride+col
-            var b: int = a+1
-            var c: int = a+stride
-            var d: int = c+1
-            _tri(tool,points[a],points[c],points[b],tones[a],tones[c],tones[b])
-            _tri(tool,points[b],points[c],points[d],tones[b],tones[c],tones[d])
+            var quad: Array[int] = []
+            var seen := not foot
+            if foot:
+                # Most of the open tile is out of reach: skip it unmeasured.
+                var middle := (Vector2(col,row)+Vector2(0.5,0.5))/divisions-Vector2(0.5,0.5)
+                if _to_massif(cell,middle*CELL) > REACH_MAX+0.71/divisions:
+                    continue
+            for step: Vector2i in [Vector2i.ZERO,Vector2i.RIGHT,Vector2i.DOWN,Vector2i.ONE]:
+                seen = float(_lattice_point(cell,col+step.x,row+step.y,mountains,scene,divisions,points)["cover"]) > 0.004 or seen
+            if not seen:
+                continue
+            for step: Vector2i in [Vector2i.ZERO,Vector2i.RIGHT,Vector2i.DOWN,Vector2i.ONE]:
+                var id := key*divisions+Vector2i(col,row)+step
+                if not slots.has(id):
+                    slots[id] = vertices.size()
+                    var point: Dictionary = points[id]
+                    if not point.has("normal"):
+                        point["normal"] = _normal(id,tiles,mountains,scene,divisions,points)
+                        point["color"] = _shade(point,point["normal"],scene)
+                    vertices.append(point["at"])
+                    normals.append(point["normal"])
+                    colors.append(point["color"])
+                quad.append(slots[id])
+            indices.append_array([quad[0],quad[1],quad[2],quad[1],quad[3],quad[2]])
+    if _pieces.size() >= PIECE_LIMIT:
+        _pieces.clear()
+    var piece: Array = [vertices,normals,colors,indices]
+    _pieces[signature] = piece
+    return piece
 
+# Everything a sculpted tile depends on: its own ground, that of the tiles it
+# touches and the ridges and open ground up to three tiles away.
+static func _piece_key(key: Vector2i, tiles: Dictionary, scene: int, divisions: int) -> Array:
+    var entries: Array = [key,scene,divisions]
+    for z in range(-3,4):
+        for x in range(-3,4):
+            var tile: Variant = tiles.get(key+Vector2i(x,z))
+            if tile == null:
+                entries.append(0)
+                continue
+            var shape: Variant = tile.get("ridge_shape")
+            entries.append(1 if shape == null else shape["axis"])
+            if absi(x)<2 and absi(z)<2:
+                entries.append(tile["corners"])
+                entries.append(tile.get("tints",[]))
+                entries.append(tile["center"])
+    return entries
+# Central differences on the shared lattice; one-sided next to a tile that
+# has no slope of its own.
+static func _normal(id: Vector2i, tiles: Dictionary, mountains: Dictionary,
+        scene: int, divisions: int, points: Dictionary) -> Vector3:
+    var here: Vector3 = points[id]["at"]
+    var ends: Array[Vector3] = []
+    for step: Vector2i in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
+        var next: Vector2i = id+step
+        if not points.has(next):
+            # A point on a border belongs to every tile it touches; any visible
+            # one will do, and both sides must find the same.
+            for corner: Vector2i in [Vector2i.ZERO,Vector2i.LEFT,Vector2i.UP,-Vector2i.ONE]:
+                var owner := Vector2i(floori(float(next.x)/divisions),floori(float(next.y)/divisions))+corner
+                var local: Vector2i = next-owner*divisions
+                if tiles.has(owner) and local.x<=divisions and local.y<=divisions:
+                    _lattice_point(tiles[owner],local.x,local.y,mountains,scene,divisions,points)
+                    break
+        ends.append(points[next]["at"] if points.has(next) else here)
+    var dx: float = (ends[1].y-ends[0].y)/maxf(0.01,ends[1].x-ends[0].x)
+    var dz: float = (ends[3].y-ends[2].y)/maxf(0.01,ends[3].z-ends[2].z)
+    return Vector3(-dx,1.0,-dz).normalized()
 # Same public terrain -> reuse immutable vertex/index buffers on turn
 # refresh. The key includes visible ridge cells, public neighbour profiles,
 # surface corner heights and the exact biome/quality; it contains no units
@@ -452,15 +512,15 @@ static func _mesh_key(tiles: Dictionary, mountains: Dictionary,
     var entries: Array = [biome,divisions]
     var included: Dictionary = {}
     for key in coords:
-        included[key]=true
-        for direction: Vector2i in Directions:
-            if tiles.has(key+direction):
-                included[key+direction]=true
+        for z in range(-2,3):
+            for x in range(-2,3):
+                if tiles.has(key+Vector2i(x,z)):
+                    included[key+Vector2i(x,z)]=true
     var nearby: Array = included.keys()
     nearby.sort()
     for key: Vector2i in nearby:
         var tile: Dictionary = tiles[key]
-        entries.append([key,tile["kind"],tile["top"],tile["corners"]])
+        entries.append([key,tile["kind"],tile["top"],tile["corners"],tile.get("tints",[])])
     var hash:=HashingContext.new()
     hash.start(HashingContext.HASH_SHA256)
     hash.update(var_to_bytes(entries))
@@ -485,7 +545,7 @@ static func build(parent: Node3D, visual_tiles: Dictionary,
         _mesh_cache[sig] = cached
         _place(parent,"MacizosErosionadosContinuosV7",cached["ridge"])
         if cached["slopes"]!=null:
-            _place(parent,"TaludesTransicionV11",cached["slopes"])
+            _place(parent,"TaludesTransicionV11",cached["slopes"],true)
         for cell: Vector2i in cached["anchors"]:
             visual_tiles[cell]["ridge_center"]=cached["anchors"][cell]
         parent.set_meta("studio_mountains_v18b",cached["stats"].duplicate())
@@ -493,35 +553,40 @@ static func build(parent: Node3D, visual_tiles: Dictionary,
         return mountains.size()
     for key: Vector2i in mountains:
         mountains[key]["ridge_shape"] = _source_shape(key,mountains,scene)
-    var ridge := SurfaceTool.new()
-    ridge.begin(Mesh.PRIMITIVE_TRIANGLES)
+    # Only visible open ground takes the slope; anything else keeps its shape.
+    var ridge_cells: Array[Vector2i] = []
+    var foot_cells: Array[Vector2i] = []
+    for key: Vector2i in visual_tiles:
+        var blocked: Array[Vector2i] = []
+        var touches := false
+        for z in range(-1,2):
+            for x in range(-1,2):
+                var side := Vector2i(x,z)
+                if not visual_tiles.has(key+side):
+                    blocked.append(side)
+                touches = touches or mountains.has(key+side)
+        visual_tiles[key]["blocked"] = blocked
+        if mountains.has(key):
+            ridge_cells.append(key)
+        elif touches:
+            foot_cells.append(key)
+    var points: Dictionary = {}
+    var ridge_mesh: ArrayMesh = _surface(visual_tiles,ridge_cells,mountains,scene,divisions,points,false)
     var anchors: Dictionary = {}
-    for key: Vector2i in mountains:
-        _ridge_tile(ridge,mountains[key],mountains,scene,divisions)
+    for key: Vector2i in ridge_cells:
         # Presentation-only anchor; same center as the mesh. Neither the
         # hit-test reference plane nor the underlying battle state changes.
-        var center: float = uplift(mountains[key],Vector2.ZERO,mountains,scene)+0.016
+        if not mountains[key].has("sources"):
+            _survey(mountains[key],mountains)
+        var center: float = uplift(mountains[key],Vector2.ZERO,scene)+LIFT
         visual_tiles[key]["ridge_center"] = center
         anchors[key] = center
-    var ridge_mesh: ArrayMesh = _make_mesh(ridge)
     _place(parent,"MacizosErosionadosContinuosV7",ridge_mesh)
-    var slopes := SurfaceTool.new()
-    slopes.begin(Mesh.PRIMITIVE_TRIANGLES)
+    var slope_mesh: ArrayMesh = _surface(visual_tiles,foot_cells,mountains,scene,divisions,points,true)
     var count := 0
-    for key: Vector2i in visual_tiles:
-        var tile: Dictionary = visual_tiles[key]
-        if tile["kind"] not in ["plain","forest"]:
-            continue
-        for direction: Vector2i in Directions:
-            var near: Vector2i = key+direction
-            if not mountains.has(near):
-                continue
-            var seed: int = key.x*227+key.y*619+direction.x*109+direction.y*61+scene*179
-            count += _apron(slopes,tile,mountains[near],direction,scene,mountains,seed,scene==3)
-    var slope_mesh: ArrayMesh
-    if count>0:
-        slope_mesh = _make_mesh(slopes)
-        _place(parent,"TaludesTransicionV11",slope_mesh)
+    if slope_mesh != null:
+        count = slope_mesh.surface_get_array_index_len(0)/3
+        _place(parent,"TaludesTransicionV11",slope_mesh,true)
     var stats: Dictionary = {"tiles":mountains.size(),
         "triangles":mountains.size()*divisions*divisions*2,"foothill_triangles":count,
         "draw_batches":1+int(count>0),"profile":scene,"divisions":divisions}

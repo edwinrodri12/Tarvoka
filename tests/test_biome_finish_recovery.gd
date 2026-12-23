@@ -58,13 +58,56 @@ func _run() -> void:
     assert(not cells[secret].has("ridge_center"))
     var report: Dictionary = public.get_meta("studio_mountains_v18b")
     assert(report["triangles"]==576 and report["draw_batches"]==2)
-    assert(report["foothill_triangles"]==48)
+    # The mountain reaches the ground as one surface: its foot starts exactly
+    # where the ridge ends, fades out before the far side and never enters a
+    # tile the player cannot see or that keeps its own flat surface.
+    assert(report["foothill_triangles"]>0)
+    var foot := public.get_node("TaludesTransicionV11") as MeshInstance3D
+    assert(foot.material_override.transparency==BaseMaterial3D.TRANSPARENCY_ALPHA)
+    var foot_mesh: Array = foot.mesh.surface_get_arrays(0)
+    var ridge_rim: Dictionary = {}
+    var ridge_mesh: Array = public.get_node("MacizosErosionadosContinuosV7").mesh.surface_get_arrays(0)
+    for index in range(ridge_mesh[Mesh.ARRAY_VERTEX].size()):
+        var at: Vector3 = ridge_mesh[Mesh.ARRAY_VERTEX][index]
+        ridge_rim[Vector2i(roundi(at.x*1000.0),roundi(at.z*1000.0))] = index
+    var joined := 0
+    var clear_rim := 0
+    var half_tile: float = Terrain.CELL*0.5+0.001
+    for index in range(foot_mesh[Mesh.ARRAY_VERTEX].size()):
+        var at: Vector3 = foot_mesh[Mesh.ARRAY_VERTEX][index]
+        var tile: Vector3 = Terrain.world_at(land_tile)
+        assert(absf(at.x-tile.x)<=half_tile and absf(at.z-tile.z)<=half_tile)
+        clear_rim += int(foot_mesh[Mesh.ARRAY_COLOR][index].a<0.02)
+        var same: Variant = ridge_rim.get(Vector2i(roundi(at.x*1000.0),roundi(at.z*1000.0)))
+        if same!=null:
+            joined += 1
+            assert(at.is_equal_approx(ridge_mesh[Mesh.ARRAY_VERTEX][same]))
+            assert(foot_mesh[Mesh.ARRAY_NORMAL][index].is_equal_approx(ridge_mesh[Mesh.ARRAY_NORMAL][same]))
+            assert(foot_mesh[Mesh.ARRAY_COLOR][index].is_equal_approx(ridge_mesh[Mesh.ARRAY_COLOR][same]))
+    assert(joined>=10 and clear_rim>0)
     var dry: Array = public.get_node("MacizosErosionadosContinuosV7").mesh.surface_get_arrays(0)
     var obscured: Array = masked.get_node("MacizosErosionadosContinuosV7").mesh.surface_get_arrays(0)
     var winter_mesh: Array = snow.get_node("MacizosErosionadosContinuosV7").mesh.surface_get_arrays(0)
     assert(dry[Mesh.ARRAY_VERTEX]==obscured[Mesh.ARRAY_VERTEX])
     assert(dry[Mesh.ARRAY_COLOR]==obscured[Mesh.ARRAY_COLOR])
     assert(dry[Mesh.ARRAY_COLOR]!=winter_mesh[Mesh.ARRAY_COLOR])
+    # Uncovering far ground reuses the sculpted tiles and changes nothing.
+    var Studio = load("res://scripts/ui/BattleStudioMountain3D.gd")
+    var known_pieces: int = Studio._pieces.size()
+    Studio._mesh_cache.clear()
+    var revealed: Dictionary = cells.duplicate(true)
+    revealed[Vector2i(9,2)] = {"kind":"mountain","details":true}
+    var later := Node3D.new()
+    assert(Terrain._make_mountain_ridges(later,revealed,"temperate",true)==3)
+    assert(Studio._pieces.size()==known_pieces+1)
+    assert(is_equal_approx(revealed[ridge]["ridge_center"],masked_cells[ridge]["ridge_center"]))
+    var after: Array = later.get_node("MacizosErosionadosContinuosV7").mesh.surface_get_arrays(0)
+    var kept: Dictionary = {}
+    for v: Vector3 in after[Mesh.ARRAY_VERTEX]:
+        kept[v] = true
+    for v: Vector3 in dry[Mesh.ARRAY_VERTEX]:
+        assert(kept.has(v))
+    later.free()
     var x_edge: float = Terrain.world_at(ridge).x+Terrain.CELL*0.5
     var edges: Dictionary = {}
     for v: Vector3 in dry[Mesh.ARRAY_VERTEX]:

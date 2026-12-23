@@ -1269,6 +1269,10 @@ static func _shared_corner_tint(cells: Dictionary, corner: Vector2i,
                 tint = Color("#c6dce0") if biome == Biomes.WINTER else (
                     Color("#bbaa89") if biome != Biomes.COASTAL else Color("#7aa99b"))
                 weight = 0.74
+            elif kind == "mountain":
+                # The ground around a mountain is the ground of the biome: its
+                # rock colour belongs to the ridge, not to the grass.
+                tint = _biome_color("plain",corner+Vector2i(dx,dy),biome)
             elif kind == "road":
                 tint = Color("#abbac0") if biome == Biomes.WINTER else (
                     Color("#999481") if biome != Biomes.CANYON else Color("#b79b76"))
@@ -1921,6 +1925,7 @@ static func _make_mountain_ridges(parent: Node3D,cells: Dictionary,
     var visual_tiles: Dictionary = {}
     # Each public grid vertex may border four tiles in the same ridge mesh.
     var corner_heights := {}
+    var corner_tints := {}
     var offsets := [Vector2i.ZERO,Vector2i.RIGHT,Vector2i.ONE,Vector2i.DOWN]
     for cell: Vector2i in cells:
         var public: Dictionary = cells[cell]
@@ -1930,14 +1935,16 @@ static func _make_mountain_ridges(parent: Node3D,cells: Dictionary,
         if kind not in ["mountain","plain","forest"]:
             continue
         var corners := PackedFloat32Array()
+        var tints: Array[Color] = []
         for offset: Vector2i in offsets:
             var vertex := cell+offset
             if not corner_heights.has(vertex):
                 corner_heights[vertex] = _vertex_height(cells,vertex)
             corners.append(corner_heights[vertex])
+            tints.append(_cached_corner_tint(cells,vertex,corner_tints,biome))
         visual_tiles[cell] = {"x":cell.x,"z":cell.y,"center":world_at(cell),
             "top":_cell_height(public),"corners":corners,"half":CELL*0.5,
-            "kind":kind}
+            "kind":kind,"tints":tints}
     var count: int = StudioMountains.build(parent,visual_tiles,biome,high_quality)
     for cell in visual_tiles:
         if visual_tiles[cell].has("ridge_center"):
