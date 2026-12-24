@@ -12,6 +12,8 @@ const Turns = preload("res://scripts/core/Turns.gd")
 const FIELD := "commands"
 const TAG := "command"
 const MAX_COMMANDS := 4
+# Optional: the nation chosen for every command. Appearance only.
+const NATIONS := "nations"
 # Turn order of each format; "human" are the commands played by people when
 # the rest is computer-controlled.
 const FORMATS := {
@@ -174,7 +176,7 @@ static func _holder(state: Dictionary, side: int) -> int:
 
 static func valid(economy: Dictionary, most_credits: int) -> bool:
 	var data: Variant = economy.get(FIELD)
-	if not data is Dictionary or data.size() != 5:
+	if not data is Dictionary or data.size() != 5+int(data.has(NATIONS)):
 		return false
 	for key in ["sides","human","credits","hand"]:
 		if not data.get(key) is Array:
@@ -195,6 +197,13 @@ static func valid(economy: Dictionary, most_credits: int) -> bool:
 			return false
 	if data["hand"][data["sides"][data["active"]]] != data["active"]:
 		return false
+	if data.has(NATIONS):
+		if not data[NATIONS] is Array or data[NATIONS].size() != total:
+			return false
+		for i in range(total):
+			var nation: Variant = data[NATIONS][i]
+			if not nation is String or nation.is_empty() or nation.length() > 40 or data[NATIONS].find(nation) != i:
+				return false
 	for site in economy["sites"]:
 		if site["owner"] == -1:
 			if site.has(TAG):

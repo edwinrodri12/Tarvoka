@@ -40,6 +40,7 @@ Petición de Edwin: más jugadores y más IA. En Escaramuza → «Jugadores»:
 - El estado vive en `economy["commands"]`; unidades e instalaciones llevan `command`. Una partida normal no lleva ese campo y sigue el camino de siempre.
 - Quien juega solo contra varios empieza con una ciudad mayor, cinco infantes y más créditos (`ALONE`).
 - Un mando cae cuando pierde todas sus unidades: deja de tener turnos y sus edificios quedan neutrales. Un bando pierde al quedarse sin unidades o cuando han caído todos sus jugadores humanos, aunque su aliado IA siga en pie.
+- La nación del aliado y de los rivales extra se elige en la misma pantalla; sin elegir, se asigna la que más contrasta. Ninguna se repite. Se guarda en `economy["commands"]["nations"]`, que es opcional.
 - **No incluido:** todos contra todos con tres o más bandos independientes, ni partidas de varios mandos por red. Solo en Conquista.
 - Pruebas: `test_match_commands` (91 mapas y partidas completas de IA) y `test_match_formats` (turnos encadenados, naciones y pantalla de configuración). Además, 1.800 despliegues con semillas al azar en todos los biomas, sin ningún fallo.
 - Equilibrio observado solo en IA contra IA, 16 rondas. Edificios al final: 1v2 mediano, 20 contra 10 + 12; 2v2, 11 y 11 contra 10 y 12; 1v3, 24 contra 19 + 12 + 16. Ninguna partida terminó en 16 rondas. Falta juego humano.

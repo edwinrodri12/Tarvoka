@@ -15,9 +15,10 @@ const SEATS := [0,1,2,3,4,5]
 static var _rosters: Dictionary = {}
 
 # Nation of every command. The first of each side uses the two chosen before
-# the battle; the rest take the free ones whose colours stand out the most.
-static func roster(values: Dictionary, sides: Array) -> Array:
-    var key: Array = [values.get(BLUE),values.get(RED),sides]
+# the battle; the rest their own wish or, without one, the free nation whose
+# colour stands out the most. No nation fights twice.
+static func roster(values: Dictionary, sides: Array, wishes: Array = []) -> Array:
+    var key: Array = [values.get(BLUE),values.get(RED),sides,wishes]
     if _rosters.has(key):
         return _rosters[key]
     var chosen: Array = []
@@ -26,6 +27,11 @@ static func roster(values: Dictionary, sides: Array) -> Array:
     for side in [0,1]:
         chosen[sides.find(side)] = values[str(side)]
         used.append(index_for(values[str(side)]))
+    for command in range(mini(wishes.size(),sides.size())):
+        var wish: int = index_for(str(wishes[command]))
+        if chosen[command] == null and wish >= 0 and wish not in used:
+            chosen[command] = str(wishes[command])
+            used.append(wish)
     for command in range(sides.size()):
         if chosen[command] != null:
             continue
@@ -44,7 +50,7 @@ static func roster(values: Dictionary, sides: Array) -> Array:
                 best_gap = gap
         used.append(best)
         chosen[command] = str(Style.FACTIONS[best]["key"])
-    _rosters[key] = chosen
+    _rosters[key.duplicate(true)] = chosen
     return chosen
 
 # Seat of a unit or building whose side the viewer is allowed to know.
@@ -64,7 +70,8 @@ static func _key(state: Dictionary, seat: int) -> String:
     if Commands.present(economy):
         # A side answers with the command whose treasury it shows.
         var command: int = seat-SEAT if seat >= SEAT else Commands.in_hand(economy,seat)
-        return str(roster(from_state(state),economy[Commands.FIELD]["sides"])[command]) if command < Commands.count(economy) else ""
+        var data: Dictionary = economy[Commands.FIELD]
+        return str(roster(from_state(state),data["sides"],data.get(Commands.NATIONS,[]))[command]) if command < Commands.count(economy) else ""
     return str(from_state(state)[str(seat)]) if seat < SEAT else ""
 
 static func defaults() -> Dictionary:

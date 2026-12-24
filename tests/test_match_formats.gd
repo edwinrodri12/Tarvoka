@@ -121,9 +121,38 @@ func _screen() -> void:
 	var kept: Dictionary = setup.options()
 	setup.load_choices(kept)
 	_check(setup.options().get("format") == "1v2","format remembered")
+	# Nations of the ally and of the extra rivals.
+	_check(not setup.options().has("nations"),"nations are automatic until chosen")
+	setup.format_picker.select(2)
+	setup._changed(true)
+	_check(setup.nation_pickers.all(func(field): return field.get_parent().visible),"ally and second rival can be chosen")
+	var first: OptionButton = setup.nation_pickers[0]
+	var free: Array = range(first.item_count).filter(func(i): return not first.is_item_disabled(i) and i != first.selected)
+	_check(free.size() == 4 and not free.has(Identity.index_for("alianza_norte")),"free nations %s" % [free])
+	first.select(free[0])
+	first.item_selected.emit(free[0])
+	var wanted: String = str(Setup.Style.FACTIONS[free[0]]["key"])
+	var asked: Dictionary = setup.options()
+	_check(asked["nations"][2] == wanted and asked["nations"].size() == 4,"chosen ally %s" % [asked["nations"]])
+	_check(setup.nation_pickers[1].is_item_disabled(free[0]),"no nation twice")
+	setup.load_choices(asked)
+	_check(setup.options().get("nations") == asked["nations"],"nations remembered")
+	# The ally's nation becomes mine: it takes another one by itself.
+	setup.set_factions({"0":wanted,"1":"pacto_escarlata"})
+	_check(setup.options()["nations"][0] == wanted and setup.options()["nations"].count(wanted) == 1,"clash solved %s" % [setup.options()["nations"]])
+	var board: Control = Board.new()
+	board.autosave_enabled = false
+	root.add_child(board)
+	board.new_game(0,true,true,false,true,true,true,0,0,Vector2i(24,18),asked["factions"],"clear",false,"temperate",true,false,false,Board.Session.Relays.DEFAULT_TARGET,"2v2",asked["nations"])
+	_check(Identity.key_for(board.state,Identity.SEAT+2) == wanted,"nation in battle")
+	var text: String = Codec.encode(board.state)
+	_check(Codec.decode(text) == board.state,"nations saved")
+	_check(Codec.decode(text.replace(wanted,"pacto_escarlata")).is_empty(),"repeated nation refused")
+	board.free()
 	setup.roster_picker.select(2)
 	setup._changed(true)
 	_check(not setup.options().has("format"),"modern army is a duel")
+	_check(not setup.nation_pickers[0].get_parent().visible,"no extra nations in a duel")
 	setup.queue_free()
 
 func _run() -> void:

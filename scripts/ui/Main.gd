@@ -131,6 +131,7 @@ var skirmish_setup: Control
 var faction_selector: Control
 var _pending_evolution := false
 var _pending_format := ""
+var _pending_nations: Array = []
 var _pending_signal_target := SkirmishSetup.Relays.DEFAULT_TARGET
 var _pending_visual_factions: Dictionary = {}
 var compact_combat_preview: Control
@@ -2782,9 +2783,10 @@ func _confirm_new_game() -> void:
         Winter.from_index(biome_picker.get_selected_id()),conquest,
         _pending_evolution and Identity.is_valid(_pending_visual_factions),
         _pending_enemy_intel_basic and Identity.is_valid(_pending_visual_factions), _selected_signal_target(),
-        _pending_format if conquest and Identity.is_valid(_pending_visual_factions) else "")
+        _pending_format if conquest and Identity.is_valid(_pending_visual_factions) else "",_pending_nations)
     _pending_evolution=false
     _pending_format=""
+    _pending_nations=[]
     _pending_enemy_intel_basic=false
     _results_seen_signature = -1
     _pending_visual_factions.clear()
@@ -3253,6 +3255,7 @@ func _prepare_skirmish() -> void:
         "signal_target":board.state.get("control",{}).get("target",SkirmishSetup.Relays.DEFAULT_TARGET),
         "evolution":board.state.get("economy",{}).get("facility_progression",false),
         "format":Identity.Commands.format_of(board.state.get("economy")),
+        "nations":board.state.get("economy",{}).get(Identity.Commands.FIELD,{}).get(Identity.Commands.NATIONS,[]),
         "factions":Identity.from_state(board.state),
         "scenario":scenario_picker.get_selected_id(), "size":map_size_picker.get_selected_id(),
         "roster":roster_picker.get_selected_id(), "fog":fog_picker.get_selected_id(),
@@ -3307,6 +3310,7 @@ func _start_skirmish_setup(configuration: Dictionary) -> void:
     _pending_signal_target = target if target is int and target in SkirmishSetup.SIGNAL_TARGETS else SkirmishSetup.Relays.DEFAULT_TARGET
     _pending_evolution = configuration.get("evolution",false)
     _pending_format = str(configuration.get("format",""))
+    _pending_nations = configuration.get("nations",[])
     _pending_visual_factions = Identity.resolved(configuration.get("factions",{}))
     _pending_enemy_intel_basic = int(configuration.get("enemy_intel",0)) == 1
     _new_game()

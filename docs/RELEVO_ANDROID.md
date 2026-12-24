@@ -368,7 +368,7 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
 - **Punto exacto de continuación (23-dic, noche):**
   1. Que Edwin valide en el S23 Ultra el APK `677c473`: montañas, ciudades agrupadas y los formatos de varios mandos (dificultad y duración de los turnos de la IA).
   2. Decidir con Edwin si quiere todos contra todos (tres o más bandos independientes): el motor solo tiene dos bandos y es un cambio grande.
-  3. Dejar elegir la nación del aliado y de los rivales extra; ahora se asignan solas por contraste de color.
+  3. Seguir la PR #1867 hacia la rama de integración (abierta con permiso de Edwin; no fusionar sin su autorización). La nación del aliado y de los rivales extra ya se puede elegir, pero llegó después del APK `677c473`.
   4. Rendimiento: lo que queda en la lista de abajo.
 - **Punto exacto de continuación (23-dic, sustituido por el anterior):**
   1. Que Edwin valide en el S23 Ultra la ronda del 23-dic.

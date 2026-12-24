@@ -143,7 +143,7 @@ func _ready() -> void:
     new_game()
 
 func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = false, relay_mode: bool = false, specialized: bool = false, economy_mode: bool = false, modern: bool = false, first_faction: int = 0, map_seed: int = 0, map_dimensions: Vector2i = Vector2i(10,8), chosen_factions: Dictionary = {}, weather: String = "clear", dynamic_weather: bool = false,
-        visual_biome: String = Winter.TEMPERATE, conquest: bool = false, evolution: bool = false, basic_intel: bool = false, signal_target: int = Session.Relays.DEFAULT_TARGET, format: String = "") -> void:
+        visual_biome: String = Winter.TEMPERATE, conquest: bool = false, evolution: bool = false, basic_intel: bool = false, signal_target: int = Session.Relays.DEFAULT_TARGET, format: String = "", nations: Array = []) -> void:
     var conquest_start: Dictionary = {}
     # Several commands per side: only in Conquest, without relays.
     if not format.is_empty() and (not conquest or relay_mode):
@@ -156,6 +156,9 @@ func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = fa
         conquest_start = Conquest.deploy(scenario_id,field) if format.is_empty() else Conquest.deploy_format(format,field,not ai_enabled)
         if conquest_start["economy"].is_empty():
             return
+        if not format.is_empty() and not nations.is_empty():
+            var data: Dictionary = conquest_start["economy"][Identity.Commands.FIELD]
+            data[Identity.Commands.NATIONS] = Identity.roster(Identity.resolved(chosen_factions),data["sides"],nations).duplicate()
     _reset_ai_presentation()
     campaign_locked = false
     campaign_markers.clear()
