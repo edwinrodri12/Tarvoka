@@ -16,14 +16,31 @@ const PROFILES := {
 }
 
 const ORDER := ["line", "scout", "bulwark", "piercer", "artillery"]
+# Edwin (24-dic): the infantry is the Guard, the Baluarte and the approved
+# specialists, all of them from the barracks. These three are no longer
+# offered anywhere; saved matches and the campaign keep the ones they have.
+const RETIRED := ["scout", "piercer", "assault"]
+const INFANTRY := ["line", "bulwark", "engineer", "infantry_commando", "infantry_sniper",
+    "infantry_logistic", "infantry_medic", "scout", "piercer", "assault"]
+# Heavy infantry holds the ground but does not take buildings.
+const CAPTURERS := ["line", "engineer", "infantry_commando", "infantry_sniper",
+    "infantry_logistic", "infantry_medic", "scout", "assault"]
+const VEHICLES := ["artillery", "apc", "ifv", "tank", "spg", "mlrs", "mobile_aa", "sam", "ew", "logistics"]
 
 # Explicit counterplay, not invisible bonuses against all units:
 # scouts can threaten the exposed ranged platform, while specialized
 # piercers defeat front-line armor. The same rules apply to either faction.
 const BONUSES := {
     "scout": {"artillery":3},
-    "piercer": {"bulwark":4}
+    "piercer": {"bulwark":4},
+    "infantry_commando": {"tank":3,"ifv":3,"apc":3}
 }
+# A rifle barely scratches armour: what the attack loses against vehicles.
+const SMALL_ARMS := {"infantry_sniper":4}
+
+# Units offered today, in catalogue order.
+static func catalog(modern: bool = true) -> Array:
+    return (ORDER+Arsenal.ORDER).filter(func(role): return role not in RETIRED) if modern else ORDER.duplicate()
 
 static func valid(role: String) -> bool:
     return PROFILES.has(role) or Arsenal.valid(role)
@@ -45,7 +62,7 @@ static func counter_description(role: String) -> String:
         "piercer":
             return "Especialista contra Baluarte (+4 ATQ)."
         "bulwark":
-            return "Blindaje 2; avanza despacio."
+            return "Infantería pesada con escudo: blindaje 2; avanza despacio y no captura."
         "artillery":
             return "Dispara a 2 casillas, no a adyacentes."
         "line":
@@ -77,6 +94,8 @@ static func role_bonus(attacker: Dictionary, defender: Dictionary) -> int:
     var defense_role: String = str(defender.get("role", ""))
     if not valid(attack_role) or not valid(defense_role):
         return 0
+    if defense_role in VEHICLES and SMALL_ARMS.has(attack_role):
+        return -int(SMALL_ARMS[attack_role])
     return int(BONUSES.get(attack_role, {}).get(defense_role, 0))
 
 static func resolve(attacker: Dictionary, defender: Dictionary) -> Dictionary:
@@ -114,7 +133,7 @@ static func experimental_armies(symmetric: bool = true) -> Array:
 # anti-air, armor and genuine airborne reconnaissance from turn one.
 static func modern_armies(symmetric: bool = true) -> Array:
     var units: Array = []
-    var formation := ["line", "scout", "tank", "mobile_aa", "uav_recon", "attack_heli"]
+    var formation := ["line", "infantry_sniper", "tank", "mobile_aa", "uav_recon", "attack_heli"]
     var ids_blue := ["A","B","C","D","E","F"]
     var ids_red := ["X","Y","Z","W","V","U"]
     for i in range(formation.size()):

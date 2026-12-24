@@ -21,8 +21,8 @@ const PRICES := {
 # Only newly unlocked units. Basic capture, supply and anti-air must be
 # available immediately, even to a side without enough credits to invest.
 const UNLOCKS := {
-    "factory":[["line","scout","logistics"],["engineer"],["assault"]],
-    "armor_plant":[["piercer","bulwark","apc"],["ifv"],["tank"]],
+    "factory":[["line","bulwark","infantry_logistic"],["engineer","infantry_commando","infantry_medic"],["infantry_sniper"]],
+    "armor_plant":[["logistics","apc"],["ifv"],["tank"]],
     DEPOT:[["artillery","mobile_aa","ew"],["spg","sam"],["mlrs"]],
     "drone_center":[["uav_recon"],["fpv"],["loitering"]],
     "airbase":[["transport_heli","attack_heli"],["ucav","fighter"],["bomber"]],

@@ -237,6 +237,7 @@ func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = fa
     if Identity.is_valid(chosen_factions):
         # Two engine sides. In evolution matches the chosen commander also selects the power.
         state[Identity.STATE_FIELD] = chosen_factions.duplicate(true)
+    state = Session.open_camps(state)
     inspected_cell = Vector2i(-1,-1)
     if is_seeded:
         state["map_seed"] = map_seed

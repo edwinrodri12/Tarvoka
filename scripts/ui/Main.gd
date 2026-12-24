@@ -662,7 +662,7 @@ func _ready() -> void:
     add_child(faction_gallery)
     faction_gallery.visibility_changed.connect(_on_safe_dialog_visibility.bind(faction_gallery))
     unit_art_gallery_button = Button.new()
-    unit_art_gallery_button.text = "Vista previa: 32 unidades"
+    unit_art_gallery_button.text = "Vista previa: todas las unidades"
     unit_art_gallery_button.custom_minimum_size.y = 46
     unit_art_gallery_button.pressed.connect(_open_unit_art_gallery)
     panel.add_child(unit_art_gallery_button)
@@ -990,12 +990,12 @@ func _ready() -> void:
     roster_picker.add_theme_font_size_override("font_size", 16)
     roster_picker.add_item("Clasica: soldados de prueba", 0)
     roster_picker.add_item("Experimental: 5 clases y contramedidas", 1)
-    roster_picker.add_item("Ejercito moderno: 32 clases y bases", 2)
+    roster_picker.add_item("Ejercito moderno: todas las clases y bases", 2)
     roster_picker.add_item("Conquista: ciudades y bases por todo el mapa",Conquest.ROSTER_ID)
     roster_picker.select(Conquest.ROSTER_ID if board.state.get("economy",{}).get(Economy.CONQUEST_FIELD,false) else (2 if board.modern_roster else (1 if board.specialized_roster else 0)))
     panel.add_child(roster_picker)
     var roster_help := Label.new()
-    roster_help.text = "Experimental: cinco clases basicas. Moderno: 32 clases terrestres, aereas y navales; edificios de produccion especializados y costa navegable."
+    roster_help.text = "Experimental: cinco clases basicas. Moderno: todas las clases terrestres, aereas y navales; edificios de produccion especializados y costa navegable."
     roster_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     roster_help.add_theme_font_size_override("font_size", 14)
     panel.add_child(roster_help)
@@ -1033,7 +1033,7 @@ func _ready() -> void:
     panel.add_child(weather_cycle_picker)
 
     var fog_help := Label.new()
-    fog_help.text = "Niebla: Guardia y otras clases ven 3 casillas, Rastreador y exploradores clasicos ven 5. Las montanas bloquean la vista; solo puedes atacar objetivos visibles."
+    fog_help.text = "Niebla: Guardia y otras clases ven 3 casillas, Francotirador y exploradores clasicos ven 5. Las montanas bloquean la vista; solo puedes atacar objetivos visibles."
     fog_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     fog_help.add_theme_font_size_override("font_size", 14)
     panel.add_child(fog_help)
@@ -2698,7 +2698,7 @@ func _new_game() -> void:
     var objective_name := "Eliminación"
     if relay_picker.get_selected_id() == 1:
         objective_name = "Control de relés · %d puntos de señal" % _selected_signal_target()
-    var roster_name := "32 clases modernas" if roster_picker.get_selected_id() == 2 else ("5 clases experimentales" if roster_picker.get_selected_id() == 1 else "soldados clásicos")
+    var roster_name := "ejército moderno" if roster_picker.get_selected_id() == 2 else ("5 clases experimentales" if roster_picker.get_selected_id() == 1 else "soldados clásicos")
     var conquest: bool = roster_picker.get_selected_id() == Conquest.ROSTER_ID
     if conquest and not Conquest.available(scenario_picker.get_selected_id(),_selected_map_size()):
         board.message = "Conquista no está disponible en este mapa."
@@ -2921,9 +2921,7 @@ func _refresh_production_catalog() -> void:
         return
     _production_catalog_key = key
     production_picker.clear()
-    var roles: Array = Roles.ORDER.duplicate()
-    if modern:
-        roles.append_array(Arsenal.ORDER)
+    var roles: Array = Roles.catalog(modern)
     for role in roles:
         if kind != "all" and Economy.producer_for(str(role),modern) != kind:
             continue

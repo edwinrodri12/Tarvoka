@@ -132,7 +132,7 @@ static func site_limit(economy: Dictionary) -> int:
 static func can_capture(unit: Dictionary) -> bool:
     # Scouts and guards must commit to a tile until end of turn; armored
     # platforms and ranged weapons cannot capture urban installations.
-    return int(unit.get("hp", 0)) > 0 and Domains.domain(unit) == Domains.GROUND and str(unit.get("role", "")) in ["line", "scout", "assault", "engineer"]
+    return int(unit.get("hp", 0)) > 0 and Domains.domain(unit) == Domains.GROUND and str(unit.get("role", "")) in Roles.CAPTURERS
 
 # Edwin (21-dic): conquest takes points instead of one turn. Every
 # installation has CAPTURE_POINTS; at the end of its side's turn an infantry
@@ -315,10 +315,8 @@ static func producer_for(role: String, modern: bool = false) -> String:
     if Arsenal.valid(role):
         return Arsenal.site(role)
     match role:
-        "line", "scout":
+        "line", "scout", "bulwark", "piercer":
             return "factory"
-        "piercer", "bulwark":
-            return "armor_plant"
         "artillery":
             return "artillery_depot"
     return ""
@@ -401,6 +399,8 @@ static func _purchase_role_layer(state: Dictionary, factory_pos: Vector2i, site:
         return ""
     var modern: bool = bool(state["economy"].get("modern",false))
     var producer: String = producer_for(role,modern)
+    if modern and role in Roles.RETIRED:
+        return ""
     if producer.is_empty() or str(site["kind"]) != producer or not Progression.allows(state["economy"],site,role):
         return ""
     var probe: Dictionary = Roles.make_unit("PROBE",faction,factory_pos,role)

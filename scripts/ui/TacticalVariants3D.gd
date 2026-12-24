@@ -19,14 +19,8 @@ static func apply(model:Node3D,role:String,faction:int)->Node3D:
     var kit:String=role
     match role:
         "bulwark":
-            pivot=model.find_child("TorretaGiratoria",true,false)
-            var barrel:Node3D=model.find_child("ElevacionCanon",true,false)
-            var hull:Node3D=model.find_child("ChasisBlindado",true,false)
-            if not (barrel and hull and pivot):
-                push_error("Missing Baluarte rig")
-                return model
-            barrel.scale.z*=0.53
-            _mount(hull,"blade",faction)
+            # Heavy infantry since 24-dic (Edwin: the barracks trains it).
+            pivot=model.find_child("TorsoRig",true,false)
         "ifv":
             pivot=model.find_child("EstacionRemotaP06",true,false)
             if not pivot:
@@ -99,20 +93,25 @@ static func _build(kit:String,paint:Color)->Node3D:
     var root:=Node3D.new()
     root.name="Equipo_"+kit
     match kit.trim_suffix("_mobile"):
-        "blade":
-            # Baluarte carries a full-width glacis shield with two hinges.
-            for side in [-1,1]:
-                _plate(root,Vector3(side*0.76,0.42,-1.68),Vector3(0.24,0.25,1.03),DARK)
-            _plate(root,Vector3(0,0.49,-2.14),Vector3(2.79,0.80,0.21),STEEL,14)
-            _plate(root,Vector3(0,0.13,-2.25),Vector3(2.85,0.16,0.18),EDGE,14)
-            for x in [-1.1,-0.55,0,0.55,1.1]:
-                _plate(root,Vector3(x,0.55,-2.23),Vector3(0.4,0.48,0.09),paint,14)
         "bulwark":
+            # Ballistic shield from shin to eyes, on the arm that does not
+            # fire, plus heavy shoulder plates that read from above.
+            var shield:=Node3D.new()
+            shield.position=Vector3(-0.40,-0.30,-0.74)
+            shield.rotation_degrees=Vector3(4,12,0)
+            root.add_child(shield)
+            _plate(shield,Vector3.ZERO,Vector3(0.80,1.62,0.08),STEEL)
             for side in [-1,1]:
-                _plate(root,Vector3(side*0.92,0.38,0.14),Vector3(0.52,0.57,1.49),DARK)
-                for z in [-0.33,0.14,0.61]:
-                    _plate(root,Vector3(side*1.03,0.49,z),Vector3(0.48,0.54,0.43),paint,12)
-                    _plate(root,Vector3(side*1.03,0.75,z),Vector3(0.30,0.05,0.17),EDGE,12)
+                _plate(shield,Vector3(side*0.40,0,0.04),Vector3(0.09,1.62,0.15),EDGE)
+            _plate(shield,Vector3(0,0.80,0.01),Vector3(0.80,0.09,0.13),EDGE)
+            _plate(shield,Vector3(0,-0.80,0.01),Vector3(0.80,0.09,0.13),EDGE)
+            _plate(shield,Vector3(0,0.50,-0.05),Vector3(0.54,0.20,0.05),DARK)
+            _plate(shield,Vector3(0,0.50,-0.08),Vector3(0.45,0.11,0.02),SIGHT)
+            _plate(shield,Vector3(0,-0.10,-0.06),Vector3(0.62,0.74,0.05),paint)
+            _plate(shield,Vector3(0,-0.10,-0.09),Vector3(0.62,0.09,0.03),STEEL)
+            for side in [-1,1]:
+                _plate(root,Vector3(side*0.50,0.36,0),Vector3(0.36,0.13,0.50),STEEL)
+                _plate(root,Vector3(side*0.50,0.43,0),Vector3(0.26,0.04,0.38),paint)
         "ifv":
             # Taller remote station with coaxial barrel, cheek pods and optics.
             _plate(root,Vector3(0,0.36,0),Vector3(0.73,0.42,0.75),STEEL)

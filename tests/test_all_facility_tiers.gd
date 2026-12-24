@@ -37,7 +37,7 @@ func _run() -> void:
                 assert(_verify(start,site["pos"],site["kind"],available))
                 kinds[site["kind"]] = true
         assert(kinds.size() == 7)
-    print("PASS 7 facilities × 3 tiers × both sides, 32 roles, income, capture, queue and saves")
+    print("PASS 7 facilities × 3 tiers × both sides, 36 roles, income, capture, queue and saves")
     if DisplayServer.get_name() == "headless":
         print("SKIP 3D meshes require a rendering device. Run with --rendering-method gl_compatibility under Xvfb.")
     else:

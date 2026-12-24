@@ -2025,7 +2025,7 @@ func _update_order_ui() -> void:
         if active and _selected_cell.x>=0 and str(_order_quote.get("order",{}).get("kind","")) not in ["deploy_camp","attack_camp"]:
             var camp_intent: Dictionary=CampHints.camp_intent(_current_state(),str(_live_board.get("selected_id")),_selected_cell)
             if not camp_intent.is_empty():
-                camp_button.text="CONSTRUIR" if camp_intent["kind"]=="deploy_camp" else "ATQ. CAMP."
+                camp_button.text="CAMPAMENTO\n%d créditos" % int(camp_intent["details"]["cost"]) if camp_intent["kind"]=="deploy_camp" else "ATQ. CAMP."
                 camp_button.tooltip_text="Construir campamento "+str(camp_intent["target_id"]) if camp_intent["kind"]=="deploy_camp" else "Atacar la estructura, no a su ocupante"
                 camp_button.show()
     if not active:

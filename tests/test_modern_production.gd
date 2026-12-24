@@ -30,10 +30,14 @@ func _initialize() -> void:
     assert(modern["units"].size() == 12)
     assert(Codec.decode(Codec.encode(modern)) == modern)
 
-    # All 32 categories are obtainable in a modern coastal scenario.
+    # Every unit on offer is obtainable in a modern coastal scenario.
     var roster: Array = Roles.ORDER.duplicate()
     roster.append_array(Arsenal.ORDER)
-    assert(roster.size() == 32)
+    assert(roster.size() == 36)
+    roster = Roles.catalog()
+    for retired in Roles.RETIRED: # Kept for saved matches, never sold again.
+        for site in modern["economy"]["sites"]:
+            assert(not Economy.can_purchase(modern,site["pos"],retired))
     var count := 0
     for role in roster:
         var producer: String = Economy.producer_for(role,true)
@@ -59,7 +63,7 @@ func _initialize() -> void:
         assert(Codec.decode(Codec.encode(action["state"])) == action["state"])
         assert(before == modern)
         count += 1
-    assert(count == 32)
+    assert(count == 33)
 
     # An airbase never makes a ship; a dock cannot produce an aircraft or
     # land transport. Wrong-faction and blocked-layer purchases are rejected.
@@ -102,5 +106,5 @@ func _initialize() -> void:
         assert(Economy.valid(modern_land["economy"],battleground))
         assert(Codec.decode(Codec.encode(modern_land)) == modern_land)
 
-    print("PASS modern production: 32 roles, 6 facilities, 4 maps, legal costs/collisions, coastal docks and saved state")
+    print("PASS modern production: 33 roles, 6 facilities, 4 maps, legal costs/collisions, coastal docks and saved state")
     quit(0)

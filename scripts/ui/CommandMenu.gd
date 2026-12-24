@@ -1251,9 +1251,7 @@ func refresh(allow_auto_select:bool=true) -> void:
             production_funds_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
             shop_summary.add_child(production_funds_label)
             var modern: bool = bool(economy.get("modern",false))
-            var roles: Array = Roles.ORDER.duplicate()
-            if modern:
-                roles.append_array(Arsenal.ORDER)
+            var roles: Array = Roles.catalog(modern)
             var filtered: Array[String] = []
             for candidate in roles:
                 var role: String = str(candidate)

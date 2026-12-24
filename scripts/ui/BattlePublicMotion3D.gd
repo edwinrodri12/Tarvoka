@@ -6,7 +6,8 @@ const Route = preload("res://scripts/ui/BattleRouteMotion.gd")
 const Terrain = preload("res://scripts/ui/BattleTerrain3D.gd")
 const TankRig = preload("res://scripts/ui/TankVisualRig3D.gd")
 const ROLES := ["line","scout","bulwark","piercer","artillery","assault",
-    "engineer","apc","ifv","tank","spg","sam","ew","logistics","uav_recon","fpv","attack_heli"]
+    "engineer","apc","ifv","tank","spg","sam","ew","logistics","uav_recon","fpv","attack_heli",
+    "infantry_commando","infantry_sniper","infantry_logistic","infantry_medic"]
 var _active := {}
 # Edwin (S23 Ultra, 20-dic): rocket launchers, mobile AA, boats, ships, drones
 # and aircraft slid to their new cell still facing their old direction. Their

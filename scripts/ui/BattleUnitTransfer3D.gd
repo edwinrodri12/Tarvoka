@@ -13,8 +13,9 @@ const G13Actions = preload("res://scripts/ui/G13BattleActionsV70.gd")
 const ROLES := ["scout", "assault", "piercer", "tank", "bulwark",
     "ew", "logistics", "uav_recon", "attack_heli",
     "line", "engineer", "artillery", "apc", "ifv", "spg", "sam",
-    "fpv", "mlrs", "mobile_aa"]
-const INFANTRY := ["line", "engineer", "scout", "assault", "piercer"]
+    "fpv", "mlrs", "mobile_aa",
+	"infantry_commando", "infantry_sniper", "infantry_logistic", "infantry_medic"]
+const INFANTRY := preload("res://scripts/core/UnitRoles.gd").INFANTRY
 const TOKEN := &"battle_rebuild_key"
 const REST := &"battle_rebuild_transform"
 const COUNTS := &"battle_rebuild_counts"

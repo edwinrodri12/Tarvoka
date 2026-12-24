@@ -17,7 +17,7 @@ const FULL := Color("#43D17A")
 const HALF := Color("#F2C14E")
 const LOW := Color("#FF5A4F")
 const BACK := Color(0.03, 0.06, 0.09, 0.86)
-const INFANTRY := ["line", "scout", "assault", "piercer", "engineer"]
+const INFANTRY := preload("res://scripts/core/UnitRoles.gd").INFANTRY
 
 var _holder: Control
 var _preview: SubViewport

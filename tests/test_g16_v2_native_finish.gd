@@ -54,7 +54,7 @@ func _test()->void:
         int(gameplay.get("cost",-1))==300 and
         int(gameplay.get("hp",-1))==8 and
         int(gameplay.get("move_points",-1))==4 and
-        str(gameplay.get("site",""))=="factory" and
+        str(gameplay.get("site",""))=="armor_plant" and
         not Arsenal.valid("logistics_mobile"),
         "no combat, price, factory or supply rule modifications")
     assert_true(DirAccess.make_dir_recursive_absolute(

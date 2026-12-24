@@ -133,7 +133,15 @@ static func come_home_owned(state: Dictionary) -> void:
     if Visibility.enabled(state):
         Visibility.update_exploration_owned(state)
 
-# Explicit scenario-only API; no standard skirmish UI or unapproved defaults.
+# The four camps of the specialists, in every match with money and lasting
+# sides. Everybody against everybody has none: a camp belongs to a side.
+static func open_camps(state: Dictionary) -> Dictionary:
+    if not state.get("economy",{}).get("modern",false) or Commands.everyone_alone(state["economy"]):
+        return state
+    var opened: Dictionary = configure_camps(state,Camps.SKIRMISH_RULES)
+    return opened["state"] if opened["valid"] else state
+
+# Explicit scenario data, attached once.
 static func configure_camps(state:Dictionary,rules:Dictionary) -> Dictionary:
     if not _active(state) or not state.get("economy") is Dictionary or not Economy.valid(state["economy"],state["terrain"]):
         return {"valid":false,"state":state.duplicate(true)}

@@ -302,6 +302,7 @@ static func start_battle(data: Dictionary, all_human: bool = false, evolution: b
 			"first_faction":int(data["starter"]),"round_scoring":true}
 	if data["biome"] != Biomes.TEMPERATE:
 		state[Biomes.FIELD] = data["biome"]
+	state = Session.open_camps(state)
 	return state if not Codec.encode(state).is_empty() else {}
 
 static func _ledger_sites(data: Dictionary) -> Array:

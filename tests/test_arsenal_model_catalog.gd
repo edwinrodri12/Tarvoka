@@ -20,7 +20,7 @@ func _run() -> void:
     gallery.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     await process_frame
     assert(gallery.find_children("*","SubViewport",true,false).is_empty())
-    assert(gallery.role_icons.size()==39)
+    assert(gallery.role_icons.size()==40)
     for faction in range(-1,8):
         var tint := Color.WHITE if faction<0 else Catalog.Style.faction_color(faction)
         var keys := Catalog.SITES if faction<0 else Catalog.IDS

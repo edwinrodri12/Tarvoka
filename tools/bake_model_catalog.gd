@@ -14,7 +14,7 @@ func _bake() -> void:
     root.add_child(viewport)
     var camera := Catalog.light_world(viewport)
     var ids := Catalog.IDS
-    assert(ids.size()==39)
+    assert(ids.size()==43)
     var partial := "--variants" in OS.get_cmdline_user_args()
     for faction in range(0 if partial else -1,8):
         ids = Catalog.SITES if faction == -1 else Catalog.IDS

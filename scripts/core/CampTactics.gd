@@ -1,9 +1,8 @@
 extends RefCounted
 class_name TarvokaCampTactics
 
-# Battlefield data, independent from the 3D gallery. No default construction
-# prices, structural HP or recon radius: those require a final balance table.
-# Experimental callers must provide an explicit authoritative profile.
+# Battlefield data, independent from the 3D gallery. Whoever starts a match
+# attaches its construction table once; it never comes from the interface.
 const Rules = preload("res://scripts/core/Rules.gd")
 const Turns = preload("res://scripts/core/Turns.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
@@ -26,6 +25,23 @@ const MAX_HP := 10000
 const MAX_VISION := 8
 const MAX_CREDITS := 100000
 const RULES_FIELD := "camp_rules"
+# One line for whoever is about to pay for it.
+const EFFECTS := {
+    "defensivo":"Defensivo: +2 DEF a quien lo ocupe",
+    "reconocimiento":"Reconocimiento: visión 5 permanente",
+    "suministros":"Suministros: munición y combustible",
+    "medico":"Médico: cura a la infantería"
+}
+# Every skirmish since 24-dic, when the specialists became playable. Test
+# values: a camp costs less than the soldier that raises it.
+const SKIRMISH_RULES := {
+    "construction":{
+        "defensivo":{"cost":150,"hp":12},
+        "reconocimiento":{"cost":120,"hp":8,"vision":5},
+        "suministros":{"cost":150,"hp":8},
+        "medico":{"cost":150,"hp":8}},
+    "medical":{"medical_hp":3,"medical_cost":40}
+}
 
 static func kind_for(role: String) -> String:
     return str(BUILDERS.get(role, ""))
@@ -43,8 +59,8 @@ static func _reserved(state: Dictionary, pos: Vector2i) -> bool:
                 return true
     return false
 
-# Rules are optional scenario data, never a UI-supplied price. No default
-# profiles are shipped here. A validated policy is immutable once attached.
+# Rules are optional scenario data, never a UI-supplied price. A validated
+# policy is immutable once attached.
 static func valid_rules(rules:Variant) -> bool:
     if not rules is Dictionary or rules.size()!=2 or not rules.get("construction") is Dictionary or not rules.get("medical") is Dictionary:
         return false

@@ -22,8 +22,8 @@ func _initialize() -> void:
     # starting archetypes and four explicit campaign introduction tiers.
     var all: Array = Roles.ORDER.duplicate()
     all.append_array(Arsenal.ORDER)
-    assert(all.size() == 32)
-    assert(Doctrine.PROFILES.size() == 32)
+    assert(all.size() == 36)
+    assert(Doctrine.PROFILES.size() == 36)
     var counts := [0,0,0,0]
     for role in all:
         assert(Doctrine.valid(role))
@@ -39,7 +39,7 @@ func _initialize() -> void:
             assert(Doctrine.reaction_percent(role) == 0)
         if meta["style"] in ["support","indirect","saturation","consumable"]:
             assert(Doctrine.reaction_percent(role) == 0)
-    assert(counts == [9,9,8,6])
+    assert(counts == [10,12,8,6])
     assert(Doctrine.VETERANCY.size() == 4)
     for i in range(4):
         assert(Doctrine.VETERANCY[i]["level"] == i)
@@ -154,7 +154,7 @@ func _initialize() -> void:
     assert(Codec.decode(Codec.encode(safe["state"])) == safe["state"])
 
     _check_stock_replay()
-    print("PASS counterfire: 32 doctrines 9/9/8/6 tiers, equal tanks 6/3, ammo, one reply per turn, fog, no one-way response and save")
+    print("PASS counterfire: 36 doctrines 10/12/8/6 tiers, equal tanks 6/3, ammo, one reply per turn, fog, no one-way response and save")
     quit(0)
 
 # Mirror the complete reaction lifecycle, including a reload between shots.

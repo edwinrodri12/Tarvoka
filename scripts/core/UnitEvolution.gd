@@ -65,7 +65,7 @@ static func valid(state:Dictionary)->bool:
                     if not _rivals(state.economy,unit,roster.get(source.substr(4),{})) or value>18 or unit.attack<=0:
                         return false
                 elif source.begins_with("capture/"):
-                    if value!=6 or unit.get("role","") not in ["line","scout","assault","engineer"]:
+                    if value!=6 or unit.get("role","") not in Roles.CAPTURERS:
                         return false
                     if not state.economy.sites.any(func(site): return source=="capture/"+str(site.pos)):
                         return false

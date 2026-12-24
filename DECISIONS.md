@@ -150,6 +150,8 @@ En ocho partidas modernas IA×IA idénticas salvo iniciativa, el primer jugador 
 - La economía por niveles, la evolución de unidades y los poderes de facción pasan a estar activos por defecto en toda la escaramuza. Queda sin efecto la espera anterior sobre las mejoras.
 - La infantería se reduce a la normal, el Baluarte («el valuable», según la lectura del agente, por confirmar) y las unidades especializadas aprobadas en docs/INFANTRY_APPROVED_SIX_CAMPS.md, todas solo desde el cuartel.
 - La unidad de suministros se produce con los vehículos terrestres.
+- Aplicado por el agente (valores de prueba, pendientes de equilibrio): comando 400 créditos, francotirador 350, médico 250, logístico 200. Rastreador, Asaltante y Rompedor dejan de venderse con la economía moderna, pero conservan su identificador para las partidas guardadas, la historia y las reglas clásicas. El Baluarte no captura.
+- Los cuatro campamentos se construyen en toda partida con economía moderna salvo en el todos contra todos. Costes y efectos en docs/INFANTRY_APPROVED_SIX_CAMPS.md.
 
 ## 2026-11-19 — Edificios consolidados y abastecimiento de campaña (decisión del usuario)
 Se evita multiplicar instalaciones que duplican funciones. **La Base Naval absorbe las funciones previstas del astillero**; la Base Aérea puede albergar los drones, y el Cuartel General conserva las funciones de mando. No crear edificios permanentes redundantes de astillero, centro de mando, centro de drones, centro de artillería o almacén logístico. **Se aprueba modelar un único edificio terrestre nuevo, el Taller de Blindados**, para vehículos blindados/pesados, separado del Cuartel de Infantería.

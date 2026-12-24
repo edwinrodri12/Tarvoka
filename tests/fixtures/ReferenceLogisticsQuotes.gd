@@ -20,7 +20,10 @@ const CAPACITIES := {
     "bomber": [3, 18], "patrol": [6, 20],
     "missile_boat": [4, 20], "corvette": [6, 24],
     "frigate": [7, 24], "destroyer": [7, 25],
-    "submarine": [4, 22], "landing_ship": [0, 24], "usv": [1, 9]
+    "submarine": [4, 22], "landing_ship": [0, 24], "usv": [1, 9],
+    # Specialists of 24-dic; the frozen part is the quote algorithm.
+    "infantry_commando": [6, 0], "infantry_sniper": [4, 0],
+    "infantry_logistic": [3, 0], "infantry_medic": [3, 0]
 }
 
 static func ammo_capacity(role: String) -> int:

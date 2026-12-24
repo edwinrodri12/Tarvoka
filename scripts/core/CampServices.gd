@@ -13,10 +13,11 @@ const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
 const Roster = preload("res://scripts/core/UnitRosterContract.gd")
+const Commands = preload("res://scripts/core/MatchCommands.gd")
 
 # Explicit infantry roster; zero fuel alone is NOT sufficient (e.g. legacy
 # artillery). Engineer and assault are the current playable identities.
-const INFANTRY := ["line","assault","engineer","infantry_commando",
+const INFANTRY := ["line","bulwark","scout","piercer","assault","engineer","infantry_commando",
     "infantry_sniper","infantry_engineer","infantry_logistic","infantry_medic"]
 
 static func valid_policy(policy: Dictionary) -> bool:
@@ -188,7 +189,10 @@ static func _service_occupants(state:Dictionary,side:int) -> Dictionary:
             wanted[camp["pos"]]=true
     if wanted.is_empty():
         return {}
-    return _index_service_occupants(state["units"],wanted,side)
+    # Allies use the camp too, each on its own turn and with its own money.
+    var command:int=Commands.active(state.get("economy"))
+    var units:Array=state["units"] if command<0 else state["units"].filter(func(unit): return Commands.of(unit)==command)
+    return _index_service_occupants(units,wanted,side)
 
 static func _index_service_occupants(units:Array,wanted:Dictionary,side:int)->Dictionary:
     var occupants:Dictionary={}

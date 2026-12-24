@@ -2510,7 +2510,7 @@ static func tactical_art_role(role: String) -> String:
         "assault": return "infantry_urban"
         "piercer": return "infantry_antitank"
         "engineer": return "infantry_engineer"
-        "bulwark": return "tank"
+        "bulwark": return "infantry_defense"
         "ifv": return "apc"
         "artillery", "spg": return "mlrs"
         "sam": return "mobile_aa"
@@ -2964,7 +2964,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
             if Models.supports(art_role):
                 # Named G15/G16 and infantry art aliases use their approved
                 # tactical finish when a premium slot is available.
-                var alias_finish: bool = art_role != role and art_role in ["infantry_urban","infantry_antitank","logistics_mobile","ew_mobile"] and detailed < detail_limit
+                var alias_finish: bool = art_role != role and art_role in ["infantry_urban","infantry_antitank","infantry_defense","logistics_mobile","ew_mobile"] and detailed < detail_limit
                 var use_finish: bool = high_quality or alias_finish
                 # Some approved tactical factories use finish=false as a
                 # selector for the real optimized mesh, NOT as a quality
@@ -3048,7 +3048,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
         # Infantry boots are not centered vehicle proxies. Keep their
         # approved geometry and rig, but align the actual sole triangles
         # to this public terrain fan. Fallbacks and water stay unchanged.
-        if not adopted and role in ["line","engineer","scout","assault","piercer"] and bool(model.get_meta("tarvoka_infantry_family_v1",false)) and str(cells[cell].get("kind","unknown")) not in ["water","unknown"]:
+        if not adopted and role in UnitTransfer.INFANTRY and bool(model.get_meta("tarvoka_infantry_family_v1",false)) and str(cells[cell].get("kind","unknown")) not in ["water","unknown"]:
             var ground_center: float=_cell_height(cells[cell])
             var ridge_lift: float=float(cells[cell].get("ridge_center",0.0))
             var ground_corners: PackedFloat32Array=_corners(cells,cell)

@@ -9,7 +9,7 @@ func _initialize() -> void:
     var roster: Array = []
     roster.append_array(Roles.ORDER)
     roster.append_array(Arsenal.ORDER)
-    assert(roster.size() == 32)
+    assert(roster.size() == 36)
     var before: Array[float] = []
     var after: Array[float] = []
     var valid_before: Array[float] = []

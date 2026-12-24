@@ -259,9 +259,7 @@ static func _own_factory_status(state: Dictionary, site: Dictionary, viewer: int
         return "wait"
     if int(state.get("faction",-1)) != viewer:
         return "wait"
-    var roles: Array = Roles.ORDER.duplicate()
-    if modern:
-        roles.append_array(Arsenal.ORDER)
+    var roles: Array = Roles.catalog(modern)
     var min_cost := 9999999
     var candidates: Array = []
     for role_id in roles:

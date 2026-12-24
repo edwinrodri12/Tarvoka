@@ -725,7 +725,7 @@ func refresh_from_board() -> void:
                     pending_order_available=true
                     order_title.text="CONFIRMAR CONSTRUCCIÓN" if kind=="deploy_camp" else "CONFIRMAR ATQ. CAMP."
                     var detail: Dictionary=camp["details"]
-                    order_detail.text="%s · %d cr." % [camp["target_id"],int(detail["cost"])] if kind=="deploy_camp" else Report.camp_attack_readout(camp)
+                    order_detail.text="%s · %d cr." % [TacticalHints.Camps.EFFECTS[camp["target_id"]],int(detail["cost"])] if kind=="deploy_camp" else Report.camp_attack_readout(camp)
                     order_detail.tooltip_text=order_detail.text if kind=="deploy_camp" else "%s · -%d PV previstos" % [order_detail.text,int(detail["damage"])]
                     camp_confirm_button.disabled=false
                     camp_confirm_button.tooltip_text="Confirmar orden de campamento"

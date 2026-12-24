@@ -48,6 +48,6 @@ func _run() -> void:
         return
     file.store_string(JSON.stringify(manifest,"  ")+"\n")
     file.close()
-    print("PASS TARVOKA atlas 32 x 4 = 128 real raster frames at %s; sha256 %s" %
+    print("PASS TARVOKA atlas 36 x 4 = 144 real raster frames at %s; sha256 %s" %
         [str(Atlas.dimension()),FileAccess.get_sha256(png_path)])
     quit(0)

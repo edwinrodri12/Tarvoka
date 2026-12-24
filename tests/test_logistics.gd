@@ -12,7 +12,7 @@ const Turns = preload("res://scripts/core/Turns.gd")
 func _initialize() -> void:
     var roster: Array = Roles.ORDER.duplicate()
     roster.append_array(Arsenal.ORDER)
-    assert(roster.size() == 32 and Logistics.CAPACITIES.size() == 32)
+    assert(roster.size() == 36 and Logistics.CAPACITIES.size() == 36)
     for role in roster:
         assert(Logistics.CAPACITIES.has(role))
         assert(Logistics.ammo_capacity(role) >= 0)
@@ -152,7 +152,7 @@ func _initialize() -> void:
     _check_resupply_participants()
     _check_deterministic_sources()
     _check_stock_alerts()
-    print("PASS logistics: 32 capacities, legacy saves, fuel paths, ammo depletion, paid base and truck resupply, no cheating")
+    print("PASS logistics: 36 capacities, legacy saves, fuel paths, ammo depletion, paid base and truck resupply, no cheating")
     quit(0)
 
 # Supply transactions must never apply one quote to several units with
@@ -509,7 +509,7 @@ func _check_stock_alerts() -> void:
         assert(Logistics.alert(legacy).is_empty())
         assert(unit == full)
         roles_checked += 1
-    assert(roles_checked == 32 and invalid_checked == 128)
+    assert(roles_checked == 36 and invalid_checked == 144)
     var summaries := 0
     for side in [0,1]:
         var pos := Vector2i(2 if side == 0 else 7,3)

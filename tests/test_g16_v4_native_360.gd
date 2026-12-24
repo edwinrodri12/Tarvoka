@@ -63,7 +63,7 @@ func _run()->void:
         int(playable.get("attack",-1))==0 and
         int(playable.get("move_points",-1))==4 and
         Arsenal.price("logistics")==300 and
-        str(playable.get("site",""))=="factory" and
+        str(playable.get("site",""))=="armor_plant" and
         not Arsenal.valid("logistics_mobile"),
         "tactical G16 cost/damage/HP unchanged; V4 only sculpt")
     check(DirAccess.make_dir_recursive_absolute(

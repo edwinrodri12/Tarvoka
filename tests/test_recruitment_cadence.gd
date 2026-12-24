@@ -19,14 +19,14 @@ func _initialize() -> void:
     assert(profile["ready_combat"] == 6)
     assert(Strategy.recruitment_limit(profile) == 1)
     assert(Strategy.produced_this_phase(calm,0) == 0)
-    var first: Dictionary = Session.purchase(calm,Vector2i(0,3),"scout")
+    var first: Dictionary = Session.purchase(calm,Vector2i(0,3),"line")
     assert(first["valid"])
     var after: Dictionary = first["state"]
     assert(Strategy.produced_this_phase(after,0) == 1)
-    assert(not Strategy.can_spend_on_recruitment(after,0,"piercer",Economy.cost("piercer"),profile))
+    assert(not Strategy.can_spend_on_recruitment(after,0,"apc",Economy.cost("apc"),profile))
     # This is AI discipline, NOT a new limit on the player's factories:
     # the second licensed producer still accepts a player's legal purchase.
-    var human_order: Dictionary = Session.purchase(after,Vector2i(0,1),"piercer")
+    var human_order: Dictionary = Session.purchase(after,Vector2i(0,1),"apc")
     assert(human_order["valid"])
     assert(Strategy.produced_this_phase(human_order["state"],0) == 2)
     assert(Codec.decode(Codec.encode(human_order["state"])) == human_order["state"])
@@ -39,8 +39,8 @@ func _initialize() -> void:
     assert(needs["ready_combat"] == 1 and Strategy.recruitment_limit(needs) == 3)
     var built: Dictionary = urgency
     for order in [
-        {"pos":Vector2i(0,3),"role":"scout"},
-        {"pos":Vector2i(0,1),"role":"piercer"},
+        {"pos":Vector2i(0,3),"role":"line"},
+        {"pos":Vector2i(0,1),"role":"apc"},
         {"pos":Vector2i(0,5),"role":"artillery"}
     ]:
         assert(Strategy.can_spend_on_recruitment(built,0,str(order["role"]),Economy.cost(str(order["role"])),needs))
@@ -56,8 +56,8 @@ func _initialize() -> void:
     assert(switched["valid"] and switched["state"]["faction"] == 1)
     assert(Strategy.produced_this_phase(switched["state"],1) == 0)
     var enemy_profile: Dictionary = Strategy.assess(Visibility.observed_state(switched["state"],1),1)
-    assert(Strategy.can_spend_on_recruitment(switched["state"],1,"scout",Economy.cost("scout"),enemy_profile))
-    var enemy_built: Dictionary = Session.purchase(switched["state"],Vector2i(9,3),"scout")
+    assert(Strategy.can_spend_on_recruitment(switched["state"],1,"line",Economy.cost("line"),enemy_profile))
+    var enemy_built: Dictionary = Session.purchase(switched["state"],Vector2i(9,3),"line")
     assert(enemy_built["valid"])
     assert(Strategy.produced_this_phase(enemy_built["state"],1) == 1)
 
@@ -72,7 +72,7 @@ func _initialize() -> void:
     assert(rescue["need_truck"])
     var used: Dictionary = stranded.duplicate(true)
     for row in [
-        {"pos":Vector2i(0,1),"role":"piercer"},
+        {"pos":Vector2i(0,3),"role":"line"},
         {"pos":Vector2i(0,5),"role":"artillery"},
         {"pos":Vector2i(0,2),"role":"fpv"}
     ]:
@@ -81,7 +81,7 @@ func _initialize() -> void:
         used = result["state"]
     assert(Strategy.produced_this_phase(used,0) == 3)
     assert(Strategy.can_spend_on_recruitment(used,0,"logistics",Economy.cost("logistics"),rescue))
-    var convoy: Dictionary = Session.purchase(used,Vector2i(0,3),"logistics")
+    var convoy: Dictionary = Session.purchase(used,Vector2i(0,1),"logistics")
     assert(convoy["valid"] and convoy["state"]["units"].back()["role"] == "logistics")
 
     # AI pressure decisions never inspect an enemy outside line of sight.

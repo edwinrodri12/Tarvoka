@@ -43,14 +43,14 @@ Empieza sin haber movido ni actuado, sobre la instalación propia correspondient
 | Edificio | Coste II / III | Beneficios de II y III |
 |---|---|---|
 | Ciudad | 500 / 875 | La renta pasa de 250 a 375 y a 550 |
-| Fábrica | 250 / 400 | Ingeniero, luego asaltante |
-| Planta de blindados | 450 / 750 | Vehículo de infantería, luego tanque |
+| Cuartel | 250 / 400 | Ingeniero, comando y médico, luego francotirador |
+| Taller de blindados | 450 / 750 | De entrada, suministros y transporte. Luego vehículo de infantería y tanque |
 | Depósito de artillería | 550 / 950 | Artillería autopropulsada y SAM, luego lanzacohetes |
 | Centro de drones | 200 / 350 | FPV, luego munición merodeadora |
 | Base aérea | 600 / 1000 | UCAV y caza, luego bombardero |
 | Astillero | 650 / 1050 | Lancha misilera, corbeta y fragata, luego destructor y submarino |
 
-La captura devuelve el edificio a I. El catálogo mantiene 32 roles. Quedan por decidir las familias consolidadas de campaña y si conviene unificar el centro de drones con la base aérea. Los niveles se comunican al modelo 3D sin revelar mejoras ocultas.
+La captura devuelve el edificio a I. Desde el 24-dic hay 33 unidades a la venta y tres retiradas (Rastreador, Asaltante y Rompedor), que siguen vivas en partidas guardadas. Quedan por decidir las familias consolidadas de campaña y si conviene unificar el centro de drones con la base aérea. Los niveles se comunican al modelo 3D sin revelar mejoras ocultas.
 
 ### Poderes
 

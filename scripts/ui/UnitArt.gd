@@ -1,18 +1,20 @@
 extends RefCounted
 class_name TarvokaUnitArt
 
-# Original, resolution-independent vector silhouettes for the 32 confirmed
+# Original, resolution-independent vector silhouettes for the 36 confirmed
 # military roles. This is an actual in-game art pass, NOT an external asset
 # library, borrowed sprite pack, or new tactical rules.
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
 
-# 5 core profiles + 27 contemporary classes. No duplicate role signatures.
+# 5 core profiles + 31 contemporary classes. No duplicate role signatures.
 const DESIGNS := {
     "line":["infantry","rifle"], "scout":["infantry","recon"],
     "bulwark":["infantry","shield"], "piercer":["infantry","launcher"],
     "artillery":["gun","field"],
     "assault":["infantry","assault"], "engineer":["infantry","engineer"],
+    "infantry_commando":["infantry","commando"], "infantry_sniper":["infantry","sniper"],
+    "infantry_logistic":["infantry","logistic"], "infantry_medic":["infantry","medic"],
     "apc":["armor","apc"], "ifv":["armor","ifv"], "tank":["armor","tank"],
     "spg":["armor","spg"], "mlrs":["armor","mlrs"],
     "mobile_aa":["armor","aa"], "sam":["armor","sam"],
@@ -79,6 +81,19 @@ static func _infantry(canvas: CanvasItem, c: Vector2, s: float, variant: String,
     elif variant == "assault":
         _line(canvas,c,s,Vector2(-0.78,0.08),Vector2(0.80,-0.18),ink,0.23)
         _poly(canvas,c,s,[[-0.46,-0.16],[0.34,-0.16],[0.36,0.12],[-0.48,0.12]],light)
+    elif variant == "commando":
+        _line(canvas,c,s,Vector2(-0.62,0.10),Vector2(0.96,-0.24),ink,0.18)
+        _line(canvas,c,s,Vector2(-0.34,-0.46),Vector2(0.18,-0.46),ink,0.13)
+    elif variant == "sniper":
+        _line(canvas,c,s,Vector2(-0.72,0.12),Vector2(1.10,-0.46),ink,0.13)
+        _line(canvas,c,s,Vector2(0.00,-0.24),Vector2(0.34,-0.35),light,0.13)
+    elif variant == "logistic":
+        _poly(canvas,c,s,[[0.12,0.02],[0.86,0.02],[0.86,0.60],[0.12,0.60]],light)
+        _line(canvas,c,s,Vector2(0.12,0.31),Vector2(0.86,0.31),ink,0.09)
+    elif variant == "medic":
+        _poly(canvas,c,s,[[0.14,0.00],[0.84,0.00],[0.84,0.58],[0.14,0.58]],light)
+        _line(canvas,c,s,Vector2(0.49,0.10),Vector2(0.49,0.48),ink,0.12)
+        _line(canvas,c,s,Vector2(0.30,0.29),Vector2(0.68,0.29),ink,0.12)
     else:
         _line(canvas,c,s,Vector2(-0.71,0.01),Vector2(0.82,-0.29),ink,0.18)
         _line(canvas,c,s,Vector2(-0.10,0.12),Vector2(0.14,0.44),light,0.13)

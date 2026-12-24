@@ -169,3 +169,26 @@ Se amplía la lista fija de `?unidad=` del único Studio: `guardia`, `comando`, 
 ### Francotirador V97: integración aislada, aún no publicada
 
 Candidato apilado sobre enlaces directos 55cfab8d, incorpora exclusivamente el LOD13 de revisión V97 desde 0102a47546dab72246665d44c3a7bc64655f648b. Dos snapshots exactos de escultura/equipo, sólo renombres de clase y preload. `build_studio_infantry` selecciona la capa separada sólo para sniper/13, `pose_model` y `restore_model_pose` la usan por bandera; `build()` y LOD8 conservan su ruta original, médico V93 y pin intactos. El selector muestra V97 · revisión (no final). QA de escena nativa: corona de 2112 vértices, óptica y marco reales, D3/D0 reversible, carrera, constructor juego excluido, restauración por facción/LOD. Pages copia ambos módulos de la misma revisión y registra pin y hashes. Workflow independiente valida fuente exacta y Family base. No fusionar antes de native V97, revisión artística, pruebas de escena/WebGL y consolidación con main. Enlace futuro `?unidad=francotirador`; todavía no certificado en producción.
+
+## En la partida normal (24-dic)
+
+Petición de Edwin: dejar la infantería normal, «el valuable» y las especializadas, todas desde el cuartel, y pasar la unidad de suministros a los vehículos terrestres. «El valuable» se ha leído como **Baluarte**, a falta de que Edwin lo confirme. Su figura es ahora un soldado pesado con escudo balístico, distinto de la Guardia.
+
+| Unidad | Nivel del cuartel | Créditos | PV / MOV / ATQ | Papel |
+|---|---|---:|---|---|
+| Guardia | I | 200 | 10 / 3 / 5 | Captura y sostiene |
+| Baluarte | I | 350 | 12 / 2 / 3 (DEF 2) | Aguanta, no captura |
+| Logístico | I | 200 | 8 / 3 / 2 | Campamento de suministros |
+| Ingeniero | II | 250 | 7 / 2 / 2 | Campamento defensivo |
+| Comando | II | 400 | 10 / 4 / 6 | +3 contra tanque y blindados ligeros |
+| Médico | II | 250 | 8 / 3 / 2 | Campamento médico |
+| Francotirador | III | 350 | 6 / 3 / 5 | Alcance 2, poco daño a vehículos, campamento de reconocimiento |
+
+| Campamento | Créditos | PV | Efecto |
+|---|---:|---:|---|
+| Defensivo | 150 | 12 | +2 DEF a quien lo ocupe |
+| Reconocimiento | 120 | 8 | Visión 5 permanente, sin ocuparlo |
+| Suministros | 150 | 8 | Munición y combustible a la unidad que lo ocupa |
+| Médico | 150 | 8 | 3 PV por 40 créditos a la infantería que lo ocupa |
+
+Son **valores de prueba**. Cada bando puede tener tres campamentos. No se construyen en el todos contra todos, cuyo motor los rechaza por ahora. La IA compra especialistas y despliega campamentos con las mismas órdenes. Pruebas: `tests/test_infantry_roster.gd` y las de campamentos ya existentes.

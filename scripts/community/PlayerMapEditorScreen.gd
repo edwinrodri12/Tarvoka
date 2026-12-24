@@ -330,7 +330,7 @@ func _show_palette() -> void:
 			_panel.add_child(grid)
 			var kinds := ButtonGroup.new()
 			var tint: Color = nation_colour(command)
-			for name: String in Roles.ORDER+Roles.Arsenal.ORDER:
+			for name: String in Roles.catalog():
 				if Map.domain_of(name) != DOMAINS[group]:
 					continue
 				var button := _choice(grid,kinds,Roles.label(name),name == role,func(): role = name,138,112)

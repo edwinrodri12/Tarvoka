@@ -21,8 +21,8 @@ const SITES := ["city","factory","armor_plant","artillery_depot","drone_center",
 const SITE_NAMES := ["Ciudad","Fábrica","Planta de blindados","Depósito de artillería","Centro de drones","Base aérea","Astillero"]
 const SITE_DESC := [
     "Las ciudades generan créditos al finalizar los turnos. Su control es estratégico.",
-    "Instalación de producción de infantería y unidades básicas.",
-    "Instalación de producción de vehículos y tanques.",
+    "Forma a toda la infantería: guardia, baluarte y especialistas.",
+    "Produce los vehículos terrestres, también el de suministros.",
     "Instalación que produce artillería y unidades antiaéreas.",
     "Instalación que produce drones y plataformas aéreas ligeras.",
     "Instalación que produce helicópteros, cazas y bombarderos.",
@@ -100,7 +100,7 @@ func _ready() -> void:
     catalog_status = Label.new()
     catalog_status.add_theme_color_override("font_color",Chrome.MUTED)
     catalog_status.add_theme_font_size_override("font_size",14)
-    catalog_status.text = "32 unidades · 7 instalaciones · 8 facciones"
+    catalog_status.text = "%d unidades · 7 instalaciones · 8 facciones" % Roles.catalog().size()
     category_tabs = HBoxContainer.new()
     category_tabs.name = "CategoriasDelArsenal"
     category_tabs.add_theme_constant_override("separation",7)
@@ -109,7 +109,7 @@ func _ready() -> void:
         var tab := Button.new()
         tab.name = "Categoria%d" % idx
         tab.text = "%s  %d" % [CATEGORIES[idx],
-            (16 if idx == 0 else (8 if idx in [1,2] else SITES.size()))]
+            Roles.catalog().filter(func(role): return _role_category(role) == idx).size() if idx < 3 else SITES.size()]
         tab.custom_minimum_size.y = 48
         tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         tab.pressed.connect(_choose_category.bind(idx))
@@ -152,7 +152,7 @@ func _ready() -> void:
     entries.add_theme_constant_override("v_separation",6)
     catalog_scroll.add_child(entries)
 
-    for code in Roles.ORDER + Arsenal.ORDER:
+    for code in Roles.catalog():
         var role: String = str(code)
         var row := HBoxContainer.new()
         row.add_theme_constant_override("separation",4)
@@ -297,7 +297,7 @@ func _ready() -> void:
     footer.add_theme_font_size_override("font_size",12)
     footer.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     dossier.add_child(footer)
-    _select_role(str((Roles.ORDER + Arsenal.ORDER)[0]))
+    _select_role(str(Roles.catalog()[0]))
     _choose_category(0)
     get_viewport().size_changed.connect(_reflow)
     call_deferred("_reflow")
@@ -354,7 +354,7 @@ func _choose_category(index: int) -> void:
     else:
         var next_role: String = selected_role
         if _role_category(next_role) != index:
-            for role in Roles.ORDER + Arsenal.ORDER:
+            for role in Roles.catalog():
                 if _role_category(str(role)) == index:
                     next_role = str(role)
                     break
@@ -376,8 +376,8 @@ func _select_site(key: String) -> void:
         unit_stats.text = "INGRESOS POR TURNO\nClásica: 100 créditos  ·  Moderna: 250 créditos"
     else:
         var products := PackedStringArray()
-        for role in Arsenal.ORDER:
-            if str(Arsenal.profile(str(role)).get("site","")) == key:
+        for role in Roles.catalog():
+            if Economy.producer_for(str(role),true) == key:
                 products.append(Roles.label(str(role)))
         unit_stats.text = ("PRODUCCIÓN: %s" % ", ".join(products)) if not products.is_empty() else "Centro de producción del sistema clásico."
     for site in site_buttons:
