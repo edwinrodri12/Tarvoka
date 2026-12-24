@@ -121,11 +121,11 @@ static func facts(before: Dictionary, order: Dictionary, result: Dictionary, aft
 		"move":
 			var from: Variant = _place(before,order["unit"])
 			var to: Variant = _place(after,order["unit"])
-			if fog and not old_sight.has(from) and not new_sight.has(to):
+			if fog and not (old_sight.has(from) and not _under(before,order["unit"],command)) and not (new_sight.has(to) and not _under(after,order["unit"],command)):
 				return quiet
 			var known := {"action":"move","unit_id":order["unit"]}
 			var route: Array = result.get("move_route",[])
-			if not fog or route.all(func(cell): return old_sight.has(cell) and new_sight.has(cell)):
+			if not fog or (not _under(before,order["unit"],command) and not _under(after,order["unit"],command)) and route.all(func(cell): return old_sight.has(cell) and new_sight.has(cell)):
 				known["move_route"] = route.duplicate()
 			return known
 		"attack":
@@ -134,7 +134,7 @@ static func facts(before: Dictionary, order: Dictionary, result: Dictionary, aft
 				shown["consumed_unit_id"] = result["consumed_unit_id"]
 			if fog and not old_sight.has(_place(before,order["target"])):
 				return quiet
-			if fog and not old_sight.has(_place(before,order["unit"])):
+			if fog and (not old_sight.has(_place(before,order["unit"])) or _under(before,order["unit"],command)):
 				shown["attacker_id"] = "?" # Somebody out of sight.
 				shown.erase("consumed_unit_id")
 				shown["counter_damage"] = 0
@@ -170,6 +170,13 @@ static func own_facts(result: Dictionary) -> Dictionary:
 		if result.has(key):
 			known[key] = result[key]
 	return known
+
+# A submarine that this phone does not detect.
+static func _under(state: Dictionary, unit_id: String, command: int) -> bool:
+	for unit in state["units"]:
+		if unit["id"] == unit_id:
+			return Visibility.submerged(state,side_of(state,command),unit)
+	return false
 
 static func _place(state: Dictionary, unit_id: String) -> Variant:
 	for unit in state["units"]:

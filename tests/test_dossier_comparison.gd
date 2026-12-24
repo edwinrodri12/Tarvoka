@@ -151,16 +151,16 @@ func _check_3d_viewport_size_owner() -> void:
     layout.holder = holder
     layout.preview = preview
     # Independent expected shrink factors. Normal rendering now uses native
-    # resolution up to 1280x800. Battery saver overrides high quality.
+    # resolution up to 1600x900, so a 20:9 phone is not halved. Battery saver overrides high quality.
     var settings := ViewportSettings.new()
     layout._live_board = settings
     for sample in [
         [Vector2i(560,280),1,1,1],
         [Vector2i(1280,720),1,2,1],
-        [Vector2i(1600,900),2,3,1],
+        [Vector2i(1600,900),1,3,1],
         [Vector2i(1080,1200),2,3,1],
         [Vector2i(2560,1440),2,4,1],
-        [Vector2i(2880,1620),3,5,2],
+        [Vector2i(2880,1620),2,5,2],
     ]:
         holder.size = Vector2(sample[0])
         for profile in [[false,false,1],[true,false,2],[false,true,3],[true,true,2]]:

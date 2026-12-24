@@ -104,7 +104,7 @@ static func _unit_hints(state:Dictionary,unit_id:String,faction:int,fogged:bool,
             return empty
         if Domains.domain(candidate).is_empty():
             return empty
-        if not fogged or int(candidate.get("faction", -1)) == faction or visible.has(location):
+        if not fogged or int(candidate.get("faction", -1)) == faction or (visible.has(location) and not Visibility.submerged(state,faction,candidate)):
             # One key per visible physical layer and cell. Never add
             # hidden hostile positions to the public occupancy index.
             var key:=Vector3i(location.x,location.y,1 if Domains.layer(candidate)==Domains.AIR else 0)
@@ -156,7 +156,7 @@ static func _unit_hints(state:Dictionary,unit_id:String,faction:int,fogged:bool,
         var enemy_pos: Vector2i = enemy["pos"]
         if target_cell!=null and enemy_pos!=target_cell:
             continue
-        if fogged and not visible.has(enemy_pos):
+        if fogged and (not visible.has(enemy_pos) or Visibility.submerged(state,faction,enemy)):
             continue
         if not Turns.in_attack_range(unit, enemy):
             continue
@@ -403,7 +403,9 @@ static func unit_summary(state: Dictionary, unit_id: String, viewer:int=-1) -> S
         text += " | Alcance ataque %d-%d" % [int(unit.get("attack_min_range", 1)), int(unit.get("attack_range", 1))]
         text += " | Clima: %s" % Weather.label(Weather.from_state(state))
         var weapon_area: Dictionary = _friendly_weapon_coverage(state,unit_id,true,shared_sight,hints["moves"])
-        if not weapon_area.is_empty():
+        if BattleActions.Electronic.jammed(unit,state["units"]):
+            text += "\n"+BattleActions.Electronic.NOTICE
+        elif not weapon_area.is_empty():
             text += "\nAzul: movimiento legal | Naranja: cobertura del arma tras mover o desde esta casilla | Rojo: objetivo atacable ahora."
         elif int(unit.get("attack",0)) <= 0 or Domains.targets(unit).is_empty():
             text += "\nSin armamento ofensivo."

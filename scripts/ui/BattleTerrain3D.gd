@@ -2699,6 +2699,9 @@ static func _make_units(parent: Node3D,state: Dictionary,
                 not bool(cells[cell].get("visible",false))):
             hidden_enemies += 1
             continue
+        if ReviewVisibility.fog_active(state) and Visibility.submerged(state,player,unit):
+            hidden_enemies += 1
+            continue
         if not cells.has(cell) or not bool(cells[cell].get("seen",false)):
             continue
         var seat: int = FactionIdentity.seat_of(state,unit,faction)
@@ -3344,7 +3347,7 @@ static func pending_models(state: Dictionary, viewer: int, high_quality: bool) -
         if not unit is Dictionary or int(unit.get("hp",0))<=0:
             continue
         var faction: int = int(unit.get("faction",-1))
-        if use_fog and faction != viewer and not visible.has(unit["pos"]):
+        if use_fog and not Visibility.sees(state,viewer,visible,unit):
             continue
         var role: String = str(unit.get("role","line"))
         var art: String = tactical_art_role(role)

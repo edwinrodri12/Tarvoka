@@ -385,7 +385,7 @@ func _select_chapter(chapter: int, validated: Dictionary = {}) -> void:
     _title.text = str(CHAPTERS[chapter_index]).to_upper()
     var status: String = statuses[selected_chapter]
     var playable: bool = status in ["available","completed"]
-    _status.text = "COMPLETADO · PUEDES REPETIR" if status == "completed" else ("DISPONIBLE" if playable else ("BLOQUEADO · COMPLETA CAPÍTULO %02d" % (selected_chapter-1) if status == "locked" else "EN DESARROLLO · MISIÓN NO JUGABLE"))
+    _status.text = "COMPLETADO · PUEDES REPETIR" if status == "completed" else ("DISPONIBLE" if playable else ("BLOQUEADO · COMPLETA CAPÍTULO %02d" % (selected_chapter-1) if status == "locked" else "MISIÓN NO DISPONIBLE"))
     _status.add_theme_color_override("font_color",
         Color("#84DDB6") if playable else Chrome.GOLD)
     var protagonist: int = int(FACTION_BY_CHAPTER[chapter_index])
@@ -405,10 +405,10 @@ func _select_chapter(chapter: int, validated: Dictionary = {}) -> void:
         _briefing.text = ("ACTO %s · %s\n\n%s" % [
             ["I","II","III","IV","V"][active_act],ACTS[active_act],
             CHAPTER_HINTS[chapter_index] if chapter_index < CHAPTER_HINTS.size() else
-            "Esta misión pertenece a la campaña de 50 capítulos. Su guion está planificado, pero todavía no dispone de una escena jugable."])
+            "Esta misión no está disponible en esta versión."])
         _objective.text = "La misión estará disponible cuando se integren sus reglas, contenido y pruebas de calidad."
     _play.disabled = not playable
-    _play.text = ("REPETIR / REVISAR %02d" % selected_chapter) if status == "completed" else (("INICIAR CAPÍTULO %02d" % selected_chapter) if playable else ("COMPLETA CAPÍTULO %02d" % (selected_chapter-1) if status == "locked" else "CAPÍTULO EN DESARROLLO"))
+    _play.text = ("REPETIR / REVISAR %02d" % selected_chapter) if status == "completed" else (("INICIAR CAPÍTULO %02d" % selected_chapter) if playable else ("COMPLETA CAPÍTULO %02d" % (selected_chapter-1) if status == "locked" else "CAPÍTULO NO DISPONIBLE"))
 
 func _set_official_character(portrait: TextureRect, crest: TextureRect,
         name: Label, index: int) -> void:

@@ -49,7 +49,7 @@ func _update_nodes(statuses: Dictionary = {}) -> void:
         var node: Button = _buttons[slot]
         node.text = "%02d" % chapter
         var status: String = statuses[chapter]
-        var labels := {"completed":"completado","available":"disponible","locked":"completa el capítulo anterior","planned":"en desarrollo"}
+        var labels := {"completed":"completado","available":"disponible","locked":"completa el capítulo anterior","planned":"no disponible"}
         node.tooltip_text = "Capítulo %02d · %s" % [chapter,labels[status]]
         node.disabled = false # All dossiers remain readable.
         var colors: Color = Color("#83E3AB") if status == "completed" else (Color("#73C9E3") if status == "available" else Color("#718898"))

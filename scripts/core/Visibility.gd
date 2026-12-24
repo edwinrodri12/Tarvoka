@@ -5,12 +5,30 @@ const Rules = preload("res://scripts/core/Rules.gd")
 const Commands = preload("res://scripts/core/MatchCommands.gd")
 const Progression = preload("res://scripts/core/FacilityProgression.gd")
 const Camps = preload("res://scripts/core/CampTactics.gd")
+const Electronic = preload("res://scripts/core/ElectronicWarfare.gd")
+# Under fog a submarine stays hidden on a tile in sight until somebody is
+# next to it or a ship with sonar is this near.
+const SONAR := {"frigate":4,"destroyer":3,"corvette":2,"patrol":2,"submarine":2}
 const DEFAULT_VISION := 3
 const MAX_VISION := 8
 
 # Fog is opt-in; all legacy games remain completely visible.
 static func enabled(state: Dictionary) -> bool:
     return state.get("fog_enabled", false) == true
+
+static func submerged(state: Dictionary, observer: int, unit: Dictionary) -> bool:
+    if unit.get("role","") != "submarine" or unit["faction"] == observer or not enabled(state):
+        return false
+    for other in state["units"]:
+        if _valid_sight_record(other) and other["faction"] == observer and other["hp"] > 0:
+            var gap: Vector2i = (other["pos"]-unit["pos"]).abs()
+            if gap.x+gap.y <= SONAR.get(other.get("role",""),1):
+                return false
+    return true
+
+# Whether this side knows about a unit, given the cells in its sight.
+static func sees(state: Dictionary, observer: int, visible: Dictionary, unit: Dictionary) -> bool:
+    return unit["faction"] == observer or (visible.has(unit["pos"]) and not submerged(state,observer,unit))
 
 # Sight/contact identity is a minimal public contract, not a full save.
 # Legacy integer vision still clamps to the existing 1..8 interval.
@@ -177,7 +195,7 @@ static func is_unit_visible(state: Dictionary, faction: int, unit_id: String) ->
             continue
         if unit["faction"]==faction:
             return state.get("terrain") is Array and Rules.valid_terrain(state["terrain"]) and Rules.inside(unit["pos"],state["terrain"])
-        return visible_cells(state,faction).has(unit["pos"])
+        return visible_cells(state,faction).has(unit["pos"]) and not submerged(state,faction,unit)
     return false
 
 # Authoritative, immutable snapshot of what each team has ever explored.
@@ -244,7 +262,7 @@ static func update_exploration_owned(result: Dictionary) -> Dictionary:
             continue
         var observer:int=1-unit["faction"]
         var position:Vector2i=unit["pos"]
-        if visibility_by_side[observer].has(position):
+        if visibility_by_side[observer].has(position) and not submerged(result,observer,unit):
             next_contacts[str(observer)][unit["id"]]=position
     result["contacts"] = next_contacts
     return result
@@ -343,12 +361,14 @@ static func observed_state(state: Dictionary, faction: int, sight_out: Variant =
     for unit in state["units"]:
         if not _valid_sight_record(unit):
             continue
-        if unit["faction"]==faction or (unit["hp"]>0 and visible.has(unit["pos"])):
+        if unit["faction"]==faction or (unit["hp"]>0 and visible.has(unit["pos"]) and not submerged(state,faction,unit)):
             var projected:Dictionary=unit.duplicate(true)
             if unit.faction!=faction:
                 projected.erase("xp_sources")
                 projected.erase("volley_spent")
                 projected.erase("cargo") # Nobody sees inside a transport.
+            elif Electronic.jammed(unit,state["units"]):
+                projected["jammed"] = true # Known even if the jammer is not.
             units.append(projected)
     observed["units"]=units
     if observed.has("camps"):

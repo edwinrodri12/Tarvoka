@@ -40,7 +40,7 @@ static func operational_snapshot(state: Dictionary, viewer: int) -> Dictionary:
                     summary["attack_ready"] += 1
                 if not moved and unit.get("move_points") is int and unit["move_points"] > 0 and (not unit.has("fuel") or unit["fuel"] is int) and Logistics.movement_budget(unit) > 0:
                     summary["move_ready"] += 1
-        elif not fog or visible.has(unit["pos"]):
+        elif not fog or Visibility.sees(state,viewer,visible,unit):
             summary["contacts"] += 1
     return summary
 

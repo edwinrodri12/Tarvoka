@@ -202,11 +202,17 @@ func _ready() -> void:
     preview_card.add_theme_stylebox_override("panel",
         Chrome.box_style(Color("#0C2030"),Chrome.EDGE_BRIGHT,9,12))
     content_rail.add_child(preview_card)
+    # On a low screen or with large texts the card is longer than its place.
+    var card_scroll := ScrollContainer.new()
+    card_scroll.name = "FichaDesplazable"
+    card_scroll.follow_focus = true
+    card_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+    preview_card.add_child(card_scroll)
     var dossier := VBoxContainer.new()
     dossier.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     dossier.size_flags_vertical = Control.SIZE_EXPAND_FILL
     dossier.add_theme_constant_override("separation",9)
-    preview_card.add_child(dossier)
+    card_scroll.add_child(dossier)
     var dossier_heading := Label.new()
     dossier_heading.text = "FICHA TÉCNICA  /  VISTA 3D"
     dossier_heading.add_theme_color_override("font_color",Chrome.GOLD)
@@ -370,7 +376,7 @@ func _select_site(key: String) -> void:
     _refresh_preview()
     unit_name.text = SITE_NAMES[index]
     unit_kind.text = "INSTALACIÓN  /  CATÁLOGO"
-    unit_code.text = "TIPO  ·  %s" % key
+    unit_code.hide()
     unit_note.text = SITE_DESC[index]
     if key == "city":
         unit_stats.text = "INGRESOS POR TURNO\nClásica: 100 créditos  ·  Moderna: 250 créditos"
@@ -394,8 +400,10 @@ func _select_role(role: String) -> void:
         ("AIRE" if _role_category(role) == 1 else "MAR"))
     var profile: Dictionary = (
         Roles.PROFILES[role] if Roles.PROFILES.has(role) else Arsenal.profile(role))
-    unit_code.text = "ID  ·  %s" % (
-        str(profile.get("code",role)).to_upper())
+    var home: int = SITES.find(Economy.producer_for(role,true))
+    unit_code.visible = home >= 0
+    if home >= 0:
+        unit_code.text = "SE PRODUCE EN  ·  %s" % SITE_NAMES[home]
     unit_stats.text = "PV %d   MOV %d   ATQ %d   DEF %d\nVISIÓN %d   ALCANCE %d–%d   COSTE %d" % [
         int(profile.get("hp",0)),
         int(profile.get("move_points",0)),
@@ -455,6 +463,8 @@ func _reflow() -> void:
     unit_name.add_theme_font_size_override("font_size",18 if compact_landscape else 25)
     unit_stats.add_theme_font_size_override("font_size",12 if compact_landscape else 13)
     catalog_status.visible = not compact_landscape
+    for role in role_buttons:
+        role_buttons[role].add_theme_font_size_override("font_size",13 if compact_landscape else 16)
     back_button.custom_minimum_size.y = 46 if compact_landscape else 48
     for i in range(category_buttons.size()):
         category_buttons[i].custom_minimum_size.y = 44 if compact_landscape else 48

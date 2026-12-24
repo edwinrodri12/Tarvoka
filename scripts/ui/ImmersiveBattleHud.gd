@@ -720,6 +720,10 @@ func refresh_from_board() -> void:
             service_text = "Lleva: "+", ".join(aboard.map(func(rider): return Roles.label(rider["role"])))
             unit_stats.text = unit_stats.text.get_slice("\n",0)+"\n"+service_text
             unit_panel.tooltip_text += "\n"+service_text
+        if service_text.is_empty() and TacticalHints.BattleActions.Electronic.jammed(selected,state["units"]):
+            service_text = "INTERFERIDO · no puede atacar"
+            unit_stats.text = unit_stats.text.get_slice("\n",0)+"\n"+service_text
+            unit_panel.tooltip_text += "\n"+TacticalHints.BattleActions.Electronic.NOTICE
         # The second line falls back to what this unit can hit and from how
         # far. Service and camp lines keep priority on the compact card.
         if service_text.is_empty() and local_camp.is_empty():

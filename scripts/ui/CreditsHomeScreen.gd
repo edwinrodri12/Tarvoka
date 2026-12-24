@@ -18,8 +18,8 @@ const SECTION_TITLES := [
 const SUBTITLES := [
     "TARVOKA es un proyecto independiente de estrategia militar por turnos, ambientado en un planeta ficticio.",
     "Cada facción tiene identidad, escudo y retrato de comandante oficiales. Toca un escudo para consultar su ficha.",
-    "El videojuego está creado con Godot y se desarrolla inicialmente para Android horizontal.",
-    "La página legal y la lista de autores se completarán antes de la publicación comercial."]
+    "El videojuego está creado con Godot y está pensado para teléfonos Android en horizontal.",
+    "Autoría de TARVOKA y avisos de los componentes de terceros que utiliza."]
 
 var selected_tab := 0
 var selected_faction := 0
@@ -203,7 +203,7 @@ func _ready() -> void:
     footer.add_theme_constant_override("separation",9)
     layout.add_child(footer)
     footer_note = _text(footer,
-        "AUTORES Y LICENCIAS PENDIENTES DE CONFIRMAR · PROYECTO EN DESARROLLO",
+        "TARVOKA %s · LA RED DE MERIDIAN" % ProjectSettings.get_setting("application/config/version",""),
         12,Chrome.MUTED)
     footer_note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     done_button = Button.new()
@@ -336,16 +336,16 @@ func _change_tab(index: int) -> void:
         0:
             pairs = [
                 ["TÍTULO","TARVOKA"],
-                ["ESTADO","EN DESARROLLO"],
+                ["VERSIÓN",str(ProjectSettings.get_setting("application/config/version",""))],
                 ["CAMPAÑA","LA RED DE MERIDIAN"],
                 ["FORMATO","POR TURNOS"]]
-            legal_note.text = "Banda sonora de TARVOKA: música original compuesta para su universo, con arreglos de facción, campaña y combate. Los créditos individuales y el estudio definitivo todavía deben confirmarse."
+            legal_note.text = "Banda sonora de TARVOKA: música original compuesta para su universo, con arreglos de facción, campaña y combate."
         1:
             pairs = [
                 ["FACCIONES","8 OFICIALES"],
                 ["ARTE","ESCUDOS APROBADOS"],
                 ["COMANDANTES","8 RETRATOS"],
-                ["CAMPAÑA","50 CAPÍTULOS PLANEADOS"]]
+                ["CAMPAÑA","50 CAPÍTULOS"]]
             legal_note.text = "Los escudos y nombres provienen del catálogo original de TARVOKA."
         2:
             pairs = [
@@ -353,14 +353,14 @@ func _change_tab(index: int) -> void:
                 ["PLATAFORMA","ANDROID"],
                 ["PANTALLA","HORIZONTAL"],
                 ["GÉNERO","ESTRATEGIA"]]
-            legal_note.text = "Las licencias y atribuciones de herramientas o recursos externos se completarán con información verificable."
+            legal_note.text = "Godot Engine se distribuye con licencia MIT. Sus avisos completos y los de sus componentes están en la pestaña AVISOS."
         3:
             pairs = [
-                ["AUTORES","POR CONFIRMAR"],
-                ["ESTUDIO","POR DEFINIR"],
-                ["LICENCIAS","MOTOR DISPONIBLE"],
-                ["ONLINE","FUTURO"]]
-            legal_note.text = "Consulta los avisos originales del motor sin conexión. La autoría y las licencias propias y de recursos de TARVOKA siguen en revisión; no se afirma ningún registro de derechos."
+                ["JUEGO","TARVOKA"],
+                ["MÚSICA Y EFECTOS","ORIGINALES"],
+                ["MOTOR","GODOT · MIT"],
+                ["DATOS PERSONALES","NO SE RECOGEN"]]
+            legal_note.text = "Consulta sin conexión los avisos originales del motor y de sus componentes. Las facciones, los personajes, los lugares y los sucesos de TARVOKA son ficticios."
     for i in range(4):
         fact_titles[i].text = str(pairs[i][0])
         fact_values[i].text = str(pairs[i][1])
@@ -371,10 +371,10 @@ func _change_tab(index: int) -> void:
     hero_mark.texture = Style.emblem_texture(selected_faction)
     hero_headline.text = (
         "GODOT 4.3" if index == 2 else
-        ("EN DESARROLLO" if index == 3 else "CONFLICTO GLOBAL"))
+        ("AVISOS LEGALES" if index == 3 else "CONFLICTO GLOBAL"))
     hero_subtitle.text = (
         "IDENTIDAD OFICIAL DE FACCIÓN" if index == 1 else
-        ("AVISOS EN PREPARACIÓN" if index == 3 else
+        ("COMPONENTES DE TERCEROS" if index == 3 else
         "UN UNIVERSO DE ESTRATEGIA ORIGINAL"))
     for n in range(crest_buttons.size()):
         Chrome.emphasize(crest_buttons[n],

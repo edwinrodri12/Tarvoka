@@ -490,6 +490,8 @@ func _ready() -> void:
     # so opening a submenu no longer falls back to developer-theme widgets.
     theme = GameUiTheme.create_theme()
     get_viewport().gui_focus_changed.connect(_remember_focus)
+    if BattleViewMode.interface_size() > 0:
+        BattleViewMode.apply_interface_size(get_window())
     # Swipe-to-scroll for every menu (touch only; see TouchScrollAssist).
     add_child.call_deferred(TouchScrollAssist.new())
     var backdrop := ColorRect.new()
@@ -1001,14 +1003,14 @@ func _ready() -> void:
     roster_picker = OptionButton.new()
     roster_picker.custom_minimum_size.y = 54
     roster_picker.add_theme_font_size_override("font_size", 16)
-    roster_picker.add_item("Clásica: soldados de prueba", 0)
-    roster_picker.add_item("Experimental: 5 clases y contramedidas", 1)
+    roster_picker.add_item("Clásico: solo soldados", 0)
+    roster_picker.add_item("Básico: 5 clases y contramedidas", 1)
     roster_picker.add_item("Ejército moderno: todas las clases y bases", 2)
     roster_picker.add_item("Conquista: ciudades y bases por todo el mapa",Conquest.ROSTER_ID)
     roster_picker.select(Conquest.ROSTER_ID if board.state.get("economy",{}).get(Economy.CONQUEST_FIELD,false) else (2 if board.modern_roster else (1 if board.specialized_roster else 0)))
     panel.add_child(roster_picker)
     var roster_help := Label.new()
-    roster_help.text = "Experimental: cinco clases básicas. Moderno: todas las clases terrestres, aéreas y navales; edificios de producción especializados y costa navegable."
+    roster_help.text = "Básico: cinco clases. Moderno: todas las clases terrestres, aéreas y navales; edificios de producción especializados y costa navegable."
     roster_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     roster_help.add_theme_font_size_override("font_size", 14)
     panel.add_child(roster_help)
@@ -1081,7 +1083,7 @@ func _ready() -> void:
     economy_picker.select(1 if board.state.has("economy") else 0)
     panel.add_child(economy_picker)
     var urban_help := Label.new()
-    urban_help.text = "Economía experimental: 300 créditos, +100 por ciudad. Arsenal moderno: 2500 créditos, +250 por ciudad y bases especializadas. Infantería captura; selecciona instalaciones propias para comprar."
+    urban_help.text = "Economía básica: 300 créditos, +100 por ciudad. Arsenal moderno: 2500 créditos, +250 por ciudad y bases especializadas. Infantería captura; selecciona instalaciones propias para comprar."
     urban_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     urban_help.add_theme_font_size_override("font_size", 14)
     panel.add_child(urban_help)
@@ -2732,7 +2734,7 @@ func _new_game() -> void:
     var objective_name := "Eliminación"
     if relay_picker.get_selected_id() == 1:
         objective_name = "Control de relés · %d puntos de señal" % _selected_signal_target()
-    var roster_name := "ejército moderno" if roster_picker.get_selected_id() == 2 else ("5 clases experimentales" if roster_picker.get_selected_id() == 1 else "soldados clásicos")
+    var roster_name := "ejército moderno" if roster_picker.get_selected_id() == 2 else ("cinco clases básicas" if roster_picker.get_selected_id() == 1 else "soldados clásicos")
     var conquest: bool = roster_picker.get_selected_id() == Conquest.ROSTER_ID
     if conquest and not Conquest.available(scenario_picker.get_selected_id(),_selected_map_size()):
         board.message = "Conquista no está disponible en este mapa."
@@ -2742,7 +2744,7 @@ func _new_game() -> void:
     if conquest:
         balance_picker.select(1)
     if economy_picker.get_selected_id() == 1 and roster_picker.get_selected_id() == 0:
-        board.message = "La economía necesita formación experimental. Selecciónala primero."
+        board.message = "La economía necesita el ejército básico o el moderno. Selecciónalo primero."
         return
     if conquest:
         mode_name = "Simétrico"
@@ -2770,6 +2772,8 @@ func _new_game() -> void:
             Identity.name_for({Identity.STATE_FIELD:match_identity},1)]
         if conquest and Conquest.Commands.FORMATS.has(_pending_format):
             new_game_dialog.dialog_text += "\n"+SkirmishSetup.format_name(_pending_format)
+    if board.computer_level != "":
+        new_game_dialog.dialog_text += "\nDificultad: "+board.computer_level
     new_game_dialog.dialog_text += "\nSe reemplazará el autoguardado. La partida manual se conserva."
     # Avoid opening a native modal in the headless test runner.
     if DisplayServer.get_name() != "headless":
@@ -2788,6 +2792,8 @@ func _request_local_map(state: Dictionary) -> void:
         return
     _pending_local_map = state.duplicate(true)
     _pending_local_map[Identity.STATE_FIELD] = Identity.resolved(skirmish_setup.selected_factions)
+    if skirmish_setup.computer_level() != "":
+        _pending_local_map["ai_level"] = skirmish_setup.computer_level()
     if _lan_creating:
         # Nothing is replaced: the saved battle waits for its player.
         _confirm_local_map()
@@ -2842,7 +2848,7 @@ func _confirm_new_game() -> void:
     if conquest:
         balance_picker.select(1)
     if economy_picker.get_selected_id() == 1 and roster_picker.get_selected_id() == 0:
-        board.message = "La economía requiere formación experimental."
+        board.message = "La economía necesita el ejército básico o el moderno."
         return
     _close_live_3d_for_navigation(false)
     _close_results_screen()
@@ -2865,6 +2871,7 @@ func _confirm_new_game() -> void:
     _pending_nations=[]
     _pending_without=[]
     _pending_enemy_intel_basic=false
+    board.computer_level = ""
     _results_seen_signature = -1
     _pending_visual_factions.clear()
     call_deferred("_frame_camera_after_layout")
@@ -3345,6 +3352,7 @@ func _prepare_skirmish() -> void:
         return
     skirmish_setup.load_choices({
         "enemy_intel":int(board.state.get("enemy_intel")=="basic"),
+        "level":board.state.get("ai_level",""),
         "signal_target":board.state.get("control",{}).get("target",SkirmishSetup.Relays.DEFAULT_TARGET),
         "format":Identity.Commands.format_of(board.state.get("economy")),
         "nations":board.state.get("economy",{}).get(Identity.Commands.FIELD,{}).get(Identity.Commands.NATIONS,[]),
@@ -3408,6 +3416,7 @@ func _start_skirmish_setup(configuration: Dictionary) -> void:
     _pending_without = configuration.get("without",[])
     _pending_visual_factions = Identity.resolved(configuration.get("factions",{}))
     _pending_enemy_intel_basic = int(configuration.get("enemy_intel",0)) == 1
+    board.computer_level = str(configuration.get("level",""))
     _new_game()
 
 func _open_arsenal_from_home() -> void:

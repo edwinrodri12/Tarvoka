@@ -51,6 +51,8 @@ static func encode(state: Dictionary) -> String:
         snapshot["map_seed"] = int(state["map_seed"])
     if state.get("enemy_intel") == "basic":
         snapshot["enemy_intel"] = "basic"
+    if state.has("ai_level"):
+        snapshot["ai_level"] = state["ai_level"]
     if state.has("surrendered"):
         snapshot["surrendered"] = state["surrendered"]
     if state.has(Scenarios.GEOGRAPHY_FIELD):
@@ -355,6 +357,9 @@ static func _valid_state(state: Dictionary) -> bool:
         return false
     # Optional match option; only the non-default value is ever stored.
     if state.has("enemy_intel") and state["enemy_intel"] != "basic":
+        return false
+    # How well the computer plays; the usual level is never stored.
+    if state.has("ai_level") and state["ai_level"] not in ["recluta","veterano"]:
         return false
     if not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]):
         return false

@@ -57,6 +57,7 @@ var current_scenario_id := 0
 var symmetric_setup := false
 var specialized_roster := false
 var modern_roster := false
+var computer_level := "" # Of the next match: "recluta", "veterano" or the usual one.
 var ai_enabled := true # Faction 1 is computer-controlled; disable for local two-player tests.
 # Presentation only. Initial/load recovery stays synchronous for compatibility.
 var ai_detailed := false
@@ -235,6 +236,8 @@ func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = fa
         Session.adopt_economy(state,conquest_start["economy"])
     if basic_intel:
         state.enemy_intel="basic"
+    if computer_level != "":
+        state["ai_level"] = computer_level
     # Persistent decorative setting: separate from snow weather penalties.
     # Omitted from normal/legacy matches to preserve v1 save payloads.
     if Winter.valid(visual_biome) and visual_biome != Winter.TEMPERATE:
@@ -694,7 +697,7 @@ func _draw() -> void:
         if int(unit.get("hp",0)) <= 0:
             continue
         var cell: Vector2i = unit["pos"]
-        if fog and int(unit.get("faction", -1)) != viewer and not visible.has(cell):
+        if fog and not Visibility.sees(state,viewer,visible,unit):
             continue
         var airborne: bool = Domains.domain(unit) == Domains.AIR
         var seaborne: bool = Domains.domain(unit) == Domains.NAVAL
@@ -1163,9 +1166,10 @@ func _record_attack_effect(before: Dictionary, result: Dictionary, attacker_id: 
         return
     # Enemy fire must never expose positions or origins hidden from the human.
     var visible: Dictionary = Visibility.visible_cells(before, presentation_viewer(before)) if Visibility.enabled(before) else {}
-    if Visibility.enabled(before) and not visible.has(target):
+    var watcher: int = presentation_viewer(before)
+    if Visibility.enabled(before) and not Visibility.is_unit_visible(before,watcher,defender_id):
         return
-    if Visibility.enabled(before) and not visible.has(shot_from):
+    if Visibility.enabled(before) and not Visibility.is_unit_visible(before,watcher,attacker_id):
         shot_from = Vector2i(-1,-1)
         attacker_role = ""
     # Destroyed units may be removed entirely from the next state's array.
@@ -1466,7 +1470,7 @@ func landing_cells() -> Dictionary:
     var known: Array = state["units"]
     if Visibility.enabled(state):
         var sight: Dictionary = Visibility.visible_cells(state,side)
-        known = known.filter(func(unit): return unit["faction"] == side or sight.has(unit["pos"]))
+        known = known.filter(func(unit): return Visibility.sees(state,side,sight,unit))
     return Transport.landing_cells(state["terrain"],known,carrier,side)
 
 # Who is about to step out, or nobody.
@@ -1958,7 +1962,7 @@ func tap_tactical_cell(cell: Vector2i) -> void:
     var units_here: Array = []
     for unit in state["units"]:
         if int(unit.get("hp",0)) > 0 and unit["pos"] == cell:
-            if Visibility.enabled(state) and int(unit.get("faction", -1)) != viewer and not visible.has(cell):
+            if Visibility.enabled(state) and not Visibility.sees(state,viewer,visible,unit):
                 continue
             units_here.append(unit)
     # Same precedence as Battle3DOrders.legal_intent: a legal attack wins,

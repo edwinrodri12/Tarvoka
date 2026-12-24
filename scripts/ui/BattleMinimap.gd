@@ -119,9 +119,9 @@ static func safe_snapshot(state: Dictionary, viewer: int = 0,
             continue
         var cell: Vector2i = unit["pos"]
         var faction: int = unit["faction"]
-        if faction != viewer and fog and not visible.has(cell):
+        if fog and not Visibility.sees(state,viewer,visible,unit):
             continue
-        result["units"].append({"pos":cell,"faction":Identity.seat_of(state,unit,faction)})
+        result["units"].append({"pos":cell,"faction":Identity.seat_of(state,unit,faction),"own":faction == viewer})
     # Preserve the existing explored-only minimap contract. Unknown or
     # malformed owners use the same uncolored marker as a hidden owner;
     # never coerce a string/bool to a visible faction color.
@@ -354,7 +354,13 @@ func _draw() -> void:
         var pos: Vector2 = bounds.position+(Vector2(unit["pos"])+Vector2(0.5,0.5))*tile
         var faction: int = int(unit["faction"])
         var color: Color = data["side_colors"][faction] if faction >= 0 and faction < data["side_colors"].size() else Color.WHITE
-        draw_circle(pos,maxf(2.0,minf(tile.x,tile.y)*0.24),color)
+        var reach: float = maxf(2.0,minf(tile.x,tile.y)*0.24)
+        if unit["own"]:
+            draw_circle(pos,reach,color)
+        else:
+            # The rival differs in shape as well as in colour.
+            reach *= 1.35
+            draw_colored_polygon(PackedVector2Array([pos+Vector2(0,-reach),pos+Vector2(reach,0),pos+Vector2(0,reach),pos+Vector2(-reach,0)]),color)
     AlertPainter.draw_minimap(self,data.get("alerts",[]),bounds,dims,
         bool(board.get("battery_saver")))
     ThreatPainter.draw_minimap(self,board.call("threat_preview"),bounds,dims)

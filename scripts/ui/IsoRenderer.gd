@@ -248,7 +248,7 @@ static func draw_board(canvas: Control, state: Dictionary, selected_id: String,
         if not bounds.has_point(cell) and (not is_moving or (not bounds.has_point(moving["a"]) and not bounds.has_point(moving["b"]))):
             continue
         var own: bool = int(unit["faction"]) == viewer
-        if fog and not own and not visible.has(cell):
+        if fog and not own and (not visible.has(cell) or Visibility.submerged(state,viewer,unit)):
             continue
         units_drawn += 1
         var is_air: bool = Domains.domain(unit) == Domains.AIR

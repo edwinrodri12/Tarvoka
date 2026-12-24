@@ -149,7 +149,7 @@ func _draw() -> void:
 	if not is_instance_valid(_holder):
 		return
 	var area := Rect2(_holder.position, _holder.size)
-	var unit_scale: float = clampf(_holder.size.y / 720.0, 0.8, 1.6)
+	var unit_scale: float = clampf(_holder.size.y * get_window().content_scale_factor / 720.0, 0.8, 1.6)
 	var font: Font = get_theme_default_font()
 	for entry in _units:
 		var model: Node3D = entry["model"]
@@ -227,8 +227,18 @@ func _draw_health(at: Vector2, hp: float, before: float, top: int, friendly: boo
 	draw_rect(bar.grow(1.5 * k), edge, false, maxf(1.0, k))
 	# Hit points in a small team-coloured badge left of the bar.
 	var box := Rect2(bar.position.x - badge - 2.0 * k, at.y - badge * 0.5, badge, badge)
-	draw_rect(box, edge.darkened(0.55) if nation.a < 0.5 else nation.darkened(0.30))
-	draw_rect(box, edge, false, maxf(1.0, k))
+	var ground: Color = edge.darkened(0.55) if nation.a < 0.5 else nation.darkened(0.30)
+	if friendly:
+		draw_rect(box, ground)
+		draw_rect(box, edge, false, maxf(1.0, k))
+	else:
+		# Another shape besides another colour: whoever cannot tell the two
+		# colours apart still knows whose it is.
+		var c: Vector2 = box.get_center()
+		var reach: float = badge * 0.78
+		var rhomb := PackedVector2Array([c + Vector2(0, -reach), c + Vector2(reach, 0), c + Vector2(0, reach), c + Vector2(-reach, 0), c + Vector2(0, -reach)])
+		draw_colored_polygon(rhomb.slice(0, 4), ground)
+		draw_polyline(rhomb, edge, maxf(1.0, 1.3 * k))
 	var size: int = int(round(11.0 * k))
 	var text := str(ceili(hp))
 	var tw: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x

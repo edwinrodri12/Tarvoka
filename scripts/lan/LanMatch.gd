@@ -662,7 +662,7 @@ func _from_host(message: Dictionary) -> void:
 			_asked = {}
 			_reply(order,{"valid":false,"refused":true,"state":message["state"]})
 		"other_version":
-			_end("Los dos teléfonos necesitan la misma versión de TARVOKA.")
+			_end("Todos los teléfonos necesitan la misma versión de TARVOKA.")
 		"leave":
 			_rival_gone()
 

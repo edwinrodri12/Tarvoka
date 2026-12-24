@@ -20,6 +20,17 @@ const SupplyStrategy = preload("res://scripts/core/SupplyStrategy.gd")
 const Influence = preload("res://scripts/core/AIInfluence.gd")
 const CampPlanner = preload("res://scripts/core/CampPlanner.gd")
 const Roster = preload("res://scripts/core/UnitRosterContract.gd")
+const Strike = preload("res://scripts/core/AIStrike.gd")
+# How well the computer plays, never what it is given: the optional field of
+# a match. Without it, the usual one.
+const LEVEL := "ai_level"
+const RECRUIT := "recluta"
+const VETERAN := "veterano"
+# Kept back for the army before improving anything. With 400 the computer
+# bought workshops instead of soldiers and lost 9 of 12 duels, winning none,
+# to one that waited (24-dic); a recruit still makes that mistake.
+const INVESTMENT_RESERVE := 1500
+const HASTY_RESERVE := 400
 const TransportPlanner = preload("res://scripts/core/TransportPlanner.gd")
 
 # Tactical AI v2: bounded, deterministic, scene-independent and rule-compliant.
@@ -36,6 +47,11 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
     else:
         result["state"] = state.duplicate(true)
     return result
+
+# The level is for the rivals: the allies of the player always play as usual.
+static func _level(state: Dictionary) -> String:
+    var rival: bool = state["faction"] == 1 or Session.Commands.everyone_alone(state.get("economy"))
+    return str(state.get(LEVEL,"")) if rival else ""
 
 static func _step(state: Dictionary, options: Dictionary) -> Dictionary:
     if not state.get("units") is Array or not state.get("terrain") is Array:
@@ -85,8 +101,12 @@ static func _step(state: Dictionary, options: Dictionary) -> Dictionary:
                 friends.append(unit)
         else:
             enemies.append(unit)
+    var level: String = str(options.get(LEVEL,_level(state)))
+    # A recruit spends on workshops too soon, keeps no power ready, does not
+    # withdraw its wounded nor look for the finishing blow.
+    var recruit: bool = level == RECRUIT
     if state.get("economy") is Dictionary and state.economy.get("facility_progression",false) and Session._valid_action_authority(state):
-        if Powers.describe(state).ready:
+        if not recruit and Powers.describe(state).ready:
             return Session.activate_power(state)
         if friends.is_empty():
             var specialist:Dictionary=_plan_specialist(state,knowledge,enemies)
@@ -95,7 +115,7 @@ static func _step(state: Dictionary, options: Dictionary) -> Dictionary:
         var counter:Dictionary = _cover_domain(state,knowledge,enemies)
         if counter.get("valid",false):
             return counter
-        var investment:Dictionary = _invest(state,friends,enemies)
+        var investment:Dictionary = _invest(state,friends,enemies,HASTY_RESERVE if recruit else INVESTMENT_RESERVE)
         if investment.get("valid",false):
             return investment
     if friends.is_empty():
@@ -130,7 +150,8 @@ static func _step(state: Dictionary, options: Dictionary) -> Dictionary:
             var lethal := bool(preview["defeated"])
             # Prefer the more dangerous enemy when damage/kill is otherwise equal.
             score += int(enemy.get("attack", 0)) * 2
-            if (lethal and not best_lethal) or (lethal == best_lethal and score > hit_score):
+            # A recruit fires at the first thing in range.
+            if best_hit.is_empty() or (not recruit and ((lethal and not best_lethal) or (lethal == best_lethal and score > hit_score))):
                 hit_score = score
                 best_lethal = lethal
                 best_hit = {"unit_id": str(unit["id"]), "enemy_id": str(enemy["id"])}
@@ -145,6 +166,16 @@ static func _step(state: Dictionary, options: Dictionary) -> Dictionary:
         # to distinguish a final opponent from the only opponent in sight.
         if best_lethal and enemies.size() == 1:
             return _idle_snapshot(state)
+    if level == VETERAN:
+        var strike_sight: Dictionary = _current_cells(state,faction,sight) if Visibility.enabled(state) else {}
+        var strike: Dictionary = Strike.order(state,Strike.plan(knowledge,friends,enemies,func(unit):
+            return _reachable_for(knowledge,unit).keys().filter(func(cell):
+                return cell != unit["pos"] and (not Visibility.enabled(state) or strike_sight.has(cell)) and not layers.has(Vector3i(cell.x,cell.y,1 if Domains.layer(unit) == Domains.AIR else 0)))))
+        if strike.get("valid",false):
+            return strike
+        # Whatever else is in range is not worth the return fire.
+        best_hit = {}
+        best_lethal = false
     # Guaranteed eliminations always take precedence. Otherwise preserve a
     # critically wounded soldier if a visible enemy can defeat it next turn
     # and a genuinely safe, currently visible destination exists.
@@ -179,14 +210,14 @@ static func _step(state: Dictionary, options: Dictionary) -> Dictionary:
             spent["action"] = "attack"
             return spent
 
-    var withdrawal: Dictionary = _defensive_retreat(state, knowledge, friends, enemies, occupied, sight)
+    var withdrawal: Dictionary = {} if recruit else _defensive_retreat(state, knowledge, friends, enemies, occupied, sight)
     if withdrawal.get("valid", false):
         return withdrawal
 
     # Moving no longer spends an attack. Set up a guaranteed elimination
     # *this turn* before wasting that opportunity on a nonlethal hit or relay
     # race. Use only observed enemies and terrain known to this faction.
-    var finish_setup: Dictionary = _advance_finishing_hit(state, knowledge, friends, enemies, occupied, sight)
+    var finish_setup: Dictionary = {} if recruit else _advance_finishing_hit(state, knowledge, friends, enemies, occupied, sight)
     if finish_setup.get("valid", false):
         return finish_setup
 
@@ -290,6 +321,10 @@ static func _step(state: Dictionary, options: Dictionary) -> Dictionary:
             Weather.from_state(knowledge),Weather.traction(soldier),false,site["kind"] == "shipyard"))
     if ride.get("valid",false):
         return ride
+    var jamming: Dictionary = TransportPlanner.shield(state,knowledge,friends,enemies,
+        _current_cells(state,faction,sight) if Visibility.enabled(state) else {})
+    if jamming.get("valid",false):
+        return jamming
     var urban_action: Dictionary = _capture_urban_site(state, knowledge, friends, occupied, sight, urban_claims)
     if urban_action.get("valid", false):
         return urban_action
@@ -580,6 +615,8 @@ static func _produce_modern_reinforcements(state: Dictionary, knowledge: Diction
                 continue
             if not Economy.can_purchase(state, site["pos"], role):
                 continue
+            if role == "ew" and (int(counts.get("ew",0)) > 0 or not enemies.any(func(enemy): return enemy.get("role","") in TransportPlanner.Electronic.LINKED)):
+                continue # Only drones justify a jammer.
             if role == "landing_ship" and not TransportPlanner.needs_ship(knowledge,faction):
                 continue
             var order: Dictionary = Session.purchase(state,site["pos"],role)
@@ -1386,9 +1423,9 @@ static func _cover_domain(state:Dictionary, knowledge:Dictionary, enemies:Array)
 
 # Shield the recruitment budget and invest at most once per side/turn.
 # Skip front-line refits when a visible enemy can be engaged immediately.
-static func _invest(state:Dictionary,friends:Array,enemies:Array)->Dictionary:
+static func _invest(state:Dictionary,friends:Array,enemies:Array,reserve:int)->Dictionary:
     var eco:Dictionary = state.economy
-    var budget:int = eco.credits[state.faction]-400
+    var budget:int = eco.credits[state.faction]-reserve
     if budget<75 or Opening.remaining(state)>=0 or eco.turn<2:
         return {}
     for site in eco.sites:

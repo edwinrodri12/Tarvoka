@@ -12,7 +12,9 @@ static func record(before: Dictionary, after: Dictionary, actor: Dictionary, tar
     var guarded := int(actor["faction"]) != viewer and (Vision.enabled(before) or Vision.enabled(after))
     var old_sight := Vision.visible_cells(before,viewer) if guarded else {}
     var new_sight := Vision.visible_cells(after,viewer) if guarded else {}
-    if guarded and (not old_sight.has(origin) or not new_sight.has(target)):
+    var arrived: Dictionary = actor.duplicate(false)
+    arrived["pos"] = target
+    if guarded and (not Vision.sees(before,viewer,old_sight,actor) or not Vision.sees(after,viewer,new_sight,arrived)):
         return {}
     if origin==target:
         return {}

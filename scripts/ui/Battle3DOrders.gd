@@ -119,6 +119,8 @@ static func legal_intent(state: Dictionary, unit_id: String,
         if not unit is Dictionary or unit.get("pos") != cell or int(unit.get("hp", 0)) <= 0:
             continue
         if unit.get("faction") != state["faction"]:
+            if Visibility.submerged(state,int(state["faction"]),unit):
+                continue # Not known to be there.
             has_target = true
             break
         if Domains.layer(unit) == layer:

@@ -42,6 +42,9 @@ var allies_picker: OptionButton
 var rivals_picker: OptionButton
 var free_picker: OptionButton
 var people_picker: OptionButton
+var level_picker: OptionButton
+# Values of "ai_level"; the usual one is not stored.
+const LEVELS := ["recluta","","veterano"]
 var _format := ""
 var _over_wifi := false
 # Kept as they are when a map is rolled at random; everything else changes.
@@ -300,6 +303,10 @@ func _ready() -> void:
     rivals_picker = _picker(content,"Rivales",["1 rival","2 rivales","3 rivales","4 rivales"])
     free_picker = _picker(content,"Rivales",["3 rivales, sin alianzas","5 rivales, sin alianzas","7 rivales, sin alianzas"])
     people_picker = _picker(content,"Personas",["Una · los aliados son IA","Dos en este móvil, mismo equipo"])
+    level_picker = _picker(content,"Dificultad",["Recluta · para aprender","Normal","Veterano · exigente"])
+    level_picker.name = "Dificultad"
+    level_picker.tooltip_text = "Cambia cómo juega el rival, nunca sus recursos ni lo que ve."
+    level_picker.select(1)
 
     _section(content,"03  /  FACCIONES Y COMANDANTES")
     var faction_card := PanelContainer.new()
@@ -553,6 +560,7 @@ func apply_defaults() -> void:
         picker.select(0)
     for picker in [fog_picker,weather_cycle_picker,balance_picker]:
         picker.select(1)
+    level_picker.select(1)
     scenario_picker.select(Scenarios.WORLD_SCENARIO_ID)
     _select_size(1)
     select_army(FULL_ARMY)
@@ -572,6 +580,7 @@ func load_choices(values: Dictionary) -> void:
     for name in ["scenario","biome","fog","weather","enemy_intel","objective","balance","first"]:
         var picker: OptionButton = get(name + "_picker")
         picker.select(clampi(int(values.get(name,0)),0,picker.item_count-1))
+    level_picker.select(maxi(0,LEVELS.find(str(values.get("level","")))))
     # Old matches with a smaller army come back with the complete one.
     select_army(int(values.get("roster",FULL_ARMY)))
     # These two are only changed by the player, never by the current match.
@@ -596,6 +605,7 @@ func set_duel(value: bool) -> void:
     _over_wifi = value
     if value:
         people_picker.select(0)
+    level_picker.get_parent().visible = not value
     editor_button.text = "JUGAR EN UN MAPA PROPIO" if value else "CREA TU PROPIO MAPA EN 3D"
     advanced.visible = not value
     start_button.text = "CREAR Y VER EL CÓDIGO" if value else "INICIAR BATALLA"
@@ -844,6 +854,10 @@ func _select_catalog_map(index: int) -> void:
     _changed(true)
     map_scroll.scroll_vertical = 0
 
+# Over Wi-Fi the computer only fills empty seats, always at the usual level.
+func computer_level() -> String:
+    return "" if _over_wifi else LEVELS[level_picker.selected]
+
 func options() -> Dictionary:
     var config := {
         "scenario":scenario_picker.get_selected_id(),
@@ -861,6 +875,8 @@ func options() -> Dictionary:
         "seed":int(seed_picker.value),
         "factions":selected_factions.duplicate(true)
     }
+    if computer_level() != "":
+        config.level = computer_level()
     if objective_picker.selected == 1 and signal_picker.selected > 0:
         config.signal_target = SIGNAL_TARGETS[signal_picker.selected]
     if evolution_toggle.button_pressed:

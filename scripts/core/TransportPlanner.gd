@@ -12,6 +12,7 @@ const Logistics = preload("res://scripts/core/Logistics.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
 const Transport = preload("res://scripts/core/TroopTransport.gd")
+const Electronic = preload("res://scripts/core/ElectronicWarfare.gd")
 const FAR := 999999
 const GOALS := 6 # The nearest buildings are enough and keep turns short.
 const SAVED_TURNS := 2 # Riding must win at least this much.
@@ -59,6 +60,45 @@ static func needs_ship(knowledge: Dictionary, side: int) -> bool:
 		ground.merge(Rules.reachable(unit["pos"],MAP_WIDE,knowledge["terrain"],none))
 	return not ground.is_empty() and knowledge["economy"]["sites"].any(func(site):
 		return int(site.get("owner",-1)) != side and site["kind"] != "shipyard" and not ground.has(site["pos"]))
+
+# A jammer goes where it shields most comrades from drones, never closer to
+# the enemy than needed, and stays there.
+static func shield(state: Dictionary, knowledge: Dictionary, friends: Array, enemies: Array, sight: Dictionary) -> Dictionary:
+	var side: int = state["faction"]
+	for jammer in friends:
+		if jammer.get("role","") != "ew" or not Turns.can_move(jammer,side):
+			continue
+		var occupied: Dictionary = _free_ground(knowledge,[jammer])
+		var best: Vector2i = jammer["pos"]
+		var highest: int = _shield_worth(knowledge,enemies,jammer,best)
+		var ways: Dictionary = _drive(knowledge,jammer,best,Logistics.movement_budget(jammer))
+		for cell in ways:
+			if occupied.has(cell) or (Visibility.enabled(state) and not sight.has(cell)):
+				continue
+			var worth: int = _shield_worth(knowledge,enemies,jammer,cell)
+			if worth > highest:
+				highest = worth
+				best = cell
+		jammer["moved"] = true
+		if best != jammer["pos"]:
+			var order: Dictionary = Session.move(state,jammer["id"],best)
+			if order.get("valid",false):
+				order.merge({"action":"move","reason":"jam_drones","unit_id":jammer["id"],"destination":best},true)
+				return order
+	return {"valid":false}
+
+static func _shield_worth(knowledge: Dictionary, enemies: Array, jammer: Dictionary, cell: Vector2i) -> int:
+	var worth := 0
+	for unit in knowledge["units"]:
+		if int(unit.get("hp",0)) > 0 and unit["faction"] == jammer["faction"] and unit["id"] != jammer["id"] and Domains.domain(unit) != Domains.AIR and _gap(unit["pos"],cell) <= Electronic.RADIUS:
+			worth += 2
+	for enemy in enemies:
+		var gap: int = _gap(enemy["pos"],cell)
+		if enemy.get("role","") in Electronic.LINKED and gap <= Electronic.RADIUS:
+			worth += 3
+		elif Domains.GROUND in Domains.targets(enemy) and gap <= int(enemy.get("attack_range",1))+int(enemy["move_points"]):
+			worth -= 3
+	return worth
 
 static func _goals(state: Dictionary, knowledge: Dictionary, side: int, claims: Dictionary) -> Array:
 	var explored: Dictionary = Visibility.explored_cells(state,side) if Visibility.enabled(state) else {}

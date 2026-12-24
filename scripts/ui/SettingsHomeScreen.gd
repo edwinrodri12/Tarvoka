@@ -37,6 +37,7 @@ var sound_levels: Dictionary={}
 var sound_labels: Dictionary={}
 var sound_save_notice: Label
 var category_buttons: Array[Button] = []
+var size_button: Button
 var setting_buttons: Dictionary = {}
 var category_index := 0
 var compact_landscape := false
@@ -151,6 +152,16 @@ func _ready() -> void:
         Chrome.emphasize(button,"secondary")
         primary.add_child(button)
         setting_buttons[key] = button
+
+    size_button = Button.new()
+    size_button.name = "TamanoInterfaz"
+    size_button.custom_minimum_size.y = 54
+    size_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    size_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+    size_button.tooltip_text = "Agranda todos los textos y botones del juego."
+    size_button.pressed.connect(_press_size)
+    Chrome.emphasize(size_button,"secondary")
+    primary.add_child(size_button)
 
     # Individual graphics options, shown under the RENDIMIENTO preset.
     for key in GraphicsPrefs.FIELDS:
@@ -284,6 +295,12 @@ func _press_setting(key: String) -> void:
     setting_requested.emit(key)
     # Host Main.gd applies the real persisted preference and calls sync_from.
 
+# Saves itself and takes effect at once, here and in every other screen.
+func _press_size() -> void:
+    _display_saved = BattleViewMode.set_interface_size((BattleViewMode.interface_size()+1)%BattleViewMode.SIZES.size())
+    BattleViewMode.apply_interface_size(get_window())
+    _refresh()
+
 func _press_graphics(key: String) -> void:
     if not key in GraphicsPrefs.FIELDS:
         return
@@ -350,6 +367,8 @@ func _refresh() -> void:
     var display: bool = category_index == 0
     var power: bool = category_index == 1
     setting_buttons["full_screen"].visible = display
+    size_button.visible = display
+    size_button.text = "TEXTOS Y BOTONES   ·   %s" % BattleViewMode.SIZE_NAMES[BattleViewMode.interface_size()]
     setting_buttons["minimap_enabled"].visible = display and not story
     setting_buttons["ranges"].visible = display and not story
     setting_buttons["battery_saver"].visible = power
@@ -436,11 +455,11 @@ func _refresh() -> void:
         section_caption.text = ("La Red de Meridian · 50 capítulos en cinco actos.\n\n"
             + "En Historia, elige un acto para consultar sus misiones. El prólogo presenta a las ocho naciones. Cada misión guarda su avance por separado.\n\n"
             + "En Escaramuza puedes compartir el terreno con un código de mapa. El otro jugador elige sus reglas y facciones.")
-        detail_heading.text = "TARVOKA · DESARROLLO"
+        detail_heading.text = "TARVOKA %s" % ProjectSettings.get_setting("application/config/version","")
         detail_copy.text = ("Juego original de estrategia militar por turnos.\n"
-            + "Campaña La Red de Meridian en desarrollo.\n"
-            + "Online: duelo entre dos teléfonos por Wi-Fi. El juego por internet está previsto para el futuro.")
-        secondary_badges.text = "Proyecto en desarrollo · sin versión comercial publicada"
+            + "Campaña La Red de Meridian: 50 capítulos.\n"
+            + "Partidas entre varios teléfonos por Wi-Fi, sin cuentas ni conexión a internet.")
+        secondary_badges.text = "El juego no recoge datos personales."
     # Never present inactive categories as editable toggles.
 
 func _reflow() -> void:
@@ -467,6 +486,8 @@ func reflow_for_size(viewport: Vector2) -> void:
             44 if compact_landscape else 54)
         graphics_buttons[key].add_theme_font_size_override(
             "font_size",12 if compact_landscape else 16)
+    size_button.custom_minimum_size.y = 44 if compact_landscape else 54
+    size_button.add_theme_font_size_override("font_size",12 if compact_landscape else 16)
     for key in setting_buttons:
         setting_buttons[key].custom_minimum_size.y = (
             44 if compact_landscape else 54)

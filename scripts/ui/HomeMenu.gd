@@ -151,7 +151,7 @@ func _ready() -> void:
     _navigation.add_child(section)
     _menu_option("Modo historia","La Red de Meridian  ·  50 capítulos","01",func(): story_requested.emit(),true,true)
     _menu_option("Escaramuza","Batallas y mapas personalizados","02",func(): skirmish_requested.emit())
-    _menu_option("Online","Duelo entre dos teléfonos por Wi-Fi","03",func(): online_requested.emit())
+    _menu_option("Online","Partidas por Wi-Fi entre varios teléfonos","03",func(): online_requested.emit())
     _menu_option("Arsenal","Unidades y modelos de TARVOKA","04",func(): arsenal_requested.emit())
     _menu_option("Partidas guardadas","Reanudar o cargar una batalla","05",func(): saves_requested.emit())
     _menu_option("Academia","Aprende las órdenes sin arriesgar tu partida","06",func(): academy_requested.emit(),true,false,"OpcionAcademia")
@@ -224,7 +224,7 @@ func _ready() -> void:
     _hero_subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
     hero_column.add_child(_hero_subtitle)
     _menu_caption = Label.new()
-    _menu_caption.text = "LA RED DE MERIDIAN  ·  EDICIÓN EN DESARROLLO"
+    _menu_caption.text = "LA RED DE MERIDIAN"
     _menu_caption.add_theme_font_size_override("font_size",11)
     _menu_caption.add_theme_color_override("font_color",Chrome.GOLD)
     _menu_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT

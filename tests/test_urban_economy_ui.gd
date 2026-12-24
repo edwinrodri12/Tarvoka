@@ -36,7 +36,7 @@ func _run() -> void:
     roster_picker.select(0)
     view._new_game()
     assert(board.state == previous)
-    assert(board.message.contains("formación experimental"))
+    assert(board.message.contains("ejército básico"))
     view._confirm_new_game()
     assert(board.state == previous)
 

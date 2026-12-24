@@ -20,6 +20,10 @@ static var _story_full := true
 # What is drawn over the map (Edwin, 24-dic: only in the settings).
 static var _ranges := true
 static var _fps := false
+# Size of every text and button, menus included (24-dic, accessibility).
+const SIZES := [1.0,1.15,1.3]
+const SIZE_NAMES := ["NORMAL","GRANDE","MUY GRANDE"]
+static var _size := 0
 
 # A test that checks what the player gets calls this before opening the game.
 static var _as_player := false
@@ -41,6 +45,7 @@ static func _load() -> void:
 	_story_full = true
 	_ranges = true
 	_fps = false
+	_size = 0
 	var config := ConfigFile.new()
 	if not FileAccess.file_exists(FILE_PATH) or config.load(FILE_PATH) != OK:
 		return
@@ -52,6 +57,8 @@ static func _load() -> void:
 	_ranges = stored if stored is bool else true
 	stored = config.get_value("view","fps",false)
 	_fps = stored if stored is bool else false
+	stored = config.get_value("view","interface_size",0)
+	_size = clampi(stored,0,SIZES.size()-1) if stored is int else 0
 
 static func _save() -> bool:
 	var config := ConfigFile.new()
@@ -59,6 +66,7 @@ static func _save() -> bool:
 	config.set_value("view","story_full_screen",_story_full)
 	config.set_value("view","ranges",_ranges)
 	config.set_value("view","fps",_fps)
+	config.set_value("view","interface_size",_size)
 	return config.save(FILE_PATH) == OK
 
 static func full_screen() -> bool:
@@ -96,6 +104,19 @@ static func set_fps(enabled: bool) -> bool:
 	_load()
 	_fps = enabled
 	return _save()
+
+static func interface_size() -> int:
+	_load()
+	return _size
+
+static func set_interface_size(index: int) -> bool:
+	_load()
+	_size = clampi(index,0,SIZES.size()-1)
+	return _save()
+
+# The whole window at once: every screen already adapts to its extent.
+static func apply_interface_size(window: Window) -> void:
+	window.content_scale_factor = SIZES[interface_size()]
 
 static func reload() -> void:
 	_loaded = false

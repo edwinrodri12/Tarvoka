@@ -120,7 +120,7 @@ static func _plan(state: Dictionary, side: int, key: String, changes: Dictionary
         # The power of a leader reaches its own army, not that of its allies.
         if not hostile and command >= 0 and Commands.of(unit) != command:
             continue
-        if unit.hp <= 0 or unit.faction != target_side or (fog and not sight.has(unit.pos)):
+        if unit.hp <= 0 or unit.faction != target_side or (fog and not Visibility.sees(state,side,sight,unit)):
             continue
         var role: String = unit.get("role","")
         match key:
