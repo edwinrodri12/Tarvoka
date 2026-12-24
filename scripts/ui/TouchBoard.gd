@@ -159,6 +159,8 @@ func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = fa
         if not format.is_empty() and not nations.is_empty():
             var data: Dictionary = conquest_start["economy"][Identity.Commands.FIELD]
             data[Identity.Commands.NATIONS] = Identity.roster(Identity.resolved(chosen_factions),Commands.edges(conquest_start["economy"]),nations).duplicate()
+        if evolution and Economy.is_district_economy(conquest_start["economy"]):
+            Session.Progression.enable(conquest_start["economy"])
     _reset_ai_presentation()
     campaign_locked = false
     campaign_markers.clear()
@@ -2165,7 +2167,9 @@ func begin_custom_map(candidate: Dictionary) -> bool:
     if raw.is_empty():
         return false
     var fresh := BattleCodec.decode(raw)
-    if fresh.is_empty() or int(fresh.get("winner", -2)) != -1 or fresh.has("control") or fresh.has("economy"):
+    # Buildings, several commands and signals come with the 3D editor; the
+    # codec has already checked them as in any saved match.
+    if fresh.is_empty() or int(fresh.get("winner", -2)) != -1:
         return false
     var alive := [false,false]
     for unit in fresh["units"]:
@@ -2207,7 +2211,7 @@ func _adopt_battle(restored: Dictionary, recovered: bool, from_editor: bool) -> 
     var loaded_winner := int(state.get("winner", -1))
     message = "Victoria de faccion %d." % (loaded_winner + 1) if loaded_winner != -1 else "Partida cargada."
     if from_editor:
-        message = "Mapa local · elimina las unidades rivales."
+        message = "Mapa propio · elimina las unidades rivales." if not state.has("control") else "Mapa propio · elimina al rival o reúne los puntos de señal."
     elif recovered:
         message = "Se recupero una copia anterior de la partida."
     # A saved computer turn must resume immediately; human input is locked during it.

@@ -1809,23 +1809,23 @@ func _refresh_evolution(commands:VBoxContainer,state:Dictionary,viewer:int)->voi
     _heading(sites,"INSTALACIONES   /   %d CR" % eco.credits[viewer])
     _description(sites,"Producir o mejorar ocupa la instalación este turno. La captura reinicia su nivel.")
     for site in eco.sites:
-        if site.owner!=viewer:
+        if site.owner!=viewer or not Identity.Commands.same(eco,site,Identity.Commands.in_hand(eco,viewer)):
             continue
         var level:int=Progress.tier(site)
         _heading(sites,"%s %s  ·  %s" % [_installation_label(site.kind),Progress.LEVELS[level],site.pos])
         var next:Dictionary=Progress.next_upgrade(eco,site,viewer)
         if level==2:
-            _description(sites,"Nivel máximo · "+Progress.benefit(site.kind,level))
+            _description(sites,"Nivel máximo · "+Progress.benefit(site.kind,level,eco))
         elif next.is_empty():
             _description(sites,"Ocupada este turno")
         else:
-            _description(sites,"Nivel "+next.tier+" · "+Progress.benefit(site.kind,level+1))
+            _description(sites,"Nivel "+next.tier+" · "+Progress.benefit(site.kind,level+1,eco))
             _offer(sites,"Mejorar a %s   ·   %d CR" % [next.tier,next.cost],{"action":"upgrade","cell":site.pos},unlocked and eco.credits[viewer]>=next.cost)
     _heading(army,"UNIDADES   /   VETERANÍA")
     _description(army,"1 EXP por PV (máx. 10 por rival), +8 por baja, +6 por primera captura y +4 por suministro. A 15 y 40 EXP sube el ataque, a 80 la defensa. El convoy gana defensa y movilidad.")
     _description(army,"Empieza junto a tu instalación o sobre ella. La mejora consume ambas acciones. En III eliges una rama permanente.")
     for unit in state.units:
-        if unit.faction!=viewer or unit.hp<=0:
+        if unit.faction!=viewer or unit.hp<=0 or not Identity.Commands.same(eco,unit,Identity.Commands.in_hand(eco,viewer)):
             continue
         _heading(army,"%s  ·  %s  %s" % [unit.id,Roles.label(unit.role),unit.pos])
         _description(army,Evolution.label(unit)+"\nATQ %d   DEF %d   MOV %d" % [unit.attack,unit.defense,unit.move_points])

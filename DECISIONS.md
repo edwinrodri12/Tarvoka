@@ -146,6 +146,11 @@ Compatibilidad: el estado `control` sólo aparece opcionalmente en partidas nuev
 ## 2026-11-12 — Iniciativa con evidencia, sin compensación opaca
 En ocho partidas modernas IA×IA idénticas salvo iniciativa, el primer jugador ganó 8/8 incluso después de eliminar el sesgo de color. La variante de 150/300/600 créditos extras al segundo en pruebas puras NO cambió las victorias. Elevar la meta de 5 a 12/15 relés redujo a 6/2 pero con mucha mayor duración. Probar control sostenido de relés (#130) retrasó la puntuación sin reducir el sesgo: 8/8 y 64 fases agregadas frente a 48; PR descartada, sin alterar el motor. Decisión: **no imponer ayudas económicas ocultas ni alargar artificialmente partidas**. Implementar explícitamente inicio Rojo/Azul en la configuración (#131) para revancha alternando iniciativas, mientras las pruebas futuras abordan la justicia de formato ida/vuelta y el contrajuego. El selector no es una garantía de equilibrio dentro de un encuentro. Conservar balance de las ocho facciones v0.1 hasta muestras más representativas y QA físico.
 
+## 2026-12-24 — Evolución y poderes en el juego principal; infantería reducida (decisión del usuario)
+- La economía por niveles, la evolución de unidades y los poderes de facción pasan a estar activos por defecto en toda la escaramuza. Queda sin efecto la espera anterior sobre las mejoras.
+- La infantería se reduce a la normal, el Baluarte («el valuable», según la lectura del agente, por confirmar) y las unidades especializadas aprobadas en docs/INFANTRY_APPROVED_SIX_CAMPS.md, todas solo desde el cuartel.
+- La unidad de suministros se produce con los vehículos terrestres.
+
 ## 2026-11-19 — Edificios consolidados y abastecimiento de campaña (decisión del usuario)
 Se evita multiplicar instalaciones que duplican funciones. **La Base Naval absorbe las funciones previstas del astillero**; la Base Aérea puede albergar los drones, y el Cuartel General conserva las funciones de mando. No crear edificios permanentes redundantes de astillero, centro de mando, centro de drones, centro de artillería o almacén logístico. **Se aprueba modelar un único edificio terrestre nuevo, el Taller de Blindados**, para vehículos blindados/pesados, separado del Cuartel de Infantería.
 

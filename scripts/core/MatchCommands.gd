@@ -26,6 +26,11 @@ const NATIONS := "nations"
 const FREE := "free" # Edge of the map of every command; marks these matches.
 const MEMORY := "memory" # What each command has explored and last seen.
 const SIEGES := "sieges" # Captures between two commands on the same side now.
+# Leader powers with several commands (24-dic): own turns each one still has
+# to wait. A duel keeps "command_ready", counted in half-rounds.
+const CHARGE := "charge"
+const FIRST_CHARGE := 2
+const RECHARGE := 4
 const MAX_CELLS := Rules.MAX_AREA
 #
 # "2v3" is two against three, up to four on each side; "2v3+" the same with
@@ -86,6 +91,13 @@ static func enroll(economy: Dictionary, format: String, treasuries: Array, all_h
 		economy[FIELD][MEMORY] = []
 		for i in range(sides.size()):
 			economy[FIELD][MEMORY].append({})
+
+# Whoever plays later sees one more turn begin before its third one.
+static func charge_powers(economy: Dictionary) -> void:
+	var wait: Array = []
+	for i in range(count(economy)):
+		wait.append(FIRST_CHARGE+int(i != active(economy)))
+	economy[FIELD][CHARGE] = wait
 
 static func everyone_alone(economy: Variant) -> bool:
 	return present(economy) and economy[FIELD].has(FREE)
@@ -321,7 +333,13 @@ static func pass_turn_owned(state: Dictionary) -> void:
 					site["owner"] = -1
 					site.erase(TAG)
 					site.erase("capture")
+					if site.has("facility_tier"):
+						site.erase("facility_tier")
+						if site["kind"] == "city":
+							site.erase("produced_turn")
 	data["active"] = following(state)
+	if data.has(CHARGE):
+		data[CHARGE][data["active"]] = maxi(0,data[CHARGE][data["active"]]-1)
 	if everyone_alone(economy):
 		_deal(state,data["active"])
 		return
@@ -347,7 +365,7 @@ static func _holder(state: Dictionary, side: int) -> int:
 
 static func valid(economy: Dictionary, most_credits: int) -> bool:
 	var data: Variant = economy.get(FIELD)
-	if not data is Dictionary or data.size() != 5+int(data.has(NATIONS))+3*int(data.has(FREE)):
+	if not data is Dictionary or data.size() != 5+int(data.has(NATIONS))+int(data.has(CHARGE))+3*int(data.has(FREE)):
 		return false
 	for key in ["sides","human","credits","hand"]:
 		if not data.get(key) is Array:
@@ -355,6 +373,11 @@ static func valid(economy: Dictionary, most_credits: int) -> bool:
 	var total: int = data["sides"].size()
 	if total < 3 or total > MAX_COMMANDS or data["human"].size() != total or data["credits"].size() != total or data["hand"].size() != 2:
 		return false
+	if data.has(CHARGE):
+		if not data[CHARGE] is Array or data[CHARGE].size() != total or not economy.get("facility_progression",false):
+			return false
+		if data[CHARGE].any(func(wait): return not wait is int or wait < 0 or wait > RECHARGE):
+			return false
 	for i in range(total):
 		if not data["sides"][i] is int or data["sides"][i] not in [0,1] or not data["human"][i] is bool:
 			return false
@@ -449,7 +472,7 @@ static func restore(state: Dictionary, whole: Callable) -> bool:
 	if not data is Dictionary or not whole.call(data.get("active")):
 		return false
 	data["active"] = int(data["active"])
-	for key in ["sides","credits","hand"]:
+	for key in ["sides","credits","hand"]+([CHARGE] if data.has(CHARGE) else []):
 		if not data.get(key) is Array or data[key].size() > MAX_COMMANDS:
 			return false
 		for i in range(data[key].size()):

@@ -2752,7 +2752,8 @@ func _request_local_map(state: Dictionary) -> void:
     _pending_local_map[Identity.STATE_FIELD] = Identity.resolved(skirmish_setup.selected_factions)
     var dims := Rules.map_size(state["terrain"])
     var opponent := "contra la IA" if board.ai_enabled else "para dos jugadores"
-    new_game_dialog.dialog_text = "¿Iniciar mapa local %d × %d %s?\nObjetivo de eliminación. Se reemplazará el autoguardado.\nLa partida manual se conserva." % [dims.x,dims.y,opponent]
+    var goal: String = editor.play_summary() if editor.has_method("play_summary") else "Objetivo de eliminación."
+    new_game_dialog.dialog_text = "¿Iniciar mapa propio %d × %d %s?\n%s\nSe reemplazará el autoguardado. La partida manual se conserva." % [dims.x,dims.y,opponent,goal]
     if editor.has_method("victory_warning") and not editor.victory_warning().is_empty():
         new_game_dialog.dialog_text += "\n" + editor.victory_warning()
     if DisplayServer.get_name() != "headless":
@@ -3086,9 +3087,10 @@ func _on_safe_command_visibility() -> void:
 func _safe_dialogs() -> Array:
     var dialogs: Array=[faction_gallery,new_game_dialog]
     if is_instance_valid(skirmish_setup) and is_instance_valid(skirmish_setup.map_editor):
-        var editor = skirmish_setup.map_editor
-        if editor is SkirmishSetup.MapEditor:
-            dialogs.append(editor._confirm)
+        # The workshop tools ask before leaving; the 3D editor saves instead.
+        var prompt: Variant = skirmish_setup.map_editor.get("_confirm")
+        if prompt is ConfirmationDialog:
+            dialogs.append(prompt)
     if is_instance_valid(home_menu):
         dialogs.append(home_menu._exit_dialog)
     if is_instance_valid(command_menu):
@@ -3277,7 +3279,6 @@ func _prepare_skirmish() -> void:
     skirmish_setup.load_choices({
         "enemy_intel":int(board.state.get("enemy_intel")=="basic"),
         "signal_target":board.state.get("control",{}).get("target",SkirmishSetup.Relays.DEFAULT_TARGET),
-        "evolution":board.state.get("economy",{}).get("facility_progression",false),
         "format":Identity.Commands.format_of(board.state.get("economy")),
         "nations":board.state.get("economy",{}).get(Identity.Commands.FIELD,{}).get(Identity.Commands.NATIONS,[]),
         "factions":Identity.from_state(board.state),

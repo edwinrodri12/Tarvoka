@@ -4,6 +4,15 @@ Rama [feat/command-evolution-43](https://github.com/edwinrodri12/Tarvoka/tree/fe
 
 **Actualización de integración.** Los resultados previos de esta hoja corresponden a la rama de origen. Consulta [el estado consolidado y las nuevas pruebas](CIERRE_INTEGRACION_43.md) para las capturas, la apertura de Evolución, la campaña y los pendientes.
 
+## Activa en todo el juego de escaramuza (24-dic)
+
+Petición de Edwin: incorporar al juego principal la economía, las evoluciones y los poderes. Desde ahora vienen **activados por defecto** en el ejército completo, Conquista, equipos, todos contra todos y mapas propios. El interruptor de Reglas de combate permite quitarlos. Las partidas guardadas sin ellos siguen igual. La campaña y la red conservan sus reglas por ahora.
+
+- **Conquista** usa las mismas proporciones sobre su renta: ciudad 80 → 120 → 176, con mejoras de 160 y 280 créditos (se amortizan en los mismos turnos que 500 y 875 sobre 250). Las demás instalaciones cuestan lo mismo, como las unidades.
+- **Con varios mandos** cada uno tiene su propia recarga (`economy.commands.charge`, en turnos propios), usa el poder de su nación y solo alcanza a su ejército. Nadie mejora instalaciones ni unidades de un aliado.
+- Lo que deja un mando derrotado vuelve a nivel I.
+- Prueba: `tests/test_evolution_everywhere.gd`; con `-- --compare` juega las mismas partidas sin evolución. En cinco partidas IA contra IA, las que acabaron lo hicieron en 48, 82 y 89 fases (62, 86 y sin terminar a las 160 sin evolución). Es una muestra pequeña y falta juego humano.
+
 ## Cómo jugar
 
 En **Escaramuza → Reglas de combate**, elige ejército moderno, activa **Evolución y poderes de facción** y selecciona los bandos. **Mando → Evolución** permite invertir créditos y activar el poder con confirmación. La estrella del menú móvil indica que hay una activación disponible. Las partidas anteriores, la campaña y las partidas en red conservan sus reglas.

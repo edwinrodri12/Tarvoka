@@ -575,8 +575,31 @@ static func _mesh_key(tiles: Dictionary, mountains: Dictionary,
     hash.update(var_to_bytes(entries))
     return hash.finish().hex_encode()
 
+# Signature of the last ridges asked for; "" on a map without mountains.
+static var last_signature := ""
+
+# Places ridges already made and tells every tile the height of its summit.
+static func reuse(parent: Node3D, sig: String, tiles: Dictionary) -> bool:
+    if not _mesh_cache.has(sig):
+        return false
+    var cached: Dictionary = _mesh_cache[sig]
+    # Refresh insertion order for a small LRU window.
+    _mesh_cache.erase(sig)
+    _mesh_cache[sig] = cached
+    if cached["ridge"]!=null:
+        _place(parent,"MacizosErosionadosContinuosV7",cached["ridge"])
+    if cached["slopes"]!=null:
+        _place(parent,"TaludesTransicionV11",cached["slopes"],true)
+    for cell: Vector2i in cached["anchors"]:
+        tiles[cell]["ridge_center"]=cached["anchors"][cell]
+    parent.set_meta(RELIEF,cached["relief"])
+    parent.set_meta("studio_mountains_v18b",cached["stats"].duplicate())
+    parent.set_meta("studio_ridge_cache_hit",true)
+    return true
+
 static func build(parent: Node3D, visual_tiles: Dictionary,
         biome: String, high_quality: bool) -> int:
+    last_signature = ""
     var mountains: Dictionary = {}
     for key in visual_tiles:
         var tile: Dictionary = visual_tiles[key]
@@ -587,20 +610,8 @@ static func build(parent: Node3D, visual_tiles: Dictionary,
     var scene: int = profile(biome)
     var divisions: int = 12 if high_quality else 6
     var sig: String = _mesh_key(visual_tiles,mountains,biome,divisions)
-    if _mesh_cache.has(sig):
-        var cached: Dictionary = _mesh_cache[sig]
-        # Refresh insertion order for a small LRU window.
-        _mesh_cache.erase(sig)
-        _mesh_cache[sig] = cached
-        if cached["ridge"]!=null:
-            _place(parent,"MacizosErosionadosContinuosV7",cached["ridge"])
-        if cached["slopes"]!=null:
-            _place(parent,"TaludesTransicionV11",cached["slopes"],true)
-        for cell: Vector2i in cached["anchors"]:
-            visual_tiles[cell]["ridge_center"]=cached["anchors"][cell]
-        parent.set_meta(RELIEF,cached["relief"])
-        parent.set_meta("studio_mountains_v18b",cached["stats"].duplicate())
-        parent.set_meta("studio_ridge_cache_hit",true)
+    last_signature = sig
+    if reuse(parent,sig,visual_tiles):
         return mountains.size()
     for key: Vector2i in mountains:
         mountains[key]["ridge_shape"] = _source_shape(key,mountains,scene)

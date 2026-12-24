@@ -93,6 +93,8 @@ static func cost(role: String) -> int:
 
 static func city_income(economy: Dictionary, site: Dictionary = {}) -> int:
     if is_district_economy(economy):
+        if Progression.enabled(economy) and Progression.valid_site(economy,site):
+            return Progression.TOWN_INCOME[Progression.tier(site)]
         return DISTRICT_CITY_INCOME
     if not economy.get("modern") is bool or not economy.modern:
         return CITY_INCOME
@@ -103,7 +105,7 @@ static func city_income(economy: Dictionary, site: Dictionary = {}) -> int:
     return MODERN_CITY_INCOME
 
 static func valid_city_income(value: Variant) -> bool:
-    return value is int and (value in [CITY_INCOME,CONQUEST_CITY_INCOME,DISTRICT_CITY_INCOME] or value in Progression.CITY_INCOME)
+    return value is int and (value in [CITY_INCOME,CONQUEST_CITY_INCOME,DISTRICT_CITY_INCOME] or value in Progression.CITY_INCOME or value in Progression.TOWN_INCOME)
 
 static func income_for(economy: Dictionary, faction: int) -> int:
     if faction not in [0, 1]:
@@ -496,7 +498,7 @@ static func valid(economy: Dictionary, terrain: Array) -> bool:
     if economy.has("modern") and not economy["modern"] is bool:
         return false
     var modern: bool = bool(economy.get("modern", false))
-    if economy.has(Progression.ENABLED) and (economy.has(CONQUEST_FIELD) or not modern or not Progression.enabled(economy)):
+    if economy.has(Progression.ENABLED) and ((economy.has(CONQUEST_FIELD) and not is_district_economy(economy)) or not modern or not Progression.enabled(economy)):
         return false
     if economy.has(CONQUEST_FIELD) and (not modern or not economy[CONQUEST_FIELD] is bool or not economy[CONQUEST_FIELD]):
         return false

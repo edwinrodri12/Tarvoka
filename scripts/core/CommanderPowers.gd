@@ -8,6 +8,7 @@ const Logistics = preload("res://scripts/core/Logistics.gd")
 const Actions = preload("res://scripts/core/BattleActions.gd")
 const Doctrine = preload("res://scripts/core/CombatDoctrine.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
+const Commands = preload("res://scripts/core/MatchCommands.gd")
 
 # Economy.turn counts half-rounds even if side 1 deployed first.
 const INITIAL := [4, 4]
@@ -27,6 +28,8 @@ static func valid(economy: Dictionary) -> bool:
     if not economy.has("command_ready"):
         return true
     var meter: Variant = economy["command_ready"]
+    if Commands.present(economy):
+        return false # Several commands count their own turns.
     if not Progression.enabled(economy) or not economy.get("turn") is int or not meter is Array or meter.size() != 2:
         return false
     for turn in meter:
@@ -48,8 +51,11 @@ static func activate(state: Dictionary) -> Dictionary:
         return {"valid":false, "state":result, "summary":quote.reason}
     var economy: Dictionary = result.economy
     var side: int = result.faction
-    economy.command_ready = economy.get("command_ready", INITIAL).duplicate()
-    economy.command_ready[side] = economy.turn + COOLDOWN
+    if Commands.present(economy):
+        economy[Commands.FIELD][Commands.CHARGE][Commands.active(economy)] = Commands.RECHARGE
+    else:
+        economy.command_ready = economy.get("command_ready", INITIAL).duplicate()
+        economy.command_ready[side] = economy.turn + COOLDOWN
     for index in changes:
         if index == -1:
             economy.credits[side] += changes[index]
@@ -64,9 +70,12 @@ static func _quote(state: Dictionary, changes: Dictionary) -> Dictionary:
     var side: int = state.faction if state.get("faction") is int else -1
     var key := ""
     if side in [0,1]:
-        var identities: Variant = state.get(Identity.STATE_FIELD,Identity.defaults())
-        if Identity.is_valid(identities):
-            key = identities[str(side)]
+        if Commands.present(state.get("economy")):
+            key = Identity.key_for(state,Identity.SEAT+Commands.active(state.economy))
+        else:
+            var identities: Variant = state.get(Identity.STATE_FIELD,Identity.defaults())
+            if Identity.is_valid(identities):
+                key = identities[str(side)]
     var profile: Array = POWERS.get(key, ["","",""])
     var quote := {"key":key, "name":profile[0], "description":profile[1], "ready":false, "charged":false, "remaining":0, "summary":"", "reason":"Poder no disponible."}
     var economy: Dictionary = state.economy if state.get("economy") is Dictionary else {}
@@ -74,8 +83,13 @@ static func _quote(state: Dictionary, changes: Dictionary) -> Dictionary:
         return quote
     if not economy.get("turn") is int or not valid(economy):
         return quote
-    var due: int = economy.get("command_ready", INITIAL)[side]
-    var remaining := ceili(maxi(0, due - economy.turn) / 2.0)
+    var remaining := 0
+    if Commands.present(economy):
+        if not economy[Commands.FIELD].has(Commands.CHARGE):
+            return quote
+        remaining = economy[Commands.FIELD][Commands.CHARGE][Commands.active(economy)]
+    else:
+        remaining = ceili(maxi(0, economy.get("command_ready", INITIAL)[side] - economy.turn) / 2.0)
     quote.remaining = remaining
     if remaining > 0:
         quote.reason = "Disponible en tu próximo turno." if remaining == 1 else "Faltan %d turnos propios." % remaining
@@ -100,8 +114,12 @@ static func _plan(state: Dictionary, side: int, key: String, changes: Dictionary
     var targets := []
     var total := 0
     var units: Array = state.units
+    var command: int = Commands.active(state.get("economy"))
     for i in range(units.size()):
         var unit: Dictionary = units[i]
+        # The power of a leader reaches its own army, not that of its allies.
+        if not hostile and command >= 0 and Commands.of(unit) != command:
+            continue
         if unit.hp <= 0 or unit.faction != target_side or (fog and not sight.has(unit.pos)):
             continue
         var role: String = unit.get("role","")

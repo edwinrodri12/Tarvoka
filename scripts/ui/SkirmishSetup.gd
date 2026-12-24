@@ -10,7 +10,7 @@ signal back_requested
 signal advanced_requested
 signal factions_requested
 signal custom_map_requested(state: Dictionary)
-const MapEditor = preload("res://scripts/community/CommunityMapEditorScreenV1.gd")
+const MapEditor = preload("res://scripts/community/PlayerMapEditorScreen.gd")
 var map_editor: Control
 var editor_button: Button
 var layout: VBoxContainer
@@ -280,7 +280,7 @@ func _ready() -> void:
         size_picker.add_item(size_names[id],id)
     size_picker.item_selected.connect(func(_index: int): size_lock.set_pressed_no_signal(true))
     editor_button = Button.new()
-    editor_button.text = "EDITOR DE MAPAS LOCALES"
+    editor_button.text = "CREA TU PROPIO MAPA EN 3D"
     editor_button.custom_minimum_size.y = 52
     editor_button.pressed.connect(open_map_editor)
     content.add_child(editor_button)
@@ -374,6 +374,7 @@ func _ready() -> void:
     evolution_toggle.name = "Evolucion"
     evolution_toggle.text = "Evolución y poderes de facción"
     evolution_toggle.custom_minimum_size.y = 52
+    evolution_toggle.set_pressed_no_signal(true)
     evolution_toggle.toggled.connect(func(_on:bool): _changed(true))
     content.add_child(evolution_toggle)
     power_preview.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -545,7 +546,7 @@ func apply_defaults() -> void:
         lock.set_pressed_no_signal(false)
     for kind in building_toggles:
         building_toggles[kind].set_pressed_no_signal(true)
-    evolution_toggle.set_pressed_no_signal(false)
+    evolution_toggle.set_pressed_no_signal(true)
     for picker in [biome_picker,signal_picker,weather_picker,objective_picker,first_picker,enemy_intel_picker]:
         picker.select(0)
     for picker in [fog_picker,weather_cycle_picker,balance_picker]:
@@ -579,7 +580,8 @@ func load_choices(values: Dictionary) -> void:
             building_toggles[kind].set_pressed_no_signal(kind not in values["without"])
     _select_size(clampi(int(values.get("size",0)),0,size_picker.item_count-1))
     signal_picker.select(maxi(0,SIGNAL_TARGETS.find(values.get("signal_target",Relays.DEFAULT_TARGET))))
-    evolution_toggle.set_pressed_no_signal(values.get("evolution",false))
+    if values.has("evolution"):
+        evolution_toggle.set_pressed_no_signal(values["evolution"])
     select_format(str(values.get("format","")))
     _format = _chosen_format() # Its size and rules come in the same values.
     _nation_wishes = {values.get("format",""):values.get("nations",[]).duplicate()}
@@ -598,13 +600,13 @@ func _changed(_manual: bool = false) -> void:
     _settle_format()
     var conquest: bool = roster_picker.get_selected_id() == Conquest.ROSTER_ID
     signal_picker.get_parent().visible = objective_picker.selected == 1
-    evolution_toggle.visible = not conquest
-    power_preview.visible = evolution_toggle.visible and evolution_toggle.button_pressed
+    power_preview.visible = evolution_toggle.button_pressed
     if power_preview.visible:
         power_preview.text = "Tres niveles de tecnología y experiencia. Gestiona las mejoras en Mando → Evolución."
-        for side in ["0","1"]:
-            var profile:Array = Powers.POWERS[selected_factions[side]]
-            power_preview.text += "\n%s · %s  —  %s" % ["Azul" if side=="0" else "Rojo",profile[0],profile[1]]
+        var fighting: Array = [selected_factions["0"],selected_factions["1"]] if _format.is_empty() else _nations()
+        for nation in fighting:
+            var profile:Array = Powers.POWERS[nation]
+            power_preview.text += "\n%s · %s  —  %s" % [Style.faction_info(Identity.index_for(nation))["name"],profile[0],profile[1]]
     balance_picker.disabled = conquest
     objective_picker.disabled = not _format.is_empty()
     first_picker.disabled = not _format.is_empty()
@@ -848,7 +850,7 @@ func options() -> Dictionary:
     }
     if objective_picker.selected == 1 and signal_picker.selected > 0:
         config.signal_target = SIGNAL_TARGETS[signal_picker.selected]
-    if roster_picker.get_selected_id() == FULL_ARMY and evolution_toggle.button_pressed:
+    if evolution_toggle.button_pressed:
         config.evolution=true
     if not _without().is_empty():
         config.without = _without()

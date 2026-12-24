@@ -1430,7 +1430,9 @@ static func _build_chunk_cached(parent: Node3D, data: Dictionary,
         child.owner = built
     var packed := PackedScene.new()
     if packed.pack(built) == OK:
-        _chunk_cache[key] = {"data":key_data,"packed":packed,"stats":stats.duplicate(),"corners":sampled}
+        # A copy: the tiles of this scene are still to be told about their
+        # buildings and ridges, and then no later scene would ever match.
+        _chunk_cache[key] = {"data":key_data.duplicate(true),"packed":packed,"stats":stats.duplicate(),"corners":sampled}
     for child in built.get_children():
         child.owner = null
     _bind_scene_water(built,water_material)
@@ -1921,8 +1923,32 @@ static func _make_cone_trees(parent: Node3D,cells: Dictionary,
         parent.add_child(snow_draw)
     return positions.size()
 
+# Ridges, dunes and pavements depend only on the public ground. Most orders
+# change none of it, and yet its corners and colours were worked out again
+# for every tile of the map: a third of the pause after each move without fog.
+const GROUND_CACHE_LIMIT := 3
+static var _ground_cache: Dictionary = {}
+
+static func _ground_key(cells: Dictionary, biome: String, high_quality: bool) -> Array:
+    var kinds := PackedStringArray()
+    for cell: Vector2i in cells:
+        var tile: Dictionary = cells[cell]
+        kinds.append(str(tile.get("kind",""))+("+" if bool(tile.get("details",false)) else ""))
+    return [biome,high_quality,cells.keys().back(),kinds]
+
+static func _remember_ground(key: Array, what: String, value: Variant) -> void:
+    if not _ground_cache.has(key):
+        if _ground_cache.size() >= GROUND_CACHE_LIMIT:
+            _ground_cache.erase(_ground_cache.keys()[0])
+        _ground_cache[key] = {}
+    _ground_cache[key][what] = value
+
 static func _make_mountain_ridges(parent: Node3D,cells: Dictionary,
         biome: String,high_quality: bool) -> int:
+    var ground: Array = _ground_key(cells,biome,high_quality)
+    var known: Dictionary = _ground_cache.get(ground,{})
+    if known.has("ridges") and (known["ridges"][1] == 0 or StudioMountains.reuse(parent,known["ridges"][0],cells)):
+        return known["ridges"][1]
     var visual_tiles: Dictionary = {}
     # Each public grid vertex may border four tiles in the same ridge mesh.
     var corner_heights := {}
@@ -1950,6 +1976,7 @@ static func _make_mountain_ridges(parent: Node3D,cells: Dictionary,
     for cell in visual_tiles:
         if visual_tiles[cell].has("ridge_center"):
             cells[cell]["ridge_center"] = visual_tiles[cell]["ridge_center"]
+    _remember_ground(ground,"ridges",[StudioMountains.last_signature,count])
     return count
 
 static func model_surface_y(cells: Dictionary,cell: Vector2i) -> float:
@@ -3163,6 +3190,16 @@ static func weather_geometry(cells: Dictionary,biome: String = Biomes.TEMPERATE)
 static func _make_new_biome_details(parent: Node3D,cells: Dictionary,biome: String, high_quality: bool = false) -> int:
     if biome not in [Biomes.DESERT,Biomes.URBAN]:
         return 0
+    var ground: Array = _ground_key(cells,biome,high_quality)
+    var known: Dictionary = _ground_cache.get(ground,{})
+    if known.has("details"):
+        if known["details"][0] != null:
+            var again := MeshInstance3D.new()
+            again.name = "DunasArena3D" if biome==Biomes.DESERT else "PavimentoUrbano3D"
+            again.mesh = known["details"][0]
+            again.material_override = known["details"][1]
+            parent.add_child(again)
+        return known["details"][2]
     var tool := SurfaceTool.new()
     tool.begin(Mesh.PRIMITIVE_TRIANGLES)
     var count: int = 0
@@ -3189,6 +3226,8 @@ static func _make_new_biome_details(parent: Node3D,cells: Dictionary,biome: Stri
             _panel(tool,points[0],points[1],points[2],points[3],concrete)
         count += 1
     _finish(parent,"DunasArena3D" if biome==Biomes.DESERT else "PavimentoUrbano3D",tool,count,"sand" if biome==Biomes.DESERT else "pavement",high_quality)
+    var laid := parent.get_child(parent.get_child_count()-1) as MeshInstance3D if count > 0 else null
+    _remember_ground(ground,"details",[laid.mesh if laid != null else null,laid.material_override if laid != null else null,count])
     return count
 
 # A final M07 defeat may leave no living landing ships. Attach a
