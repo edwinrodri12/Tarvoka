@@ -18,7 +18,7 @@ const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 
 const CATEGORIES := ["TIERRA","AIRE","MAR","INSTALACIONES"]
 const SITES := ["city","factory","armor_plant","artillery_depot","drone_center","airbase","shipyard"]
-const SITE_NAMES := ["Ciudad","Fábrica","Planta de blindados","Depósito de artillería","Centro de drones","Base aérea","Astillero"]
+const SITE_NAMES := ["Ciudad","Cuartel","Taller de Blindados","Depósito de artillería","Centro de drones","Base aérea","Astillero"]
 const SITE_DESC := [
     "Las ciudades generan créditos al finalizar los turnos. Su control es estratégico.",
     "Forma a toda la infantería: guardia, baluarte y especialistas.",

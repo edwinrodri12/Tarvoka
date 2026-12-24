@@ -382,9 +382,9 @@ func _domain_label(value: String) -> String:
 func _installation_label(value: String) -> String:
     match value:
         "factory":
-            return "Fábrica"
+            return "Cuartel"
         "armor_plant":
-            return "Planta de blindados"
+            return "Taller de Blindados"
         "artillery_depot":
             return "Depósito de artillería"
         "drone_center":

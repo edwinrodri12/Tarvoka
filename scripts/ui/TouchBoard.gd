@@ -1902,7 +1902,7 @@ func tap_tactical_cell(cell: Vector2i) -> void:
                 if site["kind"] == "city":
                     message = "Ciudad (%s): genera ingresos al iniciar turno. Captura de 20 puntos. Infantería sana aporta 10 por turno." % owner_text
                 else:
-                    message = "Taller (%s): produce unidades para su propietario." % owner_text
+                    message = "%s (%s): produce unidades para su propietario." % [preload("res://scripts/ui/SiteNames.gd").of(site["kind"]),owner_text]
             found = true
             break
         if not found:
@@ -1962,7 +1962,7 @@ func _finish_own_turn(result: Dictionary) -> void:
                     captured_factories += 1
         if captured_cities + captured_factories > 0:
             own_capture=true
-            last_economy_report = "Capturas de faccion %d: %d ciudades, %d talleres." % [int(previous["faction"])+1,captured_cities,captured_factories]
+            last_economy_report = "Capturas de faccion %d: %d ciudades, %d instalaciones." % [int(previous["faction"])+1,captured_cities,captured_factories]
     message = "Turno de faccion " + str(state["faction"] + 1)
     if state.has("control"):
         message = "Reles: " + _relay_turn_report(previous, state, presentation_viewer(previous))

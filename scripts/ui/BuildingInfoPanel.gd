@@ -13,7 +13,7 @@ const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 
 const FUNCTIONS := {
     "city":"Centro urbano. Su control proporciona ingresos a cada nuevo turno del propietario.",
-    "factory":"Produce infantería y unidades básicas, según el catálogo de la partida.",
+    "factory":"Produce toda la infantería: guardia, baluarte y especialistas.",
     "armor_plant":"Taller de Blindados. Produce vehículos blindados y tanques según el nivel de la instalación y las reglas de la partida.",
     "artillery_depot":"Especialidad de artillería del Taller de Blindados. Produce artillería, lanzacohetes y defensa antiaérea; conserva su catálogo propio.",
     "drone_center":"Produce drones de reconocimiento, FPV y munición merodeadora según el nivel. Reabastece a las unidades aéreas.",
@@ -205,7 +205,7 @@ func bind_site(data: Dictionary, can_open_catalog: bool) -> void:
     var owner_name: String=raw_name if known and owner in [0,1] and raw_name is String else ""
     owner_label.text = "PROPIETARIO: %s%s" % [
         owner_text,("  ·  "+owner_name) if known and not owner_name.is_empty() else ""]
-    category_label.text = "TIPO  ·  "+("TALLER / ARTILLERÍA" if kind=="artillery_depot" else kind.replace("_"," ").to_upper())
+    category_label.text = "TIPO  ·  "+("TALLER / ARTILLERÍA" if kind=="artillery_depot" else preload("res://scripts/ui/SiteNames.gd").of(kind).to_upper())
     function_label.text = str(FUNCTIONS.get(kind,"Instalación estratégica del mapa."))
     income_label.visible = kind=="city"
     var income: Variant=data.get("income")

@@ -167,7 +167,7 @@ func _refresh_coordinate() -> void:
             continue
         var owner: int = int(site.get("owner",-1))
         var ownership := "Neutral" if owner == -1 else ("Aliada" if owner == viewer else "Rival")
-        var site_names := {"city":"Ciudad","factory":"Taller","armor_plant":"Planta blindada","artillery_depot":"Depósito de artillería","drone_center":"Centro de drones","airbase":"Base aérea","shipyard":"Astillero"}
+        var site_names: Dictionary = preload("res://scripts/ui/SiteNames.gd").NAMES
         coordinate_info.text += "\n%s · %s" % [str(site_names.get(str(site["kind"]),"Instalación")),ownership]
     # Public movement and attack hints only. Never enumerate hidden actors.
     var hints: Dictionary = board.legal_action_hints()
@@ -346,8 +346,8 @@ func _special() -> void:
                 var gained := int(board.state["economy"]["credits"][0])-before
                 _complete("Ciudad capturada. Al comenzar tu siguiente turno recibiste %d créditos. La captura no paga de inmediato." % gained)
         PRODUCTION:
-            if board.buy_selected("scout"):
-                _complete("Rastreador producido por %d créditos. La instalación está ocupada y la unidad actuará en su próximo turno." % Economy.cost("scout"))
+            if board.buy_selected("line"):
+                _complete("Guardia producida por %d créditos. La instalación está ocupada y la unidad actuará en su próximo turno." % Economy.cost("line"))
         SUPPLY:
             var old: Dictionary = board.state["units"][0].duplicate(true)
             if board.resupply_selected():
@@ -459,14 +459,14 @@ func _refresh() -> void:
                 instruction.text = "Selecciona A (col. 3, fila 5) y muévela a la ciudad neutral (col. 4, fila 5). Confirma la orden."
         PRODUCTION:
             heading.text = "REFUERZA EL EJÉRCITO"
-            instruction.text = "Toca el taller aliado (col. 1, fila 4) y produce un Rastreador por %d créditos. Disponibles: %d. Necesitas fondos y una casilla libre." % [Economy.cost("scout"),int(board.state["economy"]["credits"][0])]
-            special.text = "PRODUCIR RASTREADOR"
-            special.disabled = not board.can_purchase_selected("scout")
+            instruction.text = "Toca el cuartel aliado (col. 1, fila 4) y produce una Guardia por %d créditos. Disponibles: %d. Necesitas fondos y una casilla libre." % [Economy.cost("line"),int(board.state["economy"]["credits"][0])]
+            special.text = "PRODUCIR GUARDIA"
+            special.disabled = not board.can_purchase_selected("line")
             if not special.disabled:
-                heading.text = "TALLER SELECCIONADO"
-                instruction.text = "Pulsa PRODUCIR RASTREADOR. Coste: %d créditos; saldo: %d. El recluta no actúa hasta el siguiente turno." % [Economy.cost("scout"),int(board.state["economy"]["credits"][0])]
+                heading.text = "CUARTEL SELECCIONADO"
+                instruction.text = "Pulsa PRODUCIR GUARDIA. Coste: %d créditos; saldo: %d. El recluta no actúa hasta el siguiente turno." % [Economy.cost("line"),int(board.state["economy"]["credits"][0])]
             elif board.selected_factory_pos == Vector2i(-1,-1) and bool(Field.unit(board.state,"A").get("moved",false)):
-                instruction.text += " Si ocupaste el taller con A, reinicia para liberarlo."
+                instruction.text += " Si ocupaste el cuartel con A, reinicia para liberarlo."
         SUPPLY:
             heading.text = "REPÓN LOS RECURSOS"
             instruction.text = "Selecciona el tanque A (col. 1, fila 2) en la instalación aliada. Reabastece antes de salir: moverte consume combustible y disparar consume munición."

@@ -44,7 +44,7 @@ func _run() -> void:
     view.balance_picker.select(1)
     view._new_game()
     assert(board.state == previous)
-    assert(dialog.dialog_text.contains("ciudades/talleres"))
+    assert(dialog.dialog_text.contains("ciudades e instalaciones"))
     view._confirm_new_game()
     assert(board.state.has("economy"))
     assert(board.specialized_roster)
@@ -66,7 +66,7 @@ func _run() -> void:
     assert(board.selected_id == "")
     view._process(0.0)
     assert(not buy.disabled)
-    assert(factory.text.contains("Taller"))
+    assert(factory.text.contains("Cuartel"))
     assert(board.state["economy"]["credits"][0] == 300)
     assert(board.state["units"].size() == 10)
 

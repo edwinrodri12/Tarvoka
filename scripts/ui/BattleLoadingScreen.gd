@@ -16,7 +16,6 @@ const TIP_MS := 3800
 var card: Control
 var stage: Label
 var _tip_since := 0
-var _tip := 0
 var bar: ProgressBar
 var _total := 0
 var _shown := 0
@@ -73,12 +72,11 @@ func _narrate() -> void:
 	stage.text = "%s  ·  %d %%" % ["Iluminando el campo de batalla" if revealing() else "Preparando la batalla", roundi(bar.value * 100.0)]
 	if Time.get_ticks_msec() - _tip_since >= TIP_MS:
 		_tip_since = Time.get_ticks_msec()
-		_tip += 1
-		card.turn_tip(_tip)
+		# From the one on screen, so that the next is always another.
+		card.turn_tip(card._shown_tip+1)
 
 func present(state: Dictionary, viewer: int, against_ai: bool) -> void:
 	card.present(state, viewer, against_ai)
-	_tip = card._shown_tip
 	_tip_since = Time.get_ticks_msec()
 
 func revealing() -> bool:

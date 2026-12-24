@@ -15,11 +15,7 @@ const ReviewVisibility = preload("res://scripts/ui/BattleReviewVisibility.gd")
 
 # A read-only view model for both the full sidebar and the Android battle HUD.
 # It must never change the game state or reveal hidden enemies/sites.
-const SITE_NAMES := {
-    "city":"Ciudad", "factory":"Taller", "armor_plant":"Fabrica de blindados",
-    "artillery_depot":"Centro de artilleria", "drone_center":"Centro de drones",
-    "airbase":"Aerodromo", "shipyard":"Astillero"
-}
+const SITE_NAMES := preload("res://scripts/ui/SiteNames.gd").NAMES
 
 static func _card(kind: String, title: String, body: String) -> Dictionary:
     return {"kind":kind, "title":title, "body":body}

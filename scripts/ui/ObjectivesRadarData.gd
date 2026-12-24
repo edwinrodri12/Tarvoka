@@ -167,11 +167,7 @@ static func _owner_label(owner: int, viewer: int) -> String:
     return "Control sin confirmar"
 
 static func _site_name(kind: String) -> String:
-    return str({
-        "factory":"Taller","armor_plant":"Fábrica blindada",
-        "artillery_depot":"Centro de artillería","drone_center":"Centro de drones",
-        "airbase":"Aeródromo","shipyard":"Astillero"
-    }.get(kind,"Instalación"))
+    return preload("res://scripts/ui/SiteNames.gd").of(kind)
 
 static func _factory_status(value: String) -> String:
     return str({

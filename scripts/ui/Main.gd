@@ -577,7 +577,7 @@ func _ready() -> void:
     sidebar_alerts_button.name = "PrioridadesTacticasLateral"
     sidebar_alerts_button.text = "ALERTAS TÁCTICAS"
     sidebar_alerts_button.custom_minimum_size.y = 48
-    sidebar_alerts_button.tooltip_text = "Prioridades propias, fábricas disponibles y objetivos observados"
+    sidebar_alerts_button.tooltip_text = "Prioridades propias, instalaciones disponibles y objetivos observados"
     sidebar_alerts_button.pressed.connect(_open_tactical_alerts)
     panel.add_child(sidebar_alerts_button)
     sidebar_navigation_row = HBoxContainer.new()
@@ -782,7 +782,7 @@ func _ready() -> void:
     panel.add_child(unit_label)
 
     var legend := Label.new()
-    legend.text = "AZUL: movimiento y costo\nROJO: objetivo y daño previsto\nBOSQUE 2 | MONTAÑA 3 | CARRETERA: vehículos 0.5 / infantería 1\nEDIFICIOS: color=propietario | $ ciudad | ! captura en curso · 20 puntos\nFÁBRICAS: + lista | - usada | $ sin fondos | x bloqueada"
+    legend.text = "AZUL: movimiento y costo\nROJO: objetivo y daño previsto\nBOSQUE 2 | MONTAÑA 3 | CARRETERA: vehículos 0.5 / infantería 1\nEDIFICIOS: color=propietario | $ ciudad | ! captura en curso · 20 puntos\nINSTALACIONES: + lista | - usada | $ sin fondos | x bloqueada"
     legend.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     legend.add_theme_font_size_override("font_size", 16)
     panel.add_child(legend)
@@ -1074,7 +1074,7 @@ func _ready() -> void:
     economy_picker.custom_minimum_size.y = 54
     economy_picker.add_theme_font_size_override("font_size", 16)
     economy_picker.add_item("Sin economia (clasico)",0)
-    economy_picker.add_item("Ciudades conquistables y talleres",1)
+    economy_picker.add_item("Ciudades e instalaciones conquistables",1)
     economy_picker.select(1 if board.state.has("economy") else 0)
     panel.add_child(economy_picker)
     var urban_help := Label.new()
@@ -2478,8 +2478,7 @@ func _refresh_legacy_economy() -> void:
         ])
         _refresh_production_catalog()
         var site: Dictionary = Economy.site_at(economy,board.selected_factory_pos)
-        var site_labels := {"factory":"Taller","armor_plant":"Fabrica de blindados","artillery_depot":"Centro de artilleria","drone_center":"Centro de drones","airbase":"Aerodromo","shipyard":"Astillero"}
-        var site_label: String = str(site_labels.get(str(site.get("kind","")),"Base"))
+        var site_label: String = preload("res://scripts/ui/SiteNames.gd").of(str(site.get("kind","")),"Base")
         _update_text(factory_status, "%s (%d,%d) seleccionado" % [site_label,board.selected_factory_pos.x+1,board.selected_factory_pos.y+1] if not site.is_empty() else "Toca una base propia (F/B/A/D/H/P) y elige unidad.")
 
 func _refresh_legacy_purchase(summary_key: int) -> void:
@@ -2740,7 +2739,7 @@ func _new_game() -> void:
     if conquest:
         mode_name = "Simétrico"
         roster_name = "Conquista: infantería y ciudades"
-    var urban_name := "ciudades/talleres" if economy_picker.get_selected_id() == 1 else "sin economía"
+    var urban_name := "ciudades e instalaciones" if economy_picker.get_selected_id() == 1 else "sin economía"
     var starter_name := "Azul" if first_picker.get_selected_id() == 0 else "Rojo"
     var dimensions: Vector2i = _selected_map_size()
     var map_name: String = "%s (%d × %d)" % [Scenarios.label(scenario_picker.get_selected_id()),dimensions.x,dimensions.y]

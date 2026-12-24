@@ -62,7 +62,7 @@ func _run() -> void:
     assert(city["kind"] == "building" and str(city["title"]).contains("Ciudad"))
     assert(str(city["body"]).contains("Ingreso: +100"))
     var factory: Dictionary = Inspector.inspect(neutral,"","",Vector2i(0,3),Vector2i(0,3))
-    assert(factory["kind"] == "building" and str(factory["title"]).contains("Taller"))
+    assert(factory["kind"] == "building" and str(factory["title"]).contains("Cuartel"))
     assert(neutral == before_card)
 
     # A hidden hostile unit or installation must not disclose state in fog.
@@ -102,7 +102,7 @@ func _run() -> void:
     board.new_game(0,false,false,false,false,true)
     board.selected_factory_pos = Vector2i(0,3)
     view._process(0.0)
-    assert(view.compact_info_title.text.contains("Taller"))
+    assert(view.compact_info_title.text.contains("Cuartel"))
     assert(view.compact_info_body.text.contains("producir"))
     var saved: Dictionary = board.state.duplicate(true)
     assert(board.state == saved)

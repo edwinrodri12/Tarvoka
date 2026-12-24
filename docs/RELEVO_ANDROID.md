@@ -431,7 +431,7 @@ Pendiente: validación en el S23 Ultra. El tablero de práctica de la Academia s
 
 ## Continuación: infantería, campamentos, editor y duelo por Wi-Fi (24 de diciembre)
 
-- **Infantería reducida.** Se compran Fusilero, Baluarte y especialistas, solo en el cuartel. El camión de suministros sale del taller de blindados. Rastreador, Asaltante y Rompedor se conservan para partidas antiguas e historia. Ver [DECISIONS.md](../DECISIONS.md) y [EVOLUCION_43.md](EVOLUCION_43.md).
+- **Infantería reducida.** Se compran Guardia, Baluarte y especialistas, solo en el cuartel. El camión de suministros sale del taller de blindados. Rastreador, Asaltante y Rompedor se conservan para partidas antiguas e historia. Ver [DECISIONS.md](../DECISIONS.md) y [EVOLUCION_43.md](EVOLUCION_43.md).
 - **Campamentos** abiertos en partidas normales, salvo todos contra todos.
 - **Editor de mapas en 3D** y evolución con poderes activos por defecto. Ver [EDITOR_MAPAS_3D.md](EDITOR_MAPAS_3D.md).
 - **Online.** Duelo entre dos teléfonos por Wi-Fi, sin servidor. Ver [ONLINE_WIFI_43.md](ONLINE_WIFI_43.md). Falta probarlo con dos teléfonos.
@@ -452,6 +452,9 @@ Dificultad medida con partidas aleatorias guiadas (victorias sin refuerzos → c
 - **APK de 4eeebe4c3.** No llegó a generarse: la auditoría encontró scripts de taller de la base aérea y la naval, que dependían de otro ya excluido. El juego no los usa, porque carga los modelos ya horneados de `assets/buildings/finished`. Los 23 quedan fuera del APK y la auditoría los rechaza.
 - **Costas.** Las puntas de tierra rodeadas de agua terminan en curva; antes un islote parecía una caja en el mar. Vale para todos los biomas y modos. Las carreteras conservan sus extremos rectos por los puentes (`test_coast_corners`).
 - **Batalla en negro con OpenGL ES 3.0 (`pending-orders`).** Hipótesis en prueba: Godot reserva 32 luces puntuales y 32 focos en cada shader, unos 256 vectores de los 261 que admite SwiftShader. El juego usa como mucho una luz pequeña por campamento, así que `max_renderable_lights` baja a 16. En PC pasan 52 pruebas de campamentos y terreno. No está confirmado hasta que `pending-orders` pase `battle-initial`. No se debe cambiar ese trabajo a `lavapipe`: ocultaría el defecto.
+  - Resultado en `e1085f449`: con 16 luces sigue fallando `battle-initial`. La causa no está confirmada. Al fallar, el trabajo imprime ahora los errores de shader del logcat y las últimas capturas rechazadas (`LOGCAT` y `TRACE`).
+- **Nombres de los edificios.** Salen de `scripts/ui/SiteNames.gd`: Cuartel, Taller de Blindados, Depósito de artillería, Base aérea… La lección de producción de la Academia compra una Guardia, no un Rastreador.
+- **Pantalla de carga.** El consejo avanza desde el que se ve; antes podía repetirse.
 - **Banco P0-10.** La copia congelada de la IA compra ahora con la misma lista que el juego (`tools/qa/p010_shared_purchases.py`). El resto de la copia no cambia y los seis estados finales siguen teniendo que ser idénticos.
 - **APK entregado a Edwin:** `7d9f264`. Falta su prueba en el S23.
 - **Comprobaciones con cifras antiguas.** Varios flujos esperaban 32 unidades y 8 menús. Hay 36 unidades registradas (33 a la venta) y 9 menús con la pantalla de Wi-Fi. Las cifras nuevas son las que imprimió cada trabajo. La imagen sintética del ciclo de vida de Android dibuja ahora el botón de fin de turno donde lo busca la comprobación.

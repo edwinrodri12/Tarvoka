@@ -417,7 +417,7 @@ func _ready() -> void:
         buildings.add_child(toggle)
         building_toggles[kind] = toggle
     var buildings_help := Label.new()
-    buildings_help.text = "Desmarca los que no quieras. Ciudades y fábricas están siempre; las bases navales solo salen donde hay agua para navegar."
+    buildings_help.text = "Desmarca los que no quieras. Ciudades y cuarteles están siempre; las bases navales solo salen donde hay agua para navegar."
     buildings_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     buildings_help.add_theme_font_size_override("font_size",12)
     buildings_help.add_theme_color_override("font_color",Chrome.MUTED)
@@ -673,7 +673,7 @@ func _changed(_manual: bool = false) -> void:
     var buildings: Array = _preview_buildings(chosen_size) if conquest else []
     start_button.disabled = conquest and not Conquest.available(scenario_picker.selected,chosen_size)
     if conquest:
-        preset_summary += "\n%d infantes y %d créditos por bando. %d ciudades a +%d por turno; conquista fábricas y bases para producir más." % [
+        preset_summary += "\n%d infantes y %d créditos por bando. %d ciudades a +%d por turno; conquista cuarteles y bases para producir más." % [
             Conquest.infantry_count(scenario_picker.selected,chosen_size),Conquest.credits(scenario_picker.selected,chosen_size),
             _cities if random_world else Conquest.city_count(scenario_picker.selected,chosen_size),Economy.DISTRICT_CITY_INCOME]
     if not _format.is_empty():
