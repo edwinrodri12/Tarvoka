@@ -1233,13 +1233,27 @@ static func height_at(cells: Dictionary, cell: Vector2i,
     return SurfaceSampler.height(_cell_height(record),_corners(cells,cell),
         x,z,CELL*0.5)
 
+# Snow and pale sand under the midday sun went past full white: 70 % of a
+# winter map, 47 % of a desert and 28 % of an archipelago showed no texture
+# at all. The lightest grounds keep their hue and give up only the excess
+# brightness; every colour below the knee is untouched.
+const SUNLIT_KNEE := 0.62
+const SUNLIT_SLOPE := 0.12
+
+static func _sunlit(tint: Color) -> Color:
+    var light: float = tint.get_luminance()
+    if light <= SUNLIT_KNEE:
+        return tint
+    var scale: float = (SUNLIT_KNEE+(light-SUNLIT_KNEE)*SUNLIT_SLOPE)/light
+    return Color(tint.r*scale,tint.g*scale,tint.b*scale,tint.a)
+
 static func _biome_color(kind: String,cell: Vector2i,
         biome: String) -> Color:
     if kind == "unknown":
         return COLORS["unknown"]
     if biome == Biomes.TEMPERATE:
         return COLORS.get(kind,COLORS["plain"])
-    return Biomes.tile_color(kind,cell.x,cell.y,biome)
+    return _sunlit(Biomes.tile_color(kind,cell.x,cell.y,biome))
 
 static func _tint(record: Dictionary,biome: String = Biomes.TEMPERATE) -> Color:
     var tint: Color = _biome_color(str(record.get("kind","unknown")),
@@ -1349,9 +1363,9 @@ static func _shore_color(biome: String) -> Color:
     if biome==Biomes.TROPICAL:
         return Color("#91a67b")
     if biome==Biomes.ARCHIPELAGO:
-        return Color("#e9d9aa")
+        return _sunlit(Color("#e9d9aa"))
     if biome == Biomes.WINTER:
-        return Biomes.FROZEN_SHORE
+        return _sunlit(Biomes.FROZEN_SHORE)
     if biome == Biomes.CANYON:
         return Color("#c5a980")
     if biome == Biomes.COASTAL:
@@ -2360,7 +2374,7 @@ static func _make_camps(parent: Node3D,state: Dictionary,cells: Dictionary,viewe
         var faction: int=FactionIdentity.index_for(FactionIdentity.key_for(state,FactionIdentity.banner_seat(state,owner)))
         var ratio: float=clampf(float(camp["hp"])/float(camp["max_hp"]),0.0,1.0)
         var stage: int=0 if ratio>=0.75 else 1 if ratio>=0.4 else 2
-        var model: Node3D=CampArt.build(kind,faction,13 if high_quality else 8,stage)
+        var model: Node3D=CampArt.battle_model(kind,faction,13 if high_quality else 8,stage)
         if model==null:
             continue
         if not CampArt.pose_deploy(model,1.0):
@@ -3211,7 +3225,7 @@ static func _make_new_biome_details(parent: Node3D,cells: Dictionary,biome: Stri
             var dune: Array[Vector3] = _desert_dune_points(cells,cell)
             if dune.is_empty():
                 continue
-            var sand: Color = Biomes.tile_color("plain",cell.x,cell.y,biome)
+            var sand: Color = _sunlit(Biomes.tile_color("plain",cell.x,cell.y,biome))
             _tri_tinted(tool,dune[0],dune[4],dune[1],sand,sand.lightened(0.10),sand)
             _tri_tinted(tool,dune[1],dune[4],dune[2],sand,sand.lightened(0.07),sand.darkened(0.04))
             _tri_tinted(tool,dune[2],dune[4],dune[3],sand,sand.darkened(0.09),sand)

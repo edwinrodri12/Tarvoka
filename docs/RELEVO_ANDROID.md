@@ -443,9 +443,13 @@ Pendiente: validación en el S23 Ultra. El tablero de práctica de la Academia s
 
 Dificultad medida con partidas aleatorias guiadas (victorias sin refuerzos → con refuerzos): C08 27 % → 35 %, C09 18 % → 19 %, C10 0 % → 1 %. Son comparaciones entre ediciones, no una estimación de lo que ganará una persona.
 
+- **Campamentos en batalla.** En alta calidad (la del teléfono) no se veían el montaje ni los impactos; ya se ven. Cada campamento pasa de 183–424 dibujos a 65–103 con la misma imagen (`test_camp_battle_model`). La IA los construye: de 1 a 6 por partida en cuatro partidas IA contra IA.
+- **Suelos muy claros.** El sol quemaba la nieve y la arena. Parte de la imagen en blanco puro, antes → ahora: invierno 70 % → 1,2 %, desierto 47 % → 1,1 %, archipiélago 28 % → 2,3 %. Los otros biomas no cambian a la vista (`test_ground_sunlight`).
+- **Edificios en batalla.** Vistos en una partida de archipiélago con su acabado final: taller, cuartel, base aérea, base naval, centro de drones y ciudades. En la historia sigue sin comprobarse.
+- **Plantilla de infantería.** `test_infantry_camp_roster` prohibía los especialistas hasta que Edwin los aprobara. Ahora exige la regla aprobada: se entrenan en el cuartel y en ningún otro sitio.
+
 **Punto exacto de continuación:**
 1. Historia: C01 y C03 siguen siendo solo de infantería. Valorar los retratos de los comandantes a mayor resolución (los del proyecto miden 160×113).
 2. Duelo por Wi-Fi: recuperar la partida si se cierra el teléfono que la creó.
-3. Edificios: comprobar base naval y campamentos con su último arte en batalla e historia.
-4. Medir si la IA construye campamentos.
-5. Lista de rendimiento y memoria de las secciones anteriores.
+3. Edificios: comprobar su acabado final en las misiones de la historia.
+4. Lista de rendimiento y memoria de las secciones anteriores.
