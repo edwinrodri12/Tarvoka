@@ -438,7 +438,7 @@ func _refresh() -> void:
             "visibles" if BattleViewMode.ranges() else "ocultos"]
         if story:
             detail_copy.text = "La pantalla completa extiende el mapa de borde a borde. La vista inclinada lo muestra entero desde una esquina.\n\nLos cambios de apariencia no cambian los resultados de la misión."
-        secondary_badges.text = "Ajustes reales · guardado independiente de las partidas"
+        secondary_badges.text = "Estos ajustes valen para todas tus partidas"
     elif category_index == 1:
         detail_heading.text = "RENDIMIENTO ANDROID"
         detail_copy.text = ("CALIDAD ALTA (predeterminada en Android): mayor resolución y modelos tácticos completos.\n\n"

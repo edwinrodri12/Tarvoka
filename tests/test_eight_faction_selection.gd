@@ -47,7 +47,7 @@ func _run() -> void:
     assert(chooser.preview_title.text == "Orden Ónix")
     assert(chooser.preview_motif.text.contains("Insignia"))
     assert(chooser.portrait.texture != null and chooser.commander_portrait.texture != null)
-    assert(chooser.preview_commander.text.contains("Retrato oficial"))
+    assert(chooser.commander_portrait.visible and chooser.preview_commander.text.begins_with("PODER"))
     assert(not chooser.commander_notice.visible)
     assert(board.state == starting) # Merely choosing is never a battle order.
     chooser.back_requested.emit()

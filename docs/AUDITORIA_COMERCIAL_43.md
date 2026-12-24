@@ -1,0 +1,116 @@
+# Auditoría comercial de TARVOKA — 24 de diciembre de 2026
+
+Qué falta para poder vender el juego. Parte de la rama `claude/f1-f2-fog-mobility`.
+
+- **Estado** es una estimación propia: compara lo hecho con lo que pide una versión de venta. No es una medición.
+- **Comprobado** quiere decir en ordenador (Godot 4.3, OpenGL) o en la integración continua. Nada de los últimos lotes se ha probado en un teléfono.
+
+## Resumen por área
+
+| Área | Estado | Qué falta |
+| --- | --- | --- |
+| Reglas de combate | 95 % | Rondas de prueba con personas |
+| IA y dificultad | 85 % | Aprovechar el segundo movimiento de Dominio Turquesa; mapas de 40 × 30 y mayores |
+| Economía, evolución y poderes | 90 % | Confirmar el equilibrio jugando |
+| Historia (50 capítulos) | 85 % | Escenas animadas, retratos con más resolución, partida completa de una persona |
+| Escaramuza y mapas | 95 % | Prueba en teléfono de los tamaños grandes |
+| Editor de mapas 3D | 90 % | Prueba táctil en teléfono; compartir mapas fuera de la red local |
+| Multijugador por Wi-Fi | 80 % | Prueba con dos o más teléfonos |
+| Juego por internet | 10 % | Servidor, cuentas, coste y privacidad; necesita decisión |
+| Unidades, edificios y biomas | 90 % | Revisión visual final en el S23 |
+| Interfaz y accesibilidad | 88 % | Lector de pantalla; tira de avisos a pantalla completa |
+| Idiomas | 5 % | Solo hay español; los textos no están preparados para traducirse |
+| Música y efectos | 85 % | Aprobación de 41 de las 43 pistas |
+| Rendimiento y memoria | 75 % | Medir en el S23; primera carga de 48 × 36; tamaño del APK |
+| Guardado | 95 % | Copia al cambiar de teléfono |
+| Originalidad y derechos | 70 % | Ver «Derechos» |
+| Google Play | 25 % | Ver «Google Play» |
+
+El juego se puede jugar de principio a fin. Lo que lo separa de la venta son sobre todo cuatro cosas: probarlo en teléfonos, cumplir los requisitos de Google Play, cerrar los derechos y decidir idiomas e internet.
+
+## Críticas a la saga Advance Wars
+
+Lista AW-01 a AW-30 de `GAME_DESIGN.md`. ✔ resuelta y con prueba automática; ◐ parcial; ✖ pendiente.
+
+| Crítica | | Situación |
+| --- | --- | --- |
+| 01 IA que solo persigue | ◐ | Captura, defiende, se retira, reabastece y transporta. Floja en mapas muy grandes |
+| 02 IA tramposa con niebla | ✔ | Decide con lo que ve su bando |
+| 03 Dificultad por ventajas | ✔ | Recluta, normal y veterano deciden distinto, sin dinero ni vida extra |
+| 04 Perder una misión larga | ✔ | Autoguardado, puntos de control y deshacer el último movimiento |
+| 05 Una sola solución | ◐ | Varias rutas en la mayoría de capítulos; falta verlo con personas |
+| 06 Combates eternos | ✔ | Duración opcional de 15, 25 o 40 rondas, decidida por puntos |
+| 07 Unidades inútiles | ✔ | Tres infanterías retiradas; tabla de fuerte y débil al comprar |
+| 08 Una estrategia domina | ◐ | La IA ya guarda para tanques. Falta medir con personas |
+| 09 Comandantes rotos | ◐ | Siete de ocho entre 45 % y 71 % de puntos. Turquesa, 9 % en manos de la IA |
+| 10 Ventaja del que empieza | ✔ | En duelo: 3 órdenes al empezar y 300 créditos a quien responde; 50 % en 90 duelos |
+| 11 Bola de nieve | ◐ | Los poderes y la captura por turnos la frenan; sin medir aparte |
+| 12 Puntuación explotable | ✔ | Las misiones no se puntúan: se ganan o no |
+| 13 Tutorial restrictivo | ✔ | Academia de ocho lecciones en 3D, optativa |
+| 14 Misiones repetitivas | ✔ | Rescate, escolta, defensa, sabotaje, evacuación… en 50 mapas propios |
+| 15 Refuerzos sorpresa | ✔ | Ninguna misión hace aparecer enemigos a mitad de la batalla |
+| 16 Una misión bloquea todo | ✔ | Tras dos derrotas se puede seguir y volver después |
+| 17 Órdenes por error | ✔ | Vista previa, segundo toque, cancelar y deshacer |
+| 18 Datos escondidos | ✔ | Alcances, daño previsto, respuesta y ficha de cada unidad |
+| 19 Turnos lentos | ◐ | Turno rápido o detallado. Falta medir mapas grandes en el teléfono |
+| 20 Poco legible | ✔ | Siluetas distintas, vida con número, niebla en lugar de negro |
+| 21 Música repetitiva | ◐ | 43 pistas y cuatro controles; falta aprobarlas |
+| 22 Accesibilidad | ◐ | Tamaño de texto y forma distinta para el rival; sin lector de pantalla |
+| 23 Multijugador | ◐ | Wi-Fi hasta 8 puestos; sin internet |
+| 24 Editor limitado | ✔ | Editor 3D, simetría, reglas y código para compartir |
+| 25 Modos eliminados | ✔ | Se abren las partidas antiguas |
+| 26 Demasiado a la vez | ✔ | Las unidades entran poco a poco en la historia |
+| 27 Historia superficial | ◐ | 50 capítulos con decisiones; presentación aún sencilla |
+| 28 Exigir conexión | ✔ | Todo funciona sin internet |
+| 29 Valor dudoso | ✔ | Sin compras dentro del juego |
+| 30 Copia | ◐ | Ver «Derechos» |
+
+## Derechos
+
+Comprobado en el repositorio:
+
+- Ningún texto del jugador usa marcas ni nombres reales de armas. Advance Wars solo aparece en documentos internos.
+- Los modelos, los efectos y la música salen de código y partituras del proyecto. No se han encontrado recursos ni fuentes ajenos sin declarar.
+- Los créditos incluyen las licencias del motor.
+
+Falta, y no lo puedo resolver yo:
+
+- Confirmar el origen y los derechos de los ocho retratos y de los emblemas (`assets/factions/ART_SOURCES.md`).
+- Una búsqueda de marca de «TARVOKA». Una búsqueda en la web solo encontró este repositorio, pero eso no equivale a un registro de marcas.
+- El nombre del autor o estudio para los créditos.
+- El repositorio es público y no tiene licencia: cualquiera puede ver el código y los recursos.
+
+Esta revisión no es asesoría legal. Antes de vender conviene que la vea un profesional.
+
+## Google Play
+
+| Requisito | Situación |
+| --- | --- |
+| Android 16 (API 36) para juegos nuevos | El APK actual no lo cumple. Hay un laboratorio con Godot 4.3 en `qa/audit-converged-3d-api36-build-20261215` |
+| Páginas de memoria de 16 KB | El APK actual no lo cumple. Hay bibliotecas de laboratorio recompiladas (`tools/prepare_godot43_16k.py`) |
+| Formato AAB firmado con clave propia | Laboratorio hecho; falta la clave definitiva, que debe crear y guardar Edwin |
+| Versión | Sigue en 0.1.0, código 1 |
+| Política de privacidad, seguridad de los datos y edad | Sin hacer. El juego no recoge datos, pero pide el permiso de internet para el Wi-Fi |
+| Prueba cerrada | Las cuentas personales nuevas necesitan 12 probadores durante 14 días |
+| Ficha | Faltan capturas, imagen de cabecera y textos |
+
+Los laboratorios indican que podría no hacer falta cambiar de motor. Hay que unirlos con la versión actual y volver a probarla.
+
+## Decisiones que necesita Edwin
+
+1. Requisitos de Google Play: terminar los laboratorios de Godot 4.3 o probar un Godot más nuevo en una copia aparte. Recomiendo lo primero: no cambia el motor.
+2. Traducir al inglés antes o después de salir.
+3. Juego por internet: salir solo con Wi-Fi o contratar servidor. Recomiendo salir con Wi-Fi.
+4. Derechos de los retratos, emblemas y nombre.
+5. Aprobar las 41 pistas restantes.
+6. Teléfonos antiguos con OpenGL ES 3.0: hoy la batalla sale en negro en el emulador. Se puede exigir ES 3.1.
+7. Unir el PR 1867.
+
+## Orden de trabajo recomendado
+
+1. Prueba en el S23: pausas al mover, batería, memoria, tamaños grandes y Wi-Fi entre dos teléfonos.
+2. Corregir lo que aparezca y repetir la medición.
+3. Android 16 y 16 KB sobre la versión actual.
+4. Textos preparados para traducir, si se decide.
+5. Escenas de la historia.
+6. Ficha, política de privacidad y prueba cerrada.

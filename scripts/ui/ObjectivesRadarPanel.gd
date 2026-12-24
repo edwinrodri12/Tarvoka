@@ -14,6 +14,7 @@ const TacticalAlerts = preload("res://scripts/ui/TacticalAlertsData.gd")
 const GameUiTheme = preload("res://scripts/ui/GameUiTheme.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
+const ViewMode = preload("res://scripts/ui/BattleViewMode.gd")
 
 var tabs: TabContainer
 var overview_body: VBoxContainer
@@ -135,7 +136,8 @@ func _layout_drawer() -> void:
 func reflow_for_size(extent: Vector2) -> void:
     var portrait: bool = extent.y > extent.x*1.08
     radar_compact = not portrait and extent.y <= 560.0
-    set_anchor(SIDE_LEFT,0.01 if portrait else (0.32 if radar_compact else 0.38))
+    # The 3D ground rests while this is open: nothing to leave in sight.
+    set_anchor(SIDE_LEFT,0.01 if portrait or ViewMode.always_3d() else (0.32 if radar_compact else 0.38))
     set_anchor(SIDE_RIGHT,0.99)
     set_anchor(SIDE_TOP,0.25 if portrait else (0.02 if radar_compact else 0.055))
     set_anchor(SIDE_BOTTOM,0.98 if portrait else (0.98 if radar_compact else 0.955))

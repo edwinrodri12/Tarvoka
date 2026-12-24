@@ -87,6 +87,9 @@ func _ready() -> void:
     top.add_child(identity)
     _make_text(identity,"TARVOKA  /  INSTALACIÓN",10,Chrome.MUTED)
     title_label = _make_text(identity,"EDIFICIO",18,Chrome.TEXT)
+    # A wrapping label that also clips has no height of its own: the name of
+    # the building was never seen.
+    title_label.autowrap_mode = TextServer.AUTOWRAP_OFF
     title_label.clip_text = true
     title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
     close_button = Button.new()
@@ -191,14 +194,15 @@ func bind_site(data: Dictionary, can_open_catalog: bool) -> void:
         _bound_accent = accent
         add_theme_stylebox_override("panel",
             Chrome.box_style(Color("#091B2AF4"),accent,12,10))
-        status_label.add_theme_color_override("font_color",accent)
-        owner_label.add_theme_color_override("font_color",accent)
+        status_label.add_theme_color_override("font_color",accent.lightened(0.35))
+        owner_label.add_theme_color_override("font_color",accent.lightened(0.35))
     var raw_emblem: Variant=data.get("owner_emblem")
     var emblem_id: int=raw_emblem if known and owner in [0,1] and raw_emblem is int and raw_emblem>=0 and raw_emblem<8 else -1
     if emblem_id != _bound_emblem or (emblem_id>=0 and emblem.texture==null):
         _bound_emblem = emblem_id
         emblem.texture = Factions.emblem_texture(emblem_id) if emblem_id>=0 else null
     emblem.visible = emblem.texture != null
+    emblem.get_parent().visible = emblem.visible
     title_label.text = str(data.get("title","Instalación")).to_upper()
     title_label.tooltip_text = title_label.text
     var raw_name: Variant=data.get("owner_name")

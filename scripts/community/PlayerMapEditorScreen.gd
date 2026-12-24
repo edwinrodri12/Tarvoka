@@ -26,8 +26,8 @@ const GROUND := {"plain":"Pradera","forest":"Bosque","road":"Carretera","mountai
 const GROUND_TINT := {"plain":Color("#7f9f5c"),"forest":Color("#33633f"),"road":Color("#5d6166"),"mountain":Color("#8a8278"),"water":Color("#2f7ba6")}
 const SHAPES := ["Pincel","Línea","Rectángulo","Rellenar zona"]
 const WIDTHS := [1,3,5]
-const SITES := {"headquarters":"Cuartel general","city":"Ciudad","factory":"Cuartel de infantería","armor_plant":"Taller de blindados",
-	"artillery_depot":"Centro de artillería","drone_center":"Centro de drones","airbase":"Base aérea","shipyard":"Base naval"}
+const SITES := {"headquarters":"Cuartel general","city":"Ciudad","factory":"Cuartel","armor_plant":"Taller de Blindados",
+	"artillery_depot":"Depósito de artillería","drone_center":"Centro de drones","airbase":"Base aérea","shipyard":"Astillero"}
 const SIGNAL := "signal"
 const GROUPS := ["Tierra","Aire","Mar"]
 const DOMAINS := ["ground","air","naval"]

@@ -47,7 +47,7 @@ func _run() -> void:
         assert(screen.portrait.visible and screen.portrait.texture != null)
         assert(screen.commander_portrait.visible and screen.commander_portrait.texture != null)
         assert(not screen.commander_notice.visible)
-        assert(screen.preview_commander.text.contains("Retrato oficial"))
+        assert(screen.commander_portrait.visible and screen.preview_commander.text.begins_with("PODER"))
         assert(screen.preview_title.text == Style.FACTIONS[i]["name"])
 
     # Reading visual assets or switching cards never adds a combat modifier

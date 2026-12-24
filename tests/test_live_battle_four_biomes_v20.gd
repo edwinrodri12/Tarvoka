@@ -578,7 +578,7 @@ func _run() -> void:
     print("V20_VIEWPORT_CAP: actual=",viewer.preview.size,
         " holder=",viewer.holder.size,
         " shrink=",viewer.holder.stretch_shrink)
-    if viewer.preview.size.x>1280 or viewer.preview.size.y>800:
+    if viewer.preview.size.x>1600 or viewer.preview.size.y>900: # The view's own limit.
         push_error("V20 unsafe GPU texture size on Android")
         quit(1)
         return

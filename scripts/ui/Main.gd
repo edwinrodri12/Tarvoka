@@ -171,6 +171,7 @@ var iso_view_button: Button
 var battle_3d_button: Button
 var battle_3d_view: Control
 var _resume_default_3d_after_overlay := false
+var _show_in_3d := Vector2i(-1,-1) # Asked for from a list: the 3D view opens on it.
 var _battle_loading: BattleLoading
 # Testable platform policy; desktop legacy QA keeps its manual entry.
 var _default_live_3d := BattleViewMode.always_3d()
@@ -2789,7 +2790,9 @@ func _warn_about_replacing() -> void:
     var pending: bool = not kept.is_empty() and int(kept.get("winner",-1)) == -1
     if pending:
         new_game_dialog.dialog_text += "\nLa batalla que tienes a medias se perderá. La que guardaste a mano se conserva."
-    new_game_dialog.ok_button_text = "ABANDONAR Y EMPEZAR" if pending else "EMPEZAR"
+        GameUiTheme.style_confirmation(new_game_dialog,"ABANDONAR Y EMPEZAR","Cancelar","danger")
+    else:
+        GameUiTheme.style_confirmation(new_game_dialog,"EMPEZAR","Cancelar")
 
 func _request_local_map(state: Dictionary) -> void:
     if board._ai_running or board.campaign_locked:
@@ -3715,6 +3718,7 @@ func _focus_located_friendly(unit_id: String) -> bool:
     board.cancel_selection()
     board.selected_id = unit_id
     board.inspected_cell = cell
+    _show_in_3d = cell
     return true
 
 func _locate_objective_site(cell: Vector2i, category: String) -> void:
@@ -3731,6 +3735,7 @@ func _locate_objective_site(cell: Vector2i, category: String) -> void:
         return
     board.cancel_selection()
     board.inspected_cell = cell
+    _show_in_3d = cell
     board.message = "Objetivo localizado. Las órdenes tácticas siguen necesitando confirmación."
     board.queue_redraw()
     _close_objectives_radar()
@@ -4044,6 +4049,9 @@ func _open_battle_3d() -> void:
         # The live view is created lazily; apply settings even on first open.
         _apply_minimap_visibility()
         _hide_2d_cards_under_3d()
+        if _show_in_3d != Vector2i(-1,-1):
+            battle_3d_view.point_out(_show_in_3d)
+    _show_in_3d = Vector2i(-1,-1)
 
 # True while the live 3D battle covers the 2D board and its HUD overlay.
 func _live_3d_covers_board() -> bool:

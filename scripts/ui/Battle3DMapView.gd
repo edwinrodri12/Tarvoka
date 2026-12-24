@@ -3304,6 +3304,38 @@ func inspect_cell(cell: Vector2i, recenter: bool = true) -> bool:
         _refresh_camera()
     return true
 
+# Asked for from a list ("Ubicar"): the same card as a tap on the place, and a
+# ring that closes in on it a few times, drawn over trees and buildings.
+func point_out(cell: Vector2i) -> void:
+    _site_card_tap = true
+    var found: bool = inspect_cell(cell)
+    _site_card_tap = false
+    if not found:
+        return
+    var ring := TorusMesh.new()
+    ring.inner_radius = 0.62
+    ring.outer_radius = 0.80
+    ring.rings = 24
+    ring.ring_segments = 6
+    var material := StandardMaterial3D.new()
+    material.albedo_color = Color("#FFE27A")
+    material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    material.no_depth_test = true
+    material.render_priority = 20
+    ring.material = material
+    var beacon := MeshInstance3D.new()
+    beacon.name = "SenalDeUbicacion"
+    beacon.mesh = ring
+    beacon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    # Outside the scene of the map: an order rebuilds that one.
+    preview.add_child(beacon)
+    beacon.position = Terrain.world_at(cell)+Vector3(0,Terrain.model_surface_y(_cells,cell)+0.4,0)
+    var closing := beacon.create_tween()
+    for turn in range(4):
+        closing.tween_property(beacon,"scale",Vector3.ONE,0.55).from(Vector3.ONE*3.2).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+        closing.tween_interval(0.2)
+    closing.tween_callback(beacon.queue_free)
+
 func _friendly_unit_at(cell: Vector2i) -> String:
     if not _cells.has(cell) or not bool(_cells[cell].get("visible",false)):
         return ""

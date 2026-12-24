@@ -466,9 +466,25 @@ Dificultad medida con partidas aleatorias guiadas (victorias sin refuerzos → c
 - **Equipos por Wi-Fi.** Hasta ocho puestos, con la IA en los libres. Ver [ONLINE_WIFI_43.md](ONLINE_WIFI_43.md). Comprobado con varios tableros en un ordenador, no con teléfonos.
 
 - **Historia con vehículos y poderes.** El C01 tiene un carro de combate (y el rival, un vehículo) y el C03 un helicóptero que pasa sobre los escombros. Desde el C08, el líder usa su poder una vez por misión. Ver [EVOLUCION_43.md](EVOLUCION_43.md). La orden `power` se guarda en `history`: las partidas anteriores se abren igual.
-- **Dato de diseño del C01, sin cambiar:** eliminar al rival sin ocupar las dos balizas cuenta como derrota. En 150 partidas simuladas con juego agresivo pasó en 96 sin refuerzos y en 109 con ellos. Conviene que Edwin decida si vale como victoria.
+- **C01.** Eliminar a todos los rivales también gana la misión (decisión de Edwin, 24-dic).
+
+### Auditoría comercial y lote del 24 de diciembre (tarde)
+
+Qué falta para vender el juego, por áreas: [AUDITORIA_COMERCIAL_43.md](AUDITORIA_COMERCIAL_43.md).
+
+- **Rendirse y deshacer**, transportes de tropas en todas las batallas, inhibidores, submarinos ocultos con niebla, tres niveles de dificultad y tamaño de textos.
+- **Duración de la batalla.** 15, 25 o 40 rondas, o sin límite. Al terminar decide la puntuación (`RoundLimit.gd`).
+- **Equilibrio.** Poderes y compensación del segundo jugador medidos en partidas IA contra IA. Cifras en [EVOLUCION_43.md](EVOLUCION_43.md).
+- **IA.** Ahorra para unidades pesadas y mejora antes su taller. Mejorar antes las ciudades se probó y se quitó: perdía más duelos (16–12 y 19–11 a favor de no hacerlo, 40 duelos con y sin niebla).
+- **Historia.** Tras dos derrotas se puede seguir; el capítulo perdido queda pendiente (`CampaignHelp.gd`). Los códigos internos de unidad ya no salen en los textos.
+- **Academia.** Ocho lecciones sobre el mapa 3D y a tamaño grande. Antes el tablero medía unos 120 píxeles y era plano.
+- **Niebla.** El terreno sin explorar se ve como bruma, no en negro.
+- **Ubicar.** Objetivos y Alertas abren el mapa 3D en el sitio elegido, con una señal. Antes volvían al mapa sin señalar nada.
+- **Ficha de edificio.** El nombre no se veía.
+- **Menú inicial.** Las nueve opciones caben sin desplazar. En la prueba de Android, el toque de «Ajustes» caía en «Academia»; ahora cae en Ajustes. La referencia de `check_android_menu_hud_clear.py` está calculada con los colores del tema: hay que cambiarla por una captura revisada.
 
 **Punto exacto de continuación:**
-1. Historia: valorar los retratos de los comandantes a mayor resolución (los del proyecto miden 160×113) y la regla del C01 anterior.
-2. Wi-Fi: probar el duelo y los equipos con teléfonos reales.
-3. Lista de rendimiento y memoria de las secciones anteriores.
+1. Prueba de Edwin en el S23: pausas, batería, memoria, tamaños grandes y Wi-Fi con dos teléfonos.
+2. Decisiones de la auditoría: requisitos de Google Play, idiomas, derechos y pistas de música.
+3. IA: segundo movimiento de Dominio Turquesa y mapas de 40 × 30 o mayores.
+4. Batalla en negro con OpenGL ES 3.0 y lista de rendimiento de las secciones anteriores.

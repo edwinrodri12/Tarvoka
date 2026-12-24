@@ -71,8 +71,8 @@ var weather_cycle_picker: OptionButton
 var enemy_intel_picker: OptionButton
 # Complete army with its bases, or conquest; both with every class.
 const FULL_ARMY := 2
-const BUILDINGS := {"armor_plant":"Plantas de blindados","artillery_depot":"Depósitos de artillería",
-    "drone_center":"Centros de drones","airbase":"Bases aéreas","shipyard":"Bases navales"}
+const BUILDINGS := {"armor_plant":"Talleres de Blindados","artillery_depot":"Depósitos de artillería",
+    "drone_center":"Centros de drones","airbase":"Bases aéreas","shipyard":"Astilleros"}
 var building_toggles: Dictionary = {}
 var objective_picker: OptionButton
 var signal_picker: OptionButton
@@ -431,7 +431,7 @@ func _ready() -> void:
         buildings.add_child(toggle)
         building_toggles[kind] = toggle
     var buildings_help := Label.new()
-    buildings_help.text = "Desmarca los que no quieras. Ciudades y cuarteles están siempre; las bases navales solo salen donde hay agua para navegar."
+    buildings_help.text = "Desmarca los que no quieras. Ciudades y cuarteles están siempre; los astilleros solo salen donde hay agua para navegar."
     buildings_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     buildings_help.add_theme_font_size_override("font_size",12)
     buildings_help.add_theme_color_override("font_color",Chrome.MUTED)
@@ -611,6 +611,7 @@ func load_choices(values: Dictionary) -> void:
 # phones come in, so nobody shares this one.
 func set_duel(value: bool) -> void:
     _over_wifi = value
+    heading.text = "PARTIDA POR WI-FI" if value else "ESCARAMUZA"
     if value:
         people_picker.select(0)
     level_picker.get_parent().visible = not value
@@ -675,7 +676,7 @@ func _changed(_manual: bool = false) -> void:
     var blue: String = Identity.name_for({Identity.STATE_FIELD:selected_factions},0)
     var red: String = Identity.name_for({Identity.STATE_FIELD:selected_factions},1)
     if faction_summary != null:
-        faction_summary.text = "Poderes activos · consulta sus efectos en Reglas de combate." if power_preview.visible else "Escudos y retratos oficiales · los bandos no modifican el balance aprobado."
+        faction_summary.text = "Poderes activos · consulta sus efectos en Reglas de combate." if power_preview.visible else "Sin poderes: todas las facciones combaten igual."
     if faction_portraits.size() == 2:
         for side in range(2):
             var key: String = str(selected_factions[str(side)])
@@ -724,14 +725,14 @@ func _changed(_manual: bool = false) -> void:
             "Dos cruces terrestres · controla los puentes.",
             "Costa · dos vías marítimas y un frente terrestre."][template]
         if template in [2,3] and not conquest:
-            focus += " Sin bases navales." if "shipyard" in _without() else " Bases navales activas."
+            focus += " Sin astilleros." if "shipyard" in _without() else " Astilleros activos."
         preview_caption.text = focus
 
 
 func _naval_note() -> String:
     if "shipyard" in _without():
-        return " Sin bases navales."
-    return " No hay agua para navegar: sin bases navales." if Conquest.Layout.seas(map_preview.preview_map).is_empty() else " Aguas navegables: con bases navales."
+        return " Sin astilleros."
+    return " No hay agua para navegar: sin astilleros." if Conquest.Layout.seas(map_preview.preview_map).is_empty() else " Aguas navegables: con astilleros."
 
 # Choosing a format of several commands brings the rules it needs; changing
 # one of those rules afterwards goes back to the duel.

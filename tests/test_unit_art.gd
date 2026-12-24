@@ -122,7 +122,7 @@ func _run() -> void:
     popup._choose_category(3)
     assert(popup.category_index == 3 and popup.selected_site == "city")
     assert(popup.unit_preview.visible and popup.unit_preview.role == "city")
-    assert(popup.unit_stats.text.contains("100 créditos"))
+    assert(popup.unit_stats.text.contains("80 a 250 créditos"))
     popup._choose_category(0)
     popup._select_role("tank")
     assert(popup.unit_stats.text.contains("PV 14"))

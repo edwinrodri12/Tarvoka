@@ -115,7 +115,7 @@ static func _build(state: Dictionary, viewer: int, context: Variant) -> Dictiona
             return false
         return int(a["pos"].y*10000+a["pos"].x) < int(b["pos"].y*10000+b["pos"].x))
     if not economy.is_empty():
-        data["summary"] += " · %d ciudades (+%d/turno)" % [int(data["owned_cities"]),int(data["income"])]
+        data["summary"] += " · %d %s (+%d/turno)" % [int(data["owned_cities"]),"ciudad" if int(data["owned_cities"]) == 1 else "ciudades",int(data["income"])]
     # Read only friendly unit supplies; never infer enemy ammo, HP or fuel from
     # unseen combatants. Alerts are symptoms, not fictitious danger predictions.
     for unit in friendly:

@@ -472,7 +472,7 @@ func _reflow() -> void:
             "font_size",12 if compact_landscape else 16)
         category_buttons[i].text = (["TIERRA","AIRE","MAR","BASES"][i]
             if compact_landscape else
-            "%s  %d" % [CATEGORIES[i],16 if i == 0 else (8 if i in [1,2] else SITES.size())])
+            "%s  %d" % [CATEGORIES[i],SITES.size() if i == 3 else Roles.catalog().filter(func(role): return _role_category(role) == i).size()])
     for opt in [pose_picker,faction_picker,heading_picker]:
         opt.custom_minimum_size.y = 44 if compact_landscape else 48
 

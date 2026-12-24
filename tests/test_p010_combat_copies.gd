@@ -3,6 +3,7 @@ extends SceneTree
 const Battle = preload("res://scripts/core/BattleActions.gd")
 const Ref = preload("res://tests/fixtures/ReferenceCombatCopies.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
+const Electronic = preload("res://scripts/core/ElectronicWarfare.gd") # Newer than the reference.
 const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
 
 func _initialize() -> void:
@@ -67,6 +68,12 @@ func _initialize() -> void:
                 else:
                     invalid_before.append(old_sample)
                     invalid_after.append(new_sample)
+                if variant != 2 and Electronic.jammed(attacker,units):
+                    var cut: Dictionary = Battle.attack(units,"A","D",side,true,Vector2i(10,8),terrain,economy)
+                    assert(not actual["valid"] and not cut["valid"] and units == snapshot)
+                    comparisons += 2
+                    actions += 1
+                    continue
                 assert(actual == expected)
                 assert(Battle.preview_exchange(attacker,defender,variant != 2,terrain,economy,units) == Ref.preview_exchange(attacker,defender,variant != 2,terrain,economy,units))
                 comparisons += 2
