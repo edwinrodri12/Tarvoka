@@ -111,11 +111,12 @@ func _highlight() -> void:
 		for cell in [Vector2i(4,4),Vector2i(5,4),Vector2i(5,5)]:
 			var top := -INF
 			var rock := -INF
-			var tiles: PackedVector3Array = Ranges.tile_surface(cells,cell)
+			var relief: Dictionary = scene.get_meta(Ranges.Mountains.RELIEF)[cell]
+			var tiles: PackedVector3Array = Ranges.tile_surface(cells,cell,relief)
 			for point in tiles:
 				top = maxf(top,point.y)
-			for i in range(1,cells[cell]["relief"].size()):
-				for point in cells[cell]["relief"][i]:
+			for points in relief["points"]:
+				for point in points:
 					rock = maxf(rock,point.y)
 			_check(rock > 1.2 and top > rock,"covered by the rock %s %f %f" % [cell,top,rock])
 			# Nowhere under the ground drawn at the same place.

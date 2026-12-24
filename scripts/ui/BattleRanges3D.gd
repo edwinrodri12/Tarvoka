@@ -5,6 +5,7 @@ class_name TarvokaBattleRanges3D
 # alternate pathfinding, fire ranges, damage estimates or game orders.
 const Hints = preload("res://scripts/core/TacticalHints.gd")
 const Terrain = preload("res://scripts/ui/BattleTerrain3D.gd")
+const Mountains = preload("res://scripts/ui/BattleStudioMountain3D.gd")
 const ROAD_CLEARANCE := 0.13
 const MOVEMENT := Color(0.19,0.62,0.99,0.39)
 const COVERAGE := Color(1.0,0.63,0.17,0.31)
@@ -50,13 +51,15 @@ static func legal_snapshot(state: Dictionary, unit_id: String,
             result["attacks"][pos] = authoritative["attacks"][pos]
     return result
 
-static func _surface(parent: Node3D, wanted: Array[Vector2i],
-        cells: Dictionary, tint: Color, label: String) -> void:
+# One tint over these tiles of a battle scene.
+static func paint(parent: Node3D, wanted: Array[Vector2i],
+        cells: Dictionary, scene: Node3D, tint: Color, label: String) -> void:
     if wanted.is_empty():
         return
+    var relief: Dictionary = scene.get_meta(Mountains.RELIEF) if scene.has_meta(Mountains.RELIEF) else {}
     var vertices := PackedVector3Array()
     for cell: Vector2i in wanted:
-        vertices.append_array(tile_surface(cells,cell))
+        vertices.append_array(tile_surface(cells,cell,relief.get(cell,{})))
     var colors := PackedColorArray()
     colors.resize(vertices.size())
     colors.fill(tint)
@@ -80,15 +83,15 @@ static func _surface(parent: Node3D, wanted: Array[Vector2i],
 
 # Triangles of the highlight of one tile, lying on what is really drawn there.
 # Edwin (S23 Ultra, 23-dic): on mountains it stayed under the rock. The
-# relief of the tile and of its slopes is followed point by point.
-static func tile_surface(cells: Dictionary, cell: Vector2i) -> PackedVector3Array:
-    var record: Dictionary = cells.get(cell,{})
-    if record.has("highlight"):
-        return record["highlight"]
+# relief of the tile and of its slopes is followed point by point, and the
+# result stays with it for the next selection.
+static func tile_surface(cells: Dictionary, cell: Vector2i, relief: Dictionary = {}) -> PackedVector3Array:
+    if relief.has("highlight"):
+        return relief["highlight"]
     var at: Vector3 = Terrain.world_at(cell)
     var half: float = Terrain.CELL*0.49
     var result := PackedVector3Array()
-    if not record.has("relief"):
+    if relief.is_empty():
         # The same four triangles as the rendered ground, avoiding the false
         # flat-plane highlights that clip into road cutouts.
         var center: Vector3 = at+Vector3.UP*(Terrain.height_at(cells,cell)+ROAD_CLEARANCE)
@@ -98,17 +101,16 @@ static func tile_surface(cells: Dictionary, cell: Vector2i) -> PackedVector3Arra
         for i in range(4):
             result.append_array([ring[i],center,ring[(i+1)%4]])
         return result
-    var relief: Array = record["relief"]
-    var steps: int = relief[0]
+    var steps: int = relief["steps"]
     var side_points: int = steps+1
     var scale: float = steps/Terrain.CELL
     var heights := PackedFloat32Array()
     heights.resize(side_points*side_points)
     heights.fill(-INF)
-    for i in range(1,relief.size()):
-        for point: Vector3 in relief[i]:
+    for points: PackedVector3Array in relief["points"]:
+        for point: Vector3 in points:
             heights[roundi((point.z-at.z+Terrain.CELL*0.5)*scale)*side_points+roundi((point.x-at.x+Terrain.CELL*0.5)*scale)] = point.y
-    var top: float = Terrain._cell_height(record)
+    var top: float = Terrain._cell_height(cells.get(cell,{}))
     var corners: PackedFloat32Array = Terrain._corners(cells,cell)
     var grid := PackedVector3Array()
     grid.resize(heights.size())
@@ -132,8 +134,9 @@ static func tile_surface(cells: Dictionary, cell: Vector2i) -> PackedVector3Arra
             result[next+4] = grid[sw+1]
             result[next+5] = grid[sw]
             next += 6
-    record["highlight"] = result
+    relief["highlight"] = result
     return result
+
 static func build(parent: Node3D, state: Dictionary, unit_id: String,
         public_cells: Dictionary) -> Node3D:
     var node := Node3D.new()
@@ -153,9 +156,9 @@ static func build(parent: Node3D, state: Dictionary, unit_id: String,
             moves.append(cell)
     for cell in hints["attacks"]:
         attacks.append(cell)
-    _surface(node,moves,public_cells,MOVEMENT,"DestinosLegalesAzules")
-    _surface(node,coverage,public_cells,COVERAGE,"CoberturaPotencialNaranja")
-    _surface(node,attacks,public_cells,TARGET,"ObjetivosAtacablesRojos")
+    paint(node,moves,public_cells,parent,MOVEMENT,"DestinosLegalesAzules")
+    paint(node,coverage,public_cells,parent,COVERAGE,"CoberturaPotencialNaranja")
+    paint(node,attacks,public_cells,parent,TARGET,"ObjetivosAtacablesRojos")
     node.set_meta("unit_id",unit_id)
     node.set_meta("hints",hints)
     node.set_meta("counts",{"moves":moves.size(),

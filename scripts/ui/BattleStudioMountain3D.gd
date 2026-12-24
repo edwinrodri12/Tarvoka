@@ -6,6 +6,9 @@ extends RefCounted
 const Sampler = preload("res://scripts/ui/TerrainSurfaceSampler3D.gd")
 const Directions := [Vector2i.RIGHT,Vector2i.LEFT,Vector2i.UP,Vector2i.DOWN]
 const MAX_BATTLE_MESHES := 2
+# Scene metadata: the points of the rock over each tile, for whoever has to
+# paint on it. Kept apart from the public cells, the same in every quality.
+const RELIEF := "mountain_relief"
 static var _mesh_cache: Dictionary = {}
 const SNOW := Color("#dce5e7")
 const HARDPACK := Color("#b9c9d3")
@@ -431,10 +434,9 @@ static func _surface(tiles: Dictionary, wanted: Array[Vector2i], mountains: Dict
         var piece: Array = _piece(key,tiles,mountains,scene,divisions,points,foot)
         var base: int = vertices.size()
         if not piece[0].is_empty():
-            # The rock and rim over this tile, for whoever has to paint on it.
             if not tiles[key].has("relief"):
-                tiles[key]["relief"] = [divisions]
-            tiles[key]["relief"].append(piece[0])
+                tiles[key]["relief"] = {"steps":divisions,"points":[]}
+            tiles[key]["relief"]["points"].append(piece[0])
         vertices.append_array(piece[0])
         normals.append_array(piece[1])
         colors.append_array(piece[2])
@@ -596,8 +598,7 @@ static func build(parent: Node3D, visual_tiles: Dictionary,
             _place(parent,"TaludesTransicionV11",cached["slopes"],true)
         for cell: Vector2i in cached["anchors"]:
             visual_tiles[cell]["ridge_center"]=cached["anchors"][cell]
-        for cell: Vector2i in cached["relief"]:
-            visual_tiles[cell]["relief"]=cached["relief"][cell]
+        parent.set_meta(RELIEF,cached["relief"])
         parent.set_meta("studio_mountains_v18b",cached["stats"].duplicate())
         parent.set_meta("studio_ridge_cache_hit",true)
         return mountains.size()
@@ -642,6 +643,7 @@ static func build(parent: Node3D, visual_tiles: Dictionary,
     for key: Vector2i in foot_cells:
         if visual_tiles[key].has("relief"):
             relief[key] = visual_tiles[key]["relief"]
+    parent.set_meta(RELIEF,relief)
     var stats: Dictionary = {"tiles":mountains.size(),
         "triangles":ridge_mesh.surface_get_array_index_len(0)/3 if ridge_mesh != null else 0,"foothill_triangles":count,
         "draw_batches":1+int(count>0),"profile":scene,"divisions":divisions}

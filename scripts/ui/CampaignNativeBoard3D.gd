@@ -249,21 +249,20 @@ func _draw_annotations(selected: String, pending: Vector2i, moves: Dictionary, a
     annotations = Node3D.new()
     annotations.name = "CampaignPublicAnnotations"
     scene.add_child(annotations)
-    var tiles := SurfaceTool.new()
-    tiles.begin(Mesh.PRIMITIVE_TRIANGLES)
-    var count := 0
+    var reach: Array[Vector2i] = []
+    var targets: Array[Vector2i] = []
+    var chosen: Array[Vector2i] = []
     for pos in moves:
         if cells.has(pos) and bool(cells[pos].get("seen",false)) and pos != pending and not attacks.has(pos):
-            Ranges._quad(tiles,cells,pos,Ranges.MOVEMENT)
-            count += 1
+            reach.append(pos)
     for pos in attacks:
         if cells.has(pos) and bool(cells[pos].get("visible",false)) and pos != pending:
-            Ranges._quad(tiles,cells,pos,Ranges.TARGET)
-            count += 1
+            targets.append(pos)
     if cells.has(pending):
-        Ranges._quad(tiles,cells,pending,Color(1.0,0.8,0.22,0.55))
-        count += 1
-    Ranges._surface(annotations,tiles,count,"CampaignLegalTiles")
+        chosen.append(pending)
+    Ranges.paint(annotations,reach,cells,scene,Ranges.MOVEMENT,"CampaignLegalTiles")
+    Ranges.paint(annotations,targets,cells,scene,Ranges.TARGET,"CampaignTargetTiles")
+    Ranges.paint(annotations,chosen,cells,scene,Color(1.0,0.8,0.22,0.55),"CampaignPendingTile")
     for pos in labels:
         if not cells.has(pos):
             continue

@@ -613,8 +613,11 @@ func _run() -> void:
     main._default_live_3d = true
     viewer._prefer_high_quality = true
     main._confirm_new_game()
-    for i in range(3):
+    # The models still missing are prepared first, one per frame.
+    for i in range(120):
         await process_frame
+        if viewer.visible:
+            break
     assert(viewer.visible and viewer._live_board==board)
     assert(viewer._native_framebuffer.active)
     assert(viewer.preview.get_parent()!=viewer.holder)

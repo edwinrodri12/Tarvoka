@@ -1949,8 +1949,6 @@ static func _make_mountain_ridges(parent: Node3D,cells: Dictionary,
     for cell in visual_tiles:
         if visual_tiles[cell].has("ridge_center"):
             cells[cell]["ridge_center"] = visual_tiles[cell]["ridge_center"]
-        if visual_tiles[cell].has("relief"):
-            cells[cell]["relief"] = visual_tiles[cell]["relief"]
     return count
 
 static func model_surface_y(cells: Dictionary,cell: Vector2i) -> float:
@@ -3195,8 +3193,9 @@ static func pending_models(state: Dictionary, viewer: int, high_quality: bool) -
         if use_fog and faction != viewer and not visible.has(unit["pos"]):
             continue
         var role: String = str(unit.get("role","line"))
-        if not TemplateCache.supports(tactical_art_role(role)):
-            continue
+        var art: String = tactical_art_role(role)
+        if not TemplateCache.supports(art) or (art in TemplateCache.FINISHED_ONLY and not high_quality):
+            continue # Nothing would be kept: no reason to make anyone wait.
         # The rival art of the viewer's OWN roles too: meeting the first enemy
         # tank must not stop the battle. It follows from the viewer's army
         # alone, whatever the enemy really has.
