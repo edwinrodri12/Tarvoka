@@ -210,8 +210,8 @@ func _run() -> void:
     assert(not bool(tank["can_capture"]))
     assert(bool(tank["road_fast"]))
     assert(int(tank["fuel_capacity"]) > 0)
-    assert(bool(Compare.candidate(modern,my_factory,"scout")["can_capture"]))
-    assert(Compare.candidate(modern,my_factory,"scout")["available"])
+    assert(bool(Compare.candidate(modern,my_factory,"line")["can_capture"]))
+    assert(Compare.candidate(modern,my_factory,"line")["available"])
     assert(modern == saved) # Comparing doesn't buy.
 
     var spent: Dictionary = modern.duplicate(true)

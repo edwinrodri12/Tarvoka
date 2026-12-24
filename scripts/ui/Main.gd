@@ -30,6 +30,7 @@ const BuildingInfoCard = preload("res://scripts/ui/BuildingInfoPanel.gd")
 const CommandMenu = preload("res://scripts/ui/CommandMenu.gd")
 const HomeMenu = preload("res://scripts/ui/HomeMenu.gd")
 const CreditsHomeScreen = preload("res://scripts/ui/CreditsHomeScreen.gd")
+const CampaignShell = preload("res://scripts/ui/CampaignBattleShell.gd")
 const LanScreen = preload("res://scripts/ui/LanScreen.gd")
 const LanMatch = preload("res://scripts/lan/LanMatch.gd")
 const SettingsHomeScreen = preload("res://scripts/ui/SettingsHomeScreen.gd")
@@ -4000,6 +4001,9 @@ func _story_to_home() -> void:
     _reveal_screen(home_menu)
 
 func _launch_story_chapter(chapter_id: int) -> void:
+    # A finished chapter opens on its result, as always.
+    if CampaignAccess.act_status((chapter_id-1)/10).get(chapter_id) != "completed":
+        CampaignShell.announce(get_tree(),chapter_id)
     # Guard against stale UI signals and future chapters without real scenes.
     if chapter_id == 1:
         _open_campaign()

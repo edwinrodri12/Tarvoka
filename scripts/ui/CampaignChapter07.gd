@@ -142,7 +142,7 @@ func _ready() -> void:
     add_child(recovery_dialog)
     shell = Shell.new({"title":title.text,"faction":6,"board":board,"native":board.native_board,
         "side":sidebar,"briefing":scroll,"legacy":margin,"back":return_button,
-        "archive":[reset_button],"resync":_refresh,
+        "archive":[reset_button],"resync":_refresh,"begin":_begin,"resolved":func() -> bool: return mission.get("status") == "won",
         "status":func() -> String: return progress.text,
         "radio":func() -> String: return dialogue.text,
         "waiting":func() -> bool: return mission.get("status") != "active" or policy.visible})

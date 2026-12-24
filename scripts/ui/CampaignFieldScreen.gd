@@ -138,7 +138,7 @@ func _ready() -> void:
     add_child(Navigation.new(_back, _cancel_for_system_back, [recovery_dialog, restart_dialog]))
     shell = Shell.new({"title":briefing["title"],"faction":briefing["faction"],"board":board,"native":board.native_board,
         "side":side,"briefing":briefing_scroll,"legacy":margin,"back":return_button,
-        "archive":[restart],"resync":_refresh,
+        "archive":[restart],"resync":_refresh,"begin":_begin,"resolved":_offers_next,
         "status":func() -> String: return status_label.text,
         "radio":func() -> String: return radio.text,
         "waiting":func() -> bool: return mission.get("status") != "active" or mission_rules.choice_pending(mission)})
@@ -358,6 +358,10 @@ func _refresh_mission() -> void:
 func _zoom() -> void:
     board.toggle_zoom()
     zoom_button.text = "VISTA GENERAL" if board.magnification > 1.0 else "ACERCAR"
+
+# The last acts have their own button inside the report.
+func _offers_next() -> bool:
+    return not mission.is_empty() and _campaign_resolved()
 
 func _public_view(state: Dictionary) -> Dictionary:
     return briefing["presentation"].call(state) if briefing.has("presentation") else state

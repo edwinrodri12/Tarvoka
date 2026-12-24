@@ -90,39 +90,7 @@ func _draw() -> void:
     var bounds := size
     if bounds.x <= 0 or bounds.y <= 0:
         return
-    draw_rect(Rect2(Vector2.ZERO,bounds),Color("#123041"))
-    _polygon([
-        Vector2(0,0),Vector2(bounds.x*0.32,0),Vector2(bounds.x*0.43,bounds.y*0.30),
-        Vector2(bounds.x*0.27,bounds.y*0.51),Vector2(0,bounds.y*0.31)
-    ],Color("#2B5255"))
-    _polygon([
-        Vector2(bounds.x*0.54,0),Vector2(bounds.x,0),Vector2(bounds.x,bounds.y*0.31),
-        Vector2(bounds.x*0.81,bounds.y*0.46),Vector2(bounds.x*0.64,bounds.y*0.36)
-    ],Color("#31485D"))
-    _polygon([
-        Vector2(0,bounds.y*0.55),Vector2(bounds.x*0.25,bounds.y*0.49),
-        Vector2(bounds.x*0.47,bounds.y*0.80),Vector2(bounds.x*0.35,bounds.y),
-        Vector2(0,bounds.y)
-    ],Color("#315345"))
-    _polygon([
-        Vector2(bounds.x*0.52,bounds.y*0.65),Vector2(bounds.x,bounds.y*0.43),
-        Vector2(bounds.x,bounds.y),Vector2(bounds.x*0.65,bounds.y)
-    ],Color("#2F5141"))
-    var river := PackedVector2Array([
-        Vector2(bounds.x*0.67,0),Vector2(bounds.x*0.72,bounds.y*0.25),
-        Vector2(bounds.x*0.66,bounds.y*0.48),Vector2(bounds.x*0.77,bounds.y*0.71),
-        Vector2(bounds.x*0.92,bounds.y)
-    ])
-    draw_polyline(river,Color("#17456C"),21.0,true)
-    draw_polyline(river,Color("#4C95AE"),2.0,true)
-    for index in range(1,13):
-        var x := float(index)*bounds.x/13.0
-        draw_line(Vector2(x,0),Vector2(x,bounds.y),
-            Color(0.6,0.8,0.85,0.055),1.0)
-    for index in range(1,8):
-        var y := float(index)*bounds.y/8.0
-        draw_line(Vector2(0,y),Vector2(bounds.x,y),
-            Color(0.6,0.8,0.85,0.055),1.0)
+    draw_land(self,bounds)
     var chain := PackedVector2Array()
     for slot in range(NODES.size()):
         chain.append(_center(slot))
@@ -134,8 +102,44 @@ func _draw() -> void:
         "Verde: completado · Azul: disponible · Gris: pendiente",
         HORIZONTAL_ALIGNMENT_LEFT,-1,12,Color("#C5D3D7"))
 
-func _polygon(points: Array, shade: Color) -> void:
+# Also behind the passage between chapters.
+static func draw_land(canvas: CanvasItem, bounds: Vector2) -> void:
+    canvas.draw_rect(Rect2(Vector2.ZERO,bounds),Color("#123041"))
+    _polygon(canvas,[
+        Vector2(0,0),Vector2(bounds.x*0.32,0),Vector2(bounds.x*0.43,bounds.y*0.30),
+        Vector2(bounds.x*0.27,bounds.y*0.51),Vector2(0,bounds.y*0.31)
+    ],Color("#2B5255"))
+    _polygon(canvas,[
+        Vector2(bounds.x*0.54,0),Vector2(bounds.x,0),Vector2(bounds.x,bounds.y*0.31),
+        Vector2(bounds.x*0.81,bounds.y*0.46),Vector2(bounds.x*0.64,bounds.y*0.36)
+    ],Color("#31485D"))
+    _polygon(canvas,[
+        Vector2(0,bounds.y*0.55),Vector2(bounds.x*0.25,bounds.y*0.49),
+        Vector2(bounds.x*0.47,bounds.y*0.80),Vector2(bounds.x*0.35,bounds.y),
+        Vector2(0,bounds.y)
+    ],Color("#315345"))
+    _polygon(canvas,[
+        Vector2(bounds.x*0.52,bounds.y*0.65),Vector2(bounds.x,bounds.y*0.43),
+        Vector2(bounds.x,bounds.y),Vector2(bounds.x*0.65,bounds.y)
+    ],Color("#2F5141"))
+    var river := PackedVector2Array([
+        Vector2(bounds.x*0.67,0),Vector2(bounds.x*0.72,bounds.y*0.25),
+        Vector2(bounds.x*0.66,bounds.y*0.48),Vector2(bounds.x*0.77,bounds.y*0.71),
+        Vector2(bounds.x*0.92,bounds.y)
+    ])
+    canvas.draw_polyline(river,Color("#17456C"),21.0,true)
+    canvas.draw_polyline(river,Color("#4C95AE"),2.0,true)
+    for index in range(1,13):
+        var x := float(index)*bounds.x/13.0
+        canvas.draw_line(Vector2(x,0),Vector2(x,bounds.y),
+            Color(0.6,0.8,0.85,0.055),1.0)
+    for index in range(1,8):
+        var y := float(index)*bounds.y/8.0
+        canvas.draw_line(Vector2(0,y),Vector2(bounds.x,y),
+            Color(0.6,0.8,0.85,0.055),1.0)
+
+static func _polygon(canvas: CanvasItem, points: Array, shade: Color) -> void:
     var vertices := PackedVector2Array()
     for point in points:
         vertices.append(point)
-    draw_colored_polygon(vertices,shade)
+    canvas.draw_colored_polygon(vertices,shade)

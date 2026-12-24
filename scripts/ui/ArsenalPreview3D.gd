@@ -15,6 +15,7 @@ var _pending := false
 var _yaw := 0.0
 var _zoom := 1.0
 var _elapsed := 0.0
+var _framed := Transform3D.IDENTITY
 var _touches := {}
 
 func _ready() -> void:
@@ -99,10 +100,25 @@ func _refresh() -> void:
     set_process(pose in ["move","attack"])
     _frame()
     queue_redraw()
+    # A model drawn in the very frame that built it can come out without its
+    # colours or its place. Draw it once more when that frame is over.
+    if not RenderingServer.frame_post_draw.is_connected(_redraw_model):
+        RenderingServer.frame_post_draw.connect(_redraw_model,CONNECT_ONE_SHOT)
+
+func _redraw_model() -> void:
+    if is_instance_valid(_view):
+        _view.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+# A slow turn around the model, for the story. Only the camera moves.
+func turn(angle: float) -> void:
+    if is_instance_valid(_model) and _view != null:
+        _camera.transform = Transform3D(Basis(Vector3.UP,angle),Vector3.ZERO)*_framed
+        _view.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 func _frame() -> void:
     if is_instance_valid(_model):
         Catalog.frame(_camera,_model,_yaw,_zoom)
+        _framed = _camera.transform
         _view.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 func _process(delta: float) -> void:

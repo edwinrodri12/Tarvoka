@@ -80,10 +80,10 @@ func _initialize() -> void:
                 assert(units == snapshot and terrain == terrain_snapshot and economy == economy_snapshot)
                 assert(old_attack["units"][0]["probe"]["nested"] == [1,2])
     _invalid_contract()
-    assert(comparisons == 6144 and actions == 3072 and valid_actions > 0 and valid_actions < actions)
-    assert(before.size() == 3072 and after.size() == 3072)
+    assert(comparisons == 7776 and actions == 3888 and valid_actions > 0 and valid_actions < actions)
+    assert(before.size() == 3888 and after.size() == 3888)
     assert(valid_before.size() > 0 and invalid_before.size() > 0)
-    assert(valid_before.size()+invalid_before.size() == 3072)
+    assert(valid_before.size()+invalid_before.size() == 3888)
     var metrics: Dictionary = _metrics(before,after)
     metrics["order"] = "ABBA/BAAB"
     metrics["valid"] = _metrics(valid_before,valid_after)

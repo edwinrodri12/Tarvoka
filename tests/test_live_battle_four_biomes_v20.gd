@@ -76,7 +76,7 @@ func _check_native_presence_and_resolution() -> void:
     # Every legacy role previously missing from the art lookup has a real
     # family representation. Keep the logical ID distinct from the art ID.
     var aliases: Dictionary = {"assault":"infantry_urban","piercer":"infantry_antitank",
-        "bulwark":"tank","ifv":"apc","artillery":"mlrs","spg":"mlrs",
+        "bulwark":"infantry_defense","ifv":"apc","artillery":"mlrs","spg":"mlrs",
         "sam":"mobile_aa","ew":"ew_mobile","logistics":"logistics_mobile"}
     for role in aliases:
         assert(Terrain.tactical_art_role(role)==aliases[role])

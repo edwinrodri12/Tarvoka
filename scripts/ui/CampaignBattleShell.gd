@@ -13,6 +13,8 @@ const Prefs = preload("res://scripts/ui/DisplayPreferences.gd")
 const Settings = preload("res://scripts/ui/SettingsHomeScreen.gd")
 const Director = preload("res://scripts/audio/AudioDirector.gd")
 const SafeRect = preload("res://scripts/ui/MobileSafeRect.gd")
+const Interlude = preload("res://scripts/ui/CampaignInterlude.gd")
+const ENTRANCE := &"tarvoka_story_entrance"
 const EDGE := 9.0
 const RADIO_SECONDS := 9.0
 
@@ -34,6 +36,12 @@ var settings: Settings
 var radio_card: PanelContainer
 var radio_text: Label
 
+var interlude: Control
+var next_button: Button # After a victory, straight to the next chapter.
+var chapter := 0
+
+var _begin: Callable
+var _resolved: Callable
 var _status: Callable
 var _radio: Callable
 var _waiting: Callable
@@ -61,6 +69,9 @@ func _init(spec: Dictionary) -> void:
 	_radio = spec["radio"]
 	_waiting = spec["waiting"]
 	_resync = spec["resync"]
+	chapter = int(str(spec["title"]).left(2))
+	_begin = spec.get("begin",Callable())
+	_resolved = spec.get("resolved",Callable())
 	native = spec["native"]
 	native.set_full_board(ViewMode.story_full_screen())
 	board = spec["board"]
@@ -85,6 +96,13 @@ func _init(spec: Dictionary) -> void:
 	_tool("AJUSTES","Pantalla, gráficos, rendimiento y sonido",open_settings)
 	_adopt(spec["back"],tools)
 	_compact(spec["back"])
+	next_button = Button.new()
+	next_button.name = "SiguienteCapitulo"
+	next_button.custom_minimum_size = Vector2(300,66)
+	next_button.pressed.connect(_go_on)
+	add_child(next_button)
+	Chrome.emphasize(next_button,"primary")
+	next_button.hide()
 	if spec.has("legacy"):
 		spec["legacy"].hide()
 	side.minimum_size_changed.connect(arrange,CONNECT_DEFERRED)
@@ -96,6 +114,36 @@ func _ready() -> void:
 	if Engine.has_singleton("TarvokaSafeInsets"):
 		_insets = Engine.get_singleton("TarvokaSafeInsets")
 	_apply_open()
+	if get_tree().has_meta(ENTRANCE):
+		var entrance: Dictionary = get_tree().get_meta(ENTRANCE)
+		get_tree().remove_meta(ENTRANCE)
+		if entrance["chapter"] == chapter:
+			_enter(entrance["story"])
+
+# Leaves word for the chapter about to open: it starts on its own, after its
+# introduction when it has never been played.
+static func announce(tree: SceneTree, number: int) -> void:
+	var path := "user://tarvoka_campaign_c%02d_v1.json" % number
+	tree.set_meta(ENTRANCE,{"chapter":number,"story":not FileAccess.file_exists(path) and not FileAccess.file_exists(path+".bak")})
+
+func _enter(story: bool) -> void:
+	if not story:
+		if _begin.is_valid():
+			_begin.call_deferred()
+		return
+	interlude = Interlude.new(chapter)
+	interlude.finished.connect(func():
+		interlude = null
+		if _begin.is_valid():
+			_begin.call())
+	# Over everything the chapter has built, dialogs apart.
+	get_parent().add_child.call_deferred(interlude)
+
+func _go_on() -> void:
+	next_button.disabled = true
+	announce(get_tree(),chapter+1)
+	if get_tree().change_scene_to_file("res://scenes/CampaignChapter%02d.tscn" % (chapter+1)) != OK:
+		next_button.disabled = false
 
 func _exit_tree() -> void:
 	_display.free()
@@ -195,6 +243,9 @@ func sync() -> void:
 	status.visible = not status.text.is_empty()
 	var waiting: bool = _waiting.call()
 	mission_button.disabled = waiting
+	next_button.visible = _resolved.is_valid() and chapter < 50 and _resolved.call()
+	if next_button.visible:
+		next_button.text = "CAPÍTULO %02d  »" % (chapter+1)
 	if waiting != _was_waiting:
 		_was_waiting = waiting
 		_open = waiting
@@ -238,6 +289,8 @@ func arrange() -> void:
 	else:
 		side.size = Vector2(width,least.y)
 		side.position = room.end-side.size
+	next_button.size = next_button.custom_minimum_size
+	next_button.position = Vector2(room.position.x+(room.size.x-width-next_button.size.x)*0.5,room.end.y-next_button.size.y-14.0)
 	if radio_card.visible:
 		var wide: float = clampf(room.size.x-width-EDGE*2.0,220.0,620.0)
 		radio_text.custom_minimum_size.x = wide-20.0
@@ -292,6 +345,9 @@ func _apply_setting(key: String) -> void:
 
 # Android Back: first the open layer, then whatever the chapter does.
 func go_back() -> bool:
+	if is_instance_valid(interlude):
+		interlude.close()
+		return true
 	if settings != null and settings.visible:
 		close_settings()
 		return true

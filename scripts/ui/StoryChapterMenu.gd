@@ -15,6 +15,7 @@ const Prologue=preload("res://scripts/ui/CampaignPrologue.gd")
 const MissionBriefing = preload("res://scripts/ui/StoryMissionBriefing.gd")
 const Access = preload("res://scripts/core/CampaignAccess.gd")
 const Catalog = preload("res://scripts/core/CampaignScenarioCatalog.gd")
+const Cards = preload("res://scripts/core/CampaignCards.gd")
 
 const ACTS = [
     "LAS PRIMERAS 72 HORAS","FRONTERAS EN LLAMAS",
@@ -394,61 +395,12 @@ func _select_chapter(chapter: int, validated: Dictionary = {}) -> void:
         opponent = -1
     _set_official_character(_player_portrait,_player_crest,_player_name,protagonist)
     _set_official_character(_rival_portrait,_rival_crest,_rival_name,opponent)
-    if selected_chapter == 1:
-        _briefing.text = "La Red de Meridian lleva décadas conectando ocho naciones. Hoy, la Alianza Norte y el Pacto Escarlata realizan un ejercicio conjunto en el corredor de Arven."
-        _objective.text = "Asegura dos balizas con Guardia y mantenlas ante la respuesta rival. Eliminar al adversario no sustituye la captura."
-    elif selected_chapter == 2:
-        _rival_name.text = "CONTACTOS NEUTRALES"
-        _briefing.text = "Orden Ónix investiga dos minutos sin registros. Los repetidores conservan información que debe regresar al centro de análisis."
-        _objective.text = "Confirma ambos repetidores con Rastreador y regresa a extracción. Diez turnos; sin ataques."
-    elif selected_chapter == 3:
-        _rival_name.text = "RESCATE CIVIL · SIN ENEMIGOS"
-        _briefing.text = "Sindicato Violeta debe restablecer la energía del hospital y abrir una salida tras el incidente de Nudo Siete. El origen de la emergencia todavía no se conoce."
-        _objective.text = "Repara subestación y hospital con ingenieros. Verifica la evacuación. Archivo opcional; doce turnos."
-    elif selected_chapter == 4:
-        _rival_name.text = "CONTACTOS SIN IDENTIFICAR"
-        _briefing.text = "Pacto Escarlata busca un convoy de rescate desaparecido. Investiga los últimos registros antes de atribuir responsabilidades."
-        _objective.text = "Inspecciona dos contactos, recupera el registro y escolta el convoy hasta la salida. Protege el puesto neutral. Catorce turnos."
-    elif selected_chapter == 5:
-        _rival_name.text = "PAUSA NEGOCIADA · EVACUACIÓN"
-        _briefing.text = "Unión Verde abre dos pasos para evacuar a los primeros civiles. El avance rival tiene una pausa anunciada; conserva la carretera o usa el bosque."
-        _objective.text = "Asegura ambos pasos con infantería, elige ruta y escolta dos grupos hasta la salida. Doce turnos; conservar la carretera es opcional."
-    elif selected_chapter == 6:
-        _rival_name.text = "CORREDOR DE SUMINISTRO · RIESGO LOCAL"
-        _briefing.text = "Confederación Solar envía reservas finitas a los equipos de reparación. El primer suministro revela una fecha irregular en el registro."
-        _objective.text = "Abastece ambos equipos, decide si copiar el registro y regresa a la base. Reserva combustible y evita el alcance rival. Dieciséis turnos."
-    elif selected_chapter == 7:
-        _rival_name.text = "INSPECCIÓN NAVAL · CARGAMENTO CIVIL"
-        _briefing.text = "Dominio Turquesa inspecciona el único puerto por el que todavía pueden entrar alimentos y medicinas."
-        _objective.text = "Identifica ambos contactos, intercepta la embarcación armada y permite la entrada del carguero en doce turnos."
-    elif selected_chapter == 8:
-        _rival_name.text = "PASO MONTAÑOSO · ORDEN CONTRADICTORIA"
-        _briefing.text = "Legión Ámbar debe proteger la retirada mientras su general exige un avance preventivo hacia el valle."
-        _objective.text = "Sostén ambos accesos durante siete rondas y deja abierta la salida. Responde a la orden al inicio de la tercera ronda."
-    elif selected_chapter == 9:
-        _rival_name.text = "DEPÓSITO FRONTERIZO · CANAL DE RETIRADA"
-        _briefing.text = "Alianza Norte coloca un Lanzador para defender el depósito mientras identifica el convoy desaparecido."
-        _objective.text = "Sostén el depósito durante seis rondas. Mantén abierta una salida para el Lanzador y decide si autorizar fuego."
-    elif selected_chapter == 10:
-        _rival_name.text = "CORREDOR DISPUTADO · ALIANZA NORTE"
-        _briefing.text = "Pacto Escarlata necesita reabrir el cruce para abastecer a sus rescatistas. Norte ha declarado una zona de exclusión."
-        _objective.text = "Toma y sostén el puesto durante una ronda completa. Lleva el transporte al punto de apoyo y protege el puente."
-    elif selected_chapter == 11:
-        _rival_name.text = "CONTROL ORIENTAL · CRUCE EN DISPUTA"
-        _briefing.text = "Alianza Norte necesita abrir la carretera a las ambulancias. El transporte blindado puede desembarcar una escuadra al otro lado."
-        _objective.text = "Desembarca al este. Conserva el puente, o repliega las fuerzas al oeste antes de inutilizarlo."
-    elif selected_chapter == 12:
-        _rival_name.text = "RESERVAS CIVILES · VALLE AGRÍCOLA"
-        _briefing.text = "Unión Verde protege el agua y las granjas. El estado del puente determina qué reservas llegan al principio."
-        _objective.text = "Defiende ambos centros y completa cinco envíos de agua y cinco de alimentos antes de que terminen seis rondas."
-    elif selected_chapter == 13:
-        _rival_name.text = "REFINERÍA · AMENAZA AÉREA"
-        _briefing.text = "Confederación Solar debe recuperar una refinería antes de perder el suministro. Un dron se acerca desde el noreste."
-        _objective.text = "Fabrica el G09, activa la batería antiaérea y toma la planta intacta con infantería."
-    elif not scenario.is_empty():
-        _rival_name.text = scenario["counterpart"]
-        _briefing.text = scenario["briefing"]
-        _objective.text = scenario["objective"]
+    var card: Dictionary = Cards.card(selected_chapter)
+    if not card.is_empty():
+        if not card["counterpart"].is_empty():
+            _rival_name.text = card["counterpart"]
+        _briefing.text = card["briefing"]
+        _objective.text = card["objective"]
     else:
         _briefing.text = ("ACTO %s · %s\n\n%s" % [
             ["I","II","III","IV","V"][active_act],ACTS[active_act],

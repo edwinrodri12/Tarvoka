@@ -104,6 +104,9 @@ func _continue_chapter() -> void:
     next_chapter.disabled = true
     _open_next.call_deferred()
 
+func _offers_next() -> bool:
+    return false
+
 func _open_next() -> void:
     if not is_visible_in_tree() or get_tree().current_scene != self or restart_dialog.visible or mission.get("status") != "won":
         _departing = false
@@ -116,6 +119,7 @@ func _open_next() -> void:
         _set_notice("No se pudo verificar el resultado. Vuelve a archivarlo.")
     else:
         var target := Access.scenario_scene(chapter+1)
+        Shell.announce(get_tree(),chapter+1)
         if not target.is_empty() and get_tree().change_scene_to_file(target) == OK:
             return
         _set_notice("No se pudo abrir el capítulo. Vuelve al mapa de campaña.")

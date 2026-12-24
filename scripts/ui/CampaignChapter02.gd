@@ -147,7 +147,7 @@ func _ready() -> void:
     action_footer.move_child(notice_label,0)
     shell = Shell.new({"title":"02 · DOS MINUTOS DE SILENCIO","faction":7,"board":board,"native":board.native_board,
         "side":sidebar,"briefing":sidebar_scroll,"legacy":margin,"back":return_button,
-        "archive":[restart_button],"resync":_refresh,"status":_shell_status,
+        "archive":[restart_button],"resync":_refresh,"status":_shell_status,"begin":_begin,"resolved":func() -> bool: return mission.get("status") == "completed",
         "radio":func() -> String: return dialogue_label.text,
         "waiting":func() -> bool: return not _active()})
     add_child(shell)

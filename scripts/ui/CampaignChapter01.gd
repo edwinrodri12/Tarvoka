@@ -150,7 +150,7 @@ func _ready() -> void:
     add_child(Navigation.new(_back_to_main, _cancel_for_system_back, [restart_dialog]))
     shell = Shell.new({"title":"01 · ESCUDO COMPARTIDO","faction":0,"board":board_holder,"native":native_board,
         "side":sidebar,"briefing":scrolling,"back":return_button,
-        "resync":_refresh,"status":_shell_status,
+        "resync":_refresh,"status":_shell_status,"resolved":func() -> bool: return mission.get("status") == "completed",
         "radio":func() -> String: return dialogue_label.text,
         "waiting":func() -> bool: return mission.is_empty() or str(mission["status"]) in ["completed","failed"]})
     add_child(shell)
