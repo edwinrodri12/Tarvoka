@@ -363,7 +363,14 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
 - **APK `760a553`** en Descargas: `TARVOKA-debug-760a553-pantalla-completa.apk`, 116,8 MB, sha256 empieza por `7BCD07FF`. Run 51286095978. QA de la rama en verde: run 51286114161. Sin validar en Android.
 - **Barrido en PC:** 183 pruebas sobre `bbb2e486e` y 91 de tanque, antiaéreo, helicóptero y carga sobre el cambio de texturas. Fallos previos que siguen: `test_sfx_live_battle` (4, contactos en desierto y carretera) y `test_engineer_index_live_raster`. `test_portable_save_cross_engine` necesita un perfil XDG. Varias pruebas de sonido imprimen `failures=0` sin línea PASS.
 - **Límite conocido:** en mapas pequeños a pantalla completa, unidades en casillas contiguas de una misma columna aún se tapan en parte.
-- **Punto exacto de continuación (23-dic):**
+- **APK `677c473`** en Descargas: `TARVOKA-debug-677c473-equipos-y-ciudades.apk`, 116,8 MB, sha256 empieza por `BE769AB3`. Run 51459069113. QA de la rama en verde: run 51459088659. Sin validar en Android.
+- **Barrido de esa ronda en PC:** 458 pruebas sobre `34c7c7fb2`. Los 16 casos con errores se repitieron sobre `760a5535f` y también fallan allí, 15 con los mismos mensajes; `test_engineer_index_live_raster` varía de una ejecución a otra. Ninguna regresión atribuible a la ronda. Tres eran pruebas desfasadas y ya pasan: `test_economy_self_play` y `test_economy_seeded_opening` (mover o caer anula la captura en curso) y `test_balance_setup` (tilde). Siguen sin pasar, sin investigar a fondo: `test_a03_loitering_art_v1`, `test_a06_tactical_batch`, `test_a08_accumulated_bastion_review`, `test_a08_tactical_parity`, `test_g11_final_audit_v33`, `test_ost43_all_campaign_routes`, `test_sfx_isolated_core`, `test_sfx_live_battle` y `test_engineer_index_live_raster`. Exigen un entorno o argumentos: `test_android_sfx_touch_reference`, `test_save_reset_permissions`, `test_sfx_populated_save_state`, `test_sfx_shared_naval_studio`, `test_portable_save_cross_engine` y `test_workshop_navigation`.
+- **Punto exacto de continuación (23-dic, noche):**
+  1. Que Edwin valide en el S23 Ultra el APK `677c473`: montañas, ciudades agrupadas y los formatos de varios mandos (dificultad y duración de los turnos de la IA).
+  2. Decidir con Edwin si quiere todos contra todos (tres o más bandos independientes): el motor solo tiene dos bandos y es un cambio grande.
+  3. Dejar elegir la nación del aliado y de los rivales extra; ahora se asignan solas por contraste de color.
+  4. Rendimiento: lo que queda en la lista de abajo.
+- **Punto exacto de continuación (23-dic, sustituido por el anterior):**
   1. Que Edwin valide en el S23 Ultra la ronda del 23-dic.
   2. Seguir acortando la carga si Edwin la nota larga. Las texturas compartidas del tanque cuestan ~0,65 s una sola vez; `TankSurface3D.apply_finish` (~0,29 s) y `TankWearV25` (~0,25 s) se repiten por facción. Fusionar mallas del tanque son solo ~0,14 s.
   3. Primer fotograma tras reconstruir (110–160 ms), memoria, tamaño del APK e IA en mapas grandes.
