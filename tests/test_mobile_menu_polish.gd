@@ -23,7 +23,7 @@ func _run() -> void:
     main._show_home_menu()
     assert(home.primary_buttons.size() >= 8)
     assert(home.primary_buttons.has("Online"))
-    assert(home.primary_buttons["Online"].disabled)
+    assert(not home.primary_buttons["Online"].disabled)
     var master_preview := Image.new()
     assert(master_preview.load(home.OFFICIAL_ICON_HD) == OK)
     assert(master_preview.get_width() == 512)
@@ -35,7 +35,7 @@ func _run() -> void:
         assert(emblem.texture is AtlasTexture)
     assert(home.primary_buttons["Continuar"].custom_minimum_size.y >= 44)
     assert(home.primary_buttons["Escaramuza"].custom_minimum_size.y >= 44)
-    assert(home.primary_buttons["Multijugador"].disabled)
+    assert(not home.primary_buttons["Multijugador"].disabled)
     assert(home._hero_subtitle.text.contains("tierra, mar y aire"))
     assert(not home._menu_caption.text.contains("Partidas guardadas y modos"))
 
@@ -69,7 +69,7 @@ func _run() -> void:
     assert(setup.faction_portraits[1].texture is AtlasTexture)
     assert(setup.faction_names[0].text == "Dominio Turquesa")
     assert(setup.faction_names[1].text == "Legión Ámbar")
-    assert(setup.faction_summary.text.contains("oficiales"))
+    assert(setup.faction_summary.text.contains("Poderes activos"))
     assert(main.board.state == snapshot)
 
     setup.footer_faction_button.pressed.emit()

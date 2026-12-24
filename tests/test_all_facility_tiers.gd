@@ -27,7 +27,7 @@ func _run() -> void:
                 assert(Economy.producer_for(role,true) == kind and Progress.minimum(role) == level)
                 assert(Progress.benefit(kind,level).contains(Roles.label(role)))
                 available.append(role)
-    assert(available.size() == Roles.ORDER.size() + Arsenal.ORDER.size())
+    assert(available.size() == Roles.catalog().size())
     for side in [0,1]:
         var start := Session.start(Roles.modern_armies(),Scenarios.terrain(3),side,true,false,true,true,false,"clear",false,true)
         start["economy"]["credits"][side] = 10000
@@ -37,7 +37,7 @@ func _run() -> void:
                 assert(_verify(start,site["pos"],site["kind"],available))
                 kinds[site["kind"]] = true
         assert(kinds.size() == 7)
-    print("PASS 7 facilities × 3 tiers × both sides, 36 roles, income, capture, queue and saves")
+    print("PASS 7 facilities × 3 tiers × both sides, 33 roles, income, capture, queue and saves")
     if DisplayServer.get_name() == "headless":
         print("SKIP 3D meshes require a rendering device. Run with --rendering-method gl_compatibility under Xvfb.")
     else:

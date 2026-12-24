@@ -85,7 +85,7 @@ func _run() -> void:
     assert(aa.has_meta(Transfer.G13Actions.FLAG) and aa_actions.active())
     # Movement, damage, an active rig and newly hidden actors must not
     # keep stale models. A surviving unchanged unit should still reuse.
-    board.state.units[0].pos = Vector2i(3,3)
+    board.state.units[0].pos = Vector2i(4,5)
     board.state.units[1].hp -= 1
     board.state.fog_enabled = true
     board.state = Session.Visibility.update_exploration(board.state)
@@ -99,7 +99,7 @@ func _run() -> void:
     assert(replacement.get_meta("tarvoka_g13_game_role") == "mobile_aa")
     assert(not is_instance_valid(roots.scout) and not is_instance_valid(roots.assault))
     assert(not is_instance_valid(roots.X) and _model(view,"X") == null)
-    assert(_model(view,"scout").get_meta("cell") == Vector2i(3,3))
+    assert(_model(view,"scout").get_meta("cell") == Vector2i(4,5))
     assert(_model(view,"ew") == roots.ew)
     # A hot-seat viewer must get a clean set of models.
     board.state = Session.end_turn(board.state).state
