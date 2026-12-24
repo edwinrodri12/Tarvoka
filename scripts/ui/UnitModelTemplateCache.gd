@@ -41,9 +41,12 @@ const EngineerV17 = preload("res://scripts/ui/InfantryEngineerOuterArmorV17.gd")
 # the Android high-quality profile.
 # Deliberately excluded:
 # - patrol: LOD13 smoke animates its ShaderMaterial (`phase` parameter).
-# - line (Guard): already shares primitives through a per-map pool that must
-#   be released with the map, and keeps one material set per instance
-#   (tests/test_guard_tactical_primitive_sharing.gd).
+# - line (Guard) in battery saver: shares primitives through a per-map pool
+#   that must be released with the map, and keeps one material set per
+#   instance (tests/test_guard_tactical_primitive_sharing.gd). In high quality
+#   it is cached and merged like the rest of the infantry (23-dic): Conquest
+#   armies are mostly Guards and each one cost 108 draws plus 108 shadows,
+#   74% of a whole 4 v 4 map.
 # - infantry_engineer: its LOD8 accessory review and shared index swap meshes
 #   after build (looked up by name) and must RELEASE the originals; a template
 #   would keep those originals alive (test_engineer_index_battle_rebuild,
@@ -52,7 +55,9 @@ const ALLOWED_ROLES: Array[String] = ["tank","mobile_aa",
 	"scout","infantry_urban","infantry_defense","infantry_antitank",
 	"infantry_sniper","infantry_logistic","infantry_medic","infantry_commando",
 	"ew_mobile","destroyer","apc",
-	"attack_heli","uav_recon","logistics_mobile","mlrs"]
+	"attack_heli","uav_recon","logistics_mobile","mlrs","line"]
+# Cached only with their high-quality model.
+const FINISHED_ONLY: Array[String] = ["mlrs", "line"]
 # A battle can need ~15 roles x 2 factions x 1-2 levels; past the limit new
 # keys are built directly (correct, but slow again). Templates only hold the
 # node tree: meshes and materials are shared with the live instances.
@@ -72,8 +77,8 @@ static func supports(role: String) -> bool:
 	return role in ALLOWED_ROLES
 
 static func build(role: String, faction: int = -1, finish: bool = true, level: int = 10) -> Node3D:
-	if not supports(role) or (role == "mlrs" and not (finish and level >= 13)):
-		# Uncached roles (the Guard "line") still get the battle art.
+	if not supports(role) or (role in FINISHED_ONLY and not (finish and level >= 13)):
+		# Uncached models still get the battle art.
 		return battle_art(role, Models.build(role, faction, finish, level))
 	return cached(key_for(role, faction, finish, level),
 		func() -> Node3D: return battle_ready(role, Models.build(role, faction, finish, level)))
@@ -94,10 +99,10 @@ static func build(role: String, faction: int = -1, finish: bool = true, level: i
 # A merged sole would silently stop feet from following the terrain, so every
 # name the infantry scripts look up is kept. Pieces with metadata (engineer
 # armor, damage marks) are never merged by the batcher anyway.
-const INFANTRY_ROLES: Array[String] = ["scout", "infantry_urban", "infantry_defense",
+const INFANTRY_ROLES: Array[String] = ["line", "scout", "infantry_urban", "infantry_defense",
 	"infantry_antitank", "infantry_sniper", "infantry_logistic", "infantry_medic",
 	"infantry_commando"]
-const BATCHED_ROLES: Array[String] = ["tank", "mobile_aa", "scout", "infantry_urban",
+const BATCHED_ROLES: Array[String] = ["tank", "mobile_aa", "line", "scout", "infantry_urban",
 	"infantry_defense", "infantry_antitank", "infantry_sniper", "infantry_logistic",
 	"infantry_medic", "infantry_commando", "attack_heli", "ew_mobile", "logistics_mobile",
 	"apc", "mlrs"]
@@ -204,7 +209,7 @@ static func dynamic_names(role: String) -> Dictionary:
 # and review factories keep using Models.build directly. Batching tests compare
 # battle_ready() against battle_art() so they measure batching alone.
 static func battle_art(role: String, model: Node3D) -> Node3D:
-	if model != null and (role in INFANTRY_ROLES or role == "line"):
+	if model != null and role in INFANTRY_ROLES:
 		HeadV5.apply(model)
 	return model
 

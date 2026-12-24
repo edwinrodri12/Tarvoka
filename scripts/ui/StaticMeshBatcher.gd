@@ -16,6 +16,7 @@ extends RefCounted
 # tests that look up a stage by name still find it.
 
 const BATCH_PREFIX := "LoteEstatico"
+const SHADOW_PREFIX := "SombraEstatica"
 # Pose samples used to find what a unit rig moves (see discover_dynamic).
 const POSE_KINDS: Array[String] = ["idle", "move", "attack", "attack_air", "hit",
 	"hit_bullet", "hit_explosion", "damaged", "resupply"]
@@ -55,7 +56,9 @@ static func _batch_part(root: Node3D, dynamic: Dictionary, stats: Dictionary) ->
 			batch_node.cast_shadow = group["cast_shadow"]
 			batch_node.layers = group["layers"]
 			root.add_child(batch_node)
+			group["node"] = batch_node
 			index += 1
+		_join_shadows(root, groups, order)
 		for node in merged:
 			node.get_parent().remove_child(node)
 			node.free()
@@ -64,6 +67,45 @@ static func _batch_part(root: Node3D, dynamic: Dictionary, stats: Dictionary) ->
 		stats["kept_meshes"] = int(stats["kept_meshes"]) + merged.size()
 	for part in parts:
 		_batch_part(part, dynamic, stats)
+
+# A solid shadow does not depend on colour or finish: the batches of one part
+# cast it together, as one mesh nobody sees, instead of once per material.
+# Same triangles, so the same shadow.
+static var _shadow_materials: Dictionary = {}
+
+static func _join_shadows(root: Node3D, groups: Dictionary, order: Array) -> void:
+	var joint: Dictionary = {}
+	for key in order:
+		var group: Dictionary = groups[key]
+		var material: BaseMaterial3D = group["material"]
+		if group["cast_shadow"] != GeometryInstance3D.SHADOW_CASTING_SETTING_ON or material.grow or material.no_depth_test or material.depth_draw_mode == BaseMaterial3D.DEPTH_DRAW_DISABLED:
+			continue
+		var same: Array = [group["layers"], material.cull_mode]
+		if not joint.has(same):
+			joint[same] = []
+		joint[same].append(group)
+	var index := 0
+	for same in joint:
+		if joint[same].size() < 2:
+			continue
+		var chunks: Array = []
+		for group in joint[same]:
+			chunks.append_array(group["chunks"])
+			(group["node"] as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if not _shadow_materials.has(same[1]):
+			var plain := StandardMaterial3D.new()
+			plain.cull_mode = same[1]
+			_shadow_materials[same[1]] = plain
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _concat({"chunks": chunks, "flags": [false, false, false, false]}))
+		mesh.surface_set_material(0, _shadow_materials[same[1]])
+		var caster := MeshInstance3D.new()
+		caster.name = "%s_%02d" % [SHADOW_PREFIX, index]
+		caster.mesh = mesh
+		caster.layers = same[0]
+		caster.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		root.add_child(caster)
+		index += 1
 
 static func _collect(root: Node3D, node: Node, parent_xf: Transform3D, groups: Dictionary,
 		order: Array, merged: Array[Node], stats: Dictionary,

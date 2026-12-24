@@ -48,7 +48,7 @@ func _run() -> void:
             "geometry":part.mesh.get_aabb(), "pose":part.transform, "visible":part.visible,
             "material":part.get_active_material(0)
         }
-    assert(not guard_parts.is_empty() and not Transfer.Cache.supports("line"))
+    assert(not guard_parts.is_empty() and not Transfer.Cache._templates.keys().any(func(key): return str(key).begins_with("line|"))) # Battery saver: never cached.
     var original: Transform3D = roots.scout.transform
     var engineer: Node3D = roots.E
     var snapshot: Dictionary = board.state.duplicate(true)

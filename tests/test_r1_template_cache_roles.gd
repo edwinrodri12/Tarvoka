@@ -22,7 +22,9 @@ const NEW_ROLES: Array[String] = ["scout","infantry_urban","infantry_defense",
 	"infantry_antitank","infantry_sniper","infantry_logistic","infantry_medic",
 	"infantry_commando","ew_mobile","destroyer","apc",
 	# Third batch (move freeze, 19-dic).
-	"attack_heli","uav_recon","logistics_mobile"]
+	"attack_heli","uav_recon","logistics_mobile",
+	# The Guard, only with its high-quality model (23-dic).
+	"line"]
 const LEVELS: Array = [[false, 6], [true, 8]]
 # The battle audit also covers the first batch (tank, mobile AA).
 const AUDIT_ROLES: Array[String] = ["tank", "mobile_aa"]
@@ -42,7 +44,7 @@ func _initialize() -> void:
 func _run() -> void:
 	for role in NEW_ROLES:
 		check(Cache.supports(role), "allowlisted " + role)
-	for role in ["patrol", "line", "infantry_engineer"]:
+	for role in ["patrol", "infantry_engineer"]:
 		check(not Cache.supports(role), "deliberately excluded " + role)
 	Cache.clear()
 	var keys: Array = _check_equality()
@@ -67,6 +69,11 @@ func _check_equality() -> Array:
 		var phone_level: int = Terrain.tactical_quality_level(role)
 		if not [true, phone_level] in specs:
 			specs.append([true, phone_level])
+		if role in Cache.FINISHED_ONLY:
+			specs = [[true, phone_level]]
+			var plain: Node3D = Cache.build(role, 0, false, 6)
+			check(not Cache._templates.has(Cache.key_for(role, 0, false, 6)), "battery saver model not cached " + role)
+			plain.free()
 		for spec in specs:
 			for faction in [0, 5]:
 				var label := "%s/%d/%s/%d" % [role, faction, str(spec[0]), spec[1]]

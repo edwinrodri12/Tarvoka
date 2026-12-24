@@ -580,3 +580,17 @@ Sigue pendiente la reconstrucción completa al confirmar (actualización increme
 | Primer fotograma después | 162–234 ms | 108–159 ms |
 
 **Corrección de una medida anterior.** Los picos de 200–330 ms en los fotogramas 1–4 de los ataques, anotados el 19-dic, no eran del juego en el teléfono. En un checkout sin hornear, `SfxBankV1` sintetiza cada sonido en el hilo principal la primera vez que suena. El APK incluye los 67 sonidos ya horneados. Antes de medir en local hay que ejecutar `tools/bake_sfx_bank.gd` (escribe en `assets/generated/sfx_pcm_v32`, ignorado por git); con ellos, los picos desaparecen.
+
+## R1 · Guardia unida y sombras por pieza (23-dic)
+
+**Cambio:** la Guardia terminada (L13) entra en `BATCHED_ROLES` y en la caché de plantillas. Además, `StaticMeshBatcher` une las sombras: una sola malla de sombra por pieza rígida, en lugar de una por material.
+
+| Mapa entero a la vista (PC, Iris Xe) | Antes | Ahora |
+|---|---:|---:|
+| Llamadas de dibujo, 4 contra 4 en 48 × 36 | 7.019 | 3.347 |
+| Llamadas de dibujo, 3 contra 3 en 40 × 30 | 5.335 | 2.581 |
+| Fotograma, 4 contra 4 | 50 ms | 35 ms |
+
+De cerca, 16 ms por fotograma. La Guardia se ve igual: 0,016 % de píxeles distintos como máximo. Tiempos tomados con otras pruebas en marcha; falta medir en Android. Siguen sin unir las sombras de cuartel general, planta de blindados y depósito.
+
+**Casillas de alcance sobre montañas:** copian el relieve que ya se calculó para la montaña y se guardan por casilla. Crear las guías con unas 30–50 casillas cuesta 10–19 ms la primera vez en este PC.

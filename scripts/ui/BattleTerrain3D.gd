@@ -1949,6 +1949,8 @@ static func _make_mountain_ridges(parent: Node3D,cells: Dictionary,
     for cell in visual_tiles:
         if visual_tiles[cell].has("ridge_center"):
             cells[cell]["ridge_center"] = visual_tiles[cell]["ridge_center"]
+        if visual_tiles[cell].has("relief"):
+            cells[cell]["relief"] = visual_tiles[cell]["relief"]
     return count
 
 static func model_surface_y(cells: Dictionary,cell: Vector2i) -> float:
@@ -2424,7 +2426,12 @@ static func native_quality_lod(high_quality: bool, used: int, limit: int) -> int
 static var _air_shadow_texture: GradientTexture2D
 static func _air_ground_shadow(model: Node3D, altitude: float) -> void:
     for node in model.find_children("*","GeometryInstance3D",true,false):
-        (node as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+        var part: GeometryInstance3D = node
+        # Pieces that only exist to cast it would show up instead.
+        if part.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
+            part.visible = false
+        else:
+            part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     if _air_shadow_texture == null:
         var fade := Gradient.new()
         fade.set_color(0,Color(0,0,0,0.66))
