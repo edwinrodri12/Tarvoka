@@ -40,6 +40,10 @@ func _schedule() -> void:
     if not is_visible_in_tree():
         _touches.clear()
         if _view != null:
+            # The renderer may still have these waiting for their first
+            # update; let go of each mesh before it dies with its node.
+            for piece in _view.find_children("*","MeshInstance3D",true,false):
+                (piece as MeshInstance3D).mesh = null
             _view.free()
             _view = null
             _loaded = ""
