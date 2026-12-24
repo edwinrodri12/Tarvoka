@@ -372,6 +372,7 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
   - Siempre el ejército completo: fuera los estilos y el selector de ejército. Casillas para quitar edificios y clima cambiante al azar por defecto.
   - Guardia unida y una sola sombra por pieza: −52 % de llamadas de dibujo con el 4 contra 4 a la vista ([R1_R2_RENDIMIENTO.md](R1_R2_RENDIMIENTO.md)).
   - El mensaje de Edwin terminó cortado en «Otra cosa que creo que deberiamos incorporar por default». Falta saber qué era.
+- **APK `00580be`** en Descargas: `TARVOKA-debug-00580be-partida-completa.apk`, 116,8 MB, sha256 empieza por `8C93ACDB`. Run 51501392022. Sin validar en Android. Después solo cambió la comprobación del límite de instalaciones al guardar (16, más el segundo par de astilleros), que no afecta a partidas normales.
 - **PR #1867 en `029124e99`:** 94 comprobaciones en verde y 11 en rojo. `rules` era de esta rama (`test_unified_visual_maps` esperaba tres tamaños) y está corregido. `update-emulator` es una caída del propio Godot al importar, sin error del proyecto. Las otras nueve ya fallaban antes de esa ronda; `lifecycle` normal espera permiso de Edwin para bajar el artefacto y regenerar su referencia.
 - **Punto exacto de continuación (23-dic, noche):**
   1. Que Edwin valide en el S23 Ultra el último APK de esta lista: alcances en montañas, alianzas, mapas al azar y duración de los turnos de la IA.

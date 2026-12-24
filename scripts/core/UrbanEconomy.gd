@@ -28,8 +28,9 @@ const TOWNS_MAX_SITES := 128
 const CONQUEST_FIELD := "conquest_opening"
 const MAX_CREDITS := 100000
 const MAX_SITES := 16
-# The complete army on a map with two seas has a shipyard per side on each.
-const MODERN_MAX_SITES := 18
+# The complete army on a map with two seas has a shipyard per side on each:
+# only that second pair may go over the limit.
+const SECOND_SEA_SITES := 2
 const MODERN_PRODUCERS := ["factory","armor_plant","artillery_depot","drone_center","airbase","shipyard"]
 const MAX_UNITS := 256
 const COSTS := {
@@ -122,8 +123,8 @@ static func is_district_economy(economy: Dictionary) -> bool:
 
 static func site_limit(economy: Dictionary) -> int:
     if not is_district_economy(economy):
-        var modern: Variant = economy.get("modern",false)
-        return MODERN_MAX_SITES if modern is bool and modern else MAX_SITES
+        var yards: int = economy["sites"].filter(func(site): return site is Dictionary and str(site.get("kind","")) == "shipyard").size()
+        return MAX_SITES+clampi(yards-2,0,SECOND_SEA_SITES)
     return TOWNS_MAX_SITES if economy[PROFILE_FIELD] == TOWNS_PROFILE else DISTRICT_MAX_SITES
 
 static func can_capture(unit: Dictionary) -> bool:
