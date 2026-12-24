@@ -593,7 +593,7 @@ func load_choices(values: Dictionary) -> void:
 func set_duel(value: bool) -> void:
     for picker in [format_picker,allies_picker,rivals_picker]:
         picker.disabled = value
-    editor_button.visible = not value
+    editor_button.text = "JUGAR EN UN MAPA PROPIO" if value else "CREA TU PROPIO MAPA EN 3D"
     advanced.visible = not value
     start_button.text = "CREAR Y VER EL CÓDIGO" if value else "INICIAR BATALLA"
     if value and not _format.is_empty():

@@ -279,7 +279,6 @@ func _dial() -> void:
 	_next_try = _last_heard+RETRY_MS
 	if peer.connect_to_host(_place["address"],_place["port"]) != OK:
 		return
-	peer.set_no_delay(true)
 	_link = Link.new(peer)
 	_link.send({"t":"hello","protocol":PROTOCOL,"game":_game(),"secret":_secret})
 
@@ -302,7 +301,6 @@ func _answer_the_door(now: int) -> void:
 		if now < _door_until or _strangers.size() >= 4:
 			peer.disconnect_from_host()
 			continue
-		peer.set_no_delay(true)
 		_strangers.append({"link":Link.new(peer,ORDER_LIMIT),"until":now+HELLO_MS})
 	for i in range(_strangers.size()-1,-1,-1):
 		var link: RefCounted = _strangers[i]["link"]

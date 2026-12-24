@@ -448,13 +448,13 @@ Dificultad medida con partidas aleatorias guiadas (victorias sin refuerzos → c
 - **Edificios en batalla.** Vistos en una partida de archipiélago con su acabado final: taller, cuartel, base aérea, base naval, centro de drones y ciudades. En los 50 capítulos de la historia, todas las instalaciones que se muestran usan también el acabado final. Comprobado en ordenador.
 - **Plantilla de infantería.** `test_infantry_camp_roster` prohibía los especialistas hasta que Edwin los aprobara. Ahora exige la regla aprobada: se entrenan en el cuartel y en ningún otro sitio.
 
-- **Duelo por Wi-Fi.** Si se cierra el juego que creó la partida, el duelo se recupera desde Online con el mismo código. Ver [ONLINE_WIFI_43.md](ONLINE_WIFI_43.md).
+- **Duelo por Wi-Fi.** Si se cierra el juego que creó la partida, el duelo se recupera desde Online con el mismo código. También se puede jugar en un mapa propio de dos mandos. Ver [ONLINE_WIFI_43.md](ONLINE_WIFI_43.md).
 - **APK de 4eeebe4c3.** No llegó a generarse: la auditoría encontró scripts de taller de la base aérea y la naval, que dependían de otro ya excluido. El juego no los usa, porque carga los modelos ya horneados de `assets/buildings/finished`. Los 23 quedan fuera del APK y la auditoría los rechaza.
 - **Comprobaciones con cifras antiguas.** Varios flujos esperaban 32 unidades y 8 menús. Hay 36 unidades registradas (33 a la venta) y 9 menús con la pantalla de Wi-Fi. Las cifras nuevas son las que imprimió cada trabajo. La imagen sintética del ciclo de vida de Android dibuja ahora el botón de fin de turno donde lo busca la comprobación.
 - **Siguen fallando sin relación con esto:** la imagen exacta del M04 frente a su referencia V1.2, la auditoría G11 V33 y la publicación del estudio de arte.
 
 **Punto exacto de continuación:**
 1. Historia: C01 y C03 siguen siendo solo de infantería. Valorar los retratos de los comandantes a mayor resolución (los del proyecto miden 160×113).
-2. Duelo por Wi-Fi: probarlo con dos teléfonos; después, equipos y mapas propios en red.
+2. Duelo por Wi-Fi: probarlo con dos teléfonos; después, equipos en red.
 3. Historia, C20, C27 y C49: las rocas del mar parecen bloques cuadrados.
 4. Lista de rendimiento y memoria de las secciones anteriores.

@@ -2781,6 +2781,14 @@ func _request_local_map(state: Dictionary) -> void:
         return
     _pending_local_map = state.duplicate(true)
     _pending_local_map[Identity.STATE_FIELD] = Identity.resolved(skirmish_setup.selected_factions)
+    if _lan_creating:
+        if Conquest.Commands.present(state.get("economy",{})):
+            _pending_local_map = {}
+            editor.say("Un duelo por Wi-Fi se juega en un mapa de dos mandos.")
+            return
+        # Nothing is replaced: the saved battle waits for its player.
+        _confirm_local_map()
+        return
     var dims := Rules.map_size(state["terrain"])
     var opponent := "contra la IA" if board.ai_enabled else "para dos jugadores"
     var goal: String = editor.play_summary() if editor.has_method("play_summary") else "Objetivo de eliminación."
@@ -2799,7 +2807,14 @@ func _confirm_local_map() -> void:
     if not editor.save_before_play():
         return
     var opener := int(candidate["faction"])
+    var for_lan := _lan_creating
+    if for_lan:
+        board.autosave_enabled = false
+        board.ai_enabled = false # Red is the other phone, not the computer.
     if not board.begin_custom_map(candidate):
+        if for_lan:
+            board.autosave_enabled = true
+            board.ai_enabled = true
         editor.show_start_error()
         return
     _pending_visual_factions.clear()
@@ -2808,6 +2823,8 @@ func _confirm_local_map() -> void:
     first_picker.select(opener)
     _set_compact_hud(OS.has_feature("mobile"))
     _sync_restored_battle()
+    if for_lan:
+        _host_lan_match()
 
 func _confirm_new_game() -> void:
     if is_instance_valid(skirmish_setup.map_editor) or not _pending_local_map.is_empty():

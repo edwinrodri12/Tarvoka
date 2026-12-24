@@ -9,6 +9,7 @@ var _input := PackedByteArray()
 var _output := PackedByteArray()
 var _limit := MOST_IN # What the other side may send, unpacked.
 var broken := false
+var _prompt := false # Small orders leave at once, not grouped.
 
 func _init(peer: StreamPeerTCP, limit: int = MOST_IN) -> void:
 	_peer = peer
@@ -41,6 +42,9 @@ func poll() -> Array:
 	if status != StreamPeerTCP.STATUS_CONNECTED:
 		broken = true
 		return messages
+	if not _prompt:
+		_prompt = true
+		_peer.set_no_delay(true)
 	if not _output.is_empty():
 		var sent := _peer.put_partial_data(_output)
 		if sent[0] != OK:

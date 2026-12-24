@@ -19,6 +19,7 @@ No necesita cuenta, servidor ni gasto. Los dos teléfonos deben estar en la mism
 - **Información privada.** El segundo teléfono nunca recibe unidades ocultas por la niebla, créditos ni memoria del rival. Quien crea la partida tiene la batalla completa en su memoria: es un duelo entre personas que se conocen, no una competición con protección contra trampas.
 - **Cortes.** Si se pierde la conexión aparece un aviso, no se pueden dar órdenes y el segundo teléfono vuelve a entrar solo. También puede volver con el mismo código.
 - **Si se cierra el teléfono que creó la partida.** El duelo se guarda aparte después de cada orden, junto con su código. Al volver a Online aparece **Continuar el duelo pendiente**: la partida se abre donde estaba, con el mismo código, y el otro teléfono vuelve a entrar solo. Se olvida al terminar la batalla o al salir a propósito. El teléfono invitado encuentra ya escrito el último código que usó. Si la dirección Wi-Fi cambió, el código también cambia y hay que escribir el nuevo.
+- **Mapas propios.** Al crear la partida, **Jugar en un mapa propio** abre el editor; **Jugar** crea el duelo en ese mapa y muestra el código. Vale cualquier mapa de dos mandos, con sus antenas, capitales, niebla y clima. El segundo teléfono lo recibe entero: no necesita tenerlo guardado.
 - **Partida guardada.** El duelo no toca el autoguardado ni la partida manual. Al salir vuelve la batalla anterior. Guardar, cargar y empezar otra partida quedan bloqueados mientras dura.
 - **Versiones.** Si las unidades, los precios o los requisitos no coinciden, lo dice y no empieza.
 - **Códigos equivocados.** Tras 20 intentos fallidos la partida deja de escuchar 30 segundos.
@@ -31,6 +32,7 @@ El APK pasa a pedir `android.permission.INTERNET`: Android lo exige para cualqui
 
 - `tests/test_lan_match.gd`: códigos, bandos girados, niebla, tres batallas completas entre dos tableros por sockets reales, reconexión, órdenes inválidas, desconocidos y cierre del juego que creó la partida.
 - `tests/test_lan_restore_menu.gd`: el duelo pendiente desde el menú, continuarlo y olvidarlo.
+- `tests/test_lan_own_map.gd`: duelo en un mapa dibujado, con y sin niebla, y rechazo de los mapas de más de dos mandos.
 - `tests/test_lan_two_games.gd`: dos juegos completos en dos procesos del mismo ordenador, desde el menú hasta salir, con el mismo tablero final y el autoguardado intacto.
 - Recorrido visual con el renderizador real a 2316×1080, incluida una pérdida de conexión.
 
@@ -42,5 +44,5 @@ El APK pasa a pedir `android.permission.INTERNET`: Android lo exige para cualqui
 ## Falta para terminar el modo Online
 
 1. Prueba entre dos teléfonos.
-2. Partidas por equipos (2 contra 2 o más) y mapas propios en red.
+2. Partidas por equipos (2 contra 2 o más) en red.
 3. Juego por internet. El servidor y sus pantallas existen (`backend/`, `scripts/online/`, [ONLINE_INTEGRACION_43.md](ONLINE_INTEGRACION_43.md)), pero necesitan alojamiento y cuentas: requiere que Edwin decida el gasto y el proveedor.
