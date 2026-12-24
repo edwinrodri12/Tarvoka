@@ -26,6 +26,7 @@ on:
       - 'tests/fixtures/ReferenceCombatCopies.gd'
       - 'tests/fixtures/P010ReferenceVisibility.gd'
       - 'scripts/core/**'
+      - 'tools/qa/p010_shared_purchases.py'
       - '.github/workflows/p0-10-offline-benchmark.yml'
   workflow_dispatch:
 permissions:
@@ -149,6 +150,8 @@ jobs:
           git fetch --no-tags --depth=1 origin "$baseline"
           cp scripts/core/BasicAI.gd /tmp/p010/optimized.gd
           git show "$baseline:scripts/core/BasicAI.gd" > /tmp/p010/baseline.gd
+          # Units on sale are a rule: both arms buy with the current list.
+          python3 tools/qa/p010_shared_purchases.py /tmp/p010/baseline.gd /tmp/p010/optimized.gd
           cp scripts/core/Visibility.gd /tmp/p010/optimized-visibility.gd
           git show "$baseline:scripts/core/Visibility.gd" > /tmp/p010/baseline-visibility.gd
           # The historical file predates the paired sight API used by the
