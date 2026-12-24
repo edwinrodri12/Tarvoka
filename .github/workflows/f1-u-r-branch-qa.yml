@@ -79,6 +79,11 @@ on:
       - 'tests/test_battle_loading.gd'
       - 'tests/test_full_screen_play.gd'
       - 'scripts/lan/**'
+      - 'scripts/core/Campaign*.gd'
+      - 'scripts/ui/CampaignFieldScreen.gd'
+      - 'tests/campaign_journey.gd'
+      - 'tests/test_campaign_new_maps.gd'
+      - 'tests/test_campaign_power*.gd'
       - 'tests/test_lan_*.gd'
       - 'tests/test_coast_corners.gd'
       - 'tests/test_tile_picker_seams.gd'
@@ -151,6 +156,8 @@ jobs:
           run_headless test_urban_economy 'PASS urban economy:' 300s
           run_headless test_lan_match 'PASS lan match:' 300s
           run_headless test_lan_teams 'PASS lan teams:' 300s
+          run_headless test_campaign_new_maps 'PASS story maps:' 480s
+          run_headless test_campaign_power 'PASS campaign power:' 300s
           run_headless test_lan_restore_menu 'PASS lan restore menu:' 180s
           run_headless test_lan_two_games 'PASS lan two games HOST:' 300s
       - name: OpenGL rendering performance suites
@@ -203,6 +210,7 @@ jobs:
           run_gl test_full_screen_play 'PASS full screen play:' 480s
           run_gl test_lan_own_map 'PASS lan own map:' 480s
           run_gl test_lan_team_menu 'PASS lan team menu:' 480s
+          run_gl test_campaign_power_screen 'PASS campaign power screen:' 300s
           run_gl test_coast_corners 'PASS coast corners:' 120s
           run_gl test_tile_picker_seams 'PASS tile picker seams:' 180s
           run_gl test_direct_site_actions 'PASS read-only site review:' 300s

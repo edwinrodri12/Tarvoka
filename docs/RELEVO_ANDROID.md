@@ -465,7 +465,10 @@ Dificultad medida con partidas aleatorias guiadas (victorias sin refuerzos → c
 
 - **Equipos por Wi-Fi.** Hasta ocho puestos, con la IA en los libres. Ver [ONLINE_WIFI_43.md](ONLINE_WIFI_43.md). Comprobado con varios tableros en un ordenador, no con teléfonos.
 
+- **Historia con vehículos y poderes.** El C01 tiene un carro de combate (y el rival, un vehículo) y el C03 un helicóptero que pasa sobre los escombros. Desde el C08, el líder usa su poder una vez por misión. Ver [EVOLUCION_43.md](EVOLUCION_43.md). La orden `power` se guarda en `history`: las partidas anteriores se abren igual.
+- **Dato de diseño del C01, sin cambiar:** eliminar al rival sin ocupar las dos balizas cuenta como derrota. En 150 partidas simuladas con juego agresivo pasó en 96 sin refuerzos y en 109 con ellos. Conviene que Edwin decida si vale como victoria.
+
 **Punto exacto de continuación:**
-1. Historia: C01 y C03 siguen siendo solo de infantería. Valorar los retratos de los comandantes a mayor resolución (los del proyecto miden 160×113).
+1. Historia: valorar los retratos de los comandantes a mayor resolución (los del proyecto miden 160×113) y la regla del C01 anterior.
 2. Wi-Fi: probar el duelo y los equipos con teléfonos reales.
 3. Lista de rendimiento y memoria de las secciones anteriores.

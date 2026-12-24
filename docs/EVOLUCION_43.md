@@ -6,11 +6,12 @@ Rama [feat/command-evolution-43](https://github.com/edwinrodri12/Tarvoka/tree/fe
 
 ## Activa en todo el juego de escaramuza (24-dic)
 
-Petición de Edwin: incorporar al juego principal la economía, las evoluciones y los poderes. Desde ahora vienen **activados por defecto** en el ejército completo, Conquista, equipos, todos contra todos y mapas propios. El interruptor de Reglas de combate permite quitarlos. Las partidas guardadas sin ellos siguen igual. La campaña y la red conservan sus reglas por ahora.
+Petición de Edwin: incorporar al juego principal la economía, las evoluciones y los poderes. Desde ahora vienen **activados por defecto** en el ejército completo, Conquista, equipos, todos contra todos y mapas propios. El interruptor de Reglas de combate permite quitarlos. Las partidas guardadas sin ellos siguen igual. El Wi-Fi usa las mismas reglas. La campaña tiene los poderes, con la adaptación siguiente.
 
 - **Conquista** usa las mismas proporciones sobre su renta: ciudad 80 → 120 → 176, con mejoras de 160 y 280 créditos (se amortizan en los mismos turnos que 500 y 875 sobre 250). Las demás instalaciones cuestan lo mismo, como las unidades.
 - **Con varios mandos** cada uno tiene su propia recarga (`economy.commands.charge`, en turnos propios), usa el poder de su nación y solo alcanza a su ejército. Nadie mejora instalaciones ni unidades de un aliado.
 - Lo que deja un mando derrotado vuelve a nivel I.
+- **Campaña (24-dic).** Desde el capítulo 8, el líder de cada misión puede usar su poder una vez, a partir de la segunda ronda. Es una orden más de la misión: se guarda con las demás y las partidas anteriores se abren igual. No lo tienen los capítulos 1 a 7, que enseñan las órdenes, ni las treguas del 26 y el 41. La Confederación Solar no tiene tesorería en las misiones, así que su oro paga hasta 2 PV y el depósito de cada unidad. El rival no usa poderes. La mejora de instalaciones y unidades sigue solo en escaramuza, porque las misiones no tienen renta. Reglas en `CampaignPower.gd`; pruebas `test_campaign_power.gd` y `test_campaign_power_screen.gd`. Falta juego humano para valorar la dificultad.
 - Prueba: `tests/test_evolution_everywhere.gd`; con `-- --compare` juega las mismas partidas sin evolución. En cinco partidas IA contra IA, las que acabaron lo hicieron en 48, 82 y 89 fases (62, 86 y sin terminar a las 160 sin evolución). Es una muestra pequeña y falta juego humano.
 
 ## Cómo jugar

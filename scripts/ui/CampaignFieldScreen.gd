@@ -11,6 +11,9 @@ const Shell = preload("res://scripts/ui/CampaignBattleShell.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Board = preload("res://scripts/ui/CampaignFieldBoard.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
+const Power = preload("res://scripts/core/CampaignPower.gd")
+const Flash = preload("res://scripts/ui/CommanderFlash.gd")
+const Prefs = preload("res://scripts/ui/DisplayPreferences.gd")
 
 var mission_rules: Object
 var store: Object
@@ -36,6 +39,8 @@ var begin: Button
 var confirm: Button
 var cancel: Button
 var pass_turn: Button
+var power_button: Button # What the leader of the chapter can do, once.
+var power_note: Label
 var restart: Button
 var choices: HBoxContainer
 var restart_dialog: ConfirmationDialog
@@ -105,6 +110,9 @@ func _ready() -> void:
     detail.add_child(instructions)
     _label(instructions,briefing["objective"],16)
     _label(instructions,briefing["optional"],14)
+    if Power.available(_chapter()):
+        _label(instructions,"PODER DE %s · %s. %s Una vez por misión, desde la segunda ronda." % [
+            str(Style.FACTIONS[briefing["faction"]]["name"]).to_upper(),Power.title(_chapter()),Power.description(_chapter())],14)
     radio_history = RadioLog.new()
     radio_history.name = "HistorialRadio"
     detail.add_child(radio_history)
@@ -117,12 +125,17 @@ func _ready() -> void:
     panel.add_child(choices)
     for choice in briefing["choices"]:
         _button(choices,briefing["choices"][choice],_apply.bind(choice))
+    power_note = _label(panel,"",14)
+    power_note.name = "NotaDePoder"
+    power_note.hide()
     var approval := HBoxContainer.new()
     panel.add_child(approval)
     confirm = _button(approval,"CONFIRMAR",_commit)
     cancel = _button(approval,"CANCELAR",_clear)
     var footer := HBoxContainer.new()
     panel.add_child(footer)
+    power_button = _button(footer,"PODER",_read_power)
+    power_button.name = "PoderDelLider"
     pass_turn = _button(footer,"FIN DE TURNO",_apply.bind("end"))
     restart = _button(footer,"REINICIAR",_confirm_restart)
     restart_dialog = ConfirmationDialog.new()
@@ -272,8 +285,23 @@ func _commit() -> void:
     if not pending_order.is_empty():
         _apply(pending_order)
 
+func _chapter() -> int:
+    return Power.number(mission_rules.CHAPTER)
+
+# First what it does and to how many; then the player confirms.
+func _read_power() -> void:
+    if mission.get("status") != "active" or mission_rules.choice_pending(mission):
+        return
+    var offer: Dictionary = Power.quote(_chapter(),mission)
+    pending = Vector2i(-1,-1)
+    pending_order = Power.ORDER if offer["ready"] else ""
+    _refresh()
+    power_note.text = "%s · %s\n%s" % [Power.title(_chapter()).to_upper(),Power.description(_chapter()),offer["summary"] if offer["ready"] else offer["reason"]]
+    power_note.show()
+    shell.sync()
+
 func _apply(order: String) -> void:
-    var result: Dictionary = mission_rules.act(mission,order)
+    var result: Dictionary = Power.activate(_chapter(),mission) if order == Power.ORDER else mission_rules.act(mission,order)
     if not result["valid"]:
         return
     if not store.save(result["state"],checkpoint_path):
@@ -283,6 +311,8 @@ func _apply(order: String) -> void:
     _set_notice("")
     _preserve_award()
     _clear()
+    if order == Power.ORDER:
+        Flash.present(self,Power.key(_chapter()),Power.title(_chapter()),result["summary"],bool(Prefs.load_config(OS.has_feature("mobile"))["battery_saver"]))
 
 func _clear() -> void:
     pending = Vector2i(-1,-1)
@@ -310,7 +340,13 @@ func _refresh_mission() -> void:
     begin.disabled = not _allowed() if mission.is_empty() else true
     choices.visible = choosing
     confirm.visible = active and not pending_order.is_empty()
+    power_note.hide()
+    power_button.visible = active and not choosing and not confirm.visible and Power.available(_chapter()) and not Power.used(mission)
+    if power_button.visible:
+        power_button.text = "★ PODER" if Power.quote(_chapter(),mission)["ready"] else "PODER"
     confirm.text = "CONFIRMAR ATAQUE" if pending_order.begins_with("attack:") else "CONFIRMAR MOVIMIENTO"
+    if pending_order == Power.ORDER:
+        confirm.text = "ACTIVAR PODER"
     cancel.visible = confirm.visible
     confirm.get_parent().visible = confirm.visible
     pass_turn.visible = active and not choosing
