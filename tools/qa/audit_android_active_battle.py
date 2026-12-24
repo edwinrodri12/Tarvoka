@@ -157,7 +157,7 @@ def audit(checkout, apk_dir, active, network_mode="normal"):
             {name + "-tap.json" for name in qa.POINTS}, "Tap inventory mismatch")
     for name,point in ref["points"].items():
         tap = load(root / (name + "-tap.json"))
-        expected = list(qa.ANDROID_2D_MENU) if name == "menu_after_first" else [
+        expected = list(qa.ANDROID_BATTLE_MENU) if name == "menu_after_first" else [
             round(2280*point[0]),round(1080*point[1])]
         require(tap == dict(control=name,desktop_normalized=point,physical=expected,
                             pid=cold if name in ("home_relaunch","end_relaunch") else original),

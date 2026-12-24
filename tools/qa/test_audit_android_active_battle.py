@@ -107,7 +107,7 @@ class AuditTests(unittest.TestCase):
                     rows[-1]["hud_clear"]=qa.command_hud_clear(root/(previous+".png"),dest)
             write(root/(stage+"-trace.json"),rows)
         for name,point in ref["points"].items():
-            physical=list(qa.ANDROID_2D_MENU) if name=="menu_after_first" else [round(2280*point[0]),round(1080*point[1])]
+            physical=list(qa.ANDROID_BATTLE_MENU) if name=="menu_after_first" else [round(2280*point[0]),round(1080*point[1])]
             write(root/(name+"-tap.json"),dict(control=name,desktop_normalized=point,physical=physical,
                   pid="333" if name in ("home_relaunch","end_relaunch") else "111"))
             for suffix in ("before","after"):

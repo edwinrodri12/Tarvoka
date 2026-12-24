@@ -48,7 +48,7 @@ class FakeDevice:
         self.commands = []
         self.points = {(str(round(2280*x)), str(round(1080*y))): name
                        for name, (x,y) in ref['points'].items()}
-        self.points[tuple(map(str,qa.ANDROID_2D_MENU))] = 'menu_after_first'
+        self.points[tuple(map(str,qa.ANDROID_BATTLE_MENU))] = 'menu_after_first'
 
     def string(self, *args):
         self.commands.append(args)
@@ -309,7 +309,7 @@ class ActiveHostTests(unittest.TestCase):
                     self.assertEqual(receipt['saves']['manual'],hashlib.sha256(encoded(ref['after_first'])).hexdigest())
                     self.assertEqual(receipt['saves']['third'],hashlib.sha256(encoded(ref['after_third'])).hexdigest())
                     menu = json.loads((out/'menu_after_first-tap.json').read_text())
-                    self.assertEqual(menu['physical'],list(qa.ANDROID_2D_MENU))
+                    self.assertEqual(menu['physical'],list(qa.ANDROID_BATTLE_MENU))
                     self.assertNotEqual(menu['physical'],[round(ref['points']['menu_after_first'][0]*2280),
                                                          round(ref['points']['menu_after_first'][1]*1080)])
                     self.assertEqual((out/'menu_after_first-before-tap.png').read_bytes(),b'fake-screen-battle')
