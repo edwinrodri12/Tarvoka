@@ -428,6 +428,8 @@ func _route_system_back() -> void:
         faction_gallery.hide()
     elif is_instance_valid(command_menu) and command_menu.command_confirm_exit.visible:
         command_menu.command_confirm_exit.get_cancel_button().pressed.emit()
+    elif is_instance_valid(command_menu) and command_menu.surrender_confirm_dialog.visible:
+        command_menu.surrender_confirm_dialog.get_cancel_button().pressed.emit()
     elif is_instance_valid(command_menu) and command_menu.production_confirm_dialog.visible:
         command_menu.production_confirm_dialog.get_cancel_button().pressed.emit()
     elif home_menu.is_exit_confirmation_open():
@@ -1120,7 +1122,7 @@ func _ready() -> void:
     add_child(command_menu)
     command_menu.close_requested.connect(_close_command_menu)
     command_menu.visibility_changed.connect(_on_safe_command_visibility)
-    for dialog in [command_menu.command_confirm_exit,command_menu.production_confirm_dialog]:
+    for dialog in [command_menu.command_confirm_exit,command_menu.surrender_confirm_dialog,command_menu.production_confirm_dialog]:
         dialog.visibility_changed.connect(_on_safe_dialog_visibility.bind(dialog))
     command_menu.save_requested.connect(func(): _save_game(); command_menu.refresh())
     command_menu.load_requested.connect(func(): _load_game(); command_menu.refresh())
@@ -1136,6 +1138,7 @@ func _ready() -> void:
     command_menu.inspect_unit_requested.connect(_focus_command_unit)
     command_menu.purchase_requested.connect(_purchase_command_unit)
     command_menu.home_requested.connect(_show_home_menu)
+    command_menu.surrender_requested.connect(_surrender_battle)
     command_menu.objectives_requested.connect(_open_objectives_radar)
 
     # The backdrop is translucent so the map remains visible, but it stops
@@ -1764,6 +1767,7 @@ func _build_battle_hud() -> void:
     immersive_battle_hud.center_requested.connect(
         func(): board.frame_player_force())
     immersive_battle_hud.resupply_requested.connect(_resupply_unit)
+    immersive_battle_hud.undo_requested.connect(func(): board.undo_move())
     immersive_battle_hud.unit_details_requested.connect(_open_unit_detail)
     # The active map-first HUD must own its actual comparison controls.
     # Keep the old command stack hidden; only move these two controls.
@@ -3145,6 +3149,7 @@ func _safe_dialogs() -> Array:
         dialogs.append(home_menu._exit_dialog)
     if is_instance_valid(command_menu):
         dialogs.append(command_menu.command_confirm_exit)
+        dialogs.append(command_menu.surrender_confirm_dialog)
         dialogs.append(command_menu.production_confirm_dialog)
     return dialogs
 
@@ -3725,6 +3730,10 @@ func _locate_objective_unit(unit_id: String) -> void:
     board.message = "Unidad localizada. Comprueba sus estadísticas antes de ordenar."
     board.queue_redraw()
     _close_objectives_radar()
+
+func _surrender_battle() -> void:
+    if board.surrender():
+        _close_command_menu()
 
 func _close_results_screen() -> void:
     if results_panel != null:

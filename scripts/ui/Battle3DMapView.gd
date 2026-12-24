@@ -338,6 +338,7 @@ func _ready() -> void:
     immersive_hud.connect("camp_confirm_requested",Callable(self,"_confirm_3d_order"))
     immersive_hud.connect("end_turn_requested",Callable(self,"_end_turn_3d"))
     immersive_hud.connect("resupply_requested",Callable(self,"_resupply_3d"))
+    immersive_hud.connect("undo_requested",Callable(self,"_undo_move_3d"))
     immersive_hud.connect("unit_details_requested",Callable(self,"_open_3d_unit_detail"))
     immersive_hud.connect("zoom_requested",Callable(self,"_zoom_from_hud"))
     immersive_hud.connect("center_requested",Callable(self,"_center_camera_on_own_units"))
@@ -1458,6 +1459,12 @@ func _end_turn_3d() -> void:
     if int(_current_state().get("winner",-1)) != -1:
         close_view()
     else:
+        _refresh_from_board()
+
+func _undo_move_3d() -> void:
+    if not Orders.can_control(_live_board) or not _order_quote.is_empty() or _has_external_pending_order():
+        return
+    if bool(_live_board.call("undo_move")):
         _refresh_from_board()
 
 func _resupply_3d() -> void:

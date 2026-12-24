@@ -9,6 +9,7 @@ signal load_requested
 signal new_battle_requested
 signal campaign_requested
 signal home_requested
+signal surrender_requested
 signal objectives_requested
 signal battery_requested
 signal ai_speed_requested
@@ -128,6 +129,8 @@ var command_detail_label: Label
 var command_overview_title: Label
 var command_confirm_exit: ConfirmationDialog
 var _exit_quote:Dictionary={}
+var surrender_confirm_dialog: ConfirmationDialog
+var _surrender_quote: Dictionary = {}
 var command_compact := false
 var _show_extra_commands := false
 var _command_header_title: Label
@@ -202,6 +205,13 @@ func _ready() -> void:
     command_confirm_exit.canceled.connect(_discard_exit_quote)
     command_confirm_exit.visibility_changed.connect(_on_exit_visibility_changed)
     add_child(command_confirm_exit)
+    surrender_confirm_dialog = ConfirmationDialog.new()
+    surrender_confirm_dialog.title = "Rendirse"
+    surrender_confirm_dialog.dialog_text = "La batalla termina ahora y cuenta como derrota. Esta decisión no se puede deshacer."
+    Chrome.style_confirmation(surrender_confirm_dialog,"Rendirme","Seguir luchando","danger")
+    surrender_confirm_dialog.confirmed.connect(_confirm_surrender)
+    surrender_confirm_dialog.canceled.connect(func(): _surrender_quote = {})
+    add_child(surrender_confirm_dialog)
     production_confirm_dialog = ConfirmationDialog.new()
     production_confirm_dialog.title = "Confirmar producción"
     Chrome.style_confirmation(production_confirm_dialog,"Producir unidad","Cancelar")
@@ -966,10 +976,11 @@ func refresh(allow_auto_select:bool=true) -> void:
         func(): save_requested.emit())
     command_buttons["settings"] = _action(command_grid,"⚙  AJUSTES",
         func(): _open_command_tab(3))
-    command_buttons["surrender"] = _action(command_grid,"⚑  RENDIRSE · NO DISPONIBLE",
-        Callable(),false)
-    command_buttons["surrender"].tooltip_text = (
-        "La rendición aún no está implementada; este botón no modifica el combate.")
+    command_buttons["surrender"] = _action(command_grid,"⚐  RENDIRSE",
+        _request_surrender,board.has_method("can_surrender") and board.can_surrender())
+    command_buttons["surrender"].tooltip_text = "Termina la batalla ahora. Cuenta como derrota y se pide confirmación."
+    # Against other phones one leaves the match; the computer takes the place.
+    command_buttons["surrender"].visible = board.get("remote") == null
     command_buttons["exit"] = _action(command_grid,"⇥  SALIR AL MENÚ",
         _catalog_callback(_request_exit,0,command_grid))
     command_buttons["exit"].tooltip_text = (
@@ -1501,6 +1512,21 @@ func _request_exit()->void:
         "snapshot":board.state.duplicate(true)}
     command_confirm_exit.popup_centered()
 
+func _request_surrender() -> void:
+    _discard_exit_quote()
+    _discard_production_quote()
+    if not is_visible_in_tree() or not is_instance_valid(board) or not board.can_surrender():
+        return
+    _surrender_quote = {"state":board.state}
+    surrender_confirm_dialog.popup_centered()
+
+# The answer is only good for the battle it was asked about.
+func _confirm_surrender() -> void:
+    var quote: Dictionary = _surrender_quote
+    _surrender_quote = {}
+    if is_visible_in_tree() and is_instance_valid(board) and not quote.is_empty() and is_same(board.state,quote["state"]) and board.can_surrender():
+        surrender_requested.emit()
+
 func _on_exit_visibility_changed()->void:
     if not command_confirm_exit.visible:
         _discard_exit_quote()
@@ -1648,9 +1674,7 @@ func reflow_for_size(viewport: Vector2) -> void:
         command_buttons["resume"].text = (
             "▶  REANUDAR" if command_compact else "▶  REANUDAR BATALLA")
     if command_buttons.has("surrender"):
-        command_buttons["surrender"].text = (
-            "RENDIRSE · N/D" if command_compact
-            else "⚑  RENDIRSE · NO DISPONIBLE")
+        command_buttons["surrender"].text = "⚐  RENDIRSE"
     if command_buttons.has("exit"):
         command_buttons["exit"].text = (
             "⇥  SALIR" if command_compact else "⇥  SALIR AL MENÚ")

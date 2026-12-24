@@ -16,6 +16,7 @@ signal end_turn_requested
 signal zoom_requested(step: int)
 signal center_requested
 signal resupply_requested
+signal undo_requested
 signal unit_details_requested(unit_id: String)
 signal safe_layout_changed
 
@@ -73,6 +74,7 @@ var _advisory_order_snapshot: Dictionary = {}
 var order_cancel: Button
 var end_turn_button: Button
 var supply_button: Button
+var undo_button: Button
 var camp_action_button: Button
 var camp_confirm_button: Button
 var attack_target_button: Button
@@ -380,9 +382,18 @@ func _build() -> void:
     supply_button.pressed.connect(func(): resupply_requested.emit())
     add_child(supply_button)
     _corner(supply_button,Control.PRESET_BOTTOM_RIGHT,-337,-65,-202,-19)
+    undo_button = Button.new()
+    undo_button.name = "DeshacerMovimiento"
+    undo_button.text = "↶ DESHACER"
+    undo_button.tooltip_text = "Devuelve la unidad a la casilla de la que salió"
+    undo_button.custom_minimum_size = Vector2(132,44)
+    undo_button.pressed.connect(func(): undo_requested.emit())
+    add_child(undo_button)
+    _corner(undo_button,Control.PRESET_BOTTOM_RIGHT,-192,-122,-9,-78)
     unit_panel.hide()
     order_panel.hide()
     supply_button.hide()
+    undo_button.hide()
 
 func _on_unit_card_input(event: InputEvent) -> void:
     # Android may deliver a direct screen touch instead of an emulated
@@ -538,6 +549,7 @@ func _clear_unavailable_projection() -> void:
     camp_confirm_button.disabled = true
     supply_button.hide()
     supply_button.disabled = true
+    undo_button.hide()
     end_turn_button.disabled = true
     end_turn_button.tooltip_text = "Estado de turno no válido"
     # Cancellation remains available; never silently discard a prepared order.
@@ -776,6 +788,7 @@ func refresh_from_board() -> void:
         end_turn_button.tooltip_text = "Finalizar tu turno"
     supply_button.visible = has_unit and winner == -1 and not control_locked and bool(board.can_resupply_selected())
     supply_button.disabled = not supply_button.visible
+    undo_button.visible = board.has_method("can_undo_move") and bool(board.can_undo_move())
 
 func set_map_tools_open(open: bool) -> void:
     _map_tools_open = open
@@ -900,6 +913,7 @@ func reflow_for_size(viewport: Vector2) -> void:
             # Keep the order notice to the right of the minimap, not over it.
             _corner(order_panel,Control.PRESET_TOP_RIGHT,-320,66,-9,118)
         _corner(end_turn_button,Control.PRESET_BOTTOM_RIGHT,-193,-67,-9,-9)
+        _corner(undo_button,Control.PRESET_BOTTOM_RIGHT,-193,-198 if viewport.x < 650.0 else -121,-9,-154 if viewport.x < 650.0 else -77)
         if viewport.x < 650.0:
             # On exceptionally narrow horizontal windows the supply button
             # would collide with the unit card. Stack it above End Turn.
@@ -919,6 +933,7 @@ func reflow_for_size(viewport: Vector2) -> void:
         _corner(idle_label,Control.PRESET_BOTTOM_LEFT,12,-42,325,-11)
         _corner(order_panel,Control.PRESET_CENTER_TOP,-190,70,190,127)
         _corner(end_turn_button,Control.PRESET_BOTTOM_RIGHT,-205,-74,-11,-12)
+        _corner(undo_button,Control.PRESET_BOTTOM_RIGHT,-205,-128,-11,-84)
         _corner(supply_button,Control.PRESET_BOTTOM_RIGHT,-378,-78,-217,-12)
         unit_icon.custom_minimum_size = Vector2(65,65)
         unit_name.add_theme_font_size_override("font_size",15)

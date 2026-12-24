@@ -51,6 +51,8 @@ static func encode(state: Dictionary) -> String:
         snapshot["map_seed"] = int(state["map_seed"])
     if state.get("enemy_intel") == "basic":
         snapshot["enemy_intel"] = "basic"
+    if state.has("surrendered"):
+        snapshot["surrendered"] = state["surrendered"]
     if state.has(Scenarios.GEOGRAPHY_FIELD):
         snapshot[Scenarios.GEOGRAPHY_FIELD] = int(state[Scenarios.GEOGRAPHY_FIELD])
     if state.has("opening"):
@@ -155,6 +157,10 @@ static func _decode_owned_data(state: Dictionary, dimensions: Vector2i) -> Dicti
         return {}
     state["faction"] = int(state["faction"])
     state["winner"] = int(state["winner"])
+    if state.has("surrendered"):
+        if not _whole(state["surrendered"]):
+            return {}
+        state["surrendered"] = int(state["surrendered"])
     if state.has("opening"):
         if not state["opening"] is Dictionary:
             return {}
@@ -441,6 +447,11 @@ static func _valid_state(state: Dictionary) -> bool:
             return false
         if expected_winner == -1:
             expected_winner = Relays.score_winner(scoreboard)
+    # Given up: only possible while nobody had won by the rules.
+    if state.has("surrendered"):
+        if not state["surrendered"] is int or state["surrendered"] not in [0,1] or expected_winner != -1:
+            return false
+        expected_winner = 1-int(state["surrendered"])
     if state["winner"] != expected_winner:
         return false
     return true

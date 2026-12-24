@@ -65,7 +65,10 @@ static func report(state: Dictionary) -> Dictionary:
                 base_counts[owner] += 1
     var title := "VICTORIA" if winner == 0 else "DERROTA"
     var cause := ("Victoria por control de relés" if win_by_relay else "Victoria por eliminación")
-    if not win_by_relay and (survivors[1-winner] > 0 or (state.has("control") and not has_relay)):
+    if state.get("surrendered") is int and state["surrendered"] == 1-winner:
+        cause = "Victoria por rendición"
+        win_by_relay = false
+    elif not win_by_relay and (survivors[1-winner] > 0 or (state.has("control") and not has_relay)):
         # A legacy terminal save may have a different victory source;
         # never claim a total rout while the loser still has active units.
         cause = "Victoria registrada por el motor de batalla"
@@ -100,6 +103,8 @@ static func banner(state: Dictionary, viewer: int) -> Dictionary:
     var prefix: String = "Objetivo cumplido." if victory else "Tu ejercito fue derrotado."
     if facts["relay_victory"]:
         prefix = "Control territorial asegurado." if victory else "El enemigo alcanzo la senal territorial."
+    elif facts["cause"] == "Victoria por rendición":
+        prefix = "El rival se ha rendido." if victory else "Te has rendido."
     elif facts["cause"] != "Victoria por eliminación":
         prefix = "Victoria registrada por el motor de batalla." if victory else "Derrota registrada por el motor de batalla."
     var suffix: String = "Puedes comenzar otra partida." if victory else "Intenta una estrategia diferente."

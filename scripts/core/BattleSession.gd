@@ -210,6 +210,16 @@ static func purchase(state: Dictionary, factory_pos: Vector2i, role: String) -> 
             order["state"] = Visibility.update_exploration_owned(order["state"])
     return order
 
+# Whoever is on duty gives the battle up. The armies stay as they were and
+# the save keeps why it ended, so no one reads it as an elimination.
+static func surrender(state: Dictionary) -> Dictionary:
+    if not _valid_action_authority(state):
+        return {"valid":false,"state":state.duplicate(true)}
+    var next: Dictionary = state.duplicate(true)
+    next["surrendered"] = next["faction"]
+    next["winner"] = 1-int(next["faction"])
+    return {"valid":true,"state":next,"action":"surrender"}
+
 static func resupply(state: Dictionary, unit_id: String) -> Dictionary:
     if not _valid_action_authority(state) or not Opening.can_order(state):
         return {"valid":false, "state":state.duplicate(true)}

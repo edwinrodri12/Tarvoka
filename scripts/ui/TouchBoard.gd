@@ -1441,9 +1441,61 @@ func _commit_order(order: Dictionary) -> bool:
         return false
     return _finish_order(kind,unit_id,cell,enemy_id,result)
 
+# The last move of the person on duty can be taken back while nothing else
+# has happened and it showed nothing new: never a way to peek under the fog.
+var _before_move: Dictionary = {}
+
+func can_undo_move() -> bool:
+    return not _before_move.is_empty() and is_same(state,_before_move["after"]) and remote == null and not campaign_locked and not _ai_running and not compare_mode and pending_order.is_empty() and int(state.get("winner",-1)) == -1 and _may_command()
+
+func undo_move() -> bool:
+    if not can_undo_move():
+        return false
+    var unit_id: String = _before_move["unit"]
+    state = _before_move["before"]
+    _before_move = {}
+    _retire_movement(unit_id)
+    unit_headings.erase(unit_id)
+    selected_id = unit_id
+    selected_factory_pos = Vector2i(-1,-1)
+    message = "Movimiento deshecho."
+    tactical_action_committed.emit({"kind":"undo","unit_id":unit_id,"result":{}})
+    _write_autosave()
+    queue_redraw()
+    return true
+
+static func _move_showed_nothing(before: Dictionary, after: Dictionary) -> bool:
+    if not Visibility.enabled(before):
+        return true
+    var side: int = before["faction"]
+    var known: Dictionary = Visibility.visible_cells(before,side)
+    for cell in Visibility.visible_cells(after,side):
+        if not known.has(cell):
+            return false
+    return true
+
+func can_surrender() -> bool:
+    return remote == null and not campaign_locked and not _ai_running and int(state.get("winner",-1)) == -1 and _may_command()
+
+func surrender() -> bool:
+    if not can_surrender():
+        return false
+    var result: Dictionary = Session.surrender(state)
+    if not result["valid"]:
+        return false
+    cancel_selection()
+    state = result["state"]
+    message = "Te has rendido."
+    _write_autosave()
+    queue_redraw()
+    return true
+
 func _finish_order(kind: String, unit_id: String, cell: Vector2i, enemy_id: String, result: Dictionary) -> bool:
     var prior_state: Dictionary = state
     state = result["state"]
+    _before_move = {}
+    if kind == "move" and remote == null and not result.get("interrupted",false) and _move_showed_nothing(prior_state,state):
+        _before_move = {"before":prior_state,"after":state,"unit":unit_id}
     if kind == "attack":
         _record_attack_effect(prior_state, result, unit_id, enemy_id)
     elif kind=="attack_camp":
