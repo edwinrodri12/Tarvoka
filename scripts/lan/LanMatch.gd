@@ -16,6 +16,7 @@ const Link = preload("res://scripts/lan/LanLink.gd")
 const View = preload("res://scripts/lan/LanView.gd")
 const Orders = preload("res://scripts/lan/LanOrders.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
+const Store = preload("res://scripts/core/SaveStore.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const PROTOCOL := 1
@@ -27,6 +28,12 @@ const RETRY_MS := 1500
 const ANSWER_MS := 1500 # A local network answers far sooner.
 const MOST_WRONG := 20 # Wrong codes before the door closes for a while.
 const DOOR_MS := 30000
+# Android may close the game of the phone that keeps the battle. It is saved
+# after every order, apart from the person's own matches, with its door: at
+# the same address the code is the same and the rival comes back alone.
+const BATTLE := "user://tarvoka_wifi_batalla_v1.json"
+const DOOR := "user://tarvoka_wifi_puerta_v1.json"
+const LAST_CODE := "user://tarvoka_wifi_codigo_v1.txt"
 
 var hosting := false
 var code := ""
@@ -52,6 +59,7 @@ var _last_ping := 0
 var _next_try := 0
 var _wrong := 0
 var _door_until := 0
+var _unfinished := false # A saved battle whose rival has not come back yet.
 
 func _init() -> void:
 	name = "PartidaWifi"
@@ -60,15 +68,60 @@ func _init() -> void:
 # --- opening and closing -------------------------------------------------
 
 func host(state: Dictionary, address: String = "") -> bool:
+	return _open(state,address,-1,Crypto.new().generate_random_bytes(2).decode_u16(0))
+
+# The battle that this phone was keeping when the game was closed, or {}.
+static func unfinished() -> Dictionary:
+	if not FileAccess.file_exists(DOOR):
+		return {}
+	var door: Variant = JSON.parse_string(FileAccess.get_file_as_string(DOOR))
+	if not door is Dictionary or not door.get("port") is float or not door.get("secret") is float \
+			or int(door["port"]) not in Code.PORTS or int(door["secret"]) not in range(65536):
+		return {}
+	var state: Dictionary = Store.load(BATTLE)
+	if state.is_empty() or int(state.get("winner",-1)) != -1:
+		return {}
+	return {"state":state,"port":int(door["port"]),"secret":int(door["secret"])}
+
+func resume(kept: Dictionary, address: String = "") -> bool:
+	if not _open(kept["state"],address,kept["port"],kept["secret"]):
+		return false
+	_unfinished = true
+	return true
+
+static func forget() -> void:
+	for path in [DOOR,BATTLE,BATTLE+".bak"]:
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+static func last_code() -> String:
+	return FileAccess.get_file_as_string(LAST_CODE) if FileAccess.file_exists(LAST_CODE) else ""
+
+static func _write(path: String, text: String) -> void:
+	var file := FileAccess.open(path,FileAccess.WRITE)
+	if file != null:
+		file.store_string(text)
+
+func _keep() -> void:
+	if int(_state.get("winner",-1)) != -1:
+		forget()
+	elif Store.save(_state,BATTLE,_revision > 1 or _unfinished):
+		_write(DOOR,JSON.stringify({"port":Code.read(code)["port"],"secret":_secret}))
+
+func _open(state: Dictionary, address: String, usual_port: int, secret: int) -> bool:
 	leave()
 	networks = Code.addresses() if address.is_empty() else [address]
 	if networks.is_empty():
 		return false
 	address = networks[0]
-	for port in Code.PORTS:
+	var ports: Array = Code.PORTS.duplicate()
+	if usual_port in ports:
+		ports.erase(usual_port)
+		ports.push_front(usual_port)
+	for port in ports:
 		_server = TCPServer.new()
 		if _server.listen(port,"*") == OK:
-			_secret = Crypto.new().generate_random_bytes(2).decode_u16(0)
+			_secret = secret
 			code = Code.write(address,port,_secret)
 			hosting = not code.is_empty()
 			break
@@ -92,10 +145,18 @@ func join(text: String) -> bool:
 		return false
 	code = text
 	_secret = _place["secret"]
+	_write(LAST_CODE,text)
 	_dial()
 	return true
 
 func leave() -> void:
+	# Leaving on purpose ends the battle; giving up the wait for a rival who
+	# has not come (back) does not touch what was saved.
+	if hosting and arrived:
+		forget()
+	elif arrived and FileAccess.file_exists(LAST_CODE):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(LAST_CODE))
+	_unfinished = false
 	if _link != null:
 		_link.send({"t":"leave"})
 		_link.poll()
@@ -126,6 +187,8 @@ func status() -> String:
 	if rival_left:
 		return "El rival ha salido de la partida."
 	if not arrived:
+		if _unfinished:
+			return "Tu duelo sigue donde estaba. Esperando a que vuelva el rival…"
 		return "Esperando al otro teléfono…" if hosting else "Buscando la partida…"
 	if not connected:
 		return "Conexión perdida. Reintentando…"
@@ -271,6 +334,7 @@ func _answer_the_door(now: int) -> void:
 		_link.send({"t":"welcome","rev":_revision,"state":View.guest_state(_state)})
 		if not arrived:
 			arrived = true
+			_keep()
 			rival_arrived.emit()
 		status_changed.emit()
 
@@ -295,6 +359,7 @@ func _from_guest(message: Dictionary) -> void:
 func _publish(before: Dictionary, order: Dictionary, result: Dictionary, own: bool) -> void:
 	_state = result["state"]
 	_revision += 1
+	_keep()
 	if _link == null:
 		return
 	var kind := "turn" if order["kind"] == "end_turn" else "step"

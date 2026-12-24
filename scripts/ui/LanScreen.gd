@@ -9,6 +9,7 @@ signal join_requested(code: String)
 signal network_requested
 signal resume_requested
 signal leave_requested
+signal restore_requested
 
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Backdrop = preload("res://scripts/ui/GameUiBackdrop.gd")
@@ -25,6 +26,7 @@ var join_button: Button
 var network_button: Button
 var resume_button: Button
 var leave_button: Button
+var restore_button: Button
 var back_button: Button
 var _start: Control
 var _match: Control
@@ -64,6 +66,8 @@ func _ready() -> void:
 	_text(first,"CREAR PARTIDA",21,Chrome.GOLD)
 	_text(first,"Elige el mapa y las reglas. Este teléfono te dará un código para tu rival.",17,Chrome.TEXT)
 	create_button = _button(first,"CREAR PARTIDA","primary",func(): create_requested.emit())
+	restore_button = _button(first,"CONTINUAR EL DUELO PENDIENTE","primary",func(): restore_requested.emit())
+	restore_button.hide()
 	var second := _card(_start)
 	_text(second,"UNIRSE",21,Chrome.GOLD)
 	_text(second,"Escribe el código que aparece en el otro teléfono.",17,Chrome.TEXT)
@@ -124,8 +128,13 @@ func _ask_join() -> void:
 	if not code_field.text.strip_edges().is_empty():
 		join_requested.emit(code_field.text)
 
-func show_start(note: String = "") -> void:
+# "pending": this phone keeps a duel that was cut short. "last": the code of
+# the match this phone was in, so the person does not type it again.
+func show_start(note: String = "", pending: bool = false, last: String = "") -> void:
 	page = "start"
+	restore_button.visible = pending
+	if code_field.text.is_empty():
+		code_field.text = last
 	_start.show()
 	_match.hide()
 	status_label.text = note

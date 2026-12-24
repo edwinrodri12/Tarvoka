@@ -46,6 +46,9 @@ func _run() -> void:
 			continue
 		board.selected_factory_pos = site["pos"]
 		menu.open_for(board,"Produccion")
+		# A city produces nothing: the menu opens another installation instead.
+		if board.selected_factory_pos != site["pos"]:
+			continue
 		if menu.production_purchase_buttons.size() > best_count:
 			best_count = menu.production_purchase_buttons.size()
 			best = site["pos"]

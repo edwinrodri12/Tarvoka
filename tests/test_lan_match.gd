@@ -33,8 +33,9 @@ func _run() -> void:
 	for setting in [[true,true,0],[false,false,1],[true,false,1]]:
 		await _battle(setting[0],setting[1],setting[2])
 	await _strangers()
+	await _closed_by_android()
 	if failures == 0:
-		print("PASS lan match: %d checks; codes, mirrored seats, filtered fog, whole battles over loopback, reconnection and strangers" % checks)
+		print("PASS lan match: %d checks; codes, mirrored seats, filtered fog, whole battles over loopback, reconnection, strangers and a closed game" % checks)
 	quit(1 if failures else 0)
 
 func _codes() -> void:
@@ -137,6 +138,69 @@ func _battle(fog: bool, conquest: bool, opener: int) -> void:
 	guest.leave()
 	_check(await _until(func(): return host.rival_left),"the host learns that the rival left")
 	host.leave()
+	for node in [first,second]:
+		node.stop_remote()
+		node.free()
+	host.free()
+	guest.free()
+
+# The phone that keeps the battle loses its game without a word.
+func _closed_by_android() -> void:
+	_check(Match.unfinished().is_empty(),"leaving on purpose keeps nothing")
+	var seats := await _seat(true,true,0)
+	var first: Control = seats[0]
+	var second: Control = seats[1]
+	for i in 6: Driver.decide(first)
+	first.selected_id = ""
+	first.finish_turn()
+	_check(await _until(func(): return second._may_command() and not second._ai_running),"the rival plays")
+	for i in 3: Driver.decide(second)
+	var truth: Dictionary = host._state.duplicate(true)
+	var code: String = host.code
+	host._server.stop()
+	host._link.close()
+	host.free()
+	first.remote = null
+	first.free()
+	_check(await _until(func(): return not guest.connected),"the rival notices")
+	_check(not second._may_command(),"and cannot command meanwhile")
+	# Another match that nobody joins does not erase the one cut short.
+	var other := Match.new()
+	root.add_child(other)
+	_check(other.host(truth,"127.0.0.1"),"another door opens")
+	other.leave()
+	other.free()
+	var kept := Match.unfinished()
+	_check(not kept.is_empty() and Codec.encode(kept["state"]) == Codec.encode(truth),"the last order is on disk")
+	if kept.is_empty(): return
+	# The wait may be given up and taken again.
+	host = Match.new()
+	root.add_child(host)
+	_check(host.resume(kept,"127.0.0.1"),"the door opens again")
+	host.leave()
+	_check(not Match.unfinished().is_empty(),"giving up the wait keeps the battle")
+	_check(host.resume(Match.unfinished(),"127.0.0.1"),"and again")
+	_check(host.code == code,"with the same code")
+	first = Board.new()
+	first.size = Vector2(800,600)
+	root.add_child(first)
+	first.play_remote(host,kept["state"])
+	_check(await _until(func(): return host.connected and guest.connected),"the rival comes back alone")
+	_check(await _until(func(): return _same(first,second)),"same battle in both "+_difference(first,second))
+	_check(await _until(func(): return second._may_command() and not second._ai_running),"the turn is still the rival's")
+	for i in 3: Driver.decide(second)
+	second.selected_id = ""
+	second.finish_turn()
+	_check(await _until(func(): return first._may_command() and not first._ai_running and _same(first,second)),"and it goes on")
+	Driver.decide(first)
+	guest.leave()
+	await _until(func(): return host.rival_left)
+	host.leave()
+	_check(Match.unfinished().is_empty(),"leaving on purpose forgets it")
+	# Damaged files are ignored.
+	Match._write(Match.DOOR,"{\"port\":1,\"secret\":2}")
+	_check(Match.unfinished().is_empty(),"a damaged door")
+	Match.forget()
 	for node in [first,second]:
 		node.stop_remote()
 		node.free()

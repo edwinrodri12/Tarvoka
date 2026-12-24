@@ -1196,6 +1196,7 @@ func _ready() -> void:
     lan_screen.network_requested.connect(_next_lan_network)
     lan_screen.resume_requested.connect(_resume_lan_battle)
     lan_screen.leave_requested.connect(_leave_lan_match)
+    lan_screen.restore_requested.connect(_restore_lan_match)
 
     story_chapter_menu = StoryChapterMenu.new()
     add_child(story_chapter_menu)
@@ -3408,7 +3409,27 @@ func _open_lan_screen() -> void:
     _lan_creating = false
     skirmish_setup.set_duel(false)
     home_menu.hide()
-    lan_screen.show_start()
+    _show_lan_start()
+    _reveal_screen(lan_screen)
+
+func _show_lan_start(note: String = "") -> void:
+    lan_screen.show_start(note,not LanMatch.unfinished().is_empty(),LanMatch.last_code())
+
+# The duel this phone was keeping when Android closed the game.
+func _restore_lan_match() -> void:
+    var kept: Dictionary = LanMatch.unfinished()
+    if kept.is_empty():
+        _show_lan_start("Ese duelo ya no se puede recuperar.")
+        return
+    _new_lan_match()
+    if not lan_match.resume(kept):
+        _leave_lan_match("Este teléfono no está en ninguna red Wi-Fi. Conéctate a una o activa el punto de acceso y vuelve a intentarlo.")
+        return
+    lan_match.rival_arrived.connect(_resume_lan_battle)
+    board.play_remote(lan_match,kept["state"])
+    _set_compact_hud(OS.has_feature("mobile"))
+    _sync_restored_battle()
+    _refresh_lan()
     _reveal_screen(lan_screen)
 
 func _close_lan_screen() -> void:
@@ -3478,7 +3499,7 @@ func _leave_lan_match(note: String = "") -> void:
         board.autosave_enabled = true
         _sync_restored_battle()
     _refresh_lan()
-    lan_screen.show_start(note)
+    _show_lan_start(note)
     _reveal_screen(lan_screen)
 
 func _lan_forbids() -> bool:

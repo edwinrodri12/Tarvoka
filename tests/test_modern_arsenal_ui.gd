@@ -43,7 +43,7 @@ func _run() -> void:
     main._new_game()
     assert(board.state == previous)
     assert(economy.get_selected_id() == 1) # modern always activates its bases
-    assert(dialog.dialog_text.contains("32 clases modernas"))
+    assert(dialog.dialog_text.contains("ejército moderno"))
     main._confirm_new_game()
     assert(board.modern_roster and board.specialized_roster)
     assert(board.current_scenario_id == 3)
@@ -54,7 +54,7 @@ func _run() -> void:
     main._process(0.0)
     assert(report.text.contains("2500 creditos"))
     assert(report.text.contains("+250/turno"))
-    assert(production.item_count == 32)
+    assert(production.item_count == Roles.catalog().size())
     assert(buy.disabled)
     assert(Codec.decode(Codec.encode(board.state)) == board.state)
 
@@ -105,7 +105,7 @@ func _run() -> void:
     assert(scenarios.get_selected_id() == 3)
     assert(economy.get_selected_id() == 1)
     main._process(0.0)
-    assert(production.item_count == 32)
+    assert(production.item_count == Roles.catalog().size())
 
     # Classic mode still has exactly five legal workshop choices, no navy.
     roster.select(1)
@@ -119,5 +119,5 @@ func _run() -> void:
         for suffix in ["",".bak",".tmp"]:
             DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix))
     main.queue_free()
-    print("PASS modern Android UI: 32 class roster, naval dock and airbase purchases, credits and save restore")
+    print("PASS modern Android UI: 33 class roster, naval dock and airbase purchases, credits and save restore")
     quit(0)

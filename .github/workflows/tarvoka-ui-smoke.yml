@@ -285,7 +285,7 @@ jobs:
                 grep -Fxq 'PASS tactical briefing: 4 viewer-specific counters, strict fog privacy, correct second player and read-only command UI' "/tmp/${test}.log"
                 ;;
               test_unit_art)
-                grep -Fxq 'PASS 32 unique art silhouettes, seven structures, realtime rendering, fog-safe motion and Android gallery' "/tmp/${test}.log"
+                grep -Fxq 'PASS 36 unique art silhouettes, seven structures, realtime rendering, fog-safe motion and Android gallery' "/tmp/${test}.log"
                 ;;
               test_display_preferences)
                 grep -Fxq 'PASS persistent display preferences: validation, UI toggles, minimized map, restart and save isolation' "/tmp/${test}.log"

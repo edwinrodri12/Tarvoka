@@ -31,7 +31,7 @@ jobs:
           timeout --signal=TERM --kill-after=5s 480s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_p010_logistics_snapshots.gd 2>&1 | tee /tmp/logistics-parity/results.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/logistics-parity/results.log; then exit 1; fi
           grep -F 'PASS logistics quote boundaries: 34960 base and 3200 truck comparisons' /tmp/logistics-parity/results.log
-          grep -F 'PASS logistics resupply parity: 4224 exact snapshots, 1608 legal (1152 base, 456 truck), 2616 detached denials, 1224 authoritative services' /tmp/logistics-parity/results.log
+          grep -F 'PASS logistics resupply parity: 4752 exact snapshots, 1848 legal (1296 base, 552 truck), 2904 detached denials, 1416 authoritative services' /tmp/logistics-parity/results.log
           grep '^LOGISTICS_SNAPSHOT_AB ' /tmp/logistics-parity/results.log | sed 's/^LOGISTICS_SNAPSHOT_AB //' > /tmp/logistics-parity/metrics.jsonl
           test "$(wc -l < /tmp/logistics-parity/metrics.jsonl)" -eq 3
       - uses: actions/upload-artifact@v4

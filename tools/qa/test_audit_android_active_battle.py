@@ -40,7 +40,7 @@ def pattern(path,mode):
         draw.rectangle((30,20,250,45),fill=gold)
         draw.rectangle((65,325,550,360),fill=gold)
     else:
-        draw.rectangle((900,20,1200,60),fill=gold)
+        draw.rectangle((1970,945,2230,1035),fill=gold)  # end-turn button
     image.save(path)
 
 
