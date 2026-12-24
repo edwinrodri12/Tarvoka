@@ -104,7 +104,7 @@ static func attack(state: Dictionary, attacker_id: String, defender_id: String) 
     # A defender cannot magically shoot an attacker outside its own faction
     # sight. The shot may reveal combat effects, but never unlocks omniscience.
     var defender_side: int = 1 - int(state["faction"])
-    var counter_visible: bool = not Visibility.enabled(state) or Visibility.is_unit_visible(state,defender_side,attacker_id)
+    var counter_visible: bool = not Visibility.enabled(state) or Visibility.is_unit_visible(_eyes_of(state,defender_id),defender_side,attacker_id)
     var action: Dictionary = BattleActions.attack(state["units"], attacker_id, defender_id, state["faction"],counter_visible,Rules.map_size(state["terrain"]),state["terrain"],state.get("economy",{}),state.get("camps",[]))
     var applied: Dictionary = _apply(state, action)
     if applied.get("valid", false):
@@ -112,6 +112,26 @@ static func attack(state: Dictionary, attacker_id: String, defender_id: String) 
         applied["defender_id"] = defender_id
         Evolution.award(applied)
     return applied
+
+# Everybody against everybody: only what the defender itself sees counts, not
+# what its other enemies see. "defender_side" is where those eyes must be.
+static func _eyes_of(state: Dictionary, unit_id: String) -> Dictionary:
+    if not Commands.everyone_alone(state.get("economy")):
+        return state
+    for unit in state["units"]:
+        if unit["id"] == unit_id:
+            var own: Dictionary = state.duplicate(false)
+            own["units"] = state["units"].filter(func(other): return other["faction"] == state["faction"] or Commands.of(other) == Commands.of(unit))
+            own["economy"] = state["economy"].duplicate(false)
+            own["economy"]["sites"] = state["economy"]["sites"].filter(func(site): return Commands.of(site) == Commands.of(unit))
+            return own
+    return state
+
+# After an order of the computer the board goes back to the person watching.
+static func come_home_owned(state: Dictionary) -> void:
+    Commands.look_owned(state,Commands.viewer(state))
+    if Visibility.enabled(state):
+        Visibility.update_exploration_owned(state)
 
 # Explicit scenario-only API; no standard skirmish UI or unapproved defaults.
 static func configure_camps(state:Dictionary,rules:Dictionary) -> Dictionary:
@@ -192,6 +212,18 @@ static func resupply(state: Dictionary, unit_id: String) -> Dictionary:
     return action
 
 static func end_turn(state: Dictionary, camp_service_policy: Dictionary = {}) -> Dictionary:
+    if not Commands.everyone_alone(state.get("economy")):
+        return _end_turn(state,camp_service_policy)
+    if not _valid_action_authority(state):
+        return {"valid":false,"state":state.duplicate(true)}
+    var result: Dictionary = _end_turn(Commands.look(state,Commands.active(state["economy"])),camp_service_policy)
+    if result["valid"]:
+        come_home_owned(result["state"])
+    else:
+        result["state"] = state.duplicate(true)
+    return result
+
+static func _end_turn(state: Dictionary, camp_service_policy: Dictionary) -> Dictionary:
     # Configured camp phases and explicit legacy service requests are
     # atomic: validate before any upkeep or end-turn side effect.
     if state.has(Camps.RULES_FIELD):

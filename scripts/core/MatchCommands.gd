@@ -16,7 +16,17 @@ const MAX_COMMANDS := 4
 const NATIONS := "nations"
 # Turn order of each format; "human" are the commands played by people when
 # the rest is computer-controlled.
+#
+# "free" is everybody against everybody. The engine still sees two sides: the
+# command being looked at and all the others. The sides are dealt again for
+# whoever acts (look_owned), so movement, combat, fog and the computer follow
+# their usual rules. Between actions the board is always dealt for viewer().
+const FREE := "free" # Edge of the map of every command; marks these matches.
+const MEMORY := "memory" # What each command has explored and last seen.
+const SIEGES := "sieges" # Captures between two commands on the same side now.
+const MAX_CELLS := 1200
 const FORMATS := {
+	"ffa": {"sides":[0,1,0,1], "human":[0], "free":true},
 	"1v2": {"sides":[0,1,1], "human":[0]},
 	"2v2": {"sides":[0,1,0,1], "human":[0]},
 	"coop": {"sides":[0,1,0,1], "human":[0,2]},
@@ -42,6 +52,125 @@ static func enroll(economy: Dictionary, format: String, treasuries: Array, all_h
 		purses[hand[side]] = 0
 	economy[FIELD] = {"sides":sides.duplicate(), "human":human, "active":0,
 		"hand":hand, "credits":purses}
+	if FORMATS[format].get("free",false):
+		economy[FIELD][FREE] = sides.duplicate()
+		economy[FIELD][SIEGES] = []
+		economy[FIELD][MEMORY] = []
+		for i in range(sides.size()):
+			economy[FIELD][MEMORY].append({})
+
+static func everyone_alone(economy: Variant) -> bool:
+	return present(economy) and economy[FIELD].has(FREE)
+
+# Sides by place on the map: they never change, unlike those of a free match.
+static func edges(economy: Dictionary) -> Array:
+	return economy[FIELD].get(FREE,economy[FIELD]["sides"])
+
+# Free match: the command the board is dealt for, alone on its side.
+static func focus(economy: Dictionary) -> int:
+	var sides: Array = economy[FIELD]["sides"]
+	return sides.find(0) if sides.count(0) == 1 else sides.find(1)
+
+# Free match: whose eyes the board uses between actions. The person on duty,
+# or the first one still fighting while the computer plays.
+static func viewer(state: Dictionary) -> int:
+	var economy: Dictionary = state["economy"]
+	if human(economy,active(economy)):
+		return active(economy)
+	var first := -1
+	for command in range(count(economy)):
+		if human(economy,command):
+			if fighting(state["units"],command):
+				return command
+			first = command if first < 0 else first
+	return first if first >= 0 else active(economy)
+
+static func look(state: Dictionary, command: int) -> Dictionary:
+	var result: Dictionary = state.duplicate(true)
+	look_owned(result,command)
+	return result
+
+# Deals the sides again: "command" on its own edge, everybody else opposite.
+# The caller owns the state and refreshes the fog of the new board.
+static func look_owned(state: Dictionary, command: int) -> void:
+	_bank(state)
+	_deal(state,command)
+
+# Puts away what only two sides can show at a time: purses and fog memory.
+static func _bank(state: Dictionary) -> void:
+	var economy: Dictionary = state["economy"]
+	var data: Dictionary = economy[FIELD]
+	for side in [0,1]:
+		data["credits"][data["hand"][side]] = economy["credits"][side]
+		economy["credits"][side] = 0
+	if not everyone_alone(economy) or not state.get("explored") is Dictionary:
+		return
+	var command: int = focus(economy)
+	var side := str(side_of(economy,command))
+	var width: int = state["terrain"][0].size()
+	var cells: Array = []
+	for cell: Vector2i in state["explored"].get(side,[]):
+		cells.append(cell.y*width+cell.x)
+	var seen: Dictionary = {}
+	var contacts: Dictionary = state.get("contacts",{}).get(side,{})
+	for id in contacts:
+		seen[id] = contacts[id].y*width+contacts[id].x
+	data[MEMORY][command] = {"explored":cells,"contacts":seen}
+
+static func _deal(state: Dictionary, command: int) -> void:
+	var economy: Dictionary = state["economy"]
+	var data: Dictionary = economy[FIELD]
+	var side: int = data[FREE][command]
+	for i in range(count(economy)):
+		data["sides"][i] = side if i == command else 1-side
+	var roster: Dictionary = {}
+	for unit in state["units"]:
+		unit["faction"] = data["sides"][of(unit)]
+		roster[unit["id"]] = unit
+	# A capture names a side different from the owner's: those between two
+	# commands now on the same side wait in "sieges".
+	var sites: Array = economy["sites"]
+	var captures: Array = []
+	for i in range(sites.size()):
+		var site: Dictionary = sites[i]
+		if site["owner"] != -1:
+			site["owner"] = data["sides"][of(site)]
+		if site.has("capture"):
+			captures.append([i,site["capture"]["unit"],site["capture"]["left"]])
+			site.erase("capture")
+	captures.append_array(data[SIEGES])
+	data[SIEGES] = []
+	for capture in captures:
+		var site: Dictionary = sites[capture[0]]
+		var keeper: Dictionary = roster.get(capture[1],{})
+		if keeper.is_empty() or int(keeper["hp"]) <= 0 or of(keeper) == of(site) or site.has("capture"):
+			continue
+		if site["owner"] == keeper["faction"]:
+			data[SIEGES].append(capture)
+		else:
+			site["capture"] = {"side":keeper["faction"],"left":capture[2],"unit":capture[1]}
+	state["faction"] = side_of(economy,active(economy))
+	for i in [0,1]:
+		data["hand"][i] = _holder(state,i)
+		economy["credits"][i] = data["credits"][data["hand"][i]]
+		data["credits"][data["hand"][i]] = 0
+	if state.has("opening"):
+		state["opening"]["starter"] = state["faction"]
+	if int(state["winner"]) != -1:
+		state["winner"] = winner(state)
+	if state.has("explored"):
+		var width: int = state["terrain"][0].size()
+		var memory: Dictionary = data[MEMORY][command]
+		var cells: Array[Vector2i] = []
+		for index in memory.get("explored",[]):
+			cells.append(Vector2i(index%width,int(index/width)))
+		var seen: Dictionary = {}
+		for id in memory.get("contacts",{}):
+			var index: int = memory["contacts"][id]
+			seen[id] = Vector2i(index%width,int(index/width))
+		state["explored"] = {str(side):cells,str(1-side):[]}
+		state["contacts"] = {str(side):seen,str(1-side):{}}
+		data[MEMORY][command] = {}
 
 static func active(economy: Variant) -> int:
 	return int(economy[FIELD]["active"]) if present(economy) else -1
@@ -103,7 +232,7 @@ static func format_of(economy: Variant) -> String:
 	if present(economy):
 		var close := ""
 		for format in FORMATS:
-			if FORMATS[format]["sides"] == economy[FIELD]["sides"]:
+			if FORMATS[format]["sides"] == edges(economy) and FORMATS[format].get("free",false) == everyone_alone(economy):
 				var people: Array = range(count(economy)).filter(func(i): return human(economy,i))
 				if people == FORMATS[format]["human"]:
 					return format
@@ -116,6 +245,8 @@ static func format_of(economy: Variant) -> String:
 static func winner(state: Dictionary) -> int:
 	var result: int = Turns.winner(state["units"])
 	var economy: Variant = state.get("economy")
+	if everyone_alone(economy):
+		return _last_standing(state)
 	if result != -1 or not present(economy):
 		return result
 	for side in [0,1]:
@@ -128,6 +259,16 @@ static func winner(state: Dictionary) -> int:
 		if people > 0 and standing == 0:
 			return 1-side
 	return -1
+
+# Free match: the last command standing wins. Once nobody who plays is left
+# the war is lost, whoever wins it afterwards.
+static func _last_standing(state: Dictionary) -> int:
+	var economy: Dictionary = state["economy"]
+	var standing: Array = range(count(economy)).filter(func(i): return fighting(state["units"],i))
+	var persons: Array = range(count(economy)).filter(func(i): return human(economy,i))
+	if not persons.is_empty() and not persons.any(func(i): return i in standing):
+		return 1-side_of(economy,viewer(state))
+	return side_of(economy,standing[0]) if standing.size() == 1 else -1
 
 static func following(state: Dictionary) -> int:
 	var economy: Dictionary = state["economy"]
@@ -142,8 +283,7 @@ static func following(state: Dictionary) -> int:
 static func pass_turn_owned(state: Dictionary) -> void:
 	var economy: Dictionary = state["economy"]
 	var data: Dictionary = economy[FIELD]
-	for side in [0,1]:
-		data["credits"][data["hand"][side]] = economy["credits"][side]
+	_bank(state)
 	# A defeated command leaves the war: its buildings are free to conquer.
 	for command in range(count(economy)):
 		if not fighting(state["units"],command):
@@ -154,6 +294,9 @@ static func pass_turn_owned(state: Dictionary) -> void:
 					site.erase(TAG)
 					site.erase("capture")
 	data["active"] = following(state)
+	if everyone_alone(economy):
+		_deal(state,data["active"])
+		return
 	state["faction"] = side_of(economy,data["active"])
 	for side in [0,1]:
 		data["hand"][side] = _holder(state,side)
@@ -176,7 +319,7 @@ static func _holder(state: Dictionary, side: int) -> int:
 
 static func valid(economy: Dictionary, most_credits: int) -> bool:
 	var data: Variant = economy.get(FIELD)
-	if not data is Dictionary or data.size() != 5+int(data.has(NATIONS)):
+	if not data is Dictionary or data.size() != 5+int(data.has(NATIONS))+3*int(data.has(FREE)):
 		return false
 	for key in ["sides","human","credits","hand"]:
 		if not data.get(key) is Array:
@@ -197,6 +340,8 @@ static func valid(economy: Dictionary, most_credits: int) -> bool:
 			return false
 	if data["hand"][data["sides"][data["active"]]] != data["active"]:
 		return false
+	if data.has(FREE) and not _valid_free(economy,total):
+		return false
 	if data.has(NATIONS):
 		if not data[NATIONS] is Array or data[NATIONS].size() != total:
 			return false
@@ -212,6 +357,43 @@ static func valid(economy: Dictionary, most_credits: int) -> bool:
 			return false
 	return true
 
+static func _index(value: Variant, limit: int) -> bool:
+	return value is int and value >= 0 and value < limit
+
+static func _valid_free(economy: Dictionary, total: int) -> bool:
+	var data: Dictionary = economy[FIELD]
+	for key in [FREE,MEMORY,SIEGES]:
+		if not data.get(key) is Array:
+			return false
+	if data[FREE].size() != total or data[MEMORY].size() != total or data[SIEGES].size() > economy["sites"].size():
+		return false
+	if data["sides"].count(0) != 1 and data["sides"].count(1) != 1:
+		return false
+	if data[FREE][focus(economy)] != side_of(economy,focus(economy)):
+		return false
+	for edge in data[FREE]:
+		if not _index(edge,2):
+			return false
+	for memory in data[MEMORY]:
+		if not memory is Dictionary:
+			return false
+		if memory.is_empty():
+			continue
+		if memory.size() != 2 or not memory.get("explored") is Array or not memory.get("contacts") is Dictionary or memory["explored"].size() > MAX_CELLS or memory["contacts"].size() > 400:
+			return false
+		var last := -1
+		for index in memory["explored"]:
+			if not _index(index,MAX_CELLS) or index <= last:
+				return false
+			last = index
+		for id in memory["contacts"]:
+			if not id is String or id.is_empty() or id.length() > 64 or not _index(memory["contacts"][id],MAX_CELLS):
+				return false
+	for siege in data[SIEGES]:
+		if not siege is Array or siege.size() != 3 or not _index(siege[0],economy["sites"].size()) or not siege[1] is String or not _index(siege[2],20) or siege[2] < 1:
+			return false
+	return true
+
 # Every unit answers to a command of its own side, and the turn matches.
 static func valid_state(state: Dictionary) -> bool:
 	var economy: Variant = state.get("economy")
@@ -220,6 +402,14 @@ static func valid_state(state: Dictionary) -> bool:
 	if side_of(economy,active(economy)) != state["faction"]:
 		return false
 	var total: int = count(economy)
+	if everyone_alone(economy):
+		# Field camps belong to a side, and a free match has none that lasts.
+		if state.has("camps") or state.has("control"):
+			return false
+		var cells: int = state["terrain"].size()*state["terrain"][0].size()
+		for memory in economy[FIELD][MEMORY]:
+			if memory.get("explored",[]).any(func(index): return index >= cells) or memory.get("contacts",{}).values().any(func(index): return index >= cells):
+				return false
 	for unit in state["units"]:
 		if not unit.get(TAG) is int or unit[TAG] < 0 or unit[TAG] >= total or side_of(economy,unit[TAG]) != unit["faction"]:
 			return false
@@ -238,10 +428,42 @@ static func restore(state: Dictionary, whole: Callable) -> bool:
 			if not whole.call(data[key][i]):
 				return false
 			data[key][i] = int(data[key][i])
+	if data.has(FREE) and not _restore_free(data,whole):
+		return false
 	for list in [state["units"],state["economy"]["sites"]]:
 		for thing in list:
 			if thing.has(TAG):
 				if not whole.call(thing[TAG]):
 					return false
 				thing[TAG] = int(thing[TAG])
+	return true
+
+static func _restore_free(data: Dictionary, whole: Callable) -> bool:
+	for key in [FREE,MEMORY,SIEGES]:
+		if not data.get(key) is Array or data[key].size() > MAX_CELLS:
+			return false
+	for i in range(data[FREE].size()):
+		if not whole.call(data[FREE][i]):
+			return false
+		data[FREE][i] = int(data[FREE][i])
+	for siege in data[SIEGES]:
+		if not siege is Array or siege.size() != 3 or not whole.call(siege[0]) or not whole.call(siege[2]):
+			return false
+		siege[0] = int(siege[0])
+		siege[2] = int(siege[2])
+	for memory in data[MEMORY]:
+		if not memory is Dictionary:
+			return false
+		var cells: Variant = memory.get("explored",[])
+		var seen: Variant = memory.get("contacts",{})
+		if not cells is Array or cells.size() > MAX_CELLS or not seen is Dictionary:
+			return false
+		for i in range(cells.size()):
+			if not whole.call(cells[i]):
+				return false
+			cells[i] = int(cells[i])
+		for id in seen:
+			if not whole.call(seen[id]):
+				return false
+			seen[id] = int(seen[id])
 	return true

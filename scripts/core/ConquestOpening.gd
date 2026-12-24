@@ -64,6 +64,8 @@ static func deploy_format(format: String, terrain: Array, all_human: bool = fals
     var ledger := {"credits":[0,0],"turn":0,"next_unit":1,"sites":plan["sites"],"modern":true,
         Economy.CONQUEST_FIELD:true,Economy.PROFILE_FIELD:Economy.TOWNS_PROFILE}
     Commands.enroll(ledger,format,treasuries,all_human)
+    if Commands.everyone_alone(ledger):
+        Commands.look_owned({"units":troops,"economy":ledger,"terrain":terrain,"winner":-1},0)
     return {"units":troops,"economy":ledger} if Economy.valid(ledger,terrain) else empty
 
 static func towns(terrain: Array) -> Dictionary:

@@ -372,6 +372,10 @@ static func observed_state(state: Dictionary, faction: int, sight_out: Variant =
             for command in range(Commands.count(observed["economy"])):
                 if Commands.side_of(observed["economy"],command) != faction:
                     observed["economy"][Commands.FIELD]["credits"][command] = -1
+            if Commands.everyone_alone(observed["economy"]):
+                # What the others know, and their fights out of sight.
+                observed["economy"][Commands.FIELD][Commands.MEMORY] = []
+                observed["economy"][Commands.FIELD][Commands.SIEGES] = []
         for site in observed["economy"].get("sites", []):
             # A visible shipyard does not necessarily reveal the adjacent
             # shore party. Never expose its identity via capture metadata.

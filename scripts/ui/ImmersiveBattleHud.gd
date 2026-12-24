@@ -615,7 +615,8 @@ func refresh_from_board() -> void:
     var control_locked: bool = campaign_locked or ai_running
     last_viewer = viewer
     faction_crest.texture = Factions.emblem_texture(
-        Identity.index_for(Identity.key_for(state,viewer)))
+        # With several commands, the arms of the one on duty.
+        Identity.index_for(Identity.key_for(state,side if Identity.Commands.present(state.get("economy")) else viewer)))
     var reading: Dictionary = TurnReadout.snapshot(
         state,str(board.selected_id),board.pending_order,bool(board.ai_enabled))
     turn_label.text = str(reading.get("title","TURNO"))

@@ -9,6 +9,7 @@ extends Control
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
+const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 
 const FRIEND := Color("#4FC3F7")
 const FOE := Color("#FF5A4F")
@@ -76,7 +77,7 @@ func refresh(scene: Node3D, state: Dictionary, viewer: int) -> void:
 		var lift: float = 0.95 if layer == "air" else (1.3 if str(unit.get("role", "")) in INFANTRY else 1.65)
 		_units.append({"model": model, "id": str(unit.get("id", "")), "role": str(unit.get("role", "")),
 			"hp": int(unit["hp"]), "max": max_hp(unit),
-			"friendly": friendly, "lift": lift})
+			"friendly": friendly, "lift": lift, "nation": nation_tint(state, unit)})
 		if layer != "air":
 			seen_cells[unit.get("pos")] = unit
 			anchors[unit.get("pos")] = model
@@ -111,8 +112,17 @@ func refresh(scene: Node3D, state: Dictionary, viewer: int) -> void:
 			var now: bool = side == int(state.get("faction", -1)) and Economy.Commands.same(economy, holder_unit, Economy.Commands.active(economy))
 			var left: int = Economy.capture_left(site, side, str(holder_unit.get("id", "")))
 			_captures.append({"model": anchor, "friendly": side == viewer, "now": now,
+				"mine": int(site.get("owner", -1)) == viewer,
 				"left": left, "strength": Economy.capture_strength(holder_unit)})
 	queue_redraw()
+
+# With several commands the frame still tells friend from foe and the badge
+# of the hit points takes the colour of the nation, so three rivals can be
+# told apart. Transparent in a duel.
+static func nation_tint(state: Dictionary, unit: Dictionary) -> Color:
+	if not Economy.Commands.present(state.get("economy")):
+		return Color.TRANSPARENT
+	return Identity.color_for(state, Identity.seat_of(state, unit, int(unit["faction"])))
 
 # Vehicles whose public health is low enough to smoke. With enemy health
 # switched off in the skirmish options, theirs is not given away here either.
@@ -151,7 +161,7 @@ func _draw() -> void:
 		var shown: Array = [float(entry["hp"]), float(entry["hp"])]
 		if feedback != null:
 			shown = feedback.health(entry["id"], entry["hp"])
-		_draw_health(at, shown[0], shown[1], int(entry["max"]), bool(entry["friendly"]), unit_scale, font)
+		_draw_health(at, shown[0], shown[1], int(entry["max"]), bool(entry["friendly"]), unit_scale, font, entry["nation"])
 	for entry in _captures:
 		var anchor: Node3D = entry["model"]
 		if not is_instance_valid(anchor):
@@ -186,7 +196,7 @@ func _draw_number(at: Vector2, number: Dictionary, k: float, font: Font) -> void
 		draw_string_outline(font, under, note, HORIZONTAL_ALIGNMENT_LEFT, -1, note_size, int(round(6.0 * k)), Color(0.04, 0.02, 0.02, 0.92 * fade))
 		draw_string(font, under, note, HORIZONTAL_ALIGNMENT_LEFT, -1, note_size, Color(Color("#FFE08F"), fade))
 
-func _draw_health(at: Vector2, hp: float, before: float, top: int, friendly: bool, k: float, font: Font) -> void:
+func _draw_health(at: Vector2, hp: float, before: float, top: int, friendly: bool, k: float, font: Font, nation: Color = Color.TRANSPARENT) -> void:
 	var ratio: float = clampf(hp / float(maxi(top, 1)), 0.0, 1.0)
 	var fill: Color = FULL if ratio > 0.6 else (HALF if ratio > 0.3 else LOW)
 	var edge: Color = FRIEND if friendly else FOE
@@ -206,7 +216,7 @@ func _draw_health(at: Vector2, hp: float, before: float, top: int, friendly: boo
 	draw_rect(bar.grow(1.5 * k), edge, false, maxf(1.0, k))
 	# Hit points in a small team-coloured badge left of the bar.
 	var box := Rect2(bar.position.x - badge - 2.0 * k, at.y - badge * 0.5, badge, badge)
-	draw_rect(box, edge.darkened(0.55))
+	draw_rect(box, edge.darkened(0.55) if nation.a < 0.5 else nation.darkened(0.30))
 	draw_rect(box, edge, false, maxf(1.0, k))
 	var size: int = int(round(11.0 * k))
 	var text := str(ceili(hp))
@@ -219,7 +229,7 @@ func _draw_health(at: Vector2, hp: float, before: float, top: int, friendly: boo
 # fills with the points already taken; the part this turn will add pulses
 # while that side is moving; the text says how many turns are left.
 static func capture_progress(friendly: bool, now: bool, left: int = Economy.CAPTURE_POINTS,
-		strength: int = Economy.CAPTURE_STRENGTH) -> Dictionary:
+		strength: int = Economy.CAPTURE_STRENGTH, mine: bool = true) -> Dictionary:
 	var total: int = Economy.CAPTURE_POINTS
 	left = clampi(left, 1, total)
 	strength = maxi(strength, 1)
@@ -237,6 +247,10 @@ static func capture_progress(friendly: bool, now: bool, left: int = Economy.CAPT
 			note = "La pierdes al terminar su turno" if turns == 1 else "Le faltan %d turnos" % turns
 		else:
 			note = "La pierdes en su próximo turno · ¡expúlsalo!" if turns == 1 else "Le faltan %d turnos · ¡expúlsalo!" % turns
+	if not friendly and not mine:
+		# Nobody's building yet: a race, not a loss.
+		title = "⚑ UN RIVAL CONQUISTA"
+		note = ("Suya al terminar su turno" if now else "Suya en su próximo turno") if turns == 1 else "Le faltan %d turnos" % turns
 	return {"title": title, "left": note, "turns": turns, "points_left": left, "gain": gain,
 		"percent": int(round(100.0 * float(total - left) / float(total))),
 		"after": int(round(100.0 * float(total - left + gain) / float(total)))}
@@ -246,7 +260,7 @@ func _draw_capture(at: Vector2, entry: Dictionary, k: float, font: Font) -> void
 	var now: bool = bool(entry["now"])
 	var tint: Color = FULL if friendly else FOE
 	var info: Dictionary = capture_progress(friendly, now, int(entry.get("left", Economy.CAPTURE_POINTS)),
-		int(entry.get("strength", Economy.CAPTURE_STRENGTH)))
+		int(entry.get("strength", Economy.CAPTURE_STRENGTH)), bool(entry.get("mine", true)))
 	var title_size: int = int(round(12.0 * k))
 	var note_size: int = int(round(11.0 * k))
 	var pad: float = 7.0 * k

@@ -25,6 +25,18 @@ const Roster = preload("res://scripts/core/UnitRosterContract.gd")
 # Never changes the input state. One legal action at most per call.
 # Fog decisions use only currently visible units and previously explored terrain.
 static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
+    # Everybody against everybody: it plans and acts on the board as its own
+    # command sees it, then the person watching gets the board back.
+    if not Session.Commands.everyone_alone(state.get("economy")) or Session.Commands.focus(state["economy"]) == Session.Commands.active(state["economy"]):
+        return _step(state,options)
+    var result: Dictionary = _step(Session.Commands.look(state,Session.Commands.active(state["economy"])),options)
+    if result.get("valid",false):
+        Session.come_home_owned(result["state"])
+    else:
+        result["state"] = state.duplicate(true)
+    return result
+
+static func _step(state: Dictionary, options: Dictionary) -> Dictionary:
     if not state.get("units") is Array or not state.get("terrain") is Array:
         return _idle_snapshot(state)
     if not state.get("winner",-1) is int or state.get("winner",-1)!=-1:

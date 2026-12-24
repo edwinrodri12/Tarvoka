@@ -34,14 +34,17 @@ Petición de Edwin: más jugadores y más IA. En Escaramuza → «Jugadores»:
 | `1v2` | 1 contra 2 | tú contra dos IA | 24 × 18 y 40 × 30 |
 | `2v2` | 2 contra 2 | tú y una IA aliada contra dos IA | 24 × 18 y 40 × 30 |
 | `coop` | 2 contra 2 | dos personas en el mismo dispositivo contra dos IA | 24 × 18 y 40 × 30 |
-| `1v3` | 1 contra 3 | tú contra tres IA | 40 × 30 |
+| `1v3` | 1 contra 3 | tú contra tres IA aliadas entre sí | 40 × 30 |
+| `ffa` | todos contra todos | tú y tres IA, sin alianzas | 24 × 18 y 40 × 30 |
 
 - El motor sigue teniendo dos bandos. Cada **mando** (`MatchCommands.gd`) tiene su ciudad, ejército, tesorería y nación, y su propio turno. Los aliados comparten visión y no se atacan.
 - El estado vive en `economy["commands"]`; unidades e instalaciones llevan `command`. Una partida normal no lleva ese campo y sigue el camino de siempre.
 - Quien juega solo contra varios empieza con una ciudad mayor, cinco infantes y más créditos (`ALONE`).
 - Un mando cae cuando pierde todas sus unidades: deja de tener turnos y sus edificios quedan neutrales. Un bando pierde al quedarse sin unidades o cuando han caído todos sus jugadores humanos, aunque su aliado IA siga en pie.
 - La nación del aliado y de los rivales extra se elige en la misma pantalla; sin elegir, se asigna la que más contrasta. Ninguna se repite. Se guarda en `economy["commands"]["nations"]`, que es opcional.
-- **No incluido:** todos contra todos con tres o más bandos independientes, ni partidas de varios mandos por red. Solo en Conquista.
+- **Todos contra todos.** El motor conserva sus dos lados: el mando que actúa y todos los demás. `MatchCommands.look_owned` reparte los lados de nuevo para cada mando y, entre acciones, el tablero siempre queda visto por la persona (`viewer`). Así movimiento, combate, niebla e IA usan las reglas de siempre. Cada mando guarda aparte su dinero, lo que ha explorado (`memory`) y las capturas entre dos rivales (`sieges`); la IA no recibe nada de los otros. Las cuatro salidas son simétricas y con los mismos recursos. Gana el último en pie; si cae la persona, la partida termina. Prueba: `test_match_free_for_all`.
+- En las partidas con varios mandos, el número de vida de cada unidad lleva el color de su nación.
+- **No incluido:** todos contra todos con tres mandos (el solitario de un lado tendría ventaja), varias personas contra IA sin alianzas, ni partidas de varios mandos por red. Solo en Conquista.
 - Pruebas: `test_match_commands` (91 mapas y partidas completas de IA) y `test_match_formats` (turnos encadenados, naciones y pantalla de configuración). Además, 1.800 despliegues con semillas al azar en todos los biomas, sin ningún fallo.
 - Equilibrio observado solo en IA contra IA, 16 rondas. Edificios al final: 1v2 mediano, 20 contra 10 + 12; 2v2, 11 y 11 contra 10 y 12; 1v3, 24 contra 19 + 12 + 16. Ninguna partida terminó en 16 rondas. Falta juego humano.
 

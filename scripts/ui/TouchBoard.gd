@@ -158,7 +158,7 @@ func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = fa
             return
         if not format.is_empty() and not nations.is_empty():
             var data: Dictionary = conquest_start["economy"][Identity.Commands.FIELD]
-            data[Identity.Commands.NATIONS] = Identity.roster(Identity.resolved(chosen_factions),data["sides"],nations).duplicate()
+            data[Identity.Commands.NATIONS] = Identity.roster(Identity.resolved(chosen_factions),Commands.edges(conquest_start["economy"]),nations).duplicate()
     _reset_ai_presentation()
     campaign_locked = false
     campaign_markers.clear()
@@ -1903,9 +1903,13 @@ func finish_turn() -> void:
     if previous.has("economy") and state.has("economy"):
         var captured_cities := 0
         var captured_factories := 0
+        var after: Dictionary = state
+        if Commands.everyone_alone(state["economy"]):
+            # The sides may have been dealt again for the next person.
+            after = Commands.look(state,Commands.active(previous["economy"]))
         for i in range(previous["economy"]["sites"].size()):
             var before_site: Dictionary = previous["economy"]["sites"][i]
-            var after_site: Dictionary = state["economy"]["sites"][i]
+            var after_site: Dictionary = after["economy"]["sites"][i]
             if int(before_site["owner"]) != int(previous["faction"]) and int(after_site["owner"]) == int(previous["faction"]):
                 if after_site["kind"] == "city":
                     captured_cities += 1

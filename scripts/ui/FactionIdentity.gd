@@ -62,7 +62,7 @@ static func seat_of(state: Dictionary, thing: Dictionary, side: int) -> int:
 # Things that belong to a whole side, such as field camps.
 static func banner_seat(state: Dictionary, side: int) -> int:
     if side in [0,1] and Commands.present(state.get("economy")):
-        return SEAT+int(state["economy"][Commands.FIELD]["sides"].find(side))
+        return SEAT+Commands.in_hand(state["economy"],side)
     return side
 
 static func _key(state: Dictionary, seat: int) -> String:
@@ -71,7 +71,7 @@ static func _key(state: Dictionary, seat: int) -> String:
         # A side answers with the command whose treasury it shows.
         var command: int = seat-SEAT if seat >= SEAT else Commands.in_hand(economy,seat)
         var data: Dictionary = economy[Commands.FIELD]
-        return str(roster(from_state(state),data["sides"],data.get(Commands.NATIONS,[]))[command]) if command < Commands.count(economy) else ""
+        return str(roster(from_state(state),Commands.edges(economy),data.get(Commands.NATIONS,[]))[command]) if command < Commands.count(economy) else ""
     return str(from_state(state)[str(seat)]) if seat < SEAT else ""
 
 static func defaults() -> Dictionary:

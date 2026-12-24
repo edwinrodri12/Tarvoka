@@ -34,9 +34,9 @@ const Powers = preload("res://scripts/core/CommanderPowers.gd")
 var evolution_toggle := CheckButton.new()
 var power_preview := Label.new()
 # Who plays: index 0 is the classic duel, the rest are MatchCommands formats.
-const FORMATS := ["","1v2","2v2","coop","1v3"]
+const FORMATS := ["","1v2","2v2","coop","1v3","ffa"]
 const FORMAT_NAMES := ["1 contra 1","1 contra 2 · dos IA rivales","2 contra 2 · con aliado IA",
-    "2 jugadores contra 2 IA · mismo móvil","1 contra 3 · tres IA rivales"]
+    "2 jugadores contra 2 IA · mismo móvil","1 contra 3 · tres IA aliadas entre sí","Todos contra todos · tú y tres IA"]
 var format_picker: OptionButton
 var _format: int = 0
 var legend: Label
@@ -720,7 +720,7 @@ func _show_nations() -> void:
             continue
         var field: OptionButton = nation_pickers[_nation_commands.size()]
         _nation_commands.append(command)
-        (field.get_parent().get_child(0) as Label).text = "Rival %d" % met[1] if side == 1 else ("Jugador 2" if command in data["human"] else "Aliado")
+        (field.get_parent().get_child(0) as Label).text = "Rival %d" % command if data.get("free",false) else "Rival %d" % met[1] if side == 1 else ("Jugador 2" if command in data["human"] else "Aliado")
         for i in range(field.item_count):
             var key: String = str(Style.FACTIONS[i]["key"])
             field.set_item_disabled(i,key in nations and key != nations[command])
@@ -732,8 +732,9 @@ func _format_nations() -> String:
     var sides: Array = Conquest.Commands.FORMATS[FORMATS[_format]]["sides"]
     var nations: Array = _nations()
     var groups: Array = [[],[]]
+    var free: bool = Conquest.Commands.FORMATS[FORMATS[_format]].get("free",false)
     for command in range(sides.size()):
-        groups[sides[command]].append(Style.faction_info(Identity.index_for(nations[command]))["name"])
+        groups[int(command > 0) if free else sides[command]].append(Style.faction_info(Identity.index_for(nations[command]))["name"])
     return "Tu bando: %s\nRivales: %s" % [" + ".join(groups[0])," + ".join(groups[1])]
 
 func _format_summary(base: String, dims: Vector2i) -> String:
@@ -741,8 +742,11 @@ func _format_summary(base: String, dims: Vector2i) -> String:
     var own: Dictionary = Conquest.Layout.start_plan(dims,homes[0],homes[1])
     var rival: Dictionary = Conquest.Layout.start_plan(dims,homes[1],homes[0])
     var lines: PackedStringArray = base.split("\n")
-    lines[-1] = "%s. Cada mando tiene su ciudad, su dinero y su turno; los aliados comparten visión y victoria.\nEmpiezas con %d infantes y %d créditos; cada rival con %d y %d." % [
-        FORMAT_NAMES[_format],own["infantry"],own["credits"],rival["infantry"],rival["credits"]]
+    var bond: String = "los aliados comparten visión y victoria"
+    if Conquest.Commands.FORMATS[FORMATS[_format]].get("free",false):
+        bond = "nadie tiene aliados y gana el último en pie"
+    lines[-1] = "%s. Cada mando tiene su ciudad, su dinero y su turno; %s.\nEmpiezas con %d infantes y %d créditos; cada rival con %d y %d." % [
+        FORMAT_NAMES[_format],bond,own["infantry"],own["credits"],rival["infantry"],rival["credits"]]
     return "\n".join(lines)
 
 func _generate_map() -> void:
