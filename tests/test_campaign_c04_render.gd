@@ -173,6 +173,8 @@ func _run() -> void:
                 assert(convoy!=null and convoy.get_meta("mission_prop_cell")==route[i][1])
                 assert(convoy.get_meta("mission_motion_active",false))
                 await create_timer(0.45).timeout
+                # Timers fire before the tweens of the same frame, which may be long.
+                await process_frame
                 assert(not convoy.get_meta("mission_motion_active",true))
                 assert(Store.load(PATH)==screen.mission)
                 screen.board.use_native_3d = false
