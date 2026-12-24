@@ -9,6 +9,7 @@ const Turns = preload("res://scripts/core/Turns.gd")
 const Commands = preload("res://scripts/core/MatchCommands.gd")
 
 const Doctrine = preload("res://scripts/core/CombatDoctrine.gd")
+const Transport = preload("res://scripts/core/TroopTransport.gd")
 const EXPENDABLE := ["fpv","loitering","usv"]
 const KITS := {
     "II":{"name":"Refuerzo","defense":1},
@@ -52,6 +53,9 @@ static func valid(state:Dictionary)->bool:
     if enabled:
         for unit in state.units:
             roster[unit.id]=unit
+            # Somebody hit earlier may travel in a transport now.
+            for index in range(Transport.aboard(unit).size()):
+                roster[unit.cargo[index].id]=Transport.landed(unit,index,unit.pos)
     for unit in state.units:
         if unit.has("xp_sources"):
             if not enabled or not unit.xp_sources is Dictionary or unit.xp_sources.size()>80 or not unit.has("merit"):

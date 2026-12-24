@@ -179,7 +179,7 @@ func _run() -> void:
     main._process(0.0)
     assert(main.terminal_summary_refresh_count == count+1)
     assert(main.result_title.text == "DERROTA")
-    assert(main.result_detail.text.contains("HP restante: aliadas 0 | enemigas 13."))
+    assert(main.result_detail.text.contains("PV restante: aliadas 0 | enemigas 13."))
     assert(main._results_seen_signature == signature and not main.results_panel.visible)
     main.board.state = terminal.duplicate(true)
     main._process(0.0)
@@ -189,7 +189,7 @@ func _run() -> void:
     main.board.state["units"][0]["hp"] -= 1
     main._process(0.0)
     assert(main.terminal_summary_refresh_count == count+3)
-    assert(main.result_detail.text.contains("HP restante: aliadas 12 | enemigas 0."))
+    assert(main.result_detail.text.contains("PV restante: aliadas 12 | enemigas 0."))
     assert(main.results_panel.visible)
     main.results_panel.map_requested.emit()
     main.board.state = terminal.duplicate(true)

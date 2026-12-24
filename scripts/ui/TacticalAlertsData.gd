@@ -101,9 +101,9 @@ static func _build(state: Dictionary, viewer: int, vs_ai: bool, context: Variant
         if not supply.is_empty() or hp <= 5:
             var parts: Array[String] = []
             if hp <= 3:
-                parts.append("VIDA CRÍTICA: %d HP" % hp)
+                parts.append("VIDA CRÍTICA: %d PV" % hp)
             elif hp <= 5:
-                parts.append("Vida baja: %d HP" % hp)
+                parts.append("Vida baja: %d PV" % hp)
             if not supply.is_empty():
                 parts.append(supply)
                 output["supplies"] = int(output["supplies"]) + 1

@@ -121,7 +121,7 @@ func bind_dossier(data: Dictionary, faction_tint: Variant = null) -> void:
         _health.max_value = full
         _health.value = mini(current,full)
         _set_health_tint(float(current)/float(full))
-        _name.text += " · HP %d/%d" % [current,full]
+        _name.text += " · PV %d/%d" % [current,full]
     var values: Variant=data.get("stats",[])
     var portions: PackedStringArray = []
     for entry in (values if values is Array else []):

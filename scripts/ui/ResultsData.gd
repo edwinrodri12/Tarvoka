@@ -26,10 +26,12 @@ static func report(state: Dictionary) -> Dictionary:
         recorded_ids[unit["id"]] = true
         var side: int = unit["faction"]
         var hp: int = unit["hp"]
+        # Whoever travelled in it shares the fate of its transport.
+        var riders: int = unit["cargo"].size() if unit.get("cargo") is Array else 0
         if hp <= 0:
-            recorded_losses[side] += 1
+            recorded_losses[side] += 1+riders
             continue
-        survivors[side] += 1
+        survivors[side] += 1+riders
         remaining_hp[side] += hp
         var role: String = unit["role"] if unit.get("role") is String else ""
         if not role.is_empty():
@@ -96,13 +98,13 @@ static func banner(state: Dictionary, viewer: int) -> Dictionary:
     var summary: String = "Aliadas: %d activas, %d bajas. Enemigas: %d activas, %d bajas." % [
         facts["survivors"][viewer],facts["recorded_losses"][viewer],
         facts["survivors"][rival],facts["recorded_losses"][rival]]
-    summary += "\nHP restante: aliadas %d | enemigas %d." % [facts["hp"][viewer],facts["hp"][rival]]
+    summary += "\nPV restante: aliadas %d | enemigas %d." % [facts["hp"][viewer],facts["hp"][rival]]
     if facts["has_relay"]:
-        summary += "\nSenal final: Azul %d | Rojo %d (meta %d)." % [
+        summary += "\nSeñal final: Azul %d | Rojo %d (meta %d)." % [
             facts["signal"][0],facts["signal"][1],facts["signal_target"]]
-    var prefix: String = "Objetivo cumplido." if victory else "Tu ejercito fue derrotado."
+    var prefix: String = "Objetivo cumplido." if victory else "Tu ejército fue derrotado."
     if facts["relay_victory"]:
-        prefix = "Control territorial asegurado." if victory else "El enemigo alcanzo la senal territorial."
+        prefix = "Control territorial asegurado." if victory else "El enemigo alcanzó la señal territorial."
     elif facts["cause"] == "Victoria por rendición":
         prefix = "El rival se ha rendido." if victory else "Te has rendido."
     elif facts["cause"] != "Victoria por eliminación":

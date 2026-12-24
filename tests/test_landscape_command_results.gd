@@ -345,7 +345,7 @@ func _check_exit_dialog_identity(main:Control,menu:Control)->void:
 
 func _assert_field_parity(state: Dictionary, side: int, facts: Dictionary) -> void:
     var text: String = Report.field_summary(state,side)
-    assert(text.begins_with(("%s: unidades %d | mover %d | atacar %d | HP %d" %
+    assert(text.begins_with(("%s: unidades %d | mover %d | atacar %d | PV %d" %
         ["AZUL" if side == 0 else "ROJO",facts["allies"],facts["move_ready"],facts["attack_ready"],facts["hp"]])))
     if facts["fog"]:
         assert(text.contains("Contactos enemigos visibles: %d" % facts["contacts"]))

@@ -58,8 +58,8 @@ static func damage_labels(effect: Dictionary) -> Dictionary:
     var counter: int = maxi(0,int(effect.get("counter_damage",0)))
     var origin: Vector2i = effect.get("origin",Vector2i(-1,-1))
     return {
-        "target": ("-%d PV CAMP." % damage if damage>0 else "CAMP. SIN DAÑO") if bool(effect.get("structure",false)) else ("-%d HP" % damage if damage > 0 else "SIN DAÑO"),
-        "counter": "-%d HP" % counter if counter > 0 and origin.x >= 0 else "",
+        "target": ("-%d PV CAMP." % damage if damage>0 else "CAMP. SIN DAÑO") if bool(effect.get("structure",false)) else ("-%d PV" % damage if damage > 0 else "SIN DAÑO"),
+        "counter": "-%d PV" % counter if counter > 0 and origin.x >= 0 else "",
         "destroyed": bool(effect.get("destroyed",false))
     }
 

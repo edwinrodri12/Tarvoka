@@ -16,7 +16,7 @@ const LABELS := [
     "Campo abierto",
     "Bosque de las Dos Rutas",
     "Puentes de la Cuenca",
-    "Costa de las Dos Bahias"
+    "Costa de las Dos Bahías"
 ]
 
 # All starting armies remain on passable ground in each scenario. These are

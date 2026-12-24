@@ -117,6 +117,35 @@ static func decode(raw: String) -> Dictionary:
     # No caller holds a reference to it, including on a failed import.
     return _decode_owned_data(data,dimensions)
 
+# JSON numbers of one unit back to integers.
+static func _restore_unit(unit: Dictionary, required: Array) -> bool:
+    for key in required:
+        if not _whole(unit.get(key)):
+            return false
+        unit[key] = int(unit[key])
+    if unit.has("xp_sources"):
+        if not unit.xp_sources is Dictionary or unit.xp_sources.size()>80:
+            return false
+        for source in unit.xp_sources:
+            if not _whole(unit.xp_sources[source]):
+                return false
+            unit.xp_sources[source]=int(unit.xp_sources[source])
+    if unit.has("vision"):
+        if not _whole(unit["vision"]):
+            return false
+        unit["vision"] = int(unit["vision"])
+    for key in ["ammo", "fuel", "supply_ammo", "supply_fuel", "merit"]:
+        if unit.has(key):
+            if not _whole(unit[key]):
+                return false
+            unit[key] = int(unit[key])
+    for key in ["attack_range", "attack_min_range"]:
+        if unit.has(key):
+            if not _whole(unit[key]):
+                return false
+            unit[key] = int(unit[key])
+    return true
+
 # The caller owns the parsed graph and validated its version/map header.
 # Normalize in place, then enforce the unchanged full-state authority.
 static func _decode_owned_data(state: Dictionary, dimensions: Vector2i) -> Dictionary:
@@ -128,31 +157,14 @@ static func _decode_owned_data(state: Dictionary, dimensions: Vector2i) -> Dicti
         if not _raw_cell_valid(pos,dimensions):
             return {}
         unit["pos"] = Vector2i(int(pos[0]), int(pos[1]))
-        for key in ["faction", "hp", "move_points", "attack", "defense", "cover"]:
-            if not _whole(unit.get(key)):
+        if not _restore_unit(unit,["faction", "hp", "move_points", "attack", "defense", "cover"]):
+            return {}
+        if unit.has("cargo"):
+            if not unit["cargo"] is Array or unit["cargo"].size() > 4:
                 return {}
-            unit[key] = int(unit[key])
-        if unit.has("xp_sources"):
-            if not unit.xp_sources is Dictionary or unit.xp_sources.size()>80:
-                return {}
-            for source in unit.xp_sources:
-                if not _whole(unit.xp_sources[source]):
+            for passenger in unit["cargo"]:
+                if not passenger is Dictionary or not _restore_unit(passenger,["hp", "move_points", "attack", "defense", "cover"]):
                     return {}
-                unit.xp_sources[source]=int(unit.xp_sources[source])
-        if unit.has("vision"):
-            if not _whole(unit["vision"]):
-                return {}
-            unit["vision"] = int(unit["vision"])
-        for key in ["ammo", "fuel", "supply_ammo", "supply_fuel", "merit"]:
-            if unit.has(key):
-                if not _whole(unit[key]):
-                    return {}
-                unit[key] = int(unit[key])
-        for key in ["attack_range", "attack_min_range"]:
-            if unit.has(key):
-                if not _whole(unit[key]):
-                    return {}
-                unit[key] = int(unit[key])
     if not _whole(state.get("faction")) or not _whole(state.get("winner")):
         return {}
     state["faction"] = int(state["faction"])

@@ -30,7 +30,7 @@ func _run() -> void:
     assert(int(forecast["counter_max"]) == int(hinted["counter_damage"]))
     assert(int(forecast["defender_after"]) == maxi(0,int(defender["hp"])-int(hinted["damage"])))
     assert(str(forecast["explanation"]).contains("Cobertura enemiga: +1"))
-    assert(str(forecast["counter_note"]).contains("MAXIMA"))
+    assert(str(forecast["counter_note"]).contains("MÁXIMA"))
     assert(state == snapshot)
     var summit: Dictionary = Session.start([
         Roles.make_unit("A",0,Vector2i(4,0),"line"),

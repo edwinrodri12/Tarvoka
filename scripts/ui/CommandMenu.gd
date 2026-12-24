@@ -190,8 +190,8 @@ func _ready() -> void:
     tabs.add_theme_font_size_override("font_size",17)
     column.add_child(tabs)
     battle_body = _add_page("Batalla")
-    army_body = _add_page("Ejercito")
-    production_body = _add_page("Produccion")
+    army_body = _add_page("Ejército")
+    production_body = _add_page("Producción")
     settings_body = _add_page("Ajustes")
     tabs.tab_changed.connect(_on_tab_changed)
     command_confirm_exit = ConfirmationDialog.new()
@@ -831,7 +831,7 @@ func _update_comparison_preview() -> void:
 func open_for(source: Control, section: String = "", from_site: bool = false) -> void:
     _discard_exit_quote()
     _discard_production_quote()
-    site_mode = from_site and section == "Produccion"
+    site_mode = from_site and section == "Producción"
     tabs.tabs_visible = not site_mode
     _status_card.visible = not site_mode
     _close_button.text = "VOLVER AL MAPA" if site_mode else "REANUDAR"
@@ -840,9 +840,9 @@ func open_for(source: Control, section: String = "", from_site: bool = false) ->
     board = source
     refresh()
     match section:
-        "Ejercito":
+        "Ejército":
             tabs.current_tab = 1
-        "Produccion":
+        "Producción":
             tabs.current_tab = 2
         "Ajustes":
             tabs.current_tab = 3
@@ -938,12 +938,12 @@ func refresh(allow_auto_select:bool=true) -> void:
     var state: Dictionary = board.state
     var faction: int = int(state.get("faction",0))
     var viewer: int = 0 if bool(board.ai_enabled) else faction
-    var side_name: String = Identity.name_for(state,faction) if state.has(Identity.STATE_FIELD) else ("Alianza Azul" if faction == 0 else "Faccion Roja")
+    var side_name: String = Identity.name_for(state,faction) if state.has(Identity.STATE_FIELD) else ("Alianza Azul" if faction == 0 else "Facción Roja")
     var turn_text := "Turno: %s" % side_name
     if state.has("economy"):
         var funds: Array = state["economy"].get("credits",[])
         if funds.size() > viewer and viewer >= 0:
-            turn_text += "  ·  %d creditos" % int(funds[viewer])
+            turn_text += "  ·  %d créditos" % int(funds[viewer])
     info_label.text = turn_text
     _clear(battle_body)
     # The approved command center puts safe actions on the left and the actual
@@ -953,7 +953,7 @@ func refresh(allow_auto_select:bool=true) -> void:
     battle_columns = tactical["rail"]
     var commands: VBoxContainer = tactical["left"]
     var situation: VBoxContainer = tactical["right"]
-    _heading(commands,"ORDENES DE MANDO")
+    _heading(commands,"ÓRDENES DE MANDO")
     command_buttons.clear()
     command_buttons["resume"] = _action(commands,"▶  REANUDAR BATALLA",
         func(): close_requested.emit())

@@ -124,10 +124,10 @@ static func _build(state: Dictionary, viewer: int, context: Variant) -> Dictiona
         var condition := ""
         var urgency := 3
         if hp <= 3:
-            condition = "Vida crítica (%d HP)" % hp
+            condition = "Vida crítica (%d PV)" % hp
             urgency = 0
         elif hp <= 5:
-            condition = "Unidad dañada (%d HP)" % hp
+            condition = "Unidad dañada (%d PV)" % hp
             urgency = 2
         var supplies: String = Logistics.alert(unit)
         if not supplies.is_empty():

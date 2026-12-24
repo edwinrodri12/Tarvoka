@@ -348,6 +348,7 @@ static func observed_state(state: Dictionary, faction: int, sight_out: Variant =
             if unit.faction!=faction:
                 projected.erase("xp_sources")
                 projected.erase("volley_spent")
+                projected.erase("cargo") # Nobody sees inside a transport.
             units.append(projected)
     observed["units"]=units
     if observed.has("camps"):

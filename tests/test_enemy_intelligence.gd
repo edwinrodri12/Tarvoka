@@ -50,7 +50,7 @@ func _initialize() -> void:
     assert(drone["attacks"].is_empty())
     assert(str(drone["summary"]).contains("Sin ataque convencional"))
     assert(str(drone["summary"]).contains("Dominio: air"))
-    assert(not str(drone["summary"]).contains("Municion 0/"))
+    assert(not str(drone["summary"]).contains("Munición 0/"))
 
     # No fog mode gives the entire theoretical range, not future attack plans.
     var clear: Dictionary = Session.start([blue,red],terrain,0,false,false,false,false)

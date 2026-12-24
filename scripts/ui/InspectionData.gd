@@ -95,7 +95,7 @@ static func _own_unit(state: Dictionary, unit: Dictionary) -> Dictionary:
     elif kind == "road" and Logistics.road_fast(unit):
         body += " · carretera: 2 casillas por punto"
     if unit.has("ammo"):
-        body += "\nMunicion %d/%d" % [int(unit["ammo"]),Logistics.ammo_capacity(role)]
+        body += "\nMunición %d/%d" % [int(unit["ammo"]),Logistics.ammo_capacity(role)]
         if Logistics.fuel_capacity(role) > 0:
             body += "  ·  Combustible %d/%d" % [int(unit["fuel"]),Logistics.fuel_capacity(role)]
     var phase: String = own_action_phase(state,unit)
@@ -141,7 +141,7 @@ static func _installation(state: Dictionary, site: Dictionary, position: Vector2
     var owner_text := "sin confirmar"
     if owner_known:
         owner_text = "Neutral" if owner == -1 else ("Aliada" if owned_by_viewer else "Enemiga")
-    var title: String = "%s · %s" % [str(SITE_NAMES.get(type,"Instalacion")),owner_text]
+    var title: String = "%s · %s" % [str(SITE_NAMES.get(type,"Instalación")),owner_text]
     var urban_cover := "Cobertura urbana +1 para tropas terrestres" if type == "city" else "Cobertura según terreno; sin bonificación urbana adicional"
     var body: String = "Casilla %d,%d  ·  %s" % [position.x+1,position.y+1,urban_cover]
     var phase: String = battle_action_phase(state)
@@ -150,10 +150,10 @@ static func _installation(state: Dictionary, site: Dictionary, position: Vector2
         var public_site: Dictionary = site if owner_known else {}
         var income: int = public_site.get("income",Economy.city_income(state.get("economy",{}),public_site))
         if phase == "active":
-            body += "\nIngreso: +%d creditos por turno de su propietario" % income
+            body += "\nIngreso: +%d créditos por turno de su propietario" % income
             body += "\nCaptura de 20 puntos. La infantería sana suma 10 por turno."
         else:
-            body += "\nIngreso base: +%d creditos por turno (solo consulta)" % income
+            body += "\nIngreso base: +%d créditos por turno (solo consulta)" % income
             body += "\nCaptura cerrada" if phase == "review" else "\nCaptura no disponible"
     elif phase != "active":
         body += "\nPartida terminada · Producción cerrada" if phase == "review" else "\nProducción no disponible"
@@ -179,12 +179,12 @@ static func _land(kind: String, cell: Vector2i) -> Dictionary:
         body += "  ·  Atacar desde arriba: +1 ATQ / desde abajo: -1"
         body += "\nAscenso directo: las unidades lentas gastan todo su movimiento"
     elif kind == "forest":
-        body += "\nEl bosque reduce el dano recibido; entrar cuesta 2"
+        body += "\nEl bosque reduce el daño recibido; entrar cuesta 2"
     elif kind == "road":
-        body += "\nVehiculos motorizados: 2 casillas por punto (0.5 cada una)"
-        body += "\nInfanteria: 1 punto por casilla · Sin cobertura adicional"
+        body += "\nVehículos motorizados: 2 casillas por punto (0.5 cada una)"
+        body += "\nInfantería: 1 punto por casilla · Sin cobertura adicional"
     elif kind == "water":
-        body += "\nSolo unidades navales y aereas"
+        body += "\nSolo unidades navales y aéreas"
     return _card("terrain",Hints.terrain_name(kind),body)
 
 static func inspect(state: Dictionary, friendly_id: String, enemy_id: String,

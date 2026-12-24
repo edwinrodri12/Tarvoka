@@ -95,7 +95,7 @@ func _run() -> void:
     board.selected_id = ""
     board.inspected_cell = summit
     view._process(0.0)
-    assert(view.compact_info_title.text == "Montana")
+    assert(view.compact_info_title.text == "Montaña")
     board.cancel_selection()
     view._process(0.0)
     assert(not view.compact_info_panel.visible)

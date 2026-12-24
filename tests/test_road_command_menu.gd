@@ -216,7 +216,7 @@ func _check_production_confirmation(scene:Control,menu:Control)->void:
             menu.hide()
             assert(menu._production_quote.is_empty())
         elif mode=="reopen":
-            menu.open_for(board,"Produccion")
+            menu.open_for(board,"Producción")
             assert(menu._production_quote.is_empty())
         var ref:Dictionary=board.state
         var baseline:Dictionary=ref.duplicate(true)

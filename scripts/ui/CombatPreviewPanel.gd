@@ -29,7 +29,7 @@ func _ready() -> void:
     stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
     stack.add_theme_constant_override("separation",3)
     add_child(stack)
-    title_text = _label(stack,"PREVISION DE COMBATE",16,Color("#F1D58C"))
+    title_text = _label(stack,"PREVISIÓN DE COMBATE",16,Color("#F1D58C"))
     var bars := HBoxContainer.new()
     bars.mouse_filter = Control.MOUSE_FILTER_IGNORE
     bars.add_theme_constant_override("separation",8)
@@ -93,17 +93,17 @@ func bind_forecast(forecast: Dictionary) -> void:
         clear_forecast()
         return
     title_text.text = "ATAQUE PREPARADO  ·  %s vs %s" % [forecast["attacker_id"],forecast["defender_id"]]
-    attacker.text = "%s  %d → %d HP*" % [
+    attacker.text = "%s  %d → %d PV*" % [
         str(forecast["attacker"]),int(forecast["attacker_hp"]),int(forecast["attacker_after_min"])
     ]
-    defender.text = "%s  %d → %d HP" % [
+    defender.text = "%s  %d → %d PV" % [
         str(forecast["defender"]),int(forecast["defender_hp"]),int(forecast["defender_after"])
     ]
     own_bar.max_value = maxi(1,int(forecast["attacker_hp"]))
     own_bar.value = int(forecast["attacker_after_min"])
     enemy_bar.max_value = maxi(1,int(forecast["defender_hp"]))
     enemy_bar.value = int(forecast["defender_after"])
-    exchange.text = "Enemigo −%d HP   |   Respuesta hasta −%d HP" % [
+    exchange.text = "Enemigo −%d PV   |   Respuesta hasta −%d PV" % [
         int(forecast["enemy_loss"]),int(forecast["counter_max"])
     ]
     if bool(forecast["lethal"]):
@@ -111,5 +111,5 @@ func bind_forecast(forecast: Dictionary) -> void:
     effects.text = str(forecast["explanation"])
     warning.text = ("* Unidad de un solo uso: será destruida tras ejecutar el ataque."
         if bool(forecast.get("consumed",false)) else
-        "* HP aliado mínimo estimado si el enemigo responde. No es daño garantizado.")
+        "* PV aliado mínimo estimado si el enemigo responde. No es daño garantizado.")
     show()

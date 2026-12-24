@@ -19,6 +19,7 @@ const Camps = preload("res://scripts/core/CampTactics.gd")
 const CampServices = preload("res://scripts/core/CampServices.gd")
 const CampCombat = preload("res://scripts/core/CampCombat.gd")
 const Roster = preload("res://scripts/core/UnitRosterContract.gd")
+const Transport = preload("res://scripts/core/TroopTransport.gd")
 const FogMovement = preload("res://scripts/core/FogMovement.gd")
 
 # Scene-independent two-faction battle state. All operations return fresh dictionaries.
@@ -209,6 +210,16 @@ static func purchase(state: Dictionary, factory_pos: Vector2i, role: String) -> 
         if Visibility.enabled(order["state"]):
             order["state"] = Visibility.update_exploration_owned(order["state"])
     return order
+
+static func embark(state: Dictionary, unit_id: String, carrier_id: String) -> Dictionary:
+    if not _valid_action_authority(state) or not Opening.can_order(state):
+        return {"valid":false,"state":state.duplicate(true)}
+    return _apply(state,Transport.embark(state,unit_id,carrier_id))
+
+static func unload(state: Dictionary, carrier_id: String, passenger_id: String, cell: Vector2i) -> Dictionary:
+    if not _valid_action_authority(state) or not Opening.can_order(state):
+        return {"valid":false,"state":state.duplicate(true)}
+    return _apply(state,Transport.unload(state,carrier_id,passenger_id,cell))
 
 # Whoever is on duty gives the battle up. The armies stay as they were and
 # the save keeps why it ended, so no one reads it as an elimination.

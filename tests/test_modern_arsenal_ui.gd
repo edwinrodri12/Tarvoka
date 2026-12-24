@@ -52,7 +52,7 @@ func _run() -> void:
     assert(board.state["economy"]["credits"] == [2500,2500])
     assert(board.state["economy"]["sites"].size() == 16)
     main._process(0.0)
-    assert(report.text.contains("2500 creditos"))
+    assert(report.text.contains("2500 créditos"))
     assert(report.text.contains("+250/turno"))
     assert(production.item_count == Roles.catalog().size())
     assert(buy.disabled)

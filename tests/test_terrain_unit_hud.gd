@@ -21,7 +21,7 @@ func _initialize() -> void:
 
     units[0]["pos"] = Vector2i(4,0)
     var heights: Dictionary = Session.start(units, Scenarios.terrain(1))
-    assert(Hints.unit_summary(heights, "A").contains("Terreno: Montana (entrar cuesta 3)"))
+    assert(Hints.unit_summary(heights, "A").contains("Terreno: Montaña (entrar cuesta 3)"))
     units[0]["pos"] = Vector2i(3,3)
     var roads: Dictionary = Session.start(units, Scenarios.terrain(1))
     assert(Hints.unit_summary(roads, "A").contains("Terreno: Camino (entrar cuesta 1)"))
@@ -37,7 +37,7 @@ func _initialize() -> void:
     var before: Dictionary = fog.duplicate(true)
     var own: String = Hints.unit_summary(fog, "S")
     assert(own.contains("Rol: Explorador"))
-    assert(own.contains("Vision 5"))
+    assert(own.contains("Visión 5"))
     assert(own.contains("Terreno: Llanura (entrar cuesta 1)"))
     assert(Hints.unit_summary(fog, "Z") == "Unidad no disponible.")
     assert(fog == before)

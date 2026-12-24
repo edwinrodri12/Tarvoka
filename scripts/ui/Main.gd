@@ -626,7 +626,7 @@ func _ready() -> void:
     battle_3d_button = Button.new()
     battle_3d_button.name = "AbrirBatalla3DConBiomas"
     battle_3d_button.text = "MAPA 3D · 4 BIOMAS · JUGAR"
-    battle_3d_button.tooltip_text = "Mapa tridimensional real; inspecciona casillas y confirma órdenes desde el motor tactico"
+    battle_3d_button.tooltip_text = "Mapa tridimensional real; inspecciona casillas y confirma órdenes desde el motor táctico"
     battle_3d_button.custom_minimum_size.y = 51
     battle_3d_button.pressed.connect(_open_battle_3d)
     panel.add_child(battle_3d_button)
@@ -815,7 +815,7 @@ func _ready() -> void:
     panel.add_child(resupply_button)
 
     cancel_button = Button.new()
-    cancel_button.text = "Cancelar seleccion"
+    cancel_button.text = "Cancelar selección"
     cancel_button.custom_minimum_size.y = 52
     cancel_button.add_theme_font_size_override("font_size", 18)
     cancel_button.pressed.connect(_cancel_selection)
@@ -855,7 +855,7 @@ func _ready() -> void:
     production_picker.add_theme_font_size_override("font_size", 17)
     for i in range(Roles.ORDER.size()):
         var role: String = Roles.ORDER[i]
-        production_picker.add_item("%s - %d creditos" % [Roles.label(role),Economy.cost(role)],i)
+        production_picker.add_item("%s - %d créditos" % [Roles.label(role),Economy.cost(role)],i)
         production_picker.set_item_metadata(i, role)
     production_picker.select(0)
     production_picker.visible = false
@@ -909,7 +909,7 @@ func _ready() -> void:
     biome_picker.custom_minimum_size.y = 54
     biome_picker.add_item("Valle boscoso · templado",0)
     biome_picker.add_item("Nevado V19 · nieve y hielo",1)
-    biome_picker.add_item("Canon rocoso · montanas y tierra seca",2)
+    biome_picker.add_item("Cañón rocoso · montañas y tierra seca",2)
     biome_picker.add_item("Delta costero · humedal y litoral",3)
     biome_picker.add_item("Desierto · arena y dunas",4)
     biome_picker.add_item("Urbano · plazas y asfalto",5)
@@ -989,26 +989,26 @@ func _ready() -> void:
     balance_picker = OptionButton.new()
     balance_picker.custom_minimum_size.y = 54
     balance_picker.add_theme_font_size_override("font_size", 16)
-    balance_picker.add_item("Entrenamiento (8 HP, 4 ATQ)", 0)
-    balance_picker.add_item("Simetrico (10 HP, 5 ATQ)", 1)
+    balance_picker.add_item("Entrenamiento (8 PV, 4 ATQ)", 0)
+    balance_picker.add_item("Simétrico (10 PV, 5 ATQ)", 1)
     balance_picker.select(1 if board.symmetric_setup else 0)
     panel.add_child(balance_picker)
 
     var roster_heading := Label.new()
-    roster_heading.text = "FORMACION DE UNIDADES"
+    roster_heading.text = "FORMACIÓN DE UNIDADES"
     roster_heading.add_theme_font_size_override("font_size", 16)
     panel.add_child(roster_heading)
     roster_picker = OptionButton.new()
     roster_picker.custom_minimum_size.y = 54
     roster_picker.add_theme_font_size_override("font_size", 16)
-    roster_picker.add_item("Clasica: soldados de prueba", 0)
+    roster_picker.add_item("Clásica: soldados de prueba", 0)
     roster_picker.add_item("Experimental: 5 clases y contramedidas", 1)
-    roster_picker.add_item("Ejercito moderno: todas las clases y bases", 2)
+    roster_picker.add_item("Ejército moderno: todas las clases y bases", 2)
     roster_picker.add_item("Conquista: ciudades y bases por todo el mapa",Conquest.ROSTER_ID)
     roster_picker.select(Conquest.ROSTER_ID if board.state.get("economy",{}).get(Economy.CONQUEST_FIELD,false) else (2 if board.modern_roster else (1 if board.specialized_roster else 0)))
     panel.add_child(roster_picker)
     var roster_help := Label.new()
-    roster_help.text = "Experimental: cinco clases basicas. Moderno: todas las clases terrestres, aereas y navales; edificios de produccion especializados y costa navegable."
+    roster_help.text = "Experimental: cinco clases básicas. Moderno: todas las clases terrestres, aéreas y navales; edificios de producción especializados y costa navegable."
     roster_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     roster_help.add_theme_font_size_override("font_size", 14)
     panel.add_child(roster_help)
@@ -1022,7 +1022,7 @@ func _ready() -> void:
     fog_picker = OptionButton.new()
     fog_picker.custom_minimum_size.y = 54
     fog_picker.add_theme_font_size_override("font_size", 16)
-    fog_picker.add_item("Mapa visible (clasico)", 0)
+    fog_picker.add_item("Mapa visible (clásico)", 0)
     fog_picker.add_item("Niebla y reconocimiento", 1)
     fog_picker.select(1 if board.state.get("fog_enabled", false) else 0)
     panel.add_child(fog_picker)
@@ -1046,7 +1046,7 @@ func _ready() -> void:
     panel.add_child(weather_cycle_picker)
 
     var fog_help := Label.new()
-    fog_help.text = "Niebla: Guardia y otras clases ven 3 casillas, Francotirador y exploradores clasicos ven 5. Las montanas bloquean la vista; solo puedes atacar objetivos visibles."
+    fog_help.text = "Niebla: Guardia y otras clases ven 3 casillas, Francotirador y exploradores clásicos ven 5. Las montañas bloquean la vista; solo puedes atacar objetivos visibles."
     fog_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     fog_help.add_theme_font_size_override("font_size", 14)
     panel.add_child(fog_help)
@@ -1064,24 +1064,24 @@ func _ready() -> void:
     panel.add_child(relay_picker)
 
     var relay_help := Label.new()
-    relay_help.text = "Los reles cambian de bando al finalizar el turno sobre ellos. Cada rele controlado produce 1 punto de senal por turno. Gana al llegar a 5."
+    relay_help.text = "Los relés cambian de bando al finalizar el turno sobre ellos. Cada relé controlado produce 1 punto de señal por turno. Gana al llegar a 5."
     relay_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     relay_help.add_theme_font_size_override("font_size", 14)
     panel.add_child(relay_help)
 
     var urban_heading := Label.new()
-    urban_heading.text = "ECONOMIA Y PRODUCCION"
+    urban_heading.text = "ECONOMÍA Y PRODUCCIÓN"
     urban_heading.add_theme_font_size_override("font_size", 16)
     panel.add_child(urban_heading)
     economy_picker = OptionButton.new()
     economy_picker.custom_minimum_size.y = 54
     economy_picker.add_theme_font_size_override("font_size", 16)
-    economy_picker.add_item("Sin economia (clasico)",0)
+    economy_picker.add_item("Sin economía (clásico)",0)
     economy_picker.add_item("Ciudades e instalaciones conquistables",1)
     economy_picker.select(1 if board.state.has("economy") else 0)
     panel.add_child(economy_picker)
     var urban_help := Label.new()
-    urban_help.text = "Economia experimental: 300 creditos, +100 por ciudad. Arsenal moderno: 2500 creditos, +250 por ciudad y bases especializadas. Infanteria captura; selecciona instalaciones propias para comprar."
+    urban_help.text = "Economía experimental: 300 créditos, +100 por ciudad. Arsenal moderno: 2500 créditos, +250 por ciudad y bases especializadas. Infantería captura; selecciona instalaciones propias para comprar."
     urban_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     urban_help.add_theme_font_size_override("font_size", 14)
     panel.add_child(urban_help)
@@ -1768,6 +1768,7 @@ func _build_battle_hud() -> void:
         func(): board.frame_player_force())
     immersive_battle_hud.resupply_requested.connect(_resupply_unit)
     immersive_battle_hud.undo_requested.connect(func(): board.undo_move())
+    immersive_battle_hud.cargo_requested.connect(func(): board.use_cargo_action())
     immersive_battle_hud.unit_details_requested.connect(_open_unit_detail)
     # The active map-first HUD must own its actual comparison controls.
     # Keep the old command stack hidden; only move these two controls.
@@ -2278,7 +2279,7 @@ func _process(_delta: float) -> void:
         var field_text: String = BattleReport.field_summary(board.state,_radar_viewer())
         if board.state.has("opening"):
             var remaining_orders: int = int(board.state["opening"]["limit"]) - int(board.state["opening"]["used"])
-            field_text += "\nAPERTURA EQUILIBRADA: %d/%d ordenes restantes. Despues, turnos normales." % [remaining_orders,int(board.state["opening"]["limit"])]
+            field_text += "\nAPERTURA EQUILIBRADA: %d/%d órdenes restantes. Después, turnos normales." % [remaining_orders,int(board.state["opening"]["limit"])]
         _update_text(battlefield_status,field_text)
         # Reuse the shared HUD's fresh public quote. A pure forecast alone
         # cannot establish actor selection, viewer or current UI locks.
@@ -2333,7 +2334,7 @@ func _process(_delta: float) -> void:
         _update_text(status_label, "Batalla terminada")
     else:
         var team_id: int = int(board.state.get("faction",0))
-        var team_label := "Faccion %d" % (team_id+1)
+        var team_label := Identity.name_for(board.state,team_id)
         if board.state.has(Identity.STATE_FIELD):
             team_label = "%s · Bando %d" % [Identity.name_for(board.state,team_id),team_id+1]
         _update_text(status_label, "%s | %s" % [team_label,board.message])
@@ -2441,9 +2442,9 @@ func _refresh_legacy_resupply() -> void:
                 int(supply_order["ammo"]), int(supply_order["fuel"]), int(supply_order["cost"])
             ]
         else:
-            resupply_button.text = "Recargar municion +%d (%d cr.)" % [int(supply_order["ammo"]), int(supply_order["cost"])]
+            resupply_button.text = "Recargar munición +%d (%d cr.)" % [int(supply_order["ammo"]), int(supply_order["cost"])]
         if int(supply_order["cargo_ammo"]) + int(supply_order["cargo_fuel"]) > 0:
-            resupply_button.text = "Reponer camion (%d cr.)" % int(supply_order["cost"])
+            resupply_button.text = "Reponer camión (%d cr.)" % int(supply_order["cost"])
     else:
         resupply_button.text = "Reabastecer unidad"
     compact_resupply.visible = resupply_button.visible and not board.selected_id.is_empty() and board.inspected_enemy_id.is_empty()
@@ -2480,7 +2481,7 @@ func _refresh_legacy_economy() -> void:
                     own_city_count += 1
                 else:
                     own_factory_count += 1
-        _update_text(economy_status, "RECURSOS: %d creditos | %d ciudades (+%d/turno) | %d bases." % [
+        _update_text(economy_status, "RECURSOS: %d créditos | %d ciudades (+%d/turno) | %d bases." % [
             int(economy["credits"][economy_viewer]), own_city_count, Economy.income_for(economy,economy_viewer), own_factory_count
         ])
         _refresh_production_catalog()
@@ -2741,7 +2742,7 @@ func _new_game() -> void:
     if conquest:
         balance_picker.select(1)
     if economy_picker.get_selected_id() == 1 and roster_picker.get_selected_id() == 0:
-        board.message = "La economia necesita formacion experimental. Seleccionala primero."
+        board.message = "La economía necesita formación experimental. Selecciónala primero."
         return
     if conquest:
         mode_name = "Simétrico"
@@ -2841,7 +2842,7 @@ func _confirm_new_game() -> void:
     if conquest:
         balance_picker.select(1)
     if economy_picker.get_selected_id() == 1 and roster_picker.get_selected_id() == 0:
-        board.message = "La economia requiere formacion experimental."
+        board.message = "La economía requiere formación experimental."
         return
     _close_live_3d_for_navigation(false)
     _close_results_screen()
@@ -2982,7 +2983,7 @@ func _refresh_production_catalog() -> void:
         if kind != "all" and Economy.producer_for(str(role),modern) != kind:
             continue
         var n: int = production_picker.item_count
-        production_picker.add_item("%s - %d creditos" % [Roles.label(str(role)),Economy.cost(str(role))],n)
+        production_picker.add_item("%s - %d créditos" % [Roles.label(str(role)),Economy.cost(str(role))],n)
         production_picker.set_item_metadata(n,str(role))
     if production_picker.item_count > 0:
         production_picker.select(0)
@@ -3786,7 +3787,7 @@ func _power_cue()->void:
 
 func _open_command_menu() -> void:
     _command_from_home = false
-    var section := "Produccion" if board.selected_factory_pos != Vector2i(-1,-1) else ("Ejercito" if not board.selected_id.is_empty() or not board.inspected_enemy_id.is_empty() else "Batalla")
+    var section := "Producción" if board.selected_factory_pos != Vector2i(-1,-1) else ("Ejército" if not board.selected_id.is_empty() or not board.inspected_enemy_id.is_empty() else "Batalla")
     command_menu.open_for(board,section)
     _reveal_screen(command_menu)
 
@@ -3822,7 +3823,7 @@ func _open_site_production(site_pos: Vector2i) -> void:
     if building_info_panel != null:
         _dismissed_building_cell = site_pos
         building_info_panel.hide()
-    command_menu.open_for(board,"Produccion",true)
+    command_menu.open_for(board,"Producción",true)
     _reveal_screen(command_menu)
 
 func _focus_command_unit(unit_id: String) -> void:

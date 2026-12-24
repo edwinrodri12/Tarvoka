@@ -161,12 +161,12 @@ func _run() -> void:
         assert(board.state == saved_state)
     main.command_menu.hide()
     assert(not menu.site_mode and menu.tabs.tabs_visible)
-    menu.open_for(board,"Produccion")
+    menu.open_for(board,"Producción")
     # The general menu keeps its tabs; Produccion is the same simple catalog.
     assert(not menu.site_mode and menu.tabs.tabs_visible and menu.comparison_preview == null)
     assert(menu.shop_sheet.is_visible_in_tree() and menu.production_site_picker.is_visible_in_tree())
     menu.simple_catalog = false
-    menu.open_for(board,"Produccion")
+    menu.open_for(board,"Producción")
     assert(menu.comparison_preview != null) # comparator kept behind its flag
     menu.simple_catalog = true
     menu.hide()

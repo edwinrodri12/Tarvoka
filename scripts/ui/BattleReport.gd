@@ -50,7 +50,7 @@ static func field_summary(state: Dictionary, viewer: int = 0) -> String:
     if viewer not in [0,1]:
         return ""
     var facts: Dictionary = operational_snapshot(state,viewer)
-    var friendly := "%s: unidades %d | mover %d | atacar %d | HP %d" % ["AZUL" if viewer == 0 else "ROJO",facts["allies"],facts["move_ready"],facts["attack_ready"],facts["hp"]]
+    var friendly := "%s: unidades %d | mover %d | atacar %d | PV %d" % ["AZUL" if viewer == 0 else "ROJO",facts["allies"],facts["move_ready"],facts["attack_ready"],facts["hp"]]
     if facts["fog"]:
         return friendly + "\nContactos enemigos visibles: %d (otros pueden estar ocultos)" % facts["contacts"]
     return friendly + "\n%s: %d unidades activas" % ["ROJO" if viewer == 0 else "AZUL",facts["contacts"]]
@@ -105,7 +105,7 @@ static func pending_preview(state: Dictionary, pending: Dictionary) -> String:
     var unit_id := str(pending.get("unit_id", ""))
     var cell = pending.get("cell", null)
     if unit_id.is_empty() or not (cell is Vector2i):
-        return "Orden invalida. Cancela la seleccion."
+        return "Orden inválida. Cancela la selección."
     var kind:String=str(pending.get("kind",""))
     if kind in ["deploy_camp","attack_camp"]:
         var intent:Dictionary=TacticalHints.camp_intent(state,unit_id,cell)
@@ -118,11 +118,11 @@ static func pending_preview(state: Dictionary, pending: Dictionary) -> String:
     if kind=="attack":
         var target:Dictionary=TacticalHints.attack_options(state,unit_id,cell).get(str(pending.get("target_id","")),{})
         if target.is_empty():
-            return "El objetivo ya no esta disponible. Cancela la seleccion."
+            return "El objetivo ya no está disponible. Cancela la selección."
         var bonus: int = int(target.get("terrain_attack_bonus",0))
         var cover: int = int(target.get("terrain_defense_cover",0))
         var position_note := " | terreno ATQ %+d, cobertura +%d%s" % [bonus, cover, ", flanqueo" if bool(target.get("flanked",false)) else ""]
-        return "ATAQUE PREPARADO: %s contra %s | dano previsto %d HP al enemigo | respuesta posible hasta -%d HP propios%s.\nConfirma o toca el objetivo otra vez." % [
+        return "ATAQUE PREPARADO: %s contra %s | daño previsto %d PV al enemigo | respuesta posible hasta -%d PV propios%s.\nConfirma o toca el objetivo otra vez." % [
             unit_id, str(target["id"]), int(target["damage"]), int(target.get("counter_damage",0)), position_note
         ]
     var hints:Dictionary=TacticalHints.for_unit(state,unit_id)
@@ -130,4 +130,4 @@ static func pending_preview(state: Dictionary, pending: Dictionary) -> String:
         return "MOVIMIENTO PREPARADO: %s a (%d,%d) | costo %d.\nConfirma o toca el destino otra vez." % [
             unit_id, cell.x + 1, cell.y + 1, int(hints["moves"][cell])
         ]
-    return "El destino ya no esta disponible. Cancela la seleccion."
+    return "El destino ya no está disponible. Cancela la selección."

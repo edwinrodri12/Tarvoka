@@ -17,7 +17,7 @@ const TROPICAL := "tropical"
 const WETLAND := "wetland"
 const ARCHIPELAGO := "archipelago"
 const CHOICES := [TEMPERATE, WINTER, CANYON, COASTAL, DESERT, URBAN, TROPICAL, WETLAND, ARCHIPELAGO]
-const LABELS := ["Valle boscoso", "Nevado V19", "Canon rocoso", "Delta costero", "Desierto", "Urbano", "Selva tropical", "Pantanos", "Archipiélagos"]
+const LABELS := ["Valle boscoso", "Nevado V19", "Cañón rocoso", "Delta costero", "Desierto", "Urbano", "Selva tropical", "Pantanos", "Archipiélagos"]
 
 static func from_index(index: int) -> String:
     return str(CHOICES[clampi(index,0,CHOICES.size()-1)])

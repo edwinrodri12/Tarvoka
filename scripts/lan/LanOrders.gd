@@ -1,12 +1,13 @@
 extends RefCounted
 
-# The ten orders of a match, written the same way for both phones. The phone
+# The orders of a match, written the same way for both phones. The phone
 # that keeps the battle checks their shape here and their legality with the
 # same rules as any other order.
 const Session = preload("res://scripts/core/BattleSession.gd")
 const FIELDS := {
 	"move":["unit","cell"], "attack":["unit","target"], "deploy_camp":["unit","camp"], "attack_camp":["unit","cell"],
-	"resupply":["unit"], "power":[], "upgrade":["cell"], "refit":["unit","kit"], "purchase":["cell","role"], "end_turn":[]
+	"resupply":["unit"], "power":[], "upgrade":["cell"], "refit":["unit","kit"], "purchase":["cell","role"],
+	"embark":["unit","target"], "unload":["unit","target","cell"], "end_turn":[]
 }
 
 static func valid(order: Variant) -> bool:
@@ -36,6 +37,8 @@ static func apply(state: Dictionary, order: Dictionary) -> Dictionary:
 		"upgrade": result = Session.upgrade_facility(state,order["cell"])
 		"refit": result = Session.refit_unit(state,order["unit"],order["kit"])
 		"purchase": result = Session.purchase(state,order["cell"],order["role"])
+		"embark": result = Session.embark(state,order["unit"],order["target"])
+		"unload": result = Session.unload(state,order["unit"],order["target"],order["cell"])
 		"end_turn": result = Session.end_turn(state)
 	return result
 

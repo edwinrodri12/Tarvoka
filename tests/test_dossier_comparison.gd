@@ -285,7 +285,7 @@ func _run() -> void:
     board.selected_id = "A"
     view._process(0.0)
     assert(view.sidebar_dossier.visible and view.compact_dossier.visible)
-    assert(view.sidebar_dossier._name.text.contains("HP"))
+    assert(view.sidebar_dossier._name.text.contains("PV"))
     assert(view.compact_dossier._stats.text.contains("MOV"))
     assert(not view.compact_info_body.visible) # Visual compact stats replace duplicate prose.
     assert(board.state == ui_snapshot)

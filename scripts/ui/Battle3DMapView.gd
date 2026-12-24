@@ -186,6 +186,7 @@ func _ready() -> void:
     # Full-resolution tactical rendering on ordinary landscape screens.
     # Oversized targets and explicit battery saver still use a bounded budget.
     holder.stretch_shrink = 1
+    holder.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR # Reduced resolutions stay smooth.
     holder.mouse_filter = Control.MOUSE_FILTER_STOP
     holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     holder.offset_top = 62
@@ -339,6 +340,7 @@ func _ready() -> void:
     immersive_hud.connect("end_turn_requested",Callable(self,"_end_turn_3d"))
     immersive_hud.connect("resupply_requested",Callable(self,"_resupply_3d"))
     immersive_hud.connect("undo_requested",Callable(self,"_undo_move_3d"))
+    immersive_hud.connect("cargo_requested",Callable(self,"_cargo_3d"))
     immersive_hud.connect("unit_details_requested",Callable(self,"_open_3d_unit_detail"))
     immersive_hud.connect("zoom_requested",Callable(self,"_zoom_from_hud"))
     immersive_hud.connect("center_requested",Callable(self,"_center_camera_on_own_units"))
@@ -1461,6 +1463,20 @@ func _end_turn_3d() -> void:
     else:
         _refresh_from_board()
 
+func _cargo_3d() -> void:
+    if not Orders.can_control(_live_board) or not _order_quote.is_empty() or _has_external_pending_order():
+        return
+    if bool(_live_board.call("use_cargo_action")):
+        _after_transport()
+
+# The order may have changed the board, or only who steps out next.
+func _after_transport() -> void:
+    if _current_state() != _state_snapshot:
+        _refresh_from_board()
+    _selected_hint_unit_id = str(_live_board.get("selected_id"))
+    _refresh_ranges()
+    _update_order_ui()
+
 func _undo_move_3d() -> void:
     if not Orders.can_control(_live_board) or not _order_quote.is_empty() or _has_external_pending_order():
         return
@@ -1480,7 +1496,7 @@ func _resupply_3d() -> void:
 static func tactical_render_shrink(target: Vector2, battery_saver: bool = false, high_quality: bool = false) -> int:
     if not NativeFramebuffer.valid_logical_extent(target):
         return 1
-    var cap := Vector2(640,400) if battery_saver else (Vector2(2560,1440) if high_quality else Vector2(1280,800))
+    var cap := Vector2(640,400) if battery_saver else (Vector2(2560,1440) if high_quality else Vector2(1600,900))
     return clampi(ceili(maxf(target.x/cap.x,target.y/cap.y)),1,8)
 
 func _sync_viewport_size() -> void:
@@ -1554,7 +1570,7 @@ func _process(_delta: float) -> void:
         _native_framebuffer.sync(holder,preview)
         return
     var saver: bool = is_instance_valid(_live_board) and bool(_live_board.get("battery_saver"))
-    var cap := Vector2i(640,400) if saver else (Vector2i(2560,1440) if _full_resolution_live() else Vector2i(1280,800))
+    var cap := Vector2i(640,400) if saver else (Vector2i(2560,1440) if _full_resolution_live() else Vector2i(1600,900))
     if preview.size.x > cap.x or preview.size.y > cap.y:
         holder.stretch_shrink = mini(8,holder.stretch_shrink+1)
 
@@ -2170,6 +2186,9 @@ func tap_battle_cell(cell: Vector2i) -> bool:
         _drop_3d_quote()
         _refresh_from_board()
         return false
+    if _live_board.has_method("land_at") and Orders.can_control(_live_board) and bool(_live_board.call("land_at",cell)):
+        _after_transport()
+        return true
     var selected_before: String = str(_live_board.get("selected_id"))
     var intent: Dictionary = Orders.legal_intent(_current_state(),selected_before,cell)
     var friends: Array[Dictionary] = Orders.visible_friends(_current_state(),cell)
@@ -3297,7 +3316,11 @@ func _friendly_unit_at(cell: Vector2i) -> String:
 func _refresh_ranges() -> void:
     # Meshes and their fog projection belong exclusively to this immutable
     # scene snapshot. Keep the most recent ones for switching between units.
-    if _ranges_visible and is_instance_valid(_ranges_node) and _ranges_node.get_meta("unit_id") == _selected_hint_unit_id:
+    var landing: Dictionary = {}
+    if is_instance_valid(_live_board) and _live_board.has_method("landing_cells") and _selected_hint_unit_id == str(_live_board.get("selected_id")) and not _live_board.landing_passenger().is_empty():
+        landing = _live_board.landing_cells()
+    var shown_key: String = _selected_hint_unit_id if landing.is_empty() else "desembarco:"+_selected_hint_unit_id
+    if _ranges_visible and is_instance_valid(_ranges_node) and _ranges_node.get_meta("shown_key","") == shown_key:
         return
     if is_instance_valid(_ranges_node):
         _ranges_node.hide()
@@ -3307,13 +3330,14 @@ func _refresh_ranges() -> void:
     if not _ranges_visible:
         _range_text.text = "Alcances ocultos · Toca «Alcances» para verlos."
         return
-    _ranges_node = _recent_ranges.get(_selected_hint_unit_id)
+    _ranges_node = _recent_ranges.get(shown_key)
     if is_instance_valid(_ranges_node):
-        _recent_ranges.erase(_selected_hint_unit_id)
+        _recent_ranges.erase(shown_key)
         _ranges_node.show()
     else:
-        _ranges_node = Ranges.build(_scene, _state_snapshot, _selected_hint_unit_id, _cells)
-    _recent_ranges[_selected_hint_unit_id] = _ranges_node
+        _ranges_node = Ranges.build(_scene, _state_snapshot, _selected_hint_unit_id, _cells, landing)
+        _ranges_node.set_meta("shown_key",shown_key)
+    _recent_ranges[shown_key] = _ranges_node
     if _recent_ranges.size() > RECENT_RANGE_LIMIT:
         var oldest: String = _recent_ranges.keys()[0]
         _recent_ranges[oldest].queue_free()

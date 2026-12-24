@@ -75,7 +75,7 @@ func _run() -> void:
     assert(restored.resume_autosave())
     assert(restored.state == first_snapshot)
     assert(restored.selected_id == "")
-    assert(restored.message == "Partida recuperada automaticamente.")
+    assert(restored.message == "Partida recuperada automáticamente.")
 
     # AI turn ends and the auto file contains the complete updated state.
     restored.finish_turn()

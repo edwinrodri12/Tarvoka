@@ -36,7 +36,7 @@ func _run() -> void:
     assert(alerts["rows"][0]["kind"] == "unit")
     assert(alerts["rows"][0]["id"] == "T")
     assert(alerts["rows"][0]["status"].contains("SIN COMBUSTIBLE"))
-    assert(alerts["rows"][0]["status"].contains("MUNICION AGOTADA"))
+    assert(alerts["rows"][0]["status"].contains("MUNICIÓN AGOTADA"))
     assert(alerts["rows"][0]["status"].contains("VIDA CRÍTICA"))
     assert(not str(alerts).contains("X · "))
     assert(not str(alerts).contains("unidades rivales"))
@@ -54,7 +54,7 @@ func _run() -> void:
     var foot: Dictionary = Session.start([infantry,enemy],Scenarios.terrain(0),0,false)
     foot["units"][0]["ammo"] = 0
     var foot_alerts: Dictionary = Alerts.build(foot,0)
-    assert(str(foot_alerts).contains("MUNICION AGOTADA"))
+    assert(str(foot_alerts).contains("MUNICIÓN AGOTADA"))
     assert(not str(foot_alerts).contains("SIN COMBUSTIBLE"))
 
     # Already completed turns must not claim available units or production.

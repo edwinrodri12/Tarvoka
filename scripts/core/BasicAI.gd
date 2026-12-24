@@ -20,6 +20,7 @@ const SupplyStrategy = preload("res://scripts/core/SupplyStrategy.gd")
 const Influence = preload("res://scripts/core/AIInfluence.gd")
 const CampPlanner = preload("res://scripts/core/CampPlanner.gd")
 const Roster = preload("res://scripts/core/UnitRosterContract.gd")
+const TransportPlanner = preload("res://scripts/core/TransportPlanner.gd")
 
 # Tactical AI v2: bounded, deterministic, scene-independent and rule-compliant.
 # Never changes the input state. One legal action at most per call.
@@ -282,6 +283,13 @@ static func _step(state: Dictionary, options: Dictionary) -> Dictionary:
     if knowledge.has("economy"):
         var piers:Dictionary=Economy.coastal_capture_cells(knowledge,faction)
         urban_claims = _commit_captures(knowledge["economy"]["sites"],layers,faction,true,piers)
+    var fields: Dictionary = {}
+    var ride: Dictionary = TransportPlanner.step(state,knowledge,friends,urban_claims,
+        _current_cells(state,faction,sight) if Visibility.enabled(state) else {},
+        func(site,soldier): return _cached_objective_route(fields,knowledge["terrain"],site["pos"],_blocked_for(knowledge,soldier),
+            Weather.from_state(knowledge),Weather.traction(soldier),false,site["kind"] == "shipyard"))
+    if ride.get("valid",false):
+        return ride
     var urban_action: Dictionary = _capture_urban_site(state, knowledge, friends, occupied, sight, urban_claims)
     if urban_action.get("valid", false):
         return urban_action
@@ -571,6 +579,8 @@ static func _produce_modern_reinforcements(state: Dictionary, knowledge: Diction
             if not SupplyStrategy.can_spend_on_recruitment(state, faction, role, Economy.cost(role), strategy):
                 continue
             if not Economy.can_purchase(state, site["pos"], role):
+                continue
+            if role == "landing_ship" and not TransportPlanner.needs_ship(knowledge,faction):
                 continue
             var order: Dictionary = Session.purchase(state,site["pos"],role)
             if order.get("valid",false):

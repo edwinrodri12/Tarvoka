@@ -17,6 +17,7 @@ signal zoom_requested(step: int)
 signal center_requested
 signal resupply_requested
 signal undo_requested
+signal cargo_requested
 signal unit_details_requested(unit_id: String)
 signal safe_layout_changed
 
@@ -75,6 +76,7 @@ var order_cancel: Button
 var end_turn_button: Button
 var supply_button: Button
 var undo_button: Button
+var cargo_button: Button
 var camp_action_button: Button
 var camp_confirm_button: Button
 var attack_target_button: Button
@@ -382,6 +384,16 @@ func _build() -> void:
     supply_button.pressed.connect(func(): resupply_requested.emit())
     add_child(supply_button)
     _corner(supply_button,Control.PRESET_BOTTOM_RIGHT,-337,-65,-202,-19)
+    cargo_button = Button.new()
+    cargo_button.name = "TransporteContextual"
+    cargo_button.custom_minimum_size = Vector2(132,44)
+    cargo_button.clip_text = true
+    cargo_button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+    cargo_button.add_theme_font_size_override("font_size",14)
+    cargo_button.pressed.connect(func(): cargo_requested.emit())
+    Chrome.emphasize(cargo_button,"primary")
+    add_child(cargo_button)
+    _corner(cargo_button,Control.PRESET_BOTTOM_RIGHT,-425,-122,-202,-70)
     undo_button = Button.new()
     undo_button.name = "DeshacerMovimiento"
     undo_button.text = "↶ DESHACER"
@@ -394,6 +406,7 @@ func _build() -> void:
     order_panel.hide()
     supply_button.hide()
     undo_button.hide()
+    cargo_button.hide()
 
 func _on_unit_card_input(event: InputEvent) -> void:
     # Android may deliver a direct screen touch instead of an emulated
@@ -550,6 +563,7 @@ func _clear_unavailable_projection() -> void:
     supply_button.hide()
     supply_button.disabled = true
     undo_button.hide()
+    cargo_button.hide()
     end_turn_button.disabled = true
     end_turn_button.tooltip_text = "Estado de turno no válido"
     # Cancellation remains available; never silently discard a prepared order.
@@ -700,6 +714,12 @@ func refresh_from_board() -> void:
             # service line. A service forecast retains visual priority.
             if service_text.is_empty():
                 unit_stats.text+="\n"+camp_text
+        # What a transport of one's own carries comes before anything else.
+        var aboard: Array = selected["cargo"] if selected.get("cargo") is Array else []
+        if not aboard.is_empty():
+            service_text = "Lleva: "+", ".join(aboard.map(func(rider): return Roles.label(rider["role"])))
+            unit_stats.text = unit_stats.text.get_slice("\n",0)+"\n"+service_text
+            unit_panel.tooltip_text += "\n"+service_text
         # The second line falls back to what this unit can hit and from how
         # far. Service and camp lines keep priority on the compact card.
         if service_text.is_empty() and local_camp.is_empty():
@@ -789,6 +809,10 @@ func refresh_from_board() -> void:
     supply_button.visible = has_unit and winner == -1 and not control_locked and bool(board.can_resupply_selected())
     supply_button.disabled = not supply_button.visible
     undo_button.visible = board.has_method("can_undo_move") and bool(board.can_undo_move())
+    var cargo: Dictionary = board.cargo_action() if has_unit and not control_locked and board.has_method("cargo_action") else {}
+    cargo_button.visible = not cargo.is_empty()
+    cargo_button.text = cargo.get("text","")
+    cargo_button.tooltip_text = cargo.get("tooltip","")
 
 func set_map_tools_open(open: bool) -> void:
     _map_tools_open = open
@@ -918,8 +942,10 @@ func reflow_for_size(viewport: Vector2) -> void:
             # On exceptionally narrow horizontal windows the supply button
             # would collide with the unit card. Stack it above End Turn.
             _corner(supply_button,Control.PRESET_BOTTOM_RIGHT,-183,-146,-9,-86)
+            _corner(cargo_button,Control.PRESET_BOTTOM_RIGHT,-392,-162,-196,-110)
         else:
             _corner(supply_button,Control.PRESET_BOTTOM_RIGHT,-358,-70,-205,-10)
+            _corner(cargo_button,Control.PRESET_BOTTOM_RIGHT,-425,-126,-205,-77)
         unit_icon.custom_minimum_size = Vector2(52,52)
         unit_name.add_theme_font_size_override("font_size",13)
         unit_stats.add_theme_font_size_override("font_size",11)
@@ -935,6 +961,7 @@ func reflow_for_size(viewport: Vector2) -> void:
         _corner(end_turn_button,Control.PRESET_BOTTOM_RIGHT,-205,-74,-11,-12)
         _corner(undo_button,Control.PRESET_BOTTOM_RIGHT,-205,-128,-11,-84)
         _corner(supply_button,Control.PRESET_BOTTOM_RIGHT,-378,-78,-217,-12)
+        _corner(cargo_button,Control.PRESET_BOTTOM_RIGHT,-447,-136,-217,-84)
         unit_icon.custom_minimum_size = Vector2(65,65)
         unit_name.add_theme_font_size_override("font_size",15)
         unit_stats.add_theme_font_size_override("font_size",12)

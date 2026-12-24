@@ -151,6 +151,12 @@ static func facts(before: Dictionary, order: Dictionary, result: Dictionary, aft
 			return {"action":"power","summary":"" if fog else str(result.get("summary",""))}
 		"purchase":
 			return quiet if fog else {"action":"produce"}
+		"embark","unload":
+			# The passenger is only named to whoever sees it on the ground.
+			var walker: String = order["unit"] if order["kind"] == "embark" else order["target"]
+			var place: Variant = _place(before if order["kind"] == "embark" else after,walker)
+			var seen: bool = not fog or (old_sight if order["kind"] == "embark" else new_sight).has(place)
+			return {"action":order["kind"],"unit_id":walker} if seen else quiet
 		"resupply":
 			return quiet if fog and not old_sight.has(_place(before,order["unit"])) else {"action":"resupply","unit_id":order["unit"]}
 	return quiet

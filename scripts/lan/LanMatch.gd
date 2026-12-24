@@ -22,7 +22,7 @@ const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const AI = preload("res://scripts/core/BasicAI.gd")
 const Commands = preload("res://scripts/core/MatchCommands.gd")
-const PROTOCOL := 2
+const PROTOCOL := 3
 const ORDER_LIMIT := 4096
 const PING_MS := 2000
 const SILENCE_MS := 12000 # Building a battle in 3D can keep a phone busy.
@@ -391,7 +391,7 @@ func _computer_step(state: Dictionary) -> Dictionary:
 	if not result.get("valid",false):
 		return {"valid":false,"state":state}
 	var kind: String = result.get("action","")
-	var order := {"kind":"purchase" if kind == "produce" else kind,"unit":result.get("unit_id",result.get("attacker_id","")),"target":result.get("defender_id","")}
+	var order := {"kind":"purchase" if kind == "produce" else kind,"unit":result.get("unit_id",result.get("attacker_id","")),"target":result.get("defender_id",result.get("passenger_id",""))}
 	_publish(_state,order,result)
 	result["state"] = host_view()
 	return result

@@ -56,7 +56,7 @@ func _run() -> void:
         # The command center still offers the whole network and its links.
         board.cancel_selection()
         board.selected_factory_pos = airbase
-        menu.open_for(board, "Produccion")
+        menu.open_for(board, "Producción")
         var to_drones: Button = menu.production_air_link
         assert(to_drones.is_visible_in_tree() and to_drones.custom_minimum_size.y >= 44)
         to_drones.pressed.emit()

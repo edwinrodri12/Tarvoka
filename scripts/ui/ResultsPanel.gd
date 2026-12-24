@@ -310,7 +310,7 @@ func open_for(state: Dictionary, viewer: int = 0) -> bool:
     title_label.add_theme_color_override("font_color",Color("#8FE3B6") if victory else Color("#FFA19B"))
     cause_label.text = str(_data["cause"])
     _line("Unidades supervivientes",str(_data["survivors"][0]),str(_data["survivors"][1]))
-    _line("HP restante",str(_data["hp"][0]),str(_data["hp"][1]))
+    _line("PV restante",str(_data["hp"][0]),str(_data["hp"][1]))
     _line("Unidades destruidas registradas",str(_data["recorded_losses"][0]),str(_data["recorded_losses"][1]))
     if bool(_data["has_relay"]):
         _line("Puntuación de relés (meta %d)" % int(_data["signal_target"]),

@@ -145,11 +145,12 @@ static func tile_surface(cells: Dictionary, cell: Vector2i, relief: Dictionary =
     return result
 
 static func build(parent: Node3D, state: Dictionary, unit_id: String,
-        public_cells: Dictionary) -> Node3D:
+        public_cells: Dictionary, landing: Dictionary = {}) -> Node3D:
     var node := Node3D.new()
     node.name = "GuiasAlcance3D"
     parent.add_child(node)
-    var hints: Dictionary = legal_snapshot(state,unit_id,public_cells)
+    # While somebody is stepping out of a transport only those tiles count.
+    var hints: Dictionary = legal_snapshot(state,unit_id,public_cells) if landing.is_empty() else {"moves":landing,"coverage":{},"attacks":{}}
     var moves: Array[Vector2i] = []
     var coverage: Array[Vector2i] = []
     var attacks: Array[Vector2i] = []

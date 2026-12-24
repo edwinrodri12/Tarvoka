@@ -80,7 +80,11 @@ var autosave_warning := ""
 var _autosave_reset_pending := false
 var campaign_locked := false
 var campaign_markers: Array[Vector2i] = []
-var selected_id := ""
+var selected_id := "":
+    set(value):
+        if value != selected_id:
+            landing_id = "" # A landing belongs to the transport in hand.
+        selected_id = value
 var inspected_enemy_id := "" # Only currently visible enemy, never saved.
 var require_order_confirmation := false # Main enables safer two-stage taps; legacy test boards remain immediate.
 var pending_order: Dictionary = {}
@@ -254,7 +258,7 @@ func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = fa
     inspected_enemy_id = ""
     pending_order.clear()
     _clear_destination_comparison()
-    message = "Apertura equilibrada: %d ordenes disponibles para quien comienza." % Opening.remaining(state)
+    message = "Apertura equilibrada: %d órdenes disponibles para quien comienza." % Opening.remaining(state)
     last_enemy_turn_report = ""
     last_economy_report = ""
     combat_effects.clear()
@@ -757,7 +761,7 @@ func _draw() -> void:
             draw_rect(badge_rect, Color(0.03, 0.07, 0.09, 0.89))
             var health_tint := Color(1.0, 0.75, 0.46) if int(unit["hp"]) <= 3 else Color.WHITE
             draw_string(font, badge_rect.position + Vector2(tile * 0.04, tile * 0.17),
-                "HP %d" % int(unit["hp"]), HORIZONTAL_ALIGNMENT_LEFT, -1,
+                "PV %d" % int(unit["hp"]), HORIZONTAL_ALIGNMENT_LEFT, -1,
                 int(max(10.0, tile * 0.16)), health_tint)
     CampOverlay.draw_classic(self,CampOverlay.snapshots(state,viewer,visible),state,origin,tile)
     # Visual attention indicators are drawn after troops, above the tile,
@@ -1285,7 +1289,7 @@ func cancel_selection() -> void:
     selected_factory_pos = Vector2i(-1,-1)
     inspected_cell = Vector2i(-1,-1)
     pending_order.clear()
-    message = "Seleccion cancelada."
+    message = "Selección cancelada."
     queue_redraw()
 
 # A small X on the new battlefield HUD discards only the preview.
@@ -1341,7 +1345,7 @@ func _request_order(cell: Vector2i, target: Dictionary) -> void:
     var legal:bool=not forecast.is_empty() if kind=="attack" else TacticalHints.for_unit(state,selected_id)["moves"].has(cell)
     if not legal:
         pending_order.clear()
-        message = "Apertura completada. Pulsa Terminar turno." if Opening.remaining(state) == 0 else "Accion no permitida."
+        message = "Apertura completada. Pulsa Terminar turno." if Opening.remaining(state) == 0 else "Acción no permitida."
         return
     var order: Dictionary = {"unit_id": selected_id, "cell": cell, "kind": kind, "target_id": enemy_id}
     if require_order_confirmation and pending_order != order:
@@ -1354,7 +1358,7 @@ func _request_order(cell: Vector2i, target: Dictionary) -> void:
                 int(effects.get("terrain_attack_bonus",0)),int(effects.get("terrain_defense_cover",0)),
                 ", flanqueo" if bool(effects.get("flanked",false)) else ""
             ]
-            message = "Atacar %s (-%d). Posible respuesta hasta -%d HP%s. Toca otra vez o Confirmar orden." % [enemy_id,damage,response_max,ground_note]
+            message = "Atacar %s (-%d). Posible respuesta hasta -%d PV%s. Toca otra vez o Confirmar orden." % [enemy_id,damage,response_max,ground_note]
         else:
             var unseen: bool = Visibility.enabled(state) and not Visibility.visible_cells(state, int(state["faction"])).has(cell)
             message = "Mover a (%d,%d)%s. Toca otra vez o Confirmar orden." % [cell.x + 1, cell.y + 1,
@@ -1432,14 +1436,115 @@ func _commit_order(order: Dictionary) -> bool:
             return false
         result=_carry({"kind":kind,"unit":unit_id,"camp":enemy_id} if kind=="deploy_camp" else {"kind":kind,"unit":unit_id,"cell":cell})
     else:
-        message = "Orden no valida."
+        message = "Orden no válida."
         return false
     if result.get("pending",false):
         return true
     if not result.get("valid", false):
-        message = "Accion no permitida."
+        message = "Acción no permitida."
         return false
     return _finish_order(kind,unit_id,cell,enemy_id,result)
+
+func _victory_line(side: int) -> String:
+    return "Victoria de %s." % Identity.name_for(state,side)
+
+# --- Troop transports. One contextual action for the unit in hand: step into
+# the carrier beside it, or let somebody out on one of the marked tiles.
+const Transport = Session.Transport
+var landing_id := "" # Passenger who steps out with the next tap.
+
+func _transport_ready() -> bool:
+    return not campaign_locked and not _ai_running and not compare_mode and pending_order.is_empty() and not selected_id.is_empty() and int(state.get("winner",-1)) == -1 and _may_command() and Opening.can_order(state)
+
+func landing_cells() -> Dictionary:
+    if not _transport_ready():
+        return {}
+    var carrier: Dictionary = Transport.find(state["units"],selected_id)
+    if carrier.is_empty() or Transport.aboard(carrier).is_empty():
+        return {}
+    var side: int = state["faction"]
+    var known: Array = state["units"]
+    if Visibility.enabled(state):
+        var sight: Dictionary = Visibility.visible_cells(state,side)
+        known = known.filter(func(unit): return unit["faction"] == side or sight.has(unit["pos"]))
+    return Transport.landing_cells(state["terrain"],known,carrier,side)
+
+# Who is about to step out, or nobody.
+func landing_passenger() -> Dictionary:
+    if landing_id.is_empty() or landing_cells().is_empty():
+        return {}
+    return Transport.find(Transport.aboard(Transport.find(state["units"],selected_id)),landing_id)
+
+func cargo_action() -> Dictionary:
+    if not _transport_ready():
+        return {}
+    var carriers: Array[String] = Transport.carriers_for(state,selected_id)
+    if not carriers.is_empty():
+        return {"kind":"embark","target":carriers[0],"text":"SUBIR AL TRANSPORTE",
+            "tooltip":"Sube a %s. Bajará en la casilla que elijas." % Roles.label(Transport.find(state["units"],carriers[0])["role"])}
+    if landing_cells().is_empty():
+        return {}
+    var next: Dictionary = landing_passenger()
+    if next.is_empty():
+        return {"kind":"land","text":"DESEMBARCAR","tooltip":"Elige una casilla azul junto al transporte."}
+    return {"kind":"land","text":"BAJA: "+Roles.label(next["role"]).to_upper(),
+        "tooltip":"Toca una casilla azul. Pulsa otra vez para elegir a otra unidad o cancelar."}
+
+func use_cargo_action() -> bool:
+    var action: Dictionary = cargo_action()
+    if action.is_empty():
+        return false
+    if action["kind"] == "embark":
+        return _carry_troops({"kind":"embark","unit":selected_id,"target":action["target"]})
+    var cargo: Array = Transport.aboard(Transport.find(state["units"],selected_id))
+    var index := -1
+    for i in range(cargo.size()):
+        if cargo[i]["id"] == landing_id:
+            index = i
+    landing_id = cargo[index+1]["id"] if index+1 < cargo.size() else ""
+    message = "Toca una casilla azul para bajar a %s." % Roles.label(cargo[index+1]["role"]) if not landing_id.is_empty() else "Desembarco cancelado."
+    queue_redraw()
+    return true
+
+# True when the tap belonged to the landing, on a marked tile or off it.
+func land_at(cell: Vector2i) -> bool:
+    if landing_passenger().is_empty():
+        landing_id = ""
+        return false
+    if not landing_cells().has(cell):
+        landing_id = ""
+        message = "Desembarco cancelado."
+        queue_redraw()
+        return true
+    if not _carry_troops({"kind":"unload","unit":selected_id,"target":landing_id,"cell":cell}):
+        message = "No se puede bajar ahí: hay algo que no se ve."
+    return true
+
+func _carry_troops(order: Dictionary) -> bool:
+    var result: Dictionary = _carry(order)
+    if result.get("pending",false):
+        return true
+    return bool(result.get("valid",false)) and _finish_transport(order,result)
+
+func _finish_transport(order: Dictionary, result: Dictionary) -> bool:
+    state = result["state"]
+    landing_id = ""
+    _before_move = {}
+    pending_order.clear()
+    selected_factory_pos = Vector2i(-1,-1)
+    selected_id = order["target"] if order["kind"] == "embark" else order["unit"]
+    var carrier: Dictionary = Transport.find(state["units"],selected_id)
+    if order["kind"] == "embark":
+        message = "%s lleva %d de %d." % [Roles.label(carrier["role"]),Transport.aboard(carrier).size(),Transport.capacity(carrier["role"])]
+    else:
+        message = "Desembarco completado. Actuará el próximo turno."
+        if not landing_cells().is_empty():
+            landing_id = Transport.aboard(carrier)[0]["id"]
+    _play_public_action_sfx("supply")
+    tactical_action_committed.emit({"kind":order["kind"],"unit_id":order["unit"],"result":result})
+    _write_autosave()
+    queue_redraw()
+    return true
 
 # The last move of the person on duty can be taken back while nothing else
 # has happened and it showed nothing new: never a way to peek under the fog.
@@ -1509,7 +1614,7 @@ func _finish_order(kind: String, unit_id: String, cell: Vector2i, enemy_id: Stri
     _write_autosave()
     var winner := int(state.get("winner", -1))
     if winner != -1:
-        message = "Victoria de faccion %d." % (winner + 1)
+        message = _victory_line(winner)
         selected_id = ""
     elif kind == "move":
         # Keep the mover selected if an enemy is now within its attack range.
@@ -1537,8 +1642,8 @@ func _finish_order(kind: String, unit_id: String, cell: Vector2i, enemy_id: Stri
         selected_id = ""
         var outgoing: int = int(result.get("damage",0))
         var incoming: int = int(result.get("counter_damage",0))
-        var exchange_text := "Ataque: Enemigo -%d HP. Respuesta: -%d HP propios." % [outgoing,incoming]
-        message = "Impacto confirmado. Municion de un solo uso consumida. " + exchange_text if not str(result.get("consumed_unit_id", "")).is_empty() else exchange_text
+        var exchange_text := "Ataque: Enemigo -%d PV. Respuesta: -%d PV propios." % [outgoing,incoming]
+        message = "Impacto confirmado. Munición de un solo uso consumida. " + exchange_text if not str(result.get("consumed_unit_id", "")).is_empty() else exchange_text
     if kind=="attack" and Session.Progression.enabled(state.get("economy",{})):
         for unit in state.units:
             if unit.id==unit_id and unit.hp>0 and unit.has("merit"):
@@ -1554,7 +1659,7 @@ func can_resupply_selected() -> bool:
 
 func resupply_selected() -> bool:
     if not can_resupply_selected():
-        message = "Reabastecimiento no disponible: requiere base amiga o camion logistico, creditos y suministros gastados."
+        message = "Reabastecimiento no disponible: requiere base amiga o camión logístico, créditos y suministros gastados."
         return false
     var action: Dictionary = _carry({"kind":"resupply","unit":selected_id})
     if action.get("pending",false):
@@ -1567,14 +1672,14 @@ func resupply_selected() -> bool:
 func _finish_resupply(action: Dictionary) -> bool:
     state = action["state"]
     _play_public_action_sfx("supply")
-    var source_label := "camion logistico" if str(action.get("source_kind", "")) == "truck" else "instalacion aliada"
+    var source_label := "camión logístico" if str(action.get("source_kind", "")) == "truck" else "instalación aliada"
     var fuel_message: String = ", +%d combustible" % int(action["fuel"]) if int(action["fuel"]) > 0 else ""
-    message = "Recarga desde %s: +%d municion%s (%s)." % [
+    message = "Recarga desde %s: +%d munición%s (%s)." % [
         source_label, int(action["ammo"]), fuel_message,
-        "sin costo adicional" if int(action["cost"]) == 0 else "-%d creditos" % int(action["cost"])
+        "sin costo adicional" if int(action["cost"]) == 0 else "-%d créditos" % int(action["cost"])
     ]
     if int(action["cargo_ammo"]) + int(action["cargo_fuel"]) > 0:
-        message += " Camion repuesto: +%d municion, +%d combustible." % [
+        message += " Camión repuesto: +%d munición, +%d combustible." % [
             int(action["cargo_ammo"]), int(action["cargo_fuel"])
         ]
     selected_id = ""
@@ -1632,7 +1737,7 @@ func can_purchase_selected(role: String) -> bool:
 
 func buy_selected(role: String) -> bool:
     if not can_purchase_selected(role):
-        message = "No se puede producir: revisa creditos, propietario y espacio."
+        message = "No se puede producir: revisa créditos, propietario y espacio."
         return false
     var action: Dictionary = _carry({"kind":"purchase","cell":selected_factory_pos,"role":role})
     if action.get("pending",false):
@@ -1648,7 +1753,7 @@ func _finish_purchase(role: String, action: Dictionary) -> bool:
     selected_factory_pos = Vector2i(-1,-1)
     selected_id = ""
     pending_order.clear()
-    message = "Unidad %s producida (-%d creditos). Actuara el proximo turno." % [Roles.label(role), int(action["cost"])]
+    message = "Unidad %s producida (-%d créditos). Actuará el próximo turno." % [Roles.label(role), int(action["cost"])]
     _write_autosave()
     queue_redraw()
     return true
@@ -1839,6 +1944,8 @@ func tap_tactical_cell(cell: Vector2i) -> void:
             toggle_compared_cell(cell)
             queue_redraw()
             return
+    if land_at(cell):
+        return
     inspected_cell = cell # Any revealed tile may show contextual info.
     # A repeated tap revalidates only the staged action. A changed layer
     # must never turn a move into an attack or silently switch targets.
@@ -1906,10 +2013,10 @@ func tap_tactical_cell(cell: Vector2i) -> void:
         var tapped_id := str(target["id"])
         if tapped_id == selected_id:
             selected_id = ""
-            message = "Seleccion cancelada."
+            message = "Selección cancelada."
         elif bool(target.get("acted", false)):
             selected_id = ""
-            message = "Esta unidad ya termino sus acciones."
+            message = "Esta unidad ya terminó sus acciones."
         else:
             selected_id = tapped_id
             message = "Unidad " + selected_id + " seleccionada."
@@ -1948,7 +2055,7 @@ func tap_tactical_cell(cell: Vector2i) -> void:
                         owner_text = "neutral"
             if site["kind"] != "city" and int(site["owner"]) == own_side:
                 selected_factory_pos = cell if selected_factory_pos != cell else Vector2i(-1,-1)
-                message = "Instalacion aliada: produce unidades y repone municion/combustible de su dominio." if selected_factory_pos == cell else "Instalacion cancelada."
+                message = "Instalación aliada: produce unidades y repone munición y combustible de su dominio." if selected_factory_pos == cell else "Instalación cancelada."
             else:
                 selected_factory_pos = Vector2i(-1,-1)
                 if site["kind"] == "city":
@@ -2014,10 +2121,15 @@ func _finish_own_turn(result: Dictionary) -> void:
                     captured_factories += 1
         if captured_cities + captured_factories > 0:
             own_capture=true
-            last_economy_report = "Capturas de faccion %d: %d ciudades, %d instalaciones." % [int(previous["faction"])+1,captured_cities,captured_factories]
-    message = "Turno de faccion " + str(state["faction"] + 1)
+            var gains: PackedStringArray = []
+            if captured_cities > 0:
+                gains.append("%d %s" % [captured_cities,"ciudad" if captured_cities == 1 else "ciudades"])
+            if captured_factories > 0:
+                gains.append("%d %s" % [captured_factories,"instalación" if captured_factories == 1 else "instalaciones"])
+            last_economy_report = "%s ha capturado %s." % [Identity.name_for(previous,int(previous["faction"]))," y ".join(gains)]
+    message = "Turno de %s." % Identity.name_for(state,int(state["faction"]))
     if state.has("control"):
-        message = "Reles: " + _relay_turn_report(previous, state, presentation_viewer(previous))
+        message = "Relés: " + _relay_turn_report(previous, state, presentation_viewer(previous))
         if previous.has("control"):
             var old_nodes: Array=previous["control"]["nodes"]
             var new_nodes: Array=state["control"]["nodes"]
@@ -2029,7 +2141,7 @@ func _finish_own_turn(result: Dictionary) -> void:
     if own_capture and presentation_viewer(previous)==presentation_viewer(state):
         _play_public_action_sfx("capture")
     if int(state.get("winner", -1)) != -1:
-        message = "Victoria de faccion %d." % (int(state["winner"]) + 1)
+        message = _victory_line(int(state["winner"]))
     if _computer_on_duty():
         _ai_report_credits = previous.has("economy")
         _ai_start_credits = int(previous["economy"]["credits"][0]) if _ai_report_credits else 0
@@ -2098,6 +2210,7 @@ func _on_remote_resolved(order: Dictionary, result: Dictionary) -> void:
         "attack": _finish_order("attack",unit,Vector2i(-1,-1),order["target"],result)
         "deploy_camp": _finish_order("deploy_camp",unit,Vector2i(-1,-1),order["camp"],result)
         "resupply": _finish_resupply(result)
+        "embark","unload": _finish_transport(order,result)
         "power","upgrade","refit": _finish_development(result)
         "purchase": _finish_purchase(order["role"],result)
         "end_turn": _finish_own_turn(result)
@@ -2159,9 +2272,12 @@ static func _ai_action_observable(before: Dictionary, result: Dictionary) -> boo
         if not camp_cell is Vector2i:
             return false
         return Visibility.visible_cells(before,0).has(camp_cell) or Visibility.visible_cells(after,0).has(camp_cell)
-    if kind == "move" or kind == "resupply":
-        var uid: String = str(result.get("unit_id",""))
-        return not uid.is_empty() and (Visibility.is_unit_visible(before,0,uid) or Visibility.is_unit_visible(after,0,uid))
+    if kind in ["move","resupply","embark","unload"]:
+        for key in ["unit_id","passenger_id"]:
+            var uid: String = str(result.get(key,""))
+            if not uid.is_empty() and (Visibility.is_unit_visible(before,0,uid) or Visibility.is_unit_visible(after,0,uid)):
+                return true
+        return false
     if kind == "produce":
         # Only a new contact actually visible to the player can merit a pause.
         var old_ids: Dictionary = {}
@@ -2227,7 +2343,7 @@ func _complete_ai_turn() -> void:
         # Never disclose enemy production, hidden orders or even absence of orders.
         last_enemy_turn_report = "Turno enemigo finalizado. Inteligencia limitada por niebla."
     if campaign_locked or int(state.get("winner", -1)) != -1:
-        message = "Ejercicio finalizado." if campaign_locked else "Victoria de faccion %d." % (int(state["winner"]) + 1)
+        message = "Ejercicio finalizado." if campaign_locked else _victory_line(int(state["winner"]))
         return
     var before_score: Dictionary = state.duplicate(true)
     var next: Dictionary = Session.end_turn(state) if remote == null else remote.close_turn(state)
@@ -2238,7 +2354,7 @@ func _complete_ai_turn() -> void:
             return
         if state.has("control"):
             last_enemy_turn_report += " " + _relay_turn_report(before_score, state, 1)
-        message = "Victoria de faccion %d." % (int(state["winner"]) + 1) if int(state.get("winner", -1)) != -1 else "Tu turno: faccion 1."
+        message = _victory_line(int(state["winner"])) if int(state.get("winner", -1)) != -1 else "Tu turno."
 
 func _append_ai_economy_report() -> void:
     if _ai_report_credits and state.has("economy") and int(state.get("faction",-1)) == 0 and int(state.get("winner",-1)) == -1:
@@ -2247,7 +2363,7 @@ func _append_ai_economy_report() -> void:
             # The person on duty may not be the one who ended the last turn.
             received = Economy.income_for(state["economy"],0)
         if received > 0:
-            last_economy_report += " +%d creditos al iniciar tu turno." % received
+            last_economy_report += " +%d créditos al iniciar tu turno." % received
     _ai_report_credits = false
 
 func _finish_presented_ai_turn() -> void:
@@ -2279,7 +2395,7 @@ static func _relay_turn_report(before: Dictionary, after: Dictionary, faction: i
         if int(nodes_before[i]["owner"]) != faction and int(nodes_after[i]["owner"]) == faction:
             captures += 1
     var earned: int = int(after["control"]["scores"][faction]) - int(before["control"]["scores"][faction])
-    return "%d reles capturados, +%d senal." % [captures, earned]
+    return "%d relés capturados, +%d señal." % [captures, earned]
 
 func save_game(path: String = SaveStore.DEFAULT_PATH) -> bool:
     if _ai_running:
@@ -2351,11 +2467,11 @@ func _adopt_battle(restored: Dictionary, recovered: bool, from_editor: bool) -> 
     last_enemy_turn_report = ""
     last_economy_report = ""
     var loaded_winner := int(state.get("winner", -1))
-    message = "Victoria de faccion %d." % (loaded_winner + 1) if loaded_winner != -1 else "Partida cargada."
+    message = _victory_line(loaded_winner) if loaded_winner != -1 else "Partida cargada."
     if from_editor:
         message = "Mapa propio · elimina las unidades rivales." if not state.has("control") else "Mapa propio · elimina al rival o reúne los puntos de señal."
     elif recovered:
-        message = "Se recupero una copia anterior de la partida."
+        message = "Se recuperó una copia anterior de la partida."
     # A saved computer turn must resume immediately; human input is locked during it.
     if _computer_on_duty() and int(state.get("winner", -1)) == -1:
         _play_ai_turn()
@@ -2410,7 +2526,7 @@ func resume_autosave() -> bool:
     _clear_destination_comparison()
     last_enemy_turn_report = ""
     last_economy_report = ""
-    message = "Se recupero una copia anterior de la partida." if bool(report["recovered"]) else "Partida recuperada automaticamente."
+    message = "Se recuperó una copia anterior de la partida." if bool(report["recovered"]) else "Partida recuperada automáticamente."
     if _computer_on_duty() and int(state.get("winner", -1)) == -1:
         _play_ai_turn()
         _write_autosave()
@@ -2428,5 +2544,5 @@ func _write_autosave(retain_previous: bool = true) -> bool:
     if ok:
         _autosave_reset_pending = false
     # An interrupted or unwritable save must not silently imply progress is safe.
-    autosave_warning = "" if ok else "Atencion: no se pudo guardar automaticamente. Guarda la partida manualmente."
+    autosave_warning = "" if ok else "Atención: no se pudo guardar automáticamente. Guarda la partida manualmente."
     return ok

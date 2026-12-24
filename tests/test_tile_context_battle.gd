@@ -56,11 +56,11 @@ func _run() -> void:
     assert(city["owner"] == "Aliado")
     assert(city["defense"].contains("Cobertura terrestre +1"))
     assert(not city["production"])
-    assert(city["status"].contains("100 creditos"))
+    assert(city["status"].contains("100 créditos"))
     var factory: Dictionary = Context.snapshot(state,Vector2i(0,3))
     assert(factory["kind"] == "building" and factory["production"])
     assert(factory["defense"].contains("Cobertura terrestre +0"))
-    assert(factory["status"].contains("Produccion disponible"))
+    assert(factory["status"].contains("Producción disponible"))
     assert(state == pristine)
     assert(Context.snapshot(state,Vector2i(-1,-1))["kind"] == "none")
 
@@ -286,7 +286,7 @@ static func _legacy_context(state: Dictionary, cell: Vector2i, viewer: int = 0) 
     var category := "terrain"
     if not marker.is_empty():
         category = "building"
-        title = str(Inspect.SITE_NAMES.get(str(marker.get("kind","")),"Instalacion")).to_upper()
+        title = str(Inspect.SITE_NAMES.get(str(marker.get("kind","")),"Instalación")).to_upper()
         var known: bool = bool(marker.get("owner_known",false))
         var side: int = int(marker.get("owner",-2))
         owner = "Sin confirmar"
@@ -296,16 +296,16 @@ static func _legacy_context(state: Dictionary, cell: Vector2i, viewer: int = 0) 
         production = known and side == viewer and str(marker.get("kind","")) != "city"
         var site_type: String = str(marker.get("kind",""))
         if site_type == "city":
-            status = "Ingresos: +%d creditos por turno del propietario." % int(marker.get("income",0))
+            status = "Ingresos: +%d créditos por turno del propietario." % int(marker.get("income",0))
         elif production:
             var producer_text: Dictionary = {
-                "ready":"Produccion disponible","used":"Ya produjo este turno",
-                "wait":"Espera tu turno","funds":"Creditos insuficientes",
-                "blocked":"Produccion bloqueada"
+                "ready":"Producción disponible","used":"Ya produjo este turno",
+                "wait":"Espera tu turno","funds":"Créditos insuficientes",
+                "blocked":"Producción bloqueada"
             }
-            status = str(producer_text.get(str(marker.get("status","")),"Sin produccion disponible"))
+            status = str(producer_text.get(str(marker.get("status","")),"Sin producción disponible"))
         else:
-            status = "Instalacion militar. Propiedad %s." % owner.to_lower()
+            status = "Instalación militar. Propiedad %s." % owner.to_lower()
         if capture_pending:
             status += " %s." % marker["caption"]
     return {

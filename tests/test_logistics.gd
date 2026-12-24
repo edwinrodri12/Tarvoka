@@ -473,11 +473,11 @@ func _check_stock_alerts() -> void:
         assert(Logistics.alert(unit).is_empty(),role)
         if ammo_cap > 0:
             unit["ammo"] = 0
-            assert(Logistics.alert(unit) == "MUNICION AGOTADA")
+            assert(Logistics.alert(unit) == "MUNICIÓN AGOTADA")
             if ammo_cap > 1:
                 var threshold: int = maxi(1,ammo_cap/4)
                 unit["ammo"] = threshold
-                assert(Logistics.alert(unit) == "Municion baja")
+                assert(Logistics.alert(unit) == "Munición baja")
                 unit["ammo"] = threshold+1
                 assert(Logistics.alert(unit).is_empty())
             unit = full.duplicate(true)
@@ -492,10 +492,10 @@ func _check_stock_alerts() -> void:
             unit = full.duplicate(true)
         if role == "logistics":
             unit["supply_ammo"] = 3
-            assert(Logistics.alert(unit) == "Carga logistica baja")
+            assert(Logistics.alert(unit) == "Carga logística baja")
             unit["supply_ammo"] = 4
             unit["supply_fuel"] = 5
-            assert(Logistics.alert(unit) == "Carga logistica baja")
+            assert(Logistics.alert(unit) == "Carga logística baja")
             unit["supply_fuel"] = 6
             assert(Logistics.alert(unit).is_empty())
             unit = full.duplicate(true)
@@ -533,17 +533,17 @@ func _check_stock_alerts() -> void:
                     full["faction"] = phase
                     var frozen: Dictionary = full.duplicate(true)
                     var text: String = TacticalHints.unit_summary(full,"D",side)
-                    assert(text.contains("Municion 1/1") and not text.contains("ATENCION:"),text)
+                    assert(text.contains("Munición 1/1") and not text.contains("ATENCIÓN:"),text)
                     assert(full == frozen)
                     var depleted: Dictionary = full.duplicate(true)
                     depleted["units"][0]["ammo"] = 0
                     frozen = depleted.duplicate(true)
                     text = TacticalHints.unit_summary(depleted,"D",side)
-                    assert(text.contains("Municion 0/1") and text.contains("ATENCION: MUNICION AGOTADA"),text)
+                    assert(text.contains("Munición 0/1") and text.contains("ATENCIÓN: MUNICIÓN AGOTADA"),text)
                     assert(depleted == frozen)
                     var public_full: String = TacticalHints.unit_summary(full,"D",1-side)
                     var public_empty: String = TacticalHints.unit_summary(depleted,"D",1-side)
-                    assert(public_full == public_empty and not public_full.contains("Municion ") and not public_full.contains("ATENCION:"))
+                    assert(public_full == public_empty and not public_full.contains("| Munición ") and not public_full.contains("ATENCIÓN:"))
                     summaries += 2
     assert(summaries == 48)
     print("PASS logistics stock alerts: 32 full capacities, 128 malformed stocks, 48 own HUD summaries and enemy privacy")
