@@ -143,7 +143,7 @@ func _ready() -> void:
     new_game()
 
 func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = false, relay_mode: bool = false, specialized: bool = false, economy_mode: bool = false, modern: bool = false, first_faction: int = 0, map_seed: int = 0, map_dimensions: Vector2i = Vector2i(10,8), chosen_factions: Dictionary = {}, weather: String = "clear", dynamic_weather: bool = false,
-        visual_biome: String = Winter.TEMPERATE, conquest: bool = false, evolution: bool = false, basic_intel: bool = false, signal_target: int = Session.Relays.DEFAULT_TARGET, format: String = "", nations: Array = []) -> void:
+        visual_biome: String = Winter.TEMPERATE, conquest: bool = false, evolution: bool = false, basic_intel: bool = false, signal_target: int = Session.Relays.DEFAULT_TARGET, format: String = "", nations: Array = [], without: Array = [], sky_seed: int = 0) -> void:
     var conquest_start: Dictionary = {}
     # Several commands per side: only in Conquest, without relays.
     if not format.is_empty() and (not conquest or relay_mode):
@@ -153,7 +153,7 @@ func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = fa
             return
         var field: Array = Scenarios.selected_terrain(scenario_id,map_dimensions,map_seed,
             visual_biome if Winter.valid(visual_biome) else Winter.TEMPERATE)
-        conquest_start = Conquest.deploy(scenario_id,field,Conquest.town_seed(scenario_id,map_seed)) if format.is_empty() else Conquest.deploy_format(format,field,not ai_enabled,Conquest.town_seed(scenario_id,map_seed))
+        conquest_start = Conquest.deploy(scenario_id,field,Conquest.town_seed(scenario_id,map_seed),without) if format.is_empty() else Conquest.deploy_format(format,field,not ai_enabled,Conquest.town_seed(scenario_id,map_seed),without)
         if conquest_start["economy"].is_empty():
             return
         if not format.is_empty() and not nations.is_empty():
@@ -189,7 +189,8 @@ func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = fa
     if specialized_roster:
         units = Roles.experimental_armies(symmetric)
     if modern_roster:
-        units = Roles.modern_armies(symmetric)
+        # Nobody starts with a machine whose base is not in this match.
+        units = Roles.modern_armies(symmetric).filter(func(unit): return Conquest.Economy.producer_for(unit["role"],true) not in without)
     if conquest:
         units = conquest_start["units"]
     if fog_mode and not specialized_roster:
@@ -203,8 +204,19 @@ func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = fa
                 Scenarios.scale_y(old.y,map_dimensions))
     var opener: int = first_faction if first_faction in [0,1] else 0
     state = Session.start(units, terrain, opener, fog_mode, relay_mode, conquest or economy_mode, modern_roster, true, weather, dynamic_weather, evolution and not conquest, signal_target)
+    if dynamic_weather and sky_seed > 0:
+        state["weather_cycle"] = Weather.random_cycle(sky_seed,Weather.from_state(state),chosen_biome)
     # Medium and large maps: each side's installations stand together.
-    if not conquest and state.get("economy",{}).get("modern",false) and Conquest.Layout.gather(state["terrain"],state["economy"],state["units"]) and fog_mode:
+    var rebuilt := false
+    if not conquest and state.get("economy",{}).get("modern",false):
+        if current_scenario_id in [Scenarios.WORLD_SCENARIO_ID,Scenarios.GEOGRAPHIC_SCENARIO_ID]:
+            Conquest.Layout.settle_shipyards(state["terrain"],state["economy"])
+            rebuilt = true
+        if not without.is_empty():
+            state["economy"]["sites"] = state["economy"]["sites"].filter(func(site): return site["kind"] not in without)
+            rebuilt = true
+        rebuilt = Conquest.Layout.gather(state["terrain"],state["economy"],state["units"]) or rebuilt
+    if rebuilt and fog_mode:
         state.erase("contacts")
         state.erase("explored")
         Visibility.update_exploration_owned(state)

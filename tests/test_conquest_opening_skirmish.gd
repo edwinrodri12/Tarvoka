@@ -23,7 +23,7 @@ func _run() -> void:
     app.board.ai_enabled = false
     app.home_menu.primary_buttons["Escaramuza"].pressed.emit()
     var setup = app.skirmish_setup
-    setup.roster_picker.select(Conquest.ROSTER_ID)
+    setup.select_army(Conquest.ROSTER_ID)
     setup.scenario_picker.select(0)
     setup._select_size(1)
     setup._changed(true)

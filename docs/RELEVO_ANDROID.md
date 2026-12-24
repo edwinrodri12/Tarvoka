@@ -365,9 +365,17 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
 - **Límite conocido:** en mapas pequeños a pantalla completa, unidades en casillas contiguas de una misma columna aún se tapan en parte.
 - **APK `677c473`** en Descargas: `TARVOKA-debug-677c473-equipos-y-ciudades.apk`, 116,8 MB, sha256 empieza por `BE769AB3`. Run 51459069113. QA de la rama en verde: run 51459088659. Sin validar en Android.
 - **Barrido de esa ronda en PC:** 458 pruebas sobre `34c7c7fb2`. Los 16 casos con errores se repitieron sobre `760a5535f` y también fallan allí, 15 con los mismos mensajes; `test_engineer_index_live_raster` varía de una ejecución a otra. Ninguna regresión atribuible a la ronda. Tres eran pruebas desfasadas y ya pasan: `test_economy_self_play` y `test_economy_seeded_opening` (mover o caer anula la captura en curso) y `test_balance_setup` (tilde). Siguen sin pasar, sin investigar a fondo: `test_a03_loitering_art_v1`, `test_a06_tactical_batch`, `test_a08_accumulated_bastion_review`, `test_a08_tactical_parity`, `test_g11_final_audit_v33`, `test_ost43_all_campaign_routes`, `test_sfx_isolated_core`, `test_sfx_live_battle` y `test_engineer_index_live_raster`. Exigen un entorno o argumentos: `test_android_sfx_touch_reference`, `test_save_reset_permissions`, `test_sfx_populated_save_state`, `test_sfx_shared_naval_studio`, `test_portable_save_cross_engine` y `test_workshop_navigation`.
+- **Todos contra todos, alianzas y mapas al azar (23-dic).** Hechos en `029124e99`: formatos de 1 contra 1 a 4 contra 4, todos contra todos con 4, 6 u 8 mandos, seis tamaños de mapa y el escenario «Todo al azar». Detalle en [CONQUISTA_ECONOMIA_V2.md](CONQUISTA_ECONOMIA_V2.md). **APK `029124e`** en Descargas: `TARVOKA-debug-029124e-alianzas-y-mapas-al-azar.apk`, 116,8 MB, sha256 empieza por `02E728DC`. Run 51487000360. QA de la rama en verde: run 51487016647. Sin validar en Android.
+- **Ronda siguiente, pedida por Edwin el 23-dic.** Comprobado solo en PC; falta Android:
+  - Las casillas de movimiento y ataque quedaban debajo de la roca en las montañas 3D. Ahora siguen su relieve (`BattleRanges3D.tile_surface`). Las vistas 2D ya las pintaban encima.
+  - Bases navales solo donde el agua sirve para navegar.
+  - Siempre el ejército completo: fuera los estilos y el selector de ejército. Casillas para quitar edificios y clima cambiante al azar por defecto.
+  - Guardia unida y una sola sombra por pieza: −52 % de llamadas de dibujo con el 4 contra 4 a la vista ([R1_R2_RENDIMIENTO.md](R1_R2_RENDIMIENTO.md)).
+  - El mensaje de Edwin terminó cortado en «Otra cosa que creo que deberiamos incorporar por default». Falta saber qué era.
+- **PR #1867 en `029124e99`:** 94 comprobaciones en verde y 11 en rojo. `rules` era de esta rama (`test_unified_visual_maps` esperaba tres tamaños) y está corregido. `update-emulator` es una caída del propio Godot al importar, sin error del proyecto. Las otras nueve ya fallaban antes de esa ronda; `lifecycle` normal espera permiso de Edwin para bajar el artefacto y regenerar su referencia.
 - **Punto exacto de continuación (23-dic, noche):**
-  1. Que Edwin valide en el S23 Ultra el APK `677c473`: montañas, ciudades agrupadas y los formatos de varios mandos (dificultad y duración de los turnos de la IA).
-  2. Decidir con Edwin si quiere todos contra todos (tres o más bandos independientes): el motor solo tiene dos bandos y es un cambio grande.
+  1. Que Edwin valide en el S23 Ultra el último APK de esta lista: alcances en montañas, alianzas, mapas al azar y duración de los turnos de la IA.
+  2. Preguntar a Edwin cómo terminaba su último mensaje.
   3. Seguir la PR #1867 hacia la rama de integración (abierta con permiso de Edwin; no fusionar sin su autorización). La nación del aliado y de los rivales extra ya se puede elegir, pero llegó después del APK `677c473`.
   4. Rendimiento: lo que queda en la lista de abajo.
 - **Punto exacto de continuación (23-dic, sustituido por el anterior):**

@@ -22,9 +22,11 @@ func _run() -> void:
     var board = app.board
     var dialog:ConfirmationDialog = app.new_game_dialog
     app.home_menu.primary_buttons["Escaramuza"].pressed.emit()
-    setup.apply_preset(0)
+    setup.apply_defaults()
     assert(not setup.signal_picker.get_parent().visible)
-    setup.apply_preset(2)
+    setup.apply_defaults()
+    setup.objective_picker.select(1)
+    setup._changed(true)
     assert(setup.signal_picker.get_parent().visible and setup.signal_picker.selected == 0)
     assert(not setup.options().has("signal_target"))
     setup.evolution_toggle.button_pressed = true
@@ -113,7 +115,9 @@ func _run() -> void:
         app._prepare_skirmish()
         assert(setup.signal_picker.selected == index and setup.options().signal_target == target)
         before = board.state.duplicate(true)
-    setup.apply_preset(2)
+    setup.apply_defaults()
+    setup.objective_picker.select(1)
+    setup._changed(true)
     assert(setup.signal_picker.selected == 0)
     setup.load_choices({"objective":1,"signal_target":999})
     assert(setup.signal_picker.selected == 0)

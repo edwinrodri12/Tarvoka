@@ -50,14 +50,25 @@ static func legal_snapshot(state: Dictionary, unit_id: String,
             result["attacks"][pos] = authoritative["attacks"][pos]
     return result
 
-static func _surface(parent: Node3D, tool: SurfaceTool,
-        size: int, label: String) -> void:
-    if size == 0:
+static func _surface(parent: Node3D, wanted: Array[Vector2i],
+        cells: Dictionary, tint: Color, label: String) -> void:
+    if wanted.is_empty():
         return
-    tool.generate_normals()
+    var vertices := PackedVector3Array()
+    for cell: Vector2i in wanted:
+        vertices.append_array(tile_surface(cells,cell))
+    var colors := PackedColorArray()
+    colors.resize(vertices.size())
+    colors.fill(tint)
+    var arrays: Array = []
+    arrays.resize(Mesh.ARRAY_MAX)
+    arrays[Mesh.ARRAY_VERTEX] = vertices
+    arrays[Mesh.ARRAY_COLOR] = colors
+    var mesh := ArrayMesh.new()
+    mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
     var colored := MeshInstance3D.new()
     colored.name = label
-    colored.mesh = tool.commit()
+    colored.mesh = mesh
     var mat := StandardMaterial3D.new()
     mat.vertex_color_use_as_albedo = true
     mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -67,62 +78,87 @@ static func _surface(parent: Node3D, tool: SurfaceTool,
     colored.material_override = mat
     parent.add_child(colored)
 
-static func _quad(tool: SurfaceTool, cells: Dictionary,
-        cell: Vector2i, tint: Color) -> void:
+# Triangles of the highlight of one tile, lying on what is really drawn there.
+# Edwin (S23 Ultra, 23-dic): on mountains it stayed under the rock. The
+# relief of the tile and of its slopes is followed point by point.
+static func tile_surface(cells: Dictionary, cell: Vector2i) -> PackedVector3Array:
+    var record: Dictionary = cells.get(cell,{})
+    if record.has("highlight"):
+        return record["highlight"]
     var at: Vector3 = Terrain.world_at(cell)
     var half: float = Terrain.CELL*0.49
-    # Follow the same four triangles as the rendered terrain, avoiding the
-    # false flat-plane highlights that clip mountains or road cutouts.
-    var center: Vector3 = at+Vector3(0,
-        Terrain.height_at(cells,cell)+ROAD_CLEARANCE,0)
-    var nw: Vector3 = at+Vector3(-half,
-        Terrain.height_at(cells,cell,-half,-half)+ROAD_CLEARANCE,-half)
-    var ne: Vector3 = at+Vector3(half,
-        Terrain.height_at(cells,cell,half,-half)+ROAD_CLEARANCE,-half)
-    var se: Vector3 = at+Vector3(half,
-        Terrain.height_at(cells,cell,half,half)+ROAD_CLEARANCE,half)
-    var sw: Vector3 = at+Vector3(-half,
-        Terrain.height_at(cells,cell,-half,half)+ROAD_CLEARANCE,half)
-    Terrain._tri(tool,nw,center,ne,tint)
-    Terrain._tri(tool,ne,center,se,tint)
-    Terrain._tri(tool,se,center,sw,tint)
-    Terrain._tri(tool,sw,center,nw,tint)
-
+    var result := PackedVector3Array()
+    if not record.has("relief"):
+        # The same four triangles as the rendered ground, avoiding the false
+        # flat-plane highlights that clip into road cutouts.
+        var center: Vector3 = at+Vector3.UP*(Terrain.height_at(cells,cell)+ROAD_CLEARANCE)
+        var ring: Array[Vector3] = []
+        for side: Vector2 in [Vector2(-half,-half),Vector2(half,-half),Vector2(half,half),Vector2(-half,half)]:
+            ring.append(at+Vector3(side.x,Terrain.height_at(cells,cell,side.x,side.y)+ROAD_CLEARANCE,side.y))
+        for i in range(4):
+            result.append_array([ring[i],center,ring[(i+1)%4]])
+        return result
+    var relief: Array = record["relief"]
+    var steps: int = relief[0]
+    var side_points: int = steps+1
+    var scale: float = steps/Terrain.CELL
+    var heights := PackedFloat32Array()
+    heights.resize(side_points*side_points)
+    heights.fill(-INF)
+    for i in range(1,relief.size()):
+        for point: Vector3 in relief[i]:
+            heights[roundi((point.z-at.z+Terrain.CELL*0.5)*scale)*side_points+roundi((point.x-at.x+Terrain.CELL*0.5)*scale)] = point.y
+    var top: float = Terrain._cell_height(record)
+    var corners: PackedFloat32Array = Terrain._corners(cells,cell)
+    var grid := PackedVector3Array()
+    grid.resize(heights.size())
+    for row in range(side_points):
+        var z: float = (float(row)/steps-0.5)*2.0*half
+        for col in range(side_points):
+            var x: float = (float(col)/steps-0.5)*2.0*half
+            var index: int = row*side_points+col
+            var y: float = maxf(heights[index],Terrain.SurfaceSampler.height(top,corners,x,z,Terrain.CELL*0.5))
+            grid[index] = Vector3(at.x+x,y+ROAD_CLEARANCE,at.z+z)
+    result.resize(steps*steps*6)
+    var next := 0
+    for row in range(steps):
+        for col in range(steps):
+            var nw: int = row*side_points+col
+            var sw: int = nw+side_points
+            result[next] = grid[nw]
+            result[next+1] = grid[nw+1]
+            result[next+2] = grid[sw]
+            result[next+3] = grid[nw+1]
+            result[next+4] = grid[sw+1]
+            result[next+5] = grid[sw]
+            next += 6
+    record["highlight"] = result
+    return result
 static func build(parent: Node3D, state: Dictionary, unit_id: String,
         public_cells: Dictionary) -> Node3D:
     var node := Node3D.new()
     node.name = "GuiasAlcance3D"
     parent.add_child(node)
     var hints: Dictionary = legal_snapshot(state,unit_id,public_cells)
-    var move_mesh := SurfaceTool.new()
-    var coverage_mesh := SurfaceTool.new()
-    var attack_mesh := SurfaceTool.new()
-    for tool in [move_mesh,coverage_mesh,attack_mesh]:
-        tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-    var move_count: int = 0
-    var coverage_count: int = 0
-    var attack_count: int = 0
+    var moves: Array[Vector2i] = []
+    var coverage: Array[Vector2i] = []
+    var attacks: Array[Vector2i] = []
     # Mutually exclusive paint priority: red attack > blue destination >
     # orange weapon footprint. A highlight NEVER authorizes an order.
     for cell in hints["coverage"]:
-        if hints["attacks"].has(cell) or hints["moves"].has(cell):
-            continue
-        _quad(coverage_mesh,public_cells,cell,COVERAGE)
-        coverage_count += 1
+        if not hints["attacks"].has(cell) and not hints["moves"].has(cell):
+            coverage.append(cell)
     for cell in hints["moves"]:
-        if hints["attacks"].has(cell):
-            continue
-        _quad(move_mesh,public_cells,cell,MOVEMENT)
-        move_count += 1
+        if not hints["attacks"].has(cell):
+            moves.append(cell)
     for cell in hints["attacks"]:
-        _quad(attack_mesh,public_cells,cell,TARGET)
-        attack_count += 1
-    _surface(node,move_mesh,move_count,"DestinosLegalesAzules")
-    _surface(node,coverage_mesh,coverage_count,"CoberturaPotencialNaranja")
-    _surface(node,attack_mesh,attack_count,"ObjetivosAtacablesRojos")
+        attacks.append(cell)
+    _surface(node,moves,public_cells,MOVEMENT,"DestinosLegalesAzules")
+    _surface(node,coverage,public_cells,COVERAGE,"CoberturaPotencialNaranja")
+    _surface(node,attacks,public_cells,TARGET,"ObjetivosAtacablesRojos")
     node.set_meta("unit_id",unit_id)
     node.set_meta("hints",hints)
-    node.set_meta("counts",{"moves":move_count,
-        "coverage":coverage_count,"attacks":attack_count})
+    node.set_meta("counts",{"moves":moves.size(),
+        "coverage":coverage.size(),"attacks":attacks.size()})
     node.set_meta("visual_only",true)
     return node

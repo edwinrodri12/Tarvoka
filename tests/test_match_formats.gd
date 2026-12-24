@@ -104,7 +104,7 @@ func _screen() -> void:
 	root.add_child(setup)
 	await process_frame
 	_check(not setup.options().has("format"),"duel by default")
-	setup.apply_preset(0)
+	setup.apply_defaults()
 	setup.select_format("2v2")
 	setup._changed(true)
 	var chosen: Dictionary = setup.options()
@@ -173,7 +173,7 @@ func _screen() -> void:
 	_check(Codec.decode(text) == board.state,"nations saved")
 	_check(Codec.decode(text.replace(wanted,"pacto_escarlata")).is_empty(),"repeated nation refused")
 	board.free()
-	setup.roster_picker.select(2)
+	setup.select_army(2)
 	setup._changed(true)
 	_check(not setup.options().has("format"),"modern army is a duel")
 	_check(not setup.nation_pickers[0].get_parent().visible,"no extra nations in a duel")

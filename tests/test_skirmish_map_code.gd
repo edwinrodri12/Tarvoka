@@ -56,7 +56,9 @@ func _run() -> void:
     await process_frame
     app.home_menu.primary_buttons["Escaramuza"].pressed.emit()
     var setup = app.skirmish_setup
-    setup.apply_preset(2)
+    setup.apply_defaults()
+    setup.objective_picker.select(1)
+    setup._changed(true)
     setup.weather_picker.select(1)
     setup.weather_cycle_picker.select(1)
     setup._changed(true)

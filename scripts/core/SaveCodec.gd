@@ -317,9 +317,11 @@ static func _decode_owned_data(state: Dictionary, dimensions: Vector2i) -> Dicti
         if not state["weather_cycle"] is Dictionary:
             return {}
         var cycle: Dictionary = state["weather_cycle"]
-        if cycle.size() != 1 or not _whole(cycle.get("remaining",null)):
+        if not _whole(cycle.get("remaining",null)) or (cycle.has("roll") and not _whole(cycle["roll"])):
             return {}
         cycle["remaining"] = int(cycle["remaining"])
+        if cycle.has("roll"):
+            cycle["roll"] = int(cycle["roll"])
     # Malformed/tampered weather data must not enter a match silently.
     if not _valid_state(state):
         return {}

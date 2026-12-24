@@ -132,6 +132,7 @@ var faction_selector: Control
 var _pending_evolution := false
 var _pending_format := ""
 var _pending_nations: Array = []
+var _pending_without: Array = []
 var _pending_signal_target := SkirmishSetup.Relays.DEFAULT_TARGET
 var _pending_visual_factions: Dictionary = {}
 var compact_combat_preview: Control
@@ -994,6 +995,8 @@ func _ready() -> void:
     roster_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     roster_help.add_theme_font_size_override("font_size", 14)
     panel.add_child(roster_help)
+    for old in [roster_heading,roster_picker,roster_help]:
+        old.hide()
 
     var fog_heading := Label.new()
     fog_heading.text = "VISIBILIDAD DEL CAMPO"
@@ -1021,7 +1024,7 @@ func _ready() -> void:
     weather_cycle_picker.name = "PronosticoMeteorologicoAvanzado"
     weather_cycle_picker.custom_minimum_size.y = 54
     weather_cycle_picker.add_item("Clima fijo (partida tradicional)",0)
-    weather_cycle_picker.add_item("Clima variable: cambia cada dos rondas",1)
+    weather_cycle_picker.add_item("Clima cambiante al azar durante la batalla",1)
     weather_cycle_picker.select(1 if board.state.has("weather_cycle") else 0)
     panel.add_child(weather_cycle_picker)
 
@@ -1070,7 +1073,7 @@ func _ready() -> void:
     restart_button.text = "Nueva partida"
     restart_button.custom_minimum_size.y = 52
     restart_button.add_theme_font_size_override("font_size", 18)
-    restart_button.pressed.connect(_new_game)
+    restart_button.pressed.connect(_restart_complete)
     panel.add_child(restart_button)
     _polish_battle_sidebar(panel,heading,camera_row,unit_heading)
 
@@ -2672,12 +2675,19 @@ func _selected_signal_target() -> int:
         return _pending_signal_target
     return SkirmishSetup.Relays.DEFAULT_TARGET
 
+# Matches the player creates always have the complete army and its bases; the
+# smaller ones only live on in old saves (Edwin, 23-dic).
+func _restart_complete() -> void:
+    if roster_picker.get_selected_id() != Conquest.ROSTER_ID:
+        roster_picker.select(2)
+    _new_game()
+
 func _new_game() -> void:
     _pending_local_map.clear()
     var mode_name := "Simétrico" if balance_picker.get_selected_id() == 1 else "Entrenamiento"
     var fog_name := "niebla de guerra" if fog_picker.get_selected_id() == 1 else "mapa visible"
     var weather_name: String = Weather.label(str(Weather.TYPES[weather_picker.get_selected_id()]))
-    weather_name += " (variable cada dos rondas)" if weather_cycle_picker.get_selected_id() == 1 else " (fijo)"
+    weather_name += " (cambia al azar)" if weather_cycle_picker.get_selected_id() == 1 else " (fijo)"
     var objective_name := "Eliminación"
     if relay_picker.get_selected_id() == 1:
         objective_name = "Control de relés · %d puntos de señal" % _selected_signal_target()
@@ -2785,10 +2795,12 @@ func _confirm_new_game() -> void:
         Winter.from_index(biome_picker.get_selected_id()),conquest,
         _pending_evolution and Identity.is_valid(_pending_visual_factions),
         _pending_enemy_intel_basic and Identity.is_valid(_pending_visual_factions), _selected_signal_target(),
-        _pending_format if conquest and Identity.is_valid(_pending_visual_factions) else "",_pending_nations)
+        _pending_format if conquest and Identity.is_valid(_pending_visual_factions) else "",_pending_nations,
+        _pending_without if Identity.is_valid(_pending_visual_factions) else [],randi_range(1,Weather.ROLLS-1))
     _pending_evolution=false
     _pending_format=""
     _pending_nations=[]
+    _pending_without=[]
     _pending_enemy_intel_basic=false
     _results_seen_signature = -1
     _pending_visual_factions.clear()
@@ -3247,6 +3259,14 @@ func _prepare_skirmish() -> void:
     saved_matches_menu.hide()
     command_menu.hide()
     faction_selector.hide()
+    if board.campaign_locked or not board.modern_roster:
+        # Nothing to continue from: a map of its own with everything in it.
+        var factions: Dictionary = Identity.from_state(board.state)
+        skirmish_setup.apply_defaults()
+        skirmish_setup.seed_picker.value = randi_range(Scenarios.MIN_SEED,Scenarios.MAX_SEED)
+        skirmish_setup.set_factions(Identity.resolved(factions))
+        _reveal_screen(skirmish_setup)
+        return
     skirmish_setup.load_choices({
         "enemy_intel":int(board.state.get("enemy_intel")=="basic"),
         "signal_target":board.state.get("control",{}).get("target",SkirmishSetup.Relays.DEFAULT_TARGET),
@@ -3258,7 +3278,6 @@ func _prepare_skirmish() -> void:
         "roster":roster_picker.get_selected_id(), "fog":fog_picker.get_selected_id(),
         "weather":weather_picker.get_selected_id(),
         "biome":biome_picker.get_selected_id(),
-        "weather_cycle":weather_cycle_picker.get_selected_id(),
         "economy":economy_picker.get_selected_id(), "objective":relay_picker.get_selected_id(),
         "balance":balance_picker.get_selected_id(), "first":first_picker.get_selected_id(),
         "seed":int(map_seed_picker.value)
@@ -3308,6 +3327,7 @@ func _start_skirmish_setup(configuration: Dictionary) -> void:
     _pending_evolution = configuration.get("evolution",false)
     _pending_format = str(configuration.get("format",""))
     _pending_nations = configuration.get("nations",[])
+    _pending_without = configuration.get("without",[])
     _pending_visual_factions = Identity.resolved(configuration.get("factions",{}))
     _pending_enemy_intel_basic = int(configuration.get("enemy_intel",0)) == 1
     _new_game()

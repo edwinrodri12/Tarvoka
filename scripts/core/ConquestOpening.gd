@@ -23,10 +23,14 @@ static func town_seed(scenario: int, map_seed: int) -> int:
     return map_seed if scenario == Scenarios.WORLD_SCENARIO_ID else 0
 
 # Opening army and ledger for the chosen map; both empty when unsupported.
-static func deploy(scenario: int, terrain: Array, seed: int = 0) -> Dictionary:
+# "without" are the kinds of building this match leaves out.
+static func deploy(scenario: int, terrain: Array, seed: int = 0, without: Array = []) -> Dictionary:
     if compact(scenario,Rules.map_size(terrain)):
-        return {"units":units(),"economy":economy(terrain)}
-    var ledger: Dictionary = towns(terrain,seed)
+        var fixed: Dictionary = economy(terrain)
+        if not fixed.is_empty():
+            fixed["sites"] = fixed["sites"].filter(func(site): return site["kind"] not in without)
+        return {"units":units(),"economy":fixed}
+    var ledger: Dictionary = towns(terrain,seed,without)
     return {"units":[] if ledger.is_empty() else town_units(terrain,seed),"economy":ledger}
 
 # Commands per side of a format: [1,2] for one against two.
@@ -45,13 +49,13 @@ static func available_format(format: String, dimensions: Vector2i) -> bool:
     return format.is_empty() or (Commands.FORMATS.has(format) and Layout.fits(dimensions,homes(format)))
 
 # Same result as deploy() for a match of several commands.
-static func deploy_format(format: String, terrain: Array, all_human: bool = false, seed: int = 0) -> Dictionary:
+static func deploy_format(format: String, terrain: Array, all_human: bool = false, seed: int = 0, without: Array = []) -> Dictionary:
     var empty := {"units":[],"economy":{}}
     var dims: Vector2i = Rules.map_size(terrain)
     if format.is_empty() or not Rules.valid_terrain(terrain) or not available_format(format,dims):
         return empty
     var sides: Array = Commands.FORMATS[format]["sides"]
-    var plan: Dictionary = Layout.deployment(terrain,homes(format),seed)
+    var plan: Dictionary = Layout.deployment(terrain,homes(format),seed,without)
     if plan["sites"].is_empty():
         return empty
     var seats: Array = [[],[]]
@@ -77,12 +81,12 @@ static func deploy_format(format: String, terrain: Array, all_human: bool = fals
         Commands.look_owned({"units":troops,"economy":ledger,"terrain":terrain,"winner":-1},0)
     return {"units":troops,"economy":ledger} if Economy.valid(ledger,terrain) else empty
 
-static func towns(terrain: Array, seed: int = 0) -> Dictionary:
+static func towns(terrain: Array, seed: int = 0, without: Array = []) -> Dictionary:
     var plan: Dictionary = Layout.plan(Rules.map_size(terrain))
     if plan.is_empty() or not Rules.valid_terrain(terrain):
         return {}
     var result := {"credits":[plan["credits"],plan["credits"]],"turn":0,"next_unit":1,
-        "sites":Layout.deployment(terrain,[1,1],seed)["sites"],"modern":true,
+        "sites":Layout.deployment(terrain,[1,1],seed,without)["sites"],"modern":true,
         Economy.CONQUEST_FIELD:true,Economy.PROFILE_FIELD:Economy.TOWNS_PROFILE}
     return result if Economy.valid(result,terrain) else {}
 

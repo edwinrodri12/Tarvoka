@@ -25,7 +25,7 @@ func _run()->void:
     var board=app.board
     var menu=app.command_menu
     app.home_menu.primary_buttons["Escaramuza"].pressed.emit()
-    setup.apply_preset(1)
+    setup.apply_defaults()
     setup.set_factions({"0":"confederacion_solar","1":"union_verde"})
     assert(setup.evolution_toggle.visible and not setup.options().has("evolution"))
     setup.evolution_toggle.button_pressed=true

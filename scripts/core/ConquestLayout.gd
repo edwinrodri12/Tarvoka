@@ -70,7 +70,9 @@ const TOWNS := [
 	[Vector2i(0,-1), Vector2i(-1,0), Vector2i(1,1), Vector2i(1,-1), Vector2i(0,2)],
 	[Vector2i(0,1), Vector2i(1,0), Vector2i(-1,-1), Vector2i(1,-1), Vector2i(-1,1)]
 ]
-const MIN_HARBOR := 12
+# What a match may leave out (Edwin, 23-dic). Cities and factories always stay:
+# without them nobody earns or recruits.
+const OPTIONAL := ["armor_plant","artillery_depot","drone_center","airbase","shipyard"]
 
 # With a seed ("Todo al azar") the towns, what they make and how many cities
 # there are change too; what each command starts with does not.
@@ -166,7 +168,7 @@ static func sites(terrain: Array) -> Array:
 # "homes" are the commands on the left and on the right side. Returns the
 # sites (those of a home city with its "seat": which one of that side) and
 # armies[side][seat], a list of cells.
-static func deployment(terrain: Array, homes: Array = [1,1], seed: int = 0) -> Dictionary:
+static func deployment(terrain: Array, homes: Array = [1,1], seed: int = 0, without: Array = []) -> Dictionary:
 	var dims: Vector2i = Rules.map_size(terrain)
 	var none := {"sites":[],"armies":[[[]],[[]]]}
 	if not Rules.valid_terrain(terrain) or not fits(dims,homes):
@@ -183,11 +185,12 @@ static func deployment(terrain: Array, homes: Array = [1,1], seed: int = 0) -> D
 	for side in [0,1]:
 		var taken: Dictionary = {}
 		var needs: Dictionary = start_plan(dims,homes[side],homes[1-side])
+		var own: Array = needs["own"].filter(func(kind): return kind not in without)
 		for seat in range(homes[side]):
 			var center: Vector2i = home(terrain,seat,homes[side],rules)
-			var city: Array = _home_city(terrain,ground,taken,center,needs["own"])
+			var city: Array = _home_city(terrain,ground,taken,center,own)
 			var army: Array[Vector2i] = _muster(terrain,ground,taken,center,int(needs["infantry"]))
-			if city.size() != needs["own"].size()+1 or army.size() != int(needs["infantry"]):
+			if city.size() != own.size()+1 or army.size() != int(needs["infantry"]):
 				return none
 			for site in city:
 				if homes != [1,1]:
@@ -198,7 +201,8 @@ static func deployment(terrain: Array, homes: Array = [1,1], seed: int = 0) -> D
 	var left: Array = []
 	var cities: int = maxi(_count_cities(cities_of[0]),_count_cities(cities_of[1]))
 	var towns: Array = rules["towns"]
-	var plants: Array = rules["plants"]
+	# A town without its plant grows around a city instead.
+	var plants: Array = rules["plants"].filter(func(kind): return kind not in without)
 	# The first towns grow around a plant, the others around a city.
 	var lots: Array = []
 	for i in range(towns.size()):
@@ -217,9 +221,9 @@ static func deployment(terrain: Array, homes: Array = [1,1], seed: int = 0) -> D
 			break
 		_place(left,used,cell,"city",-1)
 		cities += 1
-	var harbor: Vector2i = _harbor(terrain,ground,used,start)
-	if harbor.x >= 0:
-		_place(left,used,harbor,"shipyard",-1)
+	if "shipyard" not in without:
+		for harbor in _harbors(terrain,ground,used,start):
+			_place(left,used,harbor,"shipyard",-1)
 	for side in armies[1]:
 		for i in range(side.size()):
 			side[i] = _across(side[i],dims,upside)
@@ -341,41 +345,98 @@ static func _nearest(terrain: Array, ground: Dictionary, used: Dictionary, wish:
 			best = cell
 	return best
 
-# A shipyard needs a sea worth sailing and a shore an infantry can stand on.
-static func _harbor(terrain: Array, ground: Dictionary, used: Dictionary, start: Vector2i) -> Vector2i:
+# Water where ships are of any use (Edwin, 23-dic): wide enough to manoeuvre,
+# long enough to go somewhere and leading from one side to the other. Ponds,
+# small lakes and the ditch along the front get no shipyard.
+static func seas(terrain: Array) -> Array[Dictionary]:
 	var dims: Vector2i = Rules.map_size(terrain)
-	var half: int = int(dims.x/2)
 	var seen: Dictionary = {}
-	var best := Vector2i(-1,-1)
-	var best_score := 1 << 30
+	var result: Array[Dictionary] = []
 	for y in range(dims.y):
-		for x in range(half):
+		for x in range(int(dims.x/2)):
 			var origin := Vector2i(x,y)
-			if seen.has(origin) or str(terrain[y][x]) != "water":
+			if seen.has(origin) or not _wet(terrain,origin):
 				continue
-			var sea: Array[Vector2i] = [origin]
+			var sea: Dictionary = {origin:true}
+			var queue: Array[Vector2i] = [origin]
 			seen[origin] = true
 			var cursor := 0
-			while cursor < sea.size():
-				for direction in Rules.DIRECTIONS:
-					var next: Vector2i = sea[cursor]+direction
-					if Rules.inside(next,terrain) and not seen.has(next) and str(terrain[next.y][next.x]) == "water":
-						seen[next] = true
-						sea.append(next)
+			var west: int = x
+			var east: int = x
+			var open := 0
+			while cursor < queue.size():
+				var cell: Vector2i = queue[cursor]
 				cursor += 1
-			if sea.size() < MIN_HARBOR:
-				continue
-			for cell in sea:
-				if cell.x >= half:
-					continue
-				var shores := 0
+				west = mini(west,cell.x)
+				east = maxi(east,cell.x)
+				open += int(_roomy(terrain,cell))
 				for direction in Rules.DIRECTIONS:
-					if ground.has(cell+direction) and not used.has(cell+direction):
-						shores += 1
-				if shores == 0:
-					continue
-				var score: int = (absi(cell.x-start.x)+absi(cell.y-start.y))*4096+cell.y*64+cell.x
-				if score < best_score:
-					best_score = score
-					best = cell
+					var next: Vector2i = cell+direction
+					if _wet(terrain,next) and not seen.has(next):
+						seen[next] = true
+						sea[next] = true
+						queue.append(next)
+			if sea.size() >= maxi(18,int(dims.x*dims.y/20)) and (east-west+1)*3 >= dims.x and open*2 >= sea.size() and east >= int(dims.x/2):
+				result.append(sea)
+	return result
+
+static func _wet(terrain: Array, cell: Vector2i) -> bool:
+	return Rules.inside(cell,terrain) and str(terrain[cell.y][cell.x]) == "water"
+
+# Part of a 2x2 block of water.
+static func _roomy(terrain: Array, cell: Vector2i) -> bool:
+	for side in [Vector2i(1,1),Vector2i(-1,1),Vector2i(1,-1),Vector2i(-1,-1)]:
+		if _wet(terrain,cell+side) and _wet(terrain,cell+Vector2i(side.x,0)) and _wet(terrain,cell+Vector2i(0,side.y)):
+			return true
+	return false
+
+# Shipyards of the left half: the closest useful water with a shore where an
+# infantry can stand. On a turned map with two seas there is one on each, or
+# the ships of both sides would never meet.
+static func _harbors(terrain: Array, ground: Dictionary, used: Dictionary, start: Vector2i) -> Array[Vector2i]:
+	var dims: Vector2i = Rules.map_size(terrain)
+	var waters: Array[Dictionary] = seas(terrain)
+	var result: Array[Vector2i] = []
+	var first := Vector2i(-1,-1)
+	for sea in waters:
+		var cell: Vector2i = _harbor(terrain,sea,ground,used,start)
+		if cell.x >= 0 and (first.x < 0 or absi(cell.x-start.x)+absi(cell.y-start.y) < absi(first.x-start.x)+absi(first.y-start.y)):
+			first = cell
+	if first.x < 0:
+		return result
+	result.append(first)
+	var twin: Vector2i = _across(first,dims,turned(terrain))
+	for sea in waters:
+		if sea.has(twin) and not sea.has(first):
+			var second: Vector2i = _harbor(terrain,sea,ground,used,start)
+			if second.x < 0:
+				result.clear()
+			else:
+				result.append(second)
+	return result
+
+static func _harbor(terrain: Array, sea: Dictionary, ground: Dictionary, used: Dictionary, start: Vector2i) -> Vector2i:
+	var half: int = int(Rules.map_size(terrain).x/2)
+	var best := Vector2i(-1,-1)
+	var best_score := 1 << 30
+	for cell: Vector2i in sea:
+		if cell.x >= half or used.has(cell) or not Rules.DIRECTIONS.any(func(side): return ground.has(cell+side) and not used.has(cell+side)):
+			continue
+		var score: int = (absi(cell.x-start.x)+absi(cell.y-start.y)+(0 if _roomy(terrain,cell) else 4))*4096+cell.y*64+cell.x
+		if score < best_score:
+			best_score = score
+			best = cell
 	return best
+
+# Standard skirmish on a drawn map: the usual spots of the shipyards may be a
+# pond, so they go to the useful water or nowhere.
+static func settle_shipyards(terrain: Array, economy: Dictionary) -> void:
+	var dims: Vector2i = Rules.map_size(terrain)
+	var start: Vector2i = home(terrain)
+	var used: Dictionary = {}
+	economy["sites"] = economy["sites"].filter(func(site): return site["kind"] != "shipyard")
+	for site in economy["sites"]:
+		used[site["pos"]] = true
+	for harbor in _harbors(terrain,Scenarios._geo_reachable_land(terrain,start),used,start):
+		for side in [0,1]:
+			economy["sites"].append({"kind":"shipyard","pos":harbor if side == 0 else _across(harbor,dims,turned(terrain)),"owner":side,"produced_turn":-1})

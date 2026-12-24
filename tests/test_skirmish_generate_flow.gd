@@ -29,7 +29,7 @@ func _run() -> void:
     var original: Dictionary = app.board.state.duplicate(true)
     var old_save := FileAccess.get_file_as_bytes(Slots.AUTO_PATH)
     app.home_menu.primary_buttons["Escaramuza"].pressed.emit()
-    setup.apply_preset(1)
+    setup.apply_defaults()
     for dims in [Vector2i(960,540),Vector2i(1280,720)]:
         root.content_scale_size = dims
         root.size = dims

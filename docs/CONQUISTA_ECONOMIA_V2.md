@@ -25,10 +25,10 @@ La capital lleva `site["capital"] = true` y se dibuja como cuartel general. Es s
 
 Son las cifras del duelo en mapas fijos. En «Todo al azar» también cambian el número de ciudades y qué bases aparecen.
 
-- Bases neutrales por capturar: armería, depósito, cuartel, centro de drones y base aérea según el tamaño, y astillero donde haya costa suficiente.
+- Bases neutrales por capturar: armería, depósito, cuartel, centro de drones y base aérea según el tamaño, y base naval solo donde los barcos sirven de algo (abajo).
 - Renta de 80 por ciudad. Las bases de producción no pagan renta.
 - Los cuatro escenarios fijos de 10 × 8 conservan la apertura equilibrada de abajo y sus partidas guardadas. Las demás usan el perfil `towns_v3`, con un máximo de 128 instalaciones.
-- Se elige en Escaramuza → CONQUISTA. Prueba: `tests/test_conquest_towns.gd`. El equilibrio solo se ha observado en partidas IA contra IA; falta juego humano.
+- Se elige en Escaramuza → Comienzo → «Conquista». Prueba: `tests/test_conquest_towns.gd`. El equilibrio solo se ha observado en partidas IA contra IA; falta juego humano.
 
 ## Varios mandos por bando (23-dic)
 
@@ -70,7 +70,18 @@ Petición de Edwin: que en el generador de mapas todos los parámetros sean alea
 - «Mapa al azar» sortea semilla, tamaño (entre los que admiten la modalidad), bioma y clima, y también cuántas poblaciones hay y qué producen. «Fijar» conserva tamaño, bioma o clima; se marca solo al elegir uno a mano.
 - Es el escenario 6 (`WORLD_SCENARIO_ID`). Se guarda con `map_geography_version` 2, la semilla y el bioma, y tiene código de mapa. Los mapas por semilla y por bioma de antes no cambian. El editor de comunidad conserva sus tres tamaños.
 - Prueba: `test_random_world` (108 mapas, todos los formatos en todos los tamaños donde caben, guardados y sorteos). Además, 162 mapas revisados aparte sin ningún despliegue fallido.
-- IA contra IA en este PC, 12 turnos por mando: peor acción 286 ms y peor turno 1,7 s (3 contra 3 y 4 contra 4). Ninguna partida terminó en esos 12 turnos. En 3D, con el 4 contra 4 en 48 × 36: 16 ms por fotograma de cerca y 50 ms con el mapa entero a la vista. Falta medir en Android y juego humano.
+- IA contra IA en este PC, 12 turnos por mando: peor acción 286 ms y peor turno 1,7 s (3 contra 3 y 4 contra 4). Ninguna partida terminó en esos 12 turnos. En 3D, con el 4 contra 4 en 48 × 36: 16 ms por fotograma de cerca y 35 ms con el mapa entero a la vista (50 antes de unir las sombras). Falta medir en Android y juego humano.
+
+## Partida completa por defecto (23-dic)
+
+Petición de Edwin: siempre el juego completo con todas las unidades, poder quitar edificios, clima cambiante y bases navales solo donde tengan sentido.
+
+- **Ejército.** Desaparecen los estilos (CLÁSICA, MODERNA…) y el selector de ejército. «Comienzo» ofrece dos salidas, las dos con las 32 clases: con ejército y todas las bases, o Conquista. El motor conserva los ejércitos antiguos para guardados, campaña y pruebas.
+- **Por defecto:** mapa «Todo al azar», ejército completo, niebla, todos los edificios y clima cambiante. Si la partida actual es moderna, la pantalla conserva sus opciones.
+- **Edificios.** Cinco casillas: plantas de blindados, depósitos, centros de drones, bases aéreas y bases navales. Sin marcar, no aparecen en el mapa (`without`), y nadie empieza con unidades que dependan de ellas. En Conquista, el pueblo que perdería su base conserva una ciudad. Ciudades y fábricas están siempre.
+- **Bases navales.** `ConquestLayout.seas` solo cuenta el agua que mide al menos un 5 % del mapa (mínimo 18 casillas), abarca un tercio del ancho, llega a los dos lados y tiene al menos la mitad de sus casillas en zonas de 2 × 2 o más. En un mapa girado con dos mares hay una base por bando en cada uno. Se aplica a Conquista y a los mapas «Todo al azar» y por bioma; los fijos y el catálogo por semilla conservan las suyas en la salida con ejército. En 150 mapas por bioma aparecen en 96 de Archipiélagos, 78 de Delta costero y 9 de Desierto. La pantalla avisa de si habrá o no.
+- **Clima.** `Weather.random_cycle` guarda sus propios dados en la partida (`weather_cycle` con `next` y `roll`), así que un guardado continúa igual. Cambia cada 4 a 10 turnos, respeta el bioma (nunca nieva en el desierto) y el pronóstico sigue siendo público. Las partidas anteriores mantienen su secuencia fija. La opción de no cambiar se recuerda mientras la app siga abierta.
+- Prueba: `test_complete_match_setup`. Falta validar en Android y jugar partidas largas sin algunos edificios.
 
 ## Evidencia y decisión (Godot 4.3)
 

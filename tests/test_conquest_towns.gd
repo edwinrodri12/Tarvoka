@@ -99,7 +99,15 @@ func _standard(board: Control, scenario: int, seed: int, dims: Vector2i, biome: 
 			result[label] = int(result.get(label,0))+1
 		return result
 	var before: Array = Economy.create(state["terrain"],true)["sites"]
-	_check(count.call(state["economy"]["sites"]) == count.call(before),"installations changed "+name)
+	var after: Array = state["economy"]["sites"]
+	if scenario == Scenarios.GEOGRAPHIC_SCENARIO_ID:
+		# Drawn maps: shipyards only on water worth sailing (Edwin, 23-dic).
+		var seas: Array = Conquest.Layout.seas(state["terrain"])
+		for site in after:
+			_check(site["kind"] != "shipyard" or seas.any(func(sea): return sea.has(site["pos"])),"shipyard in a pond "+name)
+		before = before.filter(func(site): return site["kind"] != "shipyard")
+		after = after.filter(func(site): return site["kind"] != "shipyard")
+	_check(count.call(after) == count.call(before),"installations changed "+name)
 	_check(Economy.valid(state["economy"],state["terrain"]) and Codec.decode(Codec.encode(state)) == state,"save "+name)
 	var cells: Dictionary = {}
 	for unit in state["units"]:
@@ -109,7 +117,7 @@ func _standard(board: Control, scenario: int, seed: int, dims: Vector2i, biome: 
 		_check(not cells.has(site["pos"]),"site misplaced "+name)
 		cells[site["pos"]] = true
 	if dims == Vector2i(10,8):
-		_check(state["economy"]["sites"] == before,"compact skirmish moved "+name)
+		_check(after == before,"compact skirmish moved "+name)
 	else:
 		_grouped(state["economy"]["sites"],state["units"],state["terrain"],name)
 

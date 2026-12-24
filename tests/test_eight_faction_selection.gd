@@ -68,7 +68,7 @@ func _run() -> void:
     assert(Identity.color_for({},0) == Style.faction_color(0))
     assert(Identity.color_for({},1) == Style.faction_color(1))
 
-    setup.apply_preset(0)
+    setup.apply_defaults()
     screen._start_skirmish_setup(setup.options())
     assert(board.state == starting) # Start only opens existing confirmation.
     assert(screen.new_game_dialog.dialog_text.contains("Confederación Solar"))

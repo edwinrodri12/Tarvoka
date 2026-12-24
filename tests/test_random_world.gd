@@ -105,8 +105,8 @@ func _screen() -> void:
 	var setup: Control = Setup.new()
 	root.add_child(setup)
 	await process_frame
-	setup.apply_preset(0)
-	setup.roster_picker.select(Conquest.ROSTER_ID)
+	setup.apply_defaults()
+	setup.select_army(Conquest.ROSTER_ID)
 	setup._changed(true)
 	var sizes: Dictionary = {}
 	var biomes: Dictionary = {}
