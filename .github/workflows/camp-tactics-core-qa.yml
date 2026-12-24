@@ -171,7 +171,7 @@ jobs:
           camp_map_overlays|ambiguous public cells
           camp_order_classic|human signal replacement
           REQUIRED_CAMP_EVIDENCE
-          grep -Fq 'PASS shared roster codec parity: 256 legal roundtrips, 2304 invalid field cases, 36 registered roles' /tmp/tarvoka-save_codec.log
+          grep -Fq 'PASS shared roster codec parity: 288 legal roundtrips, 2592 invalid field cases, 36 registered roles' /tmp/tarvoka-save_codec.log
           grep -Fq 'PASS ordinary turn authority: 120 malformed phase actions and 72 invalid turn states, legacy and fog parity' /tmp/tarvoka-battle_session.log
           grep -Fq 'PASS shared board roster: 18 invalid armies, 256-unit limit, layered occupancy and full-scan lookup' /tmp/tarvoka-save_codec.log
           grep -Fq 'PASS ordinary unit combat authority: 76 invalid armies/objectives, exact exchange and legacy parity' /tmp/tarvoka-battle_session.log
