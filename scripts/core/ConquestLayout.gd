@@ -175,7 +175,7 @@ static func deployment(terrain: Array, homes: Array = [1,1], seed: int = 0, with
 		return none
 	var rules: Dictionary = plan(dims,seed)
 	var upside: bool = turned(terrain)
-	var start: Vector2i = home(terrain,0,1,rules)
+	var start: Vector2i = _ashore(terrain,home(terrain,0,1,rules))
 	var ground: Dictionary = Scenarios._geo_reachable_land(terrain,start)
 	# The land is mirrored, so both edges are planned as if they were the left
 	# one. Neutral buildings then avoid what either side has built.
@@ -188,6 +188,8 @@ static func deployment(terrain: Array, homes: Array = [1,1], seed: int = 0, with
 		var own: Array = needs["own"].filter(func(kind): return kind not in without)
 		for seat in range(homes[side]):
 			var center: Vector2i = home(terrain,seat,homes[side],rules)
+			if not ground.has(center) or not _land(terrain,center):
+				center = _nearest(terrain,ground,taken,center) # Never on an islet.
 			var city: Array = _home_city(terrain,ground,taken,center,own)
 			var army: Array[Vector2i] = _muster(terrain,ground,taken,center,int(needs["infantry"]))
 			if city.size() != own.size()+1 or army.size() != int(needs["infantry"]):
@@ -199,6 +201,15 @@ static func deployment(terrain: Array, homes: Array = [1,1], seed: int = 0, with
 			armies[side].append(army)
 		used.merge(taken)
 	var left: Array = []
+	if homes != [1,1]:
+		left = _lanes(terrain,ground,used,rules,homes.max(),without)
+		for side in armies[1]:
+			for i in range(side.size()):
+				side[i] = _across(side[i],dims,upside)
+		for site in cities_of[1]:
+			site["pos"] = _across(site["pos"],dims,upside)
+			site["owner"] = 1
+		return {"sites":cities_of[0]+cities_of[1]+_mirrored(left,dims,upside),"armies":armies}
 	var cities: int = maxi(_count_cities(cities_of[0]),_count_cities(cities_of[1]))
 	var towns: Array = rules["towns"]
 	# A town without its plant grows around a city instead.
@@ -227,16 +238,141 @@ static func deployment(terrain: Array, homes: Array = [1,1], seed: int = 0, with
 	for side in armies[1]:
 		for i in range(side.size()):
 			side[i] = _across(side[i],dims,upside)
-	var result: Array = []
-	if homes == [1,1]:
-		result = _mirrored(cities_of[0],dims,upside)
-	else:
-		result = cities_of[0]
-		for site in cities_of[1]:
-			site["pos"] = _across(site["pos"],dims,upside)
-			site["owner"] = 1
-			result.append(site)
-	return {"sites":result+_mirrored(left,dims,upside),"armies":armies}
+	return {"sites":_mirrored(cities_of[0],dims,upside)+_mirrored(left,dims,upside),"armies":armies}
+
+# Neutral buildings of the left half when several commands share it (Edwin,
+# 24-dic: "distribuirlo un poco más equitativo para todos"). The towns of a
+# duel left some commands with none within reach. Now every command has a lane:
+# one town on its way and one by the front, both at the same march from every
+# home, with the same buildings, and its own way to the sea if there is one.
+static func _lanes(terrain: Array, ground: Dictionary, used: Dictionary, rules: Dictionary, lanes: int, without: Array) -> Array:
+	var dims: Vector2i = Rules.map_size(terrain)
+	var half: int = int(dims.x/2)
+	var centers: Array[Vector2i] = []
+	var marches: Array = []
+	for lane in range(lanes):
+		var center: Vector2i = home(terrain,lane,lanes,rules)
+		if not ground.has(center) or not _land(terrain,center):
+			center = _nearest(terrain,ground,{},center)
+		centers.append(center)
+		marches.append(march(terrain,center))
+	# Cells of each lane: those its command reaches before the others.
+	var region: Array = []
+	for lane in range(lanes):
+		region.append({})
+	for cell: Vector2i in ground:
+		if cell.x >= half or used.has(cell) or not _land(terrain,cell):
+			continue
+		var first := 0
+		for lane in range(1,lanes):
+			if int(marches[lane].get(cell,FAR)) < int(marches[first].get(cell,FAR)):
+				first = lane
+		region[first][cell] = int(marches[first].get(cell,FAR))
+	# As far as the lane that reaches least, so the march is the same for all.
+	var reach: int = half+2
+	for lane in range(lanes):
+		var far := 0
+		for cell in region[lane]:
+			far = maxi(far,region[lane][cell])
+		reach = mini(reach,far)
+	reach = maxi(reach,7)
+	var kinds: Array = rules["plants"].filter(func(kind): return kind not in without)
+	var each: int = maxi(3,int((int(rules["cities"])-lanes*(1+SHARED[dims]["own"].count("city")))/lanes))
+	var left: Array = []
+	var taken: Dictionary = {}
+	for stop in range(2):
+		var goal: int = maxi(5,int(reach*(45 if stop == 0 else 95)/100))
+		var plant: String = str(kinds[stop]) if stop < kinds.size() else ""
+		var houses: int = each-int(each/2) if stop == 0 else int(each/2)
+		for lane in range(lanes):
+			var town: Vector2i = _stop(region[lane],marches,lane,taken,goal,terrain,used)
+			for i in range(houses+(1 if not plant.is_empty() else 0)):
+				var cell: Vector2i = _beside(region[lane],marches[lane],town,goal,used,terrain,ground)
+				if cell.x < 0:
+					break
+				taken[cell] = true
+				_place(left,used,cell,plant if i == 0 and not plant.is_empty() else "city",-1)
+	if "shipyard" not in without:
+		var seas_used: Dictionary = {}
+		for harbor in _harbors(terrain,ground,used,centers[int(lanes/2)]):
+			for sea in seas(terrain):
+				if sea.has(harbor):
+					seas_used[harbor] = sea
+		var docks: Array[Vector2i] = []
+		if seas_used.size() > 1:
+			docks.append_array(seas_used.keys())
+			for harbor in docks:
+				_place(left,used,harbor,"shipyard",-1)
+		elif seas_used.size() == 1:
+			for lane in range(lanes):
+				var harbor: Vector2i = _harbor(terrain,seas_used.values()[0],ground,used,centers[lane])
+				_place(left,used,harbor,"shipyard",-1)
+	return left
+
+const FAR := 1 << 20
+
+# Cost of walking from a cell to every other one, as the infantry pays it.
+static func march(terrain: Array, start: Vector2i) -> Dictionary:
+	var best: Dictionary = {start:0}
+	var rings: Dictionary = {0:[start]}
+	var at := 0
+	while not rings.is_empty():
+		for cell: Vector2i in rings.get(at,[]):
+			if best[cell] < at:
+				continue
+			for direction in Rules.DIRECTIONS:
+				var next: Vector2i = cell+direction
+				if not Rules.inside(next,terrain):
+					continue
+				var step: int = Rules.movement_cost(str(terrain[next.y][next.x]))
+				if step > 0 and at+step < int(best.get(next,FAR)):
+					best[next] = at+step
+					if not rings.has(at+step):
+						rings[at+step] = []
+					rings[at+step].append(next)
+		rings.erase(at)
+		at += 1
+	return best
+
+# Centre of a town: at the wished march and as clearly of this lane as can be.
+static func _stop(region: Dictionary, marches: Array, lane: int, taken: Dictionary, goal: int, terrain: Array, used: Dictionary) -> Vector2i:
+	var best := Vector2i(-1,-1)
+	var best_score := FAR*FAR
+	for cell: Vector2i in region:
+		if used.has(cell):
+			continue
+		var other: int = FAR
+		for i in range(marches.size()):
+			if i != lane:
+				other = mini(other,int(marches[i].get(cell,FAR)))
+		var score: int = absi(region[cell]-goal)*30-mini(6,other-int(region[cell]))*8
+		for town: Vector2i in taken:
+			if absi(town.x-cell.x)+absi(town.y-cell.y) < 3:
+				score += 60
+		for side in Rules.DIRECTIONS:
+			score += 0 if region.has(cell+side) else 6 # Room for its houses.
+		score = score*4096+cell.y*64+cell.x
+		if score < best_score:
+			best_score = score
+			best = cell
+	return best
+
+# Next building of a town: beside its centre, in the lane, at the same march.
+static func _beside(region: Dictionary, marched: Dictionary, town: Vector2i, goal: int, used: Dictionary, terrain: Array, ground: Dictionary) -> Vector2i:
+	if town.x < 0:
+		return town
+	var best := Vector2i(-1,-1)
+	var best_score := FAR
+	for cell: Vector2i in region:
+		if used.has(cell):
+			continue
+		var away: Vector2i = (cell-town).abs()
+		var score: int = (away.x*away.x+away.y*away.y)*12+absi(int(marched[cell])-goal)*5+(3 if str(terrain[cell.y][cell.x]) == "forest" else 0)
+		score += (cell.x*7+cell.y*13)%5 # Not always the same shape.
+		if score < best_score:
+			best_score = score
+			best = cell
+	return best if best.x >= 0 else _nearest(terrain,ground,used,town)
 
 # The right half is the mirror image of the left one or, on some of the maps
 # of RandomWorld, the same turned upside down.
@@ -326,6 +462,18 @@ static func _place(list: Array, used: Dictionary, cell: Vector2i, kind: String, 
 
 static func _land(terrain: Array, cell: Vector2i) -> bool:
 	return Rules.inside(cell,terrain) and str(terrain[cell.y][cell.x]) in ["plain","road","forest"]
+
+# The wished cell or the closest one of the left half where a city can stand.
+static func _ashore(terrain: Array, wish: Vector2i) -> Vector2i:
+	if _land(terrain,wish):
+		return wish
+	var dims: Vector2i = Rules.map_size(terrain)
+	var every: Dictionary = {}
+	for y in range(dims.y):
+		for x in range(int(dims.x/2)):
+			every[Vector2i(x,y)] = true
+	var found: Vector2i = _nearest(terrain,every,{},wish)
+	return found if found.x >= 0 else wish
 
 # Closest free ground to the wished cell, in the left half and connected to
 # the capital. Open ground wins over a forest at the same distance.

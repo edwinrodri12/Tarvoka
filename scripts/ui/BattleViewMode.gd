@@ -7,6 +7,12 @@ class_name TarvokaBattleViewMode
 # the battle button and both settings menus. Never part of a battle save.
 const FILE_PATH := "user://tarvoka_battle_view_v1.cfg"
 
+# Full screen is how every game starts (Edwin, 24-dic: "como default en todas
+# las partidas"). The key is new on purpose: a phone that kept the panels from
+# when they were the default starts full screen too; choosing panels in the
+# settings from now on is remembered.
+const FULL_KEY := "whole_board"
+
 static var _loaded := false
 static var _full := false
 # Story missions cover the screen unless the player asks for the tilted view.
@@ -15,24 +21,31 @@ static var _story_full := true
 static var _ranges := true
 static var _fps := false
 
+# A test that checks what the player gets calls this before opening the game.
+static var _as_player := false
+
+static func play_as_player() -> void:
+	_as_player = true
+	_loaded = false
+
 # The player never sees the flat board: every battle and mission is 3D. Only
 # scripts that drive the game themselves (tests, captures) still open it.
 static func always_3d() -> bool:
-	return OS.has_feature("mobile") or Engine.get_main_loop().get_script() == null
+	return _as_player or OS.has_feature("mobile") or Engine.get_main_loop().get_script() == null
 
 static func _load() -> void:
 	if _loaded:
 		return
 	_loaded = true
-	_full = false
+	_full = always_3d()
 	_story_full = true
 	_ranges = true
 	_fps = false
 	var config := ConfigFile.new()
 	if not FileAccess.file_exists(FILE_PATH) or config.load(FILE_PATH) != OK:
 		return
-	var stored: Variant = config.get_value("view","full_screen",false)
-	_full = stored if stored is bool else false
+	var stored: Variant = config.get_value("view",FULL_KEY,_full)
+	_full = stored if stored is bool else _full
 	stored = config.get_value("view","story_full_screen",true)
 	_story_full = stored if stored is bool else true
 	stored = config.get_value("view","ranges",true)
@@ -42,7 +55,7 @@ static func _load() -> void:
 
 static func _save() -> bool:
 	var config := ConfigFile.new()
-	config.set_value("view","full_screen",_full)
+	config.set_value("view",FULL_KEY,_full)
 	config.set_value("view","story_full_screen",_story_full)
 	config.set_value("view","ranges",_ranges)
 	config.set_value("view","fps",_fps)

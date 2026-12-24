@@ -179,7 +179,7 @@ class ActiveHostTests(unittest.TestCase):
             good = {'width':2280,'height':1080}
             with patch.object(qa,'focus'), patch.object(qa,'adb',return_value=b'fake-png'), \
                  patch.object(qa,'inspect',return_value=good), \
-                 patch.object(qa,'surface_evidence',return_value={'map_green':.5,'battle_title_gold':.04}), \
+                 patch.object(qa,'surface_evidence',return_value={'map_green':.5,'battle_end_gold':.04}), \
                  patch.object(qa,'difference_fraction',side_effect=[.2,.01,.2,.2]), \
                  patch.object(qa.time,'monotonic',clock.monotonic), patch.object(qa.time,'sleep',clock.sleep):
                 path = qa.await_frame(root,'stage','111',root/'ref.png',changed=True)
@@ -216,9 +216,9 @@ class ActiveHostTests(unittest.TestCase):
     def test_real_archive_surface_measurements_reject_both_battle_cameras(self):
         # Measurements from the actual failed run 49049584752, artifact
         # 16649231467. In particular the alleged "command" was the 3D map.
-        for green,title,end,left in ((.6224305556,.0772222222,.0990277778,.0465972222),
-                                    (.4407638889,.0334027778,.0375694444,.0026388889)):
-            marks=dict(map_green=green,battle_title_gold=title,battle_end_gold=end,left_title_gold=left,command_resume_gold=0)
+        for green,end,left in ((.6224305556,.0990277778,.0465972222),
+                               (.4407638889,.0375694444,.0026388889)):
+            marks=dict(map_green=green,battle_end_gold=end,left_title_gold=left,command_resume_gold=0)
             qa.require_surface('battle-first',marks)
             with self.assertRaisesRegex(ValueError,'Command identity missing'):
                 qa.require_surface('command',marks)
@@ -229,7 +229,7 @@ class ActiveHostTests(unittest.TestCase):
             image=Image.new('RGB',(2280,1080),(10,25,40))
             draw=ImageDraw.Draw(image)
             draw.rectangle((600,200,1700,850),fill=(66,110,75))
-            draw.rectangle((1000,20,1300,70),fill=(241,213,140))
+            draw.rectangle((1975,972,2262,1058),outline=(241,213,140),width=4)
             image.save(p)
             marks=qa.surface_evidence(p)
             qa.require_surface('battle-first',marks)
@@ -246,9 +246,9 @@ class ActiveHostTests(unittest.TestCase):
     def test_real_home_and_command_measurements_are_not_interchangeable(self):
         # Accepted actual archive 16652728937. Home does not expose the
         # wide gold Resume Battle strip of the command screen.
-        home=dict(map_green=.016111,battle_title_gold=0,battle_end_gold=0,
+        home=dict(map_green=.016111,battle_end_gold=0,
                   left_title_gold=.039514,command_resume_gold=.000694)
-        command=dict(map_green=.027708,battle_title_gold=0,battle_end_gold=0,
+        command=dict(map_green=.027708,battle_end_gold=0,
                      left_title_gold=.084861,command_resume_gold=.065486)
         qa.require_surface('launch',home)
         qa.require_surface('cold-home',home)

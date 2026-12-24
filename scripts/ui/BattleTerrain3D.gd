@@ -35,6 +35,7 @@ const DroneCenter3D = preload("res://scripts/ui/DroneCenterBattle3D.gd")
 const DroneCenterLOD = preload("res://scripts/ui/DroneCenterBattleLOD.gd")
 const CivilianCity = preload("res://scripts/ui/CivilianCityBattle3D.gd")
 const Headquarters3D = preload("res://scripts/ui/HeadquartersBattle3D.gd")
+const FinishedBuilding = preload("res://scripts/ui/FinishedBuilding3D.gd")
 const CityDistance = preload("res://scripts/ui/CivilianCityDistanceLODV6.gd")
 const CampArt = preload("res://scripts/ui/CampModels3DV1.gd")
 const CampRules = preload("res://scripts/core/CampTactics.gd")
@@ -2042,6 +2043,17 @@ static func build_relay_visual(color:Color,high_quality:bool=false,shared_mesh:A
     relay.set_meta("relay_detail",13 if high_quality else 8)
     return relay
 
+# High quality draws the approved final building instead of its stand-in.
+static func _finish_site(scene: Node3D, cell: Vector2i, site: Node3D, kind: String) -> bool:
+    var done: bool = FinishedBuilding.lift(site) if kind == "drone_center" else FinishedBuilding.dress(site,kind,int(site.get_meta("visual_tier",site.get_meta("visual_level",1))),
+        int(site.get_meta("visual_faction",-1)),
+        int(site.get_meta("visual_damage_stage",site.get_meta("visual_damage",0))))
+    if done:
+        var finished: Dictionary = scene.get_meta(FinishedBuilding.CELLS,{})
+        finished[cell] = true
+        scene.set_meta(FinishedBuilding.CELLS,finished)
+    return done
+
 static func _make_sites(parent: Node3D,state: Dictionary,
         cells: Dictionary, high_quality: bool = false) -> int:
     var sites: Array = []
@@ -2111,6 +2123,8 @@ static func _make_sites(parent: Node3D,state: Dictionary,
             var command_hq:Node3D=Headquarters3D.build_site(
                 state,site,seat,visible)
             if command_hq!=null:
+                if high_quality:
+                    _finish_site(parent,cell,command_hq,"headquarters")
                 command_hq.name="Instalacion3D_city_%d_%d" % [cell.x,cell.y]
                 command_hq.position=world_at(cell)+Vector3(
                     0,height_at(cells,cell)+0.07,0)
@@ -2122,6 +2136,8 @@ static func _make_sites(parent: Node3D,state: Dictionary,
                 continue
             var city: Node3D=CivilianCity.build_site(state,site,seat,0 if high_quality else 2)
             if city!=null:
+                if high_quality:
+                    _finish_site(parent,cell,city,"city")
                 city.name="Instalacion3D_city_%d_%d" % [cell.x,cell.y]
                 city.position=world_at(cell)+Vector3(
                     0,height_at(cells,cell)+0.07,0)
@@ -2137,6 +2153,8 @@ static func _make_sites(parent: Node3D,state: Dictionary,
         if str(site["kind"])=="factory":
             var barracks: Node3D=InfantryBarracks.build_site(state,site,seat)
             if barracks!=null:
+                if high_quality:
+                    _finish_site(parent,cell,barracks,"barracks")
                 barracks.name="Instalacion3D_factory_%d_%d" % [cell.x,cell.y]
                 barracks.position=world_at(cell)+Vector3(
                     0,height_at(cells,cell)+0.07,0)
@@ -2152,6 +2170,8 @@ static func _make_sites(parent: Node3D,state: Dictionary,
             var workshop:Node3D=ArmoredWorkshop.build_site(
                 state,site,seat)
             if workshop!=null:
+                if high_quality:
+                    _finish_site(parent,cell,workshop,"workshop")
                 workshop.name="Instalacion3D_%s_%d_%d" % [
                     str(site["kind"]),cell.x,cell.y]
                 workshop.position=world_at(cell)+Vector3(
@@ -2168,7 +2188,7 @@ static func _make_sites(parent: Node3D,state: Dictionary,
         if str(site["kind"])=="airbase":
             var airfield:Node3D=Airbase3D.build_site(state,site,seat)
             if airfield!=null:
-                if high_quality:
+                if high_quality and not _finish_site(parent,cell,airfield,"airbase"):
                     Airbase3D.set_runtime_detail(airfield,Airbase3D.PROFILE_CLOSE)
                 airfield.name="Instalacion3D_airbase_%d_%d" % [
                     cell.x,cell.y]
@@ -2186,7 +2206,7 @@ static func _make_sites(parent: Node3D,state: Dictionary,
         if str(site["kind"])=="shipyard":
             var port:Node3D=NavalBase3D.build_site(state,site,seat)
             if port!=null:
-                if high_quality:
+                if high_quality and not _finish_site(parent,cell,port,"naval_base"):
                     NavalBase3D.set_runtime_detail(port,NavalBase3D.PROFILE_CLOSE)
                 port.name="Instalacion3D_shipyard_%d_%d" % [
                     cell.x,cell.y]
@@ -2205,6 +2225,7 @@ static func _make_sites(parent: Node3D,state: Dictionary,
             if drone_site!=null:
                 if high_quality:
                     DroneCenter3D.set_runtime_detail(drone_site,DroneCenter3D.CLOSE)
+                    _finish_site(parent,cell,drone_site,"drone_center")
                 drone_site.name="Instalacion3D_drone_center_%d_%d" % [
                     cell.x,cell.y]
                 drone_site.position=world_at(cell)+Vector3(

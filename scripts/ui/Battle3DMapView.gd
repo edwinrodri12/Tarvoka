@@ -649,9 +649,10 @@ func relief() -> float:
 
 func _apply_relief() -> void:
     var flat := FullBoard.flatten(relief())
-    for part in [_scene,hit_feedback]:
-        if is_instance_valid(part):
-            part.transform = flat
+    if is_instance_valid(hit_feedback):
+        hit_feedback.transform = flat
+    if is_instance_valid(_scene):
+        FullBoard.apply(_scene,_map_only)
 
 func set_radar_preference(enabled: bool) -> void:
     _radar_preference = enabled

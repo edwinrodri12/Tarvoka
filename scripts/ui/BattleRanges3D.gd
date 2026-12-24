@@ -6,6 +6,9 @@ class_name TarvokaBattleRanges3D
 const Hints = preload("res://scripts/core/TacticalHints.gd")
 const Terrain = preload("res://scripts/ui/BattleTerrain3D.gd")
 const Mountains = preload("res://scripts/ui/BattleStudioMountain3D.gd")
+const FinishedBuilding = preload("res://scripts/ui/FinishedBuilding3D.gd")
+# A building covers most of its tile: the colour left around it is stronger.
+const AROUND_BUILDING := 2.2
 const ROAD_CLEARANCE := 0.13
 const MOVEMENT := Color(0.19,0.62,0.99,0.39)
 const COVERAGE := Color(1.0,0.63,0.17,0.31)
@@ -57,12 +60,16 @@ static func paint(parent: Node3D, wanted: Array[Vector2i],
     if wanted.is_empty():
         return
     var relief: Dictionary = scene.get_meta(Mountains.RELIEF) if scene.has_meta(Mountains.RELIEF) else {}
+    var buildings: Dictionary = scene.get_meta(FinishedBuilding.CELLS,{})
+    var strong := Color(tint,minf(tint.a*AROUND_BUILDING,0.95))
     var vertices := PackedVector3Array()
+    var colors := PackedColorArray()
     for cell: Vector2i in wanted:
         vertices.append_array(tile_surface(cells,cell,relief.get(cell,{})))
-    var colors := PackedColorArray()
-    colors.resize(vertices.size())
-    colors.fill(tint)
+        var from: int = colors.size()
+        colors.resize(vertices.size())
+        for i in range(from,colors.size()):
+            colors[i] = strong if buildings.has(cell) else tint
     var arrays: Array = []
     arrays.resize(Mesh.ARRAY_MAX)
     arrays[Mesh.ARRAY_VERTEX] = vertices

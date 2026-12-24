@@ -206,7 +206,7 @@ func sync_board(field: Dictionary, selected: String, pending: Vector2i,
         preview.add_child(scene)
         cells = scene.get_meta("public_cells")
         dimensions = scene.get_meta("board_size")
-        scene.transform = FullBoard.flatten(FullBoard.RELIEF if full_board else 1.0)
+        FullBoard.apply(scene,full_board)
         unit_status.names = _unit_names(visual)
         unit_status.refresh(scene,visual,0)
         _saved_field = field.duplicate(true)
@@ -269,7 +269,7 @@ func set_full_board(enabled: bool) -> void:
         return
     full_board = enabled
     if is_instance_valid(scene):
-        scene.transform = FullBoard.flatten(FullBoard.RELIEF if enabled else 1.0)
+        FullBoard.apply(scene,enabled)
         _climate.void_color = FullBoard.VOID if enabled else Color.TRANSPARENT
         _climate.advance(0.0,_battery_saver,GraphicsPrefs.enabled("shadows"),GraphicsPrefs.enabled("weather_effects"))
         _place_objectives()

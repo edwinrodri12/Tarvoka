@@ -66,5 +66,15 @@ static func hold(dims: Vector2i, extent: Vector2, look: Vector3, wanted: float, 
 # tiles away from their own and units hid each other. Lowering every height
 # around the ground gives the picture of a steeper view while the board still
 # fills the screen. One transform on the scene; no unit or rule changes.
+# Buildings keep most of their own height: at the height of the ground they
+# lost the fronts that tell them apart (Edwin, 24-dic). Units stay lowered.
+const BUILDING_RELIEF := 0.85
+
+static func apply(scene: Node3D, full: bool) -> void:
+	scene.transform = flatten(RELIEF if full else 1.0)
+	for site in scene.get_children():
+		if site is Node3D and site.has_meta("kind") and site.has_meta("battle_cell"):
+			site.scale.y = site.scale.x*(BUILDING_RELIEF/RELIEF if full else 1.0)
+
 static func flatten(amount: float) -> Transform3D:
 	return Transform3D(Basis.from_scale(Vector3(1.0,amount,1.0)),Vector3.UP*GROUND_Y*(1.0-amount))

@@ -24,9 +24,9 @@ PKG = "com.edwinrodri12.tarvoka.playableqa"
 AUTO = "tarvoka_autosave_v1.json"
 MANUAL = "tarvoka_battle_v1.json"
 ANDROID_BATTLE_MENU = (2216, 60)  # rightmost top button at 2280x1080
-# Controls that lie over the 3D map in every battle. The signal, attention,
-# risk and alert chips belonged to the 2D view, which players cannot open.
-COMMAND_HUD_REGIONS = {"minimap":(15,97,283,268),"center":(2194,100,2267,167)}
+# Controls that lie over the whole-screen map, the default of every battle
+# (24-dec): minimap and the first corner button. No title bar any more.
+COMMAND_HUD_REGIONS = {"minimap":(15,97,283,268),"center":(2036,14,2107,79)}
 POINTS = {"home", "end_initial", "menu_after_first", "save", "resume",
           "end_after_first", "home_relaunch", "end_relaunch"}
 
@@ -109,14 +109,13 @@ def surface_evidence(path):
     gold = lambda r,g,b: r > 150 and g > 105 and r > g and g > b+30
     green = lambda r,g,b: g > r+8 and g > b+8 and g > 45
     return {"map_green": fraction((350,100,1930,980), green),
-            "battle_title_gold": fraction((850,12,1430,85), gold),
             "battle_end_gold": fraction((1940,930,2260,1050), gold),
             "left_title_gold": fraction((15,12,740,85), gold),
             "command_resume_gold": fraction((45,310,1160,410), gold)}
 
 
 def require_surface(stage, marks):
-    battle = marks["map_green"] >= .25 and marks["battle_title_gold"] >= .005
+    battle = marks["map_green"] >= .25 and marks["battle_end_gold"] >= .02
     if stage.startswith("battle-"):
         require(battle, "Expected actual battle HUD and training map")
     elif stage == "command":
