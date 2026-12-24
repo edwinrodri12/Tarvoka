@@ -62,7 +62,7 @@ func _draw() -> void:
         draw_arc(center,t*0.28,0,TAU,28,fill.darkened(0.45) if acted else fill,2.5,true)
         if unit["id"] == selected:
             draw_arc(center,t*0.35,0,TAU,28,Chrome.GOLD,3,true)
-        var symbol: String = ("I" if unit["role"] == "engineer" else "G")+str(unit["id"]).right(1)
+        var symbol: String = {"engineer":"I","line":"G"}.get(unit["role"],"V")+str(unit["id"]).right(1)
         _label_at(symbol,center,fill.darkened(0.15) if acted else Color.WHITE,font_size)
         if moved:
             draw_circle(center+Vector2(t*0.23,t*0.23),maxf(2,t*0.055),Color("#8AA7BA"))

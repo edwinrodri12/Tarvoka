@@ -118,7 +118,7 @@ func _ready() -> void:
     dialogue_label.add_theme_color_override("font_color",Chrome.MUTED)
     notice_label = _label(panel,"",14)
     notice_label.add_theme_color_override("font_color",Chrome.GOLD)
-    _label(panel,"I1/I2: Ingenieros · G1/G2: Guardia · S/H: reparación · A: archivo · E: salida · X: escombros. Azul: movimiento.",12)
+    _label(panel,"I1/I2: Ingenieros · G1/G2: Guardia · V1: helicóptero · S/H: reparación · A: archivo · E: salida · X: escombros. Azul: movimiento.",12)
     # Keep essential controls visible even when the narrative panel scrolls.
     action_footer = VBoxContainer.new()
     action_footer.add_theme_constant_override("separation",5)
@@ -348,7 +348,7 @@ func _refresh() -> void:
         progress_label.text = "MISIÓN COMPLETADA · G05 Ingeniero"
     elif started and mission["status"] == "failed":
         progress_label.text = "MISIÓN INCOMPLETA · "+("Plazo agotado" if view["failure"] == "timeout" else "Ingenieros perdidos")
-    selection_label.text = "Selecciona un ingeniero o guardia." if active else "Primero la energía, después la evacuación. El archivo no es obligatorio."
+    selection_label.text = "Selecciona una unidad." if active else "Primero la energía, después la evacuación. El archivo no es obligatorio."
     for unit in view["field"]["units"]:
         if unit["id"] == selected:
             var availability: String = "Acción consumida" if unit["acted"] else ("Puede actuar" if unit.get("moved",false) else "Movimiento %d · acción disponible" % unit["move_points"])

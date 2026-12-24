@@ -21,7 +21,9 @@ const LATEST := 3
 # brings its own where there is a fight. [id, side, place on the first map,
 # role]. The ids are only used here: they tell the edition of a state.
 const REINFORCEMENTS := {
+	"C01":[["V1",0,Vector2i(0,2),"tank"],["W1",1,Vector2i(9,4),"ifv"]],
 	"C02":[["V1",0,Vector2i(0,4),"uav_recon"]],
+	"C03":[["V1",0,Vector2i(0,3),"transport_heli"]],
 	"C04":[["V1",0,Vector2i(0,4),"ifv"]],
 	"C05":[["V1",0,Vector2i(0,4),"apc"]],
 	"C08":[["V1",0,Vector2i(2,4),"tank"],["W1",1,Vector2i(9,5),"ifv"]],

@@ -38,6 +38,8 @@ const REINFORCED := {
 }
 
 var early := {}
+# A script error leaves a function halfway without a failure of its own.
+var finished_early := false
 var checks := 0
 var failures := 0
 
@@ -298,6 +300,8 @@ func _early() -> void:
 		s = _step(Supply.move(s,Supply.TRUCK,Supply.BASE+by),"C06"+tag+"truck home")
 		_check(Supply.available_unlocks(s) == ["G16"] and Maps.edition_of(s) == _edition("C06",edition),"C06"+tag+"is completed")
 		early["C06"+tag] = [Supply,s]
+	_helicopter()
+	_check(early.size() == 18,"the six chapters were played on the three editions")
 	# Whatever the edition of today, a save opens on the map it was played on.
 	for name in early:
 		var rules: Variant = early[name][0]
@@ -306,9 +310,28 @@ func _early() -> void:
 	var openings: Array = [First.start_c01(),Recon.start(),Rescue.start(),Convoy.start(),Evac.start(),Supply.start()]
 	for i in range(openings.size()):
 		_look(i+1,openings[i],drawings)
+	finished_early = true
+
+# The rescue helicopter goes over the rubble that stops everybody else.
+func _helicopter() -> void:
+	var s: Dictionary = Rescue.start()
+	var by: Vector2i = Maps.ORIGIN
+	s = _step(Rescue.move(s,"C03_G2",Vector2i(4,2)+by),"C03 guard to the rubble")
+	s = _step(Rescue.move(s,"V1",Vector2i(4,4)+by),"C03 helicopter to the rubble")
+	s = _step(Rescue.end_turn(s),"C03 helicopter round 1")
+	var reach: Dictionary = Rescue.reachable(s,"V1")
+	_check(reach.has(Vector2i(6,4)+by) and not reach.has(Vector2i(5,4)+by),"C03 the helicopter crosses the rubble and does not stop on it")
+	_check(not Rescue.move(s,"V1",Vector2i(5,4)+by)["valid"],"C03 nobody lands on the rubble")
+	var over: Dictionary = _step(Rescue.move(s,"V1",Vector2i(6,4)+by),"C03 helicopter over the rubble")
+	_check(Rescue.decode(Rescue.encode(over)) == over,"C03 the helicopter is saved")
+	var site: Dictionary = s
+	for cell in [Rescue.SUBSTATION]:
+		site = _step(Rescue.move(s,"V1",cell+by),"C03 helicopter over the substation")
+		_check(not Rescue.repair_site(site,"V1","substation")["valid"] and Rescue.site_action(site,"V1").is_empty(),"C03 only engineers repair")
 
 func _initialize() -> void:
 	_early()
 	_small()
+	_check(finished_early,"the early chapters were read to the end")
 	print("%s story maps: %d checks, %d failures" % ["PASS" if failures == 0 else "FAILED",checks,failures])
 	quit(1 if failures > 0 else 0)

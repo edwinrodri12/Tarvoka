@@ -7,13 +7,13 @@ const Catalog = preload("res://scripts/core/CampaignScenarioCatalog.gd")
 const OPENING := {
 	1:{"counterpart":"",
 		"briefing":"La Red de Meridian lleva décadas conectando ocho naciones. Hoy, la Alianza Norte y el Pacto Escarlata realizan un ejercicio conjunto en el corredor de Arven.",
-		"objective":"Asegura dos balizas con Guardia y mantenlas ante la respuesta rival. Eliminar al adversario no sustituye la captura."},
+		"objective":"Asegura dos balizas con Guardia y mantenlas ante la respuesta rival; el carro de combate las cubre. Eliminar al adversario no sustituye la captura."},
 	2:{"counterpart":"CONTACTOS NEUTRALES",
 		"briefing":"Orden Ónix investiga dos minutos sin registros. Los repetidores conservan información que debe regresar al centro de análisis.",
 		"objective":"Confirma ambos repetidores con el dron o con un Rastreador y saca al equipo a pie por la extracción. Diez turnos; sin ataques."},
 	3:{"counterpart":"RESCATE CIVIL · SIN ENEMIGOS",
 		"briefing":"Sindicato Violeta debe restablecer la energía del hospital y abrir una salida tras el incidente de Nudo Siete. El origen de la emergencia todavía no se conoce.",
-		"objective":"Repara subestación y hospital con ingenieros. Verifica la evacuación. Archivo opcional; doce turnos."},
+		"objective":"Repara subestación y hospital con ingenieros. Verifica la evacuación. El helicóptero pasa sobre los escombros. Archivo opcional; doce turnos."},
 	4:{"counterpart":"CONTACTOS SIN IDENTIFICAR",
 		"briefing":"Pacto Escarlata busca un convoy de rescate desaparecido. Investiga los últimos registros antes de atribuir responsabilidades.",
 		"objective":"Inspecciona dos contactos, recupera el registro y escolta el convoy hasta la salida. Protege el puesto neutral. Catorce turnos."},
@@ -55,7 +55,7 @@ const NEW_UNIT := {
 
 # The vehicle or aircraft on loan in the first chapters (CampaignMaps). It is
 # shown before the mission; the family itself is learnt later in the story.
-const REINFORCEMENT := {2:"uav_recon",4:"ifv",5:"apc",8:"tank",10:"attack_heli"}
+const REINFORCEMENT := {1:"tank",2:"uav_recon",3:"transport_heli",4:"ifv",5:"apc",8:"tank",10:"attack_heli"}
 
 static func card(chapter: int) -> Dictionary:
 	return OPENING[chapter] if OPENING.has(chapter) else Catalog.entry(chapter)

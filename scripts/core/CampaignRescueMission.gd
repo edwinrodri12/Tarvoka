@@ -22,7 +22,7 @@ const HOSPITAL := Vector2i(6,5)
 const EVACUATION := Vector2i(8,5)
 const ARCHIVE := Vector2i(6,1)
 const RUBBLE := [Vector2i(5,3),Vector2i(5,4)]
-const ROSTER := {"C03_E1":"engineer","C03_E2":"engineer","C03_G1":"line","C03_G2":"line"}
+const ROSTER := {"C03_E1":"engineer","C03_E2":"engineer","C03_G1":"line","C03_G2":"line","V1":"transport_heli"}
 const EVENTS := {
     "first_repair":"Potencia auxiliar recuperada. Prioridad absoluta al hospital.",
     "hospital":"Conexión hospitalaria restablecida. Verifica la salida.",
@@ -213,6 +213,9 @@ static func reachable(state: Dictionary, id: String) -> Dictionary:
         _routing_terrain(state),blocked,Domains.domain(unit),Logistics.road_fast(unit),
         transit,"clear",Weather.traction(unit))
     route.erase(unit["pos"])
+    # The helicopter goes over the rubble; nobody stops on it.
+    for cell in Maps.at(state,RUBBLE):
+        route.erase(cell)
     return route
 
 # At most one site operation is available for a selected unit. It is
@@ -279,7 +282,7 @@ static func _valid(state: Dictionary, allow_loss: bool) -> bool:
     if not state.get("archive_recovered") is bool or not state.get("events_seen") is Array or not state.get("field") is Dictionary:
         return false
     var field: Dictionary = state["field"]
-    if field.size() != 3 or field.get("faction") != 0 or field.get("terrain") != Maps.expected(CHAPTER,state,terrain()) or not field.get("units") is Array or field["units"].size() != ROSTER.size():
+    if field.size() != 3 or field.get("faction") != 0 or field.get("terrain") != Maps.expected(CHAPTER,state,terrain()) or not field.get("units") is Array or field["units"].size() != Maps.present(state,ROSTER).size():
         return false
     var ids := {}
     var exit_verified := false
