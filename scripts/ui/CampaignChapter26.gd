@@ -31,8 +31,8 @@ func _archive() -> bool:
     return Access.remember_scenario(26,mission,completion_path)
 
 func _special_order(cell: Vector2i) -> String:
-    if selected == Mission.SCOUT and not mission["west"] and cell == Mission.WEST:
+    if selected == Mission.SCOUT and not mission["west"] and cell == Maps.at(mission,Mission.WEST):
         return "contact:west"
-    if selected == Mission.SCOUT and not mission["identified"] and cell == Mission.EAST:
+    if selected == Mission.SCOUT and not mission["identified"] and cell == Maps.at(mission,Mission.EAST):
         return "contact:east"
     return Mission.escort_order(selected,cell) if selected in Mission.ESCORTS else ""

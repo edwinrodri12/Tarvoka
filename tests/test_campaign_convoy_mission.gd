@@ -1,5 +1,9 @@
 extends SceneTree
 
+# Written for the first map of the chapters, which old saves keep; the maps of
+# today are in test_campaign_new_maps.
+const StoryMaps = preload("res://scripts/core/CampaignMaps.gd")
+
 const M = preload("res://scripts/core/CampaignConvoyMission.gd")
 const Combat = preload("res://scripts/core/BattleActions.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
@@ -124,6 +128,7 @@ func _combat() -> void:
     print("C04_COMBAT shots=%d ammo_remaining=%d" % [shots,state["field"]["units"][0]["ammo"]])
 
 func _initialize() -> void:
+    StoryMaps.edition = StoryMaps.FIRST
     var basic: Dictionary = _route(false)
     var optional: Dictionary = _route(true)
     assert(not basic["post_logged"] and optional["post_logged"])

@@ -138,8 +138,8 @@ func _back() -> void:
 func _special_order(cell: Vector2i) -> String:
     return mission_rules.support(mission,selected,cell)
 
-func _refresh() -> void:
-    super._refresh()
+func _refresh_mission() -> void:
+    super._refresh_mission()
     _refresh_outcome()
     if pending_order.begins_with("task:"):
         var task: Dictionary = mission_rules.spec["tasks"][pending_order.get_slice(":",1)]

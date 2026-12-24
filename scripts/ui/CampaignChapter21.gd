@@ -43,12 +43,12 @@ func _special_order(cell: Vector2i) -> String:
     if selected != Mission.EW:
         return Mission.escort_order(selected,cell)
     for station in Mission.STATIONS:
-        if Mission.STATIONS[station] == cell:
+        if Maps.at(mission,Mission.STATIONS)[station] == cell:
             return ("jam:" if jamming else "listen:")+station
     return ""
 
-func _refresh() -> void:
-    super._refresh()
+func _refresh_mission() -> void:
+    super._refresh_mission()
     if switch_button == null:
         return
     switch_button.visible = special_mode and selected == Mission.EW and mission.get("status") == "active"

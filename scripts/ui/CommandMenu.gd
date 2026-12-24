@@ -10,11 +10,13 @@ signal new_battle_requested
 signal campaign_requested
 signal home_requested
 signal objectives_requested
-signal change_view_requested
 signal battery_requested
 signal ai_speed_requested
 signal minimap_requested
 signal full_screen_requested
+signal ranges_requested
+signal fps_requested
+signal graphics_changed(key: String)
 signal inspect_unit_requested(unit_id: String)
 signal purchase_requested(role: String)
 
@@ -36,6 +38,8 @@ const CompareData = preload("res://scripts/ui/UnitComparisonData.gd")
 const CompareView = preload("res://scripts/ui/UnitComparisonView.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Backplate = preload("res://scripts/ui/GameUiBackdrop.gd")
+const SettingsScreen = preload("res://scripts/ui/SettingsHomeScreen.gd")
+var graphics_buttons: Dictionary = {}
 const CommanderStrip = preload("res://scripts/ui/CommanderIdentityStrip.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
 const MiniMap = preload("res://scripts/ui/BattleMinimap.gd")
@@ -303,21 +307,30 @@ func _operational_tile(parent: GridContainer, heading: String, value: String, ti
     column.add_child(number)
     return number
 
+func _toggle_graphics(key: String) -> void:
+    SettingsScreen.GraphicsPrefs.set_enabled(key,not SettingsScreen.GraphicsPrefs.enabled(key))
+    graphics_changed.emit(key)
+    refresh_settings_controls()
+
 func refresh_settings_controls() -> void:
     # Keep toggle labels in sync without rebuilding the entire scroll view
     # after each press. The existing preferences remain saved by Main.gd.
     if board == null or settings_buttons.is_empty():
         return
-    if settings_buttons.has("view"):
-        settings_buttons["view"].text = "Vista: %s" % (
-            "isométrica" if bool(board.iso_enabled) else "clásica")
+    if settings_buttons.has("ranges"):
+        settings_buttons["ranges"].text = "Alcances en el mapa: %s" % ("visibles" if BattleViewMode.ranges() else "ocultos")
+    if settings_buttons.has("fps"):
+        settings_buttons["fps"].text = "Medidor de FPS: %s" % ("activado" if BattleViewMode.fps() else "desactivado")
+    for key in graphics_buttons:
+        var names: Array = SettingsScreen.GRAPHICS_LABELS[key]
+        graphics_buttons[key].text = "%s: %s" % [str(names[0]).left(1)+str(names[0]).substr(1).to_lower().replace("3d","3D"),str(names[1] if SettingsScreen.GraphicsPrefs.enabled(key) else names[2]).to_lower()]
     if settings_buttons.has("battery"):
         settings_buttons["battery"].text = "Ahorro de batería: %s" % (
             "activado" if bool(board.battery_saver) else "desactivado")
     if settings_buttons.has("ai_speed"):
         settings_buttons["ai_speed"].text = "Turno enemigo: %s" % ("detallado" if bool(board.ai_detailed) else "rápido")
     if settings_buttons.has("full_screen"):
-        settings_buttons["full_screen"].text = "Batalla 3D: %s" % (
+        settings_buttons["full_screen"].text = "Batalla: %s" % (
             "pantalla completa" if BattleViewMode.full_screen() else "con paneles")
     if settings_buttons.has("minimap"):
         settings_buttons["minimap"].text = "Minimapa: %s" % (
@@ -1342,16 +1355,21 @@ func refresh(allow_auto_select:bool=true) -> void:
     var tutorial: VBoxContainer = visual["right"]
     _heading(switches,"CONTROLES Y VISUALIZACIÓN")
     _description(switches,"Las preferencias no modifican el combate, las unidades ni la dificultad.")
-    settings_buttons["view"] = _action(switches,"Vista: clásica",func(): change_view_requested.emit())
-    settings_buttons["full_screen"] = _action(switches,"Batalla 3D: con paneles",func(): full_screen_requested.emit())
+    settings_buttons["full_screen"] = _action(switches,"Batalla: con paneles",func(): full_screen_requested.emit())
     settings_buttons["full_screen"].tooltip_text = "Pantalla completa: el tablero ocupa toda la pantalla y los controles flotan sobre él."
+    settings_buttons["minimap"] = _action(switches,"Minimapa: visible",func(): minimap_requested.emit())
+    settings_buttons["ranges"] = _action(switches,"Alcances en el mapa: visibles",func(): ranges_requested.emit())
+    _heading(switches,"GRÁFICOS Y RENDIMIENTO")
     settings_buttons["battery"] = _action(switches,"Ahorro de batería: desactivado",func(): battery_requested.emit())
     settings_buttons["battery"].tooltip_text = "Desactivado: calidad alta 3D. Activado: perfil de rendimiento."
     _description(switches,"Gráficos 3D: desactiva el ahorro para usar la resolución física y los modelos completos; actívalo si prefieres menor consumo.")
-    settings_buttons["minimap"] = _action(switches,"Minimapa: visible",func(): minimap_requested.emit())
+    graphics_buttons.clear()
+    for key in SettingsScreen.GraphicsPrefs.FIELDS:
+        graphics_buttons[key] = _action(switches,"",_toggle_graphics.bind(key))
+    settings_buttons["fps"] = _action(switches,"Medidor de FPS: desactivado",func(): fps_requested.emit())
     settings_buttons["ai_speed"] = _action(switches,"Turno enemigo: rápido",func(): ai_speed_requested.emit())
     refresh_settings_controls()
-    _description(switches,"Los ajustes se guardan en este dispositivo. El minimapa solo se muestra en vista isométrica.")
+    _description(switches,"Los ajustes se guardan en este dispositivo.")
     _heading(tutorial,"GESTOS Y TERRENO")
     _description(tutorial,"Pellizca con dos dedos para acercar o alejar. Desliza para mover la cámara. Toca una unidad para consultarla y confirma las órdenes antes de ejecutarlas.")
     _heading(tutorial,"Ventajas defensivas")

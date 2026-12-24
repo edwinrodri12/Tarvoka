@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
 const Move = preload("res://scripts/core/MoveActions.gd")
 const Combat = preload("res://scripts/core/BattleActions.gd")
@@ -46,7 +47,10 @@ static func terrain() -> Array:
         ["mountain","plain","plain","water","water","water","water","water","water","water"]
     ]
 
-static func start() -> Dictionary:
+static func start(edition: int = Maps.edition) -> Dictionary:
+    return Maps.expand(CHAPTER,_opening(),edition)
+
+static func _opening() -> Dictionary:
     var units: Array = Logistics.equip_army([
         Roles.make_unit(PATROLS[0],0,Vector2i(2,2),"patrol"),
         Roles.make_unit(PATROLS[1],0,Vector2i(3,5),"patrol"),
@@ -69,7 +73,7 @@ static func _unit(state: Dictionary, id: String) -> Dictionary:
     return {}
 
 static func convoy_cell(state: Dictionary) -> Vector2i:
-    return COURSE[state["convoy_step"]]
+    return Maps.at(state,COURSE)[state["convoy_step"]]
 
 static func _navigation_terrain(state: Dictionary) -> Array:
     var map: Array = state["field"]["terrain"].duplicate(true)
@@ -160,9 +164,9 @@ static func _end_round(state: Dictionary) -> void:
     field["units"] = Turns.begin_turn(field["units"],1)
     var cutter: Dictionary = _unit(state,CUTTER)
     if cutter["hp"] > 0:
-        var next_index: int = CUTTER_COURSE.find(cutter["pos"])+1
+        var next_index: int = Maps.at(state,CUTTER_COURSE).find(cutter["pos"])+1
         if next_index < CUTTER_COURSE.size():
-            var moved: Dictionary = Move.move(field["units"],CUTTER,CUTTER_COURSE[next_index],1,_navigation_terrain(state))
+            var moved: Dictionary = Move.move(field["units"],CUTTER,Maps.at(state,CUTTER_COURSE)[next_index],1,_navigation_terrain(state))
             if moved["valid"]:
                 field["units"] = moved["units"]
         for id in PATROLS:
@@ -176,7 +180,7 @@ static func _end_round(state: Dictionary) -> void:
                     state["neutralized"] = "disabled"
                     _event(state,"disabled")
                 break
-    if _unit(state,CUTTER)["hp"] > 0 and _unit(state,CUTTER)["pos"] == BREACH:
+    if _unit(state,CUTTER)["hp"] > 0 and _unit(state,CUTTER)["pos"] == Maps.at(state,BREACH):
         state["failure"] = "port"
     else:
         _advance_relief(state)
@@ -189,7 +193,7 @@ static func _advance_relief(state: Dictionary) -> void:
     var origin := convoy_cell(state)
     for _step in range(2 if escorted else 1):
         var next_index: int = state["convoy_step"]+1
-        var target: Vector2i = COURSE[next_index]
+        var target: Vector2i = Maps.at(state,COURSE)[next_index]
         var covered := false
         for id in PATROLS:
             var patrol: Dictionary = _unit(state,id)

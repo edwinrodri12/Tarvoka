@@ -39,4 +39,4 @@ func _archive() -> bool:
     return Access.remember_scenario(22,mission,completion_path)
 
 func _special_order(cell: Vector2i) -> String:
-    return "negotiate" if selected == Mission.DELEGATE and cell == Mission.GATE else ""
+    return "negotiate" if selected == Mission.DELEGATE and cell == Maps.at(mission,Mission.GATE) else ""

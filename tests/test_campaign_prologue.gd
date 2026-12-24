@@ -1,4 +1,8 @@
 extends SceneTree
+
+# Written for the first map of the chapters, which old saves keep; the maps of
+# today are in test_campaign_new_maps.
+const StoryMaps = preload("res://scripts/core/CampaignMaps.gd")
 const Prologue=preload("res://scripts/ui/CampaignPrologue.gd")
 const Style=preload("res://scripts/ui/VisualStyle.gd")
 var failures: int=0
@@ -7,6 +11,7 @@ var pause_events: Array[bool]=[]
 var replays: int=0
 
 func _initialize() -> void:
+    StoryMaps.edition = StoryMaps.FIRST
     call_deferred("_run")
 
 func check(value: bool,label: String) -> void:

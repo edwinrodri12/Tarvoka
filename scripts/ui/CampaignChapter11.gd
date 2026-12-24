@@ -41,6 +41,6 @@ func _special_order(cell: Vector2i) -> String:
         return Mission.unload_order(cell)
     if carrier["pos"] == cell:
         return "embark:"+selected
-    if cell == Mission.BRIDGE:
+    if cell == Maps.at(mission,Mission.BRIDGE):
         return "cut_bridge:"+selected
     return ""

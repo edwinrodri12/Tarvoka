@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
+
 static func definition() -> Dictionary:
     return {
         "title":"La ruta de los testigos","faction":2,"counterpart":"RIBERA · EVACUACIÓN AÉREA",
@@ -45,10 +47,10 @@ static func board_group(_op: Object, state: Dictionary) -> bool:
     return Transport.embark(state["field"],state["cargo"],"H","F",2)
 
 static func unload_tech(_op: Object, state: Dictionary) -> bool:
-    return Transport.unload(state["field"],state["cargo"],"H",Vector2i(1,4))
+    return Transport.unload(state["field"],state["cargo"],"H",Maps.at(state,Vector2i(1,4)))
 
 static func unload_group(_op: Object, state: Dictionary) -> bool:
-    return Transport.unload(state["field"],state["cargo"],"H",Vector2i(3,4))
+    return Transport.unload(state["field"],state["cargo"],"H",Maps.at(state,Vector2i(3,4)))
 
 static func stand_down(_op: Object, state: Dictionary) -> bool:
     return state["decision"] == "secure"

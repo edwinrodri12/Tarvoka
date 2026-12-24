@@ -72,7 +72,11 @@ func _run() -> void:
     var dialog: ConfirmationDialog = main.get("new_game_dialog")
     assert(dialog != null)
     dialog.confirmed.emit()
-    assert(board.state["units"][0]["pos"] == Vector2i(1, 2))
+    # A new match always starts with the complete army on its own places.
+    assert(board.modern_roster)
+    var fresh: Array = preload("res://scripts/core/UnitRoles.gd").modern_armies(false)
+    assert(board.state["units"].size() == fresh.size())
+    assert(board.state["units"][0]["pos"] != Vector2i(0, 0))
     assert(board.state["faction"] == 0)
     assert(board.state["winner"] == -1)
     board.state["winner"] = 0

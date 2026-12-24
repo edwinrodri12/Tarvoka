@@ -44,7 +44,7 @@ static func exercise() -> Dictionary:
             [Vector2i(4,2),Vector2i(5,5),Vector2i(5,4)]]:
         var battle: Dictionary = mission["battle"]
         for index in range(3):
-            var move := Battle.move(battle,"C01_N%d" % (index+1),destinations[index])
+            var move := Battle.move(battle,"C01_N%d" % (index+1),First.Maps.at(battle,destinations[index]))
             assert(move["valid"])
             battle = move["state"]
         for side in [0,1]:

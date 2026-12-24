@@ -34,13 +34,13 @@ func _archive() -> bool:
     return Access.remember_scenario(29,mission,completion_path)
 
 func _special_order(cell: Vector2i) -> String:
-    if selected == Mission.GUARD and cell == Mission.WITNESSES:
+    if selected == Mission.GUARD and cell == Maps.at(mission,Mission.WITNESSES):
         return "contact:witnesses"
     if selected == Mission.SCOUT:
-        if cell == Mission.SERVER:
+        if cell == Maps.at(mission,Mission.SERVER):
             return "scan:server"
-        if cell == Mission.ARCHIVE:
+        if cell == Maps.at(mission,Mission.ARCHIVE):
             return "scan:audit"
-        if cell == Mission.WITNESSES:
+        if cell == Maps.at(mission,Mission.WITNESSES):
             return "extract"
     return ""

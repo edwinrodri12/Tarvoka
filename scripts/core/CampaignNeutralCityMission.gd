@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
 const Field = preload("res://scripts/core/CampaignGroundField.gd")
 const Boundary = preload("res://scripts/core/CampaignFireBoundary.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
@@ -36,7 +37,10 @@ static func terrain() -> Array:
         ["forest","mountain","plain","forest","plain","forest","plain","forest","plain","forest"]
     ]
 
-static func start() -> Dictionary:
+static func start(edition: int = Maps.edition) -> Dictionary:
+    return Maps.expand(CHAPTER,_opening(),edition)
+
+static func _opening() -> Dictionary:
     var units: Array = Logistics.equip_army([
         Roles.make_unit("G1",0,Vector2i(3,1),"line"),
         Roles.make_unit("G2",0,Vector2i(3,6),"line"),
@@ -67,7 +71,7 @@ static func _protected_exchange(field: Dictionary, source: String, target: Strin
     var defender: Dictionary = Field.unit(field,target)
     if attacker.is_empty() or defender.is_empty():
         return true
-    return Boundary.crosses(CITY,attacker["pos"],defender["pos"])
+    return Boundary.crosses(Maps.at(field,CITY),attacker["pos"],defender["pos"])
 
 static func _fire(state: Dictionary, source: String, target: String, side: int) -> bool:
     if _protected_exchange(state["field"],source,target):
@@ -87,7 +91,7 @@ static func _move(state: Dictionary, order: String, parts: PackedStringArray) ->
     if not result["valid"]:
         return false
     field["units"] = result["units"]
-    if cell in CITY:
+    if cell in Maps.at(state,CITY):
         state["entered_city"] = true
     return true
 
@@ -98,11 +102,11 @@ static func _drone(state: Dictionary) -> bool:
     var step: int = state["d_step"]+1
     if step >= PATROL.size():
         return false
-    var movement: Dictionary = Move.move(field["units"],DRONE,PATROL[step],1,field["terrain"])
+    var movement: Dictionary = Move.move(field["units"],DRONE,Maps.at(state,PATROL)[step],1,field["terrain"])
     if movement["valid"]:
         state["d_step"] = step
         field["units"] = movement["units"]
-    return not Field.unit(field,DRONE)["pos"] in CITY
+    return not Field.unit(field,DRONE)["pos"] in Maps.at(state,CITY)
 
 static func _round(state: Dictionary) -> void:
     var field: Dictionary = state["field"]
@@ -113,7 +117,7 @@ static func _round(state: Dictionary) -> void:
         state["failure"] = "city"
         return
     for enemy in ["N","S","P"]:
-        var goal: Vector2i = NORTH if enemy == "N" else SOUTH
+        var goal: Vector2i = Maps.at(state,NORTH) if enemy == "N" else Maps.at(state,SOUTH)
         Field.approach(field,enemy,1,goal)
         for target in ALLIES:
             if _fire(state,enemy,target,1):
@@ -164,7 +168,7 @@ static func coverage(state: Dictionary, id: String, pending: Vector2i) -> Dictio
         for x in range(map[y].size()):
             var cell := Vector2i(x,y)
             var range_to_cell: int = Field.distance(origin,cell)
-            if range_to_cell >= actor["attack_min_range"] and range_to_cell <= actor["attack_range"] and not Boundary.crosses(CITY,origin,cell):
+            if range_to_cell >= actor["attack_min_range"] and range_to_cell <= actor["attack_range"] and not Boundary.crosses(Maps.at(state,CITY),origin,cell):
                 result[cell] = true
     return result
 

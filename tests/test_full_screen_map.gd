@@ -57,12 +57,13 @@ func _run() -> void:
 				await process_frame
 			_check(not view.map_only(), label + ": starts with the normal view")
 			var before := [view._look_at, view._camera_size, view._yaw, view._auto_fit, view._elevation]
-			view.map_only_button.pressed.emit()
+			view.ViewMode.set_full_screen(not view.map_only())
+			view.apply_view_options()
 			await process_frame
-			_check(view.map_only(), label + ": the button enters")
+			_check(view.map_only(), label + ": the setting enters")
 			_covers(view, label, tablet)
-			_check(not view.immersive_hud.top_bar.visible and not view.immersive_hud.radar_panel.visible and view.immersive_hud.end_turn_button.is_visible_in_tree(), label + ": only the turn button stays")
-			_check(view.map_only_button.is_visible_in_tree() and view.map_only_button.icon != null, label + ": exit button")
+			_check(not view.immersive_hud.top_bar.visible and view.immersive_hud.radar_panel.visible and view.immersive_hud.end_turn_button.is_visible_in_tree(), label + ": minimap and turn button stay")
+			_check(view._three_d_shortcuts.get_node("MenuCompleta").is_visible_in_tree(), label + ": the menu with the settings stays")
 			# Every own unit can be tapped where its tile is drawn.
 			for u in board.state["units"]:
 				if int(u["faction"]) != 0:
@@ -98,9 +99,10 @@ func _run() -> void:
 				await process_frame
 			_check(view.map_only(), label + ": kept when coming back")
 			_covers(view, label + " reopened", tablet)
-			view.map_only_button.pressed.emit()
+			view.ViewMode.set_full_screen(not view.map_only())
+			view.apply_view_options()
 			await process_frame
-			_check(not view.map_only() and view.immersive_hud.top_bar.visible, label + ": the button leaves")
+			_check(not view.map_only() and view.immersive_hud.top_bar.visible, label + ": the setting leaves")
 			var after := [view._look_at, view._camera_size, view._yaw, view._auto_fit, view._elevation]
 			_check(after[0].is_equal_approx(before[0]) and is_equal_approx(after[1], before[1]) and is_equal_approx(after[2], before[2]) and after[3] == before[3] and is_equal_approx(after[4], before[4]), "%s: normal camera restored %s -> %s" % [label, before, after])
 			view.close_view(false)

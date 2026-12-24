@@ -91,9 +91,11 @@ func _run() -> void:
                     var world:Vector3 = view.Terrain.world_at(unit.pos)
                     var point:Vector2 = view.camera.unproject_position(world)/Vector2(view.preview.size)
                     assert(visible_area.has_point(point))
-            view.map_only_button.pressed.emit()
+            view.ViewMode.set_full_screen(not view.map_only())
+            view.apply_view_options()
             assert(view.map_only())
-            view.map_only_button.pressed.emit()
+            view.ViewMode.set_full_screen(not view.map_only())
+            view.apply_view_options()
             assert(not view.map_only() and view._camera_size == original_zoom and view._look_at == original_focus)
             if OS.has_environment("TARVOKA_SCORE_CAPTURE"):
                 await create_timer(0.5).timeout

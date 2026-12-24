@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
+
 static func definition() -> Dictionary:
     return {
         "title":"Piezas de otro origen","faction":1,"counterpart":"BAJÍOS · RESTOS DEL DRON",
@@ -32,5 +34,5 @@ static func definition() -> Dictionary:
     }
 
 static func hazard(op: Object, state: Dictionary) -> void:
-    if not "safe" in state["done"] and op.unit(state,"I")["pos"].x < 7:
+    if not "safe" in state["done"] and op.unit(state,"I")["pos"].x < 7+Maps.origin(state).x:
         op.lose(state,"team")

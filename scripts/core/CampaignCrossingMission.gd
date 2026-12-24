@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
 const Field = preload("res://scripts/core/CampaignGroundField.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Move = preload("res://scripts/core/MoveActions.gd")
@@ -37,7 +38,10 @@ static func terrain() -> Array:
         ["mountain","forest","plain","plain","water","plain","plain","forest","plain","plain"]
     ]
 
-static func start() -> Dictionary:
+static func start(edition: int = Maps.edition) -> Dictionary:
+    return Maps.expand(CHAPTER,_opening(),edition)
+
+static func _opening() -> Dictionary:
     var units: Array = Logistics.equip_army([
         Roles.make_unit("G",0,Vector2i(3,5),"line"),
         Roles.make_unit("R",0,Vector2i(2,2),"scout"),
@@ -79,15 +83,15 @@ static func _fire(state: Dictionary, source: String, target: String, side: int) 
     if not state["local_shot"]:
         state["local_shot"] = true
         state["events_seen"].append("shot")
-    if state["bridge_intact"] and target_cell == BRIDGE:
+    if state["bridge_intact"] and target_cell == Maps.at(state,BRIDGE):
         state["bridge_intact"] = false
-        field["terrain"][BRIDGE.y][BRIDGE.x] = "plain"
+        field["terrain"][Maps.at(state,BRIDGE).y][Maps.at(state,BRIDGE).x] = "plain"
         state["events_seen"].append("bridge")
     return true
 
 static func _transport_ready(field: Dictionary) -> bool:
     var truck: Dictionary = Field.unit(field,TRUCK)
-    return truck["hp"] > 0 and truck["pos"] == SUPPORT
+    return truck["hp"] > 0 and truck["pos"] == Maps.at(field,SUPPORT)
 
 static func _resolve_loss(state: Dictionary) -> void:
     var field: Dictionary = state["field"]
@@ -101,13 +105,13 @@ static func _resolve_loss(state: Dictionary) -> void:
 static func _end_round(state: Dictionary) -> void:
     var field: Dictionary = state["field"]
     Field.occupy(field,state["ownership"],0)
-    if state["ownership"][POST] == 0 and not "capture" in state["events_seen"]:
+    if state["ownership"][Maps.at(state,POST)] == 0 and not "capture" in state["events_seen"]:
         state["events_seen"].append("capture")
     field["units"] = Turns.begin_turn(field["units"],1)
     for id in RIVALS:
-        var goal: Vector2i = RIVALS[id]
+        var goal: Vector2i = Maps.at(state,RIVALS)[id]
         if id == "N" and state["turn"] == 1:
-            goal = Vector2i(8,6)
+            goal = Maps.at(state,Vector2i(8,6))
         Field.approach(field,id,1,goal)
         if state["local_shot"]:
             for target in PLAYERS:
@@ -118,8 +122,8 @@ static func _end_round(state: Dictionary) -> void:
     _resolve_loss(state)
     if state["status"] == "lost":
         return
-    var occupying: bool = field["units"].any(func(item): return item["faction"] == 0 and item["pos"] == POST and Economy.can_capture(item))
-    if state["ownership"][POST] == 0 and occupying:
+    var occupying: bool = field["units"].any(func(item): return item["faction"] == 0 and item["pos"] == Maps.at(state,POST) and Economy.can_capture(item))
+    if state["ownership"][Maps.at(state,POST)] == 0 and occupying:
         state["held"] += 1
     else:
         state["held"] = 0

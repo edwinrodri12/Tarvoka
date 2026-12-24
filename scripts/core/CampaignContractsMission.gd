@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
 const Field = preload("res://scripts/core/CampaignGroundField.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Move = preload("res://scripts/core/MoveActions.gd")
@@ -38,7 +39,10 @@ static func terrain() -> Array:
         ["forest","forest","mountain","plain","forest","plain","forest","plain","forest","forest"]
     ]
 
-static func start() -> Dictionary:
+static func start(edition: int = Maps.edition) -> Dictionary:
+    return Maps.expand(CHAPTER,_opening(),edition)
+
+static func _opening() -> Dictionary:
     var map: Array = terrain()
     var units: Array = Logistics.equip_army([
         Roles.make_unit("G",0,Vector2i(8,3),"line"),
@@ -89,7 +93,7 @@ static func _move(state: Dictionary, order: String, parts: PackedStringArray, ce
 
 static func _escort(state: Dictionary, id: String, cell: Vector2i) -> bool:
     var field: Dictionary = state["field"]
-    var result: Dictionary = Escort.advance(state["crew"],field["units"],id,0,cell,EXIT,field["terrain"])
+    var result: Dictionary = Escort.advance(state["crew"],field["units"],id,0,cell,Maps.at(state,EXIT),field["terrain"])
     if not result["valid"]:
         return false
     state["crew"] = result["convoy"]
@@ -103,7 +107,7 @@ static func _electronics(state: Dictionary, action: String, station: String) -> 
     var operator: Dictionary = Field.unit(field,EW)
     if not STATIONS.has(station) or state["charge"] < 1 or not Turns.can_act(operator,0):
         return false
-    if Field.distance(operator["pos"],STATIONS[station]) > 2:
+    if Field.distance(operator["pos"],Maps.at(state,STATIONS)[station]) > 2:
         return false
     if action == "listen":
         if station in state["records"] or not state["jam"].is_empty():
@@ -124,7 +128,7 @@ static func _end(state: Dictionary) -> void:
     state["alarm"] = ""
     if not state["crew"]["arrived"]:
         for station in STATIONS:
-            if station != state["jam"] and Field.distance(state["crew"]["pos"],STATIONS[station]) <= 2:
+            if station != state["jam"] and Field.distance(state["crew"]["pos"],Maps.at(state,STATIONS)[station]) <= 2:
                 state["alarm"] = station
                 _event(state,"alarm")
                 break

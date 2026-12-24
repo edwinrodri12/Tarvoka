@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
 const Field = preload("res://scripts/core/CampaignGroundField.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Move = preload("res://scripts/core/MoveActions.gd")
@@ -40,7 +41,10 @@ static func terrain() -> Array:
         ["mountain","forest","plain","forest","water","water","plain","forest","plain","mountain"]
     ]
 
-static func start() -> Dictionary:
+static func start(edition: int = Maps.edition) -> Dictionary:
+    return Maps.expand(CHAPTER,_opening(),edition)
+
+static func _opening() -> Dictionary:
     var units: Array = Logistics.equip_army([
         Roles.make_unit(HELO,0,PAD,"transport_heli"),
         Roles.make_unit("G",0,DAM,"line"),
@@ -83,7 +87,7 @@ static func _move(state: Dictionary, order: String, parts: PackedStringArray) ->
 static func _contact(state: Dictionary) -> bool:
     var field: Dictionary = state["field"]
     var scout: Dictionary = Field.unit(field,SCOUT)
-    if state["conversation"] or not Turns.can_act(scout,0) or scout["pos"] != CONTACT:
+    if state["conversation"] or not Turns.can_act(scout,0) or scout["pos"] != Maps.at(state,CONTACT):
         return false
     field["units"] = Turns.mark_acted(field["units"],SCOUT,0)["units"]
     state["conversation"] = true
@@ -96,12 +100,12 @@ static func _deal(state: Dictionary, decision: String) -> void:
         state["water"] -= 2
         var economy: Dictionary = state["field"]["economy"]
         economy["credits"][0] = 100
-        economy["sites"].append({"kind":"airbase","pos":PICKUP,"owner":0,"produced_turn":-1})
+        economy["sites"].append({"kind":"airbase","pos":Maps.at(state,PICKUP),"owner":0,"produced_turn":-1})
     state["events_seen"].append(decision)
 
 static func _fuel(state: Dictionary) -> bool:
     var field: Dictionary = state["field"]
-    if state["deal"] != "trade" or Field.unit(field,HELO)["pos"] != PICKUP:
+    if state["deal"] != "trade" or Field.unit(field,HELO)["pos"] != Maps.at(state,PICKUP):
         return false
     var result: Dictionary = Logistics.resupply(field,HELO)
     if not result.get("valid",false) or result.get("source_kind") != "base":
@@ -113,7 +117,7 @@ static func _fuel(state: Dictionary) -> bool:
 
 static func _unload(state: Dictionary, destination: Vector2i) -> bool:
     var field: Dictionary = state["field"]
-    if Field.unit(field,HELO)["pos"] != PAD or state["cargo"].is_empty() or destination.x >= DAM.x:
+    if Field.unit(field,HELO)["pos"] != Maps.at(state,PAD) or state["cargo"].is_empty() or destination.x >= Maps.at(state,DAM).x:
         return false
     var passenger: String = state["cargo"][0]["id"]
     if not Transport.unload(field,state["cargo"],HELO,destination):
@@ -129,7 +133,7 @@ static func _round(state: Dictionary) -> void:
     Field.occupy(field,state["ownership"],0)
     field["units"] = Turns.begin_turn(field["units"],1)
     for enemy in FOES:
-        Field.approach(field,enemy,1,DAM)
+        Field.approach(field,enemy,1,Maps.at(state,DAM))
         for target in TROOPS:
             if Field.fire(field,enemy,target,1):
                 break
@@ -141,7 +145,7 @@ static func _resolve(state: Dictionary, ended: bool) -> void:
         state["status"] = "lost"
         state["failure"] = "helo"
         state["cargo"].clear()
-    elif state["ownership"][DAM] == 1:
+    elif state["ownership"][Maps.at(state,DAM)] == 1:
         state["status"] = "lost"
         state["failure"] = "dam"
     elif state["rescued"].size() == 2:
@@ -180,7 +184,7 @@ static func act(state: Dictionary, command: String) -> Dictionary:
         if not Field.fire(field,parts[1],parts[2],0):
             return denied
     elif parts.size() == 2 and parts[0] == "embark" and parts[1] in TECHS:
-        if Field.unit(field,HELO)["pos"] != PICKUP or not Transport.embark(field,next["cargo"],HELO,parts[1],2):
+        if Field.unit(field,HELO)["pos"] != Maps.at(state,PICKUP) or not Transport.embark(field,next["cargo"],HELO,parts[1],2):
             return denied
     elif parts.size() == 3 and parts[0] == "unload":
         var destination := Vector2i(parts[1].to_int(),parts[2].to_int())

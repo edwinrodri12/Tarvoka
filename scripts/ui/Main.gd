@@ -164,7 +164,7 @@ var battle_3d_view: Control
 var _resume_default_3d_after_overlay := false
 var _battle_loading: BattleLoading
 # Testable platform policy; desktop legacy QA keeps its manual entry.
-var _default_live_3d := OS.has_feature("mobile")
+var _default_live_3d := BattleViewMode.always_3d()
 var _default_high_quality_3d := OS.has_feature("mobile")
 var battery_saver_button: Button
 var battle_minimap: Control
@@ -452,7 +452,11 @@ func _route_system_back() -> void:
         # A pending 3D order consumes Back before navigation. A foreign
         # 2D order remains owned by its originating view.
         if not battle_3d_view.cancel_owned_order_for_system_back():
-            _close_live_3d_for_navigation()
+            if _default_live_3d:
+                # There is no other board to go back to: the same as the menu button.
+                battle_3d_view._open_3d_command_center()
+            else:
+                _close_live_3d_for_navigation()
     elif is_instance_valid(unit_detail_panel) and unit_detail_panel.is_visible_in_tree():
         _close_unit_detail()
     elif is_instance_valid(building_info_panel) and building_info_panel.is_visible_in_tree():
@@ -1111,11 +1115,13 @@ func _ready() -> void:
     command_menu.load_requested.connect(func(): _load_game(); command_menu.refresh())
     command_menu.new_battle_requested.connect(_prepare_skirmish)
     command_menu.campaign_requested.connect(_open_campaign)
-    command_menu.change_view_requested.connect(_toggle_isometric_view)
     command_menu.battery_requested.connect(_toggle_battery_saver)
     command_menu.ai_speed_requested.connect(_toggle_ai_speed)
     command_menu.minimap_requested.connect(_toggle_minimap)
     command_menu.full_screen_requested.connect(_toggle_full_screen_battle)
+    command_menu.ranges_requested.connect(_toggle_view_option.bind("ranges"))
+    command_menu.fps_requested.connect(_toggle_view_option.bind("fps"))
+    command_menu.graphics_changed.connect(_on_graphics_changed)
     command_menu.inspect_unit_requested.connect(_focus_command_unit)
     command_menu.purchase_requested.connect(_purchase_command_unit)
     command_menu.home_requested.connect(_show_home_menu)
@@ -1211,7 +1217,8 @@ func _ready() -> void:
     var display: Dictionary = DisplayPrefs.load_config(OS.has_feature("mobile"))
     board.set_battery_saver(bool(display["battery_saver"]))
     board.set_ai_detailed(bool(display.get("ai_detailed",false)))
-    board.set_isometric(bool(display["isometric"]))
+    board.set_isometric(bool(display["isometric"]) or _default_live_3d)
+    _show_flat_board(not _default_live_3d)
     _minimap_preference = bool(display["minimap_enabled"])
     battery_saver_button.text = ("Ahorro de batería: activado" if board.battery_saver else "Ahorro de batería: desactivado")
     iso_view_button.text = "Vista clásica" if board.iso_enabled else "Vista isométrica"
@@ -3368,8 +3375,8 @@ func _open_settings_from_home(category: int = 0) -> void:
 
 func _apply_home_setting(key: String) -> void:
     match key:
-        "isometric":
-            _toggle_isometric_view()
+        "ranges","fps":
+            _toggle_view_option(key)
         "minimap_enabled":
             _toggle_minimap()
         "battery_saver":
@@ -3517,6 +3524,8 @@ func _open_results_screen() -> void:
     # Main observes the winner. Release that modal before showing results,
     # just as end-turn and asynchronous AI completion already do.
     _close_live_3d_for_navigation()
+    # Closing the report to look at the field shows it in 3D again.
+    _resume_default_3d_after_overlay = _default_live_3d
     if objectives_panel != null and objectives_panel.visible:
         _close_objectives_radar()
     command_menu.hide()
@@ -3643,6 +3652,14 @@ func _toggle_full_screen_battle() -> void:
     if command_menu != null:
         command_menu.refresh_settings_controls()
 
+func _toggle_view_option(key: String) -> void:
+    var saved: bool = (BattleViewMode.set_ranges(not BattleViewMode.ranges()) if key == "ranges"
+        else BattleViewMode.set_fps(not BattleViewMode.fps()))
+    if not saved:
+        board.message = "No se pudieron guardar los ajustes visuales."
+    if command_menu != null:
+        command_menu.refresh_settings_controls()
+
 func _toggle_ai_speed() -> void:
     board.set_ai_detailed(not board.ai_detailed)
     _save_display_preferences()
@@ -3660,8 +3677,13 @@ func _toggle_battery_saver() -> void:
         command_menu.refresh_settings_controls()
 
 # Android matches enter live 3D by default, but opaque navigation and
-# terminal screens never start an invisible GPU scene. The explicit 2D
-# exit remains available as an accessibility/performance fallback.
+# terminal screens never start an invisible GPU scene. The flat board under
+# it stays hidden (Edwin, 24-dic: no way to change the game to 2D).
+func _show_flat_board(shown: bool) -> void:
+    for layer in [main_layout,battle_hud_overlay]:
+        if is_instance_valid(layer):
+            layer.modulate.a = 1.0 if shown else 0.0
+
 func _schedule_default_battle_3d() -> void:
     # Confirmation dialogs can still be closing in the deferred frame.
     # Retain the request until the actual battlefield becomes available.
@@ -3695,7 +3717,9 @@ func _prepare_default_battle_3d() -> void:
         _battle_loading.finish()
 
 func _default_3d_can_open() -> bool:
-    if not _default_live_3d or board == null or board.state.is_empty() or int(board.state.get("winner",-1)) != -1:
+    if not _default_live_3d or board == null or board.state.is_empty():
+        return false
+    if is_instance_valid(results_panel) and results_panel.visible:
         return false
     if _terminal_results_blocked() or not board.pending_order.is_empty():
         return false
@@ -3707,8 +3731,10 @@ func _open_default_battle_3d() -> void:
     if not _default_live_3d:
         _resume_default_3d_after_overlay = false
         return
-    if board == null or board.state.is_empty() or int(board.state.get("winner",-1)) != -1:
+    if board == null or board.state.is_empty():
         _resume_default_3d_after_overlay = false
+        return
+    if is_instance_valid(results_panel) and results_panel.visible:
         return
     if _terminal_results_blocked() or not board.pending_order.is_empty():
         return
@@ -3749,9 +3775,13 @@ func _open_battle_3d() -> void:
             _resume_default_3d_after_overlay = _default_live_3d
             _open_site_production(site_pos))
     if not battle_3d_view.open_from_board(board):
+        # The only case left that shows the flat board: a battle that could
+        # not be drawn in 3D must still be playable.
+        _show_flat_board(true)
         board.message = "No se pudo abrir el terreno 3D de esta partida."
         board.queue_redraw()
     else:
+        _show_flat_board(not _default_live_3d)
         # The live view is created lazily; apply settings even on first open.
         _apply_minimap_visibility()
         _hide_2d_cards_under_3d()

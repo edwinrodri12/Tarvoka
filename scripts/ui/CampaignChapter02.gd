@@ -10,6 +10,7 @@ const FirstStore = preload("res://scripts/core/CampaignStore.gd")
 const Board = preload("res://scripts/ui/CampaignReconBoard.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Navigation = preload("res://scripts/ui/CampaignNavigation.gd")
+const Shell = preload("res://scripts/ui/CampaignBattleShell.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
@@ -42,6 +43,7 @@ var restart_dialog: ConfirmationDialog
 var recovery_dialog: CheckpointReview
 var action_footer: VBoxContainer
 var sidebar_scroll: ScrollContainer
+var shell: Shell
 
 func _ready() -> void:
     theme = Chrome.create_theme()
@@ -74,7 +76,7 @@ func _ready() -> void:
     var kicker := _label(title_box,"ORDEN ÓNIX  /  RED DE MERIDIAN",12)
     kicker.add_theme_color_override("font_color",Chrome.GOLD)
     _label(title_box,"02 · DOS MINUTOS DE SILENCIO",21)
-    _button(header,"VOLVER",_back)
+    var return_button := _button(header,"VOLVER",_back)
     columns = BoxContainer.new()
     columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
     columns.add_theme_constant_override("separation",10)
@@ -85,7 +87,6 @@ func _ready() -> void:
     board.size_flags_stretch_ratio = 1.8
     columns.add_child(board)
     board.cell_pressed.connect(_cell_pressed)
-    _button(header,"3D / 2D",board.toggle_native_view)
     var sidebar := PanelContainer.new()
     sidebar.custom_minimum_size.x = 300
     sidebar.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -141,6 +142,15 @@ func _ready() -> void:
     recovery_dialog.canceled.connect(_cancel_recovery)
     add_child(Navigation.new(_back, _cancel_for_system_back, [recovery_dialog, restart_dialog]))
     add_child(recovery_dialog)
+    # Warnings stay in sight when the briefing is closed.
+    notice_label.reparent(action_footer)
+    action_footer.move_child(notice_label,0)
+    shell = Shell.new({"title":"02 · DOS MINUTOS DE SILENCIO","faction":7,"board":board,"native":board.native_board,
+        "side":sidebar,"briefing":sidebar_scroll,"legacy":margin,"back":return_button,
+        "archive":[restart_button],"resync":_refresh,"status":_shell_status,
+        "radio":func() -> String: return dialogue_label.text,
+        "waiting":func() -> bool: return not _active()})
+    add_child(shell)
     get_viewport().size_changed.connect(_layout)
     _layout()
     report = CheckpointReview.read_report(checkpoint_path, Store.load_report)
@@ -370,8 +380,16 @@ func _refresh() -> void:
     end_button.visible = active
     extract_button.visible = active
     restart_button.visible = started
+    notice_label.visible = not notice_label.text.is_empty()
+    shell.sync()
+
+func _shell_status() -> String:
+    var line: String = progress_label.text
+    return line+"\n"+selection_label.text if _active() and not selected.is_empty() else line
 
 func _cancel_for_system_back() -> bool:
+    if shell.go_back():
+        return true
     if pending == Vector2i(-1,-1):
         return false
     _cancel()

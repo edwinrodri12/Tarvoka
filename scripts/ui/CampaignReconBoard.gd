@@ -5,9 +5,11 @@ signal cell_pressed(cell: Vector2i)
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const NativeBoard = preload("res://scripts/ui/CampaignNativeBoard3D.gd")
+const ViewMode = preload("res://scripts/ui/BattleViewMode.gd")
 const NativeBiome = preload("res://scripts/ui/WinterBattleBiome.gd")
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
 var native_board: Control
-var use_native_3d := OS.has_feature("mobile")
+var use_native_3d := ViewMode.always_3d()
 var view: Dictionary = {}
 var selected := ""
 var pending := Vector2i(-1,-1)
@@ -36,9 +38,13 @@ func set_snapshot(snapshot: Dictionary, unit_id: String, target: Vector2i,
     queue_redraw()
     _sync_native()
 
-func toggle_native_view() -> void:
-    use_native_3d = not use_native_3d
-    _sync_native()
+# The chapter whose map is on show: its buildings dress the 3D ground.
+func _chapter() -> String:
+    return "C02"
+
+func grid() -> Vector2i:
+    var terrain: Array = view.get("field",{}).get("terrain",[])
+    return Vector2i(10,8) if terrain.is_empty() else Vector2i(terrain[0].size(),terrain.size())
 
 func _append_label(labels: Dictionary, cell: Vector2i, value: String) -> void:
     if labels.has(cell):
@@ -66,19 +72,21 @@ func _sync_native() -> void:
     var field: Dictionary = config.get("field",view.get("field",{})).duplicate(true)
     field[NativeBiome.FIELD] = config.get("biome",NativeBiome.TEMPERATE)
     var sight: Dictionary = NativeBoard.public_sight(view) if view.has("visible") or view.has("explored") else {}
+    native_board.scenery = Maps.scenery(_chapter(),view)
     native_board.sync_board(field,selected,pending,reachable,config.get("attacks",{}),
         config.get("labels",{}),interactive,int(config.get("faction",0)),sight,false,config.get("props",[]))
 
 func _tile_size() -> float:
-    return maxf(1.0,floorf(minf((size.x-16.0)/10.0,(size.y-16.0)/8.0)))
+    var dims: Vector2i = grid()
+    return maxf(1.0,floorf(minf((size.x-16.0)/dims.x,(size.y-16.0)/dims.y)))
 
 func _origin() -> Vector2:
-    return (size-Vector2(10,8)*_tile_size())*0.5
+    return (size-Vector2(grid())*_tile_size())*0.5
 
 func cell_at(point: Vector2) -> Vector2i:
     var local: Vector2 = (point-_origin())/_tile_size()
     var cell := Vector2i(floori(local.x),floori(local.y))
-    return cell if cell.x >= 0 and cell.x < 10 and cell.y >= 0 and cell.y < 8 else Vector2i(-1,-1)
+    return cell if Rect2i(Vector2i.ZERO,grid()).has_point(cell) else Vector2i(-1,-1)
 
 func _gui_input(event: InputEvent) -> void:
     # Android uses project.godot's mouse-from-touch emulation. Do not
@@ -106,8 +114,8 @@ func _draw() -> void:
     var terrain: Array = view["field"]["terrain"]
     var visible: Array = view["visible"]
     var explored: Array = view["explored"]
-    for y in range(8):
-        for x in range(10):
+    for y in range(grid().y):
+        for x in range(grid().x):
             var cell := Vector2i(x,y)
             var box := Rect2(_origin()+Vector2(cell)*t,Vector2(t-1,t-1))
             var known: bool = cell in explored

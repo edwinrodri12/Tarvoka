@@ -35,7 +35,7 @@ func _archive() -> bool:
     return Access.remember_scenario(14,mission,completion_path)
 
 func _special_order(cell: Vector2i) -> String:
-    return "fabricate" if cell == Mission.DEPOT else Mission.escort_order(selected,cell)
+    return "fabricate" if cell == Maps.at(mission,Mission.DEPOT) else Mission.escort_order(selected,cell)
 
 func _crew_marker(state: Dictionary) -> Dictionary:
     var crew: Dictionary = state["crew"]

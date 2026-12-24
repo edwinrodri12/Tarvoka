@@ -31,11 +31,11 @@ func _archive() -> bool:
     return Access.remember_scenario(23,mission,completion_path)
 
 func _special_order(cell: Vector2i) -> String:
-    if selected == Mission.SCOUT and cell == Mission.CONTACT:
+    if selected == Mission.SCOUT and cell == Maps.at(mission,Mission.CONTACT):
         return "contact"
     if selected != Mission.HELO:
         return ""
-    if cell == Mission.PICKUP:
+    if cell == Maps.at(mission,Mission.PICKUP):
         return "refuel"
     for id in Mission.TECHS:
         var technician: Dictionary = Field.unit(mission["field"],id)

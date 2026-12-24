@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
 const Field = preload("res://scripts/core/CampaignGroundField.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Move = preload("res://scripts/core/MoveActions.gd")
@@ -38,7 +39,10 @@ static func terrain() -> Array:
         ["forest","forest","mountain","plain","forest","water","mountain","plain","forest","plain"]
     ]
 
-static func start() -> Dictionary:
+static func start(edition: int = Maps.edition) -> Dictionary:
+    return Maps.expand(CHAPTER,_opening(),edition)
+
+static func _opening() -> Dictionary:
     var units: Array = Logistics.equip_army([
         Roles.make_unit("G1",0,PUMP,"line"),
         Roles.make_unit("G2",0,FARM,"line"),
@@ -81,7 +85,7 @@ static func _move(state: Dictionary, parts: PackedStringArray, command: String) 
 static func _town(state: Dictionary, id: String) -> bool:
     var field: Dictionary = state["field"]
     var actor: Dictionary = Field.unit(field,id)
-    if state["town_aid"] or not Turns.can_act(actor,0) or actor["pos"] != TOWN:
+    if state["town_aid"] or not Turns.can_act(actor,0) or actor["pos"] != Maps.at(state,TOWN):
         return false
     field["units"] = Turns.mark_acted(field["units"],id,0)["units"]
     state["town_aid"] = true
@@ -96,9 +100,9 @@ static func _ship(state: Dictionary) -> void:
                 state["events_seen"].append("shortage")
             return
         state["reserves"] -= 1
-    if state["ownership"][PUMP] == 0:
+    if state["ownership"][Maps.at(state,PUMP)] == 0:
         state["water"] += 1
-    if state["ownership"][FARM] == 0:
+    if state["ownership"][Maps.at(state,FARM)] == 0:
         state["food"] += 1
 
 static func _end(state: Dictionary) -> void:
@@ -106,7 +110,7 @@ static func _end(state: Dictionary) -> void:
     Field.occupy(field,state["ownership"],0)
     field["units"] = Turns.begin_turn(field["units"],1)
     for enemy in RIVALS:
-        Field.approach(field,enemy,1,RIVALS[enemy])
+        Field.approach(field,enemy,1,Maps.at(state,RIVALS)[enemy])
         for target in [IFV]+INFANTRY:
             if Field.fire(field,enemy,target,1):
                 break
@@ -114,13 +118,13 @@ static func _end(state: Dictionary) -> void:
     field["units"] = Turns.begin_turn(field["units"],0)
     if Field.unit(field,IFV)["hp"] <= 0:
         state["cargo"].clear()
-    if state["ownership"][PUMP] == 1 and state["ownership"][FARM] == 1:
+    if state["ownership"][Maps.at(state,PUMP)] == 1 and state["ownership"][Maps.at(state,FARM)] == 1:
         state["status"] = "lost"
         state["failure"] = "sites"
         return
     _ship(state)
     if state["turn"] == LIMIT:
-        if state["water"] >= GOAL and state["food"] >= GOAL and state["ownership"][PUMP] == 0 and state["ownership"][FARM] == 0:
+        if state["water"] >= GOAL and state["food"] >= GOAL and state["ownership"][Maps.at(state,PUMP)] == 0 and state["ownership"][Maps.at(state,FARM)] == 0:
             state["status"] = "won"
             state["events_seen"].append("win")
         else:

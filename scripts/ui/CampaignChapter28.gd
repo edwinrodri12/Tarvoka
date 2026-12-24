@@ -31,13 +31,13 @@ func _archive() -> bool:
 
 func _special_order(cell: Vector2i) -> String:
     if selected == Mission.EW:
-        if cell == Mission.GRID:
+        if cell == Maps.at(mission,Mission.GRID):
             return "shield"
-        if cell == Mission.JAMMER:
+        if cell == Maps.at(mission,Mission.JAMMER):
             return "jam"
     if selected == "R":
-        if cell == Mission.RELAY:
+        if cell == Maps.at(mission,Mission.RELAY):
             return "scan"
-        if cell == Mission.EXIT:
+        if cell == Maps.at(mission,Mission.EXIT):
             return "extract"
     return ""

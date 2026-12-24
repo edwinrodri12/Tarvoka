@@ -1,5 +1,9 @@
 extends SceneTree
 
+# Written for the first map of the chapters, which old saves keep; the maps of
+# today are in test_campaign_new_maps.
+const StoryMaps = preload("res://scripts/core/CampaignMaps.gd")
+
 const Civil = preload("res://scripts/core/CampaignCivilianEscort.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Turns = preload("res://scripts/core/Turns.gd")
@@ -47,6 +51,7 @@ func _move(army: Array,groups: Array,id: String,to: Vector2i,map: Array) -> Arra
     return action["units"]
 
 func _initialize() -> void:
+    StoryMaps.edition = StoryMaps.FIRST
     var map: Array = Scenarios.terrain(0)
     var groups: Array = Civil.start(Vector2i(3,3),Vector2i(3,5),EXIT,map)
     var army: Array = [

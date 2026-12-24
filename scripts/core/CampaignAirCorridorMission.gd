@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
 const Field = preload("res://scripts/core/CampaignGroundField.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Move = preload("res://scripts/core/MoveActions.gd")
@@ -38,7 +39,10 @@ static func terrain() -> Array:
         ["mountain","forest","plain","forest","plain","forest","plain","forest","plain","mountain"]
     ]
 
-static func start() -> Dictionary:
+static func start(edition: int = Maps.edition) -> Dictionary:
+    return Maps.expand(CHAPTER,_opening(),edition)
+
+static func _opening() -> Dictionary:
     var units: Array = Logistics.equip_army([
         Roles.make_unit(HELO,0,Vector2i(2,4),"attack_heli"),
         Roles.make_unit(AA,0,Vector2i(3,2),"mobile_aa"),
@@ -95,7 +99,7 @@ static func _flight(state: Dictionary, id: String) -> bool:
     var field: Dictionary = state["field"]
     if Field.unit(field,id)["hp"] <= 0 or (id == "N2" and state["turn"] < 3):
         return true
-    var path: Array = DRONES[id]
+    var path: Array = Maps.at(state,DRONES)[id]
     var step: int = state["air_steps"][id]+1
     var result: Dictionary = Move.move(field["units"],id,path[step],1,field["terrain"])
     if result["valid"]:

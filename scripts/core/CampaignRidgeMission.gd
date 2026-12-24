@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
 const Field = preload("res://scripts/core/CampaignGroundField.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Move = preload("res://scripts/core/MoveActions.gd")
@@ -33,7 +34,10 @@ static func terrain() -> Array:
         ["forest","mountain","forest","plain","mountain","water","mountain","forest","forest","mountain"]
     ]
 
-static func start() -> Dictionary:
+static func start(edition: int = Maps.edition) -> Dictionary:
+    return Maps.expand(CHAPTER,_opening(),edition)
+
+static func _opening() -> Dictionary:
     var units: Array = Logistics.equip_army([
         Roles.make_unit("G1",0,NORTH,"line"),
         Roles.make_unit("G2",0,SOUTH,"line"),
@@ -82,7 +86,7 @@ static func _end(state: Dictionary) -> void:
     for enemy in ENEMIES:
         if enemy == "E4" and state["turn"] == 1:
             continue
-        Field.approach(field,enemy,1,ENEMIES[enemy])
+        Field.approach(field,enemy,1,Maps.at(state,ENEMIES)[enemy])
         for target in PLAYERS:
             if Field.fire(field,enemy,target,1):
                 break

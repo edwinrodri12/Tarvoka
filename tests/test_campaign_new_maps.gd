@@ -1,0 +1,292 @@
+extends SceneTree
+
+# Every story chapter on the map it starts on now (CampaignAtlas): it can be
+# won by the rules of the mission, it can be lost by doing nothing, its save
+# replays, and a game saved on the first map keeps that map.
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
+const Rules = preload("res://scripts/core/Rules.gd")
+const Catalog = preload("res://scripts/core/CampaignScenarioCatalog.gd")
+const Routes = preload("res://tests/campaign_operation_routes.gd")
+const Journey = preload("res://tests/campaign_journey.gd")
+const First = preload("res://scripts/core/CampaignMission.gd")
+const Recon = preload("res://scripts/core/CampaignReconMission.gd")
+const Rescue = preload("res://scripts/core/CampaignRescueMission.gd")
+const Convoy = preload("res://scripts/core/CampaignConvoyMission.gd")
+const Evac = preload("res://scripts/core/CampaignEvacuationMission.gd")
+const Civil = preload("res://scripts/core/CampaignCivilianEscort.gd")
+const Supply = preload("res://scripts/core/CampaignLogisticsMission.gd")
+const Contracts = preload("res://tests/test_campaign_contracts_mission.gd")
+const Dam = preload("res://tests/test_campaign_dam_mission.gd")
+const Aid = preload("res://tests/test_campaign_humanitarian_mission.gd")
+
+# Large since their first edition: they keep the map of their own script.
+const LARGE := [20,27,49]
+# Mountain passes, a border and a retreat: few or no buildings on purpose.
+const WILD := [8,10,16,17,43]
+const WINTER := ["rail","move:R:7:5","escort:R:6:4","end","move:R:6:5","escort:R:5:4","end","move:R:5:5","escort:R:4:4","end",
+	"move:R:4:5","escort:R:3:4","end","move:R:3:5","escort:R:2:4","end","move:R:2:5","escort:R:1:4"]
+
+var early := {}
+var checks := 0
+var failures := 0
+
+func _check(ok: bool, what: String) -> void:
+	checks += 1
+	if not ok:
+		failures += 1
+		push_error("FAIL "+what)
+		print("FAIL "+what)
+
+static func _shift(order: String, by: Vector2i) -> String:
+	var parts: PackedStringArray = order.split(":")
+	var n: int = parts.size()
+	if n < 3 or not parts[n-1].is_valid_int() or not parts[n-2].is_valid_int():
+		return order
+	parts[n-2] = str(parts[n-2].to_int()+by.x)
+	parts[n-1] = str(parts[n-1].to_int()+by.y)
+	return ":".join(parts)
+
+func _routes() -> Dictionary:
+	return {
+		7:["move:P1:7:2","inspect:P1","move:P2:7:6","relief:P2","rigorous","end","move:P2:8:3","intercept:P2",
+			"move:P1:7:4","relief:P1","end","end","end","end","end","end","end"],
+		8:["move:B:4:5","move:G2:4:4","end","move:G2:4:3","attack:B:R2","end","hold","attack:G2:R1","attack:G1:R1",
+			"attack:B:R2","end","attack:G2:R3","attack:G1:R4","end","move:G2:4:4","end","end","end"],
+		9:["move:G:3:4","move:L:0:4","end","withdraw","end","move:R:3:3","end","end","end","move:B:3:4","end"],
+		10:["move:R:6:2","move:G:6:5","move:T:5:5","end","move:R:6:3","end","end"],
+		11:["embark:G","embark:R","move:A:4:3","unload:5:3","hold","end"],
+		12:["move:V:4:5","end","attack:V:S","end","attack:V:S","attack:G1:N","end","attack:G1:N","end","attack:G2:P","end","end"],
+		13:["fabricate","move:R:3:2","move:G:5:4","aa:R","end","move:N1:6:4","attack:N1:N","end","move:N1:7:3",
+			"attack:N1:N","move:G:6:4","end","end"],
+		14:["move:B:5:3","move:G:5:4","end","attack:B:N","end","fabricate","escort:G:3:4","attack:B:N","end",
+			"attack:N1:P","escort:R:2:4","end","move:R:2:3","escort:R:1:4","end","move:R:1:3","escort:R:0:4"],
+		15:["embark:G","move:R:1:4","embark:R","move:P1:4:5","move:P2:6:6","move:D:3:5","end","attack:P1:C","move:P2:5:6",
+			"attack:P2:C","move:D:6:5","end","move:D:7:5","unload:8:5","end","move:D:7:2","unload:8:2","attack:G:N","end",
+			"move:G:8:4","end"],
+		16:["attack:L:E2","end","attack:G2:E3","attack:B:E2","end","attack:L:E4","attack:G1:E1","attack:B:E2","end",
+			"attack:G1:E1","end","end","end"],
+		17:["move:D:4:2","move:R:3:2","end","move:R:5:2","restore","move:D:7:2","scan:north","end","move:D:7:4","scan:south",
+			"move:R:1:2","end","move:D:4:2","move:R:1:5","end","move:D:1:2","extract"],
+		18:["move:B:5:2","move:A:4:2","move:G1:5:1","move:G2:5:6","end","move:B:6:2","move:G1:6:0","attack:B:N","attack:G1:N",
+			"attack:G2:S","end","attack:A:D","move:G2:6:5","attack:G2:P","end"],
+		19:WINTER,
+		21:Contracts.FIRST+Contracts.PROTECTED+Contracts.REST+["publish"],
+		22:["move:G1:4:2","move:G2:4:6","move:R:3:4","end","negotiate","end"],
+		23:Dam.CONTACT+["reserve"]+Dam.AIRLIFT+Dam.RETURN,
+		24:["escort:G:5:4","end","move:S:3:4","attack:S:A","move:G:5:5","escort:G:4:4","end","move:S:2:4","attack:S:A",
+			"move:G:4:5","escort:G:3:4","end","move:S:2:3","move:G:3:5","escort:G:2:4","end","move:G:2:5","escort:G:1:4","withdraw:G"],
+		25:["move:H:4:4","attack:H:Q","end","move:H:2:4","supply:H","move:A:5:2","attack:A:N1","end","move:H:4:4","attack:H:Q",
+			"move:A:2:2","supply:A","end","move:A:3:4","end","move:A:3:5","attack:A:N2","end"],
+		26:Aid.FIRST+["truce"]+Aid.MIDDLE+Aid.DIRECT,
+		28:["relay","move:E:6:5","move:R:7:5","jam","scan","end","move:R:7:2","jam","end","move:R:8:1","extract"],
+		29:["move:U:6:3","attack:U:T","move:R:6:4","move:G:6:6","contact:witnesses","end","move:U:8:5","attack:U:N",
+			"move:R:7:3","scan:server","end","move:R:8:2","scan:audit","extract"],
+	}
+
+func _open(rules: Variant, number: int, records: Dictionary) -> Dictionary:
+	if number in [12,25,29]:
+		return rules.begin(number == 12)
+	return rules.begin(records) if number >= 30 else rules.start()
+
+func _play(rules: Variant, state: Dictionary, path: Array, name: String) -> Dictionary:
+	var by: Vector2i = Maps.origin(state)
+	for order in path:
+		var command: String = _shift(order,by)
+		var result: Dictionary = rules.act(state,command)
+		if not result["valid"]:
+			var units: Array = []
+			for unit in state["field"]["units"]:
+				units.append("%s%s=%d" % [unit["id"],unit["pos"]-by,unit["hp"]])
+			_check(false,"%s order %s refused, round %d %s %s units %s" % [name,order,state["turn"],state["status"],state["failure"]," ".join(units)])
+			return state
+		state = result["state"]
+	return state
+
+# Tiles a ground unit can walk to: the country is one, not loose pockets.
+func _connected(terrain: Array, from: Vector2i) -> Dictionary:
+	var seen := {from:true}
+	var queue: Array[Vector2i] = [from]
+	while not queue.is_empty():
+		var cell: Vector2i = queue.pop_back()
+		for step in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
+			var next: Vector2i = cell+step
+			if Rect2i(Vector2i.ZERO,Maps.SIZE).has_point(next) and not seen.has(next) and terrain[next.y][next.x] != "water":
+				seen[next] = true
+				queue.append(next)
+	return seen
+
+func _look(number: int, state: Dictionary, drawings: Dictionary) -> void:
+	var chapter := "C%02d" % number
+	var field: Dictionary = Maps._field(state)
+	var terrain: Array = field["terrain"]
+	_check(Rules.map_size(terrain) == Maps.SIZE and Rules.valid_terrain(terrain),chapter+" has a valid 16 x 12 map")
+	_check(not drawings.has(str(terrain)),"%s is not the map of %s" % [chapter,drawings.get(str(terrain),"")])
+	drawings[str(terrain)] = chapter
+	var kinds := {}
+	for row in terrain:
+		for tile in row:
+			kinds[tile] = int(kinds.get(tile,0))+1
+	_check(kinds.size() >= 3,chapter+" mixes terrain")
+	var taken := {}
+	for unit in field["units"]:
+		taken[unit["pos"]] = str(unit["id"])
+	for unit in field["units"]:
+		if str(unit.get("domain","ground")) == "ground" and terrain[unit["pos"].y][unit["pos"].x] != "water":
+			_check(_connected(terrain,unit["pos"]).size() >= 24,"%s %s is not shut in" % [chapter,unit["id"]])
+	var sites: Array = Maps.scenery(chapter,state)
+	_check(sites.size() >= 3 or number in WILD,chapter+" has settlements")
+	for site in sites:
+		_check(terrain[site["pos"].y][site["pos"].x] == "plain" and not taken.has(site["pos"]),"%s building at %s is on free ground" % [chapter,site["pos"]])
+
+func _finish(rules: Variant, number: int, state: Dictionary, first: Dictionary) -> void:
+	var chapter := "C%02d" % number
+	_check(rules.decode(rules.encode(state)) == state,chapter+" save replays on the new map")
+	_check(Maps.edition_of(first) == Maps.FIRST and rules.decode(rules.encode(first)) == first,chapter+" old save keeps its map")
+
+func _small() -> void:
+	var drawings := {}
+	var records := {}
+	var paths: Dictionary = _routes()
+	for number in range(7,51):
+		var rules: Variant = Catalog.mission(number) if number >= 14 else [
+			load("res://scripts/core/CampaignHarborMission.gd"),load("res://scripts/core/CampaignPassMission.gd"),
+			load("res://scripts/core/CampaignDepotMission.gd"),load("res://scripts/core/CampaignCrossingMission.gd"),
+			load("res://scripts/core/CampaignBridgeMission.gd"),load("res://scripts/core/CampaignValleyMission.gd"),
+			load("res://scripts/core/CampaignRefineryMission.gd")][number-7]
+		var path: Array = Routes.ROUTES[number] if number >= 30 else paths.get(number,[])
+		var chapter := "C%02d" % number
+		if number in [20,27]:
+			_check(Rules.map_size(rules.start()["field"]["terrain"]) == Vector2i(24,18),chapter+" keeps its large map")
+			continue
+		Maps.edition = Maps.FIRST
+		var first: Dictionary = _play(rules,_open(rules,number,records),path,chapter+" first map")
+		Maps.edition = Maps.LATEST
+		var opening: Dictionary = _open(rules,number,records)
+		if not number in LARGE:
+			_look(number,opening,drawings)
+		var state: Dictionary = _play(rules,opening,path,chapter)
+		_check(first["status"] == "won",chapter+" is won on the first map")
+		_check(state["status"] == "won",chapter+" is won on the new map: %s %s" % [state["status"],state["failure"]])
+		if number in LARGE:
+			records[number] = rules.narrative_record(state)
+			continue
+		_finish(rules,number,state,first)
+		var idle: Dictionary = opening
+		for _round in range(40):
+			if idle["status"] != "active":
+				break
+			var order := "end"
+			if number >= 30 and rules.choice_pending(idle):
+				order = rules.spec["choices"].keys()[0]
+			var next: Dictionary = rules.act(idle,order)
+			if not next["valid"]:
+				break
+			idle = next["state"]
+		_check(idle["status"] != "won",chapter+" is not won by waiting")
+		if number >= 30:
+			_check(idle["status"] == "lost",chapter+" ends by waiting")
+			records[number] = rules.narrative_record(state)
+		print("%s: round %d on the new map, %d on the first, waiting: %s %s" % [chapter,state["turn"],first["turn"],idle["status"],idle["failure"]])
+
+func _step(result: Dictionary, what: String) -> Dictionary:
+	_check(result["valid"],what)
+	return result["state"]
+
+func _early() -> void:
+	for edition in [Maps.FIRST,Maps.LATEST]:
+		Maps.edition = edition
+		var by: Vector2i = Maps.ORIGIN if edition == Maps.LATEST else Vector2i.ZERO
+		var tag := " edition %d " % edition
+		var s: Dictionary = First.start_c01()
+		s = Journey.exercise()
+		_check(s["status"] == "completed" and Maps.edition_of(s) == edition,"C01"+tag+"is completed")
+		early["C01"+tag] = [First,s]
+		s = Recon.start()
+		for row in [["C02_S1",4,3],["C02_S2",4,4],[],["C02_S1",5,2],["C02_S2",7,4],[],["C02_S1",3,3],[],["C02_S1",1,4]]:
+			s = _step(Recon.end_turn(s) if row.is_empty() else Recon.move(s,row[0],Vector2i(row[1],row[2])+by),"C02"+tag+str(row))
+		s = _step(Recon.extract(s),"C02"+tag+"extracts")
+		_check(Recon.available_unlocks(s) == ["G03"] and Maps.edition_of(s) == edition,"C02"+tag+"is completed")
+		early["C02"+tag] = [Recon,s]
+		s = Rescue.start()
+		s = _step(Rescue.move(s,"C03_E1",Vector2i(3,3)+by),"C03"+tag+"E1")
+		s = _step(Rescue.move(s,"C03_E2",Vector2i(4,5)+by),"C03"+tag+"E2")
+		s = _step(Rescue.move(s,"C03_G1",Vector2i(3,5)+by),"C03"+tag+"G1")
+		s = _step(Rescue.end_turn(s),"C03"+tag+"round 1")
+		s = _step(Rescue.move(s,"C03_E1",Rescue.SUBSTATION+by),"C03"+tag+"substation")
+		s = _step(Rescue.repair_site(s,"C03_E1","substation"),"C03"+tag+"repairs substation")
+		s = _step(Rescue.move(s,"C03_E2",Rescue.HOSPITAL+by),"C03"+tag+"hospital")
+		s = _step(Rescue.repair_site(s,"C03_E2","hospital"),"C03"+tag+"repairs hospital")
+		s = _step(Rescue.move(s,"C03_G1",Vector2i(5,5)+by),"C03"+tag+"G1 east")
+		s = _step(Rescue.end_turn(s),"C03"+tag+"round 2")
+		s = _step(Rescue.move(s,"C03_G1",Rescue.EVACUATION+by),"C03"+tag+"evacuation")
+		s = _step(Rescue.verify_evacuation(s,"C03_G1"),"C03"+tag+"verifies")
+		_check(Rescue.available_unlocks(s) == ["G05"] and Maps.edition_of(s) == edition,"C03"+tag+"is completed")
+		early["C03"+tag] = [Rescue,s]
+		s = Convoy.start()
+		s = _step(Convoy.move(s,"C04_P1",Vector2i(3,3)+by),"C04"+tag+"P1")
+		s = _step(Convoy.inspect(s,"C04_P1","truck"),"C04"+tag+"truck")
+		s = _step(Convoy.move(s,"C04_G2",Vector2i(5,2)+by),"C04"+tag+"G2")
+		s = _step(Convoy.move(s,"C04_G1",Vector2i(3,5)+by),"C04"+tag+"G1")
+		s = _step(Convoy.end_turn(s),"C04"+tag+"round 1")
+		s = _step(Convoy.move(s,"C04_P1",Vector2i(6,3)+by),"C04"+tag+"P1 east")
+		s = _step(Convoy.move(s,"C04_G2",Vector2i(7,3)+by),"C04"+tag+"G2 east")
+		s = _step(Convoy.inspect(s,"C04_P1","last_signal"),"C04"+tag+"signal")
+		s = _step(Convoy.inspect(s,"C04_G2","record"),"C04"+tag+"record")
+		s = _step(Convoy.end_turn(s),"C04"+tag+"round 2")
+		s = _step(Convoy.move(s,"C04_P1",Vector2i(6,2)+by),"C04"+tag+"P1 north")
+		var way: Array = [[Vector2i(6,4),Vector2i(6,3)],[Vector2i(6,4),Vector2i(5,3)],[Vector2i(6,3),Vector2i(4,3)],
+			[Vector2i(4,2),Vector2i(3,2)],[Vector2i(3,3),Vector2i(2,3)],[Vector2i(2,4),Vector2i(1,4)]]
+		for i in range(way.size()):
+			if i > 0:
+				s = _step(Convoy.end_turn(s),"C04"+tag+"round %d" % (i+2))
+			if s["field"]["units"][2]["pos"] != way[i][0]+by:
+				s = _step(Convoy.move(s,"C04_G2",way[i][0]+by),"C04"+tag+"guard %d" % i)
+			s = _step(Convoy.escort(s,"C04_G2",way[i][1]+by),"C04"+tag+"escort %d" % i)
+		_check(Convoy.available_unlocks(s) == ["G04"] and Maps.edition_of(s) == edition,"C04"+tag+"is completed")
+		early["C04"+tag] = [Convoy,s]
+		s = Evac.start()
+		s = _step(Evac.move(s,"C05_N",Evac.POSTS["north"]+by),"C05"+tag+"north")
+		s = _step(Evac.capture(s,"C05_N","north"),"C05"+tag+"captures north")
+		s = _step(Evac.move(s,"C05_S",Evac.POSTS["south"]+by),"C05"+tag+"south")
+		s = _step(Evac.capture(s,"C05_S","south"),"C05"+tag+"captures south")
+		s = _step(Evac.choose_route(s,"road"),"C05"+tag+"road")
+		s = _step(Evac.escort(s,Civil.IDS[0],"C05_G",Vector2i(2,4)+by),"C05"+tag+"group 1")
+		s = _step(Evac.escort(s,Civil.IDS[1],"C05_R",Vector2i(3,4)+by),"C05"+tag+"group 2")
+		s = _step(Evac.end_turn(s),"C05"+tag+"round 1")
+		s = _step(Evac.escort(s,Civil.IDS[0],"C05_G",Evac.EXIT+by),"C05"+tag+"group 1 out")
+		s = _step(Evac.move(s,"C05_R",Vector2i(3,5)+by),"C05"+tag+"R")
+		s = _step(Evac.escort(s,Civil.IDS[1],"C05_R",Vector2i(2,4)+by),"C05"+tag+"group 2 west")
+		s = _step(Evac.end_turn(s),"C05"+tag+"round 2")
+		s = _step(Evac.move(s,"C05_R",Vector2i(2,5)+by),"C05"+tag+"R west")
+		s = _step(Evac.escort(s,Civil.IDS[1],"C05_R",Evac.EXIT+by),"C05"+tag+"group 2 out")
+		_check(Evac.earned_profiles(s) == ["G02"] and Maps.edition_of(s) == edition,"C05"+tag+"is completed")
+		early["C05"+tag] = [Evac,s]
+		s = Supply.start()
+		s = _step(Supply.move(s,Supply.TRUCK,Vector2i(4,3)+by),"C06"+tag+"truck")
+		s = _step(Supply.supply(s,Supply.RECIPIENTS[0]),"C06"+tag+"supplies A")
+		s = _step(Supply.decide(s,"priority"),"C06"+tag+"decides")
+		s = _step(Supply.end_turn(s),"C06"+tag+"round 1")
+		s = _step(Supply.move(s,Supply.TRUCK,Vector2i(7,3)+by),"C06"+tag+"truck east")
+		s = _step(Supply.end_turn(s),"C06"+tag+"round 2")
+		s = _step(Supply.move(s,Supply.TRUCK,Vector2i(8,4)+by),"C06"+tag+"truck B")
+		s = _step(Supply.supply(s,Supply.RECIPIENTS[1]),"C06"+tag+"supplies B")
+		s = _step(Supply.end_turn(s),"C06"+tag+"round 3")
+		s = _step(Supply.move(s,Supply.TRUCK,Vector2i(5,5)+by),"C06"+tag+"truck back")
+		s = _step(Supply.end_turn(s),"C06"+tag+"round 4")
+		s = _step(Supply.move(s,Supply.TRUCK,Supply.BASE+by),"C06"+tag+"truck home")
+		_check(Supply.available_unlocks(s) == ["G16"] and Maps.edition_of(s) == edition,"C06"+tag+"is completed")
+		early["C06"+tag] = [Supply,s]
+	# Whatever the edition of today, a save opens on the map it was played on.
+	for name in early:
+		var rules: Variant = early[name][0]
+		_check(rules.decode(rules.encode(early[name][1])) == early[name][1],name+"save opens again")
+	var drawings := {}
+	var openings: Array = [First.start_c01(),Recon.start(),Rescue.start(),Convoy.start(),Evac.start(),Supply.start()]
+	for i in range(openings.size()):
+		_look(i+1,openings[i],drawings)
+
+func _initialize() -> void:
+	_early()
+	_small()
+	print("%s story maps: %d checks, %d failures" % ["PASS" if failures == 0 else "FAILED",checks,failures])
+	quit(1 if failures > 0 else 0)

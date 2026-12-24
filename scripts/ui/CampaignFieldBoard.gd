@@ -6,6 +6,7 @@ const Weather = preload("res://scripts/core/Weather.gd")
 const Art = preload("res://scripts/ui/WorldArt.gd")
 const Biome = preload("res://scripts/ui/WinterBattleBiome.gd")
 
+var chapter := ""
 var biome := Biome.TEMPERATE
 var night := false
 var markers: Dictionary = {}
@@ -18,7 +19,8 @@ var _pressed := false
 var _dragged := false
 
 # Palette only. Movement and weather are part of the scenario's field.
-func set_region(chapter: String) -> void:
+func set_region(id: String) -> void:
+    chapter = id
     match chapter:
         "C19":
             biome = Biome.WINTER
@@ -26,12 +28,15 @@ func set_region(chapter: String) -> void:
             biome = Biome.COASTAL
         "C08","C16","C31","C43","C45":
             biome = Biome.CANYON
-        "C13","C23","C33","C42":
+        "C13","C23","C25","C33","C42":
             biome = Biome.DESERT
-        "C14","C18","C22","C29","C34","C39","C41","C46":
+        "C14","C18","C22","C29","C34","C38","C39","C41","C46","C50":
             biome = Biome.URBAN
         _:
             biome = Biome.TEMPERATE
+
+func _chapter() -> String:
+    return chapter
 
 func _ready() -> void:
     super._ready()
@@ -52,12 +57,9 @@ func _sync_native() -> void:
     for cell in labels:
         var owner: int = int(view.get("ownership",{}).get(cell,-1))
         labels[cell] = str(labels[cell])+(" · ALIADO" if owner==0 else (" · RIVAL" if owner==1 else ""))
+    native_board.scenery = Maps.scenery(chapter,view)
     native_board.sync_board(field,selected,pending,reachable,attack_tiles,labels,
         interactive,player_faction,sight,night)
-
-func grid() -> Vector2i:
-    var terrain: Array = view.get("field",{}).get("terrain",[])
-    return Vector2i(10,8) if terrain.is_empty() else Vector2i(terrain[0].size(),terrain.size())
 
 func _tile_size() -> float:
     var dims: Vector2i = grid()

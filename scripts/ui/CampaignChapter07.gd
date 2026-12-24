@@ -10,6 +10,7 @@ const Ledger = preload("res://scripts/core/CampaignNarrativeLedger.gd")
 const Board = preload("res://scripts/ui/CampaignHarborBoard.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Navigation = preload("res://scripts/ui/CampaignNavigation.gd")
+const Shell = preload("res://scripts/ui/CampaignBattleShell.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 
 const ACTION_LABELS := {
@@ -45,6 +46,7 @@ var cancel_button: Button
 var policy: HBoxContainer
 var reset_dialog: ConfirmationDialog
 var recovery_dialog: CheckpointReview
+var shell: Shell
 
 func _ready() -> void:
     theme = Chrome.create_theme()
@@ -71,7 +73,7 @@ func _ready() -> void:
     var title := _label(header,"07 · UN PUERTO CERRADO",24)
     title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-    _button(header,"VOLVER",_back)
+    var return_button := _button(header,"VOLVER",_back)
 
     var columns := HBoxContainer.new()
     columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -82,7 +84,6 @@ func _ready() -> void:
     board.size_flags_vertical = Control.SIZE_EXPAND_FILL
     columns.add_child(board)
     board.cell_pressed.connect(_cell_pressed)
-    _button(header,"3D / 2D",board.toggle_native_view)
 
     var sidebar := PanelContainer.new()
     sidebar.custom_minimum_size.x = 320
@@ -139,6 +140,13 @@ func _ready() -> void:
     recovery_dialog.canceled.connect(_cancel_recovery)
     add_child(Navigation.new(_back, _cancel_for_system_back, [recovery_dialog, reset_dialog]))
     add_child(recovery_dialog)
+    shell = Shell.new({"title":title.text,"faction":6,"board":board,"native":board.native_board,
+        "side":sidebar,"briefing":scroll,"legacy":margin,"back":return_button,
+        "archive":[reset_button],"resync":_refresh,
+        "status":func() -> String: return progress.text,
+        "radio":func() -> String: return dialogue.text,
+        "waiting":func() -> bool: return mission.get("status") != "active" or policy.visible})
+    add_child(shell)
 
     report = CheckpointReview.read_report(checkpoint_path, Store.load_report)
     _present_checkpoint()
@@ -282,6 +290,11 @@ func _cancel() -> void:
     _refresh()
 
 func _refresh() -> void:
+    _refresh_mission()
+    notice.visible = not notice.text.is_empty()
+    shell.sync()
+
+func _refresh_mission() -> void:
     radio_history.sync_state(mission)
     var active: bool = mission.get("status") == "active"
     begin_button.visible = mission.is_empty()
@@ -320,6 +333,8 @@ func _back() -> void:
     get_tree().change_scene_to_file.call_deferred("res://scenes/Main.tscn")
 
 func _cancel_for_system_back() -> bool:
+    if shell.go_back():
+        return true
     if pending == Vector2i(-1,-1):
         return false
     _cancel()

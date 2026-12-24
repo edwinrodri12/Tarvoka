@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
 const Field = preload("res://scripts/core/CampaignGroundField.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const Move = preload("res://scripts/core/MoveActions.gd")
@@ -37,7 +38,10 @@ static func terrain() -> Array:
         ["mountain","forest","plain","mountain","forest","plain","forest","forest","road","plain"]
     ]
 
-static func start() -> Dictionary:
+static func start(edition: int = Maps.edition) -> Dictionary:
+    return Maps.expand(CHAPTER,_opening(),edition)
+
+static func _opening() -> Dictionary:
     var units: Array = Logistics.equip_army([
         Roles.make_unit(DRONE,0,Vector2i(3,3),"ucav"),
         Roles.make_unit(SCOUT,0,Vector2i(3,4),"scout"),
@@ -65,7 +69,7 @@ static func reachable(state: Dictionary, id: String) -> Dictionary:
         return {}
     var cells: Dictionary = Field.reachable(state["field"],id,0,state["field"]["terrain"])
     if id != DRONE:
-        cells.erase(WITNESSES)
+        cells.erase(Maps.at(state,WITNESSES))
     return cells
 
 static func move_order(id: String, cell: Vector2i) -> String:
@@ -90,12 +94,12 @@ static func _document(state: Dictionary, order: String) -> bool:
         return false
     if order == "witnesses":
         var threat: Dictionary = Field.unit(field,"N")
-        if Field.distance(actor["pos"],WITNESSES) != 1 or (threat["hp"] > 0 and Field.distance(threat["pos"],WITNESSES) <= 1):
+        if Field.distance(actor["pos"],Maps.at(state,WITNESSES)) != 1 or (threat["hp"] > 0 and Field.distance(threat["pos"],Maps.at(state,WITNESSES)) <= 1):
             return false
     elif order == "server":
-        if actor["pos"] != SERVER or state["turn"] >= 5:
+        if actor["pos"] != Maps.at(state,SERVER) or state["turn"] >= 5:
             return false
-    elif not state["server"] or actor["pos"] != ARCHIVE:
+    elif not state["server"] or actor["pos"] != Maps.at(state,ARCHIVE):
         return false
     field["units"] = Turns.mark_acted(field["units"],team,0)["units"]
     state[order] = true
@@ -108,12 +112,12 @@ static func _round(state: Dictionary) -> void:
     field["units"] = Turns.begin_turn(field["units"],1)
     var threat: Dictionary = Field.unit(field,"N")
     if threat["hp"] > 0:
-        if threat["pos"] == Vector2i(8,6) and not state["witnesses"]:
+        if threat["pos"] == Maps.at(state,Vector2i(8,6)) and not state["witnesses"]:
             state["status"] = "lost"
             state["failure"] = "witnesses"
             return
         if not state["witnesses"]:
-            var step: Dictionary = Move.move(field["units"],"N",Vector2i(8,6),1,field["terrain"])
+            var step: Dictionary = Move.move(field["units"],"N",Maps.at(state,Vector2i(8,6)),1,field["terrain"])
             if step["valid"]:
                 field["units"] = step["units"]
         Field.fire(field,"N",GUARD,1)

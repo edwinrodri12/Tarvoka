@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
 const Field = preload("res://scripts/core/CampaignGroundField.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Move = preload("res://scripts/core/MoveActions.gd")
@@ -37,7 +38,10 @@ static func terrain() -> Array:
         ["forest","plain","water","water","water","water","water","water","forest","forest"]
     ]
 
-static func start() -> Dictionary:
+static func start(edition: int = Maps.edition) -> Dictionary:
+    return Maps.expand(CHAPTER,_opening(),edition)
+
+static func _opening() -> Dictionary:
     var units: Array = Logistics.equip_army([
         Roles.make_unit(SHIP,0,Vector2i(2,4),"landing_ship"),
         Roles.make_unit("G",0,Vector2i(1,4),"line"),
@@ -83,7 +87,7 @@ static func _land(state: Dictionary, cell: Vector2i) -> bool:
     var passenger: String = state["cargo"][0]["id"]
     if not Transport.unload(state["field"],state["cargo"],SHIP,cell):
         return false
-    if cell.x >= NORTH_BEACH.x and not passenger in state["landed"]:
+    if cell.x >= Maps.at(state,NORTH_BEACH).x and not passenger in state["landed"]:
         state["landed"].append(passenger)
         state["events_seen"].append("first" if state["landed"].size() == 1 else "landed")
     return true
@@ -93,12 +97,12 @@ static func _end(state: Dictionary) -> void:
     Field.occupy(field,state["ownership"],0)
     field["units"] = Turns.begin_turn(field["units"],1)
     var ship: Dictionary = Field.unit(field,SHIP)
-    var passage := Vector2i(5,2 if ship["pos"].y < 4 else 5)
+    var passage: Vector2i = Maps.at(state,Vector2i(5,2 if ship["pos"].y < Maps.at(state,PORT).y else 5))
     Field.approach(field,"C",1,passage)
     for target in [SHIP]+PATROLS:
         if Field.fire(field,"C",target,1):
             break
-    Field.approach(field,"N",1,PORT)
+    Field.approach(field,"N",1,Maps.at(state,PORT))
     for target in SQUADS:
         if Field.fire(field,"N",target,1):
             break
@@ -117,7 +121,7 @@ static func _resolve(state: Dictionary, ended: bool) -> void:
     elif state["cargo"].is_empty() and SQUADS.all(func(id): return Field.unit(field,id).get("hp",0) <= 0):
         state["status"] = "lost"
         state["failure"] = "squads"
-    elif ended and state["landed"].size() == 2 and state["ownership"][PORT] == 0:
+    elif ended and state["landed"].size() == 2 and state["ownership"][Maps.at(state,PORT)] == 0:
         state["status"] = "won"
         state["events_seen"].append("win")
     elif ended and state["turn"] == LIMIT:

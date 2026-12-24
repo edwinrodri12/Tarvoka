@@ -2,10 +2,12 @@ extends Control
 
 # Ground campaign missions provide their scenario, store and briefings. This
 # controller owns selection, confirmation, save-before-apply and replay UI.
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
 const CheckpointReview = preload("res://scripts/ui/CampaignCheckpointReview.gd")
 const RadioLog = preload("res://scripts/ui/CampaignRadioLog.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Navigation = preload("res://scripts/ui/CampaignNavigation.gd")
+const Shell = preload("res://scripts/ui/CampaignBattleShell.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Board = preload("res://scripts/ui/CampaignFieldBoard.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
@@ -38,6 +40,7 @@ var restart: Button
 var choices: HBoxContainer
 var restart_dialog: ConfirmationDialog
 var recovery_dialog: CheckpointReview
+var shell: Shell
 
 func _ready() -> void:
     theme = Chrome.create_theme()
@@ -78,7 +81,6 @@ func _ready() -> void:
     board.size_flags_vertical = Control.SIZE_EXPAND_FILL
     columns.add_child(board)
     board.cell_pressed.connect(_cell_pressed)
-    _button(header,"3D / 2D",board.toggle_native_view)
     # Give the title the remaining width instead of a quarter of the header.
     for control in header.get_children():
         if control is Button:
@@ -134,6 +136,13 @@ func _ready() -> void:
     recovery_dialog.confirmed.connect(_replace_unreadable_checkpoint)
     recovery_dialog.canceled.connect(_cancel_recovery)
     add_child(Navigation.new(_back, _cancel_for_system_back, [recovery_dialog, restart_dialog]))
+    shell = Shell.new({"title":briefing["title"],"faction":briefing["faction"],"board":board,"native":board.native_board,
+        "side":side,"briefing":briefing_scroll,"legacy":margin,"back":return_button,
+        "archive":[restart],"resync":_refresh,
+        "status":func() -> String: return status_label.text,
+        "radio":func() -> String: return radio.text,
+        "waiting":func() -> bool: return mission.get("status") != "active" or mission_rules.choice_pending(mission)})
+    add_child(shell)
     report = CheckpointReview.read_report(checkpoint_path, store.load_report)
     _present_checkpoint()
     _refresh()
@@ -285,6 +294,10 @@ func _fit_debrief() -> void:
     side.custom_minimum_size.x = clampf(size.x * 0.50,320,540) if finished else 320
 
 func _refresh() -> void:
+    _refresh_mission()
+    shell.sync()
+
+func _refresh_mission() -> void:
     _fit_debrief()
     var active: bool = mission.get("status") == "active"
     var choosing: bool = active and mission_rules.choice_pending(mission)
@@ -304,7 +317,8 @@ func _refresh() -> void:
     pass_turn.disabled = confirm.visible
     restart.visible = not mission.is_empty()
     var view: Dictionary = mission if not mission.is_empty() else mission_rules.start()
-    board.markers = briefing["markers"].duplicate()
+    # The briefing names the places of the first map of the chapter.
+    board.markers = Maps.at(view,briefing["markers"]).duplicate()
     if briefing.has("dynamic_markers"):
         board.markers.merge(briefing["dynamic_markers"].call(view))
     board.attack_tiles = {}
@@ -359,6 +373,8 @@ func _back() -> void:
     get_tree().change_scene_to_file.call_deferred("res://scenes/Main.tscn")
 
 func _cancel_for_system_back() -> bool:
+    if shell.go_back():
+        return true
     if pending_order.is_empty():
         return false
     _clear()

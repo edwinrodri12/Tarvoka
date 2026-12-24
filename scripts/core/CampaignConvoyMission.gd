@@ -5,6 +5,7 @@ class_name TarvokaCampaignConvoyMission
 # Confirm the hostile armored contact before any combat. The neutral
 # checkpoint is never an army unit or a target. All combat/movement/ammo
 # use the normal engine; the convoy has its own scenario-only escort rule.
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Move = preload("res://scripts/core/MoveActions.gd")
@@ -40,7 +41,10 @@ static func terrain() -> Array:
     map[5][7] = "water"
     return map
 
-static func start() -> Dictionary:
+static func start(edition: int = Maps.edition) -> Dictionary:
+    return Maps.expand(CHAPTER,_opening(),edition)
+
+static func _opening() -> Dictionary:
     var map: Array = terrain()
     var units: Array = Logistics.equip_army([
         Roles.make_unit("C04_P1",0,Vector2i(1,3),"piercer"),
@@ -85,7 +89,7 @@ static func _living(state: Dictionary) -> int:
 
 static func _routing(state: Dictionary) -> Array:
     var map: Array = state["field"]["terrain"].duplicate(true)
-    for cell in OBSTRUCTIONS:
+    for cell in Maps.at(state,OBSTRUCTIONS):
         map[cell.y][cell.x] = "water"
     var convoy_pos: Vector2i = state["convoy"]["pos"]
     map[convoy_pos.y][convoy_pos.x] = "water"
@@ -94,7 +98,7 @@ static func _routing(state: Dictionary) -> Array:
 static func move(state: Dictionary,id: String,destination: Vector2i) -> Dictionary:
     if not valid(state) or state["status"] != "active":
         return _denied(state)
-    if destination in OBSTRUCTIONS or destination == state["convoy"]["pos"]:
+    if destination in Maps.at(state,OBSTRUCTIONS) or destination == state["convoy"]["pos"]:
         return _denied(state)
     var action: Dictionary = Move.move(state["field"]["units"],id,destination,0,_routing(state))
     if not action.get("valid",false):
@@ -115,7 +119,7 @@ static func inspect(state: Dictionary,id: String,site: String) -> Dictionary:
     var next: Dictionary = state.duplicate(true)
     var event := ""
     if CONTACTS.has(site):
-        if site in state["inspected"] or unit["pos"] != CONTACTS[site]:
+        if site in state["inspected"] or unit["pos"] != Maps.at(state,CONTACTS)[site]:
             return _denied(state)
         next["inspected"].append(site)
         event = site
@@ -125,7 +129,7 @@ static func inspect(state: Dictionary,id: String,site: String) -> Dictionary:
         next["record"] = true
         event = "record"
     elif site == "neutral":
-        if state["post_logged"] or _distance(unit["pos"],NEUTRAL_POST) != 1:
+        if state["post_logged"] or _distance(unit["pos"],Maps.at(state,NEUTRAL_POST)) != 1:
             return _denied(state)
         next["post_logged"] = true
         event = "neutral"
@@ -139,7 +143,7 @@ static func inspect(state: Dictionary,id: String,site: String) -> Dictionary:
 static func attack(state: Dictionary,id: String,target: String) -> Dictionary:
     if not valid(state) or state["status"] != "active" or target != HOSTILE or not "last_signal" in state["inspected"]:
         return _denied(state)
-    var action: Dictionary = Combat.attack(state["field"]["units"],id,target,0,true,Vector2i(10,8),state["field"]["terrain"])
+    var action: Dictionary = Combat.attack(state["field"]["units"],id,target,0,true,Rules.map_size(state["field"]["terrain"]),state["field"]["terrain"])
     if not action.get("valid",false):
         return _denied(state)
     var next: Dictionary = state.duplicate(true)
@@ -155,12 +159,12 @@ static func attack(state: Dictionary,id: String,target: String) -> Dictionary:
 static func escort_quote(state: Dictionary,id: String) -> Dictionary:
     if not valid(state) or state["status"] != "active" or not state["record"]:
         return {}
-    return Escort.quote(state["convoy"],state["field"]["units"],id,0,EXIT,state["field"]["terrain"],OBSTRUCTIONS)
+    return Escort.quote(state["convoy"],state["field"]["units"],id,0,Maps.at(state,EXIT),state["field"]["terrain"],Maps.at(state,OBSTRUCTIONS))
 
 static func escort(state: Dictionary,id: String,destination: Vector2i) -> Dictionary:
     if not escort_quote(state,id).has(destination):
         return _denied(state)
-    var result: Dictionary = Escort.advance(state["convoy"],state["field"]["units"],id,0,destination,EXIT,state["field"]["terrain"],OBSTRUCTIONS)
+    var result: Dictionary = Escort.advance(state["convoy"],state["field"]["units"],id,0,destination,Maps.at(state,EXIT),state["field"]["terrain"],Maps.at(state,OBSTRUCTIONS))
     if not result["valid"]:
         return _denied(state)
     var next: Dictionary = state.duplicate(true)
@@ -217,9 +221,9 @@ static func observed(state: Dictionary) -> Dictionary:
             unit.erase("reacted")
         units.append(unit)
     field["units"] = units
-    contacts.append({"pos":NEUTRAL_POST,"kind":"neutral","targetable":false})
+    contacts.append({"pos":Maps.at(state,NEUTRAL_POST),"kind":"neutral","targetable":false})
     return {"field":field,"contacts":contacts,"convoy":state["convoy"].duplicate(true),
-        "obstructions":OBSTRUCTIONS.duplicate(),"sites":CONTACTS.duplicate(),"exit":EXIT,
+        "obstructions":Maps.at(state,OBSTRUCTIONS).duplicate(),"sites":Maps.at(state,CONTACTS).duplicate(),"exit":Maps.at(state,EXIT),
         "turn":state["turn"],"limit":TURN_LIMIT,"status":state["status"],"failure":state["failure"],
         "inspected":state["inspected"].duplicate(),"record":state["record"],
         "post_logged":state["post_logged"],"events_seen":state["events_seen"].duplicate()}
@@ -249,14 +253,14 @@ static func _valid(state: Dictionary,allow_loss: bool) -> bool:
             return false
         known[site] = true
     var field: Dictionary = state["field"]
-    if field.size() != 3 or field.get("faction") != 0 or field.get("terrain") != terrain() or not field.get("units") is Array or field["units"].size() != ROSTER.size():
+    if field.size() != 3 or field.get("faction") != 0 or field.get("terrain") != Maps.expected(CHAPTER,state,terrain()) or not field.get("units") is Array or field["units"].size() != ROSTER.size():
         return false
     var convoy: Dictionary = state["convoy"]
-    if not Escort.valid(convoy,EXIT,field["terrain"]) or convoy["id"] != "C04_CONVOY" or convoy["pos"] in OBSTRUCTIONS:
+    if not Escort.valid(convoy,Maps.at(state,EXIT),field["terrain"]) or convoy["id"] != "C04_CONVOY" or convoy["pos"] in Maps.at(state,OBSTRUCTIONS):
         return false
     if state["record"] and known.size() != 2:
         return false
-    if not state["record"] and (convoy["pos"] != CONVOY_START or convoy["moved"]):
+    if not state["record"] and (convoy["pos"] != Maps.at(state,CONVOY_START) or convoy["moved"]):
         return false
     var seen := {}
     var hostile_dead := false
@@ -268,7 +272,7 @@ static func _valid(state: Dictionary,allow_loss: bool) -> bool:
         var side: int = 1 if id == HOSTILE else 0
         if unit.get("role") != ROSTER[id] or unit.get("faction") != side or not unit.get("pos") is Vector2i or not unit.get("hp") is int or not unit.get("acted") is bool:
             return false
-        if unit["pos"] in OBSTRUCTIONS or (unit["hp"] > 0 and unit["pos"] == convoy["pos"]):
+        if unit["pos"] in Maps.at(state,OBSTRUCTIONS) or (unit["hp"] > 0 and unit["pos"] == convoy["pos"]):
             return false
         var canonical: Dictionary = Roles.make_unit(id,side,unit["pos"],ROSTER[id])
         Logistics.equip(canonical)
@@ -285,7 +289,7 @@ static func _valid(state: Dictionary,allow_loss: bool) -> bool:
         if canonical != unit:
             return false
         if id == HOSTILE:
-            if unit["pos"] != Vector2i(6,5) or unit["acted"] or unit.get("moved",false):
+            if unit["pos"] != Maps.at(state,Vector2i(6,5)) or unit["acted"] or unit.get("moved",false):
                 return false
             hostile_dead = unit["hp"] == 0
             if not known.has("last_signal") and (unit["hp"] != Roles.PROFILES["bulwark"]["hp"] or unit.get("reacted",false) or unit["ammo"] != Logistics.ammo_capacity("bulwark")):
@@ -355,7 +359,7 @@ static func decode(raw: String) -> Dictionary:
     var pos: Array = state["convoy"]["pos"]
     if pos.size() != 2 or not _whole(pos[0]) or not _whole(pos[1]):
         return {}
-    if pos[0] < 0 or pos[0] >= 10 or pos[1] < 0 or pos[1] >= 8:
+    if pos[0] < 0 or pos[0] >= Maps.SIZE.x or pos[1] < 0 or pos[1] >= Maps.SIZE.y:
         return {}
     state["convoy"]["pos"] = Vector2i(int(pos[0]),int(pos[1]))
     var field: Dictionary = Codec.decode(JSON.stringify(data["field"]))

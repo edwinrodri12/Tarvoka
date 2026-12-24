@@ -31,11 +31,11 @@ func _run() -> void:
     assert(settings.visible and not main.home_menu.visible)
     assert(not menu.visible) # In-battle command menu stays isolated.
     assert(settings.category_buttons.size() == 5)
-    assert(settings.setting_buttons.size() == 5)
+    assert(settings.setting_buttons.size() == 6)
     assert(settings.category_buttons[4].text == "SONIDO")
     _check_sound_settings(settings,main.board,state_before)
     assert(not settings.content_rail.vertical)
-    var view: Button = settings.setting_buttons["isometric"]
+    var view: Button = settings.setting_buttons["ranges"]
     var saver: Button = settings.setting_buttons["battery_saver"]
     var map: Button = settings.setting_buttons["minimap_enabled"]
     assert(view.custom_minimum_size.y >= 44)
@@ -44,12 +44,12 @@ func _run() -> void:
     assert(settings.setting_buttons["ai_detailed"].custom_minimum_size.y >= 44)
 
     # The original saved display handlers still own each real preference.
-    var iso_at_start: bool = main.board.iso_enabled
+    var ranges_at_start: bool = main.BattleViewMode.ranges()
     var battery_at_start: bool = main.board.battery_saver
     var mini_at_start: bool = main._minimap_preference
     view.pressed.emit()
-    assert(main.board.iso_enabled != iso_at_start)
-    assert(view.text.contains("ISOMÉTRICA" if main.board.iso_enabled else "CLÁSICA"))
+    assert(main.BattleViewMode.ranges() != ranges_at_start)
+    assert(view.text.contains("VISIBLES" if main.BattleViewMode.ranges() else "OCULTOS"))
     saver.pressed.emit()
     assert(main.board.battery_saver != battery_at_start)
     map.pressed.emit()
@@ -59,7 +59,7 @@ func _run() -> void:
     view.pressed.emit()
     saver.pressed.emit()
     map.pressed.emit()
-    assert(main.board.iso_enabled == iso_at_start)
+    assert(main.BattleViewMode.ranges() == ranges_at_start)
     assert(main.board.battery_saver == battery_at_start)
     assert(main._minimap_preference == mini_at_start)
     settings.close_requested.emit()
@@ -287,7 +287,7 @@ func _check_sound_settings(settings: Control, board: Control, baseline: Dictiona
     elif FileAccess.file_exists(path):
         assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(path))==OK)
     settings.category_buttons[0].pressed.emit()
-    assert(not settings.sound_panel.visible and settings.setting_buttons["isometric"].visible)
+    assert(not settings.sound_panel.visible and settings.setting_buttons["ranges"].visible)
     assert(board.state==baseline)
 
 # Exercise actual native buttons and stale callbacks without leaving a

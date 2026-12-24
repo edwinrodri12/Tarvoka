@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
 const Field = preload("res://scripts/core/CampaignGroundField.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Move = preload("res://scripts/core/MoveActions.gd")
@@ -39,7 +40,10 @@ static func terrain() -> Array:
         ["forest","mountain","forest","plain","forest","water","forest","plain","forest","mountain"]
     ]
 
-static func start() -> Dictionary:
+static func start(edition: int = Maps.edition) -> Dictionary:
+    return Maps.expand(CHAPTER,_opening(),edition)
+
+static func _opening() -> Dictionary:
     var units: Array = Logistics.equip_army([
         Roles.make_unit("G",0,Vector2i(2,4),"line"),
         Roles.make_unit("R",0,Vector2i(2,3),"scout"),
@@ -78,7 +82,7 @@ static func _event(state: Dictionary, id: String) -> void:
 static func _buy(state: Dictionary) -> bool:
     if not state["tank"].is_empty():
         return false
-    var result: Dictionary = Economy.purchase(state["field"],WORKSHOP,"tank")
+    var result: Dictionary = Economy.purchase(state["field"],Maps.at(state,WORKSHOP),"tank")
     if not result["valid"]:
         return false
     state["field"] = result["state"]
@@ -103,7 +107,7 @@ static func _activate(state: Dictionary, id: String) -> bool:
         return false
     var field: Dictionary = state["field"]
     var actor: Dictionary = Field.unit(field,id)
-    if not Turns.can_act(actor,0) or actor["pos"] != CONSOLE:
+    if not Turns.can_act(actor,0) or actor["pos"] != Maps.at(state,CONSOLE):
         return false
     field["units"] = Turns.mark_acted(field["units"],id,0)["units"]
     state["air_defense"] = true
@@ -128,14 +132,14 @@ static func _air_phase(state: Dictionary) -> void:
     var step: int = state["drone_step"]+1
     if step >= AIR_PATH.size():
         return
-    var flight: Dictionary = Move.move(field["units"],AIR,AIR_PATH[step],1,field["terrain"])
+    var flight: Dictionary = Move.move(field["units"],AIR,Maps.at(state,AIR_PATH)[step],1,field["terrain"])
     if flight["valid"]:
         field["units"] = flight["units"]
         state["drone_step"] = step
     if state["air_defense"] and Field.fire(field,AA,AIR,0,false) and Field.unit(field,AIR)["hp"] <= 0:
         _event(state,"intercept")
     drone = Field.unit(field,AIR)
-    if drone["hp"] > 0 and drone["pos"] == REFINERY:
+    if drone["hp"] > 0 and drone["pos"] == Maps.at(state,REFINERY):
         state["status"] = "lost"
         state["failure"] = "refinery"
 
@@ -153,8 +157,8 @@ static func _round(state: Dictionary) -> void:
     Field.occupy(field,state["ownership"],1)
     field["units"] = Turns.begin_turn(field["units"],0)
     field["economy"]["turn"] += 1
-    var refinery_secured: bool = field["units"].any(func(unit): return unit["faction"] == 0 and unit["pos"] == REFINERY and Economy.can_capture(unit))
-    if refinery_secured and state["ownership"][REFINERY] == 0 and Field.unit(field,AIR)["hp"] == 0 and not state["tank"].is_empty():
+    var refinery_secured: bool = field["units"].any(func(unit): return unit["faction"] == 0 and unit["pos"] == Maps.at(state,REFINERY) and Economy.can_capture(unit))
+    if refinery_secured and state["ownership"][Maps.at(state,REFINERY)] == 0 and Field.unit(field,AIR)["hp"] == 0 and not state["tank"].is_empty():
         state["status"] = "won"
         _event(state,"win")
     elif state["turn"] == LIMIT:

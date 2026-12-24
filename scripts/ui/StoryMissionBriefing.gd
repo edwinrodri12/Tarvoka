@@ -107,10 +107,10 @@ func _ready() -> void:
     visual.add_child(map_shell)
     _map = ReconMap.new()
     _map.name = "MapaRealDeReconocimientoCapitulo01"
-    _map.custom_minimum_size = Vector2(315,175)
+    _map.custom_minimum_size = Vector2(315,300)
     map_shell.add_child(_map)
     var hint := Label.new()
-    hint.text = "VISTA INICIAL · 10 × 8 · NO ES UNA PARTIDA ACTIVA"
+    hint.text = "VISTA INICIAL · %d × %d · NO ES UNA PARTIDA ACTIVA" % [_map.map_size().x,_map.map_size().y]
     hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     hint.add_theme_color_override("font_color",Chrome.MUTED)
     hint.add_theme_font_size_override("font_size",11)
@@ -306,7 +306,7 @@ func _reflow() -> void:
     # Native app is landscape; tall editor windows remain scrollable.
     var portrait: bool = bounds.y > bounds.x
     _columns.vertical = portrait
-    _map.custom_minimum_size = Vector2(285,140 if bounds.y < 600 else 200)
+    _map.custom_minimum_size = Vector2(285,170 if bounds.y < 600 else 320)
     _mission_title.add_theme_font_size_override("font_size",20 if bounds.y < 600 else 23)
     _scroll_left.custom_minimum_size.x = 250 if portrait else 0
     _scroll_right.custom_minimum_size.x = 260 if portrait else 0

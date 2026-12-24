@@ -56,7 +56,8 @@ func _run() -> void:
 		var hud = view.immersive_hud
 		var label := str(extent)
 		_check(view.map_only() == false and view._scene.scale.y == 1.0, label + ": panels first, real heights")
-		view.map_only_button.pressed.emit()
+		view.ViewMode.set_full_screen(not view.map_only())
+		view.apply_view_options()
 		await process_frame
 		_check(Mode.full_screen() and view.map_only(), label + ": chosen and remembered")
 		_check(is_equal_approx(view._scene.scale.y, view.FULL_SCREEN_RELIEF) and view.hit_feedback.transform == view._scene.transform, label + ": scene and effects share the relief")
@@ -66,7 +67,7 @@ func _run() -> void:
 		_check(capsule.mouse_filter == Control.MOUSE_FILTER_IGNORE, label + ": the capsule lets taps through")
 		# Every control fits, is a real touch target and none overlaps.
 		var boxes: Array[Rect2] = [capsule.get_global_rect(), hud.end_turn_button.get_global_rect()]
-		for name in ["RadarCompleta", "CentrarCompleta", "ObjetivosCompleta", "MenuCompleta", "PantallaCompletaMapa"]:
+		for name in ["CentrarCompleta", "ObjetivosCompleta", "MenuCompleta"]:
 			var button: Button = view._three_d_shortcuts.get_node(name)
 			_check(button.is_visible_in_tree() and button.size.y >= 44.0, label + ": " + name)
 			boxes.append(button.get_global_rect())
@@ -74,10 +75,11 @@ func _run() -> void:
 			_check(Rect2(Vector2.ZERO, extent).encloses(boxes[i]), "%s: control %d inside the screen" % [label, i])
 			for k in range(i + 1, boxes.size()):
 				_check(not boxes[i].intersects(boxes[k]), "%s: controls %d and %d overlap" % [label, i, k])
-		_check(not hud.radar_panel.is_visible_in_tree(), label + ": minimap closed")
-		view.full_radar_button.pressed.emit()
-		_check(hud.radar_panel.is_visible_in_tree() and not hud.camera_buttons.visible, label + ": minimap opens")
-		view.full_radar_button.pressed.emit()
+		_check(hud.radar_panel.is_visible_in_tree() and not hud.camera_buttons.visible, label + ": minimap as in the settings")
+		main._toggle_minimap()
+		_check(not hud.radar_panel.is_visible_in_tree(), label + ": minimap closed from the settings")
+		main._toggle_minimap()
+		_check(not hud.radar_panel.get_global_rect().intersects(boxes[0]), label + ": the minimap leaves the capsule clear")
 		# Select, order and confirm with taps only.
 		var moved := ""
 		for unit in board.state["units"]:

@@ -416,3 +416,15 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
   4. A2: diagnóstico hecho ([A2_BIOMAS.md](A2_BIOMAS.md), commit 869e026); la cámara de 30° espera la decisión de Edwin. Herramientas: `tools/qa/capture_a2_biomes.gd` y `tools/qa/compare_png_dirs.gd`.
   5. C1: integrar trabajo pendiente solo con autorización.
   6. D1 y G14 esperan la decisión de Edwin.
+
+## Continuación: historia en pantalla completa, mapas propios y sin 2D (24 de diciembre)
+
+Peticiones de Edwin: misiones de historia como la escaramuza (pantalla completa y ajustes), un mapa diseñado para cada nivel, quitar por completo el botón 2D y dejar gráficos, calidad y visualización solo dentro de Ajustes.
+
+- **Sin 2D.** No queda ningún control que cambie a 2D en escaramuza, red o historia. El tablero plano solo aparece si una batalla no puede abrirse en 3D. Atrás en batalla abre el menú de mando.
+- **Pantalla de juego.** Se retiraron 2D, RADAR, giro, RANGO, FPS, COMPLETA y los botones de zoom. Quedan centrar, objetivos y menú. El zoom, el desplazamiento y el giro se hacen con los dedos.
+- **Ajustes.** Pantalla completa, minimapa, alcances, ahorro de batería, medidor de FPS, sombras, resolución 3D, suavizado y efectos del clima. Son los mismos en el menú principal y durante la batalla, y se guardan.
+- **Historia.** Pantalla completa en los 50 capítulos y 47 mapas nuevos. Detalle en [CAMPANA_INTEGRACION_43.md](CAMPANA_INTEGRACION_43.md).
+- **Prueba de C04.** `test_campaign_c04_render` exigía animar un avance de dos casillas que el juego no anima por diseño. Ahora lo comprueba en el segundo tramo, de una casilla.
+
+Pendiente: validación en el S23 Ultra. El tablero de práctica de la Academia sigue siendo plano. Las referencias de HUD de Android en CI pueden necesitar capturas nuevas por los botones retirados.

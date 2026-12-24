@@ -5,6 +5,7 @@ class_name TarvokaCampaignLogisticsMission
 # stationary allied repair transports are mission recipients, not unlocks.
 # Their supplies were loaded before deployment; no base purchase or refill
 # is exposed. Optional escort rearming may exhaust the delivery reserve.
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
@@ -66,7 +67,10 @@ static func _initial_army() -> Array:
         army[3+i]["fuel"] -= NEEDS[RECIPIENTS[i]]["fuel"]
     return Turns.begin_turn(army,0)
 
-static func start() -> Dictionary:
+static func start(edition: int = Maps.edition) -> Dictionary:
+    return Maps.expand(CHAPTER,_opening(),edition)
+
+static func _opening() -> Dictionary:
     var state := {"version":VERSION,"id":CHAPTER,"turn":1,"status":"active","failure":"",
         "delivered":[],"decision":"","diverted_ammo":0,"events_seen":[],
         "field":{"units":_initial_army(),"terrain":terrain(),"faction":0}}
@@ -113,7 +117,7 @@ static func _failure(state: Dictionary) -> String:
     var need: Dictionary = _remaining(state)
     if truck["supply_ammo"] < need["ammo"] or truck["supply_fuel"] < need["fuel"]:
         return "insufficient_supplies"
-    if truck["fuel"] == 0 and (truck["pos"] != BASE or state["delivered"].size() != 2):
+    if truck["fuel"] == 0 and (truck["pos"] != Maps.at(state,BASE) or state["delivered"].size() != 2):
         return "stranded"
     return ""
 
@@ -122,7 +126,7 @@ static func _resolve(state: Dictionary,fresh: Array) -> void:
     if not reason.is_empty():
         state["status"] = "failed"
         state["failure"] = reason
-    elif state["delivered"].size() == 2 and _unit(state,TRUCK)["pos"] == BASE:
+    elif state["delivered"].size() == 2 and _unit(state,TRUCK)["pos"] == Maps.at(state,BASE):
         state["status"] = "completed"
         _event(state,"success",fresh)
 
@@ -177,7 +181,7 @@ static func decide(state: Dictionary,choice: String) -> Dictionary:
     var next: Dictionary = state.duplicate(true)
     if choice == "copied":
         var truck: Dictionary = _unit(next,TRUCK)
-        if not Turns.can_act(truck,0) or _distance(truck["pos"],SITES[RECIPIENTS[0]]) != 1:
+        if not Turns.can_act(truck,0) or _distance(truck["pos"],Maps.at(state,SITES)[RECIPIENTS[0]]) != 1:
             return _denied(state)
         truck["acted"] = true
         truck["moved"] = true
@@ -189,7 +193,7 @@ static func decide(state: Dictionary,choice: String) -> Dictionary:
 static func attack(state: Dictionary,id: String,target: String) -> Dictionary:
     if not valid(state) or state["status"] != "active" or not id in GUARDS or target != HOSTILE:
         return _denied(state)
-    var result: Dictionary = Combat.attack(state["field"]["units"],id,target,0,true,Vector2i(10,8),state["field"]["terrain"])
+    var result: Dictionary = Combat.attack(state["field"]["units"],id,target,0,true,Rules.map_size(state["field"]["terrain"]),state["field"]["terrain"])
     if not result["valid"]:
         return _denied(state)
     var next: Dictionary = state.duplicate(true)
@@ -214,7 +218,7 @@ static func end_turn(state: Dictionary) -> Dictionary:
         # unit ends within actual range. No hidden scripted damage.
         next["field"]["units"] = Turns.begin_turn(next["field"]["units"],1)
         for target in [TRUCK,GUARDS[0],GUARDS[1],RECIPIENTS[0],RECIPIENTS[1]]:
-            var hit: Dictionary = Combat.attack(next["field"]["units"],HOSTILE,target,1,true,Vector2i(10,8),next["field"]["terrain"])
+            var hit: Dictionary = Combat.attack(next["field"]["units"],HOSTILE,target,1,true,Rules.map_size(state["field"]["terrain"]),next["field"]["terrain"])
             if hit["valid"]:
                 next["field"]["units"] = hit["units"]
                 fresh.append({"id":"enemy_attack","text":"El puesto rival atacó una unidad dentro de su alcance.","target":target,"damage":hit["damage"],"counter_damage":hit["counter_damage"]})
@@ -232,14 +236,14 @@ static func return_fuel_lower_bound(state: Dictionary) -> int:
     if not valid(state):
         return -1
     var truck: Dictionary = _unit(state,TRUCK)
-    if truck["pos"] == BASE:
+    if truck["pos"] == Maps.at(state,BASE):
         return 0
     var blocked: Array[Vector2i] = []
     if _unit(state,HOSTILE)["hp"] > 0:
-        blocked.append(HOSTILE_POS)
+        blocked.append(Maps.at(state,HOSTILE_POS))
     var route: Dictionary = Rules.reachable(truck["pos"],Logistics.fuel_capacity("logistics"),state["field"]["terrain"],
         blocked,"ground",true,[],"clear",Weather.traction(truck))
-    return int(route.get(BASE,-1))
+    return int(route.get(Maps.at(state,BASE),-1))
 
 static func available_unlocks(state: Dictionary) -> Array:
     return Progression.introductions(6)["families"] if valid(state) and state["status"] == "completed" else []
@@ -257,7 +261,7 @@ static func observed(state: Dictionary) -> Dictionary:
         if unit["faction"] == 1:
             unit.erase("ammo")
             unit.erase("reacted")
-    return {"field":field,"base":BASE,"sites":SITES.duplicate(),"delivered":state["delivered"].duplicate(),
+    return {"field":field,"base":Maps.at(state,BASE),"sites":Maps.at(state,SITES).duplicate(),"delivered":state["delivered"].duplicate(),
         "decision":state["decision"],"diverted_ammo":state["diverted_ammo"],"remaining":_remaining(state),
         "return_fuel_min":return_fuel_lower_bound(state),"turn":state["turn"],"limit":TURN_LIMIT,
         "status":state["status"],"failure":state["failure"],"events_seen":state["events_seen"].duplicate()}
@@ -286,7 +290,7 @@ static func _valid(state: Dictionary,allow_loss: bool) -> bool:
     if not state.get("events_seen") is Array or not state.get("field") is Dictionary:
         return false
     var field: Dictionary = state["field"]
-    if field.size() != 3 or field.get("faction") != 0 or field.get("terrain") != terrain() or not field.get("units") is Array or field["units"].size() != ROSTER.size():
+    if field.size() != 3 or field.get("faction") != 0 or field.get("terrain") != Maps.expected(CHAPTER,state,terrain()) or not field.get("units") is Array or field["units"].size() != ROSTER.size():
         return false
     var seen := {}
     for unit in field["units"]:
@@ -315,14 +319,14 @@ static func _valid(state: Dictionary,allow_loss: bool) -> bool:
             if not unit.has("supply_ammo") or unit["fuel"] > START_FUEL:
                 return false
         elif id in RECIPIENTS:
-            if unit["pos"] != SITES[id]:
+            if unit["pos"] != Maps.at(state,SITES)[id]:
                 return false
             var need: Dictionary = NEEDS[id]
             if unit["ammo"] != Logistics.ammo_capacity("apc")-(0 if id in state["delivered"] else need["ammo"]):
                 return false
             if unit["fuel"] != Logistics.fuel_capacity("apc")-(0 if id in state["delivered"] else need["fuel"]):
                 return false
-        elif id == HOSTILE and (unit["pos"] != HOSTILE_POS or unit.get("moved",false)):
+        elif id == HOSTILE and (unit["pos"] != Maps.at(state,HOSTILE_POS) or unit.get("moved",false)):
             return false
     if _field_wire(field).is_empty():
         return false
@@ -347,7 +351,7 @@ static func _valid(state: Dictionary,allow_loss: bool) -> bool:
     if ordered != events:
         return false
     var reason: String = _failure(state)
-    var arrived: bool = state["delivered"].size() == 2 and truck["pos"] == BASE
+    var arrived: bool = state["delivered"].size() == 2 and truck["pos"] == Maps.at(state,BASE)
     match state["status"]:
         "active":
             return not arrived and state["failure"].is_empty() and (reason.is_empty() or allow_loss)

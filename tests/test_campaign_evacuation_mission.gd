@@ -1,5 +1,9 @@
 extends SceneTree
 
+# Written for the first map of the chapters, which old saves keep; the maps of
+# today are in test_campaign_new_maps.
+const StoryMaps = preload("res://scripts/core/CampaignMaps.gd")
+
 const M = preload("res://scripts/core/CampaignEvacuationMission.gd")
 const Civil = preload("res://scripts/core/CampaignCivilianEscort.gd")
 
@@ -101,6 +105,7 @@ func _forest(fallback: bool) -> Dictionary:
     return s
 
 func _initialize() -> void:
+    StoryMaps.edition = StoryMaps.FIRST
     var road: Dictionary = _road()
     var forest: Dictionary = _forest(false)
     var fallback: Dictionary = _forest(true)

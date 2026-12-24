@@ -1,5 +1,9 @@
 extends SceneTree
 
+# Written for the first map of the chapters, which old saves keep; the maps of
+# today are in test_campaign_new_maps.
+const StoryMaps = preload("res://scripts/core/CampaignMaps.gd")
+
 const Harbor = preload("res://scripts/core/CampaignHarborMission.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
 
@@ -81,6 +85,7 @@ func _fire_route() -> void:
     assert(not Harbor.narrative_flags(state).has("c07_intercepcion_sin_fuego"))
 
 func _initialize() -> void:
+    StoryMaps.edition = StoryMaps.FIRST
     var escort: Dictionary = _intercept(true)
     var rigorous: Dictionary = _intercept(false)
     assert(escort["turn"] < rigorous["turn"])

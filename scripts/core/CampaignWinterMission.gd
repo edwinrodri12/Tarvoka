@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
 const Field = preload("res://scripts/core/CampaignGroundField.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Move = preload("res://scripts/core/MoveActions.gd")
@@ -39,7 +40,10 @@ static func terrain() -> Array:
         ["mountain","plain","plain","plain","plain","plain","plain","plain","forest","forest"]
     ]
 
-static func start() -> Dictionary:
+static func start(edition: int = Maps.edition) -> Dictionary:
+    return Maps.expand(CHAPTER,_opening(),edition)
+
+static func _opening() -> Dictionary:
     var units: Array = Logistics.equip_army([
         Roles.make_unit("G",0,Vector2i(7,3),"line"),
         Roles.make_unit("R",0,Vector2i(8,4),"scout"),
@@ -60,7 +64,7 @@ static func choice_pending(state: Dictionary) -> bool:
 static func _routing(state: Dictionary) -> Array:
     var map: Array = state["field"]["terrain"].duplicate(true)
     if not state["convoy"].get("arrived",false):
-        var cell: Vector2i = state["convoy"].get("pos",CARGO_POS)
+        var cell: Vector2i = state["convoy"].get("pos",Maps.at(state,CARGO_POS))
         map[cell.y][cell.x] = "water"
     return map
 
@@ -76,16 +80,16 @@ static func escort_order(id: String, cell: Vector2i) -> String:
 static func markers(state: Dictionary) -> Dictionary:
     if state["convoy"].get("arrived",false):
         return {}
-    var marker: Vector2i = state["convoy"].get("pos",CARGO_POS)
+    var marker: Vector2i = state["convoy"].get("pos",Maps.at(state,CARGO_POS))
     var result := {marker:"CARGA"}
     if not choice_pending(state):
-        var route: Array = ROUTES[state["route"]]
+        var route: Array = Maps.at(state,ROUTES)[state["route"]]
         result[route.back()] = "SALIDA"
         result[route[state["step"]+1]] = "TRAMO"
     return result
 
 static func _escort(state: Dictionary, id: String, cell: Vector2i) -> bool:
-    var route: Array = ROUTES[state["route"]]
+    var route: Array = Maps.at(state,ROUTES)[state["route"]]
     var index: int = state["step"]+1
     if cell != route[index]:
         return false
@@ -148,7 +152,7 @@ static func act(state: Dictionary, command: String) -> Dictionary:
         if not ROUTES.has(command):
             return denied
         next["route"] = command
-        next["convoy"] = Escort.start("provisions",CARGO_POS,ROUTES[command].back(),next["field"]["terrain"])
+        next["convoy"] = Escort.start("provisions",Maps.at(state,CARGO_POS),Maps.at(state,ROUTES)[command].back(),next["field"]["terrain"])
         next["events_seen"].append(command)
     elif command == "end":
         _round(next)
@@ -174,7 +178,7 @@ static func act(state: Dictionary, command: String) -> Dictionary:
     return {"valid":true,"state":next}
 
 static func progress_text(state: Dictionary) -> String:
-    var length: int = 0 if choice_pending(state) else ROUTES[state["route"]].size()-1
+    var length: int = 0 if choice_pending(state) else Maps.at(state,ROUTES)[state["route"]].size()-1
     return "Ronda %d/%d · Nieve · Carga %d/%d tramos" % [state["turn"],LIMIT,state["step"],length]
 
 static func completed(state: Dictionary) -> bool:

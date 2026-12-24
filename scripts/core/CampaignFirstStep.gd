@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
+
 static func definition() -> Dictionary:
     return {
         "title":"Nadie da el primer paso","faction":2,"counterpart":"ALTO EL FUEGO · ZONA DE SEPARACIÓN",
@@ -44,5 +46,5 @@ static func east(_op: Object, state: Dictionary) -> bool:
     return "east" in state["done"] or (state["context"] == "public" and state["turn"] == 2)
 
 static func check_line(op: Object, state: Dictionary) -> void:
-    if op.unit(state,"X")["pos"].x >= 4 or op.unit(state,"Y")["pos"].x <= 5:
+    if op.unit(state,"X")["pos"].x >= 4+Maps.origin(state).x or op.unit(state,"Y")["pos"].x <= 5+Maps.origin(state).x:
         op.lose(state,"clash")

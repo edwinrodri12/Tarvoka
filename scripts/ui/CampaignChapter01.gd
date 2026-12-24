@@ -13,13 +13,14 @@ const MinimapScript = preload("res://scripts/ui/BattleMinimap.gd")
 const NativeBoard = preload("res://scripts/ui/CampaignNativeBoard3D.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Navigation = preload("res://scripts/ui/CampaignNavigation.gd")
+const Shell = preload("res://scripts/ui/CampaignBattleShell.gd")
 var native_board: Control
-var use_native_3d := OS.has_feature("mobile")
+var use_native_3d := Shell.ViewMode.always_3d()
 
 var checkpoint_path: String = Store.DEFAULT_PATH
 var mission: Dictionary = {}
 var board: Control
-var grid: GridContainer
+var shell: Shell
 var board_holder: MarginContainer
 var objective_label: Label
 var progress_label: Label
@@ -45,16 +46,8 @@ func _ready() -> void:
     background.mouse_filter = Control.MOUSE_FILTER_IGNORE
     add_child(background)
 
-    grid = GridContainer.new()
-    grid.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-    grid.add_theme_constant_override("h_separation",6)
-    grid.add_theme_constant_override("v_separation",6)
-    add_child(grid)
     board_holder = MarginContainer.new()
-    board_holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    board_holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
-    board_holder.custom_minimum_size = Vector2(260,250)
-    grid.add_child(board_holder)
+    add_child(board_holder)
 
     board = BoardScript.new()
     board.autosave_enabled = false # Never overwrite skirmish autosave.
@@ -80,28 +73,18 @@ func _ready() -> void:
     board_holder.add_child(start_placeholder)
 
     var sidebar := PanelContainer.new()
-    sidebar.custom_minimum_size.x = 305
-    sidebar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    sidebar.size_flags_vertical = Control.SIZE_EXPAND_FILL
-    var dark := StyleBoxFlat.new()
-    dark.bg_color = Color("#172733")
-    dark.content_margin_left = 12
-    dark.content_margin_right = 12
-    dark.content_margin_top = 9
-    dark.content_margin_bottom = 9
-    sidebar.add_theme_stylebox_override("panel", dark)
-    grid.add_child(sidebar)
+    var column := VBoxContainer.new()
+    column.add_theme_constant_override("separation",6)
+    sidebar.add_child(column)
     var scrolling := ScrollContainer.new()
     scrolling.follow_focus = true
-    scrolling.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     scrolling.size_flags_vertical = Control.SIZE_EXPAND_FILL
     scrolling.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-    sidebar.add_child(scrolling)
+    column.add_child(scrolling)
     var panel := VBoxContainer.new()
     panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     panel.add_theme_constant_override("separation",8)
     scrolling.add_child(panel)
-
     var title := Label.new()
     title.text = "TARVOKA · MODO HISTORIA"
     title.add_theme_color_override("font_color",Color("#FFD875"))
@@ -139,37 +122,24 @@ func _ready() -> void:
     battlefield_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     panel.add_child(battlefield_label)
 
-    var commands := HBoxContainer.new()
-    panel.add_child(commands)
-    confirm_button = _button(commands,"Confirmar",_confirm_order)
-    cancel_button = _button(commands,"Cancelar",_cancel_order)
-    end_button = _button(panel,"Terminar turno",_finish_turn)
-    var zoom_row := HBoxContainer.new()
-    panel.add_child(zoom_row)
-    _button(zoom_row,"Zoom −",func(): _zoom_campaign(-1))
-    _button(zoom_row,"Zoom +",func(): _zoom_campaign(1))
-    _button(zoom_row,"Centrar",func():
-        board.frame_player_force()
-        if native_board.visible:
-            native_board.frame_map())
-    _button(panel,"3D / 2D",func():
-        use_native_3d = not use_native_3d
-        _sync_native())
-    var lower := HBoxContainer.new()
-    panel.add_child(lower)
-    _button(lower,"Guardar",_save_checkpoint)
-    restart_button = _button(lower,"Reiniciar",_ask_restart)
-    _button(panel,"Volver a capítulos",_back_to_main)
     notice_label = Label.new()
     notice_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     notice_label.add_theme_color_override("font_color",Color("#FFD27A"))
-    panel.add_child(notice_label)
-    # The transcript is below the controls: expanding it never pushes the
-    # tactical buttons farther down this chapter's original scroll.
+    column.add_child(notice_label)
+    var commands := HBoxContainer.new()
+    column.add_child(commands)
+    confirm_button = _button(commands,"Confirmar",_confirm_order)
+    cancel_button = _button(commands,"Cancelar",_cancel_order)
+    end_button = _button(column,"Terminar turno",_finish_turn)
     radio_history = RadioLog.new()
     radio_history.name = "HistorialRadio"
     panel.add_child(radio_history)
     radio_history.configure("Ejercicio conjunto. Munición de simulación; sin bajas reales.",Mission.EVENTS)
+    var lower := HBoxContainer.new()
+    panel.add_child(lower)
+    _button(lower,"Guardar",_save_checkpoint)
+    restart_button = _button(lower,"Reiniciar",_ask_restart)
+    var return_button := _button(self,"VOLVER",_back_to_main)
     restart_dialog = ConfirmationDialog.new()
     restart_dialog.title = "Reiniciar capítulo 01"
     Chrome.style_confirmation(restart_dialog,"Reiniciar capítulo","Cancelar","danger")
@@ -178,8 +148,12 @@ func _ready() -> void:
     restart_dialog.canceled.connect(_cancel_restart)
     add_child(restart_dialog)
     add_child(Navigation.new(_back_to_main, _cancel_for_system_back, [restart_dialog]))
-    get_viewport().size_changed.connect(_layout)
-    _layout()
+    shell = Shell.new({"title":"01 · ESCUDO COMPARTIDO","faction":0,"board":board_holder,"native":native_board,
+        "side":sidebar,"briefing":scrolling,"back":return_button,
+        "resync":_refresh,"status":_shell_status,
+        "radio":func() -> String: return dialogue_label.text,
+        "waiting":func() -> bool: return mission.is_empty() or str(mission["status"]) in ["completed","failed"]})
+    add_child(shell)
     _entry_report = _entry_checkpoint_report()
     if _entry_report["state"].is_empty():
         if _entry_report["exists"]:
@@ -199,14 +173,10 @@ func _button(parent: Node, title: String, handler: Callable) -> Button:
     parent.add_child(button)
     return button
 
-func _layout() -> void:
-    if grid == null:
-        return
-    var bounds: Vector2 = get_viewport_rect().size
-    var tall: bool = bounds.y > bounds.x
-    grid.columns = 1 if tall else 2
-    board_holder.custom_minimum_size = Vector2(260,maxf(260.0,bounds.y*0.50)) if tall else Vector2(260,250)
-
+func _shell_status() -> String:
+    if mission.is_empty() or str(mission["status"]) in ["completed","failed"]:
+        return progress_label.text
+    return progress_label.text+"\n"+battlefield_label.text
 func _entry_checkpoint_report() -> Dictionary:
     var report: Dictionary = CheckpointReview.read_report(checkpoint_path, Store.load_report)
     report["exists"] = FileAccess.file_exists(checkpoint_path) or FileAccess.file_exists(checkpoint_path+".bak")
@@ -227,6 +197,8 @@ func _show_start_blocked(message: String) -> void:
     cancel_button.disabled = true
     restart_button.text = "REANUDAR" if not _entry_report.get("state",{}).is_empty() else "INICIAR DE NUEVO"
     notice_label.text = message
+    notice_label.show()
+    shell.sync()
 
 func _review_entry_checkpoint() -> bool:
     var current: Dictionary = _entry_checkpoint_report()
@@ -259,6 +231,9 @@ func _start_fresh() -> void:
     _set_board(mission)
     _show_dialogue("C01_START")
     notice_label.text = "Ejercicio iniciado. Las balizas 1 y 2 están marcadas en amarillo."
+    _refresh()
+    # The first look at the map comes with its orders beside it.
+    shell.open_briefing()
 
 func _apply_loaded(restored: Dictionary, recovered: bool) -> void:
     mission = restored.duplicate(true)
@@ -279,8 +254,7 @@ func _set_board(data: Dictionary) -> void:
     board.ai_enabled = true
     board.autosave_enabled = false
     board.campaign_locked = str(data["status"]) in ["completed","failed"]
-    var markers: Array[Vector2i] = [Vector2i(4,2),Vector2i(5,5)]
-    board.campaign_markers = markers
+    board.campaign_markers = Mission.beacon_cells(board.state)
     board.selected_id = ""
     board.inspected_enemy_id = ""
     board.pending_order.clear()
@@ -416,12 +390,6 @@ func _process(_delta: float) -> void:
         if minimap != null:
             minimap.queue_redraw()
 
-func _zoom_campaign(direction: int) -> void:
-    if native_board.visible:
-        native_board.set_zoom_factor(native_board.zoom_factor*pow(1.25,direction))
-    else:
-        board.change_view_zoom(direction)
-
 func _sync_native() -> void:
     if native_board == null:
         return
@@ -434,6 +402,7 @@ func _sync_native() -> void:
     var hints: Dictionary = board.legal_action_hints() if not board.selected_id.is_empty() else {}
     var target: Vector2i = board.pending_order.get("cell",Vector2i(-1,-1))
     var active: bool = not board.campaign_locked and not bool(board.get("_ai_running")) and int(board.state.get("winner",-1)) == -1 and int(board.state.get("faction",0)) == 0
+    native_board.scenery = Shell.Maps.scenery("C01",board.state)
     native_board.sync_board(board.state,board.selected_id,target,hints.get("moves",{}),
         hints.get("attacks",{}),labels,active,0)
 
@@ -442,8 +411,7 @@ func _refresh() -> void:
         return
     radio_history.sync_state(mission)
     var held: int = 0
-    for coords in Mission.BEACONS:
-        var cell := Vector2i(int(coords[0]),int(coords[1]))
+    for cell in Mission.beacon_cells(board.state):
         for u in board.state.get("units",[]):
             if u is Dictionary and int(u.get("hp",0)) > 0 and int(u.get("faction",-1)) == 0 and u.get("pos") == cell and str(u.get("role","")) in Mission.INFANTRY_ROLES:
                 held += 1
@@ -459,9 +427,15 @@ func _refresh() -> void:
     end_button.disabled = locked or not board.pending_order.is_empty()
     confirm_button.disabled = locked or board.pending_order.is_empty()
     cancel_button.disabled = board.pending_order.is_empty() and board.selected_id.is_empty()
+    confirm_button.get_parent().visible = not (confirm_button.disabled and cancel_button.disabled)
+    end_button.visible = stage in ["active","holding"]
+    notice_label.visible = not notice_label.text.is_empty()
     _sync_native()
+    shell.sync()
 
 func _cancel_for_system_back() -> bool:
+    if shell.go_back():
+        return true
     if board.pending_order.is_empty():
         return false
     _cancel_order()

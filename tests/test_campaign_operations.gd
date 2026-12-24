@@ -1,5 +1,9 @@
 extends SceneTree
 
+# Written for the first map of the chapters, which old saves keep; the maps of
+# today are in test_campaign_new_maps.
+const StoryMaps = preload("res://scripts/core/CampaignMaps.gd")
+
 const Journey = preload("res://tests/campaign_journey.gd")
 const Catalog = preload("res://scripts/core/CampaignScenarioCatalog.gd")
 const Routes = preload("res://tests/campaign_operation_routes.gd")
@@ -32,6 +36,7 @@ func _required_openings() -> void:
     print("PASS C25/C29/C30/C41/C49/C50 opening recovery and C31 empty history")
 
 func _initialize() -> void:
+    StoryMaps.edition = StoryMaps.FIRST
     _required_openings()
     assert(Journey.First.available_unlocks(Journey.exercise()) == ["G01"])
     var records := {}

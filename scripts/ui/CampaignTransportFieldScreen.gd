@@ -42,8 +42,8 @@ func _clear() -> void:
     special_mode = false
     super._clear()
 
-func _refresh() -> void:
-    super._refresh()
+func _refresh_mission() -> void:
+    super._refresh_mission()
     if special_button == null:
         return
     var active: bool = mission.get("status") == "active"

@@ -25,6 +25,8 @@ var _camera: Camera3D
 var _units: Array = []
 var _captures: Array = []
 var show_enemy_health := true
+# Story missions name their units in the briefing ("G1", "E"): unit id -> name.
+var names: Dictionary = {}
 # BattleHitFeedback3D: when each hit lands and what it took.
 var feedback: Node3D
 # These draw their own damage (their models have damage stages in battle).
@@ -162,6 +164,8 @@ func _draw() -> void:
 		if feedback != null:
 			shown = feedback.health(entry["id"], entry["hp"])
 		_draw_health(at, shown[0], shown[1], int(entry["max"]), bool(entry["friendly"]), unit_scale, font, entry["nation"])
+		if names.has(entry["id"]):
+			_draw_name(at, names[entry["id"]], unit_scale, font)
 	for entry in _captures:
 		var anchor: Node3D = entry["model"]
 		if not is_instance_valid(anchor):
@@ -174,6 +178,13 @@ func _draw() -> void:
 			var at: Vector2 = _to_screen(number["world"])
 			if at.is_finite() and area.has_point(at):
 				_draw_number(at, number, unit_scale, font)
+
+func _draw_name(at: Vector2, text: String, k: float, font: Font) -> void:
+	var size: int = int(round(14.0 * k))
+	var width: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	var place := Vector2(at.x - width * 0.5, at.y - 11.0 * k)
+	draw_string_outline(font, place, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, int(round(6.0 * k)), Color(0.02, 0.05, 0.08, 0.95))
+	draw_string(font, place, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color.WHITE)
 
 # Pops up over the unit when the shot lands, holds, rises and fades.
 func _draw_number(at: Vector2, number: Dictionary, k: float, font: Font) -> void:

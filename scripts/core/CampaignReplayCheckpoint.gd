@@ -1,12 +1,14 @@
 extends RefCounted
 
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
+
 # Compact checkpoint for deterministic missions. The saved commands must
 # reproduce the full state through the same rules used in play.
 static func encode(chapter: String, state: Dictionary, build: Callable, execute: Callable,
         requires_opening: bool = false) -> String:
     if not state.get("history") is Array:
         return ""
-    var wire := JSON.stringify({"chapter":chapter,"version":1,"orders":state["history"]})
+    var wire := JSON.stringify({"chapter":chapter,"version":Maps.edition_of(state),"orders":state["history"]})
     return wire if decode(chapter, wire, build, execute, requires_opening) == state else ""
 
 static func decode(chapter: String, wire: String, build: Callable, execute: Callable,
@@ -15,7 +17,11 @@ static func decode(chapter: String, wire: String, build: Callable, execute: Call
     if parser.parse(wire) != OK or not parser.data is Dictionary:
         return {}
     var record: Dictionary = parser.data
-    if record.size() != 3 or record.get("chapter") != chapter or record.get("version") != 1:
+    if record.size() != 3 or record.get("chapter") != chapter:
+        return {}
+    # JSON numbers are floats: compare by value, "in" would compare the type.
+    var version: Variant = record.get("version")
+    if not (version is float or version is int) or (version != Maps.FIRST and version != Maps.LATEST):
         return {}
     var orders = record.get("orders")
     if not orders is Array or orders.size() > 128:
@@ -24,7 +30,10 @@ static func decode(chapter: String, wire: String, build: Callable, execute: Call
     # Their setup state cannot accept player orders, so never resume it.
     if requires_opening and orders.is_empty():
         return {}
-    var state: Dictionary = build.call()
+    # The orders name places: they only make sense on the map they were given on.
+    var state: Dictionary = build.call(int(version))
+    if Maps.edition_of(state) != int(version):
+        return {}
     for order in orders:
         if not order is String or order.length() > 32:
             return {}

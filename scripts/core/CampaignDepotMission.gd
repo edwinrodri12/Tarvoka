@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
 const Field = preload("res://scripts/core/CampaignGroundField.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
@@ -36,7 +37,10 @@ static func terrain() -> Array:
         ["plain","forest","plain","mountain","plain","water","forest","plain","plain","mountain"]
     ]
 
-static func start() -> Dictionary:
+static func start(edition: int = Maps.edition) -> Dictionary:
+    return Maps.expand(CHAPTER,_opening(),edition)
+
+static func _opening() -> Dictionary:
     var units: Array = Logistics.equip_army([
         Roles.make_unit("G",0,Vector2i(3,3),"line"),
         Roles.make_unit("R",0,Vector2i(3,2),"scout"),
@@ -57,7 +61,7 @@ static func reachable(state: Dictionary, id: String) -> Dictionary:
     if state["status"] != "active":
         return {}
     var cells: Dictionary = Field.reachable(state["field"],id,0,state["field"]["terrain"])
-    cells.erase(CONVOY)
+    cells.erase(Maps.at(state,CONVOY))
     return cells
 
 static func move_order(id: String, cell: Vector2i) -> String:
@@ -65,7 +69,7 @@ static func move_order(id: String, cell: Vector2i) -> String:
 
 static func _move(state: Dictionary, order: String, parts: PackedStringArray) -> bool:
     var destination := Vector2i(parts[2].to_int(),parts[3].to_int())
-    if order != move_order(parts[1],destination) or destination == CONVOY:
+    if order != move_order(parts[1],destination) or destination == Maps.at(state,CONVOY):
         return false
     var field: Dictionary = state["field"]
     var result: Dictionary = Move.move(field["units"],parts[1],destination,0,field["terrain"])
@@ -75,7 +79,7 @@ static func _move(state: Dictionary, order: String, parts: PackedStringArray) ->
     return true
 
 static func _route_open(field: Dictionary, launcher: Dictionary) -> bool:
-    if launcher["pos"] == EXIT:
+    if launcher["pos"] == Maps.at(field,EXIT):
         return true
     var blocked: Array[Vector2i] = []
     var friendly: Array[Vector2i] = []
@@ -86,28 +90,28 @@ static func _route_open(field: Dictionary, launcher: Dictionary) -> bool:
             friendly.append(item["pos"])
         else:
             blocked.append(item["pos"])
-    return Rules.reachable(launcher["pos"],Rules.WIDTH*Rules.HEIGHT,field["terrain"],blocked,"ground",false,friendly).has(EXIT)
+    return Rules.reachable(launcher["pos"],field["terrain"].size()*field["terrain"][0].size(),field["terrain"],blocked,"ground",false,friendly).has(Maps.at(field,EXIT))
 
 static func _end_round(state: Dictionary) -> void:
     var field: Dictionary = state["field"]
     Field.occupy(field,state["ownership"],0)
     field["units"] = Turns.begin_turn(field["units"],1)
     for id in ENEMIES:
-        Field.approach(field,id,1,ENEMIES[id])
+        Field.approach(field,id,1,Maps.at(state,ENEMIES)[id])
         for target in PLAYERS:
             if Field.fire(field,id,target,1,not state["order"].is_empty()):
                 break
     Field.occupy(field,state["ownership"],1)
     field["units"] = Turns.begin_turn(field["units"],0)
     var launcher: Dictionary = Field.unit(field,LAUNCHER)
-    if state["ownership"][DEPOT] == 1:
+    if state["ownership"][Maps.at(state,DEPOT)] == 1:
         state["status"] = "lost"
         state["failure"] = "depot"
     elif launcher["hp"] <= 0:
         state["status"] = "lost"
         state["failure"] = "launcher"
     elif state["turn"] == LIMIT:
-        if not _route_open(field,launcher) or (state["order"] == "withdraw" and launcher["pos"] != EXIT):
+        if not _route_open(field,launcher) or (state["order"] == "withdraw" and launcher["pos"] != Maps.at(state,EXIT)):
             state["status"] = "lost"
             state["failure"] = "retreat"
         else:
@@ -151,8 +155,9 @@ static func range_overlay(state: Dictionary, id: String, pending: Vector2i) -> D
     if reachable(state,id).has(pending):
         origin = pending
     var cells := {}
-    for y in range(Rules.HEIGHT):
-        for x in range(Rules.WIDTH):
+    var dims: Vector2i = Rules.map_size(state["field"]["terrain"])
+    for y in range(dims.y):
+        for x in range(dims.x):
             var cell := Vector2i(x,y)
             var distance: int = Field.distance(origin,cell)
             if distance >= launcher["attack_min_range"] and distance <= launcher["attack_range"]:

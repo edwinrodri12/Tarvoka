@@ -43,7 +43,8 @@ static func terrain() -> Array:
         map.append(row)
     return map
 
-static func start() -> Dictionary:
+# This map was already large: it has a single edition.
+static func start(_edition: int = 1) -> Dictionary:
     var units: Array = Logistics.equip_army([
         Roles.make_unit(SHIP,0,Vector2i(5,12),"landing_ship"),
         Roles.make_unit(CORVETTE,0,Vector2i(6,11),"corvette"),

@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
 const Field = preload("res://scripts/core/CampaignGroundField.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Move = preload("res://scripts/core/MoveActions.gd")
@@ -40,7 +41,10 @@ static func terrain() -> Array:
         ["forest","plain","forest","mountain","water","plain","forest","plain","forest","plain"]
     ]
 
-static func start() -> Dictionary:
+static func start(edition: int = Maps.edition) -> Dictionary:
+    return Maps.expand(CHAPTER,_opening(),edition)
+
+static func _opening() -> Dictionary:
     var units: Array = Logistics.equip_army([
         Roles.make_unit(APC,0,Vector2i(1,3),"apc"),
         Roles.make_unit(GUARD,0,Vector2i(1,2),"line"),
@@ -91,7 +95,7 @@ static func _unload(state: Dictionary, destination: Vector2i) -> bool:
     if not Transport.unload(state["field"],state["cargo"],APC,destination):
         return false
     _event(state,"unload")
-    if destination.x > BRIDGE.x and not state["delivered"]:
+    if destination.x > Maps.at(state,BRIDGE).x and not state["delivered"]:
         state["delivered"] = true
         _event(state,"choose")
     return true
@@ -101,13 +105,13 @@ static func _cut_bridge(state: Dictionary, id: String) -> bool:
         return false
     var field: Dictionary = state["field"]
     var actor: Dictionary = Field.unit(field,id)
-    if not Turns.can_act(actor,0) or actor["pos"] != WEST:
+    if not Turns.can_act(actor,0) or actor["pos"] != Maps.at(state,WEST):
         return false
     for item in field["units"]:
-        if item["hp"] > 0 and (item["pos"] == BRIDGE or (item["faction"] == 0 and item["pos"].x > BRIDGE.x)):
+        if item["hp"] > 0 and (item["pos"] == Maps.at(state,BRIDGE) or (item["faction"] == 0 and item["pos"].x > Maps.at(state,BRIDGE).x)):
             return false
     state["bridge_intact"] = false
-    field["terrain"][BRIDGE.y][BRIDGE.x] = "water"
+    field["terrain"][Maps.at(state,BRIDGE).y][Maps.at(state,BRIDGE).x] = "water"
     field["units"] = Turns.mark_acted(field["units"],id,0)["units"]
     _event(state,"cut_done")
     return true
@@ -120,7 +124,7 @@ static func _resolve(state: Dictionary, ended: bool) -> void:
     elif state["cargo"].is_empty() and not [GUARD,SCOUT].any(func(id): return Field.unit(field,id).get("hp",0) > 0):
         state["status"] = "lost"
         state["failure"] = "infantry"
-    elif ended and ((state["decision"] == "hold" and state["ownership"][CONTROL] == 0) or not state["bridge_intact"]):
+    elif ended and ((state["decision"] == "hold" and state["ownership"][Maps.at(state,CONTROL)] == 0) or not state["bridge_intact"]):
         state["status"] = "won"
         _event(state,"win_hold" if state["bridge_intact"] else "win_cut")
     elif ended and state["turn"] == LIMIT:
@@ -134,7 +138,7 @@ static func _end_round(state: Dictionary) -> void:
     Field.occupy(field,state["ownership"],0)
     field["units"] = Turns.begin_turn(field["units"],1)
     for id in RIVALS:
-        Field.approach(field,id,1,RIVALS[id])
+        Field.approach(field,id,1,Maps.at(state,RIVALS)[id])
         for target in [APC,GUARD,SCOUT]:
             if Field.fire(field,id,target,1):
                 break

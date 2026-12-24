@@ -1,5 +1,9 @@
 extends SceneTree
 
+# Written for the first map of the chapters, which old saves keep; the maps of
+# today are in test_campaign_new_maps.
+const StoryMaps = preload("res://scripts/core/CampaignMaps.gd")
+
 const M = preload("res://scripts/core/CampaignRescueMission.gd")
 
 func _apply(before: Dictionary, result: Dictionary) -> Dictionary:
@@ -82,6 +86,7 @@ func _route(with_archive: bool) -> Dictionary:
     return state
 
 func _initialize() -> void:
+    StoryMaps.edition = StoryMaps.FIRST
     var basic: Dictionary = _route(false)
     var optional: Dictionary = _route(true)
     assert(basic["turn"] == 3 and optional["turn"] == 3 and not basic["archive_recovered"] and optional["archive_recovered"])

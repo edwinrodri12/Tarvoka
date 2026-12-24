@@ -40,6 +40,8 @@ var category_buttons: Array[Button] = []
 var setting_buttons: Dictionary = {}
 var category_index := 0
 var compact_landscape := false
+# Opened from a story mission: its own view option, and no skirmish-only rows.
+var story := false
 var content_rail: BoxContainer
 var primary_panel: PanelContainer
 var info_panel: PanelContainer
@@ -57,7 +59,7 @@ var _display_saved := true
 var heading_title: Label
 var back_button: Button
 var _current: Dictionary = {
-    "isometric": false, "minimap_enabled": true, "battery_saver": false, "ai_detailed": false
+    "minimap_enabled": true, "battery_saver": false, "ai_detailed": false
 }
 
 func _ready() -> void:
@@ -138,7 +140,7 @@ func _ready() -> void:
 
     section_heading = _label(primary,"PANTALLA",20,Chrome.GOLD)
     section_caption = _label(primary,"Elige cómo visualizar la batalla.",13,Chrome.MUTED)
-    var keys: Array[String] = ["isometric","full_screen","minimap_enabled","battery_saver","ai_detailed"]
+    var keys: Array[String] = ["full_screen","minimap_enabled","ranges","battery_saver","fps","ai_detailed"]
     for key in keys:
         var button := Button.new()
         button.name = "Ajuste_%s" % key
@@ -161,7 +163,8 @@ func _ready() -> void:
         Chrome.emphasize(option,"secondary")
         primary.add_child(option)
         graphics_buttons[key] = option
-    primary.move_child(setting_buttons["ai_detailed"],primary.get_child_count()-1)
+    for key in ["fps","ai_detailed"]:
+        primary.move_child(setting_buttons[key],primary.get_child_count()-1)
 
     display_save_notice = _label(primary,"No se pudieron guardar los ajustes. Solo se aplicarán durante esta sesión.",15,Chrome.GOLD)
     display_save_notice.hide()
@@ -245,7 +248,6 @@ func open_for(board: Control, minimap_preference: bool, initial_category: int = 
 func sync_from(board: Control, minimap_preference: bool) -> void:
     if board == null:
         return
-    _current["isometric"] = bool(board.iso_enabled)
     _current["battery_saver"] = bool(board.battery_saver)
     _current["ai_detailed"] = bool(board.ai_detailed)
     _current["minimap_enabled"] = minimap_preference
@@ -277,7 +279,7 @@ func show_display_save_result(saved: bool) -> void:
     _refresh()
 
 func _press_setting(key: String) -> void:
-    if key not in ["isometric","full_screen","battery_saver","minimap_enabled","ai_detailed"]:
+    if not setting_buttons.has(key):
         return
     setting_requested.emit(key)
     # Host Main.gd applies the real persisted preference and calls sync_from.
@@ -337,7 +339,7 @@ func _refresh() -> void:
         return
     var titles := ["VISUALIZACIÓN TÁCTICA","RENDIMIENTO","CONTROLES","ACERCA DEL JUEGO","EFECTOS DE SONIDO"]
     var subtitles := [
-        "Elige la perspectiva del tablero y la visibilidad del minimapa.",
+        "Elige cómo se muestra el mapa y qué se dibuja sobre él.",
         "Reduce el consumo sin modificar turnos ni reglas.",
         "Academia táctica · Ocho lecciones prácticas sin alterar tus partidas.",
         "La Red de Meridian · 50 capítulos en cinco actos.",
@@ -347,11 +349,12 @@ func _refresh() -> void:
     section_caption.text = subtitles[category_index]
     var display: bool = category_index == 0
     var power: bool = category_index == 1
-    setting_buttons["isometric"].visible = display
     setting_buttons["full_screen"].visible = display
-    setting_buttons["minimap_enabled"].visible = display
+    setting_buttons["minimap_enabled"].visible = display and not story
+    setting_buttons["ranges"].visible = display and not story
     setting_buttons["battery_saver"].visible = power
-    setting_buttons["ai_detailed"].visible = power
+    setting_buttons["fps"].visible = power and not story
+    setting_buttons["ai_detailed"].visible = power and not story
     for key in graphics_buttons:
         graphics_buttons[key].visible = power
         var names: Array = GRAPHICS_LABELS[key]
@@ -380,10 +383,15 @@ func _refresh() -> void:
         sound_levels[key].set_value_no_signal(SfxMixer.level(key))
         sound_labels[key].text=("%s · %d%%" % ["EFECTOS" if key=="effects" else "AMBIENTE",SfxMixer.level(key)])
     setting_buttons["ai_detailed"].text = "TURNO ENEMIGO   ·   %s" % ("DETALLADO" if bool(_current["ai_detailed"]) else "RÁPIDO")
-    setting_buttons["isometric"].text = "VISTA DE BATALLA   ·   %s" % (
-        "ISOMÉTRICA" if bool(_current["isometric"]) else "CLÁSICA")
-    setting_buttons["full_screen"].text = "BATALLA 3D   ·   %s" % (
+    setting_buttons["ranges"].text = "ALCANCES EN EL MAPA   ·   %s" % (
+        "VISIBLES" if BattleViewMode.ranges() else "OCULTOS")
+    setting_buttons["fps"].text = "MEDIDOR DE FPS   ·   %s" % (
+        "ACTIVADO" if BattleViewMode.fps() else "DESACTIVADO")
+    setting_buttons["full_screen"].text = "BATALLA   ·   %s" % (
         "PANTALLA COMPLETA" if BattleViewMode.full_screen() else "CON PANELES")
+    if story:
+        setting_buttons["full_screen"].text = "MISIÓN   ·   %s" % (
+            "PANTALLA COMPLETA" if BattleViewMode.story_full_screen() else "VISTA INCLINADA")
     setting_buttons["minimap_enabled"].text = "MINIMAPA   ·   %s" % (
         "ACTIVADO" if bool(_current["minimap_enabled"]) else "DESACTIVADO")
     setting_buttons["battery_saver"].text = "GRÁFICOS   ·   %s" % (
@@ -394,10 +402,14 @@ func _refresh() -> void:
     _sync_practice()
     if category_index == 0:
         detail_heading.text = "RESUMEN DE PANTALLA"
-        detail_copy.text = ("Vista %s\nMinimapa %s\n\n"
+        detail_copy.text = ("Batalla %s\nMinimapa %s\nAlcances %s\n\n"
+            + "La pantalla completa extiende el mapa de borde a borde. Los alcances marcan dónde puede moverse y atacar la unidad elegida.\n\n"
             + "Los cambios de apariencia no cambian los resultados de la batalla.") % [
-            "isométrica" if bool(_current["isometric"]) else "clásica",
-            "visible" if bool(_current["minimap_enabled"]) else "oculto"]
+            "a pantalla completa" if BattleViewMode.full_screen() else "con paneles",
+            "visible" if bool(_current["minimap_enabled"]) else "oculto",
+            "visibles" if BattleViewMode.ranges() else "ocultos"]
+        if story:
+            detail_copy.text = "La pantalla completa extiende el mapa de borde a borde. La vista inclinada lo muestra entero desde una esquina.\n\nLos cambios de apariencia no cambian los resultados de la misión."
         secondary_badges.text = "Ajustes reales · guardado independiente de las partidas"
     elif category_index == 1:
         detail_heading.text = "RENDIMIENTO ANDROID"

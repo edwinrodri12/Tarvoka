@@ -39,8 +39,8 @@ func _special_order(cell: Vector2i) -> String:
         var tank: Dictionary = Field.unit(mission["field"],mission["tank"])
         if tank["hp"] > 0 and tank["pos"] == cell:
             return "supply:"+mission["tank"]
-    if cell == Mission.WORKSHOP:
+    if cell == Maps.at(mission,Mission.WORKSHOP):
         return "fabricate"
-    if cell == Mission.CONSOLE:
+    if cell == Maps.at(mission,Mission.CONSOLE):
         return "aa:"+selected
     return ""

@@ -256,7 +256,7 @@ func _fixture() -> void:
                 Roles.make_unit("X",1,Vector2i(8,6),"line")]
             board.state = Session.start(army,terrain,0,false,false,true,true)
         ELECTRONIC:
-            electronic_state = Electronics.start()
+            electronic_state = Electronics.start(1)
             _sync_electronics_board()
     board.queue_redraw()
 

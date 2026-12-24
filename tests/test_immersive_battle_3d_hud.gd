@@ -33,7 +33,7 @@ func _run() -> void:
     main._open_battle_3d()
     var view: Control = main.battle_3d_view
     assert(not view.immersive_hud.radar_panel.visible)
-    assert(view.immersive_hud.camera_buttons.visible)
+    assert(not view.immersive_hud.camera_buttons.visible and not view.immersive_hud.map_tools_button.visible)
     main._minimap_preference = true
     main._apply_minimap_visibility()
     assert(view.immersive_hud.radar_panel.visible)

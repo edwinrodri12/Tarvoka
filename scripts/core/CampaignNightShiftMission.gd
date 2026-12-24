@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
 const Field = preload("res://scripts/core/CampaignGroundField.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Move = preload("res://scripts/core/MoveActions.gd")
@@ -36,7 +37,10 @@ static func terrain() -> Array:
         ["mountain","forest","plain","forest","plain","water","forest","plain","forest","mountain"]
     ]
 
-static func start() -> Dictionary:
+static func start(edition: int = Maps.edition) -> Dictionary:
+    return Maps.expand(CHAPTER,_opening(),edition)
+
+static func _opening() -> Dictionary:
     var map: Array = terrain()
     var units: Array = Logistics.equip_army([
         Roles.make_unit("G",0,Vector2i(4,5),"line"),
@@ -81,7 +85,7 @@ static func _event(state: Dictionary, id: String) -> void:
 static func _buy(state: Dictionary) -> bool:
     if state["produced"] < 2 or not state["artillery"].is_empty():
         return false
-    var result: Dictionary = Economy.purchase(state["field"],DEPOT,"spg")
+    var result: Dictionary = Economy.purchase(state["field"],Maps.at(state,DEPOT),"spg")
     if not result["valid"]:
         return false
     state["field"] = result["state"]
@@ -93,7 +97,7 @@ static func _escort(state: Dictionary, id: String, destination: Vector2i) -> boo
     if state["produced"] < 2:
         return false
     var field: Dictionary = state["field"]
-    var result: Dictionary = Escort.advance(state["crew"],field["units"],id,0,destination,EXIT,field["terrain"])
+    var result: Dictionary = Escort.advance(state["crew"],field["units"],id,0,destination,Maps.at(state,EXIT),field["terrain"])
     if not result["valid"]:
         return false
     state["crew"] = result["convoy"]
@@ -111,7 +115,7 @@ static func _end(state: Dictionary) -> void:
     var routing: Array = _routing(state)
     for enemy in ENEMIES:
         field["terrain"] = routing
-        Field.approach(field,enemy,1,ENEMIES[enemy])
+        Field.approach(field,enemy,1,Maps.at(state,ENEMIES)[enemy])
         field["terrain"] = real_terrain
         for target in _player_units(state):
             if Field.fire(field,enemy,target,1):
@@ -120,7 +124,7 @@ static func _end(state: Dictionary) -> void:
     field["units"] = Turns.begin_turn(field["units"],0)
     field["economy"]["turn"] += 1
     state["crew"] = Escort.begin_turn(state["crew"])
-    if state["ownership"][DEPOT] == 1:
+    if state["ownership"][Maps.at(state,DEPOT)] == 1:
         state["status"] = "lost"
         state["failure"] = "depot"
         return

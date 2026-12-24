@@ -161,9 +161,11 @@ func _run() -> void:
     main._set_compact_hud(true)
     main._process(0.0)
     assert(main.board.state.has("weather_cycle"))
-    assert(main.compact_weather.text.contains("Lluvia") and main.compact_weather.text.contains("4T"))
+    # The changes are drawn at random: the panel shows whatever was announced.
+    var announced: Dictionary = Weather.forecast(main.board.state)
+    assert(main.compact_weather.text.contains(Weather.label(announced["next"])) and main.compact_weather.text.contains("%dT" % announced["remaining"]))
     assert(main.weather_status.text.contains("Pronóstico"))
-    assert(main.weather_status.text.contains("4 turnos"))
+    assert(main.weather_status.text.contains("%d turnos" % announced["remaining"]))
     assert(main.skirmish_setup.weather_cycle_picker != null)
     main._prepare_skirmish()
     assert(main.skirmish_setup.options()["weather_cycle"] == 1)

@@ -30,14 +30,14 @@ func _archive() -> bool:
     return Access.remember_scenario(17,mission,completion_path)
 
 func _special_order(cell: Vector2i) -> String:
-    if selected == Mission.SCOUT and cell == Mission.RELAY:
+    if selected == Mission.SCOUT and cell == Maps.at(mission,Mission.RELAY):
         return "restore"
-    if selected in [Mission.SCOUT,Mission.DRONE] and cell in [Mission.EXTRACT,Mission.PAD]:
+    if selected in [Mission.SCOUT,Mission.DRONE] and cell in Maps.at(mission,[Mission.EXTRACT,Mission.PAD]):
         return "extract"
     if selected == Mission.DRONE:
         var markers: Dictionary = Mission.discovered_markers(mission)
         if markers.has(cell):
             for fragment in Mission.FRAGMENTS:
-                if Mission.FRAGMENTS[fragment] == cell:
+                if Maps.at(mission,Mission.FRAGMENTS)[fragment] == cell:
                     return "scan:"+fragment
     return ""

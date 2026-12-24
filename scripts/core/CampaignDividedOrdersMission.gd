@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
 const Field = preload("res://scripts/core/CampaignGroundField.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const Move = preload("res://scripts/core/MoveActions.gd")
@@ -37,7 +38,10 @@ static func terrain() -> Array:
         ["forest","plain","forest","mountain","forest","plain","plain","forest","plain","forest"]
     ]
 
-static func start() -> Dictionary:
+static func start(edition: int = Maps.edition) -> Dictionary:
+    return Maps.expand(CHAPTER,_opening(),edition)
+
+static func _opening() -> Dictionary:
     var units: Array = Logistics.equip_army([
         Roles.make_unit(EW,0,Vector2i(4,4),"ew"),
         Roles.make_unit("G",0,Vector2i(2,4),"line"),
@@ -78,7 +82,7 @@ static func _electronics(state: Dictionary, order: String) -> bool:
         return false
     var field: Dictionary = state["field"]
     var operator: Dictionary = Field.unit(field,EW)
-    if not Turns.can_act(operator,0) or Field.distance(operator["pos"],GRID if protection else JAMMER) > 2:
+    if not Turns.can_act(operator,0) or Field.distance(operator["pos"],Maps.at(state,GRID) if protection else Maps.at(state,JAMMER)) > 2:
         return false
     field["units"] = Turns.mark_acted(field["units"],EW,0)["units"]
     state["charge"] -= 1
@@ -93,7 +97,7 @@ static func _recover(state: Dictionary) -> bool:
     var field: Dictionary = state["field"]
     if state["decision"] != "relay" or state["recovered"] or state["electronic"] != "jam":
         return false
-    if not _holds(field,["R"],RELAY) or not Turns.can_act(Field.unit(field,"R"),0):
+    if not _holds(field,["R"],Maps.at(state,RELAY)) or not Turns.can_act(Field.unit(field,"R"),0):
         return false
     field["units"] = Turns.mark_acted(field["units"],"R",0)["units"]
     state["recovered"] = true
@@ -108,11 +112,11 @@ static func _round(state: Dictionary) -> void:
     var field: Dictionary = state["field"]
     field["units"] = Turns.begin_turn(field["units"],1)
     if state["decision"] == "grid":
-        Field.approach(field,"N",1,GRID)
+        Field.approach(field,"N",1,Maps.at(state,GRID))
         for id in ["G","R",EW]:
             if Field.fire(field,"N",id,1):
                 break
-        if state["electronic"] == "shield" and _holds(field,["G","R"],GRID):
+        if state["electronic"] == "shield" and _holds(field,["G","R"],Maps.at(state,GRID)):
             state["stable"] += 1
             if state["stable"] == 3:
                 _win(state)
@@ -124,7 +128,7 @@ static func _round(state: Dictionary) -> void:
                 state["failure"] = "grid"
                 return
     elif state["electronic"] != "jam":
-        Field.approach(field,"S",1,EXIT if state["recovered"] else RELAY)
+        Field.approach(field,"S",1,Maps.at(state,EXIT) if state["recovered"] else Maps.at(state,RELAY))
         for id in ["R",EW,"G"]:
             if Field.fire(field,"S",id,1):
                 break
@@ -160,7 +164,7 @@ static func act(state: Dictionary, order: String) -> Dictionary:
         if not _recover(next):
             return denied
     elif order == "extract":
-        if not state["recovered"] or not _holds(state["field"],["R"],EXIT):
+        if not state["recovered"] or not _holds(state["field"],["R"],Maps.at(state,EXIT)):
             return denied
         _win(next)
     elif parts.size() == 4 and parts[0] == "move" and parts[1] in ALLIES:

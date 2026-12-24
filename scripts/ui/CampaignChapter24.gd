@@ -33,6 +33,6 @@ func _special_order(cell: Vector2i) -> String:
     if not selected in Mission.REAR:
         return ""
     var escort: String = Mission.escort_order(selected,cell)
-    if cell == Mission.EXIT and not Mission.act(mission,escort)["valid"] and Mission.act(mission,"withdraw:"+selected)["valid"]:
+    if cell == Maps.at(mission,Mission.EXIT) and not Mission.act(mission,escort)["valid"] and Mission.act(mission,"withdraw:"+selected)["valid"]:
         return "withdraw:"+selected
     return escort

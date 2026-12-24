@@ -44,6 +44,6 @@ func _special_order(cell: Vector2i) -> String:
     var vehicle: Dictionary = Field.unit(mission["field"],Mission.IFV)
     if vehicle["hp"] > 0 and vehicle["pos"] == cell:
         return "embark:"+selected
-    if cell == Mission.TOWN:
+    if cell == Maps.at(mission,Mission.TOWN):
         return "town:"+selected
     return ""

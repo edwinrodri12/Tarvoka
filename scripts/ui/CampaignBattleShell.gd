@@ -1,0 +1,301 @@
+extends Control
+
+# Edwin (S23 Ultra, 24-dic): the story missions showed a small map in half of
+# the screen. Here the map covers it, like a skirmish in full screen, with
+# floating controls over it. The chapter keeps its own nodes and handlers:
+# this only places them. The briefing opens over the map and closes again;
+# the orders stay at hand in the corner.
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
+const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
+const Style = preload("res://scripts/ui/VisualStyle.gd")
+const ViewMode = preload("res://scripts/ui/BattleViewMode.gd")
+const Prefs = preload("res://scripts/ui/DisplayPreferences.gd")
+const Settings = preload("res://scripts/ui/SettingsHomeScreen.gd")
+const Director = preload("res://scripts/audio/AudioDirector.gd")
+const SafeRect = preload("res://scripts/ui/MobileSafeRect.gd")
+const EDGE := 9.0
+const RADIO_SECONDS := 9.0
+
+# What the settings screen reads from a skirmish board.
+class Display extends Control:
+	var battery_saver := false
+	var ai_detailed := false
+
+var board: Control
+var native: Control
+var side: PanelContainer
+var briefing: ScrollContainer
+var capsule: PanelContainer
+var turn: Label
+var status: Label
+var tools: HBoxContainer
+var mission_button: Button
+var settings: Settings
+var radio_card: PanelContainer
+var radio_text: Label
+
+var _status: Callable
+var _radio: Callable
+var _waiting: Callable
+var _resync: Callable
+var _display := Display.new()
+var _open := true
+var _was_waiting := true
+var _radio_seen := ""
+var _radio_left := 0.0
+var _open_style: StyleBox
+var _insets: Object
+var _safe := Rect2()
+var _poll := 0.0
+
+# spec: title, faction, board, native, side, briefing (its scroll), legacy (the
+# frame the chapter was built in), back, archive
+# (controls that belong with the briefing, like restarting), and the callables
+# status() and radio() -> String, waiting() -> bool (the briefing must be read
+# or answered before playing) and resync().
+func _init(spec: Dictionary) -> void:
+	name = "PantallaDeMision"
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_status = spec["status"]
+	_radio = spec["radio"]
+	_waiting = spec["waiting"]
+	_resync = spec["resync"]
+	native = spec["native"]
+	native.set_full_board(ViewMode.story_full_screen())
+	board = spec["board"]
+	_adopt(board,self)
+	board.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_build_capsule(spec["title"],spec["faction"])
+	_build_radio()
+	side = spec["side"]
+	briefing = spec["briefing"]
+	_adopt(side,self)
+	side.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	for control in spec.get("archive",[]):
+		_adopt(control,briefing.get_child(0))
+	_open_style = Chrome.box_style(Color("#0C1C29F2"),Chrome.EDGE,9,11)
+	tools = HBoxContainer.new()
+	tools.name = "HerramientasDeMision"
+	tools.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tools.alignment = BoxContainer.ALIGNMENT_END
+	tools.add_theme_constant_override("separation",5)
+	add_child(tools)
+	mission_button = _tool("MISIÓN","Objetivos, comunicaciones y reinicio",toggle_briefing)
+	_tool("AJUSTES","Pantalla, gráficos, rendimiento y sonido",open_settings)
+	_adopt(spec["back"],tools)
+	_compact(spec["back"])
+	if spec.has("legacy"):
+		spec["legacy"].hide()
+	side.minimum_size_changed.connect(arrange,CONNECT_DEFERRED)
+	tools.minimum_size_changed.connect(arrange,CONNECT_DEFERRED)
+	resized.connect(arrange)
+
+func _ready() -> void:
+	theme = Chrome.create_theme()
+	if Engine.has_singleton("TarvokaSafeInsets"):
+		_insets = Engine.get_singleton("TarvokaSafeInsets")
+	_apply_open()
+
+func _exit_tree() -> void:
+	_display.free()
+
+static func _adopt(control: Control, parent: Node) -> void:
+	if control.get_parent() != null:
+		control.get_parent().remove_child(control)
+	parent.add_child(control)
+
+static func _compact(button: Button) -> void:
+	button.custom_minimum_size = Vector2(48,46)
+	button.size_flags_horizontal = Control.SIZE_SHRINK_END
+	button.add_theme_font_size_override("font_size",14)
+
+func _tool(text: String, hint: String, action: Callable) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.tooltip_text = hint
+	button.pressed.connect(action)
+	_compact(button)
+	tools.add_child(button)
+	return button
+
+func _line(parent: Node, size_px: int, tint: Color) -> Label:
+	var label := Label.new()
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.add_theme_font_size_override("font_size",size_px)
+	label.add_theme_color_override("font_color",tint)
+	parent.add_child(label)
+	return label
+
+func _build_capsule(title: String, faction: int) -> void:
+	capsule = PanelContainer.new()
+	capsule.name = "CapsulaDeMision"
+	capsule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	capsule.add_theme_stylebox_override("panel",Chrome.box_style(Color("#091C2DD8"),Chrome.GOLD,8,7))
+	add_child(capsule)
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation",9)
+	capsule.add_child(row)
+	var crest := TextureRect.new()
+	crest.texture = Style.emblem_texture(faction)
+	crest.custom_minimum_size = Vector2(36,36)
+	crest.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	crest.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	crest.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(crest)
+	var words := VBoxContainer.new()
+	words.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	words.add_theme_constant_override("separation",-1)
+	row.add_child(words)
+	turn = _line(words,15,Chrome.GOLD)
+	turn.text = title
+	status = _line(words,14,Chrome.TEXT)
+
+func _build_radio() -> void:
+	radio_card = PanelContainer.new()
+	radio_card.name = "MensajeDeRadio"
+	radio_card.add_theme_stylebox_override("panel",Chrome.box_style(Color("#091C2DE6"),Chrome.EDGE,8,9))
+	radio_card.gui_input.connect(func(event: InputEvent):
+		if event is InputEventMouseButton and event.pressed:
+			radio_card.hide())
+	add_child(radio_card)
+	radio_text = _line(radio_card,15,Chrome.TEXT)
+	radio_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	radio_card.hide()
+
+func toggle_view() -> void:
+	ViewMode.set_story_full_screen(not ViewMode.story_full_screen())
+	native.set_full_board(ViewMode.story_full_screen())
+
+func briefing_open() -> bool:
+	return _open
+
+func open_briefing() -> void:
+	_open = true
+	_apply_open()
+
+func toggle_briefing() -> void:
+	_open = not _open
+	_apply_open()
+
+func _apply_open() -> void:
+	briefing.visible = _open
+	side.add_theme_stylebox_override("panel",_open_style if _open else Chrome.box_style(Color("#091C2DB8"),Color("#091C2D00"),9,7))
+	side.mouse_filter = Control.MOUSE_FILTER_STOP if _open else Control.MOUSE_FILTER_IGNORE
+	mission_button.text = "CERRAR" if _open else "MISIÓN"
+	if _open:
+		radio_card.hide()
+	arrange()
+
+# After every refresh of the chapter. The briefing opens by itself when the
+# mission needs an answer or ends, and gives the map back when play goes on.
+func sync() -> void:
+	status.text = _status.call()
+	status.visible = not status.text.is_empty()
+	var waiting: bool = _waiting.call()
+	mission_button.disabled = waiting
+	if waiting != _was_waiting:
+		_was_waiting = waiting
+		_open = waiting
+		_apply_open()
+	var message: String = _radio.call()
+	if message != _radio_seen:
+		_radio_seen = message
+		if not _open and not message.is_empty():
+			radio_text.text = message
+			_radio_left = RADIO_SECONDS
+			radio_card.show()
+	arrange()
+
+func arrange() -> void:
+	if side == null or tools == null or not is_inside_tree():
+		return
+	var room: Rect2 = _safe if _safe.has_area() else Rect2(Vector2.ZERO,size)
+	room = room.grow(-EDGE)
+	if room.size.x < 1.0 or room.size.y < 1.0:
+		return
+	tools.size = tools.get_combined_minimum_size()
+	tools.position = Vector2(room.end.x-tools.size.x,room.position.y)
+	# The status keeps clear of the buttons; long ones go on under them.
+	var least: Vector2 = side.get_combined_minimum_size()
+	var width: float = clampf(room.size.x*0.34,maxf(300.0,least.x),maxf(least.x,560.0)) if _open else clampf(least.x,250.0,330.0)
+	width = minf(width,room.size.x)
+	var free: float = room.size.x-tools.size.x-EDGE
+	status.autowrap_mode = TextServer.AUTOWRAP_OFF
+	status.custom_minimum_size.x = 0.0
+	if capsule.get_combined_minimum_size().x > free:
+		status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		status.custom_minimum_size.x = maxf(160.0,free-70.0)
+	capsule.position = room.position
+	capsule.size = capsule.get_combined_minimum_size()
+	if capsule.size.x > free:
+		capsule.position.y = tools.position.y+tools.size.y+6.0
+	var top: float = tools.position.y+tools.size.y+7.0
+	if _open:
+		side.position = Vector2(room.end.x-width,top)
+		side.size = Vector2(width,room.end.y-top)
+	else:
+		side.size = Vector2(width,least.y)
+		side.position = room.end-side.size
+	if radio_card.visible:
+		var wide: float = clampf(room.size.x-width-EDGE*2.0,220.0,620.0)
+		radio_text.custom_minimum_size.x = wide-20.0
+		radio_card.size = Vector2(wide,0.0)
+		radio_card.size.y = radio_card.get_combined_minimum_size().y
+		radio_card.position = Vector2(room.position.x,room.end.y-radio_card.size.y)
+
+func _process(delta: float) -> void:
+	if radio_card.visible:
+		_radio_left -= delta
+		if _radio_left <= 0.0:
+			radio_card.hide()
+	if _insets != null:
+		_poll -= delta
+		if _poll <= 0.0:
+			_poll = 0.5
+			var measured: Dictionary = SafeRect.decode_canvas_snapshot(str(_insets.call("requestSnapshot")),get_viewport_rect())
+			if not measured.is_empty() and measured["logical_safe"] != _safe:
+				_safe = measured["logical_safe"]
+				arrange()
+
+# --- settings ---------------------------------------------------------------
+func open_settings() -> void:
+	if settings == null:
+		settings = Settings.new()
+		settings.story = true
+		add_child(settings)
+		settings.close_requested.connect(close_settings)
+		settings.setting_requested.connect(_apply_setting)
+		settings.graphics_changed.connect(func(_key: String): native.apply_graphics(_display.battery_saver))
+		var player: Node = get_parent().get_node_or_null("CampaignAudioDirector")
+		if player is Director:
+			settings.bind_audio(player)
+	_display.battery_saver = bool(Prefs.load_config(OS.has_feature("mobile"))["battery_saver"])
+	settings.open_for(_display,true,0)
+
+func close_settings() -> void:
+	settings.hide()
+
+func _apply_setting(key: String) -> void:
+	match key:
+		"full_screen":
+			toggle_view()
+		"battery_saver":
+			var values: Dictionary = Prefs.load_config(OS.has_feature("mobile"))
+			values["battery_saver"] = not bool(values["battery_saver"])
+			settings.show_display_save_result(Prefs.save_config(values))
+			_display.battery_saver = values["battery_saver"]
+			native.apply_graphics(_display.battery_saver)
+			_resync.call()
+	settings.sync_from(_display,true)
+
+# Android Back: first the open layer, then whatever the chapter does.
+func go_back() -> bool:
+	if settings != null and settings.visible:
+		close_settings()
+		return true
+	if _open and not _was_waiting:
+		toggle_briefing()
+		return true
+	return false
