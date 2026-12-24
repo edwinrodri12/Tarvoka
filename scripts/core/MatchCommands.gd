@@ -145,8 +145,11 @@ static func _bank(state: Dictionary) -> void:
 		economy["credits"][side] = 0
 	if not everyone_alone(economy) or not state.get("explored") is Dictionary:
 		return
-	var command: int = focus(economy)
-	var side := str(side_of(economy,command))
+	data[MEMORY][focus(economy)] = memory_of(state)
+
+# What the command the board is dealt for has explored and last seen.
+static func memory_of(state: Dictionary) -> Dictionary:
+	var side := str(side_of(state["economy"],focus(state["economy"])))
 	var width: int = state["terrain"][0].size()
 	var cells: Array = []
 	for cell: Vector2i in state["explored"].get(side,[]):
@@ -155,7 +158,28 @@ static func _bank(state: Dictionary) -> void:
 	var contacts: Dictionary = state.get("contacts",{}).get(side,{})
 	for id in contacts:
 		seen[id] = contacts[id].y*width+contacts[id].x
-	data[MEMORY][command] = {"explored":cells,"contacts":seen}
+	return {"explored":cells,"contacts":seen}
+
+# Several phones: the battle as the owner of one command has it on their own
+# screen, where everybody else is "the computer". The caller filters the fog.
+static func seen_from(state: Dictionary, command: int) -> Dictionary:
+	var result: Dictionary
+	if everyone_alone(state["economy"]):
+		result = look(state,command)
+		if int(state["winner"]) != -1:
+			var last: bool = range(count(state["economy"])).all(func(i): return fighting(state["units"],i) == (i == command))
+			var side: int = side_of(result["economy"],command)
+			result["winner"] = side if last else 1-side
+	else:
+		result = state.duplicate(true)
+		_bank(result)
+	var economy: Dictionary = result["economy"]
+	var data: Dictionary = economy[FIELD]
+	for i in range(count(economy)):
+		data["human"][i] = i == command
+	if not everyone_alone(economy):
+		_open_purses(result)
+	return result
 
 static func _deal(state: Dictionary, command: int) -> void:
 	var economy: Dictionary = state["economy"]
@@ -344,6 +368,11 @@ static func pass_turn_owned(state: Dictionary) -> void:
 		_deal(state,data["active"])
 		return
 	state["faction"] = side_of(economy,data["active"])
+	_open_purses(state)
+
+static func _open_purses(state: Dictionary) -> void:
+	var economy: Dictionary = state["economy"]
+	var data: Dictionary = economy[FIELD]
 	for side in [0,1]:
 		data["hand"][side] = _holder(state,side)
 		economy["credits"][side] = data["credits"][data["hand"][side]]

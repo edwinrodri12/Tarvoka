@@ -158,7 +158,7 @@ func _closed_by_android() -> void:
 	var truth: Dictionary = host._state.duplicate(true)
 	var code: String = host.code
 	host._server.stop()
-	host._link.close()
+	host._phones[0]["link"].close()
 	host.free()
 	first.remote = null
 	first.free()

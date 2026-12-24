@@ -72,7 +72,7 @@ func _run() -> void:
 	print("KEEP ",(Time.get_ticks_usec()-spent)/1000.0," ms")
 	var truth := Codec.encode(main.lan_match._state)
 	main.lan_match._server.stop()
-	main.lan_match._link.close()
+	main.lan_match._phones[0]["link"].close()
 	main.free()
 	_check(await _until(func(): return not rival.connected),"the rival notices")
 

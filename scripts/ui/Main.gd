@@ -130,6 +130,7 @@ var lan_match: Node
 var _lan_creating := false # The skirmish setup is preparing a Wi-Fi match.
 var _lan_notice: PanelContainer
 var _lan_notice_text: Label
+var _lan_relief: Button # Lets the computer play for somebody who is away.
 var home_settings_menu: Control
 var story_chapter_menu: Control
 var saved_matches_menu: Control
@@ -1197,6 +1198,8 @@ func _ready() -> void:
     lan_screen.resume_requested.connect(_resume_lan_battle)
     lan_screen.leave_requested.connect(_leave_lan_match)
     lan_screen.restore_requested.connect(_restore_lan_match)
+    lan_screen.begin_requested.connect(func(): lan_match.begin())
+    lan_screen.seat_requested.connect(func(command: int): lan_match.choose(command))
 
     story_chapter_menu = StoryChapterMenu.new()
     add_child(story_chapter_menu)
@@ -2781,10 +2784,6 @@ func _request_local_map(state: Dictionary) -> void:
     _pending_local_map = state.duplicate(true)
     _pending_local_map[Identity.STATE_FIELD] = Identity.resolved(skirmish_setup.selected_factions)
     if _lan_creating:
-        if Conquest.Commands.present(state.get("economy",{})):
-            _pending_local_map = {}
-            editor.say("Un duelo por Wi-Fi se juega en un mapa de dos mandos.")
-            return
         # Nothing is replaced: the saved battle waits for its player.
         _confirm_local_map()
         return
@@ -3435,13 +3434,13 @@ func _show_lan_start(note: String = "") -> void:
 func _restore_lan_match() -> void:
     var kept: Dictionary = LanMatch.unfinished()
     if kept.is_empty():
-        _show_lan_start("Ese duelo ya no se puede recuperar.")
+        _show_lan_start("Esa partida ya no se puede recuperar.")
         return
     _new_lan_match()
     if not lan_match.resume(kept):
         _leave_lan_match("Este teléfono no está en ninguna red Wi-Fi. Conéctate a una o activa el punto de acceso y vuelve a intentarlo.")
         return
-    lan_match.rival_arrived.connect(_resume_lan_battle)
+    lan_match.rival_arrived.connect(_begin_lan_battle)
     board.play_remote(lan_match,kept["state"])
     _set_compact_hud(OS.has_feature("mobile"))
     _sync_restored_battle()
@@ -3470,7 +3469,7 @@ func _host_lan_match() -> void:
     if not lan_match.host(board.state):
         _leave_lan_match("Este teléfono no está en ninguna red Wi-Fi. Conéctate a una o activa el punto de acceso y vuelve a intentarlo.")
         return
-    lan_match.rival_arrived.connect(_resume_lan_battle)
+    lan_match.rival_arrived.connect(_begin_lan_battle)
     board.play_remote(lan_match,{})
     _refresh_lan()
     _reveal_screen(lan_screen)
@@ -3489,6 +3488,13 @@ func _enter_lan_battle() -> void:
     board.play_remote(lan_match,lan_match.view)
     _set_compact_hud(OS.has_feature("mobile"))
     _sync_restored_battle()
+    _resume_lan_battle()
+
+# The first phone: its board has just been dealt with the people who came.
+func _begin_lan_battle() -> void:
+    if lan_match.teams():
+        board.message = "Partida por Wi-Fi."
+        _sync_restored_battle()
     _resume_lan_battle()
 
 func _resume_lan_battle() -> void:
@@ -3547,6 +3553,12 @@ func _refresh_lan() -> void:
         options.text = "OPCIONES"
         options.custom_minimum_size = Vector2(110,44)
         options.pressed.connect(_show_home_menu)
+        _lan_relief = Button.new()
+        _lan_relief.text = "QUE SIGA LA IA"
+        _lan_relief.custom_minimum_size = Vector2(160,44)
+        _lan_relief.pressed.connect(func(): lan_match.relieve())
+        row.add_child(_lan_relief)
+        GameUiTheme.emphasize(_lan_relief,"primary")
         row.add_child(options)
         GameUiTheme.emphasize(options,"secondary")
         lan_screen.visibility_changed.connect(_refresh_lan)
@@ -3555,9 +3567,14 @@ func _refresh_lan() -> void:
         return
     var status: String = lan_match.status()
     _lan_notice_text.text = status
-    _lan_notice.visible = lan_match.arrived and not lan_match.connected and not lan_screen.visible and int(board.state.get("winner",-1)) == -1
+    var missed: bool = not lan_match.missed().is_empty()
+    _lan_relief.visible = missed and lan_match.hosting
+    _lan_notice.visible = lan_match.arrived and (missed or not lan_match.connected) and not lan_screen.visible and int(board.state.get("winner",-1)) == -1
     var page := "playing" if lan_match.arrived else ("waiting" if lan_match.hosting else "joining")
+    if page != "playing" and lan_match.teams():
+        page = "lobby"
     lan_screen.show_match(page,lan_match.code if lan_match.hosting else "",status,lan_match.networks.size())
+    lan_screen.show_seats(lan_match.seats,lan_match.command,lan_match.hosting)
 
 func _open_credits_from_home() -> void:
     home_menu.hide()

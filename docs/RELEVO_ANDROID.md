@@ -463,7 +463,9 @@ Dificultad medida con partidas aleatorias guiadas (victorias sin refuerzos → c
 - **Comprobaciones con cifras antiguas.** Varios flujos esperaban 32 unidades y 8 menús. Hay 36 unidades registradas (33 a la venta) y 9 menús con la pantalla de Wi-Fi. Las cifras nuevas son las que imprimió cada trabajo. La imagen sintética del ciclo de vida de Android dibuja ahora el botón de fin de turno donde lo busca la comprobación.
 - **Siguen fallando sin relación con esto:** la imagen exacta del M04 frente a su referencia V1.2, la auditoría G11 V33 y la publicación del estudio de arte.
 
+- **Equipos por Wi-Fi.** Hasta ocho puestos, con la IA en los libres. Ver [ONLINE_WIFI_43.md](ONLINE_WIFI_43.md). Comprobado con varios tableros en un ordenador, no con teléfonos.
+
 **Punto exacto de continuación:**
 1. Historia: C01 y C03 siguen siendo solo de infantería. Valorar los retratos de los comandantes a mayor resolución (los del proyecto miden 160×113).
-2. Duelo por Wi-Fi: probarlo con dos teléfonos; después, equipos en red.
+2. Wi-Fi: probar el duelo y los equipos con teléfonos reales.
 3. Lista de rendimiento y memoria de las secciones anteriores.

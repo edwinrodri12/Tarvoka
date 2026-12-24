@@ -45,12 +45,6 @@ func poll() -> Array:
 	if not _prompt:
 		_prompt = true
 		_peer.set_no_delay(true)
-	if not _output.is_empty():
-		var sent := _peer.put_partial_data(_output)
-		if sent[0] != OK:
-			broken = true
-			return messages
-		_output = _output.slice(int(sent[1]))
 	var waiting := _peer.get_available_bytes()
 	if waiting > 0:
 		var packet := _peer.get_data(mini(waiting,_limit+HEAD))
@@ -73,6 +67,13 @@ func poll() -> Array:
 			broken = true
 			break
 		messages.append(message)
+	# Last: whoever has just left cannot be written to, but said goodbye.
+	if not _output.is_empty() and not broken:
+		var sent := _peer.put_partial_data(_output)
+		if sent[0] != OK:
+			broken = true
+			return messages
+		_output = _output.slice(int(sent[1]))
 	return messages
 
 func close() -> void:

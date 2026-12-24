@@ -43,6 +43,7 @@ var rivals_picker: OptionButton
 var free_picker: OptionButton
 var people_picker: OptionButton
 var _format := ""
+var _over_wifi := false
 # Kept as they are when a map is rolled at random; everything else changes.
 var size_lock := CheckBox.new()
 var biome_lock := CheckBox.new()
@@ -589,16 +590,16 @@ func load_choices(values: Dictionary) -> void:
     seed_picker.value = clampi(int(values.get("seed",12345)),Scenarios.MIN_SEED,Scenarios.MAX_SEED)
     _changed(true)
 
-# A match between two phones is always one against one.
+# A match over Wi-Fi: who plays each command is settled afterwards, when the
+# phones come in, so nobody shares this one.
 func set_duel(value: bool) -> void:
-    for picker in [format_picker,allies_picker,rivals_picker]:
-        picker.disabled = value
+    _over_wifi = value
+    if value:
+        people_picker.select(0)
     editor_button.text = "JUGAR EN UN MAPA PROPIO" if value else "CREA TU PROPIO MAPA EN 3D"
     advanced.visible = not value
     start_button.text = "CREAR Y VER EL CÓDIGO" if value else "INICIAR BATALLA"
-    if value and not _format.is_empty():
-        select_format("")
-        _changed(true)
+    _changed(true)
 
 func set_factions(values: Dictionary) -> void:
     if not Identity.is_valid(values):
@@ -733,7 +734,7 @@ func _settle_format() -> void:
     allies_picker.get_parent().visible = not free
     rivals_picker.get_parent().visible = not free
     free_picker.get_parent().visible = free
-    people_picker.get_parent().visible = not free and allies_picker.selected > 0
+    people_picker.get_parent().visible = not free and allies_picker.selected > 0 and not _over_wifi
     for i in range(size_picker.item_count):
         size_picker.set_item_disabled(i,not _size_fits(chosen,size_picker.get_item_id(i)))
 
@@ -812,7 +813,7 @@ func _format_summary(base: String, dims: Vector2i) -> String:
     if Conquest.Commands.FORMATS[_format].get("free",false):
         bond = "nadie tiene aliados y gana el último en pie"
     lines[-1] = "%s. Cada mando tiene su ciudad, su dinero y su turno; %s.\nEmpiezas con %d infantes y %d créditos; cada rival con %d y %d." % [
-        format_name(_format),bond,own["infantry"],own["credits"],rival["infantry"],rival["credits"]]
+        "%s · cada puesto, una persona o la IA" % format_name(_format).get_slice(" · ",0) if _over_wifi else format_name(_format),bond,own["infantry"],own["credits"],rival["infantry"],rival["credits"]]
     return "\n".join(lines)
 
 # Edwin (23-dic): really everything at random, any kind of map, except what

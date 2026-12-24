@@ -2054,7 +2054,7 @@ func _on_remote_resolved(order: Dictionary, result: Dictionary) -> void:
 
 func _on_remote_refreshed(fresh: Dictionary) -> void:
     _adopt_battle(fresh,false,false)
-    message = "Conexión recuperada."
+    message = "Tablero actualizado."
     if _computer_on_duty():
         _begin_ai_turn()
 

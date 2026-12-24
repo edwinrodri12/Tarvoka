@@ -10,26 +10,59 @@ const Powers = preload("res://scripts/core/CommanderPowers.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 const GUEST := 1
 
-static func guest_state(state: Dictionary) -> Dictionary:
-	var seen: Dictionary = Visibility.observed_state(state,GUEST)
+# With several commands each phone has one of them and the board is dealt for
+# it: whoever else plays, person or computer, is "the computer" there.
+static func dealt(state: Dictionary, command: int) -> Dictionary:
+	if command < 0:
+		return state
+	var result: Dictionary = Commands.seen_from(state,command)
+	var economy: Dictionary = result["economy"]
+	economy[Commands.FIELD][Commands.NATIONS] = Identity.roster(Identity.from_state(result),Commands.edges(economy),economy[Commands.FIELD].get(Commands.NATIONS,[])).duplicate()
+	if Commands.everyone_alone(economy) and Visibility.enabled(result):
+		Visibility.update_exploration_owned(result)
+	return result
+
+static func side_of(board: Dictionary, command: int) -> int:
+	return GUEST if command < 0 else Commands.side_of(board["economy"],command)
+
+# "command": which one of a match with several; -1 is the rival of a duel.
+static func guest_state(state: Dictionary, command: int = -1) -> Dictionary:
+	return filtered(dealt(state,command),command)
+
+static func filtered(state: Dictionary, command: int = -1) -> Dictionary:
+	var side: int = side_of(state,command)
+	var seen: Dictionary = Visibility.observed_state(state,side)
 	if seen.is_empty():
 		return {}
 	if Visibility.enabled(state):
 		# Both players chose or were shown this map before the battle.
 		seen["terrain"] = state["terrain"].duplicate(true)
 		var empty: Array[Vector2i] = []
-		seen["explored"] = {"0":empty,"1":state.get("explored",{}).get("1",[]).duplicate()}
-		seen["contacts"] = {"0":{},"1":state.get("contacts",{}).get("1",{}).duplicate()}
+		var own := str(side)
+		var other := str(1-side)
+		seen["explored"] = {own:state.get("explored",{}).get(own,[]).duplicate(),other:empty}
+		seen["contacts"] = {own:state.get("contacts",{}).get(own,{}).duplicate(),other:{}}
 		for site in seen.get("economy",{}).get("sites",[]):
 			if int(site["owner"]) < 0:
 				site["owner"] = -1
 		for relay in seen.get("control",{}).get("nodes",[]):
 			relay["owner"] = maxi(-1,int(relay["owner"]))
 		if seen.has("economy"):
-			seen["economy"]["credits"][0] = 0
+			seen["economy"]["credits"][1-side] = 0
+			if command >= 0:
+				_hide_purses(seen["economy"][Commands.FIELD],side)
 			# The commander's meter of the rival is announced when used.
 	seen[Identity.STATE_FIELD] = Identity.resolved(state.get(Identity.STATE_FIELD,{}))
-	return swapped(seen)
+	return swapped(seen) if side == GUEST else seen
+
+# Money, memory and distant sieges of the others, left blank in their shape.
+static func _hide_purses(data: Dictionary, side: int) -> void:
+	for i in range(data["sides"].size()):
+		if data["sides"][i] != side:
+			data["credits"][i] = 0
+	if data.has(Commands.FREE):
+		data[Commands.SIEGES] = []
+		data[Commands.MEMORY] = range(data["sides"].size()).map(func(_i): return {})
 
 # Exchanges the two sides of a duel. Applying it twice gives the original.
 static func swapped(state: Dictionary) -> Dictionary:
@@ -43,10 +76,16 @@ static func swapped(state: Dictionary) -> Dictionary:
 	if next.has("economy"):
 		var economy: Dictionary = next["economy"]
 		economy["credits"].reverse()
-		if Progression.enabled(economy):
+		if Progression.enabled(economy) and not Commands.present(economy):
 			# The first charge depends on who opened: keep it with its owner.
 			economy["command_ready"] = economy.get("command_ready",Powers.INITIAL).duplicate()
 			economy["command_ready"].reverse()
+		if Commands.present(economy):
+			var data: Dictionary = economy[Commands.FIELD]
+			data["hand"].reverse()
+			for list in [Commands.FREE,"sides"]:
+				if data.has(list):
+					data[list] = data[list].map(func(side): return 1-int(side))
 		for site in economy["sites"]:
 			site["owner"] = _other(site["owner"])
 			if site.has("capture"):
@@ -69,12 +108,14 @@ static func _other(side: Variant) -> int:
 	return 1-int(side) if int(side) in [0,1] else int(side)
 
 # The part of an order of the first phone that its rival may know: enough to
-# draw a route, a shot or a camp, only when it happens in sight.
-static func facts(before: Dictionary, order: Dictionary, result: Dictionary) -> Dictionary:
-	var after: Dictionary = result["state"]
+# draw a route, a shot or a camp, only when it happens in sight. "before" and
+# "after" are the boards dealt for whoever is going to read it.
+static func facts(before: Dictionary, order: Dictionary, result: Dictionary, after: Dictionary = {}, command: int = -1) -> Dictionary:
+	if after.is_empty():
+		after = result["state"]
 	var fog: bool = Visibility.enabled(before)
-	var old_sight: Dictionary = Visibility.visible_cells(before,GUEST) if fog else {}
-	var new_sight: Dictionary = Visibility.visible_cells(after,GUEST) if fog else {}
+	var old_sight: Dictionary = Visibility.visible_cells(before,side_of(before,command)) if fog else {}
+	var new_sight: Dictionary = Visibility.visible_cells(after,side_of(after,command)) if fog else {}
 	var quiet := {"action":"quiet"}
 	match order["kind"]:
 		"move":

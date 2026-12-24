@@ -1277,6 +1277,8 @@ func _on_camp_board_action(event:Dictionary) -> void:
         return
     _camp_ai_receipt=CampPlayback.capture_ai(_live_board,_scene,_viewing_side,event)
 
+var _hud_duty: Array = [] # Whose turn the controls last announced.
+
 func sync_live_battle(sync_key: int) -> void:
     if not visible or not is_instance_valid(_live_board):
         return
@@ -1300,7 +1302,18 @@ func sync_live_battle(sync_key: int) -> void:
         _refresh_from_board(true)
         return
     if current != _state_snapshot:
-        if bool(_live_board.get("_ai_running")) and not bool(_live_board.get("_ai_last_action_observable")):
+        var hidden_turn: bool = bool(_live_board.get("_ai_running")) and not bool(_live_board.get("_ai_last_action_observable"))
+        # Whose turn it is must be seen even when none of their orders is: a
+        # person on another phone may take minutes. The board is drawn again
+        # once, with what this player has just done.
+        var on_duty: Array = [current.get("faction"),Commands.active(current.get("economy"))]
+        var turn_passed: bool = on_duty != [_state_snapshot.get("faction"),Commands.active(_state_snapshot.get("economy"))]
+        if hidden_turn and turn_passed and _live_board.get("remote") != null and Commands.at_the_controls(_state_snapshot,true):
+            hidden_turn = false
+        if hidden_turn:
+            if on_duty != _hud_duty:
+                _hud_duty = on_duty
+                _sync_immersive_hud()
             _camp_ai_receipt={}
             _a08_ai_receipt.clear()
             _a08_move_receipt.clear()

@@ -150,6 +150,7 @@ jobs:
           run_headless test_capture_points 'PASS capture points:' 120s
           run_headless test_urban_economy 'PASS urban economy:' 300s
           run_headless test_lan_match 'PASS lan match:' 300s
+          run_headless test_lan_teams 'PASS lan teams:' 300s
           run_headless test_lan_restore_menu 'PASS lan restore menu:' 180s
           run_headless test_lan_two_games 'PASS lan two games HOST:' 300s
       - name: OpenGL rendering performance suites
@@ -201,6 +202,7 @@ jobs:
           run_gl test_battle_loading 'PASS battle loading:' 300s
           run_gl test_full_screen_play 'PASS full screen play:' 480s
           run_gl test_lan_own_map 'PASS lan own map:' 480s
+          run_gl test_lan_team_menu 'PASS lan team menu:' 480s
           run_gl test_coast_corners 'PASS coast corners:' 120s
           run_gl test_tile_picker_seams 'PASS tile picker seams:' 180s
           run_gl test_direct_site_actions 'PASS read-only site review:' 300s

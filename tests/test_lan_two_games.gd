@@ -64,7 +64,7 @@ func _run() -> void:
 		_check(await _until(func(): return main.lan_match != null and main.lan_match.arrived,20000),"enters with the code")
 	else:
 		main.lan_screen.create_button.pressed.emit()
-		_check(main.skirmish_setup.visible and main.skirmish_setup.format_picker.disabled,"rules for a duel")
+		_check(main.skirmish_setup.visible and not main.skirmish_setup.people_picker.get_parent().visible,"rules for several phones")
 		main.skirmish_setup.start_button.pressed.emit()
 		_check(main.lan_match != null and main.lan_screen.page == "waiting" and main.lan_screen.code_label.text.length() == 11,"shows its code")
 		if main.lan_match != null:
