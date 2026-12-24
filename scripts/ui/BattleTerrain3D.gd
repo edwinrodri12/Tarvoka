@@ -1458,11 +1458,38 @@ static func _bind_scene_water(chunk: Node, material: StandardMaterial3D) -> void
     if mesh != null:
         mesh.material_override = material
 
+# A point of land with open water around ends in a curve. With its right
+# angles, an islet of one mountain looked like a crate left in the sea.
+const COAST_ROUND := 0.80
+const COAST_STEPS := 5
+const COAST_CORNERS := [Vector2i(-1,-1),Vector2i(1,-1),Vector2i(1,1),Vector2i(-1,1)]
+const COAST_NORMALS := [Vector2(-1,0),Vector2(0,-1),Vector2(1,0),Vector2(0,1)]
+
+static func _open_corner(cells: Dictionary,cell: Vector2i,out: Vector2i) -> bool:
+    if str(cells.get(cell,{}).get("kind","unknown")) in ["road","water","unknown"]:
+        return false # A road may go on as a bridge.
+    for step in [Vector2i(out.x,0),Vector2i(0,out.y),out]:
+        if str(cells.get(cell+step,{}).get("kind","unknown")) != "water":
+            return false
+    return true
+
+# Points of the curve of one corner, in the order nw, ne, se, sw.
+static func _coast_arc(at: Vector3,surface: Dictionary,corner: int,
+        inset: float = 0.0,lift: float = 0.0) -> Array[Vector3]:
+    var points: Array[Vector3] = []
+    var center: Vector2 = Vector2(COAST_CORNERS[corner])*(float(surface["half"])-COAST_ROUND)
+    for i in range(COAST_STEPS+1):
+        var angle: float = PI*0.5*float(i)/float(COAST_STEPS)
+        var out: Vector2 = COAST_NORMALS[corner]*cos(angle)+COAST_NORMALS[(corner+1)%4]*sin(angle)
+        var place: Vector2 = center+out*(COAST_ROUND-inset)
+        points.append(RoadShore._point(at,surface,place.x,place.y,lift))
+    return points
+
 # V47: shore bands follow the existing land fan. Only exposed public
 # shore directions are used. Coastal sand, wet mud and rock use distinct
 # widths; no added cells, collisions or navigation routes.
 static func _append_shore_bands(tool: SurfaceTool,at: Vector3,
-        surface: Dictionary,key: String,biome: String) -> void:
+        surface: Dictionary,key: String,biome: String,arcs: Dictionary = {}) -> void:
     var half: float = float(surface["half"])
     var width: float = 0.36 if biome in [Biomes.COASTAL,Biomes.ARCHIPELAGO] else 0.22
     var color: Color = _shore_color(biome)
@@ -1470,15 +1497,25 @@ static func _append_shore_bands(tool: SurfaceTool,at: Vector3,
         var inner: float = half-width+float(band)*width*0.50
         var outer: float = half-width+float(band+1)*width*0.50-0.015
         var tint: Color = color.lightened(0.09) if band==0 else color.darkened(0.13)
-        var margin: float = 0.12
+        var ends: Array = {"north":[0,1],"east":[1,2],"south":[3,2],"west":[0,3]}[key]
+        var from: float = -half+(COAST_ROUND if arcs.has(ends[0]) else 0.12)
+        var to: float = half-(COAST_ROUND if arcs.has(ends[1]) else 0.12)
         if key=="north":
-            RoadShore._rect(tool,at,surface,-half+margin,half-margin,-outer,-inner,tint,0.033)
+            RoadShore._rect(tool,at,surface,from,to,-outer,-inner,tint,0.033)
         elif key=="south":
-            RoadShore._rect(tool,at,surface,-half+margin,half-margin,inner,outer,tint,0.033)
+            RoadShore._rect(tool,at,surface,from,to,inner,outer,tint,0.033)
         elif key=="west":
-            RoadShore._rect(tool,at,surface,-outer,-inner,-half+margin,half-margin,tint,0.033)
+            RoadShore._rect(tool,at,surface,-outer,-inner,from,to,tint,0.033)
         elif key=="east":
-            RoadShore._rect(tool,at,surface,inner,outer,-half+margin,half-margin,tint,0.033)
+            RoadShore._rect(tool,at,surface,inner,outer,from,to,tint,0.033)
+        # Each curve belongs to the edge that begins it, clockwise.
+        var corner: int = ["west","north","east","south"].find(key)
+        if arcs.has(corner):
+            var near: Array[Vector3] = _coast_arc(at,surface,corner,half-outer,0.033)
+            var far: Array[Vector3] = _coast_arc(at,surface,corner,half-inner,0.033)
+            for i in range(COAST_STEPS):
+                RoadShore._tri(tool,near[i],far[i],near[i+1],tint)
+                RoadShore._tri(tool,near[i+1],far[i],far[i+1],tint)
 
 static func _append_coastal_foam(tool: SurfaceTool,cells: Dictionary,
         cell: Vector2i,biome: String) -> int:
@@ -1495,6 +1532,8 @@ static func _append_coastal_foam(tool: SurfaceTool,cells: Dictionary,
         var tangent := Vector3(-direction.y,0,direction.x)
         var color: Color = _biome_color("water",cell,biome).lightened(0.41)
         for i in range(3):
+            if i != 1 and _open_corner(cells,cell+direction,Vector2i(-direction.y,direction.x)*(i-1)-direction):
+                continue # The land curves away from here.
             var along: float = -0.65+float(i)*0.65
             var a: Vector3 = at+normal*(half-0.05)+tangent*(along-0.24)
             var b: Vector3 = at+normal*(half-0.05)+tangent*(along+0.24)
@@ -1506,23 +1545,48 @@ static func _append_coastal_foam(tool: SurfaceTool,cells: Dictionary,
 
 # Known water only: never infer a shoreline from an unexplored neighbour.
 static func _append_water_banks(tool: SurfaceTool,cells: Dictionary,
-        cell: Vector2i,top: Array[Vector3],tint: Color) -> int:
+        cell: Vector2i,top: Array[Vector3],tint: Color,arcs: Dictionary = {}) -> int:
     var count := 0
+    for arc in arcs.values():
+        for i in range(COAST_STEPS):
+            _append_bank(tool,arc[i],arc[i+1],tint)
     var directions: Array[Vector2i] = [Vector2i(0,-1),Vector2i(1,0),
         Vector2i(0,1),Vector2i(-1,0)]
     for i in range(4):
         var neighbour: Dictionary = cells.get(cell+directions[i],{})
         if str(neighbour.get("kind","unknown")) != "water":
             continue
-        var a: Vector3 = top[i]
-        var b: Vector3 = top[(i+1)%4]
-        var low_a := Vector3(a.x,WATER_LEVEL,a.z)
-        var low_b := Vector3(b.x,WATER_LEVEL,b.z)
-        var lower_tint: Color = tint.darkened(0.27)
-        _tri_tinted(tool,a,low_a,b,tint,lower_tint,tint)
-        _tri_tinted(tool,b,low_a,low_b,tint,lower_tint,lower_tint)
+        _append_bank(tool,arcs[i][-1] if arcs.has(i) else top[i],
+            arcs[(i+1)%4][0] if arcs.has((i+1)%4) else top[(i+1)%4],tint)
         count += 1
     return count
+
+static func _append_bank(tool: SurfaceTool,a: Vector3,b: Vector3,tint: Color) -> void:
+    var low_a := Vector3(a.x,WATER_LEVEL,a.z)
+    var low_b := Vector3(b.x,WATER_LEVEL,b.z)
+    var lower_tint: Color = tint.darkened(0.27)
+    _tri_tinted(tool,a,low_a,b,tint,lower_tint,tint)
+    _tri_tinted(tool,b,low_a,low_b,tint,lower_tint,lower_tint)
+
+# Land of a tile with curved corners, and the sea that takes their place.
+static func _append_curved_land(ground: SurfaceTool,water: SurfaceTool,at: Vector3,
+        middle: Vector3,top: Array[Vector3],arcs: Dictionary,tint: Color,
+        corner_tints: Array,sea_tints: Array) -> void:
+    var outline: Array[Vector3] = []
+    var tints: Array[Color] = []
+    for corner in range(4):
+        var points: Array = arcs.get(corner,[top[corner]])
+        for point in points:
+            outline.append(point)
+            tints.append(corner_tints[corner])
+        if arcs.has(corner):
+            var tip := Vector3(top[corner].x,at.y+WATER_LEVEL,top[corner].z)
+            for i in range(COAST_STEPS):
+                _tri(water,tip,Vector3(points[i].x,tip.y,points[i].z),
+                    Vector3(points[i+1].x,tip.y,points[i+1].z),sea_tints[corner])
+    for i in range(outline.size()):
+        var next: int = (i+1)%outline.size()
+        _tri_tinted(ground,outline[i],middle,outline[next],tints[i],tint,tints[next])
 
 static func _water_corner_tint(cells: Dictionary,corner: Vector2i,
         biome: String) -> Color:
@@ -1561,6 +1625,7 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
     var shores_count := 0
     var blended_count := 0
     var bank_count := 0
+    var curved_count := 0
     for tile in data["cells"]:
         var cell: Vector2i = tile["cell"]
         var kind: String = str(tile["kind"])
@@ -1598,6 +1663,15 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
         var se: Vector3 = at+Vector3(half,corners[2],half)
         var sw: Vector3 = at+Vector3(-half,corners[3],half)
         var middle: Vector3 = at+Vector3(0,_cell_height(tile),0)
+        var bank_top: Array[Vector3] = [nw,ne,se,sw]
+        var surface_cell: Dictionary = {
+            "x":cell.x,"z":cell.y,"top":_cell_height(tile),
+            "half":half,"corners":corners}
+        var arcs: Dictionary = {}
+        for corner in range(4):
+            if _open_corner(cells,cell,COAST_CORNERS[corner]):
+                arcs[corner] = _coast_arc(at,surface_cell,corner)
+        curved_count += arcs.size()
         # No new geometry or draw calls: only vertex pigments change.
         # Explored but not presently visible tiles stay uniformly dim.
         if bool(tile.get("details",false)):
@@ -1605,11 +1679,21 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
             var ne_tint: Color = _cached_corner_tint(cells,cell+Vector2i(1,0),corner_cache,biome)
             var se_tint: Color = _cached_corner_tint(cells,cell+Vector2i(1,1),corner_cache,biome)
             var sw_tint: Color = _cached_corner_tint(cells,cell+Vector2i(0,1),corner_cache,biome)
-            _tri_tinted(ground,nw,middle,ne,nw_tint,tinted,ne_tint)
-            _tri_tinted(ground,ne,middle,se,ne_tint,tinted,se_tint)
-            _tri_tinted(ground,se,middle,sw,se_tint,tinted,sw_tint)
-            _tri_tinted(ground,sw,middle,nw,sw_tint,tinted,nw_tint)
+            if arcs.is_empty():
+                _tri_tinted(ground,nw,middle,ne,nw_tint,tinted,ne_tint)
+                _tri_tinted(ground,ne,middle,se,ne_tint,tinted,se_tint)
+                _tri_tinted(ground,se,middle,sw,se_tint,tinted,sw_tint)
+                _tri_tinted(ground,sw,middle,nw,sw_tint,tinted,nw_tint)
+            else:
+                _append_curved_land(ground,water,at,middle,bank_top,arcs,tinted,
+                    [nw_tint,ne_tint,se_tint,sw_tint],
+                    [Vector2i.ZERO,Vector2i.RIGHT,Vector2i.ONE,Vector2i.DOWN].map(func(step: Vector2i) -> Color:
+                        return _cached_water_tint(cells,cell+step,water_cache,biome)))
             blended_count += 1
+        elif not arcs.is_empty():
+            var sea_tint: Color = _biome_color("water",cell,biome).darkened(0.60)
+            _append_curved_land(ground,water,at,middle,bank_top,arcs,tinted,
+                [tinted,tinted,tinted,tinted],[sea_tint,sea_tint,sea_tint,sea_tint])
         else:
             _tri(ground,nw,middle,ne,tinted)
             _tri(ground,ne,middle,se,tinted)
@@ -1619,14 +1703,10 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
         var bank_color: Color = _shore_color(biome)
         if not bool(tile.get("details",false)):
             bank_color = bank_color.darkened(0.60)
-        var bank_top: Array[Vector3] = [nw,ne,se,sw]
-        bank_count += _append_water_banks(ground,cells,cell,bank_top,bank_color)
+        bank_count += _append_water_banks(ground,cells,cell,bank_top,bank_color,arcs)
         # No landscape detail on explored-but-currently-hidden positions.
         if not bool(tile.get("details",false)):
             continue
-        var surface_cell: Dictionary = {
-            "x":cell.x,"z":cell.y,"top":_cell_height(tile),
-            "half":half,"corners":corners}
         if kind == "road":
             var width := 0.70
             RoadShore._rect(road,at,surface_cell,-width,width,-width,width,
@@ -1661,7 +1741,7 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
             for key in ["north","south","west","east"]:
                 if not bool(shore_edges.get(key,false)):
                     continue
-                _append_shore_bands(shore,at,surface_cell,key,biome)
+                _append_shore_bands(shore,at,surface_cell,key,biome,arcs)
                 shores_count += 1
     var chunk := Node3D.new()
     chunk.name = "Sector3D_%d_%d" % [data["origin"].x,data["origin"].y]
@@ -1672,7 +1752,7 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
         var soil_mesh := chunk.get_node("SueloVisible") as MeshInstance3D
         var soil := soil_mesh.material_override as StandardMaterial3D
         soil.albedo_texture = SurfaceFinish.biome_texture(biome,high_quality)
-    _finish(chunk,"AguaVisible",water,water_count,"water",high_quality,water_material)
+    _finish(chunk,"AguaVisible",water,water_count+curved_count,"water",high_quality,water_material)
     # Unknown terrain stays an opaque, untextured solid dark surface.
     if hidden_count > 0:
         unknown.generate_normals()

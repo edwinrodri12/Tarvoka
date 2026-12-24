@@ -80,6 +80,7 @@ on:
       - 'tests/test_full_screen_play.gd'
       - 'scripts/lan/**'
       - 'tests/test_lan_*.gd'
+      - 'tests/test_coast_corners.gd'
       - 'tests/test_tile_picker_seams.gd'
       - 'scripts/ui/BattleLoadingScreen.gd'
       - 'scripts/ui/BattleTerrainPicker3D.gd'
@@ -200,6 +201,7 @@ jobs:
           run_gl test_battle_loading 'PASS battle loading:' 300s
           run_gl test_full_screen_play 'PASS full screen play:' 480s
           run_gl test_lan_own_map 'PASS lan own map:' 480s
+          run_gl test_coast_corners 'PASS coast corners:' 120s
           run_gl test_tile_picker_seams 'PASS tile picker seams:' 180s
           run_gl test_direct_site_actions 'PASS read-only site review:' 300s
           if [ "${#failed[@]}" -gt 0 ]; then printf 'FAILED: %s\n' "${failed[@]}"; exit 1; fi
