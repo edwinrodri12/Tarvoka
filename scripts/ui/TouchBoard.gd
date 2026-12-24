@@ -11,6 +11,7 @@ const Conquest = preload("res://scripts/core/ConquestOpening.gd")
 const Commands = preload("res://scripts/core/MatchCommands.gd")
 const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const BasicAI = preload("res://scripts/core/BasicAI.gd")
+const Orders = preload("res://scripts/lan/LanOrders.gd")
 const BattleCodec = preload("res://scripts/core/SaveCodec.gd")
 const SaveStore = preload("res://scripts/core/SaveStore.gd")
 const TacticalHints = preload("res://scripts/core/TacticalHints.gd")
@@ -59,6 +60,9 @@ var modern_roster := false
 var ai_enabled := true # Faction 1 is computer-controlled; disable for local two-player tests.
 # Presentation only. Initial/load recovery stays synchronous for compatibility.
 var ai_detailed := false
+# Somebody on another phone commands the rival side (scripts/lan). While
+# they play, the board waits and shows their orders like the computer's.
+var remote: Node = null
 var _ai_running := false
 var _ai_actions_left := 0
 var _ai_counts: Dictionary = {}
@@ -863,9 +867,11 @@ func _process(delta: float) -> void:
             if float(motion_effects[i]["elapsed"]) >= float(motion_effects[i].get("duration",0.32)):
                 motion_effects.remove_at(i)
         needs_redraw = true
-    if _ai_running and ai_detailed:
+    if _ai_running and (ai_detailed or remote != null):
         _ai_delay -= dt
-        if _ai_delay <= 0.0:
+        if _ai_delay <= 0.0 and (remote == null or remote.has_step() or int(state.get("winner",-1)) != -1):
+            if remote != null:
+                _ai_actions_left = 1
             if not _advance_ai_action():
                 _complete_ai_turn()
                 if not _ai_running:
@@ -1413,24 +1419,29 @@ func _commit_order(order: Dictionary) -> bool:
         if not TacticalHints.attack_options(state,unit_id,cell).has(enemy_id):
             message = "Objetivo ya no disponible."
             return false
-        result = Session.attack(state, unit_id, enemy_id)
+        result = _carry({"kind":"attack","unit":unit_id,"target":enemy_id})
     elif kind == "move":
         if not TacticalHints.for_unit(state,unit_id)["moves"].has(cell):
             message = "Destino ya no disponible."
             return false
-        result = Session.move(state, unit_id, cell)
+        result = _carry({"kind":"move","unit":unit_id,"cell":cell})
     elif kind in ["deploy_camp","attack_camp"]:
         var intent: Dictionary=TacticalHints.camp_intent(state,unit_id,cell)
         if intent.is_empty() or intent.get("kind")!=kind or intent.get("target_id")!=enemy_id:
             message="Campamento u orden ya no disponible."
             return false
-        result=Session.deploy_camp(state,unit_id,enemy_id) if kind=="deploy_camp" else Session.attack_camp(state,unit_id,cell)
+        result=_carry({"kind":kind,"unit":unit_id,"camp":enemy_id} if kind=="deploy_camp" else {"kind":kind,"unit":unit_id,"cell":cell})
     else:
         message = "Orden no valida."
         return false
+    if result.get("pending",false):
+        return true
     if not result.get("valid", false):
         message = "Accion no permitida."
         return false
+    return _finish_order(kind,unit_id,cell,enemy_id,result)
+
+func _finish_order(kind: String, unit_id: String, cell: Vector2i, enemy_id: String, result: Dictionary) -> bool:
     var prior_state: Dictionary = state
     state = result["state"]
     if kind == "attack":
@@ -1493,10 +1504,15 @@ func resupply_selected() -> bool:
     if not can_resupply_selected():
         message = "Reabastecimiento no disponible: requiere base amiga o camion logistico, creditos y suministros gastados."
         return false
-    var action: Dictionary = Session.resupply(state, selected_id)
+    var action: Dictionary = _carry({"kind":"resupply","unit":selected_id})
+    if action.get("pending",false):
+        return true
     if not action.get("valid", false):
         message = "Reabastecimiento rechazado."
         return false
+    return _finish_resupply(action)
+
+func _finish_resupply(action: Dictionary) -> bool:
     state = action["state"]
     _play_public_action_sfx("supply")
     var source_label := "camion logistico" if str(action.get("source_kind", "")) == "truck" else "instalacion aliada"
@@ -1524,15 +1540,20 @@ func can_develop()->bool:
 func develop(order:Dictionary)->bool:
     if not can_develop():
         return false
-    var before:Dictionary = state
     var result:Dictionary
     match order.get("action",""):
-        "power": result=Session.activate_power(state)
-        "upgrade": result=Session.upgrade_facility(state,order.cell)
-        "refit": result=Session.refit_unit(state,order.id,order.kit)
+        "power": result=_carry({"kind":"power"})
+        "upgrade": result=_carry({"kind":"upgrade","cell":order.cell})
+        "refit": result=_carry({"kind":"refit","unit":order.id,"kit":order.kit})
         _: return false
+    if result.get("pending",false):
+        return true
     if not result.valid:
         return false
+    return _finish_development(result)
+
+func _finish_development(result:Dictionary)->bool:
+    var before:Dictionary = state
     state=result.state
     cancel_selection()
     message=result.get("summary","Instalación mejorada a nivel "+str(result.get("tier","")))
@@ -1561,10 +1582,15 @@ func buy_selected(role: String) -> bool:
     if not can_purchase_selected(role):
         message = "No se puede producir: revisa creditos, propietario y espacio."
         return false
-    var action: Dictionary = Session.purchase(state, selected_factory_pos, role)
+    var action: Dictionary = _carry({"kind":"purchase","cell":selected_factory_pos,"role":role})
+    if action.get("pending",false):
+        return true
     if not action.get("valid", false):
         message = "No se pudo producir la unidad."
         return false
+    return _finish_purchase(role,action)
+
+func _finish_purchase(role: String, action: Dictionary) -> bool:
     state = action["state"]
     _play_public_action_sfx("ui_confirm")
     selected_factory_pos = Vector2i(-1,-1)
@@ -1894,10 +1920,12 @@ func finish_turn() -> void:
     if not pending_order.is_empty():
         message="Confirma o cancela la orden antes de terminar turno."
         return
+    var result: Dictionary = _carry({"kind":"end_turn"})
+    if result.get("valid", false):
+        _finish_own_turn(result)
+
+func _finish_own_turn(result: Dictionary) -> void:
     var previous: Dictionary = state.duplicate(true)
-    var result: Dictionary = Session.end_turn(state)
-    if not result.get("valid", false):
-        return
     state = result["state"]
     # Hotseat changes the viewer. Transient effects from the old human
     # must not disclose hidden paths, shots or headings to the next one.
@@ -1953,7 +1981,7 @@ func finish_turn() -> void:
     if _computer_on_duty():
         _ai_report_credits = previous.has("economy")
         _ai_start_credits = int(previous["economy"]["credits"][0]) if _ai_report_credits else 0
-        if ai_detailed and _begin_ai_turn():
+        if (ai_detailed or remote != null) and _begin_ai_turn():
             # Persist the start of the computer phase, never a partial replay.
             # Recovery executes the same deterministic decisions synchronously.
             _write_autosave()
@@ -1970,10 +1998,69 @@ func _computer_on_duty() -> bool:
     return ai_enabled and Commands.computer_turn(state)
 
 func _may_command() -> bool:
+    if remote != null and (remote.awaiting() or not remote.connected):
+        return false
     return Commands.at_the_controls(state,ai_enabled)
 
+# Every order given on this phone goes through here.
+func _carry(order: Dictionary) -> Dictionary:
+    if remote == null:
+        return Orders.apply(state,order)
+    var result: Dictionary = remote.carry(state,order)
+    if result.get("refused",false):
+        state = result["state"] # The board of the other phone rules.
+    return result
+
+# Seats this board in a match against another phone.
+func play_remote(match_node: Node, opening: Dictionary) -> void:
+    remote = match_node
+    ai_enabled = true
+    autosave_enabled = false
+    remote.resolved.connect(_on_remote_resolved)
+    remote.refreshed.connect(_on_remote_refreshed)
+    if not opening.is_empty():
+        _adopt_battle(opening,false,false)
+        message = "Partida por Wi-Fi."
+    if ai_enabled and Commands.computer_turn(state):
+        _begin_ai_turn()
+
+func stop_remote() -> void:
+    if remote == null:
+        return
+    remote.resolved.disconnect(_on_remote_resolved)
+    remote.refreshed.disconnect(_on_remote_refreshed)
+    remote = null
+    _reset_ai_presentation()
+
+# The phone that keeps the battle has answered an order of this one.
+func _on_remote_resolved(order: Dictionary, result: Dictionary) -> void:
+    if not result["valid"]:
+        state = result["state"]
+        cancel_selection()
+        message = "Orden no aceptada: el tablero se ha actualizado."
+        queue_redraw()
+        return
+    var unit: String = order.get("unit","")
+    match order.get("kind",""):
+        "move","attack_camp": _finish_order(order["kind"],unit,order["cell"],"",result)
+        "attack": _finish_order("attack",unit,Vector2i(-1,-1),order["target"],result)
+        "deploy_camp": _finish_order("deploy_camp",unit,Vector2i(-1,-1),order["camp"],result)
+        "resupply": _finish_resupply(result)
+        "power","upgrade","refit": _finish_development(result)
+        "purchase": _finish_purchase(order["role"],result)
+        "end_turn": _finish_own_turn(result)
+        _: state = result["state"]
+    queue_redraw()
+
+func _on_remote_refreshed(fresh: Dictionary) -> void:
+    _adopt_battle(fresh,false,false)
+    message = "Conexión recuperada."
+    if _computer_on_duty():
+        _begin_ai_turn()
+
 func set_ai_detailed(enabled: bool) -> void:
-    ai_detailed = enabled
+    ai_detailed = enabled or remote != null
+    enabled = ai_detailed
     # Switching to fast while a phase is playing finishes that same phase.
     if not enabled and _ai_running:
         _run_ai_turns()
@@ -2040,7 +2127,7 @@ func _advance_ai_action() -> bool:
         return false
     _ai_actions_left -= 1
     var prior_state: Dictionary = state
-    var result: Dictionary = BasicAI.step(state)
+    var result: Dictionary = BasicAI.step(state) if remote == null else remote.step(state)
     if not result.get("valid", false):
         return false
     state = result["state"]
@@ -2048,7 +2135,7 @@ func _advance_ai_action() -> bool:
     var kind: String = str(result.get("action",""))
     _ai_last_action_attack = kind in ["attack","attack_camp"]
     if kind=="power":
-        _present_power(prior_state,result.summary,true)
+        _present_power(prior_state,result.get("summary",""),true)
     var committed_event:Dictionary={"kind":kind,"unit_id":str(result.get("unit_id",result.get("attacker_id",""))),"result":result}
     # Internal, synchronous presentation context only. Hidden and fast AI
     # orders must not allocate a receipt or extend the presentation pause.
@@ -2091,7 +2178,7 @@ func _complete_ai_turn() -> void:
         message = "Ejercicio finalizado." if campaign_locked else "Victoria de faccion %d." % (int(state["winner"]) + 1)
         return
     var before_score: Dictionary = state.duplicate(true)
-    var next: Dictionary = Session.end_turn(state)
+    var next: Dictionary = Session.end_turn(state) if remote == null else remote.close_turn(state)
     if next.get("valid", false):
         state = next["state"]
         tactical_phase_completed.emit(int(before_score["faction"]))
@@ -2121,6 +2208,8 @@ func _play_ai_turn() -> void:
         _run_ai_turns()
 
 func _run_ai_turns() -> void:
+    if remote != null:
+        return # A person takes the time they need.
     while _ai_running:
         while _advance_ai_action():
             pass

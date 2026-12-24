@@ -76,7 +76,7 @@ func _run() -> void:
     scene._show_home_menu()
     var home: Control = scene.home_menu
     assert(home.visible)
-    assert(home.primary_buttons["Multijugador"].disabled)
+    assert(not home.primary_buttons["Multijugador"].disabled)
     assert(board.state == snapshot)
     home.primary_buttons["Continuar"].pressed.emit()
     assert(not home.visible and board.state == snapshot)

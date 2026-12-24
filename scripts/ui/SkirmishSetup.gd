@@ -81,6 +81,7 @@ var paste_map_button: Button
 var apply_map_button: Button
 var summary: Label
 var start_button: Button
+var advanced: Button
 var map_preview: Control
 var map_section:Label
 var map_title:=Label.new()
@@ -443,7 +444,7 @@ func _ready() -> void:
     footer_faction_button.pressed.connect(func(): factions_requested.emit())
     actions.add_child(footer_faction_button)
     Chrome.emphasize(footer_faction_button,"secondary")
-    var advanced := Button.new()
+    advanced = Button.new()
     advanced.text = "MÁS OPCIONES"
     advanced.custom_minimum_size.y = 54
     advanced.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -587,6 +588,17 @@ func load_choices(values: Dictionary) -> void:
     _nation_wishes = {values.get("format",""):values.get("nations",[]).duplicate()}
     seed_picker.value = clampi(int(values.get("seed",12345)),Scenarios.MIN_SEED,Scenarios.MAX_SEED)
     _changed(true)
+
+# A match between two phones is always one against one.
+func set_duel(value: bool) -> void:
+    for picker in [format_picker,allies_picker,rivals_picker]:
+        picker.disabled = value
+    editor_button.visible = not value
+    advanced.visible = not value
+    start_button.text = "CREAR Y VER EL CÓDIGO" if value else "INICIAR BATALLA"
+    if value and not _format.is_empty():
+        select_format("")
+        _changed(true)
 
 func set_factions(values: Dictionary) -> void:
     if not Identity.is_valid(values):

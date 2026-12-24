@@ -428,3 +428,17 @@ Peticiones de Edwin: misiones de historia como la escaramuza (pantalla completa 
 - **Prueba de C04.** `test_campaign_c04_render` exigía animar un avance de dos casillas que el juego no anima por diseño. Ahora lo comprueba en el segundo tramo, de una casilla.
 
 Pendiente: validación en el S23 Ultra. El tablero de práctica de la Academia sigue siendo plano. Las referencias de HUD de Android en CI pueden necesitar capturas nuevas por los botones retirados.
+
+## Continuación: infantería, campamentos, editor y duelo por Wi-Fi (24 de diciembre)
+
+- **Infantería reducida.** Se compran Fusilero, Baluarte y especialistas, solo en el cuartel. El camión de suministros sale del taller de blindados. Rastreador, Asaltante y Rompedor se conservan para partidas antiguas e historia. Ver [DECISIONS.md](../DECISIONS.md) y [EVOLUCION_43.md](EVOLUCION_43.md).
+- **Campamentos** abiertos en partidas normales, salvo todos contra todos.
+- **Editor de mapas en 3D** y evolución con poderes activos por defecto. Ver [EDITOR_MAPAS_3D.md](EDITOR_MAPAS_3D.md).
+- **Online.** Duelo entre dos teléfonos por Wi-Fi, sin servidor. Ver [ONLINE_WIFI_43.md](ONLINE_WIFI_43.md). Falta probarlo con dos teléfonos.
+- **Pantalla de carga.** Los consejos quedaban fuera de la pantalla; ya se leen.
+
+**Punto exacto de continuación:**
+1. Historia: ritmo más rápido (menos capítulos solo con infantería), paso entre capítulos y transiciones.
+2. Duelo por Wi-Fi: recuperar la partida si se cierra el teléfono que la creó.
+3. Edificios: comprobar base naval y campamentos con su último arte en batalla e historia.
+4. Lista de rendimiento y memoria de las secciones anteriores.

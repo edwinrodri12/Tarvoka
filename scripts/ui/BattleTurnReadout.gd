@@ -47,7 +47,7 @@ static func snapshot(state: Dictionary, selected_id: String,
         # No enemy army totals, supply states, selected-unit stats or
         # "ready" counts: those may be concealed by fog of war.
         result["title"] = "TURNO DEL RIVAL"
-        result["turn_text"] = "La IA está actuando"
+        result["turn_text"] = "El rival está actuando"
         result["detail"] = "Espera a que termine el turno enemigo."
         result["tint"] = RED
         result["state"] = "enemy"

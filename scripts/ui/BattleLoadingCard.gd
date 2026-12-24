@@ -61,6 +61,7 @@ func _init() -> void:
 	_tip_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tip_panel.add_theme_stylebox_override("panel",Chrome.box_style(Color("#0A1C2BE0"),Chrome.EDGE,9,9))
 	add_child(_tip_panel)
+	_tip_panel.minimum_size_changed.connect(_layout,CONNECT_DEFERRED)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation",12)
 	_tip_panel.add_child(row)
@@ -202,6 +203,9 @@ func _layout() -> void:
 	army.size = Vector2(size.x,82.0)
 	var wide: float = minf(760.0,size.x-60.0)
 	_tip_panel.position = Vector2((size.x-wide)*0.5,size.y-164.0)
+	# The text wraps at its real width; measured narrow, it made the panel so
+	# tall that the advice ended below the screen.
+	tip_text.custom_minimum_size.x = wide-110.0
 	_tip_panel.size = Vector2(wide,84.0)
 	queue_redraw()
 

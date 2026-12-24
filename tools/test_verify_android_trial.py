@@ -38,6 +38,16 @@ class TrialTests(unittest.TestCase):
             with self.subTest(text=text), self.assertRaises(ValueError):
                 trial.manifest(text, MANIFEST)
 
+    def test_only_the_network_permission(self):
+        element = "\n    E: uses-permission (line=20)\n"
+        row = trial.PERMISSION+"\n"
+        self.assertEqual(trial.manifest(BADGING+row, MANIFEST+element)["targetSdkVersion"], 34)
+        for badging, xml in ((BADGING+row, MANIFEST), (BADGING, MANIFEST+element), (BADGING+row*2, MANIFEST+element*2),
+                             (BADGING+row.replace("INTERNET", "CAMERA"), MANIFEST+element),
+                             (BADGING+row+"uses-permission: name='android.permission.CAMERA'\n", MANIFEST+element*2)):
+            with self.subTest(badging=badging), self.assertRaises(ValueError):
+                trial.manifest(badging, xml)
+
     def test_xml_flags(self):
         for flag in ("E: uses-permission-sdk-23", "A: android:testOnly(0x1)=(type 0x12)0xffffffff",
                      "A: android:debuggable(0x1)=(type 0x12)0x1"):

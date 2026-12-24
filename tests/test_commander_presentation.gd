@@ -99,7 +99,7 @@ func _run() -> void:
     assert(desktop.turns[1].text == "EN TURNO")
     board.ai_enabled = true
     screen._process(0.0)
-    assert(mobile.turns[1].text == "TURNO IA")
+    assert(mobile.turns[1].text == "TURNO RIVAL")
     board.state["winner"] = 0
     screen._process(0.0)
     assert(mobile.turns[0].text == "VICTORIA")

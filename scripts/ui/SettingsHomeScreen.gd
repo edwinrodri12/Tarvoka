@@ -439,7 +439,7 @@ func _refresh() -> void:
         detail_heading.text = "TARVOKA · DESARROLLO"
         detail_copy.text = ("Juego original de estrategia militar por turnos.\n"
             + "Campaña La Red de Meridian en desarrollo.\n"
-            + "El multijugador Online está previsto para el futuro.")
+            + "Online: duelo entre dos teléfonos por Wi-Fi. El juego por internet está previsto para el futuro.")
         secondary_badges.text = "Proyecto en desarrollo · sin versión comercial publicada"
     # Never present inactive categories as editable toggles.
 

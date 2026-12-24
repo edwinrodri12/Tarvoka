@@ -30,6 +30,8 @@ const BuildingInfoCard = preload("res://scripts/ui/BuildingInfoPanel.gd")
 const CommandMenu = preload("res://scripts/ui/CommandMenu.gd")
 const HomeMenu = preload("res://scripts/ui/HomeMenu.gd")
 const CreditsHomeScreen = preload("res://scripts/ui/CreditsHomeScreen.gd")
+const LanScreen = preload("res://scripts/ui/LanScreen.gd")
+const LanMatch = preload("res://scripts/lan/LanMatch.gd")
 const SettingsHomeScreen = preload("res://scripts/ui/SettingsHomeScreen.gd")
 const StoryChapterMenu = preload("res://scripts/ui/StoryChapterMenu.gd")
 const CampaignAccess = preload("res://scripts/core/CampaignAccess.gd")
@@ -122,6 +124,11 @@ var _menu_safe_last_receipt := ""
 var _menu_safe_native_raw := ""
 var _menu_safe_command_receipt_live := false
 var home_credits_menu: Control
+var lan_screen: LanScreen
+var lan_match: Node
+var _lan_creating := false # The skirmish setup is preparing a Wi-Fi match.
+var _lan_notice: PanelContainer
+var _lan_notice_text: Label
 var home_settings_menu: Control
 var story_chapter_menu: Control
 var saved_matches_menu: Control
@@ -440,6 +447,8 @@ func _route_system_back() -> void:
         _close_settings_from_home()
     elif home_credits_menu.is_visible_in_tree():
         _close_credits_from_home()
+    elif lan_screen.is_visible_in_tree():
+        lan_screen.request_back()
     elif home_menu.is_visible_in_tree():
         home_menu.request_system_back()
     elif results_panel.is_visible_in_tree():
@@ -1176,6 +1185,16 @@ func _ready() -> void:
     home_credits_menu = CreditsHomeScreen.new()
     add_child(home_credits_menu)
     home_credits_menu.close_requested.connect(_close_credits_from_home)
+
+    lan_screen = LanScreen.new()
+    add_child(lan_screen)
+    home_menu.online_requested.connect(_open_lan_screen)
+    lan_screen.back_requested.connect(_close_lan_screen)
+    lan_screen.create_requested.connect(_create_lan_match)
+    lan_screen.join_requested.connect(_join_lan_match)
+    lan_screen.network_requested.connect(_next_lan_network)
+    lan_screen.resume_requested.connect(_resume_lan_battle)
+    lan_screen.leave_requested.connect(_leave_lan_match)
 
     story_chapter_menu = StoryChapterMenu.new()
     add_child(story_chapter_menu)
@@ -2353,7 +2372,7 @@ func _refresh_strategic_header(summary_key: int) -> void:
 func _terminal_results_blocked() -> bool:
     if _startup_navigation_pending:
         return true
-    for screen in [home_menu,home_settings_menu,home_credits_menu,
+    for screen in [home_menu,home_settings_menu,home_credits_menu,lan_screen,
             story_chapter_menu,saved_matches_menu,skirmish_setup,
             faction_selector,unit_art_gallery]:
         if is_instance_valid(screen) and screen.visible:
@@ -2641,9 +2660,13 @@ func _end_turn() -> void:
             readout["tint"])
 
 func _save_game() -> void:
+    if _lan_forbids():
+        return
     board.save_game()
 
 func _load_game(path: String = "user://tarvoka_battle_v1.json") -> bool:
+    if _lan_forbids():
+        return false
     if not board.load_game(path):
         return false
     _sync_restored_battle()
@@ -2690,6 +2713,8 @@ func _restart_complete() -> void:
     _new_game()
 
 func _new_game() -> void:
+    if _lan_forbids():
+        return
     _pending_local_map.clear()
     var mode_name := "Simétrico" if balance_picker.get_selected_id() == 1 else "Entrenamiento"
     var fog_name := "niebla de guerra" if fog_picker.get_selected_id() == 1 else "mapa visible"
@@ -2721,6 +2746,10 @@ func _new_game() -> void:
         Winter.from_index(biome_picker.get_selected_id()))
     if Scenarios.uses_seed(scenario_picker.get_selected_id()):
         map_name += " (semilla %d)" % int(map_seed_picker.value)
+    if _lan_creating:
+        # Nothing is replaced: the saved battle waits for its player.
+        _confirm_new_game()
+        return
     new_game_dialog.dialog_text = "%s\n%s · Comienza %s\n%s · %s · %s\n%s · bioma %s · %s" % [
         map_name, objective_name, starter_name, mode_name, roster_name, urban_name,
         fog_name, biome_name, weather_name]
@@ -2795,6 +2824,10 @@ func _confirm_new_game() -> void:
         return
     _close_live_3d_for_navigation(false)
     _close_results_screen()
+    var for_lan := _lan_creating
+    if for_lan:
+        board.autosave_enabled = false
+        board.ai_enabled = false # Red is the other phone, not the computer.
     var seed: int = int(map_seed_picker.value) if Scenarios.uses_seed(scenario_picker.get_selected_id()) else 0
     var next_identity: Dictionary = _pending_visual_factions if Identity.is_valid(_pending_visual_factions) else (Identity.from_state(board.state) if board.state.has(Identity.STATE_FIELD) else {})
     board.new_game(scenario_picker.get_selected_id(), balance_picker.get_selected_id() == 1, fog_picker.get_selected_id() == 1, relay_picker.get_selected_id() == 1, roster_picker.get_selected_id() != 0, economy_picker.get_selected_id() == 1, roster_picker.get_selected_id() == 2, first_picker.get_selected_id(), seed, _selected_map_size(), next_identity,
@@ -2816,6 +2849,8 @@ func _confirm_new_game() -> void:
     if skirmish_setup != null and skirmish_setup.visible:
         skirmish_setup.hide()
         _set_compact_hud(OS.has_feature("mobile"))
+    if for_lan:
+        _host_lan_match()
     _schedule_default_battle_3d()
     battle_session_replaced.emit()
 
@@ -2934,7 +2969,7 @@ func _refresh_production_catalog() -> void:
 # Rendering visibility only: do not pause AI, alter orders, replace state,
 # toggle the compact HUD preference or change the saved battle.
 func _opaque_navigation_screens() -> Array:
-    return [home_menu,home_settings_menu,home_credits_menu,story_chapter_menu,
+    return [home_menu,home_settings_menu,home_credits_menu,lan_screen,story_chapter_menu,
         saved_matches_menu,skirmish_setup,faction_selector,unit_art_gallery]
 
 # Menus remain full-screen opaque siblings. Only their PanelContainer
@@ -3215,6 +3250,13 @@ func _sync_tactical_layout_visibility() -> void:
 func _show_home_menu() -> void:
     _startup_navigation_pending = false
     _close_live_3d_for_navigation()
+    if lan_match != null:
+        # The rival is waiting: leaving is asked for, never done on the way.
+        _close_results_screen()
+        command_menu.hide()
+        _refresh_lan()
+        _reveal_screen(lan_screen)
+        return
     _pending_visual_factions.clear()
     if faction_selector != null:
         faction_selector.hide()
@@ -3259,6 +3301,10 @@ func _continue_from_home() -> void:
     _schedule_default_battle_3d()
 
 func _prepare_skirmish() -> void:
+    if lan_match != null:
+        _show_home_menu()
+        return
+    skirmish_setup.set_duel(false)
     _close_live_3d_for_navigation()
     _close_results_screen()
     home_menu.hide()
@@ -3309,6 +3355,9 @@ func _confirm_faction_selection(values: Dictionary) -> void:
 func _back_from_skirmish() -> void:
     _pending_visual_factions.clear()
     skirmish_setup.hide()
+    if _lan_creating:
+        _open_lan_screen()
+        return
     _reveal_screen(home_menu)
 
 func _show_advanced_skirmish() -> void:
@@ -3351,6 +3400,126 @@ func _return_home_from_arsenal() -> void:
     if _gallery_from_home:
         _gallery_from_home = false
         _show_home_menu()
+
+# --- match between two phones over Wi-Fi ---------------------------------
+
+func _open_lan_screen() -> void:
+    _lan_creating = false
+    skirmish_setup.set_duel(false)
+    home_menu.hide()
+    lan_screen.show_start()
+    _reveal_screen(lan_screen)
+
+func _close_lan_screen() -> void:
+    lan_screen.hide()
+    _reveal_screen(home_menu)
+
+func _create_lan_match() -> void:
+    lan_screen.hide()
+    _prepare_skirmish()
+    _lan_creating = true
+    skirmish_setup.set_duel(true)
+
+func _new_lan_match() -> void:
+    lan_match = LanMatch.new()
+    add_child(lan_match)
+    lan_match.status_changed.connect(_refresh_lan)
+
+func _host_lan_match() -> void:
+    _lan_creating = false
+    skirmish_setup.set_duel(false)
+    _new_lan_match()
+    if not lan_match.host(board.state):
+        _leave_lan_match("Este teléfono no está en ninguna red Wi-Fi. Conéctate a una o activa el punto de acceso y vuelve a intentarlo.")
+        return
+    lan_match.rival_arrived.connect(_resume_lan_battle)
+    board.play_remote(lan_match,{})
+    _refresh_lan()
+    _reveal_screen(lan_screen)
+
+func _join_lan_match(code: String) -> void:
+    _new_lan_match()
+    lan_match.joined.connect(_enter_lan_battle)
+    lan_match.finished.connect(_leave_lan_match)
+    if not lan_match.join(code):
+        _leave_lan_match("Ese código no es válido. Revisa las diez letras y números.")
+        return
+    _refresh_lan()
+
+func _enter_lan_battle() -> void:
+    _close_results_screen()
+    board.play_remote(lan_match,lan_match.view)
+    _set_compact_hud(OS.has_feature("mobile"))
+    _sync_restored_battle()
+    _resume_lan_battle()
+
+func _resume_lan_battle() -> void:
+    lan_screen.hide()
+    _refresh_lan()
+    _schedule_default_battle_3d()
+
+func _next_lan_network() -> void:
+    lan_match.next_network()
+    _refresh_lan()
+
+# Back to the battle that was saved before the match.
+func _leave_lan_match(note: String = "") -> void:
+    _close_live_3d_for_navigation()
+    _close_results_screen()
+    board.stop_remote()
+    lan_match.leave()
+    lan_match.queue_free()
+    lan_match = null
+    board.ai_enabled = true
+    if board.autosave_enabled == false:
+        if not board.resume_autosave():
+            board.new_game()
+        board.autosave_enabled = true
+        _sync_restored_battle()
+    _refresh_lan()
+    lan_screen.show_start(note)
+    _reveal_screen(lan_screen)
+
+func _lan_forbids() -> bool:
+    if lan_match == null:
+        return false
+    board.message = "No disponible en una partida por Wi-Fi."
+    return true
+
+func _refresh_lan() -> void:
+    if _lan_notice == null:
+        var layer := CanvasLayer.new()
+        layer.layer = 40
+        add_child(layer)
+        _lan_notice = PanelContainer.new()
+        _lan_notice.name = "AvisoWifi"
+        _lan_notice.add_theme_stylebox_override("panel",GameUiTheme.box_style(Color("#102332F2"),GameUiTheme.GOLD,9,9))
+        _lan_notice.theme = theme
+        layer.add_child(_lan_notice)
+        _lan_notice.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+        _lan_notice.grow_horizontal = Control.GROW_DIRECTION_BOTH
+        _lan_notice.offset_top = 74
+        var row := HBoxContainer.new()
+        row.add_theme_constant_override("separation",14)
+        _lan_notice.add_child(row)
+        _lan_notice_text = Label.new()
+        _lan_notice_text.add_theme_font_size_override("font_size",18)
+        row.add_child(_lan_notice_text)
+        var options := Button.new()
+        options.text = "OPCIONES"
+        options.custom_minimum_size = Vector2(110,44)
+        options.pressed.connect(_show_home_menu)
+        row.add_child(options)
+        GameUiTheme.emphasize(options,"secondary")
+        lan_screen.visibility_changed.connect(_refresh_lan)
+    if lan_match == null:
+        _lan_notice.hide()
+        return
+    var status: String = lan_match.status()
+    _lan_notice_text.text = status
+    _lan_notice.visible = lan_match.arrived and not lan_match.connected and not lan_screen.visible and int(board.state.get("winner",-1)) == -1
+    var page := "playing" if lan_match.arrived else ("waiting" if lan_match.hosting else "joining")
+    lan_screen.show_match(page,lan_match.code if lan_match.hosting else "",status,lan_match.networks.size())
 
 func _open_credits_from_home() -> void:
     home_menu.hide()

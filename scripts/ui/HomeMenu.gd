@@ -6,6 +6,7 @@ const SafeMenuExtent = preload("res://scripts/ui/MenuSafeLayout.gd")
 signal continue_requested
 signal story_requested
 signal skirmish_requested
+signal online_requested
 signal arsenal_requested
 signal settings_requested
 signal academy_requested
@@ -150,7 +151,7 @@ func _ready() -> void:
     _navigation.add_child(section)
     _menu_option("Modo historia","La Red de Meridian  ·  50 capítulos","01",func(): story_requested.emit(),true,true)
     _menu_option("Escaramuza","Batallas y mapas personalizados","02",func(): skirmish_requested.emit())
-    _menu_option("Online","Multijugador en línea  ·  Próximamente","03",Callable(),false)
+    _menu_option("Online","Duelo entre dos teléfonos por Wi-Fi","03",func(): online_requested.emit())
     _menu_option("Arsenal","Unidades y modelos de TARVOKA","04",func(): arsenal_requested.emit())
     _menu_option("Partidas guardadas","Reanudar o cargar una batalla","05",func(): saves_requested.emit())
     _menu_option("Academia","Aprende las órdenes sin arriesgar tu partida","06",func(): academy_requested.emit(),true,false,"OpcionAcademia")

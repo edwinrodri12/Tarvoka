@@ -113,10 +113,10 @@ func bind_state(state: Dictionary, vs_ai: bool) -> void:
         names[side].tooltip_text = title
         names[side].add_theme_color_override("font_color",tint.lightened(0.22))
         bars[side].color = tint if (winner == -1 and active == side) or winner == side else tint.darkened(0.50)
-        var role := "JUGADOR" if side == 0 else ("IA" if vs_ai else "JUGADOR 2")
+        var role := "JUGADOR" if side == 0 else ("RIVAL" if vs_ai else "JUGADOR 2")
         if winner != -1:
             role = "VICTORIA" if winner == side else "DERROTA"
         elif active == side:
-            role = "EN TURNO" if side == 0 or not vs_ai else "TURNO IA"
+            role = "EN TURNO" if side == 0 or not vs_ai else "TURNO RIVAL"
         turns[side].text = role
-        turns[side].add_theme_color_override("font_color",Chrome.GOLD if role in ["EN TURNO","TURNO IA","VICTORIA"] else Chrome.MUTED)
+        turns[side].add_theme_color_override("font_color",Chrome.GOLD if role in ["EN TURNO","TURNO RIVAL","VICTORIA"] else Chrome.MUTED)

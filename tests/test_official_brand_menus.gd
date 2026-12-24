@@ -204,14 +204,14 @@ func _run() -> void:
     # Approved commercial home adds Online, Créditos and Salir beyond the old 7-key registry.
     assert(home != null and home.primary_buttons.size() >= 8)
     assert(home.primary_buttons.has("Online"))
-    assert(home.primary_buttons["Online"].disabled)
+    assert(not home.primary_buttons["Online"].disabled)
     assert(home.primary_buttons.has("Créditos"))
     assert(home.primary_buttons.has("Salir"))
     assert(home.showcase_emblems.size() == 8)
     for shield in home.showcase_emblems:
         assert(shield.texture != null)
     assert(home.primary_buttons.has("Partidas guardadas"))
-    assert(home.primary_buttons["Multijugador"].disabled)
+    assert(not home.primary_buttons["Multijugador"].disabled)
     assert(home.hero != null and home.action_card != null)
     assert(home._brand_image.texture != null)
     # Verify the exact imported resource used by an exported game, not
