@@ -79,7 +79,7 @@ func _ready() -> void:
     Chrome.emphasize(back,"secondary")
 
     var explain := Label.new()
-    explain.text = "ESCARAMUZAS · Dos ranuras verificadas. Los capítulos de Historia mantienen guardados independientes."
+    explain.text = "ESCARAMUZAS · Una partida automática y otra manual. La historia se guarda aparte, capítulo a capítulo."
     page_explanation = explain
     explain.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     explain.add_theme_color_override("font_color",Chrome.MUTED)

@@ -17,12 +17,12 @@ func _ready() -> void:
     briefing = {
         "title":"13 · SUELO DE CENIZA","faction":3,
         "opening":"INGENIERÍA: No habrá combustible si perdemos la refinería. El dron alcanzará la planta al final de la quinta ronda.",
-        "objective":"Confederación Solar. Reacondiciona un G09 por 750 créditos, enciende la batería local y toma la refinería intacta con infantería. Ocho rondas.",
+        "objective":"Confederación Solar. Reacondiciona un tanque por 750 créditos, enciende la batería local y toma la refinería intacta con infantería. Ocho rondas.",
         "optional":"Pulsa APOYO para usar el taller. Lleva infantería a CONTROL y activa la batería. Selecciona el camión y señala el tanque adyacente para transferir sus reservas.",
         "locked":"Completa el capítulo 12 para iniciar la recuperación.",
-        "victory":"VICTORIA · PERFIL G09 TANQUE DESBLOQUEADO",
+        "victory":"VICTORIA · TANQUE DESBLOQUEADO",
         "events":Mission.EVENTS,
-        "choices":{},"support_actions":{"fabricate":"FABRICAR G09"},
+        "choices":{},"support_actions":{"fabricate":"FABRICAR TANQUE"},
         "markers":{Mission.WORKSHOP:"TALLER",Mission.CONSOLE:"CONTROL",Mission.REFINERY:"REFINERÍA"},
         "failures":{"refinery":"El dron alcanzó la planta.","infantry":"Ninguna escuadra puede recuperar la refinería.","deadline":"Terminó el plazo sin asegurar la planta."}
     }

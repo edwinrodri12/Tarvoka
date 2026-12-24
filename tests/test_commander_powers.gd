@@ -71,26 +71,27 @@ func _verify(side: int, key: String) -> void:
     match key:
         "alianza_norte":
             assert(after[1].ammo == Logistics.ammo_capacity("tank") and after[1].fuel == Logistics.fuel_capacity("tank"))
+            assert(after[0].hp == 10 and after[1].hp == 3)
             assert(after[2].supply_ammo == Logistics.TRUCK_AMMO_CAP and after[2].supply_used)
         "pacto_escarlata":
             assert(not after[0].acted and after[0].moved and not after[0].has("volley_spent"))
             assert(Session.attack(result.state,"a","e").valid)
         "union_verde":
-            assert(after[0].hp == 10 and after[1].hp == 5)
+            assert(after[0].hp == 10 and after[1].hp == 4)
         "confederacion_solar":
-            assert(result.state.economy.credits[side] == state.economy.credits[side] + 1250)
+            assert(result.state.economy.credits[side] == state.economy.credits[side] + 350)
             assert(result.state.economy.credits[1-side] == state.economy.credits[1-side])
         "sindicato_violeta":
             assert(Actions.preview_exchange(army[0],army[4]).counter_damage > 0)
             assert(Actions.preview_exchange(after[0],after[4]).counter_damage == 0)
-            assert(not Session.end_turn(result.state).state.units[4].reacted)
+            assert(not Session.end_turn(result.state).state.units[4].reacted and after[4].hp == army[4].hp-1)
         "legion_ambar":
-            assert(after[4].hp == army[4].hp - 3 and after[5].hp == army[5].hp - 3)
+            assert(after[4].hp == army[4].hp - 2 and after[5].hp == army[5].hp - 2)
         "dominio_turquesa":
-            assert(not after[1].moved and after[1].fuel == 1 and after[0].acted)
+            assert(not after[1].moved and after[1].fuel == 1 and after[0].acted and after[1].hp == 4 and after[0].hp == 9)
             assert(Session.move(result.state,"b",Vector2i(1,4)).valid)
         "orden_onix":
-            assert(after[4] == army[4] and after[5].hp == maxi(1,army[5].hp-8))
+            assert(after[4] == army[4] and after[5].hp == maxi(1,army[5].hp-4))
         _: assert(false)
 
 func _cooldown(side: int) -> void:
@@ -162,7 +163,7 @@ func _priority() -> void:
     for i in range(state.units.size()):
         if result.state.units[i].hp < state.units[i].hp:
             changes[state.units[i].id] = result.state.units[i].hp
-    assert(changes.size() == 4)
+    assert(changes.size() == 3)
     state.units.reverse()
     for unit in Powers.activate(state).state.units:
         if changes.has(unit.id):

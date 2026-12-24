@@ -192,7 +192,7 @@ static func act(state: Dictionary, command: String) -> Dictionary:
     return {"valid":true,"state":next}
 
 static func progress_text(state: Dictionary) -> String:
-    var text: String = "Ronda %d/%d · G15 %d cargas · Expedientes %d/2" % [
+    var text: String = "Ronda %d/%d · Interferencia: %d cargas · Expedientes %d/2" % [
         state["turn"],LIMIT,state["charge"],state["records"].size()]
     if not state["jam"].is_empty():
         text += "\nInterferencia activa para la próxima respuesta."

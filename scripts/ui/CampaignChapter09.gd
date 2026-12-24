@@ -19,7 +19,7 @@ func _ready() -> void:
         "objective":"Alianza Norte. Protege el depósito durante seis rondas y mantén una ruta para retirar el Lanzador. Si eliges el repliegue, llévalo a SALIDA.",
         "optional":"Un vehículo de infantería, V1, cubre el depósito; el rival trae otro. Selecciona L para ver las casillas de movimiento y el alcance de ataque en naranja. El Lanzador dispara a dos casillas y es vulnerable en contacto.",
         "locked":"Completa el capítulo 08 para defender el depósito.",
-        "victory":"VICTORIA · G11 LANZADOR DESBLOQUEADO",
+        "victory":"VICTORIA · LANZADOR DESBLOQUEADO",
         "events":Mission.EVENTS,
         "choices":{"withdraw":"REPLEGAR","defend":"AUTORIZAR FUEGO"},
         "markers":{Mission.DEPOT:"DEPÓSITO",Mission.EXIT:"SALIDA",Mission.CONVOY:"CONVOY"},

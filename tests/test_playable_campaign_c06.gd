@@ -193,7 +193,7 @@ func _test() -> void:
     assert(completed["status"] == "completed" and completed["turn"] == 6)
     assert(completed["field"]["units"][0]["fuel"] == 12 and M.available_unlocks(completed) == ["G16"])
     assert(M.narrative_flags(completed) == ["c06_entregas_completadas","c06_documentos_duplicados"])
-    assert(screen.progress_label.text.contains("G16") and Store.load(C06_ARCHIVE) == completed)
+    assert(screen.progress_label.text.contains("Vehículo logístico") and Store.load(C06_ARCHIVE) == completed)
     screen._restart_confirmed()
     assert(screen.mission == initial and Store.load(C06_ARCHIVE) == completed)
     assert(FileAccess.get_file_as_string(C05) == before_c05)

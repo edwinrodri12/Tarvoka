@@ -134,7 +134,7 @@ func _ready() -> void:
     restart_dialog = ConfirmationDialog.new()
     restart_dialog.title = "Reiniciar rescate"
     Chrome.style_confirmation(restart_dialog,"Reiniciar capítulo","Cancelar","danger")
-    restart_dialog.dialog_text = "Se reemplazará solo el checkpoint de C03. La campaña completada y las partidas libres no se modificarán."
+    restart_dialog.dialog_text = "Se reemplazará solo el avance de esta misión. La campaña completada y las partidas libres no se modificarán."
     restart_dialog.confirmed.connect(_restart_confirmed)
     add_child(restart_dialog)
     recovery_dialog = CheckpointReview.new()
@@ -147,7 +147,7 @@ func _ready() -> void:
     action_footer.move_child(notice_label,0)
     shell = Shell.new({"title":"03 · NUDO SIETE","faction":4,"board":board,"native":board.native_board,
         "side":sidebar,"briefing":sidebar_scroll,"legacy":margin,"back":return_button,
-        "archive":[restart_button],"resync":_refresh,"status":_shell_status,"begin":_begin,"resolved":func() -> bool: return mission.get("status") == "completed",
+        "archive":[restart_button],"resync":_refresh,"status":_shell_status,"begin":_begin,"resolved":func() -> bool: return mission.get("status") == "completed","lost":func() -> bool: return mission.get("status") == "failed",
         "radio":func() -> String: return dialogue_label.text,
         "waiting":func() -> bool: return not _active()})
     add_child(shell)
@@ -290,7 +290,7 @@ func _apply(action: Dictionary, keep_selection: bool = false) -> bool:
     if not keep_selection:
         selected = ""
     pending = Vector2i(-1,-1)
-    notice_label.text = "Checkpoint guardado."
+    notice_label.text = "Avance guardado."
     if Mission.available_unlocks(mission) == ["G05"]:
         if checkpoint_path == completion_path or not Access.remember_c03(mission,completion_path):
             notice_label.text = "Misión guardada; no se pudo archivar el desbloqueo. No reinicies sin preservarlo."
@@ -345,7 +345,7 @@ func _refresh() -> void:
         "RECUPERADO" if view["archive_recovered"] else "PENDIENTE",
         "VERIFICADA" if view["status"] == "completed" else "PENDIENTE"]
     if started and mission["status"] == "completed":
-        progress_label.text = "MISIÓN COMPLETADA · G05 Ingeniero"
+        progress_label.text = "MISIÓN COMPLETADA · Ingeniero"
     elif started and mission["status"] == "failed":
         progress_label.text = "MISIÓN INCOMPLETA · "+("Plazo agotado" if view["failure"] == "timeout" else "Ingenieros perdidos")
     selection_label.text = "Selecciona una unidad." if active else "Primero la energía, después la evacuación. El archivo no es obligatorio."

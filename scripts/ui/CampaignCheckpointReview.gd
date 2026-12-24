@@ -9,7 +9,7 @@ var pending := false
 
 func _ready() -> void:
     title = "Guardado no recuperable"
-    dialog_text = "No se encontró una copia válida. Iniciar otra misión sustituirá este checkpoint. Los capítulos completados se conservan."
+    dialog_text = "No se encontró una copia válida. Iniciar otra misión sustituirá este avance. Los capítulos completados se conservan."
     Chrome.style_confirmation(self, "Reemplazar checkpoint", "Cancelar", "danger")
 
 func request() -> void:

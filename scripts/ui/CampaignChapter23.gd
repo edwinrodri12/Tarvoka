@@ -13,10 +13,10 @@ func _ready() -> void:
     briefing = {
         "title":"23 · AGUA POR COMBUSTIBLE","faction":2,
         "opening":"INGENIERÍA: Dos técnicos siguen en la otra orilla. Solar tiene combustible, pero su convoy se quedó sin agua.",
-        "objective":"Defiende la presa. Lleva el A06 a RESCATE, embarca a T1 y T2 y desembárcalos junto a PISTA. Nueve rondas.",
+        "objective":"Defiende la presa. Lleva el helicóptero de transporte a RESCATE, embarca a T1 y T2 y desembárcalos junto a PISTA. Nueve rondas.",
         "optional":"Con R, usa APOYO en ENLACE para negociar. Si aceptas el acuerdo, el helicóptero puede repostar en RESCATE. Conservar el agua exige volar sin desvíos.",
         "locked":"Completa el capítulo 22 para iniciar el rescate.",
-        "victory":"VICTORIA · A06 HELICÓPTERO DE TRANSPORTE DESBLOQUEADO",
+        "victory":"VICTORIA · HELICÓPTERO DE TRANSPORTE DESBLOQUEADO",
         "events":Mission.EVENTS,
         "choices":{"trade":"CEDER AGUA","reserve":"CONSERVAR AGUA"},
         "markers":{Mission.DAM:"PRESA",Mission.PAD:"PISTA",Mission.PICKUP:"RESCATE",Mission.CONTACT:"ENLACE"},

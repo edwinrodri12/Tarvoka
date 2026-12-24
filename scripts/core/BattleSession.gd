@@ -11,6 +11,7 @@ const Visibility = preload("res://scripts/core/Visibility.gd")
 const Relays = preload("res://scripts/core/RelayControl.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const Commands = preload("res://scripts/core/MatchCommands.gd")
+const RoundLimit = preload("res://scripts/core/RoundLimit.gd")
 const Progression = preload("res://scripts/core/FacilityProgression.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const Opening = preload("res://scripts/core/OpeningBalance.gd")
@@ -321,6 +322,7 @@ static func _end_turn(state: Dictionary, camp_service_policy: Dictionary) -> Dic
                 next["opening"] = reply_budget
         else:
             next = Economy.begin_turn_owned(next)
+    RoundLimit.close_owned(next)
     if Visibility.enabled(next):
         next = Visibility.update_exploration_owned(next)
     return {"valid": true, "state": next}

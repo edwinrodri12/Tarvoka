@@ -89,7 +89,7 @@ func _run()->void:
     assert(audio.active_track=="poder_confederacion_solar")
     audio.finish_power()
     assert(audio.active_track=="confederacion_solar")
-    assert(board.state.economy.credits[0]>=money+1000)
+    assert(board.state.economy.credits[0]>=money+350)
     assert(Codec.decode(FileAccess.get_file_as_string(Slots.AUTO_PATH))==board.state)
     board.new_game()
     app._open_command_menu()

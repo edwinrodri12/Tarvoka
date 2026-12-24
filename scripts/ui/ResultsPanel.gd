@@ -16,6 +16,7 @@ const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 
 var title_label: Label
 var cause_label: Label
+var story_label: Label
 var stats_column: VBoxContainer
 var commander_matchup: Control
 var result_columns: BoxContainer
@@ -82,7 +83,7 @@ func _ready() -> void:
     identity_stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     identity_stack.add_theme_constant_override("separation",10)
     identity_scroll.add_child(identity_stack)
-    var outcome_heading := _label("DESENLACE  /  COMANDANTES",14,GameUiTheme.GOLD)
+    var outcome_heading := _label("DESENLACE",14,GameUiTheme.GOLD)
     identity_stack.add_child(outcome_heading)
     title_label = _label("RESULTADOS",27,Color("#F6D78F"))
     title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -93,6 +94,9 @@ func _ready() -> void:
     commander_matchup = CommanderStrip.new()
     commander_matchup.name = "ComandantesDelResultado"
     identity_stack.add_child(commander_matchup)
+    story_label = _label("",16,GameUiTheme.TEXT)
+    story_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    identity_stack.add_child(story_label)
 
     var statistics_card := PanelContainer.new()
     statistics_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -121,7 +125,7 @@ func _ready() -> void:
     stats_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     stats_column.add_theme_constant_override("separation",8)
     _scroll_content.add_child(stats_column)
-    hint_label = _label("Datos registrados por el motor. No se inventan estadísticas.",12,Color("#9FB3C4"))
+    hint_label = _label("«Ver mapa» muestra cómo quedó el campo de batalla.",12,Color("#9FB3C4"))
     statistics_stack.add_child(hint_label)
 
     action_buttons = HBoxContainer.new()
@@ -265,6 +269,23 @@ func _line(label_text: String,blue: String,red: String) -> void:
     var red_value := _label(_side_labels[1]+"  "+red,15,_side_tints[1])
     red_value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     metrics.add_child(red_value)
+    # Who holds more, at a glance.
+    var share := HBoxContainer.new()
+    share.add_theme_constant_override("separation",2)
+    row.add_child(share)
+    var amounts := [maxf(blue.to_float(),0.0),maxf(red.to_float(),0.0)]
+    for side in [0,1]:
+        var bar := ColorRect.new()
+        bar.color = _side_tints[side] if amounts[0]+amounts[1] > 0.0 else Color("#24415A")
+        bar.custom_minimum_size.y = 4
+        bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        bar.size_flags_stretch_ratio = maxf(amounts[side],0.02*(amounts[0]+amounts[1])) if amounts[0]+amounts[1] > 0.0 else 1.0
+        share.add_child(bar)
+
+func _side_name(state: Dictionary, side: int) -> String:
+    if Identity.Commands.present(state.get("economy")):
+        return "BANDO %d" % (side+1)
+    return Identity.name_for(state,side) if state.has(Identity.STATE_FIELD) else ("AZUL" if side == 0 else "ROJO")
 
 func _clear() -> void:
     for child in stats_column.get_children():
@@ -297,8 +318,8 @@ func open_for(state: Dictionary, viewer: int = 0) -> bool:
     commander_matchup.show()
     # Preserve the typed Array[String]; Godot 4 rejects replacing it
     # with an untyped conditional array at runtime.
-    _side_labels[0] = "BANDO 1" if state.has(Identity.STATE_FIELD) else "AZUL"
-    _side_labels[1] = "BANDO 2" if state.has(Identity.STATE_FIELD) else "ROJO"
+    _side_labels[0] = _side_name(state,0)
+    _side_labels[1] = _side_name(state,1)
     _side_tints[0] = Identity.color_for(state,0) if state.has(Identity.STATE_FIELD) else Color("#82C5FF")
     _side_tints[1] = Identity.color_for(state,1) if state.has(Identity.STATE_FIELD) else Color("#FF9D96")
     var winner: int = int(_data["winner"])
@@ -306,12 +327,16 @@ func open_for(state: Dictionary, viewer: int = 0) -> bool:
     var winner_name: String = Identity.name_for(state,winner).to_upper()
     if not state.has(Identity.STATE_FIELD):
         winner_name = "AZUL" if winner == 0 else "ROJO"
-    title_label.text = ("VICTORIA" if victory else "DERROTA") + " · " + winner_name
+    title_label.text = "VICTORIA" if victory else "DERROTA"
     title_label.add_theme_color_override("font_color",Color("#8FE3B6") if victory else Color("#FFA19B"))
-    cause_label.text = str(_data["cause"])
+    cause_label.text = "Gana %s · %s" % [winner_name,str(_data["cause"]).trim_prefix("Victoria ")]
+    story_label.text = str(Data.banner(state,viewer)["detail"]).get_slice("\n",0)
+    var ledger: Variant = state.get("economy")
+    if ledger is Dictionary and ledger.get("turn") is int:
+        story_label.text += "\nRondas jugadas: %d" % (int(ledger["turn"])/Identity.Commands.count(ledger)+1)
     _line("Unidades supervivientes",str(_data["survivors"][0]),str(_data["survivors"][1]))
     _line("PV restante",str(_data["hp"][0]),str(_data["hp"][1]))
-    _line("Unidades destruidas registradas",str(_data["recorded_losses"][0]),str(_data["recorded_losses"][1]))
+    _line("Unidades perdidas",str(_data["recorded_losses"][0]),str(_data["recorded_losses"][1]))
     if bool(_data["has_relay"]):
         _line("Puntuación de relés (meta %d)" % int(_data["signal_target"]),
             str(_data["signal"][0]),str(_data["signal"][1]))

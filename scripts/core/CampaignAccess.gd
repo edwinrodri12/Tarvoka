@@ -30,6 +30,7 @@ const RefineryStore = preload("res://scripts/core/CampaignRefineryStore.gd")
 const Catalog = preload("res://scripts/core/CampaignScenarioCatalog.gd")
 const ScenarioStore = preload("res://scripts/core/CampaignScenarioStore.gd")
 const Progression = preload("res://scripts/core/CampaignProgression.gd")
+const Help = preload("res://scripts/core/CampaignHelp.gd")
 const C13_ARCHIVE := "user://tarvoka_campaign_c13_completed_v1.json"
 const C12_ARCHIVE := "user://tarvoka_campaign_c12_completed_v1.json"
 const C11_ARCHIVE := "user://tarvoka_campaign_c11_completed_v1.json"
@@ -71,6 +72,8 @@ static func has_completed_c02(c02: String = ReconStore.DEFAULT_PATH,
 static func can_start_c02(c01: String = FirstStore.DEFAULT_PATH,
         c02: String = ReconStore.DEFAULT_PATH, archive: String = C01_ARCHIVE,
         completion: String = C02_ARCHIVE) -> bool:
+    if Help.passed(1):
+        return true
     if not ReconStore.load(c02).is_empty() or has_completed_c02(c02,completion):
         return true # Existing progress or an earned completion can be replayed.
     return First.available_unlocks(FirstStore.load(c01)) == ["G01"] or \
@@ -93,6 +96,8 @@ static func has_completed_c03(c03: String = RescueStore.DEFAULT_PATH,
 static func can_start_c03(c02: String = ReconStore.DEFAULT_PATH,
         completion_c02: String = C02_ARCHIVE, c03: String = RescueStore.DEFAULT_PATH,
         completion_c03: String = C03_ARCHIVE) -> bool:
+    if Help.passed(2):
+        return true
     if not RescueStore.load(c03).is_empty() or has_completed_c03(c03,completion_c03):
         return true
     return has_completed_c02(c02,completion_c02)
@@ -112,6 +117,8 @@ static func has_completed_c04(c04: String = ConvoyStore.DEFAULT_PATH,
 static func can_start_c04(c03: String = RescueStore.DEFAULT_PATH,
         completion_c03: String = C03_ARCHIVE, c04: String = ConvoyStore.DEFAULT_PATH,
         completion_c04: String = C04_ARCHIVE) -> bool:
+    if Help.passed(3):
+        return true
     if not ConvoyStore.load(c04).is_empty() or has_completed_c04(c04,completion_c04):
         return true
     return has_completed_c03(c03,completion_c03)
@@ -131,6 +138,8 @@ static func has_completed_c05(c05: String = EvacuationStore.DEFAULT_PATH,
 static func can_start_c05(c04: String = ConvoyStore.DEFAULT_PATH,
         completion_c04: String = C04_ARCHIVE, c05: String = EvacuationStore.DEFAULT_PATH,
         completion_c05: String = C05_ARCHIVE) -> bool:
+    if Help.passed(4):
+        return true
     if not EvacuationStore.load(c05).is_empty() or has_completed_c05(c05,completion_c05):
         return true
     return has_completed_c04(c04,completion_c04)
@@ -150,6 +159,8 @@ static func has_completed_c06(c06: String = SupplyStore.DEFAULT_PATH,
 static func can_start_c06(c05: String = EvacuationStore.DEFAULT_PATH,
         completion_c05: String = C05_ARCHIVE, c06: String = SupplyStore.DEFAULT_PATH,
         completion_c06: String = C06_ARCHIVE) -> bool:
+    if Help.passed(5):
+        return true
     if not SupplyStore.load(c06).is_empty() or has_completed_c06(c06,completion_c06):
         return true
     return has_completed_c05(c05,completion_c05)
@@ -164,6 +175,8 @@ static func remember_c07(state: Dictionary, archive: String = C07_ARCHIVE) -> bo
 static func can_start_c07(c06: String = SupplyStore.DEFAULT_PATH,
         completion_c06: String = C06_ARCHIVE, c07: String = HarborStore.DEFAULT_PATH,
         completion_c07: String = C07_ARCHIVE) -> bool:
+    if Help.passed(6):
+        return true
     return not HarborStore.load(c07).is_empty() or has_completed_c07(c07,completion_c07) or has_completed_c06(c06,completion_c06)
 
 static func has_completed_c07(c07: String = HarborStore.DEFAULT_PATH,
@@ -181,6 +194,8 @@ static func remember_c08(state: Dictionary, archive: String = C08_ARCHIVE) -> bo
 static func can_start_c08(c07: String = HarborStore.DEFAULT_PATH,
         completion_c07: String = C07_ARCHIVE, c08: String = PassStore.DEFAULT_PATH,
         completion_c08: String = C08_ARCHIVE) -> bool:
+    if Help.passed(7):
+        return true
     return not PassStore.load(c08).is_empty() or has_completed_c08(c08,completion_c08) or has_completed_c07(c07,completion_c07)
 
 static func has_completed_c08(c08: String = PassStore.DEFAULT_PATH,
@@ -198,6 +213,8 @@ static func remember_c09(state: Dictionary, archive: String = C09_ARCHIVE) -> bo
 static func can_start_c09(c08: String = PassStore.DEFAULT_PATH,
         completion_c08: String = C08_ARCHIVE, c09: String = DepotStore.DEFAULT_PATH,
         completion_c09: String = C09_ARCHIVE) -> bool:
+    if Help.passed(8):
+        return true
     return not DepotStore.load(c09).is_empty() or has_completed_c09(c09,completion_c09) or has_completed_c08(c08,completion_c08)
 
 static func has_completed_c09(c09: String = DepotStore.DEFAULT_PATH,
@@ -213,6 +230,8 @@ static func remember_c10(state: Dictionary, archive: String = C10_ARCHIVE) -> bo
 static func can_start_c10(c09: String = DepotStore.DEFAULT_PATH,
         completion_c09: String = C09_ARCHIVE, c10: String = CrossingStore.DEFAULT_PATH,
         completion_c10: String = C10_ARCHIVE) -> bool:
+    if Help.passed(9):
+        return true
     return not CrossingStore.load(c10).is_empty() or has_completed_c10(c10,completion_c10) or has_completed_c09(c09,completion_c09)
 
 static func has_completed_c10(c10: String = CrossingStore.DEFAULT_PATH,
@@ -229,6 +248,8 @@ static func remember_c11(state: Dictionary, archive: String = C11_ARCHIVE) -> bo
 static func can_start_c11(c10: String = CrossingStore.DEFAULT_PATH,
         completion_c10: String = C10_ARCHIVE, c11: String = BridgeStore.DEFAULT_PATH,
         completion_c11: String = C11_ARCHIVE) -> bool:
+    if Help.passed(10):
+        return true
     return not BridgeStore.load(c11).is_empty() or has_completed_c11(c11,completion_c11) or has_completed_c10(c10,completion_c10)
 
 static func has_completed_c11(c11: String = BridgeStore.DEFAULT_PATH,
@@ -246,6 +267,8 @@ static func remember_c12(state: Dictionary, archive: String = C12_ARCHIVE) -> bo
 static func can_start_c12(c11: String = BridgeStore.DEFAULT_PATH,
         completion_c11: String = C11_ARCHIVE, c12: String = ValleyStore.DEFAULT_PATH,
         completion_c12: String = C12_ARCHIVE) -> bool:
+    if Help.passed(11):
+        return true
     return not ValleyStore.load(c12).is_empty() or has_completed_c12(c12,completion_c12) or has_completed_c11(c11,completion_c11)
 
 static func has_completed_c12(c12: String = ValleyStore.DEFAULT_PATH,
@@ -263,6 +286,8 @@ static func remember_c13(state: Dictionary, archive: String = C13_ARCHIVE) -> bo
 static func can_start_c13(c12: String = ValleyStore.DEFAULT_PATH,
         completion_c12: String = C12_ARCHIVE, c13: String = RefineryStore.DEFAULT_PATH,
         completion_c13: String = C13_ARCHIVE) -> bool:
+    if Help.passed(12):
+        return true
     return not RefineryStore.load(c13).is_empty() or has_completed_c13(c13,completion_c13) or has_completed_c12(c12,completion_c12)
 
 static func has_completed_c13(c13: String = RefineryStore.DEFAULT_PATH,
@@ -281,6 +306,8 @@ static func can_start_scenario(chapter: int, current: String = "", archive: Stri
         previous: String = "", previous_archive: String = "") -> bool:
     if Catalog.entry(chapter).is_empty():
         return false
+    if Help.passed(chapter-1):
+        return true
     var storage := ScenarioStore.new(chapter)
     var archived: String = storage.archive_path() if archive.is_empty() else archive
     if not storage.load(current).is_empty() or Catalog.completed(chapter,storage.load(archived)):
@@ -325,7 +352,7 @@ static func _progress_window(first: int, last: int) -> Dictionary:
             progress["earned_profiles"].append_array(award["profiles"])
             statuses[chapter] = "completed"
         else:
-            statuses[chapter] = "available" if not live.is_empty() or chapter-1 in completed else "locked"
+            statuses[chapter] = "available" if not live.is_empty() or chapter-1 in completed or Help.passed(chapter-1) else "locked"
     for chapter in range(Catalog.LAST_CHAPTER+1,last+1):
         statuses[chapter] = "planned"
     return progress
@@ -350,7 +377,7 @@ static func _legacy_progress() -> Dictionary:
             elif not expected[i].is_empty():
                 earned.append(expected[i])
             statuses[chapter] = "completed"
-        elif chapter == 1 or not current[i].is_empty() or (chapter-1) in completed:
+        elif chapter == 1 or not current[i].is_empty() or (chapter-1) in completed or Help.passed(chapter-1):
             statuses[chapter] = "available"
         else:
             statuses[chapter] = "locked"

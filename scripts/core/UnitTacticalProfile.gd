@@ -115,7 +115,7 @@ static func matchups(role: String, modern: bool = true) -> Dictionary:
     var strong: Array = []
     var weak: Array = []
     for other in all_roles():
-        if other == role or Economy.producer_for(other, modern).is_empty():
+        if other == role or Economy.producer_for(other, modern).is_empty() or (modern and other in Roles.RETIRED):
             continue
         var dealt: float = blow(role, other)
         var taken: float = blow(other, role)

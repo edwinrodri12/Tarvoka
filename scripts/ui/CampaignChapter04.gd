@@ -146,7 +146,7 @@ func _ready() -> void:
     restart_dialog = ConfirmationDialog.new()
     restart_dialog.title = "Reiniciar rescate del convoy"
     Chrome.style_confirmation(restart_dialog,"Reiniciar capítulo","Cancelar","danger")
-    restart_dialog.dialog_text = "Se reemplazará solo el checkpoint de C04. Los capítulos completados y las partidas libres no se modificarán."
+    restart_dialog.dialog_text = "Se reemplazará solo el avance de esta misión. Los capítulos completados y las partidas libres no se modificarán."
     restart_dialog.confirmed.connect(_restart_confirmed)
     add_child(restart_dialog)
     recovery_dialog = CheckpointReview.new()
@@ -159,7 +159,7 @@ func _ready() -> void:
     action_footer.move_child(notice_label,0)
     shell = Shell.new({"title":"04 · CONVOY PERDIDO","faction":1,"board":board,"native":board.native_board,
         "side":sidebar,"briefing":sidebar_scroll,"legacy":margin,"back":return_button,
-        "archive":[restart_button],"resync":_refresh,"status":_shell_status,"begin":_begin,"resolved":func() -> bool: return mission.get("status") == "completed",
+        "archive":[restart_button],"resync":_refresh,"status":_shell_status,"begin":_begin,"resolved":func() -> bool: return mission.get("status") == "completed","lost":func() -> bool: return mission.get("status") == "failed",
         "radio":func() -> String: return dialogue_label.text,
         "waiting":func() -> bool: return not _active()})
     add_child(shell)
@@ -345,7 +345,7 @@ func _apply(action: Dictionary,keep_selection: bool = false) -> bool:
     pending = Vector2i(-1,-1)
     pending_attack = false
     escort_mode = false
-    notice_label.text = "Checkpoint guardado."
+    notice_label.text = "Avance guardado."
     if _completed(mission):
         if not _remember_completion(mission):
             notice_label.text = "Misión guardada; no se pudo archivar el desbloqueo. No reinicies sin preservarlo."
@@ -410,7 +410,7 @@ func _refresh() -> void:
         "REGISTRADO" if view["post_logged"] else "PENDIENTE",
         "A SALVO" if view["convoy"]["arrived"] else "PENDIENTE"]
     if started and mission["status"] == "completed":
-        progress_label.text = "MISIÓN COMPLETADA · G04 Rompedor"
+        progress_label.text = "MISIÓN COMPLETADA · Rompedor"
     elif started and mission["status"] == "failed":
         progress_label.text = "MISIÓN INCOMPLETA · "+("Plazo agotado" if view["failure"] == "timeout" else "Escoltas perdidos")
     selection_label.text = "Selecciona una unidad de rescate." if active else "Recupera pruebas; no presupongas hostilidad."

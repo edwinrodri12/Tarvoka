@@ -15,15 +15,15 @@ func _ready() -> void:
     briefing = {
         "title":"21 · UNA GUERRA RENTABLE","faction":4,
         "opening":"SINDICATO: Nos contratan para abrir el camino. Los anexos dicen quién cobra cuando sigue cerrado.",
-        "objective":"Escolta los equipos a la salida y usa G15 para recuperar al menos un contrato de las estaciones. Decide qué hacer con los anexos.",
-        "optional":"Con G15 seleccionado, pulsa APOYO y toca una estación a dos casillas o menos. Cambia a INTERFERIR para impedir su aviso en la próxima ronda. Ambas órdenes consumen una carga.",
+        "objective":"Escolta los equipos a la salida y usa el vehículo de interferencia para recuperar al menos un contrato de las estaciones. Decide qué hacer con los anexos.",
+        "optional":"Con el vehículo de interferencia seleccionado, pulsa APOYO y toca una estación a dos casillas o menos. Cambia a INTERFERIR para impedir su aviso en la próxima ronda. Ambas órdenes consumen una carga.",
         "locked":"Completa el capítulo 20 para iniciar el Acto III.",
-        "victory":"VICTORIA · G15 GUERRA ELECTRÓNICA DESBLOQUEADO",
+        "victory":"VICTORIA · GUERRA ELECTRÓNICA DESBLOQUEADA",
         "events":Mission.EVENTS,
         "choices":{"publish":"PUBLICAR","reserve":"RESERVAR"},
         "markers":{Mission.EXIT:"SALIDA",Mission.STATIONS["north"]:"ADUANA",Mission.STATIONS["south"]:"OFICINA"},
         "dynamic_markers":Mission.markers,
-        "failures":{"escort":"Se perdió la escolta.","evidence":"Se perdió el G15 antes de recuperar los contratos.","deadline":"Terminó el plazo de entrega."}
+        "failures":{"escort":"Se perdió la escolta.","evidence":"Se perdió el vehículo de interferencia antes de recuperar los contratos.","deadline":"Terminó el plazo de entrega."}
     }
     super._ready()
     switch_button = _button(pass_turn.get_parent(),"INTERFERIR",_switch)

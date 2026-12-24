@@ -54,7 +54,7 @@ func _run() -> void:
     _tap(screen,Vector2i(2,3))
     screen.special_button.pressed.emit()
     _tap(screen,Refine.WORKSHOP)
-    assert(screen.confirm.visible and screen.confirm.text == "FABRICAR G09")
+    assert(screen.confirm.visible and screen.confirm.text == "FABRICAR TANQUE")
     screen.confirm.pressed.emit()
     _tap(screen,Refine.CONSOLE)
     screen.confirm.pressed.emit()
@@ -66,7 +66,7 @@ func _run() -> void:
     for order in ["move:G:5:4","end","move:N1:6:4","attack:N1:N","end","move:N1:7:3",
             "attack:N1:N","move:G:6:4","end","end"]:
         screen._apply(order)
-    assert(screen.status_label.text.contains("G09") and Store.load(Access.C13_ARCHIVE) == screen.mission)
+    assert(screen.status_label.text.contains("TANQUE") and Store.load(Access.C13_ARCHIVE) == screen.mission)
     assert(Access.progress_snapshot()["earned_profiles"] == ["G08","G09"])
     assert(Ledger.snapshot()["chapters"][13]["decision"] == {"field_supply":false})
     await process_frame

@@ -5,7 +5,7 @@ const Maps = preload("res://scripts/core/CampaignMaps.gd")
 static func definition() -> Dictionary:
     return {
         "title":"La ruta de los testigos","faction":2,"counterpart":"RIBERA · EVACUACIÓN AÉREA",
-        "briefing":"Unión Verde dispone de un A06 para evacuar al técnico y a las familias. La escolta puede cubrir la salida o recopilar su testimonio.",
+        "briefing":"Unión Verde dispone de un helicóptero de transporte para evacuar al técnico y a las familias. La escolta puede cubrir la salida o recopilar su testimonio.",
         "objective":"Con H usa APOYO sobre T y luego F desde una casilla vecina. Desembarca junto a REFUGIO y PATIO en el oeste.",
         "optional":"Declarar obliga a R a visitar la notaría. Si aseguras la carretera, la patrulla rival se detiene. Revisa el combustible de H.",
         "closing":closing,

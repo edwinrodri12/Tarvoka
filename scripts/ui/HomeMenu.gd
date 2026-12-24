@@ -326,9 +326,11 @@ func _reflow() -> void:
     # The extra Android insets reduce the content height even when the
     # viewport itself stays at 720. Keep all nine targets reachable inside the scroll.
     var inset := bounds.y < 710.0
-    _navigation.add_theme_constant_override("separation",4 if inset else 6)
+    # Nine rows fit without scrolling from 620 up.
+    _navigation.add_theme_constant_override("separation",3 if inset else (4 if small else 6))
+    _navigation.get_child(0).visible = not inset
     for button in _all_menu_buttons:
-        button.custom_minimum_size.y = 50 if inset else (54 if small else 58)
+        button.custom_minimum_size.y = 48 if inset else (50 if small else 58)
     hero.visible = not vertical and bounds.y >= 560 and bounds.x >= 960
     _header_title.add_theme_font_size_override("font_size",30 if small else 39)
     _continue_button.custom_minimum_size.x = 178 if bounds.x < 1100.0 else 204

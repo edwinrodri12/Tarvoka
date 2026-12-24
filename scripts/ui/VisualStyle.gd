@@ -7,12 +7,12 @@ const Winter = preload("res://scripts/ui/WinterBattleBiome.gd")
 # values: no changes to rules, save format, initiative, or approved balance v0.1.
 # Names, ordering, colors and approved icon motifs are fixed references.
 const FACTIONS = [
-    {"key":"alianza_norte","name":"Alianza Norte","color":"#2375F3","motif":"Aguila blanca y laureles"},
-    {"key":"pacto_escarlata","name":"Pacto Escarlata","color":"#E52932","motif":"Leon blanco coronado"},
-    {"key":"union_verde","name":"Unión Verde","color":"#34C742","motif":"Arbol blanco en engranaje"},
+    {"key":"alianza_norte","name":"Alianza Norte","color":"#2375F3","motif":"Águila blanca y laureles"},
+    {"key":"pacto_escarlata","name":"Pacto Escarlata","color":"#E52932","motif":"León blanco coronado"},
+    {"key":"union_verde","name":"Unión Verde","color":"#34C742","motif":"Árbol blanco en engranaje"},
     {"key":"confederacion_solar","name":"Confederación Solar","color":"#F3BE26","motif":"Sol radiante"},
-    {"key":"sindicato_violeta","name":"Sindicato Violeta","color":"#A34BEC","motif":"Tres hexagonos"},
-    {"key":"legion_ambar","name":"Legión Ámbar","color":"#ED851D","motif":"Dragon blanco"},
+    {"key":"sindicato_violeta","name":"Sindicato Violeta","color":"#A34BEC","motif":"Tres hexágonos"},
+    {"key":"legion_ambar","name":"Legión Ámbar","color":"#ED851D","motif":"Dragón blanco"},
     {"key":"dominio_turquesa","name":"Dominio Turquesa","color":"#19BDD3","motif":"Tridente y olas"},
     {"key":"orden_onix","name":"Orden Ónix","color":"#AEB5C2","motif":"Insignia alada plateada"}
 ]

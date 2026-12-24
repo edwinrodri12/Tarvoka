@@ -20,7 +20,7 @@ const ENEMIES := {"N":DEPOT,"P":Vector2i(5,5),"S":Vector2i(6,2)}
 const EVENTS := {
     "batch":"SUPERVISIÓN: El primer lote está listo. Falta mantener encendida la nave.",
     "crew":"CONTROL: El segundo lote libera a la cuadrilla. Escoltadla hacia la salida oeste.",
-    "spg":"TALLER: G10 en posición para la próxima ronda. Tiene alcance largo pero no dispara en contacto.",
+    "spg":"TALLER: La artillería está en posición para la próxima ronda. Tiene alcance largo pero no dispara en contacto.",
     "evacuated":"CONTROL: La cuadrilla está fuera de la zona industrial.",
     "win":"El último lote salió de la nave. Las máquinas se apagan después de evacuar a la cuadrilla."
 }

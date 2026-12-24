@@ -19,8 +19,8 @@ const ALLIES := [EW,"G","R"]
 const EVENTS := {
     "grid":"MANDO NORTE: Retengan la subestación. El mando oriental retira el acceso al repetidor.",
     "relay":"MANDO ESTE: Mantengan el enlace y saquen su registro. El mando norte ya está cerrando la subestación.",
-    "shield":"G15: Protección activa hasta que termine la respuesta enemiga.",
-    "jam":"G15: Canal de puntería interferido durante esta ronda.",
+    "shield":"INTERFERENCIA: Protección activa hasta que termine la respuesta enemiga.",
+    "jam":"INTERFERENCIA: Canal de puntería interferido durante esta ronda.",
     "recovered":"EXPLORACIÓN: El registro confirma que las dos órdenes se emitieron a la misma hora.",
     "grid_win":"La subestación vuelve a alimentar el valle. El repetidor oriental cae y ambas comandancias pierden su canal común.",
     "relay_win":"El registro sale por la ruta oriental. Desde el valle informan que la subestación quedó desconectada."
@@ -184,7 +184,7 @@ static func progress_text(state: Dictionary) -> String:
         mission = "Estabilidad %d/3 · Integridad %d/3" % [state["stable"],state["integrity"]]
     elif state["decision"] == "relay":
         mission = "Registro recuperado" if state["recovered"] else "Registro por recuperar"
-    return "Ronda %d/%d · G15 %d cargas\n%s" % [state["turn"],LIMIT,state["charge"],mission]
+    return "Ronda %d/%d · Interferencia: %d cargas\n%s" % [state["turn"],LIMIT,state["charge"],mission]
 
 static func completed(state: Dictionary) -> bool:
     return state.get("status") == "won" and not encode(state).is_empty()

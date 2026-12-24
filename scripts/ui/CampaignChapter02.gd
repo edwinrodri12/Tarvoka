@@ -134,7 +134,7 @@ func _ready() -> void:
     restart_dialog = ConfirmationDialog.new()
     restart_dialog.title = "Reiniciar reconocimiento"
     Chrome.style_confirmation(restart_dialog,"Reiniciar capítulo","Cancelar","danger")
-    restart_dialog.dialog_text = "Se reemplazará solo el checkpoint de C02. El capítulo 01 y las partidas libres no se modificarán."
+    restart_dialog.dialog_text = "Se reemplazará solo el avance de esta misión. El capítulo 01 y las partidas libres no se modificarán."
     restart_dialog.confirmed.connect(_restart_confirmed)
     add_child(restart_dialog)
     recovery_dialog = CheckpointReview.new()
@@ -147,7 +147,7 @@ func _ready() -> void:
     action_footer.move_child(notice_label,0)
     shell = Shell.new({"title":"02 · DOS MINUTOS DE SILENCIO","faction":7,"board":board,"native":board.native_board,
         "side":sidebar,"briefing":sidebar_scroll,"legacy":margin,"back":return_button,
-        "archive":[restart_button],"resync":_refresh,"status":_shell_status,"begin":_begin,"resolved":func() -> bool: return mission.get("status") == "completed",
+        "archive":[restart_button],"resync":_refresh,"status":_shell_status,"begin":_begin,"resolved":func() -> bool: return mission.get("status") == "completed","lost":func() -> bool: return mission.get("status") == "failed",
         "radio":func() -> String: return dialogue_label.text,
         "waiting":func() -> bool: return not _active()})
     add_child(shell)
@@ -311,7 +311,7 @@ func _apply(action: Dictionary) -> bool:
     mission = next
     selected = ""
     pending = Vector2i(-1,-1)
-    notice_label.text = "Checkpoint guardado."
+    notice_label.text = "Avance guardado."
     if Mission.available_unlocks(mission) == ["G03"]:
         if checkpoint_path == completion_path or not Access.remember_c02(mission,completion_path):
             notice_label.text = "Misión guardada; no se pudo archivar el desbloqueo. No reinicies sin preservarlo."
@@ -359,7 +359,7 @@ func _refresh() -> void:
     board.set_snapshot(view,selected,pending,reachable,active)
     progress_label.text = "Turno %d/%d · Repetidores %d/2" % [view["turn"],view["limit"],view["confirmed"].size()]
     if started and mission["status"] == "completed":
-        progress_label.text = "MISIÓN COMPLETADA · G03 Rastreador"
+        progress_label.text = "MISIÓN COMPLETADA · Rastreador"
     elif started and mission["status"] == "failed":
         progress_label.text = "MISIÓN INCOMPLETA · "+("Plazo agotado" if view["failure"] == "timeout" else "Exploradores perdidos")
     selection_label.text = "Selecciona un explorador o la escolta." if active else "Reconocimiento: confirma los dos registros y vuelve a la zona E."

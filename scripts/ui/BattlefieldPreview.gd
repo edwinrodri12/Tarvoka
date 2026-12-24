@@ -51,10 +51,11 @@ func _draw() -> void:
     draw_rect(Rect2(Vector2.ONE*0.5,size-Vector2.ONE),Chrome.EDGE, false,2)
     if preview_map.is_empty() or grid_size.x <= 0 or grid_size.y <= 0:
         return
-    var inset := Vector2(12,12)
-    var canvas := size-2*inset
-    var tile_w: float = canvas.x/float(grid_size.x)
-    var tile_h: float = canvas.y/float(grid_size.y)
+    # Square tiles: the map keeps its real shape inside the frame.
+    var room := (size-Vector2(16,16))/Vector2(grid_size)
+    var tile_w: float = minf(room.x,room.y)
+    var tile_h: float = tile_w
+    var inset := (size-Vector2(grid_size)*tile_w)*0.5
     for y in range(grid_size.y):
         var row: Array = preview_map[y]
         for x in range(grid_size.x):

@@ -62,7 +62,7 @@ func _run() -> void:
     for order in ["move:V:4:5","end","attack:V:S","end","attack:V:S","attack:G1:N","end",
             "attack:G1:N","end","attack:G2:P","end","end"]:
         screen._apply(order)
-    assert(screen.status_label.text.contains("G08") and Store.load(Access.C12_ARCHIVE) == screen.mission)
+    assert(screen.status_label.text.contains("INFANTERÍA") and Store.load(Access.C12_ARCHIVE) == screen.mission)
     var progress: Dictionary = Access.progress_snapshot()
     assert(progress["earned"] == ["G07"] and progress["earned_profiles"] == ["G08"])
     assert(Ledger.snapshot()["chapters"][12]["decision"] == {"used_town_reserves":true,"supply_route":"ford"})

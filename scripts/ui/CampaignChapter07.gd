@@ -132,7 +132,7 @@ func _ready() -> void:
     reset_dialog = ConfirmationDialog.new()
     reset_dialog.title = "Reiniciar la patrulla"
     Chrome.style_confirmation(reset_dialog,"Reiniciar misión","Cancelar","danger")
-    reset_dialog.dialog_text = "Se reemplazará el checkpoint de esta misión."
+    reset_dialog.dialog_text = "Se reemplazará el avance de esta misión."
     reset_dialog.confirmed.connect(_restart)
     add_child(reset_dialog)
     recovery_dialog = CheckpointReview.new()
@@ -142,7 +142,7 @@ func _ready() -> void:
     add_child(recovery_dialog)
     shell = Shell.new({"title":title.text,"faction":6,"board":board,"native":board.native_board,
         "side":sidebar,"briefing":scroll,"legacy":margin,"back":return_button,
-        "archive":[reset_button],"resync":_refresh,"begin":_begin,"resolved":func() -> bool: return mission.get("status") == "won",
+        "archive":[reset_button],"resync":_refresh,"begin":_begin,"resolved":func() -> bool: return mission.get("status") == "won","lost":func() -> bool: return mission.get("status") == "lost",
         "status":func() -> String: return progress.text,
         "radio":func() -> String: return dialogue.text,
         "waiting":func() -> bool: return mission.get("status") != "active" or policy.visible})
@@ -315,7 +315,7 @@ func _refresh_mission() -> void:
         return
     match mission["status"]:
         "won":
-            progress.text = "VICTORIA · M01 PATRULLERO DESBLOQUEADO"
+            progress.text = "VICTORIA · PATRULLERO DESBLOQUEADO"
         "lost":
             progress.text = "DERROTA · "+FAILURES[mission["failure"]]
         "active":

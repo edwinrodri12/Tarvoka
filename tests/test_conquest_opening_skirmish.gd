@@ -41,14 +41,17 @@ func _run() -> void:
     assert(not setup.start_button.disabled and setup.summary.text.contains("+80"))
     assert(setup.options()["economy"] == 1 and setup.options()["balance"] == 1)
     setup.start_button.pressed.emit()
+    assert(app.new_game_dialog.ok_button_text == "EMPEZAR" and not app.new_game_dialog.dialog_text.contains("a medias"))
     app.new_game_dialog.hide()
     app.new_game_dialog.confirmed.emit()
     var state: Dictionary = app.board.state
     assert(Saves.load(Slots.AUTO_PATH) == state and app._load_game(Slots.AUTO_PATH))
+    app._warn_about_replacing()
+    assert(app.new_game_dialog.ok_button_text == "ABANDONAR Y EMPEZAR" and app.new_game_dialog.dialog_text.contains("a medias"))
     assert(state["units"].size() == 4 and state["opening"]["limit"] == 2)
     for unit in state["units"]:
         assert(unit["role"] == "line")
-    assert(state["economy"]["credits"] == [400,400])
+    assert(state["economy"]["credits"] == [400,700]) # Whoever replies starts with 300 more.
     assert(Economy.city_income(state["economy"]) == 80 and Economy.income_for(state["economy"],0) == 80)
     var owned_cities := 0
     var neutral_cities := 0
@@ -73,15 +76,15 @@ func _run() -> void:
     var ended: Dictionary = Session.end_turn(moved["state"])
     assert(ended["valid"])
     state = ended["state"]
-    assert(Economy.site_at(state.economy,depot).capture.left==10 and state.economy.credits==[400,400])
+    assert(Economy.site_at(state.economy,depot).capture.left==10 and state.economy.credits==[400,700])
     assert(state["opening"]["limit"] == 2 and state["opening"]["starter"] == 1)
     assert(Codec.decode(Codec.encode(state)) == state)
     state = Session.end_turn(state)["state"]
-    assert(state.economy.credits==[480,400] and not state.has("opening"))
+    assert(state.economy.credits==[480,700] and not state.has("opening"))
     state = Session.end_turn(state).state
     assert(Economy.site_at(state.economy,depot).owner==0)
     state = Session.end_turn(state).state
-    assert(state.economy.credits==[640,480])
+    assert(state.economy.credits==[640,780])
     moved = Session.move(state,"P0_2",Vector2i(3,1))
     assert(moved["valid"] and Economy.can_purchase(moved["state"],depot,"artillery"))
     var produced: Dictionary = Session.purchase(moved["state"],depot,"artillery")

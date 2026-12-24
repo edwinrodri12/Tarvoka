@@ -17,7 +17,7 @@ const ROCKETS := "L"
 const PLAYERS := ["G1","G2","R","B",ROCKETS]
 const ENEMIES := {"E1":NORTH,"E2":CENTER,"E3":SOUTH,"E4":CENTER}
 const EVENTS := {
-    "alert":"OBSERVACIÓN: El Rompedor se incorpora en la segunda ronda. Proteged los blindados y respetad la distancia mínima del G12.",
+    "alert":"OBSERVACIÓN: El Rompedor se incorpora en la segunda ronda. Proteged los blindados y respetad la distancia mínima del lanzacohetes.",
     "counter":"OBSERVACIÓN: Impacto confirmado. Cubrid el avance mientras quede munición.",
     "win":"Los tres accesos siguen en manos de Ámbar. Se ha abierto el camino de los convoyes de montaña."
 }

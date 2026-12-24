@@ -315,7 +315,7 @@ func _run() -> void:
     assert(credits.selected_tab == 1 and credits.selected_faction == 7)
     assert(credits.portrait_title.text == "ORDEN ÓNIX")
     credits._change_tab(3)
-    assert(credits.fact_values[0].text == "POR CONFIRMAR")
+    assert(credits.fact_values[0].text == "TARVOKA")
     credits.reflow_for_size(Vector2(915,412))
     assert(credits.compact_landscape)
     assert(credits.category_buttons[0].custom_minimum_size.y >= 44)

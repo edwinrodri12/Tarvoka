@@ -150,7 +150,7 @@ func _ready() -> void:
     add_child(Navigation.new(_back_to_main, _cancel_for_system_back, [restart_dialog]))
     shell = Shell.new({"title":"01 · ESCUDO COMPARTIDO","faction":0,"board":board_holder,"native":native_board,
         "side":sidebar,"briefing":scrolling,"back":return_button,
-        "resync":_refresh,"status":_shell_status,"resolved":func() -> bool: return mission.get("status") == "completed",
+        "resync":_refresh,"status":_shell_status,"resolved":func() -> bool: return mission.get("status") == "completed","lost":func() -> bool: return mission.get("status") == "failed",
         "radio":func() -> String: return dialogue_label.text,
         "waiting":func() -> bool: return mission.is_empty() or str(mission["status"]) in ["completed","failed"]})
     add_child(shell)
@@ -293,7 +293,7 @@ func _finish_if_terminal() -> void:
     if outcome == "completed":
         _emit_narrative("C01_SUCCESS")
         board.campaign_locked = true
-        notice_label.text = "CAPÍTULO COMPLETADO · Guardia (G01) desbloqueada para la campaña. Siguiente: Dos minutos de silencio. Vuelve al mapa de capítulos."
+        notice_label.text = "CAPÍTULO COMPLETADO · Guardia desbloqueada para la campaña. Siguiente: Dos minutos de silencio. Vuelve al mapa de capítulos."
     elif outcome == "failed":
         board.campaign_locked = true
         notice_label.text = "EJERCICIO FALLIDO · Te has quedado sin infantería para las balizas; puedes reiniciar sin penalización."
@@ -349,7 +349,7 @@ func _ask_restart() -> void:
             _start_fresh()
             return
         restart_dialog.title = "Guardado no recuperable"
-        restart_dialog.dialog_text = "No se encontró una copia válida. Iniciar de nuevo sustituirá únicamente el checkpoint de C01."
+        restart_dialog.dialog_text = "No se encontró una copia válida. Iniciar de nuevo sustituirá únicamente el avance de esta misión."
         Chrome.style_confirmation(restart_dialog,"Iniciar de nuevo","Cancelar","danger")
     else:
         restart_dialog.title = "Reiniciar capítulo 01"
@@ -420,7 +420,7 @@ func _refresh() -> void:
     progress_label.text = ("Balizas aseguradas: %d/2 · %s" % [held,"resiste el turno rojo" if stage == "holding" else "ocupa ambas"]) if stage in ["active","holding"] else ("VICTORIA NARRATIVA · 01/50" if stage == "completed" else "OBJETIVO FALLIDO · REINTENTAR")
     battlefield_label.text = "Turno %s · %s" % ["Alianza Norte" if int(board.state.get("faction",0)) == 0 else "Pacto Escarlata",str(board.message)]
     if stage == "completed":
-        battlefield_label.text = "Ejercicio superado · G01 desbloqueada"
+        battlefield_label.text = "Ejercicio superado · Guardia desbloqueada"
     elif stage == "failed":
         battlefield_label.text = "Reinicia el ejercicio para volver a intentarlo."
     var locked: bool = board.campaign_locked or int(board.state.get("winner",-1)) != -1 or int(board.state.get("faction",0)) != 0

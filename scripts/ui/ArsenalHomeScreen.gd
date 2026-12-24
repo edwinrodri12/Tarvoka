@@ -379,7 +379,7 @@ func _select_site(key: String) -> void:
     unit_code.hide()
     unit_note.text = SITE_DESC[index]
     if key == "city":
-        unit_stats.text = "INGRESOS POR TURNO\nClásica: 100 créditos  ·  Moderna: 250 créditos"
+        unit_stats.text = "INGRESOS POR TURNO\nDe 80 a 250 créditos, según las reglas de la partida"
     else:
         var products := PackedStringArray()
         for role in Roles.catalog():

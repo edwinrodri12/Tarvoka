@@ -92,7 +92,9 @@ func _initialize() -> void:
 				_check(not Power.activate(number,used)["valid"],chapter+" once per mission")
 				var wire: String = rules.encode(used)
 				_check(not wire.is_empty() and rules.decode(wire) == used,chapter+" the power is saved and played again")
-				_check(rules.decode(wire.replace("\"power\"","\"power\",\"power\"")).is_empty(),chapter+" a second one in the save is refused")
+				_check(rules.decode(wire.replace("\"power2\"","\"power2\",\"power\"")).is_empty(),chapter+" a second one in the save is refused")
+				var before: Dictionary = Power.activate(number,plain,Power.FIRST_ORDER)
+				_check(before["valid"] == false or rules.decode(rules.encode(before["state"])) == before["state"],chapter+" a mission saved with the first figures opens as it was")
 				var on: Dictionary = rules.act(used,"end")
 				if on["valid"]:
 					_check(rules.decode(rules.encode(on["state"])) == on["state"],chapter+" the mission goes on")

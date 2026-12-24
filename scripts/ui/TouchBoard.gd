@@ -57,6 +57,7 @@ var current_scenario_id := 0
 var symmetric_setup := false
 var specialized_roster := false
 var modern_roster := false
+var round_limit := 0 # Rounds of the next match; 0 is no limit.
 var computer_level := "" # Of the next match: "recluta", "veterano" or the usual one.
 var ai_enabled := true # Faction 1 is computer-controlled; disable for local two-player tests.
 # Presentation only. Initial/load recovery stays synchronous for compatibility.
@@ -234,10 +235,14 @@ func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = fa
     if conquest:
         # Initial sight comes from the conquest districts, never legacy bases.
         Session.adopt_economy(state,conquest_start["economy"])
+    if evolution:
+        Opening.compensate(state)
     if basic_intel:
         state.enemy_intel="basic"
     if computer_level != "":
         state["ai_level"] = computer_level
+    if round_limit > 0 and state.has("economy") and not Session.Commands.everyone_alone(state["economy"]):
+        state["round_limit"] = round_limit
     # Persistent decorative setting: separate from snow weather penalties.
     # Omitted from normal/legacy matches to preserve v1 save payloads.
     if Winter.valid(visual_biome) and visual_biome != Winter.TEMPERATE:

@@ -3,6 +3,7 @@ class_name TarvokaResultsData
 
 const Review = preload("res://scripts/ui/BattleReviewVisibility.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
+const RoundLimit = preload("res://scripts/core/RoundLimit.gd")
 const Relays = preload("res://scripts/core/RelayControl.gd")
 
 # Read-only end-of-battle facts. No fabricated accuracy, damage dealt or
@@ -70,10 +71,13 @@ static func report(state: Dictionary) -> Dictionary:
     if state.get("surrendered") is int and state["surrendered"] == 1-winner:
         cause = "Victoria por rendición"
         win_by_relay = false
+    elif state.has(RoundLimit.OVER):
+        cause = "Victoria por puntos al acabar las rondas"
+        win_by_relay = false
     elif not win_by_relay and (survivors[1-winner] > 0 or (state.has("control") and not has_relay)):
         # A legacy terminal save may have a different victory source;
         # never claim a total rout while the loser still has active units.
-        cause = "Victoria registrada por el motor de batalla"
+        cause = "Victoria confirmada en una partida anterior"
     return {
         "valid":true, "winner":winner,"title":title,"cause":cause,
         "survivors":survivors,"hp":remaining_hp,
@@ -81,6 +85,7 @@ static func report(state: Dictionary) -> Dictionary:
         "surviving_roles":surviving_roles,
         "signal":signal_scores,"signal_target":signal_target,"relay_victory":win_by_relay,
         "has_relay":has_relay,"has_economy":has_economy,
+        "points":[RoundLimit.score(state,0),RoundLimit.score(state,1)] if state.has(RoundLimit.OVER) else [],
         "cities":city_counts,"bases":base_counts,"credits":credits,"income":income
     }
 
@@ -107,8 +112,11 @@ static func banner(state: Dictionary, viewer: int) -> Dictionary:
         prefix = "Control territorial asegurado." if victory else "El enemigo alcanzó la señal territorial."
     elif facts["cause"] == "Victoria por rendición":
         prefix = "El rival se ha rendido." if victory else "Te has rendido."
+    elif not facts["points"].is_empty():
+        prefix = "Se acabaron las rondas y %s: %d puntos contra %d." % ["conservas más que el rival" if victory else "el rival conserva más",
+            facts["points"][viewer],facts["points"][rival]]
     elif facts["cause"] != "Victoria por eliminación":
-        prefix = "Victoria registrada por el motor de batalla." if victory else "Derrota registrada por el motor de batalla."
+        prefix = "Victoria confirmada en una partida anterior." if victory else "Derrota confirmada en una partida anterior."
     var suffix: String = "Puedes comenzar otra partida." if victory else "Intenta una estrategia diferente."
     return {"valid":true,"victory":victory,"title":"VICTORIA" if victory else "DERROTA",
         "summary":summary,"detail":prefix+"\n"+summary+"\n"+suffix,"relay_victory":facts["relay_victory"]}

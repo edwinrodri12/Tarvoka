@@ -197,7 +197,7 @@ static func act(state: Dictionary, command: String) -> Dictionary:
     return {"valid":true,"state":next}
 
 static func progress_text(state: Dictionary) -> String:
-    return "Ronda %d/%d · Técnicos %d/2 · Agua %d\nA06 %d combustible" % [
+    return "Ronda %d/%d · Técnicos %d/2 · Agua %d\nHelicóptero: %d de combustible" % [
         state["turn"],LIMIT,state["rescued"].size(),state["water"],Field.unit(state["field"],HELO)["fuel"]]
 
 static func completed(state: Dictionary) -> bool:

@@ -69,6 +69,9 @@ static func swapped(state: Dictionary) -> Dictionary:
 	var next: Dictionary = state.duplicate(true)
 	next["faction"] = 1-int(state["faction"])
 	next["winner"] = _other(state["winner"])
+	for field in ["surrendered","timed_out"]:
+		if next.has(field):
+			next[field] = _other(next[field])
 	for unit in next["units"]:
 		unit["faction"] = 1-int(unit["faction"])
 	for camp in next.get("camps",[]):

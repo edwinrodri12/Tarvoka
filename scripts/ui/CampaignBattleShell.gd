@@ -14,6 +14,7 @@ const Settings = preload("res://scripts/ui/SettingsHomeScreen.gd")
 const Director = preload("res://scripts/audio/AudioDirector.gd")
 const SafeRect = preload("res://scripts/ui/MobileSafeRect.gd")
 const Interlude = preload("res://scripts/ui/CampaignInterlude.gd")
+const Help = preload("res://scripts/core/CampaignHelp.gd")
 const ENTRANCE := &"tarvoka_story_entrance"
 const EDGE := 9.0
 const RADIO_SECONDS := 9.0
@@ -42,6 +43,9 @@ var chapter := 0
 
 var _begin: Callable
 var _resolved: Callable
+var _lost: Callable
+var _playing := false
+var _passing := false # The button goes on without winning.
 var _status: Callable
 var _radio: Callable
 var _waiting: Callable
@@ -72,6 +76,7 @@ func _init(spec: Dictionary) -> void:
 	chapter = int(str(spec["title"]).left(2))
 	_begin = spec.get("begin",Callable())
 	_resolved = spec.get("resolved",Callable())
+	_lost = spec.get("lost",Callable())
 	native = spec["native"]
 	native.set_full_board(ViewMode.story_full_screen())
 	board = spec["board"]
@@ -141,6 +146,9 @@ func _enter(story: bool) -> void:
 
 func _go_on() -> void:
 	next_button.disabled = true
+	if _passing and not Help.pass_over(chapter):
+		next_button.disabled = false
+		return
 	announce(get_tree(),chapter+1)
 	if get_tree().change_scene_to_file("res://scenes/CampaignChapter%02d.tscn" % (chapter+1)) != OK:
 		next_button.disabled = false
@@ -243,9 +251,15 @@ func sync() -> void:
 	status.visible = not status.text.is_empty()
 	var waiting: bool = _waiting.call()
 	mission_button.disabled = waiting
-	next_button.visible = _resolved.is_valid() and chapter < 50 and _resolved.call()
+	var won: bool = _resolved.is_valid() and _resolved.call()
+	var lost: bool = not won and _lost.is_valid() and _lost.call()
+	if lost and _playing:
+		Help.defeat(chapter)
+	_playing = not waiting
+	_passing = lost and Help.offers(chapter)
+	next_button.visible = chapter < 50 and (won or _passing)
 	if next_button.visible:
-		next_button.text = "CAPÍTULO %02d  »" % (chapter+1)
+		next_button.text = "SEGUIR CON LA HISTORIA  »\nEsta misión queda pendiente" if _passing else "CAPÍTULO %02d  »" % (chapter+1)
 	if waiting != _was_waiting:
 		_was_waiting = waiting
 		_open = waiting

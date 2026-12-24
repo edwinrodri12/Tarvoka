@@ -37,7 +37,7 @@ func _run() -> void:
         var clip := home.home_scroll.get_global_rect()
         assert(home.size == Vector2(dimensions))
         assert(not home.home_scroll.get_v_scroll_bar().visible)
-        assert(home._all_menu_buttons.size() == 8)
+        assert(home._all_menu_buttons.size() == 9)
         taps.clear()
         for button in home._all_menu_buttons:
             var rect := button.get_global_rect()

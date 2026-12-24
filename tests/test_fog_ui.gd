@@ -34,7 +34,7 @@ func _run() -> void:
     var initial: Dictionary = board.state.duplicate(true)
     screen._new_game()
     assert(board.state == initial)
-    assert(dialog.dialog_text.contains("niebla de guerra"))
+    assert(dialog.dialog_text.contains("Con niebla de guerra"))
     dialog.confirmed.emit()
     assert(Vision.enabled(board.state))
     assert(board.current_scenario_id == 2)

@@ -43,7 +43,7 @@ const OPENING := {
 		"objective":"Defiende ambos centros y completa cinco envíos de agua y cinco de alimentos antes de que terminen seis rondas."},
 	13:{"counterpart":"REFINERÍA · AMENAZA AÉREA",
 		"briefing":"Confederación Solar debe recuperar una refinería antes de perder el suministro. Un dron se acerca desde el noreste.",
-		"objective":"Fabrica el G09, activa la batería antiaérea y toma la planta intacta con infantería."}
+		"objective":"Fabrica el tanque, activa la batería antiaérea y toma la planta intacta con infantería."}
 }
 # The unit each chapter puts in the player's hands for the first time.
 const NEW_UNIT := {

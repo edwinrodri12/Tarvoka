@@ -162,7 +162,7 @@ static func act(state: Dictionary, order: String) -> Dictionary:
 
 static func progress_text(state: Dictionary) -> String:
     var field: Dictionary = state["field"]
-    return "Ronda %d/%d · A05 %d munición · G13 %d munición\nG16 %d munición de reserva" % [
+    return "Ronda %d/%d · Helicóptero: %d disparos · Antiaéreo: %d disparos\nReserva del camión: %d" % [
         state["turn"],LIMIT,Field.unit(field,HELO)["ammo"],Field.unit(field,AA)["ammo"],Field.unit(field,TRUCK)["supply_ammo"]]
 
 static func completed(state: Dictionary) -> bool:

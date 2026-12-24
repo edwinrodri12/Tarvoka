@@ -32,7 +32,8 @@ func _initialize() -> void:
 		# Both sheets tell the same story.
 		for row in lists["strong"]:
 			var back: Array = T.matchups(row["role"],true)["weak"]
-			assert(back.any(func(x: Dictionary) -> bool: return x["role"] == role))
+			assert(row["role"] not in Roles.RETIRED,"retired units are nobody's match")
+			assert(role in Roles.RETIRED or back.any(func(x: Dictionary) -> bool: return x["role"] == role))
 	assert(pairs > 200)
 	print("PASS unit matchups: %d pairs equal the battle rule, reciprocal and without unarmed winners" % pairs)
 	quit()

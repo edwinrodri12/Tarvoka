@@ -21,7 +21,7 @@ const INFANTRY := ["G","R"]
 const TANK_FUEL := 8
 const AIR_PATH: Array[Vector2i] = [Vector2i(8,1),Vector2i(7,2),Vector2i(6,2),Vector2i(5,3),REFINERY]
 const EVENTS := {
-    "tank":"TALLER: El G09 está reacondicionado. Sale en la próxima ronda con ocho puntos de combustible.",
+    "tank":"TALLER: El tanque está reacondicionado. Sale en la próxima ronda con ocho puntos de combustible.",
     "aa":"CONTROL: La batería de la refinería vuelve a operar. El dron se aproxima desde el noreste.",
     "intercept":"CONTROL: La batería interceptó el dron antes de que alcanzara la refinería.",
     "supply":"LOGÍSTICA: El tanque ha recibido los suministros del camión. El depósito sigue siendo finito.",

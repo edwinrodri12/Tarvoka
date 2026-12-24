@@ -64,6 +64,7 @@ var objectives: ObjectiveOverlay
 var full_board := true
 # The briefing calls the units by these names.
 var name_units := true
+var name_everyone := false # The Academy also names the rival.
 
 func _ready() -> void:
     mouse_filter = Control.MOUSE_FILTER_STOP
@@ -260,7 +261,7 @@ func _unit_names(field: Dictionary) -> Dictionary:
     var result: Dictionary = {}
     if name_units:
         for unit in field.get("units",[]):
-            if int(unit.get("faction",-1)) == 0:
+            if name_everyone or int(unit.get("faction",-1)) == 0:
                 result[str(unit["id"])] = str(unit["id"]).get_slice("_",str(unit["id"]).get_slice_count("_")-1)
     return result
 

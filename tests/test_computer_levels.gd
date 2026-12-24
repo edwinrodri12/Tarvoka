@@ -84,7 +84,17 @@ func _investing() -> void:
 		if site["kind"] == "city":
 			site["owner"] = 1
 	var friends: Array = state["units"].filter(func(unit): return unit["faction"] == 1)
-	_check(AI._invest(state,friends,[],AI.INVESTMENT_RESERVE).is_empty(),"the army comes first")
+	AI._plans = true
+	_check(AI._invest(state,friends,[],AI.INVESTMENT_RESERVE).is_empty(),"towns wait for the army")
+	state["economy"]["credits"][1] = 1600
+	var works: Dictionary = AI._invest(state,friends,[],AI.INVESTMENT_RESERVE)
+	var improved: Array = works.get("state",state)["economy"]["sites"].filter(func(site): return site.has("facility_tier"))
+	_check(improved.size() == 1 and improved[0]["kind"] == "armor_plant","the armour workshop comes first")
+	state["economy"]["credits"][1] = 1200
+	for site in state["economy"]["sites"]:
+		if site["kind"] in ["city","armor_plant"]:
+			site["owner"] = -1
+	_check(AI._invest(state,friends,[],AI.INVESTMENT_RESERVE).is_empty(),"the army comes before other bases")
 	_check(AI._invest(state,friends,[],AI.HASTY_RESERVE).get("valid",false),"a recruit cannot wait")
 	state["economy"]["credits"][1] = 2600
 	_check(AI._invest(state,friends,[],AI.INVESTMENT_RESERVE).get("valid",false),"with money to spare it does improve")

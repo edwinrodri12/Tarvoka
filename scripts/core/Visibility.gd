@@ -17,7 +17,7 @@ static func enabled(state: Dictionary) -> bool:
     return state.get("fog_enabled", false) == true
 
 static func submerged(state: Dictionary, observer: int, unit: Dictionary) -> bool:
-    if unit.get("role","") != "submarine" or unit["faction"] == observer or not enabled(state):
+    if not is_same(unit.get("role"),"submarine") or unit["faction"] == observer or not enabled(state):
         return false
     for other in state["units"]:
         if _valid_sight_record(other) and other["faction"] == observer and other["hp"] > 0:

@@ -288,7 +288,7 @@ func _check_terminal_report_facts() -> void:
                 var frozen: Dictionary = state.duplicate(true)
                 var report: Dictionary = ResultsData.report(state)
                 assert(report["valid"] and not report["has_relay"] and not report["relay_victory"] and report["has_economy"])
-                assert(report["cause"] == "Victoria registrada por el motor de batalla" and state == frozen)
+                assert(report["cause"] == "Victoria confirmada en una partida anterior" and state == frozen)
                 relays += 1
         assert(ResultsData.report(base) == canonical)
         panel.open_for(base,winner)
@@ -342,7 +342,7 @@ func _check_terminal_banner_parity() -> void:
                     assert(compact["relay_victory"] == (mode == 1))
                     assert(compact["summary"].contains("Señal final:") == (mode == 1))
                     if mode in [2,3]:
-                        assert(compact["detail"].begins_with("Victoria registrada por el motor de batalla." if winner == viewer else "Derrota registrada por el motor de batalla."))
+                        assert(compact["detail"].begins_with("Victoria confirmada en una partida anterior." if winner == viewer else "Derrota confirmada en una partida anterior."))
                     elif mode == 1:
                         assert(compact["detail"].begins_with("Control territorial asegurado." if winner == viewer else "El enemigo alcanzó la señal territorial."))
                     else:

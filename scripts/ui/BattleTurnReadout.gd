@@ -11,6 +11,7 @@ const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 const Navigation = preload("res://scripts/ui/QuickUnitNavigation.gd")
 const Commands = Identity.Commands
+const RoundLimit = preload("res://scripts/core/RoundLimit.gd")
 
 const GOLD := Color("#F8D078")
 const GREEN := Color("#75DFB0")
@@ -57,6 +58,8 @@ static func snapshot(state: Dictionary, selected_id: String,
     result["title"] = "TU TURNO" if vs_ai or side == 0 else "TURNO JUGADOR 2"
     if several and Commands.people(state["economy"]) > 1:
         result["title"] = "TURNO JUGADOR %d" % Commands.player_number(state["economy"])
+    if state.has(RoundLimit.FIELD):
+        result["title"] += " · RONDA %d/%d" % [mini(RoundLimit.current(state),state[RoundLimit.FIELD]),state[RoundLimit.FIELD]]
     result["turn_text"] = faction_name
     result["tint"] = Identity.color_for(state,side).lightened(0.26)
     result["state"] = "active"
@@ -81,6 +84,9 @@ static func snapshot(state: Dictionary, selected_id: String,
         result["state"] = "pending"
     elif chosen.is_empty():
         result["detail"] = "%s · Selecciona una unidad." % count_text
+        if RoundLimit.last(state):
+            result["detail"] = "ÚLTIMA RONDA · Gana quien conserve más ejército y edificios."
+            result["tint"] = GOLD
     else:
         var unit_id: String = str(chosen.get("id",""))
         var role: String = str(chosen.get("role",""))

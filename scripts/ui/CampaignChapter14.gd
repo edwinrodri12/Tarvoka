@@ -16,12 +16,12 @@ func _ready() -> void:
     briefing = {
         "title":"14 · TURNO DE NOCHE","faction":4,
         "opening":"SUPERVISIÓN: La nave seguirá encendida durante tres lotes. Después apagamos y salimos todos.",
-        "objective":"Sindicato Violeta. Defiende la nave, fabrica el G10 después del segundo lote y conduce a la cuadrilla a SALIDA. Nueve rondas.",
+        "objective":"Sindicato Violeta. Defiende la nave, fabrica la artillería autopropulsada después del segundo lote y conduce a la cuadrilla a SALIDA. Nueve rondas.",
         "optional":"Tras el segundo lote, acerca G o R a la cuadrilla. Pulsa APOYO y señala una casilla próxima hacia la salida libre.",
         "locked":"Completa el capítulo 13 para abrir el turno de noche.",
-        "victory":"VICTORIA · PERFIL G10 ARTILLERÍA DESBLOQUEADO",
+        "victory":"VICTORIA · ARTILLERÍA AUTOPROPULSADA DESBLOQUEADA",
         "events":Mission.EVENTS,
-        "choices":{},"night":true,"support_actions":{"fabricate":"FABRICAR G10"},
+        "choices":{},"night":true,"support_actions":{"fabricate":"FABRICAR ARTILLERÍA"},
         "markers":{Mission.DEPOT:"NAVE",Mission.EXIT:"SALIDA"},
         "dynamic_markers":_crew_marker,
         "failures":{"depot":"El rival tomó la nave.","crew":"La escolta quedó fuera de servicio.","deadline":"La operación no terminó antes del cierre."}

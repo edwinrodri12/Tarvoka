@@ -6,6 +6,15 @@ class_name TarvokaOpeningBalance
 # The same initial unit roster produces the same cap for Blue or Red.
 const MAX_FIRST_ORDERS := 3
 const MAX_VALID_LIMIT := 3
+# Whoever replies in a duel also starts with this much more. Measured with the
+# computer on both sides and no powers (90 duels each, 24-dic): the starter
+# took 55 % of the points with 200, 50 % with 300 and 41 % with 400.
+const REPLY_CREDITS := 300
+
+static func compensate(state: Dictionary) -> void:
+    var economy: Variant = state.get("economy")
+    if economy is Dictionary and state.has("opening") and not economy.has("commands"):
+        economy["credits"][1-int(state["faction"])] += REPLY_CREDITS
 
 static func create(units: Array, starter: int) -> Dictionary:
     if starter not in [0,1]:

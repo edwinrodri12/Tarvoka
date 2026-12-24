@@ -2,6 +2,7 @@ extends RefCounted
 class_name TarvokaSaveCodec
 
 const Evolution = preload("res://scripts/core/UnitEvolution.gd")
+const RoundLimit = preload("res://scripts/core/RoundLimit.gd")
 const Powers = preload("res://scripts/core/CommanderPowers.gd")
 const WIDTH := 10
 const HEIGHT := 8
@@ -53,6 +54,9 @@ static func encode(state: Dictionary) -> String:
         snapshot["enemy_intel"] = "basic"
     if state.has("ai_level"):
         snapshot["ai_level"] = state["ai_level"]
+    for field in [RoundLimit.FIELD,RoundLimit.OVER]:
+        if state.has(field):
+            snapshot[field] = state[field]
     if state.has("surrendered"):
         snapshot["surrendered"] = state["surrendered"]
     if state.has(Scenarios.GEOGRAPHY_FIELD):
@@ -171,10 +175,11 @@ static func _decode_owned_data(state: Dictionary, dimensions: Vector2i) -> Dicti
         return {}
     state["faction"] = int(state["faction"])
     state["winner"] = int(state["winner"])
-    if state.has("surrendered"):
-        if not _whole(state["surrendered"]):
-            return {}
-        state["surrendered"] = int(state["surrendered"])
+    for field in ["surrendered",RoundLimit.FIELD,RoundLimit.OVER]:
+        if state.has(field):
+            if not _whole(state[field]):
+                return {}
+            state[field] = int(state[field])
     if state.has("opening"):
         if not state["opening"] is Dictionary:
             return {}
@@ -469,6 +474,13 @@ static func _valid_state(state: Dictionary) -> bool:
         if not state["surrendered"] is int or state["surrendered"] not in [0,1] or expected_winner != -1:
             return false
         expected_winner = 1-int(state["surrendered"])
+    if not RoundLimit.valid(state):
+        return false
+    if state.has(RoundLimit.OVER):
+        # On points: only when the rules had not decided it before.
+        if expected_winner != -1 or RoundLimit.decided(state) != state[RoundLimit.OVER]:
+            return false
+        expected_winner = state[RoundLimit.OVER]
     if state["winner"] != expected_winner:
         return false
     return true

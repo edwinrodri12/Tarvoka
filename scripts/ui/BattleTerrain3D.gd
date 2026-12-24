@@ -1753,17 +1753,13 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
         var soil := soil_mesh.material_override as StandardMaterial3D
         soil.albedo_texture = SurfaceFinish.biome_texture(biome,high_quality)
     _finish(chunk,"AguaVisible",water,water_count+curved_count,"water",high_quality,water_material)
-    # Unknown terrain stays an opaque, untextured solid dark surface.
+    # Unknown terrain stays opaque and the same everywhere.
     if hidden_count > 0:
         unknown.generate_normals()
         var mesh := MeshInstance3D.new()
         mesh.name = "NieblaNoExplorada"
         mesh.mesh = unknown.commit()
-        var mat := StandardMaterial3D.new()
-        mat.vertex_color_use_as_albedo = true
-        mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-        mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-        mesh.material_override = mat
+        mesh.material_override = _mist_material()
         chunk.add_child(mesh)
     _finish(chunk,"CaminosVisibles",road,roads_count,"soil",high_quality)
     _finish(chunk,"OrillasVisibles",shore,shores_count,"soil",high_quality)
@@ -3407,6 +3403,32 @@ static func ensure_landing_actions(scene: Node3D) -> LandingActions:
     scene.add_child(actions)
     return actions
 
+# Ground nobody has explored yet: mist, the same whatever lies under it. In
+# plain black the map seemed to end there.
+static var _mist: StandardMaterial3D
+
+static func _mist_material() -> StandardMaterial3D:
+    if _mist != null:
+        return _mist
+    var noise := FastNoiseLite.new()
+    noise.seed = 43
+    noise.frequency = 0.012
+    noise.fractal_octaves = 4
+    var picture: Image = noise.get_seamless_image(256,256)
+    picture.convert(Image.FORMAT_RGB8)
+    for y in 256:
+        for x in 256:
+            picture.set_pixel(x,y,Color("#1D2F40").lerp(Color("#48617A"),picture.get_pixel(x,y).r))
+    picture.generate_mipmaps()
+    _mist = StandardMaterial3D.new()
+    _mist.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    _mist.cull_mode = BaseMaterial3D.CULL_DISABLED
+    _mist.albedo_texture = ImageTexture.create_from_image(picture)
+    # Placed by position on the map, so sectors join without a seam.
+    _mist.uv1_triplanar = true
+    _mist.uv1_world_triplanar = true
+    _mist.uv1_scale = Vector3.ONE*(1.0/(CELL*7.0))
+    return _mist
 static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, guard_sculpt: bool = false, guard_grip: bool = false, guard_finish: bool = false, guard_equipment: bool = false, guard_face: bool = false, high_quality: bool = false, public_sight: Dictionary = {}, transfer: UnitTransfer = null) -> Node3D:
     var biome: String = Biomes.from_state(state)
     var terrain: Array = state.get("terrain",[])

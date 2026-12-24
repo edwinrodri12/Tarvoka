@@ -63,7 +63,7 @@ func _run() -> void:
     assert(panel.stats_column.get_child_count() >= 6)
     panel.open_for(viewer_two,1)
     assert(panel.title_label.text.contains("VICTORIA"))
-    assert(panel.title_label.text.contains("ROJO"))
+    assert(panel.cause_label.text.contains("ROJO"))
     panel.open_for(viewer_two,0)
     assert(panel.title_label.text.contains("DERROTA"))
     panel.open_for({},0)

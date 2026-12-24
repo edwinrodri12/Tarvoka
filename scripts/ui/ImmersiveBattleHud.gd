@@ -277,10 +277,10 @@ func _build() -> void:
         var focus_style: StyleBoxFlat = Chrome.box_style(Color.TRANSPARENT,Chrome.GOLD,7,4)
         button.add_theme_stylebox_override("focus",focus_style)
 
-    idle_label = _label(self,"Selecciona una unidad para actuar",13,Chrome.GOLD)
+    idle_label = _label(self,"Selecciona una unidad para actuar",15,Color.WHITE)
     _corner(idle_label,Control.PRESET_BOTTOM_LEFT,12,-42,325,-11)
     idle_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-    idle_label.add_theme_constant_override("outline_size",3)
+    idle_label.add_theme_constant_override("outline_size",7)
     idle_label.add_theme_color_override("font_outline_color",Color("#09131C"))
 
     unit_panel = PanelContainer.new()

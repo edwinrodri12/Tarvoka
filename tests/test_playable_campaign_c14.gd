@@ -59,7 +59,7 @@ func _run() -> void:
     _tap(screen,Vector2i(5,4))
     screen.special_button.pressed.emit()
     _tap(screen,Night.DEPOT)
-    assert(screen.confirm.visible and screen.confirm.text == "FABRICAR G10")
+    assert(screen.confirm.visible and screen.confirm.text == "FABRICAR ARTILLERÍA")
     screen.confirm.pressed.emit()
     screen.special_button.pressed.emit()
     _tap(screen,Vector2i(3,4))
@@ -77,7 +77,7 @@ func _run() -> void:
             "escort:R:1:4","end","move:R:1:3","escort:R:0:4"]:
         screen._apply(order)
     var storage := Store.new(14)
-    assert(screen.status_label.text.contains("G10") and storage.load(storage.archive_path()) == screen.mission)
+    assert(screen.status_label.text.contains("ARTILLERÍA") and storage.load(storage.archive_path()) == screen.mission)
     assert(Access.progress_snapshot()["earned_profiles"] == ["G09","G10"])
     assert(Ledger.snapshot()["chapters"][14]["flags"] == ["c14_produccion_completa","c14_cuadrilla_evacuada"])
     viewport.queue_free()

@@ -185,7 +185,7 @@ static func act(state: Dictionary, command: String) -> Dictionary:
     return {"valid":true,"state":next}
 
 static func progress_text(state: Dictionary) -> String:
-    return "Ronda %d/%d · G07 %d/2 a bordo" % [state["turn"],LIMIT,state["cargo"].size()]
+    return "Ronda %d/%d · Transporte %d/2 a bordo" % [state["turn"],LIMIT,state["cargo"].size()]
 
 static func available_unlocks(state: Dictionary) -> Array:
     return ["G07"] if state.get("status") == "won" and not encode(state).is_empty() else []

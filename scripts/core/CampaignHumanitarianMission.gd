@@ -24,7 +24,7 @@ const WEST_POST := "W"
 const DRAIN := [Vector2i(6,5),SOUTH_GATE,Vector2i(7,6),Vector2i(8,6),Vector2i(9,6),Vector2i(9,5)]
 const EVENTS := {
     "west":"GUARDIA DEL OESTE: Abriremos nuestra barrera para los dos autobuses. Si hay un ataque en la calzada, cerraremos el paso principal al este.",
-    "identified":"EXPLORACIÓN: La barrera oriental es militar y está aislada. Podemos esperar el alto el fuego o usar la A03 y desviar el convoy por el drenaje.",
+    "identified":"EXPLORACIÓN: La barrera oriental es militar y está aislada. Podemos esperar el alto el fuego o usar la munición merodeadora y desviar el convoy por el drenaje.",
     "truce":"ENLACE: La batería aún no se ha retirado. La confirmación llegará al terminar la ronda.",
     "open":"GUARDIA DEL ESTE: Alto el fuego confirmado. La calzada está abierta.",
     "strike":"CONTROL: Impacto confirmado. La calzada oriental queda cerrada. El puesto occidental desplegará a su patrulla. Orienta los autobuses hacia DRENAJE.",

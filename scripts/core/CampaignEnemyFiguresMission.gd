@@ -170,7 +170,7 @@ static func act(state: Dictionary, order: String) -> Dictionary:
 
 static func progress_text(state: Dictionary) -> String:
     var drone: Dictionary = Field.unit(state["field"],DRONE)
-    return "Ronda %d/%d · A04 %d munición · %d combustible\nServidor %s · Testigos %s" % [
+    return "Ronda %d/%d · Dron: %d disparos · %d combustible\nServidor %s · Testigos %s" % [
         state["turn"],LIMIT,drone["ammo"],drone["fuel"],"copiado" if state["server"] else "por copiar",
         "protegidos" if state["witnesses"] else "sin proteger"]
 

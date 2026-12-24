@@ -20,7 +20,7 @@ const SQUADS := ["G","R"]
 const PATROLS := ["P1","P2"]
 const RIVALS := ["C","N"]
 const EVENTS := {
-    "boarding":"CAPITANÍA: El M07 está listo. Los patrulleros abrirán la ruta.",
+    "boarding":"CAPITANÍA: El buque de desembarco está listo. Los patrulleros abrirán la ruta.",
     "first":"MANDO DE COSTA: Primera escuadra en tierra. Asegurad el puerto para recibir la segunda.",
     "landed":"MANDO DE COSTA: Las dos escuadras están en la costa. Tomad el puerto con infantería.",
     "win":"El puerto vuelve a recibir cargas. La guarnición de la ribera ya no depende de una sola carretera."

@@ -11,7 +11,7 @@ func _ready() -> void:
     completion_path = store.archive_path()
     briefing = {
         "title":"28 · DOS ÓRDENES CONTRARIAS","faction":5,
-        "opening":"LEGIÓN ÁMBAR: Dos mandos ordenan retener objetivos incompatibles. El G15 solo puede cubrir uno.",
+        "opening":"LEGIÓN ÁMBAR: Dos mandos ordenan retener objetivos incompatibles. El vehículo de interferencia solo puede cubrir uno.",
         "objective":"Elige una orden. Protege la subestación durante tres rondas con una escuadra dentro o interfiere el canal oriental y extrae el registro con R.",
         "optional":"Usa APOYO con E a dos casillas de RED o CANAL. Hay tres cargas. Si eliges el repetidor, abre el registro en ENLACE durante la interferencia.",
         "locked":"Completa el capítulo 27 para recibir las dos órdenes.",

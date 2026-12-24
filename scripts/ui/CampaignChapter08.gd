@@ -19,7 +19,7 @@ func _ready() -> void:
         "objective":"Legión Ámbar. Conserva los dos accesos al final de siete rondas y deja libre la retirada. Solo la infantería puede tomar los accesos.",
         "optional":"El tanque V1 refuerza tu línea y el rival trae un vehículo de infantería. El bosque protege al Baluarte. El Rompedor rival atraviesa su escudo. Si aceptas la orden de avance, ocupa VALLE.",
         "locked":"Completa el capítulo 07 para defender el paso.",
-        "victory":"VICTORIA · G06 BALUARTE DESBLOQUEADO",
+        "victory":"VICTORIA · BALUARTE DESBLOQUEADO",
         "events":Mission.EVENTS,
         "choices":{"hold":"MANTENER CORDÓN","advance":"AVANZAR AL VALLE"},
         "markers":{Mission.NORTH:"NORTE",Mission.SOUTH:"SUR",Mission.VALLEY:"VALLE",Mission.EXIT:"SALIDA"},

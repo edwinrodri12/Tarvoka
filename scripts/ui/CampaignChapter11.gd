@@ -17,10 +17,10 @@ func _ready() -> void:
     briefing = {
         "title":"11 · UN PUENTE PARA NADIE","faction":0,
         "opening":"COMANDANCIA: La carretera termina en el río. Las ambulancias siguen esperando en esta orilla.",
-        "objective":"Embarca una escuadra en el G07 y desembárcala al este. Conserva el control oriental o repliega toda la fuerza al oeste e inutiliza el puente.",
-        "optional":"Selecciona una escuadra o el G07 y pulsa CARGA para embarcar o desembarcar. Si ordenas cortar el puente, elige una escuadra en OESTE y señala PUENTE.",
+        "objective":"Embarca una escuadra en el transporte blindado y desembárcala al este. Conserva el control oriental o repliega toda la fuerza al oeste e inutiliza el puente.",
+        "optional":"Selecciona una escuadra o el transporte blindado y pulsa CARGA para embarcar o desembarcar. Si ordenas cortar el puente, elige una escuadra en OESTE y señala PUENTE.",
         "locked":"Completa el capítulo 10 para iniciar el Acto II.",
-        "victory":"VICTORIA · G07 TRANSPORTE BLINDADO DESBLOQUEADO",
+        "victory":"VICTORIA · TRANSPORTE BLINDADO DESBLOQUEADO",
         "events":Mission.EVENTS,
         "choices":{"hold":"CONSERVAR PUENTE","cut":"INUTILIZAR PUENTE"},
         "support_label":"CARGA",

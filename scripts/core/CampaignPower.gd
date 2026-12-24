@@ -13,7 +13,10 @@ const Logistics = preload("res://scripts/core/Logistics.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 
-const ORDER := "power"
+const ORDER := "power2"
+# Missions saved before the figures of the powers were balanced replay theirs.
+const FIRST_ORDER := "power"
+const FIRST_FIGURES := {"gold":1000,"mend":0,"tide":0,"heal":4,"rain":3,"shadow":8,"hush":0,"pacto_escarlata":2,"legion_ambar":4,"orden_onix":1}
 const FIRST_ROUND := 2
 # Who leads each chapter, from the eighth on (an index of VisualStyle).
 const LEADERS := {8:5,9:0,10:1,11:0,12:2,13:3,14:4,15:6,16:5,17:7,18:1,19:2,20:6,21:4,22:1,23:2,24:0,25:3,27:6,28:5,29:4,
@@ -43,24 +46,27 @@ static func description(chapter: int) -> String:
 	return Powers.POWERS[key(chapter)][1]
 
 static func used(state: Dictionary) -> bool:
-	return ORDER in state.get("history",[])
+	return ORDER in state.get("history",[]) or FIRST_ORDER in state.get("history",[])
+
+static func is_order(order: String) -> bool:
+	return order in [ORDER,FIRST_ORDER]
 
 # {ready, reason, summary}: what the player reads before confirming.
 static func quote(chapter: int, state: Dictionary) -> Dictionary:
 	return _quote(chapter,state,{})
 
-static func activate(chapter: int, state: Dictionary) -> Dictionary:
+static func activate(chapter: int, state: Dictionary, order: String = ORDER) -> Dictionary:
 	var changes := {}
-	var answer: Dictionary = _quote(chapter,state,changes)
+	var answer: Dictionary = _quote(chapter,state,changes,Powers.FIGURES if order == ORDER else FIRST_FIGURES)
 	if not answer["ready"]:
 		return {"valid":false,"state":state,"summary":answer["reason"]}
 	var next: Dictionary = state.duplicate(true)
 	for index in changes:
 		next["field"]["units"][index].merge(changes[index],true)
-	next["history"].append(ORDER)
+	next["history"].append(order)
 	return {"valid":true,"state":next,"summary":answer["summary"]}
 
-static func _quote(chapter: int, state: Dictionary, changes: Dictionary) -> Dictionary:
+static func _quote(chapter: int, state: Dictionary, changes: Dictionary, figures: Dictionary = Powers.FIGURES) -> Dictionary:
 	var answer := {"ready":false,"reason":"","summary":""}
 	if not available(chapter) or state.get("status") != "active" or not state.get("history") is Array:
 		answer["reason"] = "Este capítulo no tiene poder."
@@ -72,7 +78,7 @@ static func _quote(chapter: int, state: Dictionary, changes: Dictionary) -> Dict
 		answer["reason"] = "Disponible desde la segunda ronda."
 		return answer
 	var leader: String = key(chapter)
-	answer["summary"] = _repairs(state["field"],changes) if leader == SOLAR else Powers._plan(_seen(chapter,state,leader),0,leader,changes)
+	answer["summary"] = _repairs(state["field"],changes) if leader == SOLAR else Powers._plan(_seen(chapter,state,leader),0,leader,changes,figures)
 	answer["ready"] = not changes.is_empty()
 	if not answer["ready"]:
 		answer["reason"] = "Todas las unidades están completas." if leader == SOLAR else str(Powers.POWERS[leader][2])

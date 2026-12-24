@@ -32,6 +32,7 @@ var scenario_picker: OptionButton
 var biome_picker: OptionButton
 var size_picker: OptionButton
 const Powers = preload("res://scripts/core/CommanderPowers.gd")
+const Opening = preload("res://scripts/core/OpeningBalance.gd")
 var evolution_toggle := CheckButton.new()
 var power_preview := Label.new()
 # Who plays (Edwin, 23-dic): teams of up to four against up to four, or
@@ -45,6 +46,8 @@ var people_picker: OptionButton
 var level_picker: OptionButton
 # Values of "ai_level"; the usual one is not stored.
 const LEVELS := ["recluta","","veterano"]
+var rounds_picker: OptionButton
+const ROUNDS := [0,15,25,40]
 var _format := ""
 var _over_wifi := false
 # Kept as they are when a map is rolled at random; everything else changes.
@@ -390,6 +393,9 @@ func _ready() -> void:
     power_preview.add_theme_color_override("font_color",Chrome.TEXT)
     content.add_child(power_preview)
     objective_picker = _picker(content,"Victoria",["Eliminar al rival","Control territorial"])
+    rounds_picker = _picker(content,"Duración",["Sin límite de rondas","15 rondas · partida corta","25 rondas","40 rondas · partida larga"])
+    rounds_picker.name = "Duracion"
+    rounds_picker.tooltip_text = "Al acabar la última ronda gana quien conserve más ejército y edificios."
     signal_picker = _picker(content,"Señal",["5 puntos · rápida","10 puntos · media","20 puntos · larga"])
     signal_picker.get_popup().add_theme_constant_override("v_separation",22)
     balance_picker = _picker(content,"Equilibrio",["Entrenamiento","Dos fuerzas simétricas"])
@@ -484,7 +490,7 @@ func _reflow() -> void:
     map_section.visible=not compact
     map_title.visible=not compact
     map_preview.custom_minimum_size = Vector2(250,150 if narrow else
-        (162 if viewport.y < 600.0 else 205))
+        (162 if viewport.y < 600.0 else 222))
     map_scroll.size_flags_stretch_ratio = 1.13
     rules_scroll.size_flags_stretch_ratio = 1.0
 
@@ -561,6 +567,7 @@ func apply_defaults() -> void:
     for picker in [fog_picker,weather_cycle_picker,balance_picker]:
         picker.select(1)
     level_picker.select(1)
+    rounds_picker.select(0)
     scenario_picker.select(Scenarios.WORLD_SCENARIO_ID)
     _select_size(1)
     select_army(FULL_ARMY)
@@ -581,6 +588,7 @@ func load_choices(values: Dictionary) -> void:
         var picker: OptionButton = get(name + "_picker")
         picker.select(clampi(int(values.get(name,0)),0,picker.item_count-1))
     level_picker.select(maxi(0,LEVELS.find(str(values.get("level","")))))
+    rounds_picker.select(maxi(0,ROUNDS.find(int(values.get("rounds",0)))))
     # Old matches with a smaller army come back with the complete one.
     select_army(int(values.get("roster",FULL_ARMY)))
     # These two are only changed by the player, never by the current match.
@@ -625,7 +633,7 @@ func _changed(_manual: bool = false) -> void:
     signal_picker.get_parent().visible = objective_picker.selected == 1
     power_preview.visible = evolution_toggle.button_pressed
     if power_preview.visible:
-        power_preview.text = "Tres niveles de tecnología y experiencia. Gestiona las mejoras en Mando → Evolución."
+        power_preview.text = "Tres niveles de tecnología y experiencia. Gestiona las mejoras en Mando → Evolución.\nEn un duelo, quien empieza da 3 órdenes en su primer turno y quien responde recibe %d créditos más." % Opening.REPLY_CREDITS
         var fighting: Array = [selected_factions["0"],selected_factions["1"]] if _format.is_empty() else _nations()
         for nation in fighting:
             var profile:Array = Powers.POWERS[nation]
@@ -744,6 +752,7 @@ func _settle_format() -> void:
     allies_picker.get_parent().visible = not free
     rivals_picker.get_parent().visible = not free
     free_picker.get_parent().visible = free
+    rounds_picker.get_parent().visible = not free
     people_picker.get_parent().visible = not free and allies_picker.selected > 0 and not _over_wifi
     for i in range(size_picker.item_count):
         size_picker.set_item_disabled(i,not _size_fits(chosen,size_picker.get_item_id(i)))
@@ -858,6 +867,10 @@ func _select_catalog_map(index: int) -> void:
 func computer_level() -> String:
     return "" if _over_wifi else LEVELS[level_picker.selected]
 
+# In a free-for-all somebody is always ahead of somebody: no points there.
+func rounds() -> int:
+    return 0 if format_picker.selected == 1 else ROUNDS[rounds_picker.selected]
+
 func options() -> Dictionary:
     var config := {
         "scenario":scenario_picker.get_selected_id(),
@@ -875,6 +888,8 @@ func options() -> Dictionary:
         "seed":int(seed_picker.value),
         "factions":selected_factions.duplicate(true)
     }
+    if rounds() > 0:
+        config.rounds = rounds()
     if computer_level() != "":
         config.level = computer_level()
     if objective_picker.selected == 1 and signal_picker.selected > 0:

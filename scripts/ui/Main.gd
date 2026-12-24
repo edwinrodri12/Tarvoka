@@ -1099,8 +1099,7 @@ func _ready() -> void:
     new_game_dialog = ConfirmationDialog.new()
     new_game_dialog.title = "Comenzar nueva partida"
     new_game_dialog.dialog_text = "Se reemplazará el autoguardado. Tu partida manual se conservará. ¿Continuar?"
-    # U2: the action names its consequence (the autosave is replaced).
-    GameUiTheme.style_confirmation(new_game_dialog,"Reemplazar autoguardado","Cancelar","danger")
+    GameUiTheme.style_confirmation(new_game_dialog,"EMPEZAR","Cancelar")
     new_game_dialog.confirmed.connect(_confirm_new_game)
     new_game_dialog.canceled.connect(func():
         _pending_visual_factions.clear()
@@ -2728,7 +2727,7 @@ func _new_game() -> void:
         return
     _pending_local_map.clear()
     var mode_name := "Simétrico" if balance_picker.get_selected_id() == 1 else "Entrenamiento"
-    var fog_name := "niebla de guerra" if fog_picker.get_selected_id() == 1 else "mapa visible"
+    var fog_name := "Con niebla de guerra" if fog_picker.get_selected_id() == 1 else "Mapa visible"
     var weather_name: String = Weather.label(str(Weather.TYPES[weather_picker.get_selected_id()]))
     weather_name += " (cambia al azar)" if weather_cycle_picker.get_selected_id() == 1 else " (fijo)"
     var objective_name := "Eliminación"
@@ -2774,13 +2773,23 @@ func _new_game() -> void:
             new_game_dialog.dialog_text += "\n"+SkirmishSetup.format_name(_pending_format)
     if board.computer_level != "":
         new_game_dialog.dialog_text += "\nDificultad: "+board.computer_level
-    new_game_dialog.dialog_text += "\nSe reemplazará el autoguardado. La partida manual se conserva."
+    if board.round_limit > 0:
+        new_game_dialog.dialog_text += "\nDuración: %d rondas" % board.round_limit
+    _warn_about_replacing()
     # Avoid opening a native modal in the headless test runner.
     if DisplayServer.get_name() != "headless":
         # Give the wrapped label its final width before the engine computes
         # minimum height. Otherwise the first popup keeps a narrow layout.
         new_game_dialog.size = Vector2i(clampi(int(get_viewport_rect().size.x)-32,424,680),180)
         new_game_dialog.popup_centered(new_game_dialog.size)
+
+# Only a battle that is still being played is worth a warning.
+func _warn_about_replacing() -> void:
+    var kept: Dictionary = SavedMatchesMenu.SaveStore.load(SavedMatchesMenu.AUTO_PATH) if FileAccess.file_exists(SavedMatchesMenu.AUTO_PATH) else {}
+    var pending: bool = not kept.is_empty() and int(kept.get("winner",-1)) == -1
+    if pending:
+        new_game_dialog.dialog_text += "\nLa batalla que tienes a medias se perderá. La que guardaste a mano se conserva."
+    new_game_dialog.ok_button_text = "ABANDONAR Y EMPEZAR" if pending else "EMPEZAR"
 
 func _request_local_map(state: Dictionary) -> void:
     if board._ai_running or board.campaign_locked:
@@ -2794,6 +2803,8 @@ func _request_local_map(state: Dictionary) -> void:
     _pending_local_map[Identity.STATE_FIELD] = Identity.resolved(skirmish_setup.selected_factions)
     if skirmish_setup.computer_level() != "":
         _pending_local_map["ai_level"] = skirmish_setup.computer_level()
+    if skirmish_setup.rounds() > 0 and _pending_local_map.has("economy") and not Identity.Commands.everyone_alone(_pending_local_map["economy"]):
+        _pending_local_map["round_limit"] = skirmish_setup.rounds()
     if _lan_creating:
         # Nothing is replaced: the saved battle waits for its player.
         _confirm_local_map()
@@ -2801,7 +2812,8 @@ func _request_local_map(state: Dictionary) -> void:
     var dims := Rules.map_size(state["terrain"])
     var opponent := "contra la IA" if board.ai_enabled else "para dos jugadores"
     var goal: String = editor.play_summary() if editor.has_method("play_summary") else "Objetivo de eliminación."
-    new_game_dialog.dialog_text = "¿Iniciar mapa propio %d × %d %s?\n%s\nSe reemplazará el autoguardado. La partida manual se conserva." % [dims.x,dims.y,opponent,goal]
+    new_game_dialog.dialog_text = "¿Iniciar mapa propio %d × %d %s?\n%s" % [dims.x,dims.y,opponent,goal]
+    _warn_about_replacing()
     if editor.has_method("victory_warning") and not editor.victory_warning().is_empty():
         new_game_dialog.dialog_text += "\n" + editor.victory_warning()
     if DisplayServer.get_name() != "headless":
@@ -2872,6 +2884,7 @@ func _confirm_new_game() -> void:
     _pending_without=[]
     _pending_enemy_intel_basic=false
     board.computer_level = ""
+    board.round_limit = 0
     _results_seen_signature = -1
     _pending_visual_factions.clear()
     call_deferred("_frame_camera_after_layout")
@@ -3353,6 +3366,7 @@ func _prepare_skirmish() -> void:
     skirmish_setup.load_choices({
         "enemy_intel":int(board.state.get("enemy_intel")=="basic"),
         "level":board.state.get("ai_level",""),
+        "rounds":board.state.get("round_limit",0),
         "signal_target":board.state.get("control",{}).get("target",SkirmishSetup.Relays.DEFAULT_TARGET),
         "format":Identity.Commands.format_of(board.state.get("economy")),
         "nations":board.state.get("economy",{}).get(Identity.Commands.FIELD,{}).get(Identity.Commands.NATIONS,[]),
@@ -3417,6 +3431,7 @@ func _start_skirmish_setup(configuration: Dictionary) -> void:
     _pending_visual_factions = Identity.resolved(configuration.get("factions",{}))
     _pending_enemy_intel_basic = int(configuration.get("enemy_intel",0)) == 1
     board.computer_level = str(configuration.get("level",""))
+    board.round_limit = int(configuration.get("rounds",0))
     _new_game()
 
 func _open_arsenal_from_home() -> void:
@@ -3608,6 +3623,7 @@ func _open_settings_from_home(category: int = 0) -> void:
     home_menu.hide()
     command_menu.hide()
     _command_from_home = false
+    home_settings_menu.academy = category == 2
     home_settings_menu.open_for(board,_minimap_preference,category)
     _reveal_screen(home_settings_menu)
 
@@ -3766,6 +3782,7 @@ func _open_results_screen() -> void:
     # Main observes the winner. Release that modal before showing results,
     # just as end-turn and asynchronous AI completion already do.
     _close_live_3d_for_navigation()
+    _close_building_info() # It would stay on top of the report.
     # Closing the report to look at the field shows it in 3D again.
     _resume_default_3d_after_overlay = _default_live_3d
     if objectives_panel != null and objectives_panel.visible:

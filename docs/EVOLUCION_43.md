@@ -57,6 +57,24 @@ La captura devuelve el edificio a I. Desde el 24-dic hay 33 unidades a la venta 
 
 Primera carga al empezar el tercer turno propio. Tras la activación deben transcurrir cuatro turnos propios. El menú calcula el efecto antes de confirmar y rechaza las activaciones sin efecto. El daño directo solo afecta a blancos visibles y deja al menos 1 PV. La IA usa las mismas órdenes y requisitos. La banda de activación muestra el resultado y evita exponer datos privados del rival bajo niebla.
 
+**Reajuste (24-dic).** Cifras actuales, en `CommanderPowers.FIGURES`:
+
+| Líder | Poder | Duelos IA contra IA, 28 por líder |
+|---|---|---:|
+| Alianza del Norte | Reabastece a todos y recupera 2 PV | 71 % |
+| Confederación Solar | 350 créditos | 70 % |
+| Unión Verde | Recupera 3 PV | 61 % |
+| Sindicato Violeta | Los enemigos visibles pierden 1 PV y no contraatacan | 52 % |
+| Orden Ónix | 4 de daño a un enemigo | 47 % |
+| Pacto Escarlata | Dos unidades vuelven a atacar | 46 % |
+| Legión Ámbar | 2 de daño a tres enemigos | 45 % |
+| Dominio Turquesa | Segundo movimiento y 3 PV | 9 % |
+
+- Con 28 partidas el margen es de unos nueve puntos: sirve para ver excesos, no para certificar equilibrio. Antes del reajuste Ónix llegaba al 79 %.
+- Turquesa queda bajo porque la IA no aprovecha un segundo movimiento. No se refuerza a ciegas, ya que en manos de una persona es de los mejores. Pendiente de juego humano.
+- **Primer turno.** En un duelo, quien empieza da 3 órdenes y quien responde recibe 300 créditos más. En 90 duelos sin poderes, quien empieza obtiene el 50 % de los puntos (75 % sin ninguna medida, 44 % si solo quien empieza tuviera el límite de órdenes). Los equipos y el todos contra todos aún no tienen compensación.
+- Las misiones guardadas con las cifras anteriores se reproducen con ellas (orden `power`; las nuevas usan `power2`).
+
 ![Prueba OpenGL de las ocho tarjetas con la descripción de cada poder](qa/evolucion/poderes.png)
 
 ## Auditoría y verificación

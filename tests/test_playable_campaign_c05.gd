@@ -198,7 +198,7 @@ func _test() -> void:
     assert(completed["status"] == "completed" and completed["turn"] == 3)
     assert(M.earned_profiles(completed) == ["G02"] and M.available_unlocks(completed).is_empty())
     assert(M.narrative_flags(completed) == ["c05_evacuacion_completa"])
-    assert(screen.progress_label.text.contains("PERFIL G02") and Store.load(C05_ARCHIVE) == completed)
+    assert(screen.progress_label.text.contains("Asaltante") and Store.load(C05_ARCHIVE) == completed)
     screen._restart_confirmed()
     assert(screen.mission == initial and Store.load(C05_ARCHIVE) == completed)
     assert(FileAccess.get_file_as_string(C04) == before_c04)

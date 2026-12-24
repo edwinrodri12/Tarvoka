@@ -21,6 +21,8 @@ const GRAPHICS_LABELS := {"shadows":["SOMBRAS","ACTIVADAS","DESACTIVADAS"],
 var graphics_buttons: Dictionary = {}
 var _graphics_saved := true
 var practice: Practice
+var academy := false # Opened from the menu as the Academy, without the other sections.
+var tabs_row: HBoxContainer
 
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Backdrop = preload("res://scripts/ui/GameUiBackdrop.gd")
@@ -103,6 +105,7 @@ func _ready() -> void:
 
     var tabs := HBoxContainer.new()
     tabs.name = "SeccionesAjustes"
+    tabs_row = tabs
     tabs.add_theme_constant_override("separation",7)
     frame.add_child(tabs)
     for index in range(TAB_NAMES.size()):
@@ -330,7 +333,7 @@ func _fit_practice_board() -> void:
         available -= section_caption.size.y + 9.0
     if controls_scroll.size.y <= 0.0:
         return
-    var target: float = floorf(clampf(available,96.0,384.0))
+    var target: float = floorf(clampf(available,96.0,1200.0 if practice.board.use_native_3d else 384.0))
     if not is_equal_approx(practice.board.custom_minimum_size.y,target):
         practice.board.custom_minimum_size.y = target
 
@@ -386,8 +389,8 @@ func _refresh() -> void:
             section_heading.text="MEZCLA DE AUDIO"
             section_caption.text="General, música, efectos y ambiente."
     display_save_notice.visible = (display or power) and not (_display_saved and (_graphics_saved or not power))
-    section_heading.visible = not (compact_landscape and category_index == 2)
-    section_caption.visible = not compact_landscape or category_index == 3
+    section_heading.visible = category_index != 2
+    section_caption.visible = category_index == 3 or not compact_landscape and category_index != 2
     if display_save_notice.visible or (sound_panel.visible and sound_save_notice.visible):
         footer_note.text = "NO SE PUDIERON GUARDAR LOS CAMBIOS"
     elif category_index == 2:
@@ -417,6 +420,12 @@ func _refresh() -> void:
         "RENDIMIENTO" if bool(_current["battery_saver"]) else "CALIDAD ALTA")
     setting_buttons["battery_saver"].tooltip_text = "Cambiar entre máxima calidad gráfica y ahorro de batería"
     practice.visible = category_index == 2
+    var alone: bool = academy and category_index == 2
+    tabs_row.visible = not alone
+    heading_title.text = "TARVOKA  /  ACADEMIA" if alone else "TARVOKA  /  AJUSTES"
+    primary_panel.size_flags_stretch_ratio = 1.9 if category_index == 2 else 1.06
+    detail_heading.visible = category_index != 2
+    secondary_badges.visible = category_index != 2 and not compact_landscape
     detail_copy.visible = category_index != 2
     _sync_practice()
     if category_index == 0:
@@ -443,7 +452,6 @@ func _refresh() -> void:
     elif category_index == 2:
         detail_heading.text = "ACADEMIA TÁCTICA"
         detail_copy.text = ""
-        secondary_badges.text = "Aprende a tu ritmo · Sin guardado"
     elif category_index==4:
         detail_heading.text="MEZCLA DE AUDIO"
         detail_copy.text="Efectos: unidades, disparos, impactos y acciones. Ambiente: lluvia, nieve y truenos.\n\n0% silencia el grupo correspondiente."
@@ -458,7 +466,7 @@ func _refresh() -> void:
         detail_heading.text = "TARVOKA %s" % ProjectSettings.get_setting("application/config/version","")
         detail_copy.text = ("Juego original de estrategia militar por turnos.\n"
             + "Campaña La Red de Meridian: 50 capítulos.\n"
-            + "Partidas entre varios teléfonos por Wi-Fi, sin cuentas ni conexión a internet.")
+            + "Online: partidas entre varios teléfonos por Wi-Fi, sin cuentas ni conexión a internet.")
         secondary_badges.text = "El juego no recoge datos personales."
     # Never present inactive categories as editable toggles.
 
@@ -499,8 +507,8 @@ func reflow_for_size(viewport: Vector2) -> void:
         "font_size",14 if compact_landscape else 18)
     detail_copy.add_theme_font_size_override(
         "font_size",12 if compact_landscape else 16)
-    section_heading.visible = not (compact_landscape and category_index == 2)
-    section_caption.visible = not compact_landscape or category_index == 3
-    secondary_badges.visible = not compact_landscape
+    section_heading.visible = category_index != 2
+    section_caption.visible = category_index == 3 or not compact_landscape and category_index != 2
+    secondary_badges.visible = category_index != 2 and not compact_landscape
     footer_note.visible = not compact_landscape
     call_deferred("_fit_practice_board")
