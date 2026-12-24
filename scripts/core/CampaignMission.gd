@@ -77,7 +77,7 @@ static func start_c01(edition: int = Maps.edition) -> Dictionary:
     }
 
 # Objective requires infantry alive on BOTH markers at end of Blue phase,
-# then surviving the Red response. Killing Red is not a shortcut to victory.
+# then surviving the Red response. Beating the whole rival army wins as well.
 static func after_phase(mission: Dictionary, battle: Dictionary, completed_side: int) -> Dictionary:
     var next: Dictionary = mission.duplicate(true)
     if not valid_meta(mission) or completed_side not in [0,1]:
@@ -111,8 +111,8 @@ static func after_phase(mission: Dictionary, battle: Dictionary, completed_side:
     return next
 
 # Call this after an attack ends the underlying battle, without inventing
-# extra turns. Losing all infantry fails; winning by elimination without
-# protecting the markers also concludes this drill as failed objective.
+# extra turns. Losing all infantry fails; leaving no rival on the field
+# passes the drill wherever the Guardia stand (Edwin, 24-dic).
 static func resolve_terminal(mission: Dictionary, battle: Dictionary) -> Dictionary:
     var next: Dictionary = mission.duplicate(true)
     if not valid_meta(mission) or not _compatible_battle(battle):
@@ -125,7 +125,7 @@ static func resolve_terminal(mission: Dictionary, battle: Dictionary) -> Diction
         if not _has_active_capturer(battle):
             next["status"] = "failed"
             next["hold_pending"] = false
-    elif winner == 0 and _both_beacons_occupied(battle):
+    elif winner == 0:
         next = _complete(next)
     else:
         next["status"] = "failed"
@@ -250,10 +250,10 @@ static func valid_meta(mission: Dictionary) -> bool:
         return false
     if mission["status"] == "completed":
         var battle: Dictionary = mission["battle"]
-        if not _compatible_battle(battle) or battle["winner"] == 1 or not _both_beacons_occupied(battle):
+        if not _compatible_battle(battle) or battle["winner"] == 1:
             return false
         # A non-elimination victory must have survived the rival response.
-        if battle["winner"] == -1 and (mission["last_completed_side"] != 1 or mission["phase_count"] < 2):
+        if battle["winner"] == -1 and (not _both_beacons_occupied(battle) or mission["last_completed_side"] != 1 or mission["phase_count"] < 2):
             return false
     return true
 

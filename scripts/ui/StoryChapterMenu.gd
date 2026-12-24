@@ -56,7 +56,7 @@ const FACTION_BY_CHAPTER = [
     2,4,5,6,1,3,0,7,-1,-1
 ]
 const CHAPTER_HINTS = [
-    "Ejercicio conjunto en el corredor de Arven. Captura dos balizas con Guardia y mantenlas durante la respuesta rival.",
+    "Ejercicio conjunto en el corredor de Arven. Captura dos balizas con Guardia y mantenlas durante la respuesta rival, o elimina a todos los enemigos.",
     "Explora una interrupción de comunicaciones e identifica señales incompletas.",
     "Mantén las salidas y repara estaciones durante una emergencia en Nudo Siete.",
     "Recupera equipos de reconocimiento sin abrir fuego contra el vecino.",

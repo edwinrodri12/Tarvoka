@@ -7,7 +7,7 @@ const Catalog = preload("res://scripts/core/CampaignScenarioCatalog.gd")
 const OPENING := {
 	1:{"counterpart":"",
 		"briefing":"La Red de Meridian lleva décadas conectando ocho naciones. Hoy, la Alianza Norte y el Pacto Escarlata realizan un ejercicio conjunto en el corredor de Arven.",
-		"objective":"Asegura dos balizas con Guardia y mantenlas ante la respuesta rival; el carro de combate las cubre. Eliminar al adversario no sustituye la captura."},
+		"objective":"Asegura dos balizas con Guardia y mantenlas ante la respuesta rival; el carro de combate las cubre. También ganas si eliminas a todo el adversario."},
 	2:{"counterpart":"CONTACTOS NEUTRALES",
 		"briefing":"Orden Ónix investiga dos minutos sin registros. Los repetidores conservan información que debe regresar al centro de análisis.",
 		"objective":"Confirma ambos repetidores con el dron o con un Rastreador y saca al equipo a pie por la extracción. Diez turnos; sin ataques."},

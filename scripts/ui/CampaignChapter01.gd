@@ -95,7 +95,7 @@ func _ready() -> void:
     subtitle.add_theme_font_size_override("font_size",17)
     panel.add_child(subtitle)
     objective_label = Label.new()
-    objective_label.text = "Captura las 2 balizas con Guardia y mantenlas durante la respuesta rival. Eliminar enemigos NO sustituye el objetivo."
+    objective_label.text = "Captura las 2 balizas con Guardia y mantenlas durante la respuesta rival, o elimina a todos los enemigos."
     objective_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     objective_label.add_theme_font_size_override("font_size",16)
     panel.add_child(objective_label)
@@ -296,7 +296,7 @@ func _finish_if_terminal() -> void:
         notice_label.text = "CAPÍTULO COMPLETADO · Guardia (G01) desbloqueada para la campaña. Siguiente: Dos minutos de silencio. Vuelve al mapa de capítulos."
     elif outcome == "failed":
         board.campaign_locked = true
-        notice_label.text = "EJERCICIO FALLIDO · Tienes que conservar ambas balizas; puedes reiniciar sin penalización."
+        notice_label.text = "EJERCICIO FALLIDO · Te has quedado sin infantería para las balizas; puedes reiniciar sin penalización."
 
 func _emit_narrative(event_id: String, context: Dictionary = {}) -> void:
     var result: Dictionary = Mission.acknowledge_event(mission,event_id,context)

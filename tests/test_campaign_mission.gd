@@ -53,7 +53,7 @@ func _check() -> void:
     assert(not Campaign.acknowledge_event(opened,"C01_FIRST_CAPTURE")["valid"])
     assert(not Campaign.acknowledge_event(opened,"bogus")["valid"])
 
-    # The objective is not elimination: only alive infantry at both markers
+    # Besides elimination, only alive infantry at both markers
     # may initiate a hold, and Red gets a full response.
     var both: Dictionary = start["battle"].duplicate(true)
     both["units"][0]["pos"] = Vector2i(4,2)
@@ -106,11 +106,13 @@ func _check() -> void:
     assert(Campaign.resolve_terminal(start,armor)["status"] == "failed")
     assert(start["status"] == "active")
 
-    # Elimination without fulfilling the markers is a failed DRILL objective,
-    # not a story win. Victory cannot be forged by changing battle.winner.
+    # Beating the whole rival army passes the drill without the markers, and
+    # the finished chapter survives its save. Losing everybody never does.
     var elimination: Dictionary = start["battle"].duplicate(true)
     elimination["winner"] = 0
-    assert(Campaign.resolve_terminal(start,elimination)["status"] == "failed")
+    var beaten: Dictionary = Campaign.resolve_terminal(start,elimination)
+    assert(beaten["status"] == "completed" and Campaign.available_unlocks(beaten) == ["G01"])
+    assert(Campaign.valid_meta(beaten))
     both["winner"] = 0
     assert(Campaign.resolve_terminal(start,both)["status"] == "completed")
     var wiped: Dictionary = start["battle"].duplicate(true)

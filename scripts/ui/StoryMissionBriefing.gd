@@ -145,9 +145,9 @@ func _ready() -> void:
     objectives.add_child(_copy(
         "01  Ocupa las dos balizas con Guardia (infantería).\n"
         + "02  Mantén ambas posiciones durante la respuesta rival.\n"
-        + "03  Conservar las unidades para capturar es esencial."))
+        + "03  También ganas si eliminas a todos los enemigos."))
     var warning := _copy(
-        "LA ELIMINACIÓN DE ENEMIGOS NO SUSTITUYE LA CAPTURA.\n"
+        "SI TE QUEDAS SIN INFANTERÍA, EL EJERCICIO TERMINA.\n"
         + "Las pérdidas se consideran bajas de simulación.")
     warning.add_theme_color_override("font_color",Color("#F1D68E"))
     objectives.add_child(warning)
