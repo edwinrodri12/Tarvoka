@@ -451,12 +451,15 @@ Dificultad medida con partidas aleatorias guiadas (victorias sin refuerzos → c
 - **Duelo por Wi-Fi.** Si se cierra el juego que creó la partida, el duelo se recupera desde Online con el mismo código. También se puede jugar en un mapa propio de dos mandos. Ver [ONLINE_WIFI_43.md](ONLINE_WIFI_43.md).
 - **APK de 4eeebe4c3.** No llegó a generarse: la auditoría encontró scripts de taller de la base aérea y la naval, que dependían de otro ya excluido. El juego no los usa, porque carga los modelos ya horneados de `assets/buildings/finished`. Los 23 quedan fuera del APK y la auditoría los rechaza.
 - **Costas.** Las puntas de tierra rodeadas de agua terminan en curva; antes un islote parecía una caja en el mar. Vale para todos los biomas y modos. Las carreteras conservan sus extremos rectos por los puentes (`test_coast_corners`).
-- **Batalla en negro con OpenGL ES 3.0 (`pending-orders`).** Hipótesis en prueba: Godot reserva 32 luces puntuales y 32 focos en cada shader, unos 256 vectores de los 261 que admite SwiftShader. El juego usa como mucho una luz pequeña por campamento, así que `max_renderable_lights` baja a 16. En PC pasan 52 pruebas de campamentos y terreno. No está confirmado hasta que `pending-orders` pase `battle-initial`. No se debe cambiar ese trabajo a `lavapipe`: ocultaría el defecto.
-  - Resultado en `e1085f449`: con 16 luces sigue fallando `battle-initial`. La causa no está confirmada. Al fallar, el trabajo imprime ahora los errores de shader del logcat y las últimas capturas rechazadas (`LOGCAT` y `TRACE`).
+- **Batalla en negro con OpenGL ES 3.0 (`pending-orders`): sin resolver.**
+  - Intento descartado: bajar `max_renderable_lights` de 32 a 16. En `21a09ec5` (run 51587684448, intento 2) siguen 49 errores `Fragment shader active uniforms exceed GL_MAX_FRAGMENT_UNIFORM_VECTORS (261)`, un `Scudo OOM` y la pantalla en negro. El cambio se retiró.
+  - En ese mismo intento pasan `active-battle` y `lifecycle`, normal y offline, con OpenGL ES 3.1.
+  - Al fallar, el trabajo imprime los errores de shader y las últimas capturas rechazadas (`LOGCAT` y `TRACE`).
+  - Falta saber qué uniforms cuentan. No se debe cambiar ese trabajo a `lavapipe`: ocultaría el defecto.
 - **Nombres de los edificios.** Salen de `scripts/ui/SiteNames.gd`: Cuartel, Taller de Blindados, Depósito de artillería, Base aérea… La lección de producción de la Academia compra una Guardia, no un Rastreador.
 - **Pantalla de carga.** El consejo avanza desde el que se ve; antes podía repetirse.
 - **Banco P0-10.** La copia congelada de la IA compra ahora con la misma lista que el juego (`tools/qa/p010_shared_purchases.py`). El resto de la copia no cambia y los seis estados finales siguen teniendo que ser idénticos.
-- **APK entregado a Edwin:** `7d9f264`. Falta su prueba en el S23.
+- **APK entregado a Edwin:** `21a09ec` (sustituye a `7d9f264`). Falta su prueba en el S23.
 - **Comprobaciones con cifras antiguas.** Varios flujos esperaban 32 unidades y 8 menús. Hay 36 unidades registradas (33 a la venta) y 9 menús con la pantalla de Wi-Fi. Las cifras nuevas son las que imprimió cada trabajo. La imagen sintética del ciclo de vida de Android dibuja ahora el botón de fin de turno donde lo busca la comprobación.
 - **Siguen fallando sin relación con esto:** la imagen exacta del M04 frente a su referencia V1.2, la auditoría G11 V33 y la publicación del estudio de arte.
 
