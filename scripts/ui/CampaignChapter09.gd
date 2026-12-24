@@ -17,7 +17,7 @@ func _ready() -> void:
         "title":"09 · SETENTA Y DOS HORAS","faction":0,
         "opening":"COMANDANCIA: Protejamos el depósito. Y dejemos una salida para retirar las armas.",
         "objective":"Alianza Norte. Protege el depósito durante seis rondas y mantén una ruta para retirar el Lanzador. Si eliges el repliegue, llévalo a SALIDA.",
-        "optional":"Selecciona L para ver las casillas de movimiento y el alcance de ataque en naranja. El Lanzador dispara a dos casillas y es vulnerable en contacto.",
+        "optional":"Un vehículo de infantería, V1, cubre el depósito; el rival trae otro. Selecciona L para ver las casillas de movimiento y el alcance de ataque en naranja. El Lanzador dispara a dos casillas y es vulnerable en contacto.",
         "locked":"Completa el capítulo 08 para defender el depósito.",
         "victory":"VICTORIA · G11 LANZADOR DESBLOQUEADO",
         "events":Mission.EVENTS,

@@ -17,7 +17,7 @@ func _ready() -> void:
         "title":"08 · LA ORDEN","faction":5,
         "opening":"COMANDANCIA: Si avanzamos sin saber contra quién, seremos peligrosos.",
         "objective":"Legión Ámbar. Conserva los dos accesos al final de siete rondas y deja libre la retirada. Solo la infantería puede tomar los accesos.",
-        "optional":"El bosque protege al Baluarte. El Rompedor rival atraviesa su escudo. Si aceptas la orden de avance, ocupa VALLE.",
+        "optional":"El tanque V1 refuerza tu línea y el rival trae un vehículo de infantería. El bosque protege al Baluarte. El Rompedor rival atraviesa su escudo. Si aceptas la orden de avance, ocupa VALLE.",
         "locked":"Completa el capítulo 07 para defender el paso.",
         "victory":"VICTORIA · G06 BALUARTE DESBLOQUEADO",
         "events":Mission.EVENTS,

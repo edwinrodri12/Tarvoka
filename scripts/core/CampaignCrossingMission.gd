@@ -15,8 +15,8 @@ const POST := Vector2i(6,3)
 const BRIDGE := Vector2i(4,5)
 const SUPPORT := Vector2i(5,5)
 const TRUCK := "T"
-const PLAYERS := ["G","R","P",TRUCK]
-const RIVALS := {"B":Vector2i(7,3),"L":Vector2i(7,4),"N":POST}
+const PLAYERS := ["G","R","P",TRUCK,"V1"]
+const RIVALS := {"B":Vector2i(7,3),"L":Vector2i(7,4),"N":POST,"W1":Vector2i(7,2)}
 const EVENTS := {
     "channel":"NORTE: Identifíquense. No hay autorización para cruzar.\nESCARLATA: Solicito apertura del corredor humanitario.",
     "shot":"OFICIAL: El mundo se enterará de quién disparó.\nESCARLATA: Asegúrate de que también sepa por qué.",
@@ -98,7 +98,7 @@ static func _resolve_loss(state: Dictionary) -> void:
     if Field.unit(field,TRUCK)["hp"] <= 0:
         state["status"] = "lost"
         state["failure"] = "transport"
-    elif not PLAYERS.any(func(id): return Economy.can_capture(Field.unit(field,id))):
+    elif not Maps.present(state,PLAYERS).any(func(id): return Economy.can_capture(Field.unit(field,id))):
         state["status"] = "lost"
         state["failure"] = "infantry"
 
@@ -108,13 +108,13 @@ static func _end_round(state: Dictionary) -> void:
     if state["ownership"][Maps.at(state,POST)] == 0 and not "capture" in state["events_seen"]:
         state["events_seen"].append("capture")
     field["units"] = Turns.begin_turn(field["units"],1)
-    for id in RIVALS:
+    for id in Maps.present(state,RIVALS):
         var goal: Vector2i = Maps.at(state,RIVALS)[id]
         if id == "N" and state["turn"] == 1:
             goal = Maps.at(state,Vector2i(8,6))
         Field.approach(field,id,1,goal)
         if state["local_shot"]:
-            for target in PLAYERS:
+            for target in Maps.present(state,PLAYERS):
                 if _fire(state,id,target,1):
                     break
     Field.occupy(field,state["ownership"],1)

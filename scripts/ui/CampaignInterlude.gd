@@ -125,7 +125,8 @@ func _next() -> void:
 	shot = _shots.pop_front()
 	_clock = 0.0
 	var card: Dictionary = Cards.card(chapter)
-	var role: String = Cards.NEW_UNIT.get(chapter,"")
+	var loan: bool = Cards.REINFORCEMENT.has(chapter)
+	var role: String = Cards.REINFORCEMENT.get(chapter,Cards.NEW_UNIT.get(chapter,""))
 	var first_of_act: bool = (chapter-1)%10 == 0
 	var act := (chapter-1)/10
 	_crest.visible = shot != "route"
@@ -150,7 +151,7 @@ func _next() -> void:
 			_text.text = _spoken(card["objective"])
 			if _unit.visible:
 				_unit.display(role,_faction,"idle",Vector2.ZERO)
-				_unit_name.text = "NUEVA UNIDAD · "+Roles.label(role).to_upper()
+				_unit_name.text = ("REFUERZO · " if loan else "NUEVA UNIDAD · ")+Roles.label(role).to_upper()
 				_unit_text.text = Loading._advice(role,true)
 	_layout()
 	_animate()

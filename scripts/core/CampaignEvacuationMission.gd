@@ -22,7 +22,7 @@ const POSTS := {"north":Vector2i(4,2),"south":Vector2i(4,6)}
 const START_GROUPS := [Vector2i(3,3),Vector2i(3,5)]
 const ROAD := [Vector2i(2,4),Vector2i(3,4)]
 const BLOCKED := [Vector2i(4,4)]
-const ROSTER := {"C05_N":"line","C05_S":"assault","C05_G":"line","C05_R":"scout","C05_H":"line"}
+const ROSTER := {"C05_N":"line","C05_S":"assault","C05_G":"line","C05_R":"scout","C05_H":"line","V1":"apc"}
 const RIVAL := "C05_H"
 const EVENTS := {
     "north":"Paso norte asegurado.",
@@ -258,7 +258,7 @@ static func _valid(state: Dictionary,allow_loss: bool) -> bool:
     if not state.get("groups") is Array or not state.get("events_seen") is Array or not state.get("field") is Dictionary:
         return false
     var field: Dictionary = state["field"]
-    if field.size() != 3 or field.get("faction") != 0 or field.get("terrain") != Maps.expected(CHAPTER,state,terrain()) or not field.get("units") is Array or field["units"].size() != ROSTER.size():
+    if field.size() != 3 or field.get("faction") != 0 or field.get("terrain") != Maps.expected(CHAPTER,state,terrain()) or not field.get("units") is Array or field["units"].size() != Maps.present(state,ROSTER).size():
         return false
     if not Civil.valid(state["groups"],Maps.at(state,EXIT),field["terrain"]):
         return false

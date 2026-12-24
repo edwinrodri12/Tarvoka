@@ -26,6 +26,17 @@ const WILD := [8,10,16,17,43]
 const WINTER := ["rail","move:R:7:5","escort:R:6:4","end","move:R:6:5","escort:R:5:4","end","move:R:5:5","escort:R:4:4","end",
 	"move:R:4:5","escort:R:3:4","end","move:R:3:5","escort:R:2:4","end","move:R:2:5","escort:R:1:4"]
 
+# The same missions with their reinforcements, and those of the rival.
+const REINFORCED := {
+	8:["move:B:4:2","move:G1:3:1","end","attack:G2:W1","end","advance","move:V1:3:4","attack:B:R1","end","move:V1:3:3",
+		"attack:V1:R4","move:G1:4:2","attack:G1:R1","end","move:V1:-1:2","end","end","move:G1:3:2","end"],
+	9:["move:R:5:4","end","withdraw","move:G:2:3","end","move:G:3:4","move:V1:0:4","move:B:4:5","end","move:V1:3:3","end",
+		"move:G:3:5","move:L:0:4","move:V1:3:4","end","move:V1:0:3","move:G:1:4","end"],
+	10:["move:R:5:3","move:P:4:5","end","move:P:5:5","move:V1:6:3","attack:V1:L","move:G:5:4","move:R:6:5","end","move:T:5:3",
+		"move:R:6:2","attack:R:W1","move:P:6:3","attack:P:B","move:G:5:5","attack:V1:B","end","move:G:6:3","attack:G:N",
+		"attack:R:W1","move:T:6:4","end","attack:G:N","attack:R:W1","move:T:5:5","end"]
+}
+
 var early := {}
 var checks := 0
 var failures := 0
@@ -36,6 +47,10 @@ func _check(ok: bool, what: String) -> void:
 		failures += 1
 		push_error("FAIL "+what)
 		print("FAIL "+what)
+
+# Only the chapters with reinforcements have a third edition.
+static func _edition(chapter: String, wanted: int) -> int:
+	return wanted if wanted != Maps.LATEST or Maps.REINFORCEMENTS.has(chapter) else Maps.COUNTRY
 
 static func _shift(order: String, by: Vector2i) -> String:
 	var parts: PackedStringArray = order.split(":")
@@ -160,8 +175,15 @@ func _small() -> void:
 			continue
 		Maps.edition = Maps.FIRST
 		var first: Dictionary = _play(rules,_open(rules,number,records),path,chapter+" first map")
+		if REINFORCED.has(number):
+			Maps.edition = Maps.COUNTRY
+			var second: Dictionary = _play(rules,_open(rules,number,records),path,chapter+" second edition")
+			_check(second["status"] == "won" and Maps.edition_of(second) == Maps.COUNTRY,chapter+" is won without reinforcements")
+			_check(rules.decode(rules.encode(second)) == second,chapter+" save of the second edition opens again")
+			path = REINFORCED[number]
 		Maps.edition = Maps.LATEST
 		var opening: Dictionary = _open(rules,number,records)
+		_check(Maps.edition_of(opening) == _edition(chapter,Maps.LATEST) or number in LARGE,chapter+" starts on the latest edition")
 		if not number in LARGE:
 			_look(number,opening,drawings)
 		var state: Dictionary = _play(rules,opening,path,chapter)
@@ -193,19 +215,19 @@ func _step(result: Dictionary, what: String) -> Dictionary:
 	return result["state"]
 
 func _early() -> void:
-	for edition in [Maps.FIRST,Maps.LATEST]:
+	for edition in [Maps.FIRST,Maps.COUNTRY,Maps.LATEST]:
 		Maps.edition = edition
-		var by: Vector2i = Maps.ORIGIN if edition == Maps.LATEST else Vector2i.ZERO
+		var by: Vector2i = Vector2i.ZERO if edition == Maps.FIRST else Maps.ORIGIN
 		var tag := " edition %d " % edition
 		var s: Dictionary = First.start_c01()
 		s = Journey.exercise()
-		_check(s["status"] == "completed" and Maps.edition_of(s) == edition,"C01"+tag+"is completed")
+		_check(s["status"] == "completed" and Maps.edition_of(s) == _edition("C01",edition),"C01"+tag+"is completed")
 		early["C01"+tag] = [First,s]
 		s = Recon.start()
 		for row in [["C02_S1",4,3],["C02_S2",4,4],[],["C02_S1",5,2],["C02_S2",7,4],[],["C02_S1",3,3],[],["C02_S1",1,4]]:
 			s = _step(Recon.end_turn(s) if row.is_empty() else Recon.move(s,row[0],Vector2i(row[1],row[2])+by),"C02"+tag+str(row))
 		s = _step(Recon.extract(s),"C02"+tag+"extracts")
-		_check(Recon.available_unlocks(s) == ["G03"] and Maps.edition_of(s) == edition,"C02"+tag+"is completed")
+		_check(Recon.available_unlocks(s) == ["G03"] and Maps.edition_of(s) == _edition("C02",edition),"C02"+tag+"is completed")
 		early["C02"+tag] = [Recon,s]
 		s = Rescue.start()
 		s = _step(Rescue.move(s,"C03_E1",Vector2i(3,3)+by),"C03"+tag+"E1")
@@ -220,7 +242,7 @@ func _early() -> void:
 		s = _step(Rescue.end_turn(s),"C03"+tag+"round 2")
 		s = _step(Rescue.move(s,"C03_G1",Rescue.EVACUATION+by),"C03"+tag+"evacuation")
 		s = _step(Rescue.verify_evacuation(s,"C03_G1"),"C03"+tag+"verifies")
-		_check(Rescue.available_unlocks(s) == ["G05"] and Maps.edition_of(s) == edition,"C03"+tag+"is completed")
+		_check(Rescue.available_unlocks(s) == ["G05"] and Maps.edition_of(s) == _edition("C03",edition),"C03"+tag+"is completed")
 		early["C03"+tag] = [Rescue,s]
 		s = Convoy.start()
 		s = _step(Convoy.move(s,"C04_P1",Vector2i(3,3)+by),"C04"+tag+"P1")
@@ -242,7 +264,7 @@ func _early() -> void:
 			if s["field"]["units"][2]["pos"] != way[i][0]+by:
 				s = _step(Convoy.move(s,"C04_G2",way[i][0]+by),"C04"+tag+"guard %d" % i)
 			s = _step(Convoy.escort(s,"C04_G2",way[i][1]+by),"C04"+tag+"escort %d" % i)
-		_check(Convoy.available_unlocks(s) == ["G04"] and Maps.edition_of(s) == edition,"C04"+tag+"is completed")
+		_check(Convoy.available_unlocks(s) == ["G04"] and Maps.edition_of(s) == _edition("C04",edition),"C04"+tag+"is completed")
 		early["C04"+tag] = [Convoy,s]
 		s = Evac.start()
 		s = _step(Evac.move(s,"C05_N",Evac.POSTS["north"]+by),"C05"+tag+"north")
@@ -259,7 +281,7 @@ func _early() -> void:
 		s = _step(Evac.end_turn(s),"C05"+tag+"round 2")
 		s = _step(Evac.move(s,"C05_R",Vector2i(2,5)+by),"C05"+tag+"R west")
 		s = _step(Evac.escort(s,Civil.IDS[1],"C05_R",Evac.EXIT+by),"C05"+tag+"group 2 out")
-		_check(Evac.earned_profiles(s) == ["G02"] and Maps.edition_of(s) == edition,"C05"+tag+"is completed")
+		_check(Evac.earned_profiles(s) == ["G02"] and Maps.edition_of(s) == _edition("C05",edition),"C05"+tag+"is completed")
 		early["C05"+tag] = [Evac,s]
 		s = Supply.start()
 		s = _step(Supply.move(s,Supply.TRUCK,Vector2i(4,3)+by),"C06"+tag+"truck")
@@ -274,7 +296,7 @@ func _early() -> void:
 		s = _step(Supply.move(s,Supply.TRUCK,Vector2i(5,5)+by),"C06"+tag+"truck back")
 		s = _step(Supply.end_turn(s),"C06"+tag+"round 4")
 		s = _step(Supply.move(s,Supply.TRUCK,Supply.BASE+by),"C06"+tag+"truck home")
-		_check(Supply.available_unlocks(s) == ["G16"] and Maps.edition_of(s) == edition,"C06"+tag+"is completed")
+		_check(Supply.available_unlocks(s) == ["G16"] and Maps.edition_of(s) == _edition("C06",edition),"C06"+tag+"is completed")
 		early["C06"+tag] = [Supply,s]
 	# Whatever the edition of today, a save opens on the map it was played on.
 	for name in early:

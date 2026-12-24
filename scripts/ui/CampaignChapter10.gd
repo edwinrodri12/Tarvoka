@@ -25,7 +25,7 @@ func _ready() -> void:
         "title":"10 · EL PRIMER DISPARO OFICIAL","faction":1,
         "opening":opening,
         "objective":"Pacto Escarlata. Toma el puesto con infantería, sosténlo al cierre de dos rondas y lleva el vehículo logístico a APOYO. Ocho rondas.",
-        "optional":"Puedes completar la misión sin abrir fuego. Conserva el puente evitando intercambios de fuego en la casilla PUENTE.",
+        "optional":"El helicóptero V1 despeja el paso, pero el rival llega con un antiaéreo. Puedes completar la misión sin abrir fuego. Conserva el puente evitando intercambios de fuego en la casilla PUENTE.",
         "locked":"Completa el capítulo 09 para llegar al cruce.",
         "victory":"VICTORIA · FIN DEL ACTO I",
         "events":Mission.EVENTS,

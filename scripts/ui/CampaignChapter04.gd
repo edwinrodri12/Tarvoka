@@ -122,7 +122,7 @@ func _ready() -> void:
     dialogue_label.add_theme_color_override("font_color",Chrome.MUTED)
     notice_label = _label(panel,"",14)
     notice_label.add_theme_color_override("font_color",Chrome.GOLD)
-    _label(panel,"P: Rompedor · G: Guardia · CV: convoy · C1/C2: contactos · ?: sin identificar · N: neutral. Azul: movimiento; turquesa: escolta.",12)
+    _label(panel,"V1: vehículo de infantería · P: Rompedor · G: Guardia · CV: convoy · C1/C2: contactos · ?: sin identificar · N: neutral. Azul: movimiento; turquesa: escolta.",12)
     # Keep essential controls visible even when the narrative panel scrolls.
     action_footer = VBoxContainer.new()
     action_footer.add_theme_constant_override("separation",5)

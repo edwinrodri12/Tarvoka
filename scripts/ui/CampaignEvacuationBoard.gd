@@ -90,7 +90,7 @@ func _draw() -> void:
         draw_arc(center,t*0.28,0,TAU,28,fill.darkened(0.40) if used else fill,2.5,true)
         if unit["id"] == selected:
             draw_arc(center,t*0.35,0,TAU,28,Chrome.GOLD,3,true)
-        var symbol: String = "?" if not friendly else ("R" if unit["role"] == "scout" else ("U" if unit["role"] == "assault" else "G"))
+        var symbol: String = "?" if not friendly else ("V1" if unit["id"] == "V1" else "R" if unit["role"] == "scout" else ("U" if unit["role"] == "assault" else "G"))
         _label_at(symbol,center,fill.darkened(0.15) if used else Color.WHITE,font_size)
         if friendly and unit.get("moved",false):
             draw_circle(center+Vector2(t*0.23,t*0.23),maxf(2,t*0.05),Color("#8AA7BA"))

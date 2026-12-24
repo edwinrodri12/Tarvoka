@@ -437,8 +437,15 @@ Pendiente: validación en el S23 Ultra. El tablero de práctica de la Academia s
 - **Online.** Duelo entre dos teléfonos por Wi-Fi, sin servidor. Ver [ONLINE_WIFI_43.md](ONLINE_WIFI_43.md). Falta probarlo con dos teléfonos.
 - **Pantalla de carga.** Los consejos quedaban fuera de la pantalla; ya se leen.
 
+- **Paso entre capítulos.** Al ganar, la propia batalla ofrece el capítulo siguiente. Una entrada breve, que se puede saltar, muestra la ruta en el mapa, al comandante, la misión y la unidad en 3D; después la misión empieza sola. Una misión a medias se reanuda sin repetir la entrada. Código: `CampaignInterlude.gd`, `CampaignBattleShell.gd` y `CampaignCards.gd`.
+- **Refuerzos en el primer acto.** Tercera edición de las misiones: dron en C02, vehículo de infantería en C04 y C09, transporte blindado en C05, tanque en C08 y helicóptero de ataque en C10. El rival trae los suyos en C08, C09 y C10. Las partidas guardadas y los resultados de las dos ediciones anteriores siguen abriéndose. Tabla en `CampaignMaps.REINFORCEMENTS`.
+- **Vista 3D del Arsenal.** Un modelo recién construido podía salir gris y descolocado; se dibuja una segunda vez.
+
+Dificultad medida con partidas aleatorias guiadas (victorias sin refuerzos → con refuerzos): C08 27 % → 35 %, C09 18 % → 19 %, C10 0 % → 1 %. Son comparaciones entre ediciones, no una estimación de lo que ganará una persona.
+
 **Punto exacto de continuación:**
-1. Historia: ritmo más rápido (menos capítulos solo con infantería), paso entre capítulos y transiciones.
+1. Historia: C01 y C03 siguen siendo solo de infantería. Valorar los retratos de los comandantes a mayor resolución (los del proyecto miden 160×113).
 2. Duelo por Wi-Fi: recuperar la partida si se cierra el teléfono que la creó.
 3. Edificios: comprobar base naval y campamentos con su último arte en batalla e historia.
-4. Lista de rendimiento y memoria de las secciones anteriores.
+4. Medir si la IA construye campamentos.
+5. Lista de rendimiento y memoria de las secciones anteriores.

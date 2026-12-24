@@ -15,8 +15,8 @@ const DEPOT := Vector2i(3,4)
 const EXIT := Vector2i(0,4)
 const CONVOY := Vector2i(7,2)
 const LAUNCHER := "L"
-const PLAYERS := ["G","R","B",LAUNCHER]
-const ENEMIES := {"T":Vector2i(4,4),"P":DEPOT,"E":DEPOT}
+const PLAYERS := ["G","R","B",LAUNCHER,"V1"]
+const ENEMIES := {"T":Vector2i(4,4),"P":DEPOT,"E":DEPOT,"W1":Vector2i(4,3)}
 const EVENTS := {
     "signal":"RADIO: La matrícula coincide con el convoy de rescate de Escarlata. Hay un blindado armado por otra ruta.",
     "withdraw":"COMANDANCIA: Nada de fuego preventivo. Replegad al lanzador y cubrid el depósito. Responded solo si os atacan.",
@@ -96,9 +96,9 @@ static func _end_round(state: Dictionary) -> void:
     var field: Dictionary = state["field"]
     Field.occupy(field,state["ownership"],0)
     field["units"] = Turns.begin_turn(field["units"],1)
-    for id in ENEMIES:
+    for id in Maps.present(state,ENEMIES):
         Field.approach(field,id,1,Maps.at(state,ENEMIES)[id])
-        for target in PLAYERS:
+        for target in Maps.present(state,PLAYERS):
             if Field.fire(field,id,target,1,not state["order"].is_empty()):
                 break
     Field.occupy(field,state["ownership"],1)

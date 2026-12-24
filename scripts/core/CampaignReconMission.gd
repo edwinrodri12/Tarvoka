@@ -20,7 +20,8 @@ const EXTRACTION := Vector2i(1,4)
 const REPEATERS := {"R1":Vector2i(5,1),"R2":Vector2i(7,5)}
 # Prototype observation markers, never units, blockers or attack targets.
 const NEUTRAL := {"N1":Vector2i(5,0),"N2":Vector2i(9,5)}
-const ROSTER := {"C02_S1":"scout","C02_S2":"scout","C02_G1":"line"}
+const ROSTER := {"C02_S1":"scout","C02_S2":"scout","C02_G1":"line","V1":"uav_recon"}
+const READERS := ["scout","uav_recon"]
 const EVENTS := {
     "contact":"Contactos en el corredor. No hay confirmación de hostilidad.",
     "records":"Dos minutos sin registro central. Conserva ambas copias.",
@@ -55,9 +56,11 @@ static func _scout_count(field: Dictionary) -> int:
             count += 1
     return count
 
-static func _scout_at(field: Dictionary, position: Vector2i, radius: int) -> bool:
+# The drone reads a repeater as well as a scout does. It is not a scout: it
+# carries nobody out and the mission does not outlive the team on foot.
+static func _scout_at(field: Dictionary, position: Vector2i, radius: int, roles: Array = ["scout"]) -> bool:
     for unit in field.get("units",[]):
-        if not unit is Dictionary or unit.get("role") != "scout" or unit.get("faction") != 0 or int(unit.get("hp",0)) <= 0:
+        if not unit is Dictionary or unit.get("role") not in roles or unit.get("faction") != 0 or int(unit.get("hp",0)) <= 0:
             continue
         var cell: Vector2i = unit["pos"]
         if absi(cell.x-position.x)+absi(cell.y-position.y) <= radius:
@@ -78,7 +81,7 @@ static func _observe(state: Dictionary) -> Array:
     if not state["seen_neutral"].is_empty():
         _event(state,"contact",fresh)
     for id in REPEATERS:
-        if not id in state["confirmed"] and sight.has(Maps.at(state,REPEATERS)[id]) and _scout_at(state["field"],Maps.at(state,REPEATERS)[id],1):
+        if not id in state["confirmed"] and sight.has(Maps.at(state,REPEATERS)[id]) and _scout_at(state["field"],Maps.at(state,REPEATERS)[id],1,READERS):
             state["confirmed"].append(id)
     if state["confirmed"].size() == REPEATERS.size():
         _event(state,"records",fresh)
@@ -187,7 +190,7 @@ static func _valid(state: Dictionary, allow_unresolved_loss: bool) -> bool:
     var field: Dictionary = state["field"]
     if field.size() != 6 or field.has("winner") or field.get("faction") != 0 or field.get("fog_enabled") != true:
         return false
-    if field.get("terrain") != Maps.expected(CHAPTER,state,Scenarios.terrain(1)) or not field.get("units") is Array or field["units"].size() != ROSTER.size():
+    if field.get("terrain") != Maps.expected(CHAPTER,state,Scenarios.terrain(1)) or not field.get("units") is Array or field["units"].size() != Maps.present(state,ROSTER).size():
         return false
     if not field.get("explored") is Dictionary or not field.get("contacts") is Dictionary or field["contacts"] != {"0":{},"1":{}}:
         return false
@@ -216,7 +219,7 @@ static func _valid(state: Dictionary, allow_unresolved_loss: bool) -> bool:
         if sight.has(Maps.at(state,NEUTRAL)[id]) and not id in state["seen_neutral"]:
             return false
     for id in REPEATERS:
-        if sight.has(Maps.at(state,REPEATERS)[id]) and _scout_at(field,Maps.at(state,REPEATERS)[id],1) and not id in state["confirmed"]:
+        if sight.has(Maps.at(state,REPEATERS)[id]) and _scout_at(field,Maps.at(state,REPEATERS)[id],1,READERS) and not id in state["confirmed"]:
             return false
     for id in state["confirmed"]:
         if not known.has(Maps.at(state,REPEATERS)[id]):

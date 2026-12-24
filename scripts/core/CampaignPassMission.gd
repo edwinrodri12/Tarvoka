@@ -14,8 +14,8 @@ const NORTH := Vector2i(3,2)
 const SOUTH := Vector2i(4,5)
 const VALLEY := Vector2i(6,4)
 const EXIT := Vector2i(0,4)
-const PLAYER := ["B","G1","G2"]
-const RIVALS := {"R1":NORTH,"R2":SOUTH,"R3":SOUTH,"R4":NORTH}
+const PLAYER := ["B","G1","G2","V1"]
+const RIVALS := {"R1":NORTH,"R2":SOUTH,"R3":SOUTH,"R4":NORTH,"W1":SOUTH}
 const EVENTS := {
     "orders":"OFICIAL: El general exige que mostremos fuerza en el valle. ¿Avanzamos o mantenemos el cordón?",
     "hold":"COMANDANCIA: Proteged ambos accesos. La sección tiene orden de no entrar al valle.",
@@ -74,12 +74,12 @@ static func _end_round(state: Dictionary) -> void:
     Field.occupy(state["field"],state["ownership"],0)
     var field: Dictionary = state["field"]
     field["units"] = Turns.begin_turn(field["units"],1)
-    for id in RIVALS:
+    for id in Maps.present(state,RIVALS):
         var goal: Vector2i = Maps.at(state,RIVALS)[id]
         if id == "R3" and state["pivot"]:
             goal = Maps.at(state,Vector2i(8,3))
         Field.approach(field,id,1,goal)
-        for target in PLAYER:
+        for target in Maps.present(state,PLAYER):
             if Field.fire(field,id,target,1):
                 break
     Field.occupy(field,state["ownership"],1)
@@ -89,7 +89,7 @@ static func _resolve(state: Dictionary) -> void:
     if state["ownership"][Maps.at(state,NORTH)] == 1 and state["ownership"][Maps.at(state,SOUTH)] == 1:
         state["status"] = "lost"
         state["failure"] = "passes"
-    elif PLAYER.all(func(id): return Field.unit(state["field"],id)["hp"] <= 0):
+    elif Maps.present(state,PLAYER).all(func(id): return Field.unit(state["field"],id)["hp"] <= 0):
         state["status"] = "lost"
         state["failure"] = "army"
     elif state["turn"] == LIMIT:

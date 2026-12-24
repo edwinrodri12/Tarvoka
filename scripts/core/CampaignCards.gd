@@ -10,7 +10,7 @@ const OPENING := {
 		"objective":"Asegura dos balizas con Guardia y mantenlas ante la respuesta rival. Eliminar al adversario no sustituye la captura."},
 	2:{"counterpart":"CONTACTOS NEUTRALES",
 		"briefing":"Orden Ónix investiga dos minutos sin registros. Los repetidores conservan información que debe regresar al centro de análisis.",
-		"objective":"Confirma ambos repetidores con Rastreador y regresa a extracción. Diez turnos; sin ataques."},
+		"objective":"Confirma ambos repetidores con el dron o con un Rastreador y saca al equipo a pie por la extracción. Diez turnos; sin ataques."},
 	3:{"counterpart":"RESCATE CIVIL · SIN ENEMIGOS",
 		"briefing":"Sindicato Violeta debe restablecer la energía del hospital y abrir una salida tras el incidente de Nudo Siete. El origen de la emergencia todavía no se conoce.",
 		"objective":"Repara subestación y hospital con ingenieros. Verifica la evacuación. Archivo opcional; doce turnos."},
@@ -52,6 +52,10 @@ const NEW_UNIT := {
 	20:"corvette",21:"ew",22:"fpv",23:"transport_heli",24:"sam",25:"attack_heli",26:"loitering",
 	29:"ucav",32:"fighter",33:"submarine",37:"frigate",38:"bomber",39:"destroyer",40:"usv"
 }
+
+# The vehicle or aircraft on loan in the first chapters (CampaignMaps). It is
+# shown before the mission; the family itself is learnt later in the story.
+const REINFORCEMENT := {2:"uav_recon",4:"ifv",5:"apc",8:"tank",10:"attack_heli"}
 
 static func card(chapter: int) -> Dictionary:
 	return OPENING[chapter] if OPENING.has(chapter) else Catalog.entry(chapter)

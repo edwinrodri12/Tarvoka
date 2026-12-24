@@ -21,7 +21,7 @@ static func decode(chapter: String, wire: String, build: Callable, execute: Call
         return {}
     # JSON numbers are floats: compare by value, "in" would compare the type.
     var version: Variant = record.get("version")
-    if not (version is float or version is int) or (version != Maps.FIRST and version != Maps.LATEST):
+    if not (version is float or version is int) or (version != Maps.FIRST and version != Maps.COUNTRY and version != Maps.LATEST):
         return {}
     var orders = record.get("orders")
     if not orders is Array or orders.size() > 128:

@@ -107,7 +107,7 @@ func _ready() -> void:
     scroll.add_child(panel)
     progress_label = _label(panel,"",19)
     progress_label.add_theme_color_override("font_color",Chrome.GOLD)
-    objective_label = _label(panel,"Confirma R1 y R2 con un Rastreador vivo a una casilla o menos. Regresa a E y confirma la extracción.",16)
+    objective_label = _label(panel,"Confirma R1 y R2 con el dron V1 o con un Rastreador a una casilla o menos. Regresa a E con un Rastreador y confirma la extracción.",16)
     _label(panel,"10 turnos · Contactos neutrales · Sin ataques",13)
     selection_label = _label(panel,"",15)
     dialogue_label = _label(panel,"ANALISTA: Hay dos minutos sin registro. Conserva las pruebas antes de informar al consejo.",15)
@@ -118,7 +118,7 @@ func _ready() -> void:
     dialogue_label.add_theme_color_override("font_color",Chrome.MUTED)
     notice_label = _label(panel,"",14)
     notice_label.add_theme_color_override("font_color",Chrome.GOLD)
-    _label(panel,"S1/S2: exploradores · R1/R2: repetidores · G: Guardia · E: extracción · N: contacto neutral. Azul: destino posible.",12)
+    _label(panel,"V1: dron · S1/S2: exploradores · R1/R2: repetidores · G: Guardia · E: extracción · N: contacto neutral. Azul: destino posible.",12)
     # Keep essential controls visible even when the narrative panel scrolls.
     action_footer = VBoxContainer.new()
     action_footer.add_theme_constant_override("separation",5)

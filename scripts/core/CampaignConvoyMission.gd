@@ -24,7 +24,7 @@ const CONVOY_START := Vector2i(7,4)
 const CONTACTS := {"truck":Vector2i(3,3),"last_signal":Vector2i(6,3)}
 const NEUTRAL_POST := Vector2i(4,5)
 const HOSTILE := "C04_H1"
-const ROSTER := {"C04_P1":"piercer","C04_G1":"line","C04_G2":"line","C04_H1":"bulwark"}
+const ROSTER := {"C04_P1":"piercer","C04_G1":"line","C04_G2":"line","C04_H1":"bulwark","V1":"ifv"}
 const OBSTRUCTIONS: Array[Vector2i] = [Vector2i(5,4),NEUTRAL_POST]
 const EVENTS := {
     "truck":"Sin señales de emboscada. El camión no llevaba munición.",
@@ -253,7 +253,7 @@ static func _valid(state: Dictionary,allow_loss: bool) -> bool:
             return false
         known[site] = true
     var field: Dictionary = state["field"]
-    if field.size() != 3 or field.get("faction") != 0 or field.get("terrain") != Maps.expected(CHAPTER,state,terrain()) or not field.get("units") is Array or field["units"].size() != ROSTER.size():
+    if field.size() != 3 or field.get("faction") != 0 or field.get("terrain") != Maps.expected(CHAPTER,state,terrain()) or not field.get("units") is Array or field["units"].size() != Maps.present(state,ROSTER).size():
         return false
     var convoy: Dictionary = state["convoy"]
     if not Escort.valid(convoy,Maps.at(state,EXIT),field["terrain"]) or convoy["id"] != "C04_CONVOY" or convoy["pos"] in Maps.at(state,OBSTRUCTIONS):
