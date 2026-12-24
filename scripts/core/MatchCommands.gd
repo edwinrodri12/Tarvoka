@@ -9,9 +9,11 @@ extends RefCounted
 # site["command"]; a match between two commanders has none of the three and
 # plays and saves exactly as before.
 const Turns = preload("res://scripts/core/Turns.gd")
+const Rules = preload("res://scripts/core/Rules.gd")
 const FIELD := "commands"
 const TAG := "command"
-const MAX_COMMANDS := 4
+const MAX_COMMANDS := 8 # As many as nations.
+const MAX_TEAM := 4
 # Optional: the nation chosen for every command. Appearance only.
 const NATIONS := "nations"
 # Turn order of each format; "human" are the commands played by people when
@@ -24,14 +26,40 @@ const NATIONS := "nations"
 const FREE := "free" # Edge of the map of every command; marks these matches.
 const MEMORY := "memory" # What each command has explored and last seen.
 const SIEGES := "sieges" # Captures between two commands on the same side now.
-const MAX_CELLS := 1200
-const FORMATS := {
-	"ffa": {"sides":[0,1,0,1], "human":[0], "free":true},
-	"1v2": {"sides":[0,1,1], "human":[0]},
-	"2v2": {"sides":[0,1,0,1], "human":[0]},
-	"coop": {"sides":[0,1,0,1], "human":[0,2]},
-	"1v3": {"sides":[0,1,1,1], "human":[0]}
-}
+const MAX_CELLS := Rules.MAX_AREA
+#
+# "2v3" is two against three, up to four on each side; "2v3+" the same with
+# two people sharing the phone on the first side ("coop" is their "2v2").
+# "ffa", "ffa6" and "ffa8" are everybody against everybody.
+static var FORMATS: Dictionary = _formats()
+
+static func _formats() -> Dictionary:
+	var result: Dictionary = {}
+	for total in [4,6,8]:
+		result["ffa" if total == 4 else "ffa%d" % total] = {"sides":range(total).map(func(i): return i%2), "human":[0], "free":true}
+	for allies in range(1,MAX_TEAM+1):
+		for rivals in range(1,MAX_TEAM+1):
+			if allies+rivals < 3:
+				continue
+			# Sides take turns while both have somebody left.
+			var sides: Array = []
+			for i in range(maxi(allies,rivals)):
+				if i < allies:
+					sides.append(0)
+				if i < rivals:
+					sides.append(1)
+			result[team_format(allies,rivals)] = {"sides":sides, "human":[0]}
+			if allies > 1:
+				result[team_format(allies,rivals,true)] = {"sides":sides, "human":[0,sides.find(0,1)]}
+	return result
+
+# "" is the duel, which needs none of this.
+static func team_format(allies: int, rivals: int, two_people: bool = false) -> String:
+	if allies == 1 and rivals == 1:
+		return ""
+	if two_people and allies == 2 and rivals == 2:
+		return "coop"
+	return "%dv%d%s" % [allies,rivals,"+" if two_people and allies > 1 else ""]
 
 static func present(economy: Variant) -> bool:
 	return economy is Dictionary and economy.has(FIELD)

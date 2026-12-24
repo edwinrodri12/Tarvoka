@@ -1,0 +1,279 @@
+extends RefCounted
+
+# "Todo al azar" (Edwin, 23-dic): the seed decides the relief, the kind of
+# water, the roads, the crossings and the symmetry; the biome only says which
+# of them are likely. Integers only, so every phone draws the same map, and
+# frozen once released: saved battles rebuild their terrain from the seed.
+#
+# Only the left half is drawn. The right one is its mirror image or, on half
+# of the maps, the same turned upside down, so both edges are equally good.
+const Rules = preload("res://scripts/core/Rules.gd")
+# Percentages of forest and mountain, and how often each kind of water comes.
+const BIOMES := {
+	"temperate": {"forest":[12,38], "mountain":[4,18], "water":{"dry":3,"river":3,"stream":3,"lakes":3,"coast":2,"gulf":1}},
+	"winter": {"forest":[15,40], "mountain":[10,30], "water":{"dry":3,"river":2,"stream":2,"lakes":4,"coast":2}},
+	"canyon": {"forest":[3,14], "mountain":[20,38], "water":{"dry":5,"river":3,"stream":3}},
+	"coastal": {"forest":[14,35], "mountain":[3,14], "water":{"coast":5,"gulf":3,"river":1,"isles":2}},
+	"desert": {"forest":[2,12], "mountain":[8,28], "water":{"dry":6,"lakes":3,"river":1,"stream":1}},
+	"tropical": {"forest":[30,52], "mountain":[4,18], "water":{"dry":1,"river":3,"stream":3,"lakes":2,"coast":3}},
+	"wetland": {"forest":[14,32], "mountain":[0,8], "water":{"marsh":6,"lakes":3,"stream":2,"river":1}},
+	"urban": {"forest":[5,18], "mountain":[0,6], "water":{"dry":4,"river":3,"stream":2,"coast":2}},
+	"archipelago": {"forest":[14,34], "mountain":[3,14], "water":{"isles":6,"gulf":2,"coast":1}}
+}
+const ATTEMPTS := 10
+const MIN_LAND := 42 # Percentage of the map that can be walked.
+static var _last: Dictionary = {}
+
+# "anchors" are the cells of the standard deployment: always dry land.
+static func build(seed: int, dims: Vector2i, biome: String, anchors: Array) -> Array:
+	var key: Array = [seed,dims,biome]
+	if _last.get("key") != key:
+		_last = {"key":key, "map":_first_playable(seed,dims,biome,anchors)}
+	return _last["map"].duplicate(true)
+
+static func _first_playable(seed: int, dims: Vector2i, biome: String, anchors: Array) -> Array:
+	var map: Array = []
+	for attempt in range(ATTEMPTS+1):
+		# The last one is always dry, so there is always a map.
+		map = _draw(seed,attempt,dims,biome,anchors,attempt == ATTEMPTS)
+		if not map.is_empty():
+			break
+	return map
+
+# Width of the strip on each edge kept for the home cities.
+static func home_strip(dims: Vector2i) -> int:
+	return 2 if dims.x < 16 else (3 if dims.x < 24 else (5 if dims.x < 32 else 6))
+
+static func _between(rng: RandomNumberGenerator, low: int, high: int) -> int:
+	return low if high <= low else low+int(rng.randi()%(high-low+1))
+
+# Smooth noise 0..99 over the left half: random corners every "grain" cells.
+static func _noise(rng: RandomNumberGenerator, half: int, height: int, grain: int) -> Array:
+	var corners: Array = []
+	for gy in range(int(height/grain)+2):
+		var line: Array = []
+		for gx in range(int(half/grain)+2):
+			line.append(int(rng.randi()%100))
+		corners.append(line)
+	var field: Array = []
+	for y in range(height):
+		var gy: int = int(y/grain)
+		var fy: int = y%grain
+		var row: Array = []
+		for x in range(half):
+			var gx: int = int(x/grain)
+			var fx: int = x%grain
+			var top: int = corners[gy][gx]*(grain-fx)+corners[gy][gx+1]*fx
+			var low: int = corners[gy+1][gx]*(grain-fx)+corners[gy+1][gx+1]*fx
+			row.append(int((top*(grain-fy)+low*fy)/(grain*grain)))
+		field.append(row)
+	return field
+
+# The value that leaves about "percent" of the cells above it.
+static func _cut(field: Array, percent: int) -> int:
+	var all: Array = []
+	for row in field:
+		all.append_array(row)
+	all.sort()
+	return 1000 if percent <= 0 else int(all[clampi(all.size()-int(all.size()*percent/100),0,all.size()-1)])
+
+static func _choose(rng: RandomNumberGenerator, weights: Dictionary) -> String:
+	var total := 0
+	for name in weights:
+		total += int(weights[name])
+	var ticket: int = int(rng.randi()%total)
+	for name in weights:
+		ticket -= int(weights[name])
+		if ticket < 0:
+			return name
+	return "dry"
+
+static func _draw(seed: int, attempt: int, dims: Vector2i, biome: String, anchors: Array, dry: bool) -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed*1000003+attempt*7919+dims.x*131+BIOMES.keys().find(biome)*17
+	var look: Dictionary = BIOMES[biome]
+	var half: int = int(dims.x/2)
+	var height: int = dims.y
+	var turned: bool = rng.randi()%2 == 1
+	var strip: int = home_strip(dims)
+	var coarse: int = maxi(2,mini(6,int(height/4)))
+	# Relief.
+	var woods: Array = _noise(rng,half,height,_between(rng,2,coarse))
+	var hills: Array = _noise(rng,half,height,_between(rng,2,coarse))
+	if rng.randi()%3 == 0:
+		# Long ridges instead of round massifs.
+		for row in hills:
+			for x in range(half):
+				row[x] = 50-absi(row[x]-50)
+	var woods_cut: int = _cut(woods,_between(rng,look["forest"][0],look["forest"][1]))
+	var hills_cut: int = _cut(hills,_between(rng,look["mountain"][0],look["mountain"][1]))
+	var land: Array = []
+	for y in range(height):
+		var row: Array = []
+		for x in range(half):
+			row.append("mountain" if hills[y][x] >= hills_cut and x > strip else ("forest" if woods[y][x] >= woods_cut else "plain"))
+		land.append(row)
+	if biome == "urban":
+		_streets(rng,land,half,height)
+	var kind: String = "dry" if dry else _choose(rng,look["water"])
+	_flood(rng,land,kind,half,height,strip,turned)
+	for y in range(1,height-1):
+		for x in range(strip+1):
+			if land[y][x] == "water":
+				land[y][x] = "plain"
+	# Roads: how many ways lead across, where, and how much they wind.
+	var ways: Array = []
+	var wanted: int = _between(rng,1,2+int(height/14))
+	if turned:
+		wanted = maxi(1,int((wanted+1)/2))
+	for i in range(wanted):
+		var row: int = _between(rng,1,height-2)
+		for other in ([row,height-1-row] if turned else [row]):
+			if ways.all(func(way): return absi(way-other) >= 2):
+				ways.append(other)
+	# Turned maps need both ends of a way: a lone middle row meets itself.
+	if turned:
+		for row in ways.duplicate():
+			if height-1-row not in ways:
+				ways.append(height-1-row)
+	var paved: bool = biome == "urban" or rng.randi()%4 != 0
+	var winding: Array = _noise(rng,half,height,3)
+	var spine: int = _between(rng,1,maxi(1,strip-2))
+	var rows: Array = []
+	for way in ways:
+		rows.append_array(_road(land,way,_between(rng,1,height-2),spine,half,height,winding,paved))
+	for y in range(rows.min(),rows.max()+1):
+		_pave(land,Vector2i(spine,y),paved)
+	# The posts of the standard deployment, joined to the nearest road.
+	for anchor: Vector2i in anchors:
+		for cell in [anchor,Vector2i(anchor.x,height-1-anchor.y)]:
+			if cell.x >= half or cell.y < 1 or cell.y > height-2 or (cell != anchor and not turned):
+				continue
+			if land[cell.y][cell.x] == "mountain":
+				land[cell.y][cell.x] = "plain"
+			if land[cell.y][cell.x] != "water":
+				continue
+			land[cell.y][cell.x] = "plain"
+			for reach in range(1,height):
+				var up: int = cell.y-reach
+				var down: int = cell.y+reach
+				var found: int = up if up >= 1 and land[up][cell.x] == "road" else (down if down <= height-2 and land[down][cell.x] == "road" else -1)
+				if found >= 0:
+					for y in range(mini(found,cell.y),maxi(found,cell.y)+1):
+						if land[y][cell.x] == "water":
+							land[y][cell.x] = "road"
+					break
+	var map: Array = []
+	for y in range(height):
+		var row: Array = land[y].duplicate()
+		for x in range(half,dims.x):
+			row.append(land[height-1-y if turned else y][dims.x-1-x])
+		map.append(row)
+	return map if _settle(map,spine,rows[0],dims,turned) else []
+
+static func _pave(land: Array, cell: Vector2i, paved: bool) -> void:
+	var kind: String = land[cell.y][cell.x]
+	# A track only builds its bridges and passes; a road is always paved.
+	if paved or kind == "water":
+		land[cell.y][cell.x] = "road"
+	elif kind == "mountain":
+		land[cell.y][cell.x] = "plain"
+
+# From the home strip to the middle of the map. Returns the rows it starts on.
+static func _road(land: Array, goal: int, start: int, spine: int, half: int, height: int, winding: Array, paved: bool) -> Array:
+	var row: int = start
+	for x in range(spine,half):
+		var wish: int = goal
+		if x < half-3:
+			wish = clampi(start+int((goal-start)*(x-spine)/maxi(1,half-3-spine))+int((winding[start][x]-50)/16),1,height-2)
+		for y in range(mini(row,wish),maxi(row,wish)+1):
+			_pave(land,Vector2i(x,y),paved)
+		row = wish
+	return [start]
+
+static func _streets(rng: RandomNumberGenerator, land: Array, half: int, height: int) -> void:
+	var step := Vector2i(_between(rng,3,6),_between(rng,3,6))
+	var shift := Vector2i(_between(rng,0,2),_between(rng,0,2))
+	for y in range(height):
+		for x in range(half):
+			if (x+shift.x)%step.x == 0 or (y+shift.y)%step.y == 0:
+				land[y][x] = "road"
+
+static func _flood(rng: RandomNumberGenerator, land: Array, kind: String, half: int, height: int, strip: int, turned: bool) -> void:
+	if kind == "dry":
+		return
+	var rough: Array = _noise(rng,half,height,3)
+	match kind:
+		"river":
+			# Along the front, or one on each side of it.
+			var width: int = _between(rng,1,1+int(half/12))
+			var from: int = half-width-(_between(rng,0,int(half/3)) if rng.randi()%2 == 0 else 0)
+			for y in range(height):
+				var bank: int = maxi(strip+1,from+int((rough[y][half-1]-50)/25))
+				for x in range(bank,mini(half,bank+width)):
+					land[y][x] = "water"
+		"stream":
+			# Across the map, from one home to the other.
+			var width: int = _between(rng,1,1+int(height/16))
+			var middle: int = int(height/2) if turned else _between(rng,2,height-3)
+			var end: int = _between(rng,1,height-2)
+			for x in range(strip+1,half):
+				var row: int = middle+int((end-middle)*(half-1-x)/maxi(1,half-strip-2))
+				if x < half-2:
+					row += int((rough[middle][x]-50)/25)
+				for y in range(row,row+width):
+					if y >= 0 and y < height:
+						land[y][x] = "water"
+				if turned and x == half-1:
+					land[height-1-middle][x] = "water"
+		"lakes":
+			for i in range(_between(rng,1,1+int(half*height/110))):
+				var center := Vector2i(_between(rng,strip+2,half-1),_between(rng,1,height-2))
+				_pool(land,rough,center,Vector2i(_between(rng,1,maxi(1,int(half/5))),_between(rng,1,maxi(1,int(height/7)))),half,height)
+		"gulf":
+			_pool(land,rough,Vector2i(half-1,int(height/2)),Vector2i(_between(rng,2,maxi(2,int(half/2))),_between(rng,2,maxi(2,int(height/3)))),half,height)
+		"coast":
+			var depth: int = _between(rng,1,1+int(height/6))
+			var shores: int = _between(rng,0,2) # Top, bottom or both.
+			for y in range(height):
+				for x in range(half):
+					var top: int = depth*(rough[y][x]+40)
+					if (shores != 1 and y*100 < top) or (shores != 0 and (height-1-y)*100 < top):
+						land[y][x] = "water"
+		_:
+			# Ponds everywhere, or islands in an open sea.
+			var isles: bool = kind == "isles"
+			var field: Array = _noise(rng,half,height,_between(rng,2,3) if not isles else _between(rng,3,5))
+			var cut: int = _cut(field,_between(rng,38,52) if isles else _between(rng,22,38))
+			for y in range(height):
+				for x in range(strip+1,half):
+					if field[y][x] >= cut or (isles and x >= half-1):
+						land[y][x] = "water"
+
+static func _pool(land: Array, rough: Array, center: Vector2i, reach: Vector2i, half: int, height: int) -> void:
+	for y in range(maxi(0,center.y-reach.y-1),mini(height,center.y+reach.y+2)):
+		for x in range(maxi(0,center.x-reach.x-1),mini(half,center.x+reach.x+2)):
+			var far: int = (x-center.x)*(x-center.x)*100/(reach.x*reach.x)+(y-center.y)*(y-center.y)*100/(reach.y*reach.y)
+			if far <= 70+rough[y][x]:
+				land[y][x] = "water"
+
+# Land nobody can walk to goes under water. False when both homes are not
+# joined or too little land is left.
+static func _settle(map: Array, spine: int, row: int, dims: Vector2i, turned: bool) -> bool:
+	var reached: Dictionary = {Vector2i(spine,row):true}
+	var queue: Array[Vector2i] = [Vector2i(spine,row)]
+	var cursor := 0
+	while cursor < queue.size():
+		for direction in Rules.DIRECTIONS:
+			var next: Vector2i = queue[cursor]+direction
+			if next.x >= 0 and next.y >= 0 and next.x < dims.x and next.y < dims.y and not reached.has(next) and map[next.y][next.x] != "water":
+				reached[next] = true
+				queue.append(next)
+		cursor += 1
+	if not reached.has(Vector2i(dims.x-1-spine,dims.y-1-row if turned else row)) or queue.size()*100 < dims.x*dims.y*MIN_LAND:
+		return false
+	for y in range(dims.y):
+		for x in range(dims.x):
+			if map[y][x] != "water" and not reached.has(Vector2i(x,y)):
+				map[y][x] = "water"
+	return true

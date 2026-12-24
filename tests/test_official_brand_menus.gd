@@ -258,7 +258,7 @@ func _run() -> void:
     assert(setup.map_preview.preview_map == Scenarios.seeded_terrain(
         int(setup.seed_picker.value),Vector2i(24,18)))
     setup.scenario_picker.select(1)
-    setup.size_picker.select(0)
+    setup._select_size(0)
     setup._changed(true)
     assert(setup.active_preset == -1)
     assert(setup.map_preview.preview_map == Scenarios.terrain(1))

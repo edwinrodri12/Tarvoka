@@ -217,11 +217,11 @@ func _board() -> void:
 	var setup: Control = Setup.new()
 	root.add_child(setup)
 	await process_frame
-	setup.format_picker.select(5)
+	setup.format_picker.select(1)
 	setup._changed(true)
 	var chosen: Dictionary = setup.options()
-	_check(chosen.get("format") == "ffa" and chosen["size"] == 1,"setup %s" % [chosen])
-	_check(setup.nation_pickers.map(func(field): return field.get_parent().get_child(0).text) == ["Rival 2","Rival 3"],"labels")
+	_check(chosen.get("format") == "ffa" and chosen["size"] == Conquest.best_size("ffa"),"setup %s" % [chosen])
+	_check(setup.nation_pickers.filter(func(field): return field.get_parent().visible).map(func(field): return field.get_parent().get_child(0).text) == ["Rival 2","Rival 3"],"labels")
 	_check(setup.faction_summary.text.begins_with("Tu bando: Alianza Norte\n"),"alone: "+setup.faction_summary.text)
 	setup.queue_free()
 	for fog in [false,true]:

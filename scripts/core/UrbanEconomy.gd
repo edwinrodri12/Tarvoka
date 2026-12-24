@@ -24,7 +24,7 @@ const DISTRICT_MAX_SITES := 18
 # Conquest on any map (23-dic): same income and rules, more sites on bigger
 # maps (ConquestLayout). The 10x8 pilot keeps its own identifier and limit.
 const TOWNS_PROFILE := "towns_v3"
-const TOWNS_MAX_SITES := 96
+const TOWNS_MAX_SITES := 128
 const CONQUEST_FIELD := "conquest_opening"
 const MAX_CREDITS := 100000
 const MAX_SITES := 16

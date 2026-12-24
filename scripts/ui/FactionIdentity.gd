@@ -11,7 +11,7 @@ const RED := "1"
 # A "seat" is one of the two sides or, when several commands share them,
 # SEAT + the command: each one fights under its own nation.
 const SEAT := 2
-const SEATS := [0,1,2,3,4,5]
+const SEATS := [0,1,2,3,4,5,6,7,8,9]
 static var _rosters: Dictionary = {}
 
 # Nation of every command. The first of each side uses the two chosen before

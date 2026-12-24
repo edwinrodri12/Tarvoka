@@ -15,7 +15,7 @@ func _run() -> void:
     var picker: OptionButton = screen.scenario_picker
     var seed_picker: SpinBox = screen.map_seed_picker
     assert(seed_picker != null)
-    var expected_scenarios := [0,1,2,3,Scenarios.RANDOM_SCENARIO_ID,Scenarios.GEOGRAPHIC_SCENARIO_ID]
+    var expected_scenarios := [0,1,2,3,Scenarios.RANDOM_SCENARIO_ID,Scenarios.GEOGRAPHIC_SCENARIO_ID,Scenarios.WORLD_SCENARIO_ID]
     assert(picker.item_count == expected_scenarios.size())
     for index in range(expected_scenarios.size()):
         assert(picker.get_item_id(index) == expected_scenarios[index])

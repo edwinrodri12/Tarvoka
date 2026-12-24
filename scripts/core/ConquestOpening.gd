@@ -18,31 +18,40 @@ static func available(scenario: int, dimensions: Vector2i) -> bool:
 static func compact(scenario: int, dimensions: Vector2i) -> bool:
     return scenario >= 0 and scenario < Scenarios.LABELS.size() and dimensions == Vector2i(10,8)
 
+# The seed also moves the towns on the maps where everything is random.
+static func town_seed(scenario: int, map_seed: int) -> int:
+    return map_seed if scenario == Scenarios.WORLD_SCENARIO_ID else 0
+
 # Opening army and ledger for the chosen map; both empty when unsupported.
-static func deploy(scenario: int, terrain: Array) -> Dictionary:
+static func deploy(scenario: int, terrain: Array, seed: int = 0) -> Dictionary:
     if compact(scenario,Rules.map_size(terrain)):
         return {"units":units(),"economy":economy(terrain)}
-    var ledger: Dictionary = towns(terrain)
-    return {"units":[] if ledger.is_empty() else town_units(terrain),"economy":ledger}
+    var ledger: Dictionary = towns(terrain,seed)
+    return {"units":[] if ledger.is_empty() else town_units(terrain,seed),"economy":ledger}
 
 # Commands per side of a format: [1,2] for one against two.
 static func homes(format: String) -> Array:
     var sides: Array = Commands.FORMATS.get(format,{}).get("sides",[0,1])
     return [sides.count(0),sides.count(1)]
 
+# Identifier of the size (Rules.SIZES) that suits how many are fighting.
+static func best_size(format: String) -> int:
+    var total: int = homes(format)[0]+homes(format)[1]
+    return 1 if total < 4 else (4 if total == 4 else (2 if total < 7 else 5))
+
 # Several commands need room for their home cities: medium maps take two per
-# side, large ones three.
+# side and the largest ones four.
 static func available_format(format: String, dimensions: Vector2i) -> bool:
     return format.is_empty() or (Commands.FORMATS.has(format) and Layout.fits(dimensions,homes(format)))
 
 # Same result as deploy() for a match of several commands.
-static func deploy_format(format: String, terrain: Array, all_human: bool = false) -> Dictionary:
+static func deploy_format(format: String, terrain: Array, all_human: bool = false, seed: int = 0) -> Dictionary:
     var empty := {"units":[],"economy":{}}
     var dims: Vector2i = Rules.map_size(terrain)
     if format.is_empty() or not Rules.valid_terrain(terrain) or not available_format(format,dims):
         return empty
     var sides: Array = Commands.FORMATS[format]["sides"]
-    var plan: Dictionary = Layout.deployment(terrain,homes(format))
+    var plan: Dictionary = Layout.deployment(terrain,homes(format),seed)
     if plan["sites"].is_empty():
         return empty
     var seats: Array = [[],[]]
@@ -68,22 +77,22 @@ static func deploy_format(format: String, terrain: Array, all_human: bool = fals
         Commands.look_owned({"units":troops,"economy":ledger,"terrain":terrain,"winner":-1},0)
     return {"units":troops,"economy":ledger} if Economy.valid(ledger,terrain) else empty
 
-static func towns(terrain: Array) -> Dictionary:
+static func towns(terrain: Array, seed: int = 0) -> Dictionary:
     var plan: Dictionary = Layout.plan(Rules.map_size(terrain))
     if plan.is_empty() or not Rules.valid_terrain(terrain):
         return {}
     var result := {"credits":[plan["credits"],plan["credits"]],"turn":0,"next_unit":1,
-        "sites":Layout.sites(terrain),"modern":true,
+        "sites":Layout.deployment(terrain,[1,1],seed)["sites"],"modern":true,
         Economy.CONQUEST_FIELD:true,Economy.PROFILE_FIELD:Economy.TOWNS_PROFILE}
     return result if Economy.valid(result,terrain) else {}
 
-static func town_units(terrain: Array) -> Array:
+static func town_units(terrain: Array, seed: int = 0) -> Array:
     var result: Array = []
-    var width: int = Rules.map_size(terrain).x
+    var armies: Array = Layout.deployment(terrain,[1,1],seed)["armies"]
     for faction in [0,1]:
-        for cell in Layout.infantry(terrain):
-            var place: Vector2i = cell if faction == 0 else Vector2i(width-1-cell.x,cell.y)
-            result.append(Roles.make_unit("P%d_%d_%d" % [faction,cell.x,cell.y],faction,place,"line"))
+        for i in range(armies[0][0].size()):
+            var cell: Vector2i = armies[0][0][i]
+            result.append(Roles.make_unit("P%d_%d_%d" % [faction,cell.x,cell.y],faction,armies[faction][0][i],"line"))
     return result
 
 static func city_count(scenario: int, dimensions: Vector2i) -> int:

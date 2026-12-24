@@ -879,6 +879,7 @@ func _ready() -> void:
         scenario_picker.add_item(Scenarios.label(id), id)
     scenario_picker.add_item(Scenarios.label(Scenarios.RANDOM_SCENARIO_ID), Scenarios.RANDOM_SCENARIO_ID)
     scenario_picker.add_item(Scenarios.label(Scenarios.GEOGRAPHIC_SCENARIO_ID), Scenarios.GEOGRAPHIC_SCENARIO_ID)
+    scenario_picker.add_item(Scenarios.label(Scenarios.WORLD_SCENARIO_ID), Scenarios.WORLD_SCENARIO_ID)
     scenario_picker.select(board.current_scenario_id)
     panel.add_child(scenario_picker)
     var biome_heading := Label.new()
@@ -910,11 +911,12 @@ func _ready() -> void:
     panel.add_child(size_heading)
     map_size_picker = OptionButton.new()
     map_size_picker.custom_minimum_size.y = 50
-    map_size_picker.add_item("10 × 8 — clásico",0)
-    map_size_picker.add_item("24 × 18 — grande",1)
-    map_size_picker.add_item("40 × 30 — estratégico",2)
+    var size_names := ["clásico","grande","estratégico","duelo corto","alianzas","guerra total"]
+    for id in range(Scenarios.Rules.SIZES.size()):
+        var dims: Vector2i = Scenarios.Rules.SIZES[id]
+        map_size_picker.add_item("%d × %d — %s" % [dims.x,dims.y,size_names[id]],id)
     var current_dims: Vector2i = board.map_dimensions()
-    map_size_picker.select(0 if current_dims == Vector2i(10,8) else (1 if current_dims == Vector2i(24,18) else 2))
+    map_size_picker.select(maxi(0,Scenarios.Rules.SIZES.find(current_dims)))
     panel.add_child(map_size_picker)
 
     var random_controls := HBoxContainer.new()
@@ -2647,7 +2649,7 @@ func _sync_restored_battle() -> void:
     scenario_picker.select(board.current_scenario_id)
     biome_picker.select(Winter.index_for(board.state))
     var grid: Vector2i = board.map_dimensions()
-    map_size_picker.select(0 if grid == Vector2i(10,8) else (1 if grid == Vector2i(24,18) else 2))
+    map_size_picker.select(maxi(0,Scenarios.Rules.SIZES.find(grid)))
     balance_picker.select(1 if board.symmetric_setup else 0)
     roster_picker.select(Conquest.ROSTER_ID if board.state.get("economy",{}).get(Economy.CONQUEST_FIELD,false) else (2 if board.modern_roster else (1 if board.specialized_roster else 0)))
     fog_picker.select(1 if board.state.get("fog_enabled", false) else 0)
@@ -2712,7 +2714,7 @@ func _new_game() -> void:
             Identity.name_for({Identity.STATE_FIELD:match_identity},0),
             Identity.name_for({Identity.STATE_FIELD:match_identity},1)]
         if conquest and Conquest.Commands.FORMATS.has(_pending_format):
-            new_game_dialog.dialog_text += "\n"+SkirmishSetup.FORMAT_NAMES[SkirmishSetup.FORMATS.find(_pending_format)]
+            new_game_dialog.dialog_text += "\n"+SkirmishSetup.format_name(_pending_format)
     new_game_dialog.dialog_text += "\nSe reemplazará el autoguardado. La partida manual se conserva."
     # Avoid opening a native modal in the headless test runner.
     if DisplayServer.get_name() != "headless":
@@ -2798,12 +2800,7 @@ func _confirm_new_game() -> void:
     battle_session_replaced.emit()
 
 func _selected_map_size() -> Vector2i:
-    match map_size_picker.get_selected_id():
-        1:
-            return Vector2i(24,18)
-        2:
-            return Vector2i(40,30)
-    return Vector2i(10,8)
+    return Scenarios.Rules.SIZES[map_size_picker.get_selected_id()]
 
 func _reroll_map_seed() -> void:
     var previous: int = int(map_seed_picker.value)

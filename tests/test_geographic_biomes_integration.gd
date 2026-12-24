@@ -45,7 +45,7 @@ func _run() -> void:
     setup.apply_preset(2)
     setup.scenario_picker.select(Geo.GEOGRAPHIC_SCENARIO_ID)
     setup.biome_picker.select(Biomes.CHOICES.find(Biomes.ARCHIPELAGO))
-    setup.size_picker.select(2)
+    setup._select_size(2)
     setup.seed_picker.value=7341
     setup._changed(true)
     var preview: Array=setup.map_preview.preview_map.duplicate(true)

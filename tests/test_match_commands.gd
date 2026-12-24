@@ -37,9 +37,12 @@ func _saved(state: Dictionary, what: String) -> void:
 
 func _maps() -> int:
 	var maps := 0
+	# The first formats on every classic size; each of the others where it
+	# is meant to be played (test_random_world covers the rest).
 	for format in Commands.FORMATS:
-		for dims in [Vector2i(10,8),MEDIUM,LARGE]:
-			var fits: bool = dims == LARGE or (dims == MEDIUM and format != "1v3")
+		var classic: bool = format in ["1v2","2v2","coop","1v3","ffa"]
+		for dims in ([Vector2i(10,8),MEDIUM,LARGE] if classic else [Rules.SIZES[Conquest.best_size(format)]]):
+			var fits: bool = not classic or dims == LARGE or (dims == MEDIUM and format != "1v3")
 			_check(Conquest.available_format(format,dims) == fits,"format %s on %s" % [format,dims])
 			if not fits:
 				_check(Conquest.deploy_format(format,Scenarios.terrain(0,dims))["economy"].is_empty(),"crowded %s" % format)

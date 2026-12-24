@@ -25,11 +25,11 @@ func _run() -> void:
     var setup = app.skirmish_setup
     setup.roster_picker.select(Conquest.ROSTER_ID)
     setup.scenario_picker.select(0)
-    setup.size_picker.select(1)
+    setup._select_size(1)
     setup._changed(true)
     # 23-dic: larger and generated maps get their own towns (ConquestLayout).
     assert(not setup.start_button.disabled and setup.summary.text.contains("28 ciudades"))
-    setup.size_picker.select(0)
+    setup._select_size(0)
     setup.scenario_picker.select(Scenarios.RANDOM_SCENARIO_ID)
     setup._changed(true)
     assert(not setup.start_button.disabled and setup.summary.text.contains("12 ciudades"))

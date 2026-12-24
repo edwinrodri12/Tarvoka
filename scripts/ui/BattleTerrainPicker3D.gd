@@ -4,6 +4,7 @@ class_name TarvokaBattleTerrainPicker3D
 # Geometry-accurate mouse/touch ray against the same 4-fan terrain triangles
 # used by BattleTerrain3D. No physics bodies, collision layers or game actions.
 const Terrain = preload("res://scripts/ui/BattleTerrain3D.gd")
+const Rules = preload("res://scripts/core/Rules.gd")
 const HALF := Terrain.CELL*0.5
 const EPSILON := 0.000001
 # Overlap of neighbouring triangles, as a fraction of their side. Vectors are
@@ -41,18 +42,14 @@ static func cast(cells: Dictionary, origin: Vector3,
     var found: Dictionary = {}
     # Known playable sizes avoid scanning every cell on every finger tap.
     var dimensions := Vector2i.ZERO
-    match cells.size():
-        80:
-            dimensions = Vector2i(10,8)
-        432:
-            dimensions = Vector2i(24,18)
-        1200:
-            dimensions = Vector2i(40,30)
-        _:
-            for pos in cells:
-                if pos is Vector2i:
-                    dimensions.x = maxi(dimensions.x,pos.x+1)
-                    dimensions.y = maxi(dimensions.y,pos.y+1)
+    for known: Vector2i in Rules.SIZES:
+        if known.x*known.y == cells.size():
+            dimensions = known
+    if dimensions == Vector2i.ZERO:
+        for pos in cells:
+            if pos is Vector2i:
+                dimensions.x = maxi(dimensions.x,pos.x+1)
+                dimensions.y = maxi(dimensions.y,pos.y+1)
     if dimensions.x <= 0 or dimensions.y <= 0:
         return {}
     # Conservative rectangle around the projected ray. Vertical taps

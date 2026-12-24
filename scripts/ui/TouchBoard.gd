@@ -153,7 +153,7 @@ func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = fa
             return
         var field: Array = Scenarios.selected_terrain(scenario_id,map_dimensions,map_seed,
             visual_biome if Winter.valid(visual_biome) else Winter.TEMPERATE)
-        conquest_start = Conquest.deploy(scenario_id,field) if format.is_empty() else Conquest.deploy_format(format,field,not ai_enabled)
+        conquest_start = Conquest.deploy(scenario_id,field,Conquest.town_seed(scenario_id,map_seed)) if format.is_empty() else Conquest.deploy_format(format,field,not ai_enabled,Conquest.town_seed(scenario_id,map_seed))
         if conquest_start["economy"].is_empty():
             return
         if not format.is_empty() and not nations.is_empty():
@@ -228,6 +228,8 @@ func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = fa
         state["map_seed"] = map_seed
         if current_scenario_id==Scenarios.GEOGRAPHIC_SCENARIO_ID:
             state[Scenarios.GEOGRAPHY_FIELD] = Scenarios.GEOGRAPHY_VERSION
+        elif current_scenario_id==Scenarios.WORLD_SCENARIO_ID:
+            state[Scenarios.GEOGRAPHY_FIELD] = Scenarios.WORLD_VERSION
     selected_factory_pos = Vector2i(-1,-1)
     selected_id = ""
     inspected_enemy_id = ""

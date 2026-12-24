@@ -4,8 +4,11 @@ class_name TarvokaScenarios
 const Rules = preload("res://scripts/core/Rules.gd")
 const RANDOM_SCENARIO_ID := 4
 const GEOGRAPHIC_SCENARIO_ID := 5
+const WORLD_SCENARIO_ID := 6
+const World = preload("res://scripts/core/RandomWorld.gd")
 const GEOGRAPHY_FIELD := "map_geography_version"
 const GEOGRAPHY_VERSION := 1
+const WORLD_VERSION := 2 # Saved in the same field: RandomWorld.gd.
 const GEOGRAPHY_BIOMES := ["temperate","winter","canyon","coastal","desert","tropical","wetland","urban","archipelago"]
 const MIN_SEED := 1
 const MAX_SEED := 999999
@@ -258,17 +261,19 @@ static func _large_seeded_terrain(seed: int, grid_size: Vector2i) -> Array:
 # V36–V38: explicitly opt-in geography, versioned independently of legacy
 # seeded terrain. This generator is integer-only and mirrors both factions.
 static func uses_seed(scenario_id: int) -> bool:
-    return scenario_id in [RANDOM_SCENARIO_ID,GEOGRAPHIC_SCENARIO_ID]
+    return scenario_id in [RANDOM_SCENARIO_ID,GEOGRAPHIC_SCENARIO_ID,WORLD_SCENARIO_ID]
 
 static func scenario_for_state(state: Dictionary) -> int:
     if state.has(GEOGRAPHY_FIELD):
-        return GEOGRAPHIC_SCENARIO_ID
+        return WORLD_SCENARIO_ID if state[GEOGRAPHY_FIELD] == WORLD_VERSION else GEOGRAPHIC_SCENARIO_ID
     return RANDOM_SCENARIO_ID if state.has("map_seed") else identify(state["terrain"])
 
 static func selected_terrain(scenario_id: int,grid_size: Vector2i,
         seed: int,biome: String) -> Array:
     if scenario_id==GEOGRAPHIC_SCENARIO_ID:
         return geographic_terrain(seed,grid_size,biome)
+    if scenario_id==WORLD_SCENARIO_ID:
+        return geographic_terrain(seed,grid_size,biome,WORLD_VERSION)
     if scenario_id==RANDOM_SCENARIO_ID:
         return seeded_terrain(seed,grid_size)
     return terrain(scenario_id,grid_size)
@@ -351,8 +356,10 @@ static func _geo_reachable_land(map: Array,start: Vector2i) -> Dictionary:
 
 static func geographic_terrain(seed: int,dims: Vector2i,
         biome: String,version: int = GEOGRAPHY_VERSION) -> Array:
-    if version!=GEOGRAPHY_VERSION or not valid_seed(seed) or not Rules.supported_size(dims) or biome not in GEOGRAPHY_BIOMES:
+    if version not in [GEOGRAPHY_VERSION,WORLD_VERSION] or not valid_seed(seed) or not Rules.supported_size(dims) or biome not in GEOGRAPHY_BIOMES:
         return []
+    if version==WORLD_VERSION:
+        return World.build(seed,dims,biome,_large_anchor_cells(dims))
     var map: Array = terrain(0,dims)
     for y in range(dims.y):
         for x in range(dims.x/2):
@@ -389,6 +396,8 @@ static func geographic_terrain(seed: int,dims: Vector2i,
 static func label(scenario_id: int) -> String:
     if scenario_id==GEOGRAPHIC_SCENARIO_ID:
         return "Geografía del bioma"
+    if scenario_id==WORLD_SCENARIO_ID:
+        return "Todo al azar"
     if scenario_id == RANDOM_SCENARIO_ID:
         return "Escaramuza aleatoria"
     if scenario_id < 0 or scenario_id >= LABELS.size():

@@ -349,7 +349,7 @@ static func _valid_state(state: Dictionary) -> bool:
     if state.has(Scenarios.GEOGRAPHY_FIELD):
         if not state.has("map_seed") or not state[Scenarios.GEOGRAPHY_FIELD] is int:
             return false
-        if state[Scenarios.GEOGRAPHY_FIELD] != Scenarios.GEOGRAPHY_VERSION:
+        if state[Scenarios.GEOGRAPHY_FIELD] not in [Scenarios.GEOGRAPHY_VERSION,Scenarios.WORLD_VERSION]:
             return false
     if state.has("map_seed"):
         if not state["map_seed"] is int or not Scenarios.valid_seed(int(state["map_seed"])):

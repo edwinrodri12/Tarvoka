@@ -5,7 +5,7 @@ const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Winter = preload("res://scripts/ui/WinterBattleBiome.gd")
 
-const SIZES := [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]
+const SIZES := Scenarios.Rules.SIZES
 const TILES := {
     "plain":Color("#566B46"),
     "forest":Color("#254D3C"),
