@@ -18,6 +18,7 @@ const Escort = preload("res://scripts/core/CampaignEscort.gd")
 
 const VERSION := 1
 const CHAPTER := "C04"
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 const TURN_LIMIT := 14
 const EXIT := Vector2i(1,4)
 const CONVOY_START := Vector2i(7,4)
@@ -183,7 +184,7 @@ static func end_turn(state: Dictionary) -> Dictionary:
     if _living(next) == 0:
         next["status"] = "failed"
         next["failure"] = "lost_escorts"
-    elif next["turn"] == TURN_LIMIT:
+    elif next["turn"] == Level.limit(state,TURN_LIMIT,CHAPTER):
         next["status"] = "failed"
         next["failure"] = "timeout"
     else:
@@ -224,7 +225,7 @@ static func observed(state: Dictionary) -> Dictionary:
     contacts.append({"pos":Maps.at(state,NEUTRAL_POST),"kind":"neutral","targetable":false})
     return {"field":field,"contacts":contacts,"convoy":state["convoy"].duplicate(true),
         "obstructions":Maps.at(state,OBSTRUCTIONS).duplicate(),"sites":Maps.at(state,CONTACTS).duplicate(),"exit":Maps.at(state,EXIT),
-        "turn":state["turn"],"limit":TURN_LIMIT,"status":state["status"],"failure":state["failure"],
+        "turn":state["turn"],"limit":Level.limit(state,TURN_LIMIT,CHAPTER),"status":state["status"],"failure":state["failure"],
         "inspected":state["inspected"].duplicate(),"record":state["record"],
         "post_logged":state["post_logged"],"events_seen":state["events_seen"].duplicate()}
 
@@ -237,9 +238,9 @@ static func valid(state: Dictionary) -> bool:
     return _valid(state,false)
 
 static func _valid(state: Dictionary,allow_loss: bool) -> bool:
-    if state.size() != 11 or state.get("id") != CHAPTER or not state.get("version") is int or state["version"] != VERSION:
+    if not Level.fits(state,11) or state.get("id") != CHAPTER or not state.get("version") is int or state["version"] != VERSION:
         return false
-    if not state.get("turn") is int or state["turn"] < 1 or state["turn"] > TURN_LIMIT:
+    if not state.get("turn") is int or state["turn"] < 1 or state["turn"] > Level.limit(state,TURN_LIMIT,CHAPTER):
         return false
     if state.get("status") not in ["active","completed","failed"] or not state.get("failure") is String:
         return false
@@ -275,6 +276,7 @@ static func _valid(state: Dictionary,allow_loss: bool) -> bool:
         if unit["pos"] in Maps.at(state,OBSTRUCTIONS) or (unit["hp"] > 0 and unit["pos"] == convoy["pos"]):
             return false
         var canonical: Dictionary = Roles.make_unit(id,side,unit["pos"],ROSTER[id])
+        Level.arm(canonical,Level.of(state),CHAPTER)
         Logistics.equip(canonical)
         if unit["hp"] < 0 or unit["hp"] > canonical["hp"] or not unit.has("ammo") or not Logistics.valid_unit(unit):
             return false
@@ -325,7 +327,7 @@ static func _valid(state: Dictionary,allow_loss: bool) -> bool:
         "completed":
             return living > 0 and state["record"] and convoy["arrived"] and state["failure"].is_empty() and state["events_seen"].back() == "extraction"
         "failed":
-            return not convoy["arrived"] and ((state["failure"] == "lost_escorts" and living == 0) or (state["failure"] == "timeout" and living > 0 and state["turn"] == TURN_LIMIT))
+            return not convoy["arrived"] and ((state["failure"] == "lost_escorts" and living == 0) or (state["failure"] == "timeout" and living > 0 and state["turn"] == Level.limit(state,TURN_LIMIT,CHAPTER)))
     return false
 
 static func encode(state: Dictionary) -> String:

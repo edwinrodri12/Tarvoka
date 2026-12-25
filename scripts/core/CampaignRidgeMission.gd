@@ -87,7 +87,7 @@ static func _end(state: Dictionary) -> void:
         if enemy == "E4" and state["turn"] == 1:
             continue
         Field.approach(field,enemy,1,Maps.at(state,ENEMIES)[enemy])
-        for target in PLAYERS:
+        for target in Field.targets(field,enemy,PLAYERS):
             if Field.fire(field,enemy,target,1):
                 break
     Field.occupy(field,state["ownership"],1)

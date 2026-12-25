@@ -2,6 +2,7 @@ extends RefCounted
 
 const Maps = preload("res://scripts/core/CampaignMaps.gd")
 const Power = preload("res://scripts/core/CampaignPower.gd")
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 
 # Compact checkpoint for deterministic missions. The saved commands must
 # reproduce the full state through the same rules used in play.
@@ -38,7 +39,13 @@ static func decode(chapter: String, wire: String, build: Callable, execute: Call
     for order in orders:
         if not order is String or order.length() > 32:
             return {}
-        var result: Dictionary = Power.activate(Power.number(chapter), state, order) if Power.is_order(order) else execute.call(state, order)
+        var result: Dictionary
+        if Level.is_order(order):
+            result = Level.apply(state, order, chapter)
+        elif Power.is_order(order):
+            result = Power.activate(Power.number(chapter), state, order)
+        else:
+            result = execute.call(state, order)
         if not result["valid"]:
             return {}
         state = result["state"]

@@ -16,6 +16,7 @@ const Progression = preload("res://scripts/core/CampaignProgression.gd")
 
 const VERSION := 1
 const CHAPTER := "C05"
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 const TURN_LIMIT := 12
 const EXIT := Vector2i(1,4)
 const POSTS := {"north":Vector2i(4,2),"south":Vector2i(4,6)}
@@ -191,7 +192,7 @@ static func end_turn(state: Dictionary) -> Dictionary:
     if _living(next) == 0:
         next["status"] = "failed"
         next["failure"] = "lost_forces"
-    elif next["turn"] == TURN_LIMIT:
+    elif next["turn"] == Level.limit(state,TURN_LIMIT,CHAPTER):
         next["status"] = "failed"
         next["failure"] = "timeout"
     else:
@@ -211,7 +212,7 @@ static func end_turn(state: Dictionary) -> Dictionary:
         next["turn"] += 1
         next["field"]["units"] = Turns.begin_turn(next["field"]["units"],0)
         next["groups"] = Civil.begin_turn(next["groups"],Maps.at(state,EXIT),next["field"]["terrain"])
-        if next["turn"] == TURN_LIMIT-4:
+        if next["turn"] == Level.limit(state,TURN_LIMIT,CHAPTER)-4:
             _event(next,"warning",fresh)
     return {"valid":true,"state":next,"events":fresh}
 
@@ -232,7 +233,7 @@ static func observed(state: Dictionary) -> Dictionary:
     return {"field":state["field"].duplicate(true),"groups":state["groups"].duplicate(true),"captured":state["captured"].duplicate(),
         "sites":Maps.at(state,POSTS).duplicate(),"exit":Maps.at(state,EXIT),"obstructions":obstructions(state),"route":state["route"],"road_lost":state["road_lost"],
         "held":{"north":_held(state,"north"),"south":_held(state,"south")},"pause_pending":not state["route"].is_empty() and state["pause_turn"] == 0,
-        "turn":state["turn"],"limit":TURN_LIMIT,"status":state["status"],"failure":state["failure"],"events_seen":state["events_seen"].duplicate()}
+        "turn":state["turn"],"limit":Level.limit(state,TURN_LIMIT,CHAPTER),"status":state["status"],"failure":state["failure"],"events_seen":state["events_seen"].duplicate()}
 
 static func _field_wire(field: Dictionary) -> String:
     var detached: Dictionary = field.duplicate(true)
@@ -243,9 +244,9 @@ static func valid(state: Dictionary) -> bool:
     return _valid(state,false)
 
 static func _valid(state: Dictionary,allow_loss: bool) -> bool:
-    if state.size() != 13 or state.get("id") != CHAPTER or not state.get("version") is int or state["version"] != VERSION:
+    if not Level.fits(state,13) or state.get("id") != CHAPTER or not state.get("version") is int or state["version"] != VERSION:
         return false
-    if not state.get("turn") is int or state["turn"] < 1 or state["turn"] > TURN_LIMIT:
+    if not state.get("turn") is int or state["turn"] < 1 or state["turn"] > Level.limit(state,TURN_LIMIT,CHAPTER):
         return false
     if state.get("status") not in ["active","completed","failed"] or not state.get("failure") is String:
         return false
@@ -292,6 +293,7 @@ static func _valid(state: Dictionary,allow_loss: bool) -> bool:
         if unit["pos"] in Maps.at(state,BLOCKED) or (unit["hp"] > 0 and unit["pos"] in active):
             return false
         var canonical: Dictionary = Roles.make_unit(id,side,unit["pos"],ROSTER[id])
+        Level.arm(canonical,Level.of(state),CHAPTER)
         if unit["hp"] < 0 or unit["hp"] > canonical["hp"]:
             return false
         canonical["hp"] = unit["hp"]
@@ -317,7 +319,7 @@ static func _valid(state: Dictionary,allow_loss: bool) -> bool:
         expected.append("first")
     if state["groups"][1]["arrived"]:
         expected.append("second")
-    if state["turn"] >= TURN_LIMIT-4:
+    if state["turn"] >= Level.limit(state,TURN_LIMIT,CHAPTER)-4:
         expected.append("warning")
     if state["status"] == "completed":
         expected.append("success")
@@ -344,7 +346,7 @@ static func _valid(state: Dictionary,allow_loss: bool) -> bool:
         "completed":
             return count == 2 and living > 0 and captured.size() == 2 and not state["route"].is_empty() and state["failure"].is_empty() and state["events_seen"].back() == "success" and (state["route"] != "road" or state["road_lost"] or _both_held(state))
         "failed":
-            return count < 2 and ((state["failure"] == "lost_forces" and living == 0) or (state["failure"] == "timeout" and living > 0 and state["turn"] == TURN_LIMIT))
+            return count < 2 and ((state["failure"] == "lost_forces" and living == 0) or (state["failure"] == "timeout" and living > 0 and state["turn"] == Level.limit(state,TURN_LIMIT,CHAPTER)))
     return false
 
 static func encode(state: Dictionary) -> String:

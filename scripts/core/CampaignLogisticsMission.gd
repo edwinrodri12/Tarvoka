@@ -19,6 +19,7 @@ const Progression = preload("res://scripts/core/CampaignProgression.gd")
 
 const VERSION := 1
 const CHAPTER := "C06"
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 const TURN_LIMIT := 16
 const BASE := Vector2i(1,4)
 const TRUCK := "C06_T"
@@ -210,7 +211,7 @@ static func end_turn(state: Dictionary) -> Dictionary:
     _resolve(next,fresh)
     if next["status"] != "active":
         return {"valid":true,"state":next,"events":fresh}
-    if next["turn"] == TURN_LIMIT:
+    if next["turn"] == Level.limit(state,TURN_LIMIT,CHAPTER):
         next["status"] = "failed"
         next["failure"] = "timeout"
     else:
@@ -225,7 +226,7 @@ static func end_turn(state: Dictionary) -> Dictionary:
                 break
         next["turn"] += 1
         next["field"]["units"] = Turns.begin_turn(next["field"]["units"],0)
-        if next["turn"] == TURN_LIMIT-4:
+        if next["turn"] == Level.limit(state,TURN_LIMIT,CHAPTER)-4:
             _event(next,"warning",fresh)
         _resolve(next,fresh)
     return {"valid":true,"state":next,"events":fresh}
@@ -263,7 +264,7 @@ static func observed(state: Dictionary) -> Dictionary:
             unit.erase("reacted")
     return {"field":field,"base":Maps.at(state,BASE),"sites":Maps.at(state,SITES).duplicate(),"delivered":state["delivered"].duplicate(),
         "decision":state["decision"],"diverted_ammo":state["diverted_ammo"],"remaining":_remaining(state),
-        "return_fuel_min":return_fuel_lower_bound(state),"turn":state["turn"],"limit":TURN_LIMIT,
+        "return_fuel_min":return_fuel_lower_bound(state),"turn":state["turn"],"limit":Level.limit(state,TURN_LIMIT,CHAPTER),
         "status":state["status"],"failure":state["failure"],"events_seen":state["events_seen"].duplicate()}
 
 static func _field_wire(field: Dictionary) -> String:
@@ -275,9 +276,9 @@ static func valid(state: Dictionary) -> bool:
     return _valid(state,false)
 
 static func _valid(state: Dictionary,allow_loss: bool) -> bool:
-    if state.size() != 10 or state.get("id") != CHAPTER or not state.get("version") is int or state["version"] != VERSION:
+    if not Level.fits(state,10) or state.get("id") != CHAPTER or not state.get("version") is int or state["version"] != VERSION:
         return false
-    if not state.get("turn") is int or state["turn"] < 1 or state["turn"] > TURN_LIMIT:
+    if not state.get("turn") is int or state["turn"] < 1 or state["turn"] > Level.limit(state,TURN_LIMIT,CHAPTER):
         return false
     if state.get("status") not in ["active","completed","failed"] or not state.get("failure") is String:
         return false
@@ -302,6 +303,7 @@ static func _valid(state: Dictionary,allow_loss: bool) -> bool:
         if unit.get("role") != ROSTER[id] or unit.get("faction") != side or not unit.get("pos") is Vector2i or not unit.get("hp") is int or not unit.get("acted") is bool:
             return false
         var canonical: Dictionary = Roles.make_unit(id,side,unit["pos"],ROSTER[id])
+        Level.arm(canonical,Level.of(state),CHAPTER)
         Logistics.equip(canonical)
         if unit["hp"] < 0 or unit["hp"] > canonical["hp"] or not unit.has("ammo") or not Logistics.valid_unit(unit):
             return false
@@ -342,7 +344,7 @@ static func _valid(state: Dictionary,allow_loss: bool) -> bool:
     if RECIPIENTS[1] in state["delivered"]:
         events.append("second")
     var ordered: Array = state["events_seen"].duplicate()
-    if state["turn"] >= TURN_LIMIT-4:
+    if state["turn"] >= Level.limit(state,TURN_LIMIT,CHAPTER)-4:
         if ordered.count("warning") != 1:
             return false
         ordered.erase("warning")
@@ -358,7 +360,7 @@ static func _valid(state: Dictionary,allow_loss: bool) -> bool:
         "completed":
             return arrived and reason.is_empty() and state["failure"].is_empty() and state["events_seen"].back() == "success"
         "failed":
-            return (not reason.is_empty() and state["failure"] == reason) or (reason.is_empty() and not arrived and state["failure"] == "timeout" and state["turn"] == TURN_LIMIT)
+            return (not reason.is_empty() and state["failure"] == reason) or (reason.is_empty() and not arrived and state["failure"] == "timeout" and state["turn"] == Level.limit(state,TURN_LIMIT,CHAPTER))
     return false
 
 static func encode(state: Dictionary) -> String:

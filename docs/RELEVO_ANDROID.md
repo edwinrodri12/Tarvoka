@@ -502,8 +502,19 @@ Qué falta para vender el juego, por áreas: [AUDITORIA_COMERCIAL_43.md](AUDITOR
 - **Banco P0-10, comparación A/B.** La referencia pasa de 51e946932 a d420aa7, la IA anterior a su aceleración. La antigua no compila con reglas aprobadas después (submarinos ocultos, ahorro para tanques). En ordenador, 72 muestras y los seis estados finales idénticos. Sustituye a `p010_shared_purchases.py`, eliminado.
 - **CI de 96a6d91:** 10 fallos. Cinco conocidos. `rules` y `ui-smoke` venían de los retratos nuevos: sin recursos importados se usaba el recorte antiguo; corregido en `VisualStyle._raw_portrait` y comprobado en un árbol sin importar. `update-emulator` (Godot abortó al importar), `active-battle` y `lifecycle` (el emulador no respondió) fallaron por la infraestructura: hay que verlos pasar en el commit siguiente.
 
+### Dificultad, final del capítulo 50 y venta (25 de diciembre)
+
+- **Cuatro niveles.** Recluta, Soldado, Veterano y Estratega en la escaramuza, los mapas propios, la sala Wi-Fi y la historia, con una sola preferencia (`Difficulty.gd`). Valores, medidas y lo que se probó sin éxito: [DIFICULTAD_43.md](DIFICULTAD_43.md).
+  - En escaramuza solo cambia cómo decide el rival (`AIStrategist.gd`). Soldado decide exactamente igual que antes: la misma huella en un 4 contra 4 avanzado.
+  - En la historia cambian las rondas y el ataque del rival (`CampaignLevel.gd`). El nivel va en la primera orden de `history` (`nivel:`): las misiones anteriores se abren como Soldado.
+  - Las 50 misiones tienen una ruta ganadora probada en los cuatro niveles (`tests/campaign_level_routes.gd`).
+- **Final del capítulo 50.** Los tres desenlaces siguen igual. Después, un epílogo deja abierta la segunda parte (`CampaignEpilogue.gd`, `CampaignFinale.gd`; apartado 5.1 de `CAMPAIGN_STORY_50.md`). Se puede saltar y repetir desde el mapa. Falta que Edwin lo apruebe.
+- **Mapa de la historia con el texto muy grande.** El selector de nivel empujaba los emblemas fuera de la pantalla. Con poca altura se ocultan los emblemas.
+- **Comprobado en ordenador:** 336 pruebas; solo fallan las que ya fallaban o necesitan un entorno especial. Nada de esto se ha probado en un teléfono.
+- **CI de d58ab2b:** 133 correctas, 2 omitidas y 5 fallos. `build`, `native`, `launcher-native-qa` y `pending-orders`, por las causas ya conocidas. `production` pasó sus pruebas y falló al subir el resultado (`ENOTFOUND`, red de GitHub).
+
 **Punto exacto de continuación:**
-1. Prueba de Edwin en el S23: pausas, batería, memoria, tamaños grandes y Wi-Fi con dos teléfonos.
-2. Decisiones de la auditoría: requisitos de Google Play, idiomas, derechos y pistas de música.
+1. Prueba de Edwin en el S23: pausas, batería, memoria, tamaños grandes, niveles de dificultad, final del C50 y Wi-Fi con dos teléfonos.
+2. Decisiones de la auditoría y de la venta: requisitos de Google Play, idiomas, derechos, pistas de música, anuncios y Nudo Ocho.
 3. IA: mapas de 40 × 30 o mayores.
 4. Batalla en negro con OpenGL ES 3.0 y lista de rendimiento de las secciones anteriores.

@@ -10,6 +10,7 @@ const Escort = preload("res://scripts/core/CampaignEscort.gd")
 const Checkpoint = preload("res://scripts/core/CampaignReplayCheckpoint.gd")
 
 const CHAPTER := "C19"
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 const LIMIT := 12
 const CARGO_POS := Vector2i(7,4)
 const TRUCK := "T"
@@ -131,12 +132,12 @@ static func _round(state: Dictionary) -> void:
     var field: Dictionary = state["field"]
     field["units"] = Turns.begin_turn(field["units"],1)
     for rival in RIVALS:
-        for target in PLAYERS:
+        for target in Field.targets(field,rival,PLAYERS):
             if Field.fire(field,rival,target,1):
                 break
     field["units"] = Turns.begin_turn(field["units"],0)
     state["convoy"] = Escort.begin_turn(state["convoy"])
-    if state["turn"] == LIMIT:
+    if state["turn"] == Level.limit(state,LIMIT,CHAPTER):
         state["status"] = "lost"
         state["failure"] = "deadline"
     else:
@@ -179,7 +180,7 @@ static func act(state: Dictionary, command: String) -> Dictionary:
 
 static func progress_text(state: Dictionary) -> String:
     var length: int = 0 if choice_pending(state) else Maps.at(state,ROUTES)[state["route"]].size()-1
-    return "Ronda %d/%d · Nieve · Carga %d/%d tramos" % [state["turn"],LIMIT,state["step"],length]
+    return "Ronda %d/%d · Nieve · Carga %d/%d tramos" % [state["turn"],Level.limit(state,LIMIT,CHAPTER),state["step"],length]
 
 static func completed(state: Dictionary) -> bool:
     return state.get("status") == "won" and not encode(state).is_empty()

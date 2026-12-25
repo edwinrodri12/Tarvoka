@@ -10,6 +10,7 @@ const Logistics = preload("res://scripts/core/Logistics.gd")
 const Checkpoint = preload("res://scripts/core/CampaignReplayCheckpoint.gd")
 
 const CHAPTER := "C13"
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 const LIMIT := 8
 const WORKSHOP := Vector2i(1,4)
 const CONSOLE := Vector2i(3,2)
@@ -151,7 +152,7 @@ static func _round(state: Dictionary) -> void:
     if state["status"] == "lost":
         return
     for id in ["N","P"]:
-        for target in _player_units(state)+[AA]:
+        for target in Field.targets(field,id,_player_units(state)+[AA]):
             if Field.fire(field,id,target,1):
                 break
     Field.occupy(field,state["ownership"],1)
@@ -161,7 +162,7 @@ static func _round(state: Dictionary) -> void:
     if refinery_secured and state["ownership"][Maps.at(state,REFINERY)] == 0 and Field.unit(field,AIR)["hp"] == 0 and not state["tank"].is_empty():
         state["status"] = "won"
         _event(state,"win")
-    elif state["turn"] == LIMIT:
+    elif state["turn"] == Level.limit(state,LIMIT,CHAPTER):
         state["status"] = "lost"
         state["failure"] = "deadline"
     else:
@@ -201,7 +202,7 @@ static func act(state: Dictionary, command: String) -> Dictionary:
 static func progress_text(state: Dictionary) -> String:
     var defense: String = "operativa" if state["air_defense"] else "apagada"
     return "Ronda %d/%d · Defensa aérea %s\nTaller %d créditos" % [
-        state["turn"],LIMIT,defense,state["field"]["economy"]["credits"][0]]
+        state["turn"],Level.limit(state,LIMIT,CHAPTER),defense,state["field"]["economy"]["credits"][0]]
 
 static func earned_profiles(state: Dictionary) -> Array:
     return ["G09"] if state.get("status") == "won" and not encode(state).is_empty() else []

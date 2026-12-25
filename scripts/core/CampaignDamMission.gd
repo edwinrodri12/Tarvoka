@@ -10,6 +10,7 @@ const Transport = preload("res://scripts/core/CampaignTransport.gd")
 const Checkpoint = preload("res://scripts/core/CampaignReplayCheckpoint.gd")
 
 const CHAPTER := "C23"
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 const LIMIT := 9
 const DAM := Vector2i(4,4)
 const PAD := Vector2i(2,5)
@@ -134,7 +135,7 @@ static func _round(state: Dictionary) -> void:
     field["units"] = Turns.begin_turn(field["units"],1)
     for enemy in FOES:
         Field.approach(field,enemy,1,Maps.at(state,DAM))
-        for target in TROOPS:
+        for target in Field.targets(field,enemy,TROOPS):
             if Field.fire(field,enemy,target,1):
                 break
     Field.occupy(field,state["ownership"],1)
@@ -151,7 +152,7 @@ static func _resolve(state: Dictionary, ended: bool) -> void:
     elif state["rescued"].size() == 2:
         state["status"] = "won"
         state["events_seen"].append("win")
-    elif ended and state["turn"] == LIMIT:
+    elif ended and state["turn"] == Level.limit(state,LIMIT,CHAPTER):
         state["status"] = "lost"
         state["failure"] = "deadline"
     elif ended:
@@ -198,7 +199,7 @@ static func act(state: Dictionary, command: String) -> Dictionary:
 
 static func progress_text(state: Dictionary) -> String:
     return "Ronda %d/%d · Técnicos %d/2 · Agua %d\nHelicóptero: %d de combustible" % [
-        state["turn"],LIMIT,state["rescued"].size(),state["water"],Field.unit(state["field"],HELO)["fuel"]]
+        state["turn"],Level.limit(state,LIMIT,CHAPTER),state["rescued"].size(),state["water"],Field.unit(state["field"],HELO)["fuel"]]
 
 static func completed(state: Dictionary) -> bool:
     return state.get("status") == "won" and not encode(state).is_empty()

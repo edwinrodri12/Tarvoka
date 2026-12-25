@@ -10,6 +10,7 @@ const Logistics = preload("res://scripts/core/Logistics.gd")
 const Checkpoint = preload("res://scripts/core/CampaignReplayCheckpoint.gd")
 
 const CHAPTER := "C17"
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 const LIMIT := 10
 const RELAY := Vector2i(5,2)
 const EXTRACT := Vector2i(1,5)
@@ -138,7 +139,7 @@ static func _end(state: Dictionary) -> void:
     field["units"] = Turns.begin_turn(field["units"],1)
     if Visibility.is_unit_visible(field,1,DRONE):
         Field.fire(field,AA,DRONE,1,false)
-    for target in [SCOUT,GUARD]:
+    for target in Field.targets(field,"N",[SCOUT,GUARD]):
         if Visibility.is_unit_visible(field,1,target) and Field.fire(field,"N",target,1):
             break
     field["units"] = Turns.begin_turn(field["units"],0)
@@ -149,7 +150,7 @@ static func _end(state: Dictionary) -> void:
     elif Field.unit(field,SCOUT)["hp"] <= 0:
         state["status"] = "lost"
         state["failure"] = "scout"
-    elif state["turn"] == LIMIT:
+    elif state["turn"] == Level.limit(state,LIMIT,CHAPTER):
         state["status"] = "lost"
         state["failure"] = "deadline"
     else:
@@ -189,7 +190,7 @@ static func act(state: Dictionary, order: String) -> Dictionary:
 
 static func progress_text(state: Dictionary) -> String:
     return "Ronda %d/%d · Registro %d/2 · Dron %d combustible" % [
-        state["turn"],LIMIT,state["fragments"].size(),Field.unit(state["field"],DRONE)["fuel"]]
+        state["turn"],Level.limit(state,LIMIT,CHAPTER),state["fragments"].size(),Field.unit(state["field"],DRONE)["fuel"]]
 
 static func completed(state: Dictionary) -> bool:
     return state.get("status") == "won" and not encode(state).is_empty()

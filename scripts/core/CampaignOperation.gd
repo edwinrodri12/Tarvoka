@@ -10,6 +10,7 @@ const Logistics = preload("res://scripts/core/Logistics.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
 const Checkpoint = preload("res://scripts/core/CampaignReplayCheckpoint.gd")
 const Maps = preload("res://scripts/core/CampaignMaps.gd")
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 
 var CHAPTER: String
 var spec: Dictionary
@@ -161,14 +162,14 @@ func _round(state: Dictionary) -> void:
             continue
         if plan.has("goal"):
             Field.approach(field,id,1,Maps.at(state,plan["goal"]))
-        for target in plan["targets"]:
+        for target in Field.targets(field,id,plan["targets"]):
             if Visibility.is_unit_visible(field,1,target) and Field.fire(field,id,target,1):
                 break
     field["units"] = Turns.begin_turn(field["units"],0)
     if spec.has("round"):
         spec["round"].call(self,state)
     if state["status"] == "active":
-        if state["turn"] >= spec["limit"]:
+        if state["turn"] >= Level.limit(state,spec["limit"],CHAPTER):
             lose(state,"deadline")
         else:
             state["turn"] += 1
@@ -228,7 +229,7 @@ func progress_text(state: Dictionary) -> String:
     for task in spec["required"]:
         if not task in state["done"]:
             pending.append(spec["tasks"][task]["label"])
-    var line := "Ronda %d/%d · %s" % [state["turn"],spec["limit"],", ".join(pending)]
+    var line := "Ronda %d/%d · %s" % [state["turn"],Level.limit(state,spec["limit"],CHAPTER),", ".join(pending)]
     if spec.has("progress"):
         line += "\n"+str(spec["progress"].call(self,state))
     return line

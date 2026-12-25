@@ -15,6 +15,7 @@ const GameUiTheme = preload("res://scripts/ui/GameUiTheme.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 const ViewMode = preload("res://scripts/ui/BattleViewMode.gd")
+const Difficulty = preload("res://scripts/core/Difficulty.gd")
 
 var tabs: TabContainer
 var overview_body: VBoxContainer
@@ -24,6 +25,7 @@ var header_label: Label
 var summary_label: Label
 var _data: Dictionary = {}
 var _priorities: Dictionary = {}
+var _level := "" # How well the computer plays, in words.
 var radar_compact := false
 var close_button: Button
 var faction_mark: TextureRect
@@ -296,8 +298,10 @@ func refresh_from_state(state: Dictionary, viewer: int = 0, vs_ai: bool = false,
     var drawer: Dictionary = TacticalAlerts.build_drawer(state,viewer,vs_ai)
     var data: Dictionary = drawer["overview"]
     var priorities: Dictionary = drawer["priorities"]
-    if data == _data and priorities == _priorities:
+    var level: String = "Dificultad del rival: "+Difficulty.title(state.get("ai_level",Difficulty.USUAL)) if vs_ai else ""
+    if data == _data and priorities == _priorities and level == _level:
         return
+    _level = level
     var tab: int = tabs.current_tab
     _data = data
     _priorities = priorities
@@ -346,6 +350,8 @@ func render() -> void:
     mission_column.add_child(mission_label)
     mission_caption = _label(str(_data.get("details","")),12 if radar_compact else 14,Color("#C1D7E1"))
     mission_column.add_child(mission_caption)
+    if not _level.is_empty():
+        mission_column.add_child(_label(_level,12 if radar_compact else 14,GameUiTheme.GOLD))
     var relays: Array = _data.get("relays",[])
     if not relays.is_empty():
         _section(overview_body,"RELÉS DE COMUNICACIONES")

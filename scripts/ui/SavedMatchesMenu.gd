@@ -12,6 +12,7 @@ const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Backplate = preload("res://scripts/ui/GameUiBackdrop.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Preview = preload("res://scripts/ui/SavedMatchMinimap.gd")
+const Difficulty = preload("res://scripts/core/Difficulty.gd")
 
 const AUTO_PATH := "user://tarvoka_autosave_v1.json"
 const MANUAL_PATH := SaveStore.DEFAULT_PATH
@@ -286,6 +287,8 @@ static func describe_state(state: Dictionary) -> String:
     else:
         phase = "En curso · turno de %s" % Identity.name_for(state,int(state.get("faction",0)))
     var fog := "Niebla activa" if bool(state.get("fog_enabled",false)) else "Sin niebla"
+    if state.has("ai_level"):
+        fog += " · rival "+Difficulty.title(state["ai_level"])
     return "%s · %d × %d · %s\n%s contra %s\n%d unidades propias activas · %s\n%s" % [
         mode,map_width,map_height,fog,player_name,rival_name,allied_units,phase,
         "Guardado válido para cargar"

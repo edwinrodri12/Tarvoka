@@ -98,7 +98,7 @@ static func _end_round(state: Dictionary) -> void:
     field["units"] = Turns.begin_turn(field["units"],1)
     for id in Maps.present(state,ENEMIES):
         Field.approach(field,id,1,Maps.at(state,ENEMIES)[id])
-        for target in Maps.present(state,PLAYERS):
+        for target in Field.targets(field,id,Maps.present(state,PLAYERS)):
             if Field.fire(field,id,target,1,not state["order"].is_empty()):
                 break
     Field.occupy(field,state["ownership"],1)

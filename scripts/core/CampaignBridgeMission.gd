@@ -10,6 +10,7 @@ const Transport = preload("res://scripts/core/CampaignTransport.gd")
 const Checkpoint = preload("res://scripts/core/CampaignReplayCheckpoint.gd")
 
 const CHAPTER := "C11"
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 const LIMIT := 8
 const BRIDGE := Vector2i(4,3)
 const CONTROL := Vector2i(5,3)
@@ -127,7 +128,7 @@ static func _resolve(state: Dictionary, ended: bool) -> void:
     elif ended and ((state["decision"] == "hold" and state["ownership"][Maps.at(state,CONTROL)] == 0) or not state["bridge_intact"]):
         state["status"] = "won"
         _event(state,"win_hold" if state["bridge_intact"] else "win_cut")
-    elif ended and state["turn"] == LIMIT:
+    elif ended and state["turn"] == Level.limit(state,LIMIT,CHAPTER):
         state["status"] = "lost"
         state["failure"] = "deadline"
     elif ended:
@@ -139,7 +140,7 @@ static func _end_round(state: Dictionary) -> void:
     field["units"] = Turns.begin_turn(field["units"],1)
     for id in RIVALS:
         Field.approach(field,id,1,Maps.at(state,RIVALS)[id])
-        for target in [APC,GUARD,SCOUT]:
+        for target in Field.targets(field,id,[APC,GUARD,SCOUT]):
             if Field.fire(field,id,target,1):
                 break
     Field.occupy(field,state["ownership"],1)
@@ -185,7 +186,7 @@ static func act(state: Dictionary, command: String) -> Dictionary:
     return {"valid":true,"state":next}
 
 static func progress_text(state: Dictionary) -> String:
-    return "Ronda %d/%d · Transporte %d/2 a bordo" % [state["turn"],LIMIT,state["cargo"].size()]
+    return "Ronda %d/%d · Transporte %d/2 a bordo" % [state["turn"],Level.limit(state,LIMIT,CHAPTER),state["cargo"].size()]
 
 static func available_unlocks(state: Dictionary) -> Array:
     return ["G07"] if state.get("status") == "won" and not encode(state).is_empty() else []

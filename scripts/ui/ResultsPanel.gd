@@ -15,6 +15,7 @@ const CommanderStrip = preload("res://scripts/ui/CommanderIdentityStrip.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Commands = Identity.Commands
+const Difficulty = preload("res://scripts/core/Difficulty.gd")
 
 var title_label: Label
 var cause_label: Label
@@ -448,6 +449,8 @@ func open_for(state: Dictionary, viewer: int = 0) -> bool:
     story_label.text = str(Data.banner(state,viewer)["detail"]).get_slice("\n",0)
     if ledger is Dictionary and ledger.get("turn") is int:
         story_label.text += "\nRondas jugadas: %d" % (int(ledger["turn"])/Identity.Commands.count(ledger)+1)
+        if state.has("ai_level"):
+            story_label.text += " · Dificultad: "+Difficulty.title(state["ai_level"])
     _line("Unidades supervivientes",str(_data["survivors"][0]),str(_data["survivors"][1]))
     _line("Vida restante",str(_data["hp"][0]),str(_data["hp"][1]))
     _line("Unidades perdidas",str(_data["recorded_losses"][0]),str(_data["recorded_losses"][1]))

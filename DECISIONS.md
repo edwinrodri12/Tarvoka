@@ -154,6 +154,12 @@ En ocho partidas modernas IA×IA idénticas salvo iniciativa, el primer jugador 
 - Los cuatro campamentos se construyen en toda partida con economía moderna salvo en el todos contra todos. Costes y efectos en docs/INFANTRY_APPROVED_SIX_CAMPS.md.
 - Modo Online (petición de Edwin de concluirlo): el agente aplica primero un duelo por Wi-Fi sin servidor ni coste. Añade al APK el permiso android.permission.INTERNET, que Android exige también en la red local. Detalle en docs/ONLINE_WIFI_43.md. El juego por internet espera su decisión sobre alojamiento y cuentas.
 
+## 2026-12-24 — Dificultad, final abierto y forma de vender el juego (decisión del usuario)
+- **Dificultad.** Edwin pidió poder elegir el nivel de la IA en el juego. Son los cuatro niveles previstos: Recluta, Soldado, Veterano y Estratega, con una sola preferencia para todos los modos. Aplicado por el agente: en la historia el nivel cambia las rondas y el ataque del rival, y se dice antes de empezar. Valores y medidas en docs/DIFICULTAD_43.md.
+- **Anuncios.** Vídeos al terminar cada escaramuza y cada 2 o 3 misiones de la historia.
+- **Versión sin anuncios.** Se vende en la página propia.
+- **Segunda parte.** Los capítulos siguientes se venderán aparte. El final del capítulo 50 debe dejar con muchas ganas de comprarlos: ver el apartado 5.1 de CAMPAIGN_STORY_50.md. Falta que Edwin apruebe ese final y elija qué es Nudo Ocho.
+- **Límites.** Ningún anuncio durante una batalla ni al empezar una misión. No se ha creado ninguna cuenta, ni se ha añadido una red de anuncios, ni se ha comprado nada. Reglas de Google consultadas y pasos pendientes en docs/VENTA_43.md.
 ## 2026-11-19 — Edificios consolidados y abastecimiento de campaña (decisión del usuario)
 Se evita multiplicar instalaciones que duplican funciones. **La Base Naval absorbe las funciones previstas del astillero**; la Base Aérea puede albergar los drones, y el Cuartel General conserva las funciones de mando. No crear edificios permanentes redundantes de astillero, centro de mando, centro de drones, centro de artillería o almacén logístico. **Se aprueba modelar un único edificio terrestre nuevo, el Taller de Blindados**, para vehículos blindados/pesados, separado del Cuartel de Infantería.
 

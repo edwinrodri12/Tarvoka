@@ -10,9 +10,9 @@ Qué falta para poder vender el juego. Parte de la rama `claude/f1-f2-fog-mobili
 | Área | Estado | Qué falta |
 | --- | --- | --- |
 | Reglas de combate | 95 % | Rondas de prueba con personas |
-| IA y dificultad | 87 % | Mapas de 40 × 30 y mayores |
+| IA y dificultad | 92 % | Mapas de 40 × 30 y mayores; probar los niveles con personas |
 | Economía, evolución y poderes | 92 % | Confirmar el equilibrio jugando |
-| Historia (50 capítulos) | 88 % | Escenas animadas, partida completa de una persona |
+| Historia (50 capítulos) | 90 % | Aprobación del nuevo final, escenas animadas y partida completa de una persona |
 | Escaramuza y mapas | 95 % | Prueba en teléfono de los tamaños grandes |
 | Editor de mapas 3D | 90 % | Prueba táctil en teléfono; compartir mapas fuera de la red local |
 | Multijugador por Wi-Fi | 80 % | Prueba con dos o más teléfonos |
@@ -36,7 +36,7 @@ Lista AW-01 a AW-30 de `GAME_DESIGN.md`. ✔ resuelta y con prueba automática; 
 | --- | --- | --- |
 | 01 IA que solo persigue | ◐ | Captura, defiende, se retira, reabastece y transporta. Floja en mapas muy grandes |
 | 02 IA tramposa con niebla | ✔ | Decide con lo que ve su bando |
-| 03 Dificultad por ventajas | ✔ | Recluta, normal y veterano deciden distinto, sin dinero ni vida extra |
+| 03 Dificultad por ventajas | ✔ | Cuatro niveles. En escaramuza solo cambia cómo decide el rival. En la historia cambian las rondas y su ataque, y la misión lo dice antes de empezar. Medido en [DIFICULTAD_43.md](DIFICULTAD_43.md) |
 | 04 Perder una misión larga | ✔ | Autoguardado, puntos de control y deshacer el último movimiento |
 | 05 Una sola solución | ◐ | Varias rutas en la mayoría de capítulos; falta verlo con personas |
 | 06 Combates eternos | ✔ | Duración opcional de 15, 25 o 40 rondas, decidida por puntos |

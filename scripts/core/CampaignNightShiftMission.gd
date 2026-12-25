@@ -11,6 +11,7 @@ const Escort = preload("res://scripts/core/CampaignEscort.gd")
 const Checkpoint = preload("res://scripts/core/CampaignReplayCheckpoint.gd")
 
 const CHAPTER := "C14"
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 const LIMIT := 9
 const DEPOT := Vector2i(4,3)
 const CREW := Vector2i(4,4)
@@ -117,7 +118,7 @@ static func _end(state: Dictionary) -> void:
         field["terrain"] = routing
         Field.approach(field,enemy,1,Maps.at(state,ENEMIES)[enemy])
         field["terrain"] = real_terrain
-        for target in _player_units(state):
+        for target in Field.targets(field,enemy,_player_units(state)):
             if Field.fire(field,enemy,target,1):
                 break
     Field.occupy(field,state["ownership"],1)
@@ -143,7 +144,7 @@ static func _resolve(state: Dictionary, ended: bool) -> void:
     elif state["produced"] == 3 and state["crew"]["arrived"] and not state["artillery"].is_empty():
         state["status"] = "won"
         _event(state,"win")
-    elif ended and state["turn"] == LIMIT:
+    elif ended and state["turn"] == Level.limit(state,LIMIT,CHAPTER):
         state["status"] = "lost"
         state["failure"] = "deadline"
     elif ended:
@@ -181,7 +182,7 @@ static func act(state: Dictionary, command: String) -> Dictionary:
 
 static func progress_text(state: Dictionary) -> String:
     var crew: String = "evacuada" if state["crew"]["arrived"] else ("en ruta" if state["produced"] >= 2 else "en la nave")
-    return "Ronda %d/%d · Producción %d/3 · Cuadrilla %s" % [state["turn"],LIMIT,state["produced"],crew]
+    return "Ronda %d/%d · Producción %d/3 · Cuadrilla %s" % [state["turn"],Level.limit(state,LIMIT,CHAPTER),state["produced"],crew]
 
 static func completed(state: Dictionary) -> bool:
     return state.get("status") == "won" and not encode(state).is_empty()

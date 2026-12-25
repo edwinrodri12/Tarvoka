@@ -10,6 +10,7 @@ const Escort = preload("res://scripts/core/CampaignEscort.gd")
 const Checkpoint = preload("res://scripts/core/CampaignReplayCheckpoint.gd")
 
 const CHAPTER := "C24"
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 const LIMIT := 7
 const GROUP := Vector2i(6,4)
 const EXIT := Vector2i(1,4)
@@ -113,7 +114,7 @@ static func _end(state: Dictionary) -> void:
     Field.approach(field,"P",1,Maps.at(state,Vector2i(7,5)) if state["turn"] < 3 else Maps.at(state,Vector2i(6,5)))
     field["terrain"] = original
     for rival in HOSTILES:
-        for target in ALLIES:
+        for target in Field.targets(field,rival,ALLIES):
             if Field.fire(field,rival,target,1):
                 break
     field["units"] = Turns.begin_turn(field["units"],0)
@@ -146,7 +147,7 @@ static func act(state: Dictionary, order: String) -> Dictionary:
     var field: Dictionary = next["field"]
     if order == "end":
         _end(next)
-        if state["turn"] == LIMIT:
+        if state["turn"] == Level.limit(state,LIMIT,CHAPTER):
             _defeat(next,"deadline")
         else:
             next["turn"] += 1
@@ -173,7 +174,7 @@ static func act(state: Dictionary, order: String) -> Dictionary:
     return {"valid":true,"state":next}
 
 static func progress_text(state: Dictionary) -> String:
-    return "Ronda %d/%d · Retaguardia %s" % [state["turn"],LIMIT,"a salvo" if state["crew"]["arrived"] else "en el corredor"]
+    return "Ronda %d/%d · Retaguardia %s" % [state["turn"],Level.limit(state,LIMIT,CHAPTER),"a salvo" if state["crew"]["arrived"] else "en el corredor"]
 
 static func completed(state: Dictionary) -> bool:
     return state.get("status") in ["won","lost"] and not encode(state).is_empty()

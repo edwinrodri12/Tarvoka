@@ -10,6 +10,7 @@ const Logistics = preload("res://scripts/core/Logistics.gd")
 const Checkpoint = preload("res://scripts/core/CampaignReplayCheckpoint.gd")
 
 const CHAPTER := "C10"
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 const LIMIT := 8
 const POST := Vector2i(6,3)
 const BRIDGE := Vector2i(4,5)
@@ -114,7 +115,7 @@ static func _end_round(state: Dictionary) -> void:
             goal = Maps.at(state,Vector2i(8,6))
         Field.approach(field,id,1,goal)
         if state["local_shot"]:
-            for target in Maps.present(state,PLAYERS):
+            for target in Field.targets(field,id,Maps.present(state,PLAYERS)):
                 if _fire(state,id,target,1):
                     break
     Field.occupy(field,state["ownership"],1)
@@ -132,7 +133,7 @@ static func _end_round(state: Dictionary) -> void:
         if not state["local_shot"]:
             state["events_seen"].append("elsewhere")
         state["events_seen"].append("epilogue")
-    elif state["turn"] == LIMIT:
+    elif state["turn"] == Level.limit(state,LIMIT,CHAPTER):
         state["status"] = "lost"
         state["failure"] = "deadline"
     else:
@@ -160,7 +161,7 @@ static func act(state: Dictionary, order: String) -> Dictionary:
 
 static func progress_text(state: Dictionary) -> String:
     var logistics: String = "en apoyo" if _transport_ready(state["field"]) else "en tránsito"
-    return "Ronda %d/%d · Control %d/2 · Transporte %s" % [state["turn"],LIMIT,mini(2,state["held"]),logistics]
+    return "Ronda %d/%d · Control %d/2 · Transporte %s" % [state["turn"],Level.limit(state,LIMIT,CHAPTER),mini(2,state["held"]),logistics]
 
 static func completed(state: Dictionary) -> bool:
     return state.get("status") == "won" and not encode(state).is_empty()

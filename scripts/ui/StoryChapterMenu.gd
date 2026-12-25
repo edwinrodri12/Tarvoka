@@ -12,10 +12,14 @@ const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Backdrop = preload("res://scripts/ui/GameUiBackdrop.gd")
 const StoryMap = preload("res://scripts/ui/StoryCampaignMap.gd")
 const Prologue=preload("res://scripts/ui/CampaignPrologue.gd")
+const Finale = preload("res://scripts/ui/CampaignFinale.gd")
+const Store = preload("res://scripts/core/CampaignScenarioStore.gd")
 const MissionBriefing = preload("res://scripts/ui/StoryMissionBriefing.gd")
 const Access = preload("res://scripts/core/CampaignAccess.gd")
 const Catalog = preload("res://scripts/core/CampaignScenarioCatalog.gd")
 const Cards = preload("res://scripts/core/CampaignCards.gd")
+const Level = preload("res://scripts/core/CampaignLevel.gd")
+const DifficultyPicker = preload("res://scripts/ui/DifficultyPicker.gd")
 
 const ACTS = [
     "LAS PRIMERAS 72 HORAS","FRONTERAS EN LLAMAS",
@@ -74,6 +78,7 @@ var _finished_acts := {}
 var _resume_on_show := true
 var active_act := 0
 var selected_chapter := 1
+var _selected_status := ""
 var _map: Control
 var _act_buttons: Array[Button] = []
 var _number: Label
@@ -89,9 +94,14 @@ var _rival_portrait: TextureRect
 var _player_name: Label
 var _rival_name: Label
 var _play: Button
+var level_picker: DifficultyPicker
+var _level_label: Label
+var _footer: HBoxContainer
 var _page_title: Label
 var _mission_briefing: Control
 var _prologue: Prologue
+var _prologue_button: Button
+var _finale: Finale # Once the campaign is over, it can be seen again.
 var _chapter_content: MarginContainer
 
 func _ready() -> void:
@@ -173,6 +183,18 @@ func _ready() -> void:
     _map.size_flags_vertical = Control.SIZE_EXPAND_FILL
     _map.chapter_selected.connect(_select_chapter)
     map_column.add_child(_map)
+    var level_label := Label.new()
+    level_label.text = "DIFICULTAD"
+    level_label.add_theme_color_override("font_color",Chrome.GOLD)
+    level_label.add_theme_font_size_override("font_size",13)
+    map_column.add_child(level_label)
+    _level_label = level_label
+    level_picker = DifficultyPicker.new()
+    level_picker.explain(func(level: String) -> String: return Level.about(level,"C%02d" % selected_chapter))
+    level_picker.item_selected.connect(func(_index: int):
+        Level.Difficulty.prefer(level_picker.level())
+        _show_objective())
+    map_column.add_child(level_picker)
 
     var detail := PanelContainer.new()
     detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -255,13 +277,21 @@ func _ready() -> void:
     prologue_button.name="VerPrologoMeridian"
     prologue_button.text="VER PRÓLOGO"
     prologue_button.custom_minimum_size.y=46
-    prologue_button.pressed.connect(open_prologue)
+    prologue_button.pressed.connect(func():
+        if _offers_finale():
+            open_finale()
+        else:
+            open_prologue())
     detail_column.add_child(prologue_button)
+    _prologue_button = prologue_button
 
     var footer := HBoxContainer.new()
     footer.custom_minimum_size.y = 58
     footer.add_theme_constant_override("separation",7)
     frame.add_child(footer)
+    _footer = footer
+    resized.connect(_fit)
+    _fit()
     var footer_label := Label.new()
     footer_label.text = "OCHO FACCIONES"
     footer_label.add_theme_color_override("font_color",Chrome.GOLD)
@@ -384,6 +414,7 @@ func _select_chapter(chapter: int, validated: Dictionary = {}) -> void:
         ["I","II","III","IV","V"][active_act],selected_chapter]
     _title.text = str(CHAPTERS[chapter_index]).to_upper()
     var status: String = statuses[selected_chapter]
+    _selected_status = status
     var playable: bool = status in ["available","completed"]
     _status.text = "COMPLETADO · PUEDES REPETIR" if status == "completed" else (("PENDIENTE · PUEDES REPETIRLA" if Access.Help.passed(selected_chapter) else "DISPONIBLE") if playable else ("BLOQUEADO · COMPLETA CAPÍTULO %02d" % (selected_chapter-1) if status == "locked" else "MISIÓN NO DISPONIBLE"))
     _status.add_theme_color_override("font_color",
@@ -400,18 +431,32 @@ func _select_chapter(chapter: int, validated: Dictionary = {}) -> void:
         if not card["counterpart"].is_empty():
             _rival_name.text = card["counterpart"].replace(" · ","\n")
         _briefing.text = card["briefing"]
-        _objective.text = card["objective"]
-        var letters := Cards.letters(selected_chapter,card["objective"])
-        if not letters.is_empty():
-            _objective.text += "\n"+letters
     else:
         _briefing.text = ("ACTO %s · %s\n\n%s" % [
             ["I","II","III","IV","V"][active_act],ACTS[active_act],
             CHAPTER_HINTS[chapter_index] if chapter_index < CHAPTER_HINTS.size() else
             "Esta misión no está disponible en esta versión."])
-        _objective.text = "Elige otra misión del mapa."
+    _show_objective()
+    level_picker.choose(Level.Difficulty.preferred())
+    _prologue_button.text = "VER EL FINAL" if _offers_finale() else "VER PRÓLOGO"
     _play.disabled = not playable
     _play.text = ("REPETIR / REVISAR %02d" % selected_chapter) if status == "completed" else (("INICIAR CAPÍTULO %02d" % selected_chapter) if playable else ("COMPLETA CAPÍTULO %02d" % (selected_chapter-1) if status == "locked" else "CAPÍTULO NO DISPONIBLE"))
+
+# With larger texts the height goes to the map and the levels, not to the crests.
+func _fit() -> void:
+    _footer.visible = size.y >= 600.0
+    _level_label.visible = _footer.visible
+
+# The rounds it mentions are those of the level chosen.
+func _show_objective() -> void:
+    var card: Dictionary = Cards.card(selected_chapter)
+    if card.is_empty():
+        _objective.text = "Elige otra misión del mapa."
+        return
+    _objective.text = Level.say(card["objective"],Level.Difficulty.preferred(),"C%02d" % selected_chapter)
+    var letters := Cards.letters(selected_chapter,card["objective"])
+    if not letters.is_empty():
+        _objective.text += "\n"+letters
 
 func _set_official_character(portrait: TextureRect, crest: TextureRect,
         name: Label, index: int) -> void:
@@ -483,6 +528,9 @@ func request_system_back() -> void:
     if prologue_is_open():
         _prologue.close()
         return
+    if finale_is_open():
+        _finale.close()
+        return
     if is_instance_valid(_mission_briefing) and _mission_briefing.visible:
         _briefing_to_chapters()
     else:
@@ -509,6 +557,30 @@ func open_prologue() -> void:
 func prologue_is_open() -> bool:
     return is_instance_valid(_prologue) and _prologue.is_visible_in_tree()
 
+# The last chapter keeps the end of the story at hand.
+func _offers_finale() -> bool:
+    return selected_chapter == Catalog.LAST_CHAPTER and _selected_status == "completed"
+
+func open_finale() -> void:
+    if not is_visible_in_tree() or finale_is_open() or prologue_is_open() or _mission_briefing.visible:
+        return
+    var store := Store.new(Catalog.LAST_CHAPTER)
+    var state := store.load(store.archive_path())
+    if state.is_empty():
+        state = store.load()
+    if state.get("status") != "won":
+        return
+    _chapter_content.hide()
+    _finale = Finale.new(state)
+    _finale.finished.connect(func():
+        _finale = null
+        _close_prologue())
+    add_child(_finale)
+    prologue_visibility_changed.emit()
+
+func finale_is_open() -> bool:
+    return is_instance_valid(_finale) and _finale.is_visible_in_tree()
+
 func _close_prologue() -> void:
     _chapter_content.show()
     prologue_visibility_changed.emit()
@@ -519,6 +591,8 @@ func _prologue_parent_visibility() -> void:
         _resume_campaign()
     if not is_visible_in_tree() and is_instance_valid(_prologue) and _prologue.visible:
         _prologue.close()
+    if not is_visible_in_tree() and is_instance_valid(_finale):
+        _finale.close()
 
 func _forward_prologue_pause(paused: bool) -> void:
     if prologue_is_open():

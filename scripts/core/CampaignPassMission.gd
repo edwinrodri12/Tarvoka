@@ -79,7 +79,7 @@ static func _end_round(state: Dictionary) -> void:
         if id == "R3" and state["pivot"]:
             goal = Maps.at(state,Vector2i(8,3))
         Field.approach(field,id,1,goal)
-        for target in Maps.present(state,PLAYER):
+        for target in Field.targets(field,id,Maps.present(state,PLAYER)):
             if Field.fire(field,id,target,1):
                 break
     Field.occupy(field,state["ownership"],1)

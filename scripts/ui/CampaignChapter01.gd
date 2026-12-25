@@ -14,6 +14,7 @@ const NativeBoard = preload("res://scripts/ui/CampaignNativeBoard3D.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Navigation = preload("res://scripts/ui/CampaignNavigation.gd")
 const Shell = preload("res://scripts/ui/CampaignBattleShell.gd")
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 var native_board: Control
 var use_native_3d := Shell.ViewMode.always_3d()
 
@@ -150,7 +151,9 @@ func _ready() -> void:
     add_child(Navigation.new(_back_to_main, _cancel_for_system_back, [restart_dialog]))
     shell = Shell.new({"title":"01 · ESCUDO COMPARTIDO","faction":0,"board":board_holder,"native":native_board,
         "side":sidebar,"briefing":scrolling,"back":return_button,
-        "resync":_refresh,"status":_shell_status,"resolved":func() -> bool: return mission.get("status") == "completed","lost":func() -> bool: return mission.get("status") == "failed",
+        "resync":_refresh,"status":_shell_status,"mission":func() -> Dictionary: return mission,"again":_start_fresh,
+        "saved":func() -> bool: return mission.is_empty() and not _entry_report.get("state",{}).is_empty(),
+        "resolved":func() -> bool: return mission.get("status") == "completed","lost":func() -> bool: return mission.get("status") == "failed",
         "radio":func() -> String: return dialogue_label.text,
         "waiting":func() -> bool: return mission.is_empty() or str(mission["status"]) in ["completed","failed"]})
     add_child(shell)
@@ -216,7 +219,7 @@ func _start_fresh() -> void:
             return
     # Stage both the initial field and its opening dialogue. Nothing in
     # the live board or transcript changes until the store accepts them.
-    var fresh: Dictionary = Mission.start_c01()
+    var fresh: Dictionary = Level.open(Mission.start_c01(),Level.Difficulty.preferred(),Mission.CHAPTER_ID)
     var opening: Dictionary = Mission.acknowledge_event(fresh,"C01_START")
     if not opening.get("valid",false) or not Store.save(opening["state"],checkpoint_path):
         var failure := "No se pudo guardar el inicio. El estado anterior permanece intacto."

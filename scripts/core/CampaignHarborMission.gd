@@ -12,6 +12,7 @@ const Checkpoint = preload("res://scripts/core/CampaignReplayCheckpoint.gd")
 const CHAPTER := "C07"
 const PORT := Vector2i(1,4)
 const BREACH := Vector2i(2,3)
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 const LIMIT := 12
 const PATROLS := ["P1","P2"]
 const CUTTER := "C"
@@ -217,7 +218,7 @@ static func _resolve(state: Dictionary, ended: bool) -> void:
     elif not state["neutralized"].is_empty() and state["confirmed"] and state["convoy_step"] == COURSE.size()-1:
         state["status"] = "won"
         _event(state,"win")
-    elif ended and state["turn"] == LIMIT:
+    elif ended and state["turn"] == Level.limit(state,LIMIT,CHAPTER):
         state["status"] = "lost"
         state["failure"] = "deadline"
     elif ended:

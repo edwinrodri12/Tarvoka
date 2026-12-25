@@ -16,6 +16,7 @@ const Weather = preload("res://scripts/core/Weather.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
 const VERSION := 1
 const CHAPTER := "C03"
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 const TURN_LIMIT := 12
 const SUBSTATION := Vector2i(4,3)
 const HOSPITAL := Vector2i(6,5)
@@ -171,13 +172,13 @@ static func end_turn(state: Dictionary) -> Dictionary:
     if _engineers(next["field"]) == 0:
         next["status"] = "failed"
         next["failure"] = "lost_engineers"
-    elif int(next["turn"]) == TURN_LIMIT:
+    elif int(next["turn"]) == Level.limit(state,TURN_LIMIT,CHAPTER):
         next["status"] = "failed"
         next["failure"] = "timeout"
     else:
         next["turn"] = int(next["turn"])+1
         next["field"]["units"] = Turns.begin_turn(next["field"]["units"],0)
-        if next["turn"] == TURN_LIMIT-4:
+        if next["turn"] == Level.limit(state,TURN_LIMIT,CHAPTER)-4:
             _event(next,"warning",fresh)
     return {"valid":true,"state":next,"events":fresh}
 
@@ -254,7 +255,7 @@ static func perform_site_action(state: Dictionary, id: String, action: String) -
 static func observed(state: Dictionary) -> Dictionary:
     if not valid(state):
         return {}
-    return {"field":state["field"].duplicate(true),"turn":state["turn"],"limit":TURN_LIMIT,
+    return {"field":state["field"].duplicate(true),"turn":state["turn"],"limit":Level.limit(state,TURN_LIMIT,CHAPTER),
         "status":state["status"],"failure":state["failure"],"repaired":state["repaired"].duplicate(),
         "archive_recovered":state["archive_recovered"],"events_seen":state["events_seen"].duplicate(),
         "sites":{"substation":Maps.at(state,SUBSTATION),"hospital":Maps.at(state,HOSPITAL),"archive":Maps.at(state,ARCHIVE),"evacuation":Maps.at(state,EVACUATION)},
@@ -271,9 +272,9 @@ static func valid(state: Dictionary) -> bool:
     return _valid(state,false)
 
 static func _valid(state: Dictionary, allow_loss: bool) -> bool:
-    if state.size() != 9 or state.get("id") != CHAPTER or not state.get("version") is int or state["version"] != VERSION:
+    if not Level.fits(state,9) or state.get("id") != CHAPTER or not state.get("version") is int or state["version"] != VERSION:
         return false
-    if not state.get("turn") is int or state["turn"] < 1 or state["turn"] > TURN_LIMIT:
+    if not state.get("turn") is int or state["turn"] < 1 or state["turn"] > Level.limit(state,TURN_LIMIT,CHAPTER):
         return false
     if state.get("status") not in ["active","completed","failed"] or not state.get("failure") is String:
         return false
@@ -316,7 +317,7 @@ static func _valid(state: Dictionary, allow_loss: bool) -> bool:
         expected_events.append("hospital")
     if state["archive_recovered"]:
         expected_events.append("archive")
-    if state["turn"] >= TURN_LIMIT-4:
+    if state["turn"] >= Level.limit(state,TURN_LIMIT,CHAPTER)-4:
         expected_events.append("warning")
     if state["status"] == "completed":
         expected_events.append("evacuation")
@@ -338,7 +339,7 @@ static func _valid(state: Dictionary, allow_loss: bool) -> bool:
         "completed":
             return living > 0 and state["failure"].is_empty() and state["repaired"] == ["substation","hospital"] and exit_verified
         "failed":
-            return (state["failure"] == "lost_engineers" and living == 0) or (state["failure"] == "timeout" and living > 0 and state["turn"] == TURN_LIMIT)
+            return (state["failure"] == "lost_engineers" and living == 0) or (state["failure"] == "timeout" and living > 0 and state["turn"] == Level.limit(state,TURN_LIMIT,CHAPTER))
     return false
 
 static func encode(state: Dictionary) -> String:

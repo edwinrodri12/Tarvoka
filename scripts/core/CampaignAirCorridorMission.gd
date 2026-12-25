@@ -9,6 +9,7 @@ const Logistics = preload("res://scripts/core/Logistics.gd")
 const Checkpoint = preload("res://scripts/core/CampaignReplayCheckpoint.gd")
 
 const CHAPTER := "C25"
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 const LIMIT := 8
 const NORTH := Vector2i(1,1)
 const SOUTH := Vector2i(1,6)
@@ -125,7 +126,7 @@ static func _round(state: Dictionary) -> void:
     elif [BATTERY,"N1","N2"].all(func(id): return Field.unit(field,id)["hp"] <= 0):
         state["status"] = "won"
         state["events_seen"].append("win")
-    elif state["turn"] == LIMIT:
+    elif state["turn"] == Level.limit(state,LIMIT,CHAPTER):
         state["status"] = "lost"
         state["failure"] = "deadline"
     else:
@@ -163,7 +164,7 @@ static func act(state: Dictionary, order: String) -> Dictionary:
 static func progress_text(state: Dictionary) -> String:
     var field: Dictionary = state["field"]
     return "Ronda %d/%d · Helicóptero: %d disparos · Antiaéreo: %d disparos\nReserva del camión: %d" % [
-        state["turn"],LIMIT,Field.unit(field,HELO)["ammo"],Field.unit(field,AA)["ammo"],Field.unit(field,TRUCK)["supply_ammo"]]
+        state["turn"],Level.limit(state,LIMIT,CHAPTER),Field.unit(field,HELO)["ammo"],Field.unit(field,AA)["ammo"],Field.unit(field,TRUCK)["supply_ammo"]]
 
 static func completed(state: Dictionary) -> bool:
     return state.get("status") == "won" and not encode(state).is_empty()

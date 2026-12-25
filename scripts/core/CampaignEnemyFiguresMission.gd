@@ -9,6 +9,7 @@ const Turns = preload("res://scripts/core/Turns.gd")
 const Checkpoint = preload("res://scripts/core/CampaignReplayCheckpoint.gd")
 
 const CHAPTER := "C29"
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 const LIMIT := 8
 const SERVER := Vector2i(7,3)
 const WITNESSES := Vector2i(7,6)
@@ -129,7 +130,7 @@ static func _round(state: Dictionary) -> void:
         state["failure"] = "scout"
     elif Field.unit(field,GUARD)["hp"] <= 0 and not state["witnesses"]:
         state["failure"] = "guard"
-    elif state["turn"] == LIMIT:
+    elif state["turn"] == Level.limit(state,LIMIT,CHAPTER):
         state["failure"] = "deadline"
     else:
         state["turn"] += 1
@@ -171,7 +172,7 @@ static func act(state: Dictionary, order: String) -> Dictionary:
 static func progress_text(state: Dictionary) -> String:
     var drone: Dictionary = Field.unit(state["field"],DRONE)
     return "Ronda %d/%d · Dron: %d disparos · %d combustible\nServidor %s · Testigos %s" % [
-        state["turn"],LIMIT,drone["ammo"],drone["fuel"],"copiado" if state["server"] else "por copiar",
+        state["turn"],Level.limit(state,LIMIT,CHAPTER),drone["ammo"],drone["fuel"],"copiado" if state["server"] else "por copiar",
         "protegidos" if state["witnesses"] else "sin proteger"]
 
 static func completed(state: Dictionary) -> bool:

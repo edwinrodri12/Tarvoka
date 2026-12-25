@@ -17,6 +17,7 @@ const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Backdrop = preload("res://scripts/ui/GameUiBackdrop.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
+const Difficulty = preload("res://scripts/core/Difficulty.gd")
 const NEEDS := "Todos los teléfonos deben estar en la misma red Wi-Fi, o conectados al punto de acceso de uno de ellos, y tener la misma versión de TARVOKA. No necesita cuenta ni gasta datos."
 
 var page := "start"
@@ -203,6 +204,8 @@ func show_seats(seats: Array, mine: int, hosting: bool) -> void:
 			words = "Libre · toca para ocuparlo"
 		elif page == "lobby" and seat["who"] == "ai":
 			words = "Libre · lo llevará la IA"
+		if command != mine and not seat["out"] and (seat["who"] == "ai" or (seat["who"] == "away" and seat["covered"])):
+			words += " · "+Difficulty.title(seat.get("level",Difficulty.USUAL))
 		var nation: int = Identity.index_for(seat["nation"])
 		var button := _button(columns[command%2 if free else seat["side"]],"%s\n%s" % [Style.faction_info(nation).get("name",""),words],"primary" if command == mine else "secondary",func(): seat_requested.emit(command))
 		button.name = "Puesto%d" % command

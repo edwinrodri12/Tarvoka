@@ -11,6 +11,8 @@ const Board = preload("res://scripts/ui/CampaignReconBoard.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Navigation = preload("res://scripts/ui/CampaignNavigation.gd")
 const Shell = preload("res://scripts/ui/CampaignBattleShell.gd")
+const Level = preload("res://scripts/core/CampaignLevel.gd")
+const TERMS := "10 turnos · Contactos neutrales · Sin ataques"
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
@@ -28,6 +30,7 @@ var reachable: Dictionary = {}
 var board: Control
 var columns: BoxContainer
 var progress_label: Label
+var terms_label: Label
 var objective_label: Label
 var dialogue_label: Label
 var radio_history: RadioLog
@@ -108,7 +111,7 @@ func _ready() -> void:
     progress_label = _label(panel,"",19)
     progress_label.add_theme_color_override("font_color",Chrome.GOLD)
     objective_label = _label(panel,"Confirma R1 y R2 con el dron V1 o con un Rastreador a una casilla o menos. Regresa a E con un Rastreador y confirma la extracción.",16)
-    _label(panel,"10 turnos · Contactos neutrales · Sin ataques",13)
+    terms_label = _label(panel,TERMS,13)
     selection_label = _label(panel,"",15)
     dialogue_label = _label(panel,"ANALISTA: Hay dos minutos sin registro. Conserva las pruebas antes de informar al consejo.",15)
     radio_history = RadioLog.new()
@@ -147,7 +150,8 @@ func _ready() -> void:
     action_footer.move_child(notice_label,0)
     shell = Shell.new({"title":"02 · DOS MINUTOS DE SILENCIO","faction":7,"board":board,"native":board.native_board,
         "side":sidebar,"briefing":sidebar_scroll,"legacy":margin,"back":return_button,
-        "archive":[restart_button],"resync":_refresh,"status":_shell_status,"begin":_begin,"resolved":func() -> bool: return mission.get("status") == "completed","lost":func() -> bool: return mission.get("status") == "failed",
+        "archive":[restart_button],"resync":_refresh,"status":_shell_status,"mission":func() -> Dictionary: return mission,"again":_new_mission,
+        "saved":func() -> bool: return mission.is_empty() and not report.get("state",{}).is_empty(),"begin":_begin,"resolved":func() -> bool: return mission.get("status") == "completed","lost":func() -> bool: return mission.get("status") == "failed",
         "radio":func() -> String: return dialogue_label.text,
         "waiting":func() -> bool: return not _active()})
     add_child(shell)
@@ -237,7 +241,7 @@ func _new_mission(replace_unreadable: bool = false) -> void:
         if checkpoint_path == completion_path or not Access.remember_c02(mission,completion_path):
             notice_label.text = "No se pudo preservar la misión completada. No se reinició."
             return
-    var fresh: Dictionary = Mission.start()
+    var fresh: Dictionary = Level.open(Mission.start(),Level.Difficulty.preferred(),Mission.CHAPTER)
     if fresh.is_empty() or not Store.save(fresh,checkpoint_path):
         notice_label.text = "No se pudo guardar el inicio. Vuelve a intentarlo."
         return
@@ -351,12 +355,13 @@ func _back() -> void:
 func _refresh() -> void:
     radio_history.sync_state(mission)
     var started: bool = not mission.is_empty()
-    view = Mission.observed(mission if started else Mission.start())
+    view = Mission.observed(mission if started else Level.open(Mission.start(),Level.Difficulty.preferred(),Mission.CHAPTER))
     if view.is_empty():
         return
     var active: bool = _active()
     reachable = _compute_reachable()
     board.set_snapshot(view,selected,pending,reachable,active)
+    terms_label.text = Level.say(TERMS,Level.of(mission) if started else Level.Difficulty.preferred(),Mission.CHAPTER)
     progress_label.text = "Turno %d/%d · Repetidores %d/2" % [view["turn"],view["limit"],view["confirmed"].size()]
     if started and mission["status"] == "completed":
         progress_label.text = "MISIÓN COMPLETADA · Rastreador"

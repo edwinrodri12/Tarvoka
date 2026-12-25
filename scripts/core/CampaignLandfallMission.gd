@@ -11,6 +11,7 @@ const Transport = preload("res://scripts/core/CampaignTransport.gd")
 const Checkpoint = preload("res://scripts/core/CampaignReplayCheckpoint.gd")
 
 const CHAPTER := "C15"
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 const LIMIT := 10
 const SHIP := "D"
 const PORT := Vector2i(8,4)
@@ -99,11 +100,11 @@ static func _end(state: Dictionary) -> void:
     var ship: Dictionary = Field.unit(field,SHIP)
     var passage: Vector2i = Maps.at(state,Vector2i(5,2 if ship["pos"].y < Maps.at(state,PORT).y else 5))
     Field.approach(field,"C",1,passage)
-    for target in [SHIP]+PATROLS:
+    for target in Field.targets(field,"C",[SHIP]+PATROLS):
         if Field.fire(field,"C",target,1):
             break
     Field.approach(field,"N",1,Maps.at(state,PORT))
-    for target in SQUADS:
+    for target in Field.targets(field,"N",SQUADS):
         if Field.fire(field,"N",target,1):
             break
     Field.occupy(field,state["ownership"],1)
@@ -124,7 +125,7 @@ static func _resolve(state: Dictionary, ended: bool) -> void:
     elif ended and state["landed"].size() == 2 and state["ownership"][Maps.at(state,PORT)] == 0:
         state["status"] = "won"
         state["events_seen"].append("win")
-    elif ended and state["turn"] == LIMIT:
+    elif ended and state["turn"] == Level.limit(state,LIMIT,CHAPTER):
         state["status"] = "lost"
         state["failure"] = "deadline"
     elif ended:
@@ -162,7 +163,7 @@ static func act(state: Dictionary, order: String) -> Dictionary:
 
 static func progress_text(state: Dictionary) -> String:
     return "Ronda %d/%d · A bordo %d/2 · Desembarcadas %d/2" % [
-        state["turn"],LIMIT,state["cargo"].size(),state["landed"].size()]
+        state["turn"],Level.limit(state,LIMIT,CHAPTER),state["cargo"].size(),state["landed"].size()]
 
 static func completed(state: Dictionary) -> bool:
     return state.get("status") == "won" and not encode(state).is_empty()

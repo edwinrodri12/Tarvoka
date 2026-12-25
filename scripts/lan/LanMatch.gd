@@ -56,8 +56,9 @@ var _link: RefCounted # Guest: the way to the phone that keeps the battle.
 var _phones: Array = []
 var phone := ""
 var command := -1 # Seat of this phone in a match of several commands.
-# Who plays each command: {"side","nation","who"}, with "who" one of "host",
-# "phone", "away" and "ai". Empty in a duel.
+# Who plays each command: {"side","nation","who","level"}, with "who" one of
+# "host", "phone", "away" and "ai", and "level" how well the computer plays the
+# seats that nobody takes. Empty in a duel.
 var seats: Array = []
 var _was_missed := ""
 var _computer_left := 0 # Orders the computer may still give in this turn.
@@ -91,6 +92,11 @@ func _init() -> void:
 
 static func _phone_name(value: Variant) -> bool:
 	return value is String and value.length() == 16 and value.is_valid_hex_number()
+
+# Whoever has nobody plays at the level of the room, on both sides.
+func _computer_options() -> Dictionary:
+	_ai_options["ai_level"] = str(_state.get("ai_level",""))
+	return _ai_options
 
 # --- opening and closing -------------------------------------------------
 
@@ -250,7 +256,7 @@ func _seats_changed() -> void:
 		for i in range(data["sides"].size()):
 			var entry := _phone_of(i)
 			var who := "host" if i == 0 else ("ai" if entry.is_empty() else ("away" if entry["link"] == null else "phone"))
-			seats.append({"side":Commands.edges(board["economy"])[i],"nation":data[Commands.NATIONS][i],"who":who,"free":data.has(Commands.FREE),"covered":arrived and not Commands.human(_state["economy"],i),"out":not Commands.fighting(_state["units"],i)})
+			seats.append({"side":Commands.edges(board["economy"])[i],"nation":data[Commands.NATIONS][i],"who":who,"level":str(_state.get("ai_level","")),"free":data.has(Commands.FREE),"covered":arrived and not Commands.human(_state["economy"],i),"out":not Commands.fighting(_state["units"],i)})
 		for entry in _phones:
 			if entry["link"] != null:
 				entry["link"].send({"t":"seats","command":entry["command"],"seats":seats})
@@ -385,7 +391,7 @@ func _computer_ready() -> bool:
 	if _thinking == null:
 		_thinking = Thread.new()
 		_thought_about = _battle_now()
-		if _thinking.start(AI.step.bind(_state.duplicate(true),_ai_options)) != OK:
+		if _thinking.start(AI.step.bind(_state.duplicate(true),_computer_options())) != OK:
 			_thinking = null
 			return true
 	return not _thinking.is_alive()
@@ -420,7 +426,7 @@ func _computer_step(state: Dictionary) -> Dictionary:
 	if _computer_left < 0:
 		result = {"valid":false}
 	elif result.is_empty():
-		result = AI.step(_state,_ai_options)
+		result = AI.step(_state,_computer_options())
 	if not result.get("valid",false):
 		return {"valid":false,"state":state}
 	var kind: String = result.get("action","")

@@ -9,6 +9,7 @@ const Turns = preload("res://scripts/core/Turns.gd")
 const Checkpoint = preload("res://scripts/core/CampaignReplayCheckpoint.gd")
 
 const CHAPTER := "C28"
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 const LIMIT := 9
 const GRID := Vector2i(2,2)
 const RELAY := Vector2i(7,5)
@@ -113,7 +114,7 @@ static func _round(state: Dictionary) -> void:
     field["units"] = Turns.begin_turn(field["units"],1)
     if state["decision"] == "grid":
         Field.approach(field,"N",1,Maps.at(state,GRID))
-        for id in ["G","R",EW]:
+        for id in Field.targets(field,"N",["G","R",EW]):
             if Field.fire(field,"N",id,1):
                 break
         if state["electronic"] == "shield" and _holds(field,["G","R"],Maps.at(state,GRID)):
@@ -129,7 +130,7 @@ static func _round(state: Dictionary) -> void:
                 return
     elif state["electronic"] != "jam":
         Field.approach(field,"S",1,Maps.at(state,EXIT) if state["recovered"] else Maps.at(state,RELAY))
-        for id in ["R",EW,"G"]:
+        for id in Field.targets(field,"S",["R",EW,"G"]):
             if Field.fire(field,"S",id,1):
                 break
     if state["decision"] == "relay" and Field.unit(field,"R")["hp"] <= 0:
@@ -138,7 +139,7 @@ static func _round(state: Dictionary) -> void:
         return
     state["electronic"] = ""
     field["units"] = Turns.begin_turn(field["units"],0)
-    if state["turn"] == LIMIT:
+    if state["turn"] == Level.limit(state,LIMIT,CHAPTER):
         state["status"] = "lost"
         state["failure"] = "deadline"
     else:
@@ -184,7 +185,7 @@ static func progress_text(state: Dictionary) -> String:
         mission = "Estabilidad %d/3 · Integridad %d/3" % [state["stable"],state["integrity"]]
     elif state["decision"] == "relay":
         mission = "Registro recuperado" if state["recovered"] else "Registro por recuperar"
-    return "Ronda %d/%d · Interferencia: %d cargas\n%s" % [state["turn"],LIMIT,state["charge"],mission]
+    return "Ronda %d/%d · Interferencia: %d cargas\n%s" % [state["turn"],Level.limit(state,LIMIT,CHAPTER),state["charge"],mission]
 
 static func completed(state: Dictionary) -> bool:
     return state.get("status") == "won" and not encode(state).is_empty()

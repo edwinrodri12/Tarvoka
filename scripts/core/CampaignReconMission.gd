@@ -15,6 +15,7 @@ const Codec = preload("res://scripts/core/SaveCodec.gd")
 
 const VERSION := 1
 const CHAPTER := "C02"
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 const TURN_LIMIT := 10
 const EXTRACTION := Vector2i(1,4)
 const REPEATERS := {"R1":Vector2i(5,1),"R2":Vector2i(7,5)}
@@ -115,7 +116,7 @@ static func end_turn(state: Dictionary) -> Dictionary:
     if _scout_count(next["field"]) == 0:
         next["status"] = "failed"
         next["failure"] = "lost_scouts"
-    elif int(next["turn"]) == TURN_LIMIT:
+    elif int(next["turn"]) == Level.limit(state,TURN_LIMIT,CHAPTER):
         next["status"] = "failed"
         next["failure"] = "timeout"
     else:
@@ -151,7 +152,7 @@ static func observed(state: Dictionary) -> Dictionary:
     return {"field":Visibility.observed_state(field,0),"visible":sight.keys(),
         "explored":explored.keys(),"neutral":contacts,"repeaters":Maps.at(state,REPEATERS).duplicate(),
         "extraction":Maps.at(state,EXTRACTION),"confirmed":state["confirmed"].duplicate(),
-        "turn":state["turn"],"limit":TURN_LIMIT,"status":state["status"],
+        "turn":state["turn"],"limit":Level.limit(state,TURN_LIMIT,CHAPTER),"status":state["status"],
         "failure":state["failure"],"events_seen":state["events_seen"].duplicate(),
         "can_extract":state["status"] == "active" and state["confirmed"].size() == REPEATERS.size() and _scout_at(field,Maps.at(state,EXTRACTION),0)}
 
@@ -177,9 +178,9 @@ static func valid(state: Dictionary) -> bool:
     return _valid(state,false)
 
 static func _valid(state: Dictionary, allow_unresolved_loss: bool) -> bool:
-    if state.size() != 9 or state.get("id") != CHAPTER or not state.get("version") is int or state["version"] != VERSION:
+    if not Level.fits(state,9) or state.get("id") != CHAPTER or not state.get("version") is int or state["version"] != VERSION:
         return false
-    if not state.get("turn") is int or int(state["turn"]) < 1 or int(state["turn"]) > TURN_LIMIT:
+    if not state.get("turn") is int or int(state["turn"]) < 1 or int(state["turn"]) > Level.limit(state,TURN_LIMIT,CHAPTER):
         return false
     if state.get("status") not in ["active","completed","failed"] or not state.get("failure") is String:
         return false
@@ -240,7 +241,7 @@ static func _valid(state: Dictionary, allow_unresolved_loss: bool) -> bool:
         "completed":
             return state["failure"].is_empty() and state["confirmed"].size() == REPEATERS.size() and _scout_at(field,Maps.at(state,EXTRACTION),0)
         "failed":
-            return (state["failure"] == "lost_scouts" and living == 0) or (state["failure"] == "timeout" and state["turn"] == TURN_LIMIT and living > 0)
+            return (state["failure"] == "lost_scouts" and living == 0) or (state["failure"] == "timeout" and state["turn"] == Level.limit(state,TURN_LIMIT,CHAPTER) and living > 0)
     return false
 
 static func encode(state: Dictionary) -> String:

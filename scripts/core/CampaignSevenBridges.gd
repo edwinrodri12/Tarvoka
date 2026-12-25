@@ -6,7 +6,7 @@ static func definition() -> Dictionary:
         "briefing":"Ónix tiene que conectar seis ramales y sincronizarlos en el séptimo puente antes de abrir la conferencia.",
         "objective":"Con I repara los tres puentes del norte. Con E enlaza los tres del sur. Reúnelos en el puente central y confirma con I.",
         "optional":"Usa APOYO en cada nodo. Protege ambos equipos con G. La sincronización exige a E junto al centro y a I sobre él.",
-        "closing":"Se oyen las ocho delegaciones. Por primera vez desde el apagón, las intervenciones llegan con una misma hora.",
+        "closing":"Se oyen las ocho delegaciones. Por primera vez desde el apagón, las intervenciones llegan con una misma hora. Ónix anota la octava señal como un eco.",
         "limit":10,"map":["fff..^..ff","==========","..==..===.","~~~~==~~~~","==========","..==..===.","==========","ff..^....f"],
         "units":{"I":["engineer",1,1],
             "E":["ew",1,6],
@@ -32,7 +32,7 @@ static func definition() -> Dictionary:
             "s1":"Se escucha al primer puerto.",
             "s2":"Las estaciones del sur comparten una frecuencia.",
             "s3":"Las tres estaciones confirman el enlace.",
-            "link":"Los siete puentes comparten reloj."
+            "link":"Los siete puentes comparten reloj. Una octava señal contesta y se corta."
         }
     }
 

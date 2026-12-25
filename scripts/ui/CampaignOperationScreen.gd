@@ -6,11 +6,15 @@ const Access = preload("res://scripts/core/CampaignAccess.gd")
 const Outcome = preload("res://scripts/core/CampaignMeridianOutcome.gd")
 const Ledger = preload("res://scripts/core/CampaignNarrativeLedger.gd")
 
+const LAST_LOOK := 2.2
+
 @export var chapter: int
 
 # Decisions in earlier chapters are immutable during this screen's lifetime.
 var history: Dictionary = {}
 var next_chapter: Button
+var finale_button: Button # After the last mission, the end of the story.
+var _last_look: Timer
 var outcome_summary: Label
 var _archived := false
 var _departing := false
@@ -52,6 +56,16 @@ func _ready() -> void:
     next_chapter.custom_minimum_size.y = 48
     Chrome.emphasize(next_chapter,"primary")
     panel.move_child(next_chapter,begin.get_index())
+    finale_button = _button(panel,"VER EL FINAL",_play_ending)
+    finale_button.name = "VerElFinal"
+    finale_button.custom_minimum_size.y = 48
+    Chrome.emphasize(finale_button,"primary")
+    panel.move_child(finale_button,begin.get_index())
+    _last_look = Timer.new()
+    _last_look.one_shot = true
+    _last_look.wait_time = LAST_LOOK
+    _last_look.timeout.connect(_play_ending)
+    add_child(_last_look)
     restart_dialog.dialog_text = "Se reemplazará el progreso de esta misión. Conservarás los logros archivados."
     restart_dialog.ok_button_text = "Reiniciar"
     restart_dialog.cancel_button_text = "Cancelar"
@@ -78,10 +92,11 @@ func _refresh_outcome() -> void:
     var finished: bool = won or mission.get("status") == "lost"
     outcome_summary.visible = finished
     if finished:
-        outcome_summary.text = "Ronda %d de %d  ·  %s" % [mission["turn"],mission_rules.spec["limit"],
+        outcome_summary.text = "Ronda %d de %d  ·  %s" % [mission["turn"],Level.limit(mission,mission_rules.spec["limit"],mission_rules.CHAPTER),
             "Victoria archivada" if won and _archived else ("Archivo pendiente" if won else "Misión fallida")]
     next_chapter.visible = won and (not _archived or chapter < Catalog.LAST_CHAPTER)
     next_chapter.disabled = not next_chapter.visible or _departing
+    finale_button.visible = won and _archived and chapter == Catalog.LAST_CHAPTER
     if next_chapter.visible:
         next_chapter.text = "CONTINUAR  ·  CAPÍTULO %02d" % (chapter+1) if _archived else "REINTENTAR ARCHIVO"
 
@@ -106,6 +121,18 @@ func _continue_chapter() -> void:
 
 func _offers_next() -> bool:
     return false
+
+func _play_ending() -> void:
+    _last_look.stop()
+    if mission.get("status") == "won" and is_visible_in_tree() and not _departing and not restart_dialog.visible:
+        shell.play_finale(mission)
+
+# The end begins by itself once the last order has been seen on the map.
+func _apply(order: String) -> void:
+    var playing: bool = mission.get("status") == "active"
+    super._apply(order)
+    if chapter == Catalog.LAST_CHAPTER and playing and mission.get("status") == "won":
+        _last_look.start()
 
 func _open_next() -> void:
     if not is_visible_in_tree() or get_tree().current_scene != self or restart_dialog.visible or mission.get("status") != "won":
@@ -156,6 +183,7 @@ func audio_rounds_remaining() -> int:
         return -1
     var turn: Variant=mission.get("turn")
     var limit: Variant=mission_rules.spec.get("limit")
-    if not turn is int or not limit is int or turn<1 or limit<turn:
+    if not turn is int or not limit is int:
         return -1
-    return int(limit)-int(turn)+1
+    limit=Level.limit(mission,limit,mission_rules.CHAPTER)
+    return limit-turn+1 if turn>=1 and limit>=turn else -1

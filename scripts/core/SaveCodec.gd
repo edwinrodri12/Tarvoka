@@ -20,6 +20,7 @@ const Weather = preload("res://scripts/core/Weather.gd")
 const Winter = preload("res://scripts/ui/WinterBattleBiome.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 const Camps = preload("res://scripts/core/CampTactics.gd")
+const Difficulty = preload("res://scripts/core/Difficulty.gd")
 const MAX_UNITS := Roster.MAX_UNITS
 const MAX_STAT := Roster.MAX_STAT
 
@@ -364,7 +365,7 @@ static func _valid_state(state: Dictionary) -> bool:
     if state.has("enemy_intel") and state["enemy_intel"] != "basic":
         return false
     # How well the computer plays; the usual level is never stored.
-    if state.has("ai_level") and state["ai_level"] not in ["recluta","veterano"]:
+    if state.has("ai_level") and not Difficulty.stored(state["ai_level"]):
         return false
     if not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]):
         return false

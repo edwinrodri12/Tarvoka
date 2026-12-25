@@ -14,7 +14,11 @@ const Settings = preload("res://scripts/ui/SettingsHomeScreen.gd")
 const Director = preload("res://scripts/audio/AudioDirector.gd")
 const SafeRect = preload("res://scripts/ui/MobileSafeRect.gd")
 const Interlude = preload("res://scripts/ui/CampaignInterlude.gd")
+const Finale = preload("res://scripts/ui/CampaignFinale.gd")
 const Help = preload("res://scripts/core/CampaignHelp.gd")
+const Level = preload("res://scripts/core/CampaignLevel.gd")
+const Picker = preload("res://scripts/ui/DifficultyPicker.gd")
+const SafeDialogs = preload("res://scripts/ui/EmbeddedDialogSafeLayout.gd")
 const ENTRANCE := &"tarvoka_story_entrance"
 const EDGE := 9.0
 const RADIO_SECONDS := 9.0
@@ -40,7 +44,14 @@ var radio_text: Label
 var interlude: Control
 var next_button: Button # After a victory, straight to the next chapter.
 var chapter := 0
+var level_box: VBoxContainer # The level of the mission, in the briefing.
+var level_picker: Picker
+var level_dialog: ConfirmationDialog
 
+var _wanted := "" # Asked for in the middle of a mission, still to be confirmed.
+var _mission: Callable
+var _saved: Callable
+var _again: Callable
 var _begin: Callable
 var _resolved: Callable
 var _lost: Callable
@@ -64,7 +75,8 @@ var _poll := 0.0
 # frame the chapter was built in), back, archive
 # (controls that belong with the briefing, like restarting), and the callables
 # status() and radio() -> String, waiting() -> bool (the briefing must be read
-# or answered before playing) and resync().
+# or answered before playing), resync(), mission() -> the mission in play,
+# saved() -> bool (there is one to be resumed) and again() (starts it anew).
 func _init(spec: Dictionary) -> void:
 	name = "PantallaDeMision"
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -86,6 +98,10 @@ func _init(spec: Dictionary) -> void:
 	_build_radio()
 	side = spec["side"]
 	briefing = spec["briefing"]
+	_mission = spec["mission"]
+	_saved = spec["saved"]
+	_again = spec["again"]
+	_build_level()
 	_adopt(side,self)
 	side.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	for control in spec.get("archive",[]):
@@ -143,6 +159,14 @@ func _enter(story: bool) -> void:
 			_begin.call())
 	# Over everything the chapter has built, dialogs apart.
 	get_parent().add_child.call_deferred(interlude)
+
+# The end of the campaign, over everything as well.
+func play_finale(state: Dictionary) -> void:
+	if is_instance_valid(interlude):
+		return
+	interlude = Finale.new(state)
+	interlude.finished.connect(func(): interlude = null)
+	get_parent().add_child(interlude)
 
 func _go_on() -> void:
 	next_button.disabled = true
@@ -220,6 +244,57 @@ func _build_radio() -> void:
 	radio_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	radio_card.hide()
 
+# Always in sight with the orders. The mission keeps the level it started with.
+func _build_level() -> void:
+	level_box = VBoxContainer.new()
+	level_box.name = "NivelDeMision"
+	level_box.add_theme_constant_override("separation",3)
+	var column: Node = briefing.get_parent()
+	column.add_child(level_box)
+	column.move_child(level_box,briefing.get_index()+1)
+	_line(level_box,13,Chrome.GOLD).text = "DIFICULTAD"
+	level_picker = Picker.new()
+	level_picker.explain(func(level: String) -> String: return Level.about(level,"C%02d" % chapter))
+	level_picker.item_selected.connect(_choose_level)
+	level_box.add_child(level_picker)
+	level_dialog = ConfirmationDialog.new()
+	level_dialog.title = "Cambiar la dificultad"
+	Chrome.style_confirmation(level_dialog,"Empezar de nuevo","Seguir jugando","danger")
+	level_dialog.confirmed.connect(_change_level)
+	level_dialog.visibility_changed.connect(func():
+		if not level_dialog.visible:
+			SafeDialogs.clear(level_dialog)
+			_sync_level())
+	add_child(level_dialog)
+
+func _underway() -> bool:
+	return _mission.call().get("status") in ["active","holding"]
+
+func _sync_level() -> void:
+	# A saved mission has its own; it is shown as soon as it is resumed.
+	level_box.visible = _open and not _saved.call()
+	level_picker.choose(Level.of(_mission.call()) if _underway() else Level.Difficulty.preferred())
+
+func _choose_level(_index: int) -> void:
+	var level: String = level_picker.level()
+	if not _underway():
+		Level.Difficulty.prefer(level)
+		_resync.call()
+	elif level != Level.of(_mission.call()):
+		_wanted = level
+		if Level.untouched(_mission.call()):
+			_change_level()
+			return
+		level_dialog.dialog_text = "La misión empezará de nuevo en %s. Se pierde el avance de esta partida." % Level.Difficulty.title(level)
+		level_dialog.popup_centered()
+		level_dialog.get_cancel_button().grab_focus()
+		if _safe.has_area():
+			SafeDialogs.apply(level_dialog,_safe)
+
+func _change_level() -> void:
+	Level.Difficulty.prefer(_wanted)
+	_again.call()
+
 func toggle_view() -> void:
 	ViewMode.set_story_full_screen(not ViewMode.story_full_screen())
 	native.set_full_board(ViewMode.story_full_screen())
@@ -237,6 +312,7 @@ func toggle_briefing() -> void:
 
 func _apply_open() -> void:
 	briefing.visible = _open
+	_sync_level()
 	side.add_theme_stylebox_override("panel",_open_style if _open else Chrome.box_style(Color("#091C2DB8"),Color("#091C2D00"),9,7))
 	side.mouse_filter = Control.MOUSE_FILTER_STOP if _open else Control.MOUSE_FILTER_IGNORE
 	mission_button.text = "CERRAR" if _open else "MISIÓN"
@@ -264,6 +340,8 @@ func sync() -> void:
 		_was_waiting = waiting
 		_open = waiting
 		_apply_open()
+	else:
+		_sync_level()
 	var message: String = _radio.call()
 	if message != _radio_seen:
 		_radio_seen = message
@@ -361,6 +439,9 @@ func _apply_setting(key: String) -> void:
 func go_back() -> bool:
 	if is_instance_valid(interlude):
 		interlude.close()
+		return true
+	if level_dialog.visible:
+		level_dialog.hide()
 		return true
 	if settings != null and settings.visible:
 		close_settings()

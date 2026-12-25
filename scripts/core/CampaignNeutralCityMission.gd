@@ -10,6 +10,7 @@ const Logistics = preload("res://scripts/core/Logistics.gd")
 const Checkpoint = preload("res://scripts/core/CampaignReplayCheckpoint.gd")
 
 const CHAPTER := "C18"
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 const LIMIT := 8
 const NORTH := Vector2i(5,1)
 const SOUTH := Vector2i(5,6)
@@ -119,7 +120,7 @@ static func _round(state: Dictionary) -> void:
     for enemy in ["N","S","P"]:
         var goal: Vector2i = Maps.at(state,NORTH) if enemy == "N" else Maps.at(state,SOUTH)
         Field.approach(field,enemy,1,goal)
-        for target in ALLIES:
+        for target in Field.targets(field,enemy,ALLIES):
             if _fire(state,enemy,target,1):
                 break
     Field.occupy(field,state["ownership"],1)
@@ -127,7 +128,7 @@ static func _round(state: Dictionary) -> void:
     if state["ownership"].values().count(0) == 2 and Field.unit(field,DRONE)["hp"] == 0:
         state["status"] = "won"
         state["events_seen"].append("win")
-    elif state["turn"] == LIMIT:
+    elif state["turn"] == Level.limit(state,LIMIT,CHAPTER):
         state["status"] = "lost"
         state["failure"] = "deadline"
     else:
@@ -173,7 +174,7 @@ static func coverage(state: Dictionary, id: String, pending: Vector2i) -> Dictio
     return result
 
 static func progress_text(state: Dictionary) -> String:
-    return "Ronda %d/%d · Puestos %d/2" % [state["turn"],LIMIT,state["ownership"].values().count(0)]
+    return "Ronda %d/%d · Puestos %d/2" % [state["turn"],Level.limit(state,LIMIT,CHAPTER),state["ownership"].values().count(0)]
 
 static func completed(state: Dictionary) -> bool:
     return state.get("status") == "won" and not encode(state).is_empty()

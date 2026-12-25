@@ -59,7 +59,7 @@ var symmetric_setup := false
 var specialized_roster := false
 var modern_roster := false
 var round_limit := 0 # Rounds of the next match; 0 is no limit.
-var computer_level := "" # Of the next match: "recluta", "veterano" or the usual one.
+var computer_level := "" # Of the next match, as Difficulty stores it.
 var ai_enabled := true # Faction 1 is computer-controlled; disable for local two-player tests.
 # Presentation only. Initial/load recovery stays synchronous for compatibility.
 var ai_detailed := false

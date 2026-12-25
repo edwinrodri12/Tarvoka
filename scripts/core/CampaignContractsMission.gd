@@ -10,6 +10,7 @@ const Escort = preload("res://scripts/core/CampaignEscort.gd")
 const Checkpoint = preload("res://scripts/core/CampaignReplayCheckpoint.gd")
 
 const CHAPTER := "C21"
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 const LIMIT := 10
 const EXIT := Vector2i(1,4)
 const CARGO := Vector2i(8,4)
@@ -140,13 +141,13 @@ static func _end(state: Dictionary) -> void:
             field["terrain"] = route_map
             Field.approach(field,rival,1,state["crew"]["pos"])
             field["terrain"] = original_map
-        for target in ALLIES:
+        for target in Field.targets(field,rival,ALLIES):
             if Field.fire(field,rival,target,1):
                 break
     field["units"] = Turns.begin_turn(field["units"],0)
     state["crew"] = Escort.begin_turn(state["crew"])
     state["jam"] = ""
-    if state["turn"] == LIMIT:
+    if state["turn"] == Level.limit(state,LIMIT,CHAPTER):
         state["status"] = "lost"
         state["failure"] = "deadline"
     else:
@@ -193,7 +194,7 @@ static func act(state: Dictionary, command: String) -> Dictionary:
 
 static func progress_text(state: Dictionary) -> String:
     var text: String = "Ronda %d/%d · Interferencia: %d cargas · Expedientes %d/2" % [
-        state["turn"],LIMIT,state["charge"],state["records"].size()]
+        state["turn"],Level.limit(state,LIMIT,CHAPTER),state["charge"],state["records"].size()]
     if not state["jam"].is_empty():
         text += "\nInterferencia activa para la próxima respuesta."
     elif not state["alarm"].is_empty():

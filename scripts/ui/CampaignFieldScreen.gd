@@ -15,6 +15,7 @@ const Cards = preload("res://scripts/core/CampaignCards.gd")
 const Power = preload("res://scripts/core/CampaignPower.gd")
 const Flash = preload("res://scripts/ui/CommanderFlash.gd")
 const Prefs = preload("res://scripts/ui/DisplayPreferences.gd")
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 
 var mission_rules: Object
 var store: Object
@@ -31,6 +32,8 @@ var zoom_button: Button
 var side: PanelContainer
 var briefing_scroll: ScrollContainer
 var instructions: VBoxContainer
+var objective_label: Label
+var optional_label: Label
 var return_button: Button
 var status_label: Label
 var radio: Label
@@ -109,8 +112,8 @@ func _ready() -> void:
     radio = _label(detail,briefing["opening"],15)
     instructions = VBoxContainer.new()
     detail.add_child(instructions)
-    _label(instructions,briefing["objective"],16)
-    _label(instructions,briefing["optional"],14)
+    objective_label = _label(instructions,"",16)
+    optional_label = _label(instructions,"",14)
     var letters := Cards.key("%s %s" % [briefing["objective"],briefing["optional"]],mission_rules.start())
     if not letters.is_empty():
         _label(instructions,letters,14).add_theme_color_override("font_color",Chrome.GOLD)
@@ -155,7 +158,9 @@ func _ready() -> void:
     add_child(Navigation.new(_back, _cancel_for_system_back, [recovery_dialog, restart_dialog]))
     shell = Shell.new({"title":briefing["title"],"faction":briefing["faction"],"board":board,"native":board.native_board,
         "side":side,"briefing":briefing_scroll,"legacy":margin,"back":return_button,
-        "archive":[restart],"resync":_refresh,"begin":_begin,"resolved":_offers_next,"lost":func() -> bool: return mission.get("status") == "lost" and not _campaign_resolved(),
+        "archive":[restart],"resync":_refresh,"begin":_begin,"resolved":_offers_next,
+        "mission":func() -> Dictionary: return mission,"again":_restart,
+        "saved":func() -> bool: return mission.is_empty() and not report.get("state",{}).is_empty(),"lost":func() -> bool: return mission.get("status") == "lost" and not _campaign_resolved(),
         "status":func() -> String: return status_label.text,
         "radio":func() -> String: return radio.text,
         "waiting":func() -> bool: return mission.get("status") != "active" or mission_rules.choice_pending(mission)})
@@ -242,7 +247,7 @@ func _restart(replace_unreadable: bool = false) -> void:
             return
     if not _preserve_award():
         return
-    var fresh: Dictionary = briefing["setup"].call() if briefing.has("setup") else mission_rules.start()
+    var fresh: Dictionary = Level.open(briefing["setup"].call() if briefing.has("setup") else mission_rules.start(),Level.Difficulty.preferred(),mission_rules.CHAPTER)
     if not store.save(fresh,checkpoint_path):
         _set_notice("No se pudo guardar el inicio. Inténtalo de nuevo.")
         return
@@ -331,8 +336,14 @@ func _refresh() -> void:
     _refresh_mission()
     shell.sync()
 
+# The rounds that the words mention are those of the level in play.
+func _at_level(words: String) -> String:
+    return Level.say(words,Level.Difficulty.preferred() if mission.is_empty() else Level.of(mission),mission_rules.CHAPTER)
+
 func _refresh_mission() -> void:
     _fit_debrief()
+    objective_label.text = _at_level(briefing["objective"])
+    optional_label.text = _at_level(briefing["optional"])
     var active: bool = mission.get("status") == "active"
     var choosing: bool = active and mission_rules.choice_pending(mission)
     var finished := not active and not mission.is_empty()
@@ -376,7 +387,7 @@ func _refresh_mission() -> void:
         "won":
             status_label.text = briefing["victory"]
         "lost":
-            status_label.text = "DERROTA · "+briefing["failures"][mission["failure"]]
+            status_label.text = "DERROTA · "+_at_level(briefing["failures"][mission["failure"]])
         "active":
             status_label.text = mission_rules.progress_text(mission)
             for unit in mission["field"]["units"]:

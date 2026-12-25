@@ -10,6 +10,8 @@ const Commands = preload("res://scripts/core/MatchCommands.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
 const Driver = preload("res://tests/support/LanDriver.gd")
 const Codec = preload("res://scripts/core/SaveCodec.gd")
+# How well the computer plays in each room; the usual level is not written.
+const LEVELS := {"2v2":"estratega","1v2":"recluta"}
 var checks := 0
 var failures := 0
 var host: Node
@@ -53,6 +55,7 @@ func _open(format: String, fog: bool) -> void:
 	first = _board()
 	first.autosave_enabled = false
 	first.ai_enabled = false
+	first.computer_level = LEVELS.get(format,"")
 	first.new_game(0,true,fog,false,true,true,true,0,0,Vector2i(24,18),{"0":"alianza_norte","1":"pacto_escarlata"},"clear",true,"temperate",true,true,false,10,format)
 	_check(Commands.present(first.state["economy"]),"the battle has several commands")
 	host = Match.new()
@@ -135,6 +138,8 @@ func _whole(format: String, fog: bool, places: Array) -> void:
 		_check(await _until(func(): return pair[0].arrived),"the battle reaches everybody")
 		pair[1].play_remote(pair[0],pair[0].view)
 	_check(await _until(_agree),"all start equal")
+	for pair in guests:
+		_check(pair[0].seats.all(func(seat): return seat["level"] == LEVELS.get(format,"")) and str(pair[1].state.get("ai_level","")) == LEVELS.get(format,""),"everybody knows how well the computer plays")
 	var orders := {}
 	var turns := 0
 	while turns < 14 and int(host._state["winner"]) == -1:
@@ -143,6 +148,7 @@ func _whole(format: String, fog: bool, places: Array) -> void:
 		if not boards.has(seat):
 			# The computer of the first phone plays it by itself.
 			_check(await _until(func(): return _owner() != seat or int(host._state["winner"]) != -1),"the computer finishes turn %d" % turns)
+			_check(host._ai_options["ai_level"] == LEVELS.get(format,""),"on either side, at the level of the room")
 		else:
 			var board: Control = boards[seat]
 			if not await _until(func(): return board._may_command() and not board._ai_running):

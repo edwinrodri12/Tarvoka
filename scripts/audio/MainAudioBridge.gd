@@ -61,6 +61,12 @@ func _prologue_open() -> bool:
     var story: Node=host_scene.get("story_chapter_menu") as Node
     return SfxPlayer.tree_accepts_audio(story) and story.has_method("prologue_is_open") and bool(story.call("prologue_is_open"))
 
+func _finale_open() -> bool:
+    if not is_instance_valid(host_scene):
+        return false
+    var story: Node=host_scene.get("story_chapter_menu") as Node
+    return SfxPlayer.tree_accepts_audio(story) and story.has_method("finale_is_open") and bool(story.call("finale_is_open"))
+
 func _on_prologue_visibility() -> void:
     # An open is a new presentation, even if close/open coalesce before
     # the next deferred sync and the previous intro stream is still live.
@@ -114,7 +120,7 @@ func _sync_context() -> void:
         elif _visible("home_credits_menu"):
             id="mas_alla_de_meridian"
         elif _visible("story_chapter_menu"):
-            id="introduccion" if _prologue_open() else "mapas_de_meridian"
+            id="introduccion" if _prologue_open() else ("mas_alla_de_meridian" if _finale_open() else "mapas_de_meridian")
         elif _visible("saved_matches_menu"):
             id="mapas_de_meridian"
         elif _visible("skirmish_setup") or _visible("command_menu"):

@@ -10,6 +10,7 @@ const Logistics = preload("res://scripts/core/Logistics.gd")
 const Checkpoint = preload("res://scripts/core/CampaignReplayCheckpoint.gd")
 
 const CHAPTER := "C22"
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 const LIMIT := 8
 const NORTH := Vector2i(4,2)
 const SOUTH := Vector2i(4,6)
@@ -104,7 +105,7 @@ static func _end(state: Dictionary) -> void:
     field["units"] = Turns.begin_turn(field["units"],1)
     for id in RIVALS:
         Field.approach(field,id,1,Maps.at(state,RIVALS)[id])
-        for target in ALLIES:
+        for target in Field.targets(field,id,ALLIES):
             if _fire(state,id,target,1):
                 break
     Field.occupy(field,state["ownership"],1)
@@ -115,7 +116,7 @@ static func _end(state: Dictionary) -> void:
             state["status"] = "won"
             state["events_seen"].append("win")
             return
-    if state["turn"] == LIMIT:
+    if state["turn"] == Level.limit(state,LIMIT,CHAPTER):
         state["status"] = "lost"
         state["failure"] = "deadline"
     else:
@@ -147,7 +148,7 @@ static func act(state: Dictionary, order: String) -> Dictionary:
     return {"valid":true,"state":next}
 
 static func progress_text(state: Dictionary) -> String:
-    var line: String = "Ronda %d/%d · Puestos %d/2" % [state["turn"],LIMIT,state["ownership"].values().count(0)]
+    var line: String = "Ronda %d/%d · Puestos %d/2" % [state["turn"],Level.limit(state,LIMIT,CHAPTER),state["ownership"].values().count(0)]
     if state["parley"]:
         line += "\nRespuesta en %d rondas seguras." % state["waiting"]
     return line

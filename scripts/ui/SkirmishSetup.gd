@@ -43,9 +43,10 @@ var allies_picker: OptionButton
 var rivals_picker: OptionButton
 var free_picker: OptionButton
 var people_picker: OptionButton
-var level_picker: OptionButton
-# Values of "ai_level"; the usual one is not stored.
-const LEVELS := ["recluta","","veterano"]
+const Levels = preload("res://scripts/core/Difficulty.gd")
+const DifficultyPicker = preload("res://scripts/ui/DifficultyPicker.gd")
+var level_picker: DifficultyPicker
+var level_heading: Label
 var rounds_picker: OptionButton
 const ROUNDS := [0,15,25,40]
 var _format := ""
@@ -296,6 +297,13 @@ func _ready() -> void:
     _build_map_exchange(content)
 
     content = rules_content
+    level_heading = _section(content,"DIFICULTAD DEL RIVAL")
+    level_picker = DifficultyPicker.new()
+    level_picker.tooltip_text = Levels.FAIR
+    level_picker.item_selected.connect(func(_index: int):
+        Levels.prefer(level_picker.level())
+        _changed(true))
+    content.add_child(level_picker)
     _section(content,"02  /  LA BATALLA")
     roster_picker = _picker(content,"Comienzo",[])
     roster_picker.add_item("Con ejército y todas las bases",FULL_ARMY)
@@ -306,10 +314,6 @@ func _ready() -> void:
     rivals_picker = _picker(content,"Rivales",["1 rival","2 rivales","3 rivales","4 rivales"])
     free_picker = _picker(content,"Rivales",["3 rivales, sin alianzas","5 rivales, sin alianzas","7 rivales, sin alianzas"])
     people_picker = _picker(content,"Personas",["Una · los aliados son IA","Dos en este móvil, mismo equipo"])
-    level_picker = _picker(content,"Dificultad",["Recluta · para aprender","Normal","Veterano · exigente"])
-    level_picker.name = "Dificultad"
-    level_picker.tooltip_text = "Cambia cómo juega el rival, nunca sus recursos ni lo que ve."
-    level_picker.select(1)
 
     _section(content,"03  /  FACCIONES Y COMANDANTES")
     var faction_card := PanelContainer.new()
@@ -566,7 +570,7 @@ func apply_defaults() -> void:
         picker.select(0)
     for picker in [fog_picker,weather_cycle_picker,balance_picker]:
         picker.select(1)
-    level_picker.select(1)
+    level_picker.choose(Levels.preferred())
     rounds_picker.select(0)
     scenario_picker.select(Scenarios.WORLD_SCENARIO_ID)
     _select_size(1)
@@ -587,7 +591,7 @@ func load_choices(values: Dictionary) -> void:
     for name in ["scenario","biome","fog","weather","enemy_intel","objective","balance","first"]:
         var picker: OptionButton = get(name + "_picker")
         picker.select(clampi(int(values.get(name,0)),0,picker.item_count-1))
-    level_picker.select(maxi(0,LEVELS.find(str(values.get("level","")))))
+    level_picker.choose(values.get("level",Levels.USUAL))
     rounds_picker.select(maxi(0,ROUNDS.find(int(values.get("rounds",0)))))
     # Old matches with a smaller army come back with the complete one.
     select_army(int(values.get("roster",FULL_ARMY)))
@@ -614,7 +618,6 @@ func set_duel(value: bool) -> void:
     heading.text = "PARTIDA POR WI-FI" if value else "ESCARAMUZA"
     if value:
         people_picker.select(0)
-    level_picker.get_parent().visible = not value
     editor_button.text = "JUGAR EN UN MAPA PROPIO" if value else "CREA TU PROPIO MAPA EN 3D"
     advanced.visible = not value
     start_button.text = "CREAR Y VER EL CÓDIGO" if value else "INICIAR BATALLA"
@@ -703,7 +706,8 @@ func _changed(_manual: bool = false) -> void:
     rival_rank.text = "RIVAL" if _format.is_empty() else "RIVAL 1"
     summary.text = preset_summary + "\n%s vs. %s\nSe solicitará confirmación antes de sustituir la batalla actual." % [blue,red]
     if briefing_line != null:
-        briefing_line.text = "RECONOCIMIENTO ACTIVO   ·   %s  |  %s  |  %s" % [
+        briefing_line.text = "RECONOCIMIENTO ACTIVO   ·   %s%s  |  %s  |  %s" % [
+            "RIVAL "+Levels.title(computer_level()).to_upper()+"  |  " if plays_computer() else "",
             size_picker.get_item_text(size_picker.selected),
             "NIEBLA" if fog_picker.selected == 1 else "VISIÓN ABIERTA",
             "CLIMA VARIABLE" if weather_cycle_picker.selected == 1 else "CLIMA FIJO"]
@@ -755,6 +759,9 @@ func _settle_format() -> void:
     free_picker.get_parent().visible = free
     rounds_picker.get_parent().visible = not free
     people_picker.get_parent().visible = not free and allies_picker.selected > 0 and not _over_wifi
+    # Two people over Wi-Fi: there is no computer to choose a level for.
+    level_picker.visible = plays_computer()
+    level_heading.visible = plays_computer()
     for i in range(size_picker.item_count):
         size_picker.set_item_disabled(i,not _size_fits(chosen,size_picker.get_item_id(i)))
 
@@ -864,9 +871,12 @@ func _select_catalog_map(index: int) -> void:
     _changed(true)
     map_scroll.scroll_vertical = 0
 
-# Over Wi-Fi the computer only fills empty seats, always at the usual level.
+# Over Wi-Fi the computer only plays the seats that nobody takes.
+func plays_computer() -> bool:
+    return not _over_wifi or not _format.is_empty()
+
 func computer_level() -> String:
-    return "" if _over_wifi else LEVELS[level_picker.selected]
+    return level_picker.level() if plays_computer() else Levels.USUAL
 
 # In a free-for-all somebody is always ahead of somebody: no points there.
 func rounds() -> int:

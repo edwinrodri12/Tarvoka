@@ -145,6 +145,27 @@ No se necesita árbol completo de 50 misiones × múltiples rutas. **La campaña
 
 La primera calibración jugable suma resultados en CampaignMeridianOutcome. Para Armisticio, la mesa conjunta exige integridad ≥5, confianza ≥4, transparencia ≥3, coste civil ≤2 y supremacía <4. Para Paz de Hierro, el mando único exige supremacía ≥4. Las demás combinaciones conducen a Ocho Fronteras. Los umbrales se calibran con playtests, **nunca revelar solo al final** una condición oculta sin feedback previo. Rejugar misiones terminadas no debe reescribir accidentalmente el estado principal de campaña: usar checkpoints/selección de ruta.
 
+### 5.1 Después del final: Nudo Ocho (25-dic-2026)
+
+Edwin pidió que el capítulo 50 deje con muchas ganas de la segunda parte. Los tres finales no cambian: la guerra acaba según las decisiones del jugador. Después empieza un epílogo de unos 80 segundos (`CampaignEpilogue.gd` y `CampaignFinale.gd`). Se puede saltar y volver a ver desde el mapa:
+
+1. La red se enciende entera y entrega los mensajes que guardaba desde el apagón.
+2. Nudo Siete pidió ayuda a las 23:42. El expediente dice que nadie contestó.
+3. Sí hubo respuesta, a las 23:45: «Aquí Nudo Ocho. Los recibimos, Nudo Siete. Aguanten. Vamos en camino.»
+4. En los mapas, Meridian tiene siete nudos. En el plano de hace treinta y dos años tiene ocho, con ocho firmas, una por nación.
+5. Un contacto entra por la costa del Dominio Turquesa. Después, doce. Después, el radar deja de contar.
+
+**Sembrado antes:** el paquete fuera de secuencia (C01) y los nueve minutos sin alarma completa (C31) ya existían. Se añadieron la octava señal (C48) y la cola de mensajes (C50).
+
+**Límites que respeta:** Nudo Ocho es una instalación de las ocho naciones, no una novena facción. El apagón sigue siendo un accidente con varios encubrimientos y nadie lo planeó todo.
+
+Quién llega queda abierto. El epílogo sirve para cualquiera de estas propuestas; **elige Edwin** antes de escribir la segunda parte:
+
+| Propuesta | Quién llega | De qué trataría |
+|---|---|---|
+| El relevo | La guarnición mixta que las ocho naciones dejaron allí y después borraron de los mapas. Nunca dejó de cumplir su última orden | Cada nación decide si respeta su propia firma |
+| La reserva | La flota de emergencia que las ocho pagaron en secreto. Sus tripulaciones ya no obedecen a ningún país | Quién manda sobre lo que era de todos |
+| La copia | Barcos sin nadie a bordo que cumplen un plan de rescate escrito hace treinta y dos años, para fronteras que ya no existen | Cómo se detiene una ayuda que nadie dirige |
 ## 6. Narrativa jugable y accesibilidad
 
 Estructura de capítulo: briefing de 20–40 s → tablero y objetivos visibles → 1–3 intervenciones contextuales durante batalla → debrief de 20–45 s → expediente opcional. Las escenas obligatorias son **saltables**, con registro de diálogos y opción de resumen. No bloquear partidas libres por historia. Todas las misiones muestran objetivos de victoria/derrota, refuerzos previsibles y razón estratégica de capturas/destrucciones. Permitir guardar/reanudar misiones largas sin perder ramas narrativas.

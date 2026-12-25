@@ -11,6 +11,8 @@ const Board = preload("res://scripts/ui/CampaignHarborBoard.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Navigation = preload("res://scripts/ui/CampaignNavigation.gd")
 const Shell = preload("res://scripts/ui/CampaignBattleShell.gd")
+const Level = preload("res://scripts/core/CampaignLevel.gd")
+const TERMS := "Defiende PASO durante 12 turnos. Las patrullas tienen combustible y munición limitados."
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 
 const ACTION_LABELS := {
@@ -35,6 +37,7 @@ var pending := Vector2i(-1,-1)
 var orders: Array[String] = []
 var board: Control
 var progress: Label
+var terms_label: Label
 var dialogue: Label
 var radio_history: RadioLog
 var notice: Label
@@ -101,7 +104,7 @@ func _ready() -> void:
     scroll.add_child(intel)
     _label(intel,"DOMINIO TURQUESA",13).add_theme_color_override("font_color",Chrome.GOLD)
     _label(intel,"Identifica ambos contactos, detén la embarcación armada y abre paso a la ayuda. Para interceptar sin abrir fuego, sitúa las dos patrullas junto al contacto confirmado.",16)
-    _label(intel,"Defiende PASO durante 12 turnos. Las patrullas tienen combustible y munición limitados.",14)
+    terms_label = _label(intel,TERMS,14)
     var evidence: Dictionary = Ledger.record_for(6,SupplyStore.load(c06_path),SupplyStore.load(c06_archive))
     if not evidence.is_empty():
         var copied: bool = "c06_documentos_duplicados" in evidence["flags"]
@@ -142,7 +145,9 @@ func _ready() -> void:
     add_child(recovery_dialog)
     shell = Shell.new({"title":title.text,"faction":6,"board":board,"native":board.native_board,
         "side":sidebar,"briefing":scroll,"legacy":margin,"back":return_button,
-        "archive":[reset_button],"resync":_refresh,"begin":_begin,"resolved":func() -> bool: return mission.get("status") == "won","lost":func() -> bool: return mission.get("status") == "lost",
+        "archive":[reset_button],"resync":_refresh,"begin":_begin,"mission":func() -> Dictionary: return mission,"again":_restart,
+        "saved":func() -> bool: return mission.is_empty() and not report.get("state",{}).is_empty(),
+        "resolved":func() -> bool: return mission.get("status") == "won","lost":func() -> bool: return mission.get("status") == "lost",
         "status":func() -> String: return progress.text,
         "radio":func() -> String: return dialogue.text,
         "waiting":func() -> bool: return mission.get("status") != "active" or policy.visible})
@@ -222,7 +227,7 @@ func _restart(replace_unreadable: bool = false) -> void:
     # The replay slot can only be replaced after preserving an earned result.
     if not mission.is_empty() and not _update_archive():
         return
-    var fresh: Dictionary = Mission.start()
+    var fresh: Dictionary = Level.open(Mission.start(),Level.Difficulty.preferred(),Mission.CHAPTER)
     if not Store.save(fresh,checkpoint_path):
         notice.text = "No se pudo guardar el inicio. Inténtalo de nuevo."
         return
@@ -296,6 +301,7 @@ func _refresh() -> void:
 
 func _refresh_mission() -> void:
     radio_history.sync_state(mission)
+    terms_label.text = Level.say(TERMS,Level.Difficulty.preferred() if mission.is_empty() else Level.of(mission),Mission.CHAPTER)
     var active: bool = mission.get("status") == "active"
     begin_button.visible = mission.is_empty()
     begin_button.disabled = not Access.can_start_c07(c06_path,c06_archive,checkpoint_path,completion_path) if mission.is_empty() else true
@@ -319,7 +325,7 @@ func _refresh_mission() -> void:
         "lost":
             progress.text = "DERROTA · "+FAILURES[mission["failure"]]
         "active":
-            progress.text = "Turno %d/%d · Carguero %d/%d" % [mission["turn"],Mission.LIMIT,mission["convoy_step"],Mission.COURSE.size()-1]
+            progress.text = "Turno %d/%d · Carguero %d/%d" % [mission["turn"],Level.limit(mission,Mission.LIMIT,Mission.CHAPTER),mission["convoy_step"],Mission.COURSE.size()-1]
             for unit in mission["field"]["units"]:
                 if unit["id"] == selected:
                     progress.text += "\n%s · %d PV · %d combustible · %d disparos" % [selected,unit["hp"],unit["fuel"],unit["ammo"]]

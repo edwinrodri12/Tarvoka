@@ -9,6 +9,7 @@ const Visibility = preload("res://scripts/core/Visibility.gd")
 const Checkpoint = preload("res://scripts/core/CampaignReplayCheckpoint.gd")
 
 const CHAPTER := "C27"
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 const LIMIT := 13
 const SEARCH := "P"
 const ESCORT := "C"
@@ -142,7 +143,7 @@ static func _round(state: Dictionary) -> void:
     field["units"] = Turns.begin_turn(field["units"],1)
     if state["turn"] >= 5:
         Field.approach(field,RAIDER,1,DISTRESS)
-        for id in [RESCUE,SEARCH,ESCORT]:
+        for id in Field.targets(field,RAIDER,[RESCUE,SEARCH,ESCORT]):
             if Visibility.is_unit_visible(field,1,id) and Field.fire(field,RAIDER,id,1):
                 break
     field["units"] = Turns.begin_turn(field["units"],0)
@@ -153,7 +154,7 @@ static func _round(state: Dictionary) -> void:
     elif not "east" in state["tracks"] and Field.unit(field,SEARCH)["hp"] <= 0:
         state["status"] = "lost"
         state["failure"] = "search"
-    elif state["turn"] == LIMIT:
+    elif state["turn"] == Level.limit(state,LIMIT,CHAPTER):
         state["status"] = "lost"
         state["failure"] = "deadline"
     else:
@@ -198,7 +199,7 @@ static func act(state: Dictionary, order: String) -> Dictionary:
 static func progress_text(state: Dictionary) -> String:
     var field: Dictionary = state["field"]
     return "Ronda %d/%d · Rastros %d/2 · Patrullero %d combustible\nEstación %d créditos · Tripulación %s" % [
-        state["turn"],LIMIT,state["tracks"].size(),Field.unit(field,SEARCH)["fuel"],field["economy"]["credits"][0],
+        state["turn"],Level.limit(state,LIMIT,CHAPTER),state["tracks"].size(),Field.unit(field,SEARCH)["fuel"],field["economy"]["credits"][0],
         "a bordo" if state["survivors"] else "sin recoger"]
 
 static func completed(state: Dictionary) -> bool:

@@ -26,6 +26,7 @@ var effects_started: int=0
 # Retain owned children across legitimate tree re-entry; never duplicate voices.
 var _players_created: bool=false
 var _intro_paused: bool=false
+var _hushed: bool=false
 var active_track: String=""
 var base_track: String=""
 var _base_category: String=""
@@ -149,13 +150,13 @@ func _apply_mix() -> void:
         return
     var live_master: int=0 if _paused else int(_values["master"])
     _gain(BUS_MASTER,live_master)
-    _gain(BUS_MUSIC,0 if _paused or _intro_paused else int(_values["music"]))
+    _gain(BUS_MUSIC,0 if _paused or _intro_paused or _hushed else int(_values["music"]))
     _gain(BUS_EFFECTS,int(_values["effects"]))
     if not Mixer.update_combined_mix(self,int(_values["effects"]),int(_values["ambience"]),live_master==0):
         push_error("Cannot update combined audio session")
     for player in [music,_outgoing]:
         if _owns_live_voice(player):
-            player.stream_paused=_paused or _intro_paused or live_master==0 or _values["music"]==0
+            player.stream_paused=_paused or _intro_paused or _hushed or live_master==0 or _values["music"]==0
     if live_master==0 or _values["effects"]==0:
         _stop_effects()
 
@@ -317,6 +318,14 @@ func set_intro_paused(value: bool) -> void:
     if value and (context!="menu" or base_track!="introduccion"):
         return
     _intro_paused=value
+    _apply_mix()
+
+# A scene asks for silence. The score waits at the same place and the
+# player's volumes stay as they are.
+func set_hushed(value: bool) -> void:
+    if _hushed==value or not _music_ready():
+        return
+    _hushed=value
     _apply_mix()
 
 func replay_intro() -> bool:

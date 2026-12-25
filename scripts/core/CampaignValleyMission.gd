@@ -111,7 +111,7 @@ static func _end(state: Dictionary) -> void:
     field["units"] = Turns.begin_turn(field["units"],1)
     for enemy in RIVALS:
         Field.approach(field,enemy,1,Maps.at(state,RIVALS)[enemy])
-        for target in [IFV]+INFANTRY:
+        for target in Field.targets(field,enemy,[IFV]+INFANTRY):
             if Field.fire(field,enemy,target,1):
                 break
     Field.occupy(field,state["ownership"],1)

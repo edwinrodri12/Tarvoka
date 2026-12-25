@@ -48,6 +48,7 @@ const ObjectivesPanel = preload("res://scripts/ui/ObjectivesRadarPanel.gd")
 const ResultsPanel = preload("res://scripts/ui/ResultsPanel.gd")
 const ResultsData = preload("res://scripts/ui/ResultsData.gd")
 const DisplayPrefs = preload("res://scripts/ui/DisplayPreferences.gd")
+const Difficulty = preload("res://scripts/core/Difficulty.gd")
 const BattleViewMode = preload("res://scripts/ui/BattleViewMode.gd")
 const GameUiTheme = preload("res://scripts/ui/GameUiTheme.gd")
 const TurnReadout = preload("res://scripts/ui/BattleTurnReadout.gd")
@@ -2773,8 +2774,8 @@ func _new_game() -> void:
             Identity.name_for({Identity.STATE_FIELD:match_identity},1)]
         if conquest and Conquest.Commands.FORMATS.has(_pending_format):
             new_game_dialog.dialog_text += "\n"+SkirmishSetup.format_name(_pending_format)
-    if board.computer_level != "":
-        new_game_dialog.dialog_text += "\nDificultad: "+board.computer_level
+    if board.ai_enabled:
+        new_game_dialog.dialog_text += "\nDificultad: "+Difficulty.title(board.computer_level)
     if board.round_limit > 0:
         new_game_dialog.dialog_text += "\nDuración: %d rondas" % board.round_limit
     _warn_about_replacing()
@@ -2805,8 +2806,10 @@ func _request_local_map(state: Dictionary) -> void:
         return
     _pending_local_map = state.duplicate(true)
     _pending_local_map[Identity.STATE_FIELD] = Identity.resolved(skirmish_setup.selected_factions)
-    if skirmish_setup.computer_level() != "":
-        _pending_local_map["ai_level"] = skirmish_setup.computer_level()
+    # In a room only the seats of a map for several can be left to the computer.
+    var rival: String = skirmish_setup.level_picker.level() if not _lan_creating or Identity.Commands.present(_pending_local_map.get("economy")) else Difficulty.USUAL
+    if Difficulty.stored(rival):
+        _pending_local_map["ai_level"] = rival
     if skirmish_setup.rounds() > 0 and _pending_local_map.has("economy") and not Identity.Commands.everyone_alone(_pending_local_map["economy"]):
         _pending_local_map["round_limit"] = skirmish_setup.rounds()
     if _lan_creating:
@@ -2817,6 +2820,8 @@ func _request_local_map(state: Dictionary) -> void:
     var opponent := "contra la IA" if board.ai_enabled else "para dos jugadores"
     var goal: String = editor.play_summary() if editor.has_method("play_summary") else "Objetivo de eliminación."
     new_game_dialog.dialog_text = "¿Iniciar mapa propio %d × %d %s?\n%s" % [dims.x,dims.y,opponent,goal]
+    if board.ai_enabled:
+        new_game_dialog.dialog_text += "\nDificultad: "+Difficulty.title(_pending_local_map.get("ai_level",Difficulty.USUAL))
     _warn_about_replacing()
     if editor.has_method("victory_warning") and not editor.victory_warning().is_empty():
         new_game_dialog.dialog_text += "\n" + editor.victory_warning()
@@ -3369,7 +3374,7 @@ func _prepare_skirmish() -> void:
         return
     skirmish_setup.load_choices({
         "enemy_intel":int(board.state.get("enemy_intel")=="basic"),
-        "level":board.state.get("ai_level",""),
+        "level":Difficulty.preferred(),
         "rounds":board.state.get("round_limit",0),
         "signal_target":board.state.get("control",{}).get("target",SkirmishSetup.Relays.DEFAULT_TARGET),
         "format":Identity.Commands.format_of(board.state.get("economy")),

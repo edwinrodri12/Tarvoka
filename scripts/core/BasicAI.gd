@@ -21,11 +21,13 @@ const Influence = preload("res://scripts/core/AIInfluence.gd")
 const CampPlanner = preload("res://scripts/core/CampPlanner.gd")
 const Roster = preload("res://scripts/core/UnitRosterContract.gd")
 const Strike = preload("res://scripts/core/AIStrike.gd")
+const Strategist = preload("res://scripts/core/AIStrategist.gd")
 # How well the computer plays, never what it is given: the optional field of
 # a match. Without it, the usual one.
 const LEVEL := "ai_level"
 const RECRUIT := "recluta"
 const VETERAN := "veterano"
+const STRATEGIST := "estratega"
 # Kept back for the army before improving anything. With 400 the computer
 # bought workshops instead of soldiers and lost 9 of 12 duels, winning none,
 # to one that waited (24-dic); a recruit still makes that mistake.
@@ -142,6 +144,7 @@ static func _step(state: Dictionary, options: Dictionary) -> Dictionary:
         memory["approach"] = {}
         memory["routes"] = {}
         memory["reach"] = {}
+        memory.erase("pieces")
     knowledge[REACH] = memory["reach"]
     var friends: Array = []
     var living_allies := 0
@@ -178,6 +181,11 @@ static func _step(state: Dictionary, options: Dictionary) -> Dictionary:
     # A recruit spends on workshops too soon, keeps no power ready, does not
     # withdraw its wounded nor look for the finishing blow.
     var recruit: bool = level == RECRUIT
+    var strategist: bool = level == STRATEGIST
+    # The two highest levels follow their own shopping plan.
+    var figures: Dictionary = {}
+    if state.get("economy") is Dictionary and bool(state["economy"].get("modern",false)):
+        figures = options.get("figures",Strategist.STRATEGIST if strategist else (Strategist.VETERAN if level == VETERAN else {}))
     if state.get("economy") is Dictionary and state.economy.get("facility_progression",false) and Session._valid_action_authority(state):
         if not recruit and not options.get("no_power",false) and _power_pays(state,friends,enemies):
             return Session.activate_power(state)
@@ -191,8 +199,12 @@ static func _step(state: Dictionary, options: Dictionary) -> Dictionary:
         var investment:Dictionary = _invest(state,friends,enemies,HASTY_RESERVE if recruit else INVESTMENT_RESERVE)
         if investment.get("valid",false):
             return investment
+    if not figures.is_empty() and (friends.is_empty() or state.has("opening")):
+        var early: Dictionary = Strategist.recruit(state,knowledge,enemies,figures,memory)
+        if early.get("valid",false):
+            return early
     if friends.is_empty():
-        var only_recruits: Dictionary = _produce_reinforcements(state, knowledge, enemies)
+        var only_recruits: Dictionary = _produce_reinforcements(state, knowledge, enemies) if figures.is_empty() else {}
         return only_recruits if only_recruits.get("valid",false) else _idle_snapshot(state)
     # Compare equivalent unit roles and side-normalized positions, not the
     # artificial A..F vs U..Z names assigned to mirrored starting rosters.
@@ -239,11 +251,14 @@ static func _step(state: Dictionary, options: Dictionary) -> Dictionary:
         # to distinguish a final opponent from the only opponent in sight.
         if best_lethal and enemies.size() == 1:
             return _idle_snapshot(state)
-    if level == VETERAN:
+    var tiles := Callable()
+    if level == VETERAN or strategist:
         var strike_sight: Dictionary = _current_cells(state,faction,sight) if Visibility.enabled(state) else {}
-        var strike: Dictionary = Strike.order(state,Strike.plan(knowledge,friends,enemies,func(unit):
+        tiles = func(unit):
             return _reachable_for(knowledge,unit).keys().filter(func(cell):
-                return cell != unit["pos"] and (not Visibility.enabled(state) or strike_sight.has(cell)) and not layers.has(Vector3i(cell.x,cell.y,1 if Domains.layer(unit) == Domains.AIR else 0)))))
+                return cell != unit["pos"] and (not Visibility.enabled(state) or strike_sight.has(cell)) and not layers.has(Vector3i(cell.x,cell.y,1 if Domains.layer(unit) == Domains.AIR else 0)))
+        var chosen: Dictionary = Strategist.plan(knowledge,friends,enemies,tiles) if strategist else Strike.plan(knowledge,friends,enemies,tiles)
+        var strike: Dictionary = Strike.order(state,chosen)
         if strike.get("valid",false):
             return strike
         # Whatever else is in range is not worth the return fire.
@@ -290,7 +305,7 @@ static func _step(state: Dictionary, options: Dictionary) -> Dictionary:
     # Moving no longer spends an attack. Set up a guaranteed elimination
     # *this turn* before wasting that opportunity on a nonlethal hit or relay
     # race. Use only observed enemies and terrain known to this faction.
-    var finish_setup: Dictionary = {} if recruit else _advance_finishing_hit(state, knowledge, friends, enemies, occupied, sight)
+    var finish_setup: Dictionary = {} if recruit or strategist else _advance_finishing_hit(state, knowledge, friends, enemies, occupied, sight)
     if finish_setup.get("valid", false):
         return finish_setup
 
@@ -406,7 +421,7 @@ static func _step(state: Dictionary, options: Dictionary) -> Dictionary:
         if camp_order.get("valid",false):
             return camp_order
         CampPlanner.hold_service_occupants(knowledge,friends,faction)
-    var reinforcement: Dictionary = _produce_reinforcements(state, knowledge, enemies)
+    var reinforcement: Dictionary = _produce_reinforcements(state, knowledge, enemies) if figures.is_empty() else Strategist.recruit(state,knowledge,enemies,figures,memory)
     if reinforcement.get("valid", false):
         return reinforcement
 
@@ -418,6 +433,16 @@ static func _step(state: Dictionary, options: Dictionary) -> Dictionary:
     if enemies.is_empty():
         return _reconnoiter(state, knowledge, friends, occupied, sight) if Visibility.enabled(state) else _idle_snapshot(state)
 
+    var hold: float = figures.get("hold",0.0)
+    # Few buildings left that belong to nobody: from here on the army decides.
+    if hold > 0.0 and knowledge["economy"]["sites"].filter(func(site): return int(site.get("owner",-1)) == -1).size()*4 <= knowledge["economy"]["sites"].size():
+        var careful := func(unit): return not Domains.targets(unit).is_empty() and Strike.value(unit) > float(figures["dear"])
+        var armed: Array = friends.filter(careful)
+        var position: Dictionary = Strategist.settle(state,knowledge,armed,enemies,tiles,func(unit):
+            return _cached_approach_field(memory["approach"],knowledge["terrain"],enemies.filter(func(enemy): return Domains.can_attack(unit,enemy)),_blocked_for(knowledge,unit),unit,Weather.from_state(knowledge)),hold)
+        if position.get("valid",false):
+            return position
+        friends = friends.filter(func(unit): return not careful.call(unit))
     var approach: Dictionary = _tactical_approach(state, knowledge, friends, enemies, sight, memory["approach"])
     return approach if approach.get("valid",false) else _idle_snapshot(state)
 

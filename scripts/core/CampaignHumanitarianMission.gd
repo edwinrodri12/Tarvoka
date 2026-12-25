@@ -10,6 +10,7 @@ const Turns = preload("res://scripts/core/Turns.gd")
 const Checkpoint = preload("res://scripts/core/CampaignReplayCheckpoint.gd")
 
 const CHAPTER := "C26"
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 const LIMIT := 12
 const WEST := Vector2i(3,3)
 const EAST := Vector2i(6,3)
@@ -160,7 +161,7 @@ static func _round(state: Dictionary) -> void:
         state["status"] = "lost"
         state["failure"] = "escorts"
         return
-    if state["turn"] == LIMIT:
+    if state["turn"] == Level.limit(state,LIMIT,CHAPTER):
         state["status"] = "lost"
         state["failure"] = "deadline"
         return
@@ -209,7 +210,7 @@ static func markers(state: Dictionary) -> Dictionary:
 static func progress_text(state: Dictionary) -> String:
     var west := "abierto" if state["west"] else "pendiente"
     var route := "calzada" if state["east_open"] else ("drenaje" if "strike" in state["events_seen"] else "pendiente")
-    return "Ronda %d/%d · Paso oeste %s · Salida %s" % [state["turn"],LIMIT,west,route]
+    return "Ronda %d/%d · Paso oeste %s · Salida %s" % [state["turn"],Level.limit(state,LIMIT,CHAPTER),west,route]
 
 static func completed(state: Dictionary) -> bool:
     return state.get("status") == "won" and not encode(state).is_empty()
