@@ -286,6 +286,8 @@ func _build() -> void:
 
     unit_panel = PanelContainer.new()
     unit_panel.name = "FichaContextualDeUnidad"
+    # It stands on the bottom edge: what does not fit goes up, not out.
+    unit_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
     unit_panel.mouse_filter = Control.MOUSE_FILTER_STOP
     unit_panel.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
     unit_panel.tooltip_text = "Toca para abrir todas las características de esta unidad"
@@ -937,7 +939,8 @@ func reflow_for_size(viewport: Vector2) -> void:
         var radar_bottom: float = clampf(viewport.y - 120.0 - camera_height, 97.0, 145.0)
         _corner(radar_panel,Control.PRESET_TOP_LEFT,9,61,150,radar_bottom)
         _corner(camera_buttons,Control.PRESET_TOP_LEFT,9,radar_bottom+9.0,155,radar_bottom+9.0+camera_height)
-        _corner(unit_panel,Control.PRESET_BOTTOM_LEFT,9,-102,minf(273.0,viewport.x - 198.0),-9)
+        # Larger letters need a wider card to keep its two lines.
+        _corner(unit_panel,Control.PRESET_BOTTOM_LEFT,9,-102,minf(273.0 if tiny else 330.0,viewport.x - 198.0),-9)
         _corner(idle_label,Control.PRESET_BOTTOM_LEFT,12,-38,240,-9)
         _corner(order_panel,Control.PRESET_CENTER_TOP,-155,66,155,118)
         if viewport.x < 650.0:
@@ -954,10 +957,10 @@ func reflow_for_size(viewport: Vector2) -> void:
             _corner(supply_button,Control.PRESET_BOTTOM_RIGHT,-358,-70,-205,-10)
             _corner(cargo_button,Control.PRESET_BOTTOM_RIGHT,-425,-126,-205,-77)
         unit_icon.custom_minimum_size = Vector2(52,52)
-        unit_name.add_theme_font_size_override("font_size",13)
-        unit_stats.add_theme_font_size_override("font_size",13)
-        order_title.add_theme_font_size_override("font_size",14)
-        order_detail.add_theme_font_size_override("font_size",13)
+        unit_name.add_theme_font_size_override("font_size",13 if tiny else 15)
+        unit_stats.add_theme_font_size_override("font_size",11 if tiny else 13)
+        order_title.add_theme_font_size_override("font_size",12 if tiny else 14)
+        order_detail.add_theme_font_size_override("font_size",11 if tiny else 13)
     else:
         _corner(radar_panel,Control.PRESET_TOP_LEFT,10,65,188,178)
         camera_buttons.vertical = true

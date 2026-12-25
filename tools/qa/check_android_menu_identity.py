@@ -7,6 +7,11 @@ settings screen_tab mask was replaced after the integrated 15-dec settings
 layout (tabs PANTALLA..SONIDO): run 50332285034, artifact 17242483811,
 cycle-01/settings.png; it scores 1.0 on all six settings captures of that
 run (normal and offline) and 0.0 on their home frames.
+Both home masks were replaced on 25-dec, when the slogan grew from 11 to 13
+px. Source: a local render of the start screen at this viewport and stretch.
+That render gives the previous masks the very scores of the emulator capture
+of run 51805192696 (title .9198, subtitle .6240), and .996/.981 with the old
+letters. The new subtitle mask rejects the old letters (.59) and settings (.52).
 This is a visual regression gate, not OCR, gameplay or device certification.
 An intentional branding/layout change requires reviewed replacement masks.
 """
@@ -22,8 +27,8 @@ MIN_DICE = .82
 # (name, crop, color, mask size, packed bits in row-major order)
 TEMPLATES = {
     'home': (
-        ('title', (136, 45, 344, 80), 'white', (52, 9), '/GHmEcIxj8cfY383GDDxmjYz48MNG7ZhvDww2fNuG8ZDH542Ybx+MfmxxjNn4xjbnH83xjMNmMPjPDA='),
-        ('subtitle', (136, 103, 437, 120), 'gold', (75, 5), 'VoegAICQGpMIHv7/YFf/A9/933/XbA79onv2/u++/4H//A9+t3QACAAAAAAgAAA='),
+        ('title', (136, 45, 344, 80), 'white', (52, 9), '/nH2M/Mxgwcb42M2PDDxmyY7w8MNnzbhvGwx+eNuG8fjH5scYzZ+MY2xx/N8YzDZnD4zwwAAAAAAAAA='),
+        ('subtitle', (136, 100, 492, 120), 'gold', (89, 6), 'AAAAAAAAAAAAAAB/9vtYDWruB//7+7TbLqxHt1kBb+t9WW2XdiPbrIC21b6t96t/gf/fwFraf3AAAAAAAAAAAAAAAA=='),
     ),
     'settings': (
         ('title', (14, 39, 389, 75), 'gold', (94, 9), '+IcjOJmAEBiRO+875z7N8sYAwGbF773jHMtsazwCA9sWCMQMW+2xuPAYD2xeI9wz7xzG48BgfbEcjBjPtnMy34EB/swyMDNjzMfJ5gwEefeI94AAAAAAAAAAYAAAAAAAAAAAAAADgAAAAA=='),

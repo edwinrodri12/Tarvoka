@@ -85,7 +85,7 @@ func _ready() -> void:
     identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     identity.add_theme_constant_override("separation",2)
     top.add_child(identity)
-    _make_text(identity,"TARVOKA  /  INSTALACIÓN",13,Chrome.MUTED)
+    _make_text(identity,"INSTALACIÓN",13,Chrome.MUTED)
     title_label = _make_text(identity,"EDIFICIO",18,Chrome.TEXT)
     # A wrapping label that also clips has no height of its own: the name of
     # the building was never seen.
