@@ -177,7 +177,7 @@ func _init() -> void:
 	produce_button.pressed.connect(func(): produce_requested.emit(role))
 	buy.add_child(produce_button)
 	Chrome.emphasize(produce_button,"primary")
-	_reason = _text(buy,12,Chrome.MUTED)
+	_reason = _text(buy,13,Chrome.MUTED)
 	_reason.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	body_scroll = ScrollContainer.new()
 	body_scroll.name = "DetalleDeUnidad"
@@ -206,7 +206,7 @@ func _init() -> void:
 		button.name = "Ver_" + action[1]
 		button.text = action[0]
 		button.custom_minimum_size = Vector2(74,40)
-		button.add_theme_font_size_override("font_size",12)
+		button.add_theme_font_size_override("font_size",13)
 		button.pressed.connect(func(): _preview.call("display",role,_faction,action[1],Vector2.ZERO))
 		if action[1] == "attack":
 			_attack_button = button
@@ -281,14 +281,14 @@ func _fill(row: HBoxContainer, rows: Array, key: String, tint: Color, rival: Col
 		picture.configure(str(entry["role"]),rival)
 		var amount := _text(cell,17,tint,"-%d %%" % roundi(100.0*float(entry[key])))
 		amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		var who := _text(cell,11,Chrome.TEXT,str(entry["label"]))
+		var who := _text(cell,13,Chrome.TEXT,str(entry["label"]))
 		who.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	return shown
 
 func _fact(value: String, tint: Color) -> void:
 	var tag := Label.new()
 	tag.text = value
-	tag.add_theme_font_size_override("font_size",12)
+	tag.add_theme_font_size_override("font_size",13)
 	tag.add_theme_color_override("font_color",tint)
 	tag.add_theme_stylebox_override("normal",Chrome.box_style(Color(tint,0.12),Color(tint,0.55),6,5))
 	_facts.add_child(tag)

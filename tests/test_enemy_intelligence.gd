@@ -49,7 +49,7 @@ func _initialize() -> void:
     assert(drone["valid"])
     assert(drone["attacks"].is_empty())
     assert(str(drone["summary"]).contains("Sin ataque convencional"))
-    assert(str(drone["summary"]).contains("Dominio: air"))
+    assert(str(drone["summary"]).contains("Dominio: Aire"))
     assert(not str(drone["summary"]).contains("Munición 0/"))
 
     # No fog mode gives the entire theoretical range, not future attack plans.

@@ -213,8 +213,8 @@ static func inspect_with_site(state: Dictionary, friendly_id: String, enemy_id: 
     var projection: Dictionary=SiteOverlays.inspection_at(state,cell,viewer)
     if not projection["explored"]:
         var phase: String = battle_action_phase(state)
-        var message: String = "Envia un explorador para descubrir esta casilla." if phase == "active" else ("Casilla no explorada durante la partida." if phase == "review" else "Casilla no explorada · acciones no disponibles.")
-        return _card("unknown","Area sin explorar",message)
+        var message: String = "Envía un explorador para descubrir esta casilla." if phase == "active" else ("Casilla no explorada durante la partida." if phase == "review" else "Casilla no explorada · acciones no disponibles.")
+        return _card("unknown","Área sin explorar",message)
     var site: Dictionary=projection["marker"]
     if not site.is_empty():
         public_site["marker"]=site

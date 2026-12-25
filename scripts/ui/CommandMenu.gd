@@ -309,7 +309,7 @@ func _operational_tile(parent: GridContainer, heading: String, value: String, ti
     var name := Label.new()
     name.text = heading
     name.add_theme_color_override("font_color",Chrome.MUTED)
-    name.add_theme_font_size_override("font_size",12)
+    name.add_theme_font_size_override("font_size",13)
     column.add_child(name)
     var number := Label.new()
     number.text = value
@@ -486,7 +486,7 @@ func _army_row(unit: Dictionary, viewer: int) -> void:
     status.add_theme_color_override("font_color",
         Chrome.RED if attention else (
         Chrome.GOLD if not bool(unit.get("acted",true)) else Chrome.MUTED))
-    status.add_theme_font_size_override("font_size",12)
+    status.add_theme_font_size_override("font_size",13)
     caption.add_child(status)
     var actions := VBoxContainer.new()
     actions.add_theme_constant_override("separation",4)
@@ -562,7 +562,7 @@ func _select_army_unit(uid: String) -> void:
         title.autowrap_mode = TextServer.AUTOWRAP_OFF
         title.clip_text = true
         title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-        title.add_theme_font_size_override("font_size",12)
+        title.add_theme_font_size_override("font_size",13)
         title.add_theme_color_override("font_color",Chrome.MUTED)
         line.add_child(title)
         var number := Label.new()
@@ -617,7 +617,7 @@ func _shop_comparator(shop_summary: VBoxContainer) -> void:
     production_selection_label = Label.new()
     production_selection_label.name = "ComparacionSeleccionActual"
     production_selection_label.add_theme_color_override("font_color",Chrome.MUTED)
-    production_selection_label.add_theme_font_size_override("font_size",12)
+    production_selection_label.add_theme_font_size_override("font_size",13)
     production_selection_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     shop_summary.add_child(production_selection_label)
     var preview_scroll := ScrollContainer.new()
@@ -676,7 +676,7 @@ func _production_unit_row(role: String, viewer: int) -> void:
     var status := Label.new()
     status.text = str(record.get("reason",""))
     status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    status.add_theme_font_size_override("font_size",12)
+    status.add_theme_font_size_override("font_size",13)
     status.add_theme_color_override("font_color",
         Color("#9FE4C3") if available else Color("#E7AD8F"))
     details.add_child(status)
@@ -685,7 +685,7 @@ func _production_unit_row(role: String, viewer: int) -> void:
         int(record["attack"]),int(record["defense"]),int(record["move"]),
         int(record["range_min"]),int(record["range_max"])
     ]
-    specs.add_theme_font_size_override("font_size",12)
+    specs.add_theme_font_size_override("font_size",13)
     specs.add_theme_color_override("font_color",Chrome.MUTED)
     specs.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     stack.add_child(specs)
@@ -699,7 +699,7 @@ func _production_unit_row(role: String, viewer: int) -> void:
         if record["can_capture"]:
             tactics.text += " · Captura instalaciones"
         tactics.tooltip_text = "\n".join(record["tactical_lines"])
-        tactics.add_theme_font_size_override("font_size",12)
+        tactics.add_theme_font_size_override("font_size",13)
         tactics.add_theme_color_override("font_color",Chrome.TEXT)
         tactics.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
         stack.add_child(tactics)
@@ -944,7 +944,7 @@ func refresh(allow_auto_select:bool=true) -> void:
     var state: Dictionary = board.state
     var faction: int = int(state.get("faction",0))
     var viewer: int = 0 if bool(board.ai_enabled) else faction
-    var side_name: String = Identity.name_for(state,faction) if state.has(Identity.STATE_FIELD) else ("Alianza Azul" if faction == 0 else "Facción Roja")
+    var side_name: String = Identity.name_for(state,faction)
     var turn_text := "Turno: %s" % side_name
     if state.has("economy"):
         var funds: Array = state["economy"].get("credits",[])
@@ -1044,7 +1044,7 @@ func refresh(allow_auto_select:bool=true) -> void:
     var map_label := Label.new()
     map_label.text = "RADAR TÁCTICO  /  NIEBLA PROTEGIDA"
     map_label.add_theme_color_override("font_color",Chrome.GOLD)
-    map_label.add_theme_font_size_override("font_size",12)
+    map_label.add_theme_font_size_override("font_size",13)
     situation.add_child(map_label)
     command_map = MiniMap.new()
     command_map.name = "RadarSeguroDelCentroDeMando"
@@ -1064,7 +1064,7 @@ func refresh(allow_auto_select:bool=true) -> void:
             else "Visión completa del campo."])
     command_detail_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     command_detail_label.add_theme_color_override("font_color",Chrome.MUTED)
-    command_detail_label.add_theme_font_size_override("font_size",12)
+    command_detail_label.add_theme_font_size_override("font_size",13)
     situation.add_child(command_detail_label)
     command_commander_strip = CommanderStrip.new()
     command_commander_strip.name = "ComandantesDelCentroDeMando"
@@ -1388,7 +1388,7 @@ func refresh(allow_auto_select:bool=true) -> void:
     refresh_settings_controls()
     _description(switches,"Los ajustes se guardan en este dispositivo.")
     _heading(tutorial,"GESTOS Y TERRENO")
-    _description(tutorial,"Pellizca con dos dedos para acercar o alejar. Desliza para mover la cámara. Toca una unidad para consultarla y confirma las órdenes antes de ejecutarlas.")
+    _description(tutorial,"Pellizca con dos dedos para acercar o alejar: al acercar el mapa aparece el minimapa. Desliza para mover la cámara. Toca una unidad para consultarla y confirma las órdenes antes de ejecutarlas.")
     _heading(tutorial,"Ventajas defensivas")
     _description(tutorial,"Carretera: vehículos motorizados recorren 2 casillas por punto de movimiento; infantería, 1. Bosque: cobertura +1. Montaña: +2 y ventaja de altura. Ciudad: +1.")
     _cached_signature=_live_signature()
@@ -1664,17 +1664,18 @@ func reflow_for_size(viewport: Vector2) -> void:
     if battle_columns == null:
         return
     command_compact = viewport.x > viewport.y and viewport.y <= 560.0
+    var tiny: bool = BattleViewMode.small_letters(command_compact)
     battle_columns.vertical = viewport.y > viewport.x * 1.12
     if command_grid != null:
         command_grid.columns = 2 if command_compact and viewport.x >= 760.0 else 1
     _command_header_title.add_theme_font_size_override(
-        "font_size",17 if command_compact else 25)
+        "font_size",17 if tiny else 25)
     for key in command_buttons:
         var item: Button = command_buttons[key]
         item.custom_minimum_size.y = (
             44 if command_compact else (56 if key == "resume" else 50))
         item.add_theme_font_size_override(
-            "font_size",12 if command_compact else 17)
+            "font_size",12 if tiny else 17)
     if command_buttons.has("units"):
         command_buttons["units"].text = (
             "◈  UNIDADES" if command_compact else "◈  ESTADO DE UNIDADES")
@@ -1696,10 +1697,10 @@ func reflow_for_size(viewport: Vector2) -> void:
         command_detail_label.visible = not command_compact
     if command_overview_title != null:
         command_overview_title.add_theme_font_size_override(
-            "font_size",11 if command_compact else 15)
+            "font_size",11 if tiny else 15)
     for field in operational_values:
         operational_values[field].add_theme_font_size_override(
-            "font_size",17 if command_compact else 24)
+            "font_size",17 if tiny else 24)
     if army_columns != null:
         army_columns.vertical = viewport.y > viewport.x * 1.12
         army_columns.custom_minimum_size.y = 350 if command_compact else 495
@@ -1717,7 +1718,7 @@ func reflow_for_size(viewport: Vector2) -> void:
     if production_site_picker != null:
         production_site_picker.custom_minimum_size.y = 44 if command_compact else 48
         production_site_picker.add_theme_font_size_override(
-            "font_size",12 if command_compact else 16)
+            "font_size",12 if tiny else 16)
     if production_filter_picker != null:
         production_filter_picker.custom_minimum_size.y = 44 if command_compact else 48
     if production_list_scroll != null:
@@ -1737,12 +1738,12 @@ func reflow_for_size(viewport: Vector2) -> void:
             Vector2(28,28) if command_compact else Vector2(37,37))
     if production_funds_label != null:
         production_funds_label.add_theme_font_size_override(
-            "font_size",12 if command_compact else 14)
+            "font_size",12 if tiny else 14)
     for role in production_purchase_buttons:
         var buy: Button = production_purchase_buttons[role]
         buy.custom_minimum_size.y = 44 if command_compact else 48
         buy.add_theme_font_size_override(
-            "font_size",12 if command_compact else 15)
+            "font_size",12 if tiny else 15)
 
 func _unhandled_key_input(event: InputEvent) -> void:
     if visible and event.is_action_pressed("ui_cancel"):
@@ -1842,7 +1843,7 @@ func _refresh_evolution(commands:VBoxContainer,state:Dictionary,viewer:int)->voi
         if site.owner!=viewer or not Identity.Commands.same(eco,site,Identity.Commands.in_hand(eco,viewer)):
             continue
         var level:int=Progress.tier(site)
-        _heading(sites,"%s %s  ·  %s" % [_installation_label(site.kind),Progress.LEVELS[level],site.pos])
+        _heading(sites,"%s %s  ·  (%d,%d)" % [_installation_label(site.kind),Progress.LEVELS[level],site.pos.x+1,site.pos.y+1])
         var next:Dictionary=Progress.next_upgrade(eco,site,viewer)
         if level==2:
             _description(sites,"Nivel máximo · "+Progress.benefit(site.kind,level,eco))
@@ -1857,7 +1858,7 @@ func _refresh_evolution(commands:VBoxContainer,state:Dictionary,viewer:int)->voi
     for unit in state.units:
         if unit.faction!=viewer or unit.hp<=0 or not Identity.Commands.same(eco,unit,Identity.Commands.in_hand(eco,viewer)):
             continue
-        _heading(army,"%s  ·  %s  %s" % [unit.id,Roles.label(unit.role),unit.pos])
+        _heading(army,"%s  ·  %s  (%d,%d)" % [unit.id,Roles.label(unit.role),unit.pos.x+1,unit.pos.y+1])
         _description(army,Evolution.label(unit)+"\nATQ %d   DEF %d   MOV %d" % [unit.attack,unit.defense,unit.move_points])
         var offers:Array=Evolution.offers(state,unit)
         if offers.is_empty() and Evolution.level(unit)<2:

@@ -40,7 +40,7 @@ static func _present(state: Dictionary, cell: Vector2i, viewer: int, explored: b
             "kind":"unknown","title":"ZONA SIN EXPLORAR",
             "location":"%d,%d" % [cell.x+1,cell.y+1],
             "movement":"Movimiento: sin datos","defense":"Cobertura: sin datos",
-            "status":"El terreno permanece oculto. Envia una unidad exploradora.",
+            "status":"El terreno permanece oculto. Envía una unidad exploradora.",
             "owner":"Sin confirmar","production":false,"capture_pending":false
         }
     var kind: String = Terrain.tile_at(state["terrain"],cell)

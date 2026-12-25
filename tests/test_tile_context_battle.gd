@@ -172,7 +172,7 @@ static func _legacy_inspection(state: Dictionary, friendly_id: String, enemy_id:
     var revealed: Dictionary = Visibility.explored_cells(state,viewer) if fogged else {}
     var visible: Dictionary = Visibility.visible_cells(state,viewer) if fogged else {}
     if fogged and not revealed.has(cell):
-        return Inspect._card("unknown","Area sin explorar","Envia un explorador para descubrir esta casilla.")
+        return Inspect._card("unknown","Área sin explorar","Envía un explorador para descubrir esta casilla.")
     var economy: Dictionary = state.get("economy",{})
     var site: Dictionary = Economy.site_at(economy,cell)
     if not site.is_empty():
@@ -253,7 +253,7 @@ static func _legacy_context(state: Dictionary, cell: Vector2i, viewer: int = 0) 
             "kind":"unknown","title":"ZONA SIN EXPLORAR",
             "location":"%d,%d" % [cell.x+1,cell.y+1],
             "movement":"Movimiento: sin datos","defense":"Cobertura: sin datos",
-            "status":"El terreno permanece oculto. Envia una unidad exploradora.",
+            "status":"El terreno permanece oculto. Envía una unidad exploradora.",
             "owner":"Sin confirmar","production":false,"capture_pending":false
         }
     var kind: String = Terrain.tile_at(state["terrain"],cell)
@@ -765,7 +765,7 @@ func _check_ribbon_redaction(base: Dictionary) -> void:
                 var original:Dictionary=stale.duplicate(true)
                 card.bind_context(stale)
                 assert(card.visible and card.title_label.text=="ZONA SIN EXPLORAR  ·  9,7")
-                assert(card.status_label.text=="El terreno permanece oculto. Envia una unidad exploradora.")
+                assert(card.status_label.text=="El terreno permanece oculto. Envía una unidad exploradora.")
                 assert(not card.mobility_label.visible and not card.defense_label.visible)
                 assert(card.mobility_label.text.is_empty() and card.defense_label.text.is_empty() and stale==original)
                 redactions+=1

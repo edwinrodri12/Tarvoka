@@ -7,6 +7,7 @@ const GROUND := "ground"
 const AIR := "air"
 const NAVAL := "naval"
 static var TYPES := [GROUND, AIR, NAVAL]
+const NAMES := {GROUND:"Tierra", AIR:"Aire", NAVAL:"Mar"} # For the texts the player reads.
 
 static func valid_domain(value: Variant) -> bool:
     return value is String and value in TYPES
@@ -18,6 +19,9 @@ static func domain(unit: Dictionary) -> String:
 static func targets(unit: Dictionary) -> Array:
     # Empty means a noncombat role; legacy attackers can hit ground only.
     return unit.get("target_domains", [GROUND]) if unit.get("target_domains", [GROUND]) is Array else []
+
+static func names(domains: Array) -> String:
+    return ", ".join(domains.map(func(item): return str(NAMES.get(item,"?"))))
 
 static func valid_targets(value: Variant) -> bool:
     if not value is Array or value.size() > TYPES.size():

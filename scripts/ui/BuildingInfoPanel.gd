@@ -85,7 +85,7 @@ func _ready() -> void:
     identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     identity.add_theme_constant_override("separation",2)
     top.add_child(identity)
-    _make_text(identity,"TARVOKA  /  INSTALACIÓN",10,Chrome.MUTED)
+    _make_text(identity,"TARVOKA  /  INSTALACIÓN",13,Chrome.MUTED)
     title_label = _make_text(identity,"EDIFICIO",18,Chrome.TEXT)
     # A wrapping label that also clips has no height of its own: the name of
     # the building was never seen.
@@ -124,7 +124,7 @@ func _ready() -> void:
     info.add_child(allegiance)
     owner_label = _make_text(allegiance,"PROPIETARIO",13,Chrome.TEXT)
 
-    category_label = _make_text(info,"TIPO DE EDIFICIO",12,Chrome.GOLD)
+    category_label = _make_text(info,"TIPO DE EDIFICIO",14,Chrome.GOLD)
     function_label = _make_text(info,"",13,Chrome.TEXT)
 
     var vital := PanelContainer.new()
@@ -136,8 +136,8 @@ func _ready() -> void:
     vital.add_child(columns)
     income_label = _make_text(columns,"",13,Chrome.GOLD)
     status_label = _make_text(columns,"",13,Chrome.TEXT)
-    corner_label = _make_text(columns,"",12,Chrome.MUTED)
-    capture_label = _make_text(info,"",12,Chrome.MUTED)
+    corner_label = _make_text(columns,"",13,Chrome.MUTED)
+    capture_label = _make_text(info,"",13,Chrome.MUTED)
 
     production_button = Button.new()
     production_button.name = "AbrirCompraDeUnidades"

@@ -6,11 +6,13 @@ signal item_selected(index: int)
 
 const Levels = preload("res://scripts/core/Difficulty.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
+const SIDE := 2.0
 
 var selected := 1
 var buttons: Array[Button] = []
 var note: Label
 var about: Callable = Levels.about
+var _points := 14
 
 func _init() -> void:
 	name = "Dificultad"
@@ -29,12 +31,27 @@ func _init() -> void:
 		button.draw.connect(_stripes.bind(button,i))
 		row.add_child(button)
 		buttons.append(button)
+	row.resized.connect(_fit)
 	note = Label.new()
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.add_theme_font_size_override("font_size",13)
 	note.add_theme_color_override("font_color",Chrome.TEXT)
 	add_child(note)
 	select(selected)
+
+# In a narrow panel the letters give way before a name is cut.
+func _fit() -> void:
+	var font: Font = buttons[0].get_theme_font("font")
+	# The row knows its new width before its buttons do.
+	var row: HBoxContainer = buttons[0].get_parent()
+	var room: float = (row.size.x-row.get_theme_constant("separation")*(buttons.size()-1))/buttons.size()-SIDE*2.0
+	var points := 14
+	while points > 10 and buttons.any(func(button): return font.get_string_size(button.text,HORIZONTAL_ALIGNMENT_LEFT,-1,points).x > room):
+		points -= 1
+	if points != _points:
+		_points = points
+		for button in buttons:
+			button.add_theme_font_size_override("font_size",_points)
 
 # What each level means here; the story says it with the figures of the mission.
 func explain(words: Callable) -> void:
@@ -46,14 +63,14 @@ func select(index: int) -> void:
 	for i in range(buttons.size()):
 		var button: Button = buttons[i]
 		Chrome.emphasize(button,"primary" if i == selected else "secondary")
-		button.add_theme_font_size_override("font_size",14)
+		button.add_theme_font_size_override("font_size",_points)
 		button.add_theme_color_override("font_color",Chrome.GOLD if i == selected else Chrome.TEXT)
 		# Room for the stripes above the name.
 		for state in ["normal","hover","pressed","disabled"]:
 			var style: StyleBoxFlat = button.get_theme_stylebox(state)
 			style.content_margin_top = 28
-			style.content_margin_left = 4
-			style.content_margin_right = 4
+			style.content_margin_left = SIDE
+			style.content_margin_right = SIDE
 		button.tooltip_text = str(about.call(Levels.ALL[i]))
 		button.queue_redraw()
 	note.text = str(about.call(level()))

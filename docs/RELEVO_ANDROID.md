@@ -541,6 +541,30 @@ Qué falta para vender el juego, por áreas: [AUDITORIA_COMERCIAL_43.md](AUDITOR
 - Una historia entera ocupa unas 7.400 letras. El límite es 60.000: si no cabe todo, se quedan fuera los mapas más antiguos y se avisa.
 - **Sin comprobar en un teléfono:** el portapapeles de Android y qué aplicaciones recortan el mensaje.
 
+### Carreteras, puentes, orilla y suelo de los edificios (25 de diciembre)
+
+- **Las carreteras son carreteras.** Antes cada casilla era una losa suelta. `BattleRoads3D.gd` une las casillas con curvas, cruces, líneas, finales rectos y plazas (`test_battle_roads`, 12.471 comprobaciones). Sobre el agua sale un puente.
+- **Orilla con espuma** alrededor de la tierra. Falta mirar el delta costero y la selva tropical con ella.
+- **Los edificios ya no se hunden.** El suelo bajo cada edificio es plano y a su altura.
+- **Coste en ordenador:** 24 × 18, entre 56 y 103 ms (antes, entre 73 y 118). 48 × 36, entre 362 y 392 ms (antes, entre 359 y 395).
+- **CI de 06c4558:** 130 correctas, 2 omitidas y 8 fallos: los cuatro conocidos, un emulador que no arrancó y tres míos. `test_official_brand_menus` no conocía el archivo que recuerda la ranura de cada batalla. Corregido en fbaff70.
+- **CI de f3818f1:** 134 correctas, 2 omitidas y 4 fallos, los conocidos: `build`, `launcher-native-qa`, `native` y `pending-orders`.
+
+### Letra, nombres, minimapa y editor (25 de diciembre)
+
+Repaso de cada pantalla, abierta con sus propios botones, en 1544 × 720 y 1280 × 720 y con los tres tamaños de texto.
+
+- **«Muy grande» agranda de verdad.** Al subir el tamaño, varias pantallas creían estar en un teléfono pequeño y encogían la letra. Ahora los márgenes dependen del espacio y la letra solo se reduce con el tamaño normal (`BattleViewMode.small_letters`).
+- **Letra pequeña.** Los textos de 10 a 12 puntos suben a 13 o 14. Queda la leyenda del mapa de reconocimiento (11).
+- **`test_large_letters`** abre los menús, la batalla, la base, la compra y el centro de mando. Comprueba que nada se sale, que nada se corta y que cada texto crece.
+- **Nombres de facción.** Los mensajes dicen el nombre de cada bando, no «Azul» y «Rojo» (`FactionIdentity.team_name`). Primer turno: «Empiezas tú» o «Empieza el rival».
+- **Coordenadas y tildes** corregidas en fichas, avisos y pestaña de evolución.
+- **Minimapa** solo cuando parte del mapa queda fuera de la vista.
+- **Alcances fantasma (corregido).** Al empezar una batalla se pintaban las casillas azules de la primera unidad sin haberla elegido: tocarlas no hacía nada.
+- **Presentación de unidades.** La nota cruzaba la línea diagonal. Los nombres largos ocupan ahora dos líneas.
+- **Niveles de dificultad.** Con letra muy grande salía «SOLDAD» y «ESTRATE».
+- **Editor.** Se abre con el mapa entero y la cuadrícula puesta. Antes quedaban fuera casi cuatro columnas y la cuadrícula desaparecía al segundo trazo. Dibujarla en 48 × 36 baja de 189 a 3,8 ms (`test_map_editor_view`).
+- **Sin comprobar en un teléfono.** Falta decidir si «Grande» debe ser el tamaño inicial en teléfonos.
 **Punto exacto de continuación:**
 1. Prueba de Edwin en el S23: pausas, batería, memoria, tamaños grandes, niveles de dificultad, final del C50, misiones 11, 18, 41, 25, 27, 28 y 44, y Wi-Fi con dos teléfonos.
 2. Decisiones de la auditoría y de la venta: requisitos de Google Play, idiomas, derechos, pistas de música, anuncios y Nudo Ocho.

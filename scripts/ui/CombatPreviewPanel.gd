@@ -48,7 +48,7 @@ func _ready() -> void:
     enemy_bar = _bar(enemy_column)
     exchange = _label(stack,"",17,Color("#FFE09A"))
     effects = _label(stack,"",13,Color("#D4E6F0"))
-    warning = _label(stack,"",12,Color("#ABBBC8"))
+    warning = _label(stack,"",13,Color("#ABBBC8"))
     hide()
 
 func _label(parent: Container, value: String, font_size: int, color: Color) -> Label:

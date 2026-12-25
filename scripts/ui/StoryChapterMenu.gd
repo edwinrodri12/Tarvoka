@@ -335,7 +335,7 @@ func _commander_card(parent: HBoxContainer, heading: String) -> Dictionary:
     card.add_child(contents)
     var caption := Label.new()
     caption.text = heading
-    caption.add_theme_font_size_override("font_size",11)
+    caption.add_theme_font_size_override("font_size",13)
     caption.add_theme_color_override("font_color",Chrome.GOLD)
     contents.add_child(caption)
     var images := HBoxContainer.new()
@@ -354,7 +354,7 @@ func _commander_card(parent: HBoxContainer, heading: String) -> Dictionary:
     crest.mouse_filter = Control.MOUSE_FILTER_IGNORE
     images.add_child(crest)
     var name := Label.new()
-    name.add_theme_font_size_override("font_size",12)
+    name.add_theme_font_size_override("font_size",14)
     name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     contents.add_child(name)
     return {"portrait":portrait,"crest":crest,"name":name}
@@ -463,7 +463,7 @@ func _set_official_character(portrait: TextureRect, crest: TextureRect,
     # Without a commander on the other side, the words take the whole card.
     var nobody := index < 0 or index >= Style.FACTIONS.size()
     (portrait.get_parent() as Control).visible = not nobody
-    name.add_theme_font_size_override("font_size",15 if nobody else 12)
+    name.add_theme_font_size_override("font_size",15 if nobody else 13)
     name.size_flags_vertical = Control.SIZE_EXPAND_FILL if nobody else Control.SIZE_FILL
     name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
     if nobody:

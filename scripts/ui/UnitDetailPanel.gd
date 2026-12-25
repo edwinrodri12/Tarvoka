@@ -58,7 +58,7 @@ func _ready() -> void:
     titles.size_flags_horizontal=Control.SIZE_EXPAND_FILL
     titles.add_theme_constant_override("separation",2)
     top.add_child(titles)
-    _txt(titles,"TARVOKA  /  UNIDAD",10,Chrome.MUTED)
+    _txt(titles,"TARVOKA  /  UNIDAD",13,Chrome.MUTED)
     title_label=_txt(titles,"UNIDAD",18,Chrome.GOLD)
     title_label.clip_text=true
     title_label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -81,7 +81,7 @@ func _ready() -> void:
     details.size_flags_horizontal=Control.SIZE_EXPAND_FILL
     details.add_theme_constant_override("separation",8)
     detail_scroll.add_child(details)
-    subtitle_label=_txt(details,"",12,Chrome.TEXT)
+    subtitle_label=_txt(details,"",13,Chrome.TEXT)
     var strip:=PanelContainer.new()
     strip.add_theme_stylebox_override("panel",
         Chrome.box_style(Color("#102C40"),Chrome.EDGE,7,7))
@@ -94,39 +94,39 @@ func _ready() -> void:
     health.show_percentage=false
     health.custom_minimum_size.y=17
     health_col.add_child(health)
-    status_label=_txt(health_col,"",12,Chrome.GOLD)
+    status_label=_txt(health_col,"",13,Chrome.GOLD)
 
-    _txt(details,"CARACTERÍSTICAS DE COMBATE",12,Chrome.GOLD)
+    _txt(details,"CARACTERÍSTICAS DE COMBATE",13,Chrome.GOLD)
     stats_grid=GridContainer.new()
     stats_grid.name="TablaRealDeEstadisticas"
     stats_grid.columns=2
     stats_grid.add_theme_constant_override("h_separation",8)
     stats_grid.add_theme_constant_override("v_separation",6)
     details.add_child(stats_grid)
-    level_label=_txt(details,"",12,Chrome.MUTED)
+    level_label=_txt(details,"",13,Chrome.MUTED)
     range_section=VBoxContainer.new()
     range_section.name="SegundaVistaAlcance"
     range_section.add_theme_constant_override("separation",4)
     details.add_child(range_section)
-    _txt(range_section,"ALCANCE Y MOVIMIENTO",12,Chrome.GOLD)
+    _txt(range_section,"ALCANCE Y MOVIMIENTO",13,Chrome.GOLD)
     var diagram_row:=HBoxContainer.new()
     diagram_row.add_theme_constant_override("separation",8)
     range_section.add_child(diagram_row)
     range_diagram=RangeDiagram.new()
     range_diagram.name="DiagramaDeAlcance"
     diagram_row.add_child(range_diagram)
-    range_legend=_txt(diagram_row,"",11,Chrome.TEXT)
+    range_legend=_txt(diagram_row,"",13,Chrome.TEXT)
     range_legend.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-    _txt(details,"FORTALEZAS (SEGÚN LAS REGLAS)",12,Chrome.GOLD)
-    strengths_label=_txt(details,"",12,Chrome.TEXT)
+    _txt(details,"FORTALEZAS (SEGÚN LAS REGLAS)",13,Chrome.GOLD)
+    strengths_label=_txt(details,"",13,Chrome.TEXT)
     strengths_label.name="FortalezasJustificadas"
-    _txt(details,"DEBILIDADES (SEGÚN LAS REGLAS)",12,Chrome.GOLD)
-    weaknesses_label=_txt(details,"",12,Chrome.TEXT)
+    _txt(details,"DEBILIDADES (SEGÚN LAS REGLAS)",13,Chrome.GOLD)
+    weaknesses_label=_txt(details,"",13,Chrome.TEXT)
     weaknesses_label.name="DebilidadesJustificadas"
-    _txt(details,"CAPACIDADES Y CONDICIONES",12,Chrome.GOLD)
-    features_label=_txt(details,"",12,Chrome.TEXT)
-    _txt(details,"VENTAJAS Y LIMITACIONES",12,Chrome.GOLD)
-    note_label=_txt(details,"",12,Chrome.TEXT)
+    _txt(details,"CAPACIDADES Y CONDICIONES",13,Chrome.GOLD)
+    features_label=_txt(details,"",13,Chrome.TEXT)
+    _txt(details,"VENTAJAS Y LIMITACIONES",13,Chrome.GOLD)
+    note_label=_txt(details,"",13,Chrome.TEXT)
     hide()
 
 func _stat_item(pair: Dictionary) -> Label:
@@ -138,7 +138,7 @@ func _stat_item(pair: Dictionary) -> Label:
     var data:=VBoxContainer.new()
     data.add_theme_constant_override("separation",2)
     box.add_child(data)
-    _txt(data,str(pair.get("name","")),10,Chrome.MUTED)
+    _txt(data,str(pair.get("name","")),12,Chrome.MUTED)
     return _txt(data,str(pair.get("value","—")),15,Chrome.TEXT)
 
 # Reuse the actual native labels on every refresh with the same stat

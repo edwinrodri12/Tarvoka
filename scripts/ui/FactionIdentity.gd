@@ -110,6 +110,15 @@ static func name_for(state: Dictionary, side: int) -> String:
     var info: Dictionary = Style.faction_info(index_for(_key(state,side)))
     return str(info.get("name",""))
 
+# What a sentence calls a side: its nation, or the colour of the board in
+# old battles that never chose one. Several commands have no common name.
+static func team_name(state: Dictionary, side: int, viewer: int = 0) -> String:
+    if Commands.present(state.get("economy")):
+        return "Tu bando" if side == viewer else "Bando rival"
+    if not state.has(STATE_FIELD):
+        return "Azul" if side == 0 else "Rojo"
+    return name_for(state,side)
+
 static func color_for(state: Dictionary, side: int) -> Color:
     if side not in SEATS:
         return Color.WHITE

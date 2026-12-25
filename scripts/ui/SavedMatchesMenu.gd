@@ -14,6 +14,7 @@ const Slots = preload("res://scripts/core/SaveSlots.gd")
 const RoundLimit = preload("res://scripts/core/RoundLimit.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
+const ViewMode = preload("res://scripts/ui/BattleViewMode.gd")
 const Backplate = preload("res://scripts/ui/GameUiBackdrop.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Preview = preload("res://scripts/ui/SavedMatchMinimap.gd")
@@ -197,33 +198,34 @@ func reflow_for_size(viewport: Vector2) -> void:
     if slot_cards == null:
         return
     compact_landscape = viewport.x > viewport.y and viewport.y <= 560.0
+    var tiny: bool = ViewMode.small_letters(compact_landscape)
     slot_cards.columns = 1 if viewport.y > viewport.x*1.12 else (3 if viewport.x >= 900.0 else 2)
     page_explanation.visible = not compact_landscape
     page_title.add_theme_font_size_override(
-        "font_size",17 if compact_landscape else 21)
+        "font_size",17 if tiny else 21)
     back_button.custom_minimum_size = (
         Vector2(90,44) if compact_landscape else Vector2(105,48))
     transfer_button.custom_minimum_size = Vector2(210,44) if compact_landscape else Vector2(250,48)
-    transfer_button.add_theme_font_size_override("font_size",14 if compact_landscape else 16)
+    transfer_button.add_theme_font_size_override("font_size",14 if tiny else 16)
     if transfer != null:
         transfer.reflow_for_size(viewport)
     status_label.visible = not compact_landscape or confirmation_panel.visible
     for key in slot_titles:
         slot_titles[key].add_theme_font_size_override(
-            "font_size",14 if compact_landscape else 17)
+            "font_size",14 if tiny else 17)
         slot_statuses[key].add_theme_font_size_override(
-            "font_size",12 if compact_landscape else 14)
+            "font_size",12 if tiny else 14)
         slot_marks[key].add_theme_font_size_override(
-            "font_size",11 if compact_landscape else 13)
+            "font_size",11 if tiny else 13)
         slot_summaries[key].add_theme_font_size_override(
-            "font_size",12 if compact_landscape else 14)
+            "font_size",12 if tiny else 14)
         slot_previews[key].custom_minimum_size = (
             Vector2(112,76) if compact_landscape else Vector2(156,106))
         for crest in slot_faction_crests[key]:
             crest.custom_minimum_size = (
                 Vector2(22,22) if compact_landscape else Vector2(28,28))
         slot_buttons[key].custom_minimum_size.y = 44 if compact_landscape else 48
-        slot_buttons[key].add_theme_font_size_override("font_size",14 if compact_landscape else 16)
+        slot_buttons[key].add_theme_font_size_override("font_size",14 if tiny else 16)
         slot_bodies[key].add_theme_constant_override(
             "separation",4 if compact_landscape else 7)
     confirm_load_button.custom_minimum_size = (
@@ -231,7 +233,7 @@ func reflow_for_size(viewport: Vector2) -> void:
     cancel_load_button.custom_minimum_size = (
         Vector2(95,44) if compact_landscape else Vector2(112,48))
     confirmation_label.add_theme_font_size_override(
-        "font_size",13 if compact_landscape else 15)
+        "font_size",13 if tiny else 15)
 
 func _slot(key: String) -> void:
     var card := PanelContainer.new()
@@ -381,7 +383,7 @@ func _word_button(key: String, ready: bool, damaged: bool) -> void:
         button.disabled = not ready
         button.text = "REVISAR Y CARGAR"
         Chrome.emphasize(button,"primary" if key == Slots.AUTO else "secondary")
-    button.add_theme_font_size_override("font_size",14 if compact_landscape else 16)
+    button.add_theme_font_size_override("font_size",14 if ViewMode.small_letters(compact_landscape) else 16)
 
 func _request(path: String) -> void:
     var key: String = Slots.key_of(path)

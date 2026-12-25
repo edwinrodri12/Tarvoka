@@ -114,6 +114,13 @@ static func set_interface_size(index: int) -> bool:
 	_size = clampi(index,0,SIZES.size()-1)
 	return _save()
 
+# Menus with little height draw smaller letters so that all fits. When the
+# height is little because the player asked for bigger letters, shrinking them
+# undid what was asked: "Muy grande" looked like "Normal". Then they keep
+# their size and the lists move.
+static func small_letters(low: bool) -> bool:
+	return low and interface_size() == 0
+
 # The whole window at once: every screen already adapts to its extent.
 static func apply_interface_size(window: Window) -> void:
 	window.content_scale_factor = SIZES[interface_size()]

@@ -139,7 +139,7 @@ func _ready() -> void:
     header.add_child(heading)
     var header_tag := Label.new()
     header_tag.text = "DESPLIEGUE · PARTIDA PERSONALIZADA"
-    header_tag.add_theme_font_size_override("font_size",12)
+    header_tag.add_theme_font_size_override("font_size",13)
     header_tag.add_theme_color_override("font_color",Chrome.MUTED)
     header_tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
     header.add_child(header_tag)
@@ -264,7 +264,7 @@ func _ready() -> void:
     map_column.add_child(preview_caption)
     legend = Label.new()
     legend.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    legend.add_theme_font_size_override("font_size",12)
+    legend.add_theme_font_size_override("font_size",13)
     legend.add_theme_color_override("font_color",Chrome.MUTED)
     map_column.add_child(legend)
 
@@ -336,7 +336,7 @@ func _ready() -> void:
         var rank := Label.new()
         rank.text = "TU EJÉRCITO" if side == 0 else "RIVAL"
         rival_rank = rank
-        rank.add_theme_font_size_override("font_size",12)
+        rank.add_theme_font_size_override("font_size",13)
         rank.add_theme_color_override("font_color",Chrome.GOLD)
         profile_column.add_child(rank)
         var member := HBoxContainer.new()
@@ -367,7 +367,7 @@ func _ready() -> void:
     faction_summary = Label.new()
     faction_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     faction_summary.add_theme_color_override("font_color",Chrome.TEXT)
-    faction_summary.add_theme_font_size_override("font_size",12)
+    faction_summary.add_theme_font_size_override("font_size",14)
     faction_column.add_child(faction_summary)
     for i in range(Conquest.Commands.MAX_COMMANDS-2):
         var field: OptionButton = _picker(faction_column,"Nación",Style.FACTIONS.map(func(info): return info["name"]))
@@ -401,7 +401,7 @@ func _ready() -> void:
     signal_picker = _picker(content,"Señal",["5 puntos · rápida","10 puntos · media","20 puntos · larga"])
     signal_picker.get_popup().add_theme_constant_override("v_separation",22)
     balance_picker = _picker(content,"Equilibrio",["Entrenamiento","Dos fuerzas simétricas"])
-    first_picker = _picker(content,"Primer turno",["Azul (jugador)","Rojo (rival)"])
+    first_picker = _picker(content,"Primer turno",["Empiezas tú","Empieza el rival"])
 
     weather_picker = _picker(content,"Clima",[
         "Despejado · movilidad normal",
@@ -411,7 +411,7 @@ func _ready() -> void:
     weather_picker.item_selected.connect(func(_index: int): weather_lock.set_pressed_no_signal(true))
     weather_cycle_picker = _picker(content,"Cambios",[
         "Sin cambios de clima",
-        "Clima cambiante al azar durante la batalla"
+        "El clima cambia durante la batalla"
     ])
     enemy_intel_picker = _picker(content,"Info. enemiga",[
         "Completa · vida, movimiento y alcance",
@@ -435,7 +435,7 @@ func _ready() -> void:
     var buildings_help := Label.new()
     buildings_help.text = "Desmarca los que no quieras. Ciudades y cuarteles están siempre; los astilleros solo salen donde hay agua para navegar."
     buildings_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    buildings_help.add_theme_font_size_override("font_size",12)
+    buildings_help.add_theme_font_size_override("font_size",14)
     buildings_help.add_theme_color_override("font_color",Chrome.MUTED)
     content.add_child(buildings_help)
     _section(content,"06  /  ORDEN DE DESPLIEGUE")

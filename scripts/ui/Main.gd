@@ -983,8 +983,8 @@ func _ready() -> void:
     first_picker = OptionButton.new()
     first_picker.custom_minimum_size.y = 54
     first_picker.add_theme_font_size_override("font_size", 16)
-    first_picker.add_item("Azul (jugador) primero", 0)
-    first_picker.add_item("Rojo (IA / jugador 2) primero", 1)
+    first_picker.add_item("Empiezas tú", 0)
+    first_picker.add_item("Empieza el rival", 1)
     first_picker.select(0)
     panel.add_child(first_picker)
     var first_help := Label.new()
@@ -1052,7 +1052,7 @@ func _ready() -> void:
     weather_cycle_picker.name = "PronosticoMeteorologicoAvanzado"
     weather_cycle_picker.custom_minimum_size.y = 54
     weather_cycle_picker.add_item("Clima fijo (partida tradicional)",0)
-    weather_cycle_picker.add_item("Clima cambiante al azar durante la batalla",1)
+    weather_cycle_picker.add_item("El clima cambia durante la batalla",1)
     weather_cycle_picker.select(1 if board.state.has("weather_cycle") else 0)
     panel.add_child(weather_cycle_picker)
 
@@ -1507,7 +1507,7 @@ func _build_battle_hud() -> void:
     action_rows.add_child(actions)
 
     compact_menu_button = Button.new()
-    compact_menu_button.text = "Menu"
+    compact_menu_button.text = "Menú"
     compact_menu_button.custom_minimum_size.y = 48
     compact_menu_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     compact_menu_button.pressed.connect(_open_command_menu)
@@ -2795,7 +2795,7 @@ func _new_game() -> void:
         mode_name = "Simétrico"
         roster_name = "Conquista: infantería y ciudades"
     var urban_name := "ciudades e instalaciones" if economy_picker.get_selected_id() == 1 else "sin economía"
-    var starter_name := "Azul" if first_picker.get_selected_id() == 0 else "Rojo"
+    var starter_name := first_picker.get_item_text(first_picker.selected)
     var dimensions: Vector2i = _selected_map_size()
     var map_name: String = "%s (%d × %d)" % [Scenarios.label(scenario_picker.get_selected_id()),dimensions.x,dimensions.y]
     var biome_name: String = Winter.label_for(
@@ -2806,7 +2806,7 @@ func _new_game() -> void:
         # Nothing is replaced: the saved battle waits for its player.
         _confirm_new_game()
         return
-    new_game_dialog.dialog_text = "%s\n%s · Comienza %s\n%s · %s · %s\n%s · bioma %s · %s" % [
+    new_game_dialog.dialog_text = "%s\n%s · %s\n%s · %s · %s\n%s · bioma %s · %s" % [
         map_name, objective_name, starter_name, mode_name, roster_name, urban_name,
         fog_name, biome_name, weather_name]
     var match_identity: Dictionary = _pending_visual_factions if Identity.is_valid(_pending_visual_factions) else Identity.from_state(board.state)
@@ -3894,7 +3894,7 @@ func _power_cue()->void:
     if board.can_develop():
         available=preload("res://scripts/core/CommanderPowers.gd").describe(board.state).ready
     command_menu_button.text="MANDO · PODER LISTO" if available else "CENTRO DE MANDO"
-    compact_menu_button.text="Poder" if available else "Menu"
+    compact_menu_button.text="Poder" if available else "Menú"
     if immersive_battle_hud!=null:
         var access:Button=immersive_battle_hud.menu_button
         access.text="★" if available else "☰"

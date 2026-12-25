@@ -9,6 +9,7 @@ signal brought(battle: bool) # Whether another battle is going on now.
 const Transfer = preload("res://scripts/core/SaveTransfer.gd")
 const Slots = preload("res://scripts/core/SaveSlots.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
+const ViewMode = preload("res://scripts/ui/BattleViewMode.gd")
 const PARTS := ["story","battles","maps"]
 const DONE := Color("#75CDB2")
 const SEND := "Pégalo en un mensaje para ti, por correo o por chat, y ábrelo en el otro teléfono. Si la otra instalación está en este mismo teléfono, ábrela y pégalo directamente."
@@ -319,7 +320,7 @@ func _undo() -> void:
 
 func reflow_for_size(viewport: Vector2) -> void:
 	var small: bool = viewport.y <= 560.0
-	title.add_theme_font_size_override("font_size",17 if small else 21)
+	title.add_theme_font_size_override("font_size",17 if ViewMode.small_letters(small) else 21)
 	about.visible = not small
 	for button in find_children("*","Button",true,false):
 		button.custom_minimum_size.y = 44 if small else 48

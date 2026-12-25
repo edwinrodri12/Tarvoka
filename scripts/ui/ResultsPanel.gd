@@ -157,7 +157,7 @@ func _ready() -> void:
     stats_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     stats_column.add_theme_constant_override("separation",8)
     _scroll_content.add_child(stats_column)
-    hint_label = _label("«Ver mapa» muestra cómo quedó el campo de batalla.",12,Color("#9FB3C4"))
+    hint_label = _label("«Ver mapa» muestra cómo quedó el campo de batalla.",14,Color("#9FB3C4"))
     statistics_stack.add_child(hint_label)
 
     action_buttons = HBoxContainer.new()

@@ -789,7 +789,7 @@ func _check_weapon_footprint_order_and_benchmark()->void:
 # and qualifications of calls to existing Hints helpers have changed.
 func _summary_full_reference(state: Dictionary, unit_id: String, viewer:int=-1) -> String:
     if unit_id.is_empty() or not state.get("units") is Array:
-        return "Toca una unidad azul para ver su alcance."
+        return "Toca una de tus unidades para ver su alcance."
     if not state.get("faction") is int or state["faction"] not in [0,1]:
         return "Unidad no disponible."
     if viewer==-1:
@@ -859,7 +859,7 @@ func _summary_full_reference(state: Dictionary, unit_id: String, viewer:int=-1) 
                 if Logistics.fuel_capacity(role_key) > 0:
                     additions += ", +%d combustible" % int(supply_order["fuel"])
                 text += "\nRecarga desde %s: %s (%s)" % [
-                    "camion" if str(supply_order["source_kind"]) == "truck" else "base",
+                    "camión" if str(supply_order["source_kind"]) == "truck" else "base",
                     additions,
                     "sin costo" if int(supply_order["cost"]) == 0 else "-%d créditos" % int(supply_order["cost"])
                 ]
@@ -868,7 +868,7 @@ func _summary_full_reference(state: Dictionary, unit_id: String, viewer:int=-1) 
                         int(supply_order["cargo_ammo"]), int(supply_order["cargo_fuel"])
                     ]
         if unit.has("domain") or unit.has("target_domains"):
-            text += " | Dominio: %s | Objetivos: %s" % [Domains.domain(unit), ", ".join(Domains.targets(unit))]
+            text += " | Dominio: %s | Objetivos: %s" % [Domains.names([Domains.domain(unit)]), Domains.names(Domains.targets(unit))]
         if Visibility.enabled(state):
             text += " | Visión %d" % int(unit.get("vision", Visibility.DEFAULT_VISION))
         # The selected own unit is necessarily in the player's sight.
@@ -901,7 +901,7 @@ func _summary_full_reference(state: Dictionary, unit_id: String, viewer:int=-1) 
                 var retaliates: int = int(target.get("counter_damage",0))
                 damages.append("%s: -%d%s" % [str(target["id"]), int(target["damage"]),
                     " (posible respuesta hasta -%d propia)" % retaliates if retaliates > 0 else " (sin respuesta prevista)"])
-            text += " | Danio estimado " + ", ".join(damages)
+            text += " | Daño estimado " + ", ".join(damages)
         var camp_service:String=Hints.camp_service_summary(state,unit_id,viewer)
         if not camp_service.is_empty():
             text += "\n" + camp_service
@@ -1043,7 +1043,7 @@ func _check_summary_coverage_witness()->void:
 # Frozen unit_summary from a1ef6fd1, with only function name and Hints qualifications changed.
 func _summary_separate_sight_reference(state: Dictionary, unit_id: String, viewer:int=-1) -> String:
     if unit_id.is_empty() or not state.get("units") is Array:
-        return "Toca una unidad azul para ver su alcance."
+        return "Toca una de tus unidades para ver su alcance."
     if not state.get("faction") is int or state["faction"] not in [0,1]:
         return "Unidad no disponible."
     if viewer==-1:
@@ -1113,7 +1113,7 @@ func _summary_separate_sight_reference(state: Dictionary, unit_id: String, viewe
                 if Logistics.fuel_capacity(role_key) > 0:
                     additions += ", +%d combustible" % int(supply_order["fuel"])
                 text += "\nRecarga desde %s: %s (%s)" % [
-                    "camion" if str(supply_order["source_kind"]) == "truck" else "base",
+                    "camión" if str(supply_order["source_kind"]) == "truck" else "base",
                     additions,
                     "sin costo" if int(supply_order["cost"]) == 0 else "-%d créditos" % int(supply_order["cost"])
                 ]
@@ -1122,7 +1122,7 @@ func _summary_separate_sight_reference(state: Dictionary, unit_id: String, viewe
                         int(supply_order["cargo_ammo"]), int(supply_order["cargo_fuel"])
                     ]
         if unit.has("domain") or unit.has("target_domains"):
-            text += " | Dominio: %s | Objetivos: %s" % [Domains.domain(unit), ", ".join(Domains.targets(unit))]
+            text += " | Dominio: %s | Objetivos: %s" % [Domains.names([Domains.domain(unit)]), Domains.names(Domains.targets(unit))]
         if Visibility.enabled(state):
             text += " | Visión %d" % int(unit.get("vision", Visibility.DEFAULT_VISION))
         # The selected own unit is necessarily in the player's sight.
@@ -1155,7 +1155,7 @@ func _summary_separate_sight_reference(state: Dictionary, unit_id: String, viewe
                 var retaliates: int = int(target.get("counter_damage",0))
                 damages.append("%s: -%d%s" % [str(target["id"]), int(target["damage"]),
                     " (posible respuesta hasta -%d propia)" % retaliates if retaliates > 0 else " (sin respuesta prevista)"])
-            text += " | Danio estimado " + ", ".join(damages)
+            text += " | Daño estimado " + ", ".join(damages)
         var camp_service:String=Hints.camp_service_summary(state,unit_id,viewer)
         if not camp_service.is_empty():
             text += "\n" + camp_service

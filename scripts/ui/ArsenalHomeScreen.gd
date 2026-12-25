@@ -13,6 +13,7 @@ const Icon = preload("res://scripts/ui/UnitArtIcon.gd")
 const SpriteAtlas = preload("res://scripts/ui/UnitSpriteAtlas.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
+const ViewMode = preload("res://scripts/ui/BattleViewMode.gd")
 const Backdrop = preload("res://scripts/ui/GameUiBackdrop.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 
@@ -167,7 +168,7 @@ func _ready() -> void:
         var button := Button.new()
         button.text = Roles.label(role)
         button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-        button.clip_text = true
+        button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
         button.custom_minimum_size.y = 52
         button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         button.tooltip_text = role
@@ -191,7 +192,7 @@ func _ready() -> void:
         site_button.custom_minimum_size.y = 52
         site_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         site_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-        site_button.clip_text = true
+        site_button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
         site_button.pressed.connect(_select_site.bind(site_key))
         site_row.add_child(site_button)
         site_buttons[site_key] = site_button
@@ -233,7 +234,8 @@ func _ready() -> void:
     illustration.add_theme_stylebox_override("panel",
         Chrome.box_style(Color("#12293B"),Chrome.EDGE,7,5))
     preview_row.add_child(illustration)
-    var preview_center := CenterContainer.new()
+    # As large as its place allows: it grows with the text next to it.
+    var preview_center := AspectRatioContainer.new()
     illustration.add_child(preview_center)
     unit_preview = Preview.new()
     preview_center.add_child(unit_preview)
@@ -261,7 +263,7 @@ func _ready() -> void:
     details.add_child(unit_stats)
     unit_note = Label.new()
     unit_note.add_theme_color_override("font_color",Chrome.MUTED)
-    unit_note.add_theme_font_size_override("font_size",12)
+    unit_note.add_theme_font_size_override("font_size",14)
     unit_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     details.add_child(unit_note)
     var notice := Label.new()
@@ -284,7 +286,7 @@ func _ready() -> void:
     dossier.add_child(emblem_panel)
     var emblem_label := Label.new()
     emblem_label.text = "ESCUDO DE FACCIÓN"
-    emblem_label.add_theme_font_size_override("font_size",12)
+    emblem_label.add_theme_font_size_override("font_size",13)
     emblem_label.add_theme_color_override("font_color",Chrome.GOLD)
     emblem_panel.add_child(emblem_label)
     faction_emblem = TextureRect.new()
@@ -300,7 +302,7 @@ func _ready() -> void:
     var footer := Label.new()
     footer.text = "El color identifica a la facción. La vista previa no cambia tu partida."
     footer.add_theme_color_override("font_color",Chrome.MUTED)
-    footer.add_theme_font_size_override("font_size",12)
+    footer.add_theme_font_size_override("font_size",13)
     footer.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     dossier.add_child(footer)
     _select_role(str(Roles.catalog()[0]))
@@ -317,7 +319,7 @@ func _control(parent: HBoxContainer, caption: String, options: Array) -> OptionB
     var label := Label.new()
     label.text = caption
     label.add_theme_color_override("font_color",Chrome.GOLD)
-    label.add_theme_font_size_override("font_size",12)
+    label.add_theme_font_size_override("font_size",14)
     field.add_child(label)
     var picker := OptionButton.new()
     picker.custom_minimum_size.y = 48
@@ -456,20 +458,21 @@ func _reflow() -> void:
         return
     var viewport: Vector2 = SafeMenuExtent.extent(self)
     compact_landscape = viewport.x > viewport.y and viewport.y <= 560.0
+    var tiny: bool = ViewMode.small_letters(compact_landscape)
     content_rail.vertical = viewport.y > viewport.x * 1.12
     var icon_size: int = 104 if compact_landscape else (150 if viewport.y < 720 else 236)
     unit_preview.custom_minimum_size = Vector2(icon_size,icon_size)
-    page_heading.add_theme_font_size_override("font_size",18 if compact_landscape else 25)
-    unit_name.add_theme_font_size_override("font_size",18 if compact_landscape else 25)
-    unit_stats.add_theme_font_size_override("font_size",12 if compact_landscape else 13)
+    page_heading.add_theme_font_size_override("font_size",18 if tiny else 25)
+    unit_name.add_theme_font_size_override("font_size",18 if tiny else 25)
+    unit_stats.add_theme_font_size_override("font_size",12 if tiny else 14)
     catalog_status.visible = not compact_landscape
     for role in role_buttons:
-        role_buttons[role].add_theme_font_size_override("font_size",13 if compact_landscape else 16)
+        role_buttons[role].add_theme_font_size_override("font_size",13 if tiny else 16)
     back_button.custom_minimum_size.y = 46 if compact_landscape else 48
     for i in range(category_buttons.size()):
         category_buttons[i].custom_minimum_size.y = 44 if compact_landscape else 48
         category_buttons[i].add_theme_font_size_override(
-            "font_size",12 if compact_landscape else 16)
+            "font_size",12 if tiny else 16)
         category_buttons[i].text = (["TIERRA","AIRE","MAR","BASES"][i]
             if compact_landscape else
             "%s  %d" % [CATEGORIES[i],SITES.size() if i == 3 else Roles.catalog().filter(func(role): return _role_category(role) == i).size()])

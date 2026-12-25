@@ -9,6 +9,7 @@ signal confirmed(values: Dictionary)
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
+const ViewMode = preload("res://scripts/ui/BattleViewMode.gd")
 const Backdrop = preload("res://scripts/ui/GameUiBackdrop.gd")
 
 var active_side := 0
@@ -25,6 +26,7 @@ var header_title: Label
 var header_back_button: Button
 var dossier_balance_note: Label
 var compact_landscape := false
+var tiny := false # Little room and letters of the normal size.
 var faction_grid: GridContainer
 var matchup_caption: Label
 var content_rail: BoxContainer
@@ -207,7 +209,7 @@ func _ready() -> void:
         faction_buttons.append(choice)
         var assigned := Label.new()
         assigned.name = "Asignado%d" % i
-        assigned.add_theme_font_size_override("font_size",10)
+        assigned.add_theme_font_size_override("font_size",13)
         assigned.add_theme_color_override("font_color",Chrome.GOLD)
         assigned.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
         row.add_child(assigned)
@@ -294,7 +296,7 @@ func _ready() -> void:
     commander_notice.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
     commander_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     commander_notice.add_theme_color_override("font_color",Chrome.MUTED)
-    commander_notice.add_theme_font_size_override("font_size",12)
+    commander_notice.add_theme_font_size_override("font_size",13)
     commander_box.add_child(commander_notice)
     commander_portrait = TextureRect.new()
     commander_portrait.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -379,7 +381,7 @@ func _refresh() -> void:
         var side_index: int = Identity.index_for(str(selected[str(side)]))
         var name: String = str(Style.faction_info(side_index).get("name",""))
         side_buttons[side].text = ("%s · %s" % ["JUGADOR" if side == 0 else "RIVAL",name])
-        if compact_landscape:
+        if tiny:
             side_buttons[side].text = "JUGADOR" if side == 0 else "RIVAL"
         side_buttons[side].tooltip_text = "Cambiar la facción de %s" % name
         side_commander_portraits[side].texture = Style.commander_texture(side_index)
@@ -394,7 +396,7 @@ func _refresh() -> void:
             "TÚ" if str(selected["0"]) == key else
             ("RIVAL" if str(selected["1"]) == key else ""))
         faction_buttons[i].text = ("✓ " if i == idx else "") + str(Style.FACTIONS[i]["name"])
-        if compact_landscape:
+        if tiny:
             faction_buttons[i].text = ("✓ " if i == idx else "") + [
                 "Alianza","Escarlata","Verde","Solar",
                 "Violeta","Ámbar","Turquesa","Ónix"][i]
@@ -445,11 +447,12 @@ func reflow_for_size(viewport: Vector2) -> void:
     # Compact LANDSCAPE must be laid out by available height too. The old
     # 2x4 roster would overflow inside Android's shorter browser/OS safe area.
     compact_landscape = not is_portrait_layout and viewport.y <= 560.0
+    tiny = ViewMode.small_letters(compact_landscape)
     content_rail.vertical = is_portrait_layout
     if faction_grid != null:
         faction_grid.columns = (
             1 if is_portrait_layout else
-            (4 if compact_landscape and viewport.x >= 760.0 else 2))
+            (4 if tiny and viewport.x >= 760.0 else 2))
     # Portrait headers and long real faction names cannot fit side-by-side.
     # Stack them instead of allowing "Volver" and "Rival" off-screen.
     if header_row != null:
@@ -460,7 +463,7 @@ func reflow_for_size(viewport: Vector2) -> void:
         header_note.visible = not compact_landscape
     if header_title != null:
         header_title.add_theme_font_size_override(
-            "font_size",16 if compact_landscape else 23)
+            "font_size",16 if tiny else 23)
     if header_back_button != null:
         header_back_button.text = "‹ VOLVER" if compact_landscape else "‹ VOLVER A ESCARAMUZA"
         header_back_button.custom_minimum_size = (
@@ -474,7 +477,7 @@ func reflow_for_size(viewport: Vector2) -> void:
     for side_button in side_buttons:
         side_button.custom_minimum_size.y = 44 if compact_landscape else 51
         side_button.add_theme_font_size_override(
-            "font_size",12 if compact_landscape else 16)
+            "font_size",12 if tiny else 16)
     for strip in faction_color_bars:
         strip.visible = not compact_landscape
     for emblem in faction_card_emblems:
@@ -484,21 +487,21 @@ func reflow_for_size(viewport: Vector2) -> void:
         button.custom_minimum_size = (
             Vector2(56,44) if compact_landscape else Vector2(104,52))
         button.add_theme_font_size_override(
-            "font_size",10 if compact_landscape else 15)
+            "font_size",10 if tiny else 15)
     for assigned in faction_assignment_labels:
         assigned.visible = not compact_landscape
     if matchup_caption != null:
         matchup_caption.visible = not compact_landscape
     if dossier_balance_note != null:
-        dossier_balance_note.visible = not compact_landscape
+        dossier_balance_note.visible = not tiny
     if preview_motif != null:
         preview_motif.visible = not compact_landscape
     if preview_commander != null:
-        preview_commander.visible = not compact_landscape
+        preview_commander.visible = not tiny
     if confirm_button != null:
         confirm_button.custom_minimum_size.y = 48 if compact_landscape else 58
         confirm_button.add_theme_font_size_override(
-            "font_size",13 if compact_landscape else 17)
+            "font_size",13 if tiny else 17)
 
     if chooser_card != null and dossier_card != null:
         if is_portrait_layout:

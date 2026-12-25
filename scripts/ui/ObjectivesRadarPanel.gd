@@ -94,11 +94,11 @@ func _ready() -> void:
         metric.text = "%s  —" % spec[1]
         metric.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
         metric.clip_text = true
-        metric.add_theme_font_size_override("font_size",12)
+        metric.add_theme_font_size_override("font_size",13)
         metric.add_theme_color_override("font_color",GameUiTheme.GOLD)
         panel.add_child(metric)
         metric_labels[spec[0]] = metric
-    summary_label = _label("",12,Color("#BED5E4"))
+    summary_label = _label("",13,Color("#BED5E4"))
     column.add_child(summary_label)
     tabs = TabContainer.new()
     tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -138,6 +138,7 @@ func _layout_drawer() -> void:
 func reflow_for_size(extent: Vector2) -> void:
     var portrait: bool = extent.y > extent.x*1.08
     radar_compact = not portrait and extent.y <= 560.0
+    var tiny: bool = ViewMode.small_letters(radar_compact)
     # The 3D ground rests while this is open: nothing to leave in sight.
     set_anchor(SIDE_LEFT,0.01 if portrait or ViewMode.always_3d() else (0.32 if radar_compact else 0.38))
     set_anchor(SIDE_RIGHT,0.99)
@@ -148,19 +149,19 @@ func reflow_for_size(extent: Vector2) -> void:
     offset_top = 0
     offset_bottom = 0
     header_label.text = "OBJETIVOS / TARVOKA" if radar_compact else "TARVOKA  /  OBJETIVOS"
-    header_label.add_theme_font_size_override("font_size",17 if radar_compact else 21)
+    header_label.add_theme_font_size_override("font_size",17 if tiny else 21)
     close_button.text = "‹ VOLVER" if radar_compact else "‹ VOLVER AL MAPA"
     faction_mark.custom_minimum_size = (
         Vector2(28,28) if radar_compact else Vector2(37,37))
     close_button.custom_minimum_size = Vector2(88,44) if radar_compact else Vector2(148,46)
     summary_label.visible = not radar_compact
     for key in metric_labels:
-        metric_labels[key].add_theme_font_size_override("font_size",10 if radar_compact else 12)
-    tabs.add_theme_font_size_override("font_size",12 if radar_compact else 16)
+        metric_labels[key].add_theme_font_size_override("font_size",10 if tiny else 13)
+    tabs.add_theme_font_size_override("font_size",12 if tiny else 16)
     if is_instance_valid(mission_label):
-        mission_label.add_theme_font_size_override("font_size",17 if radar_compact else 21)
+        mission_label.add_theme_font_size_override("font_size",17 if tiny else 21)
     if is_instance_valid(mission_caption):
-        mission_caption.add_theme_font_size_override("font_size",12 if radar_compact else 14)
+        mission_caption.add_theme_font_size_override("font_size",12 if tiny else 14)
     SafeOverlay.remap_legacy_anchors(self,SafeOverlay.parent_rect(self,_safe_overlay_viewport))
 
 func _label(content: String, size: int = 15, color: Color = Color("#D8E5ED")) -> Label:
@@ -345,7 +346,7 @@ func render() -> void:
     var mission_column := VBoxContainer.new()
     mission_column.add_theme_constant_override("separation",5)
     mission_banner.add_child(mission_column)
-    mission_column.add_child(_label("MISIÓN ACTIVA",12,GameUiTheme.GOLD))
+    mission_column.add_child(_label("MISIÓN ACTIVA",13,GameUiTheme.GOLD))
     mission_label = _label(str(_data.get("objective","")),17 if radar_compact else 21,Color("#F5E9CD"))
     mission_column.add_child(mission_label)
     mission_caption = _label(str(_data.get("details","")),12 if radar_compact else 14,Color("#C1D7E1"))

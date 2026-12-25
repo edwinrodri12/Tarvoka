@@ -22,6 +22,7 @@ signal unit_details_requested(unit_id: String)
 signal safe_layout_changed
 
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
+const ViewMode = preload("res://scripts/ui/BattleViewMode.gd")
 const Factions = preload("res://scripts/ui/VisualStyle.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
@@ -162,7 +163,7 @@ func _build() -> void:
     signal_label.clip_text = true
     signal_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
     signal_label.hide()
-    autosave_notice = _label(turn_status,"SIN GUARDAR",11,Color("#FFC078"))
+    autosave_notice = _label(turn_status,"SIN GUARDAR",13,Color("#FFC078"))
     autosave_notice.name = "AvisoAutoguardadoMovil"
     autosave_notice.clip_text = true
     autosave_notice.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -308,12 +309,12 @@ func _build() -> void:
     unit_row.add_child(unit_words)
     unit_name = _label(unit_words,"",15,Chrome.TEXT)
     unit_name.clip_text = true
-    unit_stats = _label(unit_words,"",12,Chrome.GOLD)
+    unit_stats = _label(unit_words,"",14,Chrome.GOLD)
     unit_stats.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     camp_action_button=Button.new()
     camp_action_button.name="OrdenCampamentoContextual"
     camp_action_button.custom_minimum_size=Vector2(82,44)
-    camp_action_button.add_theme_font_size_override("font_size",11)
+    camp_action_button.add_theme_font_size_override("font_size",13)
     camp_action_button.pressed.connect(func(): camp_action_requested.emit())
     unit_row.add_child(camp_action_button)
     camp_action_button.hide()
@@ -333,8 +334,8 @@ func _build() -> void:
     order_words.mouse_filter = Control.MOUSE_FILTER_IGNORE
     order_row.add_child(order_words)
     order_title = _label(order_words,"",14,Chrome.GOLD)
-    order_detail = _label(order_words,"",12,Chrome.TEXT)
-    order_advisory = _label(order_words,"",11,Chrome.GOLD)
+    order_detail = _label(order_words,"",13,Chrome.TEXT)
+    order_advisory = _label(order_words,"",13,Chrome.GOLD)
     for line in [order_title,order_detail,order_advisory]:
         line.clip_text = true
         line.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -614,7 +615,8 @@ func _refresh_signal(state: Dictionary) -> void:
     var facts: Dictionary = TurnReadout.strategic_header(state,bool(board.ai_enabled)) if state.has("control") else {}
     var summary := ""
     if facts.get("relay_visible",false):
-        summary = "Azul %d · Rojo %d · Meta %d" % [facts["signal"][0],facts["signal"][1],facts.signal_target]
+        var own: int = 0 if bool(board.ai_enabled) else int(state["faction"])
+        summary = "Tú %d · Rival %d · Meta %d" % [facts["signal"][own],facts["signal"][1-own],facts.signal_target]
     signal_label.text = summary
     signal_label.visible = not summary.is_empty() and not autosave_notice.visible
     objective_button.tooltip_text = facts.get("relay_text","Misión y objetivos") if not summary.is_empty() else "Misión y objetivos"
@@ -903,11 +905,12 @@ func reflow_for_size(viewport: Vector2) -> void:
         return
     if _safe_hud_layout:
         viewport = size
-    compact_phone = viewport.x < 1000.0 or viewport.y < 530.0
+    compact_phone = viewport.x < 980.0 or viewport.y < 530.0
+    var tiny: bool = ViewMode.small_letters(compact_phone)
     game_label.visible = not compact_phone
-    weather_label.add_theme_font_size_override("font_size",11 if compact_phone else 14)
-    turn_label.add_theme_font_size_override("font_size",12 if compact_phone else 15)
-    signal_label.add_theme_font_size_override("font_size",11 if compact_phone else 13)
+    weather_label.add_theme_font_size_override("font_size",11 if tiny else 14)
+    turn_label.add_theme_font_size_override("font_size",12 if tiny else 15)
+    signal_label.add_theme_font_size_override("font_size",11 if tiny else 13)
     # A clipped label has no intrinsic width. The old compact row hid the
     # only expanding sibling (game_label), collapsing the turn title.
     turn_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -919,7 +922,7 @@ func reflow_for_size(viewport: Vector2) -> void:
     faction_crest.custom_minimum_size = (
         Vector2(28,28) if compact_phone else Vector2(37,37))
     credits_label.add_theme_font_size_override(
-        "font_size",11 if compact_phone else 14)
+        "font_size",11 if tiny else 14)
     radar.custom_minimum_size = Vector2.ZERO
     if compact_phone:
         # Use the actual themed button minimum, not just the nominal 44px
@@ -952,9 +955,9 @@ func reflow_for_size(viewport: Vector2) -> void:
             _corner(cargo_button,Control.PRESET_BOTTOM_RIGHT,-425,-126,-205,-77)
         unit_icon.custom_minimum_size = Vector2(52,52)
         unit_name.add_theme_font_size_override("font_size",13)
-        unit_stats.add_theme_font_size_override("font_size",11)
-        order_title.add_theme_font_size_override("font_size",12)
-        order_detail.add_theme_font_size_override("font_size",11)
+        unit_stats.add_theme_font_size_override("font_size",13)
+        order_title.add_theme_font_size_override("font_size",14)
+        order_detail.add_theme_font_size_override("font_size",13)
     else:
         _corner(radar_panel,Control.PRESET_TOP_LEFT,10,65,188,178)
         camera_buttons.vertical = true
@@ -968,6 +971,6 @@ func reflow_for_size(viewport: Vector2) -> void:
         _corner(cargo_button,Control.PRESET_BOTTOM_RIGHT,-447,-136,-217,-84)
         unit_icon.custom_minimum_size = Vector2(65,65)
         unit_name.add_theme_font_size_override("font_size",15)
-        unit_stats.add_theme_font_size_override("font_size",12)
+        unit_stats.add_theme_font_size_override("font_size",14)
         order_title.add_theme_font_size_override("font_size",14)
-        order_detail.add_theme_font_size_override("font_size",12)
+        order_detail.add_theme_font_size_override("font_size",13)

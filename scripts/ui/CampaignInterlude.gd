@@ -193,12 +193,26 @@ func _layout() -> void:
 	_crest.size = Vector2.ONE*tall
 	_crest.position = Vector2(size.x*0.62-_crest.size.x*0.5,size.y*0.5-_crest.size.y*0.5)
 	_portrait.size = Vector2(size.x*0.34,size.x*0.34*113.0/160.0)
-	_unit.size = Vector2.ONE*minf(size.x*0.38,tall*0.68)
-	_unit.position = Vector2(edge+(size.x*0.38-_unit.size.x)*0.5,bar+tall*0.05)
-	_unit_name.size = Vector2(size.x*0.38,30)
+	# As wide as the panel at its foot, where the slanted line comes closest.
+	# Long names take two lines and large letters more: the model gives way.
+	var column := size.x*0.38-edge*0.8
+	var named := _unit_name.text.replace("\n"," · ")
+	_unit_name.text = named if _tall(_unit_name,named,INF) >= _tall(_unit_name,named,column) else named.replace(" · ","\n")
+	var name_tall := _tall(_unit_name,_unit_name.text,column)
+	var text_tall := _tall(_unit_text,_unit_text.text,column)
+	_unit.size = Vector2.ONE*maxf(96.0,minf(minf(column,tall*0.68),tall*0.92-name_tall-text_tall))
+	_unit.position = Vector2(edge+(column-_unit.size.x)*0.5,bar+tall*0.05)
+	_unit_name.size = Vector2(column,name_tall)
 	_unit_name.position = Vector2(edge,_unit.position.y+_unit.size.y+2.0)
-	_unit_text.size = Vector2(size.x*0.38,60)
-	_unit_text.position = _unit_name.position+Vector2(0,32)
+	_unit_text.size = Vector2(column,text_tall)
+	_unit_text.position = _unit_name.position+Vector2(0,name_tall)
+
+# A label that folds its lines only knows its height one frame later.
+func _tall(label: Label, text: String, width: float) -> float:
+	var points: int = label.get_theme_font_size("font_size")
+	var line: float = label.get_theme_font("font").get_height(points)
+	var body: float = label.get_theme_font("font").get_multiline_string_size(text,HORIZONTAL_ALIGNMENT_CENTER,width if is_finite(width) else -1.0,points).y
+	return body+roundf(body/line)*label.get_theme_constant("line_spacing")
 
 func _process(delta: float) -> void:
 	_clock += minf(delta,0.1) # A slow frame must not swallow a scene.

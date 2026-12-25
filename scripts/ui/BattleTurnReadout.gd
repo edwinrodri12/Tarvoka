@@ -144,7 +144,8 @@ static func strategic_header(state: Dictionary, vs_ai: bool) -> Dictionary:
             output["relay_visible"] = true
             output["signal"] = scores.duplicate()
             output["signal_target"] = target
-            var relay_text: String = "SEÑAL · Azul %d | Rojo %d / %d" % [scores[0],scores[1],target]
+            var relay_text: String = "SEÑAL · %s %d | %s %d / %d" % [
+                Identity.team_name(state,0,viewer),scores[0],Identity.team_name(state,1,viewer),scores[1],target]
             var fair: Variant = control.get("fair_round",false)
             var paired: Variant = control.get("round_scoring",false)
             var turns: Variant = control.get("turns")

@@ -9,6 +9,7 @@ const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const TacticalHints = preload("res://scripts/core/TacticalHints.gd")
 const CampOverlay = preload("res://scripts/ui/CampMapOverlay.gd")
+const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 
 # Faction-aware facts for the landscape command dashboard. This is a
 # display-only observer: the owning side can see its full army, while enemy
@@ -50,10 +51,10 @@ static func field_summary(state: Dictionary, viewer: int = 0) -> String:
     if viewer not in [0,1]:
         return ""
     var facts: Dictionary = operational_snapshot(state,viewer)
-    var friendly := "%s: unidades %d | mover %d | atacar %d | PV %d" % ["AZUL" if viewer == 0 else "ROJO",facts["allies"],facts["move_ready"],facts["attack_ready"],facts["hp"]]
+    var friendly := "%s: unidades %d | mover %d | atacar %d | PV %d" % [Identity.team_name(state,viewer,viewer).to_upper(),facts["allies"],facts["move_ready"],facts["attack_ready"],facts["hp"]]
     if facts["fog"]:
         return friendly + "\nContactos enemigos visibles: %d (otros pueden estar ocultos)" % facts["contacts"]
-    return friendly + "\n%s: %d unidades activas" % ["ROJO" if viewer == 0 else "AZUL",facts["contacts"]]
+    return friendly + "\n%s: %d unidades activas" % [Identity.team_name(state,1-viewer,viewer).to_upper(),facts["contacts"]]
 
 # Legacy callers must not bypass the confirmed terminal report or expose
 # concealed enemy totals during an active battle.

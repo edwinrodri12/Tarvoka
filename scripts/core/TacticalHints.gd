@@ -363,7 +363,7 @@ static func terrain_name(kind: String) -> String:
 
 static func unit_summary(state: Dictionary, unit_id: String, viewer:int=-1) -> String:
     if unit_id.is_empty() or not state.get("units") is Array:
-        return "Toca una unidad azul para ver su alcance."
+        return "Toca una de tus unidades para ver su alcance."
     if not state.get("faction") is int or state["faction"] not in [0,1]:
         return "Unidad no disponible."
     if viewer==-1:
@@ -441,7 +441,7 @@ static func unit_summary(state: Dictionary, unit_id: String, viewer:int=-1) -> S
                 if Logistics.fuel_capacity(role_key) > 0:
                     additions += ", +%d combustible" % int(supply_order["fuel"])
                 text += "\nRecarga desde %s: %s (%s)" % [
-                    "camion" if str(supply_order["source_kind"]) == "truck" else "base",
+                    "camión" if str(supply_order["source_kind"]) == "truck" else "base",
                     additions,
                     "sin costo" if int(supply_order["cost"]) == 0 else "-%d créditos" % int(supply_order["cost"])
                 ]
@@ -450,7 +450,7 @@ static func unit_summary(state: Dictionary, unit_id: String, viewer:int=-1) -> S
                         int(supply_order["cargo_ammo"]), int(supply_order["cargo_fuel"])
                     ]
         if unit.has("domain") or unit.has("target_domains"):
-            text += " | Dominio: %s | Objetivos: %s" % [Domains.domain(unit), ", ".join(Domains.targets(unit))]
+            text += " | Dominio: %s | Objetivos: %s" % [Domains.names([Domains.domain(unit)]), Domains.names(Domains.targets(unit))]
         if Visibility.enabled(state):
             text += " | Visión %d" % int(unit.get("vision", Visibility.DEFAULT_VISION))
         # The selected unit already passed viewer ownership and the
@@ -479,7 +479,7 @@ static func unit_summary(state: Dictionary, unit_id: String, viewer:int=-1) -> S
                 var retaliates: int = int(target.get("counter_damage",0))
                 damages.append("%s: -%d%s" % [str(target["id"]), int(target["damage"]),
                     " (posible respuesta hasta -%d propia)" % retaliates if retaliates > 0 else " (sin respuesta prevista)"])
-            text += " | Danio estimado " + ", ".join(damages)
+            text += " | Daño estimado " + ", ".join(damages)
         var camp_service:String=camp_service_summary(state,unit_id,viewer)
         if not camp_service.is_empty():
             text += "\n" + camp_service
@@ -570,17 +570,17 @@ static func _inspect_enemy_observed(state: Dictionary, enemy_id: String, viewer:
         label, enemy_id, int(enemy.get("hp",0)), int(enemy.get("attack",0)), int(enemy.get("defense",0))
     ]
     description += "\nMovimiento: %d puntos | Visión: %d | Dominio: %s" % [
-        base_move, int(enemy.get("vision",Visibility.DEFAULT_VISION)), Domains.domain(enemy)
+        base_move, int(enemy.get("vision",Visibility.DEFAULT_VISION)), Domains.names([Domains.domain(enemy)])
     ]
     if armed:
-        description += "\nAlcance de ataque: %d-%d casillas | Ataca: %s" % [minimum,maximum,", ".join(targets)]
+        description += "\nAlcance de ataque: %d-%d casillas | Ataca: %s" % [minimum,maximum,Domains.names(targets)]
     else:
         description += "\nSin ataque convencional"
     if Logistics.road_fast(enemy):
         description += "\nMovilidad de carretera: 2 casillas por punto (vehículo motorizado)"
-    description += "\nAzul: movimiento posible | Naranja: amenaza teorica tras mover y atacar."
+    description += "\nAzul: movimiento posible | Naranja: amenaza teórica tras mover y atacar."
     if fogged:
-        description += " Solo area visible."
+        description += " Solo área visible."
     description += "\n" + TerrainTactics.defensive_description(enemy,observed["terrain"],observed.get("economy",{}))
     description += "\nEstimaciones teóricas: no revelan combustible, munición ni acciones restantes."
     return {"valid":true, "moves":moves, "attacks":attacks, "summary":description, "id":enemy_id}

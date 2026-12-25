@@ -2076,13 +2076,7 @@ func tap_tactical_cell(cell: Vector2i) -> void:
             var owner_known: bool = not fogged or visible.has(cell) or int(site["owner"]) == own_side
             var owner_text := "desconocido"
             if owner_known:
-                match int(site["owner"]):
-                    0:
-                        owner_text = "Azul"
-                    1:
-                        owner_text = "Rojo"
-                    _:
-                        owner_text = "neutral"
+                owner_text = Identity.team_name(state,int(site["owner"]),own_side) if int(site["owner"]) in [0,1] else "neutral"
             if site["kind"] != "city" and int(site["owner"]) == own_side:
                 selected_factory_pos = cell if selected_factory_pos != cell else Vector2i(-1,-1)
                 message = "Instalación aliada: produce unidades y repone munición y combustible de su dominio." if selected_factory_pos == cell else "Instalación cancelada."

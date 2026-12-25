@@ -41,7 +41,7 @@ func _ready() -> void:
     info.add_child(_name)
     _status = Label.new()
     _status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    _status.add_theme_font_size_override("font_size",12 if compact else 14)
+    _status.add_theme_font_size_override("font_size",13 if compact else 14)
     _status.add_theme_color_override("font_color",Color("#AAC7DB"))
     info.add_child(_status)
     _health = ProgressBar.new()
@@ -64,13 +64,13 @@ func _ready() -> void:
     _tactics = Label.new()
     _tactics.name = "PerfilTactico"
     _tactics.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    _tactics.add_theme_font_size_override("font_size",12 if compact else 14)
+    _tactics.add_theme_font_size_override("font_size",13 if compact else 14)
     _tactics.add_theme_color_override("font_color",Color("#E6EDF3"))
     _tactics.hide()
     add_child(_tactics)
     _details = Label.new()
     _details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    _details.add_theme_font_size_override("font_size",12 if compact else 14)
+    _details.add_theme_font_size_override("font_size",13 if compact else 14)
     _details.add_theme_color_override("font_color",Color("#B5CED8"))
     add_child(_details)
     hide()

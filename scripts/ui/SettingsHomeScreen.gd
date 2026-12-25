@@ -199,7 +199,7 @@ func _ready() -> void:
         sound_levels[key]=slider
         sound_labels[key]=label
         slider.value_changed.connect(_sound_level_changed.bind(key))
-    sound_save_notice=_label(sound_panel,"No se pudo guardar. Se conserva el volumen anterior. Intenta de nuevo.",12,Chrome.GOLD)
+    sound_save_notice=_label(sound_panel,"No se pudo guardar. Se conserva el volumen anterior. Intenta de nuevo.",13,Chrome.GOLD)
     sound_save_notice.hide()
     info_panel = PanelContainer.new()
     info_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -227,9 +227,10 @@ func _ready() -> void:
     controls_scroll.resized.connect(_fit_practice_board)
     var footer := HBoxContainer.new()
     footer.custom_minimum_size.y = 42
+    footer.alignment = BoxContainer.ALIGNMENT_END
     footer.add_theme_constant_override("separation",8)
     frame.add_child(footer)
-    footer_note = _label(footer,"LOS CAMBIOS SE GUARDAN AUTOMÁTICAMENTE",12,Chrome.MUTED)
+    footer_note = _label(footer,"LOS CAMBIOS SE GUARDAN AUTOMÁTICAMENTE",13,Chrome.MUTED)
     footer_note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     var finish := Button.new()
     finish.text = "LISTO"
@@ -351,7 +352,7 @@ func _change_category(index: int) -> void:
         Chrome.emphasize(category_buttons[i],"primary" if i == index else "secondary")
         # The theme helper sets its own font size; preserve compact sizing
         # on every category switch rather than only after a viewport resize.
-        category_buttons[i].add_theme_font_size_override("font_size",12 if compact_landscape else 16)
+        category_buttons[i].add_theme_font_size_override("font_size",12 if BattleViewMode.small_letters(compact_landscape) else 16)
     _refresh()
 
 func _refresh() -> void:
@@ -429,7 +430,7 @@ func _refresh() -> void:
     if category_index == 0:
         detail_heading.text = "RESUMEN DE PANTALLA"
         detail_copy.text = ("Batalla %s\nMinimapa %s\nAlcances %s\n\n"
-            + "La pantalla completa extiende el mapa de borde a borde. Los alcances marcan dónde puede moverse y atacar la unidad elegida.\n\n"
+            + "La pantalla completa extiende el mapa de borde a borde; el minimapa aparece al acercarlo. Los alcances marcan dónde puede moverse y atacar la unidad elegida.\n\n"
             + "Los cambios de apariencia no cambian los resultados de la batalla.") % [
             "a pantalla completa" if BattleViewMode.full_screen() else "con paneles",
             "visible" if bool(_current["minimap_enabled"]) else "oculto",
@@ -476,9 +477,10 @@ func reflow_for_size(viewport: Vector2) -> void:
         return
     var portrait: bool = viewport.y > viewport.x*1.12
     compact_landscape = not portrait and viewport.y <= 560.0
+    var tiny: bool = BattleViewMode.small_letters(compact_landscape)
     content_rail.vertical = portrait
     heading_title.add_theme_font_size_override(
-        "font_size",18 if compact_landscape else 25)
+        "font_size",18 if tiny else 25)
     back_button.custom_minimum_size = (
         Vector2(90,44) if compact_landscape else Vector2(124,48))
     for i in range(category_buttons.size()):
@@ -486,25 +488,25 @@ func reflow_for_size(viewport: Vector2) -> void:
         category_buttons[i].custom_minimum_size.y = (
             44 if compact_landscape else 46)
         category_buttons[i].add_theme_font_size_override(
-            "font_size",12 if compact_landscape else 16)
+            "font_size",12 if tiny else 16)
     for key in graphics_buttons:
         graphics_buttons[key].custom_minimum_size.y = (
             44 if compact_landscape else 54)
         graphics_buttons[key].add_theme_font_size_override(
-            "font_size",12 if compact_landscape else 16)
+            "font_size",12 if tiny else 16)
     size_button.custom_minimum_size.y = 44 if compact_landscape else 54
-    size_button.add_theme_font_size_override("font_size",12 if compact_landscape else 16)
+    size_button.add_theme_font_size_override("font_size",12 if tiny else 16)
     for key in setting_buttons:
         setting_buttons[key].custom_minimum_size.y = (
             44 if compact_landscape else 54)
         setting_buttons[key].add_theme_font_size_override(
-            "font_size",12 if compact_landscape else 16)
+            "font_size",12 if tiny else 16)
     section_heading.add_theme_font_size_override(
-        "font_size",16 if compact_landscape else 20)
+        "font_size",16 if tiny else 20)
     detail_heading.add_theme_font_size_override(
-        "font_size",14 if compact_landscape else 18)
+        "font_size",14 if tiny else 18)
     detail_copy.add_theme_font_size_override(
-        "font_size",12 if compact_landscape else 16)
+        "font_size",12 if tiny else 16)
     section_heading.visible = category_index != 2
     section_caption.visible = category_index == 3 or not compact_landscape and category_index != 2
     secondary_badges.visible = category_index != 2 and not compact_landscape

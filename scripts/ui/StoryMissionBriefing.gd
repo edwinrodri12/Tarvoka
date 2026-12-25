@@ -67,7 +67,7 @@ func _ready() -> void:
     heading.add_child(heading_left)
     var overline := Label.new()
     overline.text = "RED DE MERIDIAN  /  INFORME DE OPERACIONES"
-    overline.add_theme_font_size_override("font_size",12)
+    overline.add_theme_font_size_override("font_size",13)
     overline.add_theme_color_override("font_color",Chrome.GOLD)
     heading_left.add_child(overline)
     _mission_title = Label.new()
@@ -113,7 +113,7 @@ func _ready() -> void:
     hint.text = "VISTA INICIAL · %d × %d · NO ES UNA PARTIDA ACTIVA" % [_map.map_size().x,_map.map_size().y]
     hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     hint.add_theme_color_override("font_color",Chrome.MUTED)
-    hint.add_theme_font_size_override("font_size",11)
+    hint.add_theme_font_size_override("font_size",13)
     visual.add_child(hint)
 
     _scroll_right = ScrollContainer.new()
@@ -232,7 +232,7 @@ func _build_commander(parent: HBoxContainer, faction: int, heading: String) -> v
     contents.add_theme_constant_override("separation",3)
     shell.add_child(contents)
     var label := _small_heading(heading)
-    label.add_theme_font_size_override("font_size",11)
+    label.add_theme_font_size_override("font_size",13)
     contents.add_child(label)
     var row := HBoxContainer.new()
     row.add_theme_constant_override("separation",5)

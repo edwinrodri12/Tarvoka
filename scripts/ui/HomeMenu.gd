@@ -102,7 +102,7 @@ func _ready() -> void:
     brand_labels.add_child(_header_title)
     var slogan := Label.new()
     slogan.text = "ESTRATEGIA  ·  MANDO  ·  TERRITORIO"
-    slogan.add_theme_font_size_override("font_size",11)
+    slogan.add_theme_font_size_override("font_size",13)
     slogan.add_theme_color_override("font_color",Chrome.GOLD)
     brand_labels.add_child(slogan)
     var flex := Control.new()
@@ -146,7 +146,7 @@ func _ready() -> void:
     action_card.add_child(_navigation)
     var section := Label.new()
     section.text = "CENTRO DE OPERACIONES"
-    section.add_theme_font_size_override("font_size",12)
+    section.add_theme_font_size_override("font_size",13)
     section.add_theme_color_override("font_color",Chrome.GOLD)
     _navigation.add_child(section)
     _menu_option("Modo historia","La Red de Meridian  ·  50 capítulos","01",func(): story_requested.emit(),true,true)
@@ -225,7 +225,7 @@ func _ready() -> void:
     hero_column.add_child(_hero_subtitle)
     _menu_caption = Label.new()
     _menu_caption.text = "LA RED DE MERIDIAN"
-    _menu_caption.add_theme_font_size_override("font_size",11)
+    _menu_caption.add_theme_font_size_override("font_size",13)
     _menu_caption.add_theme_color_override("font_color",Chrome.GOLD)
     _menu_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
     hero_column.add_child(_menu_caption)

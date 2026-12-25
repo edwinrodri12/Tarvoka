@@ -65,14 +65,14 @@ func _ready() -> void:
         name.clip_text = true
         name.mouse_filter = Control.MOUSE_FILTER_IGNORE
         name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-        name.add_theme_font_size_override("font_size",12 if compact else 15)
+        name.add_theme_font_size_override("font_size",13 if compact else 15)
         details.add_child(name)
         names.append(name)
         var role := Label.new()
         role.name = "TurnBadge%d" % side
         role.clip_text = true
         role.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        role.add_theme_font_size_override("font_size",10 if compact else 12)
+        role.add_theme_font_size_override("font_size",12 if compact else 13)
         details.add_child(role)
         turns.append(role)
         var stripe := ColorRect.new()

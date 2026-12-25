@@ -420,7 +420,7 @@ func _refresh() -> void:
                 held += 1
                 break
     var stage: String = str(mission["status"])
-    progress_label.text = ("Balizas aseguradas: %d/2 · %s" % [held,"resiste el turno rojo" if stage == "holding" else "ocupa ambas"]) if stage in ["active","holding"] else ("VICTORIA NARRATIVA · 01/50" if stage == "completed" else "OBJETIVO FALLIDO · REINTENTAR")
+    progress_label.text = ("Balizas aseguradas: %d/2 · %s" % [held,"resiste el turno del Pacto" if stage == "holding" else "ocupa ambas"]) if stage in ["active","holding"] else ("VICTORIA NARRATIVA · 01/50" if stage == "completed" else "OBJETIVO FALLIDO · REINTENTAR")
     battlefield_label.text = "Turno %s · %s" % ["Alianza Norte" if int(board.state.get("faction",0)) == 0 else "Pacto Escarlata",str(board.message)]
     if stage == "completed":
         battlefield_label.text = "Ejercicio superado · Guardia desbloqueada"

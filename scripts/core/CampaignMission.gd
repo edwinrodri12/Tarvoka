@@ -19,7 +19,7 @@ const STATUS := ["active","holding","completed","failed"]
 const EVENTS := {
     "C01_START": [
         {"speaker":"alianza_norte","text":"Preferiría demostrar que no necesitamos volver a combatir."},
-        {"speaker":"pacto_escarlata","text":"Entonces será el ejercicio mas valioso que hemos organizado."}
+        {"speaker":"pacto_escarlata","text":"Entonces será el ejercicio más valioso que hemos organizado."}
     ],
     "C01_FIRST_CAPTURE": [
         {"speaker":"control","text":"Baliza asegurada. Transmisión confirmada."},

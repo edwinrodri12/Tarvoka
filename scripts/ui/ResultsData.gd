@@ -5,6 +5,7 @@ const Review = preload("res://scripts/ui/BattleReviewVisibility.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const RoundLimit = preload("res://scripts/core/RoundLimit.gd")
 const Relays = preload("res://scripts/core/RelayControl.gd")
+const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 
 # Read-only end-of-battle facts. No fabricated accuracy, damage dealt or
 # "units produced": older saved matches have no historical action ledger.
@@ -105,8 +106,9 @@ static func banner(state: Dictionary, viewer: int) -> Dictionary:
         facts["survivors"][rival],facts["recorded_losses"][rival]]
     summary += "\nPV restante: aliadas %d | enemigas %d." % [facts["hp"][viewer],facts["hp"][rival]]
     if facts["has_relay"]:
-        summary += "\nSeñal final: Azul %d | Rojo %d (meta %d)." % [
-            facts["signal"][0],facts["signal"][1],facts["signal_target"]]
+        summary += "\nSeñal final: %s %d | %s %d (meta %d)." % [
+            Identity.team_name(state,0,viewer),facts["signal"][0],
+            Identity.team_name(state,1,viewer),facts["signal"][1],facts["signal_target"]]
     var prefix: String = "Objetivo cumplido." if victory else "Tu ejército fue derrotado."
     if facts["relay_victory"]:
         prefix = "Control territorial asegurado." if victory else "El enemigo alcanzó la señal territorial."

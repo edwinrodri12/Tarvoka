@@ -8,16 +8,23 @@ signal close_requested
 # Read-only official credits and project information. This screen does not
 # change battle state, files, achievements, licences or online status.
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
+const ViewMode = preload("res://scripts/ui/BattleViewMode.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Backdrop = preload("res://scripts/ui/GameUiBackdrop.gd")
 const EngineNotices = preload("res://scripts/ui/EngineLegalNotices.gd")
 
+const Powers = preload("res://scripts/core/CommanderPowers.gd")
+
+# What each nation looks after in the story (CAMPAIGN_STORY_50.md, section 3).
+const CAUSES := [
+    "SU INDUSTRIA Y SU GENTE","SU INDEPENDENCIA","EL AGUA Y LAS COSECHAS","SU ENERGÍA",
+    "LAS FÁBRICAS Y LOS DATOS","SU TERRITORIO","LOS PUERTOS Y EL MAR","LAS COMUNICACIONES"]
 const TABS := ["PROYECTO","FACCIONES","TECNOLOGÍA","AVISOS"]
 const SECTION_TITLES := [
     "UN JUEGO ORIGINAL","OCHO FACCIONES","TECNOLOGÍA","AVISOS Y CRÉDITOS"]
 const SUBTITLES := [
     "TARVOKA es un proyecto independiente de estrategia militar por turnos, ambientado en un planeta ficticio.",
-    "Cada facción tiene identidad, escudo y retrato de comandante oficiales. Toca un escudo para consultar su ficha.",
+    "Ocho naciones comparten la Red de Meridian. Toca un escudo para ver su ficha.",
     "El videojuego está creado con Godot y está pensado para teléfonos Android en horizontal.",
     "Autoría de TARVOKA y avisos de los componentes de terceros que utiliza."]
 
@@ -33,6 +40,7 @@ var section_tag: Label
 var footer_note: Label
 var portrait_title: Label
 var hero_mark: TextureRect
+var hero_face: TextureRect
 var hero_headline: Label
 var hero_subtitle: Label
 var facts: GridContainer
@@ -136,7 +144,7 @@ func _ready() -> void:
         var data := VBoxContainer.new()
         data.add_theme_constant_override("separation",3)
         panel.add_child(data)
-        fact_titles.append(_text(data,"",11,Chrome.MUTED))
+        fact_titles.append(_text(data,"",13,Chrome.MUTED))
         fact_values.append(_text(data,"",15,Chrome.GOLD))
     legal_note = _text(text_column,"",13,Chrome.MUTED)
     _build_engine_notices(text_column)
@@ -174,7 +182,18 @@ func _ready() -> void:
     hero_mark.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
     hero_mark.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     hero_mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    art_column.add_child(hero_mark)
+    hero_face = TextureRect.new()
+    hero_face.name = "RetratoDeQuienManda"
+    hero_face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    hero_face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+    hero_face.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    hero_face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    hero_face.hide()
+    var hero_row := HBoxContainer.new()
+    hero_row.add_theme_constant_override("separation",10)
+    art_column.add_child(hero_row)
+    hero_row.add_child(hero_face)
+    hero_row.add_child(hero_mark)
     hero_headline = _text(art_column,"CONFLICTO GLOBAL",26,Chrome.GOLD)
     hero_headline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     hero_subtitle = _text(art_column,"UN UNIVERSO DE ESTRATEGIA ORIGINAL",13,Chrome.MUTED)
@@ -200,11 +219,12 @@ func _ready() -> void:
 
     var footer := HBoxContainer.new()
     footer.custom_minimum_size.y = 43
+    footer.alignment = BoxContainer.ALIGNMENT_END
     footer.add_theme_constant_override("separation",9)
     layout.add_child(footer)
     footer_note = _text(footer,
         "TARVOKA %s · LA RED DE MERIDIAN" % ProjectSettings.get_setting("application/config/version",""),
-        12,Chrome.MUTED)
+        13,Chrome.MUTED)
     footer_note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     done_button = Button.new()
     done_button.text = "✓ LISTO"
@@ -240,7 +260,7 @@ func _build_engine_notices(parent: VBoxContainer) -> void:
     notices_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     notices_panel.add_theme_constant_override("separation",7)
     parent.add_child(notices_panel)
-    _text(notices_panel,"Avisos originales del motor instalado. No constituyen las licencias del arte de TARVOKA.",12,Chrome.MUTED)
+    _text(notices_panel,"Avisos originales del motor instalado. No constituyen las licencias del arte de TARVOKA.",13,Chrome.MUTED)
     notices_category = OptionButton.new()
     notices_category.name = "EngineNoticeCategory"
     notices_category.fit_to_longest_item = false
@@ -341,12 +361,14 @@ func _change_tab(index: int) -> void:
                 ["FORMATO","POR TURNOS"]]
             legal_note.text = "Banda sonora de TARVOKA: música original compuesta para su universo, con arreglos de facción, campaña y combate."
         1:
+            var faction: Dictionary = Style.FACTIONS[selected_faction]
+            var power: Array = Powers.POWERS[faction["key"]]
             pairs = [
-                ["FACCIONES","8 OFICIALES"],
-                ["ARTE","ESCUDOS APROBADOS"],
-                ["COMANDANTES","8 RETRATOS"],
-                ["CAMPAÑA","50 CAPÍTULOS"]]
-            legal_note.text = "Los escudos y nombres provienen del catálogo original de TARVOKA."
+                ["FACCIÓN",str(faction["name"]).to_upper()],
+                ["EMBLEMA",str(faction["motif"]).to_upper()],
+                ["DEFIENDE",CAUSES[selected_faction]],
+                ["PODER",str(power[0]).to_upper()]]
+            legal_note.text = "%s: %s" % [power[0],power[1]]
         2:
             pairs = [
                 ["MOTOR","GODOT 4.3"],
@@ -369,11 +391,14 @@ func _change_tab(index: int) -> void:
     else:
         portrait_title.text = "OCHO NACIONES · UN PLANETA"
     hero_mark.texture = Style.emblem_texture(selected_faction)
+    hero_face.texture = Style.commander_texture(selected_faction,true) if index == 1 else null
+    hero_face.visible = index == 1
     hero_headline.text = (
         "GODOT 4.3" if index == 2 else
-        ("AVISOS LEGALES" if index == 3 else "CONFLICTO GLOBAL"))
+        ("AVISOS LEGALES" if index == 3 else
+        (str(Style.FACTIONS[selected_faction]["name"]).to_upper() if index == 1 else "CONFLICTO GLOBAL")))
     hero_subtitle.text = (
-        "IDENTIDAD OFICIAL DE FACCIÓN" if index == 1 else
+        "COMANDANTE Y EMBLEMA" if index == 1 else
         ("COMPONENTES DE TERCEROS" if index == 3 else
         "UN UNIVERSO DE ESTRATEGIA ORIGINAL"))
     for n in range(crest_buttons.size()):
@@ -388,26 +413,28 @@ func reflow_for_size(viewport: Vector2) -> void:
         return
     var portrait: bool = viewport.y > viewport.x*1.12
     compact_landscape = not portrait and viewport.y <= 560.0
+    var tiny: bool = ViewMode.small_letters(compact_landscape)
     content_rail.vertical = portrait
-    title_label.add_theme_font_size_override("font_size",18 if compact_landscape else 25)
+    title_label.add_theme_font_size_override("font_size",18 if tiny else 25)
     back_button.custom_minimum_size.y = 44 if compact_landscape else 48
     done_button.custom_minimum_size.y = 44 if compact_landscape else 48
-    section_label.add_theme_font_size_override("font_size",18 if compact_landscape else 25)
-    section_description.add_theme_font_size_override("font_size",11 if compact_landscape else 15)
-    legal_note.add_theme_font_size_override("font_size",10 if compact_landscape else 13)
-    notices_button.add_theme_font_size_override("font_size",11 if compact_landscape else 15)
-    notices_category.add_theme_font_size_override("font_size",12 if compact_landscape else 15)
-    notices_page.add_theme_font_size_override("font_size",12 if compact_landscape else 15)
-    notices_text.add_theme_font_size_override("font_size",12 if compact_landscape else 14)
-    portrait_title.add_theme_font_size_override("font_size",16 if compact_landscape else 18)
+    section_label.add_theme_font_size_override("font_size",18 if tiny else 25)
+    section_description.add_theme_font_size_override("font_size",11 if tiny else 15)
+    legal_note.add_theme_font_size_override("font_size",10 if tiny else 13)
+    notices_button.add_theme_font_size_override("font_size",11 if tiny else 15)
+    notices_category.add_theme_font_size_override("font_size",12 if tiny else 15)
+    notices_page.add_theme_font_size_override("font_size",12 if tiny else 15)
+    notices_text.add_theme_font_size_override("font_size",12 if tiny else 14)
+    portrait_title.add_theme_font_size_override("font_size",16 if tiny else 18)
     hero_mark.custom_minimum_size = (Vector2(62,65) if compact_landscape else Vector2(125,125))
-    hero_headline.add_theme_font_size_override("font_size",17 if compact_landscape else 26)
+    hero_face.custom_minimum_size.y = 140 if compact_landscape else 230
+    hero_headline.add_theme_font_size_override("font_size",17 if tiny else 26)
     footer_note.visible = not compact_landscape
     for i in range(category_buttons.size()):
         category_buttons[i].custom_minimum_size.y = 44 if compact_landscape else 47
-        category_buttons[i].add_theme_font_size_override("font_size",11 if compact_landscape else 16)
+        category_buttons[i].add_theme_font_size_override("font_size",11 if tiny else 16)
     for i in range(crest_buttons.size()):
         crest_buttons[i].custom_minimum_size = (
             Vector2(28,34) if compact_landscape else Vector2(39,43))
     for i in range(fact_values.size()):
-        fact_values[i].add_theme_font_size_override("font_size",12 if compact_landscape else 15)
+        fact_values[i].add_theme_font_size_override("font_size",12 if tiny else 15)
