@@ -18,6 +18,7 @@ const GuardShoulderReview = preload("res://scripts/ui/InfantryGuardShoulderRevie
 const GuardEquipmentReview = preload("res://scripts/ui/InfantryGuardEquipmentReview.gd")
 const GuardFaceReview = preload("res://scripts/ui/InfantryGuardFaceFinish.gd")
 const RoadShore = preload("res://scripts/ui/TerrainStudioRoadShore3D.gd")
+const Roads = preload("res://scripts/ui/BattleRoads3D.gd")
 const Models = preload("res://scripts/ui/UnitModels3D.gd")
 const UnitTransfer = preload("res://scripts/ui/BattleUnitTransfer3D.gd")
 const TemplateCache = preload("res://scripts/ui/UnitModelTemplateCache.gd")
@@ -1203,7 +1204,7 @@ static func _cell_height(tile: Dictionary) -> float:
 static func _vertex_height(cells: Dictionary, at: Vector2i) -> float:
     var total := 0.0
     var count := 0
-    var near_road := false
+    var top := INF
     for dy in [-1,0]:
         for dx in [-1,0]:
             var record: Dictionary = cells.get(at+Vector2i(dx,dy),{})
@@ -1212,11 +1213,13 @@ static func _vertex_height(cells: Dictionary, at: Vector2i) -> float:
                 continue
             total += _cell_height(record)
             count += 1
-            near_road = near_road or kind == "road"
-    if count == 0:
-        return WATER_LEVEL
-    var mean: float = total/float(count)
-    return minf(mean,0.25) if near_road else mean
+            if kind == "road":
+                top = minf(top,0.25)
+            # Level ground under a building: next to a mountain, the slope
+            # came up through its floor and covered part of it.
+            if record.has("building"):
+                top = minf(top,_cell_height(record))
+    return WATER_LEVEL if count == 0 else minf(total/float(count),top)
 
 static func _corners(cells: Dictionary, cell: Vector2i) -> PackedFloat32Array:
     return PackedFloat32Array([
@@ -1329,10 +1332,11 @@ static func _panel(tool: SurfaceTool, nw: Vector3,ne: Vector3,
 
 static func _finish(parent: Node3D, label: String,
         tool: SurfaceTool, count: int, kind: String, high_quality: bool = false,
-        shared: StandardMaterial3D = null) -> void:
+        shared: StandardMaterial3D = null, own_normals: bool = false) -> void:
     if count == 0:
         return
-    tool.generate_normals()
+    if not own_normals:
+        tool.generate_normals()
     var mesh := MeshInstance3D.new()
     mesh.name = label
     mesh.mesh = tool.commit()
@@ -1466,12 +1470,10 @@ const COAST_CORNERS := [Vector2i(-1,-1),Vector2i(1,-1),Vector2i(1,1),Vector2i(-1
 const COAST_NORMALS := [Vector2(-1,0),Vector2(0,-1),Vector2(1,0),Vector2(0,1)]
 
 static func _open_corner(cells: Dictionary,cell: Vector2i,out: Vector2i) -> bool:
-    if str(cells.get(cell,{}).get("kind","unknown")) in ["road","water","unknown"]:
-        return false # A road may go on as a bridge.
-    for step in [Vector2i(out.x,0),Vector2i(0,out.y),out]:
-        if str(cells.get(cell+step,{}).get("kind","unknown")) != "water":
+    for step in [out,Vector2i(out.x,0),Vector2i(0,out.y)]:
+        if cells.get(cell+step,{}).get("kind","") != "water":
             return false
-    return true
+    return str(cells.get(cell,{}).get("kind","unknown")) not in ["water","unknown"] and Roads.bridge(cells,cell) < 0
 
 # Points of the curve of one corner, in the order nw, ne, se, sw.
 static func _coast_arc(at: Vector3,surface: Dictionary,corner: int,
@@ -1498,8 +1500,9 @@ static func _append_shore_bands(tool: SurfaceTool,at: Vector3,
         var outer: float = half-width+float(band+1)*width*0.50-0.015
         var tint: Color = color.lightened(0.09) if band==0 else color.darkened(0.13)
         var ends: Array = {"north":[0,1],"east":[1,2],"south":[3,2],"west":[0,3]}[key]
-        var from: float = -half+(COAST_ROUND if arcs.has(ends[0]) else 0.12)
-        var to: float = half-(COAST_ROUND if arcs.has(ends[1]) else 0.12)
+        # Up to the next tile: the shore is one line, not a row of dashes.
+        var from: float = -half+(COAST_ROUND if arcs.has(ends[0]) else 0.0)
+        var to: float = half-(COAST_ROUND if arcs.has(ends[1]) else 0.0)
         if key=="north":
             RoadShore._rect(tool,at,surface,from,to,-outer,-inner,tint,0.033)
         elif key=="south":
@@ -1517,6 +1520,32 @@ static func _append_shore_bands(tool: SurfaceTool,at: Vector3,
                 RoadShore._tri(tool,near[i],far[i],near[i+1],tint)
                 RoadShore._tri(tool,near[i+1],far[i],far[i+1],tint)
 
+# Where the sea makes an inner corner, the tile behind it closes the line.
+static func _append_shore_turns(tool: SurfaceTool,cells: Dictionary,cell: Vector2i,
+        at: Vector3,surface: Dictionary,biome: String) -> int:
+    var count := 0
+    for out: Vector2i in COAST_CORNERS:
+        if str(cells.get(cell+out,{}).get("kind","unknown")) != "water" or [Vector2i(out.x,0),Vector2i(0,out.y)].any(func(step): return str(cells.get(cell+step,{}).get("kind","unknown")) == "unknown" or Roads.is_sea(cells,cell+step)):
+            continue
+        var width: float = 0.36 if biome in [Biomes.COASTAL,Biomes.ARCHIPELAGO] else 0.22
+        var color: Color = _shore_color(biome)
+        for band in [[0.015,width*0.5,color.darkened(0.13)],[width*0.5+0.015,width,color.lightened(0.09)]]:
+            var near: Array[Vector3] = []
+            var far: Array[Vector3] = []
+            for i in range(COAST_STEPS+1):
+                var way := Vector2(out)*-1.0*Vector2(cos(PI*0.5*i/COAST_STEPS),sin(PI*0.5*i/COAST_STEPS))
+                var corner: Vector2 = Vector2(out)*float(surface["half"])
+                near.append(RoadShore._point(at,surface,corner.x+way.x*band[0],corner.y+way.y*band[0],0.033))
+                far.append(RoadShore._point(at,surface,corner.x+way.x*band[1],corner.y+way.y*band[1],0.033))
+            if out.x == out.y: # All the shore turns the same way for the light.
+                near.reverse()
+                far.reverse()
+            for i in range(COAST_STEPS):
+                RoadShore._tri(tool,near[i],far[i],near[i+1],band[2])
+                RoadShore._tri(tool,near[i+1],far[i],far[i+1],band[2])
+        count += 1
+    return count
+
 static func _append_coastal_foam(tool: SurfaceTool,cells: Dictionary,
         cell: Vector2i,biome: String) -> int:
     if biome not in [Biomes.COASTAL,Biomes.TROPICAL,Biomes.ARCHIPELAGO]:
@@ -1526,7 +1555,7 @@ static func _append_coastal_foam(tool: SurfaceTool,cells: Dictionary,
     var count := 0
     for direction in [Vector2i.UP,Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT]:
         var neighbor: Dictionary = cells.get(cell+direction,{})
-        if not bool(neighbor.get("details",false)) or str(neighbor.get("kind","unknown")) in ["water","unknown"]:
+        if not bool(neighbor.get("details",false)) or str(neighbor.get("kind","unknown")) in ["water","unknown"] or Roads.bridge(cells,cell+direction) >= 0:
             continue
         var normal := Vector3(direction.x,0,direction.y)
         var tangent := Vector3(-direction.y,0,direction.x)
@@ -1553,8 +1582,7 @@ static func _append_water_banks(tool: SurfaceTool,cells: Dictionary,
     var directions: Array[Vector2i] = [Vector2i(0,-1),Vector2i(1,0),
         Vector2i(0,1),Vector2i(-1,0)]
     for i in range(4):
-        var neighbour: Dictionary = cells.get(cell+directions[i],{})
-        if str(neighbour.get("kind","unknown")) != "water":
+        if not Roads.is_sea(cells,cell+directions[i]):
             continue
         _append_bank(tool,arcs[i][-1] if arcs.has(i) else top[i],
             arcs[(i+1)%4][0] if arcs.has((i+1)%4) else top[(i+1)%4],tint)
@@ -1614,7 +1642,7 @@ static func _water_corner_tint(cells: Dictionary,corner: Vector2i,
         for dx in [-1,0]:
             var tile: Dictionary = cells.get(corner+Vector2i(dx,dy),{})
             var kind: String = str(tile.get("kind","unknown"))
-            if kind not in ["unknown","water"]:
+            if kind not in ["unknown","water"] and Roads.bridge(cells,corner+Vector2i(dx,dy)) < 0:
                 known_land += 1
     var deep: Color = _biome_color("water",corner,biome)
     var shallow: Color = deep.lightened(0.23)
@@ -1625,6 +1653,25 @@ static func _cached_water_tint(cells: Dictionary,corner: Vector2i,
     if not cache.has(corner):
         cache[corner] = _water_corner_tint(cells,corner,biome)
     return cache[corner]
+
+static func _append_sea(water: SurfaceTool,cells: Dictionary,tile: Dictionary,
+        cache: Dictionary,biome: String) -> void:
+    var cell: Vector2i = tile["cell"]
+    var half: float = CELL*0.5
+    var sea: Vector3 = world_at(cell)+Vector3(0,WATER_LEVEL,0)
+    var wn: Vector3 = sea+Vector3(-half,0,-half)
+    var we: Vector3 = sea+Vector3(half,0,-half)
+    var ws: Vector3 = sea+Vector3(half,0,half)
+    var ww: Vector3 = sea+Vector3(-half,0,half)
+    if not bool(tile.get("details",false)):
+        _panel(water,wn,we,ws,ww,_tint(tile,biome))
+        return
+    var cn: Color = _cached_water_tint(cells,cell,cache,biome)
+    var ce: Color = _cached_water_tint(cells,cell+Vector2i.RIGHT,cache,biome)
+    var cs: Color = _cached_water_tint(cells,cell+Vector2i(1,1),cache,biome)
+    var cw: Color = _cached_water_tint(cells,cell+Vector2i.DOWN,cache,biome)
+    _tri_tinted(water,wn,ww,we,cn,cw,ce)
+    _tri_tinted(water,we,ww,ws,ce,cw,cs)
 
 static func _build_chunk(parent: Node3D, data: Dictionary,
         cells: Dictionary,corner_cache: Dictionary,
@@ -1645,6 +1692,9 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
     var blended_count := 0
     var bank_count := 0
     var curved_count := 0
+    var bridges_count := 0
+    var turns_count := 0
+    var heights: Dictionary = {}
     for tile in data["cells"]:
         var cell: Vector2i = tile["cell"]
         var kind: String = str(tile["kind"])
@@ -1659,24 +1709,17 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
             hidden_count += 1
             continue
         if kind == "water":
-            var sea: Vector3 = at+Vector3(0,WATER_LEVEL,0)
-            var wn: Vector3 = sea+Vector3(-half,0,-half)
-            var we: Vector3 = sea+Vector3(half,0,-half)
-            var ws: Vector3 = sea+Vector3(half,0,half)
-            var ww: Vector3 = sea+Vector3(-half,0,half)
+            _append_sea(water,cells,tile,water_cache,biome)
             if bool(tile.get("details",false)):
-                var cn: Color = _cached_water_tint(cells,cell,water_cache,biome)
-                var ce: Color = _cached_water_tint(cells,cell+Vector2i.RIGHT,water_cache,biome)
-                var cs: Color = _cached_water_tint(cells,cell+Vector2i(1,1),water_cache,biome)
-                var cw: Color = _cached_water_tint(cells,cell+Vector2i.DOWN,water_cache,biome)
-                _tri_tinted(water,wn,ww,we,cn,cw,ce)
-                _tri_tinted(water,we,ww,ws,ce,cw,cs)
                 _append_coastal_foam(water,cells,cell,biome)
-            else:
-                _panel(water,wn,we,ws,ww,tinted)
             water_count += 1
             continue
-        var corners: PackedFloat32Array = _corners(cells,cell)
+        # Each corner is shared by up to four tiles.
+        var corners := PackedFloat32Array()
+        for step: Vector2i in [Vector2i.ZERO,Vector2i.RIGHT,Vector2i.ONE,Vector2i.DOWN]:
+            if not heights.has(cell+step):
+                heights[cell+step] = _vertex_height(cells,cell+step)
+            corners.append(heights[cell+step])
         var nw: Vector3 = at+Vector3(-half,corners[0],-half)
         var ne: Vector3 = at+Vector3(half,corners[1],-half)
         var se: Vector3 = at+Vector3(half,corners[2],half)
@@ -1686,6 +1729,14 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
         var surface_cell: Dictionary = {
             "x":cell.x,"z":cell.y,"top":_cell_height(tile),
             "half":half,"corners":corners}
+        if Roads.bridge(cells,cell) >= 0:
+            # The river goes on under it: there is no ground here.
+            _append_sea(water,cells,tile,water_cache,biome)
+            Roads.road(road,cells,tile,at,surface_cell,_road_color(biome),biome)
+            land_count += 1
+            bridges_count += 1
+            roads_count += 1
+            continue
         var arcs: Dictionary = {}
         for corner in range(4):
             if _open_corner(cells,cell,COAST_CORNERS[corner]):
@@ -1730,51 +1781,25 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
         if not bool(tile.get("details",false)):
             continue
         if kind == "road":
-            var width := 0.70
-            RoadShore._rect(road,at,surface_cell,-width,width,-width,width,
-                _road_color(biome),ROAD_LIFT)
-            var roads: Dictionary = tile["roads"]
-            if bool(roads["north"]):
-                RoadShore._rect(road,at,surface_cell,-width,width,-half,-width,
-                    _road_color(biome),ROAD_LIFT)
-            if bool(roads["south"]):
-                RoadShore._rect(road,at,surface_cell,-width,width,width,half,
-                    _road_color(biome),ROAD_LIFT)
-            if bool(roads["west"]):
-                RoadShore._rect(road,at,surface_cell,-half,-width,-width,width,
-                    _road_color(biome),ROAD_LIFT)
-            if bool(roads["east"]):
-                RoadShore._rect(road,at,surface_cell,width,half,-width,width,
-                    _road_color(biome),ROAD_LIFT)
-            if biome==Biomes.URBAN:
-                # Lane paint is baked into the road mesh; no new objects.
-                var paint := Color("#d5c9a3")
-                if bool(roads["north"]):
-                    RoadShore._rect(road,at,surface_cell,-0.035,0.035,-half,-0.93,paint,ROAD_LIFT+0.012)
-                if bool(roads["south"]):
-                    RoadShore._rect(road,at,surface_cell,-0.035,0.035,0.93,half,paint,ROAD_LIFT+0.012)
-                if bool(roads["west"]):
-                    RoadShore._rect(road,at,surface_cell,-half,-0.93,-0.035,0.035,paint,ROAD_LIFT+0.012)
-                if bool(roads["east"]):
-                    RoadShore._rect(road,at,surface_cell,0.93,half,-0.035,0.035,paint,ROAD_LIFT+0.012)
+            Roads.road(road,cells,tile,at,surface_cell,_road_color(biome),biome)
             roads_count += 1
-        else:
-            var shore_edges: Dictionary = tile["shore"]
-            for key in ["north","south","west","east"]:
-                if not bool(shore_edges.get(key,false)):
-                    continue
-                _append_shore_bands(shore,at,surface_cell,key,biome,arcs)
-                shores_count += 1
+        var shore_edges: Dictionary = tile["shore"]
+        for key in ["north","south","west","east"]:
+            if not bool(shore_edges.get(key,false)):
+                continue
+            _append_shore_bands(shore,at,surface_cell,key,biome,arcs)
+            shores_count += 1
+        turns_count += _append_shore_turns(shore,cells,cell,at,surface_cell,biome)
     var chunk := Node3D.new()
     chunk.name = "Sector3D_%d_%d" % [data["origin"].x,data["origin"].y]
     parent.add_child(chunk)
     var ground_style: String = "sand" if biome==Biomes.DESERT else "pavement" if biome==Biomes.URBAN else "soil"
-    _finish(chunk,"SueloVisible",ground,land_count,ground_style,high_quality)
-    if land_count>0 and ground_style=="soil":
+    _finish(chunk,"SueloVisible",ground,land_count-bridges_count,ground_style,high_quality)
+    if land_count>bridges_count and ground_style=="soil":
         var soil_mesh := chunk.get_node("SueloVisible") as MeshInstance3D
         var soil := soil_mesh.material_override as StandardMaterial3D
         soil.albedo_texture = SurfaceFinish.biome_texture(biome,high_quality)
-    _finish(chunk,"AguaVisible",water,water_count+curved_count,"water",high_quality,water_material)
+    _finish(chunk,"AguaVisible",water,water_count+curved_count+bridges_count,"water",high_quality,water_material)
     # Unknown terrain stays opaque and the same everywhere.
     if hidden_count > 0:
         unknown.generate_normals()
@@ -1783,8 +1808,8 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
         mesh.mesh = unknown.commit()
         mesh.material_override = _mist_material()
         chunk.add_child(mesh)
-    _finish(chunk,"CaminosVisibles",road,roads_count,"soil",high_quality)
-    _finish(chunk,"OrillasVisibles",shore,shores_count,"soil",high_quality)
+    _finish(chunk,"CaminosVisibles",road,roads_count,"asphalt",false,null,true)
+    _finish(chunk,"OrillasVisibles",shore,shores_count+turns_count,"soil",high_quality)
     chunk.set_meta("known_water_banks",bank_count)
     chunk.set_meta("origin",data["origin"])
     chunk.set_meta("tiles",data["tile_count"])
@@ -2045,7 +2070,7 @@ static func _ground_key(cells: Dictionary, biome: String, high_quality: bool) ->
     var kinds := PackedStringArray()
     for cell: Vector2i in cells:
         var tile: Dictionary = cells[cell]
-        kinds.append(str(tile.get("kind",""))+("+" if bool(tile.get("details",false)) else ""))
+        kinds.append(str(tile.get("kind",""))+("+" if bool(tile.get("details",false)) else "")+("#" if tile.has("building") else ""))
     return [biome,high_quality,cells.keys().back(),kinds]
 
 static func _remember_ground(key: Array, what: String, value: Variant) -> void:
@@ -2193,6 +2218,14 @@ static func _finish_site(scene: Node3D, cell: Vector2i, site: Node3D, kind: Stri
         scene.set_meta(FinishedBuilding.CELLS,finished)
     return done
 
+# What stands on a road stands on its asphalt: from below, the asphalt covered
+# the whole floor of the air base.
+static func _paving(cells: Dictionary,cell: Vector2i) -> float:
+    return ROAD_LIFT if str(cells.get(cell,{}).get("kind","")) == "road" else 0.0
+
+static func _site_floor(cells: Dictionary,cell: Vector2i) -> Vector3:
+    return world_at(cell)+Vector3.UP*(height_at(cells,cell)+0.07+_paving(cells,cell))
+
 static func _make_sites(parent: Node3D,state: Dictionary,
         cells: Dictionary, high_quality: bool = false) -> int:
     var sites: Array = []
@@ -2265,8 +2298,7 @@ static func _make_sites(parent: Node3D,state: Dictionary,
                 if high_quality:
                     _finish_site(parent,cell,command_hq,"headquarters")
                 command_hq.name="Instalacion3D_city_%d_%d" % [cell.x,cell.y]
-                command_hq.position=world_at(cell)+Vector3(
-                    0,height_at(cells,cell)+0.07,0)
+                command_hq.position=_site_floor(cells,cell)
                 command_hq.set_meta("owner_public",owner)
                 command_hq.set_meta("kind","city")
                 command_hq.set_meta("battle_cell",cell)
@@ -2278,8 +2310,7 @@ static func _make_sites(parent: Node3D,state: Dictionary,
                 if high_quality:
                     _finish_site(parent,cell,city,"city")
                 city.name="Instalacion3D_city_%d_%d" % [cell.x,cell.y]
-                city.position=world_at(cell)+Vector3(
-                    0,height_at(cells,cell)+0.07,0)
+                city.position=_site_floor(cells,cell)
                 city.set_meta("owner_public",owner)
                 city.set_meta("kind","city")
                 city.set_meta("battle_cell",cell)
@@ -2295,8 +2326,7 @@ static func _make_sites(parent: Node3D,state: Dictionary,
                 if high_quality:
                     _finish_site(parent,cell,barracks,"barracks")
                 barracks.name="Instalacion3D_factory_%d_%d" % [cell.x,cell.y]
-                barracks.position=world_at(cell)+Vector3(
-                    0,height_at(cells,cell)+0.07,0)
+                barracks.position=_site_floor(cells,cell)
                 barracks.set_meta("owner_public",owner)
                 barracks.set_meta("kind","factory")
                 barracks.set_meta("battle_cell",cell)
@@ -2313,8 +2343,7 @@ static func _make_sites(parent: Node3D,state: Dictionary,
                     _finish_site(parent,cell,workshop,"workshop")
                 workshop.name="Instalacion3D_%s_%d_%d" % [
                     str(site["kind"]),cell.x,cell.y]
-                workshop.position=world_at(cell)+Vector3(
-                    0,height_at(cells,cell)+0.07,0)
+                workshop.position=_site_floor(cells,cell)
                 workshop.set_meta("owner_public",owner)
                 workshop.set_meta("kind",str(site["kind"]))
                 workshop.set_meta("battle_cell",cell)
@@ -2331,8 +2360,7 @@ static func _make_sites(parent: Node3D,state: Dictionary,
                     Airbase3D.set_runtime_detail(airfield,Airbase3D.PROFILE_CLOSE)
                 airfield.name="Instalacion3D_airbase_%d_%d" % [
                     cell.x,cell.y]
-                airfield.position=world_at(cell)+Vector3(
-                    0,height_at(cells,cell)+0.07,0)
+                airfield.position=_site_floor(cells,cell)
                 airfield.set_meta("owner_public",owner)
                 airfield.set_meta("kind","airbase")
                 airfield.set_meta("battle_cell",cell)
@@ -2349,8 +2377,7 @@ static func _make_sites(parent: Node3D,state: Dictionary,
                     NavalBase3D.set_runtime_detail(port,NavalBase3D.PROFILE_CLOSE)
                 port.name="Instalacion3D_shipyard_%d_%d" % [
                     cell.x,cell.y]
-                port.position=world_at(cell)+Vector3(
-                    0,height_at(cells,cell)+0.07,0)
+                port.position=_site_floor(cells,cell)
                 port.set_meta("owner_public",owner)
                 port.set_meta("kind","shipyard")
                 port.set_meta("battle_cell",cell)
@@ -2367,8 +2394,7 @@ static func _make_sites(parent: Node3D,state: Dictionary,
                     _finish_site(parent,cell,drone_site,"drone_center")
                 drone_site.name="Instalacion3D_drone_center_%d_%d" % [
                     cell.x,cell.y]
-                drone_site.position=world_at(cell)+Vector3(
-                    0,height_at(cells,cell)+0.07,0)
+                drone_site.position=_site_floor(cells,cell)
                 drone_site.set_meta("owner_public",owner)
                 drone_site.set_meta("kind","drone_center")
                 drone_site.set_meta("battle_cell",cell)
@@ -2384,7 +2410,7 @@ static func _make_sites(parent: Node3D,state: Dictionary,
             var offset:float=-CELL*0.31 if occupied else 0.0
             relay.scale=Vector3.ONE*(0.72 if occupied else 1.0)
             relay.name="Instalacion3D_relay_%d_%d"%[cell.x,cell.y]
-            relay.position=world_at(cell)+Vector3(0,height_at(cells,cell,0.0,offset)+0.045,offset)
+            relay.position=world_at(cell)+Vector3(0,height_at(cells,cell,0.0,offset)+0.045+_paving(cells,cell),offset)
             relay.set_meta("owner_public",owner)
             relay.set_meta("kind","relay")
             relay.set_meta("battle_cell",cell)
@@ -2489,7 +2515,7 @@ static func _make_camps(parent: Node3D,state: Dictionary,cells: Dictionary,viewe
         var center: Vector3=footprint.get_center()
         model.scale=Vector3.ONE*scale_factor
         model.position=world_at(cell)+Vector3(offset.x-center.x*scale_factor,
-            height_at(cells,cell,offset.x,offset.y)+0.045-footprint.position.y*scale_factor,
+            height_at(cells,cell,offset.x,offset.y)+0.045+_paving(cells,cell)-footprint.position.y*scale_factor,
             offset.y-center.z*scale_factor)
         model.name="CampamentoTactico_%s_%d_%d" % [kind,cell.x,cell.y]
         model.set_meta("battle_cell",cell)
@@ -3267,6 +3293,15 @@ static func weather_geometry(cells: Dictionary,biome: String = Biomes.TEMPERATE)
         var corners: PackedFloat32Array = _corners(cells,cell)
         var h: float = CELL*0.5
         var lift: float = ROAD_LIFT+0.024 if kind=="road" else 0.052
+        var axis: int = Roads.bridge(cells,cell)
+        if axis >= 0:
+            # Only the bridge gets wet, not the air on both sides of it.
+            var place: Dictionary = {"top":_cell_height(tile),"corners":corners,"half":h}
+            var deck: Array = Array(Roads.outline(5 << axis,0,Roads.DECK-0.07)).map(func(point): return Roads._point(world_at(cell),place,point,lift))
+            for i in range(deck.size()):
+                _tri(surface,deck[(i+1)%deck.size()],at+Vector3.UP*lift,deck[i],Color.WHITE)
+            land += 1
+            continue
         var nw: Vector3 = Vector3(at.x-h,corners[0]+lift,at.z-h)
         var ne: Vector3 = Vector3(at.x+h,corners[1]+lift,at.z-h)
         var se: Vector3 = Vector3(at.x+h,corners[2]+lift,at.z+h)
@@ -3320,7 +3355,7 @@ static func _make_new_biome_details(parent: Node3D,cells: Dictionary,biome: Stri
     var count: int = 0
     for cell in cells:
         var tile: Dictionary = cells[cell]
-        if not bool(tile.get("details",false)) or str(tile.get("kind",""))!="plain":
+        if not bool(tile.get("details",false)) or str(tile.get("kind",""))!="plain" or tile.has("building"):
             continue
         if biome==Biomes.DESERT:
             var dune: Array[Vector3] = _desert_dune_points(cells,cell)
@@ -3491,6 +3526,13 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
             chunks.append(chunk)
     var counters: Dictionary = {"land":0,"water":0,"unknown":0,
         "roads":0,"shore_edges":0,"blended_tiles":0}
+    # A building stands on level ground and clears its own tile of trees and
+    # dunes. Same condition that draws the building itself, so the ground
+    # never reveals an unexplored site.
+    if state.get("economy") is Dictionary and state["economy"].get("sites") is Array:
+        for site in state["economy"]["sites"]:
+            if site is Dictionary and cells.has(site.get("pos")) and bool(cells[site["pos"]].get("seen",false)):
+                cells[site["pos"]]["building"] = true
     # One palette sample per global grid corner, reused by up to four
     # tiles and across 8x8 sectors. Cache only for this render build.
     var corner_cache: Dictionary = {}
@@ -3510,13 +3552,6 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
         scene.set_meta("water_material_v40",water_material)
     timings["chunks"] = Time.get_ticks_usec()-phase_start
     phase_start = Time.get_ticks_usec()
-    # A town built in a forest clears its own tile: the trees no longer grow
-    # through the building. Same condition that draws the building itself, so
-    # the clearing never reveals an unexplored site.
-    if state.get("economy") is Dictionary and state["economy"].get("sites") is Array:
-        for site in state["economy"]["sites"]:
-            if site is Dictionary and cells.has(site.get("pos")) and bool(cells[site["pos"]].get("seen",false)):
-                cells[site["pos"]]["building"] = true
     counters["trees"] = _make_cone_trees(scene,cells,biome,high_quality)
     counters["mountain_ridges"] = _make_mountain_ridges(scene,cells,biome,high_quality)
     counters["biome_detail_tiles"] = _make_new_biome_details(scene,cells,biome,high_quality)

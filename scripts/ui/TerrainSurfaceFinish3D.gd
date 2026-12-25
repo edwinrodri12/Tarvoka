@@ -39,6 +39,8 @@ static func texture(style: String, high_quality: bool = false) -> Texture2D:
             elif style=="pavement":
                 var seam: bool = floori(sx)%16==0 or floori(sy)%16==0
                 level = 0.76 if seam else 0.90+grain*0.055
+            elif style=="asphalt":
+                level = 0.90+grain*0.10
             elif style=="water":
                 var wave: float = 0.5+0.5*sin((sx+sy*2.0)*0.38)
                 level = 0.90+wave*0.055+grain*0.035
