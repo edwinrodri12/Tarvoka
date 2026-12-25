@@ -14,6 +14,8 @@ const TURNS := {3:0,6:1,12:2,9:3} # Two sides that touch: which one is first.
 const HALF := 1.20 # Half a tile of the board.
 const WIDTH := 0.70
 const SHOULDER := 0.10
+const END := 0.24 # Round of the corners where a road ends.
+const YARD := 0.90 # And of those of a square of asphalt.
 const LIFT := 0.065
 const PAINT := Color("#d8cda8")
 const DASH := 0.21 # Half its length: three to a tile.
@@ -55,11 +57,17 @@ static func is_sea(cells: Dictionary, cell: Vector2i) -> bool:
 	return cells.get(cell,{}).get("kind","") == "water" or bridge(cells,cell) >= 0
 
 # Edge of the road, clockwise from above. Turns are one curve, junctions have
-# round corners and a road that ends, ends in half a circle. There is always a
-# point on each diagonal of the tile: the ground folds there.
+# round corners, a road that ends is cut straight, and a square of asphalt has
+# the shape of a yard. There is always a point on each diagonal of the tile:
+# the ground folds there.
 static func outline(open: int, square: int, width: float) -> PackedVector2Array:
 	var points := PackedVector2Array()
 	var turn: int = TURNS.get(open,-1)
+	var bend: float = (YARD if turn >= 0 else END)+width-WIDTH
+	if turn >= 0 and square == 0:
+		bend = 0.0
+	if open == 0: # A tile of road on its own is a small yard.
+		width += 0.14
 	for k in range(4):
 		var out := Vector2(OUT[k])
 		var next := Vector2(OUT[(k+1)%4])
@@ -73,14 +81,14 @@ static func outline(open: int, square: int, width: float) -> PackedVector2Array:
 		elif here and there:
 			for i in range(1,4):
 				points.append((out+next)*HALF-(next*cos(i*PI/8.0)+out*sin(i*PI/8.0))*(HALF-width))
-		elif turn >= 0:
+		elif turn >= 0 and square == 0:
 			if k == (turn+2)%4:
 				points.append_array(_far_side(Vector2(OUT[turn]),Vector2(OUT[(turn+1)%4]),HALF+width))
 		elif here or there:
 			points.append((out+next)*width)
 		else:
 			for i in range(5):
-				points.append((out*cos(i*PI/8.0)+next*sin(i*PI/8.0))*width)
+				points.append((out+next)*(width-bend)+(out*cos(i*PI/8.0)+next*sin(i*PI/8.0))*bend)
 	return points
 
 static func _far_side(out: Vector2, next: Vector2, radius: float) -> PackedVector2Array:
@@ -112,8 +120,9 @@ static func dashes(open: int, square: int) -> Array:
 		if open & 1 << k:
 			var out := Vector2(OUT[k])
 			lines.append([out*(HALF*2.0/3.0-DASH),out*(HALF*2.0/3.0+DASH)])
-			if open & 1 << (k+2)%4:
-				lines.append([Vector2.ZERO,out*DASH])
+			lines.append([Vector2.ZERO,out*DASH])
+			if not open & 1 << (k+2)%4:
+				lines.append([-out*DASH,Vector2.ZERO])
 	return lines
 
 # The shapes of a road are few and always the same: each one is worked out once
