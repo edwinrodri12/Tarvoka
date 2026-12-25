@@ -165,8 +165,27 @@ func _actor(scene: Node3D, id: String, cell: Vector2i, role: String) -> Node3D:
         _active[id] = {"model":model,"rest":model.transform,"art":Terrain.tactical_art_role(role)}
     return model
 
-func _ground(cells: Dictionary, cell: Vector2i) -> Vector3:
-    return Terrain.world_at(cell)+Vector3.UP*Terrain.height_at(cells,cell)
+# Stretches of one step on which somebody climbs or goes down a mountain.
+const STRIDES := 5
+
+# Where a unit is on its way. It flies straight from tile to tile; on foot or
+# on wheels it follows the rock, instead of going up through the air.
+static func along(scene: Node3D, cells: Dictionary, model: Node3D, point: Dictionary) -> Vector3:
+    var role: String = model.get_meta("tarvoka_logical_role","")
+    var from: Vector3 = Terrain.spot(cells,point.a,role)
+    var to: Vector3 = Terrain.spot(cells,point.b,role)
+    var here: Vector3 = from.lerp(to,point.alpha)
+    var rocks: Dictionary = scene.get_meta(Terrain.StudioMountains.RELIEF,{})
+    if point.a == point.b or not (rocks.has(point.a) or rocks.has(point.b)) or model.get_meta("visual_layer","") == "air":
+        return here
+    var stride: int = mini(int(point.alpha*STRIDES),STRIDES-1)
+    var heights: Array[float] = []
+    for i in [0,stride,stride+1,STRIDES]:
+        var at: Vector3 = from.lerp(to,float(i)/STRIDES)
+        heights.append(Terrain.surface_at(cells,rocks,at.x,at.z))
+    # On top of that, what is more than ground at each end: asphalt, a yard.
+    here.y = lerpf(heights[1],heights[2],point.alpha*STRIDES-stride)+lerpf(from.y-heights[0],to.y-heights[3],point.alpha)
+    return here
 
 # The kind of hit each rig can play. The rest recoil as a whole.
 const EXPLOSIVE_HIT := ["tank","apc","mlrs","attack_heli"]
@@ -216,7 +235,7 @@ func step(scene: Node3D, cells: Dictionary, board: Control, viewer: int, feedbac
             # Not its turn yet: it stands where it was, as it was. Somebody
             # who comes out of the fog is not there until then.
             model.transform = rest
-            model.position += _ground(cells,cue.from)-_ground(cells,cue.to)
+            model.position += Terrain.spot(cells,cue.from,cue.role)-Terrain.spot(cells,cue.to,cue.role)
             model.visible = float(cue.elapsed) >= 0.0 or not cue.get("enters",false)
             seen[id] = true
             continue
@@ -229,8 +248,7 @@ func step(scene: Node3D, cells: Dictionary, board: Control, viewer: int, feedbac
             _side(viewer)[id] = point.heading
             if not _infantry(_active[id].art):
                 model.rotation_degrees.y = TankRig.heading_yaw(point.heading)
-        var pos := _ground(cells,point.a).lerp(_ground(cells,point.b),point.alpha)
-        model.position = rest.origin+pos-_ground(cells,cue.to)
+        model.position = rest.origin+along(scene,cells,model,point)-Terrain.spot(cells,cue.to,cue.role)
         seen[id] = true
     for cue in board.combat_effects:
         if cue.get("viewer")!=viewer or not cue.has("actor_id") or float(cue.elapsed) < 0.0:
@@ -347,7 +365,7 @@ func _turn_toward(scene: Node3D, cells: Dictionary, cue: Dictionary, viewer: int
     var point := Route.sample(cue)
     var heading: Vector2i = point.heading if point.heading != Vector2i.ZERO else last_leg
     var rest: Vector3 = _slides[id].rest
-    var pos: Vector3 = rest + _ground(cells,point.a).lerp(_ground(cells,point.b),point.alpha) - _ground(cells,to)
+    var pos: Vector3 = rest + along(scene,cells,model,point) - Terrain.spot(cells,to,cue.role)
     _place(model, pos, _yaw_for(heading))
     _yaw_side(viewer)[id] = final_yaw
     return true

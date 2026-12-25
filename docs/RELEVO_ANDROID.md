@@ -565,7 +565,23 @@ Repaso de cada pantalla, abierta con sus propios botones, en 1544 × 720 y 1280 
 - **Niveles de dificultad.** Con letra muy grande salía «SOLDAD» y «ESTRATE».
 - **Editor.** Se abre con el mapa entero y la cuadrícula puesta. Antes quedaban fuera casi cuatro columnas y la cuadrícula desaparecía al segundo trazo. Dibujarla en 48 × 36 baja de 189 a 3,8 ms (`test_map_editor_view`).
 - **Sin comprobar en un teléfono.** Falta decidir si «Grande» debe ser el tamaño inicial en teléfonos.
+### Movimiento en la historia, niebla, montañas y unidades apoyadas (25-dic, tarde)
+
+- **Historia y Academia en movimiento (5b940d8b4).** Las unidades marchan, giran, disparan y caen a la vista en los 50 capítulos y en la Academia, con sus sonidos, y el último golpe se ve antes del informe. También se ven en todos los modos los poderes de los líderes, las reparaciones y la pérdida de vida por falta de combustible. Nada de esto entra en el estado guardado. Pruebas: `test_story_motion` (72.758 comprobaciones) y `test_story_motion_screens` (191).
+- **Ficha de radio.** El primer mensaje de cada capítulo tapaba medio mapa con una ficha vacía. Corregido.
+- **Suelo.** El asfalto ya no se traga botas, ruedas ni la sombra de los aviones, y el mar no tiene costuras cada siete casillas.
+- **Unidades apoyadas en el suelo.** Todas las terrestres se dibujaban 0,43 por encima de su sombra y el destructor volaba sobre el agua. Ahora cada familia usa la distancia medida de su modelo (`SOLES` en `BattleTerrain3D.gd`). El soldado espera a la puerta del edificio en vez de hundirse en el tejado, el vehículo no se queda en equilibrio en la punta de la montaña y quien sube una montaña sigue la roca. `test_ground_details` (46 comprobaciones).
+- **Antes de eso, ya en GitHub:** montañas de roca continua (456530bc9), bosques por bioma que dejan sitio a las unidades (d82ca7dca) y niebla de guerra nueva (9bd19cbd5). El delta costero y la selva tropical se miraron con la vegetación nueva y están bien. CI de 9bd19cbd5: 134 en verde, 2 omitidos y los 4 fallos ya conocidos.
+- **Comprobado.** Para 5b940d8b4, 448 pruebas en este PC: solo fallos ya conocidos. Para las unidades apoyadas, solo las 24 pruebas más cercanas y `test_ground_details`, todas bien.
+- **Sin comprobar.** Regresión completa de las unidades apoyadas, decisiones de la IA contra la referencia, compilación de todos los scripts, las tres pruebas al estilo de la CI, la CI de estos commits y cualquier teléfono.
+
 **Punto exacto de continuación:**
+0. Lo primero en la próxima sesión:
+   - Mirar la CI de esta rama: solo se esperan los 4 fallos conocidos (`build` de páginas 3D, `launcher-native-qa` G11, `native` M04 y `pending-orders`).
+   - Comparar las decisiones de la IA con la referencia 4 contra 4 (`53bb8d64ff6da657393c897db4c95101`) y pasar la regresión completa.
+   - Mirar en la historia los civiles y convoyes sobre carretera y edificios; su altura cambió y no se ha visto en imagen.
+   - Escaramuza: el lanzacohetes, el antiaéreo móvil y el caza del rival aparecen en su destino sin recorrer el camino, y los del jugador van en línea recta atravesando montañas (`DRIVER_ROUTE` en `BattlePublicMotion3D.gd`). En el turno rápido del rival no se anima nada; la historia ya tiene la solución (`ActionTimeline`, `quick_show`).
+   - Actualizar la descripción de la PR #1867, hacer el APK nuevo y dar a Edwin el informe por áreas con porcentajes.
 1. Prueba de Edwin en el S23: pausas, batería, memoria, tamaños grandes, niveles de dificultad, final del C50, misiones 11, 18, 41, 25, 27, 28 y 44, y Wi-Fi con dos teléfonos.
 2. Decisiones de la auditoría y de la venta: requisitos de Google Play, idiomas, derechos, pistas de música, anuncios y Nudo Ocho.
 3. IA: mapas de 40 × 30 o mayores.

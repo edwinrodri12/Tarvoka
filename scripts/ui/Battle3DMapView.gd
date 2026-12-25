@@ -809,7 +809,7 @@ func _play_a08_ai_move(record:Dictionary) -> void:
     var target:Vector2i=record["target"]
     if not _cells.has(origin) or not _cells.has(target):
         return
-    var world:Vector3=Terrain.world_at(origin)+Vector3(0,Terrain.height_at(_cells,origin)+2.45,0)
+    var world:Vector3=Terrain.spot(_cells,origin,"bomber")+Vector3.UP*2.45
     if actions.play_observed_move(str(record["id"]),origin,target,world,record["heading"]):
         _claim_action_audio(actions,str(record["id"]),"move","bomber")
 
@@ -2680,16 +2680,15 @@ func _confirm_3d_order() -> void:
                 var is_patrol: bool=str(item.get("role",""))=="patrol"
                 var before_cell: Vector2i=item["pos"]
                 var target_cell: Vector2i=order.get("cell",Vector2i.ZERO)
-                var origin_world: Vector3=Terrain.world_at(item["pos"])+Vector3(
-                    0,Terrain.model_surface_y(_cells,item["pos"])+(-0.07 if is_patrol else 0.43),0)
+                var actor: Node3D=_scene.find_child("Unidad3D_"+command_id,false,false) as Node3D if _scene!=null else null
                 if str(item.get("role","")) in ["fighter","bomber"]:
-                    var aircraft: Node3D=_scene.find_child("Unidad3D_"+command_id,false,false) as Node3D if _scene!=null else null
                     var marker: String="a08_revision" if str(item.get("role",""))=="bomber" else "fighter_art_revision"
-                    if aircraft==null or not aircraft.has_meta(marker):
+                    if actor==null or not actor.has_meta(marker):
                         break
-                    # Take the authoritative old cell altitude, not a transient pose.
-                    origin_world=Terrain.world_at(item["pos"])+Vector3(
-                        0,Terrain.model_surface_y(_cells,item["pos"])+2.45,0)
+                # Its authoritative old cell and altitude, not a transient pose.
+                var origin_world: Vector3=Terrain.spot(_cells,item["pos"],str(item["role"]))
+                if actor!=null:
+                    origin_world.y+=float(actor.get_meta("altitude",0.0))
                 visual={
                     "patrol_translate":is_patrol and PatrolActions.can_interpolate(_cells,before_cell,target_cell),
                     "unit_id":command_id,
@@ -2953,8 +2952,7 @@ func _take_a07_confirmed_wrecks(public_models: Dictionary,pre_hp: Dictionary) ->
             continue
         # A rebuild is synchronous. The old action driver is about to be
         # freed, but its exact already-public aircraft becomes the FX mesh.
-        var origin: Vector3=Terrain.world_at(cell)+Vector3(0,
-            Terrain.height_at(_cells,cell)+2.45,0)
+        var origin: Vector3=Terrain.spot(_cells,cell,"fighter")+Vector3.UP*2.45
         _scene.remove_child(aircraft)
         wrecks.append({"model":aircraft,"cell":cell,"origin":origin,"unit_id":id})
     return wrecks
@@ -2975,7 +2973,7 @@ func _adopt_a07_public_wrecks(wrecks: Array[Dictionary]) -> void:
             driver=Terrain.FighterWrecks.new()
             driver.name="A07_CrashEffects"
             _scene.add_child(driver)
-        var ground_y: float=Terrain.height_at(_cells,cell)+0.23
+        var ground_y: float=Terrain.model_surface_y(_cells,cell)+0.23
         if not bool(driver.call("adopt",aircraft,record["origin"],ground_y,0.25)):
             aircraft.free()
         else:
@@ -3000,7 +2998,7 @@ func _take_a08_confirmed_wrecks(public_models: Dictionary,pre_hp: Dictionary) ->
         var cell: Vector2i=record["cell"]
         if not is_instance_valid(aircraft) or aircraft.get_parent()!=_scene or not _cells.has(cell):
             continue
-        var origin: Vector3=Terrain.world_at(cell)+Vector3(0,Terrain.height_at(_cells,cell)+2.45,0)
+        var origin: Vector3=Terrain.spot(_cells,cell,"bomber")+Vector3.UP*2.45
         _scene.remove_child(aircraft)
         wrecks.append({"model":aircraft,"cell":cell,"origin":origin,"elapsed":0.0,
             "unit_id":id,"faction":record.get("faction",-1),"viewer":_viewing_side})
@@ -3053,7 +3051,7 @@ func _adopt_a08_public_wrecks(wrecks: Array[Dictionary]) -> void:
             driver=Terrain.BomberWrecks.new()
             driver.name="A08_CrashEffects"
             _scene.add_child(driver)
-        if not driver.adopt(record,Terrain.height_at(_cells,cell)+0.23):
+        if not driver.adopt(record,Terrain.model_surface_y(_cells,cell)+0.23):
             if record.has("sfx_wreck"):
                 record["sfx_wreck"].cancel()
             aircraft.free()

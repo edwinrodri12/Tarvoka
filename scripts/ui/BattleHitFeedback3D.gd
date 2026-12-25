@@ -171,7 +171,7 @@ static func _naval(role: String) -> bool:
 # Where a unit of this role stands, with or without a model on the tile.
 static func anchor(cells: Dictionary, cell: Vector2i, role: String) -> Vector3:
 	var lift: float = 2.55 if _air(role) else (0.75 if role in INFANTRY else 0.95)
-	return Terrain.world_at(cell) + Vector3.UP * (Terrain.model_surface_y(cells,cell) + lift)
+	return Terrain.spot(cells,cell,role) + Vector3.UP * lift
 
 # Called every frame before the units are posed.
 func advance(delta: float, board: Control, viewer: int, scene: Node3D, cells: Dictionary) -> void:

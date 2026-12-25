@@ -461,7 +461,7 @@ func _place_objectives() -> void:
     var near: Vector3 = Vector3.BACK.rotated(Vector3.UP,_heading())*Terrain.CELL
     var seen: Array = _saved_field.get("units",[]).filter(func(unit): return int(unit.get("hp",0)) > 0 and (int(unit.get("faction",-1)) == 0 or bool(cells.get(unit["pos"],{}).get("visible",false)))).map(func(unit): return unit["pos"])
     for pos in _marked:
-        var ground: Vector3 = scene.transform*(Terrain.world_at(pos)+Vector3.UP*Terrain.height_at(cells,pos))
+        var ground: Vector3 = scene.transform*(Terrain.world_at(pos)+Vector3.UP*Terrain.model_surface_y(cells,pos))
         places.append({"text":_marked[pos],"at":ground+near*0.18,"middle":ground,"far":ground-near*0.5,"taken":pos in seen})
     objectives.show_places(places)
 

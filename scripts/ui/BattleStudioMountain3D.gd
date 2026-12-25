@@ -309,7 +309,22 @@ static func _smooth_relief(key: Vector2i, cell: Dictionary, mountains: Dictionar
             lifts[index] = (strongest*1.08+(field-strongest)*0.19)*fade*(0.45+0.55*fade)*clear
     return [lifts,aways,clears]
 
-# One tile of the massif sculpted whole: [rock, rim, height of its centre].
+# How far from the centre of the tile a vehicle rests, up or down: no peak
+# reaches higher than its belly, and its wheels are not left in the air.
+const BELLY := 0.30
+static func _seat(heights: PackedFloat32Array, side: int, divisions: int) -> float:
+    var middle: int = (divisions/2+1)*(side+1)
+    var reach: int = int(divisions*0.35)
+    var highest: float = NOWHERE
+    var total := 0.0
+    for row in range(-reach,reach+1):
+        for at in range(middle+row*side-reach,middle+row*side+reach+1):
+            highest = maxf(highest,heights[at])
+            total += heights[at]
+    return maxf(total/float((2*reach+1)*(2*reach+1)),highest-BELLY)-heights[middle]
+
+# One tile of the massif sculpted whole: [rock, rim, height of its centre,
+# seat of a vehicle].
 # Rock and rim are [vertices, normals, colors, uvs, indices], empty if the
 # tile has none; the opaque rock and its dissolving rim share their border.
 static func _sculpt(key: Vector2i, tiles: Dictionary, mountains: Dictionary,
@@ -413,7 +428,7 @@ static func _sculpt(key: Vector2i, tiles: Dictionary, mountains: Dictionary,
     var south_west: Color = tints[3]
     var step: float = CELL/divisions
     var around := PackedInt32Array([0,1,side,side+1])
-    var piece: Array = [[],[],rises[(divisions/2+1)*side+divisions/2+1]]
+    var piece: Array = [[],[],rises[(divisions/2+1)*side+divisions/2+1],_seat(heights,side,divisions) if rocky else 0.0]
     for part in range(2):
         if not seen[part]:
             continue
@@ -574,7 +589,8 @@ static func _mesh_key(tiles: Dictionary, mountains: Dictionary,
 # Signature of the last ridges asked for; "" on a map without mountains.
 static var last_signature := ""
 
-# Places ridges already made and tells every tile the height of its summit.
+# Places ridges already made and tells every tile the height of its summit
+# and where a vehicle rests on it.
 static func reuse(parent: Node3D, sig: String, tiles: Dictionary) -> bool:
     if not _mesh_cache.has(sig):
         return false
@@ -587,7 +603,8 @@ static func reuse(parent: Node3D, sig: String, tiles: Dictionary) -> bool:
     if cached["slopes"]!=null:
         _place(parent,"TaludesTransicionV11",cached["slopes"],cached["biome"],true)
     for cell: Vector2i in cached["anchors"]:
-        tiles[cell]["ridge_center"]=cached["anchors"][cell]
+        tiles[cell]["ridge_center"]=cached["anchors"][cell][0]
+        tiles[cell]["ridge_seat"]=cached["anchors"][cell][1]
     parent.set_meta(RELIEF,cached["relief"])
     parent.set_meta("studio_mountains_v18b",cached["stats"].duplicate())
     parent.set_meta("studio_ridge_cache_hit",true)
@@ -635,7 +652,8 @@ static func build(parent: Node3D, visual_tiles: Dictionary,
             # Presentation-only anchor; same center as the mesh. Neither the
             # hit-test reference plane nor the underlying battle state changes.
             visual_tiles[key]["ridge_center"] = float(piece[2])+LIFT
-            anchors[key] = visual_tiles[key]["ridge_center"]
+            visual_tiles[key]["ridge_seat"] = piece[3]
+            anchors[key] = [visual_tiles[key]["ridge_center"],piece[3]]
         var shapes: Array = []
         for part in range(2):
             if not piece[part].is_empty():

@@ -142,7 +142,7 @@ static func build(parent: Node3D, cells: Dictionary, props: Array, quality: bool
             continue
         var prop := Node3D.new()
         prop.name = "MissionProp%d"%count
-        prop.position = Terrain.world_at(cell)+Vector3.UP*Terrain.height_at(cells,cell)
+        prop.position = Terrain.world_at(cell)+Vector3.UP*Terrain.model_surface_y(cells,cell)
         prop.set_meta("mission_prop_kind",kind)
         prop.set_meta("mission_prop_id",str(item.get("id","")))
         prop.set_meta("mission_prop_cell",cell)
@@ -197,7 +197,7 @@ static func animate_public_steps(parent: Node3D, cells: Dictionary, previous: Di
             continue
         var actor: Node3D = child
         var end: Vector3 = actor.position
-        actor.position = Terrain.world_at(origin)+Vector3.UP*Terrain.height_at(cells,origin)
+        actor.position = Terrain.world_at(origin)+Vector3.UP*Terrain.model_surface_y(cells,origin)
         actor.set_meta("mission_motion_origin",origin)
         actor.set_meta("mission_motion_active",true)
         var motion: Tween = actor.create_tween()

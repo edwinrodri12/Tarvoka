@@ -1943,6 +1943,7 @@ static func _make_mountain_ridges(parent: Node3D,cells: Dictionary,
     for cell in visual_tiles:
         if visual_tiles[cell].has("ridge_center"):
             cells[cell]["ridge_center"] = visual_tiles[cell]["ridge_center"]
+            cells[cell]["ridge_seat"] = visual_tiles[cell]["ridge_seat"]
     _remember_ground(ground,"ridges",[StudioMountains.last_signature,count])
     return count
 
@@ -1950,6 +1951,44 @@ static func _make_mountain_ridges(parent: Node3D,cells: Dictionary,
 # the boots, the shadow of the aircraft and the whole floor of the air base.
 static func model_surface_y(cells: Dictionary,cell: Vector2i) -> float:
     return height_at(cells,cell)+float(cells.get(cell,{}).get("ridge_center",0.0))+_paving(cells,cell)
+
+# Where a unit of this role stands on that tile, over what is drawn there.
+static func spot(cells: Dictionary,cell: Vector2i,role: String) -> Vector3:
+    return world_at(cell)+Vector3.UP*model_surface_y(cells,cell)+stand(cells,cell,role)
+
+# Heights of what is drawn over one tile of a mountain or of its foot, row by
+# row: the rock, or the ground where it shows. Kept with the relief.
+static func rocky_ground(cells: Dictionary,cell: Vector2i,relief: Dictionary) -> PackedFloat32Array:
+    if relief.has("ground"):
+        return relief["ground"]
+    var steps: int = relief["steps"]
+    var at: Vector3 = world_at(cell)-Vector3(CELL*0.5,0.0,CELL*0.5)
+    var top: float = _cell_height(cells.get(cell,{}))
+    var corners: PackedFloat32Array = _corners(cells,cell)
+    var heights := PackedFloat32Array()
+    for row in range(steps+1):
+        for col in range(steps+1):
+            heights.append(SurfaceSampler.height(top,corners,(float(col)/steps-0.5)*CELL,(float(row)/steps-0.5)*CELL,CELL*0.5))
+    for points: PackedVector3Array in relief["points"]:
+        for point: Vector3 in points:
+            var index: int = roundi((point.z-at.z)*steps/CELL)*(steps+1)+roundi((point.x-at.x)*steps/CELL)
+            heights[index] = maxf(heights[index],point.y)
+    relief["ground"] = heights
+    return heights
+
+# The height of what is drawn at a point of the board. `reliefs` is the
+# StudioMountains.RELIEF of its scene.
+static func surface_at(cells: Dictionary,reliefs: Dictionary,x: float,z: float) -> float:
+    var cell := Vector2i(roundi(x/CELL),roundi(z/CELL))
+    if not reliefs.has(cell):
+        return height_at(cells,cell,x-cell.x*CELL,z-cell.y*CELL)
+    var steps: int = reliefs[cell]["steps"]
+    var heights: PackedFloat32Array = rocky_ground(cells,cell,reliefs[cell])
+    var u: float = clampf((x/CELL-cell.x+0.5)*steps,0.0,steps-0.001)
+    var v: float = clampf((z/CELL-cell.y+0.5)*steps,0.0,steps-0.001)
+    var index: int = int(v)*(steps+1)+int(u)
+    return lerpf(lerpf(heights[index],heights[index+1],fmod(u,1.0)),
+        lerpf(heights[index+steps+1],heights[index+steps+2],fmod(u,1.0)),fmod(v,1.0))
 
 static func _relay_box(tool:SurfaceTool,center:Vector3,size:Vector3,basis:Basis=Basis.IDENTITY)->void:
     var part:=BoxMesh.new()
@@ -2490,6 +2529,38 @@ static func tactical_art_role(role: String) -> String:
 # Set by every driver that moves, poses or decorates a live model.
 const TOUCHED := UnitTransfer.TOUCHED
 
+# Every model is built on its own zero: soles, wheels and tracks reach it. They
+# used to be placed 0.43 over the ground, like the discs of the first
+# prototype, and everybody floated above their own shadow. This is how far each
+# family really stays from its zero, with the finished model and with the
+# reduced one (test_ground_details measures them all).
+const SOLES := {"apc":Vector2(0.058,0.074),"mlrs":Vector2(-0.033,0.061),"tank":Vector2(-0.012,0.021),
+    "mobile_aa":Vector2(-0.002,0.012),"ew_mobile":Vector2(-0.009,-0.009),"logistics_mobile":Vector2(0.018,0.017)}
+const INFANTRY_SOLES := Vector2(-0.015,-0.026)
+const CONTACT_GAP := 0.012
+# The hull of the destroyer needs as much water as those of the other ships.
+const DESTROYER_DRAUGHT := -0.24
+
+# How far from the ground of its tile somebody stands. A soldier on the tile of
+# a building waits at its door, in sight: in the middle of the tile the roof
+# hid the body up to the waist. A vehicle covers the building, on its paved
+# yard, and does not balance on the very top of a mountain.
+const DOORSTEP := 0.92
+const YARD := 0.14
+static func stand(cells: Dictionary, cell: Vector2i, role: String) -> Vector3:
+    var tile: Dictionary = cells.get(cell,{})
+    if SOLES.has(tactical_art_role(role)):
+        return Vector3.UP*(YARD if tile.has("building") else float(tile.get("ridge_seat",0.0)))
+    if tile.has("building") and role in UnitTransfer.INFANTRY:
+        return Vector3(0.0,YARD,DOORSTEP)
+    return Vector3.ZERO
+
+static func _stance(role: String, high_quality: bool) -> float:
+    if role == "destroyer":
+        return DESTROYER_DRAUGHT
+    var soles: Vector2 = SOLES.get(tactical_art_role(role),INFANTRY_SOLES)
+    return CONTACT_GAP-(soles.x if high_quality else soles.y)
+
 # Everything a model's construction depends on. Infantry also stand on the
 # exact ground under their boots. Any difference means a normal build.
 static func _reuse_key(unit: Dictionary, role: String, faction: int, art_faction: int,
@@ -2498,7 +2569,7 @@ static func _reuse_key(unit: Dictionary, role: String, faction: int, art_faction
     if role in UnitTransfer.INFANTRY:
         var tile: Dictionary = cells[cell]
         key.append_array([cell,str(tile.get("kind","unknown")),_cell_height(tile),
-            float(tile.get("ridge_center",0.0)),_corners(cells,cell)])
+            float(tile.get("ridge_center",0.0)),_corners(cells,cell),tile.has("building")])
     return key
 
 static func _make_units(parent: Node3D,state: Dictionary,
@@ -2991,7 +3062,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
         # Distinct layers may share exactly one logical grid coordinate.
         # Air models must be visibly ABOVE ground/naval models rather than
         # clipping through another unit when both occupy the same cell.
-        var altitude: float = 2.45 if Domains.layer(unit) == "air" else (-0.07 if role == "patrol" and model.has_meta("patrol_art_revision") else 0.43)
+        var altitude: float = 2.45 if Domains.layer(unit) == "air" else (-0.07 if role == "patrol" and model.has_meta("patrol_art_revision") else _stance(role,high_quality))
         if (role=="landing_ship" and model.has_meta("m07_art_revision")) or (role=="corvette" and model.has_meta("m03_art_revision")):
             altitude=-0.04
         if role=="frigate" and model.has_meta("m04_art_revision"):
@@ -3002,11 +3073,14 @@ static func _make_units(parent: Node3D,state: Dictionary,
             altitude=-0.04
         if role=="usv" and model.has_meta("m08_art_revision"):
             altitude=0.0
+        if bool(model.get_meta("tarvoka_missing_native_model",false)):
+            altitude=0.43
+        model.set_meta("altitude",altitude)
         if adopted:
             # Fresh orientation: headings are applied again after the build.
             model.transform = model.get_meta(UnitTransfer.REST)
         if not adopted or role not in UnitTransfer.INFANTRY:
-            model.position = world_at(cell)+Vector3(0,model_surface_y(cells,cell)+altitude,0)
+            model.position = spot(cells,cell,role)+Vector3.UP*altitude
         if Domains.layer(unit) == "air" and not adopted:
             _air_ground_shadow(model,altitude)
         if role=="loitering" and A03Art.has_model(model):
@@ -3022,7 +3096,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
         # to this public terrain fan. Fallbacks and water stay unchanged.
         if not adopted and role in UnitTransfer.INFANTRY and bool(model.get_meta("tarvoka_infantry_family_v1",false)) and str(cells[cell].get("kind","unknown")) not in ["water","unknown"]:
             var ground_center: float=_cell_height(cells[cell])
-            var ridge_lift: float=float(cells[cell].get("ridge_center",0.0))+_paving(cells,cell)
+            var ridge_lift: float=float(cells[cell].get("ridge_center",0.0))+_paving(cells,cell)+stand(cells,cell,role).y
             var ground_corners: PackedFloat32Array=_corners(cells,cell)
             var sampler: Callable=func(x: float,z: float)->float: return SurfaceSampler.height(ground_center,ground_corners,x,z,CELL*0.5)+ridge_lift
             var contact: Dictionary=InfantryGroundContact.align_rest(model,world_at(cell),CELL*0.5,sampler)
