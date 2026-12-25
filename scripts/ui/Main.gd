@@ -1226,6 +1226,7 @@ func _ready() -> void:
     saved_matches_menu.back_requested.connect(_back_from_saved_matches)
     saved_matches_menu.load_requested.connect(_load_saved_match)
     saved_matches_menu.save_requested.connect(_save_in_chosen_slot)
+    saved_matches_menu.copied.connect(_after_copy)
 
     skirmish_setup = SkirmishSetup.new()
     add_child(skirmish_setup)
@@ -3400,6 +3401,17 @@ func _back_from_saved_matches() -> void:
         _reveal_screen(command_menu)
         return
     _reveal_screen(home_menu)
+
+# The battle that goes on is the one in the automatic save. When a copy
+# changes it, the old one must not be written over it by the next order.
+func _after_copy(battle: bool) -> void:
+    if not battle:
+        return
+    if not board.resume_autosave():
+        board.autosave_enabled = false
+        board.new_game()
+        board.autosave_enabled = true
+    _sync_restored_battle()
 
 func _load_saved_match(path: String) -> void:
     # The save UI only emits the paths of its slots.

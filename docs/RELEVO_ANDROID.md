@@ -532,6 +532,15 @@ Qué falta para vender el juego, por áreas: [AUDITORIA_COMERCIAL_43.md](AUDITOR
   - Con niebla, la miniatura de la partida guardada enseñaba todo el mapa y las unidades del rival. Ahora dibuja lo mismo que el radar.
   - «Más opciones», en la escaramuza, sacaba de la pantalla y dejaba el mapa vacío. Todo lo que ofrecía ya está en la propia pantalla: el botón se ha quitado.
 
+### Copia del progreso a otro teléfono (25 de diciembre)
+
+- **Partidas guardadas → LLEVAR A OTRO TELÉFONO.** El progreso viaja en un texto que se copia y se pega: historia, ayudas, nivel, seis batallas y mapas propios. Sin internet, permisos ni cuenta (`SaveTransfer.gd`, `SaveTransferPanel.gd`, `test_save_transfer`).
+- **Hace falta para vender una versión sin anuncios con otro nombre de paquete:** no comparten partidas ([VENTA_43.md](VENTA_43.md)).
+- **No borra nada.** Antes de cambiar algo enseña qué trae y qué reemplaza, y se elige por partes. Lo que es más antiguo que lo de este teléfono sale sin marcar. La última copia se puede deshacer.
+- **Cada archivo se lee con sus propias reglas** antes de salir y antes de guardarse. Un código cortado, cambiado o de otra versión se rechaza y se dice por qué.
+- Una historia entera ocupa unas 7.400 letras. El límite es 60.000: si no cabe todo, se quedan fuera los mapas más antiguos y se avisa.
+- **Sin comprobar en un teléfono:** el portapapeles de Android y qué aplicaciones recortan el mensaje.
+
 **Punto exacto de continuación:**
 1. Prueba de Edwin en el S23: pausas, batería, memoria, tamaños grandes, niveles de dificultad, final del C50, misiones 11, 18, 41, 25, 27, 28 y 44, y Wi-Fi con dos teléfonos.
 2. Decisiones de la auditoría y de la venta: requisitos de Google Play, idiomas, derechos, pistas de música, anuncios y Nudo Ocho.

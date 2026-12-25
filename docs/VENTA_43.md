@@ -29,7 +29,7 @@ Consultado en sus páginas oficiales el 25 de diciembre de 2026. Las reglas camb
 
 1. **Google Play:** versión gratis con anuncios.
 2. **Tu página:** versión sin anuncios, compilada sin la biblioteca de anuncios.
-3. **Nombre de paquete distinto para cada una.** Con el mismo nombre y la misma firma, Google Play podría actualizar la comprada y cambiarla por la gratuita. Con distinto nombre no comparten partidas: hace falta poder copiarlas de una a otra.
+3. **Nombre de paquete distinto para cada una.** Con el mismo nombre y la misma firma, Google Play podría actualizar la comprada y cambiarla por la gratuita. Con distinto nombre no comparten partidas: para eso está «Llevar a otro teléfono», dentro de Partidas guardadas.
 4. **Segunda parte:** como juego aparte o como ampliación. Conviene decidirlo antes de publicar la primera, porque de eso depende cómo se conservan las decisiones del jugador.
 5. **Edad:** declarar que el juego no es para niños. Si lo fuera, los anuncios tienen reglas más estrictas.
 

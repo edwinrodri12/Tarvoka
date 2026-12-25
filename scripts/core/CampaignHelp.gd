@@ -21,15 +21,18 @@ static func _read() -> void:
 	if not FileAccess.file_exists(path):
 		return
 	var reader := JSON.new()
-	if reader.parse(FileAccess.get_file_as_string(path)) != OK or not reader.data is Dictionary:
-		return
-	var defeats: Variant = reader.data.get("defeats")
+	if reader.parse(FileAccess.get_file_as_string(path)) == OK and reader.data is Dictionary:
+		_add(reader.data)
+
+# Numbers as JSON gives them.
+static func _add(data: Dictionary) -> void:
+	var defeats: Variant = data.get("defeats")
 	if defeats is Dictionary:
 		for key in defeats:
 			var chapter: int = str(key).to_int()
 			if _valid(chapter) and defeats[key] is float:
-				_defeats[chapter] = clampi(int(defeats[key]),0,99)
-	var passed: Variant = reader.data.get("passed")
+				_defeats[chapter] = maxi(clampi(int(defeats[key]),0,99),int(_defeats.get(chapter,0)))
+	var passed: Variant = data.get("passed")
 	if passed is Array:
 		for value in passed:
 			# A chapter is only passed with its defeats, never by a stray number.
@@ -39,14 +42,24 @@ static func _read() -> void:
 static func _valid(chapter: int) -> bool:
 	return chapter >= 1 and chapter < LAST
 
-static func _write() -> bool:
+# To go to another phone, and to add what comes from it: nothing is taken away.
+static func record() -> Dictionary:
+	_read()
 	var defeats := {}
 	for chapter in _defeats:
 		defeats[str(chapter)] = _defeats[chapter]
+	return {"version":1,"defeats":defeats,"passed":_passed.keys()}
+
+static func absorb(other: Dictionary) -> bool:
+	var before := record()
+	_add(other)
+	return record() == before or _write()
+
+static func _write() -> bool:
 	var file := FileAccess.open(path,FileAccess.WRITE)
 	if file == null:
 		return false
-	file.store_string(JSON.stringify({"version":1,"defeats":defeats,"passed":_passed.keys()}))
+	file.store_string(JSON.stringify(record()))
 	file.flush()
 	return file.get_error() == OK
 

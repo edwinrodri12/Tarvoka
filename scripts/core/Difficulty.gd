@@ -44,6 +44,10 @@ static func preferred() -> String:
 				_chosen = reader.data["level"]
 	return _chosen
 
+# After its file has been written from outside.
+static func reload() -> void:
+	_read_from = ""
+
 static func prefer(level: String) -> bool:
 	if level not in ALL:
 		return false

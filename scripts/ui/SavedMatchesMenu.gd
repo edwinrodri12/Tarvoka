@@ -6,6 +6,8 @@ const SafeMenuExtent = preload("res://scripts/ui/MenuSafeLayout.gd")
 signal back_requested
 signal load_requested(path: String)
 signal save_requested(path: String)
+# Files came from another phone, or went back; battle: also the one going on.
+signal copied(battle: bool)
 
 const SaveStore = preload("res://scripts/core/SaveStore.gd")
 const Slots = preload("res://scripts/core/SaveSlots.gd")
@@ -16,6 +18,7 @@ const Backplate = preload("res://scripts/ui/GameUiBackdrop.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Preview = preload("res://scripts/ui/SavedMatchMinimap.gd")
 const Difficulty = preload("res://scripts/core/Difficulty.gd")
+const Transfer = preload("res://scripts/ui/SaveTransferPanel.gd")
 
 const AUTO_PATH: String = Slots.PATHS["auto"]
 const MANUAL_PATH: String = Slots.PATHS["manual"]
@@ -31,6 +34,9 @@ var slot_bodies: Dictionary = {}
 var page_title: Label
 var page_explanation: Label
 var back_button: Button
+var page: VBoxContainer
+var transfer_button: Button
+var transfer: Transfer # Only while it is open.
 var compact_landscape := false
 var status_label: Label
 var slot_scroll: ScrollContainer
@@ -63,6 +69,7 @@ func _ready() -> void:
     add_child(backdrop)
 
     var column := VBoxContainer.new()
+    page = column
     column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     column.size_flags_vertical = Control.SIZE_EXPAND_FILL
     column.add_theme_constant_override("separation",8)
@@ -77,6 +84,11 @@ func _ready() -> void:
     page_title.add_theme_font_size_override("font_size",21)
     page_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     heading.add_child(page_title)
+    transfer_button = Button.new()
+    transfer_button.text = "LLEVAR A OTRO TELÉFONO"
+    transfer_button.pressed.connect(open_transfer)
+    heading.add_child(transfer_button)
+    Chrome.emphasize(transfer_button,"secondary")
     back_button = Button.new()
     back_button.text = "‹ VOLVER"
     back_button.custom_minimum_size = Vector2(105,48)
@@ -144,7 +156,26 @@ func _ready() -> void:
     call_deferred("_reflow")
     hide()
 
+# Another phone, or another installation of the game.
+func open_transfer() -> void:
+    _clear_pending()
+    transfer = Transfer.new()
+    transfer.closed.connect(_close_transfer)
+    transfer.brought.connect(func(battle: bool): copied.emit(battle))
+    add_child(transfer)
+    page.hide()
+    _reflow()
+
+func _close_transfer() -> void:
+    if transfer == null:
+        return
+    transfer.queue_free()
+    transfer = null
+    page.show()
+    refresh_slots()
+
 func open_for(to_save: bool, in_battle: bool) -> void:
+    _close_transfer()
     saving = to_save
     over_battle = in_battle
     _word_purpose()
@@ -155,6 +186,7 @@ func _word_purpose() -> void:
     page_title.text = "TARVOKA  /  GUARDAR PARTIDA" if saving else "TARVOKA  /  PARTIDAS GUARDADAS"
     page_explanation.text = ("Elige dónde guardar esta batalla. Si la ranura está ocupada se pregunta antes de reemplazarla."
         if saving else "ESCARAMUZAS · La automática se guarda sola; las otras cinco las llenas tú desde el centro de mando. La historia se guarda aparte, capítulo a capítulo.")
+    transfer_button.visible = not saving and not over_battle
     confirm_load_button.text = "REEMPLAZAR" if saving else "CARGAR PARTIDA"
     Chrome.emphasize(confirm_load_button,"danger" if saving else "primary")
 
@@ -171,6 +203,10 @@ func reflow_for_size(viewport: Vector2) -> void:
         "font_size",17 if compact_landscape else 21)
     back_button.custom_minimum_size = (
         Vector2(90,44) if compact_landscape else Vector2(105,48))
+    transfer_button.custom_minimum_size = Vector2(210,44) if compact_landscape else Vector2(250,48)
+    transfer_button.add_theme_font_size_override("font_size",14 if compact_landscape else 16)
+    if transfer != null:
+        transfer.reflow_for_size(viewport)
     status_label.visible = not compact_landscape or confirmation_panel.visible
     for key in slot_titles:
         slot_titles[key].add_theme_font_size_override(
@@ -375,7 +411,9 @@ func _clear_pending() -> void:
 func request_system_back() -> void:
     if not is_visible_in_tree():
         return
-    if confirmation_panel.visible:
+    if transfer != null:
+        transfer.go_back()
+    elif confirmation_panel.visible:
         _cancel()
     else:
         back_requested.emit()

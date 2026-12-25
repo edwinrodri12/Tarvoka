@@ -14,7 +14,7 @@ Qué falta para poder vender el juego. Parte de la rama `claude/f1-f2-fog-mobili
 | Economía, evolución y poderes | 92 % | Confirmar el equilibrio jugando |
 | Historia (50 capítulos) | 90 % | Aprobación del nuevo final, escenas animadas y partida completa de una persona |
 | Escaramuza y mapas | 95 % | Prueba en teléfono de los tamaños grandes |
-| Editor de mapas 3D | 90 % | Prueba táctil en teléfono; compartir mapas fuera de la red local |
+| Editor de mapas 3D | 92 % | Prueba táctil en teléfono. Los mapas ya se comparten con un código, también por chat o correo |
 | Multijugador por Wi-Fi | 80 % | Prueba con dos o más teléfonos |
 | Juego por internet | 10 % | Servidor, cuentas, coste y privacidad; necesita decisión |
 | Unidades, edificios y biomas | 90 % | Revisión visual final en el S23 |
@@ -22,7 +22,7 @@ Qué falta para poder vender el juego. Parte de la rama `claude/f1-f2-fog-mobili
 | Idiomas | 5 % | Solo hay español; los textos no están preparados para traducirse |
 | Música y efectos | 85 % | Aprobación de 41 de las 43 pistas |
 | Rendimiento y memoria | 80 % | Medir en el S23; primera carga de 48 × 36; tamaño del APK |
-| Guardado | 95 % | Copia al cambiar de teléfono. Ya hay una ranura automática y cinco a mano |
+| Guardado | 97 % | Probar en teléfonos reales la copia de uno a otro. Ya hay una ranura automática, cinco a mano y copia del progreso |
 | Originalidad y derechos | 70 % | Ver «Derechos» |
 | Google Play | 25 % | Ver «Google Play» |
 

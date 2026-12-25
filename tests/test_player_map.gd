@@ -110,6 +110,7 @@ func _battles() -> void:
 			_check(again == tool.data,"file "+name)
 			var code := Map.share_code(tool.data)
 			_check(Map.from_code(code) == tool.data and Map.from_code("  "+code.insert(20,"\n")+" ") == tool.data,"code "+name)
+			_check(Map.from_code("Mira mi mapa: "+code+"\nUn saludo - Yo") == tool.data and Map.from_code("Mi mapa:\n"+code.insert(40,"\n")) == tool.data,"code inside a message "+name)
 			_check(Map.from_code(code.left(-3)).is_empty() and Map.from_code(code.replace(code.substr(30,4),"AAAA")).is_empty(),"damaged code "+name)
 			var battle: Dictionary = Map.start_battle(tool.data)
 			_check(not battle.is_empty() and Codec.decode(Codec.encode(battle)) == battle,"battle "+name)

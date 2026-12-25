@@ -169,6 +169,12 @@ En ocho partidas modernas IA×IA idénticas salvo iniciativa, el primer jugador 
 ## 2026-12-25 — Cinco ranuras de guardado (aplicado por el agente)
 - **Una automática y cinco a mano** para las batallas fuera de la historia. Antes había una de cada. La historia sigue guardándose sola, capítulo a capítulo.
 - Guardar con un toque nunca reemplaza otra batalla y reemplazar siempre se pregunta. Las partidas por Wi-Fi siguen sin guardarse.
+
+## 2026-12-25 — Copia del progreso entre teléfonos (aplicado por el agente)
+- **El progreso se lleva en un texto** que el jugador copia y pega. Se descartó pedir una cuenta, permisos de archivos o un servidor.
+- Sirve también para pasar de la versión con anuncios a otra sin ellos. El juego no menciona ninguna compra: Google Play no permite enviar desde la aplicación a pagar fuera.
+- No borra nada, se elige por partes y se puede deshacer.
+
 ## 2026-11-19 — Edificios consolidados y abastecimiento de campaña (decisión del usuario)
 Se evita multiplicar instalaciones que duplican funciones. **La Base Naval absorbe las funciones previstas del astillero**; la Base Aérea puede albergar los drones, y el Cuartel General conserva las funciones de mando. No crear edificios permanentes redundantes de astillero, centro de mando, centro de drones, centro de artillería o almacén logístico. **Se aprueba modelar un único edificio terrestre nuevo, el Taller de Blindados**, para vehículos blindados/pesados, separado del Cuartel de Infantería.
 

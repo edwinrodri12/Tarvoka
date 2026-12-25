@@ -740,7 +740,7 @@ func open_saved(id: String) -> bool:
 func open_code(text: String) -> bool:
 	var data: Dictionary = Map.from_code(text)
 	if data.is_empty():
-		say_in_sheet("Ese código no es de un mapa o está incompleto.")
+		say_in_sheet("Ese código es de tu progreso: se pega en Partidas guardadas." if text.contains("TARVOKACOPIA") else "Ese código no es de un mapa o está incompleto.")
 		return false
 	if not _begin_map(data,"Mapa recibido. Se guarda en tus mapas."):
 		return false

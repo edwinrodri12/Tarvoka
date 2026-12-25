@@ -187,8 +187,18 @@ static func share_code(data: Dictionary) -> String:
 	var packed := raw.to_utf8_buffer().compress(FileAccess.COMPRESSION_DEFLATE)
 	return "%s-%s-%s" % [CODE,raw.sha256_text().left(8),Marshalls.raw_to_base64(packed).replace("+","_").replace("/",".").trim_suffix("=").trim_suffix("=")]
 
+# Also inside a message, with other words before or after.
 static func from_code(text: String) -> Dictionary:
-	var clean := text.strip_edges().replace("\n","").replace("\r","").replace(" ","")
+	var at := text.rfind(CODE+"-")
+	if at < 0 or text.length() > MAX_BYTES:
+		return {}
+	var rest := text.substr(at).strip_edges()
+	var data := _open_code(rest)
+	var first := rest.replace("\n"," ").get_slice(" ",0)
+	return data if not data.is_empty() or first == rest else _open_code(first)
+
+static func _open_code(text: String) -> Dictionary:
+	var clean := text.replace("\n","").replace("\r","").replace(" ","")
 	var parts := clean.split("-")
 	if clean.length() > MAX_BYTES or parts.size() != 3 or parts[0] != CODE or parts[2].is_empty() or parts[2].length()%4 == 1:
 		return {}

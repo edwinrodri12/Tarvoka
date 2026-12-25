@@ -47,6 +47,12 @@ func _draw() -> void:
         var spot: Vector2 = bounds.position+(Vector2(unit["pos"])+Vector2(0.5,0.5))*tile
         var seat: int = unit["faction"]
         var reach: float = maxf(2.0,edge*0.34)
-        draw_circle(spot,reach+1.0,Color("#061520"))
-        draw_circle(spot,reach,colors[seat] if seat >= 0 and seat < colors.size() else Color.WHITE)
+        var color: Color = colors[seat] if seat >= 0 and seat < colors.size() else Color.WHITE
+        for shape in [[reach+1.0,Color("#061520")],[reach,color]]:
+            if unit["own"]:
+                draw_circle(spot,shape[0],shape[1])
+            else:
+                # As in the radar: the rival differs in shape as well.
+                var tip: float = shape[0]*1.35
+                draw_colored_polygon(PackedVector2Array([spot+Vector2(0,-tip),spot+Vector2(tip,0),spot+Vector2(0,tip),spot+Vector2(-tip,0)]),shape[1])
     draw_rect(bounds,Color("#8AC5D1"),false,2.0)
