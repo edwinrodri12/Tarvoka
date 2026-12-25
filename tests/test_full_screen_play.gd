@@ -75,11 +75,15 @@ func _run() -> void:
 			_check(Rect2(Vector2.ZERO, extent).encloses(boxes[i]), "%s: control %d inside the screen" % [label, i])
 			for k in range(i + 1, boxes.size()):
 				_check(not boxes[i].intersects(boxes[k]), "%s: controls %d and %d overlap" % [label, i, k])
-		_check(hud.radar_panel.is_visible_in_tree() and not hud.camera_buttons.visible, label + ": minimap as in the settings")
+		_check(not hud.radar_panel.is_visible_in_tree() and not hud.camera_buttons.visible, label + ": the whole board needs no minimap")
+		view._zoom_anchored(0.7, view.holder.size * 0.5)
+		_check(hud.radar_panel.is_visible_in_tree(), label + ": minimap as in the settings")
 		main._toggle_minimap()
 		_check(not hud.radar_panel.is_visible_in_tree(), label + ": minimap closed from the settings")
 		main._toggle_minimap()
 		_check(not hud.radar_panel.get_global_rect().intersects(boxes[0]), label + ": the minimap leaves the capsule clear")
+		view._zoom_anchored(20.0, view.holder.size * 0.5)
+		_check(not hud.radar_panel.visible, label + ": the minimap leaves with the whole board")
 		# Select, order and confirm with taps only.
 		var moved := ""
 		for unit in board.state["units"]:

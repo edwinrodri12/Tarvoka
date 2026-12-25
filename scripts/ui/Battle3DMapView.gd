@@ -668,14 +668,22 @@ func _sync_full_screen_controls() -> void:
         return
     immersive_hud.top_bar.visible = not _map_only
     immersive_hud.camera_buttons.hide()
-    immersive_hud.radar_panel.visible = _radar_preference
-    if immersive_hud.radar_panel.is_visible_in_tree():
-        immersive_hud.radar.queue_redraw()
+    _show_minimap()
     for shortcut in _full_screen_tools:
         shortcut.visible = _map_only
     full_screen_capsule.visible = _map_only
     if _map_only:
         full_screen_capsule.mirror(immersive_hud)
+
+# With the whole board in view the minimap repeats it and only hides the
+# corner where an army starts: it comes when part of the map is out of sight.
+func _show_minimap() -> void:
+    if immersive_hud == null:
+        return
+    var useful: bool = _radar_preference and (not _map_only or holder == null or FullBoard.crops(_dims,holder.size,_camera_size))
+    if immersive_hud.radar_panel.visible != useful:
+        immersive_hud.radar_panel.visible = useful
+        immersive_hud.radar.queue_redraw()
 
 # Full-screen map: see FullBoardCamera, shared with the story missions.
 const FullBoard = preload("res://scripts/ui/FullBoardCamera.gd")
@@ -1701,6 +1709,7 @@ func _refresh_camera() -> void:
     _elevation = ELEVATION
     if _map_only and holder != null and _dims.x > 0 and _dims.y > 0:
         _hold_full_board()
+        _show_minimap()
     camera.size = _camera_size
     var horizontal := Vector3(sin(_yaw),0,cos(_yaw))
     var direction := horizontal*cos(_elevation)+Vector3.UP*sin(_elevation)
@@ -1914,7 +1923,7 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     # cities and cutting off the tactical battlefield on open.
     _refresh_camera()
     _selected_cell = Vector2i(-1,-1)
-    inspect_cell(_focus_for_selected(state,public_selection),false)
+    inspect_cell(_focus_for_selected(state,public_selection),false,not _opening_live)
     _refresh_ranges()
     if not _opening_live:
         _update_order_ui()
@@ -3201,6 +3210,7 @@ func _refresh_from_board(preserve_camera_gesture: bool = false) -> void:
     var azimuth: float = _yaw
     var zoom: float = _camera_size
     var selected_cell: Vector2i = _selected_cell
+    var ringed: bool = is_instance_valid(_cursor) and _cursor.visible
     # A scene rebuild normally resets all input. During an automatic enemy
     # update keep only the physical camera gesture, never a pending tap.
     var held_points: Dictionary = _touch_points.duplicate() if preserve_camera_gesture else {}
@@ -3238,7 +3248,9 @@ func _refresh_from_board(preserve_camera_gesture: bool = false) -> void:
         _mouse_start = held_mouse_pos
         _mouse_last = held_mouse_pos
     if _cells.has(selected_cell):
-        inspect_cell(selected_cell,false)
+        inspect_cell(selected_cell,false,false)
+        # A tile the player asked about keeps its ring.
+        _cursor.visible = ringed
     _resume_m02_wrecks(carried_m02)
     _resume_m06_wrecks(carried_m06)
     _resume_a04_wrecks(carried_a04)
@@ -3263,14 +3275,18 @@ func toggle_performance_overlay() -> bool:
         add_child(_perf_overlay)
     return _perf_overlay.toggle()
 
-func inspect_cell(cell: Vector2i, recenter: bool = true) -> bool:
+# Blue tiles promise a move: a battle that opens or is drawn again (reach
+# false) shows them only for the unit that is really chosen.
+func inspect_cell(cell: Vector2i, recenter: bool = true, reach: bool = true) -> bool:
     if not _cells.has(cell):
         return false
     _selected_cell = cell
     _show_enemy_card("")
     _inspect_3d_site(cell)
     var selected_friendly: String = _friendly_unit_at(cell)
-    if not selected_friendly.is_empty():
+    if not reach:
+        _refresh_ranges()
+    elif not selected_friendly.is_empty():
         _selected_hint_unit_id = selected_friendly
         _refresh_ranges()
     var tile: Dictionary = _cells[cell]
@@ -3295,7 +3311,7 @@ func inspect_cell(cell: Vector2i, recenter: bool = true) -> bool:
         _cursor.mesh = ring
         _scene.add_child(_cursor)
     _cursor.material_override = null
-    _cursor.show()
+    _cursor.visible = reach or not _selected_hint_unit_id.is_empty()
     _cursor.position = Terrain.world_at(cell)+Vector3(0,
         Terrain.model_surface_y(_cells,cell)+0.065,0)
     if recenter:

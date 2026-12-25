@@ -38,6 +38,11 @@ static func size(dims: Vector2i, extent: Vector2) -> float:
 	var reach: Vector3 = span(dims,extent)
 	return maxf(CLOSEST,minf(reach.x/reach.z,reach.y*sin(tilt(dims,extent)))*BLEED)
 
+# Whether part of the board is out of the screen at this zoom.
+static func crops(dims: Vector2i, extent: Vector2, wanted: float) -> bool:
+	var reach: Vector3 = span(dims,extent)
+	return wanted < maxf(reach.x/reach.z,reach.y*sin(tilt(dims,extent)))*BLEED*0.98
+
 static func yaw(dims: Vector2i, extent: Vector2) -> float:
 	return 0.0 if (dims.x >= dims.y) == (span(dims,extent).z >= 1.0) else PI*0.5
 

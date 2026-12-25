@@ -62,7 +62,7 @@ func _run() -> void:
 			await process_frame
 			_check(view.map_only(), label + ": the setting enters")
 			_covers(view, label, tablet)
-			_check(not view.immersive_hud.top_bar.visible and view.immersive_hud.radar_panel.visible and view.immersive_hud.end_turn_button.is_visible_in_tree(), label + ": minimap and turn button stay")
+			_check(not view.immersive_hud.top_bar.visible and view.immersive_hud.radar_panel.visible == tablet and view.immersive_hud.end_turn_button.is_visible_in_tree(), label + ": the turn button stays and the minimap leaves while the whole board is in view")
 			_check(view._three_d_shortcuts.get_node("MenuCompleta").is_visible_in_tree(), label + ": the menu with the settings stays")
 			# Every own unit can be tapped where its tile is drawn.
 			for u in board.state["units"]:
@@ -77,6 +77,7 @@ func _run() -> void:
 			# Gestures never leave a margin at the sides nor turn the board.
 			view._zoom_anchored(0.5, Vector2(5, 5))
 			_check(view._camera_size < view.full_board_size(view.holder.size) or dims.x == 10, label + ": zooms in")
+			_check(view.immersive_hud.radar_panel.visible, label + ": the minimap helps when part of the board is out of sight")
 			for i in 8:
 				view._pan_between(Vector2(500, 300), Vector2(300, 300))
 			var edge: float = _screen(view, Terrain.world_at(view._dims).x - Terrain.CELL * 0.5, view._look_at.z).x

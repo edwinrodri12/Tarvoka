@@ -103,7 +103,7 @@ func _run() -> void:
 	assert(view._immersive_mode)
 	var cam_before := [view._look_at, view._camera_size, view._yaw]
 	view.set_map_only(true)
-	assert(view.map_only() and not view.immersive_hud.top_bar.visible and view.immersive_hud.radar_panel.visible)
+	assert(view.map_only() and not view.immersive_hud.top_bar.visible and not view.immersive_hud.radar_panel.visible)
 	assert(view.immersive_hud.end_turn_button.is_visible_in_tree())
 	# The whole board fills the screen: long side across, framed edge to edge.
 	assert(is_equal_approx(view._yaw, 0.0) or is_equal_approx(view._yaw, PI * 0.5))
