@@ -1561,6 +1561,25 @@ static func _append_water_banks(tool: SurfaceTool,cells: Dictionary,
         count += 1
     return count
 
+# Where the land that is seen ends, at the mist or at the edge of the map, its
+# side showed the dark void under it. It is cut earth of the tile itself: it
+# says nothing of what there is beyond.
+static func _append_cut_earth(tool: SurfaceTool,cells: Dictionary,
+        cell: Vector2i,top: Array[Vector3],tints: Array) -> void:
+    tool.set_smooth_group(-1) # The ground keeps its own light.
+    for i in range(4):
+        var beyond: Dictionary = cells.get(cell+[Vector2i.UP,Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT][i],{})
+        if str(beyond.get("kind","unknown")) != "unknown":
+            continue
+        var from: Vector3 = top[i]
+        var to: Vector3 = top[(i+1)%4]
+        var under := Vector3(from.x,FOG_LEVEL,from.z)
+        var near: Color = tints[i].darkened(0.35)
+        var far: Color = tints[(i+1)%4].darkened(0.35)
+        _tri_tinted(tool,from,under,to,near,near,far)
+        _tri_tinted(tool,to,under,Vector3(to.x,FOG_LEVEL,to.z),far,near,far)
+    tool.set_smooth_group(0)
+
 static func _append_bank(tool: SurfaceTool,a: Vector3,b: Vector3,tint: Color) -> void:
     var low_a := Vector3(a.x,WATER_LEVEL,a.z)
     var low_b := Vector3(b.x,WATER_LEVEL,b.z)
@@ -1672,6 +1691,7 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
             if _open_corner(cells,cell,COAST_CORNERS[corner]):
                 arcs[corner] = _coast_arc(at,surface_cell,corner)
         curved_count += arcs.size()
+        var edge_tints: Array = [tinted,tinted,tinted,tinted]
         # No new geometry or draw calls: only vertex pigments change.
         # Explored but not presently visible tiles stay uniformly dim.
         if bool(tile.get("details",false)):
@@ -1679,6 +1699,7 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
             var ne_tint: Color = _cached_corner_tint(cells,cell+Vector2i(1,0),corner_cache,biome)
             var se_tint: Color = _cached_corner_tint(cells,cell+Vector2i(1,1),corner_cache,biome)
             var sw_tint: Color = _cached_corner_tint(cells,cell+Vector2i(0,1),corner_cache,biome)
+            edge_tints = [nw_tint,ne_tint,se_tint,sw_tint]
             if arcs.is_empty():
                 _tri_tinted(ground,nw,middle,ne,nw_tint,tinted,ne_tint)
                 _tri_tinted(ground,ne,middle,se,ne_tint,tinted,se_tint)
@@ -1704,6 +1725,7 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
         if not bool(tile.get("details",false)):
             bank_color = bank_color.darkened(0.60)
         bank_count += _append_water_banks(ground,cells,cell,bank_top,bank_color,arcs)
+        _append_cut_earth(ground,cells,cell,bank_top,edge_tints)
         # No landscape detail on explored-but-currently-hidden positions.
         if not bool(tile.get("details",false)):
             continue

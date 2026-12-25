@@ -33,13 +33,35 @@ Consultado en sus páginas oficiales el 25 de diciembre de 2026. Las reglas camb
 4. **Segunda parte:** como juego aparte o como ampliación. Conviene decidirlo antes de publicar la primera, porque de eso depende cómo se conservan las decisiones del jugador.
 5. **Edad:** declarar que el juego no es para niños. Si lo fuera, los anuncios tienen reglas más estrictas.
 
+## Qué está preparado en el código
+
+Las pausas ya están puestas en el juego, pero **no hacen nada**: falta la pieza que trae los vídeos, y esa pieza necesita la cuenta de una red de anuncios. Sin ella no hay tarjeta, ni espera, ni conexión a internet, ni archivo guardado. Así se comporta hoy cualquier APK, y así se quedará la versión sin anuncios.
+
+Cuando la pieza exista, el vídeo aparecerá en estos momentos y en ningún otro:
+
+| Después de | Momento exacto |
+| --- | --- |
+| Una escaramuza, ganada o perdida | Leídos los resultados, al llegar al menú principal o a la preparación de otra batalla |
+| Tres misiones de la historia, ganadas o perdidas | Leído el cierre de la misión, al llegar al mapa de la historia o antes de la introducción del capítulo siguiente |
+
+No hay vídeo:
+
+- al abrir el juego, al empezar una batalla, mientras se juega ni encima de los resultados;
+- al dejar una batalla a medias o al volver a mirar una que ya había terminado;
+- después del final del capítulo 50, para que nada estropee el momento que invita a la segunda parte;
+- en las partidas por Wi-Fi: Edwin pidió escaramuza e historia.
+
+Si el teléfono no tiene conexión o no hay un vídeo listo, el juego sigue sin esperar. Si la red de anuncios no contesta, a los 4 segundos aparece el botón «CONTINUAR».
+
+Para quien programe la pieza: es un complemento de Android llamado `TarvokaAds` con `video_ready()`, `show_video()` y la señal `video_closed`. Todo pasa por [`scripts/ui/AdBreak.gd`](../scripts/ui/AdBreak.gd). El número de misiones es `MISSIONS`, en ese mismo archivo. `tests/test_ad_breaks.gd` comprueba cada caso con un complemento de mentira; **no se ha probado ningún anuncio real**.
+
 ## Qué falta, y solo puede hacer Edwin
 
 - Elegir la red de anuncios y abrir su cuenta, con sus datos fiscales.
 - Verificarse como desarrollador y crear y guardar la clave de firma definitiva.
 - Una página con cobro, factura y devoluciones.
 - Una política de privacidad. Con anuncios, el juego pasa a compartir datos del teléfono con la red: hay que declararlo en la ficha de Google Play y pedir permiso al jugador en Europa y el Reino Unido.
-- Decidir si el vídeo va cada 2 o cada 3 misiones.
+- Decidir si el vídeo va cada 2 o cada 3 misiones (ahora está en 3).
 
 [1]: https://support.google.com/googleplay/android-developer/answer/9857753?hl=en
 [2]: https://support.google.com/googleplay/android-developer/answer/12271244?hl=en

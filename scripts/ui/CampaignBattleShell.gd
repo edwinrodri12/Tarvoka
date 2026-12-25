@@ -16,12 +16,14 @@ const SafeRect = preload("res://scripts/ui/MobileSafeRect.gd")
 const Interlude = preload("res://scripts/ui/CampaignInterlude.gd")
 const Finale = preload("res://scripts/ui/CampaignFinale.gd")
 const Help = preload("res://scripts/core/CampaignHelp.gd")
+const AdBreak = preload("res://scripts/ui/AdBreak.gd")
 const Level = preload("res://scripts/core/CampaignLevel.gd")
 const Picker = preload("res://scripts/ui/DifficultyPicker.gd")
 const SafeDialogs = preload("res://scripts/ui/EmbeddedDialogSafeLayout.gd")
 const ENTRANCE := &"tarvoka_story_entrance"
 const EDGE := 9.0
 const RADIO_SECONDS := 9.0
+const OVER := ["won","completed","lost","failed"]
 
 # What the settings screen reads from a skirmish board.
 class Display extends Control:
@@ -139,7 +141,10 @@ func _ready() -> void:
 		var entrance: Dictionary = get_tree().get_meta(ENTRANCE)
 		get_tree().remove_meta(ENTRANCE)
 		if entrance["chapter"] == chapter:
-			_enter(entrance["story"])
+			if AdBreak.due(): # This scene is still being put together.
+				AdBreak.take.call_deferred(get_parent(),_enter.bind(entrance["story"]))
+			else:
+				_enter(entrance["story"])
 
 # Leaves word for the chapter about to open: it starts on its own, after its
 # introduction when it has never been played.
@@ -331,6 +336,9 @@ func sync() -> void:
 	var lost: bool = not won and _lost.is_valid() and _lost.call()
 	if lost and _playing:
 		Help.defeat(chapter)
+	var state: String = str(_mission.call().get("status",""))
+	if _playing and state in OVER:
+		AdBreak.mission_over(chapter == 50 and state == "won")
 	_playing = not waiting
 	_passing = lost and Help.offers(chapter)
 	next_button.visible = chapter < 50 and (won or _passing)
@@ -437,6 +445,9 @@ func _apply_setting(key: String) -> void:
 
 # Android Back: first the open layer, then whatever the chapter does.
 func go_back() -> bool:
+	if is_instance_valid(AdBreak.shown):
+		AdBreak.shown.go_back()
+		return true
 	if is_instance_valid(interlude):
 		interlude.close()
 		return true

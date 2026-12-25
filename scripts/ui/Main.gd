@@ -47,6 +47,7 @@ const TacticalAlerts = preload("res://scripts/ui/TacticalAlertsData.gd")
 const ObjectivesPanel = preload("res://scripts/ui/ObjectivesRadarPanel.gd")
 const ResultsPanel = preload("res://scripts/ui/ResultsPanel.gd")
 const ResultsData = preload("res://scripts/ui/ResultsData.gd")
+const AdBreak = preload("res://scripts/ui/AdBreak.gd")
 const DisplayPrefs = preload("res://scripts/ui/DisplayPreferences.gd")
 const Difficulty = preload("res://scripts/core/Difficulty.gd")
 const BattleViewMode = preload("res://scripts/ui/BattleViewMode.gd")
@@ -81,6 +82,7 @@ var objectives_panel: Control
 var results_panel: Control
 var results_scrim: ColorRect
 var _results_seen_signature := -1
+var _in_play := false # The battle on the board was still being fought.
 var _terminal_projection_key: Array = []
 var _terminal_match_signature := -1
 var _terminal_report_valid := false
@@ -417,6 +419,9 @@ func _dispatch_system_back() -> void:
     _route_system_back()
 
 func _route_system_back() -> void:
+    if is_instance_valid(AdBreak.shown):
+        AdBreak.shown.go_back()
+        return
     if _startup_navigation_pending or not is_instance_valid(board):
         return
     # U2 #1857: Back closes one layer; afterwards focus returns to the
@@ -2353,6 +2358,7 @@ func _process(_delta: float) -> void:
     # inspect the field must never auto-open it again on subsequent frames.
     if results_panel != null:
         if winner == -1 or not _terminal_report_valid:
+            _in_play = _in_play or winner == -1
             _results_seen_signature = -1
             if results_panel.report_viewer != -1 or results_panel.visible:
                 results_panel.retire_report()
@@ -2361,6 +2367,10 @@ func _process(_delta: float) -> void:
         elif not _terminal_results_blocked():
             if _terminal_match_signature != _results_seen_signature:
                 _results_seen_signature = _terminal_match_signature
+                # A saved match that was already over is only being looked at.
+                if _in_play and lan_match == null:
+                    AdBreak.battle_over()
+                _in_play = false
                 _open_results_screen()
             elif results_panel.visible and results_panel.report_viewer != _results_viewer():
                 # Refresh the perspective of an OPEN result, not a dismissed
@@ -2692,6 +2702,7 @@ func _sync_restored_battle() -> void:
     _close_live_3d_for_navigation(false)
     _close_results_screen()
     _results_seen_signature = -1
+    _in_play = false
     scenario_picker.select(board.current_scenario_id)
     biome_picker.select(Winter.index_for(board.state))
     var grid: Vector2i = board.map_dimensions()
@@ -3322,6 +3333,7 @@ func _show_home_menu() -> void:
     home_credits_menu.hide()
     home_menu.show()
     _reveal_screen(home_menu)
+    AdBreak.take(self)
 
 func _open_saved_matches_from_home() -> void:
     home_menu.hide()
@@ -3371,6 +3383,7 @@ func _prepare_skirmish() -> void:
         skirmish_setup.seed_picker.value = randi_range(Scenarios.MIN_SEED,Scenarios.MAX_SEED)
         skirmish_setup.set_factions(Identity.resolved(factions))
         _reveal_screen(skirmish_setup)
+        AdBreak.take(self)
         return
     skirmish_setup.load_choices({
         "enemy_intel":int(board.state.get("enemy_intel")=="basic"),
@@ -3389,6 +3402,7 @@ func _prepare_skirmish() -> void:
         "seed":int(map_seed_picker.value)
     })
     _reveal_screen(skirmish_setup)
+    AdBreak.take(self)
 
 func _open_faction_selection() -> void:
     skirmish_setup.hide()
@@ -4100,6 +4114,7 @@ func _open_story_selector(chapter_id: int = 0) -> void:
     if chapter_id > 0:
         story_chapter_menu.focus_chapter(chapter_id)
     _reveal_screen(story_chapter_menu)
+    AdBreak.take(self)
 
 func _story_to_home() -> void:
     story_chapter_menu.hide()
