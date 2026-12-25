@@ -10,7 +10,7 @@ const Electronic = preload("res://scripts/core/ElectronicWarfare.gd")
 const Terrain = preload("res://scripts/core/TerrainTactics.gd")
 
 # These guided munitions ARE the projectile, not reusable weapon platforms.
-const ONE_WAY_ROLES := ["fpv", "loitering", "usv"]
+static var ONE_WAY_ROLES := ["fpv", "loitering", "usv"]
 
 # One deterministic defense shot per assault, never a counter-counterattack.
 # A damaged defender reacts only if alive, armed, able to reach the attacker

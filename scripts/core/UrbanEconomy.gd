@@ -14,7 +14,7 @@ const Commands = preload("res://scripts/core/MatchCommands.gd")
 # timer, random drop, monetization system or external online service.
 const START_CREDITS := 300
 const MODERN_START_CREDITS := 2500
-const MODERN_CITY_INCOME := Progression.CITY_INCOME[0]
+const MODERN_CITY_INCOME := 250 # The first of Progression.CITY_INCOME.
 const CITY_INCOME := 100
 const CONQUEST_CITY_INCOME := 125 # Earlier Conquest saves keep their income.
 const DISTRICT_CITY_INCOME := 80
@@ -31,7 +31,7 @@ const MAX_SITES := 16
 # The complete army on a map with two seas has a shipyard per side on each:
 # only that second pair may go over the limit.
 const SECOND_SEA_SITES := 2
-const MODERN_PRODUCERS := ["factory","armor_plant","artillery_depot","drone_center","airbase","shipyard"]
+static var MODERN_PRODUCERS := ["factory","armor_plant","artillery_depot","drone_center","airbase","shipyard"]
 const MAX_UNITS := 256
 const COSTS := {
     "line": 200,

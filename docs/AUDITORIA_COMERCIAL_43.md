@@ -10,8 +10,8 @@ Qué falta para poder vender el juego. Parte de la rama `claude/f1-f2-fog-mobili
 | Área | Estado | Qué falta |
 | --- | --- | --- |
 | Reglas de combate | 95 % | Rondas de prueba con personas |
-| IA y dificultad | 85 % | Aprovechar el segundo movimiento de Dominio Turquesa; mapas de 40 × 30 y mayores |
-| Economía, evolución y poderes | 90 % | Confirmar el equilibrio jugando |
+| IA y dificultad | 87 % | Mapas de 40 × 30 y mayores |
+| Economía, evolución y poderes | 92 % | Confirmar el equilibrio jugando |
 | Historia (50 capítulos) | 88 % | Escenas animadas, partida completa de una persona |
 | Escaramuza y mapas | 95 % | Prueba en teléfono de los tamaños grandes |
 | Editor de mapas 3D | 90 % | Prueba táctil en teléfono; compartir mapas fuera de la red local |
@@ -42,7 +42,7 @@ Lista AW-01 a AW-30 de `GAME_DESIGN.md`. ✔ resuelta y con prueba automática; 
 | 06 Combates eternos | ✔ | Duración opcional de 15, 25 o 40 rondas, decidida por puntos |
 | 07 Unidades inútiles | ✔ | Tres infanterías retiradas; tabla de fuerte y débil al comprar |
 | 08 Una estrategia domina | ◐ | La IA ya guarda para tanques. Falta medir con personas |
-| 09 Comandantes rotos | ◐ | Siete de ocho entre 45 % y 71 % de puntos. Turquesa, 9 % en manos de la IA |
+| 09 Comandantes rotos | ◐ | Los ocho entre 45 % y 56 % de puntos en 448 partidas entre ordenadores. Falta medir con personas |
 | 10 Ventaja del que empieza | ✔ | En duelo: 3 órdenes al empezar y 300 créditos a quien responde; 50 % en 90 duelos. Por equipos (24 puntos en juego) empezar no da ventaja: 9 de 24 puntos. Todos contra todos: entre 22 % y 26 % por puesto en 18 partidas |
 | 11 Bola de nieve | ◐ | Los poderes y la captura por turnos la frenan; sin medir aparte |
 | 12 Puntuación explotable | ✔ | Las misiones no se puntúan: se ganan o no |

@@ -22,7 +22,7 @@ const STRIKE := 0.55
 const NUMBER := 1.35
 const DRAIN := 0.40
 const WRECK := 1.7
-const INFANTRY := Roles.INFANTRY
+static var INFANTRY: Array = Roles.INFANTRY
 # These bring their own wreck (see TouchBoard.claim_native_wreck).
 const OWN_WRECK := ["corvette","landing_ship","patrol","fighter","bomber","missile_boat",
 	"submarine","usv","ucav","frigate","transport_heli","loitering"]

@@ -39,7 +39,7 @@ const Visibility = preload("res://scripts/core/Visibility.gd")
 const POLICY_HALT := "halt_on_route"
 const POLICY_HOLD := "hold_position"
 const CONTACT_POLICY := POLICY_HALT
-const TERRAIN_KINDS := ["plain", "road", "forest", "mountain", "water"]
+static var TERRAIN_KINDS := ["plain", "road", "forest", "mountain", "water"]
 
 # Terrain kind used for every unexplored cell: the cheapest legal entry for
 # this mover. Depends only on public unit properties and public weather, so

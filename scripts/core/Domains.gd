@@ -6,7 +6,7 @@ class_name TarvokaDomains
 const GROUND := "ground"
 const AIR := "air"
 const NAVAL := "naval"
-const TYPES := [GROUND, AIR, NAVAL]
+static var TYPES := [GROUND, AIR, NAVAL]
 
 static func valid_domain(value: Variant) -> bool:
     return value is String and value in TYPES

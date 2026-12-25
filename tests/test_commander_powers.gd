@@ -74,12 +74,13 @@ func _verify(side: int, key: String) -> void:
             assert(after[0].hp == 10 and after[1].hp == 3)
             assert(after[2].supply_ammo == Logistics.TRUCK_AMMO_CAP and after[2].supply_used)
         "pacto_escarlata":
-            assert(not after[0].acted and after[0].moved and not after[0].has("volley_spent"))
+            assert(not after[0].acted and after[0].moved and not after[0].has("volley_spent") and after[0].hp == 10)
+            assert(after[1].hp == 3 and after[1].acted == army[1].acted and after[4] == army[4])
             assert(Session.attack(result.state,"a","e").valid)
         "union_verde":
-            assert(after[0].hp == 10 and after[1].hp == 4)
+            assert(after[0].hp == 10 and after[1].hp == 5)
         "confederacion_solar":
-            assert(result.state.economy.credits[side] == state.economy.credits[side] + 350)
+            assert(result.state.economy.credits[side] == state.economy.credits[side] + 300)
             assert(result.state.economy.credits[1-side] == state.economy.credits[1-side])
         "sindicato_violeta":
             assert(Actions.preview_exchange(army[0],army[4]).counter_damage > 0)
@@ -88,7 +89,7 @@ func _verify(side: int, key: String) -> void:
         "legion_ambar":
             assert(after[4].hp == army[4].hp - 2 and after[5].hp == army[5].hp - 2)
         "dominio_turquesa":
-            assert(not after[1].moved and after[1].fuel == 1 and after[0].acted and after[1].hp == 4 and after[0].hp == 9)
+            assert(not after[1].moved and after[1].fuel == 1 and after[0].acted and after[1].hp == 3 and after[0].hp == 10)
             assert(Session.move(result.state,"b",Vector2i(1,4)).valid)
         "orden_onix":
             assert(after[4] == army[4] and after[5].hp == maxi(1,army[5].hp-4))

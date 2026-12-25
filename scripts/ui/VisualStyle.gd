@@ -6,7 +6,7 @@ const Winter = preload("res://scripts/ui/WinterBattleBiome.gd")
 # Visual-only catalog. Faction IDs and artwork are deliberately NOT battle-state
 # values: no changes to rules, save format, initiative, or approved balance v0.1.
 # Names, ordering, colors and approved icon motifs are fixed references.
-const FACTIONS = [
+static var FACTIONS = [
     {"key":"alianza_norte","name":"Alianza Norte","color":"#2375F3","motif":"Águila blanca y laureles"},
     {"key":"pacto_escarlata","name":"Pacto Escarlata","color":"#E52932","motif":"León blanco coronado"},
     {"key":"union_verde","name":"Unión Verde","color":"#34C742","motif":"Árbol blanco en engranaje"},
@@ -80,7 +80,19 @@ static func commander_texture(index: int, large: bool = false) -> Texture2D:
         path = path.replace(".png","_icon.png")
     if ResourceLoader.exists(path):
         return ResourceLoader.load(path) as Texture2D
-    return _approved_atlas_texture(index,true)
+    return _raw_portrait(path if large else path.replace(".png","_icon.png"),index)
+
+# Before the editor import there is only the picture file: read the same one.
+static var _raw_portraits := {}
+static func _raw_portrait(path: String, index: int) -> Texture2D:
+    if not _raw_portraits.has(path):
+        var raw := Image.new()
+        if not FileAccess.file_exists(path) or raw.load(path) != OK:
+            return _approved_atlas_texture(index,true)
+        var portrait := ImageTexture.create_from_image(raw)
+        portrait.take_over_path(path)
+        _raw_portraits[path] = portrait
+    return _raw_portraits[path]
 
 # AtlasTexture exposes exact source regions without duplicating image memory
 # for each faction. The raw-file fallback lets headless tests run before the

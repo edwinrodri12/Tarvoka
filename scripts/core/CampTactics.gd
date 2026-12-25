@@ -18,7 +18,7 @@ const BUILDERS := {
     "infantry_logistic": "suministros",
     "infantry_medic": "medico"
 }
-const KINDS := ["defensivo", "reconocimiento", "suministros", "medico"]
+static var KINDS := ["defensivo", "reconocimiento", "suministros", "medico"]
 const MAX_PER_SIDE := 3
 const DEFENSE_BONUS := 2
 const MAX_HP := 10000

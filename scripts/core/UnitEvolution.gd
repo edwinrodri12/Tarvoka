@@ -10,7 +10,7 @@ const Commands = preload("res://scripts/core/MatchCommands.gd")
 
 const Doctrine = preload("res://scripts/core/CombatDoctrine.gd")
 const Transport = preload("res://scripts/core/TroopTransport.gd")
-const EXPENDABLE := ["fpv","loitering","usv"]
+static var EXPENDABLE := ["fpv","loitering","usv"]
 const KITS := {
     "II":{"name":"Refuerzo","defense":1},
     "fire":{"name":"Ruptura","attack":2,"defense":-1},

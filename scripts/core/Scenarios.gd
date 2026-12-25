@@ -9,10 +9,10 @@ const World = preload("res://scripts/core/RandomWorld.gd")
 const GEOGRAPHY_FIELD := "map_geography_version"
 const GEOGRAPHY_VERSION := 1
 const WORLD_VERSION := 2 # Saved in the same field: RandomWorld.gd.
-const GEOGRAPHY_BIOMES := ["temperate","winter","canyon","coastal","desert","tropical","wetland","urban","archipelago"]
+static var GEOGRAPHY_BIOMES := ["temperate","winter","canyon","coastal","desert","tropical","wetland","urban","archipelago"]
 const MIN_SEED := 1
 const MAX_SEED := 999999
-const LABELS := [
+static var LABELS := [
     "Campo abierto",
     "Bosque de las Dos Rutas",
     "Puentes de la Cuenca",

@@ -40,13 +40,32 @@ static func step(state: Dictionary, options: Dictionary = {}) -> Dictionary:
     # Everybody against everybody: it plans and acts on the board as its own
     # command sees it, then the person watching gets the board back.
     if not Session.Commands.everyone_alone(state.get("economy")) or Session.Commands.focus(state["economy"]) == Session.Commands.active(state["economy"]):
-        return _step(state,options)
-    var result: Dictionary = _step(Session.Commands.look(state,Session.Commands.active(state["economy"])),options)
+        return _last_order(state,options)
+    var result: Dictionary = _last_order(Session.Commands.look(state,Session.Commands.active(state["economy"])),options)
     if result.get("valid",false):
         Session.come_home_owned(result["state"])
     else:
         result["state"] = state.duplicate(true)
     return result
+
+# A second move is worth most once the whole army has made the first one: it
+# comes when there is nothing else left to order.
+static func _last_order(state: Dictionary, options: Dictionary) -> Dictionary:
+    options = options.duplicate()
+    var memory: Dictionary = options.get("memory",{})
+    options["memory"] = memory
+    memory["sound"] = false # _step says whether the board is a proper one.
+    var order: Dictionary = _step(state,options)
+    if order.get("valid",false) or not memory["sound"] or options.get("no_power",false):
+        return order
+    var changes: Dictionary = {}
+    var quote: Dictionary = Powers._quote(state,changes)
+    if quote.key != "dominio_turquesa" or not quote.ready or str(options.get(LEVEL,_level(state))) == RECRUIT:
+        return order
+    var healed := 0
+    for index in changes:
+        healed += int(changes[index].get("hp",state["units"][index]["hp"]))-int(state["units"][index]["hp"])
+    return Session.activate_power(state) if changes.size() >= 3 or healed >= 3 else order
 
 # A power recharges in four turns: it is kept until it does something worth
 # the wait, instead of being spent on the first scratch.
@@ -69,27 +88,20 @@ static func _power_pays(state: Dictionary, friends: Array, enemies: Array) -> bo
         "pacto_escarlata":
             # Another volley is worth nothing without somebody left in range.
             var again := 0
+            var healed := 0
             for index in changes:
                 var unit: Dictionary = state["units"][index]
-                if enemies.any(func(enemy): return Turns.in_attack_range(unit,enemy)):
+                healed += int(changes[index].get("hp",unit["hp"]))-int(unit["hp"])
+                if changes[index].has("acted") and enemies.any(func(enemy): return Turns.in_attack_range(unit,enemy)):
                     again += 1
-            return again >= 2 or (friends.is_empty() and again > 0)
+            return again >= 2 or (again > 0 and (friends.is_empty() or healed >= 4))
         "union_verde","legion_ambar","orden_onix":
             var total := 0
             for index in changes:
                 total += absi(int(changes[index]["hp"])-int(state["units"][index]["hp"]))
             return total >= int({"orden_onix":4,"legion_ambar":5}.get(quote.key,8))
         "dominio_turquesa":
-            # The second move has to bring somebody to blows, or heal a lot.
-            var arriving := 0
-            var healed := 0
-            for index in changes:
-                var unit: Dictionary = state["units"][index]
-                healed += int(changes[index].get("hp",unit["hp"]))-int(unit["hp"])
-                var stride: int = Logistics.movement_budget(unit)+1
-                if Logistics.can_fire(unit) and enemies.any(func(enemy): return absi(enemy["pos"].x-unit["pos"].x)+absi(enemy["pos"].y-unit["pos"].y) <= stride):
-                    arriving += 1
-            return arriving >= 2 or healed >= 6
+            return false # _last_order keeps it for the end of the turn.
         "sindicato_violeta":
             var shots := 0
             for unit in friends:
@@ -162,6 +174,7 @@ static func _step(state: Dictionary, options: Dictionary) -> Dictionary:
             enemies.append(unit)
     var level: String = str(options.get(LEVEL,_level(state)))
     _plans = level != RECRUIT
+    memory["sound"] = true
     # A recruit spends on workshops too soon, keeps no power ready, does not
     # withdraw its wounded nor look for the finishing blow.
     var recruit: bool = level == RECRUIT
@@ -733,7 +746,7 @@ static func _produce_modern_reinforcements(state: Dictionary, knowledge: Diction
 
 # Once there are enough guards to take buildings, the next heavy unit worth
 # having: the one it has fewest of, among those its own installations make.
-const HEAVY := {"armor_plant":["tank","ifv"],"artillery_depot":["artillery","mobile_aa"],"airbase":["attack_heli","fighter"]}
+static var HEAVY := {"armor_plant":["tank","ifv"],"artillery_depot":["artillery","mobile_aa"],"airbase":["attack_heli","fighter"]}
 const ENOUGH_GUARDS := 3
 # Money left when the armour workshop is improved, before anything else. In
 # 40 duels with fog and 40 without (24-dic), saving for tanks and opening

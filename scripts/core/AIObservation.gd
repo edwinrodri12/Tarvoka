@@ -5,7 +5,7 @@ const Visibility = preload("res://scripts/core/Visibility.gd")
 # Planning projection, not a save or an authoritative battle state.
 # Missing stock fields mean the threat model assumes availability; real
 # Session actions always resolve using the original authoritative state.
-const PRIVATE_STOCK := ["ammo","fuel","supply_ammo","supply_fuel","supply_used","reacted"]
+static var PRIVATE_STOCK := ["ammo","fuel","supply_ammo","supply_fuel","supply_used","reacted"]
 
 static func for_faction(state: Dictionary, side: int) -> Dictionary:
     return _project(state,side,null)

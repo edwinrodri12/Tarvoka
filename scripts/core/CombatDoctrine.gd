@@ -46,12 +46,12 @@ const PROFILES := {
     "infantry_medic":{"weapon":"arma de autodefensa","style":"direct","reaction_pct":25,"armor":"ligera","tier":2,"strength":"Campamento médico para la infantería","weakness":"Combate deficiente"}
 }
 
-const STYLES := ["direct","guided","indirect","saturation","consumable","support"]
-const ARMOR_CLASSES := ["ligera","blindada","pesada","aerea","naval"]
+static var STYLES := ["direct","guided","indirect","saturation","consumable","support"]
+static var ARMOR_CLASSES := ["ligera","blindada","pesada","aerea","naval"]
 
 # Shared rank thresholds. Standard rules keep neutral modifiers.
 # UnitEvolution applies role-specific benefits only in enabled matches.
-const VETERANCY := [
+static var VETERANCY := [
     {"level":0,"name":"Recluta","xp":0,"attack_bonus":0,"defense_bonus":0},
     {"level":1,"name":"Regular","xp":15,"attack_bonus":0,"defense_bonus":0},
     {"level":2,"name":"Veterano","xp":40,"attack_bonus":0,"defense_bonus":0},

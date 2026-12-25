@@ -6,21 +6,21 @@ const Roles = preload("res://scripts/core/UnitRoles.gd")
 const ENABLED := "facility_progression"
 const TIER := "facility_tier"
 const DEPOT := "artillery_depot"
-const LEVELS := ["I","II","III"]
-const CITY_INCOME := [250,375,550]
+static var LEVELS := ["I","II","III"]
+static var CITY_INCOME := [250,375,550]
 # Conquest pays 80 per city: the same proportions, and prices that take the
 # same turns to pay for themselves (24-dic).
-const TOWN_INCOME := [80,120,176]
-const TOWN_PRICES := [160,280]
+static var TOWN_INCOME := [80,120,176]
+static var TOWN_PRICES := [160,280]
 const Commands = preload("res://scripts/core/MatchCommands.gd")
-const PRICES := {
+static var PRICES := {
     "city":[500,875], "factory":[250,400], "armor_plant":[450,750],
     DEPOT:[550,950], "drone_center":[200,350],
     "airbase":[600,1000], "shipyard":[650,1050]
 }
 # Only newly unlocked units. Basic capture, supply and anti-air must be
 # available immediately, even to a side without enough credits to invest.
-const UNLOCKS := {
+static var UNLOCKS := {
     "factory":[["line","bulwark","infantry_logistic"],["engineer","infantry_commando","infantry_medic"],["infantry_sniper"]],
     "armor_plant":[["logistics","apc"],["ifv"],["tank"]],
     DEPOT:[["artillery","mobile_aa","ew"],["spg","sam"],["mlrs"]],

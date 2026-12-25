@@ -496,9 +496,12 @@ Qué falta para vender el juego, por áreas: [AUDITORIA_COMERCIAL_43.md](AUDITOR
 - **Editor y objetivos.** El dinero inicial usa los mismos nombres que la paleta («Tú», «Rival 1»). «Alertas 13» en el primer turno eran tareas: ahora dice «Por hacer».
 - **CI de 7c188b0:** 133 correctas, 2 omitidas y 5 fallos, todos ya conocidos: build, benchmark, native, launcher-native-qa y pending-orders. El trabajo de corpus que destapó el fallo de guardado ya pasa.
 - **Batalla en negro con OpenGL ES 3.0, hipótesis sin comprobar:** el límite de 261 no debería contar los bloques de uniforms, según la especificación. SwiftShader 4.0 podría contarlos. Hace falta un teléfono antiguo real.
+- **Cierre del juego en el turno rival (corregido).** En Godot 4.3 una lista `const` o `make_read_only()` se lee a través de una casilla compartida: si dos hilos la leen a la vez, uno recibe el valor del otro o el programa se cierra. La IA piensa en otro hilo desde 7c188b0, así que **los APK de 7c188b0 y 96a6d91 pueden cerrarse en el turno rival**. En ordenador, `test_ai_background` se caía en una de cada cuatro pasadas; ahora pasa 20 de 20, con las mismas decisiones y la misma velocidad. Las 50 listas que alcanza la IA son `static var`. `test_shared_tables` recorre los scripts y falla si aparece otra. Regla: **ninguna lista `const` en un script que use `BasicAI`.** Los diccionarios sin listas dentro no tienen el problema.
+- **Líderes.** Los ocho entre 45 % y 56 % en 448 partidas IA contra IA. Cambian Turquesa, Escarlata, Verde y Solar; las misiones guardadas conservan sus cifras (`power`, `power2`). Ver [EVOLUCION_43.md](EVOLUCION_43.md).
+- **CI de 96a6d91:** 10 fallos. Cinco conocidos. `rules` y `ui-smoke` venían de los retratos nuevos: sin recursos importados se usaba el recorte antiguo; corregido en `VisualStyle._raw_portrait` y comprobado en un árbol sin importar. `update-emulator` (Godot abortó al importar), `active-battle` y `lifecycle` (el emulador no respondió) fallaron por la infraestructura: hay que verlos pasar en el commit siguiente.
 
 **Punto exacto de continuación:**
 1. Prueba de Edwin en el S23: pausas, batería, memoria, tamaños grandes y Wi-Fi con dos teléfonos.
 2. Decisiones de la auditoría: requisitos de Google Play, idiomas, derechos y pistas de música.
-3. IA: segundo movimiento de Dominio Turquesa y mapas de 40 × 30 o mayores.
+3. IA: mapas de 40 × 30 o mayores.
 4. Batalla en negro con OpenGL ES 3.0 y lista de rendimiento de las secciones anteriores.

@@ -8,7 +8,7 @@ const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Terrain = preload("res://scripts/ui/BattleTerrain3D.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const SITES := ["city","factory","armor_plant","artillery_depot","drone_center","airbase","shipyard"]
-const IDS := Roles.ORDER + Arsenal.ORDER + SITES
+static var IDS: Array = Roles.ORDER + Arsenal.ORDER + SITES
 const NAVAL := {
     "corvette": Terrain.CorvetteArt, "frigate": Terrain.FrigateArt,
     "landing_ship": Terrain.LandingArt, "usv": Terrain.SurfaceDroneArt

@@ -8,7 +8,7 @@ const Commands = preload("res://scripts/core/MatchCommands.gd")
 # remain unchanged until a new modern battle explicitly equips them.
 # Ammo is counted in attacks; fuel is counted in terrain movement-cost points.
 # Zero fuel capacity denotes foot movement, not a vehicle with an empty tank.
-const CAPACITIES := {
+static var CAPACITIES := {
     "line": [6, 0], "scout": [5, 0], "bulwark": [5, 0],
     "piercer": [4, 0], "artillery": [4, 0],
     "assault": [6, 0], "engineer": [3, 0],

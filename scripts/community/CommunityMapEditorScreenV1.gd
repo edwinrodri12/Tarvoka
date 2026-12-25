@@ -10,7 +10,7 @@ const Canvas = preload("res://scripts/community/CommunityMapCanvasV1.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const SIZES := [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]
 const TERRAINS := ["plain","forest","road","mountain","water"]
-const ROLE_OPTIONS := Roles.ORDER + Roles.Arsenal.ORDER
+static var ROLE_OPTIONS: Array = Roles.ORDER + Roles.Arsenal.ORDER
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 var from_skirmish := false
 var play_button: Button

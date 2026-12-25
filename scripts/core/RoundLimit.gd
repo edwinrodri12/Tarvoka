@@ -10,7 +10,7 @@ const Commands = preload("res://scripts/core/MatchCommands.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const FIELD := "round_limit"
 const OVER := "timed_out" # Side that won on points.
-const CHOICES := [15,25,40]
+static var CHOICES := [15,25,40]
 const BUILDING := 500
 const UNPRICED := 250
 

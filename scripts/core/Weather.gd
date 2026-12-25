@@ -6,7 +6,7 @@ class_name TarvokaWeather
 const CLEAR := "clear"
 const RAIN := "rain"
 const SNOW := "snow"
-const TYPES := [CLEAR, RAIN, SNOW]
+static var TYPES := [CLEAR, RAIN, SNOW]
 const LABELS := {"clear":"Despejado","rain":"Lluvia","snow":"Nieve"}
 
 const FOOT := "foot"
@@ -14,13 +14,13 @@ const WHEELED := "wheeled"
 const TRACKED := "tracked"
 const AIR := "air"
 const NAVAL := "naval"
-const TRACTIONS := [FOOT, WHEELED, TRACKED, AIR, NAVAL]
+static var TRACTIONS := [FOOT, WHEELED, TRACKED, AIR, NAVAL]
 
 # Explicit, publicly observable vehicle chassis classes. Do not infer
 # traction from hidden supplies. A new ground unit defaults to infantry until
 # its chassis has been defined here and regression-tested.
-const TRACKED_ROLES := ["tank", "ifv", "spg", "mobile_aa"]
-const WHEELED_ROLES := ["apc", "mlrs", "sam", "ew", "logistics"]
+static var TRACKED_ROLES := ["tank", "ifv", "spg", "mobile_aa"]
+static var WHEELED_ROLES := ["apc", "mlrs", "sam", "ew", "logistics"]
 
 static func valid(value: Variant) -> bool:
     return value is String and value in TYPES
@@ -92,8 +92,8 @@ static func valid_cycle(value: Variant) -> bool:
 const LONGEST_SPELL := 10
 const ROLLS := 2147483647
 # Clear, rain, snow.
-const SKIES := {"winter":[2,0,3],"canyon":[4,1,0],"desert":[5,1,0],"tropical":[2,3,0],"wetland":[2,3,0],"coastal":[3,2,0],"archipelago":[3,2,0]}
-const USUAL_SKY := [4,2,1]
+static var SKIES := {"winter":[2,0,3],"canyon":[4,1,0],"desert":[5,1,0],"tropical":[2,3,0],"wetland":[2,3,0],"coastal":[3,2,0],"archipelago":[3,2,0]}
+static var USUAL_SKY := [4,2,1]
 
 static func sky(biome: String) -> Array:
     return SKIES.get(biome,USUAL_SKY)

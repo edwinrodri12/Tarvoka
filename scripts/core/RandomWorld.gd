@@ -9,7 +9,7 @@ extends RefCounted
 # of the maps, the same turned upside down, so both edges are equally good.
 const Rules = preload("res://scripts/core/Rules.gd")
 # Percentages of forest and mountain, and how often each kind of water comes.
-const BIOMES := {
+static var BIOMES := {
 	"temperate": {"forest":[12,38], "mountain":[4,18], "water":{"dry":3,"river":3,"stream":3,"lakes":3,"coast":2,"gulf":1}},
 	"winter": {"forest":[15,40], "mountain":[10,30], "water":{"dry":3,"river":2,"stream":2,"lakes":4,"coast":2}},
 	"canyon": {"forest":[3,14], "mountain":[20,38], "water":{"dry":5,"river":3,"stream":3}},

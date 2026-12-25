@@ -36,9 +36,9 @@ func _effect(chapter: String, leader: String, before: Dictionary, after: Diction
 			"union_verde":
 				_check(now["hp"] > was["hp"],chapter+" repairs")
 			"pacto_escarlata":
-				_check(was["acted"] and not now["acted"] and now["moved"],chapter+" second roar")
+				_check(now["hp"] > was["hp"] or (was["acted"] and not now["acted"] and now["moved"]),chapter+" second roar")
 			"dominio_turquesa":
-				_check(was["moved"] and not now["moved"] and not now["acted"],chapter+" second tide")
+				_check(now["hp"] > was["hp"] or (was["moved"] and not now["moved"] and not now["acted"]),chapter+" second tide")
 			"sindicato_violeta":
 				_check(now["reacted"],chapter+" silence")
 	if after["field"].get("fog_enabled",false) and leader in ["legion_ambar","orden_onix","sindicato_violeta"]:
@@ -92,9 +92,13 @@ func _initialize() -> void:
 				_check(not Power.activate(number,used)["valid"],chapter+" once per mission")
 				var wire: String = rules.encode(used)
 				_check(not wire.is_empty() and rules.decode(wire) == used,chapter+" the power is saved and played again")
-				_check(rules.decode(wire.replace("\"power2\"","\"power2\",\"power\"")).is_empty(),chapter+" a second one in the save is refused")
-				var before: Dictionary = Power.activate(number,plain,Power.FIRST_ORDER)
-				_check(before["valid"] == false or rules.decode(rules.encode(before["state"])) == before["state"],chapter+" a mission saved with the first figures opens as it was")
+				_check(rules.decode(wire.replace("\"%s\"" % Power.ORDER,"\"%s\",\"power\"" % Power.ORDER)).is_empty(),chapter+" a second one in the save is refused")
+				for old in [Power.FIRST_ORDER,Power.SECOND_ORDER]:
+					var before: Dictionary = Power.activate(number,plain,old)
+					_check(before["valid"] == false or rules.decode(rules.encode(before["state"])) == before["state"],chapter+" a mission saved with older figures opens as it was "+old)
+					if leader == "dominio_turquesa" and before["valid"]:
+						for pair in _changed(plain,before["state"]):
+							_check(pair[0]["moved"] and not pair[1]["moved"],chapter+" the older tide only reached whoever could move again")
 				var on: Dictionary = rules.act(used,"end")
 				if on["valid"]:
 					_check(rules.decode(rules.encode(on["state"])) == on["state"],chapter+" the mission goes on")

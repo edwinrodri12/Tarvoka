@@ -115,7 +115,8 @@ static func _diamonds() -> Array:
                 _trace(offset,Vector2i.ZERO,ray)
                 offsets.append([offset,ray.keys()])
         all.append(offsets)
-    all.make_read_only()
+    # Never make_read_only() here: in Godot 4.3 two threads cannot read such a
+    # list at once (test_shared_tables).
     return all
 
 # Intermediate cells of the same walk _clear_los_one_way checks.

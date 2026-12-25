@@ -17,7 +17,7 @@ const Commands = preload("res://scripts/core/MatchCommands.gd")
 
 # Explicit infantry roster; zero fuel alone is NOT sufficient (e.g. legacy
 # artillery). Engineer and assault are the current playable identities.
-const INFANTRY := ["line","bulwark","scout","piercer","assault","engineer","infantry_commando",
+static var INFANTRY := ["line","bulwark","scout","piercer","assault","engineer","infantry_commando",
     "infantry_sniper","infantry_engineer","infantry_logistic","infantry_medic"]
 
 static func valid_policy(policy: Dictionary) -> bool:

@@ -11,16 +11,20 @@ const RED := "1"
 # A "seat" is one of the two sides or, when several commands share them,
 # SEAT + the command: each one fights under its own nation.
 const SEAT := 2
-const SEATS := [0,1,2,3,4,5,6,7,8,9]
+static var SEATS := [0,1,2,3,4,5,6,7,8,9]
 static var _rosters: Dictionary = {}
+static var _rosters_lock := Mutex.new() # The screen and the computer both ask.
 
 # Nation of every command. The first of each side uses the two chosen before
 # the battle; the rest their own wish or, without one, the free nation whose
 # colour stands out the most. No nation fights twice.
 static func roster(values: Dictionary, sides: Array, wishes: Array = []) -> Array:
     var key: Array = [values.get(BLUE),values.get(RED),sides,wishes]
-    if _rosters.has(key):
-        return _rosters[key]
+    _rosters_lock.lock()
+    var known: Array = _rosters.get(key,[])
+    _rosters_lock.unlock()
+    if not known.is_empty():
+        return known
     var chosen: Array = []
     chosen.resize(sides.size())
     var used: Array = []
@@ -50,7 +54,9 @@ static func roster(values: Dictionary, sides: Array, wishes: Array = []) -> Arra
                 best_gap = gap
         used.append(best)
         chosen[command] = str(Style.FACTIONS[best]["key"])
+    _rosters_lock.lock()
     _rosters[key.duplicate(true)] = chosen
+    _rosters_lock.unlock()
     return chosen
 
 # Seat of a unit or building whose side the viewer is allowed to know.

@@ -12,8 +12,8 @@ const Commands = preload("res://scripts/core/MatchCommands.gd")
 const CARGO := "cargo"
 const CAPACITY := {"apc":2,"ifv":1,"transport_heli":2,"landing_ship":2}
 # Taken from the carrier when the passenger lands.
-const LEFT_BEHIND := ["pos","faction","acted","moved","command",CARGO]
-const NEIGHBOURS := [Vector2i(0,-1),Vector2i(1,0),Vector2i(0,1),Vector2i(-1,0)]
+static var LEFT_BEHIND := ["pos","faction","acted","moved","command",CARGO]
+static var NEIGHBOURS := [Vector2i(0,-1),Vector2i(1,0),Vector2i(0,1),Vector2i(-1,0)]
 
 static func capacity(role: String) -> int:
 	return CAPACITY.get(role,0)

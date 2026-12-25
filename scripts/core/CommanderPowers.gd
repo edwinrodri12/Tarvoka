@@ -11,23 +11,21 @@ const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Commands = preload("res://scripts/core/MatchCommands.gd")
 
 # Economy.turn counts half-rounds even if side 1 deployed first.
-const INITIAL := [4, 4]
+static var INITIAL := [4, 4]
 const COOLDOWN := 8
 # Strengths set by duels of the computer, every leader against every other on
-# both sides (24-dic, 112 each time). With the first figures Orden Onix took
-# 79 % of the points; now six leaders are between 45 and 61 %, or 71 % at most.
-# Dominio Turquesa stays at 9 %: the computer does not know how to use a second
-# move. It is left alone, because a person does.
+# both sides on four maps (24-dic, 448 duels): the eight take between 45 and
+# 56 % of the points. Fewer duels than that say nothing.
 # "mend" is what the supply and movement powers also repair.
-const FIGURES := {"gold":350,"mend":2,"tide":3,"heal":3,"rain":2,"shadow":4,"hush":1,"pacto_escarlata":2,"legion_ambar":3,"orden_onix":1}
-const POWERS := {
+const FIGURES := {"gold":300,"mend":2,"tide":2,"tide_all":true,"heal":4,"rain":2,"shadow":4,"hush":1,"pacto_escarlata":3,"roar":2,"legion_ambar":3,"orden_onix":1}
+static var POWERS := {
     "alianza_norte": ["Puente polar", "Llena los depósitos y la munición de todas tus unidades y convoyes, y recupera hasta 2 PV en cada una.", "Todas tus unidades están sanas y abastecidas."],
-    "pacto_escarlata": ["Segundo rugido", "Tus dos unidades de mayor ataque que ya atacaron y tienen munición vuelven a atacar sin moverse.", "Primero ataca con una unidad que conserve munición."],
-    "union_verde": ["Raíces de acero", "Recupera hasta 3 PV en cada unidad aliada dañada.", "No hay unidades dañadas."],
-    "confederacion_solar": ["Tesoro del alba", "Recibe 350 créditos al instante.", "Tesorería llena."],
+    "pacto_escarlata": ["Segundo rugido", "Tus tres unidades de mayor ataque que ya atacaron y tienen munición vuelven a atacar sin moverse. Todo tu ejército recupera hasta 2 PV.", "Primero ataca con una unidad que conserve munición."],
+    "union_verde": ["Raíces de acero", "Recupera hasta 4 PV en cada unidad aliada dañada.", "No hay unidades dañadas."],
+    "confederacion_solar": ["Tesoro del alba", "Recibe 300 créditos al instante.", "Tesorería llena."],
     "sindicato_violeta": ["Silencio total", "Los enemigos visibles pierden 1 PV, sin bajar de 1, y no contraatacan hasta el fin de tu turno.", "No hay enemigos visibles capaces de responder."],
     "legion_ambar": ["Lluvia de fuego", "Inflige hasta 2 de daño a los tres enemigos visibles con más PV. Deja al menos 1 PV.", "Busca objetivos visibles con más de 1 PV."],
-    "dominio_turquesa": ["Segunda marea", "Tus unidades que se movieron sin terminar su acción recuperan hasta 3 PV y pueden moverse otra vez con el combustible disponible.", "Mueve una unidad antes de atacar."],
+    "dominio_turquesa": ["Segunda marea", "Todas tus unidades recuperan hasta 2 PV, y las que se movieron sin terminar su acción pueden moverse otra vez con el combustible disponible.", "Mueve primero una unidad o espera a tener alguna dañada."],
     "orden_onix": ["Ala de sombra", "Golpea al enemigo visible de mayor ataque por hasta 4 de daño. Solo afecta a unidades con más de 1 PV y deja al menos 1.", "Busca un objetivo visible con más de 1 PV."]
 }
 
@@ -68,7 +66,7 @@ static func activate(state: Dictionary) -> Dictionary:
             economy.credits[side] += changes[index]
         else:
             result.units[index].merge(changes[index], true)
-            if quote.key == "pacto_escarlata":
+            if quote.key == "pacto_escarlata" and changes[index].has("acted"):
                 result.units[index].erase("volley_spent")
     return {"valid":true, "state":result, "summary":quote.summary}
 
@@ -152,11 +150,15 @@ static func _plan(state: Dictionary, side: int, key: String, changes: Dictionary
                     changes[i] = {"hp":unit.hp + heal}
                     total += heal
             "dominio_turquesa":
+                var surge := {}
                 if unit.get("moved",false) and not unit.acted and Logistics.movement_budget(unit) > 0:
-                    changes[i] = {"moved":false}
-                    var tide: int = mini(figures.tide, Actions._maximum_hp(unit) - unit.hp)
-                    if tide > 0:
-                        changes[i].hp = unit.hp + tide
+                    surge.moved = false
+                    total += 1
+                var tide: int = mini(figures.tide, Actions._maximum_hp(unit) - unit.hp)
+                if tide > 0 and (figures.get("tide_all",false) or not surge.is_empty()):
+                    surge.hp = unit.hp + tide
+                if not surge.is_empty():
+                    changes[i] = surge
             "sindicato_violeta":
                 # Ammo and prior reactions are private even for visible units.
                 # Suppress all eligible weapons without exposing either flag.
@@ -188,13 +190,24 @@ static func _plan(state: Dictionary, side: int, key: String, changes: Dictionary
             total += damage
             changes[i] = {"hp":units[i].hp - damage}
     var count := changes.size()
+    # The roar needs somebody who has fired; then it reaches the whole army.
+    if key == "pacto_escarlata" and count > 0 and figures.get("roar",0) > 0:
+        for i in range(units.size()):
+            var unit: Dictionary = units[i]
+            if unit.hp <= 0 or unit.faction != side or (command >= 0 and Commands.of(unit) != command):
+                continue
+            var patch: int = mini(figures.roar, Actions._maximum_hp(unit) - unit.hp)
+            if patch > 0:
+                changes[i] = changes.get(i,{})
+                changes[i].hp = unit.hp + patch
+                total += patch
     if count == 0:
         return ""
     match key:
         "alianza_norte": return "Unidades reabastecidas · %d" % count
-        "pacto_escarlata": return "Ataques recuperados · %d" % count
+        "pacto_escarlata": return "Ataques recuperados · %d" % count + (" · +%d PV" % total if total > 0 else "")
         "union_verde": return "+%d PV · Unidades reparadas · %d" % [total,count]
-        "dominio_turquesa": return "Movimientos recuperados · %d" % count
+        "dominio_turquesa": return "Movimientos recuperados · %d · Unidades atendidas · %d" % [total,count]
         "sindicato_violeta": return "Unidades silenciadas · %d" % count
         "orden_onix": return "−%d PV · %s" % [total,Roles.label(units[targets[0]].get("role","line"))]
     return "−%d PV · Objetivos alcanzados · %d" % [total,count]

@@ -3,7 +3,7 @@ extends RefCounted
 # G15: remote-controlled weapons lose their link near an enemy jammer. They
 # may still fly home, but they do not fire until they leave its radius.
 const RADIUS := 3
-const LINKED := ["uav_recon","fpv","loitering","ucav","usv"]
+static var LINKED := ["uav_recon","fpv","loitering","ucav","usv"]
 const NOTICE := "INTERFERIDO: una unidad de guerra electrónica corta su enlace. No puede atacar hasta alejarse."
 
 # "units" may be only what one side sees: its own drones then carry the mark

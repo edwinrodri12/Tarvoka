@@ -15,17 +15,17 @@ const PROFILES := {
     "artillery": {"label":"Lanzador","hp":7,"move_points":2,"attack":6,"defense":0,"vision":3,"attack_min_range":2,"attack_range":2,"symbol":"L"}
 }
 
-const ORDER := ["line", "scout", "bulwark", "piercer", "artillery"]
+static var ORDER := ["line", "scout", "bulwark", "piercer", "artillery"]
 # Edwin (24-dic): the infantry is the Guard, the Baluarte and the approved
 # specialists, all of them from the barracks. These three are no longer
 # offered anywhere; saved matches and the campaign keep the ones they have.
-const RETIRED := ["scout", "piercer", "assault"]
-const INFANTRY := ["line", "bulwark", "engineer", "infantry_commando", "infantry_sniper",
+static var RETIRED := ["scout", "piercer", "assault"]
+static var INFANTRY := ["line", "bulwark", "engineer", "infantry_commando", "infantry_sniper",
     "infantry_logistic", "infantry_medic", "scout", "piercer", "assault"]
 # Heavy infantry holds the ground but does not take buildings.
-const CAPTURERS := ["line", "engineer", "infantry_commando", "infantry_sniper",
+static var CAPTURERS := ["line", "engineer", "infantry_commando", "infantry_sniper",
     "infantry_logistic", "infantry_medic", "scout", "assault"]
-const VEHICLES := ["artillery", "apc", "ifv", "tank", "spg", "mlrs", "mobile_aa", "sam", "ew", "logistics"]
+static var VEHICLES := ["artillery", "apc", "ifv", "tank", "spg", "mlrs", "mobile_aa", "sam", "ew", "logistics"]
 
 # Explicit counterplay, not invisible bonuses against all units:
 # scouts can threaten the exposed ranged platform, while specialized

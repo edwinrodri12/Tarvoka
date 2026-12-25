@@ -59,21 +59,22 @@ Primera carga al empezar el tercer turno propio. Tras la activación deben trans
 
 **Reajuste (24-dic).** Cifras actuales, en `CommanderPowers.FIGURES`:
 
-| Líder | Poder | Duelos IA contra IA, 28 por líder |
+| Líder | Poder | Duelos IA contra IA, 112 por líder |
 |---|---|---:|
-| Alianza del Norte | Reabastece a todos y recupera 2 PV | 71 % |
-| Confederación Solar | 350 créditos | 70 % |
-| Unión Verde | Recupera 3 PV | 61 % |
-| Sindicato Violeta | Los enemigos visibles pierden 1 PV y no contraatacan | 52 % |
-| Orden Ónix | 4 de daño a un enemigo | 47 % |
-| Pacto Escarlata | Dos unidades vuelven a atacar | 46 % |
+| Dominio Turquesa | Segundo movimiento; todo el ejército recupera 2 PV | 56 % |
+| Sindicato Violeta | Los enemigos visibles pierden 1 PV y no contraatacan | 56 % |
+| Unión Verde | Recupera 4 PV | 52 % |
+| Alianza del Norte | Reabastece a todos y recupera 2 PV | 52 % |
+| Pacto Escarlata | Tres unidades vuelven a atacar; todo el ejército recupera 2 PV | 48 % |
+| Orden Ónix | 4 de daño a un enemigo | 46 % |
 | Legión Ámbar | 2 de daño a tres enemigos | 45 % |
-| Dominio Turquesa | Segundo movimiento y 3 PV | 9 % |
+| Confederación Solar | 300 créditos | 45 % |
 
-- Con 28 partidas el margen es de unos nueve puntos: sirve para ver excesos, no para certificar equilibrio. Antes del reajuste Ónix llegaba al 79 %.
-- Turquesa queda bajo porque la IA no aprovecha un segundo movimiento. No se refuerza a ciegas, ya que en manos de una persona es de los mejores. Pendiente de juego humano.
+- 448 partidas en cuatro mapas de 16 × 12, con los 300 créditos de quien responde; quien empieza obtiene el 57 %. El margen es de unos cinco puntos por líder. Son partidas entre ordenadores: falta el juego humano, sobre todo con Turquesa, que en manos de una persona puede rendir más.
+- Con 28 partidas por líder, como en la medida anterior, los resultados cambiaban hasta 45 puntos de una tanda a otra. Aquellas cifras no servían.
+- La IA usa ahora la Segunda marea al final del turno, cuando ya ha movido a todos (`BasicAI._last_order`). Antes la gastaba a mitad del turno.
 - **Primer turno.** En un duelo, quien empieza da 3 órdenes y quien responde recibe 300 créditos más. En 90 duelos sin poderes, quien empieza obtiene el 50 % de los puntos (75 % sin ninguna medida, 44 % si solo quien empieza tuviera el límite de órdenes). Los equipos y el todos contra todos aún no tienen compensación.
-- Las misiones guardadas con las cifras anteriores se reproducen con ellas (orden `power`; las nuevas usan `power2`).
+- Las misiones guardadas con las cifras anteriores se reproducen con ellas (órdenes `power` y `power2`; las nuevas usan `power3`).
 
 ![Prueba OpenGL de las ocho tarjetas con la descripción de cada poder](qa/evolucion/poderes.png)
 

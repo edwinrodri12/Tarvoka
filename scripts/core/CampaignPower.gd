@@ -13,8 +13,11 @@ const Logistics = preload("res://scripts/core/Logistics.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 
-const ORDER := "power2"
+const ORDER := "power3"
 # Missions saved before the figures of the powers were balanced replay theirs.
+# In the second set the tide only healed whoever could move again.
+const SECOND_ORDER := "power2"
+const SECOND_FIGURES := {"gold":350,"mend":2,"tide":3,"heal":3,"rain":2,"shadow":4,"hush":1,"pacto_escarlata":2,"legion_ambar":3,"orden_onix":1}
 const FIRST_ORDER := "power"
 const FIRST_FIGURES := {"gold":1000,"mend":0,"tide":0,"heal":4,"rain":3,"shadow":8,"hush":0,"pacto_escarlata":2,"legion_ambar":4,"orden_onix":1}
 const FIRST_ROUND := 2
@@ -46,10 +49,10 @@ static func description(chapter: int) -> String:
 	return Powers.POWERS[key(chapter)][1]
 
 static func used(state: Dictionary) -> bool:
-	return ORDER in state.get("history",[]) or FIRST_ORDER in state.get("history",[])
+	return state.get("history",[]).any(is_order)
 
 static func is_order(order: String) -> bool:
-	return order in [ORDER,FIRST_ORDER]
+	return order in [ORDER,SECOND_ORDER,FIRST_ORDER]
 
 # {ready, reason, summary}: what the player reads before confirming.
 static func quote(chapter: int, state: Dictionary) -> Dictionary:
@@ -57,7 +60,7 @@ static func quote(chapter: int, state: Dictionary) -> Dictionary:
 
 static func activate(chapter: int, state: Dictionary, order: String = ORDER) -> Dictionary:
 	var changes := {}
-	var answer: Dictionary = _quote(chapter,state,changes,Powers.FIGURES if order == ORDER else FIRST_FIGURES)
+	var answer: Dictionary = _quote(chapter,state,changes,{ORDER:Powers.FIGURES,SECOND_ORDER:SECOND_FIGURES}.get(order,FIRST_FIGURES))
 	if not answer["ready"]:
 		return {"valid":false,"state":state,"summary":answer["reason"]}
 	var next: Dictionary = state.duplicate(true)

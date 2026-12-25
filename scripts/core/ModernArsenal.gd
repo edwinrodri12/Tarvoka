@@ -7,7 +7,7 @@ class_name TarvokaModernArsenal
 # The five pre-existing classes remain authoritative in UnitRoles.gd.
 # Fields: name, HP, movement, attack, defence, vision, minimum/maximum range,
 # domain, target domains, suggested cost, producer, short role.
-const ORDER := [
+static var ORDER := [
     "assault", "engineer", "apc", "ifv", "tank", "spg",
     "mlrs", "mobile_aa", "sam", "ew", "logistics",
     "uav_recon", "fpv", "loitering", "ucav", "attack_heli",
@@ -17,7 +17,7 @@ const ORDER := [
     "infantry_commando", "infantry_sniper", "infantry_logistic", "infantry_medic"
 ]
 
-const PROFILES := {
+static var PROFILES := {
     "assault":         {"code":"G02", "label":"Asaltante", "symbol":"As", "hp":9, "move_points":3, "attack":5, "defense":0, "vision":3, "attack_min_range":1, "attack_range":1, "domain":"ground", "target_domains":["ground"], "cost":250, "site":"factory", "note":"Infantería urbana; captura."},
     "engineer":        {"code":"G05", "label":"Ingeniero", "symbol":"In", "hp":7, "move_points":2, "attack":2, "defense":0, "vision":3, "attack_min_range":1, "attack_range":1, "domain":"ground", "target_domains":["ground"], "cost":250, "site":"factory", "note":"Captura y levanta el campamento defensivo."},
     "apc":             {"code":"G07", "label":"Transporte blindado", "symbol":"Tb", "hp":11,"move_points":5, "attack":2, "defense":1, "vision":3, "attack_min_range":1, "attack_range":1, "domain":"ground", "target_domains":["ground"], "cost":300, "site":"armor_plant", "note":"Lleva dos escuadras de infantería a cubierto."},
