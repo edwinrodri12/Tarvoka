@@ -5,8 +5,11 @@ const SafeMenuExtent = preload("res://scripts/ui/MenuSafeLayout.gd")
 
 signal back_requested
 signal load_requested(path: String)
+signal save_requested(path: String)
 
 const SaveStore = preload("res://scripts/core/SaveStore.gd")
+const Slots = preload("res://scripts/core/SaveSlots.gd")
+const RoundLimit = preload("res://scripts/core/RoundLimit.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Backplate = preload("res://scripts/ui/GameUiBackdrop.gd")
@@ -14,16 +17,16 @@ const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Preview = preload("res://scripts/ui/SavedMatchMinimap.gd")
 const Difficulty = preload("res://scripts/core/Difficulty.gd")
 
-const AUTO_PATH := "user://tarvoka_autosave_v1.json"
-const MANUAL_PATH := SaveStore.DEFAULT_PATH
+const AUTO_PATH: String = Slots.PATHS["auto"]
+const MANUAL_PATH: String = Slots.PATHS["manual"]
 
 var slot_buttons: Dictionary = {}
 var slot_summaries: Dictionary = {}
 var slot_statuses: Dictionary = {}
+var slot_marks: Dictionary = {}
 var slot_previews: Dictionary = {}
 var slot_faction_crests: Dictionary = {}
 var slot_titles: Dictionary = {}
-var slot_helps: Dictionary = {}
 var slot_bodies: Dictionary = {}
 var page_title: Label
 var page_explanation: Label
@@ -31,22 +34,26 @@ var back_button: Button
 var compact_landscape := false
 var status_label: Label
 var slot_scroll: ScrollContainer
-var slot_cards: BoxContainer
+var slot_cards: GridContainer
 var slots: Array[PanelContainer] = []
+# The same screen chooses what to load or where to save, over the main menu or
+# over a battle.
+var saving := false
+var over_battle := false
+# Two people sharing the device see only what the one on turn does.
+var against_computer := true
 
 var confirmation_panel: PanelContainer
 var confirmation_label: Label
 var confirm_load_button: Button
 var cancel_load_button: Button
 var _pending_path := ""
-var _available_paths: Dictionary = {}
-var _recovered_paths: Dictionary = {}
 # Independent validated reports displayed in this menu. Do not use the
 # mutable thumbnail as the authority for what the player confirmed.
 var _preview_reports: Dictionary = {}
 
-# This UI never writes saves, changes turns or reads data outside the two
-# existing slots. SaveStore validates snapshots (and their backups) first.
+# This UI never writes saves, changes turns or reads data outside the slots.
+# SaveStore validates snapshots (and their backups) first.
 func _ready() -> void:
     mouse_filter = Control.MOUSE_FILTER_STOP
     set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -58,33 +65,30 @@ func _ready() -> void:
     var column := VBoxContainer.new()
     column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     column.size_flags_vertical = Control.SIZE_EXPAND_FILL
-    column.add_theme_constant_override("separation",10)
+    column.add_theme_constant_override("separation",8)
     add_child(column)
 
     var heading := HBoxContainer.new()
+    heading.add_theme_constant_override("separation",10)
     column.add_child(heading)
-    var brand := Label.new()
-    brand.text = "TARVOKA  /  PARTIDAS GUARDADAS"
-    page_title = brand
-    brand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    brand.add_theme_color_override("font_color",Chrome.GOLD)
-    brand.add_theme_font_size_override("font_size",21)
-    brand.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    heading.add_child(brand)
-    var back := Button.new()
-    back.text = "‹ VOLVER"
-    back_button = back
-    back.custom_minimum_size = Vector2(105,48)
-    back.pressed.connect(func(): _clear_pending(); back_requested.emit())
-    heading.add_child(back)
-    Chrome.emphasize(back,"secondary")
+    page_title = Label.new()
+    page_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    page_title.add_theme_color_override("font_color",Chrome.GOLD)
+    page_title.add_theme_font_size_override("font_size",21)
+    page_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    heading.add_child(page_title)
+    back_button = Button.new()
+    back_button.text = "‹ VOLVER"
+    back_button.custom_minimum_size = Vector2(105,48)
+    back_button.pressed.connect(func(): _clear_pending(); back_requested.emit())
+    heading.add_child(back_button)
+    Chrome.emphasize(back_button,"secondary")
 
-    var explain := Label.new()
-    explain.text = "ESCARAMUZAS · Una partida automática y otra manual. La historia se guarda aparte, capítulo a capítulo."
-    page_explanation = explain
-    explain.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    explain.add_theme_color_override("font_color",Chrome.MUTED)
-    column.add_child(explain)
+    page_explanation = Label.new()
+    page_explanation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    page_explanation.add_theme_color_override("font_color",Chrome.MUTED)
+    page_explanation.add_theme_font_size_override("font_size",15)
+    column.add_child(page_explanation)
 
     slot_scroll = ScrollContainer.new()
     slot_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -92,15 +96,16 @@ func _ready() -> void:
     slot_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
     column.add_child(slot_scroll)
 
-    slot_cards = BoxContainer.new()
-    slot_cards.name = "DosGuardadosHorizontales"
+    slot_cards = GridContainer.new()
+    slot_cards.name = "RanurasDeGuardado"
+    slot_cards.columns = 3
     slot_cards.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    slot_cards.add_theme_constant_override("separation",12)
+    slot_cards.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    slot_cards.add_theme_constant_override("h_separation",10)
+    slot_cards.add_theme_constant_override("v_separation",10)
     slot_scroll.add_child(slot_cards)
-    _slot("auto","GUARDADO AUTOMÁTICO",
-        "Último punto de control registrado durante la batalla.",AUTO_PATH)
-    _slot("manual","GUARDADO MANUAL",
-        "Última partida guardada desde el Centro de mando.",MANUAL_PATH)
+    for key in Slots.keys():
+        _slot(key)
 
     # A themed, in-page confirmation avoids Godot's default grey modal.
     # Both actions stay in the fixed footer, also at 960x540 landscape.
@@ -118,15 +123,13 @@ func _ready() -> void:
     confirmation_label.add_theme_font_size_override("font_size",15)
     confirmation_row.add_child(confirmation_label)
     confirm_load_button = Button.new()
-    confirm_load_button.text = "CARGAR PARTIDA"
     confirm_load_button.custom_minimum_size = Vector2(152,48)
-    confirm_load_button.pressed.connect(_confirm_loading)
+    confirm_load_button.pressed.connect(_confirm)
     confirmation_row.add_child(confirm_load_button)
-    Chrome.emphasize(confirm_load_button,"primary")
     cancel_load_button = Button.new()
     cancel_load_button.text = "CANCELAR"
     cancel_load_button.custom_minimum_size = Vector2(112,48)
-    cancel_load_button.pressed.connect(_cancel_loading)
+    cancel_load_button.pressed.connect(_cancel)
     confirmation_row.add_child(cancel_load_button)
     Chrome.emphasize(cancel_load_button,"secondary")
     confirmation_panel.hide()
@@ -136,9 +139,24 @@ func _ready() -> void:
     status_label.add_theme_color_override("font_color",Chrome.MUTED)
     status_label.add_theme_font_size_override("font_size",14)
     column.add_child(status_label)
+    _word_purpose()
     get_viewport().size_changed.connect(_reflow)
     call_deferred("_reflow")
     hide()
+
+func open_for(to_save: bool, in_battle: bool) -> void:
+    saving = to_save
+    over_battle = in_battle
+    _word_purpose()
+    refresh_slots()
+    slot_scroll.scroll_vertical = 0
+
+func _word_purpose() -> void:
+    page_title.text = "TARVOKA  /  GUARDAR PARTIDA" if saving else "TARVOKA  /  PARTIDAS GUARDADAS"
+    page_explanation.text = ("Elige dónde guardar esta batalla. Si la ranura está ocupada se pregunta antes de reemplazarla."
+        if saving else "ESCARAMUZAS · La automática se guarda sola; las otras cinco las llenas tú desde el centro de mando. La historia se guarda aparte, capítulo a capítulo.")
+    confirm_load_button.text = "REEMPLAZAR" if saving else "CARGAR PARTIDA"
+    Chrome.emphasize(confirm_load_button,"danger" if saving else "primary")
 
 func _reflow() -> void:
     reflow_for_size(SafeMenuExtent.extent(self))
@@ -147,31 +165,29 @@ func reflow_for_size(viewport: Vector2) -> void:
     if slot_cards == null:
         return
     compact_landscape = viewport.x > viewport.y and viewport.y <= 560.0
-    # Do not stack the two real save slots on a compact Android landscape.
-    slot_cards.vertical = viewport.y > viewport.x * 1.12
+    slot_cards.columns = 1 if viewport.y > viewport.x*1.12 else (3 if viewport.x >= 900.0 else 2)
     page_explanation.visible = not compact_landscape
     page_title.add_theme_font_size_override(
         "font_size",17 if compact_landscape else 21)
     back_button.custom_minimum_size = (
         Vector2(90,44) if compact_landscape else Vector2(105,48))
     status_label.visible = not compact_landscape or confirmation_panel.visible
-    for key in ["auto","manual"]:
-        slot_titles[key].text = (
-            ("AUTOMÁTICO" if key == "auto" else "MANUAL") if compact_landscape else
-            ("GUARDADO AUTOMÁTICO" if key == "auto" else "GUARDADO MANUAL"))
+    for key in slot_titles:
         slot_titles[key].add_theme_font_size_override(
-            "font_size",14 if compact_landscape else 19)
+            "font_size",14 if compact_landscape else 17)
         slot_statuses[key].add_theme_font_size_override(
-            "font_size",10 if compact_landscape else 13)
-        slot_helps[key].visible = not compact_landscape
+            "font_size",12 if compact_landscape else 14)
+        slot_marks[key].add_theme_font_size_override(
+            "font_size",11 if compact_landscape else 13)
         slot_summaries[key].add_theme_font_size_override(
-            "font_size",11 if compact_landscape else 16)
+            "font_size",12 if compact_landscape else 14)
         slot_previews[key].custom_minimum_size = (
-            Vector2(115,83) if compact_landscape else Vector2(170,122))
+            Vector2(112,76) if compact_landscape else Vector2(156,106))
         for crest in slot_faction_crests[key]:
             crest.custom_minimum_size = (
-                Vector2(33,33) if compact_landscape else Vector2(45,45))
-        slot_buttons[key].custom_minimum_size.y = 44 if compact_landscape else 50
+                Vector2(22,22) if compact_landscape else Vector2(28,28))
+        slot_buttons[key].custom_minimum_size.y = 44 if compact_landscape else 48
+        slot_buttons[key].add_theme_font_size_override("font_size",14 if compact_landscape else 16)
         slot_bodies[key].add_theme_constant_override(
             "separation",4 if compact_landscape else 7)
     confirm_load_button.custom_minimum_size = (
@@ -179,206 +195,210 @@ func reflow_for_size(viewport: Vector2) -> void:
     cancel_load_button.custom_minimum_size = (
         Vector2(95,44) if compact_landscape else Vector2(112,48))
     confirmation_label.add_theme_font_size_override(
-        "font_size",12 if compact_landscape else 15)
-    if not _pending_path.is_empty() and confirmation_panel.visible:
-        _request_load(_pending_path)
+        "font_size",13 if compact_landscape else 15)
 
-func _slot(key: String, title: String, help: String, path: String) -> void:
+func _slot(key: String) -> void:
     var card := PanelContainer.new()
     card.add_theme_stylebox_override("panel",
-        Chrome.box_style(Color("#11293B"),Chrome.EDGE_BRIGHT if key == "auto" else Chrome.EDGE,10,13))
+        Chrome.box_style(Color("#11293B"),Chrome.EDGE_BRIGHT if key == Slots.AUTO else Chrome.EDGE,10,11))
     slot_cards.add_child(card)
     card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    card.size_flags_stretch_ratio = 1.0
+    card.size_flags_vertical = Control.SIZE_EXPAND_FILL
     slots.append(card)
 
     var body := VBoxContainer.new()
-    body.add_theme_constant_override("separation",7)
     slot_bodies[key] = body
     card.add_child(body)
     var title_row := HBoxContainer.new()
+    title_row.add_theme_constant_override("separation",6)
     body.add_child(title_row)
     var heading := Label.new()
-    heading.text = title
+    heading.text = Slots.title(key)
     slot_titles[key] = heading
-    heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     heading.add_theme_color_override("font_color",Chrome.GOLD)
-    heading.add_theme_font_size_override("font_size",19)
     title_row.add_child(heading)
-    var badge := Label.new()
-    badge.add_theme_font_size_override("font_size",13)
-    badge.add_theme_color_override("font_color",Chrome.MUTED)
-    title_row.add_child(badge)
-    slot_statuses[key] = badge
-
-    var detail := Label.new()
-    detail.text = help
-    detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    detail.add_theme_color_override("font_color",Chrome.MUTED)
-    detail.add_theme_font_size_override("font_size",14)
-    body.add_child(detail)
-    slot_helps[key] = detail
-    var recon := HBoxContainer.new()
-    recon.add_theme_constant_override("separation",9)
-    body.add_child(recon)
-    var tactical_map: Control = Preview.new()
-    tactical_map.name = "MinimapaDeGuardado_%s" % key
-    tactical_map.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    tactical_map.custom_minimum_size = Vector2(170,122)
-    recon.add_child(tactical_map)
-    slot_previews[key] = tactical_map
-    var insignias := VBoxContainer.new()
-    insignias.add_theme_constant_override("separation",4)
-    recon.add_child(insignias)
-    var insignia_title := Label.new()
-    insignia_title.text = "BANDOS"
-    insignia_title.add_theme_font_size_override("font_size",10)
-    insignia_title.add_theme_color_override("font_color",Chrome.GOLD)
-    insignias.add_child(insignia_title)
     var crests: Array[TextureRect] = []
     for side in range(2):
         var crest := TextureRect.new()
-        crest.custom_minimum_size = Vector2(45,45)
         crest.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
         crest.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
         crest.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        insignias.add_child(crest)
+        title_row.add_child(crest)
         crests.append(crest)
     slot_faction_crests[key] = crests
-    body.add_child(HSeparator.new())
+    var badge := Label.new()
+    badge.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+    title_row.add_child(badge)
+    slot_statuses[key] = badge
+
+    var recon := HBoxContainer.new()
+    recon.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    recon.add_theme_constant_override("separation",10)
+    body.add_child(recon)
+    var tactical_map: Control = Preview.new()
+    tactical_map.name = "MinimapaDeGuardado_%s" % key
+    tactical_map.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    tactical_map.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    tactical_map.size_flags_stretch_ratio = 0.75
+    recon.add_child(tactical_map)
+    slot_previews[key] = tactical_map
+    var words := VBoxContainer.new()
+    words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    words.add_theme_constant_override("separation",2)
+    recon.add_child(words)
+    var mark := Label.new()
+    mark.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    mark.add_theme_color_override("font_color",Chrome.GOLD)
+    words.add_child(mark)
+    slot_marks[key] = mark
     var descriptor := Label.new()
     descriptor.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    descriptor.size_flags_vertical = Control.SIZE_EXPAND_FILL
     descriptor.add_theme_color_override("font_color",Chrome.TEXT)
-    descriptor.add_theme_font_size_override("font_size",16)
-    body.add_child(descriptor)
+    words.add_child(descriptor)
     slot_summaries[key] = descriptor
 
-    var load := Button.new()
-    load.text = "REVISAR Y CARGAR"
-    load.custom_minimum_size.y = 50
-    load.disabled = true
-    load.pressed.connect(func(): _request_load(path))
-    body.add_child(load)
-    Chrome.emphasize(load,"primary" if key == "auto" else "secondary")
-    slot_buttons[key] = load
+    var action := Button.new()
+    action.disabled = true
+    action.pressed.connect(func(): _request(Slots.PATHS[key]))
+    body.add_child(action)
+    slot_buttons[key] = action
 
-# These are presentation facts from a validated snapshot. Older v1 saves have
-# no timestamp or global round number; do not fabricate either.
+# These are presentation facts from a validated snapshot.
 static func describe_state(state: Dictionary) -> String:
-    if state.is_empty():
-        return "No hay un guardado válido disponible."
     var terrain: Array = state.get("terrain",[])
     if terrain.is_empty():
-        return "No hay un guardado válido disponible."
-    var map_width: int = terrain[0].size()
-    var map_height: int = terrain.size()
-    var allied_units := 0
+        return "No hay ninguna partida guardada."
+    var alive := 0
     for unit in state.get("units",[]):
         if unit is Dictionary and int(unit.get("faction",-1)) == 0 and int(unit.get("hp",0)) > 0:
-            allied_units += 1
-    var player_name: String = Identity.name_for(state,0)
-    var rival_name: String = Identity.name_for(state,1)
-    var mode := "Con relés" if state.has("control") else ("Con economía" if state.has("economy") else "Batalla estándar")
-    var phase := "En curso"
-    var winner: int = int(state.get("winner",-1))
-    if winner in [0,1]:
-        phase = "Finalizada · ganó %s" % Identity.name_for(state,winner)
-    else:
-        phase = "En curso · turno de %s" % Identity.name_for(state,int(state.get("faction",0)))
-    var fog := "Niebla activa" if bool(state.get("fog_enabled",false)) else "Sin niebla"
+            alive += 1
+    var economy: Variant = state.get("economy")
+    var facts: Array = ["Ronda %d" % RoundLimit.current(state)] if economy is Dictionary and economy.has("turn") else ["Batalla sin economía"]
+    var teams := _teams(economy)
+    if not teams.is_empty():
+        facts.append(teams)
+    facts.append("%d × %d" % [terrain[0].size(),terrain.size()])
+    if bool(state.get("fog_enabled",false)):
+        facts.append("niebla")
+    if state.has("control"):
+        facts.append("relés")
     if state.has("ai_level"):
-        fog += " · rival "+Difficulty.title(state["ai_level"])
-    return "%s · %d × %d · %s\n%s contra %s\n%d unidades propias activas · %s\n%s" % [
-        mode,map_width,map_height,fog,player_name,rival_name,allied_units,phase,
-        "Guardado válido para cargar"
-    ]
+        facts.append("rival "+Difficulty.title(state["ai_level"]))
+    var winner: int = int(state.get("winner",-1))
+    return "%s contra %s\n%s\n%d unidades propias activas · %s" % [Identity.name_for(state,0),Identity.name_for(state,1),
+        " · ".join(facts),alive,
+        "terminada, ganó %s" % Identity.name_for(state,winner) if winner in [0,1] else "turno de %s" % Identity.name_for(state,int(state.get("faction",0)))]
+
+static func _teams(economy: Variant) -> String:
+    var format: String = Identity.Commands.format_of(economy)
+    if format.begins_with("ffa"):
+        return "todos contra todos"
+    var teams := format.split("v")
+    return "%s contra %s" % [teams[0],teams[1]] if teams.size() == 2 else ("2 contra 2" if not format.is_empty() else "")
 
 func refresh_slots() -> void:
     _clear_pending()
-    _available_paths.clear()
-    _recovered_paths.clear()
     _preview_reports.clear()
     var any_found := false
-    for pair in [["auto",AUTO_PATH],["manual",MANUAL_PATH]]:
-        var key: String = pair[0]
-        var path: String = pair[1]
+    var mine: String = Slots.current() if over_battle else ""
+    for key in Slots.keys():
+        var path: String = Slots.PATHS[key]
         var report: Dictionary = SaveStore.load_report(path)
+        _preview_reports[path] = report
         var state: Dictionary = report.get("state",{})
         var ready: bool = not state.is_empty()
-        _available_paths[path] = ready
-        _recovered_paths[path] = bool(report.get("recovered",false))
-        if ready:
-            _preview_reports[path] = report
-        var button: Button = slot_buttons[key]
-        var label: Label = slot_summaries[key]
-        var badge: Label = slot_statuses[key]
-        button.disabled = not ready
-        label.text = describe_state(state)
-        slot_previews[key].set_snapshot(state,_recovered_paths[path])
-        var crests: Array = slot_faction_crests[key]
+        var damaged: bool = not ready and Slots.used(key)
+        any_found = any_found or ready
+        slot_summaries[key].text = (describe_state(state) if ready else
+            "Hay un archivo que no se puede leer." if damaged else "Ranura libre." if saving and key != Slots.AUTO else "No hay ninguna partida guardada.")
+        slot_previews[key].set_snapshot(state,bool(report.get("recovered",false)),0 if against_computer else int(state.get("faction",0)))
+        slot_previews[key].visible = ready
         for side in range(2):
-            var faction_index: int = Identity.index_for(
-                Identity.key_for(state,side)) if ready else -1
-            crests[side].texture = (
-                Style.emblem_texture(faction_index) if ready else null)
-            crests[side].tooltip_text = (
-                Identity.name_for(state,side) if ready else "Sin partida")
-        if not ready:
-            badge.text = "SIN PARTIDA"
-            badge.add_theme_color_override("font_color",Chrome.MUTED)
-            continue
-        any_found = true
-        badge.text = "RECUPERADO" if _recovered_paths[path] else "DISPONIBLE"
-        badge.add_theme_color_override("font_color",Chrome.GOLD if _recovered_paths[path] else Color("#75CDB2"))
-        if _recovered_paths[path]:
-            label.text += "\nCopia de seguridad válida recuperada."
-    status_label.text = ("Elige una ranura para revisar y confirmar la carga." if any_found
-        else "Aún no existen guardados válidos. Puedes iniciar una escaramuza.")
+            var crest: TextureRect = slot_faction_crests[key][side]
+            crest.visible = ready
+            crest.texture = Style.emblem_texture(Identity.index_for(Identity.key_for(state,side))) if ready else null
+            crest.tooltip_text = Identity.name_for(state,side) if ready else ""
+        slot_statuses[key].text = Slots.saved_at(key) if ready else ("DAÑADA" if damaged else "VACÍA")
+        slot_statuses[key].add_theme_color_override("font_color",Color("#75CDB2") if ready else (Chrome.GOLD if damaged else Chrome.MUTED))
+        var marks: Array = ["ESTA BATALLA"] if ready and key == mine else []
+        if bool(report.get("recovered",false)):
+            marks.append("COPIA DE SEGURIDAD RECUPERADA")
+        slot_marks[key].text = " · ".join(marks)
+        slot_marks[key].visible = not marks.is_empty()
+        _word_button(key,ready,damaged)
+        slot_buttons[key].visible = saving or ready
+    status_label.text = _advice(any_found)
 
-func _request_load(path: String) -> void:
-    if path not in [AUTO_PATH,MANUAL_PATH] or not bool(_available_paths.get(path,false)):
+func _advice(any_found: bool) -> String:
+    if saving:
+        return "La batalla sigue donde estaba: guardar no termina el turno."
+    return "Elige una partida para revisar y confirmar la carga." if any_found else "Aún no hay partidas guardadas. Puedes empezar una escaramuza."
+
+func _word_button(key: String, ready: bool, damaged: bool) -> void:
+    var button: Button = slot_buttons[key]
+    if saving:
+        button.disabled = key == Slots.AUTO
+        button.text = "SE GUARDA SOLA" if key == Slots.AUTO else ("REEMPLAZAR" if ready or damaged else "GUARDAR AQUÍ")
+        Chrome.emphasize(button,"secondary" if ready or damaged else "primary")
+    else:
+        button.disabled = not ready
+        button.text = "REVISAR Y CARGAR"
+        Chrome.emphasize(button,"primary" if key == Slots.AUTO else "secondary")
+    button.add_theme_font_size_override("font_size",14 if compact_landscape else 16)
+
+func _request(path: String) -> void:
+    var key: String = Slots.key_of(path)
+    if key.is_empty() or slot_buttons[key].disabled:
+        return
+    if saving and not Slots.used(key):
+        _clear_pending()
+        save_requested.emit(path)
         return
     _pending_path = path
-    var label := "automático" if path == AUTO_PATH else "manual"
-    var recovery := " Se utilizará la copia válida recuperada." if bool(_recovered_paths.get(path,false)) else ""
-    confirmation_label.text = (
-        "¿Cargar el guardado %s? Sustituirá la batalla activa.%s" % [label,recovery])
-    if compact_landscape:
-        confirmation_label.text = (
-            "Cargar %s · reemplaza la batalla activa.%s" % [label,recovery])
+    var recovery := " Se utilizará la copia válida recuperada." if not saving and bool(_preview_reports.get(path,{}).get("recovered",false)) else ""
+    if saving:
+        confirmation_label.text = "¿Reemplazar lo que hay en %s? Esa partida se pierde." % Slots.called(key)
+    else:
+        confirmation_label.text = "¿Cargar %s? Sustituirá la batalla activa.%s" % [Slots.called(key),recovery]
     confirmation_panel.show()
-    status_label.text = "La batalla actual permanece intacta hasta confirmar."
+    status_label.text = "Nada cambia hasta que lo confirmes."
+    status_label.show()
 
 func _clear_pending() -> void:
     _pending_path = ""
     if confirmation_panel != null:
         confirmation_panel.hide()
+        status_label.visible = not compact_landscape
 
-# Keep the load confirmation's own cancellation and status logic.
+# Keep the confirmation's own cancellation and status logic.
 func request_system_back() -> void:
     if not is_visible_in_tree():
         return
     if confirmation_panel.visible:
-        _cancel_loading()
+        _cancel()
     else:
         back_requested.emit()
 
-func _cancel_loading() -> void:
+func _cancel() -> void:
     _clear_pending()
-    status_label.text = "Carga cancelada. La batalla actual no ha cambiado."
+    status_label.text = "Cancelado. No ha cambiado nada."
 
-func _confirm_loading() -> void:
-    if _pending_path not in [AUTO_PATH,MANUAL_PATH]:
-        return
+func _confirm() -> void:
     var path: String = _pending_path
+    if Slots.key_of(path).is_empty():
+        return
     # Confirm the actual snapshot and its recovery status, not merely
     # that some valid file still exists. Refresh requires a new consent
     # if an external write changed the selected slot after its preview.
-    var current: Dictionary = SaveStore.load_report(path)
-    if current.get("state",{}).is_empty() or current != _preview_reports.get(path,{}):
+    var now: Dictionary = SaveStore.load_report(path)
+    if now != _preview_reports.get(path,{}) or (not saving and now.get("state",{}).is_empty()):
         refresh_slots()
-        status_label.text = "El guardado cambió o dejó de ser válido. No se cargó la partida."
+        status_label.text = "Esa ranura cambió mientras tanto. No se %s nada: vuelve a elegir." % ("guardó" if saving else "cargó")
+        status_label.show()
         return
     _clear_pending()
-    load_requested.emit(path)
+    if saving:
+        save_requested.emit(path)
+    else:
+        load_requested.emit(path)

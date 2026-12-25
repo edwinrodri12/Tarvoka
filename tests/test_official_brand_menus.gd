@@ -239,7 +239,7 @@ func _run() -> void:
     var slots = screen.saved_matches_menu
     assert(not home.visible and slots.visible)
     assert(not screen.main_layout.visible)
-    assert(slots.slot_buttons.size() == 2)
+    assert(slots.slot_buttons.size() == 6)
     assert(screen.board.state == baseline)
     slots.back_requested.emit()
     assert(home.visible and not slots.visible)

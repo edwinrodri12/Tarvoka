@@ -22,7 +22,7 @@ Qué falta para poder vender el juego. Parte de la rama `claude/f1-f2-fog-mobili
 | Idiomas | 5 % | Solo hay español; los textos no están preparados para traducirse |
 | Música y efectos | 85 % | Aprobación de 41 de las 43 pistas |
 | Rendimiento y memoria | 80 % | Medir en el S23; primera carga de 48 × 36; tamaño del APK |
-| Guardado | 95 % | Copia al cambiar de teléfono |
+| Guardado | 95 % | Copia al cambiar de teléfono. Ya hay una ranura automática y cinco a mano |
 | Originalidad y derechos | 70 % | Ver «Derechos» |
 | Google Play | 25 % | Ver «Google Play» |
 

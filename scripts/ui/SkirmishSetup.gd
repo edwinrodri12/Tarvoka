@@ -7,7 +7,6 @@ const SafeMenuExtent = preload("res://scripts/ui/MenuSafeLayout.gd")
 
 signal start_requested(options: Dictionary)
 signal back_requested
-signal advanced_requested
 signal factions_requested
 signal custom_map_requested(state: Dictionary)
 const MapEditor = preload("res://scripts/community/PlayerMapEditorScreen.gd")
@@ -89,7 +88,6 @@ var paste_map_button: Button
 var apply_map_button: Button
 var summary: Label
 var start_button: Button
-var advanced: Button
 var map_preview: Control
 var map_section:Label
 var map_title:=Label.new()
@@ -462,12 +460,6 @@ func _ready() -> void:
     footer_faction_button.pressed.connect(func(): factions_requested.emit())
     actions.add_child(footer_faction_button)
     Chrome.emphasize(footer_faction_button,"secondary")
-    advanced = Button.new()
-    advanced.text = "MÁS OPCIONES"
-    advanced.custom_minimum_size.y = 54
-    advanced.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    advanced.pressed.connect(func(): advanced_requested.emit())
-    actions.add_child(advanced)
     start_button = Button.new()
     start_button.text = "INICIAR BATALLA"
     start_button.custom_minimum_size.y = 54
@@ -475,7 +467,6 @@ func _ready() -> void:
     start_button.pressed.connect(func(): start_requested.emit(options()))
     actions.add_child(start_button)
     Chrome.emphasize(start_button,"success")
-    Chrome.emphasize(advanced,"secondary")
     get_viewport().size_changed.connect(_reflow)
     call_deferred("_reflow")
     apply_defaults()
@@ -619,7 +610,6 @@ func set_duel(value: bool) -> void:
     if value:
         people_picker.select(0)
     editor_button.text = "JUGAR EN UN MAPA PROPIO" if value else "CREA TU PROPIO MAPA EN 3D"
-    advanced.visible = not value
     start_button.text = "CREAR Y VER EL CÓDIGO" if value else "INICIAR BATALLA"
     _changed(true)
 

@@ -37,6 +37,7 @@ const SettingsHomeScreen = preload("res://scripts/ui/SettingsHomeScreen.gd")
 const StoryChapterMenu = preload("res://scripts/ui/StoryChapterMenu.gd")
 const CampaignAccess = preload("res://scripts/core/CampaignAccess.gd")
 const SavedMatchesMenu = preload("res://scripts/ui/SavedMatchesMenu.gd")
+const SaveSlots = preload("res://scripts/core/SaveSlots.gd")
 const SkirmishSetup = preload("res://scripts/ui/SkirmishSetup.gd")
 const FactionSelection = preload("res://scripts/ui/FactionSelection.gd")
 const CommanderIdentityStrip = preload("res://scripts/ui/CommanderIdentityStrip.gd")
@@ -1133,8 +1134,9 @@ func _ready() -> void:
     command_menu.visibility_changed.connect(_on_safe_command_visibility)
     for dialog in [command_menu.command_confirm_exit,command_menu.surrender_confirm_dialog,command_menu.production_confirm_dialog]:
         dialog.visibility_changed.connect(_on_safe_dialog_visibility.bind(dialog))
-    command_menu.save_requested.connect(func(): _save_game(); command_menu.refresh())
-    command_menu.load_requested.connect(func(): _load_game(); command_menu.refresh())
+    command_menu.save_requested.connect(_save_from_command)
+    command_menu.save_elsewhere_requested.connect(_open_saved_matches_from_battle.bind(true))
+    command_menu.load_requested.connect(_open_saved_matches_from_battle.bind(false))
     command_menu.new_battle_requested.connect(_prepare_skirmish)
     command_menu.campaign_requested.connect(_open_campaign)
     command_menu.battery_requested.connect(_toggle_battery_saver)
@@ -1223,11 +1225,11 @@ func _ready() -> void:
     add_child(saved_matches_menu)
     saved_matches_menu.back_requested.connect(_back_from_saved_matches)
     saved_matches_menu.load_requested.connect(_load_saved_match)
+    saved_matches_menu.save_requested.connect(_save_in_chosen_slot)
 
     skirmish_setup = SkirmishSetup.new()
     add_child(skirmish_setup)
     skirmish_setup.back_requested.connect(_back_from_skirmish)
-    skirmish_setup.advanced_requested.connect(_show_advanced_skirmish)
     skirmish_setup.start_requested.connect(_start_skirmish_setup)
     skirmish_setup.factions_requested.connect(_open_faction_selection)
     skirmish_setup.custom_map_requested.connect(_request_local_map)
@@ -2690,10 +2692,39 @@ func _save_game() -> void:
 func _load_game(path: String = "user://tarvoka_battle_v1.json") -> bool:
     if _lan_forbids():
         return false
+    # The automatic save goes on with the slot it already had.
+    var slot: String = SaveSlots.current() if path == SaveSlots.PATHS[SaveSlots.AUTO] else SaveSlots.key_of(path)
     if not board.load_game(path):
         return false
     _sync_restored_battle()
+    SaveSlots.remember(slot)
     return true
+
+# One touch saves without ever replacing another battle: in the slot this one
+# already has or in a free one. With all of them taken the player chooses.
+func _save_from_command() -> void:
+    var slot: String = SaveSlots.current()
+    if slot.is_empty():
+        slot = SaveSlots.first_free()
+    if slot.is_empty():
+        _open_saved_matches_from_battle(true)
+    else:
+        _save_in_slot(slot)
+
+func _save_in_slot(slot: String) -> void:
+    var saved: bool = not _lan_forbids() and board.save_game(SaveSlots.PATHS[slot])
+    if saved:
+        SaveSlots.remember(slot)
+        board.message = "Partida guardada en %s." % SaveSlots.called(slot)
+    command_menu.refresh()
+    command_menu.say(board.message,saved)
+    if saved:
+        command_menu.command_buttons["save"].text = "▣  GUARDADA EN LA %s" % SaveSlots.title(slot)
+
+func _save_in_chosen_slot(path: String) -> void:
+    if SaveSlots.key_of(path) in SaveSlots.HAND:
+        _back_from_saved_matches()
+        _save_in_slot(SaveSlots.key_of(path))
 
 func _sync_restored_battle() -> void:
     # A successful restore is a new presentation lifecycle even when
@@ -2861,6 +2892,8 @@ func _confirm_local_map() -> void:
     _pending_visual_factions.clear()
     skirmish_setup.close_map_editor()
     skirmish_setup.hide()
+    if not for_lan:
+        SaveSlots.remember("")
     first_picker.select(opener)
     _set_compact_hud(OS.has_feature("mobile"))
     _sync_restored_battle()
@@ -2905,6 +2938,8 @@ func _confirm_new_game() -> void:
     _pending_enemy_intel_basic=false
     board.computer_level = ""
     board.round_limit = 0
+    if not for_lan:
+        SaveSlots.remember("") # Another battle: it does not touch the slot of the last one.
     _results_seen_signature = -1
     _pending_visual_factions.clear()
     call_deferred("_frame_camera_after_layout")
@@ -3338,16 +3373,37 @@ func _show_home_menu() -> void:
 func _open_saved_matches_from_home() -> void:
     home_menu.hide()
     skirmish_setup.hide()
-    saved_matches_menu.refresh_slots()
+    saved_matches_menu.against_computer = board.ai_enabled
+    saved_matches_menu.open_for(false,false)
     _reveal_screen(saved_matches_menu)
 
+func _open_saved_matches_from_battle(saving: bool) -> void:
+    if saving and board._ai_running:
+        board.message = "Espera a que termine el turno enemigo para guardar."
+        command_menu.say(board.message,false)
+        return
+    if _lan_forbids():
+        command_menu.say(board.message,false)
+        return
+    command_menu.hide()
+    _close_live_3d_for_navigation()
+    _resume_default_3d_after_overlay = _default_live_3d
+    saved_matches_menu.against_computer = board.ai_enabled
+    saved_matches_menu.open_for(saving,true)
+    _reveal_screen(saved_matches_menu)
+
+# Back to where it was opened from: the main menu or the battle.
 func _back_from_saved_matches() -> void:
     saved_matches_menu.hide()
+    if saved_matches_menu.over_battle:
+        command_menu.open_for(board,"Batalla")
+        _reveal_screen(command_menu)
+        return
     _reveal_screen(home_menu)
 
 func _load_saved_match(path: String) -> void:
-    # The save UI only emits the two existing, fixed save paths.
-    if path not in [SavedMatchesMenu.AUTO_PATH,SavedMatchesMenu.MANUAL_PATH]:
+    # The save UI only emits the paths of its slots.
+    if SaveSlots.key_of(path).is_empty():
         return
     if _load_game(path):
         saved_matches_menu.hide()
@@ -3427,10 +3483,6 @@ func _back_from_skirmish() -> void:
         _open_lan_screen()
         return
     _reveal_screen(home_menu)
-
-func _show_advanced_skirmish() -> void:
-    skirmish_setup.hide()
-    _set_compact_hud(false)
 
 func _start_skirmish_setup(configuration: Dictionary) -> void:
     scenario_picker.select(int(configuration["scenario"]))
@@ -4004,6 +4056,8 @@ func _prepare_default_battle_3d() -> void:
 func _default_3d_can_open() -> bool:
     if not _default_live_3d or board == null or board.state.is_empty():
         return false
+    if is_instance_valid(main_layout) and not main_layout.visible:
+        return false # A whole-screen menu over the battle, such as the saved games.
     if is_instance_valid(results_panel) and results_panel.visible:
         return false
     if _terminal_results_blocked() or not board.pending_order.is_empty():
@@ -4018,6 +4072,8 @@ func _open_default_battle_3d() -> void:
         return
     if board == null or board.state.is_empty():
         _resume_default_3d_after_overlay = false
+        return
+    if is_instance_valid(main_layout) and not main_layout.visible:
         return
     if is_instance_valid(results_panel) and results_panel.visible:
         return

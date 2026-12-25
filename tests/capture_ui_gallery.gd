@@ -493,11 +493,11 @@ func _run_gallery() -> void:
         _failed = true
     main._show_home_menu()
     main._open_saved_matches_from_home()
-    if not await _capture_landscape("11-guardados-1280x720",Vector2i(1280,720),"Partidas guardadas · dos ranuras reales"):
+    if not await _capture_landscape("11-guardados-1280x720",Vector2i(1280,720),"Partidas guardadas · automática y cinco ranuras"):
         _failed = true
     if not await _capture_landscape("19-guardados-960x540",Vector2i(960,540),"Partidas guardadas · horizontal compacto"):
         _failed = true
-    if main.saved_matches_menu.slot_cards.vertical:
+    if main.saved_matches_menu.slot_cards.columns < 2:
         push_error("Save slots are stacked on landscape.")
         _failed = true
     main._back_from_saved_matches()

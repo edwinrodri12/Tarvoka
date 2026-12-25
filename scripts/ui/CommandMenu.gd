@@ -5,6 +5,7 @@ const SafeMenuExtent = preload("res://scripts/ui/MenuSafeLayout.gd")
 
 signal close_requested
 signal save_requested
+signal save_elsewhere_requested
 signal load_requested
 signal new_battle_requested
 signal campaign_requested
@@ -850,6 +851,11 @@ func open_for(source: Control, section: String = "", from_site: bool = false) ->
             tabs.current_tab = 0
     show()
 
+# What came of an order given here. The next change of the battle takes it away.
+func say(words: String, done: bool = true) -> void:
+    info_label.text = words
+    info_label.add_theme_color_override("font_color",Color("#75CDB2") if done else Chrome.GOLD)
+
 # The command center remains usable while detailed AI advances. Only
 # rebuild on changed authoritative content/locks or a replaced state.
 func _live_signature()->int:
@@ -945,6 +951,7 @@ func refresh(allow_auto_select:bool=true) -> void:
         if funds.size() > viewer and viewer >= 0:
             turn_text += "  ·  %d créditos" % int(funds[viewer])
     info_label.text = turn_text
+    info_label.add_theme_color_override("font_color",Color("#BED2DF"))
     _clear(battle_body)
     # The approved command center puts safe actions on the left and the actual
     # visible battle situation on the right. Both continue to scroll on small
@@ -989,6 +996,7 @@ func refresh(allow_auto_select:bool=true) -> void:
     command_extras = VBoxContainer.new()
     command_extras.add_theme_constant_override("separation",5)
     commands.add_child(command_extras)
+    _action(command_extras,"GUARDAR EN OTRA RANURA",func(): save_elsewhere_requested.emit())
     _action(command_extras,"CARGAR PARTIDA",func(): load_requested.emit())
     _action(command_extras,"PREPARAR ESCARAMUZA",func(): new_battle_requested.emit())
     _action(command_extras,"MODO HISTORIA · CAPÍTULO 01",

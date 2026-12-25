@@ -523,6 +523,15 @@ Qué falta para vender el juego, por áreas: [AUDITORIA_COMERCIAL_43.md](AUDITOR
 - **C11, C18 y C41** se ganaban en el primer turno. Tienen una edición nueva; las partidas empezadas conservan la suya. Qué cambia: final del registro de `CAMPAIGN_STORY_50.md`. Medidas: [DIFICULTAD_43.md](DIFICULTAD_43.md).
 - **Para el jugador simulado, C25, C27, C28 y C44 son las más difíciles** (ninguna victoria en 64 partidas). Tienen ruta ganadora con rondas de sobra. Falta que las pruebe una persona.
 
+### Ranuras de guardado (25 de diciembre)
+
+- **Una automática y cinco a mano** (`SaveSlots.gd`, `SavedMatchesMenu.gd`, `test_save_slots`). La ranura 1 es el archivo de siempre: nadie pierde su partida.
+- **Guardar con un toque** no reemplaza nunca otra batalla: usa la ranura de esta o la primera libre. Con las cinco ocupadas se elige. Reemplazar siempre se pregunta.
+- **Defectos corregidos de paso:**
+  - GUARDAR PARTIDA no daba ninguna señal de haber guardado.
+  - Con niebla, la miniatura de la partida guardada enseñaba todo el mapa y las unidades del rival. Ahora dibuja lo mismo que el radar.
+  - «Más opciones», en la escaramuza, sacaba de la pantalla y dejaba el mapa vacío. Todo lo que ofrecía ya está en la propia pantalla: el botón se ha quitado.
+
 **Punto exacto de continuación:**
 1. Prueba de Edwin en el S23: pausas, batería, memoria, tamaños grandes, niveles de dificultad, final del C50, misiones 11, 18, 41, 25, 27, 28 y 44, y Wi-Fi con dos teléfonos.
 2. Decisiones de la auditoría y de la venta: requisitos de Google Play, idiomas, derechos, pistas de música, anuncios y Nudo Ocho.

@@ -165,6 +165,10 @@ En ocho partidas modernas IA×IA idénticas salvo iniciativa, el primer jugador 
 - **Pausas preparadas, sin anuncios.** `AdBreak.gd` marca el momento: después de leer los resultados y al llegar a la pantalla siguiente. Sin el complemento de anuncios no hace nada. Tras el final del capítulo 50 no hay vídeo. En la historia va cada 3 misiones; Edwin puede cambiarlo a 2.
 - **C11, C18 y C41** se podían ganar en el primer turno. Tienen una edición nueva con más pasos. Las partidas empezadas conservan la suya (`CampaignMaps.reinforced`).
 - C22, C29, C31, C38, C42 y C47 también pueden ser breves y se quedan como están: exigen decidir bajo presión. Falta que una persona pruebe C25, C27, C28 y C44, las más difíciles para el jugador simulado.
+
+## 2026-12-25 — Cinco ranuras de guardado (aplicado por el agente)
+- **Una automática y cinco a mano** para las batallas fuera de la historia. Antes había una de cada. La historia sigue guardándose sola, capítulo a capítulo.
+- Guardar con un toque nunca reemplaza otra batalla y reemplazar siempre se pregunta. Las partidas por Wi-Fi siguen sin guardarse.
 ## 2026-11-19 — Edificios consolidados y abastecimiento de campaña (decisión del usuario)
 Se evita multiplicar instalaciones que duplican funciones. **La Base Naval absorbe las funciones previstas del astillero**; la Base Aérea puede albergar los drones, y el Cuartel General conserva las funciones de mando. No crear edificios permanentes redundantes de astillero, centro de mando, centro de drones, centro de artillería o almacén logístico. **Se aprueba modelar un único edificio terrestre nuevo, el Taller de Blindados**, para vehículos blindados/pesados, separado del Cuartel de Infantería.
 
