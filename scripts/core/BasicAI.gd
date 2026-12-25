@@ -122,6 +122,15 @@ static func _step(state: Dictionary, options: Dictionary) -> Dictionary:
     var knowledge: Dictionary = observation["knowledge"]
     if not knowledge.get("terrain") is Array or knowledge["terrain"].is_empty():
         return _idle_snapshot(state)
+    # Distance fields are pure functions of their key and of this terrain. Who
+    # asks for a whole turn keeps them from one order to the next one.
+    var memory: Dictionary = options.get("memory",{})
+    if not memory.has("terrain") or memory["terrain"] != knowledge["terrain"]:
+        memory["terrain"] = knowledge["terrain"]
+        memory["approach"] = {}
+        memory["routes"] = {}
+        memory["reach"] = {}
+    knowledge[REACH] = memory["reach"]
     var friends: Array = []
     var living_allies := 0
     var enemies: Array = []
@@ -355,7 +364,7 @@ static func _step(state: Dictionary, options: Dictionary) -> Dictionary:
     # With few deployment orders and no immediate target, contest the
     # scoring objective before committing the whole opening to cities.
     if knowledge.has("control") and Session.Progression.enabled(state.get("economy",{})) and state.economy.turn<2:
-        var opening:Dictionary=_advance_relay(state,knowledge,friends,occupied,sight,relay_claims)
+        var opening:Dictionary=_advance_relay(state,knowledge,friends,occupied,sight,relay_claims,memory["routes"])
         if opening.get("valid",false):
             return opening
 
@@ -365,7 +374,7 @@ static func _step(state: Dictionary, options: Dictionary) -> Dictionary:
     if knowledge.has("economy"):
         var piers:Dictionary=Economy.coastal_capture_cells(knowledge,faction)
         urban_claims = _commit_captures(knowledge["economy"]["sites"],layers,faction,true,piers)
-    var fields: Dictionary = {}
+    var fields: Dictionary = memory["routes"]
     var ride: Dictionary = TransportPlanner.step(state,knowledge,friends,urban_claims,
         _current_cells(state,faction,sight) if Visibility.enabled(state) else {},
         func(site,soldier): return _cached_objective_route(fields,knowledge["terrain"],site["pos"],_blocked_for(knowledge,soldier),
@@ -376,7 +385,7 @@ static func _step(state: Dictionary, options: Dictionary) -> Dictionary:
         _current_cells(state,faction,sight) if Visibility.enabled(state) else {})
     if jamming.get("valid",false):
         return jamming
-    var urban_action: Dictionary = _capture_urban_site(state, knowledge, friends, occupied, sight, urban_claims)
+    var urban_action: Dictionary = _capture_urban_site(state, knowledge, friends, occupied, sight, urban_claims, memory["routes"])
     if urban_action.get("valid", false):
         return urban_action
     if state.has("camp_rules"):
@@ -390,13 +399,13 @@ static func _step(state: Dictionary, options: Dictionary) -> Dictionary:
 
     # A signal-relay match offers an alternative strategic objective.
     # Prioritize reaching a neutral or opposing relay after immediate combat.
-    var objective_action: Dictionary = _advance_relay(state, knowledge, friends, occupied, sight, relay_claims)
+    var objective_action: Dictionary = _advance_relay(state, knowledge, friends, occupied, sight, relay_claims, memory["routes"])
     if objective_action.get("valid", false):
         return objective_action
     if enemies.is_empty():
         return _reconnoiter(state, knowledge, friends, occupied, sight) if Visibility.enabled(state) else _idle_snapshot(state)
 
-    var approach: Dictionary = _tactical_approach(state, knowledge, friends, enemies, sight)
+    var approach: Dictionary = _tactical_approach(state, knowledge, friends, enemies, sight, memory["approach"])
     return approach if approach.get("valid",false) else _idle_snapshot(state)
 
 # Successful orders already return a fresh authoritative state. Only
@@ -412,7 +421,7 @@ static func _current_cells(state: Dictionary, side: int, sight: Dictionary) -> D
         return sight["visible"]
     return Visibility.visible_cells(state, side)
 
-static func _tactical_approach(state: Dictionary, knowledge: Dictionary, friends: Array, enemies: Array, sight: Dictionary = {}) -> Dictionary:
+static func _tactical_approach(state: Dictionary, knowledge: Dictionary, friends: Array, enemies: Array, sight: Dictionary = {}, approach_cache: Dictionary = {}) -> Dictionary:
     var idle := {"valid":false}
     var faction: int = int(state["faction"])
     # Pick the destination that meaningfully reduces route cost toward a
@@ -426,7 +435,6 @@ static func _tactical_approach(state: Dictionary, knowledge: Dictionary, friends
     var best_score := -99999999
     var best_id := ""
     var best_cell := Vector2i(-1, -1)
-    var approach_cache: Dictionary = {}
     var weather: String = Weather.from_state(knowledge)
     for unit in friends:
         if bool(unit.get("moved", false)):
@@ -539,9 +547,37 @@ static func _transit_for(knowledge: Dictionary, mover: Dictionary) -> Array[Vect
             allied.append(occupant["pos"])
     return allied
 
+# Reaches already worked out, in the private projection of this decision.
+const REACH := "known_reach"
+const KEPT_REACHES := 400
+
 static func _reachable_for(knowledge: Dictionary, mover: Dictionary) -> Dictionary:
-    return Rules.reachable(mover["pos"], Logistics.movement_budget(mover), knowledge["terrain"],
-        _blocked_for(knowledge, mover), Domains.domain(mover), Logistics.road_fast(mover), _transit_for(knowledge, mover), Weather.from_state(knowledge), Weather.traction(mover))
+    var points: int = Logistics.movement_budget(mover)
+    var blocked: Array[Vector2i] = _blocked_for(knowledge, mover)
+    var transit: Array[Vector2i] = _transit_for(knowledge, mover)
+    var motorized: bool = Logistics.road_fast(mover)
+    var weather: String = Weather.from_state(knowledge)
+    var kept: Variant = knowledge.get(REACH)
+    if not kept is Dictionary:
+        return Rules.reachable(mover["pos"], points, knowledge["terrain"],
+            blocked, Domains.domain(mover), motorized, transit, weather, Weather.traction(mover))
+    # Every step costs a point, or half on a road: whoever stands further
+    # away changes nothing, and need not make this another question.
+    var origin: Vector2i = mover["pos"]
+    var radius: int = points*2 if motorized else points
+    var near := func(cell: Vector2i) -> bool: return absi(cell.x-origin.x)+absi(cell.y-origin.y) <= radius
+    blocked = blocked.filter(near)
+    transit = transit.filter(near)
+    var key: Array = [origin,points,Domains.domain(mover),motorized,weather,Weather.traction(mover),blocked,transit]
+    if kept.has(key):
+        return kept[key]
+    var reach: Dictionary = Rules.reachable(origin, points, knowledge["terrain"],
+        blocked, Domains.domain(mover), motorized, transit, weather, Weather.traction(mover))
+    reach.make_read_only()
+    if kept.size() >= KEPT_REACHES:
+        kept.clear()
+    kept[key] = reach
+    return reach
 
 static func _ground_occupied(knowledge: Dictionary, cell: Vector2i) -> bool:
     for occupant in knowledge.get("units", []):
@@ -746,7 +782,7 @@ static func _commit_captures(targets: Array, layers: Dictionary, side: int, urba
             occupant["moved"] = true
     return claims
 
-static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friends: Array, occupied: Array[Vector2i], sight: Dictionary = {}, claims: Dictionary = {}) -> Dictionary:
+static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friends: Array, occupied: Array[Vector2i], sight: Dictionary = {}, claims: Dictionary = {}, route_cache: Dictionary = {}) -> Dictionary:
     var idle := {"valid":false}
     if not knowledge.has("economy") or not knowledge.get("economy") is Dictionary:
         return idle
@@ -758,7 +794,6 @@ static func _capture_urban_site(state: Dictionary, knowledge: Dictionary, friend
     var best_id := ""
     var best_cell := Vector2i(-1,-1)
     var best_kind := ""
-    var route_cache: Dictionary = {}
     var weather: String = Weather.from_state(knowledge)
     for unit in friends:
         if not Economy.can_capture(unit) or not Turns.can_move(unit,faction):
@@ -1197,7 +1232,7 @@ static func _urgent_relay_capture(state: Dictionary, knowledge: Dictionary, frie
     order["destination"] = best["destination"]
     return order
 
-static func _advance_relay(state: Dictionary, knowledge: Dictionary, friends: Array, occupied: Array[Vector2i], sight: Dictionary = {}, claims: Dictionary = {}) -> Dictionary:
+static func _advance_relay(state: Dictionary, knowledge: Dictionary, friends: Array, occupied: Array[Vector2i], sight: Dictionary = {}, claims: Dictionary = {}, route_cache: Dictionary = {}) -> Dictionary:
     var idle := {"valid": false}
     if not knowledge.get("control") is Dictionary:
         return idle
@@ -1206,7 +1241,6 @@ static func _advance_relay(state: Dictionary, knowledge: Dictionary, friends: Ar
     var best_score := -999999
     var best_id := ""
     var best_cell := Vector2i(-1, -1)
-    var route_cache: Dictionary = {}
     var weather: String = Weather.from_state(knowledge)
     for unit in friends:
         if bool(unit.get("moved", false)) or Domains.domain(unit) != Domains.GROUND:
@@ -1258,13 +1292,16 @@ static func _advance_relay(state: Dictionary, knowledge: Dictionary, friends: Ar
 # distance field. Cache only within one immutable selector call; reachability
 # remains unit-specific (fuel, movement budget, allied transit). Bound retained
 # fields to avoid unbounded memory on large modern economy maps.
+const KEPT_FIELDS := 40
+
 static func _cached_objective_route(cache: Dictionary, terrain: Array, target: Vector2i, blocked: Array[Vector2i], weather: String, traction: String, motorized: bool, shore:bool=false) -> Dictionary:
     var key: String = str([target,blocked,weather,traction,motorized,shore])
     if cache.has(key):
         return cache[key]
     var route: Dictionary = _route_to_relay(terrain,target,blocked,weather,traction,motorized,shore)
-    if cache.size() < 16:
-        cache[key] = route
+    if cache.size() >= KEPT_FIELDS:
+        cache.clear()
+    cache[key] = route
     return route
 
 static func _route_to_relay(terrain: Array, target: Vector2i, blocked: Array[Vector2i], weather: String = "clear", traction: String = "foot", motorized: bool = false, shore:bool=false) -> Dictionary:
@@ -1307,7 +1344,7 @@ static func _route_to_relay(terrain: Array, target: Vector2i, blocked: Array[Vec
 # The reverse field depends on firing geometry and public terrain, not
 # the unit's origin, fuel, HP or individual movement allowance.
 # Preserve target order and layer-specific blockers. This cache is local
-# to one tactical selector invocation, bounded to eight fields.
+# to one tactical selector invocation, or to the turn that asked for it.
 static func _cached_approach_field(cache: Dictionary, terrain: Array, enemies: Array, blocked: Array[Vector2i], attacker: Dictionary, weather: String) -> Dictionary:
     var goals: Array[Vector2i] = []
     for enemy in enemies:
@@ -1318,8 +1355,9 @@ static func _cached_approach_field(cache: Dictionary, terrain: Array, enemies: A
     if cache.has(key):
         return cache[key]
     var field: Dictionary = _approach_costs(terrain,enemies,blocked,attacker,weather)
-    if cache.size() < 8:
-        cache[key] = field
+    if cache.size() >= KEPT_FIELDS:
+        cache.clear()
+    cache[key] = field
     return field
 
 static func _approach_costs(terrain: Array, enemies: Array, blocked: Array[Vector2i], attacker: Dictionary, weather: String = "clear") -> Dictionary:

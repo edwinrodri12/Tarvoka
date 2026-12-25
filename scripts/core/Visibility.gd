@@ -59,14 +59,7 @@ static func visible_cells(state: Dictionary, faction: int) -> Dictionary:
         if not Rules.inside(center,terrain):
             continue
         var radius:int=clampi(unit.get("vision",DEFAULT_VISION),1,MAX_VISION)
-        for y in range(maxi(0, center.y - radius), mini(dimensions.y - 1, center.y + radius) + 1):
-            # Enumerate only the Manhattan diamond, in the same row-major
-            # order. Preserve the exact symmetric line-of-sight predicate.
-            var span: int = radius - absi(y-center.y)
-            for x in range(maxi(0, center.x - span), mini(dimensions.x - 1, center.x + span) + 1):
-                var cell := Vector2i(x, y)
-                if not visible.has(cell) and _clear_los(terrain, center, cell):
-                    visible[cell] = true
+        _add_sight(visible, terrain, dimensions, center, radius)
     # F2: owned economic sites (cities, factories, ports...) grant local
     # sight to their CURRENT owner, even without a garrison. Neutral and
     # malformed entries grant nothing. Relays and camps are separate systems.
@@ -104,17 +97,62 @@ static func owned_site_cells(state: Dictionary, faction: int, terrain: Array) ->
         cells.append(site["pos"])
     return cells
 
-# Shared Manhattan diamond + symmetric line of sight used by every
-# stationary source. Row-major order matches the unit loop above.
+# The cells between a source and each cell of its diamond depend only on the
+# offset. They are worked out once, when the script loads, and never change:
+# DIAMONDS[radius] lists offsets in row-major order, each with its ray.
+static var DIAMONDS: Array = _diamonds()
+
+static func _diamonds() -> Array:
+    var all: Array = []
+    for radius in range(MAX_VISION+1):
+        var offsets: Array = []
+        for y in range(-radius,radius+1):
+            var span: int = radius-absi(y)
+            for x in range(-span,span+1):
+                var offset := Vector2i(x,y)
+                var ray: Dictionary = {}
+                _trace(Vector2i.ZERO,offset,ray)
+                _trace(offset,Vector2i.ZERO,ray)
+                offsets.append([offset,ray.keys()])
+        all.append(offsets)
+    all.make_read_only()
+    return all
+
+# Intermediate cells of the same walk _clear_los_one_way checks.
+static func _trace(source: Vector2i, destination: Vector2i, cells: Dictionary) -> void:
+    var at := source
+    var dx := absi(destination.x-source.x)
+    var dy := absi(destination.y-source.y)
+    var error := dx-dy
+    while at != destination:
+        var double_error := 2*error
+        if double_error > -dy:
+            error -= dy
+            at.x += 1 if source.x < destination.x else -1
+        if double_error < dx:
+            error += dx
+            at.y += 1 if source.y < destination.y else -1
+        if at != destination:
+            cells[at] = true
+
+# Shared Manhattan diamond + symmetric line of sight used by every source.
+# The board is already validated, and a ray never leaves the rectangle
+# between its two ends, so its cells are always on the map.
 static func _add_sight(visible: Dictionary, terrain: Array, dimensions: Vector2i, center: Vector2i, radius: int) -> void:
     if radius <= 0 or not Rules.inside(center, terrain):
         return
-    for y in range(maxi(0,center.y-radius),mini(dimensions.y-1,center.y+radius)+1):
-        var span: int=radius-absi(y-center.y)
-        for x in range(maxi(0,center.x-span),mini(dimensions.x-1,center.x+span)+1):
-            var cell:=Vector2i(x,y)
-            if not visible.has(cell) and _clear_los(terrain,center,cell):
-                visible[cell]=true
+    var bounds := Rect2i(Vector2i.ZERO,dimensions)
+    for entry in DIAMONDS[mini(radius,MAX_VISION)]:
+        var cell: Vector2i = center+entry[0]
+        if visible.has(cell) or not bounds.has_point(cell):
+            continue
+        var clear := true
+        for step in entry[1]:
+            if terrain[center.y+step.y][center.x+step.x] == "mountain":
+                clear = false
+                break
+        if clear:
+            visible[cell] = true
 
 # Godot-grid Bresenham: a mountain on an intermediate tile blocks sight.
 # Starting or ending ON the mountain is allowed; the feature is symmetrical.

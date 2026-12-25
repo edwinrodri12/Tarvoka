@@ -61,6 +61,11 @@ var command := -1 # Seat of this phone in a match of several commands.
 var seats: Array = []
 var _was_missed := ""
 var _computer_left := 0 # Orders the computer may still give in this turn.
+# The host's screen must not stop while the computer thinks its next order.
+var computer_in_background := false
+var _thinking: Thread = null
+var _thought_about: Array = [] # What the battle was like when it began to think.
+var _ai_options := {"memory":{}}
 var _strangers: Array = [] # Connections that have not said the code yet.
 var _state: Dictionary = {} # Host: the battle as last published.
 var _revision := 0
@@ -215,6 +220,7 @@ func leave() -> void:
 	rival_left = false
 	_steps.clear()
 	_asked.clear()
+	_thought()
 	_state = {}
 	view = {}
 
@@ -370,7 +376,30 @@ func awaiting() -> bool:
 
 # Has the rival done something that is still to be shown?
 func has_step() -> bool:
-	return not _steps.is_empty() or _computer_on_duty()
+	return not _steps.is_empty() or (_computer_on_duty() and _computer_ready())
+
+# True when asking for its next order will not stop the screen.
+func _computer_ready() -> bool:
+	if not computer_in_background or _computer_left <= 0:
+		return _thinking == null or not _thinking.is_alive()
+	if _thinking == null:
+		_thinking = Thread.new()
+		_thought_about = _battle_now()
+		if _thinking.start(AI.step.bind(_state.duplicate(true),_ai_options)) != OK:
+			_thinking = null
+			return true
+	return not _thinking.is_alive()
+
+func _battle_now() -> Array:
+	return [_revision,_state["economy"][Commands.FIELD]["human"].duplicate()]
+
+# What it thought, or {} if nothing or if the battle is another one now.
+func _thought() -> Dictionary:
+	if _thinking == null:
+		return {}
+	var result: Dictionary = _thinking.wait_to_finish()
+	_thinking = null
+	return result if not _state.is_empty() and teams() and _thought_about == _battle_now() else {}
 
 # Next action of the rival. An invalid one means their turn is over.
 func step(state: Dictionary) -> Dictionary:
@@ -387,7 +416,11 @@ func step(state: Dictionary) -> Dictionary:
 # One order of the computer, shown here and told to the other phones.
 func _computer_step(state: Dictionary) -> Dictionary:
 	_computer_left -= 1
-	var result: Dictionary = AI.step(_state) if _computer_left >= 0 else {"valid":false}
+	var result: Dictionary = _thought()
+	if _computer_left < 0:
+		result = {"valid":false}
+	elif result.is_empty():
+		result = AI.step(_state,_ai_options)
 	if not result.get("valid",false):
 		return {"valid":false,"state":state}
 	var kind: String = result.get("action","")
@@ -407,6 +440,11 @@ func close_turn(state: Dictionary) -> Dictionary:
 		return result
 	var message: Dictionary = _steps.pop_front() if not _steps.is_empty() else {}
 	return {"valid":true,"state":message["state"]} if message.get("t") == "turn" else {"valid":false,"state":state}
+
+func _exit_tree() -> void:
+	if _thinking != null:
+		_thinking.wait_to_finish()
+		_thinking = null
 
 # --- traffic -------------------------------------------------------------
 

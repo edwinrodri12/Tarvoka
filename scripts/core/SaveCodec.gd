@@ -440,6 +440,10 @@ static func _valid_state(state: Dictionary) -> bool:
             var faction_by_id: Dictionary = {}
             for unit in state["units"]:
                 faction_by_id[unit["id"]] = unit["faction"]
+                # Somebody seen before may be aboard a transport by now: the
+                # observer does not know, and keeps the last place.
+                for passenger in unit.get("cargo",[]):
+                    faction_by_id[passenger["id"]] = unit["faction"]
             for faction in [0, 1]:
                 var side = state["contacts"].get(str(faction), null)
                 if not side is Dictionary or side.size() > MAX_UNITS:

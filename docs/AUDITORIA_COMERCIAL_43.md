@@ -21,7 +21,7 @@ Qué falta para poder vender el juego. Parte de la rama `claude/f1-f2-fog-mobili
 | Interfaz y accesibilidad | 88 % | Lector de pantalla; tira de avisos a pantalla completa |
 | Idiomas | 5 % | Solo hay español; los textos no están preparados para traducirse |
 | Música y efectos | 85 % | Aprobación de 41 de las 43 pistas |
-| Rendimiento y memoria | 75 % | Medir en el S23; primera carga de 48 × 36; tamaño del APK |
+| Rendimiento y memoria | 80 % | Medir en el S23; primera carga de 48 × 36; tamaño del APK |
 | Guardado | 95 % | Copia al cambiar de teléfono |
 | Originalidad y derechos | 70 % | Ver «Derechos» |
 | Google Play | 25 % | Ver «Google Play» |
@@ -43,7 +43,7 @@ Lista AW-01 a AW-30 de `GAME_DESIGN.md`. ✔ resuelta y con prueba automática; 
 | 07 Unidades inútiles | ✔ | Tres infanterías retiradas; tabla de fuerte y débil al comprar |
 | 08 Una estrategia domina | ◐ | La IA ya guarda para tanques. Falta medir con personas |
 | 09 Comandantes rotos | ◐ | Siete de ocho entre 45 % y 71 % de puntos. Turquesa, 9 % en manos de la IA |
-| 10 Ventaja del que empieza | ✔ | En duelo: 3 órdenes al empezar y 300 créditos a quien responde; 50 % en 90 duelos |
+| 10 Ventaja del que empieza | ✔ | En duelo: 3 órdenes al empezar y 300 créditos a quien responde; 50 % en 90 duelos. Por equipos (24 puntos en juego) empezar no da ventaja: 9 de 24 puntos. Todos contra todos: entre 22 % y 26 % por puesto en 18 partidas |
 | 11 Bola de nieve | ◐ | Los poderes y la captura por turnos la frenan; sin medir aparte |
 | 12 Puntuación explotable | ✔ | Las misiones no se puntúan: se ganan o no |
 | 13 Tutorial restrictivo | ✔ | Academia de ocho lecciones en 3D, optativa |
@@ -52,7 +52,7 @@ Lista AW-01 a AW-30 de `GAME_DESIGN.md`. ✔ resuelta y con prueba automática; 
 | 16 Una misión bloquea todo | ✔ | Tras dos derrotas se puede seguir y volver después |
 | 17 Órdenes por error | ✔ | Vista previa, segundo toque, cancelar y deshacer |
 | 18 Datos escondidos | ✔ | Alcances, daño previsto, respuesta y ficha de cada unidad |
-| 19 Turnos lentos | ◐ | Turno rápido o detallado. Falta medir mapas grandes en el teléfono |
+| 19 Turnos lentos | ◐ | Turno rápido o detallado. La IA piensa en segundo plano: la pantalla ya no se congela en el turno rival. Falta medir en el teléfono |
 | 20 Poco legible | ✔ | Siluetas distintas, vida con número, niebla en lugar de negro |
 | 21 Música repetitiva | ◐ | 43 pistas y cuatro controles; falta aprobarlas |
 | 22 Accesibilidad | ◐ | Tamaño de texto y forma distinta para el rival; sin lector de pantalla |
@@ -103,7 +103,7 @@ Los laboratorios indican que podría no hacer falta cambiar de motor. Hay que un
 3. Juego por internet: salir solo con Wi-Fi o contratar servidor. Recomiendo salir con Wi-Fi.
 4. Derechos de los retratos, emblemas y nombre.
 5. Aprobar las 41 pistas restantes.
-6. Teléfonos antiguos con OpenGL ES 3.0: hoy la batalla sale en negro en el emulador. Se puede exigir ES 3.1.
+6. Teléfonos antiguos con OpenGL ES 3.0: la batalla sale en negro en el emulador. Puede ser un límite propio de ese emulador; hace falta un teléfono antiguo para saberlo. Otra salida es exigir ES 3.1.
 7. Unir el PR 1867.
 
 ## Orden de trabajo recomendado

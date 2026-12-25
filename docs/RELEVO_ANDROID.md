@@ -483,6 +483,14 @@ Qué falta para vender el juego, por áreas: [AUDITORIA_COMERCIAL_43.md](AUDITOR
 - **Ficha de edificio.** El nombre no se veía.
 - **Menú inicial.** Las nueve opciones caben sin desplazar. En la prueba de Android, el toque de «Ajustes» caía en «Academia»; ahora cae en Ajustes. La referencia de `check_android_menu_hud_clear.py` está calculada con los colores del tema: hay que cambiarla por una captura revisada.
 
+### Turno rival sin congelar y partidas que no se podían guardar
+
+- **La IA piensa en otro hilo** (`AIThinking.gd`) cuando se juega en 3D. Antes el turno rápido lo calculaba todo en el hilo de la pantalla: en un 4 contra 4 avanzado, varios segundos por mando. `test_ai_background` exige la misma batalla con y sin hilo. El teléfono que crea una partida Wi-Fi también lo hace, orden a orden (`LanMatch.computer_in_background`).
+- **IA más rápida con las mismas decisiones.** Los rayos de visión se calculan una vez (`Visibility.DIAMONDS`) y las rutas se recuerdan de una orden a la siguiente (opción `memory` de `BasicAI.step`). 4 contra 4 con 99 unidades: 79 → 42 ms por orden. Huella idéntica de órdenes y estado final en 2v2, 3v3, 4v4, 1v2, 1v3, ffa y ffa6. Medido en ordenador.
+- **Partidas que no se podían guardar (corregido).** Con niebla, si un enemigo ya visto subía a un transporte fuera de la vista, `SaveCodec` rechazaba la partida entera: ni autoguardado ni guardado manual. Lo destapó el corpus de semillas de la CI. `test_save_every_order` juega batallas completas y comprueba que cada orden se puede guardar y leer.
+- **Ajustes de sonido:** se guardan solos.
+- **Batalla en negro con OpenGL ES 3.0, hipótesis sin comprobar:** el límite de 261 no debería contar los bloques de uniforms, según la especificación. SwiftShader 4.0 podría contarlos. Hace falta un teléfono antiguo real.
+
 **Punto exacto de continuación:**
 1. Prueba de Edwin en el S23: pausas, batería, memoria, tamaños grandes y Wi-Fi con dos teléfonos.
 2. Decisiones de la auditoría: requisitos de Google Play, idiomas, derechos y pistas de música.

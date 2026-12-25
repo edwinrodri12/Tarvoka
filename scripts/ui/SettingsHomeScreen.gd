@@ -397,8 +397,6 @@ func _refresh() -> void:
         footer_note.text = "LA PRÁCTICA SE REINICIA AL SALIR"
     elif category_index == 3:
         footer_note.text = "Consulta los créditos para ver las licencias."
-    elif combined and category_index == 4:
-        footer_note.text = "PULSA APLICAR PARA GUARDAR"
     else:
         footer_note.text = "LOS CAMBIOS SE GUARDAN AUTOMÁTICAMENTE"
     for key in sound_levels:
@@ -457,7 +455,7 @@ func _refresh() -> void:
         detail_copy.text="Efectos: unidades, disparos, impactos y acciones. Ambiente: lluvia, nieve y truenos.\n\n0% silencia el grupo correspondiente."
         secondary_badges.text="Preferencias independientes de las partidas y de la música."
         if combined:
-            detail_copy.text="Cuatro niveles independientes. General controla toda la mezcla. La prueba utiliza el volumen guardado. Pulsa APLICAR para confirmar."
+            detail_copy.text="Cuatro niveles independientes. General controla toda la mezcla. Los cambios se oyen y se guardan al soltar el control."
             secondary_badges.text="Un perfil de sonido · sin cambios en las partidas."
     else:
         section_caption.text = ("La Red de Meridian · 50 capítulos en cinco actos.\n\n"

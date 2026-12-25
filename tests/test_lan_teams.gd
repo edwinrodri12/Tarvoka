@@ -15,6 +15,7 @@ var failures := 0
 var host: Node
 var first: Control
 var guests: Array = [] # [match, board]
+var background := false # The first 2v2 thinks in the usual thread; the rest do not.
 
 func _check(value: bool, what: String) -> void:
 	checks += 1
@@ -55,6 +56,7 @@ func _open(format: String, fog: bool) -> void:
 	first.new_game(0,true,fog,false,true,true,true,0,0,Vector2i(24,18),{"0":"alianza_norte","1":"pacto_escarlata"},"clear",true,"temperate",true,true,false,10,format)
 	_check(Commands.present(first.state["economy"]),"the battle has several commands")
 	host = Match.new()
+	host.computer_in_background = format != "2v2" or background
 	root.add_child(host)
 	_check(host.host(first.state,"127.0.0.1"),"the match opens")
 	first.play_remote(host,{})
@@ -170,6 +172,7 @@ func _whole(format: String, fog: bool, places: Array) -> void:
 	_close()
 
 func _comings_and_goings() -> void:
+	background = true
 	await _open("2v2",true)
 	var one := _enter("one")
 	await _sit(one,2)
@@ -215,6 +218,7 @@ func _comings_and_goings() -> void:
 	_check(not kept.is_empty() and kept["phones"].size() == 2,"saved with its seats")
 	if kept.is_empty(): return
 	host = Match.new()
+	host.computer_in_background = true
 	root.add_child(host)
 	_check(host.resume(kept,"127.0.0.1") and host.code == code,"the same door")
 	first = _board()

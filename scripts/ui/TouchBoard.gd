@@ -11,6 +11,7 @@ const Conquest = preload("res://scripts/core/ConquestOpening.gd")
 const Commands = preload("res://scripts/core/MatchCommands.gd")
 const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const BasicAI = preload("res://scripts/core/BasicAI.gd")
+const Thinking = preload("res://scripts/core/AIThinking.gd")
 const Orders = preload("res://scripts/lan/LanOrders.gd")
 const BattleCodec = preload("res://scripts/core/SaveCodec.gd")
 const SaveStore = preload("res://scripts/core/SaveStore.gd")
@@ -62,6 +63,12 @@ var computer_level := "" # Of the next match: "recluta", "veterano" or the usual
 var ai_enabled := true # Faction 1 is computer-controlled; disable for local two-player tests.
 # Presentation only. Initial/load recovery stays synchronous for compatibility.
 var ai_detailed := false
+# The computer thinks on another thread and the screen goes on. Main turns it
+# on for the player; without it a whole turn is resolved within the call.
+var ai_background := false
+var _thinking: Thinking = null
+var _dropped_thinking: Array[Thinking] = [] # Finishing the order they had begun.
+var _ai_quiet := false # Opening or loaded match: resolved without showing it.
 # Somebody on another phone commands the rival side (scripts/lan). While
 # they play, the board waits and shows their orders like the computer's.
 var remote: Node = null
@@ -879,9 +886,20 @@ func _process(delta: float) -> void:
             if float(motion_effects[i]["elapsed"]) >= float(motion_effects[i].get("duration",0.32)):
                 motion_effects.remove_at(i)
         needs_redraw = true
-    if _ai_running and (ai_detailed or remote != null):
+    if not _dropped_thinking.is_empty():
+        _forget_thinking(false)
+    if _ai_running and _ai_unseen():
+        # One command at a time: who is on duty can be read meanwhile.
+        if _thinking.turn_ready():
+            while _advance_ai_action():
+                pass
+            _complete_ai_turn()
+            if not _ai_running:
+                _finish_presented_ai_turn()
+            needs_redraw = true
+    elif _ai_running and (ai_detailed or remote != null):
         _ai_delay -= dt
-        if _ai_delay <= 0.0 and (remote == null or remote.has_step() or int(state.get("winner",-1)) != -1):
+        if _ai_delay <= 0.0 and (_thinking == null or _thinking.ready()) and (remote == null or remote.has_step() or int(state.get("winner",-1)) != -1):
             if remote != null:
                 _ai_actions_left = 1
             if not _advance_ai_action():
@@ -948,6 +966,9 @@ func release_sfx_3d_owner(owner: Control) -> void:
     _discard_sfx_3d_scope()
 
 func _exit_tree() -> void:
+    if _thinking != null:
+        _reset_ai_presentation()
+    _forget_thinking(true)
     _detach_sfx_3d_owner()
 
 func _route_sfx_receipt(receipt: Dictionary) -> void:
@@ -1734,7 +1755,7 @@ func _present_power(before:Dictionary,summary:String,enemy:bool)->void:
     var power:Dictionary = Session.Powers.describe(before)
     # Only public commander identity and effect are announced under fog.
     if enemy and Visibility.enabled(before):
-        summary="El rival ha activado su poder."
+        summary="Tu aliado ha activado su poder." if int(before["faction"]) == 0 else "El rival ha activado su poder."
     Flash.present(self,power.key,power.name,summary,battery_saver)
 
 func can_purchase_selected(role: String) -> bool:
@@ -2154,7 +2175,7 @@ func _finish_own_turn(result: Dictionary) -> void:
     if _computer_on_duty():
         _ai_report_credits = previous.has("economy")
         _ai_start_credits = int(previous["economy"]["credits"][0]) if _ai_report_credits else 0
-        if (ai_detailed or remote != null) and _begin_ai_turn():
+        if (ai_detailed or ai_background or remote != null) and _begin_ai_turn():
             # Persist the start of the computer phase, never a partial replay.
             # Recovery executes the same deterministic decisions synchronously.
             _write_autosave()
@@ -2236,11 +2257,13 @@ func set_ai_detailed(enabled: bool) -> void:
     ai_detailed = enabled or remote != null
     enabled = ai_detailed
     # Switching to fast while a phase is playing finishes that same phase.
-    if not enabled and _ai_running:
+    if not enabled and _ai_running and _thinking == null:
         _run_ai_turns()
         _finish_presented_ai_turn()
 
 func _reset_ai_presentation() -> void:
+    _drop_thought()
+    _ai_quiet = false
     _ai_running = false
     _ai_actions_left = 0
     _ai_counts.clear()
@@ -2253,11 +2276,13 @@ func _reset_ai_presentation() -> void:
 func _begin_ai_turn(again: bool = false) -> bool:
     if _ai_running or campaign_locked or not _computer_on_duty() or int(state.get("winner", -1)) != -1:
         return false
-    _ai_actions_left = (state.get("units", []) as Array).size() * 2
-    if state.has("economy"):
-        _ai_actions_left += state["economy"]["sites"].size()
-    if Session.Progression.enabled(state.get("economy",{})):
-        _ai_actions_left += 4 # Investment, power and up to two renewed attacks.
+    _ai_actions_left = Thinking.limit(state)
+    if not again:
+        _ai_quiet = false
+    if ai_background and remote == null and _thinking == null:
+        _thinking = Thinking.new()
+        if not _thinking.begin(state):
+            _thinking = null
     if not again:
         _ai_counts = {"move":0,"attack":0,"produce":0,"resupply":0,"deploy_camp":0,"attack_camp":0}
     _ai_delay = 0.0
@@ -2304,11 +2329,11 @@ func _advance_ai_action() -> bool:
         return false
     _ai_actions_left -= 1
     var prior_state: Dictionary = state
-    var result: Dictionary = BasicAI.step(state) if remote == null else remote.step(state)
+    var result: Dictionary = _thinking.order() if _thinking != null else (BasicAI.step(state) if remote == null else remote.step(state))
     if not result.get("valid", false):
         return false
     state = result["state"]
-    _ai_last_action_observable = _ai_action_observable(prior_state,result)
+    _ai_last_action_observable = not _ai_unseen() and _ai_action_observable(prior_state,result)
     var kind: String = str(result.get("action",""))
     _ai_last_action_attack = kind in ["attack","attack_camp"]
     if kind=="power":
@@ -2352,15 +2377,21 @@ func _complete_ai_turn() -> void:
         # Never disclose enemy production, hidden orders or even absence of orders.
         last_enemy_turn_report = "Turno enemigo finalizado. Inteligencia limitada por niebla."
     if campaign_locked or int(state.get("winner", -1)) != -1:
+        _drop_thought()
         message = "Ejercicio finalizado." if campaign_locked else _victory_line(int(state["winner"]))
         return
     var before_score: Dictionary = state.duplicate(true)
-    var next: Dictionary = Session.end_turn(state) if remote == null else remote.close_turn(state)
+    var next: Dictionary = _thinking.close() if _thinking != null else (Session.end_turn(state) if remote == null else remote.close_turn(state))
+    if _thinking != null and not next.get("valid",false):
+        # It should not happen: the turn passes anyway, never a stuck battle.
+        _drop_thought()
+        next = Session.end_turn(state)
     if next.get("valid", false):
         state = next["state"]
         tactical_phase_completed.emit(int(before_score["faction"]))
         if _begin_ai_turn(true):
             return
+        _drop_thought()
         if state.has("control"):
             last_enemy_turn_report += " " + _relay_turn_report(before_score, state, 1)
         message = _victory_line(int(state["winner"])) if int(state.get("winner", -1)) != -1 else "Tu turno."
@@ -2380,8 +2411,29 @@ func _finish_presented_ai_turn() -> void:
     _write_autosave()
     queue_redraw()
 
+# Thinking apart, and only the result will be shown.
+func _ai_unseen() -> bool:
+    return _thinking != null and (_ai_quiet or not ai_detailed)
+
+# The thread has given everything it had, or nobody waits for it.
+func _drop_thought() -> void:
+    if _thinking != null:
+        _thinking.drop()
+        _dropped_thinking.append(_thinking)
+        _thinking = null
+
+func _forget_thinking(now: bool) -> void:
+    for job in _dropped_thinking.duplicate():
+        if now or job.finished():
+            job.wait()
+            _dropped_thinking.erase(job)
+
 func _play_ai_turn() -> void:
-    if _begin_ai_turn():
+    if not _begin_ai_turn():
+        return
+    if _thinking != null:
+        _ai_quiet = true # _process shows the result when it is ready.
+    else:
         _run_ai_turns()
 
 func _run_ai_turns() -> void:

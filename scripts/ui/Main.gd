@@ -522,6 +522,7 @@ func _ready() -> void:
     board.require_order_confirmation = true
     # Only the real scene restores saved progress. Detached board tests start fresh.
     board.autosave_enabled = true
+    board.ai_background = BattleViewMode.always_3d()
     board.resume_autosave()
     _build_battle_hud()
     _install_building_info_panel()
@@ -3492,6 +3493,7 @@ func _create_lan_match() -> void:
 
 func _new_lan_match() -> void:
     lan_match = LanMatch.new()
+    lan_match.computer_in_background = BattleViewMode.always_3d()
     add_child(lan_match)
     lan_match.status_changed.connect(_refresh_lan)
 

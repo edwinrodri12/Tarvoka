@@ -135,8 +135,11 @@ func _card(parent: Control) -> VBoxContainer:
 	return column
 
 func _ask_join() -> void:
-	if not code_field.text.strip_edges().is_empty():
-		join_requested.emit(code_field.text)
+	if code_field.text.strip_edges().is_empty():
+		status_label.text = "Escribe primero el código que aparece en el otro teléfono."
+		code_field.grab_focus()
+		return
+	join_requested.emit(code_field.text)
 
 # "pending": this phone keeps a duel that was cut short. "last": the code of
 # the match this phone was in, so the person does not type it again.
