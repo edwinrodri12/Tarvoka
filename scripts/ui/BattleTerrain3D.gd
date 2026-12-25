@@ -1546,31 +1546,83 @@ static func _append_shore_turns(tool: SurfaceTool,cells: Dictionary,cell: Vector
         count += 1
     return count
 
+# One line of foam along the whole shore, wider here and there, that melts into
+# the colour of the sea. In dashes it looked like the paint of a road. Its width
+# depends only on the place, so the pieces of two tiles always meet.
+const FOAM_STEPS := 6
+const FOAM_LIFT := 0.006
+
+static func _has_foam(biome: String) -> bool:
+    return biome in [Biomes.COASTAL,Biomes.TROPICAL,Biomes.ARCHIPELAGO]
+
+static func _foam_reach(at: Vector3) -> float:
+    return 0.115+0.040*sin(at.x*2.3+at.z*1.7)+0.020*sin(at.x*5.1-at.z*4.3)
+
+static func _foam_strip(tool: SurfaceTool,shore: Array[Vector3],open: Array[Vector3],
+        sea: Array[Color]) -> void:
+    for i in range(shore.size()-1):
+        var here: Color = sea[i].lightened(0.55)
+        var there: Color = sea[i+1].lightened(0.55)
+        _tri_tinted(tool,shore[i],open[i],shore[i+1],here,sea[i],there)
+        _tri_tinted(tool,shore[i+1],open[i],open[i+1],there,sea[i],sea[i+1])
+
 static func _append_coastal_foam(tool: SurfaceTool,cells: Dictionary,
-        cell: Vector2i,biome: String) -> int:
-    if biome not in [Biomes.COASTAL,Biomes.TROPICAL,Biomes.ARCHIPELAGO]:
+        cell: Vector2i,biome: String,cache: Dictionary = {}) -> int:
+    if not _has_foam(biome):
         return 0
-    var at: Vector3 = world_at(cell)+Vector3(0,WATER_LEVEL+0.006,0)
+    var at: Vector3 = world_at(cell)+Vector3(0,WATER_LEVEL+FOAM_LIFT,0)
     var half: float = CELL*0.5
-    var count := 0
-    for direction in [Vector2i.UP,Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT]:
-        var neighbor: Dictionary = cells.get(cell+direction,{})
-        if not bool(neighbor.get("details",false)) or str(neighbor.get("kind","unknown")) in ["water","unknown"] or Roads.bridge(cells,cell+direction) >= 0:
+    var sides: Array[Vector2i] = [Vector2i.UP,Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT]
+    var corners: Array[Vector2i] = [Vector2i.ZERO,Vector2i.RIGHT,Vector2i.ONE,Vector2i.DOWN]
+    var land: Array[bool] = []
+    for side in sides:
+        var neighbor: Dictionary = cells.get(cell+side,{})
+        land.append(bool(neighbor.get("details",false)) and str(neighbor.get("kind","unknown")) != "unknown" and not Roads.is_sea(cells,cell+side))
+    for k in range(4):
+        if not land[k]:
             continue
-        var normal := Vector3(direction.x,0,direction.y)
-        var tangent := Vector3(-direction.y,0,direction.x)
-        var color: Color = _biome_color("water",cell,biome).lightened(0.41)
-        for i in range(3):
-            if i != 1 and _open_corner(cells,cell+direction,Vector2i(-direction.y,direction.x)*(i-1)-direction):
-                continue # The land curves away from here.
-            var along: float = -0.65+float(i)*0.65
-            var a: Vector3 = at+normal*(half-0.05)+tangent*(along-0.24)
-            var b: Vector3 = at+normal*(half-0.05)+tangent*(along+0.24)
-            var d: Vector3 = at+normal*(half-0.11)+tangent*(along-0.24)
-            var e: Vector3 = at+normal*(half-0.11)+tangent*(along+0.24)
-            _panel(tool,a,b,e,d,color)
-        count += 1
-    return count
+        var side: Vector2i = sides[k]
+        var next := Vector2i(-side.y,side.x)
+        var normal := Vector3(side.x,0,side.y)
+        var tangent := Vector3(next.x,0,next.y)
+        # Where the land curves away the line goes on in the tile of the land.
+        var from: float = -half+(COAST_ROUND if _open_corner(cells,cell+side,-side-next) else 0.0)
+        var to: float = half-(COAST_ROUND if _open_corner(cells,cell+side,-side+next) else 0.0)
+        var first: Color = _cached_water_tint(cells,cell+corners[k],cache,biome)
+        var last: Color = _cached_water_tint(cells,cell+corners[(k+1)%4],cache,biome)
+        var shore: Array[Vector3] = []
+        var open: Array[Vector3] = []
+        var sea: Array[Color] = []
+        for i in range(FOAM_STEPS+1):
+            var along: float = lerpf(from,to,float(i)/FOAM_STEPS)
+            var point: Vector3 = at+normal*half+tangent*along
+            var reach: float = _foam_reach(point)
+            # In a corner of the sea the two lines meet on its diagonal.
+            var turn: float = reach if i == 0 and land[(k+3)%4] else -reach if i == FOAM_STEPS and land[(k+1)%4] else 0.0
+            shore.append(point)
+            open.append(point-normal*reach+tangent*turn)
+            sea.append(first.lerp(last,(along+half)/CELL))
+        _foam_strip(tool,shore,open,sea)
+    return land.count(true)
+
+static func _append_curve_foam(tool: SurfaceTool,cells: Dictionary,cell: Vector2i,
+        arcs: Dictionary,biome: String,cache: Dictionary = {}) -> void:
+    if not _has_foam(biome):
+        return
+    var corners: Array[Vector2i] = [Vector2i.ZERO,Vector2i.RIGHT,Vector2i.ONE,Vector2i.DOWN]
+    for corner: int in arcs:
+        var center: Vector2 = Vector2(cell)*CELL+Vector2(COAST_CORNERS[corner])*(CELL*0.5-COAST_ROUND)
+        var tint: Color = _cached_water_tint(cells,cell+corners[corner],cache,biome)
+        var shore: Array[Vector3] = []
+        var open: Array[Vector3] = []
+        var sea: Array[Color] = []
+        for i in range(COAST_STEPS,-1,-1):
+            var point := Vector3(arcs[corner][i].x,WATER_LEVEL+FOAM_LIFT,arcs[corner][i].z)
+            var out := Vector2(point.x-center.x,point.z-center.y).normalized()*_foam_reach(point)
+            shore.append(point)
+            open.append(point+Vector3(out.x,0,out.y))
+            sea.append(tint)
+        _foam_strip(tool,shore,open,sea)
 
 # Known water only: never infer a shoreline from an unexplored neighbour.
 static func _append_water_banks(tool: SurfaceTool,cells: Dictionary,
@@ -1711,7 +1763,7 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
         if kind == "water":
             _append_sea(water,cells,tile,water_cache,biome)
             if bool(tile.get("details",false)):
-                _append_coastal_foam(water,cells,cell,biome)
+                _append_coastal_foam(water,cells,cell,biome,water_cache)
             water_count += 1
             continue
         # Each corner is shared by up to four tiles.
@@ -1732,6 +1784,7 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
         if Roads.bridge(cells,cell) >= 0:
             # The river goes on under it: there is no ground here.
             _append_sea(water,cells,tile,water_cache,biome)
+            _append_coastal_foam(water,cells,cell,biome,water_cache)
             Roads.road(road,cells,tile,at,surface_cell,_road_color(biome),biome)
             land_count += 1
             bridges_count += 1
@@ -1761,6 +1814,7 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
                     [nw_tint,ne_tint,se_tint,sw_tint],
                     [Vector2i.ZERO,Vector2i.RIGHT,Vector2i.ONE,Vector2i.DOWN].map(func(step: Vector2i) -> Color:
                         return _cached_water_tint(cells,cell+step,water_cache,biome)))
+                _append_curve_foam(water,cells,cell,arcs,biome,water_cache)
             blended_count += 1
         elif not arcs.is_empty():
             var sea_tint: Color = _biome_color("water",cell,biome).darkened(0.60)

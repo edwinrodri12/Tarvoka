@@ -2,6 +2,7 @@ extends SceneTree
 # Land with open water around ends in a curve. Seen from above, land and sea
 # together must still cover every tile exactly once.
 const Terrain = preload("res://scripts/ui/BattleTerrain3D.gd")
+const Roads = preload("res://scripts/ui/BattleRoads3D.gd")
 var checks := 0
 var failures := 0
 
@@ -64,13 +65,21 @@ func _run() -> void:
 				var foam := 0.0
 				if seen and biome == "archipelago":
 					for cell in cells:
-						if cells[cell]["kind"] == "water":
-							var tool := SurfaceTool.new()
-							tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-							if Terrain._append_coastal_foam(tool,cells,cell,biome) > 0:
-								var faces: PackedVector3Array = tool.commit().get_faces()
-								for i in range(0,faces.size(),3):
-									foam += absf((faces[i+1].x-faces[i].x)*(faces[i+2].z-faces[i].z)-(faces[i+2].x-faces[i].x)*(faces[i+1].z-faces[i].z))*0.5
+						var tool := SurfaceTool.new()
+						tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+						var arcs := {}
+						if Roads.is_sea(cells,cell):
+							Terrain._append_coastal_foam(tool,cells,cell,biome)
+						else:
+							for corner in range(4):
+								if Terrain._open_corner(cells,cell,Terrain.COAST_CORNERS[corner]):
+									arcs[corner] = Terrain._coast_arc(Terrain.world_at(cell),{"top":0.0,"half":Terrain.CELL*0.5,"corners":PackedFloat32Array([0,0,0,0])},corner)
+							Terrain._append_curve_foam(tool,cells,cell,arcs,biome)
+						var laid := tool.commit()
+						if laid.get_surface_count() > 0:
+							var faces: PackedVector3Array = laid.get_faces()
+							for i in range(0,faces.size(),3):
+								foam += absf((faces[i+1].x-faces[i].x)*(faces[i+2].z-faces[i].z)-(faces[i+2].x-faces[i].x)*(faces[i+1].z-faces[i].z))*0.5
 				var whole: float = side.x*side.y*Terrain.CELL*Terrain.CELL
 				_check(absf(land+sea-foam-whole) < 0.01,"%s seen %s %s: %.3f of %.3f" % [biome,seen,rows,land+sea-foam,whole])
 				_check(land < count["land"]*Terrain.CELL*Terrain.CELL-0.1,"the land gives way to the sea")

@@ -27,7 +27,7 @@ func _run() -> void:
     assert(Terrain._append_coastal_foam(tool,visible,near,"temperate") == 0)
     assert(Terrain._append_coastal_foam(tool,visible,near,"coastal") == 1)
     var foam := tool.commit()
-    assert(foam.surface_get_array_len(0) == 18)
+    assert(foam.surface_get_array_len(0) == Terrain.FOAM_STEPS*6)
 
     var ridge := Vector2i(2,2)
     var neighbor := ridge+Vector2i.RIGHT
