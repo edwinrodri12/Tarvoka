@@ -6,6 +6,42 @@ const Finish = preload("res://scripts/ui/TerrainSurfaceFinish3D.gd")
 func _initialize() -> void:
     call_deferred("_run")
 
+# Every biome has its own rock, made once for the whole match and dark enough
+# for the light of the battle, which takes a colour up to 1.45 times.
+func _check_rocks(temperate: ShaderMaterial) -> void:
+    var Studio = load("res://scripts/ui/BattleStudioMountain3D.gd")
+    var Biomes = load("res://scripts/ui/WinterBattleBiome.gd")
+    var stone: ImageTexture = temperate.get_shader_parameter("stone")
+    var picture: Image = stone.get_image()
+    assert(picture.get_width()==Studio.STONE_SIDE and picture.has_mipmaps())
+    var deepest := 1.0
+    var highest := 0.0
+    for y in range(0,Studio.STONE_SIDE,2):
+        for x in range(0,Studio.STONE_SIDE,2):
+            var depth: float = picture.get_pixel(x,y).b
+            deepest = minf(deepest,depth)
+            highest = maxf(highest,depth)
+    assert(deepest<0.1 and highest>0.9)
+    var looks: Dictionary = {}
+    for choice in Biomes.CHOICES:
+        var biome: String = str(choice["id"]) if choice is Dictionary else str(choice)
+        assert(Studio.PALETTES.has(biome),"no rock for "+biome)
+        var rock: ShaderMaterial = Studio._material(biome,false)
+        var rim: ShaderMaterial = Studio._material(biome,true)
+        assert(rock==Studio._material(biome,false) and rim==Studio._material(biome,true) and rock!=rim)
+        assert(rock.get_shader_parameter("stone")==stone and rim.get_shader_parameter("stone")==stone)
+        var look := ""
+        for paint in ["cliff","rock","summit","growth"]:
+            var tint: Vector3 = rock.get_shader_parameter(paint)
+            assert(tint==rim.get_shader_parameter(paint))
+            assert(maxf(tint.x,maxf(tint.y,tint.z))*1.45<1.2,"%s burns in %s" % [paint,biome])
+            look += str(tint)
+        var dark: Vector3 = rock.get_shader_parameter("cliff")
+        var light: Vector3 = rock.get_shader_parameter("rock")
+        assert(light.length()>dark.length()*1.2,"no cracks in "+biome)
+        looks[look] = true
+    assert(looks.size()==Studio.PALETTES.size() and looks.size()==9)
+
 func _run() -> void:
     var temperate := Finish.biome_texture("temperate")
     var coastal := Finish.biome_texture("coastal")
@@ -64,7 +100,11 @@ func _run() -> void:
     # tile the player cannot see or that keeps its own flat surface.
     assert(report["foothill_triangles"]>0)
     var foot := public.get_node("TaludesTransicionV11") as MeshInstance3D
-    assert(foot.material_override.transparency==BaseMaterial3D.TRANSPARENCY_ALPHA)
+    var rock := (public.get_node("MacizosErosionadosContinuosV7") as MeshInstance3D).material_override as ShaderMaterial
+    var rim := foot.material_override as ShaderMaterial
+    assert(rock!=null and not rock.shader.code.contains("\tALPHA ="))
+    assert(rim!=null and rim.shader.code.contains("\tALPHA = COLOR.a;"))
+    _check_rocks(rock)
     var foot_mesh: Array = foot.mesh.surface_get_arrays(0)
     var ridge_rim: Dictionary = {}
     var ridge_mesh: Array = public.get_node("MacizosErosionadosContinuosV7").mesh.surface_get_arrays(0)
@@ -104,7 +144,7 @@ func _run() -> void:
     revealed[Vector2i(9,2)] = {"kind":"mountain","details":true}
     var later := Node3D.new()
     assert(Terrain._make_mountain_ridges(later,revealed,"temperate",true)==3)
-    assert(Studio._pieces.size()==known_pieces+2) # Its rock and its rim.
+    assert(Studio._pieces.size()==known_pieces+1) # Only the new tile.
     assert(is_equal_approx(revealed[ridge]["ridge_center"],masked_cells[ridge]["ridge_center"]))
     var after: Array = later.get_node("MacizosErosionadosContinuosV7").mesh.surface_get_arrays(0)
     var kept: Dictionary = {}

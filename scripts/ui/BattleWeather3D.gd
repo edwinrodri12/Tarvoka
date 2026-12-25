@@ -3,6 +3,7 @@ class_name TarvokaBattleWeather3D
 
 # Presentation-only effect. No gameplay state, RNG, physics or hidden cells.
 const Weather = preload("res://scripts/core/Weather.gd")
+const Mountains = preload("res://scripts/ui/BattleStudioMountain3D.gd")
 const MAX_PARTICLES := 144
 const STEP := 0.05
 const FADE_SECONDS := 1.2
@@ -29,6 +30,9 @@ var void_color := Color.TRANSPARENT
 var _env: Environment
 var _sun: DirectionalLight3D
 var _night := false
+var _layer := Color(0,0,0,0)
+var _painted := Color(0,0,0,0)
+var _shaded := false
 
 func configure(origins: Array[Vector3], surface: ArrayMesh,
         environment: Environment, sunlight: DirectionalLight3D,
@@ -61,6 +65,9 @@ func configure(origins: Array[Vector3], surface: ArrayMesh,
         _surface_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
         _surface_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
         _surface_mat.roughness = 0.75
+        # The very first of the see-through layers: over it come the rim of the
+        # mountains, the shadows of the aircraft and the tiles of an order.
+        _surface_mat.render_priority = -9
         _surface.material_override = _surface_mat
         add_child(_surface)
     advance(0.0,false)
@@ -138,14 +145,22 @@ func advance(delta: float, battery: bool, shadows: bool = true, particles: bool 
             _env.background_color = void_color
         _env.ambient_light_energy = (0.23 if _night else 0.41)+0.10*snow+0.04*rain
     if _sun != null:
-        _sun.light_energy = (0.45-0.18*rain-0.10*snow) if _night else (1.06-0.42*rain-0.24*snow)
+        var energy: float = (0.45-0.18*rain-0.10*snow) if _night else (1.06-0.42*rain-0.24*snow)
         var base_light := Color("#adc5e8") if _night else Color.WHITE
         _sun.light_color = base_light.lerp(Color("#bed6eb"),rain*0.35+snow*0.22)
         _sun.shadow_enabled = shadows and not battery
+        _sun.light_energy = energy if _sun.shadow_enabled else _lone_energy(energy)
+    var snowfall: float = snow/maxf(rain+snow,0.001)
+    var tint: Color = Color("#29485a").lerp(Color("#e2edf2"),snowfall)
+    tint.a = clampf(rain*0.27+snow*0.56,0.0,0.65)
+    var lit: bool = _sun!=null and _sun.shadow_enabled
+    if tint!=_layer or lit!=_shaded:
+        _layer = tint
+        _shaded = lit
+        _painted = _paint_of(tint)
+    Mountains.set_weather(_painted,snowfall)
     if _surface != null:
         _surface.visible = rain+snow>0.005
-        var tint: Color = Color("#29485a").lerp(Color("#e2edf2"),snow/maxf(rain+snow,0.001))
-        tint.a = clampf(rain*0.27+snow*0.56,0.0,0.65)
         _surface_mat.albedo_color = tint
         _surface_mat.roughness = lerpf(0.93,0.32,rain)
     if _rain == null or _snow == null:
@@ -167,6 +182,38 @@ func advance(delta: float, battery: bool, shadows: bool = true, particles: bool 
     _animate(_rain,rain,4.8,true)
     _animate(_snow,snow,0.85,false)
 
+# A sun with shadows is turned into screen colour by itself and added to the
+# rest; without them both lights are added first, and the whole map came out a
+# third darker for whoever switched the shadows off or saved battery. With this
+# energy level ground and the faces away from the sun look the same as before.
+func _lone_energy(energy: float) -> float:
+    if _env == null:
+        return energy
+    var level: float = maxf(0.1,_sun.basis.z.normalized().y)
+    var ambient: float = _env.ambient_light_color.srgb_to_linear().get_luminance()*_env.ambient_light_energy
+    var grey: float = Color(0.5,0,0).srgb_to_linear().r
+    var shade: float = Color(ambient*grey,0,0).linear_to_srgb().r
+    var shine: float = Color(energy*level*grey,0,0).linear_to_srgb().r
+    return maxf(energy,(Color(shade+shine,0,0).srgb_to_linear().r/grey-ambient)/level)
+
+# The rock mixes the layer into its own colour, before the light. Snow at
+# midday goes past full white and the screen cuts it, so the rock needs it
+# already cut: otherwise a pale ring marks the foot of every mountain.
+func _paint_of(tint: Color) -> Color:
+    var paint: Color = tint
+    if _env == null or _sun == null:
+        return paint
+    var level: float = maxf(0.0,_sun.basis.z.normalized().y)*_sun.light_energy
+    var shade: Color = tint.srgb_to_linear()*_env.ambient_light_color.srgb_to_linear()*_env.ambient_light_energy
+    var shine: Color = tint.srgb_to_linear()*_sun.light_color.srgb_to_linear()*level
+    # The renderer turns the light of a sun with shadows into screen colour by
+    # itself and adds it afterwards: more than both lights together.
+    var seen: Color = shade.linear_to_srgb()+shine.linear_to_srgb() if _sun.shadow_enabled else (shade+shine).linear_to_srgb()
+    var most: float = maxf(seen.r,maxf(seen.g,seen.b))
+    for i in range(3):
+        # Halfway between the exact white of the ground and its own cool hue.
+        paint[i] /= maxf(1.0,(seen[i]+most)*0.5)
+    return paint
 func _animate(draw: MultiMeshInstance3D, weight: float, speed: float, is_rain: bool) -> void:
     var mm: MultiMesh = draw.multimesh
     var count: int = int(round(float(mm.instance_count)*weight))

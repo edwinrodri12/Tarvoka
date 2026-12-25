@@ -3326,6 +3326,16 @@ static func _desert_dune_points(cells: Dictionary,cell: Vector2i) -> Array[Vecto
     result.append(Vector3(at.x,height_at(cells,cell)+crest,at.z))
     return result
 
+# How far over the ground the wet or snowy layer lies at a corner of the grid.
+# It has to clear the asphalt; both tiles of a border use the same height, or
+# a line of bare ground appears along every road.
+static func _weather_lift(cells: Dictionary, at: Vector2i) -> float:
+    for dy in [-1,0]:
+        for dx in [-1,0]:
+            if str(cells.get(at+Vector2i(dx,dy),{}).get("kind",""))=="road":
+                return ROAD_LIFT+0.024
+    return 0.052
+
 static func weather_geometry(cells: Dictionary,biome: String = Biomes.TEMPERATE) -> Dictionary:
     var origins: Array[Vector3] = []
     var surface := SurfaceTool.new()
@@ -3356,10 +3366,10 @@ static func weather_geometry(cells: Dictionary,biome: String = Biomes.TEMPERATE)
                 _tri(surface,deck[(i+1)%deck.size()],at+Vector3.UP*lift,deck[i],Color.WHITE)
             land += 1
             continue
-        var nw: Vector3 = Vector3(at.x-h,corners[0]+lift,at.z-h)
-        var ne: Vector3 = Vector3(at.x+h,corners[1]+lift,at.z-h)
-        var se: Vector3 = Vector3(at.x+h,corners[2]+lift,at.z+h)
-        var sw: Vector3 = Vector3(at.x-h,corners[3]+lift,at.z+h)
+        var nw: Vector3 = Vector3(at.x-h,corners[0]+_weather_lift(cells,cell),at.z-h)
+        var ne: Vector3 = Vector3(at.x+h,corners[1]+_weather_lift(cells,cell+Vector2i(1,0)),at.z-h)
+        var se: Vector3 = Vector3(at.x+h,corners[2]+_weather_lift(cells,cell+Vector2i(1,1)),at.z+h)
+        var sw: Vector3 = Vector3(at.x-h,corners[3]+_weather_lift(cells,cell+Vector2i(0,1)),at.z+h)
         var center: Vector3 = at+Vector3.UP*lift
         var dune: Array[Vector3] = []
         if biome==Biomes.DESERT:
@@ -3373,15 +3383,15 @@ static func weather_geometry(cells: Dictionary,biome: String = Biomes.TEMPERATE)
             # two translucent layers competing at the edge of a dune.
             for i in range(4):
                 var j: int = (i+1)%4
-                _tri(surface,outer[i],inner[i],outer[j],Color.WHITE)
-                _tri(surface,outer[j],inner[i],inner[j],Color.WHITE)
-                _tri(surface,inner[i],inner[4],inner[j],Color.WHITE)
+                _tri(surface,outer[i],outer[j],inner[i],Color.WHITE)
+                _tri(surface,outer[j],inner[j],inner[i],Color.WHITE)
+                _tri(surface,inner[i],inner[j],inner[4],Color.WHITE)
             dunes += 1
         else:
-            _tri(surface,nw,center,ne,Color.WHITE)
-            _tri(surface,ne,center,se,Color.WHITE)
-            _tri(surface,se,center,sw,Color.WHITE)
-            _tri(surface,sw,center,nw,Color.WHITE)
+            _tri(surface,nw,ne,center,Color.WHITE)
+            _tri(surface,ne,se,center,Color.WHITE)
+            _tri(surface,se,sw,center,Color.WHITE)
+            _tri(surface,sw,nw,center,Color.WHITE)
         land += 1
     var mesh: ArrayMesh
     if land>0:
