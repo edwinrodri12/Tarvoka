@@ -8,23 +8,25 @@ const CHUNK_SIDE := 8
 const MAX_CHUNK_SIDE := 16
 const KINDS := ["plain","forest","mountain","road","water"]
 
-static func _is_known(cell: Vector2i, explored: Dictionary,
-        use_fog: bool) -> bool:
-    return not use_fog or explored.has(cell)
+const NONE := {"north":false,"south":false,"west":false,"east":false}
 
-static func _neighbor_is(terrain: Array, cell: Vector2i,
-        kind: String, explored: Dictionary, use_fog: bool) -> bool:
-    if not Rules.inside(cell,terrain):
-        return false
-    if not _is_known(cell,explored,use_fog):
-        return false
-    return str(terrain[cell.y][cell.x]) == kind
+# On which sides there is that kind of ground, as far as it is known.
+static func _sides(terrain: Array, cell: Vector2i, size: Vector2i,
+        kind: String, explored: Dictionary, use_fog: bool) -> Dictionary:
+    var x: int = cell.x
+    var y: int = cell.y
+    var north: bool = y > 0 and terrain[y-1][x] == kind and (not use_fog or explored.has(Vector2i(x,y-1)))
+    var south: bool = y < size.y-1 and terrain[y+1][x] == kind and (not use_fog or explored.has(Vector2i(x,y+1)))
+    var west: bool = x > 0 and terrain[y][x-1] == kind and (not use_fog or explored.has(Vector2i(x-1,y)))
+    var east: bool = x < size.x-1 and terrain[y][x+1] == kind and (not use_fog or explored.has(Vector2i(x+1,y)))
+    return {"north":north,"south":south,"west":west,"east":east} if north or south or west or east else NONE
 
+# `checked`: whoever asks for the whole board piece by piece validates it once.
 static func collect(terrain: Array, from: Vector2i,
         requested_size: Vector2i = Vector2i(CHUNK_SIDE,CHUNK_SIDE),
         explored: Dictionary = {}, visible: Dictionary = {},
-        use_fog: bool = false) -> Dictionary:
-    if not Rules.valid_terrain(terrain):
+        use_fog: bool = false, checked: bool = false) -> Dictionary:
+    if not checked and not Rules.valid_terrain(terrain):
         return {}
     if requested_size.x <= 0 or requested_size.y <= 0:
         return {}
@@ -42,14 +44,12 @@ static func collect(terrain: Array, from: Vector2i,
     for dy in range(reach.y):
         for dx in range(reach.x):
             var cell := from+Vector2i(dx,dy)
-            var is_seen: bool = _is_known(cell,explored,use_fog)
+            var is_seen: bool = not use_fog or explored.has(cell)
             var is_visible: bool = not use_fog or visible.has(cell)
             var record: Dictionary = {
                 "cell":cell, "kind":"unknown",
                 "seen":is_seen,"visible":is_visible,
-                "details":false,
-                "roads":{"north":false,"south":false,"west":false,"east":false},
-                "shore":{"north":false,"south":false,"west":false,"east":false}}
+                "details":false,"roads":NONE,"shore":NONE}
             if not is_seen:
                 hidden_count += 1
                 tiles.append(record)
@@ -60,23 +60,16 @@ static func collect(terrain: Array, from: Vector2i,
             explored_count += 1
             # Edges are derived only from *known* adjacent cells: water
             # and bridges must never reveal unexplored map information.
-            if is_visible and kind == "road":
-                record["roads"] = {
-                    "north":_neighbor_is(terrain,cell+Vector2i(0,-1),"road",explored,use_fog),
-                    "south":_neighbor_is(terrain,cell+Vector2i(0,1),"road",explored,use_fog),
-                    "west":_neighbor_is(terrain,cell+Vector2i(-1,0),"road",explored,use_fog),
-                    "east":_neighbor_is(terrain,cell+Vector2i(1,0),"road",explored,use_fog)}
+            # The ground of what was explored is drawn also while nobody looks.
+            if kind == "road":
+                record["roads"] = _sides(terrain,cell,board_size,"road",explored,use_fog)
                 # A road that comes to the edge of the map leaves it, instead of
                 # dying one step before. Where the map ends is no secret.
                 for side in [["north","south",Vector2i.UP],["south","north",Vector2i.DOWN],["west","east",Vector2i.LEFT],["east","west",Vector2i.RIGHT]]:
                     if record["roads"][side[1]] and not Rules.inside(cell+side[2],terrain):
                         record["roads"][side[0]] = true
-            if is_visible and kind != "water":
-                record["shore"] = {
-                    "north":_neighbor_is(terrain,cell+Vector2i(0,-1),"water",explored,use_fog),
-                    "south":_neighbor_is(terrain,cell+Vector2i(0,1),"water",explored,use_fog),
-                    "west":_neighbor_is(terrain,cell+Vector2i(-1,0),"water",explored,use_fog),
-                    "east":_neighbor_is(terrain,cell+Vector2i(1,0),"water",explored,use_fog)}
+            if kind != "water":
+                record["shore"] = _sides(terrain,cell,board_size,"water",explored,use_fog)
             tiles.append(record)
     return {
         "board_size":board_size,

@@ -233,7 +233,7 @@ func sync_board(field: Dictionary, selected: String, pending: Vector2i,
         var no_origins: Array[Vector3] = []
         var geometry: Dictionary = {"origins":no_origins,"surface":null}
         if weather_mode!=Weather.CLEAR or visual.has("weather_cycle") or initial.length_squared()>0.0:
-            geometry = Terrain.weather_geometry(cells,biome)
+            geometry = Terrain.weather_geometry(cells,biome,scene.has_meta(Terrain.Sight.FOG))
         _climate.configure(geometry["origins"],geometry["surface"],world.environment,sun,background,weather_mode,initial,night)
         _climate.advance(0.0,_battery_saver,GraphicsPrefs.enabled("shadows"),GraphicsPrefs.enabled("weather_effects"))
         annotations = null

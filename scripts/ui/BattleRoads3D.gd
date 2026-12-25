@@ -8,6 +8,7 @@ class_name TarvokaBattleRoads3D
 # corner that comes after each one, clockwise.
 const Sampler = preload("res://scripts/ui/TerrainSurfaceSampler3D.gd")
 const Biomes = preload("res://scripts/ui/WinterBattleBiome.gd")
+const Sight = preload("res://scripts/ui/BattleSight3D.gd")
 const SIDES := ["north","east","south","west"]
 const OUT := [Vector2i.UP,Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT]
 const TURNS := {3:0,6:1,12:2,9:3} # Two sides that touch: which one is first.
@@ -46,7 +47,7 @@ static func squares(cells: Dictionary, cell: Vector2i, open: int) -> int:
 # under a building there is ground.
 static func bridge(cells: Dictionary, cell: Vector2i) -> int:
 	var tile: Dictionary = cells.get(cell,{})
-	if tile.get("kind","") != "road" or not tile.get("details",false) or tile.has("building"):
+	if tile.get("kind","") != "road" or not Sight.explored(tile) or tile.has("building"):
 		return -1
 	for axis in range(2):
 		if (tile["roads"][SIDES[axis]] or tile["roads"][SIDES[axis+2]]) and _kind(cells,cell+OUT[axis+1]) == "water" and _kind(cells,cell+OUT[(axis+3)%4]) == "water":

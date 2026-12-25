@@ -22,6 +22,9 @@ uniform float layers = 0.12;
 // snow, which gathers on the gentle slopes and slides off the cliffs.
 uniform vec4 sky = vec4(0.0);
 uniform float snowfall = 0.0;
+// Only with fog of war (BattleSight3D): what nobody sees now is darker.
+// FOG: uniform sampler2D sight : filter_linear, repeat_disable;
+// FOG: uniform vec4 sight_frame = vec4(0.0);
 
 const float SCALE = 0.33;
 
@@ -65,6 +68,8 @@ void fragment() {
 	// At the foot, as much snow as on the ground around; near the top, all of it.
 	float held = mix(1.0, 1.5, smoothstep(0.25, 1.1, rise)) * smoothstep(0.38, 0.86, normal.y + (grain - 0.6) * 0.25);
 	ALBEDO = mix(ALBEDO, sky.rgb, clamp(sky.a * mix(1.0, held, snowfall * (1.0 - open)), 0.0, 1.0));
+	// FOG: vec4 memory = texture(sight, place.xz * sight_frame.xy + sight_frame.zw);
+	// FOG: ALBEDO *= mix(vec3(1.0), memory.rgb, memory.a);
 	NORMAL = normalize((VIEW_MATRIX * vec4(normal, 0.0)).xyz);
 	// RIM: ALPHA = COLOR.a;
 }

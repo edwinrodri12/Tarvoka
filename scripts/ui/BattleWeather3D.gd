@@ -5,6 +5,7 @@ class_name TarvokaBattleWeather3D
 const Weather = preload("res://scripts/core/Weather.gd")
 const Mountains = preload("res://scripts/ui/BattleStudioMountain3D.gd")
 const Woods = preload("res://scripts/ui/BattleWoods3D.gd")
+const Sight = preload("res://scripts/ui/BattleSight3D.gd")
 const MAX_PARTICLES := 144
 const STEP := 0.05
 const FADE_SECONDS := 1.2
@@ -69,6 +70,8 @@ func configure(origins: Array[Vector3], surface: ArrayMesh,
         # The very first of the see-through layers: over it come the rim of the
         # mountains, the shadows of the aircraft and the tiles of an order.
         _surface_mat.render_priority = -9
+        if get_parent()!=null and get_parent().has_meta(Sight.FOG):
+            Sight.veil(_surface_mat)
         _surface.material_override = _surface_mat
         add_child(_surface)
     advance(0.0,false)
@@ -161,6 +164,7 @@ func advance(delta: float, battery: bool, shadows: bool = true, particles: bool 
         _painted = _paint_of(tint)
     Mountains.set_weather(_painted,snowfall)
     Woods.set_weather(_painted,snowfall,0.0 if battery else 1.0+rain*0.8)
+    Sight.set_weather((0.55 if _night else 1.0)*(1.0-0.14*rain),0.0 if battery else 1.0)
     if _surface != null:
         _surface.visible = rain+snow>0.005
         _surface_mat.albedo_color = tint

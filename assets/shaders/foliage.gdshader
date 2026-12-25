@@ -14,6 +14,9 @@ uniform float frost = 0.0;
 // What the weather leaves: colour, how much, and whether it is snow.
 uniform vec4 sky = vec4(0.0);
 uniform float snowfall = 0.0;
+// Only with fog of war (BattleSight3D): what nobody sees now is darker.
+// FOG: uniform sampler2D sight : filter_linear, repeat_disable;
+// FOG: uniform vec4 sight_frame = vec4(0.0);
 // 0 while the battery is being saved.
 uniform float wind = 0.0;
 
@@ -46,6 +49,8 @@ void fragment() {
 	float lying = smoothstep(0.34, 0.90, normal.y + (grain - 0.5) * 0.65);
 	paint = mix(paint, vec3(0.56, 0.61, 0.66), frost * smoothstep(0.42, 0.92, normal.y + (grain - 0.5) * 0.7));
 	paint = mix(paint, sky.rgb, clamp(sky.a * mix(1.0, lying * 1.5, snowfall), 0.0, 0.95));
+	// FOG: vec4 memory = texture(sight, place.xz * sight_frame.xy + sight_frame.zw);
+	// FOG: paint *= mix(vec3(1.0), memory.rgb, memory.a);
 	ALBEDO = mix(paint, mark.rgb, mark.a);
 	ROUGHNESS = 0.95;
 	NORMAL = normalize((VIEW_MATRIX * vec4(normal, 0.0)).xyz);

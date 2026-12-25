@@ -62,6 +62,7 @@ const FrigateArt = preload("res://scripts/ui/M04FrigateV1.gd")
 const FactionIdentity = preload("res://scripts/ui/FactionIdentity.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
 const Woods = preload("res://scripts/ui/BattleWoods3D.gd")
+const Sight = preload("res://scripts/ui/BattleSight3D.gd")
 const StudioMountains = preload("res://scripts/ui/BattleStudioMountain3D.gd")
 const Biomes = preload("res://scripts/ui/WinterBattleBiome.gd")
 const CELL := 2.40
@@ -1258,14 +1259,13 @@ static func _biome_color(kind: String,cell: Vector2i,
         return COLORS.get(kind,COLORS["plain"])
     return _sunlit(Biomes.tile_color(kind,cell.x,cell.y,biome))
 
+# The same for what is seen now and for what is only remembered: BattleSight3D
+# darkens that.
 static func _tint(record: Dictionary,biome: String = Biomes.TEMPERATE) -> Color:
-    var tint: Color = _biome_color(str(record.get("kind","unknown")),
+    return _biome_color(str(record.get("kind","unknown")),
         record.get("cell",Vector2i.ZERO),biome)
-    if not bool(record.get("visible",false)) and bool(record.get("seen",false)):
-        tint = tint.darkened(0.60)
-    return tint
 
-# V17: every visible LAND corner gets one deterministic, world-space
+# V17: every explored LAND corner gets one deterministic, world-space
 # palette sample. Neighbouring 8x8 chunks cannot assign different colours
 # to a shared corner, and unexplored tiles never enter the sample.
 # Water reads as alluvial shoreline and roads as a dusty verge, instead of
@@ -1277,7 +1277,7 @@ static func _shared_corner_tint(cells: Dictionary, corner: Vector2i,
     for dy in [-1,0]:
         for dx in [-1,0]:
             var tile: Dictionary = cells.get(corner+Vector2i(dx,dy),{})
-            if not bool(tile.get("details",false)):
+            if not Sight.explored(tile):
                 continue
             var kind: String = str(tile.get("kind","unknown"))
             var tint: Color = _biome_color(
@@ -1330,21 +1330,37 @@ static func _panel(tool: SurfaceTool, nw: Vector3,ne: Vector3,
     _tri(tool,nw,sw,ne,color)
     _tri(tool,ne,sw,se,color)
 
+# One material for each kind of ground, whatever the sector and the battle.
+static var _looks: Dictionary = {}
+
+static func _look(kind: String,high_quality: bool,biome: String) -> StandardMaterial3D:
+    var key: Array = [kind,high_quality,biome]
+    if not _looks.has(key):
+        var made := StandardMaterial3D.new()
+        SurfaceFinish.apply(made,kind,high_quality)
+        made.cull_mode = BaseMaterial3D.CULL_DISABLED
+        if not biome.is_empty():
+            made.albedo_texture = SurfaceFinish.biome_texture(biome,high_quality)
+        _looks[key] = made
+    return _looks[key]
+
+# `biome`: only for the ground that has the grain of its biome.
 static func _finish(parent: Node3D, label: String,
         tool: SurfaceTool, count: int, kind: String, high_quality: bool = false,
-        shared: StandardMaterial3D = null, own_normals: bool = false) -> void:
+        shared: StandardMaterial3D = null, own_normals: bool = false, biome: String = "") -> void:
     if count == 0:
         return
     if not own_normals:
         tool.generate_normals()
+    var fog: bool = parent.has_meta(Sight.FOG)
     var mesh := MeshInstance3D.new()
     mesh.name = label
-    mesh.mesh = tool.commit()
+    mesh.mesh = Sight.lay_out(tool) if fog else tool.commit()
     var mat: StandardMaterial3D = shared
     if mat==null:
-        mat = StandardMaterial3D.new()
-        SurfaceFinish.apply(mat,kind,high_quality)
-        mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+        mat = _look(kind,high_quality,biome)
+        if fog:
+            mat = Sight.twin(mat)
     mesh.material_override = mat
     parent.add_child(mesh)
 
@@ -1378,12 +1394,13 @@ static func _shore_color(biome: String) -> Color:
 
 # R1 (#1857): a confirmed move rebuilds the 3D scene, but most 8x8 sectors
 # keep exactly the same public tiles. A sector mesh is a pure function of
-# its tiles, the one-tile ring read by vertex heights and corner tints, the
-# biome and the quality flag, so an identical sector is instantiated from a
-# packed copy instead of regenerating its SurfaceTool geometry. Any change
-# in fog, terrain or biome changes the key; equality is checked on the full
-# key data, not only its hash. Sector meshes and materials are never edited
-# after construction (weather uses its own overlay).
+# its tiles, of the two-tile ring read by vertex heights, corner tints and
+# bridges, the biome and the quality flag, so an identical sector is
+# instantiated from a packed copy instead of regenerating its SurfaceTool
+# geometry. Exploring, or another terrain or biome, changes the key; looking
+# elsewhere does not. Equality is checked on the full key data, not only its
+# hash. Sector meshes are never edited after construction (weather uses its
+# own overlay).
 const CHUNK_CACHE_LIMIT := 96
 static var _chunk_cache: Dictionary = {}
 static var chunk_cache_hits: int = 0
@@ -1395,20 +1412,35 @@ static func clear_chunk_cache() -> void:
     chunk_cache_hits = 0
     chunk_cache_misses = 0
 
-static func _chunk_key_data(data: Dictionary, cells: Dictionary,
-        biome: String, high_quality: bool) -> Array:
+const KIND_CODES := {"unknown":0,"plain":1,"forest":2,"mountain":3,"road":4,"water":5}
+
+# All that the ground of a tile depends on, in one number: what it is and
+# whether something is built on it. Its roads, shores and bridges come from the
+# tiles around. The whole board goes in rows, with two more tiles on each side:
+# 255 is no map.
+static func _ground_codes(cells: Dictionary, dims: Vector2i) -> PackedByteArray:
+    var codes := PackedByteArray()
+    codes.resize((dims.x+4)*(dims.y+4))
+    codes.fill(255)
+    for cell: Vector2i in cells:
+        var tile: Dictionary = cells[cell]
+        codes[(cell.y+2)*(dims.x+4)+cell.x+2] = KIND_CODES[tile["kind"]]|(8 if tile.has("building") else 0)
+    return codes
+
+static func _chunk_key_data(data: Dictionary, codes: PackedByteArray, dims: Vector2i,
+        biome: String, high_quality: bool, fog: bool) -> Array:
     var origin: Vector2i = data["origin"]
-    var ring: Array = []
-    for y in range(origin.y-1, origin.y+Adapter.CHUNK_SIDE+1):
-        for x in range(origin.x-1, origin.x+Adapter.CHUNK_SIDE+1):
-            ring.append(cells.get(Vector2i(x,y), null))
-    return [biome, high_quality, origin, data.get("tile_count",0), data["cells"].size(), ring]
+    var wide: int = dims.x+4
+    var ring := PackedByteArray()
+    for y in range(origin.y,mini(origin.y+Adapter.CHUNK_SIDE,dims.y)+4):
+        ring.append_array(codes.slice(y*wide+origin.x,y*wide+mini(origin.x+Adapter.CHUNK_SIDE,dims.x)+4))
+    return [biome,high_quality,fog,origin,data["tile_count"],ring]
 
 static func _chunk_corners(data: Dictionary) -> Array[Vector2i]:
     var corners: Array[Vector2i] = []
     for tile in data["cells"]:
         var kind: String = str(tile["kind"])
-        if kind in ["unknown","water"] or not bool(tile.get("details",false)):
+        if kind in ["unknown","water"]:
             continue
         var cell: Vector2i = tile["cell"]
         corners.append_array([cell,cell+Vector2i(1,0),cell+Vector2i(1,1),cell+Vector2i(0,1)])
@@ -1417,11 +1449,14 @@ static func _chunk_corners(data: Dictionary) -> Array[Vector2i]:
 static func _build_chunk_cached(parent: Node3D, data: Dictionary,
         cells: Dictionary, corner_cache: Dictionary,
         biome: String, high_quality: bool, water_material: StandardMaterial3D,
-        water_cache: Dictionary) -> Dictionary:
-    var key_data: Array = _chunk_key_data(data,cells,biome,high_quality)
+        water_cache: Dictionary, codes: PackedByteArray, dims: Vector2i) -> Dictionary:
+    var key_data: Array = _chunk_key_data(data,codes,dims,biome,high_quality,parent.has_meta(Sight.FOG))
     var key: int = hash(key_data)
     var entry: Dictionary = _chunk_cache.get(key,{})
     if not entry.is_empty() and entry["data"] == key_data:
+        # The ones in use stay: the oldest is the first to go.
+        _chunk_cache.erase(key)
+        _chunk_cache[key] = entry
         var node: Node = (entry["packed"] as PackedScene).instantiate()
         if node != null:
             for child in node.get_children():
@@ -1439,7 +1474,7 @@ static func _build_chunk_cached(parent: Node3D, data: Dictionary,
     var stats: Dictionary = _build_chunk(parent,data,cells,corner_cache,biome,high_quality,null,water_cache)
     var built: Node = parent.get_child(parent.get_child_count()-1)
     if _chunk_cache.size() >= CHUNK_CACHE_LIMIT:
-        _chunk_cache.clear()
+        _chunk_cache.erase(_chunk_cache.keys()[0])
     var sampled: Dictionary = {}
     for corner in _chunk_corners(data):
         if corner_cache.has(corner):
@@ -1448,9 +1483,7 @@ static func _build_chunk_cached(parent: Node3D, data: Dictionary,
         child.owner = built
     var packed := PackedScene.new()
     if packed.pack(built) == OK:
-        # A copy: the tiles of this scene are still to be told about their
-        # buildings and ridges, and then no later scene would ever match.
-        _chunk_cache[key] = {"data":key_data.duplicate(true),"packed":packed,"stats":stats.duplicate(),"corners":sampled}
+        _chunk_cache[key] = {"data":key_data,"packed":packed,"stats":stats.duplicate(),"corners":sampled}
     for child in built.get_children():
         child.owner = null
     _bind_scene_water(built,water_material)
@@ -1577,7 +1610,7 @@ static func _append_coastal_foam(tool: SurfaceTool,cells: Dictionary,
     var land: Array[bool] = []
     for side in sides:
         var neighbor: Dictionary = cells.get(cell+side,{})
-        land.append(bool(neighbor.get("details",false)) and str(neighbor.get("kind","unknown")) != "unknown" and not Roads.is_sea(cells,cell+side))
+        land.append(Sight.explored(neighbor) and not Roads.is_sea(cells,cell+side))
     for k in range(4):
         if not land[k]:
             continue
@@ -1715,9 +1748,6 @@ static func _append_sea(water: SurfaceTool,cells: Dictionary,tile: Dictionary,
     var we: Vector3 = sea+Vector3(half,0,-half)
     var ws: Vector3 = sea+Vector3(half,0,half)
     var ww: Vector3 = sea+Vector3(-half,0,half)
-    if not bool(tile.get("details",false)):
-        _panel(water,wn,we,ws,ww,_tint(tile,biome))
-        return
     var cn: Color = _cached_water_tint(cells,cell,cache,biome)
     var ce: Color = _cached_water_tint(cells,cell+Vector2i.RIGHT,cache,biome)
     var cs: Color = _cached_water_tint(cells,cell+Vector2i(1,1),cache,biome)
@@ -1731,10 +1761,9 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
         water_material: StandardMaterial3D = null, water_cache: Dictionary = {}) -> Dictionary:
     var ground := SurfaceTool.new()
     var water := SurfaceTool.new()
-    var unknown := SurfaceTool.new()
     var road := SurfaceTool.new()
     var shore := SurfaceTool.new()
-    for tool in [ground,water,unknown,road,shore]:
+    for tool in [ground,water,road,shore]:
         tool.begin(Mesh.PRIMITIVE_TRIANGLES)
     var land_count := 0
     var water_count := 0
@@ -1754,16 +1783,12 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
         var half: float = CELL*0.5
         var tinted: Color = _tint(tile,biome)
         if kind == "unknown":
-            var flat: Vector3 = at+Vector3(0,FOG_LEVEL,0)
-            _panel(unknown,flat+Vector3(-half,0,-half),
-                flat+Vector3(half,0,-half),flat+Vector3(half,0,half),
-                flat+Vector3(-half,0,half),tinted)
+            # Nothing here: the mist of BattleSight3D lies over it.
             hidden_count += 1
             continue
         if kind == "water":
             _append_sea(water,cells,tile,water_cache,biome)
-            if bool(tile.get("details",false)):
-                _append_coastal_foam(water,cells,cell,biome,water_cache)
+            _append_coastal_foam(water,cells,cell,biome,water_cache)
             water_count += 1
             continue
         # Each corner is shared by up to four tiles.
@@ -1795,45 +1820,26 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
             if _open_corner(cells,cell,COAST_CORNERS[corner]):
                 arcs[corner] = _coast_arc(at,surface_cell,corner)
         curved_count += arcs.size()
-        var edge_tints: Array = [tinted,tinted,tinted,tinted]
         # No new geometry or draw calls: only vertex pigments change.
-        # Explored but not presently visible tiles stay uniformly dim.
-        if bool(tile.get("details",false)):
-            var nw_tint: Color = _cached_corner_tint(cells,cell,corner_cache,biome)
-            var ne_tint: Color = _cached_corner_tint(cells,cell+Vector2i(1,0),corner_cache,biome)
-            var se_tint: Color = _cached_corner_tint(cells,cell+Vector2i(1,1),corner_cache,biome)
-            var sw_tint: Color = _cached_corner_tint(cells,cell+Vector2i(0,1),corner_cache,biome)
-            edge_tints = [nw_tint,ne_tint,se_tint,sw_tint]
-            if arcs.is_empty():
-                _tri_tinted(ground,nw,middle,ne,nw_tint,tinted,ne_tint)
-                _tri_tinted(ground,ne,middle,se,ne_tint,tinted,se_tint)
-                _tri_tinted(ground,se,middle,sw,se_tint,tinted,sw_tint)
-                _tri_tinted(ground,sw,middle,nw,sw_tint,tinted,nw_tint)
-            else:
-                _append_curved_land(ground,water,at,middle,bank_top,arcs,tinted,
-                    [nw_tint,ne_tint,se_tint,sw_tint],
-                    [Vector2i.ZERO,Vector2i.RIGHT,Vector2i.ONE,Vector2i.DOWN].map(func(step: Vector2i) -> Color:
-                        return _cached_water_tint(cells,cell+step,water_cache,biome)))
-                _append_curve_foam(water,cells,cell,arcs,biome,water_cache)
-            blended_count += 1
-        elif not arcs.is_empty():
-            var sea_tint: Color = _biome_color("water",cell,biome).darkened(0.60)
-            _append_curved_land(ground,water,at,middle,bank_top,arcs,tinted,
-                [tinted,tinted,tinted,tinted],[sea_tint,sea_tint,sea_tint,sea_tint])
+        var nw_tint: Color = _cached_corner_tint(cells,cell,corner_cache,biome)
+        var ne_tint: Color = _cached_corner_tint(cells,cell+Vector2i(1,0),corner_cache,biome)
+        var se_tint: Color = _cached_corner_tint(cells,cell+Vector2i(1,1),corner_cache,biome)
+        var sw_tint: Color = _cached_corner_tint(cells,cell+Vector2i(0,1),corner_cache,biome)
+        var edge_tints: Array = [nw_tint,ne_tint,se_tint,sw_tint]
+        if arcs.is_empty():
+            _tri_tinted(ground,nw,middle,ne,nw_tint,tinted,ne_tint)
+            _tri_tinted(ground,ne,middle,se,ne_tint,tinted,se_tint)
+            _tri_tinted(ground,se,middle,sw,se_tint,tinted,sw_tint)
+            _tri_tinted(ground,sw,middle,nw,sw_tint,tinted,nw_tint)
         else:
-            _tri(ground,nw,middle,ne,tinted)
-            _tri(ground,ne,middle,se,tinted)
-            _tri(ground,se,middle,sw,tinted)
-            _tri(ground,sw,middle,nw,tinted)
+            _append_curved_land(ground,water,at,middle,bank_top,arcs,tinted,edge_tints,
+                [Vector2i.ZERO,Vector2i.RIGHT,Vector2i.ONE,Vector2i.DOWN].map(func(step: Vector2i) -> Color:
+                    return _cached_water_tint(cells,cell+step,water_cache,biome)))
+            _append_curve_foam(water,cells,cell,arcs,biome,water_cache)
+        blended_count += 1
         land_count += 1
-        var bank_color: Color = _shore_color(biome)
-        if not bool(tile.get("details",false)):
-            bank_color = bank_color.darkened(0.60)
-        bank_count += _append_water_banks(ground,cells,cell,bank_top,bank_color,arcs)
+        bank_count += _append_water_banks(ground,cells,cell,bank_top,_shore_color(biome),arcs)
         _append_cut_earth(ground,cells,cell,bank_top,edge_tints)
-        # No landscape detail on explored-but-currently-hidden positions.
-        if not bool(tile.get("details",false)):
-            continue
         if kind == "road":
             Roads.road(road,cells,tile,at,surface_cell,_road_color(biome),biome)
             roads_count += 1
@@ -1846,22 +1852,12 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
         turns_count += _append_shore_turns(shore,cells,cell,at,surface_cell,biome)
     var chunk := Node3D.new()
     chunk.name = "Sector3D_%d_%d" % [data["origin"].x,data["origin"].y]
+    if parent.has_meta(Sight.FOG):
+        chunk.set_meta(Sight.FOG,true)
     parent.add_child(chunk)
     var ground_style: String = "sand" if biome==Biomes.DESERT else "pavement" if biome==Biomes.URBAN else "soil"
-    _finish(chunk,"SueloVisible",ground,land_count-bridges_count,ground_style,high_quality)
-    if land_count>bridges_count and ground_style=="soil":
-        var soil_mesh := chunk.get_node("SueloVisible") as MeshInstance3D
-        var soil := soil_mesh.material_override as StandardMaterial3D
-        soil.albedo_texture = SurfaceFinish.biome_texture(biome,high_quality)
+    _finish(chunk,"SueloVisible",ground,land_count-bridges_count,ground_style,high_quality,null,false,biome if ground_style=="soil" else "")
     _finish(chunk,"AguaVisible",water,water_count+curved_count+bridges_count,"water",high_quality,water_material)
-    # Unknown terrain stays opaque and the same everywhere.
-    if hidden_count > 0:
-        unknown.generate_normals()
-        var mesh := MeshInstance3D.new()
-        mesh.name = "NieblaNoExplorada"
-        mesh.mesh = unknown.commit()
-        mesh.material_override = _mist_material()
-        chunk.add_child(mesh)
     _finish(chunk,"CaminosVisibles",road,roads_count,"asphalt",false,null,true)
     _finish(chunk,"OrillasVisibles",shore,shores_count+turns_count,"soil",high_quality)
     chunk.set_meta("known_water_banks",bank_count)
@@ -1871,17 +1867,18 @@ static func _build_chunk(parent: Node3D, data: Dictionary,
         "roads":roads_count,"shore_edges":shores_count,
         "blended_tiles":blended_count}
 
-# The woods of the forest tiles that are seen now (BattleWoods3D). A building
+# The woods of the forest tiles already explored (BattleWoods3D). A building
 # clears its own tile.
 static func _make_woods(parent: Node3D,cells: Dictionary,
-        biome: String = Biomes.TEMPERATE, high_quality: bool = false) -> int:
-    var ground: Array = _ground_key(cells,biome,high_quality)
+        biome: String = Biomes.TEMPERATE, high_quality: bool = false, ground: Array = []) -> int:
+    if ground.is_empty():
+        ground = _ground_key(cells,biome,high_quality,parent.has_meta(Sight.FOG))
     if not _ground_cache.get(ground,{}).has("woods"):
         var wooded: Dictionary = {}
         var heights: Dictionary = {}
         for cell: Vector2i in cells:
             var tile: Dictionary = cells[cell]
-            if str(tile.get("kind",""))!="forest" or not bool(tile.get("details",false)) or tile.has("building"):
+            if str(tile.get("kind",""))!="forest" or not Sight.explored(tile) or tile.has("building"):
                 continue
             var corners := PackedFloat32Array()
             for offset: Vector2i in [Vector2i.ZERO,Vector2i.RIGHT,Vector2i.ONE,Vector2i.DOWN]:
@@ -1891,18 +1888,19 @@ static func _make_woods(parent: Node3D,cells: Dictionary,
             wooded[cell] = {"center":world_at(cell),"top":_cell_height(tile),"corners":corners}
         _remember_ground(ground,"woods",Woods.layout(wooded,biome))
     return Woods.plant(parent,_ground_cache[ground]["woods"],biome,high_quality)
+
 # Ridges, dunes and pavements depend only on the public ground. Most orders
 # change none of it, and yet its corners and colours were worked out again
 # for every tile of the map: a third of the pause after each move without fog.
 const GROUND_CACHE_LIMIT := 3
 static var _ground_cache: Dictionary = {}
 
-static func _ground_key(cells: Dictionary, biome: String, high_quality: bool) -> Array:
-    var kinds := PackedStringArray()
+static func _ground_key(cells: Dictionary, biome: String, high_quality: bool, fog: bool) -> Array:
+    var codes := PackedByteArray()
     for cell: Vector2i in cells:
         var tile: Dictionary = cells[cell]
-        kinds.append(str(tile.get("kind",""))+("+" if bool(tile.get("details",false)) else "")+("#" if tile.has("building") else ""))
-    return [biome,high_quality,cells.keys().back(),kinds]
+        codes.append(KIND_CODES[tile["kind"]]|(8 if tile.has("building") else 0) if Sight.explored(tile) else 0)
+    return [biome,high_quality,fog,cells.keys().back(),codes]
 
 static func _remember_ground(key: Array, what: String, value: Variant) -> void:
     if not _ground_cache.has(key):
@@ -1912,8 +1910,9 @@ static func _remember_ground(key: Array, what: String, value: Variant) -> void:
     _ground_cache[key][what] = value
 
 static func _make_mountain_ridges(parent: Node3D,cells: Dictionary,
-        biome: String,high_quality: bool) -> int:
-    var ground: Array = _ground_key(cells,biome,high_quality)
+        biome: String,high_quality: bool,ground: Array = []) -> int:
+    if ground.is_empty():
+        ground = _ground_key(cells,biome,high_quality,parent.has_meta(Sight.FOG))
     var known: Dictionary = _ground_cache.get(ground,{})
     if known.has("ridges") and (known["ridges"][1] == 0 or StudioMountains.reuse(parent,known["ridges"][0],cells)):
         return known["ridges"][1]
@@ -1924,7 +1923,7 @@ static func _make_mountain_ridges(parent: Node3D,cells: Dictionary,
     var offsets := [Vector2i.ZERO,Vector2i.RIGHT,Vector2i.ONE,Vector2i.DOWN]
     for cell: Vector2i in cells:
         var public: Dictionary = cells[cell]
-        if not bool(public.get("details",false)):
+        if not Sight.explored(public):
             continue
         var kind: String = str(public.get("kind",""))
         if kind not in ["mountain","plain","forest"]:
@@ -3087,7 +3086,7 @@ const DUNE_WEATHER_LIFT := 0.018
 static func _desert_dune_points(cells: Dictionary,cell: Vector2i) -> Array[Vector3]:
     var result: Array[Vector3] = []
     var tile: Dictionary = cells.get(cell,{})
-    if not bool(tile.get("details",false)) or str(tile.get("kind",""))!="plain":
+    if not Sight.explored(tile) or str(tile.get("kind",""))!="plain":
         return result
     var seed: int = posmod(cell.x*73+cell.y*137+cell.x*cell.y*17,97)
     if seed%5==0:
@@ -3113,24 +3112,34 @@ static func _weather_lift(cells: Dictionary, at: Vector2i) -> float:
                 return ROAD_LIFT+0.024
     return 0.052
 
-static func weather_geometry(cells: Dictionary,biome: String = Biomes.TEMPERATE) -> Dictionary:
+# The layer of the last ground asked for: most orders change nothing in it.
+static var _weather_sheet: Array = [[],null,0]
+
+# It rains and snows where the player looks now; the wet or white ground stays
+# in all that has been explored. `fog`: for a board with fog of war.
+static func weather_geometry(cells: Dictionary,biome: String = Biomes.TEMPERATE,fog: bool = false) -> Dictionary:
     var origins: Array[Vector3] = []
+    for cell in cells:
+        var tile: Dictionary = cells[cell]
+        if bool(tile.get("details",false)) and str(tile.get("kind","unknown"))!="unknown":
+            origins.append(world_at(cell)+Vector3.UP*_cell_height(tile))
+    var ground: Array = _ground_key(cells,biome,false,fog)
+    if _weather_sheet[0]!=ground:
+        _weather_sheet = [ground]+_lay_weather(cells,biome,fog)
+    return {"origins":origins,"surface":_weather_sheet[1],"dune_tiles":_weather_sheet[2]}
+
+static func _lay_weather(cells: Dictionary,biome: String,fog: bool) -> Array:
     var surface := SurfaceTool.new()
     surface.begin(Mesh.PRIMITIVE_TRIANGLES)
     var land: int = 0
     var dunes: int = 0
     for cell in cells:
         var tile: Dictionary = cells[cell]
-        if not bool(tile.get("details",false)):
+        var kind: String = str(tile.get("kind","unknown"))
+        if not Sight.explored(tile) or kind=="water":
             continue
         var at: Vector3 = world_at(cell)
-        var kind: String = str(tile.get("kind","unknown"))
-        if kind=="unknown":
-            continue
-        at.y = WATER_LEVEL if kind=="water" else _cell_height(tile)
-        origins.append(at)
-        if kind=="water":
-            continue
+        at.y = _cell_height(tile)
         var corners: PackedFloat32Array = _corners(cells,cell)
         var h: float = CELL*0.5
         var lift: float = ROAD_LIFT+0.024 if kind=="road" else 0.052
@@ -3173,15 +3182,16 @@ static func weather_geometry(cells: Dictionary,biome: String = Biomes.TEMPERATE)
     var mesh: ArrayMesh
     if land>0:
         surface.generate_normals()
-        mesh = surface.commit()
-    return {"origins":origins,"surface":mesh,"dune_tiles":dunes}
+        mesh = Sight.lay_out(surface) if fog else surface.commit()
+    return [mesh,dunes]
 
 # Ground-level decoration, never new tactical sites or collision. One
-# batch for dunes/ripple crests or street paving, visible tiles only.
-static func _make_new_biome_details(parent: Node3D,cells: Dictionary,biome: String, high_quality: bool = false) -> int:
+# batch for dunes/ripple crests or street paving, explored tiles only.
+static func _make_new_biome_details(parent: Node3D,cells: Dictionary,biome: String, high_quality: bool = false, ground: Array = []) -> int:
     if biome not in [Biomes.DESERT,Biomes.URBAN]:
         return 0
-    var ground: Array = _ground_key(cells,biome,high_quality)
+    if ground.is_empty():
+        ground = _ground_key(cells,biome,high_quality,parent.has_meta(Sight.FOG))
     var known: Dictionary = _ground_cache.get(ground,{})
     if known.has("details"):
         if known["details"][0] != null:
@@ -3196,7 +3206,7 @@ static func _make_new_biome_details(parent: Node3D,cells: Dictionary,biome: Stri
     var count: int = 0
     for cell in cells:
         var tile: Dictionary = cells[cell]
-        if not bool(tile.get("details",false)) or str(tile.get("kind",""))!="plain" or tile.has("building"):
+        if not Sight.explored(tile) or str(tile.get("kind",""))!="plain" or tile.has("building"):
             continue
         if biome==Biomes.DESERT:
             var dune: Array[Vector3] = _desert_dune_points(cells,cell)
@@ -3283,7 +3293,7 @@ static func prepare_model(state: Dictionary, viewer: int, high_quality: bool, it
     for y in range(0,dims.y,Adapter.CHUNK_SIDE):
         for x in range(0,dims.x,Adapter.CHUNK_SIDE):
             for tile in Adapter.collect(state["terrain"],Vector2i(x,y),
-                    Vector2i(Adapter.CHUNK_SIDE,Adapter.CHUNK_SIDE),{},{},false).get("cells",[]):
+                    Vector2i(Adapter.CHUNK_SIDE,Adapter.CHUNK_SIDE),{},{},false,true).get("cells",[]):
                 cells[tile["cell"]] = tile
     var bench := Node3D.new()
     _make_units(bench,single,cells,"",viewer,true,false,false,false,false,false,high_quality)
@@ -3301,32 +3311,6 @@ static func ensure_landing_actions(scene: Node3D) -> LandingActions:
     scene.add_child(actions)
     return actions
 
-# Ground nobody has explored yet: mist, the same whatever lies under it. In
-# plain black the map seemed to end there.
-static var _mist: StandardMaterial3D
-
-static func _mist_material() -> StandardMaterial3D:
-    if _mist != null:
-        return _mist
-    var noise := FastNoiseLite.new()
-    noise.seed = 43
-    noise.frequency = 0.012
-    noise.fractal_octaves = 4
-    var picture: Image = noise.get_seamless_image(256,256)
-    picture.convert(Image.FORMAT_RGB8)
-    for y in 256:
-        for x in 256:
-            picture.set_pixel(x,y,Color("#1D2F40").lerp(Color("#48617A"),picture.get_pixel(x,y).r))
-    picture.generate_mipmaps()
-    _mist = StandardMaterial3D.new()
-    _mist.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-    _mist.cull_mode = BaseMaterial3D.CULL_DISABLED
-    _mist.albedo_texture = ImageTexture.create_from_image(picture)
-    # Placed by position on the map, so sectors join without a seam.
-    _mist.uv1_triplanar = true
-    _mist.uv1_world_triplanar = true
-    _mist.uv1_scale = Vector3.ONE*(1.0/(CELL*7.0))
-    return _mist
 static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, guard_sculpt: bool = false, guard_grip: bool = false, guard_finish: bool = false, guard_equipment: bool = false, guard_face: bool = false, high_quality: bool = false, public_sight: Dictionary = {}, transfer: UnitTransfer = null) -> Node3D:
     var biome: String = Biomes.from_state(state)
     var terrain: Array = state.get("terrain",[])
@@ -3358,7 +3342,7 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
         for x in range(0,dims.x,Adapter.CHUNK_SIDE):
             var chunk: Dictionary = Adapter.collect(terrain,Vector2i(x,y),
                 Vector2i(Adapter.CHUNK_SIDE,Adapter.CHUNK_SIDE),
-                explored,visible,use_fog)
+                explored,visible,use_fog,true)
             if chunk.is_empty():
                 scene.free()
                 return null
@@ -3374,6 +3358,9 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
         for site in state["economy"]["sites"]:
             if site is Dictionary and cells.has(site.get("pos")) and bool(cells[site["pos"]].get("seen",false)):
                 cells[site["pos"]]["building"] = true
+    if use_fog:
+        Sight.lay(scene,cells,dims,viewer,_vertex_height,_cell_height)
+    var codes: PackedByteArray = _ground_codes(cells,dims)
     # One palette sample per global grid corner, reused by up to four
     # tiles and across 8x8 sectors. Cache only for this render build.
     var corner_cache: Dictionary = {}
@@ -3385,17 +3372,20 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
     var water_material := StandardMaterial3D.new()
     SurfaceFinish.apply(water_material,"water",high_quality)
     water_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+    if use_fog:
+        Sight.veil(water_material)
     for chunk in chunks:
-        var stats: Dictionary = _build_chunk_cached(scene,chunk,cells,corner_cache,biome,high_quality,water_material,water_cache)
+        var stats: Dictionary = _build_chunk_cached(scene,chunk,cells,corner_cache,biome,high_quality,water_material,water_cache,codes,dims)
         for key in counters:
             counters[key] = int(counters[key])+int(stats[key])
     if int(counters["water"])>0:
         scene.set_meta("water_material_v40",water_material)
     timings["chunks"] = Time.get_ticks_usec()-phase_start
     phase_start = Time.get_ticks_usec()
-    counters["trees"] = _make_woods(scene,cells,biome,high_quality)
-    counters["mountain_ridges"] = _make_mountain_ridges(scene,cells,biome,high_quality)
-    counters["biome_detail_tiles"] = _make_new_biome_details(scene,cells,biome,high_quality)
+    var ground: Array = [biome,high_quality,use_fog,dims,codes]
+    counters["trees"] = _make_woods(scene,cells,biome,high_quality,ground)
+    counters["mountain_ridges"] = _make_mountain_ridges(scene,cells,biome,high_quality,ground)
+    counters["biome_detail_tiles"] = _make_new_biome_details(scene,cells,biome,high_quality,ground)
     timings["decor"] = Time.get_ticks_usec()-phase_start
     phase_start = Time.get_ticks_usec()
     counters["sites"] = _make_sites(scene,state,cells,high_quality)
@@ -3406,6 +3396,10 @@ static func build(state: Dictionary, selected_id: String = "", viewer: int = 0, 
             missing_sites += 1
     counters["missing_site_models"] = missing_sites
     counters["camps"] = _make_camps(scene,state,cells,viewer,high_quality)
+    if use_fog:
+        for placed in scene.get_children():
+            if placed.has_meta("battle_cell") and not bool(cells[placed.get_meta("battle_cell")]["visible"]):
+                Sight.remember(placed)
     # Automatic workshop LOD runs only on already instantiated public sites,
     # at 4 Hz, and never changes a tile/root or any gameplay object.
     var workshop_lod:Node=ArmoredWorkshopLOD.new()

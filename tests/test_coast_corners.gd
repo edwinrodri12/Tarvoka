@@ -63,7 +63,7 @@ func _run() -> void:
 				var sea := _area(chunk,"AguaVisible")
 				# Banks stand upright and foam lies on the sea: only foam adds.
 				var foam := 0.0
-				if seen and biome == "archipelago":
+				if biome == "archipelago":
 					for cell in cells:
 						var tool := SurfaceTool.new()
 						tool.begin(Mesh.PRIMITIVE_TRIANGLES)

@@ -6,6 +6,7 @@ class_name TarvokaBattleWoods3D
 # is seen. One shared mesh and one instanced draw per species; no scene per tree.
 const Rock := preload("res://scripts/ui/BattleStudioMountain3D.gd")
 const Sampler := preload("res://scripts/ui/TerrainSurfaceSampler3D.gd")
+const Sight := preload("res://scripts/ui/BattleSight3D.gd")
 const LEAVES := preload("res://assets/shaders/foliage.gdshader")
 const CELL := 2.4
 # Scene metadata, see plant().
@@ -111,10 +112,13 @@ class Shape:
 
 static var _meshes: Dictionary = {}
 static var _materials: Dictionary = {}
+# The leaves of a board with fog.
+static var _foggy: Shader
 static var _balls: Dictionary = {}
 static var _sky := Color(0,0,0,0)
 static var _snowfall := 0.0
-static var _wind := 1.0
+# Still until the weather of a battle moves them.
+static var _wind := 0.0
 
 static func _chance(a: int, b: int, c: int, d: int = 0) -> float:
 	return float(hash(Vector4i(a,b,c,d)) & 0xffff)/65535.0
@@ -423,11 +427,16 @@ static func mesh(kind: String, level: int) -> ArrayMesh:
 	_meshes[key] = shape.mesh()
 	return _meshes[key]
 
-static func _material(biome: String) -> ShaderMaterial:
-	var key: String = "frost" if biome == "winter" else "green"
+static func _material(biome: String, fog: bool = false) -> ShaderMaterial:
+	var key: String = ("frost" if biome == "winter" else "green")+("/fog" if fog else "")
 	if not _materials.has(key):
 		var made := ShaderMaterial.new()
 		made.shader = LEAVES
+		if fog:
+			if _foggy == null:
+				_foggy = Sight.awake(LEAVES)
+			made.shader = _foggy
+			Sight.follow(made)
 		made.set_shader_parameter("stone",Rock.stone())
 		made.set_shader_parameter("frost",0.92 if biome == "winter" else 0.0)
 		_expose(made)
@@ -516,7 +525,7 @@ static func plant(parent: Node3D, laid: Dictionary, biome: String, high_quality:
 		var draw := MultiMeshInstance3D.new()
 		draw.name = "BosqueInstanciado3D" if i == 0 else "Bosque_%d_%s" % [i,kind]
 		draw.multimesh = group
-		draw.material_override = _material(biome)
+		draw.material_override = _material(biome,parent.has_meta(Sight.FOG))
 		draw.set_meta("high_quality",high_quality)
 		draw.set_meta("species",kind)
 		draw.set_meta("biome_vegetation",biome)

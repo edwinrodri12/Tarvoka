@@ -4,6 +4,7 @@ extends RefCounted
 # rock of each biome is painted by mountain_rock.gdshader. Only public visible
 # tiles are supplied; no simulation heights or saves change.
 const Sampler = preload("res://scripts/ui/TerrainSurfaceSampler3D.gd")
+const Sight = preload("res://scripts/ui/BattleSight3D.gd")
 const Directions := [Vector2i.RIGHT,Vector2i.LEFT,Vector2i.UP,Vector2i.DOWN]
 const MAX_BATTLE_MESHES := 2
 # Scene metadata: the points of the rock over each tile, for whoever has to
@@ -99,14 +100,14 @@ static func _place(parent: Node3D, label: String, shape: ArrayMesh, biome: Strin
     var surface := MeshInstance3D.new()
     surface.name = label
     surface.mesh = shape
-    surface.material_override = _material(biome,dissolving)
+    surface.material_override = _material(biome,dissolving,parent.has_meta(Sight.FOG))
     if dissolving:
         surface.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     surface.set_meta("visual_only",true)
     parent.add_child(surface)
 
 static var _materials: Dictionary = {}
-static var _dissolving_rock: Shader
+static var _shaders: Dictionary = {}
 # What the weather leaves on the ground: its colour, how much (alpha) and how
 # much of that is snow, which does not hold on to a cliff.
 static var _sky := Color(0,0,0,0)
@@ -132,19 +133,27 @@ static func stone() -> ImageTexture:
         _bake_stone()
     return _stone
 
-static func _material(biome: String, dissolving: bool) -> ShaderMaterial:
-    var key := biome+("/rim" if dissolving else "")
+static func _shader(dissolving: bool, fog: bool) -> Shader:
+    var key := Vector2i(int(dissolving),int(fog))
+    if not _shaders.has(key):
+        var made: Shader = ROCK
+        if dissolving:
+            made = Shader.new()
+            made.code = ROCK.code.replace("// RIM: ","")
+        _shaders[key] = Sight.awake(made) if fog else made
+    return _shaders[key]
+
+static func _material(biome: String, dissolving: bool, fog: bool = false) -> ShaderMaterial:
+    var key := biome+("/rim" if dissolving else "")+("/fog" if fog else "")
     if _materials.has(key):
         return _materials[key]
     var material := ShaderMaterial.new()
-    material.shader = ROCK
+    material.shader = _shader(dissolving,fog)
     if dissolving:
-        if _dissolving_rock == null:
-            _dissolving_rock = Shader.new()
-            _dissolving_rock.code = ROCK.code.replace("// RIM: ","")
-        material.shader = _dissolving_rock
         # Under every other see-through layer (move and range tiles, water).
         material.render_priority = -8
+    if fog:
+        Sight.follow(material)
     var look: Dictionary = PALETTES.get(biome,PALETTES["temperate"])
     for paint: String in ["cliff","rock","summit","growth"]:
         var tint: Color = look[paint]

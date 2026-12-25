@@ -1909,7 +1909,7 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     var no_origins: Array[Vector3] = []
     var climate_data: Dictionary = {"origins":no_origins,"surface":null}
     if weather_mode!=WeatherRules.CLEAR or state.has("weather_cycle") or initial.length_squared()>0.0:
-        climate_data = Terrain.weather_geometry(_cells,visual_biome)
+        climate_data = Terrain.weather_geometry(_cells,visual_biome,_scene.has_meta(Terrain.Sight.FOG))
     _climate.configure(climate_data["origins"],climate_data["surface"],
         atmosphere,sunlight,background,weather_mode,initial,false,initial_motion)
     # Open on the *whole* tactical environment, not zoomed into the first
