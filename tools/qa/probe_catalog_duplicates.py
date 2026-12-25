@@ -16,7 +16,7 @@ def main():
     roles = []
     for module in ("UnitRoles", "ModernArsenal"):
         source = (ROOT / f"scripts/core/{module}.gd").read_text()
-        order = source.split("const ORDER := [", 1)[1].split("]", 1)[0]
+        order = source.split("static var ORDER := [", 1)[1].split("]", 1)[0]
         roles.extend(re.findall(r'"([a-z_]+)"', order))
     if len(set(roles)) != len(roles) or len(roles) != 32:
         raise ValueError("Review roster and tile order")

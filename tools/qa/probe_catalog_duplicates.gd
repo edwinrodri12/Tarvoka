@@ -17,7 +17,7 @@ func _roles() -> Array:
 	pattern.compile("\"([a-z_]+)\"")
 	for module in ["UnitRoles", "ModernArsenal"]:
 		var source := FileAccess.get_file_as_string("res://scripts/core/%s.gd" % module)
-		var order: String = source.split("const ORDER := [", true, 1)[1].split("]", true, 1)[0]
+		var order: String = source.split("static var ORDER := [", true, 1)[1].split("]", true, 1)[0]
 		for found in pattern.search_all(order):
 			roles.append(found.get_string(1))
 	return roles

@@ -1305,15 +1305,16 @@ static func _advance_relay(state: Dictionary, knowledge: Dictionary, friends: Ar
 # distance field. Cache only within one immutable selector call; reachability
 # remains unit-specific (fuel, movement budget, allied transit). Bound retained
 # fields to avoid unbounded memory on large modern economy maps.
-const KEPT_FIELDS := 40
+const KEPT_ROUTES := 16
+const KEPT_APPROACHES := 8
 
 static func _cached_objective_route(cache: Dictionary, terrain: Array, target: Vector2i, blocked: Array[Vector2i], weather: String, traction: String, motorized: bool, shore:bool=false) -> Dictionary:
     var key: String = str([target,blocked,weather,traction,motorized,shore])
     if cache.has(key):
         return cache[key]
     var route: Dictionary = _route_to_relay(terrain,target,blocked,weather,traction,motorized,shore)
-    if cache.size() >= KEPT_FIELDS:
-        cache.clear()
+    if cache.size() >= KEPT_ROUTES:
+        cache.erase(cache.keys()[0]) # The oldest one.
     cache[key] = route
     return route
 
@@ -1368,8 +1369,8 @@ static func _cached_approach_field(cache: Dictionary, terrain: Array, enemies: A
     if cache.has(key):
         return cache[key]
     var field: Dictionary = _approach_costs(terrain,enemies,blocked,attacker,weather)
-    if cache.size() >= KEPT_FIELDS:
-        cache.clear()
+    if cache.size() >= KEPT_APPROACHES:
+        cache.erase(cache.keys()[0])
     cache[key] = field
     return field
 
