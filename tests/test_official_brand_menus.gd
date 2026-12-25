@@ -2,12 +2,13 @@ extends SceneTree
 
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const SaveStore = preload("res://scripts/core/SaveStore.gd")
+const SaveSlots = preload("res://scripts/core/SaveSlots.gd")
 const SavedUI = preload("res://scripts/ui/SavedMatchesMenu.gd")
 const CreditsUI = preload("res://scripts/ui/CreditsHomeScreen.gd")
 const LocalProfile = preload("res://tests/qa_isolated_user_data.gd")
 const ExternalProfile = preload("res://tests/helpers/ExternalQaProfile.gd")
 const PROFILE_SLOTS := [
-    SavedUI.AUTO_PATH, SavedUI.MANUAL_PATH,
+    SavedUI.AUTO_PATH, SavedUI.MANUAL_PATH, SaveSlots.MEMO,
     "user://tarvoka_display_preferences_v1.cfg"
 ]
 
