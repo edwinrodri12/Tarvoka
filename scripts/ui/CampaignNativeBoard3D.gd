@@ -108,6 +108,7 @@ func _ready() -> void:
     unit_status = UnitStatus.new()
     add_child(unit_status)
     unit_status.bind(holder,preview,camera)
+    objectives.status = unit_status
     holder.resized.connect(_resize_target)
     hide()
 
@@ -333,9 +334,11 @@ func _draw_annotations(selected: String, pending: Vector2i, moves: Dictionary, a
 
 func _place_objectives() -> void:
     var places: Array = []
+    var near: Vector3 = Vector3.BACK.rotated(Vector3.UP,_heading())*Terrain.CELL
+    var seen: Array = _saved_field.get("units",[]).filter(func(unit): return int(unit.get("hp",0)) > 0 and (int(unit.get("faction",-1)) == 0 or bool(cells.get(unit["pos"],{}).get("visible",false)))).map(func(unit): return unit["pos"])
     for pos in _marked:
-        var ground: Vector3 = Terrain.world_at(pos)+Vector3.UP*Terrain.height_at(cells,pos)
-        places.append({"text":_marked[pos],"at":scene.transform*ground+Vector3.BACK.rotated(Vector3.UP,_heading())*Terrain.CELL*0.18})
+        var ground: Vector3 = scene.transform*(Terrain.world_at(pos)+Vector3.UP*Terrain.height_at(cells,pos))
+        places.append({"text":_marked[pos],"at":ground+near*0.18,"middle":ground,"far":ground-near*0.5,"taken":pos in seen})
     objectives.show_places(places)
 
 # Direction from the map towards the player.

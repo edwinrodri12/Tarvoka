@@ -66,6 +66,11 @@ static func collect(terrain: Array, from: Vector2i,
                     "south":_neighbor_is(terrain,cell+Vector2i(0,1),"road",explored,use_fog),
                     "west":_neighbor_is(terrain,cell+Vector2i(-1,0),"road",explored,use_fog),
                     "east":_neighbor_is(terrain,cell+Vector2i(1,0),"road",explored,use_fog)}
+                # A road that comes to the edge of the map leaves it, instead of
+                # dying one step before. Where the map ends is no secret.
+                for side in [["north","south",Vector2i.UP],["south","north",Vector2i.DOWN],["west","east",Vector2i.LEFT],["east","west",Vector2i.RIGHT]]:
+                    if record["roads"][side[1]] and not Rules.inside(cell+side[2],terrain):
+                        record["roads"][side[0]] = true
             if is_visible and kind != "water":
                 record["shore"] = {
                     "north":_neighbor_is(terrain,cell+Vector2i(0,-1),"water",explored,use_fog),

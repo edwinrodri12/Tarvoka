@@ -145,20 +145,41 @@ func _to_screen(world: Vector3) -> Vector2:
 	var point: Vector2 = _camera.unproject_position(world) * (_holder.size / Vector2(_preview.size))
 	return _holder.position + point
 
+func _scale() -> float:
+	return clampf(_holder.size.y * get_window().content_scale_factor / 720.0, 0.8, 1.6)
+
+# Where the health of a unit is written; infinite when it is not.
+func _health_at(entry: Dictionary) -> Vector2:
+	var model: Node3D = entry["model"]
+	if not is_instance_valid(model) or not model.is_visible_in_tree():
+		return Vector2.INF
+	if not entry["friendly"] and not show_enemy_health:
+		return Vector2.INF
+	var at: Vector2 = _to_screen(model.global_position + Vector3.UP * float(entry["lift"]) * model.get_parent_node_3d().scale.y)
+	return at if at.is_finite() and Rect2(_holder.position, _holder.size).grow(-4.0).has_point(at) else Vector2.INF
+
+# What the health and the names cover now, for whoever writes on the map too.
+func badges() -> Array[Rect2]:
+	var covered: Array[Rect2] = []
+	if not is_instance_valid(_holder):
+		return covered
+	var k: float = _scale()
+	for entry in _units:
+		var at: Vector2 = _health_at(entry)
+		if at.is_finite():
+			var up: float = 25.0 if names.has(entry["id"]) else (8.0 if entry["friendly"] else 12.0)
+			covered.append(Rect2(at - Vector2(30.0, up) * k, Vector2(60.0, up + (8.0 if entry["friendly"] else 12.0)) * k))
+	return covered
+
 func _draw() -> void:
 	if not is_instance_valid(_holder):
 		return
 	var area := Rect2(_holder.position, _holder.size)
-	var unit_scale: float = clampf(_holder.size.y * get_window().content_scale_factor / 720.0, 0.8, 1.6)
+	var unit_scale: float = _scale()
 	var font: Font = get_theme_default_font()
 	for entry in _units:
-		var model: Node3D = entry["model"]
-		if not is_instance_valid(model) or not model.is_visible_in_tree():
-			continue
-		if not entry["friendly"] and not show_enemy_health:
-			continue
-		var at: Vector2 = _to_screen(model.global_position + Vector3.UP * float(entry["lift"]) * model.get_parent_node_3d().scale.y)
-		if not at.is_finite() or not area.grow(-4.0).has_point(at):
+		var at: Vector2 = _health_at(entry)
+		if not at.is_finite():
 			continue
 		var shown: Array = [float(entry["hp"]), float(entry["hp"])]
 		if feedback != null:
