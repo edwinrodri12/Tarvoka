@@ -314,14 +314,17 @@ static func _smooth_relief(key: Vector2i, cell: Dictionary, mountains: Dictionar
 const BELLY := 0.30
 static func _seat(heights: PackedFloat32Array, side: int, divisions: int) -> float:
     var middle: int = (divisions/2+1)*(side+1)
-    var reach: int = int(divisions*0.35)
+    # Only points that both qualities have, a sixth of a tile apart: a vehicle
+    # rests at the same height in the two of them.
+    var stride: int = divisions/SMOOTH
     var highest: float = NOWHERE
     var total := 0.0
-    for row in range(-reach,reach+1):
-        for at in range(middle+row*side-reach,middle+row*side+reach+1):
-            highest = maxf(highest,heights[at])
-            total += heights[at]
-    return maxf(total/float((2*reach+1)*(2*reach+1)),highest-BELLY)-heights[middle]
+    for row in range(-2,3):
+        for col in range(-2,3):
+            var here: float = heights[middle+(row*side+col)*stride]
+            highest = maxf(highest,here)
+            total += here
+    return maxf(total/25.0,highest-BELLY)-heights[middle]
 
 # One tile of the massif sculpted whole: [rock, rim, height of its centre,
 # seat of a vehicle].
