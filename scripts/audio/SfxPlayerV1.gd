@@ -313,6 +313,9 @@ func _discard_silenced_pending() -> void:
 # The exact same public cue is used by fallback and accepted native hits.
 # Never derive the weapon from an unseen source, severity or private model.
 static func public_impact_cue(effect: Dictionary) -> String:
+    # What falls on somebody by the power of a leader, which is public.
+    if str(effect.get("power","")) in ["legion_ambar","orden_onix"]:
+        return "explosion_light"
     var origin: Vector2i=effect.get("origin",Vector2i(-1,-1))
     var hit: String="impact_structure" if bool(effect.get("structure",false)) else Profiles.cue(str(effect.get("defender_role","")),"impact")
     if hit.is_empty():

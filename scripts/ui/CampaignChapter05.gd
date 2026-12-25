@@ -14,6 +14,7 @@ const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Navigation = preload("res://scripts/ui/CampaignNavigation.gd")
 const Shell = preload("res://scripts/ui/CampaignBattleShell.gd")
 const Level = preload("res://scripts/core/CampaignLevel.gd")
+const Tape = preload("res://scripts/core/ActionTape.gd")
 const TERMS := "12 turnos · Pausa rival anunciada · Sin blancos civiles"
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
@@ -315,6 +316,7 @@ func _group_action(index: int) -> void:
     if mission["route"].is_empty():
         var route: String = ["road","forest"][index]
         if route in Orders.route_choices(mission):
+            Tape.begin()
             _apply(Mission.choose_route(mission,route),true)
         return
     var group: String = Civil.IDS[index]
@@ -332,9 +334,11 @@ func _capture() -> void:
         return
     var choices: Array = Orders.capture_choices(mission,selected)
     if choices.size() == 1:
+        Tape.begin()
         _apply(Mission.capture(mission,selected,choices[0]))
 
 func _apply(action: Dictionary,keep_selection: bool = false) -> bool:
+    var steps: Array = Tape.end()
     if not action.get("valid",false):
         notice_label.text = "Orden no válida. No se modificó la misión."
         return false
@@ -352,6 +356,7 @@ func _apply(action: Dictionary,keep_selection: bool = false) -> bool:
         if not _remember_completion(mission):
             notice_label.text = "Misión guardada; no se pudo archivar el desbloqueo. No reinicies sin preservarlo."
     _restore_dialogue()
+    board.tell(steps)
     _refresh()
     return true
 
@@ -359,8 +364,10 @@ func _confirm() -> void:
     if not _active() or not reachable.has(pending):
         return
     if not escort_group.is_empty():
+        Tape.begin()
         _apply(Mission.escort(mission,escort_group,selected,pending))
     else:
+        Tape.begin()
         _apply(Mission.move(mission,selected,pending),true)
 
 func _cancel() -> void:
@@ -371,6 +378,7 @@ func _cancel() -> void:
 
 func _end_turn() -> void:
     if _active() and not _staged():
+        Tape.begin()
         _apply(Mission.end_turn(mission))
 
 func _ask_restart() -> void:

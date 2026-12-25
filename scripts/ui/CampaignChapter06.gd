@@ -14,6 +14,7 @@ const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Navigation = preload("res://scripts/ui/CampaignNavigation.gd")
 const Shell = preload("res://scripts/ui/CampaignBattleShell.gd")
 const Level = preload("res://scripts/core/CampaignLevel.gd")
+const Tape = preload("res://scripts/core/ActionTape.gd")
 const TERMS := "16 turnos · Reservas finitas · Evita el alcance rival"
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
@@ -354,9 +355,11 @@ func _toggle_mode() -> void:
 
 func _decide(choice: String) -> void:
     if _active() and not _staged() and choice in Orders.decisions(mission):
+        Tape.begin()
         _apply(Mission.decide(mission,choice),true)
 
 func _apply(action: Dictionary,keep_selection: bool = false) -> bool:
+    var steps: Array = Tape.end()
     if not action.get("valid",false):
         notice_label.text = "Orden no válida. No se modificó la misión."
         return false
@@ -376,6 +379,7 @@ func _apply(action: Dictionary,keep_selection: bool = false) -> bool:
         if not _remember_completion(mission):
             notice_label.text = "Misión guardada; no se pudo archivar el desbloqueo. No reinicies sin preservarlo."
     _restore_dialogue()
+    board.tell(steps)
     _refresh()
     return true
 
@@ -383,10 +387,13 @@ func _confirm() -> void:
     if not _active():
         return
     if pending_attack and not Orders.attack_preview(mission,selected).is_empty():
+        Tape.begin()
         _apply(Mission.attack(mission,selected,Mission.HOSTILE))
     elif supply_mode and not pending_supply.is_empty() and Orders.supplies(mission).has(pending_supply):
+        Tape.begin()
         _apply(Mission.supply(mission,pending_supply))
     elif not supply_mode and reachable.has(pending):
+        Tape.begin()
         _apply(Mission.move(mission,selected,pending),true)
 
 func _cancel() -> void:
@@ -399,6 +406,7 @@ func _cancel() -> void:
 
 func _end_turn() -> void:
     if _active() and not _staged():
+        Tape.begin()
         var result: Dictionary = Mission.end_turn(mission)
         if _apply(result):
             for event in result["events"]:

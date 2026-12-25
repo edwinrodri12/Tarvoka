@@ -16,13 +16,20 @@ var marker_text := ""
 
 func _ready() -> void:
     super._ready()
+    quick_show = true
     ground = NativeBoard.new()
     ground.name_everyone = true
     add_child(ground)
+    ground.cues = self
     ground.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     ground.cell_pressed.connect(func(cell: Vector2i):
         tap_tactical_cell(cell)
         ground_tapped.emit())
+
+# Another lesson begins: nothing of the last one is seen on it.
+func clear_show() -> void:
+    super.clear_show()
+    ground.forget()
 
 func sync_ground() -> void:
     if ground == null or not use_native_3d or state.is_empty():

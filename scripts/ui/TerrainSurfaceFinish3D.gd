@@ -42,13 +42,22 @@ static func texture(style: String, high_quality: bool = false) -> Texture2D:
             elif style=="asphalt":
                 level = 0.90+grain*0.10
             elif style=="water":
-                var wave: float = 0.5+0.5*sin((sx+sy*2.0)*0.38)
-                level = 0.90+wave*0.055+grain*0.035
+                level = _waves(TAU*sx/TILE_SIZE,TAU*sy/TILE_SIZE)+grain*0.02
             img.set_pixel(x,y,Color(level,level,level,1.0))
     img.generate_mipmaps()
     var result: ImageTexture = ImageTexture.create_from_image(img)
     _cached[key] = result
     return result
+
+# Wavelets that the wind pushes, with calmer patches. Whole numbers of waves
+# each way: the sea repeats this drawing every seven tiles, and a straight
+# line crossed it wherever the old one did not meet itself.
+static func _waves(u: float, v: float) -> float:
+    var bend: float = 1.4*sin(2.0*u-v+0.5)+0.9*sin(3.0*v-u+1.0)
+    var swell: float = pow(0.5+0.5*sin(3.0*u+9.0*v+bend*1.6),2.0)
+    var ripple: float = pow(0.5+0.5*sin(8.0*u+13.0*v-bend*2.0+sin(5.0*u)),3.0)
+    var calm: float = 0.5+0.5*sin(2.0*u-3.0*v+sin(u+v))
+    return 0.90+0.05*swell*(0.45+0.55*calm)+0.045*ripple*(1.0-0.6*calm)+0.012*calm
 
 # V44–V52: nine low-contrast, periodic terrain microtextures. All are
 # grayscale, so tactical terrain colors and faction livery remain intact.

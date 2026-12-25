@@ -22,6 +22,7 @@ func _ready() -> void:
     resized.connect(queue_redraw)
     native_board = NativeBoard.new()
     add_child(native_board)
+    native_board.actions.sounds = true
     native_board.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     native_board.cell_pressed.connect(func(cell: Vector2i):
         if interactive:
@@ -37,6 +38,10 @@ func set_snapshot(snapshot: Dictionary, unit_id: String, target: Vector2i,
     interactive = enabled
     queue_redraw()
     _sync_native()
+
+# What happened in the order whose result is shown next (ActionTape).
+func tell(steps: Array) -> void:
+    native_board.tell(steps)
 
 # The chapter whose map is on show: its buildings dress the 3D ground.
 func _chapter() -> String:

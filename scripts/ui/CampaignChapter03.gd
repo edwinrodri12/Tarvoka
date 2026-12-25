@@ -12,6 +12,7 @@ const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Navigation = preload("res://scripts/ui/CampaignNavigation.gd")
 const Shell = preload("res://scripts/ui/CampaignBattleShell.gd")
 const Level = preload("res://scripts/core/CampaignLevel.gd")
+const Tape = preload("res://scripts/core/ActionTape.gd")
 const TERMS := "12 turnos · Rescate civil · Sin ataques"
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
@@ -283,6 +284,7 @@ func _cell_pressed(cell: Vector2i) -> void:
     _refresh()
 
 func _apply(action: Dictionary, keep_selection: bool = false) -> bool:
+    var steps: Array = Tape.end()
     if not action.get("valid",false):
         notice_label.text = "Orden no válida. No se modificó la misión."
         return false
@@ -299,11 +301,13 @@ func _apply(action: Dictionary, keep_selection: bool = false) -> bool:
         if checkpoint_path == completion_path or not Access.remember_c03(mission,completion_path):
             notice_label.text = "Misión guardada; no se pudo archivar el desbloqueo. No reinicies sin preservarlo."
     _restore_dialogue()
+    board.tell(steps)
     _refresh()
     return true
 
 func _confirm() -> void:
     if _active() and reachable.has(pending):
+        Tape.begin()
         _apply(Mission.move(mission,selected,pending),true)
 
 func _cancel() -> void:
@@ -313,12 +317,14 @@ func _cancel() -> void:
 
 func _end_turn() -> void:
     if _active() and pending.x < 0:
+        Tape.begin()
         _apply(Mission.end_turn(mission))
 
 func _site() -> void:
     if _active() and pending.x < 0:
         var action: String = Mission.site_action(mission,selected)
         if not action.is_empty():
+            Tape.begin()
             _apply(Mission.perform_site_action(mission,selected,action))
 
 func _ask_restart() -> void:

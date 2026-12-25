@@ -3,6 +3,8 @@ extends CanvasLayer
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
+# How long the card stays when what the power does is seen on the map next.
+const BRIEF := 2.0
 
 var card := PanelContainer.new()
 var portrait := TextureRect.new()
@@ -11,7 +13,7 @@ var heading := Label.new()
 var power := Label.new()
 var effect := Label.new()
 
-static func present(parent: Node, key: String, title: String, summary: String, reduced: bool = false) -> void:
+static func present(parent: Node, key: String, title: String, summary: String, reduced: bool = false, brief: bool = false) -> void:
     var index := Identity.index_for(key)
     if index < 0 or not is_instance_valid(parent) or not parent.is_inside_tree():
         return
@@ -24,9 +26,9 @@ static func present(parent: Node, key: String, title: String, summary: String, r
     flash.name = "CommanderFlash"
     flash.layer = 8
     parent.add_child(flash)
-    flash._show_power(index, title, summary, reduced)
+    flash._show_power(index, title, summary, reduced, brief)
 
-func _show_power(index: int, title: String, summary: String, reduced: bool) -> void:
+func _show_power(index: int, title: String, summary: String, reduced: bool, brief: bool) -> void:
     var accent := Style.faction_color(index)
     var frame := Chrome.box_style(Chrome.BACKGROUND.lerp(accent, 0.09), accent, 8, 10)
     frame.border_width_left = 6
@@ -77,7 +79,7 @@ func _show_power(index: int, title: String, summary: String, reduced: bool) -> v
         card.modulate.a = 0.0
         animation.tween_property(self, "offset", Vector2.ZERO, 0.23).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
         animation.parallel().tween_property(card, "modulate:a", 1.0, 0.14)
-    animation.tween_interval(clampf(1.7 + summary.length() * 0.022, 2.6, 4.5))
+    animation.tween_interval(BRIEF - 0.47 if brief else clampf(1.7 + summary.length() * 0.022, 2.6, 4.5))
     animation.tween_property(card, "modulate:a", 0.0, 0.24)
     animation.tween_callback(queue_free)
 

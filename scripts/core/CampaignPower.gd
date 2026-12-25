@@ -12,6 +12,7 @@ const Actions = preload("res://scripts/core/BattleActions.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
+const Tape = preload("res://scripts/core/ActionTape.gd")
 
 const ORDER := "power3"
 # Missions saved before the figures of the powers were balanced replay theirs.
@@ -65,7 +66,13 @@ static func activate(chapter: int, state: Dictionary, order: String = ORDER) -> 
 		return {"valid":false,"state":state,"summary":answer["reason"]}
 	var next: Dictionary = state.duplicate(true)
 	for index in changes:
-		next["field"]["units"][index].merge(changes[index],true)
+		var unit: Dictionary = next["field"]["units"][index]
+		var left: int = changes[index].get("hp",unit["hp"])
+		if Tape.listening() and left < unit["hp"]:
+			Tape.struck(unit,left,key(chapter))
+		elif Tape.listening() and left > unit["hp"]:
+			Tape.mended(unit,left)
+		unit.merge(changes[index],true)
 	next["history"].append(order)
 	return {"valid":true,"state":next,"summary":answer["summary"]}
 
@@ -124,4 +131,4 @@ static func _repairs(field: Dictionary, changes: Dictionary) -> String:
 			paid["fuel"] = Logistics.fuel_capacity(unit["role"])
 		if not paid.is_empty():
 			changes[i] = paid
-	return "" if changes.is_empty() else "+%d PV · Unidades atendidas · %d" % [healed,changes.size()]
+	return "" if changes.is_empty() else ("+%d PV · " % healed if healed > 0 else "")+"Unidades atendidas · %d" % changes.size()

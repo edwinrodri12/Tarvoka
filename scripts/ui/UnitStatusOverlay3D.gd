@@ -54,7 +54,9 @@ static func max_hp(unit: Dictionary) -> int:
 	return maxi(int(profile.get("hp", 0)), int(unit.get("hp", 0)))
 
 # Rebuilt after every scene build: which models exist (fog already applied),
-# their hit points and which sites can gain points at turn end.
+# their hit points and which sites can gain points at turn end. The board of
+# the story also draws who is lost, or gets into a transport, in the order on
+# show ("leaves"): the bar of the former goes down with each hit and is gone.
 func refresh(scene: Node3D, state: Dictionary, viewer: int) -> void:
 	_units.clear()
 	_captures.clear()
@@ -78,9 +80,9 @@ func refresh(scene: Node3D, state: Dictionary, viewer: int) -> void:
 		var layer: String = Domains.layer(unit)
 		var lift: float = 0.95 if layer == "air" else (1.3 if str(unit.get("role", "")) in INFANTRY else 1.65)
 		_units.append({"model": model, "id": str(unit.get("id", "")), "role": str(unit.get("role", "")),
-			"hp": int(unit["hp"]), "max": max_hp(unit),
+			"hp": 0 if unit.get("leaves") == "fallen" else int(unit["hp"]), "max": max_hp(unit),
 			"friendly": friendly, "lift": lift, "nation": nation_tint(state, unit)})
-		if layer != "air":
+		if layer != "air" and not unit.has("leaves"):
 			seen_cells[unit.get("pos")] = unit
 			anchors[unit.get("pos")] = model
 	var economy: Variant = state.get("economy")
@@ -130,7 +132,7 @@ static func nation_tint(state: Dictionary, unit: Dictionary) -> Color:
 # switched off in the skirmish options, theirs is not given away here either.
 func wounded() -> Array:
 	return _units.filter(func(entry: Dictionary) -> bool:
-		return entry["hp"] * 2 <= entry["max"] and entry["role"] not in INFANTRY \
+		return entry["hp"] > 0 and entry["hp"] * 2 <= entry["max"] and entry["role"] not in INFANTRY \
 			and entry["role"] not in OWN_DAMAGE and (entry["friendly"] or show_enemy_health))
 
 func _process(_delta: float) -> void:
@@ -148,13 +150,19 @@ func _to_screen(world: Vector3) -> Vector2:
 func _scale() -> float:
 	return clampf(_holder.size.y * get_window().content_scale_factor / 720.0, 0.8, 1.6)
 
+# What its bar shows now: the hit points, and those that the last hit took.
+func _shown(entry: Dictionary) -> Array:
+	if feedback == null:
+		return [float(entry["hp"]), float(entry["hp"])]
+	return feedback.health(entry["id"], entry["hp"])
+
 # Where the health of a unit is written; infinite when it is not.
 func _health_at(entry: Dictionary) -> Vector2:
+	if not is_instance_valid(entry["model"]) or not entry["model"].is_visible_in_tree():
+		return Vector2.INF
+	if (not entry["friendly"] and not show_enemy_health) or (entry["hp"] <= 0 and _shown(entry)[0] <= 0.0):
+		return Vector2.INF
 	var model: Node3D = entry["model"]
-	if not is_instance_valid(model) or not model.is_visible_in_tree():
-		return Vector2.INF
-	if not entry["friendly"] and not show_enemy_health:
-		return Vector2.INF
 	var at: Vector2 = _to_screen(model.global_position + Vector3.UP * float(entry["lift"]) * model.get_parent_node_3d().scale.y)
 	return at if at.is_finite() and Rect2(_holder.position, _holder.size).grow(-4.0).has_point(at) else Vector2.INF
 
@@ -181,16 +189,14 @@ func _draw() -> void:
 		var at: Vector2 = _health_at(entry)
 		if not at.is_finite():
 			continue
-		var shown: Array = [float(entry["hp"]), float(entry["hp"])]
-		if feedback != null:
-			shown = feedback.health(entry["id"], entry["hp"])
+		var shown: Array = _shown(entry)
 		_draw_health(at, shown[0], shown[1], int(entry["max"]), bool(entry["friendly"]), unit_scale, font, entry["nation"])
 		if names.has(entry["id"]):
 			_draw_name(at, names[entry["id"]], unit_scale, font)
 	for entry in _captures:
-		var anchor: Node3D = entry["model"]
-		if not is_instance_valid(anchor):
+		if not is_instance_valid(entry["model"]):
 			continue
+		var anchor: Node3D = entry["model"]
 		var at: Vector2 = _to_screen(anchor.global_position + Vector3.UP * 2.35 * anchor.get_parent_node_3d().scale.y)
 		if at.is_finite() and area.has_point(at):
 			_draw_capture(at, entry, unit_scale, font)
@@ -213,15 +219,18 @@ func _draw_number(at: Vector2, number: Dictionary, k: float, font: Font) -> void
 	var fade: float = 1.0 - smoothstep(0.70, 1.0, age)
 	var pop: float = 1.0 + 0.55 * (1.0 - clampf(age / 0.14, 0.0, 1.0))
 	var hurt: bool = int(number["damage"]) > 0
-	var size: int = int(round((30.0 if hurt else 15.0) * k * pop))
-	var tint: Color = Color("#FF5E3A") if hurt else Color("#D5DDE3")
+	var mend: bool = number["mend"]
+	var size: int = int(round((30.0 if hurt or mend else 15.0) * k * pop))
+	var tint: Color = Color("#FF5E3A") if hurt else (Color("#7DF5A6") if mend else Color("#D5DDE3"))
 	var text: String = number["text"]
 	var width: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var place := Vector2(at.x - width * 0.5, at.y - (8.0 + 30.0 * ease(age, 0.45)) * k)
 	draw_string_outline(font, place, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, int(round(7.0 * k)), Color(0.04, 0.02, 0.02, 0.92 * fade))
 	draw_string(font, place, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(tint, fade))
+	var note: String = number["note"]
 	if bool(number["destroyed"]):
-		var note: String = "¡DESTRUIDO!" if number["structure"] else "¡DESTRUIDA!"
+		note = "¡DESTRUIDO!" if number["structure"] else ("¡DESTRUIDA!" if note.is_empty() else "¡DESTRUIDA! · "+note)
+	if not note.is_empty():
 		var note_size: int = int(round(14.0 * k))
 		var note_width: float = font.get_string_size(note, HORIZONTAL_ALIGNMENT_LEFT, -1, note_size).x
 		var under := Vector2(at.x - note_width * 0.5, place.y + 17.0 * k)

@@ -12,6 +12,7 @@ const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Navigation = preload("res://scripts/ui/CampaignNavigation.gd")
 const Shell = preload("res://scripts/ui/CampaignBattleShell.gd")
 const Level = preload("res://scripts/core/CampaignLevel.gd")
+const Tape = preload("res://scripts/core/ActionTape.gd")
 const TERMS := "Defiende PASO durante 12 turnos. Las patrullas tienen combustible y munición limitados."
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 
@@ -277,7 +278,9 @@ func _choose_order(index: int) -> void:
         _apply(orders[index])
 
 func _apply(command: String) -> void:
+    Tape.begin()
     var result: Dictionary = Mission.act(mission,command)
+    var steps: Array = Tape.end()
     if not result["valid"]:
         return
     var next: Dictionary = result["state"]
@@ -287,6 +290,7 @@ func _apply(command: String) -> void:
     mission = next
     notice.text = ""
     _update_archive()
+    board.tell(steps)
     _cancel()
 
 func _cancel() -> void:

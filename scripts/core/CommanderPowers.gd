@@ -207,7 +207,7 @@ static func _plan(state: Dictionary, side: int, key: String, changes: Dictionary
         "alianza_norte": return "Unidades reabastecidas · %d" % count
         "pacto_escarlata": return "Ataques recuperados · %d" % count + (" · +%d PV" % total if total > 0 else "")
         "union_verde": return "+%d PV · Unidades reparadas · %d" % [total,count]
-        "dominio_turquesa": return "Movimientos recuperados · %d · Unidades atendidas · %d" % [total,count]
+        "dominio_turquesa": return ("Movimientos recuperados · %d · " % total if total > 0 else "")+"Unidades atendidas · %d" % count
         "sindicato_violeta": return "Unidades silenciadas · %d" % count
         "orden_onix": return "−%d PV · %s" % [total,Roles.label(units[targets[0]].get("role","line"))]
     return "−%d PV · Objetivos alcanzados · %d" % [total,count]

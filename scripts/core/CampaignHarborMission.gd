@@ -8,6 +8,7 @@ const Turns = preload("res://scripts/core/Turns.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const Checkpoint = preload("res://scripts/core/CampaignReplayCheckpoint.gd")
+const Tape = preload("res://scripts/core/ActionTape.gd")
 
 const CHAPTER := "C07"
 const PORT := Vector2i(1,4)
@@ -153,6 +154,8 @@ static func _act_at_contact(state: Dictionary, id: String, contact: String) -> b
                 Rules.map_size(state["field"]["terrain"]),state["field"]["terrain"])
             if not action["valid"]:
                 return false
+            if Tape.listening():
+                Tape.fired(state["field"]["units"],action,id,CUTTER)
             state["field"]["units"] = action["units"]
             if _unit(state,CUTTER)["hp"] <= 0:
                 state["neutralized"] = "disabled"
@@ -176,6 +179,8 @@ static func _end_round(state: Dictionary) -> void:
             var action: Dictionary = Combat.attack(field["units"],CUTTER,id,1,state["confirmed"],
                 Rules.map_size(field["terrain"]),field["terrain"])
             if action["valid"]:
+                if Tape.listening():
+                    Tape.fired(field["units"],action,CUTTER,id)
                 field["units"] = action["units"]
                 if _unit(state,CUTTER)["hp"] <= 0:
                     state["neutralized"] = "disabled"

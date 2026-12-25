@@ -16,6 +16,7 @@ const Power = preload("res://scripts/core/CampaignPower.gd")
 const Flash = preload("res://scripts/ui/CommanderFlash.gd")
 const Prefs = preload("res://scripts/ui/DisplayPreferences.gd")
 const Level = preload("res://scripts/core/CampaignLevel.gd")
+const Tape = preload("res://scripts/core/ActionTape.gd")
 
 var mission_rules: Object
 var store: Object
@@ -311,7 +312,9 @@ func _read_power() -> void:
     shell.sync()
 
 func _apply(order: String) -> void:
+    Tape.begin()
     var result: Dictionary = Power.activate(_chapter(),mission) if order == Power.ORDER else mission_rules.act(mission,order)
+    var steps: Array = Tape.end()
     if not result["valid"]:
         return
     if not store.save(result["state"],checkpoint_path):
@@ -320,9 +323,10 @@ func _apply(order: String) -> void:
     mission = result["state"]
     _set_notice("")
     _preserve_award()
+    board.tell(steps)
     _clear()
     if order == Power.ORDER:
-        Flash.present(self,Power.key(_chapter()),Power.title(_chapter()),result["summary"],bool(Prefs.load_config(OS.has_feature("mobile"))["battery_saver"]))
+        Flash.present(self,Power.key(_chapter()),Power.title(_chapter()),result["summary"],bool(Prefs.load_config(OS.has_feature("mobile"))["battery_saver"]),not steps.is_empty())
 
 func _clear() -> void:
     pending = Vector2i(-1,-1)

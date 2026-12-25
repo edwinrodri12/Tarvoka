@@ -6,6 +6,7 @@ signal tactical_action_committed(facts: Dictionary)
 signal tactical_phase_completed(completed_side: int)
 
 const Flash = preload("res://scripts/ui/CommanderFlash.gd")
+const ActionShow = preload("res://scripts/ui/CampaignActionShow.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
 const Conquest = preload("res://scripts/core/ConquestOpening.gd")
 const Commands = preload("res://scripts/core/MatchCommands.gd")
@@ -76,6 +77,7 @@ var _ai_running := false
 var _ai_actions_left := 0
 var _ai_counts: Dictionary = {}
 var _ai_delay := 0.0
+var _power_pause := 0.0 # What a leader did is seen before the next order.
 var _ai_last_action_observable := false
 var _ai_last_action_attack := false
 var _ai_start_credits := 0
@@ -145,6 +147,7 @@ const WEATHER_TRANSITION_SECONDS := 1.4
 const TAP_DRAG_LIMIT := 18.0
 const COMBAT_EFFECT_SECONDS := 0.55
 const HitTiming = preload("res://scripts/ui/HitTiming.gd")
+const ActionTimeline = preload("res://scripts/ui/ActionTimeline.gd")
 # An observed enemy attack stays on screen until its impact, the damage and
 # the answer have been seen; moves keep the shorter cadence.
 const AI_ATTACK_INTERVAL := 1.20
@@ -152,6 +155,12 @@ const AI_ATTACK_INTERVAL := 1.20
 static var _effect_serial := 0
 # Visual-only state. Never exported to save files or read by game rules.
 var combat_effects: Array[Dictionary] = []
+var mend_effects: Array[Dictionary] = []
+# In the first chapter and in the Academy the turn of the rival is resolved at
+# once, but seen as in the rest of the story: one after another, each with its
+# sound when its moment comes.
+var quick_show := false
+var _timeline: ActionTimeline
 
 func _ready() -> void:
     mouse_filter = Control.MOUSE_FILTER_STOP
@@ -277,6 +286,7 @@ func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = fa
     last_enemy_turn_report = ""
     last_economy_report = ""
     combat_effects.clear()
+    mend_effects.clear()
     if is_instance_valid(_sfx):
         _sfx.stop_all()
     # When the user selects Red to open a single-player battle, complete
@@ -875,13 +885,20 @@ func _process(delta: float) -> void:
     if not combat_effects.is_empty():
         for effect in combat_effects:
             effect["elapsed"] = float(effect["elapsed"]) + fx_dt
+            _sound_due(effect)
         for i in range(combat_effects.size()-1,-1,-1):
             if float(combat_effects[i]["elapsed"]) >= COMBAT_EFFECT_SECONDS:
                 combat_effects.remove_at(i)
         needs_redraw = true
+    for i in range(mend_effects.size()-1,-1,-1):
+        mend_effects[i]["elapsed"] += fx_dt
+        _sound_due(mend_effects[i])
+        if mend_effects[i]["elapsed"] >= COMBAT_EFFECT_SECONDS:
+            mend_effects.remove_at(i)
     if not motion_effects.is_empty():
         for effect in motion_effects:
             effect["elapsed"] = float(effect["elapsed"]) + fx_dt
+            _sound_due(effect)
         for i in range(motion_effects.size()-1,-1,-1):
             if float(motion_effects[i]["elapsed"]) >= float(motion_effects[i].get("duration",0.32)):
                 motion_effects.remove_at(i)
@@ -912,6 +929,8 @@ func _process(delta: float) -> void:
                 _ai_delay = 0.0
                 if _ai_last_action_observable:
                     _ai_delay = AI_ATTACK_INTERVAL if _ai_last_action_attack else AI_PRESENTATION_INTERVAL
+                _ai_delay = maxf(_ai_delay,_power_pause)
+                _power_pause = 0.0
             needs_redraw = true
     if needs_redraw:
         queue_redraw()
@@ -1127,6 +1146,43 @@ func _flush_sfx_receipts() -> void:
         if _sfx_receipt_current(receipt):
             _play_sfx_receipt(receipt)
 
+# What a cue sounds like: now, or when its moment comes.
+func _sound_cue(cue: Dictionary, receipt: Dictionary) -> void:
+    if _timeline == null:
+        _route_sfx_receipt(receipt)
+    else:
+        cue["receipt"] = receipt.duplicate(true)
+
+func _sound_due(cue: Dictionary) -> void:
+    if cue["elapsed"] >= 0.0 and cue.has("receipt"):
+        _route_sfx_receipt(cue["receipt"])
+        cue.erase("receipt")
+    elif cue["elapsed"] >= 0.0 and cue.has("sound"):
+        _play_public_action_sfx(cue["sound"])
+        cue.erase("sound")
+
+# The player goes on before everything has been told: who was still to set off
+# is there already, and the shots that were not fired are not waited for.
+func _skip_waiting() -> void:
+    if not quick_show:
+        return # Only what a leader has just done waits there, for a moment.
+    for motion in motion_effects:
+        if motion["elapsed"] < 0.0:
+            motion["elapsed"] = motion["duration"]
+            motion.erase("receipt")
+    for i in range(combat_effects.size()-1,-1,-1):
+        if combat_effects[i]["elapsed"] < 0.0:
+            combat_effects.remove_at(i)
+
+# Another battle takes this board: nothing of the last one is seen on it.
+func clear_show() -> void:
+    motion_effects.clear()
+    combat_effects.clear()
+    mend_effects.clear()
+    unit_headings.clear()
+    if is_instance_valid(_sfx):
+        _sfx.stop_all()
+
 func _record_move_effect(before: Dictionary, after: Dictionary, unit_id: String, committed_path: Array = []) -> void:
     if unit_id.is_empty():
         return
@@ -1142,7 +1198,7 @@ func _record_move_effect(before: Dictionary, after: Dictionary, unit_id: String,
             break
     if old.is_empty() or current.is_empty() or old["pos"] == current["pos"]:
         return
-    if _ai_running and not ai_detailed:
+    if _ai_running and not ai_detailed and _timeline == null:
         return
     var motion := RouteMotion.record(before,after,old,current["pos"],presentation_viewer(before),_ai_running,committed_path)
     if motion.is_empty():
@@ -1150,8 +1206,11 @@ func _record_move_effect(before: Dictionary, after: Dictionary, unit_id: String,
     var destination: Vector2i=current["pos"]
     var terrain: Array=after.get("terrain",[])
     var surface: String=str(terrain[destination.y][destination.x]) if not terrain.is_empty() and Rules.inside(destination,terrain) else ""
-    _route_sfx_receipt({"kind":"move","id":unit_id,"role":str(old.get("role","line")),"weather":Weather.from_state(after),"terrain":surface,"biome":Winter.from_state(after)})
     _retire_movement(unit_id)
+    if _timeline != null:
+        motion["duration"] = ActionTimeline.walk(motion["path"].size()-1,false)
+        _timeline.move(motion)
+    _sound_cue(motion,{"kind":"move","id":unit_id,"role":str(old.get("role","line")),"weather":Weather.from_state(after),"terrain":surface,"biome":Winter.from_state(after)})
     var path: Array = motion["path"]
     unit_headings[unit_id] = path[-1] - path[-2]
     motion_effects.append(motion)
@@ -1165,8 +1224,9 @@ func _retire_movement(unit_id: String) -> void:
             motion_effects.remove_at(i)
 
 func _record_attack_effect(before: Dictionary, result: Dictionary, attacker_id: String, defender_id: String) -> void:
-    _retire_movement(attacker_id)
-    _retire_movement(defender_id)
+    if _timeline == null:
+        _retire_movement(attacker_id)
+        _retire_movement(defender_id)
     if attacker_id.is_empty() or defender_id.is_empty():
         return
     var shot_from := Vector2i(-1,-1)
@@ -1230,8 +1290,10 @@ func _record_attack_effect(before: Dictionary, result: Dictionary, attacker_id: 
     }
     _effect_serial += 1
     effect["serial"] = _effect_serial
+    if _timeline != null:
+        _timeline.shot(effect)
     combat_effects.append(effect)
-    _route_sfx_receipt({"kind":"attack","id":attacker_id if effect["origin"].x>=0 else "","role":str(effect["attacker_role"]),"target_id":defender_id,"effect":effect})
+    _sound_cue(effect,{"kind":"attack","id":attacker_id if effect["origin"].x>=0 else "","role":str(effect["attacker_role"]),"target_id":defender_id,"effect":effect})
     while combat_effects.size() > 8:
         combat_effects.pop_front()
     queue_redraw()
@@ -1240,7 +1302,8 @@ func _record_attack_effect(before: Dictionary, result: Dictionary, attacker_id: 
 # Reuse the bounded combat queue; never animate a hidden target or expose
 # an unseen firing origin. No visual field is written into battle state.
 func _record_camp_attack_effect(before:Dictionary,result:Dictionary,attacker_id:String)->void:
-    _retire_movement(attacker_id)
+    if _timeline == null:
+        _retire_movement(attacker_id)
     if not result.get("valid",false) or not result.get("camp_pos") is Vector2i:
         return
     var target:Vector2i=result["camp_pos"]
@@ -1276,14 +1339,18 @@ func _record_camp_attack_effect(before:Dictionary,result:Dictionary,attacker_id:
         "consumed":origin.x>=0 and not str(result.get("consumed_unit_id","")).is_empty()}
     _effect_serial += 1
     effect["serial"] = _effect_serial
+    if _timeline != null:
+        _timeline.shot(effect)
     combat_effects.append(effect)
-    _route_sfx_receipt({"kind":"attack","id":attacker_id if effect["origin"].x>=0 else "","role":str(effect["attacker_role"]),"effect":effect})
+    _sound_cue(effect,{"kind":"attack","id":attacker_id if effect["origin"].x>=0 else "","role":str(effect["attacker_role"]),"effect":effect})
     while combat_effects.size()>8:
         combat_effects.pop_front()
     queue_redraw()
 
 func _draw_combat_effects(tile: float, board_origin: Vector2) -> void:
     for effect in combat_effects:
+        if effect["elapsed"] < 0.0:
+            continue
         var progress: float = clampf(float(effect["elapsed"]) / COMBAT_EFFECT_SECONDS, 0.0, 1.0)
         var alpha: float = 1.0 - progress
         var target: Vector2i = effect["target"]
@@ -1756,7 +1823,46 @@ func _present_power(before:Dictionary,summary:String,enemy:bool)->void:
     # Only public commander identity and effect are announced under fog.
     if enemy and Visibility.enabled(before):
         summary="Tu aliado ha activado su poder." if int(before["faction"]) == 0 else "El rival ha activado su poder."
-    Flash.present(self,power.key,power.name,summary,battery_saver)
+    var wait: float = 0.0 if _ai_running and not ai_detailed else Flash.BRIEF
+    var told: bool = _record_changes(before,power.key,wait)
+    if told and _ai_running:
+        _power_pause = wait+1.2
+    Flash.present(self,power.key,power.name,summary,battery_saver,told)
+
+# What each unit gained or lost without a shot, as far as this player sees it:
+# by the power of a leader, told on the map once its card has been read, or at
+# the end of a turn. False if there is nothing to see.
+func _record_changes(before: Dictionary, leader: String, wait: float) -> bool:
+    var viewer: int = presentation_viewer(before)
+    var fog: bool = Visibility.enabled(before)
+    var left := {}
+    for unit in state["units"]:
+        left[unit["id"]] = int(unit["hp"])
+    var struck := 0
+    var mended := false
+    for unit in before["units"]:
+        var change: int = left.get(unit["id"],unit["hp"])-unit["hp"]
+        if change == 0 or unit["hp"] <= 0 or (fog and not Visibility.is_unit_visible(before,viewer,unit["id"])):
+            continue
+        _effect_serial += 1
+        if change > 0:
+            var mend: Dictionary = ActionShow.mend(_effect_serial,viewer,unit,change,wait)
+            if not mended:
+                mend["sound"] = "supply"
+            mended = true
+            mend_effects.append(mend)
+            continue
+        var effect := {"viewer":viewer,"actor_id":"","target_id":unit["id"],"origin":Vector2i(-1,-1),"target":unit["pos"],
+            "destroyed":unit["hp"]+change <= 0,"attacker_role":"","defender_role":unit.get("role","line"),"damage":-change,
+            "counter_damage":0,"counter_destroyed":false,"consumed":false,"serial":_effect_serial}
+        ActionShow.power(effect,leader,struck,wait)
+        if leader.is_empty():
+            effect["note"] = ActionShow.STRANDED
+        if struck < 5:
+            effect["receipt"] = {"kind":"attack","id":"","role":"","effect":effect.duplicate()}
+        combat_effects.append(effect)
+        struck += 1
+    return struck > 0 or mended
 
 func can_purchase_selected(role: String) -> bool:
     if campaign_locked or _ai_running or selected_factory_pos == Vector2i(-1,-1) or not pending_order.is_empty() or not Opening.can_order(state):
@@ -2116,10 +2222,13 @@ func _finish_own_turn(result: Dictionary) -> void:
         _sfx_3d_receipts.clear()
         motion_effects.clear()
         combat_effects.clear()
+        mend_effects.clear()
         if is_instance_valid(_sfx):
             _sfx.stop_all()
         unit_headings.clear()
         inspected_cell = Vector2i(-1,-1)
+    if ai_enabled:
+        _record_changes(previous,"",0.0)
     tactical_phase_completed.emit(int(previous["faction"]))
     selected_id = ""
     inspected_enemy_id = ""
@@ -2192,11 +2301,11 @@ func _may_command() -> bool:
 
 # Every order given on this phone goes through here.
 func _carry(order: Dictionary) -> Dictionary:
-    if remote == null:
-        return Orders.apply(state,order)
-    var result: Dictionary = remote.carry(state,order)
+    var result: Dictionary = Orders.apply(state,order) if remote == null else remote.carry(state,order)
     if result.get("refused",false):
         state = result["state"] # The board of the other phone rules.
+    if result.get("valid",false):
+        _skip_waiting()
     return result
 
 # Seats this board in a match against another phone.
@@ -2280,6 +2389,7 @@ func _begin_ai_turn(again: bool = false) -> bool:
     if not again:
         _ai_counts = {"move":0,"attack":0,"produce":0,"resupply":0,"deploy_camp":0,"attack_camp":0}
     _ai_delay = 0.0
+    _power_pause = 0.0
     _ai_last_action_observable = false
     _ai_running = true
     return true
@@ -2382,6 +2492,7 @@ func _complete_ai_turn() -> void:
         next = Session.end_turn(state)
     if next.get("valid", false):
         state = next["state"]
+        _record_changes(before_score,"",0.0)
         tactical_phase_completed.emit(int(before_score["faction"]))
         if _begin_ai_turn(true):
             return
@@ -2433,10 +2544,13 @@ func _play_ai_turn() -> void:
 func _run_ai_turns() -> void:
     if remote != null:
         return # A person takes the time they need.
+    if quick_show:
+        _timeline = ActionTimeline.new()
     while _ai_running:
         while _advance_ai_action():
             pass
         _complete_ai_turn()
+    _timeline = null
 
 # Derive reports from actual post-turn state, never inferred intentions.
 # Scores are public mission information; no hidden positions are exposed.
@@ -2507,6 +2621,7 @@ func _adopt_battle(restored: Dictionary, recovered: bool, from_editor: bool) -> 
     motion_effects.clear()
     unit_headings.clear()
     combat_effects.clear()
+    mend_effects.clear()
     if is_instance_valid(_sfx):
         _sfx.stop_all()
     selected_factory_pos = Vector2i(-1,-1)
@@ -2567,6 +2682,7 @@ func resume_autosave() -> bool:
     motion_effects.clear()
     unit_headings.clear()
     combat_effects.clear()
+    mend_effects.clear()
     if is_instance_valid(_sfx):
         _sfx.stop_all()
     selected_factory_pos = Vector2i(-1,-1)

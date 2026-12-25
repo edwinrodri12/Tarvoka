@@ -24,6 +24,7 @@ const ENTRANCE := &"tarvoka_story_entrance"
 const EDGE := 9.0
 const RADIO_SECONDS := 9.0
 const OVER := ["won","completed","lost","failed"]
+const LONGEST_LOOK := 5.0
 
 # What the settings screen reads from a skirmish board.
 class Display extends Control:
@@ -49,7 +50,9 @@ var chapter := 0
 var level_box: VBoxContainer # The level of the mission, in the briefing.
 var level_picker: Picker
 var level_dialog: ConfirmationDialog
+var veil: Control # Over the panels while the last order is being seen.
 
+var _look_left := 0.0
 var _wanted := "" # Asked for in the middle of a mission, still to be confirmed.
 var _mission: Callable
 var _saved: Callable
@@ -126,6 +129,15 @@ func _init(spec: Dictionary) -> void:
 	add_child(next_button)
 	Chrome.emphasize(next_button,"primary")
 	next_button.hide()
+	veil = Control.new()
+	veil.name = "UltimaMirada"
+	veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	veil.gui_input.connect(func(event: InputEvent):
+		if event is InputEventMouseButton and event.pressed:
+			_show_panels(0.12))
+	veil.hide()
+	add_child(veil)
+	move_child(tools,-1) # Leaving, or the settings, wait for nothing.
 	if spec.has("legacy"):
 		spec["legacy"].hide()
 	side.minimum_size_changed.connect(arrange,CONNECT_DEFERRED)
@@ -348,6 +360,7 @@ func sync() -> void:
 		_was_waiting = waiting
 		_open = waiting
 		_apply_open()
+		_hold_panels()
 	else:
 		_sync_level()
 	var message: String = _radio.call()
@@ -358,6 +371,20 @@ func sync() -> void:
 			_radio_left = RADIO_SECONDS
 			radio_card.show()
 	arrange()
+
+# The report of the mission, or a question of the story, covers a good part of
+# the map: it waits until the order that brought it has been seen there.
+func _hold_panels() -> void:
+	var hold: bool = _open and native.showing()
+	veil.visible = hold
+	_look_left = LONGEST_LOOK
+	for panel: Control in [side,next_button]:
+		panel.modulate.a = 0.0 if hold else 1.0
+
+func _show_panels(seconds: float) -> void:
+	veil.hide()
+	for panel: Control in [side,next_button]:
+		create_tween().tween_property(panel,"modulate:a",1.0,seconds)
 
 func arrange() -> void:
 	if side == null or tools == null or not is_inside_tree():
@@ -377,7 +404,7 @@ func arrange() -> void:
 	status.custom_minimum_size.x = 0.0
 	if capsule.get_combined_minimum_size().x > free:
 		status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		status.custom_minimum_size.x = maxf(160.0,free-70.0)
+		_set_width(status,maxf(160.0,free-70.0))
 	capsule.position = room.position
 	capsule.size = capsule.get_combined_minimum_size()
 	if capsule.size.x > free:
@@ -393,12 +420,25 @@ func arrange() -> void:
 	next_button.position = Vector2(room.position.x+(room.size.x-width-next_button.size.x)*0.5,room.end.y-next_button.size.y-14.0)
 	if radio_card.visible:
 		var wide: float = clampf(room.size.x-width-EDGE*2.0,220.0,620.0)
-		radio_text.custom_minimum_size.x = wide-20.0
+		_set_width(radio_text,wide-20.0)
 		radio_card.size = Vector2(wide,0.0)
 		radio_card.size.y = radio_card.get_combined_minimum_size().y
 		radio_card.position = Vector2(room.position.x,room.end.y-radio_card.size.y)
 
+# A text that wraps only knows how tall it is once it has its width, and its
+# container gives it one a frame later: the first message of the radio was
+# measured one letter wide and covered half the map, empty.
+static func _set_width(text: Label, width: float) -> void:
+	text.custom_minimum_size.x = width
+	text.size.x = width
+	text.update_minimum_size() # It keeps the last height that it was asked for.
+
 func _process(delta: float) -> void:
+	native.actions.quiet = is_instance_valid(interlude)
+	if veil.visible:
+		_look_left -= delta
+		if _look_left <= 0.0 or not native.showing():
+			_show_panels(0.3)
 	if radio_card.visible:
 		_radio_left -= delta
 		if _radio_left <= 0.0:

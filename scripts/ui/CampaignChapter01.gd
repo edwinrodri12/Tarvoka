@@ -54,6 +54,7 @@ func _ready() -> void:
     board.autosave_enabled = false # Never overwrite skirmish autosave.
     board.require_order_confirmation = true
     board.ai_enabled = true
+    board.quick_show = true
     board.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     board.size_flags_vertical = Control.SIZE_EXPAND_FILL
     board.tactical_action_committed.connect(_on_tactical_action)
@@ -62,6 +63,7 @@ func _ready() -> void:
     board.set_isometric(true)
     native_board = NativeBoard.new()
     board.add_child(native_board)
+    native_board.cues = board
     native_board.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     native_board.cell_pressed.connect(board.tap_tactical_cell)
     native_board.hide()
@@ -253,6 +255,8 @@ func _set_board(data: Dictionary) -> void:
     board.show()
     minimap.show()
     restart_button.text = "Reiniciar"
+    board.clear_show()
+    native_board.forget()
     board.state = data["battle"].duplicate(true)
     board.ai_enabled = true
     board.autosave_enabled = false
@@ -399,6 +403,8 @@ func _sync_native() -> void:
     if not use_native_3d or mission.is_empty():
         native_board.hide_board()
         return
+    if board.get("_ai_running"):
+        return # The whole turn of the rival is shown when it ends.
     var labels: Dictionary = {}
     for i in range(board.campaign_markers.size()):
         labels[board.campaign_markers[i]] = "BALIZA %d" % (i+1)

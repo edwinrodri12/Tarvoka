@@ -220,6 +220,7 @@ func _fixture() -> void:
     electronic_board_baseline.clear()
     board.fixed_support_id = ""
     board.new_game(BRIDGES if lesson == MOVE else 0)
+    board.clear_show()
     board.message = "Selecciona una unidad o instalación según la lección."
     if lesson == MOVE:
         return

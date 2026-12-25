@@ -8,6 +8,7 @@ const Combat = preload("res://scripts/core/BattleActions.gd")
 const Turns = preload("res://scripts/core/Turns.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
+const Tape = preload("res://scripts/core/ActionTape.gd")
 
 static func unit(field: Dictionary, id: String) -> Dictionary:
     for item in field["units"]:
@@ -40,6 +41,8 @@ static func fire(field: Dictionary, source: String, target: String, side: int,
         Rules.map_size(terrain),terrain)
     if not shot["valid"]:
         return false
+    if Tape.listening():
+        Tape.fired(field["units"],shot,source,target)
     field["units"] = shot["units"]
     return true
 

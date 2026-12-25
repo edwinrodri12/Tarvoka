@@ -20,6 +20,9 @@ const NativeFramebuffer = preload("res://scripts/ui/NativeFramebuffer3D.gd")
 const FullBoard = preload("res://scripts/ui/FullBoardCamera.gd")
 const UnitStatus = preload("res://scripts/ui/UnitStatusOverlay3D.gd")
 const ObjectiveOverlay = preload("res://scripts/ui/CampaignObjectiveOverlay.gd")
+const ActionShow = preload("res://scripts/ui/CampaignActionShow.gd")
+const HitFeedback = preload("res://scripts/ui/BattleHitFeedback3D.gd")
+const Motion = preload("res://scripts/ui/BattlePublicMotion3D.gd")
 const OBJECTIVE := Color(1.0,0.83,0.29,0.34)
 const SELECTED := Color(1.0,0.86,0.36,0.42)
 var _native_framebuffer = NativeFramebuffer.new()
@@ -65,6 +68,19 @@ var full_board := true
 # The briefing calls the units by these names.
 var name_units := true
 var name_everyone := false # The Academy also names the rival.
+# An order is seen as in a skirmish: who moves walks there, who fires is seen
+# firing. The mission tells its steps (tell); the first chapter and the Academy
+# are played on a TouchBoard, which has cues of its own.
+var actions: ActionShow
+var cues: Control
+var feedback: HitFeedback
+var motion := Motion.new()
+var _steps: Variant = null
+# Drawn although the field no longer has them: id -> whether it gets into a
+# transport; otherwise it falls.
+var _leaving: Dictionary = {}
+var _water_clock := 0.0
+var _water_tick := 0.0
 
 func _ready() -> void:
     mouse_filter = Control.MOUSE_FILTER_STOP
@@ -102,12 +118,20 @@ func _ready() -> void:
     camera.projection = Camera3D.PROJECTION_ORTHOGONAL
     preview.add_child(camera)
     camera.current = true
+    feedback = HitFeedback.new()
+    feedback.every_role = true
+    preview.add_child(feedback)
+    motion.carries_all = true
+    actions = ActionShow.new()
+    add_child(actions)
+    cues = actions
     objectives = ObjectiveOverlay.new()
     add_child(objectives)
     objectives.bind(holder,preview,camera)
     unit_status = UnitStatus.new()
     add_child(unit_status)
     unit_status.bind(holder,preview,camera)
+    unit_status.feedback = feedback
     objectives.status = unit_status
     holder.resized.connect(_resize_target)
     hide()
@@ -136,6 +160,8 @@ func hide_board() -> void:
     if is_instance_valid(unit_status):
         unit_status.clear()
         objectives.show_places([])
+    forget()
+    motion.reset()
     if is_instance_valid(scene):
         scene.free()
     scene = null
@@ -165,12 +191,100 @@ func _resize_target() -> void:
         holder.stretch_shrink = clampi(ceili(maxf(holder.size.x/cap.x,holder.size.y/cap.y)),1,8)
     _update_camera()
 
+# The steps of the order whose result comes with the next picture. A new
+# mission, or one that is resumed, tells nothing: it is just there.
+func tell(steps: Array) -> void:
+    _steps = steps
+
+# Something of the last order is still to be seen.
+func showing() -> bool:
+    return is_instance_valid(scene) and not (cues.motion_effects.is_empty() and cues.combat_effects.is_empty() and cues.mend_effects.is_empty() and not feedback.telling())
+
+# Another battle takes the board: nothing of the last one is seen on it.
+func forget() -> void:
+    _steps = null
+    _leaving.clear()
+    motion.clear_headings()
+    if is_instance_valid(actions):
+        actions.clear()
+        feedback.reset()
+
+# Gets the last order ready to be seen on the new picture, before the old one
+# is freed. Whoever is lost in it, or gets into a transport, is added to the
+# units to be drawn and leaves when its moment comes.
+func _stage(visual: Dictionary, sight: Dictionary, steps: Variant, player_faction: int) -> void:
+    if _saved_field.is_empty() or not is_instance_valid(scene):
+        actions.clear()
+        feedback.reset()
+        _leaving.clear()
+        return
+    if cues == actions:
+        if steps == null or player_faction != _saved_faction:
+            forget()
+            return
+        motion.conclude(actions,0)
+        actions.tell(_saved_field,_saved_sight,visual,sight,steps)
+    feedback.settle(scene)
+    _leaving.clear()
+    var tiles: Dictionary = {}
+    for cue in cues.motion_effects:
+        if cue.get("boards",false):
+            tiles[cue["id"]] = cue["to"]
+            _leaving[cue["id"]] = true
+    for effect in cues.combat_effects:
+        if int(effect.get("serial",0)) <= feedback.told() or bool(effect.get("structure",false)):
+            continue
+        if bool(effect["destroyed"]):
+            tiles[effect["target_id"]] = effect["target"]
+        if bool(effect.get("counter_destroyed",false)) or bool(effect.get("consumed",false)):
+            tiles[effect["actor_id"]] = effect["origin"]
+    for unit in _saved_field.get("units",[]):
+        if tiles.has(unit["id"]) and int(unit["hp"]) > 0:
+            var last: Dictionary = unit.duplicate(true)
+            last["pos"] = tiles[unit["id"]]
+            if not _leaving.has(unit["id"]):
+                _leaving[unit["id"]] = false
+            last["leaves"] = "aboard" if _leaving[unit["id"]] else "fallen"
+            visual["units"].append(last)
+
+# One moment of what is being told, on the same clock for everybody.
+func _present(delta: float) -> void:
+    if not is_instance_valid(scene):
+        return
+    if cues == actions:
+        actions.advance(delta)
+    feedback.advance(delta,cues,0,scene,cells)
+    motion.step(scene,cells,cues,0,feedback)
+    for id in _leaving.keys():
+        if feedback.awaits(id) or (_leaving[id] and cues.motion_effects.any(func(cue: Dictionary) -> bool: return cue["id"] == id)):
+            continue
+        _leaving.erase(id)
+        var gone: Node = scene.get_node_or_null(NodePath("Unidad3D_"+str(id)))
+        if gone != null:
+            gone.free()
+
+# As in a skirmish: ten small steps a second, none to save battery.
+func _advance_water(delta: float) -> void:
+    if _battery_saver or not is_instance_valid(scene) or not scene.has_meta("water_material_v40"):
+        return
+    _water_tick += maxf(delta,0.0)
+    if _water_tick >= 0.1:
+        _water_clock = fposmod(_water_clock+_water_tick,100.0)
+        _water_tick = 0.0
+        _place_water()
+
+func _place_water() -> void:
+    if scene.has_meta("water_material_v40"):
+        (scene.get_meta("water_material_v40") as StandardMaterial3D).uv1_offset = Vector3(_water_clock*0.01,_water_clock*0.02,0.0)
+
 func sync_board(field: Dictionary, selected: String, pending: Vector2i,
         moves: Dictionary, attacks: Dictionary, labels: Dictionary,
         enabled: bool, player_faction: int, sight: Dictionary = {}, night: bool = false, props: Array = []) -> bool:
     if not is_instance_valid(preview) or not Rules.valid_terrain(field.get("terrain",[])):
         hide_board()
         return false
+    var steps: Variant = _steps
+    _steps = null
     var old_props: Dictionary = MissionProps.public_positions(mission_props)
     var rebuild: bool = not is_instance_valid(scene) or field != _saved_field or scenery != _saved_scenery or sight != _saved_sight or player_faction != _saved_faction or night != _night
     if rebuild or interactive!=enabled:
@@ -187,6 +301,7 @@ func sync_board(field: Dictionary, selected: String, pending: Vector2i,
                 if int(unit.get("faction",-1)) == 0 or sight["visible"].has(unit.get("pos")):
                     public_units.append(unit)
             visual["units"] = public_units
+        _stage(visual,sight,steps,player_faction)
         var faction: int = clampi(player_faction,0,Style.FACTIONS.size()-1)
         var rival: int = 1 if faction != 1 else 0
         visual["visual_factions"] = {"0":Style.FACTIONS[faction]["key"],"1":Style.FACTIONS[rival]["key"]}
@@ -209,8 +324,16 @@ func sync_board(field: Dictionary, selected: String, pending: Vector2i,
         cells = scene.get_meta("public_cells")
         dimensions = scene.get_meta("board_size")
         FullBoard.apply(scene,full_board)
+        feedback.transform = scene.transform
+        actions.battery_saver = _battery_saver
+        actions.set_ground(visual)
+        _place_water()
+        motion.reset()
+        motion.apply_headings(scene,dimensions,0)
         unit_status.names = _unit_names(visual)
         unit_status.refresh(scene,visual,0)
+        feedback.set_wounded(unit_status.wounded())
+        _present(0.0)
         _saved_field = field.duplicate(true)
         _saved_sight = sight.duplicate(true)
         _saved_scenery = scenery.duplicate(true)
@@ -272,6 +395,7 @@ func set_full_board(enabled: bool) -> void:
     full_board = enabled
     if is_instance_valid(scene):
         FullBoard.apply(scene,enabled)
+        feedback.transform = scene.transform
         _climate.void_color = FullBoard.VOID if enabled else Color.TRANSPARENT
         _climate.advance(0.0,_battery_saver,GraphicsPrefs.enabled("shadows"),GraphicsPrefs.enabled("weather_effects"))
         _place_objectives()
@@ -400,6 +524,8 @@ func _process(_delta: float) -> void:
         _reset_input()
     if is_instance_valid(_climate):
         _climate.advance(_delta,_battery_saver,GraphicsPrefs.enabled("shadows"),GraphicsPrefs.enabled("weather_effects"))
+    _present(_delta)
+    _advance_water(_delta)
     if _native_framebuffer.active:
         _native_framebuffer.sync(holder,preview)
         return

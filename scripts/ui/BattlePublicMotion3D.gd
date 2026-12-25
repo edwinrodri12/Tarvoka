@@ -27,6 +27,9 @@ const HOLD_FRAMES := 150
 # so those units jumped there (Edwin, S23, 21-dic: "no giran"). For them
 # the model follows the public route cell by cell, facing each leg.
 const DRIVER_ROUTE := ["mlrs","mobile_aa","fighter","bomber"]
+# The board of the story has none of those drivers: there this moves, turns
+# and poses every role by itself.
+var carries_all := false
 var _yaws := {}
 var _hold := {}
 # id -> {"model": Node3D, "rest": Vector3, "yaw": float} while a route slides.
@@ -102,22 +105,51 @@ func apply_headings(scene: Node3D, dims: Vector2i, viewer: int) -> int:
         var role: String = str(child.get_meta("tarvoka_logical_role", ""))
         var cell: Variant = child.get_meta("cell", Vector2i(-9999, -9999))
         var id: String = str(child.name).substr("Unidad3D_".length())
-        if role in HEADING_ONLY and cell is Vector2i:
+        if role in HEADING_ONLY and cell is Vector2i and not carries_all:
             var yaw: Variant = _yaw_side(viewer).get(id, null)
             if yaw is float:
                 (child as Node3D).rotation.y = yaw
                 applied += 1
             continue
-        if role not in ROLES or not cell is Vector2i:
+        if not _carried(role) or not cell is Vector2i:
             continue
-        var heading: Vector2i = _side(viewer).get(id, default_heading(cell, dims))
+        var heading: Vector2i = _side(viewer).get(id, default_heading(cell, dims) if not carries_all else _facing(scene, child, cell, dims))
         _resting[id] = heading
+        if carries_all:
+            _side(viewer)[id] = heading
         apply_rest_heading(child, Terrain.tactical_art_role(role), heading)
         applied += 1
     return applied
 
+# In a mission the sides may begin anywhere: everybody faces the nearest rival
+# in sight, once and for all, and nobody waits with its back to the enemy.
+static func _facing(scene: Node3D, model: Node3D, cell: Vector2i, dims: Vector2i) -> Vector2i:
+    var way := Vector2i.ZERO
+    for other in scene.get_children():
+        if str(other.name).begins_with("Unidad3D_") and other.get_meta("faction") != model.get_meta("faction"):
+            var gap: Vector2i = other.get_meta("cell")-cell
+            if way == Vector2i.ZERO or gap.length_squared() < way.length_squared():
+                way = gap
+    if way == Vector2i.ZERO:
+        return default_heading(cell,dims)
+    return Vector2i(signi(way.x),0) if absi(way.x) >= absi(way.y) else Vector2i(0,signi(way.y))
+
+func _carried(role: String) -> bool:
+    return role in ROLES or (carries_all and role in HEADING_ONLY)
+
+# The next picture is about to be built: whoever is still on the way, or has
+# yet to fire, will stand there as if everything had been seen.
+func conclude(board: Control, viewer: int) -> void:
+    for cue in board.motion_effects:
+        var path: Array = cue["path"]
+        if path[-1] != path[-2]:
+            _side(viewer)[cue["id"]] = path[-1]-path[-2]
+    for cue in board.combat_effects:
+        if not cue["actor_id"].is_empty() and _infantry(Terrain.tactical_art_role(cue["attacker_role"])):
+            _side(viewer)[cue["actor_id"]] = cue["target"]-cue["origin"]
+
 func _actor(scene: Node3D, id: String, cell: Vector2i, role: String) -> Node3D:
-    if role not in ROLES or id.is_empty():
+    if not _carried(role) or id.is_empty():
         return null
     var model: Node3D = _active[id].model if _active.has(id) else scene.get_node_or_null(NodePath("Unidad3D_"+id)) as Node3D
     if not is_instance_valid(model) or model.get_parent()!=scene or model.name!="Unidad3D_"+id:
@@ -172,15 +204,25 @@ func step(scene: Node3D, cells: Dictionary, board: Control, viewer: int, feedbac
         if cue.get("viewer")!=viewer or not cue.has("path"):
             continue
         var id: String = cue.id
-        if cue.get("role") in HEADING_ONLY:
+        if cue.get("role") in HEADING_ONLY and not carries_all:
             if _turn_toward(scene,cells,cue,viewer):
                 sliding[id] = true
             continue
         var model := _actor(scene,id,cue.to,cue.role)
         if model==null or model.get_meta("faction")!=cue.side:
             continue
-        var point := Route.sample(cue)
         var rest: Transform3D = _active[id].rest
+        if float(cue.elapsed) < 0.0 or cue.from == cue.to:
+            # Not its turn yet: it stands where it was, as it was. Somebody
+            # who comes out of the fog is not there until then.
+            model.transform = rest
+            model.position += _ground(cells,cue.from)-_ground(cells,cue.to)
+            model.visible = float(cue.elapsed) >= 0.0 or not cue.get("enters",false)
+            seen[id] = true
+            continue
+        if cue.get("enters",false):
+            model.visible = true
+        var point := Route.sample(cue)
         model.transform = rest
         Terrain.Models.pose_model(_active[id].art,model,"move",point.phase,point.heading)
         if point.heading != Vector2i.ZERO:
@@ -191,7 +233,7 @@ func step(scene: Node3D, cells: Dictionary, board: Control, viewer: int, feedbac
         model.position = rest.origin+pos-_ground(cells,cue.to)
         seen[id] = true
     for cue in board.combat_effects:
-        if cue.get("viewer")!=viewer or not cue.has("actor_id"):
+        if cue.get("viewer")!=viewer or not cue.has("actor_id") or float(cue.elapsed) < 0.0:
             continue
         var phase := clampf(float(cue.elapsed)/board.COMBAT_EFFECT_SECONDS,0.0,1.0)
         if _attack(scene,cue.actor_id,cue.origin,cue.attacker_role,phase,cue.target-cue.origin,viewer):
@@ -199,7 +241,7 @@ func step(scene: Node3D, cells: Dictionary, board: Control, viewer: int, feedbac
     # Everyone who is hit reacts, and a surviving defender shoots back.
     for hit in hits:
         var id: String = hit.id
-        if hit.role in HEADING_ONLY:
+        if hit.role in HEADING_ONLY and not carries_all:
             if hit.role in SHAKE_ONLY:
                 var target := scene.get_node_or_null(NodePath("Unidad3D_"+id)) as Node3D
                 if target != null and target.get_meta("cell",Vector2i(-9999,-9999)) == hit.cell:
@@ -223,7 +265,7 @@ func step(scene: Node3D, cells: Dictionary, board: Control, viewer: int, feedbac
             model.rotation.z += (0.10 if hit.blast else 0.035)*sin(hit.phase*22.0)*(1.0-hit.phase)
         seen[id] = true
     for strike in strikes:
-        if strike.role in ROLES and _attack(scene,strike.id,strike.cell,strike.role,strike.phase,strike.heading,viewer):
+        if _carried(strike.role) and _attack(scene,strike.id,strike.cell,strike.role,strike.phase,strike.heading,viewer):
             seen[strike.id] = true
     # A finished slide lands exactly on its destination and keeps facing
     # the last leg (held for drivers that restore their start yaw).
@@ -248,6 +290,8 @@ func step(scene: Node3D, cells: Dictionary, board: Control, viewer: int, feedbac
             if is_instance_valid(actor.model):
                 Terrain.Models.restore_model_pose(actor.art,actor.model)
                 actor.model.transform = actor.rest
+                if carries_all:
+                    actor.model.visible = true
                 apply_rest_heading(actor.model, actor.art, _side(viewer).get(id, _resting.get(id, Vector2i.ZERO)))
                 # A soldier whose animation ended is back to its built state
                 # (test_unit_model_reuse), and soldiers are the expensive

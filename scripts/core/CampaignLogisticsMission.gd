@@ -14,6 +14,7 @@ const Combat = preload("res://scripts/core/BattleActions.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const Turns = preload("res://scripts/core/Turns.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
+const Tape = preload("res://scripts/core/ActionTape.gd")
 const Codec = preload("res://scripts/core/SaveCodec.gd")
 const Progression = preload("res://scripts/core/CampaignProgression.gd")
 
@@ -197,6 +198,8 @@ static func attack(state: Dictionary,id: String,target: String) -> Dictionary:
     var result: Dictionary = Combat.attack(state["field"]["units"],id,target,0,true,Rules.map_size(state["field"]["terrain"]),state["field"]["terrain"])
     if not result["valid"]:
         return _denied(state)
+    if Tape.listening():
+        Tape.fired(state["field"]["units"],result,id,target)
     var next: Dictionary = state.duplicate(true)
     next["field"]["units"] = result["units"]
     var fresh: Array = []
@@ -221,6 +224,8 @@ static func end_turn(state: Dictionary) -> Dictionary:
         for target in [TRUCK,GUARDS[0],GUARDS[1],RECIPIENTS[0],RECIPIENTS[1]]:
             var hit: Dictionary = Combat.attack(next["field"]["units"],HOSTILE,target,1,true,Rules.map_size(state["field"]["terrain"]),next["field"]["terrain"])
             if hit["valid"]:
+                if Tape.listening():
+                    Tape.fired(next["field"]["units"],hit,HOSTILE,target)
                 next["field"]["units"] = hit["units"]
                 fresh.append({"id":"enemy_attack","text":"El puesto rival atacó una unidad dentro de su alcance.","target":target,"damage":hit["damage"],"counter_damage":hit["counter_damage"]})
                 break

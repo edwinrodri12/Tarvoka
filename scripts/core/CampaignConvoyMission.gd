@@ -15,6 +15,7 @@ const Turns = preload("res://scripts/core/Turns.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
 const Codec = preload("res://scripts/core/SaveCodec.gd")
 const Escort = preload("res://scripts/core/CampaignEscort.gd")
+const Tape = preload("res://scripts/core/ActionTape.gd")
 
 const VERSION := 1
 const CHAPTER := "C04"
@@ -147,6 +148,8 @@ static func attack(state: Dictionary,id: String,target: String) -> Dictionary:
     var action: Dictionary = Combat.attack(state["field"]["units"],id,target,0,true,Rules.map_size(state["field"]["terrain"]),state["field"]["terrain"])
     if not action.get("valid",false):
         return _denied(state)
+    if Tape.listening():
+        Tape.fired(state["field"]["units"],action,id,target)
     var next: Dictionary = state.duplicate(true)
     next["field"]["units"] = action["units"]
     var fresh: Array = []

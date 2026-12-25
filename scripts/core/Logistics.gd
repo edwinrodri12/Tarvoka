@@ -3,6 +3,7 @@ class_name TarvokaLogistics
 
 const Rules = preload("res://scripts/core/Rules.gd")
 const Commands = preload("res://scripts/core/MatchCommands.gd")
+const Tape = preload("res://scripts/core/ActionTape.gd")
 
 # Opt-in supplies for modern battles. Legacy roles and saves without ammo/fuel
 # remain unchanged until a new modern battle explicitly equips them.
@@ -154,7 +155,10 @@ static func apply_turn_upkeep(state: Dictionary) -> Dictionary:
         if int(unit["fuel"]) > 0:
             unit["fuel"] = maxi(0, int(unit["fuel"]) - consumption)
         else:
-            unit["hp"] = maxi(0, int(unit["hp"]) - STRANDING_DAMAGE)
+            var left: int = maxi(0, int(unit["hp"]) - STRANDING_DAMAGE)
+            if Tape.listening():
+                Tape.struck(unit,left)
+            unit["hp"] = left
     return result
 
 # Preserve the lightweight helper's previous Variant equality for unusual

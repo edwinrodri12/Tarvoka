@@ -1946,8 +1946,10 @@ static func _make_mountain_ridges(parent: Node3D,cells: Dictionary,
     _remember_ground(ground,"ridges",[StudioMountains.last_signature,count])
     return count
 
+# What stands on a road stands on its asphalt: from below, the asphalt covered
+# the boots, the shadow of the aircraft and the whole floor of the air base.
 static func model_surface_y(cells: Dictionary,cell: Vector2i) -> float:
-    return height_at(cells,cell)+float(cells.get(cell,{}).get("ridge_center",0.0))
+    return height_at(cells,cell)+float(cells.get(cell,{}).get("ridge_center",0.0))+_paving(cells,cell)
 
 static func _relay_box(tool:SurfaceTool,center:Vector3,size:Vector3,basis:Basis=Basis.IDENTITY)->void:
     var part:=BoxMesh.new()
@@ -2048,8 +2050,6 @@ static func _finish_site(scene: Node3D, cell: Vector2i, site: Node3D, kind: Stri
         scene.set_meta(FinishedBuilding.CELLS,finished)
     return done
 
-# What stands on a road stands on its asphalt: from below, the asphalt covered
-# the whole floor of the air base.
 static func _paving(cells: Dictionary,cell: Vector2i) -> float:
     return ROAD_LIFT if str(cells.get(cell,{}).get("kind","")) == "road" else 0.0
 
@@ -2471,7 +2471,8 @@ static func _air_ground_shadow(model: Node3D, altitude: float) -> void:
     blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     var k: Vector3 = model.scale
     blob.scale = Vector3(1.0/maxf(k.x,0.01),1.0,1.0/maxf(k.z,0.01))
-    blob.position = Vector3(0,(-altitude+0.035)/maxf(k.y,0.01),0)
+    # Over the road next to its tile too, while it flies there.
+    blob.position = Vector3(0,(-altitude+0.035+ROAD_LIFT)/maxf(k.y,0.01),0)
     model.add_child(blob)
 static func tactical_art_role(role: String) -> String:
     match role:
@@ -3021,7 +3022,7 @@ static func _make_units(parent: Node3D,state: Dictionary,
         # to this public terrain fan. Fallbacks and water stay unchanged.
         if not adopted and role in UnitTransfer.INFANTRY and bool(model.get_meta("tarvoka_infantry_family_v1",false)) and str(cells[cell].get("kind","unknown")) not in ["water","unknown"]:
             var ground_center: float=_cell_height(cells[cell])
-            var ridge_lift: float=float(cells[cell].get("ridge_center",0.0))
+            var ridge_lift: float=float(cells[cell].get("ridge_center",0.0))+_paving(cells,cell)
             var ground_corners: PackedFloat32Array=_corners(cells,cell)
             var sampler: Callable=func(x: float,z: float)->float: return SurfaceSampler.height(ground_center,ground_corners,x,z,CELL*0.5)+ridge_lift
             var contact: Dictionary=InfantryGroundContact.align_rest(model,world_at(cell),CELL*0.5,sampler)

@@ -26,12 +26,20 @@ static var INFANTRY: Array = Roles.INFANTRY
 # These bring their own wreck (see TouchBoard.claim_native_wreck).
 const OWN_WRECK := ["corvette","landing_ship","patrol","fighter","bomber","missile_boat",
 	"submarine","usv","ucav","frigate","transport_heli","loitering"]
+const MISSILES := ["sam","mobile_aa","missile_boat","attack_heli","fighter","ucav","frigate","destroyer","piercer"]
 const MAX_PARTICLES := 224
 const STRIDE := 20
 
+# A story board has no drivers of its own for those: everybody fires and falls
+# here. There a whole round is told step by step, so who falls stays in the
+# scene until its moment comes.
+var every_role := false
+var _departures: Array[Dictionary] = []
+var _leaves := 0.0 # When the shot that is being read is fired.
 var _clock := 0.0
 var _board_id := 0
 var _last_serial := 0
+var _last_mend := 0
 var _hits: Array[Dictionary] = []
 var _strikes: Array[Dictionary] = []
 var _numbers: Array[Dictionary] = []
@@ -133,6 +141,7 @@ func reset() -> void:
 	_drains.clear()
 	_bursts.clear()
 	_particles.clear()
+	_departures.clear()
 	_wounded = []
 	for id in _wrecks:
 		if is_instance_valid(_wrecks[id].model):
@@ -144,7 +153,11 @@ func reset() -> void:
 	_mesh.buffer = _buffer
 
 func busy() -> bool:
-	return not (_hits.is_empty() and _strikes.is_empty() and _numbers.is_empty() and _wrecks.is_empty() and _bursts.is_empty() and _particles.is_empty())
+	return not (_hits.is_empty() and _strikes.is_empty() and _numbers.is_empty() and _wrecks.is_empty() and _bursts.is_empty() and _particles.is_empty() and _departures.is_empty())
+
+# A shot has still to land, or what it did to be read.
+func telling() -> bool:
+	return not (_hits.is_empty() and _strikes.is_empty() and _numbers.is_empty() and _wrecks.is_empty() and _departures.is_empty())
 
 static func _domain(role: String) -> String:
 	return Domains.domain(Roles.PROFILES.get(role,{}) if Roles.PROFILES.has(role) else Roles.Arsenal.profile(role))
@@ -165,7 +178,9 @@ func advance(delta: float, board: Control, viewer: int, scene: Node3D, cells: Di
 	if not is_instance_valid(board):
 		return
 	if _board_id != board.get_instance_id():
+		var hurt: Array = _wounded # Already those of the new scene.
 		reset()
+		_wounded = hurt
 		_board_id = board.get_instance_id()
 	_ingest(board,viewer,scene,cells)
 	_clock += clampf(delta,0.0,Timing.MAX_STEP)
@@ -174,8 +189,16 @@ func advance(delta: float, board: Control, viewer: int, scene: Node3D, cells: Di
 			if _clock >= float(list[i]["end"]):
 				list.remove_at(i)
 	for id in _drains.keys():
-		if _clock >= float(_drains[id]["start"]) + DRAIN * 2.0:
+		var drains: Array = _drains[id]
+		for i in range(drains.size()-1,-1,-1):
+			if _clock >= float(drains[i]["start"]) + DRAIN * 2.0:
+				drains.remove_at(i)
+		if drains.is_empty():
 			_drains.erase(id)
+	for i in range(_departures.size()-1,-1,-1):
+		if _clock >= float(_departures[i]["at"]):
+			_depart(scene,_departures[i])
+			_departures.remove_at(i)
 	_step_wrecks()
 	_step_particles(clampf(delta,0.0,Timing.MAX_STEP),bool(board.get("battery_saver")))
 
@@ -193,67 +216,178 @@ func _ingest(board: Control, viewer: int, scene: Node3D, cells: Dictionary) -> v
 		var defender: String = str(effect.get("defender_role",""))
 		var structure: bool = bool(effect.get("structure",false))
 		var seen_from: bool = origin.x >= 0 and cells.has(origin)
-		var impact: float = _clock + Timing.impact_at(attacker if seen_from else "")
+		_leaves = _clock + maxf(0.0,-float(effect.get("elapsed",0.0)))
+		var impact: float = _leaves + Timing.impact_at(attacker if seen_from else "")
 		var blast: bool = Sfx.public_impact_cue(effect).begins_with("explosion")
 		if seen_from and not bool(effect.get("consumed",false)):
 			_shot(anchor(cells,origin,attacker),anchor(cells,target,defender),impact,blast,attacker)
+		var power: String = str(effect.get("power",""))
+		if not power.is_empty() and blast:
+			_from_the_sky(anchor(cells,target,defender),impact,power == "orden_onix")
 		_receive({"id":str(effect.get("target_id","")),"cell":target,"role":defender,"from":origin,
 			"damage":int(effect.get("damage",0)),"destroyed":bool(effect.get("destroyed",false)),
-			"blast":blast,"structure":structure},impact,cells)
-		if bool(effect.get("consumed",false)) and seen_from and _wrecks.has(str(effect.get("actor_id",""))):
+			"blast":blast,"structure":structure,"spark":not power.is_empty() and not blast,"note":effect.get("note","")},impact,cells)
+		if bool(effect.get("consumed",false)) and seen_from:
 			# A kamikaze drone flies into its target instead of vanishing.
-			var dive: Dictionary = _wrecks[str(effect["actor_id"])]
-			dive["dive_to"] = anchor(cells,target,defender)
-			dive["start"] = impact
-			dive["from_clock"] = _clock
+			var diver: String = str(effect.get("actor_id",""))
+			var dive := {"dive_to":anchor(cells,target,defender),"start":impact,"from_clock":_leaves}
+			if _wrecks.has(diver):
+				_wrecks[diver].merge(dive,true)
+			elif every_role:
+				dive.merge({"id":diver,"cell":origin,"role":attacker,"at":_leaves,"shot":_leaves})
+				_departures.append(dive)
 		var counter: int = int(effect.get("counter_damage",0))
 		if seen_from and counter > 0:
 			var back: float = impact + Timing.COUNTER_AFTER
 			var counter_blast: bool = Sfx.public_impact_cue({"origin":target,"attacker_role":defender,"defender_role":attacker}).begins_with("explosion")
-			_strikes.append({"id":str(effect.get("target_id","")),"cell":target,"role":defender,
+			_strikes.append({"shot":_leaves,"id":str(effect.get("target_id","")),"cell":target,"role":defender,
 				"heading":origin-target,"start":back-STRIKE_LEAD,"end":back-STRIKE_LEAD+STRIKE})
 			_shot(anchor(cells,target,defender),anchor(cells,origin,attacker),back,counter_blast,defender)
 			_receive({"id":str(effect.get("actor_id","")),"cell":origin,"role":attacker,"from":target,
 				"damage":counter,"destroyed":bool(effect.get("counter_destroyed",false)),
 				"blast":counter_blast,"structure":false},back,cells)
+	var mends: Variant = board.get("mend_effects")
+	for cue in mends if mends is Array else []:
+		if int(cue["serial"]) <= _last_mend:
+			continue
+		_last_mend = cue["serial"]
+		if cue["viewer"] == viewer and cells.has(cue["cell"]):
+			_leaves = _clock + maxf(0.0,-float(cue["elapsed"]))
+			_mend(cue,anchor(cells,cue["cell"],cue["role"]))
+
+# A leader mends somebody: the bar goes up, and by how much.
+func _mend(cue: Dictionary, center: Vector3) -> void:
+	_numbers.append({"world":center+Vector3.UP*(0.55 if _air(cue["role"]) else 0.95),"text":"+%d" % cue["amount"],"damage":0,
+		"mend":true,"destroyed":false,"structure":false,"start":_leaves,"end":_leaves+NUMBER,"shot":_leaves})
+	if not _drains.has(cue["id"]):
+		_drains[cue["id"]] = []
+	_drains[cue["id"]].append({"damage":-int(cue["amount"]),"start":_leaves,"shot":_leaves})
+	for i in range(7):
+		var side: float = float(i)*TAU/7.0
+		_particles.append({"shot":_leaves,"p":center+Vector3(cos(side)*0.45,-0.45+0.12*float(i%3),sin(side)*0.45),"v":Vector3(0.0,1.15,0.0),
+			"born":_leaves+0.05*float(i%4),"life":0.75,"s0":0.24,"s1":0.10,"c0":Color(0.55,1.0,0.66,0.95),"c1":Color(0.22,0.85,0.45,0.0),
+			"glow":1.0,"kind":1.0,"g":0.0,"spin":0.0,"drag":0.8})
+
+# Fire that rains on somebody, or one heavy blow from above.
+func _from_the_sky(to: Vector3, impact: float, heavy: bool) -> void:
+	for i in range(1 if heavy else 3):
+		var from: Vector3 = to+(Vector3(-4.6,7.5,-2.4) if heavy else Vector3(-1.5+0.55*float(i),8.0,-1.2-0.5*float(i)))
+		var land: float = impact-(0.0 if heavy else 0.09*float(2-i))
+		var spot: Vector3 = to if heavy or i == 2 else to+Vector3(0.38 if i == 0 else -0.38,-0.2,0.26 if i == 0 else -0.22)
+		_trail(from,spot,land-0.28,0.28,0.0,0.40 if heavy else 0.26,12 if heavy else 8)
+		_streak(from,spot,land,0.28,0.60 if heavy else 0.40)
+		if i < 2 and not heavy:
+			_flash(spot,land,1.0)
 
 func _receive(hit: Dictionary, at: float, cells: Dictionary) -> void:
 	var center: Vector3 = anchor(cells,hit["cell"],hit["role"])
 	var damage: int = hit["damage"]
 	var friendly_text: String = "-%d" % damage if damage > 0 else "SIN DAÑO"
 	_numbers.append({"world":center+Vector3.UP*(0.55 if _air(hit["role"]) else 0.95),"text":friendly_text,"damage":damage,
-		"destroyed":hit["destroyed"],"structure":hit["structure"],"start":at,"end":at+NUMBER})
+		"destroyed":hit["destroyed"],"structure":hit["structure"],"note":hit.get("note",""),"start":at,"end":at+NUMBER,"shot":_leaves})
 	if damage <= 0 and not hit["destroyed"]:
 		return
+	hit["shot"] = _leaves
 	hit["start"] = at
 	hit["end"] = at + REACT
 	hit["push"] = Vector3(hit["cell"].x-hit["from"].x,0,hit["cell"].y-hit["from"].y).normalized() if hit["from"].x >= 0 else Vector3.ZERO
 	_hits.append(hit)
 	if not hit["structure"] and not hit["id"].is_empty():
-		_drains[hit["id"]] = {"damage":damage,"start":at}
+		if not _drains.has(hit["id"]):
+			_drains[hit["id"]] = []
+		_drains[hit["id"]].append({"damage":damage,"start":at,"shot":_leaves})
 	var size: float = 1.0 if hit["role"] in INFANTRY else 1.55
 	if hit["destroyed"]:
 		size *= 1.5
 		if _wrecks.has(hit["id"]):
 			_wrecks[hit["id"]]["start"] = at
-	_bursts.append({"at":at,"world":center,"size":size,"blast":hit["blast"] or hit["destroyed"],
-		"water":_naval(hit["role"]),"man":hit["role"] in INFANTRY and not hit["blast"]})
+		elif every_role and not hit["structure"]:
+			_departures.append({"id":hit["id"],"cell":hit["cell"],"role":hit["role"],"at":at,"start":at,"shot":_leaves})
+	_bursts.append({"shot":_leaves,"at":at,"world":center,"size":size,"blast":hit["blast"] or hit["destroyed"],
+		"water":_naval(hit["role"]) and not hit.get("spark",false),"man":hit["role"] in INFANTRY and not hit["blast"],"spark":hit.get("spark",false)})
 	if hit["destroyed"] and hit["role"] not in INFANTRY:
-		_bursts.append({"at":at+0.20,"world":center+Vector3(0.18,0.12,-0.1),"size":1.35,"blast":true,"water":false,"man":false})
+		_bursts.append({"shot":_leaves,"at":at+0.20,"world":center+Vector3(0.18,0.12,-0.1),"size":1.35,"blast":true,"water":false,"man":false})
 
 # A short glowing streak that lands exactly when the hit happens.
 # Launchers, ships and aircraft with their own missiles already show theirs.
 func _shot(from: Vector3, to: Vector3, impact: float, heavy: bool, role: String) -> void:
-	if role in OWN_WRECK or role in ["mlrs","mobile_aa"]:
+	if not every_role and (role in OWN_WRECK or role in ["mlrs","mobile_aa"]):
+		return
+	if role == "submarine":
+		_torpedo(from,to,impact)
+		return
+	if role in ["mlrs","bomber"]:
+		_salvo(from,to,impact,role == "bomber")
 		return
 	# Howitzers lob their shell; everything else fires straight.
 	var lob: bool = role in ["artillery","spg"]
 	var flight: float = 0.26 if lob else 0.17
+	if role in MISSILES:
+		_trail(from,to,impact-flight,flight,0.0,0.30,clampi(roundi(from.distance_to(to)*2.4),6,16))
+	if every_role:
+		_flash(from+(to-from).normalized()*0.55,impact-flight,0.75 if heavy else 0.5)
+	_streak(from,to,impact,flight,0.34 if heavy else 0.22,1.6 if lob else 0.0)
+
+# Something that glows on its way to where it lands, over a hill or straight.
+func _streak(from: Vector3, to: Vector3, impact: float, flight: float, size: float, height: float = 0.0) -> void:
 	for i in range(6):
 		var lag: float = float(i) * 0.012
-		_particles.append({"p":from,"v":(to-from)/flight+Vector3.UP*(6.4/flight if lob else 0.0),"born":impact-flight+lag,"life":flight-lag,
-			"s0":(0.34 if heavy else 0.22)*(1.0-float(i)*0.11),"s1":0.16,"c0":Color(1.0,0.86,0.45,0.95-float(i)*0.12),
-			"c1":Color(1.0,0.62,0.22,0.6),"glow":1.0,"kind":1.0,"g":12.8/(flight*flight) if lob else 0.0,"spin":0.0,"drag":0.0})
+		_particles.append({"shot":_leaves,"p":from,"v":(to-from)/flight+Vector3.UP*4.0*height/flight,"born":impact-flight+lag,"life":flight-lag,
+			"s0":size*(1.0-float(i)*0.11),"s1":0.16,"c0":Color(1.0,0.86,0.45,0.95-float(i)*0.12),
+			"c1":Color(1.0,0.62,0.22,0.6),"glow":1.0,"kind":1.0,"g":8.0*height/(flight*flight),"spin":0.0,"drag":0.0})
+
+# What the drivers of the skirmish show leaving a barrel or a launcher.
+func _flash(at: Vector3, when: float, size: float) -> void:
+	_particles.append({"shot":_leaves,"p":at,"v":Vector3.ZERO,"born":when,"life":0.11,"s0":size,"s1":size*0.4,
+		"c0":Color(1.0,0.95,0.74,1.0),"c1":Color(1.0,0.62,0.22,0.0),"glow":1.0,"kind":1.0,"g":0.0,"spin":0.0,"drag":0.0})
+
+# The smoke that a missile leaves hanging along its way.
+func _trail(from: Vector3, to: Vector3, launch: float, flight: float, height: float, width: float, puffs: int) -> void:
+	for i in range(puffs):
+		var way: float = (float(i)+_rng.randf_range(0.1,0.9))/float(puffs)
+		_particles.append({"shot":_leaves,"p":from.lerp(to,way)+Vector3.UP*(4.0*height*way*(1.0-way)+_rng.randf_range(-0.07,0.07)),"v":Vector3(0.0,0.18,0.0),
+			"born":launch+flight*way,"life":0.70,"s0":width*0.7,"s1":width*2.0,"c0":Color(0.97,0.96,0.94,0.85),
+			"c1":Color(0.60,0.60,0.63,0.0),"glow":0.0,"kind":0.0,"g":0.0,"spin":way*9.0,"drag":0.0})
+
+# One after another: rockets that climb over the field, or bombs let go above
+# the target. The last of them is the one that counts.
+func _salvo(from: Vector3, to: Vector3, impact: float, bombs: bool) -> void:
+	var flight: float = 0.34 if bombs else 0.26
+	var height: float = 0.0 if bombs else 1.9
+	var across: Vector3 = (to-from).cross(Vector3.UP).normalized()
+	if bombs:
+		from.y -= 0.3
+	for i in range(4):
+		var land: float = impact-float(3-i)*(0.07 if bombs else 0.04)
+		var spot: Vector3 = to
+		if i < 3:
+			spot += across*(0.36 if i%2 == 0 else -0.36)+(to-from).normalized()*(float(i)-1.5)*0.2
+		var speed: Vector3 = (spot-from)/flight
+		if bombs:
+			_particles.append({"shot":_leaves,"p":from,"v":Vector3(speed.x,0.0,speed.z),"born":land-flight,"life":flight,"s0":0.24,"s1":0.20,
+				"c0":Color(0.16,0.17,0.19,1.0),"c1":Color(0.16,0.17,0.19,1.0),"glow":0.0,"kind":0.0,"g":2.0*(from.y-spot.y)/(flight*flight),"spin":0.0,"drag":0.0})
+		else:
+			_flash(from+Vector3.UP*0.25,land-flight,0.8)
+			_trail(from,spot,land-flight,flight,height,0.34,15)
+			for k in range(3):
+				var lag: float = float(k)*0.012
+				_particles.append({"shot":_leaves,"p":from,"v":speed+Vector3.UP*4.0*height/flight,"born":land-flight+lag,"life":flight-lag,
+					"s0":0.36*(1.0-float(k)*0.2),"s1":0.22,"c0":Color(1.0,0.86,0.45,0.95),"c1":Color(1.0,0.62,0.22,0.7),
+					"glow":1.0,"kind":1.0,"g":8.0*height/(flight*flight),"spin":0.0,"drag":0.0})
+		if i < 3:
+			_flash(spot,land,1.0)
+			for k in range(3):
+				_particles.append({"shot":_leaves,"p":spot,"v":Vector3(0.0,0.5+0.3*float(k),0.0),"born":land+0.02*float(k),"life":0.40,"s0":0.34,"s1":0.72,
+					"c0":Color(1.0,0.70,0.26,0.9),"c1":Color(0.45,0.36,0.32,0.0),"glow":0.7-0.3*float(k),"kind":0.0,"g":0.0,"spin":float(i+k)*1.3,"drag":0.0})
+
+# A white wake that runs over the water to the hull.
+func _torpedo(from: Vector3, to: Vector3, impact: float) -> void:
+	from.y -= 0.86
+	to.y -= 0.86
+	for i in range(12):
+		var way: float = float(i)/11.0
+		_particles.append({"shot":_leaves,"p":from.lerp(to,way),"v":Vector3.ZERO,"born":impact-0.32*(1.0-way),"life":0.55,
+			"s0":0.20,"s1":0.46,"c0":Color(0.93,0.98,1.0,0.85),"c1":Color(0.80,0.92,0.98,0.0),"glow":0.0,"kind":0.0,"g":0.0,"spin":way*5.0,"drag":0.0})
 
 func _add(born: float, p: Vector3, v: Vector3, life: float, s0: float, s1: float, c0: Color, c1: Color,
 		glow: float, kind: float = 0.0, g: float = 0.0, drag: float = 0.0) -> void:
@@ -264,7 +398,13 @@ func _explode(burst: Dictionary) -> void:
 	var at: float = burst["at"]
 	var c: Vector3 = burst["world"]
 	var k: float = burst["size"]
-	if not burst["blast"]:
+	if burst.get("spark",false):
+		# Silenced: its electronics burn out.
+		_add(at,Vector3(c.x,c.y-0.45,c.z),Vector3.ZERO,0.45,0.5*k,2.2*k,Color(0.78,0.50,1.0,0.85),Color(0.45,0.20,1.0,0),1.0,2.0)
+		for i in range(12):
+			_add(at+_rng.randf_range(0.0,0.42),c+Vector3(_rng.randf_range(-0.4,0.4),_rng.randf_range(-0.35,0.5),_rng.randf_range(-0.4,0.4))*k,
+				Vector3.ZERO,0.13,0.42,0.10,Color(0.90,0.78,1.0,1),Color(0.55,0.25,1.0,0),1.0,1.0)
+	elif not burst["blast"]:
 		# Small arms: three quick strikes on the body, sparks and dust.
 		for i in range(3):
 			var spot: Vector3 = c + Vector3(_rng.randf_range(-0.22,0.22),_rng.randf_range(-0.12,0.35),_rng.randf_range(-0.22,0.22))
@@ -315,21 +455,20 @@ func numbers_now() -> Array:
 	var now: Array = []
 	for number in _numbers:
 		if _clock >= float(number["start"]):
-			now.append({"world":number["world"],"text":number["text"],"damage":number["damage"],
+			now.append({"world":number["world"],"text":number["text"],"damage":number["damage"],"mend":number.get("mend",false),"note":number.get("note",""),
 				"destroyed":number["destroyed"],"structure":number["structure"],"age":clampf((_clock-float(number["start"]))/NUMBER,0.0,1.0)})
 	return now
 
 # The state already holds the final hit points; the bar waits for the impact
 # and then goes down. Returns [shown, before].
 func health(id: String, hp: int) -> Array:
-	if not _drains.has(id):
-		return [float(hp),float(hp)]
-	var drain: Dictionary = _drains[id]
-	var before: float = float(hp + int(drain["damage"]))
-	var t: float = (_clock - float(drain["start"])) / DRAIN
-	if t <= 0.0:
-		return [before,before]
-	return [lerpf(before,float(hp),clampf(t*1.6,0.0,1.0)),lerpf(before,float(hp),clampf(t-0.8,0.0,1.0))]
+	var shown: float = hp
+	var before: float = hp
+	for drain in _drains.get(id,[]):
+		var t: float = (_clock - float(drain["start"])) / DRAIN
+		shown += float(drain["damage"]) * (1.0 - clampf(t*1.6,0.0,1.0))
+		before += float(drain["damage"]) * (1.0 - clampf(t-0.8,0.0,1.0))
+	return [shown,before]
 
 # Units whose public health is low: {id, model, hp, max, role}.
 func set_wounded(units: Array) -> void:
@@ -348,8 +487,39 @@ func adopt_casualties(scene: Node3D, board: Control, viewer: int) -> void:
 		if bool(effect.get("counter_destroyed",false)) or bool(effect.get("consumed",false)):
 			_adopt(scene,str(effect.get("actor_id","")),effect["origin"],str(effect.get("attacker_role","")))
 
+# The last cue that has been read.
+func told() -> int:
+	return _last_serial
+
+# Whether somebody who falls is still to be seen doing it.
+func awaits(id: String) -> bool:
+	return _departures.any(func(one: Dictionary) -> bool: return one["id"] == id)
+
+func _depart(scene: Node3D, one: Dictionary) -> void:
+	if not is_instance_valid(scene):
+		return
+	_adopt(scene,one["id"],one["cell"],one["role"])
+	if _wrecks.has(one["id"]):
+		for key in ["start","dive_to","from_clock"]:
+			if one.has(key):
+				_wrecks[one["id"]][key] = one[key]
+
+# Another order was given before the last one had been told to the end, and
+# its scene is about to be freed. What was already fired lands, over the new
+# scene; the rest is not waited for.
+func settle(scene: Node3D) -> void:
+	var told_lists: Array = [_hits,_strikes,_numbers,_bursts,_particles,_departures]
+	told_lists.append_array(_drains.values())
+	for list: Array in told_lists:
+		for i in range(list.size()-1,-1,-1):
+			if float(list[i].get("shot",0.0)) > _clock:
+				list.remove_at(i)
+	for one in _departures:
+		_depart(scene,one)
+	_departures.clear()
+
 func _adopt(scene: Node3D, id: String, cell: Vector2i, role: String) -> void:
-	if id.is_empty() or role in OWN_WRECK or _wrecks.has(id):
+	if id.is_empty() or (role in OWN_WRECK and not every_role) or _wrecks.has(id):
 		return
 	var model := scene.get_node_or_null(NodePath("Unidad3D_"+id)) as Node3D
 	if model == null or model.get_meta("cell",Vector2i(-9999,-9999)) != cell:

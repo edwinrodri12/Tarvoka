@@ -63,8 +63,11 @@ func _ready() -> void:
     panel.move_child(finale_button,begin.get_index())
     _last_look = Timer.new()
     _last_look.one_shot = true
-    _last_look.wait_time = LAST_LOOK
-    _last_look.timeout.connect(_play_ending)
+    _last_look.timeout.connect(func():
+        if board.native_board.showing():
+            _last_look.start(0.2)
+        else:
+            _play_ending())
     add_child(_last_look)
     restart_dialog.dialog_text = "Se reemplazará el progreso de esta misión. Conservarás los logros archivados."
     restart_dialog.ok_button_text = "Reiniciar"
@@ -132,7 +135,7 @@ func _apply(order: String) -> void:
     var playing: bool = mission.get("status") == "active"
     super._apply(order)
     if chapter == Catalog.LAST_CHAPTER and playing and mission.get("status") == "won":
-        _last_look.start()
+        _last_look.start(LAST_LOOK)
 
 func _open_next() -> void:
     if not is_visible_in_tree() or get_tree().current_scene != self or restart_dialog.visible or mission.get("status") != "won":
