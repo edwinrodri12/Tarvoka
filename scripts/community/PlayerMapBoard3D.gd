@@ -15,7 +15,8 @@ const GRID := Color(0.0,0.05,0.10,0.13)
 
 # False while the camera tool is chosen: a finger moves the map.
 var drawing := true
-var grid := false
+# Whoever draws needs to see where each tile begins.
+var grid := true
 var _hinted: Array[Vector2i] = []
 var _hint: Node3D
 var _hint_tint := HINT
@@ -24,6 +25,7 @@ var _grid_node: Node3D
 var _stroke := false
 var _stroke_cell := Vector2i(-1,-1)
 var _dragging_view := false
+var _fitted := true # Nobody has zoomed in: the whole map is in sight.
 # With two fingers the first one may have painted a dot: it is taken back.
 const DOT := 14.0
 
@@ -61,6 +63,7 @@ func _whole() -> float:
 
 func frame_map() -> void:
 	super()
+	_fitted = true
 	zoom_factor = _whole()
 	_update_camera()
 
@@ -68,7 +71,15 @@ func set_zoom_factor(value: float) -> void:
 	if not is_finite(value) or value <= 0.0 or not NativeFramebuffer.projection_ready(holder,preview,camera):
 		return
 	zoom_factor = clampf(value,_whole(),3.5)
+	_fitted = zoom_factor <= _whole()+0.001
 	_update_camera()
+
+# The screen gets its size after the map: until somebody zooms in, the whole
+# board stays in sight.
+func _resize_target() -> void:
+	if _fitted and dimensions.x > 0:
+		zoom_factor = _whole()
+	super()
 
 func show_grid(enabled: bool) -> void:
 	grid = enabled
@@ -77,16 +88,6 @@ func show_grid(enabled: bool) -> void:
 func busy() -> bool:
 	return _stroke
 
-func _overlay(old: Node3D, wanted: Array[Vector2i], tint: Color, label: String) -> Node3D:
-	if is_instance_valid(old):
-		old.free()
-	if not is_instance_valid(scene) or wanted.is_empty():
-		return null
-	var fresh := Node3D.new()
-	fresh.name = label
-	scene.add_child(fresh)
-	_tiles(fresh,wanted,tint,label+"Tiles")
-	return fresh
 
 func _tiles(parent: Node3D, wanted: Array, tint: Color, label: String) -> void:
 	var known: Array[Vector2i] = []
@@ -108,13 +109,43 @@ func _draw_hint() -> void:
 		_tiles(_hint,_under[tint],tint,"EditorWaiting")
 	_tiles(_hint,_hinted,_hint_tint,"EditorHintTiles")
 
+# One flat square on every other tile. It is drawn again with each change of
+# the map, so it does not follow the relief: a big map must not wait for it.
 func _draw_grid() -> void:
-	var dark: Array[Vector2i] = []
-	if grid:
-		for cell: Vector2i in cells:
-			if (cell.x+cell.y)%2 == 0:
-				dark.append(cell)
-	_grid_node = _overlay(_grid_node,dark,GRID,"EditorGrid")
+	if is_instance_valid(_grid_node):
+		_grid_node.free()
+	_grid_node = null
+	if not grid or not is_instance_valid(scene) or cells.is_empty():
+		return
+	var half: float = Terrain.CELL*0.5
+	var vertices := PackedVector3Array()
+	for cell: Vector2i in cells:
+		if (cell.x+cell.y)%2 != 0:
+			continue
+		var at: Vector3 = Terrain.world_at(cell)
+		at.y += Terrain._cell_height(cells[cell])+Ranges.ROAD_CLEARANCE
+		var nw := at+Vector3(-half,0,-half)
+		var ne := at+Vector3(half,0,-half)
+		var se := at+Vector3(half,0,half)
+		var sw := at+Vector3(-half,0,half)
+		vertices.append_array([nw,ne,se,nw,se,sw])
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = GRID
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var squares := MeshInstance3D.new()
+	squares.name = "EditorGrid"
+	squares.mesh = mesh
+	squares.material_override = mat
+	squares.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	scene.add_child(squares)
+	_grid_node = squares
 
 func _begin_stroke(point: Vector2) -> void:
 	var cell: Vector2i = pick_cell(point)

@@ -58,6 +58,7 @@ var _saved := ""
 var _from := Vector2i(-1,-1)
 var _last := Vector2i(-1,-1)
 var _title: Label
+var _match: Label
 var _status: Label
 var _undo: Button
 var _redo: Button
@@ -88,12 +89,13 @@ func _ready() -> void:
 	root.add_child(bar)
 	_button(bar,"Volver",request_back,92)
 	Chrome.emphasize(_button(bar,"MAPA Y REGLAS",_open_sheet,170),"primary")
-	_title = Label.new()
-	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_title.clip_text = true
-	_title.add_theme_font_size_override("font_size",20)
-	_title.add_theme_color_override("font_color",Chrome.GOLD)
-	bar.add_child(_title)
+	var named := VBoxContainer.new()
+	named.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	named.alignment = BoxContainer.ALIGNMENT_CENTER
+	named.add_theme_constant_override("separation",-3)
+	bar.add_child(named)
+	_title = _caption(named,18,Chrome.GOLD)
+	_match = _caption(named,14,Chrome.MUTED)
 	_mirror = _menu(bar,MIRRORS,func(index: int): editor.mirror = index)
 	_mirror.custom_minimum_size.x = 190
 	_undo = _button(bar,"Deshacer",func(): _after(editor.undo(),"Paso deshecho."),104)
@@ -167,6 +169,16 @@ func _menu(parent: Control, labels: Array, action: Callable) -> OptionButton:
 	menu.item_selected.connect(action)
 	parent.add_child(menu)
 	return menu
+
+# One line that says so when it does not fit.
+func _caption(parent: Control, points: int, tint: Color) -> Label:
+	var label := Label.new()
+	label.clip_text = true
+	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	label.add_theme_font_size_override("font_size",points)
+	label.add_theme_color_override("font_color",tint)
+	parent.add_child(label)
+	return label
 
 func _heading(parent: Control, text: String) -> void:
 	var label := Label.new()
@@ -515,7 +527,8 @@ func show_map() -> void:
 	_refresh_bar()
 
 func _refresh_bar() -> void:
-	_title.text = "%s · %s" % [editor.data["title"],MATCH_NAMES.get(editor.data["match"],editor.data["match"])]
+	_title.text = editor.data["title"]
+	_match.text = MATCH_NAMES.get(editor.data["match"],editor.data["match"])
 	_undo.disabled = not editor.can_undo()
 	_redo.disabled = not editor.can_redo()
 

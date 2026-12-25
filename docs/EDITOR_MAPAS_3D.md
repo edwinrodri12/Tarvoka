@@ -10,11 +10,11 @@ Petición de Edwin: que los mapas del jugador se vean en 3D como una partida nor
 - Biblioteca de mapas propios, copia por código y lectura de los mapas del editor anterior.
 - Un mapa en el que nadie puede ganar avisa, pero deja jugar.
 
-Un dedo dibuja; dos dedos mueven y amplían. La vista completa enseña el mapa hasta las esquinas.
+Un dedo dibuja; dos dedos mueven y amplían. Se abre con el mapa entero a la vista y la cuadrícula puesta. **Cámara → Ver el mapa entero** vuelve a esa vista.
 
 ## Archivos
 
-`scripts/community/PlayerMap.gd` (documento, validación, código y arranque), `PlayerMapEditor.gd` (herramientas), `PlayerMapEditorScreen.gd` y `PlayerMapBoard3D.gd` (pantalla), `PlayerMapLibrary.gd` (guardado en `user://tarvoka_player_maps_v2`), `BuildingPortraits.gd` (miniaturas 3D). Pruebas: `tests/test_player_map.gd`, `test_local_map_battle.gd`, `test_local_map_victory.gd`.
+`scripts/community/PlayerMap.gd` (documento, validación, código y arranque), `PlayerMapEditor.gd` (herramientas), `PlayerMapEditorScreen.gd` y `PlayerMapBoard3D.gd` (pantalla), `PlayerMapLibrary.gd` (guardado en `user://tarvoka_player_maps_v2`), `BuildingPortraits.gd` (miniaturas 3D). Pruebas: `tests/test_player_map.gd`, `test_map_editor_view.gd`, `test_local_map_battle.gd`, `test_local_map_victory.gd`.
 
 El taller en red conserva el editor V1.
 
