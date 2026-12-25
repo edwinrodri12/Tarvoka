@@ -15,6 +15,9 @@ const TOUCHES := {
 	26:["R","WEST","contact:west"],28:["R","RELAY","scan"],29:["R","SERVER","scan:server"],
 }
 
+# Places that the mission, as it starts now, adds to those of its first map.
+const ADDED := {11:{Vector2i(9,2):"PUEBLO"}}
+
 var checks := 0
 var failures := 0
 var sheets: Array[Image] = []
@@ -91,6 +94,8 @@ func _chapter(chapter: int) -> void:
 		var before := {}
 		for cell in native._marked:
 			before[cell+Maps.ORIGIN] = native._marked[cell]
+		for place in ADDED.get(chapter,{}):
+			before[place+Maps.ORIGIN] = ADDED[chapter][place]
 		_check(before == now,"%s labels: %s / first map %s" % [name,now,before])
 		screen.mission = state
 		screen._refresh()

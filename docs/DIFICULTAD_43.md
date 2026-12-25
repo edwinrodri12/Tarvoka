@@ -69,11 +69,20 @@ Esa tabla es anterior a la edición nueva de C11, C18 y C41, que se ganaban en e
 
 | Misión | Recluta | Soldado | Veterano | Estratega | Ronda media en Soldado |
 | --- | --- | --- | --- | --- | --- |
-| C11 | 19 → 10 | 20 → 4 | 20 → 4 | 20 → 3 | 2,0 → 7,3 |
+| C11 | 19 → 6 | 20 → 1 | 20 → 0 | 20 → 0 | 2,0 → 5,0 |
 | C18 | 16 → 15 | 6 → 4 | 5 → 2 | 4 → 0 | 1,8 → 4,5 |
 | C41 | 19 → 14 | 19 → 11 | 17 → 10 | 17 → 9 | 2,2 → 4,1 |
 
-C11 parece más dura de lo que es: varias partidas se perdieron con la ambulancia a una casilla del pueblo, porque ese jugador prueba órdenes al azar y no dio con la que faltaba.
+C11 parece más dura de lo que es. Ese jugador apenas usa el lanzador y manda al explorador solo; varias partidas se perdieron con la ambulancia a una casilla del pueblo. Con uno más atento (140 órdenes pensadas en vez de 40 y 2 % de despistes en vez de 6 %) y 24 partidas por nivel, comparada con las misiones vecinas:
+
+| Misión | Recluta | Soldado | Veterano | Estratega |
+| --- | --- | --- | --- | --- |
+| C09 | 17 | 14 | 12 | 10 |
+| C10 | 20 | 4 | 4 | 4 |
+| C11 | 20 | 6 | 1 | 0 |
+| C18 | 18 | 18 | 19 | 1 |
+
+En Soldado queda a la altura de C10, la anterior. Además se puede ganar por la vía corta, inutilizando el puente, con su consecuencia en C12.
 
 ## Para cambiar los niveles
 
