@@ -64,9 +64,9 @@ func _run() -> void:
     var picks := {"0":"dominio_turquesa","1":"legion_ambar"}
     setup.set_factions(picks)
     assert(setup.options()["factions"] == picks)
-    assert(setup.faction_portraits[0].texture is AtlasTexture)
+    assert(setup.faction_portraits[0].texture.resource_path.contains("dominio_turquesa"))
     assert(setup.faction_crests[0].texture is AtlasTexture)
-    assert(setup.faction_portraits[1].texture is AtlasTexture)
+    assert(setup.faction_portraits[1].texture.resource_path.contains("legion_ambar"))
     assert(setup.faction_names[0].text == "Dominio Turquesa")
     assert(setup.faction_names[1].text == "Legión Ámbar")
     assert(setup.faction_summary.text.contains("Poderes activos"))
@@ -81,7 +81,7 @@ func _run() -> void:
     assert(chooser.side_commander_portraits.size() == 2)
     assert(chooser.side_emblems.size() == 2)
     for portrait_image in chooser.side_commander_portraits:
-        assert(portrait_image.texture is AtlasTexture)
+        assert(portrait_image.texture.resource_path.begins_with("res://assets/commanders/"))
     for real_crest in chooser.side_emblems:
         assert(real_crest.texture is AtlasTexture)
     assert(chooser.faction_grid.columns == 2)
@@ -90,7 +90,7 @@ func _run() -> void:
     assert(chooser.faction_grid.columns == 1)
     assert(not chooser.selection_status.visible)
     assert(chooser.commander_display_box.custom_minimum_size.x <= 82)
-    assert(chooser.commander_portrait.texture is AtlasTexture)
+    assert(chooser.commander_portrait.texture.resource_path.begins_with("res://assets/commanders/"))
     chooser.reflow_for_size(Vector2(1280,720))
     assert(not chooser.is_portrait_layout)
     assert(chooser.faction_grid.columns == 2)
@@ -99,7 +99,7 @@ func _run() -> void:
     assert(chooser.faction_grid.columns == 4)
     assert(chooser.confirm_button.custom_minimum_size.y >= 44)
     assert(not chooser.header_note.visible)
-    assert(chooser.side_commander_portraits[0].texture is AtlasTexture)
+    assert(chooser.side_commander_portraits[0].texture.resource_path.begins_with("res://assets/commanders/"))
     chooser.reflow_for_size(Vector2(780,360))
     assert(chooser.faction_grid.columns == 4)
     chooser.reflow_for_size(Vector2(1280,720))

@@ -47,6 +47,12 @@ func _run() -> void:
 	for number in range(1,51):
 		var card: Dictionary = Cards.card(number)
 		check(not str(card.get("briefing","")).is_empty() and not str(card.get("objective","")).is_empty(),"card %d" % number)
+		# Orders name units by their letter; each one is explained.
+		var letters := Cards.letters(number,card.get("objective",""))
+		for found in RegEx.create_from_string("(?:Con|con|junto a) ([A-Z])(?![\\p{L}])").search_all(card["objective"]):
+			check(letters.contains(found.get_string(1)+": "),"letter %s in chapter %d" % [found.get_string(1),number])
+		if number == 31:
+			check(letters == "En el mapa · D: Dron de reconocimiento · R: Rastreador","letters of chapter 31 "+letters)
 		if Cards.NEW_UNIT.has(number):
 			check(not Roles.label(Cards.NEW_UNIT[number]).is_empty(),"unit %d" % number)
 	# From the campaign map, the first chapter begins with its introduction.

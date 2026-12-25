@@ -414,7 +414,7 @@ func _refresh() -> void:
     portrait_fallback_label.visible = official == null
     if official == null:
         portrait_fallback.color = color.darkened(0.78)
-    var approved_commander: Texture2D = Style.commander_texture(idx)
+    var approved_commander: Texture2D = Style.commander_texture(idx,true)
     commander_portrait.texture = approved_commander
     commander_portrait.visible = approved_commander != null
     commander_fallback.visible = approved_commander == null

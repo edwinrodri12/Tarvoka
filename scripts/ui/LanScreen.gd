@@ -23,6 +23,7 @@ var page := "start"
 var heading: Label
 var status_label: Label
 var code_label: Label
+var code_note: Label
 var help_label: Label
 var code_field: LineEdit
 var create_button: Button
@@ -89,6 +90,8 @@ func _ready() -> void:
 
 	_match = _card(body).get_parent()
 	var column: Control = _match.get_child(0)
+	code_note = _text(column,"CÓDIGO DE LA PARTIDA · los demás lo escriben en «Unirse»",16,Chrome.TEXT)
+	code_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	code_label = _text(column,"",54,Chrome.GOLD)
 	code_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	code_label.autowrap_mode = TextServer.AUTOWRAP_OFF
@@ -161,6 +164,7 @@ func show_match(new_page: String, code: String, status: String, networks: int = 
 	_match.show()
 	code_label.text = code
 	code_label.visible = not code.is_empty()
+	code_note.visible = not code.is_empty() and page in ["waiting","lobby"]
 	network_button.visible = page in ["waiting","lobby"] and networks > 1
 	resume_button.visible = page == "playing"
 	leave_button.text = "SALIR DE LA PARTIDA" if page == "playing" else "CANCELAR"
@@ -202,8 +206,11 @@ func show_seats(seats: Array, mine: int, hosting: bool) -> void:
 		var nation: int = Identity.index_for(seat["nation"])
 		var button := _button(columns[command%2 if free else seat["side"]],"%s\n%s" % [Style.faction_info(nation).get("name",""),words],"primary" if command == mine else "secondary",func(): seat_requested.emit(command))
 		button.name = "Puesto%d" % command
-		button.custom_minimum_size.y = 58
+		button.custom_minimum_size.y = 64
 		button.add_theme_font_size_override("font_size",16)
+		button.icon = Style.commander_texture(nation)
+		button.add_theme_constant_override("icon_max_width",66)
+		button.add_theme_color_override("icon_disabled_color",Color.WHITE)
 		button.disabled = not open
 		var tint: Color = Style.faction_color(nation)
 		for look in ["font_color","font_disabled_color"]:

@@ -214,7 +214,17 @@ static func from_classic(old: Dictionary) -> Dictionary:
 	return data if valid(data) else {}
 
 static func command_name(data: Dictionary, command: int) -> String:
-	return "Neutral" if command < 0 else "Mando %d" % (command+1)
+	if command <= 0:
+		return "Neutral" if command < 0 else "Tú"
+	var order: Array = sides(data)
+	if order.size() == 2:
+		return "Rival"
+	if free_for_all(data):
+		return "Mando %d" % (command+1)
+	return ("Aliado %d" if order[command] == 0 else "Rival %d") % (order.slice(0,command+1).count(order[command])-int(order[command] == 0))
+
+static func _army(data: Dictionary, command: int) -> String:
+	return "Tu ejército" if command == 0 else command_name(data,command)
 
 # What keeps the map from being played, in the words of the player.
 static func problems(data: Dictionary) -> Array[String]:
@@ -224,7 +234,7 @@ static func problems(data: Dictionary) -> Array[String]:
 		return found
 	for command in range(sides(data).size()):
 		if not data["units"].any(func(unit): return unit["command"] == command):
-			found.append("%s no tiene ninguna unidad." % command_name(data,command))
+			found.append("%s no tiene ninguna unidad." % _army(data,command))
 	if data["match"] != "" and data["sites"].is_empty():
 		found.append("Con más de dos mandos hace falta al menos un edificio.")
 	if data["match"] != "" and not data["signals"].is_empty():
@@ -252,9 +262,9 @@ static func advice(data: Dictionary) -> Array[String]:
 	for command in range(sides(data).size()):
 		var own: Array = data["sites"].filter(func(site): return site["owner"] == command)
 		if not own.any(func(site): return site["kind"] in ["city",HEADQUARTERS]):
-			found.append("%s no tiene ciudades: no ganará dinero al empezar." % command_name(data,command))
+			found.append("%s no tiene ciudades: no ganará dinero al empezar." % _army(data,command))
 		if not own.any(func(site): return site["kind"] not in ["city",HEADQUARTERS]):
-			found.append("%s no tiene dónde reclutar al empezar." % command_name(data,command))
+			found.append("%s no tiene dónde reclutar al empezar." % _army(data,command))
 	var counts: Array = range(sides(data).size()).map(func(command): return data["sites"].filter(func(site): return site["owner"] == command).size())
 	if counts.max()-counts.min() >= 3:
 		found.append("El reparto de edificios es desigual: %s." % ", ".join(counts.map(func(n): return str(n))))

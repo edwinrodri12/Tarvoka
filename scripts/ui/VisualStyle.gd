@@ -63,7 +63,7 @@ static func emblem_texture(index: int) -> Texture2D:
         return ResourceLoader.load(path) as Texture2D
     return _approved_atlas_texture(index,false)
 
-# Approved commander portraits will be imported at this predictable path.
+# The approved portraits, enlarged by tools/art/commander_portraits.gd.
 # The missing asset is handled explicitly; no generated stand-ins masquerade
 # as approved character artwork.
 static func commander_path(index: int) -> String:
@@ -71,10 +71,13 @@ static func commander_path(index: int) -> String:
         return ""
     return "res://assets/commanders/%s.png" % str(FACTIONS[index]["key"])
 
-static func commander_texture(index: int) -> Texture2D:
+# "large" is for portraits that fill a good part of the screen.
+static func commander_texture(index: int, large: bool = false) -> Texture2D:
     var path: String = commander_path(index)
     if path.is_empty():
         return null
+    if not large and ResourceLoader.exists(path.replace(".png","_icon.png")):
+        path = path.replace(".png","_icon.png")
     if ResourceLoader.exists(path):
         return ResourceLoader.load(path) as Texture2D
     return _approved_atlas_texture(index,true)

@@ -221,7 +221,7 @@ func _ready() -> void:
     _player_crest = player["crest"]
     _player_portrait = player["portrait"]
     _player_name = player["name"]
-    var rival := _commander_card(leaders,"OTRA PERSPECTIVA")
+    var rival := _commander_card(leaders,"ESCENARIO")
     _rival_crest = rival["crest"]
     _rival_portrait = rival["portrait"]
     _rival_name = rival["name"]
@@ -398,9 +398,12 @@ func _select_chapter(chapter: int, validated: Dictionary = {}) -> void:
     var card: Dictionary = Cards.card(selected_chapter)
     if not card.is_empty():
         if not card["counterpart"].is_empty():
-            _rival_name.text = card["counterpart"]
+            _rival_name.text = card["counterpart"].replace(" · ","\n")
         _briefing.text = card["briefing"]
         _objective.text = card["objective"]
+        var letters := Cards.letters(selected_chapter,card["objective"])
+        if not letters.is_empty():
+            _objective.text += "\n"+letters
     else:
         _briefing.text = ("ACTO %s · %s\n\n%s" % [
             ["I","II","III","IV","V"][active_act],ACTS[active_act],
@@ -412,7 +415,13 @@ func _select_chapter(chapter: int, validated: Dictionary = {}) -> void:
 
 func _set_official_character(portrait: TextureRect, crest: TextureRect,
         name: Label, index: int) -> void:
-    if index < 0 or index >= Style.FACTIONS.size():
+    # Without a commander on the other side, the words take the whole card.
+    var nobody := index < 0 or index >= Style.FACTIONS.size()
+    (portrait.get_parent() as Control).visible = not nobody
+    name.add_theme_font_size_override("font_size",15 if nobody else 12)
+    name.size_flags_vertical = Control.SIZE_EXPAND_FILL if nobody else Control.SIZE_FILL
+    name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    if nobody:
         portrait.texture = null
         crest.texture = null
         name.text = "COALICIÓN DINÁMICA"

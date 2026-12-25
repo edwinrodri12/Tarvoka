@@ -53,7 +53,7 @@ func _ready() -> void:
 	var glow := CanvasItemMaterial.new()
 	glow.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 	_crest.material = glow
-	_portrait = _picture(Style.commander_texture(_faction))
+	_portrait = _picture(Style.commander_texture(_faction,true))
 	_over = _label(17,Chrome.GOLD)
 	_title = _label(40,Chrome.TEXT)
 	_text = _label(21,Chrome.TEXT)
@@ -149,6 +149,9 @@ func _next() -> void:
 			_over.text = "TU MISIÓN"
 			_title.text = Menu.CHAPTERS[chapter-1]
 			_text.text = _spoken(card["objective"])
+			var letters := Cards.letters(chapter,card["objective"])
+			if not letters.is_empty():
+				_text.text += "\n"+letters
 			if _unit.visible:
 				_unit.display(role,_faction,"idle",Vector2.ZERO)
 				_unit_name.text = ("REFUERZO · " if loan else "NUEVA UNIDAD · ")+Roles.label(role).to_upper()
@@ -246,10 +249,10 @@ func _draw_route() -> void:
 	# The land always fills the frame.
 	origin = origin.clamp(size-size*zoom,Vector2.ZERO)
 	draw_set_transform(origin,0.0,Vector2.ONE*zoom)
-	RouteMap.draw_land(self,size)
+	RouteMap.draw_land(self,size,(chapter-1)/10)
 	var first := chapter-(chapter-1)%10
 	for number in range(first,first+9):
-		draw_line(_node_at(number),_node_at(number+1),Color("#93C7B855"),1.6,true)
+		draw_line(_node_at(number),_node_at(number+1),Color(0.02,0.06,0.09,0.7),4.0,true)
 		if number+1 < chapter:
 			draw_line(_node_at(number),_node_at(number+1),Color("#83E3AB"),2.4,true)
 	draw_line(before,light,Chrome.GOLD,3.0,true)

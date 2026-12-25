@@ -40,7 +40,7 @@ func _show_power(index: int, title: String, summary: String, reduced: bool) -> v
     var row := HBoxContainer.new()
     row.add_theme_constant_override("separation", 16)
     card.add_child(row)
-    portrait.texture = Style.commander_texture(index)
+    portrait.texture = Style.commander_texture(index,true)
     portrait.visible = portrait.texture != null
     portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
     portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED

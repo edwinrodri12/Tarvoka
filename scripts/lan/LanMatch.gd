@@ -326,7 +326,7 @@ func status() -> String:
 			return "Toca un puesto libre para cambiar. La batalla empieza cuando lo diga quien la creó."
 		var here: int = _phones.filter(func(p): return p["link"] != null).size()
 		var count := "Nadie más ha entrado todavía" if here == 0 else ("Ha entrado 1 teléfono" if here == 1 else "Han entrado %d teléfonos" % here)
-		return count+(". Tu partida sigue donde estaba." if _unfinished else ". La IA jugará los puestos libres.")
+		return count+(". Tu partida sigue donde estaba." if _unfinished else (". Todos los puestos están ocupados." if here >= seats.size()-1 else ". La IA jugará los puestos libres."))
 	if not arrived:
 		if _unfinished:
 			return "Tu duelo sigue donde estaba. Esperando a que vuelva el rival…"

@@ -217,7 +217,7 @@ func _owners(neutral: bool) -> void:
 	var order: Array = Map.sides(editor.data)
 	var choice := ButtonGroup.new()
 	for who in range(-1 if neutral else 0,order.size()):
-		var text: String = "Neutral" if who < 0 else ("Tú" if who == 0 else ("Rival" if order.size() == 2 else ("Mando %d" % (who+1) if Map.free_for_all(editor.data) else ("Aliado %d" if order[who] == 0 else "Rival %d") % (order.slice(0,who+1).count(order[who])-int(order[who] == 0)))))
+		var text: String = Map.command_name(editor.data,who)
 		var chip := _button(grid,text,func():
 			command = who
 			_show_palette.call_deferred(),92)

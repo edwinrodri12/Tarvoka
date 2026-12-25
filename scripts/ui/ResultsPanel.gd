@@ -224,7 +224,7 @@ func _present_commanders(state: Dictionary, winner: int) -> void:
     winner_portrait.get_parent().visible = not several
     if not several:
         var nation: int = Identity.index_for(Identity.key_for(state,winner))
-        winner_portrait.texture = Style.commander_texture(nation)
+        winner_portrait.texture = Style.commander_texture(nation,true)
         winner_emblem.texture = Style.emblem_texture(nation)
         return
     var all: Array = range(Commands.count(economy))

@@ -76,9 +76,9 @@ func _run() -> void:
         assert(strip.names[1].text == "Orden Ónix")
         assert(strip.portraits[0].texture != null)
         assert(strip.portraits[1].texture != null)
-        assert(strip.portraits[0].texture is AtlasTexture)
-        assert((strip.portraits[0].texture as AtlasTexture).region == Rect2(0,160,160,113))
-        assert((strip.portraits[1].texture as AtlasTexture).region == Rect2(480,160,160,113))
+        assert(strip.portraits[0].texture.resource_path.contains("sindicato_violeta"))
+        assert(strip.portraits[0].texture == Style.commander_texture(4))
+        assert(strip.portraits[1].texture == Style.commander_texture(7))
         assert(strip.bars[0].color == Style.faction_color(4))
     assert(board.state.get(Identity.STATE_FIELD,{}) == picks)
     screen.command_menu.open_for(board,"Ejército")
@@ -144,7 +144,7 @@ func _run() -> void:
         var row: HBoxContainer = gallery.cards.get_child(i)
         var portrait: TextureRect = row.get_node_or_null("Portrait%d" % i)
         assert(portrait != null and portrait.texture != null)
-        assert(portrait.texture.get_width() == 160)
+        assert(portrait.texture == Style.commander_texture(i))
 
     # Reproducible layout checks, including phones wider than 880 logical
     # pixels where pure-width breakpoints would incorrectly use desktop mode.

@@ -4,6 +4,7 @@ extends RefCounted
 # from one chapter to the next show the same words. The later chapters keep
 # theirs in the common catalog.
 const Catalog = preload("res://scripts/core/CampaignScenarioCatalog.gd")
+const Roles = preload("res://scripts/core/UnitRoles.gd")
 const OPENING := {
 	1:{"counterpart":"",
 		"briefing":"La Red de Meridian lleva décadas conectando ocho naciones. Hoy, la Alianza Norte y el Pacto Escarlata realizan un ejercicio conjunto en el corredor de Arven.",
@@ -59,3 +60,28 @@ const REINFORCEMENT := {1:"tank",2:"uav_recon",3:"transport_heli",4:"ifv",5:"apc
 
 static func card(chapter: int) -> Dictionary:
 	return OPENING[chapter] if OPENING.has(chapter) else Catalog.entry(chapter)
+
+# Orders call the units by the letter they carry on the board. Whoever reads
+# them before the battle also learns what each letter is.
+static func letters(chapter: int, text: String) -> String:
+	var rules: Object = Catalog.mission(chapter)
+	if rules == null:
+		return ""
+	var opening: Dictionary = rules.begin({}) if Catalog.OPERATIONS.has(chapter) else rules.start()
+	return key(text,opening)
+
+static func key(text: String, mission: Dictionary) -> String:
+	var found := []
+	for unit in mission.get("field",{}).get("units",[]):
+		var word := RegEx.create_from_string("(?<![\\p{L}\\d])%s(?![\\p{L}\\d])" % unit["id"])
+		var place := word.search(text)
+		if place != null:
+			found.append([place.get_start(),"%s: %s%s" % [unit["id"],Roles.label(unit["role"]),
+				" rival" if int(unit["faction"]) != 0 else ""]])
+	if found.is_empty():
+		return ""
+	found.sort()
+	var names := PackedStringArray()
+	for entry in found:
+		names.append(entry[1])
+	return "En el mapa · "+" · ".join(names)

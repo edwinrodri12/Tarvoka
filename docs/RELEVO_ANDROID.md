@@ -489,6 +489,12 @@ Qué falta para vender el juego, por áreas: [AUDITORIA_COMERCIAL_43.md](AUDITOR
 - **IA más rápida con las mismas decisiones.** Los rayos de visión se calculan una vez (`Visibility.DIAMONDS`) y las rutas se recuerdan de una orden a la siguiente (opción `memory` de `BasicAI.step`). 4 contra 4 con 99 unidades: 79 → 42 ms por orden. Huella idéntica de órdenes y estado final en 2v2, 3v3, 4v4, 1v2, 1v3, ffa y ffa6. Medido en ordenador.
 - **Partidas que no se podían guardar (corregido).** Con niebla, si un enemigo ya visto subía a un transporte fuera de la vista, `SaveCodec` rechazaba la partida entera: ni autoguardado ni guardado manual. Lo destapó el corpus de semillas de la CI. `test_save_every_order` juega batallas completas y comprueba que cada orden se puede guardar y leer.
 - **Ajustes de sonido:** se guardan solos.
+- **Mapa de la historia.** Cinco relieves propios, uno por acto (`tools/art/story_maps.gd` → `assets/ui/story/`), también en el paso de un capítulo a otro. El tramo superado va en verde y la leyenda dice «Bloqueado» en lugar de «pendiente».
+- **Letras de las órdenes.** Muchas misiones dicen «Con D lee el pulso norte». La ficha, la transición y la misión explican ahora cada letra a partir de los datos (`CampaignCards.key`).
+- **Retratos.** El recorte del atlas enseñaba una franja del retrato vecino y se ampliaba desde 160 × 113. Ahora son los mismos retratos aprobados, recortados dentro de su marco y ampliados (`tools/art/commander_portraits.gd`, `ART_SOURCES.md`).
+- **Sala Wi-Fi.** Explica el código, muestra a cada comandante y no anuncia puestos libres cuando están todos ocupados.
+- **Editor y objetivos.** El dinero inicial usa los mismos nombres que la paleta («Tú», «Rival 1»). «Alertas 13» en el primer turno eran tareas: ahora dice «Por hacer».
+- **CI de 7c188b0:** 133 correctas, 2 omitidas y 5 fallos, todos ya conocidos: build, benchmark, native, launcher-native-qa y pending-orders. El trabajo de corpus que destapó el fallo de guardado ya pasa.
 - **Batalla en negro con OpenGL ES 3.0, hipótesis sin comprobar:** el límite de 261 no debería contar los bloques de uniforms, según la especificación. SwiftShader 4.0 podría contarlos. Hace falta un teléfono antiguo real.
 
 **Punto exacto de continuación:**

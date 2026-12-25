@@ -11,6 +11,7 @@ const Shell = preload("res://scripts/ui/CampaignBattleShell.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Board = preload("res://scripts/ui/CampaignFieldBoard.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
+const Cards = preload("res://scripts/core/CampaignCards.gd")
 const Power = preload("res://scripts/core/CampaignPower.gd")
 const Flash = preload("res://scripts/ui/CommanderFlash.gd")
 const Prefs = preload("res://scripts/ui/DisplayPreferences.gd")
@@ -110,6 +111,9 @@ func _ready() -> void:
     detail.add_child(instructions)
     _label(instructions,briefing["objective"],16)
     _label(instructions,briefing["optional"],14)
+    var letters := Cards.key("%s %s" % [briefing["objective"],briefing["optional"]],mission_rules.start())
+    if not letters.is_empty():
+        _label(instructions,letters,14).add_theme_color_override("font_color",Chrome.GOLD)
     if Power.available(_chapter()):
         _label(instructions,"PODER DE %s · %s. %s Una vez por misión, desde la segunda ronda." % [
             str(Style.FACTIONS[briefing["faction"]]["name"]).to_upper(),Power.title(_chapter()),Power.description(_chapter())],14)

@@ -12,13 +12,13 @@ Qué falta para poder vender el juego. Parte de la rama `claude/f1-f2-fog-mobili
 | Reglas de combate | 95 % | Rondas de prueba con personas |
 | IA y dificultad | 85 % | Aprovechar el segundo movimiento de Dominio Turquesa; mapas de 40 × 30 y mayores |
 | Economía, evolución y poderes | 90 % | Confirmar el equilibrio jugando |
-| Historia (50 capítulos) | 85 % | Escenas animadas, retratos con más resolución, partida completa de una persona |
+| Historia (50 capítulos) | 88 % | Escenas animadas, partida completa de una persona |
 | Escaramuza y mapas | 95 % | Prueba en teléfono de los tamaños grandes |
 | Editor de mapas 3D | 90 % | Prueba táctil en teléfono; compartir mapas fuera de la red local |
 | Multijugador por Wi-Fi | 80 % | Prueba con dos o más teléfonos |
 | Juego por internet | 10 % | Servidor, cuentas, coste y privacidad; necesita decisión |
 | Unidades, edificios y biomas | 90 % | Revisión visual final en el S23 |
-| Interfaz y accesibilidad | 88 % | Lector de pantalla; tira de avisos a pantalla completa |
+| Interfaz y accesibilidad | 90 % | Lector de pantalla; tira de avisos a pantalla completa |
 | Idiomas | 5 % | Solo hay español; los textos no están preparados para traducirse |
 | Música y efectos | 85 % | Aprobación de 41 de las 43 pistas |
 | Rendimiento y memoria | 80 % | Medir en el S23; primera carga de 48 × 36; tamaño del APK |

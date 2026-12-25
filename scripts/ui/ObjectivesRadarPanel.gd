@@ -82,7 +82,7 @@ func _ready() -> void:
     metrics_row.name = "ResumenRadarTresIndicadores"
     metrics_row.add_theme_constant_override("separation",5)
     column.add_child(metrics_row)
-    for spec in [["cities","CIUDADES"],["bases","BASES"],["alerts","ALERTAS"]]:
+    for spec in [["cities","CIUDADES"],["bases","BASES"],["alerts","POR HACER"]]:
         var panel := PanelContainer.new()
         panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         panel.add_theme_stylebox_override("panel",
@@ -105,7 +105,7 @@ func _ready() -> void:
     column.add_child(tabs)
     overview_body = _page("MISIÓN")
     sites_body = _page("TERRITORIO")
-    alerts_body = _page("ALERTAS")
+    alerts_body = _page("POR HACER")
     get_viewport().size_changed.connect(_layout_drawer)
     _layout_drawer()
     hide()
@@ -332,7 +332,7 @@ func render() -> void:
     summary_label.text = str(_data.get("summary",""))
     metric_labels["cities"].text = "CIUDADES  %d" % int(_data.get("owned_cities",0))
     metric_labels["bases"].text = "BASES  %d" % int(_data.get("owned_bases",0))
-    metric_labels["alerts"].text = "ALERTAS  %d" % int(_priorities.get("total",0))
+    metric_labels["alerts"].text = "POR HACER  %d" % int(_priorities.get("total",0))
     mission_banner = PanelContainer.new()
     mission_banner.name = "MisionActualVerificada"
     mission_banner.add_theme_stylebox_override("panel",
@@ -378,7 +378,7 @@ func render() -> void:
                 caption += " · +%d cr./turno para su propietario" % int(site["income"])
             _location_row(sites_body,str(site.get("label","Instalación")),caption,site["pos"],"site",int(site.get("priority",3)))
     var alert_count: int = int(_priorities.get("total",0))
-    _section(alerts_body,"ALERTAS Y PRIORIDADES  /  %d" % alert_count)
+    _section(alerts_body,"POR HACER ESTE TURNO  /  %d" % alert_count)
     var summary: String = "Críticas %d · Suministros %d · Tropas listas %d · Bases listas %d · Objetivos %d" % [
         int(_priorities.get("urgent",0)),int(_priorities.get("supplies",0)),
         int(_priorities.get("ready_units",0)),int(_priorities.get("ready_bases",0)),
