@@ -126,12 +126,16 @@ static func _expose(material: ShaderMaterial) -> void:
     material.set_shader_parameter("sky",Vector4(_sky.r,_sky.g,_sky.b,_sky.a))
     material.set_shader_parameter("snowfall",_snowfall)
 
+# Shared with the leaves of the woods.
+static func stone() -> ImageTexture:
+    if _stone == null:
+        _bake_stone()
+    return _stone
+
 static func _material(biome: String, dissolving: bool) -> ShaderMaterial:
     var key := biome+("/rim" if dissolving else "")
     if _materials.has(key):
         return _materials[key]
-    if _stone == null:
-        _bake_stone()
     var material := ShaderMaterial.new()
     material.shader = ROCK
     if dissolving:
@@ -148,7 +152,7 @@ static func _material(biome: String, dissolving: bool) -> ShaderMaterial:
     material.set_shader_parameter("cover",look["cover"])
     material.set_shader_parameter("cover_top",look["top"])
     material.set_shader_parameter("layers",look["layers"])
-    material.set_shader_parameter("stone",_stone)
+    material.set_shader_parameter("stone",stone())
     _expose(material)
     _materials[key] = material
     return material

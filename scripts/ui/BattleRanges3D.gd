@@ -6,6 +6,7 @@ class_name TarvokaBattleRanges3D
 const Hints = preload("res://scripts/core/TacticalHints.gd")
 const Terrain = preload("res://scripts/ui/BattleTerrain3D.gd")
 const Mountains = preload("res://scripts/ui/BattleStudioMountain3D.gd")
+const Woods = preload("res://scripts/ui/BattleWoods3D.gd")
 const FinishedBuilding = preload("res://scripts/ui/FinishedBuilding3D.gd")
 # A building covers most of its tile: the colour left around it is stronger.
 const AROUND_BUILDING := 2.2
@@ -87,6 +88,7 @@ static func paint(parent: Node3D, wanted: Array[Vector2i],
     mat.render_priority = 2
     colored.material_override = mat
     parent.add_child(colored)
+    Woods.mark(scene,colored,wanted,tint)
 
 # Triangles of the highlight of one tile, lying on what is really drawn there.
 # Edwin (S23 Ultra, 23-dic): on mountains it stayed under the rock. The

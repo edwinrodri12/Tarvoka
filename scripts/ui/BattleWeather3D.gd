@@ -4,6 +4,7 @@ class_name TarvokaBattleWeather3D
 # Presentation-only effect. No gameplay state, RNG, physics or hidden cells.
 const Weather = preload("res://scripts/core/Weather.gd")
 const Mountains = preload("res://scripts/ui/BattleStudioMountain3D.gd")
+const Woods = preload("res://scripts/ui/BattleWoods3D.gd")
 const MAX_PARTICLES := 144
 const STEP := 0.05
 const FADE_SECONDS := 1.2
@@ -159,6 +160,7 @@ func advance(delta: float, battery: bool, shadows: bool = true, particles: bool 
         _shaded = lit
         _painted = _paint_of(tint)
     Mountains.set_weather(_painted,snowfall)
+    Woods.set_weather(_painted,snowfall,0.0 if battery else 1.0+rain*0.8)
     if _surface != null:
         _surface.visible = rain+snow>0.005
         _surface_mat.albedo_color = tint

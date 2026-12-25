@@ -162,18 +162,17 @@ func _run() -> void:
                 assert(absf(float(edges[z])-v.y)<0.0001)
             edges[z] = v.y
     assert(edges.size()>=3) # Unseen tiles on three sides: a narrow core.
-    assert(Terrain._make_cone_trees(public,cells,"temperate",true)==2)
+    var planted: int = Terrain._make_woods(public,cells,"temperate",true)
+    assert(planted==Terrain.Woods.PLACES.size())
     var forest_center := Terrain.world_at(land_tile)
     var checked_trunks := 0
-    for child in public.get_children():
-        if not child is MultiMeshInstance3D or not child.has_meta("studio_forest_species"):
-            continue
-        for index in range(child.multimesh.instance_count):
-            var trunk: Vector3 = child.multimesh.get_instance_transform(index).origin
-            assert(is_equal_approx(trunk.y,Terrain.height_at(cells,land_tile,
-                trunk.x-forest_center.x,trunk.z-forest_center.z)))
+    for places: PackedFloat32Array in public.get_meta(Terrain.Woods.PLANTS)["buffers"]:
+        for index in range(0,places.size(),Terrain.Woods.FLOATS):
+            var trunk := Vector3(places[index+3],places[index+7],places[index+11])
+            assert(absf(trunk.y-Terrain.height_at(cells,land_tile,
+                trunk.x-forest_center.x,trunk.z-forest_center.z))<0.001)
             checked_trunks += 1
-    assert(checked_trunks==2)
+    assert(checked_trunks==planted)
     public.free()
     masked.free()
     snow.free()

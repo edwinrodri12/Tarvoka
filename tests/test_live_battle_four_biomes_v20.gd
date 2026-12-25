@@ -133,11 +133,12 @@ func _check_native_presence_and_resolution() -> void:
         var instances := 0
         var species: Dictionary = {}
         for child in rendered.get_children():
-            if child is MultiMeshInstance3D and child.has_meta("studio_forest_species"):
+            if child is MultiMeshInstance3D and child.has_meta("species"):
                 instances+=child.multimesh.instance_count
-                species[child.get_meta("studio_forest_species")]=true
-        assert(instances==2 and species.has(0) and (species.has(1) or species.has(2)))
-        assert(rendered.get_meta("studio_forest_batches")==2)
+                species[child.get_meta("species")]=true
+        # One tile of temperate wood: tall trees at the back, bushes in front.
+        assert(instances==Terrain.Woods.PLACES.size() and species.has("bush") and (species.has("fir") or species.has("oak")))
+        assert(rendered.get_meta("render_stats")["wood_batches"]==species.size())
         var tree_mesh: ArrayMesh = tree.multimesh.mesh as ArrayMesh
         assert(tree_mesh!=null)
         var vertices: int = tree_mesh.surface_get_array_len(0)
@@ -198,7 +199,6 @@ func _check_biome(value: String,dims: Vector2i,
     var ridge_batches: int = int(ridge_stats.get("draw_batches",0))
     assert(ridge_batches<=2)
     assert(int(stats["biome_extra_batches"])==ridge_batches+
-        int(value==Biomes.WINTER and int(stats["trees"])>0)+
         int(int(stats["biome_detail_tiles"])>0))
     assert(int(stats["terrain_blend_palette_samples"])<=(dims.x+1)*(dims.y+1))
     assert(model.get_meta("public_cells").size()==dims.x*dims.y)
@@ -253,12 +253,12 @@ func _check_biome(value: String,dims: Vector2i,
         var woods: MultiMeshInstance3D = model.find_child(
             "BosqueInstanciado3D",true,false) as MultiMeshInstance3D
         assert(int(stats["trees"])>0 and woods!=null)
-        if value==Biomes.WINTER:
-            assert(model.find_child(
-                "NieveEnConiferasInstanciadaV20",true,false)!=null)
-        else:
-            assert(model.find_child(
-                "NieveEnConiferasInstanciadaV20",true,false)==null)
+        # The snow of the winter woods is painted on the leaves themselves.
+        var snowy: float = (woods.material_override as ShaderMaterial).get_shader_parameter("frost")
+        assert(snowy>0.8 if value==Biomes.WINTER else snowy==0.0)
+        for draw in model.get_children():
+            if draw is MultiMeshInstance3D and draw.has_meta("species"):
+                assert(draw.material_override==woods.material_override and draw.get_meta("biome_vegetation")==value)
     assert(state==original)
     # Small-map coverage across every biome: premium rendering must retain
     # the exact same public cells and native unit presence as optimized.
