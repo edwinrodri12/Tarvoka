@@ -34,7 +34,7 @@ func _ready() -> void:
         "victory":spec.get("award","VICTORIA · OBJETIVOS CUMPLIDOS"),
         "events":spec["events"],"choices":spec.get("choices",{}),"markers":spec.get("markers",{}),
         "setup":_setup,"dynamic_markers":mission_rules.markers,"presentation":mission_rules.observed,
-        "failures":failures,"closing":_closing,"night":spec.get("night",false)
+        "failures":failures,"closing":_closing,"night":spec.get("night",false),"before":spec.get("before",{})
     }
     if (chapter >= 41 or spec.has("context")) and _allowed():
         history = Ledger.snapshot(chapter-1)["chapters"]

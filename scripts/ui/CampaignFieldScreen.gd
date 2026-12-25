@@ -34,6 +34,8 @@ var briefing_scroll: ScrollContainer
 var instructions: VBoxContainer
 var objective_label: Label
 var optional_label: Label
+var letters_label: Label
+var _told := -1 # The edition whose letters are explained.
 var return_button: Button
 var status_label: Label
 var radio: Label
@@ -114,9 +116,8 @@ func _ready() -> void:
     detail.add_child(instructions)
     objective_label = _label(instructions,"",16)
     optional_label = _label(instructions,"",14)
-    var letters := Cards.key("%s %s" % [briefing["objective"],briefing["optional"]],mission_rules.start())
-    if not letters.is_empty():
-        _label(instructions,letters,14).add_theme_color_override("font_color",Chrome.GOLD)
+    letters_label = _label(instructions,"",14)
+    letters_label.add_theme_color_override("font_color",Chrome.GOLD)
     if Power.available(_chapter()):
         _label(instructions,"PODER DE %s · %s. %s Una vez por misión, desde la segunda ronda." % [
             str(Style.FACTIONS[briefing["faction"]]["name"]).to_upper(),Power.title(_chapter()),Power.description(_chapter())],14)
@@ -340,10 +341,22 @@ func _refresh() -> void:
 func _at_level(words: String) -> String:
     return Level.say(words,Level.Difficulty.preferred() if mission.is_empty() else Level.of(mission),mission_rules.CHAPTER)
 
+# The words of the mission and what the letters on the map stand for. One that
+# began before its reinforcements (CampaignMaps) is told as it was.
+func _tell(view: Dictionary) -> void:
+    var before: Dictionary = {} if Maps.reinforced(view) else briefing.get("before",{})
+    var objective: String = before.get("objective",briefing["objective"])
+    var optional: String = before.get("optional",briefing["optional"])
+    objective_label.text = _at_level(objective)
+    optional_label.text = _at_level(optional)
+    var edition: int = Maps.edition_of(view)
+    if edition != _told:
+        _told = edition
+        letters_label.text = Cards.key("%s %s" % [objective,optional],mission_rules.start(edition))
+        letters_label.visible = not letters_label.text.is_empty()
+
 func _refresh_mission() -> void:
     _fit_debrief()
-    objective_label.text = _at_level(briefing["objective"])
-    optional_label.text = _at_level(briefing["optional"])
     var active: bool = mission.get("status") == "active"
     var choosing: bool = active and mission_rules.choice_pending(mission)
     var finished := not active and not mission.is_empty()
@@ -368,6 +381,7 @@ func _refresh_mission() -> void:
     pass_turn.disabled = confirm.visible
     restart.visible = not mission.is_empty()
     var view: Dictionary = mission if not mission.is_empty() else mission_rules.start()
+    _tell(view)
     # The briefing names the places of the first map of the chapter.
     board.markers = Maps.at(view,briefing["markers"]).duplicate()
     if briefing.has("dynamic_markers"):

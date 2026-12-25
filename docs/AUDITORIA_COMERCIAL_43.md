@@ -48,7 +48,7 @@ Lista AW-01 a AW-30 de `GAME_DESIGN.md`. ✔ resuelta y con prueba automática; 
 | 12 Puntuación explotable | ✔ | Las misiones no se puntúan: se ganan o no |
 | 13 Tutorial restrictivo | ✔ | Academia de ocho lecciones en 3D, optativa |
 | 14 Misiones repetitivas | ✔ | Rescate, escolta, defensa, sabotaje, evacuación… en 50 mapas propios |
-| 15 Refuerzos sorpresa | ✔ | Ninguna misión hace aparecer enemigos a mitad de la batalla |
+| 15 Refuerzos sorpresa | ✔ | Ninguna misión hace aparecer enemigos a mitad de la batalla. Los que tardan en moverse están en el mapa desde el principio y se avisan |
 | 16 Una misión bloquea todo | ✔ | Tras dos derrotas se puede seguir y volver después |
 | 17 Órdenes por error | ✔ | Vista previa, segundo toque, cancelar y deshacer |
 | 18 Datos escondidos | ✔ | Alcances, daño previsto, respuesta y ficha de cada unidad |

@@ -18,12 +18,22 @@ const WEST := Vector2i(3,3)
 const APC := "A"
 const GUARD := "G"
 const SCOUT := "R"
-const RIVALS := {"N":Vector2i(6,3),"P":Vector2i(6,5)}
+# Since the third edition (CampaignMaps) a launcher covers the crossing, an
+# ambulance has to reach the town and the rival sends a vehicle in round three.
+const LAUNCHER := "V1"
+const AMBULANCE := "V2"
+const TOWN := Vector2i(9,2)
+const PLAYERS := [APC,GUARD,SCOUT,LAUNCHER,AMBULANCE]
+const ARMOR := "W1"
+const ARRIVAL := 3
+const RIVALS := {"N":Vector2i(6,3),"P":Vector2i(6,5),ARMOR:Vector2i(6,3)}
 const EVENTS := {
     "embark":"OPERACIONES: La primera escuadra está a bordo. Solo la infantería desembarcada puede controlar el puesto.",
     "unload":"OPERACIONES: La escuadra ha desembarcado. El transporte cubrirá la retirada.",
     "choose":"COMANDANCIA: Podemos sostener el puente o inutilizarlo. Si lo destruimos, los suministros deberán tomar el vado.",
     "hold":"COMANDANCIA: Proteged el control oriental. Las ambulancias todavía necesitan el puente.",
+    "open":"SANIDAD: La ambulancia sale hacia el pueblo. Nadie le dispara, pero necesita el camino libre. Conservad el control oriental.",
+    "armor":"OPERACIONES: Un vehículo rival sube por la carretera del sur. Llegará en esta ronda.",
     "cut":"COMANDANCIA: Replegaos a la ribera occidental. El equipo del control oeste inutilizará el puente cuando quede libre.",
     "cut_done":"OPERACIONES: Puente inutilizado. El vado meridional tiene paso lento.",
     "win_hold":"El puente queda abierto. Tras el despliegue militar pasan las primeras ambulancias.",
@@ -125,7 +135,7 @@ static func _resolve(state: Dictionary, ended: bool) -> void:
     elif state["cargo"].is_empty() and not [GUARD,SCOUT].any(func(id): return Field.unit(field,id).get("hp",0) > 0):
         state["status"] = "lost"
         state["failure"] = "infantry"
-    elif ended and ((state["decision"] == "hold" and state["ownership"][Maps.at(state,CONTROL)] == 0) or not state["bridge_intact"]):
+    elif ended and ((state["decision"] == "hold" and state["ownership"][Maps.at(state,CONTROL)] == 0 and _arrived(state)) or not state["bridge_intact"]):
         state["status"] = "won"
         _event(state,"win_hold" if state["bridge_intact"] else "win_cut")
     elif ended and state["turn"] == Level.limit(state,LIMIT,CHAPTER):
@@ -133,18 +143,32 @@ static func _resolve(state: Dictionary, ended: bool) -> void:
         state["failure"] = "deadline"
     elif ended:
         state["turn"] += 1
+        if state["turn"] == ARRIVAL and Maps.reinforced(state):
+            _event(state,"armor")
 
 static func _end_round(state: Dictionary) -> void:
     var field: Dictionary = state["field"]
     Field.occupy(field,state["ownership"],0)
     field["units"] = Turns.begin_turn(field["units"],1)
-    for id in RIVALS:
-        Field.approach(field,id,1,Maps.at(state,RIVALS)[id])
-        for target in Field.targets(field,id,[APC,GUARD,SCOUT]):
+    for id in Maps.present(state,RIVALS):
+        if id == ARMOR and state["turn"] < ARRIVAL:
+            continue
+        # The guard takes the post back if it is left empty.
+        var goal: Vector2i = CONTROL if id == "N" and Maps.reinforced(state) else RIVALS[id]
+        Field.approach(field,id,1,Maps.at(state,goal))
+        # Nobody fires at the ambulance.
+        for target in Field.targets(field,id,Maps.present(state,[APC,GUARD,SCOUT,LAUNCHER])):
             if Field.fire(field,id,target,1):
                 break
     Field.occupy(field,state["ownership"],1)
     field["units"] = Turns.begin_turn(field["units"],0)
+
+# To keep the bridge is to let the first ambulance reach the town.
+static func _arrived(state: Dictionary) -> bool:
+    return not Maps.reinforced(state) or Field.unit(state["field"],AMBULANCE)["pos"] == Maps.at(state,TOWN)
+
+static func markers(state: Dictionary) -> Dictionary:
+    return {Maps.at(state,TOWN):"PUEBLO"} if Maps.reinforced(state) and state["decision"] != "cut" else {}
 
 static func choice_pending(state: Dictionary) -> bool:
     return state["delivered"] and state["decision"].is_empty()
@@ -160,13 +184,13 @@ static func act(state: Dictionary, command: String) -> Dictionary:
         if command not in ["hold","cut"]:
             return denied
         next["decision"] = command
-        _event(next,command)
+        _event(next,"open" if command == "hold" and Maps.reinforced(state) else command)
     elif ended:
         _end_round(next)
-    elif parts.size() == 4 and parts[0] == "move" and parts[1] in [APC,GUARD,SCOUT]:
+    elif parts.size() == 4 and parts[0] == "move" and parts[1] in PLAYERS:
         if not _move(next,command,parts):
             return denied
-    elif parts.size() == 3 and parts[0] == "attack" and parts[1] in [APC,GUARD,SCOUT] and RIVALS.has(parts[2]):
+    elif parts.size() == 3 and parts[0] == "attack" and parts[1] in PLAYERS and RIVALS.has(parts[2]):
         if not Field.fire(next["field"],parts[1],parts[2],0):
             return denied
     elif parts.size() == 2 and parts[0] == "embark" and parts[1] in [GUARD,SCOUT]:
@@ -186,6 +210,9 @@ static func act(state: Dictionary, command: String) -> Dictionary:
     return {"valid":true,"state":next}
 
 static func progress_text(state: Dictionary) -> String:
+    if state["decision"] == "hold" and Maps.reinforced(state):
+        return "Ronda %d/%d · Control %s · Ambulancia %s" % [state["turn"],Level.limit(state,LIMIT,CHAPTER),
+            "aliado" if state["ownership"][Maps.at(state,CONTROL)] == 0 else "rival","en el pueblo" if _arrived(state) else "en camino"]
     return "Ronda %d/%d · Transporte %d/2 a bordo" % [state["turn"],Level.limit(state,LIMIT,CHAPTER),state["cargo"].size()]
 
 static func available_unlocks(state: Dictionary) -> Array:

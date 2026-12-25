@@ -15,7 +15,8 @@ func _ready() -> void:
     briefing = {
         "title":"18 · NO CRUZAR LA LÍNEA","faction":1,
         "opening":Mission.EVENTS["warning"],
-        "objective":"Pacto Escarlata. Asegura los dos puestos exteriores e intercepta el dron antes de que entre en la ciudad. Ocho rondas.",
+        "objective":"Pacto Escarlata. Asegura los dos puestos exteriores e intercepta dos drones antes de que entren en la ciudad: uno viene del noreste y otro del sureste. Ocho rondas.",
+        "before":{"objective":"Pacto Escarlata. Asegura los dos puestos exteriores e intercepta el dron antes de que entre en la ciudad. Ocho rondas."},
         "optional":"El antiaéreo solo ataca objetivos aéreos. Toma posiciones alrededor del perímetro y evita ocupar las casillas neutrales.",
         "locked":"Completa el capítulo 17 para abrir la misión fronteriza.",
         "victory":"VICTORIA · ANTIAÉREO DESBLOQUEADO",

@@ -18,11 +18,16 @@ const AIR_DEFENSE := "A"
 const DRONE := "D"
 const CITY := [Vector2i(4,3),Vector2i(5,3),Vector2i(4,4),Vector2i(5,4)]
 const PATROL: Array[Vector2i] = [Vector2i(8,0),Vector2i(7,1),Vector2i(6,2),Vector2i(5,3)]
+# Since the third edition (CampaignMaps) another drone comes the other way
+# round. It is one step further at the end of each round.
+const SECOND := "W1"
+const SECOND_PATROL: Array[Vector2i] = [Vector2i(12,8),Vector2i(10,8),Vector2i(8,7),Vector2i(7,6),Vector2i(6,5),Vector2i(5,4)]
 const ALLIES := ["G1","G2","B",AIR_DEFENSE]
-const TARGETS := ["N","S","P",DRONE]
+const TARGETS := ["N","S","P",DRONE,SECOND]
 const EVENTS := {
     "warning":"ENLACE CIVIL: Esa franja sigue siendo neutral. Ninguna patrulla tiene autorización para abrir fuego dentro de la ciudad ni a través de ella.",
     "intercept":"CONTROL AÉREO: Dron interceptado antes de que cruzara el perímetro.",
+    "second":"CONTROL AÉREO: Un dron menos. Queda otro en el aire y también va hacia la ciudad.",
     "win":"Los dos puestos quedan asegurados. El municipio conserva su propia autoridad."
 }
 
@@ -79,8 +84,8 @@ static func _fire(state: Dictionary, source: String, target: String, side: int) 
         return false
     if not Field.fire(state["field"],source,target,side):
         return false
-    if target == DRONE and Field.unit(state["field"],DRONE)["hp"] <= 0:
-        state["events_seen"].append("intercept")
+    if target in [DRONE,SECOND] and Field.unit(state["field"],target)["hp"] <= 0:
+        state["events_seen"].append("intercept" if _sky_clear(state) else "second")
     return true
 
 static func _move(state: Dictionary, order: String, parts: PackedStringArray) -> bool:
@@ -109,11 +114,24 @@ static func _drone(state: Dictionary) -> bool:
         field["units"] = movement["units"]
     return not Field.unit(field,DRONE)["pos"] in Maps.at(state,CITY)
 
+static func _sky_clear(state: Dictionary) -> bool:
+    return Maps.present(state,[DRONE,SECOND]).all(func(id): return Field.unit(state["field"],id)["hp"] <= 0)
+
+static func _second_drone(state: Dictionary) -> bool:
+    var field: Dictionary = state["field"]
+    if not Maps.reinforced(state) or Field.unit(field,SECOND)["hp"] <= 0:
+        return true
+    var step: int = mini(state["turn"],SECOND_PATROL.size()-1)
+    var movement: Dictionary = Move.move(field["units"],SECOND,Maps.at(state,SECOND_PATROL)[step],1,field["terrain"])
+    if movement["valid"]:
+        field["units"] = movement["units"]
+    return not Field.unit(field,SECOND)["pos"] in Maps.at(state,CITY)
+
 static func _round(state: Dictionary) -> void:
     var field: Dictionary = state["field"]
     Field.occupy(field,state["ownership"],0)
     field["units"] = Turns.begin_turn(field["units"],1)
-    if not _drone(state):
+    if not _drone(state) or not _second_drone(state):
         state["status"] = "lost"
         state["failure"] = "city"
         return
@@ -125,7 +143,7 @@ static func _round(state: Dictionary) -> void:
                 break
     Field.occupy(field,state["ownership"],1)
     field["units"] = Turns.begin_turn(field["units"],0)
-    if state["ownership"].values().count(0) == 2 and Field.unit(field,DRONE)["hp"] == 0:
+    if state["ownership"].values().count(0) == 2 and _sky_clear(state):
         state["status"] = "won"
         state["events_seen"].append("win")
     elif state["turn"] == Level.limit(state,LIMIT,CHAPTER):
@@ -174,6 +192,9 @@ static func coverage(state: Dictionary, id: String, pending: Vector2i) -> Dictio
     return result
 
 static func progress_text(state: Dictionary) -> String:
+    if Maps.reinforced(state):
+        return "Ronda %d/%d · Puestos %d/2 · Drones %d/2" % [state["turn"],Level.limit(state,LIMIT,CHAPTER),state["ownership"].values().count(0),
+            [DRONE,SECOND].filter(func(id): return Field.unit(state["field"],id)["hp"] <= 0).size()]
     return "Ronda %d/%d · Puestos %d/2" % [state["turn"],Level.limit(state,LIMIT,CHAPTER),state["ownership"].values().count(0)]
 
 static func completed(state: Dictionary) -> bool:

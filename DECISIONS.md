@@ -160,6 +160,11 @@ En ocho partidas modernas IA×IA idénticas salvo iniciativa, el primer jugador 
 - **Versión sin anuncios.** Se vende en la página propia.
 - **Segunda parte.** Los capítulos siguientes se venderán aparte. El final del capítulo 50 debe dejar con muchas ganas de comprarlos: ver el apartado 5.1 de CAMPAIGN_STORY_50.md. Falta que Edwin apruebe ese final y elija qué es Nudo Ocho.
 - **Límites.** Ningún anuncio durante una batalla ni al empezar una misión. No se ha creado ninguna cuenta, ni se ha añadido una red de anuncios, ni se ha comprado nada. Reglas de Google consultadas y pasos pendientes en docs/VENTA_43.md.
+
+## 2026-12-25 — Pausas para vídeos y tres misiones demasiado cortas (aplicado por el agente)
+- **Pausas preparadas, sin anuncios.** `AdBreak.gd` marca el momento: después de leer los resultados y al llegar a la pantalla siguiente. Sin el complemento de anuncios no hace nada. Tras el final del capítulo 50 no hay vídeo. En la historia va cada 3 misiones; Edwin puede cambiarlo a 2.
+- **C11, C18 y C41** se podían ganar en el primer turno. Tienen una edición nueva con más pasos. Las partidas empezadas conservan la suya (`CampaignMaps.reinforced`).
+- C22, C29, C31, C38, C42 y C47 también pueden ser breves y se quedan como están: exigen decidir bajo presión. Falta que una persona pruebe C25, C27, C28 y C44, las más difíciles para el jugador simulado.
 ## 2026-11-19 — Edificios consolidados y abastecimiento de campaña (decisión del usuario)
 Se evita multiplicar instalaciones que duplican funciones. **La Base Naval absorbe las funciones previstas del astillero**; la Base Aérea puede albergar los drones, y el Cuartel General conserva las funciones de mando. No crear edificios permanentes redundantes de astillero, centro de mando, centro de drones, centro de artillería o almacén logístico. **Se aprueba modelar un único edificio terrestre nuevo, el Taller de Blindados**, para vehículos blindados/pesados, separado del Cuartel de Infantería.
 

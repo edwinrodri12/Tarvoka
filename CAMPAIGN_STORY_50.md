@@ -244,6 +244,11 @@ Estructura de capítulo: briefing de 20–40 s → tablero y objetivos visibles 
 - Revisión de las capturas de C27 y C49. CampaignFieldBoard dibuja los rótulos tras las casillas vecinas y separa los puntos de vida de la letra de cada unidad en la vista general.
 - #1704, ce643558. [Recorrido completo y capturas de los rótulos](https://github.com/edwinrodri12/Tarvoka/actions/runs/49023467162) verificados. En Android 14 emulado, con modo avión y wifi desactivado, el [APK arm64](https://github.com/edwinrodri12/Tarvoka/actions/runs/49023467152) abrió el inicio y el selector. SwiftShader avisó del límite de uniformes de SceneShaderGLES3 al arrancar. Se verificó por toques el reinicio, la reanudación, la respuesta de BasicAI, la victoria de C01 y el regreso con C02 disponible. La ruta inicial de dos guardias perdía una baliza. campaign_journey ahora despliega los tres y ejecuta BasicAI en los dos turnos rivales.
 - #1705 conserva la solución de #1664 que oculta el tablero bajo los menús y añade la regresión de los atajos móviles sobre el acto II. Para evitar can_process fuera del árbol durante la entrada táctil, Main y las pantallas de campaña aplazan el cambio de escena hasta terminar de procesar el toque. C01 muestra el resultado en lugar del turno siguiente.
+- **Tres misiones que se ganaban en el primer turno (25-dic).** C11, C18 y C41 tienen una edición nueva. Las partidas ya empezadas conservan la suya, con sus objetivos y sus textos.
+  - C11: conservar el puente exige además que la ambulancia V2 llegue al pueblo. Se suma un lanzador propio y, desde la tercera ronda, un vehículo rival que está en el mapa desde el principio. Nadie dispara a la ambulancia. Inutilizar el puente sigue siendo el camino corto, con su consecuencia en C12.
+  - C18: son dos drones, uno por el noreste y otro por el sureste. El segundo entra en la ciudad al acabar la quinta ronda.
+  - C41: después de abrir la mesa, R frena a una tercera columna y V1 trae al enlace civil.
+  - Victoria más corta conocida: ronda 2 en C11 y C41, y ronda 3 en C18.
 - Punto de reanudación. C01–C50 implementados. Medir en Android físico el rendimiento y la precisión táctil de los mapas grandes, y calibrar dificultad y desenlaces con jugadores. Los tiempos del selector corresponden al entorno de CI.
 
 ## 8. Referencias de investigación (inspiración de principios, nunca copia)

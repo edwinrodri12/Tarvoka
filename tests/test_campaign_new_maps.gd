@@ -34,12 +34,19 @@ const REINFORCED := {
 		"move:G:3:5","move:L:0:4","move:V1:3:4","end","move:V1:0:3","move:G:1:4","end"],
 	10:["move:R:5:3","move:P:4:5","end","move:P:5:5","move:V1:6:3","attack:V1:L","move:G:5:4","move:R:6:5","end","move:T:5:3",
 		"move:R:6:2","attack:R:W1","move:P:6:3","attack:P:B","move:G:5:5","attack:V1:B","end","move:G:6:3","attack:G:N",
-		"attack:R:W1","move:T:6:4","end","attack:G:N","attack:R:W1","move:T:5:5","end"]
+		"attack:R:W1","move:T:6:4","end","attack:G:N","attack:R:W1","move:T:5:5","end"],
+	11:["embark:G","move:A:4:3","unload:5:3","hold","move:R:3:3","move:V1:2:3","move:V2:1:3","end","move:A:5:2","move:V1:4:3","attack:V1:N",
+		"attack:G:N","move:V2:6:2","end","move:V2:9:2","end"],
+	18:["move:B:5:2","move:A:4:2","move:G1:5:1","move:G2:5:6","end","move:B:6:2","move:G1:6:0","attack:B:N","attack:G1:N",
+		"attack:G2:S","end","attack:A:D","move:G2:6:5","attack:G2:P","end","move:A:6:4","attack:A:W1","end"],
+	41:["move:A:3:2","task:west","move:B:6:2","task:east","move:R:4:2","task:table","move:V1:3:4","end","move:R:5:1","move:V1:4:3",
+		"end","task:north","move:V1:4:2","task:liaison"]
 }
 
 var early := {}
 # A script error leaves a function halfway without a failure of its own.
 var finished_early := false
+var finished_three := false
 var checks := 0
 var failures := 0
 
@@ -329,9 +336,78 @@ func _helicopter() -> void:
 		site = _step(Rescue.move(s,"V1",cell+by),"C03 helicopter over the substation")
 		_check(not Rescue.repair_site(site,"V1","substation")["valid"] and Rescue.site_action(site,"V1").is_empty(),"C03 only engineers repair")
 
+func _orders(rules: Variant, state: Dictionary, path: Array, name: String) -> Dictionary:
+	return _play(rules,state.duplicate(true),path,name)
+
+static func _hp(state: Dictionary, id: String) -> int:
+	for unit in state["field"]["units"]:
+		if unit["id"] == id:
+			return unit["hp"]
+	return -1
+
+static func _where(state: Dictionary, id: String) -> Vector2i:
+	for unit in state["field"]["units"]:
+		if unit["id"] == id:
+			return unit["pos"]-Maps.origin(state)
+	return Vector2i(-99,-99)
+
+# Three missions that used to be won in their very first turn. What they ask
+# for since their reinforcements, and that the old saves are not asked for it.
+func _three() -> void:
+	Maps.edition = Maps.LATEST
+	var bridge: Variant = load("res://scripts/core/CampaignBridgeMission.gd")
+	var over: Array = ["embark:G","move:A:4:3","unload:5:3","hold"]
+	var s: Dictionary = _orders(bridge,bridge.start(),over+["end"],"C11")
+	_check(s["status"] == "active" and s["ownership"].values() == [0],"C11 holding the post is not enough while the ambulance waits")
+	_check("open" in s["events_seen"] and bridge.markers(s).values() == ["PUEBLO"],"C11 says where the ambulance goes")
+	_check(_where(s,"W1") == Vector2i(12,5) and _where(s,"N") == Vector2i(6,3),"C11 the rival vehicle waits for its round")
+	var empty: Dictionary = _orders(bridge,s,["move:G:5:2","end"],"C11 empty post")
+	_check(empty["ownership"].values() == [1] and _where(empty,"N") == Vector2i(5,3),"C11 the guard takes back a post left empty")
+	_check("armor" in empty["events_seen"] and _where(empty,"W1") == Vector2i(12,5),"C11 the rival vehicle is announced before it moves")
+	_check(_where(_orders(bridge,empty,["end"],"C11 third round"),"W1") != Vector2i(12,5),"C11 and it comes in the third round")
+	# The ambulance alone among all of them: nobody fires.
+	var alone: Dictionary = s.duplicate(true)
+	for unit in alone["field"]["units"]:
+		if unit["id"] == "V2":
+			unit["pos"] = Vector2i(7,4)+Maps.ORIGIN
+		elif unit["faction"] == 0:
+			unit["pos"] = Vector2i(-3+unit["id"].unicode_at(0)%4,-2)+Maps.ORIGIN
+	for i in range(3):
+		alone = _step(bridge.act(alone,"end"),"C11 round with the ambulance alone")
+	_check(_hp(alone,"V2") == _hp(s,"V2"),"C11 nobody fires at the ambulance")
+	var cut: Dictionary = _orders(bridge,bridge.start(),["embark:R","move:G:3:3","move:A:4:3","unload:5:3","cut","end","move:A:3:2","move:R:2:3","cut_bridge:G","end"],"C11 cut")
+	_check(cut["status"] == "won" and not cut["bridge_intact"] and cut["turn"] == 2,"C11 the bridge can still be cut: "+cut["status"])
+	_check(bridge.narrative_flags(cut) == ["c11_puente_inutilizado"] and bridge.markers(cut).is_empty(),"C11 and the town is no longer the goal")
+	var city: Variant = Catalog.mission(18)
+	var one: Array = REINFORCED[18].slice(0,REINFORCED[18].size()-3)
+	s = _orders(city,city.start(),one,"C18")
+	_check(s["status"] == "active" and s["ownership"].values() == [0,0] and _hp(s,"D") == 0 and s["events_seen"].back() == "second","C18 one drone is not enough")
+	_check(city.progress_text(s).contains("Drones 1/2"),"C18 counts them: "+city.progress_text(s))
+	var late: Dictionary = _orders(city,s,["end","end"],"C18 late")
+	_check(late["status"] == "lost" and late["failure"] == "city" and late["turn"] == 5 and _where(late,"W1") in city.CITY,"C18 the second one reaches the city in round 5")
+	var step: Variant = Catalog.mission(41)
+	var table: Array = ["move:A:3:2","task:west","move:B:6:2","task:east","move:R:4:2","task:table"]
+	s = _orders(step,step.begin({}),table+["end"],"C41")
+	_check(s["status"] == "active" and "third" in s["events_seen"],"C41 the table is not the end")
+	_check(step.markers(s).values() == ["NORTE"],"C41 says what comes next: %s" % [step.markers(s)])
+	var by: Vector2i = Maps.ORIGIN
+	var near: Dictionary = _orders(step,s,["move:R:5:1"],"C41 near")
+	_check(not step.act(near,"task:north")["valid"],"C41 nobody stops a column that is not there")
+	_check(not step.act(_orders(step,s,["move:V1:4:3"],"C41 early"),"task:liaison")["valid"],"C41 the liaison waits for the third column")
+	_check(not step.act(near,"attack:R:W1")["valid"] and _orders(step,near,["end"],"C41 there")["status"] == "active","C41 nobody fires")
+	near = _step(step.act(_orders(step,near,["end"],"C41 there"),"task:north"),"C41 stops the third column")
+	near = _orders(step,near,["end","end"],"C41 stopped")
+	_check(near["status"] == "active" and _where(near,"W1").y < 2 and _hp(near,"R") == 6,"C41 the column stays where it was stopped")
+	var clash: Dictionary = _orders(step,s,["end","end"],"C41 clash")
+	_check(clash["status"] == "lost" and clash["failure"] == "clash" and _where(clash,"W1").y >= 2,"C41 the column enters the market if nobody goes")
+	_check(step.required(step.start(Maps.COUNTRY)) == ["west","east","table"] and step.reachable(step.start(Maps.COUNTRY),"V1").is_empty(),"C41 an old save asks for what it asked")
+	_check(by == Maps.origin(s),"C41 on its map")
+	finished_three = true
 func _initialize() -> void:
 	_early()
 	_small()
+	_three()
+	_check(finished_three,"the three longer missions were read to the end")
 	_check(finished_early,"the early chapters were read to the end")
 	print("%s story maps: %d checks, %d failures" % ["PASS" if failures == 0 else "FAILED",checks,failures])
 	quit(1 if failures > 0 else 0)

@@ -28,9 +28,14 @@ const REINFORCEMENTS := {
 	"C05":[["V1",0,Vector2i(0,4),"apc"]],
 	"C08":[["V1",0,Vector2i(2,4),"tank"],["W1",1,Vector2i(9,5),"ifv"]],
 	"C09":[["V1",0,Vector2i(1,4),"ifv"],["W1",1,Vector2i(9,3),"ifv"]],
-	"C10":[["V1",0,Vector2i(1,2),"attack_heli"],["W1",1,Vector2i(8,1),"mobile_aa"]]
+	"C10":[["V1",0,Vector2i(1,2),"attack_heli"],["W1",1,Vector2i(8,1),"mobile_aa"]],
+	# These three could be won in their very first turn. What comes now also
+	# changes what there is to do: their scripts ask for reinforced().
+	"C11":[["V1",0,Vector2i(0,3),"artillery"],["V2",0,Vector2i(-3,3),"logistics"],["W1",1,Vector2i(12,5),"ifv"]],
+	"C18":[["W1",1,Vector2i(12,8),"fpv"]],
+	"C41":[["V1",0,Vector2i(-3,4),"apc"],["W1",1,Vector2i(5,-2),"line"]]
 }
-const REINFORCEMENT_IDS := ["V1","W1"]
+const REINFORCEMENT_IDS := ["V1","V2","W1"]
 const TILES := {"f":"forest","=":"road","^":"mountain","~":"water"}
 # Buildings that only dress the ground; the tile under them is a plain one.
 const SCENERY := {"c":"city","b":"factory","w":"armor_plant","t":"artillery_depot","d":"drone_center","a":"airbase","p":"shipyard"}
@@ -44,16 +49,16 @@ static func _field(state: Dictionary) -> Dictionary:
 static func edition_of(state: Dictionary) -> int:
 	if Rules.map_size(_field(state).get("terrain",[])) != SIZE:
 		return FIRST
-	return LATEST if _reinforced(state) else COUNTRY
+	return LATEST if reinforced(state) else COUNTRY
 
-static func _reinforced(state: Dictionary) -> bool:
+static func reinforced(state: Dictionary) -> bool:
 	var units: Variant = _field(state).get("units")
 	return units is Array and units.any(func(unit): return unit is Dictionary and unit.get("id") in REINFORCEMENT_IDS)
 
 # The ids of a mission script that take part in this state.
 static func present(state: Dictionary, ids: Variant) -> Array:
 	var names: Array = ids.keys() if ids is Dictionary else ids
-	if _reinforced(state):
+	if reinforced(state):
 		return names
 	return names.filter(func(id): return id not in REINFORCEMENT_IDS)
 

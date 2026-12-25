@@ -58,7 +58,7 @@ func _initialize() -> void:
 		var rules: Variant = _rules(number)
 		var chapter := "C%02d" % number
 		var leader: String = Power.key(number)
-		var path: Array = Routes.ROUTES[number] if number >= 30 else REINFORCED.get(number,paths.get(number,[]))
+		var path: Array = REINFORCED.get(number,Routes.ROUTES[number] if number >= 30 else paths.get(number,[]))
 		if path.is_empty():
 			path = ["end","end","end"]
 		var screen: String = FileAccess.get_file_as_string("res://scripts/ui/CampaignChapter%02d.gd" % number) if number < 30 else ""

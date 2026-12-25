@@ -62,7 +62,7 @@ const ENTRIES := {
         "scene":"res://scenes/CampaignChapter18.tscn",
         "counterpart":"CIUDAD NEUTRAL · PUESTOS EXTERIORES",
         "briefing":"Pacto Escarlata debe asegurar la línea sin comprometer a la ciudad. El antiaéreo puede defender su perímetro aéreo.",
-        "objective":"Controla los puestos exteriores e intercepta el dron antes de que penetre en la ciudad neutral."
+        "objective":"Controla los puestos exteriores e intercepta los dos drones antes de que penetren en la ciudad neutral."
     },
     19:{
         "mission":preload("res://scripts/core/CampaignWinterMission.gd"),

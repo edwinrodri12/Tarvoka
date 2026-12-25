@@ -116,7 +116,7 @@ func _missions() -> void:
 		var rules: Variant = load("res://scripts/core/CampaignHarborMission.gd") if number == 7 else _rules(number)
 		var chapter := "C%02d" % number
 		_check(_design(rules) == Level.ROUNDS[chapter],chapter+" the table has the rounds of the mission")
-		var known: Array = Routes.ROUTES[number] if number >= 30 else REINFORCED.get(number,paths.get(number,[]))
+		var known: Array = REINFORCED.get(number,Routes.ROUTES[number] if number >= 30 else paths.get(number,[]))
 		var opening: Dictionary = _open(rules,number,records)
 		var usual: Array = _blows(opening)
 		var line := chapter

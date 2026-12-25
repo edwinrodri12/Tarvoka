@@ -513,8 +513,18 @@ Qué falta para vender el juego, por áreas: [AUDITORIA_COMERCIAL_43.md](AUDITOR
 - **Comprobado en ordenador:** 336 pruebas; solo fallan las que ya fallaban o necesitan un entorno especial. Nada de esto se ha probado en un teléfono.
 - **CI de d58ab2b:** 133 correctas, 2 omitidas y 5 fallos. `build`, `native`, `launcher-native-qa` y `pending-orders`, por las causas ya conocidas. `production` pasó sus pruebas y falló al subir el resultado (`ENOTFOUND`, red de GitHub).
 
+- **CI de 87a3c5b:** 133 correctas, 2 omitidas y 5 fallos: los cuatro conocidos y `active-battle`, porque el emulador no respondió a `wait-for-broadcast-idle`.
+
+### Bordes, nombres en el mapa, pausas para vídeos y misiones cortas (25 de diciembre)
+
+- **El terreno se cierra en sus bordes.** Se veía el hueco bajo la tierra en el límite del mapa y de la niebla (`BattleTerrain3D._append_cut_earth`, `test_land_edges`). Las carreteras que llegan al borde salen del mapa.
+- **Nombres de los objetivos de la historia.** No se tapan entre sí ni con las unidades (`CampaignObjectiveOverlay.spot`). `test_objective_names` lo mide en las 50 misiones a 1544 × 720; necesita OpenGL.
+- **Pausas para vídeos.** `AdBreak.gd` marca cuándo iría cada una. Sin el complemento de anuncios no hace nada. Ver [VENTA_43.md](VENTA_43.md).
+- **C11, C18 y C41** se ganaban en el primer turno. Tienen una edición nueva; las partidas empezadas conservan la suya. Qué cambia: final del registro de `CAMPAIGN_STORY_50.md`. Medidas: [DIFICULTAD_43.md](DIFICULTAD_43.md).
+- **Para el jugador simulado, C25, C27, C28 y C44 son las más difíciles** (ninguna victoria en 64 partidas). Tienen ruta ganadora con rondas de sobra. Falta que las pruebe una persona.
+
 **Punto exacto de continuación:**
-1. Prueba de Edwin en el S23: pausas, batería, memoria, tamaños grandes, niveles de dificultad, final del C50 y Wi-Fi con dos teléfonos.
+1. Prueba de Edwin en el S23: pausas, batería, memoria, tamaños grandes, niveles de dificultad, final del C50, misiones 11, 18, 41, 25, 27, 28 y 44, y Wi-Fi con dos teléfonos.
 2. Decisiones de la auditoría y de la venta: requisitos de Google Play, idiomas, derechos, pistas de música, anuncios y Nudo Ocho.
 3. IA: mapas de 40 × 30 o mayores.
 4. Batalla en negro con OpenGL ES 3.0 y lista de rendimiento de las secciones anteriores.

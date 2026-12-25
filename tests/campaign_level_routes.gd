@@ -16,7 +16,7 @@ const ROUTES := {
 		"move:G:5:4","move:V1:6:2","move:R:1:4","end","move:V1:7:2","move:T:7:6","move:G:6:3","move:R:4:5","end",
 		"move:T:5:5","end"],
 	11:[
-		"embark:R","move:G:3:3","move:A:6:3","unload:5:3","hold","end"],
+		"embark:G","move:A:4:3","move:R:3:3","unload:5:3","cut","end","move:A:3:2","move:G:2:3","cut_bridge:R","end"],
 	12:[
 		"end","end","move:G1:4:1","attack:G1:N","move:R:2:2","move:V:3:2","end","move:R:1:4","attack:V:N","end","end","end"],
 	13:[
@@ -36,7 +36,8 @@ const ROUTES := {
 		"move:D:4:2","move:R:3:2","end","move:R:5:2","restore","move:D:7:2","scan:north","end","move:D:7:4","scan:south",
 		"move:R:1:2","end","move:D:4:2","move:R:1:5","end","move:D:1:2","extract"],
 	18:[
-		"move:G2:5:6","move:G1:5:1","move:A:5:0","attack:A:D","end"],
+		"move:A:6:3","move:G2:5:6","move:B:5:1","end","attack:A:D","move:G2:4:5","attack:G2:S","attack:B:N","end","move:A:8:6",
+		"attack:A:W1","move:G1:5:1","end"],
 	19:[
 		"rail","move:R:7:5","escort:R:6:4","end","move:R:6:5","escort:R:5:4","end","move:R:5:5","escort:R:4:4","end",
 		"move:R:4:5","escort:R:3:4","end","move:R:3:5","escort:R:2:4","end","move:R:2:5","escort:R:1:4"],
@@ -105,7 +106,8 @@ const ROUTES := {
 		"move:R:1:2","end","move:R:3:2","move:G:3:8","task:land","move:C:6:2","attack:C:L","end","move:G:3:5","move:U:5:3",
 		"move:R:2:4","move:C:7:2","task:sea","task:seal","transmit"],
 	41:[
-		"move:A:3:2","move:R:4:2","task:west","move:B:6:2","task:east","task:table"],
+		"move:A:3:2","task:west","move:B:6:2","task:east","move:R:4:2","task:table","end","move:R:5:0","task:north","move:V1:4:2",
+		"task:liaison"],
 	42:[
 		"move:T:2:4","task:load","move:I:4:6","move:G:7:6","end","move:V:8:4","task:cold","move:I:6:6","task:plant","clinic"],
 	43:[
@@ -135,5 +137,7 @@ const ROUTES := {
 
 # For the levels where neither that way nor the usual one is enough.
 const OTHERS := {
-	"12:recluta":["end","move:V:3:3","end","attack:V:S","attack:G2:S","end","attack:G2:P","end","attack:G1:N","end","end"]
+	"12:recluta":["end","move:V:3:3","end","attack:V:S","attack:G2:S","end","attack:G2:P","end","attack:G1:N","end","end"],
+	"18:veterano":["move:B:5:2","move:A:4:2","move:G1:5:1","move:G2:5:6","end","move:B:6:2","move:G1:6:0","attack:B:N","attack:G1:N","attack:G2:S","end",
+		"attack:A:D","move:G2:6:5","attack:G2:P","end","move:A:6:4","attack:A:W1","end","move:B:5:2","attack:B:N","move:G1:5:1","end"]
 }

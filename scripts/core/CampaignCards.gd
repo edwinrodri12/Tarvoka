@@ -38,7 +38,7 @@ const OPENING := {
 		"objective":"Toma y sostén el puesto durante una ronda completa. Lleva el transporte al punto de apoyo y protege el puente."},
 	11:{"counterpart":"CONTROL ORIENTAL · CRUCE EN DISPUTA",
 		"briefing":"Alianza Norte necesita abrir la carretera a las ambulancias. El transporte blindado puede desembarcar una escuadra al otro lado.",
-		"objective":"Desembarca al este. Conserva el puente, o repliega las fuerzas al oeste antes de inutilizarlo."},
+		"objective":"Desembarca al este. Conserva el puente hasta que la ambulancia llegue al pueblo, o repliega las fuerzas al oeste antes de inutilizarlo."},
 	12:{"counterpart":"RESERVAS CIVILES · VALLE AGRÍCOLA",
 		"briefing":"Unión Verde protege el agua y las granjas. El estado del puente determina qué reservas llegan al principio.",
 		"objective":"Defiende ambos centros y completa cinco envíos de agua y cinco de alimentos antes de que terminen seis rondas."},

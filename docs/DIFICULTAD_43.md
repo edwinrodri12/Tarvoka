@@ -63,7 +63,17 @@ Criterio fijado antes de medir: cada escalón debe quitar al menos 5 puntos al p
 
 **La primera versión no servía.** Cambiaba solo las rondas y poco más: 38,6 / 37,6 / 36,2 / 36,1 % con el segundo jugador. Se rehízo por eso. También se probó recortar las rondas a la mitad o dar blindaje al rival en Estratega: apenas cambiaban nada.
 
-Los porcentajes sirven para comparar niveles. No dicen cuánto ganará una persona. Por capítulos la muestra es pequeña (16 partidas) y hay diferencias grandes: C25, C27, C28 y C44 no los ganó nunca el primer jugador, y C19 y C41 casi siempre.
+Los porcentajes sirven para comparar niveles. No dicen cuánto ganará una persona. Por capítulos la muestra es pequeña (16 partidas) y hay diferencias grandes: C25, C27, C28 y C44 no los ganó nunca el primer jugador, y C19 casi siempre.
+
+Esa tabla es anterior a la edición nueva de C11, C18 y C41, que se ganaban en el primer turno. Victorias del primer jugador en 24 partidas por nivel, antes y después del cambio:
+
+| Misión | Recluta | Soldado | Veterano | Estratega | Ronda media en Soldado |
+| --- | --- | --- | --- | --- | --- |
+| C11 | 19 → 10 | 20 → 4 | 20 → 4 | 20 → 3 | 2,0 → 7,3 |
+| C18 | 16 → 15 | 6 → 4 | 5 → 2 | 4 → 0 | 1,8 → 4,5 |
+| C41 | 19 → 14 | 19 → 11 | 17 → 10 | 17 → 9 | 2,2 → 4,1 |
+
+C11 parece más dura de lo que es: varias partidas se perdieron con la ambulancia a una casilla del pueblo, porque ese jugador prueba órdenes al azar y no dio con la que faltaba.
 
 ## Para cambiar los niveles
 
