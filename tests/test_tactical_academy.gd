@@ -100,8 +100,10 @@ func _run() -> void:
 
     var balance := int(board.state["economy"]["credits"][0])
     _check(drill.special.disabled and board.state["economy"]["sites"][2]["owner"]==-1,"captura aún no disponible")
+    _check(drill.confirm.get_index()<drill.special.get_index(),"primero se confirma el movimiento")
     _move(drill,Vector2i(2,4),Vector2i(3,4))
     _check(not drill.completed and not drill.special.disabled,"infantería ocupa ciudad neutral")
+    _check(drill.special.get_index()<drill.confirm.get_index() and drill.confirm.get_index()+1==drill.cancel.get_index(),"y después lo primero es cerrar el turno")
     _check(drill.heading.text=="CIERRA EL TURNO","instrucción de captura según fase")
     _check(board.state["economy"]["sites"][2]["owner"]==-1,"no captura antes de cerrar turno")
     drill.special.pressed.emit()
@@ -120,6 +122,7 @@ func _run() -> void:
     var count := int(board.state["units"].size())
     balance = int(board.state["economy"]["credits"][0])
     _check(drill.special.disabled,"producción sin taller seleccionado rechazada")
+    _check(drill.special.get_index()<drill.confirm.get_index(),"lo que pide la lección está a la vista")
     _tap(drill,Vector2i(0,3))
     _check(not drill.special.disabled and not drill.cancel.disabled,"taller disponible y cancelable")
     _coordinate(drill,Vector2i(0,3))

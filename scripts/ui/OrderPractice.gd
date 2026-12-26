@@ -398,6 +398,14 @@ func _refresh() -> void:
     has_selection = has_selection or not board.inspected_enemy_id.is_empty() or board.inspected_cell != Vector2i(-1,-1)
     cancel.disabled = completed or not has_selection
     special.visible = lesson in [CAPTURE,PRODUCTION,SUPPLY,CARGO,ELECTRONIC] and not completed
+    # The button that the lesson asks for comes first: with large letters the
+    # last ones are out of sight.
+    var asked: bool = board.pending_order.is_empty() and (lesson > CAPTURE or (lesson == CAPTURE and _capture_ready()))
+    if asked != (special.get_index() < confirm.get_index()):
+        var top: int = mini(special.get_index(),confirm.get_index())
+        var order: Array = [special,confirm,cancel] if asked else [confirm,cancel,special]
+        for i in range(3):
+            move_child(order[i],top+i)
     special.disabled = true
     action_feedback.text = board.message if board.pending_order.is_empty() else ""
     var chosen: Dictionary = Field.unit(board.state,board.selected_id) if not board.selected_id.is_empty() else {}
