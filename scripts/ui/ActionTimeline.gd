@@ -29,3 +29,13 @@ func shot(effect: Dictionary) -> void:
 	effect["elapsed"] = -at
 	_shot = at+(AFTER_ANSWER if int(effect.get("counter_damage",0)) > 0 else AFTER_SHOT)
 	_move = maxf(_move,at+CLEAR_TILE)
+
+# When everything told so far has been seen.
+func rest() -> float:
+	return maxf(_still,_shot)
+
+# Nobody else begins before then: a leader's card is being read, or somebody
+# is getting into the transport that leaves next.
+func hold(until: float) -> void:
+	_move = maxf(_move,until)
+	_shot = maxf(_shot,until)

@@ -446,7 +446,7 @@ func _refresh() -> void:
             "RENDIMIENTO" if bool(_current["battery_saver"]) else "CALIDAD ALTA")
         detail_copy.text += ("\n\nOpciones individuales:\n· Sombras: el efecto más costoso en Android.\n· Resolución 3D equilibrada: menos píxeles que la nativa.\n· Suavizado de bordes y lluvia/nieve animadas."
             + ("\nEl perfil RENDIMIENTO las desactiva todas." if bool(_current["battery_saver"]) else ""))
-        detail_copy.text += "\n\nTurno enemigo: %s. Las decisiones son idénticas." % ("detallado" if bool(_current["ai_detailed"]) else "rápido")
+        detail_copy.text += "\n\nTurno enemigo %s Las decisiones son idénticas." % ("detallado: orden a orden, con todas las animaciones." if bool(_current["ai_detailed"]) else "rápido: lo ves seguido, en unos segundos; toca el mapa para adelantarlo.")
         secondary_badges.text = "No altera inteligencia artificial, economía ni turnos"
     elif category_index == 2:
         detail_heading.text = "ACADEMIA TÁCTICA"

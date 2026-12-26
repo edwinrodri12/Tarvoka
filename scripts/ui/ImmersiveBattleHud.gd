@@ -632,7 +632,10 @@ func refresh_from_board() -> void:
     _clear_order_advisory()
     if board == null or faction_crest == null:
         return
-    var state: Dictionary = board.state
+    # While a turn is told, the battle as it was when it began: whose turn it
+    # is, and the funds and the score that go with it.
+    var told: bool = board.has_method("telling") and board.telling()
+    var state: Dictionary = board.acting() if told else board.state
     if not _valid_view_authority(state):
         _clear_unavailable_projection()
         return
@@ -669,9 +672,9 @@ func refresh_from_board() -> void:
     idle_label.visible = not has_unit
     match str(reading.get("state","")):
         "enemy":
-            idle_label.text = "Turno rival · espera"
+            idle_label.text = "Turno rival · toca para adelantar" if told else "Turno rival · espera"
         "ally":
-            idle_label.text = "Turno aliado · espera"
+            idle_label.text = "Turno aliado · toca para adelantar" if told else "Turno aliado · espera"
         "finished":
             idle_label.text = "Batalla finalizada"
         "opening_finished":

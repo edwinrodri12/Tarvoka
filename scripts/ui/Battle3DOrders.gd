@@ -46,6 +46,10 @@ static func can_control(board: Control) -> bool:
     # never turn a comparison/campaign exercise into a real command.
     if board.get("require_order_confirmation")!=true or bool(board.get("campaign_locked")) or bool(board.get("_ai_running")) or bool(board.get("compare_mode")):
         return false
+    # What is on screen is still the turn of the computer: it is seen, or
+    # skipped with a touch on the map, before anybody gives an order.
+    if board.has_method("telling") and board.telling():
+        return false
     # Hotseat players may issue orders for the active side; AI stays locked.
     return Commands.at_the_controls(state,bool(board.get("ai_enabled")))
 

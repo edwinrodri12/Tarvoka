@@ -156,11 +156,27 @@ static var _effect_serial := 0
 # Visual-only state. Never exported to save files or read by game rules.
 var combat_effects: Array[Dictionary] = []
 var mend_effects: Array[Dictionary] = []
-# In the first chapter and in the Academy the turn of the rival is resolved at
-# once, but seen as in the rest of the story: one after another, each with its
-# sound when its moment comes.
+# The turn of the rival is resolved at once, but seen as in the story: one
+# order after another, each with its sound when its moment comes. So it is in
+# the first chapter and in the Academy, and in a skirmish, where every turn
+# comes whole from the thread that thinks it.
 var quick_show := false
 var _timeline: ActionTimeline
+# How many turns have been told: whoever draws the battle knows by it that the
+# next picture begins where the last one ended.
+var told_turns := 0
+# The longest one of them takes; and all those between two of the player.
+const TOLD_SECONDS := 6.0
+const TOLD_IN_ALL := 12.0
+const TOLD_FASTEST := 0.35 # Beyond this, nobody could follow it.
+# Nothing is told to an empty seat. A player who ends the turn from a menu
+# takes a moment to be back at the map: it waits for that, and not longer.
+const BACK_AT_THE_MAP := 1.5
+var _away := 0.0
+var _told_left := 0.0
+var _told_from: Dictionary = {} # The battle when that turn began.
+var _cards: Array[Dictionary] = [] # Leaders whose power is still to be told.
+var _watch: Array = [] # [battle, viewer, tiles in sight], for "_watched".
 
 func _ready() -> void:
     mouse_filter = Control.MOUSE_FILTER_STOP
@@ -905,16 +921,20 @@ func _process(delta: float) -> void:
         needs_redraw = true
     if not _dropped_thinking.is_empty():
         _forget_thinking(false)
+    _told_left = maxf(0.0,_told_left-fx_dt)
+    for i in range(_cards.size()-1,-1,-1):
+        _cards[i]["elapsed"] += fx_dt
+        if _cards[i]["elapsed"] >= 0.0:
+            var card: Dictionary = _cards.pop_at(i)
+            Flash.present(self,card["key"],card["name"],card["summary"],battery_saver,card["brief"])
+    _away = 0.0 if _sfx_live_3d() else _away+dt
     if _ai_running and _ai_unseen():
-        # One command at a time: who is on duty can be read meanwhile.
-        if _thinking.turn_ready():
-            while _advance_ai_action():
-                pass
-            _complete_ai_turn()
-            if not _ai_running:
-                _finish_presented_ai_turn()
+        # One command at a time: who is on duty can be read meanwhile, and what
+        # each one does is seen before the next one begins.
+        if _thinking.turn_ready() and not telling() and (_ai_quiet or not quick_show or _away == 0.0 or _away > BACK_AT_THE_MAP):
+            _resolve_unseen_turn()
             needs_redraw = true
-    elif _ai_running and (ai_detailed or remote != null):
+    elif _ai_running and (ai_detailed or remote != null) and not telling():
         _ai_delay -= dt
         if _ai_delay <= 0.0 and (_thinking == null or _thinking.ready()) and (remote == null or remote.has_step() or int(state.get("winner",-1)) != -1):
             if remote != null:
@@ -990,10 +1010,10 @@ func _exit_tree() -> void:
     _forget_thinking(true)
     _detach_sfx_3d_owner()
 
-func _route_sfx_receipt(receipt: Dictionary) -> void:
+func _route_sfx_receipt(receipt: Dictionary, told: bool = false) -> void:
     if not SfxPlayer.tree_accepts_audio(self):
         return
-    if _ai_running and not ai_detailed:
+    if _ai_running and not ai_detailed and not told:
         return
     if not is_instance_valid(_sfx) or SfxMixer.bus_muted(SfxMixer.SFX):
         return
@@ -1125,6 +1145,8 @@ func _play_sfx_receipt(receipt: Dictionary) -> void:
         var native: bool=bool(receipt.get("native",false))
         var payload: bool=bool(receipt.get("payload_impact",false))
         var impact_delay: float=0.55 if payload else (0.40 if native and receipt.get("role") in ["missile_boat","submarine"] else (0.38 if native and receipt.get("role")=="mlrs" else (0.28 if native and receipt.get("role") in ["fighter","corvette"] else HitTiming.SHOT_TO_IMPACT)))
+        if receipt["effect"].get("told",false):
+            impact_delay = HitTiming.impact_at(str(receipt.get("role",""))) # As it is drawn: no driver plays it.
         _sfx.play_receipt(receipt["effect"],native,impact_delay,payload or bool(receipt.get("native_target",false)),bool(receipt.get("native_wreck",false)),bool(receipt.get("native_counter_wreck",false)),bool(receipt.get("native_counter_hit",false)),bool(receipt.get("native_counter_attack",false)))
 
 func _play_public_action_sfx(cue: String) -> void:
@@ -1155,30 +1177,108 @@ func _sound_cue(cue: Dictionary, receipt: Dictionary) -> void:
 
 func _sound_due(cue: Dictionary) -> void:
     if cue["elapsed"] >= 0.0 and cue.has("receipt"):
-        _route_sfx_receipt(cue["receipt"])
+        _route_sfx_receipt(cue["receipt"],cue.get("told",false))
         cue.erase("receipt")
     elif cue["elapsed"] >= 0.0 and cue.has("sound"):
         _play_public_action_sfx(cue["sound"])
         cue.erase("sound")
 
 # The player goes on before everything has been told: who was still to set off
-# is there already, and the shots that were not fired are not waited for.
+# is there already, and the shots that were not fired are not waited for. What
+# a leader of the player has just done does wait: nobody is telling it.
 func _skip_waiting() -> void:
-    if not quick_show:
-        return # Only what a leader has just done waits there, for a moment.
+    _told_left = 0.0
     for motion in motion_effects:
         if motion["elapsed"] < 0.0:
             motion["elapsed"] = motion["duration"]
             motion.erase("receipt")
-    for i in range(combat_effects.size()-1,-1,-1):
-        if combat_effects[i]["elapsed"] < 0.0:
-            combat_effects.remove_at(i)
+    for cues: Array[Dictionary] in [combat_effects,mend_effects,_cards]:
+        for i in range(cues.size()-1,-1,-1):
+            if cues[i]["elapsed"] < 0.0 and cues[i].get("told",false):
+                cues.remove_at(i)
+
+# A turn that was resolved at once is still being seen.
+func telling() -> bool:
+    return _told_left > 0.0
+
+# The battle whose turn is on show: while one is told, as it was when it began.
+func acting() -> Dictionary:
+    return _told_from if telling() else state
+
+func _forget_told() -> void:
+    _timeline = null
+    _told_left = 0.0
+    _told_from = {}
+    _cards.clear()
+    _watch.clear()
+
+# What this player has just done is seen to its end before anybody else moves.
+func _open_timeline() -> void:
+    _timeline = ActionTimeline.new()
+    var left := 0.0
+    for cue in motion_effects:
+        left = maxf(left,float(cue.get("duration",0.32))-float(cue["elapsed"]))
+    for cue in combat_effects:
+        left = maxf(left,ActionTimeline.AFTER_SHOT-float(cue["elapsed"]))
+    _timeline.hold(left)
+
+# The turn has been resolved: from now on it is seen. What does not fit in
+# "limit" goes faster, but the card of a leader takes what it takes to read.
+func _close_timeline(before: Dictionary, limit: float = INF) -> void:
+    var told: Array[Dictionary] = []
+    for cues: Array[Dictionary] in [motion_effects,combat_effects,mend_effects,_cards]:
+        for cue in cues:
+            if cue.get("told",false) and cue["elapsed"] <= 0.0:
+                told.append(cue)
+    var total: float = _timeline.rest()
+    _timeline = null
+    _watch.clear()
+    if told.is_empty():
+        return
+    var card: float = INF if _cards.is_empty() else -_cards.back()["elapsed"]
+    var reading: float = 0.0 if _cards.is_empty() else Flash.BRIEF
+    var pace: float = clampf(limit/maxf(total-reading,0.01),TOLD_FASTEST,1.0)
+    _told_left = 0.0
+    for cue in told:
+        var read: float = clampf(-cue["elapsed"]-card,0.0,reading)
+        cue["elapsed"] = (cue["elapsed"]+read)*pace-read
+        var lasts: float = Flash.BRIEF if cue.has("summary") else (ActionTimeline.AFTER_ANSWER if int(cue.get("counter_damage",0)) > 0 else ActionTimeline.AFTER_SHOT)
+        if cue.has("duration"):
+            cue["duration"] *= pace
+            lasts = cue["duration"]
+        _told_left = maxf(_told_left,lasts-cue["elapsed"])
+    _told_from = before
+    told_turns += 1
+    _mark_leavers(told)
+
+# Who is seen in this turn and not when it ends: they are in a transport or in
+# the fog, or have lost who watched them. Whoever draws the battle, which is
+# already the next one, keeps them until they have done what they do.
+func _mark_leavers(told: Array[Dictionary]) -> void:
+    var viewer: int = presentation_viewer()
+    var fog: bool = ReviewVisibility.fog_active(state)
+    var sight: Dictionary = Visibility.visible_cells(state,viewer) if fog else {}
+    var stays := {}
+    for unit in state["units"]:
+        if int(unit["hp"]) > 0 and (not fog or Visibility.sees(state,viewer,sight,unit)):
+            stays[unit["id"]] = true
+    for cue in told:
+        if cue.has("path"):
+            cue["boards"] = not stays.has(cue["id"])
+        elif cue.has("target"):
+            var gone := {}
+            if cue["origin"].x >= 0 and not stays.has(cue["actor_id"]):
+                gone[cue["actor_id"]] = cue["origin"]
+            if not cue.get("structure",false) and not stays.has(cue["target_id"]):
+                gone[cue["target_id"]] = cue["target"]
+            cue["fades"] = gone
 
 # Another battle takes this board: nothing of the last one is seen on it.
 func clear_show() -> void:
     motion_effects.clear()
     combat_effects.clear()
     mend_effects.clear()
+    _forget_told()
     unit_headings.clear()
     if is_instance_valid(_sfx):
         _sfx.stop_all()
@@ -1200,23 +1300,98 @@ func _record_move_effect(before: Dictionary, after: Dictionary, unit_id: String,
         return
     if _ai_running and not ai_detailed and _timeline == null:
         return
-    var motion := RouteMotion.record(before,after,old,current["pos"],presentation_viewer(before),_ai_running,committed_path)
+    var viewer: int = presentation_viewer(before)
+    var motion: Dictionary
+    if _timeline != null and int(old["faction"]) != viewer and Visibility.enabled(before):
+        motion = RouteMotion.glimpse(before,old,current["pos"],viewer,_watched(before,viewer),committed_path)
+    else:
+        motion = RouteMotion.record(before,after,old,current["pos"],viewer,_ai_running,committed_path)
     if motion.is_empty():
         return
     var destination: Vector2i=current["pos"]
     var terrain: Array=after.get("terrain",[])
     var surface: String=str(terrain[destination.y][destination.x]) if not terrain.is_empty() and Rules.inside(destination,terrain) else ""
-    _retire_movement(unit_id)
     if _timeline != null:
-        motion["duration"] = ActionTimeline.walk(motion["path"].size()-1,false)
-        _timeline.move(motion)
+        _tell_walk(motion)
+    else:
+        _retire_movement(unit_id)
+        motion_effects.append(motion)
+        while motion_effects.size() > 16:
+            motion_effects.pop_front()
     _sound_cue(motion,{"kind":"move","id":unit_id,"role":str(old.get("role","line")),"weather":Weather.from_state(after),"terrain":surface,"biome":Winter.from_state(after)})
     var path: Array = motion["path"]
-    unit_headings[unit_id] = path[-1] - path[-2]
-    motion_effects.append(motion)
-    while motion_effects.size() > 16:
-        motion_effects.pop_front()
+    if path[-1] != path[-2]:
+        unit_headings[unit_id] = path[-1] - path[-2]
     queue_redraw()
+
+# Gives somebody its moment in the turn that is being told.
+func _tell_walk(motion: Dictionary) -> void:
+    motion["told"] = true
+    motion["duration"] = ActionTimeline.walk(motion["path"].size()-1,false)
+    _timeline.move(motion)
+    motion_effects.append(motion)
+
+# Whoever has just been built is not there until its moment comes.
+func _tell_arrivals(before: Dictionary) -> void:
+    var viewer: int = presentation_viewer(before)
+    var known := {}
+    for unit in before["units"]:
+        known[unit["id"]] = true
+    for unit in state["units"]:
+        if not known.has(unit["id"]) and _in_sight(state,viewer,unit):
+            var place: Array[Vector2i] = [unit["pos"],unit["pos"]]
+            var arrival: Dictionary = RouteMotion.cue(unit,place,viewer,true)
+            arrival["enters"] = true
+            _tell_walk(arrival)
+
+# Soldiers who get into a transport, or out of it: neither of them does
+# anything else until it is done.
+func _tell_passenger(before: Dictionary, result: Dictionary) -> void:
+    var viewer: int = presentation_viewer(before)
+    var lands: bool = result["action"] == "unload"
+    var field: Dictionary = state if lands else before
+    var who := {}
+    var carrier := {}
+    for unit in field["units"]:
+        if unit["id"] == result["passenger_id" if lands else "unit_id"]:
+            who = unit
+        elif unit["id"] == result["unit_id" if lands else "carrier_id"]:
+            carrier = unit
+    if who.is_empty() or not _in_sight(field,viewer,who):
+        return
+    var way: Array[Vector2i] = [who["pos"]]
+    var enters: bool = lands
+    for i in range(motion_effects.size()-1,-1,-1):
+        if not lands and motion_effects[i]["id"] == who["id"] and motion_effects[i].get("told",false):
+            # It walked up to it in this same turn: one walk for all.
+            way.assign(motion_effects[i]["path"])
+            enters = motion_effects[i].get("enters",false)
+            motion_effects.remove_at(i)
+    if not carrier.is_empty() and _in_sight(field,viewer,carrier):
+        way.insert(0 if lands else way.size(),carrier["pos"])
+    if way.size() == 1:
+        way.append(way[0])
+    var walk: Dictionary = RouteMotion.cue(who,way,viewer,true)
+    walk["enters"] = enters
+    _timeline.hold(_timeline.rest())
+    _tell_walk(walk)
+    _timeline.hold(_timeline.rest())
+
+# What this player watches in a battle that is being told. The end of an order
+# is the beginning of the next one: each is looked at once.
+func _watched(field: Dictionary, viewer: int) -> Dictionary:
+    if _timeline == null:
+        return Visibility.visible_cells(field,viewer)
+    for one in _watch:
+        if is_same(one[0],field) and one[1] == viewer:
+            return one[2]
+    if _watch.size() > 1:
+        _watch.pop_front()
+    _watch.append([field,viewer,Visibility.visible_cells(field,viewer)])
+    return _watch.back()[2]
+
+func _in_sight(field: Dictionary, viewer: int, unit: Dictionary) -> bool:
+    return not Visibility.enabled(field) or Visibility.sees(field,viewer,_watched(field,viewer),unit)
 
 func _retire_movement(unit_id: String) -> void:
     for i in range(motion_effects.size()-1,-1,-1):
@@ -1236,14 +1411,18 @@ func _record_attack_effect(before: Dictionary, result: Dictionary, attacker_id: 
     var attacker_before_hp := 0
     var attacker_role := ""
     var defender_role := ""
+    var attacker := {}
+    var defender := {}
     for unit in before.get("units", []):
         if not unit is Dictionary:
             continue
         if str(unit.get("id","")) == attacker_id:
+            attacker = unit
             shot_from = unit["pos"]
             attacker_role = str(unit.get("role","line"))
             attacker_before_hp = int(unit.get("hp",0))
         elif str(unit.get("id","")) == defender_id:
+            defender = unit
             target = unit["pos"]
             defender_role = str(unit.get("role","line"))
             defender_before_hp = int(unit.get("hp",0))
@@ -1251,11 +1430,10 @@ func _record_attack_effect(before: Dictionary, result: Dictionary, attacker_id: 
     if target.x < 0 or not target_was_alive:
         return
     # Enemy fire must never expose positions or origins hidden from the human.
-    var visible: Dictionary = Visibility.visible_cells(before, presentation_viewer(before)) if Visibility.enabled(before) else {}
     var watcher: int = presentation_viewer(before)
-    if Visibility.enabled(before) and not Visibility.is_unit_visible(before,watcher,defender_id):
+    if not _in_sight(before,watcher,defender):
         return
-    if Visibility.enabled(before) and not Visibility.is_unit_visible(before,watcher,attacker_id):
+    if attacker.is_empty() or not _in_sight(before,watcher,attacker):
         shot_from = Vector2i(-1,-1)
         attacker_role = ""
     # Destroyed units may be removed entirely from the next state's array.
@@ -1291,10 +1469,11 @@ func _record_attack_effect(before: Dictionary, result: Dictionary, attacker_id: 
     _effect_serial += 1
     effect["serial"] = _effect_serial
     if _timeline != null:
+        effect["told"] = true
         _timeline.shot(effect)
     combat_effects.append(effect)
     _sound_cue(effect,{"kind":"attack","id":attacker_id if effect["origin"].x>=0 else "","role":str(effect["attacker_role"]),"target_id":defender_id,"effect":effect})
-    while combat_effects.size() > 8:
+    while _timeline == null and combat_effects.size() > 8:
         combat_effects.pop_front()
     queue_redraw()
 
@@ -1308,7 +1487,7 @@ func _record_camp_attack_effect(before:Dictionary,result:Dictionary,attacker_id:
         return
     var target:Vector2i=result["camp_pos"]
     var fog:bool=Visibility.enabled(before)
-    var sight:Dictionary=Visibility.visible_cells(before,presentation_viewer(before)) if fog else {}
+    var sight:Dictionary=_watched(before,presentation_viewer(before)) if fog else {}
     if fog and not sight.has(target):
         return
     var old_hp:int=0
@@ -1340,10 +1519,11 @@ func _record_camp_attack_effect(before:Dictionary,result:Dictionary,attacker_id:
     _effect_serial += 1
     effect["serial"] = _effect_serial
     if _timeline != null:
+        effect.merge({"told":true,"viewer":presentation_viewer(before),"actor_id":attacker_id if origin.x>=0 else ""})
         _timeline.shot(effect)
     combat_effects.append(effect)
     _sound_cue(effect,{"kind":"attack","id":attacker_id if effect["origin"].x>=0 else "","role":str(effect["attacker_role"]),"effect":effect})
-    while combat_effects.size()>8:
+    while _timeline == null and combat_effects.size()>8:
         combat_effects.pop_front()
     queue_redraw()
 
@@ -1823,6 +2003,14 @@ func _present_power(before:Dictionary,summary:String,enemy:bool)->void:
     # Only public commander identity and effect are announced under fog.
     if enemy and Visibility.enabled(before):
         summary="Tu aliado ha activado su poder." if int(before["faction"]) == 0 else "El rival ha activado su poder."
+    if _timeline != null:
+        # Its card is read when all those before it have been seen; then what
+        # it does, and the rest go on.
+        var at: float = _timeline.rest()
+        var seen: bool = _record_changes(before,power.key,at+Flash.BRIEF)
+        _cards.append({"elapsed":-at,"told":true,"key":power.key,"name":power.name,"summary":summary,"brief":seen})
+        _timeline.hold(at+Flash.BRIEF+(1.2 if seen else 0.0))
+        return
     var wait: float = 0.0 if _ai_running and not ai_detailed else Flash.BRIEF
     var told: bool = _record_changes(before,power.key,wait)
     if told and _ai_running:
@@ -1834,7 +2022,7 @@ func _present_power(before:Dictionary,summary:String,enemy:bool)->void:
 # the end of a turn. False if there is nothing to see.
 func _record_changes(before: Dictionary, leader: String, wait: float) -> bool:
     var viewer: int = presentation_viewer(before)
-    var fog: bool = Visibility.enabled(before)
+    var sight: Dictionary = _watched(before,viewer) if Visibility.enabled(before) else {}
     var left := {}
     for unit in state["units"]:
         left[unit["id"]] = int(unit["hp"])
@@ -1842,7 +2030,7 @@ func _record_changes(before: Dictionary, leader: String, wait: float) -> bool:
     var mended := false
     for unit in before["units"]:
         var change: int = left.get(unit["id"],unit["hp"])-unit["hp"]
-        if change == 0 or unit["hp"] <= 0 or (fog and not Visibility.is_unit_visible(before,viewer,unit["id"])):
+        if change == 0 or unit["hp"] <= 0 or (Visibility.enabled(before) and not Visibility.sees(before,viewer,sight,unit)):
             continue
         _effect_serial += 1
         if change > 0:
@@ -1850,12 +2038,14 @@ func _record_changes(before: Dictionary, leader: String, wait: float) -> bool:
             if not mended:
                 mend["sound"] = "supply"
             mended = true
+            mend["told"] = _timeline != null
             mend_effects.append(mend)
             continue
         var effect := {"viewer":viewer,"actor_id":"","target_id":unit["id"],"origin":Vector2i(-1,-1),"target":unit["pos"],
             "destroyed":unit["hp"]+change <= 0,"attacker_role":"","defender_role":unit.get("role","line"),"damage":-change,
             "counter_damage":0,"counter_destroyed":false,"consumed":false,"serial":_effect_serial}
         ActionShow.power(effect,leader,struck,wait)
+        effect["told"] = _timeline != null
         if leader.is_empty():
             effect["note"] = ActionShow.STRANDED
         if struck < 5:
@@ -2366,6 +2556,7 @@ func set_ai_detailed(enabled: bool) -> void:
 
 func _reset_ai_presentation() -> void:
     _drop_thought()
+    _forget_told()
     _ai_quiet = false
     _ai_running = false
     _ai_actions_left = 0
@@ -2382,6 +2573,7 @@ func _begin_ai_turn(again: bool = false) -> bool:
     _ai_actions_left = Thinking.limit(state)
     if not again:
         _ai_quiet = false
+        _away = 0.0
     if ai_background and remote == null and _thinking == null:
         _thinking = Thinking.new()
         if not _thinking.begin(state):
@@ -2454,6 +2646,15 @@ func _advance_ai_action() -> bool:
         _record_camp_attack_effect(prior_state,result,str(result.get("attacker_id","")))
     elif kind == "move":
         _record_move_effect(prior_state, state, str(result.get("unit_id", "")),result.get("move_route",[]))
+    elif _timeline != null and kind == "produce":
+        _tell_arrivals(prior_state)
+    elif _timeline != null and kind in ["embark","unload"]:
+        _tell_passenger(prior_state,result)
+    if _timeline != null and kind not in ["attack","attack_camp","power"]:
+        var viewer: int = presentation_viewer(prior_state)
+        if int(prior_state["faction"]) != viewer and Visibility.enabled(state):
+            # Nothing of this changes what a rival of theirs is watching.
+            _watch = [[state,viewer,_watched(prior_state,viewer)]]
     if _ai_counts.has(kind):
         _ai_counts[kind] += 1
     return true
@@ -2492,7 +2693,9 @@ func _complete_ai_turn() -> void:
         next = Session.end_turn(state)
     if next.get("valid", false):
         state = next["state"]
-        _record_changes(before_score,"",0.0)
+        var at: float = _timeline.rest() if _timeline != null else 0.0
+        if _record_changes(before_score,"",at) and _timeline != null:
+            _timeline.hold(at+ActionTimeline.AFTER_SHOT)
         tactical_phase_completed.emit(int(before_score["faction"]))
         if _begin_ai_turn(true):
             return
@@ -2544,13 +2747,31 @@ func _play_ai_turn() -> void:
 func _run_ai_turns() -> void:
     if remote != null:
         return # A person takes the time they need.
+    var before: Dictionary = state
     if quick_show:
-        _timeline = ActionTimeline.new()
+        _open_timeline()
     while _ai_running:
         while _advance_ai_action():
             pass
         _complete_ai_turn()
-    _timeline = null
+    if _timeline != null:
+        _close_timeline(before)
+
+# What the thread has thought for one command, all at once: this player is told
+# what they can see of it, unless the battle is only being opened or loaded.
+func _resolve_unseen_turn() -> void:
+    var before: Dictionary = state
+    var economy: Variant = state.get("economy")
+    var others: int = Commands.count(economy)-Commands.people(economy) if Commands.present(economy) else 1
+    if quick_show and not _ai_quiet and _away == 0.0:
+        _open_timeline()
+    while _advance_ai_action():
+        pass
+    _complete_ai_turn()
+    if _timeline != null:
+        _close_timeline(before,minf(TOLD_SECONDS,TOLD_IN_ALL/maxi(1,others)))
+    if not _ai_running:
+        _finish_presented_ai_turn()
 
 # Derive reports from actual post-turn state, never inferred intentions.
 # Scores are public mission information; no hidden positions are exposed.

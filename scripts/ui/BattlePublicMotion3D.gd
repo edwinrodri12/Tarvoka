@@ -267,15 +267,23 @@ func step(scene: Node3D, cells: Dictionary, board: Control, viewer: int, feedbac
         return
     var seen := {}
     var sliding := {}
+    # Its tile in this scene: where its last walk ends. A soldier may get into
+    # a transport and out of it, further on, in a single turn.
+    var home := {}
+    for cue in board.motion_effects:
+        if cue.has("path"):
+            home[cue.id] = cue.to
     for cue in board.motion_effects:
         if cue.get("viewer")!=viewer or not cue.has("path"):
             continue
         var id: String = cue.id
+        if seen.has(id):
+            continue # Its next walk begins when this one is over.
         if not _ours(scene,id,str(cue.get("role","")),cue,"walks "):
             if _turn_toward(scene,cells,cue,viewer):
                 sliding[id] = true
             continue
-        var model := _actor(scene,id,cue.to,cue.role)
+        var model := _actor(scene,id,home[id],cue.role)
         if model==null or model.get_meta("faction")!=cue.side:
             continue
         var rest: Transform3D = _active[id].rest
@@ -283,7 +291,7 @@ func step(scene: Node3D, cells: Dictionary, board: Control, viewer: int, feedbac
             # Not its turn yet: it stands where it was, as it was. Somebody
             # who comes out of the fog is not there until then.
             model.transform = rest
-            model.position += Terrain.spot(cells,cue.from,cue.role)-Terrain.spot(cells,cue.to,cue.role)
+            model.position += Terrain.spot(cells,cue.from,cue.role)-Terrain.spot(cells,home[id],cue.role)
             model.visible = float(cue.elapsed) >= 0.0 or not cue.get("enters",false)
             seen[id] = true
             continue
@@ -296,7 +304,7 @@ func step(scene: Node3D, cells: Dictionary, board: Control, viewer: int, feedbac
             _face(viewer,id,cue.role,point.heading)
             if not _infantry(_active[id].art):
                 model.rotation_degrees.y = TankRig.heading_yaw(point.heading)
-        model.position = rest.origin+along(scene,cells,model,point)-Terrain.spot(cells,cue.to,cue.role)
+        model.position = rest.origin+along(scene,cells,model,point)-Terrain.spot(cells,home[id],cue.role)
         seen[id] = true
     for cue in board.combat_effects:
         if cue.get("viewer")!=viewer or not cue.has("actor_id") or float(cue.elapsed) < 0.0:

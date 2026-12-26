@@ -17,7 +17,6 @@ const FULL := Color("#43D17A")
 const HALF := Color("#F2C14E")
 const LOW := Color("#FF5A4F")
 const BACK := Color(0.03, 0.06, 0.09, 0.86)
-const INFANTRY := preload("res://scripts/core/UnitRoles.gd").INFANTRY
 
 var _holder: Control
 var _preview: SubViewport
@@ -78,7 +77,7 @@ func refresh(scene: Node3D, state: Dictionary, viewer: int) -> void:
 			continue
 		var friendly: bool = int(unit.get("faction", -1)) == viewer
 		var layer: String = Domains.layer(unit)
-		var lift: float = 0.95 if layer == "air" else (1.3 if str(unit.get("role", "")) in INFANTRY else 1.65)
+		var lift: float = 0.95 if layer == "air" else (1.3 if str(unit.get("role", "")) in Roles.INFANTRY else 1.65)
 		_units.append({"model": model, "id": str(unit.get("id", "")), "role": str(unit.get("role", "")),
 			"hp": 0 if unit.get("leaves") == "fallen" else int(unit["hp"]), "max": max_hp(unit),
 			"friendly": friendly, "lift": lift, "nation": nation_tint(state, unit)})
@@ -115,7 +114,8 @@ func refresh(scene: Node3D, state: Dictionary, viewer: int) -> void:
 			# Only the active side adds points at the end of this turn.
 			var now: bool = side == int(state.get("faction", -1)) and Economy.Commands.same(economy, holder_unit, Economy.Commands.active(economy))
 			var left: int = Economy.capture_left(site, side, str(holder_unit.get("id", "")))
-			_captures.append({"model": anchor, "friendly": side == viewer, "now": now,
+			_captures.append({"model": anchor, "rest": Vector2(anchor.position.x, anchor.position.z),
+				"friendly": side == viewer, "now": now,
 				"mine": int(site.get("owner", -1)) == viewer,
 				"left": left, "strength": Economy.capture_strength(holder_unit)})
 	queue_redraw()
@@ -132,7 +132,7 @@ static func nation_tint(state: Dictionary, unit: Dictionary) -> Color:
 # switched off in the skirmish options, theirs is not given away here either.
 func wounded() -> Array:
 	return _units.filter(func(entry: Dictionary) -> bool:
-		return entry["hp"] > 0 and entry["hp"] * 2 <= entry["max"] and entry["role"] not in INFANTRY \
+		return entry["hp"] > 0 and entry["hp"] * 2 <= entry["max"] and entry["role"] not in Roles.INFANTRY \
 			and entry["role"] not in OWN_DAMAGE and (entry["friendly"] or show_enemy_health))
 
 func _process(_delta: float) -> void:
@@ -193,18 +193,57 @@ func _draw() -> void:
 		_draw_health(at, shown[0], shown[1], int(entry["max"]), bool(entry["friendly"]), unit_scale, font, entry["nation"])
 		if names.has(entry["id"]):
 			_draw_name(at, names[entry["id"]], unit_scale, font)
-	for entry in _captures:
-		if not is_instance_valid(entry["model"]):
-			continue
-		var anchor: Node3D = entry["model"]
-		var at: Vector2 = _to_screen(anchor.global_position + Vector3.UP * 2.35 * anchor.get_parent_node_3d().scale.y)
-		if at.is_finite() and area.has_point(at):
-			_draw_capture(at, entry, unit_scale, font)
+	for tag in _tags(area, unit_scale, font):
+		_draw_capture(tag["box"], tag["entry"], unit_scale, font, tag["brief"])
 	if feedback != null:
 		for number in feedback.numbers_now():
 			var at: Vector2 = _to_screen(number["world"])
 			if at.is_finite() and area.has_point(at):
 				_draw_number(at, number, unit_scale, font)
+
+# The captures that are written now, each with its place. Whoever is still on
+# its way to the building has not taken anything yet (a recoil is not a walk).
+# A card that would cover another one, or another unit, is a short one; so are
+# those that hide more tiles than this of a map seen from afar. The loss of a
+# building of one's own may take more room.
+const ON_ITS_WAY := 0.6
+const TILE := 2.4 # BattleTerrain3D.CELL
+const WIDEST := 2.4
+const WIDEST_LOSS := 3.2
+func _tags(area: Rect2, k: float, font: Font) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for entry in _captures:
+		if not is_instance_valid(entry["model"]):
+			continue
+		var anchor: Node3D = entry["model"]
+		if Vector2(anchor.position.x, anchor.position.z).distance_to(entry["rest"]) > ON_ITS_WAY:
+			continue
+		var at: Vector2 = _to_screen(anchor.global_position + Vector3.UP * 2.35 * anchor.get_parent_node_3d().scale.y)
+		if at.is_finite() and area.has_point(at):
+			var full: Rect2 = _capture_box(entry, at, area, k, font, false)
+			var tile: float = (_to_screen(anchor.global_position + anchor.get_parent_node_3d().global_basis.x * TILE) - _to_screen(anchor.global_position)).length()
+			var widest: float = WIDEST_LOSS if bool(entry.get("mine", true)) and not bool(entry["friendly"]) else WIDEST
+			out.append({"entry": entry, "at": at, "box": full, "brief": full.size.x > tile * widest})
+	if out.is_empty():
+		return out
+	var bars: Array = []
+	for entry in _units:
+		var at: Vector2 = _health_at(entry)
+		if at.is_finite():
+			bars.append([entry["model"], Rect2(at - Vector2(30.0, 8.0) * k, Vector2(60.0, 16.0) * k)])
+	for tag in out:
+		tag["brief"] = tag["brief"] or out.any(func(other: Dictionary) -> bool: return not is_same(other, tag) and tag["box"].intersects(other["box"])) \
+			or bars.any(func(bar: Array) -> bool: return bar[0] != tag["entry"]["model"] and tag["box"].intersects(bar[1]))
+	for tag in out:
+		if tag["brief"]:
+			tag["box"] = _capture_box(tag["entry"], tag["at"], area, k, font, true)
+	return out
+
+# Over the unit, and whole: those of the edge of the map do not leave the screen.
+func _capture_box(entry: Dictionary, at: Vector2, area: Rect2, k: float, font: Font, brief: bool) -> Rect2:
+	var size: Vector2 = _capture_size(entry, k, font, brief)
+	var room: Rect2 = area.grow(-3.0 * k)
+	return Rect2((at - Vector2(size.x * 0.5, size.y)).clamp(room.position, (room.end - size).max(room.position)), size)
 
 func _draw_name(at: Vector2, text: String, k: float, font: Font) -> void:
 	var size: int = int(round(14.0 * k))
@@ -306,29 +345,45 @@ static func capture_progress(friendly: bool, now: bool, left: int = Economy.CAPT
 		"percent": int(round(100.0 * float(total - left) / float(total))),
 		"after": int(round(100.0 * float(total - left + gain) / float(total)))}
 
-func _draw_capture(at: Vector2, entry: Dictionary, k: float, font: Font) -> void:
-	var friendly: bool = bool(entry["friendly"])
-	var now: bool = bool(entry["now"])
-	var tint: Color = FULL if friendly else FOE
-	var info: Dictionary = capture_progress(friendly, now, int(entry.get("left", Economy.CAPTURE_POINTS)),
+func _capture_info(entry: Dictionary) -> Dictionary:
+	return capture_progress(bool(entry["friendly"]), bool(entry["now"]), int(entry.get("left", Economy.CAPTURE_POINTS)),
 		int(entry.get("strength", Economy.CAPTURE_STRENGTH)), bool(entry.get("mine", true)))
+
+# The short card: what is taken and how many turns are left, over its bar.
+static func capture_brief(info: Dictionary, friendly: bool, mine: bool) -> Array[String]:
+	return [("⚠" if mine and not friendly else "⚑") + " %d%%" % int(info["percent"]),
+		"1 turno" if int(info["turns"]) == 1 else "%d turnos" % int(info["turns"])]
+
+func _capture_size(entry: Dictionary, k: float, font: Font, brief: bool) -> Vector2:
+	var info: Dictionary = _capture_info(entry)
 	var title_size: int = int(round(12.0 * k))
 	var note_size: int = int(round(11.0 * k))
-	var pad: float = 7.0 * k
-	var w: float = maxf(160.0 * k, maxf(
+	if brief:
+		var words: Array[String] = capture_brief(info, bool(entry["friendly"]), bool(entry.get("mine", true)))
+		return Vector2(font.get_string_size(words[0] + "  ", HORIZONTAL_ALIGNMENT_LEFT, -1, title_size).x
+			+ font.get_string_size(words[1], HORIZONTAL_ALIGNMENT_LEFT, -1, note_size).x + 10.0 * k, title_size + 15.0 * k)
+	return Vector2(maxf(160.0 * k, maxf(
 		font.get_string_size(info["title"] + "  100%", HORIZONTAL_ALIGNMENT_LEFT, -1, title_size).x,
-		font.get_string_size(info["left"], HORIZONTAL_ALIGNMENT_LEFT, -1, note_size).x) + pad * 2.0)
-	var bar_h: float = 8.0 * k
-	var h: float = pad + title_size + 5.0 * k + bar_h + 5.0 * k + note_size + pad
-	var box := Rect2(at.x - w * 0.5, at.y - h, w, h)
+		font.get_string_size(info["left"], HORIZONTAL_ALIGNMENT_LEFT, -1, note_size).x) + 14.0 * k),
+		title_size + note_size + 32.0 * k)
+
+func _draw_capture(box: Rect2, entry: Dictionary, k: float, font: Font, brief: bool) -> void:
+	var tint: Color = FULL if bool(entry["friendly"]) else FOE
+	var info: Dictionary = _capture_info(entry)
+	var title_size: int = int(round(12.0 * k))
+	var note_size: int = int(round(11.0 * k))
+	var pad: float = (5.0 if brief else 7.0) * k
+	var bar_h: float = (6.0 if brief else 8.0) * k
 	draw_rect(box, BACK)
 	draw_rect(box, tint, false, maxf(1.0, 1.5 * k))
-	var y: float = box.position.y + pad + title_size * 0.85
-	draw_string(font, Vector2(box.position.x + pad, y), info["title"], HORIZONTAL_ALIGNMENT_LEFT, -1, title_size, tint.lightened(0.35))
-	draw_string(font, Vector2(box.position.x + pad, y), "%d%%" % int(info["percent"]), HORIZONTAL_ALIGNMENT_RIGHT,
-		w - pad * 2.0, title_size, Color.WHITE)
+	var w: float = box.size.x
+	var y: float = box.position.y + (pad if not brief else 3.0 * k) + title_size * 0.85
+	var words: Array[String] = capture_brief(info, bool(entry["friendly"]), bool(entry.get("mine", true)))
+	draw_string(font, Vector2(box.position.x + pad, y), words[0] if brief else info["title"], HORIZONTAL_ALIGNMENT_LEFT, -1, title_size, tint.lightened(0.35))
+	draw_string(font, Vector2(box.position.x + pad, y), words[1] if brief else "%d%%" % int(info["percent"]), HORIZONTAL_ALIGNMENT_RIGHT,
+		w - pad * 2.0, note_size if brief else title_size, Color.WHITE)
 	# Points taken (solid) · this turn's gain (pulsing) · still missing.
-	var bar := Rect2(box.position.x + pad, y + 5.0 * k, w - pad * 2.0, bar_h)
+	var bar := Rect2(box.position.x + pad, y + (3.0 if brief else 5.0) * k, w - pad * 2.0, bar_h)
 	draw_rect(bar, Color(0.08, 0.1, 0.12, 0.95))
 	var done_w: float = bar.size.x * float(info["percent"]) / 100.0
 	var after_w: float = bar.size.x * float(info["after"]) / 100.0
@@ -342,5 +397,6 @@ func _draw_capture(at: Vector2, entry: Dictionary, k: float, font: Font) -> void
 		var x: float = bar.position.x + bar.size.x * float(i) / float(ticks)
 		draw_line(Vector2(x, bar.position.y), Vector2(x, bar.end.y), BACK, maxf(1.0, 1.5 * k))
 	draw_rect(bar, tint, false, maxf(1.0, k))
-	draw_string(font, Vector2(box.position.x + pad, bar.end.y + 5.0 * k + note_size * 0.85), info["left"],
-		HORIZONTAL_ALIGNMENT_LEFT, -1, note_size, Color.WHITE)
+	if not brief:
+		draw_string(font, Vector2(box.position.x + pad, bar.end.y + 5.0 * k + note_size * 0.85), info["left"],
+			HORIZONTAL_ALIGNMENT_LEFT, -1, note_size, Color.WHITE)

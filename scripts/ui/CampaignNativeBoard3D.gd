@@ -23,6 +23,7 @@ const ObjectiveOverlay = preload("res://scripts/ui/CampaignObjectiveOverlay.gd")
 const ActionShow = preload("res://scripts/ui/CampaignActionShow.gd")
 const HitFeedback = preload("res://scripts/ui/BattleHitFeedback3D.gd")
 const Motion = preload("res://scripts/ui/BattlePublicMotion3D.gd")
+const Leavers = preload("res://scripts/ui/BattleLeavers3D.gd")
 const OBJECTIVE := Color(1.0,0.83,0.29,0.34)
 const SELECTED := Color(1.0,0.86,0.36,0.42)
 var _native_framebuffer = NativeFramebuffer.new()
@@ -76,9 +77,7 @@ var cues: Control
 var feedback: HitFeedback
 var motion := Motion.new()
 var _steps: Variant = null
-# Drawn although the field no longer has them: id -> whether it gets into a
-# transport; otherwise it falls.
-var _leaving: Dictionary = {}
+var _leaving := Leavers.new() # Drawn although the field no longer has them.
 var _water_clock := 0.0
 var _water_tick := 0.0
 
@@ -226,20 +225,7 @@ func _stage(visual: Dictionary, sight: Dictionary, steps: Variant, player_factio
         actions.tell(_saved_field,_saved_sight,visual,sight,steps)
     feedback.settle(scene)
     _leaving.clear()
-    var tiles: Dictionary = {}
-    for cue in cues.motion_effects:
-        if cue.get("boards",false):
-            tiles[cue["id"]] = cue["to"]
-            _leaving[cue["id"]] = true
-    tiles.merge(feedback.falls(cues,0),true)
-    for unit in _saved_field.get("units",[]):
-        if tiles.has(unit["id"]) and int(unit["hp"]) > 0:
-            var last: Dictionary = unit.duplicate(true)
-            last["pos"] = tiles[unit["id"]]
-            if not _leaving.has(unit["id"]):
-                _leaving[unit["id"]] = false
-            last["leaves"] = "aboard" if _leaving[unit["id"]] else "fallen"
-            visual["units"].append(last)
+    visual["units"] = _leaving.stage(cues,feedback,0,_saved_field["units"],visual["units"])
 
 # One moment of what is being told, on the same clock for everybody.
 func _present(delta: float) -> void:
@@ -249,13 +235,7 @@ func _present(delta: float) -> void:
         actions.advance(delta)
     feedback.advance(delta,cues,0,scene,cells)
     motion.step(scene,cells,cues,0,feedback)
-    for id in _leaving.keys():
-        if feedback.awaits(id) or (_leaving[id] and cues.motion_effects.any(func(cue: Dictionary) -> bool: return cue["id"] == id)):
-            continue
-        _leaving.erase(id)
-        var gone: Node = scene.get_node_or_null(NodePath("Unidad3D_"+str(id)))
-        if gone != null:
-            gone.free()
+    _leaving.part(scene,cues,feedback)
 
 # As in a skirmish: ten small steps a second, none to save battery.
 func _advance_water(delta: float) -> void:

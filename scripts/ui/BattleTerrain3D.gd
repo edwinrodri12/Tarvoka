@@ -1202,13 +1202,21 @@ static func _cell_height(tile: Dictionary) -> float:
             return WATER_LEVEL
     return FOG_LEVEL
 
+const EDGE_HEIGHT := 0.19 # That of the plain.
+
 static func _vertex_height(cells: Dictionary, at: Vector2i) -> float:
     var total := 0.0
     var count := 0
     var top := INF
     for dy in [-1,0]:
         for dx in [-1,0]:
-            var record: Dictionary = cells.get(at+Vector2i(dx,dy),{})
+            var cell := at+Vector2i(dx,dy)
+            if not cells.has(cell):
+                # The edge of the board is level: where a mountain raised it,
+                # its dark side showed along the foot of the screen.
+                top = minf(top,EDGE_HEIGHT)
+                continue
+            var record: Dictionary = cells[cell]
             var kind: String = str(record.get("kind","unknown"))
             if kind in ["unknown","water"]:
                 continue
@@ -2657,11 +2665,13 @@ static func _make_units(parent: Node3D,state: Dictionary,
             continue
         var cell: Vector2i = unit["pos"]
         var faction: int = int(unit.get("faction",-1))
-        if faction != player and (not cells.has(cell) or
+        # Who has yet to leave (BattleLeavers3D) is seen until then, although
+        # its tile is out of sight once the turn that is being told has ended.
+        if faction != player and not unit.has("leaves") and (not cells.has(cell) or
                 not bool(cells[cell].get("visible",false))):
             hidden_enemies += 1
             continue
-        if ReviewVisibility.fog_active(state) and Visibility.submerged(state,player,unit):
+        if not unit.has("leaves") and ReviewVisibility.fog_active(state) and Visibility.submerged(state,player,unit):
             hidden_enemies += 1
             continue
         if not cells.has(cell) or not bool(cells[cell].get("seen",false)):

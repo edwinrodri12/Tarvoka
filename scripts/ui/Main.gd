@@ -530,6 +530,7 @@ func _ready() -> void:
     # Only the real scene restores saved progress. Detached board tests start fresh.
     board.autosave_enabled = true
     board.ai_background = BattleViewMode.always_3d()
+    board.quick_show = board.ai_background
     board.resume_autosave()
     _build_battle_hud()
     _install_building_info_panel()
@@ -2093,7 +2094,7 @@ func _on_viewport_resized() -> void:
 # Single canonical key for Main's tactical refresh and the independent
 # 3D lifecycle. Tests can force a real cache hit without copying its schema.
 func _battle_summary_key()->int:
-    return hash([board.state,board.ai_enabled,board._ai_running,
+    return hash([board.state,board.ai_enabled,board._ai_running,board.telling(),
         board.campaign_locked,board.require_order_confirmation,
         board.selected_id,board.inspected_enemy_id,board.selected_factory_pos,
         board.inspected_cell,board.pending_order,board.threat_preview_enabled,
@@ -2152,7 +2153,7 @@ func _process(_delta: float) -> void:
         _refresh_attack_target_controls()
         _power_cue()
         var readout: Dictionary = TurnReadout.snapshot(
-            board.state,board.selected_id,board.pending_order,board.ai_enabled)
+            board.acting(),board.selected_id,board.pending_order,board.ai_enabled)
         var climate: String = Weather.from_state(board.state)
         var forecast: Dictionary = Weather.forecast(board.state)
         var conditions: String = (
@@ -2167,7 +2168,7 @@ func _process(_delta: float) -> void:
             " · %s en %dT" % [Weather.label(str(forecast["next"])),
                 int(forecast["remaining"])] if bool(forecast["dynamic"]) else " · Fijo"])
         compact_weather.tooltip_text = "Pronóstico público para ambos bandos." if bool(forecast["dynamic"]) else "Clima fijo durante la batalla."
-        var active_side: int = int(board.state.get("faction",-1))
+        var active_side: int = int(board.acting().get("faction",-1))
         if _last_turn_side == -2:
             _last_turn_side = active_side
         elif _last_turn_side != active_side:
@@ -2397,7 +2398,7 @@ func _refresh_strategic_header(summary_key: int) -> void:
 # A completed enemy turn must not interrupt a home/settings/setup task.
 # Leave the signature unseen until returning to the actual battlefield.
 func _terminal_results_blocked() -> bool:
-    if _startup_navigation_pending:
+    if _startup_navigation_pending or (is_instance_valid(battle_3d_view) and battle_3d_view.visible and battle_3d_view.last_look()):
         return true
     for screen in [home_menu,home_settings_menu,home_credits_menu,lan_screen,
             story_chapter_menu,saved_matches_menu,skirmish_setup,

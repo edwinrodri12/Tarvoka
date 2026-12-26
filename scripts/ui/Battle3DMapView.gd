@@ -48,6 +48,7 @@ const FullUnitPanel = preload("res://scripts/ui/UnitDetailPanel.gd")
 const PublicSight = preload("res://scripts/core/Visibility.gd")
 const InspectionLayout = preload("res://scripts/ui/InspectionCardLayout.gd")
 const CityPerfProbe = preload("res://scripts/ui/City3DPerfProbeV7.gd")
+const Leavers = preload("res://scripts/ui/BattleLeavers3D.gd")
 
 var holder: SubViewportContainer
 var preview: SubViewport
@@ -169,6 +170,16 @@ var _radar_preference := true
 # QA escape hatch: false rebuilds every unit, as before 21-dic.
 var reuse_unit_models := true
 var _map_only_camera := {}
+# A turn that was resolved at once is told on the scene of the battle as it is
+# when it ends (see TouchBoard). Which one this scene knows of, whether it is
+# still on, and who has yet to leave.
+var _told_turns := 0
+var _telling := false
+var _leaving := Leavers.new()
+# The last blow of a battle is seen before its report covers it.
+const LAST_LOOK := 8.0
+const SHORTEST_LOOK := 1.6
+var _look := 0.0
 
 func _ready() -> void:
     hide()
@@ -1313,7 +1324,7 @@ func sync_live_battle(sync_key: int) -> void:
         _refresh_from_board(true)
         return
     if current != _state_snapshot:
-        var hidden_turn: bool = bool(_live_board.get("_ai_running")) and not bool(_live_board.get("_ai_last_action_observable"))
+        var hidden_turn: bool = bool(_live_board.get("_ai_running")) and not bool(_live_board.get("_ai_last_action_observable")) and _live_board.get("told_turns") in [null,_told_turns]
         # Whose turn it is must be seen even when none of their orders is: a
         # person on another phone may take minutes. The board is drawn again
         # once, with what this player has just done.
@@ -1338,7 +1349,7 @@ func sync_live_battle(sync_key: int) -> void:
             _a04_ai_receipt.clear()
             _a03_ai_receipt.clear()
             return
-        if int(current.get("winner",-1)) != -1:
+        if int(current.get("winner",-1)) != -1 and not _ends_in_sight():
             close_view()
             return
         _drop_3d_quote()
@@ -1560,9 +1571,14 @@ func _process(_delta: float) -> void:
         if _engineer_index.pending() or not _engineer_index._session.is_empty():
             _engineer_index.close()
         return
-    if is_instance_valid(_live_board) and _live_board.has_method("_record_move_effect") and is_instance_valid(_scene):
+    if is_instance_valid(_live_board) and _live_board.has_method("_record_move_effect") and is_instance_valid(_scene) and _live_board.told_turns == _told_turns:
         hit_feedback.advance(_delta,_live_board,_viewing_side,_scene,_cells)
         _public_motion.step(_scene,_cells,_live_board,_viewing_side,hit_feedback)
+        _leaving.part(_scene,_live_board,hit_feedback)
+        _telling = _live_board.telling()
+        _look = maxf(0.0,_look-maxf(_delta,0.0))
+        if _look < LAST_LOOK-SHORTEST_LOOK and not (_ends_in_sight() or hit_feedback.telling()):
+            _look = 0.0
     var projection_ok: bool = NativeFramebuffer.projection_ready(holder,preview,camera)
     if projection_ok!=_projection_was_ready:
         _projection_was_ready=projection_ok
@@ -1801,10 +1817,15 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     if is_instance_valid(_climate) and is_instance_valid(_live_board) and preserve_sfx_owner:
         initial = _climate.weights()
         initial_motion=_climate.motion_state()
+    var drawn: Dictionary = state
     if is_instance_valid(_live_board) and preserve_sfx_owner and _viewing_side == viewer:
+        drawn = _with_leavers(state)
         hit_feedback.adopt_casualties(_scene,_live_board,viewer)
     else:
         hit_feedback.reset()
+        _leaving.clear()
+        _telling = false
+        _look = 0.0
     var transfer: Terrain.UnitTransfer = Terrain.UnitTransfer.new() if _opening_live else null
     var reuse_live := reuse_unit_models and transfer != null and preserve_sfx_owner and _viewing_side == viewer and _high_quality_live == high_quality
     _viewing_side = viewer if viewer in [0,1] else 0
@@ -1846,7 +1867,7 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     _scene = null
     _high_quality_live = high_quality
     _apply_render_options()
-    var model: Node3D = Terrain.build(state,public_selection,_viewing_side,false,false,false,false,false,high_quality,{},transfer)
+    var model: Node3D = Terrain.build(drawn,public_selection,_viewing_side,false,false,false,false,false,high_quality,{},transfer)
     if transfer != null:
         transfer.discard_remaining()
     if model == null:
@@ -1891,7 +1912,7 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     # R2: keep each unit's last presented heading across the rebuild.
     _public_motion.apply_headings(_scene,_dims,_viewing_side)
     status_overlay.show_enemy_health = str(state.get("enemy_intel","full")) != "basic"
-    status_overlay.refresh(_scene,state,_viewing_side)
+    status_overlay.refresh(_scene,drawn,_viewing_side)
     hit_feedback.set_wounded(status_overlay.wounded())
     if enemy_card != null and enemy_card.visible:
         enemy_card.hide()
@@ -1970,6 +1991,10 @@ func open_from_board(board: Control, show_ranges: bool = true, refresh_controls:
     if not opened:
         return false
     _live_board = board
+    if board.get("told_turns") != null:
+        _told_turns = board.told_turns
+    if not fresh_view and int(state.get("winner",-1)) != -1 and _ends_in_sight():
+        _look = LAST_LOOK
     _sync_board_occlusion()
     if _camera_bookmark.get("board_id") == board.get_instance_id() and _camera_bookmark.get("dims") == _dims:
         _look_at = _camera_bookmark.focus
@@ -2189,7 +2214,7 @@ func tap_battle_cell(cell: Vector2i) -> bool:
             _drop_3d_quote()
         _update_order_ui()
         return false
-    if bool(_live_board.get("_ai_running")):
+    if _skip_told() or bool(_live_board.get("_ai_running")):
         return false
     if _current_state() != _state_snapshot:
         _drop_3d_quote()
@@ -3175,6 +3200,43 @@ func _resume_a03_wrecks(entries: Array[Dictionary]) -> void:
             if is_instance_valid(actor):
                 actor.free()
 
+# Something of the order or of the turn that ends the battle is still to be
+# seen. Boards of the tests keep their old ways: they are closed at once.
+func _ends_in_sight() -> bool:
+    return is_instance_valid(_live_board) and _live_board.get("quick_show") == true and not (_live_board.motion_effects.is_empty() and _live_board.combat_effects.is_empty())
+
+func last_look() -> bool:
+    return _look > 0.0
+
+# The battle that is about to be drawn, with those that are still to leave it.
+func _with_leavers(state: Dictionary) -> Dictionary:
+    if not _live_board.has_method("telling"):
+        return state
+    _public_motion.conclude(_live_board,_viewing_side,true)
+    var over: bool = _telling and not _live_board.telling()
+    _telling = _live_board.telling()
+    if over:
+        hit_feedback.settle(_scene) # An order was given before the end.
+    if not _telling:
+        _leaving.clear()
+        return state
+    var drawn: Dictionary = state.duplicate()
+    drawn["units"] = _leaving.stage(_live_board,hit_feedback,_viewing_side,_state_snapshot.get("units",[]),state["units"])
+    return drawn
+
+# A touch while a turn is told: the player has seen enough of it.
+func _skip_told() -> bool:
+    if not is_instance_valid(_live_board) or not _live_board.has_method("telling") or not (_live_board.telling() or last_look()):
+        return false
+    _live_board._skip_waiting()
+    if _live_board.told_turns == _told_turns:
+        _public_motion.conclude(_live_board,_viewing_side,true)
+        hit_feedback.settle(_scene)
+    _telling = false
+    _look = 0.0
+    _sync_immersive_hud()
+    return true
+
 func _refresh_from_board(preserve_camera_gesture: bool = false) -> void:
     if _live_board == null:
         return
@@ -3672,6 +3734,11 @@ func _on_viewport_input(event: InputEvent) -> void:
         accept_event()
 
 func close_view(restore_map_focus: bool = true) -> void:
+    if _telling and is_instance_valid(_live_board):
+        _live_board._skip_waiting() # Nobody looks at it any more.
+    _telling = false
+    _look = 0.0
+    _leaving.clear()
     _water_clock = 0.0
     _water_tick = 0.0
     _public_motion.reset()

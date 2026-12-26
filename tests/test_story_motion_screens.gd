@@ -29,10 +29,11 @@ func _go() -> void:
 	quit(0 if failures == 0 else 1)
 
 func _pass(seconds: float) -> void:
+	# What is shown never advances more than this in one frame, however long.
 	var left: float = seconds
 	while left > 0.0:
 		await process_frame
-		left -= root.get_process_delta_time()
+		left -= minf(root.get_process_delta_time(),0.05)
 
 # The screen of a mission right before order `index` of its known route.
 func _at(number: int, index: int) -> Array:

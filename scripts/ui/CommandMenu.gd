@@ -1385,6 +1385,7 @@ func refresh(allow_auto_select:bool=true) -> void:
         graphics_buttons[key] = _action(switches,"",_toggle_graphics.bind(key))
     settings_buttons["fps"] = _action(switches,"Medidor de FPS: desactivado",func(): fps_requested.emit())
     settings_buttons["ai_speed"] = _action(switches,"Turno enemigo: rápido",func(): ai_speed_requested.emit())
+    settings_buttons["ai_speed"].tooltip_text = "Rápido: lo ves seguido, en unos segundos; toca el mapa para adelantarlo. Detallado: orden a orden, con todas las animaciones."
     refresh_settings_controls()
     _description(switches,"Los ajustes se guardan en este dispositivo.")
     _heading(tutorial,"GESTOS Y TERRENO")
