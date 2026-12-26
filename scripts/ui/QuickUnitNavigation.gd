@@ -8,6 +8,7 @@ const Rules = preload("res://scripts/core/Rules.gd")
 const Turns = preload("res://scripts/core/Turns.gd")
 const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
+const Commands = preload("res://scripts/core/MatchCommands.gd")
 
 static func _compare(a: Dictionary, b: Dictionary) -> bool:
     if int(a["priority"]) != int(b["priority"]):
@@ -43,8 +44,11 @@ static func public_friendly_rows(state: Dictionary, viewer: int) -> Array[Dictio
     var rows: Array[Dictionary] = []
     if viewer not in [0,1]:
         return rows
+    # Allied commands look after their own armies.
+    var economy: Variant = state.get("economy")
+    var command: int = Commands.in_hand(economy,viewer)
     for unit in confirmed_living_rows(state):
-        if unit["faction"] == viewer:
+        if unit["faction"] == viewer and Commands.same(economy,unit,command):
             rows.append(unit)
     return rows
 

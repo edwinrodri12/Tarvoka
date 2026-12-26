@@ -2,6 +2,7 @@ extends RefCounted
 class_name TarvokaSaveCodec
 
 const Evolution = preload("res://scripts/core/UnitEvolution.gd")
+const RoundLimit = preload("res://scripts/core/RoundLimit.gd")
 const Powers = preload("res://scripts/core/CommanderPowers.gd")
 const WIDTH := 10
 const HEIGHT := 8
@@ -13,11 +14,13 @@ const Visibility = preload("res://scripts/core/Visibility.gd")
 const Relays = preload("res://scripts/core/RelayControl.gd")
 const Roster = preload("res://scripts/core/UnitRosterContract.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
+const Commands = preload("res://scripts/core/MatchCommands.gd")
 const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
 const Winter = preload("res://scripts/ui/WinterBattleBiome.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 const Camps = preload("res://scripts/core/CampTactics.gd")
+const Difficulty = preload("res://scripts/core/Difficulty.gd")
 const MAX_UNITS := Roster.MAX_UNITS
 const MAX_STAT := Roster.MAX_STAT
 
@@ -50,6 +53,13 @@ static func encode(state: Dictionary) -> String:
         snapshot["map_seed"] = int(state["map_seed"])
     if state.get("enemy_intel") == "basic":
         snapshot["enemy_intel"] = "basic"
+    if state.has("ai_level"):
+        snapshot["ai_level"] = state["ai_level"]
+    for field in [RoundLimit.FIELD,RoundLimit.OVER]:
+        if state.has(field):
+            snapshot[field] = state[field]
+    if state.has("surrendered"):
+        snapshot["surrendered"] = state["surrendered"]
     if state.has(Scenarios.GEOGRAPHY_FIELD):
         snapshot[Scenarios.GEOGRAPHY_FIELD] = int(state[Scenarios.GEOGRAPHY_FIELD])
     if state.has("opening"):
@@ -114,6 +124,35 @@ static func decode(raw: String) -> Dictionary:
     # No caller holds a reference to it, including on a failed import.
     return _decode_owned_data(data,dimensions)
 
+# JSON numbers of one unit back to integers.
+static func _restore_unit(unit: Dictionary, required: Array) -> bool:
+    for key in required:
+        if not _whole(unit.get(key)):
+            return false
+        unit[key] = int(unit[key])
+    if unit.has("xp_sources"):
+        if not unit.xp_sources is Dictionary or unit.xp_sources.size()>80:
+            return false
+        for source in unit.xp_sources:
+            if not _whole(unit.xp_sources[source]):
+                return false
+            unit.xp_sources[source]=int(unit.xp_sources[source])
+    if unit.has("vision"):
+        if not _whole(unit["vision"]):
+            return false
+        unit["vision"] = int(unit["vision"])
+    for key in ["ammo", "fuel", "supply_ammo", "supply_fuel", "merit"]:
+        if unit.has(key):
+            if not _whole(unit[key]):
+                return false
+            unit[key] = int(unit[key])
+    for key in ["attack_range", "attack_min_range"]:
+        if unit.has(key):
+            if not _whole(unit[key]):
+                return false
+            unit[key] = int(unit[key])
+    return true
+
 # The caller owns the parsed graph and validated its version/map header.
 # Normalize in place, then enforce the unchanged full-state authority.
 static func _decode_owned_data(state: Dictionary, dimensions: Vector2i) -> Dictionary:
@@ -125,35 +164,23 @@ static func _decode_owned_data(state: Dictionary, dimensions: Vector2i) -> Dicti
         if not _raw_cell_valid(pos,dimensions):
             return {}
         unit["pos"] = Vector2i(int(pos[0]), int(pos[1]))
-        for key in ["faction", "hp", "move_points", "attack", "defense", "cover"]:
-            if not _whole(unit.get(key)):
+        if not _restore_unit(unit,["faction", "hp", "move_points", "attack", "defense", "cover"]):
+            return {}
+        if unit.has("cargo"):
+            if not unit["cargo"] is Array or unit["cargo"].size() > 4:
                 return {}
-            unit[key] = int(unit[key])
-        if unit.has("xp_sources"):
-            if not unit.xp_sources is Dictionary or unit.xp_sources.size()>80:
-                return {}
-            for source in unit.xp_sources:
-                if not _whole(unit.xp_sources[source]):
+            for passenger in unit["cargo"]:
+                if not passenger is Dictionary or not _restore_unit(passenger,["hp", "move_points", "attack", "defense", "cover"]):
                     return {}
-                unit.xp_sources[source]=int(unit.xp_sources[source])
-        if unit.has("vision"):
-            if not _whole(unit["vision"]):
-                return {}
-            unit["vision"] = int(unit["vision"])
-        for key in ["ammo", "fuel", "supply_ammo", "supply_fuel", "merit"]:
-            if unit.has(key):
-                if not _whole(unit[key]):
-                    return {}
-                unit[key] = int(unit[key])
-        for key in ["attack_range", "attack_min_range"]:
-            if unit.has(key):
-                if not _whole(unit[key]):
-                    return {}
-                unit[key] = int(unit[key])
     if not _whole(state.get("faction")) or not _whole(state.get("winner")):
         return {}
     state["faction"] = int(state["faction"])
     state["winner"] = int(state["winner"])
+    for field in ["surrendered",RoundLimit.FIELD,RoundLimit.OVER]:
+        if state.has(field):
+            if not _whole(state[field]):
+                return {}
+            state[field] = int(state[field])
     if state.has("opening"):
         if not state["opening"] is Dictionary:
             return {}
@@ -235,6 +262,8 @@ static func _decode_owned_data(state: Dictionary, dimensions: Vector2i) -> Dicti
                     return {}
                 progress["side"] = int(progress["side"])
                 progress["left"] = int(progress["left"])
+        if urban.has(Commands.FIELD) and not Commands.restore(state,_whole):
+            return {}
     if state.has(Camps.RULES_FIELD):
         var rules: Variant=state[Camps.RULES_FIELD]
         if not rules is Dictionary or rules.size()!=2 or not rules.get("construction") is Dictionary or not rules.get("medical") is Dictionary:
@@ -314,9 +343,11 @@ static func _decode_owned_data(state: Dictionary, dimensions: Vector2i) -> Dicti
         if not state["weather_cycle"] is Dictionary:
             return {}
         var cycle: Dictionary = state["weather_cycle"]
-        if cycle.size() != 1 or not _whole(cycle.get("remaining",null)):
+        if not _whole(cycle.get("remaining",null)) or (cycle.has("roll") and not _whole(cycle["roll"])):
             return {}
         cycle["remaining"] = int(cycle["remaining"])
+        if cycle.has("roll"):
+            cycle["roll"] = int(cycle["roll"])
     # Malformed/tampered weather data must not enter a match silently.
     if not _valid_state(state):
         return {}
@@ -333,6 +364,9 @@ static func _valid_state(state: Dictionary) -> bool:
     # Optional match option; only the non-default value is ever stored.
     if state.has("enemy_intel") and state["enemy_intel"] != "basic":
         return false
+    # How well the computer plays; the usual level is never stored.
+    if state.has("ai_level") and not Difficulty.stored(state["ai_level"]):
+        return false
     if not state.get("terrain") is Array or not Rules.valid_terrain(state["terrain"]):
         return false
     var dimensions: Vector2i = Rules.map_size(state["terrain"])
@@ -346,7 +380,7 @@ static func _valid_state(state: Dictionary) -> bool:
     if state.has(Scenarios.GEOGRAPHY_FIELD):
         if not state.has("map_seed") or not state[Scenarios.GEOGRAPHY_FIELD] is int:
             return false
-        if state[Scenarios.GEOGRAPHY_FIELD] != Scenarios.GEOGRAPHY_VERSION:
+        if state[Scenarios.GEOGRAPHY_FIELD] not in [Scenarios.GEOGRAPHY_VERSION,Scenarios.WORLD_VERSION]:
             return false
     if state.has("map_seed"):
         if not state["map_seed"] is int or not Scenarios.valid_seed(int(state["map_seed"])):
@@ -375,7 +409,7 @@ static func _valid_state(state: Dictionary) -> bool:
     if not state.get("economy",{}) is Dictionary or not Powers.valid(state.get("economy",{})) or not Evolution.valid(state):
         return false
     if state.has("economy"):
-        if not state["economy"] is Dictionary or not Economy.valid(state["economy"], state["terrain"]):
+        if not state["economy"] is Dictionary or not Economy.valid(state["economy"], state["terrain"]) or not Commands.valid_state(state):
             return false
     if not Camps.valid(state):
         return false
@@ -407,6 +441,10 @@ static func _valid_state(state: Dictionary) -> bool:
             var faction_by_id: Dictionary = {}
             for unit in state["units"]:
                 faction_by_id[unit["id"]] = unit["faction"]
+                # Somebody seen before may be aboard a transport by now: the
+                # observer does not know, and keeps the last place.
+                for passenger in unit.get("cargo",[]):
+                    faction_by_id[passenger["id"]] = unit["faction"]
             for faction in [0, 1]:
                 var side = state["contacts"].get(str(faction), null)
                 if not side is Dictionary or side.size() > MAX_UNITS:
@@ -424,7 +462,7 @@ static func _valid_state(state: Dictionary) -> bool:
         return false
     # Relay victories may end a match with living armies; they are valid
     # only when a real scoreboard meets its documented target.
-    var expected_winner: int = Turns.winner(state["units"])
+    var expected_winner: int = Commands.winner(state)
     if state.has("control"):
         if not state["control"] is Dictionary or not Relays.valid(state["control"], state["terrain"]):
             return false
@@ -436,6 +474,18 @@ static func _valid_state(state: Dictionary) -> bool:
             return false
         if expected_winner == -1:
             expected_winner = Relays.score_winner(scoreboard)
+    # Given up: only possible while nobody had won by the rules.
+    if state.has("surrendered"):
+        if not state["surrendered"] is int or state["surrendered"] not in [0,1] or expected_winner != -1:
+            return false
+        expected_winner = 1-int(state["surrendered"])
+    if not RoundLimit.valid(state):
+        return false
+    if state.has(RoundLimit.OVER):
+        # On points: only when the rules had not decided it before.
+        if expected_winner != -1 or RoundLimit.decided(state) != state[RoundLimit.OVER]:
+            return false
+        expected_winner = state[RoundLimit.OVER]
     if state["winner"] != expected_winner:
         return false
     return true

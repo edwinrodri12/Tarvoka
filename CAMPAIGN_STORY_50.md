@@ -145,6 +145,27 @@ No se necesita árbol completo de 50 misiones × múltiples rutas. **La campaña
 
 La primera calibración jugable suma resultados en CampaignMeridianOutcome. Para Armisticio, la mesa conjunta exige integridad ≥5, confianza ≥4, transparencia ≥3, coste civil ≤2 y supremacía <4. Para Paz de Hierro, el mando único exige supremacía ≥4. Las demás combinaciones conducen a Ocho Fronteras. Los umbrales se calibran con playtests, **nunca revelar solo al final** una condición oculta sin feedback previo. Rejugar misiones terminadas no debe reescribir accidentalmente el estado principal de campaña: usar checkpoints/selección de ruta.
 
+### 5.1 Después del final: Nudo Ocho (25-dic-2026)
+
+Edwin pidió que el capítulo 50 deje con muchas ganas de la segunda parte. Los tres finales no cambian: la guerra acaba según las decisiones del jugador. Después empieza un epílogo de unos 80 segundos (`CampaignEpilogue.gd` y `CampaignFinale.gd`). Se puede saltar y volver a ver desde el mapa:
+
+1. La red se enciende entera y entrega los mensajes que guardaba desde el apagón.
+2. Nudo Siete pidió ayuda a las 23:42. El expediente dice que nadie contestó.
+3. Sí hubo respuesta, a las 23:45: «Aquí Nudo Ocho. Los recibimos, Nudo Siete. Aguanten. Vamos en camino.»
+4. En los mapas, Meridian tiene siete nudos. En el plano de hace treinta y dos años tiene ocho, con ocho firmas, una por nación.
+5. Un contacto entra por la costa del Dominio Turquesa. Después, doce. Después, el radar deja de contar.
+
+**Sembrado antes:** el paquete fuera de secuencia (C01) y los nueve minutos sin alarma completa (C31) ya existían. Se añadieron la octava señal (C48) y la cola de mensajes (C50).
+
+**Límites que respeta:** Nudo Ocho es una instalación de las ocho naciones, no una novena facción. El apagón sigue siendo un accidente con varios encubrimientos y nadie lo planeó todo.
+
+Quién llega queda abierto. El epílogo sirve para cualquiera de estas propuestas; **elige Edwin** antes de escribir la segunda parte:
+
+| Propuesta | Quién llega | De qué trataría |
+|---|---|---|
+| El relevo | La guarnición mixta que las ocho naciones dejaron allí y después borraron de los mapas. Nunca dejó de cumplir su última orden | Cada nación decide si respeta su propia firma |
+| La reserva | La flota de emergencia que las ocho pagaron en secreto. Sus tripulaciones ya no obedecen a ningún país | Quién manda sobre lo que era de todos |
+| La copia | Barcos sin nadie a bordo que cumplen un plan de rescate escrito hace treinta y dos años, para fronteras que ya no existen | Cómo se detiene una ayuda que nadie dirige |
 ## 6. Narrativa jugable y accesibilidad
 
 Estructura de capítulo: briefing de 20–40 s → tablero y objetivos visibles → 1–3 intervenciones contextuales durante batalla → debrief de 20–45 s → expediente opcional. Las escenas obligatorias son **saltables**, con registro de diálogos y opción de resumen. No bloquear partidas libres por historia. Todas las misiones muestran objetivos de victoria/derrota, refuerzos previsibles y razón estratégica de capturas/destrucciones. Permitir guardar/reanudar misiones largas sin perder ramas narrativas.
@@ -223,6 +244,11 @@ Estructura de capítulo: briefing de 20–40 s → tablero y objetivos visibles 
 - Revisión de las capturas de C27 y C49. CampaignFieldBoard dibuja los rótulos tras las casillas vecinas y separa los puntos de vida de la letra de cada unidad en la vista general.
 - #1704, ce643558. [Recorrido completo y capturas de los rótulos](https://github.com/edwinrodri12/Tarvoka/actions/runs/49023467162) verificados. En Android 14 emulado, con modo avión y wifi desactivado, el [APK arm64](https://github.com/edwinrodri12/Tarvoka/actions/runs/49023467152) abrió el inicio y el selector. SwiftShader avisó del límite de uniformes de SceneShaderGLES3 al arrancar. Se verificó por toques el reinicio, la reanudación, la respuesta de BasicAI, la victoria de C01 y el regreso con C02 disponible. La ruta inicial de dos guardias perdía una baliza. campaign_journey ahora despliega los tres y ejecuta BasicAI en los dos turnos rivales.
 - #1705 conserva la solución de #1664 que oculta el tablero bajo los menús y añade la regresión de los atajos móviles sobre el acto II. Para evitar can_process fuera del árbol durante la entrada táctil, Main y las pantallas de campaña aplazan el cambio de escena hasta terminar de procesar el toque. C01 muestra el resultado en lugar del turno siguiente.
+- **Tres misiones que se ganaban en el primer turno (25-dic).** C11, C18 y C41 tienen una edición nueva. Las partidas ya empezadas conservan la suya, con sus objetivos y sus textos.
+  - C11: conservar el puente exige además que la ambulancia V2 llegue al pueblo. Se suma un lanzador propio y, desde la tercera ronda, un vehículo rival que está en el mapa desde el principio. Nadie dispara a la ambulancia. Inutilizar el puente sigue siendo el camino corto, con su consecuencia en C12.
+  - C18: son dos drones, uno por el noreste y otro por el sureste. El segundo entra en la ciudad al acabar la quinta ronda.
+  - C41: después de abrir la mesa, R frena a una tercera columna y V1 trae al enlace civil.
+  - Victoria más corta conocida: ronda 2 en C11 y C41, y ronda 3 en C18.
 - Punto de reanudación. C01–C50 implementados. Medir en Android físico el rendimiento y la precisión táctil de los mapas grandes, y calibrar dificultad y desenlaces con jugadores. Los tiempos del selector corresponden al entorno de CI.
 
 ## 8. Referencias de investigación (inspiración de principios, nunca copia)

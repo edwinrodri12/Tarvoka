@@ -140,7 +140,7 @@ agrupada se registra en [NEXT_RELEASE.md](NEXT_RELEASE.md).
 ### P1 — Estrategia y justicia
 - [ ] IA centrada en objetivos, defensa, captura, retirada, economía/posición, sin omnisciencia.
 - [ ] Niebla de guerra con información compartida, reconocimiento y últimas posiciones conocidas.
-- [ ] Dificultades mediante mejor razonamiento, no beneficios secretos.
+- [x] Dificultades mediante mejor razonamiento, no beneficios secretos (docs/DIFICULTAD_43.md).
 - [ ] Equilibrio por rol/counter, primer jugador, recursos, IA y condiciones de estancamiento; pruebas reproducibles.
 ### P2 — Identidad y contenido original
 - [ ] Prototipos experimentales de captura/control territorial y suministros ligeros; medir valor vs micromanejo.

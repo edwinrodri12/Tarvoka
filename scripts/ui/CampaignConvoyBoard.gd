@@ -9,6 +9,9 @@ func set_escort_mode(enabled: bool) -> void:
     escort_mode = enabled
     queue_redraw()
 
+func _chapter() -> String:
+    return "C04"
+
 func _native_configuration() -> Dictionary:
     var labels: Dictionary = {}
     var props: Array = []
@@ -31,8 +34,8 @@ func _draw() -> void:
     var t: float = _tile_size()
     var font_size: int = clampi(int(t*0.30),12,24)
     var terrain: Array = view["field"]["terrain"]
-    for y in range(8):
-        for x in range(10):
+    for y in range(grid().y):
+        for x in range(grid().x):
             var cell := Vector2i(x,y)
             var tile := Rect2(_origin()+Vector2(cell)*t,Vector2(t-1,t-1))
             draw_rect(tile,Style.terrain_color(str(terrain[y][x]),x,y))
@@ -79,7 +82,7 @@ func _draw() -> void:
         draw_arc(center,t*0.28,0,TAU,28,fill.darkened(0.40) if used else fill,2.5,true)
         if unit["id"] == selected:
             draw_arc(center,t*0.35,0,TAU,28,Chrome.GOLD,3,true)
-        var symbol: String = "B" if not friendly else ("P" if unit["role"] == "piercer" else "G"+str(unit["id"]).right(1))
+        var symbol: String = "B" if not friendly else ("V1" if unit["id"] == "V1" else "P" if unit["role"] == "piercer" else "G"+str(unit["id"]).right(1))
         _label_at(symbol,center,fill.darkened(0.15) if used else Color.WHITE,font_size)
         if friendly and unit.get("moved",false):
             draw_circle(center+Vector2(t*0.23,t*0.23),maxf(2,t*0.05),Color("#8AA7BA"))

@@ -93,7 +93,7 @@ static func _tune_fire(model: Node3D) -> int:
         var previous: StandardMaterial3D = flame.material_override as StandardMaterial3D
         if previous == null:
             continue
-        var material: StandardMaterial3D = previous.duplicate(true) as StandardMaterial3D
+        var material: StandardMaterial3D = previous.duplicate() as StandardMaterial3D
         # Amber core, warm outer edges, no nuclear-white emissions. Values
         # are stable during animation (no material churn every frame).
         material.albedo_color = Color(1.0,0.87+0.02*float(i%2),0.77,0.85)

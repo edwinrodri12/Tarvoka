@@ -66,6 +66,7 @@ func check(ok: bool,label: String) -> void:
         push_error("M01 live battle: "+label)
 
 func _initialize() -> void:
+    preload("res://tests/reduced_models.gd").units()
     call_deferred("_run")
 
 func finish() -> void:

@@ -1,5 +1,9 @@
 extends SceneTree
 
+# Written for the first map of the chapters, which old saves keep; the maps of
+# today are in test_campaign_new_maps.
+const StoryMaps = preload("res://scripts/core/CampaignMaps.gd")
+
 const Session = preload("res://scripts/core/BattleSession.gd")
 const AI = preload("res://scripts/core/BasicAI.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
@@ -9,6 +13,7 @@ const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 const Codec = preload("res://scripts/core/SaveCodec.gd")
 
 func _initialize() -> void:
+    StoryMaps.edition = StoryMaps.FIRST
     # Long-lived, noncombat naval transports expose fuel wear and damage
     # without a relay victory cutting the simulation off after 5 turns.
     for fog in [false,true]:

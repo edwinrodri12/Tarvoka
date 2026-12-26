@@ -54,9 +54,9 @@ static func definition() -> Dictionary:
             "east":"El enlace oriental reconoce la señal del oeste.",
             "relief":"Los equipos de ambos bandos comparten la reserva médica.",
             "sea":"Llegan los delegados. La coalición debe definir su mandato.",
-            "partners":"La coalición aporta un A04 para proteger el acceso occidental.",
-            "force":"El mando aporta un A08 para abrir el acceso occidental.",
-            "local":"Los equipos locales ofrecen un A05 para cubrir el acceso occidental.",
+            "partners":"La coalición aporta un dron de combate para proteger el acceso occidental.",
+            "force":"El mando aporta un bombardero para abrir el acceso occidental.",
+            "local":"Los equipos locales ofrecen un helicóptero de ataque para cubrir el acceso occidental.",
             "joint":"Se convoca a la mesa conjunta.",
             "command":"Se solicita un mando único."
         }

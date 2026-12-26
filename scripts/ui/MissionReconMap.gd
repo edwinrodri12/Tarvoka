@@ -5,7 +5,6 @@ class_name TarvokaMissionReconMap
 # No campaign checkpoint is read or written here. This is not a fake map.
 const Mission = preload("res://scripts/core/CampaignMission.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
-const Beacons := [Vector2i(4,2), Vector2i(5,5)]
 
 var _start: Dictionary = {}
 
@@ -16,6 +15,9 @@ func _ready() -> void:
     resized.connect(queue_redraw)
     queue_redraw()
 
+func map_size() -> Vector2i:
+    return Mission.Rules.map_size(_start.get("battle",{}).get("terrain",[]))
+
 func _draw() -> void:
     if size.x < 1.0 or size.y < 1.0:
         return
@@ -24,17 +26,18 @@ func _draw() -> void:
         return
     var battle: Dictionary = _start.get("battle",{})
     var terrain: Array = battle.get("terrain",[])
-    if terrain.size() != 8:
+    var dims: Vector2i = map_size()
+    if dims.x <= 0:
         return
-    var tile_w: float = (size.x - 28.0) / 10.0
-    var tile_h: float = (size.y - 42.0) / 8.0
-    var origin := Vector2(14,30)
+    var tile_h: float = (size.y - 52.0) / dims.y
+    var tile_w: float = minf((size.x - 28.0) / dims.x,tile_h*1.5)
+    var origin := Vector2((size.x-tile_w*dims.x)*0.5,30)
     draw_string(ThemeDB.fallback_font,Vector2(14,20),
         "RECONOCIMIENTO · CORREDOR DE ARVEN",HORIZONTAL_ALIGNMENT_LEFT,
         -1,13,Color("#E3C66E"))
-    for y in range(8):
+    for y in range(dims.y):
         var row: Array = terrain[y]
-        for x in range(10):
+        for x in range(dims.x):
             var top_left: Vector2 = origin + Vector2(float(x)*tile_w,float(y)*tile_h)
             var base: Color = Style.terrain_color(str(row[x]),x,y)
             draw_rect(Rect2(top_left,Vector2(tile_w-1,tile_h-1)),base)
@@ -48,8 +51,9 @@ func _draw() -> void:
                 draw_line(top_left+Vector2(tile_w*0.5,tile_h*0.2),
                     top_left+Vector2(tile_w*0.8,tile_h*0.8),
                     Color("#B9C9C7"),1.5)
-    for index in range(Beacons.size()):
-        var point: Vector2i = Beacons[index]
+    var beacons: Array[Vector2i] = Mission.beacon_cells(battle)
+    for index in range(beacons.size()):
+        var point: Vector2i = beacons[index]
         var center: Vector2 = origin + Vector2((point.x+0.5)*tile_w,(point.y+0.5)*tile_h)
         draw_arc(center,minf(tile_w,tile_h)*0.38,0.0,TAU,24,Color("#FFDB60"),2.5,true)
         draw_string(ThemeDB.fallback_font,center+Vector2(-4,5),

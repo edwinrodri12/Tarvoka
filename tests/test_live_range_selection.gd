@@ -68,6 +68,9 @@ func _run() -> void:
         app._open_battle_3d()
         var view = app.battle_3d_view
         assert(view._live_board == board)
+        # Nobody has been chosen yet: no blue tiles and no ring.
+        assert(board.selected_id.is_empty() and view._selected_hint_unit_id.is_empty() and not view._cursor.visible)
+        assert(view._ranges_node.get_meta("unit_id") == "" and view._ranges_node.get_child_count() == 0)
         await process_frame
         await RenderingServer.frame_post_draw
         var old_scene: Node3D = view._scene
@@ -121,6 +124,7 @@ func _run() -> void:
         view._confirm_3d_order()
         var move_elapsed := Time.get_ticks_usec() - start_move
         assert(board.state.units[0].pos == tile and board.pending_order.is_empty())
+        assert(view._selected_hint_unit_id == board.selected_id)
         if with_autosave:
             assert(Store.load(board.autosave_path) == board.state)
         board.autosave_enabled = false

@@ -104,12 +104,13 @@ func _run() -> void:
 	var cam_before := [view._look_at, view._camera_size, view._yaw]
 	view.set_map_only(true)
 	assert(view.map_only() and not view.immersive_hud.top_bar.visible and not view.immersive_hud.radar_panel.visible)
-	assert(view.map_only_button.is_visible_in_tree() and view.immersive_hud.end_turn_button.is_visible_in_tree())
+	assert(view.immersive_hud.end_turn_button.is_visible_in_tree())
 	# The whole board fills the screen: long side across, framed edge to edge.
 	assert(is_equal_approx(view._yaw, 0.0) or is_equal_approx(view._yaw, PI * 0.5))
 	assert(is_equal_approx(view._camera_size, view.full_board_size(view.holder.size)))
 	assert(view._camera_size <= cam_before[1] + 0.001)
-	view.map_only_button.pressed.emit()
+	view.ViewMode.set_full_screen(not view.map_only())
+	view.apply_view_options()
 	assert(not view.map_only() and view.immersive_hud.top_bar.visible and view.immersive_hud.radar_panel.visible)
 	# Leaving restores the player's camera exactly.
 	assert(view._look_at == cam_before[0] and is_equal_approx(view._camera_size, cam_before[1]) and is_equal_approx(view._yaw, cam_before[2]))

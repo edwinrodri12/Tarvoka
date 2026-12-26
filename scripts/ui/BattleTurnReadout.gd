@@ -10,6 +10,8 @@ const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 const Navigation = preload("res://scripts/ui/QuickUnitNavigation.gd")
+const Commands = Identity.Commands
+const RoundLimit = preload("res://scripts/core/RoundLimit.gd")
 
 const GOLD := Color("#F8D078")
 const GREEN := Color("#75DFB0")
@@ -33,11 +35,20 @@ static func snapshot(state: Dictionary, selected_id: String,
         result["tint"] = GOLD
         result["state"] = "finished"
         return result
+    var several: bool = Commands.present(state.get("economy"))
+    if several and vs_ai and not Commands.at_the_controls(state,vs_ai):
+        # An ally or a rival of the computer; same discretion for both.
+        result["title"] = "TURNO ALIADO" if side == 0 else "TURNO RIVAL"
+        result["turn_text"] = "%s está actuando" % Identity.name_for(state,side)
+        result["detail"] = "%s. Espera a que termine." % result["turn_text"]
+        result["tint"] = Identity.color_for(state,side).lightened(0.26)
+        result["state"] = "ally" if side == 0 else "enemy"
+        return result
     if vs_ai and side == 1:
         # No enemy army totals, supply states, selected-unit stats or
         # "ready" counts: those may be concealed by fog of war.
         result["title"] = "TURNO DEL RIVAL"
-        result["turn_text"] = "La IA está actuando"
+        result["turn_text"] = "El rival está actuando"
         result["detail"] = "Espera a que termine el turno enemigo."
         result["tint"] = RED
         result["state"] = "enemy"
@@ -45,6 +56,10 @@ static func snapshot(state: Dictionary, selected_id: String,
 
     var faction_name: String = Identity.name_for(state,side)
     result["title"] = "TU TURNO" if vs_ai or side == 0 else "TURNO JUGADOR 2"
+    if several and Commands.people(state["economy"]) > 1:
+        result["title"] = "TURNO JUGADOR %d" % Commands.player_number(state["economy"])
+    if state.has(RoundLimit.FIELD):
+        result["title"] += " · RONDA %d/%d" % [mini(RoundLimit.current(state),state[RoundLimit.FIELD]),state[RoundLimit.FIELD]]
     result["turn_text"] = faction_name
     result["tint"] = Identity.color_for(state,side).lightened(0.26)
     result["state"] = "active"
@@ -69,6 +84,9 @@ static func snapshot(state: Dictionary, selected_id: String,
         result["state"] = "pending"
     elif chosen.is_empty():
         result["detail"] = "%s · Selecciona una unidad." % count_text
+        if RoundLimit.last(state):
+            result["detail"] = "ÚLTIMA RONDA · Gana quien conserve más ejército y edificios."
+            result["tint"] = GOLD
     else:
         var unit_id: String = str(chosen.get("id",""))
         var role: String = str(chosen.get("role",""))
@@ -107,6 +125,8 @@ static func strategic_header(state: Dictionary, vs_ai: bool) -> Dictionary:
     var faction_title: String = "ALIANZA AZUL" if side == 0 else "PACTO ROJO"
     if state.has(Identity.STATE_FIELD):
         faction_title = Identity.name_for(state,side).to_upper()
+    if vs_ai and Commands.present(state.get("economy")) and side == 0 and not Commands.at_the_controls(state,vs_ai):
+        faction_title = "TURNO ALIADO · %s" % faction_title
     if vs_ai and side == 1:
         faction_title = "TURNO DEL RIVAL · %s" % Identity.name_for(state,side).to_upper() if state.has(Identity.STATE_FIELD) else "TURNO DEL RIVAL"
     var header: String = "TARVOKA   ◈   %s   |   %s" % [faction_title,"BATALLA FINALIZADA" if winner != -1 else "OPERACIÓN EN CURSO"]
@@ -124,7 +144,8 @@ static func strategic_header(state: Dictionary, vs_ai: bool) -> Dictionary:
             output["relay_visible"] = true
             output["signal"] = scores.duplicate()
             output["signal_target"] = target
-            var relay_text: String = "SEÑAL · Azul %d | Rojo %d / %d" % [scores[0],scores[1],target]
+            var relay_text: String = "SEÑAL · %s %d | %s %d / %d" % [
+                Identity.team_name(state,0,viewer),scores[0],Identity.team_name(state,1,viewer),scores[1],target]
             var fair: Variant = control.get("fair_round",false)
             var paired: Variant = control.get("round_scoring",false)
             var turns: Variant = control.get("turns")

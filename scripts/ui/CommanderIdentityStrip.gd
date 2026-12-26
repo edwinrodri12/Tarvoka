@@ -65,14 +65,14 @@ func _ready() -> void:
         name.clip_text = true
         name.mouse_filter = Control.MOUSE_FILTER_IGNORE
         name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-        name.add_theme_font_size_override("font_size",12 if compact else 15)
+        name.add_theme_font_size_override("font_size",13 if compact else 15)
         details.add_child(name)
         names.append(name)
         var role := Label.new()
         role.name = "TurnBadge%d" % side
         role.clip_text = true
         role.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        role.add_theme_font_size_override("font_size",10 if compact else 12)
+        role.add_theme_font_size_override("font_size",12 if compact else 13)
         details.add_child(role)
         turns.append(role)
         var stripe := ColorRect.new()
@@ -95,7 +95,8 @@ func bind_state(state: Dictionary, vs_ai: bool) -> void:
     if names.size() != 2:
         return
     var key: int = hash([state.get(Identity.STATE_FIELD,{}),
-        state.get("faction",-1),state.get("winner",-1),vs_ai,compact])
+        state.get("faction",-1),state.get("winner",-1),vs_ai,compact,
+        Identity.key_for(state,0),Identity.key_for(state,1)])
     if _last_key == key:
         return
     _last_key = key
@@ -112,10 +113,10 @@ func bind_state(state: Dictionary, vs_ai: bool) -> void:
         names[side].tooltip_text = title
         names[side].add_theme_color_override("font_color",tint.lightened(0.22))
         bars[side].color = tint if (winner == -1 and active == side) or winner == side else tint.darkened(0.50)
-        var role := "JUGADOR" if side == 0 else ("IA" if vs_ai else "JUGADOR 2")
+        var role := "JUGADOR" if side == 0 else ("RIVAL" if vs_ai else "JUGADOR 2")
         if winner != -1:
             role = "VICTORIA" if winner == side else "DERROTA"
         elif active == side:
-            role = "EN TURNO" if side == 0 or not vs_ai else "TURNO IA"
+            role = "EN TURNO" if side == 0 or not vs_ai else "TURNO RIVAL"
         turns[side].text = role
-        turns[side].add_theme_color_override("font_color",Chrome.GOLD if role in ["EN TURNO","TURNO IA","VICTORIA"] else Chrome.MUTED)
+        turns[side].add_theme_color_override("font_color",Chrome.GOLD if role in ["EN TURNO","TURNO RIVAL","VICTORIA"] else Chrome.MUTED)

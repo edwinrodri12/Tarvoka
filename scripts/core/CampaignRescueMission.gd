@@ -4,6 +4,7 @@ class_name TarvokaCampaignRescueMission
 # C03 is a noncombat emergency scenario. The two rubble cells are physically
 # blocked for movement, not just decorative. No enemy army or elimination
 # victory, no invented tech bonuses, no damage hidden behind the turn timer.
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const Move = preload("res://scripts/core/MoveActions.gd")
@@ -15,13 +16,14 @@ const Weather = preload("res://scripts/core/Weather.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
 const VERSION := 1
 const CHAPTER := "C03"
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 const TURN_LIMIT := 12
 const SUBSTATION := Vector2i(4,3)
 const HOSPITAL := Vector2i(6,5)
 const EVACUATION := Vector2i(8,5)
 const ARCHIVE := Vector2i(6,1)
 const RUBBLE := [Vector2i(5,3),Vector2i(5,4)]
-const ROSTER := {"C03_E1":"engineer","C03_E2":"engineer","C03_G1":"line","C03_G2":"line"}
+const ROSTER := {"C03_E1":"engineer","C03_E2":"engineer","C03_G1":"line","C03_G2":"line","V1":"transport_heli"}
 const EVENTS := {
     "first_repair":"Potencia auxiliar recuperada. Prioridad absoluta al hospital.",
     "hospital":"Conexión hospitalaria restablecida. Verifica la salida.",
@@ -43,13 +45,16 @@ static func terrain() -> Array:
 # The existing ground rules understand impassable water. This private
 # scenario adapter uses that sentinel only for routing; no water is stored
 # in the public industrial map or rendered as water by a future C03 UI.
-static func _routing_terrain() -> Array:
-    var map: Array = terrain()
-    for cell in RUBBLE:
+static func _routing_terrain(state: Dictionary) -> Array:
+    var map: Array = state["field"]["terrain"].duplicate(true)
+    for cell in Maps.at(state,RUBBLE):
         map[cell.y][cell.x] = "water"
     return map
 
-static func start() -> Dictionary:
+static func start(edition: int = Maps.edition) -> Dictionary:
+    return Maps.expand(CHAPTER,_opening(),edition)
+
+static func _opening() -> Dictionary:
     var army: Array = [
         Roles.make_unit("C03_E1",0,Vector2i(1,3),"engineer"),
         Roles.make_unit("C03_E2",0,Vector2i(2,5),"engineer"),
@@ -88,9 +93,9 @@ static func _spend_action(unit: Dictionary) -> void:
     unit["moved"] = true
 
 static func move(state: Dictionary, id: String, destination: Vector2i) -> Dictionary:
-    if not valid(state) or state["status"] != "active" or destination in RUBBLE:
+    if not valid(state) or state["status"] != "active" or destination in Maps.at(state,RUBBLE):
         return _denied(state)
-    var action: Dictionary = Move.move(state["field"]["units"],id,destination,0,_routing_terrain())
+    var action: Dictionary = Move.move(state["field"]["units"],id,destination,0,_routing_terrain(state))
     if not action.get("valid",false):
         return _denied(state)
     var next: Dictionary = state.duplicate(true)
@@ -105,11 +110,11 @@ static func repair_site(state: Dictionary, id: String, site: String) -> Dictiona
     var position: Vector2i
     match site:
         "substation":
-            position = SUBSTATION
+            position = Maps.at(state,SUBSTATION)
             if not state["repaired"].is_empty():
                 return _denied(state)
         "hospital":
-            position = HOSPITAL
+            position = Maps.at(state,HOSPITAL)
             if state["repaired"] != ["substation"]:
                 return _denied(state)
         _:
@@ -134,7 +139,7 @@ static func recover_archive(state: Dictionary, id: String) -> Dictionary:
     if index < 0:
         return _denied(state)
     var unit: Dictionary = state["field"]["units"][index]
-    if unit["pos"] != ARCHIVE or not Turns.can_act(unit,0):
+    if unit["pos"] != Maps.at(state,ARCHIVE) or not Turns.can_act(unit,0):
         return _denied(state)
     var next: Dictionary = state.duplicate(true)
     next["archive_recovered"] = true
@@ -150,7 +155,7 @@ static func verify_evacuation(state: Dictionary, id: String) -> Dictionary:
     if index < 0:
         return _denied(state)
     var unit: Dictionary = state["field"]["units"][index]
-    if unit["pos"] != EVACUATION or not Turns.can_act(unit,0):
+    if unit["pos"] != Maps.at(state,EVACUATION) or not Turns.can_act(unit,0):
         return _denied(state)
     var next: Dictionary = state.duplicate(true)
     _spend_action(next["field"]["units"][index])
@@ -167,13 +172,13 @@ static func end_turn(state: Dictionary) -> Dictionary:
     if _engineers(next["field"]) == 0:
         next["status"] = "failed"
         next["failure"] = "lost_engineers"
-    elif int(next["turn"]) == TURN_LIMIT:
+    elif int(next["turn"]) == Level.limit(state,TURN_LIMIT,CHAPTER):
         next["status"] = "failed"
         next["failure"] = "timeout"
     else:
         next["turn"] = int(next["turn"])+1
         next["field"]["units"] = Turns.begin_turn(next["field"]["units"],0)
-        if next["turn"] == TURN_LIMIT-4:
+        if next["turn"] == Level.limit(state,TURN_LIMIT,CHAPTER)-4:
             _event(next,"warning",fresh)
     return {"valid":true,"state":next,"events":fresh}
 
@@ -206,9 +211,12 @@ static func reachable(state: Dictionary, id: String) -> Dictionary:
             transit.append(other["pos"])
     var blocked: Array[Vector2i] = []
     var route: Dictionary = Rules.reachable(unit["pos"],Logistics.movement_budget(unit),
-        _routing_terrain(),blocked,Domains.domain(unit),Logistics.road_fast(unit),
+        _routing_terrain(state),blocked,Domains.domain(unit),Logistics.road_fast(unit),
         transit,"clear",Weather.traction(unit))
     route.erase(unit["pos"])
+    # The helicopter goes over the rubble; nobody stops on it.
+    for cell in Maps.at(state,RUBBLE):
+        route.erase(cell)
     return route
 
 # At most one site operation is available for a selected unit. It is
@@ -223,7 +231,7 @@ static func site_action(state: Dictionary, id: String) -> String:
     var unit: Dictionary = state["field"]["units"][index]
     if not Turns.can_act(unit,0):
         return ""
-    match unit["pos"]:
+    match unit["pos"]-Maps.origin(state):
         SUBSTATION:
             return "substation" if repair_site(state,id,"substation")["valid"] else ""
         HOSPITAL:
@@ -247,11 +255,11 @@ static func perform_site_action(state: Dictionary, id: String, action: String) -
 static func observed(state: Dictionary) -> Dictionary:
     if not valid(state):
         return {}
-    return {"field":state["field"].duplicate(true),"turn":state["turn"],"limit":TURN_LIMIT,
+    return {"field":state["field"].duplicate(true),"turn":state["turn"],"limit":Level.limit(state,TURN_LIMIT,CHAPTER),
         "status":state["status"],"failure":state["failure"],"repaired":state["repaired"].duplicate(),
         "archive_recovered":state["archive_recovered"],"events_seen":state["events_seen"].duplicate(),
-        "sites":{"substation":SUBSTATION,"hospital":HOSPITAL,"archive":ARCHIVE,"evacuation":EVACUATION},
-        "rubble":RUBBLE.duplicate()}
+        "sites":{"substation":Maps.at(state,SUBSTATION),"hospital":Maps.at(state,HOSPITAL),"archive":Maps.at(state,ARCHIVE),"evacuation":Maps.at(state,EVACUATION)},
+        "rubble":Maps.at(state,RUBBLE).duplicate()}
 
 # Reuse the existing wire validator for position/stats and strip its
 # transient elimination winner; the mission owns victory independently.
@@ -264,9 +272,9 @@ static func valid(state: Dictionary) -> bool:
     return _valid(state,false)
 
 static func _valid(state: Dictionary, allow_loss: bool) -> bool:
-    if state.size() != 9 or state.get("id") != CHAPTER or not state.get("version") is int or state["version"] != VERSION:
+    if not Level.fits(state,9) or state.get("id") != CHAPTER or not state.get("version") is int or state["version"] != VERSION:
         return false
-    if not state.get("turn") is int or state["turn"] < 1 or state["turn"] > TURN_LIMIT:
+    if not state.get("turn") is int or state["turn"] < 1 or state["turn"] > Level.limit(state,TURN_LIMIT,CHAPTER):
         return false
     if state.get("status") not in ["active","completed","failed"] or not state.get("failure") is String:
         return false
@@ -275,7 +283,7 @@ static func _valid(state: Dictionary, allow_loss: bool) -> bool:
     if not state.get("archive_recovered") is bool or not state.get("events_seen") is Array or not state.get("field") is Dictionary:
         return false
     var field: Dictionary = state["field"]
-    if field.size() != 3 or field.get("faction") != 0 or field.get("terrain") != terrain() or not field.get("units") is Array or field["units"].size() != ROSTER.size():
+    if field.size() != 3 or field.get("faction") != 0 or field.get("terrain") != Maps.expected(CHAPTER,state,terrain()) or not field.get("units") is Array or field["units"].size() != Maps.present(state,ROSTER).size():
         return false
     var ids := {}
     var exit_verified := false
@@ -283,7 +291,7 @@ static func _valid(state: Dictionary, allow_loss: bool) -> bool:
         if not unit is Dictionary or not unit.get("id") is String or not ROSTER.has(unit["id"]) or ids.has(unit["id"]):
             return false
         ids[unit["id"]] = true
-        if unit.get("role") != ROSTER[unit["id"]] or unit.get("faction") != 0 or not unit.get("pos") is Vector2i or unit["pos"] in RUBBLE:
+        if unit.get("role") != ROSTER[unit["id"]] or unit.get("faction") != 0 or not unit.get("pos") is Vector2i or unit["pos"] in Maps.at(state,RUBBLE):
             return false
         var canonical: Dictionary = Roles.make_unit(unit["id"],0,unit["pos"],unit["role"])
         if not unit.get("hp") is int or unit["hp"] < 0 or unit["hp"] > canonical["hp"] or not unit.get("acted") is bool:
@@ -298,7 +306,7 @@ static func _valid(state: Dictionary, allow_loss: bool) -> bool:
             return false
         if canonical != unit:
             return false
-        if unit["pos"] == EVACUATION and unit["hp"] > 0 and unit["acted"]:
+        if unit["pos"] == Maps.at(state,EVACUATION) and unit["hp"] > 0 and unit["acted"]:
             exit_verified = true
     if _field_wire(field).is_empty():
         return false
@@ -309,7 +317,7 @@ static func _valid(state: Dictionary, allow_loss: bool) -> bool:
         expected_events.append("hospital")
     if state["archive_recovered"]:
         expected_events.append("archive")
-    if state["turn"] >= TURN_LIMIT-4:
+    if state["turn"] >= Level.limit(state,TURN_LIMIT,CHAPTER)-4:
         expected_events.append("warning")
     if state["status"] == "completed":
         expected_events.append("evacuation")
@@ -331,7 +339,7 @@ static func _valid(state: Dictionary, allow_loss: bool) -> bool:
         "completed":
             return living > 0 and state["failure"].is_empty() and state["repaired"] == ["substation","hospital"] and exit_verified
         "failed":
-            return (state["failure"] == "lost_engineers" and living == 0) or (state["failure"] == "timeout" and living > 0 and state["turn"] == TURN_LIMIT)
+            return (state["failure"] == "lost_engineers" and living == 0) or (state["failure"] == "timeout" and living > 0 and state["turn"] == Level.limit(state,TURN_LIMIT,CHAPTER))
     return false
 
 static func encode(state: Dictionary) -> String:

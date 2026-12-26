@@ -29,6 +29,7 @@ func _save(view: SubViewport,folder: String,name: String)->void:
             _check(false,"write "+name)
 
 func _initialize()->void:
+    preload("res://tests/reduced_models.gd").units()
     call_deferred("_run")
 
 func _run()->void:

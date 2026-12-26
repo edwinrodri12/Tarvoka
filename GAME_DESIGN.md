@@ -31,7 +31,7 @@ TARVOKA es un videojuego **original** de estrategia militar por turnos para Andr
 ### 3.1 IA [BASE → PLAN]
 - Evaluar objetivos de misión, amenazas, captura y defensa, relevancia económica, cobertura, supervivencia y capacidad de contraataque.
 - **Prioridades visibles en pruebas:** defender una instalación en riesgo, explotar una captura viable, proteger unidades de alto valor, replegarse si una ofensiva es irracional, cambiar de frente si se estanca.
-- Dificultad **Recluta / Soldado / Veterano / Estratega** [PLAN]: ajustar horizonte/heurísticas tácticas y coordinación, no información prohibida ni bonificaciones opacas.
+- Dificultad **Recluta / Soldado / Veterano / Estratega**, implementada el 25-dic-2026 y medida en docs/DIFICULTAD_43.md. En escaramuza cambian solo las heurísticas y la coordinación, sin información prohibida ni bonificaciones. En la historia cambian las rondas y el ataque del rival, y la misión lo dice antes de empezar.
 - Presupuesto computacional por turno, comportamiento determinista en pruebas, límite temporal razonable en Android y fallback seguro si la IA no encuentra un plan.
 - Evitar explotación de comportamientos repetitivos; testear mediante escenarios con ambas facciones.
 

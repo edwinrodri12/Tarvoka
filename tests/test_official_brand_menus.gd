@@ -2,12 +2,13 @@ extends SceneTree
 
 const Scenarios = preload("res://scripts/core/Scenarios.gd")
 const SaveStore = preload("res://scripts/core/SaveStore.gd")
+const SaveSlots = preload("res://scripts/core/SaveSlots.gd")
 const SavedUI = preload("res://scripts/ui/SavedMatchesMenu.gd")
 const CreditsUI = preload("res://scripts/ui/CreditsHomeScreen.gd")
 const LocalProfile = preload("res://tests/qa_isolated_user_data.gd")
 const ExternalProfile = preload("res://tests/helpers/ExternalQaProfile.gd")
 const PROFILE_SLOTS := [
-    SavedUI.AUTO_PATH, SavedUI.MANUAL_PATH,
+    SavedUI.AUTO_PATH, SavedUI.MANUAL_PATH, SaveSlots.MEMO,
     "user://tarvoka_display_preferences_v1.cfg"
 ]
 
@@ -204,14 +205,14 @@ func _run() -> void:
     # Approved commercial home adds Online, Créditos and Salir beyond the old 7-key registry.
     assert(home != null and home.primary_buttons.size() >= 8)
     assert(home.primary_buttons.has("Online"))
-    assert(home.primary_buttons["Online"].disabled)
+    assert(not home.primary_buttons["Online"].disabled)
     assert(home.primary_buttons.has("Créditos"))
     assert(home.primary_buttons.has("Salir"))
     assert(home.showcase_emblems.size() == 8)
     for shield in home.showcase_emblems:
         assert(shield.texture != null)
     assert(home.primary_buttons.has("Partidas guardadas"))
-    assert(home.primary_buttons["Multijugador"].disabled)
+    assert(not home.primary_buttons["Multijugador"].disabled)
     assert(home.hero != null and home.action_card != null)
     assert(home._brand_image.texture != null)
     # Verify the exact imported resource used by an exported game, not
@@ -239,7 +240,7 @@ func _run() -> void:
     var slots = screen.saved_matches_menu
     assert(not home.visible and slots.visible)
     assert(not screen.main_layout.visible)
-    assert(slots.slot_buttons.size() == 2)
+    assert(slots.slot_buttons.size() == 6)
     assert(screen.board.state == baseline)
     slots.back_requested.emit()
     assert(home.visible and not slots.visible)
@@ -250,17 +251,17 @@ func _run() -> void:
     assert(setup.visible and not home.visible)
     assert(not screen.main_layout.visible)
     assert(setup.map_preview != null)
-    setup.apply_preset(2)
-    assert(setup.active_preset == 2)
+    setup.apply_defaults()
+    setup.scenario_picker.select(Scenarios.RANDOM_SCENARIO_ID)
+    setup._changed(true)
     assert(setup.faction_crests.size() == 2)
     assert(setup.faction_crests[0].texture is AtlasTexture)
     assert(setup.faction_crests[1].texture is AtlasTexture)
     assert(setup.map_preview.preview_map == Scenarios.seeded_terrain(
         int(setup.seed_picker.value),Vector2i(24,18)))
     setup.scenario_picker.select(1)
-    setup.size_picker.select(0)
+    setup._select_size(0)
     setup._changed(true)
-    assert(setup.active_preset == -1)
     assert(setup.map_preview.preview_map == Scenarios.terrain(1))
     var old_tiles: Array = setup.map_preview.preview_map.duplicate(true)
     setup.scenario_picker.select(Scenarios.RANDOM_SCENARIO_ID)
@@ -315,7 +316,7 @@ func _run() -> void:
     assert(credits.selected_tab == 1 and credits.selected_faction == 7)
     assert(credits.portrait_title.text == "ORDEN ÓNIX")
     credits._change_tab(3)
-    assert(credits.fact_values[0].text == "POR CONFIRMAR")
+    assert(credits.fact_values[0].text == "TARVOKA")
     credits.reflow_for_size(Vector2(915,412))
     assert(credits.compact_landscape)
     assert(credits.category_buttons[0].custom_minimum_size.y >= 44)
@@ -345,12 +346,12 @@ func _run() -> void:
     assert(preferences.visible and not home.visible)
     assert(not screen.main_layout.visible)
     assert(not screen.command_menu.visible)
-    assert(preferences.setting_buttons.size() == 4)
+    assert(preferences.setting_buttons.size() == 6 and preferences.setting_buttons.has_all(["full_screen","minimap_enabled","ranges","battery_saver","fps","ai_detailed"]))
     assert(preferences.category_buttons.size() == 5)
     preferences._change_category(4)
     assert(preferences.sound_panel.visible and preferences.sound_levels.size()==2)
     preferences._change_category(0)
-    assert(preferences.setting_buttons["isometric"].visible)
+    assert(preferences.setting_buttons["ranges"].visible)
     assert(preferences.setting_buttons["minimap_enabled"].visible)
     assert(not preferences.setting_buttons["battery_saver"].visible)
     assert(not preferences.setting_buttons["ai_detailed"].visible)

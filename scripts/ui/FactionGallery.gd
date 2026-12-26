@@ -58,9 +58,9 @@ func _ready() -> void:
         name.add_theme_font_size_override("font_size", 17)
         info.add_child(name)
         var origin := Label.new()
-        origin.text = "COMANDANTE · ARTE OFICIAL"
+        origin.text = "COMANDANTE"
         origin.add_theme_color_override("font_color",Color("#F3D77B"))
-        origin.add_theme_font_size_override("font_size",11)
+        origin.add_theme_font_size_override("font_size",13)
         origin.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
         info.add_child(origin)
         var motif := Label.new()

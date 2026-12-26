@@ -13,6 +13,7 @@ signal graphics_changed(key: String)
 
 const Practice = preload("res://scripts/ui/OrderPractice.gd")
 const GraphicsPrefs = preload("res://scripts/ui/GraphicsPreferences.gd")
+const BattleViewMode = preload("res://scripts/ui/BattleViewMode.gd")
 const GRAPHICS_LABELS := {"shadows":["SOMBRAS","ACTIVADAS","DESACTIVADAS"],
     "native_resolution":["RESOLUCIÓN 3D","NATIVA","EQUILIBRADA"],
     "antialiasing":["SUAVIZADO DE BORDES","ACTIVADO","DESACTIVADO"],
@@ -20,6 +21,8 @@ const GRAPHICS_LABELS := {"shadows":["SOMBRAS","ACTIVADAS","DESACTIVADAS"],
 var graphics_buttons: Dictionary = {}
 var _graphics_saved := true
 var practice: Practice
+var academy := false # Opened from the menu as the Academy, without the other sections.
+var tabs_row: HBoxContainer
 
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Backdrop = preload("res://scripts/ui/GameUiBackdrop.gd")
@@ -36,9 +39,12 @@ var sound_levels: Dictionary={}
 var sound_labels: Dictionary={}
 var sound_save_notice: Label
 var category_buttons: Array[Button] = []
+var size_button: Button
 var setting_buttons: Dictionary = {}
 var category_index := 0
 var compact_landscape := false
+# Opened from a story mission: its own view option, and no skirmish-only rows.
+var story := false
 var content_rail: BoxContainer
 var primary_panel: PanelContainer
 var info_panel: PanelContainer
@@ -56,7 +62,7 @@ var _display_saved := true
 var heading_title: Label
 var back_button: Button
 var _current: Dictionary = {
-    "isometric": false, "minimap_enabled": true, "battery_saver": false, "ai_detailed": false
+    "minimap_enabled": true, "battery_saver": false, "ai_detailed": false
 }
 
 func _ready() -> void:
@@ -99,6 +105,7 @@ func _ready() -> void:
 
     var tabs := HBoxContainer.new()
     tabs.name = "SeccionesAjustes"
+    tabs_row = tabs
     tabs.add_theme_constant_override("separation",7)
     frame.add_child(tabs)
     for index in range(TAB_NAMES.size()):
@@ -137,7 +144,7 @@ func _ready() -> void:
 
     section_heading = _label(primary,"PANTALLA",20,Chrome.GOLD)
     section_caption = _label(primary,"Elige cómo visualizar la batalla.",13,Chrome.MUTED)
-    var keys: Array[String] = ["isometric","minimap_enabled","battery_saver","ai_detailed"]
+    var keys: Array[String] = ["full_screen","minimap_enabled","ranges","battery_saver","fps","ai_detailed"]
     for key in keys:
         var button := Button.new()
         button.name = "Ajuste_%s" % key
@@ -148,6 +155,16 @@ func _ready() -> void:
         Chrome.emphasize(button,"secondary")
         primary.add_child(button)
         setting_buttons[key] = button
+
+    size_button = Button.new()
+    size_button.name = "TamanoInterfaz"
+    size_button.custom_minimum_size.y = 54
+    size_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    size_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+    size_button.tooltip_text = "Agranda todos los textos y botones del juego."
+    size_button.pressed.connect(_press_size)
+    Chrome.emphasize(size_button,"secondary")
+    primary.add_child(size_button)
 
     # Individual graphics options, shown under the RENDIMIENTO preset.
     for key in GraphicsPrefs.FIELDS:
@@ -160,7 +177,8 @@ func _ready() -> void:
         Chrome.emphasize(option,"secondary")
         primary.add_child(option)
         graphics_buttons[key] = option
-    primary.move_child(setting_buttons["ai_detailed"],primary.get_child_count()-1)
+    for key in ["fps","ai_detailed"]:
+        primary.move_child(setting_buttons[key],primary.get_child_count()-1)
 
     display_save_notice = _label(primary,"No se pudieron guardar los ajustes. Solo se aplicarán durante esta sesión.",15,Chrome.GOLD)
     display_save_notice.hide()
@@ -181,7 +199,7 @@ func _ready() -> void:
         sound_levels[key]=slider
         sound_labels[key]=label
         slider.value_changed.connect(_sound_level_changed.bind(key))
-    sound_save_notice=_label(sound_panel,"No se pudo guardar. Se conserva el volumen anterior. Intenta de nuevo.",12,Chrome.GOLD)
+    sound_save_notice=_label(sound_panel,"No se pudo guardar. Se conserva el volumen anterior. Intenta de nuevo.",13,Chrome.GOLD)
     sound_save_notice.hide()
     info_panel = PanelContainer.new()
     info_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -209,9 +227,10 @@ func _ready() -> void:
     controls_scroll.resized.connect(_fit_practice_board)
     var footer := HBoxContainer.new()
     footer.custom_minimum_size.y = 42
+    footer.alignment = BoxContainer.ALIGNMENT_END
     footer.add_theme_constant_override("separation",8)
     frame.add_child(footer)
-    footer_note = _label(footer,"LOS CAMBIOS SE GUARDAN AUTOMÁTICAMENTE",12,Chrome.MUTED)
+    footer_note = _label(footer,"LOS CAMBIOS SE GUARDAN AUTOMÁTICAMENTE",13,Chrome.MUTED)
     footer_note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     var finish := Button.new()
     finish.text = "LISTO"
@@ -244,7 +263,6 @@ func open_for(board: Control, minimap_preference: bool, initial_category: int = 
 func sync_from(board: Control, minimap_preference: bool) -> void:
     if board == null:
         return
-    _current["isometric"] = bool(board.iso_enabled)
     _current["battery_saver"] = bool(board.battery_saver)
     _current["ai_detailed"] = bool(board.ai_detailed)
     _current["minimap_enabled"] = minimap_preference
@@ -276,10 +294,16 @@ func show_display_save_result(saved: bool) -> void:
     _refresh()
 
 func _press_setting(key: String) -> void:
-    if key not in ["isometric","battery_saver","minimap_enabled","ai_detailed"]:
+    if not setting_buttons.has(key):
         return
     setting_requested.emit(key)
     # Host Main.gd applies the real persisted preference and calls sync_from.
+
+# Saves itself and takes effect at once, here and in every other screen.
+func _press_size() -> void:
+    _display_saved = BattleViewMode.set_interface_size((BattleViewMode.interface_size()+1)%BattleViewMode.SIZES.size())
+    BattleViewMode.apply_interface_size(get_window())
+    _refresh()
 
 func _press_graphics(key: String) -> void:
     if not key in GraphicsPrefs.FIELDS:
@@ -310,7 +334,7 @@ func _fit_practice_board() -> void:
         available -= section_caption.size.y + 9.0
     if controls_scroll.size.y <= 0.0:
         return
-    var target: float = floorf(clampf(available,96.0,384.0))
+    var target: float = floorf(clampf(available,96.0,1200.0 if practice.board.use_native_3d else 384.0))
     if not is_equal_approx(practice.board.custom_minimum_size.y,target):
         practice.board.custom_minimum_size.y = target
 
@@ -328,7 +352,7 @@ func _change_category(index: int) -> void:
         Chrome.emphasize(category_buttons[i],"primary" if i == index else "secondary")
         # The theme helper sets its own font size; preserve compact sizing
         # on every category switch rather than only after a viewport resize.
-        category_buttons[i].add_theme_font_size_override("font_size",12 if compact_landscape else 16)
+        category_buttons[i].add_theme_font_size_override("font_size",12 if BattleViewMode.small_letters(compact_landscape) else 16)
     _refresh()
 
 func _refresh() -> void:
@@ -336,7 +360,7 @@ func _refresh() -> void:
         return
     var titles := ["VISUALIZACIÓN TÁCTICA","RENDIMIENTO","CONTROLES","ACERCA DEL JUEGO","EFECTOS DE SONIDO"]
     var subtitles := [
-        "Elige la perspectiva del tablero y la visibilidad del minimapa.",
+        "Elige cómo se muestra el mapa y qué se dibuja sobre él.",
         "Reduce el consumo sin modificar turnos ni reglas.",
         "Academia táctica · Ocho lecciones prácticas sin alterar tus partidas.",
         "La Red de Meridian · 50 capítulos en cinco actos.",
@@ -346,10 +370,14 @@ func _refresh() -> void:
     section_caption.text = subtitles[category_index]
     var display: bool = category_index == 0
     var power: bool = category_index == 1
-    setting_buttons["isometric"].visible = display
-    setting_buttons["minimap_enabled"].visible = display
+    setting_buttons["full_screen"].visible = display
+    size_button.visible = display
+    size_button.text = "TEXTOS Y BOTONES   ·   %s" % BattleViewMode.SIZE_NAMES[BattleViewMode.interface_size()]
+    setting_buttons["minimap_enabled"].visible = display and not story
+    setting_buttons["ranges"].visible = display and not story
     setting_buttons["battery_saver"].visible = power
-    setting_buttons["ai_detailed"].visible = power
+    setting_buttons["fps"].visible = power and not story
+    setting_buttons["ai_detailed"].visible = power and not story
     for key in graphics_buttons:
         graphics_buttons[key].visible = power
         var names: Array = GRAPHICS_LABELS[key]
@@ -362,39 +390,54 @@ func _refresh() -> void:
             section_heading.text="MEZCLA DE AUDIO"
             section_caption.text="General, música, efectos y ambiente."
     display_save_notice.visible = (display or power) and not (_display_saved and (_graphics_saved or not power))
-    section_heading.visible = not (compact_landscape and category_index == 2)
-    section_caption.visible = not compact_landscape or category_index == 3
+    section_heading.visible = category_index != 2
+    section_caption.visible = category_index == 3 or not compact_landscape and category_index != 2
     if display_save_notice.visible or (sound_panel.visible and sound_save_notice.visible):
         footer_note.text = "NO SE PUDIERON GUARDAR LOS CAMBIOS"
     elif category_index == 2:
         footer_note.text = "LA PRÁCTICA SE REINICIA AL SALIR"
     elif category_index == 3:
         footer_note.text = "Consulta los créditos para ver las licencias."
-    elif combined and category_index == 4:
-        footer_note.text = "PULSA APLICAR PARA GUARDAR"
     else:
         footer_note.text = "LOS CAMBIOS SE GUARDAN AUTOMÁTICAMENTE"
     for key in sound_levels:
         sound_levels[key].set_value_no_signal(SfxMixer.level(key))
         sound_labels[key].text=("%s · %d%%" % ["EFECTOS" if key=="effects" else "AMBIENTE",SfxMixer.level(key)])
     setting_buttons["ai_detailed"].text = "TURNO ENEMIGO   ·   %s" % ("DETALLADO" if bool(_current["ai_detailed"]) else "RÁPIDO")
-    setting_buttons["isometric"].text = "VISTA DE BATALLA   ·   %s" % (
-        "ISOMÉTRICA" if bool(_current["isometric"]) else "CLÁSICA")
+    setting_buttons["ranges"].text = "ALCANCES EN EL MAPA   ·   %s" % (
+        "VISIBLES" if BattleViewMode.ranges() else "OCULTOS")
+    setting_buttons["fps"].text = "MEDIDOR DE FPS   ·   %s" % (
+        "ACTIVADO" if BattleViewMode.fps() else "DESACTIVADO")
+    setting_buttons["full_screen"].text = "BATALLA   ·   %s" % (
+        "PANTALLA COMPLETA" if BattleViewMode.full_screen() else "CON PANELES")
+    if story:
+        setting_buttons["full_screen"].text = "MISIÓN   ·   %s" % (
+            "PANTALLA COMPLETA" if BattleViewMode.story_full_screen() else "VISTA INCLINADA")
     setting_buttons["minimap_enabled"].text = "MINIMAPA   ·   %s" % (
         "ACTIVADO" if bool(_current["minimap_enabled"]) else "DESACTIVADO")
     setting_buttons["battery_saver"].text = "GRÁFICOS   ·   %s" % (
         "RENDIMIENTO" if bool(_current["battery_saver"]) else "CALIDAD ALTA")
     setting_buttons["battery_saver"].tooltip_text = "Cambiar entre máxima calidad gráfica y ahorro de batería"
     practice.visible = category_index == 2
+    var alone: bool = academy and category_index == 2
+    tabs_row.visible = not alone
+    heading_title.text = "TARVOKA  /  ACADEMIA" if alone else "TARVOKA  /  AJUSTES"
+    primary_panel.size_flags_stretch_ratio = 1.9 if category_index == 2 else 1.06
+    detail_heading.visible = category_index != 2
+    secondary_badges.visible = category_index != 2 and not compact_landscape
     detail_copy.visible = category_index != 2
     _sync_practice()
     if category_index == 0:
         detail_heading.text = "RESUMEN DE PANTALLA"
-        detail_copy.text = ("Vista %s\nMinimapa %s\n\n"
+        detail_copy.text = ("Batalla %s\nMinimapa %s\nAlcances %s\n\n"
+            + "La pantalla completa extiende el mapa de borde a borde; el minimapa aparece al acercarlo. Los alcances marcan dónde puede moverse y atacar la unidad elegida.\n\n"
             + "Los cambios de apariencia no cambian los resultados de la batalla.") % [
-            "isométrica" if bool(_current["isometric"]) else "clásica",
-            "visible" if bool(_current["minimap_enabled"]) else "oculto"]
-        secondary_badges.text = "Ajustes reales · guardado independiente de las partidas"
+            "a pantalla completa" if BattleViewMode.full_screen() else "con paneles",
+            "visible" if bool(_current["minimap_enabled"]) else "oculto",
+            "visibles" if BattleViewMode.ranges() else "ocultos"]
+        if story:
+            detail_copy.text = "La pantalla completa extiende el mapa de borde a borde. La vista inclinada lo muestra entero desde una esquina.\n\nLos cambios de apariencia no cambian los resultados de la misión."
+        secondary_badges.text = "Estos ajustes valen para todas tus partidas"
     elif category_index == 1:
         detail_heading.text = "RENDIMIENTO ANDROID"
         detail_copy.text = ("CALIDAD ALTA (predeterminada en Android): mayor resolución y modelos tácticos completos.\n\n"
@@ -403,28 +446,27 @@ func _refresh() -> void:
             "RENDIMIENTO" if bool(_current["battery_saver"]) else "CALIDAD ALTA")
         detail_copy.text += ("\n\nOpciones individuales:\n· Sombras: el efecto más costoso en Android.\n· Resolución 3D equilibrada: menos píxeles que la nativa.\n· Suavizado de bordes y lluvia/nieve animadas."
             + ("\nEl perfil RENDIMIENTO las desactiva todas." if bool(_current["battery_saver"]) else ""))
-        detail_copy.text += "\n\nTurno enemigo: %s. Las decisiones son idénticas." % ("detallado" if bool(_current["ai_detailed"]) else "rápido")
+        detail_copy.text += "\n\nTurno enemigo %s Las decisiones son idénticas." % ("detallado: orden a orden, con todas las animaciones." if bool(_current["ai_detailed"]) else "rápido: lo ves seguido, en unos segundos; toca el mapa para adelantarlo.")
         secondary_badges.text = "No altera inteligencia artificial, economía ni turnos"
     elif category_index == 2:
         detail_heading.text = "ACADEMIA TÁCTICA"
         detail_copy.text = ""
-        secondary_badges.text = "Aprende a tu ritmo · Sin guardado"
     elif category_index==4:
         detail_heading.text="MEZCLA DE AUDIO"
         detail_copy.text="Efectos: unidades, disparos, impactos y acciones. Ambiente: lluvia, nieve y truenos.\n\n0% silencia el grupo correspondiente."
         secondary_badges.text="Preferencias independientes de las partidas y de la música."
         if combined:
-            detail_copy.text="Cuatro niveles independientes. General controla toda la mezcla. La prueba utiliza el volumen guardado. Pulsa APLICAR para confirmar."
+            detail_copy.text="Cuatro niveles independientes. General controla toda la mezcla. Los cambios se oyen y se guardan al soltar el control."
             secondary_badges.text="Un perfil de sonido · sin cambios en las partidas."
     else:
         section_caption.text = ("La Red de Meridian · 50 capítulos en cinco actos.\n\n"
             + "En Historia, elige un acto para consultar sus misiones. El prólogo presenta a las ocho naciones. Cada misión guarda su avance por separado.\n\n"
             + "En Escaramuza puedes compartir el terreno con un código de mapa. El otro jugador elige sus reglas y facciones.")
-        detail_heading.text = "TARVOKA · DESARROLLO"
+        detail_heading.text = "TARVOKA %s" % ProjectSettings.get_setting("application/config/version","")
         detail_copy.text = ("Juego original de estrategia militar por turnos.\n"
-            + "Campaña La Red de Meridian en desarrollo.\n"
-            + "El multijugador Online está previsto para el futuro.")
-        secondary_badges.text = "Proyecto en desarrollo · sin versión comercial publicada"
+            + "Campaña La Red de Meridian: 50 capítulos.\n"
+            + "Online: partidas entre varios teléfonos por Wi-Fi, sin cuentas ni conexión a internet.")
+        secondary_badges.text = "El juego no recoge datos personales."
     # Never present inactive categories as editable toggles.
 
 func _reflow() -> void:
@@ -435,9 +477,10 @@ func reflow_for_size(viewport: Vector2) -> void:
         return
     var portrait: bool = viewport.y > viewport.x*1.12
     compact_landscape = not portrait and viewport.y <= 560.0
+    var tiny: bool = BattleViewMode.small_letters(compact_landscape)
     content_rail.vertical = portrait
     heading_title.add_theme_font_size_override(
-        "font_size",18 if compact_landscape else 25)
+        "font_size",18 if tiny else 25)
     back_button.custom_minimum_size = (
         Vector2(90,44) if compact_landscape else Vector2(124,48))
     for i in range(category_buttons.size()):
@@ -445,25 +488,27 @@ func reflow_for_size(viewport: Vector2) -> void:
         category_buttons[i].custom_minimum_size.y = (
             44 if compact_landscape else 46)
         category_buttons[i].add_theme_font_size_override(
-            "font_size",12 if compact_landscape else 16)
+            "font_size",12 if tiny else 16)
     for key in graphics_buttons:
         graphics_buttons[key].custom_minimum_size.y = (
             44 if compact_landscape else 54)
         graphics_buttons[key].add_theme_font_size_override(
-            "font_size",12 if compact_landscape else 16)
+            "font_size",12 if tiny else 16)
+    size_button.custom_minimum_size.y = 44 if compact_landscape else 54
+    size_button.add_theme_font_size_override("font_size",12 if tiny else 16)
     for key in setting_buttons:
         setting_buttons[key].custom_minimum_size.y = (
             44 if compact_landscape else 54)
         setting_buttons[key].add_theme_font_size_override(
-            "font_size",12 if compact_landscape else 16)
+            "font_size",12 if tiny else 16)
     section_heading.add_theme_font_size_override(
-        "font_size",16 if compact_landscape else 20)
+        "font_size",16 if tiny else 20)
     detail_heading.add_theme_font_size_override(
-        "font_size",14 if compact_landscape else 18)
+        "font_size",14 if tiny else 18)
     detail_copy.add_theme_font_size_override(
-        "font_size",12 if compact_landscape else 16)
-    section_heading.visible = not (compact_landscape and category_index == 2)
-    section_caption.visible = not compact_landscape or category_index == 3
-    secondary_badges.visible = not compact_landscape
+        "font_size",12 if tiny else 16)
+    section_heading.visible = category_index != 2
+    section_caption.visible = category_index == 3 or not compact_landscape and category_index != 2
+    secondary_badges.visible = category_index != 2 and not compact_landscape
     footer_note.visible = not compact_landscape
     call_deferred("_fit_practice_board")

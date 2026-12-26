@@ -502,7 +502,7 @@ static func apply_final_materials(model: Node3D) -> void:
         if mesh == null:
             continue
         var old: StandardMaterial3D = mesh.material_override as StandardMaterial3D
-        var mat: StandardMaterial3D = old.duplicate(true) as StandardMaterial3D if old != null else _army_material()
+        var mat: StandardMaterial3D = old.duplicate() as StandardMaterial3D if old != null else _army_material()
         # Body, ceramic blocks and engine plates have separate pigments,
         # not the same flat olive atlas multiplied by white.
         var is_ceramic: bool = name.begins_with("GlacisCeramico") or             name.begins_with("ModuloBlindajeCeramico")

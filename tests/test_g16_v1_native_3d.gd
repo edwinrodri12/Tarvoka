@@ -60,7 +60,7 @@ func _run()->void:
         int(profile.get("attack",-1))==0 and
         int(profile.get("hp",-1))==8 and
         int(profile.get("move_points",-1))==4 and
-        str(profile.get("site",""))=="factory",
+        str(profile.get("site",""))=="armor_plant",
         "no attack, price 300, movement 4, HP8 and factory unchanged")
     verify(DirAccess.make_dir_recursive_absolute(
         ProjectSettings.globalize_path(OUT_DIR))==OK,"evidence folder")

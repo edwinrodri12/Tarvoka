@@ -15,6 +15,7 @@ func _check(ok: bool, description: String) -> void:
         push_error("P06 V8 mobile QA: "+description)
 
 func _initialize() -> void:
+    preload("res://tests/reduced_models.gd").units()
     call_deferred("_run")
 
 func _run() -> void:

@@ -1,5 +1,9 @@
 extends SceneTree
 
+# Written for the first map of the chapters, which old saves keep; the maps of
+# today are in test_campaign_new_maps.
+const StoryMaps = preload("res://scripts/core/CampaignMaps.gd")
+
 const Access = preload("res://scripts/core/CampaignAccess.gd")
 const Menu = preload("res://scripts/ui/StoryChapterMenu.gd")
 const FirstStore = preload("res://scripts/core/CampaignStore.gd")
@@ -16,6 +20,7 @@ const C05 := "user://tarvoka_campaign_c05_test_ui.json"
 const C05_ARCHIVE := "user://tarvoka_campaign_c05_test_archive.json"
 
 func _initialize() -> void:
+    StoryMaps.edition = StoryMaps.FIRST
     call_deferred("_test")
 
 func _cleanup() -> void:
@@ -193,7 +198,7 @@ func _test() -> void:
     assert(completed["status"] == "completed" and completed["turn"] == 3)
     assert(M.earned_profiles(completed) == ["G02"] and M.available_unlocks(completed).is_empty())
     assert(M.narrative_flags(completed) == ["c05_evacuacion_completa"])
-    assert(screen.progress_label.text.contains("PERFIL G02") and Store.load(C05_ARCHIVE) == completed)
+    assert(screen.progress_label.text.contains("Asaltante") and Store.load(C05_ARCHIVE) == completed)
     screen._restart_confirmed()
     assert(screen.mission == initial and Store.load(C05_ARCHIVE) == completed)
     assert(FileAccess.get_file_as_string(C04) == before_c04)

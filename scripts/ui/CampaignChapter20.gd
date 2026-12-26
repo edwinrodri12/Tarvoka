@@ -12,10 +12,10 @@ func _ready() -> void:
     briefing = {
         "title":"20 · EL ESTRECHO VACÍO","faction":6,
         "opening":"CAPITANÍA: El estrecho está abierto al oleaje, pero no al comercio. La corbeta protege el desembarco. La lancha golpea desde más lejos.",
-        "objective":"Dominio Turquesa. Escolta el M07 por el estrecho, desembarca las dos escuadras y toma el puerto. Doce rondas.",
-        "optional":"M02 tiene mayor alcance y velocidad, pero menos combustible. M03 resiste mejor. Pulsa ACERCAR y arrastra el mapa para ver otros sectores.",
+        "objective":"Dominio Turquesa. Escolta el buque de desembarco por el estrecho, desembarca las dos escuadras y toma el puerto. Doce rondas.",
+        "optional":"La lancha misilera tiene mayor alcance y velocidad, pero menos combustible. La corbeta resiste mejor. Pulsa ACERCAR y arrastra el mapa para ver otros sectores.",
         "locked":"Completa el capítulo 19 para iniciar el cierre del Acto II.",
-        "victory":"VICTORIA · FIN DEL ACTO II · M03 Y PERFIL M02",
+        "victory":"VICTORIA · FIN DEL ACTO II · CORBETA Y LANCHA MISILERA",
         "events":Mission.EVENTS,
         "choices":{},"support_label":"CARGA",
         "markers":{Mission.PORT:"PUERTO",Mission.NORTH:"PLAYA N",Mission.SOUTH:"PLAYA S"},

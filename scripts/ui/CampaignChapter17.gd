@@ -13,9 +13,9 @@ func _ready() -> void:
         "title":"17 · LAS VOCES DEL APAGÓN","faction":7,
         "opening":"ARCHIVO ÓNIX: El repetidor conserva voces que no llegaron al registro central. El dron debe volver con ambas copias.",
         "objective":"Orden Ónix. Repara el repetidor con R. Localiza dos emisiones con el dron y léelas desde una casilla adyacente. Vuelve a PISTA con el dron y a SALIDA con R.",
-        "optional":"Usa APOYO para reparar, leer y retirar. Controla el combustible del A01 y evita el alcance de la batería rival. Tienes diez rondas.",
+        "optional":"Usa APOYO para reparar, leer y retirar. Controla el combustible del dron de reconocimiento y evita el alcance de la batería rival. Tienes diez rondas.",
         "locked":"Completa el capítulo 16 para investigar el apagón.",
-        "victory":"VICTORIA · A01 DRON DE RECONOCIMIENTO DESBLOQUEADO",
+        "victory":"VICTORIA · DRON DE RECONOCIMIENTO DESBLOQUEADO",
         "events":Mission.EVENTS,
         "choices":{},"presentation":Mission.observed,"dynamic_markers":Mission.discovered_markers,
         "markers":{Mission.PAD:"PISTA",Mission.RELAY:"REPETIDOR",Mission.EXTRACT:"SALIDA"},
@@ -30,14 +30,14 @@ func _archive() -> bool:
     return Access.remember_scenario(17,mission,completion_path)
 
 func _special_order(cell: Vector2i) -> String:
-    if selected == Mission.SCOUT and cell == Mission.RELAY:
+    if selected == Mission.SCOUT and cell == Maps.at(mission,Mission.RELAY):
         return "restore"
-    if selected in [Mission.SCOUT,Mission.DRONE] and cell in [Mission.EXTRACT,Mission.PAD]:
+    if selected in [Mission.SCOUT,Mission.DRONE] and cell in Maps.at(mission,[Mission.EXTRACT,Mission.PAD]):
         return "extract"
     if selected == Mission.DRONE:
         var markers: Dictionary = Mission.discovered_markers(mission)
         if markers.has(cell):
             for fragment in Mission.FRAGMENTS:
-                if Mission.FRAGMENTS[fragment] == cell:
+                if Maps.at(mission,Mission.FRAGMENTS)[fragment] == cell:
                     return "scan:"+fragment
     return ""

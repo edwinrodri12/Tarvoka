@@ -318,9 +318,78 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
   - Pruebas: nueva `test_capture_points` (52 comprobaciones, en CI) y 8 adaptadas a la regla (`test_urban_economy`, `test_ai_pending_captures`, `test_economic_ai`, `test_economy_capture_feedback`, `test_economy_self_play`, `test_map_site_overlays`, `test_urban_economy_ui`, `test_enemy_card_status_overlay`). Barrido de 138 pruebas de economía, IA y relés: en verde.
   - Fallos previos, ya presentes en la base: `test_tile_context_battle:442` (literal mal codificado en la prueba) y `test_economy_initiative_isolation`, que exige `TARVOKA_INITIATIVE_FIXTURE`.
   - Los textos 2D "Captura pendiente al finalizar turno" siguen siendo correctos: el avance se aplica al terminar el turno.
-- **Punto exacto de continuación (21-dic, noche):**
-  1. Generar APK con la conquista por puntos y que Edwin lo valide en el S23 Ultra.
-  2. Continuar con la reutilización de modelos entre reconstrucciones (punto anterior).- **Punto exacto de continuación (20-dic):**
+  - **APK `fbf3fec`** en Descargas: `TARVOKA-debug-fbf3fec-conquista-puntos.apk`, 114,6 MB, sha256 empieza por `90AD359F`. Run 50710207573.
+- **Reutilización de modelos entre reconstrucciones (21-dic, noche).** Pedido por Edwin.
+  - Al confirmar una orden, la escena nueva adopta los modelos de unidad que ninguna animación tocó (`BattleUnitTransfer3D`). Es el mecanismo que ya existía en integración para nueve clases (`517beba2`), unificado con este trabajo: ahora cubre 19, incluidos ingeniero y fusilero, que eran los más caros. La clave exacta (`BattleTerrain3D._reuse_key`) incluye rol, bando, arte, vida, `kit`, `merit`, calidad, cupo de detalle y, en infantería, casilla y suelo. Si algo difiere, se construye como antes.
+  - `TOUCHED` marca lo que mueve o decora un modelo vivo (movimiento público, G11, G13). La infantería que termina su animación vuelve a su estado construido y se conserva también.
+  - Barcos y aviones de ataque quedan fuera: sus controladores de restos y pose son los dueños. Nunca se reutiliza entre partidas, jugadores ni calidades, y una unidad que entra en niebla se libera.
+  - `test_live_unit_transfer` se adaptó en un punto: el ingeniero ahora se conserva en vez de reconstruirse.
+  - Prueba `test_unit_model_reuse` (unas 5000 comprobaciones, nodo a nodo contra una escena de cero; en CI). Medidas en `R1_R2_RENDIMIENTO.md`.
+- **Defecto corregido: las unidades olvidaban su orientación.** `open_from_board` llamaba a `clear_camera_bookmark()`, que también borraba los rumbos, en cada reconstrucción. Desde la segunda orden todas volvían a la orientación de despliegue. Los rumbos solo se borran ahora con otro tablero u otra partida.
+- **Mapa a pantalla completa, rehecho (21-dic, noche).** Edwin lo pidió de nuevo: el modo anterior dejaba márgenes grises.
+  - Botón «MAPA» con icono dibujado por código (el símbolo ⛶ podía faltar en la fuente del teléfono); dentro, «SALIR».
+  - La cámara se inclina lo justo (`full_board_tilt`) para que el tablero cubra la pantalla de borde a borde sin recortes. En 4:3 el límite es 60° y los extremos se alcanzan arrastrando.
+  - Arrastrar, pellizcar, girar o reconstruir no deja márgenes laterales; con zoom, las filas superior e inferior se pueden acercar para librar los botones. El fondo toma el color de la niebla.
+  - La elección se conserva al ir a producción o 2D y volver. No se guarda entre sesiones.
+  - Prueba `test_full_screen_map` (221 comprobaciones: 1544x720, 1280x720 y 1024x768, con mapas 10x8, 24x18 y 40x30; en CI). Sin verificar en Android: barras del sistema y recorte de la cámara frontal.
+- **Fallos previos confirmados en `fbf3fec4` o su base en este PC:** `test_engineer_index_live_raster` y `test_sfx_live_battle` (cuatro pisadas conocidas). Barrido de 119 pruebas de la vista 3D: el resto en verde.
+- **APK `6c70226`** en Descargas: `TARVOKA-debug-6c70226-mapa-completo.apk`, 116,1 MB, sha256 empieza por `5A2ECFEC`. Run 50958998278 (workflow_dispatch sobre la rama). Incluye la integración `877458a3`. El PR #1858 ya está fusionado: estos commits aún no tienen PR.
+- **Barrido tras la fusión:** 155 pruebas, sin fallos nuevos.
+- **Primera apertura de la batalla 3D (22-dic).** Eran dos esperas distintas, medidas por separado en este PC (24x18, HQ, 1544x720):
+  - Construir modelos: 4–7 s, casi todo el tanque (~1,2 s de texturas pintadas píxel a píxel y ~1,3 s de malla por bando).
+  - Compilar shaders: ~10,7 s en **un solo fotograma**, solo en el primer dibujo tras instalar. Con la caché ya creada, ~0,9 s. Afecta a cada APK de prueba nuevo.
+  - Cambio: pantalla «Preparando la batalla» (`BattleLoadingScreen.gd`, `Main._prepare_default_battle_3d`). Prepara un modelo por fotograma y después dibuja las mallas poco a poco (por `layers`, no por `visible`). Solo en la apertura automática del móvil; si no falta nada, abre directo.
+  - Fotograma más largo: de ~11 s a ~2,7 s (el tanque). El tiempo total **sube**: ~8,5 s con caché (antes ~5,1 s) y ~19,4 s tras instalar (antes ~14,8 s). Unos 3 s son el arte rival y el resto, el dibujo por partes. Se cambia una congelación por una espera visible; acortarla es el paso siguiente.
+  - También prepara el arte rival de los tipos de unidad **propios**, para que el primer tanque enemigo no detenga la batalla. La lista no depende de nada oculto (comprobado en `test_battle_loading`).
+  - Defecto corregido antes de entregar: en `61581db2` el reparto iba malla a malla si cada fotograma pasaba de 60 ms, y en un equipo lento no terminaba (lo mostró la CI). Ahora dibuja una malla por **tipo de shader** (66 en la partida medida) y las demás juntas al final. **No usar el APK `61581db`.**
+  - Descartado: guardar los modelos construidos dentro del APK. Medido con 13 clases por 8 facciones: ~118 MB y ~29.000 archivos.
+- **Toques perdidos en el centro de una casilla (22-dic).** Lo detectó la CI en `test_full_screen_map`. El rayo se colaba entre los triángulos del suelo por redondeo de 32 bits: 487 de 51.840 rayos dirigidos al centro. Corregido en `BattleTerrainPicker3D.SEAM`; prueba `test_tile_picker_seams`.
+- **CI de la rama:** `test_r2_move_heading_real_orders` agotaba los 420 s en el renderizador por software (también en `877458a3`). Ahora usa `--sample-gl`. El trabajo OpenGL ejecuta todas las pruebas y falla al final con la lista completa.
+- **APK `40d2336`** en Descargas: `TARVOKA-debug-40d2336-pantalla-de-carga.apk`, 116,1 MB, sha256 empieza por `19E065CA`. Run 50979401332. QA de la rama en verde completo: run 50979404879. Sin PR abierto (el #1858 está fusionado): falta la autorización de Edwin.
+- **Validado por Edwin en el S23 Ultra con `40d2336` (23-dic):** la pantalla de carga funciona, la batalla arranca rápido y ya no se detiene al iniciar las animaciones.
+- **Ronda del 23-dic, a partir de esa prueba.** Todo comprobado solo en PC (OpenGL y pruebas); falta Android:
+  - **Acabados** (`f59104717`): el transporte, el IFV, la artillería, el SPG y el lanzador usaban en batalla modelos reducidos incluso en calidad alta. Ahora usan los terminados. El ahorro de batería conserva los reducidos.
+  - **Golpes recibidos** (`ad9df5d8f`, `55875ba1e`): impacto, retroceso, número de daño, barra que baja al llegar el disparo, respuesta, restos y sonido de impacto separado del disparo.
+  - **Compra** (`910f8d71c`): ficha completa con modelo 3D, qué puede atacar, fuerte y débil contra quién (medido con la regla de daño real, 530 parejas). Solo aparece el edificio en uso.
+  - **Conquista** (`1e2d3d9a4`, `ed1ca4952`): poblaciones por todo el mapa. Ver [CONQUISTA_ECONOMIA_V2.md](CONQUISTA_ECONOMIA_V2.md).
+  - **Pantalla completa** (`6b0fa1f5e`): modo para jugar turnos enteros, no solo para mirar. Turno, créditos, marcador, minimapa, rangos, objetivos, menú, órdenes y fin de turno sobre el tablero. Se guarda como ajuste del dispositivo (`BattleViewMode.gd`). En este modo las alturas se dibujan al 60 % (`FULL_SCREEN_RELIEF`) para que las unidades no se tapen; el toque se corrige igual. Prueba: `test_full_screen_play`.
+  - **Pantalla de carga** (`bbb2e486e`): bandos, modo, mapa, clima, ejército propio y consejos que rotan (`BattleLoadingCard.gd`). Nunca muestra el ejército rival.
+  - **Preparación de modelos:** `duplicate(true)` sobre un material copiaba también sus texturas, pieza por pieza. Ahora la copia es superficial (41 sitios: tanque, antiaéreo y helicóptero). Primer tanque 2,5 → 1,9 s; tanque rival 1,5 → 1,0 s; 6,6 → 4,2 MB de texturas y 191 → 177 dibujos por tanque (este PC). Los modelos son idénticos en 24 combinaciones de tipo, nivel y facción, texturas píxel a píxel incluidas.
+- **Segunda ronda del 23-dic, tras probar Edwin el APK `760a553`.** Comprobado solo en PC; falta Android:
+  - **Montañas sin marco claro** (`8224c36c6`, `695a99950`): una sola superficie continua con el color del suelo real en la base. La huella sigue la línea que une las montañas, no la casilla, y el borde se disuelve también dentro de ella.
+  - **Edificios agrupados** (`326fe178e`): una ciudad propia por bando y poblaciones neutrales cerca.
+  - **1 contra 2, 2 contra 2, cooperativo local y 1 contra 3** (`49eafcef6`, `34c7c7fb2`). Reglas, límites y equilibrio en [CONQUISTA_ECONOMIA_V2.md](CONQUISTA_ECONOMIA_V2.md).
+- **Mejoras de unidades y edificios: no tocar.** Edwin las tiene asignadas a Codex.
+- **APK `760a553`** en Descargas: `TARVOKA-debug-760a553-pantalla-completa.apk`, 116,8 MB, sha256 empieza por `7BCD07FF`. Run 51286095978. QA de la rama en verde: run 51286114161. Sin validar en Android.
+- **Barrido en PC:** 183 pruebas sobre `bbb2e486e` y 91 de tanque, antiaéreo, helicóptero y carga sobre el cambio de texturas. Fallos previos que siguen: `test_sfx_live_battle` (4, contactos en desierto y carretera) y `test_engineer_index_live_raster`. `test_portable_save_cross_engine` necesita un perfil XDG. Varias pruebas de sonido imprimen `failures=0` sin línea PASS.
+- **Límite conocido:** en mapas pequeños a pantalla completa, unidades en casillas contiguas de una misma columna aún se tapan en parte.
+- **APK `677c473`** en Descargas: `TARVOKA-debug-677c473-equipos-y-ciudades.apk`, 116,8 MB, sha256 empieza por `BE769AB3`. Run 51459069113. QA de la rama en verde: run 51459088659. Sin validar en Android.
+- **Barrido de esa ronda en PC:** 458 pruebas sobre `34c7c7fb2`. Los 16 casos con errores se repitieron sobre `760a5535f` y también fallan allí, 15 con los mismos mensajes; `test_engineer_index_live_raster` varía de una ejecución a otra. Ninguna regresión atribuible a la ronda. Tres eran pruebas desfasadas y ya pasan: `test_economy_self_play` y `test_economy_seeded_opening` (mover o caer anula la captura en curso) y `test_balance_setup` (tilde). Siguen sin pasar, sin investigar a fondo: `test_a03_loitering_art_v1`, `test_a06_tactical_batch`, `test_a08_accumulated_bastion_review`, `test_a08_tactical_parity`, `test_g11_final_audit_v33`, `test_ost43_all_campaign_routes`, `test_sfx_isolated_core`, `test_sfx_live_battle` y `test_engineer_index_live_raster`. Exigen un entorno o argumentos: `test_android_sfx_touch_reference`, `test_save_reset_permissions`, `test_sfx_populated_save_state`, `test_sfx_shared_naval_studio`, `test_portable_save_cross_engine` y `test_workshop_navigation`.
+- **Todos contra todos, alianzas y mapas al azar (23-dic).** Hechos en `029124e99`: formatos de 1 contra 1 a 4 contra 4, todos contra todos con 4, 6 u 8 mandos, seis tamaños de mapa y el escenario «Todo al azar». Detalle en [CONQUISTA_ECONOMIA_V2.md](CONQUISTA_ECONOMIA_V2.md). **APK `029124e`** en Descargas: `TARVOKA-debug-029124e-alianzas-y-mapas-al-azar.apk`, 116,8 MB, sha256 empieza por `02E728DC`. Run 51487000360. QA de la rama en verde: run 51487016647. Sin validar en Android.
+- **Ronda siguiente, pedida por Edwin el 23-dic.** Comprobado solo en PC; falta Android:
+  - Las casillas de movimiento y ataque quedaban debajo de la roca en las montañas 3D. Ahora siguen su relieve (`BattleRanges3D.tile_surface`). Las vistas 2D ya las pintaban encima.
+  - Bases navales solo donde el agua sirve para navegar.
+  - Siempre el ejército completo: fuera los estilos y el selector de ejército. Casillas para quitar edificios y clima cambiante al azar por defecto.
+  - Guardia unida y una sola sombra por pieza: −52 % de llamadas de dibujo con el 4 contra 4 a la vista ([R1_R2_RENDIMIENTO.md](R1_R2_RENDIMIENTO.md)).
+  - El mensaje de Edwin terminó cortado en «Otra cosa que creo que deberiamos incorporar por default». Falta saber qué era.
+- **APK `00580be`** en Descargas: `TARVOKA-debug-00580be-partida-completa.apk`, 116,8 MB, sha256 empieza por `8C93ACDB`. Run 51501392022. Sin validar en Android. Después solo cambió la comprobación del límite de instalaciones al guardar (16, más el segundo par de astilleros), que no afecta a partidas normales.
+- **PR #1867 en `029124e99`:** 94 comprobaciones en verde y 11 en rojo. `rules` era de esta rama (`test_unified_visual_maps` esperaba tres tamaños) y está corregido. `update-emulator` es una caída del propio Godot al importar, sin error del proyecto. Las otras nueve ya fallaban antes de esa ronda; `lifecycle` normal espera permiso de Edwin para bajar el artefacto y regenerar su referencia.
+- **Punto exacto de continuación (23-dic, noche):**
+  1. Que Edwin valide en el S23 Ultra el último APK de esta lista: alcances en montañas, alianzas, mapas al azar y duración de los turnos de la IA.
+  2. Preguntar a Edwin cómo terminaba su último mensaje.
+  3. Seguir la PR #1867 hacia la rama de integración (abierta con permiso de Edwin; no fusionar sin su autorización). La nación del aliado y de los rivales extra ya se puede elegir, pero llegó después del APK `677c473`.
+  4. Rendimiento: lo que queda en la lista de abajo.
+- **Punto exacto de continuación (23-dic, sustituido por el anterior):**
+  1. Que Edwin valide en el S23 Ultra la ronda del 23-dic.
+  2. Seguir acortando la carga si Edwin la nota larga. Las texturas compartidas del tanque cuestan ~0,65 s una sola vez; `TankSurface3D.apply_finish` (~0,29 s) y `TankWearV25` (~0,25 s) se repiten por facción. Fusionar mallas del tanque son solo ~0,14 s.
+  3. Primer fotograma tras reconstruir (110–160 ms), memoria, tamaño del APK e IA en mapas grandes.
+  4. PR de esta rama hacia la de integración: esperando la autorización de Edwin.
+- **Punto exacto de continuación (22-dic, sustituido por el anterior):**
+  1. Que Edwin valide en el S23 Ultra: fluidez al confirmar, orientación, mapa a pantalla completa y tiempo de la primera batalla (tras instalar y en el segundo arranque).
+  2. Hornear en la compilación solo las **texturas** compartidas del tanque (~1,2 s), como los sonidos. Son pocas y no se duplican por facción.
+  3. Primer fotograma tras reconstruir (110–160 ms).
+  4. Memoria, tamaño del APK e IA en mapas grandes.
+- **Punto exacto de continuación (20-dic):**
   1. Reutilizar entre reconstrucciones los modelos de las unidades que no cambiaron (paso 1 de la lista). Hay que tener en cuenta:
      - el contacto con el suelo (`align_rest`);
      - restaurar la pose;
@@ -347,3 +416,191 @@ Usar un clon limpio o perfil aislado. Comprobar dependencias de audio y arte gen
   4. A2: diagnóstico hecho ([A2_BIOMAS.md](A2_BIOMAS.md), commit 869e026); la cámara de 30° espera la decisión de Edwin. Herramientas: `tools/qa/capture_a2_biomes.gd` y `tools/qa/compare_png_dirs.gd`.
   5. C1: integrar trabajo pendiente solo con autorización.
   6. D1 y G14 esperan la decisión de Edwin.
+
+## Continuación: historia en pantalla completa, mapas propios y sin 2D (24 de diciembre)
+
+Peticiones de Edwin: misiones de historia como la escaramuza (pantalla completa y ajustes), un mapa diseñado para cada nivel, quitar por completo el botón 2D y dejar gráficos, calidad y visualización solo dentro de Ajustes.
+
+- **Sin 2D.** No queda ningún control que cambie a 2D en escaramuza, red o historia. El tablero plano solo aparece si una batalla no puede abrirse en 3D. Atrás en batalla abre el menú de mando.
+- **Pantalla de juego.** Se retiraron 2D, RADAR, giro, RANGO, FPS, COMPLETA y los botones de zoom. Quedan centrar, objetivos y menú. El zoom, el desplazamiento y el giro se hacen con los dedos.
+- **Ajustes.** Pantalla completa, minimapa, alcances, ahorro de batería, medidor de FPS, sombras, resolución 3D, suavizado y efectos del clima. Son los mismos en el menú principal y durante la batalla, y se guardan.
+- **Historia.** Pantalla completa en los 50 capítulos y 47 mapas nuevos. Detalle en [CAMPANA_INTEGRACION_43.md](CAMPANA_INTEGRACION_43.md).
+- **Prueba de C04.** `test_campaign_c04_render` exigía animar un avance de dos casillas que el juego no anima por diseño. Ahora lo comprueba en el segundo tramo, de una casilla.
+
+Pendiente: validación en el S23 Ultra. El tablero de práctica de la Academia sigue siendo plano. Las referencias de HUD de Android en CI pueden necesitar capturas nuevas por los botones retirados.
+
+## Continuación: infantería, campamentos, editor y duelo por Wi-Fi (24 de diciembre)
+
+- **Infantería reducida.** Se compran Guardia, Baluarte y especialistas, solo en el cuartel. El camión de suministros sale del taller de blindados. Rastreador, Asaltante y Rompedor se conservan para partidas antiguas e historia. Ver [DECISIONS.md](../DECISIONS.md) y [EVOLUCION_43.md](EVOLUCION_43.md).
+- **Campamentos** abiertos en partidas normales, salvo todos contra todos.
+- **Editor de mapas en 3D** y evolución con poderes activos por defecto. Ver [EDITOR_MAPAS_3D.md](EDITOR_MAPAS_3D.md).
+- **Online.** Duelo entre dos teléfonos por Wi-Fi, sin servidor. Ver [ONLINE_WIFI_43.md](ONLINE_WIFI_43.md). Falta probarlo con dos teléfonos.
+- **Pantalla de carga.** Los consejos quedaban fuera de la pantalla; ya se leen.
+
+- **Paso entre capítulos.** Al ganar, la propia batalla ofrece el capítulo siguiente. Una entrada breve, que se puede saltar, muestra la ruta en el mapa, al comandante, la misión y la unidad en 3D; después la misión empieza sola. Una misión a medias se reanuda sin repetir la entrada. Código: `CampaignInterlude.gd`, `CampaignBattleShell.gd` y `CampaignCards.gd`.
+- **Refuerzos en el primer acto.** Tercera edición de las misiones: dron en C02, vehículo de infantería en C04 y C09, transporte blindado en C05, tanque en C08 y helicóptero de ataque en C10. El rival trae los suyos en C08, C09 y C10. Las partidas guardadas y los resultados de las dos ediciones anteriores siguen abriéndose. Tabla en `CampaignMaps.REINFORCEMENTS`.
+- **Vista 3D del Arsenal.** Un modelo recién construido podía salir gris y descolocado; se dibuja una segunda vez.
+
+Dificultad medida con partidas aleatorias guiadas (victorias sin refuerzos → con refuerzos): C08 27 % → 35 %, C09 18 % → 19 %, C10 0 % → 1 %. Son comparaciones entre ediciones, no una estimación de lo que ganará una persona.
+
+- **Campamentos en batalla.** En alta calidad (la del teléfono) no se veían el montaje ni los impactos; ya se ven. Cada campamento pasa de 183–424 dibujos a 65–103 con la misma imagen (`test_camp_battle_model`). La IA los construye: de 1 a 6 por partida en cuatro partidas IA contra IA.
+- **Suelos muy claros.** El sol quemaba la nieve y la arena. Parte de la imagen en blanco puro, antes → ahora: invierno 70 % → 1,2 %, desierto 47 % → 1,1 %, archipiélago 28 % → 2,3 %. Los otros biomas no cambian a la vista (`test_ground_sunlight`).
+- **Edificios en batalla.** Vistos en una partida de archipiélago con su acabado final: taller, cuartel, base aérea, base naval, centro de drones y ciudades. En los 50 capítulos de la historia, todas las instalaciones que se muestran usan también el acabado final. Comprobado en ordenador.
+- **Plantilla de infantería.** `test_infantry_camp_roster` prohibía los especialistas hasta que Edwin los aprobara. Ahora exige la regla aprobada: se entrenan en el cuartel y en ningún otro sitio.
+
+- **Duelo por Wi-Fi.** Si se cierra el juego que creó la partida, el duelo se recupera desde Online con el mismo código. También se puede jugar en un mapa propio de dos mandos. Ver [ONLINE_WIFI_43.md](ONLINE_WIFI_43.md).
+- **APK de 4eeebe4c3.** No llegó a generarse: la auditoría encontró scripts de taller de la base aérea y la naval, que dependían de otro ya excluido. El juego no los usa, porque carga los modelos ya horneados de `assets/buildings/finished`. Los 23 quedan fuera del APK y la auditoría los rechaza.
+- **Costas.** Las puntas de tierra rodeadas de agua terminan en curva; antes un islote parecía una caja en el mar. Vale para todos los biomas y modos. Las carreteras conservan sus extremos rectos por los puentes (`test_coast_corners`).
+- **Batalla en negro con OpenGL ES 3.0 (`pending-orders`): sin resolver.**
+  - Intento descartado: bajar `max_renderable_lights` de 32 a 16. En `21a09ec5` (run 51587684448, intento 2) siguen 49 errores `Fragment shader active uniforms exceed GL_MAX_FRAGMENT_UNIFORM_VECTORS (261)`, un `Scudo OOM` y la pantalla en negro. El cambio se retiró.
+  - En ese mismo intento pasan `active-battle` y `lifecycle`, normal y offline, con OpenGL ES 3.1.
+  - Al fallar, el trabajo imprime los errores de shader y las últimas capturas rechazadas (`LOGCAT` y `TRACE`).
+  - Falta saber qué uniforms cuentan. No se debe cambiar ese trabajo a `lavapipe`: ocultaría el defecto.
+- **Nombres de los edificios.** Salen de `scripts/ui/SiteNames.gd`: Cuartel, Taller de Blindados, Depósito de artillería, Base aérea… La lección de producción de la Academia compra una Guardia, no un Rastreador.
+- **Pantalla de carga.** El consejo avanza desde el que se ve; antes podía repetirse.
+- **Banco P0-10.** La copia congelada de la IA compra ahora con la misma lista que el juego (`tools/qa/p010_shared_purchases.py`). El resto de la copia no cambia y los seis estados finales siguen teniendo que ser idénticos.
+- **APK entregado a Edwin:** `21a09ec` (sustituye a `7d9f264`). Falta su prueba en el S23.
+- **Comprobaciones con cifras antiguas.** Varios flujos esperaban 32 unidades y 8 menús. Hay 36 unidades registradas (33 a la venta) y 9 menús con la pantalla de Wi-Fi. Las cifras nuevas son las que imprimió cada trabajo. La imagen sintética del ciclo de vida de Android dibuja ahora el botón de fin de turno donde lo busca la comprobación.
+- **Siguen fallando sin relación con esto:** la imagen exacta del M04 frente a su referencia V1.2, la auditoría G11 V33 y la publicación del estudio de arte.
+
+- **Equipos por Wi-Fi.** Hasta ocho puestos, con la IA en los libres. Ver [ONLINE_WIFI_43.md](ONLINE_WIFI_43.md). Comprobado con varios tableros en un ordenador, no con teléfonos.
+
+- **Historia con vehículos y poderes.** El C01 tiene un carro de combate (y el rival, un vehículo) y el C03 un helicóptero que pasa sobre los escombros. Desde el C08, el líder usa su poder una vez por misión. Ver [EVOLUCION_43.md](EVOLUCION_43.md). La orden `power` se guarda en `history`: las partidas anteriores se abren igual.
+- **C01.** Eliminar a todos los rivales también gana la misión (decisión de Edwin, 24-dic).
+
+### Auditoría comercial y lote del 24 de diciembre (tarde)
+
+Qué falta para vender el juego, por áreas: [AUDITORIA_COMERCIAL_43.md](AUDITORIA_COMERCIAL_43.md).
+
+- **Rendirse y deshacer**, transportes de tropas en todas las batallas, inhibidores, submarinos ocultos con niebla, tres niveles de dificultad y tamaño de textos.
+- **Duración de la batalla.** 15, 25 o 40 rondas, o sin límite. Al terminar decide la puntuación (`RoundLimit.gd`).
+- **Equilibrio.** Poderes y compensación del segundo jugador medidos en partidas IA contra IA. Cifras en [EVOLUCION_43.md](EVOLUCION_43.md).
+- **IA.** Ahorra para unidades pesadas y mejora antes su taller. Mejorar antes las ciudades se probó y se quitó: perdía más duelos (16–12 y 19–11 a favor de no hacerlo, 40 duelos con y sin niebla).
+- **Historia.** Tras dos derrotas se puede seguir; el capítulo perdido queda pendiente (`CampaignHelp.gd`). Los códigos internos de unidad ya no salen en los textos.
+- **Academia.** Ocho lecciones sobre el mapa 3D y a tamaño grande. Antes el tablero medía unos 120 píxeles y era plano.
+- **Niebla.** El terreno sin explorar se ve como bruma, no en negro.
+- **Ubicar.** Objetivos y Alertas abren el mapa 3D en el sitio elegido, con una señal. Antes volvían al mapa sin señalar nada.
+- **Ficha de edificio.** El nombre no se veía.
+- **Menú inicial.** Las nueve opciones caben sin desplazar. En la prueba de Android, el toque de «Ajustes» caía en «Academia»; ahora cae en Ajustes. La referencia de `check_android_menu_hud_clear.py` está calculada con los colores del tema: hay que cambiarla por una captura revisada.
+
+### Turno rival sin congelar y partidas que no se podían guardar
+
+- **La IA piensa en otro hilo** (`AIThinking.gd`) cuando se juega en 3D. Antes el turno rápido lo calculaba todo en el hilo de la pantalla: en un 4 contra 4 avanzado, varios segundos por mando. `test_ai_background` exige la misma batalla con y sin hilo. El teléfono que crea una partida Wi-Fi también lo hace, orden a orden (`LanMatch.computer_in_background`).
+- **IA más rápida con las mismas decisiones.** Los rayos de visión se calculan una vez (`Visibility.DIAMONDS`) y las rutas se recuerdan de una orden a la siguiente (opción `memory` de `BasicAI.step`). 4 contra 4 con 99 unidades: 79 → 42 ms por orden. Huella idéntica de órdenes y estado final en 2v2, 3v3, 4v4, 1v2, 1v3, ffa y ffa6. Medido en ordenador.
+- **Partidas que no se podían guardar (corregido).** Con niebla, si un enemigo ya visto subía a un transporte fuera de la vista, `SaveCodec` rechazaba la partida entera: ni autoguardado ni guardado manual. Lo destapó el corpus de semillas de la CI. `test_save_every_order` juega batallas completas y comprueba que cada orden se puede guardar y leer.
+- **Ajustes de sonido:** se guardan solos.
+- **Mapa de la historia.** Cinco relieves propios, uno por acto (`tools/art/story_maps.gd` → `assets/ui/story/`), también en el paso de un capítulo a otro. El tramo superado va en verde y la leyenda dice «Bloqueado» en lugar de «pendiente».
+- **Letras de las órdenes.** Muchas misiones dicen «Con D lee el pulso norte». La ficha, la transición y la misión explican ahora cada letra a partir de los datos (`CampaignCards.key`).
+- **Retratos.** El recorte del atlas enseñaba una franja del retrato vecino y se ampliaba desde 160 × 113. Ahora son los mismos retratos aprobados, recortados dentro de su marco y ampliados (`tools/art/commander_portraits.gd`, `ART_SOURCES.md`).
+- **Sala Wi-Fi.** Explica el código, muestra a cada comandante y no anuncia puestos libres cuando están todos ocupados.
+- **Editor y objetivos.** El dinero inicial usa los mismos nombres que la paleta («Tú», «Rival 1»). «Alertas 13» en el primer turno eran tareas: ahora dice «Por hacer».
+- **CI de 7c188b0:** 133 correctas, 2 omitidas y 5 fallos, todos ya conocidos: build, benchmark, native, launcher-native-qa y pending-orders. El trabajo de corpus que destapó el fallo de guardado ya pasa.
+- **Batalla en negro con OpenGL ES 3.0, hipótesis sin comprobar:** el límite de 261 no debería contar los bloques de uniforms, según la especificación. SwiftShader 4.0 podría contarlos. Hace falta un teléfono antiguo real.
+- **Cierre del juego en el turno rival (corregido).** En Godot 4.3 una lista `const` o `make_read_only()` se lee a través de una casilla compartida: si dos hilos la leen a la vez, uno recibe el valor del otro o el programa se cierra. La IA piensa en otro hilo desde 7c188b0, así que **los APK de 7c188b0 y 96a6d91 pueden cerrarse en el turno rival**. En ordenador, `test_ai_background` se caía en una de cada cuatro pasadas; ahora pasa 20 de 20, con las mismas decisiones y la misma velocidad. Las 50 listas que alcanza la IA son `static var`. `test_shared_tables` recorre los scripts y falla si aparece otra. Regla: **ninguna lista `const` en un script que use `BasicAI`.** Los diccionarios sin listas dentro no tienen el problema.
+- **Líderes.** Los ocho entre 45 % y 56 % en 448 partidas IA contra IA. Cambian Turquesa, Escarlata, Verde y Solar; las misiones guardadas conservan sus cifras (`power`, `power2`). Ver [EVOLUCION_43.md](EVOLUCION_43.md).
+- **CI de 1656e81:** 132 correctas, 2 omitidas y 6 fallos. `build`, `native`, `launcher-native-qa` y `pending-orders`, por las causas ya conocidas. `narrative-contract` leía `const FACTIONS` como texto: adaptado. **`benchmark` era mío**, no heredado: 7c188b0 subió de 16 a 40 las rutas que recuerda la IA. Vuelve a 16 (y 8 los campos de aproximación), con la misma velocidad y sin tocar la prueba.
+- **Banco P0-10, comparación A/B.** La referencia pasa de 51e946932 a d420aa7, la IA anterior a su aceleración. La antigua no compila con reglas aprobadas después (submarinos ocultos, ahorro para tanques). En ordenador, 72 muestras y los seis estados finales idénticos. Sustituye a `p010_shared_purchases.py`, eliminado.
+- **CI de 96a6d91:** 10 fallos. Cinco conocidos. `rules` y `ui-smoke` venían de los retratos nuevos: sin recursos importados se usaba el recorte antiguo; corregido en `VisualStyle._raw_portrait` y comprobado en un árbol sin importar. `update-emulator` (Godot abortó al importar), `active-battle` y `lifecycle` (el emulador no respondió) fallaron por la infraestructura: hay que verlos pasar en el commit siguiente.
+
+### Dificultad, final del capítulo 50 y venta (25 de diciembre)
+
+- **Cuatro niveles.** Recluta, Soldado, Veterano y Estratega en la escaramuza, los mapas propios, la sala Wi-Fi y la historia, con una sola preferencia (`Difficulty.gd`). Valores, medidas y lo que se probó sin éxito: [DIFICULTAD_43.md](DIFICULTAD_43.md).
+  - En escaramuza solo cambia cómo decide el rival (`AIStrategist.gd`). Soldado decide exactamente igual que antes: la misma huella en un 4 contra 4 avanzado.
+  - En la historia cambian las rondas y el ataque del rival (`CampaignLevel.gd`). El nivel va en la primera orden de `history` (`nivel:`): las misiones anteriores se abren como Soldado.
+  - Las 50 misiones tienen una ruta ganadora probada en los cuatro niveles (`tests/campaign_level_routes.gd`).
+- **Final del capítulo 50.** Los tres desenlaces siguen igual. Después, un epílogo deja abierta la segunda parte (`CampaignEpilogue.gd`, `CampaignFinale.gd`; apartado 5.1 de `CAMPAIGN_STORY_50.md`). Se puede saltar y repetir desde el mapa. Falta que Edwin lo apruebe.
+- **Mapa de la historia con el texto muy grande.** El selector de nivel empujaba los emblemas fuera de la pantalla. Con poca altura se ocultan los emblemas.
+- **Comprobado en ordenador:** 336 pruebas; solo fallan las que ya fallaban o necesitan un entorno especial. Nada de esto se ha probado en un teléfono.
+- **CI de d58ab2b:** 133 correctas, 2 omitidas y 5 fallos. `build`, `native`, `launcher-native-qa` y `pending-orders`, por las causas ya conocidas. `production` pasó sus pruebas y falló al subir el resultado (`ENOTFOUND`, red de GitHub).
+
+- **CI de 87a3c5b:** 133 correctas, 2 omitidas y 5 fallos: los cuatro conocidos y `active-battle`, porque el emulador no respondió a `wait-for-broadcast-idle`.
+
+### Bordes, nombres en el mapa, pausas para vídeos y misiones cortas (25 de diciembre)
+
+- **El terreno se cierra en sus bordes.** Se veía el hueco bajo la tierra en el límite del mapa y de la niebla (`BattleTerrain3D._append_cut_earth`, `test_land_edges`). Las carreteras que llegan al borde salen del mapa.
+- **Nombres de los objetivos de la historia.** No se tapan entre sí ni con las unidades (`CampaignObjectiveOverlay.spot`). `test_objective_names` lo mide en las 50 misiones a 1544 × 720; necesita OpenGL.
+- **Pausas para vídeos.** `AdBreak.gd` marca cuándo iría cada una. Sin el complemento de anuncios no hace nada. Ver [VENTA_43.md](VENTA_43.md).
+- **C11, C18 y C41** se ganaban en el primer turno. Tienen una edición nueva; las partidas empezadas conservan la suya. Qué cambia: final del registro de `CAMPAIGN_STORY_50.md`. Medidas: [DIFICULTAD_43.md](DIFICULTAD_43.md).
+- **Para el jugador simulado, C25, C27, C28 y C44 son las más difíciles** (ninguna victoria en 64 partidas). Tienen ruta ganadora con rondas de sobra. Falta que las pruebe una persona.
+
+### Ranuras de guardado (25 de diciembre)
+
+- **Una automática y cinco a mano** (`SaveSlots.gd`, `SavedMatchesMenu.gd`, `test_save_slots`). La ranura 1 es el archivo de siempre: nadie pierde su partida.
+- **Guardar con un toque** no reemplaza nunca otra batalla: usa la ranura de esta o la primera libre. Con las cinco ocupadas se elige. Reemplazar siempre se pregunta.
+- **Defectos corregidos de paso:**
+  - GUARDAR PARTIDA no daba ninguna señal de haber guardado.
+  - Con niebla, la miniatura de la partida guardada enseñaba todo el mapa y las unidades del rival. Ahora dibuja lo mismo que el radar.
+  - «Más opciones», en la escaramuza, sacaba de la pantalla y dejaba el mapa vacío. Todo lo que ofrecía ya está en la propia pantalla: el botón se ha quitado.
+
+### Copia del progreso a otro teléfono (25 de diciembre)
+
+- **Partidas guardadas → LLEVAR A OTRO TELÉFONO.** El progreso viaja en un texto que se copia y se pega: historia, ayudas, nivel, seis batallas y mapas propios. Sin internet, permisos ni cuenta (`SaveTransfer.gd`, `SaveTransferPanel.gd`, `test_save_transfer`).
+- **Hace falta para vender una versión sin anuncios con otro nombre de paquete:** no comparten partidas ([VENTA_43.md](VENTA_43.md)).
+- **No borra nada.** Antes de cambiar algo enseña qué trae y qué reemplaza, y se elige por partes. Lo que es más antiguo que lo de este teléfono sale sin marcar. La última copia se puede deshacer.
+- **Cada archivo se lee con sus propias reglas** antes de salir y antes de guardarse. Un código cortado, cambiado o de otra versión se rechaza y se dice por qué.
+- Una historia entera ocupa unas 7.400 letras. El límite es 60.000: si no cabe todo, se quedan fuera los mapas más antiguos y se avisa.
+- **Sin comprobar en un teléfono:** el portapapeles de Android y qué aplicaciones recortan el mensaje.
+
+### Carreteras, puentes, orilla y suelo de los edificios (25 de diciembre)
+
+- **Las carreteras son carreteras.** Antes cada casilla era una losa suelta. `BattleRoads3D.gd` une las casillas con curvas, cruces, líneas, finales rectos y plazas (`test_battle_roads`, 12.471 comprobaciones). Sobre el agua sale un puente.
+- **Orilla con espuma** alrededor de la tierra. Falta mirar el delta costero y la selva tropical con ella.
+- **Los edificios ya no se hunden.** El suelo bajo cada edificio es plano y a su altura.
+- **Coste en ordenador:** 24 × 18, entre 56 y 103 ms (antes, entre 73 y 118). 48 × 36, entre 362 y 392 ms (antes, entre 359 y 395).
+- **CI de 06c4558:** 130 correctas, 2 omitidas y 8 fallos: los cuatro conocidos, un emulador que no arrancó y tres míos. `test_official_brand_menus` no conocía el archivo que recuerda la ranura de cada batalla. Corregido en fbaff70.
+- **CI de f3818f1:** 134 correctas, 2 omitidas y 4 fallos, los conocidos: `build`, `launcher-native-qa`, `native` y `pending-orders`.
+
+### Letra, nombres, minimapa y editor (25 de diciembre)
+
+Repaso de cada pantalla, abierta con sus propios botones, en 1544 × 720 y 1280 × 720 y con los tres tamaños de texto.
+
+- **«Muy grande» agranda de verdad.** Al subir el tamaño, varias pantallas creían estar en un teléfono pequeño y encogían la letra. Ahora los márgenes dependen del espacio y la letra solo se reduce con el tamaño normal (`BattleViewMode.small_letters`).
+- **Letra pequeña.** Los textos de 10 a 12 puntos suben a 13 o 14. Queda la leyenda del mapa de reconocimiento (11).
+- **`test_large_letters`** abre los menús, la batalla, la base, la compra y el centro de mando. Comprueba que nada se sale, que nada se corta y que cada texto crece.
+- **Nombres de facción.** Los mensajes dicen el nombre de cada bando, no «Azul» y «Rojo» (`FactionIdentity.team_name`). Primer turno: «Empiezas tú» o «Empieza el rival».
+- **Coordenadas y tildes** corregidas en fichas, avisos y pestaña de evolución.
+- **Minimapa** solo cuando parte del mapa queda fuera de la vista.
+- **Alcances fantasma (corregido).** Al empezar una batalla se pintaban las casillas azules de la primera unidad sin haberla elegido: tocarlas no hacía nada.
+- **Presentación de unidades.** La nota cruzaba la línea diagonal. Los nombres largos ocupan ahora dos líneas.
+- **Niveles de dificultad.** Con letra muy grande salía «SOLDAD» y «ESTRATE».
+- **Editor.** Se abre con el mapa entero y la cuadrícula puesta. Antes quedaban fuera casi cuatro columnas y la cuadrícula desaparecía al segundo trazo. Dibujarla en 48 × 36 baja de 189 a 3,8 ms (`test_map_editor_view`).
+- **Sin comprobar en un teléfono.** Falta decidir si «Grande» debe ser el tamaño inicial en teléfonos.
+
+### Movimiento en la historia, niebla, montañas y unidades apoyadas (25-dic, tarde)
+
+- **Historia y Academia en movimiento (5b940d8b4).** Las unidades marchan, giran, disparan y caen a la vista en los 50 capítulos y en la Academia, con sus sonidos, y el último golpe se ve antes del informe. También se ven en todos los modos los poderes de los líderes, las reparaciones y la pérdida de vida por falta de combustible. Nada de esto entra en el estado guardado. Pruebas: `test_story_motion` (72.758 comprobaciones) y `test_story_motion_screens` (191).
+- **Ficha de radio.** El primer mensaje de cada capítulo tapaba medio mapa con una ficha vacía. Corregido.
+- **Suelo.** El asfalto ya no se traga botas, ruedas ni la sombra de los aviones, y el mar no tiene costuras cada siete casillas.
+- **Unidades apoyadas en el suelo.** Todas las terrestres se dibujaban 0,43 por encima de su sombra y el destructor volaba sobre el agua. Ahora cada familia usa la distancia medida de su modelo (`SOLES` en `BattleTerrain3D.gd`). El soldado espera a la puerta del edificio en vez de hundirse en el tejado, el vehículo no se queda en equilibrio en la punta de la montaña y quien sube una montaña sigue la roca. `test_ground_details` (46 comprobaciones).
+- **Antes de eso, ya en GitHub:** montañas de roca continua (456530bc9), bosques por bioma que dejan sitio a las unidades (d82ca7dca) y niebla de guerra nueva (9bd19cbd5). El delta costero y la selva tropical se miraron con la vegetación nueva y están bien. CI de 9bd19cbd5: 134 en verde, 2 omitidos y los 4 fallos ya conocidos.
+- **Comprobado.** Para 5b940d8b4, 448 pruebas en este PC: solo fallos ya conocidos. Para las unidades apoyadas, solo las 24 pruebas más cercanas y `test_ground_details`, todas bien.
+- **Sin comprobar.** Regresión completa de las unidades apoyadas, decisiones de la IA contra la referencia, compilación de todos los scripts, las tres pruebas al estilo de la CI, la CI de estos commits y cualquier teléfono.
+
+### Batallas sin pausas y modelos definitivos en todas las calidades (26-dic)
+
+- **Escaramuza en movimiento (b5d9b39ab).** Lanzacohetes, antiaérea y aviones recorren su camino y rodean las montañas. Antes el rival aparecía en su destino.
+- **Turno rápido del rival (8e1488fbc).** Se cuenta sobre el mapa, también con niebla y con varios rivales, y un toque lo salta. `test_told_turn` (702 comprobaciones). En este PC los turnos más largos duran entre 3,8 y 6,2 s.
+- **Comprobado hasta ahí.** Regresión de 350 pruebas sobre 4f4c8e74e y de 389 sobre 8e1488fbc: solo fallos conocidos. Las decisiones de la IA coinciden con la referencia. CI de 8e1488fbc: 136 en verde, 2 omitidos y los 4 fallos conocidos. APK de ese commit entregado en Descargas (ejecución 51882650087).
+- **Una malla por unidad.** Las 36 unidades vienen hechas de antemano, con su acabado definitivo y animadas por el mismo código. Con 72 unidades de los 36 tipos, abrir la batalla baja de 59 a 6 s y cada fotograma, de 156–206 a 17–24 ms. Cómo funcionan, cómo se hornean y qué hace Godot 4.3 con ellas: `docs/MODELOS_DE_UNIDADES.md`.
+- **Las mejores versiones en todas las calidades.** La calidad normal y el ahorro de batería usan ya las mismas unidades y edificios que la alta: de 60–72 a 17–18 ms por fotograma, y abrir baja de 13 a 5,5 s. A cambio, la memoria de vídeo sube de 51 a 104 MB. Los modelos reducidos solo se usan si falta un archivo; sus pruebas empiezan con `tests/reduced_models.gd`.
+- **Pausa al ver algo por primera vez.** La tarjeta gráfica compila un programa por cada tipo de pintura, y eso paraba la imagen hasta un tercio de segundo. Ahora se dibuja una mota de cada tipo detrás de la pantalla de carga (`BattleWarmup3D.gd`). En una partida pequeña, la carga dura unos 9 s la primera vez tras instalar y 2,3 s las siguientes.
+- **Capítulos.** Se abren y se cierran detrás de una ficha con el título y las órdenes (`StoryCurtain.gd`, `ChapterCard.gd`), que responde al toque al instante. Con las unidades nuevas, el capítulo 9 pasa de 82 a 18 ms por fotograma.
+- **Tablero plano escondido.** El capítulo 1 y la Academia seguían dibujando el tablero 2D antiguo debajo del mapa 3D. Sin él, el capítulo 1 pasa de 28 a 16,5 ms por fotograma (`TouchBoard.covered`).
+- **Tienda, Arsenal y miniaturas.** Enseñan las mismas unidades que la batalla. El tanque tarda 0,12 s en aparecer en vez de 2 s. Las miniaturas son nuevas, sin techos quemados por la luz.
+- **Piezas mal hechas.** El tanque y la guerra electrónica se veían casi negros porque sus piezas recibían la luz por dentro. También había techos y ruedas huecos. Las fábricas originales no se han tocado.
+- **Caídas de aviones.** El caza desaparecía un cuarto de segundo al recibir el disparo, el dron explotado dejaba su sombra en el suelo y el bombardero caía sin fuego. Corregido.
+- **Letreros invisibles.** Un texto cuya caja es más baja que una línea no se dibuja: por eso no se veía «CAPÍTULO NN · FACCIÓN».
+- **Pruebas nuevas.** `test_finished_units` (9.676 comprobaciones con ventana), `test_battle_warmup` (779) y `test_story_curtain` (166; necesita perfil aislado).
+- **Al medir en este PC.** Desde el código fuente, los sonidos se fabrican durante los primeros 14 s y meten tirones de hasta medio segundo; el APK los lleva hechos. El controlador Intel se queda colgado a veces al cerrar, con la prueba ya terminada: no es fallo del juego.
+- **Sin comprobar.** Nada de esto se ha probado en un teléfono.
+
+**Punto exacto de continuación:**
+0. Lo primero en la próxima sesión:
+   - Mirar la CI de esta rama: solo se esperan los 4 fallos conocidos (`build` de páginas 3D, `launcher-native-qa` G11, `native` M04 y `pending-orders`).
+   - Campamentos: cada uno cuesta de 65 a 103 dibujos y puede haber tres por bando. Se pueden hornear como las unidades.
+   - Reconstruir la escena después de mover cuesta de 43 a 126 ms, y abrir la batalla tiene un paso de 1 s seguido.
+   - Dar a Edwin el informe por áreas con porcentajes y las decisiones pendientes.
+1. Prueba de Edwin en el S23: pausas, batería, memoria, tamaños grandes, niveles de dificultad, final del C50, misiones 11, 18, 41, 25, 27, 28 y 44, y Wi-Fi con dos teléfonos.
+2. Decisiones de la auditoría y de la venta: requisitos de Google Play, idiomas, derechos, pistas de música, anuncios y Nudo Ocho.
+3. IA: mapas de 40 × 30 o mayores.
+4. Batalla en negro con OpenGL ES 3.0 y lista de rendimiento de las secciones anteriores.

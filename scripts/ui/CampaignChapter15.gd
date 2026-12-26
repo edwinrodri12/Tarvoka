@@ -13,10 +13,10 @@ func _ready() -> void:
     briefing = {
         "title":"15 · MAR DE SEPARACIÓN","faction":6,
         "opening":"CAPITANÍA: Las carreteras terminaron en esta orilla. El puerto necesita dos escuadras y un corredor marítimo.",
-        "objective":"Dominio Turquesa. Embarca las dos escuadras en el M07, cruza con los patrulleros y desembarca en la orilla oriental. Toma el puerto en diez rondas.",
+        "objective":"Dominio Turquesa. Embarca las dos escuadras en el buque de desembarco, cruza con los patrulleros y desembarca en la orilla oriental. Toma el puerto en diez rondas.",
         "optional":"Los barcos solo navegan por agua y las escuadras desembarcan en tierra adyacente. Conservar ambos patrulleros cuenta como objetivo secundario.",
         "locked":"Completa el capítulo 14 para abrir la operación anfibia.",
-        "victory":"VICTORIA · M07 BUQUE DE DESEMBARCO DESBLOQUEADO",
+        "victory":"VICTORIA · BUQUE DE DESEMBARCO DESBLOQUEADO",
         "events":Mission.EVENTS,
         "choices":{},"support_label":"CARGA",
         "markers":{Mission.PORT:"PUERTO",Mission.NORTH_BEACH:"PLAYA N",Mission.SOUTH_BEACH:"PLAYA S"},

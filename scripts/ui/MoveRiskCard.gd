@@ -27,8 +27,8 @@ func _ready() -> void:
     stack.add_theme_constant_override("separation",3)
     add_child(stack)
     heading_label = _make_label(stack,15 if not compact else 13,Color("#F5D78D"))
-    metrics_label = _make_label(stack,14 if not compact else 12,Color("#DAEEF6"))
-    note_label = _make_label(stack,12 if not compact else 11,Color("#AFC6CF"))
+    metrics_label = _make_label(stack,14,Color("#DAEEF6"))
+    note_label = _make_label(stack,13,Color("#AFC6CF"))
     hide()
 
 func _make_label(parent: Container, font_size: int, tint: Color) -> Label:

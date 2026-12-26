@@ -8,8 +8,13 @@ extends SceneTree
 #    damage and losses, scene rebuilds) without any runtime code mutating a
 #    shared mesh or material: afterwards a cached instance must still equal a
 #    fresh build. A mutation would leak visually to every other unit.
+# The first battle is played with the reduced models, built by pieces. In the
+# second one they come ready-made from their files (UnitArtShelf.gd): there the
+# same battle must leave what they share as it was read.
 const Models = preload("res://scripts/ui/UnitModels3D.gd")
 const Cache = preload("res://scripts/ui/UnitModelTemplateCache.gd")
+const Shelf = preload("res://scripts/ui/UnitArtShelf.gd")
+const Reduced = preload("res://tests/reduced_models.gd")
 const Terrain = preload("res://scripts/ui/BattleTerrain3D.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
 const AI = preload("res://scripts/core/BasicAI.gd")
@@ -22,7 +27,9 @@ const NEW_ROLES: Array[String] = ["scout","infantry_urban","infantry_defense",
 	"infantry_antitank","infantry_sniper","infantry_logistic","infantry_medic",
 	"infantry_commando","ew_mobile","destroyer","apc",
 	# Third batch (move freeze, 19-dic).
-	"attack_heli","uav_recon","logistics_mobile"]
+	"attack_heli","uav_recon","logistics_mobile",
+	# The Guard, only with its high-quality model (23-dic).
+	"line"]
 const LEVELS: Array = [[false, 6], [true, 8]]
 # The battle audit also covers the first batch (tank, mobile AA).
 const AUDIT_ROLES: Array[String] = ["tank", "mobile_aa"]
@@ -42,7 +49,7 @@ func _initialize() -> void:
 func _run() -> void:
 	for role in NEW_ROLES:
 		check(Cache.supports(role), "allowlisted " + role)
-	for role in ["patrol", "line", "infantry_engineer"]:
+	for role in ["patrol", "infantry_engineer"]:
 		check(not Cache.supports(role), "deliberately excluded " + role)
 	Cache.clear()
 	var keys: Array = _check_equality()
@@ -67,6 +74,11 @@ func _check_equality() -> Array:
 		var phone_level: int = Terrain.tactical_quality_level(role)
 		if not [true, phone_level] in specs:
 			specs.append([true, phone_level])
+		if role in Cache.FINISHED_ONLY:
+			specs = [[true, phone_level]]
+			var plain: Node3D = Cache.build(role, 0, false, 6)
+			check(not Cache._templates.has(Cache.key_for(role, 0, false, 6)), "battery saver model not cached " + role)
+			plain.free()
 		for spec in specs:
 			for faction in [0, 5]:
 				var label := "%s/%d/%s/%d" % [role, faction, str(spec[0]), spec[1]]
@@ -134,6 +146,10 @@ func _multimeshes(node: Node) -> Array:
 	return out
 
 func _check_battle(keys: Array, hq: bool) -> void:
+	if hq:
+		Reduced.none()
+	else:
+		Reduced.units()
 	var logical: Array = []
 	for role in Roles.PROFILES.keys() + Arsenal.PROFILES.keys():
 		var art: String = Terrain.tactical_art_role(str(role))
@@ -186,6 +202,14 @@ func _check_battle(keys: Array, hq: bool) -> void:
 	var view: Control = main.battle_3d_view
 	check(is_instance_valid(view) and view.visible, "Main 3D view opens")
 	var hits_before: int = Cache.hits
+	var ready := {}
+	if hq:
+		for role in logical:
+			for nation in 2:
+				ready[[role, nation]] = _shelf_signature(role, nation)
+	var reads: int = Shelf.reads
+	var made := 0
+	var pieced := 0
 	var rebuilds := 0
 	var profile_ok := 0
 	var actions := 0
@@ -206,6 +230,10 @@ func _check_battle(keys: Array, hq: bool) -> void:
 			if view.get("_scene") != scene_before:
 				rebuilds += 1
 				profile_ok += int(bool(view.get("_high_quality_live")) == hq)
+				for unit in view.get("_scene").get_children():
+					if str(unit.name).begins_with("Unidad3D_"):
+						made += int(unit.has_meta(Shelf.MARK))
+						pieced += int(not unit.has_meta(Shelf.MARK))
 		if int(board.state.get("winner", -1)) != -1:
 			break
 		board.state = Session.end_turn(board.state)["state"]
@@ -234,10 +262,18 @@ func _check_battle(keys: Array, hq: bool) -> void:
 	check(actions >= 10, "battle played real actions")
 	check(rebuilds >= 5, "3D scene rebuilt from cached templates")
 	check(end_hp < start_hp, "battle dealt real damage")
-	check(Cache.hits > hits_before, "battle reused templates")
+	if hq:
+		check(made > 0 and pieced == 0, "every unit comes from its file (%d, %d by pieces)" % [made, pieced])
+		check(Shelf.reads - reads <= Shelf.KINDS.size() - logical.size(), "no file is read twice")
+	else:
+		check(Cache.hits > hits_before, "battle reused templates")
+		check(made == 0, "every unit is built by pieces")
 	view.close_view(false)
 	main.free()
 	await process_frame
+	for key in ready:
+		var now: Array = _shelf_signature(key[0], key[1])
+		check(now == ready[key], "ready-made %s of nation %d unchanged%s" % [key[0], key[1], _first_diff(now, ready[key])])
 	# After the battle every template must still produce fresh-equal models.
 	for key in keys:
 		var label := "after battle %s/%d/%s/%d" % key
@@ -264,6 +300,12 @@ func _check_battle(keys: Array, hq: bool) -> void:
 		check(got == want, "battle template unchanged " + str(key) + _first_diff(got, want))
 		fresh2.free()
 		cached2.free()
+
+func _shelf_signature(role: String, nation: int) -> Array:
+	var model: Node3D = Shelf.take(role, nation)
+	var out: Array = _signature(model, model)
+	model.free()
+	return out
 
 func _first_diff(got: Array, want: Array) -> String:
 	if got == want:
@@ -309,6 +351,12 @@ func _resource_value(res: Resource, depth: int = 0) -> Variant:
 		return res.get_class()
 	if res is Texture2D:
 		return [res.get_class(), res.get_width(), res.get_height(), res.resource_path]
+	if res is TextureLayered:
+		# Its stored list is made of new images each time: compare what they show.
+		var layers: Array = [res.get_class(), res.get_width(), res.get_height(), res.get_format()]
+		for layer in range(res.get_layers()):
+			layers.append(hash(res.get_layer_data(layer).get_data()))
+		return layers
 	if res is Shader:
 		return ["Shader", hash(res.code)]
 	if res is ArrayMesh:

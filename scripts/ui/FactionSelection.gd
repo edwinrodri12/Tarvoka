@@ -9,6 +9,7 @@ signal confirmed(values: Dictionary)
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
+const ViewMode = preload("res://scripts/ui/BattleViewMode.gd")
 const Backdrop = preload("res://scripts/ui/GameUiBackdrop.gd")
 
 var active_side := 0
@@ -25,6 +26,7 @@ var header_title: Label
 var header_back_button: Button
 var dossier_balance_note: Label
 var compact_landscape := false
+var tiny := false # Little room and letters of the normal size.
 var faction_grid: GridContainer
 var matchup_caption: Label
 var content_rail: BoxContainer
@@ -80,7 +82,7 @@ func _ready() -> void:
     title.add_theme_font_size_override("font_size",23)
     overline.add_child(title)
     var note := Label.new()
-    note.text = "Ocho facciones originales · elige los dos mandos de tu escaramuza"
+    note.text = "Elige tu facción y la del rival. Cada una tiene su propio poder."
     note.add_theme_color_override("font_color",Chrome.MUTED)
     note.add_theme_font_size_override("font_size",13)
     note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -153,15 +155,15 @@ func _ready() -> void:
     chooser_col.add_theme_constant_override("separation",7)
     chooser.add_child(chooser_col)
     var heading := Label.new()
-    heading.text = "ARCHIVO DE FACCIONES"
+    heading.text = "OCHO FACCIONES"
     heading.add_theme_color_override("font_color",Chrome.GOLD)
     heading.add_theme_font_size_override("font_size",16)
     chooser_col.add_child(heading)
     var instructions := Label.new()
-    instructions.text = "OCHO FACCIONES · PULSA UN ESCUDO PARA ASIGNARLO"
+    instructions.text = "Toca JUGADOR o RIVAL arriba y después la facción que quieras."
     instructions.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     instructions.add_theme_color_override("font_color",Chrome.MUTED)
-    instructions.add_theme_font_size_override("font_size",11)
+    instructions.add_theme_font_size_override("font_size",13)
     chooser_col.add_child(instructions)
     faction_grid = GridContainer.new()
     faction_grid.name = "GaleriaDeOchoFacciones"
@@ -207,7 +209,7 @@ func _ready() -> void:
         faction_buttons.append(choice)
         var assigned := Label.new()
         assigned.name = "Asignado%d" % i
-        assigned.add_theme_font_size_override("font_size",10)
+        assigned.add_theme_font_size_override("font_size",13)
         assigned.add_theme_color_override("font_color",Chrome.GOLD)
         assigned.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
         row.add_child(assigned)
@@ -224,7 +226,7 @@ func _ready() -> void:
     dossier_col.add_theme_constant_override("separation",5)
     dossier.add_child(dossier_col)
     var dossier_kicker := Label.new()
-    dossier_kicker.text = "DOSSIER DE COMANDANTE  /  ARTE OFICIAL"
+    dossier_kicker.text = "COMANDANTE Y PODER"
     dossier_kicker.add_theme_color_override("font_color",Chrome.GOLD)
     dossier_kicker.add_theme_font_size_override("font_size",16)
     dossier_col.add_child(dossier_kicker)
@@ -294,7 +296,7 @@ func _ready() -> void:
     commander_notice.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
     commander_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     commander_notice.add_theme_color_override("font_color",Chrome.MUTED)
-    commander_notice.add_theme_font_size_override("font_size",12)
+    commander_notice.add_theme_font_size_override("font_size",13)
     commander_box.add_child(commander_notice)
     commander_portrait = TextureRect.new()
     commander_portrait.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -308,21 +310,20 @@ func _ready() -> void:
     preview_motif.add_theme_color_override("font_color",Chrome.TEXT)
     dossier_col.add_child(preview_motif)
     preview_commander = Label.new()
-    preview_commander.text = "COMANDANTE  ·  RETRATO OFICIAL"
     preview_commander.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    preview_commander.add_theme_color_override("font_color",Chrome.MUTED)
+    preview_commander.add_theme_color_override("font_color",Chrome.GOLD)
+    preview_commander.add_theme_font_size_override("font_size",18)
     dossier_col.add_child(preview_commander)
     selection_status = Label.new()
     selection_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     selection_status.add_theme_font_size_override("font_size",14)
-    selection_status.add_theme_color_override("font_color",Chrome.GOLD)
-    dossier_col.add_child(selection_status)
+    selection_status.add_theme_color_override("font_color",Chrome.MUTED)
     var balance := Label.new()
-    balance.text = "Los poderes requieren Evolución en escaramuza moderna."
     balance.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    balance.add_theme_color_override("font_color",Chrome.MUTED)
-    balance.add_theme_font_size_override("font_size",12)
+    balance.add_theme_color_override("font_color",Chrome.TEXT)
+    balance.add_theme_font_size_override("font_size",16)
     dossier_col.add_child(balance)
+    dossier_col.add_child(selection_status)
     dossier_balance_note = balance
 
     confirm_button = Button.new()
@@ -333,7 +334,7 @@ func _ready() -> void:
     frame.add_child(confirm_button)
     matchup_caption = Label.new()
     matchup_caption.name = "ResumenDeFacciones"
-    matchup_caption.add_theme_font_size_override("font_size",11)
+    matchup_caption.add_theme_font_size_override("font_size",13)
     matchup_caption.add_theme_color_override("font_color",Chrome.MUTED)
     matchup_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     frame.add_child(matchup_caption)
@@ -380,7 +381,7 @@ func _refresh() -> void:
         var side_index: int = Identity.index_for(str(selected[str(side)]))
         var name: String = str(Style.faction_info(side_index).get("name",""))
         side_buttons[side].text = ("%s · %s" % ["JUGADOR" if side == 0 else "RIVAL",name])
-        if compact_landscape:
+        if tiny:
             side_buttons[side].text = "JUGADOR" if side == 0 else "RIVAL"
         side_buttons[side].tooltip_text = "Cambiar la facción de %s" % name
         side_commander_portraits[side].texture = Style.commander_texture(side_index)
@@ -392,10 +393,10 @@ func _refresh() -> void:
     for i in range(faction_buttons.size()):
         var key: String = str(Style.FACTIONS[i]["key"])
         var allocated: String = (
-            "AZUL" if str(selected["0"]) == key else
-            ("ROJO" if str(selected["1"]) == key else ""))
+            "TÚ" if str(selected["0"]) == key else
+            ("RIVAL" if str(selected["1"]) == key else ""))
         faction_buttons[i].text = ("✓ " if i == idx else "") + str(Style.FACTIONS[i]["name"])
-        if compact_landscape:
+        if tiny:
             faction_buttons[i].text = ("✓ " if i == idx else "") + [
                 "Alianza","Escarlata","Verde","Solar",
                 "Violeta","Ámbar","Turquesa","Ónix"][i]
@@ -405,9 +406,9 @@ func _refresh() -> void:
     preview_title.text = str(data.get("name",""))
     preview_title.add_theme_color_override("font_color",color.lightened(0.23))
     var profile:Array=preload("res://scripts/core/CommanderPowers.gd").POWERS[selected[str(active_side)]]
-    dossier_balance_note.text="En Evolución · %s\n%s" % [profile[0],profile[1]]
+    dossier_balance_note.text = str(profile[1])
     band_color.color = color
-    preview_motif.text = "EMBLEMA OFICIAL · " + str(data.get("motif",""))
+    preview_motif.text = "Emblema: " + str(data.get("motif",""))
     var official: Texture2D = Style.emblem_texture(idx)
     portrait.texture = official
     portrait.visible = official != null
@@ -415,21 +416,20 @@ func _refresh() -> void:
     portrait_fallback_label.visible = official == null
     if official == null:
         portrait_fallback.color = color.darkened(0.78)
-    var approved_commander: Texture2D = Style.commander_texture(idx)
+    var approved_commander: Texture2D = Style.commander_texture(idx,true)
     commander_portrait.texture = approved_commander
     commander_portrait.visible = approved_commander != null
     commander_fallback.visible = approved_commander == null
     commander_notice.visible = approved_commander == null
     if approved_commander == null:
         commander_fallback.color = color.darkened(0.78)
-    preview_commander.text = ("COMANDANTE · Retrato oficial" if approved_commander != null else
-        "COMANDANTE · Retrato pendiente")
-    selection_status.text = "EDITANDO %s  /  %s" % ["JUGADOR" if active_side == 0 else "RIVAL",str(data.get("name",""))]
+    preview_commander.text = "PODER  ·  %s" % str(profile[0])
+    selection_status.text = "Los poderes se usan con «Evolución y poderes de facción» activado."
     confirm_button.disabled = not Identity.is_valid(selected)
     if matchup_caption != null:
         var player_name: String = str(Style.faction_info(Identity.index_for(str(selected["0"]))).get("name",""))
         var rival_name: String = str(Style.faction_info(Identity.index_for(str(selected["1"]))).get("name",""))
-        matchup_caption.text = "%s   VS   %s    ·    SIN ALTERAR LA PARTIDA ACTUAL" % [player_name,rival_name]
+        matchup_caption.text = "%s  contra  %s" % [player_name,rival_name]
 
 func _confirm() -> void:
     if Identity.is_valid(selected):
@@ -447,11 +447,12 @@ func reflow_for_size(viewport: Vector2) -> void:
     # Compact LANDSCAPE must be laid out by available height too. The old
     # 2x4 roster would overflow inside Android's shorter browser/OS safe area.
     compact_landscape = not is_portrait_layout and viewport.y <= 560.0
+    tiny = ViewMode.small_letters(compact_landscape)
     content_rail.vertical = is_portrait_layout
     if faction_grid != null:
         faction_grid.columns = (
             1 if is_portrait_layout else
-            (4 if compact_landscape and viewport.x >= 760.0 else 2))
+            (4 if tiny and viewport.x >= 760.0 else 2))
     # Portrait headers and long real faction names cannot fit side-by-side.
     # Stack them instead of allowing "Volver" and "Rival" off-screen.
     if header_row != null:
@@ -462,7 +463,7 @@ func reflow_for_size(viewport: Vector2) -> void:
         header_note.visible = not compact_landscape
     if header_title != null:
         header_title.add_theme_font_size_override(
-            "font_size",16 if compact_landscape else 23)
+            "font_size",16 if tiny else 23)
     if header_back_button != null:
         header_back_button.text = "‹ VOLVER" if compact_landscape else "‹ VOLVER A ESCARAMUZA"
         header_back_button.custom_minimum_size = (
@@ -476,7 +477,7 @@ func reflow_for_size(viewport: Vector2) -> void:
     for side_button in side_buttons:
         side_button.custom_minimum_size.y = 44 if compact_landscape else 51
         side_button.add_theme_font_size_override(
-            "font_size",12 if compact_landscape else 16)
+            "font_size",12 if tiny else 16)
     for strip in faction_color_bars:
         strip.visible = not compact_landscape
     for emblem in faction_card_emblems:
@@ -486,21 +487,21 @@ func reflow_for_size(viewport: Vector2) -> void:
         button.custom_minimum_size = (
             Vector2(56,44) if compact_landscape else Vector2(104,52))
         button.add_theme_font_size_override(
-            "font_size",10 if compact_landscape else 15)
+            "font_size",10 if tiny else 15)
     for assigned in faction_assignment_labels:
         assigned.visible = not compact_landscape
     if matchup_caption != null:
         matchup_caption.visible = not compact_landscape
     if dossier_balance_note != null:
-        dossier_balance_note.visible = not compact_landscape
+        dossier_balance_note.visible = not tiny
     if preview_motif != null:
         preview_motif.visible = not compact_landscape
     if preview_commander != null:
-        preview_commander.visible = not compact_landscape
+        preview_commander.visible = not tiny
     if confirm_button != null:
         confirm_button.custom_minimum_size.y = 48 if compact_landscape else 58
         confirm_button.add_theme_font_size_override(
-            "font_size",13 if compact_landscape else 17)
+            "font_size",13 if tiny else 17)
 
     if chooser_card != null and dossier_card != null:
         if is_portrait_layout:

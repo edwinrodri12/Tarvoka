@@ -21,7 +21,7 @@ static func damage_for_site(site:Dictionary) -> int:
     return clampi(int(site.get("visual_damage_stage",0)),0,4)
 
 static func faction_for_owner(state:Dictionary,public_owner:int) -> int:
-    if public_owner not in [0,1]:
+    if public_owner not in Identity.SEATS:
         return -1
     var index:int=Identity.index_for(Identity.key_for(state,public_owner))
     return index if index>=0 and index<Style.FACTIONS.size() else -1

@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
 const Field = preload("res://scripts/core/CampaignGroundField.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Move = preload("res://scripts/core/MoveActions.gd")
@@ -9,6 +10,7 @@ const Logistics = preload("res://scripts/core/Logistics.gd")
 const Checkpoint = preload("res://scripts/core/CampaignReplayCheckpoint.gd")
 
 const CHAPTER := "C17"
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 const LIMIT := 10
 const RELAY := Vector2i(5,2)
 const EXTRACT := Vector2i(1,5)
@@ -37,7 +39,10 @@ static func terrain() -> Array:
         ["forest","forest","mountain","plain","plain","water","plain","forest","forest","mountain"]
     ]
 
-static func start() -> Dictionary:
+static func start(edition: int = Maps.edition) -> Dictionary:
+    return Maps.expand(CHAPTER,_opening(),edition)
+
+static func _opening() -> Dictionary:
     var units: Array = Logistics.equip_army([
         Roles.make_unit(DRONE,0,PAD,"uav_recon"),
         Roles.make_unit(SCOUT,0,Vector2i(2,4),"scout"),
@@ -65,7 +70,7 @@ static func discovered_markers(state: Dictionary) -> Dictionary:
     var explored: Dictionary = Visibility.explored_cells(state["field"],0)
     var markers := {}
     for id in FRAGMENTS:
-        var cell: Vector2i = FRAGMENTS[id]
+        var cell: Vector2i = Maps.at(state,FRAGMENTS)[id]
         if explored.has(cell) and not id in state["fragments"]:
             markers[cell] = "REGISTRO"
     return markers
@@ -99,7 +104,7 @@ static func _move(state: Dictionary, parts: PackedStringArray, order: String) ->
 static func _restore(state: Dictionary) -> bool:
     var field: Dictionary = state["field"]
     var scout: Dictionary = Field.unit(field,SCOUT)
-    if state["restored"] or not Turns.can_act(scout,0) or scout["pos"] != RELAY:
+    if state["restored"] or not Turns.can_act(scout,0) or scout["pos"] != Maps.at(state,RELAY):
         return false
     field["units"] = Turns.mark_acted(field["units"],SCOUT,0)["units"]
     state["restored"] = true
@@ -111,7 +116,7 @@ static func _scan(state: Dictionary, fragment: String) -> bool:
     var scout: Dictionary = Field.unit(field,DRONE)
     if not state["restored"] or not FRAGMENTS.has(fragment) or fragment in state["fragments"] or not Turns.can_act(scout,0):
         return false
-    var cell: Vector2i = FRAGMENTS[fragment]
+    var cell: Vector2i = Maps.at(state,FRAGMENTS)[fragment]
     if not Visibility.visible_cells(field,0).has(cell) or Field.distance(scout["pos"],cell) > 1:
         return false
     field["units"] = Turns.mark_acted(field["units"],DRONE,0)["units"]
@@ -123,7 +128,7 @@ static func _exit(state: Dictionary) -> bool:
     var field: Dictionary = state["field"]
     var scout: Dictionary = Field.unit(field,SCOUT)
     var drone: Dictionary = Field.unit(field,DRONE)
-    if state["fragments"].size() != FRAGMENTS.size() or scout["pos"] != EXTRACT or drone["pos"] != PAD:
+    if state["fragments"].size() != FRAGMENTS.size() or scout["pos"] != Maps.at(state,EXTRACT) or drone["pos"] != Maps.at(state,PAD):
         return false
     state["status"] = "won"
     state["events_seen"].append("win")
@@ -134,7 +139,7 @@ static func _end(state: Dictionary) -> void:
     field["units"] = Turns.begin_turn(field["units"],1)
     if Visibility.is_unit_visible(field,1,DRONE):
         Field.fire(field,AA,DRONE,1,false)
-    for target in [SCOUT,GUARD]:
+    for target in Field.targets(field,"N",[SCOUT,GUARD]):
         if Visibility.is_unit_visible(field,1,target) and Field.fire(field,"N",target,1):
             break
     field["units"] = Turns.begin_turn(field["units"],0)
@@ -145,7 +150,7 @@ static func _end(state: Dictionary) -> void:
     elif Field.unit(field,SCOUT)["hp"] <= 0:
         state["status"] = "lost"
         state["failure"] = "scout"
-    elif state["turn"] == LIMIT:
+    elif state["turn"] == Level.limit(state,LIMIT,CHAPTER):
         state["status"] = "lost"
         state["failure"] = "deadline"
     else:
@@ -185,7 +190,7 @@ static func act(state: Dictionary, order: String) -> Dictionary:
 
 static func progress_text(state: Dictionary) -> String:
     return "Ronda %d/%d · Registro %d/2 · Dron %d combustible" % [
-        state["turn"],LIMIT,state["fragments"].size(),Field.unit(state["field"],DRONE)["fuel"]]
+        state["turn"],Level.limit(state,LIMIT,CHAPTER),state["fragments"].size(),Field.unit(state["field"],DRONE)["fuel"]]
 
 static func completed(state: Dictionary) -> bool:
     return state.get("status") == "won" and not encode(state).is_empty()

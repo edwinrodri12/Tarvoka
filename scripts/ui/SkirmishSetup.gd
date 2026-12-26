@@ -7,10 +7,9 @@ const SafeMenuExtent = preload("res://scripts/ui/MenuSafeLayout.gd")
 
 signal start_requested(options: Dictionary)
 signal back_requested
-signal advanced_requested
 signal factions_requested
 signal custom_map_requested(state: Dictionary)
-const MapEditor = preload("res://scripts/community/CommunityMapEditorScreenV1.gd")
+const MapEditor = preload("res://scripts/community/PlayerMapEditorScreen.gd")
 var map_editor: Control
 var editor_button: Button
 var layout: VBoxContainer
@@ -26,20 +25,55 @@ const MapPreview = preload("res://scripts/ui/BattlefieldPreview.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Winter = preload("res://scripts/ui/WinterBattleBiome.gd")
+const Weather = preload("res://scripts/core/Weather.gd")
 
 var scenario_picker: OptionButton
 var biome_picker: OptionButton
 var size_picker: OptionButton
 const Powers = preload("res://scripts/core/CommanderPowers.gd")
+const Opening = preload("res://scripts/core/OpeningBalance.gd")
 var evolution_toggle := CheckButton.new()
 var power_preview := Label.new()
+# Who plays (Edwin, 23-dic): teams of up to four against up to four, or
+# everybody alone. Together they make a MatchCommands format; "" is the duel.
+const FREE_FORMATS := ["ffa","ffa6","ffa8"]
+var format_picker: OptionButton
+var allies_picker: OptionButton
+var rivals_picker: OptionButton
+var free_picker: OptionButton
+var people_picker: OptionButton
+const Levels = preload("res://scripts/core/Difficulty.gd")
+const DifficultyPicker = preload("res://scripts/ui/DifficultyPicker.gd")
+var level_picker: DifficultyPicker
+var level_heading: Label
+var rounds_picker: OptionButton
+const ROUNDS := [0,15,25,40]
+var _format := ""
+var _over_wifi := false
+# Kept as they are when a map is rolled at random; everything else changes.
+var size_lock := CheckBox.new()
+var biome_lock := CheckBox.new()
+var weather_lock := CheckBox.new()
+var legend: Label
+# One picker for each command beyond the first of its side, and the nations
+# asked for in every format (index = command, "" = automatic).
+var nation_pickers: Array[OptionButton] = []
+var _nation_commands: Array[int] = []
+var _nation_wishes: Dictionary = {}
+var _buildings_key: Array = []
+var _buildings: Array = []
+var _cities := 0
 var roster_picker: OptionButton
 var fog_picker: OptionButton
 var weather_picker: OptionButton
 var weather_cycle_picker: OptionButton
 # Enemy intel shown when an enemy is tapped (Edwin, 20-dic). Fixed at start.
 var enemy_intel_picker: OptionButton
-var economy_picker: OptionButton
+# Complete army with its bases, or conquest; both with every class.
+const FULL_ARMY := 2
+const BUILDINGS := {"armor_plant":"Talleres de Blindados","artillery_depot":"Depósitos de artillería",
+    "drone_center":"Centros de drones","airbase":"Bases aéreas","shipyard":"Astilleros"}
+var building_toggles: Dictionary = {}
 var objective_picker: OptionButton
 var signal_picker: OptionButton
 var balance_picker: OptionButton
@@ -58,16 +92,14 @@ var map_preview: Control
 var map_section:Label
 var map_title:=Label.new()
 var preview_caption: Label
-var _preset_label: Label
 var selected_factions: Dictionary = Identity.defaults()
 var faction_summary: Label
 var faction_button: Button
 var footer_faction_button: Button
 var faction_portraits: Array[TextureRect] = []
 var faction_names: Array[Label] = []
+var rival_rank: Label
 var faction_crests: Array[TextureRect] = []
-var preset_buttons: Array[Button] = []
-var active_preset: int = 1
 var briefing_line: Label
 var heading: Label
 var preflight_columns: BoxContainer
@@ -107,7 +139,7 @@ func _ready() -> void:
     header.add_child(heading)
     var header_tag := Label.new()
     header_tag.text = "DESPLIEGUE · PARTIDA PERSONALIZADA"
-    header_tag.add_theme_font_size_override("font_size",12)
+    header_tag.add_theme_font_size_override("font_size",13)
     header_tag.add_theme_color_override("font_color",Chrome.MUTED)
     header_tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
     header.add_child(header_tag)
@@ -161,7 +193,8 @@ func _ready() -> void:
     map_section=_section(content,"01  /  MAPA Y TERRENO")
     scenario_picker = _picker(content,"Escenario",[
         "Campo abierto","Bosque de las Dos Rutas","Puentes de la Cuenca",
-        "Costa de las Dos Bahías","Mapa aleatorio (semilla)","Geografía del bioma"
+        "Costa de las Dos Bahías","Mapa aleatorio (semilla)","Geografía del bioma",
+        "Todo al azar · relieve, agua, caminos y pueblos"
     ])
     var seed_row := HBoxContainer.new()
     seed_row.add_theme_constant_override("separation",8)
@@ -178,8 +211,22 @@ func _ready() -> void:
     seed_picker.custom_minimum_size = Vector2(136,48)
     seed_picker.value_changed.connect(func(_v: float): _changed(true))
     seed_row.add_child(seed_picker)
-    generate_button = _map_button(seed_row,"Generar mapa",_generate_map)
+    generate_button = _map_button(seed_row,"Mapa al azar",_generate_map)
     Chrome.emphasize(generate_button,"primary")
+    # What the player wants to keep; choosing one by hand also keeps it.
+    var locks := HBoxContainer.new()
+    locks.name = "FijarAlSortear"
+    content.add_child(locks)
+    var locks_caption := Label.new()
+    locks_caption.text = "Fijar"
+    locks.add_child(locks_caption)
+    for entry in [[size_lock,"Tamaño"],[biome_lock,"Bioma"],[weather_lock,"Clima"]]:
+        var lock: CheckBox = entry[0]
+        lock.text = entry[1]
+        lock.custom_minimum_size.y = 48
+        lock.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        lock.tooltip_text = "No cambia al pulsar Mapa al azar"
+        locks.add_child(lock)
     catalog_picker = OptionButton.new()
     catalog_picker.custom_minimum_size.y = 48
     catalog_picker.fit_to_longest_item = false
@@ -215,10 +262,9 @@ func _ready() -> void:
     preview_caption.add_theme_font_size_override("font_size",13)
     preview_caption.add_theme_color_override("font_color",Chrome.MUTED)
     map_column.add_child(preview_caption)
-    var legend := Label.new()
-    legend.text = "Bosque · Carretera · Montaña · Agua / Azul y rojo: despliegue orientativo"
+    legend = Label.new()
     legend.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    legend.add_theme_font_size_override("font_size",12)
+    legend.add_theme_font_size_override("font_size",13)
     legend.add_theme_color_override("font_color",Chrome.MUTED)
     map_column.add_child(legend)
 
@@ -233,11 +279,15 @@ func _ready() -> void:
         "Pantanos · barro y juncos",
         "Archipiélagos · playas e islas"
     ])
-    size_picker = _picker(content,"Tamaño",[
-        "10 x 8 · Rápida","24 x 18 · Mapa amplio","40 x 30 · Gran batalla"
-    ])
+    biome_picker.item_selected.connect(func(_index: int): biome_lock.set_pressed_no_signal(true))
+    size_picker = _picker(content,"Tamaño",[])
+    var size_names := ["10 x 8 · Rápida","24 x 18 · Mapa amplio","40 x 30 · Gran batalla",
+        "16 x 12 · Duelo corto","32 x 24 · Alianzas","48 x 36 · Guerra total"]
+    for id: int in Conquest.Rules.SIZE_ORDER:
+        size_picker.add_item(size_names[id],id)
+    size_picker.item_selected.connect(func(_index: int): size_lock.set_pressed_no_signal(true))
     editor_button = Button.new()
-    editor_button.text = "EDITOR DE MAPAS LOCALES"
+    editor_button.text = "CREA TU PROPIO MAPA EN 3D"
     editor_button.custom_minimum_size.y = 52
     editor_button.pressed.connect(open_map_editor)
     content.add_child(editor_button)
@@ -245,17 +295,23 @@ func _ready() -> void:
     _build_map_exchange(content)
 
     content = rules_content
-    _section(content,"02  /  ESTILO DE BATALLA")
-    var presets := HBoxContainer.new()
-    presets.add_theme_constant_override("separation",6)
-    content.add_child(presets)
-    _preset(presets,"CLÁSICA",0)
-    _preset(presets,"MODERNA",1)
-    _preset(presets,"TERRITORIO",2)
-    _preset_label = Label.new()
-    _preset_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    _preset_label.add_theme_color_override("font_color",Color("#B3CCD8"))
-    content.add_child(_preset_label)
+    level_heading = _section(content,"DIFICULTAD DEL RIVAL")
+    level_picker = DifficultyPicker.new()
+    level_picker.tooltip_text = Levels.FAIR
+    level_picker.item_selected.connect(func(_index: int):
+        Levels.prefer(level_picker.level())
+        _changed(true))
+    content.add_child(level_picker)
+    _section(content,"02  /  LA BATALLA")
+    roster_picker = _picker(content,"Comienzo",[])
+    roster_picker.add_item("Con ejército y todas las bases",FULL_ARMY)
+    roster_picker.add_item("Conquista · infantería y ciudades por tomar",Conquest.ROSTER_ID)
+    format_picker = _picker(content,"Batalla",["Equipos y alianzas","Todos contra todos"])
+    format_picker.name = "FormatoPartida"
+    allies_picker = _picker(content,"Tu equipo",["Solo tú","Tú y 1 aliado","Tú y 2 aliados","Tú y 3 aliados"])
+    rivals_picker = _picker(content,"Rivales",["1 rival","2 rivales","3 rivales","4 rivales"])
+    free_picker = _picker(content,"Rivales",["3 rivales, sin alianzas","5 rivales, sin alianzas","7 rivales, sin alianzas"])
+    people_picker = _picker(content,"Personas",["Una · los aliados son IA","Dos en este móvil, mismo equipo"])
 
     _section(content,"03  /  FACCIONES Y COMANDANTES")
     var faction_card := PanelContainer.new()
@@ -279,7 +335,8 @@ func _ready() -> void:
         profile.add_child(profile_column)
         var rank := Label.new()
         rank.text = "TU EJÉRCITO" if side == 0 else "RIVAL"
-        rank.add_theme_font_size_override("font_size",12)
+        rival_rank = rank
+        rank.add_theme_font_size_override("font_size",13)
         rank.add_theme_color_override("font_color",Chrome.GOLD)
         profile_column.add_child(rank)
         var member := HBoxContainer.new()
@@ -310,8 +367,15 @@ func _ready() -> void:
     faction_summary = Label.new()
     faction_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     faction_summary.add_theme_color_override("font_color",Chrome.TEXT)
-    faction_summary.add_theme_font_size_override("font_size",12)
+    faction_summary.add_theme_font_size_override("font_size",14)
     faction_column.add_child(faction_summary)
+    for i in range(Conquest.Commands.MAX_COMMANDS-2):
+        var field: OptionButton = _picker(faction_column,"Nación",Style.FACTIONS.map(func(info): return info["name"]))
+        field.name = "NacionDeMando%d" % i
+        field.item_selected.disconnect(field.item_selected.get_connections()[0]["callable"])
+        field.item_selected.connect(_choose_nation.bind(i))
+        field.get_parent().visible = false
+        nation_pickers.append(field)
     faction_button = Button.new()
     faction_button.text = "CAMBIAR FACCIONES  ·  8 DISPONIBLES"
     faction_button.custom_minimum_size.y = 54
@@ -320,40 +384,61 @@ func _ready() -> void:
     faction_column.add_child(faction_button)
 
     _section(content,"04  /  REGLAS DE COMBATE")
-    roster_picker = _picker(content,"Ejército",[
-        "Clasico · unidades de prueba","Experimental · cinco clases",
-        "Moderno · 32 clases y bases","Conquista · 2 infantes por bando (prueba)"
-    ])
     fog_picker = _picker(content,"Visibilidad",["Mapa descubierto","Niebla de guerra"])
-    economy_picker = _picker(content,"Economía",["Sin producción","Con ciudades y fábricas"])
     evolution_toggle.name = "Evolucion"
     evolution_toggle.text = "Evolución y poderes de facción"
     evolution_toggle.custom_minimum_size.y = 52
+    evolution_toggle.set_pressed_no_signal(true)
     evolution_toggle.toggled.connect(func(_on:bool): _changed(true))
     content.add_child(evolution_toggle)
     power_preview.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     power_preview.add_theme_color_override("font_color",Chrome.TEXT)
     content.add_child(power_preview)
     objective_picker = _picker(content,"Victoria",["Eliminar al rival","Control territorial"])
+    rounds_picker = _picker(content,"Duración",["Sin límite de rondas","15 rondas · partida corta","25 rondas","40 rondas · partida larga"])
+    rounds_picker.name = "Duracion"
+    rounds_picker.tooltip_text = "Al acabar la última ronda gana quien conserve más ejército y edificios."
     signal_picker = _picker(content,"Señal",["5 puntos · rápida","10 puntos · media","20 puntos · larga"])
     signal_picker.get_popup().add_theme_constant_override("v_separation",22)
     balance_picker = _picker(content,"Equilibrio",["Entrenamiento","Dos fuerzas simétricas"])
-    first_picker = _picker(content,"Primer turno",["Azul (jugador)","Rojo (rival)"])
+    first_picker = _picker(content,"Primer turno",["Empiezas tú","Empieza el rival"])
 
     weather_picker = _picker(content,"Clima",[
         "Despejado · movilidad normal",
         "Lluvia · ruedas frenan fuera de carretera",
         "Nieve · hielo y terreno difícil"
     ])
-    weather_cycle_picker = _picker(content,"Pronóstico",[
-        "Clima fijo durante toda la batalla",
-        "Variable · cambia cada dos rondas"
+    weather_picker.item_selected.connect(func(_index: int): weather_lock.set_pressed_no_signal(true))
+    weather_cycle_picker = _picker(content,"Cambios",[
+        "Sin cambios de clima",
+        "El clima cambia durante la batalla"
     ])
     enemy_intel_picker = _picker(content,"Info. enemiga",[
         "Completa · vida, movimiento y alcance",
         "Básica · solo tipo y vida"
     ])
-    _section(content,"05  /  ORDEN DE DESPLIEGUE")
+    _section(content,"05  /  EDIFICIOS EN EL MAPA")
+    var buildings := GridContainer.new()
+    buildings.name = "EdificiosEnElMapa"
+    buildings.columns = 2
+    content.add_child(buildings)
+    for kind in BUILDINGS:
+        var toggle := CheckBox.new()
+        toggle.text = BUILDINGS[kind]
+        toggle.button_pressed = true
+        toggle.custom_minimum_size.y = 48
+        toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        toggle.tooltip_text = "Sin marcar: no aparece en el mapa ni se pueden comprar sus unidades"
+        toggle.toggled.connect(func(_on: bool): _changed(true))
+        buildings.add_child(toggle)
+        building_toggles[kind] = toggle
+    var buildings_help := Label.new()
+    buildings_help.text = "Desmarca los que no quieras. Ciudades y cuarteles están siempre; los astilleros solo salen donde hay agua para navegar."
+    buildings_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    buildings_help.add_theme_font_size_override("font_size",14)
+    buildings_help.add_theme_color_override("font_color",Chrome.MUTED)
+    content.add_child(buildings_help)
+    _section(content,"06  /  ORDEN DE DESPLIEGUE")
     summary = Label.new()
     summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     summary.add_theme_font_size_override("font_size",16)
@@ -375,12 +460,6 @@ func _ready() -> void:
     footer_faction_button.pressed.connect(func(): factions_requested.emit())
     actions.add_child(footer_faction_button)
     Chrome.emphasize(footer_faction_button,"secondary")
-    var advanced := Button.new()
-    advanced.text = "MÁS OPCIONES"
-    advanced.custom_minimum_size.y = 54
-    advanced.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    advanced.pressed.connect(func(): advanced_requested.emit())
-    actions.add_child(advanced)
     start_button = Button.new()
     start_button.text = "INICIAR BATALLA"
     start_button.custom_minimum_size.y = 54
@@ -388,10 +467,9 @@ func _ready() -> void:
     start_button.pressed.connect(func(): start_requested.emit(options()))
     actions.add_child(start_button)
     Chrome.emphasize(start_button,"success")
-    Chrome.emphasize(advanced,"secondary")
     get_viewport().size_changed.connect(_reflow)
     call_deferred("_reflow")
-    apply_preset(1)
+    apply_defaults()
     hide()
 
 func _reflow() -> void:
@@ -407,7 +485,7 @@ func _reflow() -> void:
     map_section.visible=not compact
     map_title.visible=not compact
     map_preview.custom_minimum_size = Vector2(250,150 if narrow else
-        (162 if viewport.y < 600.0 else 205))
+        (162 if viewport.y < 600.0 else 222))
     map_scroll.size_flags_stretch_ratio = 1.13
     rules_scroll.size_flags_stretch_ratio = 1.0
 
@@ -437,73 +515,102 @@ func _picker(parent: VBoxContainer, caption: String, items: Array) -> OptionButt
     row.add_child(field)
     return field
 
-func _preset(row: HBoxContainer, caption: String, index: int) -> void:
-    var button := Button.new()
-    button.text = caption
-    button.custom_minimum_size.y = 48
-    button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    button.pressed.connect(func(): apply_preset(index))
-    button.tooltip_text = "Cargar un perfil de batalla; no modifica una partida existente"
-    row.add_child(button)
-    preset_buttons.append(button)
-    Chrome.emphasize(button,"primary" if index == 1 else "secondary")
+# Puts a MatchCommands format into the pickers.
+func select_format(format: String) -> void:
+    var free: int = FREE_FORMATS.find(format)
+    format_picker.select(1 if free >= 0 else 0)
+    free_picker.select(maxi(0,free))
+    var homes: Array = Conquest.homes("" if free >= 0 else format)
+    allies_picker.select(homes[0]-1)
+    rivals_picker.select(homes[1]-1)
+    people_picker.select(int(Conquest.Commands.FORMATS.get(format,{"human":[0]})["human"].size() > 1))
 
-func apply_preset(index: int) -> void:
-    signal_picker.select(0)
-    evolution_toggle.set_pressed_no_signal(false)
-    active_preset = index
-    biome_picker.select(0)
-    match index:
-        0:
-            scenario_picker.select(0)
-            size_picker.select(0)
-            roster_picker.select(0)
-            fog_picker.select(0)
-            weather_picker.select(0)
-            weather_cycle_picker.select(0)
-            economy_picker.select(0)
-            objective_picker.select(0)
-            balance_picker.select(0)
-            first_picker.select(0)
-            _preset_label.text = "Clásica · Aprende a jugar sin gestionar recursos."
-        2:
-            scenario_picker.select(4)
-            size_picker.select(1)
-            roster_picker.select(2)
-            fog_picker.select(1)
-            weather_picker.select(0)
-            weather_cycle_picker.select(0)
-            economy_picker.select(1)
-            objective_picker.select(1)
-            balance_picker.select(1)
-            first_picker.select(0)
-            _preset_label.text = "Territorio · Captura relés para ganar señal y produce refuerzos."
-        _:
-            scenario_picker.select(4)
-            size_picker.select(1)
-            roster_picker.select(2)
-            fog_picker.select(1)
-            weather_picker.select(0)
-            weather_cycle_picker.select(0)
-            economy_picker.select(1)
-            objective_picker.select(0)
-            balance_picker.select(1)
-            first_picker.select(0)
-            _preset_label.text = "Moderna · Ejércitos completos, recursos y niebla."
+func _chosen_format() -> String:
+    if format_picker.selected == 1:
+        return FREE_FORMATS[free_picker.selected]
+    return Conquest.Commands.team_format(allies_picker.selected+1,rivals_picker.selected+1,people_picker.selected == 1)
+
+static func format_name(format: String) -> String:
+    if format.is_empty():
+        return "1 contra 1"
+    var data: Dictionary = Conquest.Commands.FORMATS[format]
+    var homes: Array = Conquest.homes(format)
+    if data.get("free",false):
+        return "Todos contra todos · tú y %d IA" % (homes[0]+homes[1]-1)
+    var team := "%d contra %d" % homes
+    if data["human"].size() > 1:
+        return team+" · dos personas en el mismo móvil"
+    return team+("" if homes[0] == 1 else (" · con 1 aliado IA" if homes[0] == 2 else " · con %d aliados IA" % (homes[0]-1)))
+
+func _size_id() -> int:
+    return size_picker.get_selected_id()
+
+func _select_size(id: int) -> void:
+    size_picker.select(size_picker.get_item_index(id))
+
+# What a new match starts from: a map of its own, the complete army, every
+# building and changing weather (Edwin, 23-dic).
+func apply_defaults() -> void:
+    select_format("")
+    for lock in [size_lock,biome_lock,weather_lock]:
+        lock.set_pressed_no_signal(false)
+    for kind in building_toggles:
+        building_toggles[kind].set_pressed_no_signal(true)
+    evolution_toggle.set_pressed_no_signal(true)
+    for picker in [biome_picker,signal_picker,weather_picker,objective_picker,first_picker,enemy_intel_picker]:
+        picker.select(0)
+    for picker in [fog_picker,weather_cycle_picker,balance_picker]:
+        picker.select(1)
+    level_picker.choose(Levels.preferred())
+    rounds_picker.select(0)
+    scenario_picker.select(Scenarios.WORLD_SCENARIO_ID)
+    _select_size(1)
+    select_army(FULL_ARMY)
     _changed()
 
+func select_army(id: int) -> void:
+    roster_picker.select(maxi(0,roster_picker.get_item_index(id)))
+
+# Kinds of building the player has taken off the map.
+func _without() -> Array:
+    return building_toggles.keys().filter(func(kind): return not building_toggles[kind].button_pressed)
 func load_choices(values: Dictionary) -> void:
     map_scroll.scroll_vertical = 0
     rules_scroll.scroll_vertical = 0
     map_code_field.clear()
     selected_factions = Identity.resolved(values.get("factions",{}))
-    for name in ["scenario","biome","size","roster","fog","weather","weather_cycle","enemy_intel","economy","objective","balance","first"]:
+    for name in ["scenario","biome","fog","weather","enemy_intel","objective","balance","first"]:
         var picker: OptionButton = get(name + "_picker")
         picker.select(clampi(int(values.get(name,0)),0,picker.item_count-1))
+    level_picker.choose(values.get("level",Levels.USUAL))
+    rounds_picker.select(maxi(0,ROUNDS.find(int(values.get("rounds",0)))))
+    # Old matches with a smaller army come back with the complete one.
+    select_army(int(values.get("roster",FULL_ARMY)))
+    # These two are only changed by the player, never by the current match.
+    if values.has("weather_cycle"):
+        weather_cycle_picker.select(clampi(int(values["weather_cycle"]),0,1))
+    if values.has("without"):
+        for kind in building_toggles:
+            building_toggles[kind].set_pressed_no_signal(kind not in values["without"])
+    _select_size(clampi(int(values.get("size",0)),0,size_picker.item_count-1))
     signal_picker.select(maxi(0,SIGNAL_TARGETS.find(values.get("signal_target",Relays.DEFAULT_TARGET))))
-    evolution_toggle.set_pressed_no_signal(values.get("evolution",false))
+    if values.has("evolution"):
+        evolution_toggle.set_pressed_no_signal(values["evolution"])
+    select_format(str(values.get("format","")))
+    _format = _chosen_format() # Its size and rules come in the same values.
+    _nation_wishes = {values.get("format",""):values.get("nations",[]).duplicate()}
     seed_picker.value = clampi(int(values.get("seed",12345)),Scenarios.MIN_SEED,Scenarios.MAX_SEED)
-    _preset_label.text = "Configuración personalizada · lista para desplegar."
+    _changed(true)
+
+# A match over Wi-Fi: who plays each command is settled afterwards, when the
+# phones come in, so nobody shares this one.
+func set_duel(value: bool) -> void:
+    _over_wifi = value
+    heading.text = "PARTIDA POR WI-FI" if value else "ESCARAMUZA"
+    if value:
+        people_picker.select(0)
+    editor_button.text = "JUGAR EN UN MAPA PROPIO" if value else "CREA TU PROPIO MAPA EN 3D"
+    start_button.text = "CREAR Y VER EL CÓDIGO" if value else "INICIAR BATALLA"
     _changed(true)
 
 func set_factions(values: Dictionary) -> void:
@@ -512,47 +619,39 @@ func set_factions(values: Dictionary) -> void:
     selected_factions = values.duplicate(true)
     _changed(true)
 
-func _changed(manual: bool = false) -> void:
+func _changed(_manual: bool = false) -> void:
     if roster_picker == null or summary == null:
         return
-    if manual:
-        active_preset = -1
-        _preset_label.text = "Configuración personalizada · puedes ajustar cada regla."
-    for i in range(preset_buttons.size()):
-        Chrome.emphasize(preset_buttons[i],"primary" if active_preset == i else "secondary")
-    # Modern armies need production bases; classic test troops cannot use them.
+    _settle_format()
     var conquest: bool = roster_picker.get_selected_id() == Conquest.ROSTER_ID
-    if roster_picker.selected == 2 or conquest:
-        economy_picker.select(1)
-    elif roster_picker.selected == 0:
-        economy_picker.select(0)
     signal_picker.get_parent().visible = objective_picker.selected == 1
-    evolution_toggle.visible = roster_picker.selected==2
-    power_preview.visible = evolution_toggle.visible and evolution_toggle.button_pressed
+    power_preview.visible = evolution_toggle.button_pressed
     if power_preview.visible:
-        power_preview.text = "Tres niveles de tecnología y experiencia. Gestiona las mejoras en Mando → Evolución."
-        for side in ["0","1"]:
-            var profile:Array = Powers.POWERS[selected_factions[side]]
-            power_preview.text += "\n%s · %s  —  %s" % ["Azul" if side=="0" else "Rojo",profile[0],profile[1]]
-    economy_picker.disabled = roster_picker.selected in [0,2] or conquest
+        power_preview.text = "Tres niveles de tecnología y experiencia. Gestiona las mejoras en Mando → Evolución.\nEn un duelo, quien empieza da 3 órdenes en su primer turno y quien responde recibe %d créditos más." % Opening.REPLY_CREDITS
+        var fighting: Array = [selected_factions["0"],selected_factions["1"]] if _format.is_empty() else _nations()
+        for nation in fighting:
+            var profile:Array = Powers.POWERS[nation]
+            power_preview.text += "\n%s · %s  —  %s" % [Style.faction_info(Identity.index_for(nation))["name"],profile[0],profile[1]]
     balance_picker.disabled = conquest
+    objective_picker.disabled = not _format.is_empty()
+    first_picker.disabled = not _format.is_empty()
     if conquest:
         balance_picker.select(1)
     _map_message("")
     var seeded: bool = Scenarios.uses_seed(scenario_picker.selected)
     var geographic: bool = scenario_picker.selected == Scenarios.GEOGRAPHIC_SCENARIO_ID
     seed_picker.editable = seeded
-    generate_button.text = "Regenerar" if seeded else "Generar mapa"
-    var catalog_index := Catalog.find_map(int(seed_picker.value),size_picker.selected,biome_picker.selected) if seeded and not geographic else -1
+    var random_world: bool = scenario_picker.selected == Scenarios.WORLD_SCENARIO_ID
+    generate_button.text = "Otro al azar" if random_world else "Mapa al azar"
+    var catalog_index := Catalog.find_map(int(seed_picker.value),_size_id(),biome_picker.selected) if scenario_picker.selected == Scenarios.RANDOM_SCENARIO_ID else -1
     catalog_picker.select(catalog_index+1)
     var preset_summary: String = "%s · %s · %s" % [
         scenario_picker.get_item_text(scenario_picker.selected),
         size_picker.get_item_text(size_picker.selected),
         roster_picker.get_item_text(roster_picker.selected)
     ]
-    preset_summary += "\n%s · %s · %s" % [
+    preset_summary += "\n%s · %s" % [
         fog_picker.get_item_text(fog_picker.selected),
-        economy_picker.get_item_text(economy_picker.selected),
         objective_picker.get_item_text(objective_picker.selected)
     ]
     if objective_picker.selected == 1:
@@ -561,13 +660,16 @@ func _changed(manual: bool = false) -> void:
         Winter.label_for(Winter.from_index(biome_picker.selected))]
     preset_summary += " · Clima: %s (%s)" % [
         ["Despejado","Lluvia","Nieve"][weather_picker.selected],
-        "cada dos rondas" if weather_cycle_picker.selected == 1 else "fijo"]
+        "cambia al azar" if weather_cycle_picker.selected == 1 else "fijo"]
+    var absent: Array = _without().map(func(kind): return str(BUILDINGS[kind]).to_lower())
+    if not absent.is_empty():
+        preset_summary += "\nSin %s." % ", ".join(absent)
     if seeded:
         preset_summary += "\nSemilla reproducible: %d" % int(seed_picker.value)
     var blue: String = Identity.name_for({Identity.STATE_FIELD:selected_factions},0)
     var red: String = Identity.name_for({Identity.STATE_FIELD:selected_factions},1)
     if faction_summary != null:
-        faction_summary.text = "Poderes activos · consulta sus efectos en Reglas de combate." if power_preview.visible else "Escudos y retratos oficiales · los bandos no modifican el balance aprobado."
+        faction_summary.text = "Poderes activos · consulta sus efectos en Reglas de combate." if power_preview.visible else "Sin poderes: todas las facciones combaten igual."
     if faction_portraits.size() == 2:
         for side in range(2):
             var key: String = str(selected_factions[str(side)])
@@ -578,22 +680,38 @@ func _changed(manual: bool = false) -> void:
                 faction_crests[side].tooltip_text = "Escudo oficial de %s" % (blue if side == 0 else red)
             faction_names[side].text = blue if side == 0 else red
             faction_names[side].add_theme_color_override("font_color",Style.faction_color(index).lightened(0.30))
-    var unavailable: bool = conquest and (size_picker.selected != 0 or seeded)
-    start_button.disabled = unavailable
+    var chosen_size: Vector2i = MapPreview.SIZES[_size_id()]
+    map_preview.configure(scenario_picker.selected,_size_id(),int(seed_picker.value),
+        Winter.from_index(biome_picker.selected))
+    var buildings: Array = _preview_buildings(chosen_size) if conquest else []
+    start_button.disabled = conquest and not Conquest.available(scenario_picker.selected,chosen_size)
     if conquest:
-        preset_summary += "\n" + ("Elige un mapa fijo de 10 × 8." if unavailable else "2 infantes y %d créditos por bando. 12 ciudades a +%d; conquista depósitos y armerías para producir." % [Conquest.START_CREDITS,Economy.DISTRICT_CITY_INCOME])
+        preset_summary += "\n%d infantes y %d créditos por bando. %d ciudades a +%d por turno; conquista cuarteles y bases para producir más." % [
+            Conquest.infantry_count(scenario_picker.selected,chosen_size),Conquest.credits(scenario_picker.selected,chosen_size),
+            _cities if random_world else Conquest.city_count(scenario_picker.selected,chosen_size),Economy.DISTRICT_CITY_INCOME]
+    if not _format.is_empty():
+        preset_summary = _format_summary(preset_summary,chosen_size)
+        faction_summary.text = _format_nations()
+    _show_nations()
+    rival_rank.text = "RIVAL" if _format.is_empty() else "RIVAL 1"
     summary.text = preset_summary + "\n%s vs. %s\nSe solicitará confirmación antes de sustituir la batalla actual." % [blue,red]
     if briefing_line != null:
-        briefing_line.text = "RECONOCIMIENTO ACTIVO   ·   %s  |  %s  |  %s" % [
+        briefing_line.text = "RECONOCIMIENTO ACTIVO   ·   %s%s  |  %s  |  %s" % [
+            "RIVAL "+Levels.title(computer_level()).to_upper()+"  |  " if plays_computer() else "",
             size_picker.get_item_text(size_picker.selected),
             "NIEBLA" if fog_picker.selected == 1 else "VISIÓN ABIERTA",
             "CLIMA VARIABLE" if weather_cycle_picker.selected == 1 else "CLIMA FIJO"]
     if map_preview != null:
-        map_preview.configure(scenario_picker.selected,size_picker.selected,
-            int(seed_picker.value),
-            Winter.from_index(biome_picker.selected))
+        map_preview.show_buildings(buildings)
+        legend.text = "Edificios con el color de su nación · dorados: por conquistar" if conquest else "Bosque · Carretera · Montaña · Agua / Azul y rojo: despliegue orientativo"
         if geographic:
-            preview_caption.text = "Geografía del bioma · mismo mapa y cruces para ambos bandos."
+            preview_caption.text = "Geografía del bioma · mismo mapa y cruces para ambos bandos."+_naval_note()
+            return
+        if random_world:
+            preview_caption.text = "Todo al azar · %s · las dos mitades son iguales%s." % [
+                size_picker.get_item_text(size_picker.selected),
+                ", una girada respecto a la otra" if Conquest.Layout.turned(map_preview.preview_map) else ""]
+            preview_caption.text += _naval_note()
             return
         var template := Scenarios.seeded_template(int(seed_picker.value)) if seeded else scenario_picker.selected
         var focus: String = ["Campo abierto · elige el eje de avance.",
@@ -601,19 +719,134 @@ func _changed(manual: bool = false) -> void:
             "Dos cruces terrestres · controla los puentes.",
             "Costa · dos vías marítimas y un frente terrestre."][template]
         if template in [2,3] and not conquest:
-            focus += " Astilleros activos." if roster_picker.selected == 2 else " Elige ejército moderno para usar barcos."
+            focus += " Sin astilleros." if "shipyard" in _without() else " Astilleros activos."
         preview_caption.text = focus
 
 
+func _naval_note() -> String:
+    if "shipyard" in _without():
+        return " Sin astilleros."
+    return " No hay agua para navegar: sin astilleros." if Conquest.Layout.seas(map_preview.preview_map).is_empty() else " Aguas navegables: con astilleros."
+
+# Choosing a format of several commands brings the rules it needs; changing
+# one of those rules afterwards goes back to the duel.
+func _settle_format() -> void:
+    var chosen: String = _chosen_format()
+    if not chosen.is_empty() and chosen != _format:
+        select_army(Conquest.ROSTER_ID)
+        objective_picker.select(0)
+        first_picker.select(0)
+        # The size that suits so many, unless the player keeps another one.
+        if not size_lock.button_pressed or not _size_fits(chosen,_size_id()):
+            _select_size(Conquest.best_size(chosen))
+    elif not chosen.is_empty() and (roster_picker.get_selected_id() != Conquest.ROSTER_ID or objective_picker.selected != 0 or not _size_fits(chosen,_size_id())):
+        chosen = ""
+        select_format("")
+    _format = chosen
+    var free: bool = format_picker.selected == 1
+    allies_picker.get_parent().visible = not free
+    rivals_picker.get_parent().visible = not free
+    free_picker.get_parent().visible = free
+    rounds_picker.get_parent().visible = not free
+    people_picker.get_parent().visible = not free and allies_picker.selected > 0 and not _over_wifi
+    # Two people over Wi-Fi: there is no computer to choose a level for.
+    level_picker.visible = plays_computer()
+    level_heading.visible = plays_computer()
+    for i in range(size_picker.item_count):
+        size_picker.set_item_disabled(i,not _size_fits(chosen,size_picker.get_item_id(i)))
+
+static func _size_fits(format: String, id: int) -> bool:
+    return Conquest.available_format(format,MapPreview.SIZES[id])
+
+# The cities and bases of the battle about to start, in their colours.
+func _preview_buildings(dims: Vector2i) -> Array:
+    var format: String = _format
+    var seed: int = Conquest.town_seed(scenario_picker.selected,int(seed_picker.value))
+    var key: Array = [map_preview.preview_map,seed,format,selected_factions,_nation_wishes.get(format,[]),_without()]
+    if key == _buildings_key:
+        return _buildings
+    _buildings_key = key.duplicate(true)
+    var land: Array = map_preview.preview_map
+    var economy: Dictionary = {}
+    if not format.is_empty():
+        economy = Conquest.deploy_format(format,land,false,seed,_without())["economy"]
+        if not economy.is_empty():
+            economy[Identity.Commands.FIELD][Identity.Commands.NATIONS] = _nations()
+    elif Conquest.available(scenario_picker.selected,dims):
+        economy = Conquest.deploy(scenario_picker.selected,land,seed,_without())["economy"]
+    var state := {Identity.STATE_FIELD:selected_factions,"economy":economy}
+    var list: Array = []
+    _cities = economy.get("sites",[]).filter(func(site): return site["kind"] == "city").size()
+    for site in economy.get("sites",[]):
+        list.append([site["pos"],Identity.color_for(state,Identity.seat_of(state,site,site["owner"])) if site["owner"] >= 0 else Color("#D5BE79")])
+    _buildings = list
+    return list
+
+# Nation of every command in the chosen format.
+func _nations() -> Array:
+    return Identity.roster(selected_factions,Conquest.Commands.FORMATS[_format]["sides"],_nation_wishes.get(_format,[])).duplicate()
+
+func _choose_nation(index: int, slot: int) -> void:
+    var wishes: Array = _nations()
+    wishes[_nation_commands[slot]] = str(Style.FACTIONS[index]["key"])
+    _nation_wishes[_format] = wishes
+    _changed(true)
+
+func _show_nations() -> void:
+    _nation_commands.clear()
+    var data: Dictionary = Conquest.Commands.FORMATS.get(_format,{})
+    var nations: Array = [] if _format.is_empty() else _nations()
+    var met := [0,0]
+    for command in range(nations.size()):
+        var side: int = data["sides"][command]
+        met[side] += 1
+        if met[side] == 1:
+            continue
+        var field: OptionButton = nation_pickers[_nation_commands.size()]
+        _nation_commands.append(command)
+        (field.get_parent().get_child(0) as Label).text = "Rival %d" % command if data.get("free",false) else "Rival %d" % met[1] if side == 1 else ("Jugador 2" if command in data["human"] else ("Aliado" if data["sides"].count(0) == 2 else "Aliado %d" % (met[0]-1)))
+        for i in range(field.item_count):
+            var key: String = str(Style.FACTIONS[i]["key"])
+            field.set_item_disabled(i,key in nations and key != nations[command])
+        field.select(Identity.index_for(nations[command]))
+    for i in range(nation_pickers.size()):
+        nation_pickers[i].get_parent().visible = i < _nation_commands.size()
+
+func _format_nations() -> String:
+    var sides: Array = Conquest.Commands.FORMATS[_format]["sides"]
+    var nations: Array = _nations()
+    var groups: Array = [[],[]]
+    var free: bool = Conquest.Commands.FORMATS[_format].get("free",false)
+    for command in range(sides.size()):
+        groups[int(command > 0) if free else sides[command]].append(Style.faction_info(Identity.index_for(nations[command]))["name"])
+    return "Tu bando: %s\nRivales: %s" % [" + ".join(groups[0])," + ".join(groups[1])]
+
+func _format_summary(base: String, dims: Vector2i) -> String:
+    var homes: Array = Conquest.homes(_format)
+    var own: Dictionary = Conquest.Layout.start_plan(dims,homes[0],homes[1])
+    var rival: Dictionary = Conquest.Layout.start_plan(dims,homes[1],homes[0])
+    var lines: PackedStringArray = base.split("\n")
+    var bond: String = "los aliados comparten visión y victoria"
+    if Conquest.Commands.FORMATS[_format].get("free",false):
+        bond = "nadie tiene aliados y gana el último en pie"
+    lines[-1] = "%s. Cada mando tiene su ciudad, su dinero y su turno; %s.\nEmpiezas con %d infantes y %d créditos; cada rival con %d y %d." % [
+        "%s · cada puesto, una persona o la IA" % format_name(_format).get_slice(" · ",0) if _over_wifi else format_name(_format),bond,own["infantry"],own["credits"],rival["infantry"],rival["credits"]]
+    return "\n".join(lines)
+
+# Edwin (23-dic): really everything at random, any kind of map, except what
+# the player keeps. Never submits an order or saves.
 func _generate_map() -> void:
-    # Change template as well as seed so the next roll visibly differs,
-    # even on compact maps. Generation never submits an order or saves.
-    var previous := int(seed_picker.value)
+    scenario_picker.select(Scenarios.WORLD_SCENARIO_ID)
+    if not size_lock.button_pressed:
+        var sizes: Array = range(size_picker.item_count).filter(func(i): return _size_fits(_format,size_picker.get_item_id(i)))
+        size_picker.select(sizes[randi()%sizes.size()])
+    if not biome_lock.button_pressed:
+        biome_picker.select(randi()%biome_picker.item_count)
+    if not weather_lock.button_pressed:
+        weather_picker.select(Weather.TYPES.find(Weather.pick(Weather.sky(Winter.from_index(biome_picker.selected)),randi())))
     var next := randi_range(Scenarios.MIN_SEED,Scenarios.MAX_SEED)
-    if Scenarios.seeded_template(next) == Scenarios.seeded_template(previous):
-        next += 1 if next < Scenarios.MAX_SEED else -1
-    if not Scenarios.uses_seed(scenario_picker.selected):
-        scenario_picker.select(Scenarios.RANDOM_SCENARIO_ID)
+    if next == int(seed_picker.value):
+        next = next%Scenarios.MAX_SEED+1
     seed_picker.value = next # Single value_changed refresh.
     map_scroll.scroll_vertical = 0
 
@@ -622,11 +855,22 @@ func _select_catalog_map(index: int) -> void:
         return
     var entry: Dictionary = Catalog.MAPS[index-1]
     scenario_picker.select(Scenarios.RANDOM_SCENARIO_ID)
-    size_picker.select(entry.size)
+    _select_size(entry.size)
     biome_picker.select(entry.biome)
     seed_picker.set_value_no_signal(entry.seed)
     _changed(true)
     map_scroll.scroll_vertical = 0
+
+# Over Wi-Fi the computer only plays the seats that nobody takes.
+func plays_computer() -> bool:
+    return not _over_wifi or not _format.is_empty()
+
+func computer_level() -> String:
+    return level_picker.level() if plays_computer() else Levels.USUAL
+
+# In a free-for-all somebody is always ahead of somebody: no points there.
+func rounds() -> int:
+    return 0 if format_picker.selected == 1 else ROUNDS[rounds_picker.selected]
 
 func options() -> Dictionary:
     var config := {
@@ -638,17 +882,27 @@ func options() -> Dictionary:
         "weather":weather_picker.get_selected_id(),
         "weather_cycle":weather_cycle_picker.get_selected_id(),
         "enemy_intel":enemy_intel_picker.get_selected_id(),
-        "economy":economy_picker.get_selected_id(),
+        "economy":1, # Every army recruits, so there is always production.
         "objective":objective_picker.get_selected_id(),
         "balance":balance_picker.get_selected_id(),
         "first":first_picker.get_selected_id(),
         "seed":int(seed_picker.value),
         "factions":selected_factions.duplicate(true)
     }
+    if rounds() > 0:
+        config.rounds = rounds()
+    if computer_level() != "":
+        config.level = computer_level()
     if objective_picker.selected == 1 and signal_picker.selected > 0:
         config.signal_target = SIGNAL_TARGETS[signal_picker.selected]
-    if roster_picker.selected==2 and evolution_toggle.button_pressed:
+    if evolution_toggle.button_pressed:
         config.evolution=true
+    if not _without().is_empty():
+        config.without = _without()
+    if not _format.is_empty():
+        config.format = _format
+        if _nation_wishes.get(_format,[]).size() > 0:
+            config.nations = _nations()
     return config
 
 func open_map_editor() -> void:
@@ -718,7 +972,7 @@ func _map_message(message: String, error: bool = false) -> void:
     map_code_status.add_theme_color_override("font_color",Color("#FFB3AA") if error else color)
 
 func _copy_map() -> void:
-    var code := MapCode.encode(scenario_picker.selected,size_picker.selected,
+    var code := MapCode.encode(scenario_picker.selected,_size_id(),
         biome_picker.selected,int(seed_picker.value))
     if code.is_empty():
         _map_message("No se pudo generar el código de este mapa.",true)
@@ -744,7 +998,7 @@ func _apply_map_code(code: String) -> void:
         _map_message("Código inválido o incompatible. Comprueba el código y la versión del juego.",true)
         return
     scenario_picker.select(choices["scenario"])
-    size_picker.select(choices["size"])
+    _select_size(choices["size"])
     biome_picker.select(choices["biome"])
     if choices.has("seed") and int(seed_picker.value) != choices["seed"]:
         seed_picker.value = choices["seed"] # value_changed refreshes the preview.

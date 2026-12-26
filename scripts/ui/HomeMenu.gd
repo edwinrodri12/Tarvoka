@@ -6,6 +6,7 @@ const SafeMenuExtent = preload("res://scripts/ui/MenuSafeLayout.gd")
 signal continue_requested
 signal story_requested
 signal skirmish_requested
+signal online_requested
 signal arsenal_requested
 signal settings_requested
 signal academy_requested
@@ -101,7 +102,7 @@ func _ready() -> void:
     brand_labels.add_child(_header_title)
     var slogan := Label.new()
     slogan.text = "ESTRATEGIA  ·  MANDO  ·  TERRITORIO"
-    slogan.add_theme_font_size_override("font_size",11)
+    slogan.add_theme_font_size_override("font_size",13)
     slogan.add_theme_color_override("font_color",Chrome.GOLD)
     brand_labels.add_child(slogan)
     var flex := Control.new()
@@ -145,12 +146,12 @@ func _ready() -> void:
     action_card.add_child(_navigation)
     var section := Label.new()
     section.text = "CENTRO DE OPERACIONES"
-    section.add_theme_font_size_override("font_size",12)
+    section.add_theme_font_size_override("font_size",13)
     section.add_theme_color_override("font_color",Chrome.GOLD)
     _navigation.add_child(section)
     _menu_option("Modo historia","La Red de Meridian  ·  50 capítulos","01",func(): story_requested.emit(),true,true)
     _menu_option("Escaramuza","Batallas y mapas personalizados","02",func(): skirmish_requested.emit())
-    _menu_option("Online","Multijugador en línea  ·  Próximamente","03",Callable(),false)
+    _menu_option("Online","Partidas por Wi-Fi entre varios teléfonos","03",func(): online_requested.emit())
     _menu_option("Arsenal","Unidades y modelos de TARVOKA","04",func(): arsenal_requested.emit())
     _menu_option("Partidas guardadas","Reanudar o cargar una batalla","05",func(): saves_requested.emit())
     _menu_option("Academia","Aprende las órdenes sin arriesgar tu partida","06",func(): academy_requested.emit(),true,false,"OpcionAcademia")
@@ -223,8 +224,8 @@ func _ready() -> void:
     _hero_subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
     hero_column.add_child(_hero_subtitle)
     _menu_caption = Label.new()
-    _menu_caption.text = "LA RED DE MERIDIAN  ·  EDICIÓN EN DESARROLLO"
-    _menu_caption.add_theme_font_size_override("font_size",11)
+    _menu_caption.text = "LA RED DE MERIDIAN"
+    _menu_caption.add_theme_font_size_override("font_size",13)
     _menu_caption.add_theme_color_override("font_color",Chrome.GOLD)
     _menu_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
     hero_column.add_child(_menu_caption)
@@ -325,9 +326,11 @@ func _reflow() -> void:
     # The extra Android insets reduce the content height even when the
     # viewport itself stays at 720. Keep all nine targets reachable inside the scroll.
     var inset := bounds.y < 710.0
-    _navigation.add_theme_constant_override("separation",4 if inset else 6)
+    # Nine rows fit without scrolling from 620 up.
+    _navigation.add_theme_constant_override("separation",3 if inset else (4 if small else 6))
+    _navigation.get_child(0).visible = not inset
     for button in _all_menu_buttons:
-        button.custom_minimum_size.y = 50 if inset else (54 if small else 58)
+        button.custom_minimum_size.y = 48 if inset else (50 if small else 58)
     hero.visible = not vertical and bounds.y >= 560 and bounds.x >= 960
     _header_title.add_theme_font_size_override("font_size",30 if small else 39)
     _continue_button.custom_minimum_size.x = 178 if bounds.x < 1100.0 else 204

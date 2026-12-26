@@ -27,7 +27,7 @@ func _run() -> void:
     var old_state: Dictionary = board.state.duplicate(true)
     screen._new_game()
     assert(board.state == old_state) # Must explicitly confirm before reset.
-    assert(dialog.dialog_text.contains("Simetrico"))
+    assert(dialog.dialog_text.contains("Simétrico"))
     dialog.confirmed.emit()
     assert(board.symmetric_setup)
     assert(board.current_scenario_id == 2)

@@ -20,9 +20,7 @@ func _initialize() -> void:
         for side in [0,1]:
             for fog in [false,true]:
                 for modern in [false,true]:
-                    var roster: Array = Roles.ORDER.duplicate()
-                    if modern:
-                        roster.append_array(Arsenal.ORDER)
+                    var roster: Array = Roles.catalog(modern)
                     var army: Array = Roles.modern_armies(true)
                     for unit in army:
                         var pos: Vector2i = unit["pos"]
@@ -90,10 +88,10 @@ func _initialize() -> void:
                             candidate["state"]["terrain"][0][0] = "mountain"
                             assert(state == immutable and old["state"]["units"][0]["probe"]["nested"] == [1,2])
                             compared += 1
-        assert(valid_before.size() == 296 and invalid_before.size() == 888)
+        assert(valid_before.size() == 304 and invalid_before.size() == 912)
         print("PURCHASE_SNAPSHOT_AB " + JSON.stringify({"map":"%dx%d" % [dims.x,dims.y],
             "valid":_metrics(valid_before,valid_after),"invalid":_metrics(invalid_before,invalid_after),"order":"ABBA/BAAB"}))
-    assert(compared == 3552 and legal == 888 and denied == 2664)
+    assert(compared == 3648 and legal == 912 and denied == 2736)
     print("PASS purchase snapshot parity: %d exact comparisons, %d legal purchases, %d detached denials" % [compared,legal,denied])
     quit(0)
 

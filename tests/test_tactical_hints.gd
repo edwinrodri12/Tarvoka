@@ -44,7 +44,7 @@ func _run() -> void:
     var preview: Dictionary = Combat.resolve(10, 8, 5, 0, 0)
     assert(int(options["attacks"][Vector2i(2, 2)]["damage"]) == int(preview["damage"]))
     assert(board.state == near_state)
-    assert(board.selected_unit_summary().contains("Danio estimado X: -5"))
+    assert(board.selected_unit_summary().contains("Daño estimado X: -5"))
     var same_state: Dictionary = board.state.duplicate(true)
     board.cancel_selection()
     assert(board.selected_id == "")

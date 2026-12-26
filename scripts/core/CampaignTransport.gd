@@ -3,6 +3,7 @@ extends RefCounted
 const Field = preload("res://scripts/core/CampaignGroundField.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
 const Turns = preload("res://scripts/core/Turns.gd")
+const Tape = preload("res://scripts/core/ActionTape.gd")
 
 const INFANTRY := ["line","scout","piercer","assault","engineer"]
 
@@ -15,6 +16,8 @@ static func embark(field: Dictionary, cargo: Array, carrier_id: String, id: Stri
         return false
     if Field.distance(carrier["pos"],passenger["pos"]) != 1:
         return false
+    if Tape.listening():
+        Tape.boarded(id,passenger["pos"],carrier["pos"])
     field["units"].erase(passenger)
     cargo.append(passenger)
     return true
@@ -32,6 +35,8 @@ static func unload(field: Dictionary, cargo: Array, carrier_id: String, destinat
         if unit["hp"] > 0 and unit["pos"] == destination:
             return false
     var passenger: Dictionary = cargo.pop_front()
+    if Tape.listening():
+        Tape.landed(passenger["id"],carrier["pos"],destination)
     passenger["pos"] = destination
     passenger["acted"] = true
     passenger["moved"] = true

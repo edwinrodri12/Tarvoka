@@ -24,7 +24,7 @@ func _run() -> void:
 
     assert(MapCode.encode(4,2,5,235789) == RANDOM)
     assert(MapCode.encode(3,1,1,12345) == FIXED)
-    for size_id in range(3):
+    for size_id in range(6):
         for biome in range(9):
             for scenario in range(4):
                 var fixed := MapCode.encode(scenario,size_id,biome,999999)
@@ -36,7 +36,10 @@ func _run() -> void:
                 var geo := MapCode.encode(5,size_id,biome,value)
                 assert(MapCode.decode(geo) == {
                     "scenario":5,"size":size_id,"biome":biome,"seed":value})
-    for fields in [[-1,1,1,1],[6,1,1,1],[4,-1,1,1],[4,3,1,1],[4,1,-1,1],
+                var world := MapCode.encode(6,size_id,biome,value)
+                assert(MapCode.decode(world) == {
+                    "scenario":6,"size":size_id,"biome":biome,"seed":value})
+    for fields in [[-1,1,1,1],[7,1,1,1],[4,-1,1,1],[4,6,1,1],[6,1,1,0],[4,1,-1,1],
             [4,1,9,1],[5,1,1,0],[4,1,1,0],[4,1,1,1000000]]:
         assert(MapCode.encode(fields[0],fields[1],fields[2],fields[3]).is_empty())
     for index in range(RANDOM.length()):
@@ -46,14 +49,16 @@ func _run() -> void:
     for bad in ["",RANDOM+"-",RANDOM+" ".repeat(65),RANDOM.replace("425","4.5"),
             FIXED.replace("000000","000001"),RANDOM.replace("235789","+35789"),"{}"]:
         assert(MapCode.decode(bad).is_empty())
-    print("PASS TV1 map codes: 432 round trips, canonical vectors, range and corruption checks")
+    print("PASS TV1 map codes: 1188 round trips, canonical vectors, range and corruption checks")
 
     var app: Control = load("res://scenes/Main.tscn").instantiate()
     root.add_child(app)
     await process_frame
     app.home_menu.primary_buttons["Escaramuza"].pressed.emit()
     var setup = app.skirmish_setup
-    setup.apply_preset(2)
+    setup.apply_defaults()
+    setup.objective_picker.select(1)
+    setup._changed(true)
     setup.weather_picker.select(1)
     setup.weather_cycle_picker.select(1)
     setup._changed(true)

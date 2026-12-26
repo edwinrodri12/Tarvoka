@@ -8,6 +8,7 @@ const Roles=preload("res://scripts/core/UnitRoles.gd")
 const Distance=preload("res://scripts/ui/CivilianCityDistanceLODV6.gd")
 
 func _initialize() -> void:
+    preload("res://tests/reduced_models.gd").buildings()
     call_deferred("_run")
 
 func _run() -> void:
@@ -27,13 +28,8 @@ func _run() -> void:
     assert(viewer._scene!=null)
     var probe=viewer.city_perf_probe
     assert(probe!=null and not probe.visible)
-    var fps_button: Button=null
-    for child in viewer._three_d_shortcuts.get_children():
-        if child is Button and child.text=="FPS":
-            fps_button=child
-            break
-    assert(fps_button!=null and fps_button.visible)
-    fps_button.pressed.emit()
+    main._toggle_view_option("fps")
+    viewer.apply_view_options()
     assert(probe.visible and probe.is_processing())
     assert(probe.scene_root==viewer._scene)
     var first: Dictionary=probe.snapshot()
@@ -103,9 +99,11 @@ func _run() -> void:
     assert(board.state==untouched)
 
     # A second press disables sampling and restores an unobstructed HUD.
-    fps_button.pressed.emit()
+    main._toggle_view_option("fps")
+    viewer.apply_view_options()
     assert(not probe.visible and not probe.is_processing())
-    fps_button.pressed.emit()
+    main._toggle_view_option("fps")
+    viewer.apply_view_options()
     assert(probe.visible)
     viewer.close_view()
     assert(not viewer.visible)

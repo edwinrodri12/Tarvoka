@@ -7,10 +7,15 @@ const Weather = preload("res://scripts/core/Weather.gd")
 const WIDTH := 10
 const HEIGHT := 8
 const TERRAIN_COST := {"plain": 1, "forest": 2, "road": 1, "mountain": 3, "water": -1}
-const DIRECTIONS := [Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT]
+static var DIRECTIONS := [Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT]
 
-const LARGE_SIZES := [Vector2i(24,18), Vector2i(40,30)]
-const MAX_AREA := 1200
+static var LARGE_SIZES := [Vector2i(16,12), Vector2i(24,18), Vector2i(32,24), Vector2i(40,30), Vector2i(48,36)]
+const MAX_AREA := 1728
+# Every size by its identifier, the one of saved choices and TV1 codes: the
+# first three came first. SIZE_ORDER goes from the smallest to the biggest.
+static var SIZES := [Vector2i(10,8), Vector2i(24,18), Vector2i(40,30), Vector2i(16,12), Vector2i(32,24), Vector2i(48,36)]
+static var CLASSIC_SIZES := [Vector2i(10,8), Vector2i(24,18), Vector2i(40,30)]
+static var SIZE_ORDER := [0,3,1,4,2,5]
 
 static func map_size(terrain: Array) -> Vector2i:
     if terrain.is_empty() or not (terrain[0] is Array):

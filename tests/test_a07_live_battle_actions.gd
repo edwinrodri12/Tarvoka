@@ -164,12 +164,13 @@ func _test_crash_clock_edges() -> void:
     wrecks.advance(NAN)
     wrecks.advance(INF)
     wrecks.advance(-0.25)
-    check(wrecks.count()==1 and not aircraft.visible and aircraft.position.is_equal_approx(origin),
+    check(wrecks.count()==1 and Models.fighter_damage_stage(aircraft)<4 and aircraft.position.is_equal_approx(origin),
         "invalid crash deltas cannot consume delay or change pose")
     wrecks.advance(0.20)
-    check(not aircraft.visible,"crash remains hidden before scheduled start")
+    check(aircraft.visible and Models.fighter_damage_stage(aircraft)<4 and aircraft.position.is_equal_approx(origin),
+        "it stays in the air, unbroken, before the scheduled start")
     wrecks.advance(0.15)
-    check(aircraft.visible and aircraft.position.y<origin.y,"crash advances after valid delay")
+    check(aircraft.visible and Models.fighter_damage_stage(aircraft)==4 and aircraft.position.y<origin.y,"crash advances after valid delay")
     aircraft.free()
     wrecks.advance(0.10)
     check(wrecks.count()==0 and not wrecks.is_processing() and wrecks.is_queued_for_deletion(),
@@ -329,10 +330,10 @@ func _run() -> void:
             not wreck.has_meta("cell") and not wreck.has_meta("faction") and
             not wreck.has_meta("selected") and bool(wreck.get_meta("tarvoka_a07_crash_visual_only",false)),
             "actual old model adopted, no selectable unit or duplicate actor")
-        check(Models.fighter_damage_stage(wreck)==4 and not wreck.visible,"D4 scheduled behind confirmed shot")
+        check(Models.fighter_damage_stage(wreck)<4 and wreck.visible,"still flying until the confirmed shot reaches it")
         var altitude: float=wreck.position.y
         wrecks.call("advance",0.70)
-        check(wreck.visible and wreck.position.y<altitude,"real damaged model falls toward terrain")
+        check(wreck.visible and Models.fighter_damage_stage(wreck)==4 and wreck.position.y<altitude,"real damaged model falls toward terrain")
         await _capture("a07-battle-crash")
         wrecks.call("advance",2.0)
         await process_frame

@@ -16,10 +16,13 @@ signal end_turn_requested
 signal zoom_requested(step: int)
 signal center_requested
 signal resupply_requested
+signal undo_requested
+signal cargo_requested
 signal unit_details_requested(unit_id: String)
 signal safe_layout_changed
 
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
+const ViewMode = preload("res://scripts/ui/BattleViewMode.gd")
 const Factions = preload("res://scripts/ui/VisualStyle.gd")
 const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
@@ -73,6 +76,8 @@ var _advisory_order_snapshot: Dictionary = {}
 var order_cancel: Button
 var end_turn_button: Button
 var supply_button: Button
+var undo_button: Button
+var cargo_button: Button
 var camp_action_button: Button
 var camp_confirm_button: Button
 var attack_target_button: Button
@@ -158,7 +163,7 @@ func _build() -> void:
     signal_label.clip_text = true
     signal_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
     signal_label.hide()
-    autosave_notice = _label(turn_status,"SIN GUARDAR",11,Color("#FFC078"))
+    autosave_notice = _label(turn_status,"SIN GUARDAR",13,Color("#FFC078"))
     autosave_notice.name = "AvisoAutoguardadoMovil"
     autosave_notice.clip_text = true
     autosave_notice.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -273,14 +278,16 @@ func _build() -> void:
         var focus_style: StyleBoxFlat = Chrome.box_style(Color.TRANSPARENT,Chrome.GOLD,7,4)
         button.add_theme_stylebox_override("focus",focus_style)
 
-    idle_label = _label(self,"Selecciona una unidad para actuar",13,Chrome.GOLD)
+    idle_label = _label(self,"Selecciona una unidad para actuar",15,Color.WHITE)
     _corner(idle_label,Control.PRESET_BOTTOM_LEFT,12,-42,325,-11)
     idle_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-    idle_label.add_theme_constant_override("outline_size",3)
+    idle_label.add_theme_constant_override("outline_size",7)
     idle_label.add_theme_color_override("font_outline_color",Color("#09131C"))
 
     unit_panel = PanelContainer.new()
     unit_panel.name = "FichaContextualDeUnidad"
+    # It stands on the bottom edge: what does not fit goes up, not out.
+    unit_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
     unit_panel.mouse_filter = Control.MOUSE_FILTER_STOP
     unit_panel.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
     unit_panel.tooltip_text = "Toca para abrir todas las características de esta unidad"
@@ -304,12 +311,12 @@ func _build() -> void:
     unit_row.add_child(unit_words)
     unit_name = _label(unit_words,"",15,Chrome.TEXT)
     unit_name.clip_text = true
-    unit_stats = _label(unit_words,"",12,Chrome.GOLD)
+    unit_stats = _label(unit_words,"",14,Chrome.GOLD)
     unit_stats.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     camp_action_button=Button.new()
     camp_action_button.name="OrdenCampamentoContextual"
     camp_action_button.custom_minimum_size=Vector2(82,44)
-    camp_action_button.add_theme_font_size_override("font_size",11)
+    camp_action_button.add_theme_font_size_override("font_size",13)
     camp_action_button.pressed.connect(func(): camp_action_requested.emit())
     unit_row.add_child(camp_action_button)
     camp_action_button.hide()
@@ -329,8 +336,8 @@ func _build() -> void:
     order_words.mouse_filter = Control.MOUSE_FILTER_IGNORE
     order_row.add_child(order_words)
     order_title = _label(order_words,"",14,Chrome.GOLD)
-    order_detail = _label(order_words,"",12,Chrome.TEXT)
-    order_advisory = _label(order_words,"",11,Chrome.GOLD)
+    order_detail = _label(order_words,"",13,Chrome.TEXT)
+    order_advisory = _label(order_words,"",13,Chrome.GOLD)
     for line in [order_title,order_detail,order_advisory]:
         line.clip_text = true
         line.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -380,9 +387,29 @@ func _build() -> void:
     supply_button.pressed.connect(func(): resupply_requested.emit())
     add_child(supply_button)
     _corner(supply_button,Control.PRESET_BOTTOM_RIGHT,-337,-65,-202,-19)
+    cargo_button = Button.new()
+    cargo_button.name = "TransporteContextual"
+    cargo_button.custom_minimum_size = Vector2(132,44)
+    cargo_button.clip_text = true
+    cargo_button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+    cargo_button.add_theme_font_size_override("font_size",14)
+    cargo_button.pressed.connect(func(): cargo_requested.emit())
+    Chrome.emphasize(cargo_button,"primary")
+    add_child(cargo_button)
+    _corner(cargo_button,Control.PRESET_BOTTOM_RIGHT,-425,-122,-202,-70)
+    undo_button = Button.new()
+    undo_button.name = "DeshacerMovimiento"
+    undo_button.text = "↶ DESHACER"
+    undo_button.tooltip_text = "Devuelve la unidad a la casilla de la que salió"
+    undo_button.custom_minimum_size = Vector2(132,44)
+    undo_button.pressed.connect(func(): undo_requested.emit())
+    add_child(undo_button)
+    _corner(undo_button,Control.PRESET_BOTTOM_RIGHT,-192,-122,-9,-78)
     unit_panel.hide()
     order_panel.hide()
     supply_button.hide()
+    undo_button.hide()
+    cargo_button.hide()
 
 func _on_unit_card_input(event: InputEvent) -> void:
     # Android may deliver a direct screen touch instead of an emulated
@@ -538,6 +565,8 @@ func _clear_unavailable_projection() -> void:
     camp_confirm_button.disabled = true
     supply_button.hide()
     supply_button.disabled = true
+    undo_button.hide()
+    cargo_button.hide()
     end_turn_button.disabled = true
     end_turn_button.tooltip_text = "Estado de turno no válido"
     # Cancellation remains available; never silently discard a prepared order.
@@ -588,7 +617,8 @@ func _refresh_signal(state: Dictionary) -> void:
     var facts: Dictionary = TurnReadout.strategic_header(state,bool(board.ai_enabled)) if state.has("control") else {}
     var summary := ""
     if facts.get("relay_visible",false):
-        summary = "Azul %d · Rojo %d · Meta %d" % [facts["signal"][0],facts["signal"][1],facts.signal_target]
+        var own: int = 0 if bool(board.ai_enabled) else int(state["faction"])
+        summary = "Tú %d · Rival %d · Meta %d" % [facts["signal"][own],facts["signal"][1-own],facts.signal_target]
     signal_label.text = summary
     signal_label.visible = not summary.is_empty() and not autosave_notice.visible
     objective_button.tooltip_text = facts.get("relay_text","Misión y objetivos") if not summary.is_empty() else "Misión y objetivos"
@@ -602,7 +632,10 @@ func refresh_from_board() -> void:
     _clear_order_advisory()
     if board == null or faction_crest == null:
         return
-    var state: Dictionary = board.state
+    # While a turn is told, the battle as it was when it began: whose turn it
+    # is, and the funds and the score that go with it.
+    var told: bool = board.has_method("telling") and board.telling()
+    var state: Dictionary = board.acting() if told else board.state
     if not _valid_view_authority(state):
         _clear_unavailable_projection()
         return
@@ -615,7 +648,8 @@ func refresh_from_board() -> void:
     var control_locked: bool = campaign_locked or ai_running
     last_viewer = viewer
     faction_crest.texture = Factions.emblem_texture(
-        Identity.index_for(Identity.key_for(state,viewer)))
+        # With several commands, the arms of the one on duty.
+        Identity.index_for(Identity.key_for(state,side if Identity.Commands.present(state.get("economy")) else viewer)))
     var reading: Dictionary = TurnReadout.snapshot(
         state,str(board.selected_id),board.pending_order,bool(board.ai_enabled))
     turn_label.text = str(reading.get("title","TURNO"))
@@ -638,7 +672,9 @@ func refresh_from_board() -> void:
     idle_label.visible = not has_unit
     match str(reading.get("state","")):
         "enemy":
-            idle_label.text = "Turno rival · espera"
+            idle_label.text = "Turno rival · toca para adelantar" if told else "Turno rival · espera"
+        "ally":
+            idle_label.text = "Turno aliado · toca para adelantar" if told else "Turno aliado · espera"
         "finished":
             idle_label.text = "Batalla finalizada"
         "opening_finished":
@@ -658,7 +694,10 @@ func refresh_from_board() -> void:
     if has_unit:
         var role: String = str(selected.get("role","line"))
         unit_name.text = Roles.label(role)
-        var tint: Color = Identity.color_for(state,viewer)
+        var seat: int = Identity.seat_of(state,selected,viewer)
+        if not Identity.Commands.same(state.get("economy"),selected,Identity.Commands.in_hand(state.get("economy"),viewer)):
+            unit_name.text += " · ALIADO"
+        var tint: Color = Identity.color_for(state,seat)
         if unit_icon.get("role") != role or unit_icon.get("faction_tint") != tint:
             unit_icon.call("configure",role,tint)
         var max_hp: int = maxi(int(selected["hp"]),int(Roles.PROFILES.get(role,Arsenal.profile(role)).get("hp",0)))
@@ -682,6 +721,16 @@ func refresh_from_board() -> void:
             # service line. A service forecast retains visual priority.
             if service_text.is_empty():
                 unit_stats.text+="\n"+camp_text
+        # What a transport of one's own carries comes before anything else.
+        var aboard: Array = selected["cargo"] if selected.get("cargo") is Array else []
+        if not aboard.is_empty():
+            service_text = "Lleva: "+", ".join(aboard.map(func(rider): return Roles.label(rider["role"])))
+            unit_stats.text = unit_stats.text.get_slice("\n",0)+"\n"+service_text
+            unit_panel.tooltip_text += "\n"+service_text
+        if service_text.is_empty() and TacticalHints.BattleActions.Electronic.jammed(selected,state["units"]):
+            service_text = "INTERFERIDO · no puede atacar"
+            unit_stats.text = unit_stats.text.get_slice("\n",0)+"\n"+service_text
+            unit_panel.tooltip_text += "\n"+TacticalHints.BattleActions.Electronic.NOTICE
         # The second line falls back to what this unit can hit and from how
         # far. Service and camp lines keep priority on the compact card.
         if service_text.is_empty() and local_camp.is_empty():
@@ -719,7 +768,7 @@ func refresh_from_board() -> void:
                     pending_order_available=true
                     order_title.text="CONFIRMAR CONSTRUCCIÓN" if kind=="deploy_camp" else "CONFIRMAR ATQ. CAMP."
                     var detail: Dictionary=camp["details"]
-                    order_detail.text="%s · %d cr." % [camp["target_id"],int(detail["cost"])] if kind=="deploy_camp" else Report.camp_attack_readout(camp)
+                    order_detail.text="%s · %d cr." % [TacticalHints.Camps.EFFECTS[camp["target_id"]],int(detail["cost"])] if kind=="deploy_camp" else Report.camp_attack_readout(camp)
                     order_detail.tooltip_text=order_detail.text if kind=="deploy_camp" else "%s · -%d PV previstos" % [order_detail.text,int(detail["damage"])]
                     camp_confirm_button.disabled=false
                     camp_confirm_button.tooltip_text="Confirmar orden de campamento"
@@ -755,7 +804,7 @@ func refresh_from_board() -> void:
         _advisory_order_snapshot=board.pending_order.duplicate(true)
     end_turn_button.disabled = (
         winner != -1 or control_locked or not order.is_empty() or
-        (bool(board.ai_enabled) and side != 0))
+        not Identity.Commands.at_the_controls(state,bool(board.ai_enabled)))
     if winner != -1:
         end_turn_button.tooltip_text = "La batalla ha finalizado"
     elif campaign_locked:
@@ -764,12 +813,17 @@ func refresh_from_board() -> void:
         end_turn_button.tooltip_text = "Espera a que termine el turno rival"
     elif not order.is_empty():
         end_turn_button.tooltip_text = "Confirma o cancela la orden pendiente"
-    elif bool(board.ai_enabled) and side != 0:
+    elif not Identity.Commands.at_the_controls(state,bool(board.ai_enabled)):
         end_turn_button.tooltip_text = "Espera a que termine el turno rival"
     else:
         end_turn_button.tooltip_text = "Finalizar tu turno"
     supply_button.visible = has_unit and winner == -1 and not control_locked and bool(board.can_resupply_selected())
     supply_button.disabled = not supply_button.visible
+    undo_button.visible = board.has_method("can_undo_move") and bool(board.can_undo_move())
+    var cargo: Dictionary = board.cargo_action() if has_unit and not control_locked and board.has_method("cargo_action") else {}
+    cargo_button.visible = not cargo.is_empty()
+    cargo_button.text = cargo.get("text","")
+    cargo_button.tooltip_text = cargo.get("tooltip","")
 
 func set_map_tools_open(open: bool) -> void:
     _map_tools_open = open
@@ -856,11 +910,12 @@ func reflow_for_size(viewport: Vector2) -> void:
         return
     if _safe_hud_layout:
         viewport = size
-    compact_phone = viewport.x < 1000.0 or viewport.y < 530.0
+    compact_phone = viewport.x < 980.0 or viewport.y < 530.0
+    var tiny: bool = ViewMode.small_letters(compact_phone)
     game_label.visible = not compact_phone
-    weather_label.add_theme_font_size_override("font_size",11 if compact_phone else 14)
-    turn_label.add_theme_font_size_override("font_size",12 if compact_phone else 15)
-    signal_label.add_theme_font_size_override("font_size",11 if compact_phone else 13)
+    weather_label.add_theme_font_size_override("font_size",11 if tiny else 14)
+    turn_label.add_theme_font_size_override("font_size",12 if tiny else 15)
+    signal_label.add_theme_font_size_override("font_size",11 if tiny else 13)
     # A clipped label has no intrinsic width. The old compact row hid the
     # only expanding sibling (game_label), collapsing the turn title.
     turn_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -872,7 +927,7 @@ func reflow_for_size(viewport: Vector2) -> void:
     faction_crest.custom_minimum_size = (
         Vector2(28,28) if compact_phone else Vector2(37,37))
     credits_label.add_theme_font_size_override(
-        "font_size",11 if compact_phone else 14)
+        "font_size",11 if tiny else 14)
     radar.custom_minimum_size = Vector2.ZERO
     if compact_phone:
         # Use the actual themed button minimum, not just the nominal 44px
@@ -887,24 +942,28 @@ func reflow_for_size(viewport: Vector2) -> void:
         var radar_bottom: float = clampf(viewport.y - 120.0 - camera_height, 97.0, 145.0)
         _corner(radar_panel,Control.PRESET_TOP_LEFT,9,61,150,radar_bottom)
         _corner(camera_buttons,Control.PRESET_TOP_LEFT,9,radar_bottom+9.0,155,radar_bottom+9.0+camera_height)
-        _corner(unit_panel,Control.PRESET_BOTTOM_LEFT,9,-102,minf(273.0,viewport.x - 198.0),-9)
+        # Larger letters need a wider card to keep its two lines.
+        _corner(unit_panel,Control.PRESET_BOTTOM_LEFT,9,-102,minf(273.0 if tiny else 330.0,viewport.x - 198.0),-9)
         _corner(idle_label,Control.PRESET_BOTTOM_LEFT,12,-38,240,-9)
         _corner(order_panel,Control.PRESET_CENTER_TOP,-155,66,155,118)
         if viewport.x < 650.0:
             # Keep the order notice to the right of the minimap, not over it.
             _corner(order_panel,Control.PRESET_TOP_RIGHT,-320,66,-9,118)
         _corner(end_turn_button,Control.PRESET_BOTTOM_RIGHT,-193,-67,-9,-9)
+        _corner(undo_button,Control.PRESET_BOTTOM_RIGHT,-193,-198 if viewport.x < 650.0 else -121,-9,-154 if viewport.x < 650.0 else -77)
         if viewport.x < 650.0:
             # On exceptionally narrow horizontal windows the supply button
             # would collide with the unit card. Stack it above End Turn.
             _corner(supply_button,Control.PRESET_BOTTOM_RIGHT,-183,-146,-9,-86)
+            _corner(cargo_button,Control.PRESET_BOTTOM_RIGHT,-392,-162,-196,-110)
         else:
             _corner(supply_button,Control.PRESET_BOTTOM_RIGHT,-358,-70,-205,-10)
+            _corner(cargo_button,Control.PRESET_BOTTOM_RIGHT,-425,-126,-205,-77)
         unit_icon.custom_minimum_size = Vector2(52,52)
-        unit_name.add_theme_font_size_override("font_size",13)
-        unit_stats.add_theme_font_size_override("font_size",11)
-        order_title.add_theme_font_size_override("font_size",12)
-        order_detail.add_theme_font_size_override("font_size",11)
+        unit_name.add_theme_font_size_override("font_size",13 if tiny else 15)
+        unit_stats.add_theme_font_size_override("font_size",11 if tiny else 13)
+        order_title.add_theme_font_size_override("font_size",12 if tiny else 14)
+        order_detail.add_theme_font_size_override("font_size",11 if tiny else 13)
     else:
         _corner(radar_panel,Control.PRESET_TOP_LEFT,10,65,188,178)
         camera_buttons.vertical = true
@@ -913,9 +972,11 @@ func reflow_for_size(viewport: Vector2) -> void:
         _corner(idle_label,Control.PRESET_BOTTOM_LEFT,12,-42,325,-11)
         _corner(order_panel,Control.PRESET_CENTER_TOP,-190,70,190,127)
         _corner(end_turn_button,Control.PRESET_BOTTOM_RIGHT,-205,-74,-11,-12)
+        _corner(undo_button,Control.PRESET_BOTTOM_RIGHT,-205,-128,-11,-84)
         _corner(supply_button,Control.PRESET_BOTTOM_RIGHT,-378,-78,-217,-12)
+        _corner(cargo_button,Control.PRESET_BOTTOM_RIGHT,-447,-136,-217,-84)
         unit_icon.custom_minimum_size = Vector2(65,65)
         unit_name.add_theme_font_size_override("font_size",15)
-        unit_stats.add_theme_font_size_override("font_size",12)
+        unit_stats.add_theme_font_size_override("font_size",14)
         order_title.add_theme_font_size_override("font_size",14)
-        order_detail.add_theme_font_size_override("font_size",12)
+        order_detail.add_theme_font_size_override("font_size",13)

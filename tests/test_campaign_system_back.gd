@@ -1,11 +1,16 @@
 extends SceneTree
 
+# Written for the first map of the chapters, which old saves keep; the maps of
+# today are in test_campaign_new_maps.
+const StoryMaps = preload("res://scripts/core/CampaignMaps.gd")
+
 const Storage = preload("res://tests/qa_isolated_user_data.gd")
 const Navigation = preload("res://scripts/ui/CampaignNavigation.gd")
 const Catalog = preload("res://scripts/core/CampaignScenarioCatalog.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 
 func _initialize() -> void:
+    StoryMaps.edition = StoryMaps.FIRST
     call_deferred("_run")
 
 func _settle(frames: int = 3) -> void:
@@ -71,6 +76,11 @@ func _run() -> void:
                 assert(not moves.is_empty())
                 board.tap_tactical_cell(moves.keys()[0])
                 assert(not board.pending_order.is_empty())
+                # The briefing lies over the map: Back closes it before the order.
+                if screen.shell.briefing_open():
+                    screen.propagate_notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+                    await _settle()
+                    assert(not screen.shell.briefing_open() and not board.pending_order.is_empty())
                 screen.propagate_notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
                 await _settle()
                 assert(board.pending_order.is_empty() and board.state==before)

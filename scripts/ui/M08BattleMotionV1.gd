@@ -31,9 +31,9 @@ static func _released_art(scene:Node3D,model:Node3D)->bool:
     var revision:String=str(model.get_meta("m08_art_revision",""))
     if lod in [6,8]:
         return revision==TACTICAL_REVISION
-    # Full art is accepted ONLY from the actual high-quality battle factory,
-    # not from detached Studio inspection or mismatched revision metadata.
-    return lod==13 and revision=="1.7" and bool(scene.get_meta("render_stats",{}).get("high_quality",false)) and bool(model.get_meta("tarvoka_high_quality_requested",false))
+    # Full art is accepted ONLY from the actual battle factory, not from
+    # detached Studio inspection or mismatched revision metadata.
+    return lod==13 and revision=="1.7" and scene.has_meta("render_stats") and bool(model.get_meta("tarvoka_high_quality_requested",false))
 
 static func public_model(scene:Node3D,id:String)->Node3D:
     if not is_instance_valid(scene) or id.is_empty():

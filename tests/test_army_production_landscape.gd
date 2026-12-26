@@ -22,7 +22,7 @@ func _run() -> void:
     var original: Dictionary = main.board.state.duplicate(true)
     var menu: Control = main.command_menu
     menu.simple_catalog = false # the A/B comparator stays available behind this flag
-    menu.open_for(main.board,"Ejercito")
+    menu.open_for(main.board,"Ejército")
     assert(menu.tabs.current_tab == 1)
     assert(menu.army_columns != null and menu.army_columns.get_child_count() == 2)
     assert(not menu.army_columns.vertical)
@@ -56,7 +56,7 @@ func _run() -> void:
         clone["id"] = "CATALOG%d" % i
         many["units"].append(clone)
     main.board.state = many
-    menu.open_for(main.board,"Ejercito")
+    menu.open_for(main.board,"Ejército")
     var expected: int = 0
     for unit in many.get("units",[]):
         if unit is Dictionary and int(unit.get("faction",-1)) == 0 and int(unit.get("hp",0)) > 0:
@@ -71,7 +71,7 @@ func _run() -> void:
     main.board.new_game(0,false,false,false,true,true,true)
     main.board.selected_factory_pos = Vector2i(0,3)
     var before_production: Dictionary = main.board.state.duplicate(true)
-    menu.open_for(main.board,"Produccion")
+    menu.open_for(main.board,"Producción")
     assert(menu.tabs.current_tab == 2)
     assert(menu.production_columns != null and menu.production_columns.get_child_count() == 2)
     assert(not menu.production_columns.vertical)
@@ -141,7 +141,7 @@ func _run() -> void:
     assert(main.board.selected_factory_pos == other_pos)
     assert(main.board.state == before_production)
     main.board.selected_factory_pos = old_pos
-    menu.open_for(main.board,"Produccion")
+    menu.open_for(main.board,"Producción")
     assert(main.board.selected_factory_pos == old_pos)
     # Tapping PRODUCIR opens a modal, and does not instantly purchase.
     var has_ready := false
@@ -163,7 +163,7 @@ func _run() -> void:
     var poor: Dictionary = before_production.duplicate(true)
     poor["economy"]["credits"][0] = 0
     main.board.state = poor
-    menu.open_for(main.board,"Produccion")
+    menu.open_for(main.board,"Producción")
     for role in menu.production_purchase_buttons:
         assert(menu.production_purchase_buttons[role].disabled)
     assert(main.board.state == poor)
@@ -173,7 +173,7 @@ func _run() -> void:
     var board:Control=main.board
     board.state=before_production.duplicate(true)
     board.selected_factory_pos=old_pos
-    menu.open_for(board,"Produccion")
+    menu.open_for(board,"Producción")
     assert(menu.production_available_count>0 and menu.production_funds_label.text.contains("LISTA PARA PRODUCIR"))
     var legal_state:Dictionary=board.state.duplicate(true)
     var checked:=0
@@ -312,7 +312,7 @@ func _check_public_roster(main: Control, menu: Control) -> void:
                 var before: Dictionary = state.duplicate(true)
                 board.state = state
                 board.ai_enabled = false
-                menu.open_for(board,"Ejercito")
+                menu.open_for(board,"Ejército")
                 menu._select_army_unit("A")
                 assert(menu.army_selected_id == "A" and menu.army_stats_grid != null)
                 var has_unavailable: bool = false
@@ -327,19 +327,19 @@ func _check_public_roster(main: Control, menu: Control) -> void:
                 assert(board.state == before)
                 flag_cases += 1
         board.state = ambiguous
-        menu.open_for(board,"Ejercito")
+        menu.open_for(board,"Ejército")
         assert(menu.army_row_nodes.keys() == ["B"] and menu.army_selected_id == "B")
         menu._select_army_unit("A")
         assert(menu.army_selected_id == "B")
         board.state = base
-        menu.open_for(board,"Ejercito")
+        menu.open_for(board,"Ejército")
         assert(menu.army_row_nodes.size() == 2 and menu.army_filter_picker.get_item_text(1) == "SIN ACTUAR · 2")
         assert(base == frozen)
     assert(cases == 50 and flag_cases == 24)
     board.cancel_selection()
     board.state = original
     board.ai_enabled = original_ai
-    menu.open_for(board,"Ejercito")
+    menu.open_for(board,"Ejército")
     print("PASS command public roster: 50 malformed or ambiguous records, 24 native flag cases, both viewers and exact recovery")
 
 func _check_live_scroll(main:Control,menu:Control)->void:
@@ -357,7 +357,7 @@ func _check_live_scroll(main:Control,menu:Control)->void:
     board.cancel_selection()
     board.state=Session.start(units,terrain)
     board.ai_enabled=false
-    menu.open_for(board,"Ejercito")
+    menu.open_for(board,"Ejército")
     await process_frame
     await process_frame
     var bar:VScrollBar=menu.army_list_scroll.get_v_scroll_bar()
@@ -382,7 +382,7 @@ func _check_live_scroll(main:Control,menu:Control)->void:
     main._process(0.0)
     assert(not menu._pending_scroll_restore.is_empty())
     menu.hide()
-    menu.open_for(board,"Ejercito")
+    menu.open_for(board,"Ejército")
     await process_frame
     await process_frame
     await process_frame
@@ -480,7 +480,7 @@ func _check_army_navigation_gates(main: Control, menu: Control) -> void:
     for mode in ["comparison","campaign","ai_running","pending","rival","terminal"]:
         board.state = original.duplicate(true)
         board.ai_enabled = true
-        menu.open_for(board,"Ejercito")
+        menu.open_for(board,"Ejército")
         var prior: Array[Button] = _map_buttons(menu)
         assert(prior.size() >= 2 and prior.all(func(button): return not button.disabled))
         match mode:
@@ -524,7 +524,7 @@ func _check_army_navigation_gates(main: Control, menu: Control) -> void:
     board.cancel_selection()
     board.ai_enabled = original_ai
     board.state = original.duplicate(true)
-    menu.open_for(board,"Ejercito")
+    menu.open_for(board,"Ejército")
     assert(denied == 6 and recoveries == 6)
     print("PASS command army navigation: six locked native catalogs, stale and disabled signals denied, six legal recoveries")
 

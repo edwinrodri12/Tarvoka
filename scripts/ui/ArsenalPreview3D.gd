@@ -15,11 +15,13 @@ var _pending := false
 var _yaw := 0.0
 var _zoom := 1.0
 var _elapsed := 0.0
+var _framed := Transform3D.IDENTITY
 var _touches := {}
 
 func _ready() -> void:
     set_process(false)
     visibility_changed.connect(_schedule)
+    resized.connect(_fit_view)
     mouse_filter = Control.MOUSE_FILTER_STOP
     mouse_default_cursor_shape = Control.CURSOR_DRAG
     tooltip_text = "Arrastra para girar · Pellizca para acercar"
@@ -40,6 +42,10 @@ func _schedule() -> void:
     if not is_visible_in_tree():
         _touches.clear()
         if _view != null:
+            # The renderer may still have these waiting for their first
+            # update; let go of each mesh before it dies with its node.
+            for piece in _view.find_children("*","MeshInstance3D",true,false):
+                (piece as MeshInstance3D).mesh = null
             _view.free()
             _view = null
             _loaded = ""
@@ -54,12 +60,13 @@ func _refresh() -> void:
         return
     if _view == null:
         _view = SubViewport.new()
-        _view.size = Vector2i(384,384)
+        _view.msaa_3d = Viewport.MSAA_4X
         _view.own_world_3d = true
         _view.transparent_bg = true
         _view.render_target_update_mode = SubViewport.UPDATE_DISABLED
         add_child(_view)
         _camera = Catalog.light_world(_view)
+        _fit_view()
     # Damage can replace persistent parts. Rebuild once when changing
     # stages, never per animation frame, pinch or drag.
     var identity := "%s/%d/%s"%[role,_faction,pose=="damaged"]
@@ -92,13 +99,42 @@ func _refresh() -> void:
                 "patrol": Catalog.Models.set_patrol_damage(_model,2)
                 "destroyer": Catalog.Models.set_destroyer_damage(_model,2)
                 _: Catalog.Models.pose_model(art,_model,"hit",0.48)
+    var body := _model.find_child("CuerpoUnido",true,false)
+    if body != null:
+        body.follow()
     set_process(pose in ["move","attack"])
     _frame()
     queue_redraw()
+    # A model drawn in the very frame that built it can come out without its
+    # colours or its place. Draw it once more when that frame is over.
+    if not RenderingServer.frame_post_draw.is_connected(_redraw_model):
+        RenderingServer.frame_post_draw.connect(_redraw_model,CONNECT_ONE_SHOT)
+
+# As many dots as the screen uses for the picture. With a fixed size the models
+# came out blurred on phones with a fine screen.
+func _fit_view() -> void:
+    if _view == null:
+        return
+    var dots: float = size.x*get_viewport().get_final_transform().get_scale().x
+    var side: int = clampi(ceili(dots/64.0)*64,256,768)
+    if _view.size.x != side:
+        _view.size = Vector2i(side,side)
+        _view.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+func _redraw_model() -> void:
+    if is_instance_valid(_view):
+        _view.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+# A slow turn around the model, for the story. Only the camera moves.
+func turn(angle: float) -> void:
+    if is_instance_valid(_model) and _view != null:
+        _camera.transform = Transform3D(Basis(Vector3.UP,angle),Vector3.ZERO)*_framed
+        _view.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 func _frame() -> void:
     if is_instance_valid(_model):
         Catalog.frame(_camera,_model,_yaw,_zoom)
+        _framed = _camera.transform
         _view.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 func _process(delta: float) -> void:

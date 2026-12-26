@@ -1,9 +1,11 @@
 extends RefCounted
 
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
+
 static func definition() -> Dictionary:
     return {
         "title":"La ruta de los testigos","faction":2,"counterpart":"RIBERA · EVACUACIÓN AÉREA",
-        "briefing":"Unión Verde dispone de un A06 para evacuar al técnico y a las familias. La escolta puede cubrir la salida o recopilar su testimonio.",
+        "briefing":"Unión Verde dispone de un helicóptero de transporte para evacuar al técnico y a las familias. La escolta puede cubrir la salida o recopilar su testimonio.",
         "objective":"Con H usa APOYO sobre T y luego F desde una casilla vecina. Desembarca junto a REFUGIO y PATIO en el oeste.",
         "optional":"Declarar obliga a R a visitar la notaría. Si aseguras la carretera, la patrulla rival se detiene. Revisa el combustible de H.",
         "closing":closing,
@@ -45,10 +47,10 @@ static func board_group(_op: Object, state: Dictionary) -> bool:
     return Transport.embark(state["field"],state["cargo"],"H","F",2)
 
 static func unload_tech(_op: Object, state: Dictionary) -> bool:
-    return Transport.unload(state["field"],state["cargo"],"H",Vector2i(1,4))
+    return Transport.unload(state["field"],state["cargo"],"H",Maps.at(state,Vector2i(1,4)))
 
 static func unload_group(_op: Object, state: Dictionary) -> bool:
-    return Transport.unload(state["field"],state["cargo"],"H",Vector2i(3,4))
+    return Transport.unload(state["field"],state["cargo"],"H",Maps.at(state,Vector2i(3,4)))
 
 static func stand_down(_op: Object, state: Dictionary) -> bool:
     return state["decision"] == "secure"

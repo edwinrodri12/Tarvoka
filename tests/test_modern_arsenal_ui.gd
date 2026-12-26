@@ -27,7 +27,7 @@ func _run() -> void:
     board.size = Vector2(800,640)
 
     assert(roster.item_count == 4)
-    var expected_scenarios := [0,1,2,3,Scenarios.RANDOM_SCENARIO_ID,Scenarios.GEOGRAPHIC_SCENARIO_ID]
+    var expected_scenarios := [0,1,2,3,Scenarios.RANDOM_SCENARIO_ID,Scenarios.GEOGRAPHIC_SCENARIO_ID,Scenarios.WORLD_SCENARIO_ID]
     assert(scenarios.item_count == expected_scenarios.size())
     for index in range(expected_scenarios.size()):
         assert(scenarios.get_item_id(index) == expected_scenarios[index])
@@ -43,7 +43,7 @@ func _run() -> void:
     main._new_game()
     assert(board.state == previous)
     assert(economy.get_selected_id() == 1) # modern always activates its bases
-    assert(dialog.dialog_text.contains("32 clases modernas"))
+    assert(dialog.dialog_text.contains("ejército moderno"))
     main._confirm_new_game()
     assert(board.modern_roster and board.specialized_roster)
     assert(board.current_scenario_id == 3)
@@ -52,9 +52,9 @@ func _run() -> void:
     assert(board.state["economy"]["credits"] == [2500,2500])
     assert(board.state["economy"]["sites"].size() == 16)
     main._process(0.0)
-    assert(report.text.contains("2500 creditos"))
+    assert(report.text.contains("2500 créditos"))
     assert(report.text.contains("+250/turno"))
-    assert(production.item_count == 32)
+    assert(production.item_count == Roles.catalog().size())
     assert(buy.disabled)
     assert(Codec.decode(Codec.encode(board.state)) == board.state)
 
@@ -105,7 +105,7 @@ func _run() -> void:
     assert(scenarios.get_selected_id() == 3)
     assert(economy.get_selected_id() == 1)
     main._process(0.0)
-    assert(production.item_count == 32)
+    assert(production.item_count == Roles.catalog().size())
 
     # Classic mode still has exactly five legal workshop choices, no navy.
     roster.select(1)
@@ -119,5 +119,5 @@ func _run() -> void:
         for suffix in ["",".bak",".tmp"]:
             DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix))
     main.queue_free()
-    print("PASS modern Android UI: 32 class roster, naval dock and airbase purchases, credits and save restore")
+    print("PASS modern Android UI: 33 class roster, naval dock and airbase purchases, credits and save restore")
     quit(0)

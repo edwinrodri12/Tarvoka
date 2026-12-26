@@ -9,6 +9,7 @@ const Visibility = preload("res://scripts/core/Visibility.gd")
 const ReviewVisibility = preload("res://scripts/ui/BattleReviewVisibility.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
 const CommandArt = preload("res://scripts/ui/CommandCityArtV14.gd")
+const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 
 # Read-only snapshot for classic/isometric map badges. Only confirmed sight
 # can disclose an enemy or neutral site's CURRENT owner. Previously explored
@@ -108,12 +109,17 @@ static func _snapshots(state: Dictionary, viewer: int, only_cell: Variant = null
             "owner_known":owner_known,"income":Economy.city_income(economy,site if owner_known else {}) if kind == "city" else 0,
             "status":"city" if kind == "city" else "unknown",
             "caption":"", "capture_pending":false,
-            "visual_command_city":CommandArt.is_visual_command_city(kind,cell,grid_size),
+            "visual_command_city":CommandArt.is_headquarters(economy,kind,cell,grid_size),
             "visual_infantry_barracks":kind=="factory",
             "visual_level":clampi(site["visual_level"],1,3) if site.get("visual_level") is int else 1
         }
         if Economy.Progression.enabled(economy):
             item["visual_level"] = Economy.Progression.tier(site)+1 if owner_known and Economy.Progression.valid_site(economy,site) else 1
+        var allied: bool = false
+        if Identity.Commands.present(economy):
+            item["seat"] = Identity.seat_of(state,site,public_owner)
+            allied = real_owner == viewer and Identity.Commands.of(site) != Identity.Commands.in_hand(economy,viewer)
+            item["allied"] = allied
         if not active:
             item["status"] = "city" if kind == "city" else "wait"
             result.append(item)
@@ -146,6 +152,10 @@ static func _snapshots(state: Dictionary, viewer: int, only_cell: Variant = null
                 item["caption"] = "Captura %d/%d · %s" % [Economy.CAPTURE_POINTS-left,Economy.CAPTURE_POINTS,
                     "Falta 1 turno" if turns==1 else "Faltan %d turnos" % turns]
                 item["status"] = "capture"
+        elif allied:
+            if kind != "city":
+                item["status"] = "wait"
+                item["caption"] = "Base de tu aliado"
         elif kind != "city" and real_owner == viewer:
             item["status"] = _own_factory_status(state,site,viewer,modern)
             match str(item["status"]):
@@ -249,9 +259,7 @@ static func _own_factory_status(state: Dictionary, site: Dictionary, viewer: int
         return "wait"
     if int(state.get("faction",-1)) != viewer:
         return "wait"
-    var roles: Array = Roles.ORDER.duplicate()
-    if modern:
-        roles.append_array(Arsenal.ORDER)
+    var roles: Array = Roles.catalog(modern)
     var min_cost := 9999999
     var candidates: Array = []
     for role_id in roles:

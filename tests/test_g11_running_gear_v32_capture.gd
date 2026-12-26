@@ -30,6 +30,7 @@ func _save(view: SubViewport,dir: String,name: String)->void:
             _check(false,"PNG write "+name)
 
 func _initialize()->void:
+    preload("res://tests/reduced_models.gd").units()
     call_deferred("_run")
 
 func _run()->void:

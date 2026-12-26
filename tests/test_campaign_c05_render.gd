@@ -1,5 +1,9 @@
 extends SceneTree
 
+# Written for the first map of the chapters, which old saves keep; the maps of
+# today are in test_campaign_new_maps.
+const StoryMaps = preload("res://scripts/core/CampaignMaps.gd")
+
 const Screen = preload("res://scripts/ui/CampaignChapter05.gd")
 const M = preload("res://scripts/core/CampaignEvacuationMission.gd")
 const Civil = preload("res://scripts/core/CampaignCivilianEscort.gd")
@@ -8,6 +12,7 @@ const PATH := "user://tarvoka_campaign_c05_test_render.json"
 const ARCHIVE := "user://tarvoka_campaign_c05_test_render_archive.json"
 
 func _initialize() -> void:
+    StoryMaps.edition = StoryMaps.FIRST
     call_deferred("_run")
 
 func _cleanup() -> void:
@@ -22,13 +27,23 @@ func _frame(viewport: SubViewport,screen: Control,dims: Vector2i,name: String) -
     var bounds := Rect2(Vector2.ZERO,Vector2(dims)).grow(1)
     assert(bounds.encloses(screen.board.get_global_rect()) and screen.board._tile_size() >= 40.0)
     assert(bounds.encloses(screen.action_footer.get_global_rect()))
-    assert(not screen.sidebar_scroll.get_global_rect().grow(-1).intersects(screen.action_footer.get_global_rect().grow(-1)))
-    assert(screen.board.get_global_rect().end.x <= screen.action_footer.get_global_rect().position.x)
+    assert(not screen.sidebar_scroll.is_visible_in_tree() or not screen.sidebar_scroll.get_global_rect().grow(-1).intersects(screen.action_footer.get_global_rect().grow(-1)))
+    # The map covers the screen; the orders float over a corner of it.
+    assert(screen.board.get_global_rect().size.distance_to(Vector2(dims)) < 2.0)
+    assert(screen.shell.briefing_open() or screen.shell.side.get_global_rect().get_area() < dims.x*dims.y*0.2)
     for button in [screen.begin_button,screen.confirm_button,screen.cancel_button,screen.group1_button,screen.group2_button,screen.site_button,screen.end_button,screen.restart_button]:
         if button.is_visible_in_tree():
-            assert(bounds.encloses(button.get_global_rect()),"Clipped action: "+button.text)
+            # The briefing scrolls; what is outside it must always be whole.
+            assert(bounds.encloses(button.get_global_rect()) or screen.shell.briefing.is_ancestor_of(button),"Clipped action: "+button.text)
             assert(button.size.y >= 48 and button.size.x >= 94)
+    # Pixels of the map are compared without the controls in front.
+    for control in [screen.shell.side,screen.shell.tools,screen.shell.capsule,screen.shell.radio_card]:
+        control.modulate.a = 0.0
+    await RenderingServer.frame_post_draw
+    await RenderingServer.frame_post_draw
     var image: Image = viewport.get_texture().get_image()
+    for control in [screen.shell.side,screen.shell.tools,screen.shell.capsule,screen.shell.radio_card]:
+        control.modulate.a = 1.0
     assert(image != null and not image.is_empty() and image.get_size() == dims)
     var out: String = OS.get_environment("TARVOKA_C05_RENDER_DIR")
     if not out.is_empty():
@@ -137,6 +152,8 @@ func _run() -> void:
         assert(escorted!=null and escorted.get_meta("mission_prop_cell")==screen.mission["groups"][0]["pos"])
         assert(escorted.get_meta("mission_motion_active",false))
         await create_timer(0.45).timeout
+        # Timers fire before the tweens of the same frame, which may be long.
+        await process_frame
         assert(not escorted.get_meta("mission_motion_active",true))
         assert(Store.load(PATH)==screen.mission)
         screen.board.use_native_3d = false

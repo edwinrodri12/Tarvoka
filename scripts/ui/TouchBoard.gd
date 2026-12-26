@@ -6,10 +6,14 @@ signal tactical_action_committed(facts: Dictionary)
 signal tactical_phase_completed(completed_side: int)
 
 const Flash = preload("res://scripts/ui/CommanderFlash.gd")
+const ActionShow = preload("res://scripts/ui/CampaignActionShow.gd")
 const Session = preload("res://scripts/core/BattleSession.gd")
 const Conquest = preload("res://scripts/core/ConquestOpening.gd")
+const Commands = preload("res://scripts/core/MatchCommands.gd")
 const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const BasicAI = preload("res://scripts/core/BasicAI.gd")
+const Thinking = preload("res://scripts/core/AIThinking.gd")
+const Orders = preload("res://scripts/lan/LanOrders.gd")
 const BattleCodec = preload("res://scripts/core/SaveCodec.gd")
 const SaveStore = preload("res://scripts/core/SaveStore.gd")
 const TacticalHints = preload("res://scripts/core/TacticalHints.gd")
@@ -55,14 +59,27 @@ var current_scenario_id := 0
 var symmetric_setup := false
 var specialized_roster := false
 var modern_roster := false
+var round_limit := 0 # Rounds of the next match; 0 is no limit.
+var computer_level := "" # Of the next match, as Difficulty stores it.
 var ai_enabled := true # Faction 1 is computer-controlled; disable for local two-player tests.
 # Presentation only. Initial/load recovery stays synchronous for compatibility.
 var ai_detailed := false
+# The computer thinks on another thread and the screen goes on. Main turns it
+# on for the player; without it a whole turn is resolved within the call.
+var ai_background := false
+var _thinking: Thinking = null
+var _dropped_thinking: Array[Thinking] = [] # Finishing the order they had begun.
+var _ai_quiet := false # Opening or loaded match: resolved without showing it.
+# Somebody on another phone commands the rival side (scripts/lan). While
+# they play, the board waits and shows their orders like the computer's.
+var remote: Node = null
 var _ai_running := false
 var _ai_actions_left := 0
 var _ai_counts: Dictionary = {}
 var _ai_delay := 0.0
+var _power_pause := 0.0 # What a leader did is seen before the next order.
 var _ai_last_action_observable := false
+var _ai_last_action_attack := false
 var _ai_start_credits := 0
 var _ai_report_credits := false
 const AI_PRESENTATION_INTERVAL := 0.60
@@ -74,7 +91,11 @@ var autosave_warning := ""
 var _autosave_reset_pending := false
 var campaign_locked := false
 var campaign_markers: Array[Vector2i] = []
-var selected_id := ""
+var selected_id := "":
+    set(value):
+        if value != selected_id:
+            landing_id = "" # A landing belongs to the transport in hand.
+        selected_id = value
 var inspected_enemy_id := "" # Only currently visible enemy, never saved.
 var require_order_confirmation := false # Main enables safer two-stage taps; legacy test boards remain immediate.
 var pending_order: Dictionary = {}
@@ -109,6 +130,12 @@ var view_zoom := 1.0
 var view_pan := Vector2.ZERO
 var iso_enabled := false
 var battery_saver := false
+# The 3D ground of a mission lies over all of it: nothing is drawn underneath.
+var covered := false:
+    set(value):
+        if covered != value:
+            covered = value
+            queue_redraw()
 var ambient_redraw_count := 0 # Test diagnostics, no save changes.
 var iso_zoom := 1.0
 var iso_pan := Vector2.ZERO
@@ -125,8 +152,37 @@ var weather_blend := 1.0
 const WEATHER_TRANSITION_SECONDS := 1.4
 const TAP_DRAG_LIMIT := 18.0
 const COMBAT_EFFECT_SECONDS := 0.55
+const HitTiming = preload("res://scripts/ui/HitTiming.gd")
+const ActionTimeline = preload("res://scripts/ui/ActionTimeline.gd")
+# An observed enemy attack stays on screen until its impact, the damage and
+# the answer have been seen; moves keep the shorter cadence.
+const AI_ATTACK_INTERVAL := 1.20
+# Numbers each presented exchange, so a view shows every one exactly once.
+static var _effect_serial := 0
 # Visual-only state. Never exported to save files or read by game rules.
 var combat_effects: Array[Dictionary] = []
+var mend_effects: Array[Dictionary] = []
+# The turn of the rival is resolved at once, but seen as in the story: one
+# order after another, each with its sound when its moment comes. So it is in
+# the first chapter and in the Academy, and in a skirmish, where every turn
+# comes whole from the thread that thinks it.
+var quick_show := false
+var _timeline: ActionTimeline
+# How many turns have been told: whoever draws the battle knows by it that the
+# next picture begins where the last one ended.
+var told_turns := 0
+# The longest one of them takes; and all those between two of the player.
+const TOLD_SECONDS := 6.0
+const TOLD_IN_ALL := 12.0
+const TOLD_FASTEST := 0.35 # Beyond this, nobody could follow it.
+# Nothing is told to an empty seat. A player who ends the turn from a menu
+# takes a moment to be back at the map: it waits for that, and not longer.
+const BACK_AT_THE_MAP := 1.5
+var _away := 0.0
+var _told_left := 0.0
+var _told_from: Dictionary = {} # The battle when that turn began.
+var _cards: Array[Dictionary] = [] # Leaders whose power is still to be told.
+var _watch: Array = [] # [battle, viewer, tiles in sight], for "_watched".
 
 func _ready() -> void:
     mouse_filter = Control.MOUSE_FILTER_STOP
@@ -135,14 +191,24 @@ func _ready() -> void:
     new_game()
 
 func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = false, relay_mode: bool = false, specialized: bool = false, economy_mode: bool = false, modern: bool = false, first_faction: int = 0, map_seed: int = 0, map_dimensions: Vector2i = Vector2i(10,8), chosen_factions: Dictionary = {}, weather: String = "clear", dynamic_weather: bool = false,
-        visual_biome: String = Winter.TEMPERATE, conquest: bool = false, evolution: bool = false, basic_intel: bool = false, signal_target: int = Session.Relays.DEFAULT_TARGET) -> void:
-    var conquest_ledger: Dictionary = {}
+        visual_biome: String = Winter.TEMPERATE, conquest: bool = false, evolution: bool = false, basic_intel: bool = false, signal_target: int = Session.Relays.DEFAULT_TARGET, format: String = "", nations: Array = [], without: Array = [], sky_seed: int = 0) -> void:
+    var conquest_start: Dictionary = {}
+    # Several commands per side: only in Conquest, without relays.
+    if not format.is_empty() and (not conquest or relay_mode):
+        return
     if conquest:
-        if not Conquest.available(scenario_id,map_dimensions):
+        if not Conquest.available(scenario_id,map_dimensions) or (Scenarios.uses_seed(scenario_id) and not Scenarios.valid_seed(map_seed)):
             return
-        conquest_ledger = Conquest.economy(Scenarios.terrain(scenario_id,map_dimensions))
-        if conquest_ledger.is_empty():
+        var field: Array = Scenarios.selected_terrain(scenario_id,map_dimensions,map_seed,
+            visual_biome if Winter.valid(visual_biome) else Winter.TEMPERATE)
+        conquest_start = Conquest.deploy(scenario_id,field,Conquest.town_seed(scenario_id,map_seed),without) if format.is_empty() else Conquest.deploy_format(format,field,not ai_enabled,Conquest.town_seed(scenario_id,map_seed),without)
+        if conquest_start["economy"].is_empty():
             return
+        if not format.is_empty() and not nations.is_empty():
+            var data: Dictionary = conquest_start["economy"][Identity.Commands.FIELD]
+            data[Identity.Commands.NATIONS] = Identity.roster(Identity.resolved(chosen_factions),Commands.edges(conquest_start["economy"]),nations).duplicate()
+        if evolution and Economy.is_district_economy(conquest_start["economy"]):
+            Session.Progression.enable(conquest_start["economy"])
     _reset_ai_presentation()
     campaign_locked = false
     campaign_markers.clear()
@@ -173,29 +239,48 @@ func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = fa
     if specialized_roster:
         units = Roles.experimental_armies(symmetric)
     if modern_roster:
-        units = Roles.modern_armies(symmetric)
+        # Nobody starts with a machine whose base is not in this match.
+        units = Roles.modern_armies(symmetric).filter(func(unit): return Conquest.Economy.producer_for(unit["role"],true) not in without)
     if conquest:
-        units = Conquest.units()
+        units = conquest_start["units"]
     if fog_mode and not specialized_roster:
         # Classic recon scouts are mirrored: mobility 4, sight 5.
         units.append({"id":"S","faction":0,"hp":6,"pos":Vector2i(1,3),"move_points":4,"attack":2,"defense":0,"cover":0,"vision":5,"acted":false})
         units.append({"id":"Z","faction":1,"hp":6,"pos":Vector2i(8,3),"move_points":4,"attack":2,"defense":0,"cover":0,"vision":5,"acted":false})
-    if map_dimensions != Vector2i(10,8):
+    if map_dimensions != Vector2i(10,8) and not conquest:
         for unit in units:
             var old: Vector2i = unit["pos"]
             unit["pos"] = Vector2i(Scenarios.scale_x(old.x,map_dimensions),
                 Scenarios.scale_y(old.y,map_dimensions))
     var opener: int = first_faction if first_faction in [0,1] else 0
     state = Session.start(units, terrain, opener, fog_mode, relay_mode, conquest or economy_mode, modern_roster, true, weather, dynamic_weather, evolution and not conquest, signal_target)
+    if dynamic_weather and sky_seed > 0:
+        state["weather_cycle"] = Weather.random_cycle(sky_seed,Weather.from_state(state),chosen_biome)
+    # Medium and large maps: each side's installations stand together.
+    var rebuilt := false
+    if not conquest and state.get("economy",{}).get("modern",false):
+        if current_scenario_id in [Scenarios.WORLD_SCENARIO_ID,Scenarios.GEOGRAPHIC_SCENARIO_ID]:
+            Conquest.Layout.settle_shipyards(state["terrain"],state["economy"])
+            rebuilt = true
+        if not without.is_empty():
+            state["economy"]["sites"] = state["economy"]["sites"].filter(func(site): return site["kind"] not in without)
+            rebuilt = true
+        rebuilt = Conquest.Layout.gather(state["terrain"],state["economy"],state["units"]) or rebuilt
+    if rebuilt and fog_mode:
+        state.erase("contacts")
+        state.erase("explored")
+        Visibility.update_exploration_owned(state)
     if conquest:
-        state["economy"] = conquest_ledger
-        # Recompute initial sight using the conquest districts, never legacy bases.
-        if fog_mode:
-            state.erase("contacts")
-            state.erase("explored")
-            Visibility.update_exploration_owned(state)
+        # Initial sight comes from the conquest districts, never legacy bases.
+        Session.adopt_economy(state,conquest_start["economy"])
+    if evolution:
+        Opening.compensate(state)
     if basic_intel:
         state.enemy_intel="basic"
+    if computer_level != "":
+        state["ai_level"] = computer_level
+    if round_limit > 0 and state.has("economy") and not Session.Commands.everyone_alone(state["economy"]):
+        state["round_limit"] = round_limit
     # Persistent decorative setting: separate from snow weather penalties.
     # Omitted from normal/legacy matches to preserve v1 save payloads.
     if Winter.valid(visual_biome) and visual_biome != Winter.TEMPERATE:
@@ -206,26 +291,30 @@ func new_game(scenario_id: int = 0, symmetric: bool = false, fog_mode: bool = fa
     if Identity.is_valid(chosen_factions):
         # Two engine sides. In evolution matches the chosen commander also selects the power.
         state[Identity.STATE_FIELD] = chosen_factions.duplicate(true)
+    state = Session.open_camps(state)
     inspected_cell = Vector2i(-1,-1)
     if is_seeded:
         state["map_seed"] = map_seed
         if current_scenario_id==Scenarios.GEOGRAPHIC_SCENARIO_ID:
             state[Scenarios.GEOGRAPHY_FIELD] = Scenarios.GEOGRAPHY_VERSION
+        elif current_scenario_id==Scenarios.WORLD_SCENARIO_ID:
+            state[Scenarios.GEOGRAPHY_FIELD] = Scenarios.WORLD_VERSION
     selected_factory_pos = Vector2i(-1,-1)
     selected_id = ""
     inspected_enemy_id = ""
     pending_order.clear()
     _clear_destination_comparison()
-    message = "Apertura equilibrada: %d ordenes disponibles para quien comienza." % Opening.remaining(state)
+    message = "Apertura equilibrada: %d órdenes disponibles para quien comienza." % Opening.remaining(state)
     last_enemy_turn_report = ""
     last_economy_report = ""
     combat_effects.clear()
+    mend_effects.clear()
     if is_instance_valid(_sfx):
         _sfx.stop_all()
     # When the user selects Red to open a single-player battle, complete
     # precisely one real AI turn BEFORE saving the starting human state.
     # Local two-player games leave Red's opening completely manual.
-    if ai_enabled and int(state.get("faction",-1)) == 1 and int(state.get("winner",-1)) == -1:
+    if _computer_on_duty() and int(state.get("winner",-1)) == -1:
         _play_ai_turn()
     _write_autosave(false)
     queue_redraw()
@@ -496,6 +585,8 @@ func presentation_viewer(snapshot: Dictionary = {}) -> int:
     return 0 if ai_enabled else clampi(int(current.get("faction",0)),0,1)
 
 func _draw() -> void:
+    if covered:
+        return
     if iso_enabled:
         IsoRenderer.draw_board(self,state,selected_id,selected_factory_pos,
             pending_order,combat_effects,iso_zoom,iso_pan,motion_effects,art_phase,unit_headings,battery_saver,
@@ -583,7 +674,7 @@ func _draw() -> void:
     if state.has("economy"):
         for marker in site_overlay_snapshots():
             var city_cell: Vector2i = marker["pos"]
-            var city_tint: Color = SiteOverlayPainter.owner_tint(int(marker["owner"]),state)
+            var city_tint: Color = SiteOverlayPainter.owner_tint(int(marker.get("seat",marker["owner"])),state)
             var top_left := origin + Vector2(city_cell) * tile
             var center := top_left + Vector2.ONE * (tile * 0.5)
             var is_town: bool = str(marker["kind"]) == "city"
@@ -652,7 +743,7 @@ func _draw() -> void:
         if int(unit.get("hp",0)) <= 0:
             continue
         var cell: Vector2i = unit["pos"]
-        if fog and int(unit.get("faction", -1)) != viewer and not visible.has(cell):
+        if fog and not Visibility.sees(state,viewer,visible,unit):
             continue
         var airborne: bool = Domains.domain(unit) == Domains.AIR
         var seaborne: bool = Domains.domain(unit) == Domains.NAVAL
@@ -665,7 +756,7 @@ func _draw() -> void:
         if airborne:
             center += Vector2(tile * 0.24, -tile * 0.22)
         var is_player := int(unit["faction"]) == 0
-        var color: Color = Identity.color_for(state,0 if is_player else 1)
+        var color: Color = Identity.color_for(state,Identity.seat_of(state,unit,0 if is_player else 1))
         var face: Color = color.darkened(0.45) if unit.get("acted", false) else (color.darkened(0.18) if unit.get("moved", false) else color)
         # Circle vs square still indicates faction. Smaller airborne symbols
         # have an independent light ring and wing cross, not a borrowed asset.
@@ -719,7 +810,7 @@ func _draw() -> void:
             draw_rect(badge_rect, Color(0.03, 0.07, 0.09, 0.89))
             var health_tint := Color(1.0, 0.75, 0.46) if int(unit["hp"]) <= 3 else Color.WHITE
             draw_string(font, badge_rect.position + Vector2(tile * 0.04, tile * 0.17),
-                "HP %d" % int(unit["hp"]), HORIZONTAL_ALIGNMENT_LEFT, -1,
+                "PV %d" % int(unit["hp"]), HORIZONTAL_ALIGNMENT_LEFT, -1,
                 int(max(10.0, tile * 0.16)), health_tint)
     CampOverlay.draw_classic(self,CampOverlay.snapshots(state,viewer,visible),state,origin,tile)
     # Visual attention indicators are drawn after troops, above the tile,
@@ -804,7 +895,7 @@ func _process(delta: float) -> void:
     if weather_blend < 1.0:
         weather_blend = minf(1.0, weather_blend + dt / WEATHER_TRANSITION_SECONDS)
         needs_redraw = true
-    if iso_enabled:
+    if iso_enabled and not covered:
         art_phase = fmod(art_phase + minf(dt,0.12), TAU*10.0)
         _ambient_accum += dt
         var cadence: float = VisualBudget.ambient_interval(map_dimensions(),battery_saver)
@@ -818,27 +909,56 @@ func _process(delta: float) -> void:
     if not combat_effects.is_empty():
         for effect in combat_effects:
             effect["elapsed"] = float(effect["elapsed"]) + fx_dt
+            _sound_due(effect)
         for i in range(combat_effects.size()-1,-1,-1):
             if float(combat_effects[i]["elapsed"]) >= COMBAT_EFFECT_SECONDS:
                 combat_effects.remove_at(i)
         needs_redraw = true
+    for i in range(mend_effects.size()-1,-1,-1):
+        mend_effects[i]["elapsed"] += fx_dt
+        _sound_due(mend_effects[i])
+        if mend_effects[i]["elapsed"] >= COMBAT_EFFECT_SECONDS:
+            mend_effects.remove_at(i)
     if not motion_effects.is_empty():
         for effect in motion_effects:
             effect["elapsed"] = float(effect["elapsed"]) + fx_dt
+            _sound_due(effect)
         for i in range(motion_effects.size()-1,-1,-1):
             if float(motion_effects[i]["elapsed"]) >= float(motion_effects[i].get("duration",0.32)):
                 motion_effects.remove_at(i)
         needs_redraw = true
-    if _ai_running and ai_detailed:
+    if not _dropped_thinking.is_empty():
+        _forget_thinking(false)
+    _told_left = maxf(0.0,_told_left-fx_dt)
+    for i in range(_cards.size()-1,-1,-1):
+        _cards[i]["elapsed"] += fx_dt
+        if _cards[i]["elapsed"] >= 0.0:
+            var card: Dictionary = _cards.pop_at(i)
+            Flash.present(self,card["key"],card["name"],card["summary"],battery_saver,card["brief"])
+    _away = 0.0 if _sfx_live_3d() else _away+dt
+    if _ai_running and _ai_unseen():
+        # One command at a time: who is on duty can be read meanwhile, and what
+        # each one does is seen before the next one begins.
+        if _thinking.turn_ready() and not telling() and (_ai_quiet or not quick_show or _away == 0.0 or _away > BACK_AT_THE_MAP):
+            _resolve_unseen_turn()
+            needs_redraw = true
+    elif _ai_running and (ai_detailed or remote != null) and not telling():
         _ai_delay -= dt
-        if _ai_delay <= 0.0:
+        if _ai_delay <= 0.0 and (_thinking == null or _thinking.ready()) and (remote == null or remote.has_step() or int(state.get("winner",-1)) != -1):
+            if remote != null:
+                _ai_actions_left = 1
             if not _advance_ai_action():
                 _complete_ai_turn()
-                _finish_presented_ai_turn()
+                if not _ai_running:
+                    _finish_presented_ai_turn()
             else:
                 # Hidden orders receive no artificial presentation pause.
                 # Keep one bounded action per frame to avoid long CPU stalls.
-                _ai_delay = AI_PRESENTATION_INTERVAL if _ai_last_action_observable else 0.0
+                _ai_delay = 0.0
+                if _ai_last_action_observable:
+                    _ai_delay = AI_ATTACK_INTERVAL if _ai_last_action_attack else AI_PRESENTATION_INTERVAL
+                _ai_delay = maxf(_ai_delay,_power_pause)
+                _power_pause = 0.0
             needs_redraw = true
     if needs_redraw:
         queue_redraw()
@@ -893,12 +1013,15 @@ func release_sfx_3d_owner(owner: Control) -> void:
     _discard_sfx_3d_scope()
 
 func _exit_tree() -> void:
+    if _thinking != null:
+        _reset_ai_presentation()
+    _forget_thinking(true)
     _detach_sfx_3d_owner()
 
-func _route_sfx_receipt(receipt: Dictionary) -> void:
+func _route_sfx_receipt(receipt: Dictionary, told: bool = false) -> void:
     if not SfxPlayer.tree_accepts_audio(self):
         return
-    if _ai_running and not ai_detailed:
+    if _ai_running and not ai_detailed and not told:
         return
     if not is_instance_valid(_sfx) or SfxMixer.bus_muted(SfxMixer.SFX):
         return
@@ -1029,7 +1152,9 @@ func _play_sfx_receipt(receipt: Dictionary) -> void:
         # launch replaces the generic weapon report.
         var native: bool=bool(receipt.get("native",false))
         var payload: bool=bool(receipt.get("payload_impact",false))
-        var impact_delay: float=0.55 if payload else (0.40 if native and receipt.get("role") in ["missile_boat","submarine"] else (0.38 if native and receipt.get("role")=="mlrs" else (0.28 if native and receipt.get("role") in ["fighter","corvette"] else 0.16)))
+        var impact_delay: float=0.55 if payload else (0.40 if native and receipt.get("role") in ["missile_boat","submarine"] else (0.38 if native and receipt.get("role")=="mlrs" else (0.28 if native and receipt.get("role") in ["fighter","corvette"] else HitTiming.SHOT_TO_IMPACT)))
+        if receipt["effect"].get("told",false):
+            impact_delay = HitTiming.impact_at(str(receipt.get("role",""))) # As it is drawn: no driver plays it.
         _sfx.play_receipt(receipt["effect"],native,impact_delay,payload or bool(receipt.get("native_target",false)),bool(receipt.get("native_wreck",false)),bool(receipt.get("native_counter_wreck",false)),bool(receipt.get("native_counter_hit",false)),bool(receipt.get("native_counter_attack",false)))
 
 func _play_public_action_sfx(cue: String) -> void:
@@ -1051,6 +1176,121 @@ func _flush_sfx_receipts() -> void:
         if _sfx_receipt_current(receipt):
             _play_sfx_receipt(receipt)
 
+# What a cue sounds like: now, or when its moment comes.
+func _sound_cue(cue: Dictionary, receipt: Dictionary) -> void:
+    if _timeline == null:
+        _route_sfx_receipt(receipt)
+    else:
+        cue["receipt"] = receipt.duplicate(true)
+
+func _sound_due(cue: Dictionary) -> void:
+    if cue["elapsed"] >= 0.0 and cue.has("receipt"):
+        _route_sfx_receipt(cue["receipt"],cue.get("told",false))
+        cue.erase("receipt")
+    elif cue["elapsed"] >= 0.0 and cue.has("sound"):
+        _play_public_action_sfx(cue["sound"])
+        cue.erase("sound")
+
+# The player goes on before everything has been told: who was still to set off
+# is there already, and the shots that were not fired are not waited for. What
+# a leader of the player has just done does wait: nobody is telling it.
+func _skip_waiting() -> void:
+    _told_left = 0.0
+    for motion in motion_effects:
+        if motion["elapsed"] < 0.0:
+            motion["elapsed"] = motion["duration"]
+            motion.erase("receipt")
+    for cues: Array[Dictionary] in [combat_effects,mend_effects,_cards]:
+        for i in range(cues.size()-1,-1,-1):
+            if cues[i]["elapsed"] < 0.0 and cues[i].get("told",false):
+                cues.remove_at(i)
+
+# A turn that was resolved at once is still being seen.
+func telling() -> bool:
+    return _told_left > 0.0
+
+# The battle whose turn is on show: while one is told, as it was when it began.
+func acting() -> Dictionary:
+    return _told_from if telling() else state
+
+func _forget_told() -> void:
+    _timeline = null
+    _told_left = 0.0
+    _told_from = {}
+    _cards.clear()
+    _watch.clear()
+
+# What this player has just done is seen to its end before anybody else moves.
+func _open_timeline() -> void:
+    _timeline = ActionTimeline.new()
+    var left := 0.0
+    for cue in motion_effects:
+        left = maxf(left,float(cue.get("duration",0.32))-float(cue["elapsed"]))
+    for cue in combat_effects:
+        left = maxf(left,ActionTimeline.AFTER_SHOT-float(cue["elapsed"]))
+    _timeline.hold(left)
+
+# The turn has been resolved: from now on it is seen. What does not fit in
+# "limit" goes faster, but the card of a leader takes what it takes to read.
+func _close_timeline(before: Dictionary, limit: float = INF) -> void:
+    var told: Array[Dictionary] = []
+    for cues: Array[Dictionary] in [motion_effects,combat_effects,mend_effects,_cards]:
+        for cue in cues:
+            if cue.get("told",false) and cue["elapsed"] <= 0.0:
+                told.append(cue)
+    var total: float = _timeline.rest()
+    _timeline = null
+    _watch.clear()
+    if told.is_empty():
+        return
+    var card: float = INF if _cards.is_empty() else -_cards.back()["elapsed"]
+    var reading: float = 0.0 if _cards.is_empty() else Flash.BRIEF
+    var pace: float = clampf(limit/maxf(total-reading,0.01),TOLD_FASTEST,1.0)
+    _told_left = 0.0
+    for cue in told:
+        var read: float = clampf(-cue["elapsed"]-card,0.0,reading)
+        cue["elapsed"] = (cue["elapsed"]+read)*pace-read
+        var lasts: float = Flash.BRIEF if cue.has("summary") else (ActionTimeline.AFTER_ANSWER if int(cue.get("counter_damage",0)) > 0 else ActionTimeline.AFTER_SHOT)
+        if cue.has("duration"):
+            cue["duration"] *= pace
+            lasts = cue["duration"]
+        _told_left = maxf(_told_left,lasts-cue["elapsed"])
+    _told_from = before
+    told_turns += 1
+    _mark_leavers(told)
+
+# Who is seen in this turn and not when it ends: they are in a transport or in
+# the fog, or have lost who watched them. Whoever draws the battle, which is
+# already the next one, keeps them until they have done what they do.
+func _mark_leavers(told: Array[Dictionary]) -> void:
+    var viewer: int = presentation_viewer()
+    var fog: bool = ReviewVisibility.fog_active(state)
+    var sight: Dictionary = Visibility.visible_cells(state,viewer) if fog else {}
+    var stays := {}
+    for unit in state["units"]:
+        if int(unit["hp"]) > 0 and (not fog or Visibility.sees(state,viewer,sight,unit)):
+            stays[unit["id"]] = true
+    for cue in told:
+        if cue.has("path"):
+            cue["boards"] = not stays.has(cue["id"])
+        elif cue.has("target"):
+            var gone := {}
+            if cue["origin"].x >= 0 and not stays.has(cue["actor_id"]):
+                gone[cue["actor_id"]] = cue["origin"]
+            if not cue.get("structure",false) and not stays.has(cue["target_id"]):
+                gone[cue["target_id"]] = cue["target"]
+            cue["fades"] = gone
+
+# Another battle takes this board: nothing of the last one is seen on it.
+func clear_show() -> void:
+    motion_effects.clear()
+    combat_effects.clear()
+    mend_effects.clear()
+    _forget_told()
+    unit_headings.clear()
+    if is_instance_valid(_sfx):
+        _sfx.stop_all()
+
 func _record_move_effect(before: Dictionary, after: Dictionary, unit_id: String, committed_path: Array = []) -> void:
     if unit_id.is_empty():
         return
@@ -1066,22 +1306,100 @@ func _record_move_effect(before: Dictionary, after: Dictionary, unit_id: String,
             break
     if old.is_empty() or current.is_empty() or old["pos"] == current["pos"]:
         return
-    if _ai_running and not ai_detailed:
+    if _ai_running and not ai_detailed and _timeline == null:
         return
-    var motion := RouteMotion.record(before,after,old,current["pos"],presentation_viewer(before),_ai_running,committed_path)
+    var viewer: int = presentation_viewer(before)
+    var motion: Dictionary
+    if _timeline != null and int(old["faction"]) != viewer and Visibility.enabled(before):
+        motion = RouteMotion.glimpse(before,old,current["pos"],viewer,_watched(before,viewer),committed_path)
+    else:
+        motion = RouteMotion.record(before,after,old,current["pos"],viewer,_ai_running,committed_path)
     if motion.is_empty():
         return
     var destination: Vector2i=current["pos"]
     var terrain: Array=after.get("terrain",[])
     var surface: String=str(terrain[destination.y][destination.x]) if not terrain.is_empty() and Rules.inside(destination,terrain) else ""
-    _route_sfx_receipt({"kind":"move","id":unit_id,"role":str(old.get("role","line")),"weather":Weather.from_state(after),"terrain":surface,"biome":Winter.from_state(after)})
-    _retire_movement(unit_id)
+    if _timeline != null:
+        _tell_walk(motion)
+    else:
+        _retire_movement(unit_id)
+        motion_effects.append(motion)
+        while motion_effects.size() > 16:
+            motion_effects.pop_front()
+    _sound_cue(motion,{"kind":"move","id":unit_id,"role":str(old.get("role","line")),"weather":Weather.from_state(after),"terrain":surface,"biome":Winter.from_state(after)})
     var path: Array = motion["path"]
-    unit_headings[unit_id] = path[-1] - path[-2]
-    motion_effects.append(motion)
-    while motion_effects.size() > 16:
-        motion_effects.pop_front()
+    if path[-1] != path[-2]:
+        unit_headings[unit_id] = path[-1] - path[-2]
     queue_redraw()
+
+# Gives somebody its moment in the turn that is being told.
+func _tell_walk(motion: Dictionary) -> void:
+    motion["told"] = true
+    motion["duration"] = ActionTimeline.walk(motion["path"].size()-1,false)
+    _timeline.move(motion)
+    motion_effects.append(motion)
+
+# Whoever has just been built is not there until its moment comes.
+func _tell_arrivals(before: Dictionary) -> void:
+    var viewer: int = presentation_viewer(before)
+    var known := {}
+    for unit in before["units"]:
+        known[unit["id"]] = true
+    for unit in state["units"]:
+        if not known.has(unit["id"]) and _in_sight(state,viewer,unit):
+            var place: Array[Vector2i] = [unit["pos"],unit["pos"]]
+            var arrival: Dictionary = RouteMotion.cue(unit,place,viewer,true)
+            arrival["enters"] = true
+            _tell_walk(arrival)
+
+# Soldiers who get into a transport, or out of it: neither of them does
+# anything else until it is done.
+func _tell_passenger(before: Dictionary, result: Dictionary) -> void:
+    var viewer: int = presentation_viewer(before)
+    var lands: bool = result["action"] == "unload"
+    var field: Dictionary = state if lands else before
+    var who := {}
+    var carrier := {}
+    for unit in field["units"]:
+        if unit["id"] == result["passenger_id" if lands else "unit_id"]:
+            who = unit
+        elif unit["id"] == result["unit_id" if lands else "carrier_id"]:
+            carrier = unit
+    if who.is_empty() or not _in_sight(field,viewer,who):
+        return
+    var way: Array[Vector2i] = [who["pos"]]
+    var enters: bool = lands
+    for i in range(motion_effects.size()-1,-1,-1):
+        if not lands and motion_effects[i]["id"] == who["id"] and motion_effects[i].get("told",false):
+            # It walked up to it in this same turn: one walk for all.
+            way.assign(motion_effects[i]["path"])
+            enters = motion_effects[i].get("enters",false)
+            motion_effects.remove_at(i)
+    if not carrier.is_empty() and _in_sight(field,viewer,carrier):
+        way.insert(0 if lands else way.size(),carrier["pos"])
+    if way.size() == 1:
+        way.append(way[0])
+    var walk: Dictionary = RouteMotion.cue(who,way,viewer,true)
+    walk["enters"] = enters
+    _timeline.hold(_timeline.rest())
+    _tell_walk(walk)
+    _timeline.hold(_timeline.rest())
+
+# What this player watches in a battle that is being told. The end of an order
+# is the beginning of the next one: each is looked at once.
+func _watched(field: Dictionary, viewer: int) -> Dictionary:
+    if _timeline == null:
+        return Visibility.visible_cells(field,viewer)
+    for one in _watch:
+        if is_same(one[0],field) and one[1] == viewer:
+            return one[2]
+    if _watch.size() > 1:
+        _watch.pop_front()
+    _watch.append([field,viewer,Visibility.visible_cells(field,viewer)])
+    return _watch.back()[2]
+
+func _in_sight(field: Dictionary, viewer: int, unit: Dictionary) -> bool:
+    return not Visibility.enabled(field) or Visibility.sees(field,viewer,_watched(field,viewer),unit)
 
 func _retire_movement(unit_id: String) -> void:
     for i in range(motion_effects.size()-1,-1,-1):
@@ -1089,8 +1407,9 @@ func _retire_movement(unit_id: String) -> void:
             motion_effects.remove_at(i)
 
 func _record_attack_effect(before: Dictionary, result: Dictionary, attacker_id: String, defender_id: String) -> void:
-    _retire_movement(attacker_id)
-    _retire_movement(defender_id)
+    if _timeline == null:
+        _retire_movement(attacker_id)
+        _retire_movement(defender_id)
     if attacker_id.is_empty() or defender_id.is_empty():
         return
     var shot_from := Vector2i(-1,-1)
@@ -1100,14 +1419,18 @@ func _record_attack_effect(before: Dictionary, result: Dictionary, attacker_id: 
     var attacker_before_hp := 0
     var attacker_role := ""
     var defender_role := ""
+    var attacker := {}
+    var defender := {}
     for unit in before.get("units", []):
         if not unit is Dictionary:
             continue
         if str(unit.get("id","")) == attacker_id:
+            attacker = unit
             shot_from = unit["pos"]
             attacker_role = str(unit.get("role","line"))
             attacker_before_hp = int(unit.get("hp",0))
         elif str(unit.get("id","")) == defender_id:
+            defender = unit
             target = unit["pos"]
             defender_role = str(unit.get("role","line"))
             defender_before_hp = int(unit.get("hp",0))
@@ -1115,10 +1438,10 @@ func _record_attack_effect(before: Dictionary, result: Dictionary, attacker_id: 
     if target.x < 0 or not target_was_alive:
         return
     # Enemy fire must never expose positions or origins hidden from the human.
-    var visible: Dictionary = Visibility.visible_cells(before, presentation_viewer(before)) if Visibility.enabled(before) else {}
-    if Visibility.enabled(before) and not visible.has(target):
+    var watcher: int = presentation_viewer(before)
+    if not _in_sight(before,watcher,defender):
         return
-    if Visibility.enabled(before) and not visible.has(shot_from):
+    if attacker.is_empty() or not _in_sight(before,watcher,attacker):
         shot_from = Vector2i(-1,-1)
         attacker_role = ""
     # Destroyed units may be removed entirely from the next state's array.
@@ -1151,9 +1474,14 @@ func _record_attack_effect(before: Dictionary, result: Dictionary, attacker_id: 
         "counter_damage":counter_damage, "counter_destroyed":counter_destroyed,
         "consumed":shot_from.x >= 0 and not str(result.get("consumed_unit_id", "")).is_empty()
     }
+    _effect_serial += 1
+    effect["serial"] = _effect_serial
+    if _timeline != null:
+        effect["told"] = true
+        _timeline.shot(effect)
     combat_effects.append(effect)
-    _route_sfx_receipt({"kind":"attack","id":attacker_id if effect["origin"].x>=0 else "","role":str(effect["attacker_role"]),"target_id":defender_id,"effect":effect})
-    while combat_effects.size() > 8:
+    _sound_cue(effect,{"kind":"attack","id":attacker_id if effect["origin"].x>=0 else "","role":str(effect["attacker_role"]),"target_id":defender_id,"effect":effect})
+    while _timeline == null and combat_effects.size() > 8:
         combat_effects.pop_front()
     queue_redraw()
 
@@ -1161,12 +1489,13 @@ func _record_attack_effect(before: Dictionary, result: Dictionary, attacker_id: 
 # Reuse the bounded combat queue; never animate a hidden target or expose
 # an unseen firing origin. No visual field is written into battle state.
 func _record_camp_attack_effect(before:Dictionary,result:Dictionary,attacker_id:String)->void:
-    _retire_movement(attacker_id)
+    if _timeline == null:
+        _retire_movement(attacker_id)
     if not result.get("valid",false) or not result.get("camp_pos") is Vector2i:
         return
     var target:Vector2i=result["camp_pos"]
     var fog:bool=Visibility.enabled(before)
-    var sight:Dictionary=Visibility.visible_cells(before,presentation_viewer(before)) if fog else {}
+    var sight:Dictionary=_watched(before,presentation_viewer(before)) if fog else {}
     if fog and not sight.has(target):
         return
     var old_hp:int=0
@@ -1195,14 +1524,21 @@ func _record_camp_attack_effect(before:Dictionary,result:Dictionary,attacker_id:
         "destroyed":remaining==0,"attacker_role":role,"defender_role":"",
         "damage":damage,"counter_damage":0,"structure":true,
         "consumed":origin.x>=0 and not str(result.get("consumed_unit_id","")).is_empty()}
+    _effect_serial += 1
+    effect["serial"] = _effect_serial
+    if _timeline != null:
+        effect.merge({"told":true,"viewer":presentation_viewer(before),"actor_id":attacker_id if origin.x>=0 else ""})
+        _timeline.shot(effect)
     combat_effects.append(effect)
-    _route_sfx_receipt({"kind":"attack","id":attacker_id if effect["origin"].x>=0 else "","role":str(effect["attacker_role"]),"effect":effect})
-    while combat_effects.size()>8:
+    _sound_cue(effect,{"kind":"attack","id":attacker_id if effect["origin"].x>=0 else "","role":str(effect["attacker_role"]),"effect":effect})
+    while _timeline == null and combat_effects.size()>8:
         combat_effects.pop_front()
     queue_redraw()
 
 func _draw_combat_effects(tile: float, board_origin: Vector2) -> void:
     for effect in combat_effects:
+        if effect["elapsed"] < 0.0:
+            continue
         var progress: float = clampf(float(effect["elapsed"]) / COMBAT_EFFECT_SECONDS, 0.0, 1.0)
         var alpha: float = 1.0 - progress
         var target: Vector2i = effect["target"]
@@ -1238,7 +1574,7 @@ func cancel_selection() -> void:
     selected_factory_pos = Vector2i(-1,-1)
     inspected_cell = Vector2i(-1,-1)
     pending_order.clear()
-    message = "Seleccion cancelada."
+    message = "Selección cancelada."
     queue_redraw()
 
 # A small X on the new battlefield HUD discards only the preview.
@@ -1262,7 +1598,7 @@ func confirm_pending_order() -> bool:
 # Options are derived only for an active, still-legal pending attack.
 # A stale target never silently becomes a different enemy.
 func attack_target_choices()->Dictionary:
-    if campaign_locked or _ai_running or compare_mode or not require_order_confirmation or (ai_enabled and int(state.get("faction",-1))!=0):
+    if campaign_locked or _ai_running or compare_mode or not require_order_confirmation or not _may_command():
         return {}
     if pending_order.get("kind")!="attack" or pending_order.get("unit_id")!=selected_id or not pending_order.get("cell") is Vector2i:
         return {}
@@ -1294,7 +1630,7 @@ func _request_order(cell: Vector2i, target: Dictionary) -> void:
     var legal:bool=not forecast.is_empty() if kind=="attack" else TacticalHints.for_unit(state,selected_id)["moves"].has(cell)
     if not legal:
         pending_order.clear()
-        message = "Apertura completada. Pulsa Terminar turno." if Opening.remaining(state) == 0 else "Accion no permitida."
+        message = "Apertura completada. Pulsa Terminar turno." if Opening.remaining(state) == 0 else "Acción no permitida."
         return
     var order: Dictionary = {"unit_id": selected_id, "cell": cell, "kind": kind, "target_id": enemy_id}
     if require_order_confirmation and pending_order != order:
@@ -1307,7 +1643,7 @@ func _request_order(cell: Vector2i, target: Dictionary) -> void:
                 int(effects.get("terrain_attack_bonus",0)),int(effects.get("terrain_defense_cover",0)),
                 ", flanqueo" if bool(effects.get("flanked",false)) else ""
             ]
-            message = "Atacar %s (-%d). Posible respuesta hasta -%d HP%s. Toca otra vez o Confirmar orden." % [enemy_id,damage,response_max,ground_note]
+            message = "Atacar %s (-%d). Posible respuesta hasta -%d PV%s. Toca otra vez o Confirmar orden." % [enemy_id,damage,response_max,ground_note]
         else:
             var unseen: bool = Visibility.enabled(state) and not Visibility.visible_cells(state, int(state["faction"])).has(cell)
             message = "Mover a (%d,%d)%s. Toca otra vez o Confirmar orden." % [cell.x + 1, cell.y + 1,
@@ -1321,7 +1657,7 @@ static func _is_camp_order(order:Dictionary) -> bool:
     return str(order.get("kind","")) in ["deploy_camp","attack_camp"]
 
 func contextual_camp_intent() -> Dictionary:
-    if campaign_locked or _ai_running or compare_mode or not require_order_confirmation or _is_camp_order(pending_order) or (ai_enabled and int(state.get("faction",-1))!=0):
+    if campaign_locked or _ai_running or compare_mode or not require_order_confirmation or _is_camp_order(pending_order) or not _may_command():
         return {}
     if not Rules.inside(inspected_cell,state.get("terrain",[])):
         return {}
@@ -1335,7 +1671,7 @@ func prepare_contextual_camp() -> bool:
 # A camp order can only be prepared through an explicit command. Unlike
 # normal touch movement/attack, a repeated preview never executes it.
 func prepare_camp_order(cell:Vector2i) -> bool:
-    if campaign_locked or _ai_running or not require_order_confirmation or (ai_enabled and int(state.get("faction",-1))!=0):
+    if campaign_locked or _ai_running or not require_order_confirmation or not _may_command():
         return false
     var intent: Dictionary=TacticalHints.camp_intent(state,selected_id,cell)
     if intent.is_empty():
@@ -1364,7 +1700,7 @@ func _commit_order(order: Dictionary) -> bool:
     if unit_id.is_empty() or unit_id != selected_id or not (cell is Vector2i):
         message = "Orden cancelada."
         return false
-    if int(state.get("winner", -1)) != -1 or (ai_enabled and int(state.get("faction", -1)) != 0):
+    if int(state.get("winner", -1)) != -1 or not _may_command():
         message = "Orden cancelada."
         return false
     var result: Dictionary = {}
@@ -1372,26 +1708,184 @@ func _commit_order(order: Dictionary) -> bool:
         if not TacticalHints.attack_options(state,unit_id,cell).has(enemy_id):
             message = "Objetivo ya no disponible."
             return false
-        result = Session.attack(state, unit_id, enemy_id)
+        result = _carry({"kind":"attack","unit":unit_id,"target":enemy_id})
     elif kind == "move":
         if not TacticalHints.for_unit(state,unit_id)["moves"].has(cell):
             message = "Destino ya no disponible."
             return false
-        result = Session.move(state, unit_id, cell)
+        result = _carry({"kind":"move","unit":unit_id,"cell":cell})
     elif kind in ["deploy_camp","attack_camp"]:
         var intent: Dictionary=TacticalHints.camp_intent(state,unit_id,cell)
         if intent.is_empty() or intent.get("kind")!=kind or intent.get("target_id")!=enemy_id:
             message="Campamento u orden ya no disponible."
             return false
-        result=Session.deploy_camp(state,unit_id,enemy_id) if kind=="deploy_camp" else Session.attack_camp(state,unit_id,cell)
+        result=_carry({"kind":kind,"unit":unit_id,"camp":enemy_id} if kind=="deploy_camp" else {"kind":kind,"unit":unit_id,"cell":cell})
     else:
-        message = "Orden no valida."
+        message = "Orden no válida."
         return false
+    if result.get("pending",false):
+        return true
     if not result.get("valid", false):
-        message = "Accion no permitida."
+        message = "Acción no permitida."
         return false
+    return _finish_order(kind,unit_id,cell,enemy_id,result)
+
+func _victory_line(side: int) -> String:
+    return "Victoria de %s." % Identity.name_for(state,side)
+
+# --- Troop transports. One contextual action for the unit in hand: step into
+# the carrier beside it, or let somebody out on one of the marked tiles.
+const Transport = Session.Transport
+var landing_id := "" # Passenger who steps out with the next tap.
+
+func _transport_ready() -> bool:
+    return not campaign_locked and not _ai_running and not compare_mode and pending_order.is_empty() and not selected_id.is_empty() and int(state.get("winner",-1)) == -1 and _may_command() and Opening.can_order(state)
+
+func landing_cells() -> Dictionary:
+    if not _transport_ready():
+        return {}
+    var carrier: Dictionary = Transport.find(state["units"],selected_id)
+    if carrier.is_empty() or Transport.aboard(carrier).is_empty():
+        return {}
+    var side: int = state["faction"]
+    var known: Array = state["units"]
+    if Visibility.enabled(state):
+        var sight: Dictionary = Visibility.visible_cells(state,side)
+        known = known.filter(func(unit): return Visibility.sees(state,side,sight,unit))
+    return Transport.landing_cells(state["terrain"],known,carrier,side)
+
+# Who is about to step out, or nobody.
+func landing_passenger() -> Dictionary:
+    if landing_id.is_empty() or landing_cells().is_empty():
+        return {}
+    return Transport.find(Transport.aboard(Transport.find(state["units"],selected_id)),landing_id)
+
+func cargo_action() -> Dictionary:
+    if not _transport_ready():
+        return {}
+    var carriers: Array[String] = Transport.carriers_for(state,selected_id)
+    if not carriers.is_empty():
+        return {"kind":"embark","target":carriers[0],"text":"SUBIR AL TRANSPORTE",
+            "tooltip":"Sube a %s. Bajará en la casilla que elijas." % Roles.label(Transport.find(state["units"],carriers[0])["role"])}
+    if landing_cells().is_empty():
+        return {}
+    var next: Dictionary = landing_passenger()
+    if next.is_empty():
+        return {"kind":"land","text":"DESEMBARCAR","tooltip":"Elige una casilla azul junto al transporte."}
+    return {"kind":"land","text":"BAJA: "+Roles.label(next["role"]).to_upper(),
+        "tooltip":"Toca una casilla azul. Pulsa otra vez para elegir a otra unidad o cancelar."}
+
+func use_cargo_action() -> bool:
+    var action: Dictionary = cargo_action()
+    if action.is_empty():
+        return false
+    if action["kind"] == "embark":
+        return _carry_troops({"kind":"embark","unit":selected_id,"target":action["target"]})
+    var cargo: Array = Transport.aboard(Transport.find(state["units"],selected_id))
+    var index := -1
+    for i in range(cargo.size()):
+        if cargo[i]["id"] == landing_id:
+            index = i
+    landing_id = cargo[index+1]["id"] if index+1 < cargo.size() else ""
+    message = "Toca una casilla azul para bajar a %s." % Roles.label(cargo[index+1]["role"]) if not landing_id.is_empty() else "Desembarco cancelado."
+    queue_redraw()
+    return true
+
+# True when the tap belonged to the landing, on a marked tile or off it.
+func land_at(cell: Vector2i) -> bool:
+    if landing_passenger().is_empty():
+        landing_id = ""
+        return false
+    if not landing_cells().has(cell):
+        landing_id = ""
+        message = "Desembarco cancelado."
+        queue_redraw()
+        return true
+    if not _carry_troops({"kind":"unload","unit":selected_id,"target":landing_id,"cell":cell}):
+        message = "No se puede bajar ahí: hay algo que no se ve."
+    return true
+
+func _carry_troops(order: Dictionary) -> bool:
+    var result: Dictionary = _carry(order)
+    if result.get("pending",false):
+        return true
+    return bool(result.get("valid",false)) and _finish_transport(order,result)
+
+func _finish_transport(order: Dictionary, result: Dictionary) -> bool:
+    state = result["state"]
+    landing_id = ""
+    _before_move = {}
+    pending_order.clear()
+    selected_factory_pos = Vector2i(-1,-1)
+    selected_id = order["target"] if order["kind"] == "embark" else order["unit"]
+    var carrier: Dictionary = Transport.find(state["units"],selected_id)
+    if order["kind"] == "embark":
+        message = "%s lleva %d de %d." % [Roles.label(carrier["role"]),Transport.aboard(carrier).size(),Transport.capacity(carrier["role"])]
+    else:
+        message = "Desembarco completado. Actuará el próximo turno."
+        if not landing_cells().is_empty():
+            landing_id = Transport.aboard(carrier)[0]["id"]
+    _play_public_action_sfx("supply")
+    tactical_action_committed.emit({"kind":order["kind"],"unit_id":order["unit"],"result":result})
+    _write_autosave()
+    queue_redraw()
+    return true
+
+# The last move of the person on duty can be taken back while nothing else
+# has happened and it showed nothing new: never a way to peek under the fog.
+var _before_move: Dictionary = {}
+
+func can_undo_move() -> bool:
+    return not _before_move.is_empty() and is_same(state,_before_move["after"]) and remote == null and not campaign_locked and not _ai_running and not compare_mode and pending_order.is_empty() and int(state.get("winner",-1)) == -1 and _may_command()
+
+func undo_move() -> bool:
+    if not can_undo_move():
+        return false
+    var unit_id: String = _before_move["unit"]
+    state = _before_move["before"]
+    _before_move = {}
+    _retire_movement(unit_id)
+    unit_headings.erase(unit_id)
+    selected_id = unit_id
+    selected_factory_pos = Vector2i(-1,-1)
+    message = "Movimiento deshecho."
+    tactical_action_committed.emit({"kind":"undo","unit_id":unit_id,"result":{}})
+    _write_autosave()
+    queue_redraw()
+    return true
+
+static func _move_showed_nothing(before: Dictionary, after: Dictionary) -> bool:
+    if not Visibility.enabled(before):
+        return true
+    var side: int = before["faction"]
+    var known: Dictionary = Visibility.visible_cells(before,side)
+    for cell in Visibility.visible_cells(after,side):
+        if not known.has(cell):
+            return false
+    return true
+
+func can_surrender() -> bool:
+    return remote == null and not campaign_locked and not _ai_running and int(state.get("winner",-1)) == -1 and _may_command()
+
+func surrender() -> bool:
+    if not can_surrender():
+        return false
+    var result: Dictionary = Session.surrender(state)
+    if not result["valid"]:
+        return false
+    cancel_selection()
+    state = result["state"]
+    message = "Te has rendido."
+    _write_autosave()
+    queue_redraw()
+    return true
+
+func _finish_order(kind: String, unit_id: String, cell: Vector2i, enemy_id: String, result: Dictionary) -> bool:
     var prior_state: Dictionary = state
     state = result["state"]
+    _before_move = {}
+    if kind == "move" and remote == null and not result.get("interrupted",false) and _move_showed_nothing(prior_state,state):
+        _before_move = {"before":prior_state,"after":state,"unit":unit_id}
     if kind == "attack":
         _record_attack_effect(prior_state, result, unit_id, enemy_id)
     elif kind=="attack_camp":
@@ -1405,7 +1899,7 @@ func _commit_order(order: Dictionary) -> bool:
     _write_autosave()
     var winner := int(state.get("winner", -1))
     if winner != -1:
-        message = "Victoria de faccion %d." % (winner + 1)
+        message = _victory_line(winner)
         selected_id = ""
     elif kind == "move":
         # Keep the mover selected if an enemy is now within its attack range.
@@ -1433,8 +1927,8 @@ func _commit_order(order: Dictionary) -> bool:
         selected_id = ""
         var outgoing: int = int(result.get("damage",0))
         var incoming: int = int(result.get("counter_damage",0))
-        var exchange_text := "Ataque: Enemigo -%d HP. Respuesta: -%d HP propios." % [outgoing,incoming]
-        message = "Impacto confirmado. Municion de un solo uso consumida. " + exchange_text if not str(result.get("consumed_unit_id", "")).is_empty() else exchange_text
+        var exchange_text := "Ataque: Enemigo -%d PV. Respuesta: -%d PV propios." % [outgoing,incoming]
+        message = "Impacto confirmado. Munición de un solo uso consumida. " + exchange_text if not str(result.get("consumed_unit_id", "")).is_empty() else exchange_text
     if kind=="attack" and Session.Progression.enabled(state.get("economy",{})):
         for unit in state.units:
             if unit.id==unit_id and unit.hp>0 and unit.has("merit"):
@@ -1446,26 +1940,31 @@ func _commit_order(order: Dictionary) -> bool:
 
 # A manual supply action spends credits and the selected unit's action.
 func can_resupply_selected() -> bool:
-    return not campaign_locked and not _ai_running and Opening.can_order(state) and pending_order.is_empty() and not selected_id.is_empty() and (not ai_enabled or int(state.get("faction", -1)) == 0) and Logistics.can_resupply(state, selected_id)
+    return not campaign_locked and not _ai_running and Opening.can_order(state) and pending_order.is_empty() and not selected_id.is_empty() and _may_command() and Logistics.can_resupply(state, selected_id)
 
 func resupply_selected() -> bool:
     if not can_resupply_selected():
-        message = "Reabastecimiento no disponible: requiere base amiga o camion logistico, creditos y suministros gastados."
+        message = "Reabastecimiento no disponible: requiere base amiga o camión logístico, créditos y suministros gastados."
         return false
-    var action: Dictionary = Session.resupply(state, selected_id)
+    var action: Dictionary = _carry({"kind":"resupply","unit":selected_id})
+    if action.get("pending",false):
+        return true
     if not action.get("valid", false):
         message = "Reabastecimiento rechazado."
         return false
+    return _finish_resupply(action)
+
+func _finish_resupply(action: Dictionary) -> bool:
     state = action["state"]
     _play_public_action_sfx("supply")
-    var source_label := "camion logistico" if str(action.get("source_kind", "")) == "truck" else "instalacion aliada"
+    var source_label := "camión logístico" if str(action.get("source_kind", "")) == "truck" else "instalación aliada"
     var fuel_message: String = ", +%d combustible" % int(action["fuel"]) if int(action["fuel"]) > 0 else ""
-    message = "Recarga desde %s: +%d municion%s (%s)." % [
+    message = "Recarga desde %s: +%d munición%s (%s)." % [
         source_label, int(action["ammo"]), fuel_message,
-        "sin costo adicional" if int(action["cost"]) == 0 else "-%d creditos" % int(action["cost"])
+        "sin costo adicional" if int(action["cost"]) == 0 else "-%d créditos" % int(action["cost"])
     ]
     if int(action["cargo_ammo"]) + int(action["cargo_fuel"]) > 0:
-        message += " Camion repuesto: +%d municion, +%d combustible." % [
+        message += " Camión repuesto: +%d munición, +%d combustible." % [
             int(action["cargo_ammo"]), int(action["cargo_fuel"])
         ]
     selected_id = ""
@@ -1478,20 +1977,25 @@ func resupply_selected() -> bool:
 # Purchases come from a selected, currently owned and unoccupied workshop.
 # The definitive decision is validated again by BattleSession.purchase.
 func can_develop()->bool:
-    return not campaign_locked and not _ai_running and not compare_mode and pending_order.is_empty() and state.get("winner",-1)==-1 and (not ai_enabled or state.faction==0) and Opening.can_order(state) and Session.Progression.enabled(state.get("economy",{}))
+    return not campaign_locked and not _ai_running and not compare_mode and pending_order.is_empty() and state.get("winner",-1)==-1 and _may_command() and Opening.can_order(state) and Session.Progression.enabled(state.get("economy",{}))
 
 func develop(order:Dictionary)->bool:
     if not can_develop():
         return false
-    var before:Dictionary = state
     var result:Dictionary
     match order.get("action",""):
-        "power": result=Session.activate_power(state)
-        "upgrade": result=Session.upgrade_facility(state,order.cell)
-        "refit": result=Session.refit_unit(state,order.id,order.kit)
+        "power": result=_carry({"kind":"power"})
+        "upgrade": result=_carry({"kind":"upgrade","cell":order.cell})
+        "refit": result=_carry({"kind":"refit","unit":order.id,"kit":order.kit})
         _: return false
+    if result.get("pending",false):
+        return true
     if not result.valid:
         return false
+    return _finish_development(result)
+
+func _finish_development(result:Dictionary)->bool:
+    var before:Dictionary = state
     state=result.state
     cancel_selection()
     message=result.get("summary","Instalación mejorada a nivel "+str(result.get("tier","")))
@@ -1506,30 +2010,84 @@ func _present_power(before:Dictionary,summary:String,enemy:bool)->void:
     var power:Dictionary = Session.Powers.describe(before)
     # Only public commander identity and effect are announced under fog.
     if enemy and Visibility.enabled(before):
-        summary="El rival ha activado su poder."
-    Flash.present(self,power.key,power.name,summary,battery_saver)
+        summary="Tu aliado ha activado su poder." if int(before["faction"]) == 0 else "El rival ha activado su poder."
+    if _timeline != null:
+        # Its card is read when all those before it have been seen; then what
+        # it does, and the rest go on.
+        var at: float = _timeline.rest()
+        var seen: bool = _record_changes(before,power.key,at+Flash.BRIEF)
+        _cards.append({"elapsed":-at,"told":true,"key":power.key,"name":power.name,"summary":summary,"brief":seen})
+        _timeline.hold(at+Flash.BRIEF+(1.2 if seen else 0.0))
+        return
+    var wait: float = 0.0 if _ai_running and not ai_detailed else Flash.BRIEF
+    var told: bool = _record_changes(before,power.key,wait)
+    if told and _ai_running:
+        _power_pause = wait+1.2
+    Flash.present(self,power.key,power.name,summary,battery_saver,told)
+
+# What each unit gained or lost without a shot, as far as this player sees it:
+# by the power of a leader, told on the map once its card has been read, or at
+# the end of a turn. False if there is nothing to see.
+func _record_changes(before: Dictionary, leader: String, wait: float) -> bool:
+    var viewer: int = presentation_viewer(before)
+    var sight: Dictionary = _watched(before,viewer) if Visibility.enabled(before) else {}
+    var left := {}
+    for unit in state["units"]:
+        left[unit["id"]] = int(unit["hp"])
+    var struck := 0
+    var mended := false
+    for unit in before["units"]:
+        var change: int = left.get(unit["id"],unit["hp"])-unit["hp"]
+        if change == 0 or unit["hp"] <= 0 or (Visibility.enabled(before) and not Visibility.sees(before,viewer,sight,unit)):
+            continue
+        _effect_serial += 1
+        if change > 0:
+            var mend: Dictionary = ActionShow.mend(_effect_serial,viewer,unit,change,wait)
+            if not mended:
+                mend["sound"] = "supply"
+            mended = true
+            mend["told"] = _timeline != null
+            mend_effects.append(mend)
+            continue
+        var effect := {"viewer":viewer,"actor_id":"","target_id":unit["id"],"origin":Vector2i(-1,-1),"target":unit["pos"],
+            "destroyed":unit["hp"]+change <= 0,"attacker_role":"","defender_role":unit.get("role","line"),"damage":-change,
+            "counter_damage":0,"counter_destroyed":false,"consumed":false,"serial":_effect_serial}
+        ActionShow.power(effect,leader,struck,wait)
+        effect["told"] = _timeline != null
+        if leader.is_empty():
+            effect["note"] = ActionShow.STRANDED
+        if struck < 5:
+            effect["receipt"] = {"kind":"attack","id":"","role":"","effect":effect.duplicate()}
+        combat_effects.append(effect)
+        struck += 1
+    return struck > 0 or mended
 
 func can_purchase_selected(role: String) -> bool:
     if campaign_locked or _ai_running or selected_factory_pos == Vector2i(-1,-1) or not pending_order.is_empty() or not Opening.can_order(state):
         return false
-    if ai_enabled and int(state.get("faction",-1)) != 0:
+    if not _may_command():
         return false
     return Economy.can_purchase(state, selected_factory_pos, role)
 
 func buy_selected(role: String) -> bool:
     if not can_purchase_selected(role):
-        message = "No se puede producir: revisa creditos, propietario y espacio."
+        message = "No se puede producir: revisa créditos, propietario y espacio."
         return false
-    var action: Dictionary = Session.purchase(state, selected_factory_pos, role)
+    var action: Dictionary = _carry({"kind":"purchase","cell":selected_factory_pos,"role":role})
+    if action.get("pending",false):
+        return true
     if not action.get("valid", false):
         message = "No se pudo producir la unidad."
         return false
+    return _finish_purchase(role,action)
+
+func _finish_purchase(role: String, action: Dictionary) -> bool:
     state = action["state"]
     _play_public_action_sfx("ui_confirm")
     selected_factory_pos = Vector2i(-1,-1)
     selected_id = ""
     pending_order.clear()
-    message = "Unidad %s producida (-%d creditos). Actuara el proximo turno." % [Roles.label(role), int(action["cost"])]
+    message = "Unidad %s producida (-%d créditos). Actuará el próximo turno." % [Roles.label(role), int(action["cost"])]
     _write_autosave()
     queue_redraw()
     return true
@@ -1700,7 +2258,7 @@ func _tap(point: Vector2) -> void:
 func tap_tactical_cell(cell: Vector2i) -> void:
     if campaign_locked or _ai_running:
         return
-    if ai_enabled and int(state.get("faction", -1)) != 0:
+    if not _may_command():
         return
     if int(state.get("winner",-1)) != -1:
         return
@@ -1720,6 +2278,8 @@ func tap_tactical_cell(cell: Vector2i) -> void:
             toggle_compared_cell(cell)
             queue_redraw()
             return
+    if land_at(cell):
+        return
     inspected_cell = cell # Any revealed tile may show contextual info.
     # A repeated tap revalidates only the staged action. A changed layer
     # must never turn a move into an attack or silently switch targets.
@@ -1732,7 +2292,7 @@ func tap_tactical_cell(cell: Vector2i) -> void:
     var units_here: Array = []
     for unit in state["units"]:
         if int(unit.get("hp",0)) > 0 and unit["pos"] == cell:
-            if Visibility.enabled(state) and int(unit.get("faction", -1)) != viewer and not visible.has(cell):
+            if Visibility.enabled(state) and not Visibility.sees(state,viewer,visible,unit):
                 continue
             units_here.append(unit)
     # Same precedence as Battle3DOrders.legal_intent: a legal attack wins,
@@ -1787,10 +2347,10 @@ func tap_tactical_cell(cell: Vector2i) -> void:
         var tapped_id := str(target["id"])
         if tapped_id == selected_id:
             selected_id = ""
-            message = "Seleccion cancelada."
+            message = "Selección cancelada."
         elif bool(target.get("acted", false)):
             selected_id = ""
-            message = "Esta unidad ya termino sus acciones."
+            message = "Esta unidad ya terminó sus acciones."
         else:
             selected_id = tapped_id
             message = "Unidad " + selected_id + " seleccionada."
@@ -1820,22 +2380,16 @@ func tap_tactical_cell(cell: Vector2i) -> void:
             var owner_known: bool = not fogged or visible.has(cell) or int(site["owner"]) == own_side
             var owner_text := "desconocido"
             if owner_known:
-                match int(site["owner"]):
-                    0:
-                        owner_text = "Azul"
-                    1:
-                        owner_text = "Rojo"
-                    _:
-                        owner_text = "neutral"
+                owner_text = Identity.team_name(state,int(site["owner"]),own_side) if int(site["owner"]) in [0,1] else "neutral"
             if site["kind"] != "city" and int(site["owner"]) == own_side:
                 selected_factory_pos = cell if selected_factory_pos != cell else Vector2i(-1,-1)
-                message = "Instalacion aliada: produce unidades y repone municion/combustible de su dominio." if selected_factory_pos == cell else "Instalacion cancelada."
+                message = "Instalación aliada: produce unidades y repone munición y combustible de su dominio." if selected_factory_pos == cell else "Instalación cancelada."
             else:
                 selected_factory_pos = Vector2i(-1,-1)
                 if site["kind"] == "city":
                     message = "Ciudad (%s): genera ingresos al iniciar turno. Captura de 20 puntos. Infantería sana aporta 10 por turno." % owner_text
                 else:
-                    message = "Taller (%s): produce unidades para su propietario." % owner_text
+                    message = "%s (%s): produce unidades para su propietario." % [preload("res://scripts/ui/SiteNames.gd").of(site["kind"]),owner_text]
             found = true
             break
         if not found:
@@ -1846,17 +2400,19 @@ func finish_turn() -> void:
     if campaign_locked or _ai_running:
         return
     # Human cannot manually skip the computer faction.
-    if ai_enabled and int(state.get("faction", -1)) != 0:
+    if not _may_command():
         return
     # This is the shared UI authority, not just a button handler. Never
     # consume a turn or discard another caller's unconfirmed preview.
     if not pending_order.is_empty():
         message="Confirma o cancela la orden antes de terminar turno."
         return
+    var result: Dictionary = _carry({"kind":"end_turn"})
+    if result.get("valid", false):
+        _finish_own_turn(result)
+
+func _finish_own_turn(result: Dictionary) -> void:
     var previous: Dictionary = state.duplicate(true)
-    var result: Dictionary = Session.end_turn(state)
-    if not result.get("valid", false):
-        return
     state = result["state"]
     # Hotseat changes the viewer. Transient effects from the old human
     # must not disclose hidden paths, shots or headings to the next one.
@@ -1864,10 +2420,13 @@ func finish_turn() -> void:
         _sfx_3d_receipts.clear()
         motion_effects.clear()
         combat_effects.clear()
+        mend_effects.clear()
         if is_instance_valid(_sfx):
             _sfx.stop_all()
         unit_headings.clear()
         inspected_cell = Vector2i(-1,-1)
+    if ai_enabled:
+        _record_changes(previous,"",0.0)
     tactical_phase_completed.emit(int(previous["faction"]))
     selected_id = ""
     inspected_enemy_id = ""
@@ -1879,9 +2438,13 @@ func finish_turn() -> void:
     if previous.has("economy") and state.has("economy"):
         var captured_cities := 0
         var captured_factories := 0
+        var after: Dictionary = state
+        if Commands.everyone_alone(state["economy"]):
+            # The sides may have been dealt again for the next person.
+            after = Commands.look(state,Commands.active(previous["economy"]))
         for i in range(previous["economy"]["sites"].size()):
             var before_site: Dictionary = previous["economy"]["sites"][i]
-            var after_site: Dictionary = state["economy"]["sites"][i]
+            var after_site: Dictionary = after["economy"]["sites"][i]
             if int(before_site["owner"]) != int(previous["faction"]) and int(after_site["owner"]) == int(previous["faction"]):
                 if after_site["kind"] == "city":
                     captured_cities += 1
@@ -1889,10 +2452,15 @@ func finish_turn() -> void:
                     captured_factories += 1
         if captured_cities + captured_factories > 0:
             own_capture=true
-            last_economy_report = "Capturas de faccion %d: %d ciudades, %d talleres." % [int(previous["faction"])+1,captured_cities,captured_factories]
-    message = "Turno de faccion " + str(state["faction"] + 1)
+            var gains: PackedStringArray = []
+            if captured_cities > 0:
+                gains.append("%d %s" % [captured_cities,"ciudad" if captured_cities == 1 else "ciudades"])
+            if captured_factories > 0:
+                gains.append("%d %s" % [captured_factories,"instalación" if captured_factories == 1 else "instalaciones"])
+            last_economy_report = "%s ha capturado %s." % [Identity.name_for(previous,int(previous["faction"]))," y ".join(gains)]
+    message = "Turno de %s." % Identity.name_for(state,int(state["faction"]))
     if state.has("control"):
-        message = "Reles: " + _relay_turn_report(previous, state, presentation_viewer(previous))
+        message = "Relés: " + _relay_turn_report(previous, state, presentation_viewer(previous))
         if previous.has("control"):
             var old_nodes: Array=previous["control"]["nodes"]
             var new_nodes: Array=state["control"]["nodes"]
@@ -1904,11 +2472,11 @@ func finish_turn() -> void:
     if own_capture and presentation_viewer(previous)==presentation_viewer(state):
         _play_public_action_sfx("capture")
     if int(state.get("winner", -1)) != -1:
-        message = "Victoria de faccion %d." % (int(state["winner"]) + 1)
-    if ai_enabled and int(state["faction"]) == 1:
+        message = _victory_line(int(state["winner"]))
+    if _computer_on_duty():
         _ai_report_credits = previous.has("economy")
         _ai_start_credits = int(previous["economy"]["credits"][0]) if _ai_report_credits else 0
-        if ai_detailed and _begin_ai_turn():
+        if (ai_detailed or ai_background or remote != null) and _begin_ai_turn():
             # Persist the start of the computer phase, never a partial replay.
             # Recovery executes the same deterministic decisions synchronously.
             _write_autosave()
@@ -1919,16 +2487,85 @@ func finish_turn() -> void:
     _write_autosave()
     queue_redraw()
 
+# The one on duty is the computer, or a person holding this device. With
+# several commands an ally played by the computer also locks the controls.
+func _computer_on_duty() -> bool:
+    return ai_enabled and Commands.computer_turn(state)
+
+func _may_command() -> bool:
+    if remote != null and (remote.awaiting() or not remote.connected):
+        return false
+    return Commands.at_the_controls(state,ai_enabled)
+
+# Every order given on this phone goes through here.
+func _carry(order: Dictionary) -> Dictionary:
+    var result: Dictionary = Orders.apply(state,order) if remote == null else remote.carry(state,order)
+    if result.get("refused",false):
+        state = result["state"] # The board of the other phone rules.
+    if result.get("valid",false):
+        _skip_waiting()
+    return result
+
+# Seats this board in a match against another phone.
+func play_remote(match_node: Node, opening: Dictionary) -> void:
+    remote = match_node
+    ai_enabled = true
+    autosave_enabled = false
+    remote.resolved.connect(_on_remote_resolved)
+    remote.refreshed.connect(_on_remote_refreshed)
+    if not opening.is_empty():
+        _adopt_battle(opening,false,false)
+        message = "Partida por Wi-Fi."
+    if ai_enabled and Commands.computer_turn(state):
+        _begin_ai_turn()
+
+func stop_remote() -> void:
+    if remote == null:
+        return
+    remote.resolved.disconnect(_on_remote_resolved)
+    remote.refreshed.disconnect(_on_remote_refreshed)
+    remote = null
+    _reset_ai_presentation()
+
+# The phone that keeps the battle has answered an order of this one.
+func _on_remote_resolved(order: Dictionary, result: Dictionary) -> void:
+    if not result["valid"]:
+        state = result["state"]
+        cancel_selection()
+        message = "Orden no aceptada: el tablero se ha actualizado."
+        queue_redraw()
+        return
+    var unit: String = order.get("unit","")
+    match order.get("kind",""):
+        "move","attack_camp": _finish_order(order["kind"],unit,order["cell"],"",result)
+        "attack": _finish_order("attack",unit,Vector2i(-1,-1),order["target"],result)
+        "deploy_camp": _finish_order("deploy_camp",unit,Vector2i(-1,-1),order["camp"],result)
+        "resupply": _finish_resupply(result)
+        "embark","unload": _finish_transport(order,result)
+        "power","upgrade","refit": _finish_development(result)
+        "purchase": _finish_purchase(order["role"],result)
+        "end_turn": _finish_own_turn(result)
+        _: state = result["state"]
+    queue_redraw()
+
+func _on_remote_refreshed(fresh: Dictionary) -> void:
+    _adopt_battle(fresh,false,false)
+    message = "Tablero actualizado."
+    if _computer_on_duty():
+        _begin_ai_turn()
+
 func set_ai_detailed(enabled: bool) -> void:
-    ai_detailed = enabled
+    ai_detailed = enabled or remote != null
+    enabled = ai_detailed
     # Switching to fast while a phase is playing finishes that same phase.
-    if not enabled and _ai_running:
-        while _advance_ai_action():
-            pass
-        _complete_ai_turn()
+    if not enabled and _ai_running and _thinking == null:
+        _run_ai_turns()
         _finish_presented_ai_turn()
 
 func _reset_ai_presentation() -> void:
+    _drop_thought()
+    _forget_told()
+    _ai_quiet = false
     _ai_running = false
     _ai_actions_left = 0
     _ai_counts.clear()
@@ -1937,16 +2574,22 @@ func _reset_ai_presentation() -> void:
     _ai_report_credits = false
     _ai_start_credits = 0
 
-func _begin_ai_turn() -> bool:
-    if _ai_running or campaign_locked or not ai_enabled or int(state.get("faction", -1)) != 1 or int(state.get("winner", -1)) != -1:
+# "again": another computer command follows in the same wait of the player.
+func _begin_ai_turn(again: bool = false) -> bool:
+    if _ai_running or campaign_locked or not _computer_on_duty() or int(state.get("winner", -1)) != -1:
         return false
-    _ai_actions_left = (state.get("units", []) as Array).size() * 2
-    if state.has("economy"):
-        _ai_actions_left += state["economy"]["sites"].size()
-    if Session.Progression.enabled(state.get("economy",{})):
-        _ai_actions_left += 4 # Investment, power and up to two renewed attacks.
-    _ai_counts = {"move":0,"attack":0,"produce":0,"resupply":0,"deploy_camp":0,"attack_camp":0}
+    _ai_actions_left = Thinking.limit(state)
+    if not again:
+        _ai_quiet = false
+        _away = 0.0
+    if ai_background and remote == null and _thinking == null:
+        _thinking = Thinking.new()
+        if not _thinking.begin(state):
+            _thinking = null
+    if not again:
+        _ai_counts = {"move":0,"attack":0,"produce":0,"resupply":0,"deploy_camp":0,"attack_camp":0}
     _ai_delay = 0.0
+    _power_pause = 0.0
     _ai_last_action_observable = false
     _ai_running = true
     return true
@@ -1967,9 +2610,12 @@ static func _ai_action_observable(before: Dictionary, result: Dictionary) -> boo
         if not camp_cell is Vector2i:
             return false
         return Visibility.visible_cells(before,0).has(camp_cell) or Visibility.visible_cells(after,0).has(camp_cell)
-    if kind == "move" or kind == "resupply":
-        var uid: String = str(result.get("unit_id",""))
-        return not uid.is_empty() and (Visibility.is_unit_visible(before,0,uid) or Visibility.is_unit_visible(after,0,uid))
+    if kind in ["move","resupply","embark","unload"]:
+        for key in ["unit_id","passenger_id"]:
+            var uid: String = str(result.get(key,""))
+            if not uid.is_empty() and (Visibility.is_unit_visible(before,0,uid) or Visibility.is_unit_visible(after,0,uid)):
+                return true
+        return false
     if kind == "produce":
         # Only a new contact actually visible to the player can merit a pause.
         var old_ids: Dictionary = {}
@@ -1983,18 +2629,19 @@ static func _ai_action_observable(before: Dictionary, result: Dictionary) -> boo
 
 # One authoritative action per call; both presentation modes use this path.
 func _advance_ai_action() -> bool:
-    if not _ai_running or _ai_actions_left <= 0 or campaign_locked or int(state.get("winner", -1)) != -1 or int(state.get("faction",-1)) != 1:
+    if not _ai_running or _ai_actions_left <= 0 or campaign_locked or int(state.get("winner", -1)) != -1 or not Commands.computer_turn(state):
         return false
     _ai_actions_left -= 1
     var prior_state: Dictionary = state
-    var result: Dictionary = BasicAI.step(state)
+    var result: Dictionary = _thinking.order() if _thinking != null else (BasicAI.step(state) if remote == null else remote.step(state))
     if not result.get("valid", false):
         return false
     state = result["state"]
-    _ai_last_action_observable = _ai_action_observable(prior_state,result)
+    _ai_last_action_observable = not _ai_unseen() and _ai_action_observable(prior_state,result)
     var kind: String = str(result.get("action",""))
+    _ai_last_action_attack = kind in ["attack","attack_camp"]
     if kind=="power":
-        _present_power(prior_state,result.summary,true)
+        _present_power(prior_state,result.get("summary",""),true)
     var committed_event:Dictionary={"kind":kind,"unit_id":str(result.get("unit_id",result.get("attacker_id",""))),"result":result}
     # Internal, synchronous presentation context only. Hidden and fast AI
     # orders must not allocate a receipt or extend the presentation pause.
@@ -2007,6 +2654,15 @@ func _advance_ai_action() -> bool:
         _record_camp_attack_effect(prior_state,result,str(result.get("attacker_id","")))
     elif kind == "move":
         _record_move_effect(prior_state, state, str(result.get("unit_id", "")),result.get("move_route",[]))
+    elif _timeline != null and kind == "produce":
+        _tell_arrivals(prior_state)
+    elif _timeline != null and kind in ["embark","unload"]:
+        _tell_passenger(prior_state,result)
+    if _timeline != null and kind not in ["attack","attack_camp","power"]:
+        var viewer: int = presentation_viewer(prior_state)
+        if int(prior_state["faction"]) != viewer and Visibility.enabled(state):
+            # Nothing of this changes what a rival of theirs is watching.
+            _watch = [[state,viewer,_watched(prior_state,viewer)]]
     if _ai_counts.has(kind):
         _ai_counts[kind] += 1
     return true
@@ -2034,22 +2690,36 @@ func _complete_ai_turn() -> void:
         # Never disclose enemy production, hidden orders or even absence of orders.
         last_enemy_turn_report = "Turno enemigo finalizado. Inteligencia limitada por niebla."
     if campaign_locked or int(state.get("winner", -1)) != -1:
-        message = "Ejercicio finalizado." if campaign_locked else "Victoria de faccion %d." % (int(state["winner"]) + 1)
+        _drop_thought()
+        message = "Ejercicio finalizado." if campaign_locked else _victory_line(int(state["winner"]))
         return
     var before_score: Dictionary = state.duplicate(true)
-    var next: Dictionary = Session.end_turn(state)
+    var next: Dictionary = _thinking.close() if _thinking != null else (Session.end_turn(state) if remote == null else remote.close_turn(state))
+    if _thinking != null and not next.get("valid",false):
+        # It should not happen: the turn passes anyway, never a stuck battle.
+        _drop_thought()
+        next = Session.end_turn(state)
     if next.get("valid", false):
         state = next["state"]
-        tactical_phase_completed.emit(1)
+        var at: float = _timeline.rest() if _timeline != null else 0.0
+        if _record_changes(before_score,"",at) and _timeline != null:
+            _timeline.hold(at+ActionTimeline.AFTER_SHOT)
+        tactical_phase_completed.emit(int(before_score["faction"]))
+        if _begin_ai_turn(true):
+            return
+        _drop_thought()
         if state.has("control"):
             last_enemy_turn_report += " " + _relay_turn_report(before_score, state, 1)
-        message = "Victoria de faccion %d." % (int(state["winner"]) + 1) if int(state.get("winner", -1)) != -1 else "Tu turno: faccion 1."
+        message = _victory_line(int(state["winner"])) if int(state.get("winner", -1)) != -1 else "Tu turno."
 
 func _append_ai_economy_report() -> void:
     if _ai_report_credits and state.has("economy") and int(state.get("faction",-1)) == 0 and int(state.get("winner",-1)) == -1:
         var received: int = int(state["economy"]["credits"][0]) - _ai_start_credits
+        if Commands.present(state["economy"]):
+            # The person on duty may not be the one who ended the last turn.
+            received = Economy.income_for(state["economy"],0)
         if received > 0:
-            last_economy_report += " +%d creditos al iniciar tu turno." % received
+            last_economy_report += " +%d créditos al iniciar tu turno." % received
     _ai_report_credits = false
 
 func _finish_presented_ai_turn() -> void:
@@ -2057,12 +2727,59 @@ func _finish_presented_ai_turn() -> void:
     _write_autosave()
     queue_redraw()
 
+# Thinking apart, and only the result will be shown.
+func _ai_unseen() -> bool:
+    return _thinking != null and (_ai_quiet or not ai_detailed)
+
+# The thread has given everything it had, or nobody waits for it.
+func _drop_thought() -> void:
+    if _thinking != null:
+        _thinking.drop()
+        _dropped_thinking.append(_thinking)
+        _thinking = null
+
+func _forget_thinking(now: bool) -> void:
+    for job in _dropped_thinking.duplicate():
+        if now or job.finished():
+            job.wait()
+            _dropped_thinking.erase(job)
+
 func _play_ai_turn() -> void:
     if not _begin_ai_turn():
         return
+    if _thinking != null:
+        _ai_quiet = true # _process shows the result when it is ready.
+    else:
+        _run_ai_turns()
+
+func _run_ai_turns() -> void:
+    if remote != null:
+        return # A person takes the time they need.
+    var before: Dictionary = state
+    if quick_show:
+        _open_timeline()
+    while _ai_running:
+        while _advance_ai_action():
+            pass
+        _complete_ai_turn()
+    if _timeline != null:
+        _close_timeline(before)
+
+# What the thread has thought for one command, all at once: this player is told
+# what they can see of it, unless the battle is only being opened or loaded.
+func _resolve_unseen_turn() -> void:
+    var before: Dictionary = state
+    var economy: Variant = state.get("economy")
+    var others: int = Commands.count(economy)-Commands.people(economy) if Commands.present(economy) else 1
+    if quick_show and not _ai_quiet and _away == 0.0:
+        _open_timeline()
     while _advance_ai_action():
         pass
     _complete_ai_turn()
+    if _timeline != null:
+        _close_timeline(before,minf(TOLD_SECONDS,TOLD_IN_ALL/maxi(1,others)))
+    if not _ai_running:
+        _finish_presented_ai_turn()
 
 # Derive reports from actual post-turn state, never inferred intentions.
 # Scores are public mission information; no hidden positions are exposed.
@@ -2076,7 +2793,7 @@ static func _relay_turn_report(before: Dictionary, after: Dictionary, faction: i
         if int(nodes_before[i]["owner"]) != faction and int(nodes_after[i]["owner"]) == faction:
             captures += 1
     var earned: int = int(after["control"]["scores"][faction]) - int(before["control"]["scores"][faction])
-    return "%d reles capturados, +%d senal." % [captures, earned]
+    return "%d relés capturados, +%d señal." % [captures, earned]
 
 func save_game(path: String = SaveStore.DEFAULT_PATH) -> bool:
     if _ai_running:
@@ -2106,7 +2823,9 @@ func begin_custom_map(candidate: Dictionary) -> bool:
     if raw.is_empty():
         return false
     var fresh := BattleCodec.decode(raw)
-    if fresh.is_empty() or int(fresh.get("winner", -2)) != -1 or fresh.has("control") or fresh.has("economy"):
+    # Buildings, several commands and signals come with the 3D editor; the
+    # codec has already checked them as in any saved match.
+    if fresh.is_empty() or int(fresh.get("winner", -2)) != -1:
         return false
     var alive := [false,false]
     for unit in fresh["units"]:
@@ -2131,6 +2850,7 @@ func _adopt_battle(restored: Dictionary, recovered: bool, from_editor: bool) -> 
     motion_effects.clear()
     unit_headings.clear()
     combat_effects.clear()
+    mend_effects.clear()
     if is_instance_valid(_sfx):
         _sfx.stop_all()
     selected_factory_pos = Vector2i(-1,-1)
@@ -2146,13 +2866,13 @@ func _adopt_battle(restored: Dictionary, recovered: bool, from_editor: bool) -> 
     last_enemy_turn_report = ""
     last_economy_report = ""
     var loaded_winner := int(state.get("winner", -1))
-    message = "Victoria de faccion %d." % (loaded_winner + 1) if loaded_winner != -1 else "Partida cargada."
+    message = _victory_line(loaded_winner) if loaded_winner != -1 else "Partida cargada."
     if from_editor:
-        message = "Mapa local · elimina las unidades rivales."
+        message = "Mapa propio · elimina las unidades rivales." if not state.has("control") else "Mapa propio · elimina al rival o reúne los puntos de señal."
     elif recovered:
-        message = "Se recupero una copia anterior de la partida."
+        message = "Se recuperó una copia anterior de la partida."
     # A saved computer turn must resume immediately; human input is locked during it.
-    if ai_enabled and int(state.get("faction", -1)) == 1 and int(state.get("winner", -1)) == -1:
+    if _computer_on_duty() and int(state.get("winner", -1)) == -1:
         _play_ai_turn()
     _write_autosave(not from_editor)
     queue_redraw()
@@ -2191,6 +2911,7 @@ func resume_autosave() -> bool:
     motion_effects.clear()
     unit_headings.clear()
     combat_effects.clear()
+    mend_effects.clear()
     if is_instance_valid(_sfx):
         _sfx.stop_all()
     selected_factory_pos = Vector2i(-1,-1)
@@ -2205,8 +2926,8 @@ func resume_autosave() -> bool:
     _clear_destination_comparison()
     last_enemy_turn_report = ""
     last_economy_report = ""
-    message = "Se recupero una copia anterior de la partida." if bool(report["recovered"]) else "Partida recuperada automaticamente."
-    if ai_enabled and int(state.get("faction", -1)) == 1 and int(state.get("winner", -1)) == -1:
+    message = "Se recuperó una copia anterior de la partida." if bool(report["recovered"]) else "Partida recuperada automáticamente."
+    if _computer_on_duty() and int(state.get("winner", -1)) == -1:
         _play_ai_turn()
         _write_autosave()
     queue_redraw()
@@ -2223,5 +2944,5 @@ func _write_autosave(retain_previous: bool = true) -> bool:
     if ok:
         _autosave_reset_pending = false
     # An interrupted or unwritable save must not silently imply progress is safe.
-    autosave_warning = "" if ok else "Atencion: no se pudo guardar automaticamente. Guarda la partida manualmente."
+    autosave_warning = "" if ok else "Atención: no se pudo guardar automáticamente. Guarda la partida manualmente."
     return ok

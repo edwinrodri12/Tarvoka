@@ -34,11 +34,12 @@ const Logistics = preload("res://scripts/core/Logistics.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
 const Turns = preload("res://scripts/core/Turns.gd")
 const MoveActions = preload("res://scripts/core/MoveActions.gd")
+const Visibility = preload("res://scripts/core/Visibility.gd")
 
 const POLICY_HALT := "halt_on_route"
 const POLICY_HOLD := "hold_position"
 const CONTACT_POLICY := POLICY_HALT
-const TERRAIN_KINDS := ["plain", "road", "forest", "mountain", "water"]
+static var TERRAIN_KINDS := ["plain", "road", "forest", "mountain", "water"]
 
 # Terrain kind used for every unexplored cell: the cheapest legal entry for
 # this mover. Depends only on public unit properties and public weather, so
@@ -89,7 +90,7 @@ static func public_moves(state: Dictionary, unit: Dictionary, faction: int, visi
             continue
         if int(other.get("faction", -1)) == faction:
             transit_only.append(other["pos"])
-        elif visible.has(other["pos"]):
+        elif visible.has(other["pos"]) and not Visibility.submerged(state,faction,other):
             blockers.append(other["pos"])
     var route_links: Variant = parents
     if domain==Domains.GROUND and not route_links is Dictionary:

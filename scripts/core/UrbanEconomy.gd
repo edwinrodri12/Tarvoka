@@ -8,22 +8,30 @@ const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
 const Progression = preload("res://scripts/core/FacilityProgression.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
+const Commands = preload("res://scripts/core/MatchCommands.gd")
 
 # Optional, fully deterministic city-and-production economy. Not a
 # timer, random drop, monetization system or external online service.
 const START_CREDITS := 300
 const MODERN_START_CREDITS := 2500
-const MODERN_CITY_INCOME := Progression.CITY_INCOME[0]
+const MODERN_CITY_INCOME := 250 # The first of Progression.CITY_INCOME.
 const CITY_INCOME := 100
 const CONQUEST_CITY_INCOME := 125 # Earlier Conquest saves keep their income.
 const DISTRICT_CITY_INCOME := 80
 const DISTRICT_PROFILE := "districts_v2"
 const PROFILE_FIELD := "conquest_profile"
 const DISTRICT_MAX_SITES := 18
+# Conquest on any map (23-dic): same income and rules, more sites on bigger
+# maps (ConquestLayout). The 10x8 pilot keeps its own identifier and limit.
+const TOWNS_PROFILE := "towns_v3"
+const TOWNS_MAX_SITES := 128
 const CONQUEST_FIELD := "conquest_opening"
 const MAX_CREDITS := 100000
 const MAX_SITES := 16
-const MODERN_PRODUCERS := ["factory","armor_plant","artillery_depot","drone_center","airbase","shipyard"]
+# The complete army on a map with two seas has a shipyard per side on each:
+# only that second pair may go over the limit.
+const SECOND_SEA_SITES := 2
+static var MODERN_PRODUCERS := ["factory","armor_plant","artillery_depot","drone_center","airbase","shipyard"]
 const MAX_UNITS := 256
 const COSTS := {
     "line": 200,
@@ -85,6 +93,8 @@ static func cost(role: String) -> int:
 
 static func city_income(economy: Dictionary, site: Dictionary = {}) -> int:
     if is_district_economy(economy):
+        if Progression.enabled(economy) and Progression.valid_site(economy,site):
+            return Progression.TOWN_INCOME[Progression.tier(site)]
         return DISTRICT_CITY_INCOME
     if not economy.get("modern") is bool or not economy.modern:
         return CITY_INCOME
@@ -95,14 +105,15 @@ static func city_income(economy: Dictionary, site: Dictionary = {}) -> int:
     return MODERN_CITY_INCOME
 
 static func valid_city_income(value: Variant) -> bool:
-    return value is int and (value in [CITY_INCOME,CONQUEST_CITY_INCOME,DISTRICT_CITY_INCOME] or value in Progression.CITY_INCOME)
+    return value is int and (value in [CITY_INCOME,CONQUEST_CITY_INCOME,DISTRICT_CITY_INCOME] or value in Progression.CITY_INCOME or value in Progression.TOWN_INCOME)
 
 static func income_for(economy: Dictionary, faction: int) -> int:
     if faction not in [0, 1]:
         return 0
     var income := 0
+    var command: int = Commands.in_hand(economy,faction)
     for site in economy.get("sites", []):
-        if site is Dictionary and site.get("kind") == "city" and int(site.get("owner", -1)) == faction:
+        if site is Dictionary and site.get("kind") == "city" and int(site.get("owner", -1)) == faction and Commands.same(economy,site,command):
             income += city_income(economy,site)
     return income
 
@@ -110,15 +121,18 @@ static func is_district_economy(economy: Dictionary) -> bool:
     var modern: Variant = economy.get("modern",false)
     var conquest: Variant = economy.get(CONQUEST_FIELD,false)
     var profile: Variant = economy.get(PROFILE_FIELD,"")
-    return modern is bool and modern and conquest is bool and conquest and profile is String and profile == DISTRICT_PROFILE
+    return modern is bool and modern and conquest is bool and conquest and profile is String and profile in [DISTRICT_PROFILE,TOWNS_PROFILE]
 
 static func site_limit(economy: Dictionary) -> int:
-    return DISTRICT_MAX_SITES if is_district_economy(economy) else MAX_SITES
+    if not is_district_economy(economy):
+        var yards: int = economy["sites"].filter(func(site): return site is Dictionary and str(site.get("kind","")) == "shipyard").size()
+        return MAX_SITES+clampi(yards-2,0,SECOND_SEA_SITES)
+    return TOWNS_MAX_SITES if economy[PROFILE_FIELD] == TOWNS_PROFILE else DISTRICT_MAX_SITES
 
 static func can_capture(unit: Dictionary) -> bool:
     # Scouts and guards must commit to a tile until end of turn; armored
     # platforms and ranged weapons cannot capture urban installations.
-    return int(unit.get("hp", 0)) > 0 and Domains.domain(unit) == Domains.GROUND and str(unit.get("role", "")) in ["line", "scout", "assault", "engineer"]
+    return int(unit.get("hp", 0)) > 0 and Domains.domain(unit) == Domains.GROUND and str(unit.get("role", "")) in Roles.CAPTURERS
 
 # Edwin (21-dic): conquest takes points instead of one turn. Every
 # installation has CAPTURE_POINTS; at the end of its side's turn an infantry
@@ -162,7 +176,8 @@ static func finish_turn_owned(next: Dictionary, completed: Variant = null) -> Di
         if not unit is Dictionary or not can_capture(unit):
             continue
         capturers[str(unit.get("id", ""))] = unit
-        if int(unit.get("faction", -1)) != side:
+        # Each command only advances its own conquests, once per round.
+        if int(unit.get("faction", -1)) != side or not Commands.same(next["economy"],unit,Commands.active(next["economy"])):
             continue
         var pos: Variant = unit.get("pos")
         if pos is Vector2i:
@@ -197,6 +212,8 @@ static func finish_turn_owned(next: Dictionary, completed: Variant = null) -> Di
         left -= capture_strength(holder)
         if left <= 0:
             _claim(site,side)
+            if Commands.present(next["economy"]):
+                site[Commands.TAG] = Commands.active(next["economy"])
             site.erase("capture")
             if completed is Dictionary:
                 completed[site.pos]=holder
@@ -298,10 +315,8 @@ static func producer_for(role: String, modern: bool = false) -> String:
     if Arsenal.valid(role):
         return Arsenal.site(role)
     match role:
-        "line", "scout":
+        "line", "scout", "bulwark", "piercer":
             return "factory"
-        "piercer", "bulwark":
-            return "armor_plant"
         "artillery":
             return "artillery_depot"
     return ""
@@ -373,6 +388,8 @@ static func _purchase_site_context(state: Dictionary, factory_pos: Vector2i) -> 
         return {}
     if int(site["owner"]) != faction or int(site["produced_turn"]) == int(state["economy"]["turn"]):
         return {}
+    if not Commands.same(state["economy"],site,Commands.active(state["economy"])):
+        return {} # An ally builds in its own installations.
     return site
 
 static func _purchase_role_layer(state: Dictionary, factory_pos: Vector2i, site: Dictionary, role: String) -> String:
@@ -382,6 +399,8 @@ static func _purchase_role_layer(state: Dictionary, factory_pos: Vector2i, site:
         return ""
     var modern: bool = bool(state["economy"].get("modern",false))
     var producer: String = producer_for(role,modern)
+    if modern and role in Roles.RETIRED:
+        return ""
     if producer.is_empty() or str(site["kind"]) != producer or not Progression.allows(state["economy"],site,role):
         return ""
     var probe: Dictionary = Roles.make_unit("PROBE",faction,factory_pos,role)
@@ -443,6 +462,8 @@ static func purchase(state: Dictionary, factory_pos: Vector2i, role: String) -> 
         Logistics.equip(fresh)
     fresh["acted"] = true
     fresh["moved"] = true
+    if Commands.present(next["economy"]):
+        fresh[Commands.TAG] = Commands.active(next["economy"])
     next["units"].append(fresh)
     next["economy"]["credits"][side] = money - price
     next["economy"]["next_unit"] = serial + 1
@@ -477,7 +498,7 @@ static func valid(economy: Dictionary, terrain: Array) -> bool:
     if economy.has("modern") and not economy["modern"] is bool:
         return false
     var modern: bool = bool(economy.get("modern", false))
-    if economy.has(Progression.ENABLED) and (economy.has(CONQUEST_FIELD) or not modern or not Progression.enabled(economy)):
+    if economy.has(Progression.ENABLED) and ((economy.has(CONQUEST_FIELD) and not is_district_economy(economy)) or not modern or not Progression.enabled(economy)):
         return false
     if economy.has(CONQUEST_FIELD) and (not modern or not economy[CONQUEST_FIELD] is bool or not economy[CONQUEST_FIELD]):
         return false
@@ -507,6 +528,8 @@ static func valid(economy: Dictionary, terrain: Array) -> bool:
             return false
         if not Progression.valid_site(economy,site):
             return false
+        if site.has("capital") and (kind != "city" or not site["capital"] is bool):
+            return false
         if site.has("capture") and not valid_capture(site["capture"], int(site["owner"])):
             return false
         if kind != "city":
@@ -521,4 +544,7 @@ static func valid(economy: Dictionary, terrain: Array) -> bool:
                 return false
         elif site.has("produced_turn"):
             return false
+    # Several commands only play on the maps with home cities.
+    if economy.has(Commands.FIELD):
+        return is_district_economy(economy) and economy[PROFILE_FIELD] == TOWNS_PROFILE and Commands.valid(economy,MAX_CREDITS)
     return true

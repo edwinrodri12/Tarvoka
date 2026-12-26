@@ -161,7 +161,7 @@ static func finish_materials(model: Node3D) -> int:
         var origin: StandardMaterial3D = mesh.material_override as StandardMaterial3D
         if origin == null:
             continue
-        var m: StandardMaterial3D = origin.duplicate(true) as StandardMaterial3D
+        var m: StandardMaterial3D = origin.duplicate() as StandardMaterial3D
         var edge: bool = "Nervio" in mesh.name or "Junta" in mesh.name or "Canto" in mesh.name
         var ceramic: bool = "Frontal" in mesh.name or "Carrillera" in mesh.name
         m.albedo_color = SHADE if edge else (CERAMIC if ceramic else MATTE)

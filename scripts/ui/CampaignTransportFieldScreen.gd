@@ -6,7 +6,8 @@ const ACTIONS := {
     "restore":"REPARAR REPETIDOR","scan":"LEER REGISTRO","extract":"RETIRAR EQUIPOS",
     "listen":"LEER CONTRATO","jam":"INTERFERIR ESTACIÓN","negotiate":"NEGOCIAR RENDICIÓN",
     "contact":"ABRIR NEGOCIACIÓN","refuel":"REPOSTAR","withdraw":"REPLEGAR COLUMNA",
-    "shield":"PROTEGER SUBESTACIÓN","recover":"RESCATAR TRIPULACIÓN","deliver":"ENTREGAR A PUERTO"
+    "shield":"PROTEGER SUBESTACIÓN","recover":"RESCATAR TRIPULACIÓN","deliver":"ENTREGAR A PUERTO",
+    "power":"ACTIVAR PODER"
 }
 
 var special_button: Button
@@ -42,8 +43,8 @@ func _clear() -> void:
     special_mode = false
     super._clear()
 
-func _refresh() -> void:
-    super._refresh()
+func _refresh_mission() -> void:
+    super._refresh_mission()
     if special_button == null:
         return
     var active: bool = mission.get("status") == "active"

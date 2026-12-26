@@ -1,8 +1,9 @@
 extends RefCounted
 class_name TarvokaUnitSpriteAtlas
 
-# One authored source -> 128 deterministic, transparent 96px sprites.
-# 32 roster roles x 4 animation poses, in a single RGBA8 atlas.
+# One authored source -> 144 deterministic, transparent 96px sprites.
+# 36 roster roles x 4 animation poses, in a single RGBA8 atlas. The file
+# keeps its first name: the build scripts ask for it.
 # SVGs are rasterized by Godot's SVG module, even in --headless CI.
 # Faction colors are applied at draw time; NEVER generate 8 copies.
 const Art = preload("res://scripts/ui/UnitArt.gd")
@@ -23,7 +24,7 @@ static func role_order() -> Array:
     return roles
 
 static func dimension() -> Vector2i:
-    return Vector2i(CELL * COLUMNS, CELL * 16)
+    return Vector2i(CELL * COLUMNS, CELL * POSES.size() * ceili(role_order().size()/float(COLUMNS)))
 
 static func region(role: String, pose: String) -> Rect2i:
     var role_index: int = role_order().find(role)
@@ -72,6 +73,20 @@ static func _infantry(variant: String) -> String:
         s += _stroke("M7 15 L30-29", "#D6AF78",4.2)
         s += _stroke("M16-33 L35-19", "#172431",8)
         s += _path("M-16-5 L-9-13 L-2-4 L-9 4 Z","#F2C78C")
+    elif variant == "commando":
+        s += _stroke("M-13-23 L13-23","#1C3445",5)
+        s += _stroke("M-26 7 L36-13 M4-2 L7 11","#1C3445",4.6)
+        s += _path("M-11-9 L-3-9 L-3 3 L-11 3 Z M2-9 L10-9 L10 1 L2 1 Z","#99B0C1")
+    elif variant == "sniper":
+        s += _stroke("M-28 9 L42-22","#1C3445",3.4)
+        s += _stroke("M-1-10 L13-16","#52778B",5)
+        s += _path("M-15-33 L-19-16 L-24 8 L-13 2 Z","#8EA5B9")
+    elif variant == "logistic":
+        s += _path("M6-2 L34-2 L34 21 L6 21 Z","#D6AF78")
+        s += _stroke("M6 9 L34 9 M20-2 L20 21","#506B7C",2.2)
+    elif variant == "medic":
+        s += _path("M6-2 L34-2 L34 21 L6 21 Z","#F8FBFD")
+        s += _stroke("M20 3 L20 16 M13 9 L27 9","#344B5D",4.2)
     return s
 
 static func _gun() -> String:
@@ -267,8 +282,8 @@ static func build_image() -> Image:
     if _image != null and not _image.is_empty():
         return _image
     var total_roles: Array = role_order()
-    if total_roles.size() != 32:
-        push_error("Atlas: expected the confirmed 32-role roster")
+    if total_roles.size() != 36:
+        push_error("Atlas: expected the confirmed 36-role roster")
         return null
     var atlas: Image = Image.create(dimension().x, dimension().y, false, Image.FORMAT_RGBA8)
     atlas.fill(Color(0,0,0,0))

@@ -20,7 +20,7 @@ func _run() -> void:
     root.add_child(board)
     assert(Sprites.frame_texture("tank","idle") != null)
 
-    for dims in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
+    for dims in Rules.SIZES:
         # Production mode: fog, modern 32-role economy, relays, seeded coast.
         board.new_game(Scenarios.RANDOM_SCENARIO_ID,true,true,true,true,true,true,0,445112,dims)
         assert(Rules.valid_terrain(board.state["terrain"]))
@@ -125,14 +125,14 @@ func _run() -> void:
     assert(app.get("battle_minimap") != null)
     assert(app.get("unit_art_gallery") != null)
     var sizes: OptionButton = app.get("map_size_picker")
-    assert(sizes.item_count == 3)
-    # Keep the model's 10x8 legacy default, then exercise both new UI options.
-    for index in [1,2]:
+    assert(sizes.item_count == Rules.SIZES.size())
+    # Keep the model's 10x8 legacy default, then exercise every other size.
+    for index in range(1,Rules.SIZES.size()):
         sizes.select(index)
         app.scenario_picker.select(Scenarios.RANDOM_SCENARIO_ID)
         app.map_seed_picker.value = 445112
         app._confirm_new_game()
-        var expected := Vector2i(24,18) if index == 1 else Vector2i(40,30)
+        var expected: Vector2i = Rules.SIZES[index]
         assert(ui_board.map_dimensions() == expected)
         app._toggle_isometric_view()
         assert(ui_board.iso_enabled and app.get("battle_minimap").visible)
@@ -141,5 +141,5 @@ func _run() -> void:
         assert(not ui_board.iso_enabled)
     app.queue_free()
     board.queue_free()
-    print("PASS unified gameplay 10x8 / 24x18 / 40x30, iso hits, 128 sprites, fog minimap, movement, saves, Android UI")
+    print("PASS unified gameplay in the six sizes, iso hits, 128 sprites, fog minimap, movement, saves, Android UI")
     quit(0)

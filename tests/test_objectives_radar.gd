@@ -45,7 +45,7 @@ func _run() -> void:
     assert(int(radar["owned_cities"]) == 1)
     assert(int(radar["alert_count"]) == 1)
     assert(radar["alerts"][0]["id"] == "T")
-    assert(str(radar["alerts"][0]["status"]).contains("MUNICION AGOTADA"))
+    assert(str(radar["alerts"][0]["status"]).contains("MUNICIÓN AGOTADA"))
     assert(str(radar["alerts"][0]["status"]).contains("SIN COMBUSTIBLE"))
     assert(not str(radar).contains("X · "))
     assert(battle == initial)

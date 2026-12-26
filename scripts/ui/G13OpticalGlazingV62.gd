@@ -57,7 +57,7 @@ static func _reflection(side:bool)->ImageTexture:
 
 static func _optical_coat(original:StandardMaterial3D,
         side:bool)->StandardMaterial3D:
-    var coat:=original.duplicate(true) as StandardMaterial3D
+    var coat:=original.duplicate() as StandardMaterial3D
     coat.albedo_color=Color(0.96,0.99,1.0)
     coat.albedo_texture=_reflection(side)
     coat.uv1_triplanar=true

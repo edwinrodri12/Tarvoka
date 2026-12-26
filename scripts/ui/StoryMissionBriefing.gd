@@ -67,7 +67,7 @@ func _ready() -> void:
     heading.add_child(heading_left)
     var overline := Label.new()
     overline.text = "RED DE MERIDIAN  /  INFORME DE OPERACIONES"
-    overline.add_theme_font_size_override("font_size",12)
+    overline.add_theme_font_size_override("font_size",13)
     overline.add_theme_color_override("font_color",Chrome.GOLD)
     heading_left.add_child(overline)
     _mission_title = Label.new()
@@ -107,13 +107,13 @@ func _ready() -> void:
     visual.add_child(map_shell)
     _map = ReconMap.new()
     _map.name = "MapaRealDeReconocimientoCapitulo01"
-    _map.custom_minimum_size = Vector2(315,175)
+    _map.custom_minimum_size = Vector2(315,300)
     map_shell.add_child(_map)
     var hint := Label.new()
-    hint.text = "VISTA INICIAL · 10 × 8 · NO ES UNA PARTIDA ACTIVA"
+    hint.text = "VISTA INICIAL · %d × %d · NO ES UNA PARTIDA ACTIVA" % [_map.map_size().x,_map.map_size().y]
     hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     hint.add_theme_color_override("font_color",Chrome.MUTED)
-    hint.add_theme_font_size_override("font_size",11)
+    hint.add_theme_font_size_override("font_size",13)
     visual.add_child(hint)
 
     _scroll_right = ScrollContainer.new()
@@ -145,9 +145,9 @@ func _ready() -> void:
     objectives.add_child(_copy(
         "01  Ocupa las dos balizas con Guardia (infantería).\n"
         + "02  Mantén ambas posiciones durante la respuesta rival.\n"
-        + "03  Conservar las unidades para capturar es esencial."))
+        + "03  También ganas si eliminas a todos los enemigos."))
     var warning := _copy(
-        "LA ELIMINACIÓN DE ENEMIGOS NO SUSTITUYE LA CAPTURA.\n"
+        "SI TE QUEDAS SIN INFANTERÍA, EL EJERCICIO TERMINA.\n"
         + "Las pérdidas se consideran bajas de simulación.")
     warning.add_theme_color_override("font_color",Color("#F1D68E"))
     objectives.add_child(warning)
@@ -232,7 +232,7 @@ func _build_commander(parent: HBoxContainer, faction: int, heading: String) -> v
     contents.add_theme_constant_override("separation",3)
     shell.add_child(contents)
     var label := _small_heading(heading)
-    label.add_theme_font_size_override("font_size",11)
+    label.add_theme_font_size_override("font_size",13)
     contents.add_child(label)
     var row := HBoxContainer.new()
     row.add_theme_constant_override("separation",5)
@@ -306,7 +306,7 @@ func _reflow() -> void:
     # Native app is landscape; tall editor windows remain scrollable.
     var portrait: bool = bounds.y > bounds.x
     _columns.vertical = portrait
-    _map.custom_minimum_size = Vector2(285,140 if bounds.y < 600 else 200)
+    _map.custom_minimum_size = Vector2(285,170 if bounds.y < 600 else 320)
     _mission_title.add_theme_font_size_override("font_size",20 if bounds.y < 600 else 23)
     _scroll_left.custom_minimum_size.x = 250 if portrait else 0
     _scroll_right.custom_minimum_size.x = 260 if portrait else 0

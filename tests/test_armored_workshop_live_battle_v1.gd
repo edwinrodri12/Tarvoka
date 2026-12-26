@@ -22,6 +22,7 @@ const LEFT_ART=Vector2i(0,5)
 const RIGHT_ART=Vector2i(9,5)
 
 func _initialize() -> void:
+    preload("res://tests/reduced_models.gd").buildings()
     call_deferred("_run")
 
 static func _find(root:Node3D,cell:Vector2i,kind:String="armor_plant") -> Node3D:

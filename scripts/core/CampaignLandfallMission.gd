@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
 const Field = preload("res://scripts/core/CampaignGroundField.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Move = preload("res://scripts/core/MoveActions.gd")
@@ -10,6 +11,7 @@ const Transport = preload("res://scripts/core/CampaignTransport.gd")
 const Checkpoint = preload("res://scripts/core/CampaignReplayCheckpoint.gd")
 
 const CHAPTER := "C15"
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 const LIMIT := 10
 const SHIP := "D"
 const PORT := Vector2i(8,4)
@@ -19,7 +21,7 @@ const SQUADS := ["G","R"]
 const PATROLS := ["P1","P2"]
 const RIVALS := ["C","N"]
 const EVENTS := {
-    "boarding":"CAPITANÍA: El M07 está listo. Los patrulleros abrirán la ruta.",
+    "boarding":"CAPITANÍA: El buque de desembarco está listo. Los patrulleros abrirán la ruta.",
     "first":"MANDO DE COSTA: Primera escuadra en tierra. Asegurad el puerto para recibir la segunda.",
     "landed":"MANDO DE COSTA: Las dos escuadras están en la costa. Tomad el puerto con infantería.",
     "win":"El puerto vuelve a recibir cargas. La guarnición de la ribera ya no depende de una sola carretera."
@@ -37,7 +39,10 @@ static func terrain() -> Array:
         ["forest","plain","water","water","water","water","water","water","forest","forest"]
     ]
 
-static func start() -> Dictionary:
+static func start(edition: int = Maps.edition) -> Dictionary:
+    return Maps.expand(CHAPTER,_opening(),edition)
+
+static func _opening() -> Dictionary:
     var units: Array = Logistics.equip_army([
         Roles.make_unit(SHIP,0,Vector2i(2,4),"landing_ship"),
         Roles.make_unit("G",0,Vector2i(1,4),"line"),
@@ -83,7 +88,7 @@ static func _land(state: Dictionary, cell: Vector2i) -> bool:
     var passenger: String = state["cargo"][0]["id"]
     if not Transport.unload(state["field"],state["cargo"],SHIP,cell):
         return false
-    if cell.x >= NORTH_BEACH.x and not passenger in state["landed"]:
+    if cell.x >= Maps.at(state,NORTH_BEACH).x and not passenger in state["landed"]:
         state["landed"].append(passenger)
         state["events_seen"].append("first" if state["landed"].size() == 1 else "landed")
     return true
@@ -93,13 +98,13 @@ static func _end(state: Dictionary) -> void:
     Field.occupy(field,state["ownership"],0)
     field["units"] = Turns.begin_turn(field["units"],1)
     var ship: Dictionary = Field.unit(field,SHIP)
-    var passage := Vector2i(5,2 if ship["pos"].y < 4 else 5)
+    var passage: Vector2i = Maps.at(state,Vector2i(5,2 if ship["pos"].y < Maps.at(state,PORT).y else 5))
     Field.approach(field,"C",1,passage)
-    for target in [SHIP]+PATROLS:
+    for target in Field.targets(field,"C",[SHIP]+PATROLS):
         if Field.fire(field,"C",target,1):
             break
-    Field.approach(field,"N",1,PORT)
-    for target in SQUADS:
+    Field.approach(field,"N",1,Maps.at(state,PORT))
+    for target in Field.targets(field,"N",SQUADS):
         if Field.fire(field,"N",target,1):
             break
     Field.occupy(field,state["ownership"],1)
@@ -117,10 +122,10 @@ static func _resolve(state: Dictionary, ended: bool) -> void:
     elif state["cargo"].is_empty() and SQUADS.all(func(id): return Field.unit(field,id).get("hp",0) <= 0):
         state["status"] = "lost"
         state["failure"] = "squads"
-    elif ended and state["landed"].size() == 2 and state["ownership"][PORT] == 0:
+    elif ended and state["landed"].size() == 2 and state["ownership"][Maps.at(state,PORT)] == 0:
         state["status"] = "won"
         state["events_seen"].append("win")
-    elif ended and state["turn"] == LIMIT:
+    elif ended and state["turn"] == Level.limit(state,LIMIT,CHAPTER):
         state["status"] = "lost"
         state["failure"] = "deadline"
     elif ended:
@@ -158,7 +163,7 @@ static func act(state: Dictionary, order: String) -> Dictionary:
 
 static func progress_text(state: Dictionary) -> String:
     return "Ronda %d/%d · A bordo %d/2 · Desembarcadas %d/2" % [
-        state["turn"],LIMIT,state["cargo"].size(),state["landed"].size()]
+        state["turn"],Level.limit(state,LIMIT,CHAPTER),state["cargo"].size(),state["landed"].size()]
 
 static func completed(state: Dictionary) -> bool:
     return state.get("status") == "won" and not encode(state).is_empty()

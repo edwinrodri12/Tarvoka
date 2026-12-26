@@ -7,6 +7,7 @@ const Hints = preload("res://scripts/core/TacticalHints.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
 const Domains = preload("res://scripts/core/Domains.gd")
 const Rules = preload("res://scripts/core/Rules.gd")
+const Commands = preload("res://scripts/core/MatchCommands.gd")
 # UI-only ownership: never serialize a ticket or the pending reference.
 const PREVIEW_META: StringName=&"_tarvoka_3d_preview_ticket"
 
@@ -45,8 +46,12 @@ static func can_control(board: Control) -> bool:
     # never turn a comparison/campaign exercise into a real command.
     if board.get("require_order_confirmation")!=true or bool(board.get("campaign_locked")) or bool(board.get("_ai_running")) or bool(board.get("compare_mode")):
         return false
+    # What is on screen is still the turn of the computer: it is seen, or
+    # skipped with a touch on the map, before anybody gives an order.
+    if board.has_method("telling") and board.telling():
+        return false
     # Hotseat players may issue orders for the active side; AI stays locked.
-    return not bool(board.get("ai_enabled")) or state["faction"]==0
+    return Commands.at_the_controls(state,bool(board.get("ai_enabled")))
 
 static func visible_friends(state: Dictionary, cell: Vector2i) -> Array[Dictionary]:
     var options: Array[Dictionary] = []
@@ -118,6 +123,8 @@ static func legal_intent(state: Dictionary, unit_id: String,
         if not unit is Dictionary or unit.get("pos") != cell or int(unit.get("hp", 0)) <= 0:
             continue
         if unit.get("faction") != state["faction"]:
+            if Visibility.submerged(state,int(state["faction"]),unit):
+                continue # Not known to be there.
             has_target = true
             break
         if Domains.layer(unit) == layer:

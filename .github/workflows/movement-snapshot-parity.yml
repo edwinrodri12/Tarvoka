@@ -30,7 +30,7 @@ jobs:
           git rev-parse HEAD > /tmp/movement-parity/commit.txt
           timeout --signal=TERM --kill-after=5s 480s /tmp/Godot_v4.3-stable_linux.x86_64 --headless --path . --script res://tests/test_p010_move_snapshots.gd 2>&1 | tee /tmp/movement-parity/results.log
           if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' /tmp/movement-parity/results.log; then exit 1; fi
-          grep -F 'PASS movement snapshot parity: 11520 exact comparisons' /tmp/movement-parity/results.log
+          grep -F 'PASS movement snapshot parity: 12960 exact comparisons' /tmp/movement-parity/results.log
           grep '^MOVE_SNAPSHOT_AB ' /tmp/movement-parity/results.log | sed 's/^MOVE_SNAPSHOT_AB //' > /tmp/movement-parity/metrics.jsonl
           test "$(wc -l < /tmp/movement-parity/metrics.jsonl)" -eq 3
       - uses: actions/upload-artifact@v4

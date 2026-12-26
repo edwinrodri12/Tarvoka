@@ -100,7 +100,7 @@ static func _source(node:GeometryInstance3D)->StandardMaterial3D:
 
 static func _coat(original:StandardMaterial3D,kind:String
         )->StandardMaterial3D:
-    var coat:=original.duplicate(true) as StandardMaterial3D
+    var coat:=original.duplicate() as StandardMaterial3D
     if kind=="fixed" or kind=="barrel":
         coat.albedo_color=Color(
             "#899a9d" if kind=="barrel" else "#617479")

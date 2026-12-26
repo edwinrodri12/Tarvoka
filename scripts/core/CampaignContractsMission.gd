@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
 const Field = preload("res://scripts/core/CampaignGroundField.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Move = preload("res://scripts/core/MoveActions.gd")
@@ -9,6 +10,7 @@ const Escort = preload("res://scripts/core/CampaignEscort.gd")
 const Checkpoint = preload("res://scripts/core/CampaignReplayCheckpoint.gd")
 
 const CHAPTER := "C21"
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 const LIMIT := 10
 const EXIT := Vector2i(1,4)
 const CARGO := Vector2i(8,4)
@@ -38,7 +40,10 @@ static func terrain() -> Array:
         ["forest","forest","mountain","plain","forest","plain","forest","plain","forest","forest"]
     ]
 
-static func start() -> Dictionary:
+static func start(edition: int = Maps.edition) -> Dictionary:
+    return Maps.expand(CHAPTER,_opening(),edition)
+
+static func _opening() -> Dictionary:
     var map: Array = terrain()
     var units: Array = Logistics.equip_army([
         Roles.make_unit("G",0,Vector2i(8,3),"line"),
@@ -89,7 +94,7 @@ static func _move(state: Dictionary, order: String, parts: PackedStringArray, ce
 
 static func _escort(state: Dictionary, id: String, cell: Vector2i) -> bool:
     var field: Dictionary = state["field"]
-    var result: Dictionary = Escort.advance(state["crew"],field["units"],id,0,cell,EXIT,field["terrain"])
+    var result: Dictionary = Escort.advance(state["crew"],field["units"],id,0,cell,Maps.at(state,EXIT),field["terrain"])
     if not result["valid"]:
         return false
     state["crew"] = result["convoy"]
@@ -103,7 +108,7 @@ static func _electronics(state: Dictionary, action: String, station: String) -> 
     var operator: Dictionary = Field.unit(field,EW)
     if not STATIONS.has(station) or state["charge"] < 1 or not Turns.can_act(operator,0):
         return false
-    if Field.distance(operator["pos"],STATIONS[station]) > 2:
+    if Field.distance(operator["pos"],Maps.at(state,STATIONS)[station]) > 2:
         return false
     if action == "listen":
         if station in state["records"] or not state["jam"].is_empty():
@@ -124,7 +129,7 @@ static func _end(state: Dictionary) -> void:
     state["alarm"] = ""
     if not state["crew"]["arrived"]:
         for station in STATIONS:
-            if station != state["jam"] and Field.distance(state["crew"]["pos"],STATIONS[station]) <= 2:
+            if station != state["jam"] and Field.distance(state["crew"]["pos"],Maps.at(state,STATIONS)[station]) <= 2:
                 state["alarm"] = station
                 _event(state,"alarm")
                 break
@@ -136,13 +141,13 @@ static func _end(state: Dictionary) -> void:
             field["terrain"] = route_map
             Field.approach(field,rival,1,state["crew"]["pos"])
             field["terrain"] = original_map
-        for target in ALLIES:
+        for target in Field.targets(field,rival,ALLIES):
             if Field.fire(field,rival,target,1):
                 break
     field["units"] = Turns.begin_turn(field["units"],0)
     state["crew"] = Escort.begin_turn(state["crew"])
     state["jam"] = ""
-    if state["turn"] == LIMIT:
+    if state["turn"] == Level.limit(state,LIMIT,CHAPTER):
         state["status"] = "lost"
         state["failure"] = "deadline"
     else:
@@ -188,8 +193,8 @@ static func act(state: Dictionary, command: String) -> Dictionary:
     return {"valid":true,"state":next}
 
 static func progress_text(state: Dictionary) -> String:
-    var text: String = "Ronda %d/%d · G15 %d cargas · Expedientes %d/2" % [
-        state["turn"],LIMIT,state["charge"],state["records"].size()]
+    var text: String = "Ronda %d/%d · Interferencia: %d cargas · Expedientes %d/2" % [
+        state["turn"],Level.limit(state,LIMIT,CHAPTER),state["charge"],state["records"].size()]
     if not state["jam"].is_empty():
         text += "\nInterferencia activa para la próxima respuesta."
     elif not state["alarm"].is_empty():

@@ -1,5 +1,9 @@
 extends SceneTree
 
+# Written for the first map of the chapters, which old saves keep; the maps of
+# today are in test_campaign_new_maps.
+const StoryMaps = preload("res://scripts/core/CampaignMaps.gd")
+
 # Run in a fresh process over the disposable profile produced by
 # test_playable_campaign_operations.gd. See tools/qa_campaign_continuous.py.
 const Profile = preload("res://tests/helpers/ExternalQaProfile.gd")
@@ -9,6 +13,7 @@ const Store = preload("res://scripts/core/CampaignScenarioStore.gd")
 const Menu = preload("res://scripts/ui/StoryChapterMenu.gd")
 
 func _initialize() -> void:
+    StoryMaps.edition = StoryMaps.FIRST
     call_deferred("_run")
 
 func _run() -> void:

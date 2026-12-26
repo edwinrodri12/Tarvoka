@@ -462,9 +462,10 @@ static func pose(root: Node3D, action: String, phase: float, damage: int=0) -> b
     return true
 
 # Tactical readability only: reuse the existing flash mesh, with a
-# bounded pulse after pose(). Studio LODs and material/geometry stay intact.
+# bounded pulse after pose(). Only the battle calls it, with any detail; the
+# Studio never does and material/geometry stay intact.
 static func emphasize_tactical_impact(root:Node3D,phase:float) -> bool:
-    if not has_model(root) or not is_finite(phase) or int(root.get_meta("a08_lod",0)) not in [6,8]:
+    if not has_model(root) or not is_finite(phase):
         return false
     var impact:=root.get_node("Effects/Impact") as Node3D
     if not impact.visible:
@@ -477,7 +478,7 @@ static func emphasize_tactical_impact(root:Node3D,phase:float) -> bool:
 # the upright plume must remain readable when the fuselage tilts into
 # the ground. This is not invoked on living or Studio models.
 static func emphasize_tactical_wreck(root:Node3D,fall:float,seconds:float) -> bool:
-    if not has_model(root) or stage(root)!=4 or not is_finite(fall) or not is_finite(seconds) or int(root.get_meta("a08_lod",0)) not in [6,8] or not bool(root.get_meta("tarvoka_a08_crash_visual_only",false)):
+    if not has_model(root) or stage(root)!=4 or not is_finite(fall) or not is_finite(seconds) or not bool(root.get_meta("tarvoka_a08_crash_visual_only",false)):
         return false
     var t:float=clampf(fall,0.0,1.0)
     var effects:=root.get_node("Effects") as Node3D
@@ -489,8 +490,9 @@ static func emphasize_tactical_wreck(root:Node3D,fall:float,seconds:float) -> bo
     var core:=effects.get_node("FireCore") as Node3D
     smoke.position=Vector3(0.64,0.12,0.68).lerp(Vector3(0.58,0.67,0.70),t)
     smoke.scale=Vector3.ONE*(lerpf(1.0,2.45,t)+0.12*sin(seconds*4.0))
-    flame.position=Vector3(0.76,0.23,0.93).lerp(Vector3(0.58,0.34,0.70),t)
-    core.position=Vector3(0.76,0.32,0.99).lerp(Vector3(0.58,0.40,0.70),t)
+    var detailed:bool=int(root.get_meta("a08_lod",0))>=13
+    flame.position=(Vector3(0.98,0.14,0.78) if detailed else Vector3(0.76,0.23,0.93)).lerp(Vector3(0.58,0.34,0.70),t)
+    core.position=(Vector3(1.045,0.18,0.79) if detailed else Vector3(0.76,0.32,0.99)).lerp(Vector3(0.58,0.40,0.70),t)
     flame.rotation.x=-PI*0.5*t
     core.rotation.x=-PI*0.5*t
     flame.scale=Vector3.ONE*(lerpf(1.0,2.15,t)+0.08*sin(seconds*11.0))

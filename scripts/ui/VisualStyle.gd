@@ -6,13 +6,13 @@ const Winter = preload("res://scripts/ui/WinterBattleBiome.gd")
 # Visual-only catalog. Faction IDs and artwork are deliberately NOT battle-state
 # values: no changes to rules, save format, initiative, or approved balance v0.1.
 # Names, ordering, colors and approved icon motifs are fixed references.
-const FACTIONS = [
-    {"key":"alianza_norte","name":"Alianza Norte","color":"#2375F3","motif":"Aguila blanca y laureles"},
-    {"key":"pacto_escarlata","name":"Pacto Escarlata","color":"#E52932","motif":"Leon blanco coronado"},
-    {"key":"union_verde","name":"Unión Verde","color":"#34C742","motif":"Arbol blanco en engranaje"},
+static var FACTIONS = [
+    {"key":"alianza_norte","name":"Alianza Norte","color":"#2375F3","motif":"Águila blanca y laureles"},
+    {"key":"pacto_escarlata","name":"Pacto Escarlata","color":"#E52932","motif":"León blanco coronado"},
+    {"key":"union_verde","name":"Unión Verde","color":"#34C742","motif":"Árbol blanco en engranaje"},
     {"key":"confederacion_solar","name":"Confederación Solar","color":"#F3BE26","motif":"Sol radiante"},
-    {"key":"sindicato_violeta","name":"Sindicato Violeta","color":"#A34BEC","motif":"Tres hexagonos"},
-    {"key":"legion_ambar","name":"Legión Ámbar","color":"#ED851D","motif":"Dragon blanco"},
+    {"key":"sindicato_violeta","name":"Sindicato Violeta","color":"#A34BEC","motif":"Tres hexágonos"},
+    {"key":"legion_ambar","name":"Legión Ámbar","color":"#ED851D","motif":"Dragón blanco"},
     {"key":"dominio_turquesa","name":"Dominio Turquesa","color":"#19BDD3","motif":"Tridente y olas"},
     {"key":"orden_onix","name":"Orden Ónix","color":"#AEB5C2","motif":"Insignia alada plateada"}
 ]
@@ -63,7 +63,7 @@ static func emblem_texture(index: int) -> Texture2D:
         return ResourceLoader.load(path) as Texture2D
     return _approved_atlas_texture(index,false)
 
-# Approved commander portraits will be imported at this predictable path.
+# The approved portraits, enlarged by tools/art/commander_portraits.gd.
 # The missing asset is handled explicitly; no generated stand-ins masquerade
 # as approved character artwork.
 static func commander_path(index: int) -> String:
@@ -71,13 +71,28 @@ static func commander_path(index: int) -> String:
         return ""
     return "res://assets/commanders/%s.png" % str(FACTIONS[index]["key"])
 
-static func commander_texture(index: int) -> Texture2D:
+# "large" is for portraits that fill a good part of the screen.
+static func commander_texture(index: int, large: bool = false) -> Texture2D:
     var path: String = commander_path(index)
     if path.is_empty():
         return null
+    if not large and ResourceLoader.exists(path.replace(".png","_icon.png")):
+        path = path.replace(".png","_icon.png")
     if ResourceLoader.exists(path):
         return ResourceLoader.load(path) as Texture2D
-    return _approved_atlas_texture(index,true)
+    return _raw_portrait(path if large else path.replace(".png","_icon.png"),index)
+
+# Before the editor import there is only the picture file: read the same one.
+static var _raw_portraits := {}
+static func _raw_portrait(path: String, index: int) -> Texture2D:
+    if not _raw_portraits.has(path):
+        var raw := Image.new()
+        if not FileAccess.file_exists(path) or raw.load(path) != OK:
+            return _approved_atlas_texture(index,true)
+        var portrait := ImageTexture.create_from_image(raw)
+        portrait.take_over_path(path)
+        _raw_portraits[path] = portrait
+    return _raw_portraits[path]
 
 # AtlasTexture exposes exact source regions without duplicating image memory
 # for each faction. The raw-file fallback lets headless tests run before the

@@ -19,6 +19,7 @@ func check(ok: bool,label: String) -> void:
         push_error("G13 V70 main battle: "+label)
 
 func _initialize() -> void:
+    preload("res://tests/reduced_models.gd").units()
     call_deferred("_run")
 
 func _run() -> void:

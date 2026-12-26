@@ -47,7 +47,7 @@ func _run() -> void:
     assert(chooser.preview_title.text == "Orden Ónix")
     assert(chooser.preview_motif.text.contains("Insignia"))
     assert(chooser.portrait.texture != null and chooser.commander_portrait.texture != null)
-    assert(chooser.preview_commander.text.contains("Retrato oficial"))
+    assert(chooser.commander_portrait.visible and chooser.preview_commander.text.begins_with("PODER"))
     assert(not chooser.commander_notice.visible)
     assert(board.state == starting) # Merely choosing is never a battle order.
     chooser.back_requested.emit()
@@ -68,7 +68,7 @@ func _run() -> void:
     assert(Identity.color_for({},0) == Style.faction_color(0))
     assert(Identity.color_for({},1) == Style.faction_color(1))
 
-    setup.apply_preset(0)
+    setup.apply_defaults()
     screen._start_skirmish_setup(setup.options())
     assert(board.state == starting) # Start only opens existing confirmation.
     assert(screen.new_game_dialog.dialog_text.contains("Confederación Solar"))

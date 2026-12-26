@@ -4,6 +4,7 @@ const Profile = preload("res://tests/helpers/ExternalQaProfile.gd")
 const Slots = preload("res://scripts/ui/SavedMatchesMenu.gd")
 const Maps = preload("res://scripts/community/CommunityMapV1.gd")
 const Victory = preload("res://scripts/community/CommunityMapVictory.gd")
+const PlayerMap = preload("res://scripts/community/PlayerMap.gd")
 const Codec = preload("res://scripts/core/SaveCodec.gd")
 
 func _initialize() -> void:
@@ -84,10 +85,8 @@ func _run() -> void:
     main.home_menu.primary_buttons["Escaramuza"].pressed.emit()
     main.skirmish_setup.editor_button.pressed.emit()
     var editor = main.skirmish_setup.map_editor
-    assert(editor._editor.load_document(Maps.encode(river)))
-    editor._refresh()
-    editor._preview()
-    assert(editor._status.text.begins_with("Sin victoria posible"))
+    assert(editor._begin_map(PlayerMap.from_classic(river),""))
+    assert(PlayerMap.advice(editor.editor.data).any(func(text): return text.begins_with("Sin victoria posible")))
     editor.play_button.pressed.emit()
     assert(not main._pending_local_map.is_empty())
     assert("Sin victoria posible" in main.new_game_dialog.dialog_text)
@@ -104,8 +103,10 @@ func _run() -> void:
     main.new_game_dialog.canceled.emit()
     assert(main._pending_local_map.is_empty() and Codec.encode(main.board.state)==prior)
     assert(FileAccess.get_file_as_bytes(Slots.AUTO_PATH)==auto)
-    editor._terrain.select(2)
-    editor._tap(Vector2i(5,2))
+    editor.choose_tool(editor.Tool.GROUND)
+    editor.ground = "road"
+    editor._stroke_began(Vector2i(5,2))
+    editor._stroke_ended()
     assert(editor.victory_warning().is_empty())
     editor.play_button.pressed.emit()
     assert(not main._pending_local_map.is_empty())

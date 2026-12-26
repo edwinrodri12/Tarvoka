@@ -789,7 +789,7 @@ func _check_weapon_footprint_order_and_benchmark()->void:
 # and qualifications of calls to existing Hints helpers have changed.
 func _summary_full_reference(state: Dictionary, unit_id: String, viewer:int=-1) -> String:
     if unit_id.is_empty() or not state.get("units") is Array:
-        return "Toca una unidad azul para ver su alcance."
+        return "Toca una de tus unidades para ver su alcance."
     if not state.get("faction") is int or state["faction"] not in [0,1]:
         return "Unidad no disponible."
     if viewer==-1:
@@ -814,7 +814,7 @@ func _summary_full_reference(state: Dictionary, unit_id: String, viewer:int=-1) 
         return "Unidad no disponible."
     for unit in [selected]:
         var hints: Dictionary = Hints.for_unit(state, unit_id)
-        var availability: String = "Actuo" if bool(unit.get("acted", false)) else ("Movio; puede atacar" if bool(unit.get("moved", false)) else "Disponible")
+        var availability: String = "Actuó" if bool(unit.get("acted", false)) else ("Movió; puede atacar" if bool(unit.get("moved", false)) else "Disponible")
         var text: String = "%s | Vida %d | Ataque %d | Defensa %d | Movimiento %d | %s | %d destinos / %d objetivos" % [
             unit_id, int(unit.get("hp", 0)), int(unit.get("attack", 0)),
             int(unit.get("defense", 0)), int(unit.get("move_points", 0)),
@@ -828,49 +828,49 @@ func _summary_full_reference(state: Dictionary, unit_id: String, viewer:int=-1) 
         elif int(unit.get("attack",0)) <= 0 or Domains.targets(unit).is_empty():
             text += "\nSin armamento ofensivo."
         elif not Logistics.can_fire(unit):
-            text += "\nArma sin municion: no puede disparar."
+            text += "\nArma sin munición: no puede disparar."
         elif bool(unit.get("acted",false)):
-            text += "\nYa actuo: no puede volver a disparar este turno."
+            text += "\nYa actuó: no puede volver a disparar este turno."
         if unit.has("ammo"):
             var role_key: String = str(unit.get("role", ""))
-            text += " | Municion %d/%d" % [int(unit["ammo"]), Logistics.ammo_capacity(role_key)]
+            text += " | Munición %d/%d" % [int(unit["ammo"]), Logistics.ammo_capacity(role_key)]
             if Logistics.fuel_capacity(role_key) > 0:
                 text += " | Combustible %d/%d" % [int(unit["fuel"]), Logistics.fuel_capacity(role_key)]
             else:
                 text += " | A pie: no necesita combustible"
             if role_key == "logistics":
-                text += " | Carga del camion: municion %d/%d, combustible %d/%d" % [
+                text += " | Carga del camión: munición %d/%d, combustible %d/%d" % [
                     int(unit.get("supply_ammo", Logistics.TRUCK_AMMO_CAP)), Logistics.TRUCK_AMMO_CAP,
                     int(unit.get("supply_fuel", Logistics.TRUCK_FUEL_CAP)), Logistics.TRUCK_FUEL_CAP
                 ]
             var warning: String = Logistics.alert(unit)
             if not warning.is_empty():
-                text += "\nATENCION: " + warning
+                text += "\nATENCIÓN: " + warning
             var supply_order: Dictionary = Logistics.quote(state, unit_id)
             if not supply_order.get("valid", false) and (Logistics.ammo_capacity(role_key) > 0 or Logistics.fuel_capacity(role_key) > 0):
                 if Logistics.field_air_service_allowed(state, unit):
-                    text += "\nRecarga: base aerea o camion logistico cercano sobre terreno plano/carretera."
+                    text += "\nRecarga: base aérea o camión logístico cercano sobre terreno plano/carretera."
                 elif Domains.domain(unit) == Domains.GROUND:
-                    text += "\nRecarga: instalacion aliada compatible o camion logistico adyacente."
+                    text += "\nRecarga: instalación aliada compatible o camión logístico adyacente."
                 else:
-                    text += "\nRecarga: instalacion aerea o naval compatible."
+                    text += "\nRecarga: instalación aérea o naval compatible."
             if supply_order.get("valid", false):
-                var additions: String = "+%d municion" % int(supply_order["ammo"])
+                var additions: String = "+%d munición" % int(supply_order["ammo"])
                 if Logistics.fuel_capacity(role_key) > 0:
                     additions += ", +%d combustible" % int(supply_order["fuel"])
                 text += "\nRecarga desde %s: %s (%s)" % [
-                    "camion" if str(supply_order["source_kind"]) == "truck" else "base",
+                    "camión" if str(supply_order["source_kind"]) == "truck" else "base",
                     additions,
-                    "sin costo" if int(supply_order["cost"]) == 0 else "-%d creditos" % int(supply_order["cost"])
+                    "sin costo" if int(supply_order["cost"]) == 0 else "-%d créditos" % int(supply_order["cost"])
                 ]
                 if int(supply_order["cargo_ammo"]) + int(supply_order["cargo_fuel"]) > 0:
-                    text += " | Carga camion: +%d municion, +%d combustible" % [
+                    text += " | Carga camión: +%d munición, +%d combustible" % [
                         int(supply_order["cargo_ammo"]), int(supply_order["cargo_fuel"])
                     ]
         if unit.has("domain") or unit.has("target_domains"):
-            text += " | Dominio: %s | Objetivos: %s" % [Domains.domain(unit), ", ".join(Domains.targets(unit))]
+            text += " | Dominio: %s | Objetivos: %s" % [Domains.names([Domains.domain(unit)]), Domains.names(Domains.targets(unit))]
         if Visibility.enabled(state):
-            text += " | Vision %d" % int(unit.get("vision", Visibility.DEFAULT_VISION))
+            text += " | Visión %d" % int(unit.get("vision", Visibility.DEFAULT_VISION))
         # The selected own unit is necessarily in the player's sight.
         # In fog we never reveal terrain from another unrevealed coordinate.
         var location = unit.get("pos", null)
@@ -891,7 +891,7 @@ func _summary_full_reference(state: Dictionary, unit_id: String, viewer:int=-1) 
                             role, Hints.terrain_name(kind), cost_label, int(unit.get("cover", 0))
                         ]
                         if kind == "road" and Logistics.road_fast(unit) and Weather.penalty(Weather.from_state(state),kind,Weather.traction(unit)) == 0:
-                            text += " | Vehiculo motorizado: 2 casillas por punto en carretera despejada"
+                            text += " | Vehículo motorizado: 2 casillas por punto en carretera despejada"
                         text += "\n" + TerrainTactics.defensive_description(unit,terrain,state.get("economy",{}))
         if Roles.valid(str(unit.get("role", ""))):
             text += "\n" + Roles.counter_description(str(unit["role"]))
@@ -901,7 +901,7 @@ func _summary_full_reference(state: Dictionary, unit_id: String, viewer:int=-1) 
                 var retaliates: int = int(target.get("counter_damage",0))
                 damages.append("%s: -%d%s" % [str(target["id"]), int(target["damage"]),
                     " (posible respuesta hasta -%d propia)" % retaliates if retaliates > 0 else " (sin respuesta prevista)"])
-            text += " | Danio estimado " + ", ".join(damages)
+            text += " | Daño estimado " + ", ".join(damages)
         var camp_service:String=Hints.camp_service_summary(state,unit_id,viewer)
         if not camp_service.is_empty():
             text += "\n" + camp_service
@@ -1043,7 +1043,7 @@ func _check_summary_coverage_witness()->void:
 # Frozen unit_summary from a1ef6fd1, with only function name and Hints qualifications changed.
 func _summary_separate_sight_reference(state: Dictionary, unit_id: String, viewer:int=-1) -> String:
     if unit_id.is_empty() or not state.get("units") is Array:
-        return "Toca una unidad azul para ver su alcance."
+        return "Toca una de tus unidades para ver su alcance."
     if not state.get("faction") is int or state["faction"] not in [0,1]:
         return "Unidad no disponible."
     if viewer==-1:
@@ -1068,7 +1068,7 @@ func _summary_separate_sight_reference(state: Dictionary, unit_id: String, viewe
         return "Unidad no disponible."
     for unit in [selected]:
         var hints: Dictionary = Hints.for_unit(state, unit_id)
-        var availability: String = "Actuo" if bool(unit.get("acted", false)) else ("Movio; puede atacar" if bool(unit.get("moved", false)) else "Disponible")
+        var availability: String = "Actuó" if bool(unit.get("acted", false)) else ("Movió; puede atacar" if bool(unit.get("moved", false)) else "Disponible")
         var text: String = "%s | Vida %d | Ataque %d | Defensa %d | Movimiento %d | %s | %d destinos / %d objetivos" % [
             unit_id, int(unit.get("hp", 0)), int(unit.get("attack", 0)),
             int(unit.get("defense", 0)), int(unit.get("move_points", 0)),
@@ -1082,49 +1082,49 @@ func _summary_separate_sight_reference(state: Dictionary, unit_id: String, viewe
         elif int(unit.get("attack",0)) <= 0 or Domains.targets(unit).is_empty():
             text += "\nSin armamento ofensivo."
         elif not Logistics.can_fire(unit):
-            text += "\nArma sin municion: no puede disparar."
+            text += "\nArma sin munición: no puede disparar."
         elif bool(unit.get("acted",false)):
-            text += "\nYa actuo: no puede volver a disparar este turno."
+            text += "\nYa actuó: no puede volver a disparar este turno."
         if unit.has("ammo"):
             var role_key: String = str(unit.get("role", ""))
-            text += " | Municion %d/%d" % [int(unit["ammo"]), Logistics.ammo_capacity(role_key)]
+            text += " | Munición %d/%d" % [int(unit["ammo"]), Logistics.ammo_capacity(role_key)]
             if Logistics.fuel_capacity(role_key) > 0:
                 text += " | Combustible %d/%d" % [int(unit["fuel"]), Logistics.fuel_capacity(role_key)]
             else:
                 text += " | A pie: no necesita combustible"
             if role_key == "logistics":
-                text += " | Carga del camion: municion %d/%d, combustible %d/%d" % [
+                text += " | Carga del camión: munición %d/%d, combustible %d/%d" % [
                     int(unit.get("supply_ammo", Logistics.TRUCK_AMMO_CAP)), Logistics.TRUCK_AMMO_CAP,
                     int(unit.get("supply_fuel", Logistics.TRUCK_FUEL_CAP)), Logistics.TRUCK_FUEL_CAP
                 ]
             var warning: String = Logistics.alert(unit)
             if not warning.is_empty():
-                text += "\nATENCION: " + warning
+                text += "\nATENCIÓN: " + warning
             var supply_order: Dictionary = Logistics.quote(state, unit_id)
             if not supply_order.get("valid", false) and (Logistics.ammo_capacity(role_key) > 0 or Logistics.fuel_capacity(role_key) > 0):
                 if Logistics.field_air_service_allowed(state, unit):
-                    text += "\nRecarga: base aerea o camion logistico cercano sobre terreno plano/carretera."
+                    text += "\nRecarga: base aérea o camión logístico cercano sobre terreno plano/carretera."
                 elif Domains.domain(unit) == Domains.GROUND:
-                    text += "\nRecarga: instalacion aliada compatible o camion logistico adyacente."
+                    text += "\nRecarga: instalación aliada compatible o camión logístico adyacente."
                 else:
-                    text += "\nRecarga: instalacion aerea o naval compatible."
+                    text += "\nRecarga: instalación aérea o naval compatible."
             if supply_order.get("valid", false):
-                var additions: String = "+%d municion" % int(supply_order["ammo"])
+                var additions: String = "+%d munición" % int(supply_order["ammo"])
                 if Logistics.fuel_capacity(role_key) > 0:
                     additions += ", +%d combustible" % int(supply_order["fuel"])
                 text += "\nRecarga desde %s: %s (%s)" % [
-                    "camion" if str(supply_order["source_kind"]) == "truck" else "base",
+                    "camión" if str(supply_order["source_kind"]) == "truck" else "base",
                     additions,
-                    "sin costo" if int(supply_order["cost"]) == 0 else "-%d creditos" % int(supply_order["cost"])
+                    "sin costo" if int(supply_order["cost"]) == 0 else "-%d créditos" % int(supply_order["cost"])
                 ]
                 if int(supply_order["cargo_ammo"]) + int(supply_order["cargo_fuel"]) > 0:
-                    text += " | Carga camion: +%d municion, +%d combustible" % [
+                    text += " | Carga camión: +%d munición, +%d combustible" % [
                         int(supply_order["cargo_ammo"]), int(supply_order["cargo_fuel"])
                     ]
         if unit.has("domain") or unit.has("target_domains"):
-            text += " | Dominio: %s | Objetivos: %s" % [Domains.domain(unit), ", ".join(Domains.targets(unit))]
+            text += " | Dominio: %s | Objetivos: %s" % [Domains.names([Domains.domain(unit)]), Domains.names(Domains.targets(unit))]
         if Visibility.enabled(state):
-            text += " | Vision %d" % int(unit.get("vision", Visibility.DEFAULT_VISION))
+            text += " | Visión %d" % int(unit.get("vision", Visibility.DEFAULT_VISION))
         # The selected own unit is necessarily in the player's sight.
         # In fog we never reveal terrain from another unrevealed coordinate.
         var location = unit.get("pos", null)
@@ -1145,7 +1145,7 @@ func _summary_separate_sight_reference(state: Dictionary, unit_id: String, viewe
                             role, Hints.terrain_name(kind), cost_label, int(unit.get("cover", 0))
                         ]
                         if kind == "road" and Logistics.road_fast(unit) and Weather.penalty(Weather.from_state(state),kind,Weather.traction(unit)) == 0:
-                            text += " | Vehiculo motorizado: 2 casillas por punto en carretera despejada"
+                            text += " | Vehículo motorizado: 2 casillas por punto en carretera despejada"
                         text += "\n" + TerrainTactics.defensive_description(unit,terrain,state.get("economy",{}))
         if Roles.valid(str(unit.get("role", ""))):
             text += "\n" + Roles.counter_description(str(unit["role"]))
@@ -1155,7 +1155,7 @@ func _summary_separate_sight_reference(state: Dictionary, unit_id: String, viewe
                 var retaliates: int = int(target.get("counter_damage",0))
                 damages.append("%s: -%d%s" % [str(target["id"]), int(target["damage"]),
                     " (posible respuesta hasta -%d propia)" % retaliates if retaliates > 0 else " (sin respuesta prevista)"])
-            text += " | Danio estimado " + ", ".join(damages)
+            text += " | Daño estimado " + ", ".join(damages)
         var camp_service:String=Hints.camp_service_summary(state,unit_id,viewer)
         if not camp_service.is_empty():
             text += "\n" + camp_service

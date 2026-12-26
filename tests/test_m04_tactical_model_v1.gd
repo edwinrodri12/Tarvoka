@@ -15,6 +15,7 @@ func check(ok:bool,message:String)->void:
         printerr("FAIL M04 map: "+message)
 
 func _initialize()->void:
+    preload("res://tests/reduced_models.gd").units()
     call_deferred("run")
 
 func run()->void:

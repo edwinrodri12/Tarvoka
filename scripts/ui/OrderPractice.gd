@@ -50,13 +50,13 @@ func _ready() -> void:
     heading = _text(18,Chrome.GOLD)
     instruction = _text(16,Chrome.TEXT)
     action_feedback = _text(14,Chrome.TEXT)
-    _build_coordinate_controls()
     confirm = _action("CONFIRMAR ORDEN",_confirm,"primary")
     cancel = _action("CANCELAR ORDEN",_cancel)
     special = _action("",_special,"primary")
     next_lesson = _action("SIGUIENTE LECCIÓN",_advance,"primary")
     previous_lesson = _action("LECCIÓN ANTERIOR",_previous)
     reset = _action("REINICIAR PRÁCTICA",_reset)
+    _build_coordinate_controls()
 
 func _text(points: int, tint: Color) -> Label:
     var label := Label.new()
@@ -167,7 +167,7 @@ func _refresh_coordinate() -> void:
             continue
         var owner: int = int(site.get("owner",-1))
         var ownership := "Neutral" if owner == -1 else ("Aliada" if owner == viewer else "Rival")
-        var site_names := {"city":"Ciudad","factory":"Taller","armor_plant":"Planta blindada","artillery_depot":"Depósito de artillería","drone_center":"Centro de drones","airbase":"Base aérea","shipyard":"Astillero"}
+        var site_names: Dictionary = preload("res://scripts/ui/SiteNames.gd").NAMES
         coordinate_info.text += "\n%s · %s" % [str(site_names.get(str(site["kind"]),"Instalación")),ownership]
     # Public movement and attack hints only. Never enumerate hidden actors.
     var hints: Dictionary = board.legal_action_hints()
@@ -197,6 +197,7 @@ func start(parent: Control, low_power: bool) -> void:
     parent.add_child(board)
     board.set_battery_saver(low_power)
     board.gui_input.connect(_on_input)
+    board.ground_tapped.connect(_refresh)
     board.tactical_action_committed.connect(_on_commit)
     lesson = MOVE
     highest_unlocked = MOVE
@@ -219,6 +220,7 @@ func _fixture() -> void:
     electronic_board_baseline.clear()
     board.fixed_support_id = ""
     board.new_game(BRIDGES if lesson == MOVE else 0)
+    board.clear_show()
     board.message = "Selecciona una unidad o instalación según la lección."
     if lesson == MOVE:
         return
@@ -256,7 +258,7 @@ func _fixture() -> void:
                 Roles.make_unit("X",1,Vector2i(8,6),"line")]
             board.state = Session.start(army,terrain,0,false,false,true,true)
         ELECTRONIC:
-            electronic_state = Electronics.start()
+            electronic_state = Electronics.start(1)
             _sync_electronics_board()
     board.queue_redraw()
 
@@ -276,6 +278,16 @@ func _on_commit(facts: Dictionary) -> void:
     elif lesson == FOG and kind == "move" and Vision.is_unit_visible(board.state,0,"X"):
         _complete("Contacto revelado por la visión de tu unidad. Los enemigos ocultos no son objetivos válidos.")
     _refresh()
+
+# One line about the chosen unit: the arsenal explains the rest.
+func _brief(unit: Dictionary) -> String:
+    var text: String = "%s · %s\nPV %d · ATQ %d · DEF %d · MOV %d" % [unit["id"],Roles.label(str(unit["role"])) if unit.has("role") else "Soldado",
+        int(unit["hp"]),int(unit.get("attack",0)),int(unit.get("defense",0)),int(unit.get("move_points",0))]
+    if unit.has("ammo"):
+        text += " · Munición %d" % int(unit["ammo"])
+    if unit.has("fuel"):
+        text += " · Combustible %d" % int(unit["fuel"])
+    return text
 
 func _complete(message: String) -> void:
     completed = true
@@ -310,7 +322,7 @@ func _sync_electronics_board() -> void:
     electronic_board_baseline = board.state.duplicate(true)
     board.fixed_support_id = Electronics.EW
     board.cancel_selection()
-    board.message = "Selecciona G15 para utilizar la acción de apoyo."
+    board.message = "Selecciona el vehículo de interferencia para utilizar la acción de apoyo."
     board.campaign_markers.clear()
     board.campaign_markers.append(Electronics.STATIONS["north"])
     board.queue_redraw()
@@ -346,8 +358,8 @@ func _special() -> void:
                 var gained := int(board.state["economy"]["credits"][0])-before
                 _complete("Ciudad capturada. Al comenzar tu siguiente turno recibiste %d créditos. La captura no paga de inmediato." % gained)
         PRODUCTION:
-            if board.buy_selected("scout"):
-                _complete("Rastreador producido por %d créditos. La instalación está ocupada y la unidad actuará en su próximo turno." % Economy.cost("scout"))
+            if board.buy_selected("line"):
+                _complete("Guardia producida por %d créditos. La instalación está ocupada y la unidad actuará en su próximo turno." % Economy.cost("line"))
         SUPPLY:
             var old: Dictionary = board.state["units"][0].duplicate(true)
             if board.resupply_selected():
@@ -373,7 +385,7 @@ func _special() -> void:
                     electronic_state = action["state"]
                     _sync_electronics_board()
                     if command == "jam:north":
-                        _complete("Interferencia activa para la próxima respuesta. Has usado dos cargas reales del G15; leer e interferir consumen una acción por ronda.")
+                        _complete("Interferencia activa para la próxima respuesta. Has usado dos cargas reales del vehículo de interferencia; leer e interferir consumen una acción por ronda.")
     _refresh()
 
 func _refresh() -> void:
@@ -387,17 +399,18 @@ func _refresh() -> void:
     cancel.disabled = completed or not has_selection
     special.visible = lesson in [CAPTURE,PRODUCTION,SUPPLY,CARGO,ELECTRONIC] and not completed
     special.disabled = true
-    var selected_summary: String = board.selected_unit_summary() if not board.selected_id.is_empty() else ""
-    action_feedback.text = board.message
-    if not selected_summary.is_empty() and not board.pending_order.is_empty():
-        # The instruction already carries the prepared-order forecast.
-        action_feedback.text = "Selección: "+board.selected_id+" · "+selected_summary
-    elif not selected_summary.is_empty():
-        action_feedback.text += "\n"+selected_summary
+    action_feedback.text = board.message if board.pending_order.is_empty() else ""
+    var chosen: Dictionary = Field.unit(board.state,board.selected_id) if not board.selected_id.is_empty() else {}
+    if not chosen.is_empty():
+        action_feedback.text = _brief(chosen)
     action_feedback.visible = not completed and not action_feedback.text.is_empty()
     _refresh_coordinate()
+    board.marker_text = {CAPTURE:"CIUDAD",PRODUCTION:"CUARTEL",CARGO:"DESTINO",ELECTRONIC:"ESTACIÓN"}.get(lesson,"")
+    board.sync_ground()
     previous_lesson.visible = lesson > MOVE
-    next_lesson.visible = lesson < LESSONS.size()-1
+    next_lesson.visible = lesson < LESSONS.size()-1 and lesson < highest_unlocked
+    confirm.visible = not completed
+    cancel.visible = not completed
     next_lesson.disabled = lesson >= highest_unlocked
     if completed:
         heading.text = "MOVIMIENTO COMPLETADO" if lesson == MOVE else "LECCIÓN COMPLETADA"
@@ -415,10 +428,10 @@ func _refresh() -> void:
         MOVE:
             if not board.selected_id.is_empty():
                 heading.text = "02   ELIGE UN DESTINO"
-                instruction.text = "Elige una casilla resaltada para mover a %s. El número indica el coste de llegar allí. El río solo se cruza por los puentes." % board.selected_id
+                instruction.text = "Elige una casilla resaltada para mover a %s. El río solo se cruza por los puentes." % board.selected_id
             else:
                 heading.text = "01   SELECCIONA UNA UNIDAD"
-                instruction.text = "Selecciona una unidad aliada: A (columna 2, fila 3) o B (columna 2, fila 6). Las casillas resaltadas muestran el alcance. Desliza para mover la cámara o usa CONTROL POR CASILLAS."
+                instruction.text = "Selecciona una unidad aliada: A (columna 2, fila 3) o B (columna 2, fila 6). Las casillas azules muestran hasta dónde llega."
         COMBAT:
             var tank: Dictionary = Field.unit(board.state,"A")
             if bool(tank.get("moved",false)):
@@ -459,14 +472,14 @@ func _refresh() -> void:
                 instruction.text = "Selecciona A (col. 3, fila 5) y muévela a la ciudad neutral (col. 4, fila 5). Confirma la orden."
         PRODUCTION:
             heading.text = "REFUERZA EL EJÉRCITO"
-            instruction.text = "Toca el taller aliado (col. 1, fila 4) y produce un Rastreador por %d créditos. Disponibles: %d. Necesitas fondos y una casilla libre." % [Economy.cost("scout"),int(board.state["economy"]["credits"][0])]
-            special.text = "PRODUCIR RASTREADOR"
-            special.disabled = not board.can_purchase_selected("scout")
+            instruction.text = "Toca el cuartel aliado (col. 1, fila 4) y produce una Guardia por %d créditos. Disponibles: %d. Necesitas fondos y una casilla libre." % [Economy.cost("line"),int(board.state["economy"]["credits"][0])]
+            special.text = "PRODUCIR GUARDIA"
+            special.disabled = not board.can_purchase_selected("line")
             if not special.disabled:
-                heading.text = "TALLER SELECCIONADO"
-                instruction.text = "Pulsa PRODUCIR RASTREADOR. Coste: %d créditos; saldo: %d. El recluta no actúa hasta el siguiente turno." % [Economy.cost("scout"),int(board.state["economy"]["credits"][0])]
+                heading.text = "CUARTEL SELECCIONADO"
+                instruction.text = "Pulsa PRODUCIR GUARDIA. Coste: %d créditos; saldo: %d. El recluta no actúa hasta el siguiente turno." % [Economy.cost("line"),int(board.state["economy"]["credits"][0])]
             elif board.selected_factory_pos == Vector2i(-1,-1) and bool(Field.unit(board.state,"A").get("moved",false)):
-                instruction.text += " Si ocupaste el taller con A, reinicia para liberarlo."
+                instruction.text += " Si ocupaste el cuartel con A, reinicia para liberarlo."
         SUPPLY:
             heading.text = "REPÓN LOS RECURSOS"
             instruction.text = "Selecciona el tanque A (col. 1, fila 2) en la instalación aliada. Reabastece antes de salir: moverte consume combustible y disparar consume munición."
@@ -499,10 +512,10 @@ func _refresh() -> void:
                 instruction.text = "Esta práctica usa una posición fija del capítulo 21. Reinicia si moviste alguna unidad."
                 special.text = "APOYO"
             elif electronic_state["records"].is_empty():
-                instruction.text = "Selecciona E (G15, col. 8, fila 4) y pulsa ESCUCHAR. El apoyo funciona hasta dos casillas y consume una carga. Disponibles: %d." % charges
+                instruction.text = "Selecciona E (guerra electrónica, col. 8, fila 4) y pulsa ESCUCHAR. El apoyo funciona hasta dos casillas y consume una carga. Disponibles: %d." % charges
                 special.text = "ESCUCHAR"
             elif int(electronic_state["turn"]) == 1:
-                instruction.text = "Contrato recuperado. Quedan %d cargas y la acción se ha gastado. Cierra la ronda para volver a usar el G15." % charges
+                instruction.text = "Contrato recuperado. Quedan %d cargas y la acción se ha gastado. Cierra la ronda para volver a usar el vehículo de interferencia." % charges
                 special.text = "CERRAR RONDA"
             else:
                 instruction.text = "Selecciona E de nuevo y pulsa INTERFERIR. La estación no avisará durante la próxima respuesta. Disponibles: %d." % charges

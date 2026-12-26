@@ -17,6 +17,18 @@ const GraphicsPrefs = preload("res://scripts/ui/GraphicsPreferences.gd")
 const Biomes = preload("res://scripts/ui/WinterBattleBiome.gd")
 const MissionProps = preload("res://scripts/ui/CampaignPublicProps3D.gd")
 const NativeFramebuffer = preload("res://scripts/ui/NativeFramebuffer3D.gd")
+const FullBoard = preload("res://scripts/ui/FullBoardCamera.gd")
+const UnitStatus = preload("res://scripts/ui/UnitStatusOverlay3D.gd")
+const ObjectiveOverlay = preload("res://scripts/ui/CampaignObjectiveOverlay.gd")
+const ActionShow = preload("res://scripts/ui/CampaignActionShow.gd")
+const HitFeedback = preload("res://scripts/ui/BattleHitFeedback3D.gd")
+const Motion = preload("res://scripts/ui/BattlePublicMotion3D.gd")
+const Leavers = preload("res://scripts/ui/BattleLeavers3D.gd")
+const Loading = preload("res://scripts/ui/BattleLoadingScreen.gd")
+const Curtain = preload("res://scripts/ui/StoryCurtain.gd")
+const ViewMode = preload("res://scripts/ui/BattleViewMode.gd")
+const OBJECTIVE := Color(1.0,0.83,0.29,0.34)
+const SELECTED := Color(1.0,0.86,0.36,0.42)
 var _native_framebuffer = NativeFramebuffer.new()
 
 var holder: SubViewportContainer
@@ -31,13 +43,17 @@ var dimensions := Vector2i.ZERO
 var zoom_factor := 1.0
 var focus := Vector3.ZERO
 var interactive := false
+# Buildings of the chapter map, for the eye only: no rule knows them.
+var scenery: Array = []
 var _saved_field: Dictionary = {}
+var _saved_scenery: Array = []
 var _saved_sight: Dictionary = {}
 var _saved_faction := -1
 var _last_input_extent := Vector2.ZERO
 var _battery_saver := false
 var _night := false
 var _overlay_key: Array = []
+var _marked: Dictionary = {}
 var _pressed := false
 var _dragged := false
 var _press := Vector2.ZERO
@@ -49,6 +65,25 @@ var _touch_suppressed := false
 var _pinch_distance := 0.0
 var _pinch_midpoint := Vector2.ZERO
 var _climate: Climate
+var unit_status: UnitStatus
+var objectives: ObjectiveOverlay
+# The map covers the screen, as in a skirmish; otherwise the tilted view.
+var full_board := true
+# The briefing calls the units by these names.
+var name_units := true
+var name_everyone := false # The Academy also names the rival.
+# An order is seen as in a skirmish: who moves walks there, who fires is seen
+# firing. The mission tells its steps (tell); the first chapter and the Academy
+# are played on a TouchBoard, which has cues of its own.
+var actions: ActionShow
+var cues: Control
+var feedback: HitFeedback
+var motion := Motion.new()
+var _steps: Variant = null
+var _leaving := Leavers.new() # Drawn although the field no longer has them.
+var _water_clock := 0.0
+var _water_tick := 0.0
+var _cover: Loading # Over the map alone, where no curtain came down.
 
 func _ready() -> void:
     mouse_filter = Control.MOUSE_FILTER_STOP
@@ -86,6 +121,21 @@ func _ready() -> void:
     camera.projection = Camera3D.PROJECTION_ORTHOGONAL
     preview.add_child(camera)
     camera.current = true
+    feedback = HitFeedback.new()
+    feedback.every_role = true
+    preview.add_child(feedback)
+    motion.carries_all = true
+    actions = ActionShow.new()
+    add_child(actions)
+    cues = actions
+    objectives = ObjectiveOverlay.new()
+    add_child(objectives)
+    objectives.bind(holder,preview,camera)
+    unit_status = UnitStatus.new()
+    add_child(unit_status)
+    unit_status.bind(holder,preview,camera)
+    unit_status.feedback = feedback
+    objectives.status = unit_status
     holder.resized.connect(_resize_target)
     hide()
 
@@ -110,6 +160,14 @@ func hide_board() -> void:
     if preview != null:
         preview.render_target_update_mode = SubViewport.UPDATE_DISABLED
         _native_framebuffer.disable(holder,preview)
+    Terrain.Shelf.forget_the_rest()
+    if is_instance_valid(unit_status):
+        unit_status.clear()
+        objectives.show_places([])
+    forget()
+    motion.reset()
+    if is_instance_valid(_cover):
+        _cover.finish()
     if is_instance_valid(scene):
         scene.free()
     scene = null
@@ -139,14 +197,78 @@ func _resize_target() -> void:
         holder.stretch_shrink = clampi(ceili(maxf(holder.size.x/cap.x,holder.size.y/cap.y)),1,8)
     _update_camera()
 
+# The steps of the order whose result comes with the next picture. A new
+# mission, or one that is resumed, tells nothing: it is just there.
+func tell(steps: Array) -> void:
+    _steps = steps
+
+# Something of the last order is still to be seen.
+func showing() -> bool:
+    return is_instance_valid(scene) and not (cues.motion_effects.is_empty() and cues.combat_effects.is_empty() and cues.mend_effects.is_empty() and not feedback.telling())
+
+# Another battle takes the board: nothing of the last one is seen on it.
+func forget() -> void:
+    _steps = null
+    _leaving.clear()
+    motion.clear_headings()
+    if is_instance_valid(actions):
+        actions.clear()
+        feedback.reset()
+
+# Gets the last order ready to be seen on the new picture, before the old one
+# is freed. Whoever is lost in it, or gets into a transport, is added to the
+# units to be drawn and leaves when its moment comes.
+func _stage(visual: Dictionary, sight: Dictionary, steps: Variant, player_faction: int) -> void:
+    if _saved_field.is_empty() or not is_instance_valid(scene):
+        actions.clear()
+        feedback.reset()
+        _leaving.clear()
+        return
+    if cues == actions:
+        if steps == null or player_faction != _saved_faction:
+            forget()
+            return
+        motion.conclude(actions,0)
+        actions.tell(_saved_field,_saved_sight,visual,sight,steps)
+    feedback.settle(scene)
+    _leaving.clear()
+    visual["units"] = _leaving.stage(cues,feedback,0,_saved_field["units"],visual["units"])
+
+# One moment of what is being told, on the same clock for everybody.
+func _present(delta: float) -> void:
+    if not is_instance_valid(scene):
+        return
+    if cues == actions:
+        actions.advance(delta)
+    feedback.advance(delta,cues,0,scene,cells)
+    motion.step(scene,cells,cues,0,feedback)
+    _leaving.part(scene,cues,feedback)
+
+# As in a skirmish: ten small steps a second, none to save battery.
+func _advance_water(delta: float) -> void:
+    if _battery_saver or not is_instance_valid(scene) or not scene.has_meta("water_material_v40"):
+        return
+    _water_tick += maxf(delta,0.0)
+    if _water_tick >= 0.1:
+        _water_clock = fposmod(_water_clock+_water_tick,100.0)
+        _water_tick = 0.0
+        _place_water()
+
+func _place_water() -> void:
+    if scene.has_meta("water_material_v40"):
+        (scene.get_meta("water_material_v40") as StandardMaterial3D).uv1_offset = Vector3(_water_clock*0.01,_water_clock*0.02,0.0)
+
 func sync_board(field: Dictionary, selected: String, pending: Vector2i,
         moves: Dictionary, attacks: Dictionary, labels: Dictionary,
         enabled: bool, player_faction: int, sight: Dictionary = {}, night: bool = false, props: Array = []) -> bool:
     if not is_instance_valid(preview) or not Rules.valid_terrain(field.get("terrain",[])):
         hide_board()
         return false
+    var steps: Variant = _steps
+    _steps = null
     var old_props: Dictionary = MissionProps.public_positions(mission_props)
-    var rebuild: bool = not is_instance_valid(scene) or field != _saved_field or sight != _saved_sight or player_faction != _saved_faction or night != _night
+    var opening: bool = not is_instance_valid(scene)
+    var rebuild: bool = opening or field != _saved_field or scenery != _saved_scenery or sight != _saved_sight or player_faction != _saved_faction or night != _night
     if rebuild or interactive!=enabled:
         # A release from the previous mission state must never issue an
         # order after a turn, checkpoint, or input-ownership transition.
@@ -161,10 +283,16 @@ func sync_board(field: Dictionary, selected: String, pending: Vector2i,
                 if int(unit.get("faction",-1)) == 0 or sight["visible"].has(unit.get("pos")):
                     public_units.append(unit)
             visual["units"] = public_units
+        _stage(visual,sight,steps,player_faction)
         var faction: int = clampi(player_faction,0,Style.FACTIONS.size()-1)
         var rival: int = 1 if faction != 1 else 0
         visual["visual_factions"] = {"0":Style.FACTIONS[faction]["key"],"1":Style.FACTIONS[rival]["key"]}
-        var fresh: Node3D = Terrain.build(visual,"",0,false,false,false,false,false,not _battery_saver,sight)
+        var dressed: Dictionary = visual
+        if not scenery.is_empty():
+            dressed = visual.duplicate()
+            dressed["economy"] = visual.get("economy",{}).duplicate()
+            dressed["economy"]["sites"] = dressed["economy"].get("sites",[])+scenery
+        var fresh: Node3D = Terrain.build(dressed,"",0,false,false,false,false,false,not _battery_saver,sight)
         if fresh == null:
             hide_board()
             return false
@@ -177,8 +305,22 @@ func sync_board(field: Dictionary, selected: String, pending: Vector2i,
         preview.add_child(scene)
         cells = scene.get_meta("public_cells")
         dimensions = scene.get_meta("board_size")
+        FullBoard.apply(scene,full_board)
+        feedback.transform = scene.transform
+        actions.battery_saver = _battery_saver
+        actions.set_ground(visual)
+        _place_water()
+        motion.reset()
+        motion.apply_headings(scene,dimensions,0)
+        if not _battery_saver:
+            Terrain.Shelf.ask(Terrain.Shelf.KINDS)
+        unit_status.names = _unit_names(visual)
+        unit_status.refresh(scene,visual,0)
+        feedback.set_wounded(unit_status.wounded())
+        _present(0.0)
         _saved_field = field.duplicate(true)
         _saved_sight = sight.duplicate(true)
+        _saved_scenery = scenery.duplicate(true)
         _saved_faction = player_faction
         _night = night
         var sun: DirectionalLight3D = preview.get_node("CampaignSun") as DirectionalLight3D
@@ -193,11 +335,12 @@ func sync_board(field: Dictionary, selected: String, pending: Vector2i,
             Biomes.URBAN: background = Color("#687782")
         _climate = Climate.new()
         _climate.name = "CampaignClimate3D"
+        _climate.void_color = FullBoard.VOID if full_board else Color.TRANSPARENT
         scene.add_child(_climate)
         var no_origins: Array[Vector3] = []
         var geometry: Dictionary = {"origins":no_origins,"surface":null}
         if weather_mode!=Weather.CLEAR or visual.has("weather_cycle") or initial.length_squared()>0.0:
-            geometry = Terrain.weather_geometry(cells,biome)
+            geometry = Terrain.weather_geometry(cells,biome,scene.has_meta(Terrain.Sight.FOG))
         _climate.configure(geometry["origins"],geometry["surface"],world.environment,sun,background,weather_mode,initial,night)
         _climate.advance(0.0,_battery_saver,GraphicsPrefs.enabled("shadows"),GraphicsPrefs.enabled("weather_effects"))
         annotations = null
@@ -219,19 +362,55 @@ func sync_board(field: Dictionary, selected: String, pending: Vector2i,
     show()
     preview.render_target_update_mode = SubViewport.UPDATE_ALWAYS
     _resize_target()
+    if rebuild and (opening or Curtain.is_down() or is_instance_valid(_cover) and _cover.revealing()):
+        _light_up()
     return true
 
-func _label(parent: Node3D, at: Vector3, value: String, tint: Color, pixels: int) -> void:
-    var label := Label3D.new()
-    label.text = value
-    label.font_size = pixels
-    label.pixel_size = 0.012
-    label.outline_size = 7
-    label.modulate = tint
-    label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-    label.no_depth_test = true
-    label.position = at
-    parent.add_child(label)
+# What is drawn for the first time holds the picture while the driver writes
+# its programs: it is met little by little, behind the curtain of the chapter
+# that opens or, in the Academy, behind a cover of its own.
+func _light_up() -> void:
+    if not ViewMode.always_3d() or Curtain.light(scene):
+        return
+    if not is_instance_valid(_cover):
+        if Loading.Warmup.strange(preview) < Loading.FEW:
+            Loading.Warmup.slip(preview)
+            return
+        _cover = Loading.new(Control.new())
+        _cover.what = "el terreno"
+        add_child(_cover)
+    _cover.appear()
+    _cover.reveal(scene)
+
+# Shown as written in the orders of the briefing: "C02_S1" is S1.
+func _unit_names(field: Dictionary) -> Dictionary:
+    var result: Dictionary = {}
+    if name_units:
+        for unit in field.get("units",[]):
+            if name_everyone or int(unit.get("faction",-1)) == 0:
+                result[str(unit["id"])] = str(unit["id"]).get_slice("_",str(unit["id"]).get_slice_count("_")-1)
+    return result
+
+func set_full_board(enabled: bool) -> void:
+    if full_board == enabled:
+        return
+    full_board = enabled
+    if is_instance_valid(scene):
+        FullBoard.apply(scene,enabled)
+        feedback.transform = scene.transform
+        _climate.void_color = FullBoard.VOID if enabled else Color.TRANSPARENT
+        _climate.advance(0.0,_battery_saver,GraphicsPrefs.enabled("shadows"),GraphicsPrefs.enabled("weather_effects"))
+        _place_objectives()
+        frame_map()
+
+# Graphics options changed while the mission is open. The next sync rebuilds
+# the scene only when the quality level did.
+func apply_graphics(battery_saver: bool) -> void:
+    if _battery_saver != battery_saver:
+        _battery_saver = battery_saver
+        _saved_field.clear()
+    preview.msaa_3d = Viewport.MSAA_DISABLED if _battery_saver or not GraphicsPrefs.enabled("antialiasing") else Viewport.MSAA_2X
+    _resize_target()
 
 func _sync_props(props: Array, previous: Dictionary) -> void:
     if is_instance_valid(mission_props):
@@ -249,40 +428,48 @@ func _draw_annotations(selected: String, pending: Vector2i, moves: Dictionary, a
     annotations = Node3D.new()
     annotations.name = "CampaignPublicAnnotations"
     scene.add_child(annotations)
-    var tiles := SurfaceTool.new()
-    tiles.begin(Mesh.PRIMITIVE_TRIANGLES)
-    var count := 0
+    var reach: Array[Vector2i] = []
+    var targets: Array[Vector2i] = []
+    var chosen: Array[Vector2i] = []
     for pos in moves:
         if cells.has(pos) and bool(cells[pos].get("seen",false)) and pos != pending and not attacks.has(pos):
-            Ranges._quad(tiles,cells,pos,Ranges.MOVEMENT)
-            count += 1
+            reach.append(pos)
     for pos in attacks:
         if cells.has(pos) and bool(cells[pos].get("visible",false)) and pos != pending:
-            Ranges._quad(tiles,cells,pos,Ranges.TARGET)
-            count += 1
+            targets.append(pos)
     if cells.has(pending):
-        Ranges._quad(tiles,cells,pending,Color(1.0,0.8,0.22,0.55))
-        count += 1
-    Ranges._surface(annotations,tiles,count,"CampaignLegalTiles")
+        chosen.append(pending)
+    Ranges.paint(annotations,reach,cells,scene,Ranges.MOVEMENT,"CampaignLegalTiles")
+    Ranges.paint(annotations,targets,cells,scene,Ranges.TARGET,"CampaignTargetTiles")
+    Ranges.paint(annotations,chosen,cells,scene,Color(1.0,0.8,0.22,0.55),"CampaignPendingTile")
+    var marked: Array[Vector2i] = []
+    _marked = {}
     for pos in labels:
-        if not cells.has(pos):
-            continue
-        var point: Vector3 = Terrain.world_at(pos)+Vector3(0,Terrain.height_at(cells,pos)+1.2,0)
-        _label(annotations,point,str(labels[pos]),Color("#FFD875"),32)
-    # Only label actually instantiated public units. Never iterate the
-    # authoritative hidden roster to create a label or reveal a position.
-    var public_roots: Dictionary = {}
-    for child in scene.get_children():
-        if child is Node3D and str(child.name).begins_with("Unidad3D_") and child.has_meta("tarvoka_logical_role"):
-            public_roots[str(child.name).trim_prefix("Unidad3D_")] = child
+        if cells.has(pos):
+            _marked[pos] = str(labels[pos])
+            if pos != pending and not moves.has(pos) and not attacks.has(pos):
+                marked.append(pos)
+    Ranges.paint(annotations,marked,cells,scene,OBJECTIVE,"CampaignObjectiveTiles")
+    # Only a public unit that is really drawn can be highlighted.
+    var own: Array[Vector2i] = []
     for unit in _saved_field.get("units",[]):
-        var model: Node3D = public_roots.get(str(unit.get("id",""))) as Node3D
-        if model == null:
-            continue
-        var text: String = "%s · %s" % [unit["id"],unit["hp"]] if int(unit.get("faction",-1)) == 0 else "RIVAL"
-        var tint := Color("#FFD875") if str(unit["id"]) == selected else Color.WHITE
-        _label(annotations,model.position+Vector3(0,2.1,0),text,tint,30)
+        if str(unit.get("id","")) == selected and int(unit.get("faction",-1)) == 0 and int(unit.get("hp",0)) > 0 and cells.has(unit["pos"]):
+            own.append(unit["pos"])
+    Ranges.paint(annotations,own,cells,scene,SELECTED,"CampaignSelectedTile")
+    _place_objectives()
 
+func _place_objectives() -> void:
+    var places: Array = []
+    var near: Vector3 = Vector3.BACK.rotated(Vector3.UP,_heading())*Terrain.CELL
+    var seen: Array = _saved_field.get("units",[]).filter(func(unit): return int(unit.get("hp",0)) > 0 and (int(unit.get("faction",-1)) == 0 or bool(cells.get(unit["pos"],{}).get("visible",false)))).map(func(unit): return unit["pos"])
+    for pos in _marked:
+        var ground: Vector3 = scene.transform*(Terrain.world_at(pos)+Vector3.UP*Terrain.model_surface_y(cells,pos))
+        places.append({"text":_marked[pos],"at":ground+near*0.18,"middle":ground,"far":ground-near*0.5,"taken":pos in seen})
+    objectives.show_places(places)
+
+# Direction from the map towards the player.
+func _heading() -> float:
+    return FullBoard.yaw(dimensions,holder.size) if full_board else PI*0.25
 func frame_map() -> void:
     if dimensions.x <= 0:
         return
@@ -299,6 +486,16 @@ func set_zoom_factor(value: float) -> void:
 func _update_camera() -> void:
     if dimensions.x<=0 or dimensions.y<=0 or not is_instance_valid(camera) or not is_instance_valid(holder) or not NativeFramebuffer.valid_logical_extent(holder.size):
         return
+    if full_board:
+        var whole: float = FullBoard.size(dimensions,holder.size)
+        var lean: float = FullBoard.tilt(dimensions,holder.size)
+        camera.size = maxf(minf(FullBoard.CLOSEST,whole),whole/zoom_factor)
+        focus = FullBoard.hold(dimensions,holder.size,focus,camera.size,true)
+        focus.y = FullBoard.GROUND_Y
+        camera.position = focus+(Vector3.BACK.rotated(Vector3.UP,_heading())*cos(lean)+Vector3.UP*sin(lean))*maxf(12.0,camera.size*1.15)
+        camera.look_at(focus,Vector3.UP)
+        return
+    focus.y = 0.0
     var aspect: float = maxf(0.5,holder.size.x/holder.size.y)
     var diagonal: float = float(dimensions.x+dimensions.y)*Terrain.CELL*0.7071
     camera.size = maxf(diagonal*0.9,diagonal*1.12/aspect)/zoom_factor
@@ -317,7 +514,9 @@ func pick_cell(point: Vector2) -> Vector2i:
     var direction: Vector3 = camera.project_ray_normal(pixel)
     if not origin.is_finite() or not direction.is_finite():
         return Vector2i(-1,-1)
-    var hit: Dictionary = Picker.cast(cells,origin,direction)
+    # The picker knows real heights: undo the full-screen relief on the ray.
+    var upright: Transform3D = scene.transform.affine_inverse()
+    var hit: Dictionary = Picker.cast(cells,upright*origin,(upright.basis*direction).normalized())
     return hit.get("cell",Vector2i(-1,-1))
 
 func _process(_delta: float) -> void:
@@ -325,8 +524,16 @@ func _process(_delta: float) -> void:
         return
     if not NativeFramebuffer.projection_ready(holder,preview,camera):
         _reset_input()
+    Terrain.Shelf.tick()
+    if is_instance_valid(_cover) and _cover.visible:
+        if _cover.revealing():
+            _cover.step_reveal()
+        else:
+            _cover.finish()
     if is_instance_valid(_climate):
         _climate.advance(_delta,_battery_saver,GraphicsPrefs.enabled("shadows"),GraphicsPrefs.enabled("weather_effects"))
+    _present(_delta)
+    _advance_water(_delta)
     if _native_framebuffer.active:
         _native_framebuffer.sync(holder,preview)
         return
@@ -351,7 +558,9 @@ func _pan_by(relative: Vector2) -> void:
     var step: float = camera.size/holder.size.y
     var right: Vector3 = camera.global_transform.basis.x
     var forward := Vector3(-right.z,0,right.x)
-    var candidate: Vector3 = focus-(right*relative.x+forward*relative.y)*step
+    # A finger moves the ground under it, also when seen from a low angle.
+    var depth: float = 1.0/sin(FullBoard.tilt(dimensions,holder.size)) if full_board else 1.0
+    var candidate: Vector3 = focus-(right*relative.x+forward*relative.y*depth)*step
     if not candidate.is_finite():
         return
     candidate.x = clampf(candidate.x,0,float(dimensions.x-1)*Terrain.CELL)

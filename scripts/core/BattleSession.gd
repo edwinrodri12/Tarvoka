@@ -10,6 +10,8 @@ const Turns = preload("res://scripts/core/Turns.gd")
 const Visibility = preload("res://scripts/core/Visibility.gd")
 const Relays = preload("res://scripts/core/RelayControl.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
+const Commands = preload("res://scripts/core/MatchCommands.gd")
+const RoundLimit = preload("res://scripts/core/RoundLimit.gd")
 const Progression = preload("res://scripts/core/FacilityProgression.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const Opening = preload("res://scripts/core/OpeningBalance.gd")
@@ -18,6 +20,7 @@ const Camps = preload("res://scripts/core/CampTactics.gd")
 const CampServices = preload("res://scripts/core/CampServices.gd")
 const CampCombat = preload("res://scripts/core/CampCombat.gd")
 const Roster = preload("res://scripts/core/UnitRosterContract.gd")
+const Transport = preload("res://scripts/core/TroopTransport.gd")
 const FogMovement = preload("res://scripts/core/FogMovement.gd")
 
 # Scene-independent two-faction battle state. All operations return fresh dictionaries.
@@ -58,6 +61,20 @@ static func start(units: Array, terrain: Array, first_faction: int = 0, fog_enab
         return Visibility.update_exploration_owned(state)
     return state
 
+# Replaces the opening ledger (home cities, several commands). The army on
+# duty, its opening orders and what each side has seen follow from it.
+static func adopt_economy(state: Dictionary, economy: Dictionary) -> void:
+    state["economy"] = economy
+    if Commands.present(economy):
+        state["faction"] = Commands.side_of(economy,Commands.active(economy))
+        Turns.begin_turn_owned(state["units"],state["faction"],Commands.active(economy))
+        if state.has("opening"):
+            state["opening"] = Opening.create(Commands.own_units(state),state["faction"])
+    if Visibility.enabled(state):
+        state.erase("contacts")
+        state.erase("explored")
+        Visibility.update_exploration_owned(state)
+
 static func move(state: Dictionary, unit_id: String, destination: Vector2i) -> Dictionary:
     if not _valid_action_authority(state) or not Opening.can_order(state):
         return {"valid": false, "state": state.duplicate(true)}
@@ -89,7 +106,7 @@ static func attack(state: Dictionary, attacker_id: String, defender_id: String) 
     # A defender cannot magically shoot an attacker outside its own faction
     # sight. The shot may reveal combat effects, but never unlocks omniscience.
     var defender_side: int = 1 - int(state["faction"])
-    var counter_visible: bool = not Visibility.enabled(state) or Visibility.is_unit_visible(state,defender_side,attacker_id)
+    var counter_visible: bool = not Visibility.enabled(state) or Visibility.is_unit_visible(_eyes_of(state,defender_id),defender_side,attacker_id)
     var action: Dictionary = BattleActions.attack(state["units"], attacker_id, defender_id, state["faction"],counter_visible,Rules.map_size(state["terrain"]),state["terrain"],state.get("economy",{}),state.get("camps",[]))
     var applied: Dictionary = _apply(state, action)
     if applied.get("valid", false):
@@ -98,7 +115,35 @@ static func attack(state: Dictionary, attacker_id: String, defender_id: String) 
         Evolution.award(applied)
     return applied
 
-# Explicit scenario-only API; no standard skirmish UI or unapproved defaults.
+# Everybody against everybody: only what the defender itself sees counts, not
+# what its other enemies see. "defender_side" is where those eyes must be.
+static func _eyes_of(state: Dictionary, unit_id: String) -> Dictionary:
+    if not Commands.everyone_alone(state.get("economy")):
+        return state
+    for unit in state["units"]:
+        if unit["id"] == unit_id:
+            var own: Dictionary = state.duplicate(false)
+            own["units"] = state["units"].filter(func(other): return other["faction"] == state["faction"] or Commands.of(other) == Commands.of(unit))
+            own["economy"] = state["economy"].duplicate(false)
+            own["economy"]["sites"] = state["economy"]["sites"].filter(func(site): return Commands.of(site) == Commands.of(unit))
+            return own
+    return state
+
+# After an order of the computer the board goes back to the person watching.
+static func come_home_owned(state: Dictionary) -> void:
+    Commands.look_owned(state,Commands.viewer(state))
+    if Visibility.enabled(state):
+        Visibility.update_exploration_owned(state)
+
+# The four camps of the specialists, in every match with money and lasting
+# sides. Everybody against everybody has none: a camp belongs to a side.
+static func open_camps(state: Dictionary) -> Dictionary:
+    if not state.get("economy",{}).get("modern",false) or Commands.everyone_alone(state["economy"]):
+        return state
+    var opened: Dictionary = configure_camps(state,Camps.SKIRMISH_RULES)
+    return opened["state"] if opened["valid"] else state
+
+# Explicit scenario data, attached once.
 static func configure_camps(state:Dictionary,rules:Dictionary) -> Dictionary:
     if not _active(state) or not state.get("economy") is Dictionary or not Economy.valid(state["economy"],state["terrain"]):
         return {"valid":false,"state":state.duplicate(true)}
@@ -167,6 +212,26 @@ static func purchase(state: Dictionary, factory_pos: Vector2i, role: String) -> 
             order["state"] = Visibility.update_exploration_owned(order["state"])
     return order
 
+static func embark(state: Dictionary, unit_id: String, carrier_id: String) -> Dictionary:
+    if not _valid_action_authority(state) or not Opening.can_order(state):
+        return {"valid":false,"state":state.duplicate(true)}
+    return _apply(state,Transport.embark(state,unit_id,carrier_id))
+
+static func unload(state: Dictionary, carrier_id: String, passenger_id: String, cell: Vector2i) -> Dictionary:
+    if not _valid_action_authority(state) or not Opening.can_order(state):
+        return {"valid":false,"state":state.duplicate(true)}
+    return _apply(state,Transport.unload(state,carrier_id,passenger_id,cell))
+
+# Whoever is on duty gives the battle up. The armies stay as they were and
+# the save keeps why it ended, so no one reads it as an elimination.
+static func surrender(state: Dictionary) -> Dictionary:
+    if not _valid_action_authority(state):
+        return {"valid":false,"state":state.duplicate(true)}
+    var next: Dictionary = state.duplicate(true)
+    next["surrendered"] = next["faction"]
+    next["winner"] = 1-int(next["faction"])
+    return {"valid":true,"state":next,"action":"surrender"}
+
 static func resupply(state: Dictionary, unit_id: String) -> Dictionary:
     if not _valid_action_authority(state) or not Opening.can_order(state):
         return {"valid":false, "state":state.duplicate(true)}
@@ -177,6 +242,18 @@ static func resupply(state: Dictionary, unit_id: String) -> Dictionary:
     return action
 
 static func end_turn(state: Dictionary, camp_service_policy: Dictionary = {}) -> Dictionary:
+    if not Commands.everyone_alone(state.get("economy")):
+        return _end_turn(state,camp_service_policy)
+    if not _valid_action_authority(state):
+        return {"valid":false,"state":state.duplicate(true)}
+    var result: Dictionary = _end_turn(Commands.look(state,Commands.active(state["economy"])),camp_service_policy)
+    if result["valid"]:
+        come_home_owned(result["state"])
+    else:
+        result["state"] = state.duplicate(true)
+    return result
+
+static func _end_turn(state: Dictionary, camp_service_policy: Dictionary) -> Dictionary:
     # Configured camp phases and explicit legacy service requests are
     # atomic: validate before any upkeep or end-turn side effect.
     if state.has(Camps.RULES_FIELD):
@@ -197,7 +274,7 @@ static func end_turn(state: Dictionary, camp_service_policy: Dictionary = {}) ->
     if next.has("camps") and CampServices.valid_policy(camp_service_policy):
         next=CampServices.apply_end_turn(next,camp_service_policy)
     # Fuel attrition can destroy the last platform of a faction.
-    next["winner"] = Turns.winner(next["units"])
+    next["winner"] = Commands.winner(next)
     if int(next["winner"]) != -1:
         next.erase("opening")
         if Visibility.enabled(next):
@@ -220,23 +297,32 @@ static func end_turn(state: Dictionary, camp_service_policy: Dictionary = {}) ->
     # starts and pre-Evolution matches keep their existing turn sequence.
     var mirror_opening := state.has("opening") and Progression.enabled(next.get("economy",{}))
     next.erase("opening")
-    next["faction"] = 1 - int(state["faction"])
+    var several: bool = Commands.present(next.get("economy"))
+    var finished: int = Commands.active(next.get("economy"))
+    if several:
+        Commands.pass_turn_owned(next)
+    else:
+        next["faction"] = 1 - int(state["faction"])
+    var on_duty: int = Commands.active(next.get("economy"))
     # One deterministic half-turn elapsed; both factions see exactly the
     # same forecast and new climate before their first action.
     # The first upkeep transition detached the full state. Every later
     # transition here either returns that owned state or a fresh copy.
-    next = Weather.advance_after_turn_owned(next)
+    # Two changes per round, however many commands take part in it.
+    if not several or finished == 0 or on_duty <= finished:
+        next = Weather.advance_after_turn_owned(next)
     # Continue with the post-upkeep army, never restore the pre-consumption array.
-    next["units"] = Turns.begin_turn_owned(next["units"], next["faction"])
+    next["units"] = Turns.begin_turn_owned(next["units"], next["faction"],on_duty)
     if next.has("economy"):
-        if next["economy"]["turn"] == 1 and (mirror_opening or Economy.is_district_economy(next["economy"])):
+        if next["economy"]["turn"] < Commands.count(next["economy"]) and (mirror_opening or Economy.is_district_economy(next["economy"])):
             # Both first turns draw only on the starting bank. From the
             # second turn onward, city income posts at start of turn.
-            var reply_budget: Dictionary = Opening.create(next["units"],next["faction"])
+            var reply_budget: Dictionary = Opening.create(Commands.own_units(next),next["faction"])
             if not reply_budget.is_empty():
                 next["opening"] = reply_budget
         else:
             next = Economy.begin_turn_owned(next)
+    RoundLimit.close_owned(next)
     if Visibility.enabled(next):
         next = Visibility.update_exploration_owned(next)
     return {"valid": true, "state": next}
@@ -252,7 +338,7 @@ static func _valid_action_authority(state:Dictionary)->bool:
         return false
     if state.has("economy") and (not state["economy"] is Dictionary or not Economy.valid(state["economy"],state["terrain"])):
         return false
-    if not Powers.valid(state.get("economy",{})) or not Evolution.valid(state):
+    if not Powers.valid(state.get("economy",{})) or not Evolution.valid(state) or not Commands.valid_state(state):
         return false
     if state.has("control") and (not state["control"] is Dictionary or not Relays.valid(state["control"],state["terrain"])):
         return false
@@ -272,7 +358,7 @@ static func _apply(state: Dictionary, action: Dictionary) -> Dictionary:
     next["units"] = action["units"]
     if next.has("economy"):
         Economy.prune_captures_owned(next)
-    next["winner"] = Turns.winner(next["units"])
+    next["winner"] = Commands.winner(next)
     Opening.record(next)
     if Visibility.enabled(next):
         next = Visibility.update_exploration_owned(next)

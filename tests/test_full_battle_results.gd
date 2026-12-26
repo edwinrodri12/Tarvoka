@@ -113,9 +113,9 @@ func _run() -> void:
     var red_snapshot: Dictionary = board.state.duplicate(true)
     screen._process(0.0)
     var red_summary: String = screen.battlefield_status.text
-    assert(red_summary.contains("ROJO: unidades 1") and red_summary.contains("HP 9"))
+    assert(red_summary.contains("ROJO: unidades 1") and red_summary.contains("PV 9"))
     assert(red_summary.contains("Contactos enemigos visibles: 0"))
-    assert(not red_summary.contains("HP 3"))
+    assert(not red_summary.contains("PV 3"))
     assert(board.state == red_snapshot)
     var changed_hidden: Dictionary = red_snapshot.duplicate(true)
     changed_hidden["units"][0]["hp"] = 1
@@ -135,8 +135,8 @@ func _run() -> void:
     var renderer_state: Dictionary = board.state.duplicate(true)
     screen._process(0.0)
     assert(board.presentation_viewer() == 1)
-    assert(screen.economy_status.text.contains("987 creditos"))
-    assert(not screen.economy_status.text.contains("123 creditos"))
+    assert(screen.economy_status.text.contains("987 créditos"))
+    assert(not screen.economy_status.text.contains("123 créditos"))
     assert(board.frame_player_force())
     var red_pan: Vector2 = board.view_pan
     board.state["units"][0]["pos"] = Vector2i(2,3)
@@ -169,7 +169,7 @@ func _run() -> void:
     await process_frame
     assert(int(Iso.last_frame_stats.get("units_drawn",-1)) == 1)
     screen._process(0.0)
-    assert(screen.economy_status.text.contains("creditos"))
+    assert(screen.economy_status.text.contains("créditos"))
     # An observed blue unit is inspectable by red, unlike the hidden blue
     # unit above. Red's own unit must never be treated as enemy intel.
     var adjacent_units: Array = hidden_units.duplicate(true)
@@ -288,7 +288,7 @@ func _check_terminal_report_facts() -> void:
                 var frozen: Dictionary = state.duplicate(true)
                 var report: Dictionary = ResultsData.report(state)
                 assert(report["valid"] and not report["has_relay"] and not report["relay_victory"] and report["has_economy"])
-                assert(report["cause"] == "Victoria registrada por el motor de batalla" and state == frozen)
+                assert(report["cause"] == "Victoria confirmada en una partida anterior" and state == frozen)
                 relays += 1
         assert(ResultsData.report(base) == canonical)
         panel.open_for(base,winner)
@@ -338,15 +338,15 @@ func _check_terminal_banner_parity() -> void:
                     assert(compact["victory"] == (winner == viewer))
                     assert(panel.title_label.text.contains(compact["title"]))
                     assert(compact["detail"].contains(compact["summary"]))
-                    assert(compact["summary"].contains("HP restante: aliadas %d | enemigas %d." % [report["hp"][viewer],report["hp"][1-viewer]]))
+                    assert(compact["summary"].contains("PV restante: aliadas %d | enemigas %d." % [report["hp"][viewer],report["hp"][1-viewer]]))
                     assert(compact["relay_victory"] == (mode == 1))
-                    assert(compact["summary"].contains("Senal final:") == (mode == 1))
+                    assert(compact["summary"].contains("Señal final:") == (mode == 1))
                     if mode in [2,3]:
-                        assert(compact["detail"].begins_with("Victoria registrada por el motor de batalla." if winner == viewer else "Derrota registrada por el motor de batalla."))
+                        assert(compact["detail"].begins_with("Victoria confirmada en una partida anterior." if winner == viewer else "Derrota confirmada en una partida anterior."))
                     elif mode == 1:
-                        assert(compact["detail"].begins_with("Control territorial asegurado." if winner == viewer else "El enemigo alcanzo la senal territorial."))
+                        assert(compact["detail"].begins_with("Control territorial asegurado." if winner == viewer else "El enemigo alcanzó la señal territorial."))
                     else:
-                        assert(compact["detail"].begins_with("Objetivo cumplido." if winner == viewer else "Tu ejercito fue derrotado."))
+                        assert(compact["detail"].begins_with("Objetivo cumplido." if winner == viewer else "Tu ejército fue derrotado."))
                 assert(state == frozen)
                 cases += 1
     assert(cases == 24)

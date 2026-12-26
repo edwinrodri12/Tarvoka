@@ -2,12 +2,14 @@ extends RefCounted
 class_name TarvokaLogistics
 
 const Rules = preload("res://scripts/core/Rules.gd")
+const Commands = preload("res://scripts/core/MatchCommands.gd")
+const Tape = preload("res://scripts/core/ActionTape.gd")
 
 # Opt-in supplies for modern battles. Legacy roles and saves without ammo/fuel
 # remain unchanged until a new modern battle explicitly equips them.
 # Ammo is counted in attacks; fuel is counted in terrain movement-cost points.
 # Zero fuel capacity denotes foot movement, not a vehicle with an empty tank.
-const CAPACITIES := {
+static var CAPACITIES := {
     "line": [6, 0], "scout": [5, 0], "bulwark": [5, 0],
     "piercer": [4, 0], "artillery": [4, 0],
     "assault": [6, 0], "engineer": [3, 0],
@@ -20,7 +22,9 @@ const CAPACITIES := {
     "bomber": [3, 18], "patrol": [6, 20],
     "missile_boat": [4, 20], "corvette": [6, 24],
     "frigate": [7, 24], "destroyer": [7, 25],
-    "submarine": [4, 22], "landing_ship": [0, 24], "usv": [1, 9]
+    "submarine": [4, 22], "landing_ship": [0, 24], "usv": [1, 9],
+    "infantry_commando": [6, 0], "infantry_sniper": [4, 0],
+    "infantry_logistic": [3, 0], "infantry_medic": [3, 0]
 }
 
 static func ammo_capacity(role: String) -> int:
@@ -130,6 +134,9 @@ static func apply_turn_upkeep(state: Dictionary) -> Dictionary:
     for unit in result.get("units", []):
         if not unit is Dictionary or int(unit.get("faction", -1)) != side or int(unit.get("hp", 0)) <= 0 or not unit.has("fuel"):
             continue
+        # Allies burn their fuel at the end of their own turn.
+        if not Commands.same(result.get("economy"),unit,Commands.active(result.get("economy"))):
+            continue
         var domain: String = str(unit.get("domain", "ground"))
         if domain not in ["air", "naval"]:
             continue
@@ -148,7 +155,10 @@ static func apply_turn_upkeep(state: Dictionary) -> Dictionary:
         if int(unit["fuel"]) > 0:
             unit["fuel"] = maxi(0, int(unit["fuel"]) - consumption)
         else:
-            unit["hp"] = maxi(0, int(unit["hp"]) - STRANDING_DAMAGE)
+            var left: int = maxi(0, int(unit["hp"]) - STRANDING_DAMAGE)
+            if Tape.listening():
+                Tape.struck(unit,left)
+            unit["hp"] = left
     return result
 
 # Preserve the lightweight helper's previous Variant equality for unusual
@@ -194,12 +204,12 @@ static func alert(unit: Dictionary) -> String:
     var fuel_max: int = fuel_capacity(role)
     # A one-shot platform is fully armed at one round, not low on ammo.
     if ammo_max > 0 and int(unit["ammo"]) < ammo_max and int(unit["ammo"]) <= maxi(1, ammo_max / 4):
-        messages.append("MUNICION AGOTADA" if int(unit["ammo"]) == 0 else "Municion baja")
+        messages.append("MUNICIÓN AGOTADA" if int(unit["ammo"]) == 0 else "Munición baja")
     if fuel_max > 0 and int(unit["fuel"]) <= maxi(2, fuel_max / 4):
         messages.append("SIN COMBUSTIBLE" if int(unit["fuel"]) == 0 else "Combustible bajo")
     if role == "logistics" and unit.has("supply_ammo"):
         if int(unit["supply_ammo"]) <= 3 or int(unit["supply_fuel"]) <= 5:
-            messages.append("Carga logistica baja")
+            messages.append("Carga logística baja")
     return " | ".join(messages)
 
 # Small helicopters and light reconnaissance drones can land briefly beside

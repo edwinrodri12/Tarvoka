@@ -30,7 +30,7 @@ func _run() -> void:
     assert(int(forecast["counter_max"]) == int(hinted["counter_damage"]))
     assert(int(forecast["defender_after"]) == maxi(0,int(defender["hp"])-int(hinted["damage"])))
     assert(str(forecast["explanation"]).contains("Cobertura enemiga: +1"))
-    assert(str(forecast["counter_note"]).contains("MAXIMA"))
+    assert(str(forecast["counter_note"]).contains("MÁXIMA"))
     assert(state == snapshot)
     var summit: Dictionary = Session.start([
         Roles.make_unit("A",0,Vector2i(4,0),"line"),
@@ -81,18 +81,18 @@ func _run() -> void:
     var setup: Control = main.skirmish_setup
     assert(setup.visible)
     assert(board.state == battle_snapshot)
-    setup.apply_preset(0)
+    setup.apply_defaults()
     var choices: Dictionary = setup.options()
-    assert(choices["roster"] == 0 and choices["economy"] == 0 and choices["size"] == 0)
-    setup.apply_preset(2)
+    assert(choices["roster"] == 2 and choices["economy"] == 1 and choices["weather_cycle"] == 1 and not choices.has("without"))
+    setup.objective_picker.select(1)
+    setup._changed(true)
     choices = setup.options()
     assert(choices["roster"] == 2 and choices["economy"] == 1 and choices["objective"] == 1)
-    assert(choices["scenario"] == Scenarios.RANDOM_SCENARIO_ID)
+    assert(choices["scenario"] == Scenarios.WORLD_SCENARIO_ID)
     assert(board.state == battle_snapshot)
     setup.load_choices({"scenario":0,"size":0,"roster":0,"fog":0,"economy":1,
         "objective":0,"balance":0,"first":0,"seed":12345})
-    assert(setup.options()["economy"] == 0) # Invalid classic+economy combination normalized.
-    assert(setup.economy_picker.disabled)
+    assert(setup.options()["roster"] == 2 and setup.options()["economy"] == 1) # Always the complete army.
     # The setup button only requests an existing confirmation. No automatic reset.
     setup.start_button.pressed.emit()
     assert(board.state == battle_snapshot)

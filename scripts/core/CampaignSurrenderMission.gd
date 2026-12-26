@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
 const Field = preload("res://scripts/core/CampaignGroundField.gd")
 const Boundary = preload("res://scripts/core/CampaignFireBoundary.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
@@ -9,6 +10,7 @@ const Logistics = preload("res://scripts/core/Logistics.gd")
 const Checkpoint = preload("res://scripts/core/CampaignReplayCheckpoint.gd")
 
 const CHAPTER := "C22"
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 const LIMIT := 8
 const NORTH := Vector2i(4,2)
 const SOUTH := Vector2i(4,6)
@@ -37,7 +39,10 @@ static func terrain() -> Array:
         ["forest","mountain","forest","plain","forest","plain","forest","plain","forest","forest"]
     ]
 
-static func start() -> Dictionary:
+static func start(edition: int = Maps.edition) -> Dictionary:
+    return Maps.expand(CHAPTER,_opening(),edition)
+
+static func _opening() -> Dictionary:
     var units: Array = Logistics.equip_army([
         Roles.make_unit("G1",0,Vector2i(2,2),"line"),
         Roles.make_unit("G2",0,Vector2i(2,6),"line"),
@@ -74,7 +79,7 @@ static func _fire(state: Dictionary, from: String, target: String, side: int) ->
     var field: Dictionary = state["field"]
     var source: Dictionary = Field.unit(field,from)
     var defender: Dictionary = Field.unit(field,target)
-    if state["parley"] or Boundary.crosses(PROTECTED,source["pos"],defender["pos"]):
+    if state["parley"] or Boundary.crosses(Maps.at(state,PROTECTED),source["pos"],defender["pos"]):
         return false
     if not Field.fire(field,from,target,side):
         return false
@@ -86,7 +91,7 @@ static func _fire(state: Dictionary, from: String, target: String, side: int) ->
 static func _negotiate(state: Dictionary) -> bool:
     var field: Dictionary = state["field"]
     var envoy: Dictionary = Field.unit(field,DELEGATE)
-    if state["parley"] or state["ownership"].values().count(0) != 2 or not Turns.can_act(envoy,0) or envoy["pos"] != GATE:
+    if state["parley"] or state["ownership"].values().count(0) != 2 or not Turns.can_act(envoy,0) or envoy["pos"] != Maps.at(state,GATE):
         return false
     field["units"] = Turns.mark_acted(field["units"],DELEGATE,0)["units"]
     state["parley"] = true
@@ -99,8 +104,8 @@ static func _end(state: Dictionary) -> void:
     Field.occupy(field,state["ownership"],0)
     field["units"] = Turns.begin_turn(field["units"],1)
     for id in RIVALS:
-        Field.approach(field,id,1,RIVALS[id])
-        for target in ALLIES:
+        Field.approach(field,id,1,Maps.at(state,RIVALS)[id])
+        for target in Field.targets(field,id,ALLIES):
             if _fire(state,id,target,1):
                 break
     Field.occupy(field,state["ownership"],1)
@@ -111,7 +116,7 @@ static func _end(state: Dictionary) -> void:
             state["status"] = "won"
             state["events_seen"].append("win")
             return
-    if state["turn"] == LIMIT:
+    if state["turn"] == Level.limit(state,LIMIT,CHAPTER):
         state["status"] = "lost"
         state["failure"] = "deadline"
     else:
@@ -143,7 +148,7 @@ static func act(state: Dictionary, order: String) -> Dictionary:
     return {"valid":true,"state":next}
 
 static func progress_text(state: Dictionary) -> String:
-    var line: String = "Ronda %d/%d · Puestos %d/2" % [state["turn"],LIMIT,state["ownership"].values().count(0)]
+    var line: String = "Ronda %d/%d · Puestos %d/2" % [state["turn"],Level.limit(state,LIMIT,CHAPTER),state["ownership"].values().count(0)]
     if state["parley"]:
         line += "\nRespuesta en %d rondas seguras." % state["waiting"]
     return line

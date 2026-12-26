@@ -147,7 +147,7 @@ func exercise(is_ai:bool,naval:bool,lethal:bool,mode:String) -> void:
             check(not requested.has("explosion_light") and not started.has("explosion_light"),"no stale/hidden report "+label)
         if not pulse.is_queued_for_deletion():
             pulse.call("advance",Payload.PULSE_TIME+0.01,true)
-        audio._process(2.0)
+        audio.advance(2.0)
         check(not requested.has("bomb_release"),"no generic launch duplicate "+label)
         check(requested.count("explosion_light")==(1 if mode in ["normal","late_frame"] else 0),"no repeated payload tail "+label)
     check(board.state==expected["state"],"presentation never changes authority "+label)

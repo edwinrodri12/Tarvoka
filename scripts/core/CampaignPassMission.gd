@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
 const Field = preload("res://scripts/core/CampaignGroundField.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Move = preload("res://scripts/core/MoveActions.gd")
@@ -13,8 +14,8 @@ const NORTH := Vector2i(3,2)
 const SOUTH := Vector2i(4,5)
 const VALLEY := Vector2i(6,4)
 const EXIT := Vector2i(0,4)
-const PLAYER := ["B","G1","G2"]
-const RIVALS := {"R1":NORTH,"R2":SOUTH,"R3":SOUTH,"R4":NORTH}
+const PLAYER := ["B","G1","G2","V1"]
+const RIVALS := {"R1":NORTH,"R2":SOUTH,"R3":SOUTH,"R4":NORTH,"W1":SOUTH}
 const EVENTS := {
     "orders":"OFICIAL: El general exige que mostremos fuerza en el valle. ¿Avanzamos o mantenemos el cordón?",
     "hold":"COMANDANCIA: Proteged ambos accesos. La sección tiene orden de no entrar al valle.",
@@ -36,7 +37,10 @@ static func terrain() -> Array:
         ["forest","mountain","forest","plain","mountain","water","plain","mountain","forest","forest"]
     ]
 
-static func start() -> Dictionary:
+static func start(edition: int = Maps.edition) -> Dictionary:
+    return Maps.expand(CHAPTER,_opening(),edition)
+
+static func _opening() -> Dictionary:
     var units: Array = Logistics.equip_army([
         Roles.make_unit("B",0,Vector2i(4,4),"bulwark"),
         Roles.make_unit("G1",0,NORTH,"line"),
@@ -55,7 +59,7 @@ static func _tiles(state: Dictionary) -> Array:
     if state["order"] == "advance":
         return map
     var restricted: Array = map.duplicate(true)
-    restricted[VALLEY.y][VALLEY.x] = "water"
+    restricted[Maps.at(state,VALLEY).y][Maps.at(state,VALLEY).x] = "water"
     return restricted
 
 static func reachable(state: Dictionary, id: String) -> Dictionary:
@@ -70,27 +74,27 @@ static func _end_round(state: Dictionary) -> void:
     Field.occupy(state["field"],state["ownership"],0)
     var field: Dictionary = state["field"]
     field["units"] = Turns.begin_turn(field["units"],1)
-    for id in RIVALS:
-        var goal: Vector2i = RIVALS[id]
+    for id in Maps.present(state,RIVALS):
+        var goal: Vector2i = Maps.at(state,RIVALS)[id]
         if id == "R3" and state["pivot"]:
-            goal = Vector2i(8,3)
+            goal = Maps.at(state,Vector2i(8,3))
         Field.approach(field,id,1,goal)
-        for target in PLAYER:
+        for target in Field.targets(field,id,Maps.present(state,PLAYER)):
             if Field.fire(field,id,target,1):
                 break
     Field.occupy(field,state["ownership"],1)
     field["units"] = Turns.begin_turn(field["units"],0)
 
 static func _resolve(state: Dictionary) -> void:
-    if state["ownership"][NORTH] == 1 and state["ownership"][SOUTH] == 1:
+    if state["ownership"][Maps.at(state,NORTH)] == 1 and state["ownership"][Maps.at(state,SOUTH)] == 1:
         state["status"] = "lost"
         state["failure"] = "passes"
-    elif PLAYER.all(func(id): return Field.unit(state["field"],id)["hp"] <= 0):
+    elif Maps.present(state,PLAYER).all(func(id): return Field.unit(state["field"],id)["hp"] <= 0):
         state["status"] = "lost"
         state["failure"] = "army"
     elif state["turn"] == LIMIT:
-        var exit_blocked: bool = state["field"]["units"].any(func(unit): return unit["hp"] > 0 and unit["pos"] == EXIT)
-        if state["ownership"][NORTH] == 0 and state["ownership"][SOUTH] == 0 and not exit_blocked:
+        var exit_blocked: bool = state["field"]["units"].any(func(unit): return unit["hp"] > 0 and unit["pos"] == Maps.at(state,EXIT))
+        if state["ownership"][Maps.at(state,NORTH)] == 0 and state["ownership"][Maps.at(state,SOUTH)] == 0 and not exit_blocked:
             state["status"] = "won"
             state["events_seen"].append("win_advance" if state["pivot"] else "win_hold")
         else:
@@ -106,14 +110,14 @@ static func _move(state: Dictionary, parts: PackedStringArray, command: String) 
     var id: String = parts[1]
     if command != move_order(id,destination):
         return false
-    if destination == VALLEY and state["order"] != "advance":
+    if destination == Maps.at(state,VALLEY) and state["order"] != "advance":
         return false
     var field: Dictionary = state["field"]
     var moved: Dictionary = Move.move(field["units"],id,destination,0,_tiles(state))
     if not moved["valid"]:
         return false
     field["units"] = moved["units"]
-    if destination == VALLEY and not state["pivot"]:
+    if destination == Maps.at(state,VALLEY) and not state["pivot"]:
         state["pivot"] = true
         state["events_seen"].append("pivot")
     return true
@@ -147,8 +151,8 @@ static func choice_pending(state: Dictionary) -> bool:
     return state["turn"] >= 3 and state["order"].is_empty()
 
 static func progress_text(state: Dictionary) -> String:
-    var north: String = "Ámbar" if state["ownership"][NORTH] == 0 else "rival"
-    var south: String = "Ámbar" if state["ownership"][SOUTH] == 0 else "rival"
+    var north: String = "Ámbar" if state["ownership"][Maps.at(state,NORTH)] == 0 else "rival"
+    var south: String = "Ámbar" if state["ownership"][Maps.at(state,SOUTH)] == 0 else "rival"
     return "Ronda %d/%d · Norte %s · Sur %s" % [state["turn"],LIMIT,north,south]
 
 static func available_unlocks(state: Dictionary) -> Array:

@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
 const Field = preload("res://scripts/core/CampaignGroundField.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Move = preload("res://scripts/core/MoveActions.gd")
@@ -16,7 +17,7 @@ const ROCKETS := "L"
 const PLAYERS := ["G1","G2","R","B",ROCKETS]
 const ENEMIES := {"E1":NORTH,"E2":CENTER,"E3":SOUTH,"E4":CENTER}
 const EVENTS := {
-    "alert":"OBSERVACIÓN: El Rompedor se incorpora en la segunda ronda. Proteged los blindados y respetad la distancia mínima del G12.",
+    "alert":"OBSERVACIÓN: El Rompedor se incorpora en la segunda ronda. Proteged los blindados y respetad la distancia mínima del lanzacohetes.",
     "counter":"OBSERVACIÓN: Impacto confirmado. Cubrid el avance mientras quede munición.",
     "win":"Los tres accesos siguen en manos de Ámbar. Se ha abierto el camino de los convoyes de montaña."
 }
@@ -33,7 +34,10 @@ static func terrain() -> Array:
         ["forest","mountain","forest","plain","mountain","water","mountain","forest","forest","mountain"]
     ]
 
-static func start() -> Dictionary:
+static func start(edition: int = Maps.edition) -> Dictionary:
+    return Maps.expand(CHAPTER,_opening(),edition)
+
+static func _opening() -> Dictionary:
     var units: Array = Logistics.equip_army([
         Roles.make_unit("G1",0,NORTH,"line"),
         Roles.make_unit("G2",0,SOUTH,"line"),
@@ -82,8 +86,8 @@ static func _end(state: Dictionary) -> void:
     for enemy in ENEMIES:
         if enemy == "E4" and state["turn"] == 1:
             continue
-        Field.approach(field,enemy,1,ENEMIES[enemy])
-        for target in PLAYERS:
+        Field.approach(field,enemy,1,Maps.at(state,ENEMIES)[enemy])
+        for target in Field.targets(field,enemy,PLAYERS):
             if Field.fire(field,enemy,target,1):
                 break
     Field.occupy(field,state["ownership"],1)

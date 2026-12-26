@@ -32,7 +32,7 @@ func _run() -> void:
     assert(board.selected_id == "B")
     board._tap(Vector2(120,440))
     assert(board.selected_id == "")
-    assert(board.message == "Seleccion cancelada.")
+    assert(board.message == "Selección cancelada.")
     board.finish_turn()
     assert(board.state["faction"] == 1)
     board._tap(Vector2(200,200))
@@ -153,7 +153,7 @@ func _run() -> void:
     duel._tap(Vector2(120, 200))
     duel._tap(Vector2(200, 200))
     assert(duel.state["winner"] == 0)
-    assert(duel.message == "Victoria de faccion 1.")
+    assert(duel.message == "Victoria de %s." % preload("res://scripts/ui/FactionIdentity.gd").name_for(duel.state,0))
     duel.finish_turn()
     assert(duel.state["winner"] == 0)
     # Human vs AI: ending faction 0 turn triggers bounded AI actions and returns control.
@@ -168,7 +168,7 @@ func _run() -> void:
         if int(unit["faction"]) == 1 and unit["pos"] != Vector2i(8, 2) and unit["pos"] != Vector2i(8, 5):
             ai_acted += 1
     assert(ai_acted > 0)
-    assert(vs_ai.message == "Tu turno: faccion 1.")
+    assert(vs_ai.message == "Tu turno.")
     # Defensive AI entry: accidental calls on a human turn must be no-ops.
     var human_snapshot: Dictionary = vs_ai.state.duplicate(true)
     vs_ai._play_ai_turn()
@@ -359,7 +359,7 @@ func _run() -> void:
     assert(SaveStore.save(finished, finished_path))
     assert(vs_ai.load_game(finished_path))
     assert(vs_ai.state["winner"] == 0)
-    assert(vs_ai.message == "Victoria de faccion 1.")
+    assert(vs_ai.message == "Victoria de %s." % preload("res://scripts/ui/FactionIdentity.gd").name_for(vs_ai.state,0))
     # Symmetry: restoring a completed victory for faction 2 must not trigger AI.
     var enemy_victory: Dictionary = ai_turn["state"].duplicate(true)
     for unit in enemy_victory["units"]:
@@ -369,7 +369,7 @@ func _run() -> void:
     assert(SaveStore.save(enemy_victory, finished_path))
     assert(vs_ai.load_game(finished_path))
     assert(int(vs_ai.state["winner"]) == 1)
-    assert(vs_ai.message == "Victoria de faccion 2.")
+    assert(vs_ai.message == "Victoria de %s." % preload("res://scripts/ui/FactionIdentity.gd").name_for(vs_ai.state,1))
     var terminal_snapshot: Dictionary = vs_ai.state.duplicate(true)
     vs_ai._tap(Vector2(680, 200))
     vs_ai.finish_turn()

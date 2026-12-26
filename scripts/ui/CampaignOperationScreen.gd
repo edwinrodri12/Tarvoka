@@ -6,11 +6,15 @@ const Access = preload("res://scripts/core/CampaignAccess.gd")
 const Outcome = preload("res://scripts/core/CampaignMeridianOutcome.gd")
 const Ledger = preload("res://scripts/core/CampaignNarrativeLedger.gd")
 
+const LAST_LOOK := 2.2
+
 @export var chapter: int
 
 # Decisions in earlier chapters are immutable during this screen's lifetime.
 var history: Dictionary = {}
 var next_chapter: Button
+var finale_button: Button # After the last mission, the end of the story.
+var _last_look: Timer
 var outcome_summary: Label
 var _archived := false
 var _departing := false
@@ -30,7 +34,7 @@ func _ready() -> void:
         "victory":spec.get("award","VICTORIA · OBJETIVOS CUMPLIDOS"),
         "events":spec["events"],"choices":spec.get("choices",{}),"markers":spec.get("markers",{}),
         "setup":_setup,"dynamic_markers":mission_rules.markers,"presentation":mission_rules.observed,
-        "failures":failures,"closing":_closing,"night":spec.get("night",false)
+        "failures":failures,"closing":_closing,"night":spec.get("night",false),"before":spec.get("before",{})
     }
     if (chapter >= 41 or spec.has("context")) and _allowed():
         history = Ledger.snapshot(chapter-1)["chapters"]
@@ -52,6 +56,19 @@ func _ready() -> void:
     next_chapter.custom_minimum_size.y = 48
     Chrome.emphasize(next_chapter,"primary")
     panel.move_child(next_chapter,begin.get_index())
+    finale_button = _button(panel,"VER EL FINAL",_play_ending)
+    finale_button.name = "VerElFinal"
+    finale_button.custom_minimum_size.y = 48
+    Chrome.emphasize(finale_button,"primary")
+    panel.move_child(finale_button,begin.get_index())
+    _last_look = Timer.new()
+    _last_look.one_shot = true
+    _last_look.timeout.connect(func():
+        if board.native_board.showing():
+            _last_look.start(0.2)
+        else:
+            _play_ending())
+    add_child(_last_look)
     restart_dialog.dialog_text = "Se reemplazará el progreso de esta misión. Conservarás los logros archivados."
     restart_dialog.ok_button_text = "Reiniciar"
     restart_dialog.cancel_button_text = "Cancelar"
@@ -78,10 +95,11 @@ func _refresh_outcome() -> void:
     var finished: bool = won or mission.get("status") == "lost"
     outcome_summary.visible = finished
     if finished:
-        outcome_summary.text = "Ronda %d de %d  ·  %s" % [mission["turn"],mission_rules.spec["limit"],
+        outcome_summary.text = "Ronda %d de %d  ·  %s" % [mission["turn"],Level.limit(mission,mission_rules.spec["limit"],mission_rules.CHAPTER),
             "Victoria archivada" if won and _archived else ("Archivo pendiente" if won else "Misión fallida")]
     next_chapter.visible = won and (not _archived or chapter < Catalog.LAST_CHAPTER)
     next_chapter.disabled = not next_chapter.visible or _departing
+    finale_button.visible = won and _archived and chapter == Catalog.LAST_CHAPTER
     if next_chapter.visible:
         next_chapter.text = "CONTINUAR  ·  CAPÍTULO %02d" % (chapter+1) if _archived else "REINTENTAR ARCHIVO"
 
@@ -104,6 +122,21 @@ func _continue_chapter() -> void:
     next_chapter.disabled = true
     _open_next.call_deferred()
 
+func _offers_next() -> bool:
+    return false
+
+func _play_ending() -> void:
+    _last_look.stop()
+    if mission.get("status") == "won" and is_visible_in_tree() and not _departing and not restart_dialog.visible:
+        shell.play_finale(mission)
+
+# The end begins by itself once the last order has been seen on the map.
+func _apply(order: String) -> void:
+    var playing: bool = mission.get("status") == "active"
+    super._apply(order)
+    if chapter == Catalog.LAST_CHAPTER and playing and mission.get("status") == "won":
+        _last_look.start(LAST_LOOK)
+
 func _open_next() -> void:
     if not is_visible_in_tree() or get_tree().current_scene != self or restart_dialog.visible or mission.get("status") != "won":
         _departing = false
@@ -116,7 +149,8 @@ func _open_next() -> void:
         _set_notice("No se pudo verificar el resultado. Vuelve a archivarlo.")
     else:
         var target := Access.scenario_scene(chapter+1)
-        if not target.is_empty() and get_tree().change_scene_to_file(target) == OK:
+        Shell.announce(get_tree(),chapter+1)
+        if not target.is_empty() and Shell.Curtain.open(get_tree(),chapter+1,target) == OK:
             return
         _set_notice("No se pudo abrir el capítulo. Vuelve al mapa de campaña.")
     _departing = false
@@ -138,8 +172,8 @@ func _back() -> void:
 func _special_order(cell: Vector2i) -> String:
     return mission_rules.support(mission,selected,cell)
 
-func _refresh() -> void:
-    super._refresh()
+func _refresh_mission() -> void:
+    super._refresh_mission()
     _refresh_outcome()
     if pending_order.begins_with("task:"):
         var task: Dictionary = mission_rules.spec["tasks"][pending_order.get_slice(":",1)]
@@ -152,6 +186,7 @@ func audio_rounds_remaining() -> int:
         return -1
     var turn: Variant=mission.get("turn")
     var limit: Variant=mission_rules.spec.get("limit")
-    if not turn is int or not limit is int or turn<1 or limit<turn:
+    if not turn is int or not limit is int:
         return -1
-    return int(limit)-int(turn)+1
+    limit=Level.limit(mission,limit,mission_rules.CHAPTER)
+    return limit-turn+1 if turn>=1 and limit>=turn else -1

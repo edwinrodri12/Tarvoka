@@ -14,7 +14,7 @@ func _ready() -> void:
         "title":"19 · EL INVIERNO EN RUTA","faction":2,
         "opening":"CORREO DEL VALLE: El pueblo lleva dos días esperando comida. El ramal sigue abierto. También podemos desviarnos por el bosque.",
         "objective":"Unión Verde. Elige una salida y escolta la carga hasta el valle en doce rondas. Señala el siguiente tramo desde una escuadra adyacente.",
-        "optional":"La nieve encarece el movimiento del camión. Pulsa APOYO con el G16 seleccionado y señala una escuadra adyacente para compartir munición.",
+        "optional":"La nieve encarece el movimiento del camión. Pulsa APOYO con el camión logístico seleccionado y señala una escuadra adyacente para compartir munición.",
         "locked":"Completa el capítulo 18 para escoltar el convoy.",
         "victory":"VICTORIA · ALIMENTOS ENTREGADOS",
         "events":Mission.EVENTS,

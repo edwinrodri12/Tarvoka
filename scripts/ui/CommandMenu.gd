@@ -5,15 +5,20 @@ const SafeMenuExtent = preload("res://scripts/ui/MenuSafeLayout.gd")
 
 signal close_requested
 signal save_requested
+signal save_elsewhere_requested
 signal load_requested
 signal new_battle_requested
 signal campaign_requested
 signal home_requested
+signal surrender_requested
 signal objectives_requested
-signal change_view_requested
 signal battery_requested
 signal ai_speed_requested
 signal minimap_requested
+signal full_screen_requested
+signal ranges_requested
+signal fps_requested
+signal graphics_changed(key: String)
 signal inspect_unit_requested(unit_id: String)
 signal purchase_requested(role: String)
 
@@ -35,12 +40,20 @@ const CompareData = preload("res://scripts/ui/UnitComparisonData.gd")
 const CompareView = preload("res://scripts/ui/UnitComparisonView.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
 const Backplate = preload("res://scripts/ui/GameUiBackdrop.gd")
+const SettingsScreen = preload("res://scripts/ui/SettingsHomeScreen.gd")
+var graphics_buttons: Dictionary = {}
 const CommanderStrip = preload("res://scripts/ui/CommanderIdentityStrip.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
 const MiniMap = preload("res://scripts/ui/BattleMinimap.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Tactics = preload("res://scripts/core/UnitTacticalProfile.gd")
 const StatBars = preload("res://scripts/ui/UnitStatBars.gd")
+const ShopSheet = preload("res://scripts/ui/UnitShopSheet.gd")
+const BattleViewMode = preload("res://scripts/ui/BattleViewMode.gd")
+# Full view of the unit chosen in the simple shop.
+var shop_sheet: VBoxContainer
+var _status_card: PanelContainer
+var _close_button: Button
 
 var board: Control
 var minimap_enabled := false
@@ -117,6 +130,8 @@ var command_detail_label: Label
 var command_overview_title: Label
 var command_confirm_exit: ConfirmationDialog
 var _exit_quote:Dictionary={}
+var surrender_confirm_dialog: ConfirmationDialog
+var _surrender_quote: Dictionary = {}
 var command_compact := false
 var _show_extra_commands := false
 var _command_header_title: Label
@@ -154,6 +169,7 @@ func _ready() -> void:
     header.add_child(title)
     var close := Button.new()
     close.text = "REANUDAR"
+    _close_button = close
     close.custom_minimum_size = Vector2(130,48)
     close.pressed.connect(func(): close_requested.emit())
     header.add_child(close)
@@ -167,6 +183,7 @@ func _ready() -> void:
     status_card.add_theme_stylebox_override("panel",Chrome.box_style(Color("#152D3F"),Chrome.EDGE,8,9))
     column.add_child(status_card)
     status_card.add_child(info_label)
+    _status_card = status_card
 
     tabs = TabContainer.new()
     tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -174,8 +191,8 @@ func _ready() -> void:
     tabs.add_theme_font_size_override("font_size",17)
     column.add_child(tabs)
     battle_body = _add_page("Batalla")
-    army_body = _add_page("Ejercito")
-    production_body = _add_page("Produccion")
+    army_body = _add_page("Ejército")
+    production_body = _add_page("Producción")
     settings_body = _add_page("Ajustes")
     tabs.tab_changed.connect(_on_tab_changed)
     command_confirm_exit = ConfirmationDialog.new()
@@ -189,6 +206,13 @@ func _ready() -> void:
     command_confirm_exit.canceled.connect(_discard_exit_quote)
     command_confirm_exit.visibility_changed.connect(_on_exit_visibility_changed)
     add_child(command_confirm_exit)
+    surrender_confirm_dialog = ConfirmationDialog.new()
+    surrender_confirm_dialog.title = "Rendirse"
+    surrender_confirm_dialog.dialog_text = "La batalla termina ahora y cuenta como derrota. Esta decisión no se puede deshacer."
+    Chrome.style_confirmation(surrender_confirm_dialog,"Rendirme","Seguir luchando","danger")
+    surrender_confirm_dialog.confirmed.connect(_confirm_surrender)
+    surrender_confirm_dialog.canceled.connect(func(): _surrender_quote = {})
+    add_child(surrender_confirm_dialog)
     production_confirm_dialog = ConfirmationDialog.new()
     production_confirm_dialog.title = "Confirmar producción"
     Chrome.style_confirmation(production_confirm_dialog,"Producir unidad","Cancelar")
@@ -285,7 +309,7 @@ func _operational_tile(parent: GridContainer, heading: String, value: String, ti
     var name := Label.new()
     name.text = heading
     name.add_theme_color_override("font_color",Chrome.MUTED)
-    name.add_theme_font_size_override("font_size",12)
+    name.add_theme_font_size_override("font_size",13)
     column.add_child(name)
     var number := Label.new()
     number.text = value
@@ -294,19 +318,31 @@ func _operational_tile(parent: GridContainer, heading: String, value: String, ti
     column.add_child(number)
     return number
 
+func _toggle_graphics(key: String) -> void:
+    SettingsScreen.GraphicsPrefs.set_enabled(key,not SettingsScreen.GraphicsPrefs.enabled(key))
+    graphics_changed.emit(key)
+    refresh_settings_controls()
+
 func refresh_settings_controls() -> void:
     # Keep toggle labels in sync without rebuilding the entire scroll view
     # after each press. The existing preferences remain saved by Main.gd.
     if board == null or settings_buttons.is_empty():
         return
-    if settings_buttons.has("view"):
-        settings_buttons["view"].text = "Vista: %s" % (
-            "isométrica" if bool(board.iso_enabled) else "clásica")
+    if settings_buttons.has("ranges"):
+        settings_buttons["ranges"].text = "Alcances en el mapa: %s" % ("visibles" if BattleViewMode.ranges() else "ocultos")
+    if settings_buttons.has("fps"):
+        settings_buttons["fps"].text = "Medidor de FPS: %s" % ("activado" if BattleViewMode.fps() else "desactivado")
+    for key in graphics_buttons:
+        var names: Array = SettingsScreen.GRAPHICS_LABELS[key]
+        graphics_buttons[key].text = "%s: %s" % [str(names[0]).left(1)+str(names[0]).substr(1).to_lower().replace("3d","3D"),str(names[1] if SettingsScreen.GraphicsPrefs.enabled(key) else names[2]).to_lower()]
     if settings_buttons.has("battery"):
         settings_buttons["battery"].text = "Ahorro de batería: %s" % (
             "activado" if bool(board.battery_saver) else "desactivado")
     if settings_buttons.has("ai_speed"):
         settings_buttons["ai_speed"].text = "Turno enemigo: %s" % ("detallado" if bool(board.ai_detailed) else "rápido")
+    if settings_buttons.has("full_screen"):
+        settings_buttons["full_screen"].text = "Batalla: %s" % (
+            "pantalla completa" if BattleViewMode.full_screen() else "con paneles")
     if settings_buttons.has("minimap"):
         settings_buttons["minimap"].text = "Minimapa: %s" % (
             "visible" if minimap_enabled else "oculto")
@@ -357,9 +393,9 @@ func _domain_label(value: String) -> String:
 func _installation_label(value: String) -> String:
     match value:
         "factory":
-            return "Fábrica"
+            return "Cuartel"
         "armor_plant":
-            return "Planta de blindados"
+            return "Taller de Blindados"
         "artillery_depot":
             return "Depósito de artillería"
         "drone_center":
@@ -450,7 +486,7 @@ func _army_row(unit: Dictionary, viewer: int) -> void:
     status.add_theme_color_override("font_color",
         Chrome.RED if attention else (
         Chrome.GOLD if not bool(unit.get("acted",true)) else Chrome.MUTED))
-    status.add_theme_font_size_override("font_size",12)
+    status.add_theme_font_size_override("font_size",13)
     caption.add_child(status)
     var actions := VBoxContainer.new()
     actions.add_theme_constant_override("separation",4)
@@ -526,7 +562,7 @@ func _select_army_unit(uid: String) -> void:
         title.autowrap_mode = TextServer.AUTOWRAP_OFF
         title.clip_text = true
         title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-        title.add_theme_font_size_override("font_size",12)
+        title.add_theme_font_size_override("font_size",13)
         title.add_theme_color_override("font_color",Chrome.MUTED)
         line.add_child(title)
         var number := Label.new()
@@ -581,7 +617,7 @@ func _shop_comparator(shop_summary: VBoxContainer) -> void:
     production_selection_label = Label.new()
     production_selection_label.name = "ComparacionSeleccionActual"
     production_selection_label.add_theme_color_override("font_color",Chrome.MUTED)
-    production_selection_label.add_theme_font_size_override("font_size",12)
+    production_selection_label.add_theme_font_size_override("font_size",13)
     production_selection_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     shop_summary.add_child(production_selection_label)
     var preview_scroll := ScrollContainer.new()
@@ -600,6 +636,9 @@ func _shop_comparator(shop_summary: VBoxContainer) -> void:
 func _production_unit_row(role: String, viewer: int) -> void:
     var record: Dictionary = _production_candidate(role,viewer)
     if record.is_empty() or production_list_body == null:
+        return
+    if _simple_shop():
+        _simple_unit_row(role,record,viewer)
         return
     var available: bool = bool(record.get("available",false))
     var card := PanelContainer.new()
@@ -637,7 +676,7 @@ func _production_unit_row(role: String, viewer: int) -> void:
     var status := Label.new()
     status.text = str(record.get("reason",""))
     status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    status.add_theme_font_size_override("font_size",12)
+    status.add_theme_font_size_override("font_size",13)
     status.add_theme_color_override("font_color",
         Color("#9FE4C3") if available else Color("#E7AD8F"))
     details.add_child(status)
@@ -646,20 +685,10 @@ func _production_unit_row(role: String, viewer: int) -> void:
         int(record["attack"]),int(record["defense"]),int(record["move"]),
         int(record["range_min"]),int(record["range_max"])
     ]
-    specs.add_theme_font_size_override("font_size",12)
+    specs.add_theme_font_size_override("font_size",13)
     specs.add_theme_color_override("font_color",Chrome.MUTED)
     specs.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    if _simple_shop():
-        var bars := StatBars.new()
-        bars.name = "Barras_" + role
-        bars.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-        bars.size_flags_stretch_ratio = 1.4
-        bars.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-        top.add_child(bars)
-        bars.configure(record,_stat_caps)
-        specs.free()
-    else:
-        stack.add_child(specs)
+    stack.add_child(specs)
     if record.get("attack_text") is String:
         # U1: "can attack" and range are explicit before buying; text, not
         # colour alone, carries the meaning.
@@ -670,26 +699,99 @@ func _production_unit_row(role: String, viewer: int) -> void:
         if record["can_capture"]:
             tactics.text += " · Captura instalaciones"
         tactics.tooltip_text = "\n".join(record["tactical_lines"])
-        tactics.add_theme_font_size_override("font_size",12)
+        tactics.add_theme_font_size_override("font_size",13)
         tactics.add_theme_color_override("font_color",Chrome.TEXT)
         tactics.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
         stack.add_child(tactics)
     var commands := HBoxContainer.new()
     commands.add_theme_constant_override("separation",6)
-    if _simple_shop():
-        commands.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-        top.add_child(commands)
-    else:
-        stack.add_child(commands)
-    if not _simple_shop():
-        var sheet := _action(commands,"VER FICHA",_catalog_callback(func(): _select_production_role(role),2,card))
-        sheet.tooltip_text = "Mostrar estadísticas y disponibilidad de esta unidad"
-        var compare := _action(commands,"COMPARAR",_catalog_callback(func(): _compare_production_role(role),2,card))
-        compare.tooltip_text = "Comparar este modelo con la selección A"
+    stack.add_child(commands)
+    var sheet := _action(commands,"VER FICHA",_catalog_callback(func(): _select_production_role(role),2,card))
+    sheet.tooltip_text = "Mostrar estadísticas y disponibilidad de esta unidad"
+    var compare := _action(commands,"COMPARAR",_catalog_callback(func(): _compare_production_role(role),2,card))
+    compare.tooltip_text = "Comparar este modelo con la selección A"
     var buy: Button = _action(commands,"PRODUCIR",_catalog_callback(func(): _request_production(role),2,card),available)
     buy.tooltip_text = str(record.get("reason",""))
     Chrome.emphasize(buy,"primary")
     production_purchase_buttons[role] = buy
+
+# One tap on a model opens its full view beside the list. The row only says
+# what is needed to choose: picture, name, price and what it can shoot at.
+func _simple_unit_row(role: String, record: Dictionary, viewer: int) -> void:
+    var available: bool = bool(record.get("available",false))
+    var card := Button.new()
+    card.name = "Produce_" + role
+    card.custom_minimum_size.y = 74
+    card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    card.tooltip_text = str(record.get("reason",""))
+    production_list_body.add_child(card)
+    production_list_rows[role] = card
+    production_candidates[role] = record.duplicate(true)
+    var line := HBoxContainer.new()
+    line.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT,Control.PRESET_MODE_MINSIZE,7)
+    line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    line.add_theme_constant_override("separation",8)
+    card.add_child(line)
+    var portrait := UnitIcon.new()
+    line.add_child(portrait)
+    portrait.custom_minimum_size = Vector2(60,60)
+    portrait.configure(role,Identity.color_for(board.state,viewer))
+    portrait.modulate.a = 1.0 if available else 0.55
+    var words := VBoxContainer.new()
+    words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    words.alignment = BoxContainer.ALIGNMENT_CENTER
+    words.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    words.add_theme_constant_override("separation",0)
+    line.add_child(words)
+    # Price and targets share the second line, so a long name keeps the
+    # whole width even on a small phone.
+    var second := HBoxContainer.new()
+    second.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    second.add_theme_constant_override("separation",5)
+    for entry in [[str(record["name"]),15,Chrome.TEXT if available else Chrome.MUTED],
+            ["%d CR" % int(record["price"]),15,Chrome.GOLD if available else Color("#E7AD8F")]]:
+        var label := Label.new()
+        label.text = entry[0]
+        label.clip_text = true
+        label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+        label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        label.add_theme_font_size_override("font_size",entry[1])
+        label.add_theme_color_override("font_color",entry[2])
+        if words.get_child_count() == 0:
+            words.add_child(label)
+        else:
+            second.add_child(label)
+    words.add_child(second)
+    for target in Tactics.for_role(role,bool(board.state.get("economy",{}).get("modern",false)))["targets"]:
+        var tile := ShopSheet.DomainTile.new()
+        tile.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+        second.add_child(tile)
+        tile.setup(target["domain"],target["label"],target["allowed"],true)
+    card.pressed.connect(_catalog_callback(func(): _select_production_role(role),2,card))
+
+func _update_shop_sheet() -> void:
+    for role in production_list_rows:
+        var row: Control = production_list_rows[role]
+        if not row is Button:
+            continue
+        var chosen: bool = role == selected_catalog_role
+        for state in ["normal","hover","pressed","focus"]:
+            row.add_theme_stylebox_override(state,Chrome.box_style(
+                Color("#1D4A63") if chosen else Color("#122A3A"),
+                Chrome.GOLD if chosen else (Chrome.EDGE if bool(production_candidates[role].get("available",false)) else Color("#344B59")),7,6))
+    if not is_instance_valid(shop_sheet):
+        return
+    production_purchase_buttons.clear()
+    var viewer: int = 0 if bool(board.ai_enabled) else int(board.state.get("faction",0))
+    var record: Dictionary = _production_candidate(selected_catalog_role,viewer) if not selected_catalog_role.is_empty() else {}
+    shop_sheet.visible = not record.is_empty()
+    if record.is_empty():
+        return
+    shop_sheet.show_unit(record,_stat_caps,Identity.index_for(Identity.key_for(board.state,viewer)),
+        Identity.color_for(board.state,viewer),Identity.color_for(board.state,1-viewer),
+        bool(board.state.get("economy",{}).get("modern",false)))
+    production_purchase_buttons[selected_catalog_role] = shop_sheet.produce_button
 
 func _simple_shop() -> bool:
     return site_mode or simple_catalog
@@ -699,6 +801,8 @@ func _select_production_role(role: String) -> void:
     if comparison_catalog_role == role:
         comparison_catalog_role = ""
     _update_comparison_preview()
+    if _simple_shop():
+        _update_shop_sheet()
 
 func _compare_production_role(role: String) -> void:
     if selected_catalog_role.is_empty():
@@ -728,20 +832,29 @@ func _update_comparison_preview() -> void:
 func open_for(source: Control, section: String = "", from_site: bool = false) -> void:
     _discard_exit_quote()
     _discard_production_quote()
-    site_mode = from_site and section == "Produccion"
+    site_mode = from_site and section == "Producción"
     tabs.tabs_visible = not site_mode
+    _status_card.visible = not site_mode
+    _close_button.text = "VOLVER AL MAPA" if site_mode else "REANUDAR"
+    if not site_mode:
+        _command_header_title.text = "TARVOKA  /  CENTRO DE MANDO"
     board = source
     refresh()
     match section:
-        "Ejercito":
+        "Ejército":
             tabs.current_tab = 1
-        "Produccion":
+        "Producción":
             tabs.current_tab = 2
         "Ajustes":
             tabs.current_tab = 3
         _:
             tabs.current_tab = 0
     show()
+
+# What came of an order given here. The next change of the battle takes it away.
+func say(words: String, done: bool = true) -> void:
+    info_label.text = words
+    info_label.add_theme_color_override("font_color",Color("#75CDB2") if done else Chrome.GOLD)
 
 # The command center remains usable while detailed AI advances. Only
 # rebuild on changed authoritative content/locks or a replaced state.
@@ -831,13 +944,14 @@ func refresh(allow_auto_select:bool=true) -> void:
     var state: Dictionary = board.state
     var faction: int = int(state.get("faction",0))
     var viewer: int = 0 if bool(board.ai_enabled) else faction
-    var side_name: String = Identity.name_for(state,faction) if state.has(Identity.STATE_FIELD) else ("Alianza Azul" if faction == 0 else "Faccion Roja")
+    var side_name: String = Identity.name_for(state,faction)
     var turn_text := "Turno: %s" % side_name
     if state.has("economy"):
         var funds: Array = state["economy"].get("credits",[])
         if funds.size() > viewer and viewer >= 0:
-            turn_text += "  ·  %d creditos" % int(funds[viewer])
+            turn_text += "  ·  %d créditos" % int(funds[viewer])
     info_label.text = turn_text
+    info_label.add_theme_color_override("font_color",Color("#BED2DF"))
     _clear(battle_body)
     # The approved command center puts safe actions on the left and the actual
     # visible battle situation on the right. Both continue to scroll on small
@@ -846,7 +960,7 @@ func refresh(allow_auto_select:bool=true) -> void:
     battle_columns = tactical["rail"]
     var commands: VBoxContainer = tactical["left"]
     var situation: VBoxContainer = tactical["right"]
-    _heading(commands,"ORDENES DE MANDO")
+    _heading(commands,"ÓRDENES DE MANDO")
     command_buttons.clear()
     command_buttons["resume"] = _action(commands,"▶  REANUDAR BATALLA",
         func(): close_requested.emit())
@@ -869,10 +983,11 @@ func refresh(allow_auto_select:bool=true) -> void:
         func(): save_requested.emit())
     command_buttons["settings"] = _action(command_grid,"⚙  AJUSTES",
         func(): _open_command_tab(3))
-    command_buttons["surrender"] = _action(command_grid,"⚑  RENDIRSE · NO DISPONIBLE",
-        Callable(),false)
-    command_buttons["surrender"].tooltip_text = (
-        "La rendición aún no está implementada; este botón no modifica el combate.")
+    command_buttons["surrender"] = _action(command_grid,"⚐  RENDIRSE",
+        _request_surrender,board.has_method("can_surrender") and board.can_surrender())
+    command_buttons["surrender"].tooltip_text = "Termina la batalla ahora. Cuenta como derrota y se pide confirmación."
+    # Against other phones one leaves the match; the computer takes the place.
+    command_buttons["surrender"].visible = board.get("remote") == null
     command_buttons["exit"] = _action(command_grid,"⇥  SALIR AL MENÚ",
         _catalog_callback(_request_exit,0,command_grid))
     command_buttons["exit"].tooltip_text = (
@@ -881,6 +996,7 @@ func refresh(allow_auto_select:bool=true) -> void:
     command_extras = VBoxContainer.new()
     command_extras.add_theme_constant_override("separation",5)
     commands.add_child(command_extras)
+    _action(command_extras,"GUARDAR EN OTRA RANURA",func(): save_elsewhere_requested.emit())
     _action(command_extras,"CARGAR PARTIDA",func(): load_requested.emit())
     _action(command_extras,"PREPARAR ESCARAMUZA",func(): new_battle_requested.emit())
     _action(command_extras,"MODO HISTORIA · CAPÍTULO 01",
@@ -928,7 +1044,7 @@ func refresh(allow_auto_select:bool=true) -> void:
     var map_label := Label.new()
     map_label.text = "RADAR TÁCTICO  /  NIEBLA PROTEGIDA"
     map_label.add_theme_color_override("font_color",Chrome.GOLD)
-    map_label.add_theme_font_size_override("font_size",12)
+    map_label.add_theme_font_size_override("font_size",13)
     situation.add_child(map_label)
     command_map = MiniMap.new()
     command_map.name = "RadarSeguroDelCentroDeMando"
@@ -948,7 +1064,7 @@ func refresh(allow_auto_select:bool=true) -> void:
             else "Visión completa del campo."])
     command_detail_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     command_detail_label.add_theme_color_override("font_color",Chrome.MUTED)
-    command_detail_label.add_theme_font_size_override("font_size",12)
+    command_detail_label.add_theme_font_size_override("font_size",13)
     situation.add_child(command_detail_label)
     command_commander_strip = CommanderStrip.new()
     command_commander_strip.name = "ComandantesDelCentroDeMando"
@@ -1047,6 +1163,8 @@ func refresh(allow_auto_select:bool=true) -> void:
     site_selector.name = "SelectorDeBasesPropias"
     site_selector.add_theme_constant_override("separation",8)
     production_body.add_child(site_selector)
+    # Opened from a building: only that building is on sale here.
+    site_selector.visible = not site_mode
     var picker_label := Label.new()
     picker_label.text = "BASE"
     picker_label.add_theme_color_override("font_color",Chrome.GOLD)
@@ -1115,6 +1233,7 @@ func refresh(allow_auto_select:bool=true) -> void:
     production_header_crest.mouse_filter = Control.MOUSE_FILTER_IGNORE
     production_header.add_child(production_header_crest)
     var economy: Dictionary = state.get("economy",{})
+    shop_sheet = null
     if economy.is_empty():
         _description(shop_summary,"La economía no está activada en esta batalla.")
         _heading(shop_catalog,"CATÁLOGO NO DISPONIBLE")
@@ -1142,7 +1261,8 @@ func refresh(allow_auto_select:bool=true) -> void:
             production_status_label.add_theme_color_override("font_color",Chrome.TEXT)
             production_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
             shop_summary.add_child(production_status_label)
-            _add_air_catalog_link(shop_summary, economy, site)
+            if not site_mode:
+                _add_air_catalog_link(shop_summary, economy, site)
             production_funds_label = Label.new()
             var used_this_turn: bool = (
                 int(site.get("produced_turn",-1)) == int(economy.get("turn",-2)))
@@ -1150,9 +1270,7 @@ func refresh(allow_auto_select:bool=true) -> void:
             production_funds_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
             shop_summary.add_child(production_funds_label)
             var modern: bool = bool(economy.get("modern",false))
-            var roles: Array = Roles.ORDER.duplicate()
-            if modern:
-                roles.append_array(Arsenal.ORDER)
+            var roles: Array = Roles.catalog(modern)
             var filtered: Array[String] = []
             for candidate in roles:
                 var role: String = str(candidate)
@@ -1160,19 +1278,22 @@ func refresh(allow_auto_select:bool=true) -> void:
                     filtered.append(role)
             if selected_catalog_role not in filtered:
                 selected_catalog_role = str(filtered[0]) if not filtered.is_empty() else ""
+                for role in filtered:
+                    if _simple_shop() and bool(_production_candidate(role,viewer).get("available",false)):
+                        selected_catalog_role = role
+                        break
             if comparison_catalog_role not in filtered or comparison_catalog_role == selected_catalog_role:
                 comparison_catalog_role = ""
             _stat_caps = {}
             for role in filtered:
                 var sample: Dictionary = _production_candidate(str(role),viewer)
-                for key in ["attack","defense","move","range_max"]:
+                for key in ["hp","attack","defense","move","range_max","vision"]:
                     _stat_caps[key] = maxi(int(_stat_caps.get(key,1)),int(sample.get(key,0)))
             if _simple_shop():
                 comparison_catalog_role = ""
-                # The catalog is the whole point here: give it most of the width.
-                (shop_summary.get_parent() as Control).size_flags_stretch_ratio = 0.5
-                (shop_catalog.get_parent() as Control).size_flags_stretch_ratio = 1.5
-                _description(shop_summary,"Elige una unidad y pulsa PRODUCIR. Las barras comparan cada modelo con el mejor que fabrica esta instalación.")
+                # List on the left, the chosen unit in full on the right.
+                (shop_summary.get_parent() as Control).size_flags_stretch_ratio = 0.62
+                (shop_catalog.get_parent() as Control).size_flags_stretch_ratio = 1.38
             else:
                 _shop_comparator(shop_summary)
             var availability: int = 0
@@ -1188,6 +1309,8 @@ func refresh(allow_auto_select:bool=true) -> void:
                 status_text="PASO DE CAMPAÑA PENDIENTE"
             elif board._ai_running or int(state.get("faction",-1))!=viewer:
                 status_text="TURNO RIVAL"
+            elif not Identity.Commands.same(state.get("economy"),Economy.site_at(state["economy"],board.selected_factory_pos),Identity.Commands.in_hand(state["economy"],viewer)):
+                status_text="BASE DE TU ALIADO"
             elif not board.pending_order.is_empty():
                 status_text="ORDEN PENDIENTE"
             elif used_this_turn:
@@ -1209,9 +1332,25 @@ func refresh(allow_auto_select:bool=true) -> void:
             filter_picker.item_selected.connect(func(index:int):
                 if _catalog_action_current(filter_revision,2,filter_picker) and not filter_picker.disabled:
                     _filter_production(index))
-            shop_catalog.add_child(production_filter_picker)
-            production_list_body = _catalog_scroll(
-                shop_catalog,"CATÁLOGO · %d MODELOS" % filtered.size())
+            if _simple_shop():
+                shop_sheet = ShopSheet.new()
+                shop_catalog.add_child(shop_sheet)
+                shop_sheet.produce_requested.connect(func(role: String) -> void:
+                    if _catalog_action_current(filter_revision,2,shop_sheet):
+                        _request_production(role))
+                production_title.visible = not site_mode
+                production_status_label.visible = not site_mode
+                production_header.visible = not site_mode
+                if site_mode:
+                    _command_header_title.text = "%s (%d,%d)" % [_installation_label(kind).to_upper(),
+                        board.selected_factory_pos.x+1,board.selected_factory_pos.y+1]
+                production_filter_picker.visible = filtered.size() > 6
+                shop_summary.add_child(production_filter_picker)
+                production_list_body = _catalog_scroll(shop_summary,"CATÁLOGO · %d MODELOS" % filtered.size())
+            else:
+                shop_catalog.add_child(production_filter_picker)
+                production_list_body = _catalog_scroll(
+                    shop_catalog,"CATÁLOGO · %d MODELOS" % filtered.size())
             for role in filtered:
                 _production_unit_row(role,viewer)
             production_empty_filter = Label.new()
@@ -1219,8 +1358,11 @@ func refresh(allow_auto_select:bool=true) -> void:
             production_empty_filter.add_theme_color_override("font_color",Chrome.MUTED)
             production_list_body.add_child(production_empty_filter)
             _filter_production(0)
-            _update_comparison_preview()
-            _description(shop_catalog,"La producción requiere confirmación y verifica la disponibilidad al ejecutarla.")
+            if _simple_shop():
+                _update_shop_sheet()
+            else:
+                _update_comparison_preview()
+                _description(shop_catalog,"La producción requiere confirmación y verifica la disponibilidad al ejecutarla.")
 
     _clear(settings_body)
     settings_buttons.clear()
@@ -1230,16 +1372,24 @@ func refresh(allow_auto_select:bool=true) -> void:
     var tutorial: VBoxContainer = visual["right"]
     _heading(switches,"CONTROLES Y VISUALIZACIÓN")
     _description(switches,"Las preferencias no modifican el combate, las unidades ni la dificultad.")
-    settings_buttons["view"] = _action(switches,"Vista: clásica",func(): change_view_requested.emit())
+    settings_buttons["full_screen"] = _action(switches,"Batalla: con paneles",func(): full_screen_requested.emit())
+    settings_buttons["full_screen"].tooltip_text = "Pantalla completa: el tablero ocupa toda la pantalla y los controles flotan sobre él."
+    settings_buttons["minimap"] = _action(switches,"Minimapa: visible",func(): minimap_requested.emit())
+    settings_buttons["ranges"] = _action(switches,"Alcances en el mapa: visibles",func(): ranges_requested.emit())
+    _heading(switches,"GRÁFICOS Y RENDIMIENTO")
     settings_buttons["battery"] = _action(switches,"Ahorro de batería: desactivado",func(): battery_requested.emit())
     settings_buttons["battery"].tooltip_text = "Desactivado: calidad alta 3D. Activado: perfil de rendimiento."
     _description(switches,"Gráficos 3D: desactiva el ahorro para usar la resolución física y los modelos completos; actívalo si prefieres menor consumo.")
-    settings_buttons["minimap"] = _action(switches,"Minimapa: visible",func(): minimap_requested.emit())
+    graphics_buttons.clear()
+    for key in SettingsScreen.GraphicsPrefs.FIELDS:
+        graphics_buttons[key] = _action(switches,"",_toggle_graphics.bind(key))
+    settings_buttons["fps"] = _action(switches,"Medidor de FPS: desactivado",func(): fps_requested.emit())
     settings_buttons["ai_speed"] = _action(switches,"Turno enemigo: rápido",func(): ai_speed_requested.emit())
+    settings_buttons["ai_speed"].tooltip_text = "Rápido: lo ves seguido, en unos segundos; toca el mapa para adelantarlo. Detallado: orden a orden, con todas las animaciones."
     refresh_settings_controls()
-    _description(switches,"Los ajustes se guardan en este dispositivo. El minimapa solo se muestra en vista isométrica.")
+    _description(switches,"Los ajustes se guardan en este dispositivo.")
     _heading(tutorial,"GESTOS Y TERRENO")
-    _description(tutorial,"Pellizca con dos dedos para acercar o alejar. Desliza para mover la cámara. Toca una unidad para consultarla y confirma las órdenes antes de ejecutarlas.")
+    _description(tutorial,"Pellizca con dos dedos para acercar o alejar: al acercar el mapa aparece el minimapa. Desliza para mover la cámara. Toca una unidad para consultarla y confirma las órdenes antes de ejecutarlas.")
     _heading(tutorial,"Ventajas defensivas")
     _description(tutorial,"Carretera: vehículos motorizados recorren 2 casillas por punto de movimiento; infantería, 1. Bosque: cobertura +1. Montaña: +2 y ventaja de altura. Ciudad: +1.")
     _cached_signature=_live_signature()
@@ -1317,13 +1467,16 @@ func _filter_production(index: int) -> void:
             count += 1
     if production_empty_filter != null:
         production_empty_filter.visible = count == 0
+    # A model the filter hides cannot be bought from its open sheet either.
+    if is_instance_valid(shop_sheet) and production_list_rows.has(selected_catalog_role):
+        shop_sheet.visible = production_list_rows[selected_catalog_role].visible
 
 func _may_locate_unit() -> bool:
     if not is_instance_valid(board) or not board.pending_order.is_empty() or board.compare_mode or board.campaign_locked or board._ai_running:
         return false
     var winner: Variant = board.state.get("winner")
     var side: Variant = board.state.get("faction")
-    return winner is int and winner == -1 and side is int and side in [0,1] and (not board.ai_enabled or side == 0)
+    return winner is int and winner == -1 and side is int and side in [0,1] and Identity.Commands.at_the_controls(board.state,board.ai_enabled)
 
 # Respect the board's UI/authority gates as well as the catalog's pure
 # economy quote. Keep all statistics visible for read-only comparison.
@@ -1367,6 +1520,21 @@ func _request_exit()->void:
     _exit_quote={"board":weakref(board),"state":board.state,
         "snapshot":board.state.duplicate(true)}
     command_confirm_exit.popup_centered()
+
+func _request_surrender() -> void:
+    _discard_exit_quote()
+    _discard_production_quote()
+    if not is_visible_in_tree() or not is_instance_valid(board) or not board.can_surrender():
+        return
+    _surrender_quote = {"state":board.state}
+    surrender_confirm_dialog.popup_centered()
+
+# The answer is only good for the battle it was asked about.
+func _confirm_surrender() -> void:
+    var quote: Dictionary = _surrender_quote
+    _surrender_quote = {}
+    if is_visible_in_tree() and is_instance_valid(board) and not quote.is_empty() and is_same(board.state,quote["state"]) and board.can_surrender():
+        surrender_requested.emit()
 
 func _on_exit_visibility_changed()->void:
     if not command_confirm_exit.visible:
@@ -1497,17 +1665,18 @@ func reflow_for_size(viewport: Vector2) -> void:
     if battle_columns == null:
         return
     command_compact = viewport.x > viewport.y and viewport.y <= 560.0
+    var tiny: bool = BattleViewMode.small_letters(command_compact)
     battle_columns.vertical = viewport.y > viewport.x * 1.12
     if command_grid != null:
         command_grid.columns = 2 if command_compact and viewport.x >= 760.0 else 1
     _command_header_title.add_theme_font_size_override(
-        "font_size",17 if command_compact else 25)
+        "font_size",17 if tiny else 25)
     for key in command_buttons:
         var item: Button = command_buttons[key]
         item.custom_minimum_size.y = (
             44 if command_compact else (56 if key == "resume" else 50))
         item.add_theme_font_size_override(
-            "font_size",12 if command_compact else 17)
+            "font_size",12 if tiny else 17)
     if command_buttons.has("units"):
         command_buttons["units"].text = (
             "◈  UNIDADES" if command_compact else "◈  ESTADO DE UNIDADES")
@@ -1515,9 +1684,7 @@ func reflow_for_size(viewport: Vector2) -> void:
         command_buttons["resume"].text = (
             "▶  REANUDAR" if command_compact else "▶  REANUDAR BATALLA")
     if command_buttons.has("surrender"):
-        command_buttons["surrender"].text = (
-            "RENDIRSE · N/D" if command_compact
-            else "⚑  RENDIRSE · NO DISPONIBLE")
+        command_buttons["surrender"].text = "⚐  RENDIRSE"
     if command_buttons.has("exit"):
         command_buttons["exit"].text = (
             "⇥  SALIR" if command_compact else "⇥  SALIR AL MENÚ")
@@ -1531,10 +1698,10 @@ func reflow_for_size(viewport: Vector2) -> void:
         command_detail_label.visible = not command_compact
     if command_overview_title != null:
         command_overview_title.add_theme_font_size_override(
-            "font_size",11 if command_compact else 15)
+            "font_size",11 if tiny else 15)
     for field in operational_values:
         operational_values[field].add_theme_font_size_override(
-            "font_size",17 if command_compact else 24)
+            "font_size",17 if tiny else 24)
     if army_columns != null:
         army_columns.vertical = viewport.y > viewport.x * 1.12
         army_columns.custom_minimum_size.y = 350 if command_compact else 495
@@ -1552,11 +1719,19 @@ func reflow_for_size(viewport: Vector2) -> void:
     if production_site_picker != null:
         production_site_picker.custom_minimum_size.y = 44 if command_compact else 48
         production_site_picker.add_theme_font_size_override(
-            "font_size",12 if command_compact else 16)
+            "font_size",12 if tiny else 16)
     if production_filter_picker != null:
         production_filter_picker.custom_minimum_size.y = 44 if command_compact else 48
     if production_list_scroll != null:
         production_list_scroll.custom_minimum_size.y = 175 if command_compact else 310
+    if is_instance_valid(shop_sheet):
+        # The list and the unit share the height left under the header, and
+        # each one scrolls on its own; side by side unless in portrait.
+        var used: float = 142.0 if site_mode else 270.0
+        var tall: float = maxf(250.0,viewport.y-used)
+        shop_sheet.fit(viewport)
+        shop_sheet.custom_minimum_size.y = tall
+        production_list_scroll.custom_minimum_size.y = maxf(150.0,tall-(96.0 if site_mode else 190.0)-(56.0 if production_filter_picker.visible else 0.0)) if not production_columns.vertical else 230.0
     if production_compare_scroll != null:
         production_compare_scroll.custom_minimum_size.y = 205 if command_compact else 330
     if production_header_crest != null:
@@ -1564,12 +1739,12 @@ func reflow_for_size(viewport: Vector2) -> void:
             Vector2(28,28) if command_compact else Vector2(37,37))
     if production_funds_label != null:
         production_funds_label.add_theme_font_size_override(
-            "font_size",12 if command_compact else 14)
+            "font_size",12 if tiny else 14)
     for role in production_purchase_buttons:
         var buy: Button = production_purchase_buttons[role]
         buy.custom_minimum_size.y = 44 if command_compact else 48
         buy.add_theme_font_size_override(
-            "font_size",12 if command_compact else 15)
+            "font_size",12 if tiny else 15)
 
 func _unhandled_key_input(event: InputEvent) -> void:
     if visible and event.is_action_pressed("ui_cancel"):
@@ -1666,25 +1841,25 @@ func _refresh_evolution(commands:VBoxContainer,state:Dictionary,viewer:int)->voi
     _heading(sites,"INSTALACIONES   /   %d CR" % eco.credits[viewer])
     _description(sites,"Producir o mejorar ocupa la instalación este turno. La captura reinicia su nivel.")
     for site in eco.sites:
-        if site.owner!=viewer:
+        if site.owner!=viewer or not Identity.Commands.same(eco,site,Identity.Commands.in_hand(eco,viewer)):
             continue
         var level:int=Progress.tier(site)
-        _heading(sites,"%s %s  ·  %s" % [_installation_label(site.kind),Progress.LEVELS[level],site.pos])
+        _heading(sites,"%s %s  ·  (%d,%d)" % [_installation_label(site.kind),Progress.LEVELS[level],site.pos.x+1,site.pos.y+1])
         var next:Dictionary=Progress.next_upgrade(eco,site,viewer)
         if level==2:
-            _description(sites,"Nivel máximo · "+Progress.benefit(site.kind,level))
+            _description(sites,"Nivel máximo · "+Progress.benefit(site.kind,level,eco))
         elif next.is_empty():
             _description(sites,"Ocupada este turno")
         else:
-            _description(sites,"Nivel "+next.tier+" · "+Progress.benefit(site.kind,level+1))
+            _description(sites,"Nivel "+next.tier+" · "+Progress.benefit(site.kind,level+1,eco))
             _offer(sites,"Mejorar a %s   ·   %d CR" % [next.tier,next.cost],{"action":"upgrade","cell":site.pos},unlocked and eco.credits[viewer]>=next.cost)
     _heading(army,"UNIDADES   /   VETERANÍA")
     _description(army,"1 EXP por PV (máx. 10 por rival), +8 por baja, +6 por primera captura y +4 por suministro. A 15 y 40 EXP sube el ataque, a 80 la defensa. El convoy gana defensa y movilidad.")
     _description(army,"Empieza junto a tu instalación o sobre ella. La mejora consume ambas acciones. En III eliges una rama permanente.")
     for unit in state.units:
-        if unit.faction!=viewer or unit.hp<=0:
+        if unit.faction!=viewer or unit.hp<=0 or not Identity.Commands.same(eco,unit,Identity.Commands.in_hand(eco,viewer)):
             continue
-        _heading(army,"%s  ·  %s  %s" % [unit.id,Roles.label(unit.role),unit.pos])
+        _heading(army,"%s  ·  %s  (%d,%d)" % [unit.id,Roles.label(unit.role),unit.pos.x+1,unit.pos.y+1])
         _description(army,Evolution.label(unit)+"\nATQ %d   DEF %d   MOV %d" % [unit.attack,unit.defense,unit.move_points])
         var offers:Array=Evolution.offers(state,unit)
         if offers.is_empty() and Evolution.level(unit)<2:

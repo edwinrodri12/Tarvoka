@@ -13,16 +13,17 @@ const Icon = preload("res://scripts/ui/UnitArtIcon.gd")
 const SpriteAtlas = preload("res://scripts/ui/UnitSpriteAtlas.gd")
 const Style = preload("res://scripts/ui/VisualStyle.gd")
 const Chrome = preload("res://scripts/ui/GameUiTheme.gd")
+const ViewMode = preload("res://scripts/ui/BattleViewMode.gd")
 const Backdrop = preload("res://scripts/ui/GameUiBackdrop.gd")
 const Economy = preload("res://scripts/core/UrbanEconomy.gd")
 
 const CATEGORIES := ["TIERRA","AIRE","MAR","INSTALACIONES"]
 const SITES := ["city","factory","armor_plant","artillery_depot","drone_center","airbase","shipyard"]
-const SITE_NAMES := ["Ciudad","Fábrica","Planta de blindados","Depósito de artillería","Centro de drones","Base aérea","Astillero"]
+const SITE_NAMES := ["Ciudad","Cuartel","Taller de Blindados","Depósito de artillería","Centro de drones","Base aérea","Astillero"]
 const SITE_DESC := [
     "Las ciudades generan créditos al finalizar los turnos. Su control es estratégico.",
-    "Instalación de producción de infantería y unidades básicas.",
-    "Instalación de producción de vehículos y tanques.",
+    "Forma a toda la infantería: guardia, baluarte y especialistas.",
+    "Produce los vehículos terrestres, también el de suministros.",
     "Instalación que produce artillería y unidades antiaéreas.",
     "Instalación que produce drones y plataformas aéreas ligeras.",
     "Instalación que produce helicópteros, cazas y bombarderos.",
@@ -100,7 +101,7 @@ func _ready() -> void:
     catalog_status = Label.new()
     catalog_status.add_theme_color_override("font_color",Chrome.MUTED)
     catalog_status.add_theme_font_size_override("font_size",14)
-    catalog_status.text = "32 unidades · 7 instalaciones · 8 facciones"
+    catalog_status.text = "%d unidades · 7 instalaciones · 8 facciones" % Roles.catalog().size()
     category_tabs = HBoxContainer.new()
     category_tabs.name = "CategoriasDelArsenal"
     category_tabs.add_theme_constant_override("separation",7)
@@ -109,7 +110,7 @@ func _ready() -> void:
         var tab := Button.new()
         tab.name = "Categoria%d" % idx
         tab.text = "%s  %d" % [CATEGORIES[idx],
-            (16 if idx == 0 else (8 if idx in [1,2] else SITES.size()))]
+            Roles.catalog().filter(func(role): return _role_category(role) == idx).size() if idx < 3 else SITES.size()]
         tab.custom_minimum_size.y = 48
         tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         tab.pressed.connect(_choose_category.bind(idx))
@@ -152,7 +153,7 @@ func _ready() -> void:
     entries.add_theme_constant_override("v_separation",6)
     catalog_scroll.add_child(entries)
 
-    for code in Roles.ORDER + Arsenal.ORDER:
+    for code in Roles.catalog():
         var role: String = str(code)
         var row := HBoxContainer.new()
         row.add_theme_constant_override("separation",4)
@@ -167,7 +168,7 @@ func _ready() -> void:
         var button := Button.new()
         button.text = Roles.label(role)
         button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-        button.clip_text = true
+        button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
         button.custom_minimum_size.y = 52
         button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         button.tooltip_text = role
@@ -191,7 +192,7 @@ func _ready() -> void:
         site_button.custom_minimum_size.y = 52
         site_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         site_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-        site_button.clip_text = true
+        site_button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
         site_button.pressed.connect(_select_site.bind(site_key))
         site_row.add_child(site_button)
         site_buttons[site_key] = site_button
@@ -202,11 +203,17 @@ func _ready() -> void:
     preview_card.add_theme_stylebox_override("panel",
         Chrome.box_style(Color("#0C2030"),Chrome.EDGE_BRIGHT,9,12))
     content_rail.add_child(preview_card)
+    # On a low screen or with large texts the card is longer than its place.
+    var card_scroll := ScrollContainer.new()
+    card_scroll.name = "FichaDesplazable"
+    card_scroll.follow_focus = true
+    card_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+    preview_card.add_child(card_scroll)
     var dossier := VBoxContainer.new()
     dossier.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     dossier.size_flags_vertical = Control.SIZE_EXPAND_FILL
     dossier.add_theme_constant_override("separation",9)
-    preview_card.add_child(dossier)
+    card_scroll.add_child(dossier)
     var dossier_heading := Label.new()
     dossier_heading.text = "FICHA TÉCNICA  /  VISTA 3D"
     dossier_heading.add_theme_color_override("font_color",Chrome.GOLD)
@@ -227,7 +234,8 @@ func _ready() -> void:
     illustration.add_theme_stylebox_override("panel",
         Chrome.box_style(Color("#12293B"),Chrome.EDGE,7,5))
     preview_row.add_child(illustration)
-    var preview_center := CenterContainer.new()
+    # As large as its place allows: it grows with the text next to it.
+    var preview_center := AspectRatioContainer.new()
     illustration.add_child(preview_center)
     unit_preview = Preview.new()
     preview_center.add_child(unit_preview)
@@ -255,7 +263,7 @@ func _ready() -> void:
     details.add_child(unit_stats)
     unit_note = Label.new()
     unit_note.add_theme_color_override("font_color",Chrome.MUTED)
-    unit_note.add_theme_font_size_override("font_size",12)
+    unit_note.add_theme_font_size_override("font_size",14)
     unit_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     details.add_child(unit_note)
     var notice := Label.new()
@@ -278,7 +286,7 @@ func _ready() -> void:
     dossier.add_child(emblem_panel)
     var emblem_label := Label.new()
     emblem_label.text = "ESCUDO DE FACCIÓN"
-    emblem_label.add_theme_font_size_override("font_size",12)
+    emblem_label.add_theme_font_size_override("font_size",13)
     emblem_label.add_theme_color_override("font_color",Chrome.GOLD)
     emblem_panel.add_child(emblem_label)
     faction_emblem = TextureRect.new()
@@ -294,10 +302,10 @@ func _ready() -> void:
     var footer := Label.new()
     footer.text = "El color identifica a la facción. La vista previa no cambia tu partida."
     footer.add_theme_color_override("font_color",Chrome.MUTED)
-    footer.add_theme_font_size_override("font_size",12)
+    footer.add_theme_font_size_override("font_size",13)
     footer.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     dossier.add_child(footer)
-    _select_role(str((Roles.ORDER + Arsenal.ORDER)[0]))
+    _select_role(str(Roles.catalog()[0]))
     _choose_category(0)
     get_viewport().size_changed.connect(_reflow)
     call_deferred("_reflow")
@@ -311,7 +319,7 @@ func _control(parent: HBoxContainer, caption: String, options: Array) -> OptionB
     var label := Label.new()
     label.text = caption
     label.add_theme_color_override("font_color",Chrome.GOLD)
-    label.add_theme_font_size_override("font_size",12)
+    label.add_theme_font_size_override("font_size",14)
     field.add_child(label)
     var picker := OptionButton.new()
     picker.custom_minimum_size.y = 48
@@ -354,7 +362,7 @@ func _choose_category(index: int) -> void:
     else:
         var next_role: String = selected_role
         if _role_category(next_role) != index:
-            for role in Roles.ORDER + Arsenal.ORDER:
+            for role in Roles.catalog():
                 if _role_category(str(role)) == index:
                     next_role = str(role)
                     break
@@ -370,14 +378,14 @@ func _select_site(key: String) -> void:
     _refresh_preview()
     unit_name.text = SITE_NAMES[index]
     unit_kind.text = "INSTALACIÓN  /  CATÁLOGO"
-    unit_code.text = "TIPO  ·  %s" % key
+    unit_code.hide()
     unit_note.text = SITE_DESC[index]
     if key == "city":
-        unit_stats.text = "INGRESOS POR TURNO\nClásica: 100 créditos  ·  Moderna: 250 créditos"
+        unit_stats.text = "INGRESOS POR TURNO\nDe 80 a 250 créditos, según las reglas de la partida"
     else:
         var products := PackedStringArray()
-        for role in Arsenal.ORDER:
-            if str(Arsenal.profile(str(role)).get("site","")) == key:
+        for role in Roles.catalog():
+            if Economy.producer_for(str(role),true) == key:
                 products.append(Roles.label(str(role)))
         unit_stats.text = ("PRODUCCIÓN: %s" % ", ".join(products)) if not products.is_empty() else "Centro de producción del sistema clásico."
     for site in site_buttons:
@@ -394,8 +402,10 @@ func _select_role(role: String) -> void:
         ("AIRE" if _role_category(role) == 1 else "MAR"))
     var profile: Dictionary = (
         Roles.PROFILES[role] if Roles.PROFILES.has(role) else Arsenal.profile(role))
-    unit_code.text = "ID  ·  %s" % (
-        str(profile.get("code",role)).to_upper())
+    var home: int = SITES.find(Economy.producer_for(role,true))
+    unit_code.visible = home >= 0
+    if home >= 0:
+        unit_code.text = "SE PRODUCE EN  ·  %s" % SITE_NAMES[home]
     unit_stats.text = "PV %d   MOV %d   ATQ %d   DEF %d\nVISIÓN %d   ALCANCE %d–%d   COSTE %d" % [
         int(profile.get("hp",0)),
         int(profile.get("move_points",0)),
@@ -448,21 +458,24 @@ func _reflow() -> void:
         return
     var viewport: Vector2 = SafeMenuExtent.extent(self)
     compact_landscape = viewport.x > viewport.y and viewport.y <= 560.0
+    var tiny: bool = ViewMode.small_letters(compact_landscape)
     content_rail.vertical = viewport.y > viewport.x * 1.12
     var icon_size: int = 104 if compact_landscape else (150 if viewport.y < 720 else 236)
     unit_preview.custom_minimum_size = Vector2(icon_size,icon_size)
-    page_heading.add_theme_font_size_override("font_size",18 if compact_landscape else 25)
-    unit_name.add_theme_font_size_override("font_size",18 if compact_landscape else 25)
-    unit_stats.add_theme_font_size_override("font_size",12 if compact_landscape else 13)
+    page_heading.add_theme_font_size_override("font_size",18 if tiny else 25)
+    unit_name.add_theme_font_size_override("font_size",18 if tiny else 25)
+    unit_stats.add_theme_font_size_override("font_size",12 if tiny else 14)
     catalog_status.visible = not compact_landscape
+    for role in role_buttons:
+        role_buttons[role].add_theme_font_size_override("font_size",13 if tiny else 16)
     back_button.custom_minimum_size.y = 46 if compact_landscape else 48
     for i in range(category_buttons.size()):
         category_buttons[i].custom_minimum_size.y = 44 if compact_landscape else 48
         category_buttons[i].add_theme_font_size_override(
-            "font_size",12 if compact_landscape else 16)
+            "font_size",12 if tiny else 16)
         category_buttons[i].text = (["TIERRA","AIRE","MAR","BASES"][i]
             if compact_landscape else
-            "%s  %d" % [CATEGORIES[i],16 if i == 0 else (8 if i in [1,2] else SITES.size())])
+            "%s  %d" % [CATEGORIES[i],SITES.size() if i == 3 else Roles.catalog().filter(func(role): return _role_category(role) == i).size()])
     for opt in [pose_picker,faction_picker,heading_picker]:
         opt.custom_minimum_size.y = 44 if compact_landscape else 48
 

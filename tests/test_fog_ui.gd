@@ -34,7 +34,7 @@ func _run() -> void:
     var initial: Dictionary = board.state.duplicate(true)
     screen._new_game()
     assert(board.state == initial)
-    assert(dialog.dialog_text.contains("niebla de guerra"))
+    assert(dialog.dialog_text.contains("Con niebla de guerra"))
     dialog.confirmed.emit()
     assert(Vision.enabled(board.state))
     assert(board.current_scenario_id == 2)
@@ -54,7 +54,7 @@ func _run() -> void:
     assert(hints["moves"].has(Vector2i(3, 3)))
     assert(not hints["moves"].has(Vector2i(8, 3)))
     assert(hints["attacks"].is_empty())
-    assert(board.selected_unit_summary().contains("Vision 5"))
+    assert(board.selected_unit_summary().contains("Visión 5"))
 
     # An unseen enemy cannot be selected, attacked or previewed from tap.
     var before_hidden_tap: Dictionary = board.state.duplicate(true)

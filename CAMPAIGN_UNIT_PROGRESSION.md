@@ -15,6 +15,8 @@ Una familia descubierta por el jugador no implica que todas las facciones histó
 
 ## Plan de capítulos: familia nueva, evolución y función narrativa
 
+**Refuerzos (24-dic):** C01, C02, C03, C04, C05, C08, C09 y C10 incluyen un vehículo o una aeronave en préstamo para que el primer acto no sea solo de infantería. C11 presta un lanzador y una ambulancia, y C41 un transporte blindado (25-dic). No cuentan como familia aprendida; el calendario de la tabla no cambia.
+
 | Capítulo | Título de la historia | Familia nueva | Perfil/mejora o práctica | Función de aprendizaje |
 |---:|---|---|---|---|
 | 01 | Escudo compartido | G01 Guardia | — | Captura, movimiento y ataque en ejercicio conjunto |

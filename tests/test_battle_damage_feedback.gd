@@ -31,8 +31,8 @@ func _run() -> void:
     assert(shot["counter_damage"] == 3)
     assert(shot["target"] == Vector2i(2,2))
     var labels: Dictionary = VFX.damage_labels(shot)
-    assert(labels["target"] == "-6 HP")
-    assert(labels["counter"] == "-3 HP")
+    assert(labels["target"] == "-6 PV")
+    assert(labels["counter"] == "-3 PV")
     assert(not labels["destroyed"])
     assert(not board.state == baseline)
     assert(board.state["units"][0]["hp"] == 11)
@@ -54,7 +54,7 @@ func _run() -> void:
     after["units"][1]["hp"] = 0
     board._record_attack_effect(fragile,{"state":after,"damage":6,"counter_damage":0},"A","X")
     assert(board.combat_effects.back()["damage"] == 1)
-    assert(VFX.damage_labels(board.combat_effects.back())["target"] == "-1 HP")
+    assert(VFX.damage_labels(board.combat_effects.back())["target"] == "-1 PV")
     assert(VFX.damage_labels(board.combat_effects.back())["destroyed"])
     assert(board.state == resulting)
 

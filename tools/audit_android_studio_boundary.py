@@ -16,6 +16,15 @@ STUDIO_SOURCES = {
     "HeadquartersDetail3D", "HeadquartersHero4", "HeadquartersArchitectureV7",
     "HeadquartersFinishV8", "HeadquartersReadabilityV9", "HeadquartersSurfaceV10",
     "HeadquartersRefinementV11", "HeadquartersSilhouetteV12",
+    # Sources of the finished base models: the game ships their baked meshes.
+    "Airbase3DV1", "AirbaseDetailV9", "AirbaseDoorRigV2",
+    "AirbaseExteriorV6", "AirbaseFinishV8", "AirbaseFractureV12",
+    "AirbaseHangarV2", "AirbaseMaterialsV7", "AirbaseStructureV10",
+    "AirbaseTrussesV11", "NavalBase3DV1", "NavalBaseBerthsV3",
+    "NavalBaseDetailV2", "NavalBoardingDetailV7", "NavalContactFinishV11",
+    "NavalFendersV8", "NavalFinalContactV12", "NavalInspectionV13",
+    "NavalMarineFinishV4", "NavalMooringAlignmentV10", "NavalNightReadabilityV6",
+    "NavalSculptedFendersV9", "NavalYardSignalsV5",
 }
 
 

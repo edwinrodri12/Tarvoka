@@ -30,10 +30,14 @@ const BuildingInfoCard = preload("res://scripts/ui/BuildingInfoPanel.gd")
 const CommandMenu = preload("res://scripts/ui/CommandMenu.gd")
 const HomeMenu = preload("res://scripts/ui/HomeMenu.gd")
 const CreditsHomeScreen = preload("res://scripts/ui/CreditsHomeScreen.gd")
+const CampaignShell = preload("res://scripts/ui/CampaignBattleShell.gd")
+const LanScreen = preload("res://scripts/ui/LanScreen.gd")
+const LanMatch = preload("res://scripts/lan/LanMatch.gd")
 const SettingsHomeScreen = preload("res://scripts/ui/SettingsHomeScreen.gd")
 const StoryChapterMenu = preload("res://scripts/ui/StoryChapterMenu.gd")
 const CampaignAccess = preload("res://scripts/core/CampaignAccess.gd")
 const SavedMatchesMenu = preload("res://scripts/ui/SavedMatchesMenu.gd")
+const SaveSlots = preload("res://scripts/core/SaveSlots.gd")
 const SkirmishSetup = preload("res://scripts/ui/SkirmishSetup.gd")
 const FactionSelection = preload("res://scripts/ui/FactionSelection.gd")
 const CommanderIdentityStrip = preload("res://scripts/ui/CommanderIdentityStrip.gd")
@@ -44,13 +48,19 @@ const TacticalAlerts = preload("res://scripts/ui/TacticalAlertsData.gd")
 const ObjectivesPanel = preload("res://scripts/ui/ObjectivesRadarPanel.gd")
 const ResultsPanel = preload("res://scripts/ui/ResultsPanel.gd")
 const ResultsData = preload("res://scripts/ui/ResultsData.gd")
+const AdBreak = preload("res://scripts/ui/AdBreak.gd")
 const DisplayPrefs = preload("res://scripts/ui/DisplayPreferences.gd")
+const Difficulty = preload("res://scripts/core/Difficulty.gd")
+const BattleViewMode = preload("res://scripts/ui/BattleViewMode.gd")
 const GameUiTheme = preload("res://scripts/ui/GameUiTheme.gd")
 const TurnReadout = preload("res://scripts/ui/BattleTurnReadout.gd")
 const QuickNavigation = preload("res://scripts/ui/QuickUnitNavigation.gd")
 const Weather = preload("res://scripts/core/Weather.gd")
 const Winter = preload("res://scripts/ui/WinterBattleBiome.gd")
 const BattleView3D = preload("res://scripts/ui/Battle3DMapView.gd")
+const BattleTerrain = preload("res://scripts/ui/BattleTerrain3D.gd")
+const BattleLoading = preload("res://scripts/ui/BattleLoadingScreen.gd")
+const Curtain = preload("res://scripts/ui/StoryCurtain.gd")
 const ImmersiveHud = preload("res://scripts/ui/ImmersiveBattleHud.gd")
 const MenuSafeLayout = preload("res://scripts/ui/MenuSafeLayout.gd")
 const MenuSafeRect = preload("res://scripts/ui/MobileSafeRect.gd")
@@ -74,6 +84,7 @@ var objectives_panel: Control
 var results_panel: Control
 var results_scrim: ColorRect
 var _results_seen_signature := -1
+var _in_play := false # The battle on the board was still being fought.
 var _terminal_projection_key: Array = []
 var _terminal_match_signature := -1
 var _terminal_report_valid := false
@@ -119,6 +130,12 @@ var _menu_safe_last_receipt := ""
 var _menu_safe_native_raw := ""
 var _menu_safe_command_receipt_live := false
 var home_credits_menu: Control
+var lan_screen: LanScreen
+var lan_match: Node
+var _lan_creating := false # The skirmish setup is preparing a Wi-Fi match.
+var _lan_notice: PanelContainer
+var _lan_notice_text: Label
+var _lan_relief: Button # Lets the computer play for somebody who is away.
 var home_settings_menu: Control
 var story_chapter_menu: Control
 var saved_matches_menu: Control
@@ -127,6 +144,9 @@ var _gallery_from_home := false
 var skirmish_setup: Control
 var faction_selector: Control
 var _pending_evolution := false
+var _pending_format := ""
+var _pending_nations: Array = []
+var _pending_without: Array = []
 var _pending_signal_target := SkirmishSetup.Relays.DEFAULT_TARGET
 var _pending_visual_factions: Dictionary = {}
 var compact_combat_preview: Control
@@ -156,8 +176,10 @@ var iso_view_button: Button
 var battle_3d_button: Button
 var battle_3d_view: Control
 var _resume_default_3d_after_overlay := false
+var _show_in_3d := Vector2i(-1,-1) # Asked for from a list: the 3D view opens on it.
+var _battle_loading: BattleLoading
 # Testable platform policy; desktop legacy QA keeps its manual entry.
-var _default_live_3d := OS.has_feature("mobile")
+var _default_live_3d := BattleViewMode.always_3d()
 var _default_high_quality_3d := OS.has_feature("mobile")
 var battery_saver_button: Button
 var battle_minimap: Control
@@ -399,6 +421,9 @@ func _dispatch_system_back() -> void:
     _route_system_back()
 
 func _route_system_back() -> void:
+    if is_instance_valid(AdBreak.shown):
+        AdBreak.shown.go_back()
+        return
     if _startup_navigation_pending or not is_instance_valid(board):
         return
     # U2 #1857: Back closes one layer; afterwards focus returns to the
@@ -412,6 +437,8 @@ func _route_system_back() -> void:
         faction_gallery.hide()
     elif is_instance_valid(command_menu) and command_menu.command_confirm_exit.visible:
         command_menu.command_confirm_exit.get_cancel_button().pressed.emit()
+    elif is_instance_valid(command_menu) and command_menu.surrender_confirm_dialog.visible:
+        command_menu.surrender_confirm_dialog.get_cancel_button().pressed.emit()
     elif is_instance_valid(command_menu) and command_menu.production_confirm_dialog.visible:
         command_menu.production_confirm_dialog.get_cancel_button().pressed.emit()
     elif home_menu.is_exit_confirmation_open():
@@ -433,6 +460,8 @@ func _route_system_back() -> void:
         _close_settings_from_home()
     elif home_credits_menu.is_visible_in_tree():
         _close_credits_from_home()
+    elif lan_screen.is_visible_in_tree():
+        lan_screen.request_back()
     elif home_menu.is_visible_in_tree():
         home_menu.request_system_back()
     elif results_panel.is_visible_in_tree():
@@ -445,7 +474,11 @@ func _route_system_back() -> void:
         # A pending 3D order consumes Back before navigation. A foreign
         # 2D order remains owned by its originating view.
         if not battle_3d_view.cancel_owned_order_for_system_back():
-            _close_live_3d_for_navigation()
+            if _default_live_3d:
+                # There is no other board to go back to: the same as the menu button.
+                battle_3d_view._open_3d_command_center()
+            else:
+                _close_live_3d_for_navigation()
     elif is_instance_valid(unit_detail_panel) and unit_detail_panel.is_visible_in_tree():
         _close_unit_detail()
     elif is_instance_valid(building_info_panel) and building_info_panel.is_visible_in_tree():
@@ -466,6 +499,8 @@ func _ready() -> void:
     # so opening a submenu no longer falls back to developer-theme widgets.
     theme = GameUiTheme.create_theme()
     get_viewport().gui_focus_changed.connect(_remember_focus)
+    if BattleViewMode.interface_size() > 0:
+        BattleViewMode.apply_interface_size(get_window())
     # Swipe-to-scroll for every menu (touch only; see TouchScrollAssist).
     add_child.call_deferred(TouchScrollAssist.new())
     var backdrop := ColorRect.new()
@@ -495,6 +530,8 @@ func _ready() -> void:
     board.require_order_confirmation = true
     # Only the real scene restores saved progress. Detached board tests start fresh.
     board.autosave_enabled = true
+    board.ai_background = BattleViewMode.always_3d()
+    board.quick_show = board.ai_background
     board.resume_autosave()
     _build_battle_hud()
     _install_building_info_panel()
@@ -556,7 +593,7 @@ func _ready() -> void:
     sidebar_alerts_button.name = "PrioridadesTacticasLateral"
     sidebar_alerts_button.text = "ALERTAS TÁCTICAS"
     sidebar_alerts_button.custom_minimum_size.y = 48
-    sidebar_alerts_button.tooltip_text = "Prioridades propias, fábricas disponibles y objetivos observados"
+    sidebar_alerts_button.tooltip_text = "Prioridades propias, instalaciones disponibles y objetivos observados"
     sidebar_alerts_button.pressed.connect(_open_tactical_alerts)
     panel.add_child(sidebar_alerts_button)
     sidebar_navigation_row = HBoxContainer.new()
@@ -602,7 +639,7 @@ func _ready() -> void:
     battle_3d_button = Button.new()
     battle_3d_button.name = "AbrirBatalla3DConBiomas"
     battle_3d_button.text = "MAPA 3D · 4 BIOMAS · JUGAR"
-    battle_3d_button.tooltip_text = "Mapa tridimensional real; inspecciona casillas y confirma órdenes desde el motor tactico"
+    battle_3d_button.tooltip_text = "Mapa tridimensional real; inspecciona casillas y confirma órdenes desde el motor táctico"
     battle_3d_button.custom_minimum_size.y = 51
     battle_3d_button.pressed.connect(_open_battle_3d)
     panel.add_child(battle_3d_button)
@@ -651,7 +688,7 @@ func _ready() -> void:
     add_child(faction_gallery)
     faction_gallery.visibility_changed.connect(_on_safe_dialog_visibility.bind(faction_gallery))
     unit_art_gallery_button = Button.new()
-    unit_art_gallery_button.text = "Vista previa: 32 unidades"
+    unit_art_gallery_button.text = "Vista previa: todas las unidades"
     unit_art_gallery_button.custom_minimum_size.y = 46
     unit_art_gallery_button.pressed.connect(_open_unit_art_gallery)
     panel.add_child(unit_art_gallery_button)
@@ -761,7 +798,7 @@ func _ready() -> void:
     panel.add_child(unit_label)
 
     var legend := Label.new()
-    legend.text = "AZUL: movimiento y costo\nROJO: objetivo y daño previsto\nBOSQUE 2 | MONTAÑA 3 | CARRETERA: vehículos 0.5 / infantería 1\nEDIFICIOS: color=propietario | $ ciudad | ! captura en curso · 20 puntos\nFÁBRICAS: + lista | - usada | $ sin fondos | x bloqueada"
+    legend.text = "AZUL: movimiento y costo\nROJO: objetivo y daño previsto\nBOSQUE 2 | MONTAÑA 3 | CARRETERA: vehículos 0.5 / infantería 1\nEDIFICIOS: color=propietario | $ ciudad | ! captura en curso · 20 puntos\nINSTALACIONES: + lista | - usada | $ sin fondos | x bloqueada"
     legend.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     legend.add_theme_font_size_override("font_size", 16)
     panel.add_child(legend)
@@ -791,7 +828,7 @@ func _ready() -> void:
     panel.add_child(resupply_button)
 
     cancel_button = Button.new()
-    cancel_button.text = "Cancelar seleccion"
+    cancel_button.text = "Cancelar selección"
     cancel_button.custom_minimum_size.y = 52
     cancel_button.add_theme_font_size_override("font_size", 18)
     cancel_button.pressed.connect(_cancel_selection)
@@ -831,7 +868,7 @@ func _ready() -> void:
     production_picker.add_theme_font_size_override("font_size", 17)
     for i in range(Roles.ORDER.size()):
         var role: String = Roles.ORDER[i]
-        production_picker.add_item("%s - %d creditos" % [Roles.label(role),Economy.cost(role)],i)
+        production_picker.add_item("%s - %d créditos" % [Roles.label(role),Economy.cost(role)],i)
         production_picker.set_item_metadata(i, role)
     production_picker.select(0)
     production_picker.visible = false
@@ -873,6 +910,7 @@ func _ready() -> void:
         scenario_picker.add_item(Scenarios.label(id), id)
     scenario_picker.add_item(Scenarios.label(Scenarios.RANDOM_SCENARIO_ID), Scenarios.RANDOM_SCENARIO_ID)
     scenario_picker.add_item(Scenarios.label(Scenarios.GEOGRAPHIC_SCENARIO_ID), Scenarios.GEOGRAPHIC_SCENARIO_ID)
+    scenario_picker.add_item(Scenarios.label(Scenarios.WORLD_SCENARIO_ID), Scenarios.WORLD_SCENARIO_ID)
     scenario_picker.select(board.current_scenario_id)
     panel.add_child(scenario_picker)
     var biome_heading := Label.new()
@@ -884,7 +922,7 @@ func _ready() -> void:
     biome_picker.custom_minimum_size.y = 54
     biome_picker.add_item("Valle boscoso · templado",0)
     biome_picker.add_item("Nevado V19 · nieve y hielo",1)
-    biome_picker.add_item("Canon rocoso · montanas y tierra seca",2)
+    biome_picker.add_item("Cañón rocoso · montañas y tierra seca",2)
     biome_picker.add_item("Delta costero · humedal y litoral",3)
     biome_picker.add_item("Desierto · arena y dunas",4)
     biome_picker.add_item("Urbano · plazas y asfalto",5)
@@ -904,11 +942,12 @@ func _ready() -> void:
     panel.add_child(size_heading)
     map_size_picker = OptionButton.new()
     map_size_picker.custom_minimum_size.y = 50
-    map_size_picker.add_item("10 × 8 — clásico",0)
-    map_size_picker.add_item("24 × 18 — grande",1)
-    map_size_picker.add_item("40 × 30 — estratégico",2)
+    var size_names := ["clásico","grande","estratégico","duelo corto","alianzas","guerra total"]
+    for id in range(Scenarios.Rules.SIZES.size()):
+        var dims: Vector2i = Scenarios.Rules.SIZES[id]
+        map_size_picker.add_item("%d × %d — %s" % [dims.x,dims.y,size_names[id]],id)
     var current_dims: Vector2i = board.map_dimensions()
-    map_size_picker.select(0 if current_dims == Vector2i(10,8) else (1 if current_dims == Vector2i(24,18) else 2))
+    map_size_picker.select(maxi(0,Scenarios.Rules.SIZES.find(current_dims)))
     panel.add_child(map_size_picker)
 
     var random_controls := HBoxContainer.new()
@@ -946,8 +985,8 @@ func _ready() -> void:
     first_picker = OptionButton.new()
     first_picker.custom_minimum_size.y = 54
     first_picker.add_theme_font_size_override("font_size", 16)
-    first_picker.add_item("Azul (jugador) primero", 0)
-    first_picker.add_item("Rojo (IA / jugador 2) primero", 1)
+    first_picker.add_item("Empiezas tú", 0)
+    first_picker.add_item("Empieza el rival", 1)
     first_picker.select(0)
     panel.add_child(first_picker)
     var first_help := Label.new()
@@ -963,29 +1002,31 @@ func _ready() -> void:
     balance_picker = OptionButton.new()
     balance_picker.custom_minimum_size.y = 54
     balance_picker.add_theme_font_size_override("font_size", 16)
-    balance_picker.add_item("Entrenamiento (8 HP, 4 ATQ)", 0)
-    balance_picker.add_item("Simetrico (10 HP, 5 ATQ)", 1)
+    balance_picker.add_item("Entrenamiento (8 PV, 4 ATQ)", 0)
+    balance_picker.add_item("Simétrico (10 PV, 5 ATQ)", 1)
     balance_picker.select(1 if board.symmetric_setup else 0)
     panel.add_child(balance_picker)
 
     var roster_heading := Label.new()
-    roster_heading.text = "FORMACION DE UNIDADES"
+    roster_heading.text = "FORMACIÓN DE UNIDADES"
     roster_heading.add_theme_font_size_override("font_size", 16)
     panel.add_child(roster_heading)
     roster_picker = OptionButton.new()
     roster_picker.custom_minimum_size.y = 54
     roster_picker.add_theme_font_size_override("font_size", 16)
-    roster_picker.add_item("Clasica: soldados de prueba", 0)
-    roster_picker.add_item("Experimental: 5 clases y contramedidas", 1)
-    roster_picker.add_item("Ejercito moderno: 32 clases y bases", 2)
-    roster_picker.add_item("Conquista: 2 infantes por bando (prueba)",Conquest.ROSTER_ID)
+    roster_picker.add_item("Clásico: solo soldados", 0)
+    roster_picker.add_item("Básico: 5 clases y contramedidas", 1)
+    roster_picker.add_item("Ejército moderno: todas las clases y bases", 2)
+    roster_picker.add_item("Conquista: ciudades y bases por todo el mapa",Conquest.ROSTER_ID)
     roster_picker.select(Conquest.ROSTER_ID if board.state.get("economy",{}).get(Economy.CONQUEST_FIELD,false) else (2 if board.modern_roster else (1 if board.specialized_roster else 0)))
     panel.add_child(roster_picker)
     var roster_help := Label.new()
-    roster_help.text = "Experimental: cinco clases basicas. Moderno: 32 clases terrestres, aereas y navales; edificios de produccion especializados y costa navegable."
+    roster_help.text = "Básico: cinco clases. Moderno: todas las clases terrestres, aéreas y navales; edificios de producción especializados y costa navegable."
     roster_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     roster_help.add_theme_font_size_override("font_size", 14)
     panel.add_child(roster_help)
+    for old in [roster_heading,roster_picker,roster_help]:
+        old.hide()
 
     var fog_heading := Label.new()
     fog_heading.text = "VISIBILIDAD DEL CAMPO"
@@ -994,7 +1035,7 @@ func _ready() -> void:
     fog_picker = OptionButton.new()
     fog_picker.custom_minimum_size.y = 54
     fog_picker.add_theme_font_size_override("font_size", 16)
-    fog_picker.add_item("Mapa visible (clasico)", 0)
+    fog_picker.add_item("Mapa visible (clásico)", 0)
     fog_picker.add_item("Niebla y reconocimiento", 1)
     fog_picker.select(1 if board.state.get("fog_enabled", false) else 0)
     panel.add_child(fog_picker)
@@ -1013,12 +1054,12 @@ func _ready() -> void:
     weather_cycle_picker.name = "PronosticoMeteorologicoAvanzado"
     weather_cycle_picker.custom_minimum_size.y = 54
     weather_cycle_picker.add_item("Clima fijo (partida tradicional)",0)
-    weather_cycle_picker.add_item("Clima variable: cambia cada dos rondas",1)
+    weather_cycle_picker.add_item("El clima cambia durante la batalla",1)
     weather_cycle_picker.select(1 if board.state.has("weather_cycle") else 0)
     panel.add_child(weather_cycle_picker)
 
     var fog_help := Label.new()
-    fog_help.text = "Niebla: Guardia y otras clases ven 3 casillas, Rastreador y exploradores clasicos ven 5. Las montanas bloquean la vista; solo puedes atacar objetivos visibles."
+    fog_help.text = "Niebla: Guardia y otras clases ven 3 casillas, Francotirador y exploradores clásicos ven 5. Las montañas bloquean la vista; solo puedes atacar objetivos visibles."
     fog_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     fog_help.add_theme_font_size_override("font_size", 14)
     panel.add_child(fog_help)
@@ -1036,24 +1077,24 @@ func _ready() -> void:
     panel.add_child(relay_picker)
 
     var relay_help := Label.new()
-    relay_help.text = "Los reles cambian de bando al finalizar el turno sobre ellos. Cada rele controlado produce 1 punto de senal por turno. Gana al llegar a 5."
+    relay_help.text = "Los relés cambian de bando al finalizar el turno sobre ellos. Cada relé controlado produce 1 punto de señal por turno. Gana al llegar a 5."
     relay_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     relay_help.add_theme_font_size_override("font_size", 14)
     panel.add_child(relay_help)
 
     var urban_heading := Label.new()
-    urban_heading.text = "ECONOMIA Y PRODUCCION"
+    urban_heading.text = "ECONOMÍA Y PRODUCCIÓN"
     urban_heading.add_theme_font_size_override("font_size", 16)
     panel.add_child(urban_heading)
     economy_picker = OptionButton.new()
     economy_picker.custom_minimum_size.y = 54
     economy_picker.add_theme_font_size_override("font_size", 16)
-    economy_picker.add_item("Sin economia (clasico)",0)
-    economy_picker.add_item("Ciudades conquistables y talleres",1)
+    economy_picker.add_item("Sin economía (clásico)",0)
+    economy_picker.add_item("Ciudades e instalaciones conquistables",1)
     economy_picker.select(1 if board.state.has("economy") else 0)
     panel.add_child(economy_picker)
     var urban_help := Label.new()
-    urban_help.text = "Economia experimental: 300 creditos, +100 por ciudad. Arsenal moderno: 2500 creditos, +250 por ciudad y bases especializadas. Infanteria captura; selecciona instalaciones propias para comprar."
+    urban_help.text = "Economía básica: 300 créditos, +100 por ciudad. Arsenal moderno: 2500 créditos, +250 por ciudad y bases especializadas. Infantería captura; selecciona instalaciones propias para comprar."
     urban_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     urban_help.add_theme_font_size_override("font_size", 14)
     panel.add_child(urban_help)
@@ -1062,15 +1103,14 @@ func _ready() -> void:
     restart_button.text = "Nueva partida"
     restart_button.custom_minimum_size.y = 52
     restart_button.add_theme_font_size_override("font_size", 18)
-    restart_button.pressed.connect(_new_game)
+    restart_button.pressed.connect(_restart_complete)
     panel.add_child(restart_button)
     _polish_battle_sidebar(panel,heading,camera_row,unit_heading)
 
     new_game_dialog = ConfirmationDialog.new()
     new_game_dialog.title = "Comenzar nueva partida"
     new_game_dialog.dialog_text = "Se reemplazará el autoguardado. Tu partida manual se conservará. ¿Continuar?"
-    # U2: the action names its consequence (the autosave is replaced).
-    GameUiTheme.style_confirmation(new_game_dialog,"Reemplazar autoguardado","Cancelar","danger")
+    GameUiTheme.style_confirmation(new_game_dialog,"EMPEZAR","Cancelar")
     new_game_dialog.confirmed.connect(_confirm_new_game)
     new_game_dialog.canceled.connect(func():
         _pending_visual_factions.clear()
@@ -1094,19 +1134,24 @@ func _ready() -> void:
     add_child(command_menu)
     command_menu.close_requested.connect(_close_command_menu)
     command_menu.visibility_changed.connect(_on_safe_command_visibility)
-    for dialog in [command_menu.command_confirm_exit,command_menu.production_confirm_dialog]:
+    for dialog in [command_menu.command_confirm_exit,command_menu.surrender_confirm_dialog,command_menu.production_confirm_dialog]:
         dialog.visibility_changed.connect(_on_safe_dialog_visibility.bind(dialog))
-    command_menu.save_requested.connect(func(): _save_game(); command_menu.refresh())
-    command_menu.load_requested.connect(func(): _load_game(); command_menu.refresh())
+    command_menu.save_requested.connect(_save_from_command)
+    command_menu.save_elsewhere_requested.connect(_open_saved_matches_from_battle.bind(true))
+    command_menu.load_requested.connect(_open_saved_matches_from_battle.bind(false))
     command_menu.new_battle_requested.connect(_prepare_skirmish)
     command_menu.campaign_requested.connect(_open_campaign)
-    command_menu.change_view_requested.connect(_toggle_isometric_view)
     command_menu.battery_requested.connect(_toggle_battery_saver)
     command_menu.ai_speed_requested.connect(_toggle_ai_speed)
     command_menu.minimap_requested.connect(_toggle_minimap)
+    command_menu.full_screen_requested.connect(_toggle_full_screen_battle)
+    command_menu.ranges_requested.connect(_toggle_view_option.bind("ranges"))
+    command_menu.fps_requested.connect(_toggle_view_option.bind("fps"))
+    command_menu.graphics_changed.connect(_on_graphics_changed)
     command_menu.inspect_unit_requested.connect(_focus_command_unit)
     command_menu.purchase_requested.connect(_purchase_command_unit)
     command_menu.home_requested.connect(_show_home_menu)
+    command_menu.surrender_requested.connect(_surrender_battle)
     command_menu.objectives_requested.connect(_open_objectives_radar)
 
     # The backdrop is translucent so the map remains visible, but it stops
@@ -1159,6 +1204,19 @@ func _ready() -> void:
     add_child(home_credits_menu)
     home_credits_menu.close_requested.connect(_close_credits_from_home)
 
+    lan_screen = LanScreen.new()
+    add_child(lan_screen)
+    home_menu.online_requested.connect(_open_lan_screen)
+    lan_screen.back_requested.connect(_close_lan_screen)
+    lan_screen.create_requested.connect(_create_lan_match)
+    lan_screen.join_requested.connect(_join_lan_match)
+    lan_screen.network_requested.connect(_next_lan_network)
+    lan_screen.resume_requested.connect(_resume_lan_battle)
+    lan_screen.leave_requested.connect(_leave_lan_match)
+    lan_screen.restore_requested.connect(_restore_lan_match)
+    lan_screen.begin_requested.connect(func(): lan_match.begin())
+    lan_screen.seat_requested.connect(func(command: int): lan_match.choose(command))
+
     story_chapter_menu = StoryChapterMenu.new()
     add_child(story_chapter_menu)
     story_chapter_menu.back_requested.connect(_story_to_home)
@@ -1169,11 +1227,12 @@ func _ready() -> void:
     add_child(saved_matches_menu)
     saved_matches_menu.back_requested.connect(_back_from_saved_matches)
     saved_matches_menu.load_requested.connect(_load_saved_match)
+    saved_matches_menu.save_requested.connect(_save_in_chosen_slot)
+    saved_matches_menu.copied.connect(_after_copy)
 
     skirmish_setup = SkirmishSetup.new()
     add_child(skirmish_setup)
     skirmish_setup.back_requested.connect(_back_from_skirmish)
-    skirmish_setup.advanced_requested.connect(_show_advanced_skirmish)
     skirmish_setup.start_requested.connect(_start_skirmish_setup)
     skirmish_setup.factions_requested.connect(_open_faction_selection)
     skirmish_setup.custom_map_requested.connect(_request_local_map)
@@ -1199,7 +1258,8 @@ func _ready() -> void:
     var display: Dictionary = DisplayPrefs.load_config(OS.has_feature("mobile"))
     board.set_battery_saver(bool(display["battery_saver"]))
     board.set_ai_detailed(bool(display.get("ai_detailed",false)))
-    board.set_isometric(bool(display["isometric"]))
+    board.set_isometric(bool(display["isometric"]) or _default_live_3d)
+    _show_flat_board(not _default_live_3d)
     _minimap_preference = bool(display["minimap_enabled"])
     battery_saver_button.text = ("Ahorro de batería: activado" if board.battery_saver else "Ahorro de batería: desactivado")
     iso_view_button.text = "Vista clásica" if board.iso_enabled else "Vista isométrica"
@@ -1449,7 +1509,7 @@ func _build_battle_hud() -> void:
     action_rows.add_child(actions)
 
     compact_menu_button = Button.new()
-    compact_menu_button.text = "Menu"
+    compact_menu_button.text = "Menú"
     compact_menu_button.custom_minimum_size.y = 48
     compact_menu_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     compact_menu_button.pressed.connect(_open_command_menu)
@@ -1721,6 +1781,8 @@ func _build_battle_hud() -> void:
     immersive_battle_hud.center_requested.connect(
         func(): board.frame_player_force())
     immersive_battle_hud.resupply_requested.connect(_resupply_unit)
+    immersive_battle_hud.undo_requested.connect(func(): board.undo_move())
+    immersive_battle_hud.cargo_requested.connect(func(): board.use_cargo_action())
     immersive_battle_hud.unit_details_requested.connect(_open_unit_detail)
     # The active map-first HUD must own its actual comparison controls.
     # Keep the old command stack hidden; only move these two controls.
@@ -2033,7 +2095,7 @@ func _on_viewport_resized() -> void:
 # Single canonical key for Main's tactical refresh and the independent
 # 3D lifecycle. Tests can force a real cache hit without copying its schema.
 func _battle_summary_key()->int:
-    return hash([board.state,board.ai_enabled,board._ai_running,
+    return hash([board.state,board.ai_enabled,board._ai_running,board.telling(),
         board.campaign_locked,board.require_order_confirmation,
         board.selected_id,board.inspected_enemy_id,board.selected_factory_pos,
         board.inspected_cell,board.pending_order,board.threat_preview_enabled,
@@ -2052,7 +2114,12 @@ func _process(_delta: float) -> void:
     # A battle-state snapshot hash updates the tactical summary only on change.
     var summary_key: int = _battle_summary_key()
     if _resume_default_3d_after_overlay:
-        _open_default_battle_3d()
+        _prepare_default_battle_3d()
+    elif is_instance_valid(_battle_loading) and _battle_loading.visible:
+        if _battle_loading.revealing() and _live_3d_covers_board():
+            _battle_loading.step_reveal()
+        else:
+            _battle_loading.finish()
     # A drawer can be opened under a temporary lock between Main frames.
     # Its authority must recover even if the canonical key returns to its
     # previous value. This is a cheap boolean update, not a data rebuild.
@@ -2087,7 +2154,7 @@ func _process(_delta: float) -> void:
         _refresh_attack_target_controls()
         _power_cue()
         var readout: Dictionary = TurnReadout.snapshot(
-            board.state,board.selected_id,board.pending_order,board.ai_enabled)
+            board.acting(),board.selected_id,board.pending_order,board.ai_enabled)
         var climate: String = Weather.from_state(board.state)
         var forecast: Dictionary = Weather.forecast(board.state)
         var conditions: String = (
@@ -2102,7 +2169,7 @@ func _process(_delta: float) -> void:
             " · %s en %dT" % [Weather.label(str(forecast["next"])),
                 int(forecast["remaining"])] if bool(forecast["dynamic"]) else " · Fijo"])
         compact_weather.tooltip_text = "Pronóstico público para ambos bandos." if bool(forecast["dynamic"]) else "Clima fijo durante la batalla."
-        var active_side: int = int(board.state.get("faction",-1))
+        var active_side: int = int(board.acting().get("faction",-1))
         if _last_turn_side == -2:
             _last_turn_side = active_side
         elif _last_turn_side != active_side:
@@ -2207,7 +2274,7 @@ func _process(_delta: float) -> void:
                     unit_detail_panel == null or not unit_detail_panel.visible):
                 var can_open_catalog: bool = bool(site_info.get("production",false)) and (
                     int(board.state.get("winner",-1)) == -1) and (
-                    not board.ai_enabled or int(board.state.get("faction",-1)) == 0)
+                    Identity.Commands.at_the_controls(board.state,board.ai_enabled))
                 building_info_panel.bind_site(site_info,can_open_catalog)
             else:
                 building_info_panel.hide()
@@ -2226,7 +2293,7 @@ func _process(_delta: float) -> void:
         var field_text: String = BattleReport.field_summary(board.state,_radar_viewer())
         if board.state.has("opening"):
             var remaining_orders: int = int(board.state["opening"]["limit"]) - int(board.state["opening"]["used"])
-            field_text += "\nAPERTURA EQUILIBRADA: %d/%d ordenes restantes. Despues, turnos normales." % [remaining_orders,int(board.state["opening"]["limit"])]
+            field_text += "\nAPERTURA EQUILIBRADA: %d/%d órdenes restantes. Después, turnos normales." % [remaining_orders,int(board.state["opening"]["limit"])]
         _update_text(battlefield_status,field_text)
         # Reuse the shared HUD's fresh public quote. A pure forecast alone
         # cannot establish actor selection, viewer or current UI locks.
@@ -2260,7 +2327,7 @@ func _process(_delta: float) -> void:
     compact_confirm.disabled = int(board.state.get("winner",-1)) == -1 and not pending_available
     compact_confirm.text = "Resultados" if int(board.state.get("winner",-1)) != -1 else ("No disponible" if not board.pending_order.is_empty() and not pending_available else ("Atacar" if str(board.pending_order.get("kind","")) == "attack" else "Confirmar"))
     compact_cancel.disabled = board.pending_order.is_empty() and board.selected_id.is_empty() and board.inspected_enemy_id.is_empty() and board.selected_factory_pos == Vector2i(-1,-1)
-    compact_end_turn.disabled = command_locked or int(board.state.get("winner",-1)) != -1 or not board.pending_order.is_empty() or (board.ai_enabled and int(board.state.get("faction",0)) != 0)
+    compact_end_turn.disabled = command_locked or int(board.state.get("winner",-1)) != -1 or not board.pending_order.is_empty() or not Identity.Commands.at_the_controls(board.state,board.ai_enabled)
     _refresh_legacy_purchase(summary_key)
     _update_text(economy_event,board.last_economy_report)
     economy_event.visible = board.state.has("economy") and not board.last_economy_report.is_empty()
@@ -2281,7 +2348,7 @@ func _process(_delta: float) -> void:
         _update_text(status_label, "Batalla terminada")
     else:
         var team_id: int = int(board.state.get("faction",0))
-        var team_label := "Faccion %d" % (team_id+1)
+        var team_label := Identity.name_for(board.state,team_id)
         if board.state.has(Identity.STATE_FIELD):
             team_label = "%s · Bando %d" % [Identity.name_for(board.state,team_id),team_id+1]
         _update_text(status_label, "%s | %s" % [team_label,board.message])
@@ -2296,6 +2363,7 @@ func _process(_delta: float) -> void:
     # inspect the field must never auto-open it again on subsequent frames.
     if results_panel != null:
         if winner == -1 or not _terminal_report_valid:
+            _in_play = _in_play or winner == -1
             _results_seen_signature = -1
             if results_panel.report_viewer != -1 or results_panel.visible:
                 results_panel.retire_report()
@@ -2304,6 +2372,10 @@ func _process(_delta: float) -> void:
         elif not _terminal_results_blocked():
             if _terminal_match_signature != _results_seen_signature:
                 _results_seen_signature = _terminal_match_signature
+                # A saved match that was already over is only being looked at.
+                if _in_play and lan_match == null:
+                    AdBreak.battle_over()
+                _in_play = false
                 _open_results_screen()
             elif results_panel.visible and results_panel.report_viewer != _results_viewer():
                 # Refresh the perspective of an OPEN result, not a dismissed
@@ -2327,9 +2399,9 @@ func _refresh_strategic_header(summary_key: int) -> void:
 # A completed enemy turn must not interrupt a home/settings/setup task.
 # Leave the signature unseen until returning to the actual battlefield.
 func _terminal_results_blocked() -> bool:
-    if _startup_navigation_pending:
+    if _startup_navigation_pending or (is_instance_valid(battle_3d_view) and battle_3d_view.visible and battle_3d_view.last_look()):
         return true
-    for screen in [home_menu,home_settings_menu,home_credits_menu,
+    for screen in [home_menu,home_settings_menu,home_credits_menu,lan_screen,
             story_chapter_menu,saved_matches_menu,skirmish_setup,
             faction_selector,unit_art_gallery]:
         if is_instance_valid(screen) and screen.visible:
@@ -2389,9 +2461,9 @@ func _refresh_legacy_resupply() -> void:
                 int(supply_order["ammo"]), int(supply_order["fuel"]), int(supply_order["cost"])
             ]
         else:
-            resupply_button.text = "Recargar municion +%d (%d cr.)" % [int(supply_order["ammo"]), int(supply_order["cost"])]
+            resupply_button.text = "Recargar munición +%d (%d cr.)" % [int(supply_order["ammo"]), int(supply_order["cost"])]
         if int(supply_order["cargo_ammo"]) + int(supply_order["cargo_fuel"]) > 0:
-            resupply_button.text = "Reponer camion (%d cr.)" % int(supply_order["cost"])
+            resupply_button.text = "Reponer camión (%d cr.)" % int(supply_order["cost"])
     else:
         resupply_button.text = "Reabastecer unidad"
     compact_resupply.visible = resupply_button.visible and not board.selected_id.is_empty() and board.inspected_enemy_id.is_empty()
@@ -2428,13 +2500,12 @@ func _refresh_legacy_economy() -> void:
                     own_city_count += 1
                 else:
                     own_factory_count += 1
-        _update_text(economy_status, "RECURSOS: %d creditos | %d ciudades (+%d/turno) | %d bases." % [
+        _update_text(economy_status, "RECURSOS: %d créditos | %d ciudades (+%d/turno) | %d bases." % [
             int(economy["credits"][economy_viewer]), own_city_count, Economy.income_for(economy,economy_viewer), own_factory_count
         ])
         _refresh_production_catalog()
         var site: Dictionary = Economy.site_at(economy,board.selected_factory_pos)
-        var site_labels := {"factory":"Taller","armor_plant":"Fabrica de blindados","artillery_depot":"Centro de artilleria","drone_center":"Centro de drones","airbase":"Aerodromo","shipyard":"Astillero"}
-        var site_label: String = str(site_labels.get(str(site.get("kind","")),"Base"))
+        var site_label: String = preload("res://scripts/ui/SiteNames.gd").of(str(site.get("kind","")),"Base")
         _update_text(factory_status, "%s (%d,%d) seleccionado" % [site_label,board.selected_factory_pos.x+1,board.selected_factory_pos.y+1] if not site.is_empty() else "Toca una base propia (F/B/A/D/H/P) y elige unidad.")
 
 func _refresh_legacy_purchase(summary_key: int) -> void:
@@ -2617,13 +2688,46 @@ func _end_turn() -> void:
             readout["tint"])
 
 func _save_game() -> void:
+    if _lan_forbids():
+        return
     board.save_game()
 
 func _load_game(path: String = "user://tarvoka_battle_v1.json") -> bool:
+    if _lan_forbids():
+        return false
+    # The automatic save goes on with the slot it already had.
+    var slot: String = SaveSlots.current() if path == SaveSlots.PATHS[SaveSlots.AUTO] else SaveSlots.key_of(path)
     if not board.load_game(path):
         return false
     _sync_restored_battle()
+    SaveSlots.remember(slot)
     return true
+
+# One touch saves without ever replacing another battle: in the slot this one
+# already has or in a free one. With all of them taken the player chooses.
+func _save_from_command() -> void:
+    var slot: String = SaveSlots.current()
+    if slot.is_empty():
+        slot = SaveSlots.first_free()
+    if slot.is_empty():
+        _open_saved_matches_from_battle(true)
+    else:
+        _save_in_slot(slot)
+
+func _save_in_slot(slot: String) -> void:
+    var saved: bool = not _lan_forbids() and board.save_game(SaveSlots.PATHS[slot])
+    if saved:
+        SaveSlots.remember(slot)
+        board.message = "Partida guardada en %s." % SaveSlots.called(slot)
+    command_menu.refresh()
+    command_menu.say(board.message,saved)
+    if saved:
+        command_menu.command_buttons["save"].text = "▣  GUARDADA EN LA %s" % SaveSlots.title(slot)
+
+func _save_in_chosen_slot(path: String) -> void:
+    if SaveSlots.key_of(path) in SaveSlots.HAND:
+        _back_from_saved_matches()
+        _save_in_slot(SaveSlots.key_of(path))
 
 func _sync_restored_battle() -> void:
     # A successful restore is a new presentation lifecycle even when
@@ -2632,10 +2736,11 @@ func _sync_restored_battle() -> void:
     _close_live_3d_for_navigation(false)
     _close_results_screen()
     _results_seen_signature = -1
+    _in_play = false
     scenario_picker.select(board.current_scenario_id)
     biome_picker.select(Winter.index_for(board.state))
     var grid: Vector2i = board.map_dimensions()
-    map_size_picker.select(0 if grid == Vector2i(10,8) else (1 if grid == Vector2i(24,18) else 2))
+    map_size_picker.select(maxi(0,Scenarios.Rules.SIZES.find(grid)))
     balance_picker.select(1 if board.symmetric_setup else 0)
     roster_picker.select(Conquest.ROSTER_ID if board.state.get("economy",{}).get(Economy.CONQUEST_FIELD,false) else (2 if board.modern_roster else (1 if board.specialized_roster else 0)))
     fog_picker.select(1 if board.state.get("fog_enabled", false) else 0)
@@ -2658,39 +2763,52 @@ func _selected_signal_target() -> int:
         return _pending_signal_target
     return SkirmishSetup.Relays.DEFAULT_TARGET
 
+# Matches the player creates always have the complete army and its bases; the
+# smaller ones only live on in old saves (Edwin, 23-dic).
+func _restart_complete() -> void:
+    if roster_picker.get_selected_id() != Conquest.ROSTER_ID:
+        roster_picker.select(2)
+    _new_game()
+
 func _new_game() -> void:
+    if _lan_forbids():
+        return
     _pending_local_map.clear()
     var mode_name := "Simétrico" if balance_picker.get_selected_id() == 1 else "Entrenamiento"
-    var fog_name := "niebla de guerra" if fog_picker.get_selected_id() == 1 else "mapa visible"
+    var fog_name := "Con niebla de guerra" if fog_picker.get_selected_id() == 1 else "Mapa visible"
     var weather_name: String = Weather.label(str(Weather.TYPES[weather_picker.get_selected_id()]))
-    weather_name += " (variable cada dos rondas)" if weather_cycle_picker.get_selected_id() == 1 else " (fijo)"
+    weather_name += " (cambia al azar)" if weather_cycle_picker.get_selected_id() == 1 else " (fijo)"
     var objective_name := "Eliminación"
     if relay_picker.get_selected_id() == 1:
         objective_name = "Control de relés · %d puntos de señal" % _selected_signal_target()
-    var roster_name := "32 clases modernas" if roster_picker.get_selected_id() == 2 else ("5 clases experimentales" if roster_picker.get_selected_id() == 1 else "soldados clásicos")
+    var roster_name := "ejército moderno" if roster_picker.get_selected_id() == 2 else ("cinco clases básicas" if roster_picker.get_selected_id() == 1 else "soldados clásicos")
     var conquest: bool = roster_picker.get_selected_id() == Conquest.ROSTER_ID
     if conquest and not Conquest.available(scenario_picker.get_selected_id(),_selected_map_size()):
-        board.message = "Conquista de prueba requiere un mapa fijo de 10 × 8."
+        board.message = "Conquista no está disponible en este mapa."
         return
     if roster_picker.get_selected_id() == 2 or conquest:
         economy_picker.select(1)
     if conquest:
         balance_picker.select(1)
     if economy_picker.get_selected_id() == 1 and roster_picker.get_selected_id() == 0:
-        board.message = "La economia necesita formacion experimental. Seleccionala primero."
+        board.message = "La economía necesita el ejército básico o el moderno. Selecciónalo primero."
         return
     if conquest:
         mode_name = "Simétrico"
-        roster_name = "Conquista: dos infantes por bando"
-    var urban_name := "ciudades/talleres" if economy_picker.get_selected_id() == 1 else "sin economía"
-    var starter_name := "Azul" if first_picker.get_selected_id() == 0 else "Rojo"
+        roster_name = "Conquista: infantería y ciudades"
+    var urban_name := "ciudades e instalaciones" if economy_picker.get_selected_id() == 1 else "sin economía"
+    var starter_name := first_picker.get_item_text(first_picker.selected)
     var dimensions: Vector2i = _selected_map_size()
     var map_name: String = "%s (%d × %d)" % [Scenarios.label(scenario_picker.get_selected_id()),dimensions.x,dimensions.y]
     var biome_name: String = Winter.label_for(
         Winter.from_index(biome_picker.get_selected_id()))
     if Scenarios.uses_seed(scenario_picker.get_selected_id()):
         map_name += " (semilla %d)" % int(map_seed_picker.value)
-    new_game_dialog.dialog_text = "%s\n%s · Comienza %s\n%s · %s · %s\n%s · bioma %s · %s" % [
+    if _lan_creating:
+        # Nothing is replaced: the saved battle waits for its player.
+        _confirm_new_game()
+        return
+    new_game_dialog.dialog_text = "%s\n%s · %s\n%s · %s · %s\n%s · bioma %s · %s" % [
         map_name, objective_name, starter_name, mode_name, roster_name, urban_name,
         fog_name, biome_name, weather_name]
     var match_identity: Dictionary = _pending_visual_factions if Identity.is_valid(_pending_visual_factions) else Identity.from_state(board.state)
@@ -2699,13 +2817,29 @@ func _new_game() -> void:
         new_game_dialog.dialog_text += ("\n%s contra %s · "+rules) % [
             Identity.name_for({Identity.STATE_FIELD:match_identity},0),
             Identity.name_for({Identity.STATE_FIELD:match_identity},1)]
-    new_game_dialog.dialog_text += "\nSe reemplazará el autoguardado. La partida manual se conserva."
+        if conquest and Conquest.Commands.FORMATS.has(_pending_format):
+            new_game_dialog.dialog_text += "\n"+SkirmishSetup.format_name(_pending_format)
+    if board.ai_enabled:
+        new_game_dialog.dialog_text += "\nDificultad: "+Difficulty.title(board.computer_level)
+    if board.round_limit > 0:
+        new_game_dialog.dialog_text += "\nDuración: %d rondas" % board.round_limit
+    _warn_about_replacing()
     # Avoid opening a native modal in the headless test runner.
     if DisplayServer.get_name() != "headless":
         # Give the wrapped label its final width before the engine computes
         # minimum height. Otherwise the first popup keeps a narrow layout.
         new_game_dialog.size = Vector2i(clampi(int(get_viewport_rect().size.x)-32,424,680),180)
         new_game_dialog.popup_centered(new_game_dialog.size)
+
+# Only a battle that is still being played is worth a warning.
+func _warn_about_replacing() -> void:
+    var kept: Dictionary = SavedMatchesMenu.SaveStore.load(SavedMatchesMenu.AUTO_PATH) if FileAccess.file_exists(SavedMatchesMenu.AUTO_PATH) else {}
+    var pending: bool = not kept.is_empty() and int(kept.get("winner",-1)) == -1
+    if pending:
+        new_game_dialog.dialog_text += "\nLa batalla que tienes a medias se perderá. La que guardaste a mano se conserva."
+        GameUiTheme.style_confirmation(new_game_dialog,"ABANDONAR Y EMPEZAR","Cancelar","danger")
+    else:
+        GameUiTheme.style_confirmation(new_game_dialog,"EMPEZAR","Cancelar")
 
 func _request_local_map(state: Dictionary) -> void:
     if board._ai_running or board.campaign_locked:
@@ -2717,9 +2851,23 @@ func _request_local_map(state: Dictionary) -> void:
         return
     _pending_local_map = state.duplicate(true)
     _pending_local_map[Identity.STATE_FIELD] = Identity.resolved(skirmish_setup.selected_factions)
+    # In a room only the seats of a map for several can be left to the computer.
+    var rival: String = skirmish_setup.level_picker.level() if not _lan_creating or Identity.Commands.present(_pending_local_map.get("economy")) else Difficulty.USUAL
+    if Difficulty.stored(rival):
+        _pending_local_map["ai_level"] = rival
+    if skirmish_setup.rounds() > 0 and _pending_local_map.has("economy") and not Identity.Commands.everyone_alone(_pending_local_map["economy"]):
+        _pending_local_map["round_limit"] = skirmish_setup.rounds()
+    if _lan_creating:
+        # Nothing is replaced: the saved battle waits for its player.
+        _confirm_local_map()
+        return
     var dims := Rules.map_size(state["terrain"])
     var opponent := "contra la IA" if board.ai_enabled else "para dos jugadores"
-    new_game_dialog.dialog_text = "¿Iniciar mapa local %d × %d %s?\nObjetivo de eliminación. Se reemplazará el autoguardado.\nLa partida manual se conserva." % [dims.x,dims.y,opponent]
+    var goal: String = editor.play_summary() if editor.has_method("play_summary") else "Objetivo de eliminación."
+    new_game_dialog.dialog_text = "¿Iniciar mapa propio %d × %d %s?\n%s" % [dims.x,dims.y,opponent,goal]
+    if board.ai_enabled:
+        new_game_dialog.dialog_text += "\nDificultad: "+Difficulty.title(_pending_local_map.get("ai_level",Difficulty.USUAL))
+    _warn_about_replacing()
     if editor.has_method("victory_warning") and not editor.victory_warning().is_empty():
         new_game_dialog.dialog_text += "\n" + editor.victory_warning()
     if DisplayServer.get_name() != "headless":
@@ -2734,15 +2882,26 @@ func _confirm_local_map() -> void:
     if not editor.save_before_play():
         return
     var opener := int(candidate["faction"])
+    var for_lan := _lan_creating
+    if for_lan:
+        board.autosave_enabled = false
+        board.ai_enabled = false # Red is the other phone, not the computer.
     if not board.begin_custom_map(candidate):
+        if for_lan:
+            board.autosave_enabled = true
+            board.ai_enabled = true
         editor.show_start_error()
         return
     _pending_visual_factions.clear()
     skirmish_setup.close_map_editor()
     skirmish_setup.hide()
+    if not for_lan:
+        SaveSlots.remember("")
     first_picker.select(opener)
     _set_compact_hud(OS.has_feature("mobile"))
     _sync_restored_battle()
+    if for_lan:
+        _host_lan_match()
 
 func _confirm_new_game() -> void:
     if is_instance_valid(skirmish_setup.map_editor) or not _pending_local_map.is_empty():
@@ -2750,17 +2909,21 @@ func _confirm_new_game() -> void:
         return
     var conquest: bool = roster_picker.get_selected_id() == Conquest.ROSTER_ID
     if conquest and not Conquest.available(scenario_picker.get_selected_id(),_selected_map_size()):
-        board.message = "Conquista de prueba requiere un mapa fijo de 10 × 8."
+        board.message = "Conquista no está disponible en este mapa."
         return
     if roster_picker.get_selected_id() == 2 or conquest:
         economy_picker.select(1)
     if conquest:
         balance_picker.select(1)
     if economy_picker.get_selected_id() == 1 and roster_picker.get_selected_id() == 0:
-        board.message = "La economia requiere formacion experimental."
+        board.message = "La economía necesita el ejército básico o el moderno."
         return
     _close_live_3d_for_navigation(false)
     _close_results_screen()
+    var for_lan := _lan_creating
+    if for_lan:
+        board.autosave_enabled = false
+        board.ai_enabled = false # Red is the other phone, not the computer.
     var seed: int = int(map_seed_picker.value) if Scenarios.uses_seed(scenario_picker.get_selected_id()) else 0
     var next_identity: Dictionary = _pending_visual_factions if Identity.is_valid(_pending_visual_factions) else (Identity.from_state(board.state) if board.state.has(Identity.STATE_FIELD) else {})
     board.new_game(scenario_picker.get_selected_id(), balance_picker.get_selected_id() == 1, fog_picker.get_selected_id() == 1, relay_picker.get_selected_id() == 1, roster_picker.get_selected_id() != 0, economy_picker.get_selected_id() == 1, roster_picker.get_selected_id() == 2, first_picker.get_selected_id(), seed, _selected_map_size(), next_identity,
@@ -2768,25 +2931,31 @@ func _confirm_new_game() -> void:
         weather_cycle_picker.get_selected_id() == 1,
         Winter.from_index(biome_picker.get_selected_id()),conquest,
         _pending_evolution and Identity.is_valid(_pending_visual_factions),
-        _pending_enemy_intel_basic and Identity.is_valid(_pending_visual_factions), _selected_signal_target())
+        _pending_enemy_intel_basic and Identity.is_valid(_pending_visual_factions), _selected_signal_target(),
+        _pending_format if conquest and Identity.is_valid(_pending_visual_factions) else "",_pending_nations,
+        _pending_without if Identity.is_valid(_pending_visual_factions) else [],randi_range(1,Weather.ROLLS-1))
     _pending_evolution=false
+    _pending_format=""
+    _pending_nations=[]
+    _pending_without=[]
     _pending_enemy_intel_basic=false
+    board.computer_level = ""
+    board.round_limit = 0
+    if not for_lan:
+        SaveSlots.remember("") # Another battle: it does not touch the slot of the last one.
     _results_seen_signature = -1
     _pending_visual_factions.clear()
     call_deferred("_frame_camera_after_layout")
     if skirmish_setup != null and skirmish_setup.visible:
         skirmish_setup.hide()
         _set_compact_hud(OS.has_feature("mobile"))
+    if for_lan:
+        _host_lan_match()
     _schedule_default_battle_3d()
     battle_session_replaced.emit()
 
 func _selected_map_size() -> Vector2i:
-    match map_size_picker.get_selected_id():
-        1:
-            return Vector2i(24,18)
-        2:
-            return Vector2i(40,30)
-    return Vector2i(10,8)
+    return Scenarios.Rules.SIZES[map_size_picker.get_selected_id()]
 
 func _reroll_map_seed() -> void:
     var previous: int = int(map_seed_picker.value)
@@ -2887,14 +3056,12 @@ func _refresh_production_catalog() -> void:
         return
     _production_catalog_key = key
     production_picker.clear()
-    var roles: Array = Roles.ORDER.duplicate()
-    if modern:
-        roles.append_array(Arsenal.ORDER)
+    var roles: Array = Roles.catalog(modern)
     for role in roles:
         if kind != "all" and Economy.producer_for(str(role),modern) != kind:
             continue
         var n: int = production_picker.item_count
-        production_picker.add_item("%s - %d creditos" % [Roles.label(str(role)),Economy.cost(str(role))],n)
+        production_picker.add_item("%s - %d créditos" % [Roles.label(str(role)),Economy.cost(str(role))],n)
         production_picker.set_item_metadata(n,str(role))
     if production_picker.item_count > 0:
         production_picker.select(0)
@@ -2902,7 +3069,7 @@ func _refresh_production_catalog() -> void:
 # Rendering visibility only: do not pause AI, alter orders, replace state,
 # toggle the compact HUD preference or change the saved battle.
 func _opaque_navigation_screens() -> Array:
-    return [home_menu,home_settings_menu,home_credits_menu,story_chapter_menu,
+    return [home_menu,home_settings_menu,home_credits_menu,lan_screen,story_chapter_menu,
         saved_matches_menu,skirmish_setup,faction_selector,unit_art_gallery]
 
 # Menus remain full-screen opaque siblings. Only their PanelContainer
@@ -3053,13 +3220,15 @@ func _on_safe_command_visibility() -> void:
 func _safe_dialogs() -> Array:
     var dialogs: Array=[faction_gallery,new_game_dialog]
     if is_instance_valid(skirmish_setup) and is_instance_valid(skirmish_setup.map_editor):
-        var editor = skirmish_setup.map_editor
-        if editor is SkirmishSetup.MapEditor:
-            dialogs.append(editor._confirm)
+        # The workshop tools ask before leaving; the 3D editor saves instead.
+        var prompt: Variant = skirmish_setup.map_editor.get("_confirm")
+        if prompt is ConfirmationDialog:
+            dialogs.append(prompt)
     if is_instance_valid(home_menu):
         dialogs.append(home_menu._exit_dialog)
     if is_instance_valid(command_menu):
         dialogs.append(command_menu.command_confirm_exit)
+        dialogs.append(command_menu.surrender_confirm_dialog)
         dialogs.append(command_menu.production_confirm_dialog)
     return dialogs
 
@@ -3182,6 +3351,13 @@ func _sync_tactical_layout_visibility() -> void:
 func _show_home_menu() -> void:
     _startup_navigation_pending = false
     _close_live_3d_for_navigation()
+    if lan_match != null:
+        # The rival is waiting: leaving is asked for, never done on the way.
+        _close_results_screen()
+        command_menu.hide()
+        _refresh_lan()
+        _reveal_screen(lan_screen)
+        return
     _pending_visual_factions.clear()
     if faction_selector != null:
         faction_selector.hide()
@@ -3195,20 +3371,53 @@ func _show_home_menu() -> void:
     home_credits_menu.hide()
     home_menu.show()
     _reveal_screen(home_menu)
+    AdBreak.take(self)
 
 func _open_saved_matches_from_home() -> void:
     home_menu.hide()
     skirmish_setup.hide()
-    saved_matches_menu.refresh_slots()
+    saved_matches_menu.against_computer = board.ai_enabled
+    saved_matches_menu.open_for(false,false)
     _reveal_screen(saved_matches_menu)
 
+func _open_saved_matches_from_battle(saving: bool) -> void:
+    if saving and board._ai_running:
+        board.message = "Espera a que termine el turno enemigo para guardar."
+        command_menu.say(board.message,false)
+        return
+    if _lan_forbids():
+        command_menu.say(board.message,false)
+        return
+    command_menu.hide()
+    _close_live_3d_for_navigation()
+    _resume_default_3d_after_overlay = _default_live_3d
+    saved_matches_menu.against_computer = board.ai_enabled
+    saved_matches_menu.open_for(saving,true)
+    _reveal_screen(saved_matches_menu)
+
+# Back to where it was opened from: the main menu or the battle.
 func _back_from_saved_matches() -> void:
     saved_matches_menu.hide()
+    if saved_matches_menu.over_battle:
+        command_menu.open_for(board,"Batalla")
+        _reveal_screen(command_menu)
+        return
     _reveal_screen(home_menu)
 
+# The battle that goes on is the one in the automatic save. When a copy
+# changes it, the old one must not be written over it by the next order.
+func _after_copy(battle: bool) -> void:
+    if not battle:
+        return
+    if not board.resume_autosave():
+        board.autosave_enabled = false
+        board.new_game()
+        board.autosave_enabled = true
+    _sync_restored_battle()
+
 func _load_saved_match(path: String) -> void:
-    # The save UI only emits the two existing, fixed save paths.
-    if path not in [SavedMatchesMenu.AUTO_PATH,SavedMatchesMenu.MANUAL_PATH]:
+    # The save UI only emits the paths of its slots.
+    if SaveSlots.key_of(path).is_empty():
         return
     if _load_game(path):
         saved_matches_menu.hide()
@@ -3226,6 +3435,10 @@ func _continue_from_home() -> void:
     _schedule_default_battle_3d()
 
 func _prepare_skirmish() -> void:
+    if lan_match != null:
+        _show_home_menu()
+        return
+    skirmish_setup.set_duel(false)
     _close_live_3d_for_navigation()
     _close_results_screen()
     home_menu.hide()
@@ -3233,21 +3446,33 @@ func _prepare_skirmish() -> void:
     saved_matches_menu.hide()
     command_menu.hide()
     faction_selector.hide()
+    if board.campaign_locked or not board.modern_roster:
+        # Nothing to continue from: a map of its own with everything in it.
+        var factions: Dictionary = Identity.from_state(board.state)
+        skirmish_setup.apply_defaults()
+        skirmish_setup.seed_picker.value = randi_range(Scenarios.MIN_SEED,Scenarios.MAX_SEED)
+        skirmish_setup.set_factions(Identity.resolved(factions))
+        _reveal_screen(skirmish_setup)
+        AdBreak.take(self)
+        return
     skirmish_setup.load_choices({
         "enemy_intel":int(board.state.get("enemy_intel")=="basic"),
+        "level":Difficulty.preferred(),
+        "rounds":board.state.get("round_limit",0),
         "signal_target":board.state.get("control",{}).get("target",SkirmishSetup.Relays.DEFAULT_TARGET),
-        "evolution":board.state.get("economy",{}).get("facility_progression",false),
+        "format":Identity.Commands.format_of(board.state.get("economy")),
+        "nations":board.state.get("economy",{}).get(Identity.Commands.FIELD,{}).get(Identity.Commands.NATIONS,[]),
         "factions":Identity.from_state(board.state),
         "scenario":scenario_picker.get_selected_id(), "size":map_size_picker.get_selected_id(),
         "roster":roster_picker.get_selected_id(), "fog":fog_picker.get_selected_id(),
         "weather":weather_picker.get_selected_id(),
         "biome":biome_picker.get_selected_id(),
-        "weather_cycle":weather_cycle_picker.get_selected_id(),
         "economy":economy_picker.get_selected_id(), "objective":relay_picker.get_selected_id(),
         "balance":balance_picker.get_selected_id(), "first":first_picker.get_selected_id(),
         "seed":int(map_seed_picker.value)
     })
     _reveal_screen(skirmish_setup)
+    AdBreak.take(self)
 
 func _open_faction_selection() -> void:
     skirmish_setup.hide()
@@ -3268,11 +3493,10 @@ func _confirm_faction_selection(values: Dictionary) -> void:
 func _back_from_skirmish() -> void:
     _pending_visual_factions.clear()
     skirmish_setup.hide()
+    if _lan_creating:
+        _open_lan_screen()
+        return
     _reveal_screen(home_menu)
-
-func _show_advanced_skirmish() -> void:
-    skirmish_setup.hide()
-    _set_compact_hud(false)
 
 func _start_skirmish_setup(configuration: Dictionary) -> void:
     scenario_picker.select(int(configuration["scenario"]))
@@ -3290,8 +3514,13 @@ func _start_skirmish_setup(configuration: Dictionary) -> void:
     var target:Variant = configuration.get("signal_target")
     _pending_signal_target = target if target is int and target in SkirmishSetup.SIGNAL_TARGETS else SkirmishSetup.Relays.DEFAULT_TARGET
     _pending_evolution = configuration.get("evolution",false)
+    _pending_format = str(configuration.get("format",""))
+    _pending_nations = configuration.get("nations",[])
+    _pending_without = configuration.get("without",[])
     _pending_visual_factions = Identity.resolved(configuration.get("factions",{}))
     _pending_enemy_intel_basic = int(configuration.get("enemy_intel",0)) == 1
+    board.computer_level = str(configuration.get("level",""))
+    board.round_limit = int(configuration.get("rounds",0))
     _new_game()
 
 func _open_arsenal_from_home() -> void:
@@ -3307,6 +3536,165 @@ func _return_home_from_arsenal() -> void:
     if _gallery_from_home:
         _gallery_from_home = false
         _show_home_menu()
+
+# --- match between two phones over Wi-Fi ---------------------------------
+
+func _open_lan_screen() -> void:
+    _lan_creating = false
+    skirmish_setup.set_duel(false)
+    home_menu.hide()
+    _show_lan_start()
+    _reveal_screen(lan_screen)
+
+func _show_lan_start(note: String = "") -> void:
+    lan_screen.show_start(note,not LanMatch.unfinished().is_empty(),LanMatch.last_code())
+
+# The duel this phone was keeping when Android closed the game.
+func _restore_lan_match() -> void:
+    var kept: Dictionary = LanMatch.unfinished()
+    if kept.is_empty():
+        _show_lan_start("Esa partida ya no se puede recuperar.")
+        return
+    _new_lan_match()
+    if not lan_match.resume(kept):
+        _leave_lan_match("Este teléfono no está en ninguna red Wi-Fi. Conéctate a una o activa el punto de acceso y vuelve a intentarlo.")
+        return
+    lan_match.rival_arrived.connect(_begin_lan_battle)
+    board.play_remote(lan_match,kept["state"])
+    _set_compact_hud(OS.has_feature("mobile"))
+    _sync_restored_battle()
+    _refresh_lan()
+    _reveal_screen(lan_screen)
+
+func _close_lan_screen() -> void:
+    lan_screen.hide()
+    _reveal_screen(home_menu)
+
+func _create_lan_match() -> void:
+    lan_screen.hide()
+    _prepare_skirmish()
+    _lan_creating = true
+    skirmish_setup.set_duel(true)
+
+func _new_lan_match() -> void:
+    lan_match = LanMatch.new()
+    lan_match.computer_in_background = BattleViewMode.always_3d()
+    add_child(lan_match)
+    lan_match.status_changed.connect(_refresh_lan)
+
+func _host_lan_match() -> void:
+    _lan_creating = false
+    skirmish_setup.set_duel(false)
+    _new_lan_match()
+    if not lan_match.host(board.state):
+        _leave_lan_match("Este teléfono no está en ninguna red Wi-Fi. Conéctate a una o activa el punto de acceso y vuelve a intentarlo.")
+        return
+    lan_match.rival_arrived.connect(_begin_lan_battle)
+    board.play_remote(lan_match,{})
+    _refresh_lan()
+    _reveal_screen(lan_screen)
+
+func _join_lan_match(code: String) -> void:
+    _new_lan_match()
+    lan_match.joined.connect(_enter_lan_battle)
+    lan_match.finished.connect(_leave_lan_match)
+    if not lan_match.join(code):
+        _leave_lan_match("Ese código no es válido. Revisa las diez letras y números.")
+        return
+    _refresh_lan()
+
+func _enter_lan_battle() -> void:
+    _close_results_screen()
+    board.play_remote(lan_match,lan_match.view)
+    _set_compact_hud(OS.has_feature("mobile"))
+    _sync_restored_battle()
+    _resume_lan_battle()
+
+# The first phone: its board has just been dealt with the people who came.
+func _begin_lan_battle() -> void:
+    if lan_match.teams():
+        board.message = "Partida por Wi-Fi."
+        _sync_restored_battle()
+    _resume_lan_battle()
+
+func _resume_lan_battle() -> void:
+    lan_screen.hide()
+    _refresh_lan()
+    _schedule_default_battle_3d()
+
+func _next_lan_network() -> void:
+    lan_match.next_network()
+    _refresh_lan()
+
+# Back to the battle that was saved before the match.
+func _leave_lan_match(note: String = "") -> void:
+    _close_live_3d_for_navigation()
+    _close_results_screen()
+    board.stop_remote()
+    lan_match.leave()
+    lan_match.queue_free()
+    lan_match = null
+    board.ai_enabled = true
+    if board.autosave_enabled == false:
+        if not board.resume_autosave():
+            board.new_game()
+        board.autosave_enabled = true
+        _sync_restored_battle()
+    _refresh_lan()
+    _show_lan_start(note)
+    _reveal_screen(lan_screen)
+
+func _lan_forbids() -> bool:
+    if lan_match == null:
+        return false
+    board.message = "No disponible en una partida por Wi-Fi."
+    return true
+
+func _refresh_lan() -> void:
+    if _lan_notice == null:
+        var layer := CanvasLayer.new()
+        layer.layer = 40
+        add_child(layer)
+        _lan_notice = PanelContainer.new()
+        _lan_notice.name = "AvisoWifi"
+        _lan_notice.add_theme_stylebox_override("panel",GameUiTheme.box_style(Color("#102332F2"),GameUiTheme.GOLD,9,9))
+        _lan_notice.theme = theme
+        layer.add_child(_lan_notice)
+        _lan_notice.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+        _lan_notice.grow_horizontal = Control.GROW_DIRECTION_BOTH
+        _lan_notice.offset_top = 74
+        var row := HBoxContainer.new()
+        row.add_theme_constant_override("separation",14)
+        _lan_notice.add_child(row)
+        _lan_notice_text = Label.new()
+        _lan_notice_text.add_theme_font_size_override("font_size",18)
+        row.add_child(_lan_notice_text)
+        var options := Button.new()
+        options.text = "OPCIONES"
+        options.custom_minimum_size = Vector2(110,44)
+        options.pressed.connect(_show_home_menu)
+        _lan_relief = Button.new()
+        _lan_relief.text = "QUE SIGA LA IA"
+        _lan_relief.custom_minimum_size = Vector2(160,44)
+        _lan_relief.pressed.connect(func(): lan_match.relieve())
+        row.add_child(_lan_relief)
+        GameUiTheme.emphasize(_lan_relief,"primary")
+        row.add_child(options)
+        GameUiTheme.emphasize(options,"secondary")
+        lan_screen.visibility_changed.connect(_refresh_lan)
+    if lan_match == null:
+        _lan_notice.hide()
+        return
+    var status: String = lan_match.status()
+    _lan_notice_text.text = status
+    var missed: bool = not lan_match.missed().is_empty()
+    _lan_relief.visible = missed and lan_match.hosting
+    _lan_notice.visible = lan_match.arrived and (missed or not lan_match.connected) and not lan_screen.visible and int(board.state.get("winner",-1)) == -1
+    var page := "playing" if lan_match.arrived else ("waiting" if lan_match.hosting else "joining")
+    if page != "playing" and lan_match.teams():
+        page = "lobby"
+    lan_screen.show_match(page,lan_match.code if lan_match.hosting else "",status,lan_match.networks.size())
+    lan_screen.show_seats(lan_match.seats,lan_match.command,lan_match.hosting)
 
 func _open_credits_from_home() -> void:
     home_menu.hide()
@@ -3325,19 +3713,22 @@ func _open_settings_from_home(category: int = 0) -> void:
     home_menu.hide()
     command_menu.hide()
     _command_from_home = false
+    home_settings_menu.academy = category == 2
     home_settings_menu.open_for(board,_minimap_preference,category)
     _reveal_screen(home_settings_menu)
 
 func _apply_home_setting(key: String) -> void:
     match key:
-        "isometric":
-            _toggle_isometric_view()
+        "ranges","fps":
+            _toggle_view_option(key)
         "minimap_enabled":
             _toggle_minimap()
         "battery_saver":
             _toggle_battery_saver()
         "ai_detailed":
             _toggle_ai_speed()
+        "full_screen":
+            _toggle_full_screen_battle()
         _:
             return
     home_settings_menu.sync_from(board,_minimap_preference)
@@ -3394,7 +3785,7 @@ func _site_navigation_context_available() -> bool:
         return false
     var winner: Variant = board.state.get("winner")
     var side: Variant = board.state.get("faction")
-    return winner is int and winner == -1 and side is int and side in [0,1] and (not board.ai_enabled or side == 0)
+    return winner is int and winner == -1 and side is int and side in [0,1] and Identity.Commands.at_the_controls(board.state,board.ai_enabled)
 
 func _focus_located_friendly(unit_id: String) -> bool:
     if unit_id.is_empty() or not board.state.get("units") is Array or not board.state.get("terrain") is Array or not Rules.valid_terrain(board.state["terrain"]):
@@ -3414,6 +3805,7 @@ func _focus_located_friendly(unit_id: String) -> bool:
     board.cancel_selection()
     board.selected_id = unit_id
     board.inspected_cell = cell
+    _show_in_3d = cell
     return true
 
 func _locate_objective_site(cell: Vector2i, category: String) -> void:
@@ -3430,6 +3822,7 @@ func _locate_objective_site(cell: Vector2i, category: String) -> void:
         return
     board.cancel_selection()
     board.inspected_cell = cell
+    _show_in_3d = cell
     board.message = "Objetivo localizado. Las órdenes tácticas siguen necesitando confirmación."
     board.queue_redraw()
     _close_objectives_radar()
@@ -3456,6 +3849,10 @@ func _locate_objective_unit(unit_id: String) -> void:
     board.queue_redraw()
     _close_objectives_radar()
 
+func _surrender_battle() -> void:
+    if board.surrender():
+        _close_command_menu()
+
 func _close_results_screen() -> void:
     if results_panel != null:
         results_panel.hide()
@@ -3477,6 +3874,9 @@ func _open_results_screen() -> void:
     # Main observes the winner. Release that modal before showing results,
     # just as end-turn and asynchronous AI completion already do.
     _close_live_3d_for_navigation()
+    _close_building_info() # It would stay on top of the report.
+    # Closing the report to look at the field shows it in 3D again.
+    _resume_default_3d_after_overlay = _default_live_3d
     if objectives_panel != null and objectives_panel.visible:
         _close_objectives_radar()
     command_menu.hide()
@@ -3496,7 +3896,7 @@ func _power_cue()->void:
     if board.can_develop():
         available=preload("res://scripts/core/CommanderPowers.gd").describe(board.state).ready
     command_menu_button.text="MANDO · PODER LISTO" if available else "CENTRO DE MANDO"
-    compact_menu_button.text="Poder" if available else "Menu"
+    compact_menu_button.text="Poder" if available else "Menú"
     if immersive_battle_hud!=null:
         var access:Button=immersive_battle_hud.menu_button
         access.text="★" if available else "☰"
@@ -3505,7 +3905,7 @@ func _power_cue()->void:
 
 func _open_command_menu() -> void:
     _command_from_home = false
-    var section := "Produccion" if board.selected_factory_pos != Vector2i(-1,-1) else ("Ejercito" if not board.selected_id.is_empty() or not board.inspected_enemy_id.is_empty() else "Batalla")
+    var section := "Producción" if board.selected_factory_pos != Vector2i(-1,-1) else ("Ejército" if not board.selected_id.is_empty() or not board.inspected_enemy_id.is_empty() else "Batalla")
     command_menu.open_for(board,section)
     _reveal_screen(command_menu)
 
@@ -3541,7 +3941,7 @@ func _open_site_production(site_pos: Vector2i) -> void:
     if building_info_panel != null:
         _dismissed_building_cell = site_pos
         building_info_panel.hide()
-    command_menu.open_for(board,"Produccion",true)
+    command_menu.open_for(board,"Producción",true)
     _reveal_screen(command_menu)
 
 func _focus_command_unit(unit_id: String) -> void:
@@ -3584,9 +3984,7 @@ func _apply_minimap_visibility() -> void:
         if _minimap_preference:
             immersive_battle_hud.radar.queue_redraw()
     if is_instance_valid(battle_3d_view) and battle_3d_view.immersive_hud != null:
-        battle_3d_view.immersive_hud.radar_panel.visible = _minimap_preference
-        if _minimap_preference:
-            battle_3d_view.immersive_hud.radar.queue_redraw()
+        battle_3d_view.set_radar_preference(_minimap_preference)
     _minimap_view_key = -1
     if enabled:
         battle_minimap.queue_redraw()
@@ -3595,6 +3993,21 @@ func _toggle_minimap() -> void:
     _minimap_preference = not _minimap_preference
     _apply_minimap_visibility()
     _save_display_preferences()
+    if command_menu != null:
+        command_menu.refresh_settings_controls()
+
+# The 3D view reads it every time it opens over a battle.
+func _toggle_full_screen_battle() -> void:
+    if not BattleViewMode.set_full_screen(not BattleViewMode.full_screen()):
+        board.message = "No se pudieron guardar los ajustes visuales."
+    if command_menu != null:
+        command_menu.refresh_settings_controls()
+
+func _toggle_view_option(key: String) -> void:
+    var saved: bool = (BattleViewMode.set_ranges(not BattleViewMode.ranges()) if key == "ranges"
+        else BattleViewMode.set_fps(not BattleViewMode.fps()))
+    if not saved:
+        board.message = "No se pudieron guardar los ajustes visuales."
     if command_menu != null:
         command_menu.refresh_settings_controls()
 
@@ -3615,21 +4028,79 @@ func _toggle_battery_saver() -> void:
         command_menu.refresh_settings_controls()
 
 # Android matches enter live 3D by default, but opaque navigation and
-# terminal screens never start an invisible GPU scene. The explicit 2D
-# exit remains available as an accessibility/performance fallback.
+# terminal screens never start an invisible GPU scene. The flat board under
+# it stays hidden (Edwin, 24-dic: no way to change the game to 2D).
+func _show_flat_board(shown: bool) -> void:
+    for layer in [main_layout,battle_hud_overlay]:
+        if is_instance_valid(layer):
+            layer.modulate.a = 1.0 if shown else 0.0
+
 func _schedule_default_battle_3d() -> void:
     # Confirmation dialogs can still be closing in the deferred frame.
     # Retain the request until the actual battlefield becomes available.
     _resume_default_3d_after_overlay = _default_live_3d
     if _resume_default_3d_after_overlay:
-        call_deferred("_open_default_battle_3d")
+        call_deferred("_prepare_default_battle_3d")
+
+# Android (21-dic): the first 3D opening built every model in one go and left
+# the screen frozen for seconds. The missing ones are now prepared one per
+# frame under a progress screen; then the battle opens as always. With nothing
+# missing it opens in the same frame.
+func _prepare_default_battle_3d() -> void:
+    var pending: Array[Dictionary] = []
+    if _default_3d_can_open():
+        var viewer: int = 0 if board.ai_enabled else int(board.state.get("faction",0))
+        var prefer: bool = battle_3d_view._prefer_high_quality if is_instance_valid(battle_3d_view) else _default_high_quality_3d
+        var high_quality: bool = prefer and not board.battery_saver
+        pending = BattleTerrain.pending_models(board.state,viewer,high_quality)
+        if not pending.is_empty():
+            _ready_battle_loading()
+            # The screen must be on display before the first long step.
+            if _battle_loading.advance(pending.size()):
+                BattleTerrain.prepare_model(board.state,viewer,high_quality,pending[0])
+            return
+    _open_default_battle_3d()
+    # Its units are at hand, but it is the first one with these biomes and
+    # effects: they are still drawn little by little.
+    if _live_3d_covers_board() and not (is_instance_valid(_battle_loading) and _battle_loading.visible):
+        if BattleLoading.Warmup.strange(battle_3d_view.preview) >= BattleLoading.FEW:
+            _ready_battle_loading()
+            _battle_loading.appear()
+        else:
+            BattleLoading.Warmup.slip(battle_3d_view.preview)
+    if is_instance_valid(_battle_loading) and not (_live_3d_covers_board() and _battle_loading.reveal(battle_3d_view._scene)):
+        _battle_loading.finish()
+
+func _ready_battle_loading() -> void:
+    if not is_instance_valid(_battle_loading):
+        _battle_loading = BattleLoading.new()
+        add_child(_battle_loading)
+    if not _battle_loading.visible:
+        _battle_loading.present(board.state,0 if board.ai_enabled else int(board.state.get("faction",0)),bool(board.ai_enabled))
+
+func _default_3d_can_open() -> bool:
+    if not _default_live_3d or board == null or board.state.is_empty():
+        return false
+    if is_instance_valid(main_layout) and not main_layout.visible:
+        return false # A whole-screen menu over the battle, such as the saved games.
+    if is_instance_valid(results_panel) and results_panel.visible:
+        return false
+    if _terminal_results_blocked() or not board.pending_order.is_empty():
+        return false
+    if (is_instance_valid(command_menu) and command_menu.visible) or (is_instance_valid(objectives_panel) and objectives_panel.visible):
+        return false
+    return not (is_instance_valid(battle_3d_view) and battle_3d_view.visible)
 
 func _open_default_battle_3d() -> void:
     if not _default_live_3d:
         _resume_default_3d_after_overlay = false
         return
-    if board == null or board.state.is_empty() or int(board.state.get("winner",-1)) != -1:
+    if board == null or board.state.is_empty():
         _resume_default_3d_after_overlay = false
+        return
+    if is_instance_valid(main_layout) and not main_layout.visible:
+        return
+    if is_instance_valid(results_panel) and results_panel.visible:
         return
     if _terminal_results_blocked() or not board.pending_order.is_empty():
         return
@@ -3670,12 +4141,19 @@ func _open_battle_3d() -> void:
             _resume_default_3d_after_overlay = _default_live_3d
             _open_site_production(site_pos))
     if not battle_3d_view.open_from_board(board):
+        # The only case left that shows the flat board: a battle that could
+        # not be drawn in 3D must still be playable.
+        _show_flat_board(true)
         board.message = "No se pudo abrir el terreno 3D de esta partida."
         board.queue_redraw()
     else:
+        _show_flat_board(not _default_live_3d)
         # The live view is created lazily; apply settings even on first open.
         _apply_minimap_visibility()
         _hide_2d_cards_under_3d()
+        if _show_in_3d != Vector2i(-1,-1):
+            battle_3d_view.point_out(_show_in_3d)
+    _show_in_3d = Vector2i(-1,-1)
 
 # True while the live 3D battle covers the 2D board and its HUD overlay.
 func _live_3d_covers_board() -> bool:
@@ -3717,48 +4195,55 @@ func _open_story_selector(chapter_id: int = 0) -> void:
     if chapter_id > 0:
         story_chapter_menu.focus_chapter(chapter_id)
     _reveal_screen(story_chapter_menu)
+    AdBreak.take(self)
 
 func _story_to_home() -> void:
     story_chapter_menu.hide()
     _reveal_screen(home_menu)
 
 func _launch_story_chapter(chapter_id: int) -> void:
+    # A finished chapter opens on its result, as always.
+    if CampaignAccess.act_status((chapter_id-1)/10).get(chapter_id) != "completed":
+        CampaignShell.announce(get_tree(),chapter_id)
     # Guard against stale UI signals and future chapters without real scenes.
     if chapter_id == 1:
         _open_campaign()
     elif chapter_id == 2 and CampaignAccess.can_start_c02():
-        get_tree().change_scene_to_file("res://scenes/CampaignChapter02.tscn")
+        _open_chapter(chapter_id)
     elif chapter_id == 3 and CampaignAccess.can_start_c03():
-        get_tree().change_scene_to_file("res://scenes/CampaignChapter03.tscn")
+        _open_chapter(chapter_id)
     elif chapter_id == 4 and CampaignAccess.can_start_c04():
-        get_tree().change_scene_to_file("res://scenes/CampaignChapter04.tscn")
+        _open_chapter(chapter_id)
     elif chapter_id == 5 and CampaignAccess.can_start_c05():
-        get_tree().change_scene_to_file("res://scenes/CampaignChapter05.tscn")
+        _open_chapter(chapter_id)
     elif chapter_id == 6 and CampaignAccess.can_start_c06():
-        get_tree().change_scene_to_file("res://scenes/CampaignChapter06.tscn")
+        _open_chapter(chapter_id)
     elif chapter_id == 7 and CampaignAccess.can_start_c07():
-        get_tree().change_scene_to_file("res://scenes/CampaignChapter07.tscn")
+        _open_chapter(chapter_id)
     elif chapter_id == 8 and CampaignAccess.can_start_c08():
-        get_tree().change_scene_to_file("res://scenes/CampaignChapter08.tscn")
+        _open_chapter(chapter_id)
     elif chapter_id == 9 and CampaignAccess.can_start_c09():
-        get_tree().change_scene_to_file("res://scenes/CampaignChapter09.tscn")
+        _open_chapter(chapter_id)
     elif chapter_id == 10 and CampaignAccess.can_start_c10():
-        get_tree().change_scene_to_file("res://scenes/CampaignChapter10.tscn")
+        _open_chapter(chapter_id)
     elif chapter_id == 11 and CampaignAccess.can_start_c11():
-        get_tree().change_scene_to_file("res://scenes/CampaignChapter11.tscn")
+        _open_chapter(chapter_id)
     elif chapter_id == 12 and CampaignAccess.can_start_c12():
-        get_tree().change_scene_to_file("res://scenes/CampaignChapter12.tscn")
+        _open_chapter(chapter_id)
     elif chapter_id == 13 and CampaignAccess.can_start_c13():
-        get_tree().change_scene_to_file("res://scenes/CampaignChapter13.tscn")
+        _open_chapter(chapter_id)
     else:
         var scene: String = CampaignAccess.scenario_scene(chapter_id)
         if not scene.is_empty():
-            get_tree().change_scene_to_file(scene)
+            _open_chapter(chapter_id,scene)
+
+func _open_chapter(number: int, scene: String = "") -> void:
+    Curtain.open(get_tree(),number,scene if not scene.is_empty() else "res://scenes/CampaignChapter%02d.tscn" % number)
 
 func _open_campaign() -> void:
     # Main keeps the existing skirmish autosave unchanged. Campaign resumes
     # independently when its own scene opens.
-    get_tree().change_scene_to_file("res://scenes/CampaignChapter01.tscn")
+    _open_chapter(1)
 
 func _open_faction_gallery() -> void:
     if faction_gallery != null:

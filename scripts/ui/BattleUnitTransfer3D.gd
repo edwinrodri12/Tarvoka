@@ -1,18 +1,26 @@
 extends RefCounted
 
-# Synchronous, one rebuild only. These rigs use public motion and never
-# receive independent camera LOD, weather swaps or wreck ownership. An
-# idle Guard may keep its existing primitives for the next scene of the
-# same battle. There is no Guard template outside that scene. Engineers
-# still release their scene-owned indices. The G13 driver keeps ownership
-# of its own active actor until the old scene is disposed.
+# Synchronous, one rebuild only. Confirming an order rebuilds the whole public
+# scene, and most of that time went into building again units that did not
+# change. A model no animation has touched since it was built is handed to the
+# next scene; any difference in its key falls back to a normal build.
+# Ships and strike aircraft keep their own wreck and pose owners: never here.
+# Engineers release their Android index before collect() runs.
+# The G13 driver keeps ownership of its own active actor (FLAG) until the old
+# scene is disposed.
 const Cache = preload("res://scripts/ui/UnitModelTemplateCache.gd")
-const Models = preload("res://scripts/ui/UnitModels3D.gd")
 const G13Actions = preload("res://scripts/ui/G13BattleActionsV70.gd")
 const ROLES := ["scout", "assault", "piercer", "tank", "bulwark",
-    "ew", "logistics", "uav_recon", "attack_heli", "line", "mobile_aa"]
+    "ew", "logistics", "uav_recon", "attack_heli",
+    "line", "engineer", "artillery", "apc", "ifv", "spg", "sam",
+    "fpv", "mlrs", "mobile_aa",
+	"infantry_commando", "infantry_sniper", "infantry_logistic", "infantry_medic"]
+static var INFANTRY: Array = preload("res://scripts/core/UnitRoles.gd").INFANTRY
 const TOKEN := &"battle_rebuild_key"
 const REST := &"battle_rebuild_transform"
+const COUNTS := &"battle_rebuild_counts"
+# Set by every driver that moves, poses or decorates a live model.
+const TOUCHED := &"tarvoka_model_touched"
 var _detached := {}
 var reused := 0
 
@@ -22,7 +30,7 @@ func collect(scene: Node3D, playing: Dictionary) -> void:
     for child in scene.get_children():
         if not (child is Node3D and child.has_meta(TOKEN) and child.has_meta(REST)):
             continue
-        if child.is_queued_for_deletion() or not child.visible or child.has_meta(G13Actions.FLAG):
+        if child.has_meta(TOUCHED) or child.has_meta(G13Actions.FLAG) or child.is_queued_for_deletion() or not child.visible:
             continue
         var name := str(child.name)
         if not name.begins_with("Unidad3D_"):
@@ -33,31 +41,24 @@ func collect(scene: Node3D, playing: Dictionary) -> void:
         scene.remove_child(child)
         _detached[id] = child
 
-# Called from the normal build path AFTER fog, slot and LOD resolution.
-# Even identical skins never cross unit IDs, positions, teams or roles.
-func obtain(unit: Dictionary, art: String, paint: int, finish: bool, level: int) -> Node3D:
-    var role := str(unit.get("role",""))
-    var standard_guard := role == "line" and art == "line"
-    if role not in ROLES or (not standard_guard and not Cache.supports(art)):
-        return Cache.build(art,paint,finish,level)
-    var key := [role, unit.pos, unit.faction, unit.hp, unit.get("kit"), unit.get("merit"),
-        art, paint, finish, level]
-    var id := str(unit.id)
+# Called from the normal build path AFTER the fog filter, so a unit that went
+# out of sight never claims its model. Models never cross unit IDs. The key
+# (BattleTerrain3D._reuse_key) covers role, side, art, HP, evolution, quality,
+# detail slot and, for infantry, the exact tile and ground.
+func claim(id: String, key: Array) -> Node3D:
     var prior: Node3D = _detached.get(id)
-    if is_instance_valid(prior) and prior.get_meta(TOKEN) == key:
-        _detached.erase(id)
-        reused += 1
-        Models.restore_model_pose(art,prior)
-        prior.transform = prior.get_meta(REST)
-        # Ground contact is sampled again from the NEW public terrain.
-        prior.remove_meta("tarvoka_infantry_ground_contact")
-        prior.remove_meta("tarvoka_infantry_ground_offset")
-        return prior
-    var model: Node3D = Cache.build(art,paint,finish,level)
-    if model != null:
-        model.set_meta(TOKEN,key)
-        model.set_meta(REST,model.transform)
-    return model
+    if not is_instance_valid(prior) or prior.get_meta(TOKEN) != key:
+        return null
+    _detached.erase(id)
+    reused += 1
+    return prior
+
+# A freshly built model, already placed on its tile. Counters are the render
+# statistics it added, repeated when the next scene adopts it.
+func register(model: Node3D, key: Array, counters: PackedInt32Array) -> void:
+    model.set_meta(TOKEN,key)
+    model.set_meta(REST,model.transform)
+    model.set_meta(COUNTS,counters)
 
 # Includes unclaimed models that died, went out of sight, changed art or
 # were excluded by a failed scene build. No cache survives the frame.

@@ -12,6 +12,7 @@ const Batch=preload("res://scripts/ui/A06TacticalBatch.gd")
 var failures:int=0
 
 func _initialize()->void:
+    preload("res://tests/reduced_models.gd").units()
     _run.call_deferred()
 
 func check(ok:bool,label:String)->void:

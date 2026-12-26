@@ -9,6 +9,7 @@ const Opening = preload("res://scripts/core/OpeningBalance.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const TacticalHints = preload("res://scripts/core/TacticalHints.gd")
 const CampOverlay = preload("res://scripts/ui/CampMapOverlay.gd")
+const Identity = preload("res://scripts/ui/FactionIdentity.gd")
 
 # Faction-aware facts for the landscape command dashboard. This is a
 # display-only observer: the owning side can see its full army, while enemy
@@ -40,7 +41,7 @@ static func operational_snapshot(state: Dictionary, viewer: int) -> Dictionary:
                     summary["attack_ready"] += 1
                 if not moved and unit.get("move_points") is int and unit["move_points"] > 0 and (not unit.has("fuel") or unit["fuel"] is int) and Logistics.movement_budget(unit) > 0:
                     summary["move_ready"] += 1
-        elif not fog or visible.has(unit["pos"]):
+        elif not fog or Visibility.sees(state,viewer,visible,unit):
             summary["contacts"] += 1
     return summary
 
@@ -50,10 +51,10 @@ static func field_summary(state: Dictionary, viewer: int = 0) -> String:
     if viewer not in [0,1]:
         return ""
     var facts: Dictionary = operational_snapshot(state,viewer)
-    var friendly := "%s: unidades %d | mover %d | atacar %d | HP %d" % ["AZUL" if viewer == 0 else "ROJO",facts["allies"],facts["move_ready"],facts["attack_ready"],facts["hp"]]
+    var friendly := "%s: unidades %d | mover %d | atacar %d | PV %d" % [Identity.team_name(state,viewer,viewer).to_upper(),facts["allies"],facts["move_ready"],facts["attack_ready"],facts["hp"]]
     if facts["fog"]:
         return friendly + "\nContactos enemigos visibles: %d (otros pueden estar ocultos)" % facts["contacts"]
-    return friendly + "\n%s: %d unidades activas" % ["ROJO" if viewer == 0 else "AZUL",facts["contacts"]]
+    return friendly + "\n%s: %d unidades activas" % [Identity.team_name(state,1-viewer,viewer).to_upper(),facts["contacts"]]
 
 # Legacy callers must not bypass the confirmed terminal report or expose
 # concealed enemy totals during an active battle.
@@ -105,7 +106,7 @@ static func pending_preview(state: Dictionary, pending: Dictionary) -> String:
     var unit_id := str(pending.get("unit_id", ""))
     var cell = pending.get("cell", null)
     if unit_id.is_empty() or not (cell is Vector2i):
-        return "Orden invalida. Cancela la seleccion."
+        return "Orden inválida. Cancela la selección."
     var kind:String=str(pending.get("kind",""))
     if kind in ["deploy_camp","attack_camp"]:
         var intent:Dictionary=TacticalHints.camp_intent(state,unit_id,cell)
@@ -118,11 +119,11 @@ static func pending_preview(state: Dictionary, pending: Dictionary) -> String:
     if kind=="attack":
         var target:Dictionary=TacticalHints.attack_options(state,unit_id,cell).get(str(pending.get("target_id","")),{})
         if target.is_empty():
-            return "El objetivo ya no esta disponible. Cancela la seleccion."
+            return "El objetivo ya no está disponible. Cancela la selección."
         var bonus: int = int(target.get("terrain_attack_bonus",0))
         var cover: int = int(target.get("terrain_defense_cover",0))
         var position_note := " | terreno ATQ %+d, cobertura +%d%s" % [bonus, cover, ", flanqueo" if bool(target.get("flanked",false)) else ""]
-        return "ATAQUE PREPARADO: %s contra %s | dano previsto %d HP al enemigo | respuesta posible hasta -%d HP propios%s.\nConfirma o toca el objetivo otra vez." % [
+        return "ATAQUE PREPARADO: %s contra %s | daño previsto %d PV al enemigo | respuesta posible hasta -%d PV propios%s.\nConfirma o toca el objetivo otra vez." % [
             unit_id, str(target["id"]), int(target["damage"]), int(target.get("counter_damage",0)), position_note
         ]
     var hints:Dictionary=TacticalHints.for_unit(state,unit_id)
@@ -130,4 +131,4 @@ static func pending_preview(state: Dictionary, pending: Dictionary) -> String:
         return "MOVIMIENTO PREPARADO: %s a (%d,%d) | costo %d.\nConfirma o toca el destino otra vez." % [
             unit_id, cell.x + 1, cell.y + 1, int(hints["moves"][cell])
         ]
-    return "El destino ya no esta disponible. Cancela la seleccion."
+    return "El destino ya no está disponible. Cancela la selección."

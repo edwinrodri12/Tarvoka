@@ -29,7 +29,7 @@ const TURRET_GUARDS=4
 const ROOF_BARS=2
 
 static func _enamel(original:StandardMaterial3D)->StandardMaterial3D:
-    var coat:=original.duplicate(true) as StandardMaterial3D
+    var coat:=original.duplicate() as StandardMaterial3D
     var c:Color=original.albedo_color
     # Enhance legibility without changing the official hue per faction.
     coat.albedo_color=Color.from_hsv(

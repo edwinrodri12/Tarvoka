@@ -151,16 +151,16 @@ func _check_3d_viewport_size_owner() -> void:
     layout.holder = holder
     layout.preview = preview
     # Independent expected shrink factors. Normal rendering now uses native
-    # resolution up to 1280x800. Battery saver overrides high quality.
+    # resolution up to 1600x900, so a 20:9 phone is not halved. Battery saver overrides high quality.
     var settings := ViewportSettings.new()
     layout._live_board = settings
     for sample in [
         [Vector2i(560,280),1,1,1],
         [Vector2i(1280,720),1,2,1],
-        [Vector2i(1600,900),2,3,1],
+        [Vector2i(1600,900),1,3,1],
         [Vector2i(1080,1200),2,3,1],
         [Vector2i(2560,1440),2,4,1],
-        [Vector2i(2880,1620),3,5,2],
+        [Vector2i(2880,1620),2,5,2],
     ]:
         holder.size = Vector2(sample[0])
         for profile in [[false,false,1],[true,false,2],[false,true,3],[true,true,2]]:
@@ -210,8 +210,8 @@ func _run() -> void:
     assert(not bool(tank["can_capture"]))
     assert(bool(tank["road_fast"]))
     assert(int(tank["fuel_capacity"]) > 0)
-    assert(bool(Compare.candidate(modern,my_factory,"scout")["can_capture"]))
-    assert(Compare.candidate(modern,my_factory,"scout")["available"])
+    assert(bool(Compare.candidate(modern,my_factory,"line")["can_capture"]))
+    assert(Compare.candidate(modern,my_factory,"line")["available"])
     assert(modern == saved) # Comparing doesn't buy.
 
     var spent: Dictionary = modern.duplicate(true)
@@ -285,7 +285,7 @@ func _run() -> void:
     board.selected_id = "A"
     view._process(0.0)
     assert(view.sidebar_dossier.visible and view.compact_dossier.visible)
-    assert(view.sidebar_dossier._name.text.contains("HP"))
+    assert(view.sidebar_dossier._name.text.contains("PV"))
     assert(view.compact_dossier._stats.text.contains("MOV"))
     assert(not view.compact_info_body.visible) # Visual compact stats replace duplicate prose.
     assert(board.state == ui_snapshot)

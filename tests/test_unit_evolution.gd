@@ -88,5 +88,5 @@ func _initialize()->void:
     var renewed:Dictionary=Session.end_turn(captured).state
     Economy.site_at(renewed.economy,Vector2i(7,1)).owner=1
     assert(Session.end_turn(renewed).state.units[0].merit==6)
-    print("PASS refits: 32 roles, 64 tier III choices, AI, saves, forged stats, attack I–III, elite, counterfire, capture and supply")
+    print("PASS refits: 36 roles, 72 tier III choices, AI, saves, forged stats, attack I–III, elite, counterfire, capture and supply")
     quit()

@@ -85,7 +85,7 @@ static func estimate(state: Dictionary, pending: Dictionary) -> Dictionary:
         "defender_after":maxi(0,enemy_hp-dealt),
         "lethal":bool(entry.get("defeated",false)),
         "explanation":"  ·  ".join(notes),
-        "counter_note":"Respuesta enemiga MAXIMA estimada. La municion y reaccion rival no son visibles."
+        "counter_note":"Respuesta enemiga MÁXIMA estimada. La munición y reacción rival no son visibles."
     }
 
 

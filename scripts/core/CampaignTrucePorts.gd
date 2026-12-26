@@ -5,7 +5,7 @@ static func definition() -> Dictionary:
         "title":"Puertos para una tregua","faction":6,"counterpart":"PUERTOS · CORREDOR DE AYUDA",
         "briefing":"Turquesa ofrece escolta a un carguero. Un submarino cruza el canal y el puerto neutral prohíbe abrir un segundo frente.",
         "objective":"Con F usa el sonar en SONDA. Lleva C a los dos muelles y entrega los lotes con APOYO. La patrulla neutral debe sobrevivir.",
-        "optional":"La fragata M04 puede contener el contacto submarino tras el barrido. Evita el banco central y conserva la escolta.",
+        "optional":"La fragata puede contener el contacto submarino tras el barrido. Evita el banco central y conserva la escolta.",
         "closing":"Los dos puertos aceptan mantener la ruta sin exigir una alianza. El primer cargamento permite reparar el nudo común.",
         "limit":9,"map":["..~~~~~~..","..~~~~~~~.",".~~~~~~~~.","~~~..~~~~~","~~~..~~~~~","~~~~~~~~~.",".~~~~~~~~.","..~~~~~~.."],
         "units":{"F":["frigate",2,2],
@@ -20,7 +20,7 @@ static func definition() -> Dictionary:
             "east":{"actor":"C","cell":Vector2i(8,5),"label":"ESTE","after":["west","sonar"]}
         },
         "required":["sonar","west","east"],
-        "fog":true,"restrict":identified,"award":"VICTORIA · PERFIL M04 DESBLOQUEADO",
+        "fog":true,"restrict":identified,"award":"VICTORIA · FRAGATA DESBLOQUEADA",
         "events":{
             "sonar":"El sonar identifica el contacto militar. El otro eco es la patrulla neutral.",
             "west":"El primer puerto recibe los medicamentos.",

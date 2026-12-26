@@ -5,7 +5,7 @@ static func definition() -> Dictionary:
         "title":"El proyectil ausente","faction":0,"counterpart":"ARCHIVO · ESCOLTA AÉREA",
         "briefing":"Norte encuentra una salida de material en el intervalo de silencio. Hay que sacar el libro de guardia.",
         "objective":"Recupera el libro con R y vuelve al oeste. F debe interceptar los dos drones antes de que alcancen el archivo.",
-        "optional":"F es un A07 con dos disparos. Usa APOYO en ARCHIVO y SALIDA. El registro del hangar es opcional.",
+        "optional":"F es un caza con dos disparos. Usa APOYO en ARCHIVO y SALIDA. El registro del hangar es opcional.",
         "closing":"La salida aparece en el libro pero falta en el parte oficial. Norte acepta investigar la posibilidad de fuego propio.",
         "limit":8,"map":["..f...^^f.",".===...f..","..f.===...","f....f....","==========","f..ff..f..",".==..====.","ff.^^...ff"],
         "units":{"F":["fighter",3,2,{"ammo":2}],
@@ -20,7 +20,7 @@ static func definition() -> Dictionary:
             "exit":{"actor":"R","cell":Vector2i(1,4),"label":"SALIDA","after":["book"],"condition":clear_sky}
         },
         "required":["book","exit"],
-        "award":"VICTORIA · A07 DESBLOQUEADO",
+        "award":"VICTORIA · CAZA MULTIFUNCIÓN DESBLOQUEADO",
         "events":{
             "book":"La hoja del turno se conserva. Falta un asiento en la copia enviada.",
             "log":"El hangar también conserva una hora de salida.",

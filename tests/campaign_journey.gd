@@ -36,17 +36,22 @@ const C24 = preload("res://tests/test_playable_campaign_c24.gd")
 const C26 = preload("res://tests/test_playable_campaign_c26.gd")
 const C27 = preload("res://tests/test_playable_campaign_c27.gd")
 
+# The chapter with its tank and the vehicle of the rival is another fight.
+const EXERCISE := [["move:C01_N1:3:3","move:C01_N2:4:4","move:C01_N3:4:6"],["move:C01_N1:4:2","move:C01_N2:5:5","move:C01_N3:5:4"]]
+const REINFORCED := [["move:C01_N1:3:3","move:C01_N3:3:4","move:V1:5:4","move:C01_N2:4:4"],
+    ["attack:V1:W1","move:C01_N1:4:2","attack:C01_N1:C01_R1","move:C01_N2:5:5","move:C01_N3:3:2"]]
+
 static func exercise() -> Dictionary:
     var mission := First.start_c01()
     # The two exposed guards cannot both survive the normal AI response
     # without the third guard. Match TouchBoard's action budget and policy.
-    for destinations in [[Vector2i(3,3),Vector2i(4,4),Vector2i(4,6)],
-            [Vector2i(4,2),Vector2i(5,5),Vector2i(5,4)]]:
+    for orders in REINFORCED if First.Maps.edition_of(mission) == First.Maps.LATEST else EXERCISE:
         var battle: Dictionary = mission["battle"]
-        for index in range(3):
-            var move := Battle.move(battle,"C01_N%d" % (index+1),destinations[index])
-            assert(move["valid"])
-            battle = move["state"]
+        for order in orders:
+            var words: PackedStringArray = order.split(":")
+            var done: Dictionary = Battle.attack(battle,words[1],words[2]) if words[0] == "attack" else Battle.move(battle,words[1],First.Maps.at(battle,Vector2i(words[2].to_int(),words[3].to_int())))
+            assert(done["valid"])
+            battle = done["state"]
         for side in [0,1]:
             if side == 1:
                 var actions := 0
@@ -63,7 +68,6 @@ static func exercise() -> Dictionary:
             mission = First.after_phase(mission,battle,side)
     assert(mission["status"] == "completed" and mission["phase_count"] == 4)
     return mission
-
 static func _route(rules: GDScript, path: Array) -> Dictionary:
     var state: Dictionary = rules.start()
     for order in path:

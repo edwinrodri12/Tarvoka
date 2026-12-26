@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
 const Field = preload("res://scripts/core/CampaignGroundField.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const Move = preload("res://scripts/core/MoveActions.gd")
@@ -10,6 +11,7 @@ const Escort = preload("res://scripts/core/CampaignEscort.gd")
 const Checkpoint = preload("res://scripts/core/CampaignReplayCheckpoint.gd")
 
 const CHAPTER := "C14"
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 const LIMIT := 9
 const DEPOT := Vector2i(4,3)
 const CREW := Vector2i(4,4)
@@ -19,7 +21,7 @@ const ENEMIES := {"N":DEPOT,"P":Vector2i(5,5),"S":Vector2i(6,2)}
 const EVENTS := {
     "batch":"SUPERVISIÓN: El primer lote está listo. Falta mantener encendida la nave.",
     "crew":"CONTROL: El segundo lote libera a la cuadrilla. Escoltadla hacia la salida oeste.",
-    "spg":"TALLER: G10 en posición para la próxima ronda. Tiene alcance largo pero no dispara en contacto.",
+    "spg":"TALLER: La artillería está en posición para la próxima ronda. Tiene alcance largo pero no dispara en contacto.",
     "evacuated":"CONTROL: La cuadrilla está fuera de la zona industrial.",
     "win":"El último lote salió de la nave. Las máquinas se apagan después de evacuar a la cuadrilla."
 }
@@ -36,7 +38,10 @@ static func terrain() -> Array:
         ["mountain","forest","plain","forest","plain","water","forest","plain","forest","mountain"]
     ]
 
-static func start() -> Dictionary:
+static func start(edition: int = Maps.edition) -> Dictionary:
+    return Maps.expand(CHAPTER,_opening(),edition)
+
+static func _opening() -> Dictionary:
     var map: Array = terrain()
     var units: Array = Logistics.equip_army([
         Roles.make_unit("G",0,Vector2i(4,5),"line"),
@@ -81,7 +86,7 @@ static func _event(state: Dictionary, id: String) -> void:
 static func _buy(state: Dictionary) -> bool:
     if state["produced"] < 2 or not state["artillery"].is_empty():
         return false
-    var result: Dictionary = Economy.purchase(state["field"],DEPOT,"spg")
+    var result: Dictionary = Economy.purchase(state["field"],Maps.at(state,DEPOT),"spg")
     if not result["valid"]:
         return false
     state["field"] = result["state"]
@@ -93,7 +98,7 @@ static func _escort(state: Dictionary, id: String, destination: Vector2i) -> boo
     if state["produced"] < 2:
         return false
     var field: Dictionary = state["field"]
-    var result: Dictionary = Escort.advance(state["crew"],field["units"],id,0,destination,EXIT,field["terrain"])
+    var result: Dictionary = Escort.advance(state["crew"],field["units"],id,0,destination,Maps.at(state,EXIT),field["terrain"])
     if not result["valid"]:
         return false
     state["crew"] = result["convoy"]
@@ -111,16 +116,16 @@ static func _end(state: Dictionary) -> void:
     var routing: Array = _routing(state)
     for enemy in ENEMIES:
         field["terrain"] = routing
-        Field.approach(field,enemy,1,ENEMIES[enemy])
+        Field.approach(field,enemy,1,Maps.at(state,ENEMIES)[enemy])
         field["terrain"] = real_terrain
-        for target in _player_units(state):
+        for target in Field.targets(field,enemy,_player_units(state)):
             if Field.fire(field,enemy,target,1):
                 break
     Field.occupy(field,state["ownership"],1)
     field["units"] = Turns.begin_turn(field["units"],0)
     field["economy"]["turn"] += 1
     state["crew"] = Escort.begin_turn(state["crew"])
-    if state["ownership"][DEPOT] == 1:
+    if state["ownership"][Maps.at(state,DEPOT)] == 1:
         state["status"] = "lost"
         state["failure"] = "depot"
         return
@@ -139,7 +144,7 @@ static func _resolve(state: Dictionary, ended: bool) -> void:
     elif state["produced"] == 3 and state["crew"]["arrived"] and not state["artillery"].is_empty():
         state["status"] = "won"
         _event(state,"win")
-    elif ended and state["turn"] == LIMIT:
+    elif ended and state["turn"] == Level.limit(state,LIMIT,CHAPTER):
         state["status"] = "lost"
         state["failure"] = "deadline"
     elif ended:
@@ -177,7 +182,7 @@ static func act(state: Dictionary, command: String) -> Dictionary:
 
 static func progress_text(state: Dictionary) -> String:
     var crew: String = "evacuada" if state["crew"]["arrived"] else ("en ruta" if state["produced"] >= 2 else "en la nave")
-    return "Ronda %d/%d · Producción %d/3 · Cuadrilla %s" % [state["turn"],LIMIT,state["produced"],crew]
+    return "Ronda %d/%d · Producción %d/3 · Cuadrilla %s" % [state["turn"],Level.limit(state,LIMIT,CHAPTER),state["produced"],crew]
 
 static func completed(state: Dictionary) -> bool:
     return state.get("status") == "won" and not encode(state).is_empty()

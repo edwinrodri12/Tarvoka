@@ -45,13 +45,16 @@ func _run() -> void:
 		if int(site["owner"]) != side:
 			continue
 		board.selected_factory_pos = site["pos"]
-		menu.open_for(board,"Produccion")
+		menu.open_for(board,"Producción")
+		# A city produces nothing: the menu opens another installation instead.
+		if board.selected_factory_pos != site["pos"]:
+			continue
 		if menu.production_purchase_buttons.size() > best_count:
 			best_count = menu.production_purchase_buttons.size()
 			best = site["pos"]
 	check(best_count >= 3, "a factory offers at least three roles (%d)" % best_count)
 	board.selected_factory_pos = best
-	menu.open_for(board,"Produccion")
+	menu.open_for(board,"Producción")
 	var roles: Array = menu.production_purchase_buttons.keys()
 	if roles.size() < 3:
 		_finish()
@@ -85,7 +88,7 @@ func _run() -> void:
 	# an explicit reopen) keeps the reading position of the production list
 	# and of the A/B comparison, and still keeps the picks.
 	root.size = Vector2i(960,540)
-	menu.open_for(board,"Produccion")
+	menu.open_for(board,"Producción")
 	await process_frame
 	await process_frame
 	var offsets: Dictionary = {}
@@ -117,7 +120,7 @@ func _run() -> void:
 		check(menu.selected_catalog_role == a and menu.comparison_catalog_role == b, "picks kept after turn advance %d" % step)
 
 	# 3) Closing and reopening the same factory keeps the picks.
-	menu.open_for(board,"Produccion")
+	menu.open_for(board,"Producción")
 	check(menu.selected_catalog_role == a and menu.comparison_catalog_role == b, "picks kept on reopen")
 
 	# 4) Another factory resets to its own defaults; returning starts fresh.

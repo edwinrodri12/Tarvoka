@@ -20,9 +20,9 @@ func _run() -> void:
     var gallery: Control = screen.unit_art_gallery
     assert(gallery.visible and not screen.home_menu.visible)
     assert(gallery.get_class() != "AcceptDialog")
-    assert(gallery.role_buttons.size() == Roles.ORDER.size() + Arsenal.ORDER.size())
+    assert(gallery.role_buttons.size() == Roles.catalog().size())
     assert(gallery.entries.get_child_count() == gallery.role_buttons.size() + gallery.site_buttons.size())
-    assert(gallery.role_buttons.size() == 32)
+    assert(gallery.role_buttons.size() == 33)
     assert(gallery.site_buttons.size() == 7)
     assert(gallery.category_buttons.size() == 4)
     gallery._choose_category(0)
@@ -44,7 +44,7 @@ func _run() -> void:
     assert(gallery.pose_picker.item_count == 4)
     assert(gallery.heading_picker.item_count == 9)
 
-    var role: String = str(Arsenal.ORDER[0])
+    var role: String = "engineer"
     gallery._select_role(role)
     assert(gallery.selected_role == role)
     assert(gallery.unit_name.text == Roles.label(role))

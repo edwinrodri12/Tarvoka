@@ -207,7 +207,7 @@ func impact_case(naval:bool)->void:
     tick(next_driver,naval,3.0)
     tick(next_driver,naval,3.0)
     check(cues.count(wreck_cue)==1 and cues.count("fire_loop")==1 and voices("fire_loop")==0,"one destruction and completed loop "+role)
-    audio.call("_process",1.0)
+    audio.call("advance",1.0)
     check(cues.count(hit_cue)==1,"ordinary impact retained on destruction "+role)
     board.release_sfx_3d_owner(owner)
     reset_audio()

@@ -115,7 +115,7 @@ static func _build(state: Dictionary, viewer: int, context: Variant) -> Dictiona
             return false
         return int(a["pos"].y*10000+a["pos"].x) < int(b["pos"].y*10000+b["pos"].x))
     if not economy.is_empty():
-        data["summary"] += " · %d ciudades (+%d/turno)" % [int(data["owned_cities"]),int(data["income"])]
+        data["summary"] += " · %d %s (+%d/turno)" % [int(data["owned_cities"]),"ciudad" if int(data["owned_cities"]) == 1 else "ciudades",int(data["income"])]
     # Read only friendly unit supplies; never infer enemy ammo, HP or fuel from
     # unseen combatants. Alerts are symptoms, not fictitious danger predictions.
     for unit in friendly:
@@ -124,10 +124,10 @@ static func _build(state: Dictionary, viewer: int, context: Variant) -> Dictiona
         var condition := ""
         var urgency := 3
         if hp <= 3:
-            condition = "Vida crítica (%d HP)" % hp
+            condition = "Vida crítica (%d PV)" % hp
             urgency = 0
         elif hp <= 5:
-            condition = "Unidad dañada (%d HP)" % hp
+            condition = "Unidad dañada (%d PV)" % hp
             urgency = 2
         var supplies: String = Logistics.alert(unit)
         if not supplies.is_empty():
@@ -167,11 +167,7 @@ static func _owner_label(owner: int, viewer: int) -> String:
     return "Control sin confirmar"
 
 static func _site_name(kind: String) -> String:
-    return str({
-        "factory":"Taller","armor_plant":"Fábrica blindada",
-        "artillery_depot":"Centro de artillería","drone_center":"Centro de drones",
-        "airbase":"Aeródromo","shipyard":"Astillero"
-    }.get(kind,"Instalación"))
+    return preload("res://scripts/ui/SiteNames.gd").of(kind)
 
 static func _factory_status(value: String) -> String:
     return str({

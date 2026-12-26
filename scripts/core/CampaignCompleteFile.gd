@@ -4,8 +4,8 @@ static func definition() -> Dictionary:
     return {
         "title":"El expediente completo","faction":7,"counterpart":"ARCHIVO DE COSTA · NUDO SIETE",
         "briefing":"Ónix necesita cotejar el archivo de tierra con la copia de una embarcación aislada. El canal está bloqueado.",
-        "objective":"Recupera el registro con R y la copia del canal con C. El M08 puede despejar la ruta una sola vez. Decide qué hacer con el expediente.",
-        "optional":"Usa APOYO en cada archivo. Conserva el M08 si prefieres que la corbeta asuma el riesgo. La elección determina quién podrá evaluar las pruebas.",
+        "objective":"Recupera el registro con R y la copia del canal con C. El dron naval puede despejar la ruta una sola vez. Decide qué hacer con el expediente.",
+        "optional":"Usa APOYO en cada archivo. Conserva el dron naval si prefieres que la corbeta asuma el riesgo. La elección determina quién podrá evaluar las pruebas.",
         "closing":closing,
         "limit":9,"map":["..f..~~~~~","....~~~~~~",".==..~~~~~","..===~~~~~","..==~~~~~~","f..==~~~~~","..f..~~~~~","f...~~~~~~"],
         "units":{"R":["scout",1,5],
@@ -22,7 +22,7 @@ static func definition() -> Dictionary:
             "seal":{"actor":"R","cell":Vector2i(2,4),"label":"SELLO","after":["land","sea"]}
         },
         "required":["land","sea","seal"],
-        "choices":{"keep":"CUSTODIAR","transmit":"PUBLICAR","delay":"APLAZAR"},"choose_after":["seal"],"award":"FIN DEL ACTO IV · M08 DESBLOQUEADO",
+        "choices":{"keep":"CUSTODIAR","transmit":"PUBLICAR","delay":"APLAZAR"},"choose_after":["seal"],"award":"FIN DEL ACTO IV · DRON NAVAL DESBLOQUEADO",
         "events":{
             "land":"El archivo reúne fallos de mantenimiento, órdenes contradictorias y fuego propio.",
             "sea":"La copia naval confirma varios encubrimientos posteriores al accidente.",

@@ -18,6 +18,7 @@ func _check(ok: bool,message: String) -> void:
         push_error("G11 V25 contextual actual GL: "+message)
 
 func _initialize() -> void:
+    preload("res://tests/reduced_models.gd").units()
     call_deferred("_run")
 
 func _shot(view: SubViewport,folder: String,name: String) -> void:

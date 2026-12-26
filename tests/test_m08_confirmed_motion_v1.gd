@@ -13,6 +13,7 @@ func check(ok:bool,label:String)->void:
         printerr("FAIL M08 motion: "+label)
 
 func _initialize()->void:
+    preload("res://tests/reduced_models.gd").units()
     call_deferred("run")
 
 func water()->Array:

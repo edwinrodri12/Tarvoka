@@ -101,7 +101,7 @@ func _run() -> void:
 	settings._change_category(0)
 	check(not settings.graphics_buttons["shadows"].visible, "options hidden in PANTALLA")
 	settings._change_category(1)
-	check(settings.setting_buttons.size() == 4, "existing four display settings unchanged")
+	check(settings.setting_buttons.size() == 6 and settings.setting_buttons.has_all(["full_screen","minimap_enabled","ranges","battery_saver","fps","ai_detailed"]), "display settings kept, with full screen")
 	check(settings.graphics_buttons["shadows"].text.contains("ACTIVADAS"), "shadow label")
 	for key in Prefs.FIELDS:
 		settings.graphics_buttons[key].pressed.emit()

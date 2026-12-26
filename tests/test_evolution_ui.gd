@@ -25,9 +25,21 @@ func _run()->void:
     var board=app.board
     var menu=app.command_menu
     app.home_menu.primary_buttons["Escaramuza"].pressed.emit()
-    setup.apply_preset(1)
+    setup.apply_defaults()
     setup.set_factions({"0":"confederacion_solar","1":"union_verde"})
-    assert(setup.evolution_toggle.visible and not setup.options().has("evolution"))
+    # On by default in every kind of match (24-dic); the player can still take it off.
+    assert(setup.evolution_toggle.visible and setup.options().evolution)
+    setup.select_army(setup.Conquest.ROSTER_ID)
+    setup._changed(true)
+    assert(setup.evolution_toggle.visible and setup.options().evolution)
+    setup.select_format("2v2")
+    setup._changed(true)
+    assert(setup.options().evolution and setup.power_preview.text.count("  —  ")==4)
+    setup.select_format("")
+    setup.apply_defaults()
+    setup.set_factions({"0":"confederacion_solar","1":"union_verde"})
+    setup.evolution_toggle.button_pressed=false
+    assert(not setup.options().has("evolution"))
     setup.evolution_toggle.button_pressed=true
     assert(setup.power_preview.text.contains("Tesoro del alba") and setup.options().evolution)
     setup.start_button.pressed.emit()
@@ -77,7 +89,7 @@ func _run()->void:
     assert(audio.active_track=="poder_confederacion_solar")
     audio.finish_power()
     assert(audio.active_track=="confederacion_solar")
-    assert(board.state.economy.credits[0]>=money+1000)
+    assert(board.state.economy.credits[0]>=money+300)
     assert(Codec.decode(FileAccess.get_file_as_string(Slots.AUTO_PATH))==board.state)
     board.new_game()
     app._open_command_menu()
@@ -85,5 +97,5 @@ func _run()->void:
     app.queue_free()
     await process_frame
     assert(Profile.finish())
-    print("PASS evolution UI: opt-in, both powers preview, cancel, stale/double tap, two widths, activation, power music and return, autosave, legacy")
+    print("PASS evolution UI: on by default, optional, both powers preview, cancel, stale/double tap, two widths, activation, power music and return, autosave, legacy")
     quit()

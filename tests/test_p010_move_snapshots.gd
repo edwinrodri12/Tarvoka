@@ -47,7 +47,7 @@ func _initialize() -> void:
     var denied := 0
     var roles: Array = Roles.ORDER.duplicate()
     roles.append_array(Arsenal.ORDER)
-    assert(roles.size() == 32)
+    assert(roles.size() == 36)
     for dims in [Vector2i(10,8),Vector2i(24,18),Vector2i(40,30)]:
         var terrain: Array = Scenarios.terrain(3,dims)
         var terrain_before: Array = terrain.duplicate(true)
@@ -148,10 +148,10 @@ func _initialize() -> void:
                         candidate["units"][0]["probe"]["nested"].append(99)
                         assert(army == frozen and old["units"][0]["probe"]["nested"] == [1,2])
                         checked += 1
-        assert(valid_before.size()+invalid_before.size() == 3840)
+        assert(valid_before.size()+invalid_before.size() == 4320)
         print("MOVE_SNAPSHOT_AB " + JSON.stringify({"map":"%dx%d" % [dims.x,dims.y],
             "army":16 if dims.x == 10 else (48 if dims.x == 24 else 128),"order":"ABBA/BAAB",
             "valid":_metrics(valid_before,valid_after),"invalid":_metrics(invalid_before,invalid_after)}))
-    assert(checked == 11520 and legal >= 1728 and denied >= 9216 and checked == legal+denied)
+    assert(checked == 12960 and legal >= 1944 and denied >= 10368 and checked == legal+denied)
     print("PASS movement snapshot parity: %d exact comparisons, %d legal, %d detached denials" % [checked,legal,denied])
     quit(0)

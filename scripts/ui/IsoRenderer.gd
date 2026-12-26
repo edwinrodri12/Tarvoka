@@ -155,14 +155,14 @@ static func draw_board(canvas: Control, state: Dictionary, selected_id: String,
             var cell: Vector2i = marker["pos"]
             if not bounds.has_point(cell):
                 continue
-            var tint: Color = SiteOverlayPainter.owner_tint(int(marker["owner"]),state)
+            var tint: Color = SiteOverlayPainter.owner_tint(int(marker.get("seat",marker["owner"])),state)
             var c: Vector2 = _center(cell,canvas,zoom,pan,dims)
             if bool(marker.get("visual_command_city",false)):
                 # The two canonical capital CITIES receive a purely artistic
                 # command-HQ silhouette from our V13 sculpt. They remain
                 # regular city sites for captures, income and unit rules.
                 # Unknown fogged owners never receive a faction emblem.
-                var faction_id: int = CommandArt.faction_index(state,int(marker["owner"]))
+                var faction_id: int = CommandArt.faction_index(state,int(marker.get("seat",marker["owner"])))
                 # Commercial HQ sprites are baked offline from the TRUE V13
                 # Godot geometry. Always preserve cheap vector V14 for
                 # battery saver, tiny map tiles or missing imported assets.
@@ -248,7 +248,7 @@ static func draw_board(canvas: Control, state: Dictionary, selected_id: String,
         if not bounds.has_point(cell) and (not is_moving or (not bounds.has_point(moving["a"]) and not bounds.has_point(moving["b"]))):
             continue
         var own: bool = int(unit["faction"]) == viewer
-        if fog and not own and not visible.has(cell):
+        if fog and not own and (not visible.has(cell) or Visibility.submerged(state,viewer,unit)):
             continue
         units_drawn += 1
         var is_air: bool = Domains.domain(unit) == Domains.AIR
@@ -258,7 +258,7 @@ static func draw_board(canvas: Control, state: Dictionary, selected_id: String,
             c = _center(moving["a"],canvas,zoom,pan,dims).lerp(_center(moving["b"],canvas,zoom,pan,dims),moving["alpha"])
         if is_air:
             c += Vector2(hw * 0.23, -hh * 0.48 + sin(phase*2.5) * hh*0.08)
-        var tint: Color = Identity.color_for(state,int(unit["faction"]))
+        var tint: Color = Identity.color_for(state,Identity.seat_of(state,unit,int(unit["faction"])))
         var face: Color = tint.darkened(0.46) if bool(unit.get("acted", false)) else (tint.darkened(0.18) if bool(unit.get("moved", false)) else tint)
         var role: String = str(unit.get("role",""))
         var radius: float = hw * (0.29 if is_air else 0.33)

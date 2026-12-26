@@ -21,9 +21,9 @@ func _ready() -> void:
         "title":"12 · LAS RESERVAS DEL VALLE","faction":2,
         "opening":Mission.EVENTS["bridge" if bridge_intact else "ford"],
         "objective":"Entrega cinco cargas de agua y cinco de alimentos en seis rondas. Mantén ambos centros en manos de Unión Verde. Los envíos de las rondas 3 y 5 requieren una reserva.",
-        "optional":"El VCI G08 transporta una escuadra. Para solicitar reservas al pueblo, lleva allí a una unidad de infantería y pulsa APOYO.",
+        "optional":"El vehículo de infantería transporta una escuadra. Para solicitar reservas al pueblo, lleva allí a una unidad de infantería y pulsa APOYO.",
         "locked":"Completa el capítulo 11 para abrir las reservas del valle.",
-        "victory":"VICTORIA · PERFIL G08 VCI DESBLOQUEADO",
+        "victory":"VICTORIA · VEHÍCULO DE INFANTERÍA DESBLOQUEADO",
         "events":Mission.EVENTS,
         "choices":{},
         "markers":{Mission.PUMP:"AGUA",Mission.FARM:"GRANJA",Mission.TOWN:"PUEBLO"},
@@ -44,6 +44,6 @@ func _special_order(cell: Vector2i) -> String:
     var vehicle: Dictionary = Field.unit(mission["field"],Mission.IFV)
     if vehicle["hp"] > 0 and vehicle["pos"] == cell:
         return "embark:"+selected
-    if cell == Mission.TOWN:
+    if cell == Maps.at(mission,Mission.TOWN):
         return "town:"+selected
     return ""

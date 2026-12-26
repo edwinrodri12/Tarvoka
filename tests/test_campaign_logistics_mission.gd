@@ -1,5 +1,9 @@
 extends SceneTree
 
+# Written for the first map of the chapters, which old saves keep; the maps of
+# today are in test_campaign_new_maps.
+const StoryMaps = preload("res://scripts/core/CampaignMaps.gd")
+
 const M = preload("res://scripts/core/CampaignLogisticsMission.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
 const Move = preload("res://scripts/core/MoveActions.gd")
@@ -149,6 +153,7 @@ func _failure_cases() -> void:
     assert(team["status"] == "failed" and team["failure"] == "team_lost")
 
 func _initialize() -> void:
+    StoryMaps.edition = StoryMaps.FIRST
     var copied: Dictionary = _delivery(true)
     var priority: Dictionary = _delivery(false)
     assert(copied["turn"] == priority["turn"]+1)

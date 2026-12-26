@@ -5,6 +5,7 @@ extends SceneTree
 const Codec = preload("res://scripts/core/SaveCodec.gd")
 const SaveStore = preload("res://scripts/core/SaveStore.gd")
 const Profile = preload("res://tests/helpers/ExternalQaProfile.gd")
+const ViewMode = preload("res://scripts/ui/BattleViewMode.gd")
 const Evidence = preload("res://tests/helpers/Android3DReferenceEvidence.gd")
 const AUTO = "user://tarvoka_autosave_v1.json"
 const MANUAL = "user://tarvoka_battle_v1.json"
@@ -46,7 +47,12 @@ func _apply_safe_hud(screen: Control) -> void:
     await _settle()
     assert(view.holder.get_global_rect()==holder_before)
     assert(safe.encloses(view.immersive_hud.end_turn_button.get_global_rect()))
-    assert(safe.encloses(view.immersive_hud.menu_button.get_global_rect()))
+    assert(safe.encloses(_menu_button(screen).get_global_rect()))
+
+# Over the whole-screen map the menu is one of the corner buttons.
+func _menu_button(screen: Control) -> Button:
+    var view: Control = screen.battle_3d_view
+    return view._three_d_shortcuts.get_node("MenuCompleta") if view.map_only() else view.immersive_hud.menu_button
 
 func _snapshot(screen: Control) -> Dictionary:
     var raw: String = Codec.encode(screen.board.state)
@@ -62,6 +68,7 @@ func _run() -> void:
     # Android canvas_items/expand at physical 2280x1080 yields 1520x720.
     root.content_scale_size = Vector2i(1520,720)
     root.size = Vector2i(1520,720)
+    ViewMode.play_as_player() # The whole screen, as every game on a phone.
     var scene: PackedScene = load("res://scenes/Main.tscn")
     var screen: Control = scene.instantiate()
     root.add_child(screen)
@@ -91,8 +98,8 @@ func _run() -> void:
     assert(first != after_first and SaveStore.load(AUTO) == screen.board.state)
     await _apply_safe_hud(screen)
     await Evidence.capture(root,"active_battle_first")
-    points["menu_after_first"] = _point(screen.battle_3d_view.immersive_hud.menu_button)
-    screen.battle_3d_view.immersive_hud.menu_button.pressed.emit()
+    points["menu_after_first"] = _point(_menu_button(screen))
+    _menu_button(screen).pressed.emit()
     await _settle()
     assert(screen.command_menu.visible and not screen.battle_3d_view.visible)
     if OS.get_environment("TARVOKA_QA_SAFE_MENU")=="1":

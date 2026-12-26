@@ -47,7 +47,7 @@ func _ready() -> void:
         line.add_theme_constant_override("separation",7)
         row_parent.add_child(line)
         line_rows.append(line)
-        var label: Label = _label(line,13 if not compact else 12,Color("#DAE7EF"))
+        var label: Label = _label(line,14 if not compact else 13,Color("#DAE7EF"))
         label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         label.clip_text = true
         if compact:
@@ -65,7 +65,7 @@ func _ready() -> void:
         line.add_child(button)
         choose_buttons.append(button)
         line.hide()
-    note_label = _label(stack,11,Color("#B5C6D1"))
+    note_label = _label(stack,13,Color("#B5C6D1"))
     note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     note_label.clip_text = compact
     title_label.clip_text = true

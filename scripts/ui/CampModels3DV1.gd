@@ -15,6 +15,16 @@ const DefenseFinishV2 = preload("res://scripts/ui/CampDefenseFinishV2.gd")
 const DefenseSculptV3 = preload("res://scripts/ui/CampDefenseSculptV3.gd")
 const MedicalFinishV2 = preload("res://scripts/ui/CampMedicalFinishV2.gd")
 const MedicalSculptV3 = preload("res://scripts/ui/CampMedicalSculptV3.gd")
+const TemplateCache = preload("res://scripts/ui/UnitModelTemplateCache.gd")
+const Batcher = preload("res://scripts/ui/StaticMeshBatcher.gd")
+# Moments of the assembly sampled to find every part that it moves.
+# Notes left on the pieces for the workshop's own reviews; a battle never
+# reads them, and a piece with notes cannot be merged.
+const WORKSHOP_TAGS: Array[String] = ["supply_v4_closed", "supply_v42_buckled",
+    "supply_v4_wall_reinforcement", "recon_v3_solid", "recon_v34_bowed",
+    "defense_v34_buckled", "conformal_panel"]
+const READ_BY_NAME: Array[String] = ["Sleeve", "Seal"]
+const ASSEMBLY: Array[float] = [0.0, 0.05, 0.15, 0.3, 0.45, 0.6, 0.7, 0.85, 0.97]
 const CAMPS := ["suministros", "reconocimiento", "defensivo", "medico"]
 const BUILDERS := {
     "suministros": "infantry_logistic",
@@ -323,6 +333,45 @@ static func build(kind: String, faction: int, lod: int = 13,
             root.free()
             return null
     return root
+
+# The same finished camp, assembled, for the battle. A camp is 180 to 420
+# separate pieces: the ones that the assembly never moves are merged by
+# material, and each design is built once and then copied.
+static func battle_model(kind: String, faction: int, lod: int, damage: int) -> Node3D:
+    return TemplateCache.cached("camp|%s|%d|%d|%d" % [kind, faction, lod, damage],
+        func() -> Node3D:
+            var model: Node3D = build(kind, faction, lod, damage)
+            if model == null:
+                return null
+            if not pose_deploy(model, 1.0):
+                model.free()
+                return null
+            var moving: Dictionary = moving_parts(model)
+            for mesh in model.find_children("*", "MeshInstance3D", true, false):
+                for tag in WORKSHOP_TAGS:
+                    if mesh.has_meta(tag):
+                        mesh.remove_meta(tag)
+            Batcher.batch(model, moving)
+            return model)
+
+static func moving_parts(model: Node3D) -> Dictionary:
+    var probe: Node3D = model.duplicate() as Node3D
+    var rest: Dictionary = Batcher._snapshot(probe)
+    var changed: Dictionary = {}
+    for t in ASSEMBLY:
+        pose_deploy(probe, t)
+        Batcher._diff(rest, Batcher._snapshot(probe), changed)
+    probe.free()
+    var parts: Dictionary = {}
+    for path in changed:
+        var node: Node = model.get_node_or_null(NodePath(path))
+        if node != null and node != model:
+            parts[node] = true
+    # The assembly also asks for these by name, though they stay in place.
+    for label in READ_BY_NAME:
+        for node in model.find_children(label, "Node3D", true, false):
+            parts[node] = true
+    return parts
 
 static func pose_deploy(root: Node3D, progress: float) -> bool:
     if root == null or not root.has_meta("camp_kind"):

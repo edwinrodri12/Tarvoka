@@ -15,6 +15,7 @@ func check(ok: bool, message: String) -> void:
         push_error("A07 QA: "+message)
 
 func _initialize() -> void:
+    preload("res://tests/reduced_models.gd").units()
     call_deferred("_run")
 
 # Exact snapped edge inventory plus consistently exterior-facing Godot triangles.

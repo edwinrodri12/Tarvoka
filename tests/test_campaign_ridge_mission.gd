@@ -1,5 +1,9 @@
 extends SceneTree
 
+# Written for the first map of the chapters, which old saves keep; the maps of
+# today are in test_campaign_new_maps.
+const StoryMaps = preload("res://scripts/core/CampaignMaps.gd")
+
 const Ridge = preload("res://scripts/core/CampaignRidgeMission.gd")
 const FIELD_ORDERS := ["attack:L:E2","end","attack:G2:E3","attack:B:E2","end",
     "attack:L:E4","attack:G1:E1","attack:B:E2","end","attack:G1:E1","end","end","end"]
@@ -14,6 +18,7 @@ func _apply(orders: Array) -> Dictionary:
     return state
 
 func _initialize() -> void:
+    StoryMaps.edition = StoryMaps.FIRST
     var first: Dictionary = Ridge.start()
     var range_view: Dictionary = Ridge.coverage(first,"L",Vector2i(-1,-1))
     assert(range_view.has(Vector2i(7,4)) and not range_view.has(Vector2i(4,4)))

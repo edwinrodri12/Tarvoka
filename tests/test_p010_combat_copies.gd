@@ -3,13 +3,14 @@ extends SceneTree
 const Battle = preload("res://scripts/core/BattleActions.gd")
 const Ref = preload("res://tests/fixtures/ReferenceCombatCopies.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
+const Electronic = preload("res://scripts/core/ElectronicWarfare.gd") # Newer than the reference.
 const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
 
 func _initialize() -> void:
     var roster: Array = []
     roster.append_array(Roles.ORDER)
     roster.append_array(Arsenal.ORDER)
-    assert(roster.size() == 32)
+    assert(roster.size() == 36)
     var before: Array[float] = []
     var after: Array[float] = []
     var valid_before: Array[float] = []
@@ -67,6 +68,12 @@ func _initialize() -> void:
                 else:
                     invalid_before.append(old_sample)
                     invalid_after.append(new_sample)
+                if variant != 2 and Electronic.jammed(attacker,units):
+                    var cut: Dictionary = Battle.attack(units,"A","D",side,true,Vector2i(10,8),terrain,economy)
+                    assert(not actual["valid"] and not cut["valid"] and units == snapshot)
+                    comparisons += 2
+                    actions += 1
+                    continue
                 assert(actual == expected)
                 assert(Battle.preview_exchange(attacker,defender,variant != 2,terrain,economy,units) == Ref.preview_exchange(attacker,defender,variant != 2,terrain,economy,units))
                 comparisons += 2
@@ -80,10 +87,10 @@ func _initialize() -> void:
                 assert(units == snapshot and terrain == terrain_snapshot and economy == economy_snapshot)
                 assert(old_attack["units"][0]["probe"]["nested"] == [1,2])
     _invalid_contract()
-    assert(comparisons == 6144 and actions == 3072 and valid_actions > 0 and valid_actions < actions)
-    assert(before.size() == 3072 and after.size() == 3072)
+    assert(comparisons == 7776 and actions == 3888 and valid_actions > 0 and valid_actions < actions)
+    assert(before.size() == 3888 and after.size() == 3888)
     assert(valid_before.size() > 0 and invalid_before.size() > 0)
-    assert(valid_before.size()+invalid_before.size() == 3072)
+    assert(valid_before.size()+invalid_before.size() == 3888)
     var metrics: Dictionary = _metrics(before,after)
     metrics["order"] = "ABBA/BAAB"
     metrics["valid"] = _metrics(valid_before,valid_after)

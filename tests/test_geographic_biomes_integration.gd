@@ -42,10 +42,12 @@ func _run() -> void:
     var initial: Dictionary=board.state.duplicate(true)
     main.home_menu.primary_buttons["Escaramuza"].pressed.emit()
     var setup: Control=main.skirmish_setup
-    setup.apply_preset(2)
+    setup.apply_defaults()
+    setup.objective_picker.select(1)
+    setup._changed(true)
     setup.scenario_picker.select(Geo.GEOGRAPHIC_SCENARIO_ID)
     setup.biome_picker.select(Biomes.CHOICES.find(Biomes.ARCHIPELAGO))
-    setup.size_picker.select(2)
+    setup._select_size(2)
     setup.seed_picker.value=7341
     setup._changed(true)
     var preview: Array=setup.map_preview.preview_map.duplicate(true)

@@ -14,8 +14,8 @@ func _initialize() -> void:
 func _run() -> void:
     var all_roles: Array = Roles.ORDER.duplicate()
     all_roles.append_array(Arsenal.ORDER)
-    assert(all_roles.size() == 32)
-    assert(Art.role_count() == 32)
+    assert(all_roles.size() == 36)
+    assert(Art.role_count() == 36)
     var fingerprints := {}
     for role in all_roles:
         var key: String = str(role)
@@ -26,7 +26,7 @@ func _run() -> void:
         var token := "%s/%s" % [spec[0],spec[1]]
         assert(not fingerprints.has(token))
         fingerprints[token] = true
-    assert(fingerprints.size() == 32)
+    assert(fingerprints.size() == 36)
     assert(not Art.has_role("unknown_design"))
     assert(Art.design("unknown_design").is_empty())
     assert(World.SITE_KINDS.size() == 7)
@@ -37,11 +37,11 @@ func _run() -> void:
     var gallery = Gallery.new()
     root.add_child(gallery)
     var entries: VBoxContainer = gallery.get("entries")
-    assert(entries != null and entries.get_child_count() == 32)
-    for i in range(32):
+    assert(entries != null and entries.get_child_count() == Roles.catalog().size())
+    for i in range(Roles.catalog().size()):
         var row: HBoxContainer = entries.get_child(i)
         var icon: Control = row.get_child(0)
-        assert(str(icon.get("role")) == str(all_roles[i]))
+        assert(str(icon.get("role")) == str(Roles.catalog()[i]))
         assert(icon.has_method("configure"))
         icon.size = Vector2(78,72)
         icon.queue_redraw()
@@ -97,17 +97,17 @@ func _run() -> void:
     var ui: Button = screen.get("unit_art_gallery_button")
     var popup: Control = screen.get("unit_art_gallery")
     assert(ui != null and popup != null)
-    assert(ui.text.contains("32 unidades"))
+    assert(ui.text.contains("todas las unidades"))
     # The real Android Arsenal is now a fully themed landscape Control,
-    # not the retired gray AcceptDialog. Its catalog still has 32 units.
+    # not the retired gray AcceptDialog. Its catalog has every unit on offer.
     assert(popup is PanelContainer)
     assert(popup.has_signal("close_requested"))
     assert(popup.has_method("open_for"))
     assert(not popup.content_rail.vertical)
     var rows: GridContainer = popup.get("entries")
     assert(rows.columns == 2)
-    assert(rows.get_child_count() == 39) # 32 genuine units + 7 documented sites
-    assert(popup.role_buttons.size() == 32)
+    assert(rows.get_child_count() == Roles.catalog().size()+7) # units on offer + 7 documented sites
+    assert(popup.role_buttons.size() == Roles.catalog().size())
     assert(popup.site_buttons.size() == 7)
     assert(popup.category_buttons.size() == 4)
     assert(popup.category_index == 0)
@@ -122,7 +122,7 @@ func _run() -> void:
     popup._choose_category(3)
     assert(popup.category_index == 3 and popup.selected_site == "city")
     assert(popup.unit_preview.visible and popup.unit_preview.role == "city")
-    assert(popup.unit_stats.text.contains("100 créditos"))
+    assert(popup.unit_stats.text.contains("80 a 250 créditos"))
     popup._choose_category(0)
     popup._select_role("tank")
     assert(popup.unit_stats.text.contains("PV 14"))
@@ -130,5 +130,5 @@ func _run() -> void:
     assert(screen.board.state == battle_snapshot)
     screen.queue_free()
     board.queue_free()
-    print("PASS 32 unique art silhouettes, seven structures, realtime rendering, fog-safe motion and Android gallery")
+    print("PASS 36 unique art silhouettes, seven structures, realtime rendering, fog-safe motion and Android gallery")
     quit(0)

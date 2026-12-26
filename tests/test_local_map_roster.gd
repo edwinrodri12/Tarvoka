@@ -24,7 +24,7 @@ func _initialize() -> void:
         var battle := editor.preview(1)
         assert(not battle.is_empty() and battle.units[2].role==role)
         assert(Codec.decode(Codec.encode(battle))==battle)
-    assert(seen.size()==32)
+    assert(seen.size()==36)
     var large := Maps.blank(Vector2i(40,30))
     for n in range(1,127):
         large.units.append({"seat":n%2,"role":"line","x":n%40,"y":int(n/40.0)})

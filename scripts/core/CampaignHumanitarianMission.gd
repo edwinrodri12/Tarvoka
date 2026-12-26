@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Maps = preload("res://scripts/core/CampaignMaps.gd")
 const Escort = preload("res://scripts/core/CampaignEscort.gd")
 const Field = preload("res://scripts/core/CampaignGroundField.gd")
 const Logistics = preload("res://scripts/core/Logistics.gd")
@@ -9,6 +10,7 @@ const Turns = preload("res://scripts/core/Turns.gd")
 const Checkpoint = preload("res://scripts/core/CampaignReplayCheckpoint.gd")
 
 const CHAPTER := "C26"
+const Level = preload("res://scripts/core/CampaignLevel.gd")
 const LIMIT := 12
 const WEST := Vector2i(3,3)
 const EAST := Vector2i(6,3)
@@ -23,7 +25,7 @@ const WEST_POST := "W"
 const DRAIN := [Vector2i(6,5),SOUTH_GATE,Vector2i(7,6),Vector2i(8,6),Vector2i(9,6),Vector2i(9,5)]
 const EVENTS := {
     "west":"GUARDIA DEL OESTE: Abriremos nuestra barrera para los dos autobuses. Si hay un ataque en la calzada, cerraremos el paso principal al este.",
-    "identified":"EXPLORACIÓN: La barrera oriental es militar y está aislada. Podemos esperar el alto el fuego o usar la A03 y desviar el convoy por el drenaje.",
+    "identified":"EXPLORACIÓN: La barrera oriental es militar y está aislada. Podemos esperar el alto el fuego o usar la munición merodeadora y desviar el convoy por el drenaje.",
     "truce":"ENLACE: La batería aún no se ha retirado. La confirmación llegará al terminar la ronda.",
     "open":"GUARDIA DEL ESTE: Alto el fuego confirmado. La calzada está abierta.",
     "strike":"CONTROL: Impacto confirmado. La calzada oriental queda cerrada. El puesto occidental desplegará a su patrulla. Orienta los autobuses hacia DRENAJE.",
@@ -42,7 +44,10 @@ static func terrain() -> Array:
         ["forest","forest","plain","mountain","forest","forest","forest","forest","forest","forest"]
     ]
 
-static func start() -> Dictionary:
+static func start(edition: int = Maps.edition) -> Dictionary:
+    return Maps.expand(CHAPTER,_opening(),edition)
+
+static func _opening() -> Dictionary:
     var map := terrain()
     var army: Array = Logistics.equip_army([
         Roles.make_unit(SCOUT,0,Vector2i(2,3),"scout"),
@@ -87,6 +92,7 @@ static func _move(state: Dictionary, order: String, parts: PackedStringArray) ->
     field["units"] = result["units"]
     return true
 
+# In places of the first edition.
 static func _on_route(cell: Vector2i) -> bool:
     return (cell.y == 4 and cell.x >= 2 and cell.x <= 9) or cell in DRAIN
 
@@ -95,7 +101,7 @@ static func _convoy_terrain(field: Dictionary) -> Array:
     var route: Array = map.duplicate(true)
     for y in range(route.size()):
         for x in range(route[y].size()):
-            if not _on_route(Vector2i(x,y)):
+            if not _on_route(Vector2i(x,y)-Maps.origin(field)):
                 route[y][x] = "water"
     # Keep the original terrain under ground units so the shared escort
     # validator can account for all current occupancies.
@@ -107,16 +113,16 @@ static func _convoy_terrain(field: Dictionary) -> Array:
 
 static func _escort(state: Dictionary, order: String, parts: PackedStringArray) -> bool:
     var dst := Vector2i(parts[2].to_int(),parts[3].to_int())
-    if order != escort_order(parts[1],dst) or not state["west"] or not _on_route(dst):
+    if order != escort_order(parts[1],dst) or not state["west"] or not _on_route(dst-Maps.origin(state)):
         return false
     var field: Dictionary = state["field"]
     var closed: Array[Vector2i] = []
     if not state["east_open"]:
         if Field.unit(field,BLOCKADE)["hp"] <= 0:
-            closed.append(EAST_GATE)
+            closed.append(Maps.at(state,EAST_GATE))
         if state["decision"] != "strike" or Field.unit(field,BLOCKADE)["hp"] > 0:
-            closed.append(SOUTH_GATE)
-    var result: Dictionary = Escort.advance(state["convoy"],field["units"],parts[1],0,dst,EXIT,_convoy_terrain(field),closed)
+            closed.append(Maps.at(state,SOUTH_GATE))
+    var result: Dictionary = Escort.advance(state["convoy"],field["units"],parts[1],0,dst,Maps.at(state,EXIT),_convoy_terrain(field),closed)
     if not result["valid"]:
         return false
     state["convoy"] = result["convoy"]
@@ -126,7 +132,7 @@ static func _escort(state: Dictionary, order: String, parts: PackedStringArray) 
 static func _contact(state: Dictionary, order: String) -> bool:
     var scout: Dictionary = Field.unit(state["field"],SCOUT)
     var west: bool = order == "contact:west"
-    if not Turns.can_act(scout,0) or Field.distance(scout["pos"],WEST if west else EAST) > 1:
+    if not Turns.can_act(scout,0) or Field.distance(scout["pos"],Maps.at(state,WEST) if west else Maps.at(state,EAST)) > 1:
         return false
     if west and state["west"] or not west and (not state["west"] or state["identified"]):
         return false
@@ -140,7 +146,7 @@ static func _round(state: Dictionary) -> void:
     var field: Dictionary = state["field"]
     field["units"] = Turns.begin_turn(field["units"],1)
     if state["decision"] == "truce" and not state["east_open"]:
-        for refuge in [Vector2i(7,2),Vector2i(8,3),Vector2i(7,3)]:
+        for refuge in [Maps.at(state,Vector2i(7,2)),Maps.at(state,Vector2i(8,3)),Maps.at(state,Vector2i(7,3))]:
             var result: Dictionary = Move.move(field["units"],BLOCKADE,refuge,1,field["terrain"])
             if result["valid"]:
                 field["units"] = result["units"]
@@ -148,14 +154,14 @@ static func _round(state: Dictionary) -> void:
                 state["events_seen"].append("open")
                 break
     if "strike" in state["events_seen"]:
-        Field.approach(field,WEST_POST,1,Vector2i(3,2))
+        Field.approach(field,WEST_POST,1,Maps.at(state,Vector2i(3,2)))
         if not Field.fire(field,WEST_POST,SCOUT,1,false):
             Field.fire(field,WEST_POST,"G",1,false)
     if ESCORTS.all(func(id): return Field.unit(field,id)["hp"] <= 0):
         state["status"] = "lost"
         state["failure"] = "escorts"
         return
-    if state["turn"] == LIMIT:
+    if state["turn"] == Level.limit(state,LIMIT,CHAPTER):
         state["status"] = "lost"
         state["failure"] = "deadline"
         return
@@ -186,7 +192,7 @@ static func act(state: Dictionary, order: String) -> Dictionary:
     elif parts.size() == 4 and parts[0] == "escort" and parts[1] in ESCORTS:
         if not _escort(next,order,parts):
             return denied
-    elif order == "attack:D:B" and state["decision"] == "strike" and Field.distance(state["convoy"]["pos"],EAST_GATE) > 1:
+    elif order == "attack:D:B" and state["decision"] == "strike" and Field.distance(state["convoy"]["pos"],Maps.at(state,EAST_GATE)) > 1:
         if not Field.fire(next["field"],DRONE,BLOCKADE,0):
             return denied
         next["events_seen"].append("strike")
@@ -204,7 +210,7 @@ static func markers(state: Dictionary) -> Dictionary:
 static func progress_text(state: Dictionary) -> String:
     var west := "abierto" if state["west"] else "pendiente"
     var route := "calzada" if state["east_open"] else ("drenaje" if "strike" in state["events_seen"] else "pendiente")
-    return "Ronda %d/%d · Paso oeste %s · Salida %s" % [state["turn"],LIMIT,west,route]
+    return "Ronda %d/%d · Paso oeste %s · Salida %s" % [state["turn"],Level.limit(state,LIMIT,CHAPTER),west,route]
 
 static func completed(state: Dictionary) -> bool:
     return state.get("status") == "won" and not encode(state).is_empty()

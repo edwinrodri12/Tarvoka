@@ -8,6 +8,9 @@ func set_supply_mode(enabled: bool) -> void:
     supply_mode = enabled
     queue_redraw()
 
+func _chapter() -> String:
+    return "C06"
+
 func _native_configuration() -> Dictionary:
     var labels: Dictionary = {}
     _append_label(labels,view["base"],"BASE")
@@ -38,8 +41,8 @@ func _draw() -> void:
     for unit in view["field"]["units"]:
         if unit["id"] == Mission.HOSTILE and unit["hp"] > 0:
             hostile = unit
-    for y in range(8):
-        for x in range(10):
+    for y in range(grid().y):
+        for x in range(grid().x):
             var cell := Vector2i(x,y)
             var tile := Rect2(_origin()+Vector2(cell)*t,Vector2(t-1,t-1))
             draw_rect(tile,Style.terrain_color(str(terrain[y][x]),x,y))
