@@ -634,12 +634,24 @@ Tocar una unidad, elegir destino y confirmar rehacía casi todo, aunque no hubie
 - **CI de ecaa63012.** 144 en verde, 2 omitidos y 6 en rojo: los 4 conocidos, y `contract` y `navigation`. Estos dos buscaban la identidad de A08 en un archivo del que ya se había mudado; corregido en 12d7fcbe6.
 - **Sin comprobar.** Nada de esto se ha medido en un teléfono.
 
+### Convoy y evacuados a la vista, y barridos (26-dic)
+
+- **Capítulo 4.** El convoy es un camión civil (`CivilianModels3D.lorry`) que rueda hasta la casilla ordenada, gira las ruedas y rodea el bosque por la casilla de en medio. Se oye el motor.
+- **Capítulo 5.** Los evacuados son dos familias distintas (`CivilianModels3D.people`) que andan sin que resbalen los pies. La que llega sale del mapa.
+- **Quién se mueve.** Solo quien acaba de recibir la orden. Una misión que se abre o se retoma enseña a cada uno en su sitio, y con ahorro de batería llegan de golpe. El informe espera a que terminen (`CampaignNativeBoard3D.showing`).
+- **La misión no cambia:** ni reglas, ni guardado, ni lo que se guarda en `history`.
+- **Pruebas.** `test_story_civilians` (505 comprobaciones, con ventana y sin ella) recorre los dos capítulos en el mapa viejo y en el nuevo. Las capturas de C04 y C05 mueven ahora el reloj a mano.
+- **Barridos.** 299 pruebas sobre 1e6417f7d y 575 sobre eec5b9c99, y las 31 de la historia sobre este bloque. Ningún defecto del juego: quedan los fallos ya conocidos y las pruebas que necesitan argumentos o variables de entorno. `test_lan_restore_menu` choca por el puerto en paralelo y pasa sola.
+- **Dos pruebas al día.** `test_r1_site_template_cache` y `test_r1_static_mesh_batching` buscaban las maquetas de los edificios en una batalla normal, que desde eec5b9c99 ya no las fabrica. Ahora las piden.
+- **Sin comprobar.** Nada de esto se ha visto en un teléfono.
+
 **Punto exacto de continuación:**
-0. Lo primero en la próxima sesión:
+0. Edwin pidió parar al 85 % del uso semanal y seguir el jueves 31 de diciembre. Lo primero entonces:
+   - Leer lo que cuente de su prueba en el S23 y corregirlo antes que nada.
    - Mirar la CI de esta rama: solo se esperan los 4 fallos conocidos (`build` de páginas 3D, `launcher-native-qa` G11, `native` M04 y `pending-orders`).
-   - Dar a Edwin el informe por áreas con porcentajes y las decisiones pendientes.
-   - Si se quiere seguir con la fluidez: en mapas de 48 × 36, confirmar aún cuesta unos 100 ms, sobre todo por rehacer la escena entera.
-1. Prueba de Edwin en el S23: pausas, batería, memoria, tamaños grandes, niveles de dificultad, final del C50, misiones 11, 18, 41, 25, 27, 28 y 44, y Wi-Fi con dos teléfonos.
+   - Seguir el orden de «Cuánto falta» en [AUDITORIA_COMERCIAL_43.md](AUDITORIA_COMERCIAL_43.md).
+1. Prueba de Edwin en el S23: pausas, batería, memoria, tamaños grandes, niveles de dificultad, final del C50, misiones 4, 5, 11, 18, 41, 25, 27, 28 y 44, y Wi-Fi con dos teléfonos.
 2. Decisiones de la auditoría y de la venta: requisitos de Google Play, idiomas, derechos, pistas de música, anuncios y Nudo Ocho.
 3. IA: mapas de 40 × 30 o mayores.
-4. Batalla en negro con OpenGL ES 3.0 y lista de rendimiento de las secciones anteriores.
+4. Pruebas que ningún flujo de GitHub ejecuta: añadirlas en un commit aparte.
+5. Batalla en negro con OpenGL ES 3.0. En mapas de 48 × 36, confirmar una orden aún cuesta unos 100 ms en este PC.

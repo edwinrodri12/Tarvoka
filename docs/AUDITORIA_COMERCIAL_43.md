@@ -1,4 +1,4 @@
-# Auditoría comercial de TARVOKA — 24 de diciembre de 2026
+# Auditoría comercial de TARVOKA — 26 de diciembre de 2026
 
 Qué falta para poder vender el juego. Parte de la rama `claude/f1-f2-fog-mobility`.
 
@@ -12,21 +12,42 @@ Qué falta para poder vender el juego. Parte de la rama `claude/f1-f2-fog-mobili
 | Reglas de combate | 95 % | Rondas de prueba con personas |
 | IA y dificultad | 92 % | Mapas de 40 × 30 y mayores; probar los niveles con personas |
 | Economía, evolución y poderes | 92 % | Confirmar el equilibrio jugando |
-| Historia (50 capítulos) | 90 % | Aprobación del nuevo final, escenas animadas y partida completa de una persona |
+| Historia (50 capítulos) | 91 % | Aprobación del nuevo final, escenas animadas y partida completa de una persona. Las misiones 25, 27, 28 y 44 tienen solución comprobada, pero el jugador automático no las gana solo |
 | Escaramuza y mapas | 95 % | Prueba en teléfono de los tamaños grandes |
 | Editor de mapas 3D | 93 % | Prueba táctil en teléfono. Los mapas ya se comparten con un código, también por chat o correo |
 | Multijugador por Wi-Fi | 80 % | Prueba con dos o más teléfonos |
 | Juego por internet | 10 % | Servidor, cuentas, coste y privacidad; necesita decisión |
-| Unidades, edificios y biomas | 92 % | Revisión visual final en el S23 |
+| Unidades, edificios y biomas | 95 % | Revisión visual final en el S23 |
 | Interfaz y accesibilidad | 92 % | Lector de pantalla; tira de avisos a pantalla completa. Los tres tamaños de texto ya funcionan en todas las pantallas |
 | Idiomas | 5 % | Solo hay español; los textos no están preparados para traducirse |
 | Música y efectos | 85 % | Aprobación de 41 de las 43 pistas |
-| Rendimiento y memoria | 80 % | Medir en el S23; primera carga de 48 × 36; tamaño del APK |
+| Rendimiento y memoria | 88 % | Medir en el S23; tamaño del APK (130 MB). En ordenador ya no hay pausas al mover, disparar ni ver una unidad por primera vez |
 | Guardado | 97 % | Probar en teléfonos reales la copia de uno a otro. Ya hay una ranura automática, cinco a mano y copia del progreso |
 | Originalidad y derechos | 70 % | Ver «Derechos» |
 | Google Play | 25 % | Ver «Google Play» |
 
 El juego se puede jugar de principio a fin. Lo que lo separa de la venta son sobre todo cuatro cosas: probarlo en teléfonos, cumplir los requisitos de Google Play, cerrar los derechos y decidir idiomas e internet.
+
+Media de las doce áreas del juego: 91 %. Con idiomas, derechos y Google Play: 80 %. El juego por internet no entra en ninguna de las dos.
+
+## Cuánto falta
+
+Horas de trabajo del asistente, calculadas por los bloques de esta rama (de 1 a 3 horas cada uno). No incluyen lo que depende de otras personas.
+
+| Trabajo | Horas |
+| --- | --- |
+| Terminar la revisión minuciosa | 3–5 |
+| IA en mapas de 40 × 30 y mayores | 2–4 |
+| Pruebas que aún no corren en la integración continua | 2–3 |
+| Android 16, 16 KB y AAB sobre la versión actual | 4–8 |
+| Corregir lo que salga en el S23 | 4–8 |
+| Ficha de la tienda y política de privacidad | 2–3 |
+| **Total** | **17–31** |
+| Aparte, si se decide: inglés (más de 2.200 líneas) | 8–14 |
+| Aparte: escenas animadas de la historia | 6–10 |
+| Aparte: anuncios reales, con la cuenta de Edwin | 3–5 |
+
+Google Play añade tiempo que no se puede acortar: una cuenta personal nueva necesita 12 probadores durante 14 días seguidos antes de pedir la publicación ([norma](https://support.google.com/googleplay/android-developer/answer/14151465)).
 
 ## Críticas a la saga Advance Wars
 
@@ -105,6 +126,10 @@ Los laboratorios indican que podría no hacer falta cambiar de motor. Hay que un
 5. Aprobar las 41 pistas restantes.
 6. Teléfonos antiguos con OpenGL ES 3.0: la batalla sale en negro en el emulador. Puede ser un límite propio de ese emulador; hace falta un teléfono antiguo para saberlo. Otra salida es exigir ES 3.1.
 7. Unir el PR 1867.
+8. Anuncios: cada 2 o cada 3 misiones (ahora 3), si también salen en Wi-Fi (ahora no) y con qué cuenta. Ver [VENTA_43.md](VENTA_43.md).
+9. Aprobar el final del capítulo 50 y elegir qué es Nudo Ocho: «El relevo», «La reserva» o «La copia» (`CAMPAIGN_STORY_50.md`, 5.1).
+10. Si la letra GRANDE debe venir puesta en los teléfonos.
+11. Nombre del autor o estudio, y si el repositorio sigue siendo público.
 
 ## Orden de trabajo recomendado
 
