@@ -407,4 +407,10 @@ static func pose_deploy(root: Node3D, progress: float) -> bool:
         deployable.visible = t > 0.01
         deployable.scale = Vector3(1.0, maxf(t, 0.01), 1.0)
     root.set_meta("visual_deploy_progress", t)
+    # The single mesh of a ready-made camp (UnitBody3D.gd) follows its pieces
+    # while they move.
+    if t < 1.0:
+        root.set_meta(&"tarvoka_model_touched", true)
+    else:
+        root.remove_meta(&"tarvoka_model_touched")
     return true

@@ -2334,6 +2334,8 @@ static func _make_sites(parent: Node3D,state: Dictionary,
 # Derive an exact horizontal fit from the posed visible meshes. Empty camps
 # use one tile; occupied camps use the rear strip to keep the unit readable.
 static func _camp_bounds(root: Node3D) -> AABB:
+    if root.has_meta("camp_bounds"):
+        return root.get_meta("camp_bounds") # Ready-made.
     var bounds := AABB()
     var found: bool = false
     var pending: Array[Dictionary] = [{"node":root,"frame":Transform3D.IDENTITY}]
@@ -2353,6 +2355,14 @@ static func _camp_bounds(root: Node3D) -> AABB:
             if child is Node3D:
                 pending.append({"node":child,"frame":frame})
     return bounds
+
+static func _camp_scale(footprint: AABB, occupied: bool) -> float:
+    return minf(CELL*0.87/footprint.size.x,CELL*(0.30 if occupied else 0.87)/footprint.size.z)
+
+# Whole, hit and half ruined.
+static func _camp_stage(camp: Dictionary) -> int:
+    var ratio: float=clampf(float(camp["hp"])/float(camp["max_hp"]),0.0,1.0)
+    return 0 if ratio>=0.75 else 1 if ratio>=0.4 else 2
 
 static func _make_camps(parent: Node3D,state: Dictionary,cells: Dictionary,viewer: int, high_quality: bool = false) -> int:
     if not state.get("camps",[]) is Array or state.get("camps",[]).is_empty() or viewer not in [0,1] or not state.get("terrain") is Array:
@@ -2379,9 +2389,12 @@ static func _make_camps(parent: Node3D,state: Dictionary,cells: Dictionary,viewe
         if not bool(cells[cell].get("seen",false)) or (owner!=viewer and not bool(cells[cell].get("visible",false))):
             continue
         var faction: int=FactionIdentity.index_for(FactionIdentity.key_for(state,FactionIdentity.banner_seat(state,owner)))
-        var ratio: float=clampf(float(camp["hp"])/float(camp["max_hp"]),0.0,1.0)
-        var stage: int=0 if ratio>=0.75 else 1 if ratio>=0.4 else 2
-        var model: Node3D=CampArt.battle_model(kind,faction,13 if high_quality else 8,stage)
+        var stage: int=_camp_stage(camp)
+        # Ready-made in a single mesh, like the units.
+        var model: Node3D=Shelf.take(Shelf.camp(kind,stage),faction)
+        Shelf.ask([Shelf.camp(kind,1),Shelf.camp(kind,2)]) # It may be hit.
+        if model==null:
+            model=CampArt.battle_model(kind,faction,13 if high_quality else 8,stage)
         if model==null:
             continue
         if not CampArt.pose_deploy(model,1.0):
@@ -2392,8 +2405,7 @@ static func _make_camps(parent: Node3D,state: Dictionary,cells: Dictionary,viewe
             model.free()
             continue
         var has_occupant: bool=occupied.has(cell)
-        var allowed: Vector2=Vector2(CELL*0.87,CELL*(0.30 if has_occupant else 0.87))
-        var scale_factor: float=minf(allowed.x/footprint.size.x,allowed.y/footprint.size.z)
+        var scale_factor: float=_camp_scale(footprint,has_occupant)
         var offset: Vector2=Vector2(0.0,-CELL*0.32 if has_occupant else 0.0)
         var center: Vector3=footprint.get_center()
         model.scale=Vector3.ONE*scale_factor
@@ -2471,6 +2483,11 @@ static func tactical_quality_level(role: String) -> int:
 # The finished model of a unit, the one that battles draw, made piece by piece.
 # scripts/ui/UnitArtShelf.gd keeps them ready-made (tools/bake_unit_art.gd).
 static func finished_model(role: String, nation: int) -> Node3D:
+    if role in Shelf.CAMPS:
+        var camp: Node3D = CampArt.battle_model(role.get_slice("_",1),nation,13,int(role.get_slice("_",2)))
+        camp.set_meta("camp_bounds",_camp_bounds(camp))
+        camp.scale = Vector3.ONE*_camp_scale(camp.get_meta("camp_bounds"),false)
+        return camp
     match role:
         "corvette": return CorvetteArt.build_tactical(nation,13)
         "usv": return SurfaceDroneArt.build(nation,13)
@@ -3419,6 +3436,11 @@ static func pending_models(state: Dictionary, viewer: int, high_quality: bool) -
             if look[1] >= 0:
                 sample[FactionIdentity.Commands.TAG] = look[1]
             out.append({"unit":sample,"key":key})
+    for camp in CampRules.public_entries(state):
+        var file: String = Shelf.camp(camp["kind"],_camp_stage(camp))
+        if Shelf.has(file) and not Shelf.at_hand(file) and not listed.has([file]) and (not use_fog or camp["owner"] == viewer or visible.has(camp["pos"])):
+            listed[[file]] = true
+            out.append({"key":[file]})
     return out
 
 static var _prepared_models: Dictionary = {}

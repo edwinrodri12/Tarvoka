@@ -3,7 +3,8 @@ extends SceneTree
 # Nothing that a battle shows later on asks the driver of the graphics chip for
 # a program that the loading screen has not made it write already
 # (scripts/ui/BattleWarmup3D.gd): the tiles of an order, shots, hits, numbers,
-# wrecks, rain, snow, fog. What the units can do is in test_finished_units.gd.
+# wrecks, camps, rain, snow, fog. What the units can do is in
+# test_finished_units.gd.
 # And the screen comes up for a battle whose units are all at hand but whose
 # ground has never been drawn, once.
 const Mode = preload("res://scripts/ui/BattleViewMode.gd")
@@ -151,6 +152,35 @@ func _fight(label: String, orders: int, turns: int) -> void:
 		if board.state["winner"] != -1:
 			return
 
+# A camp is knocked down and another one is put up.
+func _camps() -> void:
+	var before: Dictionary = board.state.duplicate(true)
+	var free := []
+	var taken: Array = board.state["economy"]["sites"].map(func(site): return Vector2i(site["pos"]))
+	for y in 18:
+		for x in 24:
+			if str(board.state["terrain"][y][x]) == "plain" and Vector2i(x,y) not in taken:
+				free.append(Vector2i(x,y))
+	var at: Vector2i = free.filter(func(cell): return cell+Vector2i(1,0) in free)[0]
+	var yard: Vector2i = free.filter(func(cell): return absi(cell.x-at.x)+absi(cell.y-at.y) > 4)[0]
+	board.state["units"] = [Roles.make_unit("shot",0,at,"tank"),Roles.make_unit("spade",0,yard,"engineer"),Roles.make_unit("far",1,free.back(),"line")]
+	board.state["camps"] = [{"kind":"suministros","pos":at+Vector2i(1,0),"owner":1,"hp":1,"max_hp":board.state["camp_rules"]["construction"]["suministros"]["hp"],"vision":0}]
+	board.state["economy"]["credits"] = [9000,9000]
+	await _watch("a camp",_always,4)
+	view.tap_battle_cell(at)
+	view.tap_battle_cell(at+Vector2i(1,0))
+	view._request_camp_3d()
+	view._confirm_3d_order()
+	await _watch("a camp is knocked down",_always,40)
+	_check(board.state["camps"].is_empty() and seen.has("Destello") and seen.has("Humo"),"the camp goes up in smoke")
+	view.tap_battle_cell(yard)
+	view._request_camp_3d()
+	view._confirm_3d_order()
+	await _watch("a camp is put up",_always,40)
+	_check(board.state["camps"].size() == 1,"the engineer puts a camp up")
+	board.state = before
+	await _watch("the army again",_always,4)
+
 func _go() -> void:
 	root.size = Vector2i(1280,720)
 	Mode.play_as_player()
@@ -165,6 +195,7 @@ func _go() -> void:
 	main._default_high_quality_3d = true
 	main._default_live_3d = true
 	await _open("temperate",6,"temperate","clear",false)
+	await _camps()
 	# The first blow finishes each of them.
 	for unit in board.state["units"]:
 		if int(unit["faction"]) == 1:

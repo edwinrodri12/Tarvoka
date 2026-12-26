@@ -715,7 +715,8 @@ func _run() -> void:
     assert(scene!=null and scene.get_meta("render_stats")["camps"]==4)
     var model: Node3D=scene.get_node("CampamentoTactico_suministros_3_2")
     assert(model.get_meta("camp_native_battle") and model.get_meta("camp_occupied_public"))
-    assert(int(model.get_meta("visual_lod"))==8)
+    # Ready-made (UnitArtShelf.gd): the finished one in every quality.
+    assert(int(model.get_meta("visual_lod"))==13)
     assert(model.get_meta("visual_deploy_progress")==1.0)
     assert(model.get_meta("owner_public")==0)
     var occupied_size: Vector2=model.get_meta("camp_visual_footprint")

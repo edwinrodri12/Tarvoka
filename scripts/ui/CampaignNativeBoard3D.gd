@@ -312,8 +312,7 @@ func sync_board(field: Dictionary, selected: String, pending: Vector2i,
         _place_water()
         motion.reset()
         motion.apply_headings(scene,dimensions,0)
-        if not _battery_saver:
-            Terrain.Shelf.ask(Terrain.Shelf.KINDS)
+        Terrain.Shelf.ask(Terrain.Shelf.KINDS)
         unit_status.names = _unit_names(visual)
         unit_status.refresh(scene,visual,0)
         feedback.set_wounded(unit_status.wounded())

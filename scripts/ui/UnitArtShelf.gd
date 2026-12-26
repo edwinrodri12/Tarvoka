@@ -25,6 +25,10 @@ const PAINTS := &"unit_art_paints"
 # In the order in which they are read ahead: always the same, whatever there is
 # in the battle, seen or not.
 static var KINDS: Array = Roles.ORDER+Arsenal.ORDER
+# The camps that soldiers put up are kept in the same way, a file for each kind
+# and state: whole, hit and half ruined. The last two are read once there is a
+# camp of that kind on the map.
+static var CAMPS: Array = range(12).map(func(i): return camp(["defensivo","reconocimiento","suministros","medico"][i/3],i%3))
 static var folder := FOLDER
 # How many files have been read, for the tests.
 static var reads := 0
@@ -34,11 +38,15 @@ static var _reading := ""
 # "role|nation" -> material of the body in those colours.
 static var _paints: Dictionary = {}
 
+static func camp(kind: String, stage: int) -> String:
+	return "camp_%s_%d" % [kind,stage]
+
 static func path_of(role: String) -> String:
 	return folder+role+".res"
 
 static func has(role: String) -> bool:
-	return at_hand(role) or ResourceLoader.exists(path_of(role))
+	# One that could not be read counts as missing: nobody waits for it again.
+	return at_hand(role) if _read.has(path_of(role)) else ResourceLoader.exists(path_of(role))
 
 # Read already: another one of this kind, of any nation, costs next to nothing.
 static func at_hand(role: String) -> bool:

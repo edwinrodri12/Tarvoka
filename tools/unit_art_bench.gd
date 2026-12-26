@@ -47,7 +47,8 @@ const LIFT_PIXELS := 0.6
 const MAX_LAYERS := 3
 # Largest side of a picture inside the mesh.
 const SIDE := 128
-# These stand on their wheels or tracks whatever happens: nobody sees their belly.
+# These stand on their wheels or tracks whatever happens: nobody sees their
+# belly. Nor what is under a camp.
 const UPRIGHT := ["tank","bulwark","apc","ifv","mlrs","artillery","spg","sam","mobile_aa","ew_mobile","logistics_mobile"]
 const KINDS := ["idle","move","run","attack","attack_air","attack_ground","attack_naval","hit","hit_bullet",
 	"hit_explosion","hit_explosive","impact","damage","damaged","resupply",
@@ -189,6 +190,12 @@ const STAGED := ["fighter","patrol","corvette","frigate","landing_ship","usv","d
 
 # Calls `look` after each of the things that can happen to this unit.
 func play(model: Node3D, look: Callable, times: Array = TIMES) -> void:
+	if role in Shelf.CAMPS:
+		# It is put up, and that is all; each state of repair has its own file.
+		for t in times:
+			Terrain.CampArt.pose_deploy(model,t)
+			look.call(0,"deploy",t)
+		return
 	for stage in ([0,1,2,3,4] if role in STAGED else [0]):
 		_stage(model,stage)
 		look.call(stage,"stage",0.0)
@@ -1907,7 +1914,7 @@ func _poses(made: Dictionary) -> Array:
 	var rest := []
 	for part in made["parts"]:
 		rest.append(Transform3D.IDENTITY)
-	var low: bool = role in UPRIGHT
+	var low: bool = role in UPRIGHT or role in Shelf.CAMPS
 	var out := [[rest,Sweep.around([[-6,16],[4,16],[16,20],[30,20],[45,16],[60,12],[80,8]]) if low else Sweep.everywhere(112)]]
 	if rest.is_empty():
 		return out

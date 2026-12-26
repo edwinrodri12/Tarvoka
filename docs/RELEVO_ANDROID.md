@@ -605,10 +605,16 @@ Repaso de cada pantalla, abierta con sus propios botones, en 1544 × 720 y 1280 
   - `engineer-live-battle` busca un texto exacto en `BattleTerrain3D.gd`, que ha vuelto a su sitio.
   - `studio` usa una herramienta de A08 que buscaba la identidad en el flujo de trabajo; está en `.github/scripts/tarvoka-studio-identity.sh` desde e27135dd2.
 
+### Campamentos en una sola malla (26-dic, noche)
+
+- **Montar un campamento congelaba la partida.** Hacer uno por primera vez costaba de 0,3 a 0,7 s, y dibujar el primero hasta 2,8 s (medido con otras pruebas en marcha). Cada uno eran de 65 a 103 dibujos. Ahora vienen hechos, como las unidades: una malla y su sombra, en todas las calidades. En una batalla de 15 unidades y 5 campamentos el fotograma en calma baja de 14,0 a 6,4 ms, y la pausa al disparar a uno, de 507 a 38 ms (este PC, calidad alta).
+- **Se ven igual**, salvo dos lámparas de taller que iluminaban la casilla entera. Detalle, medidas y cómo hornearlos en `docs/MODELOS_DE_UNIDADES.md`.
+- **Historia con ahorro de batería.** Las unidades ya no se leían por adelantado y la primera de cada tipo paraba la partida. Corregido en `CampaignNativeBoard3D.gd`.
+- **Pruebas.** `test_finished_units` compara cada campamento con sus piezas y lo sigue mientras se monta (10.186 comprobaciones con ventana). `test_battle_warmup` derriba uno y monta otro. `test_camp_battle_3d` pide ahora el modelo acabado, no el reducido.
+
 **Punto exacto de continuación:**
 0. Lo primero en la próxima sesión:
    - Mirar la CI de esta rama: solo se esperan los 4 fallos conocidos (`build` de páginas 3D, `launcher-native-qa` G11, `native` M04 y `pending-orders`).
-   - Campamentos: cada uno cuesta de 65 a 103 dibujos y puede haber tres por bando. Se pueden hornear como las unidades.
    - Reconstruir la escena después de mover cuesta de 43 a 126 ms, y abrir la batalla tiene un paso de 1 s seguido.
    - Dar a Edwin el informe por áreas con porcentajes y las decisiones pendientes.
 1. Prueba de Edwin en el S23: pausas, batería, memoria, tamaños grandes, niveles de dificultad, final del C50, misiones 11, 18, 41, 25, 27, 28 y 44, y Wi-Fi con dos teléfonos.

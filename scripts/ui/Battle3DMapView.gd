@@ -1968,8 +1968,8 @@ func open_from_state(state: Dictionary, selected_id: String = "", viewer: int = 
     preview.render_target_update_mode = SubViewport.UPDATE_ALWAYS
     if _engineer_index_enabled:
         _engineer_index.attach(_scene)
-    # So that no new kind of unit makes anyone wait when it turns up.
-    Terrain.Shelf.ask(Terrain.Shelf.KINDS)
+    # So that no new kind of unit or camp makes anyone wait when it turns up.
+    Terrain.Shelf.ask(Terrain.Shelf.KINDS+Terrain.Shelf.CAMPS.filter(func(camp): return camp.ends_with("_0")))
     return true
 
 func open_from_board(board: Control, show_ranges: bool = true, refresh_controls: bool = true) -> bool:

@@ -7,6 +7,7 @@ Cada unidad se dibuja con una sola malla, hecha de antemano a partir de sus escu
 | Archivo | Qué hace |
 |---|---|
 | `assets/units/finished/<tipo>.res` | Los 36 tipos con sus ocho facciones: malla, versiones ligeras, malla de sombra y nodos que la mueven (19 MB) |
+| `assets/units/finished/camp_<tipo>_<estado>.res` | Los cuatro campamentos, en tres estados cada uno: entero (0), tocado (1) y medio en ruinas (2) (4,9 MB) |
 | `scripts/ui/UnitArtShelf.gd` | Lee los archivos, casi siempre en segundo plano, y entrega la unidad con los colores de su facción |
 | `scripts/ui/UnitBody3D.gd` | Mira dónde está cada nodo y lleva consigo esa parte de la malla. También el daño, los quemados y el brillo de los motores |
 | `assets/shaders/finished_unit.gdshader` | Color y acabado por vértice, y hasta 96 partes móviles |
@@ -31,9 +32,24 @@ $env:UNITS="tank,apc"
 godot --path . --rendering-method gl_compatibility --script tools/bake_unit_art.gd
 ```
 
-- Sin `UNITS` salen los 36. En cinco procesos a la vez tardan de 12 a 15 minutos en este PC. El tanque solo, unos 160 s.
+- Sin `UNITS` salen los 36 tipos y los 12 campamentos (`camp_medico_0`…). Solo los 36, en cinco procesos a la vez, tardan de 12 a 15 minutos en este PC. El tanque solo, unos 160 s.
 - `OUT` escribe en otra carpeta. `PRINTS=1` solo actualiza las huellas, para cambios que no se ven.
 - Las miniaturas son aparte: `tools/bake_model_catalog.gd` y después `--import`.
+
+## Campamentos
+
+Se montan, se dañan y se dibujan como las unidades: una malla y su sombra. Los hacen las mismas fábricas (`CampModels3DV1.gd`) y se colocan igual que antes.
+
+- **Al abrir la batalla** se leen los cuatro enteros. Los dañados se leen cuando hay uno de ese tipo en el mapa: los doce a la vez ocupan 17,5 MB de memoria de vídeo.
+- **Diferencia a propósito:** no llevan las dos lámparas de taller (`V43_InteriorLight` y `V32_StationLight`). En la batalla iluminaban la casilla entera y las vecinas, y obligaban a la tarjeta a compilar programas nuevos. El resto coincide con las piezas salvo en un 0,02 a 0,13 % de los puntos.
+
+En este PC, 16 × 12 con 15 unidades y 5 campamentos, en calidad alta:
+
+| | Por piezas | Una malla | Sin campamentos |
+|---|---|---|---|
+| Cada fotograma en calma | 14,0 ms | 6,4 ms | 6,3 ms |
+| Dibujos por fotograma | 870 | 272 | 260 |
+| Pausa más larga al disparar a uno | 507 ms | 38 ms | |
 
 ## Piezas que estaban mal
 

@@ -1,11 +1,11 @@
 extends SceneTree
 
-# The ready-made units (assets/units/finished, scripts/ui/UnitArtShelf.gd) are
-# what the factories make: the same pieces and paint as when they were baked,
-# the same places in everything the battle can do with them, one mesh that
-# follows, colours of its own for each unit that is damaged, no paint that the
-# loading screen has not shown to the driver, and a reading that never holds the
-# battle.
+# The ready-made units and camps (assets/units/finished,
+# scripts/ui/UnitArtShelf.gd) are what the factories make: the same pieces and
+# paint as when they were baked, the same places in everything the battle can do
+# with them, one mesh that follows, colours of its own for each unit that is
+# damaged, no paint that the loading screen has not shown to the driver, and a
+# reading that never holds the battle.
 # Without a window the engine keeps no copies of a MultiMesh, and what needs
 # them cannot be made: that part is checked only with one.
 # ALL=1 looks at the eight nations and at every moment of each action.
@@ -15,6 +15,8 @@ const Terrain = preload("res://scripts/ui/BattleTerrain3D.gd")
 const Shelf = preload("res://scripts/ui/UnitArtShelf.gd")
 const Body = preload("res://scripts/ui/UnitBody3D.gd")
 const Warmup = preload("res://scripts/ui/BattleWarmup3D.gd")
+const CampActions = preload("res://scripts/ui/CampBattleActions3D.gd")
+const Reduced = preload("res://tests/reduced_models.gd")
 const Roles = preload("res://scripts/core/UnitRoles.gd")
 const SHIPS := ["patrol","corvette","frigate","destroyer","missile_boat","submarine","landing_ship","usv"]
 const COPIED := ["mobile_aa","sam","bomber"]
@@ -56,6 +58,15 @@ func _go() -> void:
 			_same_rig(role)
 		_alone(role)
 		await process_frame
+	_check(Shelf.CAMPS.size() == 12,"the four camps, whole and damaged")
+	for i in Shelf.CAMPS.size():
+		var camp: String = Shelf.CAMPS[i]
+		_check(Shelf.has(camp),camp+" has its file")
+		if Shelf.has(camp):
+			_as_made(camp,range(8) if thorough else [0,1+i%7])
+			_same_rig(camp)
+		await process_frame
+	await _camps()
 	_every_quality()
 	await _reading()
 	host.free()
@@ -291,6 +302,60 @@ func _framed(role: String, body: Body) -> void:
 		var box := body.outline(view)
 		var slack: float = 0.015*whole.size.length()
 		_check(box.grow(slack).encloses(whole) and whole.grow(slack).encloses(box),"%s seen from %.2f: %s instead of %s" % [role,turn,box,whole])
+
+# One drawing for each camp in every quality, exactly where it stood by pieces,
+# and moving while it is put up.
+func _camps() -> void:
+	var land := []
+	for y in 12:
+		land.append([])
+		for x in 16:
+			land[y].append("plain")
+	var state := {"terrain":land,"units":[Roles.make_unit("u",0,Vector2i(3,2),"line")],"economy":{},"faction":0,"camps":[]}
+	for i in 12:
+		var kind: String = Shelf.CAMPS[i].get_slice("_",1)
+		state["camps"].append({"kind":kind,"pos":Vector2i(1+i,2),"owner":i%2,"hp":[10,6,2][i%3],"max_hp":10,"vision":5 if kind == "reconocimiento" else 0})
+	var ready := [true,false].map(func(high): return Terrain.build(state,"",0,false,false,false,false,false,high))
+	Reduced.units()
+	var pieces := Terrain.build(state,"",0,false,false,false,false,false,true)
+	Reduced.none()
+	host.add_child(ready[0])
+	await process_frame
+	await process_frame
+	for i in 12:
+		var camp: Dictionary = state["camps"][i]
+		var name := "CampamentoTactico_%s_%d_2" % [camp["kind"],1+i]
+		var one: Node3D = ready[0].get_node(name)
+		var other: Node3D = pieces.get_node(name)
+		_check(one.get_meta(Shelf.MARK,"") == Shelf.CAMPS[i] and ready[1].get_node(name).get_meta(Shelf.MARK,"") == Shelf.CAMPS[i],name+" is ready-made in every quality")
+		_check(not other.has_meta(Shelf.MARK),name+" by pieces")
+		_check(one.transform.is_equal_approx(other.transform) and one.transform.is_equal_approx(ready[1].get_node(name).transform),"%s stands in its place: %s, %s" % [name,one.transform,other.transform])
+		for meta in other.get_meta_list():
+			_check(str(one.get_meta(meta,"")) == str(other.get_meta(meta)),"%s says the same: %s" % [name,meta])
+		_check(Warmup.drawn(one).size() == 2,"%s is one drawing and its shadow" % name)
+		_check(_body(one)._own == null,name+" does not move once it stands")
+	var before := state.duplicate(true)
+	before["camps"] = []
+	for i in [0,3,6,9]:
+		var camp: Dictionary = state["camps"][i]
+		var actions := CampActions.new()
+		ready[0].add_child(actions)
+		var after := state.duplicate(true)
+		after["camps"] = [camp]
+		before["faction"] = camp["owner"]
+		_check(actions.play_committed("deploy_camp",before,{"valid":true,"state":after,"camp_pos":camp["pos"],"camp_kind":camp["kind"]},0),camp["kind"]+" is put up")
+		var body := _body(ready[0].get_node("CampamentoTactico_%s_%d_2" % [camp["kind"],1+i]))
+		body._process(0.0)
+		var folded: PackedVector4Array = body._rows.duplicate()
+		actions.advance(CampActions.DEPLOY_TIME*0.6)
+		body._process(0.0)
+		_check(body._own != null and body._rows != folded,camp["kind"]+": its mesh is put up piece by piece")
+		actions.advance(CampActions.DEPLOY_TIME)
+		body._process(0.0)
+		_check(body._own == null and not body._model.has_meta(Body.TOUCHED),camp["kind"]+": and rests again")
+		actions.free()
+	for scene in ready+[pieces]:
+		scene.free()
 
 # The same units in the same places whatever the quality of the picture: they
 # cost less than any reduced one.

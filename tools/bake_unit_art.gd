@@ -1,18 +1,18 @@
 extends SceneTree
 
-# Makes assets/units/finished: every unit of the game, finished and in a single
-# mesh, for scripts/ui/UnitArtShelf.gd. Needs a window (the graphics chip says
-# which triangles can be seen):
+# Makes assets/units/finished: every unit of the game, and the camps that
+# soldiers put up, finished and in a single mesh, for
+# scripts/ui/UnitArtShelf.gd. Needs a window (the graphics chip says which
+# triangles can be seen):
 #   godot --path . --rendering-method gl_compatibility --script tools/bake_unit_art.gd
-# UNITS="tank,apc" makes only those; OUT="user://somewhere/" writes elsewhere.
+# UNITS="tank,camp_medico_0" makes only those; OUT="user://somewhere/" writes
+# elsewhere.
 # PRINTS=1 only writes again in each file how the factories make that unit (see
 # tools/unit_art_print.gd), for a change of theirs that nobody can see, and how
 # far its mesh reaches.
 const Bench = preload("res://tools/unit_art_bench.gd")
 const Sweep = preload("res://tools/unit_art_sweep.gd")
 const Print = preload("res://tools/unit_art_print.gd")
-const Roles = preload("res://scripts/core/UnitRoles.gd")
-const Arsenal = preload("res://scripts/core/ModernArsenal.gd")
 
 func _initialize() -> void:
 	_go.call_deferred()
@@ -31,7 +31,7 @@ func _go() -> void:
 	root.add_child(sweep)
 	await process_frame
 	var total := 0
-	for role in Roles.ORDER+Arsenal.ORDER:
+	for role in Bench.Shelf.KINDS+Bench.Shelf.CAMPS:
 		if not only.is_empty() and role not in only:
 			continue
 		if OS.get_environment("PRINTS") == "1":
