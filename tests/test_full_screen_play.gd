@@ -75,6 +75,24 @@ func _run() -> void:
 			_check(Rect2(Vector2.ZERO, extent).encloses(boxes[i]), "%s: control %d inside the screen" % [label, i])
 			for k in range(i + 1, boxes.size()):
 				_check(not boxes[i].intersects(boxes[k]), "%s: controls %d and %d overlap" % [label, i, k])
+		# The flag counts the own units in need, and tells nothing of the enemy.
+		var flag: Button = view._three_d_shortcuts.get_node("ObjetivosCompleta")
+		_check(flag.text == "⚑", label + ": nobody in need")
+		var hurt: Array = board.state["units"].filter(func(unit): return int(unit["faction"]) == 0).slice(0, 2)
+		hurt.append(board.state["units"].filter(func(unit): return int(unit["faction"]) == 1)[0])
+		var whole: Array = hurt.map(func(unit): return unit["hp"])
+		for unit in hurt:
+			unit["hp"] = 2
+		view._sync_immersive_hud()
+		await process_frame
+		_check(flag.text == "⚑ 2" and "2 en peligro" in flag.tooltip_text, label + ": two own units in need")
+		for other in [capsule, hud.end_turn_button, view._three_d_shortcuts.get_node("CentrarCompleta"), view._three_d_shortcuts.get_node("MenuCompleta")]:
+			_check(Rect2(Vector2.ZERO, extent).encloses(other.get_global_rect()) and not other.get_global_rect().intersects(flag.get_global_rect()), label + ": the wider flag covers nothing")
+		for i in hurt.size():
+			hurt[i]["hp"] = whole[i]
+		view._sync_immersive_hud()
+		await process_frame
+		_check(flag.text == "⚑" and not flag.has_theme_color_override("font_color"), label + ": the flag is quiet again")
 		_check(not hud.radar_panel.is_visible_in_tree() and not hud.camera_buttons.visible, label + ": the whole board needs no minimap")
 		view._zoom_anchored(0.7, view.holder.size * 0.5)
 		_check(hud.radar_panel.is_visible_in_tree(), label + ": minimap as in the settings")

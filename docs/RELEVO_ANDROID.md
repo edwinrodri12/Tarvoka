@@ -650,13 +650,15 @@ Tocar una unidad, elegir destino y confirmar rehacía casi todo, aunque no hubie
 - **Botones.** Pulsados todos los de los menús, los ajustes, la batalla y el centro de mando: ninguno se queda sin hacer nada.
 - **CI de ca8af79e0.** 148 en verde, 2 omitidos y los 4 fallos conocidos. `contract` y `navigation` vuelven a pasar.
 - **Las otras 285 pruebas.** Primera pasada completa en este PC de las que solo ejecuta GitHub: ningún defecto del juego. No pasan aquí las que piden argumentos o un APK, las ya conocidas y cinco del Estudio web (`test_a06_transport`, `test_city_shared_visual_presence`, `test_hq_v24_main_pages_studio`, `test_m08_shared_studio_v15`, `test_m04_shared_studio_v13`), que no va dentro del juego.
-- **Flujo nuevo.** `regression-43.yml` ejecuta las 61 pruebas de `tests/regression_43.txt`, que ningún otro ejecutaba. Al añadir una prueba nueva, apuntarla ahí.
+- **Flujo nuevo.** `regression-43.yml` ejecuta las 61 pruebas de `tests/regression_43.txt`, que ningún otro ejecutaba. Al añadir una prueba nueva, apuntarla ahí. En 9a23d64f1 pasan sus cuatro partes.
+- **Avisos a pantalla completa.** La bandera ⚑ lleva el número de unidades propias a punto de perderse, sin munición o sin combustible; al tocarla se abre la lista. Los drones FPV, la munición merodeadora, el USV y el UAV salen de fábrica con 2 a 4 puntos de vida y aparecían como «VIDA CRÍTICA» recién comprados: ahora solo avisa la unidad herida (`QuickUnitNavigation.wounds`).
+- **Pruebas sin ejecutar.** `test_armored_workshop_lod_policy` pasa. Las otras siete que faltaban no son del juego: las crean los flujos del Estudio web.
 - **Sin comprobar.** Nada de esto se ha visto en un teléfono.
 
 **Punto exacto de continuación:**
 0. Edwin pidió parar al 85 % del uso semanal y seguir el jueves 31 de diciembre. Lo primero entonces:
    - Leer lo que cuente de su prueba en el S23 y corregirlo antes que nada.
-   - Mirar la CI de esta rama: solo se esperan los 4 fallos conocidos (`build` de páginas 3D, `launcher-native-qa` G11, `native` M04 y `pending-orders`).
+   - Mirar la CI de esta rama: solo se esperan 3 fallos conocidos (`build` de páginas 3D, `native` M04 y `pending-orders`). `launcher-native-qa` se corrigió en b1bbd4867.
    - Seguir el orden de «Cuánto falta» en [AUDITORIA_COMERCIAL_43.md](AUDITORIA_COMERCIAL_43.md).
 1. Prueba de Edwin en el S23: pausas, batería, memoria, tamaños grandes, niveles de dificultad, final del C50, misiones 4, 5, 11, 18, 41, 25, 27, 28 y 44, y Wi-Fi con dos teléfonos.
 2. Decisiones de la auditoría y de la venta: requisitos de Google Play, idiomas, derechos, pistas de música, anuncios y Nudo Ocho.

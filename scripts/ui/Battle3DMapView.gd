@@ -162,6 +162,7 @@ var enemy_card: PanelContainer
 # the choice on this device.
 const ViewMode = preload("res://scripts/ui/BattleViewMode.gd")
 const FullScreenCapsule = preload("res://scripts/ui/BattleFullScreenCapsule.gd")
+const QuickNavigation = preload("res://scripts/ui/QuickUnitNavigation.gd")
 var _map_only := false
 var full_screen_capsule: PanelContainer
 # Shortcuts that only exist in full screen, where the top bar is not shown.
@@ -685,6 +686,23 @@ func _sync_full_screen_controls() -> void:
     full_screen_capsule.visible = _map_only
     if _map_only:
         full_screen_capsule.mirror(immersive_hud)
+        _mark_units_in_need()
+
+func _mark_units_in_need() -> void:
+    var flag := _three_d_shortcuts.get_node_or_null("ObjetivosCompleta") as Button
+    if flag == null or _live_board == null:
+        return
+    var count: int = QuickNavigation.in_need(_live_board.state,immersive_hud.last_viewer)
+    var text: String = "⚑ %d" % count if count > 0 else "⚑"
+    if flag.text == text:
+        return
+    flag.text = text
+    flag.tooltip_text = "Misión y objetivos"+(" · %d en peligro o sin recursos" % count if count > 0 else "")
+    for state_name in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
+        if count > 0:
+            flag.add_theme_color_override(state_name,Color("ffb347"))
+        else:
+            flag.remove_theme_color_override(state_name)
 
 # With the whole board in view the minimap repeats it and only hides the
 # corner where an army starts: it comes when part of the map is out of sight.
@@ -1419,6 +1437,7 @@ func _sync_immersive_hud(current_choices: Variant = null) -> void:
     immersive_hud.call("refresh_from_board")
     if _map_only:
         full_screen_capsule.mirror(immersive_hud)
+        _mark_units_in_need()
     var external_pending:bool=_has_external_pending_order()
     _live_external_pending=external_pending
     var cancel_button:Button=immersive_hud.get("order_cancel") as Button

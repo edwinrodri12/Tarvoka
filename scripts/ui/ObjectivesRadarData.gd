@@ -123,10 +123,11 @@ static func _build(state: Dictionary, viewer: int, context: Variant) -> Dictiona
         var role: String = str(unit.get("role",""))
         var condition := ""
         var urgency := 3
-        if hp <= 3:
+        var wounds: int = Navigation.wounds(unit)
+        if wounds == 0:
             condition = "Vida crítica (%d PV)" % hp
             urgency = 0
-        elif hp <= 5:
+        elif wounds == 1:
             condition = "Unidad dañada (%d PV)" % hp
             urgency = 2
         var supplies: String = Logistics.alert(unit)

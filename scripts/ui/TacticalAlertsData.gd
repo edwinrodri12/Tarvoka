@@ -98,16 +98,17 @@ static func _build(state: Dictionary, viewer: int, vs_ai: bool, context: Variant
         var title: String = "%s · %s" % [uid,Roles.label(role)]
         var supply: String = Logistics.alert(unit)
         var hp: int = int(unit.get("hp",0))
-        if not supply.is_empty() or hp <= 5:
+        var wounds: int = Navigation.wounds(unit)
+        if not supply.is_empty() or wounds < 2:
             var parts: Array[String] = []
-            if hp <= 3:
+            if wounds == 0:
                 parts.append("VIDA CRÍTICA: %d PV" % hp)
-            elif hp <= 5:
+            elif wounds == 1:
                 parts.append("Vida baja: %d PV" % hp)
             if not supply.is_empty():
                 parts.append(supply)
                 output["supplies"] = int(output["supplies"]) + 1
-            var critical: bool = hp <= 3 or supply.contains("AGOTADA") or supply.contains("SIN COMBUSTIBLE")
+            var critical: bool = Navigation.critical(unit,supply)
             _add(rows,"unit",uid,pos,title," · ".join(parts),0 if critical else 1)
             if critical:
                 output["urgent"] = int(output["urgent"]) + 1
