@@ -204,7 +204,7 @@ func tell(steps: Array) -> void:
 
 # Something of the last order is still to be seen.
 func showing() -> bool:
-    return is_instance_valid(scene) and not (cues.motion_effects.is_empty() and cues.combat_effects.is_empty() and cues.mend_effects.is_empty() and not feedback.telling())
+    return is_instance_valid(scene) and not (cues.motion_effects.is_empty() and cues.combat_effects.is_empty() and cues.mend_effects.is_empty() and not feedback.telling() and not MissionProps.moving(mission_props))
 
 # Another battle takes the board: nothing of the last one is seen on it.
 func forget() -> void:
@@ -243,6 +243,7 @@ func _present(delta: float) -> void:
     feedback.advance(delta,cues,0,scene,cells)
     motion.step(scene,cells,cues,0,feedback)
     _leaving.part(scene,cues,feedback)
+    MissionProps.advance(mission_props,delta)
 
 # As in a skirmish: ten small steps a second, none to save battery.
 func _advance_water(delta: float) -> void:
@@ -301,6 +302,7 @@ func sync_board(field: Dictionary, selected: String, pending: Vector2i,
         var initial: Vector2 = _climate.weights() if is_instance_valid(_climate) else Vector2(1.0 if weather_mode==Weather.RAIN else 0.0,1.0 if weather_mode==Weather.SNOW else 0.0)
         if is_instance_valid(scene):
             scene.free()
+        mission_props = null
         scene = fresh
         preview.add_child(scene)
         cells = scene.get_meta("public_cells")
@@ -343,7 +345,6 @@ func sync_board(field: Dictionary, selected: String, pending: Vector2i,
         _climate.configure(geometry["origins"],geometry["surface"],world.environment,sun,background,weather_mode,initial,night)
         _climate.advance(0.0,_battery_saver,GraphicsPrefs.enabled("shadows"),GraphicsPrefs.enabled("weather_effects"))
         annotations = null
-        mission_props = null
         _prop_key.clear()
         _overlay_key.clear()
         if old_size != dimensions:
@@ -352,7 +353,7 @@ func sync_board(field: Dictionary, selected: String, pending: Vector2i,
     # Mission objects depend only on public positions and quality; a
     # selection/preview changes the overlay, not the convoy or civilians.
     if not is_instance_valid(mission_props) or props != _prop_key:
-        _sync_props(props,old_props if enabled else {})
+        _sync_props(props,old_props,steps != null)
     var next_key: Array = [selected,pending,moves.duplicate(),attacks.duplicate(),labels.duplicate()]
     if next_key != _overlay_key:
         _overlay_key = next_key
@@ -411,14 +412,19 @@ func apply_graphics(battery_saver: bool) -> void:
     preview.msaa_3d = Viewport.MSAA_DISABLED if _battery_saver or not GraphicsPrefs.enabled("antialiasing") else Viewport.MSAA_2X
     _resize_target()
 
-func _sync_props(props: Array, previous: Dictionary) -> void:
+# "told": an order brought this picture, and whoever it took to another tile
+# is seen going there. A mission that begins, or that is resumed, is just there.
+func _sync_props(props: Array, previous: Dictionary, told: bool) -> void:
     if is_instance_valid(mission_props):
         mission_props.free()
     mission_props = Node3D.new()
     mission_props.name = "CampaignPublicProps"
     scene.add_child(mission_props)
-    mission_props.set_meta("mission_prop_count",MissionProps.build(mission_props,cells,props,not _battery_saver))
-    MissionProps.animate_public_steps(mission_props,cells,previous,_battery_saver)
+    mission_props.set_meta("mission_prop_count",MissionProps.build(mission_props,cells,props,not _battery_saver,previous))
+    if told and not _battery_saver:
+        var taken: Array = _saved_field["units"].filter(func(unit): return int(unit["hp"]) > 0).map(func(unit): return unit["pos"])
+        for walk in MissionProps.set_off(mission_props,cells,props,previous,taken):
+            actions.escort(walk["kind"],walk["cell"],walk["seconds"])
     _prop_key = props.duplicate(true)
 
 func _draw_annotations(selected: String, pending: Vector2i, moves: Dictionary, attacks: Dictionary, labels: Dictionary) -> void:

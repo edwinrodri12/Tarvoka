@@ -214,6 +214,17 @@ func _play(cue: Dictionary) -> void:
 		var to: Vector2i = cue["to"]
 		_sfx.play_move(cue["role"],_weather,str(_terrain[to.y][to.x]) if not _terrain.is_empty() else "",_biome)
 
+# The lorry of the convoy, or the people on their way out.
+func escort(kind: String, cell: Vector2i, seconds: float) -> void:
+	if not sounds or quiet or not is_visible_in_tree():
+		return
+	if kind == "convoy":
+		_sfx.play_cue("engine_wheeled",-20.0,seconds)
+		return
+	var steps: String = Sfx.movement_cue("line",_weather,str(_terrain[cell.y][cell.x]),_biome)
+	for i in int(seconds/0.24):
+		_sfx.enqueue(steps,0.24*i,-22.0-2.0*(i%2))
+
 func _process(_delta: float) -> void:
 	if sounds:
 		_sfx.prewarm_enabled = not battery_saver

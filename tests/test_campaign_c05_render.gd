@@ -151,9 +151,9 @@ func _run() -> void:
                 escorted = prop as Node3D
         assert(escorted!=null and escorted.get_meta("mission_prop_cell")==screen.mission["groups"][0]["pos"])
         assert(escorted.get_meta("mission_motion_active",false))
-        await create_timer(0.45).timeout
-        # Timers fire before the tweens of the same frame, which may be long.
-        await process_frame
+        # Its clock is moved by hand: this computer may draw slowly.
+        for step in range(40):
+            screen.board.native_board._present(0.05)
         assert(not escorted.get_meta("mission_motion_active",true))
         assert(Store.load(PATH)==screen.mission)
         screen.board.use_native_3d = false

@@ -156,25 +156,24 @@ func _run() -> void:
             assert(screen.pending == route[i][1] and not screen.confirm_button.disabled)
             if i == 0:
                 await _frame(viewport,screen,dims,"escort_staged")
-            # The first order covers two tiles; the board animates only a step whose
-            # way is known, like the second one.
-            if i == 1:
+            # The first order covers two tiles and the second one only one.
+            if i <= 1:
                 screen.board.use_native_3d = true
                 screen.board._sync_native()
             if i == route.size()-1:
                 await _frame(viewport,screen,dims,"extraction")
             screen.confirm_button.pressed.emit()
             assert(screen.mission["convoy"]["pos"] == route[i][1])
-            if i == 1:
+            if i <= 1:
                 var convoy: Node3D = null
                 for prop in screen.board.native_board.mission_props.get_children():
                     if prop.get_meta("mission_prop_kind","")=="convoy":
                         convoy = prop as Node3D
                 assert(convoy!=null and convoy.get_meta("mission_prop_cell")==route[i][1])
                 assert(convoy.get_meta("mission_motion_active",false))
-                await create_timer(0.45).timeout
-                # Timers fire before the tweens of the same frame, which may be long.
-                await process_frame
+                # Its clock is moved by hand: this computer may draw slowly.
+                for step in range(40):
+                    screen.board.native_board._present(0.05)
                 assert(not convoy.get_meta("mission_motion_active",true))
                 assert(Store.load(PATH)==screen.mission)
                 screen.board.use_native_3d = false
