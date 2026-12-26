@@ -653,16 +653,16 @@ Tocar una unidad, elegir destino y confirmar rehacía casi todo, aunque no hubie
 - **Flujo nuevo.** `regression-43.yml` ejecuta las 61 pruebas de `tests/regression_43.txt`, que ningún otro ejecutaba. Al añadir una prueba nueva, apuntarla ahí. Pasan sus cuatro partes: la CI de 68588b7bd deja 154 en verde, 2 omitidos y 3 fallos conocidos.
 - **Avisos a pantalla completa.** La bandera ⚑ lleva el número de unidades propias a punto de perderse, sin munición o sin combustible; al tocarla se abre la lista. Los drones FPV, la munición merodeadora, el USV y el UAV salen de fábrica con 2 a 4 puntos de vida y aparecían como «VIDA CRÍTICA» recién comprados: ahora solo avisa la unidad herida (`QuickUnitNavigation.wounds`).
 - **Pausa al descubrir terreno con niebla.** La primera montaña, carretera, bosque, base aérea o puerto que aparecía en la partida detenía la imagen de 600 a 900 ms, una vez por instalación. Ahora se prepara en la pantalla de carga (`BattleWarmup3D._in_the_fog`), que la primera vez tarda casi un segundo más. En 18 mapas con todo explorado no queda nada sin preparar; `test_battle_warmup` lo vigila en cuatro.
-- **Partidas largas.** Ocho partidas de siete rondas dando las órdenes con toques: duelo, 2v2, 3v3, 1v2, 4v4 y todos contra todos, de 16 × 12 a 48 × 36, en ocho biomas, con y sin niebla. 285 órdenes, ningún error, la memoria se queda en 250 MB y 162 MB de vídeo. En 4v4 de 48 × 36 aún hay cuadros de hasta 230 ms.
+- **Partidas largas.** Ocho partidas de siete rondas dando las órdenes con toques: duelo, 2v2, 3v3, 1v2, 4v4 y todos contra todos, de 16 × 12 a 48 × 36, en ocho biomas, con y sin niebla. 285 órdenes, ningún error, la memoria se queda en 250 MB y 162 MB de vídeo. En 4v4 de 48 × 36 aún hay cuadros de hasta 320 ms.
 - **Pruebas sin ejecutar.** `test_armored_workshop_lod_policy` pasa. Las otras siete que faltaban no son del juego: las crean los flujos del Estudio web.
 - **Sin comprobar.** Nada de esto se ha visto en un teléfono.
 
 **Punto exacto de continuación:**
 0. Edwin pidió parar al 85 % del uso semanal y seguir el jueves 31 de diciembre. Lo primero entonces:
-   - Leer lo que cuente de su prueba en el S23 y corregirlo antes que nada.
+   - Leer lo que cuente de su prueba en el S23 y corregirlo antes que nada. Tiene el APK de 589ecf6ec (`TARVOKA-debug-589ecf6-26-dic-VERSION-FINAL.apk`, 156,2 MB).
    - Mirar la CI de esta rama: solo se esperan 3 fallos conocidos (`build` de páginas 3D, `native` M04 y `pending-orders`). `launcher-native-qa` se corrigió en b1bbd4867.
    - Seguir el orden de «Cuánto falta» en [AUDITORIA_COMERCIAL_43.md](AUDITORIA_COMERCIAL_43.md).
 1. Prueba de Edwin en el S23: pausas, batería, memoria, tamaños grandes, niveles de dificultad, final del C50, misiones 4, 5, 11, 18, 41, 25, 27, 28 y 44, y Wi-Fi con dos teléfonos.
 2. Decisiones de la auditoría y de la venta: requisitos de Google Play, idiomas, derechos, pistas de música, anuncios y Nudo Ocho.
 3. IA en 48 × 36: medir en el S23 cuánto tarda el turno del rival.
-4. Batalla en negro con OpenGL ES 3.0. En mapas de 48 × 36, confirmar una orden aún cuesta unos 100 ms en este PC.
+4. Batalla en negro con OpenGL ES 3.0. En 4v4 de 48 × 36 con 76 unidades, confirmar una orden aún cuesta de 100 a 160 ms de código en este PC, y el cuadro entero hasta 300.
