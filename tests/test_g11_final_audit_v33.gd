@@ -63,13 +63,16 @@ func _run()->void:
                     "no high-detail hero substituted for Android benchmark")
     _check(lab._history.is_empty(),
         "tests create no invented hardware FPS data")
+    # Without a measurement there is nothing to keep: the lab writes no file,
+    # and its text says what it is and what it does not prove.
+    DirAccess.remove_absolute(ProjectSettings.globalize_path(Lab.OUTPUT))
     lab.save_report()
-    var content: String=FileAccess.get_file_as_string(
-        "user://g11_android_performance.json")
+    _check(not FileAccess.file_exists(Lab.OUTPUT),"no report without a measurement")
+    var content: String=lab._report_json()
     _check(content.find("G11 native tactical LOD visual benchmark")>=0,
         "benchmark JSON declares tactical rather than hero testing")
-    _check(content.find("desktop/software GL results are not mobile FPS")>=0,
-        "report explains desktop test is not Android hardware measurement")
+    _check(content.find("physical hardware is not verified")>=0,
+        "report explains that it does not measure a physical phone")
     lab.queue_free()
     await process_frame
     if failures>0:
