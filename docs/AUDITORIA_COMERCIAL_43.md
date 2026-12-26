@@ -21,7 +21,7 @@ Qué falta para poder vender el juego. Parte de la rama `claude/f1-f2-fog-mobili
 | Interfaz y accesibilidad | 92 % | Lector de pantalla; tira de avisos a pantalla completa. Los tres tamaños de texto ya funcionan en todas las pantallas |
 | Idiomas | 5 % | Solo hay español; los textos no están preparados para traducirse |
 | Música y efectos | 85 % | Aprobación de 41 de las 43 pistas |
-| Rendimiento y memoria | 88 % | Medir en el S23; tamaño del APK (130 MB). En ordenador ya no hay pausas al mover, disparar ni ver una unidad por primera vez |
+| Rendimiento y memoria | 88 % | Medir en el S23; tamaño del APK (156 MB). En ordenador ya no hay pausas al mover, disparar ni ver una unidad por primera vez |
 | Guardado | 97 % | Probar en teléfonos reales la copia de uno a otro. Ya hay una ranura automática, cinco a mano y copia del progreso |
 | Originalidad y derechos | 70 % | Ver «Derechos» |
 | Google Play | 25 % | Ver «Google Play» |

@@ -645,6 +645,8 @@ Tocar una unidad, elegir destino y confirmar rehacía casi todo, aunque no hubie
 - **Dos pruebas al día.** `test_r1_site_template_cache` y `test_r1_static_mesh_batching` buscaban las maquetas de los edificios en una batalla normal, que desde eec5b9c99 ya no las fabrica. Ahora las piden.
 - **Repaso de pantallas.** En la Academia, el botón que pide la lección va el primero: con la letra más grande quedaba fuera de la vista. En el centro de mando, «Evolución y poderes» solo se pone verde con el poder listo. La fragata, que se veía más corta que la corbeta, queda entre esta y el destructor.
 - **IA en mapas grandes.** Veterano contra Soldado: en 40 × 30 gana 8 de 8, en 29–38 rondas. En 48 × 36 gana 3 de 8 en 40 rondas y en las otras 5 va muy por delante. Busca el contacto y conquista también en los mapas mayores. En 48 × 36, con este PC libre, cada orden tarda entre 0,22 y 0,29 s de media y la más lenta entre 2 y 2,5 s.
+- **Memoria.** Partida de 24 × 18 en calidad de móvil, en este PC: 189 MB propios y 122 MB de vídeo. No crece tras 30 rondas, 8 aperturas de batalla y 8 capítulos de historia. Falta medirla en el S23.
+- **Botones.** Pulsados todos los de los menús, los ajustes, la batalla y el centro de mando: ninguno se queda sin hacer nada.
 - **CI de ca8af79e0.** 148 en verde, 2 omitidos y los 4 fallos conocidos. `contract` y `navigation` vuelven a pasar.
 - **Flujo nuevo.** `regression-43.yml` ejecuta las 61 pruebas de `tests/regression_43.txt`, que ningún otro ejecutaba. Al añadir una prueba nueva, apuntarla ahí.
 - **Sin comprobar.** Nada de esto se ha visto en un teléfono.
