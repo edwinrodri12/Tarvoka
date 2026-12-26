@@ -649,6 +649,7 @@ Tocar una unidad, elegir destino y confirmar rehacía casi todo, aunque no hubie
 - **Memoria.** Partida de 24 × 18 en calidad de móvil, en este PC: 189 MB propios y 122 MB de vídeo. No crece tras 30 rondas, 8 aperturas de batalla y 8 capítulos de historia. Falta medirla en el S23.
 - **Botones.** Pulsados todos los de los menús, los ajustes, la batalla y el centro de mando: ninguno se queda sin hacer nada.
 - **CI de ca8af79e0.** 148 en verde, 2 omitidos y los 4 fallos conocidos. `contract` y `navigation` vuelven a pasar.
+- **Las otras 285 pruebas.** Primera pasada completa en este PC de las que solo ejecuta GitHub: ningún defecto del juego. No pasan aquí las que piden argumentos o un APK, las ya conocidas y cinco del Estudio web (`test_a06_transport`, `test_city_shared_visual_presence`, `test_hq_v24_main_pages_studio`, `test_m08_shared_studio_v15`, `test_m04_shared_studio_v13`), que no va dentro del juego.
 - **Flujo nuevo.** `regression-43.yml` ejecuta las 61 pruebas de `tests/regression_43.txt`, que ningún otro ejecutaba. Al añadir una prueba nueva, apuntarla ahí.
 - **Sin comprobar.** Nada de esto se ha visto en un teléfono.
 
