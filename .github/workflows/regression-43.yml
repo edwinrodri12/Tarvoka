@@ -52,16 +52,15 @@ jobs:
             case "$test" in ''|'#'*) continue;; esac
             number=$((number+1))
             [ "$((number % 4))" = "$PART" ] || continue
-            profile="$(mktemp -d)"
             started=$SECONDS
-            run=("$godot" --headless)
+            # The tool gives each suite its own empty profile.
+            run=(python3 tools/run_isolated_godot_qa.py --godot "$godot" --timeout 900)
             if [ "$mode" = window ]; then
-              run=(xvfb-run -a -s "-screen 0 1280x720x24" env LIBGL_ALWAYS_SOFTWARE=1 "$godot" --rendering-method gl_compatibility --audio-driver Dummy --resolution 1280x720)
+              run=(xvfb-run -a -s "-screen 0 1280x720x24" env LIBGL_ALWAYS_SOFTWARE=1 "${run[@]}" --renderer gl_compatibility)
             fi
-            TARVOKA_QA_PROFILE="$profile" XDG_DATA_HOME="$profile" \
-              timeout --signal=TERM --kill-after=5s 900s "${run[@]}" \
-              --path . --script "res://tests/$test.gd" > "/tmp/$test.log" 2>&1 < /dev/null
+            "${run[@]}" "tests/$test.gd" > "/tmp/$test.log" 2>&1 < /dev/null
             code=$?
+            sed -i '/^PASS isolated QA profile probe/d' "/tmp/$test.log"
             if ! grep -q '^PASS' "/tmp/$test.log" || grep -qE 'SCRIPT ERROR:|Parse Error:|Assertion failed|^FAIL' "/tmp/$test.log"; then
               echo "::error::$test (exit $code)"
               grep -E '^PASS|^FAIL|ERROR|at: .*res://' "/tmp/$test.log" | head -n 40
