@@ -24,18 +24,19 @@ const ATTEMPTS := 10
 const MIN_LAND := 42 # Percentage of the map that can be walked.
 static var _last: Dictionary = {}
 
-# "anchors" are the cells of the standard deployment: always dry land.
-static func build(seed: int, dims: Vector2i, biome: String, anchors: Array) -> Array:
-	var key: Array = [seed,dims,biome]
+# "anchors" are the cells of the standard deployment: always dry land. With
+# "narrow" (the second edition) no road is wider than one cell.
+static func build(seed: int, dims: Vector2i, biome: String, anchors: Array, narrow := false) -> Array:
+	var key: Array = [seed,dims,biome,narrow]
 	if _last.get("key") != key:
-		_last = {"key":key, "map":_first_playable(seed,dims,biome,anchors)}
+		_last = {"key":key, "map":_first_playable(seed,dims,biome,anchors,narrow)}
 	return _last["map"].duplicate(true)
 
-static func _first_playable(seed: int, dims: Vector2i, biome: String, anchors: Array) -> Array:
+static func _first_playable(seed: int, dims: Vector2i, biome: String, anchors: Array, narrow: bool) -> Array:
 	var map: Array = []
 	for attempt in range(ATTEMPTS+1):
 		# The last one is always dry, so there is always a map.
-		map = _draw(seed,attempt,dims,biome,anchors,attempt == ATTEMPTS)
+		map = _draw(seed,attempt,dims,biome,anchors,attempt == ATTEMPTS,narrow)
 		if not map.is_empty():
 			break
 	return map
@@ -88,7 +89,7 @@ static func _choose(rng: RandomNumberGenerator, weights: Dictionary) -> String:
 			return name
 	return "dry"
 
-static func _draw(seed: int, attempt: int, dims: Vector2i, biome: String, anchors: Array, dry: bool) -> Array:
+static func _draw(seed: int, attempt: int, dims: Vector2i, biome: String, anchors: Array, dry: bool, narrow: bool) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed*1000003+attempt*7919+dims.x*131+BIOMES.keys().find(biome)*17
 	var look: Dictionary = BIOMES[biome]
@@ -121,6 +122,7 @@ static func _draw(seed: int, attempt: int, dims: Vector2i, biome: String, anchor
 		for x in range(strip+1):
 			if land[y][x] == "water":
 				land[y][x] = "plain"
+	var ground: Array = land.duplicate(true)
 	# Roads: how many ways lead across, where, and how much they wind.
 	var ways: Array = []
 	var wanted: int = _between(rng,1,2+int(height/14))
@@ -169,7 +171,75 @@ static func _draw(seed: int, attempt: int, dims: Vector2i, biome: String, anchor
 		for x in range(half,dims.x):
 			row.append(land[height-1-y if turned else y][dims.x-1-x])
 		map.append(row)
+	if narrow:
+		var thin: Array = map.duplicate(true)
+		_narrow(thin,ground,dims,turned,Vector2i(spine,rows[0]))
+		if _settle(thin,spine,rows[0],dims,turned) and anchors.all(func(cell): return thin[cell.y][cell.x] != "water" and thin[cell.y][cell.x] != "mountain"):
+			return thin
 	return map if _settle(map,spine,rows[0],dims,turned) else []
+
+# Ways that run side by side become a single one, and the cells left over get
+# back the ground they had. Always both of a pair, so the map stays even.
+static func _narrow(map: Array, ground: Array, dims: Vector2i, turned: bool, home: Vector2i) -> void:
+	var half: int = int(dims.x/2)
+	var wide: Array[Vector2i] = []
+	for y in range(dims.y):
+		for x in range(half):
+			if _is_block(map,Vector2i(x,y),dims):
+				wide.append(Vector2i(x,y))
+	var changed := true
+	while changed:
+		changed = false
+		for cell in wide:
+			if cell != home and _is_spare(map,cell,dims):
+				var twin := Vector2i(dims.x-1-cell.x,dims.y-1-cell.y if turned else cell.y)
+				map[cell.y][cell.x] = "plain"
+				if _is_spare(map,twin,dims):
+					map[twin.y][twin.x] = "plain"
+					changed = true
+				else:
+					map[cell.y][cell.x] = "road"
+	# The stubs left by the cells that went away.
+	var stubs: Array[Vector2i] = wide.filter(func(cell): return cell != home and map[cell.y][cell.x] == "road" and _ways(map,cell,dims) == 1)
+	for cell in stubs:
+		map[cell.y][cell.x] = "plain"
+	for cell in wide:
+		if map[cell.y][cell.x] == "plain":
+			var kind: String = ground[cell.y][cell.x]
+			var twin := Vector2i(dims.x-1-cell.x,dims.y-1-cell.y if turned else cell.y)
+			map[cell.y][cell.x] = "plain" if kind == "road" else kind
+			map[twin.y][twin.x] = map[cell.y][cell.x]
+
+static func _is_road(map: Array, x: int, y: int, dims: Vector2i) -> bool:
+	return x >= 0 and y >= 0 and x < dims.x and y < dims.y and map[y][x] == "road"
+
+static func _ways(map: Array, cell: Vector2i, dims: Vector2i) -> int:
+	var found := 0
+	for direction in Rules.DIRECTIONS:
+		found += int(_is_road(map,cell.x+direction.x,cell.y+direction.y,dims))
+	return found
+
+# Part of a square of four road cells.
+static func _is_block(map: Array, cell: Vector2i, dims: Vector2i) -> bool:
+	for y in [cell.y-1,cell.y]:
+		for x in [cell.x-1,cell.x]:
+			if _is_road(map,x,y,dims) and _is_road(map,x+1,y,dims) and _is_road(map,x,y+1,dims) and _is_road(map,x+1,y+1,dims):
+				return true
+	return false
+
+# On the side of a wide road, and its neighbours stay joined without it.
+static func _is_spare(map: Array, cell: Vector2i, dims: Vector2i) -> bool:
+	if not _is_block(map,cell,dims) or _ways(map,cell,dims) == 4:
+		return false
+	var around: Array[bool] = []
+	for step in [Vector2i(0,-1),Vector2i(1,-1),Vector2i(1,0),Vector2i(1,1),Vector2i(0,1),Vector2i(-1,1),Vector2i(-1,0),Vector2i(-1,-1)]:
+		around.append(_is_road(map,cell.x+step.x,cell.y+step.y,dims))
+	# Groups of joined neighbours that touch a side of the cell.
+	var groups := 0
+	for side in [0,2,4,6]:
+		if around[side] and not (around[(side+7)%8] and around[(side+6)%8]):
+			groups += 1
+	return groups == 1
 
 static func _pave(land: Array, cell: Vector2i, paved: bool) -> void:
 	var kind: String = land[cell.y][cell.x]

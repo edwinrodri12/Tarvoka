@@ -8,7 +8,9 @@ const WORLD_SCENARIO_ID := 6
 const World = preload("res://scripts/core/RandomWorld.gd")
 const GEOGRAPHY_FIELD := "map_geography_version"
 const GEOGRAPHY_VERSION := 1
-const WORLD_VERSION := 2 # Saved in the same field: RandomWorld.gd.
+# Saved in the same field: RandomWorld.gd, and since the third with narrow roads.
+const FIRST_WORLD_VERSION := 2
+const WORLD_VERSION := 3
 static var GEOGRAPHY_BIOMES := ["temperate","winter","canyon","coastal","desert","tropical","wetland","urban","archipelago"]
 const MIN_SEED := 1
 const MAX_SEED := 999999
@@ -315,7 +317,7 @@ static func uses_seed(scenario_id: int) -> bool:
 
 static func scenario_for_state(state: Dictionary) -> int:
     if state.has(GEOGRAPHY_FIELD):
-        return WORLD_SCENARIO_ID if state[GEOGRAPHY_FIELD] == WORLD_VERSION else GEOGRAPHIC_SCENARIO_ID
+        return GEOGRAPHIC_SCENARIO_ID if state[GEOGRAPHY_FIELD] == GEOGRAPHY_VERSION else WORLD_SCENARIO_ID
     return RANDOM_SCENARIO_ID if state.has("map_seed") else identify(state["terrain"])
 
 static func selected_terrain(scenario_id: int,grid_size: Vector2i,
@@ -406,10 +408,10 @@ static func _geo_reachable_land(map: Array,start: Vector2i) -> Dictionary:
 
 static func geographic_terrain(seed: int,dims: Vector2i,
         biome: String,version: int = GEOGRAPHY_VERSION) -> Array:
-    if version not in [GEOGRAPHY_VERSION,WORLD_VERSION] or not valid_seed(seed) or not Rules.supported_size(dims) or biome not in GEOGRAPHY_BIOMES:
+    if version < GEOGRAPHY_VERSION or version > WORLD_VERSION or not valid_seed(seed) or not Rules.supported_size(dims) or biome not in GEOGRAPHY_BIOMES:
         return []
-    if version==WORLD_VERSION:
-        return World.build(seed,dims,biome,_large_anchor_cells(dims))
+    if version != GEOGRAPHY_VERSION:
+        return World.build(seed,dims,biome,_large_anchor_cells(dims),version > FIRST_WORLD_VERSION)
     var map: Array = terrain(0,dims)
     for y in range(dims.y):
         for x in range(dims.x/2):

@@ -64,6 +64,41 @@ func _worlds() -> void:
 			_check(_land(id,7,biome) == seen[0],"not repeatable %s %s" % [dims,biome])
 	_check(turned > 10 and mirrored > 10,"one symmetry only: %d turned, %d mirrored" % [turned,mirrored])
 
+# No road is wider than a cell. A battle saved before that (second edition) still
+# finds the map it was played on.
+func _roads() -> void:
+	var before := PackedStringArray()
+	var wide := [0,0]
+	for id in range(Rules.SIZES.size()):
+		var dims: Vector2i = Rules.SIZES[id]
+		for biome in Biomes.CHOICES:
+			for seed in [977,9770]:
+				var old: Array = Scenarios.geographic_terrain(seed,dims,biome,2)
+				var new: Array = _land(id,seed,biome)
+				before.append(str(old).md5_text())
+				var same := true
+				for y in range(dims.y):
+					for x in range(dims.x):
+						same = same and (new[y][x] == old[y][x] or old[y][x] == "road" or new[y][x] == "water")
+						if x > 0 and y > 0:
+							for n in 2:
+								var map: Array = [old,new][n]
+								wide[n] += int(map[y][x] == "road" and map[y-1][x] == "road" and map[y][x-1] == "road" and map[y-1][x-1] == "road")
+				_check(same,"something else than the roads changed %s %s %d" % [dims,biome,seed])
+	_check("".join(before).md5_text() == "966caaa95043faa7f4e86d51b446a34e","the maps of the saved battles changed: "+"".join(before).md5_text())
+	_check(wide[1]*8 < wide[0],"roads still wide: %s" % [wide])
+	var board := Board.new()
+	root.add_child(board)
+	board.autosave_enabled = false
+	board.new_game(W,true,false,false,true,true,true,0,977,Vector2i(16,12),{},"clear",false,"temperate",true,true)
+	for edition in [2,3]:
+		var state: Dictionary = board.state.duplicate(true)
+		state[Scenarios.GEOGRAPHY_FIELD] = edition
+		state["terrain"] = Scenarios.geographic_terrain(977,Vector2i(16,12),"temperate",edition)
+		var back: Dictionary = Codec.decode(Codec.encode(state))
+		_check(not back.is_empty() and back["terrain"] == state["terrain"] and Scenarios.scenario_for_state(back) == W,"saved battle of edition %d lost" % edition)
+	board.queue_free()
+
 # A match by points on a drawn map always has its buildings and its relays, even
 # where the usual cell of one of them is under water (26-dic), and both sides
 # have the same.
@@ -203,6 +238,7 @@ func _screen() -> void:
 
 func _run() -> void:
 	_worlds()
+	_roads()
 	_points()
 	_formats()
 	_battles()
